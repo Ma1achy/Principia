@@ -159,7 +159,7 @@ fn inspector(
         if !options.is_empty() {
             ui.label(
                 RichText::new(if n.kind == NodeKind::Source {
-                    "▾ Field"
+                    "▾ Source shader"
                 } else {
                     "▾ Mode"
                 })
@@ -188,7 +188,7 @@ fn inspector(
     let standing = page.content.and_then(|c| c.standing.get(&n.id));
     let standing: &[Standing] = standing.map_or(&[], |s| s);
     let mut edits = Vec::new();
-    for section in controls::sections(&d) {
+    for section in controls::sections_in(&d, &s.picker) {
         let folded = s.folded.contains(&section.title);
         let arrow = if folded { "▸" } else { "▾" };
         let shared = section_words(&section, &d, standing);
@@ -206,6 +206,7 @@ fn inspector(
                 edits: &mut edits,
                 standing,
                 shared: shared.is_some(),
+                picker: &mut s.picker,
             };
             for (k, part) in &section.controls {
                 controls::show(ui, &d.controls[*k], part, &mut draw);

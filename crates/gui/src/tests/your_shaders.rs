@@ -378,7 +378,7 @@ fn move_controls(
             let c = content(app);
             let mut out = Out::default();
             match &part.act {
-                controls::Act::Open => continue,
+                controls::Act::Open | controls::Act::Type | controls::Act::Fold(_) => continue,
                 controls::Act::Step(_) => {
                     let adjust = Adjust {
                         scope: part.scope.id,
