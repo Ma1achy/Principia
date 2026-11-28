@@ -300,6 +300,8 @@ pub struct Scratch {
     pub open: BTreeSet<(NodeId, ScopeId)>,
     /// Your shaders': the code being typed, the save being named and what came of the last ask.
     pub yours: yours::Scratch,
+    /// What the field pickers show: the search typed and the groups closed.
+    pub picker: controls::Picker,
     /// The preset the graph is, as last loaded or edited; `None` until the first edit or undo asks.
     pub preset: Option<Loaded>,
     /// Edits sent as they are, past the preset: the fault the preset tests must catch.
@@ -321,6 +323,7 @@ impl Default for Scratch {
             folded: BTreeSet::new(),
             open: BTreeSet::new(),
             yours: yours::Scratch::default(),
+            picker: controls::Picker::default(),
             preset: None,
             #[cfg(test)]
             unguarded: false,
@@ -441,9 +444,44 @@ pub fn choices<'a>(n: &Node, content: &'a Content) -> Vec<&'a Choice> {
         .collect()
 }
 
-/// Whether node `n` is `choice`: its source is.
+/// Whether node `n` is `choice`: its source is, the fields its `field` parameters start on aside, since a node of one
+/// shader with another field picked is still that shader.
 pub fn chosen(n: &Node, choice: &Choice, content: &Content) -> bool {
-    content.node_code.get(&n.id) == Some(&choice.source)
+    let Some(code) = content.node_code.get(&n.id) else {
+        return false;
+    };
+    *code == choice.source || fields_aside(code) == fields_aside(&choice.source)
+}
+
+/// `text` with the default of each `field` parameter it declares left out: `// @uniform f: field = state any` reads
+/// `// @uniform f: field any`.
+fn fields_aside(text: &str) -> String {
+    let line = |l: &str| match field_uniform(l) {
+        Some((name, _, any)) => {
+            format!("// @uniform {name}: field{}", if any { " any" } else { "" })
+        }
+        None => l.to_owned(),
+    };
+    text.lines().map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// The `field` parameter line `l` declares, `// @uniform <name>: field = <default>[ any]`: its name, its default and
+/// whether it takes a field of either kind.
+pub(crate) fn field_uniform(l: &str) -> Option<(&str, &str, bool)> {
+    let (name, rest) = l
+        .trim_start()
+        .strip_prefix("// @uniform ")?
+        .split_once(':')?;
+    let default = rest
+        .trim_start()
+        .strip_prefix("field")?
+        .trim_start()
+        .strip_prefix('=')?
+        .trim();
+    match default.strip_suffix(" any") {
+        Some(default) => Some((name.trim(), default.trim(), true)),
+        None => Some((name.trim(), default, false)),
+    }
 }
 
 /// Whether node `n` can be duplicated: it holds code, and is not one of the graph's fixed singletons.
@@ -456,7 +494,7 @@ pub fn duplicable(n: &Node, content: &Content) -> bool {
 fn selected_sections(s: &Scratch, content: Option<&Content>) -> Vec<controls::Section> {
     s.selected()
         .and_then(|id| content?.described.get(&id))
-        .map(controls::sections)
+        .map(|d| controls::sections_in(d, &s.picker))
         .unwrap_or_default()
 }
 
@@ -675,7 +713,12 @@ pub fn activate(
                         s.open.insert(key);
                     }
                 }
-                controls::Act::Step(_) => {}
+                controls::Act::Fold(title) => {
+                    if !s.picker.closed.remove(title) {
+                        s.picker.closed.insert(title.clone());
+                    }
+                }
+                controls::Act::Step(_) | controls::Act::Type => {}
             }
         }
     }

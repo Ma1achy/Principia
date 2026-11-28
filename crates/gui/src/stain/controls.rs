@@ -13,11 +13,13 @@
 //! every control there shares them ([`standing`]), and acts as it always does.
 
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 use eframe::egui::{
     self, vec2, Button, Color32, DragValue, Rect, RichText, Sense, Slider, Stroke, Ui, WidgetInfo,
     WidgetType,
 };
+use engine::contract::stain::assembled::source_fields;
 use engine::contract::stain::describe::{Control, ControlView, Description, Standing, UniformType};
 
 use super::{intern, standing};
@@ -44,6 +46,120 @@ pub enum Act {
     Set(String, Vec<f64>),
     /// The arrows step a component.
     Step(Step),
+    /// Nothing: the keys type into it.
+    Type,
+    /// A click opens or closes the field picker's group of this title; Enter goes into its fields.
+    Fold(String),
+}
+
+/// What the field pickers show: the search typed, and the groups closed, by title.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Picker {
+    pub search: String,
+    pub closed: BTreeSet<String>,
+}
+
+/// The field picker's search hint, in the form of the library's.
+pub const SEARCH_HINT: &str = "filter fields…";
+
+/// The groups the field picker lists the fields in, each with its fields, by name.
+// The plan is unclear here (the ledger gives a field a scale and a type, no group); chose these groups by what each
+// field measures, kept in this one table, because the picker lists 43 fields and needs some order. A field none of them
+// names is listed under [`OTHER`].
+pub const FIELD_GROUPS: [(&str, &[&str]); 7] = [
+    (
+        "Outcome and state",
+        &[
+            "state",
+            "detail",
+            "departed",
+            "last_symbol",
+            "orbit_count",
+            "retrograde",
+            "I_max",
+        ],
+    ),
+    ("Shape", &["S", "theta", "mean_y", "n"]),
+    (
+        "Energy and angular momentum",
+        &[
+            "E_0",
+            "Lz_0",
+            "dE_max",
+            "dLz_max",
+            "dE_reg_final",
+            "dE_reg_max",
+            "energy_drift",
+            "Lz_drift",
+        ],
+    ),
+    (
+        "Timing and steps",
+        &[
+            "t_end_step",
+            "t_end_fraction",
+            "t_dmin_step",
+            "t_dmin_fraction",
+            "closure_step",
+            "total_substeps",
+            "total_substeps_log2",
+            "floor_hits",
+            "cap_hits",
+        ],
+    ),
+    (
+        "Close encounters",
+        &["d_min", "dmin_pair", "closure_min", "coll_floor"],
+    ),
+    (
+        "FTLE and diffusion",
+        &["ftle", "diffusion", "C_ty", "ensemble_spread"],
+    ),
+    (
+        "Flags and validity",
+        &[
+            "ftle_valid",
+            "diffusion_slope_valid",
+            "saturated",
+            "budget_exhausted",
+            "is_resolved_outcome",
+            "is_running",
+            "is_failed",
+            "is_finished",
+        ],
+    ),
+];
+
+/// The group of the fields no group of [`FIELD_GROUPS`] names.
+pub const OTHER: &str = "Other";
+
+/// The picker's groups of the run's fields ([`field_names`]), each with its fields' places there, in [`FIELD_GROUPS`]'
+/// order, then [`OTHER`]'s; a group with no field of the run is left out. Each field is in one group.
+pub fn field_groups() -> &'static [(&'static str, Vec<usize>)] {
+    static GROUPS: OnceLock<Vec<(&'static str, Vec<usize>)>> = OnceLock::new();
+    GROUPS.get_or_init(|| {
+        let names = field_names();
+        let place = |f: &str| names.iter().position(|n| n == f);
+        let mut out: Vec<(&'static str, Vec<usize>)> = FIELD_GROUPS
+            .iter()
+            .map(|(title, fields)| (*title, fields.iter().filter_map(|f| place(f)).collect()))
+            .collect();
+        let named = |j: usize| {
+            FIELD_GROUPS
+                .iter()
+                .any(|(_, fs)| fs.contains(&names[j].as_str()))
+        };
+        out.push((OTHER, (0..names.len()).filter(|&j| !named(j)).collect()));
+        out.retain(|(_, fields)| !fields.is_empty());
+        out
+    })
+}
+
+/// Whether the search `search` passes field `j` of group `title`: its name or its group's holds the search's text, case
+/// aside; an empty search passes every field.
+pub fn passes(search: &str, title: &str, j: usize) -> bool {
+    let name = field_names().get(j).map_or("", String::as_str);
+    super::library::passes(name, search) || super::library::passes(title, search)
 }
 
 /// A component the arrows step.
@@ -84,11 +200,17 @@ pub struct Section {
     pub controls: Vec<(usize, Part)>,
 }
 
-/// `d`'s controls in sections, each group where its first control is. A hidden control is in none.
+/// `d`'s controls in sections, each group where its first control is, a field picker showing all its fields. A hidden
+/// control is in none.
 pub fn sections(d: &Description) -> Vec<Section> {
+    sections_in(d, &Picker::default())
+}
+
+/// [`sections`], a field picker showing what `picker` lets it.
+pub fn sections_in(d: &Description, picker: &Picker) -> Vec<Section> {
     let mut out: Vec<Section> = Vec::new();
     for (k, c) in d.controls.iter().enumerate() {
-        let Some(part) = part(k, c) else {
+        let Some(part) = part(k, c, picker) else {
             continue;
         };
         let title = c.group.as_deref().unwrap_or(UNGROUPED);
@@ -149,7 +271,7 @@ fn by(c: &ControlView) -> By {
 }
 
 /// Control `c`, at place `k`, as scopes; none where it is hidden.
-fn part(k: usize, c: &ControlView) -> Option<Part> {
+fn part(k: usize, c: &ControlView, picker: &Picker) -> Option<Part> {
     let id = scope(k);
     let label = intern(&c.label);
     let step = |at: usize, by: By| {
@@ -184,13 +306,12 @@ fn part(k: usize, c: &ControlView) -> Option<Part> {
             .collect::<Vec<_>>()
     };
     Some(match &c.control {
-        // The editors of version 2's types (a gradient with its own stops, a list, a lut, a field and an image) are
-        // not drawn yet: their value is more than a few numbers, and the editor for each is its own piece of work.
-        Control::Hidden
-        | Control::List
-        | Control::Curve
-        | Control::FieldPicker
-        | Control::ImagePicker => return None,
+        // The editors of version 2's types (a gradient with its own stops, a list, a lut and an image) are not drawn
+        // yet: their value is more than a few numbers, and the editor for each is its own piece of work.
+        Control::Hidden | Control::List | Control::Curve | Control::ImagePicker => return None,
+        // The plan is unclear here; chose to list every field, though a `field` declared without `any` takes only its
+        // default's kind, because the description does not say which: the graph refuses the others, and nothing changes.
+        Control::FieldPicker => group(picker_parts(id, c, picker)),
         Control::Gradient(stops) if stops.is_empty() => return None,
         Control::Slider => value(StepKind::Bounded, By::Share),
         Control::LogSlider => value(StepKind::Bounded, By::Log),
@@ -232,6 +353,59 @@ fn part(k: usize, c: &ControlView) -> Option<Part> {
                 .collect(),
         ),
     })
+}
+
+/// The fields a field picker lists, in the order its value counts them: a field's value is its place here.
+pub fn field_names() -> &'static [String] {
+    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+    NAMES.get_or_init(|| source_fields().unwrap_or_default())
+}
+
+/// The scope of the field picker `of`'s search.
+pub fn search_scope(of: ScopeId) -> ScopeId {
+    intern(&format!("{of}_search"))
+}
+
+/// The scope of the field picker `of`'s group `g`.
+fn group_scope(of: ScopeId, g: usize) -> ScopeId {
+    intern(&format!("{of}_group_{g}"))
+}
+
+/// The field picker `c`'s parts, in scope `id`: its search, then each group with a field the search passes, its fields
+/// under it unless it is closed. The field picked is always listed, so it stays in reach whatever the search.
+fn picker_parts(id: ScopeId, c: &ControlView, picker: &Picker) -> Vec<Part> {
+    let picked = first(&c.value) as usize;
+    let mut out = vec![Part {
+        scope: Scope::text(search_scope(id), "filter fields"),
+        act: Act::Type,
+        parts: Vec::new(),
+    }];
+    for (g, (title, fields)) in field_groups().iter().enumerate() {
+        let shown: Vec<usize> = fields
+            .iter()
+            .copied()
+            .filter(|&j| j == picked || passes(&picker.search, title, j))
+            .collect();
+        if shown.is_empty() {
+            continue;
+        }
+        let closed = picker.closed.contains(*title);
+        let rows = shown
+            .into_iter()
+            .filter(|&j| !closed || j == picked)
+            .map(|j| Part {
+                scope: Scope::control(inner(id, j), intern(&field_names()[j])),
+                act: Act::Set(c.uniform.clone(), vec![j as f64]),
+                parts: Vec::new(),
+            })
+            .collect();
+        out.push(Part {
+            scope: Scope::group(group_scope(id, g), title),
+            act: Act::Fold((*title).to_owned()),
+            parts: rows,
+        });
+    }
+    out
 }
 
 /// A vector's components' names.
@@ -380,6 +554,8 @@ pub struct Draw<'a, 'k> {
     pub standing: &'a [Standing],
     /// Whether the section's heading says why none of its controls can matter, so they do not.
     pub shared: bool,
+    /// What the field pickers show; their search is typed into it.
+    pub picker: &'a mut Picker,
 }
 
 impl Draw<'_, '_> {
@@ -432,11 +608,8 @@ pub fn show(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) 
 
 fn control(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) {
     match &c.control {
-        Control::Hidden
-        | Control::List
-        | Control::Curve
-        | Control::FieldPicker
-        | Control::ImagePicker => {}
+        Control::Hidden | Control::List | Control::Curve | Control::ImagePicker => {}
+        Control::FieldPicker => field_picker(ui, c, part, draw),
         Control::Gradient(stops) if stops.is_empty() => {}
         Control::Slider | Control::LogSlider => slider(ui, c, part, draw),
         Control::Stepper => stepper(ui, c, part, draw),
@@ -460,6 +633,46 @@ fn control(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) {
         Control::Angle => angle(ui, c, part, draw),
         Control::Fields => fields(ui, c, part, draw),
     }
+}
+
+/// The field picker: its label, its search, and its groups, each heading folding a list of its fields.
+fn field_picker(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) {
+    let shown = ui.vertical(|ui| {
+        ui.label(&c.label);
+        let mut parts = part.parts.iter();
+        if let Some(search) = parts.next() {
+            let edit = ui.add(
+                egui::TextEdit::singleline(&mut draw.picker.search)
+                    .hint_text(SEARCH_HINT)
+                    .desired_width(ui.available_width()),
+            );
+            draw.keys.place(search.scope.id, &edit);
+        }
+        for group in parts {
+            let Act::Fold(title) = &group.act else {
+                continue;
+            };
+            let arrow = if draw.picker.closed.contains(title) {
+                "▸"
+            } else {
+                "▾"
+            };
+            let heading = ui
+                .add(Button::new(RichText::new(format!("{arrow} {title}")).strong()).frame(false));
+            draw.put(group, &heading);
+            ui.indent(group.scope.id, |ui| {
+                for row in &group.parts {
+                    let Act::Set(_, value) = &row.act else {
+                        continue;
+                    };
+                    let picked = value.first() == c.value.first();
+                    let button = ui.add(Button::selectable(picked, row.scope.label));
+                    draw.put(row, &button);
+                }
+            });
+        }
+    });
+    draw.keys.place_rect(ui, part.scope.id, shown.response.rect);
 }
 
 fn slider(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) {
