@@ -599,7 +599,8 @@ impl Visit for Names {
 /// name the chart's and its decode the chart's at the tilted point (`kernel::chart::tilt`), not a chart of
 /// its own; `RestStart`, `HeldLz` and `HeldK`, likewise a registered chart with its held hidden coordinates, its
 /// name the chart's (`kernel::chart::construction`); and `Paired`, a chart seen through a pair map, its name
-/// and decode the chart's at the mapped point (`kernel::chart::paired`).
+/// and decode the chart's at the mapped point (`kernel::chart::paired`); and `ThirdBody`, a plane outside the registry
+/// until its baked entry exists (`kernel::chart::third_body`; `region_d_plane` covers its decode).
 fn impls() -> BTreeSet<String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/chart");
     let mut out = BTreeSet::new();
@@ -608,7 +609,16 @@ fn impls() -> BTreeSet<String> {
         for line in text.lines().filter(|l| l.trim_start().starts_with("impl")) {
             if let Some(rest) = line.split(" Chart for ").nth(1) {
                 let name: String = rest.chars().take_while(|c| c.is_alphanumeric()).collect();
-                if !["Tilted", "RestStart", "HeldLz", "HeldK", "Paired"].contains(&name.as_str()) {
+                if ![
+                    "Tilted",
+                    "RestStart",
+                    "HeldLz",
+                    "HeldK",
+                    "Paired",
+                    "ThirdBody",
+                ]
+                .contains(&name.as_str())
+                {
                     out.insert(name);
                 }
             }
