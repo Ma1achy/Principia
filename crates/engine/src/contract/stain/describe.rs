@@ -93,6 +93,9 @@ pub struct ControlView {
     pub format: Option<Format>,
     /// The most items, entries or stops the type holds: a gradient's, a list's, a lut's length.
     pub capacity: Option<usize>,
+    /// The fields a `field` control chooses among, by their place in its value: a source's or a ramp's; none for any
+    /// other control.
+    pub fields: Vec<String>,
 }
 
 /// A gradient's stop after its first: its uniform, current value and default.
@@ -122,14 +125,14 @@ fn fields_named(
     line: &str,
 ) -> String {
     let mut out = line.to_owned();
-    let Ok(fields) = assemble::source_fields() else {
-        return out;
-    };
     for u in declaration
         .uniforms
         .iter()
         .filter(|u| u.ty == assemble::UniformType::Field)
     {
+        let Ok(fields) = u.field_names() else {
+            continue;
+        };
         let at = params
             .get(&u.name)
             .and_then(|v| v.first())
@@ -378,6 +381,10 @@ fn controls(declaration: &Declaration, params: &BTreeMap<String, Vec<f64>>) -> V
                     }
                     UniformType::Lut(n) => Some(usize::from(n)),
                     _ => None,
+                },
+                fields: match u.ty {
+                    UniformType::Field => u.field_names().unwrap_or_default(),
+                    _ => Vec::new(),
                 },
             },
         ));

@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use eframe::egui::{RichText, Ui};
-use engine::contract::render_state::{Node, NodeKind, Occupant};
+use engine::contract::render_state::{Node, NodeKind, Occupant, StainGraph};
 use engine::contract::stain::assembled::{node_source, Tier};
 use engine::contract::stain::describe::{self, Lack, MeasuredRange, NodeNeeds};
 
@@ -29,14 +29,18 @@ pub fn reads(kind: NodeKind, occupant: &Occupant) -> Option<Reads> {
     })
 }
 
-/// The occupant whose reads are those of a node of `kind` holding `occupant` with `params`: its own, or, where a
-/// `field` setting picks another field than its code starts on, its code starting on the field picked, since what a
-/// node reads is that field. Don't read the occupant alone: a picked field is a setting, not part of it.
+/// The occupant whose reads are those of a field source of `kind` holding `occupant` with `params`: its own, or, where
+/// its `field` setting picks another field than its code starts on, its code starting on the field picked, since what a
+/// node reads is that field. Don't read the occupant alone: a picked field is a setting, not part of it. Any other
+/// occupant is returned as it is: [`node_read_as`] reads it as made, its settings written in.
 pub fn read_as(
     kind: NodeKind,
     occupant: &Occupant,
     params: &BTreeMap<String, Vec<f64>>,
 ) -> Occupant {
+    if !matches!(occupant, Occupant::Field(_)) {
+        return occupant.clone();
+    }
     let Ok(Some(text)) = node_source(kind, occupant) else {
         return occupant.clone();
     };
@@ -67,9 +71,11 @@ pub fn read_as(
     Occupant::Custom(lines.join("\n") + "\n")
 }
 
-/// [`reads`] of node `n`, its field settings in it ([`read_as`]).
-pub fn node_reads(n: &Node) -> Option<Reads> {
-    reads(n.kind, &read_as(n.kind, &n.occupant, &n.params))
+/// What node `n` of `g` reads as: the occupant it is made as (`StainGraph::made`, its baked settings written into its
+/// code), and, for a field source, which `made` leaves as it is, the field picked ([`read_as`]).
+pub fn node_read_as(g: &StainGraph, n: &Node) -> Occupant {
+    let made = g.made(n.id).unwrap_or_else(|_| n.occupant.clone());
+    read_as(n.kind, &made, &n.params)
 }
 
 /// What a run provides a node: the tier its records hold, and whether it has an ensemble.
