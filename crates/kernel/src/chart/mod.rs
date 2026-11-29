@@ -88,6 +88,7 @@ pub mod paired;
 pub mod physical;
 pub mod saved;
 pub mod shape_sphere;
+pub mod third_body;
 pub mod tilt;
 pub mod warp;
 
@@ -109,6 +110,7 @@ pub use mixed::Mixed;
 pub use physical::{MixedEnergy, MixedMassRatio};
 pub use saved::{Composed, SaveParent, Saved};
 pub use shape_sphere::{ShapeMap, ShapeSphere};
+pub use third_body::ThirdBody;
 pub use tilt::{Tilt, TiltMap, TiltSpec, Tilted};
 
 use crate::decode::{self, Decoded};

@@ -1172,18 +1172,80 @@ negative_control!(
 
 // ── The arms that wait on other tasks ──────────────────────────────────────────────────────────────────────────────
 
-/// Region D's slide (F9): its arm is TASK-M2-68's, the region D chart pair not yet on main.
+/// Region D's leaves: the third-body plane at rest, over the preset's window. A view names its kernel map by registry
+/// index alone (the test's own convention, as [`Constructed`]'s): the mixed chart's, its window the plane's `[0,1]²`.
+struct RegionDLeaves(kernel::chart::ThirdBody<f64>);
+
+impl Leaves for RegionDLeaves {
+    fn decode(&self, view: &View, [s, t]: [f64; 2]) -> Result<Decoded<f64>, PathError> {
+        if view.map != Map::Kernel(engine::path::KernelMap::of(&mixed(FROZEN))?) {
+            return Err(PathError::WrongMap);
+        }
+        let [u, v] = view.sim.chart.window.at(s, t);
+        Ok(kernel::chart::Chart::decode::<Defaults, f64>(&self.0, u, v))
+    }
+}
+
+// ── path_lock_centre_slide_region_d ────────────────────────────────────────────────────────────────────────────────
+//
+// Pass: from the anchor (a state with momenta) to region D at exact rest, which holds no state with momenta, the lock
+// slides (`LockedEnd::Slides`, not "not nearest"); at `s = 0` the pin shows the stored anchor bit for bit; at `s = 1` it
+// shows region D's nearest point to the anchor, within `10⁻⁶·h` of the restart's; between, G8's criterion.
+
+fn check_region_d(frame: &dyn Fn(&Segment, f64) -> View) {
+    use engine::chart_authoring::region_d::{RegionD, Velocities};
+    let a = slide_anchor();
+    let at = pin(&a);
+    let anchor = a.anchor.expect("recorded");
+    let leaves = (
+        LatentLeaves::<Defaults>::new(),
+        RegionDLeaves(RegionD::equal(Velocities::Rest).chart()),
+    );
+    let b = kernel_view(&mixed(FROZEN), Window::SQUARE);
+    let (seg, end) = Segment::locked_blend(&a, &b, BlendPath::BlockLine, &leaves, phys, 64)
+        .expect("a locked path to region D");
+    assert_eq!(
+        end,
+        LockedEnd::Slides { not_nearest: false },
+        "region D: not a slide"
+    );
+    let first = state(anchor::state_at(&frame(&seg, 0.0), &leaves, at).expect("a pixel"));
+    assert_eq!(
+        words(&first.ic),
+        anchor.words,
+        "region D: s = 0 is not the stored anchor"
+    );
+    let nearest = anchor::nearest(&b, &leaves, at, &anchor).expect("a nearest point");
+    let last = frame(&seg, 1.0);
+    let x = last.sim.chart.window.at(at[0], at[1]);
+    let apart = (x[0] - nearest.x[0]).hypot(x[1] - nearest.x[1]);
+    println!(
+        "path_lock_centre_slide_region_d: s = 1 against region D's nearest point: {apart:e} apart; the anchor's distance to D {:.6}",
+        phys(&anchor.ic(), &nearest.ic)
+    );
+    let h = b.sim.chart.window.half[0]
+        .abs()
+        .max(b.sim.chart.window.half[1].abs());
+    assert!(
+        apart <= 1e-6 * h,
+        "region D: s = 1 is not D's nearest point: {apart:e} apart"
+    );
+    check_continuous("region D", &seg, &leaves, at, frame);
+}
+
 #[test]
-#[ignore = "waits on TASK-M2-68"]
 fn path_lock_centre_slide_region_d() {
-    panic!("region D's chart pair is TASK-M2-68's");
+    check_region_d(&own);
 }
 
 negative_control!(
     path_lock_centre_slide_region_d,
-    "waits on TASK-M2-68",
-    expected = "region D",
-    panic!("region D's chart pair is TASK-M2-68's")
+    "a labelled jump where the anchor can't exist in region D: A's frame until s = 1, then B",
+    expected = "the slide jumps",
+    check_region_d(&|seg, s| match s < 1.0 {
+        true => seg.a().clone(),
+        false => seg.b().clone(),
+    })
 );
 
 /// A time-axis chart to an IC-only chart slides with no jump: TASK-M2-83's pair, not yet on main.

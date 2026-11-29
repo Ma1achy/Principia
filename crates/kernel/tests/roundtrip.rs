@@ -238,7 +238,15 @@ fn chart_types() -> Vec<String> {
     files.sort();
     for f in files {
         types.extend(declared(&read(&f), "Chart").into_iter().filter(|t| {
-            !["Tilted", "RestStart", "HeldLz", "HeldK", "Paired"].contains(&t.as_str())
+            ![
+                "Tilted",
+                "RestStart",
+                "HeldLz",
+                "HeldK",
+                "Paired",
+                "ThirdBody",
+            ]
+            .contains(&t.as_str())
         }));
     }
     types.sort();
