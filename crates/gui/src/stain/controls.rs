@@ -133,32 +133,27 @@ pub const FIELD_GROUPS: [(&str, &[&str]); 7] = [
 /// The group of the fields no group of [`FIELD_GROUPS`] names.
 pub const OTHER: &str = "Other";
 
-/// The picker's groups of the run's fields ([`field_names`]), each with its fields' places there, in [`FIELD_GROUPS`]'
-/// order, then [`OTHER`]'s; a group with no field of the run is left out. Each field is in one group.
-pub fn field_groups() -> &'static [(&'static str, Vec<usize>)] {
-    static GROUPS: OnceLock<Vec<(&'static str, Vec<usize>)>> = OnceLock::new();
-    GROUPS.get_or_init(|| {
-        let names = field_names();
-        let place = |f: &str| names.iter().position(|n| n == f);
-        let mut out: Vec<(&'static str, Vec<usize>)> = FIELD_GROUPS
+/// The picker's groups of the fields `names`, each with its fields' places there, in [`FIELD_GROUPS`]' order, then
+/// [`OTHER`]'s; a group with none of `names` is left out. Each field is in one group.
+pub fn field_groups(names: &[String]) -> Vec<(&'static str, Vec<usize>)> {
+    let place = |f: &str| names.iter().position(|n| n == f);
+    let mut out: Vec<(&'static str, Vec<usize>)> = FIELD_GROUPS
+        .iter()
+        .map(|(title, fields)| (*title, fields.iter().filter_map(|f| place(f)).collect()))
+        .collect();
+    let named = |j: usize| {
+        FIELD_GROUPS
             .iter()
-            .map(|(title, fields)| (*title, fields.iter().filter_map(|f| place(f)).collect()))
-            .collect();
-        let named = |j: usize| {
-            FIELD_GROUPS
-                .iter()
-                .any(|(_, fs)| fs.contains(&names[j].as_str()))
-        };
-        out.push((OTHER, (0..names.len()).filter(|&j| !named(j)).collect()));
-        out.retain(|(_, fields)| !fields.is_empty());
-        out
-    })
+            .any(|(_, fs)| fs.contains(&names[j].as_str()))
+    };
+    out.push((OTHER, (0..names.len()).filter(|&j| !named(j)).collect()));
+    out.retain(|(_, fields)| !fields.is_empty());
+    out
 }
 
-/// Whether the search `search` passes field `j` of group `title`: its name or its group's holds the search's text, case
-/// aside; an empty search passes every field.
-pub fn passes(search: &str, title: &str, j: usize) -> bool {
-    let name = field_names().get(j).map_or("", String::as_str);
+/// Whether the search `search` passes the field `name` of group `title`: its name or its group's holds the search's
+/// text, case aside; an empty search passes every field.
+pub fn passes(search: &str, title: &str, name: &str) -> bool {
     super::library::passes(name, search) || super::library::passes(title, search)
 }
 
@@ -355,7 +350,8 @@ fn part(k: usize, c: &ControlView, picker: &Picker) -> Option<Part> {
     })
 }
 
-/// The fields a field picker lists, in the order its value counts them: a field's value is its place here.
+/// The fields a source's `field` setting chooses among, in the order its value counts them: a field's value is its
+/// place here. A ramp's chooses among others: a picker lists its control's own ([`ControlView::fields`]).
 pub fn field_names() -> &'static [String] {
     static NAMES: OnceLock<Vec<String>> = OnceLock::new();
     NAMES.get_or_init(|| source_fields().unwrap_or_default())
@@ -380,11 +376,12 @@ fn picker_parts(id: ScopeId, c: &ControlView, picker: &Picker) -> Vec<Part> {
         act: Act::Type,
         parts: Vec::new(),
     }];
-    for (g, (title, fields)) in field_groups().iter().enumerate() {
+    let names = &c.fields;
+    for (g, (title, fields)) in field_groups(names).iter().enumerate() {
         let shown: Vec<usize> = fields
             .iter()
             .copied()
-            .filter(|&j| j == picked || passes(&picker.search, title, j))
+            .filter(|&j| j == picked || passes(&picker.search, title, &names[j]))
             .collect();
         if shown.is_empty() {
             continue;
@@ -394,7 +391,7 @@ fn picker_parts(id: ScopeId, c: &ControlView, picker: &Picker) -> Vec<Part> {
             .into_iter()
             .filter(|&j| !closed || j == picked)
             .map(|j| Part {
-                scope: Scope::control(inner(id, j), intern(&field_names()[j])),
+                scope: Scope::control(inner(id, j), intern(&names[j])),
                 act: Act::Set(c.uniform.clone(), vec![j as f64]),
                 parts: Vec::new(),
             })

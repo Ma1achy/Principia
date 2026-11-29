@@ -393,10 +393,10 @@ fn check_partition(groups: &[(&str, Vec<usize>)], n: usize) {
 
 #[test]
 fn every_field_is_in_exactly_one_group() {
-    let groups = controls::field_groups();
+    let groups = controls::field_groups(controls::field_names());
     let n = controls::field_names().len();
     assert!(n > 1);
-    check_partition(groups, n);
+    check_partition(&groups, n);
     let mut doubled = groups.to_vec();
     let first = doubled[0].1[0];
     doubled[1].1.push(first);
@@ -418,10 +418,11 @@ fn search<S: EngineSide>(app: &mut App<S>, h: &mut Headless, node: NodeId, text:
 /// Asserts that `listed`, the fields a picker on `picked` lists under the search `text`, are exactly those whose name or
 /// group holds `text`, and the field picked; fewer than all.
 fn check_narrowed(listed: &BTreeSet<usize>, text: &str, picked: usize) {
-    let want: BTreeSet<usize> = controls::field_groups()
+    let names = controls::field_names();
+    let want: BTreeSet<usize> = controls::field_groups(names)
         .iter()
         .flat_map(|(title, fields)| fields.iter().map(move |&j| (*title, j)))
-        .filter(|&(title, j)| j == picked || controls::passes(text, title, j))
+        .filter(|&(title, j)| j == picked || controls::passes(text, title, &names[j]))
         .map(|(_, j)| j)
         .collect();
     assert_eq!(listed, &want, "the fields listed under `{text}`");
@@ -528,4 +529,47 @@ fn a_closed_group_keeps_its_picked_field() {
         listed(&mut app, SOURCE).contains_key(&at("detail")),
         "the group opened again"
     );
+}
+
+/// Asserts that `part`, a field picker, lists `names`, each once.
+fn check_rows(part: &controls::Part, names: &[String]) {
+    let rows: Vec<&str> = part
+        .parts
+        .iter()
+        .flat_map(|g| &g.parts)
+        .map(|row| row.scope.label)
+        .collect();
+    let mut sorted = rows.clone();
+    sorted.sort_unstable();
+    let mut want: Vec<&str> = names.iter().map(String::as_str).collect();
+    want.sort_unstable();
+    assert_eq!(sorted, want, "the fields the picker lists");
+}
+
+#[test]
+fn a_ramps_picker_lists_the_ramps_own_fields() {
+    let d = engine::contract::stain::describe::describe(
+        NodeKind::Colour,
+        &Occupant::Builtin("field_ramp".into()),
+        &Default::default(),
+    )
+    .expect("the field ramp");
+    let c = d
+        .controls
+        .iter()
+        .find(|c| c.control == Control::FieldPicker)
+        .expect("its field picker");
+    let ramp = engine::contract::stain::assembled::ramp_fields().expect("the ramp's fields");
+    assert_eq!(c.fields, ramp);
+    let part = controls::sections(&d)
+        .into_iter()
+        .flat_map(|s| s.controls)
+        .find(|(k, _)| d.controls[*k].control == Control::FieldPicker)
+        .map(|(_, p)| p)
+        .expect("the picker's part");
+    check_rows(&part, &ramp);
+    assert_ne!(ramp, controls::field_names(), "the two lists are one");
+    rejects("a source's fields", || {
+        check_rows(&part, controls::field_names())
+    });
 }

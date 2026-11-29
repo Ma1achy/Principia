@@ -281,7 +281,7 @@ fn made(g: &StainGraph) -> Content {
         reads: g
             .nodes()
             .filter_map(|n| {
-                let read_as = crate::stain::needs::read_as(n.kind, &n.occupant, &n.params);
+                let read_as = crate::stain::needs::node_read_as(g, n);
                 Some((n.id, kept_reads(n.kind, &read_as)?))
             })
             .collect(),

@@ -14,7 +14,7 @@ use engine::contract::stain::view::CompileError;
 
 use crate::clock::time::Instant;
 use crate::stain::catalogue::{catalogue, key};
-use crate::stain::needs::{read_as, reads, Reads};
+use crate::stain::needs::{node_read_as, reads, Reads};
 use crate::stain::problems::located;
 use crate::stain::{described, node_code, Content};
 
@@ -67,9 +67,9 @@ pub struct Drawn {
 /// What a node's reads follow from: its kind and its shader.
 pub type ReadKey = (NodeKind, Occupant);
 
-/// The [`ReadKey`] of node `n`: its kind and what it reads as ([`read_as`]).
-pub fn read_key(n: &Node) -> ReadKey {
-    (n.kind, read_as(n.kind, &n.occupant, &n.params))
+/// The [`ReadKey`] of node `n` of `g`: its kind and what it reads as ([`node_read_as`]).
+pub fn read_key(g: &StainGraph, n: &Node) -> ReadKey {
+    (n.kind, node_read_as(g, n))
 }
 
 /// What each shader asked of reads, by [`ReadKey`]; none where its source cannot be read.
@@ -107,7 +107,7 @@ impl Job {
             .graph
             .nodes()
             .map(|n| {
-                let key = read_key(n);
+                let key = read_key(&self.graph, n);
                 let read = catch_unwind(AssertUnwindSafe(|| reads(key.0, &key.1)));
                 (key, read.ok().flatten())
             })
@@ -462,7 +462,7 @@ impl Compiler {
             reads: g
                 .nodes()
                 .filter_map(|n| {
-                    let read = self.reads.get(&read_key(n))?;
+                    let read = self.reads.get(&read_key(g, n))?;
                     Some((n.id, read.clone()?))
                 })
                 .collect(),
