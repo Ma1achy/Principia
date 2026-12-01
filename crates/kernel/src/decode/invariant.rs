@@ -370,6 +370,30 @@ pub enum Seeding {
     LargestNorm,
 }
 
+/// The sheet of a state from its momentum along the seed, `dot = Σ pᵢ·wᵢ = ⟨v, w⟩_m`: sheet 2 where `dot < 0`, sheet 1
+/// everywhere else. The one definition the decode and the placement both read.
+///
+/// The plan is unclear here; chose sheet 1 at `dot = 0`, `+0` and `−0` alike, and at NaN, because `dot < 0` is false
+/// for each, so there is no sign to read; a rest start (every cell of the untilted `t = 0` row) is on the fold, where
+/// the two sheets are one state, and the primary sheet is the square's own. Don't read the sign bit: `−0` would then
+/// be sheet 2.
+#[inline]
+pub fn sheet_of_dot<R: LinkReal>(dot: R) -> Sheet {
+    select(dot < R::zero(), Sheet::Two, Sheet::One)
+}
+
+/// The sheet of the state `(m, r, p)`: [`sheet_of_dot`] of its momentum along the seed in force, `w ∝ w⁽²⁾` of
+/// [`expansion`] (the positive norm does not change the sign). `w` is the construction's own, so the state's sheet
+/// and the construction's sheet read one seed; where `I` about the CoM is 0 the seed is 0, the dot is 0, and the
+/// sheet is 1. Near the fold (`a` within rounding of 0) the rotation's rounding residue in the dot can exceed
+/// `a`, so the sheet there is that of the computed dot, not of the exact one.
+#[inline]
+pub fn state_sheet<R: ExactSign>(m: [R; 3], r: &[[R; 2]; 3], p: &[[R; 2]; 3]) -> Sheet {
+    let (w, _) = expansion(m, r);
+    let dot = |pi: [R; 2], wi: [R; 2]| pi[0] * wi[0] + pi[1] * wi[1];
+    sheet_of_dot(dot(p[0], w[0]) + dot(p[1], w[1]) + dot(p[2], w[2]))
+}
+
 /// What the construction did with a pixel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -641,7 +665,9 @@ fn finish<R: ExactSign>(
         zero,
     );
     // Sheet 2 negates `a` in the same expression: don't build it as sheet 1 mirrored in `s`, which repeats a state.
-    let a_on = select(sheet == Sheet::Two, -a, a);
+    // Not at `a = 0` (the fold, the infeasible and degenerate arms): `−0·w` would flip a `−0` component of the sum, and the
+    // momenta must be the same bits whichever sheet is asked for.
+    let a_on = select((sheet == Sheet::Two) & (a > zero), -a, a);
     let body = |mi: R, ri: [R; 2], wi: [R; 2]| {
         let jr = j(ri);
         [

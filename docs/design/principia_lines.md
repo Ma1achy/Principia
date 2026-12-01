@@ -474,6 +474,11 @@ it:
   - **Confirmed by physics review, 11 Nov 2026** (the review of PR #482, review 5852979675): the sheet by growing or
     shrinking, the jump at the fold with the tick optional and off, and nothing inside a clamped or saturated area,
     R-948's (i-a), (ii-a) and (iii-a), each with a condition, which are the three points below.
+  - **The sheet at zero, defined (TASK-M2-96, physics review pending).** A state's sheet is `sheet_of_dot(p·w)` with
+    `p·w = Σ pᵢ·wᵢ` and `w` the construction's seed: sheet 2 where `p·w < 0`, sheet 1 everywhere else, so `+0`, `−0`
+    and NaN are sheet 1 (never read the sign bit). A rest start, every cell of the untilted `t = 0` row, is on the
+    fold, where the two sheets are one state, and is placed on sheet 1. The decode and `place` call this one pure
+    function (`kernel::decode::invariant::sheet_of_dot`; `state_sheet` reads a state).
   - **Owed (R-72; REQ-DEC-062 for (a), REQ-GUI-435 for (b) and (c)), three points the rules above leave open.** Each is written here under physics review by
     the task named, and nothing is chosen until then. **(a) The sheet at zero**, by TASK-M2-96: "the sign of its seed
     component" is undefined at `p·w = 0`, `+0` and `−0` included. It is not rare: every rest start has it, and on the
