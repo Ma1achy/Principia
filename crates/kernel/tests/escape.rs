@@ -236,7 +236,7 @@ fn no_closure(s: &State<f64>, _n_lag: [f64; 3], _e_0: f64) -> Verdict {
 /// The detector's rule with its energy condition dropped: a settled shape fires.
 #[cfg(feature = "controls")]
 fn no_energy(s: &State<f64>, n_lag: [f64; 3], _e_0: f64) -> Verdict {
-    verdict(settled(shape(s.r, s.m), n_lag), 2, 2)
+    verdict(settled(&s.m, &s.r, n_lag), 2, 2)
 }
 
 /// `E_rel` of each body with the pair's mass alone in the potential, prin-rs's form.
@@ -255,7 +255,7 @@ fn mass_of(s: &State<f64>, x: &escape::Relative<f64>) -> f64 {
 #[cfg(feature = "controls")]
 fn pair_mass_only(s: &State<f64>, n_lag: [f64; 3], _e_0: f64) -> Verdict {
     let body = escaper(&s.m, &s.r, &s.p).body;
-    let fired = settled(shape(s.r, s.m), n_lag) && e_rel_pair_mass(s)[body as usize] > 0.0;
+    let fired = settled(&s.m, &s.r, n_lag) && e_rel_pair_mass(s)[body as usize] > 0.0;
     verdict(fired, body, body)
 }
 
@@ -267,7 +267,7 @@ fn any_unbound(s: &State<f64>, n_lag: [f64; 3], _e_0: f64) -> Verdict {
     let body = (0..3)
         .filter(|&b| rel[b].unbound())
         .max_by(|&a, &b| rel[a].d2.total_cmp(&rel[b].d2));
-    let fired = settled(shape(s.r, s.m), n_lag) && body.is_some();
+    let fired = settled(&s.m, &s.r, n_lag) && body.is_some();
     let body = body.unwrap_or(0) as u32;
     verdict(fired, body, body)
 }
@@ -276,7 +276,7 @@ fn any_unbound(s: &State<f64>, n_lag: [f64; 3], _e_0: f64) -> Verdict {
 #[cfg(feature = "controls")]
 fn gate_alone(s: &State<f64>, n_lag: [f64; 3], e_0: f64) -> Verdict {
     let own = real(s, n_lag, e_0);
-    if !own.fired && settled(shape(s.r, s.m), n_lag) && ionised(&s.m, &s.r, &s.p, e_0) {
+    if !own.fired && settled(&s.m, &s.r, n_lag) && ionised(&s.m, &s.r, &s.p, e_0) {
         verdict(true, 0, 3)
     } else {
         own
@@ -1356,8 +1356,15 @@ fn escape_tau_provisional() {
     assert_eq!(escape::tau::<f64>(), 1e-3);
     assert_eq!(escape::tau::<f32>(), 1e-3f32);
     // The detector decides with it: a chord just under it has settled, one just over has not.
-    let n = [0.0, 0.0, 1.0];
-    assert!(settled([0.999e-3, 0.0, 1.0], n) && !settled([1.001e-3, 0.0, 1.0], n));
+    let m: [f64; 3] = [0.2, 0.3, 0.5];
+    let r: [[f64; 2]; 3] = [[-0.4, 0.1], [0.5, 0.3], [0.1, -0.7]];
+    let n = shape(r, m);
+    let a = [0.3, -0.5, 0.8];
+    let dot = a[0] * n[0] + a[1] * n[1] + a[2] * n[2];
+    let t = [a[0] - dot * n[0], a[1] - dot * n[1], a[2] - dot * n[2]];
+    let len = (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt();
+    let lag = |chord: f64| [0, 1, 2].map(|k| n[k] - chord * t[k] / len);
+    assert!(settled(&m, &r, lag(0.999e-3)) && !settled(&m, &r, lag(1.001e-3)));
     // The constant's comment names its source and says it is provisional.
     let source = include_str!("../src/detect/escape.rs");
     let at = source

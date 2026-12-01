@@ -199,7 +199,7 @@ const ZERO_EXPONENT: i32 = i16::MIN as i32;
 /// `ZERO_EXPONENT`. The arithmetic of `C`'s branch inputs (the module's note), so that no float it rounds lies outside
 /// `[2^−83, 4)` in magnitude but 0 (f32; `[2^−112, 4)` at f64), and none is subnormal on any backend, whatever the
 /// state's scale or its terms' spread.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wide<R> {
     m: R,
     e: i32,
@@ -283,6 +283,47 @@ pub(crate) fn wide_greater<R: LinkReal + IeeeBits>(a: Wide<R>, b: Wide<R>) -> bo
 #[inline]
 fn is_zero<R: LinkReal + IeeeBits>(a: Wide<R>) -> bool {
     a.m == R::zero()
+}
+
+/// `a·2^k` for an integer `k`, exact: the exponent moves, the mantissa does not; 0 stays 0.
+#[inline]
+pub(crate) fn wide_scale<R: LinkReal + IeeeBits>(a: Wide<R>, k: i32) -> Wide<R> {
+    Wide {
+        m: a.m,
+        e: select(a.m == R::zero(), ZERO_EXPONENT, a.e + k),
+    }
+}
+
+/// `√a` for `a ≥ 0`, from `+`, `−` and `×` alone, every one a [`Wide`] operation, so no backend's `√` or `/` enters and
+/// every backend rounds it alike (the module's note on branch inputs). `a = x·2^(2q)` with `x` in `[1, 4)`; `y ≈ x^{−1/2}`
+/// by Newton's iteration `y ← y(3 − x·y²)/2` from the line `1 − (x − 1)/8` (its `x^{1/2}·y` stays in `[1, 1.3]`, inside
+/// the iteration's basin), six times, which is past f64's precision; then `x·y` with Karp's one correction
+/// `s + y(x − s²)/2`. The result is within a few ulp of the correctly rounded root, not equal to it: a value, deterministic
+/// for a given input. Don't replace it with `Float::sqrt`: that is the operation this exists to avoid.
+#[inline]
+pub(crate) fn wide_sqrt<R: LinkReal + IeeeBits>(a: Wide<R>) -> Wide<R> {
+    let odd = a.e & 1;
+    let x = Wide { m: a.m, e: odd };
+    let one = wide(R::one());
+    let three = wide(R::one() + R::one() + R::one());
+    let mut y = wide_sub(one, wide_scale(wide_sub(x, one), -3));
+    let mut i = 0u32;
+    while i < 6 {
+        let t = wide_mul(x, wide_mul(y, y));
+        y = wide_scale(wide_mul(y, wide_sub(three, t)), -1);
+        i += 1;
+    }
+    let s = wide_mul(x, y);
+    let r = wide_scale(wide_mul(y, wide_sub(x, wide_mul(s, s))), -1);
+    let root = wide_add(s, r);
+    let half = (a.e - odd) >> 1;
+    select(a.m == R::zero(), a, wide_scale(root, half))
+}
+
+/// [`wide_sqrt`] of the float `x ≥ 0`, as a float: a value for tests and reports, not a branch input.
+#[inline]
+pub fn software_sqrt<R: LinkReal + IeeeBits>(x: R) -> R {
+    to_float(wide_sqrt(wide(x)))
 }
 
 /// `‖v‖² = v_x² + v_y²`.
