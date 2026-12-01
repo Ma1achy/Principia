@@ -122,6 +122,8 @@ pub struct App<S: EngineSide> {
     pub shown: bool,
     /// Whether the console is open.
     pub console_open: bool,
+    /// Whether the About window is open.
+    pub about_open: bool,
     /// The windows' own state: their drafts and choices.
     pub windows: windows::State,
     /// The windows' places: each moved or resized, or remembered (R-461).
@@ -196,6 +198,8 @@ pub struct Actions {
     pub mode: Option<Mode>,
     /// Open the `?` shortcuts.
     pub shortcuts: bool,
+    /// Open the About window.
+    pub about: bool,
     /// Close the window.
     pub quit: bool,
     /// Set the overlay set to this: a toggle, or all off, one `SetField` (Overlays ▾).
@@ -228,6 +232,7 @@ impl<S: EngineSide> App<S> {
             clock: Clock::new(),
             shown: true,
             console_open: errored,
+            about_open: false,
             windows: windows::State::default(),
             places: Default::default(),
             splits: Splits::default(),
@@ -972,6 +977,9 @@ impl<S: EngineSide> App<S> {
             let rows = self.keyboard.tree(self.view.mode).shortcuts();
             let rect = crate::keyboard::overlay::show(&ctx, rows);
             self.keyboard.overlay_drawn(rect);
+        }
+        if self.about_open {
+            crate::about::show(&ctx, &mut self.about_open);
         }
     }
 
@@ -1744,6 +1752,9 @@ impl<S: EngineSide> App<S> {
         }
         if actions.shortcuts {
             self.keyboard.shortcuts_open = true;
+        }
+        if actions.about {
+            self.about_open = true;
         }
         if actions.reset_layout {
             self.splits = Splits::default();

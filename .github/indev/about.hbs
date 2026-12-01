@@ -1,0 +1,27 @@
+THIRD-PARTY NOTICES
+===================
+
+Principia's indev builds bundle the open-source crates listed below, generated from Cargo.lock. Each is used under
+the licence named, whose text follows.
+
+Summary
+-------
+{{#each overview}}
+{{count}} crate(s) under {{name}}
+{{/each}}
+
+Licences
+--------
+{{#each licenses}}
+
+================================================================================
+{{name}}
+================================================================================
+
+Used by:
+{{#each used_by}}
+  - {{crate.name}} {{crate.version}}{{#if crate.repository}} ({{crate.repository}}){{/if}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

@@ -69,6 +69,8 @@ pub const SAVE_VIEW: (ScopeId, &str) = (
 pub const RESET_LAYOUT: (ScopeId, &str) = ("view_reset_layout", "reset layout");
 /// Help's entry that opens the `?` shortcuts (RQ-250).
 pub const KEYS: (ScopeId, &str) = ("help_keys", KEYS_ENTRY);
+/// Help's entry that opens the About window.
+pub const ABOUT: (ScopeId, &str) = ("help_about", "About");
 /// The Windows menu's entries' scopes, one per [`WINDOWS`] name: the registry's, in its order.
 pub const WINDOW_ENTRIES: [ScopeId; crate::windows::REGISTRY.len()] = {
     let mut ids = [""; crate::windows::REGISTRY.len()];
@@ -106,6 +108,7 @@ pub fn register(tree: &mut ScopeTree) {
         tree.register(Some("windows"), Scope::control(id, name));
     }
     tree.register(Some("help"), Scope::control(KEYS.0, KEYS.1));
+    tree.register(Some("help"), Scope::control(ABOUT.0, ABOUT.1));
     crate::explore::overlays_menu::register(tree);
 }
 
@@ -124,6 +127,7 @@ pub fn activate(id: &str, actions: &mut Actions) {
         id if id == SAVE_VIEW.0 => actions.save_view = true,
         id if id == RESET_LAYOUT.0 => actions.reset_layout = true,
         id if id == KEYS.0 => actions.shortcuts = true,
+        id if id == ABOUT.0 => actions.about = true,
         _ => {}
     }
 }
@@ -323,6 +327,12 @@ pub fn show(
             ui.close();
         }
         keyboard.place_widget(KEYS.0, &keys);
+        let about = ui.button(ABOUT.1);
+        if about.clicked() {
+            actions.about = true;
+            ui.close();
+        }
+        keyboard.place_widget(ABOUT.0, &about);
     });
     keyboard.place_widget("help", &help);
     bar.separator();
