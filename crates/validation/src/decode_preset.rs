@@ -17,7 +17,7 @@ use kernel::generated::links::{Defaults, SigmoidBeta};
 use kernel::stage::decode::{
     BurrauThetaKDefaults, DecodeMode, DecodeOut, DecodeUniforms, DecodeVariant,
     EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults, LatentDefaults,
-    MassSimplexDefaults, ShapeSphereDefaults, UniformChart,
+    MassSimplexDefaults, ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
 };
 use kernel::stage::fragment::FragmentChart;
 use render::bind::{self, Context, ViewOutput};
@@ -33,7 +33,7 @@ use crate::decode_f32_eps::physics_key;
 pub fn uniforms(chart: DecodeChart) -> DecodeUniforms {
     use kernel::chart::{
         invariant::Invariant, BurrauThetaK, EuclidPlane, InvariantLE, InvariantLK, Latent,
-        MassSimplex, ShapeMap, ShapeSphere,
+        MassSimplex, ShapeMap, ShapeSphere, ThirdBody,
     };
     let k_max = crate::K_MAX.number() as f32;
     let gamma_k = crate::GAMMA_K.number() as f32;
@@ -105,6 +105,21 @@ pub fn uniforms(chart: DecodeChart) -> DecodeUniforms {
             gamma_k,
         }
         .uniform(),
+        // Region D's preset at exact rest and equal masses: the window holding the lens, unmasked.
+        DecodeChart::ThirdBody => {
+            let c = engine::chart_authoring::region_d::RegionD::equal(
+                engine::chart_authoring::region_d::Velocities::Rest,
+            )
+            .chart();
+            let n = |v: f64| v as f32;
+            ThirdBody {
+                m: c.m.map(n),
+                q: c.q.map(n),
+                centre: c.centre.map(n),
+                half: c.half.map(n),
+            }
+            .uniform()
+        }
     };
     DecodeUniforms {
         chart: rows,
@@ -177,6 +192,7 @@ pub fn reference(
         DecodeChart::MassSimplex => reference_of::<MassSimplex<f32>>(u, uv),
         DecodeChart::EuclidPlane => reference_of::<EuclidPlane<f32>>(u, uv),
         DecodeChart::BurrauThetaK => reference_of::<BurrauThetaK<f32>>(u, uv),
+        DecodeChart::ThirdBody => reference_of::<ThirdBody<f32>>(u, uv),
     }
 }
 
@@ -468,6 +484,7 @@ pub fn stage(
         DecodeChart::BurrauThetaK => {
             stage_of::<BurrauThetaKDefaults>(device, queue, wgsl, u, points)
         }
+        DecodeChart::ThirdBody => stage_of::<ThirdBodyDefaults>(device, queue, wgsl, u, points),
     }
 }
 

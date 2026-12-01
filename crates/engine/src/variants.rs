@@ -16,7 +16,7 @@ use kernel::stage::decode::{
     BurrauDefaults, BurrauThetaDeltaMDefaults, BurrauThetaKDefaults, BurrauThetaLzDefaults,
     DecodeVariant, EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults, LatentDefaults,
     LatentStickBreaking, MassSimplexDefaults, MixedAlphaVirialDefaults, MixedMu1AlphaDefaults,
-    ShapeSphereDefaults,
+    ShapeSphereDefaults, ThirdBodyDefaults,
 };
 use ledger::constants::BAKED_CAP;
 
@@ -41,8 +41,9 @@ pub const GALLERY: [&str; 12] = [
     ShapeSphereDefaults::ENTRY,
 ];
 
-/// The decode entries baked beyond the gallery, each against the cap: the virial pair `(α, Q)`.
-pub const BAKED: [&str; 1] = [MixedAlphaVirialDefaults::ENTRY];
+/// The decode entries baked beyond the gallery, each against the cap: the virial pair `(α, Q)` and region D's
+/// third-body pair `(ξ, η)`.
+pub const BAKED: [&str; 2] = [MixedAlphaVirialDefaults::ENTRY, ThirdBodyDefaults::ENTRY];
 
 /// The axis cap: the most entries baked beyond the gallery.
 pub fn cap() -> usize {

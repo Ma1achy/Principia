@@ -103,7 +103,9 @@ use super::{encode_at, Encoded, SimplexClamp};
 use crate::chart::invariant::{l_max, InvariantChart, InvariantLE, InvariantLK, WarpReal};
 use crate::chart::mixed::{Coordinate, Quantity};
 use crate::chart::warp::AxisWarp;
-use crate::chart::{ChartDecode, Constraint, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere};
+use crate::chart::{
+    ChartDecode, Constraint, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody,
+};
 use crate::decode::config::{self, Config};
 use crate::decode::descriptor::pi_image;
 use crate::decode::hold::{hold_ic, Targets};
@@ -693,6 +695,25 @@ impl<P: Copy + FloatConst> ByKind for ShapeSphere<P> {
             ),
         };
         [Coord::At(u), Coord::At(v)]
+    }
+}
+
+/// The third-body plane: both axes kind 2 in the configuration block, the state's signed `(ξ, η)`
+/// (`crate::chart::third_body::plane_at`) through the window's affine map, so a state with `λ̃_y < 0` is placed below
+/// `η = 0`, never folded onto its mirror. The held masses and momenta are [`encode_into`]'s comparison.
+impl<P: Copy> ByKind for ThirdBody<P> {
+    fn coords<S, R>(&self, e: &Encoded<R>) -> [Coord<R>; 2]
+    where
+        S: Selection,
+        R: LinkReal + PayloadReal + From<P>,
+    {
+        let w = <R as From<P>>::from;
+        let p = crate::chart::third_body::plane_at(&e.canonical.ic);
+        let at = |k: usize| {
+            let h = w(self.half[k]);
+            Coord::At((p[k] - (w(self.centre[k]) - h)) / (h + h))
+        };
+        [at(0), at(1)]
     }
 }
 

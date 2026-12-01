@@ -29,7 +29,7 @@ const HELPERS: [&str; 3] = [
 ];
 
 /// The charts' decode entries the stage has.
-const CHART_ENTRIES: usize = 13;
+const CHART_ENTRIES: usize = 14;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")

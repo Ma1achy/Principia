@@ -343,6 +343,7 @@ fn check_registry(listed: Vec<&'static str>) {
         ("mixed_energy", "MixedEnergy"),
         ("mixed_mass_ratio", "MixedMassRatio"),
         ("mapped_invariant_lk", "Mapped"),
+        ("third_body", "ThirdBody"),
     ];
     assert_eq!(
         listed,
@@ -402,7 +403,7 @@ type Pin = (&'static str, [f64; 3], [[f64; 2]; 3], [[f64; 2]; 3]);
 /// `burrau_theta_k`, `burrau_theta_lz`, `invariant_le`, `invariant_lk`, `mixed_energy` and `mapped_invariant_lk` are
 /// now the expansion seed's, `vᵢ = (ω·J + λ)·rᵢ`; their masses, positions, `K` and `L_z` are unchanged, and the
 /// measurement was redone (`cargo xtask gate encode-eps-phys`, every input its expected outcome).
-const PINS: [Pin; 17] = [
+const PINS: [Pin; 18] = [
     (
         "latent",
         [0.6272664253929692, 0.21246580628066192, 0.16026776832636883],
@@ -623,6 +624,20 @@ const PINS: [Pin; 17] = [
             [-0.30715371671248404, 0.02497899307643847],
             [0.023264535038440233, -0.30278143599578544],
             [0.28388918167404376, 0.2778024429193469],
+        ],
+    ),
+    (
+        "third_body",
+        [0.3333333333333333, 0.3333333333333333, 0.3333333333333333],
+        [
+            [-1.0151294522759395, -0.1352504452001148],
+            [1.3274769760531517, -0.1352504452001148],
+            [-0.3123475237772122, 0.2705008904002296],
+        ],
+        [
+            [0.024343080763244655, 0.0],
+            [0.024343080763244655, 0.0],
+            [-0.04868616152648931, 0.0],
         ],
     ),
 ];

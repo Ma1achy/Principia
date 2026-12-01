@@ -51,11 +51,13 @@ pub enum DecodeChart {
     EuclidPlane,
     /// The `θ × K` strip.
     BurrauThetaK,
+    /// The third-body plane `(ξ, η)`, region D's pair: the lowering appendix's Anosova physical-frame row.
+    ThirdBody,
 }
 
 impl DecodeChart {
     /// Every chart, in lowering's appendix's order.
-    pub const ALL: [DecodeChart; 7] = [
+    pub const ALL: [DecodeChart; 8] = [
         DecodeChart::Latent,
         DecodeChart::ShapeSphere,
         DecodeChart::InvariantLE,
@@ -63,6 +65,7 @@ impl DecodeChart {
         DecodeChart::MassSimplex,
         DecodeChart::EuclidPlane,
         DecodeChart::BurrauThetaK,
+        DecodeChart::ThirdBody,
     ];
 
     /// Its section's name in [`DECODE_WGSL`] (`xtask::fragment_wgsl::DECODE_CHARTS`).
@@ -75,6 +78,7 @@ impl DecodeChart {
             DecodeChart::MassSimplex => "mass_simplex",
             DecodeChart::EuclidPlane => "euclid_plane",
             DecodeChart::BurrauThetaK => "burrau_theta_k",
+            DecodeChart::ThirdBody => "third_body",
         }
     }
 }

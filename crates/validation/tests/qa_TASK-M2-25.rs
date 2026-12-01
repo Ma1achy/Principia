@@ -15,11 +15,11 @@
 //!   the latent chart's `z` panel expected hatched.
 //! - REQ-TOOL-029, R-437 (`qa_m225_decode_off_lattice_and_pole`): every chart's fragment decode at fuzzed chart points
 //!   (depth-20 cells, a fixed seed) and at the square's centre `(½, ½)` (the shape sphere's `n₀` pole, where its
-//!   inverse's `atan2(q, p)` has both operands 0): each of the 27 values within REQ-DEC-043's factor of the f64
-//!   `decodeOnly()`, the tag equal, and `Σm = 1`, `CoM = 0`, `I = 1`; at the centre, where R-437 asks the GPU to agree
-//!   with the CPU, the CPU's f32 decode of the same source (the pole is a near-coincident pair on the shape sphere at
-//!   the harness's parameters, outside REQ-DEC-043's measured domain). Control: the reference taken at the mirrored
-//!   point `(1 − u, v)`, and at the centre the CPU's decode at `(¼, ½)`.
+//!   inverse's `atan2(q, p)` has both operands 0; the third-body chart's at `½ + 2⁻⁸`, off its `λ̃ = 0`): each of the
+//!   27 values within REQ-DEC-043's factor of the f64 `decodeOnly()`, the tag equal, and `Σm = 1`, `CoM = 0`, `I = 1`;
+//!   at the centre, where R-437 asks the GPU to agree with the CPU, the CPU's f32 decode of the same source (the pole
+//!   is a near-coincident pair on the shape sphere at the harness's parameters, outside REQ-DEC-043's measured domain).
+//!   Control: the reference taken at the mirrored point `(1 − u, v)`, and at the centre the CPU's decode at `(¼, ½)`.
 //! - REQ-COL-006, R-436 (`qa_m225_agreement_tests_each_operand_on_its_bits`): the agreement preset's own WGSL
 //!   comparison, on the GPU, given each of its four operands (`K`, `V` of the fragment decode, `K₀`, `V₀` of the
 //!   payload) non-finite in turn by its bits (`+∞`, `−∞`, a quiet NaN, a negative NaN, a signalling NaN): the sample
@@ -132,7 +132,10 @@ fn defined_z(chart: DecodeChart, st: [f64; 2], swap: bool) -> ([f64; 8], bool) {
             z[6] = f64::from(INV_Z_MASS[0]);
             z[7] = f64::from(INV_Z_MASS[1]);
         }
-        DecodeChart::MassSimplex | DecodeChart::EuclidPlane | DecodeChart::BurrauThetaK => {}
+        DecodeChart::MassSimplex
+        | DecodeChart::EuclidPlane
+        | DecodeChart::BurrauThetaK
+        | DecodeChart::ThirdBody => {}
     }
     (z, false)
 }
@@ -406,10 +409,18 @@ fn check_off_lattice(mirror: bool) {
         // the same source, since at these parameters n is a near-coincident pair (ρ̃ ≈ 4.9·10⁻⁸), where V ∝ 1/ρ and no
         // f32 decode can meet the f64 one within REQ-DEC-043's factor (whose domain, the golden IC and fuzzed
         // interiors, excludes it). Both are held to the factor of the f32 CPU value.
-        let centre = Scene::new(chart, [1, 1], 1, 0, &[[0, 0]]).unwrap();
+        // The plan is unclear on the third-body chart's centre: (½, ½) is (ξ, η) = (0, 0), where λ̃ = 0 is rho_ratio's
+        // +∞ pole and backends split; chose depth 7's cell (64, 64), ½ + 2⁻⁸ on each axis (rho_ratio 110.85, 19.78 eps
+        // from f64 on the CPU).
+        let (depth, cell, uv) = if chart == DecodeChart::ThirdBody {
+            (7, [64, 64], [0.5 + 1.0 / 256.0; 2])
+        } else {
+            (0, [0, 0], [0.5, 0.5])
+        };
+        let centre = Scene::new(chart, [1, 1], 1, depth, &[cell]).unwrap();
         let w = centre.probe(gpu.device(), gpu.queue()).unwrap()[0];
-        assert_eq!([f32::from_bits(w[37]), f32::from_bits(w[38])], [0.5, 0.5]);
-        let at = if mirror { [0.25, 0.5] } else { [0.5, 0.5] };
+        assert_eq!([f32::from_bits(w[37]), f32::from_bits(w[38])], uv);
+        let at = if mirror { [0.25, 0.5] } else { uv };
         let (cpu, tag) = cpu32(chart, &centre.uniforms, at);
         assert_eq!(
             w[15], tag,
@@ -478,6 +489,7 @@ fn cpu32(
         DecodeChart::MassSimplex => of::<MassSimplex<f32>>(u, uv),
         DecodeChart::EuclidPlane => of::<EuclidPlane<f32>>(u, uv),
         DecodeChart::BurrauThetaK => of::<BurrauThetaK<f32>>(u, uv),
+        DecodeChart::ThirdBody => of::<kernel::chart::ThirdBody<f32>>(u, uv),
     }
 }
 
