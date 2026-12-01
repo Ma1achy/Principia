@@ -472,6 +472,11 @@ fn finite(ic: &Ic<f64>) -> bool {
         .all(|x| x.is_finite())
 }
 
+/// Whether a decode with `tag` and state `ic` is one a blend carries: every number finite and the tag one that blends.
+pub fn carries(tag: Option<Degenerate>, ic: &Ic<f64>) -> bool {
+    finite(ic) && blends(tag, ic)
+}
+
 /// The state an end carries into the blend at a pixel with its flags, or why it carries none.
 fn carried(end: End, pixel: &Pixel) -> Result<(Ic<f64>, Flags), Blank> {
     match pixel {
@@ -1003,11 +1008,8 @@ fn gram(x: &[f64; 9], y: &[f64; 9]) -> f64 {
     dot(x, x) * dot(y, y) - dot(x, y) * dot(x, y)
 }
 
-/// § 17.11's signed fold indicator of `blend` on the `n × n` probe grid of pixel centres (`n ≥ 3`): `J = ∂Y/∂(u, v)`
-/// by central differences on the grid (one-sided at its edges), `Y` the forward map's blocks ([`Blocks::vector`]);
-/// the reference the probe of largest area `√det(JᵀJ)`, the lowest index on a tie; `E` its tangent plane,
-/// orthonormalised; `σ = sign det(EᵀJ)`, not defined where `|det(EᵀJ)| < FOLD_FLOOR·√det(JᵀJ)` or a stencil probe is
-/// blank.
+/// § 17.11's signed fold indicator of `blend` on the `n × n` probe grid of pixel centres (`n ≥ 3`): [`fold_signs`] of the
+/// forward map's blocks ([`Blocks::vector`]) there.
 pub fn fold_indicator<L: Leaves>(blend: &Blend, leaves: &L, n: usize) -> Result<Folds, PathError> {
     assert!(n >= 3, "the probe grid needs three probes a side");
     let centre = |i: usize| (i as f64 + 0.5) / n as f64;
@@ -1020,6 +1022,17 @@ pub fn fold_indicator<L: Leaves>(blend: &Blend, leaves: &L, n: usize) -> Result<
             });
         }
     }
+    Ok(fold_signs(n, &y))
+}
+
+/// § 17.11's signed fold indicator of a map sampled on an `n × n` grid of pixel centres, `y` its value at each, row-major
+/// from the bottom-left, `None` where it has none: `J = ∂Y/∂(u, v)` by central differences on the grid (one-sided at its
+/// edges); the reference the probe of largest area `√det(JᵀJ)`, the lowest index on a tie; `E` its tangent plane,
+/// orthonormalised; `σ = sign det(EᵀJ)`, not defined where `|det(EᵀJ)| < FOLD_FLOOR·√det(JᵀJ)` or a stencil probe is
+/// blank.
+pub fn fold_signs(n: usize, y: &[Option<[f64; 9]>]) -> Folds {
+    assert!(n >= 3, "the probe grid needs three probes a side");
+    assert_eq!(y.len(), n * n, "one value a probe");
     let step = 1.0 / n as f64;
     let diff = |lo: usize, hi: usize, span: f64| -> Option<[f64; 9]> {
         let (a, b) = (y[lo]?, y[hi]?);
@@ -1045,13 +1058,13 @@ pub fn fold_indicator<L: Leaves>(blend: &Blend, leaves: &L, n: usize) -> Result<
             (e1, rest.map(|c| c / norm(&rest)))
         }
         _ => {
-            return Ok(Folds {
+            return Folds {
                 n,
                 sigma: vec![0; n * n],
                 reference,
                 folded: 0.0,
                 undefined: 1.0,
-            })
+            }
         }
     };
     let dot = |a: &[f64; 9], b: &[f64; 9]| a.iter().zip(b).map(|(p, q)| p * q).sum::<f64>();
@@ -1072,7 +1085,7 @@ pub fn fold_indicator<L: Leaves>(blend: &Blend, leaves: &L, n: usize) -> Result<
     let defined = sigma.iter().filter(|s| **s != 0).count();
     let negative = sigma.iter().filter(|s| **s < 0).count();
     let opposite = negative.min(defined - negative);
-    Ok(Folds {
+    Folds {
         n,
         folded: match defined {
             0 => 0.0,
@@ -1081,5 +1094,5 @@ pub fn fold_indicator<L: Leaves>(blend: &Blend, leaves: &L, n: usize) -> Result<
         undefined: (n * n - defined) as f64 / (n * n) as f64,
         sigma,
         reference,
-    })
+    }
 }
