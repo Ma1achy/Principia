@@ -172,6 +172,10 @@ pub mod chart_authoring;
 /// Chart edges in the CPU evaluator: unfold, clamp, saturate and wrap resolve a pixel past an edge before `Φ`.
 pub mod edge;
 
+// The computed axes, the maths: terms, name, ticks and marks from the window, the dual ruler in a blend: documented in
+// the module itself.
+pub mod computed_axes;
+
 // Navigation's geometry, the plane's frame and the direction library (chart_decoder_contract Part 4; TASK-M2-22):
 // documented in the module itself, whose links resolve there.
 pub mod nav;
