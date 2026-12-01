@@ -196,6 +196,10 @@ pub mod lock;
 // the module itself, whose links resolve there.
 pub mod decode_dispatch;
 
+// The decode entries baked beyond the gallery, the axis cap and their pipelines made on first use: documented in the
+// module itself.
+pub mod variants;
+
 // The first slice, R-926's route on three of the kernel's charts against today's decode (TASK-M2-86): documented in the
 // module itself, whose links resolve there.
 pub mod first_slice;
