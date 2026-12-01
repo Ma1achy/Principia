@@ -1967,6 +1967,12 @@ fn prefixed(text: &str, prefix: &str, kind: Kind, extra: &[&str]) -> Result<Stri
     Ok(out)
 }
 
+/// Whether `text` is a node of `kind`'s code: its names are the node's own and it defines its slot's function with
+/// the slot's signature, as the assembler requires of every occupant.
+pub fn check_slot(kind: Kind, text: &str) -> Result<(), AssembleError> {
+    prefixed(text, "n0_", kind, &[]).map(|_| ())
+}
+
 /// A function header's tokens after its name, `( <name>: <type>, … ) -> <type>`, as `fn(<type>, …) -> <type>`, each
 /// type with its white space removed and WGSL's predeclared aliases `vec3f` and `vec4f` written out, as is the
 /// assembler's `Field`.

@@ -71,6 +71,7 @@ pub mod embed;
 pub mod export;
 pub mod frame_record;
 pub mod ftle_provisional;
+pub mod graph_text;
 pub mod headless;
 pub mod hot_reload;
 pub(crate) mod lex;
