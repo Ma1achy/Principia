@@ -38,6 +38,8 @@ use super::registry::{AxisSpec, ChartSpec, Primitive, Registry};
 use super::validate::{validate_spec, ValidatedSpec};
 use crate::chart_validate::{validate_holds, Refusal};
 use crate::contract::sim_config::LATENT_DIM;
+use crate::edge::resolve::{Control, EdgeResolve};
+use crate::edge::Resolved;
 use crate::lock::FrozenControls;
 use crate::lookup::{
     lookup_held_params, lookup_partial_held_params, phys, step4, Exact, Fill, HeldNotice, Locked,
@@ -175,6 +177,7 @@ struct Entry {
     f64: Box<dyn Erased64>,
     f32: Option<Box<dyn Erased32>>,
     hidden: Option<Hidden>,
+    edges: Option<Box<dyn EdgeResolve>>,
 }
 
 /// A nonlinear chart's hidden coordinates, which the lock reads (`FrozenControls`): the controls it holds frozen, and
@@ -211,6 +214,7 @@ impl Charts {
                 f64: Box::new(chart),
                 f32: None,
                 hidden: None,
+                edges: None,
             },
         );
         self
@@ -232,6 +236,26 @@ impl Charts {
                 f64: Box::new(chart),
                 f32: None,
                 hidden: Some(hidden),
+                edges: None,
+            },
+        );
+        self
+    }
+
+    /// The chart `name` held at f64 with its edges ([`Composed::decode_edged`]): the pixels past `[0,1]²` show what
+    /// its row of [`crate::edge::table`] declares.
+    pub fn with_edges<C>(mut self, name: &'static str, chart: C) -> Self
+    where
+        C: Fill + EdgeResolve + Clone + 'static,
+        f64: From<C::Param>,
+    {
+        self.entries.insert(
+            name,
+            Entry {
+                f64: Box::new(chart.clone()),
+                f32: None,
+                hidden: None,
+                edges: Some(Box::new(chart)),
             },
         );
         self
@@ -316,6 +340,7 @@ impl Composed {
                         q2: narrow(q2),
                     })),
                     hidden: None,
+                    edges: None,
                 }
             }
             Lowering::Baked { chart, .. } => charts
@@ -392,6 +417,23 @@ impl Composed {
     pub fn decode(&self, u: f64, v: f64) -> Decoded<f64> {
         self.routed.decode.fetch_add(1, Ordering::Relaxed);
         self.entry.f64.decode(u, v, &self.holds)
+    }
+
+    /// The pixel at `(u, v)` after its edges, and its decode at the resolved point on the resolved sheet; `None` where
+    /// the chart was not registered with [`Charts::with_edges`] or the spec sets a hold (a hold on the second sheet is
+    /// not built). Inside `[0,1]²` the decode is [`Composed::decode`]'s bits.
+    pub fn decode_edged(
+        &self,
+        u: f64,
+        v: f64,
+        control: &Control,
+    ) -> Option<(Decoded<f64>, Resolved)> {
+        let edges = self.entry.edges.as_ref()?;
+        if !self.holds.is_off() {
+            return None;
+        }
+        self.routed.decode.fetch_add(1, Ordering::Relaxed);
+        Some(edges.resolve_decode([u, v], control))
     }
 
     /// `D ∘ Φ` at `(u, v)` at f32, where the table held the chart at f32, through the spec's holds where it sets any.
