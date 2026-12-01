@@ -1,0 +1,92 @@
+# One platform of an indev build (indev.yml): the release binaries, their archive, a check of the archive, and the
+# archive as a workflow artifact. The caller has checked out the commit and picked a hosted runner; each platform is its
+# own job there, not a matrix, so the PC-job tests can read every job's runner.
+name: indev-build
+description: Build, archive and check the app and the CLI for one platform
+inputs:
+  platform:
+    description: macos-arm64, linux-x86_64 or windows-x86_64
+    required: true
+  exe:
+    description: The executables' suffix, empty or .exe
+    required: true
+  ext:
+    description: The archive's extension, tar.gz or zip
+    required: true
+  tag:
+    required: true
+    description: The build's tag
+  sha:
+    required: true
+    description: The commit built
+  date:
+    required: true
+    description: The commit's date, YYYYMMDD
+  repo:
+    required: true
+    description: owner/name
+runs:
+  using: composite
+  steps:
+    # Nothing kept local (atlas-params.json, docs/incoming/_local/) may be in the checkout an archive is built from.
+    - name: Refuse local-only files
+      shell: bash
+      run: bash scripts/indev/refuse_local_only.sh .
+    - shell: bash
+      run: rustup toolchain install
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: indev-${{ inputs.platform }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - uses: ./.github/actions/cargo-ci-config
+    # The tag the app's About window shows; only this workflow sets it.
+    - shell: bash
+      env:
+        PRIN_BUILD_TAG: ${{ inputs.tag }}
+      run: cargo build --release --locked -p gui -p prin
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: notices
+        path: ${{ runner.temp }}/notices
+    - name: Archive
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+        EXE: ${{ inputs.exe }}
+        EXT: ${{ inputs.ext }}
+        TAG: ${{ inputs.tag }}
+        SHA: ${{ inputs.sha }}
+        DAY: ${{ inputs.date }}
+        REPO: ${{ inputs.repo }}
+      run: |
+        bash scripts/indev/package.sh "$PLATFORM" "$EXE" "$EXT" "$TAG" "$SHA" "$DAY" "$REPO" \
+          "$RUNNER_TEMP/notices/THIRD-PARTY-NOTICES" dist
+    # The archive unpacked in an empty folder, its CLI started, and its contents and size in the run's summary.
+    - name: Check the archive
+      shell: bash
+      env:
+        EXT: ${{ inputs.ext }}
+        EXE: ${{ inputs.exe }}
+      run: |
+        set -euo pipefail
+        archive=$(ls dist/principia-indev-*)
+        check=$(mktemp -d)
+        if [ "$EXT" = zip ]; then 7z x -bso0 -o"$check" "$archive"; else tar -xzf "$archive" -C "$check"; fi
+        folder=$(ls "$check")
+        for f in principia"$EXE" prin"$EXE" README-indev.txt THIRD-PARTY-NOTICES; do test -s "$check/$folder/$f"; done
+        "$check/$folder/prin$EXE" --help > /dev/null
+        {
+          echo "### $(basename "$archive")"
+          echo
+          echo "Archive: $(wc -c < "$archive") bytes"
+          echo
+          echo '```'
+          (cd "$check/$folder" && ls -l)
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: principia-${{ inputs.platform }}
+        path: dist/*
+        retention-days: 14
+        if-no-files-found: error

@@ -1,0 +1,68 @@
+name: Feedback on an indev build
+description: Something you noticed while using Principia: a bug, a rough edge, a wish.
+title: "[feedback] "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues here are public.** Leave out personal details, and crop screenshots to the app.
+
+        Thank you. Plain words are fine; nothing here needs to be technical.
+  - type: input
+    id: build
+    attributes:
+      label: Build
+      description: The indev build you were using, for example `indev-20261201-1a2b3c4`. The download page fills this in; the README in your download names it too.
+      placeholder: indev-YYYYMMDD-abcdef0
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Explore
+        - Stain editor
+        - Charts
+        - Physics/results
+        - Export
+        - Install/startup
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: did
+    attributes:
+      label: What you did
+      description: The steps, as best you remember them.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Drag images or a short screen recording into this box to attach them.
+  - type: dropdown
+    id: matters
+    attributes:
+      label: How much it matters
+      options:
+        - Blocks me from using it
+        - Gets in the way
+        - Minor annoyance
+        - Nice to have
+    validations:
+      required: true

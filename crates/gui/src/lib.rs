@@ -2,6 +2,7 @@
 //! gui_state_contract §1). The app shell, on an engine side the app is generic over: the mock engine (R-390), always compiled,
 //! or the real engine's data contract. The `mock` feature only chooses the engine the binary runs (RQ-252).
 
+pub mod about;
 pub mod app;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bench;
@@ -34,6 +35,7 @@ pub mod web;
 
 #[cfg(test)]
 mod tests {
+    mod about;
     mod canvas_gestures_mock;
     mod cli;
     mod code_views;

@@ -1,0 +1,199 @@
+# Indev builds: the app (`gui`) and the CLI (`prin`) in release mode for macOS arm64, Linux x86_64 and Windows x86_64,
+# one archive each, published as a GitHub pre-release `indev-YYYYMMDD-<shortsha>` on main's head. The owner downloads
+# the latest from the Pages site (`pages.yml`) and gives feedback through the issue form.
+#
+# Runs daily and builds only when main's head has no `indev-*` tag yet. A manual run (workflow_dispatch) with
+# `dry_run` true builds everything and keeps the archives as workflow artifacts, with no tag and no release; a run on
+# any branch but main is always a dry run. Hosted runners only; the token is `contents: read` except in `release`;
+# no secrets; nothing runs code from a pull request or a fork.
+#
+# The plan is unclear here; chose to build no GPU kernel because the real engine computes on the CPU and `render`
+# embeds the checked-in WGSL (`include_str!`), so no file from `cargo xtask build-kernel` is read at run time and the
+# archive needs none. When the app loads the kernel's output, build it as ci.yml's `gpu-shard` does and ship it.
+name: indev
+
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "auto: a release on main, a dry run on any other branch. true: never release."
+        type: choice
+        options: [auto, "true", "false"]
+        default: auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: indev
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+
+jobs:
+  gate:
+    name: Does this commit need a build?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+      dry_run: ${{ steps.decide.outputs.dry_run }}
+      sha: ${{ steps.decide.outputs.sha }}
+      tag: ${{ steps.decide.outputs.tag }}
+      date: ${{ steps.decide.outputs.date }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: The notes' parser and its controls
+        run: python3 scripts/indev/test_notes.py
+      - name: The local-only file guard and its controls
+        run: python3 scripts/indev/test_refuse.py
+      - name: Refuse local-only files in the checkout
+        run: bash scripts/indev/refuse_local_only.sh .
+      - name: Decide
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DRY_INPUT: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          day=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d HEAD)
+          tag="indev-${day}-${sha:0:7}"
+          dry=false
+          # Never a release from a branch other than main, whatever the input says.
+          if [ "$REF" != refs/heads/main ]; then dry=true; fi
+          if [ "$EVENT" = workflow_dispatch ] && [ "$DRY_INPUT" = true ]; then dry=true; fi
+          build=true
+          if [ -n "$(git tag --points-at HEAD --list 'indev-*')" ] && [ "$dry" = false ]; then
+            build=false
+            echo "main's head $sha already has an indev tag: nothing to build." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo "build=$build"
+            echo "dry_run=$dry"
+            echo "sha=$sha"
+            echo "tag=$tag"
+            echo "date=$day"
+          } >> "$GITHUB_OUTPUT"
+
+  notices:
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
+    name: Third-party notices
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - run: rustup toolchain install
+      # Installed from outside the checkout, so rust-toolchain.toml's nightly does not build the tool.
+      - name: Install cargo-about
+        working-directory: ${{ runner.temp }}
+        run: cargo +stable install cargo-about --version =0.9.3 --locked --features cli
+      - run: bash scripts/indev/notices.sh "$RUNNER_TEMP/THIRD-PARTY-NOTICES"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: notices
+          path: ${{ runner.temp }}/THIRD-PARTY-NOTICES
+          retention-days: 14
+
+  build-macos-arm64:
+    needs: [gate, notices]
+    runs-on: macos-14
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - uses: ./.github/actions/indev-build
+        with:
+          platform: macos-arm64
+          exe: ""
+          ext: tar.gz
+          tag: ${{ needs.gate.outputs.tag }}
+          sha: ${{ needs.gate.outputs.sha }}
+          date: ${{ needs.gate.outputs.date }}
+          repo: ${{ github.repository }}
+
+  build-linux-x86_64:
+    needs: [gate, notices]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - uses: ./.github/actions/indev-build
+        with:
+          platform: linux-x86_64
+          exe: ""
+          ext: tar.gz
+          tag: ${{ needs.gate.outputs.tag }}
+          sha: ${{ needs.gate.outputs.sha }}
+          date: ${{ needs.gate.outputs.date }}
+          repo: ${{ github.repository }}
+
+  build-windows-x86_64:
+    needs: [gate, notices]
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - uses: ./.github/actions/indev-build
+        with:
+          platform: windows-x86_64
+          exe: ".exe"
+          ext: zip
+          tag: ${{ needs.gate.outputs.tag }}
+          sha: ${{ needs.gate.outputs.sha }}
+          date: ${{ needs.gate.outputs.date }}
+          repo: ${{ github.repository }}
+
+  release:
+    needs: [gate, build-macos-arm64, build-linux-x86_64, build-windows-x86_64]
+    if: needs.gate.outputs.build == 'true' && needs.gate.outputs.dry_run == 'false' && github.ref == 'refs/heads/main'
+    name: Pre-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: principia-*
+          merge-multiple: true
+          path: dist
+      - name: Release notes
+        env:
+          TAG: ${{ needs.gate.outputs.tag }}
+          SHA: ${{ needs.gate.outputs.sha }}
+          DAY: ${{ needs.gate.outputs.date }}
+          REPO: ${{ github.repository }}
+        run: python3 scripts/indev/notes.py --repo "$REPO" --tag "$TAG" --head "$SHA" --date "$DAY" --out "$RUNNER_TEMP/notes.md"
+      # Pull request titles are in the notes file only. A tag is never moved or deleted: one that exists fails here.
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.gate.outputs.tag }}
+          SHA: ${{ needs.gate.outputs.sha }}
+          DAY: ${{ needs.gate.outputs.date }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          gh release create "$TAG" dist/* --prerelease --target "$SHA" \
+            --title "Indev $DAY (${SHA:0:7})" --notes-file "$RUNNER_TEMP/notes.md"
