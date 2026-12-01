@@ -244,6 +244,20 @@ tier                the quality settings actually used
 no jitter field: the footprint fixes the copies' offsets (R-80). This record layout bumps the
 embedding `version`; the byte value is set with the rest of the header (R-71).
 
+**The build hash's component: the decoder's identity.** The `build hash` line is not the commit and not a hash of the
+build's files: either changes with an edit the decode never sees, and would refuse records this build recreates. It is
+the 64-bit FNV-1a, sixteen hex digits, of what the decode *does* (`engine::embed_payload::decoder_identity`): the bits
+of the decoded masses, positions and momenta of 64 fixed latents, both directly and placed by the latent chart, under
+the default links, with the names of the link entries and of the charts. A change to the decode, to the latent chart,
+or to a link entry or chart name changes it; a comment, a renamed helper, a GUI edit or a new build target does not.
+The other links and the other charts travel as ids and parameters, and their own identity is each recorded link's entry
+hash (below). A record whose `build.decoder` differs from the reading build's is refused, "state present, cannot
+recreate", before anything renders; so is one whose `build.schema` differs and which holds no entry hashes.
+
+**Removed lines.** The prototype's `rEsc`, `eta` and `nSync` are not in the record, and neither is any jitter field
+(the footprint fixes the copies' offsets): a record that holds a `jitter_frac` at any depth is not read. `z₀` is the
+8-D latent, never the prototype's 10 components.
+
 **The record's `SimConfig` and `RenderState` are in their canonical serialisation (R-309)**, the one snapshot JSON,
 share links and the profiler header's `config` carry (`principia_gui_state_contract.md` §2).
 

@@ -93,6 +93,7 @@ pub use render;
 /// structural sets of quad metadata (TASK-M1-13).
 pub mod synthetic;
 
+pub mod embed_payload;
 pub mod trajectory;
 
 /// Time as the map's last coordinate: the playhead the window's centre along it, a pixel's time to an integer boundary

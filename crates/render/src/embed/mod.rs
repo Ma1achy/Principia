@@ -5,6 +5,7 @@
 //! writer and the angle search that reads it after arbitrary rotation. [`Image`] is the pixels both sides work on.
 
 pub mod hybrid;
+pub mod payload;
 pub mod reader;
 pub mod record;
 pub mod search;
