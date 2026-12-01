@@ -232,6 +232,12 @@ impl StainGraph {
         }
     }
 
+    /// The graph of `nodes` and `wires`, checked as any graph is ([`StainGraph::check`]): what a text opened as nodes
+    /// becomes.
+    pub fn from_parts(nodes: Vec<Node>, wires: Vec<Wire>) -> Result<StainGraph, GraphError> {
+        StainGraph::try_from(Parts { nodes, wires })
+    }
+
     /// The node `id`.
     pub fn node(&self, id: NodeId) -> Option<&Node> {
         self.nodes.get(&id)
