@@ -866,7 +866,7 @@ pub fn same_quantity_without_k_q(a: &str, b: &str) -> bool {
 
 /// R-849's general numerical solve, as a typed combination with no registered inverse reports it (§ 3, § 7.3;
 /// RQ-816 (a), point (i)): the coordinates it solves for, its branch rule, its seams and its convergence per pixel.
-/// TASK-M2-73 builds the solve; this is what it is held to, and it is never a registered numerical inverse.
+/// [`crate::chart_batch`] runs it; it is never a registered numerical inverse.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeneralSolve {
     /// The combination.
@@ -890,10 +890,12 @@ pub enum Convergence {
     PerPixel,
 }
 
-/// The general solve's branch rule (§ 7.3).
+/// The general solve's branch rule (§ 7.3). The plan is unclear here; chose to run every start and take the nearest
+/// root to the slice centre over "the first start that converges", since which start wins is a property of Newton's
+/// basins, not of the chart.
 pub const GENERAL_BRANCH: &str = "Newton in f64 from a fixed list of starts, the pixel's own coordinates the only \
-     input; the first start that converges gives the root, and within a fixed δ of a tie, the root nearest the slice \
-     centre";
+     input; every start is run, and of the roots found the one nearest the slice centre is taken, and within a fixed δ \
+     of a tie the one on the positive-determinant sheet";
 
 /// The general solve's seams (§ 7.3).
 pub const GENERAL_SEAMS: &str =
