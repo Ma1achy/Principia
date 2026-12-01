@@ -107,19 +107,22 @@ fn mock_stain_preview_a_choice_is_one_undoable_set_field() {
     check_one_edit((&g0, d0, rows), &app, replaced);
     // The look and the assembled code follow the graph.
     assert_eq!(look(graph(&app))[2], 1.0);
+    // The assembler's code names each node's built-in occupant.
+    let combiner = |code: &str, occupant: &str| {
+        assert!(
+            code.contains(&format!("combiner, built-in `{occupant}`")),
+            "{code}"
+        )
+    };
     let code = app.side().stain_content().expect("the mock's content").code;
-    assert!(code.contains("return with_l(c, b);"), "{code}");
+    combiner(&code, "replace_l");
+    rejects("the code before the choice", || combiner(&code, "multiply"));
     // Undo restores the graph, and so the look and the code.
     app.undo();
     let _ = h.frame(&mut app, Vec::new());
     assert_eq!(graph(&app), &g0);
     assert_eq!(look(graph(&app)), look(&g0));
-    assert!(app
-        .side()
-        .stain_content()
-        .unwrap()
-        .code
-        .contains("return c * b;"));
+    combiner(&app.side().stain_content().unwrap().code, "multiply");
     rejects("an edit with no undo step", || {
         check_one_edit((&g0, depth(&app), rows), &app, replaced)
     });
@@ -140,12 +143,14 @@ fn mock_stain_preview_a_source_field_shifts_the_look() {
         look(&g0)[3],
         "the phase follows the field"
     );
-    assert!(app
-        .side()
-        .stain_content()
-        .unwrap()
-        .code
-        .contains("colour(ctx.ftle)"));
+    // The assembler's code reads the picked field from the sample.
+    let reads_field =
+        |code: &str, field: &str| assert!(code.contains(&format!("ctx.sample.{field})")), "{code}");
+    let code = app.side().stain_content().unwrap().code;
+    reads_field(&code, "ftle");
+    rejects("the code reading the field before", || {
+        reads_field(&code, "state")
+    });
     rejects("the field unchanged", || {
         check_one_edit((&g0, d0, rows), &app, reads("state"))
     });
@@ -187,12 +192,14 @@ fn mock_stain_preview_look_reads_the_graph() {
     none.set_occupant(OUTCOME, Occupant::None).unwrap();
     assert_eq!(look(&none)[3], 0.0);
     assert_eq!(look(&none)[0], 1.0);
-    // The assembled code reads each combiner input's field.
-    let code = crate::mock::stain::assembled(&g);
-    assert!(
-        code.contains("return combine(colour(ctx.state), brightness(ctx.t_end_step));"),
-        "{code}"
-    );
+    // The assembled code reads each source's field, the one the colour reads and the one the brightness reads.
+    let code = crate::mock::stain::code(&g);
+    for field in ["state", "t_end_step"] {
+        assert!(
+            code.contains(&format!("Field(f32(ctx.sample.{field})")),
+            "{field}: {code}"
+        );
+    }
     // A colour with no occupant, though wired, or with no field wired into it, is not live: a grey ramp.
     let mut empty = g.clone();
     empty.set_occupant(NodeId(4), Occupant::None).unwrap();

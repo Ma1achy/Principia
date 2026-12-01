@@ -19,6 +19,11 @@
       "name": "node-wgsl",
       "surface": { "kind": "gui", "screen": "02_stain", "steps": ["click_node", "node_wgsl"] },
       "artboard": "docs/gui/design/02_stain.png"
+    },
+    {
+      "name": "remove-brightness",
+      "surface": { "kind": "gui", "screen": "02_stain", "steps": ["remove_brightness"] },
+      "artboard": "docs/gui/design/02_stain.png"
     }
   ]
 }

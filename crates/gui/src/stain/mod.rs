@@ -26,6 +26,7 @@ pub mod code_view;
 pub mod controls;
 pub mod library;
 pub mod needs;
+pub mod palette;
 pub mod preview;
 pub mod problems;
 pub mod standing;
@@ -163,6 +164,8 @@ pub const EDIT_WGSL: ScopeId = "stain_insp_edit_wgsl";
 pub const DUPLICATE: ScopeId = "stain_insp_duplicate";
 /// The inspector's Revert: an edit's, back to the source it was made from.
 pub const REVERT: ScopeId = "stain_insp_revert";
+/// The inspector's Restore: a colour or brightness node Delete set to None, back to what it held.
+pub const RESTORE: ScopeId = "stain_insp_restore";
 /// The Problems pane's auto-recompile.
 pub const AUTO_RECOMPILE: ScopeId = "stain_auto_recompile";
 /// The Problems pane's Recompile.
@@ -545,6 +548,9 @@ fn wanted(g: &StainGraph, s: &Scratch, content: Option<&Content>) -> Vec<(ScopeI
         out.extend(scopes.into_iter().map(|scope| (INSPECTOR, scope)));
     }
     if let (Some(n), Some(c)) = (s.selected().and_then(|id| g.node(id)), content) {
+        if canvas::restorable(&s.canvas, n) {
+            out.push((INSPECTOR, Scope::control(RESTORE, "Restore")));
+        }
         let offered = yours::offer_scopes(&c.yours, n.id);
         out.extend(offered.into_iter().map(|scope| (INSPECTOR, scope)));
         for (choice, id) in choices(n, c).into_iter().zip(CHOICE_IDS.iter()) {
@@ -558,7 +564,7 @@ fn wanted(g: &StainGraph, s: &Scratch, content: Option<&Content>) -> Vec<(ScopeI
                 }
             }
         }
-        if n.kind != NodeKind::Out {
+        if n.kind != NodeKind::Out && !palette::holds_none(n) {
             out.push((
                 INSPECTOR,
                 Scope::control(EDIT_WGSL, "Edit this node's WGSL"),
@@ -664,10 +670,20 @@ pub fn activate(
             Some(load) => {
                 s.library.selected = None;
                 s.yours.remembered.clear();
+                // Ids recur across graphs: what a node of the last one held is no node's of this one.
+                s.canvas.removed.clear();
                 out.loads |= load.graph != *g;
                 out.select = Some(load);
             }
             None => s.library.selected = content.and_then(|c| library::row(c, k)).map(|_| k),
+        }
+    } else if id == RESTORE {
+        if let Some(node) = s.selected() {
+            out.edits.extend(canvas::resolve(
+                canvas::Ask::Restore(node),
+                g,
+                &mut s.canvas,
+            ));
         }
     } else if id == EDIT_WGSL {
         s.view = View::Node;
@@ -721,6 +737,19 @@ pub fn activate(
                 }
                 controls::Act::Step(_) | controls::Act::Type => {}
             }
+        }
+    }
+}
+
+/// Makes each edit the canvas's gestures asked one `SetField`, in turn, each on the graph the ones before it left.
+pub fn asked(s: &mut Scratch, g: &StainGraph, out: &mut Out) {
+    let mut now = g.clone();
+    for ask in std::mem::take(&mut s.canvas.asked) {
+        if let Some(edit) = canvas::resolve(ask, &now, &mut s.canvas) {
+            if let Edit::Render(RenderField::StainGraph(next)) = &edit.edit {
+                now = next.clone();
+            }
+            out.edits.push(edit);
         }
     }
 }
@@ -892,6 +921,7 @@ pub fn show(
         keys,
         clicked,
     );
+    asked(s, page.graph, out);
     preview::show(
         &mut own("stain_inspector"),
         regions.right,

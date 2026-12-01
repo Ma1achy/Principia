@@ -1627,7 +1627,8 @@ fn mock_keyboard_capture_steps() {
             "compass_case_badge",
             "decoder",
             "pipeline_wgsl",
-            "node_wgsl"
+            "node_wgsl",
+            "remove_brightness"
         ]
     );
     let err = Step::parse("zoom").expect_err("an unknown step");

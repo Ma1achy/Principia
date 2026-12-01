@@ -181,6 +181,8 @@ pub enum GuiStep {
     PipelineWgsl,
     /// Show the Stain canvas's Node WGSL view.
     NodeWgsl,
+    /// Select the Stain canvas's brightness node and press Delete: it shows ghosted.
+    RemoveBrightness,
 }
 
 impl GuiStep {
@@ -216,6 +218,7 @@ impl GuiStep {
             GuiStep::Decoder => "decoder",
             GuiStep::PipelineWgsl => "pipeline_wgsl",
             GuiStep::NodeWgsl => "node_wgsl",
+            GuiStep::RemoveBrightness => "remove_brightness",
         }
     }
 }

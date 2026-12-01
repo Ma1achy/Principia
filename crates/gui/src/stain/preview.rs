@@ -19,8 +19,8 @@ use engine::contract::render_state::NodeKind;
 use engine::contract::stain::describe::{Description, OutPort, Standing};
 
 use super::{
-    canvas, choices, chosen, controls, description, duplicable, needs, standing, yours, Out, Page,
-    Scratch, CHOICE_IDS, DUPLICATE, EDIT_WGSL, REVERT,
+    canvas, choices, chosen, controls, description, duplicable, needs, palette, standing, yours,
+    Out, Page, Scratch, CHOICE_IDS, DUPLICATE, EDIT_WGSL, RESTORE, REVERT,
 };
 use crate::keyboard::scopes::ScopeId;
 use crate::windows::Keys;
@@ -147,6 +147,18 @@ fn inspector(
         first.make_ascii_uppercase();
     }
     ui.label(RichText::new(title).heading());
+    let none = palette::holds_none(n);
+    if canvas::restorable(&s.canvas, n) {
+        let label = match canvas::restores_to(&s.canvas, n) {
+            Some(was) => format!("Restore {was}"),
+            None => "Restore".to_owned(),
+        };
+        let restore = ui.button(label);
+        if restore.clicked() {
+            clicked.push(RESTORE);
+        }
+        keys.place(RESTORE, &restore);
+    }
     if !d.about.is_empty() {
         ui.label(&d.about);
     }
@@ -165,14 +177,11 @@ fn inspector(
         yours::offer(ui, &c.yours, n.id, keys, clicked);
         let options = choices(n, c);
         if !options.is_empty() {
-            ui.label(
-                RichText::new(if n.kind == NodeKind::Source {
-                    "▾ Source shader"
-                } else {
-                    "▾ Mode"
-                })
-                .strong(),
-            );
+            let heading = match n.kind == NodeKind::Source {
+                true => "▾ Source shader",
+                false => "▾ Mode",
+            };
+            ui.label(RichText::new(heading).strong());
             ui.horizontal_wrapped(|ui| {
                 for (choice, id) in options.into_iter().zip(CHOICE_IDS.iter()) {
                     let button = ui
@@ -225,7 +234,9 @@ fn inspector(
     for (uniform, value) in edits {
         out.edits.extend(s.set_param(g, n.id, &uniform, value));
     }
-    if n.kind != NodeKind::Out {
+    // The plan is unclear here (§9 gives every node its WGSL); chose no Shader section on a None node, which holds no
+    // code to edit, copy or save.
+    if n.kind != NodeKind::Out && !none {
         ui.label(RichText::new("▾ Shader").strong());
         ui.horizontal(|ui| {
             let edit = ui.button("Edit this node's WGSL");

@@ -76,6 +76,9 @@ pub enum Step {
     Decoder,
     /// Show this view on the Stain canvas, as its toggle's button does.
     View(crate::stain::View),
+    /// Click the mock's brightness node's title on the Stain canvas ([`brightness_point`]) and press Delete: it is set
+    /// to None and drawn ghosted.
+    RemoveBrightness,
 }
 
 /// R-451 B8's golden cases of the compass's cube: the plane the case sets, in the mock preset's frame `(e_a, e_b, e_d)`,
@@ -169,7 +172,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 29] = [
+pub const STEPS: [(&str, Step); 30] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -205,6 +208,7 @@ pub const STEPS: [(&str, Step); 29] = [
     ("decoder", Step::Decoder),
     ("pipeline_wgsl", Step::View(crate::stain::View::Pipeline)),
     ("node_wgsl", Step::View(crate::stain::View::Node)),
+    ("remove_brightness", Step::RemoveBrightness),
 ];
 
 impl Step {
@@ -270,6 +274,24 @@ pub fn node_point(layout: &crate::layout::Layout, pixels_per_point: f32) -> egui
     use crate::stain::canvas::{default_position, TITLE_H};
     let canvas = crate::stain::Regions::new(layout, pixels_per_point, false).canvas;
     let at = default_position(engine::contract::render_state::NodeKind::Colour, 0);
+    canvas.min + at.to_vec2() + egui::vec2(40.0, TITLE_H / 2.0)
+}
+
+/// The point the `remove_brightness` step clicks: on the title of the mock's brightness node at its default place, which
+/// shares its column with the colour node, below it.
+pub fn brightness_point(layout: &crate::layout::Layout, pixels_per_point: f32) -> egui::Pos2 {
+    use crate::stain::canvas::{Canvas, TITLE_H};
+    use engine::contract::render_state::NodeKind;
+    let canvas = crate::stain::Regions::new(layout, pixels_per_point, false).canvas;
+    let g = crate::mock::stain::default_graph();
+    let mut placed = Canvas::default();
+    placed.place(&g);
+    let at = g
+        .nodes()
+        .find(|n| n.kind == NodeKind::Brightness)
+        .and_then(|n| placed.positions.get(&n.id))
+        .copied()
+        .unwrap_or(canvas.min);
     canvas.min + at.to_vec2() + egui::vec2(40.0, TITLE_H / 2.0)
 }
 
@@ -357,6 +379,10 @@ pub fn shoot_case(
                 app.manifold.compass.mode = case.parameters().2;
             }
             Step::View(view) => app.stain.view = *view,
+            Step::RemoveBrightness => {
+                frames.extend(click(brightness_point(&layout, PIXELS_PER_POINT)));
+                frames.extend(key(Key::Delete, Modifiers::NONE));
+            }
             Step::Decoder => {
                 use engine::contract::links;
                 use engine::contract::set_field::{Edit, SetField, SimField};
