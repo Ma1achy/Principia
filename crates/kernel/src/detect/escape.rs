@@ -45,14 +45,19 @@
 //! once per trajectory at `t = 0`: the live `E` differs from it only by drift, and a label must not flip on
 //! integration error.
 //!
-//! **The decisions' forms.** Each is one small function ([`settled`], [`Relative::unbound`], [`pair_unbound`]), with no
-//! `√` and no division at the comparison: the chord is compared squared, and an energy's sign is decided multiplied
-//! through, `|Δv|⁴·d² > 4·(M_pair + m_b)²` for `E_rel > 0` (Part 4), both sides being positive. The quantities under
-//! them still hold divisions (the shape point's by `I`, a velocity's by its mass), and a chord that small can square to
-//! a subnormal, which changes no decision against `tau²` but is not the written form rule 6 asks for. The plan is
-//! unclear here (Part 4 leaves the forms to later work); chose these because
-//! they are the forms Part 4 already writes, and kept each decision in its own function for that task to replace. A
-//! value that is not finite fires nothing: the chord is tested on its bits, and a NaN energy fails its comparison.
+//! **The decisions' forms** ([`settled`], [`Relative::unbound`]; integrator contract Part 4): neither decision takes a
+//! driver `/` or `√`, and each is built from [`crate::canon::Wide`] operations (a mantissa and an integer exponent, each
+//! float operation a rounded sum or an exact-partial-product), which every IEEE backend rounds alike, with no subnormal
+//! or overflowing intermediate for any finite input. `E_rel > 0` is `|W|⁴·|D|² > 4·(M_pair + m_b)²·m_b⁴·M_pair⁶`,
+//! `D = m_i(r_b − r_i) + m_j(r_b − r_j)` and `W = M_pair·p_b − m_b(p_i + p_j)` being `M_pair·d` and `M_pair·m_b·Δv`
+//! cleared of their denominators. `|Δn̂| < tau` is `Σ(Nₖ − J·n̂_lagₖ)² < tau²·J²`, `N = n̂·J` in the Jacobi pair
+//! differences: `J = m₀m₁|ρ|² + m₂|Λ|²`, `N = (m₀m₁|ρ|² − m₂|Λ|², 2s ρ·Λ, 2s ρ∧Λ)`, `s = √(m₀m₁m₂)`, `Λ = m₀(r₂ − r₀) +
+//! m₁(r₂ − r₁)`; `s` is [`crate::canon::wide_sqrt`]'s, a software root. The plan is unclear here: it gives the lagged
+//! register `n̂_lag` no form of its own, and `shape` writes it with its `/` and `√`. Chose to read it as a stored input of the
+//! decision, like the state, because the decision is then identical given identical stored values; the register itself can
+//! differ by an ulp between backends, about `eps/tau` of a chord. The ionisation gate's [`pair_unbound`] still divides by masses. A value that is not finite fires nothing. The farthest body is chosen the same way, by
+//! `|D_a|²·M_b² > |D_b|²·M_a²`. The floats `v2`, `d2` and `mass` of [`Relative`] are values for the other rules and
+//! reports, never the decision.
 //!
 //! **After it fires** the label is live by default: the next mark re-reads it, and the label written when the loop ends
 //! is the last mark's ([`crate::detect::label`]). With the cadence's stop option on
@@ -60,10 +65,14 @@
 
 use spirv_std::num_traits::Float;
 
+use crate::canon::{
+    difference, vector, wide, wide_add, wide_greater, wide_mul, wide_norm2, wide_scale, wide_sqrt,
+    wide_sub, Wide,
+};
 use crate::detect::label::Label;
 use crate::driver::advance::{Count, Width};
-use crate::driver::welford::chord2;
 use crate::generated::constants::{ESCAPE_WINDOW, TAU};
+use crate::generated::links::LinkReal;
 use crate::payload::{
     DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION, DETAIL_ESCAPE_BODY_0, DETAIL_ESCAPE_BODY_1,
     DETAIL_ESCAPE_BODY_2, STATE_ESCAPE,
@@ -80,9 +89,9 @@ pub const TAU_PROVISIONAL: f64 = TAU;
 
 /// The float type the detector runs at: the shape map's, with a sampling index converted and compared ([`Count`]), a
 /// register value read at its width ([`Width`]) and a value's bits read ([`IeeeBits`]). f32 and f64.
-pub trait EscapeReal: Real + Float + Count + Width + IeeeBits {}
+pub trait EscapeReal: Real + Float + Count + Width + IeeeBits + LinkReal {}
 
-impl<R: Real + Float + Count + Width + IeeeBits> EscapeReal for R {}
+impl<R: Real + Float + Count + Width + IeeeBits + LinkReal> EscapeReal for R {}
 
 /// `tau` at the width `R` ([`TAU_PROVISIONAL`]).
 #[inline]
@@ -121,25 +130,76 @@ pub fn is_mark<R: EscapeReal>(index: u32, quantum: R) -> bool {
     index > 0 && marks_at_or_before(index, quantum) > marks_at_or_before(index - 1, quantum)
 }
 
-/// Whether the shape point has settled over the window: the squared chord between `n` and the lagged `n_lag` is
-/// finite, tested on its bits, and below `tau²`.
+/// Whether `x` is finite, by its bits.
 #[inline]
-pub fn settled<R: EscapeReal>(n: [R; 3], n_lag: [R; 3]) -> bool {
-    let c2 = chord2(n, n_lag);
-    let t = tau::<R>();
-    !c2.non_finite_bits() && c2 < t * t
+fn finite<R: EscapeReal>(x: R) -> bool {
+    !x.non_finite_bits()
+}
+
+/// Whether the shape point of the state `(m, r)` has settled over the window: `|n̂ − n̂_lag| < tau`, decided as
+/// `Σ(Nₖ − J·n̂_lagₖ)² < tau²·J²` (the module's note), `J > 0` the common denominator of `n̂ = N/J`. Differences are
+/// formed before they are squared, so the cancellation is the shape point's own, not the squares'. `J = 0` (the bodies
+/// coincident) is not settled.
+#[inline]
+pub fn settled<R: EscapeReal>(m: &[R; 3], r: &[[R; 2]; 3], n_lag: [R; 3]) -> bool {
+    let all = finite(m[0])
+        & finite(m[1])
+        & finite(m[2])
+        & finite(r[0][0])
+        & finite(r[0][1])
+        & finite(r[1][0])
+        & finite(r[1][1])
+        & finite(r[2][0])
+        & finite(r[2][1])
+        & finite(n_lag[0])
+        & finite(n_lag[1])
+        & finite(n_lag[2]);
+    if !all {
+        return false;
+    }
+    let (m0, m1, m2) = (wide(m[0]), wide(m[1]), wide(m[2]));
+    let (x0, x1, x2) = (vector(r[0]), vector(r[1]), vector(r[2]));
+    let rho = difference(x0, x1);
+    let d02 = difference(x0, x2);
+    let d12 = difference(x1, x2);
+    let lam = [
+        wide_add(wide_mul(m0, d02[0]), wide_mul(m1, d12[0])),
+        wide_add(wide_mul(m0, d02[1]), wide_mul(m1, d12[1])),
+    ];
+    let m01 = wide_mul(m0, m1);
+    let a = wide_mul(m01, wide_norm2(rho));
+    let b = wide_mul(m2, wide_norm2(lam));
+    let j = wide_add(a, b);
+    let p = wide_add(wide_mul(rho[0], lam[0]), wide_mul(rho[1], lam[1]));
+    let q = wide_sub(wide_mul(rho[0], lam[1]), wide_mul(rho[1], lam[0]));
+    let s2 = wide_scale(wide_sqrt(wide_mul(m01, m2)), 1);
+    let n = [wide_sub(a, b), wide_mul(s2, p), wide_mul(s2, q)];
+    let e0 = wide_sub(n[0], wide_mul(j, wide(n_lag[0])));
+    let e1 = wide_sub(n[1], wide_mul(j, wide(n_lag[1])));
+    let e2 = wide_sub(n[2], wide_mul(j, wide(n_lag[2])));
+    let sum = wide_add(
+        wide_add(wide_mul(e0, e0), wide_mul(e1, e1)),
+        wide_mul(e2, e2),
+    );
+    let t = wide(tau::<R>());
+    wide_greater(wide_mul(wide_mul(t, t), wide_mul(j, j)), sum)
 }
 
 /// One body's two-body relation to the other two (the module's note): its squared speed and squared distance relative
-/// to their centre of mass, and the total mass.
+/// to their centre of mass, and the total mass, as floats for reports and the other rules; and the two decisions that
+/// are built without a driver division or root: whether it is unbound, and the cleared-denominator form of `d²` that the
+/// farthest body is chosen by.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Relative<R> {
-    /// `|Δv|²`.
+    /// `|Δv|²`, a value.
     pub v2: R,
-    /// `d²`.
+    /// `d²`, a value.
     pub d2: R,
     /// `M_pair + m_b`.
     pub mass: R,
+    unbound: bool,
+    d_num: Wide<R>,
+    d_den: Wide<R>,
 }
 
 impl<R: EscapeReal> Relative<R> {
@@ -150,11 +210,21 @@ impl<R: EscapeReal> Relative<R> {
         self.v2 / two - self.mass / Float::sqrt(self.d2)
     }
 
-    /// Whether `E_rel > 0`, decided as `|Δv|⁴·d² > 4·(M_pair + m_b)²` (the module's note).
+    /// Whether `E_rel > 0`, decided as `|W|⁴·|D|² > 4·(M_pair + m_b)²·m_b⁴·M_pair⁶` (the module's note): `v²d > 2·mass`
+    /// squared, both sides positive, then multiplied through by `(m_b·M_pair)⁴·M_pair²`, positive.
     #[inline]
     pub fn unbound(&self) -> bool {
-        let four = R::count(4);
-        self.v2 * self.v2 * self.d2 > four * self.mass * self.mass
+        self.unbound
+    }
+
+    /// Whether this body is strictly farther from the other two's centre of mass than `other`, `d²` against `d²`
+    /// compared as `|D|²·M_other² > |D_other|²·M²`.
+    #[inline]
+    fn farther_than(&self, other: &Relative<R>) -> bool {
+        wide_greater(
+            wide_mul(self.d_num, other.d_den),
+            wide_mul(other.d_num, self.d_den),
+        )
     }
 }
 
@@ -175,10 +245,66 @@ fn relative_of<R: EscapeReal>(
         pb[0] / mb - (pi[0] + pj[0]) / pair,
         pb[1] / mb - (pi[1] + pj[1]) / pair,
     ];
+    // A state with a value that is not finite is read as all zeros, so nothing is unbound and no body is farther.
+    let ok = finite(mb)
+        & finite(mi)
+        & finite(mj)
+        & finite(rb[0])
+        & finite(rb[1])
+        & finite(ri[0])
+        & finite(ri[1])
+        & finite(rj[0])
+        & finite(rj[1])
+        & finite(pb[0])
+        & finite(pb[1])
+        & finite(pi[0])
+        & finite(pi[1])
+        & finite(pj[0])
+        & finite(pj[1]);
+    let z = R::zero();
+    let g = |x: R| wide(if ok { x } else { z });
+    let (wb, wi, wj) = (g(mb), g(mi), g(mj));
+    let (xb, xi, xj) = (
+        [g(rb[0]), g(rb[1])],
+        [g(ri[0]), g(ri[1])],
+        [g(rj[0]), g(rj[1])],
+    );
+    let (qb, qi, qj) = (
+        [g(pb[0]), g(pb[1])],
+        [g(pi[0]), g(pi[1])],
+        [g(pj[0]), g(pj[1])],
+    );
+    let m_pair = wide_add(wi, wj);
+    let (bi, bj) = (difference(xi, xb), difference(xj, xb));
+    let d = [
+        wide_add(wide_mul(wi, bi[0]), wide_mul(wj, bj[0])),
+        wide_add(wide_mul(wi, bi[1]), wide_mul(wj, bj[1])),
+    ];
+    let w = [
+        wide_sub(
+            wide_mul(m_pair, qb[0]),
+            wide_mul(wb, wide_add(qi[0], qj[0])),
+        ),
+        wide_sub(
+            wide_mul(m_pair, qb[1]),
+            wide_mul(wb, wide_add(qi[1], qj[1])),
+        ),
+    ];
+    let d_num = wide_norm2(d);
+    let w2 = wide_norm2(w);
+    let m_pair2 = wide_mul(m_pair, m_pair);
+    let total = wide_add(m_pair, wb);
+    let u = wide_mul(wide_mul(total, wide_mul(wb, wb)), wide_mul(m_pair2, m_pair));
     Relative {
         v2: dv[0] * dv[0] + dv[1] * dv[1],
         d2: dr[0] * dr[0] + dr[1] * dr[1],
         mass: pair + mb,
+        unbound: wide_greater(
+            wide_mul(wide_mul(w2, w2), d_num),
+            wide_scale(wide_mul(u, u), 2),
+        ),
+        d_num,
+        d_den: m_pair2,
     }
 }
 
@@ -218,11 +344,11 @@ pub struct Escaper {
 pub fn escaper_of<R: EscapeReal>(rel: &[Relative<R>; 3]) -> Escaper {
     let [a, b, c] = *rel;
     let (mut body, mut far) = (DETAIL_ESCAPE_BODY_0, a);
-    if b.d2 > far.d2 {
+    if b.farther_than(&far) {
         body = DETAIL_ESCAPE_BODY_1;
         far = b;
     }
-    if c.d2 > far.d2 {
+    if c.farther_than(&far) {
         body = DETAIL_ESCAPE_BODY_2;
         far = c;
     }
@@ -239,7 +365,7 @@ pub fn escaper<R: EscapeReal>(m: &[R; 3], r: &[[R; 2]; 3], p: &[[R; 2]; 3]) -> E
 }
 
 /// Whether the pair `(mi, ri, pi)`, `(mj, rj, pj)` is unbound and separating: its two-body energy
-/// `½μ|Δv|² − mᵢmⱼ/r` is positive, decided as `(μ|Δv|²)²·r² > 4·(mᵢmⱼ)²` (the module's note), and `Δr·Δv > 0`.
+/// `½μ|Δv|² − mᵢmⱼ/r` is positive, decided as `(μ|Δv|²)²·r² > 4·(mᵢmⱼ)²`, both sides positive, and `Δr·Δv > 0`; `μ` and `Δv` still hold divisions.
 #[inline]
 pub fn pair_unbound<R: EscapeReal>(
     (mi, ri, pi): (R, [R; 2], [R; 2]),
@@ -289,7 +415,7 @@ pub fn test<R: EscapeReal>(
     e_0: R,
 ) -> Verdict {
     let candidate = escaper(m, r, p);
-    let fired = settled(shape(*r, *m), n_lag) && candidate.found;
+    let fired = settled(m, r, n_lag) && candidate.found;
     let detail = if fired && ionised(m, r, p, e_0) {
         DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION
     } else {
