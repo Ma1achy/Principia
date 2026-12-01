@@ -697,6 +697,10 @@ const CHAZY: [&str; 4] = [
     "chazy_delta",
 ];
 
+/// The axis cap (composition design § 11): how many decode entries the kernel bakes beyond the gallery, which decides
+/// no stored bit's meaning, so it is not hashed.
+const AXIS_CAP: [&str; 1] = ["baked_cap"];
+
 #[test]
 fn schema_version_hashes_the_registers_stored_bits_entries() {
     for name in STORED_BITS {
@@ -739,7 +743,8 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || COUNT_CAST.contains(&k.name)
                 || SCHEDULING.contains(&k.name)
                 || BLEND.contains(&k.name)
-                || CHAZY.contains(&k.name),
+                || CHAZY.contains(&k.name)
+                || AXIS_CAP.contains(&k.name),
             "`{}` is neither a stored-bits entry nor a chart constant, so it is not hashed",
             k.name
         );

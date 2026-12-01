@@ -306,6 +306,61 @@ impl<V: DecodeVariant> DecodeStage<V> {
         })
     }
 
+    /// The wall time of `repeats` dispatches over `uv` under `uniforms`, submitted together and waited on, after one
+    /// untimed dispatch: the decode's own time, the buffers made and bound before the clock starts and nothing read
+    /// back. No pipeline is created.
+    pub fn time_uniforms(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        uniforms: &DecodeUniforms,
+        uv: &[[f32; 2]],
+        repeats: u32,
+    ) -> Result<std::time::Duration, ComputeError> {
+        let n = check_samples(uv.len(), &device.limits())?;
+        let uniform = buffer(
+            device,
+            "decode uniforms",
+            &uniform_words(uniforms),
+            wgpu::BufferUsages::UNIFORM,
+        );
+        let points: Vec<u32> = uv.iter().flatten().map(|x| x.to_bits()).collect();
+        let points = buffer(device, "decode uv", &points, wgpu::BufferUsages::STORAGE);
+        let samples = n as usize;
+        let nan = f32::NAN.to_bits();
+        let outputs = [
+            output(device, "decode ic", nan, samples * stage::ic_words()),
+            output(device, "decode tags", UNWRITTEN, samples),
+            output(
+                device,
+                "decode descriptors",
+                nan,
+                samples * stage::descriptor_words(),
+            ),
+        ];
+        let bound: Vec<&wgpu::Buffer> = [&uniform, &points].into_iter().chain(&outputs).collect();
+        let bindings = self.kernel.bind(device, &[&bound])?;
+        let run = |count: u32| -> Result<std::time::Duration, ComputeError> {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            {
+                let mut pass = encoder.begin_compute_pass(&Default::default());
+                self.kernel.set(&mut pass, &bindings);
+                for _ in 0..count {
+                    pass.dispatch_workgroups(n.div_ceil(64), 1, 1);
+                }
+            }
+            let commands = encoder.finish();
+            let start = std::time::Instant::now();
+            queue.submit([commands]);
+            device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .map_err(|e| ComputeError(format!("device poll failed: {e}")))?;
+            Ok(start.elapsed())
+        };
+        run(1)?;
+        run(repeats)
+    }
+
     /// [`DecodeStage::run_with`] with `η_E` off.
     pub fn run(
         &self,

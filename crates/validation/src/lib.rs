@@ -52,6 +52,7 @@ pub mod stop_images;
 pub mod structural_scene;
 pub mod suspect;
 pub mod synth;
+pub mod warp_time;
 
 /// The synthetic payload harness (TASK-M1-06), re-exported for the render crate's tests, which reach the engine only
 /// through this dev-dependency (systems_architecture §7.1).

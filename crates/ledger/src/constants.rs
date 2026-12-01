@@ -408,6 +408,22 @@ pub const FORWARD_TABLE_CHUNK: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The axis cap, 4: the most decode entries the kernel bakes beyond the gallery's twelve, counted as entries (a pair
+/// under two link sets is two), each decode-only and created on first use (composition design § 11; lowering contract,
+/// "Composed charts"). `engine::variants` and its `baked_cap` test read it. Admissible as expressed in canonical units: an
+/// entry count, no unit.
+pub const BAKED_CAP: ConstantBuilder = ConstantBuilder {
+    name: "baked_cap",
+    value: Some(Value::Exact(4.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_chart_composition.md",
+        section: "11. The axis cap",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 const COMPOSITION_HONESTY: Citation = Citation::Corpus {
     file: "docs/design/principia_chart_composition.md",
     section: "17.11 Honesty",
@@ -1916,7 +1932,7 @@ pub const FLOOR_CODE_BIAS: ConstantBuilder = chart("floor_code_bias", 41.0, COLL
 /// (TASK-M2-52; R-633), and a saved chart's word counts (TASK-M2-40; R-475, R-483), and the custom-stop ramp's OKLab
 /// bound (TASK-M7-11), and the arctangent generator's working precision (TASK-M2-26; REQ-GEN-044). Then the drift
 /// suspect predicates' thresholds and the drift views' `lin` ranges (TASK-M3-05; REQ-INT-085, REQ-TOOL-150). Then the
-/// collision floor's record's exponent bounds and code bias (TASK-M3-71; R-973, REQ-EVT-035).
+/// collision floor's record's exponent bounds and code bias (TASK-M3-71; R-973, REQ-EVT-035). And the axis cap.
 pub const REGISTER: &[ConstantBuilder] = &[
     HORIZON_STEPS_MAX,
     FGW_CAPACITY,
@@ -1926,6 +1942,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     F16_MIN_SUBNORMAL,
     U32_RANGE_END,
     FORWARD_TABLE_CHUNK,
+    BAKED_CAP,
     BLEND_HOLD_STEPS,
     FOLD_AREA_FLOOR,
     MU_MAX,
