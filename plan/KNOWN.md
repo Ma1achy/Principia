@@ -85,6 +85,8 @@ delete its line when it's done.
   read it before `SimConfig` can set it, or the two fields will disagree.
 - **`CustomNodes::answered` (render::custom) only matches fully custom nodes**: an edited built-in is never answered, so
   the window calls `problem_of` directly for it.
+- **The Stain preview has no shape-sphere view.** render_gui_spec §1 names the slice as the preview's default and a
+  shape-sphere preview as its toggle; only the slice is drawn (`gui::stain::preview`).
 - **The preset library is partly built** (TASK-M7-17). Built: the preset files (`render/presets/`), the loader, locked
   debug presets that fork on the first edit (`engine::contract::stain::preset`), the catalogue's outcome entry reading
   its file, the addressing presets, two bivariate presets (Outcome × FTLE, Outcome × t_end), and the window's side: the

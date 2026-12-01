@@ -78,8 +78,10 @@ fn the_content_is_the_assemblers_and_the_registrys() {
     assert_eq!(g, presets::outcome().expect("the outcome stain"));
     check_content(app.side().stain_content(), &g);
     rejects("a side with no content", || check_content(None, &g));
+    let mut placeholder = crate::mock::stain::content(&g);
+    placeholder.code = crate::mock::stain::assembled(&g);
     rejects("the mock's placeholder code", || {
-        check_content(Some(crate::mock::stain::content(&g)), &g)
+        check_content(Some(placeholder), &g)
     });
     let other = presets::view("fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5); }\n")
         .expect("a graph");

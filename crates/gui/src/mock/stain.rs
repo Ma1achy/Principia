@@ -182,24 +182,37 @@ pub fn assembled(g: &StainGraph) -> String {
     )
 }
 
+/// The assembler's graph part and whole pipeline for `g`, where it assembles.
+fn assembler(g: &StainGraph) -> Option<(String, String)> {
+    // Assembling takes far longer than a frame, and a param edit changes no code: kept by the code's key, not the graph.
+    static KEPT: Mutex<BTreeMap<u64, (String, String)>> = Mutex::new(BTreeMap::new());
+    let key = crate::stain::catalogue::key(g);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(texts) = key.and_then(|k| kept.get(&k)) {
+        return Some(texts.clone());
+    }
+    let a = engine::contract::stain::assembled::assemble(g, crate::real::stain::TIER).ok()?;
+    let texts = (a.code, a.pipeline);
+    if let Some(k) = key {
+        if kept.len() >= 64 {
+            kept.clear();
+        }
+        kept.insert(k, texts.clone());
+    }
+    Some(texts)
+}
+
+/// The code under the canvas: the assembler's graph part for `g`, as the real side shows; the placeholder
+/// ([`assembled`]) where it does not assemble.
+pub fn code(g: &StainGraph) -> String {
+    assembler(g).map_or_else(|| assembled(g), |(code, _)| code)
+}
+
 /// The whole pipeline's code, the Pipeline WGSL view: the assembler's text for `g`, so a capture shows real code; a
 /// placeholder of each node, by id, where it does not assemble.
 pub fn pipeline(g: &StainGraph) -> String {
-    // Assembling takes far longer than a frame, and a param edit changes no code: kept by the code's key, not the graph.
-    static KEPT: Mutex<BTreeMap<u64, String>> = Mutex::new(BTreeMap::new());
-    let key = crate::stain::catalogue::key(g);
-    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(text) = key.and_then(|k| kept.get(&k)) {
-        return text.clone();
-    }
-    if let Ok(a) = engine::contract::stain::assembled::assemble(g, crate::real::stain::TIER) {
-        if let Some(k) = key {
-            if kept.len() >= 64 {
-                kept.clear();
-            }
-            kept.insert(k, a.pipeline.clone());
-        }
-        return a.pipeline;
+    if let Some((_, pipeline)) = assembler(g) {
+        return pipeline;
     }
     let mut text =
         String::from("// pipeline WGSL (mock): the prelude, each node's function, then shade()\n");
@@ -220,8 +233,21 @@ pub fn pipeline(g: &StainGraph) -> String {
 /// The compile status line (placeholder content, 02_stain.png's).
 pub const COMPILED: &str = "✔ compiled · 3.1 ms · pipeline cached";
 
-/// The Problems pane's note (placeholder content, 02_stain.png's).
+/// The Problems pane's note (placeholder content, 02_stain.png's), said while a brightness holding a shader feeds the
+/// combiner ([`notes`]).
 pub const NOTE: &str = "note: brightness range fixed [0, 50]";
+
+/// The Problems pane's notes for `g`: [`NOTE`] while a brightness node holding a shader feeds the combiner, none
+/// once it is None or unwired.
+pub fn notes(g: &StainGraph) -> Vec<String> {
+    let live = g
+        .wires()
+        .into_iter()
+        .find(|w| w.to == COMBINER && w.port == 1)
+        .and_then(|w| g.node(w.from))
+        .is_some_and(|n| n.kind == NodeKind::Brightness && n.occupant != Occupant::None);
+    live.then(|| NOTE.to_owned()).into_iter().collect()
+}
 
 /// What the mock logs when asked to recompile.
 pub const RECOMPILED: &str = "stain recompiled · 3.1 ms (mock)";
@@ -267,7 +293,7 @@ fn made(g: &StainGraph) -> Content {
         library: tables.groups.clone(),
         modes: tables.modes,
         loaded: held.loaded(g),
-        code: assembled(g),
+        code: code(g),
         pipeline: pipeline(g),
         described,
         standing: Default::default(),
@@ -276,7 +302,7 @@ fn made(g: &StainGraph) -> Content {
         compiled: COMPILED.to_owned(),
         compiling: false,
         problems,
-        notes: vec![NOTE.to_owned()],
+        notes: notes(g),
         choices: tables.choices.clone(),
         graphs: tables.graphs.clone(),
         yours: Default::default(),

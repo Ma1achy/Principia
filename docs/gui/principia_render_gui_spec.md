@@ -2054,7 +2054,9 @@ Overlays menu (R-67).*
 - **Display window + Overlays menu** (R-67; was the global display bar, top) — the Print graph (R-485) / render-scale / gamut / CVD; applied to `OUT`,
   *outside* the pipeline (§12). *(Was: "style / render-scale / gamut / CVD"; R-485 puts the Print graph where style was.)*
 
-A live **preview** (shape-sphere or illustrative slice, toggle) renders the current `OUT`.
+A live **preview** renders the current `OUT` on the slice: the current view, in its viewport's aspect (§G1). **The slice
+is the default**, since it is the picture the stain is made for; a shape-sphere preview beside it, as a toggle, is not
+built. *Was:* "A live **preview** (shape-sphere or illustrative slice, toggle) renders the current `OUT`."
 
 **Problems for the state map (R-542; state map SM15).** A warning where a brightness node replaces L that the base
 spends on position (Shape n̂'s position map and Bands where it has them; a 1D gradient; the sphere's 3D and the
@@ -2180,17 +2182,33 @@ combiner's two inputs.
 - **Move:** drag a node body → reposition; wires follow. Multi-selected nodes move together.
   (Snap-to-grid optional.)
 - **Wire (create):** press on an out-port → drag a wire → release on a compatible in-port. While
-  dragging, **compatible in-ports highlight and incompatible ones dim**. Releasing on **empty
+  dragging, **compatible in-ports highlight and incompatible ones dim**: compatible is what the graph would accept
+  (the type of §6, no cycle, the backbone of §4), so a highlighted port never refuses. Releasing on **empty
   canvas** opens a **node-create menu filtered to nodes that accept the dragged type** (drag-off-pin
-  authoring — the primary accelerator; it also teaches the type system by only offering valid nodes).
+  authoring — the primary accelerator; it also teaches the type system by only offering valid nodes): the palette
+  below, only its entries with an in-port of the dragged type; a pick adds that node where the wire was released,
+  the wire in its first such port, as one edit.
 - **Wire (delete / redirect):** grab near a wire's head and drag off to detach, or select the wire +
   `Delete`. (In-port replacement, §6, is the redirect path.)
 - **Add node:** right-click canvas → categorized node palette (sources grouped by ctx-group;
   colour / brightness / post). *The library is not a node source* — it loads whole graphs; single
-  nodes come from the canvas palette or drag-off-pin.
+  nodes come from the canvas palette or drag-off-pin. The palette's groups and entries, in order
+  (`gui::stain::palette`):
+  - **Source · ⟨group⟩**, one group per field-description group in the field picker's order (Status and
+    classification, Time, Energy and angular momentum, Close encounters, Shape and return, Chaos and mixing,
+    Integrator effort, Phase space, Initial conditions), then **Source · Other** for a field no description covers.
+    One entry per field a source reads (`render::assemble::source_fields`: every ctx field of a source's type), named
+    by its label; it adds a `source` holding that field. So every ctx field a source can read is reachable.
+  - **Colour**, **Brightness**, **Post**: every shipped shader of that kind but the debug views (those are whole stains
+    the library loads), in the library's order, then Your shaders of that kind: the inspector's Mode list. Every post op
+    is one of these.
+  - Sources take no wire, so the drag-off-pin menu never lists them.
 - **Delete node:** select + `Delete`. `OUT` and `combiner` **refuse**. Deleting a mid-graph node
   leaves dangling in-ports, which render as **None** and evaluate via identity (§13) — the pipeline
-  stays renderable.
+  stays renderable. A `colour` or `brightness` node is not deleted by its first `Delete`: it is set to None and drawn
+  ghosted where it was, its wires kept, with a **Restore** that puts back what it held (the inspector's names it:
+  "Restore Late fade"; colour composition §4.1); a second `Delete` removes it. Each is one edit, so undo covers it. A
+  refused edit snaps back with its reason in a few words at the canvas's foot ("f32 → vec3: types differ").
 - **Pan / zoom:** space-drag or middle-drag to pan; scroll to zoom.
 
 ---
@@ -2593,9 +2611,11 @@ preview; tile debug shaders are toggles in the Overlays menu but are *shaders*, 
 - **Build the interactive dev-GUI mock** — library → graph (drag / wire / drag-off-pin, backbone
   constraints, glyph nodes) → click-node → inspector (real sphere / gradient / palette) →
   `Graph | Code` → live preview.
-- **Node palette contents** — the concrete list of source fields (from the ctx contract) and post
-  ops surfaced in the right-click palette.
-- **Preview** — sphere vs illustrative-slice toggle; which is default.
+- ~~**Node palette contents**~~ **Closed:** §7 lists the palette's groups and entries. *Was:* "**Node palette
+  contents** — the concrete list of source fields (from the ctx contract) and post ops surfaced in the right-click
+  palette."
+- ~~**Preview**~~ **Closed:** §1 names the slice as the default. *Was:* "**Preview** — sphere vs illustrative-slice
+  toggle; which is default."
 - ~~**The GUI questions RQ-20 to RQ-24**~~ **ruled by R-64 to R-68** (step 6): the stain is a graph, one Inspector
   window, the scrubber stays, the display chain and its controls, and artboard values are illustrative.
 - ~~**Standing composition-spec gaps** (to reconcile on that doc's next pass, tracked in

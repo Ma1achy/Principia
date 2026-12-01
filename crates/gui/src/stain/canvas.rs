@@ -1,15 +1,22 @@
 //! The graph canvas (render_gui_spec Part II §7, §8; 02_stain.png): the stain graph's nodes as glyph-forward boxes,
-//! their typed ports coloured by type, the wires between them, and the gestures of §7 that this task builds: click a
-//! node to select it, opening its inspector; click empty canvas to deselect, the inspector showing the graph; drag a
-//! marquee to select every node it touches; drag a node to move it, its wires following, a selection moving together;
-//! space-drag or middle-drag to pan; scroll to zoom about the pointer. The wiring gestures, the palette, Delete and
-//! the node visuals' remaining states are TASK-M8-20's and TASK-M7-22's.
+//! their typed ports coloured by type, the wires between them, and the gestures of §7: click a node to select it,
+//! opening its inspector; click empty canvas to deselect, the inspector showing the graph; drag a marquee to select
+//! every node it touches; drag a node to move it, its wires following, a selection moving together; space-drag or
+//! middle-drag to pan; scroll to zoom about the pointer; drag from an out-port to wire it, the in-ports that would take
+//! the wire highlighted and the rest dimmed, released on empty canvas opening the menu of the nodes that take its type
+//! ([`super::palette`]); Delete on the selection.
 //!
-//! A node's place, the pan and the zoom and the selection are the editor's own state, never the graph's, so none is a
-//! `SetField` (gui_state_contract §2, "The stain graph"): the graph's edits are the inspector's.
+//! A node's place, the pan and the zoom and the selection are the editor's own state, never the graph's, so none of
+//! those gestures is a `SetField` (gui_state_contract §2, "The stain graph"). A wire, a node made from the menu, a
+//! Delete and a Restore are edits of the graph: the machine leaves each as an [`Ask`], which the page turns into one
+//! `SetField` ([`resolve`]), so it goes through the preset loaded and undo covers it.
+//!
+//! Delete on `OUT` or the combiner is refused (§4). Delete on a colour or brightness node sets it to None, which is the
+//! identity (§13), and draws it ghosted where it was, its Restore putting back what it held (colour_composition §4.1);
+//! Delete on any other node, or on a node already None, removes it, its consumers' in-ports reading None.
 //!
 //! [`Canvas`] holds that state and the gestures as a pure machine of pointer events, which `show` feeds from egui's
-//! events, so a scripted sequence of events tests each gesture (REQ-GUI-131).
+//! events, so a scripted sequence of events tests each gesture.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,11 +24,13 @@ use eframe::egui::{
     self, pos2, vec2, Align, Color32, Event, FontId, Key, Layout as EguiLayout, MouseWheelUnit,
     PointerButton, Pos2, Rect, RichText, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
 };
-use engine::contract::render_state::{NodeId, NodeKind, PortType, StainGraph};
+use engine::contract::render_state::{Node, NodeId, NodeKind, PortType, StainGraph, Wire};
+use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::stain::custom::Status;
 use engine::contract::stain::describe::{Description, Shown};
+use engine::contract::stain::edit::{apply, Refusal, StainEdit};
 
-use super::{controls, description, yours, Content, View, NODE_IDS, VIEWS};
+use super::{controls, description, palette, yours, Content, View, NODE_IDS, VIEWS};
 use crate::keyboard::scopes::ScopeId;
 use crate::windows::Keys;
 
@@ -61,6 +70,13 @@ pub const RAMP_DARKEST: f32 = 0.25;
 pub const SELECTED_W: f32 = 1.5;
 /// The toggle's buttons' height.
 pub const TOGGLE_H: f32 = 22.0;
+/// How near a port's centre a press or a release lands on it, in points at zoom 1: wider than the port drawn, so a
+/// pin is easy to catch.
+pub const PORT_HIT: f32 = 9.0;
+/// How much a ghosted node's colours keep, and a dimmed port's (a look choice).
+pub const GHOST: f32 = 0.35;
+/// The drag-off-a-pin menu's greatest height, in points.
+pub const MENU_H: f32 = 360.0;
 
 /// The wire and port colour of each type (02_stain.png: `field` grey, colour salmon, brightness cyan; a look
 /// choice, R-390).
@@ -115,9 +131,56 @@ enum Gesture {
         last: Pos2,
         dragging: bool,
     },
+    /// A wire dragged from `from`'s out-port, of its type, its loose end at `at`.
+    Wire {
+        from: NodeId,
+        ty: PortType,
+        at: Pos2,
+    },
 }
 
-/// The canvas's own state: the view, the nodes' places, the selection and the gesture under way.
+/// What a gesture asks of the graph: [`resolve`] makes each one `SetField`, or says why not.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ask {
+    /// Wire `from`'s out-port into `to`'s in-port `port`.
+    Wire { from: NodeId, to: NodeId, port: u32 },
+    /// Add the node of `entry` at `at` on the canvas, at zoom 1, and wire `from` into its in-port `port`.
+    Create {
+        from: NodeId,
+        entry: palette::Entry,
+        port: u32,
+        at: Pos2,
+    },
+    /// Delete these nodes.
+    Delete(BTreeSet<NodeId>),
+    /// Put back what a removed colour or brightness node held.
+    Restore(NodeId),
+}
+
+/// The drag-off-a-pin menu, open: the wire it was opened by, its type, and where it opened, in points.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Menu {
+    /// The node whose out-port the wire was dragged from.
+    pub from: NodeId,
+    /// The wire's type.
+    pub ty: PortType,
+    /// Where it was released.
+    pub at: Pos2,
+    /// The entries it offers, each with the in-port the wire goes into: read once, when first drawn.
+    pub offered: Option<Vec<(palette::Entry, u32)>>,
+}
+
+/// What a colour or brightness node held before Delete set it to None: the node, and the wires into it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Removed {
+    /// The node as it was.
+    pub node: Node,
+    /// The wires into it.
+    pub ins: Vec<Wire>,
+}
+
+/// The canvas's own state: the view, the nodes' places, the selection and the gesture under way, and what the
+/// gestures ask of the graph.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Canvas {
     /// The pan and the zoom.
@@ -128,7 +191,30 @@ pub struct Canvas {
     pub selection: BTreeSet<NodeId>,
     /// The marquee being dragged, in points.
     pub marquee: Option<Rect>,
+    /// The edits the gestures ask, not yet made.
+    pub asked: Vec<Ask>,
+    /// The drag-off-a-pin menu, when open.
+    pub menu: Option<Menu>,
+    /// What each colour or brightness node set to None by Delete held.
+    pub removed: BTreeMap<NodeId, Removed>,
+    /// Why the last edit asked was refused, until the next is made.
+    pub note: Option<String>,
+    /// While a wire is dragged: the node it is from, and each in-port that would take it (`true`) or not, by node and
+    /// port. Asked of the graph's own rules once per drag, so what is highlighted is what is accepted.
+    pub targets: Option<(NodeId, Targets)>,
     gesture: Gesture,
+}
+
+/// Each in-port, by node and port: whether it would take the wire being dragged.
+pub type Targets = BTreeMap<(NodeId, u32), bool>;
+
+/// Which port of a drawn node a point is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortAt {
+    /// The node's out-port, of its type.
+    Out(NodeId, PortType),
+    /// The node's in-port `port`.
+    In(NodeId, u32),
 }
 
 /// The column a kind is placed in, left to right in the pipeline's order, and the first row's top in it.
@@ -236,6 +322,7 @@ impl Canvas {
         let ids: BTreeSet<NodeId> = g.nodes().map(|n| n.id).collect();
         self.positions.retain(|id, _| ids.contains(id));
         self.selection.retain(|id| ids.contains(id));
+        self.removed.retain(|id, _| ids.contains(id));
         let mut counts = [0usize; 4];
         for n in g.nodes() {
             let (c, _) = column(n.kind);
@@ -290,6 +377,11 @@ impl Canvas {
             self.gesture = Gesture::Pan { last: at };
             return;
         }
+        self.menu = None;
+        if let Some(PortAt::Out(from, ty)) = Self::port_at(nodes, at, self.view.zoom) {
+            self.gesture = Gesture::Wire { from, ty, at };
+            return;
+        }
         let node = Self::hit(nodes, at);
         if let Some(n) = node {
             if !self.selection.contains(&n) {
@@ -314,6 +406,7 @@ impl Canvas {
                 self.view.pan += at - *last;
                 *last = at;
             }
+            Gesture::Wire { at: end, .. } => *end = at,
             Gesture::Press {
                 node,
                 origin,
@@ -343,9 +436,25 @@ impl Canvas {
     }
 
     /// The pointer released at `at`, over `nodes`: a click on a node selects it alone, a click on empty canvas
-    /// deselects, and a marquee selects every node it touches.
+    /// deselects, and a marquee selects every node it touches. A wire released on an in-port asks to be wired there;
+    /// on empty canvas it opens the menu of the nodes that take its type; anywhere else it snaps back.
     pub fn release(&mut self, at: Pos2, nodes: &[Drawn]) {
         self.moved(at);
+        if let Gesture::Wire { from, ty, .. } = self.gesture {
+            match Self::port_at(nodes, at, self.view.zoom) {
+                Some(PortAt::In(to, port)) => self.asked.push(Ask::Wire { from, to, port }),
+                _ if Self::hit(nodes, at).is_none() => {
+                    self.menu = Some(Menu {
+                        from,
+                        ty,
+                        at,
+                        offered: None,
+                    })
+                }
+                _ => {}
+            }
+            self.targets = None;
+        }
         if let Gesture::Press { node, dragging, .. } = self.gesture {
             match (node, dragging) {
                 (Some(n), false) => self.selection = BTreeSet::from([n]),
@@ -363,6 +472,69 @@ impl Canvas {
         }
         self.marquee = None;
         self.gesture = Gesture::Idle;
+    }
+
+    /// The port of `nodes` under `at` at `zoom`: the nearest within [`PORT_HIT`] of its centre, the topmost node's on a
+    /// tie. An out-port's centre is on its node's right edge, half outside its rect, so a port is looked for before a
+    /// node is.
+    pub fn port_at(nodes: &[Drawn], at: Pos2, zoom: f32) -> Option<PortAt> {
+        let reach = PORT_HIT * zoom.max(0.5);
+        let mut best: Option<(f32, PortAt)> = None;
+        for d in nodes.iter().rev() {
+            let outs = d
+                .kind
+                .output()
+                .map(|t| (d.out_port(zoom), PortAt::Out(d.id, t)));
+            let ins = (0..d.ins.len()).filter_map(|i| {
+                Some((d.in_port(i, zoom), PortAt::In(d.id, u32::try_from(i).ok()?)))
+            });
+            for (p, port) in outs.into_iter().chain(ins) {
+                let far = (p - at).length();
+                if far <= reach && best.is_none_or(|(b, _)| far < b) {
+                    best = Some((far, port));
+                }
+            }
+        }
+        best.map(|(_, port)| port)
+    }
+
+    /// The wire being dragged: the node it is from, its type and its loose end.
+    pub fn wiring(&self) -> Option<(NodeId, PortType, Pos2)> {
+        match self.gesture {
+            Gesture::Wire { from, ty, at } => Some((from, ty, at)),
+            _ => None,
+        }
+    }
+
+    /// Delete pressed: asks to delete the selection.
+    pub fn delete(&mut self) {
+        if !self.selection.is_empty() {
+            self.asked.push(Ask::Delete(self.selection.clone()));
+        }
+    }
+
+    /// While a wire is dragged from `from` on `g`, each in-port of `g`'s: whether the graph's rules take the wire there
+    /// (a wire already there is taken: dropping it again changes nothing).
+    pub fn wire_targets(g: &StainGraph, from: NodeId) -> Targets {
+        let mut out = BTreeMap::new();
+        for n in g.nodes() {
+            let ports = g.in_ports(n.id).unwrap_or_default();
+            for port in 0..u32::try_from(ports.len()).unwrap_or(0) {
+                let edit = StainEdit::Wire {
+                    from,
+                    to: n.id,
+                    port,
+                };
+                let ok = matches!(apply(g, &edit), Ok(_) | Err(Refusal::NoChange));
+                out.insert((n.id, port), ok);
+            }
+        }
+        out
+    }
+
+    /// Whether in-port `port` of `to` would take the wire being dragged; none while no wire is.
+    pub fn takes(&self, to: NodeId, port: u32) -> Option<bool> {
+        self.targets.as_ref()?.1.get(&(to, port)).copied()
     }
 
     /// A scroll of `dy` points at `at` on a canvas whose top-left is `origin`: the zoom, about `at`, kept within
@@ -390,6 +562,221 @@ impl Canvas {
     }
 }
 
+/// The graph a `SetField` from [`apply`] writes.
+fn written(edit: SetField) -> Option<StainGraph> {
+    match edit.edit {
+        Edit::Render(RenderField::StainGraph(g)) => Some(g),
+        _ => None,
+    }
+}
+
+/// `edit` applied to `g`: the graph after it; `g` as it is where the edit changes nothing; why not where it is refused.
+fn step(g: &StainGraph, edit: &StainEdit) -> Result<StainGraph, String> {
+    match apply(g, edit) {
+        Ok(e) => written(e).ok_or_else(|| "the edit writes no graph".to_owned()),
+        Err(Refusal::NoChange) => Ok(g.clone()),
+        Err(why) => Err(short(&why)),
+    }
+}
+
+/// Why an edit was refused, in a few words, for the canvas's foot.
+fn short(why: &Refusal) -> String {
+    match why {
+        Refusal::FixedSingleton { kind, .. } => match kind {
+            NodeKind::Out => "OUT stays".to_owned(),
+            _ => "the combiner stays".to_owned(),
+        },
+        Refusal::TypeMismatch { from, to } => match from {
+            Some(from) => format!("{} → {}: types differ", type_name(*from), type_name(*to)),
+            None => "no out-port".to_owned(),
+        },
+        Refusal::Cycle { .. } => "would loop".to_owned(),
+        Refusal::Backbone(_) => "breaks the backbone".to_owned(),
+        Refusal::NoNode(_) | Refusal::NoPort { .. } => "no such port".to_owned(),
+        other => other.to_string(),
+    }
+}
+
+/// Whether node `n` is drawn ghosted: a colour or brightness node holding None (colour_composition §4.1).
+pub fn ghosted(n: &Node) -> bool {
+    matches!(n.kind, NodeKind::Colour | NodeKind::Brightness) && palette::holds_none(n)
+}
+
+/// Whether ghosted node `n` can be restored: the canvas holds what it held, of its kind.
+pub fn restorable(canvas: &Canvas, n: &Node) -> bool {
+    ghosted(n)
+        && canvas
+            .removed
+            .get(&n.id)
+            .is_some_and(|r| r.node.kind == n.kind)
+}
+
+/// The name of what Restore would put back in ghosted node `n`, as its description reads it; none where nothing is kept.
+pub fn restores_to(canvas: &Canvas, n: &Node) -> Option<String> {
+    let r = canvas
+        .removed
+        .get(&n.id)
+        .filter(|_| restorable(canvas, n))?;
+    engine::contract::stain::describe::describe_node(&r.node)
+        .ok()
+        .map(|d| d.name)
+}
+
+/// Makes `ask` on `g` one `SetField`, keeping what the canvas must know of it: the place and selection of a node made,
+/// what a node set to None held. None where it changes nothing; refused, the canvas's note says why and the graph is
+/// as it was.
+pub fn resolve(ask: Ask, g: &StainGraph, canvas: &mut Canvas) -> Option<SetField> {
+    let mut removed = Vec::new();
+    let mut made = None;
+    let mut partly = None;
+    let next = match &ask {
+        Ask::Wire { from, to, port } => step(
+            g,
+            &StainEdit::Wire {
+                from: *from,
+                to: *to,
+                port: *port,
+            },
+        ),
+        Ask::Create {
+            from,
+            entry,
+            port,
+            at,
+        } => {
+            let add = StainEdit::Add {
+                kind: entry.kind,
+                occupant: entry.occupant.clone(),
+            };
+            step(g, &add).and_then(|added| {
+                let id = added
+                    .nodes()
+                    .map(|n| n.id)
+                    .max()
+                    .filter(|id| g.node(*id).is_none());
+                let id = id.ok_or_else(|| "not added".to_owned())?;
+                made = Some((id, *at));
+                let wire = StainEdit::Wire {
+                    from: *from,
+                    to: id,
+                    port: *port,
+                };
+                step(&added, &wire)
+            })
+        }
+        Ask::Delete(ids) => {
+            let mut next = g.clone();
+            let mut refused = Vec::new();
+            for &id in ids {
+                let Some(n) = next.node(id).cloned() else {
+                    continue;
+                };
+                // The plan is unclear here (§7 deletes a node; colour_composition §4.1 sets a removed colour or
+                // brightness to None); chose None first and removal on a second Delete, so a free graph never collects
+                // ghosts it cannot clear.
+                let done = if matches!(n.kind, NodeKind::Colour | NodeKind::Brightness)
+                    && !palette::holds_none(&n)
+                {
+                    let ins: Vec<Wire> = next.wires().into_iter().filter(|w| w.to == id).collect();
+                    let unramped = match n.ramp {
+                        Some(_) => step(
+                            &next,
+                            &StainEdit::Ramp {
+                                node: id,
+                                ramp: None,
+                            },
+                        ),
+                        None => Ok(next.clone()),
+                    };
+                    unramped
+                        .and_then(|u| step(&u, &palette::to_none(id)))
+                        .inspect(|_| {
+                            removed.push((id, Removed { node: n, ins }));
+                        })
+                } else {
+                    step(&next, &StainEdit::Delete { node: id })
+                };
+                match done {
+                    Ok(g) => next = g,
+                    Err(why) => refused.push(why),
+                }
+            }
+            match refused.is_empty() {
+                true => Ok(next),
+                // The rest are deleted: one refused node does not keep the others.
+                false if next != *g => {
+                    partly = Some(refused.join("; "));
+                    Ok(next)
+                }
+                false => Err(refused.join("; ")),
+            }
+        }
+        Ask::Restore(id) => {
+            let r = g
+                .node(*id)
+                .filter(|n| restorable(canvas, n))
+                .and(canvas.removed.get(id))
+                .cloned();
+            match r {
+                None => Err("nothing to restore".to_owned()),
+                Some(r) => restore(g, &r),
+            }
+        }
+    };
+    let next = match next {
+        Ok(next) => next,
+        Err(why) => {
+            canvas.note = Some(why);
+            return None;
+        }
+    };
+    canvas.note = partly;
+    if next == *g {
+        return None;
+    }
+    for (id, r) in removed {
+        canvas.removed.insert(id, r);
+    }
+    if let Some((id, at)) = made {
+        canvas.positions.insert(id, at);
+        canvas.selection = BTreeSet::from([id]);
+    }
+    Some(SetField {
+        edit: Edit::Render(RenderField::StainGraph(next)),
+        no_history: false,
+    })
+}
+
+/// `g` with node `r.node.id` holding again what `r` says it held: its occupant, params and ramp, and each wire into it
+/// whose source is still in the graph and still takes it.
+fn restore(g: &StainGraph, r: &Removed) -> Result<StainGraph, String> {
+    let id = r.node.id;
+    let mut next = g.clone();
+    next.set_occupant_with(id, r.node.occupant.clone(), &r.node.params)
+        .map_err(|e| e.to_string())?;
+    if r.node.ramp.is_some() {
+        next = step(
+            &next,
+            &StainEdit::Ramp {
+                node: id,
+                ramp: r.node.ramp.clone(),
+            },
+        )?;
+    }
+    for w in &r.ins {
+        let wire = StainEdit::Wire {
+            from: w.from,
+            to: id,
+            port: w.port,
+        };
+        // A wire whose source has gone, or that the graph no longer takes, is left out: the port reads None.
+        if let Ok(wired) = step(&next, &wire) {
+            next = wired;
+        }
+    }
+    Ok(next)
+}
+
 /// A kind as a node's title reads it.
 fn kind_name(kind: NodeKind) -> &'static str {
     match kind {
@@ -408,8 +795,17 @@ pub fn title(kind: NodeKind, d: &Description) -> String {
 }
 
 /// Feeds the frame's pointer events on `rect` to `canvas`: presses inside it, off `toggles` and on its own layer;
-/// every move and release, so a drag goes on past its edge; and the wheel over it.
-fn gestures(ui: &Ui, rect: Rect, toggles: Rect, canvas: &mut Canvas, nodes: &[Drawn]) {
+/// every move and release, so a drag goes on past its edge; and the wheel over it. Delete or Backspace, while no text
+/// is being typed and the pointer is over the canvas or the focus on one of its nodes (`focused`), deletes the selection;
+/// Esc closes the menu.
+fn gestures(
+    ui: &Ui,
+    rect: Rect,
+    toggles: Rect,
+    canvas: &mut Canvas,
+    nodes: &[Drawn],
+    focused: bool,
+) {
     let (events, space, hover) = ui.input(|i| {
         (
             i.events.clone(),
@@ -418,6 +814,8 @@ fn gestures(ui: &Ui, rect: Rect, toggles: Rect, canvas: &mut Canvas, nodes: &[Dr
         )
     });
     let ctx = ui.ctx();
+    // Don't read Delete while a field has the keys: Backspace in the filter or the code would delete nodes.
+    let typing = ctx.egui_wants_keyboard_input();
     let ours = |p: Pos2| {
         rect.contains(p)
             && !toggles.contains(p)
@@ -460,6 +858,16 @@ fn gestures(ui: &Ui, rect: Rect, toggles: Rect, canvas: &mut Canvas, nodes: &[Dr
                 };
                 canvas.scroll(rect.min, p, dy);
             }
+            Event::Key {
+                key: Key::Delete | Key::Backspace,
+                pressed: true,
+                ..
+            } if !typing && (focused || at.is_some_and(ours)) => canvas.delete(),
+            Event::Key {
+                key: Key::Escape,
+                pressed: true,
+                ..
+            } => canvas.menu = None,
             _ => {}
         }
     }
@@ -555,13 +963,24 @@ fn toggle(
     used
 }
 
-/// Draws the graph view: the grid, the wires, the nodes and the marquee, after the frame's gestures; then the hint.
+/// Draws the graph view: the grid, the wires, the nodes, the wire being dragged and the marquee, after the frame's
+/// gestures; then the menu, if open, and the hint.
 fn graph(ui: &mut Ui, rect: Rect, toggles: Rect, frame: &mut Frame<'_>, keys: &mut Keys<'_>) {
     let g = frame.graph;
     let canvas = &mut *frame.canvas;
     canvas.place(g);
     let nodes = canvas.drawn(g, rect.min);
-    gestures(ui, rect, toggles, canvas, &nodes);
+    let focused = nodes
+        .iter()
+        .any(|d| node_scope(d.id).is_some_and(|s| keys.focused.as_deref() == Some(s)));
+    gestures(ui, rect, toggles, canvas, &nodes, focused);
+    match canvas.wiring() {
+        Some((from, ..)) if canvas.targets.as_ref().is_none_or(|(f, _)| *f != from) => {
+            canvas.targets = Some((from, Canvas::wire_targets(g, from)));
+        }
+        Some(_) => {}
+        None => canvas.targets = None,
+    }
     // The focus's scroll: a node the focus lands on is brought into view.
     if let Some(d) = nodes
         .iter()
@@ -599,18 +1018,40 @@ fn graph(ui: &mut Ui, rect: Rect, toggles: Rect, frame: &mut Frame<'_>, keys: &m
             ),
         ));
     }
+    let wires = g.wires();
     for d in &nodes {
-        node(
-            ui,
-            &painter,
-            g,
-            frame.content,
-            d,
-            zoom,
-            canvas.selection.contains(&d.id),
-        );
+        let Some(n) = g.node(d.id) else {
+            continue;
+        };
+        let state = NodeState {
+            selected: canvas.selection.contains(&d.id),
+            ghost: ghosted(n),
+            restore: restorable(canvas, n),
+            wired: (0..d.ins.len())
+                .map(|i| wires.iter().any(|w| w.to == d.id && w.port as usize == i))
+                .collect(),
+            takes: (0..d.ins.len())
+                .map(|i| canvas.takes(d.id, u32::try_from(i).unwrap_or(u32::MAX)))
+                .collect(),
+        };
+        if node(ui, &painter, frame.content, n, d, zoom, &state) {
+            canvas.asked.push(Ask::Restore(d.id));
+        }
         if let Some(scope) = node_scope(d.id) {
             keys.keyboard.place(scope, d.rect.intersect(rect));
+        }
+    }
+    // The wire being dragged, from its out-port to the pointer.
+    if let Some((from, ty, at)) = canvas.wiring() {
+        if let Some(d) = nodes.iter().find(|d| d.id == from) {
+            painter.add(Shape::CubicBezier(
+                egui::epaint::CubicBezierShape::from_points_stroke(
+                    wire(d.out_port(zoom), at, zoom),
+                    false,
+                    Color32::TRANSPARENT,
+                    Stroke::new(wire_width(zoom), type_colour(ty)),
+                ),
+            ));
         }
     }
     if let Some(m) = canvas.marquee {
@@ -622,7 +1063,66 @@ fn graph(ui: &mut Ui, rect: Rect, toggles: Rect, frame: &mut Frame<'_>, keys: &m
             StrokeKind::Inside,
         );
     }
-    hint(&painter, &visuals, rect);
+    if let (Some(m), Some(c)) = (canvas.menu.as_mut(), frame.content) {
+        if m.offered.is_none() {
+            m.offered = Some(palette::accepting(palette::entries(c), m.ty));
+        }
+    }
+    if let Some(m) = canvas.menu.clone() {
+        menu(ui, rect, &m, canvas);
+    }
+    hint(&painter, &visuals, rect, canvas.note.as_deref());
+}
+
+/// The menu a wire released on empty canvas opens: the palette's entries that take its type, by group; a pick asks for
+/// the node, wired, where the menu opened. A press off it closes it.
+fn menu(ui: &Ui, rect: Rect, m: &Menu, canvas: &mut Canvas) {
+    let entries = m.offered.as_deref().unwrap_or_default();
+    let place = ((m.at - rect.min - canvas.view.pan) / canvas.view.zoom).to_pos2();
+    let mut picked = None;
+    let shown = egui::Area::new(ui.id().with("stain_wire_menu"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(m.at)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::menu(ui.style()).show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(MENU_H)
+                    .show(ui, |ui| {
+                        let mut group = "";
+                        for (e, port) in entries {
+                            if e.group != group {
+                                group = &e.group;
+                                ui.label(RichText::new(group).strong());
+                            }
+                            if ui.button(&e.name).clicked() {
+                                picked = Some((e.clone(), *port));
+                            }
+                        }
+                        if entries.is_empty() {
+                            ui.label(RichText::new("none").weak());
+                        }
+                    });
+            });
+        });
+    if let Some((entry, port)) = picked {
+        canvas.asked.push(Ask::Create {
+            from: m.from,
+            entry,
+            port,
+            at: place,
+        });
+        canvas.menu = None;
+        return;
+    }
+    let off = ui.input(|i| {
+        i.pointer.any_pressed()
+            && i.pointer
+                .interact_pos()
+                .is_some_and(|p| !shown.response.rect.contains(p))
+    });
+    if off {
+        canvas.menu = None;
+    }
 }
 
 /// The grid's dots on `rect` under `view`: every [`GRID`] points of the canvas, from the pan's offset, each inside
@@ -663,8 +1163,8 @@ pub fn node_scope(id: NodeId) -> Option<ScopeId> {
     NODE_IDS.get(id.0 as usize).copied()
 }
 
-/// The hint along the canvas's foot, with the types' colours.
-fn hint(painter: &egui::Painter, visuals: &egui::Visuals, rect: Rect) {
+/// The hint along the canvas's foot, with the types' colours, and why the last edit was refused.
+fn hint(painter: &egui::Painter, visuals: &egui::Visuals, rect: Rect, note: Option<&str>) {
     let font = FontId::monospace(11.0);
     let y = rect.max.y - 14.0;
     let strip = Rect::from_min_max(pos2(rect.min.x, y - 10.0), pos2(rect.max.x, rect.max.y));
@@ -692,30 +1192,65 @@ fn hint(painter: &egui::Painter, visuals: &egui::Visuals, rect: Rect) {
         painter.circle_filled(pos2(r.max.x + 7.0, y), 4.0, type_colour(t));
         x = r.max.x + 20.0;
     }
+    if let Some(note) = note {
+        painter.text(
+            pos2(rect.max.x - 12.0, y),
+            egui::Align2::RIGHT_CENTER,
+            note,
+            font,
+            visuals.warn_fg_color,
+        );
+    }
+}
+
+/// How a node is drawn beyond its graph: selected, ghosted, restorable, each in-port wired or not, and, while a wire
+/// is dragged, whether each would take it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NodeState {
+    /// Selected: the accent outline.
+    pub selected: bool,
+    /// A colour or brightness holding None: drawn ghosted.
+    pub ghost: bool,
+    /// Ghosted, with what it held kept: its Restore drawn.
+    pub restore: bool,
+    /// Each in-port, wired or not: an unwired one reads None.
+    pub wired: Vec<bool>,
+    /// Each in-port, while a wire is dragged: whether it would take it.
+    pub takes: Vec<Option<bool>>,
 }
 
 /// Draws node `d`: its box, its title, its state glyph, its ports and their labels, and the accent outline when
-/// selected (§8).
+/// selected (§8); ghosted, in faded colours with None for its name and its Restore in place of its glyph. Returns whether
+/// its Restore was clicked.
 fn node(
     ui: &mut Ui,
     painter: &egui::Painter,
-    g: &StainGraph,
     content: Option<&Content>,
+    n: &Node,
     d: &Drawn,
     zoom: f32,
-    selected: bool,
-) {
-    let Some(n) = g.node(d.id) else {
-        return;
-    };
+    state: &NodeState,
+) -> bool {
     let shown = description(content, n);
     let visuals = &ui.visuals().clone();
+    let fade = |c: Color32| {
+        if state.ghost {
+            c.gamma_multiply(GHOST)
+        } else {
+            c
+        }
+    };
     let r = d.rect;
-    painter.rect_filled(r, 3.0 * zoom, visuals.window_fill);
-    let stroke = if selected {
+    let fill = match state.ghost {
+        true => visuals.extreme_bg_color,
+        false => visuals.window_fill,
+    };
+    painter.rect_filled(r, 3.0 * zoom, fill);
+    let stroke = if state.selected {
         Stroke::new(SELECTED_W, visuals.selection.stroke.color)
     } else {
-        visuals.widgets.noninteractive.bg_stroke
+        let s = visuals.widgets.noninteractive.bg_stroke;
+        Stroke::new(s.width, fade(s.color))
     };
     painter.rect_stroke(r, 3.0 * zoom, stroke, StrokeKind::Inside);
     let title_rect = d.title(zoom);
@@ -730,10 +1265,18 @@ fn node(
         0.0,
         egui::TextFormat::simple(FontId::proportional(size), visuals.weak_text_color()),
     );
+    let name = if state.ghost {
+        "None"
+    } else {
+        shown.name.as_str()
+    };
     job.append(
-        &shown.name,
+        name,
         0.0,
-        egui::TextFormat::simple(FontId::proportional(size), visuals.strong_text_color()),
+        egui::TextFormat::simple(
+            FontId::proportional(size),
+            fade(visuals.strong_text_color()),
+        ),
     );
     let mut label = title_rect.shrink2(vec2(10.0 * zoom, 0.0));
     if let Some(status) = content.and_then(|c| c.status.get(&n.id)) {
@@ -745,36 +1288,63 @@ fn node(
             .on_hover_text(why);
     }
     ui.put(label, egui::Label::new(job).selectable(false).truncate());
+    let mut restored = false;
     if has_glyph(n.kind) {
         let glyph = Rect::from_min_size(
             pos2(r.min.x + 12.0 * zoom, title_rect.max.y + 5.0 * zoom),
             vec2(r.width() - 24.0 * zoom, GLYPH_H * zoom - 10.0 * zoom),
         );
-        state_glyph(painter, visuals, &shown, glyph, zoom);
+        if state.restore {
+            let button = egui::Button::new(RichText::new("Restore").size(12.0 * zoom));
+            restored = ui.put(glyph, button).clicked();
+        } else if !state.ghost {
+            state_glyph(painter, visuals, &shown, glyph, zoom);
+        }
     }
     let font = FontId::proportional(12.0 * zoom);
     for (i, label) in port_labels(n.kind, &d.ins).into_iter().enumerate() {
         let p = d.in_port(i, zoom);
-        painter.circle_filled(p, PORT_R * zoom, type_colour(d.ins[i]));
+        let colour = fade(type_colour(d.ins[i]));
+        match state.takes.get(i).copied().flatten() {
+            Some(true) => {
+                painter.circle_filled(p, PORT_R * zoom * 1.4, colour);
+                painter.circle_stroke(
+                    p,
+                    PORT_R * zoom * 1.4 + 2.0,
+                    Stroke::new(1.5, visuals.selection.stroke.color),
+                );
+            }
+            Some(false) => {
+                painter.circle_filled(p, PORT_R * zoom, colour.gamma_multiply(GHOST));
+            }
+            None => {
+                painter.circle_filled(p, PORT_R * zoom, colour);
+            }
+        }
+        let text = match state.wired.get(i) {
+            Some(false) => format!("{label} · None"),
+            _ => label.to_owned(),
+        };
         painter.text(
             p + vec2(12.0 * zoom, 0.0),
             egui::Align2::LEFT_CENTER,
-            label,
+            text,
             font.clone(),
-            visuals.weak_text_color(),
+            fade(visuals.weak_text_color()),
         );
     }
     if let Some(t) = n.kind.output() {
         let p = d.out_port(zoom);
-        painter.circle_filled(p, PORT_R * zoom, type_colour(t));
+        painter.circle_filled(p, PORT_R * zoom, fade(type_colour(t)));
         painter.text(
             p - vec2(12.0 * zoom, 0.0),
             egui::Align2::RIGHT_CENTER,
             type_name(t),
             font,
-            visuals.weak_text_color(),
+            fade(visuals.weak_text_color()),
         );
     }
+    restored
 }
 
 /// The mark beside a node's title for its compile status, its colour, and what it means.
