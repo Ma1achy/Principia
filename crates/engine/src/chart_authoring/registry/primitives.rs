@@ -9,12 +9,17 @@
 //! Every inverse that moves one Jacobi vector rebuilds the three momenta from `(p_ρ, p_λ)`, so `Σp = 0` holds by
 //! construction. A row that moves the whole momentum block (`h`, `K_shape`, `L²E`) builds its parts from `r` and `m`.
 
+use kernel::chart::Float;
 use kernel::chazy::chazy_qk;
 use kernel::decode::Ic;
+use kernel::dual::Dual;
+use kernel::slope::Kink;
+use kernel::Real;
 
 use super::{
-    angular_momentum, energy, inertia, invariant, jacobi, kinetic, norm, potential,
-    set_angular_momentum, Extension, Row, Scale,
+    angular_momentum, dangular_momentum, denergy, dinertia, djacobi, dkinetic, dnorm, energy,
+    exact, inertia, invariant, jacobi, kinetic, norm, potential, set_angular_momentum, Extension,
+    Row, Scale,
 };
 
 pub(super) type V = [f64; 2];
@@ -404,6 +409,151 @@ fn set_third_against_escape(ic: &Ic<f64>, x: f64) -> Option<Ic<f64>> {
     Some(with_jacobi_momenta(ic, p_rho, scaled(p_lambda, x / now)))
 }
 
+// ── Forwards on the dual numbers ──────────────────────────────────────────────────────────────────────────────────
+
+// Each is the f64 forward above written once more over `Dual`: the same formula, so its value is the forward's and its
+// slope the exact one. A norm, a square root of a sum of squares and an angle of a vector are not differentiable where
+// the vector is zero: that is the row's `Pole`.
+
+type DV = [Dual; 2];
+
+fn ddot(a: DV, b: DV) -> Dual {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+fn dcross(a: DV, b: DV) -> Dual {
+    a[0] * b[1] - a[1] * b[0]
+}
+
+fn djacobi_momenta(ic: &Ic<Dual>) -> (DV, DV) {
+    let [m0, m1, _] = ic.m;
+    let s = m0 + m1;
+    (
+        [
+            (m0 * ic.p[1][0] - m1 * ic.p[0][0]) / s,
+            (m0 * ic.p[1][1] - m1 * ic.p[0][1]) / s,
+        ],
+        ic.p[2],
+    )
+}
+
+fn dmu_rho(ic: &Ic<Dual>) -> Dual {
+    ic.m[0] * ic.m[1] / (ic.m[0] + ic.m[1])
+}
+
+fn dmu_lambda(ic: &Ic<Dual>) -> Dual {
+    ic.m[2] * (ic.m[0] + ic.m[1]) / (ic.m[0] + ic.m[1] + ic.m[2])
+}
+
+fn dradial_sum(ic: &Ic<Dual>) -> Dual {
+    (0..3)
+        .map(|i| ddot(ic.r[i], ic.p[i]))
+        .fold(Dual::constant(0.0), |a, b| a + b)
+}
+
+fn ddilation(ic: &Ic<Dual>) -> Dual {
+    dradial_sum(ic) * Real::power(dinertia(ic), Dual::constant(-0.25))
+}
+
+fn dk_dil(ic: &Ic<Dual>) -> Dual {
+    let s = dradial_sum(ic);
+    s * s / (Dual::constant(2.0) * dinertia(ic))
+}
+
+fn dk_rot(ic: &Ic<Dual>) -> Dual {
+    let l = dangular_momentum(ic);
+    l * l / (Dual::constant(2.0) * dinertia(ic))
+}
+
+fn dk_shape(ic: &Ic<Dual>) -> Dual {
+    dkinetic(ic) - dk_dil(ic) - dk_rot(ic)
+}
+
+fn dl2e(ic: &Ic<Dual>) -> Dual {
+    let l = dangular_momentum(ic);
+    -(l * l) * denergy(ic)
+}
+
+fn dk_rho(ic: &Ic<Dual>) -> Dual {
+    let (p, _) = djacobi_momenta(ic);
+    ddot(p, p) / (Dual::constant(2.0) * dmu_rho(ic))
+}
+
+fn dk_lambda(ic: &Ic<Dual>) -> Dual {
+    let (_, p) = djacobi_momenta(ic);
+    ddot(p, p) / (Dual::constant(2.0) * dmu_lambda(ic))
+}
+
+fn dl_rho(ic: &Ic<Dual>) -> Dual {
+    dcross(djacobi(ic).0, djacobi_momenta(ic).0)
+}
+
+fn dl_lambda(ic: &Ic<Dual>) -> Dual {
+    dcross(djacobi(ic).1, djacobi_momenta(ic).1)
+}
+
+fn dinner_share(ic: &Ic<Dual>) -> Dual {
+    dl_rho(ic) / dangular_momentum(ic)
+}
+
+fn dspeed(ic: &Ic<Dual>, i: usize) -> Dual {
+    dnorm(ic.p[i]) / ic.m[i]
+}
+
+fn dfrom_axis(axis: DV, p: DV) -> Dual {
+    Real::arctan2(dcross(axis, p), ddot(axis, p))
+}
+
+fn dspeed_0(ic: &Ic<Dual>) -> Dual {
+    dspeed(ic, 0)
+}
+fn dspeed_1(ic: &Ic<Dual>) -> Dual {
+    dspeed(ic, 1)
+}
+fn dspeed_2(ic: &Ic<Dual>) -> Dual {
+    dspeed(ic, 2)
+}
+fn dheading_0(ic: &Ic<Dual>) -> Dual {
+    dfrom_axis(djacobi(ic).0, ic.p[0])
+}
+fn dheading_1(ic: &Ic<Dual>) -> Dual {
+    dfrom_axis(djacobi(ic).0, ic.p[1])
+}
+fn dheading_2(ic: &Ic<Dual>) -> Dual {
+    dfrom_axis(djacobi(ic).0, ic.p[2])
+}
+
+fn dgamma_rho(ic: &Ic<Dual>) -> Dual {
+    dfrom_axis(djacobi(ic).0, djacobi_momenta(ic).0)
+}
+
+fn dgamma_lambda(ic: &Ic<Dual>) -> Dual {
+    dfrom_axis(djacobi(ic).1, ic.p[2])
+}
+
+/// `√(K/U)` of body 2 against the centre of mass of 0, 1: `chazy_qk`'s `out_kup` formula, which is generic over a
+/// width trait the dual does not take, so it is written again here.
+fn dthird_against_escape(ic: &Ic<Dual>) -> Dual {
+    let [m0, m1, m2] = ic.m;
+    let mp = m0 + m1;
+    let v = |i: usize| [ic.p[i][0] / ic.m[i], ic.p[i][1] / ic.m[i]];
+    let (v0, v1, v2) = (v(0), v(1), v(2));
+    let c = [
+        (m0 * ic.r[0][0] + m1 * ic.r[1][0]) / mp,
+        (m0 * ic.r[0][1] + m1 * ic.r[1][1]) / mp,
+    ];
+    let w = [
+        (m0 * v0[0] + m1 * v1[0]) / mp,
+        (m0 * v0[1] + m1 * v1[1]) / mp,
+    ];
+    let dr = [ic.r[2][0] - c[0], ic.r[2][1] - c[1]];
+    let dv = [v2[0] - w[0], v2[1] - w[1]];
+    let mu = m2 * mp / (m2 + mp);
+    let d = dnorm(dr);
+    let k = Dual::constant(0.5) * mu * ddot(dv, dv);
+    Float::sqrt(k / (m2 * mp / d))
+}
+
 const fn affine(row: Row) -> Row {
     Row {
         extension: Extension::Affine,
@@ -432,68 +582,144 @@ const H_HOLD: &str = "the speed, and the other Jacobi vector";
 
 /// The rows of this module.
 pub static ROWS: &[Row] = &[
-    invariant("K_ρ", k_rho, set_k_rho, "p_ρ's direction, and p_λ"),
-    invariant("K_λ", k_lambda, set_k_lambda, "p_λ's direction, and p_ρ"),
-    affine(invariant(
-        "L_ρ",
-        l_rho,
-        set_l_rho,
-        "p_ρ's part along ρ, and p_λ",
-    )),
-    affine(invariant(
-        "L_λ",
-        l_lambda,
-        set_l_lambda,
-        "p_λ's part along λ, and p_ρ",
-    )),
-    free(affine(invariant(
-        "h",
-        dilation,
-        set_dilation,
-        "L_z, and the shape momenta",
-    ))),
-    invariant("K_dil", k_dil, set_k_dil, "L_z, and the shape momenta"),
-    invariant("K_rot", k_rot, set_k_rot, "the momenta off Jr"),
-    invariant(
-        "K_shape",
-        k_shape,
-        set_k_shape,
-        "the dilation and rotation parts",
+    exact(
+        invariant("K_ρ", k_rho, set_k_rho, "p_ρ's direction, and p_λ"),
+        dk_rho,
+        &[],
     ),
-    free(invariant(
-        "L²E",
-        l2e,
-        set_l2e,
-        "E, and the direction of the momenta off Jr",
-    )),
-    free(affine(invariant(
-        "L_ρ/L_z",
-        inner_share,
-        set_inner_share,
-        "L_z, and the parts of p_ρ, p_λ along ρ, λ",
-    ))),
-    invariant("v₀", speed_0, set_speed_0, V_HOLD),
-    invariant("v₁", speed_1, set_speed_1, V_HOLD),
-    invariant("v₂", speed_2, set_speed_2, "the heading, and p_ρ"),
-    angle(invariant("ψ₀", heading_0, set_heading_0, H_HOLD)),
-    angle(invariant("ψ₁", heading_1, set_heading_1, H_HOLD)),
-    angle(invariant(
-        "ψ₂",
-        heading_2,
-        set_heading_2,
-        "the speed, and p_ρ",
-    )),
-    angle(invariant("γ_ρ", gamma_rho, set_gamma_rho, "‖p_ρ‖, and p_λ")),
-    angle(invariant(
-        "γ_λ",
-        gamma_lambda,
-        set_gamma_lambda,
-        "‖p_λ‖, and p_ρ",
-    )),
-    free(invariant(
-        "v₂/v_esc",
-        third_against_escape,
-        set_third_against_escape,
-        "p_λ's direction, and p_ρ",
-    )),
+    exact(
+        invariant("K_λ", k_lambda, set_k_lambda, "p_λ's direction, and p_ρ"),
+        dk_lambda,
+        &[],
+    ),
+    exact(
+        affine(invariant(
+            "L_ρ",
+            l_rho,
+            set_l_rho,
+            "p_ρ's part along ρ, and p_λ",
+        )),
+        dl_rho,
+        &[],
+    ),
+    exact(
+        affine(invariant(
+            "L_λ",
+            l_lambda,
+            set_l_lambda,
+            "p_λ's part along λ, and p_ρ",
+        )),
+        dl_lambda,
+        &[],
+    ),
+    exact(
+        free(affine(invariant(
+            "h",
+            dilation,
+            set_dilation,
+            "L_z, and the shape momenta",
+        ))),
+        ddilation,
+        &[],
+    ),
+    exact(
+        invariant("K_dil", k_dil, set_k_dil, "L_z, and the shape momenta"),
+        dk_dil,
+        &[],
+    ),
+    exact(
+        invariant("K_rot", k_rot, set_k_rot, "the momenta off Jr"),
+        dk_rot,
+        &[],
+    ),
+    exact(
+        invariant(
+            "K_shape",
+            k_shape,
+            set_k_shape,
+            "the dilation and rotation parts",
+        ),
+        dk_shape,
+        &[],
+    ),
+    exact(
+        free(invariant(
+            "L²E",
+            l2e,
+            set_l2e,
+            "E, and the direction of the momenta off Jr",
+        )),
+        dl2e,
+        &[],
+    ),
+    exact(
+        free(affine(invariant(
+            "L_ρ/L_z",
+            inner_share,
+            set_inner_share,
+            "L_z, and the parts of p_ρ, p_λ along ρ, λ",
+        ))),
+        dinner_share,
+        &[Kink::Pole],
+    ),
+    exact(
+        invariant("v₀", speed_0, set_speed_0, V_HOLD),
+        dspeed_0,
+        &[Kink::Pole],
+    ),
+    exact(
+        invariant("v₁", speed_1, set_speed_1, V_HOLD),
+        dspeed_1,
+        &[Kink::Pole],
+    ),
+    exact(
+        invariant("v₂", speed_2, set_speed_2, "the heading, and p_ρ"),
+        dspeed_2,
+        &[Kink::Pole],
+    ),
+    exact(
+        angle(invariant("ψ₀", heading_0, set_heading_0, H_HOLD)),
+        dheading_0,
+        &[Kink::Pole],
+    ),
+    exact(
+        angle(invariant("ψ₁", heading_1, set_heading_1, H_HOLD)),
+        dheading_1,
+        &[Kink::Pole],
+    ),
+    exact(
+        angle(invariant(
+            "ψ₂",
+            heading_2,
+            set_heading_2,
+            "the speed, and p_ρ",
+        )),
+        dheading_2,
+        &[Kink::Pole],
+    ),
+    exact(
+        angle(invariant("γ_ρ", gamma_rho, set_gamma_rho, "‖p_ρ‖, and p_λ")),
+        dgamma_rho,
+        &[Kink::Pole],
+    ),
+    exact(
+        angle(invariant(
+            "γ_λ",
+            gamma_lambda,
+            set_gamma_lambda,
+            "‖p_λ‖, and p_ρ",
+        )),
+        dgamma_lambda,
+        &[Kink::Pole],
+    ),
+    exact(
+        free(invariant(
+            "v₂/v_esc",
+            third_against_escape,
+            set_third_against_escape,
+            "p_λ's direction, and p_ρ",
+        )),
+        dthird_against_escape,
+        &[Kink::Pole],
+    ),
 ];

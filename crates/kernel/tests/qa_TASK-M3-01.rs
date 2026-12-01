@@ -549,7 +549,10 @@ fn real_impls(dir: &Path) -> Vec<String> {
             let path: PathBuf = entry.expect("entry").path();
             if path.is_dir() {
                 stack.push(path);
-            } else if path.extension().is_some_and(|x| x == "rs") {
+            } else if path.extension().is_some_and(|x| x == "rs")
+                // The host-only dual number (`dual.rs`) is `Real` for slopes; it is never a payload or GPU type.
+                && !path.ends_with("src/dual.rs")
+            {
                 out.extend(impls_in(&fs::read_to_string(&path).expect("source")));
             }
         }

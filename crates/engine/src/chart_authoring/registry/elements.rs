@@ -10,13 +10,20 @@
 //! Overlays, forward only, blank (`NaN`) off their domain: the periapsis ratio, the distance from Mardling–Aarseth
 //! stability and the distance from Hill stability.
 
+use kernel::chart::Float;
 use kernel::decode::Ic;
+use kernel::dual::Dual;
+use kernel::slope::Kink;
+use kernel::Real;
 
 use super::angular_momentum;
 use super::primitives::{
     add, cross, dot, jacobi_momenta, mu_lambda, mu_rho, perp, scaled, sign, with_jacobi_momenta, V,
 };
-use super::{base, energy, invariant, jacobi, Extension, Row, Scale, MOMENTUM};
+use super::{
+    base, djacobi, dnorm, energy, exact, invariant, jacobi, no_slope, Extension, Row, Scale,
+    MOMENTUM,
+};
 
 /// One orbit's position, velocity and total mass.
 struct Orbit {
@@ -194,6 +201,104 @@ fn hill_distance(ic: &Ic<f64>) -> f64 {
     c / f - 1.0
 }
 
+// ── Forwards on the dual numbers ──────────────────────────────────────────────────────────────────────────────────
+
+// Each is the f64 forward above written once more over `Dual`: the same formula, so its value is the forward's and its
+// slope the exact one. The labelled pair is fixed, so there is no hierarchy switch to flag. `a` has its pole at
+// `ε = 0`, the parabola; `e` has `max(·, 0)` under its root, the circular orbit.
+
+type DV = [Dual; 2];
+
+struct DOrbit {
+    r: DV,
+    v: DV,
+    mass: Dual,
+}
+
+fn dinner(ic: &Ic<Dual>) -> DOrbit {
+    let (rho, _) = djacobi(ic);
+    let [m0, m1, _] = ic.m;
+    let s = m0 + m1;
+    let mu = m0 * m1 / s;
+    let p = [
+        (m0 * ic.p[1][0] - m1 * ic.p[0][0]) / s,
+        (m0 * ic.p[1][1] - m1 * ic.p[0][1]) / s,
+    ];
+    DOrbit {
+        r: rho,
+        v: [p[0] / mu, p[1] / mu],
+        mass: s,
+    }
+}
+
+fn douter(ic: &Ic<Dual>) -> DOrbit {
+    let (_, lam) = djacobi(ic);
+    let [m0, m1, m2] = ic.m;
+    let mu = m2 * (m0 + m1) / (m0 + m1 + m2);
+    DOrbit {
+        r: lam,
+        v: [ic.p[2][0] / mu, ic.p[2][1] / mu],
+        mass: m0 + m1 + m2,
+    }
+}
+
+/// `(a, e, h)`.
+fn dkepler(o: &DOrbit) -> (Dual, Dual, Dual) {
+    let (one, two) = (Dual::constant(1.0), Dual::constant(2.0));
+    let rr = dnorm(o.r);
+    let eps = Dual::constant(0.5) * (o.v[0] * o.v[0] + o.v[1] * o.v[1]) - o.mass / rr;
+    let h = o.r[0] * o.v[1] - o.r[1] * o.v[0];
+    (
+        -o.mass / (two * eps),
+        Float::sqrt(Float::max(
+            one + two * eps * h * h / (o.mass * o.mass),
+            Dual::constant(0.0),
+        )),
+        h,
+    )
+}
+
+fn da_in(ic: &Ic<Dual>) -> Dual {
+    dkepler(&dinner(ic)).0
+}
+fn de_in(ic: &Ic<Dual>) -> Dual {
+    dkepler(&dinner(ic)).1
+}
+fn da_out(ic: &Ic<Dual>) -> Dual {
+    dkepler(&douter(ic)).0
+}
+fn de_out(ic: &Ic<Dual>) -> Dual {
+    dkepler(&douter(ic)).1
+}
+
+/// Blank (`NaN`, slope `NaN`) off the domain: the branch is the feasibility boundary.
+fn dperiapsis_ratio(ic: &Ic<Dual>) -> Dual {
+    let ((ai, _, _), (ao, eo, _)) = (dkepler(&dinner(ic)), dkepler(&douter(ic)));
+    if ai.v > 0.0 && eo.v < 1.0 {
+        ao * (Dual::constant(1.0) - eo) / ai
+    } else {
+        Dual::constant(f64::NAN)
+    }
+}
+
+/// The prograde/retrograde factor `f` steps between 1 and 0.7 where `L_in·L_out` changes sign: a step in the value,
+/// the plan's seed-switch kink.
+fn dmardling_aarseth(ic: &Ic<Dual>) -> Dual {
+    let ((ai, _, hi), (ao, eo, ho)) = (dkepler(&dinner(ic)), dkepler(&douter(ic)));
+    if !(ai.v > 0.0 && ao.v > 0.0 && eo.v < 1.0) {
+        return Dual::constant(f64::NAN);
+    }
+    let one = Dual::constant(1.0);
+    let q = ic.m[2] / (ic.m[0] + ic.m[1]);
+    let f = if hi.v * ho.v >= 0.0 { 1.0 } else { 0.7 };
+    let bound = Dual::constant(2.8 * f)
+        * Real::power(
+            (one + q) * (one + eo) / Float::sqrt(one - eo),
+            Dual::constant(0.4),
+        );
+    ao * (one - eo) / ai / bound
+}
+
 const fn orbit_row(
     name: &'static str,
     f: super::Forward,
@@ -220,19 +325,45 @@ const OUTER_HOLD: &str = "the other element, λ, the radial sign and p_ρ";
 
 /// The rows of this module.
 pub static ROWS: &[Row] = &[
-    Row {
-        scale: Scale::Gauge,
-        extension: Extension::Affine,
-        ..orbit_row("a_in", a_in, set_a_in, INNER_HOLD)
-    },
-    orbit_row("e_in", e_in, set_e_in, INNER_HOLD),
-    Row {
-        scale: Scale::Gauge,
-        extension: Extension::Affine,
-        ..orbit_row("a_out", a_out, set_a_out, OUTER_HOLD)
-    },
-    orbit_row("e_out", e_out, set_e_out, OUTER_HOLD),
-    overlay("periapsis ratio", periapsis_ratio),
-    overlay("distance from Mardling–Aarseth", mardling_aarseth),
-    overlay("distance from Hill stability", hill_distance),
+    exact(
+        Row {
+            scale: Scale::Gauge,
+            extension: Extension::Affine,
+            ..orbit_row("a_in", a_in, set_a_in, INNER_HOLD)
+        },
+        da_in,
+        &[Kink::Pole],
+    ),
+    exact(
+        orbit_row("e_in", e_in, set_e_in, INNER_HOLD),
+        de_in,
+        &[Kink::ClampEdge],
+    ),
+    exact(
+        Row {
+            scale: Scale::Gauge,
+            extension: Extension::Affine,
+            ..orbit_row("a_out", a_out, set_a_out, OUTER_HOLD)
+        },
+        da_out,
+        &[Kink::Pole],
+    ),
+    exact(
+        orbit_row("e_out", e_out, set_e_out, OUTER_HOLD),
+        de_out,
+        &[Kink::ClampEdge],
+    ),
+    exact(
+        overlay("periapsis ratio", periapsis_ratio),
+        dperiapsis_ratio,
+        &[Kink::FeasibilityBoundary],
+    ),
+    exact(
+        overlay("distance from Mardling–Aarseth", mardling_aarseth),
+        dmardling_aarseth,
+        &[Kink::FeasibilityBoundary, Kink::SeedSwitch],
+    ),
+    // The threshold is the root of a quintic found by bisection: its slope is the implicit-function rule's, which
+    // the registry has no tier for, so the row has none and each sample is evaluated on the CPU.
+    no_slope(overlay("distance from Hill stability", hill_distance)),
 ];
