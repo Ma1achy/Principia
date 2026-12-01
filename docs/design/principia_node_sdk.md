@@ -74,7 +74,7 @@ Each row: what is missing, and what to do. The task that takes it is in brackets
 | 12 | Editing a declaration: what happens to values already set. | Matched by name. A value outside a new range is clamped and said so; a changed type takes the default; a removed one is remembered until the edit is undone or saved. `was <old name>` carries a value over a rename. (M7-14) |
 | 13 | While a declaration is half typed, the node must not lose its controls. | Last valid description as well as last valid pipeline, per node. Declaration errors and WGSL errors go to the same Problems list, with the author's own line numbers. (M7-14) |
 | 14 | No way to start one. | New from template (one per node kind), and Duplicate on any node, which copies its real source. Either makes the shader at once, named, in your shaders, and the node is that shader. (M7-14, M7-80) |
-| 15 | No guide, and no check outside the app. | The guide's reference section is generated from the grammar's own tables, with the complete example (the fixture) beside it. `prin node check <file>` runs the same parser and compiler, for an author's editor. (M7-82) |
+| 15 | No guide, and no check outside the app. | Done: the guide (`principia_node_guide.md`) is written by `prin node guide` from the grammar's tables (`render::assemble::grammar`), with the complete example beside it; `prin node check <file>` runs the same parser and compiler and prints each problem at the author's line. (M7-82) |
 
 ### Settings, code and saving
 
@@ -100,7 +100,7 @@ A node in a stain is a shader and its settings. They are kept apart.
 | 19 | Two nodes with one id, or a name of ours. | Ours are under a reserved prefix. Yours may share a name, never an id: the second import is asked to replace or keep both. (M7-80) |
 | 20 | Someone else's stain can carry a shader. WGSL cannot touch files or the network, but it can hang the GPU, and no document covers that. | A source from outside does not run until the owner of the machine allows it; until then the node says so and its slot's default is drawn. Loops are bounded by a check on the parsed module, and a lost device brings the app back with that node off. (M7-81) |
 | 21 | The picture's embedded record drops custom sources first (image embedding, tier 3). | Unchanged. The record keeps the node's id, name and controls' values, so the fallback can say which node is missing and a machine that has it can put it back. (M7-31, M7-80) |
-| 22 | The grammar will grow. | `@version`, read by every build. An older source is always read; a newer one is refused with the version named. The read-side names a source may use are part of the version. (M7-76, M7-82) |
+| 22 | The grammar will grow. | `@version`, read by every build. An older source is always read; a newer one is refused with the version named. The read-side names a source may use are part of the version: each table row carries the version that introduced it, and a source that reads a later one's name is refused at the line. (M7-76, M7-82) |
 
 ### Proving what matters
 

@@ -225,6 +225,7 @@ pub enum Occupant {
 // ── The declaration format (gui_state_contract §3; REQ-GEN-027) ──────────────────────────────────────────────────
 
 pub mod declare;
+pub mod grammar;
 pub mod matters;
 pub mod params;
 
@@ -255,6 +256,19 @@ pub enum UniformType {
 }
 
 impl UniformType {
+    /// The word of [`grammar::UNIFORM_TYPES`] a parameter type of grammar version 2 or later is written with; a number
+    /// type is `""`.
+    pub fn word(self) -> &'static str {
+        match self {
+            UniformType::Gradient(_) => "gradient",
+            UniformType::List { .. } => "list",
+            UniformType::Lut(_) => "lut",
+            UniformType::Field => "field",
+            UniformType::Image => "image",
+            _ => "",
+        }
+    }
+
     fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "f32" => UniformType::F32,
@@ -332,9 +346,8 @@ pub struct Uniform {
     pub any_kind: bool,
     /// A `field` chosen among every scalar field a ramp reads ([`ramp_fields`]), with its validity, not among the fields
     /// a source reads. Written `= <field> scalar`.
-    // The plan is unclear here; chose the trailing words `scalar` and `baked`, as `any` is, with no version bump,
-    // because a source that never writes them reads as before, and a version would refuse the shipped files on an
-    // older build for a change they do not need.
+    // The plan is unclear here; chose the trailing words `scalar` and `baked`, as `any` is, because a source that never
+    // writes them reads as before; they are version 2 words, so a version 1 source writing one is refused.
     pub scalars: bool,
     /// Written into the code where the node is made, never bound: a `field` always is, and any other uniform written
     /// `= <default> baked`. Its value reaches the code only through the words of [`params::specialise`], so choosing
@@ -404,7 +417,7 @@ impl Declaration {
     /// `// @` as a real line comment, not inside a block comment, its lines split at WGSL's line breaks (`lines`), where
     /// naga ends the declaration's comment. The text
     /// before `//` is WGSL source, so its white space is WGSL's, not Unicode's. Any word after `@` but `uniform`,
-    /// `input` and [`declare::WORDS`] is refused, as is a malformed line, a name declared twice, or a control or glyph
+    /// `input` and [`grammar::words`] is refused, as is a malformed line, a name declared twice, or a control or glyph
     /// [`declare`] refuses.
     pub fn parse(source: &str) -> Result<Declaration, AssembleError> {
         let mut out = Declaration::default();
@@ -452,7 +465,7 @@ impl Declaration {
                     Err(why) => return Err(bad(&why)),
                 },
                 "input" => out.inputs.push(input(rest).map_err(|w| bad(&w))?),
-                w if declare::WORDS.contains(&w) => {
+                w if grammar::words().any(|x| x == w) => {
                     match declare::read(w, rest, k + 1, &mut out.described, grammar) {
                         Err(declare::Refusal(check, why)) if declare::on(check) => {
                             return Err(bad(&why))
@@ -463,8 +476,12 @@ impl Declaration {
                 _ if !declare::on(Check::Word) => continue,
                 _ => {
                     return Err(bad(&format!(
-                        "a declaration is `@uniform`, `@input` or `@{}`",
-                        declare::WORDS.join("`, `@")
+                        "a declaration is `@{}`",
+                        grammar::DECLARATIONS
+                            .iter()
+                            .map(|r| r.word)
+                            .collect::<Vec<_>>()
+                            .join("`, `@")
                     )))
                 }
             }
@@ -488,6 +505,12 @@ impl Declaration {
                     params::BLOCK_MAX
                 )));
             }
+        }
+        if let Some((line, why)) = declare::read_side(source, grammar) {
+            return Err(AssembleError::Declaration {
+                line,
+                why: format!("`{}`: {why}", all[line - 1].trim()),
+            });
         }
         declare::check(&out.described, &out.uniforms, &out.inputs).map_err(
             |(line, declare::Refusal(_, why))| AssembleError::Declaration {
@@ -516,16 +539,35 @@ fn uniform(rest: &str, version: u32) -> Result<Uniform, String> {
     };
     let (name, rest) = rest.split_once(':').ok_or("no `:` after the name")?;
     let name = identifier(name)?;
+    let since_of = |table: &'static [grammar::Row], word: &str| {
+        grammar::find(table, word).map_or(u32::MAX, |r| r.since)
+    };
+    if baked && version < since_of(grammar::DEFAULT_WORDS, "baked") && declare::on(Check::Version) {
+        return Err(format!(
+            "`baked` is grammar version {}: the source declares `// @version {}` first",
+            since_of(grammar::DEFAULT_WORDS, "baked"),
+            since_of(grammar::DEFAULT_WORDS, "baked")
+        ));
+    }
     if let Some(ty) = params::parse_type(rest.split_once('=').map_or(rest, |(t, _)| t))? {
-        if version < 2 {
+        let since = since_of(grammar::UNIFORM_TYPES, ty.word());
+        if version < since && declare::on(Check::Version) {
             return Err(format!(
-                "`{}` is a grammar version 2 type: the source declares `// @version 2` first",
+                "`{}` is a grammar version {since} type: the source declares `// @version {since}` first",
                 rest.split_once('=').map_or(rest, |(t, _)| t).trim()
             ));
         }
         let (_, default) = rest.split_once('=').ok_or("no `=` before the default")?;
         let any_kind = ty == UniformType::Field && default.trim_end().ends_with(" any");
         let scalars = ty == UniformType::Field && default.trim_end().ends_with(" scalar");
+        for (word, on) in [("any", any_kind), ("scalar", scalars)] {
+            let since = since_of(grammar::DEFAULT_WORDS, word);
+            if on && version < since && declare::on(Check::Version) {
+                return Err(format!(
+                    "`{word}` is grammar version {since}: the source declares `// @version {since}` first"
+                ));
+            }
+        }
         let default = if any_kind {
             default.trim_end().trim_end_matches("any")
         } else if scalars {

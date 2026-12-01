@@ -18,8 +18,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::assemble::{
-    assemble, AssembleError, Declaration, Fragment, Kind, Node, Occupant, Stain, Tier, Uniform,
-    UniformType,
+    assemble, in_ports, AssembleError, Declaration, Fragment, Kind, Node, Occupant, PortType,
+    Stain, Tier, Uniform, UniformType,
 };
 use crate::pipeline_cache::{CompileError, NodeKey};
 
@@ -263,10 +263,111 @@ fn quoted_line(report_line: &str) -> Option<&str> {
         .chars()
         .all(|c| c.is_ascii_digit())
         .then_some(())?;
+    // A span over several lines draws its left edge (`│`, `╭`, `╰`) before the source.
     (!gutter.trim().is_empty())
-        .then(|| rest.trim())
+        .then(|| rest.trim().trim_start_matches(['│', '╭', '╰', ' ']))
         .filter(|t| !t.is_empty())
 }
+
+// ── Checking a source outside the app ─────────────────────────────────────────────────────────────────────────────
+
+/// What [`check_source`] found a source to be.
+#[derive(Clone, Debug)]
+pub struct Checked {
+    /// The slot it occupies.
+    pub kind: Kind,
+    pub declaration: Declaration,
+}
+
+/// The kinds that have code, in the order a stain lists them.
+pub const CODED: [Kind; 5] = [
+    Kind::Source,
+    Kind::Colour,
+    Kind::Brightness,
+    Kind::Combiner,
+    Kind::Post,
+];
+
+/// The slot a source's functions say it occupies, or why they do not.
+pub fn slot_of(text: &str) -> Result<Kind, AssembleError> {
+    let defined = crate::assemble::defined_functions(text)?;
+    let found: Vec<Kind> = CODED
+        .into_iter()
+        .filter(|k| defined.iter().any(|d| Some(d.as_str()) == k.slot()))
+        .collect();
+    match found[..] {
+        [kind] => Ok(kind),
+        [] => Err(AssembleError::Slot(format!(
+            "the source defines none of {}: a node is one of them",
+            CODED
+                .map(|k| format!("`{}`", k.slot().unwrap_or_default()))
+                .join(", ")
+        ))),
+        _ => Err(AssembleError::Slot(
+            "the source defines more than one slot's function: name its slot".into(),
+        )),
+    }
+}
+
+/// `text` as a node of `kind` (found from its functions where `None`), through the parser and the compiler the app
+/// runs: the declarations first, then the assembled module with this node in its slot, as the editor's Problems list
+/// reports them, at the author's own line. The other slots are filled with plain nodes, so only this source can fail.
+pub fn check_source(text: &str, kind: Option<Kind>) -> Result<Checked, Problem> {
+    let fail = |e: AssembleError| problem_of(None, text, &e);
+    let kind = match kind {
+        Some(k) => k,
+        None => slot_of(text).map_err(fail)?,
+    };
+    let declaration =
+        crate::assemble::declaration(kind, &Occupant::Custom(text.to_owned())).map_err(fail)?;
+    let mine =
+        |k: Kind, plain: &str| Occupant::Custom(if k == kind { text } else { plain }.to_owned());
+    // Only the node under test declares field inputs; each is wired to the source.
+    let fields = |k: Kind| {
+        let own = in_ports(k, &declaration)
+            .iter()
+            .filter(|p| **p == PortType::Field)
+            .count();
+        vec![
+            Some(0);
+            if k == kind {
+                own
+            } else {
+                usize::from(k != Kind::Post)
+            }
+        ]
+    };
+    let node = |k: Kind, plain: &str, inputs: Vec<Option<usize>>| Node {
+        kind: k,
+        occupant: mine(k, plain),
+        inputs,
+    };
+    let nodes = vec![
+        node(Kind::Source, SOURCE, Vec::new()),
+        node(Kind::Colour, COLOUR, fields(Kind::Colour)),
+        node(Kind::Brightness, BRIGHTNESS, fields(Kind::Brightness)),
+        node(Kind::Combiner, COMBINER, vec![Some(1), Some(2)]),
+        node(
+            Kind::Post,
+            POST,
+            [vec![Some(3)], fields(Kind::Post)].concat(),
+        ),
+        Node {
+            kind: Kind::Out,
+            occupant: Occupant::None,
+            inputs: vec![Some(4)],
+        },
+    ];
+    let stain = Stain::new(nodes).map_err(fail)?;
+    assemble(&stain, Tier::FULL).map_err(fail)?;
+    Ok(Checked { kind, declaration })
+}
+
+const SOURCE: &str = "fn source(ctx: Ctx) -> Field { return Field(1.0, 0.0, 0.0, 0.0); }";
+const COLOUR: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5); }";
+const BRIGHTNESS: &str = "fn brightness(ctx: Ctx) -> f32 { return 0.5; }";
+const COMBINER: &str = "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb * b; }";
+const POST: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }";
 
 // ── Status and last valid description ─────────────────────────────────────────────────────────────────────────────
 

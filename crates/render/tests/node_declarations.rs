@@ -311,9 +311,7 @@ negative_control!(
 fn bare(text: &str) -> String {
     text.lines()
         .filter(|l| {
-            !assemble::declare::WORDS
-                .iter()
-                .any(|w| l.trim_start().starts_with(&format!("// @{w}")))
+            !assemble::grammar::words().any(|w| l.trim_start().starts_with(&format!("// @{w}")))
         })
         .map(|l| format!("{l}\n"))
         .collect()

@@ -21,4 +21,4 @@ serde = { version = "1", features = ["derive"] }
 
 # Under `controls`, each `negative_control!` in this crate's tests compiles as a test (REQ-VAL-153, R-176).
 [features]
-controls = []
+controls = ["engine/controls"]
