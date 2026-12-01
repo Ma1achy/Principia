@@ -85,6 +85,9 @@ pub mod stain {
     pub use crate::contract::stain::graph::*;
 }
 
+/// The renderer the engine is built on, for the CLI, which may depend on the engine and no further.
+pub use render;
+
 /// The synthetic payload harness: CPU-filled `SimState`, word, `ICDescriptor` and `RenderQuad` buffers over a flat grid
 /// of quads, for the fragment to render before any physics exists (debug tooling plan step 0b; TASK-M1-06), and the
 /// structural sets of quad metadata (TASK-M1-13).

@@ -47,6 +47,15 @@ pub fn parse_type(s: &str) -> Result<Option<UniformType>, String> {
             .filter(|n| (lo..=hi).contains(n))
             .ok_or_else(|| format!("{what} is a whole number from {lo} to {hi}"))
     };
+    // A type the grammar's table does not hold is no parameter type, whatever the code below could read.
+    if super::grammar::find(
+        super::grammar::UNIFORM_TYPES,
+        s.split('<').next().unwrap_or(&s),
+    )
+    .is_none()
+    {
+        return Ok(None);
+    }
     if s == "field" {
         return Ok(Some(UniformType::Field));
     }
