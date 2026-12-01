@@ -215,6 +215,10 @@ pub mod ftle;
 // documented in the module itself, whose links resolve there.
 pub mod forward_table;
 
+// The backwards table on the CPU: a chart's state-to-chart-point direction by a baked table and a search; documented in
+// the module itself, whose links resolve there.
+pub mod backwards_table;
+
 // The field: a sim key, a window and a size to an outcome per sample, behind a backend, the CPU's first (TASK-C1-01):
 // documented in the module itself, whose links resolve there.
 pub mod field;
