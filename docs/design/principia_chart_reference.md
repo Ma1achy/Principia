@@ -902,6 +902,27 @@ reduced phase space is $T^*S^2$, so different momenta at the same shape give cro
 map. A mixed-axis chart (§1.3) pairing a shape coordinate with a momentum lifts that degeneracy. Drawing a
 trajectory on this chart is the hover trace and inspector of `principia_trajectory_viewing.md`.
 
+### 3.3.1 The exponential map on the momentum and mass spheres
+
+§3.3's map needs a unit 3-vector and two tangents; `kernel::chart::exp_map::ExpMap<Target>` runs it on three spheres,
+the formula and its bits being `shape_sphere::exponential`'s for all of them. Its inverse is the logarithm
+`r = atan2(‖t‖, n·n₀)`, `t = n − (n·n₀)n₀`, `(u, v)` from `(r/‖t‖)·t` on `e₁, e₂` (never `acos`, which loses `r` below
+10⁻⁸); exact on `r < π`.
+
+- **Shape**: `n` is the shape vector; nothing is lifted.
+- **Momentum**: at fixed positions and masses (centre of mass at 0), `v = (L*/I)·J r + a·w`, `a = √(2K* − L*²/I)`
+  (none where `2K* < L*²/I`), `w = n₀·ŵ + n₁·ê₁ + n₂·ê₂`. In the weighted Jacobi coordinates `z = (√μ_ρ ρ, √μ_λ λ) ∈ ℂ²`,
+  where `⟨·,·⟩_m` is Euclidean and `J = i`, the frame is `ŵ = z/√I` (the seed `r/√I`), `ê₁ = u/√I`, `ê₂ = i·u/√I`,
+  `u = (−z̄₂, z̄₁)`. All three are orthonormal and orthogonal to `i·z`, so every `w` holds `L_z = L*`, `K = K*` and
+  `Σp = 0`; the frame is smooth in `r` wherever `I > 0`, so it has no seam. The plan is unclear here; chose `(u, i·u)`
+  to complete the seed because it is the one smooth completion that needs no choice of axis.
+- **Mass**: `n = (√m₀, √m₁, √m₂)`, centred on equal masses by default. A pixel is a mass set only where `r < π` (the map is
+  one-to-one there; past it the formula repeats points, which could re-enter the octant at large extent) and every
+  `mᵢ ≥ ε_m`; any other pixel is blank and uncounted. The plan is unclear here; chose blank over the edge's declared
+  kind because the per-edge kinds are not built.
+
+Round trip at f64 and f32: the criteria and measured worsts are in `crates/kernel/tests/exp_map_targets.rs`.
+
 ### 3.4 Landmarks at known fixed coordinates
 
 Useful as overlays and as tests. **Collision singularities** (two bodies coincident) are three
