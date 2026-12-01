@@ -198,6 +198,7 @@ default-filter = """
         | binary_id(=engine::branch_read_gpu)
         | binary_id(=engine::first_slice_gpu)
         | binary_id(=engine::baked_cap_gpu)
+        | binary_id(=engine::region_d_variant_gpu)
         | binary_id(=validation::cross_backend_gpu)
         | binary_id(=validation::decode_f32_eps_gpu)
         | binary_id(=validation::invariant_gradient_gpu)
@@ -269,6 +270,7 @@ default-filter = """
     | binary_id(=engine::branch_read_gpu)
     | binary_id(=engine::first_slice_gpu)
     | binary_id(=engine::baked_cap_gpu)
+    | binary_id(=engine::region_d_variant_gpu)
     | binary_id(=validation::cross_backend_gpu)
     | binary_id(=validation::decode_f32_eps_gpu)
     | binary_id(=validation::invariant_gradient_gpu)
@@ -313,6 +315,11 @@ success-output = "immediate"
 # backend's reading stays in its log.
 [[profile.gpu-kernel.overrides]]
 filter = "binary_id(=engine::baked_cap_gpu) & test(=baked_cap_v1_decode_time)"
+success-output = "immediate"
+
+# Region D's baked entry against the CPU at f32: the worst eps per quantity and the bitwise count, printed on success.
+[[profile.gpu-kernel.overrides]]
+filter = "binary_id(=engine::region_d_variant_gpu) & test(=region_d_variant_gpu)"
 success-output = "immediate"
 
 # The parity harness's differences between the GPU, the CPU at f32 and the CPU at f64, which its tests print and never
@@ -397,6 +404,7 @@ default-filter = """
     | binary_id(=engine::branch_read_gpu)
     | binary_id(=engine::first_slice_gpu)
     | binary_id(=engine::baked_cap_gpu)
+    | binary_id(=engine::region_d_variant_gpu)
     | binary_id(=validation::cross_backend_gpu)
     | binary_id(=validation::decode_f32_eps_gpu)
     | binary_id(=validation::invariant_gradient_gpu)
@@ -438,6 +446,10 @@ success-output = "immediate"
 
 [[profile.win-gpu-kernel.overrides]]
 filter = "binary_id(=engine::baked_cap_gpu) & test(=baked_cap_v1_decode_time)"
+success-output = "immediate"
+
+[[profile.win-gpu-kernel.overrides]]
+filter = "binary_id(=engine::region_d_variant_gpu) & test(=region_d_variant_gpu)"
 success-output = "immediate"
 
 # The GPU smoke set (R-909, the owner's CI model, item 1: "lavapipe GPU smoke set; Metal smoke set on

@@ -631,6 +631,12 @@ negative_control!(
     }
 );
 
+/// Region D's preset at eq. 3's velocities, so the held `q̄` is not zero.
+fn region_d() -> kernel::chart::ThirdBody<f64> {
+    use engine::chart_authoring::region_d::{RegionD, Velocities};
+    RegionD::equal(Velocities::Eq3).chart()
+}
+
 // ── pairs_match_descriptors ──────────────────────────────────────────────────────────────────────────────────────
 
 /// The virial pair `(α, Q)` at a held `L_z ≠ 0`, over an asked range with a bottom above 0.
@@ -668,6 +674,7 @@ fn declared_kinds(name: &str, entry: &str) -> [Option<engine::chart_authoring::A
         "InvariantLK" => invariant_lk().descriptor(),
         "MassSimplex" => charts::mass_simplex::<f64>().descriptor(),
         "Mixed" => mixed().descriptor(),
+        "ThirdBody" => region_d().descriptor(),
         other => panic!("{other}: no descriptor"),
     };
     d.axes.map(|a| a.kind())
@@ -1050,7 +1057,7 @@ impl Case {
 }
 
 /// Every case: the table each later row with an inverse adds to (§ 12, `round_trip_complete`).
-const CASES: [Case; 27] = [
+const CASES: [Case; 29] = [
     Case::Row("z_α", Holds::Controls(&[0])),
     Case::Row("z_β", Holds::Controls(&[1])),
     Case::Row("z_q0", Holds::Controls(&[2])),
@@ -1078,6 +1085,8 @@ const CASES: [Case; 27] = [
     Case::Pair("m", "EuclidPlane", PairAxis::AnnotationU),
     Case::Pair("m₁ = x", "MassSimplex", PairAxis::U),
     Case::Pair("y = (1 − x)·v", "MassSimplex", PairAxis::V),
+    Case::Pair("ξ", "ThirdBody", PairAxis::U),
+    Case::Pair("η", "ThirdBody", PairAxis::V),
 ];
 
 /// How a case is broken, for the controls.
@@ -1268,6 +1277,7 @@ fn run_case(registry: &Registry, case: Case, m: Mutation) -> Result<(f64, f64), 
             "BurrauThetaDeltaM" => pair_round_trip(&charts::burrau_theta_delta_m::<f64>(), axis, m),
             "EuclidPlane" => pair_round_trip(&charts::euclid_plane::<f64>(), axis, m),
             "MassSimplex" => pair_round_trip(&charts::mass_simplex::<f64>(), axis, m),
+            "ThirdBody" => pair_round_trip(&region_d(), axis, m),
             other => Err(format!("{other}: no round trip")),
         },
     }

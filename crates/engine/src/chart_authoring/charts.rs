@@ -30,7 +30,7 @@ use kernel::chart::physical::{AxisE, AxisK, AxisKE, AxisLz, AxisVirial, EnergyAx
 use kernel::chart::{
     BlockTouch, Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane,
     InvariantLE, InvariantLK, Latent, Mapped, MassSimplex, Mixed, MixedEnergy, MixedMassRatio,
-    ShapeMap, ShapeSphere, SystemImage,
+    ShapeMap, ShapeSphere, SystemImage, ThirdBody,
 };
 
 use super::axis::{
@@ -243,6 +243,32 @@ where
             slice: frozen(|c| Block::of(c) != Block::Config),
             conventions: vec![],
             system_image: self.system_image(),
+            has_feasibility_boundary: false,
+            coupling: Coupling::none(),
+            annotation: false,
+        }
+    }
+}
+
+impl<P> Authored for ThirdBody<P>
+where
+    ThirdBody<P>: Chart,
+{
+    /// Body 2's position `(ξ, η)`, kind 2 in the configuration, each the other's residual; the masses and `q̄` held.
+    /// Bijective: the decode keeps `η`'s sign, so a pixel and its mirror are two systems.
+    fn descriptor(&self) -> ChartDescriptor {
+        let other = Residual {
+            pins: 0,
+            statement: "the configuration block's other DOF is the chart's other axis",
+        };
+        ChartDescriptor {
+            axes: [
+                AxisDescriptor::derived("ξ", Block::Config, None, other),
+                AxisDescriptor::derived("η", Block::Config, None, other),
+            ],
+            slice: frozen(|c| Block::of(c) != Block::Config),
+            conventions: vec![],
+            system_image: SystemImage::Bijective,
             has_feasibility_boundary: false,
             coupling: Coupling::none(),
             annotation: false,

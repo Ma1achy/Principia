@@ -270,6 +270,7 @@ fn check_charts(expect: Expect) {
             DecodeChart::MassSimplex => check_chart::<MassSimplex<f32>>(which, expect),
             DecodeChart::EuclidPlane => check_chart::<EuclidPlane<f32>>(which, expect),
             DecodeChart::BurrauThetaK => check_chart::<BurrauThetaK<f32>>(which, expect),
+            DecodeChart::ThirdBody => check_chart::<kernel::chart::ThirdBody<f32>>(which, expect),
         }
     }
 }

@@ -43,6 +43,7 @@ use kernel::stage::decode::{
     BurrauDefaults, BurrauThetaDeltaMDefaults, BurrauThetaKDefaults, BurrauThetaLzDefaults,
     DecodeVariant, EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults,
     MassSimplexDefaults, MixedAlphaVirialDefaults, MixedMu1AlphaDefaults, ShapeSphereDefaults,
+    ThirdBodyDefaults,
 };
 use kernel::Real;
 
@@ -423,6 +424,16 @@ fn shape_phi(ic: &Ic<f64>) -> f64 {
     libm::acos(shape(ic)[0].clamp(-1.0, 1.0))
 }
 
+/// The third-body plane's `ξ`, the state's own (`kernel::chart::third_body::plane_at`).
+fn plane_xi(ic: &Ic<f64>) -> f64 {
+    kernel::chart::third_body::plane_at(ic)[0]
+}
+
+/// The third-body plane's signed `η`.
+fn plane_eta(ic: &Ic<f64>) -> f64 {
+    kernel::chart::third_body::plane_at(ic)[1]
+}
+
 /// `m₁/m₀`.
 fn m1_over_m0(ic: &Ic<f64>) -> f64 {
     ic.m[1] / ic.m[0]
@@ -801,6 +812,15 @@ fn djacobi_ratio(ic: &Ic<Dual>) -> Dual {
     dnorm(lambda) / dnorm(rho)
 }
 
+/// `plane_at` is generic, so the dual forward is the same source; `ρ = 0` is its pole.
+fn dplane_xi(ic: &Ic<Dual>) -> Dual {
+    kernel::chart::third_body::plane_at(ic)[0]
+}
+
+fn dplane_eta(ic: &Ic<Dual>) -> Dual {
+    kernel::chart::third_body::plane_at(ic)[1]
+}
+
 fn dshape(ic: &Ic<Dual>) -> [Dual; 3] {
     let (rho_t, lambda_t) = weighted_jacobi(ic.r, ic.m);
     shape_vec(rho_t, lambda_t)
@@ -1060,7 +1080,7 @@ const fn no_slope(row: Row) -> Row {
 }
 
 /// The registry's rows (the module's note).
-pub static ROWS: [Row; 39] = [
+pub static ROWS: [Row; 41] = [
     exact(
         latent("z_α", Block::Config, z_alpha, set_z_alpha),
         dz_0,
@@ -1252,6 +1272,34 @@ pub static ROWS: [Row; 39] = [
         "MassSimplex",
         "the Burrau triangle at ν₀, at rest",
     )),
+    exact(
+        Row {
+            forward: Some(plane_xi),
+            ..on_pair(
+                "ξ",
+                AxisKind::DerivedInBlock,
+                CONFIG,
+                "ThirdBody",
+                "the masses and q̄",
+            )
+        },
+        dplane_xi,
+        &[Kink::Pole],
+    ),
+    exact(
+        Row {
+            forward: Some(plane_eta),
+            ..on_pair(
+                "η",
+                AxisKind::DerivedInBlock,
+                CONFIG,
+                "ThirdBody",
+                "the masses and q̄",
+            )
+        },
+        dplane_eta,
+        &[Kink::Pole],
+    ),
     exact(
         Row {
             kind: Some(AxisKind::CrossBlockInvariant),
@@ -1505,7 +1553,7 @@ impl ChartSpec {
 /// The registered pairs: today's charts, each a pair of rows closed together, by `kernel::chart::REGISTRY` name, and
 /// the compute entry the kernel bakes it as (`kernel::stage::decode`'s variant at the default links; § 7.1). The
 /// latent chart's pairs are uniform, not baked.
-pub static PAIRS: [(&str, &str, &str, &str); 11] = [
+pub static PAIRS: [(&str, &str, &str, &str); 12] = [
     ("θ", "φ", "ShapeSphere", ShapeSphereDefaults::ENTRY),
     ("ν", "K", "Burrau", BurrauDefaults::ENTRY),
     ("m", "ν", "EuclidPlane", EuclidPlaneDefaults::ENTRY),
@@ -1527,6 +1575,7 @@ pub static PAIRS: [(&str, &str, &str, &str); 11] = [
     ),
     ("z_μ1", "α", "Mixed", MixedMu1AlphaDefaults::ENTRY),
     ("α", "Q", "Mixed", MixedAlphaVirialDefaults::ENTRY),
+    ("ξ", "η", "ThirdBody", ThirdBodyDefaults::ENTRY),
 ];
 
 /// The registered pair `(h, v)`, in that order: its chart and entry.

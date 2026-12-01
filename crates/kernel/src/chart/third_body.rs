@@ -14,8 +14,9 @@
 //! **The pairs** ([`sides_of`], [`angles_of`] and their inverses): side ratios `a = r₀₂/r₀₁`, `b = r₁₂/r₀₁` and the interior
 //! angles `γ₀`, `γ₁` at `A₁` and `A₂`, each closed onto `(ξ, η)` for `η ≥ 0`; the mirror half is read by `|η|`.
 //!
-//! The plan is unclear here; chose to keep this chart out of [`super::REGISTRY`], as [`super::BodyPlane`] is, because a
-//! registry name brings a baked decode entry, a digest row and a saved-chart parent index, which are the GPU route's.
+//! The plan is unclear here; chose to keep this chart out of [`super::REGISTRY`], as [`super::BodyPlane`] is, though it
+//! has its baked entry now, because a registry name also brings a digest row, an edge row and a saved-chart parent
+//! index, none of which the plan gives it yet.
 //! The plan is unclear here; chose the physical masses and a physical `q̄` as the chart's held values, and the hidden
 //! coordinates `2..6` (`q̄`) and `6, 7` (`μ₁ = ln(m₁/m₀)`, `μ₂ = ln(m₂/m₀)`) for the tilt, because the mass link's bound
 //! `μ_max` could not set an arbitrary mass exactly.
@@ -158,6 +159,26 @@ pub fn plane_of<R: Float>(m: &Masses<R>, ic: &Ic<R>) -> [R; 2] {
     [offset(m) + lambda[0] / rho[0], lambda[1] / rho[0]]
 }
 
+/// The plane point of any state, in any frame and at any scale: `ξ = d + (ρ·λ)/|ρ|²`, `η = (ρ × λ)/|ρ|²`, its masses
+/// its own. On a canonical state, where `ρ` lies on `+x`, it is [`plane_of`]; the signed `η` keeps the lower half.
+#[inline]
+pub fn plane_at<R: Float>(ic: &Ic<R>) -> [R; 2] {
+    let m = ic.m;
+    let m01 = m[0] + m[1];
+    let rho = [ic.r[1][0] - ic.r[0][0], ic.r[1][1] - ic.r[0][1]];
+    let g = [
+        (m[0] * ic.r[0][0] + m[1] * ic.r[1][0]) / m01,
+        (m[0] * ic.r[0][1] + m[1] * ic.r[1][1]) / m01,
+    ];
+    let lambda = [ic.r[2][0] - g[0], ic.r[2][1] - g[1]];
+    let n2 = rho[0] * rho[0] + rho[1] * rho[1];
+    let d = (m[1] - m[0]) * half::<R>() / m01;
+    [
+        d + (rho[0] * lambda[0] + rho[1] * lambda[1]) / n2,
+        (rho[0] * lambda[1] - rho[1] * lambda[0]) / n2,
+    ]
+}
+
 /// Side ratios `(a, b) = (r₀₂/r₀₁, r₁₂/r₀₁)` at `(ξ, η)` (`r₀₁ = 1`).
 #[inline]
 pub fn sides_of<R: Real + Float>(xi: R, eta: R) -> [R; 2] {
@@ -203,25 +224,38 @@ impl<P: Copy> ThirdBody<P> {
         ]
     }
 
-    fn decode_with<R>(&self, u: R, v: R, shift: Option<&Shift<R>>) -> Decoded<R>
+    /// The decode at `(u, v)` with nothing shifted: the GPU's path, so no `Option` of a reference and no iterator, which
+    /// rust-gpu cannot lower.
+    #[inline]
+    fn decode_plain<R>(&self, u: R, v: R) -> Decoded<R>
     where
         R: LinkReal + PayloadReal + From<P>,
     {
         let w = <R as From<P>>::from;
         let [xi, eta] = self.point(u, v);
-        let mut q = [w(self.q[0]), w(self.q[1]), w(self.q[2]), w(self.q[3])];
-        let mut m = [w(self.m[0]), w(self.m[1]), w(self.m[2])];
-        if let Some(s) = shift {
-            for (k, x) in q.iter_mut().enumerate() {
-                *x = shifted(*x, 2 + k as u32, s);
-            }
-            // A shift on `μ_k` scales `m_k` and renormalises, so the masses stay positive and sum to 1.
-            let e1 = Real::exponential(shifted(R::zero(), 6, s));
-            let e2 = Real::exponential(shifted(R::zero(), 7, s));
-            let t = [m[0], m[1] * e1, m[2] * e2];
-            let sum = t[0] + t[1] + t[2];
-            m = [t[0] / sum, t[1] / sum, t[2] / sum];
-        }
+        let q = [w(self.q[0]), w(self.q[1]), w(self.q[2]), w(self.q[3])];
+        let m = [w(self.m[0]), w(self.m[1]), w(self.m[2])];
+        decode_at(&mass::from_masses(m), xi, eta, q)
+    }
+
+    fn decode_shift<R>(&self, u: R, v: R, s: &Shift<R>) -> Decoded<R>
+    where
+        R: LinkReal + PayloadReal + From<P>,
+    {
+        let w = <R as From<P>>::from;
+        let [xi, eta] = self.point(u, v);
+        let q = [
+            shifted(w(self.q[0]), 2, s),
+            shifted(w(self.q[1]), 3, s),
+            shifted(w(self.q[2]), 4, s),
+            shifted(w(self.q[3]), 5, s),
+        ];
+        // A shift on `μ_k` scales `m_k` and renormalises, so the masses stay positive and sum to 1.
+        let e1 = Real::exponential(shifted(R::zero(), 6, s));
+        let e2 = Real::exponential(shifted(R::zero(), 7, s));
+        let t = [w(self.m[0]), w(self.m[1]) * e1, w(self.m[2]) * e2];
+        let sum = t[0] + t[1] + t[2];
+        let m = [t[0] / sum, t[1] / sum, t[2] / sum];
         decode_at(&mass::from_masses(m), xi, eta, q)
     }
 }
@@ -251,7 +285,7 @@ impl<P: Copy> Chart for ThirdBody<P> {
         S: Selection,
         R: LinkReal + PayloadReal + From<P>,
     {
-        self.decode_with(u, v, None)
+        self.decode_plain(u, v)
     }
 
     fn phi_finite(&self, u: f64, v: f64) -> bool
@@ -277,7 +311,7 @@ impl<P: Copy> Chart for ThirdBody<P> {
         S: Selection,
         R: LinkReal + PayloadReal + From<P>,
     {
-        self.decode_with(u, v, None)
+        self.decode_plain(u, v)
     }
 }
 
@@ -288,7 +322,7 @@ impl<P: Copy> super::ChartDecode for ThirdBody<P> {
         S: Selection,
         R: LinkReal + PayloadReal + super::invariant::WarpReal + From<P>,
     {
-        self.decode_with(u, v, None)
+        self.decode_plain(u, v)
     }
 }
 
@@ -318,6 +352,6 @@ impl<P: Copy> Tiltable for ThirdBody<P> {
         S: Selection,
         R: LinkReal + PayloadReal + From<P>,
     {
-        self.decode_with(u, v, Some(shift))
+        self.decode_shift(u, v, shift)
     }
 }

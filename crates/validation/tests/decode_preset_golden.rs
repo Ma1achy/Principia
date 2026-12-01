@@ -8,6 +8,11 @@
 //!   and its `reference.png` is the CPU decode's image. Control: one chart's reference held to another chart's CPU
 //!   decode differs. A missing or stale reference is written under the test's target directory, named in the failure,
 //!   for review; the suite's references change only with a row in `fixtures/golden/BASELINES.md` (R-110).
+//! - `decode_preset_golden_region_d`: region D's reference, the third-body plane's, is the unmasked full window read
+//!   through `in_region_d`: its quads' chart points fall both inside D and outside it, above and below `η = 0`, and
+//!   every pixel is decoded; the reference differs from the image a region-D mask would draw (each pixel outside D
+//!   blank) and from the one a decode folded onto `η ≥ 0` would draw. Control: the reference held to its own twin, no
+//!   mask and no fold, cannot be told apart.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,6 +22,7 @@ use validation::decode_preset::{
     golden, golden_name, quantise, GOLDEN_MARGIN, GOLDEN_QUADS, GOLDEN_SUITE, GOLDEN_TILE_PX,
 };
 use validation::golden_scene::tie_margin;
+use validation::import::in_region_d;
 use validation::negative_control;
 
 fn suite() -> PathBuf {
@@ -114,4 +120,100 @@ negative_control!(
     "a reference held to another chart's CPU decode must differ",
     expected = "'s reference is not",
     check_reference(DecodeChart::Latent, DecodeChart::ShapeSphere)
+);
+
+// ── decode_preset_golden_region_d ───────────────────────────────────────────────────────────────────────────────────
+
+/// The decode a region-D twin draws in place of the reference's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Twin {
+    /// Each pixel outside D blank.
+    Masked,
+    /// The decode folded onto `η ≥ 0`.
+    Folded,
+    /// Neither: the reference's own decode, the control's.
+    #[cfg_attr(not(feature = "controls"), allow(dead_code))]
+    Own,
+}
+
+/// The third-body reference against the image `twin` draws.
+fn check_region_d(twin: Twin) {
+    use kernel::stage::decode::UniformChart;
+    let chart = DecodeChart::ThirdBody;
+    let scene = golden(chart).unwrap_or_else(|e| panic!("{e}"));
+    let plane = kernel::chart::ThirdBody::<f32>::from_uniform(&scene.uniforms.chart);
+    let (width, height) = scene.size();
+    let at = |x: u32, y: u32| {
+        let [u, v] = scene.pixel_point(x, y);
+        plane.point::<f64>(f64::from(u), f64::from(v))
+    };
+    let (mut inside, mut below) = (0, 0);
+    for q in 0..GOLDEN_QUADS[0] * GOLDEN_QUADS[1] {
+        let [xi, eta] = at(
+            (q % GOLDEN_QUADS[0]) * GOLDEN_TILE_PX + GOLDEN_TILE_PX / 2,
+            (q / GOLDEN_QUADS[0]) * GOLDEN_TILE_PX + GOLDEN_TILE_PX / 2,
+        );
+        inside += usize::from(in_region_d(xi, eta));
+        below += usize::from(eta < 0.0);
+    }
+    let quads = (GOLDEN_QUADS[0] * GOLDEN_QUADS[1]) as usize;
+    println!(
+        "decode_preset_golden_region_d: {inside} of {quads} quads inside D, {below} below η = 0"
+    );
+    assert!(
+        inside > 0 && inside < quads && below > 0 && below < quads,
+        "the region-D scene does not straddle D and η = 0"
+    );
+    let colours: Vec<[f64; 3]> = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let [xi, eta] = at(x, y);
+            let mut r = validation::decode_preset::reference(
+                chart,
+                &scene.uniforms,
+                scene.pixel_point(x, y),
+            )
+            .unwrap();
+            assert!(
+                r.out.ic.r.iter().flatten().all(|c| c.is_finite()),
+                "pixel ({x}, {y}) at ({xi}, {eta}) is not decoded"
+            );
+            match twin {
+                Twin::Masked if !in_region_d(xi, eta) => return [0.0; 3],
+                Twin::Folded => {
+                    let ic = r.out.ic;
+                    let below = kernel::canon::lambda_t_y(ic.m, ic.r) < 0.0;
+                    r.out.ic = kernel::canon::reflect(&ic, below);
+                }
+                _ => {}
+            }
+            render::presets::decode::colour(
+                &r.shown(),
+                scene.tile_uv(x, y),
+                [f64::from(x) + 0.5, f64::from(y) + 0.5],
+            )
+        })
+        .collect();
+    let drawn = quantise(&colours);
+    let (_, _, reference) = read_png(&suite().join(chart.section()).join("reference.png"))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let differ = drawn.iter().zip(&reference).filter(|(a, b)| a != b).count();
+    println!("decode_preset_golden_region_d: the {twin:?} twin differs from the reference at {differ} pixels");
+    assert!(
+        differ > 0,
+        "the reference cannot tell the {twin:?} twin's decode from its own"
+    );
+}
+
+#[test]
+fn decode_preset_golden_region_d() {
+    check_region_d(Twin::Masked);
+    check_region_d(Twin::Folded);
+}
+
+negative_control!(
+    decode_preset_golden_region_d,
+    "the reference held to its own twin, no mask and no fold",
+    expected = "the reference cannot tell the Own twin's decode",
+    check_region_d(Twin::Own)
 );

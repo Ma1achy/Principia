@@ -382,7 +382,7 @@ negative_control!(
 
 /// Per declared row kink, a state whose footprint straddles it: `(row, state)`. The states:
 /// an equilateral triangle (every separation ties, the `min/max` switch), a circular pair 0, 1 (`e = 0`, where the
-/// `max(·, 0)` under the root is an edge), the pair 0, 1 almost coincident (`ρ ≈ 0`, the Jacobi ratio's pole), and the
+/// `max(·, 0)` under the root is an edge), the pair 0, 1 almost coincident (`ρ ≈ 0`, the pole of the Jacobi ratio and of the third-body plane's `ξ` and `η`), and the
 /// third body at the pair's centre of mass (`λ = 0`, the shape sphere's pole, where `θ` and `φ` are undefined).
 fn kink_states() -> Vec<(&'static str, Ic<f64>)> {
     let still = [[0.0; 2]; 3];
@@ -411,6 +411,8 @@ fn kink_states() -> Vec<(&'static str, Ic<f64>)> {
         ("min(r_ij)/max(r_ij)", triangle),
         ("inner eccentricity e (0, 1)", circular),
         ("‖λ‖/‖ρ‖", close),
+        ("ξ", close),
+        ("η", close),
         ("θ", centred),
         ("φ", centred),
     ]

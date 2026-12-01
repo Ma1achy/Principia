@@ -9,7 +9,8 @@
 //! pixel, [`mass_simplex_defaults`], [`burrau_defaults`], [`euclid_plane_defaults`] and [`mixed_mu1_alpha_defaults`],
 //! the virial pair, [`mixed_alpha_virial_defaults`],
 //! the acute Burrau strips, [`burrau_theta_k_defaults`], [`burrau_theta_lz_defaults`] and
-//! [`burrau_theta_delta_m_defaults`], and the shape sphere, [`shape_sphere_defaults`]) calling [`entry`]. Nothing at run
+//! [`burrau_theta_delta_m_defaults`], the shape sphere, [`shape_sphere_defaults`], and region D's third-body plane,
+//! [`third_body_defaults`]) calling [`entry`]. Nothing at run
 //! time names a chart, a chart id or an axis kind: adding a chart is a `Φ` ([`crate::chart`]), its decode
 //! ([`ChartDecode`]), its [`UniformChart`] layout and one wrapper.
 //!
@@ -54,7 +55,7 @@ use crate::chart::physical::{AxisVirial, MixedEnergy};
 use crate::chart::warp::{AxisWarp, WarpKind};
 use crate::chart::{
     Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, EuclidPlane,
-    InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere,
+    InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody,
 };
 use crate::decode::{descriptor, energy_norm, Degenerate, Ic};
 use crate::generated::links::{
@@ -505,6 +506,32 @@ impl UniformChart for ShapeSphere<f32> {
     }
 }
 
+/// The third-body plane's uniform: row 0 `(m₀, m₁, m₂, 0)`, row 1 `q̄`, row 2 the window `(centre, half)`, rows 3–5
+/// zero. No region-D mask is among them: every pixel of the window decodes, the signed half included.
+impl UniformChart for ThirdBody<f32> {
+    #[inline]
+    fn from_uniform(r: &[Vec4; 6]) -> Self {
+        ThirdBody {
+            m: [r[0].x, r[0].y, r[0].z],
+            q: [r[1].x, r[1].y, r[1].z, r[1].w],
+            centre: [r[2].x, r[2].y],
+            half: [r[2].z, r[2].w],
+        }
+    }
+
+    #[inline]
+    fn uniform(&self) -> [Vec4; 6] {
+        [
+            Vec4::new(self.m[0], self.m[1], self.m[2], 0.0),
+            Vec4::new(self.q[0], self.q[1], self.q[2], self.q[3]),
+            Vec4::new(self.centre[0], self.centre[1], self.half[0], self.half[1]),
+            Vec4::ZERO,
+            Vec4::ZERO,
+            Vec4::ZERO,
+        ]
+    }
+}
+
 /// One chart and link set the kernel is built for: the chart, the selection, and the name of its compute entry point
 /// in the WGSL, as naga names it from the wrapper's module path.
 pub trait DecodeVariant {
@@ -636,6 +663,15 @@ impl DecodeVariant for ShapeSphereDefaults {
     type Chart = ShapeSphere<f32>;
     type Links = Defaults;
     const ENTRY: &'static str = "stage_decode_shape_sphere_defaults";
+}
+
+/// The third-body plane `(ξ, η)` under the default links, which it does not read: region D's pair.
+pub struct ThirdBodyDefaults;
+
+impl DecodeVariant for ThirdBodyDefaults {
+    type Chart = ThirdBody<f32>;
+    type Links = Defaults;
+    const ENTRY: &'static str = "stage_decode_third_body_defaults";
 }
 
 /// One sample's decode: the integrator's input and the payload side's record of it.
@@ -1095,6 +1131,19 @@ pub fn shape_sphere_defaults(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] descriptors: &mut [u32],
 ) {
     entry::<ShapeSphereDefaults>(id.x, uniforms, uv, ic, tags, descriptors);
+}
+
+/// The decode stage's compute entry point for [`ThirdBodyDefaults`], as [`latent_defaults`] is for the latent chart.
+#[spirv(compute(threads(64)))]
+pub fn third_body_defaults(
+    #[spirv(global_invocation_id)] id: UVec3,
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] uv: &[f32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] ic: &mut [u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] tags: &mut [u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] descriptors: &mut [u32],
+) {
+    entry::<ThirdBodyDefaults>(id.x, uniforms, uv, ic, tags, descriptors);
 }
 
 /// The descriptor writer alone, on given `(m, r, p)`: invocation `i` reads sample `i` of `ic`, as [`write_ic`] wrote it,

@@ -42,7 +42,7 @@ use kernel::chart::mixed::{Alpha, ZMu1};
 use kernel::chart::physical::{AxisVirial, MixedEnergy};
 use kernel::chart::{
     Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane, InvariantLE,
-    InvariantLK, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, REGISTRY,
+    InvariantLK, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody, REGISTRY,
 };
 use kernel::decode::degenerate::Degenerate;
 use kernel::decode::energy_norm::largest;
@@ -55,7 +55,8 @@ use kernel::stage::decode::{
     BurrauDefaults, BurrauThetaDeltaMDefaults, BurrauThetaKDefaults, BurrauThetaLzDefaults,
     DecodeMode, DecodeOut, DecodeVariant, EuclidPlaneDefaults, InvariantLEDefaults,
     InvariantLKDefaults, LatentDefaults, LatentStickBreaking, MassSimplexDefaults,
-    MixedAlphaVirialDefaults, MixedMu1AlphaDefaults, ShapeSphereDefaults, UniformChart,
+    MixedAlphaVirialDefaults, MixedMu1AlphaDefaults, ShapeSphereDefaults, ThirdBodyDefaults,
+    UniformChart,
 };
 use kernel::Real;
 use validation::decode_f32_eps::{
@@ -145,6 +146,7 @@ impl Case for Mixed<ZMu1, Alpha, f32> {}
 impl Case for MixedEnergy<Alpha, AxisVirial, kernel::generated::links::Defaults, f32> {}
 impl Case for BurrauThetaDeltaM<f32> {}
 impl Case for ShapeSphere<f32> {}
+impl Case for ThirdBody<f32> {}
 
 fn short<R: Q + kernel::chart::invariant::WarpReal>(k: R, lz: R) -> Option<Degenerate> {
     infeasible(R::one(), k, lz).then_some(Degenerate::InvariantInfeasible)
@@ -383,6 +385,25 @@ fn strip_m() -> BurrauThetaDeltaM<f32> {
 }
 
 /// The shape sphere under `map`, its held blocks from `rng`, the exponential map about the `+w` pole.
+/// Region D's preset at the masses `m` and `velocities`, at f32.
+fn region_d(
+    m: [f64; 3],
+    velocities: engine::chart_authoring::region_d::Velocities,
+) -> ThirdBody<f32> {
+    let c = engine::chart_authoring::region_d::RegionD { m, velocities }.chart();
+    let n = |v: f64| v as f32;
+    ThirdBody {
+        m: c.m.map(n),
+        q: c.q.map(n),
+        centre: c.centre.map(n),
+        half: c.half.map(n),
+    }
+}
+
+/// The window's points `(0, ½)` and `(1, ½)`: `A₁` and `A₂`, body 2 on body 0 or 1, a collision outside the f32
+/// factor's domain.
+const COLLISIONS: [[f32; 2]; 2] = [[0.0, 0.5], [1.0, 0.5]];
+
 fn sphere(rng: &mut SplitMix, map: ShapeMap) -> ShapeSphere<f32> {
     ShapeSphere {
         map,
@@ -869,6 +890,24 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         .collect();
     run::<ShapeSphereDefaults>(&h, &wgsl, &mut r, ("fuzz", &spheres), t, energy);
     let pole = [(sphere(&mut rng, ShapeMap::Spherical), POLES.to_vec())];
+    {
+        use engine::chart_authoring::region_d::Velocities;
+        let third = 1.0 / 3.0;
+        let planes: Vec<_> = [
+            ([third; 3], Velocities::Rest),
+            ([third; 3], Velocities::Eq3),
+            ([0.2, 0.3, 0.5], Velocities::Rest),
+        ]
+        .into_iter()
+        .map(|(m, v)| {
+            let uv = points(&mut rng, 128)
+                .into_iter()
+                .filter(|p| !COLLISIONS.contains(p));
+            (region_d(m, v), uv.collect())
+        })
+        .collect();
+        run::<ThirdBodyDefaults>(&h, &wgsl, &mut r, ("fuzz", &planes), t, energy);
+    }
     run::<ShapeSphereDefaults>(&h, &wgsl, &mut r, (POLE, &pole), t, energy);
     for (domain, (e, k, at)) in &r.worst {
         let (b, bk, _) = &r.backend[domain];
@@ -915,14 +954,21 @@ fn entries(wgsl: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The runs decoded every chart of the registry (`kernel::chart::REGISTRY`) on the GPU, through every decode entry
-/// point the kernel's WGSL holds.
+/// The charts with a decode entry that `kernel::chart::REGISTRY` does not list: the third-body plane, region D's pair.
+const OUTSIDE_REGISTRY: [&str; 1] = [kernel::chart::third_body::NAME];
+
+/// The runs decoded every chart of the registry (`kernel::chart::REGISTRY`), and those outside it with an entry, on the
+/// GPU, through every decode entry point the kernel's WGSL holds.
 fn check_registry(drop: Option<&str>) {
     let mut r = run_all(CLEAN, false);
     if let Some(chart) = drop {
         r.charts.remove(chart);
     }
-    let registry: BTreeSet<String> = REGISTRY.iter().map(|s| s.to_string()).collect();
+    let registry: BTreeSet<String> = REGISTRY
+        .iter()
+        .chain(&OUTSIDE_REGISTRY)
+        .map(|s| s.to_string())
+        .collect();
     assert_eq!(
         r.charts, registry,
         "the charts run on the GPU are not every chart of the registry"

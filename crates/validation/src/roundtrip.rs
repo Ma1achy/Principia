@@ -38,7 +38,7 @@ use kernel::chart::physical::AxisE;
 use kernel::chart::{
     Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, EuclidPlane, InvariantLE, InvariantLK,
     Latent, Mapped, Mapping, MassSimplex, Mixed, MixedEnergy, MixedMassRatio, ShapeMap,
-    ShapeSphere,
+    ShapeSphere, ThirdBody,
 };
 use kernel::decode::retired::convert;
 use kernel::decode::{self, Decoded, Ic};
@@ -290,7 +290,8 @@ on_section!(
     BurrauThetaDeltaM,
     InvariantLE,
     InvariantLK,
-    MassSimplex
+    MassSimplex,
+    ThirdBody
 );
 
 impl<H, V, P> Reference for Mixed<H, V, P> {
@@ -396,6 +397,7 @@ macro_rules! registered_charts {
         $m!(mixed_energy);
         $m!(mixed_mass_ratio);
         $m!(mapped_invariant_lk);
+        $m!(third_body);
     };
 }
 
@@ -589,6 +591,18 @@ pub mod charts {
         )
         .expect("the link realises part of the range")
         .with_params(P::of)
+    }
+
+    /// Region D's third-body plane at eq. 3's velocities, equal masses, over the window holding the lens.
+    pub fn third_body<P: Precision>() -> ThirdBody<P> {
+        use engine::chart_authoring::region_d::{RegionD, Velocities};
+        let c = RegionD::equal(Velocities::Eq3).chart();
+        ThirdBody {
+            m: of(c.m),
+            q: of(c.q),
+            centre: of(c.centre),
+            half: of(c.half),
+        }
     }
 
     /// `(L_z, K)` with its `K` axis linear (TASK-M2-37).
