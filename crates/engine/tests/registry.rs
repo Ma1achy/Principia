@@ -133,7 +133,12 @@ fn constancy(registry: &Registry) -> Vec<(&'static str, bool, f64)> {
         .iter()
         .filter_map(|r| {
             let f = r.forward?;
-            let v: Vec<f64> = xs.iter().map(f).collect();
+            // A row blank off its domain (NaN) is read where it has a value; one with none on these decodes is not shown
+            // constant.
+            let v: Vec<f64> = xs.iter().map(f).filter(|x| x.is_finite()).collect();
+            if v.is_empty() {
+                return Some((r.name, false, f64::NAN));
+            }
             let mean = v.iter().sum::<f64>() / v.len() as f64;
             let spread = v.iter().map(|x| (x - mean).abs()).fold(0.0, f64::max);
             Some((r.name, spread <= 1e-12 * mean.abs().max(1.0), spread))
@@ -1273,7 +1278,12 @@ fn check_round_trips(registry: &Registry, cases: &[Case], direction_wrong: bool)
     let missing: Vec<&str> = registry
         .rows()
         .iter()
-        .filter(|r| r.inverse.exists() && !cases.iter().any(|c| c.row() == r.name))
+        .filter(|r| {
+            r.inverse.exists()
+                && !cases.iter().any(|c| c.row() == r.name)
+                // The 6 Nov rows have their cases, and the completeness check, in `prim_round_trip`.
+                && !engine::chart_authoring::registry::primitive_rows().any(|p| p.name == r.name)
+        })
         .map(|r| r.name)
         .collect();
     assert!(

@@ -1836,6 +1836,29 @@ The owner's orders of 6 Nov 2026 (part C). Each closed row is a case of `prim_ro
 | Orlov collinear `(k, φ)` | `k = K/\|U\|` and a velocity angle as the central body passes through the COM | closed | planar: a polar view of the Šuvakov plane at equal masses; rectilinear: a pair on the collinear momentum block |
 | the scattering set (`v_∞/v_crit`, `b/b_max`, the binary phase, `u`, `d/a`, parabolic `(q/a, apsidal angle)`) | the scattering chart's | closed, its pull-in a stated convention | axes of the binary-plus-single chart (R-847, TASK-M2-79), their definitions filled at build under physics review |
 
+**As registered** (`chart_authoring::registry`, CPU, f64). Each row with an inverse holds what the last column says; a
+round trip reads it back (`prim_round_trip`).
+
+| Registered rows | Holds |
+|---|---|
+| `K_ρ`, `K_λ` | that Jacobi vector's direction, the other vector |
+| `L_ρ`, `L_λ` | the part of that vector along its Jacobi vector, the other vector |
+| `h = Σ r·p · I^(−1/4)`, `K_dil` | `L_z` and the momenta minus their dilation part; `K_dil` keeps the state's sign of `h` |
+| `K_rot` | the momenta off `Jr`; keeps the state's sign of `L_z` |
+| `K_shape` | the dilation and rotation parts |
+| `L²E = −L_z²·E` | `E`, the direction of the momenta off `Jr`; keeps the sign of `L_z` |
+| `L_ρ/L_z` | `L_z`, the parts of `p_ρ`, `p_λ` along `ρ`, `λ` |
+| `v₀`, `v₁`, `ψ₀`, `ψ₁` (speed, heading from `ρ`) | `p_λ`, and the other of speed and heading |
+| `v₂`, `ψ₂`, `γ_ρ`, `γ_λ`, `v₂/v_esc` | `p_ρ` (or `p_λ` for `γ_ρ`), and the other of the pair |
+| `γ₀`, `γ₁`, `γ₂` | the interior angle at the next body, masses, momentum controls |
+| `φ₁ − φ₀`, `φ₂ − φ₀` | the other gap; defined where every gap is under `π` |
+| signed area, elongation, distance to `L⁺` | the azimuth (and the sign of `n_w` for elongation) |
+| `a_in`, `e_in`, `a_out`, `e_out` | the other element, the Jacobi position, the radial and rotation senses, the other momentum |
+
+`ω` and `f` are no rows: `ρ` is on `+x`, so `ω = −f`, and an absolute `ω` is the rotation gauge. Overlays with no
+inverse: the nearest equilateral shape, the periapsis ratio, the distance from Mardling–Aarseth (the ratio over the
+bound; above 1 is stable), and Hill's distance at the labelled pair `c/max(f₀, f₁) − 1`.
+
 Forward-only overlays, with no inverse: the distance to the nearest of a set of shapes, the periapsis ratio (outside
 its domain at `a_in ≤ 0` or `e_out ≥ 1`), the distance from Mardling–Aarseth (outside its domain unless `a_in > 0`,
 `a_out > 0` and `e_out < 1`; R-668 parks hierarchical triples), the binding ratio, the tidal ratio and the homology

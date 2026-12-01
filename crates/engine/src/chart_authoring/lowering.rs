@@ -104,6 +104,11 @@ pub enum Label {
     Approximate,
     /// A `gauge` axis at `I = 1`.
     PaperScaleDiffers,
+    /// Part of the square has no state: `h` and `L_z` under hold `E` need `K_dil + K_rot ≤ K` (§ 5.5 row 21).
+    FeasibleRegion,
+    /// The two polar gaps about the centre of mass cannot tell a line of collinear shapes apart: a declared seam
+    /// (§ 5.5 row 22).
+    RayDegenerate,
 }
 
 impl fmt::Display for Label {
@@ -117,6 +122,8 @@ impl fmt::Display for Label {
             Label::Seam(at) => write!(f, "seam: {at}"),
             Label::Approximate => f.write_str("approximate"),
             Label::PaperScaleDiffers => f.write_str("paper scale differs"),
+            Label::FeasibleRegion => f.write_str("feasible region: K_dil + K_rot ≤ K"),
+            Label::RayDegenerate => f.write_str("ray-degenerate"),
         }
     }
 }
@@ -236,6 +243,13 @@ pub fn resolve_spec_with(chart: &ValidatedSpec, guard: bool) -> Resolution {
     }
     if rows.clone().any(|r| r.scale == Scale::Gauge) {
         labels.push(Label::PaperScaleDiffers);
+    }
+    let named = |n: &str| rows.clone().any(|r| r.name == n);
+    if chart.spec().constraints.hold_e.is_some() && named("h") && named("L_z") {
+        labels.push(Label::FeasibleRegion);
+    }
+    if named("φ₁ − φ₀") && named("φ₂ − φ₀") {
+        labels.push(Label::RayDegenerate);
     }
     Resolution { lowering, labels }
 }

@@ -14,9 +14,9 @@
 //! today's charts that are closed only on their chart's pair (`θ` and `φ`, `ν`, the acute `θ`, `δm`, the mass
 //! simplex's and the Euclid plane's), whose inverse is that chart's encode. The forward-only rows (`PE`, the separation
 //! ratio, a pair's binding energy, the inner eccentricity), the size-only rows (`I`, `R`, `ℓ`) and one functional
-//! (the minimum separation over a run) are registered so that picking them refuses by name. The plan is unclear here:
-//! § 3.1's and § 3.2's further rows are TASK-M2-74's and TASK-M2-76's with their round trips, so they are left to
-//! those tasks rather than registered with no case.
+//! (the minimum separation over a run) are registered so that picking them refuses by name. The rows of § 3.1 live in
+//! the submodules `primitives` (momentum block), `config` (the triangle's shape) and `elements` (orbital elements and
+//! overlays), each with its case in `prim_round_trip`; § 3.2's rows are not registered yet.
 //!
 //! **The shape sphere's `θ` and `φ`** are read in the chart's home frame, `n₀ = (1, 0, 0)`, `e₁ = (0, 1, 0)`,
 //! `e₂ = (0, 0, 1)` (chart_reference § 3.1): `φ = acos n·n₀`, `θ = atan2(n·e₂, n·e₁)`. In that frame `φ = 2α` and
@@ -34,6 +34,10 @@ use kernel::stage::decode::{
     DecodeVariant, EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults,
     MassSimplexDefaults, MixedAlphaVirialDefaults, MixedMu1AlphaDefaults, ShapeSphereDefaults,
 };
+
+mod config;
+pub mod elements;
+mod primitives;
 
 use super::axis::{AxisKind, Block};
 use crate::contract::sim_config::Latent;
@@ -1007,6 +1011,19 @@ pub static ROWS: [Row; 39] = [
     },
 ];
 
+/// The rows of the 6 Nov table, by module.
+pub fn primitive_rows() -> impl Iterator<Item = Row> {
+    primitives::ROWS
+        .iter()
+        .chain(config::ROWS)
+        .chain(elements::ROWS)
+        .copied()
+}
+
+fn all_rows() -> impl Iterator<Item = Row> {
+    ROWS.iter().copied().chain(primitive_rows())
+}
+
 /// The registry: [`ROWS`], and any rows a caller adds (a test's own).
 #[derive(Clone, Debug)]
 pub struct Registry {
@@ -1017,13 +1034,13 @@ impl Registry {
     /// [`ROWS`].
     pub fn standard() -> Self {
         Registry {
-            rows: ROWS.to_vec(),
+            rows: all_rows().collect(),
         }
     }
 
     /// [`ROWS`] and `extra`, each checked by [`check_row`]: an inconsistent row is not registered.
     pub fn with(extra: impl IntoIterator<Item = Row>) -> Result<Self, RowError> {
-        Registry::from_rows(ROWS.iter().copied().chain(extra))
+        Registry::from_rows(all_rows().chain(extra))
     }
 
     /// Exactly `rows`, each checked by [`check_row`].

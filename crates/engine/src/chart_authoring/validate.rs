@@ -630,7 +630,7 @@ fn solves(d: &ChartDescriptor) -> Vec<Solve> {
 /// The pair table (§ 6.1, § 5.5): every pair of registered rows that is rank 1 over the coordinates the two axes
 /// write, the other blocks frozen by the slice, so one quantity: refused as `SameQuantity`. `pair_table_complete`
 /// estimates every registered pair's rank on a grid and holds this table to it in both directions. Each entry says why.
-pub const SAME_QUANTITY: [(&str, &str, &str); 19] = [
+pub const SAME_QUANTITY: [(&str, &str, &str); 31] = [
     ("z_α", "α", "α is the α link of z_α"),
     (
         "z_α",
@@ -674,7 +674,181 @@ pub const SAME_QUANTITY: [(&str, &str, &str); 19] = [
     ("K", "KE", "one quantity, the kinetic energy"),
     ("K", "Q", "Q = 2K/|U|, U frozen with the configuration"),
     ("KE", "Q", "Q = 2·KE/|U|, U frozen with the configuration"),
+    (
+        "z_q1",
+        "L_ρ",
+        "ρ lies on +x in the canonical frame, so L_ρ = ‖ρ‖·p_ρ,y at the frozen configuration",
+    ),
+    ("L_z", "K_rot", "K_rot = L_z²/2I, and I = 1: an alias"),
+    ("h", "K_dil", "K_dil = h²/2I, and I = 1: an alias"),
+    (
+        "K_λ",
+        "v₂",
+        "body 2's speed is ‖p_λ‖/m₂, and K_λ = ‖p_λ‖²/2μ_λ: an alias",
+    ),
+    (
+        "K_λ",
+        "v₂/v_esc",
+        "the ratio is proportional to ‖p_λ‖ at a frozen shape",
+    ),
+    (
+        "v₂",
+        "v₂/v_esc",
+        "the ratio is proportional to ‖p_λ‖ at a frozen shape, and v₂ = ‖p_λ‖/m₂",
+    ),
+    (
+        "K_ρ",
+        "a_in",
+        "a_in reads ‖p_ρ‖ alone at the frozen configuration",
+    ),
+    (
+        "K_λ",
+        "a_out",
+        "a_out reads ‖p_λ‖ alone at the frozen configuration",
+    ),
+    (
+        "v₂",
+        "a_out",
+        "both read ‖p_λ‖ alone at the frozen configuration",
+    ),
+    (
+        "v₂/v_esc",
+        "a_out",
+        "both read ‖p_λ‖ alone at the frozen configuration",
+    ),
+    (
+        "signed area",
+        "elongation",
+        "I₁I₂ = n_w²/4 at I = 1, and the area is n_w at the frozen masses",
+    ),
+    (
+        "ψ₂",
+        "γ_λ",
+        "∠p_λ = γ_λ + β, β frozen with the configuration",
+    ),
 ];
+
+/// Pairs that are rank 1 only under a hold (§ 5.5 rows 17 and 18): the hold fixes a sum or a product of the pair, so
+/// the second axis is a function of the first. Without the hold the pair is free. `pair_table_complete`'s
+/// under-hold arm estimates every pair's rank on the hold's level set and holds this table to it in both directions.
+pub const SAME_UNDER_HOLD: [(&str, &str, Hold, &str); 19] = [
+    ("K_ρ", "K_λ", Hold::E, "K_ρ + K_λ = K, which the hold fixes"),
+    (
+        "L_ρ",
+        "L_λ",
+        Hold::Lz,
+        "L_ρ + L_λ = L_z, which the hold fixes",
+    ),
+    (
+        "L_z",
+        "L²E",
+        Hold::E,
+        "L²E = −L_z²·E, a function of L_z at the held E",
+    ),
+    (
+        "E",
+        "L²E",
+        Hold::Lz,
+        "L²E = −L_z²·E, a function of E at the held L_z",
+    ),
+    (
+        "L_ρ",
+        "L_ρ/L_z",
+        Hold::Lz,
+        "the inner share is L_ρ/L_z, a multiple of L_ρ at the held L_z",
+    ),
+    (
+        "L_λ",
+        "L_ρ/L_z",
+        Hold::Lz,
+        "the inner share is 1 − L_λ/L_z, a function of L_λ at the held L_z",
+    ),
+    (
+        "K_rot",
+        "L²E",
+        Hold::E,
+        "L²E = −L_z²·E and K_rot = L_z²/2I: both read L_z at the held E",
+    ),
+    (
+        "K_λ",
+        "a_in",
+        Hold::E,
+        "K_ρ = K − K_λ at the held E, and a_in reads ‖p_ρ‖ alone",
+    ),
+    (
+        "K_ρ",
+        "a_out",
+        Hold::E,
+        "K_λ = K − K_ρ at the held E, and a_out reads ‖p_λ‖ alone",
+    ),
+    (
+        "K_ρ",
+        "v₂",
+        Hold::E,
+        "K_λ = K − K_ρ at the held E, and v₂ reads ‖p_λ‖ alone",
+    ),
+    (
+        "K_ρ",
+        "v₂/v_esc",
+        Hold::E,
+        "K_λ = K − K_ρ at the held E, and the ratio reads ‖p_λ‖ alone",
+    ),
+    (
+        "a_in",
+        "a_out",
+        Hold::E,
+        "K_ρ + K_λ = K at the held E, and each a reads one of them",
+    ),
+    (
+        "v₂",
+        "a_in",
+        Hold::E,
+        "K_ρ = K − K_λ at the held E, and v₂ reads ‖p_λ‖ alone",
+    ),
+    (
+        "v₂/v_esc",
+        "a_in",
+        Hold::E,
+        "K_ρ = K − K_λ at the held E, and the ratio reads ‖p_λ‖ alone",
+    ),
+    (
+        "K",
+        "L²E",
+        Hold::Lz,
+        "L²E = −L_z²·E, and K = E − U at the frozen configuration",
+    ),
+    (
+        "KE",
+        "L²E",
+        Hold::Lz,
+        "L²E = −L_z²·E, and KE = E − U at the frozen configuration",
+    ),
+    (
+        "Q",
+        "L²E",
+        Hold::Lz,
+        "L²E = −L_z²·E, and Q = 2(E − U)/|U| at the frozen configuration",
+    ),
+    (
+        "z_q1",
+        "L_λ",
+        Hold::Lz,
+        "L_ρ = L_z − L_λ at the held L_z, and z_q1 reads L_ρ alone",
+    ),
+    (
+        "z_q1",
+        "L_ρ/L_z",
+        Hold::Lz,
+        "the share is L_ρ/L_z, and z_q1 reads L_ρ alone",
+    ),
+];
+
+/// Whether the constraints `c` make `(a, b)` one quantity, in either order ([`SAME_UNDER_HOLD`]).
+pub fn same_quantity_under(a: &str, b: &str, c: &Constraints) -> bool {
+    SAME_UNDER_HOLD
+        .iter()
+        .any(|&(x, y, h, _)| c.holds(h) && ((x == a && y == b) || (x == b && y == a)))
+}
 
 /// Whether the pair table refuses `(a, b)`, in either order, or `a` is `b`.
 pub fn same_quantity(a: &str, b: &str) -> bool {
@@ -1022,6 +1196,8 @@ pub struct Rules {
     pub pair_only_refused: bool,
     /// Whether a warp an axis does not offer is refused (its control turns it off).
     pub warp_check: bool,
+    /// The pairs one quantity under the chart's holds.
+    pub under_hold: fn(&str, &str, &Constraints) -> bool,
 }
 
 impl Rules {
@@ -1031,6 +1207,7 @@ impl Rules {
         forward_check: true,
         pair_only_refused: false,
         warp_check: true,
+        under_hold: same_quantity_under,
     };
 }
 
@@ -1075,7 +1252,7 @@ pub fn validate_spec_under(
         }
     }
     if let (Some(a), Some(b)) = (quantity_of(&spec.axes[0]), quantity_of(&spec.axes[1])) {
-        if table(&a, &b) {
+        if table(&a, &b) || (rules.under_hold)(&a, &b, &spec.constraints) {
             let [a, b] = names;
             return Err(Refusal::SameQuantity { a, b });
         }
