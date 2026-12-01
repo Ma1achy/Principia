@@ -170,6 +170,10 @@ pub mod chart_validate;
 // validator, before resolution (chart_decoder_contract Part 5; TASK-M2-14): documented in the module itself.
 pub mod chart_authoring;
 
+// The CPU batch's numerical solves: a pair with a numerical inverse and the general solve of a typed combination, each
+// pixel's branch, convergence and tag, and the seams: documented in the module itself.
+pub mod chart_batch;
+
 /// Chart edges in the CPU evaluator: unfold, clamp, saturate and wrap resolve a pixel past an edge before `Φ`.
 pub mod edge;
 
