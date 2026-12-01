@@ -155,7 +155,12 @@ fn mock_stain_preview_a_source_field_shifts_the_look() {
 #[test]
 fn mock_stain_preview_look_reads_the_graph() {
     let g = default_graph();
-    assert_eq!(look(&g), [1.0, 0.12, 0.0, 0.0]);
+    let names = crate::stain::controls::field_names();
+    let state = names.iter().position(|f| f == "state").expect("state");
+    assert_eq!(
+        look(&g),
+        [1.0, 0.12, 0.0, state as f32 / names.len() as f32]
+    );
     let mut pass = g.clone();
     pass.set_occupant(COMBINER, Occupant::Builtin("pass_through".into()))
         .unwrap();
@@ -171,7 +176,12 @@ fn mock_stain_preview_look_reads_the_graph() {
     let mut fate = g.clone();
     fate.set_occupant(OUTCOME, Occupant::Field("t_end_step".into()))
         .unwrap();
-    assert_eq!(look(&fate)[3], 1.0 / 5.0);
+    let t_end = names
+        .iter()
+        .position(|f| f == "t_end_step")
+        .expect("t_end_step");
+    assert_eq!(look(&fate)[3], t_end as f32 / names.len() as f32);
+    assert_ne!(look(&fate)[3], look(&g)[3], "another field, the same phase");
     // A colour whose source reads no field of the list: phase 0.
     let mut none = g.clone();
     none.set_occupant(OUTCOME, Occupant::None).unwrap();

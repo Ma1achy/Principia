@@ -26,6 +26,8 @@
 //! until it is named; and the build checks that the ledger's state table ([`crate::payload::states`]) and its `detail`
 //! table ([`crate::payload::detail_meanings`]) have the widths these types name, so a state added to the ledger fails
 //! to build here too.
+//!
+//! **Every readable field's label, symbol, unit, group and kind** are [`fields`]'s one table, keyed by read path.
 
 use crate::payload;
 
@@ -69,6 +71,8 @@ macro_rules! pair {
     };
 }
 
+pub mod fields;
+
 /// A `state` code, every value of the 3-bit field (payload §2), each at its code: 0 escape · 1 bounded · 2 collision ·
 /// 3 running · 4 sim_failed · 5 decode_failed; 6 and 7 reserved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -108,6 +112,11 @@ impl State {
     /// Its code.
     pub const fn code(self) -> u32 {
         self as u32
+    }
+
+    /// Its class in `state`'s description, or `None` for a reserved code.
+    pub fn class(self) -> Option<&'static fields::Class> {
+        fields::STATE_CLASSES.get(self.code() as usize)
     }
 }
 

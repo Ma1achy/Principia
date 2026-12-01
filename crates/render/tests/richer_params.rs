@@ -414,8 +414,8 @@ fn version_cases() -> Vec<(String, usize)> {
             "// @uniform g: vec3<f32> = (0.0, 0.0, 0.0)\n// @control g gradient \"G\"\n".to_owned(),
             2,
         ),
-        // Version 3 is a later grammar than this build's.
-        ("// @version 3\n".to_owned(), 1),
+        // Version 4 is a later grammar than this build's.
+        ("// @version 4\n".to_owned(), 1),
     ]
 }
 

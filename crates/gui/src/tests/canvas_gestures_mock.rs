@@ -658,10 +658,12 @@ fn canvas_gestures_mock_the_inspector_follows_the_selection() {
     assert!(none.iter().any(|t| t == "6 nodes · 5 wires"), "{none:?}");
     let one = heading(&mut app, &mut h, &[FATE]);
     assert!(
-        one.iter().any(|t| t == "Source · ctx.t_end_step"),
+        one.iter().any(|t| t == "Source · Field · Steps completed"),
         "{one:?}"
     );
-    assert!(one.iter().any(|t| t == "reads ctx.t_end_step → field"));
+    assert!(one
+        .iter()
+        .any(|t| t == "reads ctx.sample.t_end_step → field"));
     let two = heading(&mut app, &mut h, &[FATE, PALETTE]);
     assert!(two.iter().any(|t| t == "2 nodes selected"), "{two:?}");
     assert!(!none.iter().any(|t| t.ends_with("nodes selected")));

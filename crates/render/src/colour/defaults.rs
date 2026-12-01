@@ -4,7 +4,8 @@
 //!
 //! **The role** ([`role`]):
 //! - **magnitude / diagnostic**: the fields §1.2 names with a polarity, FTLE, diffusion and the ensemble spread
-//!   (white = high) and `t_end_step`, the terminal step (white = low / early) ([`MAGNITUDE`]), on the greyscale,
+//!   (white = high) and `t_end_step`, the terminal step (white = low / early), each so marked in its field
+//!   description ([`magnitude`]), on the greyscale,
 //!   `ramp_grey`, so each doubles as a brightness occupant (§4.1). Their polarity is their own; every other field's
 //!   is high.
 //! - **angle**: a field whose ledger scale is `cyclic` (`theta`, `rho_angle`), on the cyclic `ramp_twilight`, whatever
@@ -35,21 +36,24 @@
 //! ledger gap is refused, as generation refuses it (R-426); each is refused here, naming the field.
 
 use ledger::constants::{DIVERGING_X0, LOG_FLOORS};
+use ledger::display::fields::{self, Magnitude};
 use ledger::gen::numeric::{cyclic_period, half_width, lin_ends, undeclared, End};
 use ledger::schema::{Entry, FieldType, Scale};
 
 use super::field_ramp::{Compaction, FieldRamp, Lut, Map, Polarity, Ramp, ScalarField};
 use crate::codegen::Slot;
 
-/// The magnitude / diagnostic fields colour_composition §1.2 names, with their polarities: FTLE, diffusion and the
-/// ensemble spread white = high; `t_end_step`, the step of the terminal event (the ledger's name for §1.2's `t_end`),
-/// white = low / early.
-pub const MAGNITUDE: [(&str, Polarity); 4] = [
-    ("ftle", Polarity::High),
-    ("diffusion", Polarity::High),
-    ("ensemble_spread", Polarity::High),
-    ("t_end_step", Polarity::Low),
-];
+/// The polarity a magnitude / diagnostic field's description gives it (colour_composition §1.2: FTLE, diffusion and
+/// the ensemble spread white = high; `t_end_step` white = low / early), or `None` for a field that is none.
+pub fn magnitude(field: &str) -> Option<Polarity> {
+    fields::field(field)?
+        .description
+        .magnitude
+        .map(|m| match m {
+            Magnitude::High => Polarity::High,
+            Magnitude::Low => Polarity::Low,
+        })
+}
 
 /// A field's role (colour_composition §1.2), which picks its default ramp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,8 +91,8 @@ impl Role {
 /// `e`'s role: a named magnitude field first, then an angle by its `cyclic` scale, then signed by its declared range,
 /// else sequential.
 pub fn role(e: &Entry) -> Role {
-    if let Some((_, p)) = MAGNITUDE.iter().find(|(n, _)| *n == e.name) {
-        Role::Magnitude(*p)
+    if let Some(p) = magnitude(e.name) {
+        Role::Magnitude(p)
     } else if e.scale == Scale::Cyclic {
         Role::Angle
     } else if e.range_state().spans_zero() {

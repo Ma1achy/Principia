@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 
+use ledger::display::fields;
 use render::assemble::{self, Declaration, Kind};
 
 pub use render::assemble::declare::{Accepts, Format};
@@ -34,6 +35,8 @@ pub struct Description {
     pub controls: Vec<ControlView>,
     /// What each declared field input says about itself, in declaration order.
     pub ports: Vec<PortView>,
+    /// What its out-port reads as.
+    pub out: OutPort,
 }
 
 /// A field input as the editor draws it: its label (its name where none is declared), the subtypes it accepts (none
@@ -117,33 +120,97 @@ pub fn describe(
     from_source(kind, source.as_deref(), params)
 }
 
-/// `line`, a `@name` or `@maps` text, with each `{<name>}` written as the field the `field` uniform `<name>` holds, so a
-/// source of a chosen field is titled by it (`ctx.{field}`).
-fn fields_named(
+/// The read-side field each `field` uniform of `declaration` holds, by uniform name: the node's param, else the
+/// uniform's default, an index into the uniform's own fields (a source's, or a ramp's scalar fields).
+fn chosen_fields(
     declaration: &Declaration,
     params: &BTreeMap<String, Vec<f64>>,
-    line: &str,
-) -> String {
-    let mut out = line.to_owned();
-    for u in declaration
+) -> Vec<(String, Option<String>)> {
+    declaration
         .uniforms
         .iter()
         .filter(|u| u.ty == assemble::UniformType::Field)
-    {
-        let Ok(fields) = u.field_names() else {
+        .map(|u| {
+            let fields = u.field_names().unwrap_or_default();
+            let at = params
+                .get(&u.name)
+                .and_then(|v| v.first())
+                .or(u.default.first())
+                .copied()
+                .unwrap_or(0.0);
+            (u.name.clone(), fields.get(at as usize).cloned())
+        })
+        .collect()
+}
+
+/// `line`, a declared text, with each `{<name>}` of a `field` uniform `<name>` written from the description of the
+/// field it holds (`ledger::display::fields`): `{<name>}` its label, `{<name>.symbol}` its symbol, `{<name>.unit}` its
+/// unit and `{<name>.path}` its read path, so a source of a chosen field is titled by it. A field the table does not
+/// describe reads as its id. Returns the text and the read path of the first described field it names: an undescribed
+/// one's is not known here (a ramp's `length` is read through `ctx.sample.word`).
+fn fields_named(chosen: &[(String, Option<String>)], line: &str) -> (String, Option<String>) {
+    let mut out = line.to_owned();
+    let mut named = None;
+    for (u, field) in chosen {
+        let Some(id) = field else {
             continue;
         };
-        let at = params
-            .get(&u.name)
-            .and_then(|v| v.first())
-            .or(u.default.first())
-            .copied()
-            .unwrap_or(0.0);
-        if let Some(name) = fields.get(at as usize) {
-            out = out.replace(&format!("{{{}}}", u.name), name);
+        let d = fields::named(id).map(|f| f.description);
+        let path = d.map_or_else(|| fields::path_of(id), |d| d.path.to_owned());
+        let parts = [
+            (
+                format!("{{{u}}}"),
+                d.map_or_else(|| id.clone(), |d| d.label.to_owned()),
+            ),
+            (
+                format!("{{{u}.symbol}}"),
+                d.and_then(|d| d.symbol).map_or("", |(s, _)| s).to_owned(),
+            ),
+            (
+                format!("{{{u}.unit}}"),
+                d.and_then(|d| d.unit).unwrap_or("").to_owned(),
+            ),
+            (format!("{{{u}.path}}"), path.clone()),
+        ];
+        for (template, text) in parts {
+            if out.contains(&template) {
+                if d.is_some() {
+                    named.get_or_insert_with(|| path.clone());
+                }
+                out = out.replace(&template, &text);
+            }
         }
     }
-    out
+    (out, named)
+}
+
+/// What a node's out-port reads as: the field a template of its declarations names, and its declared symbol, unit and
+/// classes, each with any template written from that field; where it declares no symbol or unit, the field's. The
+/// legend and the inspector read it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OutPort {
+    /// The read path of the field its declarations are written from (`ctx.sample.state`), if any.
+    pub field: Option<String>,
+    pub symbol: Option<String>,
+    pub unit: Option<String>,
+    /// A categorical output's classes, each its code and name.
+    pub classes: Vec<(u32, String)>,
+}
+
+impl OutPort {
+    /// The description of the field it reads as, if it names one the table describes.
+    pub fn described(&self) -> Option<&'static fields::Field> {
+        fields::field(self.field.as_deref()?)
+    }
+
+    /// It with the symbol and unit of the field it reads as wherever it declares none.
+    fn with_field_defaults(mut self) -> Self {
+        if let Some(d) = self.described().map(|f| f.description) {
+            self.symbol = self.symbol.or_else(|| d.symbol.map(|(s, _)| s.to_owned()));
+            self.unit = self.unit.or_else(|| d.unit.map(str::to_owned));
+        }
+        self
+    }
 }
 
 /// [`describe`] of node `n`.
@@ -175,12 +242,33 @@ pub fn from_source(
             glyph: shown(kind, None, &[]),
             controls: Vec::new(),
             ports: Vec::new(),
+            out: OutPort::default(),
         });
     };
     let declaration = Declaration::parse(text)?;
     let d = &declaration.described;
     let controls = controls(&declaration, params);
-    let named = |line: &str| fields_named(&declaration, params, line);
+    let chosen = chosen_fields(&declaration, params);
+    let field = std::cell::RefCell::new(None);
+    let named = |line: &str| {
+        let (text, named) = fields_named(&chosen, line);
+        if field.borrow().is_none() {
+            *field.borrow_mut() = named;
+        }
+        text
+    };
+    let filled = |t: &Option<String>| {
+        t.as_deref()
+            .map(named)
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty())
+    };
+    let out = OutPort {
+        symbol: filled(&d.symbol),
+        unit: filled(&d.unit),
+        classes: d.classes.iter().map(|(c, n)| (*c, named(n))).collect(),
+        field: None,
+    };
     Ok(Description {
         name: d
             .name
@@ -207,6 +295,11 @@ pub fn from_source(
                 }
             })
             .collect(),
+        out: OutPort {
+            field: field.into_inner(),
+            ..out
+        }
+        .with_field_defaults(),
     })
 }
 

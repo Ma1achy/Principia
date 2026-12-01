@@ -2,11 +2,12 @@
 //! TASK-M7-08), the CPU twin of `shaders/wgsl/lib/palette.wgsl`, which the assembler places after the presentation
 //! layer, so every node may call it.
 //!
-//! **Which palette a categorical field takes** ([`resolve`]). The outcome `state` takes colour_composition §1.4's
-//! canonical nine-class palette, the occupant `outcome_state` ([`super::outcome`]), never a generated index palette
-//! (R-77); so does `detail`, the union field the nine classes read beside `state` (dd_colouring §3.7: its palette
-//! segment switches on `state`; applied per R-369). Every other categorical field of the ledger, a `categorical(n)`
-//! scale, maps through the generated index palette of its `n` classes ([`generated`]): an Okabe–Ito cycle for
+//! **Which palette a categorical field takes** ([`resolve`], [`of_kind`]) is read from its field description's kind
+//! (`ledger::display::fields`), never from a list of names. A field whose classes are swatched by the outcome palette,
+//! `state` and the `detail` union the nine classes read beside it, takes colour_composition §1.4's canonical
+//! nine-class palette, the occupant `outcome_state` ([`super::outcome`]), never a generated index palette (R-77).
+//! Every other categorical field maps through the generated index palette of its `n` classes ([`generated`]): an
+//! Okabe–Ito cycle for
 //! `n ≤ 8`, and for `n > 8` the golden-angle hue `θ_i = 2π·frac(i·φ_g)`, `φ_g = (√5 − 1)/2`, of every class, on the
 //! prelude's `hue_wheel` (the register's OKLCH lightness and chroma; applied per R-369, as the debug views'
 //! `dbg_cat` draws it).
@@ -21,7 +22,7 @@
 
 use crate::colour::space;
 use crate::present::{self, Rgb};
-use ledger::schema::Scale;
+use ledger::display::fields::{self, Class, Kind, Swatch};
 
 /// The palettes' WGSL, placed after the presentation layer at assembly.
 pub const WGSL: &str = include_str!("../../shaders/wgsl/lib/palette.wgsl");
@@ -54,22 +55,60 @@ pub enum Palette {
     Generated { classes: u32 },
 }
 
-/// The fields the outcome palette reads, `state` and the `detail` union (colour_composition §1.4).
-const OUTCOME_FIELDS: [&str; 2] = ["state", "detail"];
-
-/// The palette of the ledger field `field`, or why it has none: not a ledger field, or not categorical.
+/// The palette of the readable field `field` (`state`, `ctx.sample.state`), from its description's kind; or why it has
+/// none: not a readable field, or not categorical.
 pub fn resolve(field: &str) -> Result<Palette, String> {
-    let l = ledger::payload::ledger();
-    let entries = ledger::gen::validate(&l).map_err(|e| e.to_string())?;
-    let e = entries
-        .iter()
-        .find(|e| e.name == field)
-        .ok_or_else(|| format!("`{field}` is no ledger field"))?;
-    match e.scale {
-        Scale::Categorical(_) if OUTCOME_FIELDS.contains(&field) => Ok(Palette::Outcome),
-        Scale::Categorical(classes) => Ok(Palette::Generated { classes }),
-        _ => Err(format!("`{field}` is not categorical")),
+    let f = fields::field(field).ok_or_else(|| match fields::fields() {
+        Err(why) => why,
+        Ok(_) => format!("`{field}` is no ledger field"),
+    })?;
+    of_kind(&f.kind).ok_or_else(|| format!("`{field}` is not categorical"))
+}
+
+/// The palette a field of `kind` takes: the outcome palette where every class is swatched by it, else the generated
+/// index palette of its classes; `None` where the kind is not categorical.
+pub fn of_kind(kind: &Kind) -> Option<Palette> {
+    match kind {
+        Kind::Categorical { classes, .. }
+            if !classes.is_empty() && classes.iter().all(|c| c.swatch == Swatch::Outcome) =>
+        {
+            Some(Palette::Outcome)
+        }
+        Kind::Categorical { classes, .. } => Some(Palette::Generated {
+            classes: classes.len() as u32,
+        }),
+        _ => None,
     }
+}
+
+/// The colour of a class on the generated palette of `n` classes: its swatch's place there, or its code.
+pub fn class_colour(class: &Class, n: u32) -> Rgb {
+    match class.swatch {
+        Swatch::Index(i) => generated(i, n),
+        Swatch::Outcome => generated(class.code, n),
+    }
+}
+
+/// The named swatches a legend shows for a categorical field of `kind`, each its name and 8-bit sRGB colour: the
+/// outcome palette's classes, its default set, for a field on it, else each class's name on the generated palette;
+/// `None` where the kind is not categorical.
+pub fn named_swatches(kind: &Kind) -> Option<Vec<(String, [u8; 3])>> {
+    let Kind::Categorical { classes, .. } = kind else {
+        return None;
+    };
+    Some(match of_kind(kind)? {
+        Palette::Outcome => super::outcome::SWATCHES
+            .iter()
+            .map(|s| (s.label.to_owned(), s.srgb8))
+            .collect(),
+        Palette::Generated { classes: n } => classes
+            .iter()
+            .map(|c| {
+                let rgb = class_colour(c, n);
+                (c.name.to_owned(), rgb.map(super::outcome::encode8))
+            })
+            .collect(),
+    })
 }
 
 /// The golden-angle hue of class `i`, in turns: `frac(i · φ_g)` (dd_colouring §3.7).

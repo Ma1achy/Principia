@@ -38,6 +38,9 @@
 //!   the other kind), `scalar` (a `field` chosen among every scalar field a ramp reads) and `baked` (a value written
 //!   into the code, no member of the block, read only as `uniforms.<name>.<word>`); and a line `//? when
 //!   uniforms.<name>.<word>`, which is a plain comment to WGSL, keeps the line after it only where the word has a value.
+//! - Grammar version 3 (`// @version 3` first) adds what a node's out-port reads as, the same things a field's
+//!   description gives a field: `@symbol <text>` and `@unit <text>`, texts as `@name` is, and `@class <code> "<name>"`,
+//!   one line per class of a categorical output, each code once. Like every declaration they are not code.
 //! - `@id`, `@author`, `@licence`, `@node_version`: who the node is, for the shaders list and a saved stain's label,
 //!   never for the picture. `@id <id>` is one to eight segments of `a`–`z`, `0`–`9`, `_` and `-`, joined by `/`, at
 //!   most [`ID_MAX`] bytes, no segment a Windows device name (`con`, `nul`, `com1`, …): never a path, so it cannot
@@ -61,10 +64,10 @@ use super::{Uniform, UniformType};
 use crate::lex::{is_line_break, is_space, tokens, Tok};
 
 /// The grammar version this build reads.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The declaration words this module reads; `uniform` and `input` are the assembler's.
-pub const WORDS: [&str; 12] = [
+pub const WORDS: [&str; 15] = [
     "version",
     "name",
     "group",
@@ -77,6 +80,9 @@ pub const WORDS: [&str; 12] = [
     "licence",
     "node_version",
     "port",
+    "symbol",
+    "unit",
+    "class",
 ];
 
 /// The longest `@id`, in bytes.
@@ -290,6 +296,12 @@ pub struct Described {
     pub author: Option<String>,
     pub licence: Option<String>,
     pub node_version: Option<String>,
+    /// The out-port's symbol (grammar version 3).
+    pub symbol: Option<String>,
+    /// The out-port's unit (grammar version 3).
+    pub unit: Option<String>,
+    /// A categorical out-port's classes, each its code and name, in declaration order (grammar version 3).
+    pub classes: Vec<(u32, String)>,
 }
 
 /// A refusal's kind, each a check a test's control can lift ([`probe`]).
@@ -425,6 +437,35 @@ pub(super) fn read(
         "port" => {
             needs(grammar, "`@port`")?;
             out.ports.push(port(rest, line)?);
+        }
+        "symbol" | "unit" => {
+            needs_version(grammar, 3, &format!("`@{word}`"))?;
+            let slot = if word == "symbol" {
+                &mut out.symbol
+            } else {
+                &mut out.unit
+            };
+            twice(slot.is_some())?;
+            *slot = Some(text(rest)?);
+        }
+        "class" => {
+            needs_version(grammar, 3, "`@class`")?;
+            let mut c = Cursor(rest);
+            let code = c.word().and_then(|w| w.parse::<u32>().ok()).map_or_else(
+                || refuse(Check::Malformed, "a class's code is a whole number"),
+                Ok,
+            )?;
+            let name = c.quoted()?;
+            if !c.done() {
+                return refuse(
+                    Check::Malformed,
+                    "expected `<code> \"<name>\"` and nothing after",
+                );
+            }
+            if out.classes.iter().any(|(k, _)| *k == code) {
+                return refuse(Check::Malformed, format!("class {code} is given twice"));
+            }
+            out.classes.push((code, name));
         }
         _ => out.controls.push(control(rest, line, grammar)?),
     }
@@ -570,10 +611,17 @@ impl<'a> Cursor<'a> {
 
 /// Refuses `what` where the source is written for grammar version 1: version 2's words say so first.
 fn needs(grammar: u32, what: &str) -> Result<(), Refusal> {
-    if grammar < 2 && on(Check::Version) {
+    needs_version(grammar, 2, what)
+}
+
+/// Refuses `what` where the source is written for a grammar before `version`.
+fn needs_version(grammar: u32, version: u32, what: &str) -> Result<(), Refusal> {
+    if grammar < version && on(Check::Version) {
         return refuse(
             Check::Version,
-            format!("{what} is grammar version 2: the source declares `// @version 2` first"),
+            format!(
+                "{what} is grammar version {version}: the source declares `// @version {version}` first"
+            ),
         );
     }
     Ok(())

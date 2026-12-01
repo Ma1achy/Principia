@@ -13,8 +13,10 @@ use eframe::egui::{
     self, pos2, vec2, Align, Button, FontSelection, Rect, RichText, Ui, UiBuilder, Vec2,
 };
 use eframe::egui_wgpu;
+use engine::contract::display::fields::Kind;
+use engine::contract::legend::{out_key, LegendKey};
 use engine::contract::render_state::NodeKind;
-use engine::contract::stain::describe::{Description, Standing};
+use engine::contract::stain::describe::{Description, OutPort, Standing};
 
 use super::{
     canvas, choices, chosen, controls, description, duplicable, needs, standing, yours, Out, Page,
@@ -148,7 +150,13 @@ fn inspector(
     if !d.about.is_empty() {
         ui.label(&d.about);
     }
-    ui.label(RichText::new(&d.maps).weak());
+    let maps = ui.label(RichText::new(&d.maps).weak());
+    if let Some(path) = &d.out.field {
+        maps.on_hover_text(path);
+    }
+    if let Some(line) = reads_as(&d.out) {
+        ui.label(RichText::new(line).weak());
+    }
     if let Some(c) = page.content {
         needs::show(ui, c, n);
     }
@@ -251,4 +259,38 @@ fn inspector(
             yours::shader(ui, &c.yours, &mut s.yours, n.id, keys, clicked);
         }
     }
+}
+
+/// The inspector's line on what a node's out-port reads as: a categorical field's classes, else from the key the legend
+/// would draw for it: a flag's answers or a custom's classes, a number's range, unit and "not set" value, a point's
+/// space.
+pub fn reads_as(out: &OutPort) -> Option<String> {
+    // A categorical field's own classes, not the palette's: the outcome palette keys `state` and `detail` together.
+    if let Some(Kind::Categorical { classes, not_set }) = out.described().map(|f| &f.kind) {
+        let mut names: Vec<&str> = classes.iter().map(|c| c.name).collect();
+        if not_set.is_some() {
+            names.push("not set");
+        }
+        return Some(names.join(" · "));
+    }
+    let line = match out_key("", out)? {
+        LegendKey::Categorical { entries, .. } => entries
+            .iter()
+            .map(|e| e.label.as_str())
+            .collect::<Vec<_>>()
+            .join(" · "),
+        LegendKey::Number {
+            range,
+            unit,
+            not_set,
+            ..
+        } => crate::explore::legend::number_line(&range, unit.as_deref(), not_set.as_deref()),
+        LegendKey::Ramp { .. } => return None,
+    };
+    let symbol = out
+        .symbol
+        .as_deref()
+        .map(|s| format!("{s} · "))
+        .unwrap_or_default();
+    (!line.is_empty()).then(|| format!("{symbol}{line}"))
 }

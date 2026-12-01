@@ -424,6 +424,7 @@ fn plain(kind: NodeKind) -> Description {
         glyph: Shown::None,
         controls: Vec::new(),
         ports: Vec::new(),
+        out: Default::default(),
     })
 }
 
