@@ -75,6 +75,7 @@ pub mod burrau;
 pub mod burrau_acute;
 pub mod construction;
 pub mod energy;
+pub mod exp_map;
 pub mod invariant;
 pub mod latent;
 #[cfg(not(target_arch = "spirv"))]
