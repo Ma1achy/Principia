@@ -9,8 +9,16 @@
 //! their calibrations (REQ-COL-053, REQ-COL-055, REQ-COL-064, REQ-COL-110 as proposed; colour_composition §1.4),
 //! through the contract it is allowed to reach. `linear_to_srgb` is the sRGB
 //! transfer (dd_colouring §3.1) the GUI encodes the hatch's linear colour with.
+//!
+//! A node's out-port gives its key by [`out_key`], from the field description it reads as or its own declarations.
 
 pub use render::colour::outcome::{name as outcome_palette, Palette, Swatch, K, SWATCHES};
+
+use ledger::display::fields::Kind;
+use ledger::schema::RangeState;
+use render::colour::palette;
+
+use crate::contract::stain::describe::OutPort;
 pub use render::present::{
     debug_invalid, debug_nan_inf, debug_not_yet, hatch_stripe, linear_to_srgb, nan_inf_square,
     not_yet_dot_at, NAN_INF_SRGB8, NOT_YET_CELL, NOT_YET_DOT, NOT_YET_DOT_SRGB8, NOT_YET_SRGB8,
@@ -34,6 +42,17 @@ pub enum LegendKey {
         title: String,
         /// The classes, in the stain's order.
         entries: Vec<LegendEntry>,
+    },
+    /// A field's number, or its vector or point, as text: its range (or the space it is a point of), its unit and what
+    /// its "not set" value is, read from its field description or its node's declarations.
+    Number {
+        /// What the dimension is, e.g. "colour · Closest approach (d_min)".
+        title: String,
+        /// Its range as interval notation, `[0, 1]`, or what it is a point of; empty where nothing is declared.
+        range: String,
+        unit: Option<String>,
+        /// What a value that means "not set" is, e.g. "∞ not set".
+        not_set: Option<String>,
     },
     /// A bar: what a second channel (brightness, say) encodes over its declared input domain (R-53).
     Ramp {
@@ -90,4 +109,87 @@ pub fn outcome_entry(swatches: &[Swatch; K], param: &str) -> Option<(String, Swa
         .iter()
         .find(|s| s.param == param)
         .map(|s| (s.label.to_owned(), SwatchStyle::Flat(s.srgb8)))
+}
+
+/// The key of a dimension fed by a node whose out-port is `out`, titled `title`, from the description of the field it
+/// reads as (`ledger::display::fields`), else from its own declarations: a categorical field's classes as named
+/// swatches; a flag's yes and no; a number's range, unit and "not set" value; a vector's components and a point's space.
+/// `None` where it says nothing a key could show.
+pub fn out_key(title: &str, out: &OutPort) -> Option<LegendKey> {
+    let title = match &out.symbol {
+        Some(s) => format!("{title} ({s})"),
+        None => title.to_owned(),
+    };
+    let entries = |named: Vec<(String, [u8; 3])>| {
+        named
+            .into_iter()
+            .map(|(label, rgb)| LegendEntry {
+                label,
+                swatch: SwatchStyle::Flat(rgb),
+                share: 0.0,
+                count: None,
+            })
+            .collect()
+    };
+    let encode = |c: [f64; 3]| c.map(render::colour::outcome::encode8);
+    // A flag's two answers, and a custom's declared classes, take the generated index palette's colours.
+    let indexed = |names: Vec<String>| {
+        let n = names.len() as u32;
+        names
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| (name, encode(palette::generated(i as u32, n))))
+            .collect::<Vec<_>>()
+    };
+    let number = |range: String, not_set: Option<String>| LegendKey::Number {
+        title: title.clone(),
+        range,
+        unit: out.unit.clone(),
+        not_set,
+    };
+    let Some(f) = out.described() else {
+        if !out.classes.is_empty() {
+            let names = out.classes.iter().map(|(_, n)| n.clone()).collect();
+            return Some(LegendKey::Categorical {
+                title,
+                entries: entries(indexed(names)),
+            });
+        }
+        return (out.unit.is_some() || out.symbol.is_some()).then(|| number(String::new(), None));
+    };
+    Some(match &f.kind {
+        Kind::Categorical { not_set, .. } => {
+            let mut entries: Vec<LegendEntry> = entries(palette::named_swatches(&f.kind)?);
+            if not_set.is_some() {
+                entries.push(LegendEntry {
+                    label: "not set".to_owned(),
+                    swatch: SwatchStyle::NotYet,
+                    share: 0.0,
+                    count: None,
+                });
+            }
+            LegendKey::Categorical { title, entries }
+        }
+        Kind::Flag { yes, no } => LegendKey::Categorical {
+            entries: entries(indexed(vec![(*no).to_owned(), (*yes).to_owned()])),
+            title,
+        },
+        Kind::Number {
+            range, sentinel, ..
+        } => number(
+            match range {
+                RangeState::Declared { range, .. } => range.to_string(),
+                RangeState::Gap | RangeState::Provisional { .. } => "range not declared".to_owned(),
+            },
+            sentinel.map(|s| {
+                if s.is_infinite() {
+                    "∞ not set".to_owned()
+                } else {
+                    format!("{s} not set")
+                }
+            }),
+        ),
+        Kind::Vector { k } => number(format!("{k} components"), None),
+        Kind::Point { space } => number(format!("a point on the {space}"), None),
+    })
 }

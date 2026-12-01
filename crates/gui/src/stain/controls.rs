@@ -19,6 +19,7 @@ use eframe::egui::{
     self, vec2, Button, Color32, DragValue, Rect, RichText, Sense, Slider, Stroke, Ui, WidgetInfo,
     WidgetType,
 };
+use engine::contract::display::fields;
 use engine::contract::stain::assembled::source_fields;
 use engine::contract::stain::describe::{Control, ControlView, Description, Standing, UniformType};
 
@@ -62,99 +63,73 @@ pub struct Picker {
 /// The field picker's search hint, in the form of the library's.
 pub const SEARCH_HINT: &str = "filter fields…";
 
-/// The groups the field picker lists the fields in, each with its fields, by name.
-// The plan is unclear here (the ledger gives a field a scale and a type, no group); chose these groups by what each
-// field measures, kept in this one table, because the picker lists 43 fields and needs some order. A field none of them
-// names is listed under [`OTHER`].
-pub const FIELD_GROUPS: [(&str, &[&str]); 7] = [
-    (
-        "Outcome and state",
-        &[
-            "state",
-            "detail",
-            "departed",
-            "last_symbol",
-            "orbit_count",
-            "retrograde",
-            "I_max",
-        ],
-    ),
-    ("Shape", &["S", "theta", "mean_y", "n"]),
-    (
-        "Energy and angular momentum",
-        &[
-            "E_0",
-            "Lz_0",
-            "dE_max",
-            "dLz_max",
-            "dE_reg_final",
-            "dE_reg_max",
-            "energy_drift",
-            "Lz_drift",
-        ],
-    ),
-    (
-        "Timing and steps",
-        &[
-            "t_end_step",
-            "t_end_fraction",
-            "t_dmin_step",
-            "t_dmin_fraction",
-            "closure_step",
-            "total_substeps",
-            "total_substeps_log2",
-            "floor_hits",
-            "cap_hits",
-        ],
-    ),
-    (
-        "Close encounters",
-        &["d_min", "dmin_pair", "closure_min", "coll_floor"],
-    ),
-    (
-        "FTLE and diffusion",
-        &["ftle", "diffusion", "C_ty", "ensemble_spread"],
-    ),
-    (
-        "Flags and validity",
-        &[
-            "ftle_valid",
-            "diffusion_slope_valid",
-            "saturated",
-            "budget_exhausted",
-            "is_resolved_outcome",
-            "is_running",
-            "is_failed",
-            "is_finished",
-        ],
-    ),
-];
-
-/// The group of the fields no group of [`FIELD_GROUPS`] names.
+/// The group of the fields the field descriptions do not describe.
 pub const OTHER: &str = "Other";
 
-/// The picker's groups of the fields `names`, each with its fields' places there, in [`FIELD_GROUPS`]' order, then
-/// [`OTHER`]'s; a group with none of `names` is left out. Each field is in one group.
-pub fn field_groups(names: &[String]) -> Vec<(&'static str, Vec<usize>)> {
-    let place = |f: &str| names.iter().position(|n| n == f);
-    let mut out: Vec<(&'static str, Vec<usize>)> = FIELD_GROUPS
-        .iter()
-        .map(|(title, fields)| (*title, fields.iter().filter_map(|f| place(f)).collect()))
-        .collect();
-    let named = |j: usize| {
-        FIELD_GROUPS
-            .iter()
-            .any(|(_, fs)| fs.contains(&names[j].as_str()))
+/// The field description of the picker's field `name`, if the table describes it: a source's field, or a ramp's by
+/// its ledger entry ([`fields::named`]).
+pub fn described(name: &str) -> Option<&'static fields::Field> {
+    fields::named(name)
+}
+
+/// What the picker shows for the field `name`: its description's label, else its id.
+pub fn field_label(name: &str) -> &'static str {
+    match described(name) {
+        Some(f) => f.description.label,
+        None => intern(name),
+    }
+}
+
+/// The tooltip of the field `name`: its real read path (`ctx.sample.<id>`, `ctx.ic.<id>`), then its symbol and unit
+/// and what it is; a field none describes, its id alone. Don't guess its path: a ramp's word fields (`length`) are read
+/// through `ctx.sample.word`, no member of their own.
+pub fn field_tooltip(name: &str) -> String {
+    let Some(d) = described(name).map(|f| f.description) else {
+        return name.to_owned();
     };
-    out.push((OTHER, (0..names.len()).filter(|&j| !named(j)).collect()));
+    let mut out = d.path.to_owned();
+    let slot: Vec<&str> = [d.symbol.map(|(s, _)| s), d.unit]
+        .into_iter()
+        .flatten()
+        .collect();
+    if !slot.is_empty() {
+        out.push_str(&format!(" · {}", slot.join(" · ")));
+    }
+    if !d.about.is_empty() {
+        out.push('\n');
+        out.push_str(d.about);
+    }
+    out
+}
+
+/// The picker's groups of the fields `names`, each with its fields' places there: the field descriptions' groups in
+/// their order, each field in its description's, then [`OTHER`]'s for a field none describes; a group with none of
+/// `names` is left out. Each field is in one group.
+pub fn field_groups(names: &[String]) -> Vec<(&'static str, Vec<usize>)> {
+    let group = |j: usize| described(&names[j]).map_or(OTHER, |f| f.description.group);
+    let mut out: Vec<(&'static str, Vec<usize>)> = fields::GROUPS
+        .iter()
+        .chain([&OTHER])
+        .map(|&title| {
+            (
+                title,
+                (0..names.len()).filter(|&j| group(j) == title).collect(),
+            )
+        })
+        .collect();
     out.retain(|(_, fields)| !fields.is_empty());
     out
 }
 
-/// Whether the search `search` passes the field `name` of group `title`: its name or its group's holds the search's
-/// text, case aside; an empty search passes every field.
+/// Whether the search `search` passes the field `name` of group `title`: its label, symbol, id or search words
+/// ([`fields::Field::passes`]), or its group's title, holds the search's text, case aside; an empty search passes every
+/// field.
 pub fn passes(search: &str, title: &str, name: &str) -> bool {
-    super::library::passes(name, search) || super::library::passes(title, search)
+    let own = match described(name) {
+        Some(f) => f.passes(search),
+        None => super::library::passes(name, search),
+    };
+    own || super::library::passes(title, search)
 }
 
 /// A component the arrows step.
@@ -391,7 +366,7 @@ fn picker_parts(id: ScopeId, c: &ControlView, picker: &Picker) -> Vec<Part> {
             .into_iter()
             .filter(|&j| !closed || j == picked)
             .map(|j| Part {
-                scope: Scope::control(inner(id, j), intern(&names[j])),
+                scope: Scope::control(inner(id, j), field_label(&names[j])),
                 act: Act::Set(c.uniform.clone(), vec![j as f64]),
                 parts: Vec::new(),
             })
@@ -663,7 +638,11 @@ fn field_picker(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '
                         continue;
                     };
                     let picked = value.first() == c.value.first();
-                    let button = ui.add(Button::selectable(picked, row.scope.label));
+                    let j = value.first().copied().unwrap_or(0.0) as usize;
+                    let name = c.fields.get(j).map_or("", String::as_str);
+                    let button = ui
+                        .add(Button::selectable(picked, row.scope.label))
+                        .on_hover_text(field_tooltip(name));
                     draw.put(row, &button);
                 }
             });

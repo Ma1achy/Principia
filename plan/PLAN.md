@@ -352,6 +352,7 @@ where it differs from an older task below, it stands.
 - The node author's guide, generated from the grammar, and `prin node check` (TASK-M7-82)
 - A shader opens as a graph: code edits inside a node come back as that node (TASK-M7-90)
 - Shaders that are not nodes: one box, run through an adapter, the instrument's guarantees kept (TASK-M7-91)
+- One description per readable field, read by the shaders, the node system and the window alike (TASK-M7-92)
 - The built-ins prove the path: the app run with its shipped nodes as a user's folder, and the lint that keeps it so
   (TASK-M7-88)
 - The render key and render freedom (TASK-M7-15)

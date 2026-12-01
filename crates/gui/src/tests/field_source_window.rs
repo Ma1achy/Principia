@@ -148,7 +148,10 @@ fn check_picked<S: EngineSide>(app: &mut App<S>, h: &mut Headless, node: NodeId,
     let names = controls::field_names();
     assert!(names.len() > 1, "{names:?}");
     for f in names {
-        assert!(texts.iter().any(|t| t == f), "`{f}` not in the picker");
+        assert!(
+            texts.iter().any(|t| t == controls::field_label(f)),
+            "`{f}` not in the picker"
+        );
     }
     let fill = h.ctx.global_style().visuals.selection.bg_fill;
     let drawn = shapes(h, app);
@@ -441,16 +444,17 @@ fn the_search_narrows_the_list_by_name_and_group() {
     let state = names.iter().position(|f| f == "state").expect("state");
     let all: BTreeSet<usize> = listed(&mut app, SOURCE).into_keys().collect();
     assert_eq!(all.len(), names.len());
-    // By name: `ftle` and `ftle_valid`; by group: FTLE and diffusion's.
+    // By id: `ftle` and `ftle_valid`.
     search(&mut app, &mut h, SOURCE, "ftle");
     let narrowed: BTreeSet<usize> = listed(&mut app, SOURCE).into_keys().collect();
     check_narrowed(&narrowed, "ftle", state);
-    assert!(narrowed.contains(&names.iter().position(|f| f == "C_ty").expect("C_ty")));
-    // Every field listed is drawn and placed for the keys; the groups with none listed are not drawn.
+    let at = |f: &str| names.iter().position(|n| n == f).expect("a field");
+    assert!(narrowed.contains(&at("ftle_valid")));
+    // Every field listed is drawn by its label and placed for the keys; the groups with none listed are not drawn.
     let texts = frame_texts(&mut h, &mut app);
     for (j, id) in listed(&mut app, SOURCE) {
         assert!(
-            texts.iter().any(|t| *t == names[j]),
+            texts.iter().any(|t| t == controls::field_label(&names[j])),
             "`{}` not drawn",
             names[j]
         );
@@ -460,12 +464,9 @@ fn the_search_narrows_the_list_by_name_and_group() {
             names[j]
         );
     }
+    assert!(texts.iter().any(|t| t == "▾ Chaos and mixing"), "{texts:?}");
     assert!(
-        texts.iter().any(|t| t == "▾ FTLE and diffusion"),
-        "{texts:?}"
-    );
-    assert!(
-        !texts.iter().any(|t| t == "▾ Shape"),
+        !texts.iter().any(|t| t == "▾ Shape and return"),
         "a group with no match drawn"
     );
     rejects("a search that narrows nothing", || {
@@ -511,7 +512,7 @@ fn a_closed_group_keeps_its_picked_field() {
     let heading = part
         .parts
         .iter()
-        .find(|g| g.act == controls::Act::Fold("Outcome and state".into()))
+        .find(|g| g.act == controls::Act::Fold("Status and classification".into()))
         .map(|g| g.scope.id)
         .expect("the group");
     click_scope(&mut h, &mut app, heading);
@@ -531,7 +532,73 @@ fn a_closed_group_keeps_its_picked_field() {
     );
 }
 
-/// Asserts that `part`, a field picker, lists `names`, each once.
+/// Asserts the picker shows `field` by `label`, its description's, never its id, with a tooltip naming its real read
+/// path, `ctx.sample.<id>`.
+fn check_shown(
+    label: &dyn Fn(&str) -> String,
+    tooltip: &dyn Fn(&str) -> String,
+    field: &str,
+    want: &str,
+) {
+    assert!(
+        controls::field_names().iter().any(|f| f == field),
+        "a field"
+    );
+    assert_eq!(label(field), want, "`{field}` is shown by another label");
+    let tip = tooltip(field);
+    assert!(
+        tip.starts_with(&format!("ctx.sample.{field}")),
+        "`{field}`'s tooltip names no real path: {tip}"
+    );
+    assert!(!tip.starts_with(&format!("ctx.{field}")), "the old hint");
+}
+
+#[test]
+fn the_picker_shows_labels_and_the_tooltip_the_path() {
+    let label = |f: &str| controls::field_label(f).to_owned();
+    check_shown(&label, &controls::field_tooltip, "state", "Status now");
+    check_shown(&label, &controls::field_tooltip, "E_0", "Initial energy");
+    check_shown(
+        &label,
+        &controls::field_tooltip,
+        "is_resolved_outcome",
+        "Classified yet?",
+    );
+    let tip = controls::field_tooltip("E_0");
+    assert!(tip.contains("E₀") && tip.contains("nbu"), "{tip}");
+    rejects("a picker that shows ids", || {
+        check_shown(
+            &|f: &str| f.to_owned(),
+            &controls::field_tooltip,
+            "state",
+            "Status now",
+        )
+    });
+    rejects("the old ctx.<id> hint", || {
+        check_shown(&label, &|f: &str| format!("ctx.{f}"), "state", "Status now")
+    });
+    // The node's own title and its maps line in the inspector read the same table.
+    let (mut app, mut h) = on_stain(mock_app());
+    app.stain.canvas.selection = [SOURCE].into();
+    let _ = h.frame(&mut app, Vec::new());
+    let texts = frame_texts(&mut h, &mut app);
+    assert!(
+        texts.iter().any(|t| t.contains("Field · Status now")),
+        "{texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t == "reads ctx.sample.state → field"),
+        "{texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with("escape · bounded · collision")),
+        "the classes not shown: {texts:?}"
+    );
+}
+
+/// Asserts that `part`, a field picker, lists `names`, each once, by its label.
 fn check_rows(part: &controls::Part, names: &[String]) {
     let rows: Vec<&str> = part
         .parts
@@ -541,7 +608,7 @@ fn check_rows(part: &controls::Part, names: &[String]) {
         .collect();
     let mut sorted = rows.clone();
     sorted.sort_unstable();
-    let mut want: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut want: Vec<&str> = names.iter().map(|n| controls::field_label(n)).collect();
     want.sort_unstable();
     assert_eq!(sorted, want, "the fields the picker lists");
 }
@@ -572,4 +639,108 @@ fn a_ramps_picker_lists_the_ramps_own_fields() {
     rejects("a source's fields", || {
         check_rows(&part, controls::field_names())
     });
+}
+
+/// Asserts that the ramp's picker shows its field `field` by `want`, its description's label, in the group `group`,
+/// with a tooltip that starts with `path`.
+fn check_ramp_row(
+    part: &controls::Part,
+    ramp: &[String],
+    field: &str,
+    (want, group, path): (&str, &str, &str),
+) {
+    let j = ramp.iter().position(|f| f == field).expect("a ramp field");
+    let (title, row) = part
+        .parts
+        .iter()
+        .find_map(|g| {
+            g.parts
+                .iter()
+                .find(|r| matches!(&r.act, controls::Act::Set(_, v) if v == &[j as f64]))
+                .map(|r| (g.scope.label, r))
+        })
+        .expect("the field's row");
+    assert_eq!(row.scope.label, want, "`{field}`'s label");
+    assert_eq!(title, group, "`{field}`'s group");
+    let tip = controls::field_tooltip(&ramp[j]);
+    assert!(tip.starts_with(path), "`{field}`'s tooltip: {tip}");
+}
+
+#[test]
+fn a_ramps_picker_reads_the_field_descriptions() {
+    let d = engine::contract::stain::describe::describe(
+        NodeKind::Colour,
+        &Occupant::Builtin("field_ramp".into()),
+        &Default::default(),
+    )
+    .expect("the field ramp");
+    let k = d
+        .controls
+        .iter()
+        .position(|c| c.control == Control::FieldPicker)
+        .expect("its field picker");
+    let part = controls::sections(&d)
+        .into_iter()
+        .flat_map(|s| s.controls)
+        .find(|(j, _)| *j == k)
+        .map(|(_, p)| p)
+        .expect("the picker's part");
+    let ramp = &d.controls[k].fields;
+    // The ramp names an initial condition by its ledger entry (`m0`), with no `ic.`: it reads the `ctx.ic.m0`
+    // description all the same. The word's fields have no read path of their own, so no description.
+    let undescribed: Vec<&str> = ramp
+        .iter()
+        .filter(|f| controls::described(f).is_none())
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        undescribed,
+        ["payload", "length"],
+        "ramp fields with no description"
+    );
+    check_ramp_row(
+        &part,
+        ramp,
+        "ftle",
+        ("FTLE", "Chaos and mixing", "ctx.sample.ftle"),
+    );
+    check_ramp_row(
+        &part,
+        ramp,
+        "m0",
+        ("Mass of body 1", "Initial conditions", "ctx.ic.m0"),
+    );
+    check_ramp_row(&part, ramp, "length", ("length", controls::OTHER, "length"));
+    rejects("an initial condition looked up as a sample's", || {
+        check_ramp_row(&part, ramp, "m0", ("m0", controls::OTHER, "ctx.ic.m0"))
+    });
+    rejects("a row shown by its id", || {
+        check_ramp_row(
+            &part,
+            ramp,
+            "ftle",
+            ("ftle", "Chaos and mixing", "ctx.sample.ftle"),
+        )
+    });
+    // The ramp's title is written from the same table: `{field} ramp` of its default field.
+    assert_eq!(d.name, "FTLE ramp");
+    let m0 = ramp.iter().position(|f| f == "m0").expect("m0") as f64;
+    let at_m0 = engine::contract::stain::describe::describe(
+        NodeKind::Colour,
+        &Occupant::Builtin("field_ramp".into()),
+        &[("field".to_owned(), vec![m0])].into(),
+    )
+    .expect("the field ramp on m0");
+    assert_eq!(at_m0.name, "Mass of body 1 ramp");
+    assert_eq!(at_m0.out.field.as_deref(), Some("ctx.ic.m0"));
+    // An undescribed field is titled by its id and names no read path, rather than a made-up `ctx.sample.length`.
+    let length = ramp.iter().position(|f| f == "length").expect("length") as f64;
+    let at_length = engine::contract::stain::describe::describe(
+        NodeKind::Colour,
+        &Occupant::Builtin("field_ramp".into()),
+        &[("field".to_owned(), vec![length])].into(),
+    )
+    .expect("the field ramp on length");
+    assert_eq!(at_length.name, "length ramp");
+    assert_eq!(at_length.out.field, None);
 }

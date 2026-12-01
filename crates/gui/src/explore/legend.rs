@@ -195,6 +195,7 @@ pub fn key_height(key: &LegendKey) -> f32 {
             ROW_H * (1 + entries.len().div_ceil(COLUMNS)) as f32
         }
         LegendKey::Ramp { .. } => ROW_H * 2.0 + BAR_H,
+        LegendKey::Number { .. } => ROW_H * 2.0,
     }
 }
 
@@ -281,6 +282,21 @@ fn draw_key(ui: &mut Ui, area: Rect, key: &LegendKey) {
     let mut ui = ui.new_child(UiBuilder::new().max_rect(area));
     match key {
         LegendKey::Categorical { title, entries } => categorical(&mut ui, area, title, entries),
+        LegendKey::Number {
+            title,
+            range,
+            unit,
+            not_set,
+        } => {
+            key_title(&mut ui, area, title);
+            let line = number_line(range, unit.as_deref(), not_set.as_deref());
+            put(
+                &mut ui,
+                Rect::from_min_size(area.min + vec2(0.0, ROW_H), vec2(area.width(), ROW_H)),
+                egui::Label::new(RichText::new(line).monospace().small()),
+                egui::Align::Min,
+            );
+        }
         LegendKey::Ramp {
             title,
             lo,
@@ -297,6 +313,16 @@ fn draw_key(ui: &mut Ui, area: Rect, key: &LegendKey) {
             samples,
         ),
     }
+}
+
+/// A number key's line: its range, its unit and what reads "not set", each where there is one, joined by " · ".
+pub fn number_line(range: &str, unit: Option<&str>, not_set: Option<&str>) -> String {
+    [Some(range), unit, not_set]
+        .into_iter()
+        .flatten()
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// `label` in `rect`, laid out from `align`'s side and cut with "…" when it is too long.

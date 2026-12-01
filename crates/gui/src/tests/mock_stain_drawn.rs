@@ -225,11 +225,11 @@ fn mock_stain_drawn_a_source_and_its_face() {
     let (all, d) = at_zoom(&mut app, &mut h, NodeId(2));
     let visuals = visuals(&h);
     check_box(&all, &d, &visuals, false);
-    check_face(&all, &d, "ctx.diffusion_slope_valid", &visuals);
+    check_face(&all, &d, "Field · Spreading rate valid?", &visuals);
     let ts = texts(&all);
     let title = ts
         .iter()
-        .find(|t| t.text == "source · ctx.diffusion_slope_valid")
+        .find(|t| t.text == "source · Field · Spreading rate valid?")
         .expect("the title");
     assert_eq!(title.size, 13.0 * Z);
     assert!(title.elided, "cut short at zoom {Z}: {title:?}");
@@ -665,7 +665,7 @@ fn mock_stain_drawn_titles() {
     assert_eq!(of(NodeKind::Post, Occupant::None), "post · None");
     assert_eq!(
         of(NodeKind::Source, Occupant::Field("ftle".into())),
-        "source · ctx.ftle"
+        "source · Field · FTLE"
     );
     let custom = Occupant::Custom(
         "// @name Dimmer\nfn brightness(ctx: Ctx) -> f32 { return 1.0; }\n".into(),

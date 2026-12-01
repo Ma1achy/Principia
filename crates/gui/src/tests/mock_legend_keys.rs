@@ -56,7 +56,9 @@ fn outline(legend: &Legend) -> Vec<(String, Vec<String>)> {
                 title.clone(),
                 entries.iter().map(|e| e.label.clone()).collect(),
             ),
-            LegendKey::Ramp { title, .. } => (title.clone(), Vec::new()),
+            LegendKey::Ramp { title, .. } | LegendKey::Number { title, .. } => {
+                (title.clone(), Vec::new())
+            }
         })
         .collect()
 }

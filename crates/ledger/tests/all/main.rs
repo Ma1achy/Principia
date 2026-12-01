@@ -45,6 +45,7 @@ pub mod detail_segments;
 pub mod display_names;
 pub mod diverging_range;
 pub mod drift_floor_defaults;
+pub mod field_descriptions;
 pub mod fixtures;
 pub mod fragment_words;
 pub mod gen_run;

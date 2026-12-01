@@ -1452,6 +1452,12 @@
   depends_on:
   - TASK-M7-81
   - TASK-M7-90
+- id: TASK-M7-92
+  milestone: C7
+  title: 'One description per readable field, read by the shaders, the node system and the window alike'
+  depends_on:
+  - TASK-M7-85
+  - TASK-M7-87
 - id: TASK-M7-88
   milestone: C7
   title: 'The built-ins prove the path: the app run with its shipped nodes as a user''s folder, and the lint that keeps it so'

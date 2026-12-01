@@ -282,10 +282,25 @@ fn check_titles(shifted: bool) {
         )
         .unwrap_or_else(|e| panic!("{e}"));
         let want = &names[(k + usize::from(shifted)) % names.len()];
+        let label = ledger::display::fields::field(want)
+            .unwrap_or_else(|| panic!("`{want}` is not described"))
+            .description
+            .label;
         assert_eq!(
             d.name,
-            format!("ctx.{want}"),
+            format!("Field · {label}"),
             "`{f}`'s title follows the parameter"
+        );
+        // The real read path is the maps line, never `ctx.<id>`.
+        assert_eq!(
+            d.maps,
+            format!("reads ctx.sample.{want} → field"),
+            "`{f}`'s maps line names its read path"
+        );
+        assert_eq!(
+            d.out.field.as_deref(),
+            Some(format!("ctx.sample.{want}").as_str()),
+            "`{f}`'s out-port reads as its field"
         );
         let own = describe(
             NodeKind::Source,

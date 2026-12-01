@@ -33,9 +33,6 @@ fn brightness(ctx: Ctx) -> f32 {
 }
 ";
 
-/// The fields the mock's picture tells apart ([`look`]).
-pub const SOURCE_FIELDS: [&str; 5] = ["state", "t_end_step", "ftle", "d_min", "energy_drift"];
-
 /// The combiner and `OUT`: the backbone's ids.
 pub const COMBINER: NodeId = NodeId(0);
 /// See [`COMBINER`].
@@ -76,7 +73,7 @@ pub fn default_graph() -> StainGraph {
 /// The look the preview is drawn in, from the graph (placeholder content): `[colour, darkest, combiner, phase]`.
 /// `colour` is 1 while a colour node feeds the combiner, its field wired, else 0 (a grey ramp); `darkest` the live
 /// brightness node's `fade`, 1 with none; `combiner` 0 for Multiply, 1 for Replace-L, 2 for anything else; `phase` the
-/// colour's source field's place in [`SOURCE_FIELDS`] over their count, so a new field shifts the picture.
+/// colour's source field's place among the fields a source reads over their count, so a new field shifts the picture.
 pub type Look = [f32; 4];
 
 /// The look of `g` ([`Look`]).
@@ -97,7 +94,11 @@ pub fn look(g: &StainGraph) -> Look {
         .and_then(|n| feeding(n.id, 0))
         .and_then(|id| g.node(id))
         .and_then(source_field)
-        .and_then(|f| SOURCE_FIELDS.iter().position(|s| *s == f));
+        .and_then(|f| {
+            crate::stain::controls::field_names()
+                .iter()
+                .position(|s| *s == f)
+        });
     let darkest = live(feeding(COMBINER, 1)).map_or(1.0, |n| {
         let declared = g
             .uniforms(n.id)
@@ -115,7 +116,9 @@ pub fn look(g: &StainGraph) -> Look {
         if colour.is_some() { 1.0 } else { 0.0 },
         darkest as f32,
         combiner,
-        field.map_or(0.0, |i| i as f32 / SOURCE_FIELDS.len() as f32),
+        field.map_or(0.0, |i| {
+            i as f32 / crate::stain::controls::field_names().len().max(1) as f32
+        }),
     ]
 }
 
