@@ -11,12 +11,15 @@
 //! the stored angles ([`kernel::chart::TiltSpec::normal_zero`]), never on a computed value; where it fails the edge
 //! is affine and the pixel is its own system, counted.
 //!
-//! This module records the count of one pixel and nothing more: the area statistics, the navigation stop, the sim
-//! key and the view state's per-edge override are not built here.
+//! [`area`] counts a pixel in the area statistics, [`stop`] is the navigation stop and [`key`] the sim key and the
+//! view's per-edge override.
 
+pub mod area;
 pub mod clamp;
+pub mod key;
 pub mod resolve;
 pub mod saturate;
+pub mod stop;
 pub mod table;
 pub mod unfold;
 pub mod wrap;
