@@ -13,6 +13,7 @@ pub mod charts;
 pub mod composed;
 pub mod descriptor;
 pub mod lowering;
+pub mod native;
 pub mod region_d;
 pub mod registry;
 pub mod validate;

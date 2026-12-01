@@ -104,3 +104,6 @@ delete its line when it's done.
   `DecodeStage::<LatentDefaults>::dispatch_uniforms` with the energy row `stage::decode::hold(Some(5.0), Some(0.3))`,
   then compare its tag words with `stage::decode::tag(sample_held::<Latent<f32>, Defaults, f32>(…).degenerate)` at
   each point.
+- **Region D's native-coordinate test lacks two Anosova 1969 cases.** Row 1 at (3, 1, 1) and row 1 at (3, 3, 1) are in a
+  paper the repo does not hold (`region_d_native` runs row 1 at (9, 3, 1) and row 51 at (3, 3, 1)). Add them when the
+  paper's Table 1 is transcribed.
