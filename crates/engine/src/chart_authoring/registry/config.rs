@@ -8,10 +8,14 @@
 
 use std::f64::consts::{PI, TAU};
 
+use kernel::chart::Float;
 use kernel::decode::Ic;
+use kernel::dual::Dual;
 use kernel::shape::{landmarks, shape};
+use kernel::slope::Kink;
+use kernel::Real;
 
-use super::{base, derived, set_alpha, set_beta, Extension, Row, CONFIG};
+use super::{base, derived, exact, set_alpha, set_beta, Extension, Row, CONFIG};
 
 type V = [f64; 2];
 
@@ -211,6 +215,116 @@ fn distance_nearest(ic: &Ic<f64>) -> f64 {
     d(l.l_plus).min(d(l.l_minus))
 }
 
+// ── Forwards on the dual numbers ──────────────────────────────────────────────────────────────────────────────────
+
+// Each is the f64 forward above written once more over `Dual`: the same formula, so its value is the forward's and its
+// slope the exact one. An angle's wrap is `rem_euclid`'s, a step in the value whose slope is the angle's on either side
+// (no kink); an angle of a vector is undefined where the vector is zero (a `Pole`).
+
+type DV = [Dual; 2];
+
+fn dcross(a: DV, b: DV) -> Dual {
+    a[0] * b[1] - a[1] * b[0]
+}
+
+fn ddot(a: DV, b: DV) -> Dual {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+fn dsub(a: DV, b: DV) -> DV {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+fn dn_of(ic: &Ic<Dual>) -> [Dual; 3] {
+    shape(ic.r, ic.m)
+}
+
+/// `|cross|` is `max(cross, −cross)`: the angle is a kink where the triangle is degenerate (collinear).
+fn dinterior_at(ic: &Ic<Dual>, i: usize) -> Dual {
+    let side = |a: usize, b: usize| dsub(ic.r[b], ic.r[a]);
+    let (e1, e2) = (side(i, (i + 1) % 3), side(i, (i + 2) % 3));
+    Real::arctan2(Float::abs(dcross(e1, e2)), ddot(e1, e2))
+}
+
+fn dinterior_0(ic: &Ic<Dual>) -> Dual {
+    dinterior_at(ic, 0)
+}
+fn dinterior_1(ic: &Ic<Dual>) -> Dual {
+    dinterior_at(ic, 1)
+}
+fn dinterior_2(ic: &Ic<Dual>) -> Dual {
+    dinterior_at(ic, 2)
+}
+
+fn dgap_at(ic: &Ic<Dual>, which: usize) -> Dual {
+    let m = ic.m[0] + ic.m[1] + ic.m[2];
+    let c = [
+        (0..3)
+            .map(|i| ic.m[i] * ic.r[i][0])
+            .fold(Dual::constant(0.0), |a, b| a + b)
+            / m,
+        (0..3)
+            .map(|i| ic.m[i] * ic.r[i][1])
+            .fold(Dual::constant(0.0), |a, b| a + b)
+            / m,
+    ];
+    let phi = |i: usize| {
+        let d = dsub(ic.r[i], c);
+        Real::arctan2(d[1], d[0])
+    };
+    let g = phi(which) - phi(0);
+    if g.v < 0.0 {
+        g + Dual::constant(TAU)
+    } else {
+        g
+    }
+}
+
+fn dgap_1(ic: &Ic<Dual>) -> Dual {
+    dgap_at(ic, 1)
+}
+fn dgap_2(ic: &Ic<Dual>) -> Dual {
+    dgap_at(ic, 2)
+}
+
+fn dmu_product(ic: &Ic<Dual>) -> Dual {
+    let s = ic.m[0] + ic.m[1];
+    Float::sqrt(ic.m[0] * ic.m[1] / s * ic.m[2] * s)
+}
+
+fn dsigned_area(ic: &Ic<Dual>) -> Dual {
+    dn_of(ic)[2] / (Dual::constant(4.0) * dmu_product(ic))
+}
+
+/// `max(1 − n_w², 0)` under a root: an edge at `|n_w| = 1`.
+fn delongation(ic: &Ic<Dual>) -> Dual {
+    let w = dn_of(ic)[2];
+    let one = Dual::constant(1.0);
+    let s = Float::sqrt(Float::max(one - w * w, Dual::constant(0.0)));
+    (one - s) / (one + s)
+}
+
+fn ddot3(a: [Dual; 3], b: [Dual; 3]) -> Dual {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn dacos_clamped(x: Dual) -> Dual {
+    let one = Dual::constant(1.0);
+    Real::arccosine(Float::max(Float::min(x, one), -one))
+}
+
+fn ddistance_plus(ic: &Ic<Dual>) -> Dual {
+    dacos_clamped(ddot3(dn_of(ic), landmarks(ic.m).l_plus))
+}
+
+fn ddistance_nearest(ic: &Ic<Dual>) -> Dual {
+    let (n, l) = (dn_of(ic), landmarks(ic.m));
+    Float::min(
+        dacos_clamped(ddot3(n, l.l_plus)),
+        dacos_clamped(ddot3(n, l.l_minus)),
+    )
+}
+
 const fn periodic(row: Row, holds: &'static str) -> Row {
     Row {
         extension: Extension::Periodic,
@@ -239,39 +353,75 @@ const AZIMUTH_HOLD: &str = "the azimuth, the masses and the momentum controls";
 
 /// The rows of this module.
 pub static ROWS: &[Row] = &[
-    bounded_angle(
-        derived("γ₀", CONFIG, interior_0, set_interior_0),
-        ANGLE_HOLD,
-    ),
-    bounded_angle(
-        derived("γ₁", CONFIG, interior_1, set_interior_1),
-        ANGLE_HOLD,
-    ),
-    bounded_angle(
-        derived("γ₂", CONFIG, interior_2, set_interior_2),
-        ANGLE_HOLD,
-    ),
-    periodic(derived("φ₁ − φ₀", CONFIG, gap_1, set_gap_1), POLAR_HOLD),
-    periodic(derived("φ₂ − φ₀", CONFIG, gap_2, set_gap_2), POLAR_HOLD),
-    held(
-        derived("signed area", CONFIG, signed_area, set_signed_area),
-        AZIMUTH_HOLD,
-    ),
-    held(
-        derived("elongation", CONFIG, elongation, set_elongation),
-        AZIMUTH_HOLD,
-    ),
-    bounded_angle(
-        derived(
-            "distance to the equilateral shape",
-            CONFIG,
-            distance_plus,
-            set_distance_plus,
+    exact(
+        bounded_angle(
+            derived("γ₀", CONFIG, interior_0, set_interior_0),
+            ANGLE_HOLD,
         ),
-        AZIMUTH_HOLD,
+        dinterior_0,
+        &[Kink::OrderSwitch],
     ),
-    Row {
-        forward: Some(distance_nearest),
-        ..base("distance to the nearest equilateral shape", CONFIG)
-    },
+    exact(
+        bounded_angle(
+            derived("γ₁", CONFIG, interior_1, set_interior_1),
+            ANGLE_HOLD,
+        ),
+        dinterior_1,
+        &[Kink::OrderSwitch],
+    ),
+    exact(
+        bounded_angle(
+            derived("γ₂", CONFIG, interior_2, set_interior_2),
+            ANGLE_HOLD,
+        ),
+        dinterior_2,
+        &[Kink::OrderSwitch],
+    ),
+    exact(
+        periodic(derived("φ₁ − φ₀", CONFIG, gap_1, set_gap_1), POLAR_HOLD),
+        dgap_1,
+        &[Kink::Pole],
+    ),
+    exact(
+        periodic(derived("φ₂ − φ₀", CONFIG, gap_2, set_gap_2), POLAR_HOLD),
+        dgap_2,
+        &[Kink::Pole],
+    ),
+    exact(
+        held(
+            derived("signed area", CONFIG, signed_area, set_signed_area),
+            AZIMUTH_HOLD,
+        ),
+        dsigned_area,
+        &[],
+    ),
+    exact(
+        held(
+            derived("elongation", CONFIG, elongation, set_elongation),
+            AZIMUTH_HOLD,
+        ),
+        delongation,
+        &[Kink::ClampEdge],
+    ),
+    exact(
+        bounded_angle(
+            derived(
+                "distance to the equilateral shape",
+                CONFIG,
+                distance_plus,
+                set_distance_plus,
+            ),
+            AZIMUTH_HOLD,
+        ),
+        ddistance_plus,
+        &[Kink::ClampEdge],
+    ),
+    exact(
+        Row {
+            forward: Some(distance_nearest),
+            ..base("distance to the nearest equilateral shape", CONFIG)
+        },
+        ddistance_nearest,
+        &[Kink::OrderSwitch, Kink::ClampEdge],
+    ),
 ];
