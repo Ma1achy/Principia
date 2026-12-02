@@ -30,7 +30,7 @@ Read on 13 Nov 2026 from `gh api repos/Ma1achy/Principia/actions/runs/<run>/atte
 | Workflow | Job | Step | Completed runs on the PC, newest first (run id, job id, seconds) | Measured (s) | Limit (min) |
 | --- | --- | --- | --- | --- | --- |
 | win-gpu.yml | win-vulkan | (job) | run 43316207795, job 131524774857, 4077 s; run 43288884452, job 131429514850, 4144 s; run 43243728779, job 131270707151, 4142 s; run 43230901521, job 131225617401, 6203 s; run 43224843606, job 131205264773, 4086 s | 6203 | 156 |
-| win-gpu.yml | win-vulkan | cargo xtask build-kernel | run 43316207795, job 131524774857, 90 s; run 43288884452, job 131429514850, 51 s; run 43243728779, job 131270707151, 79 s; run 43230901521, job 131225617401, 56 s; run 43224843606, job 131205264773, 70 s | 90 | 3 |
+| win-gpu.yml | win-vulkan | cargo xtask build-kernel | run 43316207795, job 131524774857, 90 s; run 43288884452, job 131429514850, 51 s; run 43243728779, job 131270707151, 79 s; run 43230901521, job 131225617401, 56 s; run 43224843606, job 131205264773, 70 s; hand-measured cold build on the PC, 2 Dec 2026 (main 9c056dd), outside the runner, 262 s | 262 | 7 |
 | win-gpu.yml | win-vulkan | The harness runs on the RTX 2080 SUPER | run 43316207795, job 131524774857, 81 s; run 43288884452, job 131429514850, 77 s; run 43243728779, job 131270707151, 82 s; run 43230901521, job 131225617401, 451 s; run 43224843606, job 131205264773, 74 s | 451 | 12 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p validation -p xtask -p engine | run 43316207795, job 131524774857, 701 s; run 43288884452, job 131429514850, 728 s; run 43243728779, job 131270707151, 745 s; run 43230901521, job 131225617401, 1745 s; run 43224843606, job 131205264773, 698 s | 1745 | 44 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p xtask --test build_kernel | none | — | 44 |
@@ -114,3 +114,8 @@ its own and its job's bounds it until it has completed runs (R-988).
   a step of their own, which keeps that step's 44 minutes. Each reporting step keeps the limit of the step it reports
   beside: `build_kernel_runs_in_ci`'s the gpu-kernel step's 44, `compute_fast_math`'s 1, `golden quantise`'s 2 and
   `golden_halfway`'s 15. Their first five completed runs replace these.
+
+`win-vulkan`'s step "cargo xtask build-kernel": its five listed runs are kernel cache hits. No miss has completed on the
+runner (the 3-minute limit cut each one off), so its 262 s is a hand-measured cold build on the PC on 2 Dec 2026
+(main 9c056dd), outside the runner: a SPIR-V build from an empty target folder with rust-gpu's backend already built.
+The limit is 1.5 times 262 s, 393 s, rounded up to 7 minutes. The first completed miss on the runner replaces it.
