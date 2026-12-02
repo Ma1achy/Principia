@@ -121,6 +121,7 @@ mod tests {
     mod node_needs_window;
     mod present_fills_window_mock;
     mod preset_window;
+    mod preview_aspect;
     mod reachability;
     mod real_field;
     mod real_stain;
@@ -135,4 +136,5 @@ mod tests {
     mod tilt_targets;
     mod two_tilt_maps;
     mod your_shaders;
+    mod your_stains;
 }

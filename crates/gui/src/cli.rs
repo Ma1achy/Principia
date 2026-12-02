@@ -123,7 +123,10 @@ pub mod real {
                     .ok_or("eframe opened no wgpu renderer")?
                     .target_format;
                 let app = App::with_settings(side, format, Store::platform());
-                Ok(Box::new(app.with_shaders(Shaders::platform())))
+                Ok(Box::new(
+                    app.with_shaders(Shaders::platform())
+                        .with_stains(crate::stain::your_stains::Stains::platform()),
+                ))
             }),
         )
         .map_err(|e| format!("gui: {e}"))
@@ -287,7 +290,10 @@ pub mod mock {
                     .ok_or("eframe opened no wgpu renderer")?
                     .target_format;
                 let app = App::with_settings(side, format, Store::platform());
-                Ok(Box::new(app.with_shaders(Shaders::platform())))
+                Ok(Box::new(
+                    app.with_shaders(Shaders::platform())
+                        .with_stains(crate::stain::your_stains::Stains::platform()),
+                ))
             }),
         )
         .map_err(|e| format!("gui: {e}"))

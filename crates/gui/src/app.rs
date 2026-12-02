@@ -291,6 +291,12 @@ impl<S: EngineSide> App<S> {
         self
     }
 
+    /// The app with your stains in `stains`.
+    pub fn with_stains(mut self, stains: stain::your_stains::Stains) -> Self {
+        self.stain.stains = stains;
+        self
+    }
+
     /// The GUI's settings as they stand: what is saved.
     pub fn settings(&self) -> Settings {
         Settings {
@@ -1646,6 +1652,7 @@ impl<S: EngineSide> App<S> {
                         let view = windows::chart_builder::View {
                             plane: &snapshot.sim.plane,
                             quick: quick.clone(),
+                            viewport: layout.figure.size(),
                         };
                         windows::chart_builder::show(ui, keys, &mut w.chart, &view, edits)
                     }
