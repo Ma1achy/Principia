@@ -166,7 +166,7 @@ impl DecodePipelines {
 
 use kernel::occupant::table::{default_occupant, Tier};
 use kernel::occupant::Occupant;
-use kernel::stage::survey_variants::SHADOW_WORDS;
+use kernel::stage::survey_variants::shadow_words;
 
 use crate::field::ensemble::offset;
 use crate::flat_grid::{FlatGrid, Slots};
@@ -265,7 +265,7 @@ impl SurveyVariant {
     /// The words of shadow state a slot of this variant holds: none with the shadow off.
     pub fn shadow_words(self) -> usize {
         if self.ftle {
-            SHADOW_WORDS
+            shadow_words()
         } else {
             0
         }
@@ -361,10 +361,11 @@ impl<P> VariantTable<P> {
         variant: SurveyVariant,
         create: impl FnOnce(&'static str) -> Result<P, E>,
     ) -> Result<&P, E> {
-        if !self.made.contains_key(&variant) {
-            self.made.insert(variant, create(variant.entry())?);
-        }
-        Ok(&self.made[&variant])
+        use std::collections::btree_map::Entry;
+        Ok(match self.made.entry(variant) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => e.insert(create(variant.entry())?),
+        })
     }
 
     /// The variants made so far.

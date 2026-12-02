@@ -36,8 +36,16 @@ fn check_state(shadow_words: impl Fn(SurveyVariant) -> usize, off_params: &str) 
             assert_eq!(v.bindings(), 6);
             assert!(shadow_words(v) > 0, "a shadow-on variant holds no shadow");
         } else {
-            assert_eq!(v.bindings(), 4, "a shadow-off variant binds more than four buffers");
-            assert_eq!(shadow_words(v), 0, "a shadow-off variant holds shadow state");
+            assert_eq!(
+                v.bindings(),
+                4,
+                "a shadow-off variant binds more than four buffers"
+            );
+            assert_eq!(
+                shadow_words(v),
+                0,
+                "a shadow-off variant holds shadow state"
+            );
         }
     }
     assert!(
@@ -63,7 +71,10 @@ negative_control!(
     ftle_off_no_shadow_binding,
     "a shadow-off entry that binds the shadow buffer",
     expected = "the shadow-off entry binds shadow state",
-    check_state(SurveyVariant::shadow_words, "pub fn $off(shadows: &mut [u32]")
+    check_state(
+        SurveyVariant::shadow_words,
+        "pub fn $off(shadows: &mut [u32]"
+    )
 );
 
 fn check_no_ensemble(entries: &[&str]) {
@@ -81,7 +92,11 @@ fn ftle_off_no_ensemble_variant() {
     check_no_ensemble(&entries);
     // The kernel's own entry functions, read from its source: the survey's and the variants'.
     let kernel = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kernel/src/stage");
-    let text = [source(), std::fs::read_to_string(kernel.join("survey.rs")).expect("survey")].join("\n");
+    let text = [
+        source(),
+        std::fs::read_to_string(kernel.join("survey.rs")).expect("survey"),
+    ]
+    .join("\n");
     let spirv: Vec<&str> = text
         .split("#[spirv(compute(threads(")
         .skip(1)

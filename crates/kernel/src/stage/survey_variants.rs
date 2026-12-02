@@ -6,7 +6,7 @@
 //! the choice of function, so no uniform holds an occupant or an FTLE flag: [`SurveyUniforms`] is the shared
 //! per-dispatch uniform and [`FtleUniforms`] exists only in the entries that march a shadow.
 //!
-//! **The shadow's own buffer.** An FTLE entry binds one more storage buffer, `shadows`, [`SHADOW_WORDS`] words a slot,
+//! **The shadow's own buffer.** An FTLE entry binds one more storage buffer, `shadows`, [`shadow_words`] words a slot,
 //! and leaves the `SimState` slot in the base layout, so the resolve pass and the gate read it unchanged and an FTLE-off
 //! entry names no shadow state at all. The shadow's sum `S` is the slot's `S` word.
 //!
@@ -38,8 +38,11 @@ use crate::occupant::yoshida6::Yoshida6;
 use crate::payload::{SimStateBase, SimStateFTLE};
 
 /// The words of one shadow slot: `r_sh` (6), `p_sh` (6) and the sum `S` (1), padded to 16 so a slot is four
-/// 16-byte rows.
-pub const SHADOW_WORDS: usize = 16;
+/// 16-byte rows. A structural size of the layout below, not a register constant.
+#[inline]
+pub fn shadow_words() -> usize {
+    16
+}
 
 /// The Benettin values of an FTLE entry: `x`: `‖δ₀‖`'s f32 bits; `y`: `n_renorm`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -177,7 +180,7 @@ pub fn ftle_lane<A: Advance>(
         let (ic, k_stop) = read_record(records, s * record_words());
         let out = march_ftle::<A>(&ic, k_stop, u, thresholds, f);
         store_state(states, at, &base_of(&out));
-        store_shadow(shadows, s * SHADOW_WORDS, &out);
+        store_shadow(shadows, s * shadow_words(), &out);
     }
 }
 

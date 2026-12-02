@@ -8,13 +8,16 @@
 //! **Controls.** A count that ignores the shadow; a count that ignores E.
 
 use engine::flat_grid::{plan, Step};
-use engine::variants::{trajectories_per_pixel as count_of, SurveyVariant, SurveyOccupant};
+use engine::variants::{trajectories_per_pixel as count_of, SurveyOccupant, SurveyVariant};
 use validation::negative_control;
 
 const SAMPLES: u32 = 64;
 
 fn dispatched(steps: &[Step], variant: SurveyVariant) -> u32 {
-    let surveys = steps.iter().filter(|s| matches!(s, Step::Survey { .. })).count() as u32;
+    let surveys = steps
+        .iter()
+        .filter(|s| matches!(s, Step::Survey { .. }))
+        .count() as u32;
     surveys * SAMPLES * if variant.ftle { 2 } else { 1 }
 }
 
@@ -24,8 +27,16 @@ fn check(count: impl Fn(u32, bool) -> u32) {
     for e in [0, 1, 3, 7, 15] {
         assert_eq!(count(e, false), e + 1, "E = {e}, shadow off");
         assert_eq!(count(e, true), 2 * (e + 1), "E = {e}, shadow on");
-        assert_eq!(dispatched(&plan(1, e), off), count(e, false) * SAMPLES, "E = {e}: dispatched, off");
-        assert_eq!(dispatched(&plan(1, e), on), count(e, true) * SAMPLES, "E = {e}: dispatched, on");
+        assert_eq!(
+            dispatched(&plan(1, e), off),
+            count(e, false) * SAMPLES,
+            "E = {e}: dispatched, off"
+        );
+        assert_eq!(
+            dispatched(&plan(1, e), on),
+            count(e, true) * SAMPLES,
+            "E = {e}: dispatched, on"
+        );
     }
 }
 

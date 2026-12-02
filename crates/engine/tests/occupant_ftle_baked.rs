@@ -30,7 +30,7 @@ use kernel::occupant::rk4::Rk4;
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::occupant::yoshida6::Yoshida6;
 use kernel::stage::survey::{load_state, read_record, record_words, state_words};
-use kernel::stage::survey_variants::{ftle_lane, variant_lane, FtleUniforms, SHADOW_WORDS};
+use kernel::stage::survey_variants::{ftle_lane, shadow_words, variant_lane, FtleUniforms};
 use validation::negative_control;
 
 fn kernel_source() -> String {
@@ -214,7 +214,7 @@ fn marches<A: Advance>(
         n_renorm: 10,
     });
     let (mut off, mut on) = (slots.states.clone(), slots.states.clone());
-    let mut shadows = vec![0u32; n * SHADOW_WORDS];
+    let mut shadows = vec![0u32; n * shadow_words()];
     for i in 0..n as u32 {
         variant_lane::<A>(i, &u, &key.loop_values.thresholds, &slots.records, &mut off);
         ftle_lane::<A>(

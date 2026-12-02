@@ -102,7 +102,14 @@ fn records(copies: u32) -> (engine::flat_grid::Slots, engine::flat_grid::Slots) 
         .latent_records(&latent(&sim), Window::SQUARE, &sim, key.radius, k_stop)
         .expect("records");
     let all = g
-        .latent_copies(&latent(&sim), Window::SQUARE, &sim, key.radius, k_stop, copies)
+        .latent_copies(
+            &latent(&sim),
+            Window::SQUARE,
+            &sim,
+            key.radius,
+            k_stop,
+            copies,
+        )
         .expect("copies");
     (base, all)
 }
@@ -110,7 +117,11 @@ fn records(copies: u32) -> (engine::flat_grid::Slots, engine::flat_grid::Slots) 
 fn check_records(base: &engine::flat_grid::Slots, all: &engine::flat_grid::Slots) {
     let n = base.len();
     assert_eq!(all.len(), n * 2, "two copies of the samples");
-    assert_eq!(&all.records[..base.records.len()], &base.records[..], "copy 0's records are not the centre's");
+    assert_eq!(
+        &all.records[..base.records.len()],
+        &base.records[..],
+        "copy 0's records are not the centre's"
+    );
     assert_ne!(
         &all.records[base.records.len()..],
         &base.records[..],
