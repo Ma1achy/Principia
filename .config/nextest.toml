@@ -202,6 +202,8 @@ default-filter = """
         | binary_id(=engine::flat_grid_gpu)
         | binary_id(=engine::baked_cap_gpu)
         | binary_id(=engine::region_d_variant_gpu)
+        | binary_id(=engine::survey_variants_gpu)
+        | binary_id(=engine::gpu_f32_band_edge_walk)
         | binary_id(=validation::cross_backend_gpu)
         | binary_id(=validation::decode_f32_eps_gpu)
         | binary_id(=validation::invariant_gradient_gpu)
@@ -276,6 +278,8 @@ default-filter = """
     | binary_id(=engine::flat_grid_gpu)
     | binary_id(=engine::baked_cap_gpu)
     | binary_id(=engine::region_d_variant_gpu)
+    | binary_id(=engine::survey_variants_gpu)
+    | binary_id(=engine::gpu_f32_band_edge_walk)
     | binary_id(=validation::cross_backend_gpu)
     | binary_id(=validation::decode_f32_eps_gpu)
     | binary_id(=validation::invariant_gradient_gpu)
@@ -307,6 +311,11 @@ success-output = "immediate"
 # shows them on success, so the PR can cite lavapipe's numbers.
 [[profile.gpu-kernel.overrides]]
 filter = "binary_id(=engine::flat_grid_gpu)"
+success-output = "immediate"
+
+# The GPU edge walk's tally of refusals by label, shown on success so the PR can cite it.
+[[profile.gpu-kernel.overrides]]
+filter = "binary_id(=engine::gpu_f32_band_edge_walk)"
 success-output = "immediate"
 
 # The kernel's own f32 `atan2` on the job's backend (RQ-628): `arctan_gpu_is_cpu` prints the GPU's accuracy against f64
@@ -418,6 +427,8 @@ default-filter = """
     | binary_id(=engine::flat_grid_gpu)
     | binary_id(=engine::baked_cap_gpu)
     | binary_id(=engine::region_d_variant_gpu)
+    | binary_id(=engine::survey_variants_gpu)
+    | binary_id(=engine::gpu_f32_band_edge_walk)
     | binary_id(=validation::cross_backend_gpu)
     | binary_id(=validation::decode_f32_eps_gpu)
     | binary_id(=validation::invariant_gradient_gpu)
