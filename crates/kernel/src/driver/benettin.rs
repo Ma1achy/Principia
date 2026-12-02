@@ -69,7 +69,7 @@ use spirv_std::num_traits::Float;
 
 use super::advance::{Advance, AdvanceParams, AdvanceReal, Cadence, JointCadence};
 use super::cadence::WrapperCadence;
-use super::wrapper::{integrate_with_co, monitored, CoMarch, WrapperReal, WrapperUniforms};
+use super::wrapper::{integrate_owned_co, monitored, CoMarch, WrapperReal, WrapperUniforms};
 use crate::decode::Ic;
 use crate::detect::collision::CollisionRadius;
 use crate::occupant::{Geom, State};
@@ -126,10 +126,11 @@ impl ShadowForm for Absolute {
         taken: u32,
     ) {
         let mut limited = Limited {
-            inner: &mut b.cadence,
+            inner: b.cadence,
             left: taken,
         };
         let out = A::advance(&b.held, &b.geom, t_now, t_now + 1, params, &mut limited);
+        b.cadence = limited.inner;
         b.held = out.state;
         b.geom = out.geom;
     }
@@ -326,12 +327,14 @@ pub fn pool_member<R: PayloadReal>(s: &SimStateFTLEOf<R>) -> ([[R; 2]; 3], [[R; 
 /// The shadow's cadence for one macro-step: its own [`WrapperCadence`], done once it has taken `left` more substeps,
 /// the sample's count. Its detectors only watch: what would be the shadow's terminal never ends its march. The
 /// shadow's `N_sub` is the sample's, so no bucket is read from it.
-struct Limited<'a, C> {
-    inner: &'a mut C,
+///
+/// It owns the cadence and hands it back: a struct holding a pointer is no SPIR-V naga takes.
+struct Limited<C> {
+    inner: C,
     left: u32,
 }
 
-impl<R: WrapperReal, C: Cadence<R>> Cadence<R> for Limited<'_, C> {
+impl<R: WrapperReal, C: Cadence<R>> Cadence<R> for Limited<C> {
     #[inline]
     fn after_step(&mut self, state: &mut State<R>, geom: &mut Geom<R>) {
         self.inner.after_step(state, geom);
@@ -640,10 +643,12 @@ pub fn integrate_ftle_with<A: Advance, R: WrapperReal, F: ShadowForm>(
     params: BenettinParams<R>,
     stop_on_escape: bool,
 ) -> (SimStateFTLEOf<R>, Benettin<R, F>) {
-    let mut cadence =
+    let cadence =
         WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, radius).stopping_on_escape(stop_on_escape);
     let mut shadow = Benettin::<R, F>::new(ic, radius, params);
-    let out = integrate_with_co::<A, R, _, _>(ic, uniforms, &mut cadence, &mut shadow);
+    // The cadence is handed in by value: a march that lends it holds a pointer in a struct, which the SPIR-V build
+    // does not translate.
+    let (out, cadence) = integrate_owned_co::<A, R, _, _>(ic, uniforms, cadence, &mut shadow);
     let out = monitored(out, &cadence);
     (shadow.write(out), shadow)
 }
