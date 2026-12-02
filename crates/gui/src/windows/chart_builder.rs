@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, pos2, vec2, Button, Color32, Rect, RichText, Sense, Shape, Slider, Stroke, Ui,
+    self, pos2, vec2, Button, Color32, Rect, RichText, Sense, Shape, Slider, Stroke, Ui, Vec2,
 };
 use eframe::egui_wgpu;
 use engine::contract::canvas::Canvas;
@@ -463,6 +463,8 @@ pub struct View<'a> {
     pub plane: &'a Plane,
     /// The canvas the quick render is drawn through, and its target format; `None` draws its frame only.
     pub quick: Option<(Arc<dyn Canvas>, wgpu::TextureFormat)>,
+    /// The Explore figure's size: the aspect the quick render keeps.
+    pub viewport: Vec2,
 }
 
 /// One axis's column.
@@ -563,7 +565,9 @@ pub fn show(
         Sense::hover(),
     );
     let left = Rect::from_min_size(row.min, vec2(side, side));
-    let right = Rect::from_min_size(pos2(row.max.x - side, row.min.y), vec2(side, side));
+    // The domain is the chart's own square; the quick render is the viewport's aspect, fitted in a cell the same size.
+    let cell = Rect::from_min_size(pos2(row.max.x - side, row.min.y), vec2(side, side));
+    let right = crate::stain::preview::fit(cell, view.viewport);
     domain(ui, left);
     match &view.quick {
         Some((canvas, format)) => {

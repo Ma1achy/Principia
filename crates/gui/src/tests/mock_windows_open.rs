@@ -172,7 +172,7 @@ fn mock_windows_open_from_the_top_bar_the_panels_and_the_footer() {
 }
 
 #[test]
-fn mock_windows_open_the_chart_builders_previews_are_square() {
+fn mock_windows_open_the_chart_builders_previews_share_a_row() {
     let (mut app, mut h) = fresh();
     click(&mut h, &mut app, "Chart builder…");
     settle(&mut h, &mut app);
@@ -181,19 +181,26 @@ fn mock_windows_open_the_chart_builders_previews_are_square() {
         assert!(r.width() > 0.0, "a preview of no size");
         assert!((r.width() - r.height()).abs() < 0.01, "{r:?} not square");
     };
-    for r in previews {
-        square(r);
-    }
+    // The domain is the chart's own square; the quick render keeps the figure's aspect, fitted in a square cell
+    // (`preview_aspect` measures it in other window shapes).
+    square(previews[0]);
+    let figure = layout(&h).figure;
+    assert!(
+        (previews[1].width() - previews[1].height() * figure.width() / figure.height()).abs() < 0.5,
+        "{previews:?} against {figure:?}"
+    );
     assert!(!previews[0].intersects(previews[1]), "the previews overlap");
-    // Side by side, level, an item's spacing apart, filling the window's width between them.
+    // Side by side, an item's spacing apart at the cell's edge, the render at the cell's top.
     let spacing = egui::Context::default()
         .global_style()
         .spacing
         .item_spacing
         .x;
     assert_eq!(previews[0].min.y, previews[1].min.y);
+    // The render is centred in the cell of the domain's size, an item's spacing from the domain.
+    let cell_centre = previews[0].max.x + spacing + previews[0].width() / 2.0;
     assert!(
-        (previews[1].min.x - previews[0].max.x - spacing).abs() < 0.01,
+        (previews[1].center().x - cell_centre).abs() < 0.01,
         "{previews:?}"
     );
     let window = windows::rect(Window::ChartBuilder, &layout(&h));
