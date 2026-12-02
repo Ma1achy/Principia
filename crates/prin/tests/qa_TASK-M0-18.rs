@@ -180,7 +180,7 @@ fn expected_config_text(frames: u64) -> String {
         concat!(
             "{{\"frames\":{},",
             "\"render\":{{\"debug_view\":false,\"hover\":{{\"at\":null}},",
-            "\"overlays\":{{\"burrau_lattice\":false,\"class_edges\":false,\"depth_colouring\":false,",
+            "\"overlays\":{{\"burrau_lattice\":false,\"clamped_saturated\":false,\"class_edges\":false,\"depth_colouring\":false,",
             "\"energy_drift\":false,\"forbidden_region\":false,\"grid\":false,\"nan_invalid_pixels\":false,",
             "\"priority_heatmap\":false,\"refine_flagged\":false,\"split_merge_activity\":false,",
             "\"substep_cap_hits\":false,\"substep_density\":false,\"t_end_contours\":false,\"tile_bounds\":false}},",

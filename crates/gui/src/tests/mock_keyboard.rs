@@ -2103,7 +2103,7 @@ fn mock_keyboard_trajectory_and_time_scopes_in_order() {
         "Time: ← →",
         "Figure: Space",
         "Figure: L",
-        "Alt+1 … Alt+0, Alt+Shift+1 … 4",
+        "Alt+1 … Alt+0, Alt+Shift+1 … 5",
     ] {
         assert!(rows.contains(&want), "the `?` row {want:?} in {rows:?}");
     }

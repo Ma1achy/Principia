@@ -150,6 +150,7 @@ fn overlays(o: &Overlays) -> String {
         (o.forbidden_region, "forbidden_region"),
         (o.grid, "grid"),
         (o.burrau_lattice, "burrau_lattice"),
+        (o.clamped_saturated, "clamped_saturated"),
         (o.class_edges, "class_edges"),
         (o.t_end_contours, "t_end_contours"),
     ]
