@@ -57,6 +57,8 @@ pub mod measured;
 pub mod record;
 
 pub use ensemble::Supersampled;
+/// The escape rule a march takes when none is named, for a front end that shows the default.
+pub use kernel::detect::escape_rule::DefaultRule;
 pub use record::{Record, RecordBytes, Stored};
 
 /// How one sample ends: its outcome class's `state` and `detail` (payload §2).

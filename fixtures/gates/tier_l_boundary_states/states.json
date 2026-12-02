@@ -1,0 +1,6 @@
+{
+  "domain": "The boundary states the Tier L tests feed identical inputs to every backend: near the collision radius, across every substep threshold to the cap, and 512 in no regime (validation::tier_l::boundary_states, seed 402). Fixed inputs, per step.",
+  "seed": 402,
+  "states": 1064,
+  "fnv": "d8e357c61fe289fa"
+}

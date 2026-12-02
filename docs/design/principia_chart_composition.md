@@ -1709,9 +1709,47 @@ on a blend the nearest point of an off-image state can snap from one place to an
 and P4, and neither is a gate; the owner decides on the numbers, and no threshold or fallback is chosen by anyone else
 (R-951).
 
-**Owed (R-72), under physics review, by the task that builds it:** the metric "nearest" is measured in (REQ-CHART-124's
-mass-weighted metric on the `I = 1` state is where it starts), and which nearest point answers for a state off the
-chart's image (R-935, RQ-767 (a)).
+**The two definitions `place` owes** (for physics review; `kernel::encode::place` is their code).
+
+*1. The metric "nearest" is measured in.* The nine block coordinates of the canonical `I = 1` state, Euclidean:
+`(μ₁, μ₂, n̂, p_ρ, p_λ)`, `μₖ = ln(mₖ/m₀)`, `n̂` the signed shape-sphere point, `(p_ρ, p_λ)` the body-frame Jacobi
+momenta, all of them the state after `C` (centre of mass, scale, boost and rotation removed; no mirror step). It is the
+metric the backwards table's key, the blend's fold indicator and the lock's re-solve already use, so the lock, the
+marks, the traces and Chart position cannot give "nearest" a second meaning. It is **not** the mass-weighted metric on
+the fifteen `(m, r, p)` words that this section started from, for two reasons: the canonical state's rotation jumps
+where `ρ = 0`, and a distance on the words counts that jump as motion, where the block coordinates carry no gauge; and
+weighting a light body's momentum by `1/√m` divides its rounding by `√m`, which the round-trip norm (`‖·‖_phys`,
+inverse-encode Part 4) already declined for the same reason. The off-slice distance is this distance, from the state to
+the decoded state at the answer, on both routes.
+
+*2. Which nearest point answers for a state off the chart's image.* The chart point of least residual among the
+converged solves from the caller's seeds; where the solves reach several points whose residuals are within the lock's
+tolerance of the least, every such point, the nearest first, and the consumer applies its own rule. Off the image the
+residual is the projection distance (the state's distance to the image, along the metric's normal to it), never an
+error: a state is `placed` when the solve meets first-order optimality, `left` only when it does not converge or, on
+the encode route, when a clamped control a shown axis reads (SM5b), and `ill-conditioned` where it converges at a
+minimiser that is not isolated (`JᵀJ`'s smallest eigenvalue over its largest below the caller's floor). Two points of
+equal residual on a fold are both answers; no tie-break is `place`'s. On the encode route the point is the encode's
+own, found by reading the shown axes of the canonical state's latent point, the hidden coordinates giving the
+off-slice distance; it is the nearest point only on the chart's image, as stated above.
+
+*3. The state's gauge, and later states.* `place`'s input is a signed state, taken to `I = 1` by `C` through its signed
+`C` and not quotiented by the mirror: a state and its mirror image are two states, two answers. A trajectory state at
+`t > 0` is read the same way, with no mirror applied, so a trajectory through a syzygy (where `n_w` changes sign) is
+continuous on every chart whose axes do not read `z_β`: its two samples either side of the syzygy are within the
+step's motion (`signed_later_states`). The mirror-identified reading, folding a state with `n_w < 0` onto its mirror
+image before it is placed, is a declared option of the call (`Reading::MirrorIdentified`), off by default; a view that
+draws it labels it, the trace's label and Chart position's each checked where they are drawn. A state in the lower
+half (`n_w < 0`, `β ∈ (π, 2π]`) reads on a latent target's coordinates at its own latent point: `z_β = β − π/2` is
+the signed angle over the full circle, reduced to `[0, 2π]` by the encode and lifted to the representative nearest the
+chart's centre (`nearest_lift`), the momentum controls `z_q` carry their own signs (the `y` components negate under
+the mirror, and are not negated here), and `n̂`'s `w` is negative. On a chart showing `z_β`, a trajectory crossing a
+syzygy crosses `β = 0 ≡ 2π`; the lift makes the shown coordinate continuous across it.
+
+*How these relate to the lock and the marks.* The lock's re-solve is a consumer of this function: its "nearest point
+in B" is route 2's, in this metric, and its tolerance this section's (`lock_tolerance`, in the block metric for the
+solve's target, in `‖·‖_phys` for the hold's test, as the lock's own code has them). Points of interest read their
+"nearest chart point" and their "off-slice distance" from 1 and 2 above.
 
 **This is the definition § 10.5 owed,** "how marks are found on a path frame with no inverse" (REQ-GUI-427): by route 2.
 

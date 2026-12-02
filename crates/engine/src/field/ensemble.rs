@@ -12,7 +12,7 @@
 //! **E by tier** ([`copies`]): 0 for Potato and Low, then 1, 3, 7 and 15 for Medium, High, Ultra and Extreme.
 
 use kernel::chart::Latent;
-use kernel::occupant::table::Tier;
+pub use kernel::occupant::table::Tier;
 use kernel::payload::{ReadParams, SimState};
 
 use super::record::{Record, RecordBytes, Stored};

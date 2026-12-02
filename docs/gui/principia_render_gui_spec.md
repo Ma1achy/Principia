@@ -1227,13 +1227,15 @@ corpus's top display bar (R-67).
 ### Run — from the top bar
 
 Rarely changed, so it lives in a window, not on the page. Every field is a `SimConfig` field (gui_state_contract §2).
+The window is titled "Run". **Its text is labels and values only:** no captions or explanatory lines; a few words
+appear beside a field only when an entry is refused ("min 0.4"), and a cryptic name may carry a short hover tip.
 **The Run window exposes the parameters the contracts define, under their contract names (R-68).**
 - **Integration:** integrator_contract Part 3's parameters — `T_horizon` (physical time, default 50, raised or
   lowered, `∈ [0.4, 200]`, Part 5; R-132 as amended by R-575, its range R-610: the floor one escape window (0.4
   provisional, R-29; the floor follows the window's value), below which the escape arm cannot fire, the cap 200 until
   long horizons are measured for cost; *was:* "`∈ (0, 200]` meanwhile, … its range RQ-555"; *was:* "`∈ [50, 200]`,
   default 50"),
-  `dt_macro` (derived, not editable: shown read-only with its rule `max(1e-3, T/65535)`, R-138), `N_max` (default 64; at most the substep table's maximum length, a larger value refused with its reason, R-502), `r_sub` / `gamma_sub` (editable: the substep thresholds are generated from them per sim key, R-502), `r_coll` (a user-exposed sim key, Part 7), `r_close`,
+  `dt_macro` (derived, not editable: shown read-only as its value, from the rule `max(1e-3, T/65535)`, R-138), `N_max` (default 64; at most the substep table's maximum length, a larger value refused with its reason, R-502), `r_sub` / `gamma_sub` (editable: the substep thresholds are generated from them per sim key, R-502), `r_coll` (a user-exposed sim key, Part 7), `r_close`,
   `eps_E` / `eps_L` — and the integrator occupant (stepper × regularisation; Heggie × RK4 is the default (R-560),
   Aarseth–Zare is kept for benchmarks; Part 2b). The regularisation (`none` included) and the stepper are two
   selectors, and every pair can be chosen (the Euler pairs in the debug selection only, Euler never being a production
@@ -1245,19 +1247,19 @@ Rarely changed, so it lives in a window, not on the page. Every field is a `SimC
 - **Compute fast-math** (R-297): off by default; on is an opt-in optimisation for speed, and while it is on, parity
   is measured, not exact (`principia_parity_contract.md` §4). It is on the sim key, so changing it re-integrates. In
   the browser build the control is shown disabled, with a note that the browser chooses the mode (R-303).
-- **Escape:** the criterion is shape closure + energy sign (R-29): `tau` and the escape window (0.4 time units,
-  provisional).
+- **Escape:** the escape rule, by the kernel's names (`kernel::detect::escape_rule`: Fewbody by default, Closure (shape
+  closure + energy sign, R-29), Energy floor, Distance floor, Chazy), whether the first label stops the march (off by default:
+  the label is live), `tau` and the escape window (0.4 time units, provisional).
   There is no persistence count (change 11).
 - **Refinement:** quality (the preset selector — Auto, named tiers, Custom; gui_state_contract §6), with the **Custom
-  quality fields** under "quality: Custom" (R-129); frame budget (ms), max depth (`MAX_REL_DEPTH`), ensemble `E` (samples
+  quality fields** (`N`, FTLE; R-129), greyed under Auto or a tier and switching to Custom when edited; frame budget (ms), max depth, ensemble `E` (samples
   per pixel); the **target-utilisation ceiling** (telemetry §6.4, "A deliberate ceiling, user-visible"; R-129).
 - **Recompute** and **Cancel**, with progress.
 
 **`T_horizon`'s ends (R-575, R-610; gui review 5627122883 of PR #283, G8, applied per R-369).** A typed value in
-`[0.4, 200]` is taken; a value below 0.4 is refused with its reason, "below one closure window (0.4) the escape arm
-cannot fire"; a value above 200 is clamped to 200, the cap staying until long horizons are measured for cost (R-610).
-The field's settings say so: beside it, "0.4 to 200: below one closure window the escape arm cannot fire" (R-610).
-The 0.4 in the range, the reason and the line is the escape window's value (integrator contract Part 3, 0.4
+`[0.4, 200]` is taken; a value below 0.4 is refused, since below one closure window the escape arm cannot fire, the
+field showing "min 0.4" beside it until the next entry; a value above 200 is clamped to 200, the cap staying until long horizons are measured for cost (R-610).
+The 0.4 in the range and the note is the escape window's value (integrator contract Part 3, 0.4
 provisional, R-29), and moves with it (R-610, flagged).
 **The floor** (applied per R-369 under R-610, replacing PR #283's interim): a press of ↓, with or without Shift or Alt
 (§G3), or a drag, that would take `T` below 0.4 sets `T` to 0.4 if `T` is above it, and otherwise leaves `T`

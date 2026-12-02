@@ -38,7 +38,7 @@ pub use crate::stain::{
     GraphError, Node, NodeId, NodeKind, Occupant, PortType, StainGraph, Uniform, UniformType, Wire,
 };
 
-/// The overlay set (gui_state_contract §2): render_gui_spec §G2's fourteen toggles of Overlays ▾, each on or off, by
+/// The overlay set (gui_state_contract §2): render_gui_spec §G2's fifteen toggles of Overlays ▾, each on or off, by
 /// group. Its `SetField` path is [`RenderField::Overlays`](crate::contract::set_field::RenderField::Overlays): one
 /// toggle, or "all off", is one edit of the whole set, undoable (R-69). Added for the dev GUI's Overlays menu (R-390,
 /// "Contract fields"); each overlay's drawing is its own requirement's (Part II §12.1's tiers; TASK-M8-08).
@@ -69,6 +69,9 @@ pub struct Overlays {
     pub grid: bool,
     /// Chart: the Burrau lattice (primitive triples).
     pub burrau_lattice: bool,
+    /// Chart: marks the pixels an edge kind class clamped or saturated. Absent in a saved set from before it existed.
+    #[serde(default)]
+    pub clamped_saturated: bool,
     /// Stain: class edges.
     pub class_edges: bool,
     /// Stain: `t_end` contours.

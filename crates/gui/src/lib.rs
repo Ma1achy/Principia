@@ -59,6 +59,7 @@ mod tests {
     mod layout_least_window;
     mod lock_moves_no_view;
     mod manifold_view_basis;
+    mod mark_clamped_saturated;
     mod measure_display;
     mod measure_panel;
     mod mock_axis_labels;
@@ -122,6 +123,7 @@ mod tests {
     mod real_field;
     mod real_stain;
     mod real_stain_drawn;
+    mod run_fields;
     mod save_view_as_chart;
     mod saved_latent_chart;
     mod scope_tab_order_mock;

@@ -4276,6 +4276,7 @@ dependencies = [
  "engine",
  "kernel",
  "ledger",
+ "libm",
  "naga",
  "png",
  "pollster",

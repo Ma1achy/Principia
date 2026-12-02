@@ -3,6 +3,8 @@
 #![no_std]
 
 pub mod arctan;
+#[cfg(not(target_arch = "spirv"))]
+pub mod branch_inputs;
 pub mod bringup;
 pub mod burrau;
 pub mod canon;

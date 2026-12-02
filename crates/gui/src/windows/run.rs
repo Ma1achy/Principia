@@ -1,33 +1,37 @@
-//! Run, from the top bar (render_gui_spec §G5 "Run — from the top bar", §G13; 04_windows.png; R-68, R-129): the
+//! Run, from the top bar (render_gui_spec §G5 "Run — from the top bar", §G13; 04_windows.png): the
 //! parameters the contracts define, under their contract names, with no "tolerance" field and no persistence count.
 //! Integration: integrator_contract Part 3's `T_horizon`, `dt_macro` (derived, read-only, with its rule), `N_max`,
-//! `r_sub` / `gamma_sub`, `r_coll`, `r_close`, `eps_E` / `eps_L`, the integrator occupant and compute fast-math;
-//! Escape: the criterion, `tau` and the escape window; Refinement: quality (Auto, Custom), with the Custom fields, the
-//! frame budget, max depth, ensemble `E` and the target-utilisation ceiling; Recompute and Cancel, with progress.
+//! `r_sub` / `gamma_sub`, `r_coll`, `r_close`, `eps_E` / `eps_L`, the occupant as two selectors (regularisation ×
+//! stepper) and compute fast-math; Escape: the escape rule, whether the first label stops the march, `tau` and the
+//! escape window; Refinement: the quality selector (Auto, the named tiers, Custom, [`super::quality`]), the frame
+//! budget, max depth, ensemble `E`, the Custom fields and the target-utilisation ceiling; Recompute and Cancel, with
+//! progress.
 //!
-//! `T_horizon` is `SimConfig`'s `Horizon { t }` (gui_state_contract §2): the window seeds it from the snapshot when it
-//! opens, and Recompute sends it as one `SetField`, `SimField::Horizon`, undoable (R-390, "Contract fields"; the
-//! Time scrubber then ends at the new `T`); a drag on its slider sends it every frame it moves `T`, the drag one history
-//! entry (R-458 F2). It is the one field with a range, `[50, 200]`, a slider the arrows step by `Bounded`. The other
-//! fields are a GUI-local draft seeded from the contract's defaults as §G5 lists them, with no `SimConfig` field
-//! behind them yet (applied per R-369): their contract fields and behaviour are TASK-M8-24's
-//! (REQ-GUI-102), quality is TASK-M6-22's. A default §G5 does not give shows "—" (RQ-243), and nothing is invented
-//! (R-68, R-71); every other field is a text field.
+//! Every value starts at its contract default, read from `SimUniforms::default()` (Part 3's table), never retyped.
+//! `T_horizon` is `SimConfig`'s `Horizon { t }` (gui_state_contract §2): seeded from the snapshot when the window
+//! opens and sent as one undoable `SetField`, `SimField::Horizon`, on Recompute, on a typed value, and every frame a
+//! drag moves it. The plan is unclear on where the other fields live until the real engine reads them;
+//! chose a GUI-local `SimUniforms` draft, because `SimConfig` is written in full and refuses a record missing a field,
+//! so widening it here would refuse every stored record.
+//!
+//! This module builds the quality selector, its named tiers and the Custom fields on the mock; the real engine's
+//! tier (`SimConfig.quality`, the arbiter's writes, its overlay) connects to this selector and adds no second one.
 
-use eframe::egui::{Button, Checkbox, ProgressBar, RichText, Slider, TextEdit, Ui};
+use eframe::egui::{Button, Checkbox, ProgressBar, RichText, Slider, SliderClamping, TextEdit, Ui};
 
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::Horizon;
+use engine::contract::sim_uniforms::{dt_macro_for, SimUniforms};
+use engine::field::ensemble::Tier;
 
+use super::quality::{Knob, Mode, Quality};
 use crate::keyboard::scopes::{Adjust, Base, Scope, ScopeId, ScopeTree, StepKind};
-use crate::windows::{form_label, note, section, Keys};
+use crate::windows::{section, Keys, FORM_LABEL_W};
 
 /// The window's scope.
 pub const WINDOW: ScopeId = "win_run";
 /// Its title, as 04_windows.png's.
-pub const TITLE: &str = "Run · from the top bar";
-/// The line under the title (04_windows.png).
-pub const SUBTITLE: &str = "rarely changed — so it lives in a window, not on the page";
+pub const TITLE: &str = "Run";
 
 /// The Integration section.
 pub const INTEGRATION: ScopeId = "run_integration";
@@ -40,28 +44,155 @@ pub const ACTIONS: ScopeId = "run_actions";
 
 /// `T_horizon`, on its slider.
 pub const T_HORIZON: ScopeId = "run_t_horizon";
-/// The integrator occupant: Heggie with KDK leapfrog, the general default.
+/// `T_horizon`, typed.
+pub const T_TEXT: ScopeId = "run_t_text";
+/// The regularisation Heggie.
 pub const HEGGIE: ScopeId = "run_heggie";
-/// The integrator occupant: Aarseth–Zare, kept for benchmarks.
+/// The regularisation Aarseth–Zare.
 pub const AARSETH: ScopeId = "run_aarseth";
-/// Compute fast-math (R-297).
+/// Compute fast-math.
 pub const FAST_MATH: ScopeId = "run_fast_math";
+/// The escape option: the first label stops the march and stays.
+pub const STOP_ON_ESCAPE: ScopeId = "run_stop_on_escape";
 /// Quality: Auto.
 pub const QUALITY_AUTO: ScopeId = "run_quality_auto";
+/// Quality: High.
+pub const QUALITY_HIGH: ScopeId = "run_quality_high";
 /// Quality: Custom.
 pub const QUALITY_CUSTOM: ScopeId = "run_quality_custom";
+/// The Custom field FTLE.
+pub const FTLE: ScopeId = "run_ftle";
 /// Recompute.
 pub const RECOMPUTE: ScopeId = "run_recompute";
 /// Cancel.
 pub const CANCEL: ScopeId = "run_cancel";
 
-/// `T_horizon`'s range and default (integrator_contract Part 5, R-132, as render_gui_spec §G5 gives them).
-pub const T_RANGE: (f64, f64) = (50.0, 200.0);
-/// See [`T_RANGE`].
+/// `T_horizon`'s cap (Part 3): 200 until long horizons are measured for cost. Its floor is the escape window.
+pub const T_CAP: f64 = 200.0;
+/// `T_horizon`'s default, Part 3's.
 pub const T_DEFAULT: f64 = 50.0;
 
-/// One text field: its scope, its contract name, its section, and its default as §G5 gives it, `None` where §G5 gives
-/// none ("—", RQ-243).
+/// `T_horizon`'s range: from one closure window to [`T_CAP`]. The floor is the escape window the engine runs with, the
+/// contract's, not the draft's: the draft's window is not sent, and a floor read from it would let a `T` below the
+/// engine's window through. The plan is unclear on the floor once the window is edited; chose the engine's value
+/// until the window reaches the engine.
+pub fn t_range(_draft: &Draft) -> (f64, f64) {
+    (SimUniforms::default().escape_window, T_CAP)
+}
+
+/// The note beside `T_horizon` when a typed `T` below the floor `window` is refused.
+pub fn t_reason(window: f64) -> String {
+    format!("min {window}")
+}
+
+/// The regularisation axis of the occupant (integrator_contract Part 2b).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Regularisation {
+    /// Off.
+    None,
+    /// Aarseth–Zare, kept for benchmarks.
+    AarsethZare,
+    /// Heggie: the default.
+    #[default]
+    Heggie,
+    /// logH.
+    LogH,
+}
+
+/// The stepper axis of the occupant (Part 2b); Euler is in the debug selection only, never offered here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stepper {
+    /// The kick–drift–kick leapfrog.
+    Kdk,
+    /// Yoshida-4.
+    Yoshida4,
+    /// Yoshida-6.
+    Yoshida6,
+    /// RK4: the default with Heggie.
+    #[default]
+    Rk4,
+}
+
+/// The regularisation selector: scope, value, label.
+pub const REGULARISATIONS: [(ScopeId, Regularisation, &str); 4] = [
+    ("run_reg_none", Regularisation::None, "none"),
+    (AARSETH, Regularisation::AarsethZare, "Aarseth–Zare"),
+    (HEGGIE, Regularisation::Heggie, "Heggie"),
+    ("run_reg_logh", Regularisation::LogH, "logH"),
+];
+
+/// The stepper selector: scope, value, label.
+pub const STEPPERS: [(ScopeId, Stepper, &str); 4] = [
+    ("run_step_kdk", Stepper::Kdk, "KDK"),
+    ("run_step_yoshida4", Stepper::Yoshida4, "Yoshida-4"),
+    ("run_step_yoshida6", Stepper::Yoshida6, "Yoshida-6"),
+    ("run_step_rk4", Stepper::Rk4, "RK4"),
+];
+
+/// The occupant: regularisation × stepper, Heggie × RK4 by default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Occupant {
+    /// The regularisation.
+    pub regularisation: Regularisation,
+    /// The stepper.
+    pub stepper: Stepper,
+}
+
+/// The escape rules (`kernel::detect::escape_rule`), Fewbody's by default, as the kernel's `DefaultRule` is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EscapeRule {
+    /// Fewbody's termination test.
+    #[default]
+    Fewbody,
+    /// Shape closure and the energy sign.
+    Closure,
+    /// The naive energy baseline.
+    EnergyFloor,
+    /// The naive distance baseline.
+    DistanceFloor,
+    /// Chazy's final-motion classifier.
+    Chazy,
+}
+
+impl EscapeRule {
+    /// The kernel type the rule is, `kernel::detect::escape_rule::<name>`.
+    pub fn kernel_name(self) -> &'static str {
+        match self {
+            EscapeRule::Fewbody => "Fewbody",
+            EscapeRule::Closure => "Closure",
+            EscapeRule::EnergyFloor => "EnergyFloor",
+            EscapeRule::DistanceFloor => "DistanceFloor",
+            EscapeRule::Chazy => "Chazy",
+        }
+    }
+}
+
+/// The escape rule selector: scope, value, label, each the kernel's rule name.
+pub const ESCAPE_RULES: [(ScopeId, EscapeRule, &str); 5] = [
+    ("run_rule_fewbody", EscapeRule::Fewbody, "Fewbody"),
+    ("run_rule_closure", EscapeRule::Closure, "Closure"),
+    ("run_rule_energy", EscapeRule::EnergyFloor, "Energy floor"),
+    (
+        "run_rule_distance",
+        EscapeRule::DistanceFloor,
+        "Distance floor",
+    ),
+    ("run_rule_chazy", EscapeRule::Chazy, "Chazy"),
+];
+
+/// The quality selector: scope, mode, label.
+pub const QUALITY_MODES: [(ScopeId, Mode, &str); 8] = [
+    (QUALITY_AUTO, Mode::Auto, "Auto"),
+    ("run_quality_potato", Mode::Tier(Tier::Potato), "Potato"),
+    ("run_quality_low", Mode::Tier(Tier::Low), "Low"),
+    ("run_quality_medium", Mode::Tier(Tier::Medium), "Medium"),
+    (QUALITY_HIGH, Mode::Tier(Tier::High), "High"),
+    ("run_quality_ultra", Mode::Tier(Tier::Ultra), "Ultra"),
+    ("run_quality_extreme", Mode::Tier(Tier::Extreme), "Extreme"),
+    (QUALITY_CUSTOM, Mode::Custom, "Custom"),
+];
+
+/// One text field: its scope, its contract name and its section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Field {
     /// Its scope.
@@ -70,130 +201,154 @@ pub struct Field {
     pub name: &'static str,
     /// Its section.
     pub section: ScopeId,
-    /// Its default.
-    pub default: Option<&'static str>,
 }
 
-/// The text fields, in the order drawn: `N_max` default 64 (§G5, R-68), the escape window 0.4 (provisional, §G5);
-/// every other default absent.
-pub const FIELDS: [Field; 12] = [
-    Field {
-        id: "run_n_max",
-        name: "N_max",
-        section: INTEGRATION,
-        default: Some("64"),
-    },
-    Field {
-        id: "run_r_sub",
-        name: "r_sub",
-        section: INTEGRATION,
-        default: None,
-    },
-    Field {
-        id: "run_gamma_sub",
-        name: "gamma_sub",
-        section: INTEGRATION,
-        default: None,
-    },
-    Field {
-        id: "run_r_coll",
-        name: "r_coll",
-        section: INTEGRATION,
-        default: None,
-    },
-    Field {
-        id: "run_r_close",
-        name: "r_close",
-        section: INTEGRATION,
-        default: None,
-    },
-    Field {
-        id: "run_eps_e",
-        name: "eps_E",
-        section: INTEGRATION,
-        default: None,
-    },
-    Field {
-        id: "run_eps_l",
-        name: "eps_L",
-        section: INTEGRATION,
-        default: None,
-    },
-    Field {
-        id: "run_tau",
-        name: "tau",
-        section: ESCAPE,
-        default: None,
-    },
-    Field {
-        id: "run_escape_window",
-        name: "escape window",
-        section: ESCAPE,
-        default: Some("0.4"),
-    },
-    Field {
-        id: "run_budget",
-        name: "frame budget (ms)",
-        section: REFINEMENT,
-        default: None,
-    },
-    Field {
-        id: "run_max_depth",
-        name: "max depth (MAX_REL_DEPTH)",
-        section: REFINEMENT,
-        default: None,
-    },
-    Field {
-        id: "run_ensemble",
-        name: "ensemble E",
-        section: REFINEMENT,
-        default: None,
-    },
+const fn field(id: ScopeId, name: &'static str, section: ScopeId) -> Field {
+    Field { id, name, section }
+}
+
+/// The `SimUniforms` fields, in the order drawn, each under Part 3's name.
+pub const FIELDS: [Field; 9] = [
+    field("run_n_max", "N_max", INTEGRATION),
+    field("run_r_sub", "r_sub", INTEGRATION),
+    field("run_gamma_sub", "gamma_sub", INTEGRATION),
+    field("run_r_coll", "r_coll", INTEGRATION),
+    field("run_r_close", "r_close", INTEGRATION),
+    field("run_eps_e", "eps_E", INTEGRATION),
+    field("run_eps_l", "eps_L", INTEGRATION),
+    field("run_tau", "tau", ESCAPE),
+    field("run_escape_window", "escape window", ESCAPE),
 ];
 
-/// The target-utilisation ceiling (telemetry §6.4; R-129), a text field with no default.
-pub const CEILING: Field = Field {
-    id: "run_ceiling",
-    name: "target-utilisation ceiling",
-    section: REFINEMENT,
-    default: None,
-};
+/// The quality knobs: the three drawn directly under Refinement, then the Custom frame's `N`: scope, label, knob.
+pub const QUALITY_FIELDS: [(ScopeId, &str, Knob); 4] = [
+    ("run_budget", "frame budget (ms)", Knob::FrameBudget),
+    ("run_max_depth", "max depth", Knob::MaxRelDepth),
+    ("run_ensemble", "ensemble E", Knob::E),
+    ("run_n", "samples per quad axis N", Knob::N),
+];
 
-/// The escape criterion (R-29), shown read-only.
-pub const CRITERION: &str = "shape closure + energy sign";
+/// The target-utilisation ceiling (telemetry §6.4), a text field with no default.
+pub const CEILING: Field = field("run_ceiling", "target-utilisation ceiling", REFINEMENT);
 
-/// The integrator occupant (integrator_contract Part 2b, as §G5 gives it).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Occupant {
-    /// Heggie with KDK leapfrog: the general default.
-    #[default]
-    Heggie,
-    /// Aarseth–Zare: kept for benchmarks.
-    AarsethZare,
+/// Every name the window gives a contract parameter, in the order drawn.
+pub fn contract_names() -> Vec<&'static str> {
+    let integration = FIELDS.iter().filter(|f| f.section == INTEGRATION);
+    let escape = FIELDS.iter().filter(|f| f.section == ESCAPE);
+    ["T_horizon", "dt_macro"]
+        .into_iter()
+        .chain(integration.chain(escape).map(|f| f.name))
+        .collect()
 }
 
-/// The quality preset selector (gui_state_contract §6, as §G5 gives it; its named tiers are TASK-M6-22's).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Quality {
-    /// Auto.
-    #[default]
-    Auto,
-    /// Custom: the Custom fields apply.
-    Custom,
+/// `v` as a field shows it: below 10⁻³ in exponent form (`1e-6`), which reads back to the same value.
+pub fn number(v: f64) -> String {
+    if v != 0.0 && v.abs() < 1e-3 {
+        format!("{v:e}")
+    } else {
+        v.to_string()
+    }
 }
 
-/// The window's draft: the GUI's own, seeded from the defaults (applied per R-369).
+/// Field `id`'s value in `s`, as its text shows it.
+pub fn value(id: &str, s: &SimUniforms) -> String {
+    match id {
+        "run_n_max" => s.n_max.to_string(),
+        "run_r_sub" => number(s.r_sub),
+        "run_gamma_sub" => number(s.gamma_sub),
+        "run_r_coll" => number(s.r_coll),
+        "run_r_close" => number(s.r_close),
+        "run_eps_e" => number(s.eps_e),
+        "run_eps_l" => number(s.eps_l),
+        "run_tau" => number(s.tau),
+        "run_escape_window" => number(s.escape_window),
+        _ => String::new(),
+    }
+}
+
+/// The note for a typed value that is not a number.
+pub const NOT_A_NUMBER: &str = "not a number";
+
+/// `s` with field `id` set from `text`, or the refusal's few words.
+pub fn set(id: &str, s: &SimUniforms, text: &str) -> Result<SimUniforms, String> {
+    let text = text.trim();
+    let parsed = || {
+        text.parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| NOT_A_NUMBER.to_owned())
+    };
+    let positive = |_: &str| {
+        parsed().and_then(|v| {
+            (v > 0.0)
+                .then_some(v)
+                .ok_or_else(|| "must be > 0".to_owned())
+        })
+    };
+    // The generator's own refusals are long; the window shows a few words.
+    let law = |r_sub: f64, gamma_sub: f64, n_max: u32| {
+        if n_max == 0 {
+            return Err("min 1".to_owned());
+        }
+        if r_sub <= 0.0 || gamma_sub <= 0.0 {
+            return Err("must be > 0".to_owned());
+        }
+        s.with_substep_law(r_sub, gamma_sub, n_max)
+            .map_err(|_| "too large".to_owned())
+    };
+    let mut out = *s;
+    match id {
+        "run_n_max" => {
+            let n = text.parse::<u32>().map_err(|_| "whole number".to_owned())?;
+            out = law(s.r_sub, s.gamma_sub, n)?;
+        }
+        "run_r_sub" => out = law(parsed()?, s.gamma_sub, s.n_max)?,
+        "run_gamma_sub" => out = law(s.r_sub, parsed()?, s.n_max)?,
+        "run_r_coll" => {
+            let v = parsed()?;
+            if v < 0.0 {
+                return Err("min 0".to_owned());
+            }
+            out.r_coll = v;
+        }
+        "run_r_close" => out.r_close = positive("r_close")?,
+        "run_eps_e" => out.eps_e = positive("eps_E")?,
+        "run_eps_l" => out.eps_l = positive("eps_L")?,
+        "run_tau" => out.tau = positive("tau")?,
+        "run_escape_window" => {
+            let v = positive("the escape window")?;
+            if v > T_CAP {
+                return Err(format!("max {T_CAP}"));
+            }
+            out.escape_window = v;
+        }
+        _ => {}
+    }
+    Ok(out)
+}
+
+/// The window's draft: the GUI's own, seeded from the contract's defaults.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draft {
     /// `T_horizon`.
     pub t_horizon: f64,
+    /// `T_horizon`'s typed text.
+    pub t_text: String,
+    /// The last typed `T` refused, with its reason.
+    pub t_refused: Option<String>,
+    /// The other `SimUniforms` values.
+    pub sim: SimUniforms,
     /// The text fields' text, in [`FIELDS`]' order, then the ceiling's.
     pub text: Vec<String>,
-    /// The integrator occupant.
+    /// The field whose last typed value was refused, by its index in [`FIELDS`], with the note shown beside it.
+    pub refused: Option<(usize, String)>,
+    /// The occupant.
     pub occupant: Occupant,
-    /// Compute fast-math: off by default (R-297).
+    /// The escape rule.
+    pub escape_rule: EscapeRule,
+    /// Compute fast-math: off by default.
     pub fast_math: bool,
-    /// The quality preset.
+    /// The quality selector and its settings.
     pub quality: Quality,
     /// The recompute's progress, from 0 to 1, once Recompute is pressed; `None` before, or after Cancel.
     pub progress: Option<f32>,
@@ -201,14 +356,20 @@ pub struct Draft {
 
 impl Default for Draft {
     fn default() -> Self {
+        let sim = SimUniforms::default();
         Self {
-            t_horizon: T_DEFAULT,
+            t_horizon: sim.t_horizon,
+            t_text: sim.t_horizon.to_string(),
+            t_refused: None,
             text: FIELDS
                 .iter()
-                .chain([&CEILING])
-                .map(|f| f.default.unwrap_or_default().to_owned())
+                .map(|f| value(f.id, &sim))
+                .chain([String::new()])
                 .collect(),
+            sim,
+            refused: None,
             occupant: Occupant::default(),
+            escape_rule: EscapeRule::default(),
             fast_math: false,
             quality: Quality::default(),
             progress: None,
@@ -216,10 +377,13 @@ impl Default for Draft {
     }
 }
 
-/// `dt_macro`'s rule (R-138): `max(1e-3, T/65535)`.
+/// `dt_macro`'s rule: `max(1e-3, T/65535)`, as the engine carries it.
 pub fn dt_macro(t_horizon: f64) -> f64 {
-    (t_horizon / 65535.0).max(1e-3)
+    dt_macro_for(t_horizon)
 }
+
+/// How long the mock takes over a recompute, in seconds: the mock integrates nothing, so its progress is a clock.
+pub const MOCK_RECOMPUTE_S: f32 = 2.0;
 
 /// Joins the window's sections and elements to `tree`, in the order drawn.
 pub fn register(tree: &mut ScopeTree) {
@@ -231,45 +395,47 @@ pub fn register(tree: &mut ScopeTree) {
     ] {
         tree.register(Some(WINDOW), Scope::group(id, label));
     }
-    tree.register(
-        Some(INTEGRATION),
+    let mut add = |parent, scope| tree.register(Some(parent), scope);
+    add(
+        INTEGRATION,
         Scope::value(T_HORIZON, "T_horizon", StepKind::Bounded),
     );
+    add(INTEGRATION, Scope::text(T_TEXT, "T_horizon typed"));
     for f in FIELDS.iter().filter(|f| f.section == INTEGRATION) {
-        tree.register(Some(INTEGRATION), Scope::text(f.id, f.name));
+        add(INTEGRATION, Scope::text(f.id, f.name));
     }
-    tree.register(
-        Some(INTEGRATION),
-        Scope::control(HEGGIE, "Heggie · KDK leapfrog"),
-    );
-    tree.register(Some(INTEGRATION), Scope::control(AARSETH, "Aarseth–Zare"));
-    tree.register(
-        Some(INTEGRATION),
-        Scope::control(FAST_MATH, "compute fast-math"),
+    for (id, _, label) in REGULARISATIONS {
+        add(INTEGRATION, Scope::control(id, label));
+    }
+    for (id, _, label) in STEPPERS {
+        add(INTEGRATION, Scope::control(id, label));
+    }
+    add(INTEGRATION, Scope::control(FAST_MATH, "compute fast-math"));
+    for (id, _, label) in ESCAPE_RULES {
+        add(ESCAPE, Scope::control(id, label));
+    }
+    add(
+        ESCAPE,
+        Scope::control(STOP_ON_ESCAPE, "stop at the first label"),
     );
     for f in FIELDS.iter().filter(|f| f.section == ESCAPE) {
-        tree.register(Some(ESCAPE), Scope::text(f.id, f.name));
+        add(ESCAPE, Scope::text(f.id, f.name));
     }
-    tree.register(
-        Some(REFINEMENT),
-        Scope::control(QUALITY_AUTO, "quality: Auto"),
-    );
-    tree.register(
-        Some(REFINEMENT),
-        Scope::control(QUALITY_CUSTOM, "quality: Custom"),
-    );
-    for f in FIELDS
-        .iter()
-        .filter(|f| f.section == REFINEMENT)
-        .chain([&CEILING])
-    {
-        tree.register(Some(REFINEMENT), Scope::text(f.id, f.name));
+    for (id, _, label) in QUALITY_MODES {
+        add(REFINEMENT, Scope::control(id, label));
     }
-    tree.register(Some(ACTIONS), Scope::control(RECOMPUTE, "Recompute"));
-    tree.register(Some(ACTIONS), Scope::control(CANCEL, "Cancel"));
+    for (id, label, _) in &QUALITY_FIELDS[..3] {
+        add(REFINEMENT, Scope::text(id, label));
+    }
+    add(REFINEMENT, Scope::text(CEILING.id, CEILING.name));
+    let (n_id, n_label, _) = QUALITY_FIELDS[3];
+    add(REFINEMENT, Scope::text(n_id, n_label));
+    add(REFINEMENT, Scope::control(FTLE, "FTLE"));
+    add(ACTIONS, Scope::control(RECOMPUTE, "Recompute"));
+    add(ACTIONS, Scope::control(CANCEL, "Cancel"));
 }
 
-/// The edit Recompute sends: `T_horizon` as `SimField::Horizon`, undoable; `None` while the draft's `T` is the
+/// The edit that sends the draft's `T_horizon` as `SimField::Horizon`, undoable; `None` while the draft's `T` is the
 /// snapshot's `horizon`, so a Recompute that changes nothing adds nothing to undo.
 pub fn horizon_edit(draft: &Draft, horizon: &Horizon) -> Option<SetField> {
     (draft.t_horizon != horizon.t).then_some(SetField {
@@ -282,29 +448,84 @@ impl Draft {
     /// Seeds the draft's `T_horizon` from the snapshot's `horizon`, when the window opens.
     pub fn seed(&mut self, horizon: &Horizon) {
         self.t_horizon = horizon.t;
+        self.t_text = horizon.t.to_string();
+        self.t_refused = None;
+    }
+
+    /// A typed `T_horizon`: taken in the range, clamped to [`T_CAP`] above it, refused with [`t_reason`] below the
+    /// floor, `T` unchanged then and the typed text kept beside the reason. Whether `T` changed.
+    pub fn type_t(&mut self, text: &str) -> bool {
+        let (lo, hi) = t_range(self);
+        let before = self.t_horizon;
+        self.t_text = text.to_owned();
+        match text.trim().parse::<f64>() {
+            Ok(t) if t.is_nan() => self.t_refused = Some(NOT_A_NUMBER.to_owned()),
+            Ok(t) if t < lo => self.t_refused = Some(t_reason(lo)),
+            Ok(t) => {
+                self.t_horizon = t.min(hi);
+                self.t_refused = None;
+                self.t_text = self.t_horizon.to_string();
+            }
+            Err(_) => self.t_refused = Some(NOT_A_NUMBER.to_owned()),
+        }
+        self.t_horizon != before
+    }
+
+    /// A typed value for field `id`: taken if valid, else refused with its reason, the value kept.
+    pub fn type_field(&mut self, id: &str, text: &str) {
+        let Some(i) = FIELDS.iter().position(|f| f.id == id) else {
+            return;
+        };
+        self.text[i] = text.to_owned();
+        match set(id, &self.sim, text) {
+            Ok(sim) => {
+                self.sim = sim;
+                self.refused = None;
+            }
+            Err(reason) => self.refused = Some((i, reason)),
+        }
+    }
+
+    /// Advances the mock's recompute by `dt` seconds; Cancel's `None` stays `None`.
+    pub fn tick(&mut self, dt: f32) {
+        if let Some(p) = &mut self.progress {
+            *p = (*p + dt / MOCK_RECOMPUTE_S).min(1.0);
+        }
+    }
+
+    /// Whether a recompute is under way.
+    pub fn running(&self) -> bool {
+        matches!(self.progress, Some(p) if p < 1.0)
     }
 }
 
 /// Enter on control `id`, as its click, against the snapshot's `horizon`; Recompute's edit is pushed to `edits`.
 pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<SetField>) {
-    match id {
-        HEGGIE => draft.occupant = Occupant::Heggie,
-        AARSETH => draft.occupant = Occupant::AarsethZare,
-        FAST_MATH => draft.fast_math = !draft.fast_math,
-        QUALITY_AUTO => draft.quality = Quality::Auto,
-        QUALITY_CUSTOM => draft.quality = Quality::Custom,
-        // The horizon goes to the contract; the mock integrates nothing, so the recompute is done at once (applied
-        // per R-369).
-        RECOMPUTE => {
-            edits.extend(horizon_edit(draft, horizon));
-            draft.progress = Some(1.0);
+    if let Some((_, r, _)) = REGULARISATIONS.iter().find(|(i, _, _)| *i == id) {
+        draft.occupant.regularisation = *r;
+    } else if let Some((_, s, _)) = STEPPERS.iter().find(|(i, _, _)| *i == id) {
+        draft.occupant.stepper = *s;
+    } else if let Some((_, r, _)) = ESCAPE_RULES.iter().find(|(i, _, _)| *i == id) {
+        draft.escape_rule = *r;
+    } else if let Some((_, m, _)) = QUALITY_MODES.iter().find(|(i, _, _)| *i == id) {
+        draft.quality.select(*m);
+    } else {
+        match id {
+            FAST_MATH => draft.fast_math = !draft.fast_math,
+            STOP_ON_ESCAPE => draft.sim.stop_on_escape = !draft.sim.stop_on_escape,
+            FTLE => draft.quality.toggle_ftle(),
+            RECOMPUTE => {
+                edits.extend(horizon_edit(draft, horizon));
+                draft.progress = Some(0.0);
+            }
+            CANCEL => draft.progress = None,
+            _ => {}
         }
-        CANCEL => draft.progress = None,
-        _ => {}
     }
 }
 
-/// The arrows on `T_horizon`, in interaction mode: `Bounded` steps of its range, kept in it.
+/// The arrows on `T_horizon`, in interaction mode: `Bounded` steps of its range. A step that would take `T` below the
+/// floor sets it to the floor if `T` is above it, and otherwise leaves `T`; ↓ never raises `T`, ↑ stops at the cap.
 pub fn adjust(adjust: &Adjust, draft: &mut Draft) {
     if adjust.scope != T_HORIZON {
         return;
@@ -312,29 +533,132 @@ pub fn adjust(adjust: &Adjust, draft: &mut Draft) {
     let Base::OfRange(fraction) = adjust.delta() else {
         return;
     };
-    let (lo, hi) = T_RANGE;
-    draft.t_horizon = (draft.t_horizon + fraction * (hi - lo)).clamp(lo, hi);
+    let (lo, hi) = t_range(draft);
+    let t = draft.t_horizon;
+    let next = t + fraction * (hi - lo);
+    draft.t_horizon = if fraction < 0.0 {
+        if next >= lo {
+            next
+        } else if t > lo {
+            lo
+        } else {
+            t
+        }
+    } else if t >= hi {
+        t
+    } else {
+        next.min(hi)
+    };
+    draft.t_text = draft.t_horizon.to_string();
 }
 
-/// One text field's row.
-fn text_row(ui: &mut Ui, keys: &mut Keys<'_>, field: &Field, text: &mut String) {
+/// A short hover tip for a field whose name is cryptic, a few words.
+pub fn tip(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "T_horizon" => "end time",
+        "dt_macro" => "base step, from T",
+        "N_max" => "max substeps per step",
+        "r_sub" => "substep length scale",
+        "gamma_sub" => "substep exponent",
+        "r_coll" => "collision radius; 0 = off",
+        "r_close" => "close-encounter radius",
+        "eps_E" => "energy drift floor",
+        "eps_L" => "angular momentum drift floor",
+        "tau" => "escape threshold",
+        "escape window" => "time the escape test spans",
+        _ => return None,
+    })
+}
+
+/// A row's label, with its hover tip where it has one.
+fn label(ui: &mut Ui, name: &str) {
+    let response = ui.add_sized(
+        [FORM_LABEL_W, ui.spacing().interact_size.y],
+        eframe::egui::Label::new(name),
+    );
+    if let Some(t) = tip(name) {
+        response.on_hover_text(t);
+    }
+}
+
+/// A refused entry's note, beside its field.
+fn refused(ui: &mut Ui, note: &str) {
+    ui.label(
+        RichText::new(note)
+            .color(ui.visuals().warn_fg_color)
+            .small(),
+    );
+}
+
+/// One `SimUniforms` field's row.
+fn field_row(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft, i: usize) {
+    let field = &FIELDS[i];
     ui.horizontal(|ui| {
-        form_label(ui, field.name);
-        let edit = ui.add(
-            TextEdit::singleline(text)
-                .hint_text(crate::explore::top_bar::ABSENT)
-                .desired_width(80.0),
-        );
+        label(ui, field.name);
+        let mut text = draft.text[i].clone();
+        let edit = ui.add(TextEdit::singleline(&mut text).desired_width(80.0));
+        if edit.changed() {
+            draft.type_field(field.id, &text);
+        }
         keys.place(field.id, &edit);
+        if let Some((_, note)) = draft.refused.as_ref().filter(|(at, _)| *at == i) {
+            refused(ui, note);
+        }
     });
 }
 
-/// The heading of the Custom quality fields' frame (§G5, R-129).
-pub const CUSTOM_HEADING: &str = "quality: Custom";
-/// The Custom quality fields' frame, empty here: the fields are gui_state_contract §6's struct, TASK-M6-22's.
-pub const CUSTOM_FIELDS: &str = "the Custom quality fields — (gui_state_contract §6)";
+/// A selector row of selectable buttons; the clicked one is returned.
+fn selector<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    keys: &mut Keys<'_>,
+    name: &str,
+    options: &[(ScopeId, T, &str)],
+    current: T,
+) -> Option<T> {
+    let mut picked = None;
+    ui.horizontal_wrapped(|ui| {
+        label(ui, name);
+        for &(id, this, text) in options {
+            let button = ui.add(Button::selectable(current == this, text));
+            if button.clicked() {
+                picked = Some(this);
+            }
+            keys.place(id, &button);
+        }
+    });
+    picked
+}
 
-/// Draws the window's content, against the snapshot's `horizon`; Recompute's edit is pushed to `edits`.
+/// One quality knob's row: greyed under Auto or a tier, and a change switches to Custom from the shown values.
+fn knob_row(ui: &mut Ui, keys: &mut Keys<'_>, q: &mut Quality, k: usize) {
+    let (id, name, knob) = QUALITY_FIELDS[k];
+    let i = Knob::ALL.iter().position(|x| *x == knob).expect("a knob");
+    ui.horizontal(|ui| {
+        label(ui, name);
+        let mut text = q.text[i].clone();
+        let mut edit = TextEdit::singleline(&mut text).desired_width(80.0);
+        if q.greyed() {
+            edit = edit.text_color(ui.visuals().weak_text_color());
+        }
+        let response = ui.add(edit);
+        if response.changed() {
+            q.touch(knob, &text);
+        }
+        keys.place(id, &response);
+        if let Some((_, note)) = q.refused.as_ref().filter(|(at, _)| *at == knob) {
+            refused(ui, note);
+        }
+    });
+}
+
+/// `v` in at most six decimals, trailing zeros dropped: `0.001`, `0.002`.
+pub fn short(v: f64) -> String {
+    let s = format!("{v:.6}");
+    s.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// Draws the window's content, against the snapshot's `horizon`; Recompute's edit is pushed to `edits`. Labels and
+/// values only; a few words appear beside a field only when its entry is refused.
 pub fn show(
     ui: &mut Ui,
     keys: &mut Keys<'_>,
@@ -342,98 +666,29 @@ pub fn show(
     horizon: &Horizon,
     edits: &mut Vec<SetField>,
 ) {
-    note(ui, SUBTITLE);
-    ui.add_space(6.0);
-    let index = |id: ScopeId| {
-        FIELDS
-            .iter()
-            .chain([&CEILING])
-            .position(|f| f.id == id)
-            .expect("a field of the window")
-    };
+    let dt = ui.input(|i| i.stable_dt).min(0.25);
+    draft.tick(dt);
+    if draft.running() {
+        ui.ctx().request_repaint();
+    }
     section(ui, keys, INTEGRATION, "Integration", |ui, keys| {
-        ui.horizontal(|ui| {
-            form_label(ui, "T_horizon");
-            let (lo, hi) = T_RANGE;
-            let slider = ui.add(Slider::new(&mut draft.t_horizon, lo..=hi).text("t"));
-            keys.place(T_HORIZON, &slider);
-            // The slider's drag is live: each frame it moves `T`, the horizon is sent, the drag one history entry under
-            // the pointer's hold's key, so the run re-integrates as it is dragged (R-458 F2).
-            if slider.changed() {
-                edits.extend(horizon_edit(draft, horizon));
-            }
-        });
-        ui.horizontal(|ui| {
-            form_label(ui, "dt_macro");
-            ui.label(
-                RichText::new(format!(
-                    "max(1e-3, T/65535) = {:.4}",
-                    dt_macro(draft.t_horizon)
-                ))
-                .monospace()
-                .weak(),
-            );
-        });
-        for f in FIELDS.iter().filter(|f| f.section == INTEGRATION) {
-            text_row(ui, keys, f, &mut draft.text[index(f.id)]);
-        }
-        ui.horizontal_wrapped(|ui| {
-            form_label(ui, "integrator");
-            for (id, this, name) in [
-                (HEGGIE, Occupant::Heggie, "Heggie · KDK leapfrog"),
-                (AARSETH, Occupant::AarsethZare, "Aarseth–Zare"),
-            ] {
-                let button = ui.add(Button::selectable(draft.occupant == this, name));
-                if button.clicked() {
-                    draft.occupant = this;
-                }
-                keys.place(id, &button);
-            }
-        });
-        note(ui, "Aarseth–Zare kept for benchmarks");
-        let fast = ui.add(Checkbox::new(&mut draft.fast_math, "compute fast-math"));
-        keys.place(FAST_MATH, &fast);
-        note(
-            ui,
-            "off by default; on, parity is measured, not exact; it re-integrates",
-        );
+        integration(ui, keys, draft, horizon, edits)
     });
     section(ui, keys, ESCAPE, "Escape", |ui, keys| {
-        ui.horizontal(|ui| {
-            form_label(ui, "criterion");
-            ui.label(CRITERION);
-        });
-        for f in FIELDS.iter().filter(|f| f.section == ESCAPE) {
-            text_row(ui, keys, f, &mut draft.text[index(f.id)]);
+        if let Some(r) = selector(ui, keys, "rule", &ESCAPE_RULES, draft.escape_rule) {
+            draft.escape_rule = r;
         }
-        note(ui, "escape window provisional");
+        let stop = ui.add(Checkbox::new(
+            &mut draft.sim.stop_on_escape,
+            "stop at the first label",
+        ));
+        keys.place(STOP_ON_ESCAPE, &stop);
+        for i in (0..FIELDS.len()).filter(|&i| FIELDS[i].section == ESCAPE) {
+            field_row(ui, keys, draft, i);
+        }
     });
     section(ui, keys, REFINEMENT, "Refinement", |ui, keys| {
-        ui.horizontal(|ui| {
-            form_label(ui, "quality");
-            for (id, this, name) in [
-                (QUALITY_AUTO, Quality::Auto, "Auto"),
-                (QUALITY_CUSTOM, Quality::Custom, "Custom"),
-            ] {
-                let button = ui.add(Button::selectable(draft.quality == this, name));
-                if button.clicked() {
-                    draft.quality = this;
-                }
-                keys.place(id, &button);
-            }
-        });
-        // §G5's Refinement items, directly under Refinement; the Custom quality fields head a frame of their own.
-        for f in FIELDS
-            .iter()
-            .filter(|f| f.section == REFINEMENT)
-            .chain([&CEILING])
-        {
-            text_row(ui, keys, f, &mut draft.text[index(f.id)]);
-        }
-        ui.group(|ui| {
-            ui.label(RichText::new(CUSTOM_HEADING).weak());
-            note(ui, CUSTOM_FIELDS);
-        });
+        refinement(ui, keys, draft)
     });
     section(ui, keys, ACTIONS, "Recompute", |ui, keys| {
         ui.horizontal(|ui| {
@@ -451,4 +706,101 @@ pub fn show(
         let progress = draft.progress.unwrap_or(0.0);
         ui.add(ProgressBar::new(progress).show_percentage());
     });
+}
+
+fn integration(
+    ui: &mut Ui,
+    keys: &mut Keys<'_>,
+    draft: &mut Draft,
+    horizon: &Horizon,
+    edits: &mut Vec<SetField>,
+) {
+    let (lo, hi) = t_range(draft);
+    ui.horizontal(|ui| {
+        label(ui, "T_horizon");
+        // `Edits`: the slider never moves a `T` it did not drag. Its own value box is off: egui's box clamps a typed
+        // value below the floor, which is to be refused instead.
+        let slider = ui.add(
+            Slider::new(&mut draft.t_horizon, lo..=hi)
+                .clamping(SliderClamping::Edits)
+                .show_value(false),
+        );
+        keys.place(T_HORIZON, &slider);
+        // Live while dragged: each frame it moves `T` the horizon is sent, the drag one history entry.
+        if slider.changed() {
+            draft.t_text = draft.t_horizon.to_string();
+            draft.t_refused = None;
+            edits.extend(horizon_edit(draft, horizon));
+        }
+        let mut text = draft.t_text.clone();
+        let typed = ui.add(TextEdit::singleline(&mut text).desired_width(56.0));
+        if typed.changed() {
+            draft.t_text = text;
+        }
+        if typed.lost_focus() {
+            let t = draft.t_text.clone();
+            if draft.type_t(&t) {
+                edits.extend(horizon_edit(draft, horizon));
+            }
+        }
+        keys.place(T_TEXT, &typed);
+        if let Some(note) = &draft.t_refused {
+            refused(ui, note);
+        }
+    });
+    ui.horizontal(|ui| {
+        label(ui, "dt_macro");
+        ui.label(RichText::new(short(dt_macro(draft.t_horizon))).monospace());
+    });
+    for i in (0..FIELDS.len()).filter(|&i| FIELDS[i].section == INTEGRATION) {
+        field_row(ui, keys, draft, i);
+    }
+    let o = draft.occupant;
+    if let Some(r) = selector(
+        ui,
+        keys,
+        "regularisation",
+        &REGULARISATIONS,
+        o.regularisation,
+    ) {
+        draft.occupant.regularisation = r;
+    }
+    if let Some(s) = selector(ui, keys, "stepper", &STEPPERS, o.stepper) {
+        draft.occupant.stepper = s;
+    }
+    let fast = ui.add(Checkbox::new(&mut draft.fast_math, "compute fast-math"));
+    keys.place(FAST_MATH, &fast);
+}
+
+fn refinement(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft) {
+    let q = &mut draft.quality;
+    if let Some(m) = selector(ui, keys, "quality", &QUALITY_MODES, q.mode) {
+        q.select(m);
+    }
+    for k in 0..3 {
+        knob_row(ui, keys, q, k);
+    }
+    let ceiling = &mut draft.text[FIELDS.len()];
+    ui.horizontal(|ui| {
+        label(ui, CEILING.name);
+        let edit = ui.add(
+            TextEdit::singleline(ceiling)
+                .hint_text(crate::explore::top_bar::ABSENT)
+                .desired_width(80.0),
+        );
+        keys.place(CEILING.id, &edit);
+    });
+    let q = &mut draft.quality;
+    knob_row(ui, keys, q, 3);
+    let mut ftle = q.shown().ftle;
+    let name = if q.greyed() {
+        RichText::new("FTLE").weak()
+    } else {
+        RichText::new("FTLE")
+    };
+    let check = ui.add(Checkbox::new(&mut ftle, name));
+    if check.changed() {
+        q.toggle_ftle();
+    }
+    keys.place(FTLE, &check);
 }

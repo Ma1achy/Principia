@@ -218,7 +218,7 @@ fn mock_keyboard_windows_arrows_adjust_a_window_value_by_its_base_step() {
     let (mut app, mut h) = fresh();
     open_by_keys(&mut h, &mut app, crate::windows::entry(Window::Run));
     assert_eq!(focus(&app), ["win_run", run::INTEGRATION, run::T_HORIZON]);
-    let (lo, hi) = run::T_RANGE;
+    let (lo, hi) = run::t_range(&app.windows.run);
     let step = 0.01 * (hi - lo);
     // Navigating, ↑ moves nothing.
     press(&mut h, &mut app, Key::ArrowUp, NONE);
