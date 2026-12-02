@@ -693,12 +693,15 @@ impl<S: EngineSide> App<S> {
             return;
         }
         let mut actions = Actions::default();
-        let mut out = explore::manifold_view::Out::default();
+        let mut out = explore::manifold_view::Out {
+            tilting: self.manifold.charts.tilting(&self.snapshot.sim).cloned(),
+            ..Default::default()
+        };
         let mut edits = Vec::new();
         explore::manifold_view::join(self.keyboard.tree_mut(Mode::Explore));
         explore::manifold_view::join_targets(
             self.keyboard.tree_mut(Mode::Explore),
-            &explore::manifold_view::View::read(&self.snapshot.sim),
+            &self.manifold.charts.choices(&self.snapshot.sim),
         );
         explore::manifold_view::saved::join(
             self.keyboard.tree_mut(Mode::Explore),
@@ -820,7 +823,7 @@ impl<S: EngineSide> App<S> {
                 f3_fill: self.view.f3_fill,
                 home_dimmed: (!explore::manifold_view::reset::home_enabled(at))
                     .then(|| explore::manifold_view::reset::dimmed_because(at)),
-                refused: self.manifold.charts.status(&self.snapshot.sim),
+                refused: None,
             },
             &mut self.keyboard,
             &mut actions,

@@ -63,9 +63,9 @@ use crate::dispatch::{self, Class};
 use crate::explore::lock::GOLD;
 use crate::explore::manifold_view::tilt::{tilt_range, Angles};
 use crate::explore::manifold_view::{
-    add, axis, chart_coords, close_under_console, norm, normal_edit, plane_edit, plane_s, point,
-    target_choices, target_edit, turned_about, z0_edit, Out, Scratch, Target, Touch, View, AXES,
-    Z0_HALF_RANGE,
+    add, axis, chart_coords, close_under_console, frame_edit, norm, normal_edit, plane_edit,
+    plane_s, point, saved_tilt, target_choices, target_edit, turned_about, z0_edit, Out, Scratch,
+    Target, Touch, View, AXES, Z0_HALF_RANGE,
 };
 use crate::explore::{
     COMPASS, COMPASS_BADGE, COMPASS_D, COMPASS_D_ENTRIES, COMPASS_H, COMPASS_H_ENTRIES,
@@ -793,27 +793,52 @@ pub fn pick(id: &str, sim: &SimConfig, scratch: &mut Scratch, out: &mut Out) -> 
         scratch.compass.mode,
         scratch.compass.active(),
     );
-    send_pick(pick_edit(sim, edge, to, shows), edge, sim, scratch, out);
+    if let Some(edit) = pick_on(sim, scratch, edge, to, shows) {
+        out.edit(edit, None, scratch);
+    }
     true
 }
 
-/// Sends the pick `edit` on `edge`, but for a third axis's that tilts, on a chart saved at a tilt: refused.
-fn send_pick(
-    edit: Option<SetField>,
-    edge: Edge,
+/// [`pick_edit`] on the active chart: on a chart saved at a tilt the third axis's target is one of the targets that chart
+/// offers, tilted in its frame, and its slice normal moves the frame's alone.
+fn pick_on(
     sim: &SimConfig,
-    scratch: &mut Scratch,
-    out: &mut Out,
-) {
-    let Some(edit) = edit else { return };
-    let tilts = matches!(
-        edit.edit,
-        Edit::Sim(SimField::SliceFrame { basis: Some(_), .. })
-    );
-    if edge == Edge::D && tilts && scratch.charts.refuse(sim) {
-        return;
+    scratch: &Scratch,
+    edge: Edge,
+    to: usize,
+    shows: Shows,
+) -> Option<SetField> {
+    let Some(chart) = scratch.charts.tilting(sim).filter(|_| edge == Edge::D) else {
+        return pick_edit(sim, edge, to, shows);
+    };
+    match shows {
+        Shows::X => saved_tilt::pick(chart, sim, Target::X, to),
+        Shows::Y => saved_tilt::pick(chart, sim, Target::Y, to),
+        Shows::Normal => {
+            let frame = sim.slice.frame;
+            let index = u32::try_from(to).ok()?;
+            let offered = choices(&View::read(sim), edge).contains(&to);
+            (offered && index != frame.normal).then(|| {
+                let moved = SliceFrame {
+                    normal: index,
+                    ..frame
+                };
+                frame_edit(moved, None)
+            })
+        }
     }
-    out.edit(edit, None, scratch);
+}
+
+/// The tilt edit turning `τ₁` by `d1` and `τ₂` by `d2` degrees on the active chart: [`tilt`], or on a chart saved at a
+/// tilt its own in the frame of its pair.
+fn turned(sim: &SimConfig, scratch: &Scratch, d1: f64, d2: f64) -> Option<SetField> {
+    match scratch.charts.tilting(sim) {
+        Some(chart) => {
+            let now = saved_tilt::angles(sim);
+            saved_tilt::turn(chart, sim, now.tau1 + d1, now.tau2 + d2)
+        }
+        None => Some(tilt(&sim.plane, &sim.slice.frame, d1, d2)),
+    }
 }
 
 /// An axis name on the edge `edge`, centred on it and pushed [`LABEL_OUT`] outward from the cube's centre.
@@ -1662,7 +1687,6 @@ pub fn adjust(adjust: &Adjust, sim: &SimConfig, scratch: &mut Scratch, out: &mut
         }
     }
     match scratch.compass.mode {
-        Touch::Tilt if scratch.charts.refuse(sim) => {}
         Touch::Tilt => {
             let Base::Degrees(degrees) = StepKind::Tilt.base().times(adjust.times) else {
                 unreachable!("the compass's tilt step is in degrees")
@@ -1671,7 +1695,9 @@ pub fn adjust(adjust: &Adjust, sim: &SimConfig, scratch: &mut Scratch, out: &mut
                 Direction::Left | Direction::Right => (degrees, 0.0),
                 Direction::Up | Direction::Down => (0.0, degrees),
             };
-            out.edit(tilt(plane, frame, d1, d2), Some(Touch::Tilt), scratch);
+            if let Some(edit) = turned(sim, scratch, d1, d2) {
+                out.edit(edit, Some(Touch::Tilt), scratch);
+            }
         }
         Touch::Slice => {
             let Base::OfRange(fraction) = StepKind::SliceNormal.base().times(adjust.times) else {
@@ -1879,7 +1905,14 @@ pub fn take(ui: &Ui, rect: Rect, sim: &SimConfig, scratch: &mut Scratch, out: &m
             .on_hover_text(cube_tip(scratch.compass.mode));
         if response.drag_started() {
             let now = out.now(sim);
-            let drag = Drag::start(scratch.compass.mode, &now.plane, &now.slice.frame);
+            let mut drag = Drag::start(scratch.compass.mode, &now.plane, &now.slice.frame);
+            if scratch.charts.tilting(&now).is_some() {
+                // A chart saved at a tilt: the drag starts from its own angles, the frame's.
+                let own = saved_tilt::angles(&now);
+                drag.from = (own.tau1, own.tau2);
+                drag.tau = drag.from;
+                drag.range = tilt_range(now.slice.frame.tilt_map);
+            }
             scratch.compass.drag = Some(drag.pinned(&now.plane, &now.lock));
         }
         // The frame's one edit, the pointer's moves this frame summed: sent when they move the drag's targets (R-458
@@ -1893,7 +1926,7 @@ pub fn take(ui: &Ui, rect: Rect, sim: &SimConfig, scratch: &mut Scratch, out: &m
         if let Some(mut drag) = scratch.compass.drag {
             let was = drag;
             let moves = response.drag_delta() != Vec2::ZERO;
-            if !(drag.mode == Touch::Tilt && moves && scratch.charts.refuse(&out.now(sim))) {
+            if moves {
                 drag.moved(response.drag_delta(), square);
             }
             scratch.compass.drag = Some(drag);
@@ -1901,12 +1934,12 @@ pub fn take(ui: &Ui, rect: Rect, sim: &SimConfig, scratch: &mut Scratch, out: &m
                 let now = out.now(sim);
                 let (plane, frame) = (&now.plane, &now.slice.frame);
                 let edit = match drag.mode {
-                    Touch::Tilt => Some(tilt(
-                        plane,
-                        frame,
+                    Touch::Tilt => turned(
+                        &now,
+                        scratch,
                         drag.tau.0 - was.tau.0,
                         drag.tau.1 - was.tau.1,
-                    )),
+                    ),
                     Touch::Slice => slice(plane, frame, drag.amount - was.amount),
                 };
                 if let Some(edit) = edit {
@@ -2204,8 +2237,9 @@ fn axis_buttons(
         });
         close_under_console(&button, scratch.console_top);
         if picked != shown {
-            let edit = pick_edit(sim, edge, picked, drawing.third);
-            send_pick(edit, edge, sim, scratch, out);
+            if let Some(edit) = pick_on(sim, scratch, edge, picked, drawing.third) {
+                out.edit(edit, None, scratch);
+            }
         }
     }
 }

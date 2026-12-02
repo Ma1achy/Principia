@@ -3,8 +3,8 @@
 //! provenance, the delete, and the settings that keep the list.
 //!
 //! **The criteria**, written before the first run:
-//! - **One entry.** A click saves one chart, "Saved 1", active; the undo depth one greater; the state, its frame and
-//!   `(z₀, q₁, q₂)` bit for bit, under both maps at any `γ` and targets, and the mock's integrated quads as they were; one Ctrl+Z gives the previous chart, the depth as before, the entry kept.
+//! - **One entry.** A click saves one chart, "Saved 1", active; the undo depth one greater; the state, its frame (but
+//!   its angles, which are 0: the chart's own tilt starts at none) and `(z₀, q₁, q₂)` bit for bit, under both maps at any `γ` and targets, and the mock's integrated quads as they were; one Ctrl+Z gives the previous chart, the depth as before, the entry kept.
 //! - **The active chart follows the history.** Undo then redo: active. Undo then a pan, which ends at the same depths:
 //!   not. A zoom and a slice: still active. A steer to another plane: not; its undo: active again. A preset picked on
 //!   the same plane: not.
@@ -206,8 +206,26 @@ fn save_view_as_chart_leaves_every_view_as_it_is() {
                 let then = app.snapshot().sim.clone();
                 let read = View::read(&then);
                 save(&mut h, &mut app);
-                unchanged(&app.snapshot().sim, &then);
-                assert_eq!(View::read(&app.snapshot().sim), read);
+                // The chart's own tilt starts at none, so the frame's angles, the parent's, are 0; the rest is as it was.
+                let mut owned = then.clone();
+                owned.slice.frame.tau1 = 0.0;
+                owned.slice.frame.tau2 = 0.0;
+                unchanged(&app.snapshot().sim, &owned);
+                assert_eq!(bits(&app.snapshot().sim.plane), bits(&then.plane));
+                // Read back from the basis rather than the stored angles: equal to rounding.
+                let now = View::read(&app.snapshot().sim);
+                assert_eq!(
+                    (now.a, now.b, now.x, now.y, now.map),
+                    (read.a, read.b, read.x, read.y, read.map)
+                );
+                for (a, b) in [
+                    (now.scale, read.scale),
+                    (now.tau1, read.tau1),
+                    (now.tau2, read.tau2),
+                    (now.gamma, read.gamma),
+                ] {
+                    assert!((a - b).abs() <= 1e-12, "{now:?} {read:?}");
+                }
             }
             let then = app.snapshot().sim.clone();
             let mut frame = then.slice.frame;
