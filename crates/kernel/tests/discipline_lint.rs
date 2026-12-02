@@ -64,6 +64,9 @@ const STAGE: [&str; 5] = ["decode/", "stage/", "canon.rs", "word/", "shape.rs"];
 /// The integrator entry's module, below `src/`: the survey's.
 const INTEGRATOR_ENTRY: &str = "stage/survey.rs";
 
+/// The integrator entry's baked variants: held to the same scope as [`INTEGRATOR_ENTRY`].
+const INTEGRATOR_VARIANTS: &str = "stage/survey_variants.rs";
+
 /// The chart's, the decode's and the links' modules, as paths from the crate root.
 const DECODE_SIDE: [&str; 6] = [
     "crate::chart",
@@ -1350,7 +1353,7 @@ fn integrator_scope(files: &[(String, String)]) -> BTreeMap<String, Option<Strin
     let mut scope: BTreeMap<String, Option<String>> = files
         .iter()
         .map(|(rel, _)| rel.clone())
-        .filter(|rel| rel == INTEGRATOR_ENTRY || in_layers(rel))
+        .filter(|rel| rel == INTEGRATOR_ENTRY || rel == INTEGRATOR_VARIANTS || in_layers(rel))
         .filter(|rel| !host.contains(rel))
         .map(|rel| (rel, None))
         .collect();

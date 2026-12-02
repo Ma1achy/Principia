@@ -38,6 +38,7 @@ use spirv_std::spirv;
 
 use crate::decode::Ic;
 use crate::detect::collision::CollisionRadius;
+use crate::driver::advance::Advance;
 use crate::driver::cadence::WrapperCadence;
 use crate::driver::substep::NsubThresholds;
 use crate::driver::terminal::finished;
@@ -300,7 +301,18 @@ pub fn march(
     u: &SurveyUniforms,
     thresholds: &NsubThresholds,
 ) -> SimStateBase {
-    integrate_detecting_to::<SurveyOccupant, f32>(
+    march_ordinary::<SurveyOccupant>(ic, k_stop, u, thresholds)
+}
+
+/// [`march`] by the occupant `A`: the baked variants' march ([`super::survey_variants`]).
+#[inline]
+pub fn march_ordinary<A: Advance>(
+    ic: &Ic<f32>,
+    k_stop: u32,
+    u: &SurveyUniforms,
+    thresholds: &NsubThresholds,
+) -> SimStateBase {
+    integrate_detecting_to::<A, f32>(
         ic,
         &u.loop_values(thresholds),
         u.radius(),

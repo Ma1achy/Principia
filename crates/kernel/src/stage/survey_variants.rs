@@ -1,0 +1,220 @@
+//! The survey's baked variants: the integrator occupant and the FTLE shadow, one `#[spirv]` entry per pair. The
+//! entry [`super::survey`] is the default occupant (Heggie × RK4) with no shadow; the others are the fixed-step
+//! steppers, each with the shadow off and on.
+//!
+//! **Baked, never branched.** The occupant is a type parameter of [`variant_lane`] and [`ftle_lane`] and the shadow is
+//! the choice of function, so no uniform holds an occupant or an FTLE flag: [`SurveyUniforms`] is the shared
+//! per-dispatch uniform and [`FtleUniforms`] exists only in the entries that march a shadow.
+//!
+//! **The shadow's own buffer.** An FTLE entry binds one more storage buffer, `shadows`, [`SHADOW_WORDS`] words a slot,
+//! and leaves the `SimState` slot in the base layout, so the resolve pass and the gate read it unchanged and an FTLE-off
+//! entry names no shadow state at all. The shadow's sum `S` is the slot's `S` word.
+//!
+//! **Not baked: the default occupant with the shadow.** Heggie's joint march is not built (`driver::producer`), so its
+//! shadow would be the failed one and `ftle` would read invalid; the pair has no entry.
+//!
+//! **The march stops at `min(k_stop, horizon)`** by shortening the loop values' horizon, which labels a sample stopped
+//! short `bounded` where the plain survey labels it `running`. The plan is unclear here: the shadow's march has no
+//! stop-index entry and the wrapper is another task's; chose the shortened horizon, because every flat-grid record
+//! carries `k_stop` at the horizon and the two coincide.
+//!
+//! No workgroup memory, no storage slice in a struct: the same shape as [`super::survey`].
+
+use spirv_std::glam::{UVec3, UVec4};
+use spirv_std::spirv;
+
+use super::survey::{
+    march_ordinary, read_record, record_words, slot_finished, state_words, store_state,
+    SurveyUniforms,
+};
+use crate::decode::Ic;
+use crate::driver::advance::Advance;
+use crate::driver::benettin::{integrate_ftle, BenettinParams};
+use crate::driver::substep::NsubThresholds;
+use crate::occupant::kdk::Kdk;
+use crate::occupant::rk4::Rk4;
+use crate::occupant::yoshida4::Yoshida4;
+use crate::occupant::yoshida6::Yoshida6;
+use crate::payload::{SimStateBase, SimStateFTLE};
+
+/// The words of one shadow slot: `r_sh` (6), `p_sh` (6) and the sum `S` (1), padded to 16 so a slot is four
+/// 16-byte rows.
+pub const SHADOW_WORDS: usize = 16;
+
+/// The Benettin values of an FTLE entry: `x`: `‖δ₀‖`'s f32 bits; `y`: `n_renorm`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
+pub struct FtleUniforms {
+    /// The values.
+    pub shadow: UVec4,
+}
+
+impl FtleUniforms {
+    /// The uniform of `params`.
+    #[inline]
+    pub fn new(params: BenettinParams<f32>) -> Self {
+        FtleUniforms {
+            shadow: UVec4::new(params.delta_0.to_bits(), params.n_renorm, 0, 0),
+        }
+    }
+
+    /// The Benettin values.
+    #[inline]
+    pub fn params(&self) -> BenettinParams<f32> {
+        BenettinParams {
+            delta_0: f32::from_bits(self.shadow.x),
+            n_renorm: self.shadow.y,
+        }
+    }
+}
+
+/// The base layout's `SimState` of the FTLE tier's `s`: every member the two share, `S` the shadow's sum.
+#[inline]
+pub fn base_of(s: &SimStateFTLE) -> SimStateBase {
+    SimStateBase {
+        r: s.r,
+        p: s.p,
+        S: s.S,
+        theta: s.theta,
+        mean_y: s.mean_y,
+        C_ty: s.C_ty,
+        E_0: s.E_0,
+        Lz_0: s.Lz_0,
+        packed_a: s.packed_a,
+        packed_b: s.packed_b,
+        times: s.times,
+        total_substeps: s.total_substeps,
+        budget_bits: s.budget_bits,
+        dE_reg: s.dE_reg,
+        closure_min: s.closure_min,
+        closure_step: s.closure_step,
+        _reserved: s._reserved,
+        coll_floor_bits: s.coll_floor_bits,
+        _nhat_lag_0: s._nhat_lag_0,
+        _nhat_lag_1: s._nhat_lag_1,
+        _nhat_lag_2: s._nhat_lag_2,
+        _dmin_d2: s._dmin_d2,
+        _march_bits: s._march_bits,
+        _tail: Default::default(),
+    }
+}
+
+/// Writes the shadow of `s` into `out` from word `at`: `r_sh`, `p_sh`, then `S`, the rest 0.
+#[inline]
+pub fn store_shadow(out: &mut [u32], at: usize, s: &SimStateFTLE) {
+    out[at] = s.r_sh[0][0].to_bits();
+    out[at + 1] = s.r_sh[0][1].to_bits();
+    out[at + 2] = s.r_sh[1][0].to_bits();
+    out[at + 3] = s.r_sh[1][1].to_bits();
+    out[at + 4] = s.r_sh[2][0].to_bits();
+    out[at + 5] = s.r_sh[2][1].to_bits();
+    out[at + 6] = s.p_sh[0][0].to_bits();
+    out[at + 7] = s.p_sh[0][1].to_bits();
+    out[at + 8] = s.p_sh[1][0].to_bits();
+    out[at + 9] = s.p_sh[1][1].to_bits();
+    out[at + 10] = s.p_sh[2][0].to_bits();
+    out[at + 11] = s.p_sh[2][1].to_bits();
+    out[at + 12] = s.S.to_bits();
+}
+
+/// The march of one record by the occupant `A` with its shadow, `ic` to `min(k_stop, horizon)`: the FTLE tier's
+/// `SimState`, `integrate_ftle`'s.
+#[inline]
+pub fn march_ftle<A: Advance>(
+    ic: &Ic<f32>,
+    k_stop: u32,
+    u: &SurveyUniforms,
+    thresholds: &NsubThresholds,
+    f: &FtleUniforms,
+) -> SimStateFTLE {
+    let mut loop_values = u.loop_values(thresholds);
+    if k_stop < loop_values.horizon_steps {
+        loop_values.horizon_steps = k_stop;
+    }
+    integrate_ftle::<A, f32>(ic, &loop_values, u.radius(), f.params(), u.stop_on_escape())
+}
+
+/// The slot of the copy's sample `i`, and whether `i` is a sample of the copy.
+#[inline]
+fn slot(i: u32, u: &SurveyUniforms) -> (usize, bool) {
+    ((u.copy_index() * u.samples() + i) as usize, i < u.samples())
+}
+
+/// The lane of the copy's sample `i` marched by the occupant `A`, no shadow: [`super::survey::survey_lane`]'s with the
+/// occupant a parameter.
+#[inline]
+pub fn variant_lane<A: Advance>(
+    i: u32,
+    u: &SurveyUniforms,
+    thresholds: &NsubThresholds,
+    records: &[u32],
+    states: &mut [u32],
+) {
+    let (s, inside) = slot(i, u);
+    let at = s * state_words();
+    if inside && !slot_finished(states, at, u) {
+        let (ic, k_stop) = read_record(records, s * record_words());
+        let out = march_ordinary::<A>(&ic, k_stop, u, thresholds);
+        store_state(states, at, &out);
+    }
+}
+
+/// The lane of the copy's sample `i` marched by the occupant `A` with its shadow: the `SimState` in its base layout at
+/// the sample's slot, the shadow at the same slot of `shadows`.
+#[inline]
+pub fn ftle_lane<A: Advance>(
+    i: u32,
+    u: &SurveyUniforms,
+    thresholds: &NsubThresholds,
+    f: &FtleUniforms,
+    records: &[u32],
+    states: &mut [u32],
+    shadows: &mut [u32],
+) {
+    let (s, inside) = slot(i, u);
+    let at = s * state_words();
+    if inside && !slot_finished(states, at, u) {
+        let (ic, k_stop) = read_record(records, s * record_words());
+        let out = march_ftle::<A>(&ic, k_stop, u, thresholds, f);
+        store_state(states, at, &base_of(&out));
+        store_shadow(shadows, s * SHADOW_WORDS, &out);
+    }
+}
+
+/// One occupant's two entries: the shadow off and on.
+macro_rules! entries {
+    ($($occupant:ty, $off:ident, $on:ident;)*) => {$(
+        /// The entry of the occupant with the shadow off.
+        #[spirv(compute(threads(64)))]
+        pub fn $off(
+            #[spirv(global_invocation_id)] id: UVec3,
+            #[spirv(uniform, descriptor_set = 0, binding = 0)] u: &SurveyUniforms,
+            #[spirv(uniform, descriptor_set = 0, binding = 1)] thresholds: &NsubThresholds,
+            #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] records: &[u32],
+            #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] states: &mut [u32],
+        ) {
+            variant_lane::<$occupant>(id.x, u, thresholds, records, states);
+        }
+
+        /// The entry of the occupant with the shadow on.
+        #[spirv(compute(threads(64)))]
+        pub fn $on(
+            #[spirv(global_invocation_id)] id: UVec3,
+            #[spirv(uniform, descriptor_set = 0, binding = 0)] u: &SurveyUniforms,
+            #[spirv(uniform, descriptor_set = 0, binding = 1)] thresholds: &NsubThresholds,
+            #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] records: &[u32],
+            #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] states: &mut [u32],
+            #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] shadows: &mut [u32],
+            #[spirv(uniform, descriptor_set = 0, binding = 5)] f: &FtleUniforms,
+        ) {
+            ftle_lane::<$occupant>(id.x, u, thresholds, f, records, states, shadows);
+        }
+    )*};
+}
+
+entries! {
+    Kdk, survey_kdk, survey_kdk_ftle;
+    Yoshida4, survey_yoshida4, survey_yoshida4_ftle;
+    Yoshida6, survey_yoshida6, survey_yoshida6_ftle;
+    Rk4, survey_rk4, survey_rk4_ftle;
+}
