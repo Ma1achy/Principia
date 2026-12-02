@@ -1538,7 +1538,7 @@ pub fn output_dir(root: &Path) -> PathBuf {
 
 /// The numeric goldens under `<root>/fixtures/golden/`: a recorded dump, not image cases, each run by its own command
 /// ([`bodyplane`]), so not an image suite.
-pub const NUMERIC: [&str; 1] = ["bodyplane"];
+pub const NUMERIC: [&str; 2] = ["bodyplane", EMBED_ROUNDTRIP];
 
 /// The image suites under `<root>/fixtures/golden/`, sorted: every directory but the numeric goldens ([`NUMERIC`]).
 pub fn suites(root: &Path) -> Result<Vec<String>, String> {
@@ -1547,6 +1547,12 @@ pub fn suites(root: &Path) -> Result<Vec<String>, String> {
         .filter(|s| !NUMERIC.contains(&s.as_str()))
         .collect())
 }
+
+/// The image embedding's round-trip suite: not an image suite, a numeric golden ([`embed_roundtrip`]).
+pub const EMBED_ROUNDTRIP: &str = "embed-roundtrip";
+
+/// The round trip's resolution list, as its BASELINES.md row names it.
+pub const EMBED_ROUNDTRIP_ROW: &str = "embed-roundtrip/resolutions";
 
 /// The body plane's fixture, as its BASELINES.md row names it.
 pub const BODYPLANE_ROW: &str = "bodyplane/reference";
@@ -1584,6 +1590,39 @@ pub fn bodyplane(root: &Path, args: &[&str]) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("golden bodyplane failed ({status})"))
+    }
+}
+
+/// `cargo xtask golden embed-roundtrip`: checks the resolution list's SHA-256 against its BASELINES.md row, then runs
+/// validation's `golden_embed_roundtrip` binary, which embeds, writes a PNG, reads it back and compares the payload
+/// bitwise at each resolution (xtask reaches validation only as a separate process, as `gate` does).
+pub fn embed_roundtrip(root: &Path) -> Result<(), String> {
+    let baselines = fs::read_to_string(root.join("fixtures/golden/BASELINES.md"))
+        .map_err(|e| format!("BASELINES.md: {e}"))?;
+    let decisions = fs::read_to_string(root.join("docs/history/decisions.md"))
+        .map_err(|e| format!("decisions.md: {e}"))?;
+    let fixture = root.join("fixtures/golden/embed-roundtrip/resolutions.json");
+    check_row(&baselines, &decisions, EMBED_ROUNDTRIP_ROW, &fixture)?;
+    let status = std::process::Command::new(crate::deps::cargo())
+        .args(["run", "--quiet", "--manifest-path"])
+        .arg(root.join("Cargo.toml"))
+        .args([
+            "-p",
+            "validation",
+            "--bin",
+            "golden_embed_roundtrip",
+            "--",
+            "--root",
+        ])
+        .arg(root)
+        .status()
+        .map_err(|e| {
+            format!("cannot run cargo run -p validation --bin golden_embed_roundtrip: {e}")
+        })?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("golden embed-roundtrip failed ({status})"))
     }
 }
 
@@ -2054,6 +2093,7 @@ pub fn cli(root: &Path, args: &[&str]) -> Result<(), String> {
             Ok(())
         }
         ["bodyplane", rest @ ..] => bodyplane(root, rest),
+        [EMBED_ROUNDTRIP] => embed_roundtrip(root),
         [which @ ("patchwork" | "stop-on-escape"), rest @ ..] => {
             stop_images(root, which, rest, &out)
         }

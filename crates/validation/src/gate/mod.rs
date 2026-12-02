@@ -94,6 +94,7 @@ pub trait Gate: Sync {
 pub const REGISTRY: &[&dyn Gate] = &[
     &ConvergenceGate,
     &OklabRoundtripGate,
+    &crate::embed_roundtrip::EmbedCapacityGate,
     &DecodeF32EpsGate,
     &ShapeRoundtripGate,
     &InvariantGradientGate,

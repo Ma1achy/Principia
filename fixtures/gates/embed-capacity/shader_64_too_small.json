@@ -1,0 +1,6 @@
+{
+  "description": "64² with the full shader: too small, so the gate must fail (the control)",
+  "side": 64,
+  "shader": true,
+  "expected": "fail"
+}

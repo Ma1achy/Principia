@@ -82,6 +82,8 @@ Commands:
                                   compare the kernel's body plane with the Python reference's recorded fixture,
                                   fixtures/golden/bodyplane/ (TASK-M3-36); --propose prints the calibration, --record
                                   re-records the fixture with python3 and numpy
+  golden embed-roundtrip          embed a payload in a share PNG, read it back and compare it bitwise at every supported
+                                  resolution, fixtures/golden/embed-roundtrip/
   golden repro <suite>/<case> --vary <field>=<a>,<b>
                                   render two arms differing in exactly one field (a pair differing in more is
                                   refused), and report the RGB values along the case's lines and one column per
