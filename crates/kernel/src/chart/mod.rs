@@ -76,6 +76,7 @@ pub mod burrau_acute;
 pub mod construction;
 pub mod energy;
 pub mod exp_map;
+pub mod fixed_k;
 pub mod invariant;
 pub mod latent;
 #[cfg(not(target_arch = "spirv"))]
@@ -104,6 +105,7 @@ pub use burrau::{Burrau, EuclidPlane};
 pub use burrau_acute::{BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz};
 pub use construction::{HeldK, HeldLz, RestStart};
 pub use energy::{Mapped, Mapping};
+pub use fixed_k::FixedK;
 pub use invariant::{InvariantLE, InvariantLK};
 pub use latent::Latent;
 pub use mass_simplex::MassSimplex;

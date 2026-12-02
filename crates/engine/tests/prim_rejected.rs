@@ -312,7 +312,10 @@ fn check_hold_table(under: fn(&str, &str, &Constraints) -> bool) {
     let mut found_under_hold = 0;
     for hold in [Hold::E, Hold::Lz] {
         let c = if hold == Hold::E { E_HELD } else { LZ_HELD };
-        let free: Vec<&Row> = rows.iter().filter(|r| r.fixed_by != Some(hold)).collect();
+        let free: Vec<&Row> = rows
+            .iter()
+            .filter(|r| r.fixed_by != Some(hold) && r.also_fixed_by != Some(hold))
+            .collect();
         for (i, a) in free.iter().enumerate() {
             for b in &free[i + 1..] {
                 let Some(s) = max_sine_under(&registry, hold, a, b, &zs) else {

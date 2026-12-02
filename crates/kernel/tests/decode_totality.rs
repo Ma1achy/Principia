@@ -600,7 +600,8 @@ impl Visit for Names {
 /// its own; `RestStart`, `HeldLz` and `HeldK`, likewise a registered chart with its held hidden coordinates, its
 /// name the chart's (`kernel::chart::construction`); and `Paired`, a chart seen through a pair map, its name
 /// and decode the chart's at the mapped point (`kernel::chart::paired`); and `ThirdBody`, a plane outside the registry
-/// (`kernel::chart::third_body`; `region_d_plane` covers its decode, `engine`'s `region_d_variant` its baked entry).
+/// (`kernel::chart::third_body`; `region_d_plane` covers its decode, `engine`'s `region_d_variant` its baked entry);
+/// and `FixedK`, the same plane at a fixed virial coefficient, outside the registry (`engine`'s `fixed_k_chart` covers its decode).
 fn impls() -> BTreeSet<String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/chart");
     let mut out = BTreeSet::new();
@@ -616,6 +617,7 @@ fn impls() -> BTreeSet<String> {
                     "HeldK",
                     "Paired",
                     "ThirdBody",
+                    "FixedK",
                 ]
                 .contains(&name.as_str())
                 {

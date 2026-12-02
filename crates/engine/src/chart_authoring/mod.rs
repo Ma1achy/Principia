@@ -12,6 +12,7 @@ pub mod axis;
 pub mod charts;
 pub mod composed;
 pub mod descriptor;
+pub mod fixed_k;
 pub mod lowering;
 pub mod native;
 pub mod region_d;

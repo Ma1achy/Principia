@@ -181,6 +181,8 @@ fn held(row: &str, ic: &Ic<f64>) -> Vec<f64> {
         "K_rot" => (0..3).flat_map(rest).collect(),
         "K_shape" => [flat3(dil), flat3(rig)].concat(),
         "L²E" => [vec![kin(ic) + pot(ic)], rest_unit].concat(),
+        // The rigid rotation is rebuilt whole: the positions and masses are all it holds.
+        "k" => vec![],
         "L_ρ/L_z" => vec![lz(ic), dot(p_rho, unit(rho)), dot(p_lam, unit(lam))],
         "v₀" => [p_lam.to_vec(), unit(ic.p[0]).to_vec()].concat(),
         "v₁" => [p_lam.to_vec(), unit(ic.p[1]).to_vec()].concat(),
@@ -412,6 +414,7 @@ fn oracle(row: &str, ic: &Ic<f64>) -> f64 {
         "K_rot" => lz(ic).powi(2) / (2.0 * i),
         "K_shape" => kin(ic) - radial(ic).powi(2) / (2.0 * i) - lz(ic).powi(2) / (2.0 * i),
         "L²E" => -lz(ic).powi(2) * (kin(ic) + pot(ic)),
+        "k" => kin(ic) / -pot(ic),
         "L_ρ/L_z" => cross(rho, p_rho) / lz(ic),
         "v₀" => len(ic.p[0]) / m0,
         "v₁" => len(ic.p[1]) / m1,
