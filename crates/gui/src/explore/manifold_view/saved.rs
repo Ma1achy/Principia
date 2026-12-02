@@ -3,8 +3,8 @@
 //! make it the active chart, the view unchanged: one history entry. The list is the GUI's settings' (`crate::settings`),
 //! never undoable; which chart is active follows the contract's undo and redo.
 //!
-//! A chart saved untilted, its pair on two named dimensions, tilts as any latent chart. One saved at a tilt shows its
-//! Tilt section dimmed and refuses the compass's tilt ([`Charts::refuse`]): its tilt is not built yet.
+//! A chart saved untilted, its pair on two named dimensions, tilts as any latent chart. One saved at a tilt tilts in the
+//! orthonormal frame of its pair ([`super::saved_tilt`]).
 //!
 //! The plan is unclear here: the contract (gui_state_contract §2) holds the active saved chart in `SimConfig`'s chart id
 //! and params, which the code's `Chart` does not have. Chose to hold it in the GUI, marked by the history's depth
@@ -17,13 +17,11 @@ use engine::contract::sim_config::{Latent, Links, Plane, SimConfig, SliceFrame, 
 use engine::contract::snapshot::Snapshot;
 use serde_json::{json, Value};
 
+use super::saved_tilt;
 use super::tilt::Angles;
-use super::{
-    add, chart, dot, frame_edit, norm, reset, z0_edit, PresetHome, View, AXES, GAMMA, PRESET, TAU1,
-    TAU2, TILT_MAP_LEAN, TILT_MAP_SHEET, TILT_X, TILT_Y,
-};
+use super::{add, chart, dot, frame_edit, norm, reset, z0_edit, PresetHome, View, AXES, PRESET};
 use crate::dispatch;
-use crate::keyboard::scopes::{Arrows, Scope, ScopeId, ScopeTree, StepKind};
+use crate::keyboard::scopes::{Scope, ScopeId, ScopeTree};
 
 /// The button's name, and View's entry's.
 pub const SAVE_TEXT: &str = "Save view as chart";
@@ -31,8 +29,6 @@ pub const SAVE_TEXT: &str = "Save view as chart";
 pub const GROUP: &str = "Saved";
 /// What the picker reads on an active saved chart that has been deleted.
 pub const UNSAVED: &str = "unsaved chart";
-/// The Tilt section's tooltip, and the status line, on a chart saved at a tilt.
-pub const NOT_BUILT: &str = "Tilt of a chart saved at a tilt is not built yet";
 /// The rename button's text.
 pub const RENAME_TEXT: &str = "rename";
 /// The delete button's text.
@@ -100,14 +96,16 @@ impl SavedChart {
             let (now, then) = (View::read(sim), self.view());
             return (now.a, now.b) == (then.a, then.b);
         }
-        let (p, q) = (&self.plane, &sim.plane);
-        let k = dot(&p.q1, &q.q1) / dot(&p.q1, &p.q1);
+        let (p1, p2) =
+            saved_tilt::pair(self, &sim.slice.frame).unwrap_or((self.plane.q1, self.plane.q2));
+        let q = &sim.plane;
+        let k = dot(&p1, &q.q1) / dot(&p1, &p1);
         let off = |p: &Latent, q: &Latent| {
             let d = add(q, -k, p);
             dot(&d, &d)
         };
         let total = dot(&q.q1, &q.q1) + dot(&q.q2, &q.q2);
-        k > 0.0 && off(&p.q1, &q.q1) + off(&p.q2, &q.q2) <= ZOOMED * total
+        k > 0.0 && off(&p1, &q.q1) + off(&p2, &q.q2) <= ZOOMED * total
     }
 
     /// The edits that set its view, `z₀` and the pair as saved, bit for bit.
@@ -116,7 +114,11 @@ impl SavedChart {
     }
 
     fn frame_edit(&self) -> SetField {
-        frame_edit(self.frame, Some((self.plane.q1, self.plane.q2)))
+        let frame = match self.tilted() {
+            true => saved_tilt::own_frame(self, self.frame),
+            false => self.frame,
+        };
+        frame_edit(frame, Some((self.plane.q1, self.plane.q2)))
     }
 
     /// `d` as its part in the saved plane and its part off it.
@@ -269,7 +271,6 @@ pub struct Charts {
     ids: u64,
     /// The name being typed, while the active chart is renamed.
     pub naming: Option<String>,
-    refused: bool,
     /// Each preset's pin, by the preset's name: the GUI's own settings, beside the presets.
     pub preset_pins: std::collections::BTreeMap<String, Links>,
     /// The notice of the last load that applied a pin, for the app to post.
@@ -350,21 +351,23 @@ impl Charts {
         }
     }
 
-    /// Whether `sim` is on a chart saved at a tilt, whose tilt is not built yet.
-    pub fn guarded(&self, sim: &SimConfig) -> bool {
-        self.active(sim).is_some_and(|(_, c)| c.tilted())
+    /// The active saved chart of `sim` where it was saved at a tilt and its pair spans a plane: the chart whose tilt acts
+    /// in its pair's orthonormal frame ([`saved_tilt`]).
+    pub fn tilting(&self, sim: &SimConfig) -> Option<&SavedChart> {
+        let (_, chart) = self.active(sim)?;
+        (chart.tilted() && !saved_tilt::offers(chart).is_empty()).then_some(chart)
     }
 
-    /// [`Charts::guarded`], the refusal shown in the status line until the next edit.
-    pub fn refuse(&mut self, sim: &SimConfig) -> bool {
-        let guarded = self.guarded(sim);
-        self.refused |= guarded;
-        guarded
-    }
-
-    /// What the status line says of a refused tilt.
-    pub fn status(&self, sim: &SimConfig) -> Option<&'static str> {
-        (self.refused && self.guarded(sim)).then_some(NOT_BUILT)
+    /// The dimensions the target dropdowns offer on `sim`'s chart: the saved chart's projected ones, else the six off the
+    /// plane.
+    pub fn choices(&self, sim: &SimConfig) -> Vec<usize> {
+        match self.tilting(sim) {
+            Some(chart) => saved_tilt::offers(chart).iter().map(|o| o.dim).collect(),
+            None => {
+                let view = View::read(sim);
+                super::target_choices(view.a, view.b)
+            }
+        }
     }
 
     /// The chart `sim`'s view saves as, named and not yet in the list; `None` where the engine's Save view as chart
@@ -422,7 +425,6 @@ impl Charts {
         self.marks.push(Mark { depth, chart });
         self.marks.sort_by_key(|m| m.depth);
         self.naming = None;
-        self.refused = false;
     }
 
     /// Deletes the saved chart of id `id` from the list; an active one stays active, [`UNSAVED`].
@@ -465,7 +467,6 @@ impl Charts {
             return;
         }
         let d = &mut self.depths;
-        self.refused = false;
         d.redo = 0;
         if key.is_none() || key != d.open {
             let depth = d.undo;
@@ -525,9 +526,7 @@ impl Charts {
     }
 }
 
-/// Joins the active saved chart's controls to `tree` after the preset selector, the name field while it is renamed, and
-/// leaves the Tilt section's inert, still in the keyboard's order, on a chart saved at a tilt. After
-/// [`super::join_targets`], each frame.
+/// Joins the active saved chart's controls to `tree` after the preset selector, and the name field while it is renamed.
 pub fn join(tree: &mut ScopeTree, charts: &Charts, sim: &SimConfig) {
     let listed = charts
         .active(sim)
@@ -558,39 +557,13 @@ pub fn join(tree: &mut ScopeTree, charts: &Charts, sim: &SimConfig) {
             _ => {}
         }
     }
-    let guarded = charts.guarded(sim);
-    for id in [TAU1, TAU2, GAMMA] {
-        if let Some(scope) = tree.get_mut(id) {
-            scope.arrows = if guarded {
-                Arrows::Siblings
-            } else {
-                Arrows::Adjust(StepKind::Angle)
-            };
-        }
-    }
-    for id in [TILT_MAP_SHEET, TILT_MAP_LEAN] {
-        if let Some(scope) = tree.get_mut(id) {
-            scope.activates = !guarded;
-        }
-    }
-    if guarded {
-        tree.remove_children(TILT_X);
-        tree.remove_children(TILT_Y);
-    }
 }
 
-/// The tilts' map and angles a chart saved at a tilt shows, dimmed: its own tilt is none.
-// The plan is unclear here: the compass draws the plane on the named dimensions, so its readout keeps the saved tilt's
-// angles; chose to leave it, because it is the plane's place there, and the section's zeros are the chart's own.
+/// The tilts' map and angles of `sim`'s chart: a chart saved at a tilt's own, the frame's; else as read.
 pub fn own_angles(charts: &Charts, sim: &SimConfig) -> Angles {
-    if charts.guarded(sim) {
-        Angles {
-            tau1: 0.0,
-            tau2: 0.0,
-            gamma: 0.0,
-        }
-    } else {
-        Angles::read(sim)
+    match charts.tilting(sim) {
+        Some(_) => saved_tilt::angles(sim),
+        None => Angles::read(sim),
     }
 }
 

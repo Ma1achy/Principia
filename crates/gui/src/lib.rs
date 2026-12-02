@@ -129,6 +129,7 @@ mod tests {
     mod run_fields;
     mod save_view_as_chart;
     mod saved_latent_chart;
+    mod saved_tilted_chart_tilt;
     mod scope_tab_order_mock;
     mod stain_off_thread;
     mod support;
