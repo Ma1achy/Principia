@@ -1144,6 +1144,17 @@ pub const LOCK_TOLERANCE: ConstantBuilder = proposed(
     "M2",
 );
 
+/// The near-match tolerance of the points of interest's "similar systems" overlay, as a fraction of each picked
+/// property's range over the frame: a pixel matches where every picked property is within it of the saved point's value
+/// (`engine::points_of_interest::match_measure`). A calibration, set by measurement (`points_of_interest_maths`).
+pub const NEAR_MATCH_TOLERANCE: ConstantBuilder = proposed(
+    "near_match_tolerance",
+    0.001953125,
+    Admissibility::CanonicalUnits,
+    "REQ-GUI-428",
+    "M2",
+);
+
 /// The lock's re-solve's residual target (`path::anchor`'s solver settings), as `k` in `k·ε_R`, in the block
 /// coordinates the solve minimises in: where a nearest-point, re-hold or slide solve stops as on the image. Below
 /// `lock_tolerance`, so a hold is never judged at the point its solve stopped. A calibration: twice the worst residual
@@ -2012,6 +2023,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     EPS_PHYS,
     LOCK_TOLERANCE,
     LOCK_SOLVE_TOLERANCE,
+    NEAR_MATCH_TOLERANCE,
     DECODE_SANITY,
     ZERO_CLASS,
     LITERATURE_IMPORT_TOL,

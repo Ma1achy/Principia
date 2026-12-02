@@ -629,6 +629,7 @@ fn check_list_by_gate(register: &[ConstantBuilder]) {
             "eps_phys",
             "lock_tolerance",
             "lock_solve_tolerance",
+            "near_match_tolerance",
             "decode_sanity",
             "zero_class",
             "literature_import_tol"

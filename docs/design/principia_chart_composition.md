@@ -1660,6 +1660,30 @@ nearest chart point, the off-slice distance and the near-match, as engine functi
   with § 10.4's filter on, is applied per R-369, listed for the owner's veto, and confirmed by physics review 5852979675 of PR #482 (carried 14 Nov 2026, physics review 5902556608 of PR #528). *Was:* "and
   conditional on physics review, not settled until it confirms."
 
+**The definitions, as built** (`engine::points_of_interest`; for physics review).
+
+- **Exactly.** A chart passes through a point where `place`'s residual (§ 10.6) is within the lock's tolerance
+  (`lock_tolerance·ε` in the block metric). Within it the star is filled at `place`'s point (every point of a fold within
+  the tolerance of the least residual); beyond it the star is hollow at the nearest chart point. A state that leaves the
+  chart, or whose minimiser is not isolated, gets no star.
+- **The nearest chart point and the off-slice distance** are `place`'s point and residual, § 10.6's metric: the nine
+  block coordinates of the canonical `I = 1` state, Euclidean, the mirror not quotiented. A mid-morph frame is placed by
+  its nearest-point route, so a mark there meets the lock's tolerance (`points_of_interest_maths` measures 1.7 to 7.4 `ε`
+  on the frames it tests), not only pixel resolution.
+- **The state group.** The points are their own document group, beside `SimConfig` and `RenderState`, held as signed
+  states (fifteen `(m, r, p)` words, the mirror half kept). Neither key reads it, so a saved point changes no sim key,
+  payload or statistic.
+- **The gauge.** A property's value is read at the state's `I = 1` representative (centre of mass, rotation and scale
+  removed, no mirror step), which is how every chart pixel decodes. So a point saved at another scale compares with the
+  pixels at one scale, and a gauge-fixed row (`E`, `L_z`) means its value at `I = 1`. A size-only row is refused: it is the
+  same at every state.
+- **The near-match measure.** For picked rows `fₖ`: `maxₖ |fₖ(pixel) − fₖ(point)| / Rₖ`, `Rₖ` the row's range over the
+  frame's finite pixels (an angle-like row: the difference wrapped, `Rₖ` a half turn). A pixel matches where it is at most
+  the tolerance. One row gives a contour band, two give the places both bands cross, three or more the few pixels where
+  all are near. The tolerance is `near_match_tolerance` in the register, 1/512 of a row's range: the smallest of 1/512 to
+  1/32 meeting the criteria written in `points_of_interest_maths` (matched pixels form a line, not specks; one row's
+  share of the frame at most 6 %; at most 4 pixels match all three rows). 1/256 also meets them; 1/128 and above fail.
+
 ---
 
 ### 10.6 Placement: one function for "where is this state on this chart"
