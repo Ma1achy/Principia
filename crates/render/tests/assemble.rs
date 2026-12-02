@@ -67,7 +67,7 @@ fn custom(text: &str) -> Occupant {
 }
 
 fn pass_through() -> Occupant {
-    Occupant::BuiltIn("pass_through".into())
+    Occupant::Named("pass_through".into())
 }
 
 /// A node of `kind` and `occupant`, its in-ports fed by `inputs`, exactly.
@@ -1722,7 +1722,7 @@ fn code_json(kind: Kind, occupant: &Occupant) -> String {
 
 fn defined_text() -> String {
     let field = code_json(Kind::Source, &Occupant::Field("d_min".into()));
-    let combiner = code_json(Kind::Combiner, &Occupant::BuiltIn("pass_through".into()));
+    let combiner = code_json(Kind::Combiner, &Occupant::Named("pass_through".into()));
     format!(
         r#"{{"nodes":[{{"inputs":[],"kind":"source","occupant":{{"code":{field}}}}},{{"inputs":[0],"kind":"colour","occupant":{{"code":"{SHOW_INPUT}"}}}},{{"inputs":[1,null],"kind":"combiner","occupant":{{"code":{combiner}}}}},{{"inputs":[2],"kind":"out","occupant":null}}]}}"#
     )
@@ -2025,7 +2025,7 @@ fn check_uniforms(value: Vec<f64>) {
         // Not the pass-through: it ignores the brightness, so that node and its block would be dropped.
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("multiply".into()),
+            Occupant::Named("multiply".into()),
             &[Some(2), Some(1)],
         ),
         node(Kind::Out, Occupant::None, &[Some(3)]),
@@ -2203,8 +2203,8 @@ fn declaration_a_source_reads_a_scalar_field() {
     for (kind, occupant) in [
         (Kind::Source, Occupant::Field("word".into())),
         (Kind::Colour, Occupant::Field("ftle".into())),
-        (Kind::Colour, Occupant::BuiltIn("nope".into())),
-        (Kind::Source, Occupant::BuiltIn("pass_through".into())),
+        (Kind::Colour, Occupant::Named("nope".into())),
+        (Kind::Source, Occupant::Named("pass_through".into())),
     ] {
         assert!(
             assemble::declaration(kind, &occupant).is_err(),

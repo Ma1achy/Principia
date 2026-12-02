@@ -190,7 +190,7 @@ pub fn held(n: &Node, folder: &Folder) -> Option<Held> {
     let (from, unsaved, revert, file) = match &n.occupant {
         Occupant::None => return None,
         // A field's source is the shipped `field` source, whatever field it reads.
-        Occupant::Field(_) | Occupant::Builtin(_) => {
+        Occupant::Field(_) | Occupant::Named(_) => {
             let id = match saved::write(n.kind, &n.occupant) {
                 Ok(saved::Form::Shader(s)) => s.id.unwrap_or_default(),
                 _ => String::new(),

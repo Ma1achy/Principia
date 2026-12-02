@@ -137,7 +137,7 @@ fn check_each_form(alter: &dyn Fn(String) -> String) {
         for (k, n) in old["nodes"].as_array().expect("nodes").iter().enumerate() {
             let o = &n["occupant"];
             let (form, want) = if let Some(b) = o.get("builtin") {
-                (0, Occupant::Builtin(b.as_str().expect("a name").to_owned()))
+                (0, Occupant::Named(b.as_str().expect("a name").to_owned()))
             } else if let Some(f) = o.get("field") {
                 (1, Occupant::Field(f.as_str().expect("a field").to_owned()))
             } else if let Some(c) = o.get("custom") {
@@ -206,7 +206,7 @@ fn check_before_change(load: &dyn Fn() -> StainGraph) {
     let today = open("mixed", &read_mixed());
     let now = assemble(&today, Tier::FULL).unwrap_or_else(|e| panic!("{e}"));
     // Not through the fixture: today's file with the saved body, as the combiner of today's stain.
-    let file = node_source(NodeKind::Combiner, &Occupant::Builtin("multiply".into()))
+    let file = node_source(NodeKind::Combiner, &Occupant::Named("multiply".into()))
         .unwrap_or_else(|e| panic!("{e}"))
         .expect("multiply's text");
     let body = file.replace("return rgb * b;", "return rgb * (0.5 + 0.5 * b);");
@@ -230,7 +230,7 @@ fn check_before_change(load: &dyn Fn() -> StainGraph) {
     let u = &offers[0];
     assert_eq!((u.node, u.id.as_str()), (COMBINER, "combiner/multiply"));
     assert!(u.code_changed, "the code changed but the offer says not");
-    assert_eq!(u.occupant, Occupant::Builtin("multiply".into()));
+    assert_eq!(u.occupant, Occupant::Named("multiply".into()));
     let mut updated = g.clone();
     let done = updated.update(COMBINER).unwrap_or_else(|e| panic!("{e}"));
     assert!(done.reset.is_empty(), "{done:?}");
@@ -347,7 +347,7 @@ negative_control!(
 /// as `text`.
 fn check_render_key(text: &dyn Fn(&str) -> String) {
     let g = open("mixed", &read("mixed"));
-    let file = node_source(NodeKind::Combiner, &Occupant::Builtin("multiply".into()))
+    let file = node_source(NodeKind::Combiner, &Occupant::Named("multiply".into()))
         .unwrap_or_else(|e| panic!("{e}"))
         .expect("multiply's text");
     let mut pasted = g.clone();

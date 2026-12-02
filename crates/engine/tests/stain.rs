@@ -61,7 +61,7 @@ fn summary(c: &Canonical) -> Vec<String> {
             let occupant = match &n.occupant {
                 Occupant::None => "none".to_owned(),
                 Occupant::Field(f) => format!("field {f}"),
-                Occupant::Builtin(id) => format!("builtin {id}"),
+                Occupant::Named(id) => format!("builtin {id}"),
                 Occupant::Custom(t) => format!("custom {}", t.len()),
                 Occupant::Pinned(p) => format!("pinned {}", p.id),
             };
@@ -79,7 +79,7 @@ fn check_new(g: &StainGraph, want: &[Wire]) {
     assert_eq!(g.node(OUT).map(|n| n.kind), Some(NodeKind::Out));
     assert_eq!(
         g.node(COMBINER).map(|n| n.occupant.clone()),
-        Some(Occupant::Builtin("pass_through".into()))
+        Some(Occupant::Named("pass_through".into()))
     );
 }
 
@@ -589,22 +589,19 @@ fn check_keys(g: &StainGraph) {
     assert_eq!(stain.nodes()[3].inputs, [Some(1), Some(2)]);
     let mut builtin = g.clone();
     builtin
-        .set_occupant(COMBINER, Occupant::Builtin("pass_through".into()))
+        .set_occupant(COMBINER, Occupant::Named("pass_through".into()))
         .expect("built-in");
     let builtin = builtin.canonical().expect("a canonical form");
-    let pass_through = node_source(
-        NodeKind::Combiner,
-        &Occupant::Builtin("pass_through".into()),
-    )
-    .expect("the pass-through")
-    .expect("its text");
+    let pass_through = node_source(NodeKind::Combiner, &Occupant::Named("pass_through".into()))
+        .expect("the pass-through")
+        .expect("its text");
     let code = serde_json::to_string(&render::assemble::key_text(&pass_through)).expect("JSON");
     assert!(builtin
         .text()
         .contains(&format!(r#""occupant":{{"code":{code}}}"#)));
     assert_eq!(
         builtin.stain().nodes()[3].occupant,
-        render::assemble::Occupant::BuiltIn("pass_through".into())
+        render::assemble::Occupant::Named("pass_through".into())
     );
     let mut none = g.clone();
     none.set_occupant(NodeId(4), Occupant::None)
@@ -692,7 +689,7 @@ fn check_jcs(colour: &str, written: &str) {
     let want = engine::contract::canonical::json_to_string(&serde_json::json!({ "nodes": [
         { "inputs": [], "kind": "source", "occupant": { "code": code(NodeKind::Source, Occupant::Field("d_min".into())) } },
         { "inputs": [0], "kind": "colour", "occupant": { "code": written } },
-        { "inputs": [1, null], "kind": "combiner", "occupant": { "code": code(NodeKind::Combiner, Occupant::Builtin("pass_through".into())) } },
+        { "inputs": [1, null], "kind": "combiner", "occupant": { "code": code(NodeKind::Combiner, Occupant::Named("pass_through".into())) } },
         { "inputs": [2], "kind": "out", "occupant": null },
     ] }))
     .expect("JCS");

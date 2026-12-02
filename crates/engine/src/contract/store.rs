@@ -186,7 +186,7 @@ pub fn stain_graph(g: &StainGraph) -> String {
             let occupant = match &n.occupant {
                 Occupant::None => "none",
                 Occupant::Field(f) => f.as_str(),
-                Occupant::Builtin(id) => id.as_str(),
+                Occupant::Named(id) => id.as_str(),
                 Occupant::Custom(_) => "custom",
                 Occupant::Pinned(p) => p.id.as_str(),
             };

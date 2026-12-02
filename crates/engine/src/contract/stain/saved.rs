@@ -96,7 +96,7 @@ fn text(kind: NodeKind, occupant: &Occupant) -> Result<Option<String>, GraphErro
 }
 
 /// The shipped occupant id `id` names in a node of `kind` in this build, with its text: a registry entry of the slot,
-/// as [`Occupant::Builtin`], or a field's generated source, as [`Occupant::Field`].
+/// as [`Occupant::Named`], or a field's generated source, as [`Occupant::Field`].
 pub fn current(kind: NodeKind, id: &str) -> Option<(Occupant, String)> {
     current_in(kind, id, None)
 }
@@ -124,7 +124,7 @@ fn shipped(kind: NodeKind, id: &str) -> Option<(Occupant, String)> {
         .filter_map(|name| registry::named(Kind::from(kind), name).ok())
         .find(|e| e.id == id)?;
     Some((
-        Occupant::Builtin(entry.name().to_owned()),
+        Occupant::Named(entry.name().to_owned()),
         entry.source.clone(),
     ))
 }
@@ -135,7 +135,7 @@ pub fn write(kind: NodeKind, occupant: &Occupant) -> Result<Form, GraphError> {
     let shipped_field;
     let occupant = match occupant {
         Occupant::Field(_) => {
-            shipped_field = Occupant::Builtin(FIELD_SOURCE.into());
+            shipped_field = Occupant::Named(FIELD_SOURCE.into());
             &shipped_field
         }
         o => o,
@@ -144,7 +144,7 @@ pub fn write(kind: NodeKind, occupant: &Occupant) -> Result<Form, GraphError> {
         Occupant::None => return Ok(Form::None),
         Occupant::Custom(_) => (None, None),
         Occupant::Field(_) => unreachable!("replaced by the shipped source above"),
-        Occupant::Builtin(name) => {
+        Occupant::Named(name) => {
             let entry =
                 registry::named(Kind::from(kind), name).map_err(|e| GraphError(e.to_string()))?;
             (Some(entry.id.clone()), node_version(&entry.source))
@@ -175,7 +175,7 @@ pub fn read(kind: NodeKind, form: Form) -> Result<Occupant, GraphError> {
             registry::named(Kind::from(kind), &name).map_err(|e| {
                 GraphError(format!("the saved built-in `{name}` cannot be read: {e}"))
             })?;
-            return Ok(Occupant::Builtin(name));
+            return Ok(Occupant::Named(name));
         }
         Form::Shader(s) => s,
     };
@@ -320,8 +320,7 @@ impl<'de> Deserialize<'de> for Node {
         }
         // The shipped `field` source with its field chosen is the field's source, as it is built and edited: one
         // spelling, so a stain reads back as it was written.
-        if node.kind == NodeKind::Source && node.occupant == Occupant::Builtin(FIELD_SOURCE.into())
-        {
+        if node.kind == NodeKind::Source && node.occupant == Occupant::Named(FIELD_SOURCE.into()) {
             if let Some(f) = node
                 .params
                 .get(FIELD_SOURCE)

@@ -1116,7 +1116,7 @@ fn qa_mock_stain_preview_an_edit_is_a_set_field_and_the_preview_changes() {
     let before = rig.render();
     // Part II §3.1's combiners: Replace-L and Multiply. Pick the one the combiner does not hold.
     let holds_multiply =
-        matches!(&g0.node(combiner).unwrap().occupant, Occupant::Builtin(id) if id == "multiply");
+        matches!(&g0.node(combiner).unwrap().occupant, Occupant::Named(id) if id == "multiply");
     click_choice(
         &mut rig,
         right,

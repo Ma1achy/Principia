@@ -63,7 +63,7 @@ fn margin_fragment(occupant: &Occupant) -> Fragment {
         node(Kind::Colour, occupant.clone(), &[Some(0), Some(1)]),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("pass_through".into()),
+            Occupant::Named("pass_through".into()),
             &[Some(2), None],
         ),
         node(Kind::Out, Occupant::None, &[Some(3)]),
@@ -158,7 +158,7 @@ fn check_margin_map(occupant: &Occupant) {
 
 #[test]
 fn qa_margin_draws_r962_grey_ramp_over_the_whole_line() {
-    check_margin_map(&Occupant::BuiltIn("margin".into()));
+    check_margin_map(&Occupant::Named("margin".into()));
 }
 
 /// A two-input colour occupant whose body is `body`, `m` the margin `top1 − top2`: the controls' subjects.

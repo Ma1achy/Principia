@@ -84,7 +84,7 @@ fn outcome_graph() -> (StainGraph, NodeId) {
         .add(NodeKind::Source, Occupant::Field("ftle".into()))
         .unwrap_or_else(|e| panic!("{e}"));
     let colour = g
-        .add(NodeKind::Colour, Occupant::Builtin(outcome::name().into()))
+        .add(NodeKind::Colour, Occupant::Named(outcome::name().into()))
         .unwrap_or_else(|e| panic!("{e}"));
     g.connect(source, colour, 0)
         .unwrap_or_else(|e| panic!("{e}"));

@@ -185,7 +185,7 @@ fn colour(render: &RenderState, brightness: Option<Brightness>) -> Colour {
             let (occupant, source) = match &n.occupant {
                 Occupant::None => (None, None),
                 Occupant::Field(f) => (Some(format!("{FIELD_ID}{f}")), None),
-                Occupant::Builtin(id) => (Some(id.clone()), None),
+                Occupant::Named(id) => (Some(id.clone()), None),
                 Occupant::Custom(text) => (None, Some(text.clone())),
                 Occupant::Pinned(p) => (Some(p.id.clone()), Some(p.source.clone())),
             };

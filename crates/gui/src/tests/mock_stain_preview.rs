@@ -102,7 +102,7 @@ fn mock_stain_preview_a_choice_is_one_undoable_set_field() {
     click(&mut h, &mut app, "Replace-L");
     let _ = h.frame(&mut app, Vec::new());
     let replaced = |g: &StainGraph| {
-        g.node(COMBINER).map(|n| &n.occupant) == Some(&Occupant::Builtin("replace_l".into()))
+        g.node(COMBINER).map(|n| &n.occupant) == Some(&Occupant::Named("replace_l".into()))
     };
     check_one_edit((&g0, d0, rows), &app, replaced);
     // The look and the assembled code follow the graph.
@@ -167,7 +167,7 @@ fn mock_stain_preview_look_reads_the_graph() {
         [1.0, 0.12, 0.0, state as f32 / names.len() as f32]
     );
     let mut pass = g.clone();
-    pass.set_occupant(COMBINER, Occupant::Builtin("pass_through".into()))
+    pass.set_occupant(COMBINER, Occupant::Named("pass_through".into()))
         .unwrap();
     assert_eq!(look(&pass)[2], 2.0);
     let mut faded = g.clone();
@@ -262,7 +262,7 @@ fn mock_stain_preview_an_edit_redraws_the_preview() {
     );
     // An edit: the combiner to Pass-through, the colour unshaded by the fade.
     let edit = crate::stain::edited(graph(&app), |g| {
-        g.set_occupant(COMBINER, Occupant::Builtin("pass_through".into()))
+        g.set_occupant(COMBINER, Occupant::Named("pass_through".into()))
     })
     .expect("an edit");
     app.set_field(edit);

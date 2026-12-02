@@ -49,7 +49,7 @@ const COLOUR: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xy
 fn graph(occupant: Occupant) -> (StainGraph, NodeId) {
     let mut g = StainGraph::new();
     let (combiner, out) = (NodeId(0), NodeId(1));
-    g.set_occupant(combiner, Occupant::Builtin("pass_through".into()))
+    g.set_occupant(combiner, Occupant::Named("pass_through".into()))
         .expect("combiner");
     let s = g.add(NodeKind::Source, occupant).expect("source");
     let c = g
@@ -81,7 +81,7 @@ fn drawn(g: &StainGraph) -> String {
 
 /// The shipped `field` source with its parameter set to field number `at`.
 fn shipped(at: usize) -> (StainGraph, NodeId) {
-    let (mut g, s) = graph(Occupant::Builtin("field".into()));
+    let (mut g, s) = graph(Occupant::Named("field".into()));
     g.set_param(s, "field", vec![at as f64]).expect("a field");
     (g, s)
 }
@@ -124,7 +124,7 @@ negative_control!(
     the_parameter_is_the_field_drawn,
     "the parameter left at its default, not set to the field",
     expected = "draws other code than it did",
-    check_each_field(&|_, _| graph(Occupant::Builtin("field".into())))
+    check_each_field(&|_, _| graph(Occupant::Named("field".into())))
 );
 
 fn check_subtypes(shifted: bool) {
@@ -275,12 +275,8 @@ fn check_titles(shifted: bool) {
     for (k, f) in names.iter().enumerate() {
         let mut params = std::collections::BTreeMap::new();
         params.insert("field".to_owned(), vec![k as f64]);
-        let d = describe(
-            NodeKind::Source,
-            &Occupant::Builtin("field".into()),
-            &params,
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
+        let d = describe(NodeKind::Source, &Occupant::Named("field".into()), &params)
+            .unwrap_or_else(|e| panic!("{e}"));
         let want = &names[(k + usize::from(shifted)) % names.len()];
         let label = ledger::display::fields::field(want)
             .unwrap_or_else(|| panic!("`{want}` is not described"))

@@ -53,7 +53,7 @@ fn check_menu(offered: &[Choice]) {
     assert!(
         !sources
             .iter()
-            .any(|c| c.occupant == Occupant::Builtin("field".into())),
+            .any(|c| c.occupant == Occupant::Named("field".into())),
         "the field source offered twice"
     );
 }
@@ -67,7 +67,7 @@ fn the_menu_offers_one_field_source() {
     // The other sources are still offered.
     assert!(offered
         .iter()
-        .any(|c| c.slot == NodeKind::Source && c.occupant == Occupant::Builtin("zero".into())));
+        .any(|c| c.slot == NodeKind::Source && c.occupant == Occupant::Named("zero".into())));
     let mut per_field = offered.to_vec();
     let one = per_field
         .iter()
@@ -212,10 +212,10 @@ fn check_reopens(g: &StainGraph, node: NodeId, field: &str) {
 /// field into its second (the outcome palette reads the outcome itself, whatever its input).
 fn margin(g: &StainGraph) -> StainGraph {
     let mut g = g.clone();
-    g.set_occupant(PALETTE, Occupant::Builtin("margin".into()))
+    g.set_occupant(PALETTE, Occupant::Named("margin".into()))
         .expect("margin");
     let zero = g
-        .add(NodeKind::Source, Occupant::Builtin("zero".into()))
+        .add(NodeKind::Source, Occupant::Named("zero".into()))
         .expect("the zero field");
     g.connect(zero, PALETTE, 1).expect("into its second input");
     g
@@ -617,7 +617,7 @@ fn check_rows(part: &controls::Part, names: &[String]) {
 fn a_ramps_picker_lists_the_ramps_own_fields() {
     let d = engine::contract::stain::describe::describe(
         NodeKind::Colour,
-        &Occupant::Builtin("field_ramp".into()),
+        &Occupant::Named("field_ramp".into()),
         &Default::default(),
     )
     .expect("the field ramp");
@@ -670,7 +670,7 @@ fn check_ramp_row(
 fn a_ramps_picker_reads_the_field_descriptions() {
     let d = engine::contract::stain::describe::describe(
         NodeKind::Colour,
-        &Occupant::Builtin("field_ramp".into()),
+        &Occupant::Named("field_ramp".into()),
         &Default::default(),
     )
     .expect("the field ramp");
@@ -727,7 +727,7 @@ fn a_ramps_picker_reads_the_field_descriptions() {
     let m0 = ramp.iter().position(|f| f == "m0").expect("m0") as f64;
     let at_m0 = engine::contract::stain::describe::describe(
         NodeKind::Colour,
-        &Occupant::Builtin("field_ramp".into()),
+        &Occupant::Named("field_ramp".into()),
         &[("field".to_owned(), vec![m0])].into(),
     )
     .expect("the field ramp on m0");
@@ -737,7 +737,7 @@ fn a_ramps_picker_reads_the_field_descriptions() {
     let length = ramp.iter().position(|f| f == "length").expect("length") as f64;
     let at_length = engine::contract::stain::describe::describe(
         NodeKind::Colour,
-        &Occupant::Builtin("field_ramp".into()),
+        &Occupant::Named("field_ramp".into()),
         &[("field".to_owned(), vec![length])].into(),
     )
     .expect("the field ramp on length");

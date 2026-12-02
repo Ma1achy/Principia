@@ -77,7 +77,7 @@ negative_control!(
     expected = "the catalogue's default composition is not the preset's payload",
     {
         let mut g = preset::graph(Section::Production, "outcome").expect("outcome");
-        g.set_occupant(COMBINER, Occupant::Builtin("multiply".into()))
+        g.set_occupant(COMBINER, Occupant::Named("multiply".into()))
             .expect("occupant");
         catalogue_outcome_is_the_file(&g);
     }
@@ -107,12 +107,12 @@ negative_control!(
     {
         let mut g = preset::graph(Section::Production, "outcome").expect("outcome");
         let text =
-            assembled::node_source(NodeKind::Colour, &Occupant::Builtin("outcome_state".into()))
+            assembled::node_source(NodeKind::Colour, &Occupant::Named("outcome_state".into()))
                 .expect("source")
                 .expect("a source");
         let form = engine::contract::stain::saved::write(
             NodeKind::Colour,
-            &Occupant::Builtin("outcome_state".into()),
+            &Occupant::Named("outcome_state".into()),
         )
         .expect("form");
         let mut json = serde_json::to_value(&form).expect("json");
@@ -132,7 +132,7 @@ fn a_real_edit(g: &StainGraph) -> StainEdit {
     let _ = g;
     StainEdit::Occupant {
         node: COMBINER,
-        occupant: Occupant::Builtin("multiply".into()),
+        occupant: Occupant::Named("multiply".into()),
     }
 }
 
@@ -146,7 +146,7 @@ fn preset_locked_fork() {
     // A refused edit forks nothing.
     let same = StainEdit::Occupant {
         node: COMBINER,
-        occupant: Occupant::Builtin("pass_through".into()),
+        occupant: Occupant::Named("pass_through".into()),
     };
     assert_eq!(loaded.apply(&same), Err(Refusal::NoChange));
     assert!(
@@ -173,7 +173,7 @@ fn preset_locked_fork() {
     );
     let back = StainEdit::Occupant {
         node: COMBINER,
-        occupant: Occupant::Builtin("pass_through".into()),
+        occupant: Occupant::Named("pass_through".into()),
     };
     assert_eq!(loaded.apply(&back), Ok(Applied::InPlace));
 
@@ -215,7 +215,7 @@ fn check_whole_graph_forks(section: Section, id: &str) {
         "a refused whole-graph edit forked"
     );
     let mut next = pristine.graph.clone();
-    next.set_occupant(COMBINER, Occupant::Builtin("multiply".into()))
+    next.set_occupant(COMBINER, Occupant::Named("multiply".into()))
         .expect("occupant");
     assert_eq!(
         loaded.apply(&StainEdit::Graph(next.clone())),
@@ -262,7 +262,7 @@ fn preset_bivariate() {
         );
         assert_eq!(
             g.node(COMBINER).map(|n| n.occupant.clone()),
-            Some(Occupant::Builtin("replace_l".into())),
+            Some(Occupant::Named("replace_l".into())),
             "{id}: the combiner does not give L to the brightness"
         );
         assert!(

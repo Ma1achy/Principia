@@ -99,7 +99,7 @@ fn stained() -> (StainGraph, [NodeId; 4]) {
         .add(NodeKind::Source, Occupant::Field("ftle".into()))
         .unwrap();
     let colour = g
-        .add(NodeKind::Colour, Occupant::Builtin("outcome_state".into()))
+        .add(NodeKind::Colour, Occupant::Named("outcome_state".into()))
         .unwrap();
     let s2 = g
         .add(NodeKind::Source, Occupant::Field("t_end_step".into()))
@@ -271,7 +271,7 @@ fn logged(g: &StainGraph) -> String {
             let occupant = match &n.occupant {
                 Occupant::None => "none".to_owned(),
                 Occupant::Field(f) => f.clone(),
-                Occupant::Builtin(b) => b.clone(),
+                Occupant::Named(b) => b.clone(),
                 Occupant::Custom(_) => "custom".to_owned(),
                 Occupant::Pinned(p) => p.id.clone(),
             };

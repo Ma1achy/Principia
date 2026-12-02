@@ -89,7 +89,7 @@ fn custom(text: &str) -> Occupant {
 }
 
 fn builtin(id: &str) -> Occupant {
-    Occupant::Builtin(id.to_owned())
+    Occupant::Named(id.to_owned())
 }
 
 const COLOUR: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz; }";
@@ -245,7 +245,7 @@ fn forced_invalid(mut nodes: Vec<assemble::Node>, how: u8) -> Vec<assemble::Node
     match how % 5 {
         0 => nodes.push(extra(
             Kind::Combiner,
-            assemble::Occupant::BuiltIn("multiply".into()),
+            assemble::Occupant::Named("multiply".into()),
             2,
         )),
         1 => nodes.push(extra(Kind::Out, assemble::Occupant::None, 1)),

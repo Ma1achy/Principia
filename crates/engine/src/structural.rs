@@ -89,7 +89,7 @@ pub enum Level {
 /// `level` set and its other params their defaults.
 pub fn boundaries(level: Level) -> Result<StainGraph, GraphError> {
     let mut g = StainGraph::new();
-    let p = overlay(&mut g, Occupant::Builtin("edge_line".to_owned()))?;
+    let p = overlay(&mut g, Occupant::Named(registry::EDGE_LINE.to_owned()))?;
     g.set_param(p, "level", vec![f64::from(level as u32)])?;
     Ok(g)
 }

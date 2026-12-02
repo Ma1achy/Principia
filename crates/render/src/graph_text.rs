@@ -111,7 +111,7 @@ fn write_tagged(entries: &[Entry], tags: &[String]) -> Result<String, String> {
         let (tag, source) = match &e.occupant {
             Occupant::None => ("none".to_owned(), None),
             Occupant::Field(f) => (format!("field {}", word(f)?), source_of(e)?),
-            Occupant::BuiltIn(id) => (format!("builtin {}", word(id)?), source_of(e)?),
+            Occupant::Named(id) => (format!("builtin {}", word(id)?), source_of(e)?),
             Occupant::Custom(_) => ("custom".to_owned(), source_of(e)?),
         };
         let tag = tags.get(k).cloned().unwrap_or(tag);
@@ -299,7 +299,7 @@ fn entry(fields: &str, body: Option<&str>) -> Result<(Entry, String), String> {
         ("none", None, None) => Occupant::None,
         ("custom", None, Some(text)) => Occupant::Custom(text.to_owned()),
         ("field", Some(f), Some(text)) => as_shipped(kind, Occupant::Field(f.to_owned()), text),
-        ("builtin", Some(b), Some(text)) => as_shipped(kind, Occupant::BuiltIn(b.to_owned()), text),
+        ("builtin", Some(b), Some(text)) => as_shipped(kind, Occupant::Named(b.to_owned()), text),
         _ => return Err(format!("node {id}'s marker and code do not agree")),
     };
     let tag = match arg {

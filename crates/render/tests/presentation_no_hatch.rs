@@ -684,7 +684,7 @@ fn test_stain(edit: Option<(&str, &str)>) -> (FieldRamp, Mode) {
     let post = ramp_mode(&d_min, edit).post;
     let mode = Mode {
         name: "test stain",
-        colour: Occupant::BuiltIn(outcome::name().to_owned()),
+        colour: Occupant::Named(outcome::name().to_owned()),
         brightness: Occupant::Custom(d_min.wgsl()),
         combiner: "replace_l",
         post,

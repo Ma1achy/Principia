@@ -217,7 +217,7 @@ pub enum Occupant {
     /// The built-in source of a read-side field, by its member name (render_gui_spec Part II §3.1: "which ctx field").
     Field(String),
     /// A shipped source, by its name in its slot (`registry::Entry::name`): `pass_through`, `debug/generated/state`.
-    BuiltIn(String),
+    Named(String),
     /// A custom occupant's WGSL, as written.
     Custom(String),
 }
@@ -772,7 +772,7 @@ pub fn occupant_source(kind: Kind, occupant: &Occupant) -> Result<Option<String>
             Ok(Some(text))
         }
         (_, Occupant::Field(_)) => refuse("a field: only a source does"),
-        (_, Occupant::BuiltIn(id)) => crate::registry::named(kind, id)
+        (_, Occupant::Named(id)) => crate::registry::named(kind, id)
             .map(|e| Some(e.source.clone()))
             .map_err(|e| AssembleError::Occupant(e.to_string())),
         (_, Occupant::Custom(text)) => Ok(Some(text.clone())),
@@ -1203,7 +1203,7 @@ impl Canonical {
             };
             out.push('{');
             #[cfg(feature = "controls")]
-            if let (true, Occupant::BuiltIn(id)) = (probe::id_in_key(), &n.occupant) {
+            if let (true, Occupant::Named(id)) = (probe::id_in_key(), &n.occupant) {
                 json_string("builtin", &mut out);
                 out.push(':');
                 json_string(id, &mut out);
@@ -1704,7 +1704,7 @@ fn label(occupant: &Occupant) -> String {
     match occupant {
         Occupant::None => "None".into(),
         Occupant::Field(f) => format!("the built-in source of `{f}`"),
-        Occupant::BuiltIn(id) => format!("built-in `{id}`"),
+        Occupant::Named(id) => format!("built-in `{id}`"),
         Occupant::Custom(_) => "custom".into(),
     }
 }

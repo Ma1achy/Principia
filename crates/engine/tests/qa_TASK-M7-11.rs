@@ -368,11 +368,11 @@ fn check_singletons(g: &StainGraph) {
     let edits = [
         StainEdit::Add {
             kind: NodeKind::Combiner,
-            occupant: Occupant::Builtin("multiply".into()),
+            occupant: Occupant::Named("multiply".into()),
         },
         StainEdit::Add {
             kind: NodeKind::Combiner,
-            occupant: Occupant::Builtin("pass_through".into()),
+            occupant: Occupant::Named("pass_through".into()),
         },
         StainEdit::Add {
             kind: NodeKind::Out,
@@ -1202,7 +1202,7 @@ fn check_pick(node_kind: NodeKind, occupant: Occupant, picks: usize) -> u32 {
 
 #[test]
 fn qa_stain_pick_occupant_one_setfield() {
-    check_pick(NodeKind::Combiner, Occupant::Builtin("multiply".into()), 1);
+    check_pick(NodeKind::Combiner, Occupant::Named("multiply".into()), 1);
     let other = assemble::source_fields()
         .unwrap()
         .into_iter()
@@ -1219,7 +1219,7 @@ negative_control!(
     "two picks sent make two entries, so the one-entry check fails",
     expected = "made 2 undo entries",
     {
-        check_pick(NodeKind::Combiner, Occupant::Builtin("multiply".into()), 2);
+        check_pick(NodeKind::Combiner, Occupant::Named("multiply".into()), 2);
     }
 );
 

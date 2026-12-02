@@ -803,7 +803,7 @@ fn check_occupant(want: &render::assemble::Occupant) {
 fn golden_scene_outcome_is_the_built_in() {
     use render::assemble::Occupant;
     use render::colour::outcome;
-    check_occupant(&Occupant::BuiltIn(outcome::name().to_owned()));
+    check_occupant(&Occupant::Named(outcome::name().to_owned()));
     let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
     let s = named("outcome");
     let built_in = s

@@ -42,11 +42,11 @@ fn fed(kind: Kind, occupant: Occupant, colour: Option<usize>) -> Node {
 const SHOW: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x); }";
 
 fn zero() -> Node {
-    node(Kind::Source, Occupant::BuiltIn(ZERO.to_owned()), &[])
+    node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[])
 }
 
 fn pass_through() -> Occupant {
-    Occupant::BuiltIn("pass_through".into())
+    Occupant::Named("pass_through".into())
 }
 
 /// The graph that shows `occupant` in a node of `kind`: the zero source into it, the rest of the backbone the
@@ -94,7 +94,7 @@ fn sim_key(name: &str) -> Option<f64> {
 fn rows() -> Vec<(String, Vec<Node>)> {
     let mut out = Vec::new();
     for e in registry::registry().unwrap_or_else(|e| panic!("{e}")) {
-        let occupant = Occupant::BuiltIn(e.name().to_owned());
+        let occupant = Occupant::Named(e.name().to_owned());
         out.push((format!("registry {}", e.id), showing(e.slot, occupant)));
     }
     for f in assemble::source_fields().unwrap_or_else(|e| panic!("{e}")) {

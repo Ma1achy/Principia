@@ -226,7 +226,7 @@ fn stain(colour: &str) -> Stain {
         n(Kind::Colour, Occupant::Custom(colour.into()), &[Some(0)]),
         n(
             Kind::Combiner,
-            Occupant::BuiltIn("pass_through".into()),
+            Occupant::Named("pass_through".into()),
             &[Some(1), None],
         ),
         n(Kind::Out, Occupant::None, &[Some(2)]),

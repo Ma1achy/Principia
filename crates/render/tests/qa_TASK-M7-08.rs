@@ -548,7 +548,7 @@ fn stain(colour: Occupant) -> Stain {
         node(Kind::Brightness, Occupant::None, vec![Some(0)]),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("replace_l".to_owned()),
+            Occupant::Named("replace_l".to_owned()),
             vec![Some(1), Some(2)],
         ),
         node(Kind::Out, Occupant::None, vec![Some(3)]),
@@ -671,7 +671,7 @@ fn check_filter(colour: Occupant) {
 
 #[test]
 fn categorical_filter_qa_state_map_filters() {
-    check_filter(Occupant::BuiltIn(outcome::name().to_owned()));
+    check_filter(Occupant::Named(outcome::name().to_owned()));
 }
 
 #[cfg(feature = "controls")]

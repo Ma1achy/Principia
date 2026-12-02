@@ -42,8 +42,11 @@ pub const OUT: NodeId = NodeId(1);
 pub fn default_graph() -> StainGraph {
     let mut g = StainGraph::new();
     let checked = "the mock's graph is a stain graph";
-    g.set_occupant(COMBINER, Occupant::Builtin("multiply".into()))
-        .expect(checked);
+    g.set_occupant(
+        COMBINER,
+        Occupant::Named(engine::render::registry::MULTIPLY.into()),
+    )
+    .expect(checked);
     let outcome = g
         .add(NodeKind::Source, Occupant::Field(OUTCOME_FIELD.into()))
         .expect(checked);
@@ -53,7 +56,7 @@ pub fn default_graph() -> StainGraph {
     let palette = g
         .add(
             NodeKind::Colour,
-            Occupant::Builtin(engine::contract::legend::outcome_palette().into()),
+            Occupant::Named(engine::contract::legend::outcome_palette().into()),
         )
         .expect(checked);
     let fade = g
@@ -108,8 +111,8 @@ pub fn look(g: &StainGraph) -> Look {
         n.params.get(FADE).map_or(declared, |v| v[0])
     });
     let combiner = match g.node(COMBINER).map(|n| &n.occupant) {
-        Some(Occupant::Builtin(id)) if id == "multiply" => 0.0,
-        Some(Occupant::Builtin(id)) if id == "replace_l" => 1.0,
+        Some(Occupant::Named(id)) if id == engine::render::registry::MULTIPLY => 0.0,
+        Some(Occupant::Named(id)) if id == engine::render::registry::REPLACE_L => 1.0,
         _ => 2.0,
     };
     [
@@ -127,7 +130,7 @@ fn occupant_name(o: &Occupant) -> &str {
     match o {
         Occupant::None => "none",
         Occupant::Field(f) => f,
-        Occupant::Builtin(id) => id,
+        Occupant::Named(id) => id,
         Occupant::Custom(_) => "custom",
         Occupant::Pinned(p) => &p.id,
     }
@@ -166,8 +169,8 @@ pub fn assembled(g: &StainGraph) -> String {
     };
     let (colour, brightness) = (into(0), into(1));
     let combine = match g.node(COMBINER).map(|n| occupant_name(&n.occupant)) {
-        Some("multiply") => "c * b",
-        Some("replace_l") => "with_l(c, b)",
+        Some(engine::render::registry::MULTIPLY) => "c * b",
+        Some(engine::render::registry::REPLACE_L) => "with_l(c, b)",
         _ => "c",
     };
     format!(

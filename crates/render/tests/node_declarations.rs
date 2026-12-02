@@ -234,7 +234,7 @@ fn example_graph(text: &str) -> Vec<Node> {
         },
         Node {
             kind: Kind::Combiner,
-            occupant: Occupant::BuiltIn("pass_through".into()),
+            occupant: Occupant::Named("pass_through".into()),
             inputs: vec![Some(1), None],
         },
         Node {

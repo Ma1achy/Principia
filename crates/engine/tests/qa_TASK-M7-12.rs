@@ -163,7 +163,7 @@ fn custom(text: &str) -> Occupant {
 }
 
 fn builtin(id: &str) -> Occupant {
-    Occupant::Builtin(id.to_owned())
+    Occupant::Named(id.to_owned())
 }
 
 fn field(name: &str) -> Occupant {
