@@ -2,10 +2,11 @@
 //!
 //! [`record`] is the record format and its tile geometry, [`writer`] the tiled writer, [`search`] §4's three searches
 //! on read and [`reader`] the majority-vote reader with its three outcomes. [`hybrid`] is §5's hybrid variant, its
-//! writer and the angle search that reads it after arbitrary rotation. [`Image`] is the pixels both sides work on.
+//! writer and the angle search that reads it after arbitrary rotation. [`png`] is the PNG export and read-back on top of them. [`Image`] is the pixels both sides work on.
 
 pub mod hybrid;
 pub mod payload;
+pub mod png;
 pub mod reader;
 pub mod record;
 pub mod search;

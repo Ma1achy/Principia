@@ -1,0 +1,6 @@
+{
+  "description": "64²: one tile of the current payload's config alone",
+  "side": 64,
+  "shader": false,
+  "expected": "pass"
+}
