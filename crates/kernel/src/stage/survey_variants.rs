@@ -209,7 +209,6 @@ macro_rules! entries {
 }
 
 /// One occupant's entry with the shadow on.
-#[allow(unused_macros)]
 macro_rules! ftle_entries {
     ($($occupant:ty, $on:ident;)*) => {$(
         /// The entry of the occupant with the shadow on.
@@ -235,10 +234,9 @@ entries! {
     Rk4, survey_rk4;
 }
 
-// DIAGNOSTIC: the shadow entries are held back while naga's EmptyStruct rejection is bisected.
-// ftle_entries! {
-//     Kdk, survey_kdk_ftle;
-//     Yoshida4, survey_yoshida4_ftle;
-//     Yoshida6, survey_yoshida6_ftle;
-//     Rk4, survey_rk4_ftle;
-// }
+ftle_entries! {
+    Kdk, survey_kdk_ftle;
+    Yoshida4, survey_yoshida4_ftle;
+    Yoshida6, survey_yoshida6_ftle;
+    Rk4, survey_rk4_ftle;
+}

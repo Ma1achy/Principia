@@ -89,6 +89,10 @@ pub struct BenettinParams<R> {
 
 /// What the shadow holds between macro-steps, `x'` itself or `δ⃗ = x' − x`, and how it marches (the module's note).
 pub trait ShadowForm: Sized {
+    /// What a [`Benettin`] holds in place of the form: one word, never a zero-sized marker, which the SPIR-V build
+    /// turns into an empty struct that naga rejects.
+    type Tag: Copy + Default + core::fmt::Debug + PartialEq;
+
     /// Whether the held state is the displacement `δ⃗`.
     const DISPLACEMENT: bool;
 
@@ -108,6 +112,8 @@ pub trait ShadowForm: Sized {
 pub struct Absolute;
 
 impl ShadowForm for Absolute {
+    type Tag = u32;
+
     const DISPLACEMENT: bool = false;
 
     /// `x'` through its own cadence, `N_sub` as the sample's and at most `taken` substeps.
@@ -136,6 +142,8 @@ impl ShadowForm for Absolute {
 pub struct Displacement<D = Plain>(PhantomData<D>);
 
 impl<D: ForceDifference> ShadowForm for Displacement<D> {
+    type Tag = u32;
+
     const DISPLACEMENT: bool = true;
 
     /// The sample's macro-step replayed from `start` with `δ⃗` beside it ([`Advance::advance_joint`]), `taken` joint
@@ -378,7 +386,7 @@ impl<R: WrapperReal> JointCadence<R> for JointLimited<'_, R> {
 /// One sample's Benettin shadow in the form `F` (the module's note): what it holds, its own cadence, `S` and the
 /// macro-steps since its last renormalisation.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Benettin<R, F> {
+pub struct Benettin<R, F: ShadowForm> {
     /// `x'` ([`Absolute`]) or `δ⃗` ([`Displacement`]); the masses are the sample's.
     held: State<R>,
     /// The force evaluation at `x'`'s positions ([`Absolute`]; unused by [`Displacement`], whose joint step reads the
@@ -392,7 +400,7 @@ pub struct Benettin<R, F> {
     s_sum: R,
     /// The completed macro-steps since the last renormalisation.
     since: u32,
-    form: PhantomData<F>,
+    form: F::Tag,
 }
 
 impl<R: WrapperReal, F: ShadowForm> Benettin<R, F> {
@@ -419,7 +427,7 @@ impl<R: WrapperReal, F: ShadowForm> Benettin<R, F> {
             params,
             s_sum: R::default(),
             since: 0,
-            form: PhantomData,
+            form: Default::default(),
         }
     }
 
