@@ -1024,11 +1024,36 @@ fn qa_home_button_does_not_take_a_click_on_a_window_over_it() {
     rig.moved();
     rig.open(Window::Run);
     let corner = rig.button().center();
-    let r = rig.drawn(Window::Run);
-    let from = pos2(r.min.x + 80.0, r.min.y + 14.0);
-    rig.drag(from, from + (corner - r.center()));
+    // The window is dragged so that its title, a label that takes no command, lies over the corner: found where it is
+    // drawn, so the click tests the window's cover and not one of its controls. The title, not a row below it, as the
+    // corner sits near the screen's top, where the window cannot rise further.
+    let title = |rig: &mut Rig| {
+        let output = rig.h.frame(&mut rig.app, Vec::new());
+        let scale = rig.h.pixels_per_point();
+        let window = rig.drawn(Window::Run);
+        rig.h
+            .names(&output)
+            .into_iter()
+            .filter(|n| n.name == run::TITLE)
+            .filter_map(|n| n.rect)
+            .map(|r| {
+                Rect::from_min_max(
+                    pos2(r[0] as f32 / scale, r[1] as f32 / scale),
+                    pos2(r[2] as f32 / scale, r[3] as f32 / scale),
+                )
+            })
+            .find(|r| window.contains(r.center()))
+            .expect("Run's title drawn in its window")
+    };
+    let at = title(&mut rig).center();
+    rig.drag(at, corner);
     let r = rig.drawn(Window::Run);
     assert!(r.expand(-4.0).contains(corner), "{r:?} covers {corner:?}");
+    let l = title(&mut rig);
+    assert!(
+        l.expand(1.0).contains(corner),
+        "the title {l:?} over {corner:?}"
+    );
     let (plane, depth) = (rig.sim().plane.clone(), rig.depth());
     let unmoved = |rig: &Rig| assert_eq!(rig.sim().plane, plane, "the click was the window's");
     let no_command = |rig: &Rig| assert_eq!(rig.depth(), depth, "no command");

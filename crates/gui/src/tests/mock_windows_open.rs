@@ -281,7 +281,7 @@ fn mock_windows_open_run_names_the_contracts_fields_and_no_tolerance() {
         .chain([
             "T_horizon",
             run::CEILING.name,
-            run::CRITERION,
+            "Closure",
             "Recompute",
             "Cancel",
             "64",
@@ -493,30 +493,40 @@ fn mock_windows_open_run_draft_and_its_controls() {
     assert_eq!(d.text[0], "64");
     assert_eq!(d.text[8], "0.4");
     assert!(
-        d.text[1].is_empty(),
-        "an absent default shows empty, its hint —"
+        d.text[run::FIELDS.len()].is_empty(),
+        "the ceiling has no default: empty, its hint —"
     );
     assert!(!d.fast_math, "compute fast-math off by default (R-297)");
     let mut d = run::Draft::default();
     let horizon = engine::contract::sim_config::Horizon { t: run::T_DEFAULT };
     let mut edits = Vec::new();
     for (id, check) in [
-        (run::AARSETH, run::Occupant::AarsethZare),
-        (run::HEGGIE, run::Occupant::Heggie),
+        (run::AARSETH, run::Regularisation::AarsethZare),
+        (run::HEGGIE, run::Regularisation::Heggie),
     ] {
         run::activate(id, &mut d, &horizon, &mut edits);
-        assert_eq!(d.occupant, check);
+        assert_eq!(d.occupant.regularisation, check);
     }
+    for (id, check, _) in run::STEPPERS {
+        run::activate(id, &mut d, &horizon, &mut edits);
+        assert_eq!(d.occupant.stepper, check);
+    }
+    for (id, check, _) in run::ESCAPE_RULES {
+        run::activate(id, &mut d, &horizon, &mut edits);
+        assert_eq!(d.escape_rule, check);
+    }
+    run::activate(run::STOP_ON_ESCAPE, &mut d, &horizon, &mut edits);
+    assert!(d.sim.stop_on_escape);
     run::activate(run::QUALITY_CUSTOM, &mut d, &horizon, &mut edits);
-    assert_eq!(d.quality, run::Quality::Custom);
+    assert_eq!(d.quality.mode, crate::windows::quality::Mode::Custom);
     run::activate(run::QUALITY_AUTO, &mut d, &horizon, &mut edits);
-    assert_eq!(d.quality, run::Quality::Auto);
+    assert_eq!(d.quality.mode, crate::windows::quality::Mode::Auto);
     run::activate(run::FAST_MATH, &mut d, &horizon, &mut edits);
     assert!(d.fast_math);
     run::activate(run::FAST_MATH, &mut d, &horizon, &mut edits);
     assert!(!d.fast_math);
     run::activate(run::RECOMPUTE, &mut d, &horizon, &mut edits);
-    assert_eq!(d.progress, Some(1.0));
+    assert_eq!(d.progress, Some(0.0));
     run::activate(run::CANCEL, &mut d, &horizon, &mut edits);
     assert_eq!(d.progress, None);
     let before = d.clone();
@@ -532,16 +542,20 @@ fn mock_windows_open_run_draft_and_its_controls() {
 
 #[test]
 fn mock_windows_open_run_t_horizon_steps_in_its_range() {
-    let (lo, hi) = run::T_RANGE;
     let mut d = run::Draft::default();
+    let (lo, hi) = run::t_range(&d);
+    assert_eq!((lo, hi), (0.4, 200.0));
     run::adjust(&adjust(run::T_HORIZON, StepKind::Bounded, 1.0), &mut d);
     assert!(
-        (d.t_horizon - (lo + 0.01 * (hi - lo))).abs() < 1e-9,
+        (d.t_horizon - (run::T_DEFAULT + 0.01 * (hi - lo))).abs() < 1e-9,
         "{}",
         d.t_horizon
     );
     // At the bottom of the range ↓ stays; at the top ↑ stays.
-    let mut d = run::Draft::default();
+    let mut d = run::Draft {
+        t_horizon: lo,
+        ..Default::default()
+    };
     run::adjust(&adjust(run::T_HORIZON, StepKind::Bounded, -1.0), &mut d);
     assert_eq!(d.t_horizon, lo);
     for _ in 0..20 {
@@ -1969,12 +1983,13 @@ fn mock_windows_open_run_fields_show_their_own_text_and_marks() {
     let want: Vec<Option<String>> = (0..fields.len()).map(|k| Some(format!("v{k}"))).collect();
     let own = |shown: &[Option<String>]| assert_eq!(shown, want, "each field its own text");
     let mut last = Vec::new();
-    for (occupant, quality) in [
-        (run::Occupant::AarsethZare, run::Quality::Auto),
-        (run::Occupant::Heggie, run::Quality::Custom),
+    use crate::windows::quality::Mode;
+    for (regularisation, quality) in [
+        (run::Regularisation::AarsethZare, Mode::Auto),
+        (run::Regularisation::Heggie, Mode::Custom),
     ] {
-        app.windows.run.occupant = occupant;
-        app.windows.run.quality = quality;
+        app.windows.run.occupant.regularisation = regularisation;
+        app.windows.run.quality.mode = quality;
         let mut shown = Vec::new();
         for f in &fields {
             // Each field scrolled into view in turn, its text read where it is drawn.
@@ -2011,9 +2026,9 @@ fn mock_windows_open_run_fields_show_their_own_text_and_marks() {
         let output = h.frame(&mut app, Vec::new());
         let auto = [run::QUALITY_AUTO, run::QUALITY_CUSTOM]
             .map(|id| selected(&node_at(&app, &output, id, Role::Button)));
-        let is_heggie = occupant == run::Occupant::Heggie;
-        let is_auto = quality == run::Quality::Auto;
-        assert_eq!(heggie, [is_heggie, !is_heggie], "{occupant:?}");
+        let is_heggie = regularisation == run::Regularisation::Heggie;
+        let is_auto = quality == Mode::Auto;
+        assert_eq!(heggie, [is_heggie, !is_heggie], "{regularisation:?}");
         assert_eq!(auto, [is_auto, !is_auto], "{quality:?}");
     }
     rejects("a field showing another's text", || {
@@ -2184,8 +2199,7 @@ fn mock_windows_open_profiler_fast_math_line_uses_the_wire_names() {
     rejects("a Debug name on the line", || assert!(got.contains("On")));
 }
 
-/// Run's Refinement: frame budget, max depth, E and the ceiling directly under Refinement, before the "quality: Custom"
-/// frame, which heads its own fields only (§G5; gui review 5529720235, finding 6).
+/// Run's Refinement: frame budget, max depth, E and the ceiling first, then the Custom fields N and FTLE.
 #[test]
 fn mock_windows_open_run_refinement_items_come_before_the_custom_frame() {
     let (mut app, mut h) = fresh();
@@ -2204,20 +2218,19 @@ fn mock_windows_open_run_refinement_items_come_before_the_custom_frame() {
         assert_eq!(found.len(), 1, "{name}: {found:?}");
         found[0].0.min.y
     };
-    let custom = top(run::CUSTOM_HEADING);
-    let fields: Vec<&str> = run::FIELDS
+    let custom = top(run::QUALITY_FIELDS[3].1);
+    let fields: Vec<&str> = run::QUALITY_FIELDS[..3]
         .iter()
-        .filter(|f| f.section == run::REFINEMENT)
-        .chain([&run::CEILING])
-        .map(|f| f.name)
+        .map(|f| f.1)
+        .chain([run::CEILING.name])
         .collect();
     assert_eq!(fields.len(), 4);
     let above = |field: f32, custom: f32| assert!(field < custom, "{field} not above {custom}");
     for f in &fields {
         above(top(f), custom);
     }
-    assert!(top(run::CUSTOM_FIELDS) > custom);
-    rejects("a field under quality: Custom", || {
+    assert!(top("FTLE") > custom);
+    rejects("a field below the Custom fields", || {
         above(custom + 1.0, custom)
     });
 }

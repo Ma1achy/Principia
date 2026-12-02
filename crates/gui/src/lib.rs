@@ -122,6 +122,7 @@ mod tests {
     mod real_field;
     mod real_stain;
     mod real_stain_drawn;
+    mod run_fields;
     mod save_view_as_chart;
     mod saved_latent_chart;
     mod scope_tab_order_mock;

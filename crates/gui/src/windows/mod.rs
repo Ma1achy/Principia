@@ -30,6 +30,7 @@ pub mod export;
 pub mod inspector;
 pub mod place;
 pub mod profiler;
+pub mod quality;
 pub mod run;
 
 use eframe::egui::{self, Id, LayerId, Rect, Response, RichText, ScrollArea, Sense, Ui, UiBuilder};
