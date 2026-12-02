@@ -245,6 +245,7 @@ fn chart_types() -> Vec<String> {
                 "HeldK",
                 "Paired",
                 "ThirdBody",
+                "BurrauLattice",
             ]
             .contains(&t.as_str())
         }));
