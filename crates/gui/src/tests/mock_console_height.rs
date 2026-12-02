@@ -20,7 +20,7 @@ use super::support::{
 use crate::app::App;
 use crate::explore::breadcrumb;
 use crate::explore::footer::FOOTER;
-use crate::explore::hover_label::{BACKING, LISTEN_HINT};
+use crate::explore::hover_label::BACKING;
 use crate::explore::manifold_view::chart::editor_ends_above;
 use crate::explore::manifold_view::lock::LOCK_HERE;
 use crate::explore::manifold_view::navigate::figure_coords;
@@ -179,13 +179,13 @@ fn mock_console_height_is_held_at_both_ends() {
     // Up past the top bar: the full height below it, never over it.
     drag_edge(&mut h, &mut app, -2000.0);
     same(drawn(&app), page);
-    // Down past the footer: the header bar and three log rows.
+    // Down past the footer: the header bar and four log rows.
     drag_edge(&mut h, &mut app, 2000.0);
     let least = drawn(&app);
     near(least.height(), MIN_CONSOLE_H, "the least height");
     near(least.max.y, page.max.y, "docked");
     let _ = h.frame(&mut app, Vec::new());
-    assert_eq!(app.windows.console.page, 3, "three log rows show");
+    assert_eq!(app.windows.console.page, 4, "four log rows show");
     let log = app.keyboard.place_of(LOG).expect("the log").rect;
     assert!(least.contains_rect(log), "{log:?} in {least:?}");
     let foot = app.keyboard.place_of(HEADER).expect("the header").rect;
@@ -620,8 +620,9 @@ fn mock_console_height_maximised_it_covers_the_panels_and_the_figure() {
 
 #[test]
 fn mock_console_height_the_hover_label_stays_on_the_strip_it_leaves() {
-    // A strip of figure shorter than the label, whose top `placed` holds at the figure's top, so its height overruns.
-    const STRIP: f32 = 20.0;
+    // A strip of figure shorter than the label, one row 20 points tall, whose top `placed` holds at the figure's top, so
+    // its height overruns.
+    const STRIP: f32 = 14.0;
     let (mut app, mut h) = opened();
     let figure = current(&h, &app).figure;
     let by = figure.min.y + STRIP - drawn(&app).min.y;
@@ -633,13 +634,15 @@ fn mock_console_height_the_hover_label_stays_on_the_strip_it_leaves() {
     let _ = h.frame(&mut app, vec![Event::PointerMoved(cursor)]);
     let _ = h.frame(&mut app, Vec::new());
     let output = h.frame(&mut app, Vec::new());
-    let hint = format!(" · {LISTEN_HINT}");
+    let s = app.snapshot();
+    let sample = s.sample.as_ref().expect("a sample under the cursor");
+    let text = crate::explore::hover_label::text(sample, s.render.playhead.t, s.sim.horizon.t);
     let label: Vec<(Rect, Rect)> = output
         .shapes
         .iter()
         .filter_map(|clipped| match &clipped.shape {
             Shape::Rect(r) if r.fill == BACKING => Some((r.rect, clipped.clip_rect)),
-            Shape::Text(t) if t.galley.text().ends_with(&hint) => {
+            Shape::Text(t) if t.galley.text() == text => {
                 Some((t.galley.rect.translate(t.pos.to_vec2()), clipped.clip_rect))
             }
             _ => None,

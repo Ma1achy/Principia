@@ -1831,7 +1831,7 @@ fn nodes(output: &egui::FullOutput, name: &str) -> Vec<(egui::Rect, bool)> {
 }
 
 /// The console: its chosen filter alone selected; its rows a row's height apart, so the list scrolls to a row by its
-/// index; and its foot line at the window's foot, under a list that takes the rest.
+/// index; and its list down to the window's foot, no line under it.
 #[test]
 fn mock_windows_open_console_marks_its_filter_and_lays_out_its_rows() {
     let (mut app, mut h) = fresh();
@@ -1911,35 +1911,25 @@ fn mock_windows_open_console_marks_its_filter_and_lays_out_its_rows() {
     // The control: a list one row off at row 3 and 7.
     let off = [tops[0], nexts[1], nexts[2]];
     rejects("a list scrolled to another row", || check(&off));
-    // The foot line sits at the foot of the window's rect: the list takes the rest.
-    let output = h.frame(&mut app, Vec::new());
+    // No foot line: the list takes the window down to its foot, the window's margin and stroke below it.
+    let _ = h.frame(&mut app, Vec::new());
     let window = windows::rect(Window::Console, &layout(&h));
-    let foot = nodes(&output, console::FOOT);
-    assert_eq!(foot.len(), 1);
-    let gap = window.max.y - foot[0].0.max.y;
-    assert!(
-        (0.0..16.0).contains(&gap),
-        "the foot {:?} in {window:?}",
-        foot[0].0
-    );
-    // The list ends a foot's reserve above the window's foot: the foot line's height and a spacing either side, then
-    // the window's margin and stroke.
     let list = app.keyboard.place_of(console::LOG).expect("placed").rect;
     let style = h.ctx.global_style();
+    let reserve = style.spacing.window_margin.bottom as f32 + style.visuals.window_stroke.width;
+    let check = |list: egui::Rect| {
+        assert!(
+            (window.max.y - list.max.y - reserve).abs() < 0.5,
+            "the list {list:?} in {window:?}, a reserve of {reserve}"
+        )
+    };
+    check(list);
+    // Control: the list one foot-line height short.
     let body = h
         .ctx
         .fonts_mut(|f| f.row_height(&egui::TextStyle::Body.resolve(&style)));
-    let reserve = body
-        + 2.0 * style.spacing.item_spacing.y
-        + style.spacing.window_margin.bottom as f32
-        + style.visuals.window_stroke.width;
-    assert!(
-        (window.max.y - list.max.y - reserve).abs() < 0.5,
-        "the list {list:?} in {window:?}, a reserve of {reserve}"
-    );
-    rejects("a foot line well above the window's foot", || {
-        assert!((0.0..16.0).contains(&(gap + 40.0)))
-    });
+    let short = egui::Rect::from_min_max(list.min, list.max - egui::vec2(0.0, body));
+    rejects("a list that leaves a foot line's room", || check(short));
 }
 
 /// The smallest AccessKit node of `role` under the centre of scope `id`'s place.

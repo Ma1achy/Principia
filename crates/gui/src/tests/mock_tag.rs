@@ -40,8 +40,8 @@ fn mock_tag_shown_exactly_on_the_mock() {
 
 #[test]
 fn mock_tag_in_the_window_title() {
-    assert_eq!(window_title(true), "principia · dev — mock engine");
-    assert_eq!(window_title(false), "principia · dev");
+    assert_eq!(window_title(true), "Principia — mock engine");
+    assert_eq!(window_title(false), "Principia");
 }
 
 /// `rect` lies within `band`, both in pixels.

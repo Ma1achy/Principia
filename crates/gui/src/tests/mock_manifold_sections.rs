@@ -74,7 +74,7 @@ fn check_navigate(all: &[Node], navigate: egui::Rect, rh: f32, uv: (f64, f64), z
         (4, NO_WARNING.to_owned()),
         (5, "unlock".to_owned()),
         (5, "open in Inspector".to_owned()),
-        (6, mv::lock::FREE.to_owned()),
+        (6, mv::lock::CENTRE_ON_PIN_TEXT.to_owned()),
     ] {
         assert!(
             reads(all, row(navigate, rh, i), &text),

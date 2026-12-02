@@ -365,15 +365,16 @@ fn layout_least_window_the_compass_under_its_minimums_loses_the_readout() {
             PIXELS_PER_POINT,
             vec![
                 [240.0, 160.0],
-                // Narrower, at a height where the taller cube wraps the line where no plane is drawn (measured: 334
-                // wide loses it from 182 to 188 high at 1.5 pixels per point).
-                [MIN_COMPASS_W - 12.0, 184.0],
-                [MIN_COMPASS_W, MIN_BOTTOM_H - 4.0],
+                // Narrower, at a height where the taller cube wraps the line where no plane is drawn (measured: 320
+                // wide loses it from 168 to 174 high at 1.5 pixels per point).
+                [320.0, 170.0],
+                // The readout has a row of slack under the least height (measured: whole
+                // from 156 high at 1 and 1.5 pixels per point, 158 at 2).
+                [MIN_COMPASS_W, 150.0],
             ],
         ),
-        // Two points narrower than the least and taller: the cube takes the column's last points of width (measured: 344
-        // wide at 191 high, at 2 pixels per point).
-        (2.0, vec![[MIN_COMPASS_W - 2.0, 191.0]]),
+        // Narrower and taller at 2 pixels per point (measured: 320 wide loses it from 164 to 176 high).
+        (2.0, vec![[320.0, 176.0]]),
     ] {
         let (mut app, mut h) = compass_at(&p, button, scale);
         for size in sizes {

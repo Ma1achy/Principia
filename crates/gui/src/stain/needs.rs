@@ -140,11 +140,8 @@ pub fn needs_line(needs: &NodeNeeds) -> String {
 /// What the node reads where the run lacks `lack`, and so what it shows.
 fn instead(lack: Lack) -> &'static str {
     match lack {
-        Lack::Ftle | Lack::Spread => {
-            "it reads as not a number here, so the node's pixels show the invalid treatment where its code checks for \
-             that, and are not a measurement where it does not"
-        }
-        Lack::Word => "it reads as no word here, so the node shows what its code draws for none",
+        Lack::Ftle | Lack::Spread => "reads as NaN here",
+        Lack::Word => "reads as no word here",
     }
 }
 
@@ -173,25 +170,13 @@ fn number(v: f64) -> String {
 /// What the window wrote into the node's measured range, `written`, or why it is drawn at its default.
 pub fn range_line(range: &MeasuredRange, written: Option<[f64; 2]>, run: Option<Run>) -> String {
     match (written, &range.field) {
-        (Some([lo, hi]), Some(f)) => format!(
-            "Measured range · {f} over this run, on its view's scale: {} to {}",
-            number(lo),
-            number(hi)
-        ),
+        (Some([lo, hi]), Some(f)) => {
+            format!("Measured range · {f}: {} to {}", number(lo), number(hi))
+        }
         (Some([lo, hi]), None) => format!("Measured range · {} to {}", number(lo), number(hi)),
-        (None, None) => {
-            "Measured range · it reads no single field the window can measure: drawn at its default"
-                .to_owned()
-        }
-        (None, Some(_)) if run.is_none() => {
-            "Measured range · this engine has no records to measure: drawn at its default"
-                .to_owned()
-        }
-        (None, Some(f)) => {
-            format!(
-                "Measured range · no sample of {f} to measure in this run: drawn at its default"
-            )
-        }
+        (None, None) => "Measured range · default: no single field".to_owned(),
+        (None, Some(_)) if run.is_none() => "Measured range · default: no records".to_owned(),
+        (None, Some(f)) => format!("Measured range · default: no {f} in this run"),
     }
 }
 

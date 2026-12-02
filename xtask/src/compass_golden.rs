@@ -164,16 +164,19 @@ fn read<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, String> {
 /// The reference's readout as R-457 E6 reads it, both targets named with their angles in every mode: "τ₁ → z_q3 +30.0°"
 /// for the reference's "q₁→z_q3 +30.0°", a zero angle "0.0°", and the untilted slice mode's targets line, both on the
 /// normal at 0, after its first line. The reference has one shared target, the normal, so its angles' targets are it.
+/// gui's readout is values only: the reference's "mode tilt" line and "mode slice · " prefix are its lit mode button.
 pub fn as_r457(reference: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
     for line in reference {
+        if line == "mode tilt" {
+            continue;
+        }
+        let line = line.strip_prefix("mode slice · ").unwrap_or(line);
         let mut line = line.replace("q₁→", "τ₁ → ").replace("q₂→", "τ₂ → ");
         if line.contains("τ₁ → ") {
             line = line.replace(" +0.0°", " 0.0°");
         }
-        let normal = line
-            .strip_prefix("mode slice · plane ⟂ ")
-            .map(str::to_owned);
+        let normal = line.strip_prefix("plane ⟂ ").map(str::to_owned);
         lines.push(line);
         if let Some(axis) = normal {
             lines.push(format!("τ₁ → {axis} 0.0° · τ₂ → {axis} 0.0°"));

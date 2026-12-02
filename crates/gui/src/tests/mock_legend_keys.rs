@@ -20,8 +20,8 @@ use super::support::{frame_texts, headless, mock_app, rejects};
 use crate::app::App;
 use crate::capture::{render_frame, FORMAT, PIXELS_PER_POINT};
 use crate::explore::legend::{
-    entry_rect, key_height, key_rects, not_yet_mesh, ramp_mesh, share, COLUMNS, MARGIN, NOTE,
-    ROW_H, SWATCH, TITLE,
+    entry_rect, key_height, key_rects, not_yet_mesh, ramp_mesh, share, COLUMNS, MARGIN, ROW_H,
+    SWATCH, TITLE,
 };
 use crate::headless::Headless;
 use crate::layout::Layout;
@@ -84,8 +84,8 @@ fn mock_legend_keys_exact_keys_in_order() {
     );
     let labels: Vec<String> = classes.iter().map(|c| label(c)).collect();
     let want = vec![
-        ("colour · outcome class".to_owned(), labels),
-        ("brightness · t_end (late fade)".to_owned(), Vec::new()),
+        ("outcome".to_owned(), labels),
+        ("brightness · t_end".to_owned(), Vec::new()),
     ];
     assert_eq!(outline(&legend), want);
     rejects("the keys in another order", || {
@@ -146,7 +146,7 @@ fn mock_legend_keys_exact_keys_in_order() {
         };
         assert!(!entries.iter().any(|e| e.swatch == SwatchStyle::NotYet));
     });
-    // The bar: full at 0, darkest at 50, its samples falling between.
+    // The bar: full at 0, darkest at 50, its samples falling between; its ends read as their numbers alone.
     let LegendKey::Ramp {
         lo,
         hi,
@@ -160,7 +160,7 @@ fn mock_legend_keys_exact_keys_in_order() {
     };
     assert_eq!(
         (*lo, *hi, lo_note.as_str(), hi_note.as_str()),
-        (0.0, 50.0, "full", "darkest")
+        (0.0, 50.0, "", "")
     );
     assert_eq!(samples.len(), RAMP_SAMPLES);
     assert_eq!(samples[0], [255; 3]);
@@ -243,11 +243,8 @@ fn with_stain(stain: FakeStain) -> (App<MockSide>, Headless) {
 fn mock_legend_keys_the_gui_draws_what_it_receives() {
     let (mut app, mut h) = with_stain(default_stain());
     let texts = frame_texts(&mut h, &mut app);
-    assert!(texts.iter().any(|t| t == TITLE) && texts.iter().any(|t| t == NOTE));
-    assert!(
-        texts.iter().any(|t| t == "colour · outcome class"),
-        "{texts:?}"
-    );
+    assert!(texts.iter().any(|t| t == TITLE));
+    assert!(texts.iter().any(|t| t == "outcome"), "{texts:?}");
     assert!(!texts.iter().any(|t| t == FORBIDDEN));
     assert!(
         texts.iter().any(|t| t == "31.2"),
@@ -268,10 +265,7 @@ fn mock_legend_keys_the_gui_draws_what_it_receives() {
     let texts = frame_texts(&mut h, &mut app);
     let at = |t: &str| texts.iter().position(|x| x == t);
     assert!(at("colour · stability").is_some(), "the new key: {texts:?}");
-    assert!(
-        at("colour · outcome class") < at("colour · stability"),
-        "in OUT's order"
-    );
+    assert!(at("outcome") < at("colour · stability"), "in OUT's order");
     // Brightness removed: no bar.
     let mut fewer = default_stain();
     fewer.out.pop();
@@ -283,14 +277,12 @@ fn mock_legend_keys_the_gui_draws_what_it_receives() {
     rejects("a legend that keeps its own bar", || {
         assert!(texts.iter().any(|t| t.contains("brightness")))
     });
-    // None: an empty frame, its title and note only.
+    // None: an empty frame, its title only.
     let (mut app, mut h) = with_stain(FakeStain { out: Vec::new() });
     let texts = frame_texts(&mut h, &mut app);
     assert!(app.snapshot().legend.keys.is_empty());
     assert!(texts.iter().any(|t| t == TITLE));
-    assert!(!texts
-        .iter()
-        .any(|t| t == FORBIDDEN || t.contains("outcome class")));
+    assert!(!texts.iter().any(|t| t == FORBIDDEN || t == "outcome"));
 }
 
 #[test]

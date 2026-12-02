@@ -200,8 +200,8 @@ pub const TILT_Y_ENTRIES: [ScopeId; LATENT_DIM] = [
 /// The rows each section takes, header included: Chart 6 (with the Links row); Navigate 7 (centre, zoom, depth, precision, the lock badge
 /// and its anchor); Slice centre 9; Tilt 7 (`τ₁` and its target, `τ₂` and its target, `γ`, the tilt map).
 pub const SECTION_ROWS: [usize; 4] = [6, 7, 9, 7];
-/// The height the Manifold view's title and subtitle take above its sections, in points.
-pub const TITLE_H: f32 = 40.0;
+/// The height the Manifold view's title takes above its sections, in points.
+pub const TITLE_H: f32 = 28.0;
 /// The gap between the sections, in points.
 pub const SECTION_GAP: f32 = 6.0;
 /// The panel's margin, in points.
@@ -1655,10 +1655,8 @@ impl Panel<'_> {
     }
 }
 
-/// The panel's title, subtitle and section headers' text.
+/// The panel's title and section headers' text.
 pub const TITLE: &str = "Manifold view";
-/// Under the title, as 01_main.png reads.
-pub const SUBTITLE: &str = "chart · navigate · slice · tilt · rotation";
 /// The sections' titles, in order.
 pub const SECTION_TITLES: [&str; 4] = ["Chart", "Navigate", "Slice centre", "Tilt"];
 
@@ -1676,7 +1674,6 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
     let mut title = ui.new_child(UiBuilder::new().max_rect(body));
     title.spacing_mut().item_spacing.y = 2.0;
     title.label(RichText::new(TITLE).heading());
-    title.label(RichText::new(SUBTITLE).weak());
     panel.keyboard.place(crate::explore::MANIFOLD_VIEW, rect);
     let h = row_height(rect);
     let [chart_rect, navigate_rect, centre_rect, slice_rect] = sections(rect);

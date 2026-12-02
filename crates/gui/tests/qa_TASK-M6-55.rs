@@ -391,74 +391,42 @@ fn no_plane_shows(scale: f32, size: [f32; 2]) -> impl FnOnce() {
     move || check_whole(&output, panel, &text, &format!("{size:?} at {scale}"))
 }
 
-/// `MIN_BOTTOM_H`'s doc: the widest readout's last row shows 336 wide from 169 up at 1 and 1.5 pixels per point, and
-/// from 171 at 2. A point under, it doesn't. (Measured 336 wide, the least width before the line named the map;
+/// `MIN_BOTTOM_H`'s doc: the widest readout's last row shows 336 wide from 155 up at 1 and 1.5 pixels per point, and
+/// from 157 at 2. A point under, it doesn't. (Measured 336 wide, the least width before the line named the map;
 /// the least width since, [`MIN_COMPASS_W`], only widens the column.)
 #[test]
 fn qa_m6_55_min_bottom_h_is_what_its_doc_measured() {
-    for (scale, from) in [(1.0, 169.0), (1.5, 169.0), (2.0, 171.0)] {
+    for (scale, from) in [(1.0, 155.0), (1.5, 155.0), (2.0, 157.0)] {
         no_plane_shows(scale, [336.0, from])();
         rejects(
             &format!("a point under {from} at {scale}"),
             no_plane_shows(scale, [336.0, from - 1.0]),
         );
     }
-    const { assert!(MIN_BOTTOM_H >= 171.0) };
+    const { assert!(MIN_BOTTOM_H >= 157.0) };
 }
 
 /// `MIN_COMPASS_W`'s doc, the line citing "(Lean each axis)": at every scale offered the same line shows from
-/// 346 up at every height from `MIN_BOTTOM_H` to 197; at 344 wide and 191 high, at 2, it leaves the view, and at 336
-/// wide and 183 high, at 1.
+/// 332 up at every height from `MIN_BOTTOM_H` to 197; at 330 wide and 177 high, at 2, it leaves the view, and at 326
+/// wide and 173 high, at 1.
 #[test]
 fn qa_m6_55_min_compass_w_is_what_its_doc_measured() {
     for scale in OFFERED {
         let mut high = MIN_BOTTOM_H;
         while high <= 197.0 {
-            no_plane_shows(scale, [346.0, high])();
+            no_plane_shows(scale, [332.0, high])();
             high += 1.0;
         }
     }
     rejects(
-        "344 wide and 191 high, at 2",
-        no_plane_shows(2.0, [344.0, 191.0]),
+        "330 wide and 177 high, at 2",
+        no_plane_shows(2.0, [330.0, 177.0]),
     );
     rejects(
-        "336 wide and 183 high, at 1",
-        no_plane_shows(1.0, [336.0, 183.0]),
+        "326 wide and 173 high, at 1",
+        no_plane_shows(1.0, [326.0, 173.0]),
     );
-    const { assert!(MIN_COMPASS_W >= 346.0) };
-}
-
-/// `MIN_BOTTOM_H`'s doc: the physical views' help ends in view from 191 up, 195 at 2, and a point under that it doesn't,
-/// the cube narrowing the column as it grows. It is not so all the way down: at 172 high, at 1 and 1.5, the Jacobi view's
-/// help is whole, its readout there a row, the Shape view's not.
-#[test]
-fn qa_m6_55_the_help_ends_in_view_where_the_doc_says() {
-    let ends = |shown: Shown, scale: f32, high: f32| {
-        let (mut app, mut h) = rig(scale);
-        show(&mut h, &mut app, shown);
-        set_plane(&mut h, &mut app, &plane_of(&tilted(20.0, -15.0, 10.0)));
-        let (output, panel) = panel_at(&mut h, &mut app, [MIN_COMPASS_W, high]);
-        let (laid, clip) = text_in(&output, panel, "changes as the slice moves").expect("the help");
-        (laid, clip)
-    };
-    let (laid, clip) = ends(Shown::Jacobi, PIXELS_PER_POINT, MIN_BOTTOM_H);
-    assert!(clip.contains_rect(laid), "{laid:?} in {clip:?}");
-    let (laid, clip) = ends(Shown::Shape, PIXELS_PER_POINT, MIN_BOTTOM_H);
-    rejects("the Shape view's help at the least", || {
-        assert!(clip.contains_rect(laid))
-    });
-    for shown in [Shown::Jacobi, Shown::Shape] {
-        for (scale, from) in [(1.0, 191.0), (1.5, 191.0), (2.0, 195.0)] {
-            let (laid, clip) = ends(shown, scale, from);
-            assert!(
-                clip.contains_rect(laid),
-                "{shown:?} at {from}, {scale}: {laid:?} in {clip:?}"
-            );
-            let (laid, clip) = ends(shown, scale, from - 1.0);
-            rejects("a point under", || assert!(clip.contains_rect(laid)));
-        }
-    }
+    const { assert!(MIN_COMPASS_W >= 332.0) };
 }
 
 /// A flat plane at the sphere's pole: the longest thing a physical view says, the pole's line and the degenerate message

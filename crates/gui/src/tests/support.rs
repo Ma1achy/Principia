@@ -221,6 +221,31 @@ pub fn shapes<S: EngineSide>(
     flat
 }
 
+/// The texts painted in one more frame of `app`, in paint order.
+pub fn painted<S: EngineSide>(headless: &mut Headless, app: &mut App<S>) -> Vec<String> {
+    shapes(headless, app)
+        .into_iter()
+        .filter_map(|s| match s {
+            eframe::egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The texts painted with the pointer resting at `at` for a second of frames, past egui's hover-tip delay: a hover tip
+/// is among them.
+pub fn hovered_texts<S: EngineSide>(
+    headless: &mut Headless,
+    app: &mut App<S>,
+    at: eframe::egui::Pos2,
+) -> Vec<String> {
+    let _ = headless.frame(app, vec![eframe::egui::Event::PointerMoved(at)]);
+    for _ in 0..8 {
+        let _ = headless.frame(app, Vec::new());
+    }
+    painted(headless, app)
+}
+
 /// A key no command binds: the tests press it to turn keyboard navigation on, as any key press does (R-460, R-464 M2),
 /// with nothing else happening.
 pub const UNBOUND: eframe::egui::Key = eframe::egui::Key::F12;

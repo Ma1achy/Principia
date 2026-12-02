@@ -20,8 +20,7 @@ use crate::explore::breadcrumb;
 use crate::explore::compass;
 use crate::explore::compass::physical;
 use crate::explore::compass::views::{
-    cursor_moved, cursor_start, dominant, plucker, plucker_drawing_with, upper, CompassView,
-    PLUCKER_HELP, VIEWS,
+    cursor_moved, cursor_start, dominant, plucker, plucker_drawing_with, upper, CompassView, VIEWS,
 };
 use crate::explore::manifold_view::tilt::Angles;
 use crate::explore::manifold_view::{z0_edit, View};
@@ -384,16 +383,12 @@ fn mock_compass_view_keys_the_breadcrumb_names_the_view() {
     });
 }
 
-/// The compass's whole text in `app`'s current view: each readout line and the hint.
+/// The compass's whole text in `app`'s current view: each readout line. Its help is its view button's hover tip.
 fn column_text(app: &App<MockSide>, panel: Rect) -> Vec<String> {
     let sim = &app.snapshot().sim;
     let c = &app.manifold.compass;
     match c.view {
-        CompassView::Cube => {
-            let mut text = compass::current(panel, sim, c).readout;
-            text.push(compass::HINT_TILT.to_owned());
-            text
-        }
+        CompassView::Cube => compass::current(panel, sim, c).readout,
         CompassView::Plucker => vec![
             plucker_drawing_with(
                 compass::square(panel),
@@ -402,14 +397,10 @@ fn column_text(app: &App<MockSide>, panel: Rect) -> Vec<String> {
                 c.cursor,
             )
             .readout,
-            PLUCKER_HELP.to_owned(),
         ],
         CompassView::Jacobi | CompassView::Shape => {
             let set = c.view.physical().expect("a physical view");
-            vec![
-                physical::readout(set, &compass::pushed(sim, c, set)),
-                physical::HELP.to_owned(),
-            ]
+            vec![physical::readout(set, &compass::pushed(sim, c, set))]
         }
     }
 }
@@ -535,9 +526,11 @@ fn wheel(h: &mut Headless, app: &mut App<MockSide>, panel: Rect, points: f32) ->
     settled_output(h, app)
 }
 
-/// The keys alone bring every readout line and the hint's last row into view, at the small panels in all four views:
-/// the column's text is read with the focus on the compass element. The control is the wheel-only column, the same
-/// text where the buttons leave it, which fails wherever the column overflows.
+/// The keys alone bring every readout line into view, at the small panels in all four views: the column's text is read
+/// with the focus on the compass element. The grid views' columns are whole wherever the focus is, their help being their
+/// buttons' tip; the Cube's overflows at the narrow panel. The controls: the wheel-only column, the same text where the
+/// buttons leave it, fails where the Cube's overflows; and the grid views' old help line, laid under the readout again,
+/// runs past the column wherever it did.
 #[test]
 fn mock_compass_view_keys_the_element_brings_the_column_text_into_view() {
     for (name, window, narrow) in SMALL {
@@ -551,10 +544,16 @@ fn mock_compass_view_keys_the_element_brings_the_column_text_into_view() {
                 "{name}, {}: in {panel:?}",
                 SIBLINGS[index]
             );
+            let grid = index > 3;
+            if grid && !(window == [1280.0, 720.0] && index == 4) {
+                let last = text.last().expect("a readout");
+                rejects("the old help back under the readout", || {
+                    assert!(fits_under(&h, &output, last, OLD_HELP[index - 4]), "{name}")
+                });
+            }
             let output = after_keys(&mut h, &mut app, Key::ArrowRight, 1);
-            // At 1280 by 720 the Cube's and the Plücker view's column fits, so nothing needs the keys.
-            let fits = window == [1280.0, 720.0] && index < 5;
-            if fits {
+            // Only the Cube's column at the narrow panel needs the keys.
+            if grid || !narrow {
                 assert_eq!(unread(&output, panel, &text), None, "{name}, {index}");
             } else {
                 rejects("the wheel-only column", || {
@@ -563,6 +562,23 @@ fn mock_compass_view_keys_the_element_brings_the_column_text_into_view() {
             }
         }
     }
+}
+
+/// The grid views' help laid under the readout: Plücker's, then the physical views'.
+const OLD_HELP: [&str; 3] = [
+    "the plane's heading in the latent chart; unchanged as the slice moves. Click a cell to steer",
+    "changes as the slice moves, J depending on z₀; Plücker does not. Each coordinate over its fixed reference range. \
+     J at the hovered pixel; nonlinear chart, z₀. Click to steer",
+    "changes as the slice moves, J depending on z₀; Plücker does not. Each coordinate over its fixed reference range. \
+     J at the hovered pixel; nonlinear chart, z₀. Click to steer",
+];
+
+/// Whether `extra`, laid under the drawn line `last` in its font and wrap width, a row's spacing between, ends inside
+/// the clip `last` is drawn in.
+fn fits_under(h: &Headless, output: &FullOutput, last: &str, extra: &str) -> bool {
+    let (extra_h, _) = height_in_place_of(h, output, last, extra);
+    let (at, clip, _) = drawn(output, last);
+    at.max.y + 4.0 + extra_h <= clip.max.y
 }
 
 /// The rect `wanted` is drawn in and its clip, in `output`, with its rows' height.
@@ -604,10 +620,9 @@ fn height_in_place_of(h: &Headless, output: &FullOutput, text: &str, other: &str
     (height(other), height(text))
 }
 
-/// The Shape view at and just off its pole, where the stretch runs past `1e6`: the focus moved there by the keys, the
-/// element shows the whole readout and the whole hint in one stop, at the small panels. The control is the same
-/// readout with the stretch's plain digits, laid out as the drawn one is, which is taller than the view holds at the
-/// two smallest.
+/// The Shape view at and just off its pole, where the stretch runs past `1e6`, in scientific form: the focus moved there
+/// by the keys, the element shows the whole readout, at the small panels. The control is the old help laid under the
+/// readout again, which runs past the view at the two smallest.
 #[test]
 fn mock_compass_view_keys_near_the_pole_the_element_shows_the_whole_column() {
     let shape = 6;
@@ -622,27 +637,13 @@ fn mock_compass_view_keys_near_the_pole_the_element_shows_the_whole_column() {
             let c = &app.manifold.compass;
             let stretch = compass::pushed(&app.snapshot().sim, c, physical::Set::Shape).stretch;
             assert!(stretch >= 1e6, "{name}, r = {r}: {stretch}");
-            let (head, shown) = text[0].split_once("stretch ").expect("the stretch");
+            let (_, shown) = text[0].split_once("stretch ").expect("the stretch");
             assert_eq!(shown, format!("{stretch:.3e}"), "{name}, r = {r}");
             if window != [1280.0, 720.0] {
-                let plain = format!("{head}stretch {stretch:.3}");
-                let (taller, height) = height_in_place_of(&h, &output, &text[0], &plain);
-                let (readout, clip, _) = drawn(&output, &text[0]);
-                assert!(
-                    (readout.height() - height).abs() < 0.5,
-                    "{name}: {readout:?}"
-                );
-                let (hint, _, _) = drawn(&output, &text[1]);
-                let column = hint.max.y - readout.min.y;
-                assert!(
-                    column <= clip.height(),
-                    "{name}, r = {r}: {column} {clip:?}"
-                );
-                rejects("the stretch's plain digits", || {
-                    let column = column - height + taller;
+                rejects("the old help back under the readout", || {
                     assert!(
-                        column <= clip.height(),
-                        "{name}, r = {r}: {column} {clip:?}"
+                        fits_under(&h, &output, &text[0], OLD_HELP[2]),
+                        "{name}, r = {r}"
                     )
                 });
             }
@@ -651,9 +652,9 @@ fn mock_compass_view_keys_near_the_pole_the_element_shows_the_whole_column() {
 }
 
 /// The threshold's plain side: `r` here puts the stretch just under `physical::STRETCH_SCIENTIFIC_FROM`, so the readout
-/// has its longest plain digits and a pair. The focus moved there by the keys, the element shows the whole readout and
-/// the whole hint in one stop, at the small panels. The controls are the scientific form, which this stretch does not
-/// read in, and the wheel-only column, which does not bring the same text into view.
+/// has its longest plain digits and a pair. The focus moved there by the keys, the element shows the whole readout, at
+/// the small panels, and so does the focus on a button, the column whole. The controls are the scientific form, which
+/// this stretch does not read in, and the old help laid under the readout again, which runs past the view.
 #[test]
 fn mock_compass_view_keys_just_under_the_threshold_the_element_shows_the_plain_digits() {
     let shape = 6;
@@ -674,10 +675,11 @@ fn mock_compass_view_keys_just_under_the_threshold_the_element_shows_the_plain_d
         rejects("the scientific form", || {
             assert_eq!(shown, format!("{stretch:.3e}"), "{name}")
         });
-        let output = after_keys(&mut h, &mut app, Key::ArrowRight, 1);
-        rejects("the wheel-only column", || {
-            assert_eq!(unread(&output, panel, &text), None, "{name}")
+        rejects("the old help back under the readout", || {
+            assert!(fits_under(&h, &output, &text[0], OLD_HELP[2]), "{name}")
         });
+        let output = after_keys(&mut h, &mut app, Key::ArrowRight, 1);
+        assert_eq!(unread(&output, panel, &text), None, "{name}");
     }
 }
 
@@ -688,7 +690,8 @@ fn rows_of(output: &FullOutput, text: &str) -> usize {
 }
 
 /// The readout growing a row while the focus is on the element leaves the column's end in view; with the focus on a
-/// button it does not move the column there. The growth is from the pole, where no pair is named, to just off it.
+/// button it does not move the column there. The growth is from the pole, where no pair is named, to just off it. The
+/// old help laid under the grown readout again would run past the view.
 #[test]
 fn mock_compass_view_keys_the_element_keeps_the_end_as_the_readout_grows() {
     let shape = 6;
@@ -699,17 +702,21 @@ fn mock_compass_view_keys_the_element_keeps_the_end_as_the_readout_grows() {
     let before = rows_of(&output, &column_text(&app, panel)[0]);
     app.set_field(z0_edit(off));
     let output = settled_output(&mut h, &mut app);
-    let hint = [physical::HELP.to_owned()];
-    let after = rows_of(&output, &column_text(&app, panel)[0]);
+    let end = column_text(&app, panel);
+    let after = rows_of(&output, &end[0]);
     assert!(after > before, "the readout grew: {before} to {after} rows");
-    assert_eq!(unread(&output, panel, &hint), None, "{name}");
-    // The same edit with the focus on a button leaves the hint where it was, off the view.
+    assert_eq!(unread(&output, panel, &end), None, "{name}");
+    rejects("the old help back under the readout", || {
+        assert!(fits_under(&h, &output, &end[0], OLD_HELP[2]), "{name}")
+    });
+    // The same edit with the focus on a button leaves the column where it was, the grown readout's end off the view.
     let (mut app, mut h, panel) = at_element(&at_the_pole(), window, narrow, shape);
     let _ = after_keys(&mut h, &mut app, Key::ArrowRight, 1);
     app.set_field(z0_edit(off));
     let output = settled_output(&mut h, &mut app);
-    rejects("the hint's end with the focus on a button", || {
-        assert_eq!(unread(&output, panel, &hint), None, "{name}")
+    let end = column_text(&app, panel);
+    rejects("the readout's end with the focus on a button", || {
+        assert_eq!(unread(&output, panel, &end), None, "{name}")
     });
 }
 

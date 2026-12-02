@@ -39,7 +39,7 @@ use crate::windows::{note, Keys};
 /// The window's scope.
 pub const WINDOW: ScopeId = "win_inspector";
 /// Its title, as 05_inspectors.png's.
-pub const TITLE: &str = "Inspector · IC & trajectory";
+pub const TITLE: &str = "Inspector";
 
 /// The tabs' section.
 pub const TABS: ScopeId = "in_tabs";
@@ -99,11 +99,10 @@ pub const LOCATE_IDS: [(ScopeId, &str, bool); 4] = [
     ("in_mark", "Mark it in the figure", false),
     ("in_keep", "Keep", true),
 ];
-/// The line under the timeline (05_inspectors.png).
-pub const TIMELINE_NOTE: &str =
-    "one timeline for all three · editing the IC re-integrates the orbit live";
 /// The panes' line with no IC.
-pub const NO_IC: &str = "no IC: open the Inspector from the Trajectory panel with an orbit shown";
+pub const NO_IC: &str = "no IC";
+/// The timeline's hover tip.
+pub const TIMELINE_TIP: &str = "One timeline for all three panes";
 
 /// The gauge steps (§G8's buttons): a rotation, in degrees, a scale and a boost, in pane units.
 pub const ROTATE_DEG: f64 = 15.0;
@@ -648,6 +647,7 @@ pub fn show(
                 has,
                 Slider::new(&mut state.t, 0.0..=span.max(f64::MIN_POSITIVE)).show_value(false),
             );
+            let scrub = scrub.on_hover_text(TIMELINE_TIP);
             keys.place(TIMELINE, &scrub);
             ui.horizontal(|ui| {
                 for (id, label, on) in [
@@ -672,7 +672,6 @@ pub fn show(
         })
         .response;
     keys.place_rect(ui, TIMELINE_SECTION, timeline.rect);
-    note(ui, TIMELINE_NOTE);
     if let Some(s) = &state.sample {
         egui::Grid::new("inspector readouts").show(ui, |ui| {
             for (name, value) in readouts(s) {
@@ -692,10 +691,6 @@ pub fn show(
         .collect();
     ui.label(RichText::new("▾ Locate").strong());
     row(ui, keys, LOCATE, &locate, &mut clicked);
-    note(
-        ui,
-        "Create & locate: build an IC here, see where it lands in z, then lock or centre on it",
-    );
     for id in clicked {
         activate(id, state, kept, edits);
     }

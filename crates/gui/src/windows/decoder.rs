@@ -610,7 +610,6 @@ pub fn show(
     edits: &mut Vec<SetField>,
 ) {
     draft.follow(active);
-    note(ui, "the link functions every chart passes through");
     ui.add_space(6.0);
     for block in Block::ALL {
         row(ui, keys, block, draft, active, plane);

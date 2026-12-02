@@ -80,7 +80,7 @@ pub const BARS: usize = 60;
 /// `N_max`'s default, where the histogram marks the cap (§G5, R-68; Run's `N_max`).
 pub const N_MAX: u32 = 64;
 /// What the histogram says of its data.
-pub const HISTOGRAM_NOTE: &str = "mock bins: schema v1 records no substeps per pixel (RQ-286)";
+pub const HISTOGRAM_NOTE: &str = "mock bins";
 
 /// Each stage's colour, in [`Stage::ALL`]'s order (a look choice, R-390, 04_windows.png's donut).
 pub const STAGE_COLOURS: [Color32; 5] = [

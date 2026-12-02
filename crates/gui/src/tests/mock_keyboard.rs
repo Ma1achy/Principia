@@ -1716,7 +1716,7 @@ fn mock_keyboard_eframe_hook_takes_the_keys() {
     });
 }
 
-/// The Manifold view's four sections: the panel inside a 12-point margin, below a 40-point title, each section as
+/// The Manifold view's four sections: the panel inside a 12-point margin, below a 28-point title, each section as
 /// tall as its rows (5, 7, 9, 7: Tilt's last the tilt map), 6-point gaps between; a row is 22 points where the panel has room, and the panel's
 /// share where it has not.
 #[test]
@@ -1724,10 +1724,10 @@ fn mock_keyboard_manifold_sections() {
     let panel = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(360.0, 1000.0));
     let got = crate::explore::manifold_sections(panel);
     let want = [
-        (52.0, 132.0),
-        (190.0, 154.0),
-        (350.0, 198.0),
-        (554.0, 154.0),
+        (40.0, 132.0),
+        (178.0, 154.0),
+        (338.0, 198.0),
+        (542.0, 154.0),
     ]
     .map(|(y, h)| egui::Rect::from_min_size(egui::pos2(12.0, y), egui::vec2(336.0, h)));
     assert_eq!(got, want);
@@ -1739,14 +1739,14 @@ fn mock_keyboard_manifold_sections() {
     // Short of room, the rows share what is left: 616 points, less the title and the gaps, over 29 rows.
     let short = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(360.0, 640.0));
     let h = crate::explore::manifold_view::row_height(short);
-    assert_eq!(h, (616.0 - 40.0 - 18.0) / 29.0);
+    assert_eq!(h, (616.0 - 28.0 - 18.0) / 29.0);
     let bottom = crate::explore::manifold_sections(short)[3].max.y;
     assert!(
         (bottom - (12.0 + 616.0)).abs() < 1e-3,
         "the last section ends at {bottom}"
     );
     rejects("sections without their gaps", || {
-        assert_eq!(got[1].min.y, 162.0)
+        assert_eq!(got[1].min.y, 172.0)
     });
 }
 

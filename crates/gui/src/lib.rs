@@ -57,6 +57,7 @@ mod tests {
     mod f3_toggle_mock;
     mod field_source_window;
     mod frame_window_stats;
+    mod labels_and_values;
     mod layout_least_window;
     mod lock_moves_no_view;
     mod manifold_view_basis;

@@ -298,10 +298,7 @@ fn mock_debug_view_legend_keys() {
     let (mut app, mut h) = app_on(&canvas);
     // Off: the stain's keys only, no "forbidden region" and no "Debug".
     let stain = titles(&app);
-    assert_eq!(
-        stain,
-        ["colour · outcome class", "brightness · t_end (late fade)"]
-    );
+    assert_eq!(stain, ["outcome", "brightness · t_end"]);
     let texts = frame_texts(&mut h, &mut app);
     assert!(!texts.iter().any(|t| t == "forbidden region" || t == DEBUG));
     // On, nothing flagged: the "Debug" key after the stain's, every count 0.

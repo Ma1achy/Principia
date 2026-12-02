@@ -1,6 +1,6 @@
 //! `mock_lock_badge` (REQ-GUI-171; render_gui_spec §G2, §G4; chart_decoder_contract Part 4, "The lock"): K over a
 //! point of the mock's figure locks there and leaves the view where it is; the gold reticle sits at that point; the
-//! compass carries the gold pin; the badge reads "● locked at z_locked" with the anchor's (fake) value; unlock emits the
+//! compass carries the gold pin; the badge reads "● locked" with the anchor's (fake) value; unlock emits the
 //! `SetField` that clears the lock; open in Inspector requests the Inspector window. Each check also runs on an input
 //! it must reject (R-176, through `rejects`).
 

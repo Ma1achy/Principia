@@ -64,13 +64,13 @@ pub const SNAPSHOT_INTERVAL_S: f64 = 0.1;
 /// The most rows the console keeps; the oldest go first. The footer's counts are kept apart and lose nothing.
 pub const CONSOLE_ROWS: usize = 10_000;
 
-/// The window's title: "principia · dev", and "— mock engine" on the mock, so the tag is never out of sight while
-/// the egui layer is hidden (RQ-248).
+/// The window's title: "Principia", and "— mock engine" on the mock, so the tag is never out of sight while the egui
+/// layer is hidden.
 pub fn window_title(is_mock: bool) -> &'static str {
     if is_mock {
-        "principia · dev — mock engine"
+        "Principia — mock engine"
     } else {
-        "principia · dev"
+        crate::explore::top_bar::WORDMARK
     }
 }
 
