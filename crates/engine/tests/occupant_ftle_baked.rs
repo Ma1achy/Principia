@@ -280,7 +280,11 @@ fn occupant_ftle_baked_stopped_short() {
     let slots = stopped_short(&slots);
     let (off, on, _) = marches::<Yoshida4>(&slots, &key);
     check_same_sample(&off, &on, slots.len());
-    let running = (0..slots.len())
+    check_running(&on, slots.len());
+}
+
+fn check_running(on: &[u32], n: usize) {
+    let running = (0..n)
         .filter(|&i| {
             kernel::payload::sd_state(load_state(&on, i * state_words()).packed_a)
                 == kernel::payload::STATE_RUNNING
@@ -288,6 +292,17 @@ fn occupant_ftle_baked_stopped_short() {
         .count();
     assert!(running > 0, "no sample stopped short is labelled running");
 }
+
+negative_control!(
+    occupant_ftle_baked_stopped_short,
+    "a march run to the horizon, labelled bounded",
+    expected = "no sample stopped short is labelled running",
+    {
+        let (slots, key) = records();
+        let (_, on, _) = marches::<Yoshida4>(&slots, &key);
+        check_running(&on, slots.len());
+    }
+);
 
 negative_control!(
     occupant_ftle_baked_same_sample,

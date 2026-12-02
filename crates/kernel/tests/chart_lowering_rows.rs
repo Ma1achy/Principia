@@ -312,11 +312,22 @@ negative_control!(
     }
 );
 
+fn check_theta_k(image: SystemImage) {
+    let c: BurrauThetaK<f32> = chart(DecodeChart::BurrauThetaK);
+    assert_eq!(c.system_image(), image, "the θ × K strip's system_image");
+}
+
 #[test]
 fn chart_lowering_rows_theta_k() {
-    let c: BurrauThetaK<f32> = chart(DecodeChart::BurrauThetaK);
-    assert_eq!(c.system_image(), SystemImage::Bijective);
+    check_theta_k(SystemImage::Bijective);
 }
+
+negative_control!(
+    chart_lowering_rows_theta_k,
+    "the strip read as a double cover",
+    expected = "the θ × K strip's system_image",
+    check_theta_k(SystemImage::DoubleCover)
+);
 
 /// The lattice's per-cell dispatch visits `cells`, which must be the lowest-terms fractions below 1, each once.
 fn check_cells(cells: &[(u32, u32)], m_max: u32) {
@@ -387,7 +398,7 @@ fn chart_lowering_rows_lattice() {
 }
 
 negative_control!(
-    chart_lowering_rows_lattice_no_quantiser,
+    chart_lowering_rows_lattice,
     "a lattice whose pixels are their own cells",
     expected = "is not in cell (5, 2)",
     {

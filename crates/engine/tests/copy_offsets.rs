@@ -68,7 +68,7 @@ fn copy_offsets() {
 }
 
 negative_control!(
-    copy_offsets_swapped,
+    copy_offsets,
     "the offsets applied along the swapped axes",
     expected = "is not the CPU field's",
     check_points(&FlatGrid::new(1), |g, i, k| {
