@@ -1,6 +1,6 @@
-//! `cargo xtask web-skeleton` (TASK-M8-86, R-627): builds the v1 web skeleton's site into one directory, what
-//! `.github/workflows/pages.yml` deploys by hand. The gui crate is built as a cdylib for `wasm32-unknown-unknown` with its
-//! `web` feature, through `cargo rustc`, so its native build stays as it is; `wasm-bindgen`, at the version pinned here,
+//! `cargo xtask web-skeleton`: builds the web build's site into one directory, what
+//! `.github/workflows/pages.yml` deploys as the Pages site's root.
+//! The gui crate is built as a cdylib for `wasm32-unknown-unknown` with its `web` feature, through `cargo rustc`, so its native build stays as it is; `wasm-bindgen`, at the version pinned here,
 //! which must be the `wasm-bindgen` crate's in `Cargo.lock`, generates the bindings; and `web/skeleton`'s files are copied
 //! beside them.
 
