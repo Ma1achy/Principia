@@ -8,6 +8,8 @@
 //! `d²` of the state is formed. `d_min` is the latch's `√`, packed by the latch writer
 //! (`crate::driver::latch::Latches`).
 //!
+//! `d²` and the collision test are branch inputs `D2` and `COLLISION` of `crate::branch_inputs`.
+//!
 //! **Count before classifying** (Part 7, pending change 7, landed): each pair `k` is tested `d²ₖ < r_coll²`, strictly,
 //! against the sim key's threshold ([`CollisionRadius`]). Exactly one pair below it is `collision` with `detail` that
 //! pair's id, pair `k` the side opposite body `k`; two or more is `collision` with `detail = 3`, a triple
