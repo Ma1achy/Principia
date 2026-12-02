@@ -1294,11 +1294,25 @@ fn qa_mock_windows_run_window_under_the_contract_names() {
     ] {
         check_has(&drawn, name, "Run");
     }
-    check_has(
-        &drawn,
-        "shape closure + energy sign",
-        "Run's escape criterion",
-    );
+    // The escape rules under the kernel's names.
+    for rule in [
+        "Fewbody",
+        "Closure",
+        "Energy floor",
+        "Distance floor",
+        "Chazy",
+    ] {
+        check_has(&drawn, rule, "Run's escape rules");
+    }
+    // Labels and values only: no standing captions.
+    for caption in [
+        "rarely changed",
+        "closure window",
+        "provisional",
+        "shape closure",
+    ] {
+        check_lacks(&drawn, caption, "Run's captions");
+    }
     // §G13: no "tolerance" field, no persistence count.
     check_lacks(&drawn, "tolerance", "Run");
     check_lacks(&drawn, "persistence", "Run");

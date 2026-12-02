@@ -1,6 +1,21 @@
 {
   "cases": [
     {
+      "name": "run",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["tab", "enter", "arrow_right", "arrow_right", "arrow_right", "arrow_right", "enter"] },
+      "artboard": "docs/gui/design/04_windows.png"
+    },
+    {
+      "name": "run_high_tier",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["run_quality_high"] },
+      "artboard": "docs/gui/design/04_windows.png"
+    },
+    {
+      "name": "run_custom_edit",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": ["run_quality_high", "run_edit_e"] },
+      "artboard": "docs/gui/design/04_windows.png"
+    },
+    {
       "name": "mock_run",
       "surface": { "kind": "gui", "screen": "01_main", "steps": ["tab", "enter", "arrow_right", "arrow_right", "arrow_right", "arrow_right", "enter"] },
       "artboard": "docs/gui/design/04_windows.png"

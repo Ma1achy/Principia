@@ -1628,7 +1628,9 @@ fn mock_keyboard_capture_steps() {
             "decoder",
             "pipeline_wgsl",
             "node_wgsl",
-            "remove_brightness"
+            "remove_brightness",
+            "run_quality_high",
+            "run_edit_e"
         ]
     );
     let err = Step::parse("zoom").expect_err("an unknown step");

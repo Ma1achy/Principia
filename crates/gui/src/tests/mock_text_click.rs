@@ -41,6 +41,16 @@ fn text_of(app: &App<MockSide>, id: &str) -> String {
     if id == crate::stain::FILTER {
         return app.stain.library.filter.clone();
     }
+    if id == run::T_TEXT {
+        return app.windows.run.t_text.clone();
+    }
+    if let Some((_, _, knob)) = run::QUALITY_FIELDS.iter().find(|(k, _, _)| *k == id) {
+        let i = crate::windows::quality::Knob::ALL
+            .iter()
+            .position(|k| k == knob)
+            .expect("a knob");
+        return app.windows.run.quality.text[i].clone();
+    }
     let i = run::FIELDS
         .iter()
         .chain([&run::CEILING])
@@ -343,21 +353,27 @@ fn mock_reachability_text_click_a_press_where_a_scrolled_out_field_lies_lands_in
     let ctx = h.ctx.clone();
     app.open_window(&ctx, Window::Run, None);
     settle(&mut h, &mut app);
-    // Run scrolled to its last field, so its first ones lie above its window.
-    let last = app.keyboard.tree(Mode::Explore).path_to(run::CEILING.id);
-    app.view.focus.path = last;
-    app.view.focus.mode = KeyMode::Navigation;
-    settle(&mut h, &mut app);
-    app.view.focus.path = path.clone();
-    app.view.focus.mode = KeyMode::Interaction;
-    settle(&mut h, &mut app);
+    // Run scrolled down to one of its later fields, so its first ones lie above its window: the first scroll, from the
+    // last field up, that leaves one of them clipped with its centre still on screen.
     let screen = h.screen();
-    let (field, at) = run_fields()
-        .into_iter()
-        .filter_map(|id| app.keyboard.place_of(id))
-        .map(|p| (p, p.rect.center()))
-        .find(|(p, at)| screen.contains(*at) && !p.hit.contains(*at))
-        .expect("a Run field scrolled out of view, its rect on screen");
+    let mut found = None;
+    for target in run_fields().into_iter().rev() {
+        app.view.focus.path = app.keyboard.tree(Mode::Explore).path_to(target);
+        app.view.focus.mode = KeyMode::Navigation;
+        settle(&mut h, &mut app);
+        app.view.focus.path = path.clone();
+        app.view.focus.mode = KeyMode::Interaction;
+        settle(&mut h, &mut app);
+        found = run_fields()
+            .into_iter()
+            .filter_map(|id| app.keyboard.place_of(id))
+            .map(|p| (p, p.rect.center()))
+            .find(|(p, at)| screen.contains(*at) && !p.hit.contains(*at));
+        if found.is_some() {
+            break;
+        }
+    }
+    let (field, at) = found.expect("a Run field scrolled out of view, its rect on screen");
     assert!(
         field.rect.contains(at),
         "the press on the field's unclipped rect"

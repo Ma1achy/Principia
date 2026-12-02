@@ -183,6 +183,10 @@ pub enum GuiStep {
     NodeWgsl,
     /// Select the Stain canvas's brightness node and press Delete: it shows ghosted.
     RemoveBrightness,
+    /// Open the Run window with High selected.
+    RunQualityHigh,
+    /// Open the Run window with `E` typed, which switches the quality to Custom.
+    RunEditE,
 }
 
 impl GuiStep {
@@ -219,6 +223,8 @@ impl GuiStep {
             GuiStep::PipelineWgsl => "pipeline_wgsl",
             GuiStep::NodeWgsl => "node_wgsl",
             GuiStep::RemoveBrightness => "remove_brightness",
+            GuiStep::RunQualityHigh => "run_quality_high",
+            GuiStep::RunEditE => "run_edit_e",
         }
     }
 }

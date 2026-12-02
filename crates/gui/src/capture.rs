@@ -79,6 +79,17 @@ pub enum Step {
     /// Click the mock's brightness node's title on the Stain canvas ([`brightness_point`]) and press Delete: it is set
     /// to None and drawn ghosted.
     RemoveBrightness,
+    /// Open the Run window on its Refinement section and apply the case's quality choice.
+    Run(RunCase),
+}
+
+/// The Run window's quality cases: what the selector and its fields show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunCase {
+    /// `run_quality_high`: High selected, its values greyed in the fields.
+    High,
+    /// `run_edit_e`: `E` typed as 5, which switches to Custom with the other values kept.
+    EditE,
 }
 
 /// R-451 B8's golden cases of the compass's cube: the plane the case sets, in the mock preset's frame `(e_a, e_b, e_d)`,
@@ -172,7 +183,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 30] = [
+pub const STEPS: [(&str, Step); 32] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -209,6 +220,8 @@ pub const STEPS: [(&str, Step); 30] = [
     ("pipeline_wgsl", Step::View(crate::stain::View::Pipeline)),
     ("node_wgsl", Step::View(crate::stain::View::Node)),
     ("remove_brightness", Step::RemoveBrightness),
+    ("run_quality_high", Step::Run(RunCase::High)),
+    ("run_edit_e", Step::Run(RunCase::EditE)),
 ];
 
 impl Step {
@@ -230,6 +243,38 @@ impl Step {
             .filter(|s| !s.is_empty())
             .map(Step::parse)
             .collect()
+    }
+}
+
+/// The frames a `run_*` step runs after it: the new window's sizing pass, then the scroll to the focused field.
+pub const RUN_SETTLE_FRAMES: usize = 8;
+
+/// The `run_*` steps: the Run window opened, the case's quality choice applied, and the focus on the Custom frame's
+/// FTLE, then [`RUN_SETTLE_FRAMES`] frames so the window has scrolled to the Refinement section before the capture.
+pub fn run_case<S: crate::side::EngineSide>(
+    app: &mut crate::app::App<S>,
+    headless: &mut Headless,
+    case: RunCase,
+) {
+    use crate::windows::quality::{Knob, Mode};
+    use crate::windows::run;
+    use engine::contract::view_ui::Window;
+    if !app.is_open(Window::Run) {
+        let ctx = headless.ctx.clone();
+        app.open_window(&ctx, Window::Run, None);
+    }
+    let q = &mut app.windows.run.quality;
+    match case {
+        RunCase::High => q.select(Mode::Tier(engine::field::ensemble::Tier::High)),
+        RunCase::EditE => q.touch(Knob::E, "5"),
+    }
+    app.view.focus.path = vec![
+        run::WINDOW.to_owned(),
+        run::REFINEMENT.to_owned(),
+        run::FTLE.to_owned(),
+    ];
+    for _ in 0..RUN_SETTLE_FRAMES {
+        let _ = headless.frame(app, Vec::new());
     }
 }
 
@@ -383,6 +428,7 @@ pub fn shoot_case(
                 frames.extend(click(brightness_point(&layout, PIXELS_PER_POINT)));
                 frames.extend(key(Key::Delete, Modifiers::NONE));
             }
+            Step::Run(case) => run_case(&mut app, &mut headless, *case),
             Step::Decoder => {
                 use engine::contract::links;
                 use engine::contract::set_field::{Edit, SetField, SimField};
