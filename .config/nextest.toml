@@ -208,6 +208,7 @@ default-filter = """
         | binary_id(=validation::agreement_preset_gpu)
         | binary_id(=validation::qa_TASK-M2-25_gpu)
         | binary_id(=validation::parity_harness_gpu)
+        | binary_id(=validation::tier_l_gpu)
         | binary_id(=xtask::build_kernel)
         | binary_id(=xtask::qa_TASK-M0-14)
         | binary_id(=xtask::fragment_wgsl)
@@ -282,6 +283,7 @@ default-filter = """
     | binary_id(=validation::agreement_preset_gpu)
     | binary_id(=validation::qa_TASK-M2-25_gpu)
     | binary_id(=validation::parity_harness_gpu)
+    | binary_id(=validation::tier_l_gpu)
     | binary_id(=xtask::build_kernel)
     | binary_id(=xtask::qa_TASK-M0-14)
     | binary_id(=xtask::fragment_wgsl)
@@ -336,7 +338,7 @@ success-output = "immediate"
 # The parity harness's differences between the GPU, the CPU at f32 and the CPU at f64, which its tests print and never
 # assert on, shown on success so each backend's numbers stay in its log.
 [[profile.gpu-kernel.overrides]]
-filter = "binary_id(=validation::parity_harness_gpu)"
+filter = "binary_id(=validation::parity_harness_gpu) | binary_id(=validation::tier_l_gpu)"
 success-output = "immediate"
 
 # The Windows runner's `win-vulkan` (`.github/workflows/win-gpu.yml`, TASK-M0-88). Twelve tests are reported there, not
@@ -424,6 +426,7 @@ default-filter = """
     | binary_id(=validation::agreement_preset_gpu)
     | binary_id(=validation::qa_TASK-M2-25_gpu)
     | binary_id(=validation::parity_harness_gpu)
+    | binary_id(=validation::tier_l_gpu)
     | binary_id(=xtask::qa_TASK-M0-14)
     | binary_id(=xtask::fragment_wgsl)
     | binary_id(=xtask::hold_gated)

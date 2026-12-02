@@ -21,6 +21,8 @@ dashu-float = { version = "=0.6.2", default-features = false, features = ["std"]
 # The stop images (`stop_images`) are written as PNGs, and `tests/debug_scenes.rs` reads the debug-views references,
 # with the png crate render and xtask already use.
 png = "0.18"
+# The runtime-`pow` substep control (`tier_l`) at f32 and f64, through the pinned libm the kernel and engine use.
+libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }
 
 # The spawn helper signals a timed-out child's process group (R-217). rustix is already in the build, under tempfile.
 [target.'cfg(unix)'.dependencies]

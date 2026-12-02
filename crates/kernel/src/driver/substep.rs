@@ -15,6 +15,8 @@
 //! there is no out-of-range `OpConvertFToU` to clamp against. `d²` is compared only, `±∞` and NaN included: `+∞` and
 //! NaN are below no threshold (bucket 1), and `0` is below every positive one.
 //!
+//! The branch inputs are listed in `crate::branch_inputs` (`D2`, `N_SUB_BUCKET`, `CAP`).
+//!
 //! **The one float the branch reads** ([`d2_quantised`]). The positions are cast to f32 first, so the f64 and the f32
 //! kernels decide on the same input; each separation is one subtraction; each square is [`square`], `IeeeBits::product`'s
 //! split form, so a backend that fuses or contracts rounds it alike, with a floor below which a square is 0, so that no

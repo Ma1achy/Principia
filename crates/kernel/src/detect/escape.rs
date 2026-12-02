@@ -59,6 +59,8 @@
 //! `|D_a|²·M_b² > |D_b|²·M_a²`. The floats `v2`, `d2` and `mass` of [`Relative`] are values for the other rules and
 //! reports, never the decision.
 //!
+//! The decisions' inputs are `NHAT_CHORD`, `E_REL`, `ESCAPER` and `E0_SIGN` of `crate::branch_inputs`.
+//!
 //! **After it fires** the label is live by default: the next mark re-reads it, and the label written when the loop ends
 //! is the last mark's ([`crate::detect::label`]). With the cadence's stop option on
 //! (`crate::driver::cadence::WrapperCadence`), the first firing sets the run's `done` flag and stays.
