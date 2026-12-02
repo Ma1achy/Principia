@@ -257,7 +257,7 @@ fn occupant_ftle_baked_same_sample() {
         ($($a:ty),*) => {$({
             let (off, on, shadows) = marches::<$a>(&slots, &key);
             check_same_sample(&off, &on, n);
-            let marched = (0..n).filter(|&i| load_state(on, i * state_words()) != load_state(&slots.states, i * state_words())).count();
+            let marched = (0..n).filter(|&i| load_state(&on, i * state_words()) != load_state(&slots.states, i * state_words())).count();
             assert!(marched > 0, "no sample was marched");
             assert!(shadows.iter().any(|&w| w != 0), "no shadow was written");
         })*};
