@@ -270,19 +270,31 @@ negative_control!(
     }
 );
 
-#[test]
-fn chart_lowering_rows_mass() {
+/// The masses of three pixels sum to `total`.
+fn check_mass(total: f64) {
     let c: MassSimplex<f32> = chart(DecodeChart::MassSimplex);
     assert!(c.requires_per_pixel_mass());
     for (u, v) in [(0.3, 0.3), (0.6, 0.2), (0.4, 0.7)] {
         let o = out(&c, u, v);
         let sum: f64 = o.ic.m.iter().sum();
         assert!(
-            (sum - 1.0).abs() < 1e-12,
+            (sum - total).abs() < 1e-12,
             "the masses at ({u}, {v}) sum to {sum}"
         );
     }
 }
+
+#[test]
+fn chart_lowering_rows_mass() {
+    check_mass(1.0);
+}
+
+negative_control!(
+    chart_lowering_rows_mass,
+    "masses expected to sum to 2",
+    expected = "the masses at",
+    check_mass(2.0)
+);
 
 fn check_euclid(decode: impl Fn(f64, f64) -> DecodeOut<f64>, annotation: bool) {
     assert!(annotation, "the first axis is not an annotation axis");
