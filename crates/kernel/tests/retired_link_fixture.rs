@@ -11,23 +11,15 @@
 //! concatenated, sixteen hex digits each at f64 and eight at f32.
 //!
 //! - `retired_link_fixture_write` (ignored): writes the file. It is run once, on the baseline commit, and never again
-//!   through any later decoder (a bounded extension of the fixture, the one exception, also runs the baseline
-//!   commit's decoder).
+//!   through any later decoder. Its f32 states come from the baseline commit's decoder built with the kernel's
+//!   pinned host f32 maths (`crates/kernel/src/trig.rs`); don't re-record them through a later decoder.
 //! - `retired_link_fixture_decodes_bitwise`: the fixture's first arm, every pixel decoded through its retained retired
 //!   link (`kernel::decode::retired::decode_retired`, the one decode with the link's forward in front) equals the
-//!   fixture's state bit for bit: at f64 on every platform, and at f32 on the platform the fixture was written on
-//!   ([`F32_RECORDED_HERE`]). Control: one fixture state with one bit flipped fails.
-//!
-//!   **The f32 arm and the platform.** The plan is unclear here (it asks for f32 bit for bit and names no platform);
-//!   chose to assert the f32 states only on macOS arm64, where the fixture was written and where they reproduce 771
-//!   of 771, because the kernel's f32 `exp`, `tanh`, `sin` and `cos` on the host are the platform's maths library's
-//!   (only the f64 path is pinned to a software library, `crates/kernel/src/real.rs`), so on any other platform the
-//!   last bits of an f32 state are that library's and not the decoder's: on Linux x86-64 the decoder before the
-//!   change and the decoder after it both differ from the fixture in the same 45 of 771 f32 states, by at most 16
-//!   units in the last place, and agree with each other on all 771. Elsewhere the f32 arm is measured and printed,
-//!   never counted as passing; the f64 arm, which is the decoder's own on every platform, is asserted everywhere. A
-//!   tolerance in its place would be a number chosen to pass. Pinning the f32 path in software would let this arm be
-//!   asserted everywhere; that changes every f32 result the CPU computes and is its own piece of work.
+//!   fixture's state bit for bit, at f64 and at f32, on every platform. The host's f32 `exp`, `tanh`, `sin` and `cos`
+//!   are pinned software, the same bits on every platform, so an f32 state is a function of the decoder alone and a
+//!   difference is a change to the decode, never a platform's maths library. Don't add a ulp tolerance here: an f32
+//!   difference is a decoder change, and a tolerance would be a number chosen to pass. Controls: one fixture state
+//!   with one bit flipped, at f64 and at f32, fails.
 //! - `retired_link_fixture_conversion_changes_bits`: the second arm, for each of the three links, at least one pixel
 //!   whose `z_β`, converted to the periodic link (`kernel::decode::retired::convert`, at f64, the stored precision) and
 //!   decoded under the defaults, differs from the fixture's state in at least one bit, at f64 or at f32 (the converted
@@ -54,6 +46,11 @@ const DIVISOR: f64 = 258.0;
 /// The commit whose decoder writes the fixture: `main` at the baseline commit's parent, whose decoder the baseline
 /// commit leaves unchanged.
 const DECODER_COMMIT: &str = "38eacc2a1b96754145521658629fc8201d39ede3";
+
+/// How the f32 states were recorded (the module's note on the writer).
+const F32_MATHS: &str = "f32 states re-recorded through the baseline commit's decoder (331ba752) built with the \
+    kernel's pinned host f32 maths (crates/kernel/src/trig.rs; libm expf, tanhf and the rest, soft floats); f64 \
+    states and z_beta unchanged";
 
 /// The command that writes it.
 const COMMAND: &str = "cargo nextest run -p kernel --test retired_link_fixture --run-ignored only \
@@ -159,6 +156,7 @@ fn retired_link_fixture_write() {
                  beta = pi*k/258, k = 1..257",
         "decoder_commit": DECODER_COMMIT,
         "command": COMMAND,
+        "f32_maths": F32_MATHS,
         "other_z": OTHER.map(|x| format!("{:016x}", x.to_bits())),
         "links": links,
     });
@@ -191,7 +189,7 @@ fn other_z(file: &Value) -> [f64; 8] {
 /// The first arm on `file`: each pixel's `z` decoded through its link is its state bit for bit, at f64 and f32.
 fn check_bitwise(file: &Value) {
     let other = other_z(file);
-    let (mut f32_pixels, mut f32_differing, mut f32_worst) = (0usize, 0usize, 0u32);
+    let mut f32_pixels = 0usize;
     let entries = file["links"].as_array().expect("links");
     assert_eq!(entries.len(), 3, "the fixture holds three retired links");
     for (link, entry) in links().iter().zip(entries) {
@@ -218,30 +216,20 @@ fn check_bitwise(file: &Value) {
             let got = hex32(&(link.decode32)(&Latent::new(z32)));
             let want = p["f32"].as_str().expect("an f32 state");
             assert!(
-                !F32_RECORDED_HERE || got == want,
-                "{} pixel {}: the decode is not the fixture's state bit for bit, at f32",
+                got == want,
+                "{} pixel {}: the decode is not the fixture's state bit for bit, at f32 ({} units in the last place)",
                 link.name,
-                p["k"]
+                p["k"],
+                ulps32(&got, want)
             );
             f32_pixels += 1;
-            let worst = ulps32(&got, want);
-            f32_differing += usize::from(worst > 0);
-            f32_worst = f32_worst.max(worst);
         }
     }
     eprintln!(
-        "retired_link_fixture: f64 states bit for bit on every pixel; f32 states {}: {f32_differing} of \
-         {f32_pixels} pixels differ from the fixture, by at most {f32_worst} units in the last place",
-        if F32_RECORDED_HERE {
-            "asserted (the platform the fixture was written on)"
-        } else {
-            "measured, not asserted (another platform's f32 maths library; the module's note)"
-        }
+        "retired_link_fixture: states bit for bit on every pixel, at f64 and at f32 ({f32_pixels} pixels per \
+         precision)"
     );
 }
-
-/// Whether this is the platform the fixture's f32 states were written on, macOS arm64 (the module's note).
-const F32_RECORDED_HERE: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
 
 /// The largest difference between two states' f32 words, each eight hex digits, in units in the last place.
 fn ulps32(a: &str, b: &str) -> u32 {
@@ -280,6 +268,26 @@ negative_control!(
         check_bitwise(&file);
     }
 );
+
+mod f32_bit_flipped {
+    use super::*;
+    negative_control!(
+        retired_link_fixture_decodes_bitwise,
+        "an f32 fixture state with one bit flipped is not the decode, so it must fail on every platform",
+        expected = "the decode is not the fixture's state bit for bit, at f32",
+        {
+            let mut file = fixture();
+            let state = file["links"][0]["pixels"][20]["f32"]
+                .as_str()
+                .expect("a state")
+                .to_owned();
+            let last = state.len() - 1;
+            let digit = u8::from_str_radix(&state[last..], 16).expect("hex") ^ 1;
+            file["links"][0]["pixels"][20]["f32"] = json!(format!("{}{digit:x}", &state[..last]));
+            check_bitwise(&file);
+        }
+    );
+}
 
 // ── The second arm: conversion changes a bit ─────────────────────────────────────────────────────────────────────
 
