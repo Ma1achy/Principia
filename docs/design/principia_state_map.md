@@ -347,6 +347,30 @@ reference only, the edge-clamp test runs on the latent momenta and the α case o
 is read from a shown coordinate's clamp (REQ-COL-133). "None" is an ordinary setting of the node (RQ-505 (a),
 R-558). *Was:* "Whether "none" is an ordinary setting or a debug option is RQ-505."
 
+### SM5b. Leaving a chart on the encode route: the clamp per link, and its margin
+
+A state **leaves** a chart that has an inverse, in the sense of the table above, when a latent control that a shown
+axis reads with non-zero weight is **clamped** by the encode: the control's block inverse took an input outside the
+range its link's forward map reaches from the clamped control. This is what main's clamped encode reports in
+`lookup_clamped`, read per control, and `place`'s status is `left` exactly there (`kernel::encode::place`). A control
+that is clamped but that no shown axis reads (zero weight in the chart's directions `q₁`, `q₂`, or an axis that reads the
+state directly, as the shape sphere's and the invariant charts' do) leaves the state on the chart. The margin is each
+link's own, with `ε_q = ε_μ = ε_z = 10⁻⁶` the registry's clamps:
+
+| link | control | clamped where |
+|---|---|---|
+| `sigmoid_q` | momentum `q` | `|q| > q_max(1 − 2ε_q)` |
+| `tanh_q`, `softsign_q` | momentum `q` | `|q| > q_max(1 − ε_q)` |
+| `softmax_tanh` | mass `μₖ = ln(mₖ/m₀)` | `|μₖ| > μ_max(1 − ε_μ)` |
+| `stick_breaking` | mass | the registry's own test, `2a − ε_μ·t` of either argument below `(1 − ε_μ)·ε_μ·t` |
+| `sigmoid_alpha` | `α` | `α` outside `[ε_z·π/2, (1 − ε_z)·π/2]` |
+
+The links differ at the order of `ε` (`sigmoid_q` clamps at `1 − 2ε_q`, `tanh_q` at `1 − ε_q`), so a margin taken from
+another link misjudges a state between them; `place_leaving_rule` puts states on either side of each link's margin.
+The four results' reading of this definition, and the picture a left pixel takes, are SM5's and SM5a's, unchanged.
+
+*Removed lines: none.* This subsection only adds lines, after SM5a's.
+
 ## SM6. Colour maps: one-to-one on the quotient, so they own lightness
 
 **No continuous one-to-one map from the sphere into a plane exists** (invariance of domain). So any fixed-lightness
