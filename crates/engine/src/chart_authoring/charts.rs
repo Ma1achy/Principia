@@ -28,7 +28,7 @@ use kernel::chart::burrau_acute::nu_of;
 use kernel::chart::mixed::{Coordinate, Quantity};
 use kernel::chart::physical::{AxisE, AxisK, AxisKE, AxisLz, AxisVirial, EnergyAxis};
 use kernel::chart::{
-    BlockTouch, Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane,
+    BlockTouch, Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane, FixedK,
     InvariantLE, InvariantLK, Latent, Mapped, MassSimplex, Mixed, MixedEnergy, MixedMassRatio,
     ShapeMap, ShapeSphere, SystemImage, ThirdBody,
 };
@@ -270,6 +270,36 @@ where
             conventions: vec![],
             system_image: SystemImage::Bijective,
             has_feasibility_boundary: false,
+            coupling: Coupling::none(),
+            annotation: false,
+        }
+    }
+}
+
+impl<P> Authored for FixedK<P>
+where
+    FixedK<P>: Chart,
+{
+    /// Body 2's position `(ξ, η)` as `ThirdBody`'s, kind 2 in the configuration; the momentum block is the rigid
+    /// rotation at the held `k`, pinned whole. Bijective: the window sits in `η ≥ 0`.
+    fn descriptor(&self) -> ChartDescriptor {
+        let other = Residual {
+            pins: 0,
+            statement: "the configuration block's other DOF is the chart's other axis",
+        };
+        ChartDescriptor {
+            axes: [
+                AxisDescriptor::derived("ξ", Block::Config, None, other),
+                AxisDescriptor::derived("η", Block::Config, None, other),
+            ],
+            slice: frozen(|c| Block::of(c) != Block::Config),
+            conventions: vec![Convention {
+                block: Block::Momentum,
+                pins: Block::Momentum.dof(),
+                statement: "the rigid rotation v = ωJr at the held k, ω² = 2k|U|/I",
+            }],
+            system_image: SystemImage::Bijective,
+            has_feasibility_boundary: true,
             coupling: Coupling::none(),
             annotation: false,
         }

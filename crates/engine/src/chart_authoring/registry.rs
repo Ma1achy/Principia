@@ -199,6 +199,9 @@ pub struct Row {
     pub warp_written: bool,
     /// The constraint that fixes it: an axis of it beside that hold is `AxisAndHold`.
     pub fixed_by: Option<Hold>,
+    /// A second hold that fixes it, for a row whose inverse sets the whole momentum block (fixed `k`: `E` and `L_z`
+    /// both follow from it).
+    pub also_fixed_by: Option<Hold>,
     /// Its forward; `None` for a functional, and for a row closed only on its chart's pair, whose forward is that
     /// chart's encode (`kernel::encode::by_kind`).
     pub forward: Option<Forward>,
@@ -979,6 +982,7 @@ const fn base(name: &'static str, writes: BlockTouch) -> Row {
         holds: "",
         warp_written: true,
         fixed_by: None,
+        also_fixed_by: None,
         forward: None,
         invert: None,
         definition: None,
