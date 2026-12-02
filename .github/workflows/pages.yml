@@ -1,15 +1,11 @@
-# The download-and-feedback site: site/ and the README's pictures, deployed to GitHub Pages after every push to main
-# that changes it. Static; the page reads the latest indev release from the GitHub API when it is opened.
+# The GitHub Pages site is the app: the browser build (`cargo xtask web-skeleton`: the gui crate as wasm, the
+# wasm-bindgen glue and web/skeleton's files, coi-serviceworker.js among them) deployed as the site's root.
 # Pages must be set to the "GitHub Actions" source in the repository's settings.
 name: pages
 
 on:
   push:
     branches: [main]
-    paths:
-      - "site/**"
-      - "docs/readme/**"
-      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -19,13 +15,35 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+env:
+  CARGO_INCREMENTAL: "0"
+
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: bash site/assemble.sh "$RUNNER_TEMP/site"
+      - run: rustup toolchain install
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: pages
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/cargo-ci-config
+      # The CLI's version is read from xtask, which refuses any other, and which must equal Cargo.lock's wasm-bindgen.
+      - name: Install the wasm-bindgen CLI at xtask's version
+        run: |
+          version=$(sed -n 's/^pub const WASM_BINDGEN_VERSION: &str = "\(.*\)";$/\1/p' xtask/src/web_skeleton.rs)
+          test -n "$version"
+          grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | grep -qx "version = \"$version\""
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - run: cargo xtask web-skeleton --out "$RUNNER_TEMP/site"
+      - name: The site holds the page, the glue, the module and the service worker
+        run: |
+          for f in index.html loader.js worker.js coi-serviceworker.js gui.js gui_bg.wasm; do
+            test -s "$RUNNER_TEMP/site/$f"
+          done
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: ${{ runner.temp }}/site
