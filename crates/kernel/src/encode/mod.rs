@@ -35,6 +35,9 @@ pub mod held;
 // The host's ingestion (`κ` via `+∞` and a swept Jacobi loop): not taken by the SPIR-V build.
 #[cfg(not(target_arch = "spirv"))]
 pub mod ingest;
+// Placement: the one function for "which chart point shows this state", host-only like the ingestion.
+#[cfg(not(target_arch = "spirv"))]
+pub mod place;
 pub mod report;
 
 pub use blocks::{Inverted, Jacobi, SimplexClamp};

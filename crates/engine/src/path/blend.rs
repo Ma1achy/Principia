@@ -61,7 +61,6 @@ use kernel::decode::mass::{self, Masses};
 use kernel::decode::momentum::{self, Momentum};
 use kernel::decode::{Decoded, Ic};
 use kernel::generated::links::Selection;
-use kernel::shape::shape;
 
 use super::anchor::{self, Anchor, OffsetForm};
 use super::{BlendPath, KernelMap, Map, PathError, Segment, View};
@@ -177,14 +176,12 @@ pub struct Blocks {
 impl Blocks {
     /// The blocks of a canonical state `ic` (CoM at rest at the origin, `I = 1`, `ρ̃` on `+x`).
     pub fn of(ic: &Ic<f64>) -> Self {
-        let [m0, m1, m2] = ic.m;
-        let w1 = m1 / mass::from_masses(ic.m).m01;
-        let p2 = ic.p[2];
+        let v = kernel::encode::place::blocks(ic);
         Blocks {
-            mu: [libm::log(m1) - libm::log(m0), libm::log(m2) - libm::log(m0)],
-            n: shape(ic.r, ic.m),
-            p_rho: [ic.p[1][0] + w1 * p2[0], ic.p[1][1] + w1 * p2[1]],
-            p_lambda: p2,
+            mu: [v[0], v[1]],
+            n: [v[2], v[3], v[4]],
+            p_rho: [v[5], v[6]],
+            p_lambda: [v[7], v[8]],
         }
     }
 
