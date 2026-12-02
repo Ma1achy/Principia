@@ -1,0 +1,88 @@
+./target/release/examples/region_d_map lens_anosova_rcoll0_100x175 -1 1 -1.75 1.75 100 175 150 docs/incoming/2026-12-01_region_d_preview anosova 0
+lens_anosova_rcoll0_100x175: 100x175 book x [-1, 1] y [-1.75, 1.75] horizon 150: 1914.848703455 s on 3 workers; inside 12276: escape 2124, bound at horizon 9002 (73.33%), collision 0, failure 1150
+./target/release/examples/region_d_map lens_anosova_rcoll0 -1 1 -1.75 1.75 200 350 150 docs/incoming/2026-12-01_region_d_preview anosova 0
+lens_anosova_rcoll0_100x175: 100x175 book x [-1, 1] y [-1.75, 1.75] horizon 150: 339.469037288 s on 3 workers; inside 12276: escape 10426, bound at horizon 728 (5.93%), collision 0, failure 1122
+lens_anosova_rcoll0_f64_100x175: 100x175 book x [-1, 1] y [-1.75, 1.75] horizon 150: 468.147020444 s on 3 workers; inside 12276: escape 11305, bound at horizon 847 (6.90%), collision 0, failure 124
+./target/release/examples/region_d_map lens_anosova_rcoll0_f64 -1 1 -1.75 1.75 200 350 150 docs/incoming/2026-12-01_region_d_preview anosova 0 f64
+./target/release/examples/region_d_map lens_fewbody_rcoll0_f64_100x175 -1 1 -1.75 1.75 100 175 150 docs/incoming/2026-12-01_region_d_preview fewbody 0 f64
+lens_fewbody_rcoll0_f64_100x175: 100x175 book x [-1, 1] y [-1.75, 1.75] horizon 150: 426.22094252 s on 3 workers; inside 12276: escape 11309, bound at horizon 843 (6.87%), collision 0, failure 124
+./target/release/examples/region_d_map lens_closure_rcoll0_f64_100x175 -1 1 -1.75 1.75 100 175 150 docs/incoming/2026-12-01_region_d_preview closure 0 f64
+lens_closure_rcoll0_f64_100x175: 100x175 book x [-1, 1] y [-1.75, 1.75] horizon 150: 868.872718049 s on 3 workers; inside 12276: escape 9434, bound at horizon 2718 (22.14%), collision 0, failure 124
+./target/release/examples/region_d_map lens_energy_rcoll0_f64_100x175 -1 1 -1.75 1.75 100 175 150 docs/incoming/2026-12-01_region_d_preview energy 0 f64
+lens_energy_rcoll0_f64_100x175: 100x175 book x [-1, 1] y [-1.75, 1.75] horizon 150: 281.238725905 s on 3 workers; inside 12276: escape 11724, bound at horizon 428 (3.49%), collision 0, failure 124
+./target/release/examples/region_d_map lens_distance_rcoll0_f64_100x175 -1 1 -1.75 1.75 100 175 150 docs/incoming/2026-12-01_region_d_preview distance 0 f64
+lens_distance_rcoll0_f64_100x175: 100x175 book x [-1, 1] y [-1.75, 1.75] horizon 150: 196.391507531 s on 3 workers; inside 12276: escape 12130, bound at horizon 22 (0.18%), collision 0, failure 124
+./target/release/examples/region_d_map lens_chazy_rcoll0_f64_100x175 -1 1 -1.75 1.75 100 175 150 docs/incoming/2026-12-01_region_d_preview chazy 0 f64
+lens_chazy_rcoll0_f64_100x175: 100x175 book x [-1, 1] y [-1.75, 1.75] horizon 150: 234.635445241 s on 3 workers; inside 12276: escape 12060, bound at horizon 92 (0.75%), collision 0, failure 124
+./target/release/examples/region_d_map quarter_anosova_rcoll0_f64_100x175 0 1 0 1.75 100 175 150 docs/incoming/2026-12-01_region_d_preview anosova 0 f64
+quarter_anosova_rcoll0_f64_100x175: 100x175 book x [0, 1] y [0, 1.75] horizon 150: 365.532550362 s on 3 workers; inside 12285: escape 11406, bound at horizon 849 (6.91%), collision 0, failure 30
+./target/release/examples/region_d_map zoom46_anosova_rcoll0_f64_100x100 0.40 0.60 0.90 1.10 100 100 150 docs/incoming/2026-12-01_region_d_preview anosova 0 f64
+zoom46_anosova_rcoll0_f64_100x100: 100x100 book x [0.4, 0.6] y [0.9, 1.1] horizon 150: 343.452117933 s on 3 workers; inside 10000: escape 9077, bound at horizon 923 (9.23%), collision 0, failure 0
+ALLDONE
+./target/release/examples/region_d_map lens_anosova_rcoll0_f64_200x350 -1 1 -1.75 1.75 200 350 150 docs/incoming/2026-12-01_region_d_preview anosova 0 f64
+./target/release/examples/region_d_map lens_anosova_rcoll0_f64_200x350 -1 1 -1.75 1.75 200 350 150 docs/incoming/2026-12-01_region_d_preview anosova 0 f64
+./target/release/examples/region_d_map lens_anosova_rcoll0_f64_200x350_strip0 -1 1 -1.75 -1.25 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+status 2026-12-01T23:22:04Z: the whole-image 200x350 Anosova run was killed by container restarts before it finished; restarted as 50-row strips, each committed as it finishes (joined by 'stitch')
+lens_anosova_rcoll0_f64_200x350_strip0: 200x50 book x [-1, 1] y [-1.75, -1.25] horizon 150: 68.971739028 s on 4 workers; inside 3044: escape 2783, bound at horizon 261 (8.57%), collision 0, failure 0
+progress lens_anosova_rcoll0_f64_200x350: strip 1 of 7 done
+./target/release/examples/region_d_map lens_anosova_rcoll0_f64_200x350_strip1 -1 1 -1.25 -0.75 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+lens_anosova_rcoll0_f64_200x350_strip1: 200x50 book x [-1, 1] y [-1.25, -0.75] horizon 150: 205.759584683 s on 4 workers; inside 7240: escape 6620, bound at horizon 620 (8.56%), collision 0, failure 0
+progress lens_anosova_rcoll0_f64_200x350: strip 2 of 7 done
+./target/release/examples/region_d_map lens_anosova_rcoll0_f64_200x350_strip2 -1 1 -0.75 -0.25 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+lens_anosova_rcoll0_f64_200x350_strip2: 200x50 book x [-1, 1] y [-0.75, -0.25] horizon 150: 253.666755289 s on 4 workers; inside 9310: escape 8760, bound at horizon 550 (5.91%), collision 0, failure 0
+progress lens_anosova_rcoll0_f64_200x350: strip 3 of 7 done
+./target/release/examples/region_d_map lens_anosova_rcoll0_f64_200x350_strip3 -1 1 -0.25 0.25 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+lens_anosova_rcoll0_f64_200x350_strip3: 200x50 book x [-1, 1] y [-0.25, 0.25] horizon 150: 321.855312269 s on 4 workers; inside 9952: escape 9313, bound at horizon 519 (5.22%), collision 0, failure 120
+progress lens_anosova_rcoll0_f64_200x350: strip 4 of 7 done
+./target/release/examples/region_d_map lens_anosova_rcoll0_f64_200x350_strip4 -1 1 0.25 0.75 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+lens_anosova_rcoll0_f64_200x350_strip4: 200x50 book x [-1, 1] y [0.25, 0.75] horizon 150: 257.246838245 s on 4 workers; inside 9310: escape 8755, bound at horizon 555 (5.96%), collision 0, failure 0
+progress lens_anosova_rcoll0_f64_200x350: strip 5 of 7 done
+./target/release/examples/region_d_map lens_anosova_rcoll0_f64_200x350_strip5 -1 1 0.75 1.25 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+lens_anosova_rcoll0_f64_200x350_strip5: 200x50 book x [-1, 1] y [0.75, 1.25] horizon 150: 214.367104596 s on 4 workers; inside 7240: escape 6615, bound at horizon 625 (8.63%), collision 0, failure 0
+progress lens_anosova_rcoll0_f64_200x350: strip 6 of 7 done
+./target/release/examples/region_d_map lens_anosova_rcoll0_f64_200x350_strip6 -1 1 1.25 1.75 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+lens_anosova_rcoll0_f64_200x350_strip6: 200x50 book x [-1, 1] y [1.25, 1.75] horizon 150: 70.869536471 s on 4 workers; inside 3044: escape 2778, bound at horizon 266 (8.74%), collision 0, failure 0
+progress lens_anosova_rcoll0_f64_200x350: strip 7 of 7 done
+docs/incoming/2026-12-01_region_d_preview/lens_anosova_rcoll0_f64_200x350: 200x350 stitched from 7 strips; inside 49140: escape 45624, bound at horizon 3396 (6.91%), collision 0, failure 120
+./target/release/examples/region_d_map lens_breakup_rcoll0_f64_200x350_strip0 -1 1 -1.75 -1.25 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips breakup 0 f64
+lens_breakup_rcoll0_f64_200x350_strip0: 200x50 book x [-1, 1] y [-1.75, -1.25] horizon 150: 59.435325369 s on 4 workers; inside 3044: escape 2795, bound at horizon 249 (8.18%), collision 0, failure 0
+progress lens_breakup_rcoll0_f64_200x350: strip 1 of 7 done
+./target/release/examples/region_d_map lens_breakup_rcoll0_f64_200x350_strip1 -1 1 -1.25 -0.75 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips breakup 0 f64
+lens_breakup_rcoll0_f64_200x350_strip1: 200x50 book x [-1, 1] y [-1.25, -0.75] horizon 150: 184.964240919 s on 4 workers; inside 7240: escape 6675, bound at horizon 565 (7.80%), collision 0, failure 0
+progress lens_breakup_rcoll0_f64_200x350: strip 2 of 7 done
+./target/release/examples/region_d_map lens_breakup_rcoll0_f64_200x350_strip2 -1 1 -0.75 -0.25 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips breakup 0 f64
+lens_breakup_rcoll0_f64_200x350_strip2: 200x50 book x [-1, 1] y [-0.75, -0.25] horizon 150: 229.969770368 s on 4 workers; inside 9310: escape 8784, bound at horizon 526 (5.65%), collision 0, failure 0
+progress lens_breakup_rcoll0_f64_200x350: strip 3 of 7 done
+./target/release/examples/region_d_map lens_breakup_rcoll0_f64_200x350_strip3 -1 1 -0.25 0.25 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips breakup 0 f64
+lens_breakup_rcoll0_f64_200x350_strip3: 200x50 book x [-1, 1] y [-0.25, 0.25] horizon 150: 297.83881907 s on 4 workers; inside 9952: escape 9327, bound at horizon 501 (5.03%), collision 0, failure 124
+progress lens_breakup_rcoll0_f64_200x350: strip 4 of 7 done
+./target/release/examples/region_d_map lens_breakup_rcoll0_f64_200x350_strip4 -1 1 0.25 0.75 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips breakup 0 f64
+lens_breakup_rcoll0_f64_200x350_strip4: 200x50 book x [-1, 1] y [0.25, 0.75] horizon 150: 226.246683212 s on 4 workers; inside 9310: escape 8779, bound at horizon 531 (5.70%), collision 0, failure 0
+progress lens_breakup_rcoll0_f64_200x350: strip 5 of 7 done
+./target/release/examples/region_d_map lens_breakup_rcoll0_f64_200x350_strip5 -1 1 0.75 1.25 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips breakup 0 f64
+lens_breakup_rcoll0_f64_200x350_strip5: 200x50 book x [-1, 1] y [0.75, 1.25] horizon 150: 181.512568611 s on 4 workers; inside 7240: escape 6673, bound at horizon 567 (7.83%), collision 0, failure 0
+progress lens_breakup_rcoll0_f64_200x350: strip 6 of 7 done
+./target/release/examples/region_d_map lens_breakup_rcoll0_f64_200x350_strip6 -1 1 1.25 1.75 200 50 150 docs/incoming/2026-12-01_region_d_preview/strips breakup 0 f64
+lens_breakup_rcoll0_f64_200x350_strip6: 200x50 book x [-1, 1] y [1.25, 1.75] horizon 150: 58.181614616 s on 4 workers; inside 3044: escape 2791, bound at horizon 253 (8.31%), collision 0, failure 0
+progress lens_breakup_rcoll0_f64_200x350: strip 7 of 7 done
+docs/incoming/2026-12-01_region_d_preview/lens_breakup_rcoll0_f64_200x350: 200x350 stitched from 7 strips; inside 49140: escape 45824, bound at horizon 3192 (6.50%), collision 0, failure 124
+./target/release/examples/region_d_map zoom46_anosova_rcoll0_f64_300x300_strip0 0.4 0.6 0.9 0.9333333333333333 300 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+zoom46_anosova_rcoll0_f64_300x300_strip0: 300x50 book x [0.4, 0.6] y [0.9, 0.9333333333333333] horizon 150: 470.903215609 s on 4 workers; inside 15000: escape 13711, bound at horizon 1289 (8.59%), collision 0, failure 0
+progress zoom46_anosova_rcoll0_f64_300x300: strip 1 of 6 done
+./target/release/examples/region_d_map zoom46_anosova_rcoll0_f64_300x300_strip1 0.4 0.6 0.9333333333333333 0.9666666666666667 300 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+zoom46_anosova_rcoll0_f64_300x300_strip1: 300x50 book x [0.4, 0.6] y [0.9333333333333333, 0.9666666666666667] horizon 150: 451.393034571 s on 4 workers; inside 15000: escape 13706, bound at horizon 1294 (8.63%), collision 0, failure 0
+progress zoom46_anosova_rcoll0_f64_300x300: strip 2 of 6 done
+./target/release/examples/region_d_map zoom46_anosova_rcoll0_f64_300x300_strip2 0.4 0.6 0.9666666666666667 1.0 300 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+zoom46_anosova_rcoll0_f64_300x300_strip2: 300x50 book x [0.4, 0.6] y [0.9666666666666667, 1] horizon 150: 472.947242942 s on 4 workers; inside 15000: escape 13649, bound at horizon 1351 (9.01%), collision 0, failure 0
+progress zoom46_anosova_rcoll0_f64_300x300: strip 3 of 6 done
+./target/release/examples/region_d_map zoom46_anosova_rcoll0_f64_300x300_strip3 0.4 0.6 1.0 1.0333333333333334 300 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+zoom46_anosova_rcoll0_f64_300x300_strip3: 300x50 book x [0.4, 0.6] y [1, 1.0333333333333334] horizon 150: 445.947945315 s on 4 workers; inside 15000: escape 13695, bound at horizon 1305 (8.70%), collision 0, failure 0
+progress zoom46_anosova_rcoll0_f64_300x300: strip 4 of 6 done
+./target/release/examples/region_d_map zoom46_anosova_rcoll0_f64_300x300_strip4 0.4 0.6 1.0333333333333334 1.0666666666666667 300 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+zoom46_anosova_rcoll0_f64_300x300_strip4: 300x50 book x [0.4, 0.6] y [1.0333333333333334, 1.0666666666666667] horizon 150: 487.799859892 s on 4 workers; inside 15000: escape 13484, bound at horizon 1514 (10.09%), collision 0, failure 2
+progress zoom46_anosova_rcoll0_f64_300x300: strip 5 of 6 done
+./target/release/examples/region_d_map zoom46_anosova_rcoll0_f64_300x300_strip5 0.4 0.6 1.0666666666666667 1.1 300 50 150 docs/incoming/2026-12-01_region_d_preview/strips anosova 0 f64
+zoom46_anosova_rcoll0_f64_300x300_strip5: 300x50 book x [0.4, 0.6] y [1.0666666666666667, 1.1] horizon 150: 472.780026215 s on 4 workers; inside 15000: escape 13498, bound at horizon 1502 (10.01%), collision 0, failure 0
+progress zoom46_anosova_rcoll0_f64_300x300: strip 6 of 6 done
+docs/incoming/2026-12-01_region_d_preview/zoom46_anosova_rcoll0_f64_300x300: 300x300 stitched from 6 strips; inside 90000: escape 81743, bound at horizon 8255 (9.17%), collision 0, failure 2
+ALLDONE6
