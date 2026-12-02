@@ -116,7 +116,7 @@ fn node(over: &StainGraph, e: &Entry, carry: bool) -> Node {
         }
         (assemble::Occupant::None, _) => Occupant::None,
         (assemble::Occupant::Field(f), _) => Occupant::Field(f.clone()),
-        (assemble::Occupant::BuiltIn(b), _) => Occupant::Builtin(b.clone()),
+        (assemble::Occupant::Named(b), _) => Occupant::Named(b.clone()),
         (assemble::Occupant::Custom(text), _) => Occupant::Custom(text.clone()),
     };
     let declared: Vec<String> = assemble::declaration(e.kind, &(&occupant).into())

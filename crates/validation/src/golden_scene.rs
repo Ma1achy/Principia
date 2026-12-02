@@ -1054,7 +1054,7 @@ impl Scene {
     /// ([`Scene::colour`]) as custom text.
     pub fn occupant(&self) -> Result<Occupant, String> {
         Ok(match self.colouring {
-            Colouring::Outcome { .. } => Occupant::BuiltIn(outcome::name().to_owned()),
+            Colouring::Outcome { .. } => Occupant::Named(outcome::name().to_owned()),
             _ => Occupant::Custom(self.colour()?),
         })
     }
@@ -1076,7 +1076,7 @@ impl Scene {
             node(Kind::Colour, colour, &[Some(0)]),
             node(
                 Kind::Combiner,
-                Occupant::BuiltIn("pass_through".to_owned()),
+                Occupant::Named("pass_through".to_owned()),
                 &[Some(1), None],
             ),
             node(Kind::Out, Occupant::None, &[Some(2)]),

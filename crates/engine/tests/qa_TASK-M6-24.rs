@@ -532,7 +532,7 @@ fn graph_text(g: &StainGraph) -> String {
             let occupant = match &n.occupant {
                 Occupant::None => "none".to_owned(),
                 Occupant::Field(f) => f.clone(),
-                Occupant::Builtin(id) => id.clone(),
+                Occupant::Named(id) => id.clone(),
                 Occupant::Custom(_) => "custom".to_owned(),
                 Occupant::Pinned(p) => p.id.clone(),
             };

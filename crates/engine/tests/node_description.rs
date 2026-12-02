@@ -21,7 +21,7 @@ fn builtins() -> Vec<(NodeKind, Occupant)> {
     let mut out: Vec<(NodeKind, Occupant)> = library()
         .unwrap_or_else(|e| panic!("{e}"))
         .into_iter()
-        .map(|e| (e.slot, Occupant::Builtin(e.name)))
+        .map(|e| (e.slot, Occupant::Named(e.name)))
         .collect();
     for f in assemble::source_fields().unwrap_or_else(|e| panic!("{e}")) {
         out.push((NodeKind::Source, Occupant::Field(f)));
@@ -83,7 +83,7 @@ negative_control!(
     expected = "are described differently",
     check_pasted(&|kind, occupant, params| {
         let mut d = plain(kind, occupant, params);
-        if let Occupant::Builtin(id) = occupant {
+        if let Occupant::Named(id) = occupant {
             d.name = id.clone();
         }
         d

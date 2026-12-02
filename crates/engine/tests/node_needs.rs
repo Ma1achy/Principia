@@ -48,7 +48,7 @@ fn check() {
     );
     let shipped = needs(
         NodeKind::Colour,
-        &Occupant::Builtin("debug/generated/ftle".into()),
+        &Occupant::Named("debug/generated/ftle".into()),
     )
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(

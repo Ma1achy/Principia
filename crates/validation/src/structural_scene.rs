@@ -250,7 +250,7 @@ impl StructuralScene {
             g.set_param(node, "u_range", range.to_vec())?;
         }
         for post in &self.posts {
-            let occupant = |id: &str| Occupant::Builtin(id.to_owned());
+            let occupant = |id: &str| Occupant::Named(id.to_owned());
             match post {
                 Post::Edge(e) => {
                     let p = structural::overlay(&mut g, occupant("edge_line"))?;

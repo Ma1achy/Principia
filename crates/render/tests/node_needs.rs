@@ -329,7 +329,7 @@ const LIGHT: &str = "fn brightness(ctx: Ctx) -> f32 { return ctx.sample.d_min; }
 
 fn source_of(colour: &str, brightness: Option<&str>, view: View) -> String {
     let mut g = vec![
-        node(Kind::Source, Occupant::BuiltIn(ZERO.to_owned()), &[]),
+        node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[]),
         node(Kind::Colour, Occupant::Custom(colour.into()), &[Some(0)]),
     ];
     let mut combiner = vec![Some(1), None];
@@ -341,7 +341,7 @@ fn source_of(colour: &str, brightness: Option<&str>, view: View) -> String {
         ));
         combiner[1] = Some(2);
     }
-    let pass = Occupant::BuiltIn("pass_through".into());
+    let pass = Occupant::Named("pass_through".into());
     g.push(node(Kind::Combiner, pass, &combiner));
     let at = g.len() - 1;
     g.push(node(Kind::Out, Occupant::None, &[Some(at)]));

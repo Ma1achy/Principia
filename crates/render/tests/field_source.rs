@@ -53,7 +53,7 @@ fn showing(occupant: Occupant) -> Stain {
         ),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("pass_through".into()),
+            Occupant::Named("pass_through".into()),
             &[Some(1), None],
         ),
         node(Kind::Out, Occupant::None, &[Some(2)]),
@@ -87,7 +87,7 @@ fn assembled(occupant: Occupant) -> Vec<(String, Vec<String>)> {
 /// The shipped `field` source with its parameter written in as `f`.
 fn shipped(f: &str) -> Occupant {
     let e = registry::named(Kind::Source, "field").unwrap_or_else(|e| panic!("{e}"));
-    let d = assemble::declaration(Kind::Source, &Occupant::BuiltIn("field".into()))
+    let d = assemble::declaration(Kind::Source, &Occupant::Named("field".into()))
         .unwrap_or_else(|e| panic!("{e}"));
     let u = d
         .uniforms

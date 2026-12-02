@@ -178,7 +178,7 @@ fn the_inspector_says_what_a_node_needs_and_what_the_run_lacks() {
 
 /// The `t_end_step` view into a combiner whose `u_range` is a plain `vec2` it reads.
 fn ranged() -> StainGraph {
-    let view = Occupant::Builtin("debug/generated/t_end_step".into());
+    let view = Occupant::Named("debug/generated/t_end_step".into());
     let text = node_source(NodeKind::Colour, &view)
         .expect("the view's source")
         .expect("a source");

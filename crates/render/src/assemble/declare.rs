@@ -42,9 +42,10 @@
 //!   description gives a field: `@symbol <text>` and `@unit <text>`, texts as `@name` is, and `@class <code> "<name>"`,
 //!   one line per class of a categorical output, each code once. Like every declaration they are not code.
 //! - `@id`, `@author`, `@licence`, `@node_version`: who the node is, for the shaders list and a saved stain's label,
-//!   never for the picture. `@id <id>` is one to eight segments of `a`–`z`, `0`–`9`, `_` and `-`, joined by `/`, at
-//!   most [`ID_MAX`] bytes, no segment a Windows device name (`con`, `nul`, `com1`, …): never a path, so it cannot
-//!   climb out of a folder (`..`), name a root, a drive or a device, or differ from another only in case. `@author` and `@licence` are texts as `@name` is. `@node_version` is the node's own
+//!   never for the picture. `@id <id>` is one to eight segments of `a`–`z`, `A`–`Z`, `0`–`9`, `_` and `-`, joined by
+//!   `/`, at most [`ID_MAX`] bytes, no segment a Windows device name (`con`, `nul`, `com1`, …): never a path, so it
+//!   cannot climb out of a folder (`..`), name a root, a drive or a device. A folder refuses a file whose id differs
+//!   from an earlier file's only in case, which a case-insensitive disk would make one file. `@author` and `@licence` are texts as `@name` is. `@node_version` is the node's own
 //!   version, one to four whole numbers joined by `.` (`2`, `1.4.0`), compared part by part ([`node_version_order`]).
 //! - `@version <n>`: the grammar the source is written for, from 1; absent, it is 1. A build reads every version up to
 //!   its own, [`VERSION`], and refuses a later one at its line, naming it, so a later grammar is recognised by its
@@ -469,12 +470,12 @@ pub fn node_id(id: &str) -> Result<String, String> {
     let segment = |s: &str| {
         !s.is_empty()
             && s.bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     };
     let parts: Vec<&str> = id.split('/').collect();
     if id.len() > ID_MAX || parts.len() > 8 || !parts.iter().all(|s| segment(s)) {
         return Err(format!(
-            "an id is one to eight segments of `a`-`z`, `0`-`9`, `_` and `-`, joined by `/`, at most {ID_MAX} bytes"
+            "an id is one to eight segments of `a`-`z`, `A`-`Z`, `0`-`9`, `_` and `-`, joined by `/`, at most {ID_MAX} bytes"
         ));
     }
     // An id becomes a file's name, and Windows opens a device for these names whatever follows them.

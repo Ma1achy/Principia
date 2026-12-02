@@ -379,8 +379,8 @@ pub fn showing(kind: Kind, occupant: Occupant) -> Vec<Node> {
         }
         node(kind, occupant, &inputs)
     };
-    let pass = Occupant::BuiltIn("pass_through".into());
-    let zero = node(Kind::Source, Occupant::BuiltIn(ZERO.to_owned()), &[]);
+    let pass = Occupant::Named("pass_through".into());
+    let zero = node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[]);
     match kind {
         Kind::Source => vec![
             node(Kind::Source, occupant, &[]),
@@ -1171,7 +1171,7 @@ const MARGIN_OWN: &str = include_str!("data/margin_own_validity.wgsl");
 
 /// `colour` as the colour node over two sources, `d_min` and `S`, through the pass-through combiner.
 fn over_two_fields(colour: &str) -> Vec<Node> {
-    let pass = Occupant::BuiltIn("pass_through".into());
+    let pass = Occupant::Named("pass_through".into());
     vec![
         node(Kind::Source, Occupant::Field("d_min".into()), &[]),
         node(Kind::Source, Occupant::Field("S".into()), &[]),

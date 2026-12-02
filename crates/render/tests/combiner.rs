@@ -161,7 +161,7 @@ fn check_default_l_is_b(range: LRange) {
 fn combiner_replace_l_default_l_is_b() {
     check_default_l_is_b(LRange::DEFAULT);
     check_default_l_is_b(LRange::default());
-    let d = assemble::declaration(Kind::Combiner, &Occupant::BuiltIn("replace_l".into()))
+    let d = assemble::declaration(Kind::Combiner, &Occupant::Named("replace_l".into()))
         .unwrap_or_else(|e| panic!("{e}"));
     let declared = |name: &str| {
         d.uniforms
@@ -830,7 +830,7 @@ fn table_stain(combiner: &str, colour: bool, brightness: bool) -> Stain {
         },
         Node {
             kind: Kind::Combiner,
-            occupant: Occupant::BuiltIn(combiner.into()),
+            occupant: Occupant::Named(combiner.into()),
             inputs: vec![Some(1), Some(2)],
         },
         Node {

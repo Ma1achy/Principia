@@ -63,7 +63,7 @@ pub fn ramp_fields() -> Result<Vec<String>, GraphError> {
 /// brightness ramp) the default ramp of `field`, by name: its curve and range from the ledger (`sim_key` gives the
 /// parameters a floor is, `eps_E` and `eps_L`), its polarity and its ramp from the field's role. Only the parameters the
 /// node of `kind` declares are given: a post places nothing and draws no ramp. The window sets them on a new
-/// `Occupant::Builtin("field_ramp")` node to offer the ramp of a field.
+/// `Occupant::Named(registry::FIELD_RAMP)` node to offer the ramp of a field.
 pub fn field_ramp_params(
     kind: NodeKind,
     field: &str,
@@ -89,7 +89,7 @@ pub fn field_ramp_params(
     .map_err(GraphError)?;
     let declared: Vec<String> = assemble::declaration(
         kind.into(),
-        &assemble::Occupant::BuiltIn("field_ramp".into()),
+        &assemble::Occupant::Named(registry::FIELD_RAMP.into()),
     )?
     .uniforms
     .into_iter()
@@ -151,7 +151,7 @@ pub fn library() -> Result<Vec<Entry>, String> {
             }
             .transpose()
             .map_err(|why| format!("{}: {why}", e.id))?;
-            let occupant = Occupant::Builtin(name.clone());
+            let occupant = Occupant::Named(name.clone());
             let description = describe(e.slot.into(), &occupant, &Default::default())
                 .map_err(|why| format!("{}: {why}", e.id))?;
             Ok(Entry {

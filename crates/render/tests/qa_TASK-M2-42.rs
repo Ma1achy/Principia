@@ -56,7 +56,7 @@ fn stain(r: f32) -> Stain {
         node(Kind::Colour, Occupant::Custom(colour), &[Some(0)]),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("pass_through".into()),
+            Occupant::Named("pass_through".into()),
             &[Some(1), None],
         ),
         node(Kind::Out, Occupant::None, &[Some(2)]),

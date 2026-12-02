@@ -186,7 +186,7 @@ enum Over {
 /// The stain `over`: the zero source into its colour, the brightness None, Replace L and `OUT`.
 fn stain(over: Over) -> Stain {
     let colour = match over {
-        Over::Outcome => Occupant::BuiltIn(outcome::name().to_owned()),
+        Over::Outcome => Occupant::Named(outcome::name().to_owned()),
         Over::DMin => Occupant::Custom(FieldRamp::d_min().unwrap_or_else(|e| panic!("{e}")).wgsl()),
     };
     let node = |kind, occupant, inputs: Vec<Option<usize>>| Node {
@@ -204,7 +204,7 @@ fn stain(over: Over) -> Stain {
         node(Kind::Brightness, Occupant::None, vec![Some(0)]),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("replace_l".to_owned()),
+            Occupant::Named("replace_l".to_owned()),
             vec![Some(1), Some(2)],
         ),
         node(Kind::Out, Occupant::None, vec![Some(3)]),

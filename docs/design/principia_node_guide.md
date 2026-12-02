@@ -44,7 +44,7 @@ Each is a real line comment, `// @<word> …`, one to a line. Anything else afte
 | `maps` | `// @maps <input> [<scale>]` | What the node's input means and its scale, written into the editor's "maps … → …" line. | 1 |
 | `glyph` | `// @glyph <glyph>` | The state glyph drawn under the title. | 1 |
 | `control` | `// @control <uniform> <control> "<label>" [clauses]` | How one uniform is edited; at most one line a uniform. | 1 |
-| `id` | `// @id <id>` | The node's identity: one to eight segments of `a`–`z`, `0`–`9`, `_` and `-` joined by `/`, never a path. | 1 |
+| `id` | `// @id <id>` | The node's identity: one to eight segments of `a`–`z`, `A`–`Z`, `0`–`9`, `_` and `-` joined by `/`, never a path. | 1 |
 | `author` | `// @author <text>` | Who wrote it, for the shaders list. | 1 |
 | `licence` | `// @licence <text>` | Under what terms it is shared. | 1 |
 | `node_version` | `// @node_version <n>[.<n>…]` | The node's own version, one to four whole numbers joined by `.`. | 1 |

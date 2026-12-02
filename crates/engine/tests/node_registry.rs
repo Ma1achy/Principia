@@ -25,7 +25,7 @@ fn check_shipped_only(rows: &[(Entry, StainGraph)]) {
         for n in g.nodes() {
             match &n.occupant {
                 Occupant::None | Occupant::Field(_) => {}
-                Occupant::Builtin(id) => {
+                Occupant::Named(id) => {
                     node_source(n.kind, &n.occupant).unwrap_or_else(|why| {
                         panic!(
                             "{}: node {} names `{id}`, which no file gives: {why}",
@@ -58,7 +58,7 @@ negative_control!(
     {
         let mut rows = loading(library().expect("the library"));
         let (e, g) = rows.iter_mut().find(|(e, _)| e.debug).expect("a debug row");
-        let source = node_source(e.slot, &Occupant::Builtin(e.name.clone()))
+        let source = node_source(e.slot, &Occupant::Named(e.name.clone()))
             .expect("its source")
             .expect("not the identity");
         *g = presets::view(&source).expect("the row as text");
@@ -87,7 +87,7 @@ fn check_same_code(rows: &[(Entry, StainGraph)], as_text: &dyn Fn(&str) -> Strin
         if !e.debug {
             continue;
         }
-        let source = node_source(e.slot, &Occupant::Builtin(e.name.clone()))
+        let source = node_source(e.slot, &Occupant::Named(e.name.clone()))
             .expect("its source")
             .expect("not the identity");
         let text = presets::view(&as_text(&source)).expect("the row as text");

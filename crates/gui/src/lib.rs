@@ -36,6 +36,7 @@ pub mod web;
 #[cfg(test)]
 mod tests {
     mod about;
+    mod builtins_as_yours;
     mod canvas_gestures_mock;
     mod cli;
     mod code_views;

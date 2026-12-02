@@ -64,6 +64,7 @@ jobs:
       - uses: ./.github/actions/cargo-ci-config
       - run: cargo xtask deps
       - run: cargo xtask lint vocab
+      - run: cargo xtask lint builtin
       - run: cargo xtask lint constants
       - run: cargo xtask lint wgsl
       - run: cargo xtask lint compute-pipelines

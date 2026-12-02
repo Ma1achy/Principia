@@ -20,8 +20,7 @@ use validation::negative_control;
 /// overlay's node.
 fn overlay_graph() -> (StainGraph, NodeId) {
     let mut g = view("s_state").unwrap_or_else(|e| panic!("{e}"));
-    let p =
-        overlay(&mut g, Occupant::Builtin("edge_line".into())).unwrap_or_else(|e| panic!("{e}"));
+    let p = overlay(&mut g, Occupant::Named("edge_line".into())).unwrap_or_else(|e| panic!("{e}"));
     for (name, value) in [
         ("width", vec![3.5]),
         ("opacity", vec![0.75]),
@@ -93,7 +92,7 @@ fn structural_presets_assemble() {
         let mut g = view(id).unwrap_or_else(|e| panic!("{id}: {e}"));
         check_assembles(&g, id);
         for post in ["fallback_tint", "pending_hatch", "edge_line"] {
-            overlay(&mut g, Occupant::Builtin(post.into())).unwrap_or_else(|e| panic!("{e}"));
+            overlay(&mut g, Occupant::Named(post.into())).unwrap_or_else(|e| panic!("{e}"));
         }
         check_assembles(&g, &format!("{id} under the overlays"));
     }
@@ -259,7 +258,7 @@ fn structural_presets_colour_node_is_the_views() {
         let mut g = view(id).unwrap_or_else(|e| panic!("{e}"));
         check_colour_node(&g, colour_node(&g));
         for post in ["fallback_tint", "edge_line"] {
-            overlay(&mut g, Occupant::Builtin(post.into())).unwrap_or_else(|e| panic!("{e}"));
+            overlay(&mut g, Occupant::Named(post.into())).unwrap_or_else(|e| panic!("{e}"));
         }
         check_colour_node(&g, colour_node(&g));
     }

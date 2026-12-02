@@ -30,12 +30,12 @@ const SHOW: &str =
     "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(ctx.inputs[0].x); }";
 
 fn pass_through() -> Occupant {
-    Occupant::BuiltIn("pass_through".into())
+    Occupant::Named("pass_through".into())
 }
 
 /// The graph that shows `occupant` in a node of `kind`, with the zero source, the pass-through combiner and `OUT`.
 fn showing(kind: Kind, occupant: Occupant) -> Vec<Node> {
-    let zero = node(Kind::Source, Occupant::BuiltIn(ZERO.to_owned()), &[]);
+    let zero = node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[]);
     let show = || fed(Kind::Colour, Occupant::Custom(SHOW.into()), None);
     let out = |from| node(Kind::Out, Occupant::None, &[Some(from)]);
     match kind {
@@ -85,7 +85,7 @@ fn key(g: Vec<Node>) -> u64 {
 fn shipped() -> Vec<(String, Kind, Occupant, String)> {
     let mut out = Vec::new();
     for e in registry::registry().unwrap_or_else(|e| panic!("{e}")) {
-        let occupant = Occupant::BuiltIn(e.name().to_owned());
+        let occupant = Occupant::Named(e.name().to_owned());
         out.push((e.id.clone(), e.slot, occupant, e.source.clone()));
     }
     for f in assemble::source_fields().unwrap_or_else(|e| panic!("{e}")) {

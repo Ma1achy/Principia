@@ -39,13 +39,13 @@ fn showing(text: &str) -> Vec<Node> {
     vec![
         node(
             Kind::Source,
-            Occupant::BuiltIn(render::registry::ZERO.to_owned()),
+            Occupant::Named(render::registry::ZERO.to_owned()),
             &[],
         ),
         node(Kind::Colour, Occupant::Custom(text.to_owned()), &[Some(0)]),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("pass_through".into()),
+            Occupant::Named("pass_through".into()),
             &[Some(1), None],
         ),
         node(Kind::Out, Occupant::None, &[Some(2)]),

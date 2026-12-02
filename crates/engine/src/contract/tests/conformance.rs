@@ -579,7 +579,7 @@ fn stained_store() -> StateStore {
         .add(NodeKind::Source, Occupant::Field("ftle".into()))
         .expect("a source");
     let colour = g
-        .add(NodeKind::Colour, Occupant::Builtin("outcome_state".into()))
+        .add(NodeKind::Colour, Occupant::Named("outcome_state".into()))
         .expect("a colour");
     g.connect(source, colour, 0).expect("source → colour");
     g.connect(colour, NodeId(0), 0).expect("colour → combiner");

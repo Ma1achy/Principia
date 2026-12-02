@@ -362,7 +362,7 @@ negative_control!(
 /// Each shipped source in a node of its slot: the combiner's occupant, or a node added.
 fn holding(entry: &render::registry::Entry) -> (StainGraph, NodeId) {
     let mut g = StainGraph::new();
-    let occupant = Occupant::Builtin(entry.name().to_owned());
+    let occupant = Occupant::Named(entry.name().to_owned());
     let node = match entry.slot {
         Kind::Combiner => {
             g.set_occupant(COMBINER, occupant).expect("a combiner");
@@ -600,7 +600,7 @@ fn check_edit_stays(open: &dyn Fn(&str) -> StainGraph) {
     let entry =
         render::registry::named(Kind::Colour, "outcome_state").expect("the outcome palette");
     let shipped = entry.source.clone();
-    let mut g = stain_with(Occupant::Builtin("outcome_state".into()));
+    let mut g = stain_with(Occupant::Named("outcome_state".into()));
     let text = format!("{shipped}\n// an edit\n");
     let o = edited(&g, NodeId(3), &text).expect("an edit");
     g = through_apply(
@@ -638,7 +638,7 @@ fn check_edit_stays(open: &dyn Fn(&str) -> StainGraph) {
     back.revert_in(NodeId(3), Some(&f)).expect("reverted");
     assert_eq!(
         back.node(NodeId(3)).expect("node").occupant,
-        Occupant::Builtin("outcome_state".into())
+        Occupant::Named("outcome_state".into())
     );
     assert!(
         save_edit(&g, NodeId(3), &f, &mut m).is_err(),
@@ -735,14 +735,13 @@ negative_control!(
 fn check_an_id_cannot_name_a_path_or_be_ours() {
     let mut m = Memory::default();
     let f = scan(&m);
-    let g = stain_with(Occupant::Builtin("outcome_state".into()));
+    let g = stain_with(Occupant::Named("outcome_state".into()));
     for id in [
         "../escape",
         "me/../../x",
         "/abs",
         "c:/x",
         "me\\x",
-        "Me/x",
         "me/x.y",
         "me//x",
         "",
@@ -1288,4 +1287,39 @@ negative_control!(
     "a save that does not compare the code it writes",
     expected = "a save changed the node's code",
     folder::probe::lifted_in(Lift::CodeUnchecked, check_save_as_keeps_the_code)
+);
+
+/// Two files whose ids differ only in capitals are one file on a disk that ignores case: the later is refused and the
+/// first used, and an id with capitals is an id. Pass criterion, before the run: one shader (`me/Warm`), one problem
+/// naming `me/warm`'s file and saying capitals.
+fn check_ids_differing_in_capitals_are_one(scan: &dyn Fn(&Memory, &Choices) -> Folder) {
+    let upper = warm("1", "1.0", BODY).replace("me/warm", "me/Warm");
+    let lower = warm("1", "1.0", BODY_2);
+    let memory = Memory::with(&[("colour/a.wgsl", &upper), ("colour/b.wgsl", &lower)]);
+    let folder = scan(&memory, &Choices::new());
+    let ids: Vec<&str> = folder.shaders().map(|s| s.id.as_str()).collect();
+    assert!(
+        ids == ["me/Warm"],
+        "the second id was taken as a different one: {ids:?}"
+    );
+    let why: Vec<&str> = folder.problems().iter().map(|p| p.why.as_str()).collect();
+    assert!(
+        why.len() == 1 && why[0].contains("only in capitals"),
+        "the second id was taken as a different one: {why:?}"
+    );
+}
+
+#[test]
+fn ids_differing_in_capitals_are_one() {
+    check_ids_differing_in_capitals_are_one(&plain_scan);
+}
+
+negative_control!(
+    ids_differing_in_capitals_are_one,
+    "a scan that reads ids as bytes uses both",
+    expected = "the second id was taken as a different one",
+    check_ids_differing_in_capitals_are_one(&|m, c| folder::probe::lifted_in(
+        Lift::CaseIgnored,
+        || plain_scan(m, c)
+    ))
 );

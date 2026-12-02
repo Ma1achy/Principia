@@ -151,7 +151,7 @@ pub(crate) fn grouped(entries: Vec<Entry>) -> Vec<(String, Vec<Entry>)> {
     out
 }
 
-fn build() -> Catalogue {
+pub(crate) fn build() -> Catalogue {
     let mut problems = Vec::new();
     let entries = library().unwrap_or_else(|why| {
         problems.push(format!("the library: {why}"));
@@ -200,7 +200,7 @@ fn build() -> Catalogue {
         .iter()
         .filter(|e| !e.debug && !is_field_source(e.slot, &e.name))
     {
-        let occupant = Occupant::Builtin(e.name.clone());
+        let occupant = Occupant::Named(e.name.clone());
         offer(e.slot, occupant, &e.description.name, &e.id);
     }
     problems.extend(unoffered);
