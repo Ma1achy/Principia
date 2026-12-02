@@ -191,9 +191,9 @@ pub fn ftle_lane<A: Advance>(
     }
 }
 
-/// One occupant's two entries: the shadow off and on.
+/// One occupant's entry with the shadow off.
 macro_rules! entries {
-    ($($occupant:ty, $off:ident, $on:ident;)*) => {$(
+    ($($occupant:ty, $off:ident;)*) => {$(
         /// The entry of the occupant with the shadow off.
         #[spirv(compute(threads(64)))]
         pub fn $off(
@@ -205,7 +205,13 @@ macro_rules! entries {
         ) {
             variant_lane::<$occupant>(id.x, u, thresholds, records, states);
         }
+    )*};
+}
 
+/// One occupant's entry with the shadow on.
+#[allow(unused_macros)]
+macro_rules! ftle_entries {
+    ($($occupant:ty, $on:ident;)*) => {$(
         /// The entry of the occupant with the shadow on.
         #[spirv(compute(threads(64)))]
         pub fn $on(
@@ -223,8 +229,16 @@ macro_rules! entries {
 }
 
 entries! {
-    Kdk, survey_kdk, survey_kdk_ftle;
-    Yoshida4, survey_yoshida4, survey_yoshida4_ftle;
-    Yoshida6, survey_yoshida6, survey_yoshida6_ftle;
-    Rk4, survey_rk4, survey_rk4_ftle;
+    Kdk, survey_kdk;
+    Yoshida4, survey_yoshida4;
+    Yoshida6, survey_yoshida6;
+    Rk4, survey_rk4;
 }
+
+// DIAGNOSTIC: the shadow entries are held back while naga's EmptyStruct rejection is bisected.
+// ftle_entries! {
+//     Kdk, survey_kdk_ftle;
+//     Yoshida4, survey_yoshida4_ftle;
+//     Yoshida6, survey_yoshida6_ftle;
+//     Rk4, survey_rk4_ftle;
+// }
