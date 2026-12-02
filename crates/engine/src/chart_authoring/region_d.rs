@@ -14,6 +14,11 @@
 use kernel::chart::third_body::{ell, jacobi_momentum, ThirdBody};
 use kernel::decode::mass::{self, Masses};
 
+/// Whether the plane point `(ξ, η)` is inside the lens of D's four images.
+pub fn in_lens(xi: f64, eta: f64) -> bool {
+    (xi.abs() + 0.5).powi(2) + eta * eta <= 1.0
+}
+
 /// `G` in the papers' units.
 pub fn g_paper() -> f64 {
     6.67e-8
@@ -97,6 +102,16 @@ impl RegionD {
         }
     }
 
+    /// The chart over the window `x`, `y` in the book's coordinates (`scale` times the plane's; the book's is 2), so `(u, v) = (½, ½)` is
+    /// the window's centre.
+    pub fn book_window(&self, x: [f64; 2], y: [f64; 2], scale: f64) -> ThirdBody<f64> {
+        ThirdBody {
+            centre: [(x[0] + x[1]) / 2.0 / scale, (y[0] + y[1]) / 2.0 / scale],
+            half: [(x[1] - x[0]) / 2.0 / scale, (y[1] - y[0]) / 2.0 / scale],
+            ..self.chart()
+        }
+    }
+
     /// `√(ℓ_max/ℓ_min)` over D's corners `(0, 0)`, `(½, 0)`, `(0, √3/2)`: the factor by which eq. 3's speed after `C`
     /// varies across D.
     pub fn speed_spread(&self) -> f64 {
@@ -119,4 +134,58 @@ impl RegionD {
             ),
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The full-lens window, `x ∈ [−1, 1]`, `y ∈ [−1.75, 1.75]` in book coordinates, through `scale`: the lens's edge points (the
+    /// window's side midpoints at `y = 0`) and its two tips (`x = 0`, `η = ±√3/2`) must lie on the lens boundary.
+    fn lens_landmarks(scale: f64) {
+        let chart = RegionD::equal(Velocities::Rest).book_window([-1.0, 1.0], [-1.75, 1.75], scale);
+        let on_boundary =
+            |xi: f64, eta: f64| ((xi.abs() + 0.5).powi(2) + eta * eta - 1.0).abs() < 1e-12;
+        for (name, (u, v), at) in [
+            ("right edge", (1.0, 0.5), [0.5, 0.0]),
+            ("left edge", (0.0, 0.5), [-0.5, 0.0]),
+        ] {
+            let p = chart.point::<f64>(u, v);
+            assert!(
+                on_boundary(p[0], p[1]),
+                "the book's {name} is not on the lens boundary: {p:?}"
+            );
+            assert!(
+                (p[0] - at[0]).abs() < 1e-12 && (p[1] - at[1]).abs() < 1e-12,
+                "the book's {name} is at {p:?}"
+            );
+        }
+        // The tip is at η = √3/2, book y = √3 ≈ 1.732, inside the window's 1.75.
+        let tip = [0.0, 3f64.sqrt() / 2.0];
+        let v = (tip[1] * scale + 1.75) / 3.5;
+        let p = chart.point::<f64>(0.5, v);
+        assert!(
+            on_boundary(p[0], p[1]),
+            "the book's tip is not on the lens boundary: {p:?}"
+        );
+    }
+
+    /// With the book's factor 2 the window's edge midpoints land at `ξ = ±½` and the tip at `η = √3/2`, on the lens
+    /// boundary, to 1e-12; and `in_lens` holds just inside those landmarks and fails just outside.
+    #[test]
+    fn book_window_lands_on_the_lens() {
+        lens_landmarks(2.0);
+        let tip = 3f64.sqrt() / 2.0;
+        assert!(in_lens(0.5 - 1e-9, 0.0) && in_lens(-0.5 + 1e-9, 0.0) && in_lens(0.0, tip - 1e-9));
+        assert!(
+            !in_lens(0.5 + 1e-9, 0.0) && !in_lens(-0.5 - 1e-9, 0.0) && !in_lens(0.0, tip + 1e-9)
+        );
+    }
+
+    validation::negative_control!(
+        book_window_lands_on_the_lens,
+        "a book scale of 1: the plane's own axes, so the lens spans x in [-1/2, 1/2]",
+        expected = "the book's right edge is not on the lens boundary",
+        lens_landmarks(1.0)
+    );
 }
