@@ -17,10 +17,10 @@ use validation::negative_control;
 use validation::spawn::Spawn;
 use xtask::build_kernel::{
     backend_built, build_backend, check_channel, check_locked, check_source, ensure_backend,
-    exact_requirement, locked_version, pinned_channel, prepare_backend, run, run_cached_with,
-    spirv_fingerprints, to_parity_wgsl, to_read_wgsl, to_survey_wgsl, to_wgsl, BACKEND_LOCK,
-    BACKEND_TOML, BACKEND_VERSION, PARITY_ENTRIES, PARITY_WGSL, READ_ENTRIES, READ_WGSL, SPV,
-    SURVEY_ENTRIES, SURVEY_WGSL, TARGET, WGSL,
+    exact_requirement, locked_version, on_big_stack, pinned_channel, prepare_backend, run,
+    run_cached_with, spirv_fingerprints, to_parity_wgsl, to_read_wgsl, to_survey_wgsl, to_wgsl,
+    BACKEND_LOCK, BACKEND_TOML, BACKEND_VERSION, PARITY_ENTRIES, PARITY_WGSL, READ_ENTRIES,
+    READ_WGSL, SPV, SURVEY_ENTRIES, SURVEY_WGSL, TARGET, WGSL,
 };
 use xtask::fragment_wgsl::{DECODE_FILE, ENCODE_FILE, SHAPE_FILE};
 use xtask::kernel_cache::{self, FINGERPRINT, OUTPUTS};
@@ -1056,4 +1056,66 @@ negative_control!(
         "rustflags = [\"-Zmir-enable-passes=-GVN\"]",
         "rustflags = []"
     ))
+);
+
+/// A recursion that needs about 16 MB of stack: 16 000 frames of at least 1 KiB each, the shape of naga's walk over a
+/// deep module. Windows' main thread has 1 MB.
+fn descend(depth: usize) -> usize {
+    let pad = [depth as u8; 1024];
+    let below = if depth == 0 { 0 } else { descend(depth - 1) };
+    below + usize::from(std::hint::black_box(&pad)[0] < 255)
+}
+
+/// The child half of `post_build_work_fits_a_1_mb_main_stack`: does the deep recursion where `PRIN_STACK_PROBE` says
+/// (`main1mb`: on a 1 MB thread; `big`: through `on_big_stack`) and returns if it finishes. A stack overflow kills the
+/// process, so each case runs in a process of its own.
+fn run_probe(case: &str) {
+    let depth = 16_000;
+    let done = match case {
+        "main1mb" => std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(move || descend(depth))
+            .unwrap()
+            .join()
+            .unwrap(),
+        "big" => on_big_stack(move || descend(depth)).unwrap(),
+        other => panic!("no stack case {other}"),
+    };
+    assert!(done > 0);
+}
+
+/// Whether the deep recursion returns in a process of its own at `case`'s stack.
+fn probe_returns(case: &str) -> bool {
+    Command::new(std::env::current_exe().unwrap())
+        .args([
+            "post_build_work_fits_a_1_mb_main_stack",
+            "--exact",
+            "--nocapture",
+        ])
+        .env("PRIN_STACK_PROBE", case)
+        .output()
+        .unwrap()
+        .status
+        .success()
+}
+
+/// Pass criterion, written before the run: the recursion returns through `on_big_stack`, and the same recursion on a
+/// 1 MB thread does not (the probe is deep enough to mean something).
+#[test]
+fn post_build_work_fits_a_1_mb_main_stack() {
+    if let Ok(case) = std::env::var("PRIN_STACK_PROBE") {
+        return run_probe(&case);
+    }
+    assert!(probe_returns("big"), "the work overflowed on_big_stack");
+    assert!(
+        !probe_returns("main1mb"),
+        "the probe fits in 1 MB, so it proves nothing"
+    );
+}
+
+negative_control!(
+    post_build_work_fits_a_1_mb_main_stack,
+    "the old path: the work on a 1 MB stack, which overflows",
+    expected = "the old path overflowed",
+    assert!(probe_returns("main1mb"), "the old path overflowed")
 );

@@ -927,6 +927,9 @@ struct Row {
     job: String,
     step: Option<String>,
     seconds: Vec<u64>,
+    /// Listed times that are hand measurements outside the runner: they count towards the slowest, not towards the
+    /// five runs.
+    by_hand: usize,
     measured: Option<u64>,
     limit: Option<u64>,
 }
@@ -958,6 +961,7 @@ fn table(text: &str) -> Vec<Row> {
             job: cells[1].to_owned(),
             step: (cells[2] != "(job)").then(|| cells[2].to_owned()),
             seconds,
+            by_hand: cells[3].matches("hand-measured").count(),
             measured: cells[4].parse().ok(),
             limit: cells[5].parse().ok(),
         });
@@ -981,11 +985,11 @@ fn check_limits(times: &str, files: &[(&str, String)]) {
     for row in &rows {
         if let Some(measured) = row.measured {
             assert!(
-                !row.seconds.is_empty() && row.seconds.len() <= 5,
+                !row.seconds.is_empty() && row.seconds.len() - row.by_hand <= 5,
                 "qa: {} {:?} lists {} runs, not one to five",
                 row.job,
                 row.step,
-                row.seconds.len()
+                row.seconds.len() - row.by_hand
             );
             assert_eq!(
                 Some(&measured),
@@ -1111,7 +1115,7 @@ mod qa_limit_controls {
                 &[
                     (
                         WIN_GPU,
-                        edited(&read(WIN_GPU), "        timeout-minutes: 3\n", "")
+                        edited(&read(WIN_GPU), "        timeout-minutes: 7\n", "")
                     ),
                     (RUNNER_PROOF, read(RUNNER_PROOF))
                 ]
@@ -1141,9 +1145,9 @@ mod qa_limit_controls {
         negative_control!(
             qa_every_limit_is_one_and_a_half_times_its_measured_time,
             "a table limit that is not 1.5 times its measured time must fail",
-            expected = "qa: win-vulkan Some(\"cargo xtask build-kernel\")'s limit is not the ceiling of 1.5 times 90 s",
+            expected = "qa: win-vulkan Some(\"cargo xtask build-kernel\")'s limit is not the ceiling of 1.5 times 262 s",
             check_limits(
-                &edited(&read(TIMES), "| 90 | 3 |", "| 90 | 4 |"),
+                &edited(&read(TIMES), "| 262 | 7 |", "| 262 | 8 |"),
                 &runner_files()
             )
         );
@@ -1157,6 +1161,24 @@ mod qa_limit_controls {
             expected = "'s measured time is not the slowest of its runs",
             check_limits(
                 &edited(&read(TIMES), "| 6203 | 156 |", "| 4144 | 104 |"),
+                &runner_files()
+            )
+        );
+    }
+
+    mod c11 {
+        use super::*;
+        negative_control!(
+            qa_every_limit_is_one_and_a_half_times_its_measured_time,
+            "a sixth runner run listed beside a hand measurement must fail",
+            expected =
+                "qa: win-vulkan Some(\"cargo xtask build-kernel\") lists 6 runs, not one to five",
+            check_limits(
+                &edited(
+                    &read(TIMES),
+                    "run 43224843606, job 131205264773, 70 s; hand",
+                    "run 43224843606, job 131205264773, 70 s; run 1, job 2, 1 s; hand"
+                ),
                 &runner_files()
             )
         );

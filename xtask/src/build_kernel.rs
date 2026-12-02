@@ -340,12 +340,36 @@ pub fn run_with(manifest: &Path, bless: bool) -> Result<(), String> {
         .map_err(|e| format!("build-kernel: rust-gpu: {e}"))?;
     let module: PathBuf = built.module.unwrap_single().to_path_buf();
     let spv = std::fs::read(&module).map_err(|e| format!("{}: {e}", module.display()))?;
-    let wgsl = to_wgsl(&spv)?;
-    let read = to_read_wgsl(&spv)?;
-    let parity = to_parity_wgsl(&spv)?;
-    let survey = to_survey_wgsl(&spv)?;
+    on_big_stack(|| emit(root, &spv, bless))?
+}
+
+/// The stack the post-build work runs on: far more than the 1 MB Windows gives a main thread.
+pub const POST_BUILD_STACK: usize = 256 << 20;
+
+/// Runs `work` on a thread with [`POST_BUILD_STACK`] and returns its result. naga's translation of the whole kernel and
+/// the fragment lift recurse over the module, and Windows' 1 MB main stack overflows there (exit 0xC00000FD); Linux and
+/// macOS give 8 MB. Don't call it inline from `main`: the stack it needs is the thread's, not the caller's.
+pub fn on_big_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, String> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("build-kernel post-build".into())
+            .stack_size(POST_BUILD_STACK)
+            .spawn_scoped(scope, work)
+            .map_err(|e| format!("build-kernel: starting the translation thread: {e}"))?
+            .join()
+            .map_err(|_| "build-kernel: the translation thread panicked".to_owned())
+    })
+}
+
+/// Translates `spv` to the four WGSL modules, writes them and `spv` under `root`, and checks (with `bless`, re-emits)
+/// the fragment snippets.
+fn emit(root: &Path, spv: &[u8], bless: bool) -> Result<(), String> {
+    let wgsl = to_wgsl(spv)?;
+    let read = to_read_wgsl(spv)?;
+    let parity = to_parity_wgsl(spv)?;
+    let survey = to_survey_wgsl(spv)?;
     for (path, bytes) in [
-        (SPV, spv.as_slice()),
+        (SPV, spv),
         (WGSL, wgsl.as_bytes()),
         (READ_WGSL, read.as_bytes()),
         (PARITY_WGSL, parity.as_bytes()),
@@ -358,7 +382,7 @@ pub fn run_with(manifest: &Path, bless: bool) -> Result<(), String> {
         std::fs::write(&out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
         println!("build-kernel: wrote {path} ({} B)", bytes.len());
     }
-    check_fragments(root, &spv, bless)
+    check_fragments(root, spv, bless)
 }
 
 /// The fragment snippets lifted from `spv` checked against the checked-in files under `root` (`crate::fragment_wgsl`;
@@ -443,7 +467,7 @@ pub fn run_cached_with(
         };
         let spv_path = root.join(SPV);
         let spv = std::fs::read(&spv_path).map_err(|e| format!("{}: {e}", spv_path.display()))?;
-        check_fragments(root, &spv, false)?;
+        on_big_stack(|| check_fragments(root, &spv, false))??;
         let dir = fingerprints?;
         if restored == 0 {
             return Err(format!(
