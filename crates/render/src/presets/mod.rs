@@ -53,11 +53,13 @@ pub enum DecodeChart {
     BurrauThetaK,
     /// The third-body plane `(ξ, η)`, region D's pair: the lowering appendix's Anosova physical-frame row.
     ThirdBody,
+    /// The Burrau integer lattice: both axes quantised, one decode per cell.
+    BurrauLattice,
 }
 
 impl DecodeChart {
     /// Every chart, in lowering's appendix's order.
-    pub const ALL: [DecodeChart; 8] = [
+    pub const ALL: [DecodeChart; 9] = [
         DecodeChart::Latent,
         DecodeChart::ShapeSphere,
         DecodeChart::InvariantLE,
@@ -66,6 +68,7 @@ impl DecodeChart {
         DecodeChart::EuclidPlane,
         DecodeChart::BurrauThetaK,
         DecodeChart::ThirdBody,
+        DecodeChart::BurrauLattice,
     ];
 
     /// Its section's name in [`DECODE_WGSL`] (`xtask::fragment_wgsl::DECODE_CHARTS`).
@@ -79,6 +82,7 @@ impl DecodeChart {
             DecodeChart::EuclidPlane => "euclid_plane",
             DecodeChart::BurrauThetaK => "burrau_theta_k",
             DecodeChart::ThirdBody => "third_body",
+            DecodeChart::BurrauLattice => "burrau_lattice",
         }
     }
 }

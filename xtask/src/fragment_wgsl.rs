@@ -44,7 +44,7 @@ pub const SHAPE_FILE: &str = "crates/ledger/wgsl/shape.wgsl";
 
 /// The charts the fragment decodes, each `(section, entry point)`: the M2 charts of lowering's appendix
 /// (REQ-RENDER-027), under the default links.
-pub const DECODE_CHARTS: [(&str, &str); 8] = [
+pub const DECODE_CHARTS: [(&str, &str); 9] = [
     ("latent", "stage_fragment_decode_latent_defaults"),
     (
         "shape_sphere",
@@ -71,6 +71,10 @@ pub const DECODE_CHARTS: [(&str, &str); 8] = [
         "stage_fragment_decode_burrau_theta_k_defaults",
     ),
     ("third_body", "stage_fragment_decode_third_body_defaults"),
+    (
+        "burrau_lattice",
+        "stage_fragment_decode_burrau_lattice_defaults",
+    ),
 ];
 
 /// Every snippet file's first lines.

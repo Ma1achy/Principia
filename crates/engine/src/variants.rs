@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 
+use kernel::stage::decode::BurrauLatticeDefaults;
 use kernel::stage::decode::{
     BurrauDefaults, BurrauThetaDeltaMDefaults, BurrauThetaKDefaults, BurrauThetaLzDefaults,
     DecodeVariant, EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults, LatentDefaults,
@@ -41,9 +42,13 @@ pub const GALLERY: [&str; 12] = [
     ShapeSphereDefaults::ENTRY,
 ];
 
-/// The decode entries baked beyond the gallery, each against the cap: the virial pair `(α, Q)` and region D's
-/// third-body pair `(ξ, η)`.
-pub const BAKED: [&str; 2] = [MixedAlphaVirialDefaults::ENTRY, ThirdBodyDefaults::ENTRY];
+/// The decode entries baked beyond the gallery, each against the cap: the virial pair `(α, Q)`, region D's
+/// third-body pair `(ξ, η)` and the Burrau integer lattice.
+pub const BAKED: [&str; 3] = [
+    MixedAlphaVirialDefaults::ENTRY,
+    ThirdBodyDefaults::ENTRY,
+    BurrauLatticeDefaults::ENTRY,
+];
 
 /// The axis cap: the most entries baked beyond the gallery.
 pub fn cap() -> usize {
