@@ -36,7 +36,7 @@ fn dispatch_seen(args: &[&str], result: eframe::Result) -> (Result<(), String>, 
 fn check_window(args: &[&str]) {
     let (outcome, seen) = dispatch_seen(args, Ok(()));
     assert_eq!(outcome, Ok(()));
-    let title = "principia · dev — mock engine";
+    let title = "Principia — mock engine";
     assert_eq!(
         seen,
         Some((

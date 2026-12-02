@@ -12,9 +12,7 @@
 //! `[0, T]`, or the speed by `Bounded`, 1/100 of its range (R-404). Space plays with the focus on Time or any element in
 //! it, in either mode.
 
-use eframe::egui::{
-    self, Align, Button, Layout as EguiLayout, Rect, RichText, Slider, Ui, UiBuilder,
-};
+use eframe::egui::{self, Button, Rect, RichText, Slider, Ui, UiBuilder};
 use engine::contract::render_state::Playhead;
 use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::snapshot::Snapshot;
@@ -38,9 +36,8 @@ pub const SCRUBBER: ScopeId = "time_scrubber";
 
 /// The title, as 01_main.png's.
 pub const TITLE: &str = "Time";
-/// The note under the scrubber, as 01_main.png's.
-pub const NOTE: &str =
-    "scrubbing back re-integrates to that time — the figure refines progressively";
+/// The scrubber's hover tip.
+pub const SCRUB_TIP: &str = "Scrubbing back re-integrates";
 /// The step-back button's label (a look choice, R-390: 01_main.png's ⏮).
 pub const BACK_LABEL: &str = "⏮";
 /// The play button's label while paused.
@@ -257,7 +254,8 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
     let scrubber = column
         .horizontal(|row| {
             let s = row
-                .add(Slider::new(&mut scrub, 0.0..=t_max.max(f64::MIN_POSITIVE)).show_value(false));
+                .add(Slider::new(&mut scrub, 0.0..=t_max.max(f64::MIN_POSITIVE)).show_value(false))
+                .on_hover_text(SCRUB_TIP);
             row.label(RichText::new(format!("{t:.1}")).monospace());
             s
         })
@@ -276,9 +274,6 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
         );
     }
     column.add_space(14.0);
-    column.with_layout(EguiLayout::left_to_right(Align::Min), |row| {
-        row.label(RichText::new(NOTE).weak().small());
-    });
     if let Some(edit) = scrub_edit(&scrubber, scrub) {
         panel.edits.push(edit);
     }

@@ -1,7 +1,7 @@
 //! QA tests for TASK-M6-44, written from R-463 and its two requirements, not from the implementation:
 //!
 //! - REQ-GUI-215 (R-463 K1 to K3; render_gui_spec §G12, §G3): the console is docked along the bottom; its top edge is
-//!   dragged between its header bar and three log rows and the full height below the top bar, and remembered with the
+//!   dragged between its header bar and four log rows and the full height below the top bar, and remembered with the
 //!   layout, reset by a double-click and by View › reset layout (R-462 J3). Maximise, between Clear and ×, and the scope
 //!   shortcut M, in either mode wherever the focus is in the console and never while the search field is typed in, toggle
 //!   the full height and back to the dragged height. Maximised, it covers the panels and the figure: what is under it
@@ -349,16 +349,16 @@ fn qa_m6_44_a_drag_on_the_top_edge_sets_the_height_and_moves_no_panel() {
 }
 
 #[test]
-fn qa_m6_44_the_drag_is_clamped_at_the_header_and_three_rows_and_at_the_top_bar() {
+fn qa_m6_44_the_drag_is_clamped_at_the_header_and_four_rows_and_at_the_top_bar() {
     let (mut app, mut h) = logged(40);
     open(&mut h, &mut app);
     drag_edge(&mut h, &mut app, 5000.0);
     let l = layout(&h, &app);
     let least = console_rect(&app);
     near(least.max.y, l.footer.min.y, "docked at its least");
-    // Its least is its header bar and three log rows, whole: three, not two, and no slack for a fourth.
+    // Its least is its header bar and four log rows, whole: four, not three, and no slack for a fifth.
     let rows = whole_rows(&mut h, &mut app);
-    assert_eq!(rows.len(), 3, "the log's whole rows at the least: {rows:?}");
+    assert_eq!(rows.len(), 4, "the log's whole rows at the least: {rows:?}");
     let header = place(&app, console::HEADER);
     assert!(
         least.contains_rect(header),
@@ -369,7 +369,7 @@ fn qa_m6_44_the_drag_is_clamped_at_the_header_and_three_rows_and_at_the_top_bar(
         least.contains_rect(log),
         "the log is cut: {log:?} in {least:?}"
     );
-    rejects("a log of two rows", || assert_eq!(rows.len(), 2));
+    rejects("a log of three rows", || assert_eq!(rows.len(), 3));
     // A further drag down stays there.
     drag_edge(&mut h, &mut app, 300.0);
     near(console_rect(&app).min.y, least.min.y, "past the least");

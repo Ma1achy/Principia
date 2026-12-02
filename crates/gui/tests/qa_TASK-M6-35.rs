@@ -1034,19 +1034,15 @@ fn qa_compass_physical_views_the_readout_and_help_are_said() {
         texts.contains(&format!("stretch {:.3}", push.stretch)),
         "{texts}"
     );
-    // The help names the metric, and why the view changes where Plücker does not (REQ-GUI-199).
-    for needed in [
-        "reference range",
-        "moves",
-        "Plücker",
-        "z₀",
-        "nonlinear chart",
-    ] {
+    // The help says where J is taken and that a click steers, short: it is the view buttons' hover tip, not a line on
+    // screen.
+    for needed in ["J at the hovered pixel", "steer"] {
         assert!(physical::HELP.contains(needed), "{needed} in the help");
     }
+    assert_eq!(CompassView::Shape.help(), Some(physical::HELP));
     assert!(
-        texts.contains("reference range"),
-        "the help is on screen: {texts}"
+        !texts.contains(physical::HELP),
+        "the help is a line on screen: {texts}"
     );
     rejects("a word the help lacks", || {
         assert!(physical::HELP.contains("Euclidean"))

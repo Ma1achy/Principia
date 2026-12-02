@@ -26,11 +26,9 @@ use crate::keyboard::Keyboard;
 pub const LEGEND: ScopeId = "legend";
 /// The title.
 pub const TITLE: &str = "Legend";
-/// The note at the title's right, as 01_main.png's.
-pub const NOTE: &str = "generated from the stain";
 /// The panel's margin, in points (a look choice, R-390).
 pub const MARGIN: f32 = 10.0;
-/// The title row's height, "Legend" and its note, in points (a look choice, R-390).
+/// The title row's height, "Legend", in points (a look choice, R-390).
 pub const TITLE_H: f32 = 22.0;
 /// A swatch's side, in points (a look choice, R-390).
 pub const SWATCH: f32 = 10.0;
@@ -236,12 +234,7 @@ pub fn show(ui: &mut Ui, rect: Rect, legend: &Legend, keyboard: &mut Keyboard) {
     keyboard.place(LEGEND, rect);
     let body = rect.shrink(MARGIN);
     let mut title = ui.new_child(UiBuilder::new().max_rect(body));
-    title.horizontal(|row| {
-        row.label(RichText::new(TITLE).heading());
-        row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |r| {
-            r.label(RichText::new(NOTE).weak());
-        });
-    });
+    title.label(RichText::new(TITLE).heading());
     let rects = key_rects(legend, body);
     let bottom = rects.last().map_or(body.max.y, |r| r.max.y);
     if !overflows(legend, body) {
@@ -387,7 +380,7 @@ fn ramp(
     (lo_note, hi_note): (&str, &str),
     samples: &[[u8; 3]],
 ) {
-    key_title(ui, area, &format!("× {title}"));
+    key_title(ui, area, title);
     let bar = Rect::from_min_size(area.min + vec2(0.0, ROW_H), vec2(area.width(), BAR_H));
     ui.painter().add(Shape::mesh(ramp_mesh(bar, samples)));
     ui.painter().rect_stroke(
@@ -400,24 +393,26 @@ fn ramp(
     let weak = ui.visuals().weak_text_color();
     let font = egui::FontId::monospace(10.0);
     for (x, text, align) in [
-        (
-            bar.min.x,
-            format!("{} · {lo_note}", super::time::number(lo)),
-            egui::Align2::LEFT_CENTER,
-        ),
+        (bar.min.x, end_tick(lo, lo_note), egui::Align2::LEFT_CENTER),
         (
             bar.center().x,
             super::time::number((lo + hi) / 2.0),
             egui::Align2::CENTER_CENTER,
         ),
-        (
-            bar.max.x,
-            format!("{} · {hi_note}", super::time::number(hi)),
-            egui::Align2::RIGHT_CENTER,
-        ),
+        (bar.max.x, end_tick(hi, hi_note), egui::Align2::RIGHT_CENTER),
     ] {
         ui.painter()
             .text(pos2(x, y), align, text, font.clone(), weak);
+    }
+}
+
+/// A bar end's tick: its value, and its note after it where the key has one.
+pub fn end_tick(value: f64, note: &str) -> String {
+    let number = super::time::number(value);
+    if note.is_empty() {
+        number
+    } else {
+        format!("{number} · {note}")
     }
 }
 

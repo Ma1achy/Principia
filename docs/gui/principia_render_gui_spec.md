@@ -124,6 +124,8 @@ data. The two words name one object. The **figure** is the rendered slice.
   above the plot and outside it (§G2's Figure). *Was:* "The decoder badge in
   the top-left corner (§G2's Figure, R-479 D4) is applied meanwhile as a second mark; whether it may be is RQ-387."
   (stale value, replaced by R-523).
+- **Text is labels and values.** No subtitles, captions, formulas beside values, summary lines or gesture hints; what
+  helps is a hover tip of a few words, and a note shows only for what is happening now (a refusal, an error), short.
 - **Dark default egui theme, Ubuntu / Ubuntu Mono.** It's a dev tool; there is no styling beyond egui's own.
 - **Not in the dev GUI:** Chazy subtitles (captions over the figure), and the object-based stain desk. The Stain mode is the plain node-graph editor
   (Part II).
@@ -137,7 +139,7 @@ data. The two words name one object. The **figure** is the rendered slice.
 **F3 hide**, **F3 fills by: Extend / Fit**, one row of two radio options, R-468, **Debug view**, a check entry, R-467,
 **Save view as chart**, R-475, and **reset layout**, R-462); the mode switch **Explore / Stain**; **Overlays ▾**, with a count of how
 many are on; **Lines ▾** beside it, with a count, `Alt+L` showing or hiding all lines (R-476); **Run…**, **Profiler…**, **Export…**; the keyboard breadcrumb (§G3); status: `t`, fps, frame ms, quad count,
-`budget-bound` when the frame budget binds, undo / redo depth, "F3 hide", and, while the bound occupant is a pair
+`budget-bound` when the frame budget binds, undo / redo depth, and, while the bound occupant is a pair
 measured not to work, that pair's warning, the integrator contract's measured text (R-615, closing RQ-525: "the
 Problems panel" of R-561 is the status line and the Run window).
 
@@ -319,7 +321,8 @@ the chart; the kept trajectories are the Trajectory panel's tabs and `Trace…`'
   sample points being distinct, neither event raises it, the bands along the axes included; the genuine floor still
   does (REQ-GUI-012)." *Was:* "at a quad where f64 `J_D`'s columns along the view's plane are 0 while its f64 sample points
   are distinct, neither event raises it; the genuine floor still does (REQ-GUI-012)."
-- **Lock:** a "● locked at z_locked" badge with **unlock** and **centre on pin** (§G4, R-866). Sliders are **re-based to the anchor, not frozen** (§G4).
+- **Lock:** a "● locked" badge with **unlock** and **centre on pin**, the anchor's value under it; free, "○ not
+  locked", its hover tip how to lock (§G4, R-866). Sliders are **re-based to the anchor, not frozen** (§G4).
   *Was (before R-866):* "a "● locked at z_locked" badge with **unlock**".
 - **Slice centre** (named "Centre z₀" before R-457): eight sliders, `z_α, z_β, z_q0…z_q3, z_μ1, z_μ2`, each with its
   number box beside it. Moving the slice along its normal is the slider of the normal's dimension, the cube's D axis
@@ -477,8 +480,7 @@ shows more or less of the field (Layout, below). The orbit's path is drawn from 
   `principia_trajectory_viewing.md` §3's hover trace (the full CPU state, `computeIC`, projected onto the chart's actual
   basis). It is **solid near the slice and faint where it leaves the plane.** The notes add that it is exact in the
   shape-sphere `(θ, φ)` chart, where the chart's coordinates are the shape itself.
-- **The hover label names a fate only once it's decided.** Before that it reads "undecided · still interacting at `t` of
-  `t_max`". A decided fate is a terminal `state` (escape, collision) or `bounded` at the horizon (payload §2); its labels
+- **The hover label names a fate only once it's decided.** Before that it reads "undecided · t `t` of `t_max`". A decided fate is a terminal `state` (escape, collision) or `bounded` at the horizon (payload §2); its labels
   name the bodies 1, 2, 3 and a pair by its two bodies, "collision 1–2", never a pair id, from the one display function
   (R-449; payload §2, "What a person reads").
 
@@ -608,7 +610,7 @@ badge, a fallback note or "Picture missing…".
 - **Time:** play, step, a scrubber, speed. Transport (play / pause / speed / loop) is `ViewUI` state: not undoable, not
   on the sim key (R-96). The GUI's clock advances `RenderState`'s playhead each frame through a `SetField` marked "no
   history"; a manual scrub is one coalesced undo entry (R-101). **Scrubbing back re-integrates** to that time, so the figure refines
-  progressively. It is not instant, and it says so ("refining · 72%"). The scrubber sets the display time and never replays
+  progressively, the scrubber's hover tip saying so. It is not instant, and its progress shows ("refining · 72%"). The scrubber sets the display time and never replays
   stored frames; the export contract's "no scrub" applies to exported animations only (R-66). While the scrubber is
   dragged the display time follows the drag every frame, the whole drag one undo entry (R-458).
 - **Listen in the band (R-541 G7).** The band is **Compass · Time · Legend**, 196 px high by default, the Compass at
@@ -627,7 +629,7 @@ badge, a fallback note or "Picture missing…".
   The spectrogram and the scrubber **share one time axis**, so the playhead is one line through both. The spectrogram
   is blank past the run's end, which is labelled. F3 still hides the whole band. The spectrogram, the event lane and the
   spectrum are `principia_listen.md` §11's.
-- **Legend, generated from the stain** (§G6), with the trace block while a trace is shown (§G6, R-541 G8).
+- **Legend**, generated from the stain and titled "Legend" alone (§G6), with the trace block while a trace is shown (§G6, R-541 G8).
 
 **Footer.** Warning and error counts, the latest message, memory (GPU, heap), "? keys", and the passive-logging
 indicator while logging is on (R-129). Clicking it opens the console
@@ -768,22 +770,20 @@ independent, and in a grid view a drag does nothing. The view is the compass's o
 - **Position readout,** under the Plücker view: `z₀` as one signed bar per latent coordinate, the slice axis
   highlighted (`principia_compass_charts.html`, "position gauge"). A readout, not a view.
 - **Jacobi and Shape (the decoded heading; R-550).** The plane pushed through the decoder's Jacobian at `z₀`, or at
-  the hovered pixel while the pointer is over the figure (on an affine chart; on a nonlinear chart `z₀`, the help text
-  saying so). `J` is the latent Jacobian, the eight-column, f64, central-difference `∂x/∂z` of the decoder's output in
+  the hovered pixel while the pointer is over the figure (on an affine chart; on a nonlinear chart `z₀`). `J` is the latent Jacobian, the eight-column, f64, central-difference `∂x/∂z` of the decoder's output in
   the view's coordinates, after canonicalisation, the scale gauge and `η_E`, the state the integrator starts from
   (`principia_deep_zoom.md` §2; RQ-341 (a), RQ-345 (b)), never `J_D`. `u₁ = J q̂₁`, `u₂ = J q̂₂`, with `q̂₁`, `q̂₂` the
   slice plane's pair orthonormalised, drawn as the same grid over eight physical coordinates, each divided by its fixed
   reference range: angles by the length of their domain, masses by 1, momenta by the decoder's momentum saturation bound
-  `q_max`, and Shape's rates and `L_z` by the fixed ranges this section states (RQ-346 (c)); the help text names that
-  metric. The readout gives the dominant pair and the area stretch `√(|J q̂₁|²|J q̂₂|² − (J q̂₁ · J q̂₂)²)` on the
+  `q_max`, and Shape's rates and `L_z` by the fixed ranges this section states (RQ-346 (c)). The readout gives the dominant pair and the area stretch `√(|J q̂₁|²|J q̂₂|² − (J q̂₁ · J q̂₂)²)` on the
   orthonormalised pair, so it does not move with the zoom σ or the tilts' shear; where `J q̂₁ ∧ J q̂₂` vanishes the view
   says so rather than draw. Jacobi's eight are `α, β, p_ρₓ, p_ρᵧ, p_λₓ, p_λᵧ, m₀/M, m₁/M`, each named as the decoder
   writes it (RQ-342 (b)); Shape's `θ, φ, θ̇, φ̇, L_z, Ṙ, m₀/M, m₁/M`, `θ` and `φ` in R-14's convention (`φ` the polar
   angle from `+w`), the rates `d/dt` at `t = 0` of the decoded state's mass-weighted `ρ̃`, `λ̃`, and the sphere's poles
   named as the chart's singularities (RQ-343 (b)). Both sets have full rank on the decoder's image; with `E*` set
   every physical Jacobian has rank 7, the direction normal to the energy shell out of reach (RQ-345). The reference's
-  Jacobian is a synthetic placeholder and is not copied. The help text says that these views change as the slice moves,
-  because the Jacobian depends on `z₀`, while the Plücker view does not. *Was (before R-550):* "`u₁ = J q₁`,
+  Jacobian is a synthetic placeholder and is not copied. The Jacobi and Shape buttons' hover tip says that J is taken at the hovered
+  pixel; the Plücker button's, that it shows the latent heading; both, that a click steers. *Was (before R-550):* "`u₁ = J q₁`,
   `u₂ = J q₂`, orthonormalised, … the area stretch `√(|J q₁|²|J q₂|² − (J q₁ · J q₂)²)`. Jacobi's eight are `ρ̃ₓ, ρ̃ᵧ,
   λ̃ₓ, λ̃ᵧ, p_ρₓ, p_ρᵧ, p_λₓ, p_λᵧ`, as the decoder writes them; Shape's `n₁, n₂, n₃, R, ṅ₁, ṅ₂, ṅ₃, Ṙ`. Both sets, and
   which Jacobian (the corpus's `J_D` is `∂physical/∂(u, v)`, `principia_deep_zoom.md`), are under physics review and

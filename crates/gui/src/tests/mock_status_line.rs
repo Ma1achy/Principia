@@ -30,21 +30,21 @@ fn mock_status_line_after_two_edits_and_an_undo() {
     let texts = frame_texts(&mut headless, &mut app);
     check_has(
         &texts,
-        "t 12.40 · 60 fps · 16.7 ms · 1 842 quads · undo 2 / redo 0 · F3 hide",
+        "t 12.40 · 60 fps · 16.7 ms · 1 842 quads · undo 2 / redo 0",
     );
     check_has(&texts, "GPU 464 MB · heap 148 MB");
     check_has(&texts, "? keys");
-    check_has(&texts, "principia · dev");
+    check_has(&texts, "Principia");
     app.undo();
     let texts = frame_texts(&mut headless, &mut app);
     check_has(
         &texts,
-        "t 1.00 · 60 fps · 16.7 ms · 1 842 quads · undo 1 / redo 1 · F3 hide",
+        "t 1.00 · 60 fps · 16.7 ms · 1 842 quads · undo 1 / redo 1",
     );
     rejects("the status line before the undo", || {
         check_has(
             &texts,
-            "t 12.40 · 60 fps · 16.7 ms · 1 842 quads · undo 2 / redo 0 · F3 hide",
+            "t 12.40 · 60 fps · 16.7 ms · 1 842 quads · undo 2 / redo 0",
         )
     });
 }
@@ -53,10 +53,7 @@ fn mock_status_line_after_two_edits_and_an_undo() {
 fn mock_status_line_absent_values_read_a_dash() {
     let mut app = real_app();
     let texts = frame_texts(&mut headless(), &mut app);
-    check_has(
-        &texts,
-        "t 0.00 · — fps · — ms · — quads · undo 0 / redo 0 · F3 hide",
-    );
+    check_has(&texts, "t 0.00 · — fps · — ms · — quads · undo 0 / redo 0");
     check_has(&texts, "GPU — · heap —");
     assert_eq!(memory_readout(None), "GPU — · heap —");
     assert_eq!(
@@ -107,7 +104,7 @@ fn mock_status_line_top_bar_controls() {
     let mut headless = headless();
     let texts = frame_texts(&mut headless, &mut app);
     for name in [
-        "principia · dev",
+        "Principia",
         "File",
         "View",
         "Windows",
@@ -175,7 +172,7 @@ fn mock_status_line_top_bar_controls() {
     assert!(!app.shown);
     let hidden = frame_texts(&mut headless, &mut app);
     assert!(
-        !hidden.iter().any(|t| t == "principia · dev"),
+        !hidden.iter().any(|t| t == "Principia"),
         "the layer still shows: {hidden:?}"
     );
 }

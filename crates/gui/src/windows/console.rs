@@ -32,7 +32,7 @@ use engine::contract::log::{LogEntry, Severity};
 use crate::app::Counts;
 use crate::explore::footer::severity_colour;
 use crate::keyboard::scopes::{Scope, ScopeId, ScopeTree, Scroll, ScrollBy};
-use crate::windows::{note, Keys, CLOSE_LABEL, CLOSE_TEXT};
+use crate::windows::{Keys, CLOSE_LABEL, CLOSE_TEXT};
 
 /// The window's scope.
 pub const WINDOW: ScopeId = "win_console";
@@ -68,9 +68,6 @@ pub const MAXIMISE_TEXT: &str = "maximise";
 
 /// The text filter's hint (12_console.png).
 pub const TEXT_HINT: &str = "filter…";
-/// The line under the list (12_console.png).
-pub const FOOT: &str =
-    "the same stream the profiler's telemetry reads · errors also open it automatically";
 
 /// A severity filter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -394,11 +391,10 @@ pub fn show(ui: &mut Ui, keys: &mut Keys<'_>, state: &mut State, view: &View<'_>
         .text_style_height(&egui::TextStyle::Monospace)
         .max(ui.spacing().interact_size.y);
     let row_h = line + ui.spacing().item_spacing.y;
-    let foot_h = ui.text_style_height(&egui::TextStyle::Body) + 2.0 * ui.spacing().item_spacing.y;
     let mut area = ScrollArea::vertical()
         .id_salt("console rows")
         .auto_shrink(false)
-        .max_height((ui.available_height() - foot_h).max(row_h));
+        .max_height(ui.available_height().max(row_h));
     let pending = std::mem::take(&mut state.scroll_pending);
     if pending {
         area = area.vertical_scroll_offset(state.top_row as f32 * row_h);
@@ -425,6 +421,5 @@ pub fn show(ui: &mut Ui, keys: &mut Keys<'_>, state: &mut State, view: &View<'_>
         acts.push(Act::Focus(LOG));
     }
     keys.place_rect(ui, LOG, list.inner_rect);
-    note(ui, FOOT);
     acts
 }

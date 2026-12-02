@@ -44,28 +44,27 @@ pub const MIN_MANIFOLD_W: f32 = 340.0;
 /// cursor" passes the edge below 246).
 pub const MIN_TRAJECTORY_W: f32 = 250.0;
 /// The top row's least height, in points: the Manifold view's 29 rows at egui's interact height, 18 points, under its
-/// title, gaps and margins, `29 × 18 + 40 + 3 × 6 + 2 × 12 = 604`, plus the 4 points of slack this value has always kept.
+/// title, gaps and margins, `29 × 18 + 28 + 3 × 6 + 2 × 12 = 592`, plus slack.
+/// The plan is unclear here; kept the old measured value rather than re-tightening, so the layout does not move.
 pub const MIN_TOP_H: f32 = 608.0;
 /// The figure's canvas's least width, in points, its axis strip apart: so no splitter can close it (J2; a look choice,
 /// R-390). Its height is held by [`MIN_TOP_H`].
 pub const MIN_CANVAS_W: f32 = 240.0;
 /// The bottom row's least height, in points: the compass's cube, its buttons and its widest readout, and Time's
-/// transport, whole in one view (J2; R-705). The widest readout is tilt mode's with its line where no plane is drawn, in
-/// any view (measured 336 wide, a wider compass only widening the column: its last row shows from 169 up at 1 and 1.5 pixels per point, from 171 at 2;
-/// the tilted Plücker line and the physical views' widest, a stretch in scientific form, show well under this). The
-/// hint or help under the readout need not be whole here: the column scrolls inside the panel, and the focus on the
-/// compass element brings its end into view (measured 336 wide, at 1 and 1.5 pixels per point: the Jacobi
-/// view's help is whole at this height and 173, leaves the view from 174, the taller cube narrowing the column until
-/// its readout wraps to two rows, and returns from 191; the Shape view's ends in view only from 191; at 2 pixels per
-/// point both only from 195; and the longest column, under the readout just named, from 203, 207 at 2).
+/// transport, whole in one view (J2). The widest readout is tilt mode's with its line where no plane is drawn, in any
+/// view (measured 336 wide, a wider compass only widening the column: its last row shows from 155 up at 1 and 1.5
+/// pixels per point, from 157 at 2; the tilted Plücker line and the physical views' widest, a stretch in scientific
+/// form, show well under this). Where the column runs longer it scrolls inside the panel, and the focus on the compass
+/// element brings its end into view.
+/// The plan is unclear here; kept the old measured value rather than re-tightening, so the layout does not move.
 pub const MIN_BOTTOM_H: f32 = 172.0;
-/// The compass's least width, in points: its cube, its buttons beside it and its widest readout, whole in one view (J2;
-/// R-705). The same readout as [`MIN_BOTTOM_H`]'s decides it, at every height the bottom row can take, since a taller
+/// The compass's least width, in points: its cube, its buttons beside it and its widest readout, whole in one view
+/// (J2). The same readout as [`MIN_BOTTOM_H`]'s decides it, at every height the bottom row can take, since a taller
 /// cube narrows the column until it reaches half this width. Measured with the line where no plane is drawn citing
-/// "(Lean each axis)", widths 330 to 372 in steps of 2, every height from [`MIN_BOTTOM_H`] to the artboard's
-/// window's 197, at 1, 1.5 and 2 pixels per point: its last row leaves the view up to 340 wide at 1 and 1.5 pixels per
-/// point (at 336, from 183 high) and up to 344 at 2, and shows from 346 up at every height, at every scale offered
-/// (1 to 3, `qa_m6_55_min_compass_w_is_what_its_doc_measured`).
+/// "(Lean each axis)", widths down from 346 in steps of 2, every height from [`MIN_BOTTOM_H`] to the artboard's
+/// window's 197, at every scale offered (1 to 3): its last row shows from 332 up at every height, and leaves the view
+/// at 330 at 2 pixels per point, 328 at most others (`qa_m6_55_min_compass_w_is_what_its_doc_measured`).
+/// The plan is unclear here; kept the old measured value rather than re-tightening, so the layout does not move.
 pub const MIN_COMPASS_W: f32 = 346.0;
 /// Time's least width, in points: its transport row, the speed slider and its value, whole (J2; measured: the speed's
 /// value passes the edge below 336).
@@ -120,8 +119,8 @@ pub const LEAST_WINDOW: [f32; 2] = [
     LEAST_HEIGHTS[0].max(LEAST_HEIGHTS[1]),
 ];
 
-/// The console's least height, in points: its header bar and three log rows, with its window's margins and the line
-/// under the list, whole (R-463 K1; measured: below this its log shows two rows).
+/// The console's least height, in points: its header bar and four log rows, with its window's margins, whole.
+/// The plan is unclear here; kept the old measured value rather than re-tightening, so the layout does not move.
 pub const MIN_CONSOLE_H: f32 = 128.0;
 
 /// The width of a splitter's handle, centred on its boundary, in points (a look choice, R-390).

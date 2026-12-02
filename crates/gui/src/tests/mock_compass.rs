@@ -453,11 +453,8 @@ fn mock_compass_modes_read_and_draw() {
             .map(|n| n.rect)
     };
     let tilt_lines = drawing(&h, &app).readout;
-    assert_eq!(
-        tilt_lines,
-        ["mode tilt", "τ₁ → z_q3 0.0° · τ₂ → z_q3 0.0°", "γ +0.0°"]
-    );
-    for t in [TITLE, TILT_BUTTON, SLICE_BUTTON, HINT_TILT]
+    assert_eq!(tilt_lines, ["τ₁ → z_q3 0.0° · τ₂ → z_q3 0.0°", "γ +0.0°"]);
+    for t in [TITLE, TILT_BUTTON, SLICE_BUTTON]
         .into_iter()
         .chain(tilt_lines.iter().map(String::as_str))
     {
@@ -471,15 +468,18 @@ fn mock_compass_modes_read_and_draw() {
             "{t} inside the margin: {r:?}"
         );
     }
-    assert!(text(&all, HINT_SLICE).is_none(), "the tilt hint only");
+    // The drags' hints are the cube's hover tip, never a line in the column.
+    assert!(text(&all, HINT_TILT).is_none() && text(&all, HINT_SLICE).is_none());
+    assert_eq!(compass::cube_tip(Touch::Tilt), HINT_TILT);
     app.manifold.compass.mode = Touch::Slice;
     let all = nodes(&mut h, &mut app);
-    assert!(text(&all, HINT_SLICE).is_some() && text(&all, HINT_TILT).is_none());
+    assert!(text(&all, HINT_SLICE).is_none() && text(&all, HINT_TILT).is_none());
+    assert_eq!(compass::cube_tip(Touch::Slice), HINT_SLICE);
     let slice_lines = drawing(&h, &app).readout;
     assert_eq!(
         slice_lines,
         [
-            "mode slice · plane ⟂ z_q3",
+            "plane ⟂ z_q3",
             "τ₁ → z_q3 0.0° · τ₂ → z_q3 0.0°",
             "z_q3 = +0.31 of range"
         ]

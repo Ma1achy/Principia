@@ -14,7 +14,7 @@ use engine::contract::view_ui::{KeptOrbits, KeyMode};
 use super::support::{frame_texts, headless, mock_app, press, rejects, shapes};
 use crate::app::App;
 use crate::capture::{hover_point, PIXELS_PER_POINT};
-use crate::explore::hover_label::{self, figure_point, placed, LISTEN_HINT, OFFSET};
+use crate::explore::hover_label::{self, figure_point, placed, OFFSET};
 use crate::explore::trajectory::{
     self, activate, adjust, fit, index_at, join_kept, keep, kept_row, on_sphere, remove, shown,
     summary, turned, unwrapped_point, view, wraps, Scratch, Tab, KEEP, KEPT, KEPT_IDS, LISTEN,
@@ -134,19 +134,16 @@ fn mock_hover_label_reads_the_sample() {
     s.t_end = None;
     assert_eq!(
         hover_label::text(&s, 12.4, 50.0),
-        format!("undecided · still interacting at t 12.4 of 50 · {LISTEN_HINT}")
+        "undecided · t 12.4 of 50"
     );
     s.fate = Some("escape body 1".to_owned());
     s.t_end = Some(31.2);
     assert_eq!(
         hover_label::text(&s, 40.0, 50.0),
-        format!("escape body 1 · t_end 31.2 · {LISTEN_HINT}")
+        "escape body 1 · t_end 31.2"
     );
     s.t_end = None;
-    assert_eq!(
-        hover_label::text(&s, 40.0, 50.0),
-        format!("escape body 1 · {LISTEN_HINT}")
-    );
+    assert_eq!(hover_label::text(&s, 40.0, 50.0), "escape body 1");
 }
 
 #[test]
@@ -241,6 +238,10 @@ fn mock_hover_under_cursor_shows_the_same_sample_and_leaving_keeps_it_in_the_pan
     );
     assert!(texts.contains(&sample.f2_word), "its F₂ word");
     assert!(!texts.iter().any(|t| t == NO_SAMPLE));
+    let at = app.snapshot().clone();
+    let label = hover_label::text(&sample, at.render.playhead.t, at.sim.horizon.t);
+    let over = painted_texts(&mut h, &mut app);
+    assert!(over.contains(&label), "the label {label:?} in {over:?}");
     // Leaving: the hover, the sample, the label and the path gone; the panel keeps the last sample (R-453 D3).
     let _ = h.frame(&mut app, vec![Event::PointerGone]);
     for _ in 0..2 {
@@ -257,10 +258,7 @@ fn mock_hover_under_cursor_shows_the_same_sample_and_leaving_keeps_it_in_the_pan
         "the panel kept the last sample: {texts:?}"
     );
     let painted = painted_texts(&mut h, &mut app);
-    assert!(
-        !painted.iter().any(|t| t.ends_with(LISTEN_HINT)),
-        "no label: {painted:?}"
-    );
+    assert!(!painted.contains(&label), "no label: {painted:?}");
     assert_eq!(
         hover_lines(&app).len(),
         2,

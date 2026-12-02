@@ -59,12 +59,12 @@ fn check_r457(reference: &[&str], want: &[&str]) {
 fn compass_golden_the_readout_as_r457_reads_it() {
     check_r457(
         &["mode tilt", "q₁→z_q3 +30.0° · q₂→z_q3 +0.0°", "γ +0.0°"],
-        &["mode tilt", "τ₁ → z_q3 +30.0° · τ₂ → z_q3 0.0°", "γ +0.0°"],
+        &["τ₁ → z_q3 +30.0° · τ₂ → z_q3 0.0°", "γ +0.0°"],
     );
     check_r457(
         &["mode slice · plane ⟂ z_q3", "z_q3 = +0.25 of range"],
         &[
-            "mode slice · plane ⟂ z_q3",
+            "plane ⟂ z_q3",
             "τ₁ → z_q3 0.0° · τ₂ → z_q3 0.0°",
             "z_q3 = +0.25 of range",
         ],
@@ -80,7 +80,7 @@ negative_control!(
     expected = "the readout as R-457 reads it",
     check_r457(
         &["mode slice · plane ⟂ z_q3", "z_q3 = +0.25 of range"],
-        &["mode slice · plane ⟂ z_q3", "z_q3 = +0.25 of range"],
+        &["plane ⟂ z_q3", "z_q3 = +0.25 of range"],
     )
 );
 
@@ -293,13 +293,9 @@ fn badge_case() -> Record {
     let plane: compass_golden::Decoder = serde_json::from_str(&plane).expect("its form");
     ours.polygon = plane.polygon;
     ours.labels[1].text = "X z_q3".to_owned();
-    ours.readout = [
-        "mode tilt",
-        "τ₁ → z_q3 +20.0° · τ₂ → z_μ1 +15.0°",
-        "γ +0.0°",
-    ]
-    .map(str::to_owned)
-    .to_vec();
+    ours.readout = ["τ₁ → z_q3 +20.0° · τ₂ → z_μ1 +15.0°", "γ +0.0°"]
+        .map(str::to_owned)
+        .to_vec();
     ours.badge = true;
     ours
 }
@@ -318,7 +314,7 @@ fn compass_golden_the_badge_case_compares_its_plane_readout_and_badge() {
     let failures = compass_golden::compare(&g, &none);
     assert_eq!(failures, ["the badge shown is false, not true"]);
     let mut one = badge_case();
-    one.readout[1] = "τ₁ → z_q3 +20.0°".to_owned();
+    one.readout[0] = "τ₁ → z_q3 +20.0°".to_owned();
     let failures = compass_golden::compare(&g, &one);
     assert!(
         failures.len() == 1 && failures[0].starts_with("the readout is"),

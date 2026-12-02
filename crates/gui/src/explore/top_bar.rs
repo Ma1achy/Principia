@@ -1,4 +1,4 @@
-//! The top bar (render_gui_spec §G2; 01_main.png; RQ-249, RQ-255): the "principia · dev" wordmark; the menus File,
+//! The top bar (render_gui_spec §G2; 01_main.png; RQ-249, RQ-255): the "Principia" wordmark; the menus File,
 //! View, Windows and Help; Overlays ▾ with its count; Run…, Profiler… and Export…, each opening its window (§G5); the
 //! View menu's Home (R-466), F3 hide and reset layout (R-462); the Windows menu listing the registry's windows (`crate::windows`);
 //! the mode switch Explore / Stain; the keyboard breadcrumb (§G3); and the status line, in the artboard's format and
@@ -152,6 +152,9 @@ pub fn debug_view_edit(on: bool) -> SetField {
     }
 }
 
+/// The wordmark at the bar's left.
+pub const WORDMARK: &str = "Principia";
+
 /// What an absent value reads (RQ-243).
 pub const ABSENT: &str = "—";
 
@@ -173,13 +176,13 @@ pub fn grouped(n: u64) -> String {
     out
 }
 
-/// The status line: "t 12.40 · 60 fps · 4.1 ms · 1 842 quads · undo 2 / redo 0 · F3 hide", "—" for each absent value
+/// The status line: "t 12.40 · 60 fps · 4.1 ms · 1 842 quads · undo 2 / redo 0", "—" for each absent value
 /// (render_gui_spec §G2's list; RQ-255).
 pub fn status_line(snapshot: &Snapshot) -> String {
     let frame = &snapshot.frame;
     let or_absent = |v: Option<String>| v.unwrap_or_else(|| ABSENT.to_owned());
     format!(
-        "t {:.2} · {} fps · {} ms · {} quads · undo {} / redo {} · F3 hide",
+        "t {:.2} · {} fps · {} ms · {} quads · undo {} / redo {}",
         snapshot.render.playhead.t,
         or_absent(frame.fps.map(|f| format!("{f:.0}"))),
         or_absent(frame.frame_ms.map(|m| format!("{m:.1}"))),
@@ -228,7 +231,7 @@ pub fn show(
             .ui(ui, |ui| content(ui))
             .0
     };
-    bar.label(RichText::new("principia · dev").strong());
+    bar.label(RichText::new(WORDMARK).strong());
     let file = menu(&mut bar, "File", &mut |ui| {
         let quit = ui.button(QUIT.1);
         if quit.clicked() {

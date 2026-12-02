@@ -14,12 +14,12 @@ use engine::contract::render_state::Overlays;
 use engine::contract::set_field::{Edit, RenderField, SetField};
 
 use crate::keyboard::scopes::{Scope, ScopeId, ScopeTree};
-use crate::windows::{note, section, Keys};
+use crate::windows::{section, Keys};
 
 /// The window's scope.
 pub const WINDOW: ScopeId = "win_display";
 /// Its title, as 04_windows.png's.
-pub const TITLE: &str = "Display · the last stages";
+pub const TITLE: &str = "Display";
 
 /// The fixed order (R-67, R-111), stage by stage.
 pub const ORDER: [&str; 7] = [
@@ -31,10 +31,6 @@ pub const ORDER: [&str; 7] = [
     "colour-vision simulation",
     "screen",
 ];
-/// The order's caption (04_windows.png, with §G5's wording).
-pub const ORDER_NOTE: &str =
-    "order is fixed: the stain colours the data, the style draws it, the display scale and \
-gamut clamp finish it, and colour-vision simulation shows how the finished picture is seen";
 
 /// The Style section.
 pub const STYLE: ScopeId = "dp_style";
@@ -59,9 +55,8 @@ pub const STYLES: [(ScopeId, &str); 9] = [
 pub const PAPER: ScopeId = "dp_paper";
 /// The print's per-plate misregistration (§G5).
 pub const MISREGISTRATION: ScopeId = "dp_misregistration";
-/// The style's caption (§G5).
-pub const STYLE_NOTE: &str =
-    "style is optional and applies to the figure only — scientific checks run with plain";
+/// The style buttons' hover tip (§G5).
+pub const STYLE_NOTE: &str = "Figure only; checks run with plain";
 
 /// The colour-vision simulations, in order (R-123).
 pub const SIMULATIONS: [(ScopeId, &str); 5] = [
@@ -158,7 +153,6 @@ pub fn show(
     overlays: &Overlays,
     edits: &mut Vec<SetField>,
 ) {
-    note(ui, ORDER_NOTE);
     ui.horizontal_wrapped(|ui| {
         for (i, stage) in ORDER.iter().enumerate() {
             if i > 0 {
@@ -172,7 +166,9 @@ pub fn show(
     section(ui, keys, STYLE, "Style", |ui, keys| {
         ui.horizontal_wrapped(|ui| {
             for (i, (id, label)) in STYLES.iter().enumerate() {
-                let button = ui.add(Button::selectable(state.style == i, *label));
+                let button = ui
+                    .add(Button::selectable(state.style == i, *label))
+                    .on_hover_text(STYLE_NOTE);
                 if button.clicked() {
                     clicked.push(*id);
                 }
@@ -191,7 +187,6 @@ pub fn show(
                 keys.place(id, response);
             }
         });
-        note(ui, STYLE_NOTE);
     });
     section(ui, keys, CVD, "Colour-vision simulation", |ui, keys| {
         ui.horizontal_wrapped(|ui| {

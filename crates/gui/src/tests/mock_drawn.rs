@@ -488,18 +488,19 @@ fn mock_legend_keys_drawn_swatches_bar_and_ticks() {
         "the bar"
     );
     let y = bar.max.y + ROW_H / 2.0;
+    // The ends read as their numbers alone, so a tick is looked for in the Legend: Time's ticks read numbers too.
     let tick = |label: String| {
         words
             .iter()
-            .find(|(t, _)| *t == label)
+            .find(|(t, r)| *t == label && layout.legend.contains(r.center()))
             .map(|(_, r)| *r)
             .unwrap_or_else(|| panic!("{label}"))
     };
-    let low = tick(format!("{} · full", time::number(*lo)));
+    let low = tick(time::number(*lo));
     assert!(near(low.left_center(), pos2(bar.min.x, y)), "{low:?}");
     let mid = tick(time::number((lo + hi) / 2.0));
     assert!(near(mid.center(), pos2(bar.center().x, y)), "{mid:?}");
-    let high = tick(format!("{} · darkest", time::number(*hi)));
+    let high = tick(time::number(*hi));
     assert!(near(high.right_center(), pos2(bar.max.x, y)), "{high:?}");
     rejects("the middle at the bar's end", || {
         assert!(near(mid.center(), pos2(bar.max.x, y)))
@@ -896,12 +897,7 @@ fn check_all_drawn_inside(legend: &engine::contract::legend::Legend, rect: Rect)
             "{text:?} at {at:?} past {body:?}"
         );
     }
-    for want in [
-        "colour · outcome class",
-        "bounded / nothing yet",
-        "Debug",
-        "NaN / Inf",
-    ] {
+    for want in ["outcome", "bounded / nothing yet", "Debug", "NaN / Inf"] {
         assert!(
             words.iter().any(|(t, _)| t == want),
             "{want:?} not drawn: {words:?}"
@@ -961,7 +957,7 @@ fn check_scrolled_from_top(legend: &engine::contract::legend::Legend, rect: Rect
     let words = texts(&drawn);
     let title = words
         .iter()
-        .find(|(t, _)| t == "colour · outcome class")
+        .find(|(t, _)| t == "outcome")
         .unwrap_or_else(|| panic!("the first key's title drawn: {words:?}"));
     let first = key_rects(legend, body)[0];
     assert!(

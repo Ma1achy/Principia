@@ -51,10 +51,8 @@ pub const VIEWS: [(CompassView, ScopeId, &str); 4] = [
     (CompassView::Shape, COMPASS_SHAPE, "Shape"),
 ];
 
-/// The Plücker view's help text, under the compass's buttons (a look choice, R-390): it shows heading, not position, and
-/// does not change as the slice moves.
-pub const PLUCKER_HELP: &str =
-    "the plane's heading in the latent chart; unchanged as the slice moves. Click a cell to steer";
+/// The Plücker view's help, its button's hover tip: it shows the plane's heading, and a click steers.
+pub const PLUCKER_HELP: &str = "Latent heading · click to steer";
 
 impl CompassView {
     /// The view whose button is scope `id`.
@@ -69,6 +67,15 @@ impl CompassView {
             .find(|(v, _, _)| *v == self)
             .map(|(_, _, l)| *l)
             .expect("every view has a button")
+    }
+
+    /// Its button's hover tip, for a grid view.
+    pub fn help(self) -> Option<&'static str> {
+        match self {
+            CompassView::Cube => None,
+            CompassView::Plucker => Some(PLUCKER_HELP),
+            CompassView::Jacobi | CompassView::Shape => Some(super::physical::HELP),
+        }
     }
 
     /// The physical coordinate set this view draws, if it is a physical view.

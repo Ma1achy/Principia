@@ -11,7 +11,7 @@ use eframe::egui::{pos2, Event, FullOutput, Key, Modifiers, PointerButton, Pos2,
 use engine::contract::view_ui::Window;
 use gui::app::App;
 use gui::capture::{CompassCase, FORMAT, PIXELS_PER_POINT, SIZE};
-use gui::explore::hover_label::{BACKING, LISTEN_HINT};
+use gui::explore::hover_label::{self, BACKING};
 use gui::explore::{
     COMPASS_BADGE, COMPASS_D, COMPASS_D_ENTRIES, COMPASS_H, COMPASS_H_ENTRIES, COMPASS_TILT,
     COMPASS_V, COMPASS_V_ENTRIES,
@@ -123,15 +123,22 @@ fn drag_top_to(h: &mut Headless, app: &mut App<MockSide>, top: f32) {
     drag(h, app, pos2(x, from), pos2(x, top));
 }
 
-/// What `output` paints of the hover label: its backing and its text, each its rect and its clip.
-fn label(output: &FullOutput) -> Vec<(Rect, Rect)> {
-    let hint = format!(" · {LISTEN_HINT}");
+/// The hover label's text for `app`'s sample, if it has one.
+fn label_text(app: &App<MockSide>) -> Option<String> {
+    let s = app.snapshot();
+    s.sample
+        .as_ref()
+        .map(|sample| hover_label::text(sample, s.render.playhead.t, s.sim.horizon.t))
+}
+
+/// What `output` paints of the hover label, its text `text`: its backing and its text, each its rect and its clip.
+fn label(output: &FullOutput, text: Option<String>) -> Vec<(Rect, Rect)> {
     output
         .shapes
         .iter()
         .filter_map(|clipped| match &clipped.shape {
             Shape::Rect(r) if r.fill == BACKING => Some((r.rect, clipped.clip_rect)),
-            Shape::Text(t) if t.galley.text().ends_with(&hint) => {
+            Shape::Text(t) if Some(t.galley.text()) == text.as_deref() => {
                 Some((t.galley.rect.translate(t.pos.to_vec2()), clipped.clip_rect))
             }
             _ => None,
@@ -191,7 +198,7 @@ fn qa_m6_44_on_a_strip_of_any_height_the_hover_label_shows_and_only_on_the_strip
             let _ = h.frame(&mut app, vec![Event::PointerMoved(pos2(x, y))]);
             settle(&mut h, &mut app);
             let out = h.frame(&mut app, Vec::new());
-            let parts = label(&out);
+            let parts = label(&out, label_text(&app));
             check_shows(&parts, "a label on the strip");
             check_on(&parts, shows);
             // Control: for a strip shorter than the label, a label no clip holds is past the strip.
@@ -220,7 +227,8 @@ fn qa_m6_44_the_keys_that_open_and_maximise_the_console_leave_no_label_on_it_in_
     assert!(under.y > top && fig.contains(under), "under the console");
     let _ = h.frame(&mut app, vec![Event::PointerMoved(under)]);
     settle(&mut h, &mut app);
-    let before = label(&h.frame(&mut app, Vec::new()));
+    let out = h.frame(&mut app, Vec::new());
+    let before = label(&out, label_text(&app));
     check_shows(&before, "the label before the console opens");
 
     // Enter on the footer: in its own frame the label is off the console.
@@ -229,7 +237,7 @@ fn qa_m6_44_the_keys_that_open_and_maximise_the_console_leave_no_label_on_it_in_
     assert!(app.is_open(Window::Console), "opened");
     let top = console_top(&app);
     let shows = Rect::from_min_max(fig.min, pos2(fig.max.x, top));
-    check_on(&label(&opening), shows);
+    check_on(&label(&opening, label_text(&app)), shows);
     rejects("the label on the console", || check_on(&before, shows));
 
     // A pointer on the figure above the console: M covers it in M's own frame.
@@ -237,7 +245,8 @@ fn qa_m6_44_the_keys_that_open_and_maximise_the_console_leave_no_label_on_it_in_
     let above = pos2(fig.center().x, (fig.min.y + top) / 2.0);
     let _ = h.frame(&mut app, vec![Event::PointerMoved(above)]);
     settle(&mut h, &mut app);
-    let docked = label(&h.frame(&mut app, Vec::new()));
+    let out = h.frame(&mut app, Vec::new());
+    let docked = label(&out, label_text(&app));
     check_shows(&docked, "the label above the docked console");
     let events = vec![key_event(Key::M, true, NONE), Event::Text("m".to_owned())];
     let maximised = h.frame(&mut app, events);
@@ -249,7 +258,7 @@ fn qa_m6_44_the_keys_that_open_and_maximise_the_console_leave_no_label_on_it_in_
             .any(|r| r.width() > 0.0 && r.height() > 0.0);
         assert!(!seen, "the label shows on the maximised console: {parts:?}");
     };
-    none(&label(&maximised));
+    none(&label(&maximised, label_text(&app)));
     rejects("the label of the frame before", || none(&docked));
 }
 

@@ -582,13 +582,27 @@ fn compass_plucker_paints_the_cursor_the_readout_and_its_names() {
         "a readout name ending, not starting, under the readout",
         || check_turned(3, at - egui::vec2(0.0, size.x), size, true),
     );
-    // The readout and the help text beside the grid, in the app.
+    // The readout beside the grid, in the app; the help is the Plücker button's hover tip, not a line.
     let shown = painted_texts(&shapes(&mut h, &mut app));
     assert!(shown.contains(&drawing.readout), "{shown:?}");
     assert!(
-        shown.iter().any(|t| t.starts_with("the plane's heading")),
-        "the help text"
+        !shown.contains(&views::PLUCKER_HELP.to_owned()),
+        "the help a line"
     );
+    let button = app
+        .keyboard
+        .place_of(COMPASS_PLUCKER)
+        .expect("placed")
+        .rect
+        .center();
+    let tipped = super::support::hovered_texts(&mut h, &mut app, button);
+    assert!(
+        tipped.contains(&views::PLUCKER_HELP.to_owned()),
+        "{tipped:?}"
+    );
+    rejects("the help shown with the pointer off the button", || {
+        assert!(shown.contains(&views::PLUCKER_HELP.to_owned()))
+    });
     rejects("no cursor drawn", || {
         let none = plucker_drawing(square(&h), &app.snapshot().sim.plane, None);
         assert!(none.cursor.is_some())

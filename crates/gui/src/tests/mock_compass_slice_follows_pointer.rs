@@ -304,8 +304,8 @@ fn mock_compass_slice_follows_pointer_tilt_mode_unchanged() {
         drawing(&h, &app)
             .readout
             .iter()
-            .any(|l| l.starts_with("mode tilt")),
-        "still tilt mode"
+            .any(|l| l.starts_with("γ ")),
+        "still tilt mode, its rotation read out"
     );
 }
 

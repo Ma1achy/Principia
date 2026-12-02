@@ -1,4 +1,4 @@
-//! Lock in the Manifold view (render_gui_spec §G2, §G4): the badge, "● locked at z_locked" with unlock, centre on pin
+//! Lock in the Manifold view (render_gui_spec §G2, §G4): the badge, "● locked" with unlock, centre on pin
 //! and open in Inspector (`explore::lock`), and the anchor's value beside the setting **Centre on pin when locking**.
 //! Locking (K, or right-click › lock here, on the figure) does not move the view (R-866): the engine's lock leaf sets
 //! the lock flag and the anchor `z_locked`, the pixel clicked, and pins that pixel where it is on screen; `z₀`, the basis
@@ -22,10 +22,6 @@ use crate::explore::lock::{anchor_text, badge};
 
 /// The figure's right-click entry.
 pub const LOCK_HERE: &str = "lock here";
-/// The note beside the badge, as 01_main.png's.
-pub const NOTE: &str = "sliders re-based to the anchor · moving one is an excursion";
-/// What the anchor line reads while free.
-pub const FREE: &str = "free · K, or right-click › lock here, on the figure";
 /// The badge's centre on pin, as the keyboard names it.
 pub const CENTRE_ON_PIN_TEXT: &str = crate::explore::lock::CENTRE_ON_PIN;
 /// The setting's name (render_gui_spec §G4): the keyboard's and the checkbox's hover text.
@@ -120,10 +116,10 @@ pub fn show(ui: &mut Ui, badge_row: Rect, anchor_row: Rect, clip: Rect, panel: &
     if setting.changed() {
         toggle_setting(panel.scratch, panel.out);
     }
-    let text = if lock.locked {
-        format!("{} · {NOTE}", anchor_text(&lock.z_locked))
-    } else {
-        FREE.to_owned()
-    };
-    line.add(eframe::egui::Label::new(RichText::new(text).monospace().weak().small()).truncate());
+    if lock.locked {
+        let text = anchor_text(&lock.z_locked);
+        line.add(
+            eframe::egui::Label::new(RichText::new(text).monospace().weak().small()).truncate(),
+        );
+    }
 }
