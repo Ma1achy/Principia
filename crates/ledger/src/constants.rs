@@ -408,6 +408,22 @@ pub const FORWARD_TABLE_CHUNK: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The survey's quad side `N`, 8: each layer-0 quad of the flat grid is `N × N` texels, dispatched as one workgroup of
+/// `N² = 64` threads, one per texel (`engine::flat_grid`; the kernel's survey entry is `threads(64)`). A dispatch
+/// shape, no physical value: which lane marches a sample changes nothing it writes. Admissible as expressed in
+/// canonical units: a texel count, no unit.
+pub const SURVEY_QUAD_SIDE: ConstantBuilder = ConstantBuilder {
+    name: "survey_quad_side",
+    value: Some(Value::Exact(8.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_systems_architecture.md",
+        section: "5.5 THE DISPATCH SHAPE — one thread per texel, one dispatch per ensemble copy",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The axis cap, 4: the most decode entries the kernel bakes beyond the gallery's twelve, counted as entries (a pair
 /// under two link sets is two), each decode-only and created on first use (composition design § 11; lowering contract,
 /// "Composed charts"). `engine::variants` and its `baked_cap` test read it. Admissible as expressed in canonical units: an
@@ -1942,6 +1958,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     F16_MIN_SUBNORMAL,
     U32_RANGE_END,
     FORWARD_TABLE_CHUNK,
+    SURVEY_QUAD_SIDE,
     BAKED_CAP,
     BLEND_HOLD_STEPS,
     FOLD_AREA_FLOOR,

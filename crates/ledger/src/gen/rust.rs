@@ -127,6 +127,21 @@ pub fn declared_name(s: &Struct) -> String {
     }
 }
 
+/// `name` in upper snake case: `SimStateBase` as `SIM_STATE_BASE`, `ICDescriptor` as `IC_DESCRIPTOR`.
+fn upper_snake(name: &str) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    let mut out = String::new();
+    for (i, c) in chars.iter().enumerate() {
+        let next_lower = chars.get(i + 1).is_some_and(|n| n.is_lowercase());
+        let prev_lower = i > 0 && chars[i - 1].is_lowercase();
+        if i > 0 && c.is_uppercase() && (prev_lower || next_lower) {
+            out.push('_');
+        }
+        out.push(c.to_ascii_uppercase());
+    }
+    out
+}
+
 /// The name of the associated type of `PayloadReal` that is `s`'s declared tail padding at the `Real`.
 fn tail(s: &Struct) -> String {
     format!("{}Tail", s.name)
@@ -139,7 +154,11 @@ pub fn declared_members(s: &Struct) -> Vec<String> {
         .members
         .iter()
         .map(|m| {
-            let ty = m.storage.rust();
+            let ty = if m.storage == Storage::U16 {
+                "U16Field".to_owned()
+            } else {
+                m.storage.rust()
+            };
             let ty = if widens(s, m) {
                 ty.replace("f32", "R")
             } else {
@@ -264,14 +283,35 @@ fn precision_code(structs: &[Struct], rows: &[Precision]) -> String {
         let _ = write!(out, "\nimpl PayloadReal for {} {{\n", p.name);
         for s in &generic {
             let l = layout(s, p);
-            let _ = writeln!(
-                out,
-                "    type {} = [u32; {}];",
-                tail(s),
-                (l.size - l.end) / 4
-            );
+            let words = (l.size - l.end) / 4;
+            let has_u16 = s.members.iter().any(|m| m.storage == Storage::U16);
+            if words == 0 && p.name == "f32" && has_u16 {
+                // rust-gpu lowers `[u32; 0]` to an empty struct, which naga refuses where a value of the struct is
+                // built on the GPU. A struct with a 16-bit member is already not the stored layout there
+                // (`U16Field`), so it carries one unused word instead. Don't extend this to the other structs: a
+                // GPU entry stores those as arrays, and a word more changes their stride.
+                let _ = writeln!(
+                    out,
+                    "    #[cfg(not(target_arch = \"spirv\"))]\n    type {t} = [u32; 0];\n    \
+                     #[cfg(target_arch = \"spirv\")]\n    type {t} = u32;",
+                    t = tail(s)
+                );
+            } else {
+                let _ = writeln!(out, "    type {} = [u32; {words}];", tail(s));
+            }
         }
         out.push_str("}\n");
+    }
+    for s in &generic {
+        let l = layout(s, &rows[0]);
+        let _ = write!(
+            out,
+            "\n/// `{name}`'s stored size at f32, in bytes: the layout the buffers hold, whatever the struct's size as a value\n\
+             /// on the GPU.\npub const {upper}_SIZE: usize = {size};\n",
+            name = s.name,
+            upper = upper_snake(s.name),
+            size = l.size
+        );
     }
     let n = real.len();
     let _ = write!(
@@ -426,13 +466,13 @@ pub fn accessors(words: &[Word], entries: &[Entry]) -> String {
             let (ty, get, put) = match (&e.ty, width) {
                 (FieldType::F16Pair, _) => (
                     "f32",
-                    format!("f16_bits_to_f32(extract(w, {offset}, {width}) as u16)"),
-                    "u32::from(f32_to_f16_bits(clamp_f16(v)))".to_owned(),
+                    format!("f16_word_to_f32(extract(w, {offset}, {width}))"),
+                    "f32_to_f16_word(clamp_f16(v))".to_owned(),
                 ),
                 (FieldType::Log16, _) => (
                     "f32",
-                    format!("log16_to_f32(extract(w, {offset}, {width}) as u16)"),
-                    "u32::from(f32_to_log16(v))".to_owned(),
+                    format!("log16_word_to_f32(extract(w, {offset}, {width}))"),
+                    "f32_to_log16_word(v)".to_owned(),
                 ),
                 (_, 1) => (
                     "bool",
@@ -1072,9 +1112,9 @@ const LOG16_BASE: u32 = ((LOG16_OCTAVE_LO + 127) as u32) << 8;
 /// to an 8-bit fraction of its octave, half up, on its f32 bits (relative error at most 2⁻⁹); one below
 /// `2^LOG16_OCTAVE_LO` is held as that, never flushed to 0.0, and one above the greatest code, `+∞` included, as the
 /// greatest. `±0.0` is code 0 and a NaN is code 0 too: storage never holds NaN (R-79). Integer operations only, so
-/// the code is the same on every backend.
+/// the code is the same on every backend. The code in a u32's low 16 bits, as the GPU computes it.
 #[inline]
-pub fn f32_to_log16(x: f32) -> u16 {{
+pub fn f32_to_log16_word(x: f32) -> u32 {{
     let b = x.to_bits();
     let sign = (b >> 16) & 0x8000;
     let mag = b & 0x7fff_ffff;
@@ -1091,7 +1131,13 @@ pub fn f32_to_log16(x: f32) -> u16 {{
         }}
     }};
     let sign = if code == 0 {{ 0 }} else {{ sign }};
-    (sign | code) as u16
+    sign | code
+}}
+
+/// [`f32_to_log16_word`] as its u16.
+#[inline]
+pub fn f32_to_log16(x: f32) -> u16 {{
+    half_bits(f32_to_log16_word(x))
 }}
 
 /// The f32 value of the `log16` bits `h` (payload §2): code 0 is ±0.0, with bit 15's sign (no packer writes the
@@ -1099,7 +1145,13 @@ pub fn f32_to_log16(x: f32) -> u16 {{
 /// whose bits are `(c − 1 + LOG16_BASE) << 15`, with bit 15's sign. Exact: every `log16` value is an f32.
 #[inline]
 pub fn log16_to_f32(h: u16) -> f32 {{
-    let h = u32::from(h);
+    log16_word_to_f32(u32::from(h))
+}}
+
+/// [`log16_to_f32`] of the bits in `h`'s low 16 bits, the rest ignored.
+#[inline]
+pub fn log16_word_to_f32(h: u32) -> f32 {{
+    let h = h & 0xffff;
     let code = h & LOG16_CODE_MAX;
     let sign = (h & 0x8000) << 16;
     if code == 0 {{
@@ -1127,6 +1179,29 @@ pub const F16_FINITE_MAX: f32 = {f16_max:?};
 pub const F16_MIN_SUBNORMAL: f32 = {f16_floor:?};
 pub const F16_MIN_SUBNORMAL_BITS: u32 = 0x0001;
 
+/// A 16-bit member's type (`closure_step`, `_reserved`): `u16` on the host, the stored layout's; `u32` on the GPU,
+/// whose WGSL has no 16-bit integer, and where the struct is a value, never the stored layout (the stored words are
+/// written member by member). Don't make it `u16` on the GPU: rust-gpu then needs `Int16`, which naga's WGSL can't
+/// express.
+#[cfg(not(target_arch = "spirv"))]
+pub type U16Field = u16;
+
+/// A 16-bit member's type on the GPU (the host's note).
+#[cfg(target_arch = "spirv")]
+pub type U16Field = u32;
+
+/// `x`'s low 16 bits as a 16-bit member, as `x as u16` keeps them on the host.
+#[inline]
+pub fn half(x: u32) -> U16Field {{
+    (x & 0xffff) as U16Field
+}}
+
+/// `x`'s low 16 bits as a u16, for the host's u16 forms.
+#[inline]
+pub fn half_bits(x: u32) -> u16 {{
+    (x & 0xffff) as u16
+}}
+
 /// Bits `offset .. offset + width` of `w`, `width` in 1..=32 (the u32 `extractBits`, payload §6).
 #[inline]
 pub const fn extract(w: u32, offset: u32, width: u32) -> u32 {{
@@ -1151,12 +1226,17 @@ pub fn clamp_f16(x: f32) -> f32 {{
 /// for an inexact value, and the exact one otherwise, subnormals kept. Past the finite range the result is ±∞, where
 /// `pack2x16float` is indeterminate, so packers clamp first (payload §1). NaN stays NaN, keeping its payload's top bits.
 pub fn f32_to_f16_bits(x: f32) -> u16 {{
+    half_bits(f32_to_f16_word(x))
+}}
+
+/// [`f32_to_f16_bits`] in a u32's low 16 bits, computed in u32 throughout, as the GPU computes it.
+pub fn f32_to_f16_word(x: f32) -> u32 {{
     let b = x.to_bits();
-    let sign = ((b >> 16) & 0x8000) as u16;
+    let sign = (b >> 16) & 0x8000;
     let exp = ((b >> 23) & 0xff) as i32;
     let man = b & 0x007f_ffff;
     if exp == 0xff {{
-        let payload = (man >> 13) as u16;
+        let payload = (man >> 13) & 0xffff;
         let nan = if man != 0 && payload == 0 {{
             0x0200
         }} else {{
@@ -1185,7 +1265,7 @@ pub fn f32_to_f16_bits(x: f32) -> u16 {{
         q
     }};
     let h = if e <= 0 {{ q }} else {{ ((e as u32) << 10) + q }};
-    sign | h as u16
+    sign | (h & 0xffff)
 }}
 
 {f16_decode}
@@ -1193,13 +1273,13 @@ pub fn f32_to_f16_bits(x: f32) -> u16 {{
 /// WGSL's `pack2x16float`: `v[0]` in bits 0–15, `v[1]` in bits 16–31. No clamp: callers clamp first (payload §1).
 #[inline]
 pub fn pack2x16float(v: [f32; 2]) -> u32 {{
-    u32::from(f32_to_f16_bits(v[0])) | (u32::from(f32_to_f16_bits(v[1])) << 16)
+    f32_to_f16_word(v[0]) | (f32_to_f16_word(v[1]) << 16)
 }}
 
 /// WGSL's `unpack2x16float`: `[bits 0–15, bits 16–31]` (`.x`, `.y`).
 #[inline]
 pub fn unpack2x16float(w: u32) -> [f32; 2] {{
-    [f16_bits_to_f32(w as u16), f16_bits_to_f32((w >> 16) as u16)]
+    [f16_word_to_f32(w), f16_word_to_f32(w >> 16)]
 }}
 
 /// Escape, bounded or collision: a resolved outcome. sim_failed and decode_failed are finished but not resolved, so
@@ -1279,9 +1359,15 @@ pub fn f16_decode(vis: &str) -> String {
     format!(
         r#"/// The f32 value of the binary16 bits `h`, exact for every one of them (`unpack2x16float`'s conversion).
 {vis}fn f16_bits_to_f32(h: u16) -> f32 {{
-    let sign = u32::from(h & 0x8000) << 16;
-    let exp = u32::from((h >> 10) & 0x1f);
-    let man = u32::from(h & 0x03ff);
+    f16_word_to_f32(u32::from(h))
+}}
+
+/// [`f16_bits_to_f32`] of the bits in `h`'s low 16 bits, the rest ignored, computed in u32 as the GPU computes it.
+{vis}fn f16_word_to_f32(h: u32) -> f32 {{
+    let h = h & 0xffff;
+    let sign = (h & 0x8000) << 16;
+    let exp = (h >> 10) & 0x1f;
+    let man = h & 0x03ff;
     if exp == 0 {{
         let magnitude = man as f32 * F16_MIN_SUBNORMAL;
         return f32::from_bits(sign | magnitude.to_bits());

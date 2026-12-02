@@ -1,0 +1,660 @@
+//! The flat grid on a GPU (`engine::flat_grid`, `kernel::stage::survey`): the survey's march against the CPU's march of
+//! the same records, the march in place and its gate across dispatches, the word buffer's separability, and the resolve
+//! pass's one write. The GPU is the harness's (`validation::gpu::GpuHarness`): lavapipe in CI.
+//!
+//! **The CPU arm** is the same kernel function, `kernel::stage::survey::march`, at f32 on the CPU, on the very records
+//! the GPU reads. A difference is the arithmetic's or the shader compiler's.
+//!
+//! **The criteria, fixed before any run** (parity contract §2, §4). A march is Tier S: chaos amplifies a one-ulp
+//! difference, so a grid's labels and final states are reported, never asserted. What blocks:
+//! - mechanics: every slot of a sample to march is written, and a slot the host wrote `decode_failed` keeps every
+//!   word;
+//! - Tier N at `t = 0`, non-amplifying: each marched sample's `E_0` and `Lz_0` within `1e-6·max(1, |x|)` of the
+//!   CPU's, the contract's starting tolerance for the monitored invariants at `t = 0`;
+//! - Tier L/S on non-chaotic fixtures, short horizon (`T = 1`): the figure-eight and a hierarchical triple (inner
+//!   binary well inside, third body far out), each `state` and `detail` exactly the CPU's, `t_end_step` exactly the
+//!   CPU's, and the final `(r, p)` within `1e-5·max(1, |x|)` per component, twenty times the largest difference
+//!   measured on lavapipe;
+//! - the gate: a second dispatch leaves every finished slot's words as the first left them;
+//! - the slot's words at `k_stop = 0`, no step taken so nothing amplifies: every word exactly the CPU's (the shared
+//!   `closure_step`/`_reserved` word among them, packed differently on the GPU) but `E_0`, held to Tier N.
+//!
+//! **Domain** (pitfalls §10): one frame of one plane at `T = 1`, on this machine's GPU backend.
+
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use engine::contract::fast_math::FastMath;
+use engine::contract::sim_config::{Horizon, SimConfig, Window};
+use engine::field::latent;
+use engine::first_slice::{narrow, uniforms, MarchKey, Quad};
+use engine::flat_grid::{plan, survey_uniforms, FlatGrid, Slots, Step, Survey, SurveyPipelines};
+use kernel::chart::Latent;
+use kernel::decode::Ic;
+use kernel::payload::{
+    sd_detail, sd_is_finished, sd_state, tm_t_end_step, SimStateBase, STATE_DECODE_FAILED,
+};
+use kernel::stage::survey::{
+    load_state, march, read_record, record_words, state_words, SurveyUniforms,
+};
+use validation::gpu::GpuHarness;
+use validation::negative_control;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn wgsl() -> String {
+    std::fs::read_to_string(root().join("target/spirv/survey.wgsl"))
+        .expect("target/spirv/survey.wgsl: run `cargo xtask build-kernel` first")
+}
+
+fn harness() -> GpuHarness {
+    GpuHarness::new().unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The horizon: short, so a march stays near its pre-divergence stretch, and lavapipe marches a grid in seconds.
+const T: f64 = 1.0;
+
+fn key() -> MarchKey {
+    uniforms(T).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The plane the CPU field's tests sample (`tests/pool.rs`), on its `z_α × z_β` axes, at zero tilts.
+fn sim() -> SimConfig {
+    let e = |k: usize| {
+        let mut q = [0.0f32; 8];
+        q[k] = 1.0;
+        q
+    };
+    let quad = Quad {
+        chart: Latent {
+            z0: [0.180, 0.410, 0.0, -0.227, 0.0, 0.312, 0.333, 0.333].map(|x: f64| x as f32),
+            q1: e(0),
+            q2: e(1),
+        },
+        window: Window::SQUARE,
+        size: [1, 1],
+    };
+    SimConfig {
+        horizon: Horizon { t: T },
+        ..quad.sim_key()
+    }
+}
+
+/// The grid at depth 1, four quads of 64 samples, and its records.
+fn grid() -> (FlatGrid, Slots) {
+    let g = FlatGrid::new(1);
+    let s = sim();
+    let k = key();
+    let slots = g
+        .latent_records(
+            &latent(&s),
+            Window::SQUARE,
+            &s,
+            k.radius,
+            k.loop_values.horizon_steps,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+    (g, slots)
+}
+
+/// The GPU's slots after one frame of `copies` copies beside copy 0, the word buffer bound where `words`, and the
+/// frame's wall time.
+fn gpu_frame(
+    h: &GpuHarness,
+    g: &FlatGrid,
+    slots: &Slots,
+    copies: u32,
+    words: bool,
+) -> (Survey, Vec<u32>, f64) {
+    let t = Instant::now();
+    let p = SurveyPipelines::new(h.device(), &wgsl(), FastMath::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    eprintln!(
+        "survey pipelines created in {:.3} s",
+        t.elapsed().as_secs_f64()
+    );
+    let s =
+        Survey::new(h.device(), g, &key(), copies, slots, words).unwrap_or_else(|e| panic!("{e}"));
+    let t = Instant::now();
+    s.run(h.device(), h.queue(), &p)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let out = s
+        .states(h.device(), h.queue())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let dt = t.elapsed().as_secs_f64();
+    (s, out, dt)
+}
+
+/// The CPU's slots for `slots`: each unfinished slot marched from its record by the same kernel function, the rest
+/// as written.
+fn cpu_frame(slots: &Slots, u: &SurveyUniforms) -> Vec<u32> {
+    let k = key();
+    let mut out = slots.states.clone();
+    for i in 0..slots.len() {
+        let at = i * state_words();
+        let s = load_state(&out, at);
+        if !sd_is_finished(s.packed_a) {
+            let (ic, k_stop) = read_record(&slots.records, i * record_words());
+            let m = march(&ic, k_stop, u, &k.loop_values.thresholds);
+            kernel::stage::survey::store_state(&mut out, at, &m);
+        }
+    }
+    out
+}
+
+fn close(a: f32, b: f32, rel: f32) -> bool {
+    (a - b).abs() <= rel * a.abs().max(1.0)
+}
+
+/// The blocking checks on a grid (the module's note), and the report of the rest; `shift` compares GPU sample `i`
+/// with CPU sample `i + shift`, 0 for the check itself.
+fn check_grid(h: &GpuHarness, shift: usize) -> String {
+    let (g, slots) = grid();
+    let u = survey_uniforms(&key(), g.samples() as u32, 0);
+    let (_, gpu, dt) = gpu_frame(h, &g, &slots, 0, false);
+    let t = Instant::now();
+    let cpu = cpu_frame(&slots, &u);
+    let cpu_dt = t.elapsed().as_secs_f64();
+    let n = g.samples();
+    let (mut marched, mut same_class, mut same_end, mut bitwise) = (0, 0, 0, 0);
+    let mut worst_state = 0f32;
+    for i in 0..n {
+        let at = i * state_words();
+        let before = load_state(&slots.states, at);
+        let gs = load_state(&gpu, at);
+        let cs = load_state(&cpu, ((i + shift) % n) * state_words());
+        if sd_state(before.packed_a) == STATE_DECODE_FAILED {
+            assert_eq!(
+                &gpu[at..at + state_words()],
+                &slots.states[at..at + state_words()],
+                "sample {i}: a decode_failed slot was rewritten"
+            );
+            continue;
+        }
+        marched += 1;
+        assert!(gs != before, "sample {i}: the slot was not written");
+        assert!(
+            close(gs.E_0, cs.E_0, 1e-6) && close(gs.Lz_0, cs.Lz_0, 1e-6),
+            "sample {i}: E_0 or Lz_0 at t = 0 off the CPU's: GPU ({}, {}), CPU ({}, {})",
+            gs.E_0,
+            gs.Lz_0,
+            cs.E_0,
+            cs.Lz_0
+        );
+        same_class += usize::from(
+            (sd_state(gs.packed_a), sd_detail(gs.packed_a))
+                == (sd_state(cs.packed_a), sd_detail(cs.packed_a)),
+        );
+        same_end += usize::from(tm_t_end_step(gs.times) == tm_t_end_step(cs.times));
+        bitwise += usize::from(gpu[at..at + state_words()] == cpu[at..at + state_words()]);
+        for (a, b) in
+            gs.r.iter()
+                .flatten()
+                .chain(gs.p.iter().flatten())
+                .zip(cs.r.iter().flatten().chain(cs.p.iter().flatten()))
+        {
+            worst_state = worst_state.max((a - b).abs() / a.abs().max(1.0));
+        }
+    }
+    let mut states = [0usize; 8];
+    for i in 0..n {
+        states[sd_state(load_state(&gpu, i * state_words()).packed_a) as usize & 7] += 1;
+    }
+    format!(
+        "GPU states by code 0..7: {states:?}; flat grid on {:?} ({}), T = {T}, {n} samples in {} quads: {marched} marched; class agrees on {same_class}, \
+         t_end_step on {same_end}, every word on {bitwise}; largest final (r, p) difference {worst_state:.3e} of \
+         max(1, |x|); GPU frame {dt:.3} s, CPU arm {cpu_dt:.3} s",
+        h.adapter_info().backend,
+        h.adapter_info().name,
+        g.quads.len()
+    )
+}
+
+#[test]
+fn flat_grid_gpu_agrees_with_the_cpu_at_t0() {
+    let h = harness();
+    eprintln!("{}", check_grid(&h, 0));
+}
+
+negative_control!(
+    flat_grid_gpu_agrees_with_the_cpu_at_t0,
+    "the CPU's samples compared one along",
+    expected = "at t = 0 off the CPU's",
+    {
+        let h = harness();
+        check_grid(&h, 1);
+    }
+);
+
+/// The grid's records with `k_stop = 0`: the sample at `t = 0`, its detectors run on the IC and no step taken.
+fn grid_at_t0() -> (FlatGrid, Slots) {
+    let g = FlatGrid::new(1);
+    let s = sim();
+    let k = key();
+    let slots = g
+        .latent_records(&latent(&s), Window::SQUARE, &s, k.radius, 0)
+        .unwrap_or_else(|e| panic!("{e}"));
+    (g, slots)
+}
+
+/// The slot word that holds `E_0`, the one word the GPU's rounding moves at `t = 0` (one ulp on 9 of 256 samples on
+/// lavapipe).
+const E_0_WORD: usize = std::mem::offset_of!(SimStateBase, E_0) / 4;
+
+/// Every slot of a `k_stop = 0` frame against the CPU's, word by word: nothing amplifies, so every word agrees exactly,
+/// the word `closure_step` and `_reserved` share (packed as one `u32` on the GPU) among them, but `E_0`, held to Tier N,
+/// `1e-6·max(1, |x|)`. `shift` as in [`check_grid`].
+fn check_t0_words(h: &GpuHarness, shift: usize) -> String {
+    let (g, slots) = grid_at_t0();
+    let u = survey_uniforms(&key(), g.samples() as u32, 0);
+    let (_, gpu, _) = gpu_frame(h, &g, &slots, 0, false);
+    let cpu = cpu_frame(&slots, &u);
+    let n = g.samples();
+    let mut bitwise = 0;
+    // Which words differ, over the samples: (how many, the largest difference of their bit patterns).
+    let mut per_word = vec![(0usize, 0u32); state_words()];
+    for i in 0..n {
+        let at = i * state_words();
+        let cat = ((i + shift) % n) * state_words();
+        for w in 0..state_words() {
+            let (a, b) = (gpu[at + w], cpu[cat + w]);
+            if w == E_0_WORD {
+                let (x, y) = (f32::from_bits(a), f32::from_bits(b));
+                assert!(
+                    a == b || close(x, y, 1e-6),
+                    "sample {i}: E_0 at k_stop = 0 off the CPU's: GPU {x}, CPU {y}"
+                );
+            } else {
+                assert_eq!(a, b, "sample {i}: word {w} at k_stop = 0 off the CPU's");
+            }
+        }
+        bitwise += usize::from(gpu[at..at + state_words()] == cpu[at..at + state_words()]);
+        for (w, tally) in per_word.iter_mut().enumerate() {
+            let (a, b) = (gpu[at + w], cpu[cat + w]);
+            if a != b {
+                tally.0 += 1;
+                tally.1 = tally.1.max(a.abs_diff(b));
+            }
+        }
+    }
+    let differing: Vec<String> = per_word
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.0 > 0)
+        .map(|(w, t)| {
+            format!(
+                "word {w}: {} samples, largest bit-pattern difference {}",
+                t.0, t.1
+            )
+        })
+        .collect();
+    format!(
+        "k_stop = 0 frame: {n} samples, every word equal on {bitwise}; {}",
+        differing.join("; ")
+    )
+}
+
+#[test]
+fn flat_grid_gpu_slot_words_at_k_stop_0() {
+    let h = harness();
+    eprintln!("{}", check_t0_words(&h, 0));
+}
+
+negative_control!(
+    flat_grid_gpu_slot_words_at_k_stop_0,
+    "the CPU's samples compared one along",
+    expected = "at k_stop = 0 off the CPU's",
+    {
+        let h = harness();
+        check_t0_words(&h, 1);
+    }
+);
+
+/// A hierarchical triple: an inner equal-mass binary on a near-circular orbit, a light third body far out at rest
+/// relative to the binary's centre of mass, so nothing amplifies over a short horizon. In the canonical frame (CoM at
+/// rest).
+fn hierarchy() -> Ic<f64> {
+    let m: [f64; 3] = [0.45, 0.45, 0.1];
+    let a: f64 = 0.2;
+    // The binary's relative circular speed, `√(G (m₀ + m₁) / a)`.
+    let v = ((m[0] + m[1]) / a).sqrt();
+    let mut ic = Ic {
+        m,
+        r: [[-a / 2.0, 0.0], [a / 2.0, 0.0], [3.0, 0.0]],
+        p: [[0.0, -m[0] * v / 2.0], [0.0, m[1] * v / 2.0], [0.0, 0.0]],
+    };
+    let total: f64 = m.iter().sum();
+    let com = [0, 1].map(|k| (0..3).map(|j| m[j] * ic.r[j][k]).sum::<f64>() / total);
+    for r in &mut ic.r {
+        r[0] -= com[0];
+        r[1] -= com[1];
+    }
+    kernel::canon::canonicalise(&ic).ic
+}
+
+/// The non-chaotic fixtures, narrowed once.
+fn fixtures() -> [(&'static str, Ic<f32>); 2] {
+    [
+        (
+            "the figure-eight",
+            narrow(&validation::drift::figure_eight().ic),
+        ),
+        ("a hierarchical triple", narrow(&hierarchy())),
+    ]
+}
+
+/// The bound on the fixtures' final `(r, p)`, relative to `max(1, |x|)`: twenty times the largest difference measured
+/// on lavapipe (5.1e-7, the hierarchical triple; 6.0e-8, the figure-eight).
+const FIXTURE_BOUND: f32 = 1e-5;
+
+/// The fixtures marched by the GPU and the CPU (the module's note's Tier L/S criteria); the CPU arm stopped at
+/// `k_stop` (the horizon for the check), and its first coordinate moved by `nudge` of `max(1, |x|)` (0 for the check).
+fn check_fixtures(h: &GpuHarness, k_stop: u32, nudge: f32) -> String {
+    let k = key();
+    let g = FlatGrid::new(0);
+    let mut slots = Slots::with_capacity(g.samples());
+    // One quad: the fixtures first, then the figure-eight again to fill the quad's lanes.
+    for i in 0..g.samples() {
+        let (_, ic) = &fixtures()[i.min(1)];
+        slots.push(ic, None, k.radius, k.loop_values.horizon_steps);
+    }
+    let (_, gpu, _) = gpu_frame(h, &g, &slots, 0, false);
+    let u = survey_uniforms(&k, g.samples() as u32, 0);
+    let mut report = String::new();
+    for (i, (name, ic)) in fixtures().iter().enumerate() {
+        let gs = load_state(&gpu, i * state_words());
+        let mut cs = march(ic, k_stop, &u, &k.loop_values.thresholds);
+        cs.r[0][0] += nudge * cs.r[0][0].abs().max(1.0);
+        assert_eq!(
+            (
+                sd_state(gs.packed_a),
+                sd_detail(gs.packed_a),
+                tm_t_end_step(gs.times)
+            ),
+            (
+                sd_state(cs.packed_a),
+                sd_detail(cs.packed_a),
+                tm_t_end_step(cs.times)
+            ),
+            "{name}: the label or t_end_step differs from the CPU's"
+        );
+        let pairs =
+            gs.r.iter()
+                .flatten()
+                .chain(gs.p.iter().flatten())
+                .zip(cs.r.iter().flatten().chain(cs.p.iter().flatten()));
+        let mut worst = 0f32;
+        for (a, b) in pairs {
+            assert!(
+                close(*a, *b, FIXTURE_BOUND),
+                "{name}: the final state is off the CPU's: {a} against {b}"
+            );
+            worst = worst.max((a - b).abs() / a.abs().max(1.0));
+        }
+        report.push_str(&format!(
+            "{name}: state {} detail {} at t_end_step {}; total_substeps GPU {} CPU {}; largest (r, p) difference \
+             {worst:.3e}\n",
+            sd_state(gs.packed_a),
+            sd_detail(gs.packed_a),
+            tm_t_end_step(gs.times),
+            gs.total_substeps,
+            cs.total_substeps
+        ));
+    }
+    report
+}
+
+#[test]
+fn flat_grid_gpu_fixtures_match_the_cpu() {
+    let h = harness();
+    let k = key();
+    eprintln!("{}", check_fixtures(&h, k.loop_values.horizon_steps, 0.0));
+}
+
+negative_control!(
+    flat_grid_gpu_fixtures_match_the_cpu,
+    "the CPU's march stopped at half the horizon",
+    expected = "differs from the CPU's",
+    {
+        let h = harness();
+        check_fixtures(&h, key().loop_values.horizon_steps / 2, 0.0);
+    }
+);
+
+negative_control!(
+    flat_grid_gpu_fixtures_match_the_cpu_state,
+    "the CPU's final state moved by twice the bound",
+    expected = "the final state is off the CPU's",
+    {
+        let h = harness();
+        check_fixtures(&h, key().loop_values.horizon_steps, 2.0 * FIXTURE_BOUND);
+    }
+);
+
+/// A second frame over the slots the first left: every finished slot's words as the first frame left them. With
+/// `reset`, one finished slot is put back to fresh before the second frame, which the gate then marches.
+fn check_redispatch(h: &GpuHarness, reset: bool) {
+    let (g, slots) = grid();
+    let (_, first, _) = gpu_frame(h, &g, &slots, 0, false);
+    let finished: Vec<usize> = (0..g.samples())
+        .filter(|&i| sd_is_finished(load_state(&first, i * state_words()).packed_a))
+        .collect();
+    assert!(!finished.is_empty(), "no slot finished in the first frame");
+    let mut again = Slots {
+        records: slots.records.clone(),
+        states: first.clone(),
+    };
+    if reset {
+        let at = finished[0] * state_words();
+        kernel::stage::survey::store_state(&mut again.states, at, &kernel::stage::survey::fresh());
+    }
+    let (_, second, _) = gpu_frame(h, &g, &again, 0, false);
+    for &i in &finished {
+        let at = i * state_words();
+        assert_eq!(
+            &second[at..at + state_words()],
+            &again.states[at..at + state_words()],
+            "sample {i}: re-dispatched"
+        );
+    }
+}
+
+#[test]
+fn finished_gate_gpu() {
+    let h = harness();
+    check_redispatch(&h, false);
+}
+
+negative_control!(
+    finished_gate_gpu,
+    "a finished slot reset to fresh, which the gate then marches",
+    expected = "re-dispatched",
+    {
+        let h = harness();
+        check_redispatch(&h, true);
+    }
+);
+
+/// Symbolic features on, then off: the word buffer allocated and written, then freed; the `SimState`
+/// buffer's size and every word unchanged by the free, and the words-off frame's slots the words-on frame's but for
+/// `last_symbol`.
+fn check_words(h: &GpuHarness) {
+    let (g, slots) = grid();
+    let (mut on, with, _) = gpu_frame(h, &g, &slots, 0, true);
+    let words = on
+        .words(h.device(), h.queue())
+        .unwrap_or_else(|e| panic!("{e}"))
+        .expect("the word buffer");
+    assert_eq!(words.len(), g.samples() * 4);
+    let bytes = on.state_bytes();
+    on.free_words();
+    assert!(!on.has_words(), "the word buffer was not freed");
+    let after = on
+        .states(h.device(), h.queue())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        on.state_bytes(),
+        bytes,
+        "word buffer separable: the SimState allocation changed"
+    );
+    assert_eq!(
+        after, with,
+        "word buffer separable: freeing the words changed the SimState"
+    );
+    let (_, without, _) = gpu_frame(h, &g, &slots, 0, false);
+    let strip = |w: &[u32]| -> Vec<SimStateBase> {
+        (0..g.samples())
+            .map(|i| {
+                let s = load_state(w, i * state_words());
+                SimStateBase {
+                    packed_a: kernel::payload::set_last_symbol(s.packed_a, 0),
+                    ..s
+                }
+            })
+            .collect()
+    };
+    let differ = strip(&with)
+        .iter()
+        .zip(strip(&without).iter())
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!(
+        differ, 0,
+        "word buffer separable: {differ} slots differ beyond last_symbol"
+    );
+}
+
+#[test]
+fn word_buffer_separable() {
+    let h = harness();
+    check_words(&h);
+}
+
+negative_control!(
+    word_buffer_separable,
+    "the comparison taking in last_symbol, which the word writes",
+    expected = "word buffer separable",
+    {
+        // The words-off frame compared whole, `last_symbol` included: the words-on frame's mirror of its word differs
+        // wherever the word is not empty, which the grid's marches give.
+        let h = harness();
+        let (g, slots) = grid();
+        let (_, with, _) = gpu_frame(&h, &g, &slots, 0, true);
+        let (_, without, _) = gpu_frame(&h, &g, &slots, 0, false);
+        assert_eq!(
+            with, without,
+            "word buffer separable: the slots differ in last_symbol"
+        );
+    }
+);
+
+/// The resolve pass writes every word of every quad's reduction (the host fills the buffer with `u32::MAX` first), and
+/// two copies dispatch: copy 1's slots are written too. `keep` filters the plan's dispatches, all kept for the check.
+fn check_resolve(h: &GpuHarness, keep: fn(&Step) -> bool) {
+    let (g, slots) = grid();
+    let two = slots.repeated(1);
+    let p = SurveyPipelines::new(h.device(), &wgsl(), FastMath::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let s = Survey::new(h.device(), &g, &key(), 1, &two, false).unwrap_or_else(|e| panic!("{e}"));
+    let steps: Vec<Step> = plan(g.quads.len() as u32, 1)
+        .into_iter()
+        .filter(keep)
+        .collect();
+    s.run_steps(h.device(), h.queue(), &p, &steps)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let states = s
+        .states(h.device(), h.queue())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let reductions = s
+        .reductions(h.device(), h.queue())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        reductions.iter().all(|&w| w == 0),
+        "a reduction word the resolve pass did not write"
+    );
+    let n = g.samples() * state_words();
+    assert_eq!(
+        &states[..n],
+        &states[n..],
+        "copy 1, from copy 0's records, marched otherwise"
+    );
+}
+
+#[test]
+fn resolve_pass_writes_each_reduction_after_the_copies() {
+    check_resolve(&harness(), |_| true);
+}
+
+negative_control!(
+    resolve_pass_writes_each_reduction_after_the_copies,
+    "a frame with the resolve pass left out",
+    expected = "a reduction word the resolve pass did not write",
+    check_resolve(&harness(), |s| !matches!(s, Step::Resolve { .. }))
+);
+
+/// The neutral band's `k'` on a GPU-computed reference (render contract Part 5, "The neutral band"): the
+/// fragment's `K` 6 and `|V|` 11 ulp with the GPU reference's own, so `|x| ≤ 22·2⁻²³·(K + |V|)` on the energy and
+/// `6·2⁻²³·S` on `L_z`, against the CPU reference's 15 and 5.
+const K_GPU: (f32, f32) = (22.0, 6.0);
+const K_CPU: (f32, f32) = (15.0, 5.0);
+
+/// Each marched sample read fresh, at its record's state, against the reference `E_0` and `Lz_0` the GPU wrote, each
+/// moved by `nudge` bands: its drifts within the GPU reference's band. Returns the report, with how many would fall
+/// outside the CPU reference's band, which the app's views use while they read CPU references.
+fn check_gpu_band(h: &GpuHarness, nudge: f32) -> String {
+    let (g, slots) = grid();
+    let (_, gpu, _) = gpu_frame(h, &g, &slots, 0, false);
+    let ulp = 2f32.powi(-23);
+    let (mut n, mut past_cpu, mut worst) = (0, 0, (0f32, 0f32));
+    for i in 0..g.samples() {
+        let s = load_state(&gpu, i * state_words());
+        if sd_state(load_state(&slots.states, i * state_words()).packed_a) == STATE_DECODE_FAILED {
+            continue;
+        }
+        n += 1;
+        let (ic, _) = read_record(&slots.records, i * record_words());
+        let scale_e = render::present::drift_rounding_energy(ic.r, ic.p, ic.m);
+        let scale_l = render::present::drift_rounding_lz(ic.r, ic.p);
+        let e = kernel::payload::energy_drift(
+            ic.r,
+            ic.p,
+            ic.m,
+            s.E_0 + nudge * K_GPU.0 * ulp * scale_e,
+        );
+        let l = kernel::payload::Lz_drift(ic.r, ic.p, s.Lz_0 + nudge * K_GPU.1 * ulp * scale_l);
+        let (ke, kl) = (
+            e.abs() / (ulp * scale_e),
+            l.abs() / (ulp * scale_l.max(f32::MIN_POSITIVE)),
+        );
+        worst = (worst.0.max(ke), worst.1.max(kl));
+        assert!(
+            e.abs() <= K_GPU.0 * ulp * scale_e && l.abs() <= K_GPU.1 * ulp * scale_l,
+            "sample {i}: a fresh sample on its GPU reference reads outside the band: {ke:.2} and {kl:.2} ulp of scale"
+        );
+        past_cpu +=
+            usize::from(e.abs() > K_CPU.0 * ulp * scale_e || l.abs() > K_CPU.1 * ulp * scale_l);
+    }
+    format!(
+        "GPU reference band: {n} fresh samples, largest |ΔE| {:.2} and |ΔL_z| {:.2} in 2⁻²³ of their scales (bands {} \
+         and {}); {past_cpu} past the CPU reference's band ({} and {})",
+        worst.0, worst.1, K_GPU.0, K_GPU.1, K_CPU.0, K_CPU.1
+    )
+}
+
+#[test]
+fn drift_band_fresh_sample_on_a_gpu_reference() {
+    let h = harness();
+    eprintln!("{}", check_gpu_band(&h, 0.0));
+}
+
+negative_control!(
+    drift_band_fresh_sample_on_a_gpu_reference,
+    "each reference moved by twice its band: a real drift, not a fresh sample",
+    expected = "reads outside the band",
+    {
+        let h = harness();
+        check_gpu_band(&h, 2.0);
+    }
+);

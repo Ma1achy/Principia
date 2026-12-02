@@ -17,7 +17,7 @@
 //! of every failed-state value, because that is the split the code already has and the bitwise and resume tests rely
 //! on.
 
-use super::advance::Advance;
+use super::advance::{Advance, Lent};
 use super::benettin::{Absolute, Benettin, BenettinParams};
 use super::cadence::{WordCadence, WrapperCadence};
 use super::failure::{decode_failed, failed_shadow};
@@ -102,7 +102,7 @@ where
     M: CoMarch<R>,
     B: WordBuffer + ?Sized,
 {
-    let mut word_cadence = WordCadence::new(cadence, &ic.r, index, words);
+    let mut word_cadence = WordCadence::new(Lent(cadence), &ic.r, index, Lent(words));
     let out = integrate_with_co::<A, R, _, _>(ic, uniforms, &mut word_cadence, co);
     SimStateBaseOf {
         packed_a: word_cadence.mirror_last_symbol(out.packed_a),

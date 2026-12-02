@@ -40,10 +40,7 @@ use kernel::driver::advance::Advance;
 use kernel::driver::wrapper::{integrate_detecting_rule, WrapperUniforms};
 use kernel::generated::links::Defaults;
 use kernel::payload::{sd_detail, sd_state, tm_t_end_step, SimStateBase};
-use kernel::regularisation::az::AzReal;
-use kernel::regularisation::heggie::{HgConfig, HgParams, DEFAULT_TIME};
 use kernel::regularisation::pairs::DefaultOccupant;
-use kernel::regularisation::sync::delta_sync;
 use kernel::stage::decode::{
     ic_words, sample_with, write_ic, DecodeOut, DecodeVariant, InvariantLEDefaults, LatentDefaults,
     ShapeSphereDefaults, UniformChart,
@@ -277,30 +274,8 @@ pub struct Outcome {
 }
 
 /// Heggie's step-control values for the default occupant, at either width: at f32 the CPU field's
-/// (`crate::field::heggie_params`), which a test holds equal field by field.
-///
-/// The plan is unclear here: it names the default occupant, Heggie × RK4, but Heggie's step-control values are
-/// calibrations with no register entry. Chose the CPU field's values, because the first slice measures the records the
-/// field integrates, so its marches should be the field's own; f64's `tiny` is the reference `1e-300`.
-#[derive(Clone, Copy, Debug)]
-pub struct FieldValues;
-
-impl HgConfig for FieldValues {
-    fn params<R: AzReal>() -> HgParams<R> {
-        HgParams {
-            eta: R::at_width(0.01, 0.01),
-            delta_sync: delta_sync::<R>(),
-            tiny: R::at_width(1e-37, 1e-300),
-            predictive_f: R::at_width(0.02, 0.02),
-            step_budget_rate: R::at_width(4e4, 4e4),
-            n_min: 100_000,
-            clamp: true,
-            secant_tries: 4,
-            bisect_tries: 64,
-            time: DEFAULT_TIME,
-        }
-    }
-}
+/// (`crate::field::heggie_params`), which a test holds equal field by field; the GPU survey marches at the same.
+pub use kernel::stage::survey::FieldValues;
 
 /// The default occupant, Heggie × RK4 under Eq. 22, at the CPU field's values ([`FieldValues`]).
 pub type HeggieRk4 = DefaultOccupant<FieldValues>;

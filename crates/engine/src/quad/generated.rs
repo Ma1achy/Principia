@@ -200,9 +200,15 @@ const F16_MIN_SUBNORMAL: f32 = 5.9604645e-8;
 
 /// The f32 value of the binary16 bits `h`, exact for every one of them (`unpack2x16float`'s conversion).
 fn f16_bits_to_f32(h: u16) -> f32 {
-    let sign = u32::from(h & 0x8000) << 16;
-    let exp = u32::from((h >> 10) & 0x1f);
-    let man = u32::from(h & 0x03ff);
+    f16_word_to_f32(u32::from(h))
+}
+
+/// [`f16_bits_to_f32`] of the bits in `h`'s low 16 bits, the rest ignored, computed in u32 as the GPU computes it.
+fn f16_word_to_f32(h: u32) -> f32 {
+    let h = h & 0xffff;
+    let sign = (h & 0x8000) << 16;
+    let exp = (h >> 10) & 0x1f;
+    let man = h & 0x03ff;
     if exp == 0 {
         let magnitude = man as f32 * F16_MIN_SUBNORMAL;
         return f32::from_bits(sign | magnitude.to_bits());

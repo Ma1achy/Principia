@@ -161,7 +161,8 @@ xtask-cargo = { max-threads = 1 }
 # (`engine`'s `decode_cross_backend` and `qa_TASK-M2-24_gpu`, TASK-M2-24), the lock's locked-against-free render
 # (`engine`'s `lock_gpu`, TASK-M2-23), the kernel's own f32 `atan2` as the backend compiles it (`engine`'s `arctan_gpu`,
 # RQ-628), the read-back's dispatchers and the cross-backend record (`engine`'s `branch_read_gpu`, validation's
-# `cross_backend_gpu`, TASK-M4-27), the first slice's GPU arm (`engine`'s `first_slice_gpu`, TASK-M2-86), and the
+# `cross_backend_gpu`), the first slice's GPU arm (`engine`'s `first_slice_gpu`), and the
+# flat grid's survey and its dispatch shape, read off `survey.wgsl` (`engine`'s `flat_grid_gpu` and `flat_grid`), and the
 # agreement preset's against the decode stage (validation's
 # `agreement_preset_gpu` and `qa_TASK-M2-25_gpu`) and the fragment snippets' check against the kernel's translation
 # (xtask's `fragment_wgsl`, TASK-M2-25) and the decode hold's place in it (xtask's `hold_gated`); the xtask tests
@@ -197,6 +198,8 @@ default-filter = """
         | binary_id(=engine::cos_half_pi_gpu)
         | binary_id(=engine::branch_read_gpu)
         | binary_id(=engine::first_slice_gpu)
+        | binary_id(=engine::flat_grid)
+        | binary_id(=engine::flat_grid_gpu)
         | binary_id(=engine::baked_cap_gpu)
         | binary_id(=engine::region_d_variant_gpu)
         | binary_id(=validation::cross_backend_gpu)
@@ -269,6 +272,8 @@ default-filter = """
     | binary_id(=engine::cos_half_pi_gpu)
     | binary_id(=engine::branch_read_gpu)
     | binary_id(=engine::first_slice_gpu)
+    | binary_id(=engine::flat_grid)
+    | binary_id(=engine::flat_grid_gpu)
     | binary_id(=engine::baked_cap_gpu)
     | binary_id(=engine::region_d_variant_gpu)
     | binary_id(=validation::cross_backend_gpu)
@@ -296,6 +301,12 @@ success-output = "immediate"
 # It changes only what is shown; the test and its filter are as before. Applied per R-369.
 [[profile.gpu-kernel.overrides]]
 filter = "binary_id(=engine::qa_TASK-M2-24_gpu) & test(=qa_m224_gpu_canon_turn)"
+success-output = "immediate"
+
+# The flat grid's CPU/GPU agreement and frame times on the job's backend: the survey's tests print them, and the job
+# shows them on success, so the PR can cite lavapipe's numbers.
+[[profile.gpu-kernel.overrides]]
+filter = "binary_id(=engine::flat_grid_gpu)"
 success-output = "immediate"
 
 # The kernel's own f32 `atan2` on the job's backend (RQ-628): `arctan_gpu_is_cpu` prints the GPU's accuracy against f64
@@ -403,6 +414,8 @@ default-filter = """
     | binary_id(=engine::builtin_trig_gpu)
     | binary_id(=engine::branch_read_gpu)
     | binary_id(=engine::first_slice_gpu)
+    | binary_id(=engine::flat_grid)
+    | binary_id(=engine::flat_grid_gpu)
     | binary_id(=engine::baked_cap_gpu)
     | binary_id(=engine::region_d_variant_gpu)
     | binary_id(=validation::cross_backend_gpu)

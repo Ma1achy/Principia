@@ -175,10 +175,10 @@ impl<R: ChazyReal> ChazyCfg<R> {
     pub fn defaults() -> Self {
         ChazyCfg {
             gate: Gate::Hierarchy,
-            h_far: R::at_width(CHAZY_H_FAR as f32, CHAZY_H_FAR),
-            eps: R::at_width(CHAZY_EPSILON as f32, CHAZY_EPSILON),
-            os_ratio: R::at_width(CHAZY_OS_RATIO as f32, CHAZY_OS_RATIO),
-            delta: R::at_width(CHAZY_DELTA as f32, CHAZY_DELTA),
+            h_far: R::at_width(const { CHAZY_H_FAR as f32 }, CHAZY_H_FAR),
+            eps: R::at_width(const { CHAZY_EPSILON as f32 }, CHAZY_EPSILON),
+            os_ratio: R::at_width(const { CHAZY_OS_RATIO as f32 }, CHAZY_OS_RATIO),
+            delta: R::at_width(const { CHAZY_DELTA as f32 }, CHAZY_DELTA),
             settling: false,
             tau: R::default(),
             mardling_aarseth: true,

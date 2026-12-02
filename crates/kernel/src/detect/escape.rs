@@ -96,13 +96,13 @@ impl<R: Real + Float + Count + Width + IeeeBits + LinkReal> EscapeReal for R {}
 /// `tau` at the width `R` ([`TAU_PROVISIONAL`]).
 #[inline]
 pub fn tau<R: Width>() -> R {
-    R::at_width(TAU_PROVISIONAL as f32, TAU_PROVISIONAL)
+    R::at_width(const { TAU_PROVISIONAL as f32 }, TAU_PROVISIONAL)
 }
 
 /// The window `|Δn̂|` is taken over, 0.4 time units, at the width `R` (the register's `escape_window`; provisional).
 #[inline]
 pub fn window<R: Width>() -> R {
-    R::at_width(ESCAPE_WINDOW as f32, ESCAPE_WINDOW)
+    R::at_width(const { ESCAPE_WINDOW as f32 }, ESCAPE_WINDOW)
 }
 
 /// The window marks at or before the sampling point `index` of a grid of `quantum`: the largest `k` with

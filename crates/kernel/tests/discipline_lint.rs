@@ -26,6 +26,13 @@
 //!   literal that is not the `f64` one rounded), `epsilon`/`EPSILON`, `min_positive_value`/`MIN_POSITIVE`, or an
 //!   `at_width(single, double)` whose two values differ. `TINY` is the rule's one enumerated exception.
 //! - `discipline_lint_scan`: the scanner's own cases, the host-only items skipped among them.
+//! - `discipline_lint_integrator_reads_records`: the integrator entry (`stage/survey.rs`) and everything it can call
+//!   name nothing of the chart, the decode or the links but [`RECORD_ONLY`]'s types and record readers: no chart map,
+//!   no link and no decode call (lowering Part 3, "The record and table contract"). A Rust call reaches another module
+//!   only through a path, so every `use` and every qualified path in those files is read, `super::` and `self::`
+//!   resolved, and the scope is the closure of the modules those paths and their `mod` items reach, from the entry and
+//!   the march layers; a [`RECORD_ONLY`] item is a leaf, its module not followed. A glob into the decode side is a
+//!   finding.
 //!
 //! **What a source scan cannot decide**, left to the physics reviewer's audit of every branch condition: a
 //! `Real`-dependent constant reaching a branch through a `let`, a field or a function (only one written in the
@@ -38,7 +45,7 @@
 //! **Known violations** are in [`ALLOWED`], each by file, rule and exact count with its reason: a count that grows or
 //! shrinks fails, so the list only ever shrinks with the code.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -53,6 +60,33 @@ const LAYERS: [&str; 5] = ["physics", "driver", "occupant", "regularisation", "d
 /// The stage code the SPIR-V build compiles, held to every rule but the index and cast rules (the module's note): a
 /// directory (ending `/`) or a file under `crates/kernel/src`.
 const STAGE: [&str; 5] = ["decode/", "stage/", "canon.rs", "word/", "shape.rs"];
+
+/// The integrator entry's module, below `src/`: the survey's.
+const INTEGRATOR_ENTRY: &str = "stage/survey.rs";
+
+/// The chart's, the decode's and the links' modules, as paths from the crate root.
+const DECODE_SIDE: [&str; 6] = [
+    "crate::chart",
+    "crate::decode",
+    "crate::stage::decode",
+    "crate::stage::fragment",
+    "crate::stage::encode",
+    "crate::generated::links",
+];
+
+/// The decode side's items the integrator may name: the record's types, its word readers, the float trait the
+/// crossing detector bounds on, and the two numeric items `real.rs`'s float traits take from chart modules (the warp's
+/// float bound, a supertrait of `IeeeBits`, and `sinc`). None evaluates a chart. Followed into, `chart/invariant.rs`
+/// would pull in the whole chart and decode tree, which the march never calls.
+const RECORD_ONLY: [&str; 7] = [
+    "crate::decode::Ic",
+    "crate::decode::Degenerate",
+    "crate::stage::decode::ic_words",
+    "crate::stage::decode::read_ic_at",
+    "crate::generated::links::LinkReal",
+    "crate::chart::invariant::WarpReal",
+    "crate::chart::shape_sphere::sinc_f32",
+];
 
 /// The integer types a cast may target.
 const INTS: [&str; 12] = [
@@ -129,21 +163,6 @@ enum Cast {
 const CASTS: &[(&str, &str, &str, Cast)] = &[
     // `Count::whole`, the float count to a whole u32: NaN to 0, then clamped into `[0, U32_TOP]` by two selects.
     ("driver/advance.rs", "whole", "x as u32", Cast::Clamped),
-    // The readout's pole code and step count, u32 to the stored u16s.
-    ("driver/shape.rs", "store", "self . code as u16", Cast::Int),
-    (
-        "driver/shape.rs",
-        "store",
-        "self . closure . step as u16",
-        Cast::Int,
-    ),
-    // The `_reserved` code, a u32 constant, to its u16 field.
-    (
-        "driver/failure.rs",
-        "decode_failed",
-        "NO_REFERENCE as u16",
-        Cast::Int,
-    ),
     // The force evaluations, u32 counts widened to u64.
     (
         "occupant/mod.rs",
@@ -1201,4 +1220,265 @@ negative_control!(
     "a scan that reads host-only items as the SPIR-V build's",
     expected = "scan of",
     check_scan(false)
+);
+
+/// The module path of the file `rel` below `src/`, from the crate root: `crate::a::b` for `a/b.rs` or `a/b/mod.rs`.
+fn module_path(rel: &str) -> Vec<String> {
+    let trimmed = rel.trim_end_matches(".rs");
+    let mut parts: Vec<String> = std::iter::once("crate".to_owned())
+        .chain(trimmed.split('/').map(str::to_owned))
+        .collect();
+    if parts.last().is_some_and(|p| p == "mod" || p == "lib") {
+        parts.pop();
+    }
+    parts
+}
+
+/// The paths a file names: every `use` (its tree expanded, a glob as `…::*`) and every path of two or more segments
+/// in an expression or a type, each from the crate root where it starts at `crate`, `super` or `self`.
+struct Paths {
+    module: Vec<String>,
+    found: Vec<(usize, String)>,
+}
+
+impl Paths {
+    /// `segments` from the crate root, where they start at `crate`, `super` or `self`; `None` otherwise (a path
+    /// through a `use`d name, which its `use` already gave).
+    fn resolve(&self, segments: &[String]) -> Option<String> {
+        let mut base: Vec<String> = match segments.first().map(String::as_str) {
+            Some("crate") => Vec::new(),
+            Some("super") | Some("self") => self.module.clone(),
+            _ => return None,
+        };
+        let mut rest = segments;
+        if rest.first().is_some_and(|s| s == "crate") {
+            base = vec!["crate".to_owned()];
+            rest = &rest[1..];
+        }
+        while let Some(head) = rest.first() {
+            match head.as_str() {
+                "super" => {
+                    base.pop();
+                }
+                "self" => {}
+                _ => break,
+            }
+            rest = &rest[1..];
+        }
+        base.extend(rest.iter().cloned());
+        Some(base.join("::"))
+    }
+
+    fn tree(&mut self, prefix: &mut Vec<String>, tree: &syn::UseTree, line: usize) {
+        match tree {
+            syn::UseTree::Path(p) => {
+                prefix.push(p.ident.to_string());
+                self.tree(prefix, &p.tree, line);
+                prefix.pop();
+            }
+            syn::UseTree::Name(n) => self.used(prefix, n.ident.to_string(), line),
+            syn::UseTree::Rename(r) => self.used(prefix, r.ident.to_string(), line),
+            syn::UseTree::Glob(_) => self.used(prefix, "*".to_owned(), line),
+            syn::UseTree::Group(g) => {
+                for t in &g.items {
+                    self.tree(prefix, t, line);
+                }
+            }
+        }
+    }
+
+    fn used(&mut self, prefix: &[String], last: String, line: usize) {
+        let mut segments = prefix.to_vec();
+        if last != "self" {
+            segments.push(last);
+        }
+        if let Some(p) = self.resolve(&segments) {
+            self.found.push((line, p));
+        }
+    }
+}
+
+impl<'a> Visit<'a> for Paths {
+    fn visit_item_use(&mut self, u: &'a syn::ItemUse) {
+        self.tree(&mut Vec::new(), &u.tree, line(u));
+    }
+
+    fn visit_path(&mut self, p: &'a syn::Path) {
+        if p.segments.len() >= 2 {
+            let segments: Vec<String> = p.segments.iter().map(|s| s.ident.to_string()).collect();
+            if let Some(resolved) = self.resolve(&segments) {
+                self.found.push((line(p), resolved));
+            }
+        }
+        visit::visit_path(self, p);
+    }
+}
+
+/// The files of the module at `path` (`crate::a::b`) or of its nearest enclosing module in `files`: `a/b.rs` or
+/// `a/b/mod.rs`, else `a.rs` or `a/mod.rs`, else the crate root's.
+fn module_files(path: &str, files: &[(String, String)]) -> Option<String> {
+    let mut parts: Vec<&str> = path.split("::").skip(1).collect();
+    while !parts.is_empty() {
+        let dir = parts.join("/");
+        for rel in [format!("{dir}.rs"), format!("{dir}/mod.rs")] {
+            if files.iter().any(|(f, _)| *f == rel) {
+                return Some(rel);
+            }
+        }
+        parts.pop();
+    }
+    None
+}
+
+/// Every path a file names ([`Paths`]), from the crate root, with its line.
+fn named_paths(rel: &str, src: &str) -> Vec<(usize, String)> {
+    let file =
+        syn::parse_file(src).unwrap_or_else(|e| panic!("{rel}: syn could not parse it: {e}"));
+    let mut walk = Paths {
+        module: module_path(rel),
+        found: Vec::new(),
+    };
+    walk.visit_file(&file);
+    walk.found
+}
+
+/// The files the integrator entry can reach, each with the file that reached it (`None` for the entry and the march
+/// layers): from those, every module a path names and every module a reached file declares, transitively; a
+/// [`RECORD_ONLY`] item's module not followed, nor a host-only one.
+fn integrator_scope(files: &[(String, String)]) -> BTreeMap<String, Option<String>> {
+    let host = host_modules(files);
+    let mut scope: BTreeMap<String, Option<String>> = files
+        .iter()
+        .map(|(rel, _)| rel.clone())
+        .filter(|rel| rel == INTEGRATOR_ENTRY || in_layers(rel))
+        .filter(|rel| !host.contains(rel))
+        .map(|rel| (rel, None))
+        .collect();
+    let mut todo: Vec<String> = scope.keys().cloned().collect();
+    while let Some(rel) = todo.pop() {
+        let Some((_, src)) = files.iter().find(|(f, _)| *f == rel) else {
+            continue;
+        };
+        let mut next: Vec<String> = named_paths(&rel, src)
+            .into_iter()
+            .filter(|(_, p)| !RECORD_ONLY.contains(&p.as_str()))
+            .filter_map(|(_, p)| module_files(&p, files))
+            .collect();
+        if let Ok(file) = syn::parse_file(src) {
+            let dir = module_dir(&rel);
+            for item in &file.items {
+                if let syn::Item::Mod(m) = item {
+                    if m.content.is_none() && !host_only(&m.attrs) {
+                        next.push(format!("{dir}{}.rs", m.ident));
+                        next.push(format!("{dir}{}/mod.rs", m.ident));
+                    }
+                }
+            }
+        }
+        for f in next {
+            let known = files.iter().any(|(r, _)| *r == f);
+            if known && !host.contains(&f) && !scope.contains_key(&f) {
+                scope.insert(f.clone(), Some(rel.clone()));
+                todo.push(f);
+            }
+        }
+    }
+    scope
+}
+
+/// How `rel` was reached from the entry or a march layer: `a → b → rel`.
+fn reached_by(scope: &BTreeMap<String, Option<String>>, rel: &str) -> String {
+    let mut chain = vec![rel.to_owned()];
+    let mut at = rel.to_owned();
+    while let Some(Some(parent)) = scope.get(&at) {
+        if chain.contains(parent) {
+            break;
+        }
+        chain.push(parent.clone());
+        at = parent.clone();
+    }
+    chain.reverse();
+    chain.join(" → ")
+}
+
+/// Every path into the decode side ([`DECODE_SIDE`]) the integrator's scope in `files` names, but [`RECORD_ONLY`]'s:
+/// `file:line: path (reached by a → b → file)`.
+fn decode_paths(files: &[(String, String)]) -> Vec<String> {
+    let scope = integrator_scope(files);
+    let mut out = Vec::new();
+    for rel in scope.keys() {
+        let Some((_, src)) = files.iter().find(|(f, _)| f == rel) else {
+            continue;
+        };
+        for (at, p) in named_paths(rel, src) {
+            let decode_side = DECODE_SIDE
+                .iter()
+                .any(|d| p == *d || p.starts_with(&format!("{d}::")));
+            if decode_side && !RECORD_ONLY.contains(&p.as_str()) {
+                out.push(format!(
+                    "{rel}:{at}: {p} (reached by {})",
+                    reached_by(&scope, rel)
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// Panics where the integrator's scope in `files` names the decode side ([`decode_paths`]), or where the entry is not
+/// in it.
+fn check_records(files: &[(String, String)]) {
+    assert!(
+        files.iter().any(|(rel, _)| rel == INTEGRATOR_ENTRY),
+        "discipline: the integrator entry {INTEGRATOR_ENTRY} is not in the tree"
+    );
+    let found = decode_paths(files);
+    assert!(
+        found.is_empty(),
+        "discipline: the integrator names the chart, the decode or the links:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn discipline_lint_integrator_reads_records() {
+    check_records(&sources());
+    // The scan's own cases: a use, a group, a glob, `super::` from a stage file, and a qualified call, each found;
+    // the record's types and readers not.
+    let case = |rel: &str, src: &str| decode_paths(&[(rel.to_owned(), src.to_owned())]);
+    assert_eq!(
+        case(
+            "stage/survey.rs",
+            "use super::decode::{read_ic_at, sample_with};"
+        ),
+        ["stage/survey.rs:1: crate::stage::decode::sample_with (reached by stage/survey.rs)"]
+    );
+    assert_eq!(
+        case("driver/x.rs", "use crate::chart::*;"),
+        ["driver/x.rs:1: crate::chart::* (reached by driver/x.rs)"]
+    );
+    assert_eq!(
+        case("driver/x.rs", "fn f() { crate::decode::decode(z); }"),
+        ["driver/x.rs:1: crate::decode::decode (reached by driver/x.rs)"]
+    );
+    assert!(case("driver/x.rs", "use crate::decode::{Degenerate, Ic};").is_empty());
+    assert!(case("chart/x.rs", "use crate::decode::decode;").is_empty());
+}
+
+negative_control!(
+    discipline_lint_integrator_reads_records,
+    "an integrator entry that calls the decode",
+    expected = "the integrator names the chart, the decode or the links",
+    {
+        let mut files = sources();
+        let entry = files
+            .iter_mut()
+            .find(|(rel, _)| rel == INTEGRATOR_ENTRY)
+            .unwrap_or_else(|| panic!("no {INTEGRATOR_ENTRY}"));
+        entry.1.push_str(
+            "\npub fn decoding_lane(u: f32, v: f32) -> Ic<f32> {\n    \
+             crate::stage::decode::sample_with::<Latent<f32>, Defaults, f32>(&LATENT, u, v, None).ic\n}\n",
+        );
+        check_records(&files);
+    }
 );

@@ -680,8 +680,9 @@ const SAVED: [&str; 3] = [
 const COUNT_CAST: [&str; 1] = ["u32_range_end"];
 
 /// The forward table's chunk (TASK-M2-89; R-926 item 6): the samples one thread fills at a time when the CPU builds a
-/// quad's table, which changes no bit the table holds, so it is not hashed.
-const SCHEDULING: [&str; 1] = ["forward_table_chunk"];
+/// quad's table, which changes no bit the table holds, so it is not hashed; and the survey's quad side, which lane marches
+/// a sample, which changes no bit either.
+const SCHEDULING: [&str; 2] = ["forward_table_chunk", "survey_quad_side"];
 
 /// The blend chart's (TASK-M2-90): the mass hold's step bound and the fold indicator's area floor, which decide a mid
 /// frame's state and flag, never what a stored bit means, so they are not hashed.

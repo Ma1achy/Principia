@@ -154,14 +154,15 @@ fn build_kernel() -> Result<(), String> {
     crate::build_kernel::run_in_ci(&crate::workspace_manifest())
 }
 
-/// build-kernel's listing-only form: the four files it writes, built by none.
+/// build-kernel's listing-only form: the five files it writes, built by none.
 fn build_kernel_list() -> Result<(), String> {
     println!(
-        "build-kernel: would write {} and {}, {} and {}",
+        "build-kernel: would write {} and {}, {}, {} and {}",
         crate::build_kernel::SPV,
         crate::build_kernel::WGSL,
         crate::build_kernel::READ_WGSL,
-        crate::build_kernel::PARITY_WGSL
+        crate::build_kernel::PARITY_WGSL,
+        crate::build_kernel::SURVEY_WGSL
     );
     Ok(())
 }

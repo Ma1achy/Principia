@@ -32,7 +32,7 @@ use super::wrapper::WrapperReal;
 use crate::detect::label::{Fired, Label};
 use crate::occupant::{Geom, State};
 use crate::payload::{
-    pack_dE_reg, pack_packed_b, set_I_max, set_coll_floor, set_d_min_unset, set_dmin_pair,
+    half, pack_dE_reg, pack_packed_b, set_I_max, set_coll_floor, set_d_min_unset, set_dmin_pair,
     set_t_dmin_step, PayloadReal, SimStateBaseOf, SimStateFTLEOf, SD_DMIN_PAIR_SENTINEL,
     STATE_DECODE_FAILED, STATE_SIM_FAILED,
 };
@@ -155,17 +155,20 @@ impl Detector {
 /// `inner`, and two things the wrapper needs whatever the cadence is. The failure a regularised march reports
 /// ([`Cadence::non_finite`]), so its cause reaches the label under a cadence that keeps none; and the last finite state
 /// the cadence left, so a failed sample stores a state the march reached, never the one that failed it.
-pub struct Recorder<'a, R, C> {
-    inner: &'a mut C,
+///
+/// It owns `inner` (a caller's `&mut` cadence comes wrapped in [`super::advance::Lent`]): don't make the field a
+/// reference, naga refuses a struct with a pointer member, and this one is on the GPU march's path.
+pub struct Recorder<R, C> {
+    inner: C,
     reported: Detector,
     read: bool,
     last: State<R>,
 }
 
-impl<'a, R: WrapperReal, C: Cadence<R>> Recorder<'a, R, C> {
+impl<R: WrapperReal, C: Cadence<R>> Recorder<R, C> {
     /// The record of a march from `start`, around `inner`.
     #[inline]
-    pub fn new(inner: &'a mut C, start: &State<R>) -> Self {
+    pub fn new(inner: C, start: &State<R>) -> Self {
         // A failure the cadence holds before the march (its IC's `E₀` not finite) is one it read itself.
         let read = inner.failure().fired;
         Recorder {
@@ -210,9 +213,15 @@ impl<'a, R: WrapperReal, C: Cadence<R>> Recorder<'a, R, C> {
     pub fn last(&self) -> &State<R> {
         &self.last
     }
+
+    /// The cadence it was built around, handed back at the end of the march.
+    #[inline]
+    pub fn into_inner(self) -> C {
+        self.inner
+    }
 }
 
-impl<R: WrapperReal, C: Cadence<R>> Cadence<R> for Recorder<'_, R, C> {
+impl<R: WrapperReal, C: Cadence<R>> Cadence<R> for Recorder<R, C> {
     #[inline]
     fn after_step(&mut self, state: &mut State<R>, geom: &mut Geom<R>) {
         self.inner.after_step(state, geom);
@@ -290,14 +299,12 @@ fn finite_or<R: IeeeBits>(x: R, sentinel: R) -> R {
     }
 }
 
-/// `x` where it is not NaN, else `sentinel`: for a register whose `+∞` is its own unset value.
+/// `x` where it is not NaN, else `+∞`: for a register whose `+∞` is its own unset value. Selected on the bits with a
+/// runtime condition: don't pass a `+∞` sentinel in as a value, the compiler folds it to an f32 `+∞` constant, which
+/// naga refuses.
 #[inline]
-fn number_or<R: IeeeBits>(x: R, sentinel: R) -> R {
-    if x.nan_bits() {
-        sentinel
-    } else {
-        x
-    }
+fn number_or_pos_inf<R: IeeeBits>(x: R) -> R {
+    x.or_pos_inf(x.nan_bits())
 }
 
 /// `(r, p)` where all twelve components are finite, else every one 0.0: a state is kept whole or not at all.
@@ -361,7 +368,7 @@ pub fn sim_failed<R: WrapperReal>(s: SimStateBaseOf<R>, detail: u32) -> SimState
         C_ty: finite_or(s.C_ty, zero),
         E_0: finite_or(s.E_0, zero),
         Lz_0: finite_or(s.Lz_0, zero),
-        closure_min: number_or(s.closure_min, zero.or_pos_inf(true)),
+        closure_min: number_or_pos_inf(s.closure_min),
         _nhat_lag_0: finite_or(s._nhat_lag_0, zero),
         _nhat_lag_1: finite_or(s._nhat_lag_1, zero),
         _nhat_lag_2: finite_or(s._nhat_lag_2, zero),
@@ -379,7 +386,7 @@ pub fn decode_failed<R: WrapperReal>(detail: u32) -> SimStateBaseOf<R> {
         S: s_failed::<R>(),
         closure_min: R::default().or_pos_inf(true),
         closure_step: 0,
-        _reserved: NO_REFERENCE as u16,
+        _reserved: half(NO_REFERENCE),
         ..SimStateBaseOf::default()
     };
     failed_words(blank, STATE_DECODE_FAILED, detail)

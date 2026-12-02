@@ -351,7 +351,10 @@ pub struct DistanceFloor<R> {
 pub fn distance_floor_test<R: EscapeReal>(m: &[R; 3], r: &[[R; 2]; 3], p: &[[R; 2]; 3]) -> Verdict {
     let rel = relative(m, r, p);
     let b = escape::escaper_of(&rel).body;
-    let f = R::at_width(ESCAPE_DISTANCE_FLOOR as f32, ESCAPE_DISTANCE_FLOOR);
+    let f = R::at_width(
+        const { ESCAPE_DISTANCE_FLOOR as f32 },
+        ESCAPE_DISTANCE_FLOOR,
+    );
     let limit = f * f;
     let d2 = pair_d2(r);
     let (far, pair) = if b == 1 {
@@ -585,7 +588,7 @@ pub fn fewbody_test<R: EscapeReal>(
     } else {
         (out_kup(&ph, 2, 0, 1), tidal_ratio(&ph, 0, 1, 2))
     };
-    let delta = R::at_width(CHAZY_DELTA as f32, CHAZY_DELTA);
+    let delta = R::at_width(const { CHAZY_DELTA as f32 }, CHAZY_DELTA);
     if outer.k >= outer.u && outer.v_r > zero && tidal < delta {
         fired(code_of(k), false)
     } else {

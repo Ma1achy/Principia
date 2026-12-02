@@ -18,8 +18,9 @@ use validation::spawn::Spawn;
 use xtask::build_kernel::{
     backend_built, build_backend, check_channel, check_locked, check_source, ensure_backend,
     exact_requirement, locked_version, pinned_channel, prepare_backend, run, run_cached_with,
-    spirv_fingerprints, to_parity_wgsl, to_read_wgsl, to_wgsl, BACKEND_LOCK, BACKEND_TOML,
-    BACKEND_VERSION, PARITY_ENTRIES, PARITY_WGSL, READ_ENTRIES, READ_WGSL, SPV, TARGET, WGSL,
+    spirv_fingerprints, to_parity_wgsl, to_read_wgsl, to_survey_wgsl, to_wgsl, BACKEND_LOCK,
+    BACKEND_TOML, BACKEND_VERSION, PARITY_ENTRIES, PARITY_WGSL, READ_ENTRIES, READ_WGSL, SPV,
+    SURVEY_ENTRIES, SURVEY_WGSL, TARGET, WGSL,
 };
 use xtask::fragment_wgsl::{DECODE_FILE, ENCODE_FILE, SHAPE_FILE};
 use xtask::kernel_cache::{self, FINGERPRINT, OUTPUTS};
@@ -403,6 +404,45 @@ negative_control!(
     {
         let spv = fs::read(root().join(SPV)).expect("target/spirv/kernel.spv");
         check_parity_parted(&to_parity_wgsl(&spv).unwrap(), &to_wgsl(&spv).unwrap())
+    }
+);
+
+/// The survey's entries, 3 of them (`survey`, `survey_word`, `resolve`), are in `survey` alone: the production module
+/// holds none.
+fn check_survey_parted(production: &str, survey: &str) {
+    let entry = format!("fn {SURVEY_ENTRIES}");
+    assert_eq!(
+        production.matches(&entry).count(),
+        0,
+        "the production module holds a survey entry"
+    );
+    assert_eq!(survey.matches(&entry).count(), 3);
+    assert_eq!(
+        survey.matches("@compute").count(),
+        3,
+        "the survey module holds another entry"
+    );
+}
+
+#[test]
+fn build_kernel_parts_the_survey_from_the_other_modules() {
+    let spv = fs::read(root().join(SPV))
+        .expect("target/spirv/kernel.spv: run `cargo xtask build-kernel` first");
+    let survey = to_survey_wgsl(&spv).unwrap();
+    check_survey_parted(&to_wgsl(&spv).unwrap(), &survey);
+    check_survey_parted(&to_read_wgsl(&spv).unwrap(), &survey);
+    check_survey_parted(&to_parity_wgsl(&spv).unwrap(), &survey);
+    let on_disk = fs::read_to_string(root().join(SURVEY_WGSL)).expect("the survey module");
+    assert!(on_disk == survey, "{SURVEY_WGSL} is not the translation");
+}
+
+negative_control!(
+    build_kernel_parts_the_survey_from_the_other_modules,
+    "the two modules taken the wrong way round",
+    expected = "the production module holds a survey entry",
+    {
+        let spv = fs::read(root().join(SPV)).expect("target/spirv/kernel.spv");
+        check_survey_parted(&to_survey_wgsl(&spv).unwrap(), &to_wgsl(&spv).unwrap())
     }
 );
 

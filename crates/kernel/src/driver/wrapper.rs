@@ -103,7 +103,7 @@
 
 use spirv_std::num_traits::Float;
 
-use super::advance::{Advance, AdvanceParams, AdvanceReal, Cadence, Reached};
+use super::advance::{Advance, AdvanceParams, AdvanceReal, Cadence, Lent, Reached};
 use super::cadence::{WordCadence, WrapperCadence};
 use super::carried::Carried;
 use super::failure::{self, Recorder};
@@ -207,16 +207,11 @@ pub fn integrate_detecting_to<A: Advance, R: WrapperReal>(
     k_stop: u32,
     stop_on_escape: bool,
 ) -> SimStateBaseOf<R> {
-    let mut cadence =
+    let cadence =
         WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, radius).stopping_on_escape(stop_on_escape);
     let mut carried = Carried::unregistered();
-    let out = integrate_carrying_for::<A, R, WrapperCadence<R>>(
-        ic,
-        uniforms,
-        &mut cadence,
-        &mut carried,
-        k_stop,
-    );
+    let (out, cadence) =
+        integrate_owned_for::<A, R, WrapperCadence<R>>(ic, uniforms, cadence, &mut carried, k_stop);
     monitored(out, &cadence)
 }
 
@@ -343,10 +338,69 @@ where
     C: Cadence<R>,
     B: WordBuffer + ?Sized,
 {
-    let mut word_cadence = WordCadence::new(cadence, &ic.r, index, words);
-    let out = integrate_with::<A, R, _>(ic, uniforms, &mut word_cadence);
+    let word_cadence = WordCadence::new(Lent(cadence), &ic.r, index, Lent(words));
+    let mut carried = Carried::unregistered();
+    let steps = uniforms.horizon_steps;
+    let (out, word_cadence) =
+        integrate_owned_for::<A, R, _>(ic, uniforms, word_cadence, &mut carried, steps);
     let packed_a = word_cadence.mirror_last_symbol(out.packed_a);
+    let (Lent(cadence), _) = word_cadence.into_parts();
     cadence.finish(SimStateBaseOf { packed_a, ..out })
+}
+
+/// [`integrate_word`] stopped at the sample's stop index `k_stop`, as [`integrate_detecting_to`] stops: at most `k_stop`
+/// macro-steps, never past the horizon, so `k_stop ≥ horizon_steps` is [`integrate_word`] bit for bit.
+#[inline]
+pub fn integrate_word_to<A, R, C, B>(
+    ic: &Ic<R>,
+    uniforms: &WrapperUniforms<R>,
+    cadence: &mut C,
+    index: usize,
+    words: &mut B,
+    k_stop: u32,
+) -> SimStateBaseOf<R>
+where
+    A: Advance,
+    R: WrapperReal + LinkReal + IeeeBits,
+    C: Cadence<R>,
+    B: WordBuffer + ?Sized,
+{
+    let (out, _, _) = integrate_word_owned_to::<A, R, _, _>(
+        ic,
+        uniforms,
+        Lent(cadence),
+        index,
+        Lent(words),
+        k_stop,
+    );
+    out
+}
+
+/// [`integrate_word_to`] with the cadence and the word buffer owned, both handed back: the GPU march's entry, which
+/// builds its cadence by value (no struct on its path may hold a pointer; [`Lent`]).
+#[inline]
+pub fn integrate_word_owned_to<A, R, C, B>(
+    ic: &Ic<R>,
+    uniforms: &WrapperUniforms<R>,
+    cadence: C,
+    index: usize,
+    words: B,
+    k_stop: u32,
+) -> (SimStateBaseOf<R>, C, B)
+where
+    A: Advance,
+    R: WrapperReal + LinkReal + IeeeBits,
+    C: Cadence<R>,
+    B: WordBuffer,
+{
+    let word_cadence = WordCadence::new(cadence, &ic.r, index, words);
+    let mut carried = Carried::unregistered();
+    let (out, word_cadence) =
+        integrate_owned_for::<A, R, _>(ic, uniforms, word_cadence, &mut carried, k_stop);
+    let packed_a = word_cadence.mirror_last_symbol(out.packed_a);
+    let (cadence, words) = word_cadence.into_parts();
+    let out = cadence.finish(SimStateBaseOf { packed_a, ..out });
+    (out, cadence, words)
 }
 
 /// The integration of `ic` under `uniforms` by the occupant `A`, `cadence` the per-substep callback it passes in
@@ -385,6 +439,19 @@ pub fn integrate_carrying_for<A: Advance, R: WrapperReal, C: Cadence<R>>(
     carried: &mut Carried<R>,
     steps: u32,
 ) -> SimStateBaseOf<R> {
+    integrate_owned_for::<A, R, _>(ic, uniforms, Lent(cadence), carried, steps).0
+}
+
+/// [`integrate_carrying_for`] with the cadence owned and handed back: the GPU march's entry, which builds its cadence
+/// by value (no struct on its path may hold a pointer; [`Lent`]).
+#[inline]
+pub fn integrate_owned_for<A: Advance, R: WrapperReal, C: Cadence<R>>(
+    ic: &Ic<R>,
+    uniforms: &WrapperUniforms<R>,
+    cadence: C,
+    carried: &mut Carried<R>,
+    steps: u32,
+) -> (SimStateBaseOf<R>, C) {
     *carried = Carried::unregistered();
     let end = if steps < uniforms.horizon_steps {
         steps
@@ -439,7 +506,15 @@ pub fn integrate_with_co<A: Advance, R: WrapperReal, C: Cadence<R>, M: CoMarch<R
 ) -> SimStateBaseOf<R> {
     let mut carried = Carried::unregistered();
     let end = uniforms.horizon_steps;
-    march::<A, R, C, M>(uniforms, cadence, co, Start::fresh(ic), end, &mut carried)
+    march::<A, R, _, M>(
+        uniforms,
+        Lent(cadence),
+        co,
+        Start::fresh(ic),
+        end,
+        &mut carried,
+    )
+    .0
 }
 
 /// The march resumed from `stored`, a `SimState` this wrapper wrote for the same `ic` under the same `uniforms`, for at
@@ -530,7 +605,7 @@ fn resume_march<A: Advance, R: WrapperReal, C: Cadence<R>>(
     } else {
         uniforms.horizon_steps
     };
-    march::<A, R, C, ()>(uniforms, cadence, &mut (), start, end, carried)
+    march::<A, R, _, ()>(uniforms, Lent(cadence), &mut (), start, end, carried).0
 }
 
 /// Where a march starts: the state, the completed macro-steps, `total_substeps` and `saturated` so far, the Welford
@@ -570,16 +645,17 @@ impl<R: WrapperReal> Start<R> {
 /// under `ADVANCE`; the module's note): `co` marched beside it, `carried` the trajectory's buffer, passed into every
 /// call, and `cadence` with the failure path's record kept around it ([`Recorder`]). The run is `bounded` where it
 /// reaches the horizon, `running` where `done`, an ended march or `end` stops it first, and `sim_failed` where its march
-/// went non-finite, written by [`failure::sim_failed`] on the last finite state the cadence left.
+/// went non-finite, written by [`failure::sim_failed`] on the last finite state the cadence left. The cadence is owned and
+/// handed back with the state ([`Lent`] for a borrowed one).
 #[inline]
 fn march<A: Advance, R: WrapperReal, C: Cadence<R>, M: CoMarch<R>>(
     uniforms: &WrapperUniforms<R>,
-    cadence: &mut C,
+    cadence: C,
     co: &mut M,
     start: Start<R>,
     end: u32,
     carried: &mut Carried<R>,
-) -> SimStateBaseOf<R> {
+) -> (SimStateBaseOf<R>, C) {
     let mut state = start.state;
     let mut geom = Geom::new(&state.m, &state.r);
     let mut cadence = Recorder::new(cadence, &start.state);
@@ -661,6 +737,7 @@ fn march<A: Advance, R: WrapperReal, C: Cadence<R>, M: CoMarch<R>>(
     } else {
         *cadence.last()
     };
+    let cadence = cadence.into_inner();
     let out = readout.store(SimStateBaseOf {
         r: stopped.r,
         p: stopped.p,
@@ -673,9 +750,10 @@ fn march<A: Advance, R: WrapperReal, C: Cadence<R>, M: CoMarch<R>>(
         budget_bits: latch_exhausted(0, last == Reached::Exhausted),
         ..SimStateBaseOf::default()
     });
-    if failure.fired {
+    let out = if failure.fired {
         failure::sim_failed(out, failure.detail)
     } else {
         out
-    }
+    };
+    (out, cadence)
 }

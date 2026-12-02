@@ -36,7 +36,7 @@ use super::advance::{Count, Width};
 use super::closure::Closure;
 use crate::generated::constants::{DELTA_DEP, R_POLE, THETA_REF_NONE, THETA_REF_STEPS};
 use crate::generated::links::LinkReal;
-use crate::payload::{sd_departed, set_departed, PayloadReal, SimStateBaseOf};
+use crate::payload::{half, sd_departed, set_departed, PayloadReal, SimStateBaseOf};
 use crate::real::IeeeBits;
 use crate::shape::{config_in_disc, longitude, theta_step_held, Theta};
 use crate::Real;
@@ -55,13 +55,13 @@ pub const NO_REFERENCE: u32 = THETA_REF_NONE;
 /// `r_pole`, the register's, at the width `R`.
 #[inline]
 pub fn r_pole<R: Width>() -> R {
-    R::at_width(R_POLE as f32, R_POLE)
+    R::at_width(const { R_POLE as f32 }, R_POLE)
 }
 
 /// `δ_dep`, the register's, at the width `R`.
 #[inline]
 pub fn delta_dep<R: Width>() -> R {
-    R::at_width(DELTA_DEP as f32, DELTA_DEP)
+    R::at_width(const { DELTA_DEP as f32 }, DELTA_DEP)
 }
 
 /// `2π`.
@@ -220,14 +220,14 @@ impl<R: ReadoutReal> Readout<R> {
 
     /// `out` with what the readout stores written in: `theta`, `_reserved`, `closure_min`, `closure_step` and the
     /// departed bit, `packed_a`'s other bits kept. The code and the step are at most 0xFFFF (`THETA_REF_NONE`,
-    /// `horizon_steps_max`), so each fits its u16.
+    /// `horizon_steps_max`), so each fits its 16 bits.
     #[inline]
     pub fn store(&self, out: SimStateBaseOf<R>) -> SimStateBaseOf<R> {
         SimStateBaseOf {
             theta: self.theta,
-            _reserved: self.code as u16,
+            _reserved: half(self.code),
             closure_min: self.closure.stored_min(),
-            closure_step: self.closure.step as u16,
+            closure_step: half(self.closure.step),
             packed_a: set_departed(out.packed_a, self.closure.departed),
             ..out
         }

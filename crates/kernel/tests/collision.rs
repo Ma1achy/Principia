@@ -26,7 +26,7 @@ use kernel::decode::degenerate::ALL;
 use kernel::decode::{decode, Degenerate, Ic};
 use kernel::detect::collision::{classify, CollisionRadius, DminLatch, Separations, Verdict};
 use kernel::detect::t0::{t0, T0};
-use kernel::driver::advance::Cadence;
+use kernel::driver::advance::{Cadence, Lent};
 use kernel::driver::cadence::{WordCadence, WrapperCadence};
 use kernel::driver::nsub_table::{thresholds, NsubConfig};
 use kernel::driver::substep::d2_quantised;
@@ -652,7 +652,7 @@ fn check_shared(bucket: fn(&WrapperCadence<f64>, &[[f64; 2]; 3]) -> f32) {
     );
     let want = bucket(&cadence, &elsewhere);
     let mut words = [FreeGroupWord::default()];
-    let word = WordCadence::new(&mut cadence, &s.r, 0, &mut words[..]);
+    let word = WordCadence::new(Lent(&mut cadence), &s.r, 0, Lent(&mut words[..]));
     assert_eq!(
         word.bucket_d2(&elsewhere).to_bits(),
         want.to_bits(),

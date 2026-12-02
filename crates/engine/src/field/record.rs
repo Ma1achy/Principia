@@ -35,7 +35,7 @@ use kernel::decode::{Degenerate, Ic};
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::label::Fired;
 use kernel::detect::t0::t0;
-use kernel::driver::advance::Cadence;
+use kernel::driver::advance::{Cadence, Lent};
 use kernel::driver::cadence::{WordCadence, WrapperCadence};
 use kernel::driver::failure::{decode_failed, failed_shadow};
 use kernel::driver::shape::Readout;
@@ -249,7 +249,7 @@ pub fn sample(
         p: ic.p,
     };
     let (out, last_symbol) = if word {
-        let mut word_cadence = WordCadence::new(&mut cadence, &ic.r, 0, &mut words[..]);
+        let mut word_cadence = WordCadence::new(Lent(&mut cadence), &ic.r, 0, Lent(&mut words[..]));
         let out = {
             let mut sampling = boundaries.around(&mut word_cadence);
             march::<Rk4, f32, _, _>(&state, k_target, params, &mut sampling, &mut ExplicitTest)
