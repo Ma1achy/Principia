@@ -265,6 +265,30 @@ fn occupant_ftle_baked_same_sample() {
     each!(Kdk, Yoshida4, Yoshida6, Rk4);
 }
 
+/// The records stopped at macro-step 3, short of the horizon: the shadow-on march labels them as the plain survey does.
+fn stopped_short(slots: &Slots) -> Slots {
+    let mut s = slots.clone();
+    for i in 0..s.len() {
+        s.records[(i + 1) * record_words() - 1] = 3;
+    }
+    s
+}
+
+#[test]
+fn occupant_ftle_baked_stopped_short() {
+    let (slots, key) = records();
+    let slots = stopped_short(&slots);
+    let (off, on, _) = marches::<Yoshida4>(&slots, &key);
+    check_same_sample(&off, &on, slots.len());
+    let running = (0..slots.len())
+        .filter(|&i| {
+            kernel::payload::sd_state(load_state(&on, i * state_words()).packed_a)
+                == kernel::payload::STATE_RUNNING
+        })
+        .count();
+    assert!(running > 0, "no sample stopped short is labelled running");
+}
+
 negative_control!(
     occupant_ftle_baked_same_sample,
     "the shadow-on march compared with another occupant's",

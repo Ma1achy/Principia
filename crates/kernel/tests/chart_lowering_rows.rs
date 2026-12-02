@@ -38,7 +38,6 @@ use kernel::stage::decode::{
     EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults, LatentDefaults,
     MassSimplexDefaults, ShapeSphereDefaults, UniformChart,
 };
-use kernel::stage::fragment::FragmentChart;
 use validation::decode_preset::{uniforms, DecodeChart};
 use validation::negative_control;
 
@@ -171,10 +170,35 @@ fn bits(o: &DecodeOut<f64>) -> Vec<u64> {
         .collect()
 }
 
+/// The latent row: `Φ(s, t) = z₀ + (2s − 1)·q₁ + (2t − 1)·q₂`, the base case, `q` read in the order `swap` says.
+fn check_latent(swap: bool) {
+    let c: Latent<f32> = chart(DecodeChart::Latent);
+    let (q1, q2) = if swap { (c.q2, c.q1) } else { (c.q1, c.q2) };
+    for (s, t) in [(0.1, 0.9), (0.5, 0.5), (0.8, 0.3)] {
+        let z = c.map::<f64>(s, t).z.z;
+        for k in 0..8 {
+            let want = f64::from(c.z0[k])
+                + (2.0 * s - 1.0) * f64::from(q1[k])
+                + (2.0 * t - 1.0) * f64::from(q2[k]);
+            assert!(
+                (z[k] - want).abs() <= 1e-12,
+                "the latent Φ is not the affine map at component {k}"
+            );
+        }
+    }
+}
+
 #[test]
 fn chart_lowering_rows_latent() {
-    assert!(<Latent<f32> as FragmentChart>::Z_IS_LATENT);
+    check_latent(false);
 }
+
+negative_control!(
+    chart_lowering_rows_latent,
+    "the directions read in the other order",
+    expected = "is not the affine map",
+    check_latent(true)
+);
 
 fn check_shape_sphere(image: SystemImage) {
     let c: ShapeSphere<f32> = chart(DecodeChart::ShapeSphere);

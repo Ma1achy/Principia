@@ -13,10 +13,10 @@
 //! **Not baked: the default occupant with the shadow.** Heggie's joint march is not built (`driver::producer`), so its
 //! shadow would be the failed one and `ftle` would read invalid; the pair has no entry.
 //!
-//! **The march stops at `min(k_stop, horizon)`** by shortening the loop values' horizon, which labels a sample stopped
-//! short `bounded` where the plain survey labels it `running`. The plan is unclear here: the shadow's march has no
-//! stop-index entry and the wrapper is another task's; chose the shortened horizon, because every flat-grid record
-//! carries `k_stop` at the horizon and the two coincide.
+//! **The march stops at `min(k_stop, horizon)`** by shortening the loop values' horizon, and a sample so stopped short
+//! is relabelled `running` from `bounded`, as the plain survey labels it. The plan is unclear here: the shadow's march
+//! has no stop-index entry and the wrapper is another task's; chose the shortened horizon and the relabel, because the
+//! two then write the sample the plain survey writes.
 //!
 //! No workgroup memory, no storage slice in a struct: the same shape as [`super::survey`].
 
@@ -35,7 +35,9 @@ use crate::occupant::kdk::Kdk;
 use crate::occupant::rk4::Rk4;
 use crate::occupant::yoshida4::Yoshida4;
 use crate::occupant::yoshida6::Yoshida6;
-use crate::payload::{SimStateBase, SimStateFTLE};
+use crate::payload::{
+    sd_state, set_state, SimStateBase, SimStateFTLE, STATE_BOUNDED, STATE_RUNNING,
+};
 
 /// The words of one shadow slot: `r_sh` (6), `p_sh` (6) and the sum `S` (1), padded to 16 so a slot is four
 /// 16-byte rows. A structural size of the layout below, not a register constant.
@@ -134,7 +136,12 @@ pub fn march_ftle<A: Advance>(
     if k_stop < loop_values.horizon_steps {
         loop_values.horizon_steps = k_stop;
     }
-    integrate_ftle::<A, f32>(ic, &loop_values, u.radius(), f.params(), u.stop_on_escape())
+    let mut out =
+        integrate_ftle::<A, f32>(ic, &loop_values, u.radius(), f.params(), u.stop_on_escape());
+    if k_stop < u.loop_values(thresholds).horizon_steps && sd_state(out.packed_a) == STATE_BOUNDED {
+        out.packed_a = set_state(out.packed_a, STATE_RUNNING);
+    }
+    out
 }
 
 /// The slot of the copy's sample `i`, and whether `i` is a sample of the copy.
