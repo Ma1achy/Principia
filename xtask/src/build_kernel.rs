@@ -3,10 +3,11 @@
 //! [`WGSL`], which `validation`'s `toolchain_trivial_kernel` dispatches through the harness. The native build is
 //! ordinary `rustc`.
 //!
-//! One rust-gpu build gives three WGSL files, parted through naga as `crate::fragment_wgsl` lifts its entries: [`WGSL`]
+//! One rust-gpu build gives four WGSL files, parted through naga as `crate::fragment_wgsl` lifts its entries: [`WGSL`]
 //! is the production module, [`READ_WGSL`] holds the `stage_branch_read_*` entries alone, and [`PARITY_WGSL`] the parity
-//! harness's `stage_parity_*` entries alone, neither of which any runtime path runs. A pipeline's cost follows its
-//! module's size, so they stay out of what a shipped build loads.
+//! harness's `stage_parity_*` entries alone, neither of which any runtime path runs. [`SURVEY_WGSL`] holds the survey's
+//! `stage_survey_*` entries, the march, alone: it is most of the kernel's code, and only the survey's pipelines need
+//! it. A pipeline's cost follows its module's size, so each stays out of the modules that don't run it.
 //!
 //! In `cargo xtask ci` it runs as a process of its own, through the cargo that runs xtask ([`run_in_ci`]), as the gate
 //! runner does.
@@ -53,6 +54,12 @@ pub const PARITY_WGSL: &str = "target/spirv/parity.wgsl";
 
 /// The entries [`PARITY_WGSL`] holds and [`WGSL`] doesn't: `kernel::stage::parity`'s, as naga names them.
 pub const PARITY_ENTRIES: &str = "stage_parity_";
+
+/// The WGSL of the survey's entries, the march, relative to the workspace root.
+pub const SURVEY_WGSL: &str = "target/spirv/survey.wgsl";
+
+/// The entries [`SURVEY_WGSL`] holds and [`WGSL`] doesn't: `kernel::stage::survey`'s, as naga names them.
+pub const SURVEY_ENTRIES: &str = "stage_survey_";
 
 /// rust-gpu's target: Vulkan 1.1 SPIR-V, the version naga's SPIR-V front end reads.
 pub const TARGET: &str = "spirv-unknown-vulkan1.1";
@@ -240,12 +247,19 @@ pub fn check_channel(pinned: &str, backend: &str) -> Result<(), String> {
     }
 }
 
-/// The production module of `spv`, a SPIR-V module: every entry but the read-back's and the parity harness's,
-/// translated to WGSL by naga and validated on the way.
+/// The production module of `spv`, a SPIR-V module: every entry but the read-back's, the parity harness's and the
+/// survey's, translated to WGSL by naga and validated on the way.
 pub fn to_wgsl(spv: &[u8]) -> Result<String, String> {
     part(spv, |e| {
-        !e.starts_with(READ_ENTRIES) && !e.starts_with(PARITY_ENTRIES)
+        !e.starts_with(READ_ENTRIES)
+            && !e.starts_with(PARITY_ENTRIES)
+            && !e.starts_with(SURVEY_ENTRIES)
     })
+}
+
+/// The survey's module of `spv`: its [`SURVEY_ENTRIES`] alone, translated as [`to_wgsl`] translates the rest.
+pub fn to_survey_wgsl(spv: &[u8]) -> Result<String, String> {
+    part(spv, |e| e.starts_with(SURVEY_ENTRIES))
 }
 
 /// The read-back's module of `spv`: its [`READ_ENTRIES`] alone, translated as [`to_wgsl`] translates the rest.
@@ -277,8 +291,8 @@ fn part(spv: &[u8], keep: impl Fn(&str) -> bool) -> Result<String, String> {
         .map_err(|e| format!("naga could not write WGSL: {e}"))
 }
 
-/// Builds `crates/kernel` of the workspace whose `Cargo.toml` is `manifest` to [`SPV`], [`WGSL`], [`READ_WGSL`] and
-/// [`PARITY_WGSL`] under its root, and checks the fragment snippets against their translation ([`run_with`] without `bless`).
+/// Builds `crates/kernel` of the workspace whose `Cargo.toml` is `manifest` to [`SPV`], [`WGSL`], [`READ_WGSL`],
+/// [`PARITY_WGSL`] and [`SURVEY_WGSL`] under its root, and checks the fragment snippets against their translation ([`run_with`] without `bless`).
 pub fn run(manifest: &Path) -> Result<(), String> {
     run_with(manifest, false)
 }
@@ -329,11 +343,13 @@ pub fn run_with(manifest: &Path, bless: bool) -> Result<(), String> {
     let wgsl = to_wgsl(&spv)?;
     let read = to_read_wgsl(&spv)?;
     let parity = to_parity_wgsl(&spv)?;
+    let survey = to_survey_wgsl(&spv)?;
     for (path, bytes) in [
         (SPV, spv.as_slice()),
         (WGSL, wgsl.as_bytes()),
         (READ_WGSL, read.as_bytes()),
         (PARITY_WGSL, parity.as_bytes()),
+        (SURVEY_WGSL, survey.as_bytes()),
     ] {
         let out = root.join(path);
         if let Some(dir) = out.parent() {

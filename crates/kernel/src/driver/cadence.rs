@@ -545,19 +545,22 @@ impl<R: WrapperReal, E: EscapeRule<R>> Cadence<R> for WrapperCadence<R, E> {
 /// appended to the word of the sample at the hook's index ([`CrossingDetector::accept_into`]). The cuts are read from
 /// the state `inner` leaves; `d` and the classifier read differences of positions, so the COM projection cannot change
 /// them beyond its rounding.
-pub struct WordCadence<'a, R, C, B: ?Sized> {
-    inner: &'a mut C,
+///
+/// It owns `inner` and `words` (a caller's `&mut` ones come wrapped in [`Lent`]): don't make either field a reference,
+/// naga refuses a struct with a pointer member, and this one is on the GPU march's path.
+pub struct WordCadence<R, C, B> {
+    inner: C,
     detector: CrossingDetector<R>,
     hook: CrossingHook,
-    words: &'a mut B,
+    words: B,
     /// The last crossing's `packed_a`: only `last_symbol` is read from it ([`Self::mirror_last_symbol`]).
     packed_a: u32,
 }
 
-impl<'a, R: LinkReal + IeeeBits, C, B: WordBuffer + ?Sized> WordCadence<'a, R, C, B> {
+impl<R: LinkReal + IeeeBits, C, B: WordBuffer> WordCadence<R, C, B> {
     /// The cadence of a march that starts at positions `start`, whose word is at `index` in `words` and empty.
     #[inline]
-    pub fn new(inner: &'a mut C, start: &[[R; 2]; 3], index: usize, words: &'a mut B) -> Self {
+    pub fn new(inner: C, start: &[[R; 2]; 3], index: usize, words: B) -> Self {
         Self {
             inner,
             detector: CrossingDetector::new(state_cuts(start)),
@@ -573,11 +576,15 @@ impl<'a, R: LinkReal + IeeeBits, C, B: WordBuffer + ?Sized> WordCadence<'a, R, C
     pub fn mirror_last_symbol(&self, packed_a: u32) -> u32 {
         set_last_symbol(packed_a, sd_last_symbol(self.packed_a))
     }
+
+    /// The cadence and the word buffer it was built around, handed back at the end of the march.
+    #[inline]
+    pub fn into_parts(self) -> (C, B) {
+        (self.inner, self.words)
+    }
 }
 
-impl<R: LinkReal + IeeeBits, C: Cadence<R>, B: WordBuffer + ?Sized> Cadence<R>
-    for WordCadence<'_, R, C, B>
-{
+impl<R: LinkReal + IeeeBits, C: Cadence<R>, B: WordBuffer> Cadence<R> for WordCadence<R, C, B> {
     #[inline]
     /// `inner`'s work, then the substep's crossings, unless `inner` has recorded a failure: a state that failed is
     /// no crossing (`super::failure`).
@@ -587,7 +594,7 @@ impl<R: LinkReal + IeeeBits, C: Cadence<R>, B: WordBuffer + ?Sized> Cadence<R>
             self.packed_a = self.detector.accept_into(
                 state_cuts(&state.r),
                 &mut self.hook,
-                self.words,
+                &mut self.words,
                 self.packed_a,
             );
         }

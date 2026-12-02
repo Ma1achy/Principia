@@ -612,6 +612,7 @@ pub struct AzParams<R> {
 
 /// How an Aarseth–Zare copy's march stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
 pub enum End {
     /// Still marching: its last interval landed on its boundary.
     Marching,

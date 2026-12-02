@@ -25,7 +25,7 @@ use crate::generated::constants::DELTA_SYNC;
 /// The register's `Δ_sync` at the width `R`: 1/8, exact at both widths.
 #[inline]
 pub fn delta_sync<R: Width>() -> R {
-    R::at_width(DELTA_SYNC as f32, DELTA_SYNC)
+    R::at_width(const { DELTA_SYNC as f32 }, DELTA_SYNC)
 }
 
 /// The physical time of boundary `k`, `k·Δ_sync`: one product, so boundary `k` is the same time however it was reached.

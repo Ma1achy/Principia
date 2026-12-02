@@ -26,8 +26,8 @@ pub struct SimStateFTLEOf<R: PayloadReal> {
     pub budget_bits: u32,
     pub dE_reg: u32,
     pub closure_min: R,
-    pub closure_step: u16,
-    pub _reserved: u16,
+    pub closure_step: U16Field,
+    pub _reserved: U16Field,
     pub coll_floor_bits: u32,
     pub _nhat_lag_0: R,
     pub _nhat_lag_1: R,
@@ -60,8 +60,8 @@ pub struct SimStateBaseOf<R: PayloadReal> {
     pub budget_bits: u32,
     pub dE_reg: u32,
     pub closure_min: R,
-    pub closure_step: u16,
-    pub _reserved: u16,
+    pub closure_step: U16Field,
+    pub _reserved: U16Field,
     pub coll_floor_bits: u32,
     pub _nhat_lag_0: R,
     pub _nhat_lag_1: R,
@@ -114,8 +114,14 @@ pub trait PayloadReal: crate::Real + crate::real::IeeeBits {
 }
 
 impl PayloadReal for f32 {
+    #[cfg(not(target_arch = "spirv"))]
     type SimStateFTLETail = [u32; 0];
+    #[cfg(target_arch = "spirv")]
+    type SimStateFTLETail = u32;
+    #[cfg(not(target_arch = "spirv"))]
     type SimStateBaseTail = [u32; 0];
+    #[cfg(target_arch = "spirv")]
+    type SimStateBaseTail = u32;
     type ICDescriptorTail = [u32; 0];
 }
 
@@ -124,6 +130,18 @@ impl PayloadReal for f64 {
     type SimStateBaseTail = [u32; 0];
     type ICDescriptorTail = [u32; 0];
 }
+
+/// `SimStateFTLE`'s stored size at f32, in bytes: the layout the buffers hold, whatever the struct's size as a value
+/// on the GPU.
+pub const SIM_STATE_FTLE_SIZE: usize = 176;
+
+/// `SimStateBase`'s stored size at f32, in bytes: the layout the buffers hold, whatever the struct's size as a value
+/// on the GPU.
+pub const SIM_STATE_BASE_SIZE: usize = 128;
+
+/// `ICDescriptor`'s stored size at f32, in bytes: the layout the buffers hold, whatever the struct's size as a value
+/// on the GPU.
+pub const IC_DESCRIPTOR_SIZE: usize = 64;
 
 /// A precision row of the payload (dd_simstate_payload §1): the float type, its size and alignment in bytes, whether
 /// the kernel is instantiated at it (R-265), and each struct generic over it as `(name, size, alignment)` at it:
@@ -240,6 +258,29 @@ pub const F16_FINITE_MAX: f32 = 65504.0;
 pub const F16_MIN_SUBNORMAL: f32 = 5.9604645e-8;
 pub const F16_MIN_SUBNORMAL_BITS: u32 = 0x0001;
 
+/// A 16-bit member's type (`closure_step`, `_reserved`): `u16` on the host, the stored layout's; `u32` on the GPU,
+/// whose WGSL has no 16-bit integer, and where the struct is a value, never the stored layout (the stored words are
+/// written member by member). Don't make it `u16` on the GPU: rust-gpu then needs `Int16`, which naga's WGSL can't
+/// express.
+#[cfg(not(target_arch = "spirv"))]
+pub type U16Field = u16;
+
+/// A 16-bit member's type on the GPU (the host's note).
+#[cfg(target_arch = "spirv")]
+pub type U16Field = u32;
+
+/// `x`'s low 16 bits as a 16-bit member, as `x as u16` keeps them on the host.
+#[inline]
+pub fn half(x: u32) -> U16Field {
+    (x & 0xffff) as U16Field
+}
+
+/// `x`'s low 16 bits as a u16, for the host's u16 forms.
+#[inline]
+pub fn half_bits(x: u32) -> u16 {
+    (x & 0xffff) as u16
+}
+
 /// Bits `offset .. offset + width` of `w`, `width` in 1..=32 (the u32 `extractBits`, payload §6).
 #[inline]
 pub const fn extract(w: u32, offset: u32, width: u32) -> u32 {
@@ -264,12 +305,17 @@ pub fn clamp_f16(x: f32) -> f32 {
 /// for an inexact value, and the exact one otherwise, subnormals kept. Past the finite range the result is ±∞, where
 /// `pack2x16float` is indeterminate, so packers clamp first (payload §1). NaN stays NaN, keeping its payload's top bits.
 pub fn f32_to_f16_bits(x: f32) -> u16 {
+    half_bits(f32_to_f16_word(x))
+}
+
+/// [`f32_to_f16_bits`] in a u32's low 16 bits, computed in u32 throughout, as the GPU computes it.
+pub fn f32_to_f16_word(x: f32) -> u32 {
     let b = x.to_bits();
-    let sign = ((b >> 16) & 0x8000) as u16;
+    let sign = (b >> 16) & 0x8000;
     let exp = ((b >> 23) & 0xff) as i32;
     let man = b & 0x007f_ffff;
     if exp == 0xff {
-        let payload = (man >> 13) as u16;
+        let payload = (man >> 13) & 0xffff;
         let nan = if man != 0 && payload == 0 {
             0x0200
         } else {
@@ -298,14 +344,20 @@ pub fn f32_to_f16_bits(x: f32) -> u16 {
         q
     };
     let h = if e <= 0 { q } else { ((e as u32) << 10) + q };
-    sign | h as u16
+    sign | (h & 0xffff)
 }
 
 /// The f32 value of the binary16 bits `h`, exact for every one of them (`unpack2x16float`'s conversion).
 pub fn f16_bits_to_f32(h: u16) -> f32 {
-    let sign = u32::from(h & 0x8000) << 16;
-    let exp = u32::from((h >> 10) & 0x1f);
-    let man = u32::from(h & 0x03ff);
+    f16_word_to_f32(u32::from(h))
+}
+
+/// [`f16_bits_to_f32`] of the bits in `h`'s low 16 bits, the rest ignored, computed in u32 as the GPU computes it.
+pub fn f16_word_to_f32(h: u32) -> f32 {
+    let h = h & 0xffff;
+    let sign = (h & 0x8000) << 16;
+    let exp = (h >> 10) & 0x1f;
+    let man = h & 0x03ff;
     if exp == 0 {
         let magnitude = man as f32 * F16_MIN_SUBNORMAL;
         return f32::from_bits(sign | magnitude.to_bits());
@@ -329,9 +381,9 @@ const LOG16_BASE: u32 = ((LOG16_OCTAVE_LO + 127) as u32) << 8;
 /// to an 8-bit fraction of its octave, half up, on its f32 bits (relative error at most 2⁻⁹); one below
 /// `2^LOG16_OCTAVE_LO` is held as that, never flushed to 0.0, and one above the greatest code, `+∞` included, as the
 /// greatest. `±0.0` is code 0 and a NaN is code 0 too: storage never holds NaN (R-79). Integer operations only, so
-/// the code is the same on every backend.
+/// the code is the same on every backend. The code in a u32's low 16 bits, as the GPU computes it.
 #[inline]
-pub fn f32_to_log16(x: f32) -> u16 {
+pub fn f32_to_log16_word(x: f32) -> u32 {
     let b = x.to_bits();
     let sign = (b >> 16) & 0x8000;
     let mag = b & 0x7fff_ffff;
@@ -348,7 +400,13 @@ pub fn f32_to_log16(x: f32) -> u16 {
         }
     };
     let sign = if code == 0 { 0 } else { sign };
-    (sign | code) as u16
+    sign | code
+}
+
+/// [`f32_to_log16_word`] as its u16.
+#[inline]
+pub fn f32_to_log16(x: f32) -> u16 {
+    half_bits(f32_to_log16_word(x))
 }
 
 /// The f32 value of the `log16` bits `h` (payload §2): code 0 is ±0.0, with bit 15's sign (no packer writes the
@@ -356,7 +414,13 @@ pub fn f32_to_log16(x: f32) -> u16 {
 /// whose bits are `(c − 1 + LOG16_BASE) << 15`, with bit 15's sign. Exact: every `log16` value is an f32.
 #[inline]
 pub fn log16_to_f32(h: u16) -> f32 {
-    let h = u32::from(h);
+    log16_word_to_f32(u32::from(h))
+}
+
+/// [`log16_to_f32`] of the bits in `h`'s low 16 bits, the rest ignored.
+#[inline]
+pub fn log16_word_to_f32(h: u32) -> f32 {
+    let h = h & 0xffff;
     let code = h & LOG16_CODE_MAX;
     let sign = (h & 0x8000) << 16;
     if code == 0 {
@@ -369,13 +433,13 @@ pub fn log16_to_f32(h: u16) -> f32 {
 /// WGSL's `pack2x16float`: `v[0]` in bits 0–15, `v[1]` in bits 16–31. No clamp: callers clamp first (payload §1).
 #[inline]
 pub fn pack2x16float(v: [f32; 2]) -> u32 {
-    u32::from(f32_to_f16_bits(v[0])) | (u32::from(f32_to_f16_bits(v[1])) << 16)
+    f32_to_f16_word(v[0]) | (f32_to_f16_word(v[1]) << 16)
 }
 
 /// WGSL's `unpack2x16float`: `[bits 0–15, bits 16–31]` (`.x`, `.y`).
 #[inline]
 pub fn unpack2x16float(w: u32) -> [f32; 2] {
-    [f16_bits_to_f32(w as u16), f16_bits_to_f32((w >> 16) as u16)]
+    [f16_word_to_f32(w), f16_word_to_f32(w >> 16)]
 }
 
 /// Escape, bounded or collision: a resolved outcome. sim_failed and decode_failed are finished but not resolved, so
@@ -535,7 +599,7 @@ pub const PA_D_MIN_SENTINEL: f32 = f32::from_bits(0x7f80_0000);
 /// `d_min`: bits 16–31 of `packed_a` (payload §2, §6).
 #[inline]
 pub fn pa_d_min(w: u32) -> f32 {
-    f16_bits_to_f32(extract(w, 16, 16) as u16)
+    f16_word_to_f32(extract(w, 16, 16))
 }
 
 /// `d_min`'s unset bits: f16 +∞, the minimum of an empty set (R-271).
@@ -591,7 +655,7 @@ pub fn set_d_min_release(w: u32, v: f32, counters: &super::DminCounters) -> u32 
     } else if v < F16_MIN_SUBNORMAL {
         F16_MIN_SUBNORMAL_BITS
     } else {
-        u32::from(f32_to_f16_bits(clamp_f16(v)))
+        f32_to_f16_word(clamp_f16(v))
     };
     insert(w, h, 16, 16)
 }
@@ -627,25 +691,25 @@ pub fn pack_packed_a(
 /// `dE_max`: bits 0–15 of `packed_b` (payload §2, §6).
 #[inline]
 pub fn pb_dE_max(w: u32) -> f32 {
-    log16_to_f32(extract(w, 0, 16) as u16)
+    log16_word_to_f32(extract(w, 0, 16))
 }
 
 /// `packed_b` with `dE_max` set to `v`, in the `log16` form ([`f32_to_log16`]; payload §2); every other bit kept.
 #[inline]
 pub fn set_dE_max(w: u32, v: f32) -> u32 {
-    insert(w, u32::from(f32_to_log16(v)), 0, 16)
+    insert(w, f32_to_log16_word(v), 0, 16)
 }
 
 /// `dLz_max`: bits 16–31 of `packed_b` (payload §2, §6).
 #[inline]
 pub fn pb_dLz_max(w: u32) -> f32 {
-    log16_to_f32(extract(w, 16, 16) as u16)
+    log16_word_to_f32(extract(w, 16, 16))
 }
 
 /// `packed_b` with `dLz_max` set to `v`, in the `log16` form ([`f32_to_log16`]; payload §2); every other bit kept.
 #[inline]
 pub fn set_dLz_max(w: u32, v: f32) -> u32 {
-    insert(w, u32::from(f32_to_log16(v)), 16, 16)
+    insert(w, f32_to_log16_word(v), 16, 16)
 }
 
 /// `packed_b`'s reserved spans, `(offset, width)`, as the ledger declares them: never written, decoded as zero
@@ -745,25 +809,25 @@ pub fn pack_budget_bits(budget_exhausted: bool, floor_hits: u32, cap_hits: u32) 
 /// `dE_reg_final`: bits 0–15 of `dE_reg` (payload §2, §6).
 #[inline]
 pub fn dr_dE_reg_final(w: u32) -> f32 {
-    log16_to_f32(extract(w, 0, 16) as u16)
+    log16_word_to_f32(extract(w, 0, 16))
 }
 
 /// `dE_reg` with `dE_reg_final` set to `v`, in the `log16` form ([`f32_to_log16`]; payload §2); every other bit kept.
 #[inline]
 pub fn set_dE_reg_final(w: u32, v: f32) -> u32 {
-    insert(w, u32::from(f32_to_log16(v)), 0, 16)
+    insert(w, f32_to_log16_word(v), 0, 16)
 }
 
 /// `dE_reg_max`: bits 16–31 of `dE_reg` (payload §2, §6).
 #[inline]
 pub fn dr_dE_reg_max(w: u32) -> f32 {
-    log16_to_f32(extract(w, 16, 16) as u16)
+    log16_word_to_f32(extract(w, 16, 16))
 }
 
 /// `dE_reg` with `dE_reg_max` set to `v`, in the `log16` form ([`f32_to_log16`]; payload §2); every other bit kept.
 #[inline]
 pub fn set_dE_reg_max(w: u32, v: f32) -> u32 {
-    insert(w, u32::from(f32_to_log16(v)), 16, 16)
+    insert(w, f32_to_log16_word(v), 16, 16)
 }
 
 /// `dE_reg`'s reserved spans, `(offset, width)`, as the ledger declares them: never written, decoded as zero

@@ -1,0 +1,562 @@
+//! The flat grid: deep zoom's layer 0 on the GPU (deep_zoom §3; systems_architecture §5.5, "The shape"). Equal quads at
+//! one depth cover the view, each `N × N` texels ([`QUAD_SIDE`], the register's `survey_quad_side`), and each is
+//! dispatched as one workgroup of `N²` threads, one per texel, through the kernel's survey entry
+//! (`kernel::stage::survey`). No texels-per-thread parameter exists: a thread marches one sample.
+//!
+//! **What the CPU does per frame** is form the records, write them, and dispatch. A record is a sample's starting state,
+//! `(m, r, p)` evaluated on the CPU in f64 and narrowed once, and its stop index ([`FlatGrid::latent_records`]); the
+//! GPU reads records and decodes nothing. A sample whose decode failed is written into its slot as `decode_failed`
+//! before the first dispatch ([`Slots`]), so the march's gate skips it and the kernel reads no decode tag.
+//!
+//! **The buffers** ([`Survey`]): the records, the `SimState` slots (every copy, copy-major), the word buffer, a separate
+//! allocation made only when symbolic features are on and freed without touching the slots
+//! ([`Survey::free_words`]), and one `QuadReduction` per quad. The march writes each slot in place; there is no second
+//! `SimState` buffer.
+//!
+//! **The dispatch** ([`plan`], [`Survey::run`]): copy `0..=E`, each the same survey pipeline with `copy_index` in its
+//! own uniform, `quads` workgroups each, then the resolve pass, `⌈quads/64⌉` workgroups, the reduction buffer's only
+//! writer. Before any of it the joint bound `horizon_steps × N_max ≤ 2³² − 1` is asserted ([`survey_uniforms`]).
+//!
+//! **Domain** (pitfalls §10): one frame of one chart, its window, horizon and sim key held fixed.
+
+use kernel::chart::Latent;
+use kernel::decode::Ic;
+use kernel::detect::collision::CollisionRadius;
+use kernel::detect::t0::t0;
+use kernel::driver::failure::decode_failed;
+use kernel::driver::substep::NsubThresholds;
+use kernel::generated::links::Defaults;
+use kernel::payload::{SimStateBase, STATE_DECODE_FAILED};
+use kernel::stage::decode::write_ic_at;
+use kernel::stage::survey::{fresh, record_words, state_words, store_state, SurveyUniforms};
+use ledger::constants::SURVEY_QUAD_SIDE;
+
+use crate::compute::{pipeline, ComputeError, ComputeKernel, ComputeShader};
+use crate::contract::fast_math::FastMath;
+use crate::contract::sim_config::{SimConfig, Window};
+use crate::decode_dispatch::decode_only_with;
+use crate::dispatch::validate::check_total_substeps;
+use crate::first_slice::{narrow, MarchKey};
+use crate::quad::QUAD_REDUCTION_SIZE;
+
+/// The quad side `N`, the register's `survey_quad_side`.
+pub const QUAD_SIDE: u32 = SURVEY_QUAD_SIDE.number() as u32;
+
+/// The texels of one quad and the threads of its workgroup, `N²`.
+pub const QUAD_TEXELS: u32 = QUAD_SIDE * QUAD_SIDE;
+
+/// The survey entry with symbolic features off, as naga names it.
+pub const SURVEY_ENTRY: &str = "stage_survey_survey";
+
+/// The survey entry with the word buffer bound.
+pub const SURVEY_WORD_ENTRY: &str = "stage_survey_survey_word";
+
+/// The resolve pass's entry.
+pub const RESOLVE_ENTRY: &str = "stage_survey_resolve";
+
+/// One layer-0 quad: its centre `c` and half-width `h` in the window's `[0, 1]²`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuadCell {
+    /// The centre.
+    pub c: [f64; 2],
+    /// The half-width.
+    pub h: f64,
+}
+
+/// The layer-0 grid at one depth: `2^depth × 2^depth` equal quads covering the window, row by row from the bottom left,
+/// so quad `q` is at column `q mod 2^depth`, row `q div 2^depth`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlatGrid {
+    /// The quads across, and up: `2^depth`.
+    pub side: u32,
+    /// Every quad.
+    pub quads: Vec<QuadCell>,
+}
+
+impl FlatGrid {
+    /// The grid at `depth`.
+    pub fn new(depth: u32) -> Self {
+        let side = 1u32 << depth;
+        let h = 0.5 / f64::from(side);
+        let quads = (0..side * side)
+            .map(|q| QuadCell {
+                c: [
+                    (f64::from(q % side) + 0.5) / f64::from(side),
+                    (f64::from(q / side) + 0.5) / f64::from(side),
+                ],
+                h,
+            })
+            .collect();
+        FlatGrid { side, quads }
+    }
+
+    /// The samples in one copy, `N²` per quad.
+    pub fn samples(&self) -> usize {
+        self.quads.len() * QUAD_TEXELS as usize
+    }
+
+    /// The texels across the whole grid, and up: `N · 2^depth`.
+    pub fn width(&self) -> usize {
+        (self.side * QUAD_SIDE) as usize
+    }
+
+    /// The texel `(x, y)` of the whole grid that sample `i` is: lane `i mod N²` of quad `i div N²`, its column and row
+    /// within the quad `lane mod N` and `lane div N`.
+    pub fn texel(&self, i: usize) -> [usize; 2] {
+        let (q, lane) = (i / QUAD_TEXELS as usize, i % QUAD_TEXELS as usize);
+        let n = QUAD_SIDE as usize;
+        let side = self.side as usize;
+        [(q % side) * n + lane % n, (q / side) * n + lane / n]
+    }
+
+    /// The window point `(s, t)` of sample `i`: its texel's centre over the whole grid, `((x + ½)/W, (y + ½)/W)`,
+    /// which lies inside its quad, `c ± h`. Formed from the texel, not from `c` and `h`, so it is bitwise the point
+    /// a `W × W` field gives the same texel (`crate::first_slice::Quad::at`).
+    pub fn point(&self, i: usize) -> [f64; 2] {
+        let [x, y] = self.texel(i);
+        let w = self.width() as f64;
+        [(x as f64 + 0.5) / w, (y as f64 + 0.5) / w]
+    }
+
+    /// The sample of the whole grid's texel `(x, y)`: [`FlatGrid::texel`]'s inverse.
+    pub fn sample_of(&self, x: usize, y: usize) -> usize {
+        let n = QUAD_SIDE as usize;
+        let q = (y / n) * self.side as usize + x / n;
+        q * QUAD_TEXELS as usize + (y % n) * n + x % n
+    }
+
+    /// The records of copy 0 and their first slots on the latent chart `chart` over `window` under the sim key `sim`
+    /// (its kernel variant), each sample decoded at f64 at its window point and narrowed once, its stop index
+    /// `k_stop`.
+    pub fn latent_records(
+        &self,
+        chart: &Latent<f32>,
+        window: Window,
+        sim: &SimConfig,
+        radius: CollisionRadius,
+        k_stop: u32,
+    ) -> Result<Slots, ComputeError> {
+        let mut out = Slots::with_capacity(self.samples());
+        for i in 0..self.samples() {
+            let [s, t] = self.point(i);
+            let decoded =
+                decode_only_with::<Latent<f32>, Defaults>(chart, window.at(s, t), sim, None)?;
+            out.push(&narrow(&decoded.ic), decoded.degenerate, radius, k_stop);
+        }
+        Ok(out)
+    }
+}
+
+/// Records and the slots they start in, sample by sample: the words [`Survey::new`] uploads.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Slots {
+    /// [`record_words`] per sample: `(m, r, p)` then `k_stop`.
+    pub records: Vec<u32>,
+    /// [`state_words`] per sample: [`fresh`], or the decode's failed state.
+    pub states: Vec<u32>,
+}
+
+impl Slots {
+    /// Room for `n` samples.
+    pub fn with_capacity(n: usize) -> Self {
+        Slots {
+            records: Vec::with_capacity(n * record_words()),
+            states: Vec::with_capacity(n * state_words()),
+        }
+    }
+
+    /// The samples held.
+    pub fn len(&self) -> usize {
+        self.records.len() / record_words()
+    }
+
+    /// Whether none is.
+    pub fn is_empty(&self) -> bool {
+        self.records.is_empty()
+    }
+
+    /// Appends the record `ic` with `k_stop`, and its slot: `decode_failed` with its detail where the dispatch-time
+    /// label (`kernel::detect::t0`) of `ic` and its decode tag `degenerate` says so, otherwise [`fresh`]. A start
+    /// already inside `r_coll` is left to the march, which labels it `collision` at `t_end_step = 0`.
+    pub fn push(
+        &mut self,
+        ic: &Ic<f32>,
+        degenerate: Option<kernel::decode::Degenerate>,
+        radius: CollisionRadius,
+        k_stop: u32,
+    ) {
+        let at = self.records.len();
+        self.records.resize(at + record_words(), 0);
+        write_ic_at(&mut self.records, at, ic);
+        self.records[at + record_words() - 1] = k_stop;
+        let start = t0(ic, degenerate, &radius);
+        let slot: SimStateBase = if start.state == STATE_DECODE_FAILED {
+            decode_failed(start.detail)
+        } else {
+            fresh()
+        };
+        let at = self.states.len();
+        self.states.resize(at + state_words(), 0);
+        store_state(&mut self.states, at, &slot);
+    }
+
+    /// `copies + 1` copies of these samples, copy-major: what an ensemble with no copy offsets dispatches. The copy
+    /// offsets are the baked variants' work; until then every copy starts where copy 0 does.
+    pub fn repeated(&self, copies: u32) -> Slots {
+        let n = copies as usize + 1;
+        Slots {
+            records: self.records.repeat(n),
+            states: self.states.repeat(n),
+        }
+    }
+}
+
+/// The survey's uniform for copy `copy_index` of `samples` per copy, under `key`: the loop values, the collision
+/// threshold and the stop option. Panics where `horizon_steps × N_max` passes `2³² − 1`, which the exact
+/// `total_substeps` u32 cannot hold (integrator_contract Part 5): the dispatch's hard assert, before anything is
+/// dispatched.
+pub fn survey_uniforms(key: &MarchKey, samples: u32, copy_index: u32) -> SurveyUniforms {
+    let l = &key.loop_values;
+    if let Err(e) = check_total_substeps(l.horizon_steps, l.n_max) {
+        panic!("dispatch refused: {e}");
+    }
+    SurveyUniforms::new(l, key.radius, key.stop_on_escape, samples, copy_index)
+}
+
+/// One step of a frame's dispatch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The survey pipeline over every quad, one workgroup each, for one copy.
+    Survey {
+        /// The copy, its uniform's `copy_index`.
+        copy_index: u32,
+        /// Workgroups: the quads.
+        workgroups: u32,
+    },
+    /// The resolve pass, one lane per quad.
+    Resolve {
+        /// Workgroups: `⌈quads/64⌉`.
+        workgroups: u32,
+    },
+}
+
+/// A frame's dispatches for `quads` quads and `copies` copies beside copy 0, in order: one survey dispatch per copy,
+/// then the resolve pass.
+pub fn plan(quads: u32, copies: u32) -> Vec<Step> {
+    let mut steps: Vec<Step> = (0..=copies)
+        .map(|copy_index| Step::Survey {
+            copy_index,
+            workgroups: quads,
+        })
+        .collect();
+    steps.push(Step::Resolve {
+        workgroups: quads.div_ceil(QUAD_TEXELS),
+    });
+    steps
+}
+
+impl Step {
+    /// The workgroups the step dispatches on `x`.
+    pub fn workgroups(&self) -> u32 {
+        match *self {
+            Step::Survey { workgroups, .. } | Step::Resolve { workgroups } => workgroups,
+        }
+    }
+}
+
+/// `Err` where a step of `steps` dispatches more workgroups than the device's `max_per_dimension`
+/// (`max_compute_workgroups_per_dimension`, 65535 by default): one workgroup per quad, so a grid past it is refused,
+/// never dispatched short.
+pub fn check_workgroups(steps: &[Step], max_per_dimension: u32) -> Result<(), ComputeError> {
+    match steps.iter().find(|s| s.workgroups() > max_per_dimension) {
+        Some(s) => Err(ComputeError(format!(
+            "dispatch refused: {s:?} needs {} workgroups on x, past the device's {max_per_dimension}",
+            s.workgroups()
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// The survey's pipelines: with and without the word buffer, and the resolve pass, each created once.
+pub struct SurveyPipelines {
+    survey: ComputeKernel,
+    survey_word: ComputeKernel,
+    resolve: ComputeKernel,
+}
+
+impl SurveyPipelines {
+    /// The pipelines from the survey's module `wgsl` (`target/spirv/survey.wgsl`) under the fast-math `setting`.
+    pub fn new(device: &wgpu::Device, wgsl: &str, setting: FastMath) -> Result<Self, ComputeError> {
+        let make = |entry: &str| {
+            pipeline(
+                device,
+                &ComputeShader {
+                    label: entry,
+                    wgsl,
+                    entry,
+                },
+                setting,
+            )
+        };
+        Ok(SurveyPipelines {
+            survey: make(SURVEY_ENTRY)?,
+            survey_word: make(SURVEY_WORD_ENTRY)?,
+            resolve: make(RESOLVE_ENTRY)?,
+        })
+    }
+}
+
+/// One frame's buffers (the module's note).
+pub struct Survey {
+    quads: u32,
+    copies: u32,
+    records: wgpu::Buffer,
+    states: wgpu::Buffer,
+    words: Option<wgpu::Buffer>,
+    reductions: wgpu::Buffer,
+    thresholds: wgpu::Buffer,
+    uniforms: Vec<wgpu::Buffer>,
+    resolve_uniform: wgpu::Buffer,
+}
+
+fn buffer(
+    device: &wgpu::Device,
+    label: &str,
+    words: &[u32],
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    use wgpu::util::DeviceExt;
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(label),
+        contents: &bytes,
+        usage,
+    })
+}
+
+fn uniform_words(u: &SurveyUniforms) -> Vec<u32> {
+    [u.key, u.slice].iter().flat_map(|r| r.to_array()).collect()
+}
+
+fn threshold_words(t: &NsubThresholds) -> Vec<u32> {
+    t.rows.iter().flat_map(|r| r.to_array()).collect()
+}
+
+impl Survey {
+    /// The buffers for `grid` under `key` with `copies` copies beside copy 0, from `slots`, which holds every copy's
+    /// records and slots, copy-major ([`Slots::repeated`]); the word buffer allocated, empty, where `words`. Panics as
+    /// [`survey_uniforms`] does.
+    pub fn new(
+        device: &wgpu::Device,
+        grid: &FlatGrid,
+        key: &MarchKey,
+        copies: u32,
+        slots: &Slots,
+        words: bool,
+    ) -> Result<Self, ComputeError> {
+        let samples = grid.samples();
+        let total = samples * (copies as usize + 1);
+        if slots.len() != total {
+            return Err(ComputeError(format!(
+                "{} records for {total} slots ({samples} samples, {} copies)",
+                slots.len(),
+                copies + 1
+            )));
+        }
+        let samples32 = u32::try_from(samples)
+            .map_err(|_| ComputeError(format!("{samples} samples: more than a u32 counts")))?;
+        let quads = grid.quads.len() as u32;
+        let uniforms = (0..=copies)
+            .map(|k| {
+                let u = survey_uniforms(key, samples32, k);
+                buffer(
+                    device,
+                    "survey uniform",
+                    &uniform_words(&u),
+                    wgpu::BufferUsages::UNIFORM,
+                )
+            })
+            .collect();
+        // The resolve pass's uniform, `kernel::stage::survey::ResolveUniforms`: the quads and the copies.
+        let resolve = [quads, copies + 1, 0, 0];
+        let rw = wgpu::BufferUsages::STORAGE
+            .union(wgpu::BufferUsages::COPY_SRC)
+            .union(wgpu::BufferUsages::COPY_DST);
+        Ok(Survey {
+            quads,
+            copies,
+            records: buffer(
+                device,
+                "survey records",
+                &slots.records,
+                wgpu::BufferUsages::STORAGE,
+            ),
+            states: buffer(device, "survey simstate", &slots.states, rw),
+            words: words.then(|| {
+                let empty = kernel::payload::fgw_pack([0; 4], 0);
+                let w: Vec<u32> = (0..total).flat_map(|_| empty).collect();
+                buffer(device, "survey words", &w, rw)
+            }),
+            reductions: buffer(
+                device,
+                "survey reductions",
+                &vec![u32::MAX; quads as usize * QUAD_REDUCTION_SIZE / 4],
+                rw,
+            ),
+            thresholds: buffer(
+                device,
+                "survey thresholds",
+                &threshold_words(&key.loop_values.thresholds),
+                wgpu::BufferUsages::UNIFORM,
+            ),
+            uniforms,
+            resolve_uniform: buffer(
+                device,
+                "resolve uniform",
+                &resolve,
+                wgpu::BufferUsages::UNIFORM,
+            ),
+        })
+    }
+
+    /// Whether the word buffer is allocated.
+    pub fn has_words(&self) -> bool {
+        self.words.is_some()
+    }
+
+    /// Frees the word buffer, symbolic features off: the `SimState` buffer is not touched, and later frames dispatch
+    /// the entry that binds no word buffer.
+    pub fn free_words(&mut self) {
+        if let Some(w) = self.words.take() {
+            w.destroy();
+        }
+    }
+
+    /// One frame: [`plan`]'s dispatches, in one submission, the survey entry that binds the word buffer where it is
+    /// allocated. The uniforms were written at [`Survey::new`], so the frame writes nothing but the dispatch.
+    pub fn run(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &SurveyPipelines,
+    ) -> Result<(), ComputeError> {
+        self.run_steps(device, queue, pipelines, &plan(self.quads, self.copies))
+    }
+
+    /// [`Survey::run`] with the dispatches `steps` in place of [`plan`]'s: for a test that leaves one out.
+    pub fn run_steps(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &SurveyPipelines,
+        steps: &[Step],
+    ) -> Result<(), ComputeError> {
+        check_workgroups(steps, device.limits().max_compute_workgroups_per_dimension)?;
+        let mut encoder = device.create_command_encoder(&Default::default());
+        for &step in steps {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            match step {
+                Step::Survey {
+                    copy_index,
+                    workgroups,
+                } => {
+                    let u = &self.uniforms[copy_index as usize];
+                    let (kernel, bindings) = match &self.words {
+                        Some(words) => (
+                            &pipelines.survey_word,
+                            pipelines.survey_word.bind(
+                                device,
+                                &[&[u, &self.thresholds, &self.records, &self.states, words]],
+                            )?,
+                        ),
+                        None => (
+                            &pipelines.survey,
+                            pipelines.survey.bind(
+                                device,
+                                &[&[u, &self.thresholds, &self.records, &self.states]],
+                            )?,
+                        ),
+                    };
+                    kernel.set(&mut pass, &bindings);
+                    pass.dispatch_workgroups(workgroups, 1, 1);
+                }
+                Step::Resolve { workgroups } => {
+                    let bindings = pipelines
+                        .resolve
+                        .bind(device, &[&[&self.resolve_uniform, &self.reductions]])?;
+                    pipelines.resolve.set(&mut pass, &bindings);
+                    pass.dispatch_workgroups(workgroups, 1, 1);
+                }
+            }
+        }
+        queue.submit([encoder.finish()]);
+        Ok(())
+    }
+
+    /// The `SimState` slots' words, every copy, copy-major.
+    pub fn states(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Vec<u32>, ComputeError> {
+        read(device, queue, &self.states)
+    }
+
+    /// The word buffer's words, where it is allocated.
+    pub fn words(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Option<Vec<u32>>, ComputeError> {
+        self.words
+            .as_ref()
+            .map(|w| read(device, queue, w))
+            .transpose()
+    }
+
+    /// The `QuadReduction`s' words.
+    pub fn reductions(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Vec<u32>, ComputeError> {
+        read(device, queue, &self.reductions)
+    }
+
+    /// The `SimState` buffer's size in bytes.
+    pub fn state_bytes(&self) -> u64 {
+        self.states.size()
+    }
+}
+
+/// `b`'s words, read back.
+fn read(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    b: &wgpu::Buffer,
+) -> Result<Vec<u32>, ComputeError> {
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("survey readback"),
+        size: b.size(),
+        usage: wgpu::BufferUsages::MAP_READ.union(wgpu::BufferUsages::COPY_DST),
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_buffer_to_buffer(b, 0, &readback, 0, b.size());
+    queue.submit([encoder.finish()]);
+    let slice = readback.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |r| r.expect("readback map failed"));
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| ComputeError(format!("device poll failed: {e}")))?;
+    let view = slice
+        .get_mapped_range()
+        .map_err(|e| ComputeError(format!("readback range: {e:?}")))?;
+    let words = view
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| u32::from_le_bytes(*c))
+        .collect();
+    Ok(words)
+}

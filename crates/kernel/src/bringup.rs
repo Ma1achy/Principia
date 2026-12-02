@@ -24,8 +24,8 @@ pub use spirv_std::glam::UVec3;
 use spirv_std::spirv;
 
 use crate::payload::{
-    pack_times, set_d_min_unset, set_detail, set_dmin_pair, set_last_symbol, set_saturated,
-    set_state, PayloadReal, SimStateFTLE, SimStateFTLEOf,
+    half, pack_times, set_d_min_unset, set_detail, set_dmin_pair, set_last_symbol, set_saturated,
+    set_state, PayloadReal, SimStateFTLE, SimStateFTLEOf, U16Field, SIM_STATE_FTLE_SIZE,
 };
 
 /// A baked kernel variant, selected by its type (lowering Part 3, "Compute side"): each is its own pre-built kernel,
@@ -148,7 +148,7 @@ pub fn pattern<R: PatternReal>(i: u32) -> SimStateFTLEOf<R> {
         budget_bits: 0,
         dE_reg: 0,
         closure_min: real_slot(i, 30),
-        closure_step: closure_step(i) as u16,
+        closure_step: half(closure_step(i)),
         _reserved: 0,
         coll_floor_bits: 0,
         _nhat_lag_0: Default::default(),
@@ -160,10 +160,23 @@ pub fn pattern<R: PatternReal>(i: u32) -> SimStateFTLEOf<R> {
     }
 }
 
-/// `SimStateFTLE`'s size in words at f32, the GPU's.
+/// `SimStateFTLE`'s stored size in words at f32, the buffer's. Not `size_of`: on the GPU the struct as a value is
+/// larger (`U16Field`).
 #[inline]
 pub fn words_per_sample() -> usize {
-    size_of::<SimStateFTLE>() / 4
+    SIM_STATE_FTLE_SIZE / 4
+}
+
+/// The stored offset of the member at `offset` in the generated struct. On the GPU the two 16-bit members are a word
+/// each (`U16Field`), so a member past them sits one word further on in the struct than in the buffer; on the host the
+/// two are the same.
+#[inline]
+fn stored(offset: usize) -> usize {
+    if offset > offset_of!(SimStateFTLE, closure_step) {
+        offset + 4 - 2 * size_of::<U16Field>()
+    } else {
+        offset
+    }
 }
 
 /// Writes the f32 value `v` at word `at` of `out`.
@@ -188,7 +201,7 @@ fn put_vectors(out: &mut [u32], at: usize, i: u32, k0: u32) {
 #[inline]
 pub fn write_words(i: u32, out: &mut [u32]) {
     let base = i as usize * words_per_sample();
-    let at = |offset: usize| base + offset / 4;
+    let at = |offset: usize| base + stored(offset) / 4;
     put_vectors(out, at(offset_of!(SimStateFTLE, r)), i, 0);
     put_vectors(out, at(offset_of!(SimStateFTLE, p)), i, 6);
     put_vectors(out, at(offset_of!(SimStateFTLE, r_sh)), i, 12);

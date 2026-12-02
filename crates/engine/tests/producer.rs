@@ -818,6 +818,13 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("last_symbol", "word/append.rs", "the crossing's carried descriptor, which the declared writer mirrors"),
     ("payload", "driver/producer.rs", "the empty word a sample starts from"),
     ("length", "driver/producer.rs", "the empty word a sample starts from"),
+    ("state", "stage/survey.rs", "the fresh slot the host writes before any march, `running`"),
+    ("d_min", "stage/survey.rs", "the fresh slot the host writes before any march, `d_min` unset"),
+    ("dmin_pair", "stage/survey.rs", "the fresh slot the host writes before any march, the pair's sentinel"),
+    ("t_end_step", "stage/survey.rs", "the fresh slot the host writes before any march, no step taken"),
+    ("t_dmin_step", "stage/survey.rs", "the fresh slot the host writes before any march, no step taken"),
+    ("payload", "stage/survey.rs", "the empty word a sample starts from"),
+    ("length", "stage/survey.rs", "the empty word a sample starts from"),
     (
         "dmin_pair",
         "detect/collision.rs",

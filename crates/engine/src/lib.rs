@@ -217,6 +217,9 @@ pub mod variants;
 // module itself, whose links resolve there.
 pub mod first_slice;
 
+/// The flat grid: layer 0's quads, their records and slots, and the survey's dispatch on the GPU.
+pub mod flat_grid;
+
 // The FTLE of one chart pixel, in physical phase space: documented in the module itself.
 pub mod ftle;
 

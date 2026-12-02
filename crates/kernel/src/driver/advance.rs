@@ -44,6 +44,7 @@ use crate::occupant::{Geom, State, StepReal, Stepper};
 use crate::payload::{PayloadReal, SimStateBaseOf};
 use crate::physics::difference::ForceDifference;
 use crate::real::IeeeBits;
+use crate::word::WordBuffer;
 
 /// A step count as the float type it divides: `n` converted, exact for `n ≤ 2²⁴` at f32, and `N_sub ≤ L_max` is far
 /// below it. And back: a float truncated to a count, as a regularised occupant finds its sync boundary.
@@ -239,6 +240,104 @@ pub trait Cadence<R> {
     }
 }
 
+/// A caller's `&mut` borrowed where a march wants its cadence or word buffer by value: every call forwarded to the
+/// borrowed one, so a march over `Lent(&mut c)` is the march over `c`. The wrappers own what they wrap so that the GPU
+/// march, which builds its stack by value, holds no pointer in a struct (naga refuses one); host entry points that only
+/// have a borrow wrap it in this. Host only in effect: an entry that reaches this on the GPU fails naga the same way.
+///
+/// Every trait method is forwarded, the defaulted ones too: one left out would compile and silently run the default
+/// instead of the borrowed cadence's own. Don't replace this with a blanket `impl Cadence for &mut C`: it changes which
+/// impl a `&self` call on a `&mut C` binding resolves to everywhere, GPU-reached code included.
+pub struct Lent<'a, T: ?Sized>(pub &'a mut T);
+
+impl<R, C: Cadence<R> + ?Sized> Cadence<R> for Lent<'_, C> {
+    #[inline]
+    fn after_step(&mut self, state: &mut State<R>, geom: &mut Geom<R>) {
+        self.0.after_step(state, geom);
+    }
+
+    #[inline]
+    fn done(&self) -> bool {
+        self.0.done()
+    }
+
+    #[inline]
+    fn sample(&mut self, state: &State<R>, index: u32, quantum: R) {
+        self.0.sample(state, index, quantum);
+    }
+
+    #[inline]
+    fn signals(&mut self, floored: bool, cap_hit: bool) {
+        self.0.signals(floored, cap_hit);
+    }
+
+    #[inline]
+    fn regularised_drift(&mut self, drift: R) {
+        self.0.regularised_drift(drift);
+    }
+
+    #[inline]
+    fn bucket_d2(&self, r: &[[R; 2]; 3]) -> f32
+    where
+        R: Quantise,
+    {
+        self.0.bucket_d2(r)
+    }
+
+    #[inline]
+    fn clock(&mut self, completed: u32) {
+        self.0.clock(completed);
+    }
+
+    #[inline]
+    fn resume(&mut self, stored: &SimStateBaseOf<R>)
+    where
+        R: PayloadReal,
+    {
+        self.0.resume(stored);
+    }
+
+    #[inline]
+    fn escape_final(&self) -> bool {
+        self.0.escape_final()
+    }
+
+    #[inline]
+    fn latched(&mut self) {
+        self.0.latched();
+    }
+
+    #[inline]
+    fn non_finite(&mut self, detail: u32) {
+        self.0.non_finite(detail);
+    }
+
+    #[inline]
+    fn failure(&self) -> Fired {
+        self.0.failure()
+    }
+
+    #[inline]
+    fn finish(&self, out: SimStateBaseOf<R>) -> SimStateBaseOf<R>
+    where
+        R: PayloadReal,
+    {
+        self.0.finish(out)
+    }
+}
+
+impl<B: WordBuffer + ?Sized> WordBuffer for Lent<'_, B> {
+    #[inline]
+    fn load(&self, i: usize) -> [u32; 4] {
+        self.0.load(i)
+    }
+
+    #[inline]
+    fn store(&mut self, i: usize, w: [u32; 4]) {
+        self.0.store(i, w);
+    }
+}
+
 /// The per-substep cadence of a joint march ([`Advance::advance_joint`]): the work that runs after every internal
 /// joint step on the sample's state `x`, its force evaluation and the displacement, and the `done` flag that ends the
 /// march.
@@ -365,6 +464,7 @@ pub trait Advance {
 /// grid is a fixed quantum of physical time": "a terminal event (a collision, a non-finite state, the step
 /// budget run out, Part 6 and Part 7) still latches at the step it fires on").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
 pub enum Reached {
     /// The call reached `t_target`: the macro-step is completed (payload §2, `t_end_step`) and takes its Welford sample
     /// (payload §4).
