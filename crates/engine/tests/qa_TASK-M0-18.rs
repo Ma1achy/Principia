@@ -61,7 +61,7 @@ fn render() -> RenderState {
 
 /// The M0 skeleton's canonical text, by §2's rules: its groups' names in byte order, each group `{}` but for the
 /// plane and the lock (R-390), whose members are in byte order too, all zero and unlocked, and, since TASK-M6-27, the
-/// horizon's `t`, the hover's `at` (null) and the overlay set's fourteen toggles, all off, each in byte order (R-390),
+/// horizon's `t`, the hover's `at` (null) and the overlay set's fifteen toggles, all off, each in byte order (R-390),
 /// and, since TASK-M6-29, the stain graph's default, the backbone alone, the combiner (M1's pass-through) wired to
 /// OUT's port 0, as `{ nodes, wires }` in id order, each member in byte order (gui_state_contract §2), and, since
 /// TASK-M6-46, the debug view, off at launch, `debug_view` sorting first (R-467 D5; gui_state_contract §2), and, since
@@ -73,7 +73,7 @@ const SIM_TEXT: &str =
 \"lock\":{\"locked\":false,\"z_locked\":[0,0,0,0,0,0,0,0]},\
 \"plane\":{\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0],\"z0\":[0,0,0,0,0,0,0,0]},\"quality\":{},\"slice\":{\"frame\":{\"normal\":5,\"tau1\":0,\"tau2\":0,\"tilt_map\":\"sheet\",\"tilt_x\":5,\"tilt_y\":5}}}";
 const RENDER_TEXT: &str = "{\"debug_view\":false,\"hover\":{\"at\":null},\
-\"overlays\":{\"burrau_lattice\":false,\"class_edges\":false,\"depth_colouring\":false,\"energy_drift\":false,\
+\"overlays\":{\"burrau_lattice\":false,\"clamped_saturated\":false,\"class_edges\":false,\"depth_colouring\":false,\"energy_drift\":false,\
 \"forbidden_region\":false,\"grid\":false,\"nan_invalid_pixels\":false,\"priority_heatmap\":false,\
 \"refine_flagged\":false,\"split_merge_activity\":false,\"substep_cap_hits\":false,\"substep_density\":false,\
 \"t_end_contours\":false,\"tile_bounds\":false},\

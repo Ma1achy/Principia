@@ -59,6 +59,7 @@ mod tests {
     mod layout_least_window;
     mod lock_moves_no_view;
     mod manifold_view_basis;
+    mod mark_clamped_saturated;
     mod measure_display;
     mod measure_panel;
     mod mock_axis_labels;

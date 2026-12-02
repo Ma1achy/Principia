@@ -948,7 +948,12 @@ const G2_GROUPS: [&[&str]; 4] = [
         "NaN / invalid",
         "energy drift",
     ],
-    &["forbidden region", "grid", "Burrau lattice"],
+    &[
+        "forbidden region",
+        "grid",
+        "Burrau lattice",
+        "clamped / saturated",
+    ],
     &["class edges", "t_end contours"],
 ];
 
