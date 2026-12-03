@@ -38,6 +38,14 @@ use engine::stain::StainGraph;
 use kernel::chart::Latent;
 use validation::negative_control;
 
+/// The tests run one at a time: they share the CPU backend's worker pool, and a job queued behind another test's
+/// samples would be timed as slow to stop.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// How long a test waits for a frame the service owes it.
 const WAIT: Duration = Duration::from_secs(120);
 
@@ -215,6 +223,7 @@ fn check_key_change_new_field(service: &FieldService) {
 
 #[test]
 fn a_key_change_produces_a_new_field() {
+    let _one = serial();
     check_key_change_new_field(&FieldService::new(Arc::new(Cpu), passes()));
 }
 
@@ -223,11 +232,14 @@ negative_control!(
     a_key_change_produces_a_new_field,
     "with the trigger disconnected a changed key starts no job and no frame of it comes",
     expected = "no frame for the new key",
-    check_key_change_new_field(&FieldService::faulty(
-        Arc::new(Cpu),
-        passes(),
-        engine::field_service::Fault::NoTrigger,
-    ))
+    {
+        let _one = serial();
+        check_key_change_new_field(&FieldService::faulty(
+            Arc::new(Cpu),
+            passes(),
+            engine::field_service::Fault::NoTrigger,
+        ));
+    }
 );
 
 // ---- A key unchanged produces no recompute. ---------------------------------------------------------------------
@@ -257,6 +269,7 @@ fn check_unchanged_key_recomputes_nothing(again: &SimConfig) {
 
 #[test]
 fn an_unchanged_key_recomputes_nothing() {
+    let _one = serial();
     check_unchanged_key_recomputes_nothing(&view(4.0));
 }
 
@@ -264,7 +277,10 @@ negative_control!(
     an_unchanged_key_recomputes_nothing,
     "a key that differs, in the horizon, is a recompute",
     expected = "an unchanged key started a job",
-    check_unchanged_key_recomputes_nothing(&view(5.0))
+    {
+        let _one = serial();
+        check_unchanged_key_recomputes_nothing(&view(5.0));
+    }
 );
 
 // ---- A change that is not the sim key's recomputes nothing. -----------------------------------------------------
@@ -300,6 +316,7 @@ fn check_render_edit_recomputes_nothing(edit: Edit) {
 
 #[test]
 fn a_render_edit_recomputes_nothing() {
+    let _one = serial();
     check_render_edit_recomputes_nothing(Edit::Render(RenderField::DebugView(true)));
 }
 
@@ -352,6 +369,7 @@ fn check_newer_key_cancels_older(service: &FieldService, gated: &Gated) {
 
 #[test]
 fn a_newer_key_cancels_the_older_job() {
+    let _one = serial();
     let gated = Gated::new(true);
     let service = FieldService::new(gated.clone(), passes());
     check_newer_key_cancels_older(&service, &gated);
@@ -363,6 +381,7 @@ negative_control!(
     "a service that cancels nothing lets the older job finish and deliver",
     expected = "a frame of the older key was shown",
     {
+        let _one = serial();
         let gated = Gated::new(true);
         let service = FieldService::faulty(
             gated.clone(),
@@ -410,6 +429,7 @@ fn check_oblivious_older_result_dropped(service: &FieldService, gated: &Gated) {
 
 #[test]
 fn a_finished_older_result_is_never_shown() {
+    let _one = serial();
     let gated = Gated::with(true, true);
     let service = FieldService::new(gated.clone(), passes());
     check_oblivious_older_result_dropped(&service, &gated);
@@ -420,6 +440,7 @@ negative_control!(
     "with the delivery check removed the older job's finished result is shown",
     expected = "a frame of the older key was shown",
     {
+        let _one = serial();
         let gated = Gated::with(true, true);
         let service = FieldService::faulty(
             gated.clone(),
@@ -461,6 +482,7 @@ fn check_cancel_and_restart(service: &FieldService, gated: &Gated, restart: bool
 
 #[test]
 fn a_cancel_stops_the_job_and_a_restart_starts_it_again() {
+    let _one = serial();
     let gated = Gated::new(true);
     let service = FieldService::new(gated.clone(), passes());
     check_cancel_and_restart(&service, &gated, true);
@@ -471,6 +493,7 @@ negative_control!(
     "a request in a restart's place starts nothing for the same key",
     expected = "the restart started no job",
     {
+        let _one = serial();
         let gated = Gated::new(true);
         let service = FieldService::new(gated.clone(), passes());
         check_cancel_and_restart(&service, &gated, false);
@@ -509,6 +532,7 @@ fn check_passes(backend: Arc<dyn FieldBackend>) {
 
 #[test]
 fn passes_come_coarse_to_fine_and_the_last_is_the_one_shot() {
+    let _one = serial();
     check_passes(Arc::new(Cpu));
 }
 
@@ -546,7 +570,10 @@ negative_control!(
     passes_come_coarse_to_fine_and_the_last_is_the_one_shot,
     "a backend that changes one outcome of the full pass is not the one-shot compute",
     expected = "is not the one-shot compute's",
-    check_passes(Arc::new(Perturbed))
+    {
+        let _one = serial();
+        check_passes(Arc::new(Perturbed));
+    }
 );
 
 /// A target no bigger than `COARSE` is one pass; a bigger one is two.
@@ -560,6 +587,7 @@ fn check_one_pass(target: [usize; 2]) {
 
 #[test]
 fn a_target_no_bigger_than_the_coarse_size_is_one_pass() {
+    let _one = serial();
     check_one_pass(COARSE);
 }
 
@@ -567,7 +595,10 @@ negative_control!(
     a_target_no_bigger_than_the_coarse_size_is_one_pass,
     "a target above the coarse size is two passes",
     expected = "the target took more than one pass",
-    check_one_pass(FULL)
+    {
+        let _one = serial();
+        check_one_pass(FULL);
+    }
 );
 
 // ---- Measurements on the real backend. --------------------------------------------------------------------------
@@ -589,6 +620,7 @@ const HEAVY: [usize; 2] = [48, 48];
 /// coarse pass time, the full pass time and the stop are printed for the PR.
 #[test]
 fn the_cancel_stops_a_stale_job_promptly() {
+    let _one = serial();
     let horizon = measured_horizon();
     let service = FieldService::new(
         Arc::new(Cpu),
@@ -627,6 +659,7 @@ negative_control!(
     "a stale job nothing cancels runs on and is never timed as stopped",
     expected = "the stale job never stopped",
     {
+        let _one = serial();
         let service = FieldService::faulty(
             Arc::new(Cpu),
             Passes {
