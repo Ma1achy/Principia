@@ -613,8 +613,8 @@ fn measured_horizon() -> f64 {
 }
 
 /// The coarse pass of the measurement, and a target the CPU backend takes long over, so a cancel finds it marching.
-const MEASURED_COARSE: [usize; 2] = [8, 8];
-const HEAVY: [usize; 2] = [48, 48];
+const MEASURED_COARSE: [usize; 2] = [16, 16];
+const HEAVY: [usize; 2] = [32, 32];
 
 /// A stale job on the real CPU backend, cancelled while its full pass marches, stops within `STOP_WITHIN`; the
 /// coarse pass time, the full pass time and the stop are printed for the PR.
