@@ -5,6 +5,9 @@
 //!   equal outcome for outcome to a one-shot compute at the figure's size. Control: a side that follows nothing keeps
 //!   the field it was opened on.
 //! - The picture is the figure's size in pixels: the placement's half of the viewport. Control: the coarse size.
+//! - A new pass set on the canvas is what the next frame draws, pixel for pixel, at the same size as the one before
+//!   (its records re-uploaded) and at another (a view built for it). Control: the frame checked against the pass it
+//!   replaced.
 //! - A render-side edit (the debug view) swaps in no picture. Control: the horizon, a sim edit, does.
 //!
 //! The service's own properties (the trigger, the cancel, the passes) are `engine`'s `field_service` tests.
@@ -15,12 +18,15 @@ use std::time::{Duration, Instant};
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
 use engine::contract::sim_config::Horizon;
-use engine::field::{Cpu, Field, FieldBackend};
+use engine::field::{Cpu, Field, FieldBackend, Outcome};
 use engine::field_service::{FieldService, Passes};
 
 use super::support::rejects;
+use crate::app::App;
+use crate::capture::{render_frame_on, FORMAT, PIXELS_PER_POINT, SIZE};
+use crate::headless::Headless;
 use crate::layout::Placement;
-use crate::real::{start, target_size, RealCanvas};
+use crate::real::{start, target_size, Payload, RealCanvas};
 use crate::side::{EngineSide, FigureView, RealSide};
 
 /// The coarse pass of these tests, and the figure's viewport: the full pass is the placement's half of it, 24 × 16.
@@ -146,5 +152,75 @@ fn a_render_edit_swaps_in_no_picture() {
             0,
             "a render edit swapped in a picture"
         )
+    });
+}
+
+/// A `w × h` field whose sample `(x, y)` is a collision where `f(x, y)` and bounded where not.
+fn pattern(size: [usize; 2], f: impl Fn(usize, usize) -> bool) -> Field {
+    let outcomes = (0..size[0] * size[1])
+        .map(|i| {
+            let collides = f(i % size[0], i / size[0]);
+            Outcome {
+                state: if collides { 2 } else { 1 },
+                detail: u32::from(collides),
+            }
+        })
+        .collect();
+    Field { size, outcomes }
+}
+
+/// Asserts that `rgba` shows `field`: at the centre of each sample, the sample's swatch.
+fn check_shows(rgba: &[u8], canvas: &RealCanvas, field: &Field) {
+    let p = canvas.placement();
+    let [w, h] = SIZE.map(|n| n as f32);
+    let [fw, fh] = field.size;
+    let image = field.rgba8();
+    for y in 0..fh {
+        for x in 0..fw {
+            let (s, t) = ((x as f32 + 0.5) / fw as f32, (y as f32 + 0.5) / fh as f32);
+            let px = (p.centre[0] + (2.0 * s - 1.0) * p.half[0] + 1.0) / 2.0 * w;
+            let py = (1.0 - (p.centre[1] + (2.0 * t - 1.0) * p.half[1])) / 2.0 * h;
+            let i = (py as usize * SIZE[0] as usize + px as usize) * 4;
+            let j = ((fh - 1 - y) * fw + x) * 4;
+            assert_eq!(
+                rgba[i..i + 3],
+                image[j..j + 3],
+                "the pixel at sample ({x}, {y}) is not the field's swatch"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_pass_set_on_the_canvas_is_what_the_next_frame_draws() {
+    let (a, b, c) = (
+        pattern([2, 2], |x, y| x == y),
+        pattern([2, 2], |x, y| x != y),
+        pattern([4, 2], |x, y| (x + y) % 2 == 0),
+    );
+    let canvas = Arc::new(RealCanvas::open(&a).expect("a GPU adapter for the real canvas"));
+    let (sim, render) = start();
+    let mut app = App::new(RealSide::with_canvas(sim, render, canvas.clone()), FORMAT);
+    let mut headless = Headless::new(SIZE, PIXELS_PER_POINT);
+    let _ = headless.frame(&mut app, Vec::new());
+    let mut draw = |field: &Field| {
+        canvas.set_payload(Payload::outcomes(field.clone()).expect("a payload"));
+        let _ = render_frame_on(canvas.as_ref(), &mut app, &mut headless);
+        canvas.wait();
+        render_frame_on(canvas.as_ref(), &mut app, &mut headless).rgba
+    };
+    let first = draw(&a);
+    check_shows(&first, &canvas, &a);
+    let same_size = draw(&b);
+    check_shows(&same_size, &canvas, &b);
+    let other_size = draw(&c);
+    check_shows(&other_size, &canvas, &c);
+    let back = draw(&b);
+    check_shows(&back, &canvas, &b);
+    rejects("the pass it replaced", || {
+        check_shows(&same_size, &canvas, &a)
+    });
+    rejects("another size's picture", || {
+        check_shows(&other_size, &canvas, &b)
     });
 }
