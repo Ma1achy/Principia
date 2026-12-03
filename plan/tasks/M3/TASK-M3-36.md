@@ -19,7 +19,6 @@ The BodyPlane chart (today's slice) is kept and reproduces the Python reference'
 - `decisions.md` § "R-35 — The change-10 cross-checks are re-run and the NumPy reference patched *(IE-7)*"
 - `docs/design/principia_dd_validation_orbits.md` § "0.1 The mechanism, and the fix — measured, not proposed"
 - `docs/design/principia_dd_validation_orbits.md` § "5. Immediate action"
-- `open-questions.md` § "Pending-changes register"
 - `docs/design/principia_dd_predictability_horizon.md` § "5.1 Retrospective: which existing measurements are inside the horizon"
 - `docs/design/principia_dd_predictability_horizon.md` § "7.6 Escape statistics are shadowing-robust to `t=80`, but `t=240` is untested"
 - `docs/design/principia_dd_predictability_horizon.md` § "7.2 `lambda` is 0.6–0.8, not 1 — and `t` is not e-foldings"
@@ -40,18 +39,14 @@ The BodyPlane chart (today's slice) is kept and reproduces the Python reference'
 
 ## Acceptance tests
 - `cargo test -p kernel gallery_sweep_unit_square` — BodyPlane added to TASK-M2-35's sweep at the parameter sets this task names: 0 forbidden and 0 non-finite pixels over `[0,1]²` at f64 and f32; past `[0,1]²`, on a grid over `[−1, 2]²`, every pixel a system and the map affine; control: a BodyPlane declaring a bounded axis fails (REQ-CHART-059).
-- `cargo xtask golden bodyplane` — the BodyPlane render/dump against the fixture recorded from the Python reference: bit-exact where the operation order is identical (parity_contract), otherwise within the calibrated tolerance (REQ-VAL-146); the Python cross-check passes, agreeing with the Python reference at f64 to ~1e-10 on a small grid (dd_validation_orbits §2, R-257) (REQ-VAL-028).
+- `cargo xtask golden bodyplane` — the BodyPlane render/dump against the fixture recorded from the Python reference: bit-exact where the operation order is identical (parity_contract), otherwise within the calibrated tolerance (REQ-VAL-146); the Python cross-check passes, agreeing with the Python reference at f64 to ~1e-10 on a small grid (dd_validation_orbits §2) (REQ-VAL-028).
 - `cargo xtask golden bodyplane --propose` — the operations whose order differs from the Python reference listed, BodyPlane's difference against the fixture measured and the tolerance stated; the human confirms it at the M3 gate and it is recorded in decisions.md (REQ-VAL-146).
 - chart_reference §5.1 gives BodyPlane's Φ and names the reference it matches, the Python reference's output recorded at M3 as a fixture (R-166); physics reviewer approved (REQ-VAL-119).
-- `cargo xtask gate change10-rerun` — re-run outputs recorded; the divergence-vs-horizon table regenerated or marked retired; the f64 horizon figure and the measurement method REQ-VAL-071 applies to the GPU kernel are recorded (R-119) (REQ-VAL-036).
+- `cargo xtask gate change10-rerun` — re-run outputs recorded; the divergence-vs-horizon table regenerated or marked retired; the f64 horizon figure and the measurement method used for the GPU kernel's `t_max(f32)` are recorded (R-119) (REQ-VAL-036).
 - Review (physics): each quoted long-t figure cites its precision or shadowing evidence; escape statistics at t = 240 stay labelled indicative (REQ-VAL-035).
 
 ## Notes
-- *Was: "Gap: BodyPlane's map, its recorded reference dump and the Python cross-check are prin-rs artefacts not in this repository."* RQ-103 ruled: R-166 (d) — the Python cross-check and its reference are imported (`docs/reference/prin-rs/tools/xcheck`, `reference/*.py`; reference, not authority, R-159) and this task records their output as the fixture.
-- Definitions written here (R-72; physics reviewer approves before merge): REQ-VAL-119.
-- RQ-87 ruled: R-119 — the change-10 re-run supplies the f64 figure and the method; `t_max(f32)` itself is REQ-VAL-071's GPU measurement (M4), which REQ-VAL-070's gate reads.
-- Calibrations proposed here (R-71; human confirmation at the M3 gate, then recorded in decisions.md): REQ-VAL-146.
-- R-467 D11 (physics review 5585225466 of PR #253, P3; applied per R-369): BodyPlane is not built at M2, so TASK-M2-35's
-  sweep leaves it out and this task, which builds it, adds it to that sweep (REQ-CHART-059); its `Φ` (REQ-VAL-119) must
-  honour R-468 clause 4, affine past `[0,1]²` and never forbidden.
-- Depends on TASK-M3-68, not TASK-M3-07 (applied per R-369, 10 Nov 2026: TASK-M3-07 was split, and Aarseth–Zare is TASK-M3-68): its change-10 re-run drives the Rust Aarseth–Zare. *Was:* "TASK-M3-07" in Depends on.
+- The Python cross-check and its reference are imported (`docs/reference/prin-rs/tools/xcheck`, `reference/*.py`; reference, not authority) and this task records their output as the fixture.
+- The change-10 re-run supplies the f64 figure and the method; `t_max(f32)` itself is the GPU measurement (M4).
+- BodyPlane is not built at M2, so TASK-M2-35's sweep leaves it out and this task, which builds it, adds it to that sweep; its `Φ` must be affine past `[0,1]²` and never forbidden.
+- Depends on TASK-M3-68, not TASK-M3-07: Aarseth–Zare is TASK-M3-68, and the change-10 re-run drives the Rust Aarseth–Zare.
