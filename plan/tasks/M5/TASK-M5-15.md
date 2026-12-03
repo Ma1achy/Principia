@@ -32,7 +32,7 @@ camera paths produce byte-identical payloads for every common quad.
 - The calibration proposal for the baseline depth: scripted deep-zoom navigations, completion latency and coverage.
 
 ## Acceptance tests
-- Review checklist (perf) — decisions.md records the level count with its evidence: baseline-completion latency and viewport coverage measured on scripted deep-zoom navigations; the proposed value is marked pending and the human confirms it at the M5 gate, then it is recorded in `decisions.md`.
+- Review checklist (perf) — the PR records the level count with its evidence: baseline-completion latency and viewport coverage measured on scripted deep-zoom navigations; the proposed value is marked pending and the human confirms it at the M5 gate.
 - `cargo xtask bench first-cover` — navigation fixture: count dispatches until first current cover; assert no blank frame.
 - `cargo xtask bench first-cover` — time from slice change to first presented frame is one root-quad dispatch; frames keep presenting while refinement is incomplete.
 - `cargo test -p engine fallback_display_only` — with ancestor fallback active, assert the child's payload buffer is untouched until the child's own dispatch writes it.
@@ -41,6 +41,6 @@ camera paths produce byte-identical payloads for every common quad.
 
 ## Notes
 - The baseline cover's level count is a calibration: the PR carries the proposed level count and its evidence; the human confirms
-  it at the M5 gate and it is recorded in `decisions.md`.
+  it at the M5 gate.
 - The never-blank check compares no layout, so no artboard is needed; it is a property test.
 - Past the chart's `[0,1]²` the baseline cover is the coarsest cover of the whole viewport, extension included, its ancestor chain evict-exempt there too (caching contract Part 4); this task's tier is unchanged, and TASK-M8-56 and TASK-M8-55 extend it past the root.

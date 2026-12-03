@@ -28,7 +28,7 @@ The Profiler window has Timeline, Flame, GPU, Memory and Counters tabs with live
 - `cargo test -p engine profile_summaries` — an exported trace contains leak-flag and hot-path summary sections consistent with its raw scopes.
 - `cargo test -p prin profile_query_live` — 'top 10 scopes by p95' against a running app returns ten v1-schema scope records.
 - Doc review of `docs/gui/principia_render_gui_spec.md` § "Profiler" — the Profiler section defines idle and lists the hot-path summary's fields within profiler schema v1; the physics reviewer approves the doc change before merge.
-- `cargo xtask gate leak-detector` — the proposal shows idle memory traces with and without an injected leak and a threshold and window that flag the leak and not the clean trace; a reviewer checks the proposal and the human confirms the value at the M8 gate, then it is recorded in `decisions.md`.
+- `cargo xtask gate leak-detector` — the proposal shows idle memory traces with and without an injected leak and a threshold and window that flag the leak and not the clean trace; a reviewer checks the proposal and the human confirms the value at the M8 gate.
 - `cargo test -p engine chrome_trace_export` — a captured trace exported in the Chrome Trace Event format loads as valid trace JSON and round-trips its span count; CPU scopes are complete (`ph: X`) events, GPU passes sit on their own track, counters are counter (`ph: C`) events.
 - Definition: the `--live` transport and discovery written into render_gui_spec's Profiler section and approved by the physics reviewer.
 

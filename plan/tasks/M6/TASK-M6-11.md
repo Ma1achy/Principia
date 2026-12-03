@@ -37,7 +37,7 @@ The camera is wired into scheduler priority: `P_tile = w_v·P_visible + w_z·P_z
 - Proposal: the P_focus decay constants with scripted-hover evidence; the human confirms them at the M6 gate.
 - `cargo test -p engine frontier_cross_check` — on a scripted camera path the incremental frontier matches the from-scratch rebuild at every cross-check; a stale priority injected into the incremental frontier makes the cross-check fail; the from-scratch path is kept and callable.
 - `cargo test -p engine frontier_reprioritise` — a quad already queued has its priority changed, and the queue pops it in its new order relative to the other queued quads.
-- Proposal: N, the frames between cross-checks, with the from-scratch rebuild's cost per cross-check on scripted camera paths; the human confirms it at the M6 gate and it is recorded in decisions.md.
+- Proposal: N, the frames between cross-checks, with the from-scratch rebuild's cost per cross-check on scripted camera paths; the human confirms it at the M6 gate.
 - Review checklist (physics) — Part 6 gives `P_visible`'s formula over the quad's visible part, so a quad half off-screen ranks on its on-screen part; the doc change is merged with the physics reviewer's approval.
 
 ## Notes

@@ -49,8 +49,8 @@ as the colour resolve.
 - Review checklist (qa) — the ensemble rows of render contract Part 6's field-view table are ticked against the generated catalogue on a real E ≥ 1 resolve.
 - `cargo xtask gate gauge-invariance` — a small grid run at alpha = 0.25, 1 and 4 with t rescaled by alpha^{3/2}: `spread_shape` agrees across the three to ~10 decimals.
 - `cargo xtask gate energy-control` — the `near-field` slice (`fixtures/slices.toml`) run to t = 13: `error_ratio` reads 1.0000.
-- `cargo xtask gate gauge-invariance --propose` — first whether `spread_shape` on the f32 path agrees bit for bit across alpha (powers of two, so the rescaling is exact), and only where it doesn't, its agreement across alpha measured on the f32 path and stated; the human confirms it at the M5 gate and it is recorded in decisions.md.
-- `cargo xtask gate energy-control --propose` — `error_ratio` at t = 13 measured on each precision path, with the agreement each is held to; the human confirms it at the M5 gate and it is recorded in decisions.md.
+- `cargo xtask gate gauge-invariance --propose` — first whether `spread_shape` on the f32 path agrees bit for bit across alpha (powers of two, so the rescaling is exact), and only where it doesn't, its agreement across alpha measured on the f32 path and stated; the human confirms it at the M5 gate.
+- `cargo xtask gate energy-control --propose` — `error_ratio` at t = 13 measured on each precision path, with the agreement each is held to; the human confirms it at the M5 gate.
 
 ## Notes
 - How `error_ratio` enters `ensemble_spread` is open in §3.7 ("how error_ratio enters is OPEN"); this task stores it
@@ -60,4 +60,4 @@ as the colour resolve.
 - H and σ²_T are computed at resolve here; the copy offsets are TASK-M4-06's.
 - The tier-gated ensemble views are closed here on a real resolve.
 - This task closes the two dd_validation_orbits §2 gates that read the ensemble spread and `error_ratio`, which are first computed here (gauge invariance, energy control).
-- GPU-vs-CPU agreement within a stated f32 tolerance is an internal check, continuous and blocking, measured, not assumed. The gauge-invariance gate's "~10 decimals" names no f32 tolerance (the f32 runs may agree bit for bit, or not to ten decimals) and the energy-control gate's "1.0000" names no precision path, so each gets an f32 calibration, closed here (human confirmation at the M5 gate, then recorded in decisions.md).
+- GPU-vs-CPU agreement within a stated f32 tolerance is an internal check, continuous and blocking, measured, not assumed. The gauge-invariance gate's "~10 decimals" names no f32 tolerance (the f32 runs may agree bit for bit, or not to ten decimals) and the energy-control gate's "1.0000" names no precision path, so each gets an f32 calibration, closed here (human confirmation at the M5 gate).

@@ -18,11 +18,11 @@ Every target past the horizon cap is recorded as "not evaluated within cap", nev
 - The calibration proposal for the raised cap, with its evidence: the recorded rows' periods (the longest is T = 886.09) and the run's measured cost.
 
 ## Acceptance tests
-- `cargo xtask gate replication --target raised-cap --propose` — CALIBRATION: the cap proposed from the recorded rows' periods and the measured cost of the run; the run's report lists every row it evaluates with OC-1's, OC-3's and OC-6's measures, and every row still past the raised cap as "not evaluated within cap", never as a failure; control: a row past the raised cap must read "not evaluated within cap", not pass or fail; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
+- `cargo xtask gate replication --target raised-cap --propose` — CALIBRATION: the cap proposed from the recorded rows' periods and the measured cost of the run; the run's report lists every row it evaluates with OC-1's, OC-3's and OC-6's measures, and every row still past the raised cap as "not evaluated within cap", never as a failure; control: a row past the raised cap must read "not evaluated within cap", not pass or fail; reviewer-checked, confirmed by the human with the M9 report.
 - `scripts/check_no_atlas_params.sh` — prints `ok`: `atlas-params.json` is not committed, and nothing in this task reads it.
 
 ## Notes
-- Calibrations proposed here (human confirmation with the M9 report, then recorded in decisions.md): the raised cap.
+- Calibrations proposed here (human confirmation with the M9 report): the raised cap.
 - The atlas data are used under CC BY 4.0, credited to https://www.threebodyorbits.com with `docs/incoming/2026-10-26_orbit_catalogues/CITATIONS.md`'s per-family credits, on every fixture, export and figure. `atlas-params.json` never enters the repo (`scripts/check_no_atlas_params.sh`).
 - Reference data are read from the records named in each requirement's verify; the records stay records, and the contract is `principia_dd_replication.md`.
 - Its targets are measurements, never gates: each is scored in M9, or early as a peek (information only, `docs/verification/peek_log.md`), and its outcome is PASS, EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a failure that blocks; like-for-like is checked first, and nothing is tuned, loosened or special-cased to pass (`docs/design/principia_dd_replication.md` § "12.3 Outcomes, the like-for-like check and the forbidden moves"). The tier each target binds (§ "12.2 Tiers"): (b). Its calibrations are confirmed by the human with the M9 report.

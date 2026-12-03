@@ -24,9 +24,9 @@
 
 ## Acceptance tests
 - `cargo test -p engine error_ratio_third_scale` — an ensemble whose error_ratio departs from 1.0 triggers third-scale acquisition; no failed_fraction field or reference exists.
-- `cargo xtask gate error-ratio-threshold` — the threshold separates exact-dynamics footprints from integration-error footprints on the measured cases (RC §7.19c), with its false-alarm rate reported; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate and it is recorded in `decisions.md`.
+- `cargo xtask gate error-ratio-threshold` — the threshold separates exact-dynamics footprints from integration-error footprints on the measured cases (RC §7.19c), with its false-alarm rate reported; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate.
 - Review checklist (physics) — the ledger replaces "how error_ratio enters is OPEN" with the rule, consistent with indeterminate being read from error_ratio; the doc change is merged with the physics reviewer's approval.
-- `cargo xtask gate gate-eta-pair` — a sweep over the pair (the ledger's eta = 0.005 and 0.02 cases included) showing the chosen pair reaches the trust bar; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate and it is recorded in `decisions.md`.
+- `cargo xtask gate gate-eta-pair` — a sweep over the pair (the ledger's eta = 0.005 and 0.02 cases included) showing the chosen pair reaches the trust bar; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate.
 - `cargo xtask gate gate-eta-pair` (the recorded (threshold, eta) pair) — a recorded measurement fixes (threshold, eta) together.
 - Review checklist (physics) — no acceptance gate uses alpha_E; frame certification uses error_ratio_max.
 - Definition: the third scale (level, trigger, three-point fit) written into dd_generation_root's scaling-exponent section and approved by the physics reviewer.

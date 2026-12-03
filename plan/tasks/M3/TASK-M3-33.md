@@ -22,10 +22,10 @@
 
 ## Acceptance tests
 - `cargo xtask gate escape-checks` — recorded results of check 2 and check 3 on the corrected detector (thresholds calibrated), check 1 recorded as passed from prin-rs; the harness's §2.4 march leaves the payload buffer byte-identical.
-- `cargo xtask gate escape-checks --propose check2` — the separation-growth test, its horizon and the fixture set, with the check's result on the corrected detector; the human confirms at the M3 gate and it is recorded in decisions.md.
-- `cargo xtask gate escape-checks --propose check3` — the deep-interior chart region, the horizon and the pass threshold, with the check's result on the corrected detector; the human confirms at the M3 gate and it is recorded in decisions.md.
+- `cargo xtask gate escape-checks --propose check2` — the separation-growth test, its horizon and the fixture set, with the check's result on the corrected detector; the human confirms at the M3 gate.
+- `cargo xtask gate escape-checks --propose check3` — the deep-interior chart region, the horizon and the pass threshold, with the check's result on the corrected detector; the human confirms at the M3 gate.
 - `cargo xtask gate escape-rebind` — every trajectory that fires escape on a fixture slice, integrated past firing, on `Δ_sync`, to the five calibrated physical offsets: none re-bind; and `cargo test -p kernel escape_not_transient` — the close-encounter fixture (E_rel briefly positive, closure unsettled) does not fire.
-- Review checklist (physics) — the five offsets in physical time, read from the prin-rs measurement's grid (`t_max`, `n_sync`) with its source; the human confirms them at the M3 gate and they are recorded in decisions.md.
+- Review checklist (physics) — the five offsets in physical time, read from the prin-rs measurement's grid (`t_max`, `n_sync`) with its source; the human confirms them at the M3 gate.
 
 ## Notes
 - This task also carries the harness byte-identity arm that TASK-M3-17 names.

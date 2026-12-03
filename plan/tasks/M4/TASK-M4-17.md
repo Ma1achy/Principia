@@ -21,9 +21,9 @@ The test that certifies "the picture is the same": over a uniform grid (not quad
 
 ## Acceptance tests
 - `cargo xtask gate aggregate-survey` — nightly and before-release headless run on a uniform grid on both instantiations: outcome-class fractions within grid sampling noise; boundary sets match within 1–2 pixels; statistic and threshold as calibrated by `survey-statistic`.
-- `cargo xtask gate survey-statistic` — the proposal names the statistic and sets the threshold from the measured sampling noise on uniform grids; recorded in decisions.md after the human confirms it at the M4 gate.
+- `cargo xtask gate survey-statistic` — the proposal names the statistic and sets the threshold from the measured sampling noise on uniform grids; at the M4 gate.
 - `cargo test -p engine prebake_uniform` plus code review — the prebake entry point advances every tile to t and stitches; it asserts Policy/quadtree refinement is disabled and no camera/frame budget is consulted.
 
 ## Notes
-- The survey statistic's threshold is a calibration: the PR carries the proposed value, its evidence and the reviewer's check, marked pending; the human confirms it at the M4 gate and it is then recorded in decisions.md.
+- The survey statistic's threshold is a calibration: the PR carries the proposed value, its evidence and the reviewer's check, marked pending; the human confirms it at the M4 gate.
 - Any fraction quoted from the survey is shown to converge under grid refinement first.

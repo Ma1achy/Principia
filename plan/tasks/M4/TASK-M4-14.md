@@ -30,6 +30,6 @@ debug_tooling_plan §G's integration tests with a display, now on payloads the G
 - `cargo xtask golden substep-heatmap` — a close-encounter IC (one with `max|ΔE| ≫ |ΔE_final|`) shows a hot spot that moves over playback.
 
 ## Notes
-- The cross-check tolerances are a calibration: the PR carries the proposed value, its evidence and the reviewer's check, marked pending; the human confirms it at the M4 gate and it is then recorded in decisions.md.
+- The cross-check tolerances are a calibration: the PR carries the proposed value, its evidence and the reviewer's check, marked pending; the human confirms it at the M4 gate.
 - Each cross-check is shown able to fail (a deliberately broken accumulator turns it red) before its green result is read (pitfalls §3, §9).
 - `cargo xtask gate invariant-gradient` (TASK-M2-12) consumes this gate's gradient part: its `gate.json` cites the cross-check tolerance for the threshold and the region minimum, provisional, with 256 f32 eps proposed by TASK-M2-12's PR from that gate's measurement (healthy: 4.50 eps worst over 40 960 pixels; broken: the perturbed construction at 8.4e6 eps). The value confirmed here replaces it in that `gate.json`. Caveat: the monotone measure means something only while the bottom row's spacing `K_max/(n − 1)^γ_K` exceeds the threshold (true on the gate's 64 rows, not at 512).

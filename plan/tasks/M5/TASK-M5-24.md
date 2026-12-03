@@ -33,13 +33,13 @@ in-flight queue depth is kept shallow, its value proposed as a calibration.
 - `cargo xtask bench main-thread-latency` — under heavy scheduler load, main-thread frame/input latency shows no hitch (record max frame time).
 - Review checklist (code) — the loop has no blocking await on GPU completion; it is hosted on a dedicated render thread, not the input/GUI thread.
 - `cargo xtask bench deep-zoom-landing` — deep-zoom gesture landing with dozens of Jacobian quads: frame time stays within budget.
-- Review checklist (perf) — decisions.md records the budget with its evidence: frame-time percentiles on the deep-zoom landing benchmark with dozens of Jacobian quads; the proposed value is marked pending and the human confirms it at the M5 gate, then it is recorded in `decisions.md`.
-- `cargo xtask bench deep-zoom-landing` — produces the evidence for the proposal: decisions.md records the budget with its evidence: frame-time percentiles on the deep-zoom landing benchmark with dozens of Jacobian quads.
+- Review checklist (perf) — the PR records the budget with its evidence: frame-time percentiles on the deep-zoom landing benchmark with dozens of Jacobian quads; the proposed value is marked pending and the human confirms it at the M5 gate.
+- `cargo xtask bench deep-zoom-landing` — produces the evidence for the proposal: the PR records the budget with its evidence: frame-time percentiles on the deep-zoom landing benchmark with dozens of Jacobian quads.
 - `cargo test -p engine background_priority` — under a running export the frame loop keeps its budget.
 - `cargo test -p engine backgrounding_stops_gpu` — hiding the tab halts dispatches; the record logs it.
 - `cargo xtask bench input-to-photon` — measured input-to-photon latency with in-flight depth recorded in telemetry.
-- Review checklist (perf) — decisions.md records the depth with its evidence: measured input-to-photon latency and throughput at each candidate depth; the proposed value is marked pending and the human confirms it at the M5 gate, then it is recorded in `decisions.md`.
-- `cargo xtask bench input-to-photon` — produces the evidence for the proposal: decisions.md records the depth with its evidence: measured input-to-photon latency and throughput at each candidate depth.
+- Review checklist (perf) — the PR records the depth with its evidence: measured input-to-photon latency and throughput at each candidate depth; the proposed value is marked pending and the human confirms it at the M5 gate.
+- `cargo xtask bench input-to-photon` — produces the evidence for the proposal: the PR records the depth with its evidence: measured input-to-photon latency and throughput at each candidate depth.
 
 ## Notes
 - The per-frame budget and the queue depth are calibrations: proposed values with evidence in the PR; the human

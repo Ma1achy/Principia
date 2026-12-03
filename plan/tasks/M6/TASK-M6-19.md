@@ -22,7 +22,7 @@ A cheap `sea_fraction(eps)` estimator, computable before any descent, built afte
 
 ## Acceptance tests
 - `cargo test -p engine sea_fraction_estimator` (tolerance calibrated) — estimator's sea_fraction matches the full-cache footprint-spread CDF on the tolerance-study fixtures within a recorded tolerance.
-- `cargo xtask gate sea-fraction` — decisions.md records the target with its evidence: estimator sea_fraction against the full-cache footprint-spread CDF on the tolerance-study fixtures, and the tier-derivation error that error costs; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate and it is recorded in `decisions.md`.
+- `cargo xtask gate sea-fraction` — the PR records the target with its evidence: estimator sea_fraction against the full-cache footprint-spread CDF on the tolerance-study fixtures, and the tier-derivation error that error costs; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate.
 - Definition: the sea_fraction estimator's method written into refinement_policy §5.1 and approved by the physics reviewer.
 
 ## Notes

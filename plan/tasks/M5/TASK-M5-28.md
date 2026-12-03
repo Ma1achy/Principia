@@ -58,7 +58,7 @@ readback.
 - `cargo test -p prin profile_deep_zoom_03` — the Profiler section defines `deep_zoom_03`; `prin profile --scenario deep_zoom_03 --frames 600` run twice gives the same frame count and the same scope / event sequence; physics reviewer approved the definition.
 - `cargo test -p prin batch_parses_interactive` — a prin batch output parses with the interactive parser.
 - `cargo test -p engine frame_dmin_counters` — a frame whose march packs one NaN and one negative `d_min` records `dmin_nan_unset = 1` and `dmin_negative_floored = 1` in that frame's record; the next frame, with neither, records 0 and 0; the frame loop never waits on the readback.
-- Review checklist (perf) — file sizes of a long 60 fps session with idle stretches under the chosen scheme and N, with every motion frame kept; the proposed value is marked pending and the human confirms it at the M5 gate, then it is recorded in `decisions.md`.
+- Review checklist (perf) — file sizes of a long 60 fps session with idle stretches under the chosen scheme and N, with every motion frame kept; the proposed value is marked pending and the human confirms it at the M5 gate.
 
 ## Notes
 - `substep_histogram` is this task's: it is the frame record's task and shares the `d_min` counters' readback.

@@ -36,7 +36,7 @@ Hover and click map the pointer through the single Y-flip, decode the IC on the 
 - `cargo test -p engine hover_shared_result` — hover issues no GPU readback; trace and sound consume the same computeIC result.
 - Review checklist (perf reviewer), with `cargo xtask bench hover-in-flight` — rapid hover moves issue at most one completed integration per settle; frame time unaffected by an in-flight trace.
 - `cargo test -p engine hover_budget_incomplete` — a near-collision IC under motion returns a partial trajectory flagged incomplete; after dwell the full trajectory arrives.
-- `cargo xtask bench hover-step-budget` — the proposal shows the total_substeps distribution (p1 to p99) of hover ICs and the per-frame cost of the chosen budget against the 60 fps frame; a reviewer checks the proposal and the human confirms the value at the M8 gate, then it is recorded in `decisions.md`.
+- `cargo xtask bench hover-step-budget` — the proposal shows the total_substeps distribution (p1 to p99) of hover ICs and the per-frame cost of the chosen budget against the 60 fps frame; a reviewer checks the proposal and the human confirms the value at the M8 gate.
 
 ## Notes
 - pointer_channels §3's per-frame-during-motion budget is normative beside §4; trajectory_viewing §1's responsiveness paragraph stays superseded.

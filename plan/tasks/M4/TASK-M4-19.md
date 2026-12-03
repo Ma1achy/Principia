@@ -28,7 +28,7 @@ The first measurements of the kernel the corpus leaves to the build. The march k
 - `cargo xtask bench march-bottleneck` — the march kernel profiled at production dispatch granularity; bound type and spill counts recorded.
 - `cargo xtask bench quad-n` — N = 8 vs N = 16 profiled on a WebGPU target and the result recorded; `cargo test -p engine workgroup_limits` asserts N² ≤ `maxComputeInvocationsPerWorkgroup` (measured) for every tier and Custom value.
 - `cargo test -p kernel quad_thread_constant` plus perf review — one constant for the quad thread count in the shared source; all docs/config reference it.
-- `cargo test -p engine tier_n_cap` — Ultra and Extreme have N = 16 (N² = 256); proposal: their E and render scale with evidence (the N = 8 vs 16 benchmark, the memory estimator), reviewer-checked, confirmed by the human at the M4 gate and recorded in decisions.md.
+- `cargo test -p engine tier_n_cap` — Ultra and Extreme have N = 16 (N² = 256); proposal: their E and render scale with evidence (the N = 8 vs 16 benchmark, the memory estimator), reviewer-checked, confirmed by the human at the M4 gate.
 
 ## Notes
 - Ultra and Extreme cap N at 16 and scale through E and render scale, whose values stay calibrated here.

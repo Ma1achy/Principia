@@ -23,11 +23,11 @@ The replication suite's targets TM-1 run as engine tests (`principia_dd_replicat
 
 ## Acceptance tests
 - `cargo xtask gate replication --target TM-1` — Tables 1, 2 and 4 transcribed twice once the paper is in the repo (rule 1, 2); no remap: the frame check a tested function; the measured d_min slope per point within the calibrated tolerance; control: an approach line through a point off the table must not converge; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
-- `cargo xtask gate replication --target TM-1 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
+- `cargo xtask gate replication --target TM-1 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report.
 - `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed.
 
 ## Notes
-- Calibrations proposed here, each confirmed by the human with the M9 report and then recorded in decisions.md.
+- Calibrations proposed here, each confirmed by the human with the M9 report.
 - Waits on Tanikawa & Mikkola 2021 (doi:10.1007/s10569-021-10050-8): it is paywalled, so it is listed for the human to fetch, and the task starts only once it is in the repo.
 - Every published table this task commits as a fixture is transcribed twice, independently, and the two copies are diffed before the commit, each row recording its page; both copies and the diff stay beside the fixture. A table a record has already transcribed twice and diffed is copied with its sha256 and the record's diff cited. Never tune to match: a disagreement with the paper goes to `REVIEW_QUEUE.md` with both numbers, and the fixture is not edited.
 - Reference data are read from the records named in each requirement's verify; the records stay records, and the contract is `principia_dd_replication.md`.

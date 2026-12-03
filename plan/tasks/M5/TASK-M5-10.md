@@ -35,10 +35,10 @@ check.
 - `cargo test -p engine payload_estimate_table` — estimator at 1080p E=3 FTLE-on returns 1.327 + 0.133 = 1.460 GB; 4K E=3 FTLE-on 5.308 + 0.531 = 5.839 GB (payload §7 at 160 / 112 B, the widths from TASK-M3-41 on); the estimator's figure is unchanged with checkerboard on and off.
 - `cargo test -p engine memory_tiers_table` — estimator output for each tier × {1080p, 1440p, 4K} equals the formula at 160/112 B, the widths from TASK-M3-41 on, whose recheck recomputes memory_tiers §4 at them with the reduction term `size_of(QuadReduction) × quads`, counted at every `N`, Custom's included, and a control omitting it differs at small `N`; the Ultra and Extreme rows and the totals that depend on them are provisional and are recomputed when the Ultra and Extreme calibration lands.
 - Review checklist (perf) — the fit check sums every term and applies the margin.
-- `cargo xtask bench memory-fit-margin` — the proposal records the margin with its method: estimator figures against measured process memory across tiers and resolutions; reviewer-checked, confirmed by the human at the M5 gate and recorded in decisions.md.
+- `cargo xtask bench memory-fit-margin` — the proposal records the margin with its method: estimator figures against measured process memory across tiers and resolutions; reviewer-checked, confirmed by the human at the M5 gate.
 
 ## Notes
 - The estimator must credit checkerboard with no memory saving.
-- The memory-fit margin is an M5 calibration closed here (memory_tiers §8 gives no number), proposed here with human confirmation at the M5 gate, then recorded in decisions.md; the fps thresholds stay in M8 (TASK-M8-25).
+- The memory-fit margin is an M5 calibration closed here (memory_tiers §8 gives no number), proposed here with human confirmation at the M5 gate; the fps thresholds stay in M8 (TASK-M8-25).
 - The estimate counts one `QuadReduction` per quad, leaves and ancestors, at
   every `N` (memory_tiers §3); §4's totals predate the term, so this task recomputes them with it.

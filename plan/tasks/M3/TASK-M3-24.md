@@ -34,5 +34,5 @@ The ground-truth validation suite exists in `crates/validation`, separate from p
 - `cargo test -p validation entry_paths` — figure-eight/Burrau via Path A report the CHECK 1 residual and CHECK 2 behaviour; Euler collinear via the Path B entry point.
 - Review (physics): Burrau and other benchmark runs carry the pinned r_coll in provenance.
 - The note lists each fixture with its source and the quantities asserted; physics reviewer approved.
-- The proposal cites the reference computation's regularisation and derives the benchmark r_coll from it; the human confirms it at the M3 gate and it is recorded in decisions.md.
+- The proposal cites the reference computation's regularisation and derives the benchmark r_coll from it; the human confirms it at the M3 gate.
 - The note gives the Path B entry's signature and what it bypasses; physics reviewer approved.

@@ -28,7 +28,7 @@ charts only; a start found kept in the signed state; conserved axes shown `T`-in
   per-pixel horizon labelled; controls: a pixel past the threshold drawn unmasked, a single global horizon where the
   rescale differs per pixel, an unsigned (mirrored) start, each failing.
 - Proposal: the round-trip miss threshold with its evidence (the per-pixel miss distribution on a stated grid and `T`, and
-  the share masked), checked by the physics reviewer, confirmed by the owner at the M8 gate and recorded in decisions.md;
+  the share masked), checked by the physics reviewer, confirmed by the owner at the M8 gate;
   never a value chosen in the PR.
 
 ## Notes

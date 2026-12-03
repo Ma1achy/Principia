@@ -32,7 +32,7 @@ The `Floor` decision exists: `alpha_area = log2(unresolved_area(coarse) / unreso
 - `cargo xtask gate alpha-two-level` (fixture `fixtures/gates/alpha_area/shore`) — on a line (shore) fixture across 15 splits, alpha_area lies in [1.00, 1.05] (the one-level form reads 0 for edge cells).
 - `cargo test -p engine neighbour_agreement` — white-noise fixture: structured count ≈ chance (a few in ten thousand); coherent fixture: neighbours within 11° count.
 - `cargo test -p engine alpha_area_r42_defects` — Empty-mask and full-mask fixtures give different results (not both 0.0000); a negative-exponent fixture is refused (no d > 2); alpha_lo = 0.005.
-- `cargo xtask gate neighbour-angle` — decisions.md records the exact angle with its evidence: structured counts on the white-noise fixture (≈ chance) and on coherent fixtures at the chosen angle; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate and it is recorded in `decisions.md`.
+- `cargo xtask gate neighbour-angle` — the PR records the exact angle with its evidence: structured counts on the white-noise fixture (≈ chance) and on coherent fixtures at the chosen angle; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate.
 
 ## Notes
 - The neighbour-agreement angle (~11°) is proposed here as a calibration; the stop-rule test uses the calibrated value.

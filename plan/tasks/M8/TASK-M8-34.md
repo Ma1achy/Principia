@@ -25,8 +25,8 @@ The Measure tool lets the user drag a square region on the plot, draws the sampl
 - `cargo xtask gate measure-dimension` (tolerance calibrated) — on a fixture region of known boundary dimension, D = 2 − α is reported with its fit error; the method, samples, ε range and classifier are shown.
 - `cargo test -p engine measure_hazard_actions` — each button produces its paired result; the N / 2N pair differs only in sample count.
 - Doc review of `docs/gui/principia_render_gui_spec.md` § "G10. Measure — a tool on the figure (`10_measure.png`)" — §G10 names the fixture, its known dimension and the default classifier (e.g. outcome class); the physics reviewer approves the doc change before merge.
-- Review checklist (physics reviewer) of the ε range and sample proposal — the proposal shows the log-log fit's stability over the chosen ε range and sample count on the known-dimension fixture; a reviewer checks the proposal and the human confirms the value at the M8 gate, then it is recorded in `decisions.md`.
-- `cargo xtask gate measure-dimension` — the proposal shows the fitted α on the fixture at the default settings and the tolerance with its margin; a reviewer checks the proposal and the human confirms the value at the M8 gate, then it is recorded in `decisions.md`.
+- Review checklist (physics reviewer) of the ε range and sample proposal — the proposal shows the log-log fit's stability over the chosen ε range and sample count on the known-dimension fixture; a reviewer checks the proposal and the human confirms the value at the M8 gate.
+- `cargo xtask gate measure-dimension` — the proposal shows the fitted α on the fixture at the default settings and the tolerance with its margin; a reviewer checks the proposal and the human confirms the value at the M8 gate.
 - Definition: the Measure threshold sweep written into render_gui_spec §G10 and approved by the physics reviewer.
 
 ## Notes

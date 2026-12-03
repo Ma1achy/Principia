@@ -22,13 +22,13 @@ The self-validating render of dd_validation_orbits §6.1: the closure field on t
 
 ## Acceptance tests
 - `cargo xtask golden closure-freefall` — render the z_q = 0 plane; the known free-fall orbit locations light up at the calibrated threshold.
-- `cargo xtask gate closure-threshold` — renders the plane, reads closure at the known orbit locations against the background and states the threshold; recorded in decisions.md after the human confirms it at the M4 gate.
+- `cargo xtask gate closure-threshold` — renders the plane, reads closure at the known orbit locations against the background and states the threshold; at the M4 gate.
 - `cargo test -p render closure_floor_label` plus physics review — closure readouts carry the precision path and its floor; a 1e-9 reference orbit reading ~1e-7 on the GPU is labelled saturated.
 - Physics reviewer on the doc change — the payload doc names each place the floor is reported; every closure display or export path shows the floor for its precision.
 - `cargo test -p engine orbit_candidate_requires_f64` plus code review — any orbit-candidate report routes through the f64 inspector closure test; nothing ranks by f32 closure.
 
 ## Notes
-- The closure threshold is a calibration: the PR carries the proposed value, its evidence and the reviewer's check, marked pending; the human confirms it at the M4 gate and it is then recorded in decisions.md.
+- The closure threshold is a calibration: the PR carries the proposed value, its evidence and the reviewer's check, marked pending; the human confirms it at the M4 gate.
 - Where the closure floor is reported is a definition: the doc change is part of this PR and needs the physics reviewer's approval before merge.
 - The threshold is relative to the observed background distribution, never an absolute cutoff by eye (pitfalls §3: closure spans decades).
 - Export paths arrive in M7/M8; the definition written here governs them.

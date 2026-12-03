@@ -58,7 +58,7 @@
 - `cargo test -p kernel softened_chazy` — the two-body potentials soften at ε ≠ 0, and ε = 0 is bit-identical; control: a Newtonian U commits a different label.
 - `cargo xtask gate chazy-parity` — its ε ≠ 0 arm: the f32 label against the f64 one, a differing sample within the band of a sign change of a two-body energy or a K/U band edge or failing, as at ε = 0.
 - `cargo test -p gui softened_energy_axis` — the axis label and the Inspector's two energies, each with its control.
-- Review checklist (physics reviewer) — the range of `ε`: the proposal measures what sets each end and states it, with its evidence; reviewer-checked, confirmed by the human and recorded in `decisions.md`.
+- Review checklist (physics reviewer) — the range of `ε`: the proposal measures what sets each end and states it, with its evidence; reviewer-checked, confirmed by the human.
 
 ## Notes
 - Under the warp a tilt into a shape or mass control moves the axis with `U`, so the tilted arm is per pixel.
@@ -68,6 +68,6 @@
 - `E_rel` and the gate's pair energies are branch inputs (integrator contract Part 4), so softening them adds to that enumeration, and `softened_reach` and `softened_gpu_parity` hold neither the branch's parity nor its form: the deliverable, `softened_tier_l` and TASK-M4-03 as a dependency follow.
 - The fragment decode's and the energy-agreement view's `ε ≠ 0` sentences are held where those checks run, on both GPU backends, not by `cargo test -p kernel` and not by `softened_gpu_parity`, whose per-decode comparison is the compute decode.
 - A build task, not a target: it is not scored, its tests block its own merge, and TASK-M9-37, the report, does not wait on it. It sits in M9 because `plan/MILESTONES.md` calls M0 to M8 the core build and no other milestone follows it.
-- Calibrations proposed here (human confirmation with the M9 report if this task has landed by then, otherwise in the next batch after it lands, then recorded in decisions.md): the range of `ε`.
+- Calibrations proposed here (human confirmation with the M9 report if this task has landed by then, otherwise in the next batch after it lands): the range of `ε`.
 - Scheduled late; the early-merge test does not bring it forward.
 - The Newtonian `U` reaches every axis that reads `U`: the lone, mixed and Chart-builder `E` axes and the virial ratio, each labelled, the softened value beside it in the Inspector, and on the virial ratio the Inspector shows the axis's disagreement with the stored `virial_ratio`.

@@ -23,7 +23,7 @@ The free-group word encoder reproduces the published braid class of Šuvakov–D
 ## Acceptance tests
 - `cargo test -p validation word_braid_class` — for each gallery orbit used, the computed word, under the transcribed branch-cut convention, equals the published class.
 - `cargo xtask gate word-truncation` — records the fraction of truncated words over the reference charts at production horizon.
-- `cargo xtask gate word-truncation --propose` — measured truncation rates over the validation fixtures and a representative survey against the proposed threshold; the human confirms it at the M3 gate and it is recorded in decisions.md.
+- `cargo xtask gate word-truncation --propose` — measured truncation rates over the validation fixtures and a representative survey against the proposed threshold; the human confirms it at the M3 gate.
 
 ## Notes
 - The word is read through `kernel::driver::wrapper::integrate_word`, TASK-M3-16's detector at the kernel's accepted substeps, at the default step, recording the steps taken; a resolution failure is reported as such. The fixture's replay of bracketing states says nothing about substeps (symbolic_dynamics_contract §1).

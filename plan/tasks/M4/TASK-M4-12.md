@@ -31,7 +31,7 @@ The presentation half of checkerboard. A stale pixel shows only its own value fr
 - `cargo test -p engine checkerboard_catch_up` — pause mid-playback: the next presented frame has every pixel at `t_now`; the t = 0 and `t_end` frames have no stale pixels.
 - `cargo test -p engine presented_time` (proptest) — with checkerboard Off every presented frame's live quads carry identical t; with checkerboard on the skew is ≤ one dt and zero whenever the playhead is stationary.
 - Code reviewer plus `cargo test -p render stale_reconstruction` (neighbours poisoned, output unchanged) — the reconstruction shader reads only the pixel's own previous colour/state.
-- `cargo xtask gate checkerboard-extrapolation` — a recorded decision with the measured error reduction (≈ −69% on the contract's proxy) and its cost; the default is recorded in decisions.md by the human.
+- `cargo xtask gate checkerboard-extrapolation` — a recorded decision with the measured error reduction (≈ −69% on the contract's proxy) and its cost; the default is by the human.
 - Definition: spread-extrapolation's value, rate source and gate written into checkerboard_contract §2 and approved by the physics reviewer.
 
 ## Notes

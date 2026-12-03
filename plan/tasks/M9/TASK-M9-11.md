@@ -25,11 +25,11 @@ The replication suite's targets Q-2's Theory row, Q-4 run as engine tests (`prin
 
 ## Acceptance tests
 - `cargo xtask gate replication --target Q-4` — (i) exact; its negative control, the 3D thermal form f(E) = 2E, must fail; (ii) a χ² or KS statistic against the printed bins at the calibrated level, with both readings of 'the maximum distance represents the binary' run and recorded; the eccentricity and Z functions are the ones the outcome code uses, not copies; each part's outcome recorded, (i) with its tier, by § 12.2 ((b) for (i); no tier for (ii), which has no integration): PASS where that part's comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition, a part not yet scored reading "not scored" with what it waits on; (ii) has no integration and so no GPU run to wait on; the control still has to fire.
-- `cargo xtask gate replication --target Q-4 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
+- `cargo xtask gate replication --target Q-4 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report.
 - `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed.
 
 ## Notes
-- Calibrations proposed here, each confirmed by the human with the M9 report and then recorded in decisions.md.
+- Calibrations proposed here, each confirmed by the human with the M9 report.
 - Every published table this task commits as a fixture is transcribed twice, independently, and the two copies are diffed before the commit, each row recording its page; both copies and the diff stay beside the fixture. A table a record has already transcribed twice and diffed is copied with its sha256 and the record's diff cited. Never tune to match: a disagreement with the paper goes to `REVIEW_QUEUE.md` with both numbers, and the fixture is not edited.
 - Part of the first batch (`principia_dd_replication.md` § 6).
 - Reference data are read from the records named in each requirement's verify; the records stay records, and the contract is `principia_dd_replication.md`.

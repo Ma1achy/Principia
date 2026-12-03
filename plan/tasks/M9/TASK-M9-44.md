@@ -21,7 +21,7 @@ LL-5 stays closure on the atlas's rows. LL-6 runs what LL-5 can't: the authors' 
 
 ## Acceptance tests
 - `cargo xtask gate replication --target LL-6` — 316 rows parsed from the committed file; each row's closure at its T on the CPU IC inspector at f64; the table against the atlas's `pub_*` for the rows it holds; control: a row with its T perturbed fails closure; the frame conversion a tested function; the outcome recorded with its tier: PASS, EXPLAINED DIVERGENCE or UNEXPLAINED, never a merge condition; the control still has to fire.
-- `cargo xtask gate replication --target LL-6 --propose` — the proposal measures what sets the tolerance; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
+- `cargo xtask gate replication --target LL-6 --propose` — the proposal measures what sets the tolerance; reviewer-checked, confirmed by the human with the M9 report.
 
 ## Notes
 - Li & Liao's 2017 tables were found not correct to the last printed digit on 5 orbits, so a similar limit is plausible here, unmeasured: a row failing by its last digit is a finding about the table's rounding, stated with its measurement, and nothing is tuned.

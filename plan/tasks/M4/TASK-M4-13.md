@@ -30,7 +30,7 @@ The Benettin FTLE as the GPU computes it. The f32 shadow is run in both forms �
 - `cargo test -p render ftle_provisional_stated` — while the FTLE shadow's ‖δ₀‖ and `n_renorm` values are unconfirmed, the horizon map's view and its legend state the calibration (3e-3, 300, 0.2) as provisional and unsupported on close-encounter chaotic orbits, from the one provisional-status source (TASK-M3-73); controls: the view or legend without it, and the statement kept once the values are confirmed, each fail.
 
 ## Notes
-- The improvement threshold is a calibration: the PR carries the proposed value, its evidence and the reviewer's check, marked pending; the human confirms it at the M4 gate and it is then recorded in decisions.md.
+- The improvement threshold is a calibration: the PR carries the proposed value, its evidence and the reviewer's check, marked pending; the human confirms it at the M4 gate.
 - Gap: which `eps` the horizon map uses is not stated by the corpus.
 - TASK-M3-72 is in Depends on: this task needs its known-Lyapunov fixture and builds its displacement-form shadow to the definition there.
 - This is the first task that puts the FTLE in a view and a legend: the provisional status of the FTLE shadow's calibration is stated on the horizon map and its legend, from the one source built in TASK-M3-73; later views read the same statement, each closed by the task that builds it.

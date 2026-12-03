@@ -30,7 +30,7 @@ Deep quads get the linearised decode (deep_zoom §2), on the x₀ and J_D TASK-M
 ## Acceptance tests
 - `cargo xtask gate linear-decode` (decoder test 11; slope tolerance calibrated) — decoder test 11: at quad centre x₀ + J_D·0 equals the full decode exactly; at half-width the error vs full decode shrinks ∝ h² across depths; identical behaviour for an affine chart and the exponential-map shape-sphere chart.
 - Review checklist (physics, code) — CPU quadtree types are f64; the patch is expanded on the CPU in f64 and narrowed once; the GPU's uniforms carry c and h and no x₀ or J_D; inspector integrates in f64.
-- `cargo xtask gate linear-decode --fit-slope` — the proposal fits the log-log slope across depths for an affine and a curve chart and states the tolerance about 2; recorded in decisions.md; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate and it is recorded in `decisions.md`.
+- `cargo xtask gate linear-decode --fit-slope` — the proposal fits the log-log slope across depths for an affine and a curve chart and states the tolerance about 2;; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate.
 - `cargo xtask gate det-jd-links` — compare numeric |det J_D| against the sum of registry log-det Jacobians at sampled points, per link.
 
 ## Notes

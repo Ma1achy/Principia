@@ -31,7 +31,7 @@ The re-registration mechanism's measurements run through the comparison harness:
 - `cargo xtask gate heggie-vs-az` — on the 32-case matrix (`fixtures/case_matrix.toml`), Heggie wins on the recorded cases (31 of 32; err>10, `error_ratio > 10`, 3915 → 74 at prin-rs `8600d45`, the original run at `70cfbc4` giving 3916 → 73) with AZ winning only on 'far'; the default occupant config names Heggie, and the re-run confirms its default time transformation, Eq. 22 at n = 3/2.
 - `cargo xtask gate reregistration-doubling` — double the sync-boundary re-registration count with eta adjusted so steps p50 stays flat within 6%; record the drift-field change in decades against the controls (LC branch 2.5e-6, hysteresis 7.5e-5, AZ ×2 4.4e-1); render config_stability and assert no pale straight-edged wedges (acceptance level calibrated).
 - `cargo xtask gate logh-falsification` — logH and Heggie on the same case matrix with the same RK4 and step control; per-case err and whether logH matches or beats Heggie recorded; the verdict written to pitfalls §4.4.
-- `cargo xtask gate reregistration-doubling --propose` — the default occupant (Heggie) measured under the doubling protocol, the acceptance level stated relative to the controls; the human confirms it at the M3 gate and it is recorded in decisions.md.
+- `cargo xtask gate reregistration-doubling --propose` — the default occupant (Heggie) measured under the doubling protocol, the acceptance level stated relative to the controls; the human confirms it at the M3 gate.
 
 ## Notes
 - Heggie has no re-registration; the doubling protocol's meaning for the default occupant is itself something the proposal must state.

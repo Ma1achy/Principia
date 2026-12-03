@@ -21,7 +21,7 @@ The Research window's first tool seeds periodic orbits from spiral cores where t
 
 ## Acceptance tests
 - `cargo xtask gate research-seed-catalogue` (residual and tolerance calibrated) — on a region containing a catalogue orbit, a seed refines to it and matches its catalogue period.
-- `cargo xtask gate research-seed-catalogue` — the proposal shows residuals and period errors for seeds that refine to catalogue orbits and for seeds that do not; a reviewer checks the proposal and the human confirms the value at the M8 gate, then it is recorded in `decisions.md`.
+- `cargo xtask gate research-seed-catalogue` — the proposal shows residuals and period errors for seeds that refine to catalogue orbits and for seeds that do not; a reviewer checks the proposal and the human confirms the value at the M8 gate.
 
 ## Notes
 - The "winding number" the seeds come from is the payload's winding — the unwrapped phase θ̃ and orbit_count = ⌊|θ̃|/2π⌋; spiral cores are where it diverges.

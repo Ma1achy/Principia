@@ -27,7 +27,7 @@ The Create & locate tab builds an IC, shows where it lands in z and its distance
 ## Acceptance tests
 - `cargo test -p gui create_locate_actions` — build an IC: 'mark' draws a crosshair at z's projection on the current slice; 'lock' sets the lock fields to that z; 'centre' sets z₀; 'keep' adds a kept orbit.
 - `cargo test -p engine degeneracy_routing` (calibrated threshold and tolerance) — a near-degenerate IC flips to direct inject with a flag; random non-degenerate ICs show agreeing paths.
-- `cargo xtask gate inspector-routing` — the proposal measures κ and the chart-encode vs direct-inject difference over near-degenerate and random ICs and states both values; recorded in decisions.md; a reviewer checks the proposal and the human confirms the value at the M8 gate, then it is recorded in `decisions.md`.
+- `cargo xtask gate inspector-routing` — the proposal measures κ and the chart-encode vs direct-inject difference over near-degenerate and random ICs and states both values;; a reviewer checks the proposal and the human confirms the value at the M8 gate.
 - `cargo test -p engine shape_divergence_overlay` — on by default in the Inspector, opening it dispatches one f32 job (and one for the nudged f32 run); in the Trajectory panel the comparison runs for a pinned trajectory and not while following the cursor (control: a panel that runs it on hover fails); for a periodic IC the two curves coincide to f32 tolerance on the sphere and in real space.
 - `cargo xtask gate inspector-classification-regular` — on a regular-region fixture of ICs, CPU and GPU classification agree for every IC.
 - Review checklist (physics reviewer) — the shipped footnote text matches trajectory_viewing §5's wording.

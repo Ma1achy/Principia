@@ -24,11 +24,11 @@ The replication suite's targets LL-3 run as engine tests (`principia_dd_replicat
 
 ## Acceptance tests
 - `cargo xtask gate replication --target LL-3` — both sources' ICs, remapped by a tested function that scales the masses as well as the positions, integrated one period under the default occupant; agreement of the shape and of T·|E|^{3/2} within the calibrated tolerance; controls: the Standish half's, from held data, Hénon's `A = 0` orbit against Li & Liao's F2 at (0.6, 0.8, 1), which must differ; the Yasko & Orlov half's, F1 at (0.6, 0.8, 1) against Yasko & Orlov's Orbit 16, which must differ, run with that half; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
-- `cargo xtask gate replication --target LL-3 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
+- `cargo xtask gate replication --target LL-3 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report.
 - `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed.
 
 ## Notes
-- Calibrations proposed here, each confirmed by the human with the M9 report and then recorded in decisions.md.
+- Calibrations proposed here, each confirmed by the human with the M9 report.
 - The Standish half takes Hénon 1974 (Celest. Mech. 10, 375), held locally,
   as its independent printed source, Table I's `A = 0` row, transcribed twice from the page; its period
   agreement with Li & Liao's F1 at (0.6, 0.8, 1) to 2e-10, the library triage's measurement, is recorded as

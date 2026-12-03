@@ -29,11 +29,11 @@ The three external targets that came from the ground-truth suite are scored as m
 ## Acceptance tests
 - `cargo xtask gate replication --target FF-H` — each orbit returns to rest in the same configuration after one period (tolerance calibrated); order reported; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition.
 - `cargo xtask gate replication --target figure-eight-curve` — the figure-eight shape-sphere curve against the published one, within the calibrated tolerance; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; control: a Lagrange-triangle run's curve must not match; the control still has to fire.
-- `cargo xtask gate replication --target figure-eight-curve --propose` — the proposal measures the curve's deviation at f64 across the eta ladder and states the tolerance, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
+- `cargo xtask gate replication --target figure-eight-curve --propose` — the proposal measures the curve's deviation at f64 across the eta ladder and states the tolerance, with its evidence; reviewer-checked, confirmed by the human with the M9 report.
 - `cargo xtask gate replication --target SP-1-structure` — each feature of the Burrau structural feature set beside Szebehely & Peters's; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; control: a run from a start perturbed until its escaper changes must disagree; the control still has to fire.
 - The note lists each feature and how it is compared structurally; physics reviewer approved.
 
 ## Notes
-- Calibrations proposed here (human confirmation with the M9 report, then recorded in decisions.md): the figure-eight curve tolerance.
+- Calibrations proposed here (human confirmation with the M9 report): the figure-eight curve tolerance.
 - Definitions written here (physics reviewer approves before merge): the Burrau structural feature set.
 - Targets are measurements, never gates: an outcome other than PASS blocks nothing; like-for-like is checked first, and nothing is tuned, loosened or special-cased to pass.

@@ -31,7 +31,7 @@ The integrator is certified as the payload's producer: every generation-root led
 - `cargo xtask golden shape-views` — golden playback frames: the mode-2 view is flat zero; the θ̃ view has no seams; terminal-latched samples frozen (tolerance: 64 U = 2⁻¹⁸ on ‖n‖ − 1 at f32, calibrated at M1).
 - `cargo xtask golden live-march-views` — on a real march the |n|−1 view reads flat zero and the live current-substep effort heatmap shows the march's per-pixel substep counts; both match their own golden images, recorded at the M3 gate.
 - `cargo xtask gate e0-agreement` — on a synthetic and a real survey |E_0 − (K_0 + V_0)| is within the calibrated E₀ agreement tolerance everywhere; the ICDescriptor stores no E₀ field.
-- `cargo xtask gate e0-agreement --propose` — the proposal measures |E_0 − (K_0 + V_0)| on a synthetic and a real survey at each precision and sets the tolerance above it; the human confirms it at the M3 gate and it is recorded in decisions.md.
+- `cargo xtask gate e0-agreement --propose` — the proposal measures |E_0 − (K_0 + V_0)| on a synthetic and a real survey at each precision and sets the tolerance above it; the human confirms it at the M3 gate.
 
 ## Notes
 - The real-march |n|−1 check and the live effort heatmap are closed here; the synthetic-payload half stays in TASK-M1-12.

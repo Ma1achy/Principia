@@ -25,11 +25,11 @@ The replication suite's targets OC-1 run as engine tests (`principia_dd_replicat
 
 ## Acceptance tests
 - `cargo xtask gate replication --target OC-1` — reference data docs/incoming/2026-10-26_orbit_catalogues/threebodyorbits_ics.csv (sha256 52a67e5d…), short periods first, the smallest-rmin rows included on purpose; per row |state(T) − state(0)| at each eta and the fitted order; a row is PASS when its closure sits within the calibrated tolerance of its floor and its order matches the occupant's; control: a row integrated to 0.9·T must fail; every figure carries the CC BY 4.0 credit line of CITATIONS.md; the 667 rows with T > 200, past the cap, are recorded as "not evaluated within cap", counted and named, never as failures; TASK-M9-30 runs them at a raised cap; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
-- `cargo xtask gate replication --target OC-1 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
+- `cargo xtask gate replication --target OC-1 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report.
 - `scripts/check_no_atlas_params.sh` — prints `ok`: `atlas-params.json` is not committed, and nothing in this task reads it.
 
 ## Notes
-- Calibrations proposed here, each confirmed by the human with the M9 report and then recorded in decisions.md.
+- Calibrations proposed here, each confirmed by the human with the M9 report.
 - The atlas data are used under CC BY 4.0, credited to https://www.threebodyorbits.com with `docs/incoming/2026-10-26_orbit_catalogues/CITATIONS.md`'s per-family credits, on every fixture, export and figure. `atlas-params.json` never enters the repo (`scripts/check_no_atlas_params.sh`); no task may commit it.
 - 667 atlas rows have T > 200, past the cap; they are recorded as "not evaluated within cap", counted and named, never as failures; TASK-M9-30 runs them at a raised cap.
 - One of the orbit catalogue's six tests (`docs/incoming/2026-10-26_orbit_catalogues/INSTRUCTION_orbit_catalogues_2026-10-26.md` § "What to do with it (an addition to tier A)").

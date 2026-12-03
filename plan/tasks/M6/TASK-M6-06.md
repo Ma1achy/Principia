@@ -29,7 +29,7 @@ The tree coarsens under a live playhead: a parent whose four children are leaves
 - `cargo test -p engine merge_memory_expiry` — expired memory is distinguishable from absent memory (not an assert_ne!); expiry does not revert to first-time flooring (421 vs 645 quads regression).
 - `cargo test -p engine capped_leaf_redecidable` — the moving pulse (`fixtures/moving_pulse.toml`): the tree coarsens to the static 69 quads rather than 149.
 - `cargo test -p engine latch_dropped_on_evict_merge` — a latched footprint keeps its quad split while resident; evict or merge the quad: its latches are gone and no latch memory remains; revisiting the region re-discovers the split from fresh state.
-- `cargo xtask gate latch-cost` — per named slice (dd_refinement_policy §5's near-field, deep interior, config_stability, tilt_plambda), resident quads with and without the latch over a live playhead to the horizon, the difference and its share of the resident count; proposal with that evidence, confirmed by the human at the M6 gate and recorded in `decisions.md`.
+- `cargo xtask gate latch-cost` — per named slice (dd_refinement_policy §5's near-field, deep interior, config_stability, tilt_plambda), resident quads with and without the latch over a live playhead to the horizon, the difference and its share of the resident count; proposal with that evidence, confirmed by the human at the M6 gate.
 
 ## Notes
 - The live tree is not bitwise the static tree: it contains the static tree at the horizon, equal when footprint spreads are monotone in time; a merge doesn't drop a latch while the quad is resident. The latch is evaluated on the GPU and only its verdict returns.

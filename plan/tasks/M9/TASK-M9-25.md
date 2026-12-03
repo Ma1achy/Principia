@@ -23,11 +23,11 @@ The replication suite's targets V-11 run as engine tests (`principia_dd_replicat
 
 ## Acceptance tests
 - `cargo xtask gate replication --target V-11` — the primaries once in the repo (rule 1); their tables transcribed twice; the limits at the calibrated level; control: the prograde limit applied to retrograde runs must fail; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
-- `cargo xtask gate replication --target V-11 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
+- `cargo xtask gate replication --target V-11 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report.
 - `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed.
 
 ## Notes
-- Calibrations proposed here (human confirmation with the M9 report, then recorded in decisions.md): the tolerance for V-11.
+- Calibrations proposed here (human confirmation with the M9 report): the tolerance for V-11.
 - Every published table this task commits as a fixture is transcribed twice, independently, and the two copies are diffed before the commit, each row recording its page; both copies and the diff stay beside the fixture. A table a record has already transcribed twice and diffed is copied with its sha256 and the record's diff cited. Never tune to match: a disagreement with the paper goes to `REVIEW_QUEUE.md` with both numbers, and the fixture is not edited.
 - Reference data are read from the records named in each requirement's verify; the records stay records, and the contract is `principia_dd_replication.md`.
 - V-11 proceeds from Part I (Mylläri et al. 2018), read from the University of Turku repository's version; its publisher PDF is held locally and never committed. Any table is transcribed twice and diffed; if what V-11 needs differs between the versions, stop and queue it. Valtonen & Karttunen 2006 § 10.6 (p. 271) is secondary, cited by page. Part II's definitions are transcribed in `docs/incoming/2026-10-28_rq598_data/transcriptions/v11_partII/`; its closed form is not V-11's comparison number. The Turku file could not be fetched by script (`docs/incoming/2026-10-28_rq598_data/README.md` § 6).

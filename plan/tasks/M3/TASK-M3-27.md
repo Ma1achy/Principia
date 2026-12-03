@@ -25,12 +25,12 @@ The Burrau anchor smoke tests, continuous and blocking, catching gross breakage 
 
 ## Acceptance tests
 - `cargo xtask gate burrau-smoke` — dd test 12, run to `t_max` between 60 and 65 (a per-test parameter; the default horizon unchanged): outcome class and escaper (lightest body) match; t_end within the calibrated window.
-- The proposal states the window against Szebehely & Peters (1967) and validation_orbits §1.5, and the `t_max` the test runs to; the human confirms it at the M3 gate and it is recorded in decisions.md.
+- The proposal states the window against Szebehely & Peters (1967) and validation_orbits §1.5, and the `t_max` the test runs to; the human confirms it at the M3 gate.
 - `cargo xtask gate burrau-smoke --target SP-2` — the states at t = 100 (both runs) and at t = 200 against Table 1's start (reversibility) and Table 2's t = 200 values (trajectory), within the calibrated agreement; the run is 200 time units, the horizon cap; control: the t = 200 state without the velocity reversal must fail the reversibility check.
-- `cargo xtask gate burrau-smoke --target SP-2 --propose` — the digits of agreement measured where the independent reference is converged, stated per check; reviewer-checked, confirmed by the human at the M3 gate and recorded in `decisions.md`.
+- `cargo xtask gate burrau-smoke --target SP-2 --propose` — the digits of agreement measured where the independent reference is converged, stated per check; reviewer-checked, confirmed by the human at the M3 gate.
 - `cargo test -p xtask gate_replication_command` — the three outcomes, an unknown id, `--propose` and `--render`, and a control that doesn't fire, each with its negative control.
 - `cargo xtask gate burrau-smoke --target PL-8a` — the chord between the f64 run and the reference sampled through t ≈ 60; the parting time against the calibrated parting threshold; control: the f32 run must part earlier than the f64 run.
-- `cargo xtask gate burrau-smoke --target PL-8a --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human at the M3 gate and recorded in `decisions.md`.
+- `cargo xtask gate burrau-smoke --target PL-8a --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human at the M3 gate.
 
 ## Notes
 - SP-1 runs to its own natural horizon; that is not a default change, and the default horizon stays 50. The structural comparison with Szebehely & Peters is external and is closed by TASK-M9-36 in M9. SP-2 is an anchor smoke test; PL-8's first half is internal (our f64 against our own independent reference).

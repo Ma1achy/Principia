@@ -28,13 +28,13 @@ The replication suite's targets OC-2, AT-D6 run as engine tests (`principia_dd_r
 
 ## Acceptance tests
 - `cargo xtask gate replication --target OC-2` — reference data the atlas CSV (sha256 52a67e5d…), masses as given, not normalised (rule 11); the conversion from the atlas's centre-of-mass frame into the canonical frame is a tested function with a round trip; per row |E − E_cat| and |L − L_cat| within the calibrated tolerance; the CSV's own `E_recomp` and `L_recomp` are not the reference; control: a row with one velocity component's sign flipped must fail; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
-- `cargo xtask gate replication --target OC-2 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
+- `cargo xtask gate replication --target OC-2 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report.
 - `cargo xtask gate replication --target AT-D6` — per row the encode residual and κ (inverse_encode Part 4); twins agree within the calibrated tolerance and yin-yang pairs are separated by more than it; the three slice families of § 4.3 each print their residual off the fitted plane; control: a pair deliberately rescaled non-uniformly must land on different points; the export carries CC BY 4.0 to https://www.threebodyorbits.com and CITATIONS.md's per-family credits; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
-- `cargo xtask gate replication --target AT-D6 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
+- `cargo xtask gate replication --target AT-D6 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report.
 - `scripts/check_no_atlas_params.sh` — prints `ok`: `atlas-params.json` is not committed, and nothing in this task reads it.
 
 ## Notes
-- Calibrations proposed here, each confirmed by the human with the M9 report and then recorded in decisions.md.
+- Calibrations proposed here, each confirmed by the human with the M9 report.
 - The atlas data are used under CC BY 4.0, credited to https://www.threebodyorbits.com with `docs/incoming/2026-10-26_orbit_catalogues/CITATIONS.md`'s per-family credits, on every fixture, export and figure. `atlas-params.json` never enters the repo (`scripts/check_no_atlas_params.sh`); no task may commit it.
 - One of the orbit catalogue's six tests (`docs/incoming/2026-10-26_orbit_catalogues/INSTRUCTION_orbit_catalogues_2026-10-26.md` § "What to do with it (an addition to tier A)").
 - Reference data are read from the records named in each requirement's verify; the records stay records, and the contract is `principia_dd_replication.md`.

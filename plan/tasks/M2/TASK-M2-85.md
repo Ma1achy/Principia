@@ -25,7 +25,7 @@ that chart's symmetry. The "shape only" fold gives way for these charts.
 - `cargo test -p kernel burrau_acute_full_range` — each of the three charts decodes `θ` and `π/2 − θ` to the same
   triangle with its legs swapped, both drawn; with the filter on the leg swap is shown once; controls: the fold left in, the swap undeclared, each failing.
 - Proposal: the full-range `θ_min` and `θ_max` within `(0, π/2)` with their evidence, checked by the physics reviewer,
-  confirmed by the owner at the M2 gate, its criterion written first, set by measurement, and recorded in decisions.md; never a value chosen in the PR. The proposal says whether the range is symmetric about `π/4` and how it relates to the M2 value.
+  confirmed by the owner at the M2 gate, its criterion written first, set by measurement; never a value chosen in the PR. The proposal says whether the range is symmetric about `π/4` and how it relates to the M2 value.
 
 ## Notes
 - This task rebuilds three gallery charts and depends on TASK-M2-84, the filter's maths in M2 (not on TASK-M8-120), and reaches TASK-M2-58 through it.

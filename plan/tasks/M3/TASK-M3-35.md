@@ -35,7 +35,7 @@ GUI cannot set it.
 ## Acceptance tests
 - `cargo xtask golden patchwork` — on config_stability, every pixel to t_max vs the shipping termination, one variable changed: the same continuous ribbons, no domes, tents, wedges or clean seams (per-pixel diff within the calibrated golden tolerance); t_end of escape-terminated pixels is not ~32 discrete strata.
 - `cargo xtask golden stop-on-escape` — the same slice with stop_on_escape on (production) and off (the harness march): per-pixel colour difference within the calibrated golden tolerance and no seam structure in the difference image.
-- `cargo xtask golden stop-on-escape --propose` — per-pixel differences on the config slice (config_stability) measured for both experiments, the tolerance stated with a seam-structure check; the human confirms it at the M3 gate and it is recorded in decisions.md.
+- `cargo xtask golden stop-on-escape --propose` — per-pixel differences on the config slice (config_stability) measured for both experiments, the tolerance stated with a seam-structure check; the human confirms it at the M3 gate.
 - Review (qa, physics): the artefact triage checklist includes the three §1.7 signatures; for any flagged image t_end is rendered to test whether the boundaries are its level sets, and the independent occupant is run on the same ICs to compare tame vs wild regions.
 
 ## Notes

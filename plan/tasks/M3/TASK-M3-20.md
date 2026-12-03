@@ -21,7 +21,7 @@ The engine's rayon pool leaves at least one core free by default (more on small-
 ## Acceptance tests
 - `cargo test -p engine pool_reserve` — pool size ≤ available cores − 1 by default; config overrides it.
 - `cargo xtask bench hover-computeic` — computeIC for a typical IC at t = 50 on one core < 16.7 ms (measured 6.1 ms; 1.6 ms at t = 13).
-- decisions.md records the reserve rule with its evidence (UI and OS responsiveness on the smallest-core target devices under a full pool); the human confirms it at the M3 gate.
+- the PR records the reserve rule with its evidence (UI and OS responsiveness on the smallest-core target devices under a full pool); the human confirms it at the M3 gate.
 - Proposal: the benchmark ICs (typical and tail) with their total_substeps percentiles; the human confirms them at the M3 gate.
 
 ## Notes

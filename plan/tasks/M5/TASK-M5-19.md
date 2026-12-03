@@ -28,7 +28,7 @@ that the split ignores; no divergence-trend member.
   per-quad cost at the chosen horizon (`cargo xtask bench roundtrip-horizon`).
 
 ## Acceptance tests
-- Review checklist (physics) — the task shows roundtrip_error against horizon on measured phase-error cases (RC §7.19f) and the per-quad cost at the chosen horizon; the proposed value is marked pending and the human confirms it at the M5 gate, then it is recorded in `decisions.md`.
+- Review checklist (physics) — the task shows roundtrip_error against horizon on measured phase-error cases (RC §7.19f) and the per-quad cost at the chosen horizon; the proposed value is marked pending and the human confirms it at the M5 gate.
 - `cargo xtask bench roundtrip-horizon` — produces the evidence for the proposal: the task shows roundtrip_error against horizon on measured phase-error cases (RC §7.19f) and the per-quad cost at the chosen horizon.
 - Review checklist (physics) — the ledger row states when the time-reversal round trip is computed and how it reaches the reduction; the doc change is in this PR and the physics reviewer approves it before merge.
 - `cargo test -p kernel temporal_accumulators` — accumulator size is constant in t; QuadReduction has no running_max_divergence or divergence_trend member; running max is monotone per footprint; first-divergence time never changes after first write; a footprint whose running max once exceeded eps still reads unresolved after its spread falls back below eps; the split's output ignores the diagnostics.

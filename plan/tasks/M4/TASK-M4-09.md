@@ -25,8 +25,8 @@
 ## Acceptance tests
 - `cargo test -p engine chunked_march` — a long march run as multiple bounded dispatches gives results identical to one long dispatch; the CPU path yields through the same mechanism.
 - `cargo test -p kernel discipline_lint` (no `break` in march loops, no `for s in 0..N_sub`) plus `cargo test -p validation hundred_steps_one_dispatch` — a GPU dispatch of 100 macro-steps in one dispatch through SPIR-V → MSL (native `wgpu`) and the same dispatch on lavapipe match the CPU branch words.
-- `cargo xtask bench dispatch-chunk` — decisions.md records the bound with its evidence: measured per-chunk durations against the target backends' watchdog limits; checked by the perf reviewer and confirmed by the human at the M4 gate.
+- `cargo xtask bench dispatch-chunk` — the PR records the bound with its evidence: measured per-chunk durations against the target backends' watchdog limits; checked by the perf reviewer and confirmed by the human at the M4 gate.
 
 ## Notes
-- The chunk bound is a calibration: the PR carries the proposed value, its evidence and the reviewer's check, marked pending; the human confirms it at the M4 gate and it is then recorded in decisions.md.
+- The chunk bound is a calibration: the PR carries the proposed value, its evidence and the reviewer's check, marked pending; the human confirms it at the M4 gate.
 - This task is the native half (Metal and lavapipe); the SPIR-V → WGSL → browser-compiler leg is closed at M8 (TASK-M8-40).

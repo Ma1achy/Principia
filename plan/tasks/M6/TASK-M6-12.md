@@ -21,7 +21,7 @@ The off-screen frontier is scoped by a margin derived from the in-view descent's
 
 ## Acceptance tests
 - `cargo xtask bench frontier-margin` — scripted camera paths: compare in-view quads and stall (px texel size) for naive cull, widened margin and refill-derived margin; refill-derived must beat widened margin, and naive cull (170 px, 4 in view) is the known failure.
-- `cargo xtask bench frontier-margin --sweep-widened` — decisions.md records the margin size with its evidence: the scripted-camera-path benchmark of in-view quads and stall for the candidate sizes; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate and it is recorded in `decisions.md`.
+- `cargo xtask bench frontier-margin --sweep-widened` — the PR records the margin size with its evidence: the scripted-camera-path benchmark of in-view quads and stall for the candidate sizes; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate.
 - Review checklist (physics) — the doc states the formula and its inputs; the frontier-margin benchmark uses it; the doc change is merged with the physics reviewer's approval.
 
 ## Notes

@@ -26,8 +26,8 @@ The exact-case ground truth runs: the figure-eight (T = 6.32591398, E = −1.287
 ## Acceptance tests
 - `cargo xtask gate figure-eight-closure` — closure |dr| per eta and fitted order; fails if the order is below the occupant's (threshold and tolerance calibrated).
 - `cargo xtask gate exact-cases` — Lagrange circular: equilateral residual at every sampled t within the calibrated f64 tolerance.
-- `cargo xtask gate exact-cases --propose` — the proposal measures each exact case at f64 and states its tolerance, and states each structural window; the human confirms them at the M3 gate and they are recorded in decisions.md.
-- `cargo xtask gate figure-eight-closure --propose` — |dr| and fitted order per occupant across the eta/step ladder, with the threshold and tolerance; the human confirms them at the M3 gate and they are recorded in decisions.md.
+- `cargo xtask gate exact-cases --propose` — the proposal measures each exact case at f64 and states its tolerance, and states each structural window; the human confirms them at the M3 gate.
+- `cargo xtask gate figure-eight-closure --propose` — |dr| and fitted order per occupant across the eta/step ladder, with the threshold and tolerance; the human confirms them at the M3 gate.
 
 ## Notes
 - The figure-eight's published shape-sphere curve is external and is closed by TASK-M9-36 in M9; the closure and the Lagrange rigidity stay here, the closure an anchor smoke test, continuous and blocking.

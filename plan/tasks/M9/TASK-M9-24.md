@@ -23,11 +23,11 @@ The replication suite's targets PA-1 run as engine tests (`principia_dd_replicat
 
 ## Acceptance tests
 - `cargo xtask gate replication --target PA-1` — on ShapeSphere at rest through the remap, the split by N_scramble as this task defines it; the maps reviewed by the physics reviewer; the split at the calibrated level; control: a map at the wrong side ratio range must misplace the regular region; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
-- `cargo xtask gate replication --target PA-1 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
+- `cargo xtask gate replication --target PA-1 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report.
 - Review checklist (physics reviewer) — N_scramble's definition written beside PA-1's row of `principia_dd_replication.md` § 5.12, Parischewsky, Trani & Leigh 2023's and Stone & Leigh 2019's words quoted, approved; where the two papers differ, the difference stated and queued, never chosen.
 
 ## Notes
-- Calibrations proposed here (human confirmation with the M9 report, then recorded in decisions.md): the tolerance for PA-1.
+- Calibrations proposed here (human confirmation with the M9 report): the tolerance for PA-1.
 - Reference data are read from the records named in each requirement's verify; the records stay records, and the contract is `principia_dd_replication.md`.
 - Its targets are measurements, never gates: each is scored in M9, or early as a peek (information only, `docs/verification/peek_log.md`), and its outcome is PASS, EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a failure that blocks; like-for-like is checked first, and nothing is tuned, loosened or special-cased to pass (`docs/design/principia_dd_replication.md` § "12.3 Outcomes, the like-for-like check and the forbidden moves"). The tier each target binds (§ "12.2 Tiers"; a calibration takes its target's): PA-1: tier (a). Its calibrations are confirmed by the human with the M9 report.
 - This task has no GPU run, so each of its (a) targets keeps its tier and reads "not scored yet: needs a GPU run" in M9's report, and the statistic its acceptance names, computed from the task's f64 runs, is recorded beside it at (b), its outcome and instrument stated. The tier is not relabelled; BZ-1C measures whether f32's statistics agree.
