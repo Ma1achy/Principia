@@ -28,7 +28,9 @@ use kernel::driver::substep::NsubThresholds;
 use kernel::generated::links::Defaults;
 use kernel::payload::{SimStateBase, STATE_DECODE_FAILED};
 use kernel::stage::decode::write_ic_at;
-use kernel::stage::survey::{fresh, record_words, state_words, store_state, SurveyUniforms};
+use kernel::stage::survey::{
+    carried_words, fresh, record_words, state_words, store_state, ChunkUniforms, SurveyUniforms,
+};
 use ledger::constants::SURVEY_QUAD_SIDE;
 
 use crate::compute::{pipeline, ComputeError, ComputeKernel, ComputeShader};
@@ -50,6 +52,10 @@ pub const SURVEY_ENTRY: &str = "stage_survey_survey";
 
 /// The survey entry with the word buffer bound.
 pub const SURVEY_WORD_ENTRY: &str = "stage_survey_survey_word";
+
+/// The chunked survey entry: [`SURVEY_ENTRY`] marching a bounded number of macro-steps per dispatch, with the carried
+/// regularised state in a buffer of its own (`engine::chunking`).
+pub const SURVEY_CHUNK_ENTRY: &str = "stage_survey_survey_chunk";
 
 /// The resolve pass's entry.
 pub const RESOLVE_ENTRY: &str = "stage_survey_resolve";
@@ -282,6 +288,8 @@ pub struct SurveyPipelines {
     survey: ComputeKernel,
     survey_word: ComputeKernel,
     resolve: ComputeKernel,
+    /// The chunked entry, where the module holds it ([`SurveyPipelines::chunked`]).
+    chunk: Option<ComputeKernel>,
 }
 
 impl SurveyPipelines {
@@ -302,8 +310,27 @@ impl SurveyPipelines {
             survey: make(SURVEY_ENTRY)?,
             survey_word: make(SURVEY_WORD_ENTRY)?,
             resolve: make(RESOLVE_ENTRY)?,
+            // A module built before the chunked entry existed has none; the chunked march is then unavailable, not
+            // an error for the unchunked survey.
+            chunk: if wgsl.contains(&format!("fn {SURVEY_CHUNK_ENTRY}(")) {
+                Some(make(SURVEY_CHUNK_ENTRY)?)
+            } else {
+                None
+            },
         })
     }
+
+    /// Whether the module holds the chunked entry.
+    pub fn chunked(&self) -> bool {
+        self.chunk.is_some()
+    }
+}
+
+/// What the chunked march adds to a [`Survey`]: the carried-state buffer, every copy's slot, and one uniform per copy
+/// holding the chunk's work bound in substeps.
+struct Chunking {
+    carried: wgpu::Buffer,
+    uniforms: Vec<wgpu::Buffer>,
 }
 
 /// One frame's buffers (the module's note).
@@ -316,7 +343,11 @@ pub struct Survey {
     reductions: wgpu::Buffer,
     thresholds: wgpu::Buffer,
     uniforms: Vec<wgpu::Buffer>,
+    survey_uniforms: Vec<SurveyUniforms>,
+    /// Each slot's stop index, from its record: what the chunked march's settled test reads.
+    k_stops: Vec<u32>,
     resolve_uniform: wgpu::Buffer,
+    chunking: Option<Chunking>,
 }
 
 fn buffer(
@@ -366,13 +397,16 @@ impl Survey {
         let samples32 = u32::try_from(samples)
             .map_err(|_| ComputeError(format!("{samples} samples: more than a u32 counts")))?;
         let quads = grid.quads.len() as u32;
-        let uniforms = (0..=copies)
-            .map(|k| {
-                let u = survey_uniforms(key, samples32, k);
+        let survey_uniforms: Vec<SurveyUniforms> = (0..=copies)
+            .map(|k| survey_uniforms(key, samples32, k))
+            .collect();
+        let uniforms = survey_uniforms
+            .iter()
+            .map(|u| {
                 buffer(
                     device,
                     "survey uniform",
-                    &uniform_words(&u),
+                    &uniform_words(u),
                     wgpu::BufferUsages::UNIFORM,
                 )
             })
@@ -410,13 +444,145 @@ impl Survey {
                 wgpu::BufferUsages::UNIFORM,
             ),
             uniforms,
+            survey_uniforms,
+            k_stops: (0..total)
+                .map(|i| kernel::stage::survey::read_record(&slots.records, i * record_words()).1)
+                .collect(),
             resolve_uniform: buffer(
                 device,
                 "resolve uniform",
                 &resolve,
                 wgpu::BufferUsages::UNIFORM,
             ),
+            chunking: None,
         })
+    }
+
+    /// Allocates the chunked march's buffers for a bound of `work` substeps a thread per dispatch: every sample's carried
+    /// state, unregistered (all words 0), and one uniform per copy. The word buffer is not chunked: a symbolic frame runs
+    /// [`Survey::run`].
+    pub fn enable_chunking(
+        &mut self,
+        device: &wgpu::Device,
+        work: u32,
+    ) -> Result<(), ComputeError> {
+        crate::chunking::check_work(work)?;
+        let rw = wgpu::BufferUsages::STORAGE
+            .union(wgpu::BufferUsages::COPY_SRC)
+            .union(wgpu::BufferUsages::COPY_DST);
+        let slots = self.states.size() as usize / (state_words() * 4);
+        let uniforms = self
+            .survey_uniforms
+            .iter()
+            .map(|u| {
+                let c = ChunkUniforms::new(u, work);
+                let words: Vec<u32> = [c.key, c.slice, c.chunk]
+                    .iter()
+                    .flat_map(|r| r.to_array())
+                    .collect();
+                buffer(
+                    device,
+                    "survey chunk uniform",
+                    &words,
+                    wgpu::BufferUsages::UNIFORM,
+                )
+            })
+            .collect();
+        self.chunking = Some(Chunking {
+            carried: buffer(
+                device,
+                "survey carried",
+                &vec![0; slots * carried_words()],
+                rw,
+            ),
+            uniforms,
+        });
+        Ok(())
+    }
+
+    /// Whether every slot of every copy is settled in `states` ([`kernel::stage::survey::slot_settled`]).
+    fn settled(&self, states: &[u32]) -> bool {
+        let n = self.survey_uniforms[0].samples() as usize;
+        (0..self.k_stops.len()).all(|i| {
+            let u = &self.survey_uniforms[i / n.max(1)];
+            kernel::stage::survey::slot_settled(states, i * state_words(), self.k_stops[i], u)
+        })
+    }
+
+    /// The chunked march: rounds of one submission each (every copy's chunk dispatch), the device waited on between
+    /// them, so no one submission holds the device longer than a chunk, until every slot is settled; the slots are read
+    /// back after each round to know. `after_round(rounds)` runs between rounds, the caller's chance to draw or stop
+    /// (`false`). A thread stops a chunk at the first macro-step boundary after its bound of substeps
+    /// ([`Survey::enable_chunking`]), so how many rounds a march takes is not known beforehand; each takes a macro-step
+    /// of every unsettled slot, so the horizon's is the most. The resolve pass runs once, after the last round. Errors
+    /// where [`Survey::enable_chunking`] was not called or the module has no chunked entry. Returns the rounds run.
+    pub fn run_chunked(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &SurveyPipelines,
+        mut after_round: impl FnMut(u32) -> bool,
+    ) -> Result<u32, ComputeError> {
+        let chunking = self
+            .chunking
+            .as_ref()
+            .ok_or_else(|| ComputeError("run_chunked: enable_chunking was not called".into()))?;
+        let kernel = pipelines.chunk.as_ref().ok_or_else(|| {
+            ComputeError(format!(
+                "run_chunked: the module has no {SURVEY_CHUNK_ENTRY}"
+            ))
+        })?;
+        let rounds = plan(self.quads, self.copies);
+        check_workgroups(
+            &rounds,
+            device.limits().max_compute_workgroups_per_dimension,
+        )?;
+        let most = self.survey_uniforms[0].key.y.max(1);
+        let mut done = 0;
+        while done < most {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            for copy in 0..=self.copies {
+                let mut pass = encoder.begin_compute_pass(&Default::default());
+                let bindings = kernel.bind(
+                    device,
+                    &[&[
+                        &chunking.uniforms[copy as usize],
+                        &self.thresholds,
+                        &self.records,
+                        &self.states,
+                        &chunking.carried,
+                    ]],
+                )?;
+                kernel.set(&mut pass, &bindings);
+                pass.dispatch_workgroups(self.quads, 1, 1);
+            }
+            queue.submit([encoder.finish()]);
+            device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .map_err(|e| ComputeError(format!("device poll failed: {e}")))?;
+            done += 1;
+            let states = self.states(device, queue)?;
+            let carry_on = after_round(done);
+            if self.settled(&states) || !carry_on {
+                break;
+            }
+        }
+        if let Some(&resolve) = rounds.last() {
+            self.run_steps(device, queue, pipelines, &[resolve])?;
+        }
+        Ok(done)
+    }
+
+    /// The carried states' words, every copy, copy-major, where chunking is enabled.
+    pub fn carried(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Option<Vec<u32>>, ComputeError> {
+        self.chunking
+            .as_ref()
+            .map(|c| read(device, queue, &c.carried))
+            .transpose()
     }
 
     /// Whether the word buffer is allocated.
