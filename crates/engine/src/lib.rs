@@ -57,6 +57,7 @@ pub mod contract {
         pub mod graph;
         pub mod occupant;
         pub mod opened;
+        pub mod outside;
         pub mod ports;
         pub mod preset;
         pub mod ramp;

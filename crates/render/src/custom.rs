@@ -163,6 +163,7 @@ pub fn problem_of(key: Option<NodeKey>, text: &str, error: &AssembleError) -> Pr
                 line_in(text, report)
             },
         ),
+        AssembleError::Loop { line } => (Origin::Code, *line),
         AssembleError::Slot(_) | AssembleError::Occupant(_) if key.is_some() => {
             (Origin::Code, None)
         }

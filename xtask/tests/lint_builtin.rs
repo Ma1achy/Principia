@@ -168,3 +168,62 @@ negative_control!(
         )]
     ))
 );
+
+/// A word that is both a read-side field's name and a shipped source's name, as `chazy_final` is.
+const FIELD_AS_NODE: &str = "colour/chazy_final";
+
+/// A tree with a shipped source named like a field; its code names the field by a literal and, if `id`, the source by its id.
+fn field_tree(tag: &str, id: bool) -> Scratch {
+    let root = tree(
+        tag,
+        &[(
+            "crates/render/src/colour/x.rs",
+            if id {
+                "const F: &str = \"chazy_final\";\nconst S: &str = \"colour/chazy_final\";\n"
+            } else {
+                "const F: &str = \"chazy_final\";\n"
+            },
+        )],
+    );
+    let file = root.join(format!(
+        "crates/render/shaders/wgsl/frag/{FIELD_AS_NODE}.wgsl"
+    ));
+    fs::create_dir_all(file.parent().expect("a parent")).expect("dir");
+    fs::write(file, "fn f() {}\n").expect("file");
+    root
+}
+
+/// A literal that is a field's name is not a shipped node's; the source's own id still is one.
+fn check_field_names(fields_are_nodes: bool) {
+    let run = |id| {
+        let root = field_tree("lint_builtin_field", id);
+        let go = || check(&root).expect("lint ran");
+        if fields_are_nodes {
+            #[cfg(feature = "controls")]
+            return xtask::lint_builtin::probe::fields_are_nodes_in(go);
+        }
+        go()
+    };
+    assert!(
+        run(false).is_empty(),
+        "a field's name was taken for a shipped node's"
+    );
+    let found = run(true);
+    assert_eq!(
+        found.len(),
+        1,
+        "the source's id is still a finding: {found:?}"
+    );
+}
+
+#[test]
+fn lint_builtin_a_field_named_like_a_node_is_a_field() {
+    check_field_names(false);
+}
+
+negative_control!(
+    lint_builtin_a_field_named_like_a_node_is_a_field,
+    "a lint that takes a field's name for a node's",
+    expected = "a field's name was taken for a shipped node's",
+    check_field_names(true)
+);
