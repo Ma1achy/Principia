@@ -89,23 +89,28 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # rust-cache's key does not see `--config`: change it when the dependencies' opt-level below changes, or main
-          # keeps restoring, and never replaces, dependencies built at the old level.
-          shared-key: test-deps-opt2
+          # rust-cache's key does not see `--config`: change it when the archive's `--config` below changes, or main
+          # keeps restoring, and never replaces, dependencies built under the old settings.
+          shared-key: test-deps-opt2-strip
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/cargo-ci-config
       - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
         with:
           tool: cargo-nextest@0.9.146
       # Dependencies optimised (the shader and GUI libraries are much of the time); our own crates stay unoptimised, the
-      # code these tests are for.
-      - run: cargo nextest archive --workspace --locked --config 'profile.test.package."*".opt-level=2' --archive-file "$RUNNER_TEMP/tests.tar.zst"
+      # code these tests are for. The binaries' debug info stripped: it is most of the archive's bytes (40 GB of files,
+      # 8.4 GB without it), every shard downloads the archive, and a 7 GB one doesn't arrive in time when six shards
+      # pull it at once. A panic still names its file and line; only a backtrace loses its line numbers.
+      - run: cargo nextest archive --workspace --locked --config 'profile.test.package."*".opt-level=2' --config 'profile.test.strip="debuginfo"' --archive-file "$RUNNER_TEMP/tests.tar.zst"
       - name: The archive's hash, for the shards to check what they download
         id: hash
         run: echo "sha256=$(sha256sum "$RUNNER_TEMP/tests.tar.zst" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: tests-${{ github.run_id }}-${{ github.run_attempt }}
+          # One name per run, not per attempt, replaced when a re-run builds again: a shard re-run on its own finds the
+          # archive its run built.
+          name: tests-${{ github.run_id }}
+          overwrite: true
           path: ${{ runner.temp }}/tests.tar.zst
           # The archive is zstd already.
           compression-level: 0
@@ -131,7 +136,7 @@ jobs:
       # Registry only: the archive carries the build, and tests that run cargo on fixtures read crates from here.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: test-deps-opt2
+          shared-key: test-deps-opt2-strip
           cache-targets: "false"
           save-if: "false"
       - uses: ./.github/actions/cargo-ci-config
@@ -163,7 +168,7 @@ jobs:
         timeout-minutes: 10
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: tests-${{ github.run_id }}-${{ github.run_attempt }}
+          name: tests-${{ github.run_id }}
           path: ${{ runner.temp }}/archive
       - name: Check the archive
         id: check
@@ -177,7 +182,7 @@ jobs:
         timeout-minutes: 10
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: tests-${{ github.run_id }}-${{ github.run_attempt }}
+          name: tests-${{ github.run_id }}
           path: ${{ runner.temp }}/archive
       - name: Check the archive again
         if: steps.check.outcome != 'success'
