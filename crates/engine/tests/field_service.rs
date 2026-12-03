@@ -22,13 +22,14 @@ use std::time::{Duration, Instant};
 
 use engine::compute::ComputeError;
 use engine::contract::interface::EngineInterface;
-use engine::contract::render_state::RenderState;
-use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
+use engine::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState};
+use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::sim_config::{Horizon, SimConfig, Window};
 use engine::contract::store::StateStore;
 use engine::field::{Cancel, Cpu, Field, FieldBackend, Stored};
 use engine::field_service::{Body, FieldService, Frame, Pass, Passes};
 use engine::first_slice::Quad;
+use engine::stain::StainGraph;
 use kernel::chart::Latent;
 use validation::negative_control;
 
@@ -95,7 +96,6 @@ struct Gated {
     open: Condvar,
     entered: AtomicUsize,
     stopped: AtomicUsize,
-    held: bool,
 }
 
 impl Gated {
@@ -105,7 +105,6 @@ impl Gated {
             open: Condvar::new(),
             entered: AtomicUsize::new(0),
             stopped: AtomicUsize::new(0),
-            held,
         })
     }
 
@@ -128,7 +127,7 @@ impl Gated {
     }
 }
 
-impl FieldBackend for Arc<Gated> {
+impl FieldBackend for Gated {
     fn field(
         &self,
         sim: &SimConfig,
@@ -169,7 +168,6 @@ impl FieldBackend for Arc<Gated> {
                 .0;
         }
         drop(open);
-        let _ = self.held;
         Cpu.stored_until(sim, window, size, cancel)
     }
 }
@@ -221,7 +219,7 @@ negative_control!(
 
 fn check_unchanged_key_recomputes_nothing(again: &SimConfig) {
     let gated = Gated::new(false);
-    let service = FieldService::new(Arc::new(Arc::clone(&gated)), passes());
+    let service = FieldService::new(gated.clone(), passes());
     let sim = view(4.0);
     assert!(service.request(&sim, FULL));
     assert_eq!(frames_until_idle(&service).len(), 2);
@@ -258,8 +256,18 @@ negative_control!(
 
 fn check_render_edit_recomputes_nothing(edit: Edit) {
     let gated = Gated::new(false);
-    let service = FieldService::new(Arc::new(Arc::clone(&gated)), passes());
-    let mut store = StateStore::new(view(4.0), RenderState::default());
+    let service = FieldService::new(gated.clone(), passes());
+    let mut store = StateStore::new(
+        view(4.0),
+        RenderState {
+            stain_graph: StainGraph::new(),
+            overlays: Overlays::default(),
+            palette: Palette {},
+            playhead: Playhead { t: 0.0 },
+            hover: Hover::default(),
+            debug_view: false,
+        },
+    );
     assert!(service.request(store.sim(), FULL));
     assert_eq!(frames_until_idle(&service).len(), 2);
     let entered = gated.entered();
@@ -284,7 +292,9 @@ negative_control!(
     a_render_edit_recomputes_nothing,
     "a sim edit, the horizon, is a recompute",
     expected = "started a job",
-    check_render_edit_recomputes_nothing(Edit::Sim(SimField::Horizon(Horizon { t: 5.0 })))
+    check_render_edit_recomputes_nothing(Edit::Sim(
+        engine::contract::set_field::SimField::Horizon(Horizon { t: 5.0 })
+    ))
 );
 
 // ---- A newer key cancels the older job, and its result is never shown. ------------------------------------------
@@ -328,7 +338,7 @@ fn check_newer_key_cancels_older(service: &FieldService, gated: &Gated) {
 #[test]
 fn a_newer_key_cancels_the_older_job() {
     let gated = Gated::new(true);
-    let service = FieldService::new(Arc::new(Arc::clone(&gated)), passes());
+    let service = FieldService::new(gated.clone(), passes());
     check_newer_key_cancels_older(&service, &gated);
 }
 
@@ -340,7 +350,7 @@ negative_control!(
     {
         let gated = Gated::new(true);
         let service = FieldService::faulty(
-            Arc::new(Arc::clone(&gated)),
+            gated.clone(),
             passes(),
             engine::field_service::Fault::NoCancel,
         );
@@ -399,8 +409,10 @@ fn passes_come_coarse_to_fine_and_the_last_is_the_one_shot() {
 }
 
 /// A backend whose full pass has one sample's outcome changed.
+#[cfg(feature = "controls")]
 struct Perturbed;
 
+#[cfg(feature = "controls")]
 impl FieldBackend for Perturbed {
     fn field(
         &self,
@@ -433,41 +445,71 @@ negative_control!(
     check_passes(Arc::new(Perturbed))
 );
 
-/// A target no bigger than the coarse size is one pass.
-#[test]
-fn a_target_no_bigger_than_the_coarse_size_is_one_pass() {
+/// A target no bigger than `COARSE` is one pass; a bigger one is two.
+fn check_one_pass(target: [usize; 2]) {
     let service = FieldService::new(Arc::new(Cpu), passes());
-    service.request(&view(4.0), COARSE);
+    service.request(&view(4.0), target);
     let frames = frames_until_idle(&service);
-    assert_eq!(frames.len(), 1);
+    assert_eq!(frames.len(), 1, "the target took more than one pass");
     assert_eq!(frames[0].pass, Pass::Full);
 }
 
+#[test]
+fn a_target_no_bigger_than_the_coarse_size_is_one_pass() {
+    check_one_pass(COARSE);
+}
+
+negative_control!(
+    a_target_no_bigger_than_the_coarse_size_is_one_pass,
+    "a target above the coarse size is two passes",
+    expected = "the target took more than one pass",
+    check_one_pass(FULL)
+);
+
 // ---- Measurements on the real backend. --------------------------------------------------------------------------
 
-/// A target the CPU backend takes seconds over on this key, so a cancel finds it marching.
-const HEAVY: [usize; 2] = [96, 96];
+/// The horizon the measurement runs at: short, so a debug build finishes; the PR's numbers are a release build's at the
+/// app's horizon, 50, given by `FIELD_SERVICE_HORIZON`.
+fn measured_horizon() -> f64 {
+    std::env::var("FIELD_SERVICE_HORIZON")
+        .ok()
+        .and_then(|h| h.parse().ok())
+        .unwrap_or(10.0)
+}
 
-/// The measurements the PR reports: the coarse pass, a full pass, and the stop of a stale job, on the start view's
-/// key at its horizon of 50. The stop is held to `STOP_WITHIN`.
+/// The coarse pass of the measurement, and a target the CPU backend takes long over, so a cancel finds it marching.
+const MEASURED_COARSE: [usize; 2] = [8, 8];
+const HEAVY: [usize; 2] = [48, 48];
+
+/// A stale job on the real CPU backend, cancelled while its full pass marches, stops within `STOP_WITHIN`; the
+/// coarse pass time, the full pass time and the stop are printed for the PR.
 #[test]
 fn the_cancel_stops_a_stale_job_promptly() {
-    let sim = view(50.0);
-    let service = FieldService::new(Arc::new(Cpu), Passes { coarse: [64, 64] });
+    let horizon = measured_horizon();
+    let service = FieldService::new(
+        Arc::new(Cpu),
+        Passes {
+            coarse: MEASURED_COARSE,
+        },
+    );
     let begun = Instant::now();
-    service.request(&sim, HEAVY);
+    service.request(&view(horizon), HEAVY);
     let coarse = service.wait_frame(WAIT).expect("the coarse frame");
-    eprintln!("coarse {:?} took {:?}", coarse.size, begun.elapsed());
+    eprintln!(
+        "horizon {horizon}: coarse {:?} took {:?}",
+        coarse.size,
+        begun.elapsed()
+    );
     assert_eq!(coarse.pass, Pass::Coarse);
     // The full pass is marching now: a newer key cancels it.
     let asked = Instant::now();
-    service.request(&panned(50.0, 0.25), [8, 8]);
+    service.request(&panned(horizon, 0.25), MEASURED_COARSE);
     assert!(service.wait_idle(WAIT));
     let latency = service
         .cancel_latency()
         .expect("the stale job never stopped");
     eprintln!(
-        "cancel latency {latency:?} (the stop timed by the service), {:?} to the newer key's frames",
+        "horizon {horizon}: cancel latency {latency:?}, {:?} until the newer key's frames were in",
         asked.elapsed()
     );
     assert!(
@@ -483,12 +525,14 @@ negative_control!(
     {
         let service = FieldService::faulty(
             Arc::new(Cpu),
-            Passes { coarse: [8, 8] },
+            Passes {
+                coarse: MEASURED_COARSE,
+            },
             engine::field_service::Fault::NoCancel,
         );
-        service.request(&view(50.0), [24, 24]);
+        service.request(&view(measured_horizon()), HEAVY);
         service.wait_frame(WAIT).expect("the coarse frame");
-        service.request(&panned(50.0, 0.25), [8, 8]);
+        service.request(&panned(measured_horizon(), 0.25), MEASURED_COARSE);
         assert!(service.wait_idle(WAIT));
         service
             .cancel_latency()

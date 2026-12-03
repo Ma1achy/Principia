@@ -67,11 +67,11 @@ pub mod real {
         }
     }
 
-    /// The real side at its start state ([`start`]), its [`FIELD_SIZE`] field computed on the CPU, blocking, for the
+    /// The real side at its start state ([`start`]), its [`COARSE`] field computed on the CPU, blocking, for the
     /// canvas to open on, and following the sim key through the field service on the CPU backend: what the app's
     /// window opens on. The service's coarse pass replaces the opening field as soon as the figure's size is known.
     pub fn open() -> Result<(RealSide, Arc<RealCanvas>), String> {
-        let (side, canvas) = open_at(start(), &Cpu, FIELD_SIZE)?;
+        let (side, canvas) = open_at(start(), &Cpu, COARSE)?;
         let service = FieldService::new(Arc::new(Cpu), Passes { coarse: COARSE });
         Ok((side.following(service), canvas))
     }

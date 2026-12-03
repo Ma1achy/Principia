@@ -47,7 +47,7 @@ pub fn capture_view() -> (SimConfig, engine::contract::render_state::RenderState
 pub const FIELD_SIZE: [usize; 2] = [64, 64];
 
 /// The coarse pass's size: the first picture of a key, which the full pass at the figure's size follows.
-pub const COARSE: [usize; 2] = FIELD_SIZE;
+pub const COARSE: [usize; 2] = [16, 16];
 
 /// The full pass's size: the samples across and up of the figure's rect, which fills `half` of a viewport `size`
 /// pixels wide and high, at least one each way.
