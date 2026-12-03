@@ -7,7 +7,7 @@
 - **Size:** ~500 lines, the tests included
 
 ## Goal
-The owner's feature of 8 Nov 2026: any pixel's starting state saved as a named point, stored as the signed
+Any pixel's starting state saved as a named point, stored as the signed
 state; on every chart and every frame of every path, a filled star where the chart passes through the point exactly,
 otherwise a hollow star at the nearest chart point labelled with its off-slice distance; optional "similar systems"
 overlays from the primitive registry, by the Tier 1 contour machinery and forward formulas only. Display only, never
@@ -25,11 +25,7 @@ scored, distinct from the lock.
 - `cargo test -p gui points_of_interest` — a point lying in the chart draws a filled star at the pixel that decodes to it, within the lock's tolerance, its off-slice distance shown on it; on a mid-morph frame the marks are labelled "to pixel resolution" and the filter is off; a one-property overlay passes through the star; overlays redraw consistently across a morph's frames (the owner's three tests); a point off the chart draws a hollow star at the nearest chart point labelled with its distance; saving or showing a point changes no sim key, payload or statistic; controls: a star drawn one pixel off fails, an overlay of another property's value fails to pass through the star, a point in the sim key fails.
 
 ## Notes
-- Added by R-870 (8 Nov 2026).
-- **Build order:** the owner's stages don't name it; it is on RQ-744 (C)'s list. It depends on TASK-M8-108
-  (stage 4) for its across-a-morph test, so it can't be built before stage 4; no stage edge is made.
-- TASK-M2-57 is in Depends on because a point's signed state on the latent chart needs the full-circle `β`.
-- *8 Nov 2026:* **Build order (applied per R-369):** stage 3, after stage 2 (TASK-M2-65); its across-a-morph test runs on stage 2's line on blocks, so it no longer depends on TASK-M8-108, and the note above is overtaken. The brief's Q7 (c): "exactly" is within the lock's tolerance, the off-slice distance shown, so REQ-GUI-427 no longer owes that definition; Q8 (a): mid-morph marks to pixel resolution, the filter off, labelled. *Was:* "- **Depends on:** TASK-M4-37, TASK-M8-124, TASK-M8-108, TASK-M7-43, TASK-M7-72, TASK-M4-33, TASK-M2-57"
-- *9 Nov 2026:* the chart core is M2's, so this header follows plan/tasks.yaml. *Was:* "Closes: REQ-GUI-426, REQ-GUI-427, REQ-GUI-428"; "Depends on: TASK-M4-37, TASK-M8-124, TASK-M7-43, TASK-M7-72, TASK-M4-33, TASK-M2-57, TASK-M8-117".
-- *9 Nov 2026:* split: the maths, its definitions and the near-match tolerance are TASK-M2-80's; this task keeps the drawing. *Was (Acceptance):* the § 10.5 review line and the near-match proposal line, now at TASK-M2-80; the two `points_of_interest` lines merged into REQ-GUI-426's verify.
-- *11 Nov 2026 (the re-plan's addition (`plan/charts/m2-chart-replan-addition.md`) § F.4; R-947, R-944):* the marks are `place`'s point and residual (TASK-M2-80, TASK-M2-99); mid-morph they meet the lock's tolerance, with the filter on, under (D), applied per R-369 and conditional on physics review; until it confirms, R-899's Q8 (a) is what is drawn and tested. Where the `points_of_interest` line above differs from REQ-GUI-426 as it now reads, the requirement binds.
+- A point's signed state on the latent chart needs the full-circle `β` (TASK-M2-57).
+- **Build order:** stage 3, after stage 2 (TASK-M2-65); its across-a-morph test runs on stage 2's line on blocks. "Exactly" is within the lock's tolerance, the off-slice distance shown; mid-morph marks are to pixel resolution, the filter off, labelled.
+- The maths, its definitions and the near-match tolerance are TASK-M2-80's; this task keeps the drawing.
+- The marks are `place`'s point and residual (TASK-M2-80, TASK-M2-99); mid-morph they meet the lock's tolerance, with the filter on, conditional on physics review; until it confirms, mid-morph marks are to pixel resolution with the filter off, labelled.

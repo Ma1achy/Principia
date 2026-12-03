@@ -11,7 +11,7 @@ The Tier 3 tile debug shaders are fed by a small CPU-packed per-visible-quad buf
 stage, share the compile pipeline and prelude with the sim shaders and cost nothing when off; overlays never move the
 per-sample `SimState` array across the membrane. The quad-state view (loaded / pending / refinable / terminal / stale)
 checks transitions against a legal-transition table written into debug_tooling_plan §F. The
-visible-set and locked/stale overlays, which R-425 moved here from the M1 checklist, are defined in debug_tooling_plan
+visible-set and locked/stale overlays are defined in debug_tooling_plan
 §F from the corpus's existing meanings where they exist (`quad_state` 4 for "stale") and drawn on the Tier 3 path.
 
 ## References
@@ -40,13 +40,11 @@ visible-set and locked/stale overlays, which R-425 moved here from the M1 checkl
 - Review checklist (qa) — render_contract Part 6's structural overlays row's visible-set and locked/stale cells are ticked against the Tier 3 overlays, each drawing exactly the quads its definition marks on a scripted session.
 
 ## Notes
-- Definitions this task writes: REQ-TOOL-116, REQ-TOOL-166.
 - The terminal state is tied to the true floors (scheduler Part 4), which M6 builds; the table lists them now and
   the M5 test exercises the transitions that exist in M5.
-- RQ-239, decided per R-369 (7 Oct 2026): this task, not TASK-M1-13, builds the Tier-3 tile debug path; at M1 the fallback tint and the pending hatch are post occupants reading `ctx.quad`. Its per-visible-quad record is REQ-PERF-079's (TASK-M8-08).
-- **R-425 (13 Oct 2026) rules RQ-276** (TASK-M1-19's pre-flight), option (b): "Both overlays move to TASK-M5-29 under
-  a new defining requirement, which reuses existing corpus meanings where they exist (for example, quad state 4 for
-  "stale") rather than defining new ones." The candidate readings RQ-276 listed (archived) are the task's to choose
-  from: for "locked", the chart (tilt) lock (chart decoder contract, "The lock (projective microscope)") or caching
-  contract Part 4's pinned class; for "visible-set", the live set (scheduler contract Part 7). The PR states which it
-  takes, citing it. Each overlay's slot in the per-visible-quad record counts toward REQ-PERF-079's (TASK-M8-08).
+- This task, not TASK-M1-13, builds the Tier-3 tile debug path; at M1 the fallback tint and the pending hatch are post occupants reading `ctx.quad`. Its per-visible-quad record is TASK-M8-08's.
+- Both overlays reuse existing corpus meanings where they exist (for example, quad state 4 for "stale") rather than
+  defining new ones. The candidate readings are the task's to choose from: for "locked", the chart (tilt) lock (chart
+  decoder contract, "The lock (projective microscope)") or caching contract Part 4's pinned class; for "visible-set",
+  the live set (scheduler contract Part 7). The PR states which it takes, citing it. Each overlay's slot in the
+  per-visible-quad record counts toward TASK-M8-08's record.

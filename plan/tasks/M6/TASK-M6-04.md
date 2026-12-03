@@ -1,4 +1,4 @@
-# TASK-M6-04 — The stop rule: alpha_area over two levels, neighbour agreement, and the R-42 fixes
+# TASK-M6-04 — The stop rule: alpha_area over two levels, neighbour agreement, and the `alpha_area` fixes
 
 - **Milestone:** M6
 - **Depends on:** TASK-M6-03
@@ -35,6 +35,6 @@ The `Floor` decision exists: `alpha_area = log2(unresolved_area(coarse) / unreso
 - `cargo xtask gate neighbour-angle` — decisions.md records the exact angle with its evidence: structured counts on the white-noise fixture (≈ chance) and on coherent fixtures at the chosen angle; proposal with its evidence in the PR, reviewer-checked; the human confirms the value at the M6 gate and it is recorded in `decisions.md`.
 
 ## Notes
-- Calibration proposed: REQ-REF-043 (the ~11° angle). REQ-REF-025's test uses the calibrated value (tolerance: REQ-REF-043 (calibrated)).
+- The neighbour-agreement angle (~11°) is proposed here as a calibration; the stop-rule test uses the calibrated value.
 - PIT-9: the empty/full test must be able to fail — assert different results, not `!= 0`.
-- **R-537 EX7(d) (20 Oct 2026):** across seams, poles and folds the eight neighbours are read through the type group's map, and a footprint on the root's edge has as many as an interior one; TASK-M8-56 builds that. This task's arm is unchanged.
+- Across seams, poles and folds the eight neighbours are read through the type group's map, and a footprint on the root's edge has as many as an interior one; TASK-M8-56 builds that. This task's arm is unchanged.

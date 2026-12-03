@@ -7,7 +7,7 @@
 - **Size:** ~400 lines, the tests included
 
 ## Goal
-A Chart position stain in Explore: the legend drawn over the target chart with a ring at the hovered system; no uncovered pixel during a pan or zoom into the extension (EX4's coarse-ancestor fill); every copy the canonical quad's sample, its IC bitwise equal (EX7); the scheduler's decisions unchanged by the stain. **SM2 is a hard constraint** (the human's message, R-542): no change to `SimState`, the payload, the `ICDescriptor` or any layout. The field is derived at read in the fragment stage from data it already has (`r, p` at the playhead, the masses, the `state` lane, the WGSL encode). If anything turns out to need a stored field, stop and queue it in `REVIEW_QUEUE.md`; do not add one.
+A Chart position stain in Explore: the legend drawn over the target chart with a ring at the hovered system; no uncovered pixel during a pan or zoom into the extension (the coarse-ancestor fill); every copy the canonical quad's sample, its IC bitwise equal; the scheduler's decisions unchanged by the stain. **A hard constraint** (state map SM2): no change to `SimState`, the payload, the `ICDescriptor` or any layout. The field is derived at read in the fragment stage from data it already has (`r, p` at the playhead, the masses, the `state` lane, the WGSL encode). If anything turns out to need a stored field, stop and queue it in `REVIEW_QUEUE.md`; do not add one.
 
 ## References
 - `docs/design/principia_state_map.md` § "SM3. Source side: the extension comes for free, because the colour is a property of the system"
@@ -22,13 +22,12 @@ A Chart position stain in Explore: the legend drawn over the target chart with a
 - Screenshot `state_map_legend`; tests `state_map_never_a_gap`, `chart_position_copies`, `state_map_firewall`.
 
 ## Acceptance tests
-- `cargo test -p engine chart_position_copies` — REQ-COL-121's verify.
-- `cargo test -p engine state_map_firewall` — REQ-SCHED-102's verify.
-- `cargo xtask screenshot state_map_legend` (board 6) and `cargo test -p gui state_map_never_a_gap` — REQ-GUI-339's verify.
+- `cargo test -p engine chart_position_copies` — every copy of a sample in the extension is the canonical sample: its IC bitwise equal to the canonical quad's, and its colour bitwise equal to its canonical sample's.
+- `cargo test -p engine state_map_firewall` — the scheduler's decisions are identical with a Chart position stain and with the default stain: the state map is never a criterion input.
+- `cargo xtask screenshot state_map_legend` (board 6) and `cargo test -p gui state_map_never_a_gap` — in Explore, a Chart position stain's legend is its colour slot drawn with no brightness over the target chart in the chart's own aspect ratio, with a ring at the hovered system (white inside, grey and pinned inside the edge when it is past it), placed as the stain's own colour key before the brightness key, the trace block and the debug key; a pan or zoom into the extension never shows an uncovered pixel; under a Torus gradient the legend states the period in chart units, and the hovered pixel's readout names a Picture's wrap mode.
 
 ## Notes
 - The gui reviewer reviews against board 6.
-- **R-543:** REQ-GUI-339 gains the Torus's period in chart units in the legend (REQ-COL-136's `P` and `P_y`, on the cylinder 2π round θ, with an arm for a wrong one; R-543 H11) and the wrap mode in the hovered pixel's readout, the ruling's text where the prototype is silent (RQ-506 (a), ruled by R-611: the text wins, the code only where the text is silent; nothing waits).
-- **The board** is read per render GUI spec §G13's R-542 bullet: board 6's legend block only, the shell following `01_main.png`; no "Edit graph…" in the top bar (RQ-500 (a), R-558: the stain button reads "Edit stain…" once the shell builds it; none is added meanwhile); the hover trace and its label stay.
-- **Ruled:** RQ-482 (a), the firewall; RQ-498 (a): bitwise for EX7 repeats. "In-square mirrors match to rounding" is superseded by the human's second addendum to the shape sphere ruling and applied by R-544's port: on the shape sphere chart there are no mirror pixels inside the square; the copies are θ's period and the pole crossings only. *Was:* "**Applied meanwhile:** RQ-482 (a), the firewall; RQ-498 (a): bitwise for EX7 repeats, in-square mirrors to rounding." *Was (R-558's port):* "and left to that ruling's port".
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui".
+- The legend gains the Torus's period in chart units (`P` and `P_y`, on the cylinder 2π round θ, with an arm for a wrong one) and the wrap mode in the hovered pixel's readout; the text wins where the prototype differs, the code only where the text is silent.
+- **The board** is read per render GUI spec §G13's state-map bullet: board 6's legend block only, the shell following `01_main.png`; no "Edit graph…" in the top bar (the stain button reads "Edit stain…" once the shell builds it; none is added meanwhile); the hover trace and its label stay.
+- The scheduler is firewalled from the stain; the extension copies are bitwise equal. On the shape sphere chart there are no mirror pixels inside the square; the copies are θ's period and the pole crossings only.

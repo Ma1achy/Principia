@@ -30,6 +30,5 @@ The engine's quadtree gets the `Decision` enum with exactly the eight variants o
 - Definition: each Decision variant's producing stop (AT_F32_FLOOR, the integration floor, BalanceForced) written into refinement_policy §6 and approved by the physics reviewer.
 
 ## Notes
-- The legal state-transition table is REQ-TOOL-116's definition (M5, debug_tooling_plan §F); this task's lifecycle must follow it, not redefine it.
-- `Merged` is produced by TASK-M6-06. Which variants record `AT_F32_FLOOR` and the integration floor, and what produces `BalanceForced`, are not stated — see the REVIEW_QUEUE entries below.
-- Closes, for gaps the corpus leaves open: REQ-REF-047 (R-72 definition) (classification accepted by R-132).
+- The legal state-transition table is defined in M5 (debug_tooling_plan §F, TASK-M5-29); this task's lifecycle must follow it, not redefine it.
+- `Merged` is produced by TASK-M6-06. Which variants record `AT_F32_FLOOR` and the integration floor, and what produces `BalanceForced`, are not stated (see Gaps).

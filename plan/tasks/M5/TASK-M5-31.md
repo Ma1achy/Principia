@@ -7,11 +7,10 @@
 - **Size:** ~150 lines
 
 ## Goal
-**R-420 (RQ-273, option (a)):** render_contract Part 6's uniform echo row, moved off the M1 checklist, is built here,
+render_contract Part 6's uniform echo row is built here,
 after TASK-M5-02 (`quality_tier`) and TASK-M3-06 (`SimUniforms`): flat swatches of `quality_tier`, `n_renorm`
 and the thresholds as currently bound, so that a slider moved but not rebound shows. This task names the thresholds
-the echo shows, and the binding it reads `quality_tier` from, since TASK-M3-06's `SimUniforms` holds no tier (a
-definition, R-72).
+the echo shows, and the binding it reads `quality_tier` from, since TASK-M3-06's `SimUniforms` holds no tier.
 
 ## References
 - `docs/contracts/principia_render_contract.md` § "Field views (one per field, every struct)"
@@ -32,10 +31,10 @@ definition, R-72).
 - Review checklist (physics): render_contract Part 6 names each threshold the echo shows and where `quality_tier` is read from, and the echo reads exactly those; the doc change is in this PR and the physics reviewer approves it before merge.
 
 ## Notes
-- New task, applied per R-369 in R-420's port: the echo row needs TASK-M5-02's tier and TASK-M3-06's uniforms, and
+- The echo row needs TASK-M5-02's tier and TASK-M3-06's uniforms, and
   TASK-M1-19 cannot depend on TASK-M5-02 without a cycle (TASK-M5-02 is downstream of TASK-M2-25, which depends on
   TASK-M1-19). It is not a line on TASK-M5-12, whose knobs and blast radii are a different deliverable.
 - `SimUniforms`' threshold candidates (TASK-M3-06): `r_sub`, `r_coll`, `tau`, `escape_window`, `r_close`, `eps_e`,
   `eps_l`. Which the echo shows is this task's definition, not a choice made here.
-- R-420 also removed render_contract Part 6's Optional Fourier block row, parked in `principia_00_philosophy.md`
+- render_contract Part 6's Optional Fourier block row is parked in `principia_00_philosophy.md`
   §7.6a; nothing here builds it.

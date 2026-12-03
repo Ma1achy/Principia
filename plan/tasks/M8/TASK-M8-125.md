@@ -24,7 +24,7 @@ or the reason it can't be, is TASK-M2-62's; this task is the GUI's adapter onto 
 - The lock badge's **centre on pin** and the setting, **Centre on pin when locking**, off by default, a preference outside `SimConfig` and `RenderState` (render_gui_spec § G4); the setting applying centre on pin in the same command as the lock, one history entry.
 
 ## Acceptance tests
-- `cargo test -p gui lock_moves_no_view` — a lock at an off-centre pixel through the GUI leaves z₀, the basis and the window bit for bit, the engine's REQ-CHART-166 arms read through the GUI; centre on pin brings the pin to (½, ½) as one undoable edit; the setting on gives the same state as lock then centre on pin, in one history entry, and is off by default; controls: a lock that re-centres fails, a GUI route holding its own formula fails.
+- `cargo test -p gui lock_moves_no_view` — a lock at an off-centre pixel through the GUI leaves z₀, the basis and the window bit for bit, the engine leaf's arms (a lock moves no view) read through the GUI; centre on pin brings the pin to (½, ½) as one undoable edit; the setting on gives the same state as lock then centre on pin, in one history entry, and is off by default; controls: a lock that re-centres fails, a GUI route holding its own formula fails.
 
 ## Notes
 - Locking must be exact on nonlinear charts, where it currently re-centres the window to compute the pin; if it can't be exact there, say why.

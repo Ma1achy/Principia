@@ -33,6 +33,5 @@ Family A: `SiteBlend{sites, kernel, colours, space}`. Kernels vmf(κ) with w_i =
 - `cargo xtask gate checkerboard-ceiling --mapping vmf-oklab` — on the real render with the VMF/OKLab mapping at E + 1 = 8, measure mean reconstruction error vs dt; where it crosses ~2 8-bit levels below the M5 ceiling, the ceiling is lowered to it.
 
 ## Notes
-- R-113 (RQ-99 M5-3): REQ-VAL-081's re-confirmation on the real VMF/OKLab colour mapping (checkerboard §8) is split off as REQ-VAL-145 and closed here, where the vMF engine lands; the M5 ceiling and R-128's choice between the hard gate and the ramp come from TASK-M5-23.
+- The re-confirmation of the checkerboard ceiling on the real VMF/OKLab colour mapping (checkerboard §8) is closed here, where the vMF engine lands; the M5 ceiling and the choice between the hard gate and the ramp come from TASK-M5-23.
 - The swatch table's L and C for the preset sets come from the §8 ranges and the map's parameters; nothing new is chosen here.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa".

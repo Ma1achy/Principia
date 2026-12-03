@@ -25,5 +25,5 @@ The combinators mix_const, mix_field, bandmask and site_overlay as `vec3(+ctx) �
 - `cargo test -p render physics_overlay` — dd_colouring unit test 5: blob maxima exactly at b̂/ê/l̂ (equal and unequal masses); s = 0 is the identity; κ = 11 BC, 9 Euler/Lagrange; the overlay matches `principia_colour_explorer.html`'s physics op on fixture inputs.
 
 ## Notes
-- RQ-89 ruled: R-121 — the physics overlay is a per-fragment occupant, not on the bake path; the mass-constant hoist is an allowed optimisation, not a bake tier.
-- RQ-90 ruled: R-122 — the formulas follow the oracle (the explorer's blob weight, +0.005, and its sequential clamped mix); dd_colouring §3.4 was conformed in step 7.
+- The physics overlay is a per-fragment occupant, not on the bake path; the mass-constant hoist is an allowed optimisation, not a bake tier.
+- The formulas follow the oracle (the explorer's blob weight, +0.005, and its sequential clamped mix); dd_colouring §3.4 is conformed to it.

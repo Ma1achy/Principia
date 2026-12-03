@@ -7,7 +7,7 @@
 - **Size:** ~500 lines, the tests included
 
 ## Goal
-R-879: final-condition charts, built after the M8 charts, as a CPU batch chart whose axes are state functions at
+Final-condition charts, built after the M8 charts, as a CPU batch chart whose axes are state functions at
 time `T` (the model's Theorem 11: flip the momenta, integrate forward `T`, flip back), on the default integrator as an
 approximate inverse. The round-trip miss is measured and reported per pixel, a pixel past the calibrated threshold
 masked; the standard size `I = 1` kept at the chosen state with a per-pixel horizon as a labelled exception for these
@@ -32,13 +32,9 @@ charts only; a start found kept in the signed state; conserved axes shown `T`-in
   never a value chosen in the PR.
 
 ## Notes
-- Added by R-879 (8 Nov 2026). Its Depends on, the M8 charts and TASK-M8-102's CPU batch route, applied per R-369.
-- The horizon's exception is written into the integrator contract's Part 5 by R-879; nothing else changes the standard
+- Its Depends on are the M8 charts and TASK-M8-102's CPU batch route.
+- The horizon's exception is written into the integrator contract's Part 5; nothing else changes the standard
   size.
-- The owner wrote "this chart may use a per-pixel horizon"; the control that a single global horizon fails where the
-  rescale differs per pixel is applied per R-369 (P8 of physics review 5820410914 of PR #455), `I = 1` being kept at the
-  chosen state.
-- *9 Nov 2026:* the chart core is M2's, so this header follows plan/tasks.yaml. *Was:* "Depends on: TASK-M4-37, TASK-M8-102, TASK-M8-108, TASK-M8-118, TASK-M8-122, TASK-M8-123".
-- *12 Nov 2026 (R-985, the owner's direction on the chart audit's F17):* under R-926 a final-condition chart is a tier-3 map like any other (no slope of its own, R-926 item 9), evaluated on the CPU as every chart is; R-879's "CPU batch chart" in the title, Goal and Deliverables reads as that evaluation. It takes the coarse cover in motion and is exact at rest, and carries no label of its own as a route ("not live", "CPU batch" or the like). R-879's other decisions stand as written, the per-pixel horizon labelled as the final-condition charts' exception and the round-trip miss measured and large misses masked among them. Its measure weight is RQ-800's hard case (the measure weight on a tier-3 map) and waits on it. *Was:* the lines above stand as written.
-- *13 Nov 2026:* the final-condition charts, a tier-3 map, weight their statistics per sample by a central difference at R-633's step, labelled "measure by central difference", only where the Richardson check written before any run admits the map; a map it refuses gives unweighted chart-area fractions on the uniform grid, labelled. It no longer waits on RQ-800.
-- *17 Nov 2026 (R-1034; logged in `plan/DECISIONS-LOG.md`):* the reviewers follow the diff's area: perf no longer reviews this task, whose deliverables are outside that area. *Was (Reviewers):* "code, qa, physics, perf".
+- This chart may use a per-pixel horizon; the control that a single global horizon fails where the rescale differs per pixel applies, `I = 1` being kept at the chosen state.
+- A final-condition chart is a tier-3 map like any other (no slope of its own), evaluated on the CPU as every chart is; "CPU batch chart" in the title, Goal and Deliverables reads as that evaluation. It takes the coarse cover in motion and is exact at rest, and carries no label of its own as a route ("not live", "CPU batch" or the like). The per-pixel horizon is labelled as the final-condition charts' exception, and the round-trip miss is measured and large misses masked.
+- The final-condition charts, a tier-3 map, weight their statistics per sample by a central difference at the deep-zoom step rule, labelled "measure by central difference", only where the Richardson check written before any run admits the map; a map it refuses gives unweighted chart-area fractions on the uniform grid, labelled.

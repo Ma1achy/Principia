@@ -35,5 +35,5 @@ off). Neither has an artboard, so both are checked by presence only.
 - `cargo xtask screenshot 04_windows` (profiler_fast_math) and `cargo test -p gui profiler_fast_math` — the compute setting appears in the Profiler (presence only); a session-header fixture with the setting on and compute compiled on shows on alone, one with the setting off shows off alone, and one with the setting on and compute compiled off (lavapipe) shows both.
 
 ## Notes
-- R-303 (closes RQ-177): in the browser build the Run window's control is shown disabled, with a note that the browser chooses the mode.
+- In the browser build the Run window's control is shown disabled, with a note that the browser chooses the mode.
 - TASK-M8-42's screen sweep, which checks every schema field is exposed, depends on this task.

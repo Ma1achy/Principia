@@ -7,17 +7,7 @@
 - **Size:** ~150 lines
 
 ## Goal
-**Re-scoped by R-544 (21 Oct 2026).** The shape sphere chart is the whole sphere, so past `[0,1]²` it has no
-hemisphere mode: φ's span is R-14's `φ = π(1 − t)`, pole to pole, in every view; φ is pole-crossing at both edges and
-nothing is folded at the equator, a pixel below it its own system; there is no remap and no toggle (R-544, withdrawing
-R-412). TASK-M8-05 builds the extension types and the counting on the whole sphere; this task makes sure no
-shape-sphere descriptor, extension type or classifier carries a hemisphere mode, a remap or an equator fold, and adds
-the whole-sphere area statistics: each pixel its own system, counted once, no statistic folding the lower hemisphere
-onto the upper, and where R-544 item 5's symmetry holds every fate of a mirror-invariant class counted twice, equally,
-so those fractions are equal on a fixture whose pairs stay close over the horizon, and elsewhere differ only by
-the pairs whose fate a rounding-level difference in the decode flips, a signed class mapping to its mirror class
-(physics reviews 5603309678, P2, and 5603529679, P7, of PR #273, applied per R-369).
-
+The shape sphere chart is the whole sphere, so past `[0,1]²` it has no hemisphere mode: φ's span is `φ = π(1 − t)`, pole to pole, in every view; φ is pole-crossing at both edges and nothing is folded at the equator, a pixel below it its own system; there is no remap and no toggle. TASK-M8-05 builds the extension types and the counting on the whole sphere; this task makes sure no shape-sphere descriptor, extension type or classifier carries a hemisphere mode, a remap or an equator fold, and adds the whole-sphere area statistics: each pixel its own system, counted once, no statistic folding the lower hemisphere onto the upper, and where the mirror symmetry holds every fate of a mirror-invariant class counted twice, equally, so those fractions are equal on a fixture whose pairs stay close over the horizon, and elsewhere differ only by the pairs whose fate a rounding-level difference in the decode flips, a signed class mapping to its mirror class.
 ## References
 - `docs/contracts/principia_chart_decoder_contract.md` § "Past the unit square — each axis's extension type"
 - `docs/design/principia_chart_reference.md` § "3.3 The chart map"

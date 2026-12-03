@@ -27,5 +27,4 @@ The frame tier is keyed by a render key hashing the stain graph in its canonical
 
 ## Notes
 - PIT-5: colour stays downstream of the criterion; no colour-space quantity may reach the sim key or refinement.
-- RQ-75 ruled: R-145 — `has_ensemble` is a uniform, so E = 0 ↔ E > 0 is not a render-key change and never re-bakes.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".
+- `has_ensemble` is a uniform, so E = 0 ↔ E > 0 is not a render-key change and never re-bakes.

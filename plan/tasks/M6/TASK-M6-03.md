@@ -7,7 +7,7 @@
 - **Size:** ~450 lines
 
 ## Goal
-`Policy::Tolerance` decides splits under the one knob `eps`: a quad splits iff any footprint is unresolved, where `unresolved(f) ⟺ spread_shape(f) > eps ∨ its latched running maximum ever exceeded eps ∨ the copies disagree on event class (incl. RUNNING vs terminal) ∨ the footprint is undetermined`, evaluated live at the playhead, with no exponent in the split test and `S_word` never read. The latch `running_max_divergence` (f32) is held per footprint with the resident quad, not in `QuadReduction`; `running_mean_divergence` and `first_divergence_t` are diagnostics. The task writes the R-72 definition of where the diagnostics are held into dd_generation_root's temporal-accumulators section; the latch's storage layout is TASK-M5-19's. Everything is scored in payload space.
+`Policy::Tolerance` decides splits under the one knob `eps`: a quad splits iff any footprint is unresolved, where `unresolved(f) ⟺ spread_shape(f) > eps ∨ its latched running maximum ever exceeded eps ∨ the copies disagree on event class (incl. RUNNING vs terminal) ∨ the footprint is undetermined`, evaluated live at the playhead, with no exponent in the split test and `S_word` never read. The latch `running_max_divergence` (f32) is held per footprint with the resident quad, not in `QuadReduction`; `running_mean_divergence` and `first_divergence_t` are diagnostics. The task writes the definition of where the diagnostics are held into dd_generation_root's temporal-accumulators section; the latch's storage layout is TASK-M5-19's. Everything is scored in payload space.
 
 ## References
 - `docs/design/principia_dd_refinement_policy.md` § "1. The split rule — no exponent in the split test"
@@ -19,7 +19,7 @@
 - `docs/design/principia_temporal_architecture_note.md` § "Continuous refinement — temporal accumulators + spatial coherence"
 
 ## Deliverables
-- Doc change: `docs/design/principia_dd_generation_root.md` § "Temporal accumulators (scheduler Part 8)" — where the two diagnostics are held and updated before the reduction, consistent with their §3.7 `QuadReduction` member rows, and how the GPU→CPU crossing carries them, under R-142: the latch is evaluated on the GPU and only its verdict crosses.
+- Doc change: `docs/design/principia_dd_generation_root.md` § "Temporal accumulators (scheduler Part 8)" — where the two diagnostics are held and updated before the reduction, consistent with their §3.7 `QuadReduction` member rows, and how the GPU→CPU crossing carries them: the latch is evaluated on the GPU and only its verdict crosses.
 - `crates/engine/src/refine/tolerance.rs`: `Policy::Tolerance { eps }`, `unresolved(footprint)`, `policy_splits(quad)` plugged into TASK-M6-02's gate.
 - `crates/engine/src/refine/latch.rs`: the per-footprint latch store keyed by the resident quad (fixed size per footprint, O(1) in t), max-updated from each reduction readback.
 - The ledger/generated layout (`crates/ledger`) has no `divergence_trend` and `QuadReduction` has no `running_max_divergence`.
@@ -34,6 +34,6 @@
 - Review checklist (physics) — the doc states where both diagnostics are held and updated before the reduction, consistent with their §3.7 `QuadReduction` member rows, and how the GPU→CPU crossing carries them; physics reviewer approved; the doc change is merged with the physics reviewer's approval.
 
 ## Notes
-- RQ-72 ruled: R-142 — the latch is evaluated on the GPU in the resolve pass, its state stays in GPU-resident per-quad memory, and `QuadReduction` carries only the verdict: the count of unresolved footprints, latched ones included.
+- The latch is evaluated on the GPU in the resolve pass, its state stays in GPU-resident per-quad memory, and `QuadReduction` carries only the verdict: the count of unresolved footprints, latched ones included.
 - Pitfall regression: PIT-5 (a render-space metric). The recolouring proptest is the guard.
-- RQ-100 ruled: R-113 — REQ-REF-045 moved to M5 (TASK-M5-19); this task reads the latch layout written there.
+- This task reads the latch layout written in TASK-M5-19.

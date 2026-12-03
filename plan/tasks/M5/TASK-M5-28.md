@@ -12,7 +12,7 @@ playhead_dt, camera_delta, tree_depth_max (and leaf count) and stage_ms over int
 measured in every build and never compiled out. Reports give p50 / p95 / p99 / max, split moving from still frames by
 camera_delta > 0 and headline frac_frames_over_41.7ms during motion. The file size is bounded by downsampling or idle
 roll-up, the scheme and its N proposed as a calibration. `prin` batch renders emit the same record (camera_delta = 0, no
-present stage) and one parser reads both. The frame record also carries R-288's two `d_min` counters: on the GPU an
+present stage) and one parser reads both. The frame record also carries the two `d_min` counters: on the GPU an
 atomic u32 buffer bound to each frame's dispatch and reset each frame, read back asynchronously with the telemetry
 readback.
 
@@ -26,7 +26,7 @@ readback.
 - `docs/contracts/principia_integrator_contract.md` § "Rules the new kernel must hold by construction"
 
 ## Deliverables
-- Doc change: `docs/gui/principia_render_gui_spec.md` § "Profiler" — the `deep_zoom_03` scenario (chart, camera path, depth and frame count) (definition, REQ-TOOL-130), with the "Removed lines" note; the scenario registered with `prin profile`.
+- Doc change: `docs/gui/principia_render_gui_spec.md` § "Profiler" — the `deep_zoom_03` scenario (chart, camera path, depth and frame count), with the "Removed lines" note; the scenario registered with `prin profile`.
 - `crates/engine/src/telemetry/{record.rs, writer.rs}`; `crates/prin/src/profile/report.rs` (percentiles).
 - Tests `crates/engine/tests/telemetry.rs`, `crates/prin/tests/report.rs`.
 - `cargo xtask bench telemetry-overhead` (release build).
@@ -41,14 +41,12 @@ readback.
 - The frame record's `substep_histogram: [u32; 17]`: per-pixel substep counts
   binned on the GPU into an atomic u32 buffer beside the `d_min` counters, sixteen equal half-open bins of width
   `N_max/16` over `[0, N_max)` and the cap hits in a seventeenth, reset each frame and read back with them on the
-  existing readback, written into that frame's record after `substeps_total`. *Was:* "`[u32; 16]`" and "the bin edges
-  as RQ-520 rules".
+  existing readback, written into that frame's record after `substeps_total`.
 
 ## Acceptance tests
 - `cargo test -p engine frame_substep_histogram` — a synthetic frame whose pixels take known substep counts, cap hits
-  among them, records `substep_histogram` with each pixel in its bin, a count of `k·N_max/16` in bin k and `N_max − 1` in bin 15 (at an `N_max` that is a multiple of 16), and at `N_max = 50` each count n in bin `⌊16·n/50⌋` (24 in bin 7, 25 in bin 8, 46 in bin 14, 47 and 49 in bin 15, 50 in the seventeenth; control: an integer bin width `⌊50/16⌋ = 3` fails; qa review 5644656634 of PR #293, Q7),
-  and the cap hits in the seventeenth, 17 entries summing to the pixel count (R-614; *was:* "the cap hits in the last,
-  16 entries"); the next frame's histogram is reset; it comes back on the telemetry readback without stalling the
+  among them, records `substep_histogram` with each pixel in its bin, a count of `k·N_max/16` in bin k and `N_max − 1` in bin 15 (at an `N_max` that is a multiple of 16), and at `N_max = 50` each count n in bin `⌊16·n/50⌋` (24 in bin 7, 25 in bin 8, 46 in bin 14, 47 and 49 in bin 15, 50 in the seventeenth; control: an integer bin width `⌊50/16⌋ = 3` fails),
+  and the cap hits in the seventeenth, 17 entries summing to the pixel count; the next frame's histogram is reset; it comes back on the telemetry readback without stalling the
   frame; the JSON Schema and the reader accept a v1 frame without the key and reject one with it `null` or with a
   length other than 17, 16 among them; controls: a histogram not reset between frames fails, a cap hit counted in
   bin 15, or a count at a bin's lower edge counted in the bin below, fails, and a schema that requires the key, or
@@ -63,20 +61,14 @@ readback.
 - Review checklist (perf) — file sizes of a long 60 fps session with idle stretches under the chosen scheme and N, with every motion frame kept; the proposed value is marked pending and the human confirms it at the M5 gate, then it is recorded in `decisions.md`.
 
 ## Notes
-- R-545: `substep_histogram` is this task's (applied per R-369: it is the frame record's task and shares
-  R-288's readback); its bin edges are R-614's (RQ-520 (a); *was:* "REQ-TOOL-187's bin edges wait on RQ-520, the field and
-  its readback do not").
-- A frame without `substep_histogram` (written before R-545) is telemetry §5's stated exception (fix round 1 of PR
-  #274, qa Q4, applied per R-369), so qa's hand-written v1 frames stay valid and no qa file changes:
+- `substep_histogram` is this task's: it is the frame record's task and shares the `d_min` counters' readback.
+- A frame without `substep_histogram` is telemetry §5's stated exception, so qa's hand-written v1 frames stay valid and no qa file changes:
   `crates/engine/tests/qa_TASK-M0-17.rs` (:40-80, `check_bases_accepted`), `qa_TASK-M0-51.rs:44`,
   `qa_TASK-M0-47_stream.rs:52`, `crates/prin/tests/qa_TASK-M0-18.rs:578`, `crates/prin/tests/qa_TASK-M0-51.rs:86`.
-- Calibrations this task proposes: REQ-TOOL-117.
-- Definitions this task writes: REQ-TOOL-130.
-- R-113 (RQ-93 M0-4): REQ-TOOL-006's deep_zoom_03 scenario and its 600-frame run are split off as REQ-TOOL-130 and closed here; M0 runs a synthetic scenario (TASK-M0-18).
-- REQ-TOOL-117 is an R-71 calibration; the human confirms it at the M5 gate.
-- R-294: the GPU binding and readback of R-288's counters are this task's, applied per R-204, accepted by
-  R-354. The march that packs `d_min` is TASK-M4-05's, reached through TASK-M5-21. On the CPU, the packer's caller
+- The deep_zoom_03 scenario and its 600-frame run are closed here; M0 runs a synthetic scenario (TASK-M0-18).
+- The size-bound scheme and its N are a calibration; the human confirms it at the M5 gate.
+- The GPU binding and readback of the `d_min` counters are this task's. The march that packs `d_min` is TASK-M4-05's, reached through TASK-M5-21. On the CPU, the packer's caller
   passes in a per-frame counters struct (TASK-M0-10); the kernel holds no mutable static.
-- Size, applied per R-264: R-294's scope (the counter buffer and its bind group, the per-frame reset, the non-stalling
-  readback, the record fields, the kernel binding and `dmin_counters.rs`) takes the estimate from ~400 to ~520 lines.
+- Size: the scope includes the counter buffer and its bind group, the per-frame reset, the non-stalling
+  readback, the record fields, the kernel binding and `dmin_counters.rs`.
   The task stays one task: its complexity is one frame record and its readback, and nothing moves elsewhere.

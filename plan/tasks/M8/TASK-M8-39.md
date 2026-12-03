@@ -29,4 +29,4 @@ A fixed scripted suite (fixed slices, zoom ladder, pan path, playhead march, no 
 - `cargo xtask bench potato-phone` — run Potato on a phone already owned; record frame rate and responsiveness.
 
 ## Notes
-- REQ-PERF-070 and REQ-PERF-073 need real devices; the recorded runs are attached to the PR. The campaign and the phone run use the browser build (TASK-M8-37, TASK-M8-38).
+- The campaign, the weak-device run and the phone run need real devices; the recorded runs are attached to the PR. The campaign and the phone run use the browser build (TASK-M8-37, TASK-M8-38).
