@@ -43,8 +43,6 @@ impl fmt::Display for DepKind {
 pub enum Kinds {
     /// Normal, build or dev.
     Any,
-    /// Build-dependency only.
-    BuildOnly,
     /// Dev-dependency only.
     DevOnly,
 }
@@ -53,7 +51,6 @@ impl Kinds {
     fn admits(self, kind: DepKind) -> bool {
         match self {
             Kinds::Any => true,
-            Kinds::BuildOnly => kind == DepKind::Build,
             Kinds::DevOnly => kind == DepKind::Dev,
         }
     }
@@ -75,12 +72,6 @@ const ANY_EXCEPT_GUI: &str = "*";
 /// arrows read "depends on"). Every other workspace edge is forbidden.
 pub const ALLOWED: &[AllowedEdge] = &[
     // §7: layout table → pack/unpack gen → kernel; link registry → decoder.
-    // Build-dependency only (R-185): the ledger generates code into the kernel at build time.
-    AllowedEdge {
-        from: "kernel",
-        to: "ledger",
-        kinds: Kinds::BuildOnly,
-    },
     // §7: layout table → pack/unpack gen (WGSL), debug catalogue gen.
     AllowedEdge {
         from: "render",
@@ -220,14 +211,11 @@ fn rule_broken(edge: &Edge) -> Option<&'static str> {
              (systems_architecture §7.1; R-187)",
         );
     }
-    if from == "kernel" && to != "ledger" && to != "validation" {
+    if from == "kernel" && to != "validation" {
         return Some(
-            "kernel depends on no workspace crate but ledger, and validation as a dev-dependency \
+            "kernel depends on no workspace crate but validation, as a dev-dependency \
              (systems_architecture §7.1; R-187)",
         );
-    }
-    if from == "kernel" && to == "ledger" && edge.kind != DepKind::Build {
-        return Some("kernel → ledger is a build-dependency only (R-185)");
     }
     let allowed = ALLOWED.iter().any(|a| {
         let from_matches =

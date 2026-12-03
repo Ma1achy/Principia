@@ -83,15 +83,18 @@ fn deps_forbidden_ledger_to_engine_fails() {
 fn deps_forbidden_kernel_to_ledger_normal_fails_naming_kind() {
     assert_fails_naming(
         "metadata_kernel_ledger_normal.json",
-        "forbidden edge kernel → ledger (normal dependency): kernel → ledger is a build-dependency only (R-185)",
+        "forbidden edge kernel → ledger (normal dependency): kernel depends on no workspace crate but validation",
     );
 }
 
 #[test]
-fn deps_workspace_fixture_has_kernel_ledger_as_build_dependency() {
+fn deps_workspace_fixture_kernel_has_no_workspace_dependency() {
     let metadata = Metadata::from_file(&fixture("metadata_workspace.json")).unwrap();
     let edges = metadata.edges().unwrap();
-    assert!(edges.contains(&edge("kernel", "ledger", DepKind::Build)));
+    assert!(
+        !edges.iter().any(|e| e.from == "kernel"),
+        "kernel must have no workspace dependency"
+    );
     assert!(
         !edges.iter().any(|e| e.from == "ledger"),
         "ledger must have no workspace dependency"
@@ -126,7 +129,6 @@ fn forbidden(from: &str, to: &str, kind: DepKind) -> bool {
 fn deps_table_allows_the_crate_map_edges() {
     use DepKind::*;
     for (from, to, kind) in [
-        ("kernel", "ledger", Build),
         ("render", "ledger", Normal),
         ("engine", "ledger", Normal),
         ("engine", "kernel", Normal),
@@ -157,6 +159,7 @@ fn deps_table_forbids_edges_outside_the_crate_map() {
     use DepKind::*;
     for (from, to, kind) in [
         ("kernel", "ledger", Dev),
+        ("kernel", "ledger", Build),
         ("kernel", "render", Build),
         ("ledger", "kernel", Build),
         ("render", "engine", Normal),
@@ -328,8 +331,7 @@ fn deps_missing_targets_are_an_error_for_a_workspace() {
     assert!(err.contains("no library or binary target"), "{err}");
 }
 
-/// R-191's compile check runs on real cargo workspaces: a synthetic one with ledger, kernel (with a build script that
-/// writes `$OUT_DIR/generated.rs`, and ledger as its build-dependency, R-185) and validation, each tiny. `dev` lists
+/// R-191's compile check runs on real cargo workspaces: a synthetic one with ledger, kernel and validation, each tiny. `dev` lists
 /// the crates that take validation as a dev-dependency; `files` (paths relative to the workspace root) are written
 /// last, over the defaults. Only files whose content changed are written, and `<root>/target` is kept across runs, so a
 /// warm run rebuilds nothing of the workspace's own (R-231).
@@ -353,8 +355,7 @@ fn cargo_workspace(case: &str, dev: &[&str], files: &[(&str, &str)]) -> PathBuf 
         ),
         ("crates/ledger/Cargo.toml".into(), package("ledger", "")),
         ("crates/ledger/src/lib.rs".into(), "pub fn ledger() {}\n".into()),
-        ("crates/kernel/Cargo.toml".into(), package("kernel", "\n[build-dependencies]\nledger = { path = \"../ledger\" }\n")),
-        ("crates/kernel/build.rs".into(), build_rs("pub const GENERATED: u32 = 1;")),
+        ("crates/kernel/Cargo.toml".into(), package("kernel", "")),
         ("crates/kernel/src/lib.rs".into(), "pub fn kernel() {}\n".into()),
         (
             "crates/validation/Cargo.toml".into(),
@@ -365,14 +366,6 @@ fn cargo_workspace(case: &str, dev: &[&str], files: &[(&str, &str)]) -> PathBuf 
     all.extend(files.iter().map(|(p, t)| (p.to_string(), t.to_string())));
     fixture_tree::write_tree(&root, &all);
     root
-}
-
-/// A kernel build script that writes `generated` to `$OUT_DIR/generated.rs`.
-fn build_rs(generated: &str) -> String {
-    format!(
-        "use ledger as _;\nfn main() {{\n    let out = std::env::var(\"OUT_DIR\").unwrap();\n    \
-         std::fs::write(format!(\"{{out}}/generated.rs\"), {generated:?}).unwrap();\n}}\n"
-    )
 }
 
 /// Every cargo run on a synthetic workspace at `root` builds in `<root>/target`, its own directory, kept with the
@@ -536,7 +529,6 @@ fn deps_every_route_to_validation_from_a_unit_test_fails() {
 #[test]
 fn deps_a_unit_test_behind_a_feature_using_validation_fails() {
     let manifest = "[package]\nname = \"kernel\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\nx = []\n\n\
-                    [build-dependencies]\nledger = { path = \"../ledger\" }\n\n\
                     [dev-dependencies]\nvalidation = { path = \"../validation\" }\n";
     let with_use = "pub fn f() {}\n\n#[cfg(all(test, feature = \"x\"))]\nmod tests {\n    #[test]\n    fn t() {\n        \
                     let _ = validation::Harness;\n    }\n}\n";
@@ -563,7 +555,6 @@ fn deps_a_unit_test_behind_a_feature_using_validation_fails() {
 fn kernel_manifest(features: &str) -> String {
     format!(
         "[package]\nname = \"kernel\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\n{features}\n\
-         [build-dependencies]\nledger = {{ path = \"../ledger\" }}\n\n\
          [dev-dependencies]\nvalidation = {{ path = \"../validation\" }}\n"
     )
 }
@@ -785,17 +776,6 @@ fn deps_a_local_mod_validation_passes() {
     assert!(stdout.contains("compile check passed"), "{stdout}");
 }
 
-/// R-185, R-191: kernel includes the ledger's generated code from `OUT_DIR`, as its build script writes it, and
-/// passes.
-#[test]
-fn deps_the_kernel_out_dir_include_passes() {
-    let lib = "include!(concat!(env!(\"OUT_DIR\"), \"/generated.rs\"));\n\npub fn g() -> u32 {\n    GENERATED\n}\n";
-    let root = cargo_workspace("out_dir", &["kernel"], &[("crates/kernel/src/lib.rs", lib)]);
-    let (ok, stdout, stderr) = run_workspace(&root);
-    assert!(ok, "kernel's OUT_DIR include fails xtask deps:\n{stderr}");
-    assert!(stdout.contains("compile check passed"), "{stdout}");
-}
-
 /// Without a validation dev-dependency in kernel or ledger there is nothing to check, and `xtask deps` says so.
 #[test]
 fn deps_the_compile_check_runs_only_with_the_dev_dependency() {
@@ -815,8 +795,7 @@ fn deps_the_compile_check_runs_only_with_the_dev_dependency() {
 #[test]
 fn deps_a_unit_test_of_a_binary_with_test_false_fails() {
     let head = "[package]\nname = \"kernel\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
-    let tail = "\n[build-dependencies]\nledger = { path = \"../ledger\" }\n\n\
-                [dev-dependencies]\nvalidation = { path = \"../validation\" }\n";
+    let tail = "\n[dev-dependencies]\nvalidation = { path = \"../validation\" }\n";
     let cases: [(&str, String, &str); 3] = [
         (
             "bin_path",
@@ -885,13 +864,6 @@ fn make_old(dir: &std::path::Path) {
     }
 }
 
-/// Removes kernel's build script from the synthetic workspace at `root`. The check rewrites kernel's manifest, so a
-/// build script, which cargo reruns when a file of its package is newer, would make cargo check kernel again anyway
-/// and hide a reused build.
-fn without_build_script(root: &std::path::Path) {
-    std::fs::remove_file(root.join("crates/kernel/build.rs")).unwrap();
-}
-
 /// R-208: two workspaces with the same member names share one `CARGO_TARGET_DIR` outside them. Workspace B, whose
 /// kernel has a unit test that uses validation and whose files are older than any build, is checked after workspace A,
 /// the same without the unit test; B still fails, since the check does not reuse A's build. Controls: A passes in the
@@ -904,10 +876,8 @@ fn deps_a_workspace_does_not_reuse_another_workspaces_check_build() {
     let _ = std::fs::remove_dir_all(&fresh);
     let lib = "crates/kernel/src/lib.rs";
     let b = cargo_workspace("shared_target_b", &["kernel"], &[(lib, UNIT_TEST)]);
-    without_build_script(&b);
     make_old(&b);
     let a = cargo_workspace("shared_target_a", &["kernel"], &[]);
-    without_build_script(&a);
 
     let (ok, stdout, stderr) = run_workspace_in(&b, &fresh);
     assert!(
@@ -934,7 +904,6 @@ fn deps_a_workspace_does_not_reuse_another_workspaces_check_build() {
 #[test]
 fn deps_an_edit_with_an_old_modification_time_is_checked_again() {
     let root = cargo_workspace("old_mtime_edit", &["kernel"], &[]);
-    without_build_script(&root);
     let (ok, stdout, stderr) = run_workspace(&root);
     assert!(
         ok && stdout.contains("compile check passed: kernel compiles"),
@@ -1058,17 +1027,14 @@ validation::negative_control!(
 );
 
 validation::negative_control!(
-    deps_workspace_fixture_has_kernel_ledger_as_build_dependency,
-    "the fixture whose kernel → ledger edge is normal, required to hold it as a build-dependency",
-    expected = "control: kernel → ledger is not a build-dependency",
+    deps_workspace_fixture_kernel_has_no_workspace_dependency,
+    "the fixture whose kernel → ledger edge is normal, required to hold no edge from kernel",
+    expected = "control: kernel has a workspace dependency",
     {
         let metadata = Metadata::from_file(&fixture("metadata_kernel_ledger_normal.json")).unwrap();
         assert!(
-            metadata
-                .edges()
-                .unwrap()
-                .contains(&edge("kernel", "ledger", DepKind::Build)),
-            "control: kernel → ledger is not a build-dependency"
+            !metadata.edges().unwrap().iter().any(|e| e.from == "kernel"),
+            "control: kernel has a workspace dependency"
         );
     }
 );
@@ -1100,11 +1066,11 @@ validation::negative_control!(
 
 validation::negative_control!(
     deps_table_forbids_edges_outside_the_crate_map,
-    "kernel → ledger as a build-dependency, in the crate map, required to be forbidden",
-    expected = "control: kernel → ledger as a build-dependency is allowed",
+    "engine → ledger, in the crate map, required to be forbidden",
+    expected = "control: engine → ledger is allowed",
     assert!(
-        forbidden("kernel", "ledger", DepKind::Build),
-        "control: kernel → ledger as a build-dependency is allowed"
+        forbidden("engine", "ledger", DepKind::Normal),
+        "control: engine → ledger is allowed"
     )
 );
 
@@ -1305,22 +1271,6 @@ validation::negative_control!(
 );
 
 validation::negative_control!(
-    deps_the_kernel_out_dir_include_passes,
-    "generated code with a unit test that uses validation, required to pass",
-    expected =
-        "control: generated code with a unit test that uses validation did not pass xtask deps",
-    {
-        let lib = "include!(concat!(env!(\"OUT_DIR\"), \"/generated.rs\"));\n";
-        let build = build_rs("pub const GENERATED: u32 = 1;\n#[cfg(test)]\n#[test]\nfn t() { let _ = validation::Harness; }\n");
-        let files = [(KERNEL_LIB, lib), ("crates/kernel/build.rs", &build)];
-        assert!(
-            Case::new("out_dir").run(&["kernel"], &files).0,
-            "control: generated code with a unit test that uses validation did not pass xtask deps"
-        );
-    }
-);
-
-validation::negative_control!(
     deps_the_compile_check_runs_only_with_the_dev_dependency,
     "a workspace with the dev-dependency, required to need no compile check",
     expected = "control: the compile check was needed",
@@ -1373,7 +1323,6 @@ validation::negative_control!(
     {
         let case = Case::new("shared_target");
         let a = case.root(&["kernel"], &[]);
-        without_build_script(&a);
         let (ok, _, stderr) = run_workspace_in(&a, &case.outside());
         assert!(
             !ok && stderr.contains("R-191"),

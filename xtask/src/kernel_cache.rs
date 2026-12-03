@@ -8,8 +8,7 @@
 //! and the SHA-256 of its bytes; an input that isn't there is hashed as absent, so adding it changes the hash. No time,
 //! size or path outside the workspace enters it, so a checkout of the same commit gives the same hash on every machine.
 //!
-//! [`INPUTS`] is everything the build reads: the kernel crate, its one path dependency (`ledger`, a build-dependency,
-//! with the files it includes), the workspace's manifest, lockfile, toolchain pin and cargo config, rust-gpu's backend
+//! [`INPUTS`] is everything the build reads: the kernel crate, the ledger's data, source and WGSL, the workspace's manifest, lockfile, toolchain pin and cargo config, rust-gpu's backend
 //! lockfile, and the xtask code that builds and translates the kernel and hashes it. A file outside them can't change
 //! [`crate::build_kernel::SPV`], [`crate::build_kernel::WGSL`], [`crate::build_kernel::READ_WGSL`],
 //! [`crate::build_kernel::PARITY_WGSL`] or [`crate::build_kernel::SURVEY_WGSL`]; the fragment snippets `build-kernel` checks are not outputs, and are checked against the cached SPIR-V on every hit
@@ -42,12 +41,11 @@ use crate::build_kernel::{PARITY_WGSL, READ_WGSL, SPV, SURVEY_WGSL, WGSL};
 pub const VERSION: &str = "principia kernel sources 1";
 
 /// What the kernel's build reads, relative to the workspace's root: a directory means every file under it.
-pub const INPUTS: [&str; 15] = [
+pub const INPUTS: [&str; 14] = [
     ".cargo/config.toml",
     "Cargo.lock",
     "Cargo.toml",
     "crates/kernel/Cargo.toml",
-    "crates/kernel/build.rs",
     "crates/kernel/src",
     "crates/ledger/Cargo.toml",
     "crates/ledger/build.rs",
