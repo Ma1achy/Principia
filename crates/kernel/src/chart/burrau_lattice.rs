@@ -28,6 +28,9 @@ use crate::payload::PayloadReal;
 
 use super::invariant::WarpReal;
 
+/// The chart's name, as [`Chart::name`] reports it.
+pub const NAME: &str = "BurrauLattice";
+
 /// The lattice chart: its cells run `1..=m_max` on each axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BurrauLattice<P> {
@@ -129,7 +132,7 @@ where
     }
 
     fn name(&self) -> &str {
-        "BurrauLattice"
+        NAME
     }
 
     /// `true`: the Burrau masses follow `ν`.
