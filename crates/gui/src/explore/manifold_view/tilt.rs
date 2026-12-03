@@ -237,7 +237,9 @@ pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_
                     let entry = ui.selectable_value(&mut picked, to, names(to));
                     let entry = match projected(&saved, to) {
                         true => entry.on_hover_text(PROJECTED),
-                        false => entry,
+                        false => {
+                            entry.on_hover_text(crate::explore::direction_label::raw_control(to))
+                        }
                     };
                     panel.keyboard.place_widget(entries[to], &entry);
                 }
