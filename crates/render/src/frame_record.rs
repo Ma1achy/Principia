@@ -547,6 +547,31 @@ impl RenderLoop {
         })
     }
 
+    /// Brings the loop back on `device` and `queue` after the device it was made on was lost: the compositor, the
+    /// layers and the frame buffers made again, the cache recovered ([`PipelineCache::recover`]), the sim buffers
+    /// forgotten (they belonged to the dead device: set them again). The keys of the nodes turned off.
+    pub fn recover(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Vec<NodeKey>, String> {
+        let (width, height) = self.layers.size();
+        let compositor = Compositor::new(device, self.compositor.target_format())?;
+        let layers = compositor.layers(device, width, height);
+        let (prelude, frame) = frame_buffers(device);
+        let off = self.cache.recover(device);
+        self.device = device.clone();
+        self.queue = queue.clone();
+        self.compositor = compositor;
+        self.layers = layers;
+        self.prelude = prelude;
+        self.frame = frame;
+        self.sim = None;
+        self.ic = None;
+        self.bound = None;
+        Ok(off)
+    }
+
     /// Sets the canvas background, linear RGB, to the colour the caller's window is cleared to (R-467 D2;
     /// REQ-COL-108): a uniform, written with the next frame, so it recompiles nothing. The default is
     /// `crate::present::canvas_background`.

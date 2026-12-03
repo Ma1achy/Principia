@@ -57,6 +57,7 @@
 //! The image embedding lives here too (`embed`): its record format, tiled writer, read searches and majority-vote
 //! reader. The plan layout names no export crate.
 
+pub mod allow;
 pub mod assemble;
 pub mod bind;
 pub mod chart_z;
@@ -76,6 +77,7 @@ pub mod graph_text;
 pub mod headless;
 pub mod hot_reload;
 pub(crate) mod lex;
+pub mod loops;
 pub mod pipeline_cache;
 pub mod present;
 pub mod presets;
