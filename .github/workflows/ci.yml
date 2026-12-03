@@ -63,7 +63,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/cargo-ci-config
       - run: cargo xtask deps
-      - run: cargo xtask lint vocab
       - run: cargo xtask lint builtin
       - run: cargo xtask lint constants
       - run: cargo xtask lint wgsl

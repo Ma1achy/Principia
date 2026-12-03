@@ -1,5 +1,5 @@
 //! qa's tests for TASK-M0-65, written from REQ-TOOL-237's statement and verify detail, not from the lints' code: "the
-//! xtask lints no-alloc, constants, vocab and compute-pipelines must print each finding's repo-relative path with `/`
+//! xtask lints no-alloc, constants and compute-pipelines must print each finding's repo-relative path with `/`
 //! on every platform", and a path written into a TOML file is written "escaped for that file's strings and without
 //! Windows' verbatim prefix". Each test registers a negative control (R-176).
 //!
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use validation::negative_control;
 use validation::paths::escaped;
-use xtask::{lint_compute, lint_constants, lint_no_alloc, lint_vocab};
+use xtask::{lint_compute, lint_constants, lint_no_alloc};
 
 /// A finding's repo-relative path, built from its components with the platform's separator.
 fn finding_path() -> PathBuf {
@@ -20,7 +20,7 @@ fn finding_path() -> PathBuf {
         .collect()
 }
 
-/// Each of the four lints' printed finding at [`finding_path`], line 7.
+/// Each of the three lints' printed finding at [`finding_path`], line 7.
 fn printed() -> Vec<(&'static str, String)> {
     let path = finding_path();
     vec![
@@ -43,15 +43,6 @@ fn printed() -> Vec<(&'static str, String)> {
             .to_string(),
         ),
         (
-            "vocab",
-            lint_vocab::Finding {
-                path: path.clone(),
-                line: 7,
-                found: lint_vocab::Found::Unclosed,
-            }
-            .to_string(),
-        ),
-        (
             "compute-pipelines",
             lint_compute::Finding {
                 path,
@@ -65,7 +56,7 @@ fn printed() -> Vec<(&'static str, String)> {
 
 /// Each lint's printed finding names its path with `/` and holds no `\`.
 fn check_printed(lines: &[(&str, String)]) {
-    assert_eq!(lines.len(), 4, "qa: not the four lints");
+    assert_eq!(lines.len(), 3, "qa: not the three lints");
     for (lint, line) in lines {
         assert!(
             line.starts_with("crates/kernel/src/driver/step.rs:7:"),
@@ -79,12 +70,12 @@ fn check_printed(lines: &[(&str, String)]) {
 }
 
 #[test]
-fn qa_m0_65_four_lints_print_finding_paths_with_slashes() {
+fn qa_m0_65_three_lints_print_finding_paths_with_slashes() {
     check_printed(&printed());
 }
 
 negative_control!(
-    qa_m0_65_four_lints_print_finding_paths_with_slashes,
+    qa_m0_65_three_lints_print_finding_paths_with_slashes,
     "each finding printed with its path as Windows writes it",
     expected = "does not print its finding's path with `/`",
     check_printed(

@@ -385,7 +385,7 @@ fn build_kernel() -> Result<(), String> {
 }
 
 fn lint() -> Result<(), String> {
-    RAN.lock().unwrap().push("lint vocab");
+    RAN.lock().unwrap().push("lint wgsl");
     Ok(())
 }
 
@@ -402,7 +402,7 @@ fn check_runners_by_shard(run: RunShard) {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     assert_eq!(
         ran_in(run, "1/4"),
-        ["plan-check", "build-kernel", "lint vocab"],
+        ["plan-check", "build-kernel", "lint wgsl"],
         "shard 1/4 did not run every runner"
     );
     for slice in ["2/4", "3/4", "4/4"] {
@@ -427,7 +427,7 @@ const RUNNERS: &[Runner] = &[
         list: build_kernel,
     },
     Runner {
-        name: "lint vocab",
+        name: "lint wgsl",
         run: lint,
         list: lint,
     },

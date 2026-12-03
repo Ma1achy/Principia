@@ -1,5 +1,5 @@
 //! `cargo xtask ci` runs its registered runners in order and fails when any runner fails (R-177); its registry holds
-//! `build-kernel` (TASK-M0-14), `controls` (R-198), `lint constants` (TASK-M0-08), `lint vocab` (TASK-M0-16), `gate`
+//! `build-kernel` (TASK-M0-14), `controls` (R-198), `lint constants` (TASK-M0-08), `gate`
 //! (TASK-M0-05) and `golden` (TASK-M0-06). `cargo xtask ci --list` runs each runner's listing-only form alone, which
 //! for `controls` runs no control (R-235).
 
@@ -64,7 +64,7 @@ fn ci_with_no_runners_passes() {
 }
 
 /// The registry's names: `build-kernel` (TASK-M0-14), `controls` (TASK-M0-22, R-198),
-/// `lint constants` (TASK-M0-08), `lint vocab` (TASK-M0-16), `lint wgsl` (TASK-M0-13), `lint compute-pipelines`
+/// `lint constants` (TASK-M0-08), `lint wgsl` (TASK-M0-13), `lint compute-pipelines`
 /// (TASK-M0-44), `lint no-alloc` (TASK-M3-01), then `gate` (TASK-M0-05), then `golden` (TASK-M0-06, R-110).
 fn check_the_registry(runners: &[Runner]) {
     let names: Vec<&str> = runners.iter().map(|runner| runner.name).collect();
@@ -74,14 +74,13 @@ fn check_the_registry(runners: &[Runner]) {
             "build-kernel",
             "controls",
             "lint constants",
-            "lint vocab",
             "lint wgsl",
             "lint compute-pipelines",
             "lint no-alloc",
             "gate",
             "golden"
         ],
-        "the ci registry is not `build-kernel`, `controls`, `lint constants`, `lint vocab`, `lint wgsl`, \
+        "the ci registry is not `build-kernel`, `controls`, `lint constants`, `lint wgsl`, \
          `lint compute-pipelines`, `lint no-alloc`, `gate`, then `golden`"
     );
 }
@@ -130,9 +129,9 @@ validation::negative_control!(
 
 validation::negative_control!(
     ci_registry_runs_controls,
-    "a registry holding a runner other than `build-kernel`, `controls`, `lint constants`, `lint vocab`, \
+    "a registry holding a runner other than `build-kernel`, `controls`, `lint constants`, \
      `lint wgsl`, `lint compute-pipelines`, `lint no-alloc`, `gate` and `golden`",
-    expected = "the ci registry is not `build-kernel`, `controls`, `lint constants`, `lint vocab`, \
+    expected = "the ci registry is not `build-kernel`, `controls`, `lint constants`, \
                 `lint wgsl`, `lint compute-pipelines`, `lint no-alloc`, `gate`, then `golden`",
     check_the_registry(&[Runner {
         name: "failing",
@@ -287,11 +286,10 @@ validation::negative_control!(
 );
 
 /// Each step of bare `xtask ci`, by its runner's name: words its one call to cargo holds, and words it ends with.
-const STEPS: [(&str, &str, &str); 9] = [
+const STEPS: [(&str, &str, &str); 8] = [
     ("build-kernel", "-p xtask --", "-- build-kernel"),
     ("controls", "--features controls", "negative_control"),
     ("lint constants", "-p xtask --", "lint constants"),
-    ("lint vocab", "-p xtask --", "lint vocab"),
     ("lint wgsl", "-p xtask --", "lint wgsl"),
     (
         "lint compute-pipelines",

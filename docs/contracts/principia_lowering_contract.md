@@ -89,7 +89,6 @@ The central tension: bake too much → variant explosion and compile stalls; uni
 
 ### Compute side
 
-<!-- retired-terms -->
 | Degree of freedom | Baked / uniform | Why |
 |---|---|---|
 | **Chart type** (axis kinds, Φ structure) | **BAKED** | genuinely different code (raw assignment vs invariant solve vs curve embed vs physical-frame entry). Axiom 4 |
@@ -103,7 +102,6 @@ The central tension: bake too much → variant explosion and compile stalls; uni
 | Chart params (`z₀, q₁, q₂`, slice values, curve tangent `γ'(ν₀)`, invariant targets) | **UNIFORM** | **navigation is uniform edits** — the entire Part-4 navigation contract depends on this; no gesture ever compiles |
 | Per-quad (`c, h, x₀, J_D`, quad `T`, decode flag) | **PER-QUAD UNIFORM** | deep-zoom doc |
 | Mass source | *(simplified away)* | mass is **always produced by the decode** (in the Rust kernel) — from per-pixel axis values or from uniform z-slice components; one code path. `requires_per_pixel_mass` survives only as CPU-side metadata saying whether `SimUniforms.m[3]` is trustworthy for CPU consumers |
-<!-- /retired-terms -->
 
 *10 Nov 2026 (R-926).* Under R-926 the rows above that concern the chart (chart type, link selection, decode mode, chart params and the per-quad `x₀`, `J_D`) govern the CPU's f64 evaluation and the fragment's generated code, not the compute pipeline: navigation is a re-evaluation of the chart on the CPU and an upload of the quads' forward tables, never a compile; the per-quad values travel with the quad as its forward table, a one-cell table (a centre and slopes) being the linearised decoder (R-926, items 6 and 11). The rows themselves are kept as written until the plan's tasks rewrite this Part; the integrator's rows (occupant, tier co-computations, ensemble copy, bring-up mode, wrapper config) stand.
 

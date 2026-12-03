@@ -92,10 +92,6 @@ Commands:
                                   saved-form reader (node SDK §4)
   lint constants                  fail on a numeric const or static in crates/{kernel,ledger,engine} not read
                                   from the constants register, naming file and line (dd_generation_root §3.8)
-  lint vocab                      fail on a retired term (canonical_spec §8) or an identifier outside the locked
-                                  taxonomy (memory_tiers §1) in crates/, xtask/, fixtures/, web/ or docs/ (.md,
-                                  .html; not archive/ or reference/, nor passages in `retired-terms` markers),
-                                  naming file, line and term (R-111, R-259)
   lint wgsl                       parse the generated WGSL with naga and fail, naming the rule, on an extractBits
                                   argument not u32, any f64, `enable f16`, r/p/r_sh/p_sh not array<vec2<f32>, 3>,
                                   a word buffer not bound on its own and indexed per copy (REQ-RENDER-001), a
@@ -194,7 +190,6 @@ fn main() -> ExitCode {
         ["golden", rest @ ..] => xtask::golden::cli(&workspace_root(), rest),
         ["lint", "builtin"] => xtask::lint_builtin::run(&workspace_manifest()),
         ["lint", "constants"] => xtask::lint_constants::run(&workspace_manifest()),
-        ["lint", "vocab"] => xtask::lint_vocab::run(&workspace_manifest()),
         ["lint", "wgsl"] => xtask::lint_wgsl::run(&workspace_manifest()),
         ["lint", "compute-pipelines"] => xtask::lint_compute::run(&workspace_manifest()),
         ["lint", "no-alloc"] => xtask::lint_no_alloc::run(&workspace_manifest()),

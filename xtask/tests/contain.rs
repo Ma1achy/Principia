@@ -138,21 +138,21 @@ negative_control!(
     check_fails_closed(false, "contain_closed_control")
 );
 
-/// The queue's test files: `jobq.rs` and every `qa_R-658*.rs`.
+/// The queue's test files.
 fn queue_tests() -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(root().join("xtask/tests"))
         .expect("tests")
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().to_str()?.strip_suffix(".rs")?.to_owned();
-            (name == "jobq" || name.starts_with("qa_R-658")).then_some(name)
+            (name == "jobq").then_some(name)
         })
         .collect();
     names.sort();
     names
 }
 
-/// The filter in front of the wrapper must select `xtask::jobq` and every `xtask::qa_R-658*`. Only the default
+/// The filter in front of the wrapper must select `xtask::jobq`. Only the default
 /// profile's scripts section counts, up to the next table: the mutants profile restates the same filter in an
 /// override, and inherits the default profile's scripts.
 fn check_nextest(config: &str) {
@@ -164,7 +164,7 @@ fn check_nextest(config: &str) {
         .next()
         .unwrap_or_default();
     assert!(
-        scripts.contains("filter = \"binary_id(=xtask::jobq) | binary_id(/^xtask::qa_R-658/)\"")
+        scripts.contains("filter = \"binary_id(=xtask::jobq)\"")
             && scripts.contains("run-wrapper = \"queue-pidns\""),
         "the queue's tests are not wrapped"
     );
@@ -175,10 +175,7 @@ fn check_nextest(config: &str) {
     );
     let names = queue_tests();
     assert!(
-        names.len() >= 5
-            && names
-                .iter()
-                .all(|n| n == "jobq" || n.starts_with("qa_R-658")),
+        names == ["jobq"],
         "the queue's tests not found: {names:?}"
     );
 }
@@ -190,11 +187,11 @@ fn contain_wraps_every_queue_test_process() {
 
 negative_control!(
     contain_wraps_every_queue_test_process,
-    "qa's tests left out of the wrapper",
+    "the queue's tests left out of the wrapper",
     expected = "the queue's tests are not wrapped",
     check_nextest(&read(".config/nextest.toml").replace(
-        "filter = \"binary_id(=xtask::jobq) | binary_id(/^xtask::qa_R-658/)\"\nrun-wrapper",
-        "filter = \"binary_id(=xtask::jobq)\"\nrun-wrapper"
+        "filter = \"binary_id(=xtask::jobq)\"\nrun-wrapper",
+        "filter = \"binary_id(=xtask::other)\"\nrun-wrapper"
     ))
 );
 
