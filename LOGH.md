@@ -64,7 +64,7 @@ It is a comparison arm in `logh-falsification`, the doubling report and the pair
 
 - **Against Heggie, same RK4 and step control** (pitfalls `principia_01_pitfalls.md:325-333`, from `cargo xtask gate logh-falsification --res 64`): of 122,880 initial conditions logH wins none against the reference and Heggie wins 17,835. logH's energy error is two to three decades above Heggie's on every Burrau case (`1.4e-9` against `1.8e-12` on `near_field`).
 - **Pair table, energy error over 100 orbits** (`pairs.rs:270-285`; RK4, Heggie Eq22 against logH): Heggie `2.6e-6`, logH `3.3e-4`, logH-TTL `6.9e-4`. So logH is about 130 times worse. The gate's own verdict rule is that logH should match or beat Heggie on every decided case (`reregistration.rs:912-923`); it does not.
-- **Against AZ:** AZ × RK4 is marked bad, its energy error passing `1e-2` at orbit 14 (`pairs.rs:260`), so logH × RK4 is better than AZ on that row. In the doubling report logH gets better on five of six cases after doubling the sync boundaries, where AZ gets worse on `config_stability` (pitfalls `:337-341`, unexplained for logH).
+- **Against AZ:** AZ × RK4 is marked bad, its energy error passing `1e-2` at orbit 14 (`pairs.rs:265`), so logH × RK4 is better than AZ on that row. In the doubling report logH gets better on five of six cases after doubling the sync boundaries, where AZ gets worse on `config_stability` (pitfalls `:337-341`, unexplained for logH).
 - **Cost** (steps per orbit or per pixel): the report carries a steps p50 column (`reregistration.rs:930-932`) but no number is written into the repo's prose or fixtures. The sources above say nothing on cost; running the gate would give it. Not measured here.
 
 ## 3. Deletion: not proposed
