@@ -1,6 +1,11 @@
 {
   "cases": [
     {
+      "name": "no_display_bar",
+      "surface": { "kind": "gui", "screen": "02_stain", "steps": [] },
+      "artboard": "docs/gui/design/02_stain.png"
+    },
+    {
       "name": "mock_stain",
       "surface": { "kind": "gui", "screen": "02_stain", "steps": [] },
       "artboard": "docs/gui/design/02_stain.png"
@@ -18,6 +23,16 @@
     {
       "name": "node-wgsl",
       "surface": { "kind": "gui", "screen": "02_stain", "steps": ["click_node", "node_wgsl"] },
+      "artboard": "docs/gui/design/02_stain.png"
+    },
+    {
+      "name": "nodes",
+      "surface": { "kind": "gui", "screen": "02_stain", "steps": ["select_wire"] },
+      "artboard": "docs/gui/design/02_stain.png"
+    },
+    {
+      "name": "palette",
+      "surface": { "kind": "gui", "screen": "02_stain", "steps": ["open_palette"] },
       "artboard": "docs/gui/design/02_stain.png"
     },
     {

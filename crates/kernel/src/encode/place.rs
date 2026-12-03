@@ -32,15 +32,17 @@
 //! backwards table and the fold indicator already measure in it, so `place` cannot give "nearest" a second meaning, and
 //! it carries no rotation gauge.
 //!
-//! Host-only: the SPIR-V build does not take this module.
+//! Host-only: the SPIR-V build does not take this module. Its encode route is [`project`](super::project::project), which
+//! the SPIR-V build takes, so the fragment runs the same source.
 
 use spirv_std::num_traits::Float;
 
-use super::by_kind::{ByKind, Coord};
+use super::project::project;
+pub use super::project::Leaving;
 use super::{encode_at, SimplexClamp};
 use crate::canon;
 use crate::chart::lock_solve::{self, Criterion, Failure, Map, Spec, Status as Solve, Target};
-use crate::chart::{Latent, MassSimplex, ShapeSphere, ValidationResult};
+use crate::chart::ValidationResult;
 use crate::decode::invariant::{state_sheet, Sheet};
 use crate::decode::mass::from_masses;
 use crate::decode::Ic;
@@ -200,53 +202,6 @@ fn distance9(a: &[f64; 9], b: &[f64; 9]) -> f64 {
 
 // ── The encode route ───────────────────────────────────────────────────────────────────────────────────────────────
 
-/// A chart with an inverse: the encode route's, and the rule for leaving it (SM5): which latent controls a shown axis
-/// reads with non-zero weight. Bit `k` of [`Leaving::shown`] is `z[k]`, the layout of `Inverted::clamped`.
-pub trait Leaving: ByKind {
-    /// The latent controls the chart's shown axes read with non-zero weight.
-    fn shown(&self) -> u32;
-}
-
-/// The controls with a non-zero entry in `q₁` or `q₂`.
-impl<P: Copy + Float> Leaving for Latent<P> {
-    fn shown(&self) -> u32 {
-        (0..8)
-            .filter(|&k| self.q1[k] != P::zero() || self.q2[k] != P::zero())
-            .fold(0, |bits, k| bits | (1 << k))
-    }
-}
-
-/// The ternary plot's two axes read the mass controls.
-impl<P: Copy> Leaving for MassSimplex<P>
-where
-    f64: From<P>,
-{
-    fn shown(&self) -> u32 {
-        0b1100_0000
-    }
-}
-
-/// The shape sphere reads `n̂` off the state, not a clamped control.
-impl<P: Copy + spirv_std::num_traits::FloatConst> Leaving for ShapeSphere<P> {
-    fn shown(&self) -> u32 {
-        0
-    }
-}
-
-/// The invariant charts read `L_z` and `E` or `K` off the state directly, with no latent control to clamp.
-macro_rules! invariant_leaving {
-    ($chart:ident) => {
-        impl<P: Copy> Leaving for crate::chart::$chart<P> {
-            fn shown(&self) -> u32 {
-                0
-            }
-        }
-    };
-}
-
-invariant_leaving!(InvariantLE);
-invariant_leaving!(InvariantLK);
-
 impl<C> Place for C
 where
     C: Leaving,
@@ -264,15 +219,11 @@ where
     {
         let ic = read(state, settings.reading);
         let encoded = encode_at::<S, f64>(&ic, &settings.params);
-        let (coords, _) = self.coords_within::<S, f64>(&encoded, settings.curve_tolerance);
+        let projected = project::<S, f64, C>(self, &encoded, settings.curve_tolerance);
         let target = blocks(&encoded.canonical.ic);
         let sheet = Sheet::One;
-        let at = |c: Coord<f64>| match c {
-            Coord::At(t) if t.is_finite() => Some(t),
-            Coord::Annotation => Some(f64::default()),
-            _ => None,
-        };
-        let (Some(u), Some(v)) = (at(coords[0]), at(coords[1])) else {
+        let [u, v] = projected.point;
+        if !projected.placed {
             return Placement {
                 point: [f64::NAN; 2],
                 sheet,
@@ -282,11 +233,10 @@ where
                 points: [[f64::NAN; 2]; K],
                 count: 0,
             };
-        };
-        let shown_clamped = encoded.blocks.clamped & self.shown() != 0;
+        }
         let decoded = self.decode_at_params::<S, f64>(u, v, &settings.params).ic;
         let residual = distance9(&target, &blocks(&decoded));
-        let status = if shown_clamped || !residual.is_finite() {
+        let status = if projected.leaves || !residual.is_finite() {
             Status::Left
         } else {
             Status::Placed

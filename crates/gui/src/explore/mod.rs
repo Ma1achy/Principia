@@ -12,6 +12,7 @@ pub mod badge;
 pub mod breadcrumb;
 pub mod clamped_marks;
 pub mod compass;
+pub mod direction_label;
 pub mod footer;
 pub mod hover_label;
 pub mod legend;

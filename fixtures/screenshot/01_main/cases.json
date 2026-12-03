@@ -1,6 +1,11 @@
 {
   "cases": [
     {
+      "name": "no_display_bar",
+      "surface": { "kind": "gui", "screen": "01_main", "steps": [] },
+      "artboard": "docs/gui/design/01_main.png"
+    },
+    {
       "name": "no_run_fields",
       "surface": { "kind": "gui", "screen": "01_main", "steps": [] },
       "artboard": "docs/gui/design/01_main.png"

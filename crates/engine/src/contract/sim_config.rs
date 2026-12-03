@@ -37,6 +37,8 @@ pub struct SimConfig {
     pub horizon: Horizon,
     /// The collision radius `r_coll`.
     pub collision: Collision,
+    /// The escape rule and whether the first escape label stops the march.
+    pub escape: Escape,
     /// The quality settings (§6). Not every quality field is sim-key: `render_scale`, `lock_to_native`,
     /// `MAX_REL_DEPTH` and `checkerboard_mode` invalidate nothing.
     pub quality: Quality,
@@ -464,10 +466,6 @@ pub struct Horizon {
 }
 
 /// Collision radius `r_coll` (gui_state_contract §2).
-///
-/// The stop option (`stop_on_escape`, escape-live-label) is not here: the plan is unclear on its group; chose the sim
-/// key's `SimUniforms` (`crate::contract::sim_uniforms`) and the march keys, because `SimConfig` is written in full and
-/// refuses a record missing a field, so a field added here would refuse every stored record.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Collision {}
@@ -476,3 +474,117 @@ pub struct Collision {}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Quality {}
+
+/// The escape rules by their fixed ids, `kernel::detect::escape_rule`'s types: Fewbody's is the default, as the
+/// kernel's `DefaultRule` is. The ids are written out in [`EscapeRule::id`], never taken from the variants' `Debug`
+/// text, so renaming a variant cannot change what a stored record says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EscapeRule {
+    /// Fewbody's termination test.
+    #[default]
+    Fewbody,
+    /// Shape closure and the energy sign.
+    Closure,
+    /// The naive energy baseline.
+    EnergyFloor,
+    /// The naive distance baseline.
+    DistanceFloor,
+    /// Chazy's final-motion classifier.
+    Chazy,
+}
+
+impl EscapeRule {
+    /// Every rule, the default first.
+    pub const ALL: [EscapeRule; 5] = [
+        EscapeRule::Fewbody,
+        EscapeRule::Closure,
+        EscapeRule::EnergyFloor,
+        EscapeRule::DistanceFloor,
+        EscapeRule::Chazy,
+    ];
+
+    /// The rule's id as a record writes it.
+    pub fn id(self) -> &'static str {
+        match self {
+            EscapeRule::Fewbody => "fewbody",
+            EscapeRule::Closure => "closure",
+            EscapeRule::EnergyFloor => "energy_floor",
+            EscapeRule::DistanceFloor => "distance_floor",
+            EscapeRule::Chazy => "chazy",
+        }
+    }
+
+    /// The kernel type the rule is, `kernel::detect::escape_rule::<name>`.
+    pub fn kernel_name(self) -> &'static str {
+        match self {
+            EscapeRule::Fewbody => "Fewbody",
+            EscapeRule::Closure => "Closure",
+            EscapeRule::EnergyFloor => "EnergyFloor",
+            EscapeRule::DistanceFloor => "DistanceFloor",
+            EscapeRule::Chazy => "Chazy",
+        }
+    }
+
+    /// The tunable parameters the rule takes, which a record lists by name. None today: every rule reads registered
+    /// constants, and `tau` and the escape window are `SimUniforms`' (the sim settings the payload carries).
+    pub fn tunables(self) -> &'static [&'static str] {
+        &[]
+    }
+}
+
+/// The escape group (gui_state_contract §2): the rule and the stop option, a sim key, so a change re-integrates.
+///
+/// The plan is unclear here; chose a `params` map beside the rule, as a link carries its parameters, because the
+/// brief asks for the rule "with its parameters" and the kernel's rules have none yet. It is written in full and a
+/// record is read only if it lists exactly the rule's [`EscapeRule::tunables`] ([`Escape::check`]), so a parameter
+/// added later is never read back under a default. Every field is written, none defaulted by serde: a record that
+/// drops the rule is refused, not read as Fewbody.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "EscapeText")]
+pub struct Escape {
+    /// The rule that decides an escape.
+    pub rule: EscapeRule,
+    /// Each tunable parameter of the rule and its value.
+    pub params: BTreeMap<String, f64>,
+    /// Whether the first escape label stops the march and stays; off, the label is live at the playhead
+    /// (`kernel::driver::cadence`'s note). The one source of the engine's `SimUniforms::stop_on_escape`.
+    pub stop_on_escape: bool,
+}
+
+/// [`Escape`] as a text holds it, before [`Escape::check`].
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EscapeText {
+    rule: EscapeRule,
+    params: BTreeMap<String, f64>,
+    stop_on_escape: bool,
+}
+
+impl TryFrom<EscapeText> for Escape {
+    type Error = String;
+
+    fn try_from(text: EscapeText) -> Result<Self, String> {
+        let escape = Escape {
+            rule: text.rule,
+            params: text.params,
+            stop_on_escape: text.stop_on_escape,
+        };
+        escape.check().map(|()| escape)
+    }
+}
+
+impl Escape {
+    /// `Ok` if `params` names exactly the rule's tunable parameters, none missing and none extra.
+    pub fn check(&self) -> Result<(), String> {
+        let want: Vec<&str> = self.rule.tunables().to_vec();
+        let got: Vec<&str> = self.params.keys().map(String::as_str).collect();
+        match got == want {
+            true => Ok(()),
+            false => Err(format!(
+                "escape: `{}` takes the parameters {want:?}, and the record gives {got:?}: none may be missing, none extra",
+                self.rule.id()
+            )),
+        }
+    }
+}

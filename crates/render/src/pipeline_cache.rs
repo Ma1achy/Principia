@@ -37,7 +37,7 @@
 
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -45,6 +45,7 @@ use std::thread::JoinHandle;
 use ledger::gen::prelude;
 use wgpu::util::DeviceExt;
 
+use crate::allow::{self, Held};
 use crate::assemble::{
     AssembleError, Fragment, Occupant, Stain, Tier, Uniform, UniformBlock, UniformType,
 };
@@ -688,7 +689,10 @@ struct Outcome {
 /// What the frame's side and the worker share: the device, the cache, each node's last valid occupant, the count
 /// of pipelines created, and the ticket below which a request is superseded.
 struct Shared {
-    device: wgpu::Device,
+    /// The device compiles are made on; [`PipelineCache::recover`] replaces it.
+    device: Mutex<wgpu::Device>,
+    /// Set when the device was lost ([`PipelineCache::mark_lost`], or wgpu's callback).
+    lost: Arc<AtomicBool>,
     cache: Mutex<HashMap<PipelineKey, Arc<CompiledStain>>>,
     last_valid: Mutex<HashMap<NodeKey, Occupant>>,
     compiles: AtomicU64,
@@ -715,7 +719,10 @@ pub struct PipelineCache {
     shared: Arc<Shared>,
     jobs: Sender<Job>,
     outcomes: Receiver<Outcome>,
-    /// The compile worker, joined when the cache is dropped: `None` when it could not start.
+    /// Where a request compiled on the caller's thread answers: the same channel the worker answers on.
+    answers: Sender<Outcome>,
+    /// The compile worker, joined when the cache is dropped: `None` when it could not start, or the cache was made
+    /// without one ([`PipelineCache::inline`]), and then a request is compiled by the caller's own thread.
     worker: Option<JoinHandle<()>>,
     current: Option<Arc<CompiledStain>>,
     /// The current request's stain as it renders.
@@ -729,14 +736,34 @@ pub struct PipelineCache {
     in_flight: usize,
     /// How many times the current request has changed: what a bind of the shared node blocks is checked against.
     generation: u64,
+    /// The nodes the latest request held at their slot's default, and why ([`crate::allow`]).
+    held: Vec<Held>,
+    /// The latest request, as it was held: what a lost device had been asked to compile or draw.
+    asked: Option<(Stain, Vec<NodeKey>)>,
+    /// Stains handed to [`PipelineCache::prepare`] since the last recovery: a lost device may have been compiling one.
+    prepared: Vec<(Stain, Vec<NodeKey>)>,
 }
 
 impl PipelineCache {
     /// An empty cache on `device`, its compile worker started. The worker stops when the cache is dropped, once it has
     /// finished the job it is on, and the drop waits for it ([`Drop`]).
     pub fn new(device: &wgpu::Device) -> PipelineCache {
+        Self::build(device, true)
+    }
+
+    /// A cache with no worker thread: a request is compiled inside [`PipelineCache::request`], on the caller's thread,
+    /// and answered by the next [`PipelineCache::poll`]. What [`PipelineCache::new`] becomes where no thread starts
+    /// (a browser's main thread), so a request never fails for want of one.
+    pub fn inline(device: &wgpu::Device) -> PipelineCache {
+        Self::build(device, false)
+    }
+
+    fn build(device: &wgpu::Device, threaded: bool) -> PipelineCache {
+        let lost = Arc::new(AtomicBool::new(false));
+        watch(device, &lost);
         let shared = Arc::new(Shared {
-            device: device.clone(),
+            device: Mutex::new(device.clone()),
+            lost,
             cache: Mutex::new(HashMap::new()),
             last_valid: Mutex::new(HashMap::new()),
             compiles: AtomicU64::new(0),
@@ -749,40 +776,29 @@ impl PipelineCache {
         let (jobs, rx) = mpsc::channel::<Job>();
         let (tx, outcomes) = mpsc::channel::<Outcome>();
         let worker_shared = Arc::clone(&shared);
-        // A worker that cannot start leaves `jobs` with no receiver: every request is refused, naming it.
-        let worker = std::thread::Builder::new()
-            .name("render-compile".into())
-            .spawn(move || {
-                for job in rx {
-                    #[cfg(test)]
-                    drop(lock(&worker_shared.hold));
-                    let superseded = !job.prepare
-                        && job.ticket < worker_shared.superseded_below.load(Ordering::SeqCst);
-                    let (rendered, errors) = if superseded {
-                        (None, Vec::new())
-                    } else {
-                        // Caught, so the job is answered: an unanswered one is in flight for ever.
-                        catch_unwind(AssertUnwindSafe(|| resolve(&worker_shared, &job)))
-                            .unwrap_or_else(|_| {
-                                let why = "the compile panicked".to_owned();
-                                (None, vec![CompileError::Stain(why)])
-                            })
-                    };
-                    let outcome = Outcome {
-                        ticket: job.ticket,
-                        rendered,
-                        errors,
-                    };
-                    if tx.send(outcome).is_err() {
-                        break;
-                    }
-                }
+        let answers = tx.clone();
+        // A worker that cannot start leaves `jobs` with no receiver: a request is then compiled by the caller.
+        let worker = threaded
+            .then(|| {
+                std::thread::Builder::new()
+                    .name("render-compile".into())
+                    .spawn(move || {
+                        for job in rx {
+                            #[cfg(test)]
+                            drop(lock(&worker_shared.hold));
+                            if tx.send(answer(&worker_shared, &job)).is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .ok()
             })
-            .ok();
+            .flatten();
         PipelineCache {
             shared,
             jobs,
             outcomes,
+            answers,
             worker,
             current: None,
             rendered: None,
@@ -792,6 +808,9 @@ impl PipelineCache {
             latest: None,
             in_flight: 0,
             generation: 0,
+            held: Vec::new(),
+            asked: None,
+            prepared: Vec::new(),
         }
     }
 
@@ -807,6 +826,8 @@ impl PipelineCache {
         tier: Tier,
     ) -> Result<Requested, RequestError> {
         check_keys(stain, keys)?;
+        let stain = &self.hold(stain)?;
+        self.asked = Some((stain.clone(), keys.to_vec()));
         let key = PipelineKey::new(stain, tier);
         let hit = lock(&self.shared.cache).get(&key).cloned();
         if let Some(compiled) = hit {
@@ -836,10 +857,25 @@ impl PipelineCache {
         tier: Tier,
     ) -> Result<(), RequestError> {
         check_keys(stain, keys)?;
+        let stain = &self.hold(stain)?;
+        self.prepared.push((stain.clone(), keys.to_vec()));
         if !lock(&self.shared.cache).contains_key(&PipelineKey::new(stain, tier)) {
             self.send(stain, keys, tier, true)?;
         }
         Ok(())
+    }
+
+    /// `stain` with each node whose source waits or is off at its slot's default, before anything keys it: a lost
+    /// device is refused here.
+    fn hold(&mut self, stain: &Stain) -> Result<Stain, RequestError> {
+        if self.is_lost() {
+            return Err(RequestError(
+                "the GPU was lost: recover the cache on a new device".into(),
+            ));
+        }
+        let (stain, held) = allow::held(stain).map_err(|e| RequestError(e.to_string()))?;
+        self.held = held;
+        Ok(stain)
     }
 
     fn send(
@@ -857,9 +893,16 @@ impl PipelineCache {
             keys: keys.to_vec(),
             tier,
         };
-        self.jobs
-            .send(job)
-            .map_err(|_| RequestError("the compile worker is not running".into()))?;
+        if self.worker.is_some() {
+            self.jobs
+                .send(job)
+                .map_err(|_| RequestError("the compile worker is not running".into()))?;
+        } else {
+            let outcome = answer(&self.shared, &job);
+            self.answers
+                .send(outcome)
+                .map_err(|_| RequestError("the compile answers are not read".into()))?;
+        }
         self.next_ticket += 1;
         self.in_flight += 1;
         Ok(ticket)
@@ -974,6 +1017,68 @@ impl PipelineCache {
         self.in_flight
     }
 
+    /// The nodes the latest request held at their slot's default, and why: the node says so.
+    pub fn held(&self) -> &[Held] {
+        &self.held
+    }
+
+    /// Whether the device was lost.
+    pub fn is_lost(&self) -> bool {
+        self.shared.lost.load(Ordering::SeqCst)
+    }
+
+    /// The device was lost: for a caller that learns it other than by wgpu's callback, which the cache sets on the
+    /// device it was made with.
+    pub fn mark_lost(&self) {
+        self.shared.lost.store(true, Ordering::SeqCst);
+    }
+
+    /// Brings the cache back on `device` after a loss, and returns the keys of the nodes it turned off.
+    ///
+    /// Nothing compiled survives: each pipeline belongs to the dead device. Each node of your own that the latest
+    /// request held, one the lost device was compiling or drawing, is turned off ([`allow::turn_off`]), and its last
+    /// valid occupant forgotten so a failure cannot fall back into it. The caller asks again; the nodes come back
+    /// at their slot's default, and the owner turns one on again if they want it.
+    // The plan is unclear here; chose to turn off every custom node of the latest request, because the cache cannot
+    // tell which of them hung the GPU, and one left running would lose the device again.
+    pub fn recover(&mut self, device: &wgpu::Device) -> Vec<NodeKey> {
+        // The worker may be on the dead device; its answer is dropped below.
+        self.wait();
+        let mut off = Vec::new();
+        // `hold` runs before `asked` is set: a node that waits was never compiled, so it is not turned off here.
+        for (stain, keys) in self.asked.iter().chain(&self.prepared) {
+            for (n, key) in stain.nodes().iter().zip(keys) {
+                if let Occupant::Custom(text) = &n.occupant {
+                    allow::turn_off(text);
+                    lock(&self.shared.last_valid).remove(key);
+                    off.push(*key);
+                }
+            }
+        }
+        #[cfg(feature = "controls")]
+        let keep = probe::carries_over();
+        #[cfg(not(feature = "controls"))]
+        let keep = false;
+        if !keep {
+            lock(&self.shared.cache).clear();
+        }
+        *lock(&self.shared.device) = device.clone();
+        self.shared.lost.store(false, Ordering::SeqCst);
+        watch(device, &self.shared.lost);
+        if !keep {
+            self.current = None;
+            self.rendered = None;
+            self.live_keys.clear();
+        }
+        self.errors.clear();
+        self.latest = None;
+        self.asked = None;
+        self.prepared.clear();
+        self.held.clear();
+        self.generation += 1;
+        off
+    }
+
     /// The last occupant of the node keyed `key` that compiled live in a stain made current.
     pub fn last_valid(&self, key: NodeKey) -> Option<Occupant> {
         lock(&self.shared.last_valid).get(&key).cloned()
@@ -999,6 +1104,34 @@ impl Drop for PipelineCache {
     }
 }
 
+/// Sets `lost` when `device` is lost: wgpu's one callback for it.
+fn watch(device: &wgpu::Device, lost: &Arc<AtomicBool>) {
+    let lost = Arc::clone(lost);
+    device.set_device_lost_callback(move |_, _| lost.store(true, Ordering::SeqCst));
+}
+
+/// A test's control's reach into [`PipelineCache::recover`], on this thread only.
+#[cfg(feature = "controls")]
+pub mod probe {
+    use std::cell::Cell;
+
+    thread_local! {
+        static CARRIES_OVER: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// `f` run with a recovery that keeps the dead device's pipelines.
+    pub fn carries_over_in<T>(f: impl FnOnce() -> T) -> T {
+        let before = CARRIES_OVER.with(|l| l.replace(true));
+        let out = f();
+        CARRIES_OVER.with(|l| l.set(before));
+        out
+    }
+
+    pub(super) fn carries_over() -> bool {
+        CARRIES_OVER.with(Cell::get)
+    }
+}
+
 /// `keys` as `stain`'s node keys: one per node, distinct.
 fn check_keys(stain: &Stain, keys: &[NodeKey]) -> Result<(), RequestError> {
     if keys.len() != stain.nodes().len() {
@@ -1015,6 +1148,25 @@ fn check_keys(stain: &Stain, keys: &[NodeKey]) -> Result<(), RequestError> {
         return Err(RequestError("two nodes share a key".into()));
     }
     Ok(())
+}
+
+/// The answer to `job`: its compile, or none where a later request superseded it.
+fn answer(shared: &Shared, job: &Job) -> Outcome {
+    let superseded = !job.prepare && job.ticket < shared.superseded_below.load(Ordering::SeqCst);
+    let (rendered, errors) = if superseded {
+        (None, Vec::new())
+    } else {
+        // Caught, so the job is answered: an unanswered one is in flight for ever.
+        catch_unwind(AssertUnwindSafe(|| resolve(shared, job))).unwrap_or_else(|_| {
+            let why = "the compile panicked".to_owned();
+            (None, vec![CompileError::Stain(why)])
+        })
+    };
+    Outcome {
+        ticket: job.ticket,
+        rendered,
+        errors,
+    }
 }
 
 /// The worker's work on `job`: the stain as it can render, each failing node at its last valid occupant
@@ -1045,7 +1197,8 @@ fn resolve(shared: &Shared, job: &Job) -> (Option<Rendered>, Vec<CompileError>) 
         Some(c) => c,
         None => {
             shared.compiles.fetch_add(1, Ordering::SeqCst);
-            match create(&shared.device, key, fragment) {
+            let device = lock(&shared.device).clone();
+            match create(&device, key, fragment) {
                 Ok(c) => {
                     let c = Arc::new(c);
                     lock(&shared.cache).insert(key, Arc::clone(&c));
@@ -1159,6 +1312,49 @@ mod tests {
             "the worker still holds the shared state after the cache's drop"
         );
     }
+
+    /// With the worker's hold taken, a request on an inline cache has compiled before it returns, on this thread, and
+    /// the next poll makes it current; on a threaded cache (`inline` false, the control) the worker, held, has compiled
+    /// nothing, so the check that this thread did fails.
+    fn check_inline(inline: bool) {
+        let h = GpuHarness::new().expect("a GPU device");
+        let mut cache = if inline {
+            PipelineCache::inline(h.device())
+        } else {
+            PipelineCache::new(h.device())
+        };
+        let shared = Arc::clone(&cache.shared);
+        let held = lock(&shared.hold);
+        let keys = [0, 1, 2, 3];
+        assert_eq!(
+            cache.request(&grey(1), &keys, Tier::FULL),
+            Ok(Requested::Queued)
+        );
+        assert_eq!(
+            cache.compiles(),
+            1,
+            "the request was not compiled on the caller's thread"
+        );
+        assert!(cache.poll(), "the poll did not take the answer");
+        assert_eq!(
+            cache.current().expect("the stain").key(),
+            PipelineKey::new(&grey(1), Tier::FULL)
+        );
+        assert_eq!(cache.in_flight(), 0);
+        drop(held);
+    }
+
+    #[test]
+    fn an_inline_cache_compiles_on_the_callers_thread() {
+        check_inline(true);
+    }
+
+    negative_control!(
+        an_inline_cache_compiles_on_the_callers_thread,
+        "a threaded cache, whose held worker has compiled nothing",
+        expected = "not compiled on the caller's thread",
+        check_inline(false)
+    );
 
     /// A stain whose compile panics keeps the last valid pipeline, is an error, is no longer in flight, and the next
     /// compiles; with no panic, the control, it is no error.

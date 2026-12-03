@@ -111,6 +111,7 @@ impl<C: SliceChart> Quad<C> {
             kernel_variant: KernelVariant::Physics,
             horizon: Horizon { t: 0.0 },
             collision: Collision::default(),
+            escape: Default::default(),
             quality: Quality {},
         }
     }
@@ -238,6 +239,17 @@ pub struct MarchKey {
     /// Whether the first escape label stops the march ([`crate::dispatch::validate::Validated::stop_on_escape`]): off,
     /// the default, the label is live; on, the first label ends the march and stays (`kernel::driver::cadence`'s note).
     pub stop_on_escape: bool,
+}
+
+/// The march key of `sim`: its horizon and its escape group's stop option, every other field Part 3's default. The one
+/// place a `SimConfig`'s stop option becomes the engine's `SimUniforms::stop_on_escape`.
+pub fn uniforms_for(sim: &SimConfig) -> Result<MarchKey, DispatchError> {
+    march_key(&SimUniforms {
+        t_horizon: sim.horizon.t,
+        dt_macro: dt_macro_for(sim.horizon.t),
+        stop_on_escape: sim.escape.stop_on_escape,
+        ..SimUniforms::default()
+    })
 }
 
 /// The sim key with horizon `t` and every other field Part 3's default, `dt_macro` the horizon's (R-132), as dispatch

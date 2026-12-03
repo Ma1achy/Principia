@@ -1509,6 +1509,7 @@ fn written(sim: &mut SimConfig, edit: &SetField) {
         Edit::Sim(SimField::Lock(lock)) => sim.lock = lock.clone(),
         Edit::Sim(SimField::Window(window)) => sim.chart.window = *window,
         Edit::Sim(SimField::Horizon(horizon)) => sim.horizon = horizon.clone(),
+        Edit::Sim(SimField::Escape(escape)) => sim.escape = escape.clone(),
         Edit::Sim(SimField::Links(links)) => sim.links = links.clone(),
         Edit::Sim(SimField::SliceFrame { frame, basis }) => {
             sim.slice.frame = *frame;

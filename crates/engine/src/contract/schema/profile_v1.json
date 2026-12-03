@@ -123,7 +123,8 @@
       "required": ["setting", "compiled"],
       "properties": {
         "setting": { "enum": ["off", "on"] },
-        "compiled": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/compiled_modes" }] }
+        "compiled": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/compiled_modes" }] },
+        "driver_unverified": { "const": true, "$comment": "Present only for a driver not on the measured list: compiled is then wgpu's path, every stage unknown." }
       }
     },
     "compiled_modes": {

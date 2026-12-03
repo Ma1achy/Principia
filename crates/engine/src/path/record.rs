@@ -28,7 +28,7 @@ pub struct Align {
 /// The map as text: the saved chart by its words, in hex; a blend by its ends, its path, and its share and turn as
 /// IEEE bits in hex.
 #[derive(Serialize, Deserialize)]
-enum MapText {
+pub(crate) enum MapText {
     Latent,
     Kernel(KernelMap),
     Saved(Vec<String>),
@@ -37,7 +37,7 @@ enum MapText {
 
 /// A blend as text.
 #[derive(Serialize, Deserialize)]
-struct BlendText {
+pub(crate) struct BlendText {
     a: ViewText,
     b: ViewText,
     path: BlendPath,
@@ -105,8 +105,8 @@ fn unhex(s: &str) -> Result<f64, PathError> {
         .map_err(|e| PathError::Record(e.to_string()))
 }
 
-fn view_text(v: &View) -> ViewText {
-    let map = match &v.map {
+pub(crate) fn map_text(m: &Map) -> MapText {
+    match m {
         Map::Latent => MapText::Latent,
         Map::Kernel(k) => MapText::Kernel(*k),
         Map::Saved(saved) => MapText::Saved(saved.to_words().iter().map(|w| hex(*w)).collect()),
@@ -118,7 +118,11 @@ fn view_text(v: &View) -> ViewText {
             turn: hex(blend.turn()),
             rehold: blend.rehold(),
         })),
-    };
+    }
+}
+
+fn view_text(v: &View) -> ViewText {
+    let map = map_text(&v.map);
     ViewText {
         map,
         sim: v.sim.clone(),
@@ -129,8 +133,8 @@ fn view_text(v: &View) -> ViewText {
     }
 }
 
-fn view_of(t: ViewText) -> Result<View, PathError> {
-    let map = match t.map {
+pub(crate) fn map_of(m: MapText) -> Result<Map, PathError> {
+    Ok(match m {
         MapText::Latent => Map::Latent,
         MapText::Kernel(k) => Map::Kernel(k),
         MapText::Saved(words) => {
@@ -162,7 +166,11 @@ fn view_of(t: ViewText) -> Result<View, PathError> {
             }
             Map::Blend(Box::new(blend))
         }
-    };
+    })
+}
+
+fn view_of(t: ViewText) -> Result<View, PathError> {
+    let map = map_of(t.map)?;
     Ok(View {
         map,
         sim: t.sim,

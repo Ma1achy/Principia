@@ -31,9 +31,9 @@
 //!   either and stays in that half; an out-of-range momentum only `lookup_clamped`.
 //! - `encode_qa_m215_no_wgsl_decode`: no checked-in `.wgsl` file carries the decode's or encode's link formulae (a
 //!   grep, including `.wgsl`): the fragment decode/encode can only be the translation's output. The exception: the
-//!   translated snippets of the shared Rust source, `crates/render/wgsl/decode.wgsl` and
-//!   `crates/render/wgsl/encode.wgsl`, are checked in, and naga writes the encode's inverse `tanh` as the WGSL builtin
-//!   `atanh`. Those two paths alone, and only while each carries `cargo xtask build-kernel`'s GENERATED header, may
+//!   translated snippets of the shared Rust source, `crates/render/wgsl/decode.wgsl`, `encode.wgsl` and
+//!   `project.wgsl` (which inlines the encode), are checked in, and naga writes the encode's inverse `tanh` as the WGSL
+//!   builtin `atanh`. Those three paths alone, and only while each carries `cargo xtask build-kernel`'s GENERATED header, may
 //!   hold the WGSL builtin [`TRANSLATION_BUILTINS`]; every other token stays forbidden in them, and every token in
 //!   every other `.wgsl` file.
 //!
@@ -1244,13 +1244,14 @@ fn wgsl_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// The translated snippets of the shared source, by their path under the repository root: checked-in build outputs of
 /// the rust-gpu → SPIR-V → WGSL translation, which `cargo xtask build-kernel` refuses to find edited by hand.
-const TRANSLATED_SNIPPETS: [&str; 2] = [
+const TRANSLATED_SNIPPETS: [&str; 3] = [
     "crates/render/wgsl/decode.wgsl",
     "crates/render/wgsl/encode.wgsl",
+    "crates/render/wgsl/project.wgsl",
 ];
 
 /// The WGSL builtins among `DECODE_TOKENS` that naga's translation emits for the shared source's own calls (the encode's
-/// inverse `tanh`): allowed in a [`TRANSLATED_SNIPPETS`] file only, where the translation emits it.
+/// inverse `tanh`, which the fragment projection inlines too): allowed in a [`TRANSLATED_SNIPPETS`] file only, where the translation emits it.
 const TRANSLATION_BUILTINS: [&str; 1] = ["atanh"];
 
 /// The header `cargo xtask build-kernel` writes on every translated snippet.
@@ -1362,6 +1363,16 @@ negative_control!(
     expected = "carries decode/encode formulae",
     check_no_wgsl_decode(&[(
         "crates/render/wgsl/encode.wgsl".into(),
+        "fn z_mu(m1: f32, m0: f32) -> f32 { return atanh(log(m1 / m0) / 5.0); }".into()
+    )])
+);
+
+negative_control!(
+    encode_qa_m215_no_wgsl_decode_projection_needs_header,
+    "atanh in project.wgsl without the translation's header (a hand-written projection) is found",
+    expected = "carries decode/encode formulae",
+    check_no_wgsl_decode(&[(
+        "crates/render/wgsl/project.wgsl".into(),
         "fn z_mu(m1: f32, m0: f32) -> f32 { return atanh(log(m1 / m0) / 5.0); }".into()
     )])
 );

@@ -743,12 +743,21 @@ the payload at the playhead (render contract Part 2), is RQ-320."
 
 ### 10.9 Greyscale and hue modes
 
-REQ-COL-067 and REQ-COL-068 need a rank order for any categorical field (colour_composition §4.1). For `chazy_final`,
-bound first and darkest, as the outcome class is ranked: **B, OS, PE, HE, P, HP, H, collision**, `K = 8`. The ranks of
-`chazy_class`, `chazy_status` and `chazy_structure` are not given by the spec: a definition requirement (R-72),
-written here by the task that builds the stains. `chazy_escaper` (§5.6, categorical, 3 values) needs one too, written
-here by the task that builds the one-body views. The one-body views' roles (§10.11.1) are a stain's output, not a field:
-greyscale and hue mode render a field (colour_composition §4.1), so the roles take no rank (applied per R-369).
+Greyscale mode gives the class of rank `r` the lightness `(r + ½)/K` and hue mode the turn `t = r/K`
+(colour_composition §4.1), so each categorical field needs a rank order, darkest first, bound before escaped before
+dispersed, collision last where there is one. The order is the rank, never the field's code: H is code 1 and rank 6 in
+`chazy_final`. The categorical filter's mask bit is the code, not the rank. Each field's order:
+
+- `chazy_final`: B, OS, PE, HE, P, HP, H, collision.
+- `chazy_status`: B-so-far, B-stable, excursion, OS-candidate, transient, committed, collision.
+- `chazy_class`: B-so-far, B-stable, excursion, OS-candidate, transient, PE, HE, P, HP, H.
+- `chazy_structure`: oscillatory, interacting, hierarchy, dispersal.
+
+`chazy_final` has `K = 8`, `chazy_status` 7, `chazy_class` 10 and `chazy_structure` 4. B is "bound, or nobody has left
+yet" (§5.3); in the three that follow it, the order runs from bound, through the far-out bound states and the E > 0
+transient, to the committed escapes and the total dispersal. `chazy_escaper` (§5.6, categorical, 3 values) takes the
+one-body views' rank, written by the task that builds them; the one-body views' roles (§10.11.1) are a stain's output,
+not a field, so they take no rank.
 
 ### 10.10 Legends
 

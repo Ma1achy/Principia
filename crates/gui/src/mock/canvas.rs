@@ -83,6 +83,30 @@ pub fn open(who: &str) -> Result<CanvasContext, String> {
     })
 }
 
+/// Opens a device on the browser's WebGPU, which can only be awaited. The error is [`crate::real::web::NEEDS_WEBGPU`]
+/// where there is no adapter or device, so the page says only that.
+#[cfg(target_arch = "wasm32")]
+pub async fn open_browser() -> Result<CanvasContext, String> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::BROWSER_WEBGPU,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = instance
+        .request_adapter(&Default::default())
+        .await
+        .map_err(|_| crate::real::web::NEEDS_WEBGPU.to_owned())?;
+    let (device, queue) = adapter
+        .request_device(&Default::default())
+        .await
+        .map_err(|_| crate::real::web::NEEDS_WEBGPU.to_owned())?;
+    Ok(CanvasContext {
+        instance,
+        adapter,
+        device,
+        queue,
+    })
+}
+
 /// The weights of the six hidden coordinates in the stand-in's third direction, after z_α and z_β (placeholder
 /// content): a slice along any of them, or a tilt toward it, changes the picture.
 pub const HIDDEN_WEIGHTS: [f64; 6] = [0.7, 0.5, 0.9, 1.3, 0.6, 0.4];
@@ -234,25 +258,6 @@ impl MockCanvas {
     pub fn new() -> Result<Self, String> {
         let c = open("gui mock canvas")?;
         Ok(Self::on(c.instance, c.adapter, c.device, c.queue))
-    }
-
-    /// Opens a device on the browser's WebGPU, which can only be awaited (TASK-M8-86).
-    #[cfg(target_arch = "wasm32")]
-    #[cfg_attr(test, mutants::skip)]
-    pub async fn open_browser() -> Result<Self, String> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::BROWSER_WEBGPU,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapter = instance
-            .request_adapter(&Default::default())
-            .await
-            .map_err(|e| format!("no WebGPU adapter: {e}"))?;
-        let (device, queue) = adapter
-            .request_device(&Default::default())
-            .await
-            .map_err(|e| format!("request_device failed: {e}"))?;
-        Ok(Self::on(instance, adapter, device, queue))
     }
 
     /// The canvas on an open device.

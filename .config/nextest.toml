@@ -207,7 +207,9 @@ default-filter = """
         | binary_id(=validation::invariant_gradient_gpu)
         | binary_id(=validation::agreement_preset_gpu)
         | binary_id(=validation::qa_TASK-M2-25_gpu)
+        | binary_id(=validation::one_projection_agreement_gpu)
         | binary_id(=validation::parity_harness_gpu)
+        | binary_id(=validation::tier_n_gpu)
         | binary_id(=validation::tier_l_gpu)
         | binary_id(=xtask::build_kernel)
         | binary_id(=xtask::qa_TASK-M0-14)
@@ -283,12 +285,19 @@ default-filter = """
     | binary_id(=validation::agreement_preset_gpu)
     | binary_id(=validation::qa_TASK-M2-25_gpu)
     | binary_id(=validation::parity_harness_gpu)
+    | binary_id(=validation::tier_n_gpu)
     | binary_id(=validation::tier_l_gpu)
     | binary_id(=xtask::build_kernel)
     | binary_id(=xtask::qa_TASK-M0-14)
     | binary_id(=xtask::fragment_wgsl)
     | binary_id(=xtask::hold_gated)
 """
+
+# Tier N's measured spreads: `tier_n_gpu` prints each class's spread and the rows of the tolerance file for
+# the adapter it ran on, which the gpu-kernel job shows on success.
+[[profile.gpu-kernel.overrides]]
+filter = "binary_id(=validation::tier_n_gpu)"
+success-output = "immediate"
 
 # Decoder test 12's measurements on lavapipe (TASK-M2-24, physics review F3): `decode_cross_backend_continuous` prints
 # each domain's worst difference against f64 and against the native f32 decode, and the gpu-kernel job shows it on
