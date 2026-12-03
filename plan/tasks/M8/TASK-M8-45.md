@@ -4,13 +4,13 @@
 - **Depends on:** TASK-M8-22, TASK-M7-37, TASK-M7-38, TASK-M7-41
 - **Reviewers:** code, gui
 - **Pitfalls:** none
-- **Size:** ~380 lines (the R-442 legends with their energy bars ~220; the one-body legends and the three panels ~160)
+- **Size:** ~380 lines (the legends with their energy bars ~220; the one-body legends and the three panels ~160)
 
 ## Goal
-The Chazy stains' legends, generated from the stain like every legend (render GUI spec §G6; R-442; the Chazy
+The Chazy stains' legends, generated from the stain like every legend (render GUI spec §G6; the Chazy
 drill-down §10.10): each class with its share of the view, the title carrying the playhead, "Final motion (as of
 t = …)", B labelled "bound, or nobody has left yet" in every final-motion legend, the status legend naming the working
-states in full, and the energy-channel stains carrying §G6's separate brightness bar. R-443 adds the one-body views'
+states in full, and the energy-channel stains carrying §G6's separate brightness bar. The one-body views'
 legends (the drill-down §10.11): the body lens names its body as body 1, 2 or 3, the escaper map its bodies as body 1,
 2, 3, the rank views their ranks, the bound row "bound, or nobody has left yet", the energy lens its flat role key with
 a `q_k` bar, and a rank view that fell back to the label view says so (on an equal-mass chart, that it is the label
@@ -43,13 +43,6 @@ Every body name a person reads is 1-based, through TASK-M2-33's one display conv
 - `cargo xtask screenshot chazy-one-body-legend` — the body lens, body lens with energy, escaper map and rank views' legends against `06_legend.png`'s layout: the title carries t and the lens body as body 1, 2 or 3, and no legend or label reads body 0; the bound row reads "bound, or nobody has left yet"; the energy lens shows its flat role key, a `q_k` bar and the note that its grey and black roles draw alike at equal `q_k`; the shares sum to 1; on an equal-mass preset the rank legends read as label views; on a one-tied-pair fixture the fallback note appears; on a fixture where `chazy_escaper` and the event's escape detail name different bodies the legends that read `chazy_escaper` count exactly those pixels; and the keys equal the stain's output.
 
 ## Notes
-- R-548 (21 Oct 2026) rules this task's three entries, and none of its requirements waits: OS-candidate and B-stable
-  ship marked provisional in the status legend's help; REQ-GUI-076's ban covers Chazy subtitles, captions over
-  the figure, and not the Chazy fields, stains or legends; the three panels are one figure, the view's canvas
-  split into three (RQ-323, option (a)). It also adds the legend help on the class and the escape event and the
-  count of pixels where `chazy_escaper` differs from the event's escape detail. *Was:* "Whether OS-candidate
-  and B-stable are marked provisional in the legend help is RQ-315; … Where the three panels live is RQ-323;
-  REQ-GUI-186 waits on it. …" (the three notes, which waited on those entries).
-- The bound row's label and the energy lens's legend are R-369 decisions recorded in the drill-down's §10.11.1 and
-  §10.11.2 (the PR #223 gui review).
-- R-449 (16 Oct 2026): every body name this task shows (the one-body legends, the three panels' titles) comes from TASK-M2-33's conversion module, 1-based, never "body 0"; TASK-M2-33 is reached through TASK-M7-41.
+- OS-candidate and B-stable ship marked provisional in the status legend's help; the ban on Chazy subtitles covers captions over the figure, not the Chazy fields, stains or legends; the three panels are one figure, the view's canvas split into three. The legend help also says the class and the escape event can differ, and counts the pixels where `chazy_escaper` differs from the event's escape detail.
+- The bound row's label and the energy lens's legend are recorded in the drill-down's §10.11.1 and §10.11.2.
+- Every body name this task shows (the one-body legends, the three panels' titles) comes from TASK-M2-33's conversion module, 1-based, never "body 0"; TASK-M2-33 is reached through TASK-M7-41.

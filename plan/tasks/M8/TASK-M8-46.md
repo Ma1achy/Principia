@@ -7,7 +7,7 @@
 - **Size:** ~400 lines, the tests and capture cases included
 
 ## Goal
-On the real engine, View › Debug view draws REQ-COL-109's styles from the engine's classification and the legend's "Debug" key with its counts; a pixel a gallery chart classifies as not a system inside `[0,1]²` logs the console's decoder-bug warning once per view; and the mass simplex with F3 in Extend draws the canvas background in the presentation view and the hatch in the debug view at exactly the pixels the chart classifies forbidden (R-467, clause 7). F3's Fit mode scales the view's square to the window's shorter side and asks for finer quads, with no edit.
+On the real engine, View › Debug view draws the debug view's styles (the hatch for a chart-forbidden pixel, the NaN / Inf style for a non-finite sample, the failure style for a decode or sim failure) from the engine's classification and the legend's "Debug" key with its counts; a pixel a gallery chart classifies as not a system inside `[0,1]²` logs the console's decoder-bug warning once per view; and the mass simplex with F3 in Extend draws the canvas background in the presentation view and the hatch in the debug view at exactly the pixels the chart classifies forbidden. F3's Fit mode scales the view's square to the window's shorter side and asks for finer quads, with no edit.
 
 ## References
 - `docs/gui/principia_render_gui_spec.md` § "G1. Rules that hold everywhere"
@@ -24,16 +24,14 @@ On the real engine, View › Debug view draws REQ-COL-109's styles from the engi
 - Tests `debug_view_mass_simplex`, `decoder_bug_warning`, `f3_fit_quads`; capture cases `f3_off_simplex`, `f3_off_simplex_debug`, `f3_fit`, `f3_fit_sphere`.
 
 ## Acceptance tests
-- `cargo test -p gui debug_view_mass_simplex` and `cargo xtask screenshot 01_main` (`f3_off_simplex`, `f3_off_simplex_debug`) — as REQ-GUI-227's verify, with its controls.
-- `cargo test -p gui decoder_bug_warning` — as REQ-GUI-227's verify.
-- `cargo test -p render legend_swatches_equal_stain` with View › Debug view on — the "Debug" key follows the stain's keys, its three entries compared as their styles and their counts, the keys above it unchanged by the toggle (REQ-GUI-227, moved from REQ-GUI-105).
-- `cargo xtask screenshot 01_main` (`f3_fit`, `f3_fit_sphere`) and `cargo test -p gui f3_fit_quads` — as REQ-GUI-230's verify, with its controls.
+- `cargo test -p gui debug_view_mass_simplex` and `cargo xtask screenshot 01_main` (`f3_off_simplex`, `f3_off_simplex_debug`) on the real engine — the chart's forbidden set over the window is non-empty, each of its pixels equals the background in the presentation capture and debug_invalid at its position in the debug-view capture, every other pixel equal in both, and the legend's forbidden count equals the set's size; controls: a presentation capture that hatches, and a debug view that hatches one pixel off, each fail.
+- `cargo test -p gui decoder_bug_warning` — a test chart forced to fail validate at one pixel inside [0,1]² logs exactly one warning naming it and that pixel, a gallery chart logs none, the shape sphere's exponential map at a cap with s√2 > π included (its r > π pixels inside [0,1]² blank and unwarned); controls: a warning per frame, and a warning for an exponential-map pixel with r > π, each fail.
+- `cargo test -p render legend_swatches_equal_stain` with View › Debug view on — the "Debug" key follows the stain's keys, its three entries compared as their styles and their counts, the keys above it unchanged by the toggle.
+- `cargo xtask screenshot 01_main` (`f3_fit`, `f3_fit_sphere`) and `cargo test -p gui f3_fit_quads` on the real engine — the square's side equals the window's shorter side within one pixel, one scale on both axes, its extent ratio kept, the rest the background; the quads requested under Fit are finer than under Extend by about log₂ k levels and none computed before is evicted by the toggle; F3 twice in each mode returns the layout rects and (z₀, q₁, q₂) bit for bit; no SetField, the undo depth unchanged; controls: a stretched Fit, a Fit that sends a zoom SetField, and a Fit that keeps the shown quads, each fail; review (physics): the quads asked for at the new scale.
 
 ## Notes
-- **Physics reviews** the forbidden set the mass-simplex test compares (R-407 A7, layer 2's narrowed simplex) and the quads Fit asks for.
-- **A Chart-builder chart's warning** is TASK-M8-47's, waiting for RQ-372.
-- **R-506 (20 Oct 2026) rules RQ-372:** the warning is TASK-M8-47's, which no longer waits, logged only when the chart's physical-quantity axes are all warped (W1; REQ-GUI-228). The note above is kept as history (code review 5587720942 of PR #255, F7).
-- **The "Debug" key's legend check** moved here from REQ-GUI-105 (TASK-M8-22), which cannot reach the debug view:
-  TASK-M8-46 depends on TASK-M8-22 (R-467 D13; code review 5585240188 of PR #253, F4, applied per R-369).
+- **Physics reviews** the forbidden set the mass-simplex test compares (the narrowed simplex) and the quads Fit asks for.
+- **A Chart-builder chart's warning** is TASK-M8-47's: it is logged only when the chart's physical-quantity axes are all warped.
+- **The "Debug" key's legend check** is here, since TASK-M8-22 cannot reach the debug view: TASK-M8-46 depends on TASK-M8-22.
 - **TASK-M8-32 depends on this task** for Fit in present mode.
-- **R-470 (20 Oct 2026):** the real engine's View › Debug view selects the baked debug variant (REQ-COL-109's note); scope unchanged.
+- The real engine's View › Debug view selects the baked debug variant; scope unchanged.
