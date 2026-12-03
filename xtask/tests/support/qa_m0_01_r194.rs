@@ -30,17 +30,12 @@ pub fn manifest(name: &str, extra: &str) -> String {
     format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{extra}")
 }
 
-/// The manifest of `krate` (kernel with its build-dependency on ledger, R-185) with the validation dev-dependency.
+/// The manifest of `krate` with the validation dev-dependency.
 pub fn crate_manifest(krate: &str, extra: &str) -> String {
-    let build = if krate == "kernel" {
-        "\n[build-dependencies]\nledger = { path = \"../ledger\" }\n"
-    } else {
-        ""
-    };
-    manifest(krate, &format!("{extra}{build}{VALIDATION_DEV}"))
+    manifest(krate, &format!("{extra}{VALIDATION_DEV}"))
 }
 
-/// Writes a cargo workspace (ledger; kernel, build-depending on ledger; validation, depending on both) for `case`,
+/// Writes a cargo workspace (ledger; kernel; validation, depending on both) for `case`,
 /// with `files` written over the defaults.
 pub fn workspace(case: &str, files: &[(String, String)]) -> PathBuf {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -56,9 +51,8 @@ pub fn workspace(case: &str, files: &[(String, String)]) -> PathBuf {
         ("crates/ledger/src/lib.rs".into(), "pub fn ledger() {}\n".into()),
         (
             "crates/kernel/Cargo.toml".into(),
-            manifest("kernel", "\n[build-dependencies]\nledger = { path = \"../ledger\" }\n"),
+            manifest("kernel", ""),
         ),
-        ("crates/kernel/build.rs".into(), "use ledger as _;\nfn main() {}\n".into()),
         ("crates/kernel/src/lib.rs".into(), "pub fn kernel() {}\n".into()),
         (
             "crates/validation/Cargo.toml".into(),
