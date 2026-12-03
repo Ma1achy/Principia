@@ -1350,8 +1350,7 @@ negative_control!(
 
 // ── encode_notices ──────────────────────────────────────────────────────────────────────────────────────────────
 
-/// The notices `e` raised: `(lookup_clamped, lookup_rescaled)`, and `λ`; there is no `lookup_mirrored`: the encode has
-/// no mirror step.
+/// The notices `e` raised: `(lookup_clamped, lookup_rescaled)`, and `λ`.
 fn raised<R: P>(e: &Encoded<R>) -> ((bool, bool), f64) {
     (
         (e.report.lookup_clamped(), e.report.lookup_rescaled()),
@@ -1411,14 +1410,9 @@ fn notices_at<R: P>(seed: u64) {
         mirror: true,
         ..Gauge::identity()
     };
-    // A mirrored state raises nothing: no mirror step, and bit 1 of the notices word never set.
+    // A mirrored state raises nothing: the encode has no mirror step.
     let lower = ic_of::<R>(&mirrored.act(&x));
     check_notice("mirrored", &lower, (false, false), 1.0);
-    assert_eq!(
-        notices(&encode::<Defaults, f32>(&ic_of::<f32>(&mirrored.act(&x))).report) & 2,
-        0,
-        "bit 1 of the notices word, lookup_mirrored, set on a mirrored state"
-    );
     let z = [R::zero(); 8];
     check_notice(
         "|q| > q_max",
@@ -1545,7 +1539,7 @@ fn stage_encode_native() {
         p: [[0.0; 2]; 3],
     });
     check_stage(&states);
-    // The notices word's bits, and its round trip through the words; bit 1 never set.
+    // The notices word's bits, and its round trip through the words.
     for (coincident, rescaled, controls) in [
         (true, false, 0),
         (false, true, 0),

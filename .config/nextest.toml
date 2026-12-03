@@ -64,7 +64,6 @@ filter = """
     binary_id(=render::roundtrip_preset)
     | binary_id(=validation::roundtrip_preset)
     | binary_id(=validation::roundtrip_preset_golden)
-    | binary_id(=validation::qa_TASK-M2-26)
     | binary_id(=validation::qa_TASK-M2-26_fragment)
     | binary_id(=xtask::fragment_wgsl)
 """

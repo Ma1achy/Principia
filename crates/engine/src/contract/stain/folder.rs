@@ -35,7 +35,6 @@ use render::registry::Entry;
 use crate::contract::stain::assembled::node_source;
 use crate::contract::stain::graph::{GraphError, NodeId, NodeKind, Occupant, Pinned, StainGraph};
 use crate::contract::stain::saved::{self, FIELD_ID};
-use probe::Lift;
 
 /// The directories a file of the folder may be under, as ours: one per slot, and `debug`.
 const SLOT_DIRS: [(&str, Kind); 5] = [
@@ -118,7 +117,7 @@ pub fn checked(path: &str) -> io::Result<&str> {
             && Path::new(p).components().count() == 1
             && matches!(Path::new(p).components().next(), Some(Component::Normal(_)))
     };
-    if probe::lifted(Lift::PathsUnchecked) || path.is_empty() || path.split('/').all(plain) {
+    if path.is_empty() || path.split('/').all(plain) {
         Ok(path)
     } else {
         Err(io::Error::new(
@@ -160,9 +159,7 @@ impl Disk {
         let mut at = self.root.clone();
         for part in checked(path)?.split('/').filter(|p| !p.is_empty()) {
             at.push(part);
-            if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink())
-                && !probe::lifted(Lift::LinksFollowed)
-            {
+            if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     format!("`{path}` passes through a link, which the folder never follows"),
@@ -178,11 +175,7 @@ impl Reader for Disk {
         let mut out = Vec::new();
         for e in std::fs::read_dir(self.resolve(dir)?)?.take(limit.saturating_add(1)) {
             let e = e?;
-            let t = if probe::lifted(Lift::LinksFollowed) {
-                std::fs::metadata(e.path())?.file_type()
-            } else {
-                e.file_type()?
-            };
+            let t = e.file_type()?;
             let kind = if t.is_symlink() {
                 ItemKind::Link
             } else if t.is_dir() {
@@ -375,9 +368,6 @@ pub struct Folder {
 // An id is refused for being ours, not for its prefix, so the shipped files given as a folder with the shipped sources
 // removed read back under their own ids.
 pub fn yours(id: &str) -> Result<&str, FolderError> {
-    if probe::lifted(Lift::IdsUnchecked) {
-        return Ok(id);
-    }
     assemble::declare::node_id(id).map_err(|why| FolderError::Id(id.to_owned(), why))?;
     if id.starts_with(FIELD_ID) || shipped_ids().contains(id) {
         return Err(FolderError::Id(
@@ -409,17 +399,6 @@ impl Folder {
     /// The folder `reader` reads, every `.wgsl` file under a slot's directory or `debug/` an entry, within
     /// `limits`; each id given twice used only where `choices` chooses its file.
     pub fn scan(reader: &dyn Reader, choices: &Choices, limits: Limits) -> Folder {
-        let mut limits = limits;
-        if probe::lifted(Lift::CountUnbounded) {
-            limits.items = usize::MAX;
-        }
-        if probe::lifted(Lift::SizeUnbounded) {
-            limits.file_bytes = u64::MAX / 4;
-            limits.total_bytes = u64::MAX / 4;
-        }
-        if probe::lifted(Lift::DepthUnbounded) {
-            limits.depth = usize::MAX / 2;
-        }
         let mut walk = Walk {
             reader,
             limits,
@@ -442,11 +421,10 @@ impl Folder {
         let mut folded: BTreeMap<String, String> = BTreeMap::new();
         for s in found {
             match folded.get(&s.id.to_ascii_lowercase()) {
-                Some(first) if *first != s.id && !probe::lifted(Lift::CaseIgnored) => problems
-                    .push(Problem {
-                        file: s.file.clone(),
-                        why: format!("its id `{}` differs from `{first}` only in capitals", s.id),
-                    }),
+                Some(first) if *first != s.id => problems.push(Problem {
+                    file: s.file.clone(),
+                    why: format!("its id `{}` differs from `{first}` only in capitals", s.id),
+                }),
                 _ => {
                     folded.insert(s.id.to_ascii_lowercase(), s.id.clone());
                     by_id.entry(s.id.clone()).or_default().push(s);
@@ -463,9 +441,8 @@ impl Folder {
             }
             let chosen = choices
                 .get(&id)
-                .filter(|c| files.iter().any(|s| &s.file == *c) && !probe::lifted(Lift::FirstTaken))
-                .cloned()
-                .or_else(|| probe::lifted(Lift::FirstTaken).then(|| files[0].file.clone()));
+                .filter(|c| files.iter().any(|s| &s.file == *c))
+                .cloned();
             if let Some(c) = &chosen {
                 let at = files
                     .iter()
@@ -575,7 +552,6 @@ impl Walk<'_> {
                 continue;
             }
             match item.kind {
-                ItemKind::Link if probe::lifted(Lift::LinksFollowed) => self.file(&path, 0),
                 ItemKind::Link => {
                     self.problem(&path, "a link: the folder's links are never followed")
                 }
@@ -783,7 +759,7 @@ pub fn save_as_node(
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    if !same || (code(&source) != code(&text) && !probe::lifted(Lift::CodeUnchecked)) {
+    if !same || code(&source) != code(&text) {
         return Err(FolderError::Node(format!(
             "node {}'s shader with its values as defaults does not read back as them",
             node.0
@@ -852,7 +828,7 @@ pub fn save_edit(
         .map_err(|e| FolderError::Io(shader.file.clone(), e.to_string()))?;
     let unchanged = now == shader.entry.source.as_bytes()
         && String::from_utf8(now).is_ok_and(|t| saved::hash(&t) == *base);
-    if !unchanged && !probe::lifted(Lift::SaveUnchecked) {
+    if !unchanged {
         return Err(FolderError::Changed(shader.file.clone()));
     }
     writer
@@ -1027,81 +1003,12 @@ impl Folder {
     pub fn restore(&self, kind: NodeKind, label: &Label) -> Result<Occupant, FolderError> {
         let (occupant, text) = saved::current_in(kind, &label.id, Some(self))
             .ok_or_else(|| FolderError::Unknown(label.id.clone()))?;
-        if saved::hash(&text) != label.hash && !probe::lifted(Lift::HashIgnored) {
+        if saved::hash(&text) != label.hash {
             return Err(FolderError::Node(format!(
                 "this machine's `{}` is other code than the picture's",
                 label.id
             )));
         }
         Ok(occupant)
-    }
-}
-
-/// A test's control's reach into the folder, on this thread only: one check lifted at a time.
-pub mod probe {
-    #[cfg(feature = "controls")]
-    use std::cell::Cell;
-
-    /// A check a control lifts.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Lift {
-        /// An id two files give takes the first file, unasked, as a scan that shadows would.
-        FirstTaken,
-        /// Two ids that differ only in capitals are both used, as a scan that read ids as bytes would.
-        CaseIgnored,
-        /// Any id is taken as yours, as a folder that trusted a header would.
-        IdsUnchecked,
-        /// Links are followed, as a folder that read through them would.
-        LinksFollowed,
-        /// Paths are not checked to be inside the folder.
-        PathsUnchecked,
-        /// The count of files and directories is not bounded.
-        CountUnbounded,
-        /// The bytes of a file, and in all, are not bounded.
-        SizeUnbounded,
-        /// The depth is not bounded.
-        DepthUnbounded,
-        /// An edit is saved over its file whatever the file holds now.
-        SaveUnchecked,
-        /// Save as a node does not compare the code it writes with the node's.
-        CodeUnchecked,
-        /// A label puts back whatever code its id names, as a record that ignored its hash would.
-        HashIgnored,
-        /// A setting is written into the node's source as its default, as an editor that made a shader of a
-        /// setting would.
-        SettingIntoSource,
-        /// A code edit keeps the node's old values and drops the ones it was given.
-        ValuesIgnored,
-    }
-
-    #[cfg(feature = "controls")]
-    thread_local! {
-        static LIFTED: Cell<Option<Lift>> = const { Cell::new(None) };
-    }
-
-    /// `f` run with `check` lifted.
-    #[cfg(feature = "controls")]
-    pub fn lifted_in<T>(check: Lift, f: impl FnOnce() -> T) -> T {
-        let before = LIFTED.with(|l| l.replace(Some(check)));
-        let out = f();
-        LIFTED.with(|l| l.set(before));
-        out
-    }
-
-    /// Whether `check` is lifted; never outside the `controls` feature.
-    pub(crate) fn lifted(check: Lift) -> bool {
-        #[cfg(feature = "controls")]
-        return LIFTED.with(|l| l.get() == Some(check));
-        #[cfg(not(feature = "controls"))]
-        {
-            let _ = check;
-            false
-        }
-    }
-
-    /// `text` with uniform `name`'s default made `value`: what [`Lift::SettingIntoSource`] writes.
-    #[cfg(feature = "controls")]
-    pub(crate) fn written(text: &str, name: &str, value: &[f64]) -> String {
-        super::with_defaults(text, &[(name, value)].into_iter().collect())
     }
 }

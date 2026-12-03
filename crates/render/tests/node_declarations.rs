@@ -33,6 +33,23 @@ fn check_refusals(cases: &[(&str, usize)]) {
     }
 }
 
+/// Each case with its refused line blanked: the source a parser that did not make that check would accept.
+#[cfg(feature = "controls")]
+fn unchecked<S: AsRef<str>>(cases: &[(S, usize)]) -> Vec<(String, usize)> {
+    cases
+        .iter()
+        .map(|(source, line)| {
+            let lines: Vec<&str> = source.as_ref().split('\n').collect();
+            let blanked: Vec<&str> = lines
+                .iter()
+                .enumerate()
+                .map(|(k, l)| if k + 1 == *line { "" } else { *l })
+                .collect();
+            (blanked.join("\n"), *line)
+        })
+        .collect()
+}
+
 const HEAD: &str =
     "// @name N\n// @uniform a: f32 = 0.5 [0, 1]\n// @uniform c: vec3<f32> = (1.0, 0.0, 0.0)\n";
 
@@ -52,9 +69,7 @@ negative_control!(
     declarations_refuse_an_unknown_word,
     "with the word check lifted, an unknown word is accepted",
     expected = "is not refused",
-    assemble::declare::probe::without(assemble::declare::Check::Word, || check_refusals(
-        &word_cases()
-    ))
+    check_owned(&unchecked(&word_cases()))
 );
 
 fn control_cases() -> Vec<(String, usize)> {
@@ -78,9 +93,7 @@ negative_control!(
     declarations_refuse_an_unknown_control,
     "with the control check lifted, an unknown control is accepted",
     expected = "is not refused",
-    assemble::declare::probe::without(assemble::declare::Check::Control, || check_owned(
-        &control_cases()
-    ))
+    check_owned(&unchecked(&control_cases()))
 );
 
 fn glyph_cases() -> Vec<(String, usize)> {
@@ -105,9 +118,7 @@ negative_control!(
     declarations_refuse_an_unknown_or_empty_glyph,
     "with the glyph check lifted, an unknown or empty glyph is accepted",
     expected = "is not refused",
-    assemble::declare::probe::without(assemble::declare::Check::Glyph, || check_owned(
-        &glyph_cases()
-    ))
+    check_owned(&unchecked(&glyph_cases()))
 );
 
 fn malformed_cases() -> Vec<(String, usize)> {
@@ -151,9 +162,7 @@ negative_control!(
     declarations_refuse_a_malformed_line,
     "with the malformed-line check lifted, a malformed line is accepted",
     expected = "is not refused",
-    assemble::declare::probe::without(assemble::declare::Check::Malformed, || check_owned(
-        &malformed_cases()
-    ))
+    check_owned(&unchecked(&malformed_cases()))
 );
 
 fn fit_cases() -> Vec<(String, usize)> {
@@ -192,7 +201,7 @@ negative_control!(
     declarations_refuse_a_control_that_does_not_fit,
     "with the fit check lifted, a control on the wrong type is accepted",
     expected = "is not refused",
-    assemble::declare::probe::without(assemble::declare::Check::Fit, || check_owned(&fit_cases()))
+    check_owned(&unchecked(&fit_cases()))
 );
 
 fn version_cases() -> Vec<(&'static str, usize)> {
@@ -213,9 +222,7 @@ negative_control!(
     declarations_refuse_a_later_grammar,
     "with the version check lifted, a later grammar is read as this one",
     expected = "is not refused",
-    assemble::declare::probe::without(assemble::declare::Check::Version, || check_refusals(
-        &version_cases()
-    ))
+    check_owned(&unchecked(&version_cases()))
 );
 
 // ── The worked example ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -513,8 +520,11 @@ negative_control!(
     declarations_inside_a_block_comment_are_its_text,
     "every line read by its own text alone, as before",
     expected = "was read as a declaration and blanked",
-    assemble::declare::probe::without(assemble::declare::Check::Comment, || check_block_comment(
-        IN_BLOCK
+    // The opening of the block comment removed, so the line is a real line comment.
+    check_block_comment(&IN_BLOCK.replace(
+        "    /* see the note
+",
+        ""
     ))
 );
 

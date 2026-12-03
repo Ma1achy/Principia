@@ -218,7 +218,7 @@ pub struct Notices {
     pub projected: Option<Constraint>,
     /// Layer 2's clamp, naming the constraint the entry failed.
     pub clamped: Option<Constraint>,
-    /// `λ`, `lookup_rescaled`'s value. (`lookup_mirrored` went with `C`'s mirror step, R-865.)
+    /// `λ`, `lookup_rescaled`'s value.
     pub lambda: f64,
     /// `M`, the entered masses' sum, the mass unit the entry was carried from to the section's `M = 1` (Part 6, "The
     /// physical form's masses"): with `λ`, the multiply-back's factor (REQ-ENC-014).

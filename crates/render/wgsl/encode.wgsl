@@ -1809,8 +1809,7 @@ struct FragCanonical {
 }
 
 // One state's encode under the default links (kernel stage::encode's words): z, α, β, λ and the notices word
-// (bit 0 the coincident inner pair, bit 1 lookup_mirrored, retired and never set since TASK-M2-57, bits 8
-// to 15 the clamped controls); and C's canonical state.
+// (bit 0 the coincident inner pair, bits 8 to 15 the clamped controls); and C's canonical state.
 struct FragEncoded {
     z: array<f32, 8>,
     alpha: f32,
