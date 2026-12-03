@@ -715,7 +715,10 @@ pub struct PipelineCache {
     shared: Arc<Shared>,
     jobs: Sender<Job>,
     outcomes: Receiver<Outcome>,
-    /// The compile worker, joined when the cache is dropped: `None` when it could not start.
+    /// Where a request compiled on the caller's thread answers: the same channel the worker answers on.
+    answers: Sender<Outcome>,
+    /// The compile worker, joined when the cache is dropped: `None` when it could not start, or the cache was made
+    /// without one ([`PipelineCache::inline`]), and then a request is compiled by the caller's own thread.
     worker: Option<JoinHandle<()>>,
     current: Option<Arc<CompiledStain>>,
     /// The current request's stain as it renders.
@@ -735,6 +738,17 @@ impl PipelineCache {
     /// An empty cache on `device`, its compile worker started. The worker stops when the cache is dropped, once it has
     /// finished the job it is on, and the drop waits for it ([`Drop`]).
     pub fn new(device: &wgpu::Device) -> PipelineCache {
+        Self::build(device, true)
+    }
+
+    /// A cache with no worker thread: a request is compiled inside [`PipelineCache::request`], on the caller's thread,
+    /// and answered by the next [`PipelineCache::poll`]. What [`PipelineCache::new`] becomes where no thread starts
+    /// (a browser's main thread), so a request never fails for want of one.
+    pub fn inline(device: &wgpu::Device) -> PipelineCache {
+        Self::build(device, false)
+    }
+
+    fn build(device: &wgpu::Device, threaded: bool) -> PipelineCache {
         let shared = Arc::new(Shared {
             device: device.clone(),
             cache: Mutex::new(HashMap::new()),
@@ -749,40 +763,29 @@ impl PipelineCache {
         let (jobs, rx) = mpsc::channel::<Job>();
         let (tx, outcomes) = mpsc::channel::<Outcome>();
         let worker_shared = Arc::clone(&shared);
-        // A worker that cannot start leaves `jobs` with no receiver: every request is refused, naming it.
-        let worker = std::thread::Builder::new()
-            .name("render-compile".into())
-            .spawn(move || {
-                for job in rx {
-                    #[cfg(test)]
-                    drop(lock(&worker_shared.hold));
-                    let superseded = !job.prepare
-                        && job.ticket < worker_shared.superseded_below.load(Ordering::SeqCst);
-                    let (rendered, errors) = if superseded {
-                        (None, Vec::new())
-                    } else {
-                        // Caught, so the job is answered: an unanswered one is in flight for ever.
-                        catch_unwind(AssertUnwindSafe(|| resolve(&worker_shared, &job)))
-                            .unwrap_or_else(|_| {
-                                let why = "the compile panicked".to_owned();
-                                (None, vec![CompileError::Stain(why)])
-                            })
-                    };
-                    let outcome = Outcome {
-                        ticket: job.ticket,
-                        rendered,
-                        errors,
-                    };
-                    if tx.send(outcome).is_err() {
-                        break;
-                    }
-                }
+        let answers = tx.clone();
+        // A worker that cannot start leaves `jobs` with no receiver: a request is then compiled by the caller.
+        let worker = threaded
+            .then(|| {
+                std::thread::Builder::new()
+                    .name("render-compile".into())
+                    .spawn(move || {
+                        for job in rx {
+                            #[cfg(test)]
+                            drop(lock(&worker_shared.hold));
+                            if tx.send(answer(&worker_shared, &job)).is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .ok()
             })
-            .ok();
+            .flatten();
         PipelineCache {
             shared,
             jobs,
             outcomes,
+            answers,
             worker,
             current: None,
             rendered: None,
@@ -857,9 +860,16 @@ impl PipelineCache {
             keys: keys.to_vec(),
             tier,
         };
-        self.jobs
-            .send(job)
-            .map_err(|_| RequestError("the compile worker is not running".into()))?;
+        if self.worker.is_some() {
+            self.jobs
+                .send(job)
+                .map_err(|_| RequestError("the compile worker is not running".into()))?;
+        } else {
+            let outcome = answer(&self.shared, &job);
+            self.answers
+                .send(outcome)
+                .map_err(|_| RequestError("the compile answers are not read".into()))?;
+        }
         self.next_ticket += 1;
         self.in_flight += 1;
         Ok(ticket)
@@ -1017,6 +1027,25 @@ fn check_keys(stain: &Stain, keys: &[NodeKey]) -> Result<(), RequestError> {
     Ok(())
 }
 
+/// The answer to `job`: its compile, or none where a later request superseded it.
+fn answer(shared: &Shared, job: &Job) -> Outcome {
+    let superseded = !job.prepare && job.ticket < shared.superseded_below.load(Ordering::SeqCst);
+    let (rendered, errors) = if superseded {
+        (None, Vec::new())
+    } else {
+        // Caught, so the job is answered: an unanswered one is in flight for ever.
+        catch_unwind(AssertUnwindSafe(|| resolve(shared, job))).unwrap_or_else(|_| {
+            let why = "the compile panicked".to_owned();
+            (None, vec![CompileError::Stain(why)])
+        })
+    };
+    Outcome {
+        ticket: job.ticket,
+        rendered,
+        errors,
+    }
+}
+
 /// The worker's work on `job`: the stain as it can render, each failing node at its last valid occupant
 /// ([`settle`]), compiled or taken from the cache; and the errors to surface.
 fn resolve(shared: &Shared, job: &Job) -> (Option<Rendered>, Vec<CompileError>) {
@@ -1159,6 +1188,49 @@ mod tests {
             "the worker still holds the shared state after the cache's drop"
         );
     }
+
+    /// With the worker's hold taken, a request on an inline cache has compiled before it returns, on this thread, and
+    /// the next poll makes it current; on a threaded cache (`inline` false, the control) the worker, held, has compiled
+    /// nothing, so the check that this thread did fails.
+    fn check_inline(inline: bool) {
+        let h = GpuHarness::new().expect("a GPU device");
+        let mut cache = if inline {
+            PipelineCache::inline(h.device())
+        } else {
+            PipelineCache::new(h.device())
+        };
+        let shared = Arc::clone(&cache.shared);
+        let held = lock(&shared.hold);
+        let keys = [0, 1, 2, 3];
+        assert_eq!(
+            cache.request(&grey(1), &keys, Tier::FULL),
+            Ok(Requested::Queued)
+        );
+        assert_eq!(
+            cache.compiles(),
+            1,
+            "the request was not compiled on the caller's thread"
+        );
+        assert!(cache.poll(), "the poll did not take the answer");
+        assert_eq!(
+            cache.current().expect("the stain").key(),
+            PipelineKey::new(&grey(1), Tier::FULL)
+        );
+        assert_eq!(cache.in_flight(), 0);
+        drop(held);
+    }
+
+    #[test]
+    fn an_inline_cache_compiles_on_the_callers_thread() {
+        check_inline(true);
+    }
+
+    negative_control!(
+        an_inline_cache_compiles_on_the_callers_thread,
+        "a threaded cache, whose held worker has compiled nothing",
+        expected = "not compiled on the caller's thread",
+        check_inline(false)
+    );
 
     /// A stain whose compile panics keeps the last valid pipeline, is an error, is no longer in flight, and the next
     /// compiles; with no panic, the control, it is no error.
