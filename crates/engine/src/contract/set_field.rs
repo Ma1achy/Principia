@@ -8,7 +8,7 @@
 //! (R-467 D5).
 
 use crate::contract::render_state::{Hover, Overlays, Playhead, StainGraph};
-use crate::contract::sim_config::{Horizon, Latent, Links, Lock, SliceFrame, Window};
+use crate::contract::sim_config::{Escape, Horizon, Latent, Links, Lock, SliceFrame, Window};
 
 /// One typed edit: a field path with its value (gui_state_contract §2).
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +58,9 @@ pub enum SimField {
     /// The horizon `T`, a sim key, undoable (R-69): the Run window's `T_horizon`, in `[50, 200]` (render_gui_spec §G5,
     /// R-132; gui_state_contract §2).
     Horizon(Horizon),
+    /// The escape rule and the stop option, the whole group in one edit, a sim key and undoable: the Run window's
+    /// Escape section.
+    Escape(Escape),
     /// `Slice.frame`, the slice normal and the two tilt targets, undoable (R-69; R-457 E3), with the basis where the
     /// same pick changes it: a pick that changes both is one edit, so one history entry, and undo restores both
     /// (gui_state_contract §2).

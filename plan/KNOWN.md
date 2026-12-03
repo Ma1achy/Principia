@@ -112,3 +112,8 @@ delete its line when it's done.
 - **The extended-chart table is tested on the warped mapping only.** `engine::backwards_table_extended` unfolds the
   spin edge of the warped `InvariantLE`; the linear option's period in `L_z/L_max(E)` has no chart decode to look up
   yet, so its period-equivalent cells are not exercised. Add that arm when the linear chart decodes.
+- **The f32 encode's clamped latent coordinate differs from f64's near a link's clamp.** `1 − ε` is not one f32 number,
+  so the logit's clamp is `z` = 7.219 in f32 and 7.254 in f64 (13.745 and 13.724 for a momentum link), and the plane's
+  Gram solve carries the difference into the other coordinate: 54 of the 330 chart-and-state cases in `one_projection_agreement` (latent and mass simplex)
+  differ by up to 39 052 f32 eps in the decoded state (held there only to a regression bound). Find whether the f32
+  clamp should be placed on an f32-representable value, and the point's accuracy near the clamp that gives.

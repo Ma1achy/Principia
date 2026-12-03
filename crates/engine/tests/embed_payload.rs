@@ -46,6 +46,7 @@ fn state() -> (SimConfig, RenderState) {
             kernel_variant: KernelVariant::Physics,
             horizon: Horizon { t: 50.0 },
             collision: Collision::default(),
+            escape: Default::default(),
             quality: Quality {},
         },
         RenderState {

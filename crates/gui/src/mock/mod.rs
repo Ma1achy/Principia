@@ -408,6 +408,7 @@ pub fn state(t: f64) -> (SimConfig, RenderState) {
             kernel_variant: KernelVariant::Physics,
             horizon: Horizon { t: MOCK_T_MAX },
             collision: Collision::default(),
+            escape: Default::default(),
             quality: Quality {},
         },
         RenderState {

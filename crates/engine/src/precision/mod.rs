@@ -63,13 +63,14 @@ pub struct MarchKey64 {
     pub stop_on_escape: bool,
 }
 
-/// `sim_key`'s march values at f64: its horizon `T`, `dt_macro` the horizon's, every other loop value Part 3's default
-/// (the stop option off), validated as dispatch validates it; dispatch's refusal as an error.
+/// `sim_key`'s march values at f64: its horizon `T`, `dt_macro` the horizon's, its escape group's stop option, every other
+/// loop value Part 3's default, validated as dispatch validates it; dispatch's refusal as an error.
 pub fn march_key(sim_key: &SimConfig) -> Result<MarchKey64, ComputeError> {
     let t = sim_key.horizon.t;
     let uniforms = SimUniforms {
         t_horizon: t,
         dt_macro: dt_macro_for(t),
+        stop_on_escape: sim_key.escape.stop_on_escape,
         ..SimUniforms::default()
     };
     let valid = validate(&uniforms).map_err(|e| ComputeError(format!("{e:?}")))?;

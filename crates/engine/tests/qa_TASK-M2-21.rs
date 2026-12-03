@@ -94,6 +94,7 @@ fn sim(plane: Plane, window: Window, links: Links) -> SimConfig {
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: 75.0 },
         collision: Collision::default(),
+        escape: Default::default(),
         quality: Quality {},
     }
 }
@@ -298,7 +299,7 @@ negative_control!(
         let record = export(&view).expect("a record");
         let v: Value = serde_json::from_str(&record).unwrap();
         let mut v = v;
-        v["links"]["momenta"]["params"] = serde_json::json!({});
+        v["sim"]["links"]["momenta"]["params"] = serde_json::json!({});
         check_reproduces(&view, &v.to_string())
     }
 );
@@ -410,48 +411,55 @@ fn check_refused(what: &str, edit: impl Fn(&mut Value)) {
 #[test]
 fn qa_viewstate_refuses_unread_links() {
     check_refused("an unknown mass link", |v| {
-        v["links"]["mass"]["id"] = "softmax_tanh_v2".into()
+        v["sim"]["links"]["mass"]["id"] = "softmax_tanh_v2".into()
     });
     check_refused("a momentum link on the α block", |v| {
-        v["links"]["alpha"]["id"] = "tanh_q".into();
-        v["links"]["alpha"]["params"] = serde_json::json!({"q_max": 2.0});
+        v["sim"]["links"]["alpha"]["id"] = "tanh_q".into();
+        v["sim"]["links"]["alpha"]["params"] = serde_json::json!({"q_max": 2.0});
     });
     check_refused("a mass link on the β block", |v| {
-        v["links"]["beta"]["id"] = "softmax_tanh".into();
-        v["links"]["beta"]["params"] = serde_json::json!({"mu_max": 5.0});
+        v["sim"]["links"]["beta"]["id"] = "softmax_tanh".into();
+        v["sim"]["links"]["beta"]["params"] = serde_json::json!({"mu_max": 5.0});
     });
     // The three bounded `β` links are conversion sources only, no block's link: a record naming one is refused.
     for retired in ["sigmoid_beta", "tanh_beta", "softsign_beta"] {
         check_refused(&format!("the retired β link {retired}"), |v| {
-            v["links"]["beta"]["id"] = retired.into()
+            v["sim"]["links"]["beta"]["id"] = retired.into()
         });
     }
     check_refused("no id", |v| {
-        v["links"]["alpha"].as_object_mut().unwrap().remove("id");
+        v["sim"]["links"]["alpha"]
+            .as_object_mut()
+            .unwrap()
+            .remove("id");
     });
     check_refused("no params member", |v| {
-        v["links"]["beta"].as_object_mut().unwrap().remove("params");
+        v["sim"]["links"]["beta"]
+            .as_object_mut()
+            .unwrap()
+            .remove("params");
     });
     check_refused("q_max stripped", |v| {
-        v["links"]["momenta"]["params"] = serde_json::json!({})
+        v["sim"]["links"]["momenta"]["params"] = serde_json::json!({})
     });
     check_refused("a parameter the entry does not take", |v| {
-        v["links"]["mass"]["params"] = serde_json::json!({"mu_max": 5.0})
+        v["sim"]["links"]["mass"]["params"] = serde_json::json!({"mu_max": 5.0})
     });
     check_refused("q_max renamed", |v| {
-        v["links"]["momenta"]["params"] = serde_json::json!({"qmax": 3.0})
+        v["sim"]["links"]["momenta"]["params"] = serde_json::json!({"qmax": 3.0})
     });
     check_refused("a block missing", |v| {
-        v["links"].as_object_mut().unwrap().remove("momenta");
+        v["sim"]["links"].as_object_mut().unwrap().remove("momenta");
     });
     check_refused("a fifth block", |v| {
-        v["links"]["extra"] = serde_json::json!({"id": "sigmoid_q", "params": {"q_max": 2.0}})
+        v["sim"]["links"]["extra"] =
+            serde_json::json!({"id": "sigmoid_q", "params": {"q_max": 2.0}})
     });
     check_refused("no links group", |v| {
-        v.as_object_mut().unwrap().remove("links");
+        v["sim"].as_object_mut().unwrap().remove("links");
     });
     check_refused("no window", |v| {
-        v["chart"].as_object_mut().unwrap().remove("window");
+        v["sim"]["chart"].as_object_mut().unwrap().remove("window");
     });
 }
 
@@ -460,7 +468,7 @@ negative_control!(
     "a record whose edit is a valid link swap is read back",
     expected = "was read back",
     check_refused("a valid swap", |v| {
-        v["links"]["alpha"]["id"] = "tanh_alpha".into()
+        v["sim"]["links"]["alpha"]["id"] = "tanh_alpha".into()
     })
 );
 
@@ -470,7 +478,7 @@ negative_control!(
 /// exactly `{id, params}`, with `links`' ids and parameter values bitwise.
 fn check_filled(view: &SimConfig, links: &Links) {
     let v: Value = serde_json::from_str(&export(view).unwrap()).unwrap();
-    let obj = v["links"]
+    let obj = v["sim"]["links"]
         .as_object()
         .unwrap_or_else(|| panic!("the text has no links object: {v}"));
     let mut names: Vec<&str> = obj.keys().map(String::as_str).collect();
@@ -670,7 +678,7 @@ fn check_full(text: &str) {
     let v: Value = serde_json::from_str(text).unwrap();
     for (name, slot_name) in BLOCKS {
         let id = slot(slot_name).default;
-        let b = &v["links"][name];
+        let b = &v["sim"]["links"][name];
         assert_eq!(
             b["id"].as_str(),
             Some(id),
@@ -732,7 +740,7 @@ fn qa_links_written_in_full() {
     // Removing any one parameter, or any one block's id, is refused.
     let v: Value = serde_json::from_str(&text).unwrap();
     for (name, _) in BLOCKS {
-        let params: Vec<String> = v["links"][name]["params"]
+        let params: Vec<String> = v["sim"]["links"][name]["params"]
             .as_object()
             .unwrap()
             .keys()
@@ -740,7 +748,7 @@ fn qa_links_written_in_full() {
             .collect();
         for p in params {
             let mut w = v.clone();
-            w["links"][name]["params"]
+            w["sim"]["links"][name]["params"]
                 .as_object_mut()
                 .unwrap()
                 .remove(&p);
@@ -750,7 +758,10 @@ fn qa_links_written_in_full() {
             );
         }
         let mut w = v.clone();
-        w["links"][name].as_object_mut().unwrap().remove("id");
+        w["sim"]["links"][name]
+            .as_object_mut()
+            .unwrap()
+            .remove("id");
         assert!(
             restore(&w.to_string()).is_err(),
             "a record without links.{name}.id was read back"
@@ -766,7 +777,7 @@ negative_control!(
         let mut view = tilted();
         view.links = Links::defaults();
         let mut v: Value = serde_json::from_str(&export(&view).unwrap()).unwrap();
-        v["links"]["mass"]["params"]
+        v["sim"]["links"]["mass"]["params"]
             .as_object_mut()
             .unwrap()
             .remove("mu_max");

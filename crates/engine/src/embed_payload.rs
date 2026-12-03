@@ -12,11 +12,12 @@ use kernel::payload::PAYLOAD_SCHEMA_VERSION;
 use kernel::regularisation::pairs::{Choice, HeggieTime, LogHMode};
 use ledger::version::fnv1a64;
 use render::embed::payload::{
-    Brightness, Build, Chart, Colour, Ensemble, FastMath, IntegratorOccupant, Node, Payload,
-    Reader, Recreation, Refusal, Sim, Slice, Tier, LATENT_LEN,
+    Brightness, Build, Chart, Colour, Ensemble, Escape, FastMath, IntegratorOccupant, Node,
+    Payload, Reader, Recreation, Refusal, Sim, Slice, Tier, FORMAT, LATENT_LEN,
 };
 use render::registry;
 
+use crate::chart_record::ChartRecord;
 use crate::contract::fast_math::FastMath as EngineFastMath;
 use crate::contract::render_state::{NodeKind, Occupant, RenderState};
 use crate::contract::sim_config::SimConfig;
@@ -95,6 +96,7 @@ pub fn build() -> Build {
     Build {
         decoder: hex(decoder_identity()),
         schema: hex(PAYLOAD_SCHEMA_VERSION),
+        format: FORMAT.to_owned(),
     }
 }
 
@@ -116,12 +118,21 @@ pub struct Settings<'a> {
     pub quality: BTreeMap<String, f64>,
 }
 
-/// The payload of `sim` and `render` under `settings`, this build's.
-///
-/// The plan is unclear here; chose `latent` as the chart id, because `SimConfig` names no chart: the one it describes
-/// is the latent chart, `(z₀, q₁, q₂)`, and its `chart` group is that chart's params.
+/// The payload of `sim` and `render` under `settings`, this build's, for the latent chart with no edge override;
+/// [`payload_for`] for any other chart.
 pub fn payload(
     sim: &SimConfig,
+    render: &RenderState,
+    settings: &Settings<'_>,
+) -> Result<Payload, String> {
+    payload_for(sim, &ChartRecord::default(), render, settings)
+}
+
+/// The payload of `sim`, its chart `chart` and `render` under `settings`, this build's: a built-in chart by its id, any
+/// other by its full definition (`engine::chart_record`), and the escape group beside the sim settings.
+pub fn payload_for(
+    sim: &SimConfig,
+    chart: &ChartRecord,
     render: &RenderState,
     settings: &Settings<'_>,
 ) -> Result<Payload, String> {
@@ -131,10 +142,7 @@ pub fn payload(
     Ok(Payload {
         build: build(),
         slice: Slice {
-            chart: Chart {
-                id: <kernel::chart::Latent<f32> as SliceChart>::NAME.to_owned(),
-                params: json(&sim.chart)?,
-            },
+            chart: chart_entry(sim, chart)?,
             z0: sim.plane.z0,
             q1: sim.plane.q1,
             q2: sim.plane.q2,
@@ -164,6 +172,11 @@ pub fn payload(
                 EngineFastMath::Off => FastMath::Off,
                 EngineFastMath::On => FastMath::On,
             },
+            escape: Escape {
+                rule: sim.escape.rule.id().to_owned(),
+                params: sim.escape.params.clone(),
+                stop_on_escape: sim.escape.stop_on_escape,
+            },
         },
         ensemble: Ensemble {
             e: settings.ensemble.0,
@@ -174,6 +187,49 @@ pub fn payload(
             settings: settings.quality.clone(),
         },
     })
+}
+
+/// The payload's chart entry: the record's id, `sim`'s chart params, and the definition and edge kinds the record holds.
+///
+/// The id is the chart's own: `latent` for the latent chart, a registry chart's name, or `saved`, `blend` or `builder`.
+fn chart_entry(sim: &SimConfig, chart: &ChartRecord) -> Result<Chart, String> {
+    let text = chart.to_value();
+    let take = |key: &str| text.get(key).cloned().unwrap_or(serde_json::Value::Null);
+    let edges: [[Option<String>; 2]; 2] =
+        serde_json::from_value(take("edges")).map_err(|e| e.to_string())?;
+    Ok(Chart {
+        id: chart.id(),
+        params: erased::Ser::value(&sim.chart)?,
+        definition: match take("definition") {
+            serde_json::Value::Null => None,
+            d => Some(d),
+        },
+        edges,
+    })
+}
+
+/// The chart a payload records, read back: a built-in by its id, any other by its definition; refused where the record
+/// does not hold what its id says.
+pub fn chart_of(payload: &Payload) -> Result<ChartRecord, String> {
+    let c = &payload.slice.chart;
+    ChartRecord::from_value(serde_json::json!({
+        "id": c.id,
+        "definition": c.definition,
+        "edges": c.edges,
+    }))
+    .map_err(|e| format!("the record's chart does not read: {e:?}"))
+}
+
+/// The escape group a payload records, read back: refused for a rule this build does not have or parameters the rule does
+/// not take.
+pub fn escape_of(payload: &Payload) -> Result<crate::contract::sim_config::Escape, String> {
+    let e = &payload.sim.escape;
+    serde_json::from_value(serde_json::json!({
+        "rule": e.rule,
+        "params": e.params,
+        "stop_on_escape": e.stop_on_escape,
+    }))
+    .map_err(|e| format!("the record's escape rule does not read: {e}"))
 }
 
 /// The stain graph as a colour spec: a shipped node by its id and parameters, a custom or pinned node with its source.

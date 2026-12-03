@@ -208,6 +208,7 @@ default-filter = """
         | binary_id(=validation::invariant_gradient_gpu)
         | binary_id(=validation::agreement_preset_gpu)
         | binary_id(=validation::qa_TASK-M2-25_gpu)
+        | binary_id(=validation::one_projection_agreement_gpu)
         | binary_id(=validation::parity_harness_gpu)
         | binary_id(=validation::tier_n_gpu)
         | binary_id(=validation::tier_l_gpu)

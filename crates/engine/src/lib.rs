@@ -95,6 +95,7 @@ pub use render;
 pub mod synthetic;
 
 pub mod embed_payload;
+pub mod f_col;
 pub mod trajectory;
 
 /// Placement on a blend chart: the nearest-point route over its forward map, and the ends' own routes.
@@ -184,6 +185,9 @@ pub mod chart_authoring;
 // The CPU batch's numerical solves: a pair with a numerical inverse and the general solve of a typed combination, each
 // pixel's branch, convergence and tag, and the seams: documented in the module itself.
 pub mod chart_batch;
+
+/// The chart as a saved record holds it: built in by id, otherwise by its full definition, with the edge kinds.
+pub mod chart_record;
 
 /// Chart edges in the CPU evaluator: unfold, clamp, saturate and wrap resolve a pixel past an edge before `Φ`.
 pub mod edge;

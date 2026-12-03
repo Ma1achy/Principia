@@ -23,6 +23,9 @@
 //!   selects on states no decode reaches at f32.
 //! - The encode ([`encode()`]): `(m, r, p)` in, the default links' encode out in `crate::stage::encode`'s word order,
 //!   then `C`'s canonical `(m, r, p)` ([`ENCODE_CANON`]), the state `D(E(x))` returns (Part 1's T3).
+//! - The projection ([`project_at`] and the charts' wrappers): `(m, r, p)` in, the chart's uniform as the decode reads
+//!   it; out, the chart point ([`PROJECT_POINT`]) and whether the state leaves the chart ([`PROJECT_LEAVES`]):
+//!   `crate::encode::project`, the one projection `place`'s encode route calls on the host.
 //! - The shape map ([`shape`]): `r` and `m` in, `n` out (`crate::shape::shape`, the read side's `shape()`).
 //! - The free decode ([`decode_free`]): a latent `z` in ([`FREE_Z`]); the shared decoder's canonical `(m, r, p)`
 //!   ([`FREE_IC`]) and tag word ([`FREE_TAG`]) out, under the default links: the ROUNDTRIP preset's second `D`, of the
@@ -37,6 +40,7 @@ use crate::chart::{
 };
 use crate::decode::{descriptor, Ic, Latent as LatentZ};
 use crate::encode;
+use crate::encode::project::{project, Leaving};
 use crate::generated::links::{Defaults, Selection};
 use crate::payload::ICDescriptorOf;
 use crate::stage::decode::{sample_with, tag, target, DecodeMode, DecodeUniforms, UniformChart};
@@ -275,6 +279,69 @@ pub fn decode_burrau_lattice_defaults(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] words: &mut [u32; DECODE_WORDS],
 ) {
     decode_at::<BurrauLattice<f32>, Defaults>(uniforms, words);
+}
+
+/// The fragment's projection of the state its words hold onto chart `C` under the links `S`: the encode under the
+/// selection, then [`project`] at f32, as `place`'s encode route runs it at f64. The state is read signed.
+#[inline]
+pub fn project_at<C, S>(uniforms: &DecodeUniforms, words: &mut [u32; PROJECT_WORDS])
+where
+    C: FragmentChart + Leaving,
+    S: Selection,
+    S::MassLink: encode::SimplexClamp,
+{
+    let chart = C::from_uniform(&uniforms.chart);
+    let e = encode::encode::<S, f32>(&read_ic(words, PROJECT_IC));
+    // Tolerance 0, as the host's `curve_tolerance` is by default: a non-zero host value would diverge from this.
+    let p = project::<S, f32, C>(&chart, &e, f32::default());
+    put(words, PROJECT_POINT, p.point[0]);
+    put(words, PROJECT_POINT + 1, p.point[1]);
+    words[PROJECT_LEAVES] = if p.leaves { 1 } else { 0 };
+}
+
+/// The fragment's projection onto the latent chart under the default links ([`project_at`]).
+#[spirv(compute(threads(1)))]
+pub fn project_latent_defaults(
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] words: &mut [u32; PROJECT_WORDS],
+) {
+    project_at::<Latent<f32>, Defaults>(uniforms, words);
+}
+
+/// The fragment's projection onto the shape sphere chart under the default links ([`project_at`]).
+#[spirv(compute(threads(1)))]
+pub fn project_shape_sphere_defaults(
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] words: &mut [u32; PROJECT_WORDS],
+) {
+    project_at::<ShapeSphere<f32>, Defaults>(uniforms, words);
+}
+
+/// The fragment's projection onto the invariant le chart under the default links ([`project_at`]).
+#[spirv(compute(threads(1)))]
+pub fn project_invariant_le_defaults(
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] words: &mut [u32; PROJECT_WORDS],
+) {
+    project_at::<InvariantLE<f32>, Defaults>(uniforms, words);
+}
+
+/// The fragment's projection onto the invariant lk chart under the default links ([`project_at`]).
+#[spirv(compute(threads(1)))]
+pub fn project_invariant_lk_defaults(
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] words: &mut [u32; PROJECT_WORDS],
+) {
+    project_at::<InvariantLK<f32>, Defaults>(uniforms, words);
+}
+
+/// The fragment's projection onto the mass simplex chart under the default links ([`project_at`]).
+#[spirv(compute(threads(1)))]
+pub fn project_mass_simplex_defaults(
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] words: &mut [u32; PROJECT_WORDS],
+) {
+    project_at::<MassSimplex<f32>, Defaults>(uniforms, words);
 }
 
 /// The descriptor alone, [`descriptor::describe`] at f32 on the `(m, r, p)` its words hold: the producers' pole

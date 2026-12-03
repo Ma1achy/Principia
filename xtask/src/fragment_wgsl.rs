@@ -39,6 +39,8 @@ pub const DECODE_UNIFORMS: (u32, u32) = (2, 3);
 pub const DECODE_FILE: &str = "crates/render/wgsl/decode.wgsl";
 /// The encode snippet's file.
 pub const ENCODE_FILE: &str = "crates/render/wgsl/encode.wgsl";
+/// The projection snippets' file: one section per chart the projection reads.
+pub const PROJECT_FILE: &str = "crates/render/wgsl/project.wgsl";
 /// The shape map's file, which the read side's generator includes (`ledger::gen::read`).
 pub const SHAPE_FILE: &str = "crates/ledger/wgsl/shape.wgsl";
 
@@ -74,6 +76,27 @@ pub const DECODE_CHARTS: [(&str, &str); 9] = [
     (
         "burrau_lattice",
         "stage_fragment_decode_burrau_lattice_defaults",
+    ),
+];
+
+/// The charts the fragment projects onto, each `(section, entry point)`: the charts that have an inverse.
+pub const PROJECT_CHARTS: [(&str, &str); 5] = [
+    ("latent", "stage_fragment_project_latent_defaults"),
+    (
+        "shape_sphere",
+        "stage_fragment_project_shape_sphere_defaults",
+    ),
+    (
+        "invariant_le",
+        "stage_fragment_project_invariant_le_defaults",
+    ),
+    (
+        "invariant_lk",
+        "stage_fragment_project_invariant_lk_defaults",
+    ),
+    (
+        "mass_simplex",
+        "stage_fragment_project_mass_simplex_defaults",
     ),
 ];
 
@@ -506,6 +529,35 @@ fn encode_glue(prefix: &str) -> String {
     out
 }
 
+/// The projection's result: the chart point, and whether the state leaves the chart (state map SM5).
+const PROJECT_TYPES: &str = "
+// One state's projection onto the chart (kernel encode::project, the one projection): the chart point `(u, v)`, NaN
+// where a shown axis places nothing, and whether the state leaves the chart.
+struct FragProject {
+    point: vec2<f32>,
+    leaves: bool,
+}
+";
+
+/// A chart's projection section's glue: `frag_project(m, r, p)`.
+fn project_glue(prefix: &str) -> String {
+    let l = fragment::project();
+    let mut out = String::from(
+        "\n// The fragment projection of the state (m, r, p) onto this chart, under the default links.\n\
+         fn frag_project(m: vec3<f32>, r: array<vec2<f32>, 3>, p: array<vec2<f32>, 3>) -> FragProject {\n",
+    );
+    state_in(&mut out, prefix, l.at("IC"));
+    let at = l.at("POINT");
+    let _ = write!(
+        out,
+        "    var o: FragProject;\n    o.point = vec2<f32>({}, {});\n    o.leaves = wo.w[{}] != 0u;\n    return o;\n}}\n",
+        f("wo", at),
+        f("wo", at + 1),
+        l.at("LEAVES")
+    );
+    out
+}
+
 /// The shape map's glue: `shape(r, m)`, the read side's signature.
 fn shape_glue(prefix: &str) -> String {
     let mut out = format!(
@@ -611,6 +663,23 @@ pub fn snippets(spv: &[u8]) -> Result<Vec<(&'static str, String)>, String> {
         lift(&module, "stage_fragment_encode", "fe")?,
         encode_glue("fe")
     );
+    let mut project = header("the fragment projection, one section per chart");
+    project.push_str(&format!(
+        "\n{}\n{PROJECT_TYPES}{}\n",
+        section_start("types"),
+        section_end("types")
+    ));
+    for (name, entry) in PROJECT_CHARTS {
+        let prefix = format!("fp_{name}");
+        let _ = write!(
+            project,
+            "\n{}\n{}{}{}\n",
+            section_start(name),
+            lift(&module, entry, &prefix)?,
+            project_glue(&prefix),
+            section_end(name)
+        );
+    }
     let shape = format!(
         "{}\n{}{}",
         header("the read side's shape map"),
@@ -620,6 +689,7 @@ pub fn snippets(spv: &[u8]) -> Result<Vec<(&'static str, String)>, String> {
     Ok(vec![
         (DECODE_FILE, decode),
         (ENCODE_FILE, encode),
+        (PROJECT_FILE, project),
         (SHAPE_FILE, shape),
     ])
 }

@@ -13,12 +13,14 @@ use kernel::decode::{decode_with, Decoded, Latent};
 use kernel::generated::links::Defaults;
 
 /// The view's per-edge override and the tilt's exact condition.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Control {
     /// A kind the view asks for on each edge, `[axis][side]`; one the edge does not allow is ignored.
     pub over: [[Option<Kind>; 2]; 2],
     /// `[N_a = 0, N_b = 0]`, decided on the stored tilt angles ([`kernel::chart::TiltSpec::normal_zero`]).
     pub normal_zero: [bool; 2],
+    /// The tilt's normal `(N_a, N_b, N_d)`, which decides the repeat map's level line where no component is zero.
+    pub normal: Option<wrap::Normal>,
 }
 
 impl Default for Control {
@@ -26,6 +28,7 @@ impl Default for Control {
         Control {
             over: [[None; 2]; 2],
             normal_zero: [true, true],
+            normal: None,
         }
     }
 }
@@ -119,7 +122,7 @@ impl EdgeResolve for ShapeSphere<f64> {
             ShapeMap::Exponential => {
                 let over = c.over[0][0];
                 let kind = EXPONENTIAL.kind(over).unwrap_or(EXPONENTIAL.default);
-                wrap::exponential(at, self.scale, kind, c.normal_zero)
+                wrap::exponential_at(at, self.scale, kind, c.normal_zero, c.normal)
             }
         };
         let shown = if r.count == Count::Blank { at } else { r.at };

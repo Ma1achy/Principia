@@ -483,6 +483,23 @@ impl Integrated {
         )
     }
 
+    /// The provider of `sim`: its horizon and its escape group's stop option ([`crate::first_slice::uniforms_for`]);
+    /// refused ([`Refused::Horizon`]) where dispatch refuses the horizon.
+    pub fn under(sim: &crate::contract::sim_config::SimConfig) -> Result<Self, Refused> {
+        let key = crate::first_slice::uniforms_for(sim).map_err(|_| Refused::Horizon)?;
+        Self::with(
+            crate::field::heggie_params(),
+            key.radius,
+            key.stop_on_escape,
+            sim.horizon.t,
+        )
+    }
+
+    /// Whether the first escape label ends the march.
+    pub fn stop_on_escape(&self) -> bool {
+        self.stop_on_escape
+    }
+
     /// The provider at `params`, `radius` and `stop_on_escape`, capped at the last boundary at or before `horizon` on
     /// `params`' grid; refused where the horizon or the quantum is not one.
     pub fn with(
