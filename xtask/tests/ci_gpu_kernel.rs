@@ -1117,3 +1117,137 @@ negative_control!(
     expected = "controls --package `alpha` wasn't refused",
     check_package_refused("ctl_refused", &[("alpha", "no package")])
 );
+
+// ---- The test archive ---------------------------------------------------------------------------------------------
+
+/// The steps of `job` in `ci`.
+#[cfg(unix)]
+fn steps_of(ci: &Yaml, job: &str) -> Vec<Yaml> {
+    ci["jobs"][job]["steps"]
+        .as_vec()
+        .unwrap_or_else(|| panic!("{job}'s steps"))
+        .clone()
+}
+
+/// The steps of `job` that use the action `action`.
+#[cfg(unix)]
+fn uses(ci: &Yaml, job: &str, action: &str) -> Vec<Yaml> {
+    steps_of(ci, job)
+        .into_iter()
+        .filter(|s| s["uses"].as_str().is_some_and(|u| u.starts_with(action)))
+        .collect()
+}
+
+/// The archive is built with its binaries' debug info stripped: with it the archive is about 7 GB, and six shards
+/// downloading it at once run out of time.
+#[cfg(unix)]
+fn check_archive_stripped(ci: &str) {
+    let ci = parse(ci);
+    let archive: Vec<String> = steps_of(&ci, "build-tests")
+        .iter()
+        .filter_map(|s| s["run"].as_str())
+        .filter(|r| r.starts_with("cargo nextest archive"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(archive.len(), 1, "build-tests archives the tests once");
+    assert!(
+        archive[0].contains(r#"--config 'profile.test.strip="debuginfo"'"#),
+        "the archive keeps its binaries' debug info: {}",
+        archive[0]
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn test_archive_is_stripped() {
+    check_archive_stripped(CI);
+}
+
+#[cfg(unix)]
+negative_control!(
+    test_archive_is_stripped,
+    "an archive built with debug info",
+    expected = "the archive keeps its binaries' debug info",
+    check_archive_stripped(&edited(
+        CI,
+        r#" --config 'profile.test.strip="debuginfo"'"#,
+        ""
+    ))
+);
+
+/// The archive's one name for the whole run: the upload's, every shard download's, and not the attempt's, so a shard
+/// re-run on its own (a new attempt that doesn't rebuild) still finds it.
+#[cfg(unix)]
+fn check_archive_named_per_run(ci: &str) {
+    let ci = parse(ci);
+    let upload = uses(&ci, "build-tests", "actions/upload-artifact@");
+    assert_eq!(upload.len(), 1, "build-tests uploads one artifact");
+    let name = upload[0]["with"]["name"]
+        .as_str()
+        .expect("the upload's name");
+    assert!(
+        !name.contains("run_attempt"),
+        "the archive's name changes with the attempt: {name}"
+    );
+    let downloads: Vec<String> = uses(&ci, "test-shard", "actions/download-artifact@")
+        .iter()
+        .map(|s| {
+            s["with"]["name"]
+                .as_str()
+                .expect("a download's name")
+                .to_owned()
+        })
+        .collect();
+    assert!(
+        !downloads.is_empty() && downloads.iter().all(|d| d == name),
+        "the shards download {downloads:?}, not the archive `{name}`"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn test_archive_is_named_per_run() {
+    check_archive_named_per_run(CI);
+}
+
+#[cfg(unix)]
+negative_control!(
+    test_archive_is_named_per_run,
+    "an archive named per attempt",
+    expected = "the archive's name changes with the attempt",
+    check_archive_named_per_run(&edited_in(
+        CI,
+        "build-tests",
+        "name: tests-${{ github.run_id }}\n",
+        "name: tests-${{ github.run_id }}-${{ github.run_attempt }}\n"
+    ))
+);
+
+/// A re-run that builds again replaces the archive under its one name: without `overwrite`, the upload of a second
+/// attempt fails on the name the first one used.
+#[cfg(unix)]
+fn check_archive_overwritten(ci: &str) {
+    let ci = parse(ci);
+    let upload = uses(&ci, "build-tests", "actions/upload-artifact@");
+    assert_eq!(
+        upload
+            .first()
+            .and_then(|u| u["with"]["overwrite"].as_bool()),
+        Some(true),
+        "a re-run's upload can't replace the archive"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn test_archive_upload_overwrites() {
+    check_archive_overwritten(CI);
+}
+
+#[cfg(unix)]
+negative_control!(
+    test_archive_upload_overwrites,
+    "an upload that keeps the first attempt's archive",
+    expected = "a re-run's upload can't replace the archive",
+    check_archive_overwritten(&edited(CI, "          overwrite: true\n", ""))
+);
