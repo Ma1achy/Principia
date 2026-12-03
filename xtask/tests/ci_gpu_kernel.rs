@@ -907,11 +907,7 @@ fn check_test_gate(ci: &str) {
         gate["name"].is_badvalue(),
         "test reports under another name"
     );
-    assert_eq!(
-        gate["if"].as_str(),
-        Some(format!("always() && {FULL}").as_str()),
-        "when test runs"
-    );
+    assert_eq!(gate["if"].as_str(), Some("always()"), "when test runs");
     let shard = &ci["jobs"]["test-shard"];
     assert_eq!(
         shard["needs"].as_str(),
@@ -979,6 +975,22 @@ mod test_gate_skipped {
 }
 
 #[cfg(all(unix, feature = "controls"))]
+mod test_gate_skipped_on_drafts {
+    use super::*;
+    negative_control!(
+        test_passes_only_when_the_build_and_every_shard_did,
+        "a gate skipped on a draft, which a required check takes as passed",
+        expected = "when test runs",
+        check_test_gate(&edited_in(
+            CI,
+            "test",
+            "    if: always()\n",
+            "    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)\n"
+        ))
+    );
+}
+
+#[cfg(all(unix, feature = "controls"))]
 mod test_gate_blind {
     use super::*;
     negative_control!(
@@ -1000,7 +1012,12 @@ mod test_gate_not_always {
         test_passes_only_when_the_build_and_every_shard_did,
         "a gate skipped when a shard fails",
         expected = "when test runs",
-        check_test_gate(&edited_in(CI, "test", "if: always() && ", "if: "))
+        check_test_gate(&edited_in(
+            CI,
+            "test",
+            "    if: always()\n",
+            "    if: needs.build-tests.result == 'success'\n"
+        ))
     );
 }
 

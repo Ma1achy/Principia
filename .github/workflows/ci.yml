@@ -9,7 +9,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    # A draft runs fmt, clippy, checks and the test build; marking it ready, or the `full-ci` label, runs the rest.
+    # A draft runs fmt, clippy, checks and the test build, and its `test` fails; marking it ready, or the `full-ci`
+    # label, runs the rest.
     types: [opened, synchronize, reopened, ready_for_review, labeled]
   schedule:
     - cron: "41 2 * * *"
@@ -196,10 +197,11 @@ jobs:
           --workspace-remap . --partition hash:${{ matrix.shard }}/6
 
   test:
-    # What branch protection requires: passes only when the build and every shard did. `always()`, as without it a
-    # failed shard would skip this job, and a skipped required check passes.
+    # What branch protection requires: passes only when the build and every shard did. Runs always, drafts included:
+    # skipped, it would pass as a required check, so a PR marked ready after a draft's run could merge with no shard
+    # run. On a draft the shards are skipped and this fails until the PR is marked ready.
     needs: [build-tests, test-shard]
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
