@@ -79,7 +79,7 @@ fn mock_axis_labels_name_each_axis_and_its_ends_beside_the_figure() {
     assert_eq!(
         horizontal,
         Axis {
-            name: "z_α",
+            name: "z_α".to_owned(),
             low: 0.18 - 1.0,
             high: 0.18 + 1.0
         }
@@ -87,7 +87,7 @@ fn mock_axis_labels_name_each_axis_and_its_ends_beside_the_figure() {
     assert_eq!(
         vertical,
         Axis {
-            name: "z_β",
+            name: "z_β".to_owned(),
             low: crate::mock::MOCK_Z0[1] - 1.0,
             high: crate::mock::MOCK_Z0[1] + 1.0
         }
@@ -246,7 +246,7 @@ fn mock_axis_labels_vertical_axis_reads_upwards_beside_the_figure() {
 #[test]
 fn mock_axis_labels_decimals_follow_the_span() {
     let narrow = Axis {
-        name: "z_α",
+        name: "z_α".to_owned(),
         low: 0.5,
         high: 0.501,
     };

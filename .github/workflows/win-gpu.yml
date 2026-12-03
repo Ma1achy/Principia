@@ -1,4 +1,5 @@
-# Measurements on the owner's Windows PC (RTX 2080 SUPER, Vulkan): the GPU suites nightly and on main, a nightly
+# Measurements on the owner's Windows PC (RTX 2080 SUPER, Vulkan and DX12): the GPU suites nightly and on main (DX12
+# in `win-dx12`, the only job built with the `dx12` feature; no hosted or required job builds it), a nightly
 # self-check of the runner's setup, and, dispatched by hand alone, the WSL2 distro `principia-wsl` jobs and the proof of
 # Windows containment. Every result is a measurement, never a required check: the PC is sometimes off and nothing on
 # main waits for it. A job stopped by a runner-level fault is re-run once by `win-retry.yml`, which logs every such stop
@@ -118,6 +119,7 @@ on:
         options:
           - all
           - win-vulkan
+          - win-dx12
           - win-self-check
           - win-contain
           - wsl-register
@@ -500,6 +502,190 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: win-vulkan-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/win-measure
+          retention-days: 90
+
+  # The same GPU suites as `win-vulkan`, on this card under DX12: the `dx12` cargo feature, off by default and never in a
+  # hosted or required job, and PRIN_GPU_BACKEND=dx12 A named measurement under its own name,
+  # nightly and on `main`, never a required check: a red run here is not main red. Only the validation and engine suites
+  # run: `xtask` has no `dx12` feature, so its tests, the goldens and the decode-agreement gate can't select DX12 and stay
+  # with `win-vulkan` (`plan/KNOWN.md`). Until the engine has a DX12 compute path most suites fail at its refusal ("no
+  # compute path known to compile under the fast-math setting"): that is the measurement, not a fault of the run.
+  # Engine runs need `validation/dx12` too, since the GPU harness is validation's.
+  win-dx12:
+    if: github.repository == 'Ma1achy/Principia' && github.actor == 'Ma1achy' && (inputs.only == '' || inputs.only == 'all' || inputs.only == 'win-dx12')
+    runs-on: [self-hosted, windows, nvidia]
+    timeout-minutes: 156
+    concurrency:
+      group: win-dx12
+      cancel-in-progress: false
+    env:
+      PRIN_GPU_BACKEND: dx12
+      RUSTC_WRAPPER: sccache
+      SCCACHE_DIR: E:\ci-cache\sccache
+      SCCACHE_CACHE_SIZE: 50G
+      CARGO_TARGET_DIR: E:\ci-cache\target\win-dx12-m89
+      PRIN_KERNEL_CACHE: E:\ci-cache\kernel
+    steps:
+      - name: Self-check, first step
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File E:\runner-tools\checks\self-check.ps1
+          exit $LASTEXITCODE
+      - name: Guard the kept checkout
+        run: |
+          $guard = Join-Path $env:RUNNER_TEMP 'git_guard.ps1'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          try { Invoke-WebRequest -UseBasicParsing -OutFile $guard -Uri "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/.github/scripts/git_guard.ps1" } catch { "could not fetch the guard: $_"; exit 1 }
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $guard
+          exit $LASTEXITCODE
+      - name: E has 30 GB free
+        run: |
+          try { $free = ([System.IO.DriveInfo]::new('E')).AvailableFreeSpace } catch { "::error::could not read the free space on E: $_"; exit 1 }
+          "E: has $([math]::Floor($free / 1GB)) GB free"
+          if ($free -lt 30GB) { '::error::E: has under 30 GB free, which the compile cache needs: free space on E: or trim E:\ci-cache'; exit 1 }
+          exit 0
+      - name: Toolchain on PATH
+        run: |
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value 'E:\runner-tools\cargo\bin'
+          exit 0
+      - name: Clean checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          clean: true
+      # Unchanged sources keep their mtimes: see the header.
+      - name: Unchanged sources keep their mtimes
+        timeout-minutes: 5
+        run: |
+          $restore = Join-Path $env:RUNNER_TEMP 'mtime_restore.ps1'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          try { Invoke-WebRequest -UseBasicParsing -OutFile $restore -Uri "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/.github/scripts/mtime_restore.ps1" } catch { "could not fetch the mtime restore: $_"; exit 1 }
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $restore $env:GITHUB_WORKSPACE "${env:CARGO_TARGET_DIR}.mtimes.txt"
+          exit $LASTEXITCODE
+      - name: Record the commit, driver and toolchain
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 start
+          exit $LASTEXITCODE
+      - name: sccache on PATH, its stats zeroed
+        id: sccache
+        run: |
+          $null = where.exe sccache 2>&1
+          if ($LASTEXITCODE -ne 0) { '::error::sccache is not on the runner''s PATH: install it by hand in E:\runner-tools\cargo\bin; a job never downloads it'; exit 1 }
+          sccache --zero-stats
+          exit $LASTEXITCODE
+      - name: cargo xtask build-kernel
+        id: kernel
+        timeout-minutes: 3
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run build-kernel cargo xtask build-kernel
+          exit $LASTEXITCODE
+      # The suites below are worth nothing on any other adapter (DX12 can also offer Microsoft's software adapter), so they
+      # run only if the harness names this card under DX12. The identity test itself fails at the engine's DX12 refusal
+      # until DX12 has a compute path, after printing the adapter line, so this step passes on that line alone; the test's
+      # own result is still recorded as it is.
+      - name: The harness opens the RTX 2080 SUPER under DX12
+        id: adapter
+        if: ${{ !cancelled() && steps.kernel.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run adapter cargo nextest run -p validation --features controls,dx12 --no-capture --no-fail-fast --retries 0 -E 'test(=gpu::tests::gpu_harness_identity_round_trip)'
+          $log = Join-Path $env:RUNNER_TEMP 'win-measure\adapter.log'
+          $line = Select-String -LiteralPath $log -SimpleMatch -Pattern 'adapter: NVIDIA GeForce RTX 2080 SUPER | backend: Dx12' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $line) { '::error::the harness did not name the RTX 2080 SUPER under DX12, so no suite runs'; exit 1 }
+          "$($line.Line.Trim())"
+          exit 0
+      - name: cargo nextest run -p validation -p engine (dx12)
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        env:
+          NEXTEST_PROFILE: win-gpu-kernel
+        timeout-minutes: 44
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run gpu-kernel cargo nextest run -p validation -p engine --features validation/dx12,engine/dx12 --no-fail-fast --retries 0
+          exit $LASTEXITCODE
+      - name: cargo nextest run -p validation --features controls,dx12 gpu_harness
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 1
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run gpu_harness cargo nextest run -p validation --features controls,dx12 gpu_harness --no-capture --no-fail-fast --retries 0
+          exit $LASTEXITCODE
+      # Less the eight reported below, as in win-vulkan.
+      - name: cargo nextest run -p validation --features controls,dx12 compute_fast_math
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        env:
+          NEXTEST_PROFILE: win-asserted
+        timeout-minutes: 1
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run compute_fast_math cargo nextest run -p validation --features controls,dx12 compute_fast_math --no-capture --no-fail-fast --retries 0
+          exit $LASTEXITCODE
+      # As in win-vulkan: on any driver but CI's, these are reported, never failing the job.
+      - name: Reported, not asserted, compute_fast_math
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        env:
+          NEXTEST_PROFILE: win-reported
+          WIN_MEASURE_REPORT: "reported, hardware-suspect card"
+        timeout-minutes: 1
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run reported-compute_fast_math cargo nextest run -p validation --features controls,dx12 compute_fast_math --no-capture --no-fail-fast --retries 0
+          exit $LASTEXITCODE
+      - name: cargo nextest run -p engine --features controls,dx12 compute_entry
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 8
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run compute_entry cargo nextest run -p engine --features controls,dx12,validation/dx12 compute_entry --no-capture --no-fail-fast --retries 0
+          exit $LASTEXITCODE
+      - name: cargo nextest run -p engine --features controls,dx12 decode_
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 22
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run decode cargo nextest run -p engine --features controls,dx12,validation/dx12 decode_ --no-capture --no-fail-fast --retries 0
+          exit $LASTEXITCODE
+      - name: cargo nextest run -p engine --features controls,dx12 invariant_
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 2
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run invariant cargo nextest run -p engine --features controls,dx12,validation/dx12 invariant_ --no-capture --no-fail-fast --retries 0
+          exit $LASTEXITCODE
+      - name: cargo nextest run -p engine --features controls,dx12 qa_m206_
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run qa_m206 cargo nextest run -p engine --features controls,dx12,validation/dx12 qa_m206_ --no-capture --no-fail-fast --retries 0
+          exit $LASTEXITCODE
+      - name: cargo nextest run -p engine --features controls,dx12 canonicaliser_
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 14
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run canonicaliser cargo nextest run -p engine --features controls,dx12,validation/dx12 canonicaliser_ --no-capture --no-fail-fast --retries 0
+          exit $LASTEXITCODE
+      - name: cargo nextest run -p engine --features controls,dx12 encode_
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 4
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run encode cargo nextest run -p engine --features controls,dx12,validation/dx12 encode_ --no-capture --no-fail-fast --retries 0
+          exit $LASTEXITCODE
+      - name: cargo nextest run -p validation --features controls,dx12 codegen_selftest
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 2
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run codegen_selftest cargo nextest run -p validation --features controls,dx12 codegen_selftest --no-capture --no-fail-fast --retries 0
+          exit $LASTEXITCODE
+      - name: sccache's stats
+        if: ${{ always() && steps.sccache.outcome == 'success' }}
+        run: |
+          sccache --show-stats
+          exit $LASTEXITCODE
+      - name: Label the result in the summary
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
+        run: |
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 finish
+          exit $LASTEXITCODE
+      - name: Keep the full output
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: win-dx12-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/win-measure
           retention-days: 90
 

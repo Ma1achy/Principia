@@ -1,4 +1,4 @@
-# CI. Required on every PR: fmt, clippy, checks, test (3 shards). Aim: under 10 minutes.
+# CI. Required on every PR: fmt, clippy, checks, test. `test` passes only when build-tests and all six test shards did.
 # After a merge to main, and nightly: test-workspace (the tests that run cargo on the workspace) and gpu-kernel (the
 # GPU-kernel suites, every negative control and the golden renders, in shards). gpu-kernel also runs, not required, on a
 # PR that touches the kernel, and with the render controls' shard alone on one that touches only crates/render
@@ -9,6 +9,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # A draft runs fmt, clippy, checks and the test build; marking it ready, or the `full-ci` label, runs the rest.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   schedule:
     - cron: "41 2 * * *"
   workflow_dispatch:
@@ -75,27 +77,67 @@ jobs:
       - name: The engine builds with the kernel's controls on and its own off
         run: cargo check -p engine --lib --locked --features kernel/controls
 
-  test:
-    name: test (${{ matrix.shard }}/3)
+  build-tests:
+    # Builds every test once, as a nextest archive the six test shards run; a shard compiles nothing.
     runs-on: ubuntu-24.04
-    # Hosted machines differ twofold in speed: the same shard takes 23 to 60 minutes.
-    timeout-minutes: 90
+    timeout-minutes: 60
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # rust-cache's key does not see `--config`: change it when the archive's `--config` below changes, or main
+          # keeps restoring, and never replaces, dependencies built under the old settings.
+          shared-key: test-deps-opt2-strip
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/cargo-ci-config
+      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+        with:
+          tool: cargo-nextest@0.9.146
+      # Dependencies optimised (the shader and GUI libraries are much of the time); our own crates stay unoptimised, the
+      # code these tests are for. The binaries' debug info stripped: it is most of the archive's bytes (40 GB of files,
+      # 8.4 GB without it), every shard downloads the archive, and a 7 GB one doesn't arrive in time when six shards
+      # pull it at once. A panic still names its file and line; only a backtrace loses its line numbers.
+      - run: cargo nextest archive --workspace --locked --config 'profile.test.package."*".opt-level=2' --config 'profile.test.strip="debuginfo"' --archive-file "$RUNNER_TEMP/tests.tar.zst"
+      - name: The archive's hash, for the shards to check what they download
+        id: hash
+        run: echo "sha256=$(sha256sum "$RUNNER_TEMP/tests.tar.zst" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          # One name per run, not per attempt, replaced when a re-run builds again: a shard re-run on its own finds the
+          # archive its run built.
+          name: tests-${{ github.run_id }}
+          overwrite: true
+          path: ${{ runner.temp }}/tests.tar.zst
+          # The archive is zstd already.
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  test-shard:
+    name: test (${{ matrix.shard }}/6)
+    needs: build-tests
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       PRIN_GPU_BACKEND: vulkan
       NEXTEST_PROFILE: ci
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup toolchain install
+      # Registry only: the archive carries the build, and tests that run cargo on fixtures read crates from here.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # rust-cache's key does not see `--config`: change it when the dependencies' opt-level below changes, or main
-          # keeps restoring, and never replaces, dependencies built at the old level.
-          shared-key: test-deps-opt2
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: test-deps-opt2-strip
+          cache-targets: "false"
+          save-if: "false"
       - uses: ./.github/actions/cargo-ci-config
       - name: Restore the Mesa packages
         id: mesa
@@ -117,9 +159,55 @@ jobs:
       - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
         with:
           tool: cargo-nextest@0.9.146
-      # Dependencies optimised (the shader and GUI libraries are much of the time); our own crates stay unoptimised, the
-      # code these tests are for.
-      - run: cargo nextest run --workspace --locked --partition hash:${{ matrix.shard }}/3 --config 'profile.test.package."*".opt-level=2'
+      # download-artifact can stall mid-stream and still end green over part of the file: each download has a timer, the
+      # file's hash is checked against the build job's, and a download that fails either is made once more.
+      - name: Download the archive
+        id: download
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tests-${{ github.run_id }}
+          path: ${{ runner.temp }}/archive
+      - name: Check the archive
+        id: check
+        continue-on-error: true
+        env:
+          SHA256: ${{ needs.build-tests.outputs.sha256 }}
+        run: echo "$SHA256  $RUNNER_TEMP/archive/tests.tar.zst" | sha256sum -c -
+      - name: Download the archive again
+        id: again
+        if: steps.check.outcome != 'success'
+        timeout-minutes: 10
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tests-${{ github.run_id }}
+          path: ${{ runner.temp }}/archive
+      - name: Check the archive again
+        if: steps.check.outcome != 'success'
+        env:
+          SHA256: ${{ needs.build-tests.outputs.sha256 }}
+        run: echo "$SHA256  $RUNNER_TEMP/archive/tests.tar.zst" | sha256sum -c -
+      # Extracted over the checkout's own `target/`: tests that run a binary of the workspace name it with
+      # `env!("CARGO_BIN_EXE_...")`, which is `target/debug/<bin>` in the checkout, the path the build job had.
+      - run: >-
+          cargo nextest run --archive-file "$RUNNER_TEMP/archive/tests.tar.zst" --extract-to . --extract-overwrite
+          --workspace-remap . --partition hash:${{ matrix.shard }}/6
+
+  test:
+    # What branch protection requires: passes only when the build and every shard did. `always()`, as without it a
+    # failed shard would skip this job, and a skipped required check passes.
+    needs: [build-tests, test-shard]
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The build and every shard passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in ${RESULTS:-none}; do [ "$result" = success ] || exit 1; done
 
   test-workspace:
     # The tests that run cargo on the workspace itself: slow by nature, so after the merge, not on the PR.
@@ -157,7 +245,7 @@ jobs:
   kernel-wgsl:
     # On a PR that touches the kernel or the checked-in WGSL: the rust-gpu kernel build alone, which fails when
     # crates/render/wgsl no longer matches the kernel's translation, in a few minutes, ahead of gpu-kernel's shards.
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -200,6 +288,7 @@ jobs:
         run: cargo xtask build-kernel
 
   gpu-touch:
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -305,7 +394,7 @@ jobs:
     # gpu-touch said no: a gpu-touch that failed says neither, and fails this job. `always()`, as without it a failed or
     # cancelled shard would skip this job.
     needs: [gpu-touch, gpu-shard]
-    if: always() && needs.gpu-touch.outputs.run != 'false'
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci')) && needs.gpu-touch.outputs.run != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

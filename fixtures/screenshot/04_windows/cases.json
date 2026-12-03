@@ -26,7 +26,7 @@
       "artboard": "docs/gui/design/04_windows.png"
     },
     {
-      "name": "mock_display",
+      "name": "display",
       "surface": { "kind": "gui", "screen": "01_main", "steps": ["tab", "enter", "arrow_right", "arrow_right", "enter", "arrow_down", "arrow_down", "arrow_down", "enter"] },
       "artboard": "docs/gui/design/04_windows.png"
     },

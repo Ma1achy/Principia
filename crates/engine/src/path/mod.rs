@@ -28,7 +28,7 @@ pub mod curved;
 pub mod family;
 pub mod leaf;
 pub mod lock;
-mod record;
+pub(crate) mod record;
 pub mod stop;
 mod timing;
 

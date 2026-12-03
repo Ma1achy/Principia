@@ -101,7 +101,16 @@ pub fn free() -> Layout {
     }
 }
 
+/// The projection's words: `(m, r, p)` in; the chart point and the leaves word (1 where the state leaves the chart)
+/// out.
+pub fn project() -> Layout {
+    Layout {
+        name: "PROJECT",
+        parts: vec![part("IC", 15), part("POINT", 2), part("LEAVES", 1)],
+    }
+}
+
 /// Every layout, in the order the generated file lists them.
-pub fn layouts() -> [Layout; 5] {
-    [decode(), describe(), encode(), shape(), free()]
+pub fn layouts() -> [Layout; 6] {
+    [decode(), describe(), encode(), shape(), free(), project()]
 }

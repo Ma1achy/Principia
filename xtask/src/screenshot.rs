@@ -183,6 +183,10 @@ pub enum GuiStep {
     NodeWgsl,
     /// Select the Stain canvas's brightness node and press Delete: it shows ghosted.
     RemoveBrightness,
+    /// Click the middle of the wire from the colour node to the combiner: it is selected.
+    SelectWire,
+    /// Right-click empty canvas on the Stain page: the node palette opens.
+    OpenPalette,
     /// Open the Run window with High selected.
     RunQualityHigh,
     /// Open the Run window with `E` typed, which switches the quality to Custom.
@@ -223,6 +227,8 @@ impl GuiStep {
             GuiStep::PipelineWgsl => "pipeline_wgsl",
             GuiStep::NodeWgsl => "node_wgsl",
             GuiStep::RemoveBrightness => "remove_brightness",
+            GuiStep::SelectWire => "select_wire",
+            GuiStep::OpenPalette => "open_palette",
             GuiStep::RunQualityHigh => "run_quality_high",
             GuiStep::RunEditE => "run_edit_e",
         }

@@ -874,16 +874,20 @@ fn scalar(name: &str) -> Result<ScalarField, String> {
 /// The words a field ramp node reads its parameters through, `uniforms.<parameter>.<word>`, for the parameter `param`:
 /// whether `word` is one of them.
 pub fn knows(param: &str, word: &str) -> bool {
-    matches!(
-        (param, word),
-        ("field", "read" | "valid" | "unset" | "non_finite")
-            | ("curve", "invalid" | "place" | "measured")
-            | ("ramp", "colour" | "gradient")
-    )
+    super::site_blend::knows(param, word)
+        || matches!(
+            (param, word),
+            ("field", "read" | "valid" | "unset" | "non_finite")
+                | ("curve", "invalid" | "place" | "measured")
+                | ("ramp", "colour" | "gradient")
+        )
 }
 
 /// The parameters the word `uniforms.<param>.<word>` reads: a parameter nothing reads can never matter.
 pub fn uses(param: &str, word: &str) -> &'static [&'static str] {
+    if let Some(used) = super::site_blend::uses(param, word) {
+        return used;
+    }
     const PLACE: [&str; 8] = [
         "field",
         "curve",
@@ -924,6 +928,9 @@ pub fn word(
     param: &str,
     word: &str,
 ) -> Result<Option<String>, String> {
+    if let Some(site_blend) = super::site_blend::word(value, param, word) {
+        return site_blend;
+    }
     let get = |name: &str| value(name).ok_or_else(|| format!("the node declares no `{name}`"));
     let one = |name: &str| -> Result<f64, String> {
         get(name)?

@@ -528,6 +528,8 @@ pub struct Draw<'a, 'k> {
     pub shared: bool,
     /// What the field pickers show; their search is typed into it.
     pub picker: &'a mut Picker,
+    /// The uniforms the node's editor cannot hold ([`super::morph`]): dimmed, with a hover tip.
+    pub unmappable: &'a [String],
 }
 
 impl Draw<'_, '_> {
@@ -545,6 +547,9 @@ impl Draw<'_, '_> {
         self.open.contains(id) || self.focus[..above].iter().any(|f| f == id)
     }
 }
+
+/// The hover tip of a control the editor cannot hold.
+pub const UNMAPPABLE: &str = "no place in this editor";
 
 /// How far in the words under a dimmed control start, in points.
 const WORDS_INDENT: i8 = 10;
@@ -573,9 +578,16 @@ fn dimmed(ui: &mut Ui, why: Option<String>, shared: bool, control: impl FnOnce(&
 /// Draws control `c` as `part`.
 pub fn show(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) {
     let why = standing::words(c, draw.standing);
-    ui.push_id(part.scope.id, |ui| {
+    let flagged = draw.unmappable.contains(&c.uniform);
+    let shown = ui.push_id(part.scope.id, |ui| {
+        if flagged {
+            ui.multiply_opacity(standing::DIMMED);
+        }
         dimmed(ui, why, draw.shared, |ui| control(ui, c, part, draw));
     });
+    if flagged {
+        shown.response.on_hover_text(UNMAPPABLE);
+    }
 }
 
 fn control(ui: &mut Ui, c: &ControlView, part: &Part, draw: &mut Draw<'_, '_>) {

@@ -35,11 +35,25 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// A full run: anything but a draft PR, or a draft with the `full-ci` label.
+#[cfg(unix)]
+const FULL: &str = "(github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))";
+
 /// `text` with `from` replaced by `to`; the edit must apply.
 #[cfg(all(unix, feature = "controls"))]
 fn edited(text: &str, from: &str, to: &str) -> String {
     assert!(text.contains(from), "the control's edit doesn't apply");
     text.replacen(from, to, 1)
+}
+
+/// `edited`, applied to the first `from` inside the job `job`: the two jobs that gather results share their command.
+#[cfg(all(unix, feature = "controls"))]
+fn edited_in(text: &str, job: &str, from: &str, to: &str) -> String {
+    let start = text
+        .find(&format!("\n  {job}:\n"))
+        .expect("the control's job exists");
+    let (head, tail) = text.split_at(start);
+    format!("{head}{}", edited(tail, from, to))
 }
 
 // ---- What runs the shards -----------------------------------------------------------------------------------------
@@ -193,6 +207,7 @@ fn check_touch_covers(name: &str, script: &str) {
         "crates/kernel/tests/t.rs",
         "crates/render/wgsl/decode.wgsl",
         "crates/render/wgsl/encode.wgsl",
+        "crates/render/wgsl/project.wgsl",
         ".github/workflows/ci.yml",
         ".github/scripts/gpu_touch.sh",
     ];
@@ -788,7 +803,7 @@ fn check_gate(ci: &str) {
     );
     assert_eq!(
         gate["if"].as_str(),
-        Some("always() && needs.gpu-touch.outputs.run != 'false'"),
+        Some(format!("always() && {FULL} && needs.gpu-touch.outputs.run != 'false'").as_str()),
         "when gpu-kernel runs"
     );
     let shard = &ci["jobs"]["gpu-shard"];
@@ -840,8 +855,9 @@ mod gate_skipped {
         gpu_kernel_passes_only_when_every_shard_did,
         "a skipped shard taken as passed",
         expected = "gpu-kernel on the results `success skipped`",
-        check_gate(&edited(
+        check_gate(&edited_in(
             CI,
+            "gpu-kernel",
             "do [ \"$result\" = success ] ||",
             "do [ \"$result\" = success ] || [ \"$result\" = skipped ] ||"
         ))
@@ -870,7 +886,136 @@ mod gate_not_always {
         gpu_kernel_passes_only_when_every_shard_did,
         "a gate skipped when a shard fails",
         expected = "when gpu-kernel runs",
-        check_gate(&edited(CI, "if: always() && needs", "if: needs"))
+        check_gate(&edited_in(CI, "gpu-kernel", "if: always() && ", "if: "))
+    );
+}
+
+// ---- The test check ---------------------------------------------------------------------------------------------
+
+/// `test`, the check branch protection requires, needs the build and the six shards, runs even when one failed, and its
+/// step passes only when each of them succeeded; the shards are `test (1/6)` to `test (6/6)` and wait for the build.
+#[cfg(unix)]
+fn check_test_gate(ci: &str) {
+    let ci = parse(ci);
+    let gate = &ci["jobs"]["test"];
+    let needs: Vec<&str> = gate["needs"]
+        .as_vec()
+        .map(|needs| needs.iter().filter_map(Yaml::as_str).collect())
+        .unwrap_or_default();
+    assert_eq!(needs, ["build-tests", "test-shard"], "what test needs");
+    assert!(
+        gate["name"].is_badvalue(),
+        "test reports under another name"
+    );
+    assert_eq!(
+        gate["if"].as_str(),
+        Some(format!("always() && {FULL}").as_str()),
+        "when test runs"
+    );
+    let shard = &ci["jobs"]["test-shard"];
+    assert_eq!(
+        shard["needs"].as_str(),
+        Some("build-tests"),
+        "what the shards wait for"
+    );
+    assert_eq!(
+        shard["name"].as_str(),
+        Some("test (${{ matrix.shard }}/6)"),
+        "the shards' name"
+    );
+    let shards: Vec<i64> = shard["strategy"]["matrix"]["shard"]
+        .as_vec()
+        .map(|v| v.iter().filter_map(Yaml::as_i64).collect())
+        .unwrap_or_default();
+    assert_eq!(shards, [1, 2, 3, 4, 5, 6], "the shards");
+    let steps = gate["steps"].as_vec().expect("test's steps");
+    assert_eq!(steps.len(), 1);
+    assert_eq!(
+        steps[0]["env"]["RESULTS"].as_str(),
+        Some("${{ join(needs.*.result, ' ') }}")
+    );
+    let run = steps[0]["run"].as_str().expect("test's command");
+    for (results, passes) in [
+        ("success success", true),
+        ("success failure", false),
+        ("failure skipped", false),
+        ("skipped skipped", false),
+        ("success cancelled", false),
+        ("", false),
+    ] {
+        let output = Command::new("bash")
+            .args(["-e", "-c", run])
+            .env("RESULTS", results)
+            .timed_output()
+            .expect("run bash");
+        assert_eq!(
+            output.status.success(),
+            passes,
+            "test on the results `{results}`"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn test_passes_only_when_the_build_and_every_shard_did() {
+    check_test_gate(CI);
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod test_gate_skipped {
+    use super::*;
+    negative_control!(
+        test_passes_only_when_the_build_and_every_shard_did,
+        "a skipped shard taken as passed",
+        expected = "test on the results `skipped skipped`",
+        check_test_gate(&edited_in(
+            CI,
+            "test",
+            "do [ \"$result\" = success ] ||",
+            "do [ \"$result\" = success ] || [ \"$result\" = skipped ] ||"
+        ))
+    );
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod test_gate_blind {
+    use super::*;
+    negative_control!(
+        test_passes_only_when_the_build_and_every_shard_did,
+        "a gate that doesn't need the shards",
+        expected = "what test needs",
+        check_test_gate(&edited(
+            CI,
+            "needs: [build-tests, test-shard]",
+            "needs: [build-tests]"
+        ))
+    );
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod test_gate_not_always {
+    use super::*;
+    negative_control!(
+        test_passes_only_when_the_build_and_every_shard_did,
+        "a gate skipped when a shard fails",
+        expected = "when test runs",
+        check_test_gate(&edited_in(CI, "test", "if: always() && ", "if: "))
+    );
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod test_shard_dropped {
+    use super::*;
+    negative_control!(
+        test_passes_only_when_the_build_and_every_shard_did,
+        "a shard dropped from the matrix",
+        expected = "the shards",
+        check_test_gate(&edited(
+            CI,
+            "shard: [1, 2, 3, 4, 5, 6]",
+            "shard: [1, 2, 3, 4, 5]"
+        ))
     );
 }
 
@@ -972,4 +1117,138 @@ negative_control!(
     "a package it can run",
     expected = "controls --package `alpha` wasn't refused",
     check_package_refused("ctl_refused", &[("alpha", "no package")])
+);
+
+// ---- The test archive ---------------------------------------------------------------------------------------------
+
+/// The steps of `job` in `ci`.
+#[cfg(unix)]
+fn steps_of(ci: &Yaml, job: &str) -> Vec<Yaml> {
+    ci["jobs"][job]["steps"]
+        .as_vec()
+        .unwrap_or_else(|| panic!("{job}'s steps"))
+        .clone()
+}
+
+/// The steps of `job` that use the action `action`.
+#[cfg(unix)]
+fn uses(ci: &Yaml, job: &str, action: &str) -> Vec<Yaml> {
+    steps_of(ci, job)
+        .into_iter()
+        .filter(|s| s["uses"].as_str().is_some_and(|u| u.starts_with(action)))
+        .collect()
+}
+
+/// The archive is built with its binaries' debug info stripped: with it the archive is about 7 GB, and six shards
+/// downloading it at once run out of time.
+#[cfg(unix)]
+fn check_archive_stripped(ci: &str) {
+    let ci = parse(ci);
+    let archive: Vec<String> = steps_of(&ci, "build-tests")
+        .iter()
+        .filter_map(|s| s["run"].as_str())
+        .filter(|r| r.starts_with("cargo nextest archive"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(archive.len(), 1, "build-tests archives the tests once");
+    assert!(
+        archive[0].contains(r#"--config 'profile.test.strip="debuginfo"'"#),
+        "the archive keeps its binaries' debug info: {}",
+        archive[0]
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn test_archive_is_stripped() {
+    check_archive_stripped(CI);
+}
+
+#[cfg(unix)]
+negative_control!(
+    test_archive_is_stripped,
+    "an archive built with debug info",
+    expected = "the archive keeps its binaries' debug info",
+    check_archive_stripped(&edited(
+        CI,
+        r#" --config 'profile.test.strip="debuginfo"'"#,
+        ""
+    ))
+);
+
+/// The archive's one name for the whole run: the upload's, every shard download's, and not the attempt's, so a shard
+/// re-run on its own (a new attempt that doesn't rebuild) still finds it.
+#[cfg(unix)]
+fn check_archive_named_per_run(ci: &str) {
+    let ci = parse(ci);
+    let upload = uses(&ci, "build-tests", "actions/upload-artifact@");
+    assert_eq!(upload.len(), 1, "build-tests uploads one artifact");
+    let name = upload[0]["with"]["name"]
+        .as_str()
+        .expect("the upload's name");
+    assert!(
+        !name.contains("run_attempt"),
+        "the archive's name changes with the attempt: {name}"
+    );
+    let downloads: Vec<String> = uses(&ci, "test-shard", "actions/download-artifact@")
+        .iter()
+        .map(|s| {
+            s["with"]["name"]
+                .as_str()
+                .expect("a download's name")
+                .to_owned()
+        })
+        .collect();
+    assert!(
+        !downloads.is_empty() && downloads.iter().all(|d| d == name),
+        "the shards download {downloads:?}, not the archive `{name}`"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn test_archive_is_named_per_run() {
+    check_archive_named_per_run(CI);
+}
+
+#[cfg(unix)]
+negative_control!(
+    test_archive_is_named_per_run,
+    "an archive named per attempt",
+    expected = "the archive's name changes with the attempt",
+    check_archive_named_per_run(&edited_in(
+        CI,
+        "build-tests",
+        "name: tests-${{ github.run_id }}\n",
+        "name: tests-${{ github.run_id }}-${{ github.run_attempt }}\n"
+    ))
+);
+
+/// A re-run that builds again replaces the archive under its one name: without `overwrite`, the upload of a second
+/// attempt fails on the name the first one used.
+#[cfg(unix)]
+fn check_archive_overwritten(ci: &str) {
+    let ci = parse(ci);
+    let upload = uses(&ci, "build-tests", "actions/upload-artifact@");
+    assert_eq!(
+        upload
+            .first()
+            .and_then(|u| u["with"]["overwrite"].as_bool()),
+        Some(true),
+        "a re-run's upload can't replace the archive"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn test_archive_upload_overwrites() {
+    check_archive_overwritten(CI);
+}
+
+#[cfg(unix)]
+negative_control!(
+    test_archive_upload_overwrites,
+    "an upload that keeps the first attempt's archive",
+    expected = "a re-run's upload can't replace the archive",
+    check_archive_overwritten(&edited(CI, "          overwrite: true\n", ""))
 );

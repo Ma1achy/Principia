@@ -25,6 +25,7 @@ pub mod catalogue;
 pub mod code_view;
 pub mod controls;
 pub mod library;
+pub mod morph;
 pub mod needs;
 pub mod palette;
 pub mod preview;

@@ -22,7 +22,7 @@ use xtask::build_kernel::{
     BACKEND_LOCK, BACKEND_TOML, BACKEND_VERSION, PARITY_ENTRIES, PARITY_WGSL, READ_ENTRIES,
     READ_WGSL, SPV, SURVEY_ENTRIES, SURVEY_WGSL, TARGET, WGSL,
 };
-use xtask::fragment_wgsl::{DECODE_FILE, ENCODE_FILE, SHAPE_FILE};
+use xtask::fragment_wgsl::{DECODE_FILE, ENCODE_FILE, PROJECT_FILE, SHAPE_FILE};
 use xtask::kernel_cache::{self, FINGERPRINT, OUTPUTS};
 
 #[path = "support/stand_in.rs"]
@@ -945,7 +945,7 @@ fn cache_scratch(name: &str) -> PathBuf {
 /// hit passes the fragment check on the real kernel, and the fingerprint is put back where the build wrote it.
 fn check_hit_restores_fingerprints(fingerprints: bool) {
     let ws = cache_scratch("ws");
-    for file in [DECODE_FILE, ENCODE_FILE, SHAPE_FILE] {
+    for file in [DECODE_FILE, ENCODE_FILE, PROJECT_FILE, SHAPE_FILE] {
         let to = ws.join(file);
         fs::create_dir_all(to.parent().expect("a parent")).expect("a folder");
         fs::copy(root().join(file), &to).expect("a fragment file copied");

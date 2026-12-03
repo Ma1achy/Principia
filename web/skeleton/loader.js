@@ -1,8 +1,8 @@
 // The skeleton's main-thread loader (TASK-M8-86, R-627). It reads the URL's flags, takes what only the main thread can
-// measure, and starts the app in its layout. The layout flag: `?layout=worker`, a Web Worker on the OffscreenCanvas this
-// loader transfers once, or `?layout=main`, eframe's web runner on this thread; with no flag, the worker, falling back
-// to the main thread. A worker that fails before its first frame has returned is recorded, its reason and the layout it
-// fell back to in the panel; a failure after that is fatal.
+// measure, and starts the app in its layout. The layout flag: `?layout=main`, eframe's web runner on this thread, the
+// default; or `?layout=worker`, a Web Worker on the OffscreenCanvas this loader transfers once, which has no real engine
+// yet and so refuses to start, and the main thread's app runs, the reason recorded in the panel. A failure after the first
+// frame is fatal. A page with no WebGPU says only that it is needed.
 //
 // In the worker layout this loader forwards what a worker cannot receive: pointer, wheel, keys, text, the clipboard's
 // paste, copy and cut, focus and resize. Pointer moves are coalesced, one a frame (caching_contract Part 6a). All of it
@@ -21,6 +21,15 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 function publish(fields) {
   window.__principiaMeasure = fields;
+}
+
+// The page's one line where WebGPU is missing: no stand-in is drawn.
+function needsWebGpu(environment) {
+  publish({ status: "failed", reason: "WebGPU needed", ...environment });
+  const note = document.createElement("p");
+  note.id = "failed";
+  note.textContent = "WebGPU needed";
+  document.getElementById("app").replaceWith(note);
 }
 
 function fatal(reason, environment) {
@@ -285,14 +294,14 @@ function startWorker(env) {
 }
 
 async function main() {
-  const asked = params.get("layout") ?? "worker";
+  const asked = params.get("layout") ?? "main";
   if (asked !== "worker" && asked !== "main") {
     fatal(`the layout flag ${JSON.stringify(asked)} is neither worker nor main`, {});
     return;
   }
   const env = await environment();
   if (!navigator.gpu) {
-    fatal("this browser has no WebGPU (navigator.gpu is missing)", { ...env, layout: asked });
+    needsWebGpu({ ...env, layout: asked });
     return;
   }
   await init();
@@ -309,4 +318,4 @@ async function main() {
   }
 }
 
-main().catch((e) => fatal(e, {}));
+main().catch((e) => (e === "WebGPU needed" ? needsWebGpu({}) : fatal(e, {})));

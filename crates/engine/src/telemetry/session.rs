@@ -11,7 +11,7 @@ use std::process::Command;
 
 use serde_json::{Map, Value};
 
-use crate::compute::compiled_modes;
+use crate::compute::recorded_modes;
 use crate::contract::fast_math::{FastMath, FastMathRecord};
 use crate::contract::profile::{Api, Backend, Build, Device, Memory, Precision, SessionHeader};
 
@@ -179,7 +179,7 @@ pub fn header(
 }
 
 /// [`header`], recording `fast_math` as the compute setting asked for, and each shader stage's mode as compiled under
-/// it on the adapter's API ([`compiled_modes`], what the compute entry point and wgpu's own path compile); with no
+/// it on the adapter's API ([`recorded_modes`]: what the compute entry point and wgpu's own path compile, for a measured driver); with no
 /// adapter, no stage was compiled, and `compiled` is null (R-297, R-308; telemetry §5).
 pub fn header_with_fast_math(
     adapter: Option<&Adapter>,
@@ -218,9 +218,13 @@ pub fn header_with_fast_math(
             f64: a.f64,
             f64_rate: None,
         }),
-        fast_math: FastMathRecord {
-            setting: fast_math,
-            compiled: adapter.and_then(|a| compiled_modes(a.api, fast_math)),
+        fast_math: {
+            let recorded = adapter.and_then(|a| recorded_modes(a.api, &a.name, fast_math));
+            FastMathRecord {
+                setting: fast_math,
+                compiled: recorded.map(|r| r.0),
+                driver_unverified: recorded.is_some_and(|r| r.1),
+            }
         },
         build,
         display: None,

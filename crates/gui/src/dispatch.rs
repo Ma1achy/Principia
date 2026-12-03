@@ -143,6 +143,7 @@ fn affine(plane: &Plane) -> PathView {
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: 1.0 },
         collision: Collision::default(),
+        escape: Default::default(),
         quality: Quality {},
     })
 }

@@ -79,6 +79,10 @@ pub enum Step {
     /// Click the mock's brightness node's title on the Stain canvas ([`brightness_point`]) and press Delete: it is set
     /// to None and drawn ghosted.
     RemoveBrightness,
+    /// Click the middle of the wire from the colour node to the combiner ([`wire_point`]): the wire is selected.
+    SelectWire,
+    /// Right-click empty canvas on the Stain page ([`palette_point`]): the node palette opens.
+    OpenPalette,
     /// Open the Run window on its Refinement section and apply the case's quality choice.
     Run(RunCase),
 }
@@ -183,7 +187,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 32] = [
+pub const STEPS: [(&str, Step); 34] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -220,6 +224,8 @@ pub const STEPS: [(&str, Step); 32] = [
     ("pipeline_wgsl", Step::View(crate::stain::View::Pipeline)),
     ("node_wgsl", Step::View(crate::stain::View::Node)),
     ("remove_brightness", Step::RemoveBrightness),
+    ("select_wire", Step::SelectWire),
+    ("open_palette", Step::OpenPalette),
     ("run_quality_high", Step::Run(RunCase::High)),
     ("run_edit_e", Step::Run(RunCase::EditE)),
 ];
@@ -340,6 +346,47 @@ pub fn brightness_point(layout: &crate::layout::Layout, pixels_per_point: f32) -
     canvas.min + at.to_vec2() + egui::vec2(40.0, TITLE_H / 2.0)
 }
 
+/// The point the `select_wire` step clicks: the middle of the wire from the mock's colour node to the combiner.
+pub fn wire_point(layout: &crate::layout::Layout, pixels_per_point: f32) -> egui::Pos2 {
+    use crate::stain::canvas::{wire, Canvas};
+    use engine::contract::render_state::NodeKind;
+    let canvas = crate::stain::Regions::new(layout, pixels_per_point, false).canvas;
+    let g = crate::mock::stain::default_graph();
+    let mut placed = Canvas::default();
+    placed.place(&g);
+    let drawn = placed.drawn(&g, canvas.min);
+    let find = |id| drawn.iter().find(|d| d.id == id);
+    let colour = g.nodes().find(|n| n.kind == NodeKind::Colour).map(|n| n.id);
+    let (Some(from), Some(to)) = (colour.and_then(find), find(crate::mock::stain::COMBINER)) else {
+        return canvas.min;
+    };
+    let c = wire(from.out_port(1.0), to.in_port(0, 1.0), 1.0);
+    ((c[0].to_vec2() + (c[1].to_vec2() + c[2].to_vec2()) * 3.0 + c[3].to_vec2()) / 8.0).to_pos2()
+}
+
+/// The point the `open_palette` step right-clicks: empty canvas below the nodes at the default pan and zoom.
+pub fn palette_point(layout: &crate::layout::Layout, pixels_per_point: f32) -> egui::Pos2 {
+    crate::stain::Regions::new(layout, pixels_per_point, false)
+        .canvas
+        .min
+        + egui::vec2(330.0, 440.0)
+}
+
+/// A secondary click at `pos`, as three frames' events: move, press, release.
+pub fn right_click(pos: egui::Pos2) -> [Vec<Event>; 3] {
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Secondary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    [
+        vec![Event::PointerMoved(pos)],
+        vec![button(true)],
+        vec![button(false)],
+    ]
+}
+
 /// The point a footer click lands on: the footer's left end, on its counts.
 pub fn footer_point(footer: egui::Rect) -> egui::Pos2 {
     egui::pos2(footer.min.x + 40.0, footer.center().y)
@@ -427,6 +474,10 @@ pub fn shoot_case(
             Step::RemoveBrightness => {
                 frames.extend(click(brightness_point(&layout, PIXELS_PER_POINT)));
                 frames.extend(key(Key::Delete, Modifiers::NONE));
+            }
+            Step::SelectWire => frames.extend(click(wire_point(&layout, PIXELS_PER_POINT))),
+            Step::OpenPalette => {
+                frames.extend(right_click(palette_point(&layout, PIXELS_PER_POINT)))
             }
             Step::Run(case) => run_case(&mut app, &mut headless, *case),
             Step::Decoder => {

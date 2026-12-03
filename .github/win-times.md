@@ -63,6 +63,20 @@ Read on 13 Nov 2026 from `gh api repos/Ma1achy/Principia/actions/runs/<run>/atte
 | win-gpu.yml | win-vulkan | cargo nextest run -p xtask --features controls golden_halfway | run 43316207795, job 131524774857, 132 s; run 43288884452, job 131429514850, 115 s; run 43243728779, job 131270707151, 119 s; run 43230901521, job 131225617401, 580 s; run 43224843606, job 131205264773, 116 s | 580 | 15 |
 | win-gpu.yml | win-vulkan | Reported, not asserted, golden_halfway | none | — | 15 |
 | win-gpu.yml | win-vulkan | Weekly trim of the compile cache | none | — | none |
+| win-gpu.yml | win-dx12 | (job) | none | — | 156 |
+| win-gpu.yml | win-dx12 | cargo xtask build-kernel | none | — | 3 |
+| win-gpu.yml | win-dx12 | The harness opens the RTX 2080 SUPER under DX12 | none | — | 12 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p validation -p engine (dx12) | none | — | 44 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p validation --features controls,dx12 gpu_harness | none | — | 1 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p validation --features controls,dx12 compute_fast_math | none | — | 1 |
+| win-gpu.yml | win-dx12 | Reported, not asserted, compute_fast_math | none | — | 1 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 compute_entry | none | — | 8 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 decode_ | none | — | 22 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 invariant_ | none | — | 2 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 qa_m206_ | none | — | 5 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 canonicaliser_ | none | — | 14 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 encode_ | none | — | 4 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p validation --features controls,dx12 codegen_selftest | none | — | 2 |
 | win-gpu.yml | win-self-check | (job) | run 43230901521, job 131225617629, 393 s; run 43023140554, job 130531059678, 448 s; run 42825370464, job 129861170106, 355 s; run 42630146970, job 129204041981, 332 s; run 42520229425, job 128851914552, 649 s | 649 | 17 |
 | win-gpu.yml | win-self-check | The guard on this workflow | run 43230901521, job 131225617629, 177 s; run 43023140554, job 130531059678, 166 s; run 42825370464, job 129861170106, 157 s; run 42630146970, job 129204041981, 148 s; run 42520229425, job 128851914552, 173 s | 177 | 5 |
 | win-gpu.yml | win-contain | (job) | none | — | 30 |
