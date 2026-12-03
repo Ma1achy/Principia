@@ -126,7 +126,8 @@ fn steps(c: &Case) -> Vec<GuiStep> {
 /// `mock_compass_plucker` (REQ-GUI-194, REQ-GUI-195, R-452); and, since TASK-M6-46, `mock_debug_view` (REQ-GUI-225,
 /// R-467); and, since TASK-M6-47, `mock_f3_fit` (REQ-GUI-229, R-468 E9); and, since TASK-M6-35, `mock_compass_jacobi` and
 /// `mock_compass_shape`, the compass's physical views; and, with the Decoder window, `mock_decoder`; and
-/// `no_run_fields`, the page with none of the Run window's fields; and no other.
+/// `no_run_fields`, the page with none of the Run window's fields; `no_display_bar`, the page with none of the
+/// Display window's stages; and no other.
 fn check_01_main(cases: &[Case]) {
     let mut names: Vec<&str> = cases.iter().map(|c| c.name.as_str()).collect();
     names.sort_unstable();
@@ -161,6 +162,7 @@ fn check_01_main(cases: &[Case]) {
             "mock_trajectory_unwrapped",
             "mock_trajectory_views",
             "mock_warning",
+            "no_display_bar",
             "no_run_fields"
         ],
         "the 01_main cases"

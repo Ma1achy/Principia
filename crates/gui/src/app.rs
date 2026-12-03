@@ -1151,6 +1151,9 @@ impl<S: EngineSide> App<S> {
                 self.snapshot.render.playhead.t,
                 self.snapshot.sim.horizon.t,
             );
+            if self.windows.display.crosshair {
+                explore::hover_label::crosshair(&ctx, uncovered, cursor);
+            }
             explore::hover_label::show(&ctx, uncovered, cursor, text);
         }
     }
@@ -1561,7 +1564,7 @@ impl<S: EngineSide> App<S> {
         let w = &mut self.windows;
         windows::run::activate(id, &mut w.run, &self.snapshot.sim.horizon, edits);
         windows::profiler::activate(id, &mut w.profiler);
-        windows::display::activate(id, &mut w.display, &self.snapshot.render.overlays, edits);
+        windows::display::activate(id, &mut w.display);
         let plane = &self.snapshot.sim.plane;
         windows::chart_builder::activate(id, &mut w.chart, plane, edits);
         windows::decoder::activate(id, &mut w.decoder, &self.snapshot.sim.links, edits);
@@ -1645,13 +1648,7 @@ impl<S: EngineSide> App<S> {
                             acts.export.push(act);
                         }
                     }
-                    Window::Display => windows::display::show(
-                        ui,
-                        keys,
-                        &mut w.display,
-                        &snapshot.render.overlays,
-                        edits,
-                    ),
+                    Window::Display => windows::display::show(ui, keys, &mut w.display),
                     Window::ChartBuilder => {
                         let view = windows::chart_builder::View {
                             plane: &snapshot.sim.plane,
