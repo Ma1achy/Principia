@@ -7,7 +7,7 @@
 - **Size:** ~150 lines
 
 ## Goal
-The replication suite's targets L-2, V-8 (b) run as engine tests (`principia_dd_replication.md`; R-594, R-629). The three-part yellow area of Lehto et al.'s Figs. 2 and 3, and the 3.125×10⁻⁶ zoom, must appear in our deep zoom (L-2). Banded structure must persist in the three zoom windows of Valtonen et al. 2016's Figs. 4.5–4.7 (V-8 (b)).
+The replication suite's targets L-2, V-8 (b) run as engine tests (`principia_dd_replication.md`). The three-part yellow area of Lehto et al.'s Figs. 2 and 3, and the 3.125×10⁻⁶ zoom, must appear in our deep zoom (L-2). Banded structure must persist in the three zoom windows of Valtonen et al. 2016's Figs. 4.5–4.7 (V-8 (b)).
 
 ## References
 - `docs/design/principia_dd_replication.md` § "5.9 Region D: maps and statistics"
@@ -26,4 +26,4 @@ The replication suite's targets L-2, V-8 (b) run as engine tests (`principia_dd_
 
 ## Notes
 - Reference data are read from the records named in each requirement's verify; the records stay records, and the contract is `principia_dd_replication.md`.
-- *30 Oct 2026:* moved to M9, external replication, and renumbered: formerly TASK-M6-52 (milestone M6). Its targets are measurements, never gates: each is scored in M9, or early as a peek (information only, `docs/verification/peek_log.md`), and its outcome is PASS, EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a failure that blocks; like-for-like is checked first, and nothing is tuned, loosened or special-cased to pass (`docs/design/principia_dd_replication.md` § "12.3 Outcomes, the like-for-like check and the forbidden moves"). The tier each target binds (§ "12.2 Tiers"; a calibration takes its target's): L-2: tier (a); V-8 (b): tier (a). *Was:* "The tier each binds is § '12.2 Tiers''s: (b); (a) statistically or qualitatively." (corrected 30 Oct 2026 to the owner's confirmation of the tier reading, R-649).
+- Its targets are measurements, never gates: each is scored in M9, or early as a peek (information only, `docs/verification/peek_log.md`), and its outcome is PASS, EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a failure that blocks; like-for-like is checked first, and nothing is tuned, loosened or special-cased to pass (`docs/design/principia_dd_replication.md` § "12.3 Outcomes, the like-for-like check and the forbidden moves"). The tier each target binds (§ "12.2 Tiers"; a calibration takes its target's): L-2: tier (a); V-8 (b): tier (a).

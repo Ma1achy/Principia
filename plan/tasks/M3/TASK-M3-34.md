@@ -50,3 +50,5 @@ The escape criterion is re-validated with the `E_rel` criterion against check 2'
 - RQ-93 ruled: R-113 — REQ-VAL-135 moves to M3 and is proposed here; the convergence runner and gate stay in M0 (TASK-M0-05) with the provisional threshold 0.1 (R-171).
 - The legacy t = 30 set isn't stored data; this task's harness regenerates it and checks it in under `fixtures/`.
 - The escape window is confirmed by measurement, over a ladder, with the range a carried window may take.
+- The legacy t = 30 set isn't stored data; this task's harness regenerates it and checks it in under `fixtures/`.
+- The escape window is confirmed by measurement, over a ladder, with the range a carried window may take.

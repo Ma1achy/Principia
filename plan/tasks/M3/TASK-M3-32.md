@@ -44,3 +44,4 @@ The re-registration mechanism's measurements run through the comparison harness:
 ## Notes
 - Heggie has no re-registration; the doubling protocol's meaning for the default occupant is itself something the proposal must state.
 - The 32-case matrix and `err>10` (`error_ratio > 10`, prin-rs `stats.rs:71-88`) are `fixtures/case_matrix.toml`, the slices `fixtures/slices.toml`; there are no control ICs — +0.305 and −0.082 are correlations, recorded as prior findings with no gate.
+- The 32-case matrix and `err>10` (`error_ratio > 10`, prin-rs `stats.rs:71-88`) are `fixtures/case_matrix.toml`, the slices `fixtures/slices.toml`; there are no control ICs — +0.305 and −0.082 are correlations, recorded as prior findings with no gate.

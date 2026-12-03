@@ -7,7 +7,7 @@
 - **Size:** ~120 lines, the test included
 
 ## Goal
-A Chart-builder chart whose physical-quantity axis's range leaves the slice's reach inside `[0,1]²` is drawn as every chart is (the canvas background in a presentation view, the hatch in the debug view), and its console warning, or the builder's feasibility guarantee that removes the case, is built as RQ-372 rules.
+A Chart-builder chart whose physical-quantity axis's range leaves the slice's reach inside `[0,1]²` is drawn as every chart is (the canvas background in a presentation view, the hatch in the debug view), and its console warning (logged only when every physical-quantity axis of the chart is warped; a chart with any such axis linear logs none), or the builder's feasibility guarantee that removes the case, is built.
 
 ## References
 - `docs/gui/principia_render_gui_spec.md` § "G7. Chart builder (`03_chartbuilder.png`)"
@@ -15,13 +15,12 @@ A Chart-builder chart whose physical-quantity axis's range leaves the slice's re
 - `docs/contracts/principia_chart_decoder_contract.md` § "Past the unit square — each axis's extension type"
 
 ## Deliverables
-- What RQ-372's ruling asks for, in the Chart builder's Apply path or the console warning.
+- The console warning for a warped chart, or the builder's feasibility guarantee that removes the case, in the Chart builder's Apply path or the console warning.
 - Test `builder_chart_in_square`.
 
 ## Acceptance tests
-- `cargo test -p gui builder_chart_in_square` — as REQ-GUI-228's verify.
+- `cargo test -p gui builder_chart_in_square` — a builder chart whose energy and virial-ratio axes are warped draws no in-square non-system pixel and, with one forced by the test hook, warns once naming the chart and pixel; the same chart with its energy axis linear, its range reaching below the slice's potential, draws those pixels background (presentation) and hatched (debug view) and logs no warning; a mass-ratio axis warped through the mass link has positive masses summing to 1 at every pixel; controls: a linear-axis chart that warns, and a warped chart's forced failure left unwarned, each fail.
 
 ## Notes
-- **Waits for RQ-372** (`rq: RQ-372` on REQ-GUI-228). A leaf task: nothing depends on it.
-- **R-471 H5 (20 Oct 2026):** RQ-372 is answered for energy-type axes and stays open, narrowed to the virial ratio and the mass ratio; this task waits for those alone.
-- **R-506 (20 Oct 2026) rules RQ-372:** every physical-quantity axis is warped by default, linear an option; the warning is logged only when the chart's physical-quantity axes are all warped (W1). This task no longer waits; REQ-GUI-228 is restated. The two notes above are kept as history.
+- A leaf task: nothing depends on it.
+- Every physical-quantity axis is warped by default, linear an option; the warning is logged only when the chart's physical-quantity axes are all warped.

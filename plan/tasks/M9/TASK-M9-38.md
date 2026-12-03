@@ -21,4 +21,4 @@ Verification deepening, the GPU path agreeing better while staying interactive, 
 - The definition is in § 12.6; each change it proposes is queued for its own ruling; physics reviewer approved.
 
 ## Notes
-- Added by R-650 (30 Oct 2026). Definitions written here (R-72; physics reviewer approves before merge): REQ-VAL-341.
+- Definitions written here (physics reviewer approves before merge): the GPU-path tightening definition.

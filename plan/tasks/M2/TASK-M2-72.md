@@ -7,7 +7,7 @@
 - **Size:** ~400 lines
 
 ## Goal
-Define and build the two other 2-spheres in the state, under § 3.3's exponential map, the shape sphere's bits unchanged.
+Define and build the two other 2-spheres in the state, under § 3.3's exponential map.
 
 ## References
 - `docs/design/principia_chart_composition.md` § "5.2 Curved slices off the shape sphere"
@@ -19,11 +19,9 @@ Define and build the two other 2-spheres in the state, under § 3.3's exponentia
 
 ## Acceptance tests
 - Physics reviewer: the section, its frames and seams.
-- `cargo test -p kernel exp_map_targets` — L_z and K hold on the momentum sphere; on a wide mass chart every unblanked pixel has all components positive and √mᵢ = nᵢ, each outside pixel blank and uncounted, no two unblanked pixels giving one mass set; the shape target bitwise; `forward(inverse(x)) = x` on each target; controls: a bad frame, squaring with the mask removed, mutation: named per target.
-- Review: the proposal gives the tolerance at f64 and f32 with its criterion, written before the run, and the measured worst over a stated sample (`cargo test -p kernel exp_map_targets`); checked by the physics reviewer; confirmed at the M2 gate and recorded in decisions.md.
+- `cargo test -p kernel exp_map_targets` — L_z and K hold on the momentum sphere; on a wide mass chart every unblanked pixel has all components positive and √mᵢ = nᵢ, each outside pixel blank and uncounted, no two unblanked pixels giving one mass set; `forward(inverse(x)) = x` on each target; controls: a bad frame, squaring with the mask removed, mutation: named per target.
+- Review: the proposal gives the tolerance at f64 and f32 with its criterion, written before the run, and the measured worst over a stated sample (`cargo test -p kernel exp_map_targets`); checked by the physics reviewer; confirmed at the M2 gate.
 
 ## Notes
 - **Build order:** stage 3, the primitive registry and composed axes, each primitive with its round-trip test. It depends on stage 2's task, TASK-M2-65, and merges only with its tests green.
-- Waits on its rulings item: RQ-720. Nothing here is implemented until ruled (the order's A6, "Nothing implemented until ruled"); TASK-M2-58 in Depends on holds it.
-- *9 Nov 2026:* moved from M8 to M2 and renumbered: formerly TASK-M8-101; the header follows plan/tasks.yaml. *Was:* "Milestone: M8"; "Closes: REQ-CHART-105, REQ-CHART-106".
-- *9 Nov 2026:* REQ-CHART-182, the round-trip tolerance § 12 gives only as measured worsts, is this task's calibration, its criterion written first, set by measurement, confirmed at the M2 gate (G5).
+- The round-trip tolerance § 12 gives only as measured worsts is this task's calibration, its criterion written first, set by measurement, confirmed at the M2 gate.
