@@ -365,8 +365,13 @@ pub(crate) fn fast_math_line(fast: &engine::contract::profile::FastMathRecord) -
     let compiled = fast.compiled.map_or("—".to_owned(), |c| {
         wire_name(serde_json::to_value(c.compute))
     });
+    let unverified = if fast.driver_unverified {
+        " (driver unverified)"
+    } else {
+        ""
+    };
     format!(
-        "compute fast-math: {} · compiled {compiled}",
+        "compute fast-math: {} · compiled {compiled}{unverified}",
         wire_name(serde_json::to_value(fast.setting))
     )
 }

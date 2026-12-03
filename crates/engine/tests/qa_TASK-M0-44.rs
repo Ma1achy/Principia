@@ -25,9 +25,14 @@ fn host() -> Host {
     }
 }
 
+/// A measured driver on `api` (Apple's GPU on Metal, lavapipe on Vulkan), since the header records "off" only for those.
 fn adapter(api: Api) -> Adapter {
+    let name = match api {
+        Api::Metal => "Apple QA GPU",
+        _ => "llvmpipe (QA)",
+    };
     Adapter {
-        name: "QA GPU".to_owned(),
+        name: name.to_owned(),
         api,
         driver: "qa 1.0".to_owned(),
         memory: AdapterMemory::Unified,
