@@ -1,0 +1,6 @@
+# BurrauThetaLz: outcome histogram of 16 x 16 samples. To regenerate: crates/engine/tests/chart_pictures.rs.
+# state detail samples
+escape 3 112
+bounded 0 138
+collision 2 6
+total 256

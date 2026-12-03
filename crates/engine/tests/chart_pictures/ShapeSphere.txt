@@ -1,0 +1,6 @@
+# ShapeSphere: outcome histogram of 16 x 16 samples. To regenerate: crates/engine/tests/chart_pictures.rs.
+# state detail samples
+escape 2 7
+escape 3 236
+bounded 0 13
+total 256

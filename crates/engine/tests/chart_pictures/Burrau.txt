@@ -1,0 +1,6 @@
+# Burrau: outcome histogram of 16 x 16 samples. To regenerate: crates/engine/tests/chart_pictures.rs.
+# state detail samples
+escape 3 50
+bounded 0 91
+collision 1 115
+total 256

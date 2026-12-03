@@ -1,0 +1,6 @@
+# Mixed: outcome histogram of 16 x 16 samples. To regenerate: crates/engine/tests/chart_pictures.rs.
+# state detail samples
+escape 2 1
+escape 3 215
+bounded 0 40
+total 256
