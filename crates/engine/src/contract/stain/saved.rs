@@ -21,10 +21,10 @@
 //! Reading never needs your folder ([`folder`](super::folder)): a shader of yours opens as its saved text, and
 //! [`StainGraph::updates_in`] offers the folder's file where it differs.
 //!
-//! **The old forms**, which hold no source for a shipped node: `{"builtin": <name>}` (a shipped source by its name in its
-//! slot), `{"field": <field>}` and `{"custom": <text>}`. A `builtin` is read as the file its name gives in this build,
-//! the only reading it has, and every old form is written in the new form. A name no file gives its slot is refused
-//! with that reason; nothing is guessed.
+//! **The by-name forms** hold no source for a shipped node; a shipped preset is written in them:
+//! `{"builtin": <name>}` (a shipped source by its name in its slot), `{"field": <field>}` and `{"custom": <text>}`.
+//! A `builtin` is read as the file its name gives in this build, the only reading it has. Every by-name form is
+//! written back in the `shader` form. A name no file gives its slot is refused with that reason; nothing is guessed.
 
 use std::collections::BTreeMap;
 
@@ -74,7 +74,7 @@ pub struct Shader {
     pub edited: Option<String>,
 }
 
-/// An occupant as saved: the new form, `shader`, or one of the three old forms.
+/// An occupant as saved: `shader`, or one of the three by-name forms.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Form {

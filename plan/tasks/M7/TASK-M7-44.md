@@ -1,4 +1,4 @@
-# TASK-M7-44 — The embedding's tiers: the tier table, the drop from the bottom and never below physics, the colour flag and layout version 4, the report, old records, and capacity re-measured (R-483, R-484) ⚑
+# TASK-M7-44 — The embedding's tiers: the tier table, the drop from the bottom and never below physics, the colour flag and layout version 4, the report, and capacity re-measured (R-483, R-484) ⚑
 
 - **Milestone:** M7
 - **Closes:** REQ-TOOL-173, REQ-TOOL-174, REQ-TOOL-179, REQ-TOOL-180, REQ-TOOL-181
