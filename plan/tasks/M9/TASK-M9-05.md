@@ -7,7 +7,7 @@
 - **Size:** ~150 lines
 
 ## Goal
-The replication suite's targets OC-6 run as engine tests (`principia_dd_replication.md`; R-594, R-629). A per-family coverage report must print, for every atlas family, the rows tested, the closure order achieved and the failures, from OC-1's, OC-3's and OC-5's runs; a family in which every row fails must be investigated, and its cause located, before the engine is blamed (OC-6).
+The replication suite's targets OC-6 run as engine tests (`principia_dd_replication.md`). A per-family coverage report must print, for every atlas family, the rows tested, the closure order achieved and the failures, from OC-1's, OC-3's and OC-5's runs; a family in which every row fails must be investigated, and its cause located, before the engine is blamed (OC-6).
 
 ## References
 - `docs/design/principia_dd_replication.md` § "5.2 The orbit atlas"
@@ -21,12 +21,12 @@ The replication suite's targets OC-6 run as engine tests (`principia_dd_replicat
 - `cargo xtask gate atlas-coverage`: the report per family from OC-1's, OC-3's and OC-5's runs, the skipped rows named.
 
 ## Acceptance tests
-- `cargo xtask gate replication --target OC-6` — cargo xtask gate atlas-coverage writes the report; every one of the 41 families appears, with the rows past R-610's cap (T > 200) counted and named as "not evaluated within cap", never as failures; control: a family run with a deliberately permuted mass order must read as failing every row; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
+- `cargo xtask gate replication --target OC-6` — cargo xtask gate atlas-coverage writes the report; every one of the 41 families appears, with the rows past the cap (T > 200) counted and named as "not evaluated within cap", never as failures; control: a family run with a deliberately permuted mass order must read as failing every row; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
 - `scripts/check_no_atlas_params.sh` — prints `ok`: `atlas-params.json` is not committed, and nothing in this task reads it.
 
 ## Notes
 - The atlas data are used under CC BY 4.0, credited to https://www.threebodyorbits.com with `docs/incoming/2026-10-26_orbit_catalogues/CITATIONS.md`'s per-family credits, on every fixture, export and figure. `atlas-params.json` never enters the repo (`scripts/check_no_atlas_params.sh`); no task may commit it.
-- 667 atlas rows have T > 200, past R-610's cap; they are recorded as "not evaluated within cap", counted and named, never as failures (R-636, closing RQ-592); TASK-M9-30 runs them at a raised cap. *Was:* "they are skipped and counted while RQ-592 is open."
-- One of the orbit catalogue's six tests (`docs/incoming/2026-10-26_orbit_catalogues/INSTRUCTION_orbit_catalogues_2026-10-26.md` § "What to do with it (an addition to tier A)"), folded in by R-629.
+- 667 atlas rows have T > 200, past the cap; they are recorded as "not evaluated within cap", counted and named, never as failures; TASK-M9-30 runs them at a raised cap.
+- One of the orbit catalogue's six tests (`docs/incoming/2026-10-26_orbit_catalogues/INSTRUCTION_orbit_catalogues_2026-10-26.md` § "What to do with it (an addition to tier A)").
 - Reference data are read from the records named in each requirement's verify; the records stay records, and the contract is `principia_dd_replication.md`.
-- *30 Oct 2026:* moved to M9, external replication, and renumbered: formerly TASK-M3-45 (milestone M3). Its targets are measurements, never gates: each is scored in M9, or early as a peek (information only, `docs/verification/peek_log.md`), and its outcome is PASS, EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a failure that blocks; like-for-like is checked first, and nothing is tuned, loosened or special-cased to pass (`docs/design/principia_dd_replication.md` § "12.3 Outcomes, the like-for-like check and the forbidden moves"). The tier each binds is § "12.2 Tiers"'s: (b). Old ids in this file now read as their M9 ids: TASK-M4-26 → TASK-M9-30.
+- Its targets are measurements, never gates: each is scored in M9, or early as a peek (information only, `docs/verification/peek_log.md`), and its outcome is PASS, EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a failure that blocks; like-for-like is checked first, and nothing is tuned, loosened or special-cased to pass (`docs/design/principia_dd_replication.md` § "12.3 Outcomes, the like-for-like check and the forbidden moves"). The tier each binds is § "12.2 Tiers"'s: (b).

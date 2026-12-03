@@ -41,7 +41,7 @@ The camera is wired into scheduler priority: `P_tile = w_v·P_visible + w_z·P_z
 - Review checklist (physics) — Part 6 gives `P_visible`'s formula over the quad's visible part, so a quad half off-screen ranks on its on-screen part; the doc change is merged with the physics reviewer's approval.
 
 ## Notes
-- Definitions written: REQ-SCHED-080, REQ-SCHED-081. A decay constant introduced by REQ-SCHED-081 is REQ-SCHED-090, not chosen here.
-- Closes, for gaps the corpus leaves open: REQ-SCHED-090 (R-71 calibration) (classification accepted by R-132).
-- R-257 (closes RQ-157) ported the persistent frontier and ranking on a quad's visible part into Part 6: REQ-SCHED-091, REQ-SCHED-092 (R-71 calibration), REQ-SCHED-093 (R-72 definition).
-- TASK-M0-02 ported, under R-112, the structure-criterion brief's point that a plain binary heap can't reprioritise a queued entry into Part 6: REQ-SCHED-096. The indexed heap or priority bucketing is this task's choice.
+- Definitions written: the reconciled priority rule and `P_focus`'s decay law. A decay constant the law introduces is a calibration, not chosen here.
+- Closes, for a gap the corpus leaves open: the calibration of `P_focus`'s decay constant.
+- Part 6 carries the persistent frontier and the ranking on a quad's visible part.
+- TASK-M0-02 ported the structure-criterion brief's point that a plain binary heap can't reprioritise a queued entry into Part 6. The indexed heap or priority bucketing is this task's choice.

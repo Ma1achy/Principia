@@ -7,7 +7,7 @@
 - **Size:** ~600 lines (the role and rank logic and the tie fallback ~200, palettes and presets as data ~100, the separation test ~100, the property tests ~200; goldens are fixtures, the definitions in the drill-down)
 
 ## Goal
-The views that follow one body (R-443; the Chazy drill-down §10.11), compositions on the backbone like the other
+The views that follow one body (the Chazy drill-down §10.11), compositions on the backbone like the other
 Chazy stains: the body lens, with its lens body `k` a stain parameter (0-based inside, shown and chosen as body 1, 2 or
 3), drawing body k's role (escaping hyperbolic or
 parabolic, in the pair left behind, flying apart, bound, collision) from `chazy_class` and `chazy_escaper`; the same
@@ -54,35 +54,29 @@ separation is measured against τ, and the palettes and the tie tolerance are pr
 - `cargo xtask golden chazy-escaper` — an HE and a PE sample per escaper body and one sample per other class render exactly §10.11.4's colours, OS-candidate black.
 - `cargo test -p render chazy_mass_rank` — mass rank (§12.3 item 4): on a distinct-mass fixture the escaper-by-rank map and the lightest and heaviest lenses equal the label views composed with the rank permutation, pixel for pixel; on an equal-mass fixture they equal the label views exactly with the flag set.
 - `cargo test -p render chazy_mass_tie` — a one-tied-pair fixture falls back only where the tie matters (the escaper map where the escaper is a tied body; the lightest lens where the lightest masses tie, the heaviest lens not), the flag set exactly there; masses 2 × the tolerance apart rank, 0.5 × apart do not.
-- Review (physics): the drill-down's §10.11.5 gives the rank lens's fallback body and the tie comparison's form, consistent with R-443, and `chazy_mass_rank` and `chazy_mass_tie` use them.
+- Review (physics): the drill-down's §10.11.5 gives the rank lens's fallback body and the tie comparison's form, and `chazy_mass_rank` and `chazy_mass_tie` use them.
 - Review (physics): the drill-down's §10.9 gives `chazy_escaper`'s rank and K = 3, consistent with colour_composition §4.1's rank rule, and its greyscale and hue renders use them; the one-body roles take no rank.
-- `cargo test -p render chazy_one_body_separation` — prints each palette's tightest pair and tightest style distance unsimulated and under each simulation; asserts the body lens's 0.084 (HE / PE), `#4158BD` ≥ 0.177 from every entry and style, the escaper palette's 0.102 (body 1 HE / collision), the grey `#8A8A90` against the stipple by R-434's criterion (0.212 from the block's farthest pixel, ≥ τ) and as its dot distance (0.020 measured), every entry ≥ τ = 0.101 from the hatch's colours and, by R-434's criterion, from the stipple, unsimulated; `cvd_hatch_distinct` passes with these palettes added.
-- Review (gui): the body-lens palette's proposal with REQ-COL-097's measurements, confirmed by the human at the M7 gate, the grey `#8A8A90` kept, near-neutral.
-- Review (gui): the escaper palette's proposal, by body and by rank, with REQ-COL-097's measurements and §10.11.6's maps, confirmed by the human at the M7 gate, the grey kept.
+- `cargo test -p render chazy_one_body_separation` — prints each palette's tightest pair and tightest style distance unsimulated and under each simulation; asserts the body lens's 0.084 (HE / PE), `#4158BD` ≥ 0.177 from every entry and style, the escaper palette's 0.102 (body 1 HE / collision), the grey `#8A8A90` against the stipple (0.212 from the block's farthest pixel, ≥ τ) and as its dot distance (0.020 measured), every entry ≥ τ = 0.101 from the hatch's colours and from the stipple, unsimulated; `cvd_hatch_distinct` passes with these palettes added.
+- Review (gui): the body-lens palette's proposal with the separation measurements, confirmed by the human at the M7 gate, the grey `#8A8A90` kept, near-neutral.
+- Review (gui): the escaper palette's proposal, by body and by rank, with the separation measurements and §10.11.6's maps, confirmed by the human at the M7 gate, the grey kept.
 - Review (physics): the mass tie tolerance, relative 10⁻⁶, with `chazy_mass_tie` and the equal-mass presets falling back entirely, confirmed by the human at the M7 gate.
 - `cargo test -p render chazy_one_escaping_body` — property test (§12.3 item 2): over a gallery chart at t = 10, 50, 200 and the horizon and every §12.1 fixture, on each HE/PE sample exactly one of the three lenses reads escaping and the other two in the pair, and on every other sample none reads escaping.
 - `cargo test -p render chazy_label_symmetry` — property test (§12.3 item 3): for each of the six permutations of an IC's bodies, `chazy_escaper` maps through the permutation and lens k of the permuted IC equals lens π⁻¹(k) of the original; control: a fixture whose escaper is not body 0; the fixtures keep the largest hierarchy ratio strictly largest.
 
 ## Notes
-- The escaping body is `chazy_escaper`, always (R-548, RQ-321, option (c)); the one-body legends count the pixels
-  where it differs from the event's escape detail (TASK-M8-45, REQ-GUI-187). REQ-COL-090, REQ-COL-092 and REQ-COL-093
-  no longer wait. *Was:* "as the block gives it; whether the views read the event's escape detail where the run has an
-  escape event is RQ-321, for the human. … this task builds them on `chazy_escaper` meanwhile."
-- `chazy_escaper`'s rank is this task's because it builds the views that read the field; REQ-COL-085
-  (TASK-M7-37) covers the other three fields. The roles are a stain's output, not a field, and take no rank.
-- The grey `#8A8A90` clears the stipple by R-434's criterion (0.212) and sits 0.020 from its dot, both asserted as
-  measured (REQ-COL-097, which does not wait). Its chroma ≈ 0.009 is held to ≤ 0.009 with `#141418`'s, and the grey
-  stays (R-548, RQ-322, option (a)); REQ-COL-091 and the two palette calibrations no longer wait. *Was:* "is RQ-322
-  (for the human at the M7 gate, RQ-317's sibling); REQ-COL-091's neutral-grey clause and the two palette calibrations
-  wait on it." The stains draw `#8A8A90`
-  meanwhile, and never draw the stipple (§7).
+- The escaping body is `chazy_escaper`, always; the one-body legends count the pixels
+  where it differs from the event's escape detail (TASK-M8-45).
+- `chazy_escaper`'s rank is this task's because it builds the views that read the field; TASK-M7-37 covers the other three fields. The roles are a stain's output, not a field, and take no rank.
+- The grey `#8A8A90` clears the stipple (0.212) and sits 0.020 from its dot, both asserted as
+  measured. Its chroma ≈ 0.009 is held to ≤ 0.009 with `#141418`'s, and the grey
+  stays. The stains draw `#8A8A90` and never draw the stipple (§7).
 - OS-candidate draws bound black in the lens and the escaper map, where `chazy_final` draws it OS green: the block's
-  reading ("the B and OS folds"), recorded in §10.11.1, not an RQ (applied per R-369).
+  reading ("the B and OS folds"), recorded in §10.11.1.
 - The energy form reuses TASK-M7-38's Replace-L range and compaction, hence the dependency.
 - The three panels (§10.11.3) and the one-body legends are TASK-M8-45's; this task gives them the stains and the
   fallback flag.
-- R-449 (16 Oct 2026): every body name this task shows (preset names, stain labels, the lens parameter's choices) comes from TASK-M2-33's conversion module, 1-based, never "body 0"; TASK-M2-33 is reached through TASK-M7-36.
-- R-467 (20 Oct 2026; decisions.md § R-467, F4): the one-body stains draw every failure and non-finite value
-  `#141418` and a pixel the chart classifies as not a system the canvas background, as every Chazy stain does; none of them draws the hatch, which only the debug view draws (TASK-M2-34, REQ-COL-109). REQ-COL-097's
+- Every body name this task shows (preset names, stain labels, the lens parameter's choices) comes from TASK-M2-33's conversion module, 1-based, never "body 0"; TASK-M2-33 is reached through TASK-M7-36.
+- The one-body stains draw every failure and non-finite value
+  `#141418` and a pixel the chart classifies as not a system the canvas background, as every Chazy stain does; none of them draws the hatch, which only the debug view draws (TASK-M2-34). The
   separation from the hatch's colours and the stipple stands, since the debug view still draws the hatch over these
   stains.

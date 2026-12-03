@@ -36,32 +36,30 @@ spread can split it), proposed here with its evidence as a named constant, confi
 - `crates/engine/src/contract/quality.rs`: `QualityTier` (six variants plus Custom), `QualitySettings`, the preset table
   (placeholder rows marked as such, each value traced to its memory_tiers row); Custom's lower bound on `N`, a named
   constant, provisional until the M5 gate.
-- The REQ-PERF-095 proposal: the bound, a power of two, with its evidence, attached to the PR.
+- The proposal for Custom's lower bound on `N`: the bound, a power of two, with its evidence, attached to the PR.
 - `crates/engine/src/quality.rs`: render-target size from display size × render_scale; frame-budget accessor that the
   export path does not consult.
 - Unit tests `crates/engine/src/contract/tests/quality.rs`; `xtask bench tier-table` reports the placeholder rows and the eps order.
 
 ## Acceptance tests
 - `cargo test -p engine quality_tier_enum` — the tier enum has six variants; has_ftle is false for Potato/Low and true from Medium; per tier, trajectories per pixel = (E+1) below Medium and 2(E+1) from Medium up; Potato (E = 0) runs checkerboard.
-- `cargo test -p engine quality_preset_rows` — each named preset's QualitySettings matches its row; the Ultra and Extreme rows are marked provisional until REQ-PERF-086 is recorded.
+- `cargo test -p engine quality_preset_rows` — each named preset's QualitySettings matches its row; the Ultra and Extreme rows are marked provisional until their calibrated E and render scale are recorded.
 - `cargo test -p engine tier_n_power_of_two` — each named tier's N is a power of two.
 - `cargo test -p engine quality_ftle_flag` — tier presets' ftle flag; Custom with render_scale 0.25 accepts ftle = on.
 - `cargo xtask bench tier-table` — config marks the six rows as placeholders; eps strictly decreases Potato → Extreme; the calibration campaign's recorded per-device results replace them.
 - `cargo test -p engine frame_budget_default` — default frame_budget = 16 ms; export path does not consult it.
 - `cargo test -p engine quality_e_values` — tier table E values; E = 0 renders with no copies.
-- Review checklist (perf): the REQ-PERF-095 proposal gives Custom's lower bound on `N` with its evidence at both `E = 0` and `E ≥ 1`: at each small `N`, how many nominal samples the coherence test compares across the quad and whether it can tell a coherent quad from an incoherent one (scheduler contract Part 6), and at `E ≥ 1` what the one footprint's copy spread alone can split (Part 9's E+1 copies); the bound is a named constant marked provisional; the human confirms it at the M5 gate.
+- Review checklist (perf): the proposal for Custom's lower bound on `N` gives Custom's lower bound on `N` with its evidence at both `E = 0` and `E ≥ 1`: at each small `N`, how many nominal samples the coherence test compares across the quad and whether it can tell a coherent quad from an incoherent one (scheduler contract Part 6), and at `E ≥ 1` what the one footprint's copy spread alone can split (Part 9's E+1 copies); the bound is a named constant marked provisional; the human confirms it at the M5 gate.
 - `cargo test -p engine render_scale_target` — tier presets only produce the four values; Custom accepts 0.25–2.0; render target size equals display × render_scale.
 
 ## Notes
-- §4.1's eps / frame budget / hard cap numbers are placeholders by R-4 and the telemetry doc ("the NUMBERS are
+- §4.1's eps / frame budget / hard cap numbers are placeholders per the telemetry doc ("the NUMBERS are
   guesses"); the calibration campaign replaces them. The bench asserts the placeholder marking and the eps order, never the
   values.
-- N and depth are "indicative" in §4; this task records them as given, no new values — except Ultra and Extreme, whose N is 16; their E and render scale are REQ-PERF-086's calibrated values (TASK-M4-19). Until those are recorded the Ultra and Extreme rows are marked provisional in the config.
-- RQ-98 ruled: R-113 — the tier names REQ-RENDER-031 and REQ-RENDER-035 used at M4 are checked here by REQ-PERF-014.
-- R-398 (9 Oct 2026) closes RQ-258: N is a power of two at every tier and setting; the named tiers' 8 and 16 already are, and the test pins it.
-- R-422 (11 Oct 2026, closing RQ-269): Custom's `N` has a lower bound, a correctness floor, proposed here
-  and enforced in the Custom override by TASK-M6-15. An M5 task proposes it because the human confirms
-  it at the M5 gate (applied per R-369). The human's "N = 1 never refines" holds only at `E = 0`: at `E ≥ 1` an `N = 1`
-  quad holds E+1 copies, and Part 6's split test can still split it on its footprint's copy spread, so the evidence
-  covers both (flagged and recorded in R-422; physics review 5484757609, F1, on PR #197).
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".
+- N and depth are "indicative" in §4; this task records them as given, no new values — except Ultra and Extreme, whose N is 16; their E and render scale are calibrated values (TASK-M4-19). Until those are recorded the Ultra and Extreme rows are marked provisional in the config.
+- The tier names used at M4 are checked here against the tier enum.
+- N is a power of two at every tier and setting; the named tiers' 8 and 16 already are, and the test pins it.
+- Custom's `N` has a lower bound, a correctness floor, proposed here and enforced in the Custom override by
+  TASK-M6-15. An M5 task proposes it because the human confirms it at the M5 gate. "N = 1 never refines" holds only at
+  `E = 0`: at `E ≥ 1` an `N = 1` quad holds E+1 copies, and Part 6's split test can still split it on its footprint's
+  copy spread, so the evidence covers both.

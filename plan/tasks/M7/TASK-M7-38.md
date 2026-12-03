@@ -8,7 +8,7 @@
 
 ## Goal
 The stains that put `chazy_q` in the brightness slot under Replace-L's range form, so lightness carries the energy of
-the separating motion (R-442; the Chazy drill-down §10.5): `L = 0.3 + 0.6·b`, `b = q/(1 + q)`, dark bound, mid
+the separating motion (the Chazy drill-down §10.5): `L = 0.3 + 0.6·b`, `b = q/(1 + q)`, dark bound, mid
 parabolic, light hyperbolic. Seven classes × energy recovers what the flat map folds into B: a transient sample renders
 light grey and a bound one dark grey, because B has no hue. Structure × energy reads which bodies separate (hue) and
 how hard (lightness). The lightness range and the compaction are proposed for the M7 gate.
@@ -31,12 +31,10 @@ how hard (lightness). The lightness range and the compaction are proposed for th
 
 ## Acceptance tests
 - `cargo test -p render chazy_b_no_hue` — B's OKLab chroma is ≤ 0.009 (0.0080 measured), and B under Replace-L at L = 0.3, 0.6 and 0.9 gives a near-neutral grey within that bound; control: `#14BBC2`, its chroma well above the bound, fails the same check.
-- `cargo test -p render chazy_energy_recovers_transient` — the transient fixture's sample has OKLab L above L(b = ½) and the same configuration at rest below it; with `chazy_q` under REQ-PAY-104's definition, the drill-down's §5.5 overlap states do the same (a transient whose outer body is at ρ = 10, receding, with outer `K/U = 0.5`, above; a B-so-far whose outer body approaches with outer `K/U > 1`, below); control: the flat seven-class stain draws both identically.
+- `cargo test -p render chazy_energy_recovers_transient` — the transient fixture's sample has OKLab L above L(b = ½) and the same configuration at rest below it; with `chazy_q` as §5.5 defines it, the drill-down's §5.5 overlap states do the same (a transient whose outer body is at ρ = 10, receding, with outer `K/U = 0.5`, above; a B-so-far whose outer body approaches with outer `K/U > 1`, below); control: the flat seven-class stain draws both identically.
 - `cargo xtask golden chazy-energy` — a synthetic payload with a sample per populated §10.5.2 cell renders its hue at the cell's lightness band; dispersal never renders dark.
 - Review (gui): the lightness range L 0.3 to 0.9, with renders showing dark regions keep their hue at L_min and lose it near 0, confirmed by the human at the M7 gate.
-- Review (physics): the compaction `q/(1 + q)`, range-free (dd_colouring §3.6, R-411) and parabolic at ½, confirmed by the human at the M7 gate.
+- Review (physics): the compaction `q/(1 + q)`, range-free (dd_colouring §3.6) and parabolic at ½, confirmed by the human at the M7 gate.
 
 ## Notes
-- `#141418` has OKLab chroma ≈ 0.008, not 0; R-548 keeps it, near-neutral, held to chroma ≤ 0.009 (RQ-317, option
-  (a)), so REQ-COL-074 no longer waits. *Was:* "; REQ-COL-074 waits on the ruling for its bound. The other
-  four requirements do not wait."
+- `#141418` has OKLab chroma ≈ 0.008, not 0; it stays near-neutral, held to chroma ≤ 0.009.

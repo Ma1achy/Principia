@@ -22,7 +22,7 @@ The Measure tool lets the user drag a square region on the plot, draws the sampl
 
 ## Acceptance tests
 - `cargo xtask screenshot 10_measure` and `cargo test -p gui measure_csv_rows` — screenshot against 10_measure.png; the CSV has one row per sampled pair.
-- `cargo xtask gate measure-dimension` (tolerance: REQ-GUI-149, calibrated) — on a fixture region of known boundary dimension, D = 2 − α is reported with its fit error; the method, samples, ε range and classifier are shown.
+- `cargo xtask gate measure-dimension` (tolerance calibrated) — on a fixture region of known boundary dimension, D = 2 − α is reported with its fit error; the method, samples, ε range and classifier are shown.
 - `cargo test -p engine measure_hazard_actions` — each button produces its paired result; the N / 2N pair differs only in sample count.
 - Doc review of `docs/gui/principia_render_gui_spec.md` § "G10. Measure — a tool on the figure (`10_measure.png`)" — §G10 names the fixture, its known dimension and the default classifier (e.g. outcome class); the physics reviewer approves the doc change before merge.
 - Review checklist (physics reviewer) of the ε range and sample proposal — the proposal shows the log-log fit's stability over the chosen ε range and sample count on the known-dimension fixture; a reviewer checks the proposal and the human confirms the value at the M8 gate, then it is recorded in `decisions.md`.
@@ -31,7 +31,6 @@ The Measure tool lets the user drag a square region on the plot, draws the sampl
 
 ## Notes
 - What the "threshold sweep" sweeps (which threshold) is not stated in §G10.
-- Calibrations proposed here: REQ-GUI-148, REQ-GUI-149. Each value is confirmed by the human at the M8 gate; an unconfirmed one blocks the gate.
-- Definitions written here: REQ-GUI-147. Each doc change carries the porting rule's "Removed lines" note and the physics reviewer's approval.
-- Closes, for gaps the corpus leaves open: REQ-VAL-143 (R-72 definition) (classification accepted by R-132).
-- R-627 (27 Oct 2026): this task runs on the real engine, so where it depended on a task R-627 moves to the mock it depends on that task's real-engine side, which depends on it: TASK-M8-05 by TASK-M8-87 (applied per R-369). *Was:* "- **Depends on:** TASK-M8-05".
+- Calibrations proposed here: the ε range, the samples per ε and the α tolerance. Each value is confirmed by the human at the M8 gate; an unconfirmed one blocks the gate.
+- Definitions written here: the fixture, its known dimension and the default classifier. Each doc change carries the porting rule's "Removed lines" note and the physics reviewer's approval.
+- Closes, for gaps the corpus leaves open: the definition of the Measure fixture and default classifier.

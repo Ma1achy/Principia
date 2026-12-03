@@ -7,7 +7,7 @@
 - **Size:** ~380 lines
 
 > **The space the colours are averaged in is a setting of the stain**, on `OUT`: linear RGB (the default), OKLab or
-> sRGB (the owner, 24 Nov 2026: average in the colour space chosen). It is one setting per stain, because nodes may each
+> sRGB. It is one setting per stain, because nodes may each
 > blend in a space of their own. On the GPU the resolve is written into the stain's own fragment shader, a loop over the
 > copies around `shade()`, so it averages at full precision before any rounding to 8 bits, and one generated shader is
 > the whole picture. It is not a node: a node sees one sample, and nothing may read the average as data. The CPU
@@ -54,4 +54,3 @@ spread is one value per footprint shared by its copies.
 ## Notes
 - The palette used by the golden images is M1's baseline outcome palette; M7's colour work leaves these fixtures'
   structure (blend, flat blocks) unchanged.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa".

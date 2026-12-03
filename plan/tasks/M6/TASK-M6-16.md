@@ -45,8 +45,6 @@ Auto is device characterisation: the limits leg reads `adapter.limits`, `navigat
 - Proposal: the ladder (rung count, presets) and the unified/discrete budget heuristic with device-characterisation evidence; the human confirms them at the M6 gate.
 
 ## Notes
-- Values the corpus leaves approximate with no calibration requirement: thermal headroom (~60–70%), the probe's percentile and dt count, the "wildly inconsistent" test — see Gaps. The boot-fit margin is REQ-PERF-093 (calibrated at M5, TASK-M5-10).
-- RQ-100 ruled: R-113 — the memory-fit margin REQ-PERF-048's boot fit uses is REQ-PERF-093, calibrated at M5 (TASK-M5-10).
-- Closes, for gaps the corpus leaves open: REQ-PERF-088 (R-71 calibration), REQ-PERF-090 (R-71 calibration) (classification accepted by R-132).
-- R-398 (9 Oct 2026; physics review 5472051445 of PR #175): N is a power of two wherever it is chosen, Auto's solve and the device clamp included; the clamp lands on the largest power of two with N² ≤ the invocation ceiling, and every rung's preset has a power-of-two N.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".
+- Values the corpus leaves approximate with no calibration requirement: thermal headroom (~60–70%), the probe's percentile and dt count, the "wildly inconsistent" test — see Gaps. The boot-fit margin is calibrated at M5 (TASK-M5-10).
+- Closes, for gaps the corpus leaves open: the calibration of the probe's values (quad set, length, percentile, thermal headroom, inconsistency ratio) and of the quality ladder and the unified/discrete budget heuristics.
+- N is a power of two wherever it is chosen, Auto's solve and the device clamp included; the clamp lands on the largest power of two with N² ≤ the invocation ceiling, and every rung's preset has a power-of-two N.

@@ -7,7 +7,7 @@
 - **Size:** ~450 lines
 
 ## Goal
-A separate CPU arbitrary-precision integrator with convergence gating — raise the precision and tighten the tolerance until the result stops changing — exists in `crates/validation`, sharing no source with the kernel. It is the reference for the integration-floor probe and Burrau ground truth; double-double is a fast screen only (R-33; R-265: this reference itself serves as the screen) and RK45 stays the inspector's reference. Its protocol (the precision/tolerance ladder, the stop rule, when it runs, its harness interface) is defined in the validation note.
+A separate CPU arbitrary-precision integrator with convergence gating — raise the precision and tighten the tolerance until the result stops changing — exists in `crates/validation`, sharing no source with the kernel. It is the reference for the integration-floor probe and Burrau ground truth; double-double is a fast screen only (this reference itself serves as the screen) and RK45 stays the inspector's reference. Its protocol (the precision/tolerance ladder, the stop rule, when it runs, its harness interface) is defined in the validation note.
 
 ## References
 - `docs/contracts/principia_canonical_spec.md` § "7. Precision & validation model *(authoritative: `parity_contract`, `validation_ground_truth_note`, `core_design`)*"
@@ -19,7 +19,7 @@ A separate CPU arbitrary-precision integrator with convergence gating — raise 
 
 ## Deliverables
 - `crates/validation/src/reference/brutus.rs` — arbitrary-precision (e.g. an MPFR/`rug`-class dependency, dev-only) Bulirsch–Stoer-style integrator with the convergence loop; no `crates/kernel` import.
-- Doc change: `docs/notes/principia_validation_ground_truth_note.md` — the protocol (definition, REQ-VAL-131).
+- Doc change: `docs/notes/principia_validation_ground_truth_note.md` — the protocol .
 - `xtask gate reference-convergence`.
 
 ## Acceptance tests
@@ -28,4 +28,3 @@ A separate CPU arbitrary-precision integrator with convergence gating — raise 
 
 ## Notes
 - The choice of arbitrary-precision library is a build dependency, not a corpus decision; it must not be shared with the kernel.
-- Definitions written here (R-72; physics reviewer approves before merge): REQ-VAL-131.

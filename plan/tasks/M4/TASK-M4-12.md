@@ -35,6 +35,4 @@ The presentation half of checkerboard. A stale pixel shows only its own value fr
 - Definition: spread-extrapolation's value, rate source and gate written into checkerboard_contract §2 and approved by the physics reviewer.
 
 ## Notes
-- Gap: the spread-extrapolation `rate` is not defined, and REQ-VAL-058's "decided" needs a human ruling, not an implementer's choice.
-- Closes, for gaps the corpus leaves open: REQ-RENDER-078 (R-72 definition) (classification accepted by R-132).
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".
+- Gap: the spread-extrapolation `rate` is not defined, and the spread-extrapolation default needs a human decision, not an implementer's choice.

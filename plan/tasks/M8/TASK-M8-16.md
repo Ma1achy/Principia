@@ -40,9 +40,7 @@ Pane 3 shows the trajectory in real space (CoM frame) as CPU-f64 visualisation w
 - Definition: the canonicalisation conditioning number written into ic_inspector_scratchpad § Degeneracy routing and approved by the physics reviewer.
 
 ## Notes
-- The conditioning number's formula is not given by ic_inspector_scratchpad § "Degeneracy routing"; REQ-GUI-067 and TASK-M8-17's routing both need it.
-- Definitions written here: REQ-GUI-145. Each doc change carries the porting rule's "Removed lines" note and the physics reviewer's approval.
-- Closes, for gaps the corpus leaves open: REQ-ENC-032 (R-72 definition) (classification accepted by R-132).
-- R-449 (16 Oct 2026): every body and pair name this task shows comes from TASK-M2-33's conversion function, 1-based, never "body 0" or a pair id; TASK-M2-33 is reached through TASK-M8-14.
-- **R-586 (21 Oct 2026, gap sweep PR 2c):** the Inspector reaches the engine through `computeIC` and the state-in entry `computeICState`, built by TASK-M8-83, on which this task now depends; the test is renamed to match. *Was (goal):* "Editing the IC re-integrates live through computeIC only." *Was:* "`cargo test -p gui edit_calls_compute_ic_once` — a body drag triggers one computeIC call and the trajectory panes update; no other engine entry point is called."; the Tests line named `edit_calls_compute_ic_once`.
-- **Fix round 3 of PR #287 (code review 5638122561, C4, applied per R-369):** the Tests line R-586's port replaced, quoted. *Was:* "Tests: `t_cursor_shared`, `edit_calls_compute_ic_once`, `conditioning_blowup`, `readout_invariance` (proptest); screenshot cases `05_inspectors/pane3`, `05_inspectors/readouts`, `05_inspectors/measurements`, `05_inspectors/scalar_readout`."
+- The conditioning number's formula is not given by ic_inspector_scratchpad § "Degeneracy routing"; the Inspector's degeneracy flag and TASK-M8-17's routing both need it.
+- Definitions written here: the frame each readout is shown in, and the canonicalisation conditioning number. Each doc change carries the porting rule's "Removed lines" note and the physics reviewer's approval.
+- Every body and pair name this task shows comes from TASK-M2-33's conversion function, 1-based, never "body 0" or a pair id; TASK-M2-33 is reached through TASK-M8-14.
+- The Inspector reaches the engine through `computeIC` and the state-in entry `computeICState`, built by TASK-M8-83, on which this task depends.

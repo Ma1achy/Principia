@@ -24,14 +24,13 @@ The tree coarsens under a live playhead: a parent whose four children are leaves
 - Golden suite `fixtures/golden/merge_pulse/` (the moving pulse, `fixtures/moving_pulse.toml`) run by `cargo xtask golden merge-pulse`.
 
 ## Acceptance tests
-- `cargo xtask golden merge-pulse` — the moving pulse (`fixtures/moving_pulse.toml`, a synthetic field, not a chart slice; R-166): resident count rises and falls (≈37 → 85 → 37 → 69), merged children hold no latch, and the final tree contains the static tree at the horizon, equal to it on a fixture whose footprint spreads are monotone in time; no latch is dropped while its quad is resident.
+- `cargo xtask golden merge-pulse` — the moving pulse (`fixtures/moving_pulse.toml`, a synthetic field, not a chart slice): resident count rises and falls (≈37 → 85 → 37 → 69), merged children hold no latch, and the final tree contains the static tree at the horizon, equal to it on a fixture whose footprint spreads are monotone in time; no latch is dropped while its quad is resident.
 - `cargo test -p engine resident_vs_computed` — after merges, resident < quads_computed and both are reported.
 - `cargo test -p engine merge_memory_expiry` — expired memory is distinguishable from absent memory (not an assert_ne!); expiry does not revert to first-time flooring (421 vs 645 quads regression).
-- `cargo test -p engine capped_leaf_redecidable` — the moving pulse (`fixtures/moving_pulse.toml`; R-166): the tree coarsens to the static 69 quads rather than 149.
+- `cargo test -p engine capped_leaf_redecidable` — the moving pulse (`fixtures/moving_pulse.toml`): the tree coarsens to the static 69 quads rather than 149.
 - `cargo test -p engine latch_dropped_on_evict_merge` — a latched footprint keeps its quad split while resident; evict or merge the quad: its latches are gone and no latch memory remains; revisiting the region re-discovers the split from fresh state.
 - `cargo xtask gate latch-cost` — per named slice (dd_refinement_policy §5's near-field, deep interior, config_stability, tilt_plambda), resident quads with and without the latch over a live playhead to the horizon, the difference and its share of the resident count; proposal with that evidence, confirmed by the human at the M6 gate and recorded in `decisions.md`.
 
 ## Notes
-- RQ-73 ruled: R-143 — the "bitwise the static tree" claim is withdrawn: the live tree contains the static tree at the horizon, equal when footprint spreads are monotone in time; a merge doesn't drop a latch while the quad is resident. RQ-72 ruled: R-142 — the latch is evaluated on the GPU and only its verdict returns.
+- The live tree is not bitwise the static tree: it contains the static tree at the horizon, equal when footprint spreads are monotone in time; a merge doesn't drop a latch while the quad is resident. The latch is evaluated on the GPU and only its verdict returns.
 - PIT-9: expired memory vs absent memory must be told apart by state, not by an `assert_ne!`.
-- RQ-128 ruled: R-158 — the readings taken while applying R-141 to R-156 are accepted.

@@ -19,10 +19,10 @@ On the real engine: the Decoder window's Apply sends the staged `Links` as one r
 - Tests `chartbuilder_links_readonly`, `chartbuilder_warp_preview`, `decoder_real_engine`.
 
 ## Acceptance tests
-- `cargo test -p gui chartbuilder_links_readonly` — REQ-GUI-253's verify.
-- `cargo test -p gui chartbuilder_warp_preview` — REQ-GUI-261's verify.
-- `cargo test -p gui decoder_real_engine` — REQ-GUI-264's verify.
+- `cargo test -p gui chartbuilder_links_readonly` — the Chart builder shows the active links read-only beside its Domain preview, with a link that opens the Decoder window, and offers no control that edits them.
+- `cargo test -p gui chartbuilder_warp_preview` — each warped axis has the same preview widget (chart coordinate t ∈ [0, 1] against the quantity, with its density and, off its default, the default's ghost); an energy-type axis's curve is drawn at the slice centre's U, I and masses and labelled "at the centre".
+- `cargo test -p gui decoder_real_engine` — on the real engine, the Decoder window's Apply sends the staged `Links` as one `SetField` that re-integrates every pixel as one undo entry, and its previews read the live view's range and centre.
 
 ## Notes
 - Physics reviews the energy axes' warp preview against the per-pixel warp; this task does not merge on the code reviewer's word alone.
-- R-627 (27 Oct 2026): this task runs on the real engine, so where it depended on a task R-627 moves to the mock it depends on that task's real-engine side, which depends on it: TASK-M8-06 by TASK-M8-89 (applied per R-369). *Was:* "- **Depends on:** TASK-M6-50, TASK-M8-18, TASK-M8-06, TASK-M8-03, TASK-M4-21".
+- This task runs on the real engine, so where it depended on a task that moves to the mock it depends on that task's real-engine side: TASK-M8-06 by TASK-M8-89.

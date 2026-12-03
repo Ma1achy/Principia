@@ -23,5 +23,4 @@ No compute source is ever compiled at runtime. Every variant in a bounded, expli
 - Physics reviewer on the doc change — lowering Part 4 lists the set and the rule that bounds it; it is not the full cross-product and covers every shipped chart, occupant, tier and link.
 
 ## Notes
-- REQ-PERF-077 is a definition: the doc change is part of this PR and needs the physics reviewer's approval before merge.
-- REQ-PERF-077 is a definition requirement: the doc change merges only with the physics reviewer's approval.
+- The monomorphisation set is a definition: the doc change is part of this PR and needs the physics reviewer's approval before merge.

@@ -25,4 +25,4 @@ The CPU-f64 instantiation of the shared kernel ships as the Precision ring in `c
 - `cargo test -p engine inspector_shared_kernel` — the Inspector integrates a clicked IC via the shared kernel instantiated at f64 on CPU; the IC Inspector and trajectory viewer are one Inspector type.
 
 ## Notes
-- RQ-98 ruled: R-113 — "hosted in the one Inspector window" is dropped from REQ-GUI-008; REQ-GUI-112 carries it at M8 (TASK-M8-14). This settles the gap.
+- Being hosted in the one Inspector window is not required in M3; it lands at M8 (TASK-M8-14).

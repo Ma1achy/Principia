@@ -19,15 +19,13 @@ The calibration record carries every field telemetry § "Collect everything rele
 ## Deliverables
 - `crates/engine/src/telemetry/{record,binding,thermal}.rs` — record fields, per-run binding resource, throttling inference.
 - `crates/gui/src/telemetry_toggle.rs` — the passive-mode switch in the Profiler (off by default) and its footer indicator.
-- Tests: `campaign_fields`, `binding_resource`; bench `throttle-inference`; screenshot case `01_main/passive_telemetry` (presence only, R-129).
+- Tests: `campaign_fields`, `binding_resource`; bench `throttle-inference`; screenshot case `01_main/passive_telemetry` (presence only).
 
 ## Acceptance tests
 - `cargo test -p engine campaign_fields` — a campaign file contains every listed field.
 - `cargo test -p engine binding_resource` — the report names one binding resource per run.
 - `cargo xtask bench throttle-inference` — a long constant-scene run flags a throttling inference when fps declines monotonically.
-- `cargo xtask screenshot 01_main` (presence, R-129; indicator on; off by default) — the Profiler switch exists; the footer indicator is visible while passive logging is on; logging is off by default.
+- `cargo xtask screenshot 01_main` (presence; indicator on; off by default) — the Profiler switch exists; the footer indicator is visible while passive logging is on; logging is off by default.
 
 ## Notes
-- RQ-105 ruled: R-129 — passive logging is a Profiler switch with its indicator in the footer; with no artboard both are checked by presence, not layout.
-- R-627 (27 Oct 2026): this task runs on the real engine, so where it depended on a task R-627 moves to the mock it depends on that task's real-engine side, which depends on it: TASK-M8-05 by TASK-M8-87 (applied per R-369). *Was:* "- **Depends on:** TASK-M8-05, TASK-M5-24".
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui, perf".
+- Passive logging is a Profiler switch with its indicator in the footer; with no artboard both are checked by presence, not layout.

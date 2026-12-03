@@ -49,7 +49,5 @@ deliberately. The full process footprint is measured, not inferred.
 - "An OOM path that has never executed is an OOM path that does not work": the low-cap test must drive the system
   through pressured and reclaiming, and the blank-frame assertion must be able to fire (pitfalls §3, §9).
 - The cap fraction and the pressured/reclaiming thresholds are not given by the corpus (see Gaps).
-- RQ-88 ruled: R-120 — pressure eviction takes the lowest cost-weighted resistance first (TASK-M5-09).
-- RQ-100 ruled: R-113 — the memory-fit margin is REQ-PERF-093, calibrated in TASK-M5-10 (a dependency of this task).
-- Closes, for gaps the corpus leaves open: REQ-PERF-087 (R-71 calibration) (classification accepted by R-132).
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".
+- Pressure eviction takes the lowest cost-weighted resistance first (TASK-M5-09).
+- The memory-fit margin is calibrated in TASK-M5-10 (a dependency of this task).

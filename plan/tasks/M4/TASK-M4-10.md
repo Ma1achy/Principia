@@ -33,5 +33,4 @@ Time is a live clock. A global playhead advances by a fixed `dt` per sim-step; s
 - Physics reviewer on the doc change — the temporal note says which fps the formula reads, and the steps-per-frame unit test uses it.
 
 ## Notes
-- REQ-SCHED-084 is a definition: the doc change is part of this PR and needs the physics reviewer's approval before merge.
-- REQ-SCHED-084 is a definition requirement: measured vs nominal fps is written into the doc, not chosen in code.
+- Which fps the formula reads is a definition: the doc change is part of this PR and needs the physics reviewer's approval before merge; measured vs nominal fps is written into the doc, not chosen in code.

@@ -18,16 +18,16 @@ PNG export with provenance: pixel embedding off by default for figure export (pi
 ## Deliverables
 - `crates/render/src/embed/png.rs` — figure vs share export defaults, the tEXt chunk.
 - `fixtures/golden/embed-roundtrip/` and the `embed-roundtrip` golden suite; `fixtures/gates/embed-capacity/` and the `embed-capacity` gate.
-- The R-71 proposal: the resolution list with §7's capacity measurements.
+- The resolution proposal: the list with §7's capacity measurements.
 
 ## Acceptance tests
 - `cargo test -p render export_png_defaults` — figure export pixels equal renderer output bit-for-bit; share export has the LSB payload and a tEXt chunk.
 - `cargo test -p render embed_transforms` — embed, apply each transform (crop, rotation, flip, PNG re-encode, alpha strip), recover the config; max |Δ| per channel ≤ 1; the figure-export default has embedding off.
 - `cargo xtask gate embed-capacity` — capacity at 128² ≥ 1 tile of config + full shader.
 - Review (code, qa): the proposal cites §7's capacity measurements (64² to 1024²) and shows every listed resolution holds at least one intact record of the current payload; confirmed by the human at the M7 gate.
-- `cargo xtask golden embed-roundtrip` — embed → PNG round trip → extract yields a bitwise-equal config at every resolution of REQ-TOOL-113 (calibrated), the verify naming 64², 128², 256², 512², 1024².
+- `cargo xtask golden embed-roundtrip` — embed → PNG round trip → extract yields a bitwise-equal config at every supported resolution: 64², 128², 256², 512², 1024².
 
 ## Notes
-- Calibration: REQ-TOOL-113.
+- Calibration: the supported-resolution list is proposed with its evidence, checked by a reviewer and confirmed by the human at the M7 gate.
 - The Export & share window itself is M8; this task provides the export functions and their defaults.
-- R-483 C10 (20 Oct 2026): REQ-VAL-098's golden round trip runs with a non-default link and a saved tilted chart, its control the low bits zeroed reading no embedded state.
+- The golden round trip runs with a non-default link and a saved tilted chart, its control the low bits zeroed reading no embedded state.

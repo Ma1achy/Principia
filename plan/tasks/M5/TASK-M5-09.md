@@ -34,5 +34,4 @@ survive.
 - `cargo test -p engine evict_keeps_ancestors` — under eviction, every visible region keeps an ancestor; the pinned chain survives; of two unpinned quads the one with lower cost-weighted resistance goes first, whatever their depths.
 
 ## Notes
-- Definitions this task writes: REQ-SCHED-079.
-- RQ-88 ruled: R-120 — eviction takes the lowest cost-weighted resistance first (scheduler Part 6, caching Part 7); the pinned classes are unchanged; telemetry's "deepest first" passages were conformed in step 7. The cost formula this task writes follows that order.
+- Eviction takes the lowest cost-weighted resistance first (scheduler Part 6, caching Part 7); the pinned classes are unchanged. The cost formula this task writes follows that order.

@@ -24,13 +24,13 @@ Importing any export is the identity on `SimConfig` and `RenderState` (T1, over 
 - Tests `round_trip_identity`, `no_empty_structs`, `every_destination_links`, `export_tier_report`.
 
 ## Acceptance tests
-- `cargo test -p engine every_destination_links` — REQ-TOOL-176's verify (C9).
-- `cargo test -p engine round_trip_identity` — REQ-TOOL-177's verify (T1).
-- `cargo test -p engine no_empty_structs` — REQ-TOOL-178's verify (T2).
-- `cargo test -p gui export_tier_report` — REQ-GUI-263's verify.
+- `cargo test -p engine every_destination_links` — every destination (snapshot JSON, a share link, the profiler header, the embedded record, the tEXt chunk and an animation spec) carries a non-default link and parameter that read back equal to the set value, and at the defaults every link field is still present; each also carries, beside the build hash and the schema version, the four entry hashes of its links, with a control (a destination missing one fails) (C9).
+- `cargo test -p engine round_trip_identity` — importing any export (snapshot JSON, share links, the pxpack record written whole, the profiler header's config, the animation spec, the PNG tEXt chunk) is the identity on `SimConfig` and `RenderState`, the imported canonical text equal byte for byte; only the image's low-bit embedding may lose tiers (T1).
+- `cargo test -p engine no_empty_structs` — every struct of `SimConfig` and `RenderState`, recursively, serialises at least one field in T1's non-default state, never `{}`; a map or a list may be empty (T2).
+- `cargo test -p gui export_tier_report` — the Export & share window reports, before the share, which tiers fit the image's embedding at the chosen size (or "not embedded"); Import picture reports the tiers recovered and the fourth outcome "state present, cannot recreate" and "links unrecorded"; a recreated view that is a fallback is badged in the figure's header strip, never over the plot, naming what was not embedded or assumed.
 
 ## Notes
-- T2 fires on today's `Links {}`, `Chart {}`, `Slice {}`, `Integrator {}`, `Collision {}`, `Quality {}` and `Palette {}`; this task depends on the tasks that fill them, so main never goes red. The PR records that T2 fired on all seven before they were filled, as the human asked.
+- T2 fires on today's `Links {}`, `Chart {}`, `Slice {}`, `Integrator {}`, `Collision {}`, `Quality {}` and `Palette {}`; this task depends on the tasks that fill them, so main never goes red. The PR records that T2 fired on all seven before they were filled.
 - Physics reviews that tier 1 round-trips everything that decides integration; this task does not merge on the code reviewer's word alone.
 - `ViewUI` is not exported; `f3_fill` rides beside the two structs outside the identity.
-- **R-521 (code review F1 of PR #265, applied per R-369):** REQ-TOOL-176's `every_destination_links` also checks the four entry hashes in each of the six destinations, with a control (a destination missing one fails).
+- `every_destination_links` also checks the four entry hashes in each of the six destinations, with a control (a destination missing one fails).

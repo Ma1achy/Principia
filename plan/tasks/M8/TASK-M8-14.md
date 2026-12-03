@@ -38,6 +38,6 @@ The one Inspector window exists and absorbs the standalone IC Inspector, hosting
 
 ## Notes
 - The Jacobi frame, angles, CoM marks and auto-fit are built in TASK-M8-15 as the body canvas shared by panes 1 and 2 and asserted there on both panes; this task's pane 1 draws the bodies, arrows and ghosts.
-- RQ-98 ruled: R-113 — "hosted in the one Inspector window" left REQ-GUI-008 (M3) and is carried by REQ-GUI-112 here.
-- R-390: TASK-M6-28 builds the Inspector window's frame on the mock engine; this task depends on it and fills pane 1 from the real engine, keeping every requirement it closes.
-- R-449 (16 Oct 2026): every body and pair name this task shows comes from TASK-M2-33's conversion function, 1-based, never "body 0" or a pair id; TASK-M2-33 is reached through TASK-M8-11.
+- The panels are hosted in the one Inspector window; that requirement is carried here.
+- TASK-M6-28 builds the Inspector window's frame on the mock engine; this task depends on it and fills pane 1 from the real engine, keeping every requirement it closes.
+- Every body and pair name this task shows comes from TASK-M2-33's conversion function, 1-based, never "body 0" or a pair id; TASK-M2-33 is reached through TASK-M8-11.

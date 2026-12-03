@@ -37,6 +37,5 @@ The controller's cascade: `motion_rung = resting_rung − offset` with the offse
 - Proposal: the arbiter's tunables with their recorded measurements; the human confirms them at the M6 gate.
 
 ## Notes
-- REQ-PERF-066 is "set by recorded measurement" but not `kind: calibration`; the recorded values still go to the human at the M6 gate.
-- Closes, for gaps the corpus leaves open: REQ-PERF-089 (R-71 calibration) (classification accepted by R-132).
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".
+- The tunables are set by recorded measurement; the recorded values go to the human at the M6 gate.
+- Closes, for a gap the corpus leaves open: the calibration of the arbiter's tunables.

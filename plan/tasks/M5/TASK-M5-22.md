@@ -36,4 +36,3 @@ playhead each frame through a `SetField` marked "no history"; transport is `View
 ## Notes
 - The undo stack itself is M8 (gui_state_contract); this task asserts that a playback `SetField` carries the
   "no history" mark and adds no entry to the engine-side edit log.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".

@@ -30,4 +30,4 @@ The third resolve-stage reduction exists: over a footprint's E+1 per-copy words,
 - `cargo xtask gate s-word-survey --reference` — record where S_word fires relative to outcome impurity and position spread on a reference survey.
 
 ## Notes
-- Definition written: REQ-REF-042. Calibration proposed: REQ-PAY-084.
+- Definition written: the `S_word` metric. Calibration proposed: the additivity criterion.

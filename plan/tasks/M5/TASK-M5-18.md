@@ -45,7 +45,7 @@ as the colour resolve.
 - Review checklist (code) — no spread field in SimState; the resolve pass computes spread from the E+1 grouped samples and writes it into QuadReduction.
 - Review checklist (code) — SimState has no spread field; the data-side spread path reads classified outcomes, not colours; QuadReduction carries ensemble_spread.
 - `cargo test -p kernel resolve_same_indices` — resolve and spread reductions iterate the same sample indices; QuadReduction holds spread_event f16 and no agreement field.
-- `cargo test -p kernel ensemble_entropy_sigma` — dd test 11: deep basin-interior pixel gives H = 0 and tiny σ²; boundary-straddling pixel gives H > 0 (REQ-INT-072; the copy offsets are REQ-INT-083, TASK-M4-06).
+- `cargo test -p kernel ensemble_entropy_sigma` — dd test 11: deep basin-interior pixel gives H = 0 and tiny σ²; boundary-straddling pixel gives H > 0 (the copy offsets are TASK-M4-06's).
 - Review checklist (qa) — the ensemble rows of render contract Part 6's field-view table are ticked against the generated catalogue on a real E ≥ 1 resolve.
 - `cargo xtask gate gauge-invariance` — a small grid run at alpha = 0.25, 1 and 4 with t rescaled by alpha^{3/2}: `spread_shape` agrees across the three to ~10 decimals.
 - `cargo xtask gate energy-control` — the `near-field` slice (`fixtures/slices.toml`) run to t = 13: `error_ratio` reads 1.0000.
@@ -55,9 +55,9 @@ as the colour resolve.
 ## Notes
 - How `error_ratio` enters `ensemble_spread` is open in §3.7 ("how error_ratio enters is OPEN"); this task stores it
   as a flag only and does not join it to the max (see Gaps).
-- REQ-REF-010 is a pitfalls §9 regression: `f64::max` returning the event value when the shape spread is NaN is a check
-  whose output cannot show the failure.
-- RQ-98 ruled: R-113 — REQ-INT-072 keeps H and σ²_T at resolve here; the copy offsets moved to M4 (REQ-INT-083, TASK-M4-06).
-- RQ-94 ruled: R-113 — REQ-TOOL-011's tier-gated ensemble views are REQ-TOOL-133, closed here on a real resolve.
-- R-257 (closes RQ-157) ported kernel-build §5's gates with their values into dd_validation_orbits §2; this task closes the two that read the ensemble spread and `error_ratio`, which are first computed here: REQ-VAL-172, REQ-VAL-173.
-- *30 Oct 2026 (R-649's clarification 2):* GPU-vs-CPU agreement within a stated f32 tolerance is an internal check, continuous and blocking, measured, not assumed. REQ-VAL-172's "~10 decimals" names no f32 tolerance (the f32 runs may agree bit for bit, or not to ten decimals; *was:* "is finer than f32 resolves") and REQ-VAL-173's "1.0000" names no precision path, so each gets an f32 calibration, REQ-VAL-338 and REQ-VAL-339, closed here (R-71; human confirmation at the M5 gate, then recorded in decisions.md).
+- `f64::max` returning the event value when the shape spread is NaN is a check
+  whose output cannot show the failure (pitfalls §9).
+- H and σ²_T are computed at resolve here; the copy offsets are TASK-M4-06's.
+- The tier-gated ensemble views are closed here on a real resolve.
+- This task closes the two dd_validation_orbits §2 gates that read the ensemble spread and `error_ratio`, which are first computed here (gauge invariance, energy control).
+- GPU-vs-CPU agreement within a stated f32 tolerance is an internal check, continuous and blocking, measured, not assumed. The gauge-invariance gate's "~10 decimals" names no f32 tolerance (the f32 runs may agree bit for bit, or not to ten decimals) and the energy-control gate's "1.0000" names no precision path, so each gets an f32 calibration, closed here (human confirmation at the M5 gate, then recorded in decisions.md).

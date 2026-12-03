@@ -36,8 +36,7 @@ E + 1 = 8 where the mean reconstruction error crosses ~2 8-bit levels. Above the
 - Review checklist (physics) — the doc states the ceiling's units (sim time per frame, dt, or other) so the §8 measurement records a value in them; the doc change is in this PR and the physics reviewer approves it before merge.
 
 ## Notes
-- Definitions this task writes: REQ-RENDER-076.
 - The corpus gives the ceiling's existence and proxy (~0.05), not its value on the real system: the gate measures
   it.
-- RQ-99 ruled: R-113 — REQ-VAL-081 is split: the ceiling is measured here on the M5 render; the re-confirmation on the real VMF/OKLab mapping is REQ-VAL-145 (M7, TASK-M7-06).
-- RQ-104 ruled: R-128 — the task captures both the hard gate and the ramp at the ceiling; the human chooses at the M5 gate.
+- The ceiling is measured here on the M5 render; the re-confirmation on the real VMF/OKLab mapping is M7's (TASK-M7-06).
+- The task captures both the hard gate and the ramp at the ceiling; the human chooses at the M5 gate.

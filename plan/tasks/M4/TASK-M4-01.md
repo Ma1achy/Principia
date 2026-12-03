@@ -45,7 +45,7 @@ The whole M3 physics kernel — decode, canonicalise, the wrapper with its detec
 - `cargo test -p kernel single_source` plus the code reviewer's inspection of the source tree — both the GPU shader module and the CPU reference build from the kernel crate; no hand-written WGSL compute source; exactly one implementation of step / wrapper / detectors, instantiated at f32 and f64 (parity Tier L part 1: verified by inspection, never by agreement of results).
 
 ## Notes
-- REQ-SYS-025's check is by inspection, never by agreement of results (parity contract Tier L, part 1); the reviewer records the inspection in the PR.
+- The single-source check is by inspection, never by agreement of results (parity contract Tier L, part 1); the reviewer records the inspection in the PR.
 - The lint is the installed check for the review-checklist requirements it covers; it stays in CI for every later task.
-- RQ-97 ruled: R-113 — the GPU legs dropped from the M3 verifies are covered by M4's REQ-VAL-059, REQ-VAL-061 and REQ-VAL-072 on this build; the WGSL → browser-compiler leg is REQ-VAL-144 (M8).
-- Depends on TASK-M3-68, not TASK-M3-07 (applied per R-369, 10 Nov 2026: TASK-M3-07 was split, and Aarseth–Zare is TASK-M3-68): it compiles every M3 occupant, Aarseth–Zare among them. *Was:* "TASK-M3-07" in Depends on.
+- The GPU legs dropped from the M3 verifies are covered by M4's native-GPU parity tests on this build; the WGSL → browser-compiler leg is M8's.
+- Depends on TASK-M3-68, not TASK-M3-07 (TASK-M3-07 was split, and Aarseth–Zare is TASK-M3-68): it compiles every M3 occupant, Aarseth–Zare among them.

@@ -7,7 +7,7 @@
 - **Size:** ~300 lines
 
 ## Goal
-The display stage (the Print graph in style's place, R-485; display scale, gamut clamp, CVD) is a set of settings outside every occupant and preset, never seen by the codegen, edited in the Display window, and colour-vision simulation applies uniformly to everything displayed: the main render, the sphere preview, the equirect unwrap and the node thumbnails.
+The display stage (the Print graph; display scale, gamut clamp, CVD) is a set of settings outside every occupant and preset, never seen by the codegen, edited in the Display window, and colour-vision simulation applies uniformly to everything displayed: the main render, the sphere preview, the equirect unwrap and the node thumbnails.
 
 ## References
 - `docs/design/principia_colour_composition.md` § "4.3 Display stage (terminal, outside the pipeline)"
@@ -28,6 +28,4 @@ The display stage (the Print graph in style's place, R-485; display scale, gamut
 
 ## Notes
 - Which state struct holds the display settings (RenderState or ViewUI) is not stated by the requirement; gui_state_contract §2 governs.
-- R-390: TASK-M6-28 builds the Display window's frame on the mock engine; this task depends on it and fills the window with the real display settings, keeping REQ-COL-026.
-- **R-485 (PR #281, code review 5608337157 F2):** REQ-COL-026 is restated with the Print graph in style's place. *Was:* the Goal's "The display stage (style, display scale, gamut clamp, CVD)" and the Deliverable's "style placeholder until TASK-M7-26".
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui".
+- TASK-M6-28 builds the Display window's frame on the mock engine; this task depends on it and fills the window with the real display settings.

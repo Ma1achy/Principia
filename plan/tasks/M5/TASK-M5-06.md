@@ -40,12 +40,11 @@ E) and the ledger content hash; lookup requires identity and signature match. v1
 - `cargo test -p engine signature_occupant` — change only the occupant (or the regularisation) -> compatibility hash changes -> payload re-integrated.
 - `cargo test -p engine stale_schema` — flip one bit offset → hash and signature change; the cache test serves zero stale-schema payloads.
 - Review checklist (code) — no IC-keyed lookup in v1.
-- `cargo test -p engine sim_key_link_params` — REQ-SCHED-100's verify (C13).
+- `cargo test -p engine sim_key_link_params` — two views differing only in a link parameter (e.g. `μ_max`) never share a cache entry.
 
 ## Notes
 - Each per-component test must be shown to fail when that component is dropped from the hash (pitfalls §9).
-- REQ-GEN-017's "the cache test serves zero stale-schema payloads" is asserted again end to end once the cache exists
+- "The cache test serves zero stale-schema payloads" is asserted again end to end once the cache exists
   (TASK-M5-08 reuses this test's fixture).
-- RQ-93 ruled: R-113 — REQ-GEN-008 (M0) verifies only the schema version; the compatibility signature carrying it is REQ-GEN-017, closed here.
-- R-483 X8 (20 Oct 2026): the sim key and the compatibility signature hold each block's link id and parameter values; REQ-SCHED-048's statement gains them.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa".
+- The M0 check verifies only the schema version; the compatibility signature carrying it is closed here.
+- The sim key and the compatibility signature hold each block's link id and parameter values.

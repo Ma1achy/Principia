@@ -8,7 +8,7 @@
 
 ## Goal
 The engine has a per-slice quadtree whose addresses `QuadID (level, i, j)` are taken in the slice plane's own
-frame, relative to the plane anchor (z₀ at the last re-integrating event, R-97), against the post-flip Y-up frame. The
+frame, relative to the plane anchor (z₀ at the last re-integrating event), against the post-flip Y-up frame. The
 CPU computes each quad's f64 centre and half-width from the address; the level-0 cell size of the slice plane's frame is
 defined in deep_zoom §1. An in-plane pan or zoom changes which addresses are requested and leaves every
 resident address unchanged. No manifold-level hierarchy exists.
@@ -38,10 +38,8 @@ resident address unchanged. No manifold-level hierarchy exists.
 - `cargo test -p engine quad_local_orientation` — an asymmetric IC fixture decodes to the same IC at a given UV on CPU and GPU; exported image orientation matches the reference.
 
 ## Notes
-- Definitions this task writes: REQ-SCHED-086.
-- REQ-SCHED-040's third assertion (linearised decode within a quad is not mirrored relative to the full decode)
+- The third assertion (linearised decode within a quad is not mirrored relative to the full decode)
   needs `x₀ + J_D·δ`; the linearised decoder's x₀/J_D computation lands in TASK-M5-04 and the switchover in M6. This task asserts it with a fixture
   `x₀`/`J_D` computed on the CPU by finite differences of the full decoder (see Gaps in the milestone report).
-- RQ-99 ruled: R-113, option (a) — REQ-DEC-036 moves to M5, closed by TASK-M5-04 (which depends on this task); this task's third assertion keeps its fixture `x₀`/`J_D`.
-- *12 Nov 2026 (the chart audit's F7):* where `x₀ + J_D·δ` is formed is RQ-797's question (where the one-cell patch is expanded); the f64 quantities above stand.
-- *13 Nov 2026:* the CPU expands the one-cell patch, each sample's `x₀ + J_D·δ` formed in f64 and narrowed once into its record; the GPU reads only records, and no `x₀` or `J_D` is uploaded for the integrator.
+- The linearised decode is closed by TASK-M5-04 (which depends on this task); this task's third assertion keeps its fixture `x₀`/`J_D`.
+- The CPU expands the one-cell patch, each sample's `x₀ + J_D·δ` formed in f64 and narrowed once into its record; the GPU reads only records, and no `x₀` or `J_D` is uploaded for the integrator.

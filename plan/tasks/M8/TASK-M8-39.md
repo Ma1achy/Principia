@@ -30,4 +30,3 @@ A fixed scripted suite (fixed slices, zoom ladder, pan path, playhead march, no 
 
 ## Notes
 - REQ-PERF-070 and REQ-PERF-073 need real devices; the recorded runs are attached to the PR. The campaign and the phone run use the browser build (TASK-M8-37, TASK-M8-38).
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".

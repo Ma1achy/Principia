@@ -15,7 +15,7 @@ statistic; no reduction filters samples. The impurity-mask cross-check view comp
 the quad's `dominant_outcome`, and its spatial mean equals `outcome_impurity`. Dispatch asserts the histogram's bound,
 `N² × (E+1) ≤ 2³² − 1`. `escape_time_min` and `escape_time_max` start from their reductions' identities, +∞ and −∞,
 with no no-escape branch, so a quad none of whose copies escaped stores exactly those bits.
-It also defines render_contract Part 6's quad fields sim-failed flag, which R-424 moved here from the M1 checklist,
+It also defines render_contract Part 6's quad fields sim-failed flag,
 fills it with the validity members, and adds it to the field-view catalogue.
 
 ## References
@@ -52,7 +52,7 @@ fills it with the validity members, and adds it to the field-view catalogue.
 - `cargo xtask gate undetermined-starved` — starved near-field fixture (64/64 budget, 512/512 non-finite) → Undetermined, although its spread_median reads 4.58e-4.
 - `cargo test -p kernel reduce_all_failed_undetermined` — a quad of all-failed samples reports Undetermined, not a small spread; a grep finds no filtering in reductions.
 - Review checklist (qa) — a quad of all-failed samples reports Undetermined, not a small spread; a grep finds no filtering in reductions.
-- `cargo test -p kernel reduce_escape_no_escape_bits` — a quad with no escaped copy stores `0x7c00` in `escape_time_min` and `0xfc00` in `escape_time_max`, compared by bits, and reads `_min > _max`; one escaped copy gives `_min == _max ==` its time; control: a no-escape branch storing +∞ in `_max` (RQ-268's option (d)) fails.
+- `cargo test -p kernel reduce_escape_no_escape_bits` — a quad with no escaped copy stores `0x7c00` in `escape_time_min` and `0xfc00` in `escape_time_max`, compared by bits, and reads `_min > _max`; one escaped copy gives `_min == _max ==` its time; control: a no-escape branch storing +∞ in `_max` fails.
 - `cargo test -p engine resolve_histogram_bound` — a configuration with N² × (E+1) = 2³² − 1 passes the assertion at dispatch, one with 2³² fails it, naming the bound; every tier row of memory_tiers §4 passes; control: an assertion against u8's 255 fails on Medium (16² × 2 = 512).
 - Review checklist (physics) — dd_generation_root §3.7 (and §3.7a if a `RenderQuad` member is added) defines what sim-failed holds per quad, from the samples whose `state` is `sim_failed` (§3.1's code 4; `valid_sample_count` counts decode failures only), and the member that carries it or the members it derives from; the ledger, the generated structs and the reduction follow it; the doc change is in this PR and the physics reviewer approves it before merge.
 - Review checklist (qa) — render_contract Part 6's quad fields row's sim-failed cell is ticked against the generated catalogue on a synthetic payload, a quad with sim_failed samples and one without drawing differently.
@@ -60,22 +60,18 @@ fills it with the validity members, and adds it to the field-view catalogue.
 
 ## Notes
 - The "no filtering in reductions" grep is a CI lint in this PR, not a one-off search.
-- **The histogram's bound (R-410, RQ-266's option (a)).** `class_histogram`'s bins are u32 (TASK-M5-01 writes it into
-  §3.7), so dispatch asserts `N² × (E+1) ≤ 2³² − 1`, as REQ-SCHED-010 asserts its own bound: a hard assertion, never a
-  clamp or a refusal in the settings UI, since no setting that can allocate reaches it and no setting is capped. Placed
-  here, the task whose dispatch fills the histogram, applied per R-369 in R-410's port.
+- **The histogram's bound.** `class_histogram`'s bins are u32 (TASK-M5-01 writes it into
+  §3.7), so dispatch asserts `N² × (E+1) ≤ 2³² − 1`, as it asserts `horizon_steps × N_max ≤ 2³²−1`: a hard assertion, never a
+  clamp or a refusal in the settings UI, since no setting that can allocate reaches it and no setting is capped. It lives
+  here, the task whose dispatch fills the histogram.
 - Fractions over N² footprints take at most N²+1 values: tests must not assert a resolution the quantity cannot have
   (pitfalls §3).
-- Definitions this task writes: REQ-PAY-096.
-- **R-424 (13 Oct 2026) rules RQ-275** (TASK-M1-19's pre-flight): render_contract Part 6's quad fields row read five
-  payload/status flags from `ctx.quad` that no contract defined. "sim-failed moves to the QuadReduction task": this
-  task, which builds `QuadReduction`'s validity reductions (applied per R-369; TASK-M5-01, which builds the struct and
-  was in review as PR #191, keeps its scope). No quad-level sim_failed flag or count exists yet, so this task defines
+- render_contract Part 6's quad fields row reads five payload/status flags from `ctx.quad` that no contract defined.
+  Sim-failed is this task's, which builds `QuadReduction`'s validity reductions (TASK-M5-01, which builds the struct,
+  keeps its scope). No quad-level sim_failed flag or count exists yet, so this task defines
   one; a member it adds to `QuadReduction` goes into TASK-M5-01's ledger rows here.
-- **R-436, rounds 5 and 6 of its PR (gui review 5533020211 G3, applied per R-369):** the generator's numeric views test
-  a declared sentinel or unset value first, then the non-finite guard, then the ramp (render_gui_spec §10.1). A `±∞`
-  sentinel such as R-418's identities can't use the literal-sentinel line `if (raw == <literal>)`, which would need an
+- The generator's numeric views test a declared sentinel or unset value first, then the non-finite guard, then the ramp (render_gui_spec §10.1). A `±∞`
+  sentinel such as the escape-time identities can't use the literal-sentinel line `if (raw == <literal>)`, which would need an
   infinite literal (naga rejects it, the GPU determinism note's rule 4) and would do arithmetic on `±∞`. So it is
   tested on its bits, and its drawn style, which the corpus doesn't define, is this task's definition, reviewed by gui, who joins the reviewers for it. This task is its home because it is the first to store
-  those bits and it adds quad fields to the field-view catalogue; TASK-M5-01, which built
-  the fields' ledger entries, merged as PR #191 before R-436.
+  those bits and it adds quad fields to the field-view catalogue; TASK-M5-01 built the fields' ledger entries.

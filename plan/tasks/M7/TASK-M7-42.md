@@ -1,4 +1,4 @@
-# TASK-M7-42 — The line engine: its overlay pass, data model and styles, polylines with dashes by arc length, smart ink and labels (R-476, principia_lines.md §2 to §7)
+# TASK-M7-42 — The line engine: its overlay pass, data model and styles, polylines with dashes by arc length, smart ink and labels
 
 - **Milestone:** M7
 - **Depends on:** TASK-M7-21, TASK-M7-02
@@ -24,14 +24,13 @@ The line system's engine, outside the node graph: its overlay pass after the gam
 - Tests `lines_pass`, `line_model`, `dash_continuity`, `smart_ink`, `line_labels`.
 
 ## Acceptance tests
-- `cargo test -p render lines_pass` — REQ-RENDER-087's verify (no re-integration).
-- `cargo test -p render line_model` — REQ-RENDER-088's verify.
-- `cargo test -p render dash_continuity` — REQ-RENDER-089's verify.
-- `cargo test -p render smart_ink` — REQ-RENDER-090's verify.
-- `cargo test -p render line_labels` — REQ-RENDER-091's verify.
+- `cargo test -p render lines_pass` — with a contour set on, the stain's output buffer before the pass is bit-identical to the same frame with lines off; under a CVD mode the lines are simulated too; every line setting changed in turn leaves the sim key and quad requests unchanged (no re-integration); controls: a pass placed before the gamut clamp clips a line's colour, and a line edit that bumps the sim key, each fail.
+- `cargo test -p render line_model` — a LineRef override changes only its field; editing the library's style updates every line naming it; a Lines value round-trips through its canonical serialisation bitwise; LineStyle has no units field (every length is base px); control: an override that forks the style stops following it.
+- `cargo test -p render dash_continuity` — measured dash lengths along a long dashed contour are constant to 0.5 px; outline and stroke dashes align; control: the per-segment renderer, which restarts the pattern, fails.
+- `cargo test -p render smart_ink` — over a split background the ink differs on the two sides and stays put within the hysteresis band; KeepHue keeps the hue within 1° in OKLCH; control: hysteresis 0 flickers on a mottled strip (the ink changes more than once along it).
+- `cargo test -p render line_labels` — labels every spacing px along a contour, upright, none overlapping; the top set's labels kept where two collide; "−" (U+2212) in negatives; control: placement in reverse list order keeps the lower set's label.
 
 ## Notes
-- **Where the pass sits** (R-476 M2, flagged): after the gamut clamp, before CVD simulation.
+- **Where the pass sits:** after the gamut clamp, before CVD simulation.
 - **The mock gains no line system**.
-- **R-583 (21 Oct 2026, gap sweep PR 2c):** `LineStyle` has no `units` field and `PrintPt` is retired; every length is base px, scaled by TASK-M7-70. REQ-RENDER-088's verify gains the no-`units` arm; the acceptance line reads that verify.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui".
+- **Lengths:** `LineStyle` has no `units` field and `PrintPt` is retired; every length is base px, scaled by TASK-M7-70. The `line_model` test includes the no-`units` arm.

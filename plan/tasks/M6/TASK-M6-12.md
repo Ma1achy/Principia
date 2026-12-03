@@ -25,4 +25,4 @@ The off-screen frontier is scoped by a margin derived from the in-view descent's
 - Review checklist (physics) — the doc states the formula and its inputs; the frontier-margin benchmark uses it; the doc change is merged with the physics reviewer's approval.
 
 ## Notes
-- Calibration proposed: REQ-SCHED-078. Definition written: REQ-SCHED-082.
+- Calibration proposed: the widened-margin size. Definition written: the refill-rate margin formula.

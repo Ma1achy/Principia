@@ -39,8 +39,8 @@ Hover and click map the pointer through the single Y-flip, decode the IC on the 
 - `cargo xtask bench hover-step-budget` — the proposal shows the total_substeps distribution (p1 to p99) of hover ICs and the per-frame cost of the chosen budget against the 60 fps frame; a reviewer checks the proposal and the human confirms the value at the M8 gate, then it is recorded in `decisions.md`.
 
 ## Notes
-- RQ-74 ruled: R-144 — pointer_channels §3's per-frame-during-motion budget is normative beside §4; trajectory_viewing §1's responsiveness paragraph stays superseded.
-- Calibrations proposed here: REQ-PERF-078. Each value is confirmed by the human at the M8 gate; an unconfirmed one blocks the gate.
-- **R-476 M4 (20 Oct 2026):** the integration is unchanged; the drawing is the line system's (TASK-M8-49).
-- **R-537 EX5, R-538 TM8 and TM9 (20 Oct 2026):** a pick in a repeat decodes the canonical IC, and a pick on a pixel that is not a system calls no `computeIC` and draws the ✕ (TASK-M8-55, REQ-GUI-269); `computeIC`'s two guards, a start inside `r_coll` and a non-finite step, are TASK-M8-58's.
-- *11 Nov 2026 (the re-plan's addition (`plan/charts/m2-chart-replan-addition.md`) § F.4; R-944):* `computeIC` takes a blend chart, its IC the blend's CPU decode at the hovered pixel (TASK-M2-90). No change of scope.
+- pointer_channels §3's per-frame-during-motion budget is normative beside §4; trajectory_viewing §1's responsiveness paragraph stays superseded.
+- Calibrations proposed here: the step budget and the dwell time. Each value is confirmed by the human at the M8 gate; an unconfirmed one blocks the gate.
+- The drawing of the trace is the line system's (TASK-M8-49); the integration is unchanged.
+- A pick in a repeat decodes the canonical IC, and a pick on a pixel that is not a system calls no `computeIC` and draws the ✕ (TASK-M8-55); `computeIC`'s two guards, a start inside `r_coll` and a non-finite step, are TASK-M8-58's.
+- `computeIC` takes a blend chart, its IC the blend's CPU decode at the hovered pixel (TASK-M2-90).

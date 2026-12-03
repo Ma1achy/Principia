@@ -15,7 +15,7 @@ The engine can be driven with no GUI attached: a SimConfig + RenderState JSON fi
 
 ## Deliverables
 - `crates/prin/src/cmd/run.rs` — `prin run --state state.json --frames N --out out/` loading the provenance object from TASK-M8-01 and driving the engine's frame loop headless.
-- `crates/prin/src/cmd/survey.rs` — `prin survey --state … --out …`: the native headless survey writing its outputs (image, frame records). *Was:* "(payload summary, image, frame records)"; "payload summary" is deleted: it was defined nowhere and used nowhere. The full-precision payload is the Result's, `prin batch` (TASK-M8-74, R-572).
+- `crates/prin/src/cmd/survey.rs` — `prin survey --state … --out …`: the native headless survey writing its outputs (image, frame records). The full-precision payload is the Result's, `prin batch` (TASK-M8-74).
 - `crates/prin/Cargo.toml` — no dependency on `crates/gui` or egui.
 - Tests: `headless_json_drive`, `headless_survey`.
 
@@ -25,4 +25,3 @@ The engine can be driven with no GUI attached: a SimConfig + RenderState JSON fi
 
 ## Notes
 - none
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".

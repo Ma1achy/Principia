@@ -4,12 +4,12 @@
 - **Depends on:** TASK-M7-14, TASK-M7-17, TASK-M7-27, TASK-M2-40, TASK-M6-48
 - **Reviewers:** code, qa, physics
 - **Pitfalls:** none
-- **Size:** ~480 lines (~450 before R-297)
+- **Size:** ~480 lines
 
 > **The node SDK** (`docs/design/principia_node_sdk.md`) changes this task: gap 21: the record keeps a custom's id, name and values when its source is dropped.
 
 ## Goal
-The embedded payload carries the build hash, the slice (chart id + params, z₀ over the 8-D latent, q₁ and q₂ with zoom as their common scale, slice values, lock flag, z_locked, δ), the sim settings (T_horizon, dt_macro, N_max, r_sub, gamma_sub, r_coll, r_close, eps_E, eps_L, tau, the escape window, the integrator occupant as stepper × regularisation, and the compute shaders' fast-math setting, R-297), the ensemble (E, N, no jitter field), the full colour spec including brightness field, polarity and ramp window, and the tier settings used — every field named as the contracts name it. Recreating across a decoder change is refused, the detecting build-hash component defined in dd_image_embedding §6. Colour modes travel as enum IDs plus parameters, WGSL source only for genuinely ejected nodes, and any recreate fallback to a different colouring is visible.
+The embedded payload carries the build hash, the slice (chart id + params, z₀ over the 8-D latent, q₁ and q₂ with zoom as their common scale, slice values, lock flag, z_locked, δ), the sim settings (T_horizon, dt_macro, N_max, r_sub, gamma_sub, r_coll, r_close, eps_E, eps_L, tau, the escape window, the integrator occupant as stepper × regularisation, and the compute shaders' fast-math setting), the ensemble (E, N, no jitter field), the full colour spec including brightness field, polarity and ramp window, and the tier settings used — every field named as the contracts name it. Recreating across a decoder change is refused, the detecting build-hash component defined in dd_image_embedding §6. Colour modes travel as enum IDs plus parameters, WGSL source only for genuinely ejected nodes, and any recreate fallback to a different colouring is visible.
 
 ## References
 - `docs/design/principia_dd_image_embedding.md` § "6. What travels"
@@ -26,12 +26,11 @@ The embedded payload carries the build hash, the slice (chart id + params, z₀ 
 - Review (physics): dd_image_embedding §6 names the component and what changes it; a decode or chart-version change alters it and an unrelated build change does not.
 - `cargo test -p render embed_fast_math` — embed → extract round-trips the compute fast-math setting, off and on; recreating from a record with it on restores it on, and from one with it off restores it off.
 - `cargo test -p render embed_colour_spec` — the default preset payload contains no source; an ejected node's payload contains its source; an unknown enum id triggers a visible fallback notice.
-- `cargo test -p engine decoder_identity_refusal` — REQ-TOOL-171's verify (C11, with its mutation arm).
+- `cargo test -p engine decoder_identity_refusal` — a record naming a link the reading build's registry lacks reads "state present, cannot recreate", naming the link and its block; a record with no per-link entry hashes and another schema version is refused naming both; nothing is rendered; control: a reader that falls back to the default link fails.
 
 ## Notes
-- Definition REQ-TOOL-112.
 - Accepted interpretation (revised checkpoint A): `rEsc`, `eta` and `nSync` are dropped from the embedded record.
 - The colour "enum ID" is the registry / preset id of each node (TASK-M7-13, -17).
-- R-297 adds REQ-TOOL-142: the compute fast-math setting travels with the sim fields (dd_image_embedding §6). Scope added to this task, which builds what travels (~30 lines).
-- R-483 X3, H3 (20 Oct 2026): REQ-TOOL-065's list gains the links, the tilt fields, the energy-axis mappings and a saved chart by value; its verify likewise.
-- R-483 X4, H4: the refusal reads the build's registry plus the record's links; a schema-version mismatch is refused for a record with no entry hashes; the per-link arm is TASK-M7-45 (R-521, ruling RQ-385). *Was:* "meanwhile a schema-version mismatch is refused; the per-link arm is TASK-M7-45."
+- The compute fast-math setting travels with the sim fields (dd_image_embedding §6); this task builds it (~30 lines).
+- The payload list includes the links, the tilt fields, the energy-axis mappings and a saved chart by value; the round-trip test covers them likewise.
+- The refusal reads the build's registry plus the record's links; a schema-version mismatch is refused for a record with no entry hashes; the per-link arm is TASK-M7-45.

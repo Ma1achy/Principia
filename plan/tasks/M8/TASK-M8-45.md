@@ -53,4 +53,3 @@ Every body name a person reads is 1-based, through TASK-M2-33's one display conv
 - The bound row's label and the energy lens's legend are R-369 decisions recorded in the drill-down's §10.11.1 and
   §10.11.2 (the PR #223 gui review).
 - R-449 (16 Oct 2026): every body name this task shows (the one-body legends, the three panels' titles) comes from TASK-M2-33's conversion module, 1-based, never "body 0"; TASK-M2-33 is reached through TASK-M7-41.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui".

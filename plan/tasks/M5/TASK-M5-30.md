@@ -34,4 +34,3 @@ decode); no code path reads the screen texture into data.
 - R-332 (1 Oct 2026, closes RQ-173): `QuadReduction` is the sole automatic return of *simulation data*; R-288's
   telemetry readback is not simulation data. REQ-SYS-036, its source systems_architecture §3 and its checklist line read the same way
   (applied per R-332, accepted 1 Oct 2026, R-332's note).
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa".

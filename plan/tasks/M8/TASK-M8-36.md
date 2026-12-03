@@ -29,11 +29,11 @@ The Research window adds continuation along a parameter (e.g. a mass ratio) with
 - `cargo xtask screenshot 11_research` (side by side) and `cargo test -p gui linked_pan` — screenshot against 11_research.png; a pan in one side pans the other.
 - Doc review of `docs/gui/principia_render_gui_spec.md` § "G11. Research — first pass (v2) (`11_research.png`)" and `docs/contracts/principia_gui_state_contract.md` § "2. The editable state is the entire coupling surface" — §G11 and gui_state §2 define the linked views as ViewUI state, none of it on the sim key; the chart's link ids are unchanged; the physics reviewer approves the doc change before merge.
 - Definition: the difference view written into render_gui_spec §G11 and approved by the physics reviewer.
-- `cargo test -p gui compare_links` — REQ-GUI-308's verify.
+- `cargo test -p gui compare_links` — with stick-breaking masses and q_max 1.5 active, compare links gives a left side whose SimConfig's Links equals the defaults bitwise and a right side whose Links equals the active ones, every other SimConfig field equal between them; a pan on one side pans the other; each header strip names its side's links; the estimate is posted before either side integrates; the Decoder window holds no compare control; control: a compare whose two sides share the active links fails.
 
 ## Notes
-- What the difference view differences is not given (REQ-GUI-159 defines it).
-- Definitions written here: REQ-GUI-154. Each doc change carries the porting rule's "Removed lines" note and the physics reviewer's approval.
-- RQ-109 ruled: R-127 — stability by the monodromy matrix's Floquet multipliers; the three Poincaré sections; transcribed with citations, physics-reviewed, confirmed at the gate (render_gui_spec §G11 conformed in step 7; the citations are this task's).
-- Closes, for gaps the corpus leaves open: REQ-GUI-159 (R-72 definition) (classification accepted by R-132).
-- **R-517 (20 Oct 2026) rules RQ-381** ("v2 with side-by-side"): the robustness comparison is this side-by-side view's compare links, not a Decoder-window button; it needs the real engine's links, so this task depends on TASK-M8-52 (applied per R-369). *Was:* "R-478 (20 Oct 2026): RQ-381's robustness comparison overlaps this task's side by side; nothing changes until it is ruled."
+- What the difference view differences is not given (this task defines it).
+- Definitions written here: the linked views and the difference view.
+- Stability by the monodromy matrix's Floquet multipliers; the three Poincaré sections; transcribed with citations, physics-reviewed, confirmed at the gate (render_gui_spec §G11 conformed in step 7; the citations are this task's).
+- Closes, for gaps the corpus leaves open: the definition of the difference view.
+- The robustness comparison is this side-by-side view's compare links, not a Decoder-window button; it needs the real engine's links, so this task depends on TASK-M8-52.

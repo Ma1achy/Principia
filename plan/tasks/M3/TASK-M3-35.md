@@ -33,12 +33,11 @@ GUI cannot set it.
 - Calibration proposal for both golden tolerances.
 
 ## Acceptance tests
-- `cargo xtask golden patchwork` — on config_stability, every pixel to t_max vs the shipping termination, one variable changed: the same continuous ribbons, no domes, tents, wedges or clean seams (per-pixel diff within the golden tolerance, REQ-EVT-023 calibrated); t_end of escape-terminated pixels is not ~32 discrete strata.
-- `cargo xtask golden stop-on-escape` — the same slice with stop_on_escape on (production) and off (the harness march): per-pixel colour difference within the golden tolerance (REQ-EVT-023 calibrated) and no seam structure in the difference image.
-- `cargo xtask golden stop-on-escape --propose` — per-pixel differences on the config slice (config_stability, R-166) measured for both experiments, the tolerance stated with a seam-structure check; the human confirms it at the M3 gate and it is recorded in decisions.md.
+- `cargo xtask golden patchwork` — on config_stability, every pixel to t_max vs the shipping termination, one variable changed: the same continuous ribbons, no domes, tents, wedges or clean seams (per-pixel diff within the calibrated golden tolerance); t_end of escape-terminated pixels is not ~32 discrete strata.
+- `cargo xtask golden stop-on-escape` — the same slice with stop_on_escape on (production) and off (the harness march): per-pixel colour difference within the calibrated golden tolerance and no seam structure in the difference image.
+- `cargo xtask golden stop-on-escape --propose` — per-pixel differences on the config slice (config_stability) measured for both experiments, the tolerance stated with a seam-structure check; the human confirms it at the M3 gate and it is recorded in decisions.md.
 - Review (qa, physics): the artefact triage checklist includes the three §1.7 signatures; for any flagged image t_end is rendered to test whether the boundaries are its level sets, and the independent occupant is run on the same ICs to compare tame vs wild regions.
 
 ## Notes
-- RQ-78 ruled: R-148 — the "off" image is rendered by the validation harness, whose own march continues past escape, and the regression (REQ-EVT-014, tolerance REQ-EVT-023) stands there. This task was written for that reading.
-- *Was: "Gap: 'the config slice' / `config_stability` are not defined as chart + parameters in the corpus."* RQ-103 ruled: R-166 (a) — `config_stability` is in `fixtures/slices.toml`. "The config slice" here is `config_stability` by context: of the two saved Config-chart slices, the basin slice colours by terminal outcome and "the patchwork mechanism has no exposure here" (prin-rs `src/grid.rs:410-412`), which leaves the stability slice.
-- Calibrations proposed here (R-71; human confirmation at the M3 gate, then recorded in decisions.md): REQ-EVT-023.
+- The "off" image is rendered by the validation harness, whose own march continues past escape, and the regression stands there.
+- `config_stability` is in `fixtures/slices.toml`. "The config slice" here is `config_stability` by context: of the two saved Config-chart slices, the basin slice colours by terminal outcome and "the patchwork mechanism has no exposure here" (prin-rs `src/grid.rs:410-412`), which leaves the stability slice.

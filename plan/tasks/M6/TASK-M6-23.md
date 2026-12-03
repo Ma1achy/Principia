@@ -35,7 +35,7 @@ The refinement policy's open measurements are taken and recorded at this, the fi
 - Proposal: the zoom-out tolerance with the measured zoom-out counts on scripted camera paths; the human confirms it at the M6 gate and it is recorded in decisions.md.
 
 ## Notes
-- REQ-REF-032's `tau` value is a measured setting; it goes to the human at the M6 gate with the other recorded values.
-- REQ-VAL-085 gives no threshold for "without over-degrading" — see Gaps.
-- Closes, for gaps the corpus leaves open: REQ-VAL-142 (R-71 calibration), REQ-REF-050 (R-71 calibration) (classification accepted by R-132).
-- R-257 (closes RQ-157) ported "zoom-out recomputes ≈ 0 quads" into scheduler Part 6 as a benchmark: REQ-SCHED-094, with its tolerance REQ-SCHED-095 (R-71 calibration).
+- The `tau` value is a measured setting; it goes to the human at the M6 gate with the other recorded values.
+- The composition requirement gives no threshold for "without over-degrading" — see Gaps.
+- Closes, for gaps the corpus leaves open: the calibrations of the composed-lever degradation bound and of `tau`.
+- Scheduler Part 6 carries "zoom-out recomputes ≈ 0 quads" as a benchmark, with its tolerance a calibration.

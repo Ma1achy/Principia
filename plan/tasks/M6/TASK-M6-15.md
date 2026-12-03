@@ -38,14 +38,13 @@ One `QualitySettings` struct carries the knobs and the three quality axes — `e
 - `cargo test -p engine quality_keys_off_eps` — QualitySettings has the three axes; controller reports which binds; memory totals are computed from the generated payload width.
 - Review checklist (perf) — QualitySettings carries eps; the refinement policy reads eps from it; each tier row sets eps.
 - `cargo test -p engine tier_rows_populate` — each named tier populates N, MAX_REL_DEPTH, E and FTLE from its table row; Custom can override each.
-- `cargo test -p engine custom_n_power_of_two` — Custom offers N as powers of two only, each within REQ-PERF-011's thread ceiling and none below REQ-PERF-095's lower bound, and rejects any other value.
+- `cargo test -p engine custom_n_power_of_two` — Custom offers N as powers of two only, each within the one-workgroup-per-quad thread ceiling and none below Custom's lower bound, and rejects any other value.
 - `cargo test -p engine e_free_valued` — the ladder admits E = 2, 4, 5, 6; named tiers use 0/0/1/3/7/15; every rung's N is a power of two.
 - `cargo test -p engine default_tier_crude_specs` — the default-tier selector uses only the listed specs.
 - Review checklist (perf) — the tier config documents the rationale per default.
 - `cargo test -p engine preset_selector_one_struct` — all three modes write the same struct type; re-selecting Auto runs a fresh probe.
 
 ## Notes
-- Definition written: REQ-PERF-084. "Re-selecting Auto runs a fresh probe" is asserted against a mocked probe; the probe itself is TASK-M6-16.
-- R-398 (9 Oct 2026) closes RQ-258: N is a power of two in every mode, Custom included (REQ-PERF-035's statement and verify).
-- R-422 (11 Oct 2026, closing RQ-269): Custom's `N` has a lower bound, a correctness floor, REQ-PERF-095's calibration
-  (TASK-M5-02, confirmed at the M5 gate); the Custom override offers no power of two below it.
+- Definition written: the quality axes (the `eps`, frame-budget and hard-cap fields, and the granularity at which `eps` varies). "Re-selecting Auto runs a fresh probe" is asserted against a mocked probe; the probe itself is TASK-M6-16.
+- N is a power of two in every mode, Custom included.
+- Custom's `N` has a lower bound, a correctness floor, calibrated in TASK-M5-02 and confirmed at the M5 gate; the Custom override offers no power of two below it.

@@ -45,6 +45,5 @@ user-exposed sim-key parameter (default 1e-3 of R) passed identically to both pi
 - Review checklist (physics) — Part 7 states which of the two options holds and how it is exposed; physics reviewer approved; the doc change is in this PR and the physics reviewer approves it before merge.
 
 ## Notes
-- Definitions this task writes: REQ-INT-075.
 - The blur-stale backdrop that masks a quality re-boot is built in TASK-M5-26; this task asserts the
   key and cache behaviour.

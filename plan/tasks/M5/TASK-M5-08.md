@@ -12,7 +12,7 @@ entry's `t` as resume metadata. A cached state is presentable only at its stored
 `t_cached → playhead`, landing bit-identical to the never-evicted state. Preview (`PREVIEW_MODE`, reduced T) and refined
 payloads of one quad are distinct entries; neither satisfies a lookup for the other; sharpen-on-idle is a new entry,
 never an in-place edit. The engine stores no trajectory history; a time scrub sets the display time and re-integrates.
-It also defines render_contract Part 6's quad fields cache-valid flag, which R-424 moved here from the M1 checklist,
+It also defines render_contract Part 6's quad fields cache-valid flag,
 decides whether a per-quad schema version belongs with it, and adds what it defines to the field-view catalogue.
 
 ## References
@@ -51,9 +51,6 @@ decides whether a per-quad schema version belongs with it, and adds what it defi
 ## Notes
 - A resumed state at a different `t` presented beside live quads is the patchwork of pitfalls §1 (mixed time
   strata); the presentable-only-at-`t` rule is its guard, and the physics reviewer checks it.
-- Definitions this task writes: REQ-SCHED-099.
-- **R-424 (13 Oct 2026) rules RQ-275** (TASK-M1-19's pre-flight): "cache-valid moves to the M5 cache task, which also
-  decides whether per-quad schema version belongs with cache-valid (it only matters once quads can come from an older
-  build's cache)". This task is that task (applied per R-369): its lookup is identity + signature match, the check
-  cache-valid reports, against TASK-M5-06's signature. At M1 the schema version cell is checked against the build's
+- Cache-valid lives here: its lookup is identity + signature match, the check cache-valid reports, against
+  TASK-M5-06's signature. A per-quad schema version only matters once quads can come from an older build's cache. At M1 the schema version cell is checked against the build's
   `PAYLOAD_SCHEMA_VERSION`.

@@ -40,9 +40,7 @@ camera paths produce byte-identical payloads for every common quad.
 - `cargo test -p engine firewall_two_sessions` — run two sessions with different camera paths/budgets over the same region; payloads of every common quad and their compatibility signatures are byte-identical.
 
 ## Notes
-- Calibrations this task proposes: REQ-SCHED-074.
-- REQ-SCHED-074 is an R-71 calibration: the PR carries the proposed level count and its evidence; the human confirms
+- The baseline cover's level count is a calibration: the PR carries the proposed level count and its evidence; the human confirms
   it at the M5 gate and it is recorded in `decisions.md`.
-- R-133: REQ-SCHED-045 compares no layout, so no artboard is needed; its verify method is a property test.
-- **R-537 EX4 (20 Oct 2026):** past the chart's `[0,1]²` the baseline cover is the coarsest cover of the whole viewport, extension included, its ancestor chain evict-exempt there too (caching contract Part 4); this task's tier is unchanged, and TASK-M8-56 and TASK-M8-55 extend it past the root.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui, perf".
+- The never-blank check compares no layout, so no artboard is needed; it is a property test.
+- Past the chart's `[0,1]²` the baseline cover is the coarsest cover of the whole viewport, extension included, its ancestor chain evict-exempt there too (caching contract Part 4); this task's tier is unchanged, and TASK-M8-56 and TASK-M8-55 extend it past the root.

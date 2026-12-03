@@ -7,7 +7,7 @@
 - **Size:** ~400 lines
 
 ## Goal
-The owner's order of 7 Nov: an optional toggle that draws as transparent every pixel whose starting state is the symmetry image of another start present in the same chart, keeping one canonical representative of each pair. A display option applied after rendering, never a change to what's computed.
+An optional toggle that draws as transparent every pixel whose starting state is the symmetry image of another start present in the same chart, keeping one canonical representative of each pair. A display option applied after rendering, never a change to what's computed.
 
 ## References
 - `docs/design/principia_chart_composition.md` § "6.6 The symmetry rule"
@@ -33,10 +33,7 @@ The owner's order of 7 Nov: an optional toggle that draws as transparent every p
 - The optional later "skip computing duplicates" export setting, off by default and labelled, is not built here, and no task owes it yet.
 - The test names are this design's; the two the order asks for are the owner's.
 - The mirror-step proposal (design § 6.6) isn't applied: the filter reads the signed map and doesn't assume it.
-- *8 Nov 2026:* the mirror step's removal is ruled, conditional on the bitwise check, and TASK-M2-57 builds it. The filter still reads the signed map, so nothing here depends on it.
-- Waits on its rulings item: RQ-736, whose conflicts include what "bitwise" means for its fixture and which preset the filter can't take to D. Nothing here is implemented until ruled (the order's A6, "Nothing implemented until ruled"); R-917's hold holds it, no longer an edge: R-916 took TASK-M2-58 (was TASK-M4-37), the rulings applied, out of Depends on, and no M3 to M9 task starts until M2's gate passes, which waits on TASK-M2-58 as an M2 task. *Was:* "TASK-M4-37 in Depends on holds it."
-- *8 Nov 2026:* RQ-714 is ruled: region D's preset is the full disc, unmasked, the filter giving exactly D; the 0.307 check is added. RQ-739 closes: the full count stays the default, "mirror pairs counted once" an optional statistic built here, off by default. RQ-736's conflicts keep their readings held; RQ-738 stays open on the model's items, none of which holds this task. TASK-M8-127 (now TASK-M2-85; the acute Burrau charts through the filter) depends on this task. *Was:* "- **Closes:** REQ-CHART-135, REQ-CHART-136, REQ-CHART-137, REQ-CHART-138, REQ-GUI-424"
-- *9 Nov 2026:* the line above is a record: TASK-M2-85 (formerly TASK-M8-127) is M2's and depends on TASK-M2-84, the filter's maths, not on this task.
-- *9 Nov 2026:* the chart core is M2's, so this header follows plan/tasks.yaml. *Was:* "Closes: REQ-CHART-135, REQ-CHART-136, REQ-CHART-137, REQ-CHART-138, REQ-GUI-424, REQ-CHART-150"; "Depends on: TASK-M4-37, TASK-M8-112, TASK-M8-103, TASK-M8-32, TASK-M8-108".
-- *9 Nov 2026:* split: the mask, the partner check, the statistics and the 0.307 area on a synthetic payload are TASK-M2-84's; this task keeps the owner's rest test on real runs, the statement and the toggle. *Was (Acceptance):* the `symmetry_filter_display_only`, `symmetry_filter_fixed_velocity`, `mirror_pairs_statistic` and region-D area lines, now at TASK-M2-84.
-- *11 Nov 2026 (the re-plan's addition (`plan/charts/m2-chart-replan-addition.md`) § F.4; R-947):* the partner is found by `place` (TASK-M2-84, TASK-M2-99); the filter on a blend is (D), applied per R-369 and conditional on physics review, with the canonical representative on a blend a definition owed (TASK-M2-84's). Until physics review confirms, the filter is off mid-morph, as R-899's Q8 (a) has it. No change of scope.
+- The mirror step is removed, conditional on the bitwise check, and TASK-M2-57 builds it. The filter still reads the signed map, so nothing here depends on it.
+- Region D's preset is the full disc, unmasked, the filter giving exactly D; the 0.307 check is added. The full count stays the default, "mirror pairs counted once" an optional statistic built here, off by default.
+- The mask, the partner check, the statistics and the 0.307 area on a synthetic payload are TASK-M2-84's; this task keeps the rest test on real runs, the statement and the toggle.
+- The partner is found by `place` (TASK-M2-84, TASK-M2-99); the canonical representative on a blend is a definition owed by TASK-M2-84. Until physics review confirms the filter on a blend, the filter is off mid-morph.

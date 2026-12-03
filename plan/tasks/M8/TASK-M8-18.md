@@ -30,23 +30,11 @@ The Chart builder window builds a chart from two axes, each of a kind: a latent 
 - Definition: the chart-preset, Your-stains and warning-suppression stores written into render_gui_spec §G7 and §11 and approved by the physics reviewer.
 
 ## Notes
-- **A saved preset stores its home values (R-466; review round 1 of PR #243, gui review F6).** With its axes, a saved preset stores its base point, centre and window, which the section resets and Home read. TASK-M6-45 defines the three in render_gui_spec §G2 and §G7 and builds them on the mock; this task stores them with each saved, duplicated or edited preset.
-- Closes, for gaps the corpus leaves open: REQ-GUI-160 (R-72 definition) (classification accepted by R-132).
-- R-390: TASK-M6-28 builds the Chart builder's frame on the mock engine, its previews square; this task depends on it and wires it to the real chart system, keeping every requirement it closes.
-- R-408 (10 Oct 2026): "forbidden in view" counts a visible pixel only if every axis is inside its primary range, a
-  domain-hatched pixel leaves both the count and the total, and only validity failures are forbidden. `forbidden_fraction`
-  uses TASK-M8-87's classifier (REQ-CHART-056; R-627 moved it from TASK-M8-05, physics review 5664187570 of its
-  port, F2, applied per R-369; *was:* "uses TASK-M8-05's classifier"), and TASK-M8-87 is in Depends on. With the egui layer shown the view is `[0,1]²`, where nothing changes,
-  so REQ-GUI-109's acceptance line stands. A physical-quantity axis is affine past `[0,1]²` (R-408's port, B1).
-- R-467 (20 Oct 2026): the Chart builder's Domain preview (R-408, §G7) stands unchanged: it is a builder tool, not a
-  presentation view, and keeps its hatch and its "forbidden in view" count. Whether a Chart-builder chart can fail
-  inside its own square, and so whether it gets the debug view's in-square warning, is RQ-372, carried by REQ-GUI-228
-  in TASK-M8-47, which depends on this task (decisions.md § R-467, F2).
-- **R-471 (20 Oct 2026):** a physical-quantity axis of kind 3 (energy, `L_z`) is warped by default, its linear mapping an option (REQ-CHART-067, REQ-CHART-068, TASK-M2-37, a new dependency); the Domain preview's N% is 0 inside the square under the warp. R-475: saved charts share the presets' store (REQ-GUI-108's note). RQ-372 is answered for energy-type axes and stays open, narrowed (TASK-M8-47).
-- **R-506 (20 Oct 2026) rules RQ-372:** every physical-quantity axis, the virial ratio and the mass ratio included, is warped to its feasible range by default (the mass ratio through the mass link), linear an option; the warps not written are REQ-CHART-070's (TASK-M2-37).
-- R-478 W3, R-480 P3 (20 Oct 2026): the read-only links and the warp previews are TASK-M8-52's, after this task.
-- R-627 (27 Oct 2026): this task runs on the real engine, so where it depended on a task R-627 moves to the mock it depends on that task's real-engine side, which depends on it: TASK-M8-06 by TASK-M8-89 (applied per R-369). *Was:* "- **Depends on:** TASK-M8-06, TASK-M4-17, TASK-M5-05, TASK-M6-28, TASK-M6-45, TASK-M2-37".
-- R-627, physics review 5664187570 (F2, applied per R-369): TASK-M8-87 is named in Depends on, since it now builds the area-statistics classifier forbidden_fraction uses. *Was:* "- **Depends on:** TASK-M8-89, TASK-M4-17, TASK-M5-05, TASK-M6-28, TASK-M6-45, TASK-M2-37".
-- Chart composition (6 Nov 2026): TASK-M8-103 extends these panels; nothing here changes.
-- *7 Nov 2026:* a saved preset whose chart isn't two latent axes at one scale stores its whole saved triple `(z₀, q₁, q₂)` as its home view. The scale the zoom row reads against on such a preset is still open in RQ-711; until it rules, the zoom row on such a preset follows § G2's no-preset reading.
-- *8 Nov 2026:* RQ-711 is ruled: on a saved non-latent or unequal-scale preset the zoom row reads 1× at the saved view, zoom relative to what was saved (render_gui_spec § G2; REQ-GUI-108's verify).
+- A saved preset stores its home values: with its axes, it stores its base point, centre and window, which the section resets and Home read. TASK-M6-45 defines the three in render_gui_spec §G2 and §G7 and builds them on the mock; this task stores them with each saved, duplicated or edited preset.
+- TASK-M6-28 builds the Chart builder's frame on the mock engine, its previews square; this task depends on it and wires it to the real chart system, keeping every requirement it closes.
+- "forbidden in view" counts a visible pixel only if every axis is inside its primary range, a domain-hatched pixel leaves both the count and the total, and only validity failures are forbidden. `forbidden_fraction` uses TASK-M8-87's classifier, and TASK-M8-87 is in Depends on. With the egui layer shown the view is `[0,1]²`, where nothing changes. A physical-quantity axis is affine past `[0,1]²`.
+- The Chart builder's Domain preview (§G7) is a builder tool, not a presentation view, and keeps its hatch and its "forbidden in view" count. Whether a Chart-builder chart can fail inside its own square, and so whether it gets the debug view's in-square warning, is carried by TASK-M8-47, which depends on this task.
+- Every physical-quantity axis, the energy, `L_z`, the virial ratio and the mass ratio included, is warped to its feasible range by default (the mass ratio through the mass link), its linear mapping an option (TASK-M2-37, a dependency); the warps not written are TASK-M2-37's; the Domain preview's N% is 0 inside the square under the warp. Saved charts share the presets' store.
+- The read-only links and the warp previews are TASK-M8-52's, after this task.
+- TASK-M8-103 extends these panels; nothing here changes.
+- A saved preset whose chart isn't two latent axes at one scale stores its whole saved triple `(z₀, q₁, q₂)` as its home view. On a saved non-latent or unequal-scale preset the zoom row reads 1× at the saved view, zoom relative to what was saved (render_gui_spec § G2).

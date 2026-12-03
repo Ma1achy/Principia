@@ -20,6 +20,4 @@ The lane, the cut and the sidecar block.
 - `cargo test -p gui time_sequence` and `cargo test -p engine time_sidecar` — each and its control.
 
 ## Notes
-- **Build order:** stage 5, time-axis charts and the symmetry filter. It depends on stage 4's task, TASK-M8-108, and merges only with its tests green.
-- Waits on its rulings item: RQ-727. Nothing here is implemented until ruled (the order's A6, "Nothing implemented until ruled"); TASK-M2-58 in Depends on holds it.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui".
+- It depends on TASK-M8-108 and merges only with its tests green.

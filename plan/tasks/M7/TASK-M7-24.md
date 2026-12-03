@@ -23,4 +23,3 @@ Every pipeline stage exposes its generated WGSL for reading: the canvas's `Graph
 
 ## Notes
 - The code shown must be the exact text the codegen compiled (TASK-M7-03), not a re-rendering.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui".

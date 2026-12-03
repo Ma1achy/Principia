@@ -21,9 +21,8 @@ Render presets and compositor shaders are precompiled at startup; other slot com
 
 ## Acceptance tests
 - `cargo xtask bench pipeline-startup` — counts pipeline objects created at startup (≈10 compute, 6 fragment, 3 compositor) and measures startup time; no other fragment pipeline compiles before selection.
-- `cargo xtask bench render-targets` — counts display-res and render-res targets allocated by the built render graph and records k_d, k_r, once with a graph holding a `device_px` node or the sheet, the screen pass's display-res targets in k_d, and once under Plain, where the screen pass allocates none. *Was:* "… and records k_d, k_r." (perf review 5661999637 of PR #293, P2 (c), applied per R-369: counted after TASK-M7-69).
+- `cargo xtask bench render-targets` — counts display-res and render-res targets allocated by the built render graph and records k_d, k_r, once with a graph holding a `device_px` node or the sheet, the screen pass's display-res targets in k_d, and once under Plain, where the screen pass allocates none. (counted after TASK-M7-69).
 
 ## Notes
 - The corpus gives no startup-time threshold; the bench records it.
 - Which render presets form the precompiled "handful" follows the preset library's production section.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".

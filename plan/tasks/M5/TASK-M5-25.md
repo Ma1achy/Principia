@@ -31,9 +31,6 @@ The backdrop reference updates only on an at-rest, refined, non-preview baseline
 - Proposal: the in-motion coarse cover's level offset (and whether it is the baseline cover's) with evidence from scripted tilt/slice drags; the human confirms it at the M5 gate.
 
 ## Notes
-- Calibrations this task proposes: REQ-SCHED-075.
-- REQ-SCHED-075 is an R-71 calibration; the human confirms it at the M5 gate.
+- The debounce interval and the coarse cover's depth are calibrations; the human confirms them at the M5 gate.
 - The coarse cover's depth ("a few levels above camera depth", caching Part 5) is not stated to be the baseline cover's
-  depth of REQ-SCHED-074 (see Gaps).
-- Closes, for gaps the corpus leaves open: REQ-SCHED-088 (R-71 calibration) (classification accepted by R-132).
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".
+  depth of the baseline cover (see Gaps).

@@ -39,5 +39,4 @@ The Jacobi frame (ρ, λ), the interior vertex angles and the labelled CoM are a
 - `cargo test -p validation js_oracle_n` — random ICs: Rust n and the JS tool's n agree to the round-trip bound; the Inspector links no second decode implementation.
 
 ## Notes
-- RQ-71 ruled: R-141 — the shape sphere is 2-to-1 over its φ hemispheres (one system); the physics reviewer checks REQ-GUI-060's mirror-folded shading against it.
-- R-544 (21 Oct 2026; the first addendum) amends that: the sphere shows the mirror twin, never enforces it, so REQ-GUI-060's "lower half shaded mirror-folded" goes and both halves are drawn alike; the physics reviewer checks the unwrap against R-544. The drag over both halves, the twin marker and its note are TASK-M8-67's, which depends on this task.
+- The shape sphere shows the mirror twin, never enforces it: the lower half is not shaded as mirror-folded and both halves are drawn alike; the physics reviewer checks the unwrap against this. The drag over both halves, the twin marker and its note are TASK-M8-67's, which depends on this task.

@@ -27,7 +27,7 @@ The parity suite becomes permanent: a native in-process `#[test]` in CI on every
 ## Deliverables
 - `crates/validation/tests/parity_suite.rs`: the full CPU-vs-GPU `SimState` diff, per field tagged with its tier.
 - Fixture set with the non-chaotic / chaotic marking (`fixtures/gates/parity_fixtures`).
-- `xtask` gate `label-flip-report`: full-trajectory run on two GPU backends (Metal on GitHub-hosted `macos-15`, and lavapipe, R-110, R-186), the flip rate and, per flip, the stateless agreement of the branch operation; report header states the domain.
+- `xtask` gate `label-flip-report`: full-trajectory run on two GPU backends (Metal on GitHub-hosted `macos-15`, and lavapipe), the flip rate and, per flip, the stateless agreement of the branch operation; report header states the domain.
 - CI: the parity job on every commit, on `macos-15` (Metal) and on lavapipe; the browser build (M8) depends on it.
 
 ## Acceptance tests
@@ -37,4 +37,4 @@ The parity suite becomes permanent: a native in-process `#[test]` in CI on every
 - Code reviewer on the CI config — the native parity/determinism test is green and gating before browser work.
 
 ## Notes
-- RQ-79 ruled: R-110 — lavapipe is the second backend on every commit and satisfies M4's two-backend check; a real non-Metal GPU gates Paper 2, not the build (R-58; REQ-VAL-099, TASK-M8-41).
+- Lavapipe is the second backend on every commit and satisfies M4's two-backend check; a real non-Metal GPU gates Paper 2, not the build (TASK-M8-41).

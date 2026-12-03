@@ -35,4 +35,3 @@ word are allocated, evicted, recomputed, resumed and restored after device loss 
 ## Notes
 - The lockstep property test compares after each operation on long marches, not on a held-fixed state
   (pitfalls §10: a result with inputs held fixed says nothing where they move).
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".

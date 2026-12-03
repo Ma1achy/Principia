@@ -7,7 +7,7 @@
 - **Size:** ~300 lines
 
 ## Goal
-The release gates exist: the parity suite passes on a non-Metal backend (Vulkan or D3D12), recorded before any Paper-2 numbers (it gates Paper 2, not the build, R-58); every row of the seam catalogue maps to at least one integration test; the atlas states its predictability horizon and every export or statistic built from atlas data carries it and is labelled exploratory; and v1 web, the release build, loads from GitHub Pages in a WebGPU browser and renders an IC-manifold slice coloured by outcome: the whole native app compiled to run in the browser, with the same interface, features and stains, and where the browser cannot do something the native app does, the app says so in place.
+The release gates exist: the parity suite passes on a non-Metal backend (Vulkan or D3D12), recorded before any Paper-2 numbers (it gates Paper 2, not the build); every row of the seam catalogue maps to at least one integration test; the atlas states its predictability horizon and every export or statistic built from atlas data carries it and is labelled exploratory; and v1 web, the release build, loads from GitHub Pages in a WebGPU browser and renders an IC-manifold slice coloured by outcome: the whole native app compiled to run in the browser, with the same interface, features and stains, and where the browser cannot do something the native app does, the app says so in place.
 
 ## References
 - `docs/contracts/principia_canonical_spec.md` § "2. The determinism law (the other defining decision)"

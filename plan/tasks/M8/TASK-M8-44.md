@@ -56,4 +56,3 @@ the pairs whose fate a rounding-level difference in the decode flips, a signed c
   on it.
 - A statistic measured under one hemisphere says so, beside R-544. None in the corpus was (R-544's
   "Results measured under one hemisphere").
-- R-627 (27 Oct 2026): this task runs on the real engine, so where it depended on a task R-627 moves to the mock it depends on that task's real-engine side, which depends on it: TASK-M8-05 by TASK-M8-87 (applied per R-369). *Was:* "- **Depends on:** TASK-M8-05, TASK-M2-28".

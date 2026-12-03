@@ -44,6 +44,4 @@ Nothing reads the backdrop as data.
 
 ## Notes
 - The blur kernel's radius is not given by caching Part 5 (see Gaps).
-- RQ-99 ruled: R-113 — REQ-RENDER-045 drops its worker clause; the wasm-engine worker is REQ-SYS-039/049 (M8, TASK-M8-37).
-- Closes, for gaps the corpus leaves open: REQ-RENDER-079 (R-71 calibration) (classification accepted by R-132).
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".
+- The wasm-engine worker is M8's (TASK-M8-37), not this task's.

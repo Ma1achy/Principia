@@ -37,5 +37,3 @@ The node inspector chooses its editor from the node kind and, for colour / brigh
 
 ## Notes
 - none
-- R-627 (27 Oct 2026): this task runs on the real engine, so where it depended on a task R-627 moves to the mock it depends on that task's real-engine side, which depends on it: TASK-M8-20 by TASK-M8-93 (applied per R-369). *Was:* "- **Depends on:** TASK-M8-20, TASK-M7-16, TASK-M7-18, TASK-M7-23, TASK-M7-24".
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui".

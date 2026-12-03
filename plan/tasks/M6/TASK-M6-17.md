@@ -42,5 +42,4 @@ The live quality controller exists for Auto: a single arbiter owns every write t
 - `cargo test -p engine lock_to_native` + `cargo test -p gui render_scale_slider_disabled` — with lock on, the controller under load never changes render_scale; slider is disabled.
 
 ## Notes
-- The ladder's rung presets are set by REQ-PERF-038's measurement (TASK-M6-16); this task ships the table with the named-tier rows and labelled placeholder rungs between them.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf, gui".
+- The ladder's rung presets are set by the device-characterisation measurement (TASK-M6-16); this task ships the table with the named-tier rows and labelled placeholder rungs between them.

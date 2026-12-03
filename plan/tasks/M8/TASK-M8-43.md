@@ -30,12 +30,10 @@ off). Neither has an artboard, so both are checked by presence only.
 - Negative controls for this task's tests.
 
 ## Acceptance tests
-- `cargo xtask screenshot 04_windows` (run_fast_math) and `cargo test -p gui run_fast_math` — the control is present in the Run window, reading off by default (presence only, no artboard, R-129); toggling it emits one SetField on SimConfig, is marked re-integrating, and shows the measured-not-exact note while it is on.
+- `cargo xtask screenshot 04_windows` (run_fast_math) and `cargo test -p gui run_fast_math` — the control is present in the Run window, reading off by default (presence only, no artboard); toggling it emits one SetField on SimConfig, is marked re-integrating, and shows the measured-not-exact note while it is on.
 - `cargo test -p gui run_fast_math_browser` — with the browser build's backend (no fast-math control), the Run window shows the control disabled with the note that the browser chooses the mode, and toggling it emits nothing.
-- `cargo xtask screenshot 04_windows` (profiler_fast_math) and `cargo test -p gui profiler_fast_math` — the compute setting appears in the Profiler (presence only, R-129); a session-header fixture with the setting on and compute compiled on shows on alone, one with the setting off shows off alone, and one with the setting on and compute compiled off (lavapipe) shows both.
+- `cargo xtask screenshot 04_windows` (profiler_fast_math) and `cargo test -p gui profiler_fast_math` — the compute setting appears in the Profiler (presence only); a session-header fixture with the setting on and compute compiled on shows on alone, one with the setting off shows off alone, and one with the setting on and compute compiled off (lavapipe) shows both.
 
 ## Notes
 - R-303 (closes RQ-177): in the browser build the Run window's control is shown disabled, with a note that the browser chooses the mode.
 - TASK-M8-42's screen sweep, which checks every schema field is exposed, depends on this task.
-- R-627 (27 Oct 2026): this task runs on the real engine, so where it depended on a task R-627 moves to the mock it depends on that task's real-engine side, which depends on it: TASK-M8-24 by TASK-M8-95 (applied per R-369). *Was:* "- **Depends on:** TASK-M8-24, TASK-M8-28, TASK-M4-08".
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui".

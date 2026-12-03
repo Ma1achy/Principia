@@ -7,14 +7,7 @@
 - **Size:** ~250 lines, the tests included
 
 ## Goal
-On a chart with no proxy, a trace fades off the plane by the general distance, the distance in `z` from the trajectory's encoded point to the slice plane, encoded per step, in the metric `g = Jᵀ W J` on `z`: `J` the decoder's own Jacobian `∂(r, p)/∂z` of its particle-frame output (after canonicalisation, the scale gauge and `η_E`), eight columns, computed by REQ-DEC-049's method (f64, central difference, REQ-DEC-034's step rule, `J_D`'s as deep_zoom §2 writes it, R-633)
-at the slice centre, not R-550's compass-view Jacobian; `W` the mass-weighted (kinetic) metric on positions and its dual on momenta, in canonical units, its masses those decoded at the slice centre
-(physics review 5644374613 of PR #293, F1; *was:* "`J` R-550's eight-column f64 central-difference Jacobian `∂x/∂z` at the slice centre");
-the distance is the `g`-length of the part of `z − z₀` `g`-orthogonal to the slice plane (applied per R-369). Where `g`
-is singular along a direction of `z`, this task defines the reading in lines §8, the physics
-reviewer approving it, and REQ-GUI-266's verify checks it. TASK-M8-51 draws no fade there meanwhile. *Was:* "physics
-review here settles the reading and its arm". *Was:* "in the metric on `z` RQ-522 rules (R-509 Y3; RQ-341's ruling, R-550, gives the latent
-Jacobian and no metric on `z`, R-550 J7)".
+On a chart with no proxy, a trace fades off the plane by the general distance, the distance in `z` from the trajectory's encoded point to the slice plane, encoded per step, in the metric `g = Jᵀ W J` on `z`: `J` the decoder's own Jacobian `∂(r, p)/∂z` of its particle-frame output (after canonicalisation, the scale gauge and `η_E`), eight columns, computed by the decoder's Jacobian method (f64, central difference, `J_D`'s step rule as deep_zoom §2 writes it) at the slice centre, not the compass-view Jacobian; `W` the mass-weighted (kinetic) metric on positions and its dual on momenta, in canonical units, its masses those decoded at the slice centre; the distance is the `g`-length of the part of `z − z₀` `g`-orthogonal to the slice plane. Where `g` is singular along a direction of `z`, this task defines the reading in lines §8, the physics reviewer approving it, and the `trace_fade_distance` test checks it. TASK-M8-51 draws no fade there meanwhile.
 
 ## References
 - `docs/design/principia_lines.md` § "8. Traces"
@@ -23,19 +16,17 @@ Jacobian and no metric on `z`, R-550 J7)".
 - `docs/design/principia_deep_zoom.md` § "2. Linearised decoder — IC precision"
 
 ## Deliverables
-- The per-step encode and the distance in the trace renderer (`crates/render/src/lines/`), in R-596's metric (*was:* "per RQ-341's ruling").
+- The per-step encode and the distance in the trace renderer (`crates/render/src/lines/`), in that metric.
 - Test `trace_fade_distance`.
 - Doc change: lines §8 — how the distance is read where `g` is singular along a direction of `z`.
 
 ## Acceptance tests
-- `cargo test -p render trace_fade_distance` — REQ-GUI-266's verify.
+- `cargo test -p render trace_fade_distance` — on a chart with no proxy a trace in the slice is at full opacity and one leaving it fades to the floor by the `g`-distance, which equals a reference computed from the same decoder's particle-frame Jacobian at the slice centre and the same masses within a rounding bound (the residual `r = (z − z₀) − Q·G⁻¹·Qᵀ g (z − z₀)` formed explicitly, `d = √(rᵀ g r)`); the settings line "fade: no off-plane distance on this chart" is gone there; controls: a fade by the proxy on a chart that does not define it, a plain Euclidean metric on `z` or `W` the identity (on a fixture with unequal masses), a `J` taken in the compass view's coordinates, and masses read at each trace step rather than at the slice centre each fail.
 - Review checklist (physics) — lines §8 states, for a direction of `z` along which `g` is singular at the slice centre,
-  how the `g`-orthogonal part of `z − z₀` and its `g`-length are taken, and REQ-GUI-266's verify checks it.
+  how the `g`-orthogonal part of `z − z₀` and its `g`-length are taken, and `trace_fade_distance` checks it.
 
 ## Notes
 - **⚑ Physics review is required**: the distance and its metric; it does not merge on the code reviewer's word alone.
-- Definition written here (R-72; the physics reviewer approves before merge): REQ-GUI-400.
-- **A leaf task; R-596 rules RQ-522** (RQ-341 ruled by R-550, J7): nothing depends on it. *Was:* "A leaf task waiting
-  for RQ-522 (`rq: RQ-522` on REQ-GUI-266; …)", and before it "waiting for RQ-341 (`rq: RQ-341` on REQ-GUI-266)". Numbered past the links port's (unmerged) TASK-M8-52 and TASK-M8-53 (applied per R-369).
-- **It supersedes REQ-GUI-249's no-fade arm** on the charts the general distance covers, and its settings line "fade: no off-plane distance on this chart" there. **qa's file:** TASK-M8-51's qa test of REQ-GUI-249's latent-chart arm (`crates/render/tests/qa_TASK-M8-51.rs`, `trace_fade`'s "every vertex at full opacity and the settings line names RQ-341" on the latent chart) changes in this task's qa commit and only there, the PR listing its `M` line with the reason, the code reviewer confirming no other assertion is weakened (R-290; the ruling forcing the change, applied per R-369, gui review 5587650119 of PR #255, G13).
-- *Was (title, before R-618/R-596):* "The trace fade's general off-plane distance, as RQ-522 rules ⚑".
+- The singular-`g` reading is a definition written in this task; the physics reviewer approves it before merge.
+- A leaf task: nothing depends on it.
+- **It supersedes the no-fade arm** of TASK-M8-51's `trace_fade` on the charts the general distance covers, and its settings line "fade: no off-plane distance on this chart" there. **qa's file:** TASK-M8-51's qa test of the latent-chart arm (`crates/render/tests/qa_TASK-M8-51.rs`, `trace_fade`'s "every vertex at full opacity and the settings line names the missing distance" on the latent chart) changes in this task's qa commit and only there, the PR listing its `M` line with the reason, the code reviewer confirming no other assertion is weakened.

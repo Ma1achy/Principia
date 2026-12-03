@@ -16,7 +16,7 @@ C1: reach one state through two charts, a shape-sphere pixel and the latent pixe
 - Test `cross_chart_consistency`.
 
 ## Acceptance tests
-- `cargo test -p kernel cross_chart_consistency` — REQ-CHART-072's verify.
+- `cargo test -p kernel cross_chart_consistency` — for 64 shape-sphere pixels, encode the decoded state, place the latent chart's centre there and integrate both: `z` agrees within ε_phys and, from the same `z`, the payload and outcome are bit-identical; control: a partner pixel one step off in the latent chart gives a different payload.
 
 ## Notes
 - **⚑ Physics review is required** (the instruction's "How to work this", 4): this task does not merge on the code reviewer's word alone; its reviewer list includes physics.

@@ -24,7 +24,7 @@ Export runs the same frame loop as interactive playback with a hard barrier over
 
 ## Deliverables
 - `crates/engine/src/export/{job,barrier,offscreen}.rs` — blocking mode, the job, streamed encode.
-- `crates/engine/src/export/encoder.rs` — the encoder sink trait and the sinks R-131 names: natively PNG frames, GIF, and MP4 through a system ffmpeg when present; in the browser PNG frames (zipped), GIF via a wasm encoder, and MP4/WebM through WebCodecs where supported.
+- `crates/engine/src/export/encoder.rs` — the encoder sink trait and the sinks: natively PNG frames, GIF, and MP4 through a system ffmpeg when present; in the browser PNG frames (zipped), GIF via a wasm encoder, and MP4/WebM through WebCodecs where supported.
 - Golden suites `export-barrier`, `export-checkerboard`; bench `export-memory`.
 - Tests: `export_blocking`, `export_tier_estimate`, `export_forces_levers_off`, `export_resolution`, `export_ignores_speed`, `export_no_preview`.
 
@@ -40,5 +40,5 @@ Export runs the same frame loop as interactive playback with a hard barrier over
 - `cargo test -p engine export_no_preview` — run an export with only preview payloads cached; assert it dispatches full-T computations and reads no PREVIEW_MODE entry.
 
 ## Notes
-- RQ-108 ruled: R-131 — the encoders are named (native: PNG frames, GIF, MP4 through a system ffmpeg when present; browser: zipped PNG frames, GIF via a wasm encoder, MP4/WebM through WebCodecs where supported); the sink trait keeps them out of the frame loop.
-- RQ-125 ruled: R-155 — one GIF encoder for both builds: the Rust `gif` crate (MIT or Apache-2.0), with `color_quant` for palettes, compiled to wasm for the browser.
+- The encoders are named (native: PNG frames, GIF, MP4 through a system ffmpeg when present; browser: zipped PNG frames, GIF via a wasm encoder, MP4/WebM through WebCodecs where supported); the sink trait keeps them out of the frame loop.
+- One GIF encoder for both builds: the Rust `gif` crate (MIT or Apache-2.0), with `color_quant` for palettes, compiled to wasm for the browser.

@@ -7,7 +7,7 @@
 - **Size:** ~400 lines
 
 ## Goal
-After the stain, the fixed display chain runs SimState → stain → [the line sets drawn through] → Print graph (where style was, R-485) → render→display scale → gamut clamp → [the line sets drawn over] → colour-vision simulation → screen: every stage before the scale at render resolution, the scale step a bilinear upscale below native and a box downsample above (a no-op at native), so the simulation sees the final in-gamut, display-scaled colours. The compositor (blurred backdrop, fresh cover, trace/overlays) sits above the colour stage and blur is a compositor pass; occupants emit layer content, so per-layer CVD equals post-composite CVD for opaque quads.
+After the stain, the fixed display chain runs SimState → stain → [the line sets drawn through] → Print graph → render→display scale → gamut clamp → [the line sets drawn over] → colour-vision simulation → screen: every stage before the scale at render resolution, the scale step a bilinear upscale below native and a box downsample above (a no-op at native), so the simulation sees the final in-gamut, display-scaled colours. The compositor (blurred backdrop, fresh cover, trace/overlays) sits above the colour stage and blur is a compositor pass; occupants emit layer content, so per-layer CVD equals post-composite CVD for opaque quads.
 
 ## References
 - `docs/contracts/principia_render_contract.md` § "Part 4 — Semantic rules"
@@ -37,7 +37,3 @@ After the stain, the fixed display chain runs SimState → stain → [the line s
 
 ## Notes
 - Gap: the gamut-clamp method (per-channel clip, or a chroma-reducing clamp in OKLCH) is not given.
-- RQ-80 ruled: R-111 — the display chain names `SimState`, not `SimResult` (REQ-COL-043; render_gui_spec and GUI_DESIGN_NOTES renamed in step 7); the vocabulary lint (TASK-M0-16) covers the docs.
-- Closes, for gaps the corpus leaves open: REQ-COL-059 (R-72 definition) (classification accepted by R-132).
-- **R-485, R-487, R-531 (PR #281, code review 5608337157 F2):** REQ-RENDER-063, REQ-RENDER-069 and REQ-COL-043 are restated with the Print graph in style's place and the line passes either side, and this task follows them. *Was:* the title "The display chain: style → display scale → gamut clamp → colour-vision simulation → screen"; the Goal's "runs style → render→display scale → gamut clamp → colour-vision simulation → screen:"; the Deliverable "the fixed pass order; style is the identity (plain) until TASK-M7-26."; and the acceptance line's "equals gamut_clamp(display_scale(style(stain)))".
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".

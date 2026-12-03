@@ -20,7 +20,7 @@ that the split ignores; no divergence-trend member.
 
 ## Deliverables
 - `docs/design/principia_dd_generation_root.md` §3.7: when `roundtrip_error` runs and how it reaches the reduction, with the "Removed lines" note.
-- `docs/design/principia_dd_generation_root.md` § "Temporal accumulators (scheduler Part 8)": the per-footprint latch's storage layout with the resident quad and its drop on evict and merge (REQ-REF-045, moved here from TASK-M6-03 by R-113).
+- `docs/design/principia_dd_generation_root.md` § "Temporal accumulators (scheduler Part 8)": the per-footprint latch's storage layout with the resident quad and its drop on evict and merge.
 - `crates/kernel/src/reduce/{roundtrip.rs, temporal.rs}`; `crates/engine/src/cache/latch.rs` (per-footprint latch storage
   with the resident quad).
 - Tests `crates/kernel/tests/temporal_accumulators.rs`.
@@ -35,11 +35,8 @@ that the split ignores; no divergence-trend member.
 - Review checklist (physics) — the section gives the latch's layout per footprint with the resident quad, and shows it is dropped on evict and merge; the doc change is in this PR and the physics reviewer approves it before merge.
 
 ## Notes
-- Calibrations this task proposes: REQ-PAY-078.
-- Definitions this task writes: REQ-PAY-079, REQ-REF-045.
-- RQ-72 ruled: R-142 — the latch is evaluated on the GPU in the resolve pass, its state in GPU-resident per-quad
+- The latch is evaluated on the GPU in the resolve pass, its state in GPU-resident per-quad
   memory; `QuadReduction` carries only the verdict, the count of unresolved footprints, latched ones included. The
-  latch's storage layout in that memory is this task's R-72 definition.
-- REQ-PAY-078 is an R-71 calibration: proposed value and evidence in the PR; the human confirms at the M5 gate.
-- The horizon measurement must reuse the original discretisation (pitfalls §3, REQ-TOOL-038).
-- RQ-100 ruled: R-113 — REQ-REF-045 (the latch's layout) moves to M5 and is written here, where the latch is built.
+  latch's storage layout in that memory is this task's definition.
+- The time-reversal horizon is a calibration: proposed value and evidence in the PR; the human confirms at the M5 gate.
+- The horizon measurement must reuse the original discretisation (pitfalls §3): a diagnostic that re-runs trajectories reuses the same Δ_sync, grid, step parameters and horizon, never rescaled per window.

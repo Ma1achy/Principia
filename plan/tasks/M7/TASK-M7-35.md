@@ -41,61 +41,48 @@ parameters and the latch's quantisation are proposed with their evidence for the
   parameters constants-register entries marked provisional until the M7 gate, and its `chazy_class` read-side
   accessor generated beside `energy_drift`.
 - The `I_max` latch in the march: local per step, per sample and per copy, starting at `I_0`; persisted in the payload
-  in descriptor bits 10–14, log-quantised in half-octaves with REQ-PAY-106's quantisation, a ledger
+  in descriptor bits 10–14, log-quantised in half-octaves (32 levels up to 2¹⁶), a ledger
   edit that changes the schema version, the generated layout test updated as `last_symbol`'s was.
 - The Fewbody reference (`fewbody_resolved`, three-body) in `crates/validation`.
-- The ten fixtures of §12.1 as tests, each with its control arm, and §12.2 items 10 and 11 (R-548: the receding
+- The ten fixtures of §12.1 as tests, each with its control arm, and §12.2 items 10 and 11 (the receding
   stable hierarchy and the homothetic E < 0 expansion, their states written here); the live-playhead property test.
 - The calibration proposals for ε, `h_far` (with the gate and δ), `os_ratio`, settling τ and the latch's quantisation,
   with the drill-down's evidence, in the PR.
 
 ## Acceptance tests
-- `cargo test -p kernel chazy_fixtures` — the ten §12.1 fixtures with their control arms, on CPU-f64: HE; PE at outer `K/U = 1`, excursion at 0.5, and `coarse`; HE for the `e = 0.95` pair, its control inside the band with `K < U`; the two-stage H; H for three flying apart (E > 0); transient at E > 0 and B-so-far at rest; B-so-far with a fresh latch and OS-candidate at `I_max = 2·os_ratio·I`; B-stable with Mardling–Aarseth on, B-so-far off; the tidal gate's HE at d = 50, not at 20, the hierarchy gate committing on both; settling withholding HE when the shape moved; §12.2 item 10, B-stable for a stable hierarchy whose outer body is past `h_far` and receding (`v_r ≠ 0`), control: the code's order reads excursion; §12.2 item 11, B-so-far for the homothetic expansion with `E = −0.1 U₀` at 2.9 and 3.2–3.5 times its initial size, control: without the `E ≥ 0` guard it reads H, then P; R-595's arm, an E < 0 state passing step 1's geometric tests, with a bound pair in the parabolic band and the hierarchy gate passing, reads HE or PE from step 2, control: a classifier that skips step 2 for a guarded state reads B-so-far or OS-candidate and fails. Every output is one of the ten labels.
+- `cargo test -p kernel chazy_fixtures` — the ten §12.1 fixtures with their control arms, on CPU-f64: HE; PE at outer `K/U = 1`, excursion at 0.5, and `coarse`; HE for the `e = 0.95` pair, its control inside the band with `K < U`; the two-stage H; H for three flying apart (E > 0); transient at E > 0 and B-so-far at rest; B-so-far with a fresh latch and OS-candidate at `I_max = 2·os_ratio·I`; B-stable with Mardling–Aarseth on, B-so-far off; the tidal gate's HE at d = 50, not at 20, the hierarchy gate committing on both; settling withholding HE when the shape moved; §12.2 item 10, B-stable for a stable hierarchy whose outer body is past `h_far` and receding (`v_r ≠ 0`), control: the code's order reads excursion; §12.2 item 11, B-so-far for the homothetic expansion with `E = −0.1 U₀` at 2.9 and 3.2–3.5 times its initial size, control: without the `E ≥ 0` guard it reads H, then P; the further arm, an E < 0 state passing step 1's geometric tests, with a bound pair in the parabolic band and the hierarchy gate passing, reads HE or PE from step 2, control: a classifier that skips step 2 for a guarded state reads B-so-far or OS-candidate and fails. Every output is one of the ten labels.
 - `cargo test -p validation chazy_fewbody` — the reference arms: H for three flying apart, B-stable for the hierarchy (`ma_stable` true), HE at d = 50 and unresolved at d = 20 (tidal ratios 8 × 10⁻⁶ and 1.25 × 10⁻⁴), δ = 10⁻⁵.
 - `cargo test -p kernel chazy_i_max_latch` — the latch equals the offline maximum of `I` over a fixture trajectory at every step, never decreases, is `I_0` at step 0, survives persist boundaries as one uninterrupted latch, and differs between two ensemble copies of one sample.
 - `cargo test -p kernel chazy_live_playhead` — property test: for random ICs the label at `t` from a run stopped at `t` equals the label at `t` from the run continued; control: a variant reading the state at `t + Δ` fails.
-- Review (physics): the proposals for ε = 0.05, `h_far` = 5 with the hierarchy gate and δ = 10⁻⁵, `os_ratio` = 25 measured at the snapshot cadence while the latch updates every step, settling off each with the drill-down's §4.1 and §11.2 evidence, confirmed by the human at the M7 gate; and the latch's log half-octave 5-bit quantisation as ruled, with its measured effect on the OS-candidate labels.
+- Review (physics): the proposals for ε = 0.05, `h_far` = 5 with the hierarchy gate and δ = 10⁻⁵, `os_ratio` = 25 measured at the snapshot cadence while the latch updates every step, settling off each with the drill-down's §4.1 and §11.2 evidence, confirmed by the human at the M7 gate; and the latch's log half-octave 5-bit quantisation, with its measured effect on the OS-candidate labels.
 
 ## Notes
-- qa exceptions forced by R-545 (RQ-310: `I_max` takes descriptor bits 10–14), named per R-290 and R-369, each an `M`
-  line on a qa file whose commits are all qa's: `crates/ledger/tests/all/qa_TASK-M0-10.rs:106-155` (the reserved span, by then
+- Existing qa test files this task must edit, because `I_max` takes descriptor bits 10–14, each an `M` line on a qa file whose commits are all qa's: `crates/ledger/tests/all/qa_TASK-M0-10.rs:106-155` (the reserved span, by then
   10–14 after TASK-M3-11, is spent) and `crates/kernel/tests/qa_TASK-M0-10.rs:128-150` (the packer's descriptor bits);
   and `crates/kernel/tests/qa_TASK-M0-10_r288.rs:223-289` if `set_d_min`'s kept bits change. The code reviewer confirms
   no other assertion is weakened.
-- qa-file exceptions further to the above (qa re-check 5606819712 of PR #274, Q10; each span checked against the tree),
-  forced by R-545 (RQ-310: `I_max` takes bits 10–14):
+- Further qa-file edits forced by `I_max` taking bits 10–14:
   - `crates/kernel/tests/qa_TASK-M0-10.rs:333-371` (`reserved_bits_qa_zero_with_every_field_at_max`; `:359` asserts
-    `PACKED_A_RESERVED`, by then `[(10, 5)]` after TASK-M3-11), an `M` line under R-290, its commits all qa's.
+    `PACKED_A_RESERVED`, by then `[(10, 5)]` after TASK-M3-11), an `M` line, its commits all qa's.
   - `crates/ledger/tests/all/qa_TASK-M0-09.rs:172-179` (`check_packed`: `packed_a`'s reserved spans).
-    The file has implementer commits (382c9de2, 8952af9d, 7b3725ee beside qa's 2c567619), so R-290's qa-only rule does
-    not cover it: it is an exception applied per R-369, the ruling forcing the change.
+    The file has implementer commits (382c9de2, 8952af9d, 7b3725ee beside qa's 2c567619), so the qa-only rule does
+    not cover it: the change is forced by `I_max`'s storage.
   - `crates/ledger/tests/all/qa_TASK-M1-08.rs:460-489` (`with_qa_cat`: a test field at bits 10–11 and the reserved span
     narrowed to 12–15; once bits 10–14 are `I_max` the field overlaps it and `check::check`, `crates/ledger/src/gen/mod.rs:272`,
-    panics), an `M` line under R-290, its commits all qa's.
+    panics), an `M` line, its commits all qa's.
   - If the packer's change reaches it (an `I_max` argument to `pack_packed_a`, or a setter that writes bits 10–14):
     `crates/kernel/tests/qa_TASK-M0-11.rs:239-337` (`qa_payload_sizes_descriptor_bits_10_to_15_never_written` and its
-    controls, one reading "a packer that spends bit 15 must fail"), an `M` line under R-290, its commits all qa's.
-- R-548 (21 Oct 2026) rules the order, as the drill-down's §3.2 now gives it: transient before B-stable, B-stable
-  requiring E < 0 (RQ-318, option (c)); B-stable before excursion (RQ-324, option (b)); H, HP, P and the two-stage H
-  only at E ≥ 0 (RQ-325, option (b)). This is `classify`'s order with three changes, so prin-rs PR #32's measurements
+    controls, one reading "a packer that spends bit 15 must fail"), an `M` line, its commits all qa's.
+- The rule's order is as the drill-down's §3.2 gives it: transient before B-stable, B-stable
+  requiring E < 0; B-stable before excursion; H, HP, P and the two-stage H
+  only at E ≥ 0. This is `classify`'s order with three changes, so prin-rs PR #32's measurements
   (the drill-down's §4) are the code's, kept as the record. Two fixtures are added (§12.2 items 10 and 11), their
-  states written here under physics review. R-595 (25 Oct 2026, RQ-521 (a)): an E < 0 state that passes the dispersal step's
+  states written here under physics review. An E < 0 state that passes the dispersal step's
   geometric tests goes on to the hierarchy step and may read HE, PE, B-stable or excursion; no ported fixture reaches
-  it, so its arm's state is written here under physics review. *Was:* "Whether an E < 0 state that passes the
-  dispersal step's geometric tests may read HE, PE or excursion in the hierarchy step is RQ-521; REQ-PAY-099 waits on it
-  for that clause only, and no fixture reaches it."
-  *Was:* "The rule's order differs between the spec's table and the code in two places: … REQ-PAY-099 waits on the
-  rulings for those clauses only. The fixtures reach neither case." and "`classify` enforces the E > 0 certificate by
-  its order but never tests E in the dispersal step or the two-stage H; whether to guard them with E ≥ 0 is RQ-325, and
-  REQ-PAY-099 waits on it for those clauses (drill-down §2)."
-- Where `I_max` is stored is ruled: descriptor bits 10–14, log-quantised in half-octaves (32 levels to
-  2¹⁶). REQ-PAY-105 and REQ-PAY-106 no longer wait. *Was:* "Where `I_max` is stored is RQ-310 (for the human). Until it
-  rules, the latch is local and per step, and the persistence test runs on the latch's local value; REQ-PAY-105 and
-  REQ-PAY-106 wait on it."
+  it, so its arm's state is written here under physics review.
+- `I_max` is stored in descriptor bits 10–14, log-quantised in half-octaves (32 levels to
+  2¹⁶).
 - Outside the fixtures `R_0` is computed from the initial state; the fixtures pass `R_0 = 1`, as written (§12.1).
-- Applied per R-369: the classifier's code placement (shared kernel source, generated accessor) is this task's; the
+- The classifier's code placement (shared kernel source, generated accessor) is this task's; the
   accessor must read only the live state, the masses, `E_0`, `R_0` and `I_max`.
-- The ledger qa paths above are under `crates/ledger/tests/all/` since TASK-M0-80 (19 Nov 2026), which made ledger's
-  tests one binary, `all`; the line spans are unchanged (code review 5984285992 of PR #565, F1). *Was:*
-  `crates/ledger/tests/qa_TASK-M0-10.rs:106-155`, `crates/ledger/tests/qa_TASK-M0-09.rs:172-179` and
-  `crates/ledger/tests/qa_TASK-M1-08.rs:460-489`.
+- The ledger qa paths above are under `crates/ledger/tests/all/` (ledger's tests are one binary, `all`); the line spans are unchanged.

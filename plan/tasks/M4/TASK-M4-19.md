@@ -31,6 +31,4 @@ The first measurements of the kernel the corpus leaves to the build. The march k
 - `cargo test -p engine tier_n_cap` — Ultra and Extreme have N = 16 (N² = 256); proposal: their E and render scale with evidence (the N = 8 vs 16 benchmark, the memory estimator), reviewer-checked, confirmed by the human at the M4 gate and recorded in decisions.md.
 
 ## Notes
-- R-132 settles the gap R-43 left: Ultra and Extreme cap N at 16 (memory_tiers §4 conformed in step 7) and scale through E and render scale, whose values stay calibrated here.
-- Closes, for gaps the corpus leaves open: REQ-PERF-086 (R-71 calibration of E and render scale; N ruled by R-132).
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".
+- Ultra and Extreme cap N at 16 and scale through E and render scale, whose values stay calibrated here.

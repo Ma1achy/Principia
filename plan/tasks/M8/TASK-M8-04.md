@@ -39,5 +39,4 @@
 
 ## Notes
 - The lints run on every later GUI task's PR; the window tasks add their strings under the same check.
-- R-390: TASK-M6-24 builds the gui crate's app, its F3 toggle and its client on the mock engine; this task depends on it and adds the firewall (the visibility pass, the compile-fail test, `cargo xtask lint-gui`) over that code and every later track task's, keeping every requirement it closes.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui".
+- TASK-M6-24 builds the gui crate's app, its F3 toggle and its client on the mock engine; this task depends on it and adds the firewall (the visibility pass, the compile-fail test, `cargo xtask lint-gui`) over that code and every later track task's, keeping every requirement it closes.

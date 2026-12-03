@@ -36,7 +36,3 @@ The ground-truth validation suite exists in `crates/validation`, separate from p
 - The note lists each fixture with its source and the quantities asserted; physics reviewer approved.
 - The proposal cites the reference computation's regularisation and derives the benchmark r_coll from it; the human confirms it at the M3 gate and it is recorded in decisions.md.
 - The note gives the Path B entry's signature and what it bypasses; physics reviewer approved.
-
-## Notes
-- Calibrations proposed here (R-71; human confirmation at the M3 gate, then recorded in decisions.md): REQ-VAL-128.
-- Definitions written here (R-72; physics reviewer approves before merge): REQ-VAL-126, REQ-VAL-129.
