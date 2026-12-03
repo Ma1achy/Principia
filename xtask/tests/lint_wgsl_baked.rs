@@ -4,7 +4,7 @@
 //! `baked` word taken off puts it in the block.
 
 use validation::negative_control;
-use xtask::lint_wgsl::uniform_block;
+use xtask::lint_wgsl::{is_template, uniform_block};
 
 fn check_block(baked: &str) {
     let source = format!(
@@ -31,4 +31,27 @@ negative_control!(
     "the same uniform without the `baked` word is in the block",
     expected = "a baked uniform is in the block",
     check_block("")
+);
+
+/// A node that reads a baked uniform through a word is a template even with no `//? when` line.
+fn check_template(read: &str) {
+    let source = format!(
+        "// @uniform kernel: u32 = 0 [0, 2] baked\nfn colour(ctx: Ctx) -> vec3<f32> {{\n    {read}\n    return vec3<f32>(0.0);\n}}\n"
+    );
+    assert!(
+        is_template(&source),
+        "a node written through a baked word is not a template: {read}"
+    );
+}
+
+#[test]
+fn a_node_reading_a_baked_word_is_a_template() {
+    check_template("uniforms.kernel.weights");
+}
+
+negative_control!(
+    a_node_reading_a_baked_word_is_a_template,
+    "a node that reads no baked word is no template",
+    expected = "is not a template",
+    check_template("let w = 1.0;")
 );

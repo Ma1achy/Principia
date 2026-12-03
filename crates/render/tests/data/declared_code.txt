@@ -6,6 +6,8 @@ Presentation registry colour/margin: b7b0fd7870998ce5
 Debug registry colour/margin: af29c2d2ce35ef93
 Presentation registry colour/outcome_state: 90ce2755a55ae6c1
 Debug registry colour/outcome_state: c33e2bbe197985ef
+Presentation registry colour/site_blend: 615ed842f4e5682c
+Debug registry colour/site_blend: d4469b6a71ea3ca6
 Presentation registry combiner/multiply: e02eec6c10a3a374
 Debug registry combiner/multiply: de6f104a24c489be
 Presentation registry combiner/pass_through: 3ed59454efe8bbdc

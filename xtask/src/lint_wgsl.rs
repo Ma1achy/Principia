@@ -682,11 +682,23 @@ fn lint_frag(root: &Path, accessors: &BTreeSet<String>) -> Result<Vec<FileReport
     Ok(reports)
 }
 
-/// Whether `source` is written through the words of a baked parameter, a `//? when` line, so it is no WGSL as written.
-fn is_template(source: &str) -> bool {
-    source
+/// Whether `source` is written through the words of a baked parameter: it has a `//? when` line, or reads a baked
+/// uniform as `uniforms.<name>.<word>`, so it is no WGSL as written.
+pub fn is_template(source: &str) -> bool {
+    let baked: Vec<&str> = source
         .lines()
-        .any(|l| l.trim_start().starts_with("//? when "))
+        .filter_map(|l| l.trim_start().strip_prefix("// @uniform"))
+        .filter(|rest| rest.trim_end().ends_with(" baked"))
+        .filter_map(|rest| rest.split_once(':').map(|(name, _)| name.trim()))
+        .collect();
+    source.lines().any(|l| {
+        let l = l.trim_start();
+        l.starts_with("//? when ")
+            || (!l.starts_with("//")
+                && baked
+                    .iter()
+                    .any(|name| l.contains(&format!("uniforms.{name}."))))
+    })
 }
 
 /// `source` with each `field` uniform read as the field it defaults to, as the assembler writes it into the code:

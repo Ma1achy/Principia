@@ -259,6 +259,8 @@ pub const REPLACE_L: &str = "replace_l";
 /// See [`PASS_THROUGH`].
 pub const FIELD_RAMP: &str = "field_ramp";
 /// See [`PASS_THROUGH`].
+pub const SITE_BLEND: &str = "site_blend";
+/// See [`PASS_THROUGH`].
 pub const EDGE_LINE: &str = "edge_line";
 
 /// The debug catalogue's generated views, by field: the registry's entries under [`GENERATED_DIR`].

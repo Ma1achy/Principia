@@ -901,6 +901,19 @@ fn check_no_new_words(extra: Option<&str>) {
             );
             continue;
         }
+        if id.ends_with("/site_blend") {
+            assert!(
+                d.uniforms.iter().all(|u| !matches!(
+                    u.ty,
+                    UniformType::Gradient(_)
+                        | UniformType::Lut(_)
+                        | UniformType::Field
+                        | UniformType::Image
+                )),
+                "{id} uses a version 2 word other than its two lists and its one port"
+            );
+            continue;
+        }
         assert!(
             d.described.ports.is_empty()
                 && d.uniforms.iter().all(|u| !matches!(

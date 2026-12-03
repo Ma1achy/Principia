@@ -11,4 +11,7 @@ pub mod defaults;
 pub mod field_ramp;
 pub mod outcome;
 pub mod palette;
+pub mod site_blend;
+pub mod sites;
 pub mod space;
+pub mod swatch;
