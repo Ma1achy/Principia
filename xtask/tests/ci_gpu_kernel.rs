@@ -35,6 +35,10 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// A full run: anything but a draft PR, or a draft with the `full-ci` label.
+#[cfg(unix)]
+const FULL: &str = "(github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))";
+
 /// `text` with `from` replaced by `to`; the edit must apply.
 #[cfg(all(unix, feature = "controls"))]
 fn edited(text: &str, from: &str, to: &str) -> String {
@@ -798,7 +802,7 @@ fn check_gate(ci: &str) {
     );
     assert_eq!(
         gate["if"].as_str(),
-        Some("always() && needs.gpu-touch.outputs.run != 'false'"),
+        Some(format!("always() && {FULL} && needs.gpu-touch.outputs.run != 'false'").as_str()),
         "when gpu-kernel runs"
     );
     let shard = &ci["jobs"]["gpu-shard"];
@@ -881,7 +885,7 @@ mod gate_not_always {
         gpu_kernel_passes_only_when_every_shard_did,
         "a gate skipped when a shard fails",
         expected = "when gpu-kernel runs",
-        check_gate(&edited(CI, "if: always() && needs", "if: needs"))
+        check_gate(&edited_in(CI, "gpu-kernel", "if: always() && ", "if: "))
     );
 }
 
@@ -902,7 +906,11 @@ fn check_test_gate(ci: &str) {
         gate["name"].is_badvalue(),
         "test reports under another name"
     );
-    assert_eq!(gate["if"].as_str(), Some("always()"), "when test runs");
+    assert_eq!(
+        gate["if"].as_str(),
+        Some(format!("always() && {FULL}").as_str()),
+        "when test runs"
+    );
     let shard = &ci["jobs"]["test-shard"];
     assert_eq!(
         shard["needs"].as_str(),
@@ -991,7 +999,7 @@ mod test_gate_not_always {
         test_passes_only_when_the_build_and_every_shard_did,
         "a gate skipped when a shard fails",
         expected = "when test runs",
-        check_test_gate(&edited(CI, "if: always()\n    runs-on", "runs-on"))
+        check_test_gate(&edited_in(CI, "test", "if: always() && ", "if: "))
     );
 }
 

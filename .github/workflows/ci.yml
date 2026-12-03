@@ -9,6 +9,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # A draft runs fmt, clippy, checks and the test build; marking it ready, or the `full-ci` label, runs the rest.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   schedule:
     - cron: "41 2 * * *"
   workflow_dispatch:
@@ -113,6 +115,7 @@ jobs:
   test-shard:
     name: test (${{ matrix.shard }}/6)
     needs: build-tests
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -191,7 +194,7 @@ jobs:
     # What branch protection requires: passes only when the build and every shard did. `always()`, as without it a
     # failed shard would skip this job, and a skipped required check passes.
     needs: [build-tests, test-shard]
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -238,7 +241,7 @@ jobs:
   kernel-wgsl:
     # On a PR that touches the kernel or the checked-in WGSL: the rust-gpu kernel build alone, which fails when
     # crates/render/wgsl no longer matches the kernel's translation, in a few minutes, ahead of gpu-kernel's shards.
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -281,6 +284,7 @@ jobs:
         run: cargo xtask build-kernel
 
   gpu-touch:
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -386,7 +390,7 @@ jobs:
     # gpu-touch said no: a gpu-touch that failed says neither, and fails this job. `always()`, as without it a failed or
     # cancelled shard would skip this job.
     needs: [gpu-touch, gpu-shard]
-    if: always() && needs.gpu-touch.outputs.run != 'false'
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci')) && needs.gpu-touch.outputs.run != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
