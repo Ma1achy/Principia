@@ -8,12 +8,11 @@
 //! valid cell and broadcasts it ([`BurrauLattice::cells`]); the fragment preset decodes per pixel and the cell's
 //! constancy shows.
 //!
-//! **An invalid cell.** The plan is unclear here: it names the validity check but not what an invalid cell decodes to;
-//! chose `ν` clamped into `[1/M, (M − 1)/M]`, because a decode must be total, while [`Chart::validate`] rejects the
-//! cell and no per-cell dispatch integrates it.
+//! **An invalid cell** decodes at `ν` clamped into `[1/M, (M − 1)/M]`: a decode must be total, while
+//! [`Chart::validate`] rejects the cell and no per-cell dispatch integrates it.
 //!
-//! The plan is unclear here; chose to keep this chart out of [`super::REGISTRY`], as [`super::ThirdBody`] is, because a
-//! registry name also brings a digest row, an edge row and a saved-chart parent index, none of which the plan gives it.
+//! **Not in [`super::REGISTRY`]**, as [`super::ThirdBody`] is: a registry name also brings a digest row, an edge row
+//! and a saved-chart parent index, none of which this chart has.
 //!
 //! The gcd is a bounded `while`, as the GPU build holds every loop to.
 

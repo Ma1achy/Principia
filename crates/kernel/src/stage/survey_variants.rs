@@ -17,9 +17,8 @@
 //! shadow would be the failed one and `ftle` would read invalid; the pair has no entry.
 //!
 //! **The march stops at `min(k_stop, horizon)`** by shortening the loop values' horizon, and a sample so stopped short
-//! is relabelled `running` from `bounded`, as the plain survey labels it. The plan is unclear here: the shadow's march
-//! has no stop-index entry and the wrapper is another task's; chose the shortened horizon and the relabel, because the
-//! two then write the sample the plain survey writes.
+//! is relabelled `running` from `bounded`, as the plain survey labels it. The shadow's march has no stop-index entry, so
+//! the shortened horizon and the relabel are what make it write the sample the plain survey writes.
 //!
 //! No workgroup memory, no storage slice in a struct: the same shape as [`super::survey`].
 

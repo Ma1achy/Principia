@@ -86,8 +86,8 @@ pub fn beyond_gallery<'a>(
 }
 
 /// Pipelines made on first use: each entry's the first time a chart lowering to it is applied, then kept.
-// The plan is unclear here: it asks for the creation "inside the re-integration", but no integration reads a decode
-// entry now; chose creation when the lowering is applied, which is where a chart switch would start that work.
+// Creation is when the lowering is applied, not inside a re-integration: no integration reads a decode entry, and
+// applying the lowering is where a chart switch starts that work.
 pub struct Lazy<P> {
     made: BTreeMap<&'static str, P>,
 }
@@ -310,8 +310,7 @@ pub enum Edit {
     /// Pan, zoom or tilt: new records and uniforms, never a new pipeline.
     Navigation,
     /// A tier change: the occupant its table binds ([`default_occupant`]) and its `E`.
-    // The plan is unclear here: "a tier change of N" names no table; chose the occupant the tier binds, the one thing
-    // a tier changes that an entry is compiled for.
+    // The occupant the tier binds is the one thing a tier changes that an entry is compiled for.
     Tier(Tier),
     /// The shadow switched.
     Ftle(bool),

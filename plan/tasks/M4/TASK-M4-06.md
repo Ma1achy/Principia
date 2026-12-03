@@ -50,7 +50,6 @@ Compute-side lowering, per lowering Part 3 and its appendix: chart type, link se
 - `cargo test -p engine trajectories_per_pixel` — trajectory count per pixel = (E+1) with the FTLE-off variant and 2(E+1) with the FTLE-on variant (the tier names "below Medium" / "from Medium up" arrive with the tier table, REQ-PERF-014 in M5) (REQ-RENDER-031).
 - `cargo test -p engine copy_offsets` — copy 0's offset is exactly zero; copy k's offset equals (Halton_k − ½) scaled to the footprint for k = 1..E (REQ-INT-083).
 - `cargo xtask golden decode-preset` — the DECODE preset for the Burrau int lattice matches a CPU-decoded reference image, without special-casing (REQ-RENDER-082).
-- `cargo test -p engine gpu_f32_band_edge_walk` — the GPU edge walk over HeldLz, HeldK and the Burrau charts, run in the GPU job with its criterion written first, its result in the PR: band refusals labelled rounding, no GPU-accepted non-system; controls: a band refusal drawn as the edge fails, an accepted non-system fails (REQ-CHART-152).
 
 ## Notes
 - RQ-71 ruled: R-141 — the shape sphere's row carries `system_image: n-to-1`, n = 2; `DoubleCover` stays only for the full-range Burrau chart (R-157) (REQ-CHART-037).
