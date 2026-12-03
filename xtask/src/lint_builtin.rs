@@ -37,6 +37,12 @@ pub const ALLOWED: [&str; 3] = [
 /// Names that are also everyday words: the id is checked, the bare name is not.
 const EVERYDAY: [&str; 1] = ["field"];
 
+/// Read-side fields a shipped source is named after. A stain draws a field and its source is called by the same word
+/// (`chazy_final` is both): as a literal the word names the field, as the Chazy table's `name` does; a spelling of the
+/// source is its id, `colour/chazy_final`, which stays a finding. They are Rust read-side functions
+/// (`ledger::gen::read`), so no ledger table lists them.
+const FIELDS: [&str; 2] = ["chazy_final", "chazy_status"];
+
 /// One finding: its file, line and what was found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
@@ -207,7 +213,10 @@ pub fn check(root: &Path) -> Result<Vec<Finding>, String> {
     if ids.is_empty() {
         return Err(format!("no shipped source under {FRAG}"));
     }
-    let names = names(&ids);
+    let mut names = names(&ids);
+    if !fields_are_nodes() {
+        names.retain(|n| !FIELDS.contains(&n.as_str()));
+    }
     let mut files = Vec::new();
     for dir in CRATES {
         collect(root, Path::new(dir), &mut files)?;
@@ -231,6 +240,35 @@ pub fn check(root: &Path) -> Result<Vec<Finding>, String> {
         );
     }
     Ok(found)
+}
+
+/// A test's control: a lint that takes a field's name for a node's.
+#[cfg(feature = "controls")]
+pub mod probe {
+    use std::cell::Cell;
+
+    thread_local! {
+        static FIELDS_ARE_NODES: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// `f` run with a field's name read as a shipped source's.
+    pub fn fields_are_nodes_in<T>(f: impl FnOnce() -> T) -> T {
+        let before = FIELDS_ARE_NODES.with(|l| l.replace(true));
+        let out = f();
+        FIELDS_ARE_NODES.with(|l| l.set(before));
+        out
+    }
+
+    pub(super) fn on() -> bool {
+        FIELDS_ARE_NODES.with(Cell::get)
+    }
+}
+
+fn fields_are_nodes() -> bool {
+    #[cfg(feature = "controls")]
+    return probe::on();
+    #[cfg(not(feature = "controls"))]
+    false
 }
 
 /// Runs the lint over the workspace whose `Cargo.toml` is `manifest`.
