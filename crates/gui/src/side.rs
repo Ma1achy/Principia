@@ -73,7 +73,8 @@ pub trait EngineSide {
     /// Asks the engine side to recompile the stain (the Problems pane's Recompile).
     fn recompile(&mut self);
 
-    /// Whether the stain is compiling in the background, so the app draws on until it is done though no input comes.
+    /// Whether the stain is compiling in the background, or the field is still being computed, so the app draws on
+    /// until it is done though no input comes.
     fn compiling(&self) -> bool {
         false
     }
@@ -89,6 +90,10 @@ pub trait EngineSide {
     fn computing(&self) -> bool {
         false
     }
+
+    /// The engine side's own work for this frame, before the frame draws: a field computed a little at a time takes
+    /// its next share here. Nothing by default.
+    fn work(&mut self) {}
 
     /// `computeIC` (trajectory_viewing §1, §6): the sample of the IC `ic`, given at the figure point `at`, integrated
     /// under the sim key as it stands and read at the playhead, as the hover's sample is: what the Trajectory panel's
@@ -158,6 +163,8 @@ pub struct RealSide {
     stain: Mutex<crate::real::stain::Compiler>,
     /// The service that recomputes the field when the sim key changes; none draws the one field the canvas holds.
     service: Option<FieldService>,
+    /// The browser's backend behind the same trigger: no worker threads, so the passes are marched a share a frame.
+    stepped: Option<crate::real::stepped::Stepped>,
     /// The samples across and up of the figure's rect, the full pass's size, once the figure has been told its size:
     /// the first frame's span comes before its view, so a request waits for it.
     target: Option<[usize; 2]>,
@@ -173,6 +180,7 @@ impl RealSide {
             canvas: None,
             stain: Mutex::default(),
             service: None,
+            stepped: None,
             target: None,
             restart: false,
         }
@@ -189,6 +197,7 @@ impl RealSide {
             canvas: Some(canvas),
             stain: Mutex::default(),
             service: None,
+            stepped: None,
             target: None,
             restart: false,
         }
@@ -201,32 +210,59 @@ impl RealSide {
         self
     }
 
+    /// The side following the sim key through the browser's backend: the same trigger and passes as
+    /// [`RealSide::following`], marched on this thread a share a frame ([`EngineSide::work`]).
+    pub fn following_stepped(mut self, stepped: crate::real::stepped::Stepped) -> Self {
+        self.stepped = Some(stepped);
+        self
+    }
+
     /// The field service, when the side follows the key.
     pub fn service(&self) -> Option<&FieldService> {
         self.service.as_ref()
     }
 
-    /// Hands the service the sim key and the figure's size, and draws the newest frame it has delivered: the finest
-    /// pass of the key, the older ones passed over.
+    /// Hands the backend, the service or the browser's stepped one, the sim key and the figure's size, then draws what
+    /// it has delivered. One trigger for both: only the backend differs.
     fn follow(&mut self) {
-        let (Some(service), Some(canvas), Some(target)) =
-            (&self.service, &self.canvas, self.target)
-        else {
+        let Some(target) = self.target else {
             return;
         };
-        if std::mem::take(&mut self.restart) {
-            service.restart(self.store.sim(), target);
-        } else {
-            service.request(self.store.sim(), target);
+        let restart = std::mem::take(&mut self.restart);
+        let sim = self.store.sim().clone();
+        if let Some(service) = &self.service {
+            if restart {
+                service.restart(&sim, target);
+            } else {
+                service.request(&sim, target);
+            }
         }
-        if let Some(why) = service.take_failure() {
+        if let Some(stepped) = &mut self.stepped {
+            if restart {
+                stepped.restart(&sim, target);
+            } else {
+                stepped.request(&sim, target);
+            }
+        }
+        self.deliver();
+    }
+
+    /// Draws the newest frame the backend has delivered: the finest pass of the key, the older ones passed over; logs
+    /// a failure.
+    fn deliver(&mut self) {
+        let (frames, failure) = match (&mut self.stepped, &self.service) {
+            (Some(stepped), _) => (stepped.drain(), stepped.take_failure()),
+            (None, Some(service)) => (service.drain(), service.take_failure()),
+            (None, None) => return,
+        };
+        if let Some(why) = failure {
             self.store.log(
                 Severity::Error,
                 Source::Integrator,
                 format!("the field: {why}"),
             );
         }
-        let Some(frame) = service.drain().pop() else {
+        let (Some(frame), Some(canvas)) = (frames.into_iter().last(), &self.canvas) else {
             return;
         };
         match crate::real::Payload::of_frame(frame) {
@@ -293,7 +329,11 @@ impl RealSide {
                 ),
             ),
         };
-        self.store.log(severity, Source::Stain, line);
+        self.note(severity, Source::Stain, line);
+    }
+
+    fn note(&mut self, severity: Severity, source: Source, line: String) {
+        self.store.log(severity, source, line);
     }
 }
 
@@ -354,11 +394,15 @@ impl EngineSide for RealSide {
         if let Some(service) = &self.service {
             service.cancel();
         }
+        if let Some(stepped) = &mut self.stepped {
+            stepped.cancel();
+        }
     }
 
     /// Whether the service has frames still to come, so the app draws on until they are in.
     fn computing(&self) -> bool {
         self.service.as_ref().is_some_and(FieldService::busy)
+            || self.stepped.as_ref().is_some_and(|s| s.busy())
     }
 
     fn time_source(&mut self) -> Option<&mut dyn TimeSource> {
@@ -395,6 +439,15 @@ impl EngineSide for RealSide {
     fn compiling(&self) -> bool {
         let drawn = self.canvas.as_ref().is_some_and(|c| c.drew_compiling());
         self.compiler().compiling() || drawn
+    }
+
+    /// The next share of the field where the backend is the browser's, and a picture of it on the canvas where a pass
+    /// has finished.
+    fn work(&mut self) {
+        if let Some(stepped) = &mut self.stepped {
+            stepped.step(crate::real::progress::FRAME_BUDGET);
+            self.deliver();
+        }
     }
 
     /// None: the real engine's `computeIC` and its Trajectory panel are TASK-M8-10's and TASK-M8-11's.

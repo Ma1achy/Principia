@@ -6,7 +6,10 @@
 //! nothing does when the stain changes: an edit of the graph draws the same records another way. `field.wgsl` draws
 //! the outcome palette's image of a field with no stain, what the tests hold the outcome stain's picture to.
 
+pub mod progress;
 pub mod stain;
+pub mod stepped;
+pub mod web;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -524,7 +527,7 @@ impl RealCanvas {
 
     /// The field the draws show: the tests'.
     #[cfg(test)]
-    pub(crate) fn field(&self) -> Field {
+    pub(crate) fn drawn_field(&self) -> Field {
         self.current().1.field.clone()
     }
 

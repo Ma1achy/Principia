@@ -26,7 +26,7 @@ use yaml_rust2::{Yaml, YamlLoader};
 const WORKFLOW: &str = ".github/workflows/win-gpu.yml";
 const SCRIPT: &str = ".github/scripts/mtime_restore.ps1";
 /// The jobs that compile on the runner itself (`ci_compile_cache.rs` holds the same list).
-const COMPILES: [&str; 2] = ["win-vulkan", "win-self-check"];
+const COMPILES: [&str; 3] = ["win-vulkan", "win-dx12", "win-self-check"];
 const STEP_NAME: &str = "Unchanged sources keep their mtimes";
 /// The step's script, whole: fetched at the job's own commit, a failed fetch refusing, started fail closed.
 const STEP_RUN: &str = "$restore = Join-Path $env:RUNNER_TEMP 'mtime_restore.ps1'

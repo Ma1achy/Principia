@@ -99,6 +99,7 @@ mod tests {
     mod mock_legend_keys;
     mod mock_live_drag;
     mod mock_lock_badge;
+    mod mock_manifold_panel;
     mod mock_manifold_resets;
     mod mock_manifold_sections;
     mod mock_manifold_view;
@@ -127,6 +128,7 @@ mod tests {
     mod real_recompute;
     mod real_stain;
     mod real_stain_drawn;
+    mod real_stepped;
     mod run_fields;
     mod save_view_as_chart;
     mod saved_latent_chart;
@@ -137,6 +139,7 @@ mod tests {
     mod theme;
     mod tilt_targets;
     mod two_tilt_maps;
+    mod web_real_field;
     mod your_shaders;
     mod your_stains;
 }

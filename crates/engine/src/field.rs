@@ -50,7 +50,7 @@ use render::colour::outcome::{shown, Shown, Swatch, K, SWATCHES};
 use crate::compute::ComputeError;
 use crate::contract::sim_config::{SimConfig, Window};
 use crate::decode_dispatch::decode_only_with;
-use crate::first_slice::{narrow, uniforms, Quad};
+use crate::first_slice::{narrow, uniforms, MarchKey, Quad};
 
 pub mod ensemble;
 pub mod measured;
@@ -443,60 +443,22 @@ impl Cpu {
         e: u32,
         cancel: Option<&Cancel>,
     ) -> Result<Option<Copies>, ComputeError> {
-        let key = uniforms(sim.horizon.t).map_err(|e| ComputeError(format!("{e:?}")))?;
-        let params = heggie_params();
-        let k_target = boundaries(sim.horizon.t, &params);
-        let quad = Quad {
-            chart: latent(sim),
-            window,
-            size,
-        };
-        let decode_key = SimConfig {
-            kernel_variant: sim.kernel_variant,
-            ..quad.sim_key()
-        };
-        let n = quad.len();
-        let sample = |j: usize| -> Result<Option<(Outcome, Record)>, ComputeError> {
-            if cancel.is_some_and(Cancel::is_set) {
-                return Ok(None);
-            }
-            let out = decode_only_with::<Latent<f32>, Defaults>(
-                &quad.chart,
-                ensemble::point(&quad, j % n, (j / n) as u32),
-                &decode_key,
-                None,
-            )?;
-            let s = record::sample(
-                &narrow(&out.ic),
-                out.degenerate,
-                key.radius,
-                k_target,
-                &params,
-                key.stop_on_escape,
-                word,
-            );
-            Ok(Some((
-                s.outcome,
-                Record {
-                    sim: s.sim,
-                    word: s.word,
-                    ic: record::narrow_descriptor(&out.descriptor),
-                },
-            )))
-        };
+        let marcher = Marcher::new(sim, window, size, word)?;
+        let n = marcher.len();
         let Some(done) = pool
-            .map(n * (e as usize + 1), sample)?
+            .map(n * (e as usize + 1), |j| {
+                if cancel.is_some_and(Cancel::is_set) {
+                    return Ok(None);
+                }
+                marcher.copy(j % n, (j / n) as u32).map(Some)
+            })?
             .into_iter()
             .collect::<Option<Vec<_>>>()
         else {
             return Ok(None);
         };
         let (outcomes, records) = done.into_iter().unzip();
-        Ok(Some((
-            outcomes,
-            records,
-            record::read_params(k_target, &params),
-        )))
+        Ok(Some((outcomes, records, marcher.read())))
     }
 
     /// The field of `e + 1` copies per sample ([`Supersampled`]) on the workers of `pool`: copy 0 is
@@ -520,6 +482,123 @@ impl Cpu {
             copies: e,
             size,
             outcomes,
+            records,
+            read,
+        })
+    }
+}
+
+/// One sample of a field at a time: the CPU march [`Cpu`] runs, with its setup done once, for a caller that computes
+/// the samples in a schedule of its own (the browser's, which has no worker threads and must keep its page
+/// responsive). [`Cpu`]'s records are these, bit for bit, in whatever order they are asked for.
+pub struct Marcher {
+    quad: Quad<Latent<f32>>,
+    decode_key: SimConfig,
+    key: MarchKey,
+    params: HgParams<f32>,
+    k_target: u32,
+    word: bool,
+    horizon: f64,
+}
+
+impl Marcher {
+    /// The march of `sim`'s chart over `window`, `size` samples, the words marched where `word`. An error where the
+    /// sim key cannot be computed.
+    pub fn new(
+        sim: &SimConfig,
+        window: Window,
+        size: [usize; 2],
+        word: bool,
+    ) -> Result<Self, ComputeError> {
+        let key = uniforms(sim.horizon.t).map_err(|e| ComputeError(format!("{e:?}")))?;
+        let params = heggie_params();
+        let k_target = boundaries(sim.horizon.t, &params);
+        let quad = Quad {
+            chart: latent(sim),
+            window,
+            size,
+        };
+        let decode_key = SimConfig {
+            kernel_variant: sim.kernel_variant,
+            ..quad.sim_key()
+        };
+        Ok(Self {
+            quad,
+            decode_key,
+            key,
+            params,
+            k_target,
+            word,
+            horizon: sim.horizon.t,
+        })
+    }
+
+    /// How many samples the field has, `w·h`.
+    pub fn len(&self) -> usize {
+        self.quad.len()
+    }
+
+    /// Whether the field has no sample.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Copy `copy` of sample `i`, row-major: copy 0 is the field's own sample.
+    pub fn copy(&self, i: usize, copy: u32) -> Result<(Outcome, Record), ComputeError> {
+        let out = decode_only_with::<Latent<f32>, Defaults>(
+            &self.quad.chart,
+            ensemble::point(&self.quad, i, copy),
+            &self.decode_key,
+            None,
+        )?;
+        let s = record::sample(
+            &narrow(&out.ic),
+            out.degenerate,
+            self.key.radius,
+            self.k_target,
+            &self.params,
+            self.key.stop_on_escape,
+            self.word,
+        );
+        Ok((
+            s.outcome,
+            Record {
+                sim: s.sim,
+                word: s.word,
+                ic: record::narrow_descriptor(&out.descriptor),
+            },
+        ))
+    }
+
+    /// Sample `i`: [`Marcher::copy`] 0.
+    pub fn sample(&self, i: usize) -> Result<(Outcome, Record), ComputeError> {
+        self.copy(i, 0)
+    }
+
+    /// The read side's values for the records.
+    pub fn read(&self) -> kernel::payload::ReadParams {
+        record::read_params(self.k_target, &self.params)
+    }
+
+    /// The field of `outcomes` with their `records`, both `w·h` in the field's order, as [`Cpu::stored_on`] returns
+    /// them. Refused as it is, where the march targets more than 65535 sync boundaries, `t_end_step`'s 16 bits.
+    pub fn stored(
+        &self,
+        outcomes: Vec<Outcome>,
+        records: Vec<Record>,
+    ) -> Result<Stored, ComputeError> {
+        let read = self.read();
+        if read.horizon_steps > 0xffff {
+            return Err(ComputeError(format!(
+                "the horizon {} is {} sync boundaries, past the 65535 a stored step count holds",
+                self.horizon, read.horizon_steps
+            )));
+        }
+        Ok(Stored {
+            field: Field {
+                size: self.quad.size,
+                outcomes,
+            },
             records,
             read,
         })

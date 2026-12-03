@@ -96,7 +96,7 @@ fn check_shows_the_key(side: &mut RealSide, canvas: &RealCanvas, size: [usize; 2
     let sim = side.engine().snapshot().sim;
     let want = Cpu.field(&sim, sim.chart.window, size).expect("a field");
     assert_eq!(
-        canvas.field(),
+        canvas.drawn_field(),
         want,
         "the canvas does not show the field of the sim key"
     );

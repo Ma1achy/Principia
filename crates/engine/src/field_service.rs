@@ -109,6 +109,33 @@ struct Key {
     size: [usize; 2],
 }
 
+/// The one view-changed trigger, shared by every backend's driver (this service's worker thread, and the browser's
+/// per-frame march): a job starts where the sim key or the target size differs from the last request's, or on a restart.
+#[derive(Default)]
+pub struct Trigger {
+    last: Option<Key>,
+}
+
+impl Trigger {
+    /// Whether a request for `sim` at `size` starts a job; the request becomes the last one where it does.
+    pub fn fires(&mut self, sim: &SimConfig, size: [usize; 2], restart: bool) -> bool {
+        let key = Key {
+            sim: sim.clone(),
+            size,
+        };
+        if self.last.as_ref() == Some(&key) && !restart {
+            return false;
+        }
+        self.last = Some(key);
+        true
+    }
+
+    /// Whether any request has been made.
+    pub fn started(&self) -> bool {
+        self.last.is_some()
+    }
+}
+
 struct Job {
     key: Key,
     generation: u64,
@@ -118,7 +145,7 @@ struct Job {
 #[derive(Default)]
 struct State {
     /// The key last requested.
-    last: Option<Key>,
+    trigger: Trigger,
     /// The count of keys superseded or started: a frame of an older one is never delivered.
     generation: u64,
     /// The job waiting for the worker: only ever the newest.
@@ -209,16 +236,17 @@ impl FieldService {
     }
 
     fn ask(&self, sim: &SimConfig, size: [usize; 2], restart: bool) -> bool {
+        let mut st = self.shared.lock();
+        if self.faults.no_trigger && st.trigger.started() {
+            return false;
+        }
+        if !st.trigger.fires(sim, size, restart) {
+            return false;
+        }
         let key = Key {
             sim: sim.clone(),
             size,
         };
-        let mut st = self.shared.lock();
-        let same = st.last.as_ref() == Some(&key);
-        if (same && !restart) || (self.faults.no_trigger && st.last.is_some()) {
-            return false;
-        }
-        st.last = Some(key.clone());
         self.supersede(&mut st);
         st.waiting = Some(Job {
             key,
@@ -329,7 +357,7 @@ impl Drop for FieldService {
 }
 
 /// The passes a job at `size` runs, in order.
-fn plan(size: [usize; 2], passes: Passes) -> Vec<(Pass, [usize; 2])> {
+pub fn plan(size: [usize; 2], passes: Passes) -> Vec<(Pass, [usize; 2])> {
     let [cw, ch] = passes.coarse;
     if size[0] <= cw && size[1] <= ch {
         vec![(Pass::Full, size)]

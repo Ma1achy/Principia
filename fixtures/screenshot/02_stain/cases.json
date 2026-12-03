@@ -21,6 +21,16 @@
       "artboard": "docs/gui/design/02_stain.png"
     },
     {
+      "name": "nodes",
+      "surface": { "kind": "gui", "screen": "02_stain", "steps": ["select_wire"] },
+      "artboard": "docs/gui/design/02_stain.png"
+    },
+    {
+      "name": "palette",
+      "surface": { "kind": "gui", "screen": "02_stain", "steps": ["open_palette"] },
+      "artboard": "docs/gui/design/02_stain.png"
+    },
+    {
       "name": "remove-brightness",
       "surface": { "kind": "gui", "screen": "02_stain", "steps": ["remove_brightness"] },
       "artboard": "docs/gui/design/02_stain.png"

@@ -890,6 +890,21 @@ fn check_no_new_words(extra: Option<&str>) {
             );
             continue;
         }
+        if id.starts_with("colour/chazy_") {
+            assert!(
+                d.described.ports.len() == 1
+                    && d.uniforms.iter().all(|u| !matches!(
+                        u.ty,
+                        UniformType::Gradient(_)
+                            | UniformType::List { .. }
+                            | UniformType::Lut(_)
+                            | UniformType::Field
+                            | UniformType::Image
+                    )),
+                "{id} uses a version 2 word other than its one port"
+            );
+            continue;
+        }
         if id.ends_with("/field_ramp") {
             assert!(
                 d.described.ports.is_empty()
@@ -898,6 +913,19 @@ fn check_no_new_words(extra: Option<&str>) {
                         UniformType::List { .. } | UniformType::Lut(_) | UniformType::Image
                     )),
                 "{id} uses a version 2 word other than a field and a gradient"
+            );
+            continue;
+        }
+        if id.ends_with("/site_blend") {
+            assert!(
+                d.uniforms.iter().all(|u| !matches!(
+                    u.ty,
+                    UniformType::Gradient(_)
+                        | UniformType::Lut(_)
+                        | UniformType::Field
+                        | UniformType::Image
+                )),
+                "{id} uses a version 2 word other than its two lists and its one port"
             );
             continue;
         }

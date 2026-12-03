@@ -592,61 +592,10 @@ const MODES: [Option<CvdMode>; 5] = [
     Some(CvdMode::Achromatopsia),
 ];
 
-/// The Chazy palettes, 8-bit sRGB, as `principia_dd_chazy_final_motion.md` § "10. Stains and palettes" gives them, each
-/// section's table whole (a swatch two sections share is listed under both): §10.2's seven classes and collision,
-/// §10.3's four families, §10.4's Okabe–Ito variant, §10.6's status, §10.7's filter mute, §10.11.1's body lens and
-/// §10.11.4's escaper map. §10.5.2's and §10.11.5's tables reuse §10.2's and §10.11.4's swatches.
-const CHAZY: [(&str, &[u32]); 7] = [
-    (
-        "§10.2",
-        &[
-            0x141418, 0x14BBC2, 0x55AEE8, 0xA497EA, 0xE4896A, 0xCC9C42, 0x7BB76E, 0xDA85B6,
-        ],
-    ),
-    ("§10.3", &[0x14BBC2, 0xE4896A, 0x141418, 0x7BB76E, 0xDA85B6]),
-    (
-        "§10.4",
-        &[
-            0x000000, 0x56B4E9, 0x0072B2, 0xCC79A7, 0xE69F00, 0xF0E442, 0x009E73,
-        ],
-    ),
-    (
-        "§10.6",
-        &[
-            0xE2E3E8, 0x2F6DB5, 0x160928, 0xE08A2E, 0x16A394, 0x7BB76E, 0xDA85B6,
-        ],
-    ),
-    ("§10.7", &[0x3A3B40]),
-    (
-        "§10.11.1",
-        &[0xE4896A, 0xCC9C42, 0x4158BD, 0x8A8A90, 0x141418, 0xDA85B6],
-    ),
-    (
-        "§10.11.4",
-        &[
-            0xE58870, 0x69BA7C, 0x80A3F0, 0xA24B36, 0x287C42, 0x4665AE, 0x8A8A90, 0x141418,
-            0xDA85B6,
-        ],
-    ),
-];
-
-/// The Chazy palettes' entries ([`CHAZY`]), linear, each named by its section and hex.
-fn chazy() -> Vec<(String, Rgb)> {
-    CHAZY
-        .iter()
-        .flat_map(|(section, swatches)| {
-            swatches
-                .iter()
-                .map(move |h| (format!("Chazy {section} #{h:06X}"), palettes::hex(*h)))
-        })
-        .collect()
-}
-
 /// The colours the style is measured against, linear: every palette entry REQ-COL-055 measures, the Chazy palettes
 /// (REQ-COL-110's verify; [`CHAZY`]), the hatch's two, the stipple's grey and dot, and `#FF00FF`.
 fn against() -> Vec<(String, Rgb)> {
     let mut out = palettes::entries();
-    out.extend(chazy());
     let [violet, cyan] = prelude::hatch().colours;
     out.push((format!("the hatch {violet:02X?}"), present::srgb8(violet)));
     out.push((format!("the hatch {cyan:02X?}"), present::srgb8(cyan)));
@@ -679,7 +628,7 @@ fn nearest(mode: Option<CvdMode>, c: Rgb, entries: &[(String, Rgb)]) -> (f64, St
 fn check_proposal(colours: [[u8; 3]; 2]) {
     let tau = tau();
     let entries = against();
-    let chazy = chazy();
+    let chazy = palettes::chazy();
     let magenta = palettes::hex(0xFF00FF);
     let style = colours.map(present::srgb8);
     let hexes = colours.map(|c| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]));
@@ -736,11 +685,14 @@ negative_control!(
 /// Every Chazy swatch is among `entries`, under its section's name and as its linear colour, and §10's tables hold 29
 /// distinct swatches.
 fn check_measures_chazy(entries: &[(String, Rgb)]) {
-    let mut distinct: Vec<u32> = CHAZY.iter().flat_map(|(_, s)| s.iter().copied()).collect();
+    let mut distinct: Vec<u32> = palettes::CHAZY
+        .iter()
+        .flat_map(|(_, s)| s.iter().copied())
+        .collect();
     distinct.sort_unstable();
     distinct.dedup();
     assert_eq!(distinct.len(), 29, "§10's tables hold 29 distinct swatches");
-    for (section, swatches) in CHAZY {
+    for (section, swatches) in palettes::CHAZY {
         for &h in swatches {
             let name = format!("Chazy {section} #{h:06X}");
             assert!(
