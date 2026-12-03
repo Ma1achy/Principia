@@ -11,6 +11,11 @@
 //! - A newer key sets the older job's flag, the older job stops (the backend sees the flag, and the service times
 //!   the stop), none of its frames is delivered, and every frame that is delivered is of the newer key. Control: a
 //!   service that cancels nothing, whose older job runs on and delivers.
+//! - A backend that never reads its flag, its older job run to the end after the newer key, has none of that result
+//!   delivered. Control: the delivery check removed, the flag still set.
+//! - A cancel stops the job in hand and delivers nothing of it; the same key asked again after it starts nothing, and
+//!   a restart of the same key starts a job and delivers its field. Control: a service that cancels nothing; a
+//!   request where a restart is asked.
 //! - A job at a target larger than the coarse size delivers its coarse pass, then its full pass, in that order, at
 //!   those sizes, each equal bit for bit to a one-shot compute at its size. Control: a backend that changes one
 //!   outcome of the full pass.
@@ -96,11 +101,18 @@ struct Gated {
     open: Condvar,
     entered: AtomicUsize,
     stopped: AtomicUsize,
+    /// Whether the backend never reads its flag, as a march that cannot be interrupted does not.
+    oblivious: bool,
 }
 
 impl Gated {
     fn new(held: bool) -> Arc<Self> {
+        Self::with(held, false)
+    }
+
+    fn with(held: bool, oblivious: bool) -> Arc<Self> {
         Arc::new(Self {
+            oblivious,
             gate: Mutex::new(!held),
             open: Condvar::new(),
             entered: AtomicUsize::new(0),
@@ -157,7 +169,7 @@ impl FieldBackend for Gated {
         self.entered.fetch_add(1, Ordering::SeqCst);
         let mut open = self.gate.lock().unwrap();
         while !*open {
-            if cancel.is_set() {
+            if cancel.is_set() && !self.oblivious {
                 self.stopped.fetch_add(1, Ordering::SeqCst);
                 return Ok(None);
             }
@@ -168,6 +180,9 @@ impl FieldBackend for Gated {
                 .0;
         }
         drop(open);
+        if self.oblivious {
+            return Cpu.stored(sim, window, size).map(Some);
+        }
         Cpu.stored_until(sim, window, size, cancel)
     }
 }
@@ -370,6 +385,95 @@ negative_control!(
             };
             assert_eq!(stored(f), want, "a frame of the older key was shown");
         }
+    }
+);
+
+/// The older job's whole result arrives after the newer key, from a backend that did not stop: none of it is shown.
+fn check_oblivious_older_result_dropped(service: &FieldService, gated: &Gated) {
+    let (a, b) = (view(4.0), panned(4.0, 0.25));
+    service.request(&a, FULL);
+    gated.wait_entered(1);
+    service.request(&b, FULL);
+    gated.release();
+    let frames = frames_until_idle(service);
+    let (coarse, full) = (one_shot(&b, COARSE), one_shot(&b, FULL));
+    for f in &frames {
+        let want = if f.pass == Pass::Coarse {
+            &coarse
+        } else {
+            &full
+        };
+        assert_eq!(stored(f), want, "a frame of the older key was shown");
+    }
+    assert_eq!(frames.last().map(|f| f.pass), Some(Pass::Full));
+}
+
+#[test]
+fn a_finished_older_result_is_never_shown() {
+    let gated = Gated::with(true, true);
+    let service = FieldService::new(gated.clone(), passes());
+    check_oblivious_older_result_dropped(&service, &gated);
+}
+
+negative_control!(
+    a_finished_older_result_is_never_shown,
+    "with the delivery check removed the older job's finished result is shown",
+    expected = "a frame of the older key was shown",
+    {
+        let gated = Gated::with(true, true);
+        let service = FieldService::faulty(
+            gated.clone(),
+            passes(),
+            engine::field_service::Fault::NoStaleGuard,
+        );
+        check_oblivious_older_result_dropped(&service, &gated);
+    }
+);
+
+/// A cancel with a job held at the gate stops it, delivers nothing of it, and leaves the key asked again a no-op; a
+/// restart of that key delivers its field.
+fn check_cancel_and_restart(service: &FieldService, gated: &Gated, restart: bool) {
+    let sim = view(4.0);
+    service.request(&sim, FULL);
+    gated.wait_entered(1);
+    service.cancel();
+    let end = Instant::now() + WAIT;
+    while gated.stopped.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < end, "the cancel never stopped the job");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    gated.release();
+    assert!(service.wait_idle(WAIT));
+    assert!(service.drain().is_empty(), "a cancelled job delivered");
+    assert!(
+        !service.request(&sim, FULL),
+        "the same key asked again after a cancel started a job"
+    );
+    if restart {
+        service.restart(&sim, FULL);
+    } else {
+        service.request(&sim, FULL);
+    }
+    let frames = frames_until_idle(service);
+    let last = frames.last().expect("the restart started no job");
+    assert_eq!(stored(last), &one_shot(&sim, FULL));
+}
+
+#[test]
+fn a_cancel_stops_the_job_and_a_restart_starts_it_again() {
+    let gated = Gated::new(true);
+    let service = FieldService::new(gated.clone(), passes());
+    check_cancel_and_restart(&service, &gated, true);
+}
+
+negative_control!(
+    a_cancel_stops_the_job_and_a_restart_starts_it_again,
+    "a request in a restart's place starts nothing for the same key",
+    expected = "the restart started no job",
+    {
+        let gated = Gated::new(true);
+        let service = FieldService::new(gated.clone(), passes());
+        check_cancel_and_restart(&service, &gated, false);
     }
 );
 

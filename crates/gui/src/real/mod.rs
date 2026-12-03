@@ -1,9 +1,10 @@
-//! The real engine's figure: the field `engine::field` computes, its samples' stored records uploaded once and drawn
+//! The real engine's figure: the field `engine::field` computes, its samples' stored records uploaded and drawn
 //! through the stain graph (`engine::contract::stain::view::StainView`) into the figure's rect at the placement the app
-//! gives, as the mock's canvas draws its stand-in. The field is computed once, blocking, before the window opens;
-//! nothing re-computes it when the view moves yet, and nothing does when the stain changes: an edit of the graph draws
-//! the same records another way. `field.wgsl` draws the outcome palette's image of a field with no stain, what the
-//! tests hold the outcome stain's picture to.
+//! gives, as the mock's canvas draws its stand-in. The canvas draws the latest payload set on it
+//! ([`RealCanvas::set_payload`]): `RealSide` hands the sim key to the engine's field service each frame and sets each
+//! pass it delivers, a coarse one and then one at the figure's size; nothing here decides when to recompute, and
+//! nothing does when the stain changes: an edit of the graph draws the same records another way. `field.wgsl` draws
+//! the outcome palette's image of a field with no stain, what the tests hold the outcome stain's picture to.
 
 pub mod stain;
 
@@ -50,9 +51,15 @@ pub const FIELD_SIZE: [usize; 2] = [64, 64];
 pub const COARSE: [usize; 2] = [16, 16];
 
 /// The full pass's size: the samples across and up of the figure's rect, which fills `half` of a viewport `size`
-/// pixels wide and high, at least one each way.
-pub fn target_size(size: [u32; 2], half: [f32; 2]) -> [usize; 2] {
-    [0, 1].map(|k| ((half[k] * size[k] as f32).round() as usize).max(1))
+/// pixels wide and high, at least one each way, scaled down with its shape kept where it has more than `max` samples,
+/// the most a storage buffer holds ([`RealCanvas::max_samples`]): a field past it would be computed and not drawn.
+pub fn target_size(size: [u32; 2], half: [f32; 2], max: usize) -> [usize; 2] {
+    let [w, h] = [0, 1].map(|k| ((half[k] * size[k] as f32).round() as usize).max(1));
+    if w.saturating_mul(h) <= max {
+        return [w, h];
+    }
+    let k = (max as f64 / (w as f64 * h as f64)).sqrt();
+    [w, h].map(|n| ((n as f64 * k) as usize).max(1))
 }
 
 /// The field of `sim`'s chart over its window, `size` samples, through `backend`: the one call the GUI makes for it.
@@ -484,6 +491,15 @@ impl RealCanvas {
     /// The next draws write each measured range by `reads`.
     pub fn set_reads(&self, reads: ReadsOf) {
         *self.reads.lock().expect("the reads lock") = reads;
+    }
+
+    /// How many samples a field may have to be drawn: the most one of its record buffers can bind on this device.
+    pub fn max_samples(&self) -> usize {
+        let tier = stain::TIER;
+        let widest = Records::strides(tier)
+            .map(|s| s.into_iter().max().unwrap_or(1))
+            .unwrap_or(1);
+        self.context.device.limits().max_storage_buffer_binding_size as usize / widest
     }
 
     /// The next draws show `payload`, a newer pass of the field: swapped in whole, never drawn half way.

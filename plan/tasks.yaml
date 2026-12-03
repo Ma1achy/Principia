@@ -6,6 +6,9 @@
 - id: TASK-C1-02
   milestone: C1
   title: A golden frame
+- id: TASK-C1-03
+  milestone: C1
+  title: The real app's picture follows the view
 - id: TASK-M2-57
   milestone: C2
   title: The decoder's mirror step removed, latent β over the full circle, under the owner's bitwise check

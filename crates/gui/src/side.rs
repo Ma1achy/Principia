@@ -78,6 +78,13 @@ pub trait EngineSide {
         false
     }
 
+    /// The Run window's Recompute: the field again for the sim key as it stands, though it is the one drawn. Nothing
+    /// by default: the mock integrates nothing.
+    fn recompute(&mut self) {}
+
+    /// The Run window's Cancel: stops the field being computed, keeping the picture drawn. Nothing by default.
+    fn cancel_compute(&mut self) {}
+
     /// Whether the field is being computed in the background, so the app draws on until its frames are in.
     fn computing(&self) -> bool {
         false
@@ -141,17 +148,21 @@ impl FigureView {
     }
 }
 
-/// The real engine's data contract and, when one is open, its canvas, which shows the field `engine::field` computed
-/// for the sim key it started on (`crate::real`), and its stain's content, the store's graph through the real assembler
-/// (`crate::real::stain`). It has no time source and no trace: no frame loop, no telemetry stream.
+/// The real engine's data contract and, when one is open, its canvas, which shows the field `engine::field` computes
+/// for the sim key as it stands (`crate::real`), recomputed through the field service where the side follows it, and
+/// its stain's content, the store's graph through the real assembler (`crate::real::stain`). It has no time source and
+/// no trace: no frame loop, no telemetry stream.
 pub struct RealSide {
     store: StateStore,
     canvas: Option<Arc<crate::real::RealCanvas>>,
     stain: Mutex<crate::real::stain::Compiler>,
     /// The service that recomputes the field when the sim key changes; none draws the one field the canvas holds.
     service: Option<FieldService>,
-    /// The samples across and up of the figure's rect, the full pass's size.
-    target: [usize; 2],
+    /// The samples across and up of the figure's rect, the full pass's size, once the figure has been told its size:
+    /// the first frame's span comes before its view, so a request waits for it.
+    target: Option<[usize; 2]>,
+    /// Recompute was pressed: the next request restarts the job for a key the same as the last's.
+    restart: bool,
 }
 
 impl RealSide {
@@ -162,7 +173,8 @@ impl RealSide {
             canvas: None,
             stain: Mutex::default(),
             service: None,
-            target: crate::real::FIELD_SIZE,
+            target: None,
+            restart: false,
         }
     }
 
@@ -177,7 +189,8 @@ impl RealSide {
             canvas: Some(canvas),
             stain: Mutex::default(),
             service: None,
-            target: crate::real::FIELD_SIZE,
+            target: None,
+            restart: false,
         }
     }
 
@@ -196,10 +209,16 @@ impl RealSide {
     /// Hands the service the sim key and the figure's size, and draws the newest frame it has delivered: the finest
     /// pass of the key, the older ones passed over.
     fn follow(&mut self) {
-        let (Some(service), Some(canvas)) = (&self.service, &self.canvas) else {
+        let (Some(service), Some(canvas), Some(target)) =
+            (&self.service, &self.canvas, self.target)
+        else {
             return;
         };
-        service.request(self.store.sim(), self.target);
+        if std::mem::take(&mut self.restart) {
+            service.restart(self.store.sim(), target);
+        } else {
+            service.request(self.store.sim(), target);
+        }
         if let Some(why) = service.take_failure() {
             self.store.log(
                 Severity::Error,
@@ -313,13 +332,28 @@ impl EngineSide for RealSide {
         if let Some(canvas) = &self.canvas {
             canvas.set_background(view.background);
         }
-        self.target = crate::real::target_size(view.size, view.placement.half);
+        let max = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
+        self.target = Some(crate::real::target_size(
+            view.size,
+            view.placement.half,
+            max,
+        ));
     }
 
     /// The service handed the sim key as it stands, which recomputes the field where the key changed; the span of the
     /// field shown is re-framed by the canvas, never a reason to compute.
     fn show_span(&mut self, _span: [f64; 4]) {
         self.follow();
+    }
+
+    fn recompute(&mut self) {
+        self.restart = true;
+    }
+
+    fn cancel_compute(&mut self) {
+        if let Some(service) = &self.service {
+            service.cancel();
+        }
     }
 
     /// Whether the service has frames still to come, so the app draws on until they are in.

@@ -89,6 +89,9 @@ pub enum Fault {
     NoTrigger,
     /// A newer key cancels nothing: the older job runs on and its frames are delivered.
     NoCancel,
+    /// A finished frame is delivered whatever key it was computed for: the flag is set, but a backend that ignores it
+    /// has its stale result shown.
+    NoStaleGuard,
 }
 
 /// The faults in a service: none outside a control.
@@ -96,6 +99,7 @@ pub enum Fault {
 struct Faults {
     no_trigger: bool,
     no_cancel: bool,
+    no_guard: bool,
 }
 
 /// The key a job was started for.
@@ -169,6 +173,7 @@ impl FieldService {
         let faults = Faults {
             no_trigger: fault == Fault::NoTrigger,
             no_cancel: fault == Fault::NoCancel,
+            no_guard: fault == Fault::NoStaleGuard,
         };
         Self::start(backend, passes, faults)
     }
@@ -195,12 +200,22 @@ impl FieldService {
     /// Asks for the field of `sim` at `size` samples: a job starts, the older one cancelled, where the key differs
     /// from the last request's; nothing happens where it is the same. Whether a job started. Never blocks.
     pub fn request(&self, sim: &SimConfig, size: [usize; 2]) -> bool {
+        self.ask(sim, size, false)
+    }
+
+    /// [`FieldService::request`] where the key is the last one's too: the job starts afresh, as a Recompute asks.
+    pub fn restart(&self, sim: &SimConfig, size: [usize; 2]) {
+        self.ask(sim, size, true);
+    }
+
+    fn ask(&self, sim: &SimConfig, size: [usize; 2], restart: bool) -> bool {
         let key = Key {
             sim: sim.clone(),
             size,
         };
         let mut st = self.shared.lock();
-        if st.last.as_ref() == Some(&key) || (self.faults.no_trigger && st.last.is_some()) {
+        let same = st.last.as_ref() == Some(&key);
+        if (same && !restart) || (self.faults.no_trigger && st.last.is_some()) {
             return false;
         }
         st.last = Some(key.clone());
@@ -215,10 +230,10 @@ impl FieldService {
         true
     }
 
-    /// Stops the work in hand and drops what was not taken; the next request starts afresh, its key the same or not.
+    /// Stops the work in hand and drops the frames not taken. The key stays the last one's: the same key asked again,
+    /// as the front end does every frame, starts nothing; a new key or a [`FieldService::restart`] does.
     pub fn cancel(&self) {
         let mut st = self.shared.lock();
-        st.last = None;
         self.supersede(&mut st);
         drop(st);
         self.shared.changed.notify_all();
@@ -364,7 +379,7 @@ fn run(shared: &Shared, backend: &dyn FieldBackend, passes: Passes, job: &Job, f
             },
         };
         let mut st = shared.lock();
-        if !faults.no_cancel && (job.cancel.is_set() || st.generation != job.generation) {
+        if !faults.no_guard && (job.cancel.is_set() || st.generation != job.generation) {
             drop(st);
             return stopped(shared);
         }

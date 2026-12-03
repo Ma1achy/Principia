@@ -352,6 +352,10 @@ pub struct Draft {
     pub quality: Quality,
     /// The recompute's progress, from 0 to 1, once Recompute is pressed; `None` before, or after Cancel.
     pub progress: Option<f32>,
+    /// Recompute was pressed since the app last took it: the engine side computes the field again.
+    pub recompute: bool,
+    /// Cancel was pressed since the app last took it: the engine side stops computing the field.
+    pub cancel: bool,
 }
 
 impl Default for Draft {
@@ -373,6 +377,8 @@ impl Default for Draft {
             fast_math: false,
             quality: Quality::default(),
             progress: None,
+            recompute: false,
+            cancel: false,
         }
     }
 }
@@ -517,8 +523,12 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
             RECOMPUTE => {
                 edits.extend(horizon_edit(draft, horizon));
                 draft.progress = Some(0.0);
+                draft.recompute = true;
             }
-            CANCEL => draft.progress = None,
+            CANCEL => {
+                draft.progress = None;
+                draft.cancel = true;
+            }
             _ => {}
         }
     }

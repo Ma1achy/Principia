@@ -880,6 +880,13 @@ impl<S: EngineSide> App<S> {
         self.open_asked_console(&ctx, &mut actions);
         let (closed, held) =
             self.draw_windows(&ctx, &layout, focused, &mut window_edits, &mut acts);
+        // The engine side, not the window, computes: the window only says what was pressed, by a click or a key.
+        if std::mem::take(&mut self.windows.run.recompute) {
+            self.side.recompute();
+        }
+        if std::mem::take(&mut self.windows.run.cancel) {
+            self.side.cancel_compute();
+        }
         // A move or resize ended: the places are saved (R-461 I4).
         if !held && self.places.release() {
             self.save_settings();

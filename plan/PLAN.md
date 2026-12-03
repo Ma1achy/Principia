@@ -37,6 +37,10 @@ Open the app and see a real three-body field. The smallest piece, and nothing el
   and the control (the mock's field swapped in) fails. Screenshot in the PR.
 - **TASK-C1-02 A golden frame.** A fixed 64² frame of a fixed chart window, stored as an image and its class
   histogram, checked in CI, so a regression is caught by a test and not by eye.
+- **TASK-C1-03 The real app's picture follows the view (the field service).** `engine::field_service` takes the sim key and a target size and
+  delivers two passes on a worker, a fixed coarse one and then one at the figure's size, cancelling older work when the
+  key changes; `RealSide` hands it the key each frame and the real canvas swaps in each pass. The tiled refinement of C5
+  to C6 replaces the two passes behind the same trigger.
 
 ## C2 — The chart system
 

@@ -8,6 +8,8 @@
 //! - A new pass set on the canvas is what the next frame draws, pixel for pixel, at the same size as the one before
 //!   (its records re-uploaded) and at another (a view built for it). Control: the frame checked against the pass it
 //!   replaced.
+//! - The Run window's Recompute computes the field again for the key as it stands, and its Cancel stops the job in
+//!   hand: the backend is entered again after Recompute, and sees its flag after Cancel. Control: neither pressed.
 //! - A render-side edit (the debug view) swaps in no picture. Control: the horizon, a sim edit, does.
 //!
 //! The service's own properties (the trigger, the cancel, the passes) are `engine`'s `field_service` tests.
@@ -18,16 +20,17 @@ use std::time::{Duration, Instant};
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
 use engine::contract::sim_config::Horizon;
-use engine::field::{Cpu, Field, FieldBackend, Outcome};
+use engine::field::{Cancel, Cpu, Field, FieldBackend, Outcome, Stored};
 use engine::field_service::{FieldService, Passes};
 
-use super::support::rejects;
+use super::support::{click_scope, headless, rejects};
 use crate::app::App;
 use crate::capture::{render_frame_on, FORMAT, PIXELS_PER_POINT, SIZE};
 use crate::headless::Headless;
 use crate::layout::Placement;
 use crate::real::{start, target_size, Payload, RealCanvas};
 use crate::side::{EngineSide, FigureView, RealSide};
+use crate::windows::run;
 
 /// The coarse pass of these tests, and the figure's viewport: the full pass is the placement's half of it, 24 × 16.
 const COARSE: [usize; 2] = [4, 4];
@@ -122,9 +125,34 @@ fn a_sim_edit_replaces_the_picture_with_the_new_keys() {
 
 #[test]
 fn the_full_pass_is_the_figures_size_in_pixels() {
-    assert_eq!(target_size(VIEWPORT, HALF), FULL);
+    assert_eq!(target_size(VIEWPORT, HALF, usize::MAX), FULL);
     rejects("the viewport's own size", || {
-        assert_eq!(target_size(VIEWPORT, [1.0, 1.0]), FULL)
+        assert_eq!(target_size(VIEWPORT, [1.0, 1.0], usize::MAX), FULL)
+    });
+}
+
+/// A figure with more samples than a storage buffer holds is scaled down to fit it, its shape kept; a buffer that
+/// holds it all changes nothing. A 1024 × 1024 field's records are 184 549 376 B, 56 MiB over the 128 MiB a binding may
+/// be: the draw the canvas refused and drew nothing for.
+#[test]
+fn a_figure_too_big_for_a_buffer_is_scaled_down_to_fit() {
+    let fits = |max: usize| {
+        let [w, h] = target_size([2048, 1024], [1.0, 1.0], max);
+        assert!(w * h <= max, "{w} × {h} is more than {max} samples");
+        assert!(
+            w.abs_diff(2 * h) <= 2,
+            "{w} × {h} is not the figure's shape"
+        );
+    };
+    fits(762_600);
+    fits(10_000);
+    assert_eq!(
+        target_size([2048, 1024], [1.0, 1.0], usize::MAX),
+        [2048, 1024]
+    );
+    rejects("a size clamped to the wrong count", || {
+        let [w, h] = target_size([2048, 1024], [1.0, 1.0], usize::MAX);
+        assert!(w * h <= 762_600, "{w} × {h} is over 762600 samples");
     });
 }
 
@@ -223,4 +251,186 @@ fn a_pass_set_on_the_canvas_is_what_the_next_frame_draws() {
     rejects("another size's picture", || {
         check_shows(&other_size, &canvas, &b)
     });
+}
+
+/// A backend that answers every size with a 2 × 2 field, counts how often it is entered, and holds a job until its flag
+/// is set while `hold` is: a figure-sized field would take minutes, and the wiring is what these tests are about.
+#[derive(Default)]
+struct Probe {
+    entered: std::sync::atomic::AtomicUsize,
+    stopped: std::sync::atomic::AtomicUsize,
+    hold: std::sync::atomic::AtomicBool,
+    /// How many jobs are inside the backend now.
+    active: std::sync::atomic::AtomicUsize,
+}
+
+impl FieldBackend for Probe {
+    fn field(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        window: engine::contract::sim_config::Window,
+        _size: [usize; 2],
+    ) -> Result<Field, engine::compute::ComputeError> {
+        Cpu.field(sim, window, [2, 2])
+    }
+
+    fn stored(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        window: engine::contract::sim_config::Window,
+        _size: [usize; 2],
+    ) -> Result<Stored, engine::compute::ComputeError> {
+        Cpu.stored(sim, window, [2, 2])
+    }
+
+    fn stored_until(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        window: engine::contract::sim_config::Window,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, engine::compute::ComputeError> {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.entered.fetch_add(1, SeqCst);
+        self.active.fetch_add(1, SeqCst);
+        let out = loop {
+            if !self.hold.load(SeqCst) {
+                break self.stored(sim, window, size).map(Some);
+            }
+            if cancel.is_set() {
+                self.stopped.fetch_add(1, SeqCst);
+                break Ok(None);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        self.active.fetch_sub(1, SeqCst);
+        out
+    }
+}
+
+/// The app on the real side following `probe`, its Run window open on Recompute.
+fn run_window(probe: &Arc<Probe>) -> (App<RealSide>, crate::headless::Headless) {
+    let (mut sim, render) = start();
+    sim.horizon.t = 4.0;
+    let canvas = Arc::new(
+        RealCanvas::open(&Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        })
+        .expect("a GPU adapter for the real canvas"),
+    );
+    let service = FieldService::new(probe.clone(), Passes { coarse: COARSE });
+    let side = RealSide::with_canvas(sim, render, canvas).following(service);
+    let mut app = App::new(side, FORMAT);
+    let mut h = headless();
+    let _ = h.frame(&mut app, Vec::new());
+    let ctx = h.ctx.clone();
+    app.open_window(&ctx, engine::contract::view_ui::Window::Run, None);
+    app.view.focus.path = vec![
+        run::WINDOW.to_owned(),
+        run::ACTIONS.to_owned(),
+        run::RECOMPUTE.to_owned(),
+    ];
+    (app, h)
+}
+
+/// Frames until `done`, at most ten seconds: the job is on another thread.
+fn frames_until(
+    app: &mut App<RealSide>,
+    h: &mut crate::headless::Headless,
+    done: impl Fn() -> bool,
+    within: Duration,
+) -> bool {
+    let end = Instant::now() + within;
+    while Instant::now() < end {
+        let _ = h.frame(app, Vec::new());
+        if done() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    false
+}
+
+/// Both passes of the opening key have been through the backend and none is in it.
+fn settled(probe: &Probe) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    probe.entered.load(SeqCst) >= 2 && probe.active.load(SeqCst) == 0
+}
+
+fn entered(probe: &Probe) -> usize {
+    probe.entered.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn check_recompute(press: bool) {
+    let probe = Arc::new(Probe::default());
+    let (mut app, mut h) = run_window(&probe);
+    assert!(frames_until(
+        &mut app,
+        &mut h,
+        || settled(&probe),
+        Duration::from_secs(60)
+    ));
+    let opened = entered(&probe);
+    if press {
+        click_scope(&mut h, &mut app, run::RECOMPUTE);
+    }
+    let again = frames_until(
+        &mut app,
+        &mut h,
+        || entered(&probe) > opened,
+        Duration::from_secs(if press { 60 } else { 1 }),
+    );
+    assert!(again, "Recompute computed nothing again");
+}
+
+#[test]
+fn recompute_computes_the_field_again() {
+    check_recompute(true);
+    rejects("a Recompute never pressed", || check_recompute(false));
+}
+
+fn check_cancel(press: bool) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let probe = Arc::new(Probe::default());
+    let (mut app, mut h) = run_window(&probe);
+    assert!(frames_until(
+        &mut app,
+        &mut h,
+        || settled(&probe),
+        Duration::from_secs(60)
+    ));
+    // Recompute, its job held; then Cancel.
+    let held = entered(&probe);
+    probe.hold.store(true, SeqCst);
+    click_scope(&mut h, &mut app, run::RECOMPUTE);
+    assert!(frames_until(
+        &mut app,
+        &mut h,
+        || entered(&probe) > held && probe.active.load(SeqCst) > 0,
+        Duration::from_secs(60)
+    ));
+    if press {
+        app.view.focus.path = vec![
+            run::WINDOW.to_owned(),
+            run::ACTIONS.to_owned(),
+            run::CANCEL.to_owned(),
+        ];
+        let _ = h.frame(&mut app, Vec::new());
+        click_scope(&mut h, &mut app, run::CANCEL);
+    }
+    let stopped = frames_until(
+        &mut app,
+        &mut h,
+        || probe.stopped.load(SeqCst) > 0,
+        Duration::from_secs(if press { 60 } else { 1 }),
+    );
+    probe.hold.store(false, SeqCst);
+    assert!(stopped, "Cancel stopped nothing");
+}
+
+#[test]
+fn cancel_stops_the_job_in_hand() {
+    check_cancel(true);
+    rejects("a Cancel never pressed", || check_cancel(false));
 }
