@@ -1,0 +1,15 @@
+{
+  "gate": "tier-n",
+  "inputs": [
+    "control-within-row.json",
+    "control-beyond-row.json",
+    "control-no-measured-row.json",
+    "control-tolerance-below-spread.json",
+    "control-tolerance-covers-spread.json",
+    "control-nothing-compared.json"
+  ],
+  "measurement": {
+    "requirement": "REQ-VAL-061",
+    "ruling": "R-85"
+  }
+}

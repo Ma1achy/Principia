@@ -23,7 +23,9 @@
 //! **Domain** (pitfalls §10): fixed inputs, one decode or one step. Nothing here is a statement about a label along a
 //! trajectory.
 
+pub mod band;
 pub mod report;
+pub mod tier_n;
 
 use std::path::Path;
 
