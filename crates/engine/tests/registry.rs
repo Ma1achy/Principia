@@ -1310,6 +1310,8 @@ fn check_round_trips(registry: &Registry, cases: &[Case], direction_wrong: bool)
                 && !cases.iter().any(|c| c.row() == r.name)
                 // The 6 Nov rows have their cases, and the completeness check, in `prim_round_trip`.
                 && !engine::chart_authoring::registry::primitive_rows().any(|p| p.name == r.name)
+                // The scattering chart's rows have theirs in `scattering_chart`.
+                && !engine::chart_authoring::registry::scattering_rows().any(|p| p.name == r.name)
         })
         .map(|r| r.name)
         .collect();

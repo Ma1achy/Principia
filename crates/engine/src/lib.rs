@@ -95,6 +95,7 @@ pub use render;
 pub mod synthetic;
 
 pub mod embed_payload;
+pub mod f_col;
 pub mod trajectory;
 
 /// Placement on a blend chart: the nearest-point route over its forward map, and the ends' own routes.
