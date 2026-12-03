@@ -64,7 +64,7 @@
 //!
 //! **Credits.** The Belgrade gallery, <http://three-body.ipb.ac.rs/>, and Šuvakov & Dmitrašinović, PRL 110, 114301
 //! (2013). Periodic orbits from Three Body Orbits (<https://www.threebodyorbits.com>), CC BY 4.0, and the papers they
-//! come from (`docs/incoming/2026-10-26_orbit_catalogues/CITATIONS.md`, families I and V). Initial conditions in part
+//! come from (families I and V). Initial conditions in part
 //! from Ricky Reusser's compilation (MIT).
 
 use std::collections::HashMap;
@@ -90,7 +90,7 @@ pub const ID: &str = "BG-4";
 pub const GALLERY: &str = "docs/incoming/2026-10-26_belgrade_gallery/belgrade_gallery.csv";
 
 /// The atlas's CSV, under the workspace.
-pub const ATLAS: &str = "docs/incoming/2026-10-26_orbit_catalogues/threebodyorbits_ics.csv";
+pub const ATLAS: &str = "fixtures/atlas/threebodyorbits_ics.csv";
 
 /// The `η` ladder, coarse to fine; the measurement is read at its last rung, the field backend's `η`.
 pub const LADDER: [f64; 3] = [0.04, 0.02, 0.01];
@@ -116,8 +116,8 @@ pub const CREDIT_GALLERY: &str =
 
 /// The atlas's credit.
 pub const CREDIT_ATLAS: &str = "Periodic orbits from Three Body Orbits (https://www.threebodyorbits.com), CC BY 4.0, \
-                                and the papers they come from (docs/incoming/2026-10-26_orbit_catalogues/CITATIONS.md, \
-                                families I and V: Šuvakov & Dmitrašinović 2013; Hristov et al. 2026; Li & Liao 2017). \
+                                and the papers they come from \
+                                (families I and V: Šuvakov & Dmitrašinović 2013; Hristov et al. 2026; Li & Liao 2017). \
                                 Initial conditions in part from Ricky Reusser's compilation (MIT).";
 
 // ── The CSVs ─────────────────────────────────────────────────────────────────────────────────────────────────────

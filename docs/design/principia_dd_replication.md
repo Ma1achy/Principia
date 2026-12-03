@@ -11,13 +11,13 @@ build, or early as a peek, information only. The internal correctness tests and 
 continuous and blocking. § 12 is the contract for all of it, and where a line above it says a target gates, or is
 confirmed at a milestone's gate, § 12 governs.
 
-- `docs/incoming/2026-10-27_validation_plan/PLAN.md` (the plan, which governs where the records differ, R-629);
-- `docs/incoming/2026-10-25_replication/INSTRUCTION_replication_suite_2026-10-25.md` (the 25 Oct instruction: its rules
-  1–8, carried over verbatim in § 8.1, and its tiers A–D, which PLAN.md keeps) and its `catalogue.md`;
-- `docs/incoming/2026-10-26_orbit_catalogues/INSTRUCTION_orbit_catalogues_2026-10-26.md` (the orbit catalogue's six
-  tests, § "What to do with it (an addition to tier A)", and its data terms);
-- `docs/incoming/2026-10-27_papers/TARGETS.md` (49 numbered targets, transcribed from their papers; the authoritative
-  transcription of each, which this document cites and does not copy).
+- the validation plan (2026), which governs where the records differ;
+- the replication-suite instruction (25 Oct 2026): its rules 1–8, carried over verbatim in § 8.1, and its tiers A–D,
+  which the plan keeps, and its catalogue of sources;
+- the orbit-catalogue instruction (26 Oct 2026): the catalogue's six tests, § "What to do with it (an addition to
+  tier A)", and its data terms;
+- the validation targets (2026): 49 numbered targets transcribed from their papers; the authoritative transcription of
+  each, which this document cites and does not copy.
 
 PLAN.md superseded, as the working plan, the 25 Oct instruction's tier tables, its "Sequencing" and its "Papers to
 fetch" (R-629). Those records stay records: nothing in them is edited by this port.
@@ -90,21 +90,21 @@ it (R-594 item 5); each such chart is a question for the human (§ 10).
 
 ## 3. Sources
 
-The abbreviations PLAN.md uses, with the paths they stand for. Every one is a record.
+The abbreviations the plan uses, with the sources they stand for.
 
-| Abbr. | Path | What it is |
-|---|---|---|
-| R25 | `docs/incoming/2026-10-25_replication/` | the 25 Oct instruction, `catalogue.md` (about 35 sources) and `papers/` |
-| P27 | `docs/incoming/2026-10-27_papers/` | `TARGETS.md` (49 targets), `README.md`, the three Agekyan & Anosova CSVs (twice-transcribed, its § 6), `transcriptions/`, `valtonen2016/` |
-| AN24 | `docs/incoming/2026-10-24_anosova/` | the Agekyan & Anosova papers I and II, and Li & Liao's arXiv:1805.07980 |
-| OC26 | `docs/incoming/2026-10-26_orbit_catalogues/` | the Three Body Orbits snapshot: `threebodyorbits_catalogue.json` (3,943 orbits, 41 families), `threebodyorbits_ics.csv`, `CITATIONS.md`, the instruction and Hudomal's 2015 thesis |
-| BG26 | `docs/incoming/2026-10-26_belgrade_gallery/` | the recovered Belgrade gallery: `belgrade_gallery.csv` (301 rows), `crosscheck.txt`, Hudomal 2019's 206 sequence orbits |
-| HP27 | `docs/incoming/2026-10-27_hp_ics/` | high-precision initial conditions: `agreement.txt`, `sources.tsv`, `fetch.sh`, and since R-631 the 599 source files under `data/`, cited in `SOURCES.md`; `fetch.sh` stays the provenance check. *Was:* "(values fetched and hash-checked, not committed: RQ-579)" |
-| FF27 | `docs/incoming/2026-10-27_hp_ics_freefall/` | since R-631: Hristov et al. 2024's free-fall database (24,582 i.c.s at 80 digits, R-630 item 7), the central-symmetry (4,860) and Euler (12,431) databases at 100 digits, and Li & Liao's own 316-orbit free-fall table with initial conditions; committed under `data/`, cited in `SOURCES.md`, `fetch.sh` the provenance check |
-| PL26 | `docs/incoming/2026-10-26_precision_ladder/` | the precision-ladder proposal; its §5 has twelve tests; queued as RQ-577, nothing in it in force |
-| LR | `docs/incoming/2026-10-25_lit_review/` | the literature review, fourth revision: §13 periodic-orbit catalogues, §14 validation targets, §15 gaps |
-| ATP | outside the repo | "Mapping the Three Body Orbits atlas into Principia: a plan" (26 Oct 2026), deliverables D1–D7, as PLAN.md reports them; not a source of any reference value |
-| FND | `docs/reference/prin-rs/FINDINGS.md` | the prototype's findings, a record (R-159) |
+| Abbr. | What it is |
+|---|---|
+| R25 | the replication-suite instruction (25 Oct 2026), its catalogue (about 35 sources) and its papers |
+| P27 | the validation targets (49 targets), the three Agekyan & Anosova tables (twice-transcribed) and the transcriptions |
+| AN24 | the Agekyan & Anosova papers I and II, and Li & Liao's arXiv:1805.07980 |
+| OC26 | the Three Body Orbits snapshot (3,943 orbits, 41 families), its citations, the instruction and Hudomal's 2015 thesis |
+| BG26 | the recovered Belgrade gallery (301 rows) and Hudomal 2019's 206 sequence orbits |
+| HP27 | high-precision initial conditions: the agreement check, the sources, and the 599 source files |
+| FF27 | Hristov et al. 2024's free-fall database (24,582 i.c.s at 80 digits), the central-symmetry (4,860) and Euler (12,431) databases at 100 digits, and Li & Liao's own 316-orbit free-fall table with initial conditions |
+| PL26 | the precision-ladder proposal; its §5 has twelve tests; nothing in it in force |
+| LR | the literature review, fourth revision: §13 periodic-orbit catalogues, §14 validation targets, §15 gaps |
+| ATP | "Mapping the Three Body Orbits atlas into Principia: a plan" (26 Oct 2026), deliverables D1–D7, as PLAN.md reports them; not a source of any reference value |
+| FND | the prototype's findings (`docs/reference/prin-rs/FINDINGS.md`), a record (R-159) |
 
 **Data terms.** The atlas's catalogue and its extracted CSV are used under CC BY 4.0, attributed to
 `https://www.threebodyorbits.com`, with the per-family credits of `OC26/CITATIONS.md`; every figure that uses them
@@ -277,7 +277,7 @@ failures. A separate raised-cap run evaluates them: TASK-M4-26, closing REQ-VAL-
 | OC-1 (DRAFT-VAL-01) | REQ-VAL-201 | V / A | the Three Body Orbits atlas's catalogued periods and refined initial conditions (`threebodyorbits_ics.csv`, 3,916 rows with refined closure < 1e-9) | none (Path A) | M9 | exact | REQ-VAL-202 (calibration, R-71) | TASK-M9-02 |
 | OC-2 | REQ-VAL-214 | V / A | the atlas's catalogued E and L per row (`E_cat`, `L_cat`) | none (Path A, through encode and decode) | M9 | exact | REQ-VAL-215 (calibration, R-71) | TASK-M9-01 |
 | AT-D6 | REQ-VAL-216 | V / A | the atlas's published initial conditions, every row | Latent (8D) | M9 | exact | REQ-VAL-217 (calibration, R-71) | TASK-M9-01 |
-| OC-3 | REQ-VAL-218 | V / A | the atlas's `closure_published` per row; the high-precision record's comparison of Li & Liao 2017's five rows with Hristov et al.'s digits (`docs/incoming/2026-10-27_hp_ics/agreement.txt`) | none (Path A) | M9 | measurement (a disagreement is information) | REQ-VAL-219 (calibration, R-71) | TASK-M9-03 |
+| OC-3 | REQ-VAL-218 | V / A | the atlas's `closure_published` per row; the high-precision record's comparison of Li & Liao 2017's five rows with Hristov et al.'s digits (the high-precision initial conditions (2026)) | none (Path A) | M9 | measurement (a disagreement is information) | REQ-VAL-219 (calibration, R-71) | TASK-M9-03 |
 | OC-5 (folded into W-1 by PLAN.md; the syzygy count only) | REQ-VAL-220 | V / A | the atlas's syzygy count `syz` per row | none (Path A) | M9 | exact (a count) | none: an integer count, compared exactly | TASK-M9-04 |
 | OC-6 | REQ-VAL-222 | V / A | the atlas's 41 families | none | M9 | a report | none: a report | TASK-M9-05 |
 | AT-D2 (folded into REQ-VAL-076's row by PLAN.md) | REQ-VAL-308 | V / B | the atlas's 311 free-fall orbits on their nine mass planes (§ 4.3) | Latent `z_q = 0`; MassSimplex points | M9 | qualitative + a calibrated threshold | REQ-VAL-137's (the existing threshold for REQ-VAL-076) | TASK-M9-34 |
@@ -345,7 +345,7 @@ about 52 (`principia_dd_validation_orbits.md` §1.5) and inside R-610's cap of 2
 | B-2 (+ the 25 Oct tier A's Burrau Lyapunov time) | REQ-VAL-246 | R / B | Boekholt, Moerman & Portegies Zwart 2021, Eq. 1 and Fig. 5: λ₁₀ = 0.101 ± 0.005, τ_L = 4.3 ± 0.2, fitted over all ζ, relativistic runs included | BodyPlane, the Burrau pixel | M9 | statistical (loose) | REQ-VAL-247 (calibration, R-71) | TASK-M9-16 |
 | V-6 | REQ-VAL-248 | R / A | Valtonen et al. 2016, Fig. 3.16 (p. 79): Mikkola's near-Pythagorean bounce orbit, digitised starts (`fig3_16_mikkola_markers.csv`) | BodyPlane around Burrau; Latent | M9 | exact once shot; qualitative against the figure | REQ-VAL-249 (calibration, R-71) | TASK-M9-16 |
 | PL-8, its first half | REQ-VAL-250 | V / C | R-33's independent arbitrary-precision reference, on the nominal Burrau pixel to t ≈ 60 | BodyPlane, the Burrau pixel | M3 | exact | REQ-VAL-251 (calibration, R-71) | TASK-M3-27 (was TASK-M3-56: R-650; internal, § 12.1) |
-| SP-2, the converged Burrau reference (an anchor smoke test, R-650) | REQ-VAL-336 | R / A | Portegies Zwart & Boekholt 2018 (CNSNS 61, 160; arXiv:1802.00970v1), Table 2 (`docs/incoming/2026-10-29_burrau_pzb2018/table2/table2_reconciled.csv`, transcribed twice), from Table 1's start (SP-1's): the state at t = 100, unperturbed and perturbed (δx = 10⁻¹⁰ on mass 3); after every velocity is reversed at t = 100, the state at t = 200, against the initial condition (a reversibility check) and against Table 2's t = 200 values (a trajectory check) (R-646) | BodyPlane, the Burrau pixel; R-33's convergence reference | M3 | exact against a convergence reference, for gross breakage only | REQ-VAL-337 (calibration, R-71) | TASK-M3-27 |
+| SP-2, the converged Burrau reference (an anchor smoke test, R-650) | REQ-VAL-336 | R / A | Portegies Zwart & Boekholt 2018 (CNSNS 61, 160; arXiv:1802.00970v1), Table 2 (Portegies Zwart & Boekholt 2018's Table 2, transcribed twice), from Table 1's start (SP-1's): the state at t = 100, unperturbed and perturbed (δx = 10⁻¹⁰ on mass 3); after every velocity is reversed at t = 100, the state at t = 200, against the initial condition (a reversibility check) and against Table 2's t = 200 values (a trajectory check) (R-646) | BodyPlane, the Burrau pixel; R-33's convergence reference | M3 | exact against a convergence reference, for gross breakage only | REQ-VAL-337 (calibration, R-71) | TASK-M3-27 |
 
 *30 Oct 2026 (R-650):* PL-8's first half compares our f64 with our own R-33 reference, so it is internal and stays
 in M3, closed by TASK-M3-27 beside SP-1 and SP-2. SP-2 was PLAN.md § 3.2's proposed row (28 Oct 2026; R-646 its
@@ -427,7 +427,7 @@ over the systems that end before 200 (rule 18; RQ-592).
 *28 Oct 2026:* R-636 closes RQ-592: GG-1's systems that end past 200 are recorded as "not evaluated within cap", never
 as failures, and GG-1 waits on RQ-598 alone.
 *28 Oct 2026:* R-637 closes RQ-598 with option (a), and R-638, R-640, R-641 and R-642 rule how GG-1 and BR-1 are
-scored, R-642 governing where they differ (`docs/incoming/2026-10-28_rq598_data/README.md` § 6 is the record):
+scored, R-642 governing where they differ (the Brutus run record (2026) § 6 is the record):
 - **The authors' own data scores directly, not provisionally.** BR-1 against the 180 trajectories of
   `github.com/pgbreen/NVM` at `a35c378`, never committed (no licence; their per-file sha256 table is in the record),
   which cover 180 of the paper's ~10⁴; why 44 of them end early is checked before they are scored. GG-1 against the
@@ -456,7 +456,7 @@ part (§ 12.2; *was:* "GG-1 (b) per point, its KS part (b) with (a) expected to 
 owner's confirmation of 30 Oct 2026, R-649). The first peek, GG-1 at three points from PR #335 ("Brutus, run here"
 against Fig. 1), is UNEXPLAINED (`docs/verification/peek_log.md`; RQ-612 holds its like-for-like questions).
 
-*4 Nov 2026 (R-701):* GG-1's eight neighbours of (3, 43) run as a peek, TASK-M9-42, ours staying labelled ours meanwhile. Brutus runs at `p_max` = 4, `L_w` set explicitly. No ε = 10⁻⁷⁰ cost is quoted until the authors answer. The NVM trajectories stay local, and BR-1's converged fraction reports both readings of "< 0.1" until Breen answers. The questions are in `docs/incoming/2026-10-28_rq598_data/QUESTIONS_for_authors.md`; RQ-696 holds the seeded draw.
+*4 Nov 2026 (R-701):* GG-1's eight neighbours of (3, 43) run as a peek, TASK-M9-42, ours staying labelled ours meanwhile. Brutus runs at `p_max` = 4, `L_w` set explicitly. No ε = 10⁻⁷⁰ cost is quoted until the authors answer. The NVM trajectories stay local, and BR-1's converged fraction reports both readings of "< 0.1" until Breen answers. The questions are in the Brutus run record (2026); RQ-696 holds the seeded draw.
 
 *7 Nov 2026 (R-822, RQ-696 (c)):* BR-1 runs both arms, each labelled: runs from the authors' own starts, for the 180
 they cover, and R-638's seeded draw from a fixed recorded seed. They answer different questions, one trajectory by
@@ -570,7 +570,7 @@ no requirement while RQ-577 is open.
 - **V-10**, the post-Newtonian Pythagorean problem: Principia is Newtonian.
 - **BZ-1**, Boekholt & Portegies Zwart 2015, f64 against a converged code: the two warm sets stay out of scope, being 3D.
   The cold sets start from rest, so planar (the owner), and are **reopened** as a proposal, with no requirement: the
-  paired f32, f64 and converged experiment, `../incoming/2026-10-27_validation_plan/PLAN.md` § 3.2, BZ-1C (R-661). The
+  paired f32, f64 and converged experiment, the validation plan (2026) § 3.2, BZ-1C (R-661). The
   paper has no f32 run: that f32 statistics agree is a hypothesis Principia will measure, and no paper establishes it. Its
   "unbiased" result holds only after an energy cut, so it is not what "never discard a copy" applies; its Fig. 14, cut
   beside uncut, is compatible. REQ-VAL-199 measures parting time, a different quantity. *Was (R-661):* "Boekholt & Portegies Zwart 2015, ensemble
@@ -706,8 +706,8 @@ TASK-M4-23 and TASK-M8-99 still wait on RQ-608, now with RQ-618 (R-639).
 
 Rules 1–8 of the 25 Oct instruction, "the ones that worked for Anosova", verbatim:
 
-1. **The source is in the repo.** Each paper goes in `docs/incoming/<date>_<topic>/` with a README giving its citation
-   and sha256. A value cited from memory or a secondary source is not a reference value.
+1. **The source is in the repo.** Each paper is held with its citation
+   and sha256 (a paper whose licence is not CC BY, CC BY-SA, CC0 or public domain is kept out of the repo). A value cited from memory or a secondary source is not a reference value.
 2. **Transcribe twice.** Every table is transcribed twice, independently, and the two copies are diffed before the
    commit. Each row records its page.
 3. **Tolerances are calibrations (R-71).** Each is proposed from a measurement, with its evidence, and batched for the
@@ -933,7 +933,7 @@ an earlier milestone, this section governs.*
   review 5730758034 of PR #375, R1; applied per R-369):* those ranges say what moved to M9, and they hold each target's
   calibration too, which takes its target's tier (§ 12.2) and goes to the human with the report (§ 12.3); the report's
   rows are § 12.2's table.
-- **Ingest and transcription** (a `docs/incoming/` data PR) go on whenever idle; scoring waits for M9, or is a peek
+- **Ingest and transcription** (a data PR) go on whenever idle; scoring waits for M9, or is a peek
   (§ 12.5).
 
 ### 12.2 Tiers

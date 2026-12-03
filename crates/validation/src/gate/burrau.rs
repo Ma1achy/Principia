@@ -17,8 +17,7 @@
 //!
 //! **SP-2** ([`sp2`]): the same start on the convergence reference (`reference::brutus`), unperturbed and perturbed
 //! (`x₃ + 10⁻¹⁰`, exact at the rung's precision), to `t = 100`; every velocity reversed there, on to `t = 200`.
-//! Compared with Portegies Zwart & Boekholt 2018's Table 2 (`docs/incoming/2026-10-29_burrau_pzb2018/table2/
-//! table2_reconciled.csv`) at 100 and 200 and with the start at 200. **The criteria, written before the first run to
+//! Compared with Portegies Zwart & Boekholt 2018's Table 2 (the transcription in `table2_reconciled.csv`) at 100 and 200 and with the start at 200. **The criteria, written before the first run to
 //! 200**, in the reference's own scaled distance at its own precision against the printed digits
 //! ([`brutus::scaled_to_decimal`], [`brutus::disagreement_at`]), `δ(t)` the converged ladder's last two rungs'
 //! disagreement at `t`, with no tuned number:

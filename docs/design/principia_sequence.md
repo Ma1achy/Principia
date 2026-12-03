@@ -1,7 +1,7 @@
 # Principia: Sequence — keyframed view animations in the native GUI
 
 *Adopted by R-576 and R-577 (gap sweep PR 2b, 21 Oct 2026), from the human's design `keyframes_reel.md`
-(`docs/incoming/2026-10-21_gap_sweep_keyframes_reel/designs/`), its "Decided" section his words. The reel half of that
+(the gap sweep's keyframes and reel designs (2026)), its "Decided" section his words. The reel half of that
 draft, and what a reel click opens, is `principia_spotlight_reel.md` (R-578). The engine side (the spec object,
 interpolation, the planner's classes, the blocking export) is `principia_export_animation_contract.md` Parts 2 to 6,
 built by TASK-M8-30 and TASK-M8-31; this document is the screen that makes a spec, and what it adds to the export.

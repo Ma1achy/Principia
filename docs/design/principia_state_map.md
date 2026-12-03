@@ -5,10 +5,10 @@ playhead, on a chart. The node is **Chart position**. It works on every chart, t
 layers (SM11). Shape n̂ is a different node and stays exactly as it is. The prototype `demo/state_flow.html` is the reference; where this file and it disagree, the
 prototype's code is the transcription source and the disagreement is queued. Quote §0 verbatim in the ruling.*
 
-*Ported by R-542 (21 Oct 2026) from the bundle as delivered, `docs/incoming/2026-10-21_state_map/principia_state_map.md`,
+*Ported by R-542 (21 Oct 2026) from the bundle as delivered, the state-map bundle (2026),
 its headings unchanged. The prototype is `docs/gui/reference/state_map/state_flow.html` and the art boards are
 `docs/gui/reference/state_map/boards/` (reference mocks, not ported as code); the bundle's `demo/state_flow.html` and
-`boards/` read as those, and its measurement scripts `tests/*.js` stay in `docs/incoming/2026-10-21_state_map/`,
+`boards/` read as those, and its measurement scripts `tests/*.js` stay in the state-map bundle (2026),
 reference only. §0 is the human's words; SM1 to SM15 are the applied text (R-369). Paragraphs headed *Transcribed from
 the prototype (R-542)* are the port's: what the prototype's code does where this file is silent. Where the file and the
 code disagree the code is carried, the file's words kept, and the disagreement queued (RQ-499). SM13's questions are
@@ -18,7 +18,7 @@ is noted where it applies, and SM13's "Ruled" paragraph lists them.
 The prototype was read as source; it was not run in a browser. The trace's "F1" this file cites is R-538's TF1
 (`principia_lines.md` §8).*
 
-*Amended by R-543 (21 Oct 2026), the tiling follow-up, `docs/incoming/2026-10-21_state_map_tiling/` (its
+*Amended by R-543 (21 Oct 2026), the tiling follow-up, the state-map tiling follow-up (2026) (its
 `INSTRUCTION.md` the human's ruling): colour maps that tile the infinite plane. §0 gains the follow-up's words; SM6 and
 SM11 gain the **Torus** gradient, SM8 and SM11 the Picture's **wrap mode** and **Dim past the square**, SM8 the
 **Checkerboard, tileable** picture, SM11's lightness paragraph and SM15's Problems the Torus among the bases that spend
@@ -87,7 +87,7 @@ separates systems a Torus period apart is RQ-507."*
 > "Chart position" — chosen for the node, one node with a time setting (playhead, t = 0 or a fixed t) in place of the
 > two working names "Where now" and "Where at t = 0".
 
-*The follow-up of 21 Oct 2026 (R-543): the human's words, `docs/incoming/2026-10-21_state_map_tiling/INSTRUCTION.md`
+*The follow-up of 21 Oct 2026 (R-543): the human's words, the state-map tiling follow-up (2026)
 §0 verbatim, "here" in its last line being that bundle:*
 
 > > "i geuss what i'm reaching for are colour maps that tile cleanly over the whole infinire plane because the tiling is
@@ -424,7 +424,7 @@ reaches it as SM11's `Y` at `n_θ` rescaled by `n/max(1, round(n_θ·H/W))`). Th
 `c = R + r cos φ`, `(L, a, b) = (L₀ + r_L sin φ, c cos θ, c sin θ)`. It is offered on the plane and cylinder quotients
 only, not on the sphere or the simplex. The largest in-gamut scale of `(R, r)` at `L₀ = 0.70`, `r_L = 0.12` is 1.026 on
 torus_gam.js's 120² sweep (1.0259 on 240²), so the constants sit at 0.9745 of it (R-543's check,
-`docs/incoming/2026-10-21_state_map_tiling/checks/r543_tiling_check.py`).
+the state-map tiling follow-up (2026)).
 
 *Transcribed from the prototype (R-542; `smPosLab`, `smCompact`, `oklabToRgb`).* OKLab to sRGB is
 `principia_dd_colouring.md` §3.1's, each linear channel clamped to [0, 1] before the transfer, so an in-gamut map is
@@ -703,7 +703,7 @@ colour" against SM5a's default clamp (RQ-498); Shape n̂ unchanged's "Position" 
 (RQ-497); Replace-L in gamut against main's Replace-L (RQ-496).
 
 *Port's note (R-543).* The six R-543 rows are the follow-up's §5, verbatim, each a requirement's verify. They were run
-on a transcription of the prototype, `docs/incoming/2026-10-21_state_map_tiling/checks/r543_tiling_check.py`
+on a transcription of the prototype, the state-map tiling follow-up (2026)
 (`python3 -I`; its output is in R-543's PR), with each arm shown to fire: Torus seam 1.6e-14 over four charts (the
 latent chart, the tilted chart, ν × dilation, the cylinder) and every Repeats, out to ten squares past each edge; Torus
 one-to-one 1.16e-3; Torus gamut 0 of 240², none changed by a clamp; Wrap arm 0 differing inside the square and 19,200

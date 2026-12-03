@@ -240,7 +240,7 @@ in Lines ▾ holds its settings, in this order," and "each control is in the key
 (R-476 M13)".
 
 **Trace playback and icon placement (R-569).** Three rules, each in `principia_lines.md` §8 with its transcription
-from the demos in `docs/incoming/2026-10-21_trace_playback/demo/`:
+from the demos in the trace-playback demos (2026):
 - **A new trace while playing restarts at `t = 0`.** Under "With the playhead", while the Time panel plays, a hover or
   click that integrates a different IC starts the new trace's own head at 0 and runs it at the transport's rate;
   paused, the head does not move; a pan, zoom or re-projection of the same trace never restarts it. Each of the Time

@@ -18,7 +18,7 @@ R-701 takes RQ-612's option (a): before any definition is ruled, run all eight n
 - `docs/design/principia_dd_replication.md` § "12.3 Outcomes, the like-for-like check and the forbidden moves"
 
 ## Deliverables
-- A driver beside `docs/incoming/2026-10-28_rq598_data/brutus_run_here/hm_units.py`, running (2, 42), (2, 43), (2, 44), (3, 42), (3, 44), (4, 42), (4, 43) and (4, 44) at ε = 10⁻⁶, `L_w` set, `p_max` = 4, with the escape radius and cap converted to HM units point by point; its output committed beside the pilot's.
+- A driver beside the Brutus run record (2026), running (2, 42), (2, 43), (2, 44), (3, 42), (3, 44), (4, 42), (4, 43) and (4, 44) at ε = 10⁻⁶, `L_w` set, `p_max` = 4, with the escape radius and cap converted to HM units point by point; its output committed beside the pilot's.
 - Eight rows in `docs/verification/peek_log.md`, each stating that the run is Brutus, not Principia, and labelled ours.
 - No Brutus source is committed beyond what the directory already holds.
 

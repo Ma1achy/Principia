@@ -395,7 +395,7 @@ meanwhile nothing built here scores those targets."
 ### 3.1 The primitives of 6 Nov
 
 The owner's order of 6 Nov, part C. Each identity `prim_check.py` names is checked to 2·10⁻¹³ over 20,000 random states, masses Dirichlet(3, 3, 3)
-(`docs/incoming/2026-11-06_chart_composition/checks/prim_check.py`), except the polar row's 2 × 2 solve, whose determinant vanishes at a collinear state: 8.5·10⁻¹⁴ at `|det| > 10⁻³` on that draw, where the radial ratios stay small. Its error is `0.5 eps·r̂/|det|`, `r̂` the largest of 1 and the two ratios, and `r̂` grows as a gap nears `π`: on a draw there, 3.5·10⁻¹² from `|det| = 10⁻³`, 3.5·10⁻⁸ from `10⁻⁵`. `√chazy_qk[2]` is checked to 5.7·10⁻¹⁴ on the root, which is 2.9·10⁻¹¹ absolute and 3.9·10⁻¹³ relative on `q`, at `M = 1`, and `K_shape = I|ṅ|²/8` to 2.6·10⁻⁷, a finite difference (`docs/incoming/2026-11-06_chart_composition/checks/sweep.py`). **Lowering: all CPU batch, labelled `CPU batch: not baked`**,
+(the chart-composition checks (2026)), except the polar row's 2 × 2 solve, whose determinant vanishes at a collinear state: 8.5·10⁻¹⁴ at `|det| > 10⁻³` on that draw, where the radial ratios stay small. Its error is `0.5 eps·r̂/|det|`, `r̂` the largest of 1 and the two ratios, and `r̂` grows as a gap nears `π`: on a draw there, 3.5·10⁻¹² from `|det| = 10⁻³`, 3.5·10⁻⁸ from `10⁻⁵`. `√chazy_qk[2]` is checked to 5.7·10⁻¹⁴ on the root, which is 2.9·10⁻¹¹ absolute and 3.9·10⁻¹³ relative on `q`, at `M = 1`, and `K_shape = I|ṅ|²/8` to 2.6·10⁻⁷, a finite difference (the chart-composition checks (2026)). **Lowering: all CPU batch, labelled `CPU batch: not baked`**,
 since the cap's slots are taken (§ 11); only `SuvakovPlane` is baked, by its own ruling. Each closed row is a case of
 `prim_round_trip` (§ 12), which tests `forward(inverse(x)) = x` and reads back the row's `Holds`, with a control that fires on that row.
 
@@ -469,37 +469,36 @@ since the cap's slots are taken (§ 11); only `SuvakovPlane` is baked, by its ow
 ### 3.2 The primitives of the full order
 
 The owner's latest order of 6 Nov, part C, its longer list. Same columns as § 3.1, the same lowering (CPU batch, labelled), the same
-`prim_round_trip`. The paths are records, not rulings: where one differs from a contract or `decisions.md`, that governs.
-`INC` is `docs/incoming/`; `PP` is `INC/2026-10-25_replication/papers/`; a path under `INC/_local/` is held locally and never
-committed. Identities: `docs/incoming/2026-11-06_chart_composition/checks/a5_check.py`.
+`prim_round_trip`. The sources named are records, not rulings: where one differs from a contract or `decisions.md`, that governs.
+Papers held locally are never committed.
 
 | Primitive | Forward, source | Inverse | Extension | Holds | Contradicts | Targets | Verdict |
 |---|---|---|---|---|---|---|---|
-| velocity angle `Ψ`, a body's velocity against its binary's line | `Ψ = ∠p_λ` at `t = 0` for the labelled pair, `ρ̃` on `+x`. The paper reads it at minimum `I`. `INC/2026-10-27_papers/TARGETS.md` § AAOS 1994b | closed | periodic, **angle-like** | `‖p_λ‖` | `∠p_λ`: `SameQuantity` | Q-2 reads it at min `I`: a result | **alias** at `t = 0`; the paper's `Ψ` is a result, rejected as an axis |
-| isosceles vertex angle, a 1-D family | `γ₂ = 2 atan(1/(2η))` on `ξ = 0`. `INC/2026-10-28_external_sources/tanikawa_umehara_abe_1995/`, Tanikawa, Umehara & Abe 1995 | closed | bounded, **angle-like** | `ξ = 0`, geometric at any mass | `η` on that line | TUA-1, proposed | **axis** of a 1-D chart (§ 10.1); `η` warped. In D, 60° to 180° only; below 60° is the arc or past the mask |
-| homology radius `R_H` | shortest over longest side. `PP/manwadkar_trani_leigh_2020_MNRAS_497_3694_arXiv2004.05475.pdf` | **none** over the sphere: `min/max` (§ 3); in D, closed | bounded | azimuth | in D, side ratio `r₁₂/r₀₁`: `SameQuantity` | none named | **alias** of `r₁₂/r₀₁` inside D; overlay elsewhere |
+| velocity angle `Ψ`, a body's velocity against its binary's line | `Ψ = ∠p_λ` at `t = 0` for the labelled pair, `ρ̃` on `+x`. The paper reads it at minimum `I`. the validation-targets transcriptions (2026) § AAOS 1994b | closed | periodic, **angle-like** | `‖p_λ‖` | `∠p_λ`: `SameQuantity` | Q-2 reads it at min `I`: a result | **alias** at `t = 0`; the paper's `Ψ` is a result, rejected as an axis |
+| isosceles vertex angle, a 1-D family | `γ₂ = 2 atan(1/(2η))` on `ξ = 0`. Li & Liao 2018's Tables A1 to A5, Tanikawa, Umehara & Abe 1995 | closed | bounded, **angle-like** | `ξ = 0`, geometric at any mass | `η` on that line | TUA-1, proposed | **axis** of a 1-D chart (§ 10.1); `η` warped. In D, 60° to 180° only; below 60° is the arc or past the mask |
+| homology radius `R_H` | shortest over longest side. the paper's PDF | **none** over the sphere: `min/max` (§ 3); in D, closed | bounded | azimuth | in D, side ratio `r₁₂/r₀₁`: `SameQuantity` | none named | **alias** of `r₁₂/r₀₁` inside D; overlay elsewhere |
 | focal coordinates `Z`, `σ` | `Z = \|r₁ − r₂\|/(r₁ + r₂)`, `σ = (r₁ + r₂)/r₁₂`, foci `A₁`, `A₂`. `TARGETS.md` Q-2, Q-4 | closed on the pair: `τ = ±Zσ`, `ξ = στ/2`, `η = ½√((σ² − 1)(1 − τ²))`, on `(ξ, η)` to 8·10⁻¹⁴ over D at `η ≥ 10⁻³`, and about 8·10⁻¹⁷/`η` below it: `σ = 1` is `η = 0`, where the root's error goes as `1/η` (7.4·10⁻¹⁴ near `η = 10⁻³`, 6.6·10⁻¹¹ near `10⁻⁶`, `a5_check.py`); `ξ ≥ 0` in D fixes the sign | bounded | | another shape pair | Q-4's null; Q-2 reads `Z` at min `I`: a result | **axis**, a pair map. `σ = 1` is the segment `A₁A₂`, one-to-one in `ξ = Z/2`, a fold of the map, not ray-degenerate; `η` loses digits there, so f32's round trip takes a band. In D `σ ≤ 2` and the domain isn't a product |
-| Routh `γ = Σ m_i m_j/M²` | threshold `1/27`. Source record: `INC/2026-11-02_library_triage/triage-81-153.csv` (Nauenberg 2002, row 104) | closed with one mass ratio held, a two-root branch | bounded | that ratio | other mass axes | none named | **axis** of mass; not unique alone |
+| Routh `γ = Σ m_i m_j/M²` | threshold `1/27`. Source record: the library triage (2026) (Nauenberg 2002, row 104) | closed with one mass ratio held, a two-root branch | bounded | that ratio | other mass axes | none named | **axis** of mass; not unique alone |
 | elliptic Lagrange `(e, γ)` | equilateral shape, homographic motion of eccentricity `e` | closed. A periapsis start is `h = 0`, rigid rotation, `Q = 2k = 1 + e`, apoapsis `1 − e`; the choice stays a **definition requirement** | bounded | shape | any shape axis | none named | **preset**, on CPU batch, once defined. One shape, so not R-669's plane: RQ-718 names it |
 | binding ratio `b = q/(1 + q)` | `q = K/U` of a pair, dd_chazy § 3.1 | **not unique**; for pair 0, 1 at a frozen shape, closed through `K_ρ` | bounded | shape | `K_ρ`: `SameQuantity` at a frozen shape | none named | **overlay**; alias of `K_ρ` warped under that held set |
 | tidal ratio | `2m_b/(m_i + m_j)·(r_pair/d_out)³`, dd_chazy § 3.6, § 3.7 | **not unique** | | | at rest a function of `ρ_b` | none named | **overlay** |
 | hierarchy ratio `ρ_b` | `d_out(b)/d_pair`, dd_chazy § 3.1 | closed with azimuth, per labelled `b` | bounded | azimuth | `ρ₂ = ‖λ‖/‖ρ‖`, § 3: `SameQuantity` | none named | **alias** for `b = 2`; the same row relabelled for 0, 1. "Most separated body" is a label: overlay. dd_chazy § 3.8's labels likewise |
-| Donnison's `(μ, Δ)`, `(q₂/a₁, μ*)` | definitions unread: `INC/2026-10-31_library_triage/triage-14-80.csv`, `triage.csv` row for Donnison & Mikulskis 1992, PLOT-ONLY, not on hand | | | | element axes | parked with V-11 | **overlay**, variants of the element rows; a definition requirement; RQ-723 |
-| `v_∞/v_crit` | `v_crit` the speed of zero total energy. `PP/trani_etal_2024_AA_689_A24_arXiv2403.03247.pdf` App. A; Ginat & Perets 2021, `INC/2026-10-31_fetch_list/README.md` | closed, by the pull-in below | bounded | binary | | TR-1, scored in M9 once the chart exists | **axis of the scattering chart** (R-847, RQ-726 (b); TASK-M2-79), its definition filled at build under physics review. *Was:* "TR-1, not scored", "**door RQ-726**: definition only" |
+| Donnison's `(μ, Δ)`, `(q₂/a₁, μ*)` | definitions unread: the library triage (2026), `triage.csv` row for Donnison & Mikulskis 1992, PLOT-ONLY, not on hand | | | | element axes | parked with V-11 | **overlay**, variants of the element rows; a definition requirement; RQ-723 |
+| `v_∞/v_crit` | `v_crit` the speed of zero total energy. the paper's PDF App. A; Ginat & Perets 2021, the fetch list (2026) | closed, by the pull-in below | bounded | binary | | TR-1, scored in M9 once the chart exists | **axis of the scattering chart** (R-847, RQ-726 (b); TASK-M2-79), its definition filled at build under physics review. *Was:* "TR-1, not scored", "**door RQ-726**: definition only" |
 | `b/b_max`, signed | planar sign is pro- or retrograde; `b_max` **undefined in the corpus** | closed | bounded | binary | | TR-1, not scored | **axis of the scattering chart** (R-847, RQ-726 (b); TASK-M2-79), its definition filled at build under physics review. *Was:* "**door RQ-726**" |
 | binary phase | at `t = 0` for a labelled pair | closed on a Kepler branch; mean anomaly numerical | periodic, **angle-like** | | R-669 | TR-1, MK-1, not scored | **axis of the scattering chart** (R-847, RQ-726 (b); TASK-M2-79), its definition filled at build under physics review. *Was:* "**door RQ-726**" |
 | orientation `u` | Heggie & Sweatman 1991; full setup unread, § 20 | | | | R-669 | M9, not scored | **axis of the scattering chart** (R-847, RQ-726 (b); TASK-M2-79), its definition filled at build under physics review. *Was:* "**door RQ-726**" |
-| `d/a`, single at rest | `PP/manwadkar_kol_trani_leigh_2021_MNRAS_arXiv2101.03661.pdf` § 3: circular binary, single at rest at 100 AU, `a` 5 AU | closed | bounded | true longitude | `λ`'s polar at rest | MK-1, not scored | **axis of the scattering chart** (R-847, RQ-726 (b); TASK-M2-79), its definition filled at build under physics review. *Was:* "**door RQ-726**" |
-| parabolic `(q/a, apsidal angle)` | Harrington 1970, `INC/2026-11-02_library_triage/triage-81-153.csv` row 63 | closed | | | R-669 | M9-41, not scored | **axis of the scattering chart** (R-847, RQ-726 (b); TASK-M2-79), its definition filled at build under physics review. *Was:* "**door RQ-726**" |
-| Tanikawa–Mikkola `(α₂, β₁)` | `V₁ = −2α₂R₁ + β₁R₂`, `V₂ = α₂R₁ − 2β₁R₂`, `V₃ = −V₁ − V₂`, `Rᵢ` from the true centre of mass. `INC/2026-10-29_research_batches/tanikawa_mikkola_2023/decode_check.txt`; § 6.1's form, not Table 8's caption | closed: linear in `(α₂, β₁)` | affine | `L = 0` at any mass by algebra: with `A = R₁ × R₂`, the mass-weighted sum cancels through `m₃R₃ = −m₁R₁ − m₂R₂`, which needs `R` from the true centre of mass (from the centroid it fails: −0.0025 at `(0, 0.3)`, `(0.1, 0)`, `(1, 0.8, 0.6)`; `docs/incoming/2026-11-06_chart_composition/checks/tm23.py`, `a5_check.py`). The paper's form at equal masses, our extension otherwise, unscored. `P = 0` at equal masses only, `C`'s boost restoring it without moving `L` | hold `L* ≠ 0` | TM23-1, proposed | **axis pair**, the momentum block's construction, § 8.6's rescale per pixel. **Not fixed `k`**: no conflict with R-669 |
+| `d/a`, single at rest | the paper's PDF § 3: circular binary, single at rest at 100 AU, `a` 5 AU | closed | bounded | true longitude | `λ`'s polar at rest | MK-1, not scored | **axis of the scattering chart** (R-847, RQ-726 (b); TASK-M2-79), its definition filled at build under physics review. *Was:* "**door RQ-726**" |
+| parabolic `(q/a, apsidal angle)` | Harrington 1970, the library triage (2026) row 63 | closed | | | R-669 | M9-41, not scored | **axis of the scattering chart** (R-847, RQ-726 (b); TASK-M2-79), its definition filled at build under physics review. *Was:* "**door RQ-726**" |
+| Tanikawa–Mikkola `(α₂, β₁)` | `V₁ = −2α₂R₁ + β₁R₂`, `V₂ = α₂R₁ − 2β₁R₂`, `V₃ = −V₁ − V₂`, `Rᵢ` from the true centre of mass. the research-batch data (2026); § 6.1's form, not Table 8's caption | closed: linear in `(α₂, β₁)` | affine | `L = 0` at any mass by algebra: with `A = R₁ × R₂`, the mass-weighted sum cancels through `m₃R₃ = −m₁R₁ − m₂R₂`, which needs `R` from the true centre of mass (from the centroid it fails: −0.0025 at `(0, 0.3)`, `(0.1, 0)`, `(1, 0.8, 0.6)`; the chart-composition checks (2026), `a5_check.py`). The paper's form at equal masses, our extension otherwise, unscored. `P = 0` at equal masses only, `C`'s boost restoring it without moving `L` | hold `L* ≠ 0` | TM23-1, proposed | **axis pair**, the momentum block's construction, § 8.6's rescale per pixel. **Not fixed `k`**: no conflict with R-669 |
 | Šuvakov plane, `m₃` free and the middle-body-labelled-2 variant | § 3.1's row: `m₃` the middle body's mass in the catalogue's labels, whatever R-630's labelling calls that body, and the middle body `−2/m₃` times the outer velocity by `P = 0`; the variant is a relabelling | | | | | as § 3.1 | **stays one M9 task**; the variant is its preset |
-| Li & Liao 2017 generalised plane | `r₁ = −r₂ = (x₁, x₂)`, `r₃ = 0`, `ṙ₁ = ṙ₂ = (v₁, v₂)`, `ṙ₃ = −2ṙ₁`. `PP/li_liao_2017_SciChina_60_129511_arXiv1705.00527.pdf` | | | | `(x₁, x₂)` are scale and rotation: **size-only and gauge** after `C` | LL's rows | **`SuvakovPlane` after `C`**: its only valid 2-plane is that plane. No new row |
-| Li–Li–Liao 2020 collinear `L = 0` `(x₁, v₁)`, `(m₁, m₂)` plane | `r = (x₁, 1, 0)` on `x`, perpendicular `v`, `v₂ = −m₁v₁x₁/m₂` (0.4531080538 reproduced), `v₃` by `P = 0`. `PP/li_li_liao_2020_arXiv2007.10184.pdf` | closed | bounded | `L = 0`, collinear | any shape pair | LLL-1, "not scored: no continuation" | **axis pair**, unscored; R-669's "one M9 task" doesn't reach it |
-| BHH collinear-perpendicular Jacobi `(a, c; L)` | definition unread: `INC/2026-10-26_orbit_catalogues/CITATIONS.md` `bhh2026`, an atlas note | | | | | atlas rows | **a definition requirement** (R-72) |
-| isosceles choreography `c₁…c₄` | `x₁ = −2c₁, x₂ = x₃ = c₁, y₂ = −y₃ = c₂, u₁ = 0, u₂ = −u₃ = c₃, v₁ = −2c₄, v₂ = v₃ = c₄`. `INC/2026-10-27_hp_ics/README.md`, Simó's normalisation | closed on a 2-plane | bounded | three DOF after `C`: `c₁`'s scale is gone | | Simó's rows | **axis pair** on a named 2-plane, any two of the three |
-| Titov isosceles, collinear | `INC/2026-10-28_external_sources/titov_2024/ch5_decoding_check.txt`; `INC/_local/titov_2024/disser_titov.pdf` | closed | | unit masses; the paper's `h = −1` is a unit conversion (§ 20), not a chart hold | as McGehee | TI-1, proposed | **preset** of the row below |
-| Orlov collinear `(k, φ)`, at the paper's fixed `E` | virial `k = K/\|U\|` and a velocity angle, as the central body passes through the COM with all three on a line. **Two scans:** rectilinear, `tan φ = ṙ/ρ̇`, `INC/_local/research_batches_2026-10-29/further_research/Orlov_2002_Linear_Triple_Encounters.pdf` p. 933, eqs. 4 to 9, `INC/2026-10-29_research_batches/orlov_2002/`; planar, `φ` the central body's velocity against the line, `INC/_local/martynova_orlov_rubinov_2009_AstRep_53_710.pdf` p. 2 | closed | `k` bounded in `(0, 1)`, `φ` periodic | shape and masses. **Not `E`:** at `I = 1` the shape fixes `U`, so `E_c = (k − 1)\|U\|` moves with `k`, and a hold `E*` is `AxisAndHold`. The paper's `h = −1` is a unit conversion (§ 20), per start: `ℓ(k) = G M²(1 − k)\|U_c\|/\|h\|`, `(5/√6)(1 − k)` at OR02-1's unit masses, with `t` and length by § 8.6, so its `t = 100` runs from 60.3 to 5.94·10⁴ in `t_c` (RQ-643) and the chart carries `paper scale differs` | `Q = 2k` | OR02-1, proposed | planar: **polar view of the Šuvakov plane** at equal masses, unscored until TASK-M9-40. Rectilinear: **not that plane**; it is a pair on the collinear momentum block, `p_ρ` and `p_λ` along the line, `φ` the paper's angle and not the mass-weighted polar one, unscored, no task. The two meet only on Schubart's line, Orlov's `φ = 135°, 315°`, the planar `φ = 0` |
-| Mikkola–Hietarinta `(R, θ)`, at the paper's fixed `E` | their eq. 7; `INC/2026-10-29_research_batches/mikkola_hietarinta_1989/` | definition unread on the page | | the paper's `E = −1` is a unit conversion (§ 20), not a chart hold; what the chart holds is the definition requirement's | | MH89-1, proposed | **a definition requirement** |
+| Li & Liao 2017 generalised plane | `r₁ = −r₂ = (x₁, x₂)`, `r₃ = 0`, `ṙ₁ = ṙ₂ = (v₁, v₂)`, `ṙ₃ = −2ṙ₁`. the paper's PDF | | | | `(x₁, x₂)` are scale and rotation: **size-only and gauge** after `C` | LL's rows | **`SuvakovPlane` after `C`**: its only valid 2-plane is that plane. No new row |
+| Li–Li–Liao 2020 collinear `L = 0` `(x₁, v₁)`, `(m₁, m₂)` plane | `r = (x₁, 1, 0)` on `x`, perpendicular `v`, `v₂ = −m₁v₁x₁/m₂` (0.4531080538 reproduced), `v₃` by `P = 0`. the paper's PDF | closed | bounded | `L = 0`, collinear | any shape pair | LLL-1, "not scored: no continuation" | **axis pair**, unscored; R-669's "one M9 task" doesn't reach it |
+| BHH collinear-perpendicular Jacobi `(a, c; L)` | definition unread: the Three Body Orbits snapshot (2026) `bhh2026`, an atlas note | | | | | atlas rows | **a definition requirement** (R-72) |
+| isosceles choreography `c₁…c₄` | `x₁ = −2c₁, x₂ = x₃ = c₁, y₂ = −y₃ = c₂, u₁ = 0, u₂ = −u₃ = c₃, v₁ = −2c₄, v₂ = v₃ = c₄`. the high-precision initial conditions (2026), Simó's normalisation | closed on a 2-plane | bounded | three DOF after `C`: `c₁`'s scale is gone | | Simó's rows | **axis pair** on a named 2-plane, any two of the three |
+| Titov isosceles, collinear | Li & Liao 2018's Tables A1 to A5; a locally held copy | closed | | unit masses; the paper's `h = −1` is a unit conversion (§ 20), not a chart hold | as McGehee | TI-1, proposed | **preset** of the row below |
+| Orlov collinear `(k, φ)`, at the paper's fixed `E` | virial `k = K/\|U\|` and a velocity angle, as the central body passes through the COM with all three on a line. **Two scans:** rectilinear, `tan φ = ṙ/ρ̇`, a locally held copy p. 933, eqs. 4 to 9, the research-batch data (2026); planar, `φ` the central body's velocity against the line, a locally held copy p. 2 | closed | `k` bounded in `(0, 1)`, `φ` periodic | shape and masses. **Not `E`:** at `I = 1` the shape fixes `U`, so `E_c = (k − 1)\|U\|` moves with `k`, and a hold `E*` is `AxisAndHold`. The paper's `h = −1` is a unit conversion (§ 20), per start: `ℓ(k) = G M²(1 − k)\|U_c\|/\|h\|`, `(5/√6)(1 − k)` at OR02-1's unit masses, with `t` and length by § 8.6, so its `t = 100` runs from 60.3 to 5.94·10⁴ in `t_c` (RQ-643) and the chart carries `paper scale differs` | `Q = 2k` | OR02-1, proposed | planar: **polar view of the Šuvakov plane** at equal masses, unscored until TASK-M9-40. Rectilinear: **not that plane**; it is a pair on the collinear momentum block, `p_ρ` and `p_λ` along the line, `φ` the paper's angle and not the mass-weighted polar one, unscored, no task. The two meet only on Schubart's line, Orlov's `φ = 135°, 315°`, the planar `φ = 0` |
+| Mikkola–Hietarinta `(R, θ)`, at the paper's fixed `E` | their eq. 7; the research-batch data (2026) | definition unread on the page | | the paper's `E = −1` is a unit conversion (§ 20), not a chart hold; what the chart holds is the definition requirement's | | MH89-1, proposed | **a definition requirement** |
 | McGehee-type, collinear and isosceles | `T = ½(ρ′² + ¼ρ²E′²)`, Titov ch. 5, checked in `ch5_decoding_check.txt` | closed | | `I = 1` fixes `ρ` | `ρ` is **size-only**; `ρ′` is `h`; the angle is the arc on `n̂` | TI-1 | **aliases**: shape arc and `h`. Regularised time is no axis |
 
 **R-669 reversed for the scattering set (R-847, RQ-726 (b)).** Six axes of a scattering set over a binary and a single
@@ -519,7 +518,7 @@ error are filled at build under physics review, TASK-M2-79; *was:* "for RQ-726, 
 by the finite flight time, a Kepler solve (physics note 3, B1). `d₀` is recorded in the spec. The `I = 1` rescale runs after it, and so does § 8.6's per-pixel time. The tidal error at `d₀` is the convention's and
 must be stated.
 
-**Fixed `k`.** Tanikawa & Mikkola 2008 § 3.1 and § 4.2, `PP/tanikawa_mikkola_2008_arXiv0802.2465.pdf`, give "maximal angular momentum
+**Fixed `k`.** Tanikawa & Mikkola 2008 § 3.1 and § 4.2, the paper's PDF, give "maximal angular momentum
 for a given configuration triangle" and "virial coefficient k = T/|U|": the rigid rotation `v = ωJr`, `ω² = 2k|U|/I`, `Q = 2k`,
 over `D₁₁ ∪ D₁₂`. It is in the repo, and REQ-VAL-326's pointer now reads Tanikawa & Mikkola 2008, § 3.1 and § 4.2, its
 "virial ratio 0 to 0.7" `k = T/|U|`, `Q = 2k` (R-891, RQ-731). A chart of it is the fixed-`k` chart, which R-847 builds
@@ -530,7 +529,7 @@ repo, not in the 2015 paper REQ-VAL-326 names (RQ-731). A chart of it **is** R-6
 stays unbuilt and TS-2 stays "not scored". … and RQ-718 and RQ-722 name that neighbour."
 
 **Rejected as axes, the longer list.** As § 3.1, and from the order's latest words: size-only includes **Chitan et al.'s
-mass/distance-unit maps** (`INC/_local/chitan_myllari_haque_2022_MNRAS_509_1919.pdf`), which rescale the same system; discrete labels
+mass/distance-unit maps** (a locally held copy), which rescale the same system; discrete labels
 include **the L/M/A/H regions**, overlays or colourings at most, and undefined until § 20's gap closes; trajectory
 functionals and event reads (R-879; *was:* "measured after `t = 0`") include the papers' `Ψ`, `Z`, `Y`, `V_b` and `V_e`
 at minimum `I`. Catalogue energy normalisations aren't axes: § 20.
@@ -713,7 +712,7 @@ nothing is read into it here."
 `L_z` too.
 
 The physics reviewer's note of 6 Nov (PR #422, review 5803342655) checked this section and amended it; the amendments are
-folded in below, and its script is `docs/incoming/2026-11-06_chart_composition/checks/hold.py`.
+folded in below, and its script is the chart-composition checks (2026).
 
 **The split.** With `⟨a, b⟩_m = Σ mᵢ aᵢ·bᵢ` and `J(x, y) = (−y, x)`, `L_z(v) = ⟨Jr, v⟩_m` and `‖Jr‖²_m = I`, so every
 velocity splits orthogonally:
@@ -768,7 +767,7 @@ ill-conditioned in direction, as `η_E` is near rest: f32 and f64 can differ the
 is option (i), ruled by R-836 (*was:* "is **open, under RQ-715, and both options below are Proposed**"), so the rigid
 row's figure under (ii) sets no tolerance.
 
-**The tag at outcomes 4 and 5.** dd_decoder § 5's test 12 and REQ-VAL-017 require branch tags bit-identical across backends on identical inputs. A test on `s` or `K̂` can't meet that: both come through divisions at each float's rounding, and `s = 0` and `K̂ = 0` differ between f32 and f64 on 16.5% of 6,000 exactly rigid draws on identical inputs (`docs/incoming/2026-11-06_chart_composition/checks/exact.py`, Dirichlet masses). Nor is `‖δv‖²_m ≤ ε_w‖v‖²_m` an answer, since it makes a branch tag depend on a tolerance, against the comparison-only rule. The table below reads as (i), the recommendation:
+**The tag at outcomes 4 and 5.** dd_decoder § 5's test 12 and REQ-VAL-017 require branch tags bit-identical across backends on identical inputs. A test on `s` or `K̂` can't meet that: both come through divisions at each float's rounding, and `s = 0` and `K̂ = 0` differ between f32 and f64 on 16.5% of 6,000 exactly rigid draws on identical inputs (the chart-composition checks (2026), Dirichlet masses). Nor is `‖δv‖²_m ≤ ε_w‖v‖²_m` an answer, since it makes a branch tag depend on a tolerance, against the comparison-only rule. The table below reads as (i), the recommendation:
 
 - **(i), ruled (R-836; *was:* "recommended").** The tag is the exact comparison `rigid(v, Jr)`, never a test on `s` or `K̂`. With `w = Jr`, `p` the first index of the largest `|wᵢ|` and `V` the largest `|vᵢ|`, over the six components: `|v_b w_p − v_p w_b| ≤ τ·V·|w_p|` for every component `b`, each comparison decided exactly from the bits, as `infeasible`, with no division and no mass. `τ` is a dyadic calibration (REQ-CHART-126), proposed `2⁻²²`. Not `rigid` gives `|δv|∞ ≥ τV/2`, so a direction exists. Measured by `exact.py`, 6,000 draws at each of six `‖δv‖/‖v‖` from 0 to 10⁻⁵, five `τ` from `2⁻²²` to `2⁻¹⁸`: no `s = 0` or `K̂ = 0` above `τ`, every exactly rigid draw tagged, worst `|ΔL_z|/a` at f32 above `τ` 1.8·10⁻⁷. The price: a pixel within `τ` of rigid tags at f64 too, though f64 could compute it. At `τ = 2⁻²²` that is every draw at ratio 10⁻⁷, 0.097 of them at `3·10⁻⁷` and none at 10⁻⁶, a labelled disc about `2·10⁻⁷` wide on a chart locked on a relative equilibrium.
 - **(ii), not taken (R-836; *was:* "the alternative"), kept for the record.** Keep `s = 0` and `K̂ = 0`, stopping at each with the outcome, and write an exception as `NO_QUALIFYING_SEED` has: not claimed branch-identical within rounding of rigid. Rows 4 and 5 then read "`s = 0` or `K̂ = 0`", and row 6 "`K̂ ≠ 0`". On the same 16.5% one backend keeps the decoded momenta while the other applies a rounding direction, so the two differ by `O(a)`, with `|ΔL_z|/a` up to 1.6·10⁻⁴ at f32.
@@ -1219,7 +1218,7 @@ this, and `ShapeSphere`'s explicit-configuration path carries it.
 the projection from `n = (−1, 0, 0)`, §3.1's collision of bodies 0 and 1. So the plane is conformal to the mass-weighted
 sphere, and the figure's Tier 1 circles are circles because of it. At equal masses D's apex is the pole `L⁺`, and the
 collinear row `η = 0` is the equator. Frames of other papers map onto this plane by § 8.8's ratio: affine for most, a Möbius map for Breen's (§ 20). Checked numerically at random
-masses, 0.05 to 1 before normalising, over `ξ ∈ [−2, 2]`, `η ∈ [0, 2]`, against the identity in `λ`, to 5.6·10⁻¹⁵ (`docs/incoming/2026-11-06_chart_composition/checks/regiond_check.py`; a tested function
+masses, 0.05 to 1 before normalising, over `ξ ∈ [−2, 2]`, `η ∈ [0, 2]`, against the identity in `λ`, to 5.6·10⁻¹⁵ (the chart-composition checks (2026); a tested function
 in TASK-M4-34). The same script's inverses in `(ξ, η)`, drawn near each `η` over that range and on D: from the side ratios, the focal row's root (§ 3.2), 2·10⁻¹² at `η ≥ 10⁻³` and about 2·10⁻¹⁵/`η` below it, or 10⁻¹³ and about 10⁻¹⁶/`η` on D; from the interior angles, with both above 10⁻⁶, about 4·10⁻¹⁶/`η` (4.1·10⁻¹¹ near `η = 10⁻⁵`), and flat on D, 2.7·10⁻¹⁶ at every `η` drawn, down to 10⁻⁶. That check took `λ = (ξ, η)` as given, so it could not see `d`: the offset comes from dd_decoder §3.2, not from it.
 
 ### 8.3 The pairs it carries
@@ -1291,7 +1290,7 @@ The "Anosova entry" of the replication rows is three things. Point import exists
 Velocities: exact rest for AA-6 and every free-fall map; eq. 3 for AA-2 and AA-7, and AA-3 and AA-5 read paper I, whose runs
 are eq. 3's, as R-851 now says (dd_replication § 5.8), and AA-8 runs under both presets. *Was:* "though their rows do
 not say so (flagged for RQ-714)." Masses: equal, but AN-1 and the LL unequal sets at a mass
-point: the plane takes the masses as frozen. **No unequal-mass target runs eq. 3:** AN-1 and the LL sets are free fall, exact rest (REQ-VAL-279; `INC/2026-10-25_replication/catalogue.md` § 2.5; `docs/design/principia_dd_replication.md` § 5.3, and § 9, "Free fall, unequal masses"), so the unequal-mass case adds nothing to the velocities R-851 fixed: exact rest the default, eq. 3 the second preset,
+point: the plane takes the masses as frozen. **No unequal-mass target runs eq. 3:** AN-1 and the LL sets are free fall, exact rest (REQ-VAL-279; the replication-suite instruction (2026) § 2.5; `docs/design/principia_dd_replication.md` § 5.3, and § 9, "Free fall, unequal masses"), so the unequal-mass case adds nothing to the velocities R-851 fixed: exact rest the default, eq. 3 the second preset,
 its 19% spread at `I = 1` stated beside the preset, never "fixed". *Was:* "so the unequal-mass case adds nothing to
 RQ-714, which still holds AA-3 and AA-5."
 
@@ -1320,7 +1319,7 @@ E_paper = G M² E_c/ℓ      L_paper = √G M^{3/2} √ℓ L_c      t_paper = �
 ```
 
 So over D at equal masses, `ℓ` runs from `0.408` to `0.577`, and **one sim-key `T` is a horizon in paper time that varies by a factor of
-1.68 across the chart.** Other masses differ, on the same grid (`docs/incoming/2026-11-06_chart_composition/checks/sweep.py`): 0.431 to 0.571 and 1.525 at `(1, 0.8, 0.6)`, 0.400 to 0.529 and 1.521 at `(3, 1, 1)`, 0.421 to 0.480 and 1.217 at `(9, 3, 1)`, so 0.408 is no floor. A fixed paper horizon needs the run to reach `T_c = T_p √(GM)/ℓ_min^{3/2}`, `ℓ_min` taken at the run's masses, and the comparison to cut
+1.68 across the chart.** Other masses differ, on the same grid (the chart-composition checks (2026)): 0.431 to 0.571 and 1.525 at `(1, 0.8, 0.6)`, 0.400 to 0.529 and 1.521 at `(3, 1, 1)`, 0.421 to 0.480 and 1.217 at `(9, 3, 1)`, so 0.408 is no floor. A fixed paper horizon needs the run to reach `T_c = T_p √(GM)/ℓ_min^{3/2}`, `ℓ_min` taken at the run's masses, and the comparison to cut
 each pixel at its own. The scored comparison reads `ℓ` as a tested function (rule 11); nothing in the kernel moves.
 The horizon in M9 is ruled by R-845: the run reaches the longest pixel's horizon and the comparison cuts each pixel at
 its own. *Was:* "The horizon in M9 is a replication question, flagged in RQ-714."
@@ -1392,7 +1391,7 @@ are the published decimal's own:** rounded once to the working float, as the imp
 
 1. **"Longest side = 1 (TARGETS.md:475; catalogue 1.1)" is derived, not stated.** Those lines give equal masses, `A₁`, `A₂`, and eq. 8. In D,
    `r₁₂ ≤ r₀₂ ≤ r₀₁ = 1` follows. Li & Liao's p. 2 and Valtonen et al. 2005's text agree. It isn't a property of the plane.
-2. **Anosova 1969 is not region D.** `INC/_local/anosova_1969_Ap_5_81_part3.pdf`, p. 81: "In the case of different masses, the domain D does not
+2. **Anosova 1969 is not region D.** a locally held copy, p. 81: "In the case of different masses, the domain D does not
    include all the possible configurations. The new domain is the entire half-plane bounded by the ξ axis", and "a new domain D′ … defined
    by a semicircle of radius 10 units of distance and centered on the origin". Table 1's `(ξ′, η′)` run to 9.9. The sign of `ξ′` is assigned to the
    first 50 pairs at (9, 3, 1) and (3, 1, 1), and all 100 are taken at (3, 3, 1), where the axis is a symmetry. So in AN-1 **`A₁A₂ = 1` is not the
@@ -1865,7 +1864,7 @@ batch: not baked`, a label and never a refusal (§ 6); that label is now the fra
 § 6.2). The owner asked for the Windows runner's Vulkan result on an RTX 2080 SUPER before it's ruled, and it's below.
 *Was:* "**Proposed: 4 baked entries …**"
 
-**The re-measure, with the real pair.** Criterion written first (`docs/incoming/2026-11-06_chart_composition/checks/cap2-criterion.md`): C1 to C4 as above,
+**The re-measure, with the real pair.** Criterion written first (the chart-composition checks (2026)): C1 to C4 as above,
 unchanged, plus C3′: the 12 gallery pipelines at `P` within 1.25 × at `P = 0`, since every pipeline parses the whole module,
 so baked pairs cost start-up even when none is created. The pair is region D's own, `d` included, eq. 8's mask and eq. 3's
 momentum, baked in distinct copies, since the others aren't built. This Mac, Metal, arms interleaved three times so load
@@ -1886,7 +1885,7 @@ margin, and C1's limit, read in the first run as about 6, isn't what binds. C1 p
 from 14 to 38 s between repeats, so that ratio can't be read finely here. C3 passes at 1.6 s. C3′ passes at 1.23. Each pair adds
 about 56 ms to start-up across the gallery, built or not.
 
-**The Windows run, the same criterion unchanged.** Vulkan on the runner's RTX 2080 SUPER, Windows 11, GitHub run 42270588241 from `measure/chart-pairs` at 6543782c. All 12 arms reported, three repeats of the four `P`, each kernel test passing; the job shows red only through a mistake in the workflow's final check, not the measurement. Results: `docs/incoming/2026-11-06_chart_composition/checks/windows-pairs-results.txt`. The module bytes equal the Mac's exactly at every `P`, so both machines measured the same modules. Times are the median of each arm's last two passes, then of the three repeats, as the criterion says; the Mac's are the least of its warm passes, because of its load, so compare ratios, not milliseconds.
+**The Windows run, the same criterion unchanged.** Vulkan on the runner's RTX 2080 SUPER, Windows 11, GitHub run 42270588241 from `measure/chart-pairs` at 6543782c. All 12 arms reported, three repeats of the four `P`, each kernel test passing; the job shows red only through a mistake in the workflow's final check, not the measurement. Results: the chart-composition checks (2026). The module bytes equal the Mac's exactly at every `P`, so both machines measured the same modules. Times are the median of each arm's last two passes, then of the three repeats, as the criterion says; the Mac's are the least of its warm passes, because of its load, so compare ratios, not milliseconds.
 
 | `P` | WGSL ratio, both | build (s), Mac / Windows | 12 gallery (ms), Mac / Windows | gallery ratio, Mac / Windows | eager `12 + P` (ms), Mac / Windows | eager minus gallery, per pair (ms), Mac / Windows | a pair's first creation (ms), Mac / Windows |
 |---|---|---|---|---|---|---|---|
@@ -2020,7 +2019,7 @@ Each states its criterion, written first, then the result. Any may be vetoed; ea
 |---|---|---|---|---|
 | V1 | A warp's kind: a uniform word, not a baked variant | bitwise on the linear arm; the branch taken before the decode, as `ShapeMap`; TASK-M4-33 measures decode time on the GPU, and past +2% it becomes baked (R-916, REQ-PERF-116; *was* TASK-M8-100, the warp itself TASK-M2-71's) | uniform | precedent; the measurement is that task's |
 | V2 | Keep decode an entry of its own, apart from the integrator | the variant count must stay additive, § 11 | keep it | § 11's numbers |
-| V3 | Region D by explicit configuration, not `atan2` plus the link | the lower worst f32 error against f64 over D; a tie goes to the lowering appendix's row | explicit | worst `1.28·10⁻⁷` against `2.18·10⁻⁷`, 400,000 samples at equal masses and `η > 10⁻⁴`; `1.24·10⁻⁷` against `1.98·10⁻⁷` with no cut on `η`; `2.14·10⁻⁷` against `3.67·10⁻⁷` at masses log-uniform to `10⁻³`, `docs/incoming/2026-11-06_chart_composition/checks/regiond_f32.py` |
+| V3 | Region D by explicit configuration, not `atan2` plus the link | the lower worst f32 error against f64 over D; a tie goes to the lowering appendix's row | explicit | worst `1.28·10⁻⁷` against `2.18·10⁻⁷`, 400,000 samples at equal masses and `η > 10⁻⁴`; `1.24·10⁻⁷` against `1.98·10⁻⁷` with no cut on `η`; `2.14·10⁻⁷` against `3.67·10⁻⁷` at masses log-uniform to `10⁻³`, the chart-composition checks (2026) |
 | V4 | The registry on the CPU, `chart_authoring` | `kernel` must not learn a kind (REQ-CHART-004) | CPU | by construction |
 | V5 | Angles and side ratios: their own entries, or a warp word on the third-body entry | fewest baked entries, with `closed_inverse_round_trip` green at f32 | decided by TASK-M4-34's test | not measured here |
 | V6 | Pair-table completeness by a rank test on a grid | a table alone can drift; a test finds a missing row | table and test | § 12 |
@@ -2257,7 +2256,7 @@ RQ-816 is closed by R-1011, the decision standing, and RQ-817 is ruled (a), with
 
 The owner's consolidated order of 6 Nov: "a view is a point in chart space; every edit is a path." This section takes it
 clause by clause, each checked against the code, the corpus and the rulings branches of 4 and 5 Nov, which change nothing
-here. Every numeric claim comes from `docs/incoming/2026-11-06_chart_composition/checks/morph_check.py` and `path_check.py`, on a
+here. Every numeric claim comes from the chart-composition checks (2026) and `path_check.py`, on a
 Python replica of chart_reference §0, unless it says otherwise. It was **door** RQ-721, ruled by R-850 (7 Nov 2026), its
 rider R-849, R-925 reading "morph" as the system blend only, and R-926, R-936, R-943 and R-950 since; the section keeps its
 measurements as written and carries each ruling where it lands. *Was:* "All of it is **door** RQ-721."
@@ -2924,7 +2923,7 @@ inside a morph frame re-addresses the quads already integrated on the same plane
 cost, not results. *Was:* "It isn't re-addressable: pan and zoom inside a morph frame re-integrate, unlike R-92's plane,
 except on `PlaneRotation`."
 
-**The target, written before measuring** (`docs/incoming/2026-11-06_chart_composition/checks/frame-criterion.md`): one coarse cover's chart side
+**The target, written before measuring** (the chart-composition checks (2026)): one coarse cover's chart side
 (1920×1080 at 1/8 linear, 32,400 samples) within 4 ms on this Mac, a quarter of a 60 Hz frame, so a morph leaves the
 integrator what a tilt leaves it. The corpus has no number: `frame budget` is a setting.
 
@@ -2936,7 +2935,7 @@ miss means coarser or rarer covers ("coarse live glimpses updating every few fra
 dispatch-only time for a built `stage_blend`, the whole frame with integration, and the Windows arm: TASK-M8-107. The target
 is V18's, the owner's to veto.
 
-**The CPU side, for export.** Criterion in `docs/incoming/2026-11-06_chart_composition/checks/morph-criterion.md`: at 1920×1080, three decodes per sample
+**The CPU side, for export.** Criterion in the chart-composition checks (2026): at 1920×1080, three decodes per sample
 on five cores, at most 1 s. f64 `sample`, single thread, 83 to 87 ns per sample under load: 0.53 s on one thread, **0.11 s on five.
 Passes.** A closed-form end's CPU side doesn't limit export; a frame's march does, and no frame's total is measured here. A
 numerical end's solve wasn't measured.
@@ -3137,7 +3136,7 @@ So for Heggie × RK4 "dense" output on its own grid fits inside `payload_mem` un
 A finer window is the first row of this table; it stops **when the row spacing reaches one boundary: there is nothing finer**. Going above `T` raises it, § 18.2's continuation. So the order's "re-reads stored trajectories" holds in full where every boundary fits, `B_T ≤ K`: under the default occupant at `T = 50`, `H = 1080`, any `Δ_sync` above 0.0463 (50/1080). Past that a pan or zoom can ask for boundaries not held. It holds for those held. A Result (R-572) with the rows as
 "stored times" is the sanctioned way to keep more: disk, streamed, budgeted.
 
-**Why a cache and not a fixed stride.** Rows read `⌊t/Δ⌋`, so a store on one boundary in `b = ⌈B_T/K⌉`, `B_T` the boundaries up to `T`, misses most of what the rows read. Measured by `docs/incoming/2026-11-06_chart_composition/checks/store.py`, `H = 1080`:
+**Why a cache and not a fixed stride.** Rows read `⌊t/Δ⌋`, so a store on one boundary in `b = ⌈B_T/K⌉`, `B_T` the boundaries up to `T`, misses most of what the rows read. Measured by the chart-composition checks (2026), `H = 1080`:
 
 | `T`, `Δ` | `B_T` | `b` | Rows off the stride, linear / log warp |
 |---|---|---|---|
@@ -3163,7 +3162,7 @@ The same script's second part is a bookkeeping model over random events, 1,500 a
 
 ### 18.5 Cost per column
 
-Criterion, written before measuring: `docs/incoming/2026-11-06_chart_composition/checks/column-criterion.md`. Stand-in: the kernel's own wrapper loop, Yoshida-4, f32, native CPU, one thread, no GPU;
+Criterion, written before measuring: the chart-composition checks (2026). Stand-in: the kernel's own wrapper loop, Yoshida-4, f32, native CPU, one thread, no GPU;
 64 columns over region D at `η = 0.3`, `T = 13`, `dt = 10⁻³`, 1080 rows, on a throwaway, never pushed, under load.
 
 | Criterion | Limit | Measured | Verdict |
@@ -3376,26 +3375,26 @@ export { range_policy: frozen,
 ## 20. Paper frames as presets (order part E)
 
 Composition, not machinery. A preset is a saved pair of registered axes with its ranges, base point, centre, window and mask (§G7), plus the frame's map, always § 8.8's ratio. For these presets, whose axes aren't two latent coordinate axes at one scale, the base point, centre and window are the saved view's, R-888 (RQ-711): the saved view reads 1× and zoom is relative to it (REQ-GUI-108), TASK-M8-112's presets reading it for their home values. *Was:* "undefined until RQ-711 is answered or a task defines them under R-72, as TASK-M9-45 does for R-798's preset." Each is tested by
-`preset_paper_coords` against the paper's own numbers, TASK-M2-77. `INC` and `PP` as § 3.2. A preset whose offset is below the working float's resolution, `δ = 5·10⁻⁸` or `10⁻⁷` at f32, carries the label `offset below float resolution` rather than
+`preset_paper_coords` against the paper's own numbers, TASK-M2-77. A preset whose offset is below the working float's resolution, `δ = 5·10⁻⁸` or `10⁻⁷` at f32, carries the label `offset below float resolution` rather than
 a tolerance: a CPU batch rounds once to f32, so such a chart would integrate one start. `BodyPlane` is registered in § 3.
 
 | Target frame | Preset over the registry | Map | Test | Source |
 |---|---|---|---|---|
-| Agekyan–Anosova `(ξ, η)` | third-body pair, full disc, filter on: D (§ 10.4) | the identity | `fixtures/anosova/table1.csv` | `INC/2026-10-27_papers/TARGETS.md` lines 472–476; `INC/2026-10-25_replication/catalogue.md` § 1.1 |
-| Anosova 1969 `(ξ′, η′)`* | third-body pair, full disc `R = 10`, filter on: `η ≥ 0` (§ 10.4) | the identity, no D mask | as § 8.8's AN-1 row | `INC/_local/anosova_1969_Ap_5_81_part3.pdf` pp. 81–82; **already have** |
-| Tanikawa `D₁₁`, **RQ-650 open** | third-body pair | **as printed, not a mirror:** bodies 2, 3 at `(∓½, 0)`, body 1 at `(x, y)` | a TCP | `PP/tanikawa_mikkola_2008_arXiv0802.2465.pdf` § 3.1, Fig. 3; `INC/_local/tanikawa_mikkola_2015_PASJ_67_115.pdf` Fig. 1; `INC/2026-10-28_external_sources/README.md`, RQ-650's record |
+| Agekyan–Anosova `(ξ, η)` | third-body pair, full disc, filter on: D (§ 10.4) | the identity | `fixtures/anosova/table1.csv` | the validation-targets transcriptions (2026) lines 472–476; the replication-suite instruction (2026) § 1.1 |
+| Anosova 1969 `(ξ′, η′)`* | third-body pair, full disc `R = 10`, filter on: `η ≥ 0` (§ 10.4) | the identity, no D mask | as § 8.8's AN-1 row | a locally held copy pp. 81–82; **already have** |
+| Tanikawa `D₁₁`, **RQ-650 open** | third-body pair | **as printed, not a mirror:** bodies 2, 3 at `(∓½, 0)`, body 1 at `(x, y)` | a TCP | the paper's PDF § 3.1, Fig. 3; a locally held copy Fig. 1; Li & Liao 2018's Tables A1 to A5, RQ-650's record |
 | Tanikawa `D₁₂` | third-body pair, mask below | Fig. 3 right: `y > 0`, inside the circle about `(½, 0)`, outside that about `(−½, 0)` | membership | the same Fig. 3 |
-| Lehto lens, four copies of D | third-body pair, mask `\|P\| ≤ 1`, `\|P − (1, 0)\| ≤ 1` | `x ↦ ξ = x − ½`, `y ↦ η`, mirror-symmetric | one point per quadrant | `TARGETS.md` § Lehto; `PP/lehto_etal_2008_MNRAS_388_965_arXiv0805.2844.pdf`. The lens is **inferred** from the stated ranges |
+| Lehto lens, four copies of D | third-body pair, mask `\|P\| ≤ 1`, `\|P − (1, 0)\| ≤ 1` | `x ↦ ξ = x − ½`, `y ↦ η`, mirror-symmetric | one point per quadrant | `TARGETS.md` § Lehto; the paper's PDF. The lens is **inferred** from the stated ranges |
 | Valtonen book units, ×2 | third-body pair | `(ξ, η) = (x/2, y/2)` | `(0.4, 0.6)` | `TARGETS.md` V-1 |
-| Breen barycentric | a body-plane pair | `ξ + iη = −(3/2)(1 + a + ib)/(a − 1 + ib)`, a Möbius map | to the ratio, 10⁻¹⁵ | `PP/breen_etal_2020_MNRAS_494_2465_arXiv1910.07291.pdf` Fig. 1. **Singular point `(−0.5, 0)` confirmed**: `x₂ = x₃` there; the text's `(0.5, 0)` is a sign slip |
+| Breen barycentric | a body-plane pair | `ξ + iη = −(3/2)(1 + a + ib)/(a − 1 + ib)`, a Möbius map | to the ratio, 10⁻¹⁵ | the paper's PDF Fig. 1. **Singular point `(−0.5, 0)` confirmed**: `x₂ = x₃` there; the text's `(0.5, 0)` is a sign slip |
 | Lagrange apex offset (H-3) | third-body pair about `(0, √3/2)`, log warp available | `(Δx, √3 + Δy)/2` at side 2 | Table III's rows | `TARGETS.md` H-3, Heggie 1974 |
-| Parischewsky `(S₁/S₂, S₁/S₃)` | side ratios under a pair map, `a = q/p` coupling both axes; through R-798's remap, kept by R-835 (*was* "until RQ-713 is ruled") | `a = q/p`, `b = q`, then § 8.3; `S_k` opposite particle `k`, unsorted; `η ≥ 0`: **chirality lost**, `reduced domain` (§ 8.8) | `(0.8498…, 0.7211…) → (0.1, 0.6)` | `PP/parischewsky_trani_leigh_2023_SciPostCore_6_016_arXiv2108.06335.pdf` §§ 2–3 |
+| Parischewsky `(S₁/S₂, S₁/S₃)` | side ratios under a pair map, `a = q/p` coupling both axes; through R-798's remap, kept by R-835 (*was* "until RQ-713 is ruled") | `a = q/p`, `b = q`, then § 8.3; `S_k` opposite particle `k`, unsorted; `η ≥ 0`: **chirality lost**, `reduced domain` (§ 8.8) | `(0.8498…, 0.7211…) → (0.1, 0.6)` | the paper's PDF §§ 2–3 |
 | Near-rest offset (AA-8) | a momentum axis through a point | eq. 3, § 8.6's `q̄` | relative energy 10⁻¹⁴ | `TARGETS.md` AA-8; Anosova I eq. 3 |
 | Polar displacement about a base IC (AAOS 1994a) | polar pair map on `BodyPlane` about the body's Burrau position, log warp on `r`, COM re-centred after | `xᵢ = x̄ᵢ + δ cos α` | a ring point, per body | `TARGETS.md` § AAOS 1994a, eq. 1 |
-| Log-polar about a TCP (TM-1) | polar pair map on `(ξ, η)` about the point, log warp | radii 10⁻³ to 10⁻⁵, azimuths per Table 4 | Table 4's points | `INC/2026-10-25_replication/catalogue.md` § 1.5; `INC/2026-10-29_research_batches/tanikawa_mikkola_2021/` |
-| Rotating family (Valtonen 2005) | `L²E` | `w = −L²E/(G²m⁵)`: **an alias of `L²E`** | `w` at a built state | `INC/_local/valtonen_myllari_orlov_rubinov_2005_MNRAS_364_91.pdf` eq. 1 |
+| Log-polar about a TCP (TM-1) | polar pair map on `(ξ, η)` about the point, log warp | radii 10⁻³ to 10⁻⁵, azimuths per Table 4 | Table 4's points | the replication-suite instruction (2026) § 1.5; the research-batch data (2026) |
+| Rotating family (Valtonen 2005) | `L²E` | `w = −L²E/(G²m⁵)`: **an alias of `L²E`** | `w` at a built state | a locally held copy eq. 1 |
 
-**Catalogue energy normalisations are a stated unit conversion, never an axis.** `E = −½` (Simó: `M = 1`, § `INC/2026-10-27_hp_ics/README.md` line 107), Hudomal's (`TARGETS.md` § Hudomal), are § 8.6's `E_paper = G M² E_c/ℓ`, with `ℓ` scaled so the energy matches: a function in the comparison, one number per orbit, on the import's path. A scan at fixed paper energy, § 3.2's Orlov, Mikkola–Hietarinta and Titov rows, is the same conversion with `ℓ` a function of the pixel, not one number per orbit.
+**Catalogue energy normalisations are a stated unit conversion, never an axis.** `E = −½` (Simó: `M = 1`, § the high-precision initial conditions (2026) line 107), Hudomal's (`TARGETS.md` § Hudomal), are § 8.6's `E_paper = G M² E_c/ℓ`, with `ℓ` scaled so the energy matches: a function in the comparison, one number per orbit, on the import's path. A scan at fixed paper energy, § 3.2's Orlov, Mikkola–Hietarinta and Titov rows, is the same conversion with `ℓ` a function of the pixel, not one number per orbit.
 
 **Gaps.** The order lists these as frames the library can't determine. Checked; four of them it can:
 
@@ -3403,14 +3402,14 @@ a tolerance: a CPU batch rounds once to f32, so such a chart would integrate one
 |---|---|---|
 | Tanikawa–Mikkola's fixed-`k` prescription | **In the repo:** 2008 § 3.1, § 4.2, rigid rotation at `k = T/\|U\|` (§ 3.2) | the rotation's sign, and Kuwabara & Tanikawa's paper, not held. R-669 is reversed (R-847): the fixed-`k` chart is TASK-M2-78, read from the 2008 paper (R-891); the sign stays a gap. *Was:* "R-669 stands" |
 | `D₁₂` | **In the repo:** 2008 Fig. 3, read above. And `{x ≥ 0, y ≥ 0, (x − 0.5)² + y² ≤ 1}`, printed as "D11", **is exactly `D₁₁ ∪ D₁₂`**: that reading, not a typo or a mirror, is new for RQ-650 | RQ-650 is open; the catalogue's "mirror labelling" stands until it is ruled |
-| Hristov 2025's conventions | `INC/2026-10-27_hp_ics_freefall/SOURCES.md`: free-fall `(px, py, T, T*)`, Euler `(vx, vy, T, T*)`; paper not held | what `px, py` are: a gap |
+| Hristov 2025's conventions | Hristov et al.'s free-fall database (2024): free-fall `(px, py, T, T*)`, Euler `(vx, vy, T, T*)`; paper not held | what `px, py` are: a gap |
 | Valtonen 2005's `w` | **Held:** `w = −L₀²E₀/(G²m₀⁵)`, eq. 1 | Method D's velocities are "isotropic": statistical, no plane |
 | Martynova 2009 | **Held:** scan of `(k, φ)`, § 3.2's row | body positions by formula, read on the page at the task |
-| Boyd & McMillan 1993 | `INC/_local/research_batches_2026-10-29/papers/Boyd_1993_Chaotic_Scattering.pdf`, held, not read; R-669's reach, reversed by R-847 | a gap; the scattering chart, TASK-M2-79 (R-847; *was* "RQ-726") |
+| Boyd & McMillan 1993 | a locally held copy, held, not read; R-669's reach, reversed by R-847 | a gap; the scattering chart, TASK-M2-79 (R-847; *was* "RQ-726") |
 | Hut 1983 | catalogue § 4.1 only; mostly 3D | a gap |
 | Heggie & Sweatman 1991's full setup | triage row 67; not on hand; M9, not scored | a gap; R-847 builds it alongside the scattering chart, its setup still to be read |
 | Hénon 1974's `A` | R-669, its values stored; `A`'s definition not read here | a gap |
-| L/M/A/H boundaries | `TARGETS.md` V-1: "It does **not** define the boundaries quantitatively" | a gap; `INC/_local/heinamaki_lehto_valtonen_chernin_1999_MNRAS_310_811.pdf` not read |
+| L/M/A/H boundaries | `TARGETS.md` V-1: "It does **not** define the boundaries quantitatively" | a gap; a locally held copy not read |
 
 **Gaps found here.** Region D's title in catalogue § 2.5 (§ 8.8). Li & Liao's "all possible configurations" at unequal masses (§ 8.8). REQ-VAL-326's pointer (RQ-731, corrected to the 2008 paper by R-891). R-884 (RQ-729 (a)) rules every gap of this
 section: presets where the papers are read, each tested against its paper; each remaining gap stays unbuilt, and a target

@@ -23,7 +23,7 @@ The replication suite's targets OC-3 run as engine tests (`principia_dd_replicat
 - `docs/notes/principia_validation_ground_truth_note.md` § "Chaos forbids pointwise comparison (exact vs structural)"
 
 ## Deliverables
-- `crates/validation/src/gates/atlas_published.rs`: our closure from `pub_*` beside `closure_published`, every row outside the band listed with both numbers; Li & Liao 2017's five rows beside `docs/incoming/2026-10-27_hp_ics/agreement.txt`'s figures.
+- `crates/validation/src/gates/atlas_published.rs`: our closure from `pub_*` beside `closure_published`, every row outside the band listed with both numbers; Li & Liao 2017's five rows beside the high-precision initial conditions (2026)'s figures.
 - The calibration proposal for the agreement band.
 
 ## Acceptance tests
@@ -33,8 +33,8 @@ The replication suite's targets OC-3 run as engine tests (`principia_dd_replicat
 
 ## Notes
 - Calibrations proposed here (R-71; human confirmation with the M9 report, then recorded in decisions.md): REQ-VAL-219.
-- The atlas data are used under CC BY 4.0, credited to https://www.threebodyorbits.com with `docs/incoming/2026-10-26_orbit_catalogues/CITATIONS.md`'s per-family credits, on every fixture, export and figure. `atlas-params.json` never enters the repo (`scripts/check_no_atlas_params.sh`); no task may commit it.
+- The atlas data are used under CC BY 4.0, credited to https://www.threebodyorbits.com with the Three Body Orbits snapshot (2026)'s per-family credits, on every fixture, export and figure. `atlas-params.json` never enters the repo (`scripts/check_no_atlas_params.sh`); no task may commit it.
 - 667 atlas rows have T > 200, past R-610's cap; they are recorded as "not evaluated within cap", counted and named, never as failures (R-636, closing RQ-592); TASK-M9-30 runs them at a raised cap (REQ-VAL-332). *Was:* "they are skipped and counted while RQ-592 is open."
-- One of the orbit catalogue's six tests (`docs/incoming/2026-10-26_orbit_catalogues/INSTRUCTION_orbit_catalogues_2026-10-26.md` § "What to do with it (an addition to tier A)"), folded in by R-629.
+- One of the orbit catalogue's six tests (the Three Body Orbits snapshot (2026) § "What to do with it (an addition to tier A)"), folded in by R-629.
 - Reference data are read from the records named in each requirement's verify; the records stay records (R-159), and the contract is `principia_dd_replication.md`.
 - *30 Oct 2026 (R-649, R-650):* moved to M9, external replication, and renumbered: formerly TASK-M3-43 (milestone M3). Its targets are measurements, never gates: each is scored in M9, or early as a peek (information only, `docs/verification/peek_log.md`), and its outcome is PASS, EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a failure that blocks; like-for-like is checked first, and nothing is tuned, loosened or special-cased to pass (`docs/design/principia_dd_replication.md` § "12.3 Outcomes, the like-for-like check and the forbidden moves"). The tier each binds is § "12.2 Tiers"'s: (b). Its calibrations are confirmed by the human with the M9 report (REQ-VAL-340), *was:* "at the M3 gate". Old ids in this file now read as their M9 ids: TASK-M4-26 → TASK-M9-30.

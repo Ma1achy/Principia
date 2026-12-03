@@ -4,8 +4,7 @@
 //! table in integrator_contract Part 2b § "Every stepper × regularisation pair runs; the pairs measured not to work
 //! carry a warning".
 //!
-//! **The measurement** ([`measure`]) is the gap sweep's (`docs/incoming/2026-10-21_gap_sweep_integrator/`, design §1
-//! and `evidence/heggie_stepper_probe.rs`), taken on each regularisation's own system through the kernel's own steps
+//! **The measurement** ([`measure`]) is the gap sweep's (the integrator findings, design §1), taken on each regularisation's own system through the kernel's own steps
 //! (`AzStepper`, `HgStepper`, `LhStepper::regularised_step`): the figure-eight, registered once at `t = 0`, marched at
 //! a **fixed fictitious step with no step control**, no sync grid and no re-registration, so the stepper alone is
 //! measured on the regularised equations of motion.
