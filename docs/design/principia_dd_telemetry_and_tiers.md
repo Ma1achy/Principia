@@ -341,7 +341,9 @@ precision  f32, f64 (supported: true / false), f64_rate (the reported f64 rate a
            null when not reported)
 fast_math  setting ("off" / "on": the compute shaders' fast-math setting asked for, the sim key's; off by default),
            compiled: {compute, vertex, fragment}, each stage's mode as compiled on the running backend ("off" / "on" /
-           "unknown"); compiled is null for a session that opens no GPU (R-297, R-303, R-308)
+           "unknown"); compiled is null for a session that opens no GPU (R-297, R-303, R-308). "off" is recorded only for a
+           driver on the measured list (`engine::compute::MEASURED`); any other driver records every stage "unknown" and
+           `driver_unverified: true` (not measured; the Run control stays enabled)
 build      commit (the hash), profile (the release profile), features ([flag, ...])
 display    width_px, height_px, refresh_hz, dpi_scale; null for a headless run
 config     the run's full configuration, a JSON object, in the canonical serialisation (R-309)

@@ -2177,6 +2177,7 @@ fn mock_windows_open_profiler_fast_math_line_uses_the_wire_names() {
             vertex: StageMode::Off,
             fragment: StageMode::Off,
         }),
+        driver_unverified: false,
     };
     let line = profiler::fast_math_line;
     assert_eq!(

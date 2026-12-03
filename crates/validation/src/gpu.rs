@@ -1118,7 +1118,8 @@ mod tests {
     }
 
     /// REQ-SYS-074: with the compute setting off, the probe's divisions are the CPU's correctly rounded ones, bit for
-    /// bit, on every backend; a mismatch is a REVIEW_QUEUE entry, not a looser check (R-296's Result).
+    /// bit, in the two jobs that measure it, Metal and lavapipe; on any other driver it is reported, not asserted. A
+    /// mismatch is a REVIEW_QUEUE entry, not a looser check (R-296's Result).
     #[test]
     fn compute_fast_math_off_is_correctly_rounded() {
         let h = harness();
