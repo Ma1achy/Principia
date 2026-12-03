@@ -59,6 +59,7 @@
 
 pub mod assemble;
 pub mod bind;
+pub mod chart_z;
 pub mod codegen;
 pub mod colour;
 pub mod compositor;
@@ -84,3 +85,4 @@ pub mod registry;
 pub mod resolve;
 pub mod stain_view;
 pub mod structural;
+pub mod table_route;
