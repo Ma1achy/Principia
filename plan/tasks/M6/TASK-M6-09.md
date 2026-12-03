@@ -30,4 +30,4 @@ Quantitative claims have one honest path: statistics come from the uniform-grid 
 - Review checklist (physics, code) + the leaf-count lint in `cargo xtask plan-check` — every quantitative statistic in the code base is traced to the uniform-grid measurement path or a |det J_D|-weighted estimator; no statistic reads quadtree leaf counts.
 
 ## Notes
-- *13 Nov 2026 (R-996, RQ-800 (a)):* the measure weight is per sample, one definition everywhere; the Goal, the measure deliverable and its acceptance line are rewritten from the answer, each with its *Was*. The title's "per-quad measure weight |det J_D|" reads as the per-sample weight. The Goal's *Was:* "or from a known measure weighted by `|det J_D|` — taken from the same `J_D` the linear decode uses, computed once —".
+- *13 Nov 2026:* the measure weight is per sample, one definition everywhere; the Goal, the measure deliverable and its acceptance line are rewritten from the answer, each with its *Was*. The title's "per-quad measure weight |det J_D|" reads as the per-sample weight. The Goal's *Was:* "or from a known measure weighted by `|det J_D|` — taken from the same `J_D` the linear decode uses, computed once —".

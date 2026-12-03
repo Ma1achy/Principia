@@ -7,7 +7,7 @@
 - **Size:** kernel; no split named
 
 ## Goal
-The spin edges of the invariant charts unfold onto the time-reversed sheet `vᵢ = vᵢ^(L) − a·wᵢ` (R-937, RQ-771 (a)), built from the construction as TASK-M2-93 leaves it, with the seed `w = r/√I`. The same source exposes a state's sheet, the sign of its momentum along the construction's seed (R-948: sheet 1 while the system grows, sheet 2 while it shrinks), to TASK-M2-99 (placement).
+The spin edges of the invariant charts unfold onto the time-reversed sheet `vᵢ = vᵢ^(L) − a·wᵢ`, built from the construction as TASK-M2-93 leaves it, with the seed `w = r/√I`. The same source exposes a state's sheet, the sign of its momentum along the construction's seed (R-948: sheet 1 while the system grows, sheet 2 while it shrinks), to TASK-M2-99 (placement).
 
 ## References
 - `docs/design/principia_chart_reference.md` § "2.2 Deterministic momentum construction"

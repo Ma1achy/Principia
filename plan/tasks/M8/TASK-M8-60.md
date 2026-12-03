@@ -1,4 +1,4 @@
-# TASK-M8-60 — Listen, 3: horizon and dwell, the spectrum, spectrogram and readout, sweep a row and the known orbits (R-540 S10 to S12)
+# TASK-M8-60 — Listen, 3: horizon and dwell, the spectrum, spectrogram and readout, sweep a row and the known orbits
 
 - **Milestone:** M8
 - **Depends on:** TASK-M8-12, TASK-M8-49

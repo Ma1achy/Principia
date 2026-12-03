@@ -40,4 +40,4 @@ The escape criterion is re-validated with R-29's `E_rel` against check 2's indep
 - *Was: "Gap: the legacy t = 30 set (config chart, 'unbound and receding at t = 30') is a prin-rs dataset not in the repository; its regeneration recipe is not given."* RQ-103 ruled: R-166 (c) — the set isn't stored data; this task's harness regenerates it and checks it in under `fixtures/`.
 - RQ-93 ruled: R-113 — REQ-VAL-135 moves to M3 and is proposed here; the convergence runner and gate stay in M0 (TASK-M0-05) with the provisional threshold 0.1.
 - Calibrations proposed here (R-71; human confirmation at the M3 gate, then recorded in decisions.md): REQ-VAL-135.
-- *4 Nov 2026 (R-698, RQ-639 (a)):* REQ-EVT-033 joins this task: the window is confirmed by measurement, over a ladder, with the range a carried window may take. Calibrations proposed here also include REQ-EVT-033.
+- *4 Nov 2026:* REQ-EVT-033 joins this task: the window is confirmed by measurement, over a ladder, with the range a carried window may take. Calibrations proposed here also include REQ-EVT-033.

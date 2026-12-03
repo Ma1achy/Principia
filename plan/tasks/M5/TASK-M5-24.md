@@ -45,5 +45,5 @@ in-flight queue depth is kept shallow, its value proposed as a calibration.
 - Calibrations this task proposes: REQ-SCHED-076, REQ-PERF-082.
 - REQ-SCHED-076 and REQ-PERF-082 are R-71 calibrations: proposed values with evidence in the PR; the human
   confirms them at the M5 gate.
-- RQ-99 ruled: R-113 — the native frame loop runs on a dedicated render thread (REQ-SYS-034's M5 half); the wasm-engine worker is REQ-SYS-039/049 (M8, TASK-M8-37). REQ-DEC-036 moved to M5 (TASK-M5-04), so the deep-zoom-landing benchmark's Jacobian quads carry real x₀/J_D; the switchover (REQ-DEC-033/037) is still M6's.
+- RQ-99 ruled: R-113 — the native frame loop runs on a dedicated render thread (REQ-SYS-034's M5 half); the wasm-engine worker is REQ-SYS-039/049 (M8, TASK-M8-37). REQ-DEC-036 moved to M5 (TASK-M5-04), so the deep-zoom-landing benchmark's Jacobian quads carry real x₀/J_D; the switchover is still M6's.
 - *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".

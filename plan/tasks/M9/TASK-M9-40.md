@@ -7,7 +7,7 @@
 - **Size:** ~400 lines
 
 ## Goal
-One M9 task builds the chart five targets wait on (R-669, RQ-608 and RQ-618 (a)): `SuvakovPlane`, over the plane of Šuvakov & Dmitrašinović's initial conditions, at equal masses and at fixed m₃, in RQ-582's labelling (R-630 item 3: the middle body is body 1, at β = 0, Hudomal eq. (18)'s). The chart reference has no section for it, so the task defines it first, then builds it as a chart of the one chart trait, its decode a tested function. OC-4 on the plane, AT-D1, AT-D3 (TASK-M9-35), HU-1 and HU-2 (TASK-M9-27) run on it.
+One M9 task builds the chart five targets wait on: `SuvakovPlane`, over the plane of Šuvakov & Dmitrašinović's initial conditions, at equal masses and at fixed m₃, in RQ-582's labelling (R-630 item 3: the middle body is body 1, at β = 0, Hudomal eq. (18)'s). The chart reference has no section for it, so the task defines it first, then builds it as a chart of the one chart trait, its decode a tested function. OC-4 on the plane, AT-D1, AT-D3 (TASK-M9-35), HU-1 and HU-2 (TASK-M9-27) run on it.
 
 ## References
 - `docs/design/principia_dd_replication.md` § "5.12 Targets that wait for a chart, a diagnostic or data"

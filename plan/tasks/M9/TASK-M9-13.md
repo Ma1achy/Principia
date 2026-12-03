@@ -35,7 +35,7 @@ The replication suite's targets SD-1, BG-1, BG-2, HU-3, HU-5 run as engine tests
 - `cargo xtask gate replication --target HU-5` — Table 2 transcribed twice (rule 2); per orbit T at E = −0.5 and the ratio within REQ-VAL-239; control: a rescaling with the wrong power of |E| must fail; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
 - `cargo xtask gate replication --target HU-5 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
 - `scripts/check_no_atlas_params.sh` — prints `ok`: `atlas-params.json` is not committed, and nothing in this task reads it.
-- `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed (R-594 item 4).
+- `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed.
 
 ## Notes
 - Calibrations proposed here (R-71; human confirmation with the M9 report, then recorded in decisions.md): REQ-VAL-229, REQ-VAL-231, REQ-VAL-233, REQ-VAL-235, REQ-VAL-239.

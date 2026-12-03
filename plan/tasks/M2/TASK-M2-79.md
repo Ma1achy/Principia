@@ -7,7 +7,7 @@
 - **Size:** ~500 lines
 
 ## Goal
-The owner's reversal of R-669 (R-847, RQ-726 (b)): binary-plus-single scattering becomes a chart and builder axes like any other, with Heggie & Sweatman 1991 alongside and the f_col diagnostic built with it. Its missing definitions, `b_max`, the pericentre phase, and the pull-in distance from infinity to a finite start with a stated tidal error, are written here under physics review, never guessed. TR-1, MK-1 and SL-1 score on it in M9 (TASK-M9-23).
+The owner's reversal of R-669: binary-plus-single scattering becomes a chart and builder axes like any other, with Heggie & Sweatman 1991 alongside and the f_col diagnostic built with it. Its missing definitions, `b_max`, the pericentre phase, and the pull-in distance from infinity to a finite start with a stated tidal error, are written here under physics review, never guessed. TR-1, MK-1 and SL-1 score on it in M9 (TASK-M9-23).
 
 ## References
 - `docs/design/principia_dd_replication.md` § "5.12 Targets that wait for a chart, a diagnostic or data"

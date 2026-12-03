@@ -7,7 +7,7 @@
 - **Size:** ~100 lines
 
 ## Goal
-Verification deepening, the GPU path agreeing better while staying interactive, is post-build work (R-649 item 6). Before any of it is built, it is defined: what the agreement is measured against, on which targets (read from M9's report), and what staying interactive means. Each change the definition proposes is a design change with its own ruling, justified on Principia's goals, never on a target alone (R-649 item 4).
+Verification deepening, the GPU path agreeing better while staying interactive, is post-build work. Before any of it is built, it is defined: what the agreement is measured against, on which targets (read from M9's report), and what staying interactive means. Each change the definition proposes is a design change with its own ruling, justified on Principia's goals, never on a target alone.
 
 ## References
 - `docs/design/principia_dd_replication.md` § "12.6 Verification deepening (post-build)"

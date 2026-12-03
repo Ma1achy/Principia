@@ -1,4 +1,4 @@
-# TASK-M7-74 — The fragment table route: the GPU side of the backwards table, for Chart position and the presets (R-925 items 1 and 2)
+# TASK-M7-74 — The fragment table route: the GPU side of the backwards table, for Chart position and the presets
 
 - **Milestone:** M7
 - **Depends on:** TASK-M2-92, TASK-M2-99
@@ -7,7 +7,7 @@
 - **Size:** render; no split named
 
 ## Goal
-The fragment's table route: where a chart has no closed-form shader code, Chart position and the decode and round-trip presets read TASK-M2-92's backwards table on the GPU, so shader features work on every chart with no refusal (R-925 items 1 and 2). R-926 item 7's "Approximate is acceptable during a morph" binds this route only, and it is measured against `place` (TASK-M2-99) on the CPU.
+The fragment's table route: where a chart has no closed-form shader code, Chart position and the decode and round-trip presets read TASK-M2-92's backwards table on the GPU, so shader features work on every chart with no refusal. R-926 item 7's "Approximate is acceptable during a morph" binds this route only, and it is measured against `place` (TASK-M2-99) on the CPU.
 
 ## References
 - `docs/design/principia_chart_composition.md` § "10.6 Placement: one function for "where is this state on this chart""

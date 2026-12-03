@@ -29,7 +29,7 @@ The replication suite's targets Q-1, Q-2, Q-3 run as engine tests (`principia_dd
 - `cargo xtask gate replication --target Q-2 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
 - `cargo xtask gate replication --target Q-3` — the unit remap a tested function (rule 11); a statistic at REQ-VAL-267's level; control: the units left unconverted must fail; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
 - `cargo xtask gate replication --target Q-3 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
-- `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed (R-594 item 4).
+- `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed.
 
 ## Notes
 - Calibrations proposed here (R-71; human confirmation with the M9 report, then recorded in decisions.md): REQ-VAL-263, REQ-VAL-265, REQ-VAL-267.

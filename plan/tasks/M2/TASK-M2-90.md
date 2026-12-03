@@ -1,4 +1,4 @@
-# TASK-M2-90 — The blend chart: the state blend, nested blends, both ends navigated, the ends exact, a signed fold indicator defined (R-926 item 3)
+# TASK-M2-90 — The blend chart: the state blend, nested blends, both ends navigated, the ends exact, a signed fold indicator defined
 
 - **Milestone:** M2
 - **Depends on:** TASK-M2-61
@@ -7,7 +7,7 @@
 - **Size:** one task: the plans give no natural split; size is judged by the reviewers alone, with no split for a mutant count. *Was (until R-1031, 17 Nov 2026):* "the implementer splits before review if the diff would give more than about 500 mutants"
 
 ## Goal
-A blend is a chart (R-925 item 4, R-926 item 3): the state blend of two charts at a share `s`, its default path per block the shortest in each block's natural geometry, the mass block blending the logs of the mass ratios. A morph frame is a chart and every chart feature works on it, area statistics the one exception.
+A blend is a chart: the state blend of two charts at a share `s`, its default path per block the shortest in each block's natural geometry, the mass block blending the logs of the mass ratios. A morph frame is a chart and every chart feature works on it, area statistics the one exception.
 
 ## References
 - `docs/design/principia_chart_composition.md` § "17.2 The mechanism"

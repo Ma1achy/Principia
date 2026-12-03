@@ -17,7 +17,7 @@ Numerical inverses on the CPU: a pair with a numerical inverse runs in f64, its 
 ## Deliverables
 - `crates/engine/src/chart_batch.rs`: the solver, its rule and seam; the branch in the IC record.
 - A general numerical solve: its branch rule recorded, seams marked, labelled CPU-only, convergence reported per pixel, failures tagged and never dropped.
-- The calibration proposal for a numerical inverse's round-trip tolerance, its criterion written first, set by measurement (R-649/650).
+- The calibration proposal for a numerical inverse's round-trip tolerance, its criterion written first, set by measurement.
 
 ## Acceptance tests
 - `cargo test -p engine numerical_branch_seam` — the (area, perimeter) pair reports its rule, per-pixel branch and seam; the same pixels in two orders give one bit pattern; forward(inverse(x)) = x on every written sample; a fixture of known solvable samples solves, with no failures; controls: a rule reading a neighbour fails, the pair with no rule is refused by the registry, the solve's target mutated to F(z) + x writes a wrong root and fails.

@@ -1,4 +1,4 @@
-# TASK-M8-64 — Listen in Explore, 1: the Trajectory panel's Listen section, the Figure's L and the window highlight (R-541 G2, G4)
+# TASK-M8-64 — Listen in Explore, 1: the Trajectory panel's Listen section, the Figure's L and the window highlight
 
 - **Milestone:** M8
 - **Depends on:** TASK-M8-61, TASK-M8-12, TASK-M8-59, TASK-M8-60

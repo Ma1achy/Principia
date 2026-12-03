@@ -7,7 +7,7 @@
 - **Size:** ~400 lines
 
 ## Goal
-Each row of the full order's table, as its verdict says, as a map coordinate in the registry; evaluated like every chart, through its map and the window, in f64 on the CPU, with no route of its own (R-925, R-926 item 5).
+Each row of the full order's table, as its verdict says, as a map coordinate in the registry; evaluated like every chart, through its map and the window, in f64 on the CPU, with no route of its own.
 
 ## References
 - `docs/design/principia_chart_composition.md` § "3.2 The primitives of the full order"
@@ -27,5 +27,5 @@ Each row of the full order's table, as its verdict says, as a map coordinate in 
 - Waits on its rulings item: RQ-723, RQ-725, RQ-726, RQ-730. Nothing here is implemented until ruled (the order's A6, "Nothing implemented until ruled"); TASK-M2-58 in Depends on holds it.
 - *7 Nov 2026:* RQ-725 and RQ-726 are ruled (b), R-669 reversed: the scattering rows and fixed-`k` are axes, and their charts are TASK-M2-78's and TASK-M2-79's.
 - *9 Nov 2026:* moved from M8 to M2 and renumbered: formerly TASK-M8-111; the header follows plan/tasks.yaml. *Was:* "Milestone: M8"; "Closes: REQ-CHART-119, REQ-CHART-120".
-- *9 Nov 2026:* REQ-CHART-185, the round-trip tolerance § 12 gives only as measured worsts, is this task's calibration, its criterion written first, set by measurement (R-649/650), confirmed at the M2 gate (G5).
+- *9 Nov 2026:* REQ-CHART-185, the round-trip tolerance § 12 gives only as measured worsts, is this task's calibration, its criterion written first, set by measurement, confirmed at the M2 gate (G5).
 - *11 Nov 2026 (the owner's chart re-plan corrections, item 1; applied per R-369: wording):* the Goal is rewritten against the map, window and registry object: under R-925 (shader features on every chart, by the chart's closed-form code or by tables the CPU builds) and R-926 (the new chart system: a map composed with a flat window, evaluated by the CPU in f64) every chart is CPU-evaluated and numerical inverses take the table route, so "CPU batch" names no separate path and would invite one. Nothing here changes behaviour; R-923's hold (integrator work before charts) still holds this task. *Was (Goal):* "Each row of the full order's table, as its verdict says, on CPU batch."

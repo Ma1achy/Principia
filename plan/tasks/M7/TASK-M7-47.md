@@ -1,4 +1,4 @@
-# TASK-M7-47 — Chart position: the source, its projection onto each target's quotient, the four results, the edge clamp, the colour frame and the t = 0 identity (R-542 SM1 to SM5, SM7) ⚑
+# TASK-M7-47 — Chart position: the source, its projection onto each target's quotient, the four results, the edge clamp, the colour frame and the t = 0 identity ⚑
 
 - **Milestone:** M7
 - **Depends on:** TASK-M7-52, TASK-M1-01, TASK-M1-04, TASK-M2-25, TASK-M2-26, TASK-M7-03, TASK-M7-11, TASK-M2-43
@@ -7,7 +7,7 @@
 - **Size:** ~900 lines, the tests included
 
 ## Goal
-The Chart position source: per sample, `colour = C_T(fold_T(P_T(E(x(t)))))`'s point — the encode, the target chart's projection, the fold onto its quotient — at the playhead or `t = 0`, with the four results (on the chart, left, past a bounded edge, undetermined), the edge clamp of SM5a with "none" as an option, "after its end" (hold, outcome colour), and SM7's colour frame. Seam 6 and render contract Part 4 keep the chart from a colour occupant, a source included; Chart position is a named exception to it (R-558, RQ-489 (a)), which this task adds to Part 4's list and the lint's. *Was:* "**It waits on RQ-489**: seam 6 and render contract Part 4 keep the chart from a colour occupant, a source included." **SM2 is a hard constraint** (the human's message, R-542): no change to `SimState`, the payload, the `ICDescriptor` or any layout. The field is derived at read in the fragment stage from data it already has (`r, p` at the playhead, the masses, the `state` lane, the WGSL encode). If anything turns out to need a stored field, stop and queue it in `REVIEW_QUEUE.md`; do not add one.
+The Chart position source: per sample, `colour = C_T(fold_T(P_T(E(x(t)))))`'s point — the encode, the target chart's projection, the fold onto its quotient — at the playhead or `t = 0`, with the four results (on the chart, left, past a bounded edge, undetermined), the edge clamp of SM5a with "none" as an option, "after its end" (hold, outcome colour), and SM7's colour frame. Seam 6 and render contract Part 4 keep the chart from a colour occupant, a source included; Chart position is a named exception to it, which this task adds to Part 4's list and the lint's. *Was:* "**It waits on RQ-489**: seam 6 and render contract Part 4 keep the chart from a colour occupant, a source included." **SM2 is a hard constraint** (the human's message, R-542): no change to `SimState`, the payload, the `ICDescriptor` or any layout. The field is derived at read in the fragment stage from data it already has (`r, p` at the playhead, the masses, the `state` lane, the WGSL encode). If anything turns out to need a stored field, stop and queue it in `REVIEW_QUEUE.md`; do not add one.
 
 ## References
 - `docs/design/principia_state_map.md` § "SM1. Definition"

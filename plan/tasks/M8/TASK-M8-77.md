@@ -53,5 +53,5 @@ Windows › Sequence… docks the Sequence window along the bottom of Explore, b
 - **Fix round 22 of PR #286 (qa review 5635045004, O3; applied per R-369):** sequence_window gains the controls "a console that pushes the Sequence up" and "a maximised console that leaves part of the Sequence visible".
 - R-627 (27 Oct 2026): this task runs on the real engine, so where it depended on a task R-627 moves to the mock it depends on that task's real-engine side, which depends on it: TASK-M8-05 by TASK-M8-87 (applied per R-369). *Was:* "- **Depends on:** TASK-M8-31, TASK-M8-05, TASK-M6-43, TASK-M8-75".
 - Chart paths (6 Nov 2026): TASK-M8-108 adds morph beside cut and dissolve; the cut mark stays until then, and for what stays a cut.
-- *17 Nov 2026 (R-1028, RQ-830 Q1 (a)):* every pair of keyframe ends allows a morph, so a new chart-change segment
+- *17 Nov 2026:* every pair of keyframe ends allows a morph, so a new chart-change segment
   always starts as a morph, cut and dissolve still offered; REQ-GUI-376 is restated to it.

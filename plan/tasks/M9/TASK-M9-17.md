@@ -34,7 +34,7 @@ The replication suite's targets P-1, P-2, P-3, P-4, P-5, P-6 run as engine tests
 - `cargo xtask gate replication --target P-5` — Table VIII as transcribed; a multinomial test at REQ-VAL-260's level; control: the shares with bodies relabelled must fail; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
 - `cargo xtask gate replication --target P-5 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
 - `cargo xtask gate replication --target P-6 --render` — the figure beside the paper's; the zoomed sector rendered and reviewed by the physics reviewer against the text; control: a sector away from the boundaries must not oscillate; the physics reviewer compares them; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
-- `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed (R-594 item 4).
+- `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed.
 
 ## Notes
 - Calibrations proposed here (R-71; human confirmation with the M9 report, then recorded in decisions.md): REQ-VAL-253, REQ-VAL-255, REQ-VAL-258, REQ-VAL-260.

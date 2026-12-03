@@ -1,4 +1,4 @@
-# TASK-M7-73 — The five table debug views (R-925 item 6, R-926 item 10)
+# TASK-M7-73 — The five table debug views
 
 - **Milestone:** M7
 - **Depends on:** TASK-M2-89, TASK-M2-92, TASK-M7-74
@@ -7,7 +7,7 @@
 - **Size:** render; one view per commit
 
 ## Goal
-Five debug views of the chart tables (R-925 item 6; R-926 item 10): the forward table by block, the forward-table check, the backwards table over its key, the route, and the distance off the chart.
+Five debug views of the chart tables: the forward table by block, the forward-table check, the backwards table over its key, the route, and the distance off the chart.
 
 ## References
 - `docs/design/principia_chart_composition.md` § "10.6 Placement: one function for "where is this state on this chart""

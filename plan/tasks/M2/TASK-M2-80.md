@@ -15,7 +15,7 @@ The maths of R-870's points of interest as engine functions: the signed point, w
 ## Deliverables
 - The definitions R-870 leaves unstated, written into chart_composition § 10.5 under physics review.
 - `crates/engine`: the point stored as a signed state, off the sim key; the pass-through test, nearest point, off-slice distance and near-match.
-- The near-match tolerance's proposal, with its evidence, its criterion written first, set by measurement (R-649/650).
+- The near-match tolerance's proposal, with its evidence, its criterion written first, set by measurement.
 
 ## Acceptance tests
 - `cargo test -p engine points_of_interest_maths` — a point lying in the chart is found at the pixel that decodes to it, within the lock's tolerance, with its off-slice distance; a point off the chart gets the nearest chart point and its distance; a one-property match passes through the point's pixel; across a morph's frames the match is consistent, mid-morph found to pixel resolution; saving a point changes no sim key, payload or statistic; controls: a point one pixel off fails, another property's value fails to pass through it, a point in the sim key fails.

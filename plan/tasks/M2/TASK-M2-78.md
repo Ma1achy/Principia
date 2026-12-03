@@ -7,7 +7,7 @@
 - **Size:** ~350 lines
 
 ## Goal
-The owner's reversal of R-669 (R-847, RQ-725 (b)): fixed-`k` becomes a chart and builder axes like any other. Each pixel's start is the rigid rotation `v = ωJr`, `ω² = 2k|U|/I`, over Tanikawa & Mikkola 2008's `D₁₁ ∪ D₁₂`. The rotation sense, which the source doesn't print, is defined here under physics review, never guessed. TS-2 scores on it in M9 (TASK-M9-28).
+The owner's reversal of R-669: fixed-`k` becomes a chart and builder axes like any other. Each pixel's start is the rigid rotation `v = ωJr`, `ω² = 2k|U|/I`, over Tanikawa & Mikkola 2008's `D₁₁ ∪ D₁₂`. The rotation sense, which the source doesn't print, is defined here under physics review, never guessed. TS-2 scores on it in M9 (TASK-M9-28).
 
 ## References
 - `docs/design/principia_dd_replication.md` § "5.12 Targets that wait for a chart, a diagnostic or data"

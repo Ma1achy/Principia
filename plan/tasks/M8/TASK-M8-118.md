@@ -7,7 +7,7 @@
 - **Size:** ~300 lines
 
 ## Goal
-Hold `L_z`'s GPU side: under RQ-715's option (i), the outcome tags bit-identical on Metal and lavapipe beside TASK-M2-69's CPU, and the calibration of `τ`, provisional at M2 (R-919, F13 (b)).
+Hold `L_z`'s GPU side: under RQ-715's option (i), the outcome tags bit-identical on Metal and lavapipe beside TASK-M2-69's CPU, and the calibration of `τ`, provisional at M2.
 
 ## References
 - `docs/design/principia_chart_composition.md` § "5.3 Constraints: hold `E`, and new: hold `L_z`"
@@ -33,4 +33,4 @@ Hold `L_z`'s GPU side: under RQ-715's option (i), the outcome tags bit-identical
 - *8 Nov 2026:* **Build order:** stage 3 of R-863's order, after stage 2 (TASK-M8-117, now TASK-M2-65), placed by R-873 (RQ-744 (A) (a) and (C)); TASK-M8-106 (now TASK-M2-81) and TASK-M8-108, stage 4, depend on it. The note above that no stage edge is made is overtaken. *Was:* "- **Depends on:** TASK-M4-37, TASK-M4-33, TASK-M2-37, TASK-M2-52"
 - *9 Nov 2026:* the line above is a record: stage 2 (TASK-M8-117 then, TASK-M2-65 now) is no longer in Depends on; this task comes after it through TASK-M2-69, and after M2's gate by R-917's hold. TASK-M2-81 (formerly TASK-M8-106) is M2's and no longer depends on this task; TASK-M8-108 still does.
 - *9 Nov 2026:* the chart core is M2's, so this header follows plan/tasks.yaml. *Was:* "Closes: REQ-CHART-102, REQ-CHART-111, REQ-CHART-126"; "Depends on: TASK-M4-37, TASK-M4-33, TASK-M2-37, TASK-M2-52, TASK-M8-117".
-- *9 Nov 2026:* split: hold `L_z` on the CPU is TASK-M2-69's; this task keeps `τ` and the GPU tags. `τ` is read provisionally at M2 and confirmed here (R-919, F13 (b)). *Was (title):* "Hold L_z on any chart, beside energy normalisation"; *was (Acceptance):* the `hold_lz`/`hold_outcomes`/`hold_encode`/`constraint_axis_refused` line and the `hold_rank` line, now at TASK-M2-69.
+- *9 Nov 2026:* split: hold `L_z` on the CPU is TASK-M2-69's; this task keeps `τ` and the GPU tags. `τ` is read provisionally at M2 and confirmed here. *Was (title):* "Hold L_z on any chart, beside energy normalisation"; *was (Acceptance):* the `hold_lz`/`hold_outcomes`/`hold_encode`/`constraint_axis_refused` line and the `hold_rank` line, now at TASK-M2-69.

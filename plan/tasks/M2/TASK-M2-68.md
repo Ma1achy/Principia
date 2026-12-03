@@ -23,7 +23,7 @@ The first registered closed-form pair on the CPU: `(ξ, η)` through the explici
 - `crates/kernel/src/chart/third_body.rs`: the pair, `Chart`, `ChartDecode`, `Tiltable`, ending in the signed canonicalisation.
 - The registry's rows and the preset; region D's velocity presets.
 - Choice V5 decided, with its evidence in the PR.
-- The calibration proposal for the closed rows' round-trip tolerance, its criterion written first, set by measurement (R-649/650).
+- The calibration proposal for the closed rows' round-trip tolerance, its criterion written first, set by measurement.
 
 ## Acceptance tests
 - `cargo test -p kernel closed_inverse_round_trip` — every closed row of the registry, the virial row by its mapping's forward at a held L_z ≠ 0; each case reads back the row's Holds; control: a named mutation per row that fires there (design § 12: a factor or exponent on a scale solve) fails.

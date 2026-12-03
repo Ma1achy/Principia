@@ -7,7 +7,7 @@
 - **Size:** ~300 lines, the tests included
 
 ## Goal
-R-866, the owner's words: "locking must not move the view." This task builds that in the engine, through TASK-M2-61's chart-path object: a lock pins the clicked pixel, its initial in-plane excursion that pixel's offset from the view's centre, and edits neither `z₀`, the basis nor a nonlinear chart's window; tilt and zoom turn about the pin; snap-back undoes the slice only (R-899 Q2 (a)); on nonlinear charts the pin is exact, or the task says why it can't be. The lock badge's **centre on pin**, the setting and the GUI test stay TASK-M8-125's, a thin adapter onto this.
+R-866, the owner's words: "locking must not move the view." This task builds that in the engine, through TASK-M2-61's chart-path object: a lock pins the clicked pixel, its initial in-plane excursion that pixel's offset from the view's centre, and edits neither `z₀`, the basis nor a nonlinear chart's window; tilt and zoom turn about the pin; snap-back undoes the slice only; on nonlinear charts the pin is exact, or the task says why it can't be. The lock badge's **centre on pin**, the setting and the GUI test stay TASK-M8-125's, a thin adapter onto this.
 
 ## References
 - `docs/gui/principia_render_gui_spec.md` § "G4. Lock — the reticle and the pin (`08_lock.png`)"
@@ -15,7 +15,7 @@ R-866, the owner's words: "locking must not move the view." This task builds tha
 
 ## Deliverables
 - The lock as a family of the chart-path object in `crates/engine`: locking edits the lock group alone; centre on pin one navigation edit; tilt and zoom turning about the pin on the latent chart and on curved charts (R-473 J7 as R-866 amends it).
-- On nonlinear charts (mixed and invariant): the pin held without re-centring the window, its construction written into chart_decoder_contract Part 4 in place of "The window is re-centred", under physics review; exact, or the reason it can't be stated in the PR and taken to the owner before anything inexact merges, its bound an R-71 calibration, its criterion written first, set by measurement (R-649/650).
+- On nonlinear charts (mixed and invariant): the pin held without re-centring the window, its construction written into chart_decoder_contract Part 4 in place of "The window is re-centred", under physics review; exact, or the reason it can't be stated in the PR and taken to the owner before anything inexact merges, its bound an R-71 calibration, its criterion written first, set by measurement.
 - Snap-back's construction (the split of `δ` into in-plane and hidden parts on an oblique basis) and the curved pivot's persistence through unlock, written into chart_decoder_contract Part 4 under physics review.
 
 ## Acceptance tests

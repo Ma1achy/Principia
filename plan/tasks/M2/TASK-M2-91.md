@@ -1,4 +1,4 @@
-# TASK-M2-91 — Time as the last coordinate: the map's time coordinate, the playhead the window's centre, a target time to an integer index (R-926 item 2)
+# TASK-M2-91 — Time as the last coordinate: the map's time coordinate, the playhead the window's centre, a target time to an integer index
 
 - **Milestone:** M2
 - **Depends on:** TASK-M2-82, TASK-M2-61
@@ -7,7 +7,7 @@
 - **Size:** kernel and engine; no split named
 
 ## Goal
-Time is the map's last coordinate (R-926 item 2): the playhead is the window's centre along it, and a target time maps to an integer index on the integrator's grid (R-935, under RQ-761 (a) and (a-i): a per-sample stop index, the label "reached its time", the zoom along time floored at one boundary). It lands with TASK-M2-83 (time-axis chart mode's maths), which depends on it.
+Time is the map's last coordinate: the playhead is the window's centre along it, and a target time maps to an integer index on the integrator's grid (R-935, under RQ-761 (a) and (a-i): a per-sample stop index, the label "reached its time", the zoom along time floored at one boundary). It lands with TASK-M2-83 (time-axis chart mode's maths), which depends on it.
 
 ## References
 - `docs/design/principia_chart_composition.md` § "18.4 Interactions"

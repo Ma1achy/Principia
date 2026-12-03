@@ -32,7 +32,7 @@ What the edge kinds change outside the evaluator's arms: the count (R-932, under
 - TASK-M2-38 (the generic navigation stop) is built and is not rewritten: its fuzz is extended and `validate` made sheet-aware here.
 - *15 Nov 2026 (TASK-M2-95; qa review 5911919550 of PR #546, F3; physics review 5911915550):* the drawn-side arm of layer 2 past an edge joins (decoder contract Part 3, step 3: the acute angle's `θ ≤ π/4` and the Burrau `ν ∈ (0,1)` read as the chart's range past an edge, binding lookup and lock).
   *Was (acceptance):* "`cargo test -p engine edge_kinds_count_nav_key` — `energy::count` extended per R-932; the navigation stop (TASK-M2-38's fuzz extended: no edit leaves the centre on a clamped or saturated pixel; a pan across the fold lands on sheet 2 with `validate` passing); the view state's override, and the sim key (switching a re-addressing kind requests no new quad); blank as today, with its own two controls, each of which must fail: its arm swapped for clamp (a pixel past a blank edge drawn as a system), and a blank pixel counted by `energy::count`; the debug view's per-pixel kind; inside `[0,1]²` every chart bitwise unchanged (REQ-CHART-058's sweep still 0)."
-- *17 Nov 2026 (R-1025, RQ-828 (c)):* the sim-key and request-set arms follow the split: a clamp re-addresses off the
+- *17 Nov 2026:* the sim-key and request-set arms follow the split: a clamp re-addresses off the
   sim key only where every pixel shows a system the primary range's samples compute (the Euclid plane's `m`; a time
   axis before 0), and every other clamp is on the sim key, switching it to blank dropping the clamped area's quads from
   the request set. This task writes, under physics review, each registry row's per-edge declaration of whether its clamp

@@ -7,7 +7,7 @@
 - **Size:** ~1000 lines, the tests included
 
 ## Goal
-The Slots category (palslot, ground, onground, unfinished, age, view), each against its lab reference, and the slot chain as a graph: render → Palette → Medium → On the ground ◄ Ground → Unfinished → Age → Viewing → output, each slot a `preset:` sub-graph, an empty slot the identity, the template the Print panel edits. Palette acts on the finished colour. The `screen_medium` flag is set on the display-modelling nodes from the catalogue and listed; choosing a screen medium empties Viewing in the same edit (R-525 V1, V2). Under a non-Plain graph a not-a-system pixel shows the bare sheet (Ground, Age, Viewing), never a mark, with TASK-M7-26's sheet-node definition (R-533, §11 test 11).
+The Slots category (palslot, ground, onground, unfinished, age, view), each against its lab reference, and the slot chain as a graph: render → Palette → Medium → On the ground ◄ Ground → Unfinished → Age → Viewing → output, each slot a `preset:` sub-graph, an empty slot the identity, the template the Print panel edits. Palette acts on the finished colour. The `screen_medium` flag is set on the display-modelling nodes from the catalogue and listed; choosing a screen medium empties Viewing in the same edit. Under a non-Plain graph a not-a-system pixel shows the bare sheet (Ground, Age, Viewing), never a mark, with TASK-M7-26's sheet-node definition (R-533, §11 test 11).
 
 ## References
 - `docs/design/principia_print_graph.md` § "3. What never changes because of it"

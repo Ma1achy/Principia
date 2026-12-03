@@ -1,4 +1,4 @@
-# TASK-M7-48 — Chart position's colour slot: the bases (Gradient, Site blend, Palette), the layers, the brightness occupants and the calibrations (R-542 SM6, SM11)
+# TASK-M7-48 — Chart position's colour slot: the bases (Gradient, Site blend, Palette), the layers, the brightness occupants and the calibrations
 
 - **Milestone:** M7
 - **Depends on:** TASK-M7-47, TASK-M7-04, TASK-M7-05, TASK-M7-06, TASK-M7-08, TASK-M7-10
@@ -33,9 +33,9 @@ Chart position's colour slot, colour composition §1.5: one base and an ordered 
 - `cargo test -p render whole_periods` — REQ-COL-127's verify.
 - `cargo test -p render chart_position_brightness` — REQ-COL-128's verify.
 - Review checklist — REQ-COL-129's verify (the register entries, confirmed at the M7 gate).
-- `cargo test -p render chart_position_torus` — REQ-COL-136's verify: Torus seam (to 1e-12, well past the square), Torus one-to-one (min OKLab separation > 0 on a 200² grid, and the signed radial chroma (a, b)·(cos θ, sin θ) > 0 at every grid point, read from the map's output) and Torus gamut (0 of 240², no sample changed by a clamp), each with its failing arms (R-543 §5).
+- `cargo test -p render chart_position_torus` — REQ-COL-136's verify: Torus seam (to 1e-12, well past the square), Torus one-to-one (min OKLab separation > 0 on a 200² grid, and the signed radial chroma (a, b)·(cos θ, sin θ) > 0 at every grid point, read from the map's output) and Torus gamut (0 of 240², no sample changed by a clamp), each with its failing arms.
 
 ## Notes
-- **R-543 (the Torus gradient):** REQ-COL-136 is the follow-up's §4 item 1, its verify §5's three Torus rows; `docs/incoming/2026-10-21_state_map_tiling/checks/r543_tiling_check.py` is the transcription they were run on and shows each arm firing, a reference for the Rust test, not a substitute. Its constants and default Repeats join REQ-COL-129. R-611 (25 Oct 2026, RQ-506): the code's period counts, filling what the text leaves open; R-612 (RQ-507 (b)): under a Torus base Left its starting tile compares the Torus's own period cell `(⌊X⌋, ⌊Y⌋)`. *Was:* "Applied meanwhile: RQ-506 (a), the code's period counts; RQ-507 (a), Left its starting tile on the Palette's tile."
+- **R-543 (the Torus gradient):** REQ-COL-136 is the follow-up's §4 item 1, its verify §5's three Torus rows; `docs/incoming/2026-10-21_state_map_tiling/checks/r543_tiling_check.py` is the transcription they were run on and shows each arm firing, a reference for the Rust test, not a substitute. Its constants and default Repeats join REQ-COL-129. R-611 (25 Oct 2026, RQ-506): the code's period counts, filling what the text leaves open; R-612: under a Torus base Left its starting tile compares the Torus's own period cell `(⌊X⌋, ⌊Y⌋)`. *Was:* "Applied meanwhile: RQ-506 (a), the code's period counts; RQ-507 (a), Left its starting tile on the Palette's tile."
 - **Ruled by R-558 as applied meanwhile:** RQ-487 and RQ-488 (a); RQ-497 (a), Shape n̂ stays `vector`; RQ-498 (a), the code's signed n̂ (R-544: the whole sphere, settled where it turns on the hemisphere), the site-blend test as written (*was:* "the site-blend test on the folded hemisphere", PR #270's physics review, P1); RQ-499 (a), the code's triangle lightness and Fibonacci swatches.
 - *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa".

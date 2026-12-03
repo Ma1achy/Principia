@@ -1,4 +1,4 @@
-# TASK-M8-54 — The trace fade's general off-plane distance in the pulled-back mass metric (R-509 part 3, R-550 J7, R-596) ⚑
+# TASK-M8-54 — The trace fade's general off-plane distance in the pulled-back mass metric ⚑
 
 - **Milestone:** M8
 - **Depends on:** TASK-M8-51
@@ -7,7 +7,7 @@
 - **Size:** ~250 lines, the tests included
 
 ## Goal
-On a chart with no proxy, a trace fades off the plane by the general distance, the distance in `z` from the trajectory's encoded point to the slice plane, encoded per step, in the metric `g = Jᵀ W J` on `z` (R-596, RQ-522 (b)): `J` the decoder's own Jacobian `∂(r, p)/∂z` of its particle-frame output (after canonicalisation, the scale gauge and `η_E`), eight columns, computed by REQ-DEC-049's method (f64, central difference, REQ-DEC-034's step rule, `J_D`'s as deep_zoom §2 writes it, R-633)
+On a chart with no proxy, a trace fades off the plane by the general distance, the distance in `z` from the trajectory's encoded point to the slice plane, encoded per step, in the metric `g = Jᵀ W J` on `z`: `J` the decoder's own Jacobian `∂(r, p)/∂z` of its particle-frame output (after canonicalisation, the scale gauge and `η_E`), eight columns, computed by REQ-DEC-049's method (f64, central difference, REQ-DEC-034's step rule, `J_D`'s as deep_zoom §2 writes it, R-633)
 at the slice centre, not R-550's compass-view Jacobian; `W` the mass-weighted (kinetic) metric on positions and its dual on momenta, in canonical units, its masses those decoded at the slice centre
 (physics review 5644374613 of PR #293, F1; *was:* "`J` R-550's eight-column f64 central-difference Jacobian `∂x/∂z` at the slice centre");
 the distance is the `g`-length of the part of `z − z₀` `g`-orthogonal to the slice plane (applied per R-369). Where `g`
@@ -38,4 +38,4 @@ Jacobian and no metric on `z`, R-550 J7)".
 - **A leaf task; R-596 rules RQ-522** (RQ-341 ruled by R-550, J7): nothing depends on it. *Was:* "A leaf task waiting
   for RQ-522 (`rq: RQ-522` on REQ-GUI-266; …)", and before it "waiting for RQ-341 (`rq: RQ-341` on REQ-GUI-266)". Numbered past the links port's (unmerged) TASK-M8-52 and TASK-M8-53 (applied per R-369).
 - **It supersedes REQ-GUI-249's no-fade arm** on the charts the general distance covers, and its settings line "fade: no off-plane distance on this chart" there. **qa's file:** TASK-M8-51's qa test of REQ-GUI-249's latent-chart arm (`crates/render/tests/qa_TASK-M8-51.rs`, `trace_fade`'s "every vertex at full opacity and the settings line names RQ-341" on the latent chart) changes in this task's qa commit and only there, the PR listing its `M` line with the reason, the code reviewer confirming no other assertion is weakened (R-290; the ruling forcing the change, applied per R-369, gui review 5587650119 of PR #255, G13).
-- *Was (title, before R-618/R-596):* "The trace fade's general off-plane distance, as RQ-522 rules (R-509 part 3, R-550 J7) ⚑".
+- *Was (title, before R-618/R-596):* "The trace fade's general off-plane distance, as RQ-522 rules ⚑".

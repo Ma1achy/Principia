@@ -21,7 +21,7 @@ Power and log as options per axis, polar and log-polar on any pair, each declare
 - `crates/kernel/src/chart/paired.rs`: `Paired<C, M>`.
 - The warp word on `Mixed`'s uniform.
 - The statistic's weight and label: a named measure, or `per pixel of this chart`.
-- The calibration proposal for the warps' and pair maps' round-trip tolerance, its criterion written first, set by measurement (R-649/650).
+- The calibration proposal for the warps' and pair maps' round-trip tolerance, its criterion written first, set by measurement.
 
 ## Acceptance tests
 - `cargo test -p kernel warps_and_pair_maps` — forward(inverse(x)) = x for each warp and each pair map; polar's period and its pole-crossing partner; the linear arm bit-for-bit today's; controls: a warp not offered on an energy-type axis is refused, a named mutation per inverse fails.

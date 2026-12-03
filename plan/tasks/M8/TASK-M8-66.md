@@ -1,4 +1,4 @@
-# TASK-M8-66 — The state map in Explore: the legend and its ring, never a gap past the square, copies as the canonical sample and the scheduler's firewall (R-542 SM3, SM9)
+# TASK-M8-66 — The state map in Explore: the legend and its ring, never a gap past the square, copies as the canonical sample and the scheduler's firewall
 
 - **Milestone:** M8
 - **Depends on:** TASK-M7-51, TASK-M8-10, TASK-M8-22, TASK-M8-56
@@ -29,6 +29,6 @@ A Chart position stain in Explore: the legend drawn over the target chart with a
 ## Notes
 - The gui reviewer reviews against board 6.
 - **R-543:** REQ-GUI-339 gains the Torus's period in chart units in the legend (REQ-COL-136's `P` and `P_y`, on the cylinder 2π round θ, with an arm for a wrong one; R-543 H11) and the wrap mode in the hovered pixel's readout, the ruling's text where the prototype is silent (RQ-506 (a), ruled by R-611: the text wins, the code only where the text is silent; nothing waits).
-- **The board** is read per render GUI spec §G13's R-542 bullet: board 6's legend block only, the shell following `01_main.png`; no "Edit graph…" in the top bar (RQ-500 (a), R-558: the stain button reads "Edit stain…" once the shell builds it; none is added meanwhile); the hover trace and its label stay (RQ-501 (a), R-558).
+- **The board** is read per render GUI spec §G13's R-542 bullet: board 6's legend block only, the shell following `01_main.png`; no "Edit graph…" in the top bar (RQ-500 (a), R-558: the stain button reads "Edit stain…" once the shell builds it; none is added meanwhile); the hover trace and its label stay.
 - **Ruled:** RQ-482 (a), the firewall; RQ-498 (a): bitwise for EX7 repeats. "In-square mirrors match to rounding" is superseded by the human's second addendum to the shape sphere ruling and applied by R-544's port: on the shape sphere chart there are no mirror pixels inside the square; the copies are θ's period and the pole crossings only. *Was:* "**Applied meanwhile:** RQ-482 (a), the firewall; RQ-498 (a): bitwise for EX7 repeats, in-square mirrors to rounding." *Was (R-558's port):* "and left to that ruling's port".
 - *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui".

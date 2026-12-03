@@ -30,7 +30,6 @@ measurements and never as required checks; R-711 item 2 lets DX12 run there "as 
   no required check.
 
 ## Notes
-- Never a required check: no job here enters `ci-gate`'s `needs`, branch protection or any gate's reading (R-711
-  item 1, R-859). A red DX12 run is not main red; a Windows-only failure is handled as R-719 says.
+- Never a required check: no job here enters `ci-gate`'s `needs`, branch protection or any gate's reading. A red DX12 run is not main red; a Windows-only failure is handled as R-719 says.
 - Starts after the anchor move, as TASK-M0-55 does.
 - *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa".

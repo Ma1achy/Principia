@@ -1,4 +1,4 @@
-# TASK-M8-59 — Listen, 2: the voices, the 39 instruments and makeVoice, strikes on the trajectory's beats, the events and the effects (R-540 S5, S8, S9)
+# TASK-M8-59 — Listen, 2: the voices, the 39 instruments and makeVoice, strikes on the trajectory's beats, the events and the effects
 
 - **Milestone:** M8
 - **Depends on:** TASK-M8-12, TASK-M8-38

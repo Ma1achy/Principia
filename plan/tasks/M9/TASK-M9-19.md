@@ -36,7 +36,7 @@ The replication suite's targets AA-2, AA-3, AA-4, AA-5, AA-7, AA-8, AN-1 run as 
 - `cargo xtask gate replication --target AA-8 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
 - `cargo xtask gate replication --target AN-1` — the paper's tables transcribed twice (rule 2); a statistic at REQ-VAL-280's level; control: the masses relabelled so the lightest is not body 3 must move the escaper share to the relabelled body; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.
 - `cargo xtask gate replication --target AN-1 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
-- `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed (R-594 item 4).
+- `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed.
 
 ## Notes
 - Calibrations proposed here (R-71; human confirmation with the M9 report, then recorded in decisions.md): REQ-VAL-269, REQ-VAL-271, REQ-VAL-274, REQ-VAL-276, REQ-VAL-278, REQ-VAL-280.

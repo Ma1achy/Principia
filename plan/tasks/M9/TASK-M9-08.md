@@ -28,7 +28,7 @@ The replication suite's targets H-3, H-1, H-2 run as engine tests (`principia_dd
 - `cargo xtask gate replication --target H-3 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
 - `cargo xtask gate replication --target H-1` — steps and |δE/E| per tolerance or eta, both occupants, one stepper; the ratio is the compared quantity (Heggie used RKF7(8), which we do not ship); a disagreement beyond REQ-VAL-208's band is queued in REVIEW_QUEUE.md with both numbers (rule 4); the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition.
 - `cargo xtask gate replication --target H-1 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
-- `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed (R-594 item 4).
+- `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed.
 
 ## Notes
 - Calibrations proposed here (R-71; human confirmation with the M9 report, then recorded in decisions.md): REQ-VAL-206, REQ-VAL-208.

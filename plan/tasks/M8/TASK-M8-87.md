@@ -52,7 +52,7 @@ Split from TASK-M8-05 (R-627; applied per R-369), on the real engine after TASK-
   in `t` (past a pole, θ shifted by π) gives the same forbidden count and the same total as `[0,1]²` alone, so each
   periodic duplicate is counted once; on the invariant warp, a window reaching past an edge gives `[0,1]²`'s count and
   total, the domain-hatched band leaving both; on the mass simplex, the window's negative-mass pixels count as forbidden
-  and the forbidden share rises (R-408, B2); a custom chart's unreachable physical-quantity pixels count as forbidden;
+  and the forbidden share rises; a custom chart's unreachable physical-quantity pixels count as forbidden;
   B5's order, on a test chart where no shipped chart has the case: a pixel where layer 2 rejects and `Φ` fails
   (non-finite) counts as forbidden, and a pixel where `Φ` fails and layer 2 accepts is the domain's end, out of the
   count and the total; inside `[0,1]²` every chart's statistic is bit-identical to before; controls: counting the

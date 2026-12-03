@@ -7,7 +7,7 @@
 - **Size:** gui; small
 
 ## Goal
-An Overlays › Chart toggle that marks the pixels the edge kinds class clamped or saturated, off by default (R-939, RQ-774 (b)).
+An Overlays › Chart toggle that marks the pixels the edge kinds class clamped or saturated, off by default.
 
 ## References
 - `docs/design/principia_chart_reference.md` § "5.4 Past the unit square — each axis's extension type"

@@ -1,4 +1,4 @@
-# TASK-M2-94 — The lock's solver core, from TASK-M2-73 (R-926 item 4)
+# TASK-M2-94 — The lock's solver core, from TASK-M2-73
 
 - **Milestone:** M2
 - **Depends on:** TASK-M2-61
@@ -7,7 +7,7 @@
 - **Size:** kernel; no split named
 
 ## Goal
-The solver core of TASK-M2-73 (numerical inverses and the general solve), moved before TASK-M2-65 (paths under a lock) so the lock is one constraint re-solved (R-926 item 4). The re-solve follows its local minimiser continuously and stops where that ends (R-935, under RQ-759 (a)). It is also the nearest-point route's solver in TASK-M2-99 (placement).
+The solver core of TASK-M2-73 (numerical inverses and the general solve), moved before TASK-M2-65 (paths under a lock) so the lock is one constraint re-solved. The re-solve follows its local minimiser continuously and stops where that ends (R-935, under RQ-759 (a)). It is also the nearest-point route's solver in TASK-M2-99 (placement).
 
 ## References
 - `docs/design/principia_chart_composition.md` § "17.8 Lock: a based homotopy"

@@ -1,4 +1,4 @@
-# TASK-M7-49 — Chart position's Picture base, the fade off the slice and the ensemble's nominal copy (R-542 SM8, SM10)
+# TASK-M7-49 — Chart position's Picture base, the fade off the slice and the ensemble's nominal copy
 
 - **Milestone:** M7
 - **Depends on:** TASK-M7-48, TASK-M7-44
@@ -24,7 +24,7 @@ Image mode: a picture laid on the target's square pulled back through the flow, 
 - `cargo test -p render chart_position_picture` — REQ-COL-130's verify.
 - `cargo test -p render chart_position_fade` — REQ-COL-131's verify.
 - `cargo test -p render chart_position_picture_wrap` — REQ-COL-137's verify: Wrap arm (Repeat against Mirror, identical on [0, 1)², differing past the square, and at s = 1 Repeat reading texel 0 and Mirror texel N − 1; R-543 H11) and Wrap defaults bitwise (a stain saved without the wrap and dim fields renders bitwise as R-542's look-up; Gradient 2D, Picture and Palette hex), each with its failing arm (R-543 §5; the Gradient 2D and Palette hex legs' arms R-543 H11's).
-- `cargo test -p render chart_position_tileable_checker` — REQ-COL-138's verify: Tileable checker seam, with the old checkerboard as its failing arm (R-543 §5).
+- `cargo test -p render chart_position_tileable_checker` — REQ-COL-138's verify: Tileable checker seam, with the old checkerboard as its failing arm.
 
 ## Notes
 - **REQ-GUI-340 moved to TASK-M7-51 (gui re-review G6 of PR #270; applied per R-369),** which builds the inspector the controls sit in; this task keeps the render side. It keeps the gui reviewer because the picture's look on the figure (mirror-repeated, dimmed past the square) and the fade are GUI-facing. *Was:* "- **Closes:** REQ-COL-130, REQ-COL-131, REQ-GUI-340", with its controls deliverable and acceptance line.

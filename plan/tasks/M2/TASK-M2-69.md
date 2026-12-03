@@ -7,7 +7,7 @@
 - **Size:** ~250 lines, the tests included
 
 ## Goal
-The new constraint, the twin of `η_E`, on the CPU: a uniform, off by default and bitwise today's when off, refused where `L_z` is an axis, with the joint form when both are held. `τ` stays provisional at M2 (R-919, F13 (b)); its GPU evidence and the GPU tags are TASK-M8-118's.
+The new constraint, the twin of `η_E`, on the CPU: a uniform, off by default and bitwise today's when off, refused where `L_z` is an axis, with the joint form when both are held. `τ` stays provisional at M2; its GPU evidence and the GPU tags are TASK-M8-118's.
 
 ## References
 - `docs/design/principia_chart_composition.md` § "5.3 Constraints: hold `E`, and new: hold `L_z`"

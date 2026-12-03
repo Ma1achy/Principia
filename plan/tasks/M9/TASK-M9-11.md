@@ -26,7 +26,7 @@ The replication suite's targets Q-2's Theory row, Q-4 run as engine tests (`prin
 ## Acceptance tests
 - `cargo xtask gate replication --target Q-4` — (i) exact; its negative control, the 3D thermal form f(E) = 2E, must fail; (ii) a χ² or KS statistic against the printed bins at REQ-VAL-212's level, with both readings of 'the maximum distance represents the binary' run and recorded; the eccentricity and Z functions are the ones the outcome code uses, not copies; each part's outcome recorded, (i) with its tier, by § 12.2 ((b) for (i); no tier for (ii), which has no integration; R-671, *was:* "(a) for (ii)"): PASS where that part's comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition, a part not yet scored reading "not scored" with what it waits on; (ii) has no integration and so no GPU run to wait on (R-671; *was:* "what scores the (a) part in this task, which has no GPU run, is RQ-669"); the control still has to fire.
 - `cargo xtask gate replication --target Q-4 --propose` — the proposal measures what sets the tolerance and states it, with its evidence; reviewer-checked, confirmed by the human with the M9 report and recorded in `decisions.md`.
-- `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed (R-594 item 4).
+- `git diff --no-index` of each fixture table's two transcriptions — empty, or each difference settled against the page and recorded beside the fixture, before the fixture is committed.
 
 ## Notes
 - Calibrations proposed here (R-71; human confirmation with the M9 report, then recorded in decisions.md): REQ-VAL-212.

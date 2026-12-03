@@ -1,4 +1,4 @@
-# TASK-M7-52 — The one projection: each target chart's projection, the leaving rule on main's clamped encode and a curve axis's nearest point, one Rust source for Chart position and the trace (R-542 H11, H12) ⚑
+# TASK-M7-52 — The one projection: each target chart's projection, the leaving rule on main's clamped encode and a curve axis's nearest point, one Rust source for Chart position and the trace ⚑
 
 - **Milestone:** M7
 - **Depends on:** TASK-M2-25, TASK-M2-26, TASK-M2-99

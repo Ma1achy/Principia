@@ -1,4 +1,4 @@
-# TASK-M2-88 — Slopes in three tiers: exact (dual numbers), implicit or none, a flag at each kink site (R-926 item 9)
+# TASK-M2-88 — Slopes in three tiers: exact (dual numbers), implicit or none, a flag at each kink site
 
 - **Milestone:** M2
 - **Depends on:** TASK-M2-66, TASK-M2-67
@@ -7,7 +7,7 @@
 - **Size:** kernel; splits by tier if over the limit
 
 ## Goal
-Each map declares its slope tier (R-926 item 9): exact, by a dual-number type over the four bit-level traits; implicit; or none, a map with no exact slopes being still a valid chart. Exact or implicit slopes are the linearised decoder's `J_D`, central differences only the check (R-935, under RQ-758 (a)).
+Each map declares its slope tier: exact, by a dual-number type over the four bit-level traits; implicit; or none, a map with no exact slopes being still a valid chart. Exact or implicit slopes are the linearised decoder's `J_D`, central differences only the check (R-935, under RQ-758 (a)).
 
 ## References
 - `docs/design/principia_chart_composition.md` § "3. The primitive registry"

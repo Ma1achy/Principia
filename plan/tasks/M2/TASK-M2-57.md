@@ -59,7 +59,7 @@ coordinates, and an unpinned old saved chart converted from `sigmoid_beta` with 
   and principia_lines.md § 8's `z_β` row; and chart_composition's markers (§ 6.6's list) read with it."
 - In the PR: every stored `z`, IC save file or test that relied on the old mirrored encode, and the effect on default
   windows of twice the area in `β` (the proposal's items 4 and 5).
-- **One periodic `β` link (R-919, RQ-754 Q1 (c)):** the full-circle link is the `β` block's only link. dd_generation_root
+- **One periodic `β` link:** the full-circle link is the `β` block's only link. dd_generation_root
   § 3.9's `β` rows and codomain, and REQ-GEN-013's `β` codomain and default, are rewritten to it by TASK-M2-107; the
   registry in `crates/ledger` is built to match. *Was (14 Nov 2026, moved to TASK-M2-107):* "dd_generation_root
   § 3.9's `sigmoid_beta`, `tanh_beta` and `softsign_beta` rows and its `β ∈ [0, π]` codomain, and REQ-GEN-013's `β`
@@ -69,10 +69,10 @@ coordinates, and an unpinned old saved chart converted from `sigmoid_beta` with 
   counted as `β` links (physics review 5834538186 of PR #465). The PR lists
   what the single `β` link changes in built code (REQ-VAL-024's 54 link selections become 18). REQ-GEN-014's two `β`
   densities are not met meanwhile, by R-919: no second `β` link is added.
-- **Presets and goldens whose plane runs along `z_β` redefined, not converted (R-919, RQ-754 Q2 (b)):** each an affine
+- **Presets and goldens whose plane runs along `z_β` redefined, not converted:** each an affine
   plane in the new coordinates, a deliberate change exempt from the conversion test, the PR recording each with why;
   the goldens among them regenerated. No non-affine latent chart kind is defined for them.
-- **An old saved chart's `β` link (R-919, RQ-754 Q3 (a)):** converted from the `β` link it pins where it pins one, else from `sigmoid_beta`, the default, with a notice on load naming the assumption.
+- **An old saved chart's `β` link:** converted from the `β` link it pins where it pins one, else from `sigmoid_beta`, the default, with a notice on load naming the assumption.
 
 ## Acceptance tests
 - Before the decoder changes, on its own commit: the baseline of every preset, saved chart and golden with
@@ -344,14 +344,13 @@ coordinates, and an unpinned old saved chart converted from `sigmoid_beta` with 
   and `cargo test -p kernel region_d_plane` then run as restated." (qa review 5908119719 of PR #533: those tests are
   TASK-M2-68's and TASK-M4-34's, so the line matched no test of this task's.)
 - *17 Nov 2026 (R-1018, R-1019, R-1020; the owner's reply of 17 Nov 2026):* RQ-821, RQ-822 and RQ-824 are ruled, so this
-  task waits on none of them. **R-1020 (RQ-824 (b)):** the periodic link is the offset `β = z_β + π/2`, not the
+  task waits on none of them. **R-1020:** the periodic link is the offset `β = z_β + π/2`, not the
   identity, so `z = 0` stays the golden IC; this task builds it, writes the offset's floating-point form into
   dd_decoder § 3.2 under physics review, and restates the identity's worked values there and in dd_encode § 3.2
   and § 3.3 (they read shifted by `−π/2` until it does); REQ-VAL-020 (Euler at `z_β = ∓π/2`, interior points),
   REQ-ENC-003 (the mirror map `z_β → π − z_β`) and REQ-ENC-007 (`z_β = β − π/2`) are restated, and REQ-VAL-018 and
   REQ-VAL-029 stand. **R-1018 (RQ-821 (a) + (a2)):** REQ-VAL-022's gate is restated; this task runs it on its decoder
-  and proposes, with its criterion written before the run, (a1)'s collinear tolerance and its measure under REQ-VAL-121, the members judged bit for bit those whose `C(x)` has `λ̃_y` exactly `±0`. **R-1019 (RQ-822 item 1
-  (a)):** REQ-ENC-019's fixtures read the outer-pair coincidence as unclamped, a `t = 0` collision state; the
+  and proposes, with its criterion written before the run, (a1)'s collinear tolerance and its measure under REQ-VAL-121, the members judged bit for bit those whose `C(x)` has `λ̃_y` exactly `±0`. **R-1019:** REQ-ENC-019's fixtures read the outer-pair coincidence as unclamped, a `t = 0` collision state; the
   outer-pair test that fails as written is restated to it. **R-1020's arithmetic, not a choice:** under the offset a
   converted `z_β` is `L(z_β) − π/2`, rounded once, and the decode adds `π/2` back, so the Deliverables' reason for the
   fixture's f32 precision ("at f64 the converted `z_β` is the `β` the old decode computed, so the converted decode is

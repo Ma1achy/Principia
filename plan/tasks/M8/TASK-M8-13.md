@@ -42,7 +42,7 @@ The GUI is a tree of keyboard scopes with Tab order 1 top bar · 2 Manifold view
 - R-627 (27 Oct 2026), a correction beside the note above, which stands as its record: re-running the eight scopes on the real engine is TASK-M8-91's (code review 5664955153 of R-627's port, applied per R-369).
 - R-409 (10 Oct 2026): the keyboard has a navigation mode (orange ring) and an interaction mode (blue ring), every
   landing in navigation mode, Enter starting interaction and Esc returning to navigation and then going up a scope; the
-  compass has no orbit, and R-404's `Orbit` step is retired. By the human's follow-up answers (R-409 F1, F3, F4), the
+  compass has no orbit, and R-404's `Orbit` step is retired. By the human's follow-up answers, the
   arrows need Enter and letter and Space shortcuts act in either mode, Shift ×10 and Alt ×0.1 hold on the compass too
   (no separate fine step), and a Tab lands on the big scope itself. TASK-M6-31 builds them on the mock, and this task reaches it through TASK-M6-28. REQ-GUI-096, REQ-GUI-097 and
   REQ-GUI-098 are reworded; this task's lines for them read as now worded. The base step of the compass's slice-mode

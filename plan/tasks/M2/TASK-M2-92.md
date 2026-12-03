@@ -1,4 +1,4 @@
-# TASK-M2-92 — The backwards table on the CPU: bake, key, fold flag, search (R-926 item 7)
+# TASK-M2-92 — The backwards table on the CPU: bake, key, fold flag, search
 
 - **Milestone:** M2
 - **Depends on:** TASK-M2-86, TASK-M2-89, TASK-M2-101, TASK-M2-102, TASK-M2-103, TASK-M2-104

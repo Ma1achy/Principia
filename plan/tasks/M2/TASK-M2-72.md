@@ -26,4 +26,4 @@ Define and build the two other 2-spheres in the state, under § 3.3's exponentia
 - **Build order:** stage 3, the primitive registry and composed axes, each primitive with its round-trip test. It depends on stage 2's task, TASK-M2-65, and merges only with its tests green.
 - Waits on its rulings item: RQ-720. Nothing here is implemented until ruled (the order's A6, "Nothing implemented until ruled"); TASK-M2-58 in Depends on holds it.
 - *9 Nov 2026:* moved from M8 to M2 and renumbered: formerly TASK-M8-101; the header follows plan/tasks.yaml. *Was:* "Milestone: M8"; "Closes: REQ-CHART-105, REQ-CHART-106".
-- *9 Nov 2026:* REQ-CHART-182, the round-trip tolerance § 12 gives only as measured worsts, is this task's calibration, its criterion written first, set by measurement (R-649/650), confirmed at the M2 gate (G5).
+- *9 Nov 2026:* REQ-CHART-182, the round-trip tolerance § 12 gives only as measured worsts, is this task's calibration, its criterion written first, set by measurement, confirmed at the M2 gate (G5).

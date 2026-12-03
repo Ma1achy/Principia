@@ -7,7 +7,7 @@
 - **Size:** ~250 lines, the tests included
 
 ## Goal
-R-875 (RQ-745 (b)): the three acute-angle Burrau charts run over the full acute range, `θ ∈ (0, π/2)`, both labellings
+R-875: the three acute-angle Burrau charts run over the full acute range, `θ ∈ (0, π/2)`, both labellings
 of each shape shown, and the leg swap (`θ` and `π/2 − θ`) shown once only when the symmetry filter is on, declared as
 that chart's symmetry. R-27's "shape only" fold gives way for these charts.
 
@@ -29,7 +29,7 @@ that chart's symmetry. R-27's "shape only" fold gives way for these charts.
   same `θ` (pointwise, the pixel centres differing from today's chart; today's charts refuse `θ > π/4`, whose pixels
   the leg-swap clause covers); with the filter on the leg swap is shown once; controls: the fold left in, the swap undeclared, each failing.
 - Proposal: the full-range `θ_min` and `θ_max` within `(0, π/2)` with their evidence, checked by the physics reviewer,
-  confirmed by the owner at the M2 gate, its criterion written first, set by measurement (R-649/650), and recorded in decisions.md; never a value chosen in the PR.
+  confirmed by the owner at the M2 gate, its criterion written first, set by measurement, and recorded in decisions.md; never a value chosen in the PR.
 
 ## Notes
 - Added by R-875 (8 Nov 2026), applied per R-369 for its placement: it rebuilds three gallery charts and waits on

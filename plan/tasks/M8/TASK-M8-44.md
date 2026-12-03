@@ -54,6 +54,6 @@ the pairs whose fate a rounding-level difference in the decode flips, a signed c
   `checks/r544_check.py`'s check 6 is the port's model of REQ-CHART-083.
 - Split from TASK-M8-05 (applied per R-369, R-408 B4, code review 5478800754, F4). TASK-M8-55 and TASK-M8-56 depend
   on it.
-- A statistic measured under one hemisphere says so, beside R-544 (R-544 item 7). None in the corpus was (R-544's
+- A statistic measured under one hemisphere says so, beside R-544. None in the corpus was (R-544's
   "Results measured under one hemisphere").
 - R-627 (27 Oct 2026): this task runs on the real engine, so where it depended on a task R-627 moves to the mock it depends on that task's real-engine side, which depends on it: TASK-M8-05 by TASK-M8-87 (applied per R-369). *Was:* "- **Depends on:** TASK-M8-05, TASK-M2-28".

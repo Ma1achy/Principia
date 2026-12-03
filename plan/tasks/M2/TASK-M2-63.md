@@ -19,7 +19,7 @@ Save view as chart on a curved view, and the pivot record at a centred pin, buil
 - `crates/engine`: Save view as chart for curved views (parent chart, slice centre, tilt with angles, targets and map), reopening bitwise, a tilt into the saved target composing `R·R′`.
 - The pivot record in a curved chart's view, stored as the pinned state and the pin's screen position, the kernel tilt gaining the pivot's origin and offset.
 - The tilt into the held `ν₀`, `L_z` and `K`, its span as R-920 rules it and render_gui_spec § G2 and chart_reference § 4.5 define it.
-- The calibration proposal for `Φ_θ,L_z`'s held-`K` `K_max` and `γ_K`, its criterion written first, set by measurement (R-649/650).
+- The calibration proposal for `Φ_θ,L_z`'s held-`K` `K_max` and `γ_K`, its criterion written first, set by measurement.
 
 ## Acceptance tests
 - `cargo test -p engine saved_curved_view` — a shape-sphere view tilted into a mass logit saved and reopened at zero tilt: the sim key equal and every pixel's decode bit for bit; a 20° tilt into its saved target decodes as R·R′ applied to (u, v, 0), to 1 ulp; controls: a saved curved chart that drops the slice centre differs, a tilt into the saved target decoded as the offsets added fails.
