@@ -57,6 +57,7 @@ pub mod contract {
         pub mod graph;
         pub mod occupant;
         pub mod opened;
+        pub mod outside;
         pub mod ports;
         pub mod preset;
         pub mod ramp;
@@ -265,6 +266,7 @@ pub mod telemetry {
     #[cfg(test)]
     mod tests {
         mod session_header;
+        mod session_header_driver;
         mod session_header_fast_math;
     }
 }

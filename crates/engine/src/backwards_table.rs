@@ -279,6 +279,23 @@ impl Table {
         at(1) * self.keys + at(0)
     }
 
+    /// The table as the words the fragment searches (`render::table_route`): the same nodes, key and buckets, rounded
+    /// to f32.
+    pub fn packed(&self) -> render::table_route::Packed {
+        render::table_route::Packed::new(&render::table_route::Parts {
+            side: self.side,
+            keys: self.keys,
+            nodes: &self.nodes,
+            centre: self.centre,
+            axes: self.axes,
+            low: self.low,
+            span: self.span,
+            start: &self.start,
+            members: &self.members,
+            answer: &self.answer,
+        })
+    }
+
     /// The table's side, in nodes.
     pub fn side(&self) -> usize {
         self.side

@@ -50,6 +50,7 @@ mod tests {
     mod console_open_close;
     mod control_standing;
     mod degenerate_tilt_guards;
+    mod display_real;
     mod explore_shell;
     mod f3_fallback_mock;
     mod f3_fill_modes;
@@ -99,6 +100,7 @@ mod tests {
     mod mock_legend_keys;
     mod mock_live_drag;
     mod mock_lock_badge;
+    mod mock_manifold_panel;
     mod mock_manifold_resets;
     mod mock_manifold_sections;
     mod mock_manifold_view;
@@ -136,6 +138,7 @@ mod tests {
     mod theme;
     mod tilt_targets;
     mod two_tilt_maps;
+    mod web_real_field;
     mod your_shaders;
     mod your_stains;
 }

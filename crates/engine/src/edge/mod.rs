@@ -16,6 +16,7 @@
 
 pub mod area;
 pub mod clamp;
+pub mod floor;
 pub mod key;
 pub mod resolve;
 pub mod saturate;

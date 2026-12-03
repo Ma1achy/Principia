@@ -546,6 +546,7 @@ fn mock_stain_drawn_node_geometry() {
         id: NodeId(0),
         kind,
         rect: Rect::from_min_size(pos2(10.0, 20.0), size(kind, ins.len()) * Z),
+        sources: vec![None; ins.len()],
         ins,
     };
     let c = drawn(NodeKind::Combiner, vec![PortType::Vec3, PortType::F32]);

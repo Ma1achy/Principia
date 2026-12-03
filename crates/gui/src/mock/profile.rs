@@ -203,6 +203,7 @@ pub fn trace() -> Trace {
                     vertex: StageMode::Off,
                     fragment: StageMode::Off,
                 }),
+                driver_unverified: false,
             },
             build: Build {
                 commit: "mock".into(),

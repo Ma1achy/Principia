@@ -50,3 +50,7 @@ controls = ["kernel/controls", "render/controls"]
 # builds on Windows only, at the version and backends above. engine selects no backend: `validation`'s and `gui`'s
 # features of the same name turn this one on. No required or hosted CI job builds it.
 dx12 = ["wgpu/dx12"]
+
+# The browser's clock: `std::time::Instant` and `SystemTime` panic on wasm32-unknown-unknown, and web-time is their stand-in there.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "1"

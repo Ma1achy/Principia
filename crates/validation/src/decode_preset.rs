@@ -208,6 +208,8 @@ pub struct Scene {
     pub uniforms: DecodeUniforms,
     pub set: Synthetic,
     pub context: Context,
+    /// The fragment's backwards table's words (`render::table_route::Packed`), bound where not empty.
+    pub table: Vec<u32>,
 }
 
 /// The scene's context: the harness's defaults over `grid`.
@@ -254,6 +256,7 @@ impl Scene {
             uniforms: uniforms(chart),
             set,
             context: context(grid),
+            table: Vec::new(),
         })
     }
 
@@ -315,12 +318,21 @@ impl Scene {
         output: ViewOutput,
     ) -> Result<headless::Image, String> {
         let bytes = self.set.bytes();
-        let bound = bind::upload_decode(
-            device,
-            &bytes.payload(),
-            &self.context,
-            &uniform_bytes(&self.uniforms),
-        );
+        let bound = match self.table.is_empty() {
+            true => bind::upload_decode(
+                device,
+                &bytes.payload(),
+                &self.context,
+                &uniform_bytes(&self.uniforms),
+            ),
+            false => bind::upload_table(
+                device,
+                &bytes.payload(),
+                &self.context,
+                &uniform_bytes(&self.uniforms),
+                &self.table,
+            ),
+        };
         let (width, height) = self.size();
         let format = match output {
             ViewOutput::Colour => wgpu::TextureFormat::Rgba32Float,
@@ -374,6 +386,37 @@ impl Scene {
 }
 
 impl Scene {
+    /// The table route's probe (`render::presets::table_route`) at every sample, in sample order: `scan` the key cells a
+    /// side the search reads (0: the baked bucket), `steps` the Newton steps; the scene's `table` holds the table and
+    /// the samples' states, one-pixel tiles.
+    pub fn table_route(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scan: u32,
+        steps: u32,
+    ) -> Result<Vec<[u32; render::presets::table_route::PROBE_WORDS]>, String> {
+        use render::presets::table_route::{probe, PROBE_GROUPS, PROBE_WORDS};
+        let grid = self.context.grid;
+        if grid.tile_px != 1 {
+            return Err("the probe reads one pixel per sample".to_owned());
+        }
+        let mut out = vec![[0u32; PROBE_WORDS]; grid.quad_count() as usize];
+        let (width, height) = self.size();
+        for g in 0..PROBE_GROUPS {
+            let image = self.draw(device, queue, &probe(g, scan, steps))?;
+            for y in 0..height {
+                for x in 0..width {
+                    let cell = grid.cell(x, y);
+                    let w = image.words(x, y);
+                    out[cell.quad as usize][4 * g as usize..4 * g as usize + 4]
+                        .copy_from_slice(&w[..4]);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Runs the kernel decode stage (the kernel's WGSL `wgsl`) at every sample's chart point and writes each decode's
     /// `ICDescriptor` into the payload, as the decode stage writes `ctx.ic`; `shift` writes sample `q`'s at sample
     /// `(q + shift) mod count` instead, a dispatch scramble (0 is none). Returns the decodes in sample order.

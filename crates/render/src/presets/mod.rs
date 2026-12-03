@@ -24,6 +24,7 @@ pub mod agreement;
 pub mod decode;
 pub mod file;
 pub mod roundtrip;
+pub mod table_route;
 
 use crate::bind::{self, ViewOutput};
 

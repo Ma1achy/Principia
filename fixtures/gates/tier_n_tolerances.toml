@@ -1,0 +1,629 @@
+# Tier N's measured tolerances (parity contract section 4), one row per backend, arm and class.
+# A row is written by `cargo xtask gate tier-n-tolerances --measure --write` on the adapter it names, and only so:
+# its tolerance is the measured spread times the margin, rounded up (validation::harness::tier_n), and a file whose
+# tolerance is below its spread is refused. A backend without a measured row is reported by the gates, never passed.
+# Metal (the Mac) and DX12 (the Windows runner) are measured later by the orchestrator.
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f32"
+class = "decode_ic"
+status = "measured"
+spread = 4.74647104624183e-6
+p99 = 1.0321924703494649e-6
+median = 3.084993181779444e-7
+tolerance = 2e-5
+samples = 8192
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f32"
+class = "decode_descriptor"
+status = "measured"
+spread = 6.111818734038005e-6
+p99 = 1.906094961015593e-6
+median = 4.023288402589549e-7
+tolerance = 3.0000000000000004e-5
+samples = 8192
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f32"
+class = "e0_decode"
+status = "measured"
+spread = 3.4886312362194376e-6
+p99 = 1.372302091612524e-6
+median = 2.4800325161361135e-7
+tolerance = 2e-5
+samples = 8192
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f32"
+class = "lz_decode"
+status = "measured"
+spread = 2.118798549455512e-6
+p99 = 7.336310455901043e-7
+median = 1.0431251178899241e-7
+tolerance = 9e-6
+samples = 8192
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f32"
+class = "e0_state"
+status = "measured"
+spread = 1.1757592261827513e-7
+p99 = 5.841402992551524e-8
+median = 0e0
+tolerance = 5e-7
+samples = 4096
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f32"
+class = "one_step_kdk"
+status = "measured"
+spread = 7.961195857598727e-8
+p99 = 3.248615538815269e-10
+median = 0e0
+tolerance = 4e-7
+samples = 4096
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f32"
+class = "one_step_rk4"
+status = "measured"
+spread = 1.17247548148585e-7
+p99 = 3.9412639425364975e-9
+median = 0e0
+tolerance = 5e-7
+samples = 4096
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f32"
+class = "trajectory"
+status = "measured"
+spread = 7.961195857598727e-8
+p99 = 6.630456945631738e-9
+median = 0e0
+tolerance = 4e-7
+samples = 4096
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f64"
+class = "decode_ic"
+status = "measured"
+spread = 4.315301243781458e-6
+p99 = 9.191739076371267e-7
+median = 2.8397382767478936e-7
+tolerance = 2e-5
+samples = 8192
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f64"
+class = "decode_descriptor"
+status = "measured"
+spread = 4.738671725942356e-6
+p99 = 1.6141780822693686e-6
+median = 3.743354667913292e-7
+tolerance = 2e-5
+samples = 8192
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f64"
+class = "e0_decode"
+status = "measured"
+spread = 2.669021784552297e-6
+p99 = 1.149977254571737e-6
+median = 2.478593692063055e-7
+tolerance = 2e-5
+samples = 8192
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f64"
+class = "lz_decode"
+status = "measured"
+spread = 2.217319962382672e-6
+p99 = 5.913252336697661e-7
+median = 1.1635497979446966e-7
+tolerance = 9e-6
+samples = 8192
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f64"
+class = "e0_state"
+status = "measured"
+spread = 1.4244962550732273e-7
+p99 = 1.1216960867617567e-7
+median = 2.65756313670969e-8
+tolerance = 6e-7
+samples = 4096
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f64"
+class = "one_step_kdk"
+status = "measured"
+spread = 6.928836368948163e-7
+p99 = 9.033893430631592e-8
+median = 3.8342798988797936e-8
+tolerance = 3e-6
+samples = 4096
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f64"
+class = "one_step_rk4"
+status = "measured"
+spread = 5.33557013280204e-7
+p99 = 5.466709661765668e-8
+median = 3.083469072355282e-8
+tolerance = 3e-6
+samples = 4096
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "vulkan-lavapipe"
+arm = "f64"
+class = "trajectory"
+status = "measured"
+spread = 6.928836368948163e-7
+p99 = 9.033893430631592e-8
+median = 3.8342798988797936e-8
+tolerance = 3e-6
+samples = 4096
+excluded = 0
+adapter = "adapter: llvmpipe (LLVM 20.1.2, 256 bits) | backend: Vulkan | driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)"
+
+[[row]]
+backend = "metal"
+arm = "f32"
+class = "decode_ic"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f32"
+class = "decode_descriptor"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f32"
+class = "e0_decode"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f32"
+class = "lz_decode"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f32"
+class = "e0_state"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f32"
+class = "one_step_kdk"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f32"
+class = "one_step_rk4"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f32"
+class = "trajectory"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f64"
+class = "decode_ic"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f64"
+class = "decode_descriptor"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f64"
+class = "e0_decode"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f64"
+class = "lz_decode"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f64"
+class = "e0_state"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f64"
+class = "one_step_kdk"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f64"
+class = "one_step_rk4"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "metal"
+arm = "f64"
+class = "trajectory"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f32"
+class = "decode_ic"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f32"
+class = "decode_descriptor"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f32"
+class = "e0_decode"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f32"
+class = "lz_decode"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f32"
+class = "e0_state"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f32"
+class = "one_step_kdk"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f32"
+class = "one_step_rk4"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f32"
+class = "trajectory"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f64"
+class = "decode_ic"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f64"
+class = "decode_descriptor"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f64"
+class = "e0_decode"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f64"
+class = "lz_decode"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f64"
+class = "e0_state"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f64"
+class = "one_step_kdk"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f64"
+class = "one_step_rk4"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""
+
+[[row]]
+backend = "dx12"
+arm = "f64"
+class = "trajectory"
+status = "not-measured"
+spread = 0e0
+p99 = 0e0
+median = 0e0
+tolerance = 0e0
+samples = 0
+excluded = 0
+adapter = ""

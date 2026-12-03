@@ -7,7 +7,7 @@
 //! P with the pointer over the figure, asks for the sample there to be pinned in the Trajectory panel, which sends no
 //! `SetField` (R-453 D1, D6).
 
-use eframe::egui::{self, DragValue, Key, Rect, Response, RichText, Sense, Slider, Ui};
+use eframe::egui::{self, DragValue, Key, Rect, Response, Sense, Slider, Ui};
 use engine::contract::sim_config::Plane;
 
 use super::{
@@ -19,6 +19,8 @@ use crate::keyboard::keymap::{multiplier, Direction};
 use crate::keyboard::scopes::{Adjust, Base, StepKind};
 use engine::path::leaf::Scale;
 
+/// The width of the zoom's magnification box, in points (a look choice).
+pub const ZOOM_BOX_W: f32 = 60.0;
 /// The zoom, in octaves, a point of wheel scroll gives (a look choice, R-390).
 pub const OCTAVES_PER_POINT: f64 = 1.0 / 64.0;
 /// The zoom, in octaves, a line of wheel scroll (one notch) gives (a look choice, R-390): an eighth.
@@ -45,6 +47,14 @@ pub fn wheel_octaves(events: &[egui::Event]) -> f64 {
 /// The magnification `2^zoom`, as the zoom row reads it, `zoom` its reading ([`View::zoom_row`]), so `σ_h / σ`: "× 1.00".
 pub fn magnification(zoom: f64) -> String {
     format!("× {:.2}", engine::exact::exp2(zoom))
+}
+
+/// The zoom, in octaves, a typed magnification stands for: "8", "× 8" or "x8.00" is 3. `None` for anything that is not a
+/// positive number.
+pub fn parse_magnification(text: &str) -> Option<f64> {
+    let digits = text.trim().trim_start_matches(['×', 'x', 'X']).trim();
+    let m: f64 = digits.parse().ok()?;
+    (m.is_finite() && m > 0.0).then(|| engine::exact::log2(m))
 }
 
 /// Draws Navigate's own rows in `section`, then the depth readout and the lock under them.
@@ -91,12 +101,22 @@ pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_
         .active(&panel.snapshot.sim)
         .map_or_else(|| view.window(), |(_, chart)| chart.home().window);
     let mut zoom = view.zoom_row_of(window);
-    zoom_row.spacing_mut().slider_width = (zoom_row.available_width() - 70.0).max(40.0);
-    let slider =
-        zoom_row.add(Slider::new(&mut zoom, view.zoom_row_range_of(window)).show_value(false));
-    panel.place(ZOOM, &slider, clip);
-    zoom_row.label(RichText::new(magnification(view.zoom_row_of(window))).monospace());
-    if slider.changed() {
+    zoom_row.spacing_mut().slider_width =
+        (zoom_row.available_width() - ZOOM_BOX_W - 2.0 * zoom_row.spacing().item_spacing.x)
+            .max(40.0);
+    let range = view.zoom_row_range_of(window);
+    let slider = zoom_row.add(Slider::new(&mut zoom, range.clone()).show_value(false));
+    // The magnification box beside the slider reads "× 8.00" and takes "8" or "× 8" typed: the same edit as the slider.
+    let field = zoom_row.add_sized(
+        [ZOOM_BOX_W, zoom_row.spacing().interact_size.y],
+        DragValue::new(&mut zoom)
+            .range(range)
+            .speed(0.02)
+            .custom_formatter(|z, _| magnification(z))
+            .custom_parser(parse_magnification),
+    );
+    panel.place(ZOOM, &slider.union(field.clone()), clip);
+    if slider.changed() || field.changed() {
         let edit = zoom_to(&plane, view, view.with_zoom_row_of(zoom, window));
         panel.out.edit(edit, None, panel.scratch);
     }

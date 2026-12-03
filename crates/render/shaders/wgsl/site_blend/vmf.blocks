@@ -1,0 +1,45 @@
+//// vmf
+// Site weights, one section a kernel (colour_composition §1.1). Each is the body of a statement block that reads
+// `d` (the dot product of the direction with each site), `count` and the node's uniforms, and fills `w`, the weight of
+// each site. The site-blend node writes the section its kernel names into its code (`uniforms.kernel.weights`), so a
+// node holds only the kernel it uses.
+//
+// vMF: `w_i = e^{κ(d_i − d_max)}`. The maximum is subtracted so the largest weight is 1 and nothing overflows; it
+// scales every weight alike, so the blend does not change.
+var d_max = d[0];
+for (var i = 1u; i < 32u; i++) {
+    if (i >= count) { break; }
+    d_max = max(d_max, d[i]);
+}
+for (var i = 0u; i < 32u; i++) {
+    if (i >= count) { break; }
+    w[i] = exp(uniforms.sharpness * (d[i] - d_max));
+}
+//// topk
+// Normalised exponential weights over the `KEPT` largest `d_i` (the node writes in the number the kernel names), the rest 0. The first site of the largest `d` wins a tie, as in
+// `nearest`, so `topk` with `k = 1` is `nearest`.
+var first = 0u;
+for (var i = 1u; i < 32u; i++) {
+    if (i >= count) { break; }
+    if (d[i] > d[first]) { first = i; }
+}
+let d_top = d[first];
+var taken: array<u32, 32>;
+for (var r = 0u; r < 32u; r++) {
+    if (r >= min(KEPT, count)) { break; }
+    var pick = 32u;
+    for (var i = 0u; i < 32u; i++) {
+        if (i >= count) { break; }
+        if (taken[i] == 0u && (pick == 32u || d[i] > d[pick])) { pick = i; }
+    }
+    taken[pick] = 1u;
+    w[pick] = exp(uniforms.sharpness * (d[pick] - d_top));
+}
+//// nearest
+// The nearest site alone, weight 1: a discrete argmax, never the limit of the weight law at large κ, which overflows.
+var first = 0u;
+for (var i = 1u; i < 32u; i++) {
+    if (i >= count) { break; }
+    if (d[i] > d[first]) { first = i; }
+}
+w[first] = 1.0;

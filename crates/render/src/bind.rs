@@ -95,6 +95,9 @@ pub const CHART_BINDING: u32 = 2;
 /// harness's own group. `cargo xtask build-kernel` rebinds the snippets' uniform here (`xtask::fragment_wgsl`).
 pub const DECODE_BINDING: u32 = 3;
 
+/// The fragment's backwards table's binding, in the context's group: [`crate::table_route::Packed`]'s words, read-only.
+pub const TABLE_BINDING: u32 = 4;
+
 /// The words [`CHART_BINDING`] holds for the samples' classification `forbidden`, in sample order: bit `i mod 32` of
 /// word `i / 32` set where `forbidden[i]`; at least one word, as a storage binding holds.
 pub fn chart_words(forbidden: &[bool]) -> Vec<u32> {
@@ -754,13 +757,43 @@ pub fn upload_decode(
     )
 }
 
-/// [`upload_with`], with the fragment decode's uniform at [`DECODE_BINDING`] where `decode` is given.
+/// [`upload_decode`], and the backwards table's words at [`TABLE_BINDING`].
+pub fn upload_table(
+    device: &wgpu::Device,
+    payload: &Payload<'_>,
+    context: &Context,
+    decode: &[u8],
+    table: &[u32],
+) -> Bound {
+    upload_tabled(
+        device,
+        payload,
+        context,
+        wgpu::BufferUsages::empty(),
+        Some(decode),
+        Some(table),
+    )
+}
+
 fn upload_all(
     device: &wgpu::Device,
     payload: &Payload<'_>,
     context: &Context,
     usage: wgpu::BufferUsages,
     decode: Option<&[u8]>,
+) -> Bound {
+    upload_tabled(device, payload, context, usage, decode, None)
+}
+
+/// [`upload_with`], with the fragment decode's uniform at [`DECODE_BINDING`] where `decode` is given and the table's
+/// words at [`TABLE_BINDING`] where `table` is.
+fn upload_tabled(
+    device: &wgpu::Device,
+    payload: &Payload<'_>,
+    context: &Context,
+    usage: wgpu::BufferUsages,
+    decode: Option<&[u8]>,
+    table: Option<&[u32]>,
 ) -> Bound {
     use wgpu::util::DeviceExt;
     let buffer = |label: &str, bytes: &[u8], usage| {
@@ -799,6 +832,8 @@ fn upload_all(
         buffer("quad", payload.quad, stored_usage),
     ];
     let decode_block = decode.map(|d| buffer("decode uniforms", d, uniform));
+    let table_block =
+        table.map(|t| buffer("backwards table", &words(t), wgpu::BufferUsages::STORAGE));
     let read_only = wgpu::BufferBindingType::Storage { read_only: true };
     let layout = |label: &str, entries: &[wgpu::BindGroupLayoutEntry]| {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -827,6 +862,9 @@ fn upload_all(
             ];
             if decode_block.is_some() {
                 entries.push(entry(DECODE_BINDING, wgpu::BufferBindingType::Uniform));
+            }
+            if table_block.is_some() {
+                entries.push(entry(TABLE_BINDING, read_only));
             }
             entries
         }),
@@ -875,6 +913,12 @@ fn upload_all(
                 entries.push(wgpu::BindGroupEntry {
                     binding: DECODE_BINDING,
                     resource: d.as_entire_binding(),
+                });
+            }
+            if let Some(t) = &table_block {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: TABLE_BINDING,
+                    resource: t.as_entire_binding(),
                 });
             }
             entries

@@ -80,3 +80,22 @@ pub fn show(ctx: &egui::Context, figure: Rect, cursor: Pos2, text: String) {
     painter.rect_filled(rect, 2.0, BACKING);
     painter.galley(rect.min + vec2(PADDING, PADDING), galley, Color32::WHITE);
 }
+
+/// The crosshair's two lines through `cursor`, the figure's full width and height: horizontal, then vertical.
+pub fn crosshair_lines(figure: Rect, cursor: Pos2) -> [[Pos2; 2]; 2] {
+    [
+        [pos2(figure.min.x, cursor.y), pos2(figure.max.x, cursor.y)],
+        [pos2(cursor.x, figure.min.y), pos2(cursor.x, figure.max.y)],
+    ]
+}
+
+/// Draws the cursor crosshair over the figure, under the hover label, clipped to `figure`.
+pub fn crosshair(ctx: &egui::Context, figure: Rect, cursor: Pos2) {
+    let painter = ctx
+        .layer_painter(LayerId::new(Order::Foreground, Id::new("cursor crosshair")))
+        .with_clip_rect(figure);
+    let stroke = egui::Stroke::new(1.0, Color32::from_white_alpha(110));
+    for line in crosshair_lines(figure, cursor) {
+        painter.line_segment(line, stroke);
+    }
+}
