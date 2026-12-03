@@ -11,7 +11,7 @@
 # open routes open; a verdict that calls one closed proves nothing, and the check exits 1.
 #
 # The one script on the runner that starts WSL's launchers naming no distro, on purpose, each start one that must fail
-# (`xtask/tests/ci_win_no_wsl.rs` holds every other script to the distro's name). It writes nothing. What it prints is
+#. It writes nothing. What it prints is
 # each launcher's exit and words, the distros' names and states, and its verdict.
 $ErrorActionPreference = 'Stop'
 $Distro = 'principia-wsl'

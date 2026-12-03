@@ -174,10 +174,7 @@ fn check_nextest(config: &str) {
         "the queue's wrapper is not contain.sh, inside the memory cap's runner"
     );
     let names = queue_tests();
-    assert!(
-        names == ["jobq"],
-        "the queue's tests not found: {names:?}"
-    );
+    assert!(names == ["jobq"], "the queue's tests not found: {names:?}");
 }
 
 #[test]

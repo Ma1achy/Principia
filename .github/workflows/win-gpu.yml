@@ -10,7 +10,7 @@
 # comment; no Docker. `xtask/tests/runner_security.rs` holds these.
 #
 # The PC runs the GPU suites only. No step may start a bare `bash` or `wsl`: on this account `bash` resolves to WSL's
-# launcher and would run inside the default distro (`xtask/tests/ci_win_no_wsl.rs` holds this).
+# launcher and would run inside the default distro.
 #
 # `.env` on the runner sets CARGO_HOME, RUSTUP_HOME, TEMP and TMP on E:. CARGO_TARGET_DIR is set per job to a folder of
 # its own on E: and never cleaned. `.github/actions/cargo-ci-config` is not used: it writes into CARGO_HOME, which is
@@ -50,7 +50,7 @@
 # In each job that compiles, `.github/scripts/mtime_restore.ps1` (fetched at the job's own commit, never run from the
 # checkout) restores each unchanged tracked file's recorded mtime from the record beside the target folder
 # (<CARGO_TARGET_DIR>.mtimes.txt). A missing, unreadable or malformed record, or a changed `.gitattributes`, restores
-# nothing: a full rebuild, never a stale one (`xtask/tests/ci_win_mtimes.rs`).
+# nothing: a full rebuild, never a stale one.
 #
 # Every script is started as a child `powershell -File`, which sets $LASTEXITCODE even if the script can't load or
 # parse; `& script` wouldn't, and `exit $null` would be a green step with nothing run.
@@ -375,7 +375,7 @@ jobs:
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run codegen_selftest cargo nextest run -p validation --features controls codegen_selftest --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
       # Every golden suite but `quantise`, one step each, as `cargo xtask golden --all` takes no exclusion: `quantise`
-      # holds only the near-tie cases, reported below. `xtask/tests/runner_security.rs` holds this list to
+      # holds only the near-tie cases, reported below. The list follows
       # `fixtures/golden/`.
       - name: cargo xtask golden debug-views
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
@@ -609,7 +609,7 @@ jobs:
 
   # The proof of Windows containment: `.github/scripts/win_contain.ps1 check`, the scenarios of `scripts/contain.sh
   # check` against a Job Object with kill-on-close, a process limit and an 8 GiB per-process cap. By `workflow_dispatch`
-  # with `only` set to it alone, never on a push, the schedule or `all` (`xtask/tests/win_contain.rs` pins that): `gh
+  # with `only` set to it alone, never on a push, the schedule or `all`: `gh
   # workflow run win-gpu.yml --ref main -f only=win-contain`. The step "Containment check" ends `win_contain.ps1 check:
   # contained: ...` and exit 0 when every Job Object scenario held. It runs no cargo.
   win-contain:

@@ -1,7 +1,8 @@
 //! The Windows runner's security rules, as properties of the workflow files: a self-hosted job runs only in a
 //! workflow triggered by push to main, schedule or workflow_dispatch; every self-hosted job is guarded on the
 //! repository and the actor; such a workflow's token is `contents: read` and writes nothing; it reads no secrets; and
-//! every action from outside the repository is pinned to a full commit SHA. Each check has a control that edits a
+//! every action from outside the repository is pinned to a full commit SHA; no workflow but win-gpu.yml, win-retry.yml and
+//! runner-proof.yml names the self-hosted runner, and none of those uses Docker. Each check has a control that edits a
 //! workflow to break it.
 
 use std::path::{Path, PathBuf};
@@ -176,6 +177,34 @@ mod guard {
     );
 }
 
+mod branch {
+    use super::*;
+    negative_control!(
+        self_hosted_jobs_keep_the_runner_rules,
+        "the runner's push trigger widened to every branch",
+        expected = "a self-hosted job runs on a push to a branch other than main",
+        check_self_hosted(&edited(
+            "win-gpu.yml",
+            "branches: [main]",
+            "branches: [main, dev]"
+        ))
+    );
+}
+
+mod secrets {
+    use super::*;
+    negative_control!(
+        self_hosted_jobs_keep_the_runner_rules,
+        "a repository secret read in the runner's workflow",
+        expected = "reads a secret",
+        check_self_hosted(&edited(
+            "win-gpu.yml",
+            "WIN_REFUSAL_LOG:",
+            "TOKEN: ${{ secrets.TOKEN }}\n  WIN_REFUSAL_LOG:"
+        ))
+    );
+}
+
 mod token {
     use super::*;
     negative_control!(
@@ -275,6 +304,20 @@ negative_control!(
     expected = "names the self-hosted runner, which only",
     check_runner_workflows(&edited("ci.yml", "\njobs:\n", "\n# self-hosted\njobs:\n"))
 );
+
+mod docker_image {
+    use super::*;
+    negative_control!(
+        only_the_runner_workflows_use_the_runner_and_no_docker,
+        "a docker:// action in the runner's workflow",
+        expected = "uses Docker",
+        check_runner_workflows(&edited(
+            "win-gpu.yml",
+            "\n  wsl-image:\n",
+            "\n  x:\n    steps:\n      - uses: docker://alpine\n  wsl-image:\n"
+        ))
+    );
+}
 
 mod docker {
     use super::*;
