@@ -77,6 +77,7 @@ fn one_setfield_moving(out: &Out, plane: &Plane, what: &str) {
         }
         SimField::Lock(_)
         | SimField::Horizon(_)
+        | SimField::Escape(_)
         | SimField::Links(_)
         | SimField::Window(_)
         | SimField::SliceFrame { .. } => {

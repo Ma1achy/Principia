@@ -96,6 +96,7 @@ fn view(t: f64) -> SimConfig {
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t },
         collision: Collision::default(),
+        escape: Default::default(),
         quality: Quality {},
     }
 }

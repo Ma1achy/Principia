@@ -123,11 +123,11 @@ fn run_fields_defaults_are_the_contracts() {
             "{r:?} is not {kernel}"
         )
     };
-    same_rule(d.escape_rule);
+    same_rule(d.escape.rule);
     rejects("the closure rule as the default", || {
         same_rule(EscapeRule::Closure)
     });
-    assert!(!d.sim.stop_on_escape, "the label is live by default");
+    assert!(!d.escape.stop_on_escape, "the label is live by default");
 }
 
 #[test]
@@ -705,4 +705,54 @@ fn run_fields_none_on_the_explore_page() {
     let (mut app, mut h) = run_open(run::INTEGRATION, run::T_HORIZON);
     let with_run = frame_texts(&mut h, &mut app);
     rejects("the page with the Run window open", || none(&with_run));
+}
+
+/// The escape selector and the stop checkbox are the snapshot's `SimConfig::escape` and nothing else: picking a rule or
+/// toggling the stop option sends one undoable `SimField::Escape` carrying the new group, and the draft shows what the
+/// snapshot holds after the engine applies it, an undo included. `own_state` is the control's bug: a draft the app
+/// never refreshes from the snapshot, so an undone choice still shows.
+fn check_one_source(own_state: bool) {
+    use engine::contract::set_field::{Edit, SimField};
+    use engine::contract::sim_config::Escape;
+    let horizon = Horizon { t: run::T_DEFAULT };
+    let mut snapshot = Escape::default();
+    let mut d = Draft::default();
+    d.mirror(&snapshot);
+    let mut edits = Vec::new();
+    run::activate("run_rule_chazy", &mut d, &horizon, &mut edits);
+    run::activate(run::STOP_ON_ESCAPE, &mut d, &horizon, &mut edits);
+    let sent: Vec<&Escape> = edits
+        .iter()
+        .map(|e| match &e.edit {
+            Edit::Sim(SimField::Escape(g)) => g,
+            other => panic!("the escape selector sent {other:?}"),
+        })
+        .collect();
+    assert_eq!(sent.len(), 2, "one edit per change");
+    assert!(edits.iter().all(|e| !e.no_history), "undoable");
+    assert_eq!(
+        (sent[1].rule, sent[1].stop_on_escape),
+        (EscapeRule::Chazy, true),
+        "the last edit carries the group the draft shows"
+    );
+    snapshot = sent[1].clone();
+    d.mirror(&snapshot);
+    assert_eq!(d.escape, snapshot);
+    // An undo puts the snapshot back; the window shows it.
+    snapshot = Escape::default();
+    if !own_state {
+        d.mirror(&snapshot);
+    }
+    assert_eq!(
+        d.escape, snapshot,
+        "the Run window keeps escape state of its own, not the snapshot's"
+    );
+}
+
+#[test]
+fn run_fields_escape_is_the_sim_configs() {
+    check_one_source(false);
+    rejects("a draft that is not refreshed from the snapshot", || {
+        check_one_source(true)
+    });
 }

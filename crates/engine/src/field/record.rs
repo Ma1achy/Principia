@@ -33,6 +33,7 @@
 
 use kernel::decode::{Degenerate, Ic};
 use kernel::detect::collision::CollisionRadius;
+use kernel::detect::escape_rule::DefaultRule;
 use kernel::detect::label::Fired;
 use kernel::detect::t0::t0;
 use kernel::driver::advance::{Cadence, Lent};
@@ -55,6 +56,7 @@ use kernel::regularisation::heggie::{march, HgAdvanced, HgParams};
 use ledger::gen::read::Tier;
 
 use super::{Field, Outcome};
+use crate::contract::sim_config::EscapeRule;
 
 /// One sample's stored record (the module's note): its `SimState` as the full tier's stored variant, its word and its
 /// `ICDescriptor`, as the fragment's group-1 buffers hold them, one element each.
@@ -201,6 +203,57 @@ pub fn sample(
     stop_on_escape: bool,
     word: bool,
 ) -> Sampled {
+    sample_with::<DefaultRule<f32>>(
+        ic,
+        degenerate,
+        radius,
+        k_target,
+        params,
+        stop_on_escape,
+        word,
+    )
+}
+
+/// [`sample`] under the escape rule `rule`: the rule's type is the cadence's, picked here once per sample.
+#[allow(clippy::too_many_arguments)]
+pub fn sample_under(
+    rule: EscapeRule,
+    ic: &Ic<f32>,
+    degenerate: Option<Degenerate>,
+    radius: CollisionRadius,
+    k_target: u32,
+    params: &HgParams<f32>,
+    stop_on_escape: bool,
+    word: bool,
+) -> Sampled {
+    use kernel::detect::escape_rule as r;
+    let go = match rule {
+        EscapeRule::Fewbody => sample_with::<r::Fewbody<f32>>,
+        EscapeRule::Closure => sample_with::<r::Closure<f32>>,
+        EscapeRule::EnergyFloor => sample_with::<r::EnergyFloor<f32>>,
+        EscapeRule::DistanceFloor => sample_with::<r::DistanceFloor<f32>>,
+        EscapeRule::Chazy => sample_with::<r::Chazy<f32>>,
+    };
+    go(
+        ic,
+        degenerate,
+        radius,
+        k_target,
+        params,
+        stop_on_escape,
+        word,
+    )
+}
+
+fn sample_with<E: kernel::detect::escape_rule::EscapeRule<f32>>(
+    ic: &Ic<f32>,
+    degenerate: Option<Degenerate>,
+    radius: CollisionRadius,
+    k_target: u32,
+    params: &HgParams<f32>,
+    stop_on_escape: bool,
+    word: bool,
+) -> Sampled {
     let empty = if word {
         fgw_pack([0; 4], 0)
     } else {
@@ -218,8 +271,8 @@ pub fn sample(
             end: None,
         };
     }
-    let mut cadence =
-        WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, radius).stopping_on_escape(stop_on_escape);
+    let mut cadence = WrapperCadence::<f32, E>::with_rule(&ic.m, &ic.r, &ic.p, radius)
+        .stopping_on_escape(stop_on_escape);
     let mut words = [FreeGroupWord {
         free_group_word: empty,
     }];

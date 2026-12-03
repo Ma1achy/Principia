@@ -520,10 +520,10 @@ fn mock_windows_open_run_draft_and_its_controls() {
     }
     for (id, check, _) in run::ESCAPE_RULES {
         run::activate(id, &mut d, &horizon, &mut edits);
-        assert_eq!(d.escape_rule, check);
+        assert_eq!(d.escape.rule, check);
     }
     run::activate(run::STOP_ON_ESCAPE, &mut d, &horizon, &mut edits);
-    assert!(d.sim.stop_on_escape);
+    assert!(d.escape.stop_on_escape);
     run::activate(run::QUALITY_CUSTOM, &mut d, &horizon, &mut edits);
     assert_eq!(d.quality.mode, crate::windows::quality::Mode::Custom);
     run::activate(run::QUALITY_AUTO, &mut d, &horizon, &mut edits);
@@ -539,7 +539,15 @@ fn mock_windows_open_run_draft_and_its_controls() {
     let before = d.clone();
     run::activate("elsewhere", &mut d, &horizon, &mut edits);
     assert_eq!(d, before);
-    assert!(edits.is_empty(), "the draft's T unchanged: no SetField");
+    assert!(
+        edits.iter().all(|e| matches!(
+            e.edit,
+            engine::contract::set_field::Edit::Sim(engine::contract::set_field::SimField::Escape(
+                _
+            ))
+        )),
+        "the draft's T unchanged: only the escape group is sent"
+    );
     rejects("Cancel that keeps the progress", || {
         let mut d = run::Draft::default();
         run::activate(run::RECOMPUTE, &mut d, &horizon, &mut Vec::new());

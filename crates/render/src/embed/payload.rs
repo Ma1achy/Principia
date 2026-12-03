@@ -18,6 +18,13 @@ use serde_json::Value;
 /// The latent's length: `z₀`, `q₁`, `q₂` and `z_locked` are 8-vectors (chart_decoder_contract Part 2).
 pub const LATENT_LEN: usize = 8;
 
+/// The format this build writes and reads: the record's fields as they stand, the escape group (`sim.escape`) and the
+/// chart's definition and edge kinds (`slice.chart`) included.
+pub const FORMAT: &str = "principia-image-record-v2";
+
+/// The format a record with no `build.format` is read as: its fields have no escape group or chart definition.
+pub const FIRST_FORMAT: &str = "principia-image-record-v1";
+
 /// A key the payload never carries: the footprint fixes the copies' offsets, so there is no jitter.
 const NO_JITTER: &str = "jitter_frac";
 
@@ -48,6 +55,10 @@ pub struct Build {
     pub decoder: String,
     /// The payload's schema version, sixteen lowercase hex digits.
     pub schema: String,
+    /// The format of the record's own fields, [`FORMAT`]: a record that names another, or none, is refused by that name
+    /// before a field is read ([`Payload::from_bytes`]). Don't fold it into `schema`: that one is the generated hash of
+    /// the stored payload's words, which no field of this record changes.
+    pub format: String,
 }
 
 /// The slice (`gui_state_contract` §2): the chart, the plane, the slice values, the lock and the links.
@@ -80,10 +91,16 @@ pub struct Slice {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Chart {
-    /// The chart's id.
+    /// The chart's id: the latent chart's, a registry chart's name, or `saved`, `blend` or `builder` where the chart is
+    /// given by its definition.
     pub id: String,
-    /// The chart's params (window, axis mappings, a saved chart by value) as `SimConfig` serialises them.
+    /// The chart's params (window, axis mappings) as `SimConfig` serialises them.
     pub params: Value,
+    /// The chart's full definition where it is not a built-in (a saved chart by its words, a blend by its ends, a Chart
+    /// builder chart by its axes), as `engine::chart_record` serialises it; `None` for a built-in, which its id names.
+    pub definition: Option<Value>,
+    /// The kind the view asks for on each edge, `[axis][side]`, by id; `None` takes the chart's own.
+    pub edges: [[Option<String>; 2]; 2],
 }
 
 /// The compute shaders' fast-math setting. Off by default; on only as an opt-in.
@@ -117,6 +134,18 @@ pub struct Sim {
     pub integrator: IntegratorOccupant,
     /// The compute shaders' fast-math setting.
     pub fast_math: FastMath,
+    /// The escape rule and the stop option.
+    pub escape: Escape,
+}
+
+/// The escape group (`gui_state_contract` §2): the rule by its id, its parameters by name, and whether the first
+/// escape label stops the march.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Escape {
+    pub rule: String,
+    pub params: BTreeMap<String, f64>,
+    pub stop_on_escape: bool,
 }
 
 /// The integrator occupant as stepper × regularisation.
@@ -245,6 +274,12 @@ impl Payload {
         ] {
             floats.push((name, x));
         }
+        floats.extend(
+            sim.escape
+                .params
+                .values()
+                .map(|&x| ("an escape parameter", x)),
+        );
         for n in &self.colour.nodes {
             floats.extend(
                 n.params
@@ -267,6 +302,17 @@ impl Payload {
     pub fn from_bytes(bytes: &[u8]) -> Result<Payload, PayloadError> {
         let value: Value = serde_json::from_slice(bytes)
             .map_err(|e| PayloadError(format!("not a payload: {e}")))?;
+        // Name the format before any field is read: a record of another format lacks the fields this one has, and the
+        // typed read would say only that one is missing.
+        let format = value
+            .pointer("/build/format")
+            .map_or(Some(FIRST_FORMAT), Value::as_str);
+        if format != Some(FORMAT) {
+            return Err(PayloadError(format!(
+                "the record is `{}`, and this build reads `{FORMAT}`",
+                format.unwrap_or("not a name")
+            )));
+        }
         Self::check_keys(&value)?;
         serde_json::from_value(value).map_err(|e| PayloadError(format!("not a payload: {e}")))
     }
