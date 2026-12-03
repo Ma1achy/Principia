@@ -1012,7 +1012,12 @@ mod test_gate_not_always {
         test_passes_only_when_the_build_and_every_shard_did,
         "a gate skipped when a shard fails",
         expected = "when test runs",
-        check_test_gate(&edited_in(CI, "test", "if: always() && ", "if: "))
+        check_test_gate(&edited_in(
+            CI,
+            "test",
+            "    if: always()\n",
+            "    if: needs.build-tests.result == 'success'\n"
+        ))
     );
 }
 
