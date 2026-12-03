@@ -103,6 +103,18 @@ jobs:
       - name: The archive's hash, for the shards to check what they download
         id: hash
         run: echo "sha256=$(sha256sum "$RUNNER_TEMP/tests.tar.zst" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Measure the archive
+        run: |
+          set -x
+          a="$RUNNER_TEMP/tests.tar.zst"; ls -l "$a"; df -h "$RUNNER_TEMP" .
+          d="$RUNNER_TEMP/x"; mkdir -p "$d"; zstd -dc "$a" | tar -x -C "$d"
+          du -sb "$d"; find "$d" -type f | wc -l
+          find "$d" -type f -printf '%s %p\n' | sort -rn | head -15
+          find "$d" -type f -size +1M -exec file {} + | grep -c ELF
+          time (find "$d" -type f -size +1M -exec sh -c 'file -b "$1" | grep -q ELF && strip --strip-debug "$1"' _ {} \;)
+          du -sb "$d"
+          for l in 3 9 15; do /usr/bin/time -f "level $l: %e s" sh -c "tar -C '$d' -c . | zstd -$l -T0 -q -o '$RUNNER_TEMP/s$l.tar.zst'"; ls -l "$RUNNER_TEMP/s$l.tar.zst"; rm "$RUNNER_TEMP/s$l.tar.zst"; done
+          rm -rf "$d"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tests-${{ github.run_id }}-${{ github.run_attempt }}
