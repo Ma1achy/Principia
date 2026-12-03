@@ -311,3 +311,146 @@ mod cancels {
         ))
     );
 }
+
+/// Every string in `value`, keys and values, at any depth.
+fn strings<'a>(value: &'a Yaml, out: &mut Vec<&'a str>) {
+    match value {
+        Yaml::String(s) => out.push(s),
+        Yaml::Array(a) => a.iter().for_each(|v| strings(v, out)),
+        Yaml::Hash(h) => h.iter().for_each(|(k, v)| {
+            strings(k, out);
+            strings(v, out)
+        }),
+        _ => {}
+    }
+}
+
+/// Criterion: DX12 runs in one job alone, `win-gpu.yml`'s `win-dx12`, on the runner: it sets PRIN_GPU_BACKEND=dx12,
+/// and every cargo test or nextest command in it builds a `dx12` feature, an engine one with `validation/dx12` too,
+/// since the GPU harness is validation's. Any other job, hosted or on the runner, naming DX12 fails.
+fn check_dx12(all: &[(String, String)]) {
+    let mut found = Vec::new();
+    for (name, text) in all {
+        let doc = parse(text);
+        let Some(jobs) = doc["jobs"].as_hash() else {
+            continue;
+        };
+        for (id, job) in jobs {
+            let mut s = Vec::new();
+            strings(job, &mut s);
+            if s.iter().any(|s| s.to_lowercase().contains("dx12")) {
+                found.push((name.clone(), id.as_str().unwrap().to_owned(), job.clone()));
+            }
+        }
+    }
+    let names: Vec<(&str, &str)> = found
+        .iter()
+        .map(|(f, j, _)| (f.as_str(), j.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        [("win-gpu.yml", "win-dx12")],
+        "DX12 is named by a job other than the runner's win-dx12"
+    );
+    let job = &found[0].2;
+    assert!(
+        is_self_hosted(job),
+        "win-gpu.yml/win-dx12 runs on a hosted runner"
+    );
+    assert_eq!(
+        job["env"]["PRIN_GPU_BACKEND"].as_str(),
+        Some("dx12"),
+        "win-gpu.yml/win-dx12 doesn't set PRIN_GPU_BACKEND=dx12"
+    );
+    let mut commands = 0;
+    for step in job["steps"].as_vec().expect("win-dx12's steps") {
+        let run = step["run"].as_str().unwrap_or("");
+        for line in run.lines() {
+            let Some(at) = line
+                .find("cargo nextest run")
+                .or_else(|| line.find("cargo test"))
+            else {
+                continue;
+            };
+            let command = &line[at..];
+            let features: Vec<&str> = command
+                .split_whitespace()
+                .skip_while(|w| *w != "--features")
+                .nth(1)
+                .map(|f| f.split(',').collect())
+                .unwrap_or_default();
+            assert!(
+                features
+                    .iter()
+                    .any(|f| *f == "dx12" || f.ends_with("/dx12")),
+                "win-gpu.yml/win-dx12 builds without the dx12 feature: {command}"
+            );
+            if command.contains("-p engine") {
+                assert!(
+                    features.contains(&"validation/dx12"),
+                    "win-gpu.yml/win-dx12 runs engine tests without validation/dx12: {command}"
+                );
+            }
+            commands += 1;
+        }
+    }
+    assert!(commands > 0, "win-gpu.yml/win-dx12 runs no tests");
+}
+
+#[test]
+fn dx12_runs_in_the_runners_win_dx12_alone() {
+    check_dx12(&workflows());
+}
+
+negative_control!(
+    dx12_runs_in_the_runners_win_dx12_alone,
+    "the DX12 job moved to a hosted runner",
+    expected = "win-gpu.yml/win-dx12 runs on a hosted runner",
+    check_dx12(&edited(
+        "win-gpu.yml",
+        "    runs-on: [self-hosted, windows, nvidia]\n    timeout-minutes: 156\n    concurrency:\n      group: win-dx12\n",
+        "    runs-on: ubuntu-latest\n    timeout-minutes: 156\n    concurrency:\n      group: win-dx12\n"
+    ))
+);
+
+mod dx12_feature {
+    use super::*;
+    negative_control!(
+        dx12_runs_in_the_runners_win_dx12_alone,
+        "a DX12 suite built without the feature",
+        expected = "win-gpu.yml/win-dx12 builds without the dx12 feature",
+        check_dx12(&edited(
+            "win-gpu.yml",
+            "run gpu_harness cargo nextest run -p validation --features controls,dx12 gpu_harness",
+            "run gpu_harness cargo nextest run -p validation --features controls gpu_harness"
+        ))
+    );
+}
+
+mod dx12_engine_harness {
+    use super::*;
+    negative_control!(
+        dx12_runs_in_the_runners_win_dx12_alone,
+        "an engine DX12 suite without validation's dx12",
+        expected = "runs engine tests without validation/dx12",
+        check_dx12(&edited(
+            "win-gpu.yml",
+            "run decode cargo nextest run -p engine --features controls,dx12,validation/dx12 decode_",
+            "run decode cargo nextest run -p engine --features controls,dx12 decode_"
+        ))
+    );
+}
+
+mod dx12_elsewhere {
+    use super::*;
+    negative_control!(
+        dx12_runs_in_the_runners_win_dx12_alone,
+        "a second job on the runner naming DX12",
+        expected = "DX12 is named by a job other than the runner's win-dx12",
+        check_dx12(&edited(
+            "win-gpu.yml",
+            "  win-vulkan:\n",
+            "  win-vulkan:\n    name: win-vulkan, not dx12\n"
+        ))
+    );
+}
