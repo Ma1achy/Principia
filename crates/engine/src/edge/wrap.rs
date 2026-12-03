@@ -67,10 +67,52 @@ pub fn spherical(at: [f64; 2], fold: Fold) -> Resolved {
     }
 }
 
-/// The exponential map's pixel at `(u, v)` with extent `scale` (`d = ((2u − 1)·scale, (2v − 1)·scale)`, `r = ‖d‖`):
-/// inside `r ≤ π` as written; past it the repeat map `(r, ê) ↦ (2π − r, −ê)` (reduced mod `2π`) iff
-/// `N_a = N_b = 0`, else affine, the formula continuing over the sphere again, counted; a clamp lands on `−n₀`.
+/// The tilt's normal `(N_a, N_b, N_d)` (the first row of `TiltSpec::inputs`): the hidden offset is `d = −(N_a·a + N_b·b)/N_d`
+/// at the pixel's screen coordinates `(a, b)`.
+pub type Normal = [f64; 3];
+
+/// Whether the repeat's image shows the pixel's system under the tilt: always at `N_a = N_b = 0`. Otherwise the two
+/// hidden offsets, taken at the pixel's screen coordinates and at the image's `k` times them (not at the image's rounded
+/// pixel, whose round trip breaks `a = −b` by an ulp), must be equal, which `==` decides (`+0` equals `−0`: the level line through `n₀`), from the normal
+/// where it is given and, where it is not, from the coordinate the one non-zero component follows. Don't compare with a
+/// tolerance: it folds pixels near the line into a system they do not show.
+fn same_offset(
+    screen: [f64; 2],
+    image: [f64; 2],
+    normal_zero: [bool; 2],
+    normal: Option<Normal>,
+) -> bool {
+    if normal_zero == [true, true] {
+        return true;
+    }
+    if let Some([na, nb, nd]) = normal {
+        let off = |p: [f64; 2]| (na * p[0] + nb * p[1]) / nd;
+        return nd != 0.0 && off(screen) == off(image);
+    }
+    match normal_zero {
+        [true, false] => screen[1] == image[1],
+        [false, true] => screen[0] == image[0],
+        _ => false,
+    }
+}
+
+/// [`exponential_at`] without the tilt's normal: the single-zero cases are decided on the coordinate the other
+/// component follows, the both-non-zero case never repeats.
 pub fn exponential(at: [f64; 2], scale: f64, kind: Kind, normal_zero: [bool; 2]) -> Resolved {
+    exponential_at(at, scale, kind, normal_zero, None)
+}
+
+/// The exponential map's pixel at `(u, v)` with extent `scale` (`d = ((2u − 1)·scale, (2v − 1)·scale)`, `r = ‖d‖`):
+/// inside `r ≤ π` as written; past it the repeat map `(r, ê) ↦ (2π − r, −ê)` (reduced mod `2π`) where the tilt leaves
+/// the hidden offset unchanged ([`same_offset`]), else affine, the formula continuing over the sphere again, counted;
+/// a clamp lands on `−n₀`.
+pub fn exponential_at(
+    at: [f64; 2],
+    scale: f64,
+    kind: Kind,
+    normal_zero: [bool; 2],
+    normal: Option<Normal>,
+) -> Resolved {
     let [u, v] = at;
     let d = [(2.0 * u - 1.0) * scale, (2.0 * v - 1.0) * scale];
     let r = libm::hypot(d[0], d[1]);
@@ -92,15 +134,20 @@ pub fn exponential(at: [f64; 2], scale: f64, kind: Kind, normal_zero: [bool; 2])
             applied: Some(Kind::Clamp),
             count: Count::Clamped,
         },
-        Kind::Repeat if normal_zero == [true, true] => {
+        Kind::Repeat => {
             let rm = modulo(r, 2.0 * PI);
             let (rad, sign) = if rm > PI {
                 (2.0 * PI - rm, -1.0)
             } else {
                 (rm, 1.0)
             };
+            let image = back(rad, sign);
+            let k = sign * rad / r;
+            if !same_offset(d, [d[0] * k, d[1] * k], normal_zero, normal) {
+                return Resolved::own(at);
+            }
             Resolved {
-                at: back(rad, sign),
+                at: image,
                 sheet: Sheet::One,
                 applied: Some(Kind::Repeat),
                 count: Count::Repeat,

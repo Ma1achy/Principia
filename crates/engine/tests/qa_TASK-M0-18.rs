@@ -44,6 +44,7 @@ fn sim() -> SimConfig {
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: 0.0 },
         collision: Collision::default(),
+        escape: Default::default(),
         quality: Quality {},
     }
 }
@@ -69,7 +70,7 @@ fn render() -> RenderState {
 /// REQ-CHART-068), and, since TASK-M6-48, the slice frame's tilt map, Tip as sheet by default, and its two angles as set,
 /// 0, `tau1` and `tau2` sorting before `tilt_map`.
 const SIM_TEXT: &str =
-    "{\"chart\":{\"mapping\":[\"warped\",\"warped\"],\"window\":{\"centre\":[0.5,0.5],\"half\":[0.5,0.5]}},\"collision\":{},\"horizon\":{\"t\":0},\"integrator\":{},\"kernel_variant\":\"physics\",\"links\":{\"alpha\":{\"id\":\"sigmoid_alpha\",\"params\":{}},\"beta\":{\"id\":\"periodic_beta\",\"params\":{}},\"mass\":{\"id\":\"softmax_tanh\",\"params\":{\"mu_max\":5}},\"momenta\":{\"id\":\"sigmoid_q\",\"params\":{\"q_max\":2}}},\
+    "{\"chart\":{\"mapping\":[\"warped\",\"warped\"],\"window\":{\"centre\":[0.5,0.5],\"half\":[0.5,0.5]}},\"collision\":{},\"escape\":{\"params\":{},\"rule\":\"fewbody\",\"stop_on_escape\":false},\"horizon\":{\"t\":0},\"integrator\":{},\"kernel_variant\":\"physics\",\"links\":{\"alpha\":{\"id\":\"sigmoid_alpha\",\"params\":{}},\"beta\":{\"id\":\"periodic_beta\",\"params\":{}},\"mass\":{\"id\":\"softmax_tanh\",\"params\":{\"mu_max\":5}},\"momenta\":{\"id\":\"sigmoid_q\",\"params\":{\"q_max\":2}}},\
 \"lock\":{\"locked\":false,\"z_locked\":[0,0,0,0,0,0,0,0]},\
 \"plane\":{\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0],\"z0\":[0,0,0,0,0,0,0,0]},\"quality\":{},\"slice\":{\"frame\":{\"normal\":5,\"tau1\":0,\"tau2\":0,\"tilt_map\":\"sheet\",\"tilt_x\":5,\"tilt_y\":5}}}";
 const RENDER_TEXT: &str = "{\"debug_view\":false,\"hover\":{\"at\":null},\

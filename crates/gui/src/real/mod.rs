@@ -5,7 +5,9 @@
 //! the same records another way. `field.wgsl` draws the outcome palette's image of a field with no stain, what the
 //! tests hold the outcome stain's picture to.
 
+pub mod progress;
 pub mod stain;
+pub mod web;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -362,7 +364,8 @@ impl View {
 /// The real engine's canvas: its device, and the field's records drawn on it through the stain.
 pub struct RealCanvas {
     context: CanvasContext,
-    payload: Payload,
+    /// The records drawn: the field's, or, while it computes, its latest pass's ([`RealCanvas::set_payload`]).
+    payload: Mutex<Arc<Payload>>,
     /// The view, built on first use for the first target format it is drawn on, with that format.
     view: Mutex<Option<(wgpu::TextureFormat, View)>>,
     /// The graph the next draws show.
@@ -404,7 +407,7 @@ impl RealCanvas {
     pub fn on(context: CanvasContext, payload: Payload) -> Self {
         Self {
             context,
-            payload,
+            payload: Mutex::new(Arc::new(payload)),
             view: Mutex::new(None),
             stain: Mutex::new(start().1.stain_graph),
             reads: Mutex::default(),
@@ -436,7 +439,39 @@ impl RealCanvas {
 
     /// What the records provide a node.
     pub fn run(&self) -> Run {
-        self.payload.run
+        self.payload().run
+    }
+
+    /// The field now drawn: the tests'.
+    #[cfg(test)]
+    pub(crate) fn drawn_field(&self) -> Field {
+        self.payload().field.clone()
+    }
+
+    /// The records now drawn.
+    fn payload(&self) -> Arc<Payload> {
+        Arc::clone(&self.payload.lock().expect("the payload lock"))
+    }
+
+    /// The next draws show `payload`'s records: uploaded in place, the compiled pipelines kept, where the field is the
+    /// size the view was built for, and the view built again where it is not. A measured range is read again from
+    /// the new records.
+    pub fn set_payload(&self, payload: Payload) {
+        let payload = Arc::new(payload);
+        let mut slot = self.view.lock().expect("the view lock");
+        if let Some((_, v)) = slot.as_mut() {
+            let RecordBytes { simstate, word, ic } = &payload.bytes;
+            let kept = v.view.size() == payload.field.size.map(|n| n as u32)
+                && v.view.set_records(Records { simstate, word, ic }).is_ok();
+            if kept {
+                v.view.set_inputs(payload.inputs);
+                v.measured.clear();
+                v.graph = None;
+            } else {
+                *slot = None;
+            }
+        }
+        *self.payload.lock().expect("the payload lock") = payload;
     }
 
     /// The value the view holds of node `id`'s param `name`: the tests'.
@@ -465,7 +500,7 @@ impl RealCanvas {
     /// What drawing the stain reported: the last draw's report, and the note on the records.
     pub fn reported(&self) -> stain::Drawn {
         stain::Drawn {
-            notes: self.payload.note.iter().cloned().collect(),
+            notes: self.payload().note.iter().cloned().collect(),
             ..self.drawn.lock().expect("the drawn lock").clone()
         }
     }
@@ -499,15 +534,16 @@ impl RealCanvas {
 
     /// A view on a target of `format`.
     fn build(&self, format: wgpu::TextureFormat) -> Result<View, String> {
-        let RecordBytes { simstate, word, ic } = &self.payload.bytes;
+        let payload = self.payload();
+        let RecordBytes { simstate, word, ic } = &payload.bytes;
         let view = StainView::new(
             &self.context.device,
             &self.context.queue,
             format,
-            self.payload.field.size.map(|n| n as u32),
+            payload.field.size.map(|n| n as u32),
             Records { simstate, word, ic },
             stain::TIER,
-            self.payload.inputs,
+            payload.inputs,
         )?;
         Ok(View {
             view,
@@ -550,7 +586,8 @@ impl RealCanvas {
         let mut slot = self.view.lock().expect("the view lock");
         let graph = self.stain.lock().expect("the stain lock").clone();
         let reads = self.reads.lock().expect("the reads lock").clone();
-        let stored = self.payload.stored.as_deref();
+        let payload = self.payload();
+        let stored = payload.stored.as_deref();
         #[cfg(test)]
         let broken = *self.ranges_broken.lock().expect("the broken lock");
         let show = |v: &mut View| {

@@ -71,3 +71,15 @@ pub const FREE_TAG: usize = 23;
 
 /// The free words: their number.
 pub const FREE_WORDS: usize = 24;
+
+/// The project words: `ic`, 15 word(s), from here.
+pub const PROJECT_IC: usize = 0;
+
+/// The project words: `point`, 2 word(s), from here.
+pub const PROJECT_POINT: usize = 15;
+
+/// The project words: `leaves`, 1 word(s), from here.
+pub const PROJECT_LEAVES: usize = 17;
+
+/// The project words: their number.
+pub const PROJECT_WORDS: usize = 18;

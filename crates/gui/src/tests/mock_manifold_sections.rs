@@ -35,8 +35,8 @@ fn reads(all: &[Node], rect: egui::Rect, text: &str) -> bool {
         .any(|n| n.text == text && rect.contains(n.rect.center()))
 }
 
-/// Asserts Navigate's widgets in `navigate`: its only number boxes are centre u and v, reading the centre's in-plane
-/// coordinates `uv`; its only slider is the zoom; under them the depth at `zoom`, the precision row and the lock row.
+/// Asserts Navigate's widgets in `navigate`: its number boxes are centre u and v, reading the centre's in-plane
+/// coordinates `uv`, and the zoom's magnification box (no `z₀` coordinate); its only slider is the zoom; under them the depth at `zoom`, the precision row and the lock row.
 fn check_navigate(all: &[Node], navigate: egui::Rect, rh: f32, uv: (f64, f64), zoom: f64) {
     let boxes: Vec<f64> = in_rect(all, navigate, Role::SpinButton)
         .iter()
@@ -44,8 +44,12 @@ fn check_navigate(all: &[Node], navigate: egui::Rect, rh: f32, uv: (f64, f64), z
         .collect();
     assert_eq!(
         boxes.len(),
-        2,
-        "u and v, Navigate's only number boxes: {boxes:?}"
+        3,
+        "u, v and the zoom, Navigate's only number boxes: {boxes:?}"
+    );
+    assert!(
+        (boxes[2] - zoom).abs() < 1e-9,
+        "the third box is the zoom, not a z₀ value: {boxes:?}"
     );
     assert!(
         (boxes[0] - uv.0).abs() < 1e-9 && (boxes[1] - uv.1).abs() < 1e-9,
@@ -55,6 +59,11 @@ fn check_navigate(all: &[Node], navigate: egui::Rect, rh: f32, uv: (f64, f64), z
         in_row(all, navigate, rh, 1, Role::SpinButton).len(),
         2,
         "u and v in row 1"
+    );
+    assert_eq!(
+        in_row(all, navigate, rh, 2, Role::SpinButton).len(),
+        1,
+        "the zoom's box in row 2"
     );
     assert_eq!(
         in_rect(all, navigate, Role::Slider).len(),

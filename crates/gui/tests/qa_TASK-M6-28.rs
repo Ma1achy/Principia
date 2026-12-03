@@ -1331,7 +1331,7 @@ fn qa_mock_windows_display_window_fixed_order_and_legend_never_fate() {
         "protanopia",
         "tritanopia",
         "achromatopsia",
-        "plain",
+        "Plain",
     ] {
         check_has(&drawn, name, "Display");
     }
@@ -1341,7 +1341,7 @@ fn qa_mock_windows_display_window_fixed_order_and_legend_never_fate() {
     let order = [
         "SimState",
         "stain",
-        "style",
+        "Print graph",
         "display scale",
         "gamut clamp",
         "colour-vision simulation",
@@ -1372,7 +1372,7 @@ fn qa_mock_windows_display_window_fixed_order_and_legend_never_fate() {
     assert!(in_order(&at), "Display: the stages out of order: {at:?}");
     let mut swapped = at.clone();
     swapped.swap(2, 3);
-    rejects("style and the display scale swapped", || {
+    rejects("the Print graph and the display scale swapped", || {
         assert!(in_order(&swapped))
     });
 }

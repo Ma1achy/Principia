@@ -1000,7 +1000,7 @@ pub struct ReductionMember {
 }
 
 /// Generation-root §3.7's `QuadReduction` members, in its order (R-306). `spread_event` is the stored f16 agreement
-/// value; `ensemble_outcome_agreement` is a retired name and no member (R-18). Not members: `id` (omitted, identity is
+/// value. Not members: `id` (omitted, identity is
 /// positional), the latch `running_max_divergence` (per footprint, R-99) and the conditional `spread_t_end` ("not yet
 /// included"). §3.7's one row `` `escape_time_min` / `_max` ``, typed `f16 × 2`, is its two members, each f16.
 /// `n_unresolved`, the count of the quad's unresolved footprints, latched ones included (the latch's verdict, R-142),

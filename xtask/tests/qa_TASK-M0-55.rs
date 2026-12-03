@@ -30,8 +30,11 @@ const WIN_GPU: &str = "win-gpu.yml";
 const PROOF: &str = "runner-proof.yml";
 const IDLE: &str = "gpu-idle";
 /// The runner's ruled list, as (workflow, job) (R-859, R-860, R-912, R-1014, R-1016, R-1017).
-const RULED: [(&str, &str); 8] = [
+// The plan names `xtask/tests/ci_self_hosted.rs` for the DX12 job's place on this list, a file that no longer exists;
+// it joins this list, which holds the same property.
+const RULED: [(&str, &str); 9] = [
     (WIN_GPU, "win-vulkan"),
+    (WIN_GPU, "win-dx12"),
     (WIN_GPU, "win-self-check"),
     (WIN_GPU, "win-contain"),
     (WIN_GPU, "wsl-register"),

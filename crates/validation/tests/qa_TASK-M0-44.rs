@@ -1,7 +1,7 @@
 //! QA tests for TASK-M0-44's fast-math probe, written from REQ-SYS-074 ("compute shaders must compile under an
 //! explicit fast-math setting ... off by default ... on Metal, off must compile the project's own MSL with fast-math off
 //! and load it through wgpu's passthrough"; verify: with the setting off, `(x + 0.5) / 255.0` for every x in 0..256 and
-//! a fuzzed set of f32 divisions match the CPU's correctly rounded f32 division bit for bit on every backend; on Metal
+//! a fuzzed set of f32 divisions match the CPU's correctly rounded f32 division bit for bit in the two jobs that measure it, Metal and lavapipe (reported on any other driver); on Metal
 //! with the setting on, at least one input differs, R-296's Result's 94 columns), from REQ-TOOL-141 (the session header
 //! records the setting asked for and each stage's mode as compiled; on lavapipe the setting on compiles as off), and
 //! from R-297's Applied note (Vulkan's own path compiles without fast-math and offers no switch). The expectations per

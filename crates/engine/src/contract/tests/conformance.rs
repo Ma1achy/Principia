@@ -43,6 +43,7 @@ fn store(t: f64) -> StateStore {
             kernel_variant: KernelVariant::Physics,
             horizon: Horizon { t: 0.0 },
             collision: Collision::default(),
+            escape: Default::default(),
             quality: Quality {},
         },
         RenderState {

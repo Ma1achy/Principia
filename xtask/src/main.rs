@@ -28,7 +28,7 @@ Commands:
                                   target/spirv/survey.wgsl); refuses when
                                   rust-gpu's backend needs another nightly than rust-toolchain.toml pins
                                   (canonical_spec §1 item 2); fails when a fragment snippet lifted from the
-                                  translation (crates/render/wgsl/decode.wgsl, encode.wgsl,
+                                  translation (crates/render/wgsl/decode.wgsl, encode.wgsl, project.wgsl,
                                   crates/ledger/wgsl/shape.wgsl) differs from the checked-in file; --bless writes
                                   them (R-116)
   build-kernel --cache-dir <dir>  the same, but taking the four outputs from <dir>/<kernel source hash>/ when that

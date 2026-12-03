@@ -52,6 +52,7 @@ mod config;
 pub mod elements;
 mod full_order;
 mod primitives;
+mod scatter_rows;
 
 use super::axis::{AxisKind, Block};
 use crate::contract::sim_config::Latent;
@@ -1449,8 +1450,16 @@ pub fn primitive_rows() -> impl Iterator<Item = Row> {
         .copied()
 }
 
+/// The scattering chart's axes (`scatter_rows`), which have their own tests, `scattering_chart`'s.
+pub fn scattering_rows() -> impl Iterator<Item = Row> {
+    scatter_rows::ROWS.iter().copied()
+}
+
 fn all_rows() -> impl Iterator<Item = Row> {
-    ROWS.iter().copied().chain(primitive_rows())
+    ROWS.iter()
+        .copied()
+        .chain(primitive_rows())
+        .chain(scattering_rows())
 }
 
 /// The registry: [`ROWS`], and any rows a caller adds (a test's own).

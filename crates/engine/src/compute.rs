@@ -14,11 +14,14 @@
 //!   compiles the same way: the compute stage is compiled off whatever the setting, and the session header records
 //!   both (telemetry §5).
 //!
-//! [`compiled_modes`] states the same per backend, and the session header records it (TASK-M0-19's probe).
+//! [`compiled_modes`] states the same per backend, for a driver whose compile is measured; [`recorded_modes`] is what
+//! the session header records, and withholds "Off" from a driver that is not on [`MEASURED`].
 //!
 //! [`pipeline`]: crate::compute::pipeline
 //! [`FastMath`]: crate::contract::fast_math::FastMath
 //! [`compiled_modes`]: crate::compute::compiled_modes
+//! [`recorded_modes`]: crate::compute::recorded_modes
+//! [`MEASURED`]: crate::compute::MEASURED
 
 use std::cell::Cell;
 use std::fmt;
@@ -34,11 +37,72 @@ use crate::contract::profile::Api;
 pub const FAST_MATH_OFF_PRELUDE: &str =
     "#pragma METAL fp math_mode(safe)\n#undef __METAL_MATH_FP32_FUNCTIONS_FAST__\n";
 
+/// A driver whose compute compile has been measured: the probe's divisions (`(x + 0.5) / 255.0` and a fuzzed set) match
+/// the CPU's correctly rounded f32 division bit for bit with the setting off. Only a driver on this list is recorded as
+/// compiled "off"; any other driver is recorded as wgpu's path with `driver_unverified` (a driver not measured, not one
+/// measured to fail: a driver measured to fail is not listed).
+///
+/// An entry is keyed by the API and the start of the adapter's reported name, so one entry covers a driver's versions;
+/// it names the run that measured it: the job and the tests that ran on that adapter and passed. Add an entry only with
+/// such a run, never from a table or by analogy with another driver. The plan is unclear here; chose the adapter name
+/// over the driver version because Metal reports no driver version of its own and lavapipe's changes with each Mesa.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MeasuredDriver {
+    /// The graphics API.
+    pub api: Api,
+    /// The start of the adapter's reported name.
+    pub adapter_prefix: &'static str,
+    /// The run: the job, and the tests in it that measured the driver.
+    pub run: &'static str,
+}
+
+/// The measured drivers: Metal on Apple's GPUs and lavapipe.
+pub const MEASURED: &[MeasuredDriver] = &[
+    MeasuredDriver {
+        api: Api::Metal,
+        adapter_prefix: "Apple",
+        run: "the Mac's job queue (`orch/`): validation gpu::tests::compute_fast_math_* and qa_compute_fast_math_*, \
+              PRIN_GPU_BACKEND=metal",
+    },
+    MeasuredDriver {
+        api: Api::Vulkan,
+        adapter_prefix: "llvmpipe",
+        run: "CI's gpu-shard jobs on Mesa lavapipe: validation gpu::tests::compute_fast_math_* and \
+              qa_compute_fast_math_*, PRIN_GPU_BACKEND=vulkan",
+    },
+];
+
+/// Whether the adapter `name` on `api` is on [`MEASURED`].
+pub fn driver_measured(api: Api, name: &str) -> bool {
+    MEASURED
+        .iter()
+        .any(|m| m.api == api && name.starts_with(m.adapter_prefix))
+}
+
+/// What the session header records for the adapter `name` on `api` under `setting`: the stages' modes, and whether the
+/// driver is unverified. On a driver not on [`MEASURED`] whose own path gives no switch (Vulkan), the table's "off"
+/// would be a claim nothing observed, so each stage is recorded `Unknown` (wgpu's path, unobserved) and the driver as
+/// unverified. Metal's compute mode is our own pragma's, but its display stages are wgpu's, so an unmeasured Apple
+/// adapter is unverified the same way.
+pub fn recorded_modes(api: Api, name: &str, setting: FastMath) -> Option<(CompiledModes, bool)> {
+    let modes = compiled_modes(api, setting)?;
+    if driver_measured(api, name) || matches!(api, Api::Dx12 | Api::Webgpu) {
+        return Some((modes, false));
+    }
+    let unknown = CompiledModes {
+        compute: StageMode::Unknown,
+        vertex: StageMode::Unknown,
+        fragment: StageMode::Unknown,
+    };
+    Some((unknown, true))
+}
+
 /// The mode each shader stage is compiled with on `api` when the compute setting is `setting`: what
 /// [`pipeline`] does for the compute stage, and what wgpu's own path does for the display stages
 /// (R-297; telemetry §5). `None` for a session that opens no GPU (R-308). On Metal, compute follows the setting and
 /// the display stages compile with fast-math on (wgpu's default); on Vulkan, every stage compiles off; on a backend
-/// that gives no fast-math control and doesn't say, each is unknown (R-303).
+/// that gives no fast-math control and doesn't say, each is unknown (R-303). The Vulkan row holds for a driver on
+/// [`MEASURED`]; [`recorded_modes`] is the header's.
 pub fn compiled_modes(api: Api, setting: FastMath) -> Option<CompiledModes> {
     let all = |mode| CompiledModes {
         compute: mode,

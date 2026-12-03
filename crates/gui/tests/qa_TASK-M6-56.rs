@@ -557,7 +557,9 @@ impl Rig {
     /// A click on the zoom slider at `share` of its width: the real row.
     fn slide(&mut self, share: f32) {
         let rect = self.app.keyboard.place_of(ZOOM).expect("the zoom row").rect;
-        let at = rect.lerp_inside(eframe::egui::vec2(share, 0.5));
+        // The row holds the slider, then the magnification box: a share of the slider's part of it.
+        let slider_w = rect.width() - gui::explore::manifold_view::navigate::ZOOM_BOX_W - 16.0;
+        let at = eframe::egui::pos2(rect.min.x + share * slider_w, rect.center().y);
         for events in click(at) {
             let _ = self.headless.frame(&mut self.app, events);
         }

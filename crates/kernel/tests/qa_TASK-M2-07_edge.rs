@@ -28,8 +28,7 @@ use kernel::payload::PayloadReal;
 use validation::decode_f32_eps::SplitMix;
 use validation::negative_control;
 
-/// δ_λ, the old mirror deadband's half-width (dd_decoder §3.3): no longer read by `C`; the scale the states are built
-/// at, and the test of the control's mirror step.
+/// δ_λ, the scale the states are built at, and the test of the control's mirror step.
 const DELTA: f64 = 1e-12;
 
 /// A precision the shared source runs at.

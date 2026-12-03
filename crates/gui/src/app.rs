@@ -572,6 +572,7 @@ impl<S: EngineSide> App<S> {
     /// console and every control read the edit at once.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        self.side.work();
         let down = ctx.input(|i| i.pointer.any_down());
         if self.hold.is_none() && down {
             self.hold = Some(self.fresh_key());
@@ -1150,6 +1151,9 @@ impl<S: EngineSide> App<S> {
                 self.snapshot.render.playhead.t,
                 self.snapshot.sim.horizon.t,
             );
+            if self.windows.display.crosshair {
+                explore::hover_label::crosshair(&ctx, uncovered, cursor);
+            }
             explore::hover_label::show(&ctx, uncovered, cursor, text);
         }
     }
@@ -1558,9 +1562,10 @@ impl<S: EngineSide> App<S> {
     /// Enter on control `id` of a window, as its click: each window acts on its own ids.
     fn activate_in_window(&mut self, id: &str, edits: &mut Vec<SetField>, acts: &mut Acts) {
         let w = &mut self.windows;
+        w.run.mirror(&self.snapshot.sim.escape);
         windows::run::activate(id, &mut w.run, &self.snapshot.sim.horizon, edits);
         windows::profiler::activate(id, &mut w.profiler);
-        windows::display::activate(id, &mut w.display, &self.snapshot.render.overlays, edits);
+        windows::display::activate(id, &mut w.display);
         let plane = &self.snapshot.sim.plane;
         windows::chart_builder::activate(id, &mut w.chart, plane, edits);
         windows::decoder::activate(id, &mut w.decoder, &self.snapshot.sim.links, edits);
@@ -1631,6 +1636,7 @@ impl<S: EngineSide> App<S> {
                 window != Window::Console,
                 |ui, keys| match window {
                     Window::Run => {
+                        w.run.mirror(&snapshot.sim.escape);
                         windows::run::show(ui, keys, &mut w.run, &snapshot.sim.horizon, edits)
                     }
                     Window::Profiler => {
@@ -1644,13 +1650,7 @@ impl<S: EngineSide> App<S> {
                             acts.export.push(act);
                         }
                     }
-                    Window::Display => windows::display::show(
-                        ui,
-                        keys,
-                        &mut w.display,
-                        &snapshot.render.overlays,
-                        edits,
-                    ),
+                    Window::Display => windows::display::show(ui, keys, &mut w.display),
                     Window::ChartBuilder => {
                         let view = windows::chart_builder::View {
                             plane: &snapshot.sim.plane,

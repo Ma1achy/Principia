@@ -48080,6 +48080,11 @@
       }
     },
     "collision": {},
+    "escape": {
+      "params": {},
+      "rule": "fewbody",
+      "stop_on_escape": false
+    },
     "horizon": {
       "t": 0.0
     },

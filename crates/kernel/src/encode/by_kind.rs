@@ -129,6 +129,48 @@ fn select<T: Copy>(c: bool, t: T, f: T) -> T {
     }
 }
 
+/// The eight lanes `[e(0), …, e(7)]` with each index a literal: rust-gpu cannot offset a pointer to an arbitrary
+/// element, so don't write this as `[0, …, 7].map(|i| …)` over a borrowed array.
+macro_rules! lanes {
+    ($i:ident => $e:expr) => {
+        [
+            {
+                let $i = 0usize;
+                $e
+            },
+            {
+                let $i = 1usize;
+                $e
+            },
+            {
+                let $i = 2usize;
+                $e
+            },
+            {
+                let $i = 3usize;
+                $e
+            },
+            {
+                let $i = 4usize;
+                $e
+            },
+            {
+                let $i = 5usize;
+                $e
+            },
+            {
+                let $i = 6usize;
+                $e
+            },
+            {
+                let $i = 7usize;
+                $e
+            },
+        ]
+    };
+}
+pub(crate) use lanes;
+
 // ── The dispatch ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// One axis's chart coordinate, read off `C(x)` by its kind.
@@ -359,7 +401,7 @@ pub fn component<R: Copy>(z: &[R; 8], k: Coordinate) -> R {
 /// `⟨a, b⟩` over the eight components: the first product, then a chain of explicit `fma`s, each by a literal index
 /// (gpu_determinism_note rules 5 and 6).
 #[inline]
-fn dot<R: LinkReal>(a: &[R; 8], b: &[R; 8]) -> R {
+fn dot<R: LinkReal>(a: [R; 8], b: [R; 8]) -> R {
     let fma = Float::mul_add;
     let s = fma(a[1], b[1], a[0] * b[0]);
     let s = fma(a[2], b[2], s);
@@ -372,19 +414,19 @@ fn dot<R: LinkReal>(a: &[R; 8], b: &[R; 8]) -> R {
 
 /// The components `(a, b)` of `d` in the plane of `q1`, `q2`: the least-squares solution of `d ≈ a·q₁ + b·q₂`, the
 /// Gram system `[⟨q₁,q₁⟩ ⟨q₁,q₂⟩; ⟨q₁,q₂⟩ ⟨q₂,q₂⟩]·(a, b) = (⟨q₁,d⟩, ⟨q₂,d⟩)`, which is `d`'s own components for
-/// `q = ê_i, ê_j`; `None` where the directions are dependent (a zero Gram determinant, in the module's fixed form).
+/// `q = ê_i, ê_j`; the last of the three is `false` where the directions are dependent (a zero Gram determinant, in the module's fixed form). Don't return an `Option` here: rust-gpu cannot cast the pointer a `?` or a `match` on one takes.
 #[inline]
-pub fn plane<R: LinkReal>(d: &[R; 8], q1: &[R; 8], q2: &[R; 8]) -> Option<(R, R)> {
+fn plane_of<R: LinkReal>(d: [R; 8], q1: [R; 8], q2: [R; 8]) -> (R, R, bool) {
     let (g11, g12, g22) = (dot(q1, q1), dot(q1, q2), dot(q2, q2));
     let (r1, r2) = (dot(q1, d), dot(q2, d));
     let w = g12 * g12;
     let det = Float::mul_add(g11, g22, -w) + Float::mul_add(-g12, g12, w);
     let independent = det != R::zero();
     let div = select(independent, det, R::one());
-    select(
+    (
+        (g22 * r1 - g12 * r2) / div,
+        (g11 * r2 - g12 * r1) / div,
         independent,
-        Some(((g22 * r1 - g12 * r2) / div, (g11 * r2 - g12 * r1) / div)),
-        None,
     )
 }
 
@@ -403,16 +445,16 @@ pub fn nearest_lift<R: LinkReal>(z_beta: R, reference: R) -> R {
 
 /// `d − a·q₁ − b·q₂`'s squared length: the residual of `d` after its fit `(a, b)` in the plane of `q1`, `q2`.
 #[inline]
-fn residual2<R: LinkReal>(d: &[R; 8], q1: &[R; 8], q2: &[R; 8], a: R, b: R) -> R {
-    let r = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| d[i] - a * q1[i] - b * q2[i]);
-    dot(&r, &r)
+fn residual2<R: LinkReal>(d: [R; 8], q1: [R; 8], q2: [R; 8], a: R, b: R) -> R {
+    let r = lanes!(i => d[i] - a * q1[i] - b * q2[i]);
+    dot(r, r)
 }
 
 /// `d` with `2π̂·k` added to its `z_β` component: the offset of `E(x) + 2πk·e_β` from the centre.
 #[inline]
-fn lifted<R: LinkReal>(d: &[R; 8], k: R) -> [R; 8] {
+fn lifted<R: LinkReal>(d: [R; 8], k: R) -> [R; 8] {
     let pi = pi_image::<R>();
-    let mut out = *d;
+    let mut out = d;
     out[1] = d[1] + k * (pi + pi);
     out
 }
@@ -428,30 +470,56 @@ fn lifted<R: LinkReal>(d: &[R; 8], k: R) -> [R; 8] {
 /// residual and `k*` is the least of `‖(u, v)(k)‖²`, also a quadratic in `k`. `None` where the plane's directions are
 /// dependent. Branch-free on the arms (gpu_determinism_note rule 5).
 #[inline]
-pub fn plane_lift<R: LinkReal>(d: &[R; 8], q1: &[R; 8], q2: &[R; 8]) -> Option<R> {
-    let e_beta = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| if i == 1 { R::one() } else { R::zero() });
-    let ((a0, b0), (ab, bb)) = (plane(d, q1, q2)?, plane(&e_beta, q1, q2)?);
-    let r0 = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| d[i] - a0 * q1[i] - b0 * q2[i]);
-    let n = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| e_beta[i] - ab * q1[i] - bb * q2[i]);
+fn plane_lift_of<R: LinkReal>(d: [R; 8], q1: [R; 8], q2: [R; 8]) -> (R, bool) {
+    let e_beta = [
+        R::zero(),
+        R::one(),
+        R::zero(),
+        R::zero(),
+        R::zero(),
+        R::zero(),
+        R::zero(),
+        R::zero(),
+    ];
+    let (a0, b0, ok_d) = plane_of(d, q1, q2);
+    let (ab, bb, ok_e) = plane_of(e_beta, q1, q2);
+    let r0 = lanes!(i => d[i] - a0 * q1[i] - b0 * q2[i]);
+    let n = lanes!(i => e_beta[i] - ab * q1[i] - bb * q2[i]);
     let pi = pi_image::<R>();
     let tau = pi + pi;
-    let nn = dot(&n, &n);
+    let nn = dot(n, n);
     let in_span = nn <= <R as Float>::epsilon();
     let uv = Float::mul_add(ab, ab, bb * bb);
     let k_uv = -Float::mul_add(a0, ab, b0 * bb) / (tau * select(uv > R::zero(), uv, R::one()));
-    let k_res = -dot(&r0, &n) / (tau * select(in_span, R::one(), nn));
+    let k_res = -dot(r0, n) / (tau * select(in_span, R::one(), nn));
     let k_star = select(in_span, k_uv, k_res);
     let lo = Float::floor(k_star);
     let hi = lo + R::one();
     let at = |k: R| {
         let dk = lifted(d, k);
-        let (a, b) = plane(&dk, q1, q2).unwrap_or((R::zero(), R::zero()));
-        (residual2(&dk, q1, q2, a, b), Float::mul_add(a, a, b * b))
+        let (a, b, ok) = plane_of(dk, q1, q2);
+        let (a, b) = (select(ok, a, R::zero()), select(ok, b, R::zero()));
+        (residual2(dk, q1, q2, a, b), Float::mul_add(a, a, b * b))
     };
     let ((res_lo, uv_lo), (res_hi, uv_hi)) = (at(lo), at(hi));
     let by_uv = uv_lo <= uv_hi;
     let by_res = res_lo < res_hi || (res_lo == res_hi && by_uv);
-    Some(select(select(in_span, by_uv, by_res), lo, hi))
+    (select(select(in_span, by_uv, by_res), lo, hi), ok_d && ok_e)
+}
+
+/// [`plane_of`] on borrowed arrays. The by-value form is the one the SPIR-V build takes: rust-gpu cannot offset a
+/// pointer to an arbitrary element, nor cast between pointer types, so don't pass the arrays on by reference there.
+#[inline]
+pub fn plane<R: LinkReal>(d: &[R; 8], q1: &[R; 8], q2: &[R; 8]) -> Option<(R, R)> {
+    let (a, b, ok) = plane_of(*d, *q1, *q2);
+    ok.then_some((a, b))
+}
+
+/// [`plane_lift_of`] on borrowed arrays.
+#[inline]
+pub fn plane_lift<R: LinkReal>(d: &[R; 8], q1: &[R; 8], q2: &[R; 8]) -> Option<R> {
+    let (k, ok) = plane_lift_of(*d, *q1, *q2);
+    ok.then_some(k)
 }
 
 /// The latent chart: both axes kind 1, `(u, v) = ((a + 1)/2, (b + 1)/2)` from `z − z₀ = a·q₁ + b·q₂`, `z_β` on the
@@ -463,18 +531,20 @@ impl<P: Copy> ByKind for Latent<P> {
         S: Selection,
         R: LinkReal + PayloadReal + From<P>,
     {
-        let wide = |q: [P; 8]| q.map(<R as From<P>>::from);
+        let wide = |q: [P; 8]| lanes!(i => <R as From<P>>::from(q[i]));
         let (z0, q1, q2) = (wide(self.z0), wide(self.q1), wide(self.q2));
         let z = e.z.z;
-        let d = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| z[i] - z0[i]);
+        let d = lanes!(i => z[i] - z0[i]);
         let half = R::one() / (R::one() + R::one());
-        let placed = plane_lift(&d, &q1, &q2).and_then(|k| plane(&lifted(&d, k), &q1, &q2));
-        match placed {
-            Some((a, b)) => [
+        let (k, ok_k) = plane_lift_of(d, q1, q2);
+        let (a, b, ok_p) = plane_of(lifted(d, k), q1, q2);
+        if ok_k && ok_p {
+            [
                 Coord::At((a + R::one()) * half),
                 Coord::At((b + R::one()) * half),
-            ],
-            None => [Coord::Unplaced, Coord::Unplaced],
+            ]
+        } else {
+            [Coord::Unplaced, Coord::Unplaced]
         }
     }
 }
@@ -528,7 +598,7 @@ where
         S: Selection,
         R: LinkReal + PayloadReal + From<P>,
     {
-        let wide = |r: [P; 2]| r.map(<R as From<P>>::from);
+        let wide = |r: [P; 2]| [<R as From<P>>::from(r[0]), <R as From<P>>::from(r[1])];
         [
             mixed_axis::<H, R, P>(e, wide(self.h_range), self.warps[0]),
             mixed_axis::<V, R, P>(e, wide(self.v_range), self.warps[1]),
@@ -690,7 +760,11 @@ impl<P: Copy + FloatConst> ByKind for ShapeSphere<P> {
             ShapeMap::Spherical => spherical_inverse(n, wide(P::PI())),
             ShapeMap::Exponential => exponential_inverse(
                 n,
-                (self.n0.map(wide), self.e1.map(wide), self.e2.map(wide)),
+                (
+                    [wide(self.n0[0]), wide(self.n0[1]), wide(self.n0[2])],
+                    [wide(self.e1[0]), wide(self.e1[1]), wide(self.e1[2])],
+                    [wide(self.e2[0]), wide(self.e2[1]), wide(self.e2[2])],
+                ),
                 wide(self.scale),
             ),
         };

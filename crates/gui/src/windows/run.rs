@@ -20,7 +20,7 @@
 use eframe::egui::{Button, Checkbox, ProgressBar, RichText, Slider, SliderClamping, TextEdit, Ui};
 
 use engine::contract::set_field::{Edit, SetField, SimField};
-use engine::contract::sim_config::Horizon;
+use engine::contract::sim_config::{Escape, Horizon};
 use engine::contract::sim_uniforms::{dt_macro_for, SimUniforms};
 use engine::field::ensemble::Tier;
 
@@ -138,34 +138,7 @@ pub struct Occupant {
     pub stepper: Stepper,
 }
 
-/// The escape rules (`kernel::detect::escape_rule`), Fewbody's by default, as the kernel's `DefaultRule` is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EscapeRule {
-    /// Fewbody's termination test.
-    #[default]
-    Fewbody,
-    /// Shape closure and the energy sign.
-    Closure,
-    /// The naive energy baseline.
-    EnergyFloor,
-    /// The naive distance baseline.
-    DistanceFloor,
-    /// Chazy's final-motion classifier.
-    Chazy,
-}
-
-impl EscapeRule {
-    /// The kernel type the rule is, `kernel::detect::escape_rule::<name>`.
-    pub fn kernel_name(self) -> &'static str {
-        match self {
-            EscapeRule::Fewbody => "Fewbody",
-            EscapeRule::Closure => "Closure",
-            EscapeRule::EnergyFloor => "EnergyFloor",
-            EscapeRule::DistanceFloor => "DistanceFloor",
-            EscapeRule::Chazy => "Chazy",
-        }
-    }
-}
+pub use engine::contract::sim_config::EscapeRule;
 
 /// The escape rule selector: scope, value, label, each the kernel's rule name.
 pub const ESCAPE_RULES: [(ScopeId, EscapeRule, &str); 5] = [
@@ -344,8 +317,9 @@ pub struct Draft {
     pub refused: Option<(usize, String)>,
     /// The occupant.
     pub occupant: Occupant,
-    /// The escape rule.
-    pub escape_rule: EscapeRule,
+    /// The escape group, a mirror of the snapshot's `SimConfig::escape` that the app refreshes each frame
+    /// ([`Draft::mirror`]); an edit of it is sent at once as a `SimField::Escape`, so the snapshot stays the one source.
+    pub escape: Escape,
     /// Compute fast-math: off by default.
     pub fast_math: bool,
     /// The quality selector and its settings.
@@ -369,7 +343,7 @@ impl Default for Draft {
             sim,
             refused: None,
             occupant: Occupant::default(),
-            escape_rule: EscapeRule::default(),
+            escape: Escape::default(),
             fast_math: false,
             quality: Quality::default(),
             progress: None,
@@ -444,7 +418,40 @@ pub fn horizon_edit(draft: &Draft, horizon: &Horizon) -> Option<SetField> {
     })
 }
 
+/// The edit that sends the draft's escape group, undoable.
+fn escape_edit(escape: &Escape) -> SetField {
+    SetField {
+        edit: Edit::Sim(SimField::Escape(escape.clone())),
+        no_history: false,
+    }
+}
+
+/// Picks `rule`: its parameters at their defaults (none today), the stop option kept; one edit if the rule changed.
+fn set_rule(draft: &mut Draft, rule: EscapeRule, edits: &mut Vec<SetField>) {
+    if draft.escape.rule != rule {
+        draft.escape = Escape {
+            rule,
+            params: Default::default(),
+            stop_on_escape: draft.escape.stop_on_escape,
+        };
+        edits.push(escape_edit(&draft.escape));
+    }
+}
+
+/// Sets the stop option; one edit if it changed.
+fn set_stop(draft: &mut Draft, stop: bool, edits: &mut Vec<SetField>) {
+    if draft.escape.stop_on_escape != stop {
+        draft.escape.stop_on_escape = stop;
+        edits.push(escape_edit(&draft.escape));
+    }
+}
+
 impl Draft {
+    /// Refreshes the draft's escape group from the snapshot's, so an undo, a redo or a loaded record shows.
+    pub fn mirror(&mut self, escape: &Escape) {
+        self.escape = escape.clone();
+    }
+
     /// Seeds the draft's `T_horizon` from the snapshot's `horizon`, when the window opens.
     pub fn seed(&mut self, horizon: &Horizon) {
         self.t_horizon = horizon.t;
@@ -506,13 +513,16 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
     } else if let Some((_, s, _)) = STEPPERS.iter().find(|(i, _, _)| *i == id) {
         draft.occupant.stepper = *s;
     } else if let Some((_, r, _)) = ESCAPE_RULES.iter().find(|(i, _, _)| *i == id) {
-        draft.escape_rule = *r;
+        set_rule(draft, *r, edits);
     } else if let Some((_, m, _)) = QUALITY_MODES.iter().find(|(i, _, _)| *i == id) {
         draft.quality.select(*m);
     } else {
         match id {
             FAST_MATH => draft.fast_math = !draft.fast_math,
-            STOP_ON_ESCAPE => draft.sim.stop_on_escape = !draft.sim.stop_on_escape,
+            STOP_ON_ESCAPE => {
+                let stop = !draft.escape.stop_on_escape;
+                set_stop(draft, stop, edits);
+            }
             FTLE => draft.quality.toggle_ftle(),
             RECOMPUTE => {
                 edits.extend(horizon_edit(draft, horizon));
@@ -675,13 +685,14 @@ pub fn show(
         integration(ui, keys, draft, horizon, edits)
     });
     section(ui, keys, ESCAPE, "Escape", |ui, keys| {
-        if let Some(r) = selector(ui, keys, "rule", &ESCAPE_RULES, draft.escape_rule) {
-            draft.escape_rule = r;
+        if let Some(r) = selector(ui, keys, "rule", &ESCAPE_RULES, draft.escape.rule) {
+            set_rule(draft, r, edits);
         }
-        let stop = ui.add(Checkbox::new(
-            &mut draft.sim.stop_on_escape,
-            "stop at the first label",
-        ));
+        let mut stop_on = draft.escape.stop_on_escape;
+        let stop = ui.add(Checkbox::new(&mut stop_on, "stop at the first label"));
+        if stop.changed() {
+            set_stop(draft, stop_on, edits);
+        }
         keys.place(STOP_ON_ESCAPE, &stop);
         for i in (0..FIELDS.len()).filter(|&i| FIELDS[i].section == ESCAPE) {
             field_row(ui, keys, draft, i);

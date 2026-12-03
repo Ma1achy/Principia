@@ -41,8 +41,8 @@ pub struct CompiledModes {
     pub fragment: StageMode,
 }
 
-/// The session header's `fast_math`: the compute setting asked for, the sim key's, and each stage's mode as compiled.
-/// The two can differ: on a backend whose own path compiles without fast-math and offers no switch (Vulkan), the
+/// The session header's `fast_math`: the compute setting asked for, the sim key's, and each stage's mode as compiled,
+/// "off" only for a measured driver (`driver_unverified` otherwise). The two can differ: on a backend whose own path compiles without fast-math and offers no switch (Vulkan), the
 /// setting on compiles the compute stage off, and both are recorded (R-297).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,6 +52,15 @@ pub struct FastMathRecord {
     /// Each stage's mode as compiled; `None` for a session that opens no GPU (R-308).
     #[serde(deserialize_with = "nullable")]
     pub compiled: Option<CompiledModes>,
+    /// True when the adapter's driver is not on the measured list: `compiled` is then wgpu's path with every stage
+    /// `unknown`, not "off". Absent from the trace when false. This is "not measured", not "measured not to work": the
+    /// Run window's control stays enabled.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub driver_unverified: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// A key that may be `null` but must be there: its absence is an error, not `None`.
