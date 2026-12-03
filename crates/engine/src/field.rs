@@ -47,16 +47,17 @@ use kernel::regularisation::heggie::{HgAdvanced, HgParams, DEFAULT_TIME};
 use kernel::regularisation::sync::{boundary_at_or_before, delta_sync};
 use render::colour::outcome::{shown, Shown, Swatch, K, SWATCHES};
 
-use crate::compute::ComputeError;
 use crate::contract::sim_config::{SimConfig, Window};
 use crate::decode_dispatch::decode_only_with;
 use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 
 pub mod ensemble;
+pub mod error;
 pub mod measured;
 pub mod record;
 
 pub use ensemble::Supersampled;
+pub use error::{check_steps, FieldError};
 /// The escape rule a march takes when none is named, for a front end that shows the default.
 pub use kernel::detect::escape_rule::DefaultRule;
 pub use record::{Record, RecordBytes, Stored};
@@ -139,12 +140,8 @@ impl Field {
 pub trait FieldBackend: Send + Sync {
     /// The field of `sim`'s chart over `window`, `size = [w, h]` samples; an error where the sim key cannot be
     /// computed (not the physics kernel, a horizon dispatch refuses).
-    fn field(
-        &self,
-        sim: &SimConfig,
-        window: Window,
-        size: [usize; 2],
-    ) -> Result<Field, ComputeError>;
+    fn field(&self, sim: &SimConfig, window: Window, size: [usize; 2])
+        -> Result<Field, FieldError>;
 
     /// The field with each sample's stored record ([`Stored`]); an error where this backend keeps no records, as
     /// the default does.
@@ -153,12 +150,15 @@ pub trait FieldBackend: Send + Sync {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Stored, ComputeError> {
+    ) -> Result<Stored, FieldError> {
         let _ = (sim, window, size);
-        Err(ComputeError(
-            "this field backend keeps no stored records".into(),
-        ))
+        Err(FieldError::NoRecords)
     }
+}
+
+/// The engine's shared worker pool, its failure to start a [`FieldError::Pool`].
+fn shared_pool() -> Result<&'static crate::pool::Pool, FieldError> {
+    crate::pool::shared().map_err(|e| FieldError::Pool(e.0))
 }
 
 /// The CPU backend: the module's note. Blocking, on the engine's shared worker pool (`crate::pool::shared`).
@@ -282,8 +282,8 @@ impl FieldBackend for Cpu {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Field, ComputeError> {
-        self.field_on(crate::pool::shared()?, sim, window, size)
+    ) -> Result<Field, FieldError> {
+        self.field_on(shared_pool()?, sim, window, size)
     }
 
     fn stored(
@@ -291,8 +291,8 @@ impl FieldBackend for Cpu {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Stored, ComputeError> {
-        self.stored_on(crate::pool::shared()?, sim, window, size)
+    ) -> Result<Stored, FieldError> {
+        self.stored_on(shared_pool()?, sim, window, size)
     }
 }
 
@@ -304,7 +304,7 @@ impl Cpu {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Field, ComputeError> {
+    ) -> Result<Field, FieldError> {
         Ok(self.marched_on(pool, sim, window, size, false)?.field)
     }
 
@@ -316,14 +316,9 @@ impl Cpu {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Stored, ComputeError> {
+    ) -> Result<Stored, FieldError> {
         let stored = self.marched_on(pool, sim, window, size, true)?;
-        if stored.read.horizon_steps > 0xffff {
-            return Err(ComputeError(format!(
-                "the horizon {} is {} sync boundaries, past the 65535 a stored step count holds",
-                sim.horizon.t, stored.read.horizon_steps
-            )));
-        }
+        check_steps(sim, &stored.read)?;
         Ok(stored)
     }
 
@@ -335,7 +330,7 @@ impl Cpu {
         window: Window,
         size: [usize; 2],
         word: bool,
-    ) -> Result<Stored, ComputeError> {
+    ) -> Result<Stored, FieldError> {
         let (outcomes, records, read) = self.copies_on(pool, sim, window, size, word, 0)?;
         Ok(Stored {
             field: Field { size, outcomes },
@@ -355,7 +350,7 @@ impl Cpu {
         size: [usize; 2],
         word: bool,
         e: u32,
-    ) -> Result<(Vec<Outcome>, Vec<Record>, kernel::payload::ReadParams), ComputeError> {
+    ) -> Result<(Vec<Outcome>, Vec<Record>, kernel::payload::ReadParams), FieldError> {
         let marcher = Marcher::new(sim, window, size, word)?;
         let n = marcher.len();
         let (outcomes, records) = pool
@@ -376,14 +371,9 @@ impl Cpu {
         window: Window,
         size: [usize; 2],
         e: u32,
-    ) -> Result<Supersampled, ComputeError> {
+    ) -> Result<Supersampled, FieldError> {
         let (outcomes, records, read) = self.copies_on(pool, sim, window, size, true, e)?;
-        if read.horizon_steps > 0xffff {
-            return Err(ComputeError(format!(
-                "the horizon {} is {} sync boundaries, past the 65535 a stored step count holds",
-                sim.horizon.t, read.horizon_steps
-            )));
-        }
+        check_steps(sim, &read)?;
         Ok(Supersampled {
             copies: e,
             size,
@@ -416,8 +406,8 @@ impl Marcher {
         window: Window,
         size: [usize; 2],
         word: bool,
-    ) -> Result<Self, ComputeError> {
-        let key = uniforms_for(sim).map_err(|e| ComputeError(format!("{e:?}")))?;
+    ) -> Result<Self, FieldError> {
+        let key = uniforms_for(sim)?;
         let params = heggie_params();
         let k_target = boundaries(sim.horizon.t, &params);
         let quad = Quad {
@@ -452,13 +442,14 @@ impl Marcher {
     }
 
     /// Copy `copy` of sample `i`, row-major: copy 0 is the field's own sample.
-    pub fn copy(&self, i: usize, copy: u32) -> Result<(Outcome, Record), ComputeError> {
+    pub fn copy(&self, i: usize, copy: u32) -> Result<(Outcome, Record), FieldError> {
         let out = decode_only_with::<Latent<f32>, Defaults>(
             &self.quad.chart,
             ensemble::point(&self.quad, i, copy),
             &self.decode_key,
             None,
-        )?;
+        )
+        .map_err(|e| FieldError::Decode(e.0))?;
         let s = record::sample_under(
             self.rule,
             &narrow(&out.ic),
@@ -480,7 +471,7 @@ impl Marcher {
     }
 
     /// Sample `i`: [`Marcher::copy`] 0.
-    pub fn sample(&self, i: usize) -> Result<(Outcome, Record), ComputeError> {
+    pub fn sample(&self, i: usize) -> Result<(Outcome, Record), FieldError> {
         self.copy(i, 0)
     }
 
@@ -495,14 +486,9 @@ impl Marcher {
         &self,
         outcomes: Vec<Outcome>,
         records: Vec<Record>,
-    ) -> Result<Stored, ComputeError> {
+    ) -> Result<Stored, FieldError> {
         let read = self.read();
-        if read.horizon_steps > 0xffff {
-            return Err(ComputeError(format!(
-                "the horizon {} is {} sync boundaries, past the 65535 a stored step count holds",
-                self.horizon, read.horizon_steps
-            )));
-        }
+        error::check_horizon_steps(self.horizon, read.horizon_steps)?;
         Ok(Stored {
             field: Field {
                 size: self.quad.size,
@@ -515,12 +501,12 @@ impl Marcher {
 }
 
 /// The field through the CPU backend: [`Cpu`]'s [`FieldBackend::field`].
-pub fn field(sim: &SimConfig, window: Window, size: [usize; 2]) -> Result<Field, ComputeError> {
+pub fn field(sim: &SimConfig, window: Window, size: [usize; 2]) -> Result<Field, FieldError> {
     Cpu.field(sim, window, size)
 }
 
 /// The field with each sample's stored record through the CPU backend: [`Cpu`]'s [`FieldBackend::stored`].
-pub fn stored(sim: &SimConfig, window: Window, size: [usize; 2]) -> Result<Stored, ComputeError> {
+pub fn stored(sim: &SimConfig, window: Window, size: [usize; 2]) -> Result<Stored, FieldError> {
     Cpu.stored(sim, window, size)
 }
 
@@ -531,6 +517,6 @@ pub fn supersampled(
     window: Window,
     size: [usize; 2],
     e: u32,
-) -> Result<Supersampled, ComputeError> {
-    Cpu.supersampled_on(crate::pool::shared()?, sim, window, size, e)
+) -> Result<Supersampled, FieldError> {
+    Cpu.supersampled_on(shared_pool()?, sim, window, size, e)
 }

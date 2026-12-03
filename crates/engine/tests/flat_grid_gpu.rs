@@ -152,7 +152,7 @@ fn close(a: f32, b: f32, rel: f32) -> bool {
 /// with CPU sample `i + shift`, 0 for the check itself.
 fn check_grid(h: &GpuHarness, shift: usize) -> String {
     let (g, slots) = grid();
-    let u = survey_uniforms(&key(), g.samples() as u32, 0);
+    let u = survey_uniforms(&key(), g.samples() as u32, 0).expect("the survey uniform");
     let (_, gpu, dt) = gpu_frame(h, &g, &slots, 0, false);
     let t = Instant::now();
     let cpu = cpu_frame(&slots, &u);
@@ -248,7 +248,7 @@ const E_0_WORD: usize = std::mem::offset_of!(SimStateBase, E_0) / 4;
 /// `1e-6·max(1, |x|)`. `shift` as in [`check_grid`].
 fn check_t0_words(h: &GpuHarness, shift: usize) -> String {
     let (g, slots) = grid_at_t0();
-    let u = survey_uniforms(&key(), g.samples() as u32, 0);
+    let u = survey_uniforms(&key(), g.samples() as u32, 0).expect("the survey uniform");
     let (_, gpu, _) = gpu_frame(h, &g, &slots, 0, false);
     let cpu = cpu_frame(&slots, &u);
     let n = g.samples();
@@ -361,7 +361,7 @@ fn check_fixtures(h: &GpuHarness, k_stop: u32, nudge: f32) -> String {
         slots.push(ic, None, k.radius, k.loop_values.horizon_steps);
     }
     let (_, gpu, _) = gpu_frame(h, &g, &slots, 0, false);
-    let u = survey_uniforms(&k, g.samples() as u32, 0);
+    let u = survey_uniforms(&k, g.samples() as u32, 0).expect("the survey uniform");
     let mut report = String::new();
     for (i, (name, ic)) in fixtures().iter().enumerate() {
         let gs = load_state(&gpu, i * state_words());

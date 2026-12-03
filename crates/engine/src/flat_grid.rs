@@ -15,7 +15,7 @@
 //!
 //! **The dispatch** ([`plan`], [`Survey::run`]): copy `0..=E`, each the same survey pipeline with `copy_index` in its
 //! own uniform, `quads` workgroups each, then the resolve pass, `⌈quads/64⌉` workgroups, the reduction buffer's only
-//! writer. Before any of it the joint bound `horizon_steps × N_max ≤ 2³² − 1` is asserted ([`survey_uniforms`]).
+//! writer. Before any of it the joint bound `horizon_steps × N_max ≤ 2³² − 1` is checked ([`survey_uniforms`]).
 //!
 //! **Domain** (pitfalls §10): one frame of one chart, its window, horizon and sim key held fixed.
 
@@ -36,6 +36,7 @@ use crate::contract::fast_math::FastMath;
 use crate::contract::sim_config::{SimConfig, Window};
 use crate::decode_dispatch::decode_only_with;
 use crate::dispatch::validate::check_total_substeps;
+use crate::field::FieldError;
 use crate::first_slice::{narrow, MarchKey};
 use crate::quad::QUAD_REDUCTION_SIZE;
 
@@ -212,15 +213,23 @@ impl Slots {
 }
 
 /// The survey's uniform for copy `copy_index` of `samples` per copy, under `key`: the loop values, the collision
-/// threshold and the stop option. Panics where `horizon_steps × N_max` passes `2³² − 1`, which the exact
-/// `total_substeps` u32 cannot hold (integrator_contract Part 5): the dispatch's hard assert, before anything is
-/// dispatched.
-pub fn survey_uniforms(key: &MarchKey, samples: u32, copy_index: u32) -> SurveyUniforms {
+/// threshold and the stop option. An error where `horizon_steps × N_max` passes `2³² − 1`, which the exact
+/// `total_substeps` u32 cannot hold (integrator_contract Part 5): the dispatch's bound, checked before anything is
+/// dispatched. Don't turn it back into an assert: the key comes from a user's horizon.
+pub fn survey_uniforms(
+    key: &MarchKey,
+    samples: u32,
+    copy_index: u32,
+) -> Result<SurveyUniforms, FieldError> {
     let l = &key.loop_values;
-    if let Err(e) = check_total_substeps(l.horizon_steps, l.n_max) {
-        panic!("dispatch refused: {e}");
-    }
-    SurveyUniforms::new(l, key.radius, key.stop_on_escape, samples, copy_index)
+    check_total_substeps(l.horizon_steps, l.n_max)?;
+    Ok(SurveyUniforms::new(
+        l,
+        key.radius,
+        key.stop_on_escape,
+        samples,
+        copy_index,
+    ))
 }
 
 /// One step of a frame's dispatch.
@@ -344,8 +353,8 @@ fn threshold_words(t: &NsubThresholds) -> Vec<u32> {
 
 impl Survey {
     /// The buffers for `grid` under `key` with `copies` copies beside copy 0, from `slots`, which holds every copy's
-    /// records and slots, copy-major ([`Slots::repeated`]); the word buffer allocated, empty, where `words`. Panics as
-    /// [`survey_uniforms`] does.
+    /// records and slots, copy-major ([`Slots::repeated`]); the word buffer allocated, empty, where `words`. Refused as
+    /// [`survey_uniforms`] is.
     pub fn new(
         device: &wgpu::Device,
         grid: &FlatGrid,
@@ -368,15 +377,15 @@ impl Survey {
         let quads = grid.quads.len() as u32;
         let uniforms = (0..=copies)
             .map(|k| {
-                let u = survey_uniforms(key, samples32, k);
-                buffer(
+                let u = survey_uniforms(key, samples32, k)?;
+                Ok(buffer(
                     device,
                     "survey uniform",
                     &uniform_words(&u),
                     wgpu::BufferUsages::UNIFORM,
-                )
+                ))
             })
-            .collect();
+            .collect::<Result<Vec<_>, FieldError>>()?;
         // The resolve pass's uniform, `kernel::stage::survey::ResolveUniforms`: the quads and the copies.
         let resolve = [quads, copies + 1, 0, 0];
         let rw = wgpu::BufferUsages::STORAGE

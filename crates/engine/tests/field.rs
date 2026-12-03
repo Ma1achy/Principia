@@ -9,7 +9,10 @@
 //! the app's first frame shows differently is the redefined plane alone.
 
 use engine::contract::sim_config::Window;
-use engine::field::{boundaries, heggie_params, outcome, Field, Outcome};
+use engine::dispatch::validate::DispatchError;
+use engine::field::{
+    boundaries, heggie_params, outcome, Cpu, Field, FieldBackend, FieldError, Outcome,
+};
 use engine::first_slice::{narrow, uniforms, Quad};
 use kernel::chart::{Chart, Latent};
 use kernel::decode::retired::{converted, decode_retired};
@@ -253,4 +256,157 @@ negative_control!(
     {
         check_old_start_view::<TanhBeta>();
     }
+);
+
+// ── a refused horizon is an error ─────────────────────────────────────────────────────────────────────────────
+
+/// The start chart's sim key at horizon `t`, one sample across and up.
+fn sim_at(t: f64) -> engine::contract::sim_config::SimConfig {
+    let quad = Quad {
+        chart: old_start_view(),
+        window: Window::SQUARE,
+        size: [1, 1],
+    };
+    let mut sim = quad.sim_key();
+    sim.horizon.t = t;
+    sim
+}
+
+/// Panics unless `run` returns, for each horizon, what the criterion says and never panics: 200 (the cap) gives a field
+/// of its one sample; 200.5, 300 and 1e9 give `HorizonAboveCap`, shown as "horizon T · cap 200"; infinity gives
+/// `HorizonNotFinite`; 0.1, below the escape window, gives `HorizonBelowWindow`.
+fn check_refused_horizons(
+    run: fn(&engine::contract::sim_config::SimConfig) -> Result<usize, FieldError>,
+) {
+    let ran = |t: f64| {
+        std::panic::catch_unwind(|| run(&sim_at(t)))
+            .unwrap_or_else(|_| panic!("the horizon {t} panicked instead of returning an error"))
+    };
+    assert_eq!(
+        ran(200.0),
+        Ok(1),
+        "the cap itself is a horizon the engine runs"
+    );
+    for t in [200.5, 300.0, 1e9] {
+        let err = ran(t).expect_err(&format!("the horizon {t} was not refused"));
+        assert_eq!(
+            err,
+            FieldError::Dispatch(DispatchError::HorizonAboveCap { t_horizon: t }),
+            "the horizon {t} was refused as something else"
+        );
+        assert_eq!(err.to_string(), format!("horizon {t} · cap 200"));
+    }
+    assert!(matches!(
+        ran(f64::INFINITY),
+        Err(FieldError::Dispatch(DispatchError::HorizonNotFinite { .. }))
+    ));
+    assert!(matches!(
+        ran(0.1),
+        Err(FieldError::Dispatch(
+            DispatchError::HorizonBelowWindow { .. }
+        ))
+    ));
+}
+
+#[test]
+fn a_horizon_over_the_cap_is_an_error_not_a_panic() {
+    check_refused_horizons(|sim| {
+        Cpu.field(sim, sim.chart.window, [1, 1])
+            .map(|f| f.outcomes.len())
+    });
+    check_refused_horizons(|sim| {
+        Cpu.stored(sim, sim.chart.window, [1, 1])
+            .map(|s| s.records.len())
+    });
+}
+
+negative_control!(
+    a_horizon_over_the_cap_is_an_error_not_a_panic,
+    "a backend that runs whatever horizon it is given refuses nothing",
+    expected = "was not refused",
+    check_refused_horizons(|sim| {
+        let mut sim = sim.clone();
+        sim.horizon.t = sim.horizon.t.min(200.0);
+        Cpu.field(&sim, sim.chart.window, [1, 1])
+            .map(|f| f.outcomes.len())
+    })
+);
+
+/// Panics unless the stored step count's limit, 65535 sync boundaries, holds exactly: 65535 is held; 65536 is
+/// `HorizonTooLong` with the horizon, the count and the limit it was asked at, shown as labels and values.
+fn check_step_limit(check: fn(f64, u32) -> Result<(), FieldError>) {
+    assert_eq!(check(8000.0, 65_535), Ok(()), "65535 steps is on the limit");
+    let err = check(8000.1, 65_536).expect_err("65536 steps was not refused");
+    assert_eq!(
+        err,
+        FieldError::HorizonTooLong {
+            t_horizon: 8000.1,
+            steps: 65_536,
+            limit: 65_535
+        }
+    );
+    assert_eq!(
+        err.to_string(),
+        "horizon 8000.1 · 65536 steps · limit 65535"
+    );
+}
+
+#[test]
+fn the_stored_step_count_limit_is_one_check() {
+    check_step_limit(engine::field::error::check_horizon_steps);
+}
+
+negative_control!(
+    the_stored_step_count_limit_is_one_check,
+    "a check with the limit one too high refuses nothing at 65536",
+    expected = "65536 steps was not refused",
+    check_step_limit(|t, steps| engine::field::error::check_horizon_steps(
+        t,
+        steps.saturating_sub(1)
+    ))
+);
+
+/// Panics unless `is_no_records` is true of a backend that keeps no records and false of a refused horizon and a
+/// failed pool: no run's failure is read as the backend keeping no records.
+fn check_no_records(is_no_records: fn(&FieldError) -> bool) {
+    struct Bare;
+    impl FieldBackend for Bare {
+        fn field(
+            &self,
+            _: &engine::contract::sim_config::SimConfig,
+            _: Window,
+            _: [usize; 2],
+        ) -> Result<Field, FieldError> {
+            Err(FieldError::Pool("x".into()))
+        }
+    }
+    let sim = sim_at(50.0);
+    let bare = Bare
+        .stored(&sim, sim.chart.window, [1, 1])
+        .expect_err("a bare backend kept records");
+    assert!(
+        is_no_records(&bare),
+        "a backend with no records reads as {bare}"
+    );
+    let refused = Cpu
+        .stored(&sim_at(300.0), Window::SQUARE, [1, 1])
+        .expect_err("300 was not refused");
+    for failure in [refused, FieldError::Pool("x".into())] {
+        assert!(
+            !is_no_records(&failure),
+            "{failure} looks like a backend with no records"
+        );
+    }
+}
+
+#[test]
+fn a_backend_with_no_records_says_so() {
+    check_no_records(FieldError::is_no_records);
+}
+
+negative_control!(
+    a_backend_with_no_records_says_so,
+    "a classifier that reads every error as no records answers a refused horizon by drawing the outcomes alone",
+    expected = "looks like a backend with no records",
+    check_no_records(|_| true)
 );
