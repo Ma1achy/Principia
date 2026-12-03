@@ -64,8 +64,8 @@ impl Combiner {
     /// The combiner's built-in occupant id, its WGSL file's name in `shaders/wgsl/frag/combiner/`.
     pub const fn id(self) -> &'static str {
         match self {
-            Combiner::ReplaceL(_) => "replace_l",
-            Combiner::Multiply => "multiply",
+            Combiner::ReplaceL(_) => crate::registry::REPLACE_L,
+            Combiner::Multiply => crate::registry::MULTIPLY,
         }
     }
 

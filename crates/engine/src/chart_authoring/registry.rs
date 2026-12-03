@@ -16,7 +16,8 @@
 //! ratio, a pair's binding energy, the inner eccentricity), the size-only rows (`I`, `R`, `ℓ`) and one functional
 //! (the minimum separation over a run) are registered so that picking them refuses by name. The rows of § 3.1 live in
 //! the submodules `primitives` (momentum block), `config` (the triangle's shape) and `elements` (orbital elements and
-//! overlays), each with its case in `prim_round_trip`; § 3.2's rows are not registered yet.
+//! overlays), each with its case in `prim_round_trip`. `full_order` holds the state functions of § 3.2 (`α₂`, `β₁`, `Z`, `σ` and three
+//! overlays), and Routh's `γ`, a mass row, sits with the other mass rows below.
 //!
 //! **Slopes.** Every row declares a slope tier ([`Slope`]): exact, its forward written once more over
 //! `kernel::dual::Dual` (the `d…` functions), so its slope along any of the state's 15 components is the dual's; or none,
@@ -49,6 +50,7 @@ use kernel::Real;
 
 mod config;
 pub mod elements;
+mod full_order;
 mod primitives;
 
 use super::axis::{AxisKind, Block};
@@ -199,6 +201,9 @@ pub struct Row {
     pub warp_written: bool,
     /// The constraint that fixes it: an axis of it beside that hold is `AxisAndHold`.
     pub fixed_by: Option<Hold>,
+    /// A second hold that fixes it, for a row whose inverse sets the whole momentum block (fixed `k`: `E` and `L_z`
+    /// both follow from it).
+    pub also_fixed_by: Option<Hold>,
     /// Its forward; `None` for a functional, and for a row closed only on its chart's pair, whose forward is that
     /// chart's encode (`kernel::encode::by_kind`).
     pub forward: Option<Forward>,
@@ -449,6 +454,12 @@ fn m2_over_m0(ic: &Ic<f64>) -> f64 {
     ic.m[2] / ic.m[0]
 }
 
+/// Routh's `γ = Σ mᵢmⱼ/M²`, over the three pairs.
+fn routh_gamma(ic: &Ic<f64>) -> f64 {
+    let [a, b, c] = ic.m;
+    (a * b + a * c + b * c) / ((a + b + c) * (a + b + c))
+}
+
 /// `r_ij`.
 fn separation(ic: &Ic<f64>, i: usize, j: usize) -> f64 {
     norm([ic.r[i][0] - ic.r[j][0], ic.r[i][1] - ic.r[j][1]])
@@ -689,6 +700,29 @@ fn set_m2_over_m0(ic: &Ic<f64>, x: f64) -> Option<Ic<f64>> {
     set_masses(ic, [m0, ic.m[1], rest - m0])
 }
 
+/// `γ = x`, `m₁/m₀` and the total mass held. With `s = (m₀ + m₁)/M` and `c = q/(1 + q)²`, `γ = s − (1 − c)s²`: two
+/// roots below the fold at `γ = 1/(4(1 − c))`, and for `γ < c` only the lower is a mass. The root nearer the state's
+/// own `m₂` is taken, the lower on a tie, so the branch is a function of the held state alone.
+fn set_routh_gamma(ic: &Ic<f64>, x: f64) -> Option<Ic<f64>> {
+    let m: f64 = ic.m.iter().sum();
+    let q = ic.m[1] / ic.m[0];
+    let c = q / ((1.0 + q) * (1.0 + q));
+    let disc = 1.0 - 4.0 * (1.0 - c) * x;
+    (x > 0.0 && disc >= 0.0).then_some(())?;
+    let root = libm::sqrt(disc);
+    let now = (ic.m[0] + ic.m[1]) / m;
+    let candidates = [
+        (1.0 - root) / (2.0 * (1.0 - c)),
+        (1.0 + root) / (2.0 * (1.0 - c)),
+    ];
+    let s = candidates
+        .into_iter()
+        .filter(|s| *s > 0.0 && *s < 1.0)
+        .min_by(|a, b| (a - now).abs().total_cmp(&(b - now).abs()))?;
+    let m0 = m * s / (1.0 + q);
+    set_masses(ic, [m0, q * m0, m * (1.0 - s)])
+}
+
 /// The momenta scaled to the kinetic energy `k`, their direction held (inverse_encode_contract Part 5, kind 3).
 fn scale_to(ic: &Ic<f64>, k: f64) -> Option<Ic<f64>> {
     let now = kinetic(ic);
@@ -855,6 +889,11 @@ fn dm2_over_m0(ic: &Ic<Dual>) -> Dual {
     ic.m[2] / ic.m[0]
 }
 
+fn drouth_gamma(ic: &Ic<Dual>) -> Dual {
+    let [a, b, c] = ic.m;
+    (a * b + a * c + b * c) / ((a + b + c) * (a + b + c))
+}
+
 fn dseparation(ic: &Ic<Dual>, i: usize, j: usize) -> Dual {
     dnorm([ic.r[i][0] - ic.r[j][0], ic.r[i][1] - ic.r[j][1]])
 }
@@ -979,6 +1018,7 @@ const fn base(name: &'static str, writes: BlockTouch) -> Row {
         holds: "",
         warp_written: true,
         fixed_by: None,
+        also_fixed_by: None,
         forward: None,
         invert: None,
         definition: None,
@@ -1080,7 +1120,7 @@ const fn no_slope(row: Row) -> Row {
 }
 
 /// The registry's rows (the module's note).
-pub static ROWS: [Row; 41] = [
+pub static ROWS: [Row; 42] = [
     exact(
         latent("z_α", Block::Config, z_alpha, set_z_alpha),
         dz_0,
@@ -1176,6 +1216,16 @@ pub static ROWS: [Row; 41] = [
             ..derived("m₂/m₀", MASS, m2_over_m0, set_m2_over_m0)
         },
         dm2_over_m0,
+        &[],
+    ),
+    exact(
+        Row {
+            class: Class::Conserved(Exactness::Exact),
+            holds:
+                "the mass ratio m₁/m₀, the total mass, and the configuration and momentum controls",
+            ..derived("Routh γ", MASS, routh_gamma, set_routh_gamma)
+        },
+        drouth_gamma,
         &[],
     ),
     exact(
@@ -1395,6 +1445,7 @@ pub fn primitive_rows() -> impl Iterator<Item = Row> {
         .iter()
         .chain(config::ROWS)
         .chain(elements::ROWS)
+        .chain(full_order::ROWS)
         .copied()
 }
 

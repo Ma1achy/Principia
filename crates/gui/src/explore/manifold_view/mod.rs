@@ -26,6 +26,7 @@ pub mod lock;
 pub mod navigate;
 pub mod reset;
 pub mod saved;
+pub mod saved_tilt;
 pub mod tilt;
 
 use eframe::egui::{
@@ -200,8 +201,8 @@ pub const TILT_Y_ENTRIES: [ScopeId; LATENT_DIM] = [
 /// The rows each section takes, header included: Chart 6 (with the Links row); Navigate 7 (centre, zoom, depth, precision, the lock badge
 /// and its anchor); Slice centre 9; Tilt 7 (`τ₁` and its target, `τ₂` and its target, `γ`, the tilt map).
 pub const SECTION_ROWS: [usize; 4] = [6, 7, 9, 7];
-/// The height the Manifold view's title and subtitle take above its sections, in points.
-pub const TITLE_H: f32 = 40.0;
+/// The height the Manifold view's title takes above its sections, in points.
+pub const TITLE_H: f32 = 28.0;
 /// The gap between the sections, in points.
 pub const SECTION_GAP: f32 = 6.0;
 /// The panel's margin, in points.
@@ -314,13 +315,12 @@ pub fn join(tree: &mut ScopeTree) {
 
 /// Keeps the target dropdowns' entries those [`target_choices`] offers on `view`'s plane, in order, each named by its
 /// axis (R-457 E5): re-registered only when the plane's axes change, so a menu the focus is in keeps its entries.
-pub fn join_targets(tree: &mut ScopeTree, view: &View) {
-    let choices = target_choices(view.a, view.b);
+pub fn join_targets(tree: &mut ScopeTree, choices: &[usize]) {
     for (menu, entries) in [(TILT_X, TILT_X_ENTRIES), (TILT_Y, TILT_Y_ENTRIES)] {
         let want: Vec<ScopeId> = choices.iter().map(|&i| entries[i]).collect();
         if tree.children(Some(menu)) != want {
             tree.remove_children(menu);
-            for &i in &choices {
+            for &i in choices {
                 tree.register(Some(menu), Scope::control(entries[i], AXES[i]));
             }
         }
@@ -1352,6 +1352,9 @@ pub struct Out {
     /// [`Out::send_command`] record it. An edit or a command pushed onto its list directly is not in it, and is sent
     /// after those that are, the edits first.
     pub order: Vec<Sent>,
+    /// The active saved chart where it was saved at a tilt, whose frame holds its own angles: the edits that keep the
+    /// plane its tilted pair are not read back ([`agreeing_in`]).
+    pub tilting: Option<saved::SavedChart>,
 }
 
 impl Out {
@@ -1405,7 +1408,7 @@ impl Out {
                     .collect(),
                 Sent::Command => edits.to_vec(),
             };
-            let command = agreeing(command, &state);
+            let command = agreeing_in(command, &state, self.tilting.as_ref());
             for edit in &command {
                 written(&mut state, edit);
             }
@@ -1440,11 +1443,21 @@ impl Out {
 /// then, the reading the panel shows, because the basis is the decoder's and is kept as written; a tilt from there
 /// replaces the basis by the one its angles give, as a tilt from such a basis did before the map.
 pub fn agreeing(command: Vec<SetField>, sim: &SimConfig) -> Vec<SetField> {
+    agreeing_in(command, sim, None)
+}
+
+/// [`agreeing`] on a chart saved at a tilt, `chart`: its frame holds the chart's own angles, which no basis on the named
+/// axes reads back, so an edit that leaves the plane a zoom of the chart's pair at that frame is kept as it is.
+pub fn agreeing_in(
+    command: Vec<SetField>,
+    sim: &SimConfig,
+    chart: Option<&saved::SavedChart>,
+) -> Vec<SetField> {
     let mut state = sim.clone();
     command
         .into_iter()
         .map(|edit| {
-            let edit = agreed(edit, &state);
+            let edit = agreed(edit, &state, chart);
             written(&mut state, &edit);
             edit
         })
@@ -1452,7 +1465,7 @@ pub fn agreeing(command: Vec<SetField>, sim: &SimConfig) -> Vec<SetField> {
 }
 
 /// [`agreeing`]'s step on one edit against `state`.
-fn agreed(edit: SetField, state: &SimConfig) -> SetField {
+fn agreed(edit: SetField, state: &SimConfig, chart: Option<&saved::SavedChart>) -> SetField {
     let (frame, basis, carried) = match &edit.edit {
         Edit::Sim(SimField::Basis { q1, q2 }) => (state.slice.frame, (*q1, *q2), true),
         Edit::Sim(SimField::SliceFrame {
@@ -1467,6 +1480,9 @@ fn agreed(edit: SetField, state: &SimConfig) -> SetField {
     let mut next = state.clone();
     next.slice.frame = frame;
     (next.plane.q1, next.plane.q2) = basis;
+    if chart.is_some_and(|c| c.holds(&next)) {
+        return edit;
+    }
     let read = tilt::Angles::read(&next);
     if read.tau1.to_bits() == frame.tau1.to_bits() && read.tau2.to_bits() == frame.tau2.to_bits() {
         return edit;
@@ -1522,10 +1538,11 @@ pub fn activate(id: &str, snapshot: &Snapshot, scratch: &mut Scratch, out: &mut 
         if let Some(to) = entries.iter().position(|e| *e == id) {
             // A target dropdown is Tilt's: picking from it switches the compass to Tilt (R-458 F4).
             scratch.compass.mode = Touch::Tilt;
-            if scratch.charts.refuse(sim) {
-                return;
-            }
-            if let Some(edit) = target_edit(&view, which, to) {
+            let edit = match scratch.charts.tilting(sim) {
+                Some(chart) => saved_tilt::pick(chart, sim, which, to),
+                None => target_edit(&view, which, to),
+            };
+            if let Some(edit) = edit {
                 out.edit(edit, Some(Touch::Tilt), scratch);
             }
             return;
@@ -1533,15 +1550,16 @@ pub fn activate(id: &str, snapshot: &Snapshot, scratch: &mut Scratch, out: &mut 
     }
     match id {
         TILT_MAP_SHEET | TILT_MAP_LEAN => {
-            if scratch.charts.refuse(sim) {
-                return;
-            }
             let map = if id == TILT_MAP_SHEET {
                 TiltMap::Sheet
             } else {
                 TiltMap::Lean
             };
-            if let Some(edit) = tilt::map_edit(sim, map) {
+            let edit = match scratch.charts.tilting(sim) {
+                Some(chart) => saved_tilt::map(chart, sim, map),
+                None => tilt::map_edit(sim, map),
+            };
+            if let Some(edit) = edit {
                 out.edit(edit, Some(Touch::Tilt), scratch);
             }
         }
@@ -1613,13 +1631,22 @@ pub fn adjust(adjust: &Adjust, snapshot: &Snapshot, scratch: &mut Scratch, out: 
         ),
         ZOOM => out.edit(navigate::zoom_by(plane, octaves), None, scratch),
         TAU1 | TAU2 | GAMMA => {
-            if scratch.charts.refuse(sim) {
-                return;
+            let edit = match scratch.charts.tilting(sim) {
+                Some(_) if id == GAMMA => None,
+                Some(chart) => {
+                    let mut to = saved::own_angles(&scratch.charts, sim);
+                    to.turn(id, degrees, sim.slice.frame.tilt_map);
+                    saved_tilt::turn(chart, sim, to.tau1, to.tau2)
+                }
+                None => {
+                    let mut to = tilt::Angles::read(sim);
+                    to.turn(id, degrees, view.map);
+                    Some(dispatch::one(plane, Class::Tilt { from: view, to }))
+                }
+            };
+            if let Some(edit) = edit {
+                out.edit(edit, Some(Touch::Tilt), scratch);
             }
-            let mut to = tilt::Angles::read(sim);
-            to.turn(id, degrees, view.map);
-            let edit = dispatch::one(plane, Class::Tilt { from: view, to });
-            out.edit(edit, Some(Touch::Tilt), scratch);
         }
         crate::explore::FIGURE => navigate::pan_by_keys(adjust, plane, view_fraction, scratch, out),
         crate::explore::COMPASS_VIEW => compass::adjust(adjust, sim, scratch, out),
@@ -1655,10 +1682,8 @@ impl Panel<'_> {
     }
 }
 
-/// The panel's title, subtitle and section headers' text.
+/// The panel's title and section headers' text.
 pub const TITLE: &str = "Manifold view";
-/// Under the title, as 01_main.png reads.
-pub const SUBTITLE: &str = "chart · navigate · slice · tilt · rotation";
 /// The sections' titles, in order.
 pub const SECTION_TITLES: [&str; 4] = ["Chart", "Navigate", "Slice centre", "Tilt"];
 
@@ -1676,7 +1701,6 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
     let mut title = ui.new_child(UiBuilder::new().max_rect(body));
     title.spacing_mut().item_spacing.y = 2.0;
     title.label(RichText::new(TITLE).heading());
-    title.label(RichText::new(SUBTITLE).weak());
     panel.keyboard.place(crate::explore::MANIFOLD_VIEW, rect);
     let h = row_height(rect);
     let [chart_rect, navigate_rect, centre_rect, slice_rect] = sections(rect);
@@ -1729,7 +1753,7 @@ pub fn header_with_reset(
             Button::new(reset::RESET).small(),
         )
         .on_hover_text(section.tooltip())
-        .on_disabled_hover_text(reset::section_dimmed_because(at, section));
+        .on_disabled_hover_text(reset::dimmed_because(at));
     if button.clicked() {
         panel.out.fresh.push(reset::command(at, section));
     }

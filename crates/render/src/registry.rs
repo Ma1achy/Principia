@@ -99,8 +99,32 @@ fn one_name_each(entries: &[Entry]) -> Result<(), RegistryError> {
     Ok(())
 }
 
+thread_local! {
+    static REPLACED: std::cell::Cell<Option<&'static [Entry]>> = const { std::cell::Cell::new(None) };
+}
+
+/// `f` run with `entries` as the whole registry, on this thread: nothing the build ships is looked up, listed or
+/// reserved, so a source a stain names is found only among `entries`. This is the app started with its shipped
+/// sources removed and the same files given as a user's folder.
+// The table is leaked so `named` can keep returning `&'static Entry`; a run holds a handful of tables, all of a test.
+pub fn replaced_in<T>(entries: Vec<Entry>, f: impl FnOnce() -> T) -> T {
+    let table: &'static [Entry] = Box::leak(entries.into_boxed_slice());
+    let before = REPLACED.with(|r| r.replace(Some(table)));
+    let out = f();
+    REPLACED.with(|r| r.set(before));
+    out
+}
+
+/// Whether [`replaced_in`] is in force on this thread: a value read once from the registry must not be kept across it.
+pub fn is_replaced() -> bool {
+    REPLACED.with(|r| r.get().is_some())
+}
+
 /// The render crate's own registry, built once ([`registry`]): what a node names by id is looked up here.
 fn shipped() -> Result<&'static [Entry], RegistryError> {
+    if let Some(table) = REPLACED.with(std::cell::Cell::get) {
+        return Ok(table);
+    }
     static SHIPPED_ENTRIES: OnceLock<Result<Vec<Entry>, RegistryError>> = OnceLock::new();
     // Building it must not look a source up by name: `Entry::new` reads each file's declarations as text.
     match SHIPPED_ENTRIES.get_or_init(registry) {
@@ -177,6 +201,9 @@ pub mod probe {
 /// no file, so it is the same wherever the binary runs; each entry's `path` names the file in the crate it was built
 /// from.
 pub fn registry() -> Result<Vec<Entry>, RegistryError> {
+    if let Some(table) = REPLACED.with(std::cell::Cell::get) {
+        return Ok(table.to_vec());
+    }
     embedded(Path::new(env!("CARGO_MANIFEST_DIR")), SHIPPED)
 }
 
@@ -222,6 +249,18 @@ pub const ZERO_SOURCE: &str = include_str!("../shaders/wgsl/frag/source/zero.wgs
 /// The zero field's name in the source slot.
 pub const ZERO: &str = "zero";
 
+/// The names the code outside the registry calls a shipped source by, where it must: the identity combiner, the two
+/// that blend, the field ramp, and the overlay of a chart's edges. Each is a file under `shaders/wgsl/frag`.
+pub const PASS_THROUGH: &str = "pass_through";
+/// See [`PASS_THROUGH`].
+pub const MULTIPLY: &str = "multiply";
+/// See [`PASS_THROUGH`].
+pub const REPLACE_L: &str = "replace_l";
+/// See [`PASS_THROUGH`].
+pub const FIELD_RAMP: &str = "field_ramp";
+/// See [`PASS_THROUGH`].
+pub const EDGE_LINE: &str = "edge_line";
+
 /// The debug catalogue's generated views, by field: the registry's entries under [`GENERATED_DIR`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Catalogue {
@@ -257,7 +296,7 @@ pub fn view_nodes(colour: &str) -> Vec<Node> {
 /// The shipped debug view `name` ([`Entry::name`]) as a stain's nodes, each named by id: [`view_nodes`] of its
 /// file, the same code.
 pub fn named_view_nodes(name: &str) -> Vec<Node> {
-    view_of(Occupant::BuiltIn(name.to_owned()))
+    view_of(Occupant::Named(name.to_owned()))
 }
 
 /// The zero source into `colour`, the pass-through combiner, `OUT`.
@@ -268,11 +307,11 @@ fn view_of(colour: Occupant) -> Vec<Node> {
         inputs: inputs.to_vec(),
     };
     vec![
-        node(Kind::Source, Occupant::BuiltIn(ZERO.to_owned()), &[]),
+        node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[]),
         node(Kind::Colour, colour, &[Some(0)]),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("pass_through".to_owned()),
+            Occupant::Named(PASS_THROUGH.to_owned()),
             &[Some(1), None],
         ),
         node(Kind::Out, Occupant::None, &[Some(2)]),

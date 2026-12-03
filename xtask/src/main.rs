@@ -82,10 +82,14 @@ Commands:
                                   compare the kernel's body plane with the Python reference's recorded fixture,
                                   fixtures/golden/bodyplane/ (TASK-M3-36); --propose prints the calibration, --record
                                   re-records the fixture with python3 and numpy
+  golden embed-roundtrip          embed a payload in a share PNG, read it back and compare it bitwise at every supported
+                                  resolution, fixtures/golden/embed-roundtrip/
   golden repro <suite>/<case> --vary <field>=<a>,<b>
                                   render two arms differing in exactly one field (a pair differing in more is
                                   refused), and report the RGB values along the case's lines and one column per
                                   symptom per arm (philosophy §4.3a; pitfalls §8)
+  lint builtin                    fail on a shipped node's id, or a match on `Builtin`, outside the registry and the
+                                  saved-form reader (node SDK §4)
   lint constants                  fail on a numeric const or static in crates/{kernel,ledger,engine} not read
                                   from the constants register, naming file and line (dd_generation_root §3.8)
   lint vocab                      fail on a retired term (canonical_spec §8) or an identifier outside the locked
@@ -188,6 +192,7 @@ fn main() -> ExitCode {
             xtask::gate::run(&workspace_manifest(), xtask::gate::Which::One(name, flags))
         }
         ["golden", rest @ ..] => xtask::golden::cli(&workspace_root(), rest),
+        ["lint", "builtin"] => xtask::lint_builtin::run(&workspace_manifest()),
         ["lint", "constants"] => xtask::lint_constants::run(&workspace_manifest()),
         ["lint", "vocab"] => xtask::lint_vocab::run(&workspace_manifest()),
         ["lint", "wgsl"] => xtask::lint_wgsl::run(&workspace_manifest()),

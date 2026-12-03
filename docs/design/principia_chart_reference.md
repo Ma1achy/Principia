@@ -1875,6 +1875,9 @@ round trip reads it back (`prim_round_trip`).
 | `φ₁ − φ₀`, `φ₂ − φ₀` | the other gap; defined where every gap is under `π` |
 | signed area, elongation, distance to `L⁺` | the azimuth (and the sign of `n_w` for elongation) |
 | `a_in`, `e_in`, `a_out`, `e_out` | the other element, the Jacobi position, the radial and rotation senses, the other momentum |
+| `Z`, `σ` (foci at bodies 0, 1; body 2 the point) | the other focal coordinate, the side of the bisector, the orientation, masses and momentum controls; none where `σ ≤ 1` or `Zσ ≥ 1` |
+| `α₂`, `β₁` | the other coefficient, the positions and masses; the whole momentum block is rebuilt, so `L_com = 0` and `Σp = 0` (the boost last) |
+| Routh `γ` | `m₁/m₀`, the total mass, the configuration and momentum controls; the root nearer the state's own `m₂`, none above the fold `1/(4(1 − c))`, `c = q/(1 + q)²` |
 
 `ω` and `f` are no rows: `ρ` is on `+x`, so `ω = −f`, and an absolute `ω` is the rotation gauge. Overlays with no
 inverse: the nearest equilateral shape, the periapsis ratio, the distance from Mardling–Aarseth (the ratio over the
@@ -1882,8 +1885,8 @@ bound; above 1 is stable), and Hill's distance at the labelled pair `c/max(f₀,
 
 Forward-only overlays, with no inverse: the distance to the nearest of a set of shapes, the periapsis ratio (outside
 its domain at `a_in ≤ 0` or `e_out ≥ 1`), the distance from Mardling–Aarseth (outside its domain unless `a_in > 0`,
-`a_out > 0` and `e_out < 1`; R-668 parks hierarchical triples), the binding ratio, the tidal ratio and the homology
-radius outside D. Aliases: `K_rot` of `L_z`, `K_dil` of `h`, `Ψ` at `t = 0` of `∠p_λ`, the hierarchy ratio `ρ₂` of
+`a_out > 0` and `e_out < 1`; R-668 parks hierarchical triples), the binding ratio `b = q/(1 + q)`, `q = K/|U|` of the pair 0, 1 (row `binding ratio b`), the tidal ratio (row `tidal ratio`) and
+the homology radius outside D (row `homology radius R_H`). Aliases: `K_rot` of `L_z`, `K_dil` of `h`, `Ψ` at `t = 0` of `∠p_λ`, the hierarchy ratio `ρ₂` of
 `‖λ‖/‖ρ‖`, the homology radius in D of `r₁₂/r₀₁`, the McGehee-type coordinates of the shape arc and `h`. Definition
 requirements (R-72), no axis until written: the isosceles families with matched velocities, the elliptic Lagrange
 `(e, γ)` preset's start, Donnison's pairs, BHH's `(a, c; L)` and Mikkola–Hietarinta's `(R, θ)`.

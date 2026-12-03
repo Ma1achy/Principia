@@ -188,11 +188,17 @@ on the stain, so it must not be something a stain can replace. Physics is Rust, 
   it, and no golden may move. M7-86 replaces many files by one, so its pictures are compared pixel by pixel with the
   old ones, on the zero view and on fixtures holding every invalid, unset and infinite value. A difference is explained
   or it blocks.
-- **The final proof (M7-88).** Start the app with its shipped sources removed, and the same files given as the user's
-  node folder. The library, inspectors, legends, pictures and presets are the same. If anything needs a source to be
-  shipped, this fails.
-- **The lock (M7-88).** A lint refuses a shipped id or a match on "built-in" outside the registry and the saved-form
-  reader, so a private path cannot come back.
+- **The final proof (M7-88).** Done: the registry is replaced by what a user's folder gives (`registry::replaced_in`),
+  each shipped file written there with one added `// @id` line. The library, each row's description and legend key,
+  the code every library graph and preset assembles to (blank lines aside, which the assembler leaves where it blanks a
+  declaration), the presets and the outcome palette are equal field by field
+  (`crates/engine/tests/builtins_as_yours.rs`; the window's tables in `crates/gui/src/tests/builtins_as_yours.rs`). It
+  found one thing that needed a shipped source: ids with capitals (`debug/generated/E_0`) were refused as a user's, so
+  ids may now have them, and two that differ only in capitals are one file.
+- **The lock (M7-88).** Done: `cargo xtask lint builtin` refuses a shipped id as a string literal, or `Builtin` or
+  `BuiltIn`, in the render, engine and gui crates' non-test code outside the registry and the saved-form reader. The
+  occupant that names a source of the registry is `Named`, and the ids the code must spell are constants of the
+  registry (`registry::PASS_THROUGH`, `FIELD_RAMP`, …).
 
 Old saved stains keep opening. The reader takes the three old forms (`builtin`, `field`, `custom`) and writes the new.
 

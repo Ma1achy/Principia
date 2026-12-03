@@ -222,7 +222,7 @@ fn check_fork(unguarded: bool) {
     select(&mut app, &mut h, COMBINER);
     click(&mut h, &mut app, "Multiply");
     let _ = h.frame(&mut app, Vec::new());
-    let multiply = Occupant::Builtin("multiply".into());
+    let multiply = Occupant::Named("multiply".into());
     assert_eq!(
         graph(&app).node(COMBINER).map(|n| &n.occupant),
         Some(&multiply)

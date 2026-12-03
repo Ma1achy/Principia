@@ -2,20 +2,27 @@
 //! the catalogue's groups, each collapsible, its rows filtered by the filter, the stain loaded highlighted, and New,
 //! Rename, Import and Export; under the list, a line on your shaders' folder ([`yours`]). Its rows are the engine
 //! side's content; selecting one highlights it. Loading a whole graph from a row (§11) is the content's, where it has
-//! one for the row; the four buttons are drawn disabled, with nothing behind them yet. A locked row carries the lock
-//! badge, and over the list stand the preset loaded, locked or not, and what it measures.
+//! one for the row. Before the catalogue's groups, which are many, comes "Your stains" ([`your_stains`]), its rows loading their graphs
+//! the same way; New keeps the canvas's graph as one, and Rename, Import and Export type one line under the list. A
+//! locked row carries the lock badge, and over the list stand the preset loaded, locked or not, and what it measures.
 
 use std::collections::BTreeSet;
 use std::f32::consts::FRAC_1_SQRT_2;
+use std::path::Path;
 
 use eframe::egui::{
     self, pos2, vec2, Align, Button, Color32, Label, Layout as EguiLayout, Painter, Rect, Response,
     RichText, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, WidgetType,
 };
+use engine::contract::render_state::StainGraph;
 use engine::contract::stain::preset::Loaded;
 
-use super::yours;
-use super::{Content, Row, BUTTONS, COLLAPSE, FILTER, GROUP_IDS, ROW_IDS};
+use super::your_stains::{Form, Kind, Stains};
+use super::{
+    yours, Content, Out, Row, Scratch, BUTTONS, COLLAPSE, FILTER, FORM, FORM_CANCEL, FORM_OK,
+    GROUP_IDS, ROW_IDS, YOURS_HEADING, YOURS_IDS,
+};
+use crate::keyboard::scopes::Scope;
 use crate::keyboard::scopes::ScopeId;
 use crate::windows::Keys;
 
@@ -39,6 +46,10 @@ pub struct State {
     pub closed: BTreeSet<usize>,
     /// The row selected, by its place in the whole library; the stain loaded until one is.
     pub selected: Option<usize>,
+    /// The stain of yours selected, by its place; the stain loaded until another is.
+    pub yours_selected: Option<usize>,
+    /// Whether "Your stains" is closed.
+    pub yours_closed: bool,
 }
 
 /// One line of the drawer's list: a group's heading, by its place, or a row, by its place in the whole library.
@@ -75,6 +86,133 @@ pub fn visible(c: &Content, state: &State) -> Vec<Item> {
         }
     }
     items
+}
+
+/// The your-stains rows the filter passes, by their place.
+pub fn yours_visible(s: &Scratch) -> Vec<usize> {
+    s.stains
+        .list()
+        .iter()
+        .enumerate()
+        .take(YOURS_IDS.len())
+        .filter(|(_, stain)| passes(&stain.name, &s.library.filter))
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// The stain of yours selected, if it is still there.
+pub fn selected_stain(s: &Scratch) -> Option<usize> {
+    s.library
+        .yours_selected
+        .filter(|k| *k < s.stains.list().len())
+}
+
+/// The keyboard's scopes for "Your stains": its heading and rows, and the line being typed.
+pub fn yours_scopes(s: &Scratch) -> Vec<Scope> {
+    let rows = yours_visible(s);
+    let mut out = Vec::new();
+    if !rows.is_empty() {
+        out.push(Scope::control(YOURS_HEADING, "Your stains"));
+        if !s.library.yours_closed {
+            out.extend(
+                rows.into_iter()
+                    .map(|k| Scope::control(YOURS_IDS[k], super::intern(&s.stains.list()[k].name))),
+            );
+        }
+    }
+    // The line is drawn whether or not a row is: Import is used on an empty list.
+    if let Some(form) = &s.stains.form {
+        let label = match form.kind {
+            Kind::Rename => "name",
+            Kind::Import | Kind::Export => "file",
+        };
+        out.push(Scope::text(FORM, label));
+        out.push(Scope::control(FORM_OK, "OK"));
+        out.push(Scope::control(FORM_CANCEL, "Cancel"));
+    }
+    out
+}
+
+/// Control `id` of the drawer's "Your stains", clicked or Enter on it; whether it is one.
+pub fn activate(id: &str, s: &mut Scratch, g: &StainGraph, out: &mut Out) -> bool {
+    if let Some(k) = YOURS_IDS.iter().position(|y| *y == id) {
+        let Some(stain) = s.stains.list().get(k) else {
+            return true;
+        };
+        // A load, as a library row's: it replaces the graph and is the preset loaded, so it never forks.
+        let load = Loaded {
+            from: "",
+            name: stain.name.clone(),
+            locked: false,
+            graph: stain.graph.clone(),
+        };
+        s.library.yours_selected = Some(k);
+        s.library.selected = None;
+        s.yours.remembered.clear();
+        s.canvas.removed.clear();
+        out.loads |= load.graph != *g;
+        out.select = Some(load);
+        return true;
+    }
+    match id {
+        YOURS_HEADING => s.library.yours_closed = !s.library.yours_closed,
+        "stain_lib_new" if s.stains.list().len() >= YOURS_IDS.len() => {
+            s.stains.said = Some(format!("at most {} stains", YOURS_IDS.len()));
+        }
+        "stain_lib_new" => {
+            let k = s.stains.new_stain(g);
+            s.library.yours_selected = Some(k);
+            s.library.yours_closed = false;
+            s.library.selected = None;
+            s.stains.form = None;
+            s.preset = Some(Loaded {
+                from: "",
+                name: s.stains.list()[k].name.clone(),
+                locked: false,
+                graph: g.clone(),
+            });
+        }
+        "stain_lib_rename" | "stain_lib_export" | "stain_lib_import" => {
+            let chosen = selected_stain(s).map(|k| s.stains.list()[k].name.clone());
+            let (kind, text) = match (id, chosen) {
+                ("stain_lib_rename", Some(name)) => (Kind::Rename, name),
+                ("stain_lib_export", Some(name)) => (
+                    Kind::Export,
+                    format!("{}.json", super::your_stains::slug(&name)),
+                ),
+                ("stain_lib_import", _) => (Kind::Import, String::new()),
+                _ => return true,
+            };
+            s.stains.said = None;
+            s.stains.form = Some(Form { kind, text });
+        }
+        FORM_CANCEL => s.stains.form = None,
+        FORM_OK => {
+            let Some(Form { kind, text }) = s.stains.form.take() else {
+                return true;
+            };
+            let k = selected_stain(s);
+            let done = match (kind, k) {
+                (Kind::Rename, Some(k)) => s.stains.rename(k, &text),
+                (Kind::Export, Some(k)) => s.stains.export_to(k, Path::new(text.trim())),
+                (Kind::Import, _) if s.stains.list().len() >= YOURS_IDS.len() => {
+                    Err(format!("at most {} stains", YOURS_IDS.len()))
+                }
+                (Kind::Import, _) => s.stains.import_from(Path::new(text.trim())).map(|k| {
+                    s.library.yours_selected = Some(k);
+                    s.library.selected = None;
+                }),
+                _ => Ok(()),
+            };
+            if let Err(why) = done {
+                // The line stays, as typed, to be put right.
+                s.stains.said = Some(why);
+                s.stains.form = Some(Form { kind, text });
+            }
+        }
+        _ => return false,
+    }
+    true
 }
 
 /// Row `k` of the whole library.
@@ -209,11 +347,13 @@ pub fn areas(rect: Rect) -> (Rect, Rect) {
 
 /// Draws the drawer in `rect`: collapsed, its strip and expand; open, its heading, filter, groups and rows, and the
 /// four buttons at its foot.
+#[allow(clippy::too_many_arguments)] // Reason: the drawer's parts are the page's own, borrowed apart.
 pub fn show(
     ui: &mut Ui,
     rect: Rect,
     content: Option<&Content>,
     state: &mut State,
+    stains: &mut Stains,
     preset: Option<&Loaded>,
     keys: &mut Keys<'_>,
     clicked: &mut Vec<ScopeId>,
@@ -236,6 +376,8 @@ pub fn show(
     let (list, foot) = areas(rect);
     let (list, line) = list.split_top_bottom_at_y(list.max.y - yours::SHELF_H);
     let (list, now) = list.split_top_bottom_at_y(list.max.y - NOW_H);
+    let typed = stains.form.is_some() || stains.said.is_some();
+    let (list, typing) = list.split_top_bottom_at_y(list.max.y - if typed { FORM_H } else { 0.0 });
     let mut panel = ui.new_child(UiBuilder::new().max_rect(list));
     panel.horizontal(|ui| {
         ui.label(RichText::new("Library").heading());
@@ -268,6 +410,7 @@ pub fn show(
             .show(&mut panel, |ui| {
                 // Justified, so each row spans the drawer and reads from its left edge, as 02_stain.png's.
                 ui.with_layout(EguiLayout::top_down_justified(Align::LEFT), |ui| {
+                    yours_rows(ui, state, stains, keys, clicked);
                     for item in visible(c, state) {
                         match item {
                             Item::Group(g, title) => {
@@ -317,15 +460,106 @@ pub fn show(
         let mut strip = ui.new_child(UiBuilder::new().max_rect(line));
         yours::line(&mut strip, &c.yours, keys, clicked);
     }
+    if typed {
+        let mut line = ui.new_child(
+            UiBuilder::new()
+                .max_rect(typing)
+                .layout(EguiLayout::left_to_right(Align::Center)),
+        );
+        form_line(&mut line, stains, keys, clicked);
+    }
     let mut row = ui.new_child(
         UiBuilder::new()
             .max_rect(foot)
             .layout(EguiLayout::left_to_right(Align::Center)),
     );
+    let chosen = state
+        .yours_selected
+        .is_some_and(|k| k < stains.list().len());
     for (id, label) in BUTTONS {
-        let button = row
-            .add_enabled(false, Button::new(label))
-            .on_disabled_hover_text("TASK-M8-19");
+        let on = chosen || !matches!(id, "stain_lib_rename" | "stain_lib_export");
+        let button = row.add_enabled(on, Button::new(label));
+        if button.clicked() {
+            clicked.push(id);
+        }
         keys.place(id, &button);
+    }
+}
+
+/// The height under the list for the line typed for Rename, Import or Export, and what came of it.
+pub const FORM_H: f32 = 30.0;
+
+/// "Your stains" in the list: its heading and the rows the filter passes.
+fn yours_rows(
+    ui: &mut Ui,
+    state: &mut State,
+    stains: &Stains,
+    keys: &mut Keys<'_>,
+    clicked: &mut Vec<ScopeId>,
+) {
+    let rows: Vec<usize> = stains
+        .list()
+        .iter()
+        .enumerate()
+        .take(YOURS_IDS.len())
+        .filter(|(_, stain)| passes(&stain.name, &state.filter))
+        .map(|(k, _)| k)
+        .collect();
+    if rows.is_empty() {
+        return;
+    }
+    ui.add_space(6.0);
+    let arrow = if state.yours_closed { "▸" } else { "▾" };
+    let heading =
+        ui.add(Button::new(RichText::new(format!("{arrow} Your stains")).strong()).frame(false));
+    if heading.clicked() {
+        clicked.push(YOURS_HEADING);
+    }
+    keys.place(YOURS_HEADING, &heading);
+    if state.yours_closed {
+        return;
+    }
+    for k in rows {
+        let name = &stains.list()[k].name;
+        let row = ui.add(Button::selectable(
+            state.yours_selected == Some(k),
+            format!("   {name}"),
+        ));
+        if row.clicked() {
+            clicked.push(YOURS_IDS[k]);
+        }
+        keys.place(YOURS_IDS[k], &row);
+    }
+}
+
+/// The line typed, with its buttons, or what came of the last ask.
+fn form_line(ui: &mut Ui, stains: &mut Stains, keys: &mut Keys<'_>, clicked: &mut Vec<ScopeId>) {
+    if let Some(form) = &mut stains.form {
+        let hint = match form.kind {
+            Kind::Rename => "name",
+            Kind::Import | Kind::Export => "file",
+        };
+        let width = ui.available_width() - 110.0;
+        let edit = ui.add(
+            egui::TextEdit::singleline(&mut form.text)
+                .hint_text(hint)
+                .desired_width(width),
+        );
+        keys.place(FORM, &edit);
+        let entered = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let ok = ui.add(Button::new("OK"));
+        keys.place(FORM_OK, &ok);
+        if ok.clicked() || entered {
+            clicked.push(FORM_OK);
+        }
+        let cancel = ui.add(Button::new("Cancel"));
+        keys.place(FORM_CANCEL, &cancel);
+        if cancel.clicked() {
+            clicked.push(FORM_CANCEL);
+        }
+    }
+    if let Some(said) = &stains.said {
+        ui.add(Label::new(RichText::new(said).small().weak()).truncate())
+            .on_hover_text(said);
     }
 }

@@ -58,7 +58,7 @@ fn code(source: &str) -> String {
 /// The default ramp of `ramp`'s field as the shipped node of `kind`, with its parameters set as the window sets them.
 fn node(g: &mut StainGraph, kind: NodeKind, ramp: &FieldRamp) -> NodeId {
     let id = g
-        .add(kind, Occupant::Builtin("field_ramp".into()))
+        .add(kind, Occupant::Named("field_ramp".into()))
         .unwrap_or_else(|e| panic!("{e}"));
     let params = assembled::field_ramp_params(kind, ramp.field.field, &sim_key)
         .unwrap_or_else(|e| panic!("{e}"));
@@ -79,7 +79,7 @@ fn stain(
 ) -> StainGraph {
     let mut g = StainGraph::new();
     let (combiner, out) = (NodeId(0), NodeId(1));
-    g.set_occupant(combiner, Occupant::Builtin("pass_through".into()))
+    g.set_occupant(combiner, Occupant::Named("pass_through".into()))
         .unwrap_or_else(|e| panic!("{e}"));
     let s = g
         .add(NodeKind::Source, Occupant::Field(field.to_owned()))
@@ -193,7 +193,7 @@ negative_control!(
 /// An old stain: the field's source and `ramp` as custom text, with its code by value.
 fn saved_before(field: &str, ramp_text: &str) -> String {
     let mut g = StainGraph::new();
-    g.set_occupant(NodeId(0), Occupant::Builtin("pass_through".into()))
+    g.set_occupant(NodeId(0), Occupant::Named("pass_through".into()))
         .unwrap_or_else(|e| panic!("{e}"));
     let s = g
         .add(NodeKind::Source, Occupant::Field(field.to_owned()))
@@ -330,7 +330,7 @@ fn check_library(drop: Option<&str>) {
             .iter()
             .find(|e| e.slot == kind && e.name == name && drop != Some(&e.id));
         let entry = found.unwrap_or_else(|| panic!("the library has no {kind:?} `{name}`"));
-        let d = describe::describe(kind, &Occupant::Builtin(name.into()), &BTreeMap::new())
+        let d = describe::describe(kind, &Occupant::Named(name.into()), &BTreeMap::new())
             .unwrap_or_else(|e| panic!("{e}"));
         let titles: Vec<&str> = d.controls.iter().map(|c| c.label.as_str()).collect();
         assert!(
@@ -369,7 +369,7 @@ fn needs_of(
     let occupant = if made {
         g.made(id).unwrap_or_else(|e| panic!("{e}"))
     } else {
-        Occupant::Builtin("field_ramp".into())
+        Occupant::Named("field_ramp".into())
     };
     (
         describe::needs(NodeKind::Colour, &occupant).unwrap_or_else(|e| panic!("{e}")),

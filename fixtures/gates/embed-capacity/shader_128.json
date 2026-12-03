@@ -1,0 +1,6 @@
+{
+  "description": "128²: one tile of the current payload with a custom node's full shader (REQ-TOOL-069)",
+  "side": 128,
+  "shader": true,
+  "expected": "pass"
+}

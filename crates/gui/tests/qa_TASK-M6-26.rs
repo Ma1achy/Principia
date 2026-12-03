@@ -73,7 +73,7 @@ const AXES: [&str; 8] = ["z_α", "z_β", "z_q0", "z_q1", "z_q2", "z_q3", "z_μ1"
 /// §G3's sub-scopes of Manifold view, in order (R-457's names).
 const SECTIONS: [&str; 4] = ["Chart", "Navigate", "Slice centre", "Tilt"];
 /// The lock badge's text, render_gui_spec §G2 and §G4.
-const BADGE: &str = "● locked at z_locked";
+const BADGE: &str = "● locked";
 
 /// Asserts that `check` panics: the check can fail (R-176's control, run in the test).
 fn rejects(what: &str, check: impl FnOnce()) {
@@ -1136,8 +1136,8 @@ fn qa_mock_manifold_view_one_group_sections_in_order() {
     let texts = rig.texts();
     let panel = lay.manifold_view;
     check_order(&texts, panel);
-    // Chart: the preset named by its axes, never a nickname; Chart builder…; the chart's kind.
-    for want in ["z_α × z_β", "Chart builder", "affine"] {
+    // Chart: the preset named by its axes, never a nickname; Chart builder….
+    for want in ["z_α × z_β", "Chart builder"] {
         assert!(
             texts
                 .iter()

@@ -499,7 +499,7 @@ fn stain(kind: Kind, occupant: Occupant, post: Option<String>) -> Result<Stain, 
         node(Kind::Brightness, brightness, vec![Some(0)]),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("replace_l".into()),
+            Occupant::Named("replace_l".into()),
             vec![Some(1), Some(2)],
         ),
     ];

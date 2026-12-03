@@ -20,10 +20,11 @@ use eframe::egui::{self, pos2, vec2, Area, Button, Color32, Id, Order, Rect, Sha
 use engine::contract::set_field::SetField;
 use engine::contract::sim_config::{SimConfig, LATENT_DIM};
 
-use super::saved::{SavedChart, NOT_BUILT};
+use super::saved::SavedChart;
+use super::saved_tilt;
 use super::{
-    about_the_pin, add, basis_edit, z0_edit, PresetHome, View, PRESET_HOMES, RESET_NAVIGATE,
-    RESET_SLICE_CENTRE, RESET_TILT, SECTION_TITLES,
+    about_the_pin, add, basis_edit, frame_edit, z0_edit, PresetHome, View, PRESET_HOMES,
+    RESET_NAVIGATE, RESET_SLICE_CENTRE, RESET_TILT, SECTION_TITLES,
 };
 use crate::keyboard::scopes::ScopeId;
 
@@ -147,14 +148,23 @@ impl<'a> Active<'a> {
             Section::SliceCentre => still(off),
             Section::Tilt => {
                 let home = chart.view();
-                chart.tilted()
-                    || [
-                        (self.view.tau1, home.tau1),
-                        (self.view.tau2, home.tau2),
-                        (self.view.gamma, home.gamma),
-                    ]
-                    .into_iter()
-                    .all(|(angle, home)| at(angle, home))
+                if chart.tilted() {
+                    let now = saved_tilt::angles(sim);
+                    return [now.tau1, now.tau2]
+                        .into_iter()
+                        .all(|degrees| at(degrees.to_radians(), 0.0));
+                }
+                [
+                    (self.view.tau1, home.tau1),
+                    (self.view.tau2, home.tau2),
+                    (self.view.gamma, home.gamma),
+                ]
+                .into_iter()
+                .all(|(angle, home)| at(angle, home))
+            }
+            Section::Navigate if chart.tilted() => {
+                let k = saved_tilt::zoom(chart, sim).unwrap_or(1.0);
+                still(along) && at(engine::exact::log2(k), 0.0)
             }
             Section::Navigate => {
                 still(along)
@@ -172,6 +182,13 @@ impl<'a> Active<'a> {
         let pair = (chart.plane.q1, chart.plane.q2);
         match section {
             Section::SliceCentre => vec![z0_edit(add(&chart.plane.z0, 1.0, &along))],
+            Section::Tilt if chart.tilted() => saved_tilt::reset(chart, sim).into_iter().collect(),
+            Section::Navigate if chart.tilted() => {
+                let unzoomed = saved_tilt::unzoom(chart, sim);
+                let mut edits = vec![z0_edit(add(&chart.plane.z0, 1.0, &off))];
+                edits.extend(unzoomed);
+                edits
+            }
             Section::Tilt => {
                 let k = self.view.scale / self.home.window;
                 vec![basis_edit((pair.0.map(|v| v * k), pair.1.map(|v| v * k)))]
@@ -272,21 +289,14 @@ pub fn dimmed_because<'a>(at: impl Into<Charted<'a>>) -> &'static str {
     }
 }
 
-/// Why `section`'s reset is dimmed, for its tooltip: Tilt's, on a chart saved at a tilt, that its tilt is not built.
-pub fn section_dimmed_because(at: Charted<'_>, section: Section) -> &'static str {
-    match at.saved {
-        Some(chart) if section == Section::Tilt && chart.tilted() => NOT_BUILT,
-        _ => dimmed_because(at),
-    }
-}
-
 /// `section`'s reset, through the lock's rule: nothing while it is dimmed.
 pub fn command<'a>(at: impl Into<Charted<'a>>, section: Section) -> Vec<SetField> {
     let at = at.into();
     let sim = at.sim;
     match Active::of(at) {
         Some(active) if !active.at_home(sim, section) => {
-            super::agreeing(about_the_pin(active.edits(sim, section), sim), sim)
+            let edits = about_the_pin(active.edits(sim, section), sim);
+            super::agreeing_in(edits, sim, active.saved.filter(|c| c.tilted()))
         }
         _ => Vec::new(),
     }
@@ -299,12 +309,20 @@ pub fn home<'a>(at: impl Into<Charted<'a>>) -> Vec<SetField> {
     let sim = at.sim;
     match Active::of(at).filter(|_| home_enabled(at)) {
         Some(active) => {
+            let tilting = active.saved.filter(|c| c.tilted());
             let basis = match active.saved {
                 Some(chart) => (chart.plane.q1, chart.plane.q2),
                 None => active.basis(active.home.window, (0.0, 0.0, 0.0)),
             };
-            let edits = about_the_pin(vec![basis_edit(basis), z0_edit(active.home.base)], sim);
-            super::agreeing(edits, sim)
+            // A chart saved at a tilt is home at its own angles 0, in its frame.
+            let basis_edit = match tilting {
+                Some(chart) => {
+                    frame_edit(saved_tilt::own_frame(chart, sim.slice.frame), Some(basis))
+                }
+                None => basis_edit(basis),
+            };
+            let edits = about_the_pin(vec![basis_edit, z0_edit(active.home.base)], sim);
+            super::agreeing_in(edits, sim, tilting)
         }
         None => Vec::new(),
     }

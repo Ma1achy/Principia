@@ -1,0 +1,6 @@
+{
+  "gate": "embed-capacity",
+  "inputs": ["shader_128.json", "config_64.json", "shader_64_too_small.json"],
+  "threshold": { "value": 1, "requirement": "REQ-TOOL-069", "status": "confirmed" },
+  "min_regions": { "value": null, "requirement": "REQ-TOOL-113" }
+}

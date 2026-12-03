@@ -64,13 +64,13 @@ pub const SNAPSHOT_INTERVAL_S: f64 = 0.1;
 /// The most rows the console keeps; the oldest go first. The footer's counts are kept apart and lose nothing.
 pub const CONSOLE_ROWS: usize = 10_000;
 
-/// The window's title: "principia · dev", and "— mock engine" on the mock, so the tag is never out of sight while
-/// the egui layer is hidden (RQ-248).
+/// The window's title: "Principia", and "— mock engine" on the mock, so the tag is never out of sight while the egui
+/// layer is hidden.
 pub fn window_title(is_mock: bool) -> &'static str {
     if is_mock {
-        "principia · dev — mock engine"
+        "Principia — mock engine"
     } else {
-        "principia · dev"
+        crate::explore::top_bar::WORDMARK
     }
 }
 
@@ -288,6 +288,12 @@ impl<S: EngineSide> App<S> {
     /// The app with your shaders in `shaders`.
     pub fn with_shaders(mut self, shaders: Shaders) -> Self {
         self.shaders = shaders;
+        self
+    }
+
+    /// The app with your stains in `stains`.
+    pub fn with_stains(mut self, stains: stain::your_stains::Stains) -> Self {
+        self.stain.stains = stains;
         self
     }
 
@@ -687,12 +693,15 @@ impl<S: EngineSide> App<S> {
             return;
         }
         let mut actions = Actions::default();
-        let mut out = explore::manifold_view::Out::default();
+        let mut out = explore::manifold_view::Out {
+            tilting: self.manifold.charts.tilting(&self.snapshot.sim).cloned(),
+            ..Default::default()
+        };
         let mut edits = Vec::new();
         explore::manifold_view::join(self.keyboard.tree_mut(Mode::Explore));
         explore::manifold_view::join_targets(
             self.keyboard.tree_mut(Mode::Explore),
-            &explore::manifold_view::View::read(&self.snapshot.sim),
+            &self.manifold.charts.choices(&self.snapshot.sim),
         );
         explore::manifold_view::saved::join(
             self.keyboard.tree_mut(Mode::Explore),
@@ -814,7 +823,7 @@ impl<S: EngineSide> App<S> {
                 f3_fill: self.view.f3_fill,
                 home_dimmed: (!explore::manifold_view::reset::home_enabled(at))
                     .then(|| explore::manifold_view::reset::dimmed_because(at)),
-                refused: self.manifold.charts.status(&self.snapshot.sim),
+                refused: None,
             },
             &mut self.keyboard,
             &mut actions,
@@ -1646,6 +1655,7 @@ impl<S: EngineSide> App<S> {
                         let view = windows::chart_builder::View {
                             plane: &snapshot.sim.plane,
                             quick: quick.clone(),
+                            viewport: layout.figure.size(),
                         };
                         windows::chart_builder::show(ui, keys, &mut w.chart, &view, edits)
                     }

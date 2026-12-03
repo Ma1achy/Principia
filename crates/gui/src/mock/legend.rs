@@ -74,7 +74,7 @@ pub fn default_stain() -> FakeStain {
     FakeStain {
         out: vec![
             Dimension::Categorical {
-                title: "colour · outcome class",
+                title: "outcome",
                 classes: vec![
                     (Swatch("bounded"), 31.2),
                     (Swatch("collision_pair_2"), 6.4),
@@ -88,7 +88,7 @@ pub fn default_stain() -> FakeStain {
                 ],
             },
             Dimension::Brightness {
-                title: "brightness · t_end (late fade)",
+                title: "brightness · t_end",
                 lo: 0.0,
                 hi: 50.0,
             },
@@ -146,8 +146,8 @@ pub fn evaluate(stain: &FakeStain) -> Legend {
                 title: (*title).to_owned(),
                 lo: *lo,
                 hi: *hi,
-                lo_note: "full".to_owned(),
-                hi_note: "darkest".to_owned(),
+                lo_note: String::new(),
+                hi_note: String::new(),
                 samples: (0..RAMP_SAMPLES)
                     .map(|i| {
                         let x = lo + (hi - lo) * i as f64 / (RAMP_SAMPLES - 1) as f64;

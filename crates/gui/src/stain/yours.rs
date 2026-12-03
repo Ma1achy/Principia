@@ -190,7 +190,7 @@ pub fn held(n: &Node, folder: &Folder) -> Option<Held> {
     let (from, unsaved, revert, file) = match &n.occupant {
         Occupant::None => return None,
         // A field's source is the shipped `field` source, whatever field it reads.
-        Occupant::Field(_) | Occupant::Builtin(_) => {
+        Occupant::Field(_) | Occupant::Named(_) => {
             let id = match saved::write(n.kind, &n.occupant) {
                 Ok(saved::Form::Shader(s)) => s.id.unwrap_or_default(),
                 _ => String::new(),
@@ -761,9 +761,6 @@ pub fn panel(
         ui.label(RichText::new(status).weak());
     });
     ui.label(RichText::new(path).monospace().weak());
-    if shelf.shaders == 0 && !shelf.reading {
-        ui.label(RichText::new("Save as a node…, on a node, makes one.").weak());
-    }
     if shelf.shaders > catalogue::LISTED {
         let more = shelf.shaders - catalogue::LISTED;
         ui.label(RichText::new(format!("{more} more are not listed in the library")).weak());
@@ -899,8 +896,6 @@ pub fn code(
         button(&mut row, (APPLY, "Apply"), true, keys, clicked);
         button(&mut row, (DISCARD, "Discard"), true, keys, clicked);
         row.label(RichText::new("typed, not applied").weak());
-    } else {
-        row.label(RichText::new("click the code to edit it").weak());
     }
     let mut top = area.min.y + bar_h + 8.0;
     let refused = s.said.as_ref().is_some_and(|said| said.refused);

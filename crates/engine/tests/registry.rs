@@ -1022,6 +1022,8 @@ enum Holds {
     Controls(&'static [usize]),
     /// The masses of these bodies, and the configuration and momentum controls, unchanged.
     Masses(&'static [usize]),
+    /// The ratio `m₁/m₀` and the total mass, and the configuration and momentum controls, unchanged.
+    MassRatio,
     /// The momenta's direction: `p' = c·p`, one `c > 0`, the positions and masses unchanged.
     Direction,
     /// The momenta's part orthogonal to `Jr`: `p' − p = c·m·Jr`.
@@ -1057,7 +1059,7 @@ impl Case {
 }
 
 /// Every case: the table each later row with an inverse adds to (§ 12, `round_trip_complete`).
-const CASES: [Case; 29] = [
+const CASES: [Case; 30] = [
     Case::Row("z_α", Holds::Controls(&[0])),
     Case::Row("z_β", Holds::Controls(&[1])),
     Case::Row("z_q0", Holds::Controls(&[2])),
@@ -1072,6 +1074,7 @@ const CASES: [Case; 29] = [
     Case::Row("m₁/m₀", Holds::Masses(&[2])),
     Case::Row("m₀/m₁", Holds::Masses(&[2])),
     Case::Row("m₂/m₀", Holds::Masses(&[1])),
+    Case::Row("Routh γ", Holds::MassRatio),
     Case::Row("E", Holds::Direction),
     Case::Row("K", Holds::Direction),
     Case::Row("KE", Holds::Direction),
@@ -1126,6 +1129,13 @@ fn holds_residual(h: Holds, before: &Ic<f64>, after: &Ic<f64>) -> f64 {
             .iter()
             .map(|&i| (before.m[i] - after.m[i]).abs())
             .fold(controls(&[6, 7]), f64::max),
+        Holds::MassRatio => {
+            let total = |ic: &Ic<f64>| ic.m.iter().sum::<f64>();
+            (before.m[1] / before.m[0] - after.m[1] / after.m[0])
+                .abs()
+                .max((total(before) - total(after)).abs())
+                .max(controls(&[6, 7]))
+        }
         Holds::Direction => {
             let k = |ic: &Ic<f64>| engine::chart_authoring::registry::kinetic(ic);
             let c = (k(after) / k(before)).sqrt();
@@ -1184,6 +1194,13 @@ fn row_case(row: &Row, h: Holds, m: Mutation) -> Result<(f64, f64), String> {
                 x
             };
             let Some(mut out) = inv(&ic, asked) else {
+                // Routh's `γ` has no state above its fold, `1/(4(1 − c))` at the held ratio (`c = q/(1 + q)²`): the
+                // one target without a state that is no failure.
+                let q = ic.m[1] / ic.m[0];
+                if row.name == "Routh γ" && 4.0 * (1.0 - q / ((1.0 + q) * (1.0 + q))) * asked > 1.0
+                {
+                    continue;
+                }
                 return Err(format!("{}: no state at {x}", row.name));
             };
             #[cfg(feature = "controls")]

@@ -1351,10 +1351,8 @@ fn mock_manifold_view_every_control_in_its_row_inside_the_body() {
         "Navigate",
         "Slice centre",
         "Tilt",
-        mv::navigate::NOTE,
         "1.00·z_α",
         "1.00·z_β",
-        mv::chart::KIND,
     ] {
         assert!(texts.contains(&text), "no {text:?}");
     }

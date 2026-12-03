@@ -1036,10 +1036,7 @@ fn check_active_parts(on: &dyn Fn(&str, Gesture) -> Vec<String>) {
     assert_eq!(on(targets, Gesture::Tau1), ["τ₁ → z_q3 +20.0° · "]);
     assert_eq!(on(targets, Gesture::Tau2), ["τ₂ → z_μ1 +15.0°"]);
     assert!(on(targets, Gesture::Slice).is_empty());
-    assert_eq!(
-        on("mode slice · plane ⟂ z_q3", Gesture::Slice),
-        ["plane ⟂ z_q3"]
-    );
+    assert_eq!(on("plane ⟂ z_q3", Gesture::Slice), ["plane ⟂ z_q3"]);
     assert_eq!(
         on("z_q3 = +0.25 of range", Gesture::Slice),
         ["z_q3 = +0.25 of range"]

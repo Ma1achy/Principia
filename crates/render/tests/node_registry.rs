@@ -40,7 +40,7 @@ fn check_named(entries: &[registry::Entry]) {
         let found =
             registry::named(e.slot, e.name()).unwrap_or_else(|why| panic!("{}: {why}", e.id));
         assert_eq!(found.id, e.id, "`{}` names another file", e.name());
-        let text = assemble::occupant_source(e.slot, &Occupant::BuiltIn(e.name().to_owned()))
+        let text = assemble::occupant_source(e.slot, &Occupant::Named(e.name().to_owned()))
             .unwrap_or_else(|why| panic!("{}: {why}", e.id));
         assert_eq!(text.as_deref(), Some(e.source.as_str()), "{}", e.id);
         count += 1;
@@ -93,7 +93,7 @@ fn check_unknown_refused() {
             Err(RegistryError::Unknown(k, n)) => assert_eq!((k, n.as_str()), (kind, name)),
             other => panic!("`{name}` was not refused: {other:?}"),
         }
-        let why = assemble::occupant_source(kind, &Occupant::BuiltIn(name.to_owned()))
+        let why = assemble::occupant_source(kind, &Occupant::Named(name.to_owned()))
             .expect_err("an unknown name was not refused")
             .to_string();
         assert!(
@@ -113,7 +113,7 @@ fn check_unknown_refused() {
     let stain = Stain::new(vec![
         Node {
             kind: Kind::Combiner,
-            occupant: Occupant::BuiltIn("no_such_combiner".into()),
+            occupant: Occupant::Named("no_such_combiner".into()),
             inputs: vec![None, None],
         },
         Node {

@@ -618,8 +618,8 @@ fn status(names: &[String]) -> String {
     lines[0].clone()
 }
 
-/// The status line holds, in the artboard's order ("t 12.40 · 60 fps · 4.1 ms · 1 842 quads · undo 2 / redo 0 · F3
-/// hide"), each of `parts`.
+/// The status line holds, in the artboard's order ("t 12.40 · 60 fps · 4.1 ms · 1 842 quads · undo 2 / redo 0"), each
+/// of `parts`.
 fn check_status(line: &str, parts: &[&str]) {
     let mut from = 0;
     for part in parts {
@@ -656,16 +656,10 @@ fn qa_status_line_on_the_mock() {
     let shown = texts(&names(&mut h, &mut app, Vec::new()));
     let line = status(&shown);
     let (fps, ms, quads) = number_parts(app.snapshot());
-    check_status(
-        &line,
-        &["t 12.40", &fps, &ms, &quads, "undo 2 / redo 0", "F3 hide"],
-    );
+    check_status(&line, &["t 12.40", &fps, &ms, &quads, "undo 2 / redo 0"]);
     app.undo();
     let line = status(&texts(&names(&mut h, &mut app, Vec::new())));
-    check_status(
-        &line,
-        &["t 5.00", &fps, &ms, &quads, "undo 1 / redo 1", "F3 hide"],
-    );
+    check_status(&line, &["t 5.00", &fps, &ms, &quads, "undo 1 / redo 1"]);
     // The footer: the memory readout (GPU, heap) and the "? keys" hint.
     assert!(
         shown
@@ -681,7 +675,7 @@ fn qa_status_line_on_the_mock() {
         check_status(&line, &["undo 2 / redo 0"])
     });
     rejects("the artboard's order reversed", || {
-        check_status(&line, &["F3 hide", "t 5.00"])
+        check_status(&line, &["undo 1 / redo 1", "t 5.00"])
     });
 }
 
@@ -693,14 +687,7 @@ fn qa_status_line_absent_values_read_a_dash() {
     let line = status(&shown);
     check_status(
         &line,
-        &[
-            "t 0.00",
-            "— fps",
-            "— ms",
-            "— quads",
-            "undo 0 / redo 0",
-            "F3 hide",
-        ],
+        &["t 0.00", "— fps", "— ms", "— quads", "undo 0 / redo 0"],
     );
     let memory: Vec<&String> = shown
         .iter()

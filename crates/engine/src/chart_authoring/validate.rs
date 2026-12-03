@@ -630,7 +630,7 @@ fn solves(d: &ChartDescriptor) -> Vec<Solve> {
 /// The pair table (§ 6.1, § 5.5): every pair of registered rows that is rank 1 over the coordinates the two axes
 /// write, the other blocks frozen by the slice, so one quantity: refused as `SameQuantity`. `pair_table_complete`
 /// estimates every registered pair's rank on a grid and holds this table to it in both directions. Each entry says why.
-pub const SAME_QUANTITY: [(&str, &str, &str); 31] = [
+pub const SAME_QUANTITY: [(&str, &str, &str); 35] = [
     ("z_α", "α", "α is the α link of z_α"),
     (
         "z_α",
@@ -674,6 +674,10 @@ pub const SAME_QUANTITY: [(&str, &str, &str); 31] = [
     ("K", "KE", "one quantity, the kinetic energy"),
     ("K", "Q", "Q = 2K/|U|, U frozen with the configuration"),
     ("KE", "Q", "Q = 2·KE/|U|, U frozen with the configuration"),
+    ("k", "Q", "Q = 2k: the virial ratio, k = T/|U|"),
+    ("k", "K", "k = K/|U|, U frozen with the configuration"),
+    ("k", "KE", "k = KE/|U|, U frozen with the configuration"),
+    ("k", "E", "k = (E − U)/|U|, U frozen with the configuration"),
     (
         "z_q1",
         "L_ρ",
@@ -983,7 +987,10 @@ fn quantity_of(axis: &AxisSpec) -> Option<String> {
 
 /// The holds on in `c` that fix `row`.
 fn held(c: &Constraints, row: &Row) -> Option<Hold> {
-    row.fixed_by.filter(|&h| c.holds(h))
+    [row.fixed_by, row.also_fixed_by]
+        .into_iter()
+        .flatten()
+        .find(|&h| c.holds(h))
 }
 
 /// A registered row as an axis named `name`, beside `other`: refused as a functional, unclassified, size-only, with no

@@ -1091,4 +1091,4 @@ impl FieldRamp {
 // The plan is unclear here; chose one file in each of the three slots for the one node, because a node's slot is its
 // function's signature and the brightness ramp's styles are drawn by a post, so three signatures are three files, each
 // declaring only the parameters its code reads.
-pub const NODE: &str = "field_ramp";
+pub const NODE: &str = crate::registry::FIELD_RAMP;

@@ -24,11 +24,12 @@ use crate::explore::compass::Gesture;
 
 use crate::dispatch::{self, Class};
 
-use super::saved::{own_angles, NOT_BUILT};
+use super::saved::{own_angles, SavedChart};
+use super::saved_tilt;
 use super::{
-    close_under_console, frame_edit, reset::Section, row, row_ui, target_choices, target_edit,
-    Panel, Target, Touch, View, ANGLE_READS_BACK, AXES, GAMMA, TAU1, TAU2, TILT_MAP_LEAN,
-    TILT_MAP_SHEET, TILT_X, TILT_X_ENTRIES, TILT_Y, TILT_Y_ENTRIES,
+    close_under_console, frame_edit, reset::Section, row, row_ui, target_edit, Panel, Target,
+    Touch, View, ANGLE_READS_BACK, AXES, GAMMA, TAU1, TAU2, TILT_MAP_LEAN, TILT_MAP_SHEET, TILT_X,
+    TILT_X_ENTRIES, TILT_Y, TILT_Y_ENTRIES,
 };
 
 /// The tilts' span under Tip as sheet, the default, in degrees: nothing clamps the tip, each angle running over
@@ -133,16 +134,13 @@ pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_
     let view = View::read(&panel.snapshot.sim);
     super::header_with_reset(ui, section, h, clip, "", Section::Tilt, panel);
     let angles = own_angles(&panel.scratch.charts, &panel.snapshot.sim);
-    // Dimmed, inert, on a chart saved at a tilt.
-    let guarded = panel.scratch.charts.guarded(&panel.snapshot.sim);
-    let line_in = |ui: &mut Ui, rect: Rect| {
-        let mut line = row_ui(ui, rect);
-        if guarded {
-            line.disable();
-        }
-        line
+    // On a chart saved at a tilt, the tilt acts in the frame of its pair and has no rotation.
+    let saved = panel.scratch.charts.tilting(&panel.snapshot.sim).cloned();
+    let map = match &saved {
+        Some(_) => panel.snapshot.sim.slice.frame.tilt_map,
+        None => view.map,
     };
-    let range = tilt_range(view.map);
+    let range = tilt_range(map);
     panel.scratch.compass.slider = None;
     for (i, (id, label, value, (lo, hi))) in [
         (TAU1, "τ₁", angles.tau1, range),
@@ -153,7 +151,11 @@ pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_
     .enumerate()
     {
         let rect = row(section, h, 1 + 2 * i);
-        let mut line = line_in(ui, rect);
+        let mut line = row_ui(ui, rect);
+        let off = saved.is_some() && id == GAMMA;
+        if off {
+            line.disable();
+        }
         line.add_sized([40.0, rect.height()], egui::Label::new(label));
         let gap = line.spacing().item_spacing.x;
         line.spacing_mut().slider_width =
@@ -168,82 +170,139 @@ pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_
                 .suffix("°")
                 .max_decimals(1),
         );
-        let changed = !guarded && (slider.changed() || field.changed());
-        if !guarded && super::centre::touched(&slider, &field) {
+        let changed = !off && (slider.changed() || field.changed());
+        if !off && super::centre::touched(&slider, &field) {
             panel.scratch.compass.mode = Touch::Tilt;
         }
-        if !guarded && (slider.is_pointer_button_down_on() || field.is_pointer_button_down_on()) {
+        if !off && (slider.is_pointer_button_down_on() || field.is_pointer_button_down_on()) {
             panel.scratch.compass.slider = match id {
                 TAU1 => Some(Gesture::Tau1),
                 TAU2 => Some(Gesture::Tau2),
                 _ => None,
             };
         }
-        let row = slider.union(field).on_disabled_hover_text(NOT_BUILT);
+        let row = slider.union(field).on_disabled_hover_text(NO_GAMMA);
         panel.place(id, &row, clip);
         if changed {
             let mut to = angles;
-            to.turn(id, moved - value, view.map);
-            let plane = &panel.snapshot.sim.plane;
-            let edit = dispatch::one(plane, Class::Tilt { from: view, to });
-            panel.out.edit(edit, Some(Touch::Tilt), panel.scratch);
+            to.turn(id, moved - value, map);
+            let sim = &panel.snapshot.sim;
+            let edit = match &saved {
+                Some(chart) => saved_tilt::turn(chart, sim, to.tau1, to.tau2),
+                None => Some(dispatch::one(&sim.plane, Class::Tilt { from: view, to })),
+            };
+            if let Some(edit) = edit {
+                panel.out.edit(edit, Some(Touch::Tilt), panel.scratch);
+            }
         }
     }
+    let choices = panel.scratch.charts.choices(&panel.snapshot.sim);
+    let names = |to: usize| match &saved {
+        Some(chart) => saved_tilt::offers(chart)
+            .into_iter()
+            .find(|o| o.dim == to)
+            .map_or_else(|| AXES[to].to_owned(), saved_tilt::name),
+        None => AXES[to].to_owned(),
+    };
+    let frame = panel.snapshot.sim.slice.frame;
     for (i, (which, id, entries, label, now)) in [
-        (Target::X, TILT_X, TILT_X_ENTRIES, "tilt τ₁ into", view.x),
-        (Target::Y, TILT_Y, TILT_Y_ENTRIES, "tilt τ₂ into", view.y),
+        (
+            Target::X,
+            TILT_X,
+            TILT_X_ENTRIES,
+            "tilt τ₁ into",
+            target(&saved, &view, Target::X, &frame),
+        ),
+        (
+            Target::Y,
+            TILT_Y,
+            TILT_Y_ENTRIES,
+            "tilt τ₂ into",
+            target(&saved, &view, Target::Y, &frame),
+        ),
     ]
     .into_iter()
     .enumerate()
     {
         let rect = row(section, h, 2 + 2 * i);
-        let mut line = line_in(ui, rect);
+        let mut line = row_ui(ui, rect);
         line.add_space(40.0 + line.spacing().item_spacing.x);
         line.label(label);
         let mut picked = now;
         let combo = ComboBox::from_id_salt(id)
-            .selected_text(AXES[now])
+            .selected_text(names(now))
             .width(TARGET_W)
             .show_ui(&mut line, |ui| {
-                for to in target_choices(view.a, view.b) {
-                    let entry = ui.selectable_value(&mut picked, to, AXES[to]);
+                for &to in &choices {
+                    let entry = ui.selectable_value(&mut picked, to, names(to));
+                    let entry = match projected(&saved, to) {
+                        true => entry.on_hover_text(PROJECTED),
+                        false => entry,
+                    };
                     panel.keyboard.place_widget(entries[to], &entry);
                 }
             });
         close_under_console(&combo.response, panel.scratch.console_top);
-        let response = combo.response.on_disabled_hover_text(NOT_BUILT);
+        let response = combo.response;
         panel.place(id, &response, clip);
-        if guarded {
-            continue;
-        }
         if response.is_pointer_button_down_on() || response.clicked() {
             panel.scratch.compass.mode = Touch::Tilt;
         }
-        if let Some(edit) = target_edit(&view, which, picked) {
+        let edit = match &saved {
+            Some(chart) => saved_tilt::pick(chart, &panel.snapshot.sim, which, picked),
+            None => target_edit(&view, which, picked),
+        };
+        if let Some(edit) = edit {
             panel.out.edit(edit, Some(Touch::Tilt), panel.scratch);
         }
     }
     let rect = row(section, h, 6);
-    let mut line = line_in(ui, rect);
+    let mut line = row_ui(ui, rect);
     line.add_sized([40.0, rect.height()], egui::Label::new(MAP_LABEL));
-    let mut picked = view.map;
+    let mut picked = map;
     for (id, map) in [
         (TILT_MAP_SHEET, TiltMap::Sheet),
         (TILT_MAP_LEAN, TiltMap::Lean),
     ] {
         let radio = line
             .radio_value(&mut picked, map, map.name())
-            .on_hover_text(map_tooltip(map))
-            .on_disabled_hover_text(NOT_BUILT);
+            .on_hover_text(map_tooltip(map));
         panel.place(id, &radio, clip);
     }
-    if guarded {
-        return;
-    }
-    if let Some(edit) = map_edit(&panel.snapshot.sim, picked) {
+    let sim = &panel.snapshot.sim;
+    let edit = match &saved {
+        Some(chart) => saved_tilt::map(chart, sim, picked),
+        None => map_edit(sim, picked),
+    };
+    if let Some(edit) = edit {
         panel.out.edit(edit, Some(Touch::Tilt), panel.scratch);
     }
 }
+
+/// The target `which` tilts into, a dimension: the slice frame's on a chart saved at a tilt, else the view's.
+fn target(saved: &Option<SavedChart>, view: &View, which: Target, frame: &SliceFrame) -> usize {
+    match (saved, which) {
+        (None, Target::X) => view.x,
+        (None, Target::Y) => view.y,
+        (Some(_), Target::X) => frame.tilt_x as usize,
+        (Some(_), Target::Y) => frame.tilt_y as usize,
+    }
+}
+
+/// Whether `to` is offered by `saved` as projected off its plane.
+fn projected(saved: &Option<SavedChart>, to: usize) -> bool {
+    saved.as_ref().is_some_and(|chart| {
+        saved_tilt::offers(chart)
+            .iter()
+            .any(|o| o.dim == to && o.projected)
+    })
+}
+
+/// The tooltip of a target entry marked projected.
+pub const PROJECTED: &str = "projected off the plane";
+
+/// The rotation's tooltip on a chart saved at a tilt.
+pub const NO_GAMMA: &str = "no rotation on a saved chart";
 
 /// The map selector's label.
 pub const MAP_LABEL: &str = "map";

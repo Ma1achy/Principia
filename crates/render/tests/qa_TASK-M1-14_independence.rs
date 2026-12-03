@@ -258,7 +258,7 @@ struct Mode {
 fn event() -> Mode {
     Mode {
         name: "event",
-        colour: Occupant::BuiltIn(render::colour::outcome::name().to_owned()),
+        colour: Occupant::Named(render::colour::outcome::name().to_owned()),
         brightness: Occupant::None,
         post: None,
     }
@@ -321,7 +321,7 @@ fn stain(mode: &Mode) -> Stain {
         node(Kind::Brightness, mode.brightness.clone(), vec![Some(0)]),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("replace_l".to_owned()),
+            Occupant::Named("replace_l".to_owned()),
             vec![Some(1), Some(2)],
         ),
     ];

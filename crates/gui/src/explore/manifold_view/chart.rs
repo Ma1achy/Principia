@@ -43,8 +43,6 @@ pub fn links_tooltip(links: &engine::contract::sim_config::Links) -> String {
     )
 }
 
-/// The chart's kind: every chart the mock serves is the affine slice (chart_decoder_contract Part 3).
-pub const KIND: &str = "affine chart";
 /// The width of a row's label, in points (a look choice, R-390).
 pub const LABEL_W: f32 = 92.0;
 /// The width of a basis editor's field, in points (a look choice, R-390): four to a row fit the panel.
@@ -252,14 +250,13 @@ fn links_row(ui: &mut Ui, rect: Rect, h: f32, clip: Rect, panel: &mut Panel<'_>)
     panel.place(DECODER, &button, clip);
 }
 
-/// The header: the title, the kind and, on a saved chart, its provenance, whole in the tooltip.
+/// The header: the title and, on a saved chart, its provenance, whole in the tooltip.
 fn title(ui: &mut Ui, section: Rect, h: f32, panel: &Panel<'_>) {
     let mut line = row_ui(ui, row(section, h, 0));
     line.label(RichText::new(super::SECTION_TITLES[0]).strong());
-    line.add_space(8.0);
-    line.label(RichText::new(KIND).weak().small());
     if let Some((_, chart)) = panel.scratch.charts.active(&panel.snapshot.sim) {
         let lines = chart.provenance();
+        line.add_space(8.0);
         line.add(Label::new(RichText::new(lines.join(" · ")).weak().small()).truncate())
             .on_hover_text(lines.join("\n"));
     }

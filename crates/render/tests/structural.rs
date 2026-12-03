@@ -169,17 +169,13 @@ fn stain(colour: &str, posts: &[&str]) -> Stain {
         ),
         n(
             Kind::Combiner,
-            Occupant::BuiltIn("pass_through".into()),
+            Occupant::Named("pass_through".into()),
             &[Some(1), None],
         ),
     ];
     for p in posts {
         let at = nodes.len();
-        nodes.push(n(
-            Kind::Post,
-            Occupant::BuiltIn((*p).into()),
-            &[Some(at - 1)],
-        ));
+        nodes.push(n(Kind::Post, Occupant::Named((*p).into()), &[Some(at - 1)]));
     }
     let at = nodes.len();
     nodes.push(n(Kind::Out, Occupant::None, &[Some(at - 1)]));

@@ -347,7 +347,7 @@ fn drawn(kind: Kind, ramp: &str, post: Option<&str>) -> render::assemble::Stain 
         node(Kind::Brightness, brightness, vec![Some(0)]),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("replace_l".into()),
+            Occupant::Named("replace_l".into()),
             vec![Some(1), Some(2)],
         ),
     ];

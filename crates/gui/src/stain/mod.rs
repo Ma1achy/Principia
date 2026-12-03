@@ -30,6 +30,7 @@ pub mod palette;
 pub mod preview;
 pub mod problems;
 pub mod standing;
+pub mod your_stains;
 pub mod yours;
 
 use std::borrow::Cow;
@@ -151,13 +152,21 @@ pub const VIEWS: [(ScopeId, View, &str); 3] = [
 pub const COLLAPSE: ScopeId = "stain_lib_collapse";
 /// The drawer's filter.
 pub const FILTER: ScopeId = "stain_lib_filter";
-/// The drawer's buttons, drawn disabled: their actions are TASK-M8-19's.
+/// The drawer's buttons; Rename and Export act on the stain of yours selected, and are disabled with none.
 pub const BUTTONS: [(ScopeId, &str); 4] = [
     ("stain_lib_new", "New"),
     ("stain_lib_rename", "Rename"),
     ("stain_lib_import", "Import"),
     ("stain_lib_export", "Export"),
 ];
+/// The "Your stains" heading.
+pub const YOURS_HEADING: ScopeId = "stain_lib_yours";
+/// The line typed for Rename, Import or Export, and its two buttons.
+pub const FORM: ScopeId = "stain_lib_form";
+/// See [`FORM`].
+pub const FORM_OK: ScopeId = "stain_lib_form_ok";
+/// See [`FORM`].
+pub const FORM_CANCEL: ScopeId = "stain_lib_form_cancel";
 /// The inspector's "Edit this node's WGSL": the Node WGSL view.
 pub const EDIT_WGSL: ScopeId = "stain_insp_edit_wgsl";
 /// The inspector's Duplicate: a copy of the node whose code is its own source, written out, to edit.
@@ -215,6 +224,9 @@ fn ids(stem: &str, count: usize) -> Vec<ScopeId> {
 pub static ROW_IDS: LazyLock<Vec<ScopeId>> = LazyLock::new(|| ids("stain_lib_row_", 512));
 /// The library's groups' headings' scopes.
 pub static GROUP_IDS: LazyLock<Vec<ScopeId>> = LazyLock::new(|| ids("stain_lib_group_", 320));
+/// Your stains' rows' scopes.
+pub static YOURS_IDS: LazyLock<Vec<ScopeId>> =
+    LazyLock::new(|| ids("stain_lib_yours_", your_stains::MAX));
 /// The inspector's choices' scopes: the shaders a node can be given.
 pub static CHOICE_IDS: LazyLock<Vec<ScopeId>> = LazyLock::new(|| ids("stain_insp_choice_", 512));
 /// `s` as a `'static` label: a scope's label is `'static`, and the labels the graph gives (a node's title, a param's
@@ -303,6 +315,8 @@ pub struct Scratch {
     pub open: BTreeSet<(NodeId, ScopeId)>,
     /// Your shaders': the code being typed, the save being named and what came of the last ask.
     pub yours: yours::Scratch,
+    /// Your stains, and the line typed for them.
+    pub stains: your_stains::Stains,
     /// What the field pickers show: the search typed and the groups closed.
     pub picker: controls::Picker,
     /// The preset the graph is, as last loaded or edited; `None` until the first edit or undo asks.
@@ -326,6 +340,7 @@ impl Default for Scratch {
             folded: BTreeSet::new(),
             open: BTreeSet::new(),
             yours: yours::Scratch::default(),
+            stains: your_stains::Stains::default(),
             picker: controls::Picker::default(),
             preset: None,
             #[cfg(test)]
@@ -528,7 +543,21 @@ fn wanted(g: &StainGraph, s: &Scratch, content: Option<&Content>) -> Vec<(ScopeI
             }
             out.push((LIBRARY, Scope::control(yours::SHELF, "Your shaders")));
         }
-        out.extend(BUTTONS.map(|(id, label)| (LIBRARY, Scope::disabled(id, label))));
+        out.extend(
+            library::yours_scopes(s)
+                .into_iter()
+                .map(|scope| (LIBRARY, scope)),
+        );
+        let chosen = library::selected_stain(s).is_some();
+        out.extend(BUTTONS.map(|(id, label)| {
+            let on = chosen || !matches!(id, "stain_lib_rename" | "stain_lib_export");
+            let scope = if on {
+                Scope::control(id, label)
+            } else {
+                Scope::disabled(id, label)
+            };
+            (LIBRARY, scope)
+        }));
     }
     out.extend(VIEWS.map(|(id, _, label)| (CANVAS, Scope::control(id, label))));
     if s.view == View::Graph {
@@ -677,6 +706,7 @@ pub fn activate(
             }
             None => s.library.selected = content.and_then(|c| library::row(c, k)).map(|_| k),
         }
+    } else if library::activate(id, s, g, out) {
     } else if id == RESTORE {
         if let Some(node) = s.selected() {
             out.edits.extend(canvas::resolve(
@@ -903,6 +933,7 @@ pub fn show(
         regions.library,
         page.content,
         &mut s.library,
+        &mut s.stains,
         s.preset.as_ref(),
         keys,
         clicked,

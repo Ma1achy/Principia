@@ -49,11 +49,11 @@ fn node(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
 /// zero source → colour `A` → pass-through combiner → post `B` → OUT.
 fn graph(a: &str, b: &str) -> Vec<Node> {
     vec![
-        node(Kind::Source, Occupant::BuiltIn(ZERO.to_owned()), &[]),
+        node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[]),
         node(Kind::Colour, Occupant::Custom(a.to_owned()), &[Some(0)]),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("pass_through".into()),
+            Occupant::Named("pass_through".into()),
             &[Some(1), None],
         ),
         node(Kind::Post, Occupant::Custom(b.to_owned()), &[Some(2)]),

@@ -310,12 +310,9 @@ fn check_provenance(header_line: &str, frames: u32, commit: &str) {
 fn saved_backbone(text: &str) -> String {
     use engine::contract::stain::assembled::node_source;
     use engine::contract::stain::graph::{NodeKind, Occupant};
-    let source = node_source(
-        NodeKind::Combiner,
-        &Occupant::Builtin("pass_through".into()),
-    )
-    .expect("the pass-through combiner")
-    .expect("its source");
+    let source = node_source(NodeKind::Combiner, &Occupant::Named("pass_through".into()))
+        .expect("the pass-through combiner")
+        .expect("its source");
     let saved = format!(
         r#"{{"shader":{{"hash":"{}","id":"combiner/pass_through","source":{},"version":null}}}}"#,
         engine::contract::stain::saved::hash(&source),

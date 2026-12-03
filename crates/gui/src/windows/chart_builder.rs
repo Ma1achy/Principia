@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, pos2, vec2, Button, Color32, Rect, RichText, Sense, Shape, Slider, Stroke, Ui,
+    self, pos2, vec2, Button, Color32, Rect, RichText, Sense, Shape, Slider, Stroke, Ui, Vec2,
 };
 use eframe::egui_wgpu;
 use engine::contract::canvas::Canvas;
@@ -124,10 +124,19 @@ pub const KINDS: [(Kind, &str); 3] = [
     (Kind::Burrau, "Burrau"),
 ];
 
+/// A kind button's hover tip.
+pub fn kind_tip(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Latent => "Any mix of the latent coordinates",
+        Kind::Physical => "A derived quantity (energy, L_z, …); makes the chart nonlinear",
+        Kind::Burrau => "Euclid (m, n) → the primitive triple",
+    }
+}
+
 /// A component slider's range: `[−1, 1]`.
 pub const COMPONENT_RANGE: (f64, f64) = (-1.0, 1.0);
-/// The quick render's size and horizon, its caption (§G7's example, "64 × 64 at a short horizon").
-pub const QUICK: &str = "quick render 64 × 64 · t 20 · square, as the view";
+/// The quick render's size and horizon, its label (§G7's example, "64 × 64 at a short horizon").
+pub const QUICK: &str = "quick render 64 × 64 · t 20";
 /// The mock domain's boundary, as its formula reads.
 pub const BOUNDARY: &str = "|t − ½| ≤ 0.35 + 0.15 sin(π s)";
 /// The orthogonality check's tolerance, on the unit axes' dot product (a look choice, R-390).
@@ -454,6 +463,8 @@ pub struct View<'a> {
     pub plane: &'a Plane,
     /// The canvas the quick render is drawn through, and its target format; `None` draws its frame only.
     pub quick: Option<(Arc<dyn Canvas>, wgpu::TextureFormat)>,
+    /// The Explore figure's size: the aspect the quick render keeps.
+    pub viewport: Vec2,
 }
 
 /// One axis's column.
@@ -470,29 +481,23 @@ fn axis_ui(
             ui.label(RichText::new(ids.heading).strong());
             ui.horizontal_wrapped(|ui| {
                 for (id, (kind, label)) in ids.kinds.iter().zip(KINDS) {
-                    let button = ui.add(Button::selectable(draft.kind[a] == kind, label));
+                    let button = ui
+                        .add(Button::selectable(draft.kind[a] == kind, label))
+                        .on_hover_text(kind_tip(kind));
                     if button.clicked() {
                         clicked.push(id);
                     }
                     keys.place(id, &button);
                 }
             });
-            match draft.kind[a] {
-                Kind::Latent => note(ui, "a unit vector in the 8D chart — any mix of the latent coordinates"),
-                Kind::Physical => {
-                    note(ui, "a derived quantity as an axis: energy, L_z, virial ratio, mass ratio…");
-                    note(ui, "range — · holding fixed: z₀ along the other 7");
-                    note(ui, "a physical axis makes this a nonlinear chart Φ: lock replays Φ and the decoder on the CPU");
-                }
-                Kind::Burrau => note(ui, "Euclid (m, n) → the primitive triple · neighbourhood: mass × momentum"),
-            }
             let latent = draft.kind[a] == Kind::Latent;
             for (i, id) in ids.components.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.add_sized([40.0, 18.0], egui::Label::new(AXES[i]));
                     let (lo, hi) = COMPONENT_RANGE;
                     let mut v = draft.q[a][i];
-                    let slider = ui.add_enabled(latent, Slider::new(&mut v, lo..=hi).fixed_decimals(2));
+                    let slider =
+                        ui.add_enabled(latent, Slider::new(&mut v, lo..=hi).fixed_decimals(2));
                     if slider.changed() {
                         draft.q[a][i] = v;
                         draft.preset = None;
@@ -506,7 +511,11 @@ fn axis_ui(
                     clicked.push(ids.normalise);
                 }
                 keys.place(ids.normalise, &button);
-                ui.label(RichText::new(format!("|q| = {:.3}", norm(&draft.q[a]))).monospace().weak());
+                ui.label(
+                    RichText::new(format!("|q| = {:.3}", norm(&draft.q[a])))
+                        .monospace()
+                        .weak(),
+                );
             });
         })
         .response;
@@ -526,7 +535,6 @@ pub fn show(
     let presets = ui
         .scope(|ui| {
             ui.label(RichText::new("Presets").strong());
-            note(ui, "each is just a saved pair of axes");
             for (i, p) in draft.presets.iter().enumerate().take(MAX_PRESETS) {
                 let entry = ui.add(Button::selectable(draft.preset == Some(i), &p.name));
                 if entry.clicked() {
@@ -551,14 +559,15 @@ pub fn show(
         axis_ui(ui, keys, draft, a, &mut clicked);
     }
     ui.label(RichText::new("Domain").strong());
-    note(ui, "where this chart decodes to real ICs");
     let side = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.0).max(16.0);
     let (row, _) = ui.allocate_exact_size(
         vec2(2.0 * side + ui.spacing().item_spacing.x, side),
         Sense::hover(),
     );
     let left = Rect::from_min_size(row.min, vec2(side, side));
-    let right = Rect::from_min_size(pos2(row.max.x - side, row.min.y), vec2(side, side));
+    // The domain is the chart's own square; the quick render is the viewport's aspect, fitted in a cell the same size.
+    let cell = Rect::from_min_size(pos2(row.max.x - side, row.min.y), vec2(side, side));
+    let right = crate::stain::preview::fit(cell, view.viewport);
     domain(ui, left);
     match &view.quick {
         Some((canvas, format)) => {
@@ -579,7 +588,7 @@ pub fn show(
     draft.previews = Some([left, right]);
     ui.label(RichText::new(format!("boundary  {BOUNDARY}")).monospace());
     ui.label(RichText::new(format!("forbidden in view  {:.0}%", forbidden_share())).monospace());
-    note(ui, QUICK);
+    ui.label(RichText::new(QUICK).monospace().weak());
     ui.separator();
     let d = cross_dot(&draft.q);
     let check = mark(d);

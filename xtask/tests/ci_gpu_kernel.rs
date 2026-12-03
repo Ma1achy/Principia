@@ -42,6 +42,16 @@ fn edited(text: &str, from: &str, to: &str) -> String {
     text.replacen(from, to, 1)
 }
 
+/// `edited`, applied to the first `from` inside the job `job`: the two jobs that gather results share their command.
+#[cfg(all(unix, feature = "controls"))]
+fn edited_in(text: &str, job: &str, from: &str, to: &str) -> String {
+    let start = text
+        .find(&format!("\n  {job}:\n"))
+        .expect("the control's job exists");
+    let (head, tail) = text.split_at(start);
+    format!("{head}{}", edited(tail, from, to))
+}
+
 // ---- What runs the shards -----------------------------------------------------------------------------------------
 
 /// What `gpu_touch.sh` prints.
@@ -840,8 +850,9 @@ mod gate_skipped {
         gpu_kernel_passes_only_when_every_shard_did,
         "a skipped shard taken as passed",
         expected = "gpu-kernel on the results `success skipped`",
-        check_gate(&edited(
+        check_gate(&edited_in(
             CI,
+            "gpu-kernel",
             "do [ \"$result\" = success ] ||",
             "do [ \"$result\" = success ] || [ \"$result\" = skipped ] ||"
         ))
@@ -871,6 +882,131 @@ mod gate_not_always {
         "a gate skipped when a shard fails",
         expected = "when gpu-kernel runs",
         check_gate(&edited(CI, "if: always() && needs", "if: needs"))
+    );
+}
+
+// ---- The test check ---------------------------------------------------------------------------------------------
+
+/// `test`, the check branch protection requires, needs the build and the six shards, runs even when one failed, and its
+/// step passes only when each of them succeeded; the shards are `test (1/6)` to `test (6/6)` and wait for the build.
+#[cfg(unix)]
+fn check_test_gate(ci: &str) {
+    let ci = parse(ci);
+    let gate = &ci["jobs"]["test"];
+    let needs: Vec<&str> = gate["needs"]
+        .as_vec()
+        .map(|needs| needs.iter().filter_map(Yaml::as_str).collect())
+        .unwrap_or_default();
+    assert_eq!(needs, ["build-tests", "test-shard"], "what test needs");
+    assert!(
+        gate["name"].is_badvalue(),
+        "test reports under another name"
+    );
+    assert_eq!(gate["if"].as_str(), Some("always()"), "when test runs");
+    let shard = &ci["jobs"]["test-shard"];
+    assert_eq!(
+        shard["needs"].as_str(),
+        Some("build-tests"),
+        "what the shards wait for"
+    );
+    assert_eq!(
+        shard["name"].as_str(),
+        Some("test (${{ matrix.shard }}/6)"),
+        "the shards' name"
+    );
+    let shards: Vec<i64> = shard["strategy"]["matrix"]["shard"]
+        .as_vec()
+        .map(|v| v.iter().filter_map(Yaml::as_i64).collect())
+        .unwrap_or_default();
+    assert_eq!(shards, [1, 2, 3, 4, 5, 6], "the shards");
+    let steps = gate["steps"].as_vec().expect("test's steps");
+    assert_eq!(steps.len(), 1);
+    assert_eq!(
+        steps[0]["env"]["RESULTS"].as_str(),
+        Some("${{ join(needs.*.result, ' ') }}")
+    );
+    let run = steps[0]["run"].as_str().expect("test's command");
+    for (results, passes) in [
+        ("success success", true),
+        ("success failure", false),
+        ("failure skipped", false),
+        ("skipped skipped", false),
+        ("success cancelled", false),
+        ("", false),
+    ] {
+        let output = Command::new("bash")
+            .args(["-e", "-c", run])
+            .env("RESULTS", results)
+            .timed_output()
+            .expect("run bash");
+        assert_eq!(
+            output.status.success(),
+            passes,
+            "test on the results `{results}`"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn test_passes_only_when_the_build_and_every_shard_did() {
+    check_test_gate(CI);
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod test_gate_skipped {
+    use super::*;
+    negative_control!(
+        test_passes_only_when_the_build_and_every_shard_did,
+        "a skipped shard taken as passed",
+        expected = "test on the results `skipped skipped`",
+        check_test_gate(&edited_in(
+            CI,
+            "test",
+            "do [ \"$result\" = success ] ||",
+            "do [ \"$result\" = success ] || [ \"$result\" = skipped ] ||"
+        ))
+    );
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod test_gate_blind {
+    use super::*;
+    negative_control!(
+        test_passes_only_when_the_build_and_every_shard_did,
+        "a gate that doesn't need the shards",
+        expected = "what test needs",
+        check_test_gate(&edited(
+            CI,
+            "needs: [build-tests, test-shard]",
+            "needs: [build-tests]"
+        ))
+    );
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod test_gate_not_always {
+    use super::*;
+    negative_control!(
+        test_passes_only_when_the_build_and_every_shard_did,
+        "a gate skipped when a shard fails",
+        expected = "when test runs",
+        check_test_gate(&edited(CI, "if: always()\n    runs-on", "runs-on"))
+    );
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod test_shard_dropped {
+    use super::*;
+    negative_control!(
+        test_passes_only_when_the_build_and_every_shard_did,
+        "a shard dropped from the matrix",
+        expected = "the shards",
+        check_test_gate(&edited(
+            CI,
+            "shard: [1, 2, 3, 4, 5, 6]",
+            "shard: [1, 2, 3, 4, 5]"
+        ))
     );
 }
 

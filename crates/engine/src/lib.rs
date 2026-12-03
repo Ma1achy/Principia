@@ -99,6 +99,9 @@ pub mod trajectory;
 /// Placement on a blend chart: the nearest-point route over its forward map, and the ends' own routes.
 pub mod blend_place;
 
+/// Points of interest's maths: the signed saved point, its mark on a chart or a blend frame, and the near-match.
+pub mod points_of_interest;
+
 /// Time as the map's last coordinate: the playhead the window's centre along it, a pixel's time to an integer boundary
 /// index, read through the trajectory interface (TASK-M2-91).
 pub mod time_coordinate;
@@ -265,3 +268,7 @@ pub mod telemetry {
         mod session_header_fast_math;
     }
 }
+
+// The backwards table on an extended chart: the invariant chart with its spin edges unfolded, a table of sheet 1 only,
+// a state looked up as itself and as its time reverse; documented in the module itself, whose links resolve there.
+pub mod backwards_table_extended;

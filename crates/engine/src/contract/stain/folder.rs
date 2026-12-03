@@ -388,16 +388,21 @@ pub fn yours(id: &str) -> Result<&str, FolderError> {
     Ok(id)
 }
 
-/// The ids this build ships, read once.
-fn shipped_ids() -> &'static std::collections::BTreeSet<String> {
+/// The ids this build ships, read once; none where the registry is replaced (`render::registry::replaced_in`).
+fn shipped_ids() -> std::collections::BTreeSet<String> {
     static IDS: std::sync::OnceLock<std::collections::BTreeSet<String>> =
         std::sync::OnceLock::new();
-    // A registry that does not build ships nothing a node could name, so it reserves nothing.
-    IDS.get_or_init(|| {
+    let read = || {
+        // A registry that does not build ships nothing a node could name, so it reserves nothing.
         render::registry::registry()
             .map(|r| r.into_iter().map(|e| e.id).collect())
             .unwrap_or_default()
-    })
+    };
+    // Don't keep a replaced registry's ids: the next caller reads the build's own.
+    if render::registry::is_replaced() {
+        return read();
+    }
+    IDS.get_or_init(read).clone()
 }
 
 impl Folder {
@@ -430,8 +435,23 @@ impl Folder {
             ..
         } = walk;
         let mut by_id: BTreeMap<String, Vec<Shader>> = BTreeMap::new();
+        // An id is a file's name, so two that differ only in capitals are one file on a disk that ignores case: the
+        // later file, in path order, is refused rather than both used.
+        let mut found = found;
+        found.sort_by(|a, b| a.file.cmp(&b.file));
+        let mut folded: BTreeMap<String, String> = BTreeMap::new();
         for s in found {
-            by_id.entry(s.id.clone()).or_default().push(s);
+            match folded.get(&s.id.to_ascii_lowercase()) {
+                Some(first) if *first != s.id && !probe::lifted(Lift::CaseIgnored) => problems
+                    .push(Problem {
+                        file: s.file.clone(),
+                        why: format!("its id `{}` differs from `{first}` only in capitals", s.id),
+                    }),
+                _ => {
+                    folded.insert(s.id.to_ascii_lowercase(), s.id.clone());
+                    by_id.entry(s.id.clone()).or_default().push(s);
+                }
+            }
         }
         let mut shaders = BTreeMap::new();
         let mut duplicates = BTreeMap::new();
@@ -658,7 +678,7 @@ pub fn edited(graph: &StainGraph, node: NodeId, text: &str) -> Result<Occupant, 
         }
         Occupant::Custom(_) => return Ok(Occupant::Custom(text.to_owned())),
         Occupant::Field(f) => (format!("{FIELD_ID}{f}"), None),
-        Occupant::Builtin(name) => {
+        Occupant::Named(name) => {
             let e = render::registry::named(n.kind.into(), name)
                 .map_err(|e| GraphError(e.to_string()))?;
             (e.id.clone(), saved::node_version(&e.source))
@@ -1027,6 +1047,8 @@ pub mod probe {
     pub enum Lift {
         /// An id two files give takes the first file, unasked, as a scan that shadows would.
         FirstTaken,
+        /// Two ids that differ only in capitals are both used, as a scan that read ids as bytes would.
+        CaseIgnored,
         /// Any id is taken as yours, as a folder that trusted a header would.
         IdsUnchecked,
         /// Links are followed, as a folder that read through them would.

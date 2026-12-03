@@ -31,6 +31,17 @@ pub fn png_rows(image: &Image) -> impl Iterator<Item = &[u8]> {
 /// `image` as an 8-bit RGBA PNG, its rows from [`png_rows`], written to `out`. A target that is not 8-bit RGBA, or
 /// whose bytes are not `width × height` texels, is refused.
 pub fn write_png(image: &Image, out: impl Write) -> Result<(), String> {
+    write_png_with(image, &image.bytes, &[], out)
+}
+
+/// [`write_png`] with `bytes` as the pixels in place of the readback's (the same `width × height` RGBA texels) and
+/// each of `text` as a `tEXt` chunk, keyword then text, written before the image data.
+pub fn write_png_with(
+    image: &Image,
+    bytes: &[u8],
+    text: &[(&str, &str)],
+    out: impl Write,
+) -> Result<(), String> {
     if !rgba8(image.format) {
         return Err(format!(
             "{:?} is not an 8-bit RGBA target; the export writes Rgba8Unorm or Rgba8UnormSrgb",
@@ -38,10 +49,10 @@ pub fn write_png(image: &Image, out: impl Write) -> Result<(), String> {
         ));
     }
     let expected = image.width as usize * image.height as usize * image.texel_size();
-    if image.bytes.len() != expected || expected == 0 {
+    if bytes.len() != expected || expected == 0 {
         return Err(format!(
             "{} bytes for a {} × {} RGBA8 image ({expected} expected)",
-            image.bytes.len(),
+            bytes.len(),
             image.width,
             image.height
         ));
@@ -49,8 +60,14 @@ pub fn write_png(image: &Image, out: impl Write) -> Result<(), String> {
     let mut encoder = png::Encoder::new(out, image.width, image.height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
+    for (keyword, value) in text {
+        encoder
+            .add_text_chunk((*keyword).to_owned(), (*value).to_owned())
+            .map_err(|e| e.to_string())?;
+    }
     let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-    let data: Vec<u8> = png_rows(image).flatten().copied().collect();
+    let rows = bytes.chunks_exact(image.width as usize * image.texel_size());
+    let data: Vec<u8> = rows.flatten().copied().collect();
     writer.write_image_data(&data).map_err(|e| e.to_string())?;
     writer.finish().map_err(|e| e.to_string())
 }

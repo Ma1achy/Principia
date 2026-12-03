@@ -4,61 +4,40 @@
 //! **The criteria**, written before the first run:
 //! - **At a tilt.** A view at `τ = (30°, 20°)` into one target, under Lean each axis and under Tip as sheet, saved, left for
 //!   another preset and reopened: `(z₀, q₁, q₂)` bit for bit, the figure's pixels (the Home button's corner apart) equal to
-//!   the view's before the save, its angles 0 in the Tilt section, every control of it disabled, the tooltip the
-//!   not-built line, and Enter on each doing nothing, each still a sibling in the keyboard's order.
-//! - **The compass** on it, in tilt mode: a drag over the cube, the arrows in interaction mode and a pick of the third
-//!   axis's target send no `SetField` at all, and the status line reads the not-built line; a slice still moves it.
+//!   the view's before the save, its angles 0 in the Tilt section. Its own tilt is `saved_tilted_chart_tilt`'s.
 //! - **Untilted.** Six targets, the dimensions off the plane; a tilt is sent and the chart stays active over the whole span
 //!   of both maps, whatever rounding leaves of a component that is 0; saved again, its parent the saved chart, it reopens bit for bit.
 //! - **Home** on it returns its `(z₀, q₁, q₂)` bit for bit after a pan, a slice, a zoom and, untilted, a tilt, the three
 //!   section resets together too, each leaving the others' values; the zoom row reads × 1.00 at its scale.
 //!
 //! **Controls** (through `rejects`): a pair re-orthonormalised, under Lean; a figure of another zoom; the axes
-//!   swapped, and a pair off the targets; a Tilt section before
-//! the save, enabled; a tilt drag and the arrows before the save; a tilt control gone from the order; a Home that reads the
-//! preset's values; a slice's `z₀` taken for home.
+//!   swapped, and a pair off the targets; a Home that reads the preset's values; a slice's `z₀` taken for home.
 
 use std::sync::Arc;
 
-use eframe::egui::{vec2, Event, Key, Modifiers, Rect};
+use eframe::egui::{vec2, Key, Modifiers, Rect};
 use engine::contract::sim_config::{Latent, Plane, TiltMap};
-use engine::contract::view_ui::KeyMode;
 
 use super::f3_fills_window_mock::canvas;
-use super::mock_layout_splitters::drag;
-use super::save_view_as_chart::{
-    bits, click_lowest, depth, frames, gui, label, listed, save, tilt_view,
-};
-use super::support::{click_scope, frame_texts, headless, keys_on, press, rejects, FORMAT};
+use super::save_view_as_chart::{bits, click_lowest, frames, gui, label, save, tilt_view};
+use super::support::{click_scope, frame_texts, headless, press, rejects, FORMAT};
 use crate::app::App;
 use crate::capture::{render_frame, PIXELS_PER_POINT, SIZE};
 use crate::explore::compass;
 use crate::explore::manifold_view::reset::{self, SECTIONS};
-use crate::explore::manifold_view::saved::{own_angles, NOT_BUILT};
+use crate::explore::manifold_view::saved::own_angles;
 use crate::explore::manifold_view::tilt::{tilt_range, Angles};
 use crate::explore::manifold_view::{
-    self as mv, add, basis_edit, dot, norm, z0_edit, View, GAMMA, PRESET, TAU1, TAU2, TILT,
-    TILT_MAP_LEAN, TILT_MAP_SHEET, TILT_X, TILT_Y,
+    self as mv, add, basis_edit, dot, norm, z0_edit, View, PRESET, TILT, TILT_X,
 };
 use crate::headless::Headless;
 use crate::layout::Layout;
 use crate::mock::canvas::MockCanvas;
 use crate::mock::MockEngine;
 use crate::settings::Store;
-use crate::side::{EngineSide, MockSide};
+use crate::side::MockSide;
 
 const NONE: Modifiers = Modifiers::NONE;
-/// The Tilt section's controls that a chart saved at a tilt dims.
-const CONTROLS: [&str; 7] = [
-    TAU1,
-    TILT_X,
-    TAU2,
-    TILT_Y,
-    GAMMA,
-    TILT_MAP_SHEET,
-    TILT_MAP_LEAN,
-];
-
 fn plane(app: &App<MockSide>) -> Plane {
     app.snapshot().sim.plane.clone()
 }
@@ -111,7 +90,7 @@ fn orthonormalised(p: &Plane) -> Plane {
 }
 
 /// How many of the nodes inside the Tilt section below its header are disabled, and how many take input.
-fn tilt_inputs(h: &mut Headless, app: &mut App<MockSide>) -> (usize, usize) {
+pub(super) fn tilt_inputs(h: &mut Headless, app: &mut App<MockSide>) -> (usize, usize) {
     let output = h.frame(app, Vec::new());
     let rect = app.keyboard.place_of(TILT).expect("the section").rect;
     let layout = Layout::new(h.screen(), PIXELS_PER_POINT);
@@ -136,15 +115,6 @@ fn tilt_inputs(h: &mut Headless, app: &mut App<MockSide>) -> (usize, usize) {
     (dim.len(), live.len())
 }
 
-fn check_dimmed(h: &mut Headless, app: &mut App<MockSide>) {
-    let (dim, live) = tilt_inputs(h, app);
-    assert_eq!(live, 0, "every control dimmed");
-    assert!(
-        dim >= 10,
-        "three sliders, three boxes, two menus, two radios: {dim}"
-    );
-}
-
 #[test]
 fn saved_latent_chart_at_a_tilt_reopens_bitwise() {
     let canvas = canvas();
@@ -152,9 +122,6 @@ fn saved_latent_chart_at_a_tilt_reopens_bitwise() {
         let (mut app, mut h) = drawn(&canvas);
         tilt_view(&mut h, &mut app, map);
         let (was, picture) = (plane(&app), figure(&canvas, &mut app, &mut h));
-        rejects("a Tilt section before the save", || {
-            check_dimmed(&mut h, &mut app)
-        });
         save(&mut h, &mut app);
         leave_and_reopen(&mut h, &mut app, "Saved 1");
         let check = |p: &Plane| assert_eq!(bits(p), bits(&was), "{map:?}");
@@ -170,19 +137,6 @@ fn saved_latent_chart_at_a_tilt_reopens_bitwise() {
         let sim = app.snapshot().sim.clone();
         let own = own_angles(&app.manifold.charts, &sim);
         assert_eq!((own.tau1, own.tau2, own.gamma), (0.0, 0.0, 0.0));
-        check_dimmed(&mut h, &mut app);
-        // Its tooltip.
-        let at = app.keyboard.place_of(TAU2).expect("τ₂").rect.center();
-        let _ = h.frame(&mut app, vec![Event::PointerMoved(at)]);
-        frames(&mut h, &mut app, 14);
-        assert!(
-            frame_texts(&mut h, &mut app).iter().any(|t| t == NOT_BUILT),
-            "the tooltip"
-        );
-        let _ = h.frame(
-            &mut app,
-            vec![Event::PointerMoved(eframe::egui::pos2(720.0, 5.0))],
-        );
         app.set_field(basis_edit((
             sim.plane.q1.map(|v| v * 0.7),
             sim.plane.q2.map(|v| v * 0.7),
@@ -196,116 +150,6 @@ fn saved_latent_chart_at_a_tilt_reopens_bitwise() {
             "a zoom stays on it"
         );
     }
-}
-
-/// Puts the focus on scope `id`, keyboard navigation on.
-fn focus_on(h: &mut Headless, app: &mut App<MockSide>, id: &str) {
-    app.view.focus.path = app.keyboard.tree(app.view.mode).path_to(id);
-    app.view.focus.mode = KeyMode::Navigation;
-    keys_on(h, app);
-}
-
-#[test]
-fn saved_latent_chart_at_a_tilt_keeps_the_keyboard_order_inert() {
-    let (mut app, mut h) = gui(Store::default());
-    tilt_view(&mut h, &mut app, TiltMap::Lean);
-    let order = app.keyboard.tree(app.view.mode).children(Some(TILT));
-    save(&mut h, &mut app);
-    let check = |children: &[&str]| assert_eq!(children, order);
-    let children = app.keyboard.tree(app.view.mode).children(Some(TILT));
-    check(&children);
-    rejects("a dimmed control gone from the order", || {
-        check(&children[1..])
-    });
-    let before = (depth(&app), plane(&app));
-    for (i, id) in CONTROLS.into_iter().enumerate() {
-        // ↓ from the section's first reaches it.
-        focus_on(&mut h, &mut app, TAU1);
-        for _ in 0..i {
-            press(&mut h, &mut app, Key::ArrowDown, NONE);
-        }
-        assert_eq!(app.view.focus.path.last().map(String::as_str), Some(id));
-        let sent = app.side().engine().edits_applied();
-        press(&mut h, &mut app, Key::Enter, NONE);
-        press(&mut h, &mut app, Key::ArrowRight, NONE);
-        frames(&mut h, &mut app, 1);
-        assert_eq!(app.view.focus.mode, KeyMode::Navigation, "{id}");
-        assert_eq!(app.side().engine().edits_applied(), sent, "{id}");
-        assert_eq!((depth(&app), plane(&app)), before, "{id}");
-        assert_eq!(
-            app.view.focus.path.len(),
-            3,
-            "{id}: Enter goes into nothing"
-        );
-    }
-    // Off the chart they take the keys again.
-    app.undo();
-    frames(&mut h, &mut app, 2);
-    focus_on(&mut h, &mut app, TAU1);
-    press(&mut h, &mut app, Key::Enter, NONE);
-    rejects("a control that takes Enter", || {
-        assert_eq!(app.view.focus.mode, KeyMode::Navigation)
-    });
-}
-
-/// A tilt drag over the cube, then the compass's tilt arrows: how many edits they sent.
-fn compass_tilts(h: &mut Headless, app: &mut App<MockSide>) -> u64 {
-    app.manifold.compass.mode = mv::Touch::Tilt;
-    let sent = app.side().engine().edits_applied();
-    let square = compass::square(Layout::new(h.screen(), PIXELS_PER_POINT).compass);
-    drag(h, app, square.center(), square.center() + vec2(30.0, 12.0));
-    frames(h, app, 2);
-    focus_on(h, app, crate::explore::COMPASS_VIEW);
-    press(h, app, Key::Enter, NONE);
-    press(h, app, Key::ArrowRight, NONE);
-    press(h, app, Key::ArrowUp, NONE);
-    press(h, app, Key::Escape, NONE);
-    frames(h, app, 2);
-    app.side().engine().edits_applied() - sent
-}
-
-#[test]
-fn saved_latent_chart_at_a_tilt_refuses_the_compass() {
-    let (mut app, mut h) = gui(Store::default());
-    tilt_view(&mut h, &mut app, TiltMap::Sheet);
-    let none = |sent: u64| assert_eq!(sent, 0, "no SetField");
-    let says = |texts: &[String]| assert!(texts.iter().any(|t| t == NOT_BUILT), "{texts:?}");
-    let sent = compass_tilts(&mut h, &mut app);
-    rejects("a tilt drag and the arrows before the save", || none(sent));
-    tilt_view(&mut h, &mut app, TiltMap::Sheet);
-    save(&mut h, &mut app);
-    let quiet = frame_texts(&mut h, &mut app);
-    rejects("a status line with nothing refused", || says(&quiet));
-    none(compass_tilts(&mut h, &mut app));
-    says(&frame_texts(&mut h, &mut app));
-    // The third axis's pick, which is a target's here.
-    let snapshot = app.snapshot().clone();
-    let mut out = mv::Out::default();
-    for id in compass::AXIS_BUTTONS[2].2 {
-        mv::activate(id, &snapshot, &mut app.manifold, &mut out);
-    }
-    assert!(out.edits.is_empty() && out.commands.is_empty(), "{out:?}");
-    // A slice moves it, stays on it, and clears the line.
-    app.manifold.compass.mode = mv::Touch::Slice;
-    let sent = app.side().engine().edits_applied();
-    let square = compass::square(Layout::new(h.screen(), PIXELS_PER_POINT).compass);
-    drag(
-        &mut h,
-        &mut app,
-        square.center(),
-        square.center() + vec2(30.0, 12.0),
-    );
-    frames(&mut h, &mut app, 2);
-    assert!(app.side().engine().edits_applied() > sent, "a slice");
-    assert_eq!(label(&app).as_deref(), Some("Saved 1"));
-    let after = frame_texts(&mut h, &mut app);
-    assert!(after.iter().all(|t| t != NOT_BUILT), "cleared");
-    // And it is saved again from there, its parent the saved chart.
-    let was = plane(&app);
-    save(&mut h, &mut app);
-    assert_eq!(listed(&app), ["Saved 1", "Saved 2"]);
-    leave_and_reopen(&mut h, &mut app, "Saved 2");
-    assert_eq!(bits(&plane(&app)), bits(&was));
 }
 
 /// The tilt to `angles` on the app's view, as the Tilt section sends it.

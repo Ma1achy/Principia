@@ -10,7 +10,7 @@
 //!   called "Legend", never "Fate" (§G6). Its `running` swatch is the "not yet" style, the grey with a fine dot stipple
 //!   from the pixel position, never flat (R-399; `debug_not_yet`'s CPU mirror, REQ-COL-064's proposal).
 //!   The hover writes the cursor through a no-history SetField; the hover label names a fate only once it is decided,
-//!   reading "undecided · still interacting at t … of …" until then (§G2); at the horizon every sample is decided
+//!   reading "undecided · t … of …" until then (§G2); at the horizon every sample is decided
 //!   (a terminal state or `bounded`, payload §2); the GUI draws nothing over the figure but the label; the mock draws
 //!   the hover path, solid at the cursor's IC, which is on the slice, fainter where it leaves it; the Trajectory
 //!   panel's "under cursor" tab shows the same sample; moving off clears the label and the path, the panel
@@ -1324,14 +1324,14 @@ fn qa_legend_running_swatch_is_the_not_yet_style() {
 
 // --- REQ-GUI-172: the hover label, the hover path, the Trajectory panel ----------------------------------------------
 
-/// The hover label's text names a fate only once it is decided: before, "undecided · still interacting at t … of
-/// t_max" and no fate; after, the fate and no "undecided".
+/// The hover label's text names a fate only once it is decided: before, "undecided · t … of t_max" and no fate; after,
+/// the fate and no "undecided".
 fn check_label(label: &str, fate: Option<&str>, t_max: f64) {
     match fate {
         None => {
             assert!(
                 label.contains("undecided")
-                    && label.contains("still interacting at t")
+                    && label.contains("· t ")
                     && label.contains(&format!("of {t_max}")),
                 "an undecided sample's label reads `{label}`"
             );
@@ -1533,10 +1533,7 @@ fn qa_hover_label_path_and_under_cursor_follow_the_sample() {
     // Controls.
     rejects("an undecided label naming a fate", || {
         check_label(
-            &format!(
-                "undecided · still interacting at t 1.0 of {t_max} · {}",
-                swatch_label("bounded")
-            ),
+            &format!("undecided · t 1.0 of {t_max} · {}", swatch_label("bounded")),
             None,
             t_max,
         )

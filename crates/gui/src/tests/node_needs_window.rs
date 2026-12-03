@@ -36,13 +36,11 @@ const SIZE: [usize; 2] = [4, 4];
 
 const COMBINER: NodeId = NodeId(0);
 
-const FTLE_MISSING: &str = "Missing · needs the FTLE, which this run does not compute: it reads as not a number \
-                            here, so the node's pixels show the invalid treatment where its code checks for that, and \
-                            are not a measurement where it does not";
+const FTLE_MISSING: &str =
+    "Missing · needs the FTLE, which this run does not compute: reads as NaN here";
 
-const SPREAD_MISSING: &str = "Missing · needs the ensemble's spread, which a run with no ensemble does not have: it \
-                              reads as not a number here, so the node's pixels show the invalid treatment where its code \
-                              checks for that, and are not a measurement where it does not";
+const SPREAD_MISSING: &str =
+    "Missing · needs the ensemble's spread, which a run with no ensemble does not have: reads as NaN here";
 
 const CONSTANT: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5); }\n";
 
@@ -133,8 +131,9 @@ fn check_inspector() {
         "the FTLE's missing note in {texts:?}"
     );
     assert!(
-        texts.iter().any(|t| t
-            == "Measured range · no sample of ftle to measure in this run: drawn at its default"),
+        texts
+            .iter()
+            .any(|t| t == "Measured range · default: no ftle in this run"),
         "the unmeasured range in {texts:?}"
     );
     let palette = node(&g, NodeKind::Colour);
@@ -178,7 +177,7 @@ fn the_inspector_says_what_a_node_needs_and_what_the_run_lacks() {
 
 /// The `t_end_step` view into a combiner whose `u_range` is a plain `vec2` it reads.
 fn ranged() -> StainGraph {
-    let view = Occupant::Builtin("debug/generated/t_end_step".into());
+    let view = Occupant::Named("debug/generated/t_end_step".into());
     let text = node_source(NodeKind::Colour, &view)
         .expect("the view's source")
         .expect("a source");
@@ -228,8 +227,7 @@ fn check_range(ranges: RangesBroken, through_history: bool) {
     assert!(
         texts
             .iter()
-            .any(|t| t
-                .starts_with("Measured range · t_end_step over this run, on its view's scale: ")),
+            .any(|t| t.starts_with("Measured range · t_end_step: ")),
         "the range written, in {texts:?}"
     );
     assert_eq!(graph(&app), &g, "the graph is not edited by the write");

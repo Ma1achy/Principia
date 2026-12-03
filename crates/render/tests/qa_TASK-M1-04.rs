@@ -39,7 +39,7 @@ fn n(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
 }
 
 fn pass_through() -> Occupant {
-    Occupant::BuiltIn("pass_through".into())
+    Occupant::Named("pass_through".into())
 }
 
 fn src_const(v: f32) -> Occupant {
@@ -466,7 +466,7 @@ fn qa_one_path_a_builtin_is_a_custom_of_its_text() {
     let g = vec![
         n(
             Kind::Combiner,
-            Occupant::BuiltIn("no_such_combiner".into()),
+            Occupant::Named("no_such_combiner".into()),
             &[None, None],
         ),
         n(Kind::Out, Occupant::None, &[Some(0)]),

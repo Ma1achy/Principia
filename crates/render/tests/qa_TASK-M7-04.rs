@@ -554,7 +554,7 @@ fn stain(combiner: &str, colour: bool, brightness: bool) -> Stain {
         },
         Node {
             kind: Kind::Combiner,
-            occupant: Occupant::BuiltIn(combiner.into()),
+            occupant: Occupant::Named(combiner.into()),
             inputs: vec![Some(1), Some(2)],
         },
         Node {

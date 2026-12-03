@@ -146,17 +146,20 @@ fn check_reference(d: &Drawing, r: &serde_json::Value) {
 }
 
 /// The reference's readout as R-457 E6 reads it: each angle "τ₁ → z_q3 +30.0°" for the reference's "q₁→z_q3 +30.0°",
-/// a zero angle "0.0°", and both targets named in every mode, so the untilted slice mode gains the targets' line.
+/// a zero angle "0.0°", and both targets named in every mode, so the untilted slice mode gains the targets' line. Values
+/// only: the reference's mode line, "mode tilt", or its "mode slice · " prefix, is the lit Tilt or Slice button here.
 fn as_r457(reference: &[&str]) -> Vec<String> {
     let mut lines = Vec::new();
     for line in reference {
+        if *line == "mode tilt" {
+            continue;
+        }
+        let line = line.strip_prefix("mode slice · ").unwrap_or(line);
         let mut line = line.replace("q₁→", "τ₁ → ").replace("q₂→", "τ₂ → ");
         if line.contains("τ₁ → ") {
             line = line.replace(" +0.0°", " 0.0°");
         }
-        let normal = line
-            .strip_prefix("mode slice · plane ⟂ ")
-            .map(str::to_owned);
+        let normal = line.strip_prefix("plane ⟂ ").map(str::to_owned);
         lines.push(line);
         if let Some(axis) = normal {
             lines.push(format!("τ₁ → {axis} 0.0° · τ₂ → {axis} 0.0°"));
@@ -168,21 +171,21 @@ fn as_r457(reference: &[&str]) -> Vec<String> {
 #[test]
 fn mock_compass_cube_reads_the_reference_readout_as_r457() {
     let tilted = as_r457(&["mode tilt", "q₁→z_q3 +30.0° · q₂→z_q3 +0.0°", "γ +0.0°"]);
-    assert_eq!(
-        tilted,
-        ["mode tilt", "τ₁ → z_q3 +30.0° · τ₂ → z_q3 0.0°", "γ +0.0°"]
-    );
+    assert_eq!(tilted, ["τ₁ → z_q3 +30.0° · τ₂ → z_q3 0.0°", "γ +0.0°"]);
     let slice = as_r457(&["mode slice · plane ⟂ z_q3", "z_q3 = +0.25 of range"]);
     assert_eq!(
         slice,
         [
-            "mode slice · plane ⟂ z_q3",
+            "plane ⟂ z_q3",
             "τ₁ → z_q3 0.0° · τ₂ → z_q3 0.0°",
             "z_q3 = +0.25 of range"
         ]
     );
     rejects("the slice mode without its targets", || {
         assert_eq!(slice.len(), 2)
+    });
+    rejects("the reference's mode line kept", || {
+        assert!(tilted.iter().chain(&slice).any(|l| l.starts_with("mode ")))
     });
 }
 
@@ -250,15 +253,8 @@ fn mock_compass_cube_readout_per_mode() {
     let v = view(30.0, -12.5, 45.0, 1.0);
     let p = plane(&v, [0.0, 0.0, -0.4]);
     let tilt = compass::readout(&p.z0, &v, Touch::Tilt);
-    assert_eq!(
-        tilt,
-        [
-            "mode tilt",
-            "τ₁ → z_q3 +30.0° · τ₂ → z_q3 -12.5°",
-            "γ +45.0°"
-        ]
-    );
-    // Under the hint, Lean each axis's angle between the axes and each screen axis's components.
+    assert_eq!(tilt, ["τ₁ → z_q3 +30.0° · τ₂ → z_q3 -12.5°", "γ +45.0°"]);
+    // Under the readout, Lean each axis's angle between the axes and each screen axis's components.
     let (q1, q2) = v.basis();
     assert_eq!(
         compass::axes_lines(&v, &q1, &q2),
@@ -272,7 +268,7 @@ fn mock_compass_cube_readout_per_mode() {
     assert_eq!(
         slice,
         [
-            "mode slice · τ₁ → z_q3 +30.0° · τ₂ → z_q3 -12.5°",
+            "τ₁ → z_q3 +30.0° · τ₂ → z_q3 -12.5°",
             "z_q3 = -0.40 of range"
         ]
     );
@@ -280,13 +276,13 @@ fn mock_compass_cube_readout_per_mode() {
     let v2 = view(0.0, 5.0, 0.0, 1.0);
     assert_eq!(
         compass::readout(&p.z0, &v2, Touch::Slice)[0],
-        "mode slice · τ₁ → z_q3 0.0° · τ₂ → z_q3 +5.0°"
+        "τ₁ → z_q3 0.0° · τ₂ → z_q3 +5.0°"
     );
     assert_eq!(compass::signed(-0.0, 1), "+0.0", "no negative zero");
     assert_eq!(compass::signed(0.0, 2), "+0.00");
     assert_eq!(compass::signed(-0.004, 2), "-0.00");
     rejects("slice mode reading 'plane ⟂' while tilted", || {
-        assert_eq!(slice[0], "mode slice · plane ⟂ z_q3")
+        assert_eq!(slice[0], "plane ⟂ z_q3")
     });
 }
 
@@ -770,7 +766,7 @@ fn mock_compass_cube_capture_records_each_case_at_rest() {
                 [1.0, 1.0, 0.25],
                 [-1.0, 1.0, 0.25],
             ],
-            "mode slice · plane ⟂ z_q3",
+            "plane ⟂ z_q3",
         ),
         (
             CompassCase::Tilt0,
@@ -780,7 +776,7 @@ fn mock_compass_cube_capture_records_each_case_at_rest() {
                 [1.0, 1.0, 0.0],
                 [-1.0, 1.0, 0.0],
             ],
-            "mode tilt",
+            "γ ",
         ),
         (
             CompassCase::TiltRect,
@@ -790,7 +786,7 @@ fn mock_compass_cube_capture_records_each_case_at_rest() {
                 [-1.0, -1.0, -t],
                 [-1.0, 1.0, -t],
             ],
-            "mode tilt",
+            "γ ",
         ),
         // Tip as sheet, the default: the turn by m = 45√2° about (e_a − e_b)/√2, normal
         // (−sin m/√2, −sin m/√2, cos m), so the plane meets the edge (−1, y, −1) at y = 1 − cos m/(sin m/√2).
@@ -804,12 +800,19 @@ fn mock_compass_cube_capture_records_each_case_at_rest() {
                 [-1.0, k, -1.0],
                 [k, -1.0, -1.0],
             ],
-            "mode tilt",
+            "γ ",
         ),
     ];
-    for (case, polygon, first) in cases {
+    // Each mode by a line only it reads: slice mode's normal, tilt mode's rotation.
+    for (case, polygon, mode_line) in cases {
         let (rec, want) = captured(case);
-        assert_eq!(rec["readout"][0], first, "{case:?}");
+        let lines = rec["readout"].as_array().expect("a readout");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.as_str().is_some_and(|l| l.starts_with(mode_line))),
+            "{case:?}: {lines:?}"
+        );
         assert_eq!(rec["square"], serde_json::json!([172.0, 172.0]));
         check_polygon(&rec, &polygon);
         assert_eq!(rec, want, "{case:?} recorded at rest");

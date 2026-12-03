@@ -294,7 +294,7 @@ fn stain(colour: Occupant, brightness: Occupant, post: Option<String>) -> Stain 
         node(Kind::Brightness, brightness, vec![Some(0)]),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn("replace_l".to_owned()),
+            Occupant::Named("replace_l".to_owned()),
             vec![Some(1), Some(2)],
         ),
     ];
@@ -496,7 +496,7 @@ fn check_outcome(colour: Occupant) {
 
 #[test]
 fn qa_m2_34_presentation_outcome_view() {
-    check_outcome(Occupant::BuiltIn(outcome::name().to_owned()));
+    check_outcome(Occupant::Named(outcome::name().to_owned()));
 }
 
 /// The outcome occupant's first test, the lane and `decode_failed` beside it, as REQ-COL-108 and R-511 put it.
@@ -922,7 +922,7 @@ fn debug_stains() -> Vec<(&'static str, Stain, Option<Field>)> {
         (
             "the outcome view",
             stain(
-                Occupant::BuiltIn(outcome::name().to_owned()),
+                Occupant::Named(outcome::name().to_owned()),
                 Occupant::None,
                 None,
             ),

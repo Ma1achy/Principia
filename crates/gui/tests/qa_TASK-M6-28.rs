@@ -1538,7 +1538,7 @@ fn qa_mock_windows_inspector_frame_tabs_panes_and_one_timeline() {
     ));
     let lowered: Vec<String> = inside.iter().map(|t| lower(t)).collect();
     // (The panes' captions are painted, not named: their look is the screenshot's, 05_inspectors/mock_inspector.)
-    for want in ["listen", "one timeline", "latent z"] {
+    for want in ["listen", "t 0.00 /", "latent z"] {
         assert!(
             lowered.iter().any(|t| t.contains(want)),
             "Inspector with an orbit: no `{want}` in {inside:?}"

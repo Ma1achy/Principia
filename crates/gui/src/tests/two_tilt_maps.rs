@@ -683,7 +683,7 @@ fn readout_components_are_the_stored_basis() {
     });
 }
 
-/// Criterion: under either map the compass column's last lines (under the hint) are each screen axis's unit components
+/// Criterion: under either map the compass column's last lines (under the readout) are each screen axis's unit components
 /// after `γ`, two decimals,
 /// terms below 0.005 omitted, named as the cube names them: at 45°/45° one target Tip as sheet reads
 /// "H = 0.72 z_α − 0.28 z_β + 0.63 z_q3" and "V = −0.28 z_α + 0.72 z_β + 0.63 z_q3", Lean each axis

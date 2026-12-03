@@ -63,9 +63,9 @@ use crate::dispatch::{self, Class};
 use crate::explore::lock::GOLD;
 use crate::explore::manifold_view::tilt::{tilt_range, Angles};
 use crate::explore::manifold_view::{
-    add, axis, chart_coords, close_under_console, norm, normal_edit, plane_edit, plane_s, point,
-    target_choices, target_edit, turned_about, z0_edit, Out, Scratch, Target, Touch, View, AXES,
-    Z0_HALF_RANGE,
+    add, axis, chart_coords, close_under_console, frame_edit, norm, normal_edit, plane_edit,
+    plane_s, point, saved_tilt, target_choices, target_edit, turned_about, z0_edit, Out, Scratch,
+    Target, Touch, View, AXES, Z0_HALF_RANGE,
 };
 use crate::explore::{
     COMPASS, COMPASS_BADGE, COMPASS_D, COMPASS_D_ENTRIES, COMPASS_H, COMPASS_H_ENTRIES,
@@ -83,10 +83,10 @@ pub const TITLE: &str = "Compass";
 pub const TILT_BUTTON: &str = "Tilt";
 /// The Slice button's label (a look choice, R-390).
 pub const SLICE_BUTTON: &str = "Slice";
-/// The hint under the buttons in tilt mode, reworded for the reference's drags (a look choice, R-390; R-451 B7).
-pub const HINT_TILT: &str = "drag across to tilt q₁, up and down to tilt q₂";
-/// The hint under the buttons in slice mode (a look choice, R-390; R-451 B7), the drag along the normal (R-465).
-pub const HINT_SLICE: &str = "drag along the normal to move the plane";
+/// The cube's hover tip in tilt mode, for the reference's drags.
+pub const HINT_TILT: &str = "Drag across: tilt q₁ · up and down: tilt q₂";
+/// The cube's hover tip in slice mode: the drag along the normal.
+pub const HINT_SLICE: &str = "Drag along the normal: move the plane";
 /// The pin's label, as 08_lock.png's.
 pub const PINNED: &str = "pinned";
 /// The badge's text (R-459).
@@ -537,7 +537,7 @@ pub struct Drawing {
     pub numbers: Vec<Label>,
     /// The readout's lines.
     pub readout: Vec<String>,
-    /// The lines under the hint: [`axes_lines`].
+    /// The lines under the readout: [`axes_lines`].
     pub axes: Vec<String>,
     /// The pin, in the cube's frame, while locked.
     pub pin: Option<P3>,
@@ -793,27 +793,52 @@ pub fn pick(id: &str, sim: &SimConfig, scratch: &mut Scratch, out: &mut Out) -> 
         scratch.compass.mode,
         scratch.compass.active(),
     );
-    send_pick(pick_edit(sim, edge, to, shows), edge, sim, scratch, out);
+    if let Some(edit) = pick_on(sim, scratch, edge, to, shows) {
+        out.edit(edit, None, scratch);
+    }
     true
 }
 
-/// Sends the pick `edit` on `edge`, but for a third axis's that tilts, on a chart saved at a tilt: refused.
-fn send_pick(
-    edit: Option<SetField>,
-    edge: Edge,
+/// [`pick_edit`] on the active chart: on a chart saved at a tilt the third axis's target is one of the targets that chart
+/// offers, tilted in its frame, and its slice normal moves the frame's alone.
+fn pick_on(
     sim: &SimConfig,
-    scratch: &mut Scratch,
-    out: &mut Out,
-) {
-    let Some(edit) = edit else { return };
-    let tilts = matches!(
-        edit.edit,
-        Edit::Sim(SimField::SliceFrame { basis: Some(_), .. })
-    );
-    if edge == Edge::D && tilts && scratch.charts.refuse(sim) {
-        return;
+    scratch: &Scratch,
+    edge: Edge,
+    to: usize,
+    shows: Shows,
+) -> Option<SetField> {
+    let Some(chart) = scratch.charts.tilting(sim).filter(|_| edge == Edge::D) else {
+        return pick_edit(sim, edge, to, shows);
+    };
+    match shows {
+        Shows::X => saved_tilt::pick(chart, sim, Target::X, to),
+        Shows::Y => saved_tilt::pick(chart, sim, Target::Y, to),
+        Shows::Normal => {
+            let frame = sim.slice.frame;
+            let index = u32::try_from(to).ok()?;
+            let offered = choices(&View::read(sim), edge).contains(&to);
+            (offered && index != frame.normal).then(|| {
+                let moved = SliceFrame {
+                    normal: index,
+                    ..frame
+                };
+                frame_edit(moved, None)
+            })
+        }
     }
-    out.edit(edit, None, scratch);
+}
+
+/// The tilt edit turning `τ₁` by `d1` and `τ₂` by `d2` degrees on the active chart: [`tilt`], or on a chart saved at a
+/// tilt its own in the frame of its pair.
+fn turned(sim: &SimConfig, scratch: &Scratch, d1: f64, d2: f64) -> Option<SetField> {
+    match scratch.charts.tilting(sim) {
+        Some(chart) => {
+            let now = saved_tilt::angles(sim);
+            saved_tilt::turn(chart, sim, now.tau1 + d1, now.tau2 + d2)
+        }
+        None => Some(tilt(&sim.plane, &sim.slice.frame, d1, d2)),
+    }
 }
 
 /// An axis name on the edge `edge`, centred on it and pushed [`LABEL_OUT`] outward from the cube's centre.
@@ -920,12 +945,12 @@ pub fn rotation_readout(view: &View) -> String {
     format!("γ {}°", signed(Angles::of(view).gamma, 1))
 }
 
-/// The readout of `mode` for `z₀` and `view` (R-451 B5): slice mode, "mode slice · plane ⟂ `<axis>`" untilted, the
-/// targets on a line of their own, or the tilt with a tilt set, then "`<axis>` = +0.25 of range", `<axis>` the slice
-/// normal; tilt mode, "mode tilt", the tilt and the rotation. Both targets are named with their angles in either mode
-/// too. Where `s < `[`DRAW_CUT`], a line "no plane drawn: s < 10⁻³ at τ₁ = <τ₁>°, τ₂ = <τ₂>° (Lean each axis)"
+/// The readout of `mode` for `z₀` and `view`, values only, the mode being the lit Tilt or Slice button:
+/// slice mode, "plane ⟂ `<axis>`" untilted, then the targets, or the tilt alone with a tilt set, then
+/// "`<axis>` = +0.25 of range", `<axis>` the slice normal; tilt mode, the tilt and the rotation. Both targets are named
+/// with their angles in either mode. Where `s < `[`DRAW_CUT`], a line "no plane drawn: s < 10⁻³ at τ₁ = <τ₁>°, τ₂ = <τ₂>° (Lean each axis)"
 /// (under Lean each axis only: Tip as sheet's basis is orthonormal). The warnings, the mirrored
-/// partner and the components are [`axes_lines`], drawn under the hint.
+/// partner and the components are [`axes_lines`], drawn under the readout.
 pub fn readout(z0: &Latent, view: &View, mode: Touch) -> Vec<String> {
     readout_active(z0, view, mode, None)
 }
@@ -943,9 +968,9 @@ pub fn readout_active(
     let mut lines = match mode {
         Touch::Slice => {
             let mut lines = if tilted {
-                vec![format!("mode slice · {}", tilt_readout(view))]
+                vec![tilt_readout(view)]
             } else {
-                vec![format!("mode slice · plane ⟂ {axis}"), tilt_readout(view)]
+                vec![format!("plane ⟂ {axis}"), tilt_readout(view)]
             };
             lines.push(format!(
                 "{axis} = {} of range",
@@ -953,11 +978,7 @@ pub fn readout_active(
             ));
             lines
         }
-        Touch::Tilt => vec![
-            "mode tilt".to_owned(),
-            tilt_readout(view),
-            rotation_readout(view),
-        ],
+        Touch::Tilt => vec![tilt_readout(view), rotation_readout(view)],
     };
     if drawn_normal(&gesture_view(view, mode, active)).is_none() {
         let a = Angles::of(view);
@@ -970,12 +991,12 @@ pub fn readout_active(
     lines
 }
 
-/// The column's lines under the readout and its hint: Lean each axis's warnings ([`lean_warnings`]),
+/// The column's lines under the readout: Lean each axis's warnings ([`lean_warnings`]),
 /// past 90° of tip the mirrored partner ([`mirrored_line`]), last the components of the stored basis `(q₁, q₂)`
 /// ([`components`]). The plan is unclear here: it puts these lines in the readout, but the readout is what the bottom
 /// row's least height and the compass's least width hold whole, and five more lines fit neither, nor the artboard's
-/// window; chose a block of its own under the hint, in the column's scroll and outside what the focus on the compass
-/// element brings into view, because it keeps every least size as measured and the keys' readout and hint in view.
+/// window; chose a block of its own under the readout, in the column's scroll and outside what the focus on the compass
+/// element brings into view, because it keeps every least size as measured and the keys' readout in view.
 pub fn axes_lines(view: &View, q1: &Latent, q2: &Latent) -> Vec<String> {
     let mut lines = lean_warnings(view);
     lines.extend(mirrored_line(view));
@@ -1666,7 +1687,6 @@ pub fn adjust(adjust: &Adjust, sim: &SimConfig, scratch: &mut Scratch, out: &mut
         }
     }
     match scratch.compass.mode {
-        Touch::Tilt if scratch.charts.refuse(sim) => {}
         Touch::Tilt => {
             let Base::Degrees(degrees) = StepKind::Tilt.base().times(adjust.times) else {
                 unreachable!("the compass's tilt step is in degrees")
@@ -1675,7 +1695,9 @@ pub fn adjust(adjust: &Adjust, sim: &SimConfig, scratch: &mut Scratch, out: &mut
                 Direction::Left | Direction::Right => (degrees, 0.0),
                 Direction::Up | Direction::Down => (0.0, degrees),
             };
-            out.edit(tilt(plane, frame, d1, d2), Some(Touch::Tilt), scratch);
+            if let Some(edit) = turned(sim, scratch, d1, d2) {
+                out.edit(edit, Some(Touch::Tilt), scratch);
+            }
         }
         Touch::Slice => {
             let Base::OfRange(fraction) = StepKind::SliceNormal.base().times(adjust.times) else {
@@ -1878,10 +1900,19 @@ pub fn take(ui: &Ui, rect: Rect, sim: &SimConfig, scratch: &mut Scratch, out: &m
     let square = square(rect);
     // In a grid view a drag does nothing (R-452 C1): the cube takes none.
     if scratch.compass.view == CompassView::Cube {
-        let response = ui.interact(square, egui::Id::new("compass cube"), Sense::drag());
+        let response = ui
+            .interact(square, egui::Id::new("compass cube"), Sense::drag())
+            .on_hover_text(cube_tip(scratch.compass.mode));
         if response.drag_started() {
             let now = out.now(sim);
-            let drag = Drag::start(scratch.compass.mode, &now.plane, &now.slice.frame);
+            let mut drag = Drag::start(scratch.compass.mode, &now.plane, &now.slice.frame);
+            if scratch.charts.tilting(&now).is_some() {
+                // A chart saved at a tilt: the drag starts from its own angles, the frame's.
+                let own = saved_tilt::angles(&now);
+                drag.from = (own.tau1, own.tau2);
+                drag.tau = drag.from;
+                drag.range = tilt_range(now.slice.frame.tilt_map);
+            }
             scratch.compass.drag = Some(drag.pinned(&now.plane, &now.lock));
         }
         // The frame's one edit, the pointer's moves this frame summed: sent when they move the drag's targets (R-458
@@ -1895,7 +1926,7 @@ pub fn take(ui: &Ui, rect: Rect, sim: &SimConfig, scratch: &mut Scratch, out: &m
         if let Some(mut drag) = scratch.compass.drag {
             let was = drag;
             let moves = response.drag_delta() != Vec2::ZERO;
-            if !(drag.mode == Touch::Tilt && moves && scratch.charts.refuse(&out.now(sim))) {
+            if moves {
                 drag.moved(response.drag_delta(), square);
             }
             scratch.compass.drag = Some(drag);
@@ -1903,12 +1934,12 @@ pub fn take(ui: &Ui, rect: Rect, sim: &SimConfig, scratch: &mut Scratch, out: &m
                 let now = out.now(sim);
                 let (plane, frame) = (&now.plane, &now.slice.frame);
                 let edit = match drag.mode {
-                    Touch::Tilt => Some(tilt(
-                        plane,
-                        frame,
+                    Touch::Tilt => turned(
+                        &now,
+                        scratch,
                         drag.tau.0 - was.tau.0,
                         drag.tau.1 - was.tau.1,
-                    )),
+                    ),
                     Touch::Slice => slice(plane, frame, drag.amount - was.amount),
                 };
                 if let Some(edit) = edit {
@@ -1925,13 +1956,22 @@ pub fn take(ui: &Ui, rect: Rect, sim: &SimConfig, scratch: &mut Scratch, out: &m
     }
 }
 
+/// The cube's hover tip in `mode`: how its drag moves the plane.
+pub fn cube_tip(mode: Touch) -> &'static str {
+    match mode {
+        Touch::Tilt => HINT_TILT,
+        Touch::Slice => HINT_SLICE,
+    }
+}
+
 /// Draws the compass in `rect`, `sim` the state the frame's sends leave ([`Out::now`]), the edit [`take`] sent this
 /// frame among them, and takes its buttons' clicks: the Cube
 /// view's cube, or the Plücker view's grid, its position readout and its cells' clicks, or the Jacobi and Shape views'
-/// grid, what it says under it and its cells' clicks; beside it the title, the Tilt and Slice buttons, the view buttons, the view's readout and
-/// its hint. That column never leaves the panel: past its foot it scrolls, by the wheel or the bar, which is drawn while
-/// there is more, and a button the focus moves to comes into view (`keys`), as a window's sections do. The focus moving
-/// to the compass element scrolls the column to its end, so the keys reach the readout they change and the hint.
+/// grid, what it says under it and its cells' clicks; beside it the title, the Tilt and Slice buttons, the view buttons, each
+/// grid view's help its button's hover tip, and the view's readout. That column never leaves the panel: past its foot it
+/// scrolls, by the wheel or the bar, which is drawn while there is more, and a button the focus moves to comes into view
+/// (`keys`), as a window's sections do. The focus moving to the compass element scrolls the column to its end, so the
+/// keys reach the readout they change.
 pub fn show(
     ui: &mut Ui,
     rect: Rect,
@@ -1962,7 +2002,7 @@ pub fn show(
         ui.ctx().request_repaint();
     }
     let painter = ui.painter_at(rect);
-    let (readout, hint, axes) = match view {
+    let (readout, axes) = match view {
         CompassView::Cube => {
             // The readout reads the frame's target: `sim`, the plane as this frame's edits leave it.
             let drawing = current(rect, sim, &scratch.compass);
@@ -1978,11 +2018,7 @@ pub fn show(
                     scratch.compass.view = CompassView::Plucker;
                 }
             }
-            let hint = match scratch.compass.mode {
-                Touch::Tilt => HINT_TILT,
-                Touch::Slice => HINT_SLICE,
-            };
-            (drawing.readout, hint, drawing.axes)
+            (drawing.readout, drawing.axes)
         }
         CompassView::Plucker => {
             let read = View::read(sim);
@@ -1990,7 +2026,7 @@ pub fn show(
                 views::plucker_drawing_with(square, plane, read.d, scratch.compass.cursor);
             views::paint_plucker(&painter, &visuals, &drawing);
             cells(ui, &drawing, sim, scratch, out);
-            (vec![drawing.readout], views::PLUCKER_HELP, Vec::new())
+            (vec![drawing.readout], Vec::new())
         }
         CompassView::Jacobi | CompassView::Shape => {
             let set = view.physical().expect("a physical view");
@@ -2017,7 +2053,7 @@ pub fn show(
                 physical::at_pole(decoder, set, &sim.links, &read_at(sim, &scratch.compass));
             under_grid(ui, square, place, at_pole, push.degenerate);
             let lines = vec![physical::readout(set, &push)];
-            (lines, physical::HELP, Vec::new())
+            (lines, Vec::new())
         }
     };
     let text = Rect::from_min_max(
@@ -2068,6 +2104,10 @@ pub fn show(
             column.horizontal_wrapped(|ui| {
                 for (view, id, label) in views::VIEWS {
                     let button = ui.selectable_label(scratch.compass.view == view, label);
+                    let button = match view.help() {
+                        Some(help) => button.on_hover_text(help),
+                        None => button,
+                    };
                     keys.place(id, &button);
                     if button.clicked() {
                         scratch.compass.view = view;
@@ -2077,9 +2117,6 @@ pub fn show(
             for line in &readout {
                 let job = readout_line(column, &visuals, line, active, normal);
                 column.label(job);
-            }
-            if !hint.is_empty() {
-                column.label(RichText::new(hint).weak().small());
             }
             if keys.focused.as_deref() == Some(COMPASS_VIEW) {
                 column.scroll_to_cursor(Some(egui::Align::BOTTOM));
@@ -2200,8 +2237,9 @@ fn axis_buttons(
         });
         close_under_console(&button, scratch.console_top);
         if picked != shown {
-            let edit = pick_edit(sim, edge, picked, drawing.third);
-            send_pick(edit, edge, sim, scratch, out);
+            if let Some(edit) = pick_on(sim, scratch, edge, picked, drawing.third) {
+                out.edit(edit, None, scratch);
+            }
         }
     }
 }

@@ -321,7 +321,7 @@ fn shipped() -> Vec<(NodeKind, Occupant)> {
     library()
         .expect("the library")
         .into_iter()
-        .map(|e| (e.slot, Occupant::Builtin(e.name)))
+        .map(|e| (e.slot, Occupant::Named(e.name)))
         .chain(fields.map(|f| (NodeKind::Source, Occupant::Field(f))))
         .collect()
 }
@@ -469,7 +469,7 @@ fn moving_every_control_to_its_ends_leaves_the_source_the_id_and_the_folder() {
     untouched(&memory);
     let palette = (
         NodeKind::Colour,
-        Occupant::Builtin(engine::contract::legend::outcome_palette().to_owned()),
+        Occupant::Named(engine::contract::legend::outcome_palette().to_owned()),
     );
     rejects("a setting written into the source", || {
         let into_source = |mut g: StainGraph, node: NodeId| {

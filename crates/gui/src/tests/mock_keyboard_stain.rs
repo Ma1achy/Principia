@@ -383,7 +383,7 @@ fn mock_keyboard_stain_choice_and_edit_wgsl() {
     assert_eq!(depth(&app), d + 1);
     assert_eq!(
         graph(&app).node(COMBINER).unwrap().occupant,
-        Occupant::Builtin("replace_l".into())
+        Occupant::Named("replace_l".into())
     );
     // Past the choices and Replace-L's controls: Edit this node's WGSL, then Duplicate and Revert, both disabled.
     for _ in 0..4 {
@@ -405,7 +405,7 @@ fn mock_keyboard_stain_choice_and_edit_wgsl() {
     rejects("the occupant unchanged", || {
         assert_eq!(
             graph(&app).node(COMBINER).unwrap().occupant,
-            Occupant::Builtin("multiply".into())
+            Occupant::Named("multiply".into())
         )
     });
 }

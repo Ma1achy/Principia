@@ -592,18 +592,14 @@ fn tilt_targets_the_readout_names_both_targets() {
     };
     let z0 = [0.0; 8];
     let tilt = compass::readout(&z0, &start, Touch::Tilt);
-    check_readout(&tilt[1], "z_q3", "+12.0", "z_μ1", "0.0");
+    check_readout(&tilt[0], "z_q3", "+12.0", "z_μ1", "0.0");
     let slice = compass::readout(&z0, &start, Touch::Slice);
-    assert_eq!(
-        slice[0],
-        format!("mode slice · {}", tilt[1]),
-        "slice mode names them too"
-    );
+    assert_eq!(slice[0], tilt[0], "slice mode names them too");
     // The app's compass reads them out, its frame the snapshot's.
     let (mut app, mut h) = app_at(&start);
     let texts = frame_texts(&mut h, &mut app);
-    assert!(texts.contains(&tilt[1]), "{texts:?}");
+    assert!(texts.contains(&tilt[0]), "{texts:?}");
     rejects("the targets swapped", || {
-        check_readout(&tilt[1], "z_μ1", "+12.0", "z_q3", "0.0")
+        check_readout(&tilt[0], "z_μ1", "+12.0", "z_q3", "0.0")
     });
 }

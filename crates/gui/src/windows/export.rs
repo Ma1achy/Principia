@@ -57,12 +57,11 @@ pub const MULTIPLES: [u32; 3] = [1, 2, 4];
 /// The image format: PNG, the one that carries pxpack (§G5).
 pub const PNG: &str = "PNG";
 /// Present's label (04_windows.png).
-pub const PRESENT_LABEL: &str = "Present (hide all chrome)";
-/// The line beside it.
-pub const PRESENT_NOTE: &str = "Esc returns";
-/// The line under the image's controls (§G5).
-pub const IMAGE_NOTE: &str =
-    "the picture carries its own settings: open it to recreate the view exactly";
+pub const PRESENT_LABEL: &str = "Present";
+/// Present's hover tip.
+pub const PRESENT_NOTE: &str = "Hide all chrome · Esc returns";
+/// The embed-the-view checkbox's hover tip (§G5).
+pub const IMAGE_NOTE: &str = "Opening the PNG recreates the view";
 /// What a file control says on the mock.
 pub const NO_FILE: &str = "the mock writes and reads no file";
 
@@ -239,10 +238,11 @@ pub fn show(
             }
         });
         let mut pxpack = state.pxpack;
-        let embed = ui.add(Checkbox::new(&mut pxpack, "embed the view (pxpack)"));
+        let embed = ui
+            .add(Checkbox::new(&mut pxpack, "embed the view (pxpack)"))
+            .on_hover_text(IMAGE_NOTE);
         let mut wgsl = state.wgsl;
         let shader = ui.add(Checkbox::new(&mut wgsl, "embed the stain's WGSL"));
-        note(ui, IMAGE_NOTE);
         let save = ui.button("Save PNG…");
         for (id, r) in [(PXPACK, &embed), (WGSL, &shader), (SAVE_PNG, &save)] {
             if r.clicked() {
@@ -282,12 +282,11 @@ pub fn show(
     });
     section(ui, keys, PRESENT_SECTION, "Present", |ui, keys| {
         ui.horizontal(|ui| {
-            let present = ui.button(PRESENT_LABEL);
+            let present = ui.button(PRESENT_LABEL).on_hover_text(PRESENT_NOTE);
             if present.clicked() {
                 clicked.push(PRESENT);
             }
             keys.place(PRESENT, &present);
-            note(ui, PRESENT_NOTE);
         });
     });
     let mut act = None;

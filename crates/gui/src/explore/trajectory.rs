@@ -129,7 +129,7 @@ pub const KEPT_TAB_IDS: [ScopeId; MAX_KEPT] = [
 /// The title.
 pub const TITLE: &str = "Trajectory";
 /// What the panel shows before any sample was hovered over the figure.
-pub const NO_SAMPLE: &str = "move the pointer over the figure";
+pub const NO_SAMPLE: &str = "no orbit";
 /// The first tab's label while a pin is held (R-453 D2).
 pub const PINNED: &str = "pinned";
 /// The first tab's label without a pin.
@@ -1008,7 +1008,7 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
     rows(ui, a.rows, orbit.as_ref(), panel);
 }
 
-/// The summary line: the orbit's, or what to do before any.
+/// The summary line: the orbit's, or [`NO_SAMPLE`] before any.
 fn summary_line(ui: &mut Ui, orbit: Option<&Sample>) {
     let text = orbit.map_or(NO_SAMPLE.to_owned(), summary);
     ui.label(RichText::new(text).monospace().weak().small());
@@ -1297,12 +1297,13 @@ fn rows(ui: &mut Ui, rect: Rect, orbit: Option<&Sample>, panel: &mut Panel<'_>) 
         row.label(RichText::new(format!("t {:.1}", scratch.orbit_t.min(span))).monospace());
     });
     column.horizontal(|row| {
-        let listen = row.add(Button::selectable(scratch.listen, "listen"));
+        let listen = row
+            .add(Button::selectable(scratch.listen, "listen"))
+            .on_hover_text(LISTEN_MAPPING);
         keyboard.place_widget(LISTEN, &listen);
         if listen.clicked() {
             scratch.listen = !scratch.listen;
         }
-        row.label(RichText::new(LISTEN_MAPPING).weak().small());
         let follow = row.checkbox(&mut scratch.follow, "follow cursor");
         keyboard.place_widget(FOLLOW, &follow);
     });

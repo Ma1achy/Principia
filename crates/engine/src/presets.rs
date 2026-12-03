@@ -62,8 +62,8 @@ pub fn view(colour: &str) -> Result<StainGraph, GraphError> {
 /// code as [`view`] of the view's file.
 pub fn named_view(name: &str) -> Result<StainGraph, GraphError> {
     chain(
-        Occupant::Builtin(render::registry::ZERO.to_owned()),
-        Occupant::Builtin(name.to_owned()),
+        Occupant::Named(render::registry::ZERO.to_owned()),
+        Occupant::Named(name.to_owned()),
     )
 }
 

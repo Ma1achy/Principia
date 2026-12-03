@@ -113,12 +113,7 @@ fn the_content_is_the_assemblers_and_the_registrys() {
             entries
                 .iter()
                 .filter(|e| e.slot == kind && !e.debug && e.name != FIELD_SOURCE)
-                .map(|e| {
-                    (
-                        Occupant::Builtin(e.name.clone()),
-                        e.description.name.clone(),
-                    )
-                }),
+                .map(|e| (Occupant::Named(e.name.clone()), e.description.name.clone())),
         );
         assert!(!want.is_empty());
         let got = offered(kind);
@@ -293,7 +288,7 @@ fn a_choice_is_one_undoable_set_field_that_reaches_the_code() {
     click(&mut h, &mut app, "Replace-L");
     let _ = h.frame(&mut app, Vec::new());
     let replaced = |g: &StainGraph| {
-        g.node(COMBINER).map(|n| &n.occupant) == Some(&Occupant::Builtin("replace_l".into()))
+        g.node(COMBINER).map(|n| &n.occupant) == Some(&Occupant::Named("replace_l".into()))
     };
     check_one_edit((&g0, d0, rows), &app, replaced);
     let g1 = graph(&app).clone();
@@ -485,7 +480,7 @@ fn a_param_edit_assembles_nothing_and_an_occupant_swap_does() {
     let _ = h.frame(&mut app, Vec::new());
     assert_eq!(
         graph(&app).node(PALETTE).map(|n| &n.occupant),
-        Some(&Occupant::Builtin("margin".into()))
+        Some(&Occupant::Named("margin".into()))
     );
     let n2 = app.side().assemblies();
     check_assembled(n1, n2, 1);
@@ -503,7 +498,7 @@ fn the_real_app_opens_on_the_outcome_stain() {
             .filter(|n| n.kind == NodeKind::Colour)
             .map(|n| &n.occupant)
             .collect();
-        assert_eq!(colours, [&Occupant::Builtin("outcome_state".into())]);
+        assert_eq!(colours, [&Occupant::Named("outcome_state".into())]);
         assert!(!g.nodes().any(|n| n.kind == NodeKind::Brightness));
     };
     check(&start().1.stain_graph);

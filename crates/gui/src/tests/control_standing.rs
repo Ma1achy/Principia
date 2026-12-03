@@ -384,7 +384,7 @@ fn every_shipped_control_that_cannot_matter_is_dimmed_with_its_setting() {
 fn a_dimmed_control_is_exactly_one_the_engine_says_cannot_matter() {
     let mut bench = tall();
     let palette = engine::contract::legend::outcome_palette().to_owned();
-    let (g, id) = holding(NodeKind::Colour, Occupant::Builtin(palette));
+    let (g, id) = holding(NodeKind::Colour, Occupant::Named(palette));
     let engine = judged(&g, id);
     let c = listed(&mut Standings::default(), &g, id);
     let d = c.described[&id].clone();
@@ -492,7 +492,7 @@ fn a_group_says_a_shared_reason_once_and_every_dimmed_control_carries_the_words(
     }
     // The palette's group of nine says it once.
     let palette = engine::contract::legend::outcome_palette().to_owned();
-    let (g, id) = holding(NodeKind::Colour, Occupant::Builtin(palette));
+    let (g, id) = holding(NodeKind::Colour, Occupant::Named(palette));
     let c = listed(&mut all, &g, id);
     let mut check_once = |c: &Content| {
         let drawing = bench.draw(&g, c, id, &[]);

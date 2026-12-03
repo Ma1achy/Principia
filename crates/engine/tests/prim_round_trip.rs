@@ -13,6 +13,9 @@
 //! - Controls: the target off by `1e-3·max(1, |x|)` fires on every row; an inverse started from a state moved by 0.02
 //!   in every control breaks the read-back of the `Holds` on every row; test-local wrong inverses (`K_ρ` scaling both
 //!   Jacobi vectors, `L_ρ` moving `p_λ`, `v₀` moving `p_λ`) are caught by the read-back.
+//! - The rows of § 3.2 (`α₂`, `β₁`, `Z`, `σ`) follow the same rule with the scale at 1: `64·eps·max(1, |x|)`. Their `Holds`:
+//!   the other coefficient (positions and masses read back as for any momentum row), and for the focal pair the other
+//!   focal coordinate, the side of the bisector and the orientation.
 //! - Sums: `K_ρ + K_λ = K`, `L_ρ + L_λ = L_z`, `K_dil + K_rot + K_shape = K`, each within `64·eps64·max(1, K)`.
 
 use engine::chart_authoring::registry::{primitive_rows, Registry, Row};
@@ -142,6 +145,8 @@ fn is_config(row: &str) -> bool {
             | "signed area"
             | "elongation"
             | "distance to the equilateral shape"
+            | "Z"
+            | "σ"
     )
 }
 
@@ -181,6 +186,8 @@ fn held(row: &str, ic: &Ic<f64>) -> Vec<f64> {
         "K_rot" => (0..3).flat_map(rest).collect(),
         "K_shape" => [flat3(dil), flat3(rig)].concat(),
         "L²E" => [vec![kin(ic) + pot(ic)], rest_unit].concat(),
+        // The rigid rotation is rebuilt whole: the positions and masses are all it holds.
+        "k" => vec![],
         "L_ρ/L_z" => vec![lz(ic), dot(p_rho, unit(rho)), dot(p_lam, unit(lam))],
         "v₀" => [p_lam.to_vec(), unit(ic.p[0]).to_vec()].concat(),
         "v₁" => [p_lam.to_vec(), unit(ic.p[1]).to_vec()].concat(),
@@ -210,6 +217,10 @@ fn held(row: &str, ic: &Ic<f64>) -> Vec<f64> {
             let un = u.iter().map(|x| x * x).sum::<f64>().sqrt();
             u.iter().map(|x| x / un).collect()
         }
+        "α₂" => vec![tm_coefficient(ic, 1)],
+        "β₁" => vec![tm_coefficient(ic, 0)],
+        "Z" => [vec![focal(ic).1], focal_signs(ic).to_vec()].concat(),
+        "σ" => [vec![focal(ic).0], focal_signs(ic).to_vec()].concat(),
         "a_in" | "e_in" => {
             let (k, _) = orbits(ic);
             let radial = dot(rho, p_rho).signum();
@@ -396,6 +407,50 @@ fn orbits(ic: &Ic<f64>) -> (kernel::chazy::Kepler<f64>, kernel::chazy::Kepler<f6
     )
 }
 
+/// `(Z, σ)` read in the frame of the foci: body 2's offset from their midpoint along and across their axis.
+fn focal(ic: &Ic<f64>) -> (f64, f64) {
+    let ax = [ic.r[1][0] - ic.r[0][0], ic.r[1][1] - ic.r[0][1]];
+    let d = len(ax);
+    let mid = [
+        0.5 * (ic.r[0][0] + ic.r[1][0]),
+        0.5 * (ic.r[0][1] + ic.r[1][1]),
+    ];
+    let off = [ic.r[2][0] - mid[0], ic.r[2][1] - mid[1]];
+    let (xi, eta) = (dot(off, ax) / (d * d), cross(ax, off) / (d * d));
+    let (a, b) = (len([xi + 0.5, eta]), len([xi - 0.5, eta]));
+    ((a - b).abs() / (a + b), a + b)
+}
+
+/// The sign of `r₂₀ − r₂₁`, and the orientation: what the focal rows hold beside the other coordinate.
+fn focal_signs(ic: &Ic<f64>) -> [f64; 2] {
+    let d = |i: usize| len([ic.r[2][0] - ic.r[i][0], ic.r[2][1] - ic.r[i][1]]);
+    let ax = [ic.r[1][0] - ic.r[0][0], ic.r[1][1] - ic.r[0][1]];
+    let off = [ic.r[2][0] - ic.r[0][0], ic.r[2][1] - ic.r[0][1]];
+    [
+        if d(0) < d(1) { -1.0 } else { 1.0 },
+        cross(ax, off).signum(),
+    ]
+}
+
+/// The Tanikawa–Mikkola coefficient read off `V_a − V₃ = −3·coefficient·R_a`, `R` from the mass-weighted centre,
+/// written without forming the centre.
+fn tm_coefficient(ic: &Ic<f64>, a: usize) -> f64 {
+    let m: f64 = ic.m.iter().sum();
+    let ra = [
+        (0..3)
+            .map(|j| ic.m[j] * (ic.r[a][0] - ic.r[j][0]))
+            .sum::<f64>()
+            / m,
+        (0..3)
+            .map(|j| ic.m[j] * (ic.r[a][1] - ic.r[j][1]))
+            .sum::<f64>()
+            / m,
+    ];
+    let v = |i: usize| [ic.p[i][0] / ic.m[i], ic.p[i][1] / ic.m[i]];
+    let d = [v(a)[0] - v(2)[0], v(a)[1] - v(2)[1]];
+    -dot(d, ra) / (3.0 * dot(ra, ra))
+}
+
 fn oracle(row: &str, ic: &Ic<f64>) -> f64 {
     let (rho, lam, p_rho, p_lam) = jac(ic);
     let [m0, m1, m2] = ic.m;
@@ -412,6 +467,7 @@ fn oracle(row: &str, ic: &Ic<f64>) -> f64 {
         "K_rot" => lz(ic).powi(2) / (2.0 * i),
         "K_shape" => kin(ic) - radial(ic).powi(2) / (2.0 * i) - lz(ic).powi(2) / (2.0 * i),
         "L²E" => -lz(ic).powi(2) * (kin(ic) + pot(ic)),
+        "k" => kin(ic) / -pot(ic),
         "L_ρ/L_z" => cross(rho, p_rho) / lz(ic),
         "v₀" => len(ic.p[0]) / m0,
         "v₁" => len(ic.p[1]) / m1,
@@ -442,6 +498,10 @@ fn oracle(row: &str, ic: &Ic<f64>) -> f64 {
                 .clamp(-1.0, 1.0)
                 .acos()
         }
+        "α₂" => tm_coefficient(ic, 0),
+        "β₁" => tm_coefficient(ic, 1),
+        "Z" => focal(ic).0,
+        "σ" => focal(ic).1,
         "a_in" => orbits(ic).0.a,
         "e_in" => orbits(ic).0.e,
         "a_out" => orbits(ic).1.a,
@@ -624,6 +684,9 @@ fn feasible(row: &str, ic: &Ic<f64>, x: f64) -> bool {
                 < 1.0
         }
         "elongation" => (0.0..=1.0).contains(&x),
+        // `|τ| = Zσ < 1` and `σ > 1`: a triangle with the third body off the axis.
+        "Z" => x >= 0.0 && x * focal(ic).1 < 1.0,
+        "σ" => x > 1.0 && focal(ic).0 * x < 1.0,
         "distance to the equilateral shape" => (0.0..=PI).contains(&x),
         "a_in" | "e_in" | "a_out" | "e_out" => {
             let (k, r, old) = if row.ends_with("in") {

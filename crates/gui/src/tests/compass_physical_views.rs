@@ -520,16 +520,27 @@ fn compass_physical_views_the_readout_and_hover_name_the_sets() {
         "strongest: — · stretch 0.000"
     );
     assert!(
-        physical::HELP.contains("reference range"),
-        "the metric named"
+        physical::HELP.contains("J at the hovered pixel"),
+        "where J is taken"
     );
-    assert!(physical::HELP.contains("changes as the slice moves"));
-    assert!(physical::HELP.contains("Plücker"));
-    assert!(physical::HELP.contains("nonlinear"));
-    // Which view's help: drawn beside the compass, the app's own text.
+    assert!(physical::HELP.contains("steer"));
+    // The help is the view buttons' hover tip, not a line in the column.
+    assert_eq!(CompassView::Jacobi.help(), Some(physical::HELP));
+    assert_eq!(CompassView::Shape.help(), Some(physical::HELP));
     let (mut app, mut h) = app_in(&start(), COMPASS_SHAPE);
     let texts = super::support::frame_texts(&mut h, &mut app);
-    assert!(texts.contains(&physical::HELP.to_owned()), "the help drawn");
+    assert!(
+        !texts.contains(&physical::HELP.to_owned()),
+        "the help a line"
+    );
+    let button = app.keyboard.place_of(COMPASS_SHAPE).expect("placed").rect;
+    let shown = super::support::hovered_texts(&mut h, &mut app, button.center());
+    assert!(shown.contains(&physical::HELP.to_owned()), "{shown:?}");
+    let figure = Layout::new(h.screen(), crate::capture::PIXELS_PER_POINT).figure;
+    let away = super::support::hovered_texts(&mut h, &mut app, figure.center());
+    rejects("the help shown with the pointer off the button", || {
+        assert!(away.contains(&physical::HELP.to_owned()))
+    });
     assert!(
         texts
             .iter()

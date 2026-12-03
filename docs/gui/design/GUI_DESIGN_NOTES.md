@@ -53,12 +53,12 @@ the pictures can't. Where the two disagree, this file wins. Where either disagre
     Home. Each is one undo step, dimmed when already home, and the compass follows it live *(conformed to R-466)*.
   - **Depth readout, and a precision warning** raised by events (GU-3: `DECODE_SWITCHOVER` on visible quads, `AT_F32_FLOOR`),
     not fixed depths.
-  - **Lock:** a "● locked at z_locked" badge with unlock. **Sliders are RE-BASED to the anchor, not frozen**: each shows
+  - **Lock:** a "● locked" badge, the anchor's value under it, with unlock. **Sliders are RE-BASED to the anchor, not frozen**: each shows
     anchor + offset, and moving one is a deliberate excursion.
 - **Figure:** axis labels (short axis names, range at each end). The orbit's path is drawn from the cursor's IC.
   - **The path is z(t) through the manifold, projected onto this chart's q₁, q₂** — not real space. It's solid near the slice
     and faint where it leaves the plane. It's exact in the shape-sphere (θ, φ) chart, where the map IS the state space.
-  - **The hover label names a fate only once it's decided.** Before that: "undecided · still interacting at t of t_max".
+  - **The hover label names a fate only once it's decided.** Before that: "undecided · t t of t_max".
 - **Right: the Trajectory panel,** for the IC under the cursor or a kept orbit (tabs). Real space and the shape sphere side by
   side; F₂ word, substeps, min separation, |ΔE/E|; playhead; **listen** (sonification, can follow the cursor); kept orbits below.
   Everything about one trajectory lives here: its previews, its trace and its sound. Each kept trajectory is a tab;
@@ -94,7 +94,7 @@ the pictures can't. Where the two disagree, this file wins. Where either disagre
     it, and resizing the canvas re-frames the figure without re-integrating *(conformed to R-462)*.
   - **Time:** play, step, a scrubber. **Scrubbing back re-integrates** to that time, so the figure refines progressively. It
     is not instant, and says so.
-  - **Legend, generated from the stain** (see 06).
+  - **Legend**, generated from the stain and titled "Legend" alone (see 06).
 - **Footer:** warning and error counts, the latest message, memory, and the passive-logging indicator while logging is on
   *(conformed to R-129)*. Click to open the console (12).
 - **Run settings are NOT on the page** (rarely changed): horizon, integrator, escape settings, quality, budget,

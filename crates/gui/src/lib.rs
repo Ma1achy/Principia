@@ -36,6 +36,7 @@ pub mod web;
 #[cfg(test)]
 mod tests {
     mod about;
+    mod builtins_as_yours;
     mod canvas_gestures_mock;
     mod cli;
     mod code_views;
@@ -56,6 +57,7 @@ mod tests {
     mod f3_toggle_mock;
     mod field_source_window;
     mod frame_window_stats;
+    mod labels_and_values;
     mod layout_least_window;
     mod lock_moves_no_view;
     mod manifold_view_basis;
@@ -119,6 +121,7 @@ mod tests {
     mod node_needs_window;
     mod present_fills_window_mock;
     mod preset_window;
+    mod preview_aspect;
     mod reachability;
     mod real_field;
     mod real_stain;
@@ -126,6 +129,7 @@ mod tests {
     mod run_fields;
     mod save_view_as_chart;
     mod saved_latent_chart;
+    mod saved_tilted_chart_tilt;
     mod scope_tab_order_mock;
     mod stain_off_thread;
     mod support;
@@ -133,4 +137,5 @@ mod tests {
     mod tilt_targets;
     mod two_tilt_maps;
     mod your_shaders;
+    mod your_stains;
 }

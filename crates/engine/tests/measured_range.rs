@@ -270,7 +270,7 @@ fn check_targets() {
     assert_eq!(
         target(
             NodeKind::Colour,
-            &Occupant::Builtin("debug/generated/dE_max".into())
+            &Occupant::Named("debug/generated/dE_max".into())
         ),
         writes(Some("dE_max")),
         "the dE_max view"
@@ -288,7 +288,7 @@ fn check_targets() {
     assert_eq!(
         target(
             NodeKind::Colour,
-            &Occupant::Builtin(engine::contract::legend::outcome_palette().into())
+            &Occupant::Named(engine::contract::legend::outcome_palette().into())
         ),
         None,
         "the outcome palette"

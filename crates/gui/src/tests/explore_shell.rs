@@ -266,7 +266,8 @@ fn explore_shell_every_breadcrumb_is_clear_of_the_mode_switch() {
 #[test]
 fn explore_shell_a_cut_breadcrumbs_accessible_name_is_whole() {
     let mut app = mock_app();
-    let mut h = headless();
+    // 1350 points wide, where the path is cut to its last crumb; at the capture's 1440 it is whole.
+    let mut h = Headless::new(crate::capture::SIZE, 1.6);
     let _ = h.frame(&mut app, Vec::new());
     for key in [Key::Tab, Key::Enter, Key::ArrowRight, Key::ArrowRight]
         .into_iter()

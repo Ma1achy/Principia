@@ -80,7 +80,7 @@ pub struct Mode {
 pub fn event() -> Mode {
     Mode {
         name: "event",
-        colour: Occupant::BuiltIn(render::colour::outcome::name().to_owned()),
+        colour: Occupant::Named(render::colour::outcome::name().to_owned()),
         brightness: Occupant::None,
         combiner: "replace_l",
         post: None,
@@ -126,7 +126,7 @@ pub fn stain(mode: &Mode) -> Stain {
         node(Kind::Brightness, mode.brightness.clone(), vec![Some(0)]),
         node(
             Kind::Combiner,
-            Occupant::BuiltIn(mode.combiner.to_owned()),
+            Occupant::Named(mode.combiner.to_owned()),
             vec![Some(1), Some(2)],
         ),
     ];

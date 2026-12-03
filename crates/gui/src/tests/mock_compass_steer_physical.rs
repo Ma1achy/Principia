@@ -4,16 +4,12 @@
 //! Ctrl+Z; the Shape view's pole refuses, naming it. Each check also runs on an input it must reject (R-176, through
 //! `rejects`).
 
-use eframe::egui::{
-    pos2, vec2, Event, FullOutput, Key, Modifiers, MouseWheelUnit, Rect, Shape, TouchPhase,
-};
+use eframe::egui::{Event, Key, Modifiers, Rect, Shape};
 use engine::contract::set_field::{Edit, SimField};
 use engine::contract::sim_config::{Latent, Links, Lock, Plane, SimConfig, SliceFrame, LATENT_DIM};
 
 use super::compass_physical_views::{leaked, linear_a, missing};
-use super::compass_support::{
-    app_at, compass_rect, is_tilt, plane, setfields, square, view, NARROW_PANEL,
-};
+use super::compass_support::{app_at, is_tilt, plane, setfields, square, view};
 use super::support::{click_scope, press, rejects};
 use crate::app::App;
 use crate::capture::{PIXELS_PER_POINT, SIZE};
@@ -22,11 +18,10 @@ use crate::explore::compass::physical::{
     Inverse, Matrix, Refusal, Set, CUT, TOLERANCE,
 };
 use crate::explore::compass::views::{orthonormal, upper, CompassView, GridPlace};
-use crate::explore::compass::{COLUMN_BAR, MARGIN, SLICE_BUTTON, TILT_BUTTON, TITLE};
 use crate::explore::manifold_view::{dot, frame_edit, lock_edit, norm, point, View};
-use crate::explore::{COMPASS, COMPASS_JACOBI, COMPASS_SHAPE, COMPASS_TILT};
+use crate::explore::{COMPASS, COMPASS_JACOBI, COMPASS_SHAPE};
 use crate::headless::Headless;
-use crate::layout::{Layout, Splitter};
+use crate::layout::Layout;
 use crate::side::MockSide;
 
 /// A tilted, zoomed start plane.
@@ -443,15 +438,12 @@ fn mock_compass_steer_physical_the_pole_line_fits_the_panel() {
         SIZE,
         "the artboard's window"
     );
-    let panel = compass_rect(&h);
     let grid = GridPlace::fit(square(&h)).rect();
     let shapes = super::support::shapes(&mut h, &mut app);
     let (line, rows) = laid(&shapes, physical::POLE_LINE).expect("the pole's line");
     assert_eq!(rows, 1, "one line: {line:?}");
     assert!(square(&h).contains_rect(line), "under the grid: {line:?}");
     assert!(!line.intersects(grid), "clear of the cells: {line:?}");
-    let (help, _) = laid(&shapes, physical::HELP).expect("the help");
-    assert!(panel.contains_rect(help), "{help:?} in {panel:?}");
     // Degenerate at the pole as well: the message under the line, both in the square.
     let mut flat = p.clone();
     flat.q2 = flat.q1;
@@ -461,180 +453,11 @@ fn mock_compass_steer_physical_the_pole_line_fits_the_panel() {
     let (second, _) = laid(&shapes, physical::DEGENERATE).expect("the message");
     assert!(square(&h).contains_rect(first.union(second)), "{second:?}");
     assert!(first.max.y <= second.min.y, "{first:?} over {second:?}");
-    // Control: the line back in the column, its two rows above the help, runs the help out of the panel.
-    let back = help.translate(eframe::egui::vec2(0.0, 2.0 * line.height() + 4.0));
-    rejects("the line in the column", || {
-        assert!(panel.contains_rect(back))
+    // Control: the line a row higher is over the cells.
+    let up = line.translate(eframe::egui::vec2(0.0, -line.height()));
+    rejects("the line a row up", || {
+        assert!(!up.intersects(grid), "over the cells: {up:?}")
     });
-}
-
-/// The drawn rect of the text `wanted`, the rect it is clipped to and its rows, in `output`.
-fn laid_clipped(output: &FullOutput, wanted: &str) -> Option<(Rect, Rect, usize)> {
-    output.shapes.iter().find_map(|c| match &c.shape {
-        Shape::Text(t) if t.galley.text() == wanted => Some((
-            t.galley.rect.translate(t.pos.to_vec2()),
-            c.clip_rect,
-            t.galley.rows.len(),
-        )),
-        _ => None,
-    })
-}
-
-/// `id`'s view in a window `window` points in size, its compass at [`NARROW_PANEL`] if `narrow`, and the
-/// panel.
-fn help_at(id: &'static str, window: [f32; 2], narrow: bool) -> (App<MockSide>, Headless, Rect) {
-    let (mut app, mut h) = app_with(&start(), Decoder::default(), id);
-    h.set_size(window.map(|points| (points * PIXELS_PER_POINT) as u32));
-    let screen = h.screen();
-    if narrow {
-        let footer = Layout::new(screen, PIXELS_PER_POINT).footer.min.y;
-        app.splits
-            .set(Splitter::CompassTime, NARROW_PANEL[0] / screen.width());
-        app.splits.set(
-            Splitter::TopBottom,
-            (footer - NARROW_PANEL[1]) / screen.height(),
-        );
-    }
-    let _ = h.frame(&mut app, Vec::new());
-    let _ = h.frame(&mut app, Vec::new());
-    let panel = Layout::with_splits(screen, PIXELS_PER_POINT, &app.splits).compass;
-    (app, h, panel)
-}
-
-/// At the artboard's window the column fits, at both of the pole's readouts too: no scroll, so no bar and no narrower
-/// wrap. Exactly at the pole the readout is the shorter, naming no pair, so its help ends short of the margin anyway.
-/// Just off the pole it is the longest, a pair with the scientific stretch. The control is on those that end past it.
-#[test]
-fn mock_compass_steer_physical_the_help_fits_at_the_artboard_with_no_bar() {
-    let mut pole = start();
-    pole.z0 = at_pole();
-    let mut near = pole.clone();
-    near.z0[0] = -1e-5;
-    near.z0[1] = 0.5e-5;
-    // The state the near case claims, which the pole's and the start's readouts are not.
-    let pair_and_scientific = |p: &Plane| {
-        let j = latent_jacobian(&Decoder::default(), Set::Shape, &Links::defaults(), &p.z0);
-        let read = physical::readout(Set::Shape, &pushforward(&j, p));
-        let (head, shown) = read.rsplit_once("stretch ").expect("the stretch");
-        assert!(!head.contains('—') && shown.contains('e'), "{read}");
-    };
-    pair_and_scientific(&near);
-    rejects("the pole's readout, naming no pair", || {
-        pair_and_scientific(&pole)
-    });
-    rejects("the start's readout, in plain digits", || {
-        pair_and_scientific(&start())
-    });
-    for (p, id, past_the_margin) in [
-        (start(), COMPASS_JACOBI, true),
-        (start(), COMPASS_SHAPE, true),
-        (pole, COMPASS_SHAPE, false),
-        (near, COMPASS_SHAPE, true),
-    ] {
-        let (mut app, mut h) = app_with(&p, Decoder::default(), id);
-        let output = h.frame(&mut app, Vec::new());
-        let (help, clip, _) = laid_clipped(&output, physical::HELP).expect("the help");
-        assert!(help.max.y <= clip.max.y, "{help:?} ends in {clip:?}");
-        // The column's whole width to wrap in: a bar would take its allocated width from it.
-        let panel = compass_rect(&h);
-        let room = panel.max.x - MARGIN - help.min.x;
-        let bar = COLUMN_BAR + eframe::egui::style::ScrollStyle::solid().bar_inner_margin;
-        assert!(help.width() > room - bar, "{help:?} in {room} wide");
-        // Control: the viewport stopping at the full margin, as it did, ends short of the help.
-        let at_margin = panel.max.y - MARGIN;
-        if past_the_margin {
-            rejects("the column stopped at the margin", || {
-                assert!(help.max.y <= at_margin, "{help:?}")
-            });
-        }
-    }
-}
-
-/// The physical views' help at the narrow panel and the windows the review measured it past: it is clipped to the panel,
-/// the column's buttons whole above it, the wheel brings its last row into view, and the focus moving to a button the
-/// wheel took off brings that back.
-#[test]
-fn mock_compass_steer_physical_the_help_stays_in_the_panel_and_is_reachable() {
-    let sizes = [
-        ("the narrow panel", [1440.0, 900.0], true),
-        ("1280 by 720", [1280.0, 720.0], false),
-        ("1280 by 800", [1280.0, 800.0], false),
-        ("1024 by 768", [1024.0, 768.0], false),
-    ];
-    for id in [COMPASS_JACOBI, COMPASS_SHAPE] {
-        for (name, window, narrow) in sizes {
-            let (mut app, mut h, panel) = help_at(id, window, narrow);
-            if narrow {
-                let size = panel.size();
-                assert!(
-                    (size.x - NARROW_PANEL[0]).abs() < 1.0
-                        && (size.y - NARROW_PANEL[1]).abs() < 1.0,
-                    "{size:?}"
-                );
-            }
-            let output = h.frame(&mut app, Vec::new());
-            for button in [TITLE, TILT_BUTTON, SLICE_BUTTON, "Jacobi", "Shape"] {
-                // The Manifold view has a Slice and a Tilt of its own: the compass's is the one in its panel.
-                let whole = output.shapes.iter().any(|c| match &c.shape {
-                    Shape::Text(t) if t.galley.text() == button => {
-                        let at = t.galley.rect.translate(t.pos.to_vec2());
-                        panel.contains_rect(at) && panel.contains_rect(c.clip_rect)
-                    }
-                    _ => false,
-                });
-                assert!(whole, "{name}: {button} whole in {panel:?}");
-            }
-            // The readout comes first, so at the narrow panels the help starts below the view, and is not drawn yet.
-            let first = laid_clipped(&output, physical::HELP);
-            if let Some((help, clip, _)) = first {
-                assert!(panel.contains_rect(clip), "{name}: {clip:?} in {panel:?}");
-                // Control: the galley itself runs past: the clip, not the text, keeps it in.
-                rejects("the help left unclipped", || {
-                    assert!(panel.contains_rect(help), "{name}: {help:?}")
-                });
-            }
-            // Control: before the wheel its end is not in view, so the wheel is what reaches it.
-            rejects("the help's end without a scroll", || {
-                let (help, clip, _) = first.expect("drawn");
-                assert!(help.max.y <= clip.max.y, "{name}: {help:?}")
-            });
-            let over = pos2(panel.max.x - 2.0 * MARGIN, panel.max.y - 2.0 * MARGIN);
-            let _ = h.frame(&mut app, vec![Event::PointerMoved(over)]);
-            let mut wheel = vec![Event::MouseWheel {
-                unit: MouseWheelUnit::Point,
-                delta: vec2(0.0, -2000.0),
-                phase: TouchPhase::Move,
-                modifiers: Modifiers::NONE,
-            }];
-            for _ in 0..60 {
-                let _ = h.frame(&mut app, std::mem::take(&mut wheel));
-            }
-            let output = h.frame(&mut app, Vec::new());
-            let (help, clip, rows) = laid_clipped(&output, physical::HELP).expect("its last rows");
-            assert!(panel.contains_rect(clip), "{name}: {clip:?} in {panel:?}");
-            let row = help.height() / rows as f32;
-            assert!(clip.height() > row, "{name}: {clip:?}, room to read it");
-            assert!(
-                help.max.y <= clip.max.y,
-                "{name}: {help:?} ends in {clip:?}"
-            );
-            // The wheel took the buttons off at the narrow panel: the focus moving to one brings it back.
-            if narrow {
-                let shows = |app: &App<MockSide>| {
-                    let tilt = app.keyboard.place_of(COMPASS_TILT).expect("placed");
-                    tilt.hit.is_positive() && clip.contains_rect(tilt.rect)
-                };
-                rejects("the Tilt button in view after the wheel", || {
-                    assert!(shows(&app))
-                });
-                app.view.focus.path = vec![COMPASS.to_owned(), COMPASS_TILT.to_owned()];
-                for _ in 0..60 {
-                    let _ = h.frame(&mut app, Vec::new());
-                }
-                assert!(shows(&app), "{name}: the focus's button in view");
-            }
-        }
-    }
 }
 
 #[test]

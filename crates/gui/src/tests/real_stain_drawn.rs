@@ -345,7 +345,7 @@ fn an_edit_in_the_editor_recolours_the_preview_and_the_figure() {
     let _ = h.frame(&mut app, Vec::new());
     assert_eq!(
         graph(&app).node(PALETTE).map(|n| &n.occupant),
-        Some(&Occupant::Builtin("margin".into()))
+        Some(&Occupant::Named("margin".into()))
     );
     let swapped = all(&mut app, &mut h);
     for (a, b) in first.iter().zip(&swapped) {

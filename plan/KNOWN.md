@@ -109,3 +109,6 @@ delete its line when it's done.
 - **Region D's native-coordinate test lacks two Anosova 1969 cases.** Row 1 at (3, 1, 1) and row 1 at (3, 3, 1) are in a
   paper the repo does not hold (`region_d_native` runs row 1 at (9, 3, 1) and row 51 at (3, 3, 1)). Add them when the
   paper's Table 1 is transcribed.
+- **The extended-chart table is tested on the warped mapping only.** `engine::backwards_table_extended` unfolds the
+  spin edge of the warped `InvariantLE`; the linear option's period in `L_z/L_max(E)` has no chart decode to look up
+  yet, so its period-equivalent cells are not exercised. Add that arm when the linear chart decodes.

@@ -77,7 +77,7 @@ fn chain(field: &str, colour: &str, posts: &[&str]) -> Vec<Node> {
         n(Kind::Colour, Occupant::Custom(colour.into()), &[Some(0)]),
         n(
             Kind::Combiner,
-            Occupant::BuiltIn("pass_through".into()),
+            Occupant::Named("pass_through".into()),
             &[Some(1), None],
         ),
     ];

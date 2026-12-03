@@ -9,6 +9,7 @@
 //! Every inverse that moves one Jacobi vector rebuilds the three momenta from `(p_ρ, p_λ)`, so `Σp = 0` holds by
 //! construction. A row that moves the whole momentum block (`h`, `K_shape`, `L²E`) builds its parts from `r` and `m`.
 
+use kernel::chart::fixed_k::rigid_momenta;
 use kernel::chart::Float;
 use kernel::chazy::chazy_qk;
 use kernel::decode::Ic;
@@ -17,9 +18,9 @@ use kernel::slope::Kink;
 use kernel::Real;
 
 use super::{
-    angular_momentum, dangular_momentum, denergy, dinertia, djacobi, dkinetic, dnorm, energy,
-    exact, inertia, invariant, jacobi, kinetic, norm, potential, set_angular_momentum, Extension,
-    Row, Scale,
+    angular_momentum, dangular_momentum, denergy, dinertia, djacobi, dkinetic, dnorm, dpotential,
+    energy, exact, inertia, invariant, jacobi, kinetic, norm, potential, set_angular_momentum,
+    Extension, Hold, Row, Scale,
 };
 
 pub(super) type V = [f64; 2];
@@ -162,6 +163,27 @@ fn set_k_shape(ic: &Ic<f64>, x: f64) -> Option<Ic<f64>> {
     let (d, r) = (dilation_part(ic), rigid_part(ic));
     let fixed = std::array::from_fn(|i| add(d[i], r[i]));
     Some(scale_about(ic, fixed, (x / now).sqrt()))
+}
+
+/// `k = T/|U|`, the virial coefficient: half the virial ratio `Q`.
+fn virial_coefficient(ic: &Ic<f64>) -> f64 {
+    kinetic(ic) / -potential(ic)
+}
+
+/// `k = x`: the momenta replaced by the rigid rotation of the state's configuration at `k = x`, counter-clockwise
+/// (`L_z ≥ 0`). The whole momentum block is rebuilt, so neither the direction nor the scale of the old momenta is kept.
+fn set_virial_coefficient(ic: &Ic<f64>, x: f64) -> Option<Ic<f64>> {
+    (x >= 0.0 && x.is_finite()).then_some(())?;
+    let total: f64 = ic.m.iter().sum();
+    let c: V = std::array::from_fn(|a| (0..3).map(|j| ic.m[j] * ic.r[j][a]).sum::<f64>() / total);
+    let about: [V; 3] = std::array::from_fn(|j| [ic.r[j][0] - c[0], ic.r[j][1] - c[1]]);
+    let mut out = *ic;
+    out.p = rigid_momenta(ic.m, about, x, false);
+    Some(out)
+}
+
+fn dvirial_coefficient(ic: &Ic<Dual>) -> Dual {
+    dkinetic(ic) / -dpotential(ic)
 }
 
 /// `L²E`, `−L_z²·E`: positive where bound, a scale-free number at `ε = 0`.
@@ -721,5 +743,19 @@ pub static ROWS: &[Row] = &[
         )),
         dthird_against_escape,
         &[Kink::Pole],
+    ),
+    exact(
+        Row {
+            fixed_by: Some(Hold::E),
+            also_fixed_by: Some(Hold::Lz),
+            ..free(invariant(
+                "k",
+                virial_coefficient,
+                set_virial_coefficient,
+                "the configuration and masses; the momenta are the rigid rotation, counter-clockwise",
+            ))
+        },
+        dvirial_coefficient,
+        &[],
     ),
 ];

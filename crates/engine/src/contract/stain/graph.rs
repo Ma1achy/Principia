@@ -85,7 +85,7 @@ impl From<Kind> for NodeKind {
 pub enum Occupant {
     None,
     Field(String),
-    Builtin(String),
+    Named(String),
     Custom(String),
     Pinned(Pinned),
 }
@@ -95,7 +95,7 @@ impl From<&Occupant> for assemble::Occupant {
         match o {
             Occupant::None => assemble::Occupant::None,
             Occupant::Field(f) => assemble::Occupant::Field(f.clone()),
-            Occupant::Builtin(id) => assemble::Occupant::BuiltIn(id.clone()),
+            Occupant::Named(id) => assemble::Occupant::Named(id.clone()),
             Occupant::Custom(text) => assemble::Occupant::Custom(text.clone()),
             // Its own text, never the file its id names now: what was saved is what is drawn.
             Occupant::Pinned(p) => assemble::Occupant::Custom(p.source.clone()),
@@ -223,7 +223,7 @@ impl StainGraph {
                     node(
                         combiner,
                         NodeKind::Combiner,
-                        Occupant::Builtin("pass_through".into()),
+                        Occupant::Named(render::registry::PASS_THROUGH.into()),
                     ),
                 ),
                 (out, node(out, NodeKind::Out, Occupant::None)),

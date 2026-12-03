@@ -19,8 +19,6 @@ use crate::keyboard::keymap::{multiplier, Direction};
 use crate::keyboard::scopes::{Adjust, Base, StepKind};
 use engine::path::leaf::Scale;
 
-/// The note beside Navigate's title, as 01_main.png's.
-pub const NOTE: &str = "edits z₀ and the basis — no camera";
 /// The zoom, in octaves, a point of wheel scroll gives (a look choice, R-390).
 pub const OCTAVES_PER_POINT: f64 = 1.0 / 64.0;
 /// The zoom, in octaves, a line of wheel scroll (one notch) gives (a look choice, R-390): an eighth.
@@ -51,7 +49,7 @@ pub fn magnification(zoom: f64) -> String {
 
 /// Draws Navigate's own rows in `section`, then the depth readout and the lock under them.
 pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_>) {
-    super::header_with_reset(ui, section, h, clip, NOTE, Section::Navigate, panel);
+    super::header_with_reset(ui, section, h, clip, "", Section::Navigate, panel);
     let plane = panel.snapshot.sim.plane.clone();
     let view = View::read(&panel.snapshot.sim);
     let label_w = super::chart::LABEL_W;

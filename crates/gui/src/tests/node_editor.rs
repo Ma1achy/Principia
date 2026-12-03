@@ -195,7 +195,7 @@ pub(super) fn shipped() -> Vec<(NodeKind, Occupant)> {
     library()
         .expect("the library")
         .into_iter()
-        .map(|e| (e.slot, Occupant::Builtin(e.name)))
+        .map(|e| (e.slot, Occupant::Named(e.name)))
         .chain(fields.map(|f| (NodeKind::Source, Occupant::Field(f))))
         .collect()
 }
@@ -244,8 +244,7 @@ fn a_built_in_and_its_source_pasted_draw_the_same_shapes() {
         check_pasted(&some, &|g| {
             let mut c = content(g);
             for n in g.nodes() {
-                if let (Occupant::Builtin(id), Some(d)) = (&n.occupant, c.described.get_mut(&n.id))
-                {
+                if let (Occupant::Named(id), Some(d)) = (&n.occupant, c.described.get_mut(&n.id)) {
                     d.name = id.clone();
                 }
             }
@@ -555,7 +554,7 @@ fn check_no_shader_made(before: &StainGraph, after: &StainGraph) {
 /// A shipped shader's settings leave it shipped, and its code as it was.
 #[test]
 fn a_setting_on_a_shipped_shader_makes_no_shader() {
-    let palette = Occupant::Builtin(engine::contract::legend::outcome_palette().to_owned());
+    let palette = Occupant::Named(engine::contract::legend::outcome_palette().to_owned());
     let (g, id) = holding(NodeKind::Colour, palette);
     let mut app = mock_app();
     app.set_field(SetField {
@@ -663,7 +662,7 @@ fn chips(d: &Drawing, n: usize) -> Vec<Vec<egui::Color32>> {
 
 #[test]
 fn the_swatches_are_the_nodes_own_and_of_the_set_it_shows() {
-    let palette = Occupant::Builtin(engine::contract::legend::outcome_palette().to_owned());
+    let palette = Occupant::Named(engine::contract::legend::outcome_palette().to_owned());
     let (g, id) = holding(NodeKind::Colour, palette);
     let mut bench = Bench::new();
     let mut drawn = |g: &StainGraph| {

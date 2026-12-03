@@ -16,9 +16,11 @@ pub const GOLD: Color32 = Color32::from_rgb(232, 196, 96);
 /// The badge's fill: the gold, dimmed (a look choice, R-390).
 pub const BADGE_FILL: Color32 = Color32::from_rgb(64, 52, 24);
 /// The badge's text while locked.
-pub const LOCKED: &str = "● locked at z_locked";
+pub const LOCKED: &str = "● locked";
 /// The badge's text while free.
 pub const UNLOCKED: &str = "○ not locked";
+/// The free badge's hover tip: how to lock.
+pub const LOCK_TIP: &str = "Lock: K, or right-click › lock here";
 /// The badge's unlock.
 pub const UNLOCK: &str = "unlock";
 /// The badge's open in Inspector.
@@ -48,7 +50,8 @@ pub fn badge(ui: &mut Ui, lock: &Lock) -> (Response, Response) {
                 ui.label(RichText::new(LOCKED).monospace().color(GOLD))
             });
     } else {
-        ui.label(RichText::new(UNLOCKED).monospace().weak());
+        ui.label(RichText::new(UNLOCKED).monospace().weak())
+            .on_hover_text(LOCK_TIP);
     }
     let unlock = ui.add_enabled(lock.locked, Button::new(UNLOCK));
     let inspector = ui.add_enabled(lock.locked, Button::new(OPEN_INSPECTOR));
