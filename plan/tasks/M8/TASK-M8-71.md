@@ -24,7 +24,7 @@
 
 ## Acceptance tests
 - `cargo test -p engine print_round_trip` — such a graph survives each of the seven destinations bitwise; control: a record that stores a preset by id alone fails after the built-in preset fixture is changed.
-- `cargo test -p engine print_tiers` — every `PrintGraph` field is in the tier table; an image too small for tier 3 recreates the graph with the custom node missing and the fallback badge set; one too small for tier 2 recreates Plain, badged; control: a `PrintGraph` field added to a fixture without a tier fails the table's completeness check (RT4).
+- `cargo test -p engine print_tiers` — every `PrintGraph` field is in the tier table; an image too small for tier 3 recreates the graph with the custom node missing and the fallback badge set; one too small for tier 2 recreates Plain, badged; control: a `PrintGraph` field added to a fixture without a tier fails the table's completeness check.
 - `cargo test -p engine print_keyframes` — `depth` 0.2 → 0.8 over ten frames passes through 0.5 at the midpoint; Linocut → Halftone switches at the keyframe with no blended frame; control: an interpolator that cross-fades the two graphs fails.
 - Definition: §9 classes every setting type; the gui reviewer checks that no interpolated value ever feeds a seeded stream a non-integer seed.
 

@@ -34,7 +34,7 @@ A preset is an entire serialised graph that replaces the current graph wholesale
 - The addressing presets in §9.7's convention: TL = RB with G = 0, centre = BG with R = 0, and one grey preset per index (`ctx.quad.index`, `tile_index`, `sample_index`), each index's grey rule written into colour_composition §9.7.
 - `crates/render/shaders/wgsl/frag/post/fuzziness.wgsl`, `frag/post/map_gradient.wgsl`.
 - Bivariate presets n̂ × FTLE, n̂ × diffusion, n̂ × ensemble spread, n̂ × t_end, outcome-state × FTLE, outcome-state × t_end.
-- The outcome palette's two swatch sets in the library: the sRGB default and the OKLab-uniform variant (R-447; TASK-M2-32 builds the set).
+- The outcome palette's two swatch sets in the library: the sRGB default and the OKLab-uniform variant (TASK-M2-32 builds the set).
 
 ## Acceptance tests
 - `cargo test -p render preset_load` — load a preset: the graph equals the preset data; catalogue metadata and preset graph come from the same file.
@@ -48,6 +48,6 @@ A preset is an entire serialised graph that replaces the current graph wholesale
 - `cargo test -p render addressing_grey` and Review (physics) — TL = RB draws G = 0 and centre = BG draws R = 0; each of the three grey presets maps its index to grey by §9.7's written rule, in [0, 1]; control: a grey preset reading the wrong index fails; the rule's text is in §9.7, approved before merge.
 
 ## Notes
-- Uses TASK-M7-01's debug taxonomy and addressing channel convention for the debug section's groups, as R-546 completes them; REQ-COL-028 no longer waits.
+- Uses TASK-M7-01's debug taxonomy and addressing channel convention for the debug section's groups.
 - The §7.1 map presets are TASK-M7-18.
-- R-445 and R-447 (16 Oct 2026), applied per R-369: the outcome × `t_end` preset (outcome class in the colour slot, `t_end` in the brightness slot, white = early) is how a stain shows an outcome's timing, which the outcome palette no longer carries; it joins the bivariate list (REQ-GUI-030's note). The OKLab-uniform swatch set is TASK-M2-32's; this task lists it with the outcome palette.
+- The outcome × `t_end` preset (outcome class in the colour slot, `t_end` in the brightness slot, white = early) is how a stain shows an outcome's timing, which the outcome palette no longer carries; it joins the bivariate list. The OKLab-uniform swatch set is TASK-M2-32's; this task lists it with the outcome palette.

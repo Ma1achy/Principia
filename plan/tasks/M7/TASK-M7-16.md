@@ -33,13 +33,12 @@ Colour occupants that are pure f(n̂) bake into an equirect texture keyed by the
 - Review (code): the bake path is only enabled for occupants whose inputs are n̂ and uniforms.
 - `cargo xtask golden bake-equivalence` — dd_colouring unit test 11: texture-sampled vs direct evaluation over a sphere lattice for every pure-f(n̂) occupant, max difference ≤ one texel quantisation step.
 - `cargo test -p engine bake_cache` — a chart switch reuses the bake; a param change triggers one debounced rebake; quad-cache eviction never touches it.
-- `cargo test -p render sphere_projection` — the widget projection formulas and R = W/2 − 4; the equirect v for n_z = 0.5 per REQ-RENDER-065's verify, subject to the Gap in Notes.
+- `cargo test -p render sphere_projection` — the widget projection formulas and R = W/2 − 4; the equirect v for n_z = 0.5, subject to the Gap in Notes.
 - `cargo test -p engine render_config_membrane` — render-config updates (slot uniforms, playhead t) issue no writes to sim buffers; the baked texture is identical across charts and ICs; the physics overlay is evaluated per fragment and never enters the bake.
 - Proposal: the equirect bake texture's resolution and texel format, with evidence (bake-vs-direct difference over a sphere lattice, bake time); the human confirms it at the M7 gate.
 
 ## Notes
-- Gap: REQ-RENDER-065 states the equirect mapping as (φ, n_z) ∈ [−π, π]×[−1, 1] with v linear in n_z, but dd_colouring §3.3 gives (θ, φ) ∈ [0, 2π]×[0, π] with φ the polar angle on the vertical axis. The source wins over the requirement; the requirement needs correcting before this acceptance line is final.
-- R-121 settles the physics-overlay gap: it isn't baked; the mass-constant hoist is an allowed optimisation, not a bake tier (render_contract Parts 3 and 4 conformed in step 7).
+- Gap: the equirect-mapping requirement states the mapping as (φ, n_z) ∈ [−π, π]×[−1, 1] with v linear in n_z, but dd_colouring §3.3 gives (θ, φ) ∈ [0, 2π]×[0, π] with φ the polar angle on the vertical axis. The source wins over the requirement; the requirement needs correcting before this acceptance line is final.
+- The physics overlay isn't baked; the mass-constant hoist is an allowed optimisation, not a bake tier (render_contract Parts 3 and 4 say so).
 - Gap: the equirect texture's resolution and format (which set "one texel quantisation step") are not given.
-- RQ-89 ruled: R-121 (above).
-- Closes, for gaps the corpus leaves open: REQ-RENDER-080 (R-71 calibration) (classification accepted by R-132).
+- Closes, for a gap the corpus leaves open: the calibration of the bake texture's resolution and format.

@@ -49,10 +49,7 @@ Play preview runs the sequence through the live frame loop from the timeline cur
 
 ## Notes
 - The estimate is quality_device_note §2's throughput model under its §9 provenance, per trajectory-step, over the model's own `2(E_probe + 1)` trajectories at the export's E and samples, derated by the solve's thermal headroom; no estimator is built from frame records.
-- While a preview runs the user's baseline cover is a third pinned identity, at most three baseline covers pinned, the preview's own work evicted first.
-- The provenance key is shown once under the planner's rows as "measured on <adapter name> · probe v<version>".
 - Banner: "Preview: not converged; cuts where the export interpolates"; a morph previews as the blend and is no cut.
 - How a GIF, MP4 or WebM carries the spec in itself is the video carrier's design (gap sweep PR 2c), not this task's.
 - Perf reviews the planner's measurement and the preview in the frame loop.
 - A segment set to cut at a link-parameter change is not a link-easing segment: the planner flags only interpolating segments, and Play preview cuts every segment as before. Sequence edits are typed `SetField`s in the one history (TASK-M8-77); Play preview still sends no `SetField`.
-  interpolates"; a morph previews as the blend and is no cut.
