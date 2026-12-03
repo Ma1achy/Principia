@@ -1,16 +1,11 @@
-//! QA tests for TASK-M0-44's fast-math probe, written from REQ-SYS-074 ("compute shaders must compile under an
-//! explicit fast-math setting ... off by default ... on Metal, off must compile the project's own MSL with fast-math off
-//! and load it through wgpu's passthrough"; verify: with the setting off, `(x + 0.5) / 255.0` for every x in 0..256 and
-//! a fuzzed set of f32 divisions match the CPU's correctly rounded f32 division bit for bit in the two jobs that measure it, Metal and lavapipe (reported on any other driver); on Metal
-//! with the setting on, at least one input differs, R-296's Result's 94 columns), from REQ-TOOL-141 (the session header
-//! records the setting asked for and each stage's mode as compiled; on lavapipe the setting on compiles as off), and
-//! from R-297's Applied note (Vulkan's own path compiles without fast-math and offers no switch). The expectations per
-//! backend are written here from those sources, not read from the entry point's own table. The probe kernels are
-//! written here, not taken from the harness. Each test registers its negative control (R-176).
+//! The compute fast-math switch, measured through the entry point on the run's GPU: with the setting off, `(x + 0.5) /
+//! 255.0` for every x in 0..256 and a fuzzed set of f32 divisions match the CPU's correctly rounded f32 division bit
+//! for bit (the jobs that measure it: Metal, lavapipe and DX12; reported on any other driver); on Metal with the
+//! setting on, at least one input differs; the session header records the setting asked for and each stage's mode as
+//! compiled. The expectations per backend are written here, not read from the entry point's own table. The probe
+//! kernels are written here, not taken from the harness. Each test registers its negative control.
 //!
 //! The probe is stateless (pitfalls §10): it certifies single divisions given identical inputs, not a trajectory.
-// The file name `qa_TASK-M0-44` gives a crate name that is not snake case.
-#![allow(non_snake_case)]
 
 use engine::contract::fast_math::{CompiledModes, FastMath, StageMode};
 use engine::telemetry::session;
@@ -18,7 +13,7 @@ use serde_json::Map;
 use validation::gpu::GpuHarness;
 use validation::negative_control;
 
-/// `(x + 0.5) / 255.0` for each word x, the arithmetic R-296's Result measured, its bits written out.
+/// `(x + 0.5) / 255.0` for each word x, the arithmetic whose fast-math form differs, its bits written out.
 const QA_HALFWAY: &str = r"
 @group(0) @binding(0) var<storage, read> xs: array<u32>;
 @group(0) @binding(1) var<storage, read_write> out: array<u32>;
@@ -53,7 +48,7 @@ fn correctly_rounded(n: f32, d: f32) -> f32 {
     n / d
 }
 
-/// Multiplication by the divisor's f32 reciprocal: R-296's Result's fast-math arithmetic, one ulp off on 94 of the 256
+/// Multiplication by the divisor's f32 reciprocal: the fast-math arithmetic, one ulp off on 94 of the 256
 /// halfway columns.
 fn reciprocal(n: f32, d: f32) -> f32 {
     n * (1.0 / d)
@@ -65,8 +60,8 @@ fn harness() -> GpuHarness {
     h
 }
 
-fn is_metal(h: &GpuHarness) -> bool {
-    h.adapter_info().backend == wgpu::Backend::Metal
+fn backend(h: &GpuHarness) -> wgpu::Backend {
+    h.adapter_info().backend
 }
 
 /// The halfway inputs, x in 0..256.
@@ -89,7 +84,7 @@ fn halfway_mismatches(got: &[u32], reference: Reference) -> Vec<u32> {
 
 /// A fuzzed set of f32 divisions, as the bits of dividends and divisors. Two parts:
 /// - every quotient `(k + 0.5) / d` and `k / d` for k in 0..512 and odd d in 1..=255: small-integer divisions, the shape
-///   R-296 measured, whose quotients' rounding a reciprocal multiply gets wrong on many columns;
+///   fast-math form gets wrong, whose quotients' rounding a reciprocal multiply gets wrong on many columns;
 /// - 2^15 pairs of normal operands of either sign, random significands, exponents within 2^±50 (xorshift64*, a fixed
 ///   seed), so every quotient is a normal f32 and subnormal handling stays out of the comparison.
 fn fuzzed() -> (Vec<u32>, Vec<u32>) {
@@ -145,7 +140,7 @@ fn halfway(h: &GpuHarness, setting: FastMath, reference: Reference) -> (StageMod
 }
 
 // ------------------------------------------------------------------------------------------------------------------
-// REQ-SYS-074: with the setting off, the probe divides as the CPU does, on every backend
+// With the setting off, the probe divides as the CPU does, on every backend
 // ------------------------------------------------------------------------------------------------------------------
 
 /// With the setting off, all 256 halfway quotients are the CPU's correctly rounded ones, bit for bit.
@@ -171,7 +166,7 @@ fn qa_compute_fast_math_off_halfway_exact() {
 
 negative_control!(
     qa_compute_fast_math_off_halfway_exact,
-    "the halfway quotients compared with multiplication by f32(1/255), R-296's 94 columns",
+    "the halfway quotients compared with multiplication by f32(1/255), which differs on 94 columns",
     expected = "with compute fast-math off,",
     check_off_halfway(&harness(), reciprocal)
 );
@@ -268,12 +263,14 @@ negative_control!(
 );
 
 // ------------------------------------------------------------------------------------------------------------------
-// REQ-SYS-074: the switch acts on Metal; on Vulkan, on compiles as off (R-297's Applied note)
+// The switch acts on Metal; on DX12, on is the relaxed compile; on Vulkan, on compiles as off
 // ------------------------------------------------------------------------------------------------------------------
 
 /// Under `setting`, the compute stage compiles as `mode` and the halfway probe differs from the CPU's correctly rounded
-/// division on at least one input when `differs`, on none otherwise.
-fn check_acts(h: &GpuHarness, setting: FastMath, mode: StageMode, differs: bool) {
+/// division on at least one input when `differs` is `Some(true)`, on none when `Some(false)`; `None` leaves it
+/// unasserted and reported (DX12 with the setting on: the compile permits fast-math, and whether the driver then
+/// uses it is not the setting's to promise).
+fn check_acts(h: &GpuHarness, setting: FastMath, mode: StageMode, differs: Option<bool>) {
     let (got, bad) = halfway(h, setting, correctly_rounded);
     eprintln!(
         "qa compute_fast_math: {:?}, setting {setting:?}, compute compiled {got:?}: {} of 256 halfway quotients \
@@ -282,22 +279,33 @@ fn check_acts(h: &GpuHarness, setting: FastMath, mode: StageMode, differs: bool)
         bad.len()
     );
     assert_eq!(
-        (got, !bad.is_empty()),
-        (mode, differs),
-        "the switch does not act as R-297 states: setting {setting:?} compiled {got:?} with {} of 256 differing",
-        bad.len()
+        got, mode,
+        "the switch does not act as stated: setting {setting:?} compiled {got:?}"
     );
+    if let Some(differs) = differs {
+        assert_eq!(
+            !bad.is_empty(),
+            differs,
+            "the switch does not act as stated: setting {setting:?} compiled {got:?} with {} of 256 differing",
+            bad.len()
+        );
+    }
 }
 
-/// What R-297 states each setting compiles to on this backend: on Metal, off is fast-math off and on is fast-math on,
-/// which differs from correct rounding (R-296's Result); on Vulkan, both compile off and match it.
+/// What each setting compiles to on this backend: on Metal, off is fast-math off and on is fast-math on, which differs
+/// from correct rounding; on DX12, off is IEEE-strict and matches it, and on is the relaxed compile, reported; on
+/// Vulkan, both compile off and match it.
 fn check_switch_per_backend(h: &GpuHarness, flip: bool) {
-    let metal = is_metal(h);
+    let backend = backend(h);
     for setting in [FastMath::Off, FastMath::On] {
-        let on = metal && setting == FastMath::On;
-        let on = on != flip;
+        let switched = matches!(backend, wgpu::Backend::Metal | wgpu::Backend::Dx12);
+        let on = (switched && setting == FastMath::On) != flip;
         let mode = if on { StageMode::On } else { StageMode::Off };
-        check_acts(h, setting, mode, on);
+        let differs = match (backend, setting) {
+            (wgpu::Backend::Dx12, FastMath::On) => None,
+            _ => Some(on),
+        };
+        check_acts(h, setting, mode, differs);
     }
 }
 
@@ -309,12 +317,12 @@ fn qa_compute_fast_math_switch_per_backend() {
 negative_control!(
     qa_compute_fast_math_switch_per_backend,
     "each setting required to compile to, and divide as, the other mode",
-    expected = "the switch does not act as R-297 states",
+    expected = "the switch does not act as stated",
     check_switch_per_backend(&harness(), true)
 );
 
 /// The default setting is off, and the harness's default dispatch divides exactly as setting off does: on Metal, where
-/// on differs, it would show (REQ-SYS-074, "off by default").
+/// on differs, it would show ("off by default").
 fn check_default(h: &GpuHarness, default: FastMath) {
     assert_eq!(
         default,
@@ -347,13 +355,13 @@ negative_control!(
 );
 
 // ------------------------------------------------------------------------------------------------------------------
-// REQ-TOOL-141 at the seam with the entry point: the header records what was compiled, and the probe shows it
+// At the seam with the entry point: the header records what was compiled, and the probe shows it
 // ------------------------------------------------------------------------------------------------------------------
 
-/// The modes R-297 states for this backend: on Metal, compute as the setting asks and the display stages on, wgpu's
+/// The modes stated for this backend: on Metal and DX12, compute as the setting asks and the display stages on, wgpu's
 /// default compile; on Vulkan, every stage off.
-fn stated(metal: bool, setting: FastMath) -> CompiledModes {
-    if metal {
+fn stated(backend: wgpu::Backend, setting: FastMath) -> CompiledModes {
+    if matches!(backend, wgpu::Backend::Metal | wgpu::Backend::Dx12) {
         CompiledModes {
             compute: if setting == FastMath::On {
                 StageMode::On
@@ -372,9 +380,11 @@ fn stated(metal: bool, setting: FastMath) -> CompiledModes {
     }
 }
 
-/// For each setting, the header written for the harness's own adapter records the setting asked for and the modes
-/// R-297 states; its compute mode is the dispatch's, and it reads on exactly when the probe differs from correct
-/// rounding. `adapter` is the session adapter the header is written for.
+/// For each setting, the header written for the harness's own adapter records the setting asked for; its compute mode
+/// is the dispatch's, and the dispatch reads on exactly when the probe differs from correct rounding (DX12 with the
+/// setting on excepted: reported, not asserted). The stages recorded are the stated modes for a driver on the measured
+/// list, and every stage unknown with `driver_unverified` for any other. `adapter` is the session adapter the header is
+/// written for.
 fn check_header_is_the_dispatch(h: &GpuHarness, adapter: Option<&session::Adapter>) {
     let host = session::Host {
         cpu: "qa".to_owned(),
@@ -382,6 +392,9 @@ fn check_header_is_the_dispatch(h: &GpuHarness, adapter: Option<&session::Adapte
         cpu_cores_total: None,
         ram_bytes: Some(1 << 30),
     };
+    let backend = backend(h);
+    let measured = validation::gpu::header_api(backend)
+        .is_some_and(|api| engine::compute::driver_measured(api, &h.adapter_info().name));
     for setting in [FastMath::Off, FastMath::On] {
         let header = session::header_with_fast_math(
             adapter,
@@ -392,18 +405,37 @@ fn check_header_is_the_dispatch(h: &GpuHarness, adapter: Option<&session::Adapte
         )
         .expect("no header");
         let (mode, bad) = halfway(h, setting, correctly_rounded);
-        let want = stated(is_metal(h), setting);
+        let stated = stated(backend, setting);
+        let want = if measured {
+            stated
+        } else {
+            CompiledModes {
+                compute: StageMode::Unknown,
+                vertex: StageMode::Unknown,
+                fragment: StageMode::Unknown,
+            }
+        };
         assert_eq!(
-            (header.fast_math.setting, header.fast_math.compiled),
-            (setting, Some(want)),
+            (
+                header.fast_math.setting,
+                header.fast_math.compiled,
+                header.fast_math.driver_unverified
+            ),
+            (setting, Some(want), !measured),
             "the header does not record the dispatch as compiled"
         );
         assert_eq!(
-            (mode, mode == StageMode::On),
-            (want.compute, !bad.is_empty()),
-            "the header does not record the dispatch as compiled: the probe ran {mode:?} with {} of 256 differing",
-            bad.len()
+            mode, stated.compute,
+            "the header does not record the dispatch as compiled: the probe ran {mode:?}"
         );
+        if !(backend == wgpu::Backend::Dx12 && setting == FastMath::On) {
+            assert_eq!(
+                mode == StageMode::On,
+                !bad.is_empty(),
+                "the header does not record the dispatch as compiled: the probe ran {mode:?} with {} of 256 differing",
+                bad.len()
+            );
+        }
     }
 }
 

@@ -16,10 +16,11 @@ serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 # The shortest round-trip digits of an f64, for JCS's number format (RFC 8785 §3.2.2.3 names Ryu; REQ-TOOL-145).
 ryu = "1"
 # The compute-pipeline entry point (R-297, TASK-M0-44): wgpu, at validation's version and backends; naga, wgpu's own
-# translator at its version, for the MSL it compiles with fast-math off and loads through wgpu's passthrough on Metal;
+# translator at its version, for the MSL it compiles with fast-math off and loads through wgpu's passthrough on Metal,
+# and the HLSL it compiles with IEEE strictness and loads through the passthrough on DX12;
 # pollster to read wgpu's error scope.
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "vulkan"] }
-naga = { version = "30", features = ["wgsl-in", "msl-out"] }
+naga = { version = "30", features = ["wgsl-in", "msl-out", "hlsl-out"] }
 pollster = "1"
 # The CPU worker pool (`pool`, TASK-M3-20): a rayon pool of its own, sized from the cores less a reserve
 # (dd_telemetry_and_tiers §6, "CPU").
@@ -46,10 +47,15 @@ png = "0.18"
 # Under `controls`, each `negative_control!` in engine's tests compiles as a test (R-176).
 [features]
 controls = ["kernel/controls", "render/controls"]
-# DX12, opt-in and off by default (R-862): local testing only, untested in CI. It adds wgpu's DX12 backend, which
+# DX12, opt-in and off by default: local testing only, untested in CI. It adds wgpu's DX12 backend, which
 # builds on Windows only, at the version and backends above. engine selects no backend: `validation`'s and `gui`'s
 # features of the same name turn this one on. No required or hosted CI job builds it.
-dx12 = ["wgpu/dx12"]
+# With it, on Windows, the compute entry point compiles its HLSL with the system's FXC (`d3dcompiler_47.dll`), through
+# the `windows` crate.
+dx12 = ["wgpu/dx12", "dep:windows"]
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", optional = true, default-features = false, features = ["Win32_Graphics_Direct3D_Fxc"] }
 
 # The browser's clock: `std::time::Instant` and `SystemTime` panic on wasm32-unknown-unknown, and web-time is their stand-in there.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
