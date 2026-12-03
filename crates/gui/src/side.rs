@@ -256,7 +256,7 @@ impl RealSide {
             (None, None) => return,
         };
         if let Some(why) = failure {
-            self.store.log(
+            self.note(
                 Severity::Error,
                 Source::Integrator,
                 format!("the field: {why}"),
@@ -267,7 +267,7 @@ impl RealSide {
         };
         match crate::real::Payload::of_frame(frame) {
             Ok(payload) => canvas.set_payload(payload),
-            Err(why) => self.store.log(
+            Err(why) => self.note(
                 Severity::Error,
                 Source::Integrator,
                 format!("the field: {why}"),
