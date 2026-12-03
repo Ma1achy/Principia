@@ -7,7 +7,7 @@
 - **Size:** ~120 lines, a script and its output
 
 ## Goal
-R-701 takes RQ-612's option (a): before any definition is ruled, run all eight neighbours of (3, 43), to tell a shifted short cell from a long-lived cell one step over. An offset and a definition difference may both be present; one does not rule out the other.
+Before any definition of GG-1's lifetime is fixed, run all eight neighbours of (3, 43), to tell a shifted short cell from a long-lived cell one step over. An offset and a definition difference may both be present; one does not rule out the other.
 
 ## References
 - `docs/design/principia_dd_replication.md` § "5.10 Converged-code references"
@@ -20,9 +20,9 @@ R-701 takes RQ-612's option (a): before any definition is ruled, run all eight n
 - No Brutus source is committed beyond what the directory already holds.
 
 ## Acceptance tests
-- Review checklist (physics reviewer) — REQ-VAL-350's verify: the eight rows, the HM conversion per point, and each row's like-for-like checks (`docs/design/principia_dd_replication.md` § 12.3).
+- Review checklist (physics reviewer) — the eight rows of `docs/verification/peek_log.md`, tier (b), each with its point, its log₁₀ T against Fig. 1, its outcome and its like-for-like checks (`docs/design/principia_dd_replication.md` § 12.3), and the HM conversion per point; the four short neighbours read against ours at (3, 43), to test a shifted short cell, and the four others against it, to test a long-lived cell one step over; the run's output committed beside the pilot's.
 
 ## Notes
-- Added by R-701 (4 Nov 2026, RQ-612 (a)). A peek, run when idle and after the backlog (§ 12.5), so it blocks nothing and TASK-M9-37 does not wait on it.
-- R-638's gate stands: the measured cost per point is reported first, and ε stays at 10⁻⁶.
-- A build task in `plan/tools/milestones.py`, not a target (applied per R-369): it is a like-for-like check of GG-1, whose outcome stays GG-1's.
+- A peek, run when idle and after the backlog (§ 12.5), so it blocks nothing and TASK-M9-37 does not wait on it.
+- The measured cost per point is reported first, and ε stays at 10⁻⁶.
+- A build task in `plan/tools/milestones.py`, not a target: it is a like-for-like check of GG-1, whose outcome stays GG-1's.

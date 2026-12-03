@@ -19,7 +19,7 @@ A separate CPU arbitrary-precision integrator with convergence gating — raise 
 
 ## Deliverables
 - `crates/validation/src/reference/brutus.rs` — arbitrary-precision (e.g. an MPFR/`rug`-class dependency, dev-only) Bulirsch–Stoer-style integrator with the convergence loop; no `crates/kernel` import.
-- Doc change: `docs/notes/principia_validation_ground_truth_note.md` — the protocol .
+- Doc change: `docs/notes/principia_validation_ground_truth_note.md` — the protocol.
 - `xtask gate reference-convergence`.
 
 ## Acceptance tests

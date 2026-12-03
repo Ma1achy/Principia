@@ -9,8 +9,6 @@
 ## Goal
 After M2's gate: the real integrator plugs into the trajectory interface as a provider, at the fixed sync quantum, and the outcome-class arms M2 couldn't read pass on integrated outcomes: the consolidation and the saved-file conversion keep each case's outcome class.
 
-## References
-
 ## Deliverables
 - The default integrator as a trajectory-interface provider.
 - The outcome-class arms of `path_canonical_conversion` and the saved-file conversion, on integrated runs.

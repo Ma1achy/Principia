@@ -7,7 +7,7 @@
 - **Size:** ~300 lines
 
 ## Goal
-Put PA-1's side ratios on the shape sphere at rest, and make the region around the equilateral (Lagrange) point one click away, as the owner asked with RQ-594's answer. A tested remap takes side ratios to shape coordinates, for TASK-M9-24 to run PA-1 on. A shape-chart preset centred on that point joins the chart presets, and the Inspector readout shows the two side ratios. No new chart type.
+Put PA-1's side ratios on the shape sphere at rest, and make the region around the equilateral (Lagrange) point one click away. A tested remap takes side ratios to shape coordinates, for TASK-M9-24 to run PA-1 on. A shape-chart preset centred on that point joins the chart presets, and the Inspector readout shows the two side ratios. No new chart type.
 
 ## References
 - `docs/gui/principia_render_gui_spec.md` § "G8. Inspector — one IC, its trajectory, one timeline (`05_inspectors.png`)"
@@ -17,7 +17,7 @@ Put PA-1's side ratios on the shape sphere at rest, and make the region around t
 
 ## Deliverables
 - `crates/kernel/src/chart/side_ratio.rs` (new) — the tested remap of side ratios to shape coordinates, one source for TASK-M9-24 and the readout.
-- The preset, among the chart presets, at rest, with its base point, centre, map and window (R-466's definition of a preset), the equilateral point at its centre pixel.
+- The preset, among the chart presets, at rest, with its base point, centre, map and window (the definition of a preset), the equilateral point at its centre pixel.
 - The Inspector readout's two side ratios on that preset, read from the remap across the engine's typed surface (`crates/engine/src/contract/`); `crates/gui` depends on `engine` alone and never on `validation`.
 - The written definitions below, each in `principia_render_gui_spec.md` § G2.
 
@@ -27,6 +27,5 @@ Put PA-1's side ratios on the shape sphere at rest, and make the region around t
 
 ## Notes
 - Written by this task, proposed in its PR: which pair of side ratios the readout shows, following PA-1's paper; which of the two mirror points the preset centres on; the preset's map; and its window.
-- The map (`principia_chart_reference.md` §§ 3.3, 3.4). The spherical map can't do it: at equal masses `L⁺` is the pole, on the top edge at any `θ`. The exponential map about `n0` has no poles in view. `ShapeMap::Exponential` is validation and tests only today, so the preset makes it reachable, and its centre is the sinc of R-696 and TASK-M2-53.
-- *6 Nov 2026 (physics review 5805354224 of PR #430, F5, F10; code review 5805379312, C3):* the remap's home, the Inspector's path, the preset's at-rest and map, and the pole at equal masses only. *Was:* "in `crates/validation/src/gates/side_ratio.rs`'s reach"; no at-rest, map or centre pixel; "the equilateral point at the pole".
-- Added by R-798 (5 Nov 2026, RQ-594 (a)), applied per R-369 as its own task. A build task, not a target: it is not scored, and TASK-M9-24, the target, depends on it.
+- The map (`principia_chart_reference.md` §§ 3.3, 3.4). The spherical map can't do it: at equal masses `L⁺` is the pole, on the top edge at any `θ`. The exponential map about `n0` has no poles in view. `ShapeMap::Exponential` is validation and tests only today, so the preset makes it reachable, and its centre is the sinc of TASK-M2-53.
+- A build task, not a target: it is not scored, and TASK-M9-24, the target, depends on it.

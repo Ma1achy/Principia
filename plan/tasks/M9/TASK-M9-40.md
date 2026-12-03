@@ -7,7 +7,7 @@
 - **Size:** ~400 lines
 
 ## Goal
-One M9 task builds the chart five targets wait on: `SuvakovPlane`, over the plane of Šuvakov & Dmitrašinović's initial conditions, at equal masses and at fixed m₃, in RQ-582's labelling (R-630 item 3: the middle body is body 1, at β = 0, Hudomal eq. (18)'s). The chart reference has no section for it, so the task defines it first, then builds it as a chart of the one chart trait, its decode a tested function. OC-4 on the plane, AT-D1, AT-D3 (TASK-M9-35), HU-1 and HU-2 (TASK-M9-27) run on it.
+One M9 task builds the chart five targets wait on: `SuvakovPlane`, over the plane of Šuvakov & Dmitrašinović's initial conditions, at equal masses and at fixed m₃, in Hudomal eq. (18)'s labelling (the middle body is body 1, at β = 0). The chart reference has no section for it, so the task defines it first, then builds it as a chart of the one chart trait, its decode a tested function. OC-4 on the plane, AT-D1, AT-D3 (TASK-M9-35), HU-1 and HU-2 (TASK-M9-27) run on it.
 
 ## References
 - `docs/design/principia_dd_replication.md` § "5.12 Targets that wait for a chart, a diagnostic or data"
@@ -29,6 +29,6 @@ One M9 task builds the chart five targets wait on: `SuvakovPlane`, over the plan
 - Physics + code reviewers: the chart's row of the lowering appendix checked against the chart registry and the kernel variants.
 
 ## Notes
-- Added by R-669 (1 Nov 2026, RQ-608 and RQ-618 (a); the port, 2 Nov 2026). A build task, not a target: it is not scored, its tests block its own merge, and TASK-M9-37 does not wait on it; TASK-M9-27 and TASK-M9-35 do.
-- The GPU variant and § 5.2's general tests: code review 5771184172 of PR #408, C6. § 5.2's other tests name other charts. *Was:* Depends on TASK-M2-14 and TASK-M4-17, ~350 lines, the chart in `crates/kernel` only, `suvakov_plane` the one test.
-- R-636's "no chart build yet" gives way to this one task. The atlas data are used under CC BY 4.0, credited to https://www.threebodyorbits.com; `atlas-params.json` never enters the repo.
+- A build task, not a target: it is not scored, its tests block its own merge, and TASK-M9-37 does not wait on it; TASK-M9-27 and TASK-M9-35 do.
+- The GPU variant and § 5.2's general tests are this task's; § 5.2's other tests name other charts.
+- The atlas data are used under CC BY 4.0, credited to https://www.threebodyorbits.com; `atlas-params.json` never enters the repo.
