@@ -256,13 +256,13 @@ impl SurveyVariant {
     pub fn entry(self) -> &'static str {
         match (self.occupant, self.ftle) {
             (SurveyOccupant::Heggie, _) => crate::flat_grid::SURVEY_ENTRY,
-            (SurveyOccupant::Kdk, false) => "stage_survey_variants_survey_kdk",
+            (SurveyOccupant::Kdk, false) => "stage_survey_variants_survey_kdk_plain",
             (SurveyOccupant::Kdk, true) => "stage_survey_variants_survey_kdk_ftle",
-            (SurveyOccupant::Yoshida4, false) => "stage_survey_variants_survey_yoshida4",
+            (SurveyOccupant::Yoshida4, false) => "stage_survey_variants_survey_yoshida4_plain",
             (SurveyOccupant::Yoshida4, true) => "stage_survey_variants_survey_yoshida4_ftle",
-            (SurveyOccupant::Yoshida6, false) => "stage_survey_variants_survey_yoshida6",
+            (SurveyOccupant::Yoshida6, false) => "stage_survey_variants_survey_yoshida6_plain",
             (SurveyOccupant::Yoshida6, true) => "stage_survey_variants_survey_yoshida6_ftle",
-            (SurveyOccupant::Rk4, false) => "stage_survey_variants_survey_rk4",
+            (SurveyOccupant::Rk4, false) => "stage_survey_variants_survey_rk4_plain",
             (SurveyOccupant::Rk4, true) => "stage_survey_variants_survey_rk4_ftle",
         }
     }

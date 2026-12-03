@@ -10,6 +10,9 @@
 //! and leaves the `SimState` slot in the base layout, so the resolve pass and the gate read it unchanged and an FTLE-off
 //! entry names no shadow state at all. The shadow's sum `S` is the slot's `S` word.
 //!
+//! **Entry names end in a letter**: naga appends `_` to a name ending in a digit, so `survey_rk4` would be written
+//! `survey_rk4_` and no pipeline would find it; the shadow-off entries end `_plain`.
+//!
 //! **Not baked: the default occupant with the shadow.** Heggie's joint march is not built (`driver::producer`), so its
 //! shadow would be the failed one and `ftle` would read invalid; the pair has no entry.
 //!
@@ -228,10 +231,10 @@ macro_rules! ftle_entries {
 }
 
 entries! {
-    Kdk, survey_kdk;
-    Yoshida4, survey_yoshida4;
-    Yoshida6, survey_yoshida6;
-    Rk4, survey_rk4;
+    Kdk, survey_kdk_plain;
+    Yoshida4, survey_yoshida4_plain;
+    Yoshida6, survey_yoshida6_plain;
+    Rk4, survey_rk4_plain;
 }
 
 ftle_entries! {

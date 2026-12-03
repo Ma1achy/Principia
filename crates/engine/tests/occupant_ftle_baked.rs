@@ -54,6 +54,31 @@ fn check_entries(entries: &[&str], source: &str) {
     }
 }
 
+/// Naga writes a name ending in a digit with a `_` after it, so no pipeline would find the entry under the name the
+/// kernel's source gives it.
+fn check_names(entries: &[&str]) {
+    for e in entries {
+        assert!(
+            !e.ends_with(|c: char| c.is_ascii_digit()),
+            "the entry {e} ends in a digit, which naga renames"
+        );
+    }
+}
+
+#[test]
+fn occupant_ftle_baked_names() {
+    let all = SurveyVariant::all();
+    let entries: Vec<&str> = all.iter().map(|v| v.entry()).collect();
+    check_names(&entries);
+}
+
+negative_control!(
+    occupant_ftle_baked_names,
+    "an entry named for the rk4 occupant with no letter after it",
+    expected = "ends in a digit",
+    check_names(&["stage_survey_variants_survey_rk4"])
+);
+
 #[test]
 fn occupant_ftle_baked() {
     let all = SurveyVariant::all();
