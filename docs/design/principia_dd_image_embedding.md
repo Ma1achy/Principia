@@ -226,11 +226,13 @@ blocks hold an intact record, and the `k` reported is the one that verified ther
 build hash          REFUSE to recreate silently across a version where the decoder changed.
                     A slice config is only meaningful relative to a decoder, and this project
                     has changed its decoder more than once.
-slice               chart id + params, z₀ (the 8-D latent), q₁, q₂ (the basis; zoom is their
+slice               chart id + params (and its definition where it is not built in,
+                    with the edge kinds), z₀ (the 8-D latent), q₁, q₂ (the basis; zoom is their
                     common scale, R-83), slice values, lock flag, z_locked, δ,
                     links (per-block id and parameters, R-483)
 sim                 T_horizon, dt_macro, N_max, r_sub, gamma_sub, r_coll, r_close,
-                    eps_E, eps_L, tau and the escape window,
+                    eps_E, eps_L, tau and the escape window, the escape rule and its
+                    stop option,
                     the integrator occupant (stepper × REGULARISATION),
                     the compute shaders' fast-math setting (R-297)
 ensemble            E, N
@@ -238,6 +240,8 @@ colour              mode + every parameter: kernel, temperature, blend space, si
                     brightness field AND ITS POLARITY, and THE RAMP WINDOW
 tier                the quality settings actually used
 ```
+
+**What the escape rule and the chart add (record format `principia-image-record-v2`).** `sim.escape` is `{ rule, params, stop_on_escape }`, the `SimConfig` escape group (`principia_gui_state_contract.md` §2): the rule by its id (`fewbody`, `closure`, `energy_floor`, `distance_floor`, `chazy`), its parameters by name, and whether the first escape label stops the march. `slice.chart` is `{ id, params, definition, edges }`: a built-in chart by its `id` (`latent`, or a registry chart's name) with `definition` null; a saved chart (curved slices included), a blend or a Chart builder chart by its full `definition`, with `id` `saved`, `blend` or `builder`, written as `engine::chart_record` writes it; `edges` the kind the view asks for on each edge, `[axis][side]`, by id or null. `build.format` names the format of these fields; a record with none is `principia-image-record-v1` and is refused by that name before a field is read, not misread. `build.schema` is unchanged: it is the generated hash of the stored payload's words, which none of these fields touch.
 
 **Contract names, not the prototype's (R-81).** Every field is named as the contracts name it
 (`principia_gui_state_contract.md` §2, integrator_contract Part 3), over the 8-D latent. There is

@@ -186,6 +186,9 @@ pub mod chart_authoring;
 // pixel's branch, convergence and tag, and the seams: documented in the module itself.
 pub mod chart_batch;
 
+/// The chart as a saved record holds it: built in by id, otherwise by its full definition, with the edge kinds.
+pub mod chart_record;
+
 /// Chart edges in the CPU evaluator: unfold, clamp, saturate and wrap resolve a pixel past an edge before `Φ`.
 pub mod edge;
 

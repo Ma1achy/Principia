@@ -51,6 +51,7 @@ fn config(kernel_variant: KernelVariant) -> SimConfig {
         kernel_variant,
         horizon: Horizon { t: 0.0 },
         collision: Collision::default(),
+        escape: Default::default(),
         quality: Quality {},
     }
 }

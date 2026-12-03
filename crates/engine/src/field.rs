@@ -50,7 +50,7 @@ use render::colour::outcome::{shown, Shown, Swatch, K, SWATCHES};
 use crate::compute::ComputeError;
 use crate::contract::sim_config::{SimConfig, Window};
 use crate::decode_dispatch::decode_only_with;
-use crate::first_slice::{narrow, uniforms, MarchKey, Quad};
+use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 
 pub mod ensemble;
 pub mod measured;
@@ -401,6 +401,7 @@ pub struct Marcher {
     quad: Quad<Latent<f32>>,
     decode_key: SimConfig,
     key: MarchKey,
+    rule: crate::contract::sim_config::EscapeRule,
     params: HgParams<f32>,
     k_target: u32,
     word: bool,
@@ -416,7 +417,7 @@ impl Marcher {
         size: [usize; 2],
         word: bool,
     ) -> Result<Self, ComputeError> {
-        let key = uniforms(sim.horizon.t).map_err(|e| ComputeError(format!("{e:?}")))?;
+        let key = uniforms_for(sim).map_err(|e| ComputeError(format!("{e:?}")))?;
         let params = heggie_params();
         let k_target = boundaries(sim.horizon.t, &params);
         let quad = Quad {
@@ -432,6 +433,7 @@ impl Marcher {
             quad,
             decode_key,
             key,
+            rule: sim.escape.rule,
             params,
             k_target,
             word,
@@ -457,7 +459,8 @@ impl Marcher {
             &self.decode_key,
             None,
         )?;
-        let s = record::sample(
+        let s = record::sample_under(
+            self.rule,
             &narrow(&out.ic),
             out.degenerate,
             self.key.radius,

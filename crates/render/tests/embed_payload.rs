@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 
 use render::assemble::Kind;
 use render::embed::payload::{
-    Brightness, Build, Chart, Colour, Ensemble, FastMath, IntegratorOccupant, Node, Payload,
-    Polarity, Reader, Refusal, Sim, Slice, Tier,
+    Brightness, Build, Chart, Colour, Ensemble, Escape, FastMath, IntegratorOccupant, Node,
+    Payload, Polarity, Reader, Refusal, Sim, Slice, Tier, FORMAT,
 };
 use render::embed::reader::{read, Outcome};
 use render::embed::writer::embed;
@@ -45,11 +45,14 @@ fn payload(fast_math: FastMath, nodes: Vec<Node>) -> Payload {
         build: Build {
             decoder: WRITER.to_owned(),
             schema: SCHEMA.to_owned(),
+            format: FORMAT.to_owned(),
         },
         slice: Slice {
             chart: Chart {
                 id: "latent".to_owned(),
                 params: json!({"mapping":["warped","linear"],"window":{"x":[0.25,0.75]}}),
+                definition: None,
+                edges: Default::default(),
             },
             z0: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
             q1: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -77,6 +80,11 @@ fn payload(fast_math: FastMath, nodes: Vec<Node>) -> Payload {
                 regularisation: "Heggie(Eq22)".to_owned(),
             },
             fast_math,
+            escape: Escape {
+                rule: "fewbody".to_owned(),
+                params: BTreeMap::new(),
+                stop_on_escape: false,
+            },
         },
         ensemble: Ensemble { e: 3, n: 9 },
         colour: Colour {
@@ -144,10 +152,11 @@ const TOP: [&str; 6] = ["build", "colour", "ensemble", "sim", "slice", "tier"];
 const SLICE: [&str; 9] = [
     "chart", "delta", "frame", "links", "lock", "q1", "q2", "z0", "z_locked",
 ];
-const SIM: [&str; 13] = [
+const SIM: [&str; 14] = [
     "dt_macro",
     "eps_e",
     "eps_l",
+    "escape",
     "escape_window",
     "fast_math",
     "gamma_sub",
@@ -436,5 +445,108 @@ negative_control!(
             None,
         ));
         check_colour(&payload(FastMath::Off, unknown), false, None)
+    }
+);
+
+// --- embed_escape_and_chart ----------------------------------------------------------------------------------------
+//
+// Pass: each of the five rules ids with the stop option off and on, and a chart given by a definition with an edge
+// override, survive embed → extract in the image, every field equal; and a record with no `build.format` is refused by
+// the name of the format before any field is read. The control reads back a payload with the rule dropped.
+
+const RULES: [&str; 5] = [
+    "fewbody",
+    "closure",
+    "energy_floor",
+    "distance_floor",
+    "chazy",
+];
+
+fn check_escape(written: &Payload, read_back: &Payload) {
+    assert_eq!(
+        written.sim.escape, read_back.sim.escape,
+        "the escape group did not survive embed → extract"
+    );
+}
+
+#[test]
+fn embed_escape_rules() {
+    for rule in RULES {
+        for stop in [false, true] {
+            let mut p = payload(FastMath::Off, shipped());
+            p.sim.escape = Escape {
+                rule: rule.to_owned(),
+                params: BTreeMap::new(),
+                stop_on_escape: stop,
+            };
+            check_escape(&p, &through_image(&p));
+        }
+    }
+}
+
+negative_control!(
+    embed_escape_rules,
+    "a record read back with the rule dropped must fail the check",
+    expected = "the escape group did not survive",
+    {
+        let mut p = payload(FastMath::Off, shipped());
+        p.sim.escape.rule = "chazy".to_owned();
+        let mut back = through_image(&p);
+        back.sim.escape.rule = "fewbody".to_owned();
+        check_escape(&p, &back)
+    }
+);
+
+fn check_definition(written: &Payload, read_back: &Payload) {
+    assert_eq!(
+        written.slice.chart, read_back.slice.chart,
+        "the chart's definition did not survive embed → extract"
+    );
+}
+
+#[test]
+fn embed_chart_definition() {
+    let mut p = payload(FastMath::Off, shipped());
+    p.slice.chart.id = "builder".to_owned();
+    p.slice.chart.definition = Some(json!({"builder":{"slice":["0000000000000000"]}}));
+    p.slice.chart.edges = [[None, None], [None, Some("clamp".to_owned())]];
+    check_definition(&p, &through_image(&p));
+}
+
+negative_control!(
+    embed_chart_definition,
+    "a record that kept only the chart's id must fail the check",
+    expected = "the chart's definition did not survive",
+    {
+        let mut p = payload(FastMath::Off, shipped());
+        p.slice.chart.id = "builder".to_owned();
+        p.slice.chart.definition = Some(json!({"builder":{}}));
+        let mut back = through_image(&p);
+        back.slice.chart.definition = None;
+        check_definition(&p, &back)
+    }
+);
+
+#[test]
+fn embed_older_format_is_refused_by_name() {
+    let p = payload(FastMath::Off, shipped());
+    let mut raw: Value = serde_json::from_slice(&p.to_bytes().unwrap()).unwrap();
+    raw["build"].as_object_mut().unwrap().remove("format");
+    let e = Payload::from_bytes(&serde_json::to_vec(&raw).unwrap())
+        .expect_err("a record with no format is read");
+    let text = e.to_string();
+    assert!(
+        text.contains("principia-image-record-v1") && text.contains(FORMAT),
+        "the older record is not refused by name: {text}"
+    );
+}
+
+negative_control!(
+    embed_older_format_is_refused_by_name,
+    "a record of this build's format is read, so expecting a refusal must fail",
+    expected = "a record with no format is read",
+    {
+        let p = payload(FastMath::Off, shipped());
+        Payload::from_bytes(&p.to_bytes().unwrap()).expect_err("a record with no format is read");
     }
 );

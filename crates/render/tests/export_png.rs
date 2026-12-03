@@ -19,8 +19,8 @@
 use std::collections::BTreeMap;
 
 use render::embed::payload::{
-    Brightness, Build, Chart, Colour, Ensemble, FastMath, IntegratorOccupant, Node, Payload,
-    Polarity, Sim, Slice, Tier,
+    Brightness, Build, Chart, Colour, Ensemble, Escape, FastMath, IntegratorOccupant, Node,
+    Payload, Polarity, Sim, Slice, Tier, FORMAT,
 };
 use render::embed::png::{
     export_png, parse_text, payload_of, read_png, text_of, ExportKind, ExportOptions,
@@ -38,11 +38,14 @@ fn payload(label: &str) -> Payload {
         build: Build {
             decoder: "00000000000000a1".to_owned(),
             schema: "00000000000000b2".to_owned(),
+            format: FORMAT.to_owned(),
         },
         slice: Slice {
             chart: Chart {
                 id: "latent".to_owned(),
                 params: json!({"mapping":["warped","linear"],"window":{"x":[0.25,0.75]}}),
+                definition: None,
+                edges: Default::default(),
             },
             z0: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
             q1: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -70,6 +73,11 @@ fn payload(label: &str) -> Payload {
                 regularisation: "Heggie(Eq22)".to_owned(),
             },
             fast_math: FastMath::Off,
+            escape: Escape {
+                rule: "chazy".to_owned(),
+                params: BTreeMap::new(),
+                stop_on_escape: true,
+            },
         },
         ensemble: Ensemble { e: 3, n: 9 },
         colour: Colour {
