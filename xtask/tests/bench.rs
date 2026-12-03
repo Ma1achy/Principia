@@ -353,3 +353,30 @@ negative_control!(
     expected = "tried to build the kernel",
     check_no_kernel("hover_no_kernel_control", Which::One("a"))
 );
+
+/// `bench dispatch-chunk` through `run` builds the kernel first, which it dispatches: on a workspace with no
+/// `rust-toolchain.toml` the kernel build fails and says so.
+fn check_chunk_builds_kernel(case: &str, which: Which<'_>) {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bench_{case}"));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("scratch workspace made");
+    let result = run(&root.join("Cargo.toml"), which, false);
+    assert!(
+        result
+            .as_ref()
+            .is_err_and(|e| e.contains("rust-toolchain.toml")),
+        "bench dispatch-chunk did not build the kernel first: {result:?}"
+    );
+}
+
+#[test]
+fn bench_dispatch_chunk_builds_the_kernel_first() {
+    check_chunk_builds_kernel("chunk_kernel", Which::One("dispatch-chunk"));
+}
+
+negative_control!(
+    bench_dispatch_chunk_builds_the_kernel_first,
+    "a CPU bench builds no kernel",
+    expected = "did not build the kernel first",
+    check_chunk_builds_kernel("chunk_kernel_control", Which::One("hover-computeic"))
+);

@@ -1,0 +1,156 @@
+//! The chunked survey on a GPU (`engine::flat_grid::Survey::run_chunked`, `kernel::stage::survey::survey_chunk`): a
+//! march cut into bounded dispatches against the one long dispatch of the same records on the same device. The GPU is
+//! the harness's: lavapipe in CI. Timings measured here are the adapter's that ran them, never a GPU's.
+//!
+//! **The criterion, fixed before any run.** Both arms are the same kernel arithmetic on the same device, so the words
+//! are compared exactly, not within a tolerance: every `SimState` word of every sample after the chunked march is the
+//! word the one dispatch leaves, for each work bound in [`WORKS`], chaotic fixtures included (a difference is a
+//! carried register the chunk lost, not amplified round-off). And the chunked march took more than one dispatch, so
+//! the equality is not the unchunked entry run twice.
+//!
+//! The chunked entry exists only in a kernel built with it; a module without it fails the test.
+
+use std::path::Path;
+
+use engine::contract::fast_math::FastMath;
+use engine::first_slice::{narrow, uniforms, MarchKey};
+use engine::flat_grid::{FlatGrid, Slots, Survey, SurveyPipelines};
+use kernel::decode::Ic;
+use kernel::stage::survey::state_words;
+use validation::gpu::GpuHarness;
+use validation::negative_control;
+
+/// The work bounds in substeps a thread: two that cut the march into several dispatches (these fixtures take about 810
+/// substeps to the horizon, under one a macro-step, so a bound must be in the hundreds to cut them), one that never
+/// fires.
+const WORKS: [u32; 3] = [100, 400, 1_000_000_000];
+
+fn wgsl() -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("target/spirv/survey.wgsl"),
+    )
+    .expect("target/spirv/survey.wgsl: run `cargo xtask build-kernel` first")
+}
+
+fn key() -> MarchKey {
+    uniforms(1.0).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn hierarchy() -> Ic<f64> {
+    let m: [f64; 3] = [0.45, 0.45, 0.1];
+    let a: f64 = 0.2;
+    let v = ((m[0] + m[1]) / a).sqrt();
+    let mut ic = Ic {
+        m,
+        r: [[-a / 2.0, 0.0], [a / 2.0, 0.0], [3.0, 0.0]],
+        p: [[0.0, -m[0] * v / 2.0], [0.0, m[1] * v / 2.0], [0.0, 0.0]],
+    };
+    let total: f64 = m.iter().sum();
+    let com = [0, 1].map(|k| (0..3).map(|j| m[j] * ic.r[j][k]).sum::<f64>() / total);
+    for r in &mut ic.r {
+        r[0] -= com[0];
+        r[1] -= com[1];
+    }
+    kernel::canon::canonicalise(&ic).ic
+}
+
+/// One quad: the figure-eight, a hierarchical triple, a close encounter and a perturbed (chaotic) figure-eight, each
+/// repeated over the quad's lanes.
+fn slots(k: &MarchKey) -> (FlatGrid, Slots) {
+    let eight = validation::drift::figure_eight().ic;
+    let mut perturbed = eight;
+    perturbed.p[2][0] += 0.12;
+    let ics = [
+        narrow(&eight),
+        narrow(&hierarchy()),
+        narrow(&validation::drift::close_encounter().ic),
+        narrow(&perturbed),
+    ];
+    let g = FlatGrid::new(0);
+    let mut slots = Slots::with_capacity(g.samples());
+    for i in 0..g.samples() {
+        slots.push(
+            &ics[i % ics.len()],
+            None,
+            k.radius,
+            k.loop_values.horizon_steps,
+        );
+    }
+    (g, slots)
+}
+
+/// The words after the one long dispatch.
+fn whole(h: &GpuHarness, p: &SurveyPipelines, k: &MarchKey) -> Vec<u32> {
+    let (g, slots) = slots(k);
+    let s = Survey::new(h.device(), &g, k, 0, &slots, false).unwrap_or_else(|e| panic!("{e}"));
+    s.run(h.device(), h.queue(), p)
+        .unwrap_or_else(|e| panic!("{e}"));
+    s.states(h.device(), h.queue())
+        .unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The words after the chunked march at `work` substeps a thread a dispatch, and the rounds it took.
+fn chunked(h: &GpuHarness, p: &SurveyPipelines, k: &MarchKey, work: u32) -> (Vec<u32>, u32) {
+    let (g, slots) = slots(k);
+    let mut s = Survey::new(h.device(), &g, k, 0, &slots, false).unwrap_or_else(|e| panic!("{e}"));
+    s.enable_chunking(h.device(), work)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let rounds = s
+        .run_chunked(h.device(), h.queue(), p, |_| true)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let words = s
+        .states(h.device(), h.queue())
+        .unwrap_or_else(|e| panic!("{e}"));
+    (words, rounds)
+}
+
+fn setup() -> (GpuHarness, SurveyPipelines) {
+    let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+    let p = SurveyPipelines::new(h.device(), &wgsl(), FastMath::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    (h, p)
+}
+
+/// The check: the chunked march at each bound is the one dispatch's words, and a bound that cuts the march took more than
+/// one round; `compare_other_sample` is the control's seeded fault, each sample compared with its neighbour's words.
+fn check_equal(compare_other_sample: bool) {
+    let (h, p) = setup();
+    assert!(
+        p.chunked(),
+        "gpu chunk: the kernel's module has no chunked survey entry"
+    );
+    let k = key();
+    let one = whole(&h, &p, &k);
+    let sw = state_words();
+    for work in WORKS {
+        let (words, rounds) = chunked(&h, &p, &k, work);
+        if work < 1_000_000 {
+            assert!(
+                rounds > 1,
+                "gpu chunk: a bound of {work} took {rounds} round"
+            );
+        }
+        let n = words.len() / sw;
+        for s in 0..n {
+            let against = if compare_other_sample { (s + 1) % n } else { s };
+            assert!(
+                words[s * sw..(s + 1) * sw] == one[against * sw..(against + 1) * sw],
+                "gpu chunk: sample {s} at a bound of {work} is not the one dispatch's words"
+            );
+        }
+    }
+}
+
+#[test]
+fn chunked_march_gpu_equals_one_dispatch() {
+    check_equal(false);
+}
+
+negative_control!(
+    chunked_march_gpu_equals_one_dispatch,
+    "the chunked words compared with another sample's one-dispatch words",
+    expected = "gpu chunk:",
+    check_equal(true)
+);
