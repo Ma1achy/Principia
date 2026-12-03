@@ -30,10 +30,11 @@ pub mod real {
     use crate::app::{window_title, App};
     use crate::capture;
     use crate::layout::LEAST_WINDOW;
-    use crate::real::{capture_view, payload, start, RealCanvas, FIELD_SIZE};
+    use crate::real::{capture_view, payload, start, RealCanvas, COARSE, FIELD_SIZE};
     use crate::settings::Store;
     use crate::shaders::Shaders;
     use crate::side::{EngineSide, RealSide};
+    use engine::field_service::{FieldService, Passes};
 
     /// What the binary says of a command the real engine does not run.
     pub fn unknown(command: &str) -> String {
@@ -66,10 +67,13 @@ pub mod real {
         }
     }
 
-    /// The real side at its start state ([`start`]), its [`FIELD_SIZE`] field computed on the CPU, blocking, and its
-    /// canvas open on its records: what the app's window opens on.
+    /// The real side at its start state ([`start`]), its [`FIELD_SIZE`] field computed on the CPU, blocking, for the
+    /// canvas to open on, and following the sim key through the field service on the CPU backend: what the app's
+    /// window opens on. The service's coarse pass replaces the opening field as soon as the figure's size is known.
     pub fn open() -> Result<(RealSide, Arc<RealCanvas>), String> {
-        open_at(start(), &Cpu, FIELD_SIZE)
+        let (side, canvas) = open_at(start(), &Cpu, FIELD_SIZE)?;
+        let service = FieldService::new(Arc::new(Cpu), Passes { coarse: COARSE });
+        Ok((side.following(service), canvas))
     }
 
     /// The real side the capture shoots: at the capture's view ([`capture_view`]), not the start state, its field of

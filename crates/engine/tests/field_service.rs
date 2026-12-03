@@ -1,0 +1,497 @@
+//! The field service: the field follows the sim key, coarse then full, and work for an older key never shows.
+//! Pass criteria, written before the runs:
+//!
+//! - A sim key that differs from the last request's starts a job whose last frame is the field of the new key, equal
+//!   bit for bit (outcomes and stored records) to a one-shot `Cpu::stored` at the pass's size, and unlike the old
+//!   key's. Control: the trigger disconnected (a request after the first starts nothing), so no frame of the new key.
+//! - The same key, asked again, starts nothing: `request` says so, the backend is entered no more times, and no frame
+//!   is delivered. Control: the key differs in the horizon, so a job starts.
+//! - A render-side edit leaves the sim key as it was, so asking again with the store's sim key starts nothing.
+//!   Control: a sim edit (the horizon) in its place starts a job.
+//! - A newer key sets the older job's flag, the older job stops (the backend sees the flag, and the service times
+//!   the stop), none of its frames is delivered, and every frame that is delivered is of the newer key. Control: a
+//!   service that cancels nothing, whose older job runs on and delivers.
+//! - A job at a target larger than the coarse size delivers its coarse pass, then its full pass, in that order, at
+//!   those sizes, each equal bit for bit to a one-shot compute at its size. Control: a backend that changes one
+//!   outcome of the full pass.
+//! - On the real CPU backend, a stale job stops within `STOP_WITHIN` of the request that cancelled it.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use engine::compute::ComputeError;
+use engine::contract::interface::EngineInterface;
+use engine::contract::render_state::RenderState;
+use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
+use engine::contract::sim_config::{Horizon, SimConfig, Window};
+use engine::contract::store::StateStore;
+use engine::field::{Cancel, Cpu, Field, FieldBackend, Stored};
+use engine::field_service::{Body, FieldService, Frame, Pass, Passes};
+use engine::first_slice::Quad;
+use kernel::chart::Latent;
+use validation::negative_control;
+
+/// How long a test waits for a frame the service owes it.
+const WAIT: Duration = Duration::from_secs(120);
+
+/// How long after the request that cancelled it a stale job on the CPU backend may take to stop.
+const STOP_WITHIN: Duration = Duration::from_secs(1);
+
+/// The coarse pass of these tests, and a target above it in both directions.
+const COARSE: [usize; 2] = [4, 4];
+const FULL: [usize; 2] = [12, 8];
+
+/// The zero view at `horizon`.
+fn view(horizon: f64) -> SimConfig {
+    let e = |k: usize| core::array::from_fn(|i| if i == k { 1.0f32 } else { 0.0 });
+    let quad = Quad {
+        chart: Latent {
+            z0: [0.0; 8],
+            q1: e(0),
+            q2: e(1),
+        },
+        window: Window::SQUARE,
+        size: [1, 1],
+    };
+    SimConfig {
+        horizon: Horizon { t: horizon },
+        ..quad.sim_key()
+    }
+}
+
+/// The zero view panned along `z₀`'s first axis: a different field.
+fn panned(horizon: f64, by: f64) -> SimConfig {
+    let mut sim = view(horizon);
+    sim.plane.z0[0] += by;
+    sim
+}
+
+fn passes() -> Passes {
+    Passes { coarse: COARSE }
+}
+
+fn one_shot(sim: &SimConfig, size: [usize; 2]) -> Stored {
+    Cpu.stored(sim, sim.chart.window, size)
+        .expect("a stored field")
+}
+
+fn stored(frame: &Frame) -> &Stored {
+    match &frame.body {
+        Body::Stored(s) => s,
+        Body::Outcomes { .. } => panic!("the CPU backend keeps records"),
+    }
+}
+
+/// Every frame until the service has no job, in order.
+fn frames_until_idle(service: &FieldService) -> Vec<Frame> {
+    assert!(service.wait_idle(WAIT), "the service never went idle");
+    service.drain()
+}
+
+/// Counts what enters the backend, and holds a job at a gate while it is shut.
+struct Gated {
+    gate: Mutex<bool>,
+    open: Condvar,
+    entered: AtomicUsize,
+    stopped: AtomicUsize,
+    held: bool,
+}
+
+impl Gated {
+    fn new(held: bool) -> Arc<Self> {
+        Arc::new(Self {
+            gate: Mutex::new(!held),
+            open: Condvar::new(),
+            entered: AtomicUsize::new(0),
+            stopped: AtomicUsize::new(0),
+            held,
+        })
+    }
+
+    fn release(&self) {
+        *self.gate.lock().unwrap() = true;
+        self.open.notify_all();
+    }
+
+    fn entered(&self) -> usize {
+        self.entered.load(Ordering::SeqCst)
+    }
+
+    /// Waits until `n` jobs have entered the backend.
+    fn wait_entered(&self, n: usize) {
+        let end = Instant::now() + WAIT;
+        while self.entered() < n {
+            assert!(Instant::now() < end, "no job entered the backend");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+impl FieldBackend for Arc<Gated> {
+    fn field(
+        &self,
+        sim: &SimConfig,
+        window: Window,
+        size: [usize; 2],
+    ) -> Result<Field, ComputeError> {
+        Cpu.field(sim, window, size)
+    }
+
+    fn stored(
+        &self,
+        sim: &SimConfig,
+        window: Window,
+        size: [usize; 2],
+    ) -> Result<Stored, ComputeError> {
+        Cpu.stored(sim, window, size)
+    }
+
+    /// A job that finds the gate shut waits for it to open or for its flag, as a march checks its flag.
+    fn stored_until(
+        &self,
+        sim: &SimConfig,
+        window: Window,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, ComputeError> {
+        self.entered.fetch_add(1, Ordering::SeqCst);
+        let mut open = self.gate.lock().unwrap();
+        while !*open {
+            if cancel.is_set() {
+                self.stopped.fetch_add(1, Ordering::SeqCst);
+                return Ok(None);
+            }
+            open = self
+                .open
+                .wait_timeout(open, Duration::from_millis(1))
+                .unwrap()
+                .0;
+        }
+        drop(open);
+        let _ = self.held;
+        Cpu.stored_until(sim, window, size, cancel)
+    }
+}
+
+// ---- A key change produces a new field. -------------------------------------------------------------------------
+
+fn check_key_change_new_field(service: &FieldService) {
+    let (a, b) = (view(4.0), panned(4.0, 0.25));
+    assert!(service.request(&a, FULL), "the first key started nothing");
+    let first = frames_until_idle(service);
+    let last = first.last().expect("no frame for the first key");
+    assert_eq!(stored(last), &one_shot(&a, FULL));
+
+    service.request(&b, FULL);
+    let second = frames_until_idle(service);
+    let last = second
+        .last()
+        .expect("no frame for the new key: the key change started no job");
+    assert_eq!(
+        stored(last),
+        &one_shot(&b, FULL),
+        "the last frame is not the field of the new key"
+    );
+    assert_ne!(
+        stored(last).field,
+        one_shot(&a, FULL).field,
+        "the new key's field is the old one's"
+    );
+}
+
+#[test]
+fn a_key_change_produces_a_new_field() {
+    check_key_change_new_field(&FieldService::new(Arc::new(Cpu), passes()));
+}
+
+#[cfg(feature = "controls")]
+negative_control!(
+    a_key_change_produces_a_new_field,
+    "with the trigger disconnected a changed key starts no job and no frame of it comes",
+    expected = "no frame for the new key",
+    check_key_change_new_field(&FieldService::faulty(
+        Arc::new(Cpu),
+        passes(),
+        engine::field_service::Fault::NoTrigger,
+    ))
+);
+
+// ---- A key unchanged produces no recompute. ---------------------------------------------------------------------
+
+fn check_unchanged_key_recomputes_nothing(again: &SimConfig) {
+    let gated = Gated::new(false);
+    let service = FieldService::new(Arc::new(Arc::clone(&gated)), passes());
+    let sim = view(4.0);
+    assert!(service.request(&sim, FULL));
+    assert_eq!(frames_until_idle(&service).len(), 2);
+    let entered = gated.entered();
+    assert!(
+        !service.request(again, FULL),
+        "an unchanged key started a job"
+    );
+    assert!(service.wait_idle(WAIT));
+    assert_eq!(
+        gated.entered(),
+        entered,
+        "an unchanged key entered the backend"
+    );
+    assert!(
+        service.drain().is_empty(),
+        "an unchanged key delivered a frame"
+    );
+}
+
+#[test]
+fn an_unchanged_key_recomputes_nothing() {
+    check_unchanged_key_recomputes_nothing(&view(4.0));
+}
+
+negative_control!(
+    an_unchanged_key_recomputes_nothing,
+    "a key that differs, in the horizon, is a recompute",
+    expected = "an unchanged key started a job",
+    check_unchanged_key_recomputes_nothing(&view(5.0))
+);
+
+// ---- A change that is not the sim key's recomputes nothing. -----------------------------------------------------
+
+fn check_render_edit_recomputes_nothing(edit: Edit) {
+    let gated = Gated::new(false);
+    let service = FieldService::new(Arc::new(Arc::clone(&gated)), passes());
+    let mut store = StateStore::new(view(4.0), RenderState::default());
+    assert!(service.request(store.sim(), FULL));
+    assert_eq!(frames_until_idle(&service).len(), 2);
+    let entered = gated.entered();
+    store.set_field(SetField {
+        edit,
+        no_history: false,
+    });
+    assert!(
+        !service.request(store.sim(), FULL),
+        "the edit changed the sim key and started a job"
+    );
+    assert!(service.wait_idle(WAIT));
+    assert_eq!(gated.entered(), entered, "the edit entered the backend");
+}
+
+#[test]
+fn a_render_edit_recomputes_nothing() {
+    check_render_edit_recomputes_nothing(Edit::Render(RenderField::DebugView(true)));
+}
+
+negative_control!(
+    a_render_edit_recomputes_nothing,
+    "a sim edit, the horizon, is a recompute",
+    expected = "started a job",
+    check_render_edit_recomputes_nothing(Edit::Sim(SimField::Horizon(Horizon { t: 5.0 })))
+);
+
+// ---- A newer key cancels the older job, and its result is never shown. ------------------------------------------
+
+fn check_newer_key_cancels_older(service: &FieldService, gated: &Gated) {
+    let (a, b) = (view(4.0), panned(4.0, 0.25));
+    service.request(&a, FULL);
+    gated.wait_entered(1);
+    service.request(&b, FULL);
+    // The older job, held at the gate, sees its flag and stops; the newer waits behind it.
+    let end = Instant::now() + WAIT;
+    while gated.stopped.load(Ordering::SeqCst) == 0 && gated.entered() < 2 {
+        assert!(Instant::now() < end, "the older job was never cancelled");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    gated.release();
+    let frames = frames_until_idle(service);
+    assert_eq!(
+        gated.stopped.load(Ordering::SeqCst),
+        1,
+        "the older job was never cancelled"
+    );
+    let latency = service.cancel_latency().expect("the stop was never timed");
+    assert!(
+        latency < STOP_WITHIN,
+        "the older job took {latency:?} to stop"
+    );
+    assert!(!frames.is_empty(), "no frame of the newer key");
+    let (coarse, full) = (one_shot(&b, COARSE), one_shot(&b, FULL));
+    for f in &frames {
+        let want = if f.pass == Pass::Coarse {
+            &coarse
+        } else {
+            &full
+        };
+        assert_eq!(stored(f), want, "a frame of the older key was shown");
+    }
+    assert_eq!(frames.last().map(|f| f.pass), Some(Pass::Full));
+}
+
+#[test]
+fn a_newer_key_cancels_the_older_job() {
+    let gated = Gated::new(true);
+    let service = FieldService::new(Arc::new(Arc::clone(&gated)), passes());
+    check_newer_key_cancels_older(&service, &gated);
+}
+
+#[cfg(feature = "controls")]
+negative_control!(
+    a_newer_key_cancels_the_older_job,
+    "a service that cancels nothing lets the older job finish and deliver",
+    expected = "a frame of the older key was shown",
+    {
+        let gated = Gated::new(true);
+        let service = FieldService::faulty(
+            Arc::new(Arc::clone(&gated)),
+            passes(),
+            engine::field_service::Fault::NoCancel,
+        );
+        // Nothing cancels the older job, so the gate must open for it, and the test's wait for its stop is waived.
+        let (a, b) = (view(4.0), panned(4.0, 0.25));
+        service.request(&a, FULL);
+        gated.wait_entered(1);
+        service.request(&b, FULL);
+        gated.release();
+        let frames = frames_until_idle(&service);
+        let (coarse, full) = (one_shot(&b, COARSE), one_shot(&b, FULL));
+        for f in &frames {
+            let want = if f.pass == Pass::Coarse {
+                &coarse
+            } else {
+                &full
+            };
+            assert_eq!(stored(f), want, "a frame of the older key was shown");
+        }
+    }
+);
+
+// ---- Coarse to fine, the last the one-shot's bit for bit. -------------------------------------------------------
+
+fn check_passes(backend: Arc<dyn FieldBackend>) {
+    let sim = panned(4.0, 0.125);
+    let service = FieldService::new(backend, passes());
+    service.request(&sim, FULL);
+    let frames = frames_until_idle(&service);
+    let order: Vec<(Pass, [usize; 2])> = frames.iter().map(|f| (f.pass, f.size)).collect();
+    assert_eq!(
+        order,
+        [(Pass::Coarse, COARSE), (Pass::Full, FULL)],
+        "the passes are not coarse then full"
+    );
+    for f in &frames {
+        let want = one_shot(&sim, f.size);
+        assert_eq!(
+            stored(f).bytes(),
+            want.bytes(),
+            "the {:?} pass's records are not the one-shot compute's",
+            f.pass
+        );
+        assert_eq!(
+            stored(f),
+            &want,
+            "the {:?} pass is not the one-shot compute's",
+            f.pass
+        );
+    }
+}
+
+#[test]
+fn passes_come_coarse_to_fine_and_the_last_is_the_one_shot() {
+    check_passes(Arc::new(Cpu));
+}
+
+/// A backend whose full pass has one sample's outcome changed.
+struct Perturbed;
+
+impl FieldBackend for Perturbed {
+    fn field(
+        &self,
+        sim: &SimConfig,
+        window: Window,
+        size: [usize; 2],
+    ) -> Result<Field, ComputeError> {
+        Cpu.field(sim, window, size)
+    }
+
+    fn stored(
+        &self,
+        sim: &SimConfig,
+        window: Window,
+        size: [usize; 2],
+    ) -> Result<Stored, ComputeError> {
+        let mut s = Cpu.stored(sim, window, size)?;
+        if size == FULL {
+            let o = &mut s.field.outcomes[0];
+            o.detail = o.detail.wrapping_add(1);
+        }
+        Ok(s)
+    }
+}
+
+negative_control!(
+    passes_come_coarse_to_fine_and_the_last_is_the_one_shot,
+    "a backend that changes one outcome of the full pass is not the one-shot compute",
+    expected = "is not the one-shot compute's",
+    check_passes(Arc::new(Perturbed))
+);
+
+/// A target no bigger than the coarse size is one pass.
+#[test]
+fn a_target_no_bigger_than_the_coarse_size_is_one_pass() {
+    let service = FieldService::new(Arc::new(Cpu), passes());
+    service.request(&view(4.0), COARSE);
+    let frames = frames_until_idle(&service);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].pass, Pass::Full);
+}
+
+// ---- Measurements on the real backend. --------------------------------------------------------------------------
+
+/// A target the CPU backend takes seconds over on this key, so a cancel finds it marching.
+const HEAVY: [usize; 2] = [96, 96];
+
+/// The measurements the PR reports: the coarse pass, a full pass, and the stop of a stale job, on the start view's
+/// key at its horizon of 50. The stop is held to `STOP_WITHIN`.
+#[test]
+fn the_cancel_stops_a_stale_job_promptly() {
+    let sim = view(50.0);
+    let service = FieldService::new(Arc::new(Cpu), Passes { coarse: [64, 64] });
+    let begun = Instant::now();
+    service.request(&sim, HEAVY);
+    let coarse = service.wait_frame(WAIT).expect("the coarse frame");
+    eprintln!("coarse {:?} took {:?}", coarse.size, begun.elapsed());
+    assert_eq!(coarse.pass, Pass::Coarse);
+    // The full pass is marching now: a newer key cancels it.
+    let asked = Instant::now();
+    service.request(&panned(50.0, 0.25), [8, 8]);
+    assert!(service.wait_idle(WAIT));
+    let latency = service
+        .cancel_latency()
+        .expect("the stale job never stopped");
+    eprintln!(
+        "cancel latency {latency:?} (the stop timed by the service), {:?} to the newer key's frames",
+        asked.elapsed()
+    );
+    assert!(
+        latency < STOP_WITHIN,
+        "the stale job took {latency:?} to stop"
+    );
+}
+
+negative_control!(
+    the_cancel_stops_a_stale_job_promptly,
+    "a stale job nothing cancels runs on and is never timed as stopped",
+    expected = "the stale job never stopped",
+    {
+        let service = FieldService::faulty(
+            Arc::new(Cpu),
+            Passes { coarse: [8, 8] },
+            engine::field_service::Fault::NoCancel,
+        );
+        service.request(&view(50.0), [24, 24]);
+        service.wait_frame(WAIT).expect("the coarse frame");
+        service.request(&panned(50.0, 0.25), [8, 8]);
+        assert!(service.wait_idle(WAIT));
+        service
+            .cancel_latency()
+            .expect("the stale job never stopped");
+    }
+);

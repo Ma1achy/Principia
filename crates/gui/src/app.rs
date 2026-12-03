@@ -591,7 +591,7 @@ impl<S: EngineSide> App<S> {
             self.read();
         }
         // At the end, so a compile this frame began asks for the next.
-        if self.side.compiling() {
+        if self.side.compiling() || self.side.computing() {
             ctx.request_repaint();
         }
         // The frame after an answer too, which draws it.

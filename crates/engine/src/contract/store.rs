@@ -34,6 +34,11 @@ impl StateStore {
         }
     }
 
+    /// The sim key as it stands: what the field service is handed.
+    pub fn sim(&self) -> &SimConfig {
+        &self.sim
+    }
+
     /// The render key as it stands, to read without taking the log ([`EngineInterface::snapshot`] hands it over).
     pub fn render(&self) -> &RenderState {
         &self.render

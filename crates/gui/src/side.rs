@@ -16,6 +16,7 @@ use engine::contract::render_state::RenderState;
 use engine::contract::sample::Sample;
 use engine::contract::sim_config::{Latent, SimConfig};
 use engine::contract::store::StateStore;
+use engine::field_service::FieldService;
 
 use crate::clock::TimeSource;
 use crate::layout::{Layout, Placement};
@@ -74,6 +75,11 @@ pub trait EngineSide {
 
     /// Whether the stain is compiling in the background, so the app draws on until it is done though no input comes.
     fn compiling(&self) -> bool {
+        false
+    }
+
+    /// Whether the field is being computed in the background, so the app draws on until its frames are in.
+    fn computing(&self) -> bool {
         false
     }
 
@@ -142,6 +148,10 @@ pub struct RealSide {
     store: StateStore,
     canvas: Option<Arc<crate::real::RealCanvas>>,
     stain: Mutex<crate::real::stain::Compiler>,
+    /// The service that recomputes the field when the sim key changes; none draws the one field the canvas holds.
+    service: Option<FieldService>,
+    /// The samples across and up of the figure's rect, the full pass's size.
+    target: [usize; 2],
 }
 
 impl RealSide {
@@ -151,6 +161,8 @@ impl RealSide {
             store: StateStore::new(sim, render),
             canvas: None,
             stain: Mutex::default(),
+            service: None,
+            target: crate::real::FIELD_SIZE,
         }
     }
 
@@ -164,6 +176,47 @@ impl RealSide {
             store: StateStore::new(sim, render),
             canvas: Some(canvas),
             stain: Mutex::default(),
+            service: None,
+            target: crate::real::FIELD_SIZE,
+        }
+    }
+
+    /// The side following the sim key through `service`: each frame it hands the service the key and the figure's
+    /// size, and draws what comes back.
+    pub fn following(mut self, service: FieldService) -> Self {
+        self.service = Some(service);
+        self
+    }
+
+    /// The field service, when the side follows the key.
+    pub fn service(&self) -> Option<&FieldService> {
+        self.service.as_ref()
+    }
+
+    /// Hands the service the sim key and the figure's size, and draws the newest frame it has delivered: the finest
+    /// pass of the key, the older ones passed over.
+    fn follow(&mut self) {
+        let (Some(service), Some(canvas)) = (&self.service, &self.canvas) else {
+            return;
+        };
+        service.request(self.store.sim(), self.target);
+        if let Some(why) = service.take_failure() {
+            self.store.log(
+                Severity::Error,
+                Source::Integrator,
+                format!("the field: {why}"),
+            );
+        }
+        let Some(frame) = service.drain().pop() else {
+            return;
+        };
+        match crate::real::Payload::of_frame(frame) {
+            Ok(payload) => canvas.set_payload(payload),
+            Err(why) => self.store.log(
+                Severity::Error,
+                Source::Integrator,
+                format!("the field: {why}"),
+            ),
         }
     }
 
@@ -254,16 +307,25 @@ impl EngineSide for RealSide {
         Some(Arc::new(crate::real::FigureCanvas(canvas)) as Arc<dyn Canvas>)
     }
 
-    /// The canvas told the background, the colour the window is cleared to.
+    /// The canvas told the background, the colour the window is cleared to, and the side the figure's size in pixels:
+    /// the full pass's.
     fn figure_view(&mut self, view: FigureView) {
         if let Some(canvas) = &self.canvas {
             canvas.set_background(view.background);
         }
+        self.target = crate::real::target_size(view.size, view.placement.half);
     }
 
-    /// Nothing: the field is computed once, for the sim key the app started on; re-framing it is TASK-M8-05's, which
-    /// follows R-462 J4.
-    fn show_span(&mut self, _span: [f64; 4]) {}
+    /// The service handed the sim key as it stands, which recomputes the field where the key changed; the span of the
+    /// field shown is re-framed by the canvas, never a reason to compute.
+    fn show_span(&mut self, _span: [f64; 4]) {
+        self.follow();
+    }
+
+    /// Whether the service has frames still to come, so the app draws on until they are in.
+    fn computing(&self) -> bool {
+        self.service.as_ref().is_some_and(FieldService::busy)
+    }
 
     fn time_source(&mut self) -> Option<&mut dyn TimeSource> {
         None

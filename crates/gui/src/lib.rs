@@ -124,6 +124,7 @@ mod tests {
     mod preview_aspect;
     mod reachability;
     mod real_field;
+    mod real_recompute;
     mod real_stain;
     mod real_stain_drawn;
     mod run_fields;
