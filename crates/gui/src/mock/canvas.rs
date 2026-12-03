@@ -26,55 +26,26 @@ use engine::contract::sim_config::{Latent, Plane};
 
 use crate::layout::Placement;
 
-/// The environment variable naming the backend (R-169, R-206).
-pub const BACKEND_VAR: &str = "PRIN_GPU_BACKEND";
+pub use engine::gpu::{BACKEND_VAR, DX12_FEATURE};
 
-/// Whether this build has gui's `dx12` cargo feature, R-862's opt-in: local testing only, untested in CI.
-pub const DX12_FEATURE: bool = cfg!(feature = "dx12");
-
-/// The backend `value` (of [`BACKEND_VAR`]) selects: metal or vulkan, and dx12 in a build with the `dx12` feature
-/// (R-862); unset selects the platform's, metal on macOS and vulkan elsewhere, never DX12; any other value is an error
-/// (R-206).
+/// The backend `value` (of [`BACKEND_VAR`]) selects ([`engine::gpu::backend_from`]).
 pub fn backend(value: Option<&str>) -> Result<wgpu::Backends, String> {
-    backend_in(value, DX12_FEATURE)
+    engine::gpu::backend_from(value)
 }
 
-/// [`backend`] in a build with the `dx12` feature (`dx12` true) or without it, so that both are tested in every
-/// build. Without the feature, `dx12` is an error naming the variable and the feature, never another backend.
+/// [`backend`] in a build with the `dx12` feature (`dx12` true) or without it, so that both are tested in every build.
 pub fn backend_in(value: Option<&str>, dx12: bool) -> Result<wgpu::Backends, String> {
-    let name = value.unwrap_or(if cfg!(target_os = "macos") {
-        "metal"
-    } else {
-        "vulkan"
-    });
-    match name {
-        "metal" => Ok(wgpu::Backends::METAL),
-        "vulkan" => Ok(wgpu::Backends::VULKAN),
-        "dx12" if dx12 => Ok(wgpu::Backends::DX12),
-        "dx12" => Err(format!(
-            "{BACKEND_VAR}=\"dx12\" is not a backend in this build: DX12 needs gui's cargo feature `dx12` (R-862; \
-             local testing only, untested in CI); set it to metal or vulkan"
-        )),
-        other => Err(format!(
-            "{BACKEND_VAR}={other:?} is not a backend; set it to metal or vulkan"
-        )),
-    }
+    engine::gpu::backend_choice_in(value, dx12).map(|(backends, _)| backends)
 }
 
-/// Opens a device on [`BACKEND_VAR`]'s backend, and logs the adapter and backend chosen, `who` naming the canvas: the
-/// context a canvas hands the app.
+/// Opens a device on [`BACKEND_VAR`]'s backend, `who` naming the canvas: the context a canvas hands the app.
 pub fn open(who: &str) -> Result<CanvasContext, String> {
-    let backends = backend(std::env::var(BACKEND_VAR).ok().as_deref())?;
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
-        .map_err(|e| format!("no {backends:?} adapter ({BACKEND_VAR}): {e}"))?;
-    let info = adapter.get_info();
-    eprintln!("{who}: adapter {} ({:?})", info.name, info.backend);
-    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
-        .map_err(|e| format!("request_device failed: {e}"))?;
+    let engine::gpu::Opened {
+        instance,
+        adapter,
+        device,
+        queue,
+    } = engine::gpu::open(who, engine::gpu::no_features)?;
     Ok(CanvasContext {
         instance,
         adapter,

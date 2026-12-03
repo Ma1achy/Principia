@@ -184,10 +184,9 @@ fn check_refusal(runner: &str, outcome: Result<wgpu::Backends, String>) {
 #[test]
 fn qa_m0_57_xtask_runners_refuse_dx12() {
     check_refusal(
-        "golden",
-        xtask::golden::backend_from(Some("dx12")).map(|(_, b)| b),
+        "golden and screenshot",
+        engine::gpu::backend_from(Some("dx12")),
     );
-    check_refusal("screenshot", xtask::screenshot::backend(Some("dx12")));
 }
 
 negative_control!(

@@ -78,6 +78,7 @@ pub fn expected(from: &str, to: &str, kind: Kind) -> bool {
             | ("prin", "engine")
             // `cargo xtask codegen` runs the generator (R-241).
             | ("xtask", "ledger")
+            | ("xtask", "engine")
             // "validation → any of the above except gui and prin" (R-187).
             | ("validation", "ledger" | "kernel" | "render" | "engine")
     )

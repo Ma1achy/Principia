@@ -14,9 +14,6 @@ use engine::contract::fast_math::{FastMath, StageMode};
 use engine::contract::profile::Api;
 use engine::telemetry::session;
 
-/// The environment variable naming the backend (R-169).
-pub const BACKEND_VAR: &str = "PRIN_GPU_BACKEND";
-
 /// The workgroup size every kernel run through [`GpuHarness::run_wgsl`] declares: `@workgroup_size(64)`.
 pub const WORKGROUP_SIZE: u32 = 64;
 
@@ -32,61 +29,19 @@ impl fmt::Display for GpuError {
 
 impl std::error::Error for GpuError {}
 
-/// The backend an unset `PRIN_GPU_BACKEND` selects, as the variable names it (R-206): metal on macOS, vulkan
-/// elsewhere.
-pub fn default_backend() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "metal"
-    } else {
-        "vulkan"
-    }
-}
+pub use engine::gpu::{default_backend, dx12_refused, BACKEND_VAR, DX12_FEATURE};
 
-/// Whether this build has the `dx12` cargo feature, R-862's opt-in: local testing only, untested in CI.
-pub const DX12_FEATURE: bool = cfg!(feature = "dx12");
-
-/// Maps a value of `PRIN_GPU_BACKEND` to the one backend it selects, and the line [`GpuHarness::new`] logs for it,
-/// which says whether the backend came from the variable or the platform default (R-206). Unset selects
-/// [`default_backend`]; `dx12` selects DX12 in a build with the `dx12` feature ([`DX12_FEATURE`]) and is refused in
-/// one without it (R-862); any other value is an error naming the variable.
+/// [`engine::gpu::backend_choice`], its error a [`GpuError`].
 pub fn backend_choice(value: Option<&str>) -> Result<(wgpu::Backends, String), GpuError> {
-    backend_choice_in(value, DX12_FEATURE)
+    engine::gpu::backend_choice(value).map_err(GpuError)
 }
 
-/// [`backend_choice`] in a build with the `dx12` feature (`dx12` true) or without it, so that both are tested in
-/// every build. Without the feature, `dx12` is an error naming the variable and the feature, never another backend.
+/// [`engine::gpu::backend_choice_in`], its error a [`GpuError`].
 pub fn backend_choice_in(
     value: Option<&str>,
     dx12: bool,
 ) -> Result<(wgpu::Backends, String), GpuError> {
-    let (name, source) = match value {
-        Some(name) => (name, format!("from {BACKEND_VAR}")),
-        None => (
-            default_backend(),
-            format!("platform default, {BACKEND_VAR} unset"),
-        ),
-    };
-    let backends = match name {
-        "metal" => wgpu::Backends::METAL,
-        "vulkan" => wgpu::Backends::VULKAN,
-        "dx12" if dx12 => wgpu::Backends::DX12,
-        "dx12" => return Err(GpuError(dx12_refused())),
-        other => {
-            return Err(GpuError(format!(
-                "{BACKEND_VAR}={other:?} is not a backend; set it to metal or vulkan"
-            )))
-        }
-    };
-    Ok((backends, format!("gpu backend: {name} ({source})")))
-}
-
-/// The refusal of `PRIN_GPU_BACKEND=dx12` in a build without the `dx12` feature (R-862): it names the variable and the
-/// feature.
-pub fn dx12_refused() -> String {
-    format!(
-        "{BACKEND_VAR}=\"dx12\" is not a backend in this build: DX12 needs the cargo feature `dx12` (R-862; local \
-         testing only, untested in CI); set it to metal or vulkan"
-    )
+    engine::gpu::backend_choice_in(value, dx12).map_err(GpuError)
 }
 
 /// The backend [`backend_choice`] selects for `value`.
@@ -126,32 +81,12 @@ impl GpuHarness {
     /// Opens a device on the backend `PRIN_GPU_BACKEND` names, or the platform default when it is unset, and logs
     /// the choice to stderr (R-206).
     pub fn new() -> Result<Self, GpuError> {
-        let (backends, log) = backend_choice(std::env::var(BACKEND_VAR).ok().as_deref())?;
-        eprintln!("{log}");
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let options = wgpu::RequestAdapterOptions {
-            compatible_surface: None,
-            ..Default::default()
-        };
-        let adapter = pollster::block_on(instance.request_adapter(&options))
-            .map_err(|e| GpuError(format!("no {backends:?} adapter ({BACKEND_VAR}): {e}")))?;
-        let required = compute::required_features(adapter.get_info().backend);
-        if !adapter.features().contains(required) {
-            return Err(GpuError(format!(
-                "the adapter lacks {required:?}, which the compute entry point needs (R-297)"
-            )));
-        }
-        let descriptor = wgpu::DeviceDescriptor {
-            label: Some("validation::gpu"),
-            required_features: required,
-            required_limits: wgpu::Limits::default(),
-            ..Default::default()
-        };
-        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
-            .map_err(|e| GpuError(format!("request_device failed: {e}")))?;
+        let engine::gpu::Opened {
+            adapter,
+            device,
+            queue,
+            ..
+        } = engine::gpu::open("validation::gpu", compute::required_features).map_err(GpuError)?;
         let raw = adapter.get_info();
         let session = session_adapter(&raw, adapter.features());
         let info = AdapterInfo {

@@ -173,6 +173,7 @@ pub mod dispatch {
 /// The compute-pipeline entry point: every compute pipeline is created through it, under an explicit fast-math setting
 /// (R-297; TASK-M0-44).
 pub mod compute;
+pub mod gpu;
 
 /// The CPU validation pass's view-level check: a chart that forbids energy normalisation with any `Some(E*)`, and a
 /// non-finite `E*`, are refused before anything decodes (chart_reference §0.6; R-25, R-124; TASK-M2-12).

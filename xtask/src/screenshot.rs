@@ -46,8 +46,7 @@ pub const SUITES: &str = "fixtures/screenshot";
 pub const OUT: &str = "target/screenshot";
 /// The file each capture is written to, in its case's output directory.
 pub const CAPTURE: &str = "capture.png";
-/// The environment variable naming the backend (R-169).
-pub const BACKEND_VAR: &str = "PRIN_GPU_BACKEND";
+pub use engine::gpu::BACKEND_VAR;
 /// The environment variable that turns the mock's invalid-pixel test hook on (R-467 D8), as gui's capture mode reads it.
 pub const MOCK_INVALID_VAR: &str = "PRIN_MOCK_INVALID";
 
@@ -709,22 +708,6 @@ fn visible_in(bounds: egui::accesskit::Rect, surface: egui::Rect) -> bool {
     x0 < x1 && y0 < y1
 }
 
-/// The backend `value` (of [`BACKEND_VAR`]) selects: metal or vulkan; unset selects the platform's (R-169, R-206).
-pub fn backend(value: Option<&str>) -> Result<wgpu::Backends, String> {
-    let name = value.unwrap_or(if cfg!(target_os = "macos") {
-        "metal"
-    } else {
-        "vulkan"
-    });
-    match name {
-        "metal" => Ok(wgpu::Backends::METAL),
-        "vulkan" => Ok(wgpu::Backends::VULKAN),
-        other => Err(format!(
-            "{BACKEND_VAR}={other:?} is not a backend; set it to metal or vulkan"
-        )),
-    }
-}
-
 /// A headless wgpu device (no surface) and egui's renderer on it, drawing into an offscreen texture.
 struct Gpu {
     device: wgpu::Device,
@@ -742,20 +725,8 @@ const READBACK_USAGE: wgpu::BufferUsages =
 
 impl Gpu {
     fn new() -> Result<Self, String> {
-        let backends = backend(std::env::var(BACKEND_VAR).ok().as_deref())?;
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
-            .map_err(|e| format!("no {backends:?} adapter ({BACKEND_VAR}): {e}"))?;
-        let info = adapter.get_info();
-        eprintln!(
-            "xtask screenshot: adapter {} ({:?})",
-            info.name, info.backend
-        );
-        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
-            .map_err(|e| format!("request_device failed: {e}"))?;
+        let engine::gpu::Opened { device, queue, .. } =
+            engine::gpu::open("xtask screenshot", engine::gpu::no_features)?;
         let renderer = egui_wgpu::Renderer::new(&device, FORMAT, Default::default());
         Ok(Self {
             device,

@@ -130,8 +130,7 @@ pub enum Output {
     Automatic,
 }
 
-/// The environment variable naming the backend (R-169), as `validation::gpu` reads it.
-pub const BACKEND_VAR: &str = "PRIN_GPU_BACKEND";
+pub use engine::gpu::BACKEND_VAR;
 
 /// The runner's vertex stage: one triangle covering the whole target.
 const FULL_SCREEN_VS: &str = r"
@@ -752,21 +751,14 @@ fn check_row(baselines: &str, decisions: &str, row: &str, reference: &Path) -> R
     Ok(())
 }
 
-/// The backend a value of `PRIN_GPU_BACKEND` selects, with its name: `metal` or `vulkan`, or unset for the platform's
-/// (metal on macOS, vulkan elsewhere); anything else is an error naming the variable. The same rule as
-/// `validation::gpu::backend_choice` (R-169, R-206), which xtask may not depend on (systems_architecture §7.1); a test
-/// keeps the two in step.
-pub fn backend_from(value: Option<&str>) -> Result<(&'static str, wgpu::Backends), String> {
-    let name = value.unwrap_or(if cfg!(target_os = "macos") {
-        "metal"
-    } else {
-        "vulkan"
-    });
-    match name {
-        "metal" => Ok(("metal", wgpu::Backends::METAL)),
-        "vulkan" => Ok(("vulkan", wgpu::Backends::VULKAN)),
+/// The name a golden reference file uses for the backend a case rendered on.
+fn backend_name(backend: wgpu::Backend) -> Result<&'static str, String> {
+    match backend {
+        wgpu::Backend::Metal => Ok("metal"),
+        wgpu::Backend::Vulkan => Ok("vulkan"),
+        wgpu::Backend::Dx12 => Ok("dx12"),
         other => Err(format!(
-            "{BACKEND_VAR}={other:?} is not a backend; set it to metal or vulkan"
+            "golden cases render on metal, vulkan or dx12, not {other:?}"
         )),
     }
 }
@@ -832,19 +824,12 @@ impl Renderer {
     /// Opens a device on the backend `PRIN_GPU_BACKEND` names (`metal` or `vulkan`), or on the platform's (metal on
     /// macOS, vulkan elsewhere) when it is unset, as the harness does (R-169, R-206).
     pub fn new() -> Result<Renderer, String> {
-        let value = std::env::var(BACKEND_VAR).ok();
-        let (name, backends) = backend_from(value.as_deref())?;
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
-            .map_err(|e| format!("no {name} adapter ({BACKEND_VAR}): {e}"))?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("xtask::golden"),
-            ..Default::default()
-        }))
-        .map_err(|e| format!("request_device failed: {e}"))?;
+        let engine::gpu::Opened {
+            adapter,
+            device,
+            queue,
+            ..
+        } = engine::gpu::open("xtask::golden", engine::gpu::no_features)?;
         let info = adapter.get_info();
         let adapter = format!(
             "adapter: {} | backend: {:?} | driver: {} {}",
@@ -853,7 +838,7 @@ impl Renderer {
         Ok(Renderer {
             device,
             queue,
-            backend: name,
+            backend: backend_name(info.backend)?,
             adapter,
             harness: std::sync::OnceLock::new(),
         })
