@@ -1629,6 +1629,8 @@ fn mock_keyboard_capture_steps() {
             "pipeline_wgsl",
             "node_wgsl",
             "remove_brightness",
+            "select_wire",
+            "open_palette",
             "run_quality_high",
             "run_edit_e"
         ]

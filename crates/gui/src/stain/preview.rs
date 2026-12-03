@@ -19,8 +19,8 @@ use engine::contract::render_state::NodeKind;
 use engine::contract::stain::describe::{Description, OutPort, Standing};
 
 use super::{
-    canvas, choices, chosen, controls, description, duplicable, needs, palette, standing, yours,
-    Out, Page, Scratch, CHOICE_IDS, DUPLICATE, EDIT_WGSL, RESTORE, REVERT,
+    canvas, choices, chosen, controls, description, duplicable, morph, needs, palette, standing,
+    yours, Out, Page, Scratch, CHOICE_IDS, DUPLICATE, EDIT_WGSL, RESTORE, REVERT,
 };
 use crate::keyboard::scopes::ScopeId;
 use crate::windows::Keys;
@@ -205,6 +205,11 @@ fn inspector(
     let standing = page.content.and_then(|c| c.standing.get(&n.id));
     let standing: &[Standing] = standing.map_or(&[], |s| s);
     let mut edits = Vec::new();
+    let morph = morph::of(g, n.id, &d);
+    if let Some(m) = &morph {
+        ui.label(RichText::new(format!("{} editor", m.editor.name())).strong());
+    }
+    let unmappable: &[String] = morph.as_ref().map_or(&[], |m| &m.unmappable);
     for section in controls::sections_in(&d, &s.picker) {
         let folded = s.folded.contains(&section.title);
         let arrow = if folded { "▸" } else { "▾" };
@@ -224,6 +229,7 @@ fn inspector(
                 standing,
                 shared: shared.is_some(),
                 picker: &mut s.picker,
+                unmappable,
             };
             for (k, part) in &section.controls {
                 controls::show(ui, &d.controls[*k], part, &mut draw);
