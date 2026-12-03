@@ -40,7 +40,26 @@ pub const COMPOSITE_WGSL: &str = include_str!("../shaders/wgsl/compositor/compos
 /// `f` run with wgpu's three error scopes open, validation, internal and out-of-memory, so an error it makes is
 /// returned, prefixed with `what`, never sent to the device's uncaptured-error handler: a pipeline that fails to
 /// create, its shader's backend compile included, is an error the caller surfaces.
+///
+/// In a browser nothing waits for a scope's answer (a WebGPU error scope answers through a promise, and `block_on`
+/// would never return on the one thread there is), so there `f` runs unchecked and its errors reach the device's
+/// uncaptured-error handler, the console, as they do for egui's own pipelines.
 pub fn checked<T>(device: &wgpu::Device, what: &str, f: impl FnOnce() -> T) -> Result<T, String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (device, what);
+        Ok(f())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    checked_blocking(device, what, f)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn checked_blocking<T>(
+    device: &wgpu::Device,
+    what: &str,
+    f: impl FnOnce() -> T,
+) -> Result<T, String> {
     let scopes = [
         device.push_error_scope(wgpu::ErrorFilter::Validation),
         device.push_error_scope(wgpu::ErrorFilter::Internal),

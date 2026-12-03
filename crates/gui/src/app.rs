@@ -572,6 +572,7 @@ impl<S: EngineSide> App<S> {
     /// console and every control read the edit at once.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        self.side.work();
         let down = ctx.input(|i| i.pointer.any_down());
         if self.hold.is_none() && down {
             self.hold = Some(self.fresh_key());

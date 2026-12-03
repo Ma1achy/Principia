@@ -137,6 +137,7 @@ mod tests {
     mod theme;
     mod tilt_targets;
     mod two_tilt_maps;
+    mod web_real_field;
     mod your_shaders;
     mod your_stains;
 }
