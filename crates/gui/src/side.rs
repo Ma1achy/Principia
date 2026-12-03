@@ -72,10 +72,15 @@ pub trait EngineSide {
     /// Asks the engine side to recompile the stain (the Problems pane's Recompile).
     fn recompile(&mut self);
 
-    /// Whether the stain is compiling in the background, so the app draws on until it is done though no input comes.
+    /// Whether the stain is compiling in the background, or the field is still being computed, so the app draws on
+    /// until it is done though no input comes.
     fn compiling(&self) -> bool {
         false
     }
+
+    /// The engine side's own work for this frame, before the frame draws: a field computed a little at a time takes
+    /// its next share here. Nothing by default.
+    fn work(&mut self) {}
 
     /// `computeIC` (trajectory_viewing §1, §6): the sample of the IC `ic`, given at the figure point `at`, integrated
     /// under the sim key as it stands and read at the playhead, as the hover's sample is: what the Trajectory panel's
@@ -142,6 +147,8 @@ pub struct RealSide {
     store: StateStore,
     canvas: Option<Arc<crate::real::RealCanvas>>,
     stain: Mutex<crate::real::stain::Compiler>,
+    /// The field still being computed, a share each frame ([`EngineSide::work`]); `None` where it was computed whole.
+    progress: Option<crate::real::progress::Progress>,
 }
 
 impl RealSide {
@@ -151,6 +158,7 @@ impl RealSide {
             store: StateStore::new(sim, render),
             canvas: None,
             stain: Mutex::default(),
+            progress: None,
         }
     }
 
@@ -164,7 +172,14 @@ impl RealSide {
             store: StateStore::new(sim, render),
             canvas: Some(canvas),
             stain: Mutex::default(),
+            progress: None,
         }
+    }
+
+    /// This side's field computed by `progress`, a share a frame, each pass's picture drawn on its canvas.
+    pub fn computing(mut self, progress: crate::real::progress::Progress) -> Self {
+        self.progress = Some(progress);
+        self
     }
 
     /// How many times the stain has been assembled.
@@ -221,7 +236,11 @@ impl RealSide {
                 ),
             ),
         };
-        self.store.log(severity, Source::Stain, line);
+        self.note(severity, Source::Stain, line);
+    }
+
+    fn note(&mut self, severity: Severity, source: Source, line: String) {
+        self.store.log(severity, source, line);
     }
 }
 
@@ -298,7 +317,29 @@ impl EngineSide for RealSide {
 
     fn compiling(&self) -> bool {
         let drawn = self.canvas.as_ref().is_some_and(|c| c.drew_compiling());
-        self.compiler().compiling() || drawn
+        self.compiler().compiling() || drawn || self.progress.is_some()
+    }
+
+    /// The next share of the field, and a picture of it on the canvas where a pass has finished.
+    fn work(&mut self) {
+        let Some(progress) = &mut self.progress else {
+            return;
+        };
+        match progress.step(crate::real::progress::FRAME_BUDGET) {
+            Ok(None) => {}
+            Ok(Some(picture)) => {
+                if let Some(canvas) = &self.canvas {
+                    canvas.set_payload(crate::real::Payload::stored(picture.stored));
+                }
+                if picture.finished {
+                    self.progress = None;
+                }
+            }
+            Err(why) => {
+                self.progress = None;
+                self.note(Severity::Error, Source::Integrator, why);
+            }
+        }
     }
 
     /// None: the real engine's `computeIC` and its Trajectory panel are TASK-M8-10's and TASK-M8-11's.

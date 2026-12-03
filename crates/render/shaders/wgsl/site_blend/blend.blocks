@@ -1,0 +1,25 @@
+//// oklab
+// The weighted mean of the site colours, one section a blend space. Each reads `w`, `count` and the node's `colours`
+// (OKLab swatches) and defines `rgb`, the colour as linear sRGB, clamped to the gamut.
+//
+// OKLab: the mean is taken in OKLab, so the chroma of a blend of unlike hues shrinks toward the boundary between
+// sites: uncertainty reads as desaturation.
+var acc = vec3<f32>(0.0);
+var total = 0.0;
+for (var i = 0u; i < 32u; i++) {
+    if (i >= count) { break; }
+    acc += w[i] * uniforms.colours.items[i].xyz;
+    total += w[i];
+}
+let rgb = clamp(oklab_to_linear(acc / total), vec3<f32>(0.0), vec3<f32>(1.0));
+//// rgb
+// The mean is taken on the encoded sRGB of each swatch, as a colour table's samples are blended, and decoded after.
+var acc = vec3<f32>(0.0);
+var total = 0.0;
+for (var i = 0u; i < 32u; i++) {
+    if (i >= count) { break; }
+    let c = clamp(oklab_to_linear(uniforms.colours.items[i].xyz), vec3<f32>(0.0), vec3<f32>(1.0));
+    acc += w[i] * linear_to_srgb(c);
+    total += w[i];
+}
+let rgb = clamp(srgb_to_linear(acc / total), vec3<f32>(0.0), vec3<f32>(1.0));

@@ -1,13 +1,13 @@
 //! The figure's axis labels (render_gui_spec §G2, "Axis labels carry the short axis name and the range at each end";
 //! GUI_DESIGN_NOTES § "01 Explore"): each axis's short name and its value at each end of the figure, in the strips
-//! beside the figure, never over it (§G1). On the mock they are read from its chart: the axis `q₁` (`q₂`) leans on
-//! most, and that coordinate's value at `s = 0` and `s = 1` (`t = 0` and `t = 1`) through the figure's centre, so a
-//! pan updates them (applied per R-369, review 5434766412 on PR #157); REQ-GUI-084 stays TASK-M8-06's, on the real
-//! engine's chart ranges.
+//! beside the figure, never over it (§G1). They are the computed axis's (`engine::computed_axes`): its name, and its
+//! value at `s = 0` and `s = 1` (`t = 0` and `t = 1`) through the figure's centre, so a pan updates them. The ends are
+//! the chart's own on the mock; the real chart's ranges are wired where the real engine is.
 
 use std::f32::consts::FRAC_PI_2;
 
 use eframe::egui::{self, Align, Align2, Layout as EguiLayout, Rect, RichText, Ui, UiBuilder};
+use engine::computed_axes::{edge_axis, LinearWindow, Side};
 use engine::contract::sim_config::Plane;
 
 use crate::explore::manifold_view::{dominant, AXES};
@@ -15,8 +15,8 @@ use crate::explore::manifold_view::{dominant, AXES};
 /// One axis's label: its short name and its value at each end.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Axis {
-    /// The short axis name, e.g. "z_α".
-    pub name: &'static str,
+    /// The axis's name, from its terms: "z_α" for a pure coordinate, the mixed name for a tilted one.
+    pub name: String,
     /// The value at the low end: the left, or the bottom.
     pub low: f64,
     /// The value at the high end: the right, or the top.
@@ -25,15 +25,31 @@ pub struct Axis {
 
 /// The horizontal and the vertical axis of `plane` over `span`, `[s₀, t₀, s₁, t₁]` of the field: each axis's value
 /// at the figure's ends as it stands, past `[0, 1]²` where the canvas is larger than the default layout's figure, short
-/// of it where smaller (R-462 J4).
+/// of it where smaller. The name and the values are the computed axis's ([`computed_axes::edge_axis`]), so a tilted
+/// basis reads as the mixture it is, never as the one coordinate it leans on most.
 pub fn axes_over(plane: &Plane, span: [f64; 4]) -> [Axis; 2] {
     let [s0, t0, s1, t1] = span;
-    [(&plane.q1, s0, s1), (&plane.q2, t0, t1)].map(|(q, low, high)| {
-        let i = dominant(q);
-        Axis {
-            name: AXES[i],
-            low: plane.z0[i] + q[i] * (2.0 * low - 1.0),
-            high: plane.z0[i] + q[i] * (2.0 * high - 1.0),
+    let window = LinearWindow::latent(plane);
+    [(Side::Bottom, 0, s0, s1), (Side::Left, 1, t0, t1)].map(|(side, column, low, high)| {
+        match edge_axis(&window, side, 1).ok().and_then(|e| {
+            let [a, b] = e.linear?;
+            Some((e.name, a, b))
+        }) {
+            Some((name, a, b)) => Axis {
+                name,
+                low: a + b * low,
+                high: a + b * high,
+            },
+            // The plane has no extent along this edge (a zero basis vector): the coordinate it leans on, at its centre.
+            None => {
+                let q = if column == 0 { &plane.q1 } else { &plane.q2 };
+                let i = dominant(q);
+                Axis {
+                    name: AXES[i].to_owned(),
+                    low: plane.z0[i],
+                    high: plane.z0[i],
+                }
+            }
         }
     })
 }

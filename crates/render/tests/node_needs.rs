@@ -48,6 +48,7 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
     let mut m: BTreeMap<&'static str, &'static [&'static str]> = BTreeMap::new();
     for id in [
         "colour/margin",
+        "colour/site_blend",
         "combiner/multiply",
         "combiner/pass_through",
         "combiner/replace_l",

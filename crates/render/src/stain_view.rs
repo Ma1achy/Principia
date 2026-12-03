@@ -188,14 +188,18 @@ impl StainView {
     pub fn set_records(&mut self, records: Records<'_>) -> Result<(), String> {
         let [w, h] = self.size;
         records.check(w as usize * h as usize, self.tier)?;
-        use wgpu::util::DeviceExt;
+        // Written by the queue, not mapped at creation: a browser's WebGPU refuses a mapped-at-creation buffer once
+        // another has been made (Chromium's "too large for the implementation" at 64 KiB), and the queue's write
+        // is one every backend takes.
         let buffer = |label: &str, contents: &[u8]| {
-            self.device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some(label),
-                    contents,
-                    usage: wgpu::BufferUsages::STORAGE,
-                })
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: contents.len() as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.queue.write_buffer(&buffer, 0, contents);
+            buffer
         };
         let word = self
             .tier

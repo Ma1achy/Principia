@@ -117,6 +117,7 @@ fn header(display: Option<Display>) -> SessionHeader {
                 vertex: StageMode::On,
                 fragment: StageMode::On,
             }),
+            driver_unverified: false,
         },
         build: Build {
             commit: "f8a7f8c".to_owned(),

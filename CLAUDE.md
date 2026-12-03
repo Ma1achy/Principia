@@ -33,15 +33,15 @@ process, plans or records, except to fix a red main. To the owner, name things i
 brackets after it for reference: "the real field in the window (TASK-C1-01)", never "C1-01" alone.
 
 ## Decisions
-Nothing is set in stone. The code is the source of truth, and any decision can be changed. When the plan or a
-doc is unclear, wrong or has a gap, do the sensible thing and leave the one-line comment below. When the owner
-says change it, change both. Don't record history, cite rulings or stack decisions. Fix a doc only if it misleads.
+Nothing is set in stone; the code is the source of truth. When the plan or a doc is unclear, wrong or has a gap,
+make the call: change the code and the plan text, and give a one-line reason in the PR description. Nothing else:
+no decision log, no quoting the owner, no ruling, requirement or review ids in code, docs or PR text, no "Was" or
+"Removed lines" notes. No backwards compatibility: there is no old app and no old files. Where the plan asks to
+keep an old path, format, conversion or fixture, delete that line from the plan instead.
 
 ## Comments
 Comments explain the code: algorithms, architecture, non-obvious implementation details, and
-warnings against the obvious-but-wrong change ("don't X: Y breaks"). They are not history (git is)
-and not justification, except one kind: where the plan was unclear, one line saying what the gap was
-and what was chosen, so the owner can overrule it. No ruling, requirement or task ids in comments.
+warnings against the obvious-but-wrong change ("don't X: Y breaks"). Not history (git is), not justification.
 
 ## Ask the owner first only for
 - money; contacting anyone outside;
