@@ -369,6 +369,12 @@ The links differ at the order of `ε` (`sigmoid_q` clamps at `1 − 2ε_q`, `tan
 another link misjudges a state between them; `place_leaving_rule` puts states on either side of each link's margin.
 The four results' reading of this definition, and the picture a left pixel takes, are SM5's and SM5a's, unchanged.
 
+The test is one function, `kernel::encode::project`: `place`'s encode route calls it at f64 and the fragment's generated
+WGSL is it at f32, so Chart position and the traces cannot read the margins differently. At f32 a state within about
+16 ulps of a margin may read the other side (`one_projection_agreement` holds the statuses equal outside that band and
+counts the band), and a clamped control's own `z` is a few hundredths off f64's (`logit(1 − ε)` is not one f32 number),
+which moves the point a left state is drawn at, not whether it is left.
+
 *Removed lines: none.* This subsection only adds lines, after SM5a's.
 
 ## SM6. Colour maps: one-to-one on the quotient, so they own lightness

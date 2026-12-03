@@ -207,6 +207,7 @@ fn check_touch_covers(name: &str, script: &str) {
         "crates/kernel/tests/t.rs",
         "crates/render/wgsl/decode.wgsl",
         "crates/render/wgsl/encode.wgsl",
+        "crates/render/wgsl/project.wgsl",
         ".github/workflows/ci.yml",
         ".github/scripts/gpu_touch.sh",
     ];
