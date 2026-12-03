@@ -1,9 +1,7 @@
 # TASK-M5-26 — Compositor: the stale backdrop, blur as the one signal, never blank
 
 - **Milestone:** M5
-- **Closes:** REQ-RENDER-037, REQ-RENDER-038, REQ-RENDER-041, REQ-RENDER-044, REQ-RENDER-045, REQ-SYS-030, REQ-RENDER-079
 - **Depends on:** TASK-M5-20, TASK-M5-25
-- **Needs (earlier milestones):** REQ-RENDER-005, REQ-RENDER-009, REQ-SCHED-008
 - **Reviewers:** code, perf
 - **Pitfalls:** none
 - **Size:** ~450 lines
@@ -28,9 +26,6 @@ Nothing reads the backdrop as data.
 - `docs/design/principia_systems_architecture.md` § "1. The rings — cross-cutting services"
 - `docs/design/principia_systems_architecture.md` § "6. Cross-cutting invariants (the load-bearing walls)"
 - `docs/design/principia_temporal_architecture_note.md` § "Refinement must be a live-to-live handoff (or it looks broken)"
-- `decisions.md` § "R-64 — The stain editor is a free, typed node graph *(closes RQ-20)*"
-- `decisions.md` § "R-71 — A missing value becomes a calibration requirement *(closes RQ-46 to RQ-55, values)*"
-- `decisions.md` § "R-113 — The placement fixes are accepted as written *(closes RQ-93 to RQ-100)*"
 
 ## Deliverables
 - `crates/render/src/compositor/{layers.rs, blur.rs, snapshot.rs}` and the WGSL blur pass.
@@ -39,13 +34,13 @@ Nothing reads the backdrop as data.
 - Property test `crates/engine/tests/never_blank.rs`: scripted pan/zoom/refine, full coverage every frame, no blocking.
 
 ## Acceptance tests
-- `cargo xtask golden backdrop` — tilt gesture fixture: frames show blurred old content under fresh quads; palette change recolours the backdrop (REQ-RENDER-037).
-- `cargo xtask golden backdrop` — backdrop chroma equals the unblurred render's chroma (REQ-RENDER-038).
-- Review checklist (code) — snapshot path uses copyTextureToTexture (REQ-RENDER-041).
-- `cargo xtask golden blur-signal` — scene with stale, catching-up and live regions: only live regions render sharp (REQ-RENDER-044).
-- `cargo test -p engine never_blank` — during scripted pan/zoom/refine every screen pixel is covered by a layer every frame and the main thread never blocks (REQ-RENDER-045).
-- Review checklist (code) — no path reads the screen/backdrop texture into data; hover over backdrop shows no trace (REQ-SYS-030).
-- Proposal: the backdrop blur radius with captures and pass cost as evidence; the human confirms it at the M5 gate (REQ-RENDER-079).
+- `cargo xtask golden backdrop` — tilt gesture fixture: frames show blurred old content under fresh quads; palette change recolours the backdrop.
+- `cargo xtask golden backdrop` — backdrop chroma equals the unblurred render's chroma.
+- Review checklist (code) — snapshot path uses copyTextureToTexture.
+- `cargo xtask golden blur-signal` — scene with stale, catching-up and live regions: only live regions render sharp.
+- `cargo test -p engine never_blank` — during scripted pan/zoom/refine every screen pixel is covered by a layer every frame and the main thread never blocks.
+- Review checklist (code) — no path reads the screen/backdrop texture into data; hover over backdrop shows no trace.
+- Proposal: the backdrop blur radius with captures and pass cost as evidence; the human confirms it at the M5 gate.
 
 ## Notes
 - The blur kernel's radius is not given by caching Part 5 (see Gaps).

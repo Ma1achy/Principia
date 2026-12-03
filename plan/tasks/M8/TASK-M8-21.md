@@ -1,9 +1,7 @@
 # TASK-M8-21 — Stain node inspector: morphing editors, Advanced ▸ edit shader, Graph | Code, eject
 
 - **Milestone:** M8
-- **Closes:** REQ-GUI-136, REQ-GUI-137, REQ-GUI-138, REQ-GUI-043, REQ-GUI-040, REQ-GUI-041, REQ-GUI-042
 - **Depends on:** TASK-M8-93, TASK-M7-16, TASK-M7-18, TASK-M7-23, TASK-M7-24
-- **Needs (earlier milestones):** REQ-RENDER-057, REQ-GUI-017, REQ-GUI-018, REQ-GUI-019, REQ-COL-021, REQ-COL-030, REQ-RENDER-065
 - **Reviewers:** code, gui
 - **Pitfalls:** none
 - **Size:** ~500 lines
@@ -29,13 +27,13 @@ The node inspector chooses its editor from the node kind and, for colour / brigh
 - Tests: `editor_morph_table`, `advanced_edit_revert`, `graph_code_toggle`, `eject_node`, `legibility_advice`; screenshot cases `02_stain/blend_dial`, `02_stain/sphere_preview_mass`.
 
 ## Acceptance tests
-- `cargo test -p gui editor_morph_table` — for each row, select such a node and assert the editor type; rewiring the source morphs the editor (REQ-GUI-136).
-- `cargo test -p gui advanced_edit_revert` — edit a node's WGSL: controls still live and drawn from the edited source's declarations; revert: generated code and controls restored (REQ-GUI-137).
-- `cargo test -p gui graph_code_toggle` — per-node edit: toggle round-trips; whole-pipeline edit that removes a function boundary: Graph is disabled; no modal appears (REQ-GUI-138).
-- `cargo test -p render eject_node` — eject one node; peers stay generated and live; revert restores generated code; its controls live while ejected (REQ-GUI-043).
-- Review checklist (gui reviewer), with `cargo test -p gui legibility_advice` — a categorical → brightness wiring is accepted with an advisory note only (REQ-GUI-040).
-- `cargo xtask screenshot 02_stain` (blend dial at the top detent; support toggle) — dial at top detent selects nearest; support toggle switches vMF/Voronoi family (REQ-GUI-041).
-- `cargo xtask screenshot 02_stain` (preview label; inspecting a pixel changes it) — preview label shows the mass point; inspecting a pixel changes it (REQ-GUI-042).
+- `cargo test -p gui editor_morph_table` — for each row, select such a node and assert the editor type; rewiring the source morphs the editor.
+- `cargo test -p gui advanced_edit_revert` — edit a node's WGSL: controls still live and drawn from the edited source's declarations; revert: generated code and controls restored.
+- `cargo test -p gui graph_code_toggle` — per-node edit: toggle round-trips; whole-pipeline edit that removes a function boundary: Graph is disabled; no modal appears.
+- `cargo test -p render eject_node` — eject one node; peers stay generated and live; revert restores generated code; its controls live while ejected.
+- Review checklist (gui reviewer), with `cargo test -p gui legibility_advice` — a categorical → brightness wiring is accepted with an advisory note only.
+- `cargo xtask screenshot 02_stain` (blend dial at the top detent; support toggle) — dial at top detent selects nearest; support toggle switches vMF/Voronoi family.
+- `cargo xtask screenshot 02_stain` (preview label; inspecting a pixel changes it) — preview label shows the mass point; inspecting a pixel changes it.
 
 ## Notes
 - none

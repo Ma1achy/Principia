@@ -1,21 +1,17 @@
-# TASK-M2-108 — The first slice's integrated arms on the default occupant, Heggie × RK4, once its joint march is built (R-926)
+# TASK-M2-108 — The first slice's integrated arms on the default occupant, Heggie × RK4, once its joint march is built
 
 - **Milestone:** M2
-- **Closes:** REQ-DEC-057
 - **Depends on:** TASK-M2-86
-- **Needs (earlier milestones):** none
 - **Reviewers:** code, qa, physics, perf
 - **Pitfalls:** none
 - **Size:** a re-run of TASK-M2-86's harness on another occupant, with its report; little new code
 
 ## Goal
-TASK-M2-86 built the first slice's harness and measured it, but the integrated arms ran on KDK. The task asks for "the default occupant", which is Heggie × RK4 at every tier (R-560, R-606), and no Heggie × RK4 occupant was built when TASK-M2-86 ran (RQ-818). This task closes REQ-DEC-057 by running the same harness, generic over the occupant (`engine::first_slice::outcome::<A>`), on the default occupant once TASK-M3-75 builds Heggie's joint march and seam. It keeps every predicate and measure TASK-M2-86 reports, and reads the integrated arms against their control on the default occupant.
+TASK-M2-86 built the first slice's harness and measured it, but the integrated arms ran on KDK. The task asks for "the default occupant", which is Heggie × RK4 at every tier, and no Heggie × RK4 occupant was built when TASK-M2-86 ran. This task closes REQ-DEC-057 by running the same harness, generic over the occupant (`engine::first_slice::outcome::<A>`), on the default occupant once TASK-M3-75 builds Heggie's joint march and seam. It keeps every predicate and measure TASK-M2-86 reports, and reads the integrated arms against their control on the default occupant.
 
 Split from TASK-M2-86 (applied per R-369, 15 Nov 2026, task scoping: the task re-scoped to match the built code; no requirement dropped or deferred). The orchestrator decided it in the fix round on PR #541 (the physics review's F5 and qa's Q2). REQ-DEC-057 moved here from TASK-M2-86. RQ-818 stays open for the owner. If it is ruled otherwise, this task follows the ruling.
 
 ## References
-- `decisions.md` § "R-926 — The new chart system: a chart is a map from named coordinates to a system state and a time, composed with a flat window of a centre and a basis, every view edit an edit of the window and an axis change a tilt to 90°; time the last coordinate of every map, the playhead the window's centre along it; a morph a blend of two charts' states, linear in masses, momenta and time and a slerp on shape, exact at both ends, navigated by one pixel-space edit on both ends; the lock one constraint, "this pixel shows this system", re-solved; the CPU evaluates charts in f64 and the GPU only integrates records, with no chart code in the integrator; per-quad forward tables and no inverse on that path; a backwards table with a table search fallback for the fragment's needs only; no refusal path; three slope tiers; table debug views; a small quad's one-cell table the linearised decoder *(supersedes R-839; amends R-842; refines R-902)*"
-- `decisions.md` § "R-649 — Replication and verification targets are measurements, not gates: failing one never blocks building; each declares the tier it binds, (a) the GPU explorer, agreeing statistically or qualitatively only, or (b) the CPU IC inspector, where exact targets bind; three outcomes, PASS, EXPLAINED DIVERGENCE (shown by a measurement) and UNEXPLAINED (open, labelled, non-blocking); no default, physics, criterion, architecture or tolerance is changed and nothing is tuned per target in pursuit of a pass; a comparison is checked like-for-like before anything is called a failure; verification deepening comes after the core build *(amends R-594, R-636, R-637 and R-639 for external targets; applies to RQ-598's targets and every target in force)*"
 - `docs/contracts/principia_integrator_contract.md` § "Part 2 — Occupants and the capability profile"
 
 ## Deliverables
@@ -23,7 +19,7 @@ Split from TASK-M2-86 (applied per R-369, 15 Nov 2026, task scoping: the task re
 - The report: every measure of TASK-M2-86's, with the integrated arms on the default occupant. They run at a horizon written before the run, chosen so the narrowed marches can end in more than one outcome class (TASK-M2-86 used the cap dispatch admits, `T_HORIZON_MAX` = 200, R-610). Each grid's arm is read by the criterion TASK-M2-86 used, also written before the run: the control's flip share is above 0 on at least one grid of each chart, and on a grid where it is 0, the arm is reported as uninformative at that horizon, not as "0 flips".
 
 ## Acceptance tests
-- `cargo test -p engine first_slice` — REQ-DEC-057's acceptance as TASK-M2-86 states it, with the integrated arms and predicate (4) on the default occupant: predicates (1) to (4), PASS required; the comparison, the branch selects, the integrated outcome class and `t_end_step` after `T` read against the control arm (R-84), and the neighbouring-pair shares, measured and reported, not asserted; the outcome PASS, EXPLAINED DIVERGENCE or UNEXPLAINED by the criterion TASK-M2-86 states. The Mac only; no Windows runner job (REQ-DEC-057).
+- `cargo test -p engine first_slice` — REQ-DEC-057's acceptance as TASK-M2-86 states it, with the integrated arms and predicate (4) on the default occupant: predicates (1) to (4), PASS required; the comparison, the branch selects, the integrated outcome class and `t_end_step` after `T` read against the control arm, and the neighbouring-pair shares, measured and reported, not asserted; the outcome PASS, EXPLAINED DIVERGENCE or UNEXPLAINED by the criterion TASK-M2-86 states. The Mac only; no Windows runner job.
 
 ## Notes
 - Entered 15 Nov 2026 in the fix round of PR #541 (applied per R-369: task scoping).

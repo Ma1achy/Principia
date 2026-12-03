@@ -1,9 +1,7 @@
 # TASK-M5-13 — Navigation as chart-uniform edits: in-plane re-addressing and new identities
 
 - **Milestone:** M5
-- **Closes:** REQ-CHART-038, REQ-SCHED-025, REQ-SCHED-054
 - **Depends on:** TASK-M5-04, TASK-M5-06, TASK-M5-08, TASK-M2-64
-- **Needs (earlier milestones):** REQ-GUI-004, REQ-GUI-005, REQ-GUI-007, REQ-CHART-007, REQ-SYS-022
 - **Reviewers:** code, qa, physics
 - **Pitfalls:** none
 - **Size:** ~320 lines
@@ -30,8 +28,6 @@ view mode, camera object or second code path.
 - `docs/contracts/principia_caching_contract.md` § "Part 2 — What invalidates what (the dependency graph)"
 - `docs/design/principia_deep_zoom.md` § "The precision split (the CPU/GPU seam, decode side)"
 - `docs/read_first/principia_00_philosophy.md` § "The projective microscope — addressing, not computing"
-- `decisions.md` § "R-92 — What the sim key holds of navigation *(closes RQ-43)*"
-- `decisions.md` § "R-97 — Quad addresses live in the slice plane *(closes RQ-57)*"
 
 ## Deliverables
 - `crates/engine/src/view/navigate.rs`: gesture → (z₀, q₁, q₂) diff; plane-anchor update on re-integrating events.
@@ -39,12 +35,12 @@ view mode, camera object or second code path.
 - A kernel reflection check that no mode flag exists.
 
 ## Acceptance tests
-- `cargo test -p engine gesture_is_uniform_diff` — each gesture produces only a diff of (z₀, q₁, q₂); the kernel has no mode flag (REQ-CHART-038).
-- `cargo test -p engine pan_tilt_away_and_back` — pan away and back: cached entries are still valid and no integration is dispatched for them; tilt away and back: the original plane's entries are still present and valid; no invalidation event fires (REQ-SCHED-025).
-- `cargo test -p engine tilt_new_identities` — Tilt the plane and back; assert cached entries for the original plane are still present and valid and the tilted planes were added as new identities (REQ-SCHED-054).
+- `cargo test -p engine gesture_is_uniform_diff` — each gesture produces only a diff of (z₀, q₁, q₂); the kernel has no mode flag.
+- `cargo test -p engine pan_tilt_away_and_back` — pan away and back: cached entries are still valid and no integration is dispatched for them; tilt away and back: the original plane's entries are still present and valid; no invalidation event fires.
+- `cargo test -p engine tilt_new_identities` — Tilt the plane and back; assert cached entries for the original plane are still present and valid and the tilted planes were added as new identities.
 
 ## Notes
 - Revealed quads catching up to the playhead off-loop (REQ-SCHED-025's last clause) uses the catch-up path of
   TASK-M5-21; this task's property test runs with the playhead at t = 0 and is re-run by TASK-M5-21 at t > 0.
-- *9 Nov 2026 (R-916):* the chart core is M2's (R-916, R-917, R-919), so this header follows plan/tasks.yaml. *Was:* "Depends on: TASK-M5-04, TASK-M5-06, TASK-M5-08".
+- *9 Nov 2026:* the chart core is M2's, so this header follows plan/tasks.yaml. *Was:* "Depends on: TASK-M5-04, TASK-M5-06, TASK-M5-08".
 - *12 Nov 2026 (R-926 item 1; the chart audit's F7):* every gesture is an edit of the window `(c, Q)` (TASK-M2-61's object); the chart-uniform model ("Every gesture is a CPU-side diff of the one chart uniform (z₀, q₁, q₂)") is its *Was*.

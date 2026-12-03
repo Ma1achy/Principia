@@ -1,11 +1,9 @@
 # TASK-M3-79 — Heggie's landing-order check: the figure-eight convergence order under R-1021's criterion
 
 - **Milestone:** M3
-- **Closes:** REQ-INT-122
 - **Gate condition:** must pass before the M3 gate (R-1013, the owner's condition, 14 Nov 2026)
 - **Depends on:** TASK-M3-77
 - **Waits on:** nothing: RQ-823 (the criterion for Heggie's landing-order check) is ruled by R-1021, 17 Nov 2026 (*was:* "RQ-823 (the criterion for Heggie's landing-order check)")
-- **Needs (earlier milestones):** REQ-DEC-005, REQ-GEN-008
 - **Reviewers:** code, physics, qa
 - **Pitfalls:** PIT-4
 - **Size:** ~200 lines, the test and its control (taken up from `task/TASK-M3-79`), the criterion's record and the PR's
@@ -31,11 +29,7 @@ the same interval and step-limit setting (REQ-INT-122; REQ-INT-084's Heggie part
 as its control".
 
 ## References
-- `decisions.md` § "R-1007 — RQ-812, Heggie's landing: option (a), one landing rule for all three methods; Heggie's occupant lands under R-998's rule, with no landing tolerance, the state landing on the boundary with the clock, the final step sized or retaken, checked by the figure-eight closure's convergence order *(closes RQ-812; extends R-998 and R-994)*"
-- `decisions.md` § "R-1021 — RQ-823, the criterion for Heggie's landing-order check: option (A), the same η ladder on `T/8` sync intervals with the predictive step limit set not to bind, every other rule of the first criterion kept; the owner's rider: the broken-landing control is re-run under the new interval and step-limit setting and must still read as broken, and R-1008's floor rule applies as before *(closes RQ-823; refines R-1007)*"
-- `decisions.md` § "R-998 — RQ-795, Aarseth–Zare's landing: option (b), no landing tolerance, on the owner's condition that the state lands on the boundary together with the clock, the final step sized or retaken to land, never the clock corrected alone while the state stays overshot; checked by the figure-eight closure's convergence order, not only its closure value *(closes RQ-795)*"
-- `decisions.md` § "R-1008 — TASK-M3-76's failed convergence check stands as reported, and its second criterion, written before running on a fresh η ladder with a stated round-off floor and approved by physics before it runs, must tell round-off from a landing defect: the order fitted only above the floor, an order still "well short of 4" there a landing defect, the clock-only control kept *(on D-5 of the report of 13 Nov 2026, which stands)*"
-- `docs/contracts/principia_integrator_contract.md` § "The equations and the step control (R-160, R-161)"
+- `docs/contracts/principia_integrator_contract.md` § "The equations and the step control"
 - `docs/contracts/principia_integrator_contract.md` § "Heggie: the equations, the time transformations, the maps and the step control (transcribed)"
 
 ## Deliverables
@@ -46,7 +40,7 @@ as its control".
   criterion and changed only as R-1021 says, is commit 473388fe1 on `task/TASK-M3-79` in this repo. *Was (17 Nov 2026,
   R-1021):* "under the criterion RQ-823's ruling names." and "it is taken up and changed only as the ruling's
   criterion says."
-- The criterion in the pull request, written before any run and approved by physics before it runs (R-649), and the
+- The criterion in the pull request, written before any run and approved by physics before it runs, and the
   run's output.
 
 ## Acceptance tests
@@ -61,7 +55,7 @@ as its control".
   order fitted only above it, at least 3 rungs, PASS within 0.5 of 4, below 3.0 a landing defect, otherwise unexplained
   (the bands of the first criterion, kept by every option RQ-823 lists); control: the clock-only landing reads a landing
   defect".
-  It runs once; nothing is tuned or re-laddered after it (R-649).
+  It runs once; nothing is tuned or re-laddered after it.
 
 ## Notes
 - The first criterion's run (job 5918, on #530): measured floor 8.882e-13, `F = 1e-12`, fitted above 1e-11; the landing
@@ -71,4 +65,4 @@ as its control".
 - *17 Nov 2026 (R-1021, RQ-823 (A) with the owner's rider):* the owner ruled the criterion, verbatim: "RQ-823: option
   A. Rider: the broken-landing control is re-run under the new interval and step-limit setting and must still read as
   broken; R-1008's floor rule applies as before." This task is no longer waiting; it is dispatched under that criterion,
-  written into the PR and approved by physics before its one run (R-649). The closure gate (REQ-INT-049) stays on `T/32`.
+  written into the PR and approved by physics before its one run. The closure gate stays on `T/32`.

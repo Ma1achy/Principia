@@ -1,9 +1,7 @@
 # TASK-M8-42 — Screen sweep: every artboard screen present, every schema field exposed
 
 - **Milestone:** M8
-- **Closes:** REQ-GUI-069, REQ-GUI-038
 - **Depends on:** TASK-M8-87, TASK-M8-89, TASK-M8-90, TASK-M8-08, TASK-M8-10, TASK-M8-11, TASK-M8-91, TASK-M8-14, TASK-M8-15, TASK-M8-16, TASK-M8-17, TASK-M8-18, TASK-M8-92, TASK-M8-93, TASK-M8-21, TASK-M8-22, TASK-M8-94, TASK-M8-95, TASK-M8-25, TASK-M8-27, TASK-M8-28, TASK-M8-32, TASK-M8-33, TASK-M8-34, TASK-M8-35, TASK-M8-36, TASK-M8-43
-- **Needs (earlier milestones):** none
 - **Reviewers:** code, gui
 - **Pitfalls:** none
 - **Size:** ~250 lines
@@ -22,8 +20,8 @@ The dev GUI provides every screen in the spec's artboard table, with Explore and
 - `crates/gui/tests/field_coverage.rs` — schema paths from TASK-M8-01 ↔ controls registered by the window tasks.
 
 ## Acceptance tests
-- `cargo xtask screenshot all` (01_main.png … 12_console.png) and `cargo test -p gui mode_switch_two_modes` — one screenshot per screen compared for layout with 01_main.png … 12_console.png (values are illustrative, R-68); the mode switch offers exactly Explore / Stain (REQ-GUI-069).
-- Review checklist (gui reviewer), with `cargo test -p gui field_coverage` — a field-coverage test lists every schema field and the control that edits it (REQ-GUI-038).
+- `cargo xtask screenshot all` (01_main.png … 12_console.png) and `cargo test -p gui mode_switch_two_modes` — one screenshot per screen compared for layout with 01_main.png … 12_console.png (values are illustrative, R-68); the mode switch offers exactly Explore / Stain.
+- Review checklist (gui reviewer), with `cargo test -p gui field_coverage` — a field-coverage test lists every schema field and the control that edits it.
 
 ## Notes
 - none

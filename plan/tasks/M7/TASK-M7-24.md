@@ -1,9 +1,7 @@
 # TASK-M7-24 — Code views: Pipeline WGSL, Node WGSL and the Problems pane
 
 - **Milestone:** M7
-- **Closes:** REQ-GUI-019
 - **Depends on:** TASK-M7-14, TASK-M7-22
-- **Needs (earlier milestones):** REQ-RENDER-020
 - **Reviewers:** code, gui
 - **Pitfalls:** none
 - **Size:** ~300 lines
@@ -21,7 +19,7 @@ Every pipeline stage exposes its generated WGSL for reading: the canvas's `Graph
 - Screenshot scenarios for the Pipeline WGSL and Node WGSL views.
 
 ## Acceptance tests
-- `cargo xtask screenshot 02_stain` (scenarios pipeline-wgsl, node-wgsl) — the Node WGSL and Pipeline WGSL views show the generated code (REQ-GUI-019).
+- `cargo xtask screenshot 02_stain` (scenarios pipeline-wgsl, node-wgsl) — the Node WGSL and Pipeline WGSL views show the generated code.
 
 ## Notes
 - The code shown must be the exact text the codegen compiled (TASK-M7-03), not a re-rendering.

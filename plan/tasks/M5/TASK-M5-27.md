@@ -1,9 +1,7 @@
 # TASK-M5-27 — Precompiled pipelines: no compile on the gesture path
 
 - **Milestone:** M5
-- **Closes:** REQ-RENDER-040, REQ-SYS-035
 - **Depends on:** TASK-M5-21, TASK-M4-07
-- **Needs (earlier milestones):** REQ-PERF-006, REQ-PERF-007, REQ-RENDER-010, REQ-RENDER-011
 - **Reviewers:** code, perf
 - **Pitfalls:** none
 - **Size:** ~220 lines
@@ -27,8 +25,8 @@ re-integrating changes compile lazily within their own cost.
 - A CI lint (`cargo xtask lint gesture-compile`) that fails if a gesture handler reaches pipeline creation.
 
 ## Acceptance tests
-- Review checklist (code) — no synchronous pipeline creation on the gesture path (REQ-RENDER-040).
-- Review checklist (code) — no gesture handler triggers pipeline compilation; all instant-toggle variants are precompiled at load (REQ-SYS-035).
+- Review checklist (code) — no synchronous pipeline creation on the gesture path.
+- Review checklist (code) — no gesture handler triggers pipeline compilation; all instant-toggle variants are precompiled at load.
 
 ## Notes
 - Both requirements are review checklists; the lint installs the check so it holds after this PR.

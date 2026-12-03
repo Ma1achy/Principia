@@ -1,15 +1,13 @@
 # TASK-M8-23 — Display window: the last stages and the display overlays (04_windows.png)
 
 - **Milestone:** M8
-- **Closes:** REQ-GUI-101, REQ-GUI-080
 - **Depends on:** TASK-M8-05, TASK-M8-19, TASK-M6-28, TASK-M7-20
-- **Needs (earlier milestones):** REQ-COL-042
 - **Reviewers:** code, gui
 - **Pitfalls:** none
 - **Size:** ~250 lines
 
 ## Goal
-The Display window holds the fixed last stages (the Print graph in style's place, R-485; display scale, gamut clamp, colour-vision simulation) and the overlays grid, class edges, t_end contours and cursor crosshair. There is no global display bar on Explore or Stain: these controls are reachable only from the Display window and the Overlays menu (R-67).
+The Display window holds the fixed last stages (the Print graph in style's place, R-485; display scale, gamut clamp, colour-vision simulation) and the overlays grid, class edges, t_end contours and cursor crosshair. There is no global display bar on Explore or Stain: these controls are reachable only from the Display window and the Overlays menu.
 
 ## References
 - `docs/gui/design/GUI_DESIGN_NOTES.md` § "04 Windows"
@@ -17,17 +15,14 @@ The Display window holds the fixed last stages (the Print graph in style's place
 - `docs/gui/principia_render_gui_spec.md` § "G2. Explore — the everyday view (`01_main.png`)"
 - `docs/gui/principia_render_gui_spec.md` § "1. Layout — four surfaces"
 - `docs/gui/principia_render_gui_spec.md` § "15. Settled decisions (record)"
-- `decisions.md` § "R-67 — The display chain *(closes RQ-23)*"
-- `decisions.md` § "R-627 — M8's GUI tasks are built on the mock engine, as R-390's track is, each followed by a small task wiring it to the real engine; TASK-M8-01 is re-planned on the contract that exists; TASK-M8-05 goes first; a v1 web skeleton is deployed to GitHub Pages, by hand only *(extends R-390; the skeleton measures for RQ-550 and RQ-551 and settles neither)*"
-- `decisions.md` § "R-390 — The GUI track starts now, on a mock engine, in parallel with the physics and renderer chain, which keeps priority for agent slots"
 
 ## Deliverables
 - `crates/gui/src/windows/display.rs` — edits the RenderState display-chain fields and overlay set.
 - Screenshot cases `04_windows/display`, `01_main/no_display_bar`, `02_stain/no_display_bar`.
 
 ## Acceptance tests
-- `cargo xtask screenshot 04_windows` (Display window) — screenshot against 04_windows.png's Display window (REQ-GUI-101).
-- `cargo xtask screenshot 01_main` and `cargo xtask screenshot 02_stain` (no display bar) — screenshots of Explore (01_main.png) and Stain (02_stain.png): no display bar; the Print graph / scale / gamut / CVD are reachable only from the Display window (REQ-GUI-080).
+- `cargo xtask screenshot 04_windows` (Display window) — screenshot against 04_windows.png's Display window.
+- `cargo xtask screenshot 01_main` and `cargo xtask screenshot 02_stain` (no display bar) — screenshots of Explore (01_main.png) and Stain (02_stain.png): no display bar; the Print graph / scale / gamut / CVD are reachable only from the Display window.
 - `cargo run -p gui --features mock`, `cargo test -p engine conformance` and `cargo test -p gui conformance` — the app launches on the mock and the conformance suite passes on both engines, every contract field this task adds among its cases (REQ-GUI-165, REQ-GUI-166, closed by TASK-M6-24, re-run here; R-627).
 
 ## Notes

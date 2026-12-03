@@ -1,9 +1,7 @@
 # TASK-M5-20 — SSAA colour resolve: colour per sample, average last, no interpolation
 
 - **Milestone:** M5
-- **Closes:** REQ-RENDER-048, REQ-RENDER-049, REQ-RENDER-050, REQ-RENDER-054, REQ-COL-007, REQ-SYS-037, REQ-SCHED-052
 - **Depends on:** TASK-M5-16, TASK-M1-15
-- **Needs (earlier milestones):** REQ-RENDER-004, REQ-RENDER-005, REQ-RENDER-009, REQ-RENDER-018, REQ-COL-001, REQ-COL-005
 - **Reviewers:** code
 - **Pitfalls:** none
 - **Size:** ~380 lines
@@ -38,7 +36,6 @@ spread is one value per footprint shared by its copies.
 - `docs/contracts/principia_gui_state_contract.md` § "4. The occupant model — typed by signature, free inside"
 - `docs/contracts/principia_gui_state_contract.md` § "8. Amendment to the colouring drill-down"
 - `docs/notes/principia_sampling_msaa_note.md` § "Uniform samples: every sample is a full, normal SimState"
-- `decisions.md` § "R-88 — What stops in-view refinement *(closes RQ-39)*"
 
 ## Deliverables
 - `crates/render/src/resolve.rs` and the WGSL resolve pass.
@@ -46,13 +43,13 @@ spread is one value per footprint shared by its copies.
   per-sample blocks above the screen floor, FTLE vs spread edges.
 
 ## Acceptance tests
-- `cargo xtask golden ssaa` — dd_colouring unit test 8: a synthetic quad of 75% escape / 25% bounded samples renders the 75/25 blend of the two class colours, never a colour from averaged class indices (REQ-RENDER-048).
-- Review checklist (code) — no buffer written by the resolve pass is bound as input to any compute or reduction pass (REQ-RENDER-049).
-- `cargo xtask golden ssaa` — a quad above the screen floor renders as flat per-sample blocks (no interpolation); no TILE_PIXEL_RES / spp knob exists (REQ-RENDER-050).
-- `cargo xtask golden ssaa` — FTLE colouring shows blended edges; spread colouring is constant across a footprint's copies (REQ-RENDER-054).
-- `cargo xtask golden ssaa` — a pixel straddling states 1 and 3 renders the average of their colours, never state 2's colour (REQ-COL-007).
-- Review checklist (code) — resolve pool indices exclude shadow state; no data reads of resolve output (REQ-SYS-037).
-- Review checklist (code) — no code path upsamples a sample across multiple pixels other than the display scale; AA only from ensemble copies (REQ-SCHED-052).
+- `cargo xtask golden ssaa` — dd_colouring unit test 8: a synthetic quad of 75% escape / 25% bounded samples renders the 75/25 blend of the two class colours, never a colour from averaged class indices.
+- Review checklist (code) — no buffer written by the resolve pass is bound as input to any compute or reduction pass.
+- `cargo xtask golden ssaa` — a quad above the screen floor renders as flat per-sample blocks (no interpolation); no TILE_PIXEL_RES / spp knob exists.
+- `cargo xtask golden ssaa` — FTLE colouring shows blended edges; spread colouring is constant across a footprint's copies.
+- `cargo xtask golden ssaa` — a pixel straddling states 1 and 3 renders the average of their colours, never state 2's colour.
+- Review checklist (code) — resolve pool indices exclude shadow state; no data reads of resolve output.
+- Review checklist (code) — no code path upsamples a sample across multiple pixels other than the display scale; AA only from ensemble copies.
 
 ## Notes
 - The palette used by the golden images is M1's baseline outcome palette; M7's colour work leaves these fixtures'

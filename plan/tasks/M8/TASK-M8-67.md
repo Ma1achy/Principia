@@ -1,9 +1,7 @@
-# TASK-M8-67 — The initial-condition constructor's shape sphere: every point of both halves reachable, the drag across the equator flipping the triangle, and the mirror twin shown as a faint marker with its note (R-544)
+# TASK-M8-67 — The initial-condition constructor's shape sphere: every point of both halves reachable, the drag across the equator flipping the triangle, and the mirror twin shown as a faint marker with its note
 
 - **Milestone:** M8
-- **Closes:** REQ-GUI-343, REQ-GUI-344
 - **Depends on:** TASK-M8-15, TASK-M2-43
-- **Needs (earlier milestones):** none
 - **Reviewers:** code, qa, gui, physics
 - **Pitfalls:** PIT-9
 - **Size:** ~250 lines
@@ -21,7 +19,7 @@ decode, never the lookup, with no NaN, and the run ends `collision` at `t = 0`, 
 integrator_contract Part 5). A drag reaches the landmark only to rounding (the unwrap's `(π, π/2)` decodes to
 `‖ρ̃‖ ≈ 6.8e−17`), so there `V₀` and `E₀` are `−∞` where the emitted `r₀ = r₁` and finite otherwise; no snap is
 added. At an exact `n̂ = (−1, 0, 0)`, `ρ̃ = 0` and `r₀ = r₁`, and the descriptor stores `V₀` and `E₀` as `−∞`
-(dd_decoder §3.6, R-436). A non-finite `V₀` or `E₀` is drawn as R-436 and R-467 draw a non-finite value; a lookup of that IC elsewhere reads `lookup_clamped` (R-13). At `ρ̃ = 0` the direction of `ρ` is
+(dd_decoder §3.6, R-436). A non-finite `V₀` or `E₀` is drawn as R-436 and R-467 draw a non-finite value; a lookup of that IC elsewhere reads `lookup_clamped`. At `ρ̃ = 0` the direction of `ρ` is
 undefined, so the constructor keeps the frame angle from the IC's last point with `ρ̃ ≠ 0` (the decode's R-437 angle 0
 if it never had one) and holds the momenta in that frame; a drag off the landmark restores `ρ` along it (a
 definition, R-72). The current IC's mirror twin, `Π·x`, positions and momenta reflected, `L_z` opposite, whose shape sits at
@@ -29,15 +27,10 @@ definition, R-72). The current IC's mirror twin, `Π·x`, positions and momenta 
 `(θ, π − φ)`": shown, never enforced, never a snap or a limit.
 
 ## References
-- `decisions.md` § "R-544 — The shape sphere chart is the whole sphere: pixel `(θ, φ)` decodes to the system whose signed `n̂` is that point, R-141's decode gauge removed for it, no hemisphere toggle, no remap and no fold at the equator, every pixel its own system; the mirror a fact about fates, tested and never identified, and shown as information in the initial-condition constructor *(amends R-113, R-141, R-537, R-59, R-178, R-408, R-503, R-538 and R-542; withdraws R-412; settles RQ-498 and RQ-504 where they turn on the hemisphere)*"
 - `docs/gui/principia_render_gui_spec.md` § "G8. Inspector — one IC, its trajectory, one timeline (`05_inspectors.png`)"
 - `docs/design/principia_trajectory_viewing.md` § "4. Click inspector — the three-panel absolute surface"
 - `docs/notes/ic_inspector_scratchpad.md` § "Status — as built (supersedes stale details below)"
 - `docs/design/principia_chart_reference.md` § "3. Shape-sphere chart `(θ, φ)`"
-- `decisions.md` § "R-14 — One shape-sphere convention, the IC Inspector's *(closes RQ-12, corrects R-12's premise)*"
-- `decisions.md` § "R-453 — A click on the figure pins that sample's trajectory in the Trajectory panel, and hover never replaces it; the cursor moving into the panel never clears it; the panel's real-space view pans and zooms and its shape-sphere view orbits and zooms"
-- `decisions.md` § "R-436 — The descriptor's `±∞` at the poles are stored as computed; every consumer, CPU and GPU alike, colours a non-finite input as invalid, tested by comparing the stored value, never by arithmetic on `∞` *(closes RQ-284; extends R-79)*"
-- `decisions.md` § "R-60 — No t = 0 escape outcome *(closes RQ-19)*"
 - `docs/design/principia_dd_decoder.md` § "3.6 ICDescriptor derived quantities (decode-time, pre-integration)"
 - `docs/contracts/principia_integrator_contract.md` § "Part 5 — Units and the horizon (inherited scale gauge)"
 
@@ -68,7 +61,7 @@ definition, R-72). The current IC's mirror twin, `Π·x`, positions and momenta 
   off it restore `ρ` at 15°, with `√I` and the lab-frame momenta continuous; controls: a drag clamped to the upper hemisphere, a snap to the twin, a drag that mirrors the held
   momentum, a drag that re-places the IC at `I = 1` in the canonical frame, a far press that moves the IC, a press on
   the point that orbits, a drag that refuses the landmark, a finite sentinel for `V₀` in the exact case, and a drag off
-  the exact case that resets `ρ` to `+x`, each fail (REQ-GUI-343).
+  the exact case that resets `ρ` to `+x`, each fail.
 - `cargo test -p gui constructor_twin` and `cargo xtask screenshot 05_inspectors` (the constructor's twin) —
   REQ-GUI-344's verify: with the point on each hemisphere the marker is at `(θ, π − φ)` and the note reads "mirror twin
   of the system at `(θ, π − φ)`" with the twin's angles; the twin's readout is `Π·x`, its `L_z` the IC's negated; with
@@ -76,7 +69,7 @@ definition, R-72). The current IC's mirror twin, `Π·x`, positions and momenta 
   it the twin; a drag passes over the marker without stopping; on the equator the marker coincides with the point;
   controls: a configuration-only twin (`L_z` unchanged), a marker at the point off the equator, a drag that stops at the
   marker, and a readout calling the dragged state the twin when `p_y ≠ 0`, each fail; the screenshot shows the marker's
-  place and faintness and the note (REQ-GUI-344).
+  place and faintness and the note.
 
 ## Notes
 - R-544 item 9, the first addendum and the plain summary's second version; the R-369 decision "The constructor": it is

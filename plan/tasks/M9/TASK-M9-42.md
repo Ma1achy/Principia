@@ -1,9 +1,7 @@
-# TASK-M9-42 — GG-1: the eight neighbours of (3, 43), a peek (R-701)
+# TASK-M9-42 — GG-1: the eight neighbours of (3, 43), a peek
 
 - **Milestone:** M9
-- **Closes:** REQ-VAL-350
 - **Depends on:** none
-- **Needs (earlier milestones):** none
 - **Reviewers:** code, qa, physics
 - **Pitfalls:** none
 - **Size:** ~120 lines, a script and its output
@@ -12,7 +10,6 @@
 R-701 takes RQ-612's option (a): before any definition is ruled, run all eight neighbours of (3, 43), to tell a shifted short cell from a long-lived cell one step over. An offset and a definition difference may both be present; one does not rule out the other.
 
 ## References
-- `decisions.md` § "R-701 — GG-1 and BR-1: the eight neighbours of (3, 43) are run, ours stays labelled ours meanwhile, `p_max` is 4, no ε = 10⁻⁷⁰ cost is quoted, the authors' trajectories stay local, both BR-1 readings stay reported, and the open questions go to the authors in the owner's pending emails *(closes RQ-612, RQ-613, RQ-615 and RQ-616)*"
 - `docs/design/principia_dd_replication.md` § "5.10 Converged-code references"
 - `docs/design/principia_dd_replication.md` § "12.5 Peeks"
 - `docs/design/principia_dd_replication.md` § "12.3 Outcomes, the like-for-like check and the forbidden moves"

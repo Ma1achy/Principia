@@ -1,9 +1,7 @@
 # TASK-M4-01 — The shared kernel compiled to f32 SPIR-V and WGSL, under the compile-discipline lint
 
 - **Milestone:** M4
-- **Closes:** REQ-SYS-020, REQ-SYS-023, REQ-SYS-025, REQ-INT-058, REQ-INT-060, REQ-INT-062, REQ-INT-063, REQ-INT-067
 - **Depends on:** TASK-M3-68
-- **Needs (earlier milestones):** REQ-INT-004, REQ-INT-008, REQ-INT-016, REQ-SYS-015, REQ-SYS-004, REQ-GEN-015, REQ-INT-028, REQ-INT-038, REQ-TOOL-039
 - **Reviewers:** code, qa, physics
 - **Pitfalls:** PIT-9
 - **Size:** ~450 lines
@@ -32,7 +30,6 @@ The whole M3 physics kernel — decode, canonicalise, the wrapper with its detec
 - `docs/design/principia_dd_integrator.md` § "3.3 Substep law — and the determinism pin, made concrete"
 - `docs/notes/principia_gpu_determinism_note.md` § "The one-line law"
 - `docs/contracts/principia_integrator_contract.md` § "Part 1 — The shape: a swappable `step()` slot inside a fixed wrapper"
-- `decisions.md` § "R-113 — The placement fixes are accepted as written *(closes RQ-93 to RQ-100)*"
 
 ## Deliverables
 - `crates/kernel`: the GPU build — rust-gpu compile of the kernel crate to SPIR-V entry points (build script or `xtask` step), naga SPIR-V → WGSL translation and naga validation as a build check. No `.wgsl` compute source is written by hand or checked in.
@@ -42,10 +39,10 @@ The whole M3 physics kernel — decode, canonicalise, the wrapper with its detec
 - Any fold still seeded from a non-finite or zero value in the M3 kernel is reseeded from the first element (the `dt_max` fold is the recorded instance).
 
 ## Acceptance tests
-- `cargo test -p kernel naga_validate` — the compiled kernel passes naga validation (no infinite float literal) and an all-unusable input folds to a defined value, not 0 or inf (REQ-INT-063).
-- `cargo test -p kernel discipline_lint` — the lint finds no `break` in march loops, no `for s in 0..N_sub`, no bare `loop {` (every loop has a count bound usable by the watchdog and dispatch chunking), no `f32::INFINITY`/NaN literal, no dynamic index and no unclamped float→int cast; naga validation passes (REQ-INT-058, REQ-INT-062, REQ-INT-067). Each rule's seeded violation turns the lint red.
-- `cargo test -p kernel precision_constants` plus the physics reviewer's audit of every branch condition — no `Real`-dependent threshold (the prin-rs `SYNC_EPS` / `LAND_EPS_REL` pattern) in any branch; a tolerance that scales with precision appears only where the value is used (REQ-INT-060).
-- `cargo test -p kernel single_source` plus the code reviewer's inspection of the source tree — both the GPU shader module and the CPU reference build from the kernel crate; no hand-written WGSL compute source; exactly one implementation of step / wrapper / detectors, instantiated at f32 and f64 (parity Tier L part 1: verified by inspection, never by agreement of results) (REQ-SYS-020, REQ-SYS-023, REQ-SYS-025).
+- `cargo test -p kernel naga_validate` — the compiled kernel passes naga validation (no infinite float literal) and an all-unusable input folds to a defined value, not 0 or inf.
+- `cargo test -p kernel discipline_lint` — the lint finds no `break` in march loops, no `for s in 0..N_sub`, no bare `loop {` (every loop has a count bound usable by the watchdog and dispatch chunking), no `f32::INFINITY`/NaN literal, no dynamic index and no unclamped float→int cast; naga validation passes. Each rule's seeded violation turns the lint red.
+- `cargo test -p kernel precision_constants` plus the physics reviewer's audit of every branch condition — no `Real`-dependent threshold (the prin-rs `SYNC_EPS` / `LAND_EPS_REL` pattern) in any branch; a tolerance that scales with precision appears only where the value is used.
+- `cargo test -p kernel single_source` plus the code reviewer's inspection of the source tree — both the GPU shader module and the CPU reference build from the kernel crate; no hand-written WGSL compute source; exactly one implementation of step / wrapper / detectors, instantiated at f32 and f64 (parity Tier L part 1: verified by inspection, never by agreement of results).
 
 ## Notes
 - REQ-SYS-025's check is by inspection, never by agreement of results (parity contract Tier L, part 1); the reviewer records the inspection in the PR.

@@ -1,9 +1,7 @@
 # TASK-M6-20 — Refinement reporting: per-chart reports, weighted stop breakdowns, the binding axis, dp/u
 
 - **Milestone:** M6
-- **Closes:** REQ-TOOL-055, REQ-TOOL-056, REQ-TOOL-057, REQ-VAL-091, REQ-REF-039
 - **Depends on:** TASK-M6-01, TASK-M6-04, TASK-M6-15, TASK-M5-28
-- **Needs (earlier milestones):** REQ-TOOL-050, REQ-TOOL-051, REQ-TOOL-054, REQ-PERF-021, REQ-TOOL-008
 - **Reviewers:** code, qa, physics
 - **Pitfalls:** PIT-7, PIT-6
 - **Size:** ~380 lines
@@ -32,11 +30,11 @@ The refinement reports the corpus requires: per chart the leaf count, `alpha` di
 - `cargo xtask gate anisotropic-splits` on the standard charts.
 
 ## Acceptance tests
-- Review checklist (physics) — per-chart report contains the three quantities; cross-chart comparison views use the alpha distribution, not leaf counts (REQ-TOOL-055).
-- `cargo test -p engine stop_breakdown_weighted` — near-field fixture: the 4 level-2 floor leaves report ≈ the whole frame's foreclosed weight (REQ-TOOL-056).
-- `cargo test -p engine binding_axis_reported` — force each binding case; the frame record and UI report it (REQ-TOOL-057).
-- Review checklist (physics) — every refinement benchmark report carries dp/u next to tol/u (REQ-VAL-091).
-- `cargo xtask gate anisotropic-splits` — At the refine milestone, report the count/fraction of isotropic splits whose four children all immediately keep, on the standard charts (REQ-REF-039).
+- Review checklist (physics) — per-chart report contains the three quantities; cross-chart comparison views use the alpha distribution, not leaf counts.
+- `cargo test -p engine stop_breakdown_weighted` — near-field fixture: the 4 level-2 floor leaves report ≈ the whole frame's foreclosed weight.
+- `cargo test -p engine binding_axis_reported` — force each binding case; the frame record and UI report it.
+- Review checklist (physics) — every refinement benchmark report carries dp/u next to tol/u.
+- `cargo xtask gate anisotropic-splits` — At the refine milestone, report the count/fraction of isotropic splits whose four children all immediately keep, on the standard charts.
 
 ## Notes
 - Pitfall regressions: PIT-7 (weight by foreclosure), PIT-6 (read dp/u first). The "exact optimum" for `dp/u` needs the dynamic-programming reference from prin-rs; its port is part of this task's bench harness.
