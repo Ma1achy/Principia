@@ -1,5 +1,5 @@
 //! `cargo xtask ci` runs its registered runners in order and fails when any runner fails (R-177); its registry holds
-//! `build-kernel` (TASK-M0-14), `controls` (R-198), `lint constants` (TASK-M0-08), `gate`
+//! `build-kernel` (TASK-M0-14), `controls`, `lint constants` (TASK-M0-08), `gate`
 //! (TASK-M0-05) and `golden` (TASK-M0-06). `cargo xtask ci --list` runs each runner's listing-only form alone, which
 //! for `controls` runs no control (R-235).
 

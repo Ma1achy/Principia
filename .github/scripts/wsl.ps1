@@ -105,7 +105,7 @@ try { [Console]::InputEncoding = $NoBom } catch {
 # Hide-Tailnet: each proof's line (Report, and so the summary at the end and wsl-proofs.txt), what wsl.exe prints
 # (Invoke-Wsl's echo), the failure messages (Fail) and the error of a proof that threw. Only the printed text is masked; every proof decides on the real
 # addresses. Loopback and WSL's switch's private ranges print as they are: the proofs' evidence rests on them, and they
-# identify nothing.
+# identify nothing. `xtask/tests/wsl_mask.rs` runs these two patterns, with these replacements, on made-up addresses.
 $TailnetV4 = '\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b'
 $TailnetV6 = '(?i)\bfd7a:115c:a1e0(:[0-9a-f]{0,4})*'
 function Hide-Tailnet([string]$Text) {
