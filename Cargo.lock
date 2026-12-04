@@ -1245,6 +1245,7 @@ dependencies = [
  "validation",
  "web-time",
  "wgpu",
+ "windows",
 ]
 
 [[package]]
@@ -2128,7 +2129,6 @@ dependencies = [
 name = "kernel"
 version = "0.1.0"
 dependencies = [
- "ledger",
  "libm",
  "num-bigint",
  "num-rational",
@@ -4289,6 +4289,7 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
+ "windows",
 ]
 
 [[package]]

@@ -406,15 +406,7 @@ impl StainGraph {
             let d = assemble::declaration(n.kind.into(), &(&occupant).into())?;
             let ports = assemble::in_ports(n.kind.into(), &d).len();
             n.occupant = occupant;
-            #[cfg(feature = "controls")]
-            let keep = crate::contract::stain::folder::probe::lifted(
-                crate::contract::stain::folder::probe::Lift::ValuesIgnored,
-            );
-            #[cfg(not(feature = "controls"))]
-            let keep = false;
-            if !keep {
-                n.params = values.clone();
-            }
+            n.params = values.clone();
             g.wires.retain(|&(to, port), _| to != id || port < ports);
             Ok(())
         })
@@ -424,17 +416,6 @@ impl StainGraph {
     pub fn set_param(&mut self, id: NodeId, name: &str, value: Vec<f64>) -> Result<(), GraphError> {
         self.edit(|g| {
             let n = g.nodes.get_mut(&id).ok_or_else(|| no_node(id))?;
-            #[cfg(feature = "controls")]
-            if crate::contract::stain::folder::probe::lifted(
-                crate::contract::stain::folder::probe::Lift::SettingIntoSource,
-            ) {
-                if let Ok(Some(text)) =
-                    assemble::occupant_source(n.kind.into(), &(&n.occupant).into())
-                {
-                    let text = crate::contract::stain::folder::probe::written(&text, name, &value);
-                    n.occupant = Occupant::Custom(text);
-                }
-            }
             n.params.insert(name.to_owned(), value);
             Ok(())
         })

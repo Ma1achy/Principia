@@ -32,11 +32,11 @@ pub trait Literals: Copy {
     /// `num(1.5707963267948966)`.
     const LIT_6: Self;
 
-    /// `num(3.141592653589793)`.
+    /// `num(0.0)`.
     const LIT_7: Self;
 
-    /// `num(0.0)`.
-    const LIT_8: Self;
+    /// π's image: rounded toward zero at f32, the nearest at f64 (dd_decoder §3.2).
+    const PI_IMAGE: Self;
 }
 
 impl Literals for f32 {
@@ -47,8 +47,8 @@ impl Literals for f32 {
     const LIT_4: f32 = f32::INFINITY;
     const LIT_5: f32 = 4.0;
     const LIT_6: f32 = f32::from_bits(0x3FC9_0FDA);
-    const LIT_7: f32 = f32::from_bits(0x4049_0FDA);
-    const LIT_8: f32 = 0.0;
+    const LIT_7: f32 = 0.0;
+    const PI_IMAGE: f32 = f32::from_bits(0x4049_0FDA);
 }
 
 impl Literals for f64 {
@@ -59,8 +59,8 @@ impl Literals for f64 {
     const LIT_4: f64 = f64::INFINITY;
     const LIT_5: f64 = 4.0;
     const LIT_6: f64 = core::f64::consts::FRAC_PI_2;
-    const LIT_7: f64 = core::f64::consts::PI;
-    const LIT_8: f64 = 0.0;
+    const LIT_7: f64 = 0.0;
+    const PI_IMAGE: f64 = core::f64::consts::PI;
 }
 
 /// A float the links evaluate at: the kernel's `Real` (f32 on the GPU, f64 on the CPU), with its chart
@@ -119,16 +119,6 @@ impl Codomain for Beta {
     const CONSTRAINT: Constraint = Constraint::Periodic;
     const LO: f64 = 0.0;
     const HI: f64 = core::f64::consts::TAU;
-}
-
-/// The `retired_beta` codomain (bounded).
-pub struct RetiredBeta;
-
-impl Codomain for RetiredBeta {
-    const NAME: &'static str = "retired_beta";
-    const CONSTRAINT: Constraint = Constraint::Bounded;
-    const LO: f64 = 0.0;
-    const HI: f64 = core::f64::consts::PI;
 }
 
 /// The `momentum` codomain (symmetric).
@@ -513,57 +503,6 @@ impl Link<1, 1> for SigmoidAlpha {
     }
 }
 
-/// `sigmoid_beta`, onto `retired_beta` (bounded). Sampling: edge-heavy: crowds the bounds.
-pub struct SigmoidBeta;
-
-impl Link<1, 1> for SigmoidBeta {
-    const NAME: &'static str = "sigmoid_beta";
-    type Codomain = RetiredBeta;
-
-    #[inline]
-    fn forward<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        Self::forward_at(v, &LinkParams::DEFAULT)
-    }
-
-    #[inline]
-    fn forward_at<R: LinkReal>(v: [R; 1], _p: &LinkParams<R>) -> [R; 1] {
-        let t0 = sigmoid(v[0]);
-        let t1 = R::LIT_7 * t0;
-        [t1]
-    }
-
-    #[inline]
-    fn inverse<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        Self::inverse_at(v, &LinkParams::DEFAULT)
-    }
-
-    #[inline]
-    fn inverse_at<R: LinkReal>(v: [R; 1], _p: &LinkParams<R>) -> [R; 1] {
-        let t0 = v[0] / R::LIT_7;
-        let t1 = R::LIT_0 - R::EPS_Z;
-        let t2 = Float::min(Float::max(t0, R::EPS_Z), t1);
-        let t3 = logit(t2);
-        [t3]
-    }
-
-    #[inline]
-    fn log_det<R: LinkReal>(v: [R; 1]) -> R {
-        Self::log_det_at(v, &LinkParams::DEFAULT)
-    }
-
-    #[inline]
-    fn log_det_at<R: LinkReal>(v: [R; 1], _p: &LinkParams<R>) -> R {
-        let t0 = Real::logarithm(R::LIT_7);
-        let t1 = -v[0];
-        let t2 = softplus(t1);
-        let t3 = -t2;
-        let t4 = -t1;
-        let t5 = softplus(t4);
-        let t6 = -t5;
-        t0 + t3 + t6
-    }
-}
-
 /// `tanh_alpha`, onto `alpha` (bounded). Sampling: interchangeable with σ up to reparam (`tanh x =
 /// 2σ(2x)−1`) — differs in slope profile only.
 pub struct TanhAlpha;
@@ -630,64 +569,6 @@ impl Link<1, 1> for TanhAlpha {
         let t11 = t7 - t10;
         let t12 = R::LIT_3 * t11;
         t3 + t12
-    }
-}
-
-/// `tanh_beta`, onto `retired_beta` (bounded). Sampling: interchangeable with σ up to reparam
-/// (`tanh x = 2σ(2x)−1`) — differs in slope profile only.
-pub struct TanhBeta;
-
-impl Link<1, 1> for TanhBeta {
-    const NAME: &'static str = "tanh_beta";
-    type Codomain = RetiredBeta;
-
-    #[inline]
-    fn forward<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        Self::forward_at(v, &LinkParams::DEFAULT)
-    }
-
-    #[inline]
-    fn forward_at<R: LinkReal>(v: [R; 1], _p: &LinkParams<R>) -> [R; 1] {
-        let t0 = tanh_sat(v[0]);
-        let t1 = R::LIT_0 + t0;
-        let t2 = R::LIT_6 * t1;
-        [t2]
-    }
-
-    #[inline]
-    fn inverse<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        Self::inverse_at(v, &LinkParams::DEFAULT)
-    }
-
-    #[inline]
-    fn inverse_at<R: LinkReal>(v: [R; 1], _p: &LinkParams<R>) -> [R; 1] {
-        let t0 = v[0] / R::LIT_6;
-        let t1 = t0 - R::LIT_0;
-        let t2 = R::LIT_0 - R::EPS_Z;
-        let t3 = -t2;
-        let t4 = Float::min(Float::max(t1, t3), t2);
-        let t5 = Real::arctanh(t4);
-        [t5]
-    }
-
-    #[inline]
-    fn log_det<R: LinkReal>(v: [R; 1]) -> R {
-        Self::log_det_at(v, &LinkParams::DEFAULT)
-    }
-
-    #[inline]
-    fn log_det_at<R: LinkReal>(v: [R; 1], _p: &LinkParams<R>) -> R {
-        let t0 = Real::logarithm(R::LIT_6);
-        let t1 = Real::logarithm(R::LIT_3);
-        let t2 = -v[0];
-        let t3 = Float::min(Float::max(v[0], t2), R::LIT_4);
-        let t4 = t1 - t3;
-        let t5 = R::LIT_3 * t3;
-        let t6 = -t5;
-        let t7 = softplus(t6);
-        let t8 = t4 - t7;
-        let t9 = R::LIT_3 * t8;
-        t0 + t9
     }
 }
 
@@ -764,71 +645,6 @@ impl Link<1, 1> for SoftsignAlpha {
         let t8 = Real::logarithm(t7);
         let t9 = R::LIT_3 * t8;
         t4 - t9
-    }
-}
-
-/// `softsign_beta`, onto `retired_beta` (bounded). Sampling: heavier-tailed than σ: σ's slope at
-/// the centre, but it nears each bound as 1/|x|, not as e^(−|x|); where σ saturates, crowding every
-/// control beyond a few units into a sliver at each bound, it spreads that band over a wide control
-/// range, so relative to σ it under-samples the bounds' immediate neighbourhoods (in the density of
-/// samples drawn with uniform controls, R-413).
-pub struct SoftsignBeta;
-
-impl Link<1, 1> for SoftsignBeta {
-    const NAME: &'static str = "softsign_beta";
-    type Codomain = RetiredBeta;
-
-    #[inline]
-    fn forward<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        Self::forward_at(v, &LinkParams::DEFAULT)
-    }
-
-    #[inline]
-    fn forward_at<R: LinkReal>(v: [R; 1], _p: &LinkParams<R>) -> [R; 1] {
-        let t0 = -v[0];
-        let t1 = Float::min(Float::max(v[0], t0), R::LIT_4);
-        let t2 = R::LIT_3 + t1;
-        let t3 = v[0] / t2;
-        let t4 = R::LIT_0 + t3;
-        let t5 = R::LIT_6 * t4;
-        [t5]
-    }
-
-    #[inline]
-    fn inverse<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        Self::inverse_at(v, &LinkParams::DEFAULT)
-    }
-
-    #[inline]
-    fn inverse_at<R: LinkReal>(v: [R; 1], _p: &LinkParams<R>) -> [R; 1] {
-        let t0 = v[0] / R::LIT_6;
-        let t1 = t0 - R::LIT_0;
-        let t2 = R::LIT_0 - R::EPS_Z;
-        let t3 = -t2;
-        let t4 = Float::min(Float::max(t1, t3), t2);
-        let t5 = R::LIT_3 * t4;
-        let t6 = -t4;
-        let t7 = Float::min(Float::max(t4, t6), R::LIT_4);
-        let t8 = R::LIT_0 - t7;
-        let t9 = t5 / t8;
-        [t9]
-    }
-
-    #[inline]
-    fn log_det<R: LinkReal>(v: [R; 1]) -> R {
-        Self::log_det_at(v, &LinkParams::DEFAULT)
-    }
-
-    #[inline]
-    fn log_det_at<R: LinkReal>(v: [R; 1], _p: &LinkParams<R>) -> R {
-        let t0 = R::LIT_3 * R::LIT_6;
-        let t1 = Real::logarithm(t0);
-        let t2 = -v[0];
-        let t3 = Float::min(Float::max(v[0], t2), R::LIT_4);
-        let t4 = R::LIT_3 + t3;
-        let t5 = Real::logarithm(t4);
-        let t6 = R::LIT_3 * t5;
-        t1 - t6
     }
 }
 
@@ -1123,7 +939,7 @@ impl Link<1, 1> for Identity {
 
     #[inline]
     fn log_det_at<R: LinkReal>(_v: [R; 1], _p: &LinkParams<R>) -> R {
-        R::LIT_8
+        R::LIT_7
     }
 }
 
@@ -1164,20 +980,17 @@ impl Link<1, 1> for PeriodicBeta {
 
     #[inline]
     fn log_det_at<R: LinkReal>(_v: [R; 1], _p: &LinkParams<R>) -> R {
-        R::LIT_8
+        R::LIT_7
     }
 }
 
 /// Every entry's name, in registry order.
-pub const NAMES: [&str; 15] = [
+pub const NAMES: [&str; 12] = [
     "softmax_tanh",
     "stick_breaking",
     "sigmoid_alpha",
-    "sigmoid_beta",
     "tanh_alpha",
-    "tanh_beta",
     "softsign_alpha",
-    "softsign_beta",
     "sigmoid_q",
     "tanh_q",
     "softsign_q",

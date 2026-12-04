@@ -6,7 +6,7 @@
 //! Every selection the registry offers one block at a time is exercised: the default selection and, per block, each
 //! other entry onto that block's codomain (two mass links, three each for `α` and the momenta: 5 swaps). `β` takes
 //! one link since TASK-M2-57, the periodic one, so no selection swaps it: the test asserts the registry offers `β`
-//! exactly that entry, and that none of the three retired `β` links is an entry onto any block's codomain. Was: three
+//! exactly that entry, and that none of the three removed `β` links is an entry onto any block's codomain. Was: three
 //! `β` links and 7 swaps.
 //!
 //! - `qa_link_swap_t2_every_registry_link` (property, `validation::prop`, `CASES`): under each selection, at
@@ -19,7 +19,7 @@
 //!   `ε_phys`, while the swap of both holds T2.
 //!
 //! - `qa_link_swap_covers_the_registrys_swaps`: the swaps the two tests above exercise are every one the registry
-//!   offers, `β`'s one entry is `periodic_beta`, and no retired `β` link is an entry onto any block's codomain.
+//!   offers, `β`'s one entry is `periodic_beta`, and no other `β` link is an entry onto any block's codomain.
 //!
 //! It lives in `validation`'s tests, which may use `kernel` and `engine` both: `kernel` may not depend on `engine`,
 //! not even as a dev-dependency (systems_architecture §7, R-187; `cargo xtask deps`).
@@ -200,7 +200,7 @@ fn entries(slot: &str) -> Vec<&'static str> {
 }
 
 /// The swaps above are every one the registry offers: per block, `others` are its entries besides the default's, and
-/// `β`'s only entry is `beta`. No retired `β` link is an entry onto any block's codomain, so none can be swapped in.
+/// `β`'s only entry is `beta`. No other `β` link is an entry onto any block's codomain, so none can be swapped in.
 fn check_registry_swaps(beta: &str) {
     let others = |slot: &str, default: &str| -> Vec<&str> {
         entries(slot)
@@ -229,10 +229,10 @@ fn check_registry_swaps(beta: &str) {
         "the registry's β entries are not the one periodic link"
     );
     for slot in ["mass", "alpha", "beta", "q0", "q1", "q2", "q3"] {
-        for retired in ["sigmoid_beta", "tanh_beta", "softsign_beta"] {
+        for removed in ["sigmoid_beta", "tanh_beta", "softsign_beta"] {
             assert!(
-                !entries(slot).contains(&retired),
-                "the retired {retired} is an entry onto {slot}'s codomain"
+                !entries(slot).contains(&removed),
+                "the removed {removed} is an entry onto {slot}'s codomain"
             );
         }
     }
@@ -261,7 +261,7 @@ fn qa_link_swap_covers_the_registrys_swaps() {
 
 negative_control!(
     qa_link_swap_covers_the_registrys_swaps,
-    "the retired sigmoid_beta is not the registry's β entry",
+    "sigmoid_beta is not the registry's β entry",
     expected = "the registry's β entries are not the one periodic link",
     check_registry_swaps("sigmoid_beta")
 );

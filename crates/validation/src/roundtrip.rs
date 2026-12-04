@@ -40,10 +40,9 @@ use kernel::chart::{
     Latent, Mapped, Mapping, MassSimplex, Mixed, MixedEnergy, MixedMassRatio, ShapeMap,
     ShapeSphere, ThirdBody,
 };
-use kernel::decode::retired::convert;
 use kernel::decode::{self, Decoded, Ic};
 use kernel::encode::{encode, Encoded, SimplexClamp};
-use kernel::generated::links::{Defaults, LinkReal, Selection, SigmoidBeta};
+use kernel::generated::links::{Defaults, LinkReal, Selection};
 use kernel::payload::PayloadReal;
 use kernel::real::IeeeBits;
 use ledger::constants::{EPS_MU, EPS_PHYS, EPS_Q, EPS_Z, MU_MAX, Q_MAX};
@@ -410,28 +409,10 @@ pub mod charts {
         x.map(P::of)
     }
 
-    /// A representative's stored `z_β`, written for `sigmoid_beta`, converted once to `periodic_beta`'s,
-    /// `π·σ(z_β) − π/2` (R-898, R-1020; `kernel::decode::retired::convert`), so each representative decodes to the state it did.
-    fn beta(z_beta: f64) -> f64 {
-        convert::<SigmoidBeta, f64>(z_beta)
-    }
-
-    /// An oblique latent plane through every block, `|zₖ| ≤ 3.4` over `[0, 1]²`. Its `z_β`, `−0.4 + 0.4(2u − 1) +
-    /// 1.4(2v − 1)`, is shifted by the conversion at the pinned point `(0.3, 0.6)`, `z_β = −0.28`, so that point decodes
-    /// to the state it did (R-898). *Was:* `z0`'s `z_β` −0.4.
+    /// An oblique latent plane through every block, `|zₖ| ≤ 3.4` over `[0, 1]²`.
     pub fn latent<P: Precision>() -> Latent<P> {
-        let pinned = -0.4 + 0.4 * (2.0 * 0.3 - 1.0) + 1.4 * (2.0 * 0.6 - 1.0);
         Latent {
-            z0: of([
-                0.3,
-                -0.4 + beta(pinned) - pinned,
-                0.5,
-                -0.2,
-                0.1,
-                0.6,
-                0.2,
-                -0.3,
-            ]),
+            z0: of([0.3, -0.3384859062123924, 0.5, -0.2, 0.1, 0.6, 0.2, -0.3]),
             q1: of([1.2, 0.4, -0.9, 1.5, 0.3, -1.1, 0.8, 0.5]),
             q2: of([-0.6, 1.4, 0.7, -0.3, 1.6, 0.9, -0.5, 1.1]),
         }
@@ -519,7 +500,7 @@ pub mod charts {
 
     fn invariant<P: Precision>() -> Invariant<P> {
         Invariant {
-            z_cfg: of([0.3, beta(-0.5)]),
+            z_cfg: of([0.3, -0.3847173352672657]),
             z_mass: of([0.2, 0.1]),
             k_max: P::of(1.0),
             gamma_k: P::of(2.0),
@@ -544,11 +525,9 @@ pub mod charts {
         }
     }
 
-    /// The mixed charts' base `z`: the stored 0, its `z_β` converted, `π·σ(0) − π/2 = 0` (R-898, R-1020).
+    /// The mixed charts' base `z`: all zero.
     fn base() -> [f64; 8] {
-        let mut z = [0.0; 8];
-        z[1] = beta(0.0);
-        z
+        [0.0; 8]
     }
 
     /// A mixed chart of two derived quantities, `α` and `p_ρx`.

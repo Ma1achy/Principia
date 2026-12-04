@@ -592,7 +592,7 @@ impl<S: EngineSide> App<S> {
             self.read();
         }
         // At the end, so a compile this frame began asks for the next.
-        if self.side.compiling() {
+        if self.side.compiling() || self.side.computing() {
             ctx.request_repaint();
         }
         // The frame after an answer too, which draws it.
@@ -881,6 +881,13 @@ impl<S: EngineSide> App<S> {
         self.open_asked_console(&ctx, &mut actions);
         let (closed, held) =
             self.draw_windows(&ctx, &layout, focused, &mut window_edits, &mut acts);
+        // The engine side, not the window, computes: the window only says what was pressed, by a click or a key.
+        if std::mem::take(&mut self.windows.run.recompute) {
+            self.side.recompute();
+        }
+        if std::mem::take(&mut self.windows.run.cancel) {
+            self.side.cancel_compute();
+        }
         // A move or resize ended: the places are saved (R-461 I4).
         if !held && self.places.release() {
             self.save_settings();
@@ -1563,6 +1570,7 @@ impl<S: EngineSide> App<S> {
     fn activate_in_window(&mut self, id: &str, edits: &mut Vec<SetField>, acts: &mut Acts) {
         let w = &mut self.windows;
         w.run.mirror(&self.snapshot.sim.escape);
+        w.run.mirror_occupant(&self.snapshot.sim.integrator);
         windows::run::activate(id, &mut w.run, &self.snapshot.sim.horizon, edits);
         windows::profiler::activate(id, &mut w.profiler);
         windows::display::activate(id, &mut w.display);
@@ -1637,6 +1645,7 @@ impl<S: EngineSide> App<S> {
                 |ui, keys| match window {
                     Window::Run => {
                         w.run.mirror(&snapshot.sim.escape);
+                        w.run.mirror_occupant(&snapshot.sim.integrator);
                         windows::run::show(ui, keys, &mut w.run, &snapshot.sim.horizon, edits)
                     }
                     Window::Profiler => {
@@ -1792,6 +1801,19 @@ impl<S: EngineSide> App<S> {
         let view =
             crate::side::FigureView::of_drawn(layout, &drawn, ctx.pixels_per_point(), [r, g, b]);
         self.side.figure_view(view);
+        if let Some(why) = self.side.failure() {
+            // The message stands where the picture would, and the settings around it stay live: no canvas, and an area
+            // that takes no input.
+            egui::Area::new(Id::new("figure failure"))
+                .order(Order::Middle)
+                .interactable(false)
+                .pivot(egui::Align2::CENTER_CENTER)
+                .fixed_pos(drawn.clip.center())
+                .show(ctx, |ui| {
+                    ui.colored_label(ctx.global_style().visuals.error_fg_color, why);
+                });
+            return;
+        }
         let Some(canvas) = self.side.figure(drawn.placement) else {
             return;
         };

@@ -564,11 +564,17 @@ fn pair_table_complete() {
     check_pair_table(same_quantity);
 }
 
+/// The pair table without `(K, Q)`.
+#[cfg(feature = "controls")]
+fn without_k_q(a: &str, b: &str) -> bool {
+    same_quantity(a, b) && !matches!((a, b), ("K", "Q") | ("Q", "K"))
+}
+
 negative_control!(
     pair_table_complete,
     "a table row, (K, Q), removed",
     expected = "the pair table disagrees with the rank",
-    check_pair_table(engine::chart_authoring::validate::same_quantity_without_k_q)
+    check_pair_table(without_k_q)
 );
 
 /// The pair table with a rank-2 pair, `(E, L_z)`, added.

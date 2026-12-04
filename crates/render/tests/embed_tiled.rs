@@ -528,16 +528,14 @@ negative_control!(
     }
 );
 
-/// A 128² image whose every record is intact at version 4, another layout's; with `stale_crc`, its header CRC is
-/// left as the version-3 header's, so no record is intact.
-fn other_version_image(data: &[u8], stale_crc: bool) -> Image {
+/// A 128² image whose every record has version 4 and a header CRC that covers it, so each is intact but for its
+/// version.
+fn other_version_image(data: &[u8]) -> Image {
     let mut image = canvas(128, 128, true);
     let mut bytes = record_bytes(data, 9);
     bytes[4] = VERSION + 1;
-    if !stale_crc {
-        let crc = crc32(&bytes[..12]);
-        bytes[12..16].copy_from_slice(&crc.to_be_bytes());
-    }
+    let crc = crc32(&bytes[..12]);
+    bytes[12..16].copy_from_slice(&crc.to_be_bytes());
     for plane in [Plane::Rgb, Plane::Alpha] {
         for tile in tiles(&image, plane, data.len()) {
             overwrite(&mut image, plane, tile, side(plane, data.len()), &bytes);
@@ -546,30 +544,33 @@ fn other_version_image(data: &[u8], stale_crc: bool) -> Image {
     image
 }
 
-/// `outcome` recovered `data` and reports `version`, never corrupt (§2: "an intact record of another layout is
-/// reported as such").
-fn check_other_version(outcome: Outcome, data: &[u8], version: u8) {
-    let Outcome::Recovered(recovered) = outcome else {
-        panic!("an intact record of another layout was not recovered: {outcome:?}");
-    };
+/// `outcome` is no recovery: a record of another version is discarded whole, so the state present is corrupt with no
+/// intact record.
+fn check_other_version_refused(outcome: Outcome) {
     assert_eq!(
-        (recovered.version, recovered.record.payload.as_slice()),
-        (version, data)
+        outcome,
+        Outcome::Corrupt(Corrupt {
+            intact: 0,
+            reason: CorruptReason::NoIntactRecord
+        }),
+        "a record of another version was not refused"
     );
 }
 
 #[test]
-fn embed_outcomes_other_version_is_recovered_and_reported() {
+fn embed_outcomes_other_version_is_refused() {
     let data = payload(CONFIG_PAYLOAD, 11);
-    check_other_version(read(&other_version_image(&data, false)), &data, VERSION + 1);
+    check_other_version_refused(read(&other_version_image(&data)));
 }
 
 negative_control!(
-    embed_outcomes_other_version_is_recovered_and_reported,
-    "a version byte changed without its header CRC is corruption, not another layout",
-    expected = "an intact record of another layout was not recovered",
+    embed_outcomes_other_version_is_refused,
+    "the current version's record must fail the refusal check",
+    expected = "a record of another version was not refused",
     {
         let data = payload(CONFIG_PAYLOAD, 11);
-        check_other_version(read(&other_version_image(&data, true)), &data, VERSION + 1)
+        let mut image = canvas(128, 128, true);
+        embed(&mut image, &data, true).expect("the payload embeds");
+        check_other_version_refused(read(&image))
     }
 );

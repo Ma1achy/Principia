@@ -71,10 +71,6 @@ pub fn allow(text: &str) {
 
 /// `text` is turned off, whoever wrote it: a lost GPU came back with it running ([`crate::pipeline_cache::PipelineCache::recover`]).
 pub fn turn_off(text: &str) {
-    #[cfg(feature = "controls")]
-    if probe::keeps_on() {
-        return;
-    }
     state().off.insert(key_of(text));
 }
 
@@ -175,27 +171,5 @@ pub fn refuse_held(text: &str) -> Result<(), AssembleError> {
     match standing(text) {
         s @ (Standing::Waiting | Standing::Off) => Err(AssembleError::Occupant(note(s).to_owned())),
         _ => Ok(()),
-    }
-}
-
-/// A test's control's reach into [`turn_off`], on this thread only.
-#[cfg(feature = "controls")]
-pub mod probe {
-    use std::cell::Cell;
-
-    thread_local! {
-        static KEEPS_ON: Cell<bool> = const { Cell::new(false) };
-    }
-
-    /// `f` run with [`super::turn_off`] doing nothing, as a recovery that leaves the node running would.
-    pub fn keep_on_in<T>(f: impl FnOnce() -> T) -> T {
-        let before = KEEPS_ON.with(|l| l.replace(true));
-        let out = f();
-        KEEPS_ON.with(|l| l.set(before));
-        out
-    }
-
-    pub(super) fn keeps_on() -> bool {
-        KEEPS_ON.with(Cell::get)
     }
 }

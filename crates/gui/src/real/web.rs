@@ -12,19 +12,20 @@ use std::sync::Arc;
 use engine::contract::canvas::CanvasContext;
 use engine::contract::render_state::RenderState;
 use engine::contract::sim_config::SimConfig;
+use engine::field_service::Passes;
 
 use super::progress::Progress;
-use super::{capture_view, Payload, RealCanvas, FIELD_SIZE};
+use super::stepped::Stepped;
+use super::{capture_view, Payload, RealCanvas, COARSE, FIELD_SIZE};
 use crate::side::RealSide;
 
 /// The page's whole message where WebGPU is missing.
 pub const NEEDS_WEBGPU: &str = "WebGPU needed";
 
-/// What the page opens on, before a device: the view, and the field's march with its first picture computed.
+/// What the page opens on, before a device: the view and its first picture computed.
 pub struct Start {
     pub sim: SimConfig,
     pub render: RenderState,
-    progress: Progress,
     first: Payload,
 }
 
@@ -37,19 +38,16 @@ impl Start {
     /// [`Start::new`] at `size` samples.
     pub fn at(size: [usize; 2]) -> Result<Self, String> {
         let (sim, render) = capture_view();
-        let mut progress = Progress::new(&sim, size)?;
+        let mut progress = Progress::new(&sim, size).map_err(|e| e.to_string())?;
         let first = loop {
-            let step = progress.step(std::time::Duration::MAX)?;
+            let step = progress
+                .step(std::time::Duration::MAX)
+                .map_err(|e| e.to_string())?;
             if let Some(picture) = step {
                 break Payload::stored(picture.stored);
             }
         };
-        Ok(Self {
-            sim,
-            render,
-            progress,
-            first,
-        })
+        Ok(Self { sim, render, first })
     }
 
     /// The first picture's field: what the page draws until a later pass replaces it.
@@ -57,12 +55,13 @@ impl Start {
         &self.first
     }
 
-    /// The real side on the device `context`, its canvas showing the first picture and the rest of the field computed
-    /// by the frames that follow.
+    /// The real side on the device `context`, its canvas showing the first picture and the field service's browser
+    /// backend following the view: the passes (a coarse one, then the figure's size) are marched by the frames that
+    /// follow, behind the same trigger as the desktop's.
     pub fn open(self, context: CanvasContext) -> (RealSide, Arc<RealCanvas>) {
         let canvas = Arc::new(RealCanvas::on(context, self.first));
-        let side =
-            RealSide::with_canvas(self.sim, self.render, canvas.clone()).computing(self.progress);
+        let side = RealSide::with_canvas(self.sim, self.render, canvas.clone())
+            .following_stepped(Stepped::new(Passes { coarse: COARSE }));
         (side, canvas)
     }
 }

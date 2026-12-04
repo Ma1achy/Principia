@@ -104,10 +104,6 @@ pub fn build() -> Build {
 pub struct Settings<'a> {
     /// The wrapper's loop parameters.
     pub uniforms: &'a SimUniforms,
-    /// The stepper.
-    pub stepper: Selection,
-    /// The regularisation.
-    pub regularisation: Choice,
     /// The compute fast-math setting.
     pub fast_math: EngineFastMath,
     /// The ensemble's `E` and `N`.
@@ -165,8 +161,8 @@ pub fn payload_for(
             tau: u.tau,
             escape_window: u.escape_window,
             integrator: IntegratorOccupant {
-                stepper: stepper_id(settings.stepper).to_owned(),
-                regularisation: regularisation_id(settings.regularisation).to_owned(),
+                stepper: stepper_id(sim.integrator.pair().stepper).to_owned(),
+                regularisation: regularisation_id(sim.integrator.pair().regularisation).to_owned(),
             },
             fast_math: match settings.fast_math {
                 EngineFastMath::Off => FastMath::Off,

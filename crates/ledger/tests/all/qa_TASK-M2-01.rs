@@ -6,9 +6,7 @@
 //!   formulae §3.9 and dd_decoder §3 write; deleting any member, or any entry, fails generation, naming the entry.
 //! - REQ-GEN-013: a link is selectable for a block control only if its codomain is the control's; each default
 //!   (mass = softmax ∘ μ_max·tanh, `α` = sigmoid, `β` = the periodic offset, free momentum = sigmoid) resolves to the
-//!   named entry, which decodes as dd_decoder §3 writes it. The three bounded `β` links (`sigmoid_beta`, `tanh_beta`,
-//!   `softsign_beta`) are kept as conversion sources onto the retired `β` interval `(0, π)`, which no block control
-//!   takes, so no slot can select one.
+//!   named entry, which decodes as dd_decoder §3 writes it.
 //! - REQ-GEN-014 (its verify detail, cheap to test as well as review): each block's codomain holds at least two links
 //!   whose sampling notes differ, but `β`'s: the circle has one link, `periodic_beta`, so the property is knowingly not
 //!   met there, and the test pins that exception to `β` alone.
@@ -20,7 +18,7 @@
 //! Each test has a registered negative control (R-176).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::f64::consts::{FRAC_PI_2, PI};
+use std::f64::consts::FRAC_PI_2;
 
 use ledger::constants::REGISTER;
 use ledger::gen::links::{generate, CONSTANTS_PATH, LINKS_PATH};
@@ -216,12 +214,10 @@ fn stick_log_det(z: &[f64], k: &dyn Fn(&str) -> f64) -> f64 {
     log_area([[-ds, ds * not_u, ds * u], [0.0, -s * du, s * du]])
 }
 
-/// An interval's lower end and width at constants `k`: α's (α_min, π/2 − α_min), the retired β's (0, π), q's
-/// (−q_max, q_max).
+/// An interval's lower end and width at constants `k`: α's (α_min, π/2 − α_min), q's (−q_max, q_max).
 fn interval(c: Codomain, k: &dyn Fn(&str) -> f64) -> (f64, f64) {
     match c {
         Codomain::Alpha => (k("alpha_min"), FRAC_PI_2 - 2.0 * k("alpha_min")),
-        Codomain::RetiredBeta => (0.0, PI),
         Codomain::Momentum => (-k("q_max"), 2.0 * k("q_max")),
         _ => unreachable!("not an interval"),
     }
@@ -288,7 +284,7 @@ macro_rules! softsign_doc {
     };
 }
 
-/// §3.9's fifteen entries: its six rows, registered once per interval codomain (α, the retired β, the momenta), its
+/// §3.9's fifteen entries: its six rows, registered once per interval codomain (α, the momenta), its
 /// two R-72 definitions, and the periodic `β` link.
 fn docs() -> Vec<Doc> {
     vec![
@@ -309,13 +305,10 @@ fn docs() -> Vec<Doc> {
             log_det: stick_log_det,
         },
         sigmoid_doc!("sigmoid_alpha", Codomain::Alpha, "eps_z"),
-        sigmoid_doc!("sigmoid_beta", Codomain::RetiredBeta, "eps_z"),
         sigmoid_doc!("sigmoid_q", Codomain::Momentum, "eps_q"),
         tanh_doc!("tanh_alpha", Codomain::Alpha, "eps_z"),
-        tanh_doc!("tanh_beta", Codomain::RetiredBeta, "eps_z"),
         tanh_doc!("tanh_q", Codomain::Momentum, "eps_q"),
         softsign_doc!("softsign_alpha", Codomain::Alpha, "eps_z"),
-        softsign_doc!("softsign_beta", Codomain::RetiredBeta, "eps_z"),
         softsign_doc!("softsign_q", Codomain::Momentum, "eps_q"),
         Doc {
             name: "softplus",
@@ -612,29 +605,10 @@ const SLOTS: [(&str, Codomain, &str); 7] = [
     ("q3", Codomain::Momentum, "sigmoid_q"),
 ];
 
-/// The bounded `β` links kept as conversion sources: onto the retired `β` interval, which no slot takes.
-const RETIRED_BETA: [&str; 3] = ["sigmoid_beta", "tanh_beta", "softsign_beta"];
-
 /// Through `pick`, every docs entry is selectable for exactly the slots of its codomain, and is refused for the
-/// others; the retired `β` links, whose codomain is no slot's, are refused for every slot, `beta` included.
+/// others.
 fn check_compat(pick: &dyn Fn(&ledger::links::Slot, &str) -> Result<&'static Link, String>) {
     let docs = docs();
-    for name in RETIRED_BETA {
-        let d = docs.iter().find(|d| d.name == name).expect("a docs entry");
-        assert_eq!(
-            d.codomain,
-            Codomain::RetiredBeta,
-            "`{name}` is not onto the retired β (compat)"
-        );
-        for slot in slots() {
-            assert!(
-                pick(&slot, name).is_err(),
-                "slot `{}` ({:?}) accepted the retired `{name}` (compat)",
-                slot.name,
-                slot.codomain
-            );
-        }
-    }
     for slot in slots() {
         for d in &docs {
             let picked = pick(&slot, d.name);
@@ -942,7 +916,7 @@ fn check_named(links: &[Link]) {
         ("eps_mu", "softmax_tanh", vec![1e-9, 0.5, 0.5 - 1e-9]),
         ("eps_mu", "stick_breaking", vec![0.0, 0.0, 1.0]),
         ("eps_z", "sigmoid_alpha", vec![FRAC_PI_2]),
-        ("eps_z", "tanh_beta", vec![PI]),
+        ("eps_z", "tanh_alpha", vec![FRAC_PI_2]),
         ("eps_q", "sigmoid_q", vec![2.0]),
         ("eps_q", "softsign_q", vec![-2.0]),
     ] {

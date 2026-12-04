@@ -126,7 +126,8 @@ pub fn text_of(payload: &Payload) -> Result<String, PayloadError> {
     Ok(text)
 }
 
-/// The record version and JSON bytes a `tEXt` text holds, the escapes read back to the characters they stand for.
+/// The record version and JSON bytes a `tEXt` text holds, the escapes read back to the characters they stand for; an
+/// error where the version is not [`VERSION`].
 pub fn parse_text(text: &str) -> Result<(u8, Vec<u8>), PayloadError> {
     let (version, json) = text
         .split_once('\n')
@@ -134,6 +135,11 @@ pub fn parse_text(text: &str) -> Result<(u8, Vec<u8>), PayloadError> {
     let version = version
         .parse::<u8>()
         .map_err(|_| PayloadError(format!("{version:?} is not a record version")))?;
+    if version != VERSION {
+        return Err(PayloadError(format!(
+            "the chunk is record version {version}; only {VERSION} is read"
+        )));
+    }
     let value: serde_json::Value = serde_json::from_str(json)
         .map_err(|e| PayloadError(format!("the chunk's text is not JSON: {e}")))?;
     let bytes = serde_json::to_vec(&value).map_err(|e| PayloadError(e.to_string()))?;

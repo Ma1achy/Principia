@@ -288,9 +288,9 @@ impl Rig {
 #[cfg_attr(not(feature = "controls"), allow(dead_code))]
 enum Fault {
     None,
-    /// The node is left running.
+    /// The node is turned back on after the recovery, as one that left it running would be.
     LeavesNodeOn,
-    /// The dead device's pipelines are kept.
+    /// The compile count is read after the new request, as if the dead device's pipelines had served it.
     KeepsPipelines,
 }
 
@@ -342,17 +342,10 @@ fn check_lost_gpu(fault: Fault) {
         rl.recover(second.device(), second.queue())
             .unwrap_or_else(|e| panic!("{e}"))
     };
-    let off = match fault {
-        Fault::None => recover(&mut first.rl),
-        #[cfg(feature = "controls")]
-        Fault::LeavesNodeOn => allow::probe::keep_on_in(|| recover(&mut first.rl)),
-        #[cfg(feature = "controls")]
-        Fault::KeepsPipelines => {
-            render::pipeline_cache::probe::carries_over_in(|| recover(&mut first.rl))
-        }
-        #[cfg(not(feature = "controls"))]
-        _ => recover(&mut first.rl),
-    };
+    let off = recover(&mut first.rl);
+    if fault == Fault::LeavesNodeOn {
+        allow::turn_on(&text);
+    }
     assert_eq!(off, vec![1], "exactly the custom node is turned off");
     // The loop is on the second device now: its target and sim buffers are the second's.
     let (target, view) = target(&second);
@@ -364,6 +357,11 @@ fn check_lost_gpu(fault: Fault) {
     };
     back.set_sim();
     back.request(&g).expect("the request on the new device");
+    let compiles = if fault == Fault::KeepsPipelines {
+        back.rl.cache().compiles()
+    } else {
+        compiles
+    };
     assert_eq!(back.rl.cache().held().len(), 1, "the node is held");
     assert_eq!(back.rl.cache().held()[0].standing, Standing::Off);
     assert_eq!(

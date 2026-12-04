@@ -33,13 +33,33 @@ const VIEW: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5); }\
 
 // ── Every shipped source is named by its id ──────────────────────────────────────────────────────────────────────
 
-/// Each of `entries` is the shipped source its name resolves to, and the assembler places that file's text for it.
-fn check_named(entries: &[registry::Entry]) {
+/// The id of the file a lookup gives `name` in `slot`.
+type Lookup<'a> = &'a dyn Fn(Kind, &str) -> Result<String, RegistryError>;
+
+/// The shipped lookup.
+fn shipped(slot: Kind, name: &str) -> Result<String, RegistryError> {
+    registry::named(slot, name).map(|e| e.id.clone())
+}
+
+/// A lookup that ignored the name: the slot's first file.
+#[cfg(feature = "controls")]
+fn first_of_slot(slot: Kind, _: &str) -> Result<String, RegistryError> {
+    let entries = registry::registry().expect("the registry");
+    Ok(entries
+        .iter()
+        .find(|e| e.slot == slot)
+        .expect("a source")
+        .id
+        .clone())
+}
+
+/// Each of `entries` is the shipped source its name resolves to through `lookup`, and the assembler places that
+/// file's text for it.
+fn check_named(entries: &[registry::Entry], lookup: Lookup) {
     let mut count = 0;
     for e in entries {
-        let found =
-            registry::named(e.slot, e.name()).unwrap_or_else(|why| panic!("{}: {why}", e.id));
-        assert_eq!(found.id, e.id, "`{}` names another file", e.name());
+        let found = lookup(e.slot, e.name()).unwrap_or_else(|why| panic!("{}: {why}", e.id));
+        assert_eq!(found, e.id, "`{}` names another file", e.name());
         let text = assemble::occupant_source(e.slot, &Occupant::Named(e.name().to_owned()))
             .unwrap_or_else(|why| panic!("{}: {why}", e.id));
         assert_eq!(text.as_deref(), Some(e.source.as_str()), "{}", e.id);
@@ -51,7 +71,7 @@ fn check_named(entries: &[registry::Entry]) {
 
 #[test]
 fn every_shipped_source_is_named_by_its_id() {
-    check_named(&registry::registry().expect("the registry"));
+    check_named(&registry::registry().expect("the registry"), &shipped);
 }
 
 negative_control!(
@@ -65,7 +85,7 @@ negative_control!(
             .find(|e| e.id == "colour/margin")
             .expect("margin");
         e.id = "colour/margin_elsewhere".into();
-        check_named(&entries);
+        check_named(&entries, &shipped);
     }
 );
 
@@ -76,20 +96,20 @@ mod every_shipped_source_wrong_file {
         every_shipped_source_is_named_by_its_id,
         "a lookup that gives the slot's first file for every name, known names too",
         expected = "names another file",
-        registry::probe::any_file_in(|| check_named(&registry::registry().expect("the registry")))
+        check_named(&registry::registry().expect("the registry"), &first_of_slot)
     );
 }
 
 // ── An unknown id is refused, naming it ──────────────────────────────────────────────────────────────────────────
 
 /// Each name no file gives its slot is refused, the refusal naming it, both when looked up and when a stain holds it.
-fn check_unknown_refused() {
+fn check_unknown_refused(lookup: Lookup) {
     for (kind, name) in [
         (Kind::Colour, "no_such_source"),
         (Kind::Combiner, "debug/generated/no_such_field"),
         (Kind::Post, "multiply_"),
     ] {
-        match registry::named(kind, name) {
+        match lookup(kind, name) {
             Err(RegistryError::Unknown(k, n)) => assert_eq!((k, n.as_str()), (kind, name)),
             other => panic!("`{name}` was not refused: {other:?}"),
         }
@@ -130,26 +150,29 @@ fn check_unknown_refused() {
 
 #[test]
 fn an_unknown_id_is_refused_naming_it() {
-    check_unknown_refused();
+    check_unknown_refused(&shipped);
 }
 
 negative_control!(
     an_unknown_id_is_refused_naming_it,
     "a lookup that reads an unknown name as the slot's first source",
     expected = "was not refused",
-    registry::probe::unknown_allowed_in(check_unknown_refused)
+    check_unknown_refused(&first_of_slot)
 );
 
 // ── An id present twice is refused, naming both files ────────────────────────────────────────────────────────────
 
 /// A render crate with one generated view twice: hand-written under the occupant directory and generated, both
 /// `debug/generated/x`; scanned, it is refused naming both files. And an embedded table holding one name twice.
-fn check_twice_refused(case: &str) {
+fn check_twice_refused(
+    case: &str,
+    scan: &dyn Fn(&Path) -> Result<Vec<registry::Entry>, RegistryError>,
+) {
     let root = scratch(case);
     let hand = "shaders/wgsl/frag/debug/generated/x.wgsl";
     let generated = "frag/debug/generated/x.wgsl";
     write(&root, &[(hand, VIEW), (generated, VIEW)]);
-    let got = registry::scan(&root);
+    let got = scan(&root);
     let _ = std::fs::remove_dir_all(&root);
     match got {
         Err(e @ RegistryError::Twice(..)) => {
@@ -181,12 +204,16 @@ fn check_twice_refused(case: &str) {
 
 #[test]
 fn an_id_present_twice_is_refused_naming_both_files() {
-    check_twice_refused("twice");
+    check_twice_refused("twice", &registry::scan);
 }
 
 negative_control!(
     an_id_present_twice_is_refused_naming_both_files,
     "a scan that lets two files of one id through",
     expected = "an id given twice was not refused",
-    registry::probe::twice_allowed(|| check_twice_refused("twice_control"))
+    // A scan that let one of the two files through, as one that did not compare ids would.
+    check_twice_refused("twice_control", &|root| {
+        std::fs::remove_file(root.join("frag/debug/generated/x.wgsl")).expect("the copy");
+        registry::scan(root)
+    })
 );

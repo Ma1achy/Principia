@@ -9,7 +9,7 @@
 //!   be untagged or clamped. The framed chart shows clamps and the `(L_z, E)` chart feasibility tags. Control: a trip
 //!   whose free decode reads the encode's `z` with one momentum control moved by 0.05 is past `ε_phys`.
 //! - `roundtrip_preset_shape_sphere_both_hemispheres`: over the shape sphere chart's two hemispheres (R-544), each
-//!   sample's class is the CPU trip's, none is a mirror tie or sets the retired `lookup_mirrored`, and every unclamped
+//!   sample's class is the CPU trip's, and every unclamped
 //!   lower-hemisphere sample, kept below the axis by `C` (R-865), is untagged and within `ε_phys` against `C(D(z))`
 //!   (inverse-encode Part 4, Part 8's T2). Control: the encode's `z` folded onto `β ≤ π`, the retired mirror step; the
 //!   lower hemisphere's trips land on the mirror images.
@@ -18,10 +18,26 @@
 //!   words view's classes are the CPU trip's, sample for sample; and
 //!   each scene's name finds its chart and no other's. Control: one chart's render held to the other's CPU trip.
 //! - `roundtrip_preset_wgsl_is_the_twin`: the view's `roundtrip_class` on every case of the class table, its notices
-//!   read through `roundtrip_tie_notices` on a chart on `C`'s section and off it, and its `roundtrip_colour` at the
-//!   brightness's breakpoints, each class, are the CPU twins' (`Class::of`, `tie_notices`, `colour`).
+//!   and its `roundtrip_colour` at the brightness's breakpoints, each class, are the CPU twins' (`Class::of`,
+//!   `colour`).
 //!   Control: a class function with the clamp test cut.
+//! - `roundtrip_preset_tags_follow_what_the_trip_reports`: over foreign physical states (random scale, offset,
+//!   orientation and parity, extreme mass ratios, momenta past a clamp), each encoded by the one encode (f32, default
+//!   links), `Class::of` on the encode's notices is the clamp tag where the report says `lookup_clamped` and untagged
+//!   otherwise; either decode's tag word is the feasibility tag, a non-finite trip invalid. Clamped, plain and plain
+//!   lower-half cases are all reached. Control: a notices word with every clamp bit cleared.
+//! - `roundtrip_preset_shape_sphere_lower_hemisphere_untagged_cpu`: on a grid of the shape sphere's lower hemisphere
+//!   (CPU twin), every unclamped, non-`DEGENERATE` sample is kept below the axis, untagged and within `ε_phys` of
+//!   `D(z)` itself, not of its mirror image (from which it is told apart). Control: the encode's `z_β` folded onto the
+//!   upper half.
+//! - `roundtrip_preset_colour_is_log_scaled_and_red_only_untagged`: an untagged trip within `ε_phys` is black, past it
+//!   its red rises by one step per doubling up to full scale; only an untagged trip has red, each tag is visible even
+//!   within tolerance and the tags differ. Control: a linear ramp.
+//! - `roundtrip_preset_no_kernel_variant`: the kernel's baked variants are the bring-up mode alone and ROUNDTRIP is a
+//!   library colour view assembled for the latent and `(L_z, E)` charts. Control: a variant list with a ROUNDTRIP mode.
 
+use kernel::decode::Ic;
+use kernel::generated::links::Defaults;
 use render::bind::ViewOutput;
 use render::presets::roundtrip::{self, colour, Class};
 use render::presets::DecodeChart;
@@ -147,12 +163,11 @@ negative_control!(
 // ── The shape sphere's two hemispheres (R-544) ──────────────────────────────────────────────────────────────────────
 
 /// The shape sphere chart over both hemispheres, 64 × 64 samples of the spherical map, `v < ½` the lower: every trip is
-/// the CPU twin's, no sample is tagged mirror tie or sets the retired `lookup_mirrored` bit, every untagged residual is
+/// the CPU twin's, every untagged residual is
 /// within `ε_phys`, and every unclamped lower-hemisphere sample, which `C` keeps below the axis (no mirror step, R-865),
 /// is untagged and within `ε_phys`, measured against `C(D(z))`. *Was:* every lower-hemisphere sample the encode
 /// mirrored, its decode off `C`'s section.
 fn check_shape_sphere(view: &str) {
-    use roundtrip::MIRRORED;
     let gpu = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
     let s = scene(DecodeChart::ShapeSphere, None, 1.0);
     let gpu_trips = trips_view(&s, gpu.device(), gpu.queue(), view).unwrap();
@@ -167,11 +182,6 @@ fn check_shape_sphere(view: &str) {
     for (q, (g, c)) in gpu_trips.iter().zip(&cpu).enumerate() {
         let p = s.point(q as u32);
         counts[g.class as usize] += 1;
-        assert_eq!(
-            g.notices & MIRRORED,
-            0,
-            "sample {q} at {p:?}: the retired lookup_mirrored bit set (R-865)"
-        );
         if p[1] < 0.5 && g.class != Class::Clamp {
             lower += 1;
             assert_eq!(
@@ -188,11 +198,6 @@ fn check_shape_sphere(view: &str) {
         if p[1] > 0.5 {
             upper += 1;
         }
-        assert_ne!(
-            g.class,
-            Class::MirrorTie,
-            "sample {q} at {p:?}: a mirror tie on the shape sphere, off R-82's band"
-        );
         if g.class == Class::Untagged {
             worst = worst.max(g.ratio);
             assert!(
@@ -321,8 +326,8 @@ negative_control!(
 
 // ── The class and colour in WGSL ───────────────────────────────────────────────────────────────────────────────────
 
-/// `(invalid, tag, tag_free, notices)` the class table covers, each class's tests at their bits and neighbours; each
-/// read on a chart on `C`'s section (pixels 0 to 14) and off it (15 to 29), through `roundtrip_tie_notices`.
+/// `(invalid, tag, tag_free, notices)` the class table covers, each class's tests at their bits and neighbours; pixel
+/// `x` reads case `x % 15`.
 const CLASS_CASES: [(bool, u32, u32, u32); 15] = [
     (true, 4, 4, 0xffff),
     (true, 0, 0, 0),
@@ -355,13 +360,14 @@ fn class_view(snippet: &str) -> String {
         "{snippet}
 const CLASS_CASES = array<vec4<u32>, {n}>({cases});
 const RATIOS = array<f32, {m}>({ratios});
+const CLASS_CODES = array<u32, 4>(0u, 1u, 2u, 4u);
 fn view(rc: RenderContext, l: Lanes) -> vec4<u32> {{
     let x = u32(l.screen.pixel.x);
     let c = CLASS_CASES[x % {n}u];
-    let cls = roundtrip_class(c.x != 0u, c.y, c.z, roundtrip_tie_notices(c.w, x < {n}u));
+    let cls = roundtrip_class(c.x != 0u, c.y, c.z, c.w);
     var t: RoundTrip;
-    t.kind = x % 5u;
-    t.ratio = RATIOS[(x / 5u) % {m}u];
+    t.kind = CLASS_CODES[x % 4u];
+    t.ratio = RATIOS[(x / 4u) % {m}u];
     let frag_xy = vec2<f32>(l.screen.pixel) + vec2<f32>(0.5);
     let rgb = roundtrip_colour(t, frag_xy);
     return vec4<u32>(cls, bitcast<u32>(rgb.x), bitcast<u32>(rgb.y), bitcast<u32>(rgb.z));
@@ -389,21 +395,14 @@ fn check_wgsl(snippet: &str) {
     for x in 0..width {
         let w = image.words(x, 0);
         let (invalid, tag, tag_free, notices) = CLASS_CASES[x as usize % CLASS_CASES.len()];
-        let on_section = (x as usize) < CLASS_CASES.len();
-        let want = Class::of(
-            !invalid,
-            tag,
-            tag_free,
-            roundtrip::tie_notices(notices, on_section),
-        );
+        let want = Class::of(!invalid, tag, tag_free, notices);
         assert_eq!(
             Class::from_code(w[0]),
             Some(want),
-            "the WGSL class of (invalid {invalid}, tags {tag}, {tag_free}, notices {notices:#x}, on the section \
-             {on_section})"
+            "the WGSL class of (invalid {invalid}, tags {tag}, {tag_free}, notices {notices:#x})"
         );
-        let class = Class::from_code(x % 5).unwrap();
-        let ratio = f64::from(RATIOS[(x as usize / 5) % RATIOS.len()]);
+        let class = Class::from_code([0, 1, 2, 4][x as usize % 4]).unwrap();
+        let ratio = f64::from(RATIOS[(x as usize / 4) % RATIOS.len()]);
         let want = colour(class, ratio, [f64::from(x) + 0.5, 0.5]);
         let got = [w[1], w[2], w[3]].map(|b| f64::from(f32::from_bits(b)));
         assert!(
@@ -428,4 +427,381 @@ negative_control!(
         assert_ne!(cut, s, "the control's edit did not apply");
         cut
     })
+);
+
+// ── The CPU twin on foreign states (stateless encode/decode of single states; no trajectory) ──────────────────────
+
+/// A small deterministic generator (SplitMix64), so the states are the same on every run.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    /// Uniform in `[lo, hi)`.
+    fn in_range(&mut self, lo: f64, hi: f64) -> f64 {
+        lo + (hi - lo) * ((self.next() >> 11) as f64 / (1u64 << 53) as f64)
+    }
+}
+
+/// A foreign physical state of kind `kind`: 0 ordinary, 1 an extreme mass ratio, 2 huge momenta, 3 a near-coincident
+/// inner pair; random offset, orientation, scale and parity.
+fn foreign_state(rng: &mut Rng, kind: u32) -> Ic<f32> {
+    let mut w = [
+        rng.in_range(0.2, 1.0),
+        rng.in_range(0.2, 1.0),
+        rng.in_range(0.2, 1.0),
+    ];
+    if kind == 1 {
+        w[(rng.next() % 3) as usize] = 1e-9;
+    }
+    let total: f64 = w.iter().sum();
+    let m = w.map(|x| x / total);
+    let mut r = [[0.0f64; 2]; 3];
+    for ri in &mut r {
+        *ri = [rng.in_range(-2.0, 2.0), rng.in_range(-2.0, 2.0)];
+    }
+    if kind == 3 {
+        r[1] = [r[0][0] + 1e-9, r[0][1]];
+    }
+    let pscale = if kind == 2 { 1e6 } else { 1.0 };
+    let p0 = [
+        rng.in_range(-1.0, 1.0) * pscale,
+        rng.in_range(-1.0, 1.0) * pscale,
+    ];
+    let p1 = [
+        rng.in_range(-1.0, 1.0) * pscale,
+        rng.in_range(-1.0, 1.0) * pscale,
+    ];
+    let mut p = [p0, p1, [-(p0[0] + p1[0]), -(p0[1] + p1[1])]];
+    // Rigid motion, scale and parity: rotate, reflect, scale and offset positions; rotate and reflect momenta.
+    let th = rng.in_range(0.0, std::f64::consts::TAU);
+    let (c, s) = (th.cos(), th.sin());
+    let flip = if rng.next().is_multiple_of(2) {
+        1.0
+    } else {
+        -1.0
+    };
+    let scale = rng.in_range(0.1, 10.0);
+    let off = [rng.in_range(-5.0, 5.0), rng.in_range(-5.0, 5.0)];
+    let rot = |v: [f64; 2]| [c * v[0] - s * v[1] * flip, s * v[0] + c * v[1] * flip];
+    for ri in &mut r {
+        let v = rot(*ri);
+        *ri = [scale * v[0] + off[0], scale * v[1] + off[1]];
+    }
+    for pi in &mut p {
+        *pi = rot(*pi);
+    }
+    Ic {
+        m: m.map(|x| x as f32),
+        r: r.map(|v| v.map(|x| x as f32)),
+        p: p.map(|v| v.map(|x| x as f32)),
+    }
+}
+
+// ── The class follows what the trip reports ─────────────────────────────────────────────────────────────────────────
+
+/// `word` is the notices word the class reads, from the encode's own and whether the state is in the lower half
+/// (`λ̃_y < 0` after `C`): the encode's own word in the test.
+fn check_tags(word: fn(u32, bool) -> u32) {
+    let mut rng = Rng(0x2026_0226);
+    let (mut clamped, mut plain, mut plain_lower, mut lower) = (0, 0, 0, 0);
+    for i in 0..4000u32 {
+        let x = foreign_state(&mut rng, i % 4);
+        let e = kernel::encode::encode::<Defaults, f32>(&x);
+        let own = kernel::stage::encode::notices(&e.report);
+        let below = e.canonical.lambda_t_y < 0.0;
+        lower += usize::from(below);
+        let notices = word(own, below);
+        let cl = e.report.lookup_clamped();
+        let got = Class::of(true, 0, 0, notices);
+        if cl {
+            clamped += 1;
+            assert_eq!(got, Class::Clamp, "state {i}: clamped, not tagged clamp");
+        } else {
+            plain += 1;
+            plain_lower += usize::from(below);
+            assert_eq!(
+                got,
+                Class::Untagged,
+                "state {i}: nothing reported, tagged {got:?}"
+            );
+        }
+        // A DEGENERATE decode on either side is the feasibility tag, whatever the encode reported.
+        for reason in 1..=5u32 {
+            assert_eq!(
+                Class::of(true, reason, 0, notices),
+                Class::Feasibility,
+                "state {i}: first decode tag {reason}"
+            );
+            assert_eq!(
+                Class::of(true, 0, reason, notices),
+                Class::Feasibility,
+                "state {i}: free decode tag {reason}"
+            );
+        }
+        assert_eq!(
+            Class::of(false, 0, 0, notices),
+            Class::Invalid,
+            "state {i}: a non-finite trip"
+        );
+    }
+    println!(
+        "roundtrip_preset_cpu_tags: clamped {clamped}, plain {plain} ({plain_lower} in the lower half), lower half {lower}"
+    );
+    assert!(clamped > 0, "no state reached a clamp");
+    assert!(plain > 0, "no state was plain");
+    assert!(
+        plain_lower > 0 && plain_lower < plain,
+        "the plain states do not reach both halves: {plain_lower} of {plain} in the lower half"
+    );
+}
+
+#[test]
+fn roundtrip_preset_tags_follow_what_the_trip_reports() {
+    check_tags(|notices, _| notices);
+}
+
+negative_control!(
+    roundtrip_preset_tags_follow_what_the_trip_reports,
+    "a notices word with every clamp bit cleared, a class blind to clamps, tags no clamped state",
+    expected = "clamped, not tagged clamp",
+    check_tags(|notices, _| notices & !roundtrip::CLAMPED)
+);
+
+// ── The colour ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+fn check_colour(colour: fn(Class, f64, [f64; 2]) -> [f64; 3]) {
+    let xy = [3.5, 7.5];
+    // Within tolerance, untagged is black.
+    for r in [0.0, 1e-6, 0.25, 0.5, 0.999, 1.0] {
+        assert_eq!(
+            colour(Class::Untagged, r, xy),
+            [0.0; 3],
+            "untagged within ε_phys at ratio {r} is not black"
+        );
+    }
+    // Past it: only red, rising, by an equal step for every doubling (log-scaled), up to a full scale.
+    let red = |r: f64| {
+        let c = colour(Class::Untagged, r, xy);
+        assert_eq!(
+            (c[1], c[2]),
+            (0.0, 0.0),
+            "untagged at ratio {r} has a non-red channel: {c:?}"
+        );
+        c[0]
+    };
+    assert!(red(1.5) > 0.0, "a residual past ε_phys is not red");
+    let step = red(4.0) - red(2.0);
+    assert!(step > 0.0, "the red does not rise with the residual");
+    let mut r = 2.0;
+    let mut saturated = false;
+    while r < 1e30 {
+        let (a, b) = (red(r), red(2.0 * r));
+        assert!(b >= a, "the red falls from ratio {r} to {}", 2.0 * r);
+        if b < 1.0 && !saturated {
+            assert!(
+                ((b - a) - step).abs() <= 1e-9,
+                "not log-scaled: doubling from ratio {r} adds {} red, not {step}",
+                b - a
+            );
+        } else {
+            saturated = true;
+        }
+        r *= 2.0;
+    }
+    assert!(
+        saturated && red(1e30) <= 1.0,
+        "the red never reaches a full scale"
+    );
+    // Tags: no red at any residual, visible within tolerance, distinct from each other.
+    let tags = [Class::Feasibility, Class::Clamp];
+    for t in tags {
+        for r in [0.0, 0.5, 1.0, 2.0, 1e3, 1e9, 1e30] {
+            let c = colour(t, r, xy);
+            assert_eq!(c[0], 0.0, "{t:?} at ratio {r} has red: {c:?}");
+            assert!(
+                c.iter().any(|v| *v > 0.0),
+                "{t:?} at ratio {r} is black, its tag invisible"
+            );
+        }
+    }
+    for (i, a) in tags.iter().enumerate() {
+        for b in &tags[i + 1..] {
+            assert_ne!(
+                colour(*a, 0.5, xy),
+                colour(*b, 0.5, xy),
+                "{a:?} and {b:?} draw alike"
+            );
+        }
+    }
+}
+
+#[test]
+fn roundtrip_preset_colour_is_log_scaled_and_red_only_untagged() {
+    check_colour(roundtrip::colour);
+}
+
+negative_control!(
+    roundtrip_preset_colour_is_log_scaled_and_red_only_untagged,
+    "a linear ramp past ε_phys is not log-scaled",
+    expected = "not log-scaled",
+    check_colour(|c, r, xy| match c {
+        Class::Untagged => [((r - 1.0).max(0.0) / 1e6).min(1.0), 0.0, 0.0],
+        other => roundtrip::colour(other, r, xy),
+    })
+);
+
+// ── No kernel variant ────────────────────────────────────────────────────────────────────────────────────────────────
+
+fn check_variants(variants: &[(&str, bool)]) {
+    assert_eq!(
+        variants,
+        &[("bring_up", true)],
+        "the kernel's variants are not exactly the bring-up mode"
+    );
+    let p = render::presets::library()
+        .into_iter()
+        .find(|p| p.name() == "ROUNDTRIP")
+        .expect("ROUNDTRIP is in the preset library");
+    assert_eq!(
+        p.output(),
+        ViewOutput::Colour,
+        "ROUNDTRIP is not a colour view"
+    );
+    for chart in [DecodeChart::Latent, DecodeChart::InvariantLE] {
+        p.module(chart).unwrap_or_else(|e| {
+            panic!("ROUNDTRIP does not assemble as a fragment view on {chart:?}: {e}")
+        });
+    }
+}
+
+#[test]
+fn roundtrip_preset_no_kernel_variant() {
+    check_variants(kernel::bringup::VARIANTS);
+}
+
+negative_control!(
+    roundtrip_preset_no_kernel_variant,
+    "a ROUNDTRIP kernel mode beside the bring-up mode is refused",
+    expected = "not exactly the bring-up mode",
+    check_variants(&[("bring_up", true), ("roundtrip", true)])
+);
+
+// ── The shape sphere's lower hemisphere: the pixel's own system, not its mirror image ───────────────────────────────
+
+/// `‖x − D(z)‖_phys` over `ε_phys`, `z` the encode of `x` at f32, default links; with `fold`, `z_β` folded onto the
+/// upper half first where it lies in the lower (`z_β > π/2`, so `β = z_β + π/2 > π`): `z_β → π − z_β`, the mirror's
+/// map on `β`, the retired mirror step.
+fn fold_trip(x: &Ic<f32>, fold: bool) -> f64 {
+    let mut z = kernel::encode::encode::<Defaults, f32>(x).z;
+    if fold && z.z[1] > std::f32::consts::FRAC_PI_2 {
+        z.z[1] = std::f32::consts::PI - z.z[1];
+    }
+    let back = kernel::decode::decode::<Defaults, f32>(&z).ic;
+    roundtrip::ratio(validation::roundtrip::phys(
+        &validation::roundtrip::widen(x),
+        &validation::roundtrip::widen(&back),
+    ))
+}
+
+/// `x` reflected in the `x` axis, positions and momenta: its mirror image.
+fn mirror_image(x: &Ic<f32>) -> Ic<f32> {
+    Ic {
+        m: x.m,
+        r: x.r.map(|v| [v[0], -v[1]]),
+        p: x.p.map(|v| [v[0], -v[1]]),
+    }
+}
+
+fn check_shape_sphere_cpu(fold: bool) {
+    use kernel::chart::ShapeSphere;
+    use kernel::stage::decode::{sample_with, tag, UniformChart};
+    use kernel::stage::fragment::FragmentChart;
+    let side = 48u32;
+    let scene =
+        validation::decode_preset::Scene::new(DecodeChart::ShapeSphere, [1, 1], 1, 20, &[[0, 0]])
+            .unwrap();
+    let u = scene.uniforms;
+    let chart = ShapeSphere::<f32>::from_uniform(&u.chart);
+    let (mut lower, mut real_mirror) = (0usize, 0usize);
+    for j in 0..side {
+        for i in 0..side {
+            let uv = [
+                (i as f32 + 0.5) / side as f32,
+                (j as f32 + 0.5) / side as f32,
+            ];
+            let out = sample_with::<ShapeSphere<f32>, Defaults, f32>(&chart, uv[0], uv[1], None);
+            let first = tag(out.degenerate);
+            // The twin as the preset reads the shape sphere.
+            let t = validation::roundtrip_preset::twin_of(
+                &out.ic,
+                first,
+                <ShapeSphere<f32> as FragmentChart>::ON_SECTION,
+            );
+            let clamped = t.notices & roundtrip::CLAMPED != 0;
+            if uv[1] < 0.5 && !clamped && t.tags == 0 {
+                lower += 1;
+                let e = kernel::encode::encode::<Defaults, f32>(&out.ic);
+                assert!(
+                    e.canonical.lambda_t_y < 0.0,
+                    "lower hemisphere sample {uv:?}: λ̃_y = {:e}, not kept below the axis",
+                    e.canonical.lambda_t_y
+                );
+                assert_eq!(
+                    t.class,
+                    Class::Untagged,
+                    "lower hemisphere sample {uv:?}: tagged"
+                );
+                let own = fold_trip(&out.ic, fold);
+                if !fold {
+                    assert_eq!(
+                        own.to_bits(),
+                        t.ratio().to_bits(),
+                        "lower hemisphere sample {uv:?}: the twin's residual is not the trip's against D(z)"
+                    );
+                }
+                assert!(
+                    own <= 1.0,
+                    "lower hemisphere sample {uv:?}: {own} ε_phys against D(z), past ε_phys"
+                );
+                // The mirror image is another system: against it the trip is far off.
+                let back = kernel::decode::decode::<Defaults, f32>(&e.z).ic;
+                let against_image = roundtrip::ratio(validation::roundtrip::phys(
+                    &validation::roundtrip::widen(&mirror_image(&out.ic)),
+                    &validation::roundtrip::widen(&back),
+                ));
+                if against_image > 1.0 {
+                    real_mirror += 1;
+                }
+            }
+        }
+    }
+    println!(
+        "roundtrip_preset_cpu_shape_sphere: {lower} unclamped lower-hemisphere samples, {real_mirror} past ε_phys against the mirror image of D(z)"
+    );
+    assert!(
+        lower * 4 > (side * side) as usize,
+        "too few unclamped lower-hemisphere samples: {lower}"
+    );
+    assert!(
+        real_mirror * 2 > lower,
+        "the mirror image is not told from D(z): {real_mirror} of {lower}"
+    );
+}
+
+#[test]
+fn roundtrip_preset_shape_sphere_lower_hemisphere_untagged_cpu() {
+    check_shape_sphere_cpu(false);
+}
+
+negative_control!(
+    roundtrip_preset_shape_sphere_lower_hemisphere_untagged_cpu,
+    "the encode's z_β folded onto the upper half, the retired mirror step, sends the lower hemisphere off D(z)",
+    expected = "ε_phys against D(z), past ε_phys",
+    check_shape_sphere_cpu(true)
 );

@@ -9,7 +9,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    # A draft runs fmt, clippy, checks and the test build; marking it ready, or the `full-ci` label, runs the rest.
+    # A draft runs fmt, clippy, checks and the test build, and its `test` fails; marking it ready, or the `full-ci`
+    # label, runs the rest.
     types: [opened, synchronize, reopened, ready_for_review, labeled]
   schedule:
     - cron: "41 2 * * *"
@@ -123,6 +124,8 @@ jobs:
     if: (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # actions: read lets the fetch ask the API for the artifact's download URL.
+    permissions: { contents: read, actions: read }
     strategy:
       fail-fast: false
       matrix:
@@ -160,35 +163,15 @@ jobs:
       - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
         with:
           tool: cargo-nextest@0.9.146
-      # download-artifact can stall mid-stream and still end green over part of the file: each download has a timer, the
-      # file's hash is checked against the build job's, and a download that fails either is made once more.
-      - name: Download the archive
-        id: download
-        continue-on-error: true
+      # The shards pull the archive at once, and a download can stall for good rather than run slowly: the script resumes
+      # it after 30 s of stall and checks the hash against the build job's.
+      - name: Fetch the archive
         timeout-minutes: 10
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: tests-${{ github.run_id }}
-          path: ${{ runner.temp }}/archive
-      - name: Check the archive
-        id: check
-        continue-on-error: true
         env:
-          SHA256: ${{ needs.build-tests.outputs.sha256 }}
-        run: echo "$SHA256  $RUNNER_TEMP/archive/tests.tar.zst" | sha256sum -c -
-      - name: Download the archive again
-        id: again
-        if: steps.check.outcome != 'success'
-        timeout-minutes: 10
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: tests-${{ github.run_id }}
-          path: ${{ runner.temp }}/archive
-      - name: Check the archive again
-        if: steps.check.outcome != 'success'
-        env:
-          SHA256: ${{ needs.build-tests.outputs.sha256 }}
-        run: echo "$SHA256  $RUNNER_TEMP/archive/tests.tar.zst" | sha256sum -c -
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_NAME: tests-${{ github.run_id }}
+          ARCHIVE_SHA256: ${{ needs.build-tests.outputs.sha256 }}
+        run: .github/scripts/fetch_archive.sh
       # Extracted over the checkout's own `target/`: tests that run a binary of the workspace name it with
       # `env!("CARGO_BIN_EXE_...")`, which is `target/debug/<bin>` in the checkout, the path the build job had.
       - run: >-
@@ -196,10 +179,11 @@ jobs:
           --workspace-remap . --partition hash:${{ matrix.shard }}/6
 
   test:
-    # What branch protection requires: passes only when the build and every shard did. `always()`, as without it a
-    # failed shard would skip this job, and a skipped required check passes.
+    # What branch protection requires: passes only when the build and every shard did. Runs always, drafts included:
+    # skipped, it would pass as a required check, so a PR marked ready after a draft's run could merge with no shard
+    # run. On a draft the shards are skipped and this fails until the PR is marked ready.
     needs: [build-tests, test-shard]
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -17,8 +17,7 @@ use std::cmp::Ordering;
 #[cfg(feature = "controls")]
 use kernel::generated::links::LinkReal;
 use kernel::generated::links::{
-    Link, SigmoidAlpha, SigmoidBeta, SigmoidQ, SoftsignAlpha, SoftsignBeta, SoftsignQ, TanhAlpha,
-    TanhBeta, TanhQ,
+    Link, SigmoidAlpha, SigmoidQ, SoftsignAlpha, SoftsignQ, TanhAlpha, TanhQ,
 };
 use validation::negative_control;
 
@@ -100,13 +99,10 @@ fn check_nearest(v: f64, k: u128, what: &str) {
 
 // ── The f32 images are fl↓ and the f64 images the nearest ───────────────────────────────────────────────────────
 
-/// The width of `sigmoid_alpha` and `sigmoid_beta` at a saturated control: `a + (b − a)·σ(x)` with `a = 0`
-/// (α_min = 0) and `σ = 1`, so the image of π/2 and of π the link carries at `R`.
+/// The image of π/2 `sigmoid_alpha` carries at a saturated control, `a + (b − a)·σ(x)` with `a = 0` (α_min = 0) and
+/// `σ = 1`, and the generated image of π at `R`.
 fn images<R: kernel::generated::links::LinkReal>(big: R) -> (R, R) {
-    (
-        SigmoidAlpha::forward([big])[0],
-        SigmoidBeta::forward([big])[0],
-    )
+    (SigmoidAlpha::forward([big])[0], R::PI_IMAGE)
 }
 
 fn check_f32_images(half_pi: f32, pi: f32) {
@@ -189,18 +185,15 @@ fn bounded<L: Link<1, 1>>(range: Range) -> Bounded {
     }
 }
 
-/// The nine bounded entries of dd_generation_root §3.9: σ, tanh and softsign onto α, β and q.
+/// The six bounded entries of dd_generation_root §3.9: σ, tanh and softsign onto α and q.
 fn all_bounded() -> Vec<Bounded> {
     use Range::{ZeroToPiOver, Q};
     vec![
         bounded::<SigmoidAlpha>(ZeroToPiOver(2)),
-        bounded::<SigmoidBeta>(ZeroToPiOver(1)),
         bounded::<SigmoidQ>(Q),
         bounded::<TanhAlpha>(ZeroToPiOver(2)),
-        bounded::<TanhBeta>(ZeroToPiOver(1)),
         bounded::<TanhQ>(Q),
         bounded::<SoftsignAlpha>(ZeroToPiOver(2)),
-        bounded::<SoftsignBeta>(ZeroToPiOver(1)),
         bounded::<SoftsignQ>(Q),
     ]
 }
@@ -281,7 +274,7 @@ fn nearest_beta<R: LinkReal>(x: R) -> R {
 
 negative_control!(
     qa_bounded_links_closed_at_exact_bounds,
-    "sigmoid_beta with the round-to-nearest f32 image of π passes π at f32 saturation and must fail",
+    "a σ onto [0, π] with the round-to-nearest f32 image of π passes π at f32 saturation and must fail",
     expected = "passes π/1, the exact upper bound",
     check_closed(&Bounded {
         name: "nearest_beta",

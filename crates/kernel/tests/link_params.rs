@@ -128,11 +128,8 @@ fn check_all_default<R: Both>(p: &LinkParams<R>) {
     check_default::<2, 3, SoftmaxTanh, R>(p);
     check_default::<2, 3, StickBreaking, R>(p);
     check_default::<1, 1, SigmoidAlpha, R>(p);
-    check_default::<1, 1, SigmoidBeta, R>(p);
     check_default::<1, 1, TanhAlpha, R>(p);
-    check_default::<1, 1, TanhBeta, R>(p);
     check_default::<1, 1, SoftsignAlpha, R>(p);
-    check_default::<1, 1, SoftsignBeta, R>(p);
     check_default::<1, 1, SigmoidQ, R>(p);
     check_default::<1, 1, TanhQ, R>(p);
     check_default::<1, 1, SoftsignQ, R>(p);

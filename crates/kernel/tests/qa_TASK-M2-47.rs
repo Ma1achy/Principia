@@ -177,8 +177,8 @@ fn check_unchanged<R: P>(x: &Ic<R>, step: &Scaled<R>, at: &str) {
     }
 }
 
-/// Encode's two notices on `x`: `(lookup_clamped, lookup_rescaled)`. `lookup_mirrored` went with `C`'s mirror step:
-/// a decode in the lower half, as these are for half the `z_β` drawn, has nothing to report.
+/// Encode's two notices on `x`: `(lookup_clamped, lookup_rescaled)`. A decode in the lower half, as these are for half the
+/// `z_β` drawn, has nothing to report.
 fn notices<R: P>(x: &Ic<R>) -> (bool, bool) {
     let e = encode::<Defaults, R>(x);
     (e.report.lookup_clamped(), e.report.lookup_rescaled())

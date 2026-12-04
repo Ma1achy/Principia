@@ -10,6 +10,9 @@
 //! mock's window with the v1 web skeleton's measurement panel beside the figure (`crate::measure`), which reads the
 //! refresh rate of the monitor the window is on; its run's report is printed to stdout.
 
+use eframe::egui_wgpu::{WgpuSetup, WgpuSetupExisting};
+use engine::contract::canvas::Canvas;
+
 /// Runs the command `args` names, the window through `eframe::run_native`: on the mock with the `mock` feature, on the
 /// real engine without it.
 pub fn run(args: &[String]) -> Result<(), String> {
@@ -17,6 +20,35 @@ pub fn run(args: &[String]) -> Result<(), String> {
     return mock::dispatch(args, eframe::run_native);
     #[cfg(not(feature = "mock"))]
     real::dispatch(args, eframe::run_native)
+}
+
+/// The window's size when it opens, in points: 01_main.png's 2160 × 1350 pixels at the capture's 1.5 pixels per
+/// point.
+pub const WINDOW_SIZE: [f32; 2] = [1440.0, 900.0];
+
+/// The window's options: its title, its size, the least size it may be resized to, and egui-wgpu built from
+/// `canvas`'s device and queue.
+pub fn options(
+    canvas: &dyn Canvas,
+    title: &str,
+    size: [f32; 2],
+    least: [f32; 2],
+) -> eframe::NativeOptions {
+    let context = canvas.context().clone();
+    let mut options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title(title)
+            .with_inner_size(size)
+            .with_min_inner_size(least),
+        ..Default::default()
+    };
+    options.wgpu_options.wgpu_setup = WgpuSetup::Existing(WgpuSetupExisting {
+        instance: context.instance,
+        adapter: context.adapter,
+        device: context.device,
+        queue: context.queue,
+    });
+    options
 }
 
 /// The commands on the real engine, always compiled; without the `mock` feature `run` dispatches to them.
@@ -30,10 +62,11 @@ pub mod real {
     use crate::app::{window_title, App};
     use crate::capture;
     use crate::layout::LEAST_WINDOW;
-    use crate::real::{capture_view, payload, start, RealCanvas, FIELD_SIZE};
+    use crate::real::{capture_view, payload, start, RealCanvas, COARSE, FIELD_SIZE};
     use crate::settings::Store;
     use crate::shaders::Shaders;
     use crate::side::{EngineSide, RealSide};
+    use engine::field_service::{FieldService, Passes};
 
     /// What the binary says of a command the real engine does not run.
     pub fn unknown(command: &str) -> String {
@@ -66,10 +99,13 @@ pub mod real {
         }
     }
 
-    /// The real side at its start state ([`start`]), its [`FIELD_SIZE`] field computed on the CPU, blocking, and its
-    /// canvas open on its records: what the app's window opens on.
+    /// The real side at its start state ([`start`]), its [`COARSE`] field computed on the CPU, blocking, for the
+    /// canvas to open on, and following the sim key through the field service on the CPU backend: what the app's
+    /// window opens on. The service's coarse pass replaces the opening field as soon as the figure's size is known.
     pub fn open() -> Result<(RealSide, Arc<RealCanvas>), String> {
-        open_at(start(), &Cpu, FIELD_SIZE)
+        let (side, canvas) = open_at(start(), &Cpu, COARSE)?;
+        let service = FieldService::new(Arc::new(Cpu), Passes { coarse: COARSE });
+        Ok((side.following(service), canvas))
     }
 
     /// The real side the capture shoots: at the capture's view ([`capture_view`]), not the start state, its field of
@@ -109,12 +145,7 @@ pub mod real {
         let title = window_title(side.is_mock());
         runner(
             title,
-            super::mock::options(
-                canvas.as_ref(),
-                title,
-                super::mock::WINDOW_SIZE,
-                LEAST_WINDOW,
-            ),
+            super::options(canvas.as_ref(), title, super::WINDOW_SIZE, LEAST_WINDOW),
             Box::new(move |cc| {
                 crate::theme::install(&cc.egui_ctx);
                 let format = cc
@@ -137,9 +168,6 @@ pub mod real {
 pub mod mock {
     use std::sync::Arc;
 
-    use eframe::egui_wgpu::{WgpuSetup, WgpuSetupExisting};
-    use engine::contract::canvas::Canvas;
-
     use crate::app::{window_title, App};
     use crate::capture;
     use crate::layout::LEAST_WINDOW;
@@ -148,6 +176,8 @@ pub mod mock {
     use crate::settings::Store;
     use crate::shaders::Shaders;
     use crate::side::{EngineSide, MockSide};
+
+    pub use super::{options, WINDOW_SIZE};
 
     /// The environment variable that turns the mock's invalid-pixel test hook on at launch (R-467 D8; REQ-GUI-226):
     /// `s₀,t₀,s₁,t₁`, the region `[s₀, t₀, s₁, t₁)` of the field the hook flags ([`MockCanvas::flag_invalid`]).
@@ -198,10 +228,6 @@ pub mod mock {
         Ok(canvas)
     }
 
-    /// The window's size when it opens, in points: 01_main.png's 2160 × 1350 pixels at the capture's 1.5 pixels per
-    /// point.
-    pub const WINDOW_SIZE: [f32; 2] = [1440.0, 900.0];
-
     /// The measured window's size when it opens, its inner size: wider by the panel's strip, so the app keeps
     /// [`WINDOW_SIZE`] where the display has room. The browser runners (`web/skeleton/runner/chrome.mjs`, `safari.mjs`) ask
     /// for the same numbers, but those set the browser's outer window, so there the app's height is less by the toolbars.
@@ -241,31 +267,6 @@ pub mod mock {
                 crate::bench::NAME
             )),
         }
-    }
-
-    /// The window's options: its title, its size, the least size it may be resized to, and egui-wgpu built from
-    /// `canvas`'s device and queue.
-    pub fn options(
-        canvas: &dyn Canvas,
-        title: &str,
-        size: [f32; 2],
-        least: [f32; 2],
-    ) -> eframe::NativeOptions {
-        let context = canvas.context().clone();
-        let mut options = eframe::NativeOptions {
-            viewport: eframe::egui::ViewportBuilder::default()
-                .with_title(title)
-                .with_inner_size(size)
-                .with_min_inner_size(least),
-            ..Default::default()
-        };
-        options.wgpu_options.wgpu_setup = WgpuSetup::Existing(WgpuSetupExisting {
-            instance: context.instance,
-            adapter: context.adapter,
-            device: context.device,
-            queue: context.queue,
-        });
-        options
     }
 
     /// Opens the app's window on the mock through `runner`; with [`measure::MEASURE_VAR`] set, with the measurement

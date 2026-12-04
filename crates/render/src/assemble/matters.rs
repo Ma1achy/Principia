@@ -393,11 +393,8 @@ impl<'m> Proof<'m> {
 
     // ── Statements ──
 
-    /// Demands every enclosing condition, all of it, unless a control forgets branches.
+    /// Demands every enclosing condition, all of it.
     fn control(&mut self, f: Handle<Function>, ctrl: &[Handle<Expression>]) -> bool {
-        if forgets(Forget::Branches) {
-            return false;
-        }
         let mut changed = false;
         for &c in ctrl {
             changed |= self.funs[f.index()].exprs[c.index()].join(&Demand::Whole);
@@ -497,9 +494,7 @@ impl<'m> Proof<'m> {
                     // Whether a loop runs, and when it stops, can change the picture: one that never ends draws none.
                     changed |= self.control(h, ctrl);
                     if let Some(b) = break_if {
-                        if !forgets(Forget::Branches) {
-                            changed |= self.whole(h, *b);
-                        }
+                        changed |= self.whole(h, *b);
                     }
                     self.block(h, f, body, ctrl);
                     self.block(h, f, continuing, ctrl);
@@ -523,10 +518,7 @@ impl<'m> Proof<'m> {
                         self.sure = false;
                         return true;
                     };
-                    let forgotten =
-                        forgets(Forget::PointerWrites) && matches!(p.root, Root::Arg(_));
                     let d = match p.root {
-                        _ if forgotten => Demand::Nothing,
                         Root::Global(g) if writes_out(&module.global_variables[g]) => Demand::Whole,
                         r => restrict(&self.memory(h, r), &p.path),
                     };
@@ -617,14 +609,12 @@ impl<'m> Proof<'m> {
                 return changed;
             };
             // What the caller reads after the call is demanded of what the callee writes through the pointer...
-            if !forgets(Forget::PointerWrites) {
-                let after = restrict(&self.memory(h, p.root), &p.path);
-                changed |= self.funs[callee.index()]
-                    .memory
-                    .entry(Root::Arg(k as u32))
-                    .or_default()
-                    .join(&after);
-            }
+            let after = restrict(&self.memory(h, p.root), &p.path);
+            changed |= self.funs[callee.index()]
+                .memory
+                .entry(Root::Arg(k as u32))
+                .or_default()
+                .join(&after);
             // ...and what the callee reads through it is demanded of what the caller stored there before.
             let read = self.funs[callee.index()]
                 .memory
@@ -732,13 +722,8 @@ impl<'m> Proof<'m> {
                     }
                 }
                 Expression::Unary { expr, .. } => changed |= give(self, expr, &d),
-                Expression::Binary { op, left, right } => {
-                    let zero = |o: Handle<Expression>| matches!(f.expressions[o], Expression::Literal(l) if is_zero(l));
-                    let folds = op == BinaryOperator::Multiply && forgets(Forget::ZeroTimes);
-                    for (side, other) in [(left, right), (right, left)] {
-                        if folds && zero(other) {
-                            continue;
-                        }
+                Expression::Binary { left, right, .. } => {
+                    for side in [left, right] {
                         let lanes = same_shape(module, info, e, side);
                         changed |= give(self, side, if lanes { &d } else { &Demand::Whole });
                     }
@@ -907,17 +892,6 @@ fn binary(op: BinaryOperator, a: Lit, b: Lit) -> Option<Lit> {
     }
 }
 
-fn is_zero(l: Literal) -> bool {
-    match l {
-        Literal::F32(v) => v == 0.0,
-        Literal::F64(v) | Literal::AbstractFloat(v) => v == 0.0,
-        Literal::I32(v) => v == 0,
-        Literal::U32(v) => v == 0,
-        Literal::AbstractInt(v) => v == 0,
-        _ => false,
-    }
-}
-
 /// Whether a store to `g` leaves the shader: a buffer or a workgroup's memory, not a per-invocation global.
 fn writes_out(g: &GlobalVariable) -> bool {
     !matches!(g.space, AddressSpace::Private | AddressSpace::Function)
@@ -995,58 +969,6 @@ fn place(
             Some(p)
         }
         _ => None,
-    }
-}
-
-// ── Controls ──────────────────────────────────────────────────────────────────────────────────────────────────────
-
-/// A way a test's control breaks the proof.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Forget {
-    /// No condition is demanded: branches, switches and loop exits are forgotten.
-    Branches,
-    /// A write through a pointer argument is forgotten.
-    PointerWrites,
-    /// `0 * x` is folded to 0, so `x` is not demanded.
-    ZeroTimes,
-}
-
-#[cfg(not(feature = "controls"))]
-fn forgets(_: Forget) -> bool {
-    false
-}
-
-#[cfg(feature = "controls")]
-fn forgets(f: Forget) -> bool {
-    probe::FORGET.with(|c| c.get() == Some(f))
-}
-
-/// A test's control's reach into the proof, on this thread only.
-#[cfg(feature = "controls")]
-pub mod probe {
-    use std::cell::Cell;
-
-    use super::Forget;
-
-    thread_local! {
-        pub(super) static FORGET: Cell<Option<Forget>> = const { Cell::new(None) };
-        pub(super) static CONSTANT: Cell<bool> = const { Cell::new(false) };
-    }
-
-    /// `f` run with a dropped uniform's reads given its type's zero as a constant, which naga folds.
-    pub fn constant_stand_in<T>(f: impl FnOnce() -> T) -> T {
-        let before = CONSTANT.with(|c| c.replace(true));
-        let out = f();
-        CONSTANT.with(|c| c.set(before));
-        out
-    }
-
-    /// `f` run with the proof broken as `forget` says.
-    pub fn forgetting<T>(forget: Forget, f: impl FnOnce() -> T) -> T {
-        let before = FORGET.with(|c| c.replace(Some(forget)));
-        let out = f();
-        FORGET.with(|c| c.set(before));
-        out
     }
 }
 
@@ -1825,15 +1747,8 @@ pub(super) fn without_uniforms(text: &str, gone: &[&Uniform], to: &str) -> Optio
         if !plain {
             return None;
         }
-        if let Some(u) = gone.iter().find(|u| u.name == name) {
+        if gone.iter().any(|u| u.name == name) {
             out.push_str(&text[from..toks[sig[k]].1]);
-            #[cfg(feature = "controls")]
-            if probe::CONSTANT.with(std::cell::Cell::get) {
-                out.push_str(&format!("({}())", u.ty.wgsl()));
-                from = toks[sig[k + 2]].2;
-                continue;
-            }
-            let _ = u;
             out.push_str(to);
             from = toks[sig[k]].2;
         }

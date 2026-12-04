@@ -893,20 +893,25 @@ fn run_all(taint: Taint, energy: bool) -> Report {
     {
         use engine::chart_authoring::region_d::Velocities;
         let third = 1.0 / 3.0;
-        let planes: Vec<_> = [
+        let specs = [
             ([third; 3], Velocities::Rest),
             ([third; 3], Velocities::Eq3),
             ([0.2, 0.3, 0.5], Velocities::Rest),
-        ]
-        .into_iter()
-        .map(|(m, v)| {
-            let uv = points(&mut rng, 128)
+        ];
+        let mut planes = Vec::new();
+        let mut lambda_poles = Vec::new();
+        for (m, v) in specs {
+            let chart = region_d(m, v);
+            let (at_pole, uv): (Vec<_>, Vec<_>) = points(&mut rng, 128)
                 .into_iter()
-                .filter(|p| !COLLISIONS.contains(p));
-            (region_d(m, v), uv.collect())
-        })
-        .collect();
+                .filter(|p| !COLLISIONS.contains(p))
+                .partition(|&p| lambda_pole(&chart, p));
+            planes.push((chart, uv));
+            lambda_poles.push((chart, at_pole));
+        }
         run::<ThirdBodyDefaults>(&h, &wgsl, &mut r, ("fuzz", &planes), t, energy);
+        lambda_poles.retain(|(_, uv)| !uv.is_empty());
+        run::<ThirdBodyDefaults>(&h, &wgsl, &mut r, (LAMBDA_POLE, &lambda_poles), t, energy);
     }
     run::<ShapeSphereDefaults>(&h, &wgsl, &mut r, (POLE, &pole), t, energy);
     for (domain, (e, k, at)) in &r.worst {
@@ -1015,12 +1020,33 @@ const PAST: &str = "past the square";
 /// f32's or f64's, and `1/ρ` or the angle of a rounding-sized `λ̃` amplifies it.
 const POLES: [[f32; 2]; 3] = [[0.5, 0.5], [0.0, 0.5], [1.0, 0.5]];
 
+/// The third-body plane's points where body 2 sits on the inner pair's centre of mass, `λ = 0`: `(ξ, η) = (d, 0)` with
+/// `d = (m₁ − m₀)/(2M₀₁)`. `λ̃` is 0 there at f64 and the rounding of `r₂ − r₀₁` at f32, so `rho_ratio = ‖ρ̃‖/‖λ̃‖` is
+/// `+∞` or a quotient by that rounding, and the two backends need not agree on which. The point is classified by where
+/// it is, not by the plane it is sampled on.
+const LAMBDA_POLE: &str = "λ̃ = 0 pole";
+
+/// Whether `p` of the third-body plane `chart` is within f32's rounding of [`LAMBDA_POLE`]'s point: `‖λ‖ ≤ 4·2⁻²³·|d|`,
+/// evaluated at f64 on the chart's own f32 values. The GPU's `r₂ − r₀₁` carries the centre of mass's division and its
+/// fused or unfused numerator, `3.5·2⁻²³·‖r₀₁‖` (`flat_grid_gpu`'s `n0_bound` derives it), and `r₀₁ = (d, 0)` at the pole;
+/// at equal masses `d = 0` and the bound is the point itself. The window's f32 centre sits a rounding off `d` for the
+/// other masses (about 5·10⁻⁹ at `(½, ½)`), inside that bound.
+fn lambda_pole(chart: &ThirdBody<f32>, p: [f32; 2]) -> bool {
+    let m = chart.m.map(f64::from);
+    let d = (m[1] - m[0]) / (2.0 * (m[0] + m[1]));
+    let at = |k: usize| {
+        f64::from(chart.centre[k]) + f64::from(chart.half[k]) * (2.0 * f64::from(p[k]) - 1.0)
+    };
+    let lambda = (at(0) - d).hypot(at(1));
+    lambda <= 4.0 / 8_388_608.0 * d.abs()
+}
+
 /// The shape sphere at [`POLES`], outside REQ-DEC-043's domain: its continuous values are measured and reported.
 const POLE: &str = "n₀ = ±1 poles";
 
-/// Whether `domain` lies outside REQ-DEC-043's: [`SATURATED`], [`EDGES`], [`PAST`] or [`POLE`].
+/// Whether `domain` lies outside the factor's domain: [`SATURATED`], [`EDGES`], [`PAST`], [`POLE`] or [`LAMBDA_POLE`].
 fn outside(domain: &str) -> bool {
-    [SATURATED, EDGES, PAST, POLE]
+    [SATURATED, EDGES, PAST, POLE, LAMBDA_POLE]
         .iter()
         .any(|d| domain.contains(d))
 }
@@ -1055,6 +1081,57 @@ negative_control!(
         reference: true,
         ..CLEAN
     })
+);
+
+/// Criterion, fixed before any run: for a third-body plane of masses `m`, `classify` holds at `(½, ½)` exactly when
+/// `m₀ = m₁` (region D's window is centred on `(0, 0)`, which is `(d, 0)` only at `d = 0`) and never at `(¾, ½)`, and
+/// where it holds the f64 decode's `‖λ̃‖` is within the classifier's bound `4·2⁻²³·|d|`, where it does not it is above
+/// it. The batch's domain is outside the factor's.
+fn check_lambda_pole(m: [f64; 3], classify: fn(&ThirdBody<f32>, [f32; 2]) -> bool) {
+    use engine::chart_authoring::region_d::Velocities;
+    let chart = region_d(m, Velocities::Rest);
+    let d = (m[1] - m[0]) / (2.0 * (m[0] + m[1]));
+    let bound = 4.0 / 8_388_608.0 * d.abs();
+    for (p, pole) in [([0.5, 0.5], m[0] == m[1]), ([0.75, 0.5], false)] {
+        let out = decode_only_with::<_, <ThirdBodyDefaults as DecodeVariant>::Links>(
+            &chart,
+            p.map(f64::from),
+            &physics_key(),
+            None,
+        )
+        .expect("decode_only");
+        let norm = out.descriptor.lambda_mag;
+        assert_eq!(
+            classify(&chart, p),
+            pole,
+            "the λ̃ = 0 classification of masses {m:?} at {p:?} differs from the expected {pole}; the f64 decode's \
+             ‖λ̃‖ = {norm:e}, bound {bound:e}"
+        );
+        assert_eq!(
+            norm <= bound,
+            pole,
+            "the f64 decode's ‖λ̃‖ = {norm:e} of masses {m:?} at {p:?} is on the wrong side of {bound:e}"
+        );
+    }
+    assert!(
+        outside(&format!("{} fuzz, {LAMBDA_POLE}", ThirdBodyDefaults::ENTRY)),
+        "the λ̃ = 0 batch is held to the factor"
+    );
+}
+
+#[test]
+fn decode_cross_backend_lambda_pole() {
+    for m in [[1.0 / 3.0; 3], [0.2, 0.3, 0.5], [0.5, 0.25, 0.25]] {
+        check_lambda_pole(m, lambda_pole);
+    }
+}
+
+// A classifier that flags every plane's centre point flags one whose `λ̃` is 0.14.
+negative_control!(
+    decode_cross_backend_lambda_pole,
+    "a classifier that flags (½, ½) of an unequal-mass plane must fail",
+    expected = "differs from the expected",
+    check_lambda_pole([0.2, 0.3, 0.5], |_, p| p == [0.5, 0.5])
 );
 
 // ── decode_cross_backend_tags ───────────────────────────────────────────────────────────────────────────────────

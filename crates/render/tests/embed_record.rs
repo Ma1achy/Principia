@@ -4,9 +4,9 @@
 
 use render::embed::record::{
     bit_slot, crc32, decode, encode, placed_records, read_tile, record_bit, record_bits,
-    record_len, tile_grid, tile_origin, tile_side, write_tile, Decoded, Discard, Flags, Record,
-    Slot, Variant, ALPHA_BITS_PER_PIXEL, CRC_LEN, HEADER_FIELDS, HEADER_LEN, MAGIC,
-    PROTOTYPE_MAGIC, PROTOTYPE_VERSION, RGB_BITS_PER_PIXEL, VERSION,
+    record_len, tile_grid, tile_origin, tile_side, write_tile, Discard, Flags, Record, Slot,
+    Variant, ALPHA_BITS_PER_PIXEL, CRC_LEN, HEADER_FIELDS, HEADER_LEN, MAGIC, RGB_BITS_PER_PIXEL,
+    VERSION,
 };
 use validation::negative_control;
 
@@ -319,7 +319,7 @@ negative_control!(
     check_decodes_to(&encoded(&record_with(5)), &record_with(6))
 );
 
-// --- The magic and the version, against the PNG signature and the prototype's (REQ-TOOL-109, REQ-TOOL-118, R-380) ----
+// --- The magic and the version, against the PNG signature ----
 
 /// `magic` meets §2's proposal checks: none of the PNG signature's 4-byte windows, not a chunk type or ASCII (first
 /// byte above 0x7F), 16 of 32 bits set, and different from its own bit reversal.
@@ -356,120 +356,57 @@ negative_control!(
     check_magic([0x89, 0x50, 0x4E, 0x47])
 );
 
-/// `magic` and `version` are the prototype's values as §2 transcribes them (R-380): `PRPX`, `50 52 50 58`, and 2.
-fn check_prototype_values(magic: [u8; 4], version: u8) {
+/// A newly embedded record's header carries [`VERSION`] in byte 4, and the reader reports it.
+fn check_new_version(bytes: &[u8]) {
     assert_eq!(
-        magic,
-        [0x50, 0x52, 0x50, 0x58],
-        "the prototype's magic is not §2's PRPX"
-    );
-    assert_eq!(&magic, b"PRPX", "the prototype's magic is not §2's PRPX");
-    assert_eq!(version, 2, "the prototype's version is not §2's 2");
-}
-
-#[test]
-fn embed_record_prototype_values_are_section_2() {
-    check_prototype_values(PROTOTYPE_MAGIC, PROTOTYPE_VERSION);
-}
-
-negative_control!(
-    embed_record_prototype_values_are_section_2,
-    "a prototype version of 1, not the transcribed 2, must fail the transcription check",
-    expected = "the prototype's version is not §2's 2",
-    check_prototype_values(PROTOTYPE_MAGIC, 1)
-);
-
-/// `magic` differs from the prototype's `prototype` in every byte (§2, "Magic and version").
-fn check_magic_not_prototype(magic: [u8; 4], prototype: [u8; 4]) {
-    for (k, (m, p)) in magic.iter().zip(prototype).enumerate() {
-        assert_ne!(*m, p, "the magic's byte {k} is the prototype's");
-    }
-}
-
-#[test]
-fn embed_record_magic_is_not_prototype() {
-    check_magic_not_prototype(MAGIC, PROTOTYPE_MAGIC);
-    let bytes = encoded(&record_with(CONFIG_PAYLOAD));
-    check_magic_not_prototype(bytes[..4].try_into().expect("four bytes"), PROTOTYPE_MAGIC);
-}
-
-negative_control!(
-    embed_record_magic_is_not_prototype,
-    "a magic sharing a byte with `PRPX` must fail the prototype check",
-    expected = "the magic's byte 1 is the prototype's",
-    check_magic_not_prototype([0x8F, 0x52, 0x72, 0x6E], PROTOTYPE_MAGIC)
-);
-
-/// A newly embedded record's header carries `version` in byte 4, the reader reports it, and it differs from the
-/// prototype layout's `prototype` (REQ-TOOL-118) and is above it (REQ-TOOL-109).
-fn check_new_version(bytes: &[u8], prototype: u8) {
-    let version = bytes[4];
-    assert_ne!(
-        version, prototype,
-        "a new record's version is the prototype layout's"
-    );
-    assert!(
-        version > prototype,
-        "a new record's version is not above the prototype's"
+        bytes[4], VERSION,
+        "a new record's version is not the current"
     );
     let decoded = decode(bytes).expect("a new record decodes");
     assert_eq!(
-        decoded.version, version,
+        decoded.version, VERSION,
         "the reader reports another version"
     );
 }
 
 #[test]
-fn embed_record_version_differs_from_prototype() {
+fn embed_record_version_is_current() {
     let bytes = encoded(&record_with(CONFIG_PAYLOAD));
-    assert_eq!(bytes[4], VERSION);
-    assert_eq!(VERSION, 3, "§2 proposes version 3 (R-380)");
-    check_new_version(&bytes, PROTOTYPE_VERSION);
+    check_new_version(&bytes);
 }
 
 negative_control!(
-    embed_record_version_differs_from_prototype,
-    "a record written at the prototype's version must fail the version check",
-    expected = "a new record's version is the prototype layout's",
+    embed_record_version_is_current,
+    "a record written at another version must fail the version check",
+    expected = "a new record's version is not the current",
     {
         let mut bytes = encoded(&record_with(CONFIG_PAYLOAD));
-        bytes[4] = PROTOTYPE_VERSION;
-        check_new_version(&bytes, PROTOTYPE_VERSION)
+        bytes[4] = VERSION - 1;
+        check_new_version(&bytes)
     }
 );
 
-/// An intact record of `version`, its header CRC recomputed, decodes and reports `version` as read (§2: "A record's
-/// `version` is read, not checked").
-fn check_other_layout_read(version: u8, reported: fn(&[u8]) -> Option<u8>) {
-    let record = record_with(CONFIG_PAYLOAD);
-    let mut bytes = encoded(&record);
+/// An intact record of `version`, its header CRC recomputed, is discarded for its version unless it is [`VERSION`].
+fn check_version_discard(version: u8) {
+    let mut bytes = encoded(&record_with(CONFIG_PAYLOAD));
     bytes[4] = version;
     let crc = crc32(&bytes[..HEADER_LEN - CRC_LEN]);
     bytes[HEADER_LEN - CRC_LEN..HEADER_LEN].copy_from_slice(&crc.to_be_bytes());
-    assert_eq!(
-        reported(&bytes),
-        Some(version),
-        "a record of version {version} is not reported as such"
-    );
-    assert_eq!(decoded_record(&bytes), Ok(record));
+    check_discarded_for(&bytes, Discard::Version);
 }
 
 #[test]
-fn embed_record_version_of_another_layout_is_read() {
-    for version in [0, 1, PROTOTYPE_VERSION, VERSION + 1, 255] {
-        check_other_layout_read(version, |bytes| {
-            decode(bytes).ok().map(|d: Decoded| d.version)
-        });
+fn embed_record_other_version_is_discarded() {
+    for version in [0, 1, 2, VERSION + 1, 255] {
+        check_version_discard(version);
     }
 }
 
 negative_control!(
-    embed_record_version_of_another_layout_is_read,
-    "a reader that reports its own version must fail the read check",
-    expected = "a record of version 2 is not reported as such",
-    check_other_layout_read(PROTOTYPE_VERSION, |bytes| decode(bytes)
-        .ok()
-        .map(|_| VERSION))
+    embed_record_other_version_is_discarded,
+    "the current version must fail the version discard check",
+    expected = "the record was not discarded for Version",
+    check_version_discard(VERSION)
 );
 
 // --- Tile side and grid (REQ-TOOL-062, §3, §7) ---------------------------------------------------------------------

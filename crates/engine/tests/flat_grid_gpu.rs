@@ -17,7 +17,9 @@
 //!   measured on lavapipe;
 //! - the gate: a second dispatch leaves every finished slot's words as the first left them;
 //! - the slot's words at `k_stop = 0`, no step taken so nothing amplifies: every word exactly the CPU's (the shared
-//!   `closure_step`/`_reserved` word among them, packed differently on the GPU) but `E_0`, held to Tier N.
+//!   `closure_step`/`_reserved` word among them, packed differently on the GPU) but `E_0`, held to Tier N, and
+//!   `_nhat_lag_0`, held to [`n0_bound`]: the shape point's first component is a chain of four divisions and sums of
+//!   products, which WGSL bounds at 2.5 ulp where the CPU's are correctly rounded and which a backend may fuse.
 //!
 //! **Domain** (pitfalls §10): one frame of one plane at `T = 1`, on this machine's GPU backend.
 
@@ -152,7 +154,7 @@ fn close(a: f32, b: f32, rel: f32) -> bool {
 /// with CPU sample `i + shift`, 0 for the check itself.
 fn check_grid(h: &GpuHarness, shift: usize) -> String {
     let (g, slots) = grid();
-    let u = survey_uniforms(&key(), g.samples() as u32, 0);
+    let u = survey_uniforms(&key(), g.samples() as u32, 0).expect("the survey uniform");
     let (_, gpu, dt) = gpu_frame(h, &g, &slots, 0, false);
     let t = Instant::now();
     let cpu = cpu_frame(&slots, &u);
@@ -243,12 +245,87 @@ fn grid_at_t0() -> (FlatGrid, Slots) {
 /// lavapipe).
 const E_0_WORD: usize = std::mem::offset_of!(SimStateBase, E_0) / 4;
 
+/// The slot word that holds `_nhat_lag_0`, `n̂₀(0) = (a − b)/(a + b)` of `kernel::shape::shape` at the IC.
+const N0_WORD: usize = std::mem::offset_of!(SimStateBase, _nhat_lag_0) / 4;
+
+/// One ulp's relative size ceiling, `2⁻²³`: `ulp(x) ≤ 2⁻²³·|x|` for a normal f32.
+const ULP: f64 = 1.0 / 8_388_608.0;
+
+/// `x·y + z·w` as a backend may evaluate it: `fused` 0 rounds both products, 1 fuses the first (`fma(x, y, z·w)`), 2
+/// the second (`fma(z, w, x·y)`).
+fn sum2(fused: u32, x: f32, y: f32, z: f32, w: f32) -> f32 {
+    match fused {
+        0 => x * y + z * w,
+        1 => x.mul_add(y, z * w),
+        _ => z.mul_add(w, x * y),
+    }
+}
+
+/// `n̂₀` of `kernel::shape::shape` in its operation order, with `div` for each of its four divisions: `μ_ρ = m₀m₁/M₀₁`,
+/// the pair's centre of mass `(m₀r₀ + m₁r₁)/M₀₁` in `x` and `y`, and `(a − b)/(a + b)`; and with `fused` for every sum of
+/// two products ([`sum2`]).
+fn n0_with(ic: &Ic<f32>, fused: u32, div: &mut dyn FnMut(f32, f32) -> f32) -> f32 {
+    let (m, r) = (ic.m, ic.r);
+    let m01 = m[0] + m[1];
+    let mu_rho = div(m[0] * m[1], m01);
+    let mu_lambda = m[2] * m01;
+    let rho = [r[1][0] - r[0][0], r[1][1] - r[0][1]];
+    let r01 = [
+        div(sum2(fused, m[0], r[0][0], m[1], r[1][0]), m01),
+        div(sum2(fused, m[0], r[0][1], m[1], r[1][1]), m01),
+    ];
+    let lambda = [r[2][0] - r01[0], r[2][1] - r01[1]];
+    let a = mu_rho * sum2(fused, rho[0], rho[0], rho[1], rho[1]);
+    let b = mu_lambda * sum2(fused, lambda[0], lambda[0], lambda[1], lambda[1]);
+    div(a - b, a + b)
+}
+
+/// The most `_nhat_lag_0` can differ between the GPU and the CPU at the IC `ic`, first order in the arithmetic's
+/// relative errors, in units of the value. `n₀ = (a − b)/(a + b)`, `a = μ_ρ‖ρ‖²`, `b = μ_λ‖λ‖²`, so `n₀` moves by
+/// `c·δa/a` and `c·δb/b`, with `c = 2ab/(a + b)² ≤ ½`, and by its own division's error.
+/// - Each division is within 2.5 ulp on the GPU (WGSL, "Floating Point Accuracy": `x/y` for `|y|` in `[2⁻¹²⁶, 2¹²⁶]`)
+///   and 0.5 ulp on the CPU: its two results differ by at most `3·ULP` relative.
+/// - A sum of two products, fused or not, differs by one rounding of its terms, `0.5·ULP` of the larger partial result:
+///   relative to the sum for the non-negative `ρₓ² + ρ_y²` and `λₓ² + λ_y²`, but absolute, in the terms, for the centre
+///   of mass's numerator `m₀r₀ₖ + m₁r₁ₖ`, which cancels when the bodies are on opposite sides of the origin.
+/// - `δa/a`: `μ_ρ`'s division (`3·ULP`) and the sum `ρₓ² + ρ_y²` (`0.5·ULP`).
+/// - `δb/b`: `λ = r₂ − r₀₁` inherits each component of `r₀₁`: its division (`3·ULP·|r₀₁ₖ|`) and its numerator
+///   (`0.5·ULP·(m₀|r₀ₖ| + m₁|r₁ₖ|)/M₀₁`), so `‖δλ‖` is the norm of those, and `‖λ‖²` doubles the relative error, plus its
+///   own sum's `0.5·ULP`.
+/// - The final division: `3·ULP·|n₀|`.
+///
+/// `a`, `b` and `λ` are those of the f64 evaluation of the same f32 inputs. Second order terms, `ULP²`, are dropped.
+fn n0_bound(ic: &Ic<f32>) -> f64 {
+    let m = ic.m.map(f64::from);
+    let r = ic.r.map(|v| v.map(f64::from));
+    let m01 = m[0] + m[1];
+    let mu_rho = m[0] * m[1] / m01;
+    let mu_lambda = m[2] * m01;
+    let rho = [r[1][0] - r[0][0], r[1][1] - r[0][1]];
+    let r01 = [
+        (m[0] * r[0][0] + m[1] * r[1][0]) / m01,
+        (m[0] * r[0][1] + m[1] * r[1][1]) / m01,
+    ];
+    let lambda = [r[2][0] - r01[0], r[2][1] - r01[1]];
+    let norm = |v: [f64; 2]| v[0].hypot(v[1]);
+    let a = mu_rho * norm(rho).powi(2);
+    let b = mu_lambda * norm(lambda).powi(2);
+    let n0 = (a - b) / (a + b);
+    let c = 2.0 * a * b / ((a + b) * (a + b));
+    let d_lambda = [0, 1].map(|k| {
+        3.0 * ULP * r01[k].abs() + 0.5 * ULP * (m[0] * r[0][k].abs() + m[1] * r[1][k].abs()) / m01
+    });
+    let da = 3.5 * ULP;
+    let db = 2.0 * norm(d_lambda) / norm(lambda) + 0.5 * ULP;
+    c * (da + db) + 3.0 * ULP * n0.abs()
+}
+
 /// Every slot of a `k_stop = 0` frame against the CPU's, word by word: nothing amplifies, so every word agrees exactly,
 /// the word `closure_step` and `_reserved` share (packed as one `u32` on the GPU) among them, but `E_0`, held to Tier N,
-/// `1e-6·max(1, |x|)`. `shift` as in [`check_grid`].
+/// `1e-6·max(1, |x|)`, and `_nhat_lag_0`, held to [`n0_bound`]. `shift` as in [`check_grid`].
 fn check_t0_words(h: &GpuHarness, shift: usize) -> String {
     let (g, slots) = grid_at_t0();
-    let u = survey_uniforms(&key(), g.samples() as u32, 0);
+    let u = survey_uniforms(&key(), g.samples() as u32, 0).expect("the survey uniform");
     let (_, gpu, _) = gpu_frame(h, &g, &slots, 0, false);
     let cpu = cpu_frame(&slots, &u);
     let n = g.samples();
@@ -265,6 +342,14 @@ fn check_t0_words(h: &GpuHarness, shift: usize) -> String {
                 assert!(
                     a == b || close(x, y, 1e-6),
                     "sample {i}: E_0 at k_stop = 0 off the CPU's: GPU {x}, CPU {y}"
+                );
+            } else if w == N0_WORD {
+                let (x, y) = (f32::from_bits(a), f32::from_bits(b));
+                let (ic, _) = read_record(&slots.records, i * record_words());
+                let bound = n0_bound(&ic);
+                assert!(
+                    a == b || f64::from((x - y).abs()) <= bound,
+                    "sample {i}: _nhat_lag_0 (word {w}) at k_stop = 0 off the CPU's by more than {bound:e}: GPU {x}, CPU {y}"
                 );
             } else {
                 assert_eq!(a, b, "sample {i}: word {w} at k_stop = 0 off the CPU's");
@@ -309,6 +394,69 @@ negative_control!(
     {
         let h = harness();
         check_t0_words(&h, 1);
+    }
+);
+
+/// `n̂₀` with every division of [`n0_with`] off by `±2·ULP` relative before its f32 rounding (which adds at most
+/// 0.5 ulp: 2.5 ulp in all, WGSL's bound), `signs` choosing each one's direction, and its sums of products fused as
+/// `fused` says; `scale` widens the division error.
+fn n0_off(ic: &Ic<f32>, fused: u32, signs: u32, scale: f64) -> f32 {
+    let mut k = 0;
+    n0_with(ic, fused, &mut |a, b| {
+        let s = if signs >> k & 1 == 1 { 1.0 } else { -1.0 };
+        k += 1;
+        (f64::from(a) / f64::from(b) * (1.0 + s * scale * 2.0 * ULP)) as f32
+    })
+}
+
+/// The widest `|n̂₀(GPU) − n̂₀(CPU)|` over the grid's records, every direction of the four divisions' errors and every
+/// fusing of the sums of products, at `scale` times WGSL's 2.5 ulp, against [`n0_bound`]: the ratio of the largest
+/// difference to its sample's bound, and how many samples have a cancelling centre-of-mass numerator
+/// (`m₀|r₀ₖ| + m₁|r₁ₖ|` over `|m₀r₀ₖ + m₁r₁ₖ|` above 4).
+fn worst_n0_ratio(scale: f64) -> (f64, usize) {
+    let (_, slots) = grid_at_t0();
+    let (mut worst, mut cancelling) = (0.0f64, 0);
+    for i in 0..slots.len() {
+        let (ic, _) = read_record(&slots.records, i * record_words());
+        let cpu = n0_with(&ic, 0, &mut |a, b| a / b);
+        for fused in 0..3 {
+            for signs in 0..16 {
+                let d = f64::from((n0_off(&ic, fused, signs, scale) - cpu).abs());
+                worst = worst.max(d / n0_bound(&ic));
+            }
+        }
+        let (m, r) = (ic.m.map(f64::from), ic.r.map(|v| v.map(f64::from)));
+        cancelling += usize::from((0..2).any(|k| {
+            (m[0] * r[0][k].abs() + m[1] * r[1][k].abs())
+                > 4.0 * (m[0] * r[0][k] + m[1] * r[1][k]).abs()
+        }));
+    }
+    (worst, cancelling)
+}
+
+#[test]
+fn flat_grid_gpu_n0_bound_holds_for_wgsl_division() {
+    let (ratio, cancelling) = worst_n0_ratio(1.0);
+    eprintln!(
+        "largest |n̂₀ difference| / bound over the grid, divisions at 2.5 ulp, sums fused three ways: {ratio:.3}; \
+         {cancelling} samples with a cancelling numerator"
+    );
+    assert!(
+        ratio <= 1.0,
+        "a division within WGSL's 2.5 ulp moves n̂₀ by more than n0_bound: ratio {ratio}"
+    );
+}
+
+negative_control!(
+    flat_grid_gpu_n0_bound_holds_for_wgsl_division,
+    "divisions 40 times WGSL's 2.5 ulp must exceed the bound",
+    expected = "moves n̂₀ by more than n0_bound",
+    {
+        let (ratio, _) = worst_n0_ratio(40.0);
+        assert!(
+            ratio <= 1.0,
+            "a division within WGSL's 2.5 ulp moves n̂₀ by more than n0_bound: ratio {ratio}"
+        );
     }
 );
 
@@ -361,7 +509,7 @@ fn check_fixtures(h: &GpuHarness, k_stop: u32, nudge: f32) -> String {
         slots.push(ic, None, k.radius, k.loop_values.horizon_steps);
     }
     let (_, gpu, _) = gpu_frame(h, &g, &slots, 0, false);
-    let u = survey_uniforms(&k, g.samples() as u32, 0);
+    let u = survey_uniforms(&k, g.samples() as u32, 0).expect("the survey uniform");
     let mut report = String::new();
     for (i, (name, ic)) in fixtures().iter().enumerate() {
         let gs = load_state(&gpu, i * state_words());

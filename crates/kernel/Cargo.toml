@@ -20,10 +20,6 @@ spirv-std = "=0.10.0-alpha.1"
 [target.'cfg(not(target_arch = "spirv"))'.dependencies]
 libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }
 
-# systems_architecture §7.1: kernel -> ledger is a build-dependency only (R-185).
-[build-dependencies]
-ledger = { path = "../ledger" }
-
 # Controls reach kernel's tests through a dev-dependency on validation; they are integration tests in `tests/` (R-176,
 # R-187).
 [dev-dependencies]
@@ -51,8 +47,12 @@ controls = []
 measure-std-maths = []
 measure-perturb-sin = []
 
-# cargo-machete's `--with-metadata` mode reports `ledger` unused; it is the build-dependency R-185 requires
-# (systems_architecture §7.1), held in `build.rs` by `use ledger as _;` (TASK-M0-79). proc-macro2 is the compile-discipline
-# lint's for its `span-locations` feature alone, which no source names.
+# proc-macro2 is the compile-discipline lint's for its `span-locations` feature alone, which no source names.
 [package.metadata.cargo-machete]
-ignored = ["ledger", "proc-macro2"]
+ignored = ["proc-macro2"]
+
+# `#[spirv]` attributes expand to `cfg(target_arch = "spirv")`, which rustc's check-cfg does not know. This one
+# declaration is the whole lint configuration: `unexpected_cfgs` stays on for every other cfg, so don't add an
+# `allow(unexpected_cfgs)` at any scope.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_arch, values("spirv"))'] }

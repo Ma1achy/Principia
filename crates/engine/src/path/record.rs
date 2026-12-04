@@ -184,20 +184,10 @@ fn view_of(t: ViewText) -> Result<View, PathError> {
 /// A record's version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Version {
-    /// Stage 1's, written as no version at all, so its bytes are unchanged: no view carries a lock's record.
+    /// Written as no version at all: no view carries a lock's record.
     One,
-    /// Stage 2's, written `"version": 2`: every locked view carries its lock's record, the anchor.
+    /// Written `"version": 2`: every locked view carries its lock's record, the anchor.
     Two,
-}
-
-/// A stage-1 view converted: a locked leaf view gains its lock's record. A blend's ends are left as they are: stage 1's
-/// blend was free whatever its ends' locks, and a lock's record on an end would make it a locked blend, another frame.
-fn convert_view<L: super::blend::Leaves>(v: &View, leaves: &L) -> Result<View, PathError> {
-    match &v.map {
-        Map::Blend(_) => Ok(v.clone()),
-        _ if v.sim.lock.locked && v.anchor.is_none() => super::anchor::record(v, leaves),
-        _ => Ok(v.clone()),
-    }
 }
 
 /// The view's bytes.
@@ -259,33 +249,10 @@ impl FrameRecord {
         serde_json::to_vec(&text).expect("a record serialises")
     }
 
-    /// The record `bytes` hold.
-    ///
-    /// A stage-1 record (no version) reads as it was written, a locked view in it with no lock's record; a stage-2
-    /// record (version 2) must give every locked view its record; any other version is refused. A stage-1 record is
-    /// converted on load by [`FrameRecord::read_converted`].
+    /// The record `bytes` hold. No version key is a record with no lock's record in it; `"version": 2` must give every
+    /// locked view its record; any other version is refused.
     pub fn read(bytes: &[u8]) -> Result<Self, PathError> {
         Ok(Self::parse(bytes)?.0)
-    }
-
-    /// The record `bytes`, of either version, a stage-1 record converted on load (§ 17.8; the saved-file rewrite of
-    /// stage 2): each locked view at either end gains its lock's record, the pin's address and the anchor, the state
-    /// the view shows there through `leaves` ([`super::anchor::record`]). A view with no lock, and a blend view, whose
-    /// stage-1 frame was free, are unchanged; a stage-2 record reads as [`FrameRecord::read`] reads it.
-    pub fn read_converted<L: super::blend::Leaves>(
-        bytes: &[u8],
-        leaves: &L,
-    ) -> Result<Self, PathError> {
-        let (record, version) = Self::parse(bytes)?;
-        if version == Version::Two {
-            return Ok(record);
-        }
-        let convert = |v: &View| convert_view(v, leaves);
-        Ok(FrameRecord {
-            a: convert(&record.a)?,
-            b: convert(&record.b)?,
-            ..record
-        })
     }
 
     /// The views the record holds, a blend's ends included.
@@ -303,8 +270,7 @@ impl FrameRecord {
         out
     }
 
-    /// The record's version: stage 2's where any view in it carries a lock's record, else stage 1's, whose bytes are
-    /// unchanged by stage 2.
+    /// The record's version: [`Version::Two`] where any view in it carries a lock's record, else [`Version::One`].
     pub fn version(&self) -> Version {
         match self.views().iter().any(|v| v.anchor.is_some()) {
             true => Version::Two,
@@ -312,8 +278,7 @@ impl FrameRecord {
         }
     }
 
-    /// The record and its version, read from `bytes`: no version is stage 1's; stage 2's must give every locked view its
-    /// lock's record; any other version is refused.
+    /// The record and its version, read from `bytes`.
     fn parse(bytes: &[u8]) -> Result<(Self, Version), PathError> {
         let t: RecordText =
             serde_json::from_slice(bytes).map_err(|e| PathError::Record(e.to_string()))?;
@@ -352,12 +317,12 @@ impl FrameRecord {
             .any(|v| v.sim.lock.locked && v.anchor.is_none() && !matches!(v.map, Map::Blend(_)));
         if version == Version::Two && unrecorded {
             return Err(PathError::Record(
-                "a stage-2 record with a locked view and no lock's record".into(),
+                "a version-2 record with a locked view and no lock's record".into(),
             ));
         }
         if version == Version::One && record.version() == Version::Two {
             return Err(PathError::Record(
-                "a stage-1 record with a lock's record in it".into(),
+                "a record with no version and a lock's record in it".into(),
             ));
         }
         Ok((record, version))

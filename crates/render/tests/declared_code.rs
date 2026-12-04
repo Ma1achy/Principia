@@ -315,6 +315,9 @@ fn module(source: &str) -> Result<Vec<u32>, String> {
         .map_err(|e| e.to_string())
 }
 
+/// How a graph is made into its pair of naga modules, blanked and as written.
+type Modules = fn(&[Node]) -> [Result<Vec<u32>, String>; 2];
+
 /// What `g` assembles to, blanked and as written, as naga's modules; each refusal as one, so a source both refuse
 /// agrees.
 fn modules(g: &[Node]) -> [Result<Vec<u32>, String>; 2] {
@@ -330,8 +333,53 @@ fn modules(g: &[Node]) -> [Result<Vec<u32>, String>; 2] {
     })
 }
 
-/// The rows whose blanked text and text as written naga makes into different modules.
-fn differing(rows: &[(String, Vec<Node>)]) -> Vec<String> {
+/// `text` with each line that opens `// @` blanked by its own text alone, as a reader that did not look for the
+/// block comment around it would: the line breaks stay.
+#[cfg(feature = "controls")]
+fn blanked_by_line(text: &str) -> String {
+    let is_break = |c: char| {
+        matches!(
+            c,
+            '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    };
+    let mut out = String::new();
+    let mut line = String::new();
+    for c in text.chars().chain(Some('\n')) {
+        if is_break(c) {
+            if !line.trim_start().starts_with("// @") {
+                out.push_str(&line);
+            }
+            line.clear();
+            out.push(c);
+        } else {
+            line.push(c);
+        }
+    }
+    out.pop();
+    out
+}
+
+/// [`modules`] with the blanked side made by [`blanked_by_line`] in place of the assembler's blanking.
+#[cfg(feature = "controls")]
+fn modules_blanked_by_line(g: &[Node]) -> [Result<Vec<u32>, String>; 2] {
+    let by_line: Vec<Node> = g
+        .iter()
+        .map(|n| match &n.occupant {
+            Occupant::Custom(t) => Node {
+                occupant: Occupant::Custom(blanked_by_line(t)),
+                ..n.clone()
+            },
+            _ => n.clone(),
+        })
+        .collect();
+    let [_, written] = modules(g);
+    let [_, by_line] = modules(&by_line);
+    [by_line, written]
+}
+
+/// The rows whose blanked text and text as written naga makes into different modules, `modules` making the pair.
+fn differing(rows: &[(String, Vec<Node>)], modules: Modules) -> Vec<String> {
     rows.iter()
         .filter(|(_, g)| {
             let [a, b] = modules(g);
@@ -342,16 +390,16 @@ fn differing(rows: &[(String, Vec<Node>)]) -> Vec<String> {
 }
 
 /// For every row and every hostile source, naga's module of the blanked text is the module of the text as written,
-/// the rows split over `threads` threads; one runs them on this thread, where a control's probe reaches.
-fn check_blanked_is_written(rows: &[(String, Vec<Node>)], threads: usize) {
+/// the rows split over `threads` threads, `modules` making each pair.
+fn check_blanked_is_written(rows: &[(String, Vec<Node>)], threads: usize, modules: Modules) {
     let differ: Vec<String> = if threads <= 1 {
-        differing(rows)
+        differing(rows, modules)
     } else {
         let chunk = rows.len().div_ceil(threads).max(1);
         std::thread::scope(|s| {
             let handles: Vec<_> = rows
                 .chunks(chunk)
-                .map(|part| s.spawn(move || differing(part)))
+                .map(|part| s.spawn(move || differing(part, modules)))
                 .collect();
             handles
                 .into_iter()
@@ -400,6 +448,7 @@ fn declared_lines_blanked_are_the_text_as_written() {
     check_blanked_is_written(
         &rows,
         std::thread::available_parallelism().map_or(1, usize::from),
+        modules,
     );
 }
 
@@ -407,15 +456,14 @@ negative_control!(
     declared_lines_blanked_are_the_text_as_written,
     "every line read by its own text alone, as before, on the hostile sources that rule accepts",
     expected = "blanking changed naga's module",
-    assemble::declare::probe::without(assemble::declare::Check::Comment, || {
-        check_blanked_is_written(
-            &hostile()
-                .into_iter()
-                .map(|(n, t)| (n, Occupant::Custom(t)))
-                .filter(|(_, o)| assemble::declaration(Kind::Colour, o).is_ok())
-                .map(|(n, o)| (n, showing(Kind::Colour, o)))
-                .collect::<Vec<_>>(),
-            1,
-        )
-    })
+    check_blanked_is_written(
+        &hostile()
+            .into_iter()
+            .map(|(n, t)| (n, Occupant::Custom(t)))
+            .filter(|(_, o)| assemble::declaration(Kind::Colour, o).is_ok())
+            .map(|(n, o)| (n, showing(Kind::Colour, o)))
+            .collect::<Vec<_>>(),
+        1,
+        modules_blanked_by_line,
+    )
 );

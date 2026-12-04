@@ -1141,7 +1141,7 @@ fn check_golden<R: P>(d: Dec<R>) {
     );
     assert_eq!(
         c.beta,
-        R::LIT_7 * half,
+        R::PI_IMAGE * half,
         "z = 0: β is not π/2 at {}",
         R::NAME
     );
@@ -1168,7 +1168,7 @@ fn decode_config_golden() {
     check_golden(dec::<Defaults, f32>());
 }
 
-/// α = π·σ(z_α), the β link's width on the α control.
+/// α = π·σ(z_α), a width of π on the α control.
 #[cfg(feature = "controls")]
 struct WideAlpha;
 
@@ -1177,7 +1177,7 @@ impl Link<1, 1> for WideAlpha {
     const NAME: &'static str = "wide_alpha";
     type Codomain = Alpha;
     fn forward<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        SigmoidBeta::forward(v)
+        [R::PI_IMAGE / (R::one() + (-v[0]).exp())]
     }
     fn inverse<R: LinkReal>(_: [R; 1]) -> [R; 1] {
         unreachable!()

@@ -8,18 +8,18 @@
 k_max = 1e0  # the proposed K_max (constants register, provisional until M2)
 gamma_k = 2e0  # the proposed γ_K (constants register, provisional until M2)
 u_golden = 1.9245008972987526e-1  # |U| at the golden IC, z = 0
-u_h1_p50 = 7.439259198753823e-2  # |U|, median, z uniform on [−1, 1]⁴ (20 000, seed 11)
-u_h1_p90 = 1.8456682296777197e-1  # |U|, 90th percentile, [−1, 1]⁴
-u_h1_p99 = 2.562024982513979e-1  # |U|, 99th percentile, [−1, 1]⁴
-u_h2_p50 = 2.165490340070789e-2  # |U|, median, z uniform on [−2, 2]⁴ (20 000, seed 12)
-u_h2_p90 = 1.9692767882995027e-1  # |U|, 90th percentile, [−2, 2]⁴
-u_h2_p99 = 4.9070689837326553e-1  # |U|, 99th percentile, [−2, 2]⁴
+u_h1_p50 = 7.503498025375233e-2  # |U|, median, z uniform on [−1, 1]⁴ (20 000, seed 11)
+u_h1_p90 = 1.8655930654715838e-1  # |U|, 90th percentile, [−1, 1]⁴
+u_h1_p99 = 2.679503409792744e-1  # |U|, 99th percentile, [−1, 1]⁴
+u_h2_p50 = 2.2100123881487257e-2  # |U|, median, z uniform on [−2, 2]⁴ (20 000, seed 12)
+u_h2_p90 = 2.0181973052785845e-1  # |U|, 90th percentile, [−2, 2]⁴
+u_h2_p99 = 5.272651731446958e-1  # |U|, 99th percentile, [−2, 2]⁴
 u_h1_above_k_max = 0e0  # configurations of [−1, 1]⁴ whose escape energy lies above the chart
-u_h2_above_k_max = 6e0  # configurations of [−2, 2]⁴ whose escape energy lies above the chart
+u_h2_above_k_max = 3e1  # configurations of [−2, 2]⁴ whose escape energy lies above the chart
 t_escape_golden = 4.3869133765083085e-1  # the row t where E = 0 at the golden IC
-t_escape_h1_p50 = 2.7275005405597674e-1  # the row t where E = 0 at [−1, 1]⁴'s median |U|
-t_escape_h1_p99 = 5.061644972253565e-1  # the row t where E = 0 at [−1, 1]⁴'s 99th percentile
-t_escape_h2_p99 = 7.005047454323672e-1  # the row t where E = 0 at [−2, 2]⁴'s 99th percentile
+t_escape_h1_p50 = 2.7392513622110753e-1  # the row t where E = 0 at [−1, 1]⁴'s median |U|
+t_escape_h1_p99 = 5.176391996161751e-1  # the row t where E = 0 at [−1, 1]⁴'s 99th percentile
+t_escape_h2_p99 = 7.261302728468878e-1  # the row t where E = 0 at [−2, 2]⁴'s 99th percentile
 rows_below_0p01_gamma1 = 6e0  # rows of 512 with K < 0.01·K_max, γ_K = 1
 rows_below_0p01_gamma2 = 5.2e1  # rows of 512 with K < 0.01·K_max, γ_K = 2
 rows_below_0p01_gamma3 = 1.11e2  # rows of 512 with K < 0.01·K_max, γ_K = 3

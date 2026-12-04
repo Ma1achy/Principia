@@ -1040,7 +1040,7 @@ fn check_landmarks<R: P>(run: Entry<R>) {
         R::NAME,
         d.ic.r
     );
-    check_euler(run, c, R::LIT_7, -1.0, GOLDEN_EPS * R::eps());
+    check_euler(run, c, R::PI_IMAGE, -1.0, GOLDEN_EPS * R::eps());
     let d = run(&golden_z::<R>());
     let r = d.ic.r.map(|v| v.map(|x| x.f()));
     let side = |i: usize, j: usize| (r[i][0] - r[j][0]).hypot(r[i][1] - r[j][1]);

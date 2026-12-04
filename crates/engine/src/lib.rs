@@ -228,6 +228,9 @@ pub mod variants;
 // module itself, whose links resolve there.
 pub mod first_slice;
 
+/// Bounded dispatch: a march split into chunks that each return before a watchdog, on the GPU and the CPU.
+pub mod chunking;
+
 /// The flat grid: layer 0's quads, their records and slots, and the survey's dispatch on the GPU.
 pub mod flat_grid;
 
@@ -245,6 +248,9 @@ pub mod backwards_table;
 // The field: a sim key, a window and a size to an outcome per sample, behind a backend, the CPU's first (TASK-C1-01):
 // documented in the module itself, whose links resolve there.
 pub mod field;
+
+/// The field service: the sim key in, frames out, coarse then full, stale work cancelled.
+pub mod field_service;
 
 // The Precision ring: computeIC, computeQuad, stepOnce and decodeOnly over the kernel at f64, and the Inspector's RK45
 // reference, held outside the occupant system (parity_contract §1; TASK-M3-19): documented in the module itself.

@@ -76,7 +76,7 @@ pub fn occupant_files(render: &Path) -> Result<Vec<Found>, ScanError> {
         }
     }
     out.sort_by(|a, b| a.id.cmp(&b.id).then_with(|| a.rel.cmp(&b.rel)));
-    if let Some(w) = out.windows(2).find(|w| w[0].id == w[1].id && !lifted()) {
+    if let Some(w) = out.windows(2).find(|w| w[0].id == w[1].id) {
         return Err(ScanError {
             path: w[1].path.clone(),
             why: format!(
@@ -87,39 +87,6 @@ pub fn occupant_files(render: &Path) -> Result<Vec<Found>, ScanError> {
         });
     }
     Ok(out)
-}
-
-/// Whether a test's control has lifted the refusal of an id given twice ([`probe`]); never outside the `controls`
-/// feature.
-pub(crate) fn lifted() -> bool {
-    #[cfg(feature = "controls")]
-    {
-        probe::LIFTED.with(std::cell::Cell::get)
-    }
-    #[cfg(not(feature = "controls"))]
-    {
-        false
-    }
-}
-
-/// A test's control's reach into the scan, on this thread only: the refusal of an id given twice lifted.
-#[cfg(feature = "controls")]
-pub mod probe {
-    use std::cell::Cell;
-
-    thread_local! {
-        pub(super) static LIFTED: Cell<bool> = const { Cell::new(false) };
-    }
-
-    /// `f` run with two files of one id let through.
-    // The build script compiles this file too, and never calls it.
-    #[allow(dead_code)]
-    pub fn twice_allowed<T>(f: impl FnOnce() -> T) -> T {
-        let before = LIFTED.with(|l| l.replace(true));
-        let out = f();
-        LIFTED.with(|l| l.set(before));
-        out
-    }
 }
 
 /// Each `.wgsl` file under `dir`, recursively; none if `dir` does not exist.

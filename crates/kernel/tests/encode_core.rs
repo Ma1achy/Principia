@@ -160,7 +160,7 @@ fn err<R: P>(a: R, b: R, scale: f64) -> f64 {
 /// [`err`] on the circle: `a − b` reduced by whole periods `2π̂` first, `z_β` and `z_β + 2π` being one state, the
 /// decoder's `z_β` anywhere on the line and the encode's representative in `[−π̂/2, 3π̂/2]`.
 fn circ_err<R: P>(a: R, b: R, scale: f64) -> f64 {
-    let t = (R::LIT_7 + R::LIT_7).f();
+    let t = (R::PI_IMAGE + R::PI_IMAGE).f();
     let d = a.f() - b.f();
     (d - t * (d / t).round()).abs() / (scale * R::eps())
 }
@@ -453,16 +453,16 @@ where
 /// `0 ↦ −c`, `π̂ ↦ c` and back.
 fn check_periodic<R: P>() {
     let (a, b) = <Beta as Ends>::ends::<R>();
-    let c = R::LIT_7 / (R::one() + R::one());
+    let c = R::PI_IMAGE / (R::one() + R::one());
     assert!(
         a == R::of(0.0) && (b.f() - std::f64::consts::TAU).abs() < 1e-3,
         "β's period is not [0, 2π̂]"
     );
     assert!(
         PeriodicBeta::inverse([R::zero()])[0] == -c
-            && PeriodicBeta::inverse([R::LIT_7])[0] == c
+            && PeriodicBeta::inverse([R::PI_IMAGE])[0] == c
             && PeriodicBeta::forward([-c])[0] == R::zero()
-            && PeriodicBeta::forward([c])[0] == R::LIT_7
+            && PeriodicBeta::forward([c])[0] == R::PI_IMAGE
             && PeriodicBeta::forward([R::zero()])[0] == c,
         "periodic_beta is not exact at its landmarks"
     );
@@ -503,7 +503,7 @@ fn edges_at<R: P>() {
 /// The ends the codomains give: `α`'s `α_min` and the registry's `π/2`, `β`'s one period, 0 and `2π̂`, the momenta's
 /// `±q_max`.
 fn check_ends<R: P>() {
-    let pi = R::LIT_7;
+    let pi = R::PI_IMAGE;
     let cases = [
         (Alpha::ends::<R>(), (R::ALPHA_MIN, R::LIT_6), "α"),
         (Beta::ends::<R>(), (R::zero(), pi + pi), "β"),
@@ -873,7 +873,7 @@ fn check_landmark<R: P>(
     worst: &mut RoundTrip,
 ) {
     assert!(lambda_t[0] != 0.0, "the landmark sits on the pole");
-    let pi = R::LIT_7;
+    let pi = R::PI_IMAGE;
     let tau = (pi + pi).f();
     for y in deadband_inputs::<R>() {
         let lt = [R::of(lambda_t[0]), y];
@@ -914,7 +914,7 @@ fn check_landmark<R: P>(
             }
         }
         // `z_β = β − c` under the offset link, `c = π̂/2`, one rounding.
-        let c = R::LIT_7 / (R::one() + R::one());
+        let c = R::PI_IMAGE / (R::one() + R::one());
         assert_eq!(
             e.z.z[1].bits(),
             (b - c).bits(),
@@ -989,7 +989,7 @@ fn check_pole<R: P>() {
         let e = encode::<Defaults, R>(&x);
         let at = format!("the pole landmark, λ̃_y = {y:e}");
         let b = e.blocks.beta;
-        let pi = R::LIT_7;
+        let pi = R::PI_IMAGE;
         let want = if y == R::zero() {
             R::zero()
         } else if y > R::zero() {
@@ -1062,7 +1062,7 @@ fn collinear_at<R: P>() -> RoundTrip {
 /// only the bound. At f64, `π̂` is f64's nearest π, which `atan2` never exceeds. Below `π̂`, as at `λ̃_y = 1e-6`, `β`
 /// is `atan2`'s own value.
 fn check_near_half_axis<R: P>() {
-    let pi = R::LIT_7;
+    let pi = R::PI_IMAGE;
     for (x, y) in [
         (-17.157846897416682, 1.110852467838388e-13),
         (-1.0, 1e-13),
@@ -1125,7 +1125,7 @@ negative_control!(
 
 /// `β`'s period at `R`, `2π̂`.
 fn tau<R: P>() -> f64 {
-    (R::LIT_7 + R::LIT_7).f()
+    (R::PI_IMAGE + R::PI_IMAGE).f()
 }
 
 /// `|a − b|` over `z`, each control's difference over `1 + |b|`, in eps; `z_β`'s on the circle, the difference reduced
@@ -1150,7 +1150,7 @@ fn z_gap_to<R: P>(a: &[R; 8], b: &[R; 8]) -> f64 {
 /// other control as it is.
 fn mirrored<R: P>(z: &[R; 8]) -> [R; 8] {
     let mut out = *z;
-    out[1] = R::LIT_7 - z[1];
+    out[1] = R::PI_IMAGE - z[1];
     out[3] = -z[3];
     out[5] = -z[5];
     out
@@ -1350,8 +1350,7 @@ negative_control!(
 
 // ── encode_notices ──────────────────────────────────────────────────────────────────────────────────────────────
 
-/// The notices `e` raised: `(lookup_clamped, lookup_rescaled)`, and `λ`; there is no `lookup_mirrored`: the encode has
-/// no mirror step.
+/// The notices `e` raised: `(lookup_clamped, lookup_rescaled)`, and `λ`.
 fn raised<R: P>(e: &Encoded<R>) -> ((bool, bool), f64) {
     (
         (e.report.lookup_clamped(), e.report.lookup_rescaled()),
@@ -1411,14 +1410,9 @@ fn notices_at<R: P>(seed: u64) {
         mirror: true,
         ..Gauge::identity()
     };
-    // A mirrored state raises nothing: no mirror step, and bit 1 of the notices word never set.
+    // A mirrored state raises nothing: the encode has no mirror step.
     let lower = ic_of::<R>(&mirrored.act(&x));
     check_notice("mirrored", &lower, (false, false), 1.0);
-    assert_eq!(
-        notices(&encode::<Defaults, f32>(&ic_of::<f32>(&mirrored.act(&x))).report) & 2,
-        0,
-        "bit 1 of the notices word, lookup_mirrored, set on a mirrored state"
-    );
     let z = [R::zero(); 8];
     check_notice(
         "|q| > q_max",
@@ -1545,7 +1539,7 @@ fn stage_encode_native() {
         p: [[0.0; 2]; 3],
     });
     check_stage(&states);
-    // The notices word's bits, and its round trip through the words; bit 1 never set.
+    // The notices word's bits, and its round trip through the words.
     for (coincident, rescaled, controls) in [
         (true, false, 0),
         (false, true, 0),

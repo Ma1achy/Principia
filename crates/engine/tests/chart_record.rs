@@ -41,8 +41,6 @@ use kernel::chart::tilt::{TiltMap, TiltSpec};
 use kernel::chart::Chart as _;
 use kernel::chart::ShapeSphere;
 use kernel::generated::links::Defaults;
-use kernel::occupant::{Occupant, Selection};
-use kernel::regularisation::pairs::{Choice, HeggieTime};
 use path_support::{invariant_le, sim, spec_of, sphere, window};
 use render::embed::payload::Payload;
 use validation::negative_control;
@@ -145,8 +143,6 @@ fn states(view: &View) -> Vec<String> {
 fn settings(uniforms: &SimUniforms) -> Settings<'_> {
     Settings {
         uniforms,
-        stepper: Selection::Production(Occupant::Rk4),
-        regularisation: Choice::Heggie(HeggieTime::Eq22),
         fast_math: engine::contract::fast_math::FastMath::Off,
         ensemble: (0, 1),
         brightness: None,

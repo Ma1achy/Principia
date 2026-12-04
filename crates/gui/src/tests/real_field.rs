@@ -6,11 +6,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use engine::compute::ComputeError;
 use engine::contract::interface::EngineInterface;
 use engine::contract::legend::SWATCHES;
 use engine::contract::sim_config::{SimConfig, Window};
-use engine::field::{Cpu, Field, FieldBackend, Outcome};
+use engine::field::{Cpu, Field, FieldBackend, FieldError, Outcome};
 
 use super::support::rejects;
 use crate::app::App;
@@ -34,12 +33,8 @@ const COLLISION: u32 = 2;
 /// The fixed frame's histogram, `(state, detail, samples)`: 248 samples a triple ejection (`escape`, `detail` 3), 6
 /// bounded at the horizon of 50 and 2 a collision of pair 1 (bodies 1 and 3), no failure of any kind.
 ///
-/// The start chart, "z_α × z_β", runs along `z_β`, so under the periodic `β` link it is a redefined plane (the same
-/// axes and window number, the base point's `z_β` converted): its 16 × 16 samples sit at other `β` than before, 2.0 rad
-/// across in place of 1.40, about the same centre, and this is that plane's histogram, stored when the plane was
-/// redefined. The frame the old plane showed, 253 triple ejections and 3 collisions, is held in
-/// `crates/engine/tests/field.rs` (`the_start_view_before_the_periodic_link_ends_the_same`): each old sample,
-/// converted point by point, decodes bit for bit as before and ends the same, so no outcome moved.
+/// The start chart, "z_α × z_β", runs along `z_β`: its 16 × 16 samples sit 2.0 rad across in `β` about `π/2`
+/// under the periodic `β` link, and this is that plane's histogram.
 ///
 /// Restored under escape-live-label's default, the Fewbody rule with the label live: the 248 triple ejections and the
 /// two collisions are unchanged; the 4 single-body escapes (body 1) the closure rule labelled by `t = 50` are not yet
@@ -169,7 +164,7 @@ impl FieldBackend for Recording {
         sim: &SimConfig,
         _window: Window,
         size: [usize; 2],
-    ) -> Result<Field, ComputeError> {
+    ) -> Result<Field, FieldError> {
         self.0.lock().expect("the record's lock").push(sim.clone());
         let bounded = Outcome {
             state: BOUNDED,
@@ -241,4 +236,68 @@ fn the_capture_shoots_the_origin_slice() {
     };
     (tilted.plane.q1, tilted.plane.q2) = angles.apply(View::read(&shown)).basis();
     rejects("a tilted plane", || check_origin_slice(&tilted));
+}
+
+// ── a refused horizon is shown where the picture would be ────────────────────────────────────────────────────────
+
+/// Panics unless the app on the real engine, its horizon set to `t` then back to the one it started at, shows what the criterion
+/// says. At `t = 300`, past the cap of 200: the message "horizon 300 · cap 200" is drawn, `failure` holds it, no frame
+/// panics, and the horizon edit was taken (the sim key reads 300, so the setting stays editable). Back at the start: no
+/// message, no failure. At a `t` the engine runs, the first half of this fails, which is the control.
+fn check_refused_horizon_shown(t: f64) {
+    use super::support::{frame_texts, headless};
+    use engine::contract::set_field::{Edit, SetField, SimField};
+    use engine::contract::sim_config::Horizon;
+
+    let (sim, render) = start();
+    let start = sim.horizon.t;
+    let side = RealSide::new(sim, render).following_stepped(crate::real::stepped::Stepped::new(
+        engine::field_service::Passes { coarse: [4, 4] },
+    ));
+    let mut app = App::new(side, FORMAT);
+    let mut h = headless();
+    let set = |app: &mut App<RealSide>, t: f64| {
+        app.set_field(SetField {
+            edit: Edit::Sim(SimField::Horizon(Horizon { t })),
+            no_history: false,
+        });
+    };
+    let message = format!("horizon {t} · cap 200");
+    assert!(
+        !frame_texts(&mut h, &mut app).contains(&message),
+        "the message is drawn before the horizon is set"
+    );
+    set(&mut app, t);
+    for _ in 0..4 {
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    let shown = frame_texts(&mut h, &mut app);
+    assert!(
+        shown.contains(&message),
+        "no `{message}` where the picture would be, in {shown:?}"
+    );
+    assert_eq!(app.side().failure(), Some(message.clone()));
+    assert_eq!(
+        app.side().engine().snapshot().sim.horizon.t,
+        t,
+        "the horizon edit was not taken"
+    );
+    set(&mut app, start);
+    for _ in 0..4 {
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    assert_eq!(
+        app.side().failure(),
+        None,
+        "the message stays at the start horizon"
+    );
+    assert!(!frame_texts(&mut h, &mut app).contains(&message));
+}
+
+#[test]
+fn a_refused_horizon_is_shown_where_the_picture_would_be_and_the_app_runs_on() {
+    check_refused_horizon_shown(300.0);
+    rejects("a horizon the engine runs", || {
+        check_refused_horizon_shown(150.0)
+    });
 }
