@@ -13,8 +13,6 @@ serde = { version = "1", features = ["derive"] }
 # `float_roundtrip` reads every float exactly, so a JCS number reads back to the same double; `raw_value` lets the
 # profiler header carry `config` as its canonical text (gui_state_contract §2, R-309, R-318; TASK-M0-18).
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
-# The shortest round-trip digits of an f64, for JCS's number format (RFC 8785 §3.2.2.3 names Ryu; REQ-TOOL-145).
-ryu = "1"
 # The compute-pipeline entry point (R-297, TASK-M0-44): wgpu, at validation's version and backends; naga, wgpu's own
 # translator at its version, for the MSL it compiles with fast-math off and loads through wgpu's passthrough on Metal,
 # and the HLSL it compiles with IEEE strictness and loads through the passthrough on DX12;
@@ -33,6 +31,8 @@ libm = { version = "=0.2.16", default-features = false, features = ["force-soft-
 # The profiler tests validate written traces against the checked-in JSON Schema (TASK-M0-17); no remote references,
 # so no HTTP resolver. Controls reach engine's tests through a dev-dependency on validation (R-176).
 [dev-dependencies]
+# The canonical-form tests' control: ryu's own number layout, which JCS's format must not match.
+ryu = "1"
 # hold_class: exact rational arithmetic for the moves' bounds, already in the build under kernel's tests.
 num-bigint = "0.4"
 num-rational = "0.4"

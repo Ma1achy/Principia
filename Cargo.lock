@@ -2177,6 +2177,7 @@ dependencies = [
  "libm",
  "naga",
  "proptest",
+ "ryu",
  "validation",
 ]
 
@@ -3423,7 +3424,6 @@ dependencies = [
  "png",
  "pollster",
  "proptest",
- "ryu",
  "serde",
  "serde_json",
  "unicode-ident",

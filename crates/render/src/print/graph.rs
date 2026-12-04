@@ -585,84 +585,9 @@ fn value_map(values: &BTreeMap<String, Value>) -> Result<String, GraphError> {
     Ok(object(members))
 }
 
-/// A string as JCS writes it (RFC 8785 §3.2.2.2): `"` and `\` escaped; the controls U+0000 to U+001F as `\b`, `\t`,
-/// `\n`, `\f`, `\r` or `\u00xx`; every other character as itself.
-fn quote(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{08}' => out.push_str("\\b"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\u{0c}' => out.push_str("\\f"),
-            '\r' => out.push_str("\\r"),
-            c if u32::from(c) < 0x20 => out.push_str(&format!("\\u{:04x}", u32::from(c))),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
+use ledger::jcs::quote;
 
-/// An f64 as JCS writes it (RFC 8785 §3.2.2.3, ECMAScript's Number-to-String), as the engine's canonical writer does
-/// (`engine::contract::canonical::format_f64`, which render cannot depend on): `0` for both zeros; otherwise the
-/// shortest digits d₁…d_k that read back to the value, with n the point's position (0.d₁…d_k × 10ⁿ): the digits and
-/// n − k zeros when k ≤ n ≤ 21; the point after the n-th digit when 0 < n ≤ 21; `0.`, −n zeros and the digits when
-/// −6 < n ≤ 0; otherwise d₁, `.` and the rest when k > 1, `e`, the sign of n − 1 and its magnitude. NaN and the
-/// infinities have no JSON form.
+/// An f64 as JCS writes it ([`ledger::jcs::number`]); NaN and the infinities have no JSON form.
 pub fn number(value: f64) -> Result<String, GraphError> {
-    if !value.is_finite() {
-        return err(format!(
-            "{value} has no JSON form, so no canonical serialisation"
-        ));
-    }
-    if value == 0.0 {
-        return Ok("0".to_owned());
-    }
-    let mut buffer = ryu::Buffer::new();
-    let text = buffer.format_finite(value.abs());
-    let (mantissa, exponent) = match text.split_once('e') {
-        Some((m, e)) => (
-            m,
-            e.parse::<isize>().map_err(|e| GraphError(e.to_string()))?,
-        ),
-        None => (text, 0),
-    };
-    let (int, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let all = format!("{int}{frac}");
-    let significant = all.trim_start_matches('0');
-    let digits = significant.trim_end_matches('0');
-    // The lengths are a few tens of characters, so the casts are exact.
-    let k = digits.len() as isize;
-    let n = int.len() as isize + exponent - (all.len() - significant.len()) as isize;
-    let mut out = String::new();
-    if value.is_sign_negative() {
-        out.push('-');
-    }
-    if k <= n && n <= 21 {
-        out.push_str(digits);
-        out.push_str(&"0".repeat((n - k).unsigned_abs()));
-    } else if 0 < n && n <= 21 {
-        let (before, after) = digits.split_at(n.unsigned_abs());
-        out.push_str(before);
-        out.push('.');
-        out.push_str(after);
-    } else if -6 < n && n <= 0 {
-        out.push_str("0.");
-        out.push_str(&"0".repeat(n.unsigned_abs()));
-        out.push_str(digits);
-    } else {
-        let (first, rest) = digits.split_at(1);
-        out.push_str(first);
-        if !rest.is_empty() {
-            out.push('.');
-            out.push_str(rest);
-        }
-        // The exponent with its sign, `+` or `-`: never 0 here, as n = 1 is written above.
-        out.push_str(&format!("e{:+}", n - 1));
-    }
-    Ok(out)
+    ledger::jcs::number(value).map_err(GraphError)
 }
