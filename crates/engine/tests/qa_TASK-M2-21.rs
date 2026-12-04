@@ -727,8 +727,7 @@ fn qa_links_written_in_full() {
         text.contains("\"mu_max\"") && text.contains("\"q_max\""),
         "the links are not written in full: {text}"
     );
-    // No serde attribute in the file defining Links and LinkChoice skips or defaults a field, but the slice frame's map
-    // and angles, which a view saved before them reads as Lean each axis at 0: no link field.
+    // No serde attribute in the file defining Links and LinkChoice skips or defaults a field.
     let src =
         std::fs::read_to_string(crates_dir().join("engine/src/contract/sim_config.rs")).unwrap();
     check_no_defaulted_field(&src);

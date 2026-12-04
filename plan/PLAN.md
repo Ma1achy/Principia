@@ -389,7 +389,7 @@ where it differs from an older task below, it stands.
 - Contours: the expression's variables and totality, evaluation on the decode, levels, marching squares, and
   energy contours that follow the active mapping (TASK-M7-43)
 - The embedding's tiers: the tier table, the drop from the bottom and never below physics, the colour flag and
-  layout version 4, the report, old records, and capacity re-measured (TASK-M7-44)
+  layout version 4, the report, and capacity re-measured (TASK-M7-44)
 - The decoder's identity per link: each recorded link's own entry hash, refusing exactly the changed link
   (TASK-M7-45)
 - Chart position: the source, its projection onto each target's quotient, the four results, the edge clamp, the

@@ -27,7 +27,7 @@ On the mock: `View::basis` gains Tip as sheet (Rodrigues about `k = (τ₂e_a �
 
 ## Deliverables
 - `crates/gui/src/explore/manifold_view/mod.rs` (`View::basis`, both maps), `tilt.rs` (the selector, the ranges: `TILT_RANGE` ±180° under Sheet), `compass.rs` (`Drag::moved`/tilt, the active map, the readout).
-- `SimConfig`'s `tilt_map` in the contract (`crates/engine/src/contract/sim_config.rs`), default Sheet, its absence read as Lean.
+- `SimConfig`'s `tilt_map` in the contract (`crates/engine/src/contract/sim_config.rs`), default Sheet, required in a saved record.
 - The mock capture `mock_compass_cube_tilt_hex` regenerated: `fixtures/screenshot/01_main/compass/decoder/mock_compass_cube_tilt_hex.json` and `fixtures/screenshot/01_main/compass/mock_compass_cube_tilt_hex.json` (R-474 K12; a fixture of the mock's capture, listed in the PR, not a golden of `fixtures/golden/`); a capture case `mock_tilt_map_selector`.
 - Tests `tilt_maps`, `tilt_over_the_pole`, `same_plane_readout`, `tilt_map_state`, `compass_active_map`, `lean_warnings`, `readout_components`, `reintegration_scope`.
 - The latent chart's two tilt angles stored as set in `SimConfig`'s slice frame beside `tilt_map`, always written, undone with the basis, carried in saved views and exports; the rule for routes that write the basis other than through the angles defined in gui_state_contract § 2 (R-896, R-72; REQ-GUI-430).

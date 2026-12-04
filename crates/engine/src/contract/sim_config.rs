@@ -149,11 +149,10 @@ pub struct Slice {
 /// it (the kernel reads `z₀`, `q₁`, `q₂`), so an edit of it alone re-integrates nothing. Each index is a `u32`, as every
 /// serialised index is.
 ///
-/// `tilt_map` is the map from `τ₁`, `τ₂` to the basis where both tilt into one target, Tip as sheet by default; a record
-/// with no such field, made before the map was recorded, reads as Lean each axis, the map it was made with.
-/// `tau1` and `tau2` are the angles as set, in degrees, always written: the basis is computed from them, and under Tip
-/// as sheet they may lie past ±90°. A record with none reads them as 0, and the reading rule below
-/// takes the basis's own angles where stored ones do not give it.
+/// `tilt_map` is the map from `τ₁`, `τ₂` to the basis where both tilt into one target, Tip as sheet by default.
+/// `tau1` and `tau2` are the angles as set, in degrees: the basis is computed from them, and under Tip as sheet they
+/// may lie past ±90°. All three are required: a record without one is refused. The reading rule below takes the
+/// basis's own angles where stored ones do not give it.
 ///
 /// **The rule for a route that writes the basis other than through the angles** (gui_state_contract §2): the
 /// stored angles stand while they give the basis, on the frame's axes and targets under its map, at the basis's own
@@ -169,14 +168,11 @@ pub struct SliceFrame {
     pub tilt_x: u32,
     /// The dimension `τ₂` tilts the vertical axis `q₂` into.
     pub tilt_y: u32,
-    /// The tilt map where both angles tilt into one target: absent from an older record, Lean each axis.
-    #[serde(default = "TiltMap::absent")]
+    /// The tilt map where both angles tilt into one target.
     pub tilt_map: TiltMap,
     /// `τ₁` as set, in degrees.
-    #[serde(default)]
     pub tau1: f64,
     /// `τ₂` as set, in degrees.
-    #[serde(default)]
     pub tau2: f64,
 }
 
@@ -193,11 +189,6 @@ pub enum TiltMap {
 }
 
 impl TiltMap {
-    /// The map a record with no `tilt_map` reads as: Lean each axis, the one map before Tip as sheet was added.
-    pub fn absent() -> Self {
-        TiltMap::Lean
-    }
-
     /// The kernel's map.
     pub fn kernel(self) -> kernel::chart::tilt::TiltMap {
         match self {
