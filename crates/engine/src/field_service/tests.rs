@@ -265,6 +265,58 @@ validation::negative_control!(
     }
 );
 
+// ---- An occupant change produces the new occupant's field. ------------------------------------------------------
+
+fn check_occupant_change_new_field(service: &FieldService) {
+    use crate::contract::sim_config::{Integrator, Regularisation, Stepper};
+    let a = view(4.0);
+    let b = SimConfig {
+        integrator: Integrator {
+            regularisation: Regularisation::LogH,
+            stepper: Stepper::Rk4,
+        },
+        ..a.clone()
+    };
+    assert!(service.request(&a, FULL), "the first key started nothing");
+    frames_until_idle(service);
+    service.request(&b, FULL);
+    let second = frames_until_idle(service);
+    let last = second
+        .last()
+        .expect("no frame for the new occupant: the occupant change started no job");
+    assert_eq!(
+        stored(last),
+        &one_shot(&b, FULL),
+        "the last frame is not the field of the new occupant"
+    );
+    assert_ne!(
+        stored(last),
+        &one_shot(&a, FULL),
+        "the new occupant's records are the old one's"
+    );
+}
+
+#[test]
+fn an_occupant_change_produces_its_field() {
+    let _one = serial();
+    check_occupant_change_new_field(&FieldService::new(Arc::new(Cpu), passes()));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    an_occupant_change_produces_its_field,
+    "with the trigger disconnected the occupant change starts no job",
+    expected = "no frame for the new occupant",
+    {
+        let _one = serial();
+        check_occupant_change_new_field(&FieldService::faulty(
+            Arc::new(Cpu),
+            passes(),
+            crate::field_service::Fault::NoTrigger,
+        ));
+    }
+);
+
 // ---- A key unchanged produces no recompute. ---------------------------------------------------------------------
 
 fn check_unchanged_key_recomputes_nothing(again: &SimConfig) {

@@ -13,10 +13,8 @@
 //! - [`compute_quad`] (`computeQuad(chart, quadID, simKey) → SimState[]`): [`compute_ic`] at each of a quad's samples.
 //! - [`step_once`] (`stepOnce(state, dt, params) → state'`): one `STEP` of the bound stepper at f64.
 //!
-//! **The occupant.** The sim key's integrator group is still empty (`SimConfig::integrator`), so it names no
-//! occupant. The plan is unclear here; chose to take the occupant as a type parameter `A: Advance`, as
-//! `first_slice::march` does, because the key cannot carry it yet and a type keeps the f64 march the same
-//! monomorphised source as the f32 one.
+//! **The occupant** is a type parameter `A: Advance`, as `first_slice::march`'s is, so the f64 march is the same
+//! monomorphised source as the f32 one; the sim key's own (`SimConfig::integrator`) is not read here.
 //!
 //! **Not here: the RK45 reference** ([`rk45`]). It is the Inspector's independent adaptive reference (integrator
 //! contract Part 2's table: "not a wrapper occupant"), so it implements neither `Stepper` nor `Advance` and no

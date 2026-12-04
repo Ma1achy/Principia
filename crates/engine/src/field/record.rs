@@ -6,8 +6,8 @@
 //! `kernel::payload::sim_state_from_ftle`, the CPU form of the shader's `sample_read`, at [`Stored::read`] and [`TIER`].
 //! [`Stored::bytes`] lays the records out at the ledger's offsets (`crate::synthetic`'s writers).
 //!
-//! **Where each value comes from**: the field's own march, Heggie × RK4 over the sync grid, each field written by the
-//! kernel's writer for it:
+//! **Where each value comes from**: the field's own march, the bound occupant through its seam ([`Seam`]) or Heggie ×
+//! RK4 directly ([`Direct`]), each field written by the kernel's writer for it:
 //! - `(r, p)` where the march stopped, and the label, from the march;
 //! - the monitored and detected fields (`E_0`, `Lz_0`, `saturated`, `dmin_pair`, `d_min`, `I_max`, `dE_max`, `dLz_max`,
 //!   `dE_reg`, `floor_hits`, `cap_hits`, `coll_floor`, the lagged shape register), from the wrapper's cadence through
@@ -17,29 +17,32 @@
 //!   [`Stored`] only ([`sample`]'s `word`);
 //! - the shape readout (`theta`, `_reserved`, `closure_min`, `closure_step`, `departed`) and the Welford co-moments
 //!   (`mean_y`, `C_ty`), at each sync boundary landed on ([`Boundaries`]);
-//! - `t_end_step`, the boundaries completed; `total_substeps`, `HgCount::accepted`; `budget_exhausted`, where the step
-//!   budget ran out;
+//! - `t_end_step`, the grid points completed; `total_substeps`, the steps the cadence followed; `budget_exhausted`,
+//!   where the step budget ran out;
 //! - the `ICDescriptor`, the decode's, narrowed once from f64.
 //!
 //! Each wrapping cadence only reads the state and passes every call on.
 //!
-//! **FTLE**: no shadow is marched under Heggie, so the record holds the failed shadow
+//! **FTLE**: no shadow is marched, so the record holds the failed shadow
 //! (`kernel::driver::failure::failed_shadow`): `S` the failed mark, `r_sh` and `p_sh` the sample's own `r` and `p`;
 //! the read side reads `ftle_valid` false and `ftle` NaN. `ensemble_spread` is not stored; it reads NaN.
 //!
-//! **The grid the counts are on**: the step counts (`t_end_step`, `t_dmin_step`, `closure_step`, the Welford `n`) count
-//! sync boundaries, and [`Stored::read`] carries `dt_macro = Δ_sync` and `horizon_steps` the boundary the march targets.
-//! The plan is unclear here; chose the sync grid because the march has no macro-step grid to count.
+//! **The grid the counts are on** ([`Grid`]): the step counts (`t_end_step`, `t_dmin_step`, `closure_step`, the Welford
+//! `n`) count the occupant's grid points, and [`Stored::read`] carries that grid's spacing as `dt_macro` and the point
+//! the march targets as `horizon_steps`: sync boundaries, `Δ_sync` apart, under a regularisation, which owns its time
+//! mapping; the sim key's macro-steps under `none`.
 
 use kernel::decode::{Degenerate, Ic};
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::escape_rule::DefaultRule;
 use kernel::detect::label::Fired;
 use kernel::detect::t0::t0;
-use kernel::driver::advance::{Cadence, Lent};
+use kernel::driver::advance::{Advance, AdvanceParams, Cadence, Lent, Reached};
 use kernel::driver::cadence::{WordCadence, WrapperCadence};
+use kernel::driver::carried::Carried;
 use kernel::driver::failure::{decode_failed, failed_shadow};
 use kernel::driver::shape::Readout;
+use kernel::driver::substep::{NsubThresholds, SubstepState};
 use kernel::driver::welford::{self, Welford};
 use kernel::driver::wrapper::monitored;
 use kernel::occupant::rk4::Rk4;
@@ -53,10 +56,12 @@ use kernel::payload::{
 use kernel::regularisation::az::{End, ExplicitTest};
 use kernel::regularisation::budget::latch_exhausted;
 use kernel::regularisation::heggie::{march, HgAdvanced, HgParams};
+use kernel::regularisation::sync::{boundary_at_or_before, delta_sync};
 use ledger::gen::read::Tier;
 
 use super::{Field, Outcome};
 use crate::contract::sim_config::EscapeRule;
+use crate::first_slice::MarchKey;
 
 /// One sample's stored record (the module's note): its `SimState` as the full tier's stored variant, its word and its
 /// `ICDescriptor`, as the fragment's group-1 buffers hold them, one element each.
@@ -176,24 +181,192 @@ pub fn narrow_descriptor(d: &ICDescriptorOf<f64>) -> ICDescriptor {
     }
 }
 
-/// One sample's march and what it stores: its [`Outcome`], its `SimState` and word, and where Heggie's march ended
-/// (`None` where the dispatch-time label settled it with no march).
+/// One sample's march and what it stores: its [`Outcome`], its `SimState` and word, and where the march ended, `X`
+/// ([`March::End`]): Heggie's `HgAdvanced` for its direct march, the trajectory's carried buffer for an occupant
+/// marched through the seam (`None` where the dispatch-time label settled it with no march).
 #[derive(Clone, Copy, Debug)]
-pub struct Sampled {
+pub struct Sampled<X = HgAdvanced<f32>> {
     /// The sample's outcome, the field's.
     pub outcome: Outcome,
     /// The full tier's stored `SimState`, the shadow the failed one.
     pub sim: SimStateFTLE,
     /// The sample's word.
     pub word: [u32; 4],
-    /// Heggie's march as it ended.
-    pub end: Option<HgAdvanced<f32>>,
+    /// The march as it ended.
+    pub end: Option<X>,
+}
+
+/// How a march from the IC ended: the state it stopped on, the steps the cadence followed, and why it stopped,
+/// [`Reached::Target`] only where it completed its grid.
+#[derive(Clone, Copy, Debug)]
+pub struct Ran {
+    /// The Cartesian state where the march stopped.
+    pub state: State<f32>,
+    /// The steps the cadence followed, `total_substeps`.
+    pub substeps: u32,
+    /// Why it stopped.
+    pub reached: Reached,
+}
+
+/// A march of one sample from its IC under a cadence that wraps the wrapper's ([`Sampling`]).
+pub trait March {
+    /// What the march hands back beside [`Ran`].
+    type End: Copy;
+
+    /// The march from `state` at `t = 0`, `cadence` after every step and at every grid point.
+    fn run<C: Cadence<f32>>(&self, state: &State<f32>, cadence: &mut C) -> (Ran, Self::End);
+}
+
+/// Heggie × RK4's direct march at runtime values (`kernel::regularisation::heggie::march`), to `k_target` sync
+/// boundaries: the march the trajectory interface reads (`crate::trajectory::Integrated`) and the reference the
+/// field's march through the seam is held to, bit for bit.
+#[derive(Clone, Copy, Debug)]
+pub struct Direct<'a> {
+    /// The boundaries marched to.
+    pub k_target: u32,
+    /// Heggie's values.
+    pub params: &'a HgParams<f32>,
+}
+
+impl March for Direct<'_> {
+    type End = HgAdvanced<f32>;
+
+    fn run<C: Cadence<f32>>(&self, state: &State<f32>, cadence: &mut C) -> (Ran, HgAdvanced<f32>) {
+        let out = march::<Rk4, f32, _, _>(
+            state,
+            self.k_target,
+            self.params,
+            cadence,
+            &mut ExplicitTest,
+        );
+        let reached = match out.count.end {
+            End::NonFinite => Reached::NonFinite,
+            End::Exhausted => Reached::Exhausted,
+            End::Done | End::Marching if out.boundary >= self.k_target => Reached::Target,
+            End::Done | End::Marching => Reached::Short,
+        };
+        let ran = Ran {
+            state: out.state,
+            substeps: out.count.accepted,
+            reached,
+        };
+        (ran, out)
+    }
+}
+
+/// The grid a march through the seam counts on, and the wrapper's substep law: an occupant that samples on its own
+/// sync grid (`Advance::OWN_SAMPLING`) counts sync boundaries, `Δ_sync` apart, to the last at or before the horizon;
+/// one that does not counts the sim key's macro-steps, `dt_macro` apart, to its `horizon_steps`, the wrapper's grid.
+/// Don't put a stepper on the sync grid: the substep law's thresholds are sized for `dt_macro`, and at `Δ_sync` its
+/// steps would be about a hundred times too long.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grid {
+    /// The grid's spacing in physical time.
+    pub quantum: f32,
+    /// The grid points the march targets.
+    pub steps: u32,
+    /// The substep law's `N_sub` thresholds, the sim key's.
+    pub thresholds: NsubThresholds,
+    /// The substep law's `N_max`, the sim key's.
+    pub n_max: u32,
+}
+
+impl Grid {
+    /// The grid of an occupant that samples on its own grid where `own_sampling`, under `key` to the horizon `t`.
+    pub fn of(own_sampling: bool, key: &MarchKey, t: f64) -> Grid {
+        let l = &key.loop_values;
+        let (quantum, steps) = if own_sampling {
+            let q = delta_sync::<f32>();
+            (q, boundary_at_or_before(t, f64::from(q)))
+        } else {
+            (l.dt_macro, l.horizon_steps)
+        };
+        Grid {
+            quantum,
+            steps,
+            thresholds: l.thresholds,
+            n_max: l.n_max,
+        }
+    }
+
+    /// The read side's values for records marched on this grid: `dt_macro` its spacing, `horizon_steps` its points,
+    /// `n_renorm` 0 and `delta_0` unused (no shadow).
+    pub fn read(&self) -> ReadParams {
+        ReadParams {
+            dt_macro: self.quantum,
+            delta_0: 0.0,
+            n_renorm: 0,
+            horizon_steps: self.steps,
+        }
+    }
+}
+
+/// The occupant `A` marched through its seam over a [`Grid`]: one `ADVANCE` per grid step, in the kernel wrapper's
+/// order (`kernel::driver::wrapper`): `N_sub` from the substep law on the cadence's `d²`, then `ADVANCE` with the
+/// trajectory's carried buffer, then, where the step reached its target and `A` does not sample on its own, the
+/// grid point's sample. It ends at the grid's last point, on the cadence's `done`, or where `ADVANCE` reports the
+/// march ended. An occupant that owns its time mapping ignores `N_sub` and lands each call on its sync boundary.
+#[derive(Clone, Copy, Debug)]
+pub struct Seam<'a, A> {
+    grid: &'a Grid,
+    occupant: core::marker::PhantomData<A>,
+}
+
+impl<'a, A> Seam<'a, A> {
+    /// `A` over `grid`.
+    pub fn on(grid: &'a Grid) -> Self {
+        Seam {
+            grid,
+            occupant: core::marker::PhantomData,
+        }
+    }
+}
+
+impl<A: Advance> March for Seam<'_, A> {
+    type End = Carried<f32>;
+
+    fn run<C: Cadence<f32>>(&self, state: &State<f32>, cadence: &mut C) -> (Ran, Carried<f32>) {
+        let g = self.grid;
+        let mut carried = Carried::unregistered();
+        let mut s = *state;
+        let mut geom = Geom::new(&s.m, &s.r);
+        let mut law = SubstepState::default();
+        let (mut k, mut substeps, mut last) = (0, 0u32, Reached::Target);
+        while k < g.steps && last == Reached::Target && !cadence.done() {
+            let n_sub = law.macro_step(cadence.bucket_d2(&s.r), &g.thresholds, g.n_max);
+            let params = AdvanceParams {
+                dt_macro: g.quantum,
+                n_sub,
+            };
+            let (out, reached) =
+                A::advance_carrying(&s, &geom, k, k + 1, &params, cadence, &mut carried);
+            (s, geom, last) = (out.state, out.geom, reached);
+            substeps += out.substeps;
+            if reached == Reached::Target {
+                k += 1;
+                if !A::OWN_SAMPLING {
+                    cadence.sample(&s, k, g.quantum);
+                }
+            }
+        }
+        let reached = match last {
+            Reached::NonFinite | Reached::Exhausted => last,
+            Reached::Target | Reached::Short if k >= g.steps => Reached::Target,
+            Reached::Target | Reached::Short => Reached::Short,
+        };
+        let ran = Ran {
+            state: s,
+            substeps,
+            reached,
+        };
+        (ran, carried)
+    }
 }
 
 /// The sample `ic`, decoded with the tag `degenerate`, marched by Heggie × RK4 at f32 over `k_target` sync boundaries
-/// with `params` under the collision threshold `radius` and the stop option `stop_on_escape` (the field module's
-/// note), and what it stores (the module's note). With `word` false the word's crossing cadence is not run and the
-/// word stored is `FGW_UNBOUND`, which every word-derived predicate, `last_symbol`'s among them, reads as invalid.
+/// with `params` ([`Direct`]) under the collision threshold `radius` and the stop option `stop_on_escape` (the field
+/// module's note), and what it stores (the module's note). With `word` false the word's crossing cadence is not run and
+/// the word stored is `FGW_UNBOUND`, which every word-derived predicate, `last_symbol`'s among them, reads as invalid.
 pub fn sample(
     ic: &Ic<f32>,
     degenerate: Option<Degenerate>,
@@ -203,57 +376,48 @@ pub fn sample(
     stop_on_escape: bool,
     word: bool,
 ) -> Sampled {
-    sample_with::<DefaultRule<f32>>(
+    sample_with::<_, DefaultRule<f32>>(
+        &Direct { k_target, params },
         ic,
         degenerate,
         radius,
-        k_target,
-        params,
         stop_on_escape,
         word,
     )
 }
 
-/// [`sample`] under the escape rule `rule`: the rule's type is the cadence's, picked here once per sample.
-#[allow(clippy::too_many_arguments)]
-pub fn sample_under(
+/// The sample marched by the occupant `A` through its seam over `grid` ([`Seam`]) under the escape rule `rule`, and
+/// what it stores: [`sample`]'s record, the march the bound occupant's. The rule's type is the cadence's, picked here
+/// once per sample.
+pub fn sample_under<A: Advance>(
     rule: EscapeRule,
+    grid: &Grid,
     ic: &Ic<f32>,
     degenerate: Option<Degenerate>,
     radius: CollisionRadius,
-    k_target: u32,
-    params: &HgParams<f32>,
     stop_on_escape: bool,
     word: bool,
-) -> Sampled {
+) -> Sampled<Carried<f32>> {
     use kernel::detect::escape_rule as r;
+    let seam = Seam::<A>::on(grid);
     let go = match rule {
-        EscapeRule::Fewbody => sample_with::<r::Fewbody<f32>>,
-        EscapeRule::Closure => sample_with::<r::Closure<f32>>,
-        EscapeRule::EnergyFloor => sample_with::<r::EnergyFloor<f32>>,
-        EscapeRule::DistanceFloor => sample_with::<r::DistanceFloor<f32>>,
-        EscapeRule::Chazy => sample_with::<r::Chazy<f32>>,
+        EscapeRule::Fewbody => sample_with::<_, r::Fewbody<f32>>,
+        EscapeRule::Closure => sample_with::<_, r::Closure<f32>>,
+        EscapeRule::EnergyFloor => sample_with::<_, r::EnergyFloor<f32>>,
+        EscapeRule::DistanceFloor => sample_with::<_, r::DistanceFloor<f32>>,
+        EscapeRule::Chazy => sample_with::<_, r::Chazy<f32>>,
     };
-    go(
-        ic,
-        degenerate,
-        radius,
-        k_target,
-        params,
-        stop_on_escape,
-        word,
-    )
+    go(&seam, ic, degenerate, radius, stop_on_escape, word)
 }
 
-fn sample_with<E: kernel::detect::escape_rule::EscapeRule<f32>>(
+fn sample_with<M: March, E: kernel::detect::escape_rule::EscapeRule<f32>>(
+    march: &M,
     ic: &Ic<f32>,
     degenerate: Option<Degenerate>,
     radius: CollisionRadius,
-    k_target: u32,
-    params: &HgParams<f32>,
     stop_on_escape: bool,
     word: bool,
-) -> Sampled {
+) -> Sampled<M::End> {
     let empty = if word {
         fgw_pack([0; 4], 0)
     } else {
@@ -301,32 +465,25 @@ fn sample_with<E: kernel::detect::escape_rule::EscapeRule<f32>>(
         r: ic.r,
         p: ic.p,
     };
-    let (out, last_symbol) = if word {
+    let ((ran, end), last_symbol) = if word {
         let mut word_cadence = WordCadence::new(Lent(&mut cadence), &ic.r, 0, Lent(&mut words[..]));
-        let out = {
-            let mut sampling = boundaries.around(&mut word_cadence);
-            march::<Rk4, f32, _, _>(&state, k_target, params, &mut sampling, &mut ExplicitTest)
-        };
+        let out = march.run(&state, &mut boundaries.around(&mut word_cadence));
         (out, word_cadence.mirror_last_symbol(0))
     } else {
-        let mut sampling = boundaries.around(&mut cadence);
-        let out =
-            march::<Rk4, f32, _, _>(&state, k_target, params, &mut sampling, &mut ExplicitTest);
-        (out, 0)
+        (march.run(&state, &mut boundaries.around(&mut cadence)), 0)
     };
-    let (code, detail) = match out.count.end {
-        End::NonFinite => (STATE_SIM_FAILED, super::failed_detail(&out.state)),
-        End::Exhausted => (STATE_RUNNING, 0),
-        End::Done | End::Marching if out.boundary >= k_target => (STATE_BOUNDED, 0),
-        End::Done | End::Marching => (STATE_RUNNING, 0),
+    let (code, detail) = match ran.reached {
+        Reached::NonFinite => (STATE_SIM_FAILED, super::failed_detail(&ran.state)),
+        Reached::Exhausted | Reached::Short => (STATE_RUNNING, 0),
+        Reached::Target => (STATE_BOUNDED, 0),
     };
     let labelled_march = set_detail(set_state(last_symbol, code), detail);
     let base = boundaries.store(SimStateBaseOf {
-        r: out.state.r,
-        p: out.state.p,
+        r: ran.state.r,
+        p: ran.state.p,
         packed_a: unset_latches(labelled_march),
-        total_substeps: out.count.accepted,
-        budget_bits: latch_exhausted(0, out.count.end == End::Exhausted),
+        total_substeps: ran.substeps,
+        budget_bits: latch_exhausted(0, ran.reached == Reached::Exhausted),
         ..SimStateBaseOf::default()
     });
     let labelled = monitored(base, &cadence);
@@ -337,7 +494,7 @@ fn sample_with<E: kernel::detect::escape_rule::EscapeRule<f32>>(
         },
         sim: failed_shadow(labelled),
         word: words[0].free_group_word,
-        end: Some(out),
+        end: Some(end),
     }
 }
 

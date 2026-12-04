@@ -95,7 +95,7 @@ pub fn sim(plane: Plane) -> SimConfig {
             z_locked: [0.0; 8],
         },
         links: Links::defaults(),
-        integrator: Integrator {},
+        integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: IMAGE_HORIZON },
         collision: Collision::default(),

@@ -90,7 +90,7 @@ fn sim(plane: Plane, window: Window, links: Links) -> SimConfig {
             z_locked: [0.0; 8],
         },
         links,
-        integrator: Integrator {},
+        integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: 75.0 },
         collision: Collision::default(),

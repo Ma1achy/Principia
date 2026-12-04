@@ -85,58 +85,47 @@ pub fn t_reason(window: f64) -> String {
     format!("min {window}")
 }
 
-/// The regularisation axis of the occupant (integrator_contract Part 2b).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Regularisation {
-    /// Off.
-    None,
-    /// Aarseth–Zare, kept for benchmarks.
-    AarsethZare,
-    /// Heggie: the default.
-    #[default]
-    Heggie,
-    /// logH.
-    LogH,
-}
-
-/// The stepper axis of the occupant (Part 2b); Euler is in the debug selection only, never offered here.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Stepper {
-    /// The kick–drift–kick leapfrog.
-    Kdk,
-    /// Yoshida-4.
-    Yoshida4,
-    /// Yoshida-6.
-    Yoshida6,
-    /// RK4: the default with Heggie.
-    #[default]
-    Rk4,
-}
+pub use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
 
 /// The regularisation selector: scope, value, label.
 pub const REGULARISATIONS: [(ScopeId, Regularisation, &str); 4] = [
-    ("run_reg_none", Regularisation::None, "none"),
-    (AARSETH, Regularisation::AarsethZare, "Aarseth–Zare"),
-    (HEGGIE, Regularisation::Heggie, "Heggie"),
-    ("run_reg_logh", Regularisation::LogH, "logH"),
+    (
+        "run_reg_none",
+        Regularisation::None,
+        Regularisation::None.label(),
+    ),
+    (
+        AARSETH,
+        Regularisation::AarsethZare,
+        Regularisation::AarsethZare.label(),
+    ),
+    (
+        HEGGIE,
+        Regularisation::Heggie,
+        Regularisation::Heggie.label(),
+    ),
+    (
+        "run_reg_logh",
+        Regularisation::LogH,
+        Regularisation::LogH.label(),
+    ),
 ];
 
 /// The stepper selector: scope, value, label.
 pub const STEPPERS: [(ScopeId, Stepper, &str); 4] = [
-    ("run_step_kdk", Stepper::Kdk, "KDK"),
-    ("run_step_yoshida4", Stepper::Yoshida4, "Yoshida-4"),
-    ("run_step_yoshida6", Stepper::Yoshida6, "Yoshida-6"),
-    ("run_step_rk4", Stepper::Rk4, "RK4"),
+    ("run_step_kdk", Stepper::Kdk, Stepper::Kdk.label()),
+    (
+        "run_step_yoshida4",
+        Stepper::Yoshida4,
+        Stepper::Yoshida4.label(),
+    ),
+    (
+        "run_step_yoshida6",
+        Stepper::Yoshida6,
+        Stepper::Yoshida6.label(),
+    ),
+    ("run_step_rk4", Stepper::Rk4, Stepper::Rk4.label()),
 ];
-
-/// The occupant: regularisation × stepper, Heggie × RK4 by default.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Occupant {
-    /// The regularisation.
-    pub regularisation: Regularisation,
-    /// The stepper.
-    pub stepper: Stepper,
-}
 
 pub use engine::contract::sim_config::EscapeRule;
 
@@ -315,8 +304,10 @@ pub struct Draft {
     pub text: Vec<String>,
     /// The field whose last typed value was refused, by its index in [`FIELDS`], with the note shown beside it.
     pub refused: Option<(usize, String)>,
-    /// The occupant.
-    pub occupant: Occupant,
+    /// The occupant, a mirror of the snapshot's `SimConfig::integrator` that the app refreshes each frame
+    /// ([`Draft::mirror_occupant`]); a pick is sent at once as a `SimField::Integrator`, a pair measured not to work
+    /// too, shown with its warning.
+    pub occupant: Integrator,
     /// The escape group, a mirror of the snapshot's `SimConfig::escape` that the app refreshes each frame
     /// ([`Draft::mirror`]); an edit of it is sent at once as a `SimField::Escape`, so the snapshot stays the one source.
     pub escape: Escape,
@@ -346,7 +337,7 @@ impl Default for Draft {
                 .collect(),
             sim,
             refused: None,
-            occupant: Occupant::default(),
+            occupant: Integrator::default(),
             escape: Escape::default(),
             fast_math: false,
             quality: Quality::default(),
@@ -444,6 +435,17 @@ fn set_rule(draft: &mut Draft, rule: EscapeRule, edits: &mut Vec<SetField>) {
     }
 }
 
+/// Picks the occupant `to`; one edit if it changed.
+fn set_occupant(draft: &mut Draft, to: Integrator, edits: &mut Vec<SetField>) {
+    if draft.occupant != to {
+        draft.occupant = to;
+        edits.push(SetField {
+            edit: Edit::Sim(SimField::Integrator(to)),
+            no_history: false,
+        });
+    }
+}
+
 /// Sets the stop option; one edit if it changed.
 fn set_stop(draft: &mut Draft, stop: bool, edits: &mut Vec<SetField>) {
     if draft.escape.stop_on_escape != stop {
@@ -456,6 +458,11 @@ impl Draft {
     /// Refreshes the draft's escape group from the snapshot's, so an undo, a redo or a loaded record shows.
     pub fn mirror(&mut self, escape: &Escape) {
         self.escape = escape.clone();
+    }
+
+    /// Refreshes the draft's occupant from the snapshot's, so an undo, a redo or a loaded record shows.
+    pub fn mirror_occupant(&mut self, integrator: &Integrator) {
+        self.occupant = *integrator;
     }
 
     /// Seeds the draft's `T_horizon` from the snapshot's `horizon`, when the window opens.
@@ -515,9 +522,17 @@ impl Draft {
 /// Enter on control `id`, as its click, against the snapshot's `horizon`; Recompute's edit is pushed to `edits`.
 pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<SetField>) {
     if let Some((_, r, _)) = REGULARISATIONS.iter().find(|(i, _, _)| *i == id) {
-        draft.occupant.regularisation = *r;
+        let to = Integrator {
+            regularisation: *r,
+            ..draft.occupant
+        };
+        set_occupant(draft, to, edits);
     } else if let Some((_, s, _)) = STEPPERS.iter().find(|(i, _, _)| *i == id) {
-        draft.occupant.stepper = *s;
+        let to = Integrator {
+            stepper: *s,
+            ..draft.occupant
+        };
+        set_occupant(draft, to, edits);
     } else if let Some((_, r, _)) = ESCAPE_RULES.iter().find(|(i, _, _)| *i == id) {
         set_rule(draft, *r, edits);
     } else if let Some((_, m, _)) = QUALITY_MODES.iter().find(|(i, _, _)| *i == id) {
@@ -784,10 +799,24 @@ fn integration(
         &REGULARISATIONS,
         o.regularisation,
     ) {
-        draft.occupant.regularisation = r;
+        let to = Integrator {
+            regularisation: r,
+            ..draft.occupant
+        };
+        set_occupant(draft, to, edits);
     }
     if let Some(s) = selector(ui, keys, "stepper", &STEPPERS, o.stepper) {
-        draft.occupant.stepper = s;
+        let to = Integrator {
+            stepper: s,
+            ..draft.occupant
+        };
+        set_occupant(draft, to, edits);
+    }
+    if let Some(warning) = engine::field::occupant::warning(draft.occupant) {
+        let note = RichText::new("measured bad")
+            .color(ui.visuals().warn_fg_color)
+            .small();
+        ui.label(note).on_hover_text(warning);
     }
     let fast = ui.add(Checkbox::new(&mut draft.fast_math, "compute fast-math"));
     keys.place(FAST_MATH, &fast);

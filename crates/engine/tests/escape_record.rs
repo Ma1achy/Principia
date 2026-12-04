@@ -26,8 +26,6 @@ use engine::contract::sim_uniforms::SimUniforms;
 use engine::contract::view_state::{export, restore};
 use engine::embed_payload::{escape_of, payload, Settings};
 use engine::field::field;
-use kernel::occupant::{Occupant, Selection};
-use kernel::regularisation::pairs::{Choice, HeggieTime};
 use render::embed::payload::Payload;
 use validation::negative_control;
 
@@ -54,7 +52,7 @@ fn sim(rule: EscapeRule, stop: bool, t: f64) -> SimConfig {
             z_locked: [0.0; 8],
         },
         links: Links::defaults(),
-        integrator: Integrator {},
+        integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t },
         collision: Collision::default(),
@@ -150,8 +148,6 @@ fn embedded(sim: &SimConfig) -> Vec<u8> {
     };
     let settings = Settings {
         uniforms: &uniforms,
-        stepper: Selection::Production(Occupant::Rk4),
-        regularisation: Choice::Heggie(HeggieTime::Eq22),
         fast_math: FastMath::Off,
         ensemble: (0, 1),
         brightness: None,

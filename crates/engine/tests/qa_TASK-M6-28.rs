@@ -51,7 +51,7 @@ fn sim() -> SimConfig {
             z_locked: [0.5; 8],
         },
         links: Links::defaults(),
-        integrator: Integrator {},
+        integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: 50.0 },
         collision: Collision::default(),

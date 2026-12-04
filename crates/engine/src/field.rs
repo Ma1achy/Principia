@@ -4,9 +4,10 @@
 //! **What the CPU backend computes** at each sample of the latent chart's `w × h` quad (`first_slice::Quad`, sample
 //! `(x, y)` at the window's point `((x + ½)/w, (y + ½)/h)`, row by row from the bottom left): the chart decoded at f64
 //! and narrowed once to f32, as `first_slice` does; the dispatch-time label of that IC (`kernel::detect::t0`), which
-//! settles a decode failure or a start already inside `r_coll` with no march; otherwise Heggie × RK4 at f32, registered
-//! once at `t = 0` and marched to the horizon over the sync grid (`kernel::regularisation::heggie::march`), with the
-//! wrapper's own cadence watching every step, so the collision detector, the projection and the invariant monitor run
+//! settles a decode failure or a start already inside `r_coll` with no march; otherwise the sim key's occupant
+//! ([`occupant`]; Heggie × RK4 by default) at f32, marched through the occupant seam over its grid
+//! ([`record::Seam`]): a regularised occupant registered once at `t = 0` and landing on the sync grid, `none` on the
+//! wrapper's macro-step grid under the substep law; with the wrapper's own cadence watching every step, so the collision detector, the projection and the invariant monitor run
 //! as they do under any occupant (`WrapperCadence`, labelled by `monitored`). A march that reaches the horizon is
 //! `bounded`; one whose step budget ran out is `running` (undetermined, as the wrapper labels it); one that went
 //! non-finite is `sim_failed`. **Escape** is the cadence's too (`kernel::detect::escape_rule`): at each sync boundary
@@ -19,6 +20,9 @@
 //!
 //! **The sync grid** is the register's `Δ_sync` (`kernel::regularisation::sync`), and the march stops on the latest
 //! boundary at or before the horizon ([`boundaries`]), never past it (integrator_contract Part 2a; R-565).
+//!
+//! **Every occupant pair runs** ([`occupant::check_cpu`]), one the kernel's pair table measured not to work with its
+//! warning ([`occupant::warning`]).
 //!
 //! **Heggie's other step-control values** are calibrations with no value in the register yet. The plan is unclear here;
 //! chose the integrator contract's radial-collision gate values (`η = 0.01`, the predictive limit's `f = 0.02`, the
@@ -41,6 +45,7 @@
 use kernel::chart::Latent;
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
+use kernel::driver::carried::Carried;
 use kernel::generated::links::Defaults;
 use kernel::occupant::State;
 use kernel::regularisation::heggie::{HgAdvanced, HgParams, DEFAULT_TIME};
@@ -54,6 +59,7 @@ use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 
 pub mod ensemble;
 pub mod measured;
+pub mod occupant;
 pub mod record;
 
 pub use ensemble::Supersampled;
@@ -288,9 +294,10 @@ pub struct Marched {
     pub end: Option<HgAdvanced<f32>>,
 }
 
-/// The march [`outcome_stopping`] reads its outcome from, with where it ended: the one march the field and the
-/// trajectory interface's integrator (`crate::trajectory::Integrated`) share, so a row the interface reads is a state
-/// the field's own march stands on. It is [`record::sample`]'s march, without the word.
+/// The march [`outcome_stopping`] reads its outcome from, with where it ended: Heggie × RK4's direct march
+/// ([`record::Direct`]), which the trajectory interface's integrator (`crate::trajectory::Integrated`) reads. The
+/// field's default occupant through the seam is this march bit for bit (`tests/field_record.rs`), so a row the
+/// interface reads is a state the default field's march stands on. It is [`record::sample`]'s march, without the word.
 pub fn marched(
     ic: &Ic<f32>,
     degenerate: Option<kernel::decode::degenerate::Degenerate>,
@@ -496,15 +503,16 @@ pub struct Marcher {
     decode_key: SimConfig,
     key: MarchKey,
     rule: crate::contract::sim_config::EscapeRule,
-    params: HgParams<f32>,
-    k_target: u32,
+    occupant: occupant::Bound,
+    grid: record::Grid,
     word: bool,
     horizon: f64,
 }
 
 impl Marcher {
-    /// The march of `sim`'s chart over `window`, `size` samples, the words marched where `word`. An error where the
-    /// sim key cannot be computed.
+    /// The march of `sim`'s chart over `window`, `size` samples, by `sim`'s occupant ([`occupant::bind`]), the words
+    /// marched where `word`. An error where the sim key cannot be computed, or where the field refuses its occupant
+    /// ([`occupant::OccupantRefused`]).
     pub fn new(
         sim: &SimConfig,
         window: Window,
@@ -512,8 +520,8 @@ impl Marcher {
         word: bool,
     ) -> Result<Self, ComputeError> {
         let key = uniforms_for(sim).map_err(|e| ComputeError(format!("{e:?}")))?;
-        let params = heggie_params();
-        let k_target = boundaries(sim.horizon.t, &params);
+        let occupant = occupant::bind(sim.integrator)?;
+        let grid = record::Grid::of(occupant.own_sampling, &key, sim.horizon.t);
         let quad = Quad {
             chart: latent(sim),
             window,
@@ -528,8 +536,8 @@ impl Marcher {
             decode_key,
             key,
             rule: sim.escape.rule,
-            params,
-            k_target,
+            occupant,
+            grid,
             word,
             horizon: sim.horizon.t,
         })
@@ -547,30 +555,38 @@ impl Marcher {
 
     /// Copy `copy` of sample `i`, row-major: copy 0 is the field's own sample.
     pub fn copy(&self, i: usize, copy: u32) -> Result<(Outcome, Record), ComputeError> {
+        let (outcome, record, _) = self.carrying(i, copy)?;
+        Ok((outcome, record))
+    }
+
+    /// [`Marcher::copy`] with the trajectory's carried buffer where its march ended, `None` where the dispatch-time
+    /// label settled the sample with no march: the occupant's own numbers, which say which occupant marched it.
+    pub fn carrying(
+        &self,
+        i: usize,
+        copy: u32,
+    ) -> Result<(Outcome, Record, Option<Carried<f32>>), ComputeError> {
         let out = decode_only_with::<Latent<f32>, Defaults>(
             &self.quad.chart,
             ensemble::point(&self.quad, i, copy),
             &self.decode_key,
             None,
         )?;
-        let s = record::sample_under(
+        let s = (self.occupant.march)(
             self.rule,
+            &self.grid,
             &narrow(&out.ic),
             out.degenerate,
             self.key.radius,
-            self.k_target,
-            &self.params,
             self.key.stop_on_escape,
             self.word,
         );
-        Ok((
-            s.outcome,
-            Record {
-                sim: s.sim,
-                word: s.word,
-                ic: record::narrow_descriptor(&out.descriptor),
-            },
-        ))
+        let record = Record {
+            sim: s.sim,
+            word: s.word,
+            ic: record::narrow_descriptor(&out.descriptor),
+        };
+        Ok((s.outcome, record, s.end))
     }
 
     /// Sample `i`: [`Marcher::copy`] 0.
@@ -580,7 +596,7 @@ impl Marcher {
 
     /// The read side's values for the records.
     pub fn read(&self) -> kernel::payload::ReadParams {
-        record::read_params(self.k_target, &self.params)
+        self.grid.read()
     }
 
     /// The field of `outcomes` with their `records`, both `w·h` in the field's order, as [`Cpu::stored_on`] returns

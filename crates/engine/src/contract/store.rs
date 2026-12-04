@@ -106,6 +106,10 @@ pub fn write(sim: &mut SimConfig, render: &mut RenderState, edit: Edit) -> Edit 
         Edit::Sim(SimField::Escape(escape)) => {
             Edit::Sim(SimField::Escape(replace(&mut sim.escape, escape)))
         }
+        Edit::Sim(SimField::Integrator(integrator)) => Edit::Sim(SimField::Integrator(replace(
+            &mut sim.integrator,
+            integrator,
+        ))),
         Edit::Sim(SimField::Links(links)) => {
             Edit::Sim(SimField::Links(replace(&mut sim.links, links)))
         }
@@ -282,6 +286,9 @@ pub fn edit_value(edit: &Edit) -> String {
             e.rule.id(),
             if e.stop_on_escape { ", stopping" } else { "" }
         ),
+        Edit::Sim(SimField::Integrator(i)) => {
+            format!("{} × {}", i.regularisation.id(), i.stepper.id())
+        }
         Edit::Sim(SimField::Links(links)) => links_text(links),
         Edit::Sim(SimField::SliceFrame { frame, basis }) => {
             let mut text = slice_frame(frame);
@@ -311,6 +318,7 @@ pub fn edit_path(edit: &Edit) -> &'static str {
         Edit::Sim(SimField::Window(_)) => "Chart.window",
         Edit::Sim(SimField::Horizon(_)) => "Horizon.t",
         Edit::Sim(SimField::Escape(_)) => "Escape",
+        Edit::Sim(SimField::Integrator(_)) => "Integrator",
         Edit::Sim(SimField::Links(_)) => "Links",
         Edit::Sim(SimField::SliceFrame { basis: None, .. }) => "Slice.frame",
         Edit::Sim(SimField::SliceFrame { basis: Some(_), .. }) => "Slice.frame Plane.q1 Plane.q2",

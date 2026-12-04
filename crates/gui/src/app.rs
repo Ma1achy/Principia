@@ -1570,6 +1570,7 @@ impl<S: EngineSide> App<S> {
     fn activate_in_window(&mut self, id: &str, edits: &mut Vec<SetField>, acts: &mut Acts) {
         let w = &mut self.windows;
         w.run.mirror(&self.snapshot.sim.escape);
+        w.run.mirror_occupant(&self.snapshot.sim.integrator);
         windows::run::activate(id, &mut w.run, &self.snapshot.sim.horizon, edits);
         windows::profiler::activate(id, &mut w.profiler);
         windows::display::activate(id, &mut w.display);
@@ -1644,6 +1645,7 @@ impl<S: EngineSide> App<S> {
                 |ui, keys| match window {
                     Window::Run => {
                         w.run.mirror(&snapshot.sim.escape);
+                        w.run.mirror_occupant(&snapshot.sim.integrator);
                         windows::run::show(ui, keys, &mut w.run, &snapshot.sim.horizon, edits)
                     }
                     Window::Profiler => {
