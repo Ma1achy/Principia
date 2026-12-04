@@ -465,7 +465,7 @@ fn same_plane_readout_names_the_mirrored_partner_and_writes_nothing() {
 // --- tilt_map_state -------------------------------------------------------------------------------------
 
 /// Criterion: `tilt_map` is the slice frame's, Tip as sheet by default, serialised `"tilt_map":"sheet"`, a record with
-/// no such field read as Lean each axis, a saved record restoring bitwise; choosing a map is one history
+/// no such field refused, a saved record restoring bitwise; choosing a map is one history
 /// entry, one Ctrl+Z restoring map, angles and basis together; choosing Lean each axis at τ₁ = 150° clamps it to 90° in
 /// that entry, sign kept (K15), and a switch back leaves it; the Tilt reset and Home leave the map (K7).
 #[test]
@@ -478,12 +478,13 @@ fn tilt_map_state_is_recorded_and_one_entry() {
         .replace(",\"tilt_map\":\"sheet\"", "")
         .replace("\"tau1\":0,\"tau2\":0,", "");
     assert!(!old.contains("tilt_map") && !old.contains("tau1"), "{old}");
-    let read = view_state::restore(&old).expect("an older record restores");
-    assert_eq!(
-        read.slice.frame.tilt_map,
-        TiltMap::Lean,
-        "absent, Lean each axis"
-    );
+    let refusal = view_state::restore(&old).expect_err("a record with no tilt map is refused");
+    assert!(refusal.contains("tilt_map"), "{refusal}");
+    rejects("a record that has its tilt map is refused", || {
+        view_state::restore(&text).expect_err("a record with no tilt map is refused");
+    });
+    let read = view_state::restore(&text).expect("a written record restores");
+    assert_eq!(read.slice.frame.tilt_map, TiltMap::Sheet);
     assert_eq!((read.slice.frame.tau1, read.slice.frame.tau2), (0.0, 0.0));
 
     let at = tilted_to(

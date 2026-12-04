@@ -1630,7 +1630,7 @@
   - TASK-M2-90
 - id: TASK-M7-44
   milestone: C7
-  title: 'The embedding''s tiers: the tier table, the drop from the bottom and never below physics, the colour flag and layout version 4, the report, old records, and capacity re-measured'
+  title: 'The embedding''s tiers: the tier table, the drop from the bottom and never below physics, the colour flag and layout version 4, the report, and capacity re-measured'
   depends_on:
   - TASK-M7-31
   - TASK-M7-32

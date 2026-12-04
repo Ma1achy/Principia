@@ -73,7 +73,7 @@ impl PresetHome {
 
 /// The base point of 01_main.png's system, which five of the mock's presets share.
 const ARTBOARD: PresetHome = PresetHome {
-    base: crate::mock::MOCK_Z0,
+    base: crate::defaults::Z0,
     window: 1.0,
 };
 

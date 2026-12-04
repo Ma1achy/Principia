@@ -11,6 +11,8 @@ pub mod capture;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cli;
 pub mod clock;
+pub mod defaults;
+pub mod device;
 pub mod dispatch;
 pub mod explore;
 #[cfg(not(target_arch = "wasm32"))]
@@ -130,6 +132,7 @@ mod tests {
     mod real_stain;
     mod real_stain_drawn;
     mod real_stepped;
+    mod real_without_mock;
     mod run_fields;
     mod save_view_as_chart;
     mod saved_latent_chart;

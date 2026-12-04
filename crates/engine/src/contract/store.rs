@@ -24,6 +24,8 @@ pub struct StateStore {
     render: RenderState,
     history: History,
     log: Vec<LogEntry>,
+    /// The time the next log entries carry, when a double fixes it; the wall clock when `None`.
+    stamp: Option<u64>,
 }
 
 impl StateStore {
@@ -34,12 +36,19 @@ impl StateStore {
             render,
             history: History::new(),
             log: Vec::new(),
+            stamp: None,
         }
     }
 
     /// The sim key as it stands: what the field service is handed.
     pub fn sim(&self) -> &SimConfig {
         &self.sim
+    }
+
+    /// Stamps the entries logged from now on with `at` milliseconds, in place of the wall clock's, so a double with a
+    /// deterministic clock gets deterministic logs; `None` returns to the wall clock.
+    pub fn set_log_time(&mut self, at: Option<u64>) {
+        self.stamp = at;
     }
 
     /// The render key as it stands, to read without taking the log ([`EngineInterface::snapshot`] hands it over).
@@ -51,7 +60,7 @@ impl StateStore {
     pub fn log(&mut self, severity: Severity, source: Source, message: String) {
         self.log.push(LogEntry {
             severity,
-            at: now_ms(),
+            at: self.stamp.unwrap_or_else(now_ms),
             source,
             message,
         });

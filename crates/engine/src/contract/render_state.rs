@@ -69,8 +69,7 @@ pub struct Overlays {
     pub grid: bool,
     /// Chart: the Burrau lattice (primitive triples).
     pub burrau_lattice: bool,
-    /// Chart: marks the pixels an edge kind class clamped or saturated. Absent in a saved set from before it existed.
-    #[serde(default)]
+    /// Chart: marks the pixels an edge kind class clamped or saturated.
     pub clamped_saturated: bool,
     /// Stain: class edges.
     pub class_edges: bool,

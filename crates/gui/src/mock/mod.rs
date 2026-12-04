@@ -22,19 +22,17 @@ pub mod quads;
 pub mod sample;
 pub mod stain;
 
-use engine::contract::history::History;
 use engine::contract::interface::EngineInterface;
-use engine::contract::log::{LogEntry, Severity, Source};
-use engine::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState, StainGraph};
+use engine::contract::log::{Severity, Source};
+use engine::contract::render_state::{RenderState, StainGraph};
 use engine::contract::set_field::{HistoryKey, SetField};
-use engine::contract::sim_config::{
-    Chart, Collision, Horizon, Integrator, KernelVariant, Latent, Links, Lock, Plane, Quality,
-    SimConfig, Slice, SliceFrame, Window, Z_Q3,
-};
+use engine::contract::sim_config::{Latent, Plane, SimConfig, Slice, SliceFrame, Window, Z_Q3};
 
 use crate::side::FigureView;
-use engine::contract::snapshot::{self, FrameSummary, LiveMemory, Precision, Snapshot, Tier};
-use engine::contract::store::write;
+use engine::contract::snapshot::{FrameSummary, LiveMemory, Precision, Snapshot};
+use engine::contract::store::StateStore;
+
+pub use crate::defaults::{Q1 as MOCK_Q1, Q2 as MOCK_Q2, T_MAX as MOCK_T_MAX, Z0 as MOCK_Z0};
 
 use self::canvas::Line;
 use self::clock::MockClock;
@@ -65,34 +63,11 @@ pub const MOCK_WARNING: &str = "mock warning (placeholder)";
 /// The error [`MockEngine::raise_error`] logs.
 pub const MOCK_ERROR: &str = "mock error (placeholder)";
 
-/// The mock's initial `z₀`: 01_main.png's eight values (placeholder content), its `z_β` converted from `sigmoid_beta`,
-/// `π·σ(0.410) − π/2`, the periodic link's control (R-898, R-1020; TASK-M2-57, `fixtures/mirror_step_baseline/gui_converted.json`).
-/// *Was:* `z_β = 0.410`.
-pub const MOCK_Z0: Latent = [
-    0.180,
-    0.31757693755701344,
-    0.0,
-    -0.227,
-    0.0,
-    0.312,
-    0.333,
-    0.333,
-];
-
-/// The mock's initial basis: `q₁ = 1·z_α`, `q₂ = 1·z_β`, the chart "z_α × z_β" at zoom 0, as 01_main.png's Chart
-/// rows read (placeholder content).
-pub const MOCK_Q1: Latent = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-/// See [`MOCK_Q1`].
-pub const MOCK_Q2: Latent = [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-
 /// The zoom, in octaves below the mock's initial scale, from which the mock reports `DECODE_SWITCHOVER` on the visible
 /// quads (placeholder content: the real engine raises it from its decode, deep_zoom §2).
 pub const MOCK_SWITCHOVER_OCTAVES: f64 = 20.0;
 /// The zoom from which the mock reports `AT_F32_FLOOR` (placeholder content).
 pub const MOCK_F32_FLOOR_OCTAVES: f64 = 23.0;
-
-/// The mock's horizon `T`, 01_main.png's scrubber's end, "of 50" (placeholder content).
-pub const MOCK_T_MAX: f64 = 50.0;
 
 /// The tile bounds' colour over the stand-in: white at half opacity (a look choice, R-390).
 pub const TILE_BOUNDS_RGBA: [f32; 4] = [1.0, 1.0, 1.0, 0.5];
@@ -102,13 +77,11 @@ pub const HOVER_RGB: [f32; 3] = [1.0, 1.0, 1.0];
 /// The mock engine.
 #[derive(Debug)]
 pub struct MockEngine {
-    sim: SimConfig,
-    render: RenderState,
-    /// The contract's one history, kept as every engine keeps it (R-52; gui_state_contract §2).
-    history: History,
+    /// The real engine's state store: the edits, the history and the log are its own, the mock only dresses its
+    /// snapshots.
+    store: StateStore,
     /// How many `SetField`s it has applied, keyed or not.
     applied: u64,
-    log: Vec<LogEntry>,
     clock: MockClock,
     stain: FakeStain,
     /// What the test hook flags in the figure as last drawn.
@@ -170,11 +143,8 @@ impl MockEngine {
     fn with_clock(clock: MockClock) -> Self {
         let (sim, render) = state(0.0);
         Self {
-            sim,
-            render,
-            history: History::new(),
+            store: StateStore::new(sim, render),
             applied: 0,
-            log: Vec::new(),
             clock,
             stain: legend::default_stain(),
             flagged: invalid::Flagged::default(),
@@ -192,7 +162,7 @@ impl MockEngine {
 
     /// Whether View › Debug view is on (`RenderState`'s `debug_view`).
     pub fn debug_view(&self) -> bool {
-        self.render.debug_view
+        self.store.render().debug_view
     }
 
     /// What the test hook flags in the figure as last drawn.
@@ -214,12 +184,12 @@ impl MockEngine {
             return;
         };
         let seen = WarnedView {
-            plane: self.sim.plane.clone(),
-            window: self.sim.chart.window,
+            plane: self.store.sim().plane.clone(),
+            window: self.store.sim().chart.window,
             invalid,
         };
         if self.warned.as_ref() != Some(&seen) {
-            let chart = crate::explore::manifold_view::View::of(&self.sim.plane).name();
+            let chart = crate::explore::manifold_view::View::of(&self.store.sim().plane).name();
             self.push(
                 Severity::Warn,
                 Source::App,
@@ -253,7 +223,7 @@ impl MockEngine {
     /// the sim key since the last span discards every quad first (R-406; R-462 J4; R-468 E3).
     pub fn show_span(&mut self, span: [f64; 4]) {
         let k = self.quad_scale();
-        let key = sim_key(&self.sim);
+        let key = sim_key(self.store.sim());
         if self.integrated.sim.as_ref() != Some(&key) {
             self.integrated = Integrated {
                 sim: Some(key),
@@ -263,7 +233,7 @@ impl MockEngine {
             return;
         }
         self.integrated.span = Some((span, k));
-        for quad in quads::quads_at(&self.sim.plane, span, k) {
+        for quad in quads::quads_at(&self.store.sim().plane, span, k) {
             if self.integrated.held.insert(quad.map(f64::to_bits)) {
                 self.integrated.quads.push(quad);
             }
@@ -294,9 +264,9 @@ impl MockEngine {
     /// [`MockEngine::marks`] over the figure's span `span` (`[s₀, t₀, s₁, t₁]`): with the egui layer hidden, the
     /// fake quads' bounds over the whole window, the extra quads at the shown quads' size (R-406).
     pub fn marks_over(&self, span: [f64; 4]) -> Vec<Line> {
-        let plane = &self.sim.plane;
+        let plane = &self.store.sim().plane;
         let mut lines = Vec::new();
-        if self.render.overlays.tile_bounds {
+        if self.store.render().overlays.tile_bounds {
             lines.extend(
                 quads::bounds_at(plane, span, self.quad_scale())
                     .into_iter()
@@ -307,7 +277,7 @@ impl MockEngine {
                     }),
             );
         }
-        if let Some(at) = self.render.hover.at {
+        if let Some(at) = self.store.render().hover.at {
             let path = sample::hover_path(plane, at);
             lines.extend(path.windows(2).map(|w| {
                 let [r, g, b] = HOVER_RGB;
@@ -337,17 +307,19 @@ impl MockEngine {
     }
 
     fn push(&mut self, severity: Severity, source: Source, message: String) {
-        self.log.push(LogEntry {
-            severity,
-            at: MOCK_START_MS + self.clock.elapsed_ms(),
-            source,
-            message,
-        });
+        self.stamp();
+        self.store.log(severity, source, message);
+    }
+
+    /// The store's next log entries carry the mock clock's time, so the logs are the same on every run.
+    fn stamp(&mut self) {
+        self.store
+            .set_log_time(Some(MOCK_START_MS + self.clock.elapsed_ms()));
     }
 
     /// The stain graph as the mock holds it now, which its preview is drawn from.
     pub fn graph(&self) -> &StainGraph {
-        &self.render.stain_graph
+        &self.store.render().stain_graph
     }
 
     /// Recompiles the stain, as the Problems pane's Recompile asks: logs [`stain::RECOMPILED`] from the stain.
@@ -358,19 +330,24 @@ impl MockEngine {
     /// The mock's `computeIC` (trajectory_viewing §1, §6): the sample of the IC `ic`, given at the figure point `at`,
     /// integrated under the horizon as it stands and read at the playhead, as the hover's sample is (R-453 D5).
     pub fn compute_ic(&self, ic: &Latent, at: [f64; 2]) -> engine::contract::sample::Sample {
-        sample::integrate(*ic, at, self.render.playhead.t, self.sim.horizon.t)
+        sample::integrate(
+            *ic,
+            at,
+            self.store.render().playhead.t,
+            self.store.sim().horizon.t,
+        )
     }
 
     /// The chart the stand-in is drawn for: the plane `(z₀, q₁, q₂)` as the mock holds it now.
     pub fn plane(&self) -> &Plane {
-        &self.sim.plane
+        &self.store.sim().plane
     }
 
     /// The zoom, in octaves below the initial scale: `−log₂` of the longer basis vector's length.
     fn octaves(&self) -> f64 {
         let norm = |q: &Latent| q.iter().map(|v| v * v).sum::<f64>().sqrt();
-        -norm(&self.sim.plane.q1)
-            .max(norm(&self.sim.plane.q2))
+        -norm(&self.store.sim().plane.q1)
+            .max(norm(&self.store.sim().plane.q2))
             .log2()
     }
 }
@@ -381,125 +358,62 @@ impl Default for MockEngine {
     }
 }
 
-/// The mock's initial state: the chart "z_α × z_β" at 01_main.png's `z₀`, unlocked, the horizon [`MOCK_T_MAX`], every
-/// overlay off, no hover, the stain graph 02_stain.png's (`stain`), the other groups empty, the physics kernel and
-/// `t = 0.0` (placeholder content).
+/// The mock's initial state: [`crate::defaults::state`] with the stain graph 02_stain.png's (`stain`), at `t`.
 pub fn state(t: f64) -> (SimConfig, RenderState) {
-    (
-        SimConfig {
-            chart: Chart {
-                window: Window::SQUARE,
-                mapping: Default::default(),
-            },
-            plane: Plane {
-                z0: MOCK_Z0,
-                q1: MOCK_Q1,
-                q2: MOCK_Q2,
-            },
-            slice: Slice {
-                frame: SliceFrame::along(Z_Q3),
-            },
-            lock: Lock {
-                locked: false,
-                z_locked: [0.0; 8],
-            },
-            links: Links::defaults(),
-            integrator: Integrator {},
-            kernel_variant: KernelVariant::Physics,
-            horizon: Horizon { t: MOCK_T_MAX },
-            collision: Collision::default(),
-            escape: Default::default(),
-            quality: Quality {},
-        },
-        RenderState {
-            stain_graph: stain::default_graph(),
-            overlays: Overlays::default(),
-            palette: Palette {},
-            playhead: Playhead { t },
-            hover: Hover::default(),
-            debug_view: false,
-        },
-    )
-}
-
-impl MockEngine {
-    /// Applies `edit` and records it in the history under `key`, logging what the history returns, each line an `info`
-    /// entry from `contract`.
-    fn apply(&mut self, edit: SetField, key: Option<HistoryKey>) {
-        self.applied += 1;
-        let before = write(&mut self.sim, &mut self.render, edit.edit.clone());
-        let lines = self.history.record(before, &edit, key);
-        self.log_lines(lines);
-    }
-
-    fn log_lines(&mut self, lines: Vec<String>) {
-        for line in lines {
-            self.push(Severity::Info, Source::Contract, line);
-        }
-    }
+    crate::defaults::state(t, stain::default_graph())
 }
 
 impl EngineInterface for MockEngine {
     fn set_field(&mut self, edit: SetField) {
-        self.apply(edit, None);
+        self.applied += 1;
+        self.stamp();
+        self.store.set_field(edit);
     }
 
     fn set_field_under(&mut self, edit: SetField, key: HistoryKey) {
-        self.apply(edit, Some(key));
+        self.applied += 1;
+        self.stamp();
+        self.store.set_field_under(edit, key);
     }
 
     fn end_key(&mut self, key: HistoryKey) {
-        let lines = self.history.end_key(key);
-        self.log_lines(lines);
+        self.stamp();
+        self.store.end_key(key);
     }
 
     fn snapshot(&mut self) -> Snapshot {
         let octaves = self.octaves();
-        Snapshot {
-            sim: self.sim.clone(),
-            render: self.render.clone(),
-            tier: Tier {},
-            history: snapshot::History {
-                undo_depth: self.history.undo_depth(),
-                redo_depth: self.history.redo_depth(),
-            },
-            precision: Precision {
-                decode_switchover: octaves >= MOCK_SWITCHOVER_OCTAVES,
-                at_f32_floor: octaves >= MOCK_F32_FLOOR_OCTAVES,
-            },
-            frame: MOCK_FRAME,
-            log: std::mem::take(&mut self.log),
-            legend: {
-                let mut legend = legend::evaluate(&self.stain);
-                if self.render.debug_view {
-                    legend.keys.push(legend::debug_key(&self.flagged));
-                }
-                legend
-            },
-            sample: self.render.hover.at.map(|at| {
-                sample::sample(
-                    &self.sim.plane,
-                    at,
-                    self.render.playhead.t,
-                    self.sim.horizon.t,
-                )
-            }),
-        }
+        let mut snapshot = self.store.snapshot();
+        snapshot.precision = Precision {
+            decode_switchover: octaves >= MOCK_SWITCHOVER_OCTAVES,
+            at_f32_floor: octaves >= MOCK_F32_FLOOR_OCTAVES,
+        };
+        snapshot.frame = MOCK_FRAME;
+        snapshot.legend = {
+            let mut legend = legend::evaluate(&self.stain);
+            if snapshot.render.debug_view {
+                legend.keys.push(legend::debug_key(&self.flagged));
+            }
+            legend
+        };
+        snapshot.sample = snapshot.render.hover.at.map(|at| {
+            sample::sample(
+                &snapshot.sim.plane,
+                at,
+                snapshot.render.playhead.t,
+                snapshot.sim.horizon.t,
+            )
+        });
+        snapshot
     }
 
     fn undo(&mut self) {
-        let (sim, render) = (&mut self.sim, &mut self.render);
-        let lines = self.history.undo(|before| {
-            write(sim, render, before);
-        });
-        self.log_lines(lines);
+        self.stamp();
+        self.store.undo();
     }
 
     fn redo(&mut self) {
-        let (sim, render) = (&mut self.sim, &mut self.render);
-        let lines = self.history.redo(|after| {
-            write(sim, render, after);
-        });
-        self.log_lines(lines);
+        self.stamp();
+        self.store.redo();
     }
 }

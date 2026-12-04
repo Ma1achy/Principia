@@ -309,11 +309,8 @@ fn check_refused(text: &str, param: &str) {
     }
 }
 
-/// No serde attribute in `src` (sim_config.rs) skips or defaults a field, but the slice frame's map and angles: a view
-/// saved before they were recorded reopens under Lean each axis at the angles its basis reads, the one reading of an
-/// absent field the contract gives. Any link field, or any other, defaulted fails.
+/// No serde attribute in `src` (sim_config.rs) skips or defaults a field: every field is read as written.
 fn check_no_defaulted_field(src: &str) {
-    const ABSENT_READS: [&str; 3] = ["pub tilt_map: TiltMap,", "pub tau1: f64,", "pub tau2: f64,"];
     let lines: Vec<&str> = src.lines().collect();
     for (i, line) in lines.iter().enumerate() {
         if !line.trim_start().starts_with("#[serde") {
@@ -325,8 +322,8 @@ fn check_no_defaulted_field(src: &str) {
             .find(|l| !l.starts_with("#[") && !l.starts_with("///"))
             .unwrap_or("");
         assert!(
-            !(line.contains("skip") || line.contains("default")) || ABSENT_READS.contains(&field),
-            "sim_config.rs has `{line}` on `{field}`: a link field may be skipped or defaulted"
+            !(line.contains("skip") || line.contains("default")),
+            "sim_config.rs has `{line}` on `{field}`: a field may not be skipped or defaulted"
         );
     }
 }
