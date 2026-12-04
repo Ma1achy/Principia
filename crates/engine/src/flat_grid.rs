@@ -135,7 +135,8 @@ impl FlatGrid {
 
     /// The records of copy 0 and their first slots on the latent chart `chart` over `window` under the sim key `sim`
     /// (its kernel variant), each sample decoded at f64 at its window point and narrowed once, its stop index
-    /// `k_stop`.
+    /// `k_stop`. Refused where the survey bakes no variant of `sim`'s occupant
+    /// (`crate::field::occupant::check_gpu`).
     pub fn latent_records(
         &self,
         chart: &Latent<f32>,
@@ -144,6 +145,7 @@ impl FlatGrid {
         radius: CollisionRadius,
         k_stop: u32,
     ) -> Result<Slots, ComputeError> {
+        crate::field::occupant::check_gpu(sim.integrator)?;
         let mut out = Slots::with_capacity(self.samples());
         for i in 0..self.samples() {
             let [s, t] = self.point(i);

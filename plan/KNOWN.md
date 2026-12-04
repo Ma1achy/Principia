@@ -112,3 +112,6 @@ delete its line when it's done.
   Gram solve carries the difference into the other coordinate: 54 of the 330 chart-and-state cases in `one_projection_agreement` (latent and mass simplex)
   differ by up to 39 052 f32 eps in the decoded state (held there only to a regression bound). Find whether the f32
   clamp should be placed on an f32-representable value, and the point's accuracy near the clamp that gives.
+- **The occupant choice reaches the CPU field only.** The GPU survey bakes Heggie × RK4 alone and refuses every other
+  pair (`engine::field::occupant::check_gpu`) until the baked compute variants carry the regularisations; the
+  trajectory interface (`engine::trajectory::Integrated`) marches Heggie × RK4 whatever the sim key names.

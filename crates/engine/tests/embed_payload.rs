@@ -18,8 +18,6 @@ use engine::embed_payload::{decoder_identity, fingerprint, hex, payload, recreat
 use engine::stain::StainGraph;
 use kernel::decode::{decode, Ic};
 use kernel::generated::links::Defaults;
-use kernel::occupant::{Occupant, Selection};
-use kernel::regularisation::pairs::{Choice, HeggieTime};
 use render::embed::payload::{Payload, Refusal};
 
 fn state() -> (SimConfig, RenderState) {
@@ -42,7 +40,7 @@ fn state() -> (SimConfig, RenderState) {
                 z_locked: [0.0; 8],
             },
             links: Links::defaults(),
-            integrator: Integrator {},
+            integrator: Integrator::default(),
             kernel_variant: KernelVariant::Physics,
             horizon: Horizon { t: 50.0 },
             collision: Collision::default(),
@@ -68,8 +66,6 @@ fn written(fast_math: FastMath) -> Payload {
         &render,
         &Settings {
             uniforms: &uniforms,
-            stepper: Selection::Production(Occupant::Rk4),
-            regularisation: Choice::Heggie(HeggieTime::Eq22),
             fast_math,
             ensemble: (3, 9),
             brightness: None,

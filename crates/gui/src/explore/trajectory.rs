@@ -424,7 +424,7 @@ impl Inputs {
         let sim = &snapshot.sim;
         Self {
             horizon: sim.horizon.clone(),
-            integrator: sim.integrator.clone(),
+            integrator: sim.integrator,
             kernel_variant: sim.kernel_variant,
             collision: sim.collision.clone(),
             quality: sim.quality.clone(),
