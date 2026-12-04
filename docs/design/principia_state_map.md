@@ -5,7 +5,7 @@ playhead, on a chart. The node is **Chart position**. It works on every chart, t
 layers (SM11). Shape n̂ is a different node and stays exactly as it is. The prototype `demo/state_flow.html` is the reference; where this file and it disagree, the
 prototype's code is the transcription source and the disagreement is queued. Quote §0 verbatim in the ruling.*
 
-*Ported by R-542 (21 Oct 2026) from the bundle as delivered, the state-map bundle (2026),
+*Ported (21 Oct 2026) from the bundle as delivered, the state-map bundle (2026),
 its headings unchanged. The prototype is `docs/gui/reference/state_map/state_flow.html` and the art boards are
 `docs/gui/reference/state_map/boards/` (reference mocks, not ported as code); the bundle's `demo/state_flow.html` and
 `boards/` read as those, and its measurement scripts `tests/*.js` stay in the state-map bundle (2026),
@@ -18,7 +18,7 @@ is noted where it applies, and SM13's "Ruled" paragraph lists them.
 The prototype was read as source; it was not run in a browser. The trace's "F1" this file cites is R-538's TF1
 (`principia_lines.md` §8).*
 
-*Amended by R-543 (21 Oct 2026), the tiling follow-up, the state-map tiling follow-up (2026) (its
+*Amended (21 Oct 2026), the tiling follow-up, the state-map tiling follow-up (2026) (its
 `INSTRUCTION.md` the human's ruling): colour maps that tile the infinite plane. §0 gains the follow-up's words; SM6 and
 SM11 gain the **Torus** gradient, SM8 and SM11 the Picture's **wrap mode** and **Dim past the square**, SM8 the
 **Checkerboard, tileable** picture, SM11's lightness paragraph and SM15's Problems the Torus among the bases that spend
@@ -87,7 +87,7 @@ separates systems a Torus period apart is RQ-507."*
 > "Chart position" — chosen for the node, one node with a time setting (playhead, t = 0 or a fixed t) in place of the
 > two working names "Where now" and "Where at t = 0".
 
-*The follow-up of 21 Oct 2026 (R-543): the human's words, the state-map tiling follow-up (2026)
+*The follow-up of 21 Oct 2026: the human's words, the state-map tiling follow-up (2026)
 §0 verbatim, "here" in its last line being that bundle:*
 
 > > "i geuss what i'm reaching for are colour maps that tile cleanly over the whole infinire plane because the tiling is

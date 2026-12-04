@@ -184,7 +184,7 @@ second Burrau anchor (REQ-VAL-336).
 ### 1.6 Agekyan–Anosova region D — the near-rest starts (R-592)
 
 *Ported from the papers by R-592 (closes RQ-566, RQ-571 and RQ-573; RQ-570 stays open, and R-632 closes it). The
-papers are in Agekyan & Anosova's papers, a record and not authority (R-1, R-159): this section is the port.*
+papers are in Agekyan & Anosova's papers, a record and not authority: this section is the port.*
 
 **Sources.** I: T. A. Agekyan and Zh. P. Anosova, "A study of the dynamics of triple systems by means of statistical
 sampling", *Soviet Astronomy* 11(6), 1006–1014 (1968), from *Astron. Zh.* 44(6), 1261–1273 (1967), ADS

@@ -35,6 +35,6 @@ The replication suite's targets OC-5, OC-5's counting convention run as engine t
 
 ## Notes
 - The atlas data are used under CC BY 4.0, credited to https://www.threebodyorbits.com with the Three Body Orbits snapshot (2026)'s per-family credits, on every fixture, export and figure. `atlas-params.json` never enters the repo (`scripts/check_no_atlas_params.sh`); no task may commit it.
-- One of the orbit catalogue's six tests (the Three Body Orbits snapshot (2026) § "What to do with it (an addition to tier A)"), folded in by R-629.
+- One of the orbit catalogue's six tests (the Three Body Orbits snapshot (2026) § "What to do with it (an addition to tier A)").
 - Reference data are read from the records named in each requirement's verify; the records stay records (R-159), and the contract is `principia_dd_replication.md`.
 - *30 Oct 2026 (R-649, R-650):* moved to M9, external replication, and renumbered: formerly TASK-M3-44 (milestone M3). Its targets are measurements, never gates: each is scored in M9, or early as a peek (information only, `docs/verification/peek_log.md`), and its outcome is PASS, EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a failure that blocks; like-for-like is checked first, and nothing is tuned, loosened or special-cased to pass (`docs/design/principia_dd_replication.md` § "12.3 Outcomes, the like-for-like check and the forbidden moves"). The tier each binds is § "12.2 Tiers"'s: (b).

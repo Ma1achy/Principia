@@ -104,7 +104,7 @@ The abbreviations the plan uses, with the sources they stand for.
 | PL26 | the precision-ladder proposal; its §5 has twelve tests; nothing in it in force |
 | LR | the literature review, fourth revision: §13 periodic-orbit catalogues, §14 validation targets, §15 gaps |
 | ATP | "Mapping the Three Body Orbits atlas into Principia: a plan" (26 Oct 2026), deliverables D1–D7, as PLAN.md reports them; not a source of any reference value |
-| FND | the prototype's findings (`docs/reference/prin-rs/FINDINGS.md`), a record (R-159) |
+| FND | the prototype's findings (`docs/reference/prin-rs/FINDINGS.md`), a record |
 
 **Data terms.** The atlas's catalogue and its extracted CSV are used under CC BY 4.0, attributed to
 `https://www.threebodyorbits.com`, with the per-family credits of `OC26/CITATIONS.md`; every figure that uses them
@@ -277,7 +277,7 @@ failures. A separate raised-cap run evaluates them: TASK-M4-26, closing REQ-VAL-
 | OC-1 (DRAFT-VAL-01) | REQ-VAL-201 | V / A | the Three Body Orbits atlas's catalogued periods and refined initial conditions (`threebodyorbits_ics.csv`, 3,916 rows with refined closure < 1e-9) | none (Path A) | M9 | exact | REQ-VAL-202 (calibration, R-71) | TASK-M9-02 |
 | OC-2 | REQ-VAL-214 | V / A | the atlas's catalogued E and L per row (`E_cat`, `L_cat`) | none (Path A, through encode and decode) | M9 | exact | REQ-VAL-215 (calibration, R-71) | TASK-M9-01 |
 | AT-D6 | REQ-VAL-216 | V / A | the atlas's published initial conditions, every row | Latent (8D) | M9 | exact | REQ-VAL-217 (calibration, R-71) | TASK-M9-01 |
-| OC-3 | REQ-VAL-218 | V / A | the atlas's `closure_published` per row; the high-precision record's comparison of Li & Liao 2017's five rows with Hristov et al.'s digits (the high-precision initial conditions (2026)) | none (Path A) | M9 | measurement (a disagreement is information) | REQ-VAL-219 (calibration, R-71) | TASK-M9-03 |
+| OC-3 |  | V / A | the atlas's `closure_published` per row; the high-precision record's comparison of Li & Liao 2017's five rows with Hristov et al.'s digits (the high-precision initial conditions (2026)) | none (Path A) | M9 | measurement (a disagreement is information) | calibration | TASK-M9-03 |
 | OC-5 (folded into W-1 by PLAN.md; the syzygy count only) | REQ-VAL-220 | V / A | the atlas's syzygy count `syz` per row | none (Path A) | M9 | exact (a count) | none: an integer count, compared exactly | TASK-M9-04 |
 | OC-6 | REQ-VAL-222 | V / A | the atlas's 41 families | none | M9 | a report | none: a report | TASK-M9-05 |
 | AT-D2 (folded into REQ-VAL-076's row by PLAN.md) | REQ-VAL-308 | V / B | the atlas's 311 free-fall orbits on their nine mass planes (§ 4.3) | Latent `z_q = 0`; MassSimplex points | M9 | qualitative + a calibrated threshold | REQ-VAL-137's (the existing threshold for REQ-VAL-076) | TASK-M9-34 |
@@ -345,7 +345,7 @@ about 52 (`principia_dd_validation_orbits.md` §1.5) and inside R-610's cap of 2
 | B-2 (+ the 25 Oct tier A's Burrau Lyapunov time) | REQ-VAL-246 | R / B | Boekholt, Moerman & Portegies Zwart 2021, Eq. 1 and Fig. 5: λ₁₀ = 0.101 ± 0.005, τ_L = 4.3 ± 0.2, fitted over all ζ, relativistic runs included | BodyPlane, the Burrau pixel | M9 | statistical (loose) | REQ-VAL-247 (calibration, R-71) | TASK-M9-16 |
 | V-6 | REQ-VAL-248 | R / A | Valtonen et al. 2016, Fig. 3.16 (p. 79): Mikkola's near-Pythagorean bounce orbit, digitised starts (`fig3_16_mikkola_markers.csv`) | BodyPlane around Burrau; Latent | M9 | exact once shot; qualitative against the figure | REQ-VAL-249 (calibration, R-71) | TASK-M9-16 |
 | PL-8, its first half | REQ-VAL-250 | V / C | R-33's independent arbitrary-precision reference, on the nominal Burrau pixel to t ≈ 60 | BodyPlane, the Burrau pixel | M3 | exact | REQ-VAL-251 (calibration, R-71) | TASK-M3-27 (was TASK-M3-56: R-650; internal, § 12.1) |
-| SP-2, the converged Burrau reference (an anchor smoke test, R-650) | REQ-VAL-336 | R / A | Portegies Zwart & Boekholt 2018 (CNSNS 61, 160; arXiv:1802.00970v1), Table 2 (Portegies Zwart & Boekholt 2018's Table 2, transcribed twice), from Table 1's start (SP-1's): the state at t = 100, unperturbed and perturbed (δx = 10⁻¹⁰ on mass 3); after every velocity is reversed at t = 100, the state at t = 200, against the initial condition (a reversibility check) and against Table 2's t = 200 values (a trajectory check) (R-646) | BodyPlane, the Burrau pixel; R-33's convergence reference | M3 | exact against a convergence reference, for gross breakage only | REQ-VAL-337 (calibration, R-71) | TASK-M3-27 |
+| SP-2, the converged Burrau reference (an anchor smoke test) |  | R / A | Portegies Zwart & Boekholt 2018 (CNSNS 61, 160; arXiv:1802.00970v1), Table 2 (Portegies Zwart & Boekholt 2018's Table 2, transcribed twice), from Table 1's start (SP-1's): the state at t = 100, unperturbed and perturbed (δx = 10⁻¹⁰ on mass 3); after every velocity is reversed at t = 100, the state at t = 200, against the initial condition (a reversibility check) and against Table 2's t = 200 values (a trajectory check) | BodyPlane, the Burrau pixel; the convergence reference | M3 | exact against a convergence reference, for gross breakage only | calibration | TASK-M3-27 |
 
 *30 Oct 2026 (R-650):* PL-8's first half compares our f64 with our own R-33 reference, so it is internal and stays
 in M3, closed by TASK-M3-27 beside SP-1 and SP-2. SP-2 was PLAN.md § 3.2's proposed row (28 Oct 2026; R-646 its
@@ -427,7 +427,7 @@ over the systems that end before 200 (rule 18; RQ-592).
 *28 Oct 2026:* R-636 closes RQ-592: GG-1's systems that end past 200 are recorded as "not evaluated within cap", never
 as failures, and GG-1 waits on RQ-598 alone.
 *28 Oct 2026:* R-637 closes RQ-598 with option (a), and R-638, R-640, R-641 and R-642 rule how GG-1 and BR-1 are
-scored, R-642 governing where they differ (the Brutus run record (2026) § 6 is the record):
+scored, the later record governing where they differ (the Brutus run record (2026) § 6 is the record):
 - **The authors' own data scores directly, not provisionally.** BR-1 against the 180 trajectories of
   `github.com/pgbreen/NVM` at `a35c378`, never committed (no licence; their per-file sha256 table is in the record),
   which cover 180 of the paper's ~10⁴; why 44 of them end early is checked before they are scored. GG-1 against the
@@ -456,7 +456,7 @@ part (§ 12.2; *was:* "GG-1 (b) per point, its KS part (b) with (a) expected to 
 owner's confirmation of 30 Oct 2026, R-649). The first peek, GG-1 at three points from PR #335 ("Brutus, run here"
 against Fig. 1), is UNEXPLAINED (`docs/verification/peek_log.md`; RQ-612 holds its like-for-like questions).
 
-*4 Nov 2026 (R-701):* GG-1's eight neighbours of (3, 43) run as a peek, TASK-M9-42, ours staying labelled ours meanwhile. Brutus runs at `p_max` = 4, `L_w` set explicitly. No ε = 10⁻⁷⁰ cost is quoted until the authors answer. The NVM trajectories stay local, and BR-1's converged fraction reports both readings of "< 0.1" until Breen answers. The questions are in the Brutus run record (2026); RQ-696 holds the seeded draw.
+*4 Nov 2026:* GG-1's eight neighbours of (3, 43) run as a peek, TASK-M9-42, ours staying labelled ours meanwhile. Brutus runs at `p_max` = 4, `L_w` set explicitly. No ε = 10⁻⁷⁰ cost is quoted until the authors answer. The NVM trajectories stay local, and BR-1's converged fraction reports both readings of "< 0.1" until Breen answers. The questions are in the Brutus run record (2026).
 
 *7 Nov 2026 (R-822, RQ-696 (c)):* BR-1 runs both arms, each labelled: runs from the authors' own starts, for the 180
 they cover, and R-638's seeded draw from a fixed recorded seed. They answer different questions, one trajectory by
@@ -570,7 +570,7 @@ no requirement while RQ-577 is open.
 - **V-10**, the post-Newtonian Pythagorean problem: Principia is Newtonian.
 - **BZ-1**, Boekholt & Portegies Zwart 2015, f64 against a converged code: the two warm sets stay out of scope, being 3D.
   The cold sets start from rest, so planar (the owner), and are **reopened** as a proposal, with no requirement: the
-  paired f32, f64 and converged experiment, the validation plan (2026) § 3.2, BZ-1C (R-661). The
+  paired f32, f64 and converged experiment, the validation plan (2026) § 3.2, BZ-1C. The
   paper has no f32 run: that f32 statistics agree is a hypothesis Principia will measure, and no paper establishes it. Its
   "unbiased" result holds only after an energy cut, so it is not what "never discard a copy" applies; its Fig. 14, cut
   beside uncut, is compatible. REQ-VAL-199 measures parting time, a different quantity. *Was (R-661):* "Boekholt & Portegies Zwart 2015, ensemble
