@@ -9,6 +9,8 @@ default-run = "xtask"
 [dependencies]
 # `cargo xtask codegen` runs the generator (R-241; systems_architecture §7.1).
 ledger = { path = "../crates/ledger" }
+# The one GPU device opener (`engine::gpu`), as the GUI and the validation harness use it.
+engine = { path = "../crates/engine" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # R-191's compile check edits kernel's and ledger's manifests in its copy of the workspace (`deps::compile_check`).
@@ -60,7 +62,7 @@ test = false
 [features]
 controls = []
 # DX12, opt-in and off by default: local testing only, untested in CI. With it, `PRIN_GPU_BACKEND=dx12` selects DX12 in
-# the golden runner and the screenshot command, as it does in `validation`'s harness (whose feature of the name this
-# turns on, so the two backend rules stay in step), and without it `dx12` is refused. No required or hosted CI job
+# the golden runner and the screenshot command, as it does everywhere (`engine::gpu` holds the one rule; the
+# feature turns on engine's), and without it `dx12` is refused. No required or hosted CI job
 # builds it.
-dx12 = ["wgpu/dx12", "validation/dx12"]
+dx12 = ["wgpu/dx12", "engine/dx12", "validation/dx12"]
