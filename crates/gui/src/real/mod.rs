@@ -1,12 +1,14 @@
-//! The real engine's figure: the field `engine::field` computes, its samples' stored records uploaded once and drawn
+//! The real engine's figure: the field `engine::field` computes, its samples' stored records uploaded and drawn
 //! through the stain graph (`engine::contract::stain::view::StainView`) into the figure's rect at the placement the app
-//! gives, as the mock's canvas draws its stand-in. The field is computed once, blocking, before the window opens;
-//! nothing re-computes it when the view moves yet, and nothing does when the stain changes: an edit of the graph draws
-//! the same records another way. `field.wgsl` draws the outcome palette's image of a field with no stain, what the
-//! tests hold the outcome stain's picture to.
+//! gives, as the mock's canvas draws its stand-in. The canvas draws the latest payload set on it
+//! ([`RealCanvas::set_payload`]): `RealSide` hands the sim key to the engine's field service each frame and sets each
+//! pass it delivers, a coarse one and then one at the figure's size; nothing here decides when to recompute, and
+//! nothing does when the stain changes: an edit of the graph draws the same records another way. `field.wgsl` draws
+//! the outcome palette's image of a field with no stain, what the tests hold the outcome stain's picture to.
 
 pub mod progress;
 pub mod stain;
+pub mod stepped;
 pub mod web;
 
 use std::collections::{BTreeMap, HashMap};
@@ -48,6 +50,21 @@ pub fn capture_view() -> (SimConfig, engine::contract::render_state::RenderState
 
 /// The samples across and up of the field the app shows.
 pub const FIELD_SIZE: [usize; 2] = [64, 64];
+
+/// The coarse pass's size: the first picture of a key, which the full pass at the figure's size follows.
+pub const COARSE: [usize; 2] = [16, 16];
+
+/// The full pass's size: the samples across and up of the figure's rect, which fills `half` of a viewport `size`
+/// pixels wide and high, at least one each way, scaled down with its shape kept where it has more than `max` samples,
+/// the most a storage buffer holds ([`RealCanvas::max_samples`]): a field past it would be computed and not drawn.
+pub fn target_size(size: [u32; 2], half: [f32; 2], max: usize) -> [usize; 2] {
+    let [w, h] = [0, 1].map(|k| ((half[k] * size[k] as f32).round() as usize).max(1));
+    if w.saturating_mul(h) <= max {
+        return [w, h];
+    }
+    let k = (max as f64 / (w as f64 * h as f64)).sqrt();
+    [w, h].map(|n| ((n as f64 * k) as usize).max(1))
+}
 
 /// The field of `sim`'s chart over its window, `size` samples, through `backend`: the one call the GUI makes for it.
 pub fn compute(
@@ -106,6 +123,19 @@ fn inputs(read: &[f32; 2], counts: [u32; 2], ic: &[u8]) -> FrameInputs {
 }
 
 impl Payload {
+    /// What the field service delivered, as the canvas draws it.
+    pub fn of_frame(frame: engine::field_service::Frame) -> Result<Self, String> {
+        use engine::field_service::Body;
+        match frame.body {
+            Body::Stored(stored) => Ok(Self::stored(stored)),
+            Body::Outcomes { field, why } => {
+                let mut p = Self::outcomes(field)?;
+                p.note = Some(format!("{OUTCOMES_ONLY} ({why})"));
+                Ok(p)
+            }
+        }
+    }
+
     /// The field with its own records, read at the values they were stored at.
     pub fn stored(stored: Stored) -> Self {
         let bytes = stored.bytes();
@@ -183,6 +213,8 @@ pub fn payload(
 
 /// The stain view, which every draw of a frame is painted by, and what it was last told.
 struct View {
+    /// Which payload's records the view holds.
+    shown: u64,
     view: StainView,
     /// The graph last shown.
     graph: Option<StainGraph>,
@@ -217,6 +249,18 @@ pub(crate) enum RangesBroken {
 }
 
 impl View {
+    /// Holds `payload`'s records, the `shown`th, of the size the view was built for. The graph is shown afresh: a
+    /// range measured over the old records is not the new ones'.
+    fn load(&mut self, payload: &Payload, shown: u64) -> Result<(), String> {
+        let RecordBytes { simstate, word, ic } = &payload.bytes;
+        self.view.set_records(Records { simstate, word, ic })?;
+        self.view.set_inputs(payload.inputs);
+        self.measured.clear();
+        self.graph = None;
+        self.shown = shown;
+        Ok(())
+    }
+
     /// Shows `g`: asks for its stain where its nodes, occupants or wires changed, and sets each param that did. Nothing
     /// where `g` is the graph shown.
     fn show(
@@ -362,13 +406,27 @@ impl View {
     }
 }
 
-/// The real engine's canvas: its device, and the field's records drawn on it through the stain.
+/// The views of one target format, most recently drawn first. One per field size, as a view's size is fixed: the coarse
+/// pass and the full pass each keep theirs, so a pass swapped back to a size already drawn only re-uploads its records
+/// and compiles nothing. Two are kept.
+struct Views {
+    format: wgpu::TextureFormat,
+    views: Vec<View>,
+}
+
+/// How many views are kept: the coarse pass's and the full pass's.
+const KEPT_VIEWS: usize = 2;
+
+/// The real engine's canvas: its device, and the field's records drawn on it through the stain. The field it draws is
+/// the latest set ([`RealCanvas::set_payload`]), taken by the next draw.
 pub struct RealCanvas {
     context: CanvasContext,
-    /// The records drawn: the field's, or, while it computes, its latest pass's ([`RealCanvas::set_payload`]).
-    payload: Mutex<Arc<Payload>>,
-    /// The view, built on first use for the first target format it is drawn on, with that format.
-    view: Mutex<Option<(wgpu::TextureFormat, View)>>,
+    /// The payload drawn, and how many have been drawn: the count tells a view its records are old.
+    payload: Mutex<(u64, Arc<Payload>)>,
+    /// The payload set and not yet taken by a draw.
+    pending: Mutex<Option<Arc<Payload>>>,
+    /// The views, built on first use for the first target format drawn on.
+    view: Mutex<Option<Views>>,
     /// The graph the next draws show.
     stain: Mutex<StainGraph>,
     /// What its shaders read, as the compiler last read them.
@@ -405,7 +463,8 @@ impl RealCanvas {
     pub fn on(context: CanvasContext, payload: Payload) -> Self {
         Self {
             context,
-            payload: Mutex::new(Arc::new(payload)),
+            payload: Mutex::new((0, Arc::new(payload))),
+            pending: Mutex::new(None),
             view: Mutex::new(None),
             stain: Mutex::new(start().1.stain_graph),
             reads: Mutex::default(),
@@ -435,48 +494,51 @@ impl RealCanvas {
         *self.reads.lock().expect("the reads lock") = reads;
     }
 
-    /// What the records provide a node.
-    pub fn run(&self) -> Run {
-        self.payload().run
+    /// How many samples a field may have to be drawn: the most one of its record buffers can bind on this device.
+    pub fn max_samples(&self) -> usize {
+        let tier = stain::TIER;
+        let widest = Records::strides(tier)
+            .map(|s| s.into_iter().max().unwrap_or(1))
+            .unwrap_or(1);
+        self.context.device.limits().max_storage_buffer_binding_size as usize / widest
     }
 
-    /// The field now drawn: the tests'.
+    /// The next draws show `payload`, a newer pass of the field: swapped in whole, never drawn half way.
+    pub fn set_payload(&self, payload: Payload) {
+        *self.pending.lock().expect("the pending lock") = Some(Arc::new(payload));
+    }
+
+    /// The payload the draws show, taking a newer one set since, and how many have been shown.
+    fn current(&self) -> (u64, Arc<Payload>) {
+        let mut shown = self.payload.lock().expect("the payload lock");
+        if let Some(next) = self.pending.lock().expect("the pending lock").take() {
+            *shown = (shown.0 + 1, next);
+        }
+        (shown.0, Arc::clone(&shown.1))
+    }
+
+    /// The size of the field the draws show, `[w, h]` samples, and how many payloads have been shown.
+    pub fn shown(&self) -> ([usize; 2], u64) {
+        let (n, payload) = self.current();
+        (payload.field.size, n)
+    }
+
+    /// The field the draws show: the tests'.
     #[cfg(test)]
     pub(crate) fn drawn_field(&self) -> Field {
-        self.payload().field.clone()
+        self.current().1.field.clone()
     }
 
-    /// The records now drawn.
-    fn payload(&self) -> Arc<Payload> {
-        Arc::clone(&self.payload.lock().expect("the payload lock"))
-    }
-
-    /// The next draws show `payload`'s records: uploaded in place, the compiled pipelines kept, where the field is the
-    /// size the view was built for, and the view built again where it is not. A measured range is read again from
-    /// the new records.
-    pub fn set_payload(&self, payload: Payload) {
-        let payload = Arc::new(payload);
-        let mut slot = self.view.lock().expect("the view lock");
-        if let Some((_, v)) = slot.as_mut() {
-            let RecordBytes { simstate, word, ic } = &payload.bytes;
-            let kept = v.view.size() == payload.field.size.map(|n| n as u32)
-                && v.view.set_records(Records { simstate, word, ic }).is_ok();
-            if kept {
-                v.view.set_inputs(payload.inputs);
-                v.measured.clear();
-                v.graph = None;
-            } else {
-                *slot = None;
-            }
-        }
-        *self.payload.lock().expect("the payload lock") = payload;
+    /// What the records provide a node.
+    pub fn run(&self) -> Run {
+        self.current().1.run
     }
 
     /// The value the view holds of node `id`'s param `name`: the tests'.
     #[cfg(test)]
     pub(crate) fn held(&self, id: NodeId, name: &str) -> Option<Vec<f64>> {
         let view = self.view.lock().expect("the view lock");
-        let (_, v) = view.as_ref()?;
+        let v = view.as_ref()?.views.first()?;
         v.params.get(&(id, name.to_owned())).cloned()
     }
 
@@ -498,7 +560,7 @@ impl RealCanvas {
     /// What drawing the stain reported: the last draw's report, and the note on the records.
     pub fn reported(&self) -> stain::Drawn {
         stain::Drawn {
-            notes: self.payload().note.iter().cloned().collect(),
+            notes: self.current().1.note.iter().cloned().collect(),
             ..self.drawn.lock().expect("the drawn lock").clone()
         }
     }
@@ -512,7 +574,9 @@ impl RealCanvas {
     /// `f` of the view, once there is one.
     fn viewed<T>(&self, f: impl FnOnce(&mut StainView) -> T) -> Option<T> {
         let mut view = self.view.lock().expect("the view lock");
-        view.as_mut().map(|(_, v)| f(&mut v.view))
+        view.as_mut()
+            .and_then(|s| s.views.first_mut())
+            .map(|v| f(&mut v.view))
     }
 
     /// How many pipelines have been compiled or tried to.
@@ -530,9 +594,13 @@ impl RealCanvas {
         self.viewed(|v| v.wait());
     }
 
-    /// A view on a target of `format`.
-    fn build(&self, format: wgpu::TextureFormat) -> Result<View, String> {
-        let payload = self.payload();
+    /// A view on a target of `format` over `payload`, the `shown`th.
+    fn build(
+        &self,
+        format: wgpu::TextureFormat,
+        payload: &Payload,
+        shown: u64,
+    ) -> Result<View, String> {
         let RecordBytes { simstate, word, ic } = &payload.bytes;
         let view = StainView::new(
             &self.context.device,
@@ -544,6 +612,7 @@ impl RealCanvas {
             payload.inputs,
         )?;
         Ok(View {
+            shown,
             view,
             graph: None,
             asked: None,
@@ -581,10 +650,10 @@ impl RealCanvas {
         placement: Placement,
         report: &mut stain::Drawn,
     ) -> Result<(), String> {
+        let (shown, payload) = self.current();
         let mut slot = self.view.lock().expect("the view lock");
         let graph = self.stain.lock().expect("the stain lock").clone();
         let reads = self.reads.lock().expect("the reads lock").clone();
-        let payload = self.payload();
         let stored = payload.stored.as_deref();
         #[cfg(test)]
         let broken = *self.ranges_broken.lock().expect("the broken lock");
@@ -597,16 +666,32 @@ impl RealCanvas {
                 broken,
             )
         };
-        let (_, v) = match slot.take() {
-            Some(kept) if kept.0 == format => slot.insert(kept),
-            _ => {
-                let mut v = self.build(format)?;
-                // The first draw has no last picture to keep, so it waits for its first compile.
+        let views = match &mut *slot {
+            Some(kept) if kept.format == format => kept,
+            other => other.insert(Views {
+                format,
+                views: Vec::new(),
+            }),
+        };
+        let size = payload.field.size.map(|n| n as u32);
+        match views.views.iter().position(|v| v.view.size() == size) {
+            Some(i) => {
+                let mut v = views.views.remove(i);
+                if v.shown != shown {
+                    v.load(&payload, shown)?;
+                }
+                views.views.insert(0, v);
+            }
+            None => {
+                let mut v = self.build(format, &payload, shown)?;
+                // A size drawn for the first time has no last picture to keep, so it waits for its first compile.
                 show(&mut v)?;
                 v.view.wait();
-                slot.insert((format, v))
+                views.views.insert(0, v);
+                views.views.truncate(KEPT_VIEWS);
             }
-        };
+        }
+        let v = &mut views.views[0];
         #[cfg(test)]
         if self.completion_order.load(Ordering::SeqCst) {
             v.view.wait();

@@ -40,7 +40,7 @@ impl StateStore {
         }
     }
 
-    /// The sim key as it stands.
+    /// The sim key as it stands: what the field service is handed.
     pub fn sim(&self) -> &SimConfig {
         &self.sim
     }

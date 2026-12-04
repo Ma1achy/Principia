@@ -159,6 +159,57 @@ pub trait FieldBackend: Send + Sync {
             "this field backend keeps no stored records".into(),
         ))
     }
+
+    /// [`FieldBackend::stored`] that gives up where `cancel` is set: `Ok(None)` for a cancelled field, never a part
+    /// of one. A backend that cannot stop partway checks it before and after, as the default does.
+    fn stored_until(
+        &self,
+        sim: &SimConfig,
+        window: Window,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, ComputeError> {
+        if cancel.is_set() {
+            return Ok(None);
+        }
+        let stored = self.stored(sim, window, size)?;
+        Ok((!cancel.is_set()).then_some(stored))
+    }
+}
+
+/// A flag a job in flight reads to know it is no longer wanted. Clones share the flag.
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Cancel {
+    /// A flag not set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the flag.
+    pub fn set(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Whether the flag is set.
+    pub fn is_set(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+/// Every copy's outcomes and records, and the read side's values ([`Cpu::copies_on`]).
+type Copies = (Vec<Outcome>, Vec<Record>, kernel::payload::ReadParams);
+
+/// An error where the march targets more than 65535 sync boundaries, `t_end_step`'s 16 bits.
+fn check_steps(sim: &SimConfig, stored: &Stored) -> Result<(), ComputeError> {
+    if stored.read.horizon_steps > 0xffff {
+        return Err(ComputeError(format!(
+            "the horizon {} is {} sync boundaries, past the 65535 a stored step count holds",
+            sim.horizon.t, stored.read.horizon_steps
+        )));
+    }
+    Ok(())
 }
 
 /// The CPU backend: the module's note. Blocking, on the engine's shared worker pool (`crate::pool::shared`).
@@ -294,6 +345,30 @@ impl FieldBackend for Cpu {
     ) -> Result<Stored, ComputeError> {
         self.stored_on(crate::pool::shared()?, sim, window, size)
     }
+
+    /// Checked before every sample, so a cancelled job stops after the samples already marching, each a march of its
+    /// own: nothing inside a march is interrupted.
+    fn stored_until(
+        &self,
+        sim: &SimConfig,
+        window: Window,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, ComputeError> {
+        let pool = crate::pool::shared()?;
+        let Some((outcomes, records, read)) =
+            self.copies_until(pool, sim, window, size, true, 0, Some(cancel))?
+        else {
+            return Ok(None);
+        };
+        let stored = Stored {
+            field: Field { size, outcomes },
+            records,
+            read,
+        };
+        check_steps(sim, &stored)?;
+        Ok(Some(stored))
+    }
 }
 
 impl Cpu {
@@ -318,12 +393,7 @@ impl Cpu {
         size: [usize; 2],
     ) -> Result<Stored, ComputeError> {
         let stored = self.marched_on(pool, sim, window, size, true)?;
-        if stored.read.horizon_steps > 0xffff {
-            return Err(ComputeError(format!(
-                "the horizon {} is {} sync boundaries, past the 65535 a stored step count holds",
-                sim.horizon.t, stored.read.horizon_steps
-            )));
-        }
+        check_steps(sim, &stored)?;
         Ok(stored)
     }
 
@@ -355,16 +425,40 @@ impl Cpu {
         size: [usize; 2],
         word: bool,
         e: u32,
-    ) -> Result<(Vec<Outcome>, Vec<Record>, kernel::payload::ReadParams), ComputeError> {
+    ) -> Result<Copies, ComputeError> {
+        Ok(self
+            .copies_until(pool, sim, window, size, word, e, None)?
+            .expect("a job with no cancel flag is never cancelled"))
+    }
+
+    /// [`Cpu::copies_on`], `None` where `cancel` was set before every sample was marched.
+    #[allow(clippy::too_many_arguments)]
+    fn copies_until(
+        &self,
+        pool: &crate::pool::Pool,
+        sim: &SimConfig,
+        window: Window,
+        size: [usize; 2],
+        word: bool,
+        e: u32,
+        cancel: Option<&Cancel>,
+    ) -> Result<Option<Copies>, ComputeError> {
         let marcher = Marcher::new(sim, window, size, word)?;
         let n = marcher.len();
-        let (outcomes, records) = pool
+        let Some(done) = pool
             .map(n * (e as usize + 1), |j| {
-                marcher.copy(j % n, (j / n) as u32)
+                if cancel.is_some_and(Cancel::is_set) {
+                    return Ok(None);
+                }
+                marcher.copy(j % n, (j / n) as u32).map(Some)
             })?
             .into_iter()
-            .unzip();
-        Ok((outcomes, records, marcher.read()))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Ok(None);
+        };
+        let (outcomes, records) = done.into_iter().unzip();
+        Ok(Some((outcomes, records, marcher.read())))
     }
 
     /// The field of `e + 1` copies per sample ([`Supersampled`]) on the workers of `pool`: copy 0 is

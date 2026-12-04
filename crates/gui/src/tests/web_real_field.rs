@@ -23,11 +23,12 @@ use engine::field::{Cpu, Field, FieldBackend, Outcome, Stored};
 
 use super::real_stain_drawn::plain_in;
 use super::support::rejects;
+use crate::layout::Placement;
 use crate::mock::field::MockField;
 use crate::real::progress::{Progress, STRIDES};
 use crate::real::web::Start;
 use crate::real::{capture_view, start, Payload, RealCanvas, FIELD_SIZE};
-use crate::side::{EngineSide, MockSide, RealSide};
+use crate::side::{EngineSide, FigureView, MockSide, RealSide};
 
 /// The desktop's 64 × 64 field of the capture view, `(state, detail)` at every 8th sample across and up (rows from the
 /// bottom).
@@ -268,13 +269,25 @@ fn frames_drive_the_march_to_the_cpus_field() {
     let start = Start::at([16, 16]).expect("the page's start");
     let context = crate::mock::canvas::open("web real field test").expect("a GPU adapter");
     let (mut side, canvas) = start.open(context);
-    assert!(side.compiling(), "a march in progress asks for no frames");
+    // The figure is told its size: the full pass is 16 × 16, the coarse pass's size, so one pass runs.
+    side.figure_view(FigureView {
+        size: [32, 32],
+        placement: Placement {
+            centre: [0.0, 0.0],
+            half: [0.5, 0.5],
+        },
+        clip: [0, 0, 32, 32],
+        background: [0, 0, 0],
+    });
+    side.show_span([0.0, 0.0, 1.0, 1.0]);
+    assert!(side.computing(), "a march in progress asks for no frames");
     let mut frames = 0;
-    while side.compiling() {
+    while side.computing() {
         side.work();
         frames += 1;
         assert!(frames < 100_000, "the march never finishes");
     }
+    side.show_span([0.0, 0.0, 1.0, 1.0]);
     assert!(!side.is_mock());
     let _ = side.engine().snapshot();
     let check = |field: &Field| {
