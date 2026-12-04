@@ -66,9 +66,9 @@ pub fn expected(from: &str, to: &str, kind: Kind) -> bool {
     if from == "ledger" {
         return false;
     }
-    // "kernel on nothing but ledger (and that only as a build-dependency)" (R-185).
+    // "kernel on nothing" but validation, handled above.
     if from == "kernel" {
-        return to == "ledger" && kind == Kind::Build;
+        return false;
     }
     matches!(
         (from, to),
@@ -86,7 +86,6 @@ pub fn expected(from: &str, to: &str, kind: Kind) -> bool {
 /// The workspace graph §7.1 describes: each allowed edge the stub crates realise.
 pub fn baseline_edges() -> Vec<(&'static str, &'static str, Kind)> {
     vec![
-        ("kernel", "ledger", Kind::Build),
         ("render", "ledger", Kind::Normal),
         ("engine", "ledger", Kind::Normal),
         ("engine", "kernel", Kind::Normal),
@@ -270,7 +269,7 @@ pub fn check_no_case_disagrees(wrong: &[String]) {
     );
 }
 
-/// `qa_kernel_ledger_normal_fails_even_beside_the_build_edge`'s check: `xtask deps` (`ok`, output `text`) fails on
+/// `qa_kernel_ledger_normal_fails`'s check: `xtask deps` (`ok`, output `text`) fails on
 /// kernel → ledger as a normal dependency, naming the edge and its kind.
 pub fn check_kernel_ledger_normal_fails(ok: bool, text: &str) {
     assert!(!ok, "kernel → ledger as a normal dependency passes");
@@ -280,8 +279,8 @@ pub fn check_kernel_ledger_normal_fails(ok: bool, text: &str) {
     );
 }
 
-/// `qa_kernel_ledger_normal_fails_even_beside_the_build_edge`'s check on its control: the build edge alone passes.
-pub fn check_the_build_edge_alone_passes(ok: bool, text: &str) {
+/// `qa_kernel_ledger_normal_fails`'s check on its control: the baseline alone passes.
+pub fn check_the_baseline_alone_passes(ok: bool, text: &str) {
     assert!(ok, "{text}");
 }
 
@@ -419,15 +418,9 @@ pub fn check_the_live_edges_are_all_allowed(edges: Vec<(String, String, Kind)>) 
             "live workspace edge {from} → {to} ({kind:?}) is not allowed by §7.1"
         );
     }
-    // R-185: kernel → ledger exists only as a build-dependency.
-    let kl: Vec<Kind> = edges
-        .iter()
-        .filter(|e| e.0 == "kernel" && e.1 == "ledger")
-        .map(|e| e.2)
-        .collect();
     assert!(
-        kl.iter().all(|k| *k == Kind::Build),
-        "kernel → ledger kinds: {kl:?}"
+        !edges.iter().any(|e| e.0 == "kernel" && e.1 == "ledger"),
+        "kernel → ledger exists"
     );
     // "ledger depends on nothing" but validation, as a dev-dependency only (R-187).
     assert!(
