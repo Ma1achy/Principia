@@ -1,9 +1,7 @@
 # TASK-M5-16 — Ensemble copies: Halton offsets and copies as scheduler leaves
 
 - **Milestone:** M5
-- **Closes:** REQ-SCHED-038, REQ-SCHED-039, REQ-SCHED-041, REQ-PAY-062, REQ-PAY-068, REQ-RENDER-043
 - **Depends on:** TASK-M5-04, TASK-M4-18
-- **Needs (earlier milestones):** REQ-INT-039, REQ-INT-065, REQ-INT-069, REQ-RENDER-031, REQ-PERF-012, REQ-VAL-056
 - **Reviewers:** code, qa, physics
 - **Pitfalls:** PIT-10
 - **Size:** ~350 lines
@@ -32,9 +30,6 @@ Spread is not stored and shadows never enter the SSAA or spread pools.
 - `docs/contracts/principia_canonical_spec.md` § "5. Temporal & rendering model *(authoritative: `temporal_architecture_note`, `render_contract`, `scheduler_contract`, `checkerboard_contract`)*"
 - `docs/design/principia_temporal_architecture_note.md` § "Stability metrics are just running accumulators (they get simpler)"
 - `docs/design/principia_temporal_architecture_note.md` § "Still open (settle at implementation, or next edit pass)"
-- `decisions.md` § "R-80 — Samples per footprint *(closes RQ-31)*"
-- `decisions.md` § "R-100 — No per-cell Halton rotation *(closes RQ-60)*"
-- `decisions.md` § "R-102 — The ensemble isn't a baked variant *(closes RQ-62)*"
 
 ## Deliverables
 - `crates/kernel/src/ensemble.rs`: Halton (2,3) offsets from `copy_index` (shared source, f32 and f64).
@@ -43,12 +38,12 @@ Spread is not stored and shadows never enter the SSAA or spread pools.
   `crates/engine/tests/ensemble_dispatch.rs` (trajectory count).
 
 ## Acceptance tests
-- `cargo test -p engine ensemble_no_recursion` — with ENSEMBLE_ENABLED and E = 3, a quad dispatches N²·(E+1) trajectories, never more (REQ-SCHED-038).
-- `cargo test -p kernel halton_offsets` — copy 0's offset is (0, 0); copies 1..E equal the reference Halton (2,3) points 1..E minus ½, scaled to the footprint, in every footprint; identical across frames and CPU/GPU (REQ-SCHED-039).
-- `cargo test -p kernel copies_are_leaves` — copy offsets equal the centred Halton(2,3) points 1..E; copy 0 is at the centre; copies never spawn ensembles (REQ-SCHED-041).
-- Review checklist (code) — one SimState type for nominal and copy samples; copies are extra array entries; each has its own shadow (REQ-PAY-062).
-- Review checklist (code) — SimState has no ensemble tag field (REQ-PAY-068).
-- `cargo test -p kernel ssaa_pool` — copy offsets equal centred Halton (2,3) points 1..E with copy 0 at the centre; no stored spread field; shadows excluded from resolve (REQ-RENDER-043).
+- `cargo test -p engine ensemble_no_recursion` — with ENSEMBLE_ENABLED and E = 3, a quad dispatches N²·(E+1) trajectories, never more.
+- `cargo test -p kernel halton_offsets` — copy 0's offset is (0, 0); copies 1..E equal the reference Halton (2,3) points 1..E minus ½, scaled to the footprint, in every footprint; identical across frames and CPU/GPU.
+- `cargo test -p kernel copies_are_leaves` — copy offsets equal the centred Halton(2,3) points 1..E; copy 0 is at the centre; copies never spawn ensembles.
+- Review checklist (code) — one SimState type for nominal and copy samples; copies are extra array entries; each has its own shadow.
+- Review checklist (code) — SimState has no ensemble tag field.
+- `cargo test -p kernel ssaa_pool` — copy offsets equal centred Halton (2,3) points 1..E with copy 0 at the centre; no stored spread field; shadows excluded from resolve.
 
 ## Notes
 - The offset parity test is stateless (inputs held fixed); it establishes offset identity only, never that copy
