@@ -1066,7 +1066,7 @@ fn run_package(case: &str, names: &str) -> (bool, String, Vec<String>) {
     let log = fs::read_to_string(dir.join("log")).unwrap_or_default();
     let ran = log
         .lines()
-        .filter(|line| line.ends_with("-- negative_control"))
+        .filter(|line| line.ends_with(" negative_control") && line.contains("--report-time"))
         .map(|line| {
             let (_, rest) = line.split_once("-p ").expect("a package");
             rest.split(' ').next().unwrap_or("").to_owned()

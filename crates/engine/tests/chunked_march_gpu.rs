@@ -12,6 +12,7 @@
 
 use std::path::Path;
 
+use engine::compute::pipelines_created;
 use engine::contract::fast_math::FastMath;
 use engine::first_slice::{narrow, uniforms, MarchKey};
 use engine::flat_grid::{FlatGrid, Slots, Survey, SurveyPipelines};
@@ -153,4 +154,45 @@ negative_control!(
     "the chunked words compared with another sample's one-dispatch words",
     expected = "gpu chunk:",
     check_equal(true)
+);
+
+/// The survey's pipelines are shader compiles, the longest wait of every GPU test: the set creates the survey entry and
+/// the resolve pass, and the chunked entry only when a chunked march first needs it, once. `eager` is the count of
+/// pipelines `SurveyPipelines::new` is expected to have created.
+fn check_lazy_pipelines(eager: u64) {
+    let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+    let before = pipelines_created();
+    let p = SurveyPipelines::new(h.device(), &wgsl(), FastMath::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        pipelines_created() - before,
+        eager,
+        "gpu chunk: pipelines created by SurveyPipelines::new"
+    );
+    let k = key();
+    // One round: a bound no fixture reaches.
+    chunked(&h, &p, &k, 1_000_000_000);
+    assert_eq!(
+        pipelines_created() - before,
+        eager + 1,
+        "gpu chunk: pipelines created once a chunked march ran"
+    );
+    chunked(&h, &p, &k, 1_000_000_000);
+    assert_eq!(
+        pipelines_created() - before,
+        eager + 1,
+        "gpu chunk: a second chunked march created a pipeline again"
+    );
+}
+
+#[test]
+fn survey_pipelines_create_the_chunked_entry_on_first_use() {
+    check_lazy_pipelines(2);
+}
+
+negative_control!(
+    survey_pipelines_create_the_chunked_entry_on_first_use,
+    "the count of a set that creates the word-buffer and chunked entries up front",
+    expected = "pipelines created by SurveyPipelines::new",
+    check_lazy_pipelines(4)
 );
