@@ -52,6 +52,7 @@ pub mod gen_run;
 pub mod ic_descriptor_layout;
 pub mod ic_read;
 pub mod index_base;
+pub mod jcs;
 pub mod layout_static;
 pub mod link_admissible;
 pub mod link_params;

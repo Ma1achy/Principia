@@ -13,6 +13,8 @@ autotests = false
 # `force-soft-floats`, so no platform libm, compiler intrinsic or architecture-specific instruction computes the `pow`.
 [dependencies]
 libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }
+# The shortest round-trip digits of an f64, for JCS's number format (`jcs`).
+ryu = "1"
 
 # Controls reach ledger's tests through a dev-dependency on validation; they are integration tests in `tests/`, never
 # unit tests in `src/` (R-176, R-187).
