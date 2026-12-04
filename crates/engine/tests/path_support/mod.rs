@@ -99,6 +99,7 @@ pub fn sim(plane: Plane) -> SimConfig {
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: IMAGE_HORIZON },
         collision: Collision::default(),
+        escape: Default::default(),
         quality: Quality {},
     }
 }
@@ -124,6 +125,12 @@ pub fn after(sim: &SimConfig, edits: &[SetField]) -> SimConfig {
 pub fn key(sim: &SimConfig) -> u64 {
     let text = canonical::to_string(sim).expect("canonical");
     let text = text.replacen(r#""tau1":0,"tau2":0,"tilt_map":"sheet","#, "", 1);
+    // The default escape group is left out too, so a frame under the default rule keeps its stored digest.
+    let text = text.replacen(
+        r#""escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"#,
+        "",
+        1,
+    );
     fnv(text.as_bytes())
 }
 

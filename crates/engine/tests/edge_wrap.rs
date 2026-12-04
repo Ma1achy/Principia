@@ -11,7 +11,7 @@
 //!   τ₁ = 108°, τ₂ = 144°, m = 180°) and not at τ₂ = 30°, where the pixel is its own system, counted;
 //! - each control, run through the same check, must fail.
 
-use engine::edge::wrap::{exponential, spherical, Fold};
+use engine::edge::wrap::{exponential, exponential_at, spherical, Fold};
 use engine::edge::{Count, Kind, Resolved};
 use kernel::chart::{Chart, ShapeMap, ShapeSphere, TiltMap, TiltSpec};
 use kernel::generated::links::Defaults;
@@ -310,4 +310,134 @@ validation::negative_control!(
         r.at[0] = p[0] + 0.5;
         r
     })
+);
+
+// ── The level line through n₀ under a tilt ──
+//
+// Criteria, written before the first run. The repeat is the same system only where the hidden offset `d` of the pixel
+// equals its image's by `==`.
+// - τ₂ = 30° (τ₁ = 0, `N_a = 0`): the offset follows `v`; a pixel past `r = π` on `v = ½` is a repeat, not counted, and
+//   its image is a counted system; a direction off the line is its own system. Control: only `N_a = N_b = 0` tested
+//   fails it.
+// - τ₁ = 30° (τ₂ = 0, `N_b = 0`): the offset follows `u`; a pixel on `u = ½` is a repeat. Control: the axes swapped fails.
+// - Lean at τ₁ = τ₂ = 45° (`N_a = N_b ≠ 0`): a pixel on `u + v = 1` past `r = π` is a repeat (`a = −b` bitwise, `d = 0`
+//   at both). Control: both-non-zero never a repeat fails.
+// - a pixel `1e-12` off its line is its own system, counted, in each case. Control: `d` compared with a tolerance of
+//   `1e-6` fails.
+
+use kernel::chart::TiltMap as Map;
+
+/// A tilt's spec, its exact `[N_a = 0, N_b = 0]` and its normal.
+type Tilt3 = (TiltSpec, [bool; 2], Option<[f64; 3]>);
+
+fn tilt(tau1: f64, tau2: f64, map: Map) -> Tilt3 {
+    let s = TiltSpec {
+        tau1,
+        tau2,
+        map,
+        x: 0,
+        y: 0,
+    };
+    let n = s.inputs().expect("a normal")[0];
+    (s, s.normal_zero(), Some([n[0], n[1], n[2]]))
+}
+
+/// The pixels on the level line, `(u, v)` before the repeat, with their `±` off-line neighbours' offset coordinate.
+fn on_line(case: usize) -> [f64; 2] {
+    match case {
+        0 => pixel(SCALE, 4.0, 0.0),
+        1 => [0.5, (4.0 / SCALE + 1.0) / 2.0],
+        _ => [1.5, -0.5],
+    }
+}
+
+fn check_on(case: usize, resolve: impl Fn([f64; 2]) -> Resolved) {
+    let p = on_line(case);
+    let out = resolve(p);
+    assert_eq!(out.count, Count::Repeat, "level: case {case} is a repeat");
+    assert_eq!(
+        resolve(out.at).count,
+        Count::System,
+        "level: case {case}: the image is counted"
+    );
+}
+
+fn check_off(case: usize, resolve: impl Fn([f64; 2]) -> Resolved) {
+    let mut p = on_line(case);
+    p[usize::from(case != 1)] += 1e-12;
+    assert_eq!(
+        resolve(p).count,
+        Count::System,
+        "level: case {case} a hair off the line is its own system"
+    );
+}
+
+fn cases() -> [(usize, Tilt3); 3] {
+    [
+        (0, tilt(0.0, 30.0, Map::Sheet)),
+        (1, tilt(30.0, 0.0, Map::Sheet)),
+        (2, tilt(45.0, 45.0, Map::Lean)),
+    ]
+}
+
+fn arm_at(nz: [bool; 2], n: Option<[f64; 3]>) -> impl Fn([f64; 2]) -> Resolved {
+    move |p| exponential_at(p, SCALE, Kind::Repeat, nz, n)
+}
+
+#[test]
+fn edge_wrap_level_line() {
+    for (case, (_, nz, n)) in cases() {
+        check_on(case, arm_at(nz, n));
+    }
+}
+
+validation::negative_control!(
+    edge_wrap_level_line,
+    "no level line: only N_a = N_b = 0 repeats",
+    expected = "level: case",
+    for (case, (_, _, _)) in cases() {
+        check_on(case, |p| {
+            exponential(p, SCALE, Kind::Repeat, [false, false])
+        });
+    }
+);
+
+#[test]
+fn edge_wrap_level_line_exact() {
+    for (case, (_, nz, n)) in cases() {
+        check_off(case, arm_at(nz, n));
+    }
+}
+
+validation::negative_control!(
+    edge_wrap_level_line_exact,
+    "d compared with a tolerance",
+    expected = "level: case",
+    for (case, (_, _, n)) in cases() {
+        check_off(case, |p| {
+            let full = exponential(p, SCALE, Kind::Repeat, [true, true]);
+            let [na, nb, nd] = n.unwrap();
+            let off = |q: [f64; 2]| {
+                (na * (2.0 * q[0] - 1.0) * SCALE + nb * (2.0 * q[1] - 1.0) * SCALE) / nd
+            };
+            if full.count == Count::Repeat && (off(p) - off(full.at)).abs() < 1e-6 {
+                full
+            } else {
+                Resolved::own(p)
+            }
+        });
+    }
+);
+
+#[test]
+fn edge_wrap_level_line_axes() {
+    let (_, nz, _) = tilt(30.0, 0.0, Map::Sheet);
+    check_on(1, arm_at(nz, None));
+}
+
+validation::negative_control!(
+    edge_wrap_level_line_axes,
+    "the offset taken along the wrong axis",
+    expected = "level: case",
+    check_on(1, arm_at([true, false], None))
 );

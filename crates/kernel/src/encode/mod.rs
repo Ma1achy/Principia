@@ -38,6 +38,7 @@ pub mod ingest;
 // Placement: the one function for "which chart point shows this state", host-only like the ingestion.
 #[cfg(not(target_arch = "spirv"))]
 pub mod place;
+pub mod project;
 pub mod report;
 
 pub use blocks::{Inverted, Jacobi, SimplexClamp};

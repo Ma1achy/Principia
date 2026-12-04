@@ -94,6 +94,9 @@ pub fn write(sim: &mut SimConfig, render: &mut RenderState, edit: Edit) -> Edit 
         Edit::Sim(SimField::Horizon(horizon)) => {
             Edit::Sim(SimField::Horizon(replace(&mut sim.horizon, horizon)))
         }
+        Edit::Sim(SimField::Escape(escape)) => {
+            Edit::Sim(SimField::Escape(replace(&mut sim.escape, escape)))
+        }
         Edit::Sim(SimField::Links(links)) => {
             Edit::Sim(SimField::Links(replace(&mut sim.links, links)))
         }
@@ -265,6 +268,11 @@ pub fn edit_value(edit: &Edit) -> String {
             w.centre[0], w.centre[1], w.half[0], w.half[1]
         ),
         Edit::Sim(SimField::Horizon(h)) => h.t.to_string(),
+        Edit::Sim(SimField::Escape(e)) => format!(
+            "{}{}",
+            e.rule.id(),
+            if e.stop_on_escape { ", stopping" } else { "" }
+        ),
         Edit::Sim(SimField::Links(links)) => links_text(links),
         Edit::Sim(SimField::SliceFrame { frame, basis }) => {
             let mut text = slice_frame(frame);
@@ -293,6 +301,7 @@ pub fn edit_path(edit: &Edit) -> &'static str {
         Edit::Sim(SimField::Lock(_)) => "Lock",
         Edit::Sim(SimField::Window(_)) => "Chart.window",
         Edit::Sim(SimField::Horizon(_)) => "Horizon.t",
+        Edit::Sim(SimField::Escape(_)) => "Escape",
         Edit::Sim(SimField::Links(_)) => "Links",
         Edit::Sim(SimField::SliceFrame { basis: None, .. }) => "Slice.frame",
         Edit::Sim(SimField::SliceFrame { basis: Some(_), .. }) => "Slice.frame Plane.q1 Plane.q2",

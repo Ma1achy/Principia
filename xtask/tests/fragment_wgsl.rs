@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use validation::negative_control;
 use xtask::fragment_wgsl::{
     check, section_end, section_start, snippets, DECODE_CHARTS, DECODE_FILE, ENCODE_FILE,
-    SHAPE_FILE,
+    PROJECT_FILE, SHAPE_FILE,
 };
 
 fn root() -> PathBuf {
@@ -87,7 +87,7 @@ fn check_snippets(alter: impl Fn(&mut String)) {
         .expect("target/spirv/kernel.spv: run `cargo xtask build-kernel` first");
     let mut fresh = snippets(&spv).unwrap();
     let files: Vec<&str> = fresh.iter().map(|f| f.0).collect();
-    assert_eq!(files, [DECODE_FILE, ENCODE_FILE, SHAPE_FILE]);
+    assert_eq!(files, [DECODE_FILE, ENCODE_FILE, PROJECT_FILE, SHAPE_FILE]);
     for (_, text) in &mut fresh {
         alter(text);
         assert!(

@@ -25,8 +25,8 @@ use std::path::Path;
 use engine::contract::fast_math::FastMath;
 use engine::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState};
 use engine::contract::sim_config::{
-    Chart, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane, Quality, SimConfig,
-    Slice, SliceFrame, TiltMap, Window,
+    Chart, Collision, Escape, EscapeRule, Horizon, Integrator, KernelVariant, Links, Lock, Plane,
+    Quality, SimConfig, Slice, SliceFrame, TiltMap, Window,
 };
 use engine::contract::sim_uniforms::SimUniforms;
 use engine::embed_payload::{payload as engine_payload, Settings};
@@ -103,6 +103,11 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: 50.0 },
         collision: Collision::default(),
+        escape: Escape {
+            rule: EscapeRule::Chazy,
+            params: Default::default(),
+            stop_on_escape: true,
+        },
         quality: Quality {},
     };
     let mut graph = StainGraph::new();

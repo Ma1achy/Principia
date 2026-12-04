@@ -57,6 +57,7 @@ pub mod contract {
         pub mod graph;
         pub mod occupant;
         pub mod opened;
+        pub mod outside;
         pub mod ports;
         pub mod preset;
         pub mod ramp;
@@ -94,6 +95,7 @@ pub use render;
 pub mod synthetic;
 
 pub mod embed_payload;
+pub mod f_col;
 pub mod trajectory;
 
 /// Placement on a blend chart: the nearest-point route over its forward map, and the ends' own routes.
@@ -184,6 +186,9 @@ pub mod chart_authoring;
 // pixel's branch, convergence and tag, and the seams: documented in the module itself.
 pub mod chart_batch;
 
+/// The chart as a saved record holds it: built in by id, otherwise by its full definition, with the edge kinds.
+pub mod chart_record;
+
 /// Chart edges in the CPU evaluator: unfold, clamp, saturate and wrap resolve a pixel past an edge before `Φ`.
 pub mod edge;
 
@@ -222,6 +227,9 @@ pub mod variants;
 // The first slice, R-926's route on three of the kernel's charts against today's decode (TASK-M2-86): documented in the
 // module itself, whose links resolve there.
 pub mod first_slice;
+
+/// Bounded dispatch: a march split into chunks that each return before a watchdog, on the GPU and the CPU.
+pub mod chunking;
 
 /// The flat grid: layer 0's quads, their records and slots, and the survey's dispatch on the GPU.
 pub mod flat_grid;

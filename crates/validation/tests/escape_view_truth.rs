@@ -101,6 +101,7 @@ fn capture_view() -> SimConfig {
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: HORIZON },
         collision: Collision::default(),
+        escape: Default::default(),
         quality: Quality {},
     }
 }

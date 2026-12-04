@@ -55,6 +55,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::codegen;
 use crate::lex::{lines, tokens, Tok};
+use crate::loops;
 use ledger::gen::{self as generate, prelude, read};
 use ledger::schema::{Entry, Scale, Word};
 use naga::valid::{Capabilities, FunctionInfo, ModuleInfo, ValidationFlags, Validator};
@@ -1492,6 +1493,11 @@ fn assemble_reading_arm(
 ) -> Result<Fragment, AssembleError> {
     let (source, uniforms) = source(stain, tier, fields, arm, written, dropped, true)?;
     let (module, info) = compile(&source)?;
+    if let Err(loops::Unbounded { at }) = loops::check(&module) {
+        return Err(AssembleError::Loop {
+            line: node_line(&source, at),
+        });
+    }
     let filled = |f: &str| {
         fields.contains(&f)
             || f.strip_prefix("word.").is_some() && fields.contains(&"word")
@@ -1582,6 +1588,11 @@ fn source(
         .chain([combiner])
         .chain(chain.iter().copied())
         .collect();
+    for &i in &live {
+        if let Some(text) = stain.text(i) {
+            crate::allow::refuse_held(text)?;
+        }
+    }
     let first = prelude::uniforms_binding();
     let mut uniforms = Vec::new();
     let mut standard_nodes: Vec<usize> = Vec::new();
@@ -2041,6 +2052,21 @@ fn header(words: &[&str]) -> String {
 
 // ── Compilation and the field set ─────────────────────────────────────────────────────────────────────────────────
 
+/// The line of a node's own source (1-based) that byte `at` of the assembled `source` is on: counted from the line
+/// after the last node header before it, since each node's text is placed whole, its line breaks kept.
+fn node_line(source: &str, at: usize) -> Option<usize> {
+    let before = source.get(..at)?;
+    let header = before.match_indices("\n// Node ").filter_map(|(i, m)| {
+        let rest = &before[i + m.len()..];
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        (digits > 0 && rest[digits..].starts_with(": ")).then_some(i)
+    });
+    let from = header.last()? + 1;
+    let after = &before[from..];
+    // The header is one line; the node's first line follows it.
+    Some(after.matches('\n').count())
+}
+
 /// `source` parsed and validated by naga with naga's default capabilities and `SHADER_FLOAT16_IN_FLOAT32`, which the
 /// unpack layer's `unpack2x16float` needs (core WGSL; render contract Part 5); an error names the line.
 fn compile(source: &str) -> Result<(Module, ModuleInfo), AssembleError> {
@@ -2235,12 +2261,15 @@ pub enum AssembleError {
     Compile(String),
     /// The stain reads a field its read side does not fill (R-378).
     UnfilledField(String),
+    /// A loop of a node that is not bounded ([`crate::loops`]), at this line (1-based) of the node's own source.
+    Loop { line: Option<usize> },
 }
 
 impl fmt::Display for AssembleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             AssembleError::Declaration { line, why } => write!(f, "declaration, line {line}: {why}"),
+            AssembleError::Loop { .. } => f.write_str("loop not bounded"),
             AssembleError::UnfilledField(field) => write!(
                 f,
                 "the stain reads `{field}`, which its field set misses: `sample_read` would leave it reading 0 (R-378)"

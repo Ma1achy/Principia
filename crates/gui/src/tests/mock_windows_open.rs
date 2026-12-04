@@ -520,10 +520,10 @@ fn mock_windows_open_run_draft_and_its_controls() {
     }
     for (id, check, _) in run::ESCAPE_RULES {
         run::activate(id, &mut d, &horizon, &mut edits);
-        assert_eq!(d.escape_rule, check);
+        assert_eq!(d.escape.rule, check);
     }
     run::activate(run::STOP_ON_ESCAPE, &mut d, &horizon, &mut edits);
-    assert!(d.sim.stop_on_escape);
+    assert!(d.escape.stop_on_escape);
     run::activate(run::QUALITY_CUSTOM, &mut d, &horizon, &mut edits);
     assert_eq!(d.quality.mode, crate::windows::quality::Mode::Custom);
     run::activate(run::QUALITY_AUTO, &mut d, &horizon, &mut edits);
@@ -539,7 +539,15 @@ fn mock_windows_open_run_draft_and_its_controls() {
     let before = d.clone();
     run::activate("elsewhere", &mut d, &horizon, &mut edits);
     assert_eq!(d, before);
-    assert!(edits.is_empty(), "the draft's T unchanged: no SetField");
+    assert!(
+        edits.iter().all(|e| matches!(
+            e.edit,
+            engine::contract::set_field::Edit::Sim(engine::contract::set_field::SimField::Escape(
+                _
+            ))
+        )),
+        "the draft's T unchanged: only the escape group is sent"
+    );
     rejects("Cancel that keeps the progress", || {
         let mut d = run::Draft::default();
         run::activate(run::RECOMPUTE, &mut d, &horizon, &mut Vec::new());
@@ -710,49 +718,84 @@ fn mock_windows_open_present_mode_hides_the_chrome_and_esc_returns() {
 
 #[test]
 fn mock_windows_open_display_controls() {
-    let (_, render) = state(0.0);
-    let overlays = render.overlays.clone();
     let mut s = display::State::default();
-    let mut edits = Vec::new();
-    for (i, (id, _)) in display::STYLES.iter().enumerate() {
-        display::activate(id, &mut s, &overlays, &mut edits);
-        assert_eq!(s.style, i);
+    assert!(!s.print && s.gamut_clamp && s.scale == 0 && s.simulation == 0 && !s.crosshair);
+    for (i, (id, _)) in display::PRINT_MODES.iter().enumerate() {
+        display::activate(id, &mut s);
+        assert_eq!(s.print, i == 1, "{id}");
+    }
+    for (i, (id, _)) in display::SCALES.iter().enumerate() {
+        display::activate(id, &mut s);
+        assert_eq!(s.scale, i, "{id}");
     }
     for (i, (id, _)) in display::SIMULATIONS.iter().enumerate() {
-        display::activate(id, &mut s, &overlays, &mut edits);
-        assert_eq!(s.simulation, i);
+        display::activate(id, &mut s);
+        assert_eq!(s.simulation, i, "{id}");
     }
-    for (id, field) in [
-        (display::PAPER, 0),
-        (display::MISREGISTRATION, 1),
-        ("dp_crosshair", 2),
-    ] {
-        let read = |s: &display::State| [s.paper, s.misregistration, s.crosshair][field];
-        assert!(!read(&s));
-        display::activate(id, &mut s, &overlays, &mut edits);
-        assert!(read(&s), "{id}");
-    }
-    assert!(edits.is_empty(), "the GUI's own choices send no SetField");
-    for (id, read) in [
-        (
-            "dp_grid",
-            (|o: &engine::contract::render_state::Overlays| o.grid) as fn(&_) -> bool,
-        ),
-        ("dp_class_edges", |o| o.class_edges),
-        ("dp_t_end", |o| o.t_end_contours),
-    ] {
-        let next = display::toggled(id, &overlays).expect("a contract overlay");
-        assert_ne!(read(&next), read(&overlays), "{id}");
-        let mut edits = Vec::new();
-        display::activate(id, &mut s, &overlays, &mut edits);
-        assert_eq!(edits.len(), 1, "{id}: one SetField");
-    }
-    assert_eq!(display::toggled("dp_crosshair", &overlays), None);
+    display::activate(display::CLAMP, &mut s);
+    assert!(!s.gamut_clamp);
+    display::activate(display::CROSSHAIR, &mut s);
+    assert!(s.crosshair);
     let before = s;
-    display::activate("elsewhere", &mut s, &overlays, &mut edits);
+    display::activate("elsewhere", &mut s);
     assert_eq!(s, before);
-    rejects("the crosshair as a contract overlay", || {
-        assert!(display::toggled("dp_crosshair", &overlays).is_some())
+    rejects("a click that changes nothing", || {
+        let mut t = display::State::default();
+        display::activate(display::CLAMP, &mut t);
+        assert_eq!(t, display::State::default());
+    });
+}
+
+#[test]
+fn mock_windows_open_display_draws_the_last_stages_and_only_the_crosshair() {
+    let display = drawn(Window::Display, |_| {});
+    check_has(
+        &display,
+        &[
+            "Print",
+            "Plain",
+            "Display scale",
+            "Gamut clamp",
+            "Colour-vision simulation",
+            "cursor crosshair",
+        ],
+        "Display",
+    );
+    for gone in [
+        "grid",
+        "class edges",
+        "t_end contours",
+        "watercolour & pencil",
+    ] {
+        assert!(
+            !display.iter().any(|t| t == gone),
+            "{gone} is not Display's"
+        );
+    }
+    rejects("a grid toggle in Display", || {
+        check_has(&display, &["grid"], "Display")
+    });
+}
+
+const STAGE_WORDS: [&str; 4] = ["Display scale", "Gamut clamp", "Colour-vision", "Print"];
+
+#[test]
+fn mock_windows_open_no_display_bar_on_explore_or_stain() {
+    use engine::contract::view_ui::Mode;
+    for mode in [Mode::Explore, Mode::Stain] {
+        let (mut app, mut h) = fresh();
+        app.view.mode = mode;
+        settle(&mut h, &mut app);
+        let names = frame_texts(&mut h, &mut app);
+        for word in STAGE_WORDS {
+            assert!(!has(&names, word), "{mode:?}: a display bar shows `{word}`");
+        }
+    }
+    rejects("a window that is open showing the stages", || {
+        let open = drawn(Window::Display, |_| {});
+        for word in STAGE_WORDS {
+            assert!(!has(&open, word));
+        }
     });
 }
 
@@ -2073,40 +2116,56 @@ fn mock_windows_open_display_draws_its_order_and_marks() {
             id.to_owned(),
         ];
     };
-    for (style, simulation, flags) in [(3, 2, [true, false, true]), (0, 4, [false, true, false])] {
+    for (print, scale, simulation, clamp, cross) in
+        [(true, 2, 2, false, true), (false, 0, 4, true, false)]
+    {
         let s = &mut app.windows.display;
-        (s.style, s.simulation) = (style, simulation);
-        (s.paper, s.misregistration, s.crosshair) = (flags[0], flags[1], flags[2]);
-        focus_on(&mut app, display::STYLE, display::STYLES[0].0);
+        (s.print, s.scale, s.simulation) = (print, scale, simulation);
+        (s.gamut_clamp, s.crosshair) = (clamp, cross);
+        focus_on(&mut app, display::OVERLAYS, display::CROSSHAIR);
         settle(&mut h, &mut app);
+        for _ in 0..4 {
+            let _ = h.frame(&mut app, Vec::new());
+            settle(&mut h, &mut app);
+        }
         let output = h.frame(&mut app, Vec::new());
-        let styles: Vec<bool> = display::STYLES
-            .iter()
-            .map(|(id, _)| ticked(&node_at(&app, &output, id, Role::Button)))
-            .collect();
-        let want: Vec<bool> = (0..display::STYLES.len()).map(|i| i == style).collect();
-        assert_eq!(styles, want, "style {style}");
-        let boxes = [display::PAPER, display::MISREGISTRATION]
-            .map(|id| ticked(&node_at(&app, &output, id, Role::CheckBox)));
-        assert_eq!(boxes, [flags[0], flags[1]]);
-        focus_on(&mut app, display::OVERLAYS, display::OVERLAY_IDS[0].0);
-        settle(&mut h, &mut app);
-        let output = h.frame(&mut app, Vec::new());
-        let sims: Vec<bool> = display::SIMULATIONS
-            .iter()
-            .map(|(id, _)| ticked(&node_at(&app, &output, id, Role::Button)))
-            .collect();
+        // By label, not place: the page under the window has buttons where a wrapped row lands.
+        let update = output.platform_output.accesskit_update.as_ref().unwrap();
+        let buttons = |items: &[(&str, &str)]| -> Vec<bool> {
+            items
+                .iter()
+                .map(|(id, label)| {
+                    let c = app.keyboard.place_of(id).expect("placed").rect.center();
+                    let p = egui::accesskit::Point::new(c.x as f64, c.y as f64);
+                    let (_, n) = update
+                        .nodes
+                        .iter()
+                        .find(|(_, n)| {
+                            n.role() == Role::Button
+                                && n.label() == Some(label)
+                                && n.bounds().is_some_and(|b| b.contains(p))
+                        })
+                        .unwrap_or_else(|| panic!("no button {label}"));
+                    ticked(n)
+                })
+                .collect()
+        };
+        assert_eq!(buttons(&display::PRINT_MODES), [!print, print], "print");
+        let want: Vec<bool> = (0..display::SCALES.len()).map(|i| i == scale).collect();
+        assert_eq!(buttons(&display::SCALES), want, "scale {scale}");
         let want: Vec<bool> = (0..display::SIMULATIONS.len())
             .map(|i| i == simulation)
             .collect();
-        assert_eq!(sims, want, "simulation {simulation}");
-        let o = app.snapshot().render.overlays.clone();
-        let overlays =
-            display::OVERLAY_IDS.map(|(id, _)| ticked(&node_at(&app, &output, id, Role::CheckBox)));
-        assert_eq!(
-            overlays,
-            [o.grid, o.class_edges, o.t_end_contours, flags[2]]
-        );
+        assert_eq!(buttons(&display::SIMULATIONS), want, "simulation");
+        let boxes = ["clamp", "cursor crosshair"].map(|label| {
+            let (_, n) = update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.role() == Role::CheckBox && n.label() == Some(label))
+                .unwrap_or_else(|| panic!("no box {label}"));
+            ticked(n)
+        });
+        assert_eq!(boxes, [clamp, cross]);
     }
     rejects("an arrow before the first stage", || {
         let mut w = want.clone();
@@ -2574,5 +2633,20 @@ fn mock_windows_open_inspector_draws_its_controls_and_readouts() {
     rejects("a light ✓, which the font lacks", || assert!(glyph('✓')));
     rejects("an Inspector with no energy plot", || {
         check_has(&names, &["▾ Energy error, drawn elsewhere"], "")
+    });
+}
+
+#[test]
+fn mock_windows_open_crosshair_spans_the_figure_through_the_cursor() {
+    use crate::explore::hover_label::crosshair_lines;
+    use eframe::egui::{pos2, Rect};
+    let figure = Rect::from_min_max(pos2(10.0, 20.0), pos2(210.0, 120.0));
+    let cursor = pos2(70.0, 90.0);
+    let [h, v] = crosshair_lines(figure, cursor);
+    assert_eq!(h, [pos2(10.0, 90.0), pos2(210.0, 90.0)]);
+    assert_eq!(v, [pos2(70.0, 20.0), pos2(70.0, 120.0)]);
+    rejects("a crosshair that misses the cursor", || {
+        let [h, _] = crosshair_lines(figure, pos2(70.0, 91.0));
+        assert_eq!(h[0].y, 90.0);
     });
 }

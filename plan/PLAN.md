@@ -11,11 +11,13 @@ not saved for the end. Non-visual work (validation, replication harnesses) runs 
 
 **Working with the code that exists.** The 234 finished tasks are in the code: the kernel's integrators,
 decoder, charts and events; the engine's state store and CPU slice path; the colouring; the ledger; the
-validation suite; and the whole GUI, built on a mock engine. Under the new chart system today's charts are its
-maps, so they are kept and wrapped, not rewritten (the 10 November plan: nothing built is thrown away), and the
-chart-path task converts today's pan, zoom, tilt and lock onto the new object, measuring each against today's
-behaviour first. Some tasks below are partly or wholly done already, mostly the GUI's, because the mock GUI was
-built under other tasks' names. So every task starts by reading the code and builds only what's missing.
+validation suite; and the whole GUI, built on a mock engine. There is one chart system: every chart, today's
+included, is a map registered through `chart_authoring`, viewed through one view and one window, and edited by the
+chart path (pan, zoom, tilt, save, compose, lock and blend work on every chart alike). A chart keeps its name, its
+default window and its place in the chart switcher; its map Φ is physics and is unchanged. The code that gave a
+chart its own tilt, save or view handling is deleted, one area per change. Some tasks below are partly or wholly
+done already, mostly the GUI's, because the mock GUI was built under other tasks' names. So every task starts by
+reading the code and builds only what's missing.
 
 At each checkpoint: show the running app, the key numbers and the calls worth a second look; the owner reacts; a
 fix pass; then the next checkpoint. The progress grid in the README draws `plan/tasks.yaml`.
@@ -47,13 +49,13 @@ Open the app and see a real three-body field. The smallest piece, and nothing el
 The new chart system as you re-planned it on 10 November, in that plan's build order: the chart as a map seen
 through a flat window, the chart-path object, the lock, the blend (morph) chart, the registry and every map,
 slopes, the forward and backwards tables, edges (saturate, unfold, wrap), placement, time as a coordinate and
-computed axes. Today's charts are kept as maps. Each piece lands with its controls in the running app.
+computed axes. Every chart is a registered map. Each piece lands with its controls in the running app.
 
 - The decoder's mirror step removed, latent β over the full circle, under the owner's bitwise check (TASK-M2-57)
 - The first slice's integrated arms on the default occupant, Heggie × RK4, once its joint march is built
   (TASK-M2-108)
-- The chart-path object, and today's pan, zoom, tilt, slice, lock, chart switch and Save view as chart re-
-  expressed through it, bitwise (TASK-M2-61)
+- The chart-path object: pan, zoom, tilt, slice, lock, chart switch and Save view as chart, each a path
+  operation on every chart (TASK-M2-61)
 - Locking doesn't move the view, in the engine: the pin at the clicked pixel, tilt and zoom about it, snap-back,
   exact on nonlinear charts or saying why (TASK-M2-62)
 - Save view as chart on curved views, the pivot record at a centred pin, and tilts into the held ν₀, L_z and K, in

@@ -452,14 +452,39 @@ pub fn integrate_owned_for<A: Advance, R: WrapperReal, C: Cadence<R>>(
     carried: &mut Carried<R>,
     steps: u32,
 ) -> (SimStateBaseOf<R>, C) {
+    integrate_owned_for_work::<A, R, C>(ic, uniforms, cadence, carried, steps, NO_WORK_LIMIT)
+}
+
+/// [`integrate_owned_for`] that also stops at the first macro-step boundary where `work` substeps have been taken
+/// ([`integrate_resumed_owned_work`]).
+#[inline]
+pub fn integrate_owned_for_work<A: Advance, R: WrapperReal, C: Cadence<R>>(
+    ic: &Ic<R>,
+    uniforms: &WrapperUniforms<R>,
+    cadence: C,
+    carried: &mut Carried<R>,
+    steps: u32,
+    work: u32,
+) -> (SimStateBaseOf<R>, C) {
     *carried = Carried::unregistered();
     let end = if steps < uniforms.horizon_steps {
         steps
     } else {
         uniforms.horizon_steps
     };
-    march::<A, R, C, ()>(uniforms, cadence, &mut (), Start::fresh(ic), end, carried)
+    march::<A, R, C, ()>(
+        uniforms,
+        cadence,
+        &mut (),
+        Start::fresh(ic),
+        end,
+        work,
+        carried,
+    )
 }
+
+/// No bound on the substeps a march takes: the work test never fires.
+const NO_WORK_LIMIT: u32 = u32::MAX;
 
 /// A trajectory the wrapper marches beside the sample's own, macro-step by macro-step (dd_integrator §3.4: the
 /// wrapper runs the per-`STEP` sequence on every marching trajectory it owns): the Benettin shadow
@@ -512,6 +537,7 @@ pub fn integrate_with_co<A: Advance, R: WrapperReal, C: Cadence<R>, M: CoMarch<R
         co,
         Start::fresh(ic),
         end,
+        NO_WORK_LIMIT,
         &mut carried,
     )
     .0
@@ -550,6 +576,45 @@ pub fn integrate_resumed_carrying<A: Advance, R: WrapperReal, C: Cadence<R>>(
     carried: &mut Carried<R>,
     steps: u32,
 ) -> SimStateBaseOf<R> {
+    integrate_resumed_owned::<A, R, _>(ic, uniforms, Lent(cadence), stored, carried, steps).0
+}
+
+/// [`integrate_resumed_carrying`] with the cadence owned and handed back: the GPU march's entry, which builds its
+/// cadence by value (no struct on its path may hold a pointer; [`Lent`]).
+#[inline]
+pub fn integrate_resumed_owned<A: Advance, R: WrapperReal, C: Cadence<R>>(
+    ic: &Ic<R>,
+    uniforms: &WrapperUniforms<R>,
+    cadence: C,
+    stored: &SimStateBaseOf<R>,
+    carried: &mut Carried<R>,
+    steps: u32,
+) -> (SimStateBaseOf<R>, C) {
+    integrate_resumed_owned_work::<A, R, C>(
+        ic,
+        uniforms,
+        cadence,
+        stored,
+        carried,
+        steps,
+        NO_WORK_LIMIT,
+    )
+}
+
+/// [`integrate_resumed_owned`] that also stops at the first macro-step boundary where `work` substeps have been taken
+/// since the call began: a bound on the thread's work in one dispatch, whatever the occupant's steps per macro-step.
+/// `work` is at least 1 in practice, so a call takes at least one macro-step. Stopping and resuming at any boundary is
+/// the uncut march, bit for bit.
+#[inline]
+pub fn integrate_resumed_owned_work<A: Advance, R: WrapperReal, C: Cadence<R>>(
+    ic: &Ic<R>,
+    uniforms: &WrapperUniforms<R>,
+    mut cadence: C,
+    stored: &SimStateBaseOf<R>,
+    carried: &mut Carried<R>,
+    steps: u32,
+    work: u32,
+) -> (SimStateBaseOf<R>, C) {
     if super::terminal::finished(
         stored.packed_a,
         stored.times,
@@ -558,9 +623,9 @@ pub fn integrate_resumed_carrying<A: Advance, R: WrapperReal, C: Cadence<R>>(
         cadence.escape_final(),
     ) {
         cadence.latched();
-        *stored
+        (*stored, cadence)
     } else {
-        resume_march::<A, R, C>(ic, uniforms, cadence, stored, carried, steps)
+        resume_march::<A, R, C>(ic, uniforms, cadence, stored, carried, steps, work)
     }
 }
 
@@ -570,11 +635,12 @@ pub fn integrate_resumed_carrying<A: Advance, R: WrapperReal, C: Cadence<R>>(
 fn resume_march<A: Advance, R: WrapperReal, C: Cadence<R>>(
     ic: &Ic<R>,
     uniforms: &WrapperUniforms<R>,
-    cadence: &mut C,
+    mut cadence: C,
     stored: &SimStateBaseOf<R>,
     carried: &mut Carried<R>,
     steps: u32,
-) -> SimStateBaseOf<R> {
+    work: u32,
+) -> (SimStateBaseOf<R>, C) {
     cadence.resume(stored);
     let completed = tm_t_end_step(stored.times);
     let start = Start {
@@ -605,7 +671,7 @@ fn resume_march<A: Advance, R: WrapperReal, C: Cadence<R>>(
     } else {
         uniforms.horizon_steps
     };
-    march::<A, R, _, ()>(uniforms, Lent(cadence), &mut (), start, end, carried).0
+    march::<A, R, _, ()>(uniforms, cadence, &mut (), start, end, work, carried)
 }
 
 /// Where a march starts: the state, the completed macro-steps, `total_substeps` and `saturated` so far, the Welford
@@ -641,6 +707,119 @@ impl<R: WrapperReal> Start<R> {
     }
 }
 
+/// Every register the loop reads between macro-steps, and the one function that advances them by one macro-step. The
+/// run's loop, every chunk of a chunked march and any other entry that marches macro-steps call [`MacroLoop::step`], so
+/// a split march and a whole one run the same body. A chunk carries these across a dispatch through the stored
+/// `SimState` and the [`Carried`] buffer (`resume_march`), which reload every field here.
+struct MacroLoop<R: WrapperReal> {
+    state: State<R>,
+    geom: Geom<R>,
+    substep: SubstepState,
+    total_substeps: u32,
+    /// `total_substeps` where this march began: the work done since is `total_substeps - work_from`.
+    work_from: u32,
+    macro_step: u32,
+    completed: u32,
+    readout: Readout<R>,
+    diffusion: Welford<R>,
+    last: Reached,
+}
+
+impl<R: WrapperReal> MacroLoop<R> {
+    #[inline]
+    fn new(start: &Start<R>) -> Self {
+        MacroLoop {
+            state: start.state,
+            geom: Geom::new(&start.state.m, &start.state.r),
+            substep: SubstepState {
+                saturated: start.saturated,
+                ..SubstepState::default()
+            },
+            total_substeps: start.total_substeps,
+            work_from: start.total_substeps,
+            macro_step: start.completed,
+            completed: start.completed,
+            readout: start.readout,
+            diffusion: start.diffusion,
+            last: Reached::Target,
+        }
+    }
+
+    /// The loop's condition: before `end`, the cadence not `done`, the last march not ended, and fewer than `work`
+    /// substeps taken since the march began. The only exit. The work test is made between macro-steps, so a macro-step
+    /// is the unit a march stops on: one that began under `work` runs to its end.
+    #[inline]
+    fn running(&self, end: u32, done: bool, work: u32) -> bool {
+        self.macro_step < end
+            && !done
+            && !self.last.ended()
+            && self.total_substeps - self.work_from < work
+    }
+
+    /// One macro-step: the body of the loop.
+    #[inline]
+    fn step<A: Advance, C: Cadence<R>, M: CoMarch<R>>(
+        &mut self,
+        uniforms: &WrapperUniforms<R>,
+        cadence: &mut Recorder<R, C>,
+        co: &mut M,
+        carried: &mut Carried<R>,
+    ) {
+        cadence.clock(self.completed);
+        let n_sub = self.substep.macro_step(
+            cadence.bucket_d2(&self.state.r),
+            &uniforms.thresholds,
+            uniforms.n_max,
+        );
+        let params = AdvanceParams {
+            dt_macro: uniforms.dt_macro,
+            n_sub,
+        };
+        let (out, reached) = A::advance_carrying(
+            &self.state,
+            &self.geom,
+            self.macro_step,
+            self.macro_step + 1,
+            &params,
+            cadence,
+            carried,
+        );
+        co.after_macro::<A>(
+            &self.state,
+            &out.state,
+            self.macro_step,
+            &params,
+            out.substeps,
+        );
+        self.state = out.state;
+        self.geom = out.geom;
+        self.total_substeps += out.substeps;
+        // A macro-step the march failed in is not completed, whatever steps it took (the module's note).
+        let reached = if cadence.failure().fired {
+            Reached::NonFinite
+        } else {
+            reached
+        };
+        if reached == Reached::Target {
+            self.completed += 1;
+            self.diffusion = self.diffusion.update(
+                welford::y(self.state.r, self.state.m, self.readout.n_0),
+                self.completed,
+                uniforms.dt_macro,
+            );
+            self.readout
+                .after_macro(self.state.r, self.state.m, self.completed);
+            // The escape window's sampling point under an occupant that marches the macro-step grid; one that owns
+            // its time mapping has reported its sync boundaries from inside the call (Part 7).
+            if !A::OWN_SAMPLING {
+                cadence.sample(&self.state, self.completed, uniforms.dt_macro);
+            }
+        }
+        self.last = reached;
+        self.macro_step += 1;
+    }
+}
+
 /// The macro-step loop from `start` to the macro-step `end`, at most the horizon (integrator_contract Part 1's loop,
 /// under `ADVANCE`; the module's note): `co` marched beside it, `carried` the trajectory's buffer, passed into every
 /// call, and `cadence` with the failure path's record kept around it ([`Recorder`]). The run is `bounded` where it
@@ -654,68 +833,25 @@ fn march<A: Advance, R: WrapperReal, C: Cadence<R>, M: CoMarch<R>>(
     co: &mut M,
     start: Start<R>,
     end: u32,
+    work: u32,
     carried: &mut Carried<R>,
 ) -> (SimStateBaseOf<R>, C) {
-    let mut state = start.state;
-    let mut geom = Geom::new(&state.m, &state.r);
     let mut cadence = Recorder::new(cadence, &start.state);
-    let mut substep = SubstepState {
-        saturated: start.saturated,
-        ..SubstepState::default()
-    };
-    let mut total_substeps = start.total_substeps;
-    let mut macro_step = start.completed;
-    let mut completed = start.completed;
-    let mut readout = start.readout;
-    let mut diffusion = start.diffusion;
-    let mut last = Reached::Target;
-    while macro_step < end && !cadence.done() && !last.ended() {
-        cadence.clock(completed);
-        let n_sub = substep.macro_step(
-            cadence.bucket_d2(&state.r),
-            &uniforms.thresholds,
-            uniforms.n_max,
-        );
-        let params = AdvanceParams {
-            dt_macro: uniforms.dt_macro,
-            n_sub,
-        };
-        let (out, reached) = A::advance_carrying(
-            &state,
-            &geom,
-            macro_step,
-            macro_step + 1,
-            &params,
-            &mut cadence,
-            carried,
-        );
-        co.after_macro::<A>(&state, &out.state, macro_step, &params, out.substeps);
-        state = out.state;
-        geom = out.geom;
-        total_substeps += out.substeps;
-        // A macro-step the march failed in is not completed, whatever steps it took (the module's note).
-        let reached = if cadence.failure().fired {
-            Reached::NonFinite
-        } else {
-            reached
-        };
-        if reached == Reached::Target {
-            completed += 1;
-            diffusion = diffusion.update(
-                welford::y(state.r, state.m, readout.n_0),
-                completed,
-                uniforms.dt_macro,
-            );
-            readout.after_macro(state.r, state.m, completed);
-            // The escape window's sampling point under an occupant that marches the macro-step grid; one that owns
-            // its time mapping has reported its sync boundaries from inside the call (Part 7).
-            if !A::OWN_SAMPLING {
-                cadence.sample(&state, completed, uniforms.dt_macro);
-            }
-        }
-        last = reached;
-        macro_step += 1;
+    let mut registers = MacroLoop::new(&start);
+    while registers.running(end, cadence.done(), work) {
+        registers.step::<A, C, M>(uniforms, &mut cadence, co, carried);
     }
+    let MacroLoop {
+        state,
+        substep,
+        total_substeps,
+        macro_step,
+        completed,
+        readout,
+        diffusion,
+        last,
+        ..
+    } = registers;
     cadence.clock(completed);
     // The march's own label, whether it reached the horizon; the cadence's terminals are written over it by its
     // `finish` ([`monitored`]), through the same precedence. A failed march is written once, by the one writer.

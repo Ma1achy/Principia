@@ -22,7 +22,7 @@ use xtask::build_kernel::{
     BACKEND_LOCK, BACKEND_TOML, BACKEND_VERSION, PARITY_ENTRIES, PARITY_WGSL, READ_ENTRIES,
     READ_WGSL, SPV, SURVEY_ENTRIES, SURVEY_WGSL, TARGET, WGSL,
 };
-use xtask::fragment_wgsl::{DECODE_FILE, ENCODE_FILE, SHAPE_FILE};
+use xtask::fragment_wgsl::{DECODE_FILE, ENCODE_FILE, PROJECT_FILE, SHAPE_FILE};
 use xtask::kernel_cache::{self, FINGERPRINT, OUTPUTS};
 
 #[path = "support/stand_in.rs"]
@@ -407,8 +407,8 @@ negative_control!(
     }
 );
 
-/// The survey's entries, 3 of them (`survey`, `survey_word`, `resolve`), are in `survey` alone: the production module
-/// holds none.
+/// The survey's entries, 4 of them (`survey`, `survey_word`, `survey_chunk`, `resolve`), are in `survey` alone: the
+/// production module holds none.
 fn check_survey_parted(production: &str, survey: &str) {
     let entry = format!("fn {SURVEY_ENTRIES}");
     assert_eq!(
@@ -416,10 +416,10 @@ fn check_survey_parted(production: &str, survey: &str) {
         0,
         "the production module holds a survey entry"
     );
-    assert_eq!(survey.matches(&entry).count(), 3);
+    assert_eq!(survey.matches(&entry).count(), 4);
     assert_eq!(
         survey.matches("@compute").count(),
-        3,
+        4,
         "the survey module holds another entry"
     );
 }
@@ -945,7 +945,7 @@ fn cache_scratch(name: &str) -> PathBuf {
 /// hit passes the fragment check on the real kernel, and the fingerprint is put back where the build wrote it.
 fn check_hit_restores_fingerprints(fingerprints: bool) {
     let ws = cache_scratch("ws");
-    for file in [DECODE_FILE, ENCODE_FILE, SHAPE_FILE] {
+    for file in [DECODE_FILE, ENCODE_FILE, PROJECT_FILE, SHAPE_FILE] {
         let to = ws.join(file);
         fs::create_dir_all(to.parent().expect("a parent")).expect("a folder");
         fs::copy(root().join(file), &to).expect("a fragment file copied");
