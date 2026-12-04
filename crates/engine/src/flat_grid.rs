@@ -33,6 +33,8 @@ use kernel::stage::survey::{
 };
 use ledger::constants::SURVEY_QUAD_SIDE;
 
+use std::sync::OnceLock;
+
 use crate::compute::{pipeline, ComputeError, ComputeKernel, ComputeShader};
 use crate::contract::fast_math::FastMath;
 use crate::contract::sim_config::{SimConfig, Window};
@@ -283,47 +285,85 @@ pub fn check_workgroups(steps: &[Step], max_per_dimension: u32) -> Result<(), Co
     }
 }
 
-/// The survey's pipelines: with and without the word buffer, and the resolve pass, each created once.
+/// The survey's pipelines: the survey entry and the resolve pass, created with the set; the word-buffer entry and the
+/// chunked entry, each created on its first use and then kept. Don't create all four up front: a pipeline is a full
+/// shader compile (the survey's is the longest the GPU tests wait on), and most frames use neither of the two.
 pub struct SurveyPipelines {
+    device: wgpu::Device,
+    wgsl: String,
+    setting: FastMath,
     survey: ComputeKernel,
-    survey_word: ComputeKernel,
     resolve: ComputeKernel,
-    /// The chunked entry, where the module holds it ([`SurveyPipelines::chunked`]).
-    chunk: Option<ComputeKernel>,
+    survey_word: OnceLock<ComputeKernel>,
+    chunk: OnceLock<ComputeKernel>,
+    /// Whether the module holds the chunked entry ([`SurveyPipelines::chunked`]).
+    has_chunk: bool,
 }
 
 impl SurveyPipelines {
     /// The pipelines from the survey's module `wgsl` (`target/spirv/survey.wgsl`) under the fast-math `setting`.
     pub fn new(device: &wgpu::Device, wgsl: &str, setting: FastMath) -> Result<Self, ComputeError> {
-        let make = |entry: &str| {
-            pipeline(
-                device,
-                &ComputeShader {
-                    label: entry,
-                    wgsl,
-                    entry,
-                },
-                setting,
-            )
-        };
-        Ok(SurveyPipelines {
-            survey: make(SURVEY_ENTRY)?,
-            survey_word: make(SURVEY_WORD_ENTRY)?,
-            resolve: make(RESOLVE_ENTRY)?,
+        let made = SurveyPipelines {
+            device: device.clone(),
+            wgsl: wgsl.to_owned(),
+            setting,
+            survey: make_entry(device, wgsl, setting, SURVEY_ENTRY)?,
+            resolve: make_entry(device, wgsl, setting, RESOLVE_ENTRY)?,
+            survey_word: OnceLock::new(),
+            chunk: OnceLock::new(),
             // A module built before the chunked entry existed has none; the chunked march is then unavailable, not
             // an error for the unchunked survey.
-            chunk: if wgsl.contains(&format!("fn {SURVEY_CHUNK_ENTRY}(")) {
-                Some(make(SURVEY_CHUNK_ENTRY)?)
-            } else {
-                None
-            },
-        })
+            has_chunk: wgsl.contains(&format!("fn {SURVEY_CHUNK_ENTRY}(")),
+        };
+        Ok(made)
     }
 
     /// Whether the module holds the chunked entry.
     pub fn chunked(&self) -> bool {
-        self.chunk.is_some()
+        self.has_chunk
     }
+
+    /// The word-buffer entry's pipeline, created on first use.
+    fn word(&self) -> Result<&ComputeKernel, ComputeError> {
+        self.lazily(&self.survey_word, SURVEY_WORD_ENTRY)
+    }
+
+    /// The chunked entry's pipeline, created on first use; `None` where the module has no such entry.
+    fn chunk(&self) -> Result<Option<&ComputeKernel>, ComputeError> {
+        if !self.has_chunk {
+            return Ok(None);
+        }
+        self.lazily(&self.chunk, SURVEY_CHUNK_ENTRY).map(Some)
+    }
+
+    fn lazily<'a>(
+        &'a self,
+        cell: &'a OnceLock<ComputeKernel>,
+        entry: &str,
+    ) -> Result<&'a ComputeKernel, ComputeError> {
+        if let Some(kernel) = cell.get() {
+            return Ok(kernel);
+        }
+        let kernel = make_entry(&self.device, &self.wgsl, self.setting, entry)?;
+        Ok(cell.get_or_init(|| kernel))
+    }
+}
+
+fn make_entry(
+    device: &wgpu::Device,
+    wgsl: &str,
+    setting: FastMath,
+    entry: &str,
+) -> Result<ComputeKernel, ComputeError> {
+    pipeline(
+        device,
+        &ComputeShader {
+            label: entry,
+            wgsl,
+            entry,
+        },
+        setting,
+    )
 }
 
 /// What the chunked march adds to a [`Survey`]: the carried-state buffer, every copy's slot, and one uniform per copy
@@ -527,7 +567,7 @@ impl Survey {
             .chunking
             .as_ref()
             .ok_or_else(|| ComputeError("run_chunked: enable_chunking was not called".into()))?;
-        let kernel = pipelines.chunk.as_ref().ok_or_else(|| {
+        let kernel = pipelines.chunk()?.ok_or_else(|| {
             ComputeError(format!(
                 "run_chunked: the module has no {SURVEY_CHUNK_ENTRY}"
             ))
@@ -628,13 +668,16 @@ impl Survey {
                 } => {
                     let u = &self.uniforms[copy_index as usize];
                     let (kernel, bindings) = match &self.words {
-                        Some(words) => (
-                            &pipelines.survey_word,
-                            pipelines.survey_word.bind(
-                                device,
-                                &[&[u, &self.thresholds, &self.records, &self.states, words]],
-                            )?,
-                        ),
+                        Some(words) => {
+                            let word = pipelines.word()?;
+                            (
+                                word,
+                                word.bind(
+                                    device,
+                                    &[&[u, &self.thresholds, &self.records, &self.states, words]],
+                                )?,
+                            )
+                        }
                         None => (
                             &pipelines.survey,
                             pipelines.survey.bind(
