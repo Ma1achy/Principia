@@ -104,9 +104,8 @@ pub fn latent<R: P>(z: [f64; 8]) -> Latent<R> {
     Latent::new(at::<R, 8>(z))
 }
 
-/// The golden IC's `z` at `R`: `z = 0`, its `z_β` converted from `sigmoid_beta`, the link it was written under,
-/// `z_β′ = σ-link(0) − π/2 = π̂/2 − π̂/2 = 0` exactly under the offset link, so `fixtures/golden_ic/z0.json` stands bit
-/// for bit.
+/// The golden IC's `z` at `R`: `z = 0`, so `β = 0 + π/2` under the offset link and `fixtures/golden_ic/z0.json` stands
+/// bit for bit.
 pub fn golden_z<R: P>() -> Latent<R> {
     latent::<R>([0.0; 8])
 }
@@ -115,7 +114,7 @@ pub fn golden_z<R: P>() -> Latent<R> {
 /// the generated image of π (rounded toward zero at f32), exact, `fl↓(π/2)` at f32 (bits `0x3FC9_0FDA`), the nearest
 /// at f64.
 pub fn offset<R: P>() -> R {
-    R::LIT_7 / (R::one() + R::one())
+    R::PI_IMAGE / (R::one() + R::one())
 }
 
 // ── Selections ──────────────────────────────────────────────────────────────────────────────────────────────────

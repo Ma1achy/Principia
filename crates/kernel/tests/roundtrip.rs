@@ -600,7 +600,7 @@ type EncodeFn<R> = fn(&Ic<R>) -> Out<R>;
 /// negated `L_z` of `D(E(x₀))`. Returns the worst `z` gap.
 fn t1_mirror<R: Precision>(enc: fn(&Ic<R>) -> [R; 8]) -> f64 {
     let mut rng = SplitMix::new(61);
-    let pi: f64 = <R as kernel::generated::links::Literals>::LIT_7.into();
+    let pi: f64 = <R as kernel::generated::links::Literals>::PI_IMAGE.into();
     let tau = pi + pi;
     let mut worst = 0.0f64;
     for i in 0..T3_SAMPLES {
@@ -1038,9 +1038,7 @@ negative_control!(
 
 // ── encode_golden_pairs (dd_encode §5) ──────────────────────────────────────────────────────────────────────────
 
-/// One golden pair, `fixtures/states/encode_golden.json`. The file's `z` were written under `sigmoid_beta`, the
-/// retired `β` link: each `z_β` is converted on read to the periodic link (`kernel::decode::retired`), the
-/// same `β` bit for bit at f64.
+/// One golden pair, `fixtures/states/encode_golden.json`.
 struct Pair {
     name: String,
     state: Ic<f64>,
@@ -1067,16 +1065,7 @@ fn pairs() -> Vec<Pair> {
                 r: std::array::from_fn(|i| pair2(&p["r"][i])),
                 p: std::array::from_fn(|i| pair2(&p["p"][i])),
             },
-            z: std::array::from_fn(|k| {
-                let z = num(&p["z"][k]);
-                if k == 1 {
-                    kernel::decode::retired::convert::<kernel::generated::links::SigmoidBeta, f64>(
-                        z,
-                    )
-                } else {
-                    z
-                }
-            }),
+            z: std::array::from_fn(|k| num(&p["z"][k])),
             nu: p["nu"].as_f64(),
         })
         .collect()

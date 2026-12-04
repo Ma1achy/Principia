@@ -13,7 +13,7 @@
 //!   parameter values across the whole finite `f64` range (normal and subnormal, both signs), the record reloads
 //!   bitwise. Signed zero is excluded: RFC 8785 writes `-0` as `0` (R-318), noted in the review.
 //! - `qa_viewstate_refuses_unread_links` (R-483: an unknown or changed link is refused, never substituted; R-482 C6):
-//!   a record whose link id is unknown, on the wrong block's codomain, a retired `β` link's, missing, or whose
+//!   a record whose link id is unknown (a removed `β` link's among them), on the wrong block's codomain, missing, or whose
 //!   parameters are missing, extra or renamed, or whose block is missing, is refused; none is read back under a
 //!   default.
 //! - `qa_links_filled` (REQ-SYS-083): the canonical text's `links` object, parsed, has exactly the four blocks, each
@@ -421,9 +421,9 @@ fn qa_viewstate_refuses_unread_links() {
         v["sim"]["links"]["beta"]["id"] = "softmax_tanh".into();
         v["sim"]["links"]["beta"]["params"] = serde_json::json!({"mu_max": 5.0});
     });
-    // The three bounded `β` links are conversion sources only, no block's link: a record naming one is refused.
+    // The bounded `β` links are no longer in the registry: a record naming one is refused as unknown.
     for retired in ["sigmoid_beta", "tanh_beta", "softsign_beta"] {
-        check_refused(&format!("the retired β link {retired}"), |v| {
+        check_refused(&format!("the removed β link {retired}"), |v| {
             v["sim"]["links"]["beta"]["id"] = retired.into()
         });
     }

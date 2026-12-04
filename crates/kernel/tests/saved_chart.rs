@@ -997,10 +997,8 @@ fn check_words(alter: fn(&mut [f64; WORDS])) {
     };
     for (bad, what) in [
         (set(0, 4.0), "a kind past curved"),
-        (
-            set(0, 1.0),
-            "the old version's curved kind, read only by Saved::load (TASK-M2-57)",
-        ),
+        (set(0, 1.0), "the unassigned kind 1"),
+        (set(0, 0.0), "the unassigned kind 0"),
         (set(0, 2.0), "the oblique kind on a curved chart's words"),
         (set(0, -0.0), "a negative-zero kind"),
         (set(1, 0.0), "the latent chart as a curved parent"),
@@ -1073,6 +1071,39 @@ negative_control!(
     expected = "does not read back bit for bit",
     {
         check_words(|w| w[5] = f64::from(w[5] as f32));
+    }
+);
+
+/// A saved oblique chart's words under each of `kinds`: none of them reads as a definition. Kinds 0 and 1 are
+/// unassigned, so a record in a layout this app never wrote is refused, never converted.
+fn check_unassigned_kinds(kinds: &[f64]) {
+    let words = Saved::latent(&Latent {
+        z0: Z0,
+        q1: [0.0; 8],
+        q2: [0.0; 8],
+    })
+    .to_words();
+    for &kind in kinds {
+        let mut w = words;
+        w[0] = kind;
+        assert!(
+            Saved::from_words(&w).is_none(),
+            "words under the kind {kind} read as a definition"
+        );
+    }
+}
+
+#[test]
+fn saved_chart_unassigned_kinds_refused() {
+    check_unassigned_kinds(&[0.0, 1.0]);
+}
+
+negative_control!(
+    saved_chart_unassigned_kinds_refused,
+    "the oblique kind is assigned, so words under it read as a definition and the refusal check must fail",
+    expected = "read as a definition",
+    {
+        check_unassigned_kinds(&[2.0]);
     }
 );
 

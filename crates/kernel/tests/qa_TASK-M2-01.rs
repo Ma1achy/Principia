@@ -8,8 +8,7 @@
 //! - Each generated link's forward is the formula §3.9 and dd_decoder §3 give for it, evaluated here from the docs.
 //! - Selection: the baked defaults are mass = softmax ∘ μ_max·tanh, α = sigmoid, β = the periodic
 //!   link (`β = z_β + π/2`, an angle over the full circle; *was:* "config = sigmoid"), free momentum = sigmoid, and
-//!   the selection is a type, so another selection is another variant. The three bounded `β` links are retired:
-//!   still links, held to (a) to (d) here as conversion sources, onto `retired_beta`, which no selection can name.
+//!   the selection is a type, so another selection is another variant.
 //! - The chart constants: the generated chart constants are μ_max = 5, q_max = 2, α_min = 0, ε_μ = ε_z = ε_q = 10⁻⁶,
 //!   δ_λ = 10⁻¹², ε_w = 10⁻¹⁰ at f32 and f64, and no decode/encode source, nor the generated link bodies, writes one
 //!   as a literal.
@@ -35,8 +34,8 @@ use kernel::generated::constants::ChartConstants;
 use kernel::generated::links::LinkReal;
 use kernel::generated::links::{
     Codomain, Defaults, Exp, Identity, Link, Literals, PeriodicBeta, Select, Selection,
-    SigmoidAlpha, SigmoidBeta, SigmoidQ, SoftmaxTanh, Softplus, SoftsignAlpha, SoftsignBeta,
-    SoftsignQ, StickBreaking, TanhAlpha, TanhBeta, TanhQ, NAMES,
+    SigmoidAlpha, SigmoidQ, SoftmaxTanh, Softplus, SoftsignAlpha, SoftsignQ, StickBreaking,
+    TanhAlpha, TanhQ, NAMES,
 };
 use kernel::Real;
 use proptest::prelude::*;
@@ -401,7 +400,7 @@ impl Literals for D {
     const LIT_5: D = k(<f64 as Literals>::LIT_5);
     const LIT_6: D = k(<f64 as Literals>::LIT_6);
     const LIT_7: D = k(<f64 as Literals>::LIT_7);
-    const LIT_8: D = k(<f64 as Literals>::LIT_8);
+    const PI_IMAGE: D = k(<f64 as Literals>::PI_IMAGE);
 }
 
 // ── The links under test, behind function pointers ──────────────────────────────────────────────────────────────
@@ -457,11 +456,8 @@ fn generated() -> Vec<Under> {
         two::<SoftmaxTanh>(),
         two::<StickBreaking>(),
         one::<SigmoidAlpha>(),
-        one::<SigmoidBeta>(),
         one::<TanhAlpha>(),
-        one::<TanhBeta>(),
         one::<SoftsignAlpha>(),
-        one::<SoftsignBeta>(),
         one::<SigmoidQ>(),
         one::<TanhQ>(),
         one::<SoftsignQ>(),
@@ -522,7 +518,6 @@ fn softsign(x: f64) -> f64 {
 }
 
 const HALF_PI: f64 = std::f64::consts::FRAC_PI_2;
-const PI: f64 = std::f64::consts::PI;
 
 /// artanh(1 − ε): the control the tanh-type inverses reach at their clamp.
 fn reach_tanh() -> f64 {
@@ -544,12 +539,10 @@ fn reach_softsign() -> f64 {
 const REACH_LINE: f64 = 700.0;
 
 /// The docs' fifteen entries: §3.9's six rows, registered once per block codomain, the two mass-link definitions
-/// (softmax_tanh and stick-breaking), and the periodic `β` link. The three bounded `β` rows map onto `retired_beta`:
-/// conversion sources, onto the interval they always had. `periodic_beta` maps onto `beta`, a periodic angle with no
+/// (softmax_tanh and stick-breaking), and the periodic `β` link. `periodic_beta` maps onto `beta`, a periodic angle with no
 /// bound, so its kind here is the line's: every finite control gives a finite angle, with no clamp.
 fn specs() -> Vec<Spec> {
     let alpha = Kind::Interval(ALPHA_MIN, HALF_PI - ALPHA_MIN);
-    let beta = Kind::Interval(0.0, PI);
     let q = Kind::Interval(-Q_MAX, Q_MAX);
     let width = |k: Kind| match k {
         Kind::Interval(a, b) => b - a,
@@ -584,14 +577,6 @@ fn specs() -> Vec<Spec> {
             forward: |x| vec![ALPHA_MIN + (HALF_PI - 2.0 * ALPHA_MIN) * sigma(x[0])],
         },
         Spec {
-            name: "sigmoid_beta",
-            codomain: "retired_beta",
-            kind: beta,
-            clamp: EPS * width(beta),
-            reach: reach_sigmoid(),
-            forward: |x| vec![PI * sigma(x[0])],
-        },
-        Spec {
             name: "tanh_alpha",
             codomain: "alpha",
             kind: alpha,
@@ -600,28 +585,12 @@ fn specs() -> Vec<Spec> {
             forward: |x| vec![ALPHA_MIN + (HALF_PI / 2.0 - ALPHA_MIN) * (1.0 + x[0].tanh())],
         },
         Spec {
-            name: "tanh_beta",
-            codomain: "retired_beta",
-            kind: beta,
-            clamp: EPS * width(beta) / 2.0,
-            reach: reach_tanh(),
-            forward: |x| vec![HALF_PI * (1.0 + x[0].tanh())],
-        },
-        Spec {
             name: "softsign_alpha",
             codomain: "alpha",
             kind: alpha,
             clamp: EPS * width(alpha) / 2.0,
             reach: reach_softsign(),
             forward: |x| vec![ALPHA_MIN + (HALF_PI / 2.0 - ALPHA_MIN) * (1.0 + softsign(x[0]))],
-        },
-        Spec {
-            name: "softsign_beta",
-            codomain: "retired_beta",
-            kind: beta,
-            clamp: EPS * width(beta) / 2.0,
-            reach: reach_softsign(),
-            forward: |x| vec![HALF_PI * (1.0 + softsign(x[0]))],
         },
         Spec {
             name: "sigmoid_q",
@@ -952,26 +921,26 @@ fn lit<R: LinkReal>(v: f64) -> R {
     <R as spirv_std::num_traits::NumCast>::from(v).expect("a float converts")
 }
 
-/// A link onto β that escapes it: π·(1.5σ(x) − 0.25), which leaves (0, π) at both ends.
+/// A link onto α that escapes it: (π/2)·(1.5σ(x) − 0.25), which leaves (0, π/2) at both ends.
 #[cfg(feature = "controls")]
-struct EscapingBeta;
+struct EscapingAlpha;
 
 #[cfg(feature = "controls")]
-impl Link<1, 1> for EscapingBeta {
-    const NAME: &'static str = "sigmoid_beta";
-    type Codomain = <SigmoidBeta as Link<1, 1>>::Codomain;
+impl Link<1, 1> for EscapingAlpha {
+    const NAME: &'static str = "sigmoid_alpha";
+    type Codomain = <SigmoidAlpha as Link<1, 1>>::Codomain;
     fn forward<R: LinkReal>(v: [R; 1]) -> [R; 1] {
         let one = R::one();
         let s = one / (one + (-v[0]).exp());
         let three_halves = lit::<R>(1.5);
         let quarter = lit::<R>(0.25);
-        [lit::<R>(PI) * (three_halves * s - quarter)]
+        [lit::<R>(HALF_PI) * (three_halves * s - quarter)]
     }
     fn inverse<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        SigmoidBeta::inverse(v)
+        SigmoidAlpha::inverse(v)
     }
     fn log_det<R: LinkReal>(v: [R; 1]) -> R {
-        SigmoidBeta::log_det(v)
+        SigmoidAlpha::log_det(v)
     }
 }
 
@@ -999,7 +968,7 @@ negative_control!(
     qa_link_properties_a_constraint,
     "a bounded link that leaves its interval at saturation must fail (a)",
     expected = "(constraint)",
-    over_inputs(&one::<EscapingBeta>(), check_a)
+    over_inputs(&one::<EscapingAlpha>(), check_a)
 );
 
 /// σ onto α with the round-to-nearest f32 image of π/2 as its width, `fl(π/2)·σ(x)`: `fl(π/2)` (bits `0x3FC9_0FDB`)
@@ -1096,26 +1065,28 @@ fn qa_link_properties_b_round_trip() {
     }
 }
 
-/// σ onto β with a clamp a thousand times ε_z: its round trip moves a saturated β by π·10⁻³, past the ε clamp's
+/// σ onto α with a clamp a thousand times ε_z: its round trip moves a saturated α by (π/2)·10⁻³, past the ε clamp's
 /// tolerance.
 #[cfg(feature = "controls")]
-struct LooseClampBeta;
+struct LooseClampAlpha;
 
 #[cfg(feature = "controls")]
-impl Link<1, 1> for LooseClampBeta {
-    const NAME: &'static str = "sigmoid_beta";
-    type Codomain = <SigmoidBeta as Link<1, 1>>::Codomain;
+impl Link<1, 1> for LooseClampAlpha {
+    const NAME: &'static str = "sigmoid_alpha";
+    type Codomain = <SigmoidAlpha as Link<1, 1>>::Codomain;
     fn forward<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        SigmoidBeta::forward(v)
+        SigmoidAlpha::forward(v)
     }
     fn inverse<R: LinkReal>(v: [R; 1]) -> [R; 1] {
         let one = R::one();
         let eps = lit::<R>(1e-3);
-        let s = (v[0] / lit::<R>(PI)).max(eps).min(one - eps);
+        let s = ((v[0] - lit::<R>(ALPHA_MIN)) / lit::<R>(HALF_PI - 2.0 * ALPHA_MIN))
+            .max(eps)
+            .min(one - eps);
         [(s / (one - s)).ln()]
     }
     fn log_det<R: LinkReal>(v: [R; 1]) -> R {
-        SigmoidBeta::log_det(v)
+        SigmoidAlpha::log_det(v)
     }
 }
 
@@ -1123,7 +1094,7 @@ negative_control!(
     qa_link_properties_b_round_trip,
     "an inverse clamped at 10⁻³ instead of ε_z must fail (b)",
     expected = "(round trip)",
-    over_inputs(&one::<LooseClampBeta>(), check_b)
+    over_inputs(&one::<LooseClampAlpha>(), check_b)
 );
 
 /// From the physical side: on an interval, `f(f⁻¹(y))` is `y` clamped into the interval, within the ε clamp's move,
@@ -1175,7 +1146,7 @@ negative_control!(
     qa_link_properties_b_encode_interval,
     "an inverse clamped at 10⁻³ instead of ε_z must fail the encode round trip",
     expected = "(encode)",
-    check_interval_encode(&one::<LooseClampBeta>())
+    check_interval_encode(&one::<LooseClampAlpha>())
 );
 
 /// Points of the closed simplex: its corners, its edges' midpoints and near-corner points, and a barycentric grid.
@@ -1426,13 +1397,9 @@ fn log_det_doc(name: &str, x: &[f64]) -> f64 {
                 + log_sech2(x[0])
                 + log_sech2(x[1])
         }
-        "sigmoid_alpha" | "sigmoid_beta" | "sigmoid_q" => {
-            width.ln() + log_sigma(x[0]) + log_sigma(-x[0])
-        }
-        "tanh_alpha" | "tanh_beta" | "tanh_q" => (width / 2.0).ln() + log_sech2(x[0]),
-        "softsign_alpha" | "softsign_beta" | "softsign_q" => {
-            width.ln() - 2.0 * (2.0 + x[0].abs()).ln()
-        }
+        "sigmoid_alpha" | "sigmoid_q" => width.ln() + log_sigma(x[0]) + log_sigma(-x[0]),
+        "tanh_alpha" | "tanh_q" => (width / 2.0).ln() + log_sech2(x[0]),
+        "softsign_alpha" | "softsign_q" => width.ln() - 2.0 * (2.0 + x[0].abs()).ln(),
         "softplus" => log_sigma(x[0]),
         "exp" => x[0],
         // The periodic link is an offset: its derivative is 1 everywhere.
@@ -1602,22 +1569,22 @@ fn qa_link_properties_d_c1() {
     }
 }
 
-/// A link onto β with a kink at 0: π·σ(max(x, 0)), whose derivative jumps from 0 to π/4.
+/// A link onto α with a kink at 0: σ(max(x, 0)) onto α, whose derivative jumps from 0 to a quarter of the width.
 #[cfg(feature = "controls")]
-struct KinkedBeta;
+struct KinkedAlpha;
 
 #[cfg(feature = "controls")]
-impl Link<1, 1> for KinkedBeta {
-    const NAME: &'static str = "sigmoid_beta";
-    type Codomain = <SigmoidBeta as Link<1, 1>>::Codomain;
+impl Link<1, 1> for KinkedAlpha {
+    const NAME: &'static str = "sigmoid_alpha";
+    type Codomain = <SigmoidAlpha as Link<1, 1>>::Codomain;
     fn forward<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        SigmoidBeta::forward([v[0].max(R::zero())])
+        SigmoidAlpha::forward([v[0].max(R::zero())])
     }
     fn inverse<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        SigmoidBeta::inverse(v)
+        SigmoidAlpha::inverse(v)
     }
     fn log_det<R: LinkReal>(v: [R; 1]) -> R {
-        SigmoidBeta::log_det(v)
+        SigmoidAlpha::log_det(v)
     }
 }
 
@@ -1625,7 +1592,7 @@ negative_control!(
     qa_link_properties_d_c1,
     "a link with a kink at 0 must fail (d)",
     expected = "(C¹)",
-    check_d(&one::<KinkedBeta>())
+    check_d(&one::<KinkedAlpha>())
 );
 
 // ── Selection ───────────────────────────────────────────────────────────────────────────────────────────────────

@@ -474,7 +474,7 @@ impl Literals for Dual {
     const LIT_5: Dual = Dual::constant(<f64 as Literals>::LIT_5);
     const LIT_6: Dual = Dual::constant(<f64 as Literals>::LIT_6);
     const LIT_7: Dual = Dual::constant(<f64 as Literals>::LIT_7);
-    const LIT_8: Dual = Dual::constant(<f64 as Literals>::LIT_8);
+    const PI_IMAGE: Dual = Dual::constant(<f64 as Literals>::PI_IMAGE);
 }
 
 impl PayloadReal for Dual {

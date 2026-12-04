@@ -887,7 +887,7 @@ where
                 // encode the angle's representative in `[−π̂/2, 3π̂/2]` under the offset link.
                 let mut d = z[j].f() - pixel[j].f();
                 if j == 1 {
-                    let t = (R::LIT_7 + R::LIT_7).f();
+                    let t = (R::PI_IMAGE + R::PI_IMAGE).f();
                     d -= t * (d / t).round();
                 }
                 let rel = d.abs() / (1.0 + pixel[j].f().abs());
@@ -1566,7 +1566,7 @@ fn check_decode_lookup(chart: &ShapeSphere<f64>, lookup: Lookup2) -> usize {
 
 /// `2π̂`, the period of `z_β`.
 fn tau() -> f64 {
-    let pi = <f64 as kernel::generated::links::Literals>::LIT_7;
+    let pi = <f64 as kernel::generated::links::Literals>::PI_IMAGE;
     pi + pi
 }
 
@@ -1577,7 +1577,7 @@ fn tau() -> f64 {
 fn mirror_encoded(e: &Encoded<f64>) -> Encoded<f64> {
     let tau = tau();
     let flip = |v: [f64; 2]| [v[0], -v[1]];
-    let pi = <f64 as kernel::generated::links::Literals>::LIT_7;
+    let pi = <f64 as kernel::generated::links::Literals>::PI_IMAGE;
     let z = |z: [f64; 8]| [z[0], pi - z[1], z[2], -z[3], z[4], -z[5], z[6], z[7]];
     let mut m = *e;
     m.z.z = z(e.z.z);
