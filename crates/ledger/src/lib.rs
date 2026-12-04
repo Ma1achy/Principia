@@ -16,6 +16,7 @@ pub mod display;
 pub mod fixtures;
 pub mod fragment;
 pub mod gen;
+pub mod jcs;
 pub mod links;
 pub mod payload;
 pub mod quad;
