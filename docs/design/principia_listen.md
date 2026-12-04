@@ -1,7 +1,7 @@
 # Principia — Listen: the trajectory heard as sound
 
 *Adopted by R-540 (21 Oct 2026) from the human's `principia_listen.md` (kept as delivered at
-`docs/incoming/2026-10-21_trace_listen/`), transcribed from the code of its reference implementation,
+the trace-listen bundle (2026)), transcribed from the code of its reference implementation,
 `docs/gui/reference/trace/trace_sound.html` (version 9), which the human's message makes the transcription source:
 where the file and the code disagree, this document carries the code and the disagreement is queued (RQ-454 to RQ-458;
 all ruled by R-555, the code kept but for three effects' defaults, §9).

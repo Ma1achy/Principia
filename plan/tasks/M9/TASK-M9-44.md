@@ -18,7 +18,7 @@ R-704 takes RQ-661's option (b). LL-5 stays closure on the atlas's rows, as rule
 - `docs/design/principia_dd_replication.md` § "12.3 Outcomes, the like-for-like check and the forbidden moves"
 
 ## Deliverables
-- A parser for `docs/incoming/2026-10-27_hp_ics_freefall/data/liliao_github/free-fall-3b-pictures.md`, with a sha256 check of the file.
+- A parser for Hristov et al.'s free-fall database (2024), with a sha256 check of the file.
 - The target in `crates/validation`, through the replication gate: the frame conversion a tested function, each row's closure at its T, and the table against the atlas's `pub_*`.
 - The tolerance's proposal (REQ-VAL-353); the result a row of `docs/verification/peek_log.md`, stating its tier, per-orbit spread and conventions.
 

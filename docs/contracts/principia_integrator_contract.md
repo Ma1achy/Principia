@@ -1182,7 +1182,7 @@ compositions work.
 **Every pair is defined exactly, so its results reproduce.** With regularisation `none` the Hamiltonian is separable
 and each stepper is dd_integrator §3.2's. Aarseth–Zare's `Γ` and Heggie's `Γ*` couple position and momentum (Part 2a
 for Aarseth–Zare; for both, prin-rs's integrator registry, `src/integrate/mod.rs`, as the gap sweep's design §1 quotes it,
-`docs/incoming/2026-10-21_gap_sweep_integrator/`: "neither Hamiltonian is separable"), so on them a stepper is applied to the regularised equations of motion `(u̇, ṗ, ṫ) = F(u, p)` in fictitious time `τ`,
+the gap sweep's integrator findings (2026): "neither Hamiltonian is separable"), so on them a stepper is applied to the regularised equations of motion `(u̇, ṗ, ṫ) = F(u, p)` in fictitious time `τ`,
 at the step `h` the step control gives:
 - **KDK:** the explicit kick–drift–kick. Kick `p½ = p + (h/2)·ṗ(u, p)`; drift `(u₁, t₁) = (u, t) + h·(u̇, ṫ)(u, p½)`;
   kick `p₁ = p½ + (h/2)·ṗ(u₁, p½)`. Three evaluations of `F`, each at the state as it stands at that stage.

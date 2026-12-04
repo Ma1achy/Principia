@@ -1,7 +1,7 @@
 # Principia: the video carrier — a recording carries its settings in its own file
 
 *Adopted by R-584 (gap sweep PR 2c, 21 Oct 2026), from the human's test `video_carrier_test.md`
-(`docs/incoming/2026-10-21_gap_sweep_exports_picture_ic/designs/`, its script `evidence/vt.py` beside it, reference
+(the gap sweep's exports, picture and saved-start designs (2026), its script `evidence/vt.py` beside it, reference
 only), and his ruling, "yes always embed the settings".*
 
 ## 1. What exists

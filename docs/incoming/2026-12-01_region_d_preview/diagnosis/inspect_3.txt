@@ -1,9 +1,0 @@
-pixel 50:97 xi 0.00500 eta 0.10000 book (0.0100, 0.2000) unit 0.15211 cr/canon, horizon 986.1 canon
-  f32: escape t 68.8750 canon = 10.4764 cr, d_min 4.855e-5, steps 86688, failure why 0, ended at t 68.8750; outer body 1 a_bin 6.331e-2 |a_out| 1.702e-1 a-ratio 2.7 sep-ratio 112.2 E_out +2.937e0 dist 7.102e0 receding true
-  f64: escape t 93.6250 canon = 14.2411 cr, d_min 8.009e-4, steps 101610, failure why 0, ended at t 93.6250; outer body 1 a_bin 8.692e-2 |a_out| 2.681e-1 a-ratio 3.1 sep-ratio 104.8 E_out +1.865e0 dist 9.109e0 receding true
-pixel 97:95 xi 0.47500 eta 0.08000 book (0.9500, 0.1600) unit 0.18434 cr/canon, horizon 813.7 canon
-  f32: failure t 0.1034 canon = 0.0191 cr, d_min 0.000e0, steps 884, failure why 3, ended at t 0.1034; outer body 0 a_bin 0.000e0 |a_out| 1.058e0 a-ratio inf sep-ratio inf E_out -4.727e-1 dist 2.114e0 receding false
-  f64: escape t 8.5000 canon = 1.5669 cr, d_min 0.000e0, steps 61185, failure why 0, ended at t 8.5000; outer body 0 a_bin 6.649e-2 |a_out| 9.977e-1 a-ratio 15.0 sep-ratio 103.7 E_out +5.011e-1 dist 6.892e0 receding true
-pixel 50:169 xi 0.00500 eta 0.82000 book (0.0100, 1.6400) unit 0.24339 cr/canon, horizon 616.3 canon
-  f32: escape t 20.8750 canon = 5.0808 cr, d_min 7.303e-3, steps 21842, failure why 0, ended at t 20.8750; outer body 0 a_bin 1.954e-1 |a_out| 1.211e0 a-ratio 6.2 sep-ratio 101.1 E_out +4.128e-1 dist 1.976e1 receding true
-  f64: escape t 20.8750 canon = 5.0808 cr, d_min 7.306e-3, steps 21931, failure why 0, ended at t 20.8750; outer body 0 a_bin 1.954e-1 |a_out| 1.211e0 a-ratio 6.2 sep-ratio 101.1 E_out +4.129e-1 dist 1.976e1 receding true

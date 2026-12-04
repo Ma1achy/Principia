@@ -1,7 +1,7 @@
 # Principia: the uploaded picture — storing and carrying "Your image…"
 
 *Adopted by R-585 (gap sweep PR 2c, 21 Oct 2026), from the human's design `uploaded_picture.md`
-(`docs/incoming/2026-10-21_gap_sweep_exports_picture_ic/designs/`), its "Decided" section his words: "Accepted as
+(the gap sweep's exports, picture and saved-start designs (2026)), its "Decided" section his words: "Accepted as
 proposed". Where the draft gave a choice with a recommendation (its §5), the recommendation is what was accepted.*
 
 ## 1. What exists

@@ -28,7 +28,7 @@ The Burrau anchor smoke tests (R-650), continuous and blocking, catching gross b
 - `decisions.md` § "R-794 — The replication scoring command, `cargo xtask gate replication`, is a deliverable of TASK-M3-27; the atlas twins and OC-2's state and tolerance stay deferred to M9 *(on RQ-681, which stays open)*"
 
 ## Deliverables
-- `crates/validation/src/gates/burrau.rs` — Path A run of the Burrau IC to the target's horizon, compared with the independent reference's run (SP-1, PL-8's first half), and SP-2's checks against `docs/incoming/2026-10-29_burrau_pzb2018/table2/table2_reconciled.csv`.
+- `crates/validation/src/gates/burrau.rs` — Path A run of the Burrau IC to the target's horizon, compared with the independent reference's run (SP-1, PL-8's first half), and SP-2's checks against Portegies Zwart & Boekholt 2018's Table 2.
 - `xtask/src/gate.rs` and `xtask/src/main.rs` — the scoring command, `cargo xtask gate replication --target <id>`, with `--propose`, `--render` and the three outcomes (R-794, REQ-TOOL-222); a target reports its outcome and blocks nothing, and a control that doesn't fire fails it.
 - Calibration proposals: the t_end window (REQ-VAL-132), SP-2's agreement (REQ-VAL-337) and PL-8a's parting threshold (REQ-VAL-251).
 
