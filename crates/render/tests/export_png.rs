@@ -415,6 +415,27 @@ fn check_text(escape: bool) {
     assert!(shown.is_ascii(), "the text is not Latin-1 clean");
 }
 
+/// A text whose first line is `version` reads exactly when it is [`VERSION`].
+fn check_text_version(version: u8) {
+    let text = text_of(&payload("pass")).expect("the text writes");
+    let (_, body) = text.split_once('\n').expect("a line feed");
+    let got = parse_text(&format!("{version}\n{body}"));
+    assert!(got.is_err(), "record version {version} was read");
+}
+
+#[test]
+fn text_chunk_of_another_version_is_refused() {
+    check_text_version(VERSION + 1);
+    check_text_version(VERSION - 1);
+}
+
+negative_control!(
+    text_chunk_of_another_version_is_refused,
+    "the current version's text must fail the refusal check",
+    expected = "was read",
+    check_text_version(VERSION)
+);
+
 #[test]
 fn export_png_text_chunk() {
     check_text(true);

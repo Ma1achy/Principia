@@ -7,7 +7,7 @@
 //! sides cannot disagree on a field (REQ-TOOL-110). A record is trusted whole or discarded whole (REQ-TOOL-060).
 //!
 //! The description also fixes the values a newly written record carries in `magic` and `version` ([`MAGIC`],
-//! [`VERSION`]), so [`encode`] writes those and no other; [`decode`] returns the version it reads, unchecked (§2).
+//! [`VERSION`]), so [`encode`] writes those and no other, and [`decode`] discards a record of any other version.
 
 /// A header field's wire form: its width in bytes, and its bytes most significant first (§2, "Byte order").
 trait Field: Sized {
@@ -117,7 +117,7 @@ header_format! {
     fixed {
         /// The four fixed bytes that mark a record ([`MAGIC`]).
         magic: [u8; 4] = MAGIC,
-        /// The record layout's version ([`VERSION`] when written; read, not checked).
+        /// The record layout's version: [`VERSION`], the only one read.
         version: u8 = VERSION,
     }
     free {
@@ -138,25 +138,11 @@ pub const HEADER_LEN: usize = FIELDS_LEN + CRC_LEN;
 
 const _: () = assert!(HEADER_LEN == 16, "§2 gives a 16-byte header");
 
-/// The record's magic, `8F 50 72 6E`: proposed (R-71, REQ-TOOL-109) and provisional until the human confirms it at
-/// the M7 gate (R-182). It differs from the prototype's [`PROTOTYPE_MAGIC`] in every byte (§2, "Magic and version";
-/// R-380).
+/// The record's magic, `8F 50 72 6E`.
 pub const MAGIC: [u8; 4] = [0x8F, 0x50, 0x72, 0x6E];
 
-/// The record layout's version, 3: R-81's contract-name layout, one above the prototype's [`PROTOTYPE_VERSION`]. An
-/// R-71 proposal per R-380 (REQ-TOOL-109, REQ-TOOL-118), provisional until the human confirms it at the M7 gate (R-182).
+/// The record layout's version: the only one written and the only one read.
 pub const VERSION: u8 = 3;
-
-/// The prototype's magic, `PRPX` (`50 52 50 58`), which a new record must not reuse (§2; R-380).
-pub const PROTOTYPE_MAGIC: [u8; 4] = *b"PRPX";
-
-/// The prototype layout's highest version byte, 2, which a new record must not reuse (§2; R-380).
-pub const PROTOTYPE_VERSION: u8 = 2;
-
-const _: () = assert!(
-    VERSION > PROTOTYPE_VERSION,
-    "R-81 bumps the version above the prototype's"
-);
 
 /// The variant a record's writer used (§5), flag bits 0–1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,10 +213,10 @@ pub struct Record {
     pub payload: Vec<u8>,
 }
 
-/// An intact record as the reader finds it: its layout's version, as read, and its content.
+/// An intact record as the reader finds it: its layout's version and its content.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Decoded {
-    /// The header's `version`, read and not checked: an intact record of another layout is reported as such (§2).
+    /// The header's `version`: always [`VERSION`].
     pub version: u8,
     /// The record's content.
     pub record: Record,
@@ -250,6 +236,8 @@ pub enum Discard {
     Truncated,
     /// The magic differs from [`MAGIC`].
     Magic,
+    /// The version differs from [`VERSION`].
+    Version,
     /// `crc32(header)` fails.
     HeaderCrc,
     /// The flags are not a defined combination.
@@ -278,8 +266,8 @@ pub fn encode(record: &Record) -> Result<Vec<u8>, EncodeError> {
 }
 
 /// The header at the start of `bytes`, read by the one format description (`Header::get_fields`), or why its record
-/// is discarded whole: `bytes` shorter than the header, the magic not [`MAGIC`], `crc32(header)` failing, or the flags
-/// not a defined combination. The payload is not read; the version is returned as read, not checked (§2).
+/// is discarded whole: `bytes` shorter than the header, the magic not [`MAGIC`], `crc32(header)` failing, the version
+/// not [`VERSION`], or the flags not a defined combination. The payload is not read.
 pub fn decode_header(bytes: &[u8]) -> Result<Header, Discard> {
     if bytes.len() < HEADER_LEN {
         return Err(Discard::Truncated);
@@ -291,12 +279,15 @@ pub fn decode_header(bytes: &[u8]) -> Result<Header, Discard> {
     if u32::get(&bytes[FIELDS_LEN..]) != crc32(&bytes[..FIELDS_LEN]) {
         return Err(Discard::HeaderCrc);
     }
+    if header.version != VERSION {
+        return Err(Discard::Version);
+    }
     Flags::from_byte(header.flags).ok_or(Discard::Flags)?;
     Ok(header)
 }
 
 /// The record at the start of `bytes`, or why it is discarded whole. Bytes after its `crc32(payload)` are not part of
-/// it. The version is returned as read, not checked (§2).
+/// it.
 pub fn decode(bytes: &[u8]) -> Result<Decoded, Discard> {
     let header = decode_header(bytes)?;
     let flags = Flags::from_byte(header.flags).ok_or(Discard::Flags)?;
