@@ -136,17 +136,47 @@ pub enum Fault {
     NoTrigger,
     /// A newer key cancels nothing: the older job runs on and its frames are delivered.
     NoCancel,
-    /// A finished frame is delivered whatever key it was computed for: the flag is set, but a backend that ignores it
-    /// has its stale result shown.
+    /// Every currency check is gone: a finished frame or failure of an older key is delivered and `is_current` says yes.
     NoStaleGuard,
 }
 
-/// The faults in a service: none outside a control.
+/// The faults in a service: the type is empty without the `controls` feature, so none of it is in the shipped path.
 #[derive(Clone, Copy, Debug, Default)]
 struct Faults {
-    no_trigger: bool,
-    no_cancel: bool,
-    no_guard: bool,
+    #[cfg(feature = "controls")]
+    fault: Option<Fault>,
+}
+
+impl Faults {
+    #[cfg(feature = "controls")]
+    fn no_trigger(self) -> bool {
+        self.fault == Some(Fault::NoTrigger)
+    }
+
+    #[cfg(not(feature = "controls"))]
+    fn no_trigger(self) -> bool {
+        false
+    }
+
+    #[cfg(feature = "controls")]
+    fn no_cancel(self) -> bool {
+        self.fault == Some(Fault::NoCancel)
+    }
+
+    #[cfg(not(feature = "controls"))]
+    fn no_cancel(self) -> bool {
+        false
+    }
+
+    #[cfg(feature = "controls")]
+    fn no_guard(self) -> bool {
+        self.fault == Some(Fault::NoStaleGuard)
+    }
+
+    #[cfg(not(feature = "controls"))]
+    fn no_guard(self) -> bool {
+        false
+    }
 }
 
 /// The key a job is for: the sim key and the target size, and nothing a render-side edit reaches.
@@ -256,11 +286,7 @@ impl FieldService {
     /// A service with `fault` in it: a control's.
     #[cfg(feature = "controls")]
     pub fn faulty(backend: Arc<dyn FieldBackend>, passes: Passes, fault: Fault) -> Self {
-        let faults = Faults {
-            no_trigger: fault == Fault::NoTrigger,
-            no_cancel: fault == Fault::NoCancel,
-            no_guard: fault == Fault::NoStaleGuard,
-        };
+        let faults = Faults { fault: Some(fault) };
         Self::start(backend, passes, faults)
     }
 
@@ -296,7 +322,7 @@ impl FieldService {
 
     fn ask(&self, sim: &SimConfig, size: [usize; 2], restart: bool) -> bool {
         let mut st = self.shared.lock();
-        if self.faults.no_trigger && st.trigger.started() {
+        if self.faults.no_trigger() && st.trigger.started() {
             return false;
         }
         if !st.trigger.fires(sim, size, restart) {
@@ -329,7 +355,7 @@ impl FieldService {
     /// Makes the running job's flag set and forgets the waiting job and the frames not taken, so nothing of an older
     /// key is shown. The generation moves on: a frame the worker finishes after this is dropped.
     fn supersede(&self, st: &mut State) {
-        if self.faults.no_cancel {
+        if self.faults.no_cancel() {
             return;
         }
         st.epoch += 1;
@@ -347,14 +373,14 @@ impl FieldService {
         let frames: Vec<Frame> = st.frames.drain(..).collect();
         frames
             .into_iter()
-            .filter(|f| self.faults.no_guard || st.current(&f.key, f.epoch))
+            .filter(|f| self.faults.no_guard() || st.current(&f.key, f.epoch))
             .collect()
     }
 
     /// Whether `frame` answers the current request: a front end that took it before a newer key came checks again
     /// before drawing it.
     pub fn is_current(&self, frame: &Frame) -> bool {
-        self.shared.lock().current(&frame.key, frame.epoch)
+        self.faults.no_guard() || self.shared.lock().current(&frame.key, frame.epoch)
     }
 
     /// Waits up to `timeout` for the next frame, the oldest not taken: the tests'.
@@ -408,7 +434,7 @@ impl FieldService {
     pub fn take_failure(&self) -> Option<Failure> {
         let mut st = self.shared.lock();
         let failure = st.failure.take()?;
-        st.current(&failure.key, failure.epoch).then_some(failure)
+        (self.faults.no_guard() || st.current(&failure.key, failure.epoch)).then_some(failure)
     }
 }
 
@@ -502,7 +528,7 @@ fn run(shared: &Shared, backend: &dyn FieldBackend, passes: Passes, job: &Job, f
             Ok(None) => return stopped(shared),
             Err(error) => {
                 let mut st = shared.lock();
-                if st.current(&job.key, job.epoch) {
+                if faults.no_guard() || st.current(&job.key, job.epoch) {
                     st.failure = Some(Failure {
                         key: job.key.clone(),
                         epoch: job.epoch,
@@ -515,7 +541,7 @@ fn run(shared: &Shared, backend: &dyn FieldBackend, passes: Passes, job: &Job, f
             }
         };
         let mut st = shared.lock();
-        if !faults.no_guard && (job.cancel.is_set() || !st.current(&job.key, job.epoch)) {
+        if !faults.no_guard() && (job.cancel.is_set() || !st.current(&job.key, job.epoch)) {
             drop(st);
             return stopped(shared);
         }
@@ -538,3 +564,6 @@ fn stopped(shared: &Shared) {
         st.cancel_latency = Some(at.elapsed());
     }
 }
+
+#[cfg(test)]
+mod tests;

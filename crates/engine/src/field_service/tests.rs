@@ -20,29 +20,28 @@
 //!   those sizes, each equal bit for bit to a one-shot compute at its size. Control: a backend that changes one
 //!   outcome of the full pass.
 //! - Every frame carries the key it was computed for and the epoch of its request; a frame taken before a newer key
-//!   arrives is no longer current (`is_current`), so a front end that checks before drawing never draws it. Control: no
-//!   newer key arrives, so the frame is still current.
+//!   arrives is no longer current (`is_current`), so a front end that checks before drawing never draws it. Control: the currency checks
+//!   removed (`Fault::NoStaleGuard`), so the frame is still current.
 //! - A refused key and a backend that panics each come back as a typed failure naming the key and epoch of the request,
 //!   no frame is delivered for it, and the next key's job runs on the same service. A failure of a key a newer one has
-//!   replaced is dropped. Control: no newer key (the failure is shown); a backend that does not fail (no failure).
+//!   replaced is dropped. Control: the currency checks removed (the failure is shown); a backend that does not fail (no failure).
 //! - On the real CPU backend, a stale job stops within `STOP_WITHIN` of the request that cancelled it.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use engine::compute::ComputeError;
-use engine::contract::interface::EngineInterface;
-use engine::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState};
-use engine::contract::set_field::{Edit, RenderField, SetField};
-use engine::contract::sim_config::{Horizon, SimConfig, Window};
-use engine::contract::store::StateStore;
-use engine::field::{Cancel, Cpu, Field, FieldBackend, Stored};
-use engine::field_service::{Body, FieldKey, FieldService, Frame, JobError, Pass, Passes};
-use engine::first_slice::Quad;
-use engine::stain::StainGraph;
+use super::{Body, FieldKey, FieldService, Frame, JobError, Pass, Passes};
+use crate::compute::ComputeError;
+use crate::contract::interface::EngineInterface;
+use crate::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState};
+use crate::contract::set_field::{Edit, RenderField, SetField};
+use crate::contract::sim_config::{Horizon, SimConfig, Window};
+use crate::contract::store::StateStore;
+use crate::field::{Cancel, Cpu, Field, FieldBackend, Stored};
+use crate::first_slice::Quad;
+use crate::stain::StainGraph;
 use kernel::chart::Latent;
-use validation::negative_control;
 
 /// The tests run one at a time: they share the CPU backend's worker pool, and a job queued behind another test's
 /// samples would be timed as slow to stop.
@@ -252,7 +251,7 @@ fn a_key_change_produces_a_new_field() {
 }
 
 #[cfg(feature = "controls")]
-negative_control!(
+validation::negative_control!(
     a_key_change_produces_a_new_field,
     "with the trigger disconnected a changed key starts no job and no frame of it comes",
     expected = "no frame for the new key",
@@ -261,7 +260,7 @@ negative_control!(
         check_key_change_new_field(&FieldService::faulty(
             Arc::new(Cpu),
             passes(),
-            engine::field_service::Fault::NoTrigger,
+            crate::field_service::Fault::NoTrigger,
         ));
     }
 );
@@ -297,7 +296,7 @@ fn an_unchanged_key_recomputes_nothing() {
     check_unchanged_key_recomputes_nothing(&view(4.0));
 }
 
-negative_control!(
+validation::negative_control!(
     an_unchanged_key_recomputes_nothing,
     "a key that differs, in the horizon, is a recompute",
     expected = "an unchanged key started a job",
@@ -344,13 +343,13 @@ fn a_render_edit_recomputes_nothing() {
     check_render_edit_recomputes_nothing(Edit::Render(RenderField::DebugView(true)));
 }
 
-negative_control!(
+validation::negative_control!(
     a_render_edit_recomputes_nothing,
     "a sim edit, the horizon, is a recompute",
     expected = "started a job",
-    check_render_edit_recomputes_nothing(Edit::Sim(
-        engine::contract::set_field::SimField::Horizon(Horizon { t: 5.0 })
-    ))
+    check_render_edit_recomputes_nothing(Edit::Sim(crate::contract::set_field::SimField::Horizon(
+        Horizon { t: 5.0 }
+    )))
 );
 
 // ---- A newer key cancels the older job, and its result is never shown. ------------------------------------------
@@ -401,7 +400,7 @@ fn a_newer_key_cancels_the_older_job() {
 }
 
 #[cfg(feature = "controls")]
-negative_control!(
+validation::negative_control!(
     a_newer_key_cancels_the_older_job,
     "a service that cancels nothing never sets the older job's flag",
     expected = "the older job was never cancelled",
@@ -411,7 +410,7 @@ negative_control!(
         let service = FieldService::faulty(
             gated.clone(),
             passes(),
-            engine::field_service::Fault::NoCancel,
+            crate::field_service::Fault::NoCancel,
         );
         // Nothing cancels the older job, so the gate must open for it, and the test's wait for its stop is waived.
         let (a, b) = (view(4.0), panned(4.0, 0.25));
@@ -456,7 +455,7 @@ fn a_finished_older_result_is_never_shown() {
     check_oblivious_older_result_dropped(&service, &gated);
 }
 
-negative_control!(
+validation::negative_control!(
     a_finished_older_result_is_never_shown,
     "with the delivery check removed the older job's finished result is shown",
     expected = "a frame of the older key was shown",
@@ -466,7 +465,7 @@ negative_control!(
         let service = FieldService::faulty(
             gated.clone(),
             passes(),
-            engine::field_service::Fault::NoStaleGuard,
+            crate::field_service::Fault::NoStaleGuard,
         );
         check_oblivious_older_result_dropped(&service, &gated);
     }
@@ -509,7 +508,7 @@ fn a_cancel_stops_the_job_and_a_restart_starts_it_again() {
     check_cancel_and_restart(&service, &gated, true);
 }
 
-negative_control!(
+validation::negative_control!(
     a_cancel_stops_the_job_and_a_restart_starts_it_again,
     "a request in a restart's place starts nothing for the same key",
     expected = "the restart started no job",
@@ -587,7 +586,7 @@ impl FieldBackend for Perturbed {
     }
 }
 
-negative_control!(
+validation::negative_control!(
     passes_come_coarse_to_fine_and_the_last_is_the_one_shot,
     "a backend that changes one outcome of the full pass is not the one-shot compute",
     expected = "is not the one-shot compute's",
@@ -612,7 +611,7 @@ fn a_target_no_bigger_than_the_coarse_size_is_one_pass() {
     check_one_pass(COARSE);
 }
 
-negative_control!(
+validation::negative_control!(
     a_target_no_bigger_than_the_coarse_size_is_one_pass,
     "a target above the coarse size is two passes",
     expected = "the target took more than one pass",
@@ -675,7 +674,7 @@ fn the_cancel_stops_a_stale_job_promptly() {
     );
 }
 
-negative_control!(
+validation::negative_control!(
     the_cancel_stops_a_stale_job_promptly,
     "a stale job nothing cancels runs on and is never timed as stopped",
     expected = "the stale job never stopped",
@@ -686,7 +685,7 @@ negative_control!(
             Passes {
                 coarse: MEASURED_COARSE,
             },
-            engine::field_service::Fault::NoCancel,
+            crate::field_service::Fault::NoCancel,
         );
         service.request(&view(measured_horizon()), HEAVY);
         service.wait_frame(WAIT).expect("the coarse frame");
@@ -702,9 +701,8 @@ negative_control!(
 
 /// A frame is taken for `a`; `newer` then asks for another key. The frame names its key and is current only while no
 /// newer key has come.
-fn check_taken_frame_goes_stale(newer: bool) {
+fn check_taken_frame_goes_stale(service: FieldService) {
     let _one = serial();
-    let service = FieldService::new(Arc::new(Cpu), passes());
     let a = view(4.0);
     service.request(&a, COARSE);
     let frame = service.wait_frame(WAIT).expect("a frame");
@@ -719,9 +717,7 @@ fn check_taken_frame_goes_stale(newer: bool) {
         service.is_current(&frame),
         "a frame of the key asked is current"
     );
-    if newer {
-        service.request(&panned(4.0, 0.25), COARSE);
-    }
+    service.request(&panned(4.0, 0.25), COARSE);
     assert!(
         !service.is_current(&frame),
         "a frame taken before a newer key is still current"
@@ -731,15 +727,20 @@ fn check_taken_frame_goes_stale(newer: bool) {
 
 #[test]
 fn a_frame_taken_before_a_newer_key_is_not_current() {
-    check_taken_frame_goes_stale(true);
+    check_taken_frame_goes_stale(FieldService::new(Arc::new(Cpu), passes()));
 }
 
-negative_control!(
+#[cfg(feature = "controls")]
+validation::negative_control!(
     a_frame_taken_before_a_newer_key_is_not_current,
-    "with no newer key the frame stays current",
+    "with the currency checks removed a frame of an older key is still current",
     expected = "a frame taken before a newer key is still current",
     {
-        check_taken_frame_goes_stale(false);
+        check_taken_frame_goes_stale(FieldService::faulty(
+            Arc::new(Cpu),
+            passes(),
+            crate::field_service::Fault::NoStaleGuard,
+        ));
     }
 );
 
@@ -799,7 +800,7 @@ fn a_refused_key_is_a_typed_failure() {
     check_refusal_is_typed(true);
 }
 
-negative_control!(
+validation::negative_control!(
     a_refused_key_is_a_typed_failure,
     "a backend that refuses nothing reports no failure",
     expected = "no failure for the refused key",
@@ -829,7 +830,7 @@ fn a_panicking_backend_is_a_typed_failure_and_the_service_lives_on() {
     check_panic_is_typed(9.0);
 }
 
-negative_control!(
+validation::negative_control!(
     a_panicking_backend_is_a_typed_failure_and_the_service_lives_on,
     "a backend that does not panic reports no failure",
     expected = "no failure for the lost backend",
@@ -839,15 +840,11 @@ negative_control!(
 );
 
 /// The failure of a key a newer one replaced is dropped: nothing says the field failed when the key moved on.
-fn check_stale_failure_dropped(newer: bool) {
+fn check_stale_failure_dropped(service: FieldService, gated: &Gated) {
     let _one = serial();
-    let gated = Gated::refusing(true);
-    let service = FieldService::new(gated.clone(), passes());
     service.request(&view(4.0), COARSE);
     gated.wait_entered(1);
-    if newer {
-        service.request(&panned(4.0, 0.25), COARSE);
-    }
+    service.request(&panned(4.0, 0.25), COARSE);
     gated.release();
     assert!(service.wait_idle(WAIT));
     assert!(
@@ -858,14 +855,22 @@ fn check_stale_failure_dropped(newer: bool) {
 
 #[test]
 fn a_failure_of_an_older_key_is_dropped() {
-    check_stale_failure_dropped(true);
+    let gated = Gated::refusing(true);
+    check_stale_failure_dropped(FieldService::new(gated.clone(), passes()), &gated);
 }
 
-negative_control!(
+#[cfg(feature = "controls")]
+validation::negative_control!(
     a_failure_of_an_older_key_is_dropped,
-    "with no newer key the failure is the current one and shown",
+    "with the currency checks removed the older key's failure is shown",
     expected = "a failure of the older key was shown",
     {
-        check_stale_failure_dropped(false);
+        let gated = Gated::refusing(true);
+        let service = FieldService::faulty(
+            gated.clone(),
+            passes(),
+            crate::field_service::Fault::NoStaleGuard,
+        );
+        check_stale_failure_dropped(service, &gated);
     }
 );
