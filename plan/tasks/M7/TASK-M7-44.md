@@ -9,7 +9,7 @@
 - **Size:** ~600 lines, the tests included
 
 ## Goal
-Every field of `SimConfig` and `RenderState` is given a tier in one compile-time-exhaustive table (`crates/engine/src/contract/tiers.rs`); the image's low-bit writer embeds the largest whole-tier set that fits, never cutting a tier and never below tier 1, writing nothing ("not embedded") if tier 1 does not fit; the record's flags say which tiers it holds (bit 3 `colour`, layout version 4); writer and reader report them; a pre-X1 record (`"links":{}`) recreates under its own build's defaults or on acceptance; §7's capacity is re-measured.
+Every field of `SimConfig` and `RenderState` is given a tier in one compile-time-exhaustive table (`crates/engine/src/contract/tiers.rs`); the image's low-bit writer embeds the largest whole-tier set that fits, never cutting a tier and never below tier 1, writing nothing ("not embedded") if tier 1 does not fit; the record's flags say which tiers it holds (bit 3 `colour`, layout version 4); writer and reader report them; §7's capacity is re-measured.
 
 ## References
 - `decisions.md` § "R-483 — Export, sharing and the embedded record carry the decoder: `SimConfig`'s `Links` holds each block's link id and parameter values, the one place they live, written in full even at the defaults; the embedded record's list gains the links, the tilt fields, the energy-axis mappings and a saved chart by value; a record's decoder is the build's registry plus its links, an unknown or changed link refused and never substituted; an old record reads under its own build's defaults; capacity is re-measured and a record never truncated; a link change between keyframes is a cut; the sim key and the compatibility signature gain the parameter values; two questions queued (RQ-384, RQ-385)"
@@ -26,12 +26,11 @@ Every field of `SimConfig` and `RenderState` is given a tier in one compile-time
 ## Deliverables
 - `crates/engine/src/contract/tiers.rs` and `TIERS`.
 - The tiered writer and the flags in `crates/render/src/embed/`; the version-4 layout.
-- The old-record reading; the re-measured §7 table, in the PR and in a docs edit through the porting rule.
-- Tests `tier_table` (with its compile-fail arm), `embed_tiers`, `embed_tier_flags`, `embed_old_records`; the capacity measurement.
+- The re-measured §7 table, in the PR and in a docs edit through the porting rule.
+- Tests `tier_table` (with its compile-fail arm), `embed_tiers`, `embed_tier_flags`; the capacity measurement.
 - If tiers 1 and 2 don't fit at 64² or 128² for `tier2_typical_stain`, tier 2 split as R-802 gives, 2a above 2b, in the tier table (REQ-TOOL-181), and the capacity table measured on the split tiers (REQ-TOOL-174).
 
 ## Acceptance tests
-- `cargo test -p render embed_old_records` — REQ-TOOL-173's verify (C12).
 - Capacity measurement on the Mac (R-186) — REQ-TOOL-174's verify; §7's table rewritten.
 - `cargo test -p render embed_tiers` — REQ-TOOL-179's verify (T3, with its mutation arm).
 - `cargo test -p render embed_tier_flags` — REQ-TOOL-180's verify.

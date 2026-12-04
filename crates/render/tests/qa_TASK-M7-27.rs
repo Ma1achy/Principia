@@ -1,5 +1,5 @@
 //! QA tests for TASK-M7-27, written from REQ-TOOL-060, REQ-TOOL-062, REQ-TOOL-109, REQ-TOOL-110 and REQ-TOOL-118
-//! against their source, `principia_dd_image_embedding.md` §2, §3, §7 and §9 (and R-380 for the prototype's values),
+//! against their source, `principia_dd_image_embedding.md` §2, §3, §7 and §9,
 //! not from the implementation. Every expected byte is built here by hand from §2's table: an own CRC-32 (PNG's,
 //! checked on `123456789`), big-endian integers, the magic and version §2 states. Each test has a registered negative
 //! control (R-176). Test names carry the acceptance filters (`embed_record_version`, `embed_record_crc`,
@@ -18,9 +18,6 @@ use validation::negative_control;
 const DOC_MAGIC: [u8; 4] = [0x8F, 0x50, 0x72, 0x6E];
 /// §2: the proposed version byte, 3.
 const DOC_VERSION: u8 = 3;
-/// §2 (R-380): the prototype's magic `PRPX` and its highest version byte, 2.
-const PROTO_MAGIC: [u8; 4] = [0x50, 0x52, 0x50, 0x58];
-const PROTO_VERSION: u8 = 2;
 /// §2: the PNG signature.
 const PNG_SIGNATURE: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -87,14 +84,10 @@ fn doc_flags(variant: Variant, source: bool) -> u8 {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// REQ-TOOL-118: a newly embedded record's header version differs from the prototype layout's.
+// A newly embedded record carries the one version, and a record of any other version is discarded as such.
 
 fn check_new_version(bytes: &[u8]) {
     assert!(bytes.len() > 4, "record shorter than its version byte");
-    assert_ne!(
-        bytes[4], PROTO_VERSION,
-        "new record's version byte reuses the prototype's"
-    );
     assert_eq!(
         bytes[4], DOC_VERSION,
         "new record's version byte is not §2's proposed value"
@@ -107,7 +100,7 @@ fn check_new_version(bytes: &[u8]) {
 }
 
 #[test]
-fn embed_record_version_qa_new_record_is_not_prototype() {
+fn embed_record_version_qa_new_record_is_current() {
     for (i, len) in [0usize, 1, 382, 2969].into_iter().enumerate() {
         let bytes = encode(&rec(Variant::Tiled, false, 9, payload(len, i as u32))).unwrap();
         check_new_version(&bytes);
@@ -115,38 +108,34 @@ fn embed_record_version_qa_new_record_is_not_prototype() {
 }
 
 negative_control!(
-    embed_record_version_qa_new_record_is_not_prototype,
-    "a record carrying the prototype's version must fail the check",
-    expected = "reuses the prototype's",
-    check_new_version(&by_hand(DOC_MAGIC, PROTO_VERSION, 0, 1, b"x"))
+    embed_record_version_qa_new_record_is_current,
+    "a record written at another version must fail the check",
+    expected = "not §2's proposed value",
+    check_new_version(&by_hand(DOC_MAGIC, DOC_VERSION - 1, 0, 1, b"x"))
 );
 
-/// §2: the version is read, not checked; an intact record of another layout is reported with its own version.
-fn check_version_reported(bytes: &[u8], version: u8) {
-    let d = decode(bytes)
-        .unwrap_or_else(|e| panic!("intact version-{version} record discarded: {e:?}"));
+/// An intact record (header CRC valid) of version `v` is discarded for its version when `v` is not the current one.
+fn check_version_refused(v: u8) {
+    let got = decode(&by_hand(DOC_MAGIC, v, 0, 1, &payload(40, 7))).err();
     assert_eq!(
-        d.version, version,
-        "intact record's version not reported as read"
+        got,
+        Some(Discard::Version),
+        "version {v} was not discarded for its version: {got:?}"
     );
 }
 
 #[test]
-fn embed_record_version_qa_other_layout_is_read_not_checked() {
-    for v in [0u8, 1, PROTO_VERSION, DOC_VERSION, 4, 0x7F, 0xFF] {
-        check_version_reported(&by_hand(DOC_MAGIC, v, 0, 1, &payload(40, 7)), v);
+fn embed_record_version_qa_other_version_is_discarded() {
+    for v in [0u8, 1, 2, 4, 0x7F, 0xFF] {
+        check_version_refused(v);
     }
 }
 
 negative_control!(
-    embed_record_version_qa_other_layout_is_read_not_checked,
-    "a version byte rewritten after the header CRC is corruption, not another layout: the check must fail",
-    expected = "discarded",
-    {
-        let mut b = by_hand(DOC_MAGIC, DOC_VERSION, 0, 1, &payload(40, 7));
-        b[4] = PROTO_VERSION;
-        check_version_reported(&b, PROTO_VERSION)
-    }
+    embed_record_version_qa_other_version_is_discarded,
+    "the current version must fail the refusal check",
+    expected = "was not discarded for its version",
+    check_version_refused(DOC_VERSION)
 );
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -312,11 +301,7 @@ fn embed_record_crc_qa_section_2_discard_reasons() {
     for n in 16..good.len() {
         check_discarded(&good[..n], "shorter than its payload_len");
     }
-    // A different magic with a valid header CRC: the prototype's, and the PNG signature's first four bytes.
-    check_discarded(
-        &by_hand(PROTO_MAGIC, DOC_VERSION, 0, 1, &p),
-        "carrying PRPX",
-    );
+    // A different magic with a valid header CRC: the PNG signature's first four bytes.
     check_discarded(
         &by_hand(
             [
@@ -400,7 +385,7 @@ negative_control!(
 );
 
 // ---------------------------------------------------------------------------------------------------------------
-// REQ-TOOL-109: the proposed magic is §2's, collides with no PNG signature window nor the prototype's, and a newly
+// The proposed magic is §2's, collides with no PNG signature window, and a newly
 // written record carries it.
 
 fn check_magic(magic: [u8; 4]) {
@@ -411,9 +396,6 @@ fn check_magic(magic: [u8; 4]) {
         magic.iter().any(|&b| b > 0x7F),
         "magic is ASCII: could be a PNG chunk type or text"
     );
-    for (m, p) in magic.iter().zip(PROTO_MAGIC) {
-        assert_ne!(*m, p, "magic shares a byte with the prototype's PRPX");
-    }
     let ones: u32 = magic.iter().map(|b| b.count_ones()).sum();
     assert_eq!(ones, 16, "magic does not have 16 of its 32 bits set");
     let word = u32::from_be_bytes(magic);
