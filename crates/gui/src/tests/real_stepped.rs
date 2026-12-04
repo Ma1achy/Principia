@@ -80,7 +80,7 @@ fn real_stepped_a_key_change_drops_the_job_in_hand() {
     assert!(stepped.request(&new, FULL));
     let frames = run(&mut stepped);
     assert_eq!(frames.len(), 2);
-    assert!(frames.iter().all(|f| f.generation == frames[0].generation));
+    assert!(frames.iter().all(|f| f.epoch == frames[0].epoch));
     let last = frames[1].field().clone();
     assert_eq!(last, one_shot(&new, FULL), "the new key's field");
     rejects("the old key's field", || {

@@ -19,6 +19,12 @@
 //! - A job at a target larger than the coarse size delivers its coarse pass, then its full pass, in that order, at
 //!   those sizes, each equal bit for bit to a one-shot compute at its size. Control: a backend that changes one
 //!   outcome of the full pass.
+//! - Every frame carries the key it was computed for and the epoch of its request; a frame taken before a newer key
+//!   arrives is no longer current (`is_current`), so a front end that checks before drawing never draws it. Control: no
+//!   newer key arrives, so the frame is still current.
+//! - A refused key and a backend that panics each come back as a typed failure naming the key and epoch of the request,
+//!   no frame is delivered for it, and the next key's job runs on the same service. A failure of a key a newer one has
+//!   replaced is dropped. Control: no newer key (the failure is shown); a backend that does not fail (no failure).
 //! - On the real CPU backend, a stale job stops within `STOP_WITHIN` of the request that cancelled it.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -32,7 +38,7 @@ use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::sim_config::{Horizon, SimConfig, Window};
 use engine::contract::store::StateStore;
 use engine::field::{Cancel, Cpu, Field, FieldBackend, Stored};
-use engine::field_service::{Body, FieldService, Frame, Pass, Passes};
+use engine::field_service::{Body, FieldKey, FieldService, Frame, JobError, Pass, Passes};
 use engine::first_slice::Quad;
 use engine::stain::StainGraph;
 use kernel::chart::Latent;
@@ -111,6 +117,8 @@ struct Gated {
     stopped: AtomicUsize,
     /// Whether the backend never reads its flag, as a march that cannot be interrupted does not.
     oblivious: bool,
+    /// Whether the first job released from the gate is refused instead of computed.
+    refuse: bool,
 }
 
 impl Gated {
@@ -119,8 +127,18 @@ impl Gated {
     }
 
     fn with(held: bool, oblivious: bool) -> Arc<Self> {
+        Self::build(held, oblivious, false)
+    }
+
+    /// A backend whose held job, once released, is refused.
+    fn refusing(held: bool) -> Arc<Self> {
+        Self::build(held, true, true)
+    }
+
+    fn build(held: bool, oblivious: bool, refuse: bool) -> Arc<Self> {
         Arc::new(Self {
             oblivious,
+            refuse,
             gate: Mutex::new(!held),
             open: Condvar::new(),
             entered: AtomicUsize::new(0),
@@ -154,6 +172,9 @@ impl FieldBackend for Gated {
         window: Window,
         size: [usize; 2],
     ) -> Result<Field, ComputeError> {
+        if self.refuse && self.entered() == 1 {
+            return Err(ComputeError("the key is refused".into()));
+        }
         Cpu.field(sim, window, size)
     }
 
@@ -174,7 +195,7 @@ impl FieldBackend for Gated {
         size: [usize; 2],
         cancel: &Cancel,
     ) -> Result<Option<Stored>, ComputeError> {
-        self.entered.fetch_add(1, Ordering::SeqCst);
+        let nth = self.entered.fetch_add(1, Ordering::SeqCst);
         let mut open = self.gate.lock().unwrap();
         while !*open {
             if cancel.is_set() && !self.oblivious {
@@ -188,6 +209,9 @@ impl FieldBackend for Gated {
                 .0;
         }
         drop(open);
+        if self.refuse && nth == 0 {
+            return Err(ComputeError("the key is refused".into()));
+        }
         if self.oblivious {
             return Cpu.stored(sim, window, size).map(Some);
         }
@@ -363,6 +387,7 @@ fn check_newer_key_cancels_older(service: &FieldService, gated: &Gated) {
             &full
         };
         assert_eq!(stored(f), want, "a frame of the older key was shown");
+        assert_eq!(f.key.sim, b, "a frame of the older key was shown");
     }
     assert_eq!(frames.last().map(|f| f.pass), Some(Pass::Full));
 }
@@ -378,8 +403,8 @@ fn a_newer_key_cancels_the_older_job() {
 #[cfg(feature = "controls")]
 negative_control!(
     a_newer_key_cancels_the_older_job,
-    "a service that cancels nothing lets the older job finish and deliver",
-    expected = "a frame of the older key was shown",
+    "a service that cancels nothing never sets the older job's flag",
+    expected = "the older job was never cancelled",
     {
         let _one = serial();
         let gated = Gated::new(true);
@@ -394,16 +419,12 @@ negative_control!(
         gated.wait_entered(1);
         service.request(&b, FULL);
         gated.release();
-        let frames = frames_until_idle(&service);
-        let (coarse, full) = (one_shot(&b, COARSE), one_shot(&b, FULL));
-        for f in &frames {
-            let want = if f.pass == Pass::Coarse {
-                &coarse
-            } else {
-                &full
-            };
-            assert_eq!(stored(f), want, "a frame of the older key was shown");
-        }
+        frames_until_idle(&service);
+        assert_eq!(
+            gated.stopped.load(Ordering::SeqCst),
+            1,
+            "the older job was never cancelled"
+        );
     }
 );
 
@@ -674,5 +695,177 @@ negative_control!(
         service
             .cancel_latency()
             .expect("the stale job never stopped");
+    }
+);
+
+// ---- A frame taken before a newer key is no longer current. -----------------------------------------------------
+
+/// A frame is taken for `a`; `newer` then asks for another key. The frame names its key and is current only while no
+/// newer key has come.
+fn check_taken_frame_goes_stale(newer: bool) {
+    let _one = serial();
+    let service = FieldService::new(Arc::new(Cpu), passes());
+    let a = view(4.0);
+    service.request(&a, COARSE);
+    let frame = service.wait_frame(WAIT).expect("a frame");
+    assert_eq!(
+        frame.key,
+        FieldKey {
+            sim: a,
+            size: COARSE
+        }
+    );
+    assert!(
+        service.is_current(&frame),
+        "a frame of the key asked is current"
+    );
+    if newer {
+        service.request(&panned(4.0, 0.25), COARSE);
+    }
+    assert!(
+        !service.is_current(&frame),
+        "a frame taken before a newer key is still current"
+    );
+    assert!(service.wait_idle(WAIT));
+}
+
+#[test]
+fn a_frame_taken_before_a_newer_key_is_not_current() {
+    check_taken_frame_goes_stale(true);
+}
+
+negative_control!(
+    a_frame_taken_before_a_newer_key_is_not_current,
+    "with no newer key the frame stays current",
+    expected = "a frame taken before a newer key is still current",
+    {
+        check_taken_frame_goes_stale(false);
+    }
+);
+
+// ---- Errors come back typed, and the service lives on. ----------------------------------------------------------
+
+/// A backend that panics at one horizon, as a lost device does, and computes at any other.
+struct Panics;
+
+impl FieldBackend for Panics {
+    fn field(&self, sim: &SimConfig, w: Window, size: [usize; 2]) -> Result<Field, ComputeError> {
+        Cpu.field(sim, w, size)
+    }
+
+    fn stored(&self, sim: &SimConfig, w: Window, size: [usize; 2]) -> Result<Stored, ComputeError> {
+        Cpu.stored(sim, w, size)
+    }
+
+    fn stored_until(
+        &self,
+        sim: &SimConfig,
+        w: Window,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, ComputeError> {
+        assert!(sim.horizon.t != 9.0, "the device was lost");
+        Cpu.stored_until(sim, w, size, cancel)
+    }
+}
+
+/// A refused key: a typed failure of that key's epoch, no frame, and a later key's job still runs.
+fn check_refusal_is_typed(refuse: bool) {
+    let _one = serial();
+    let gated = Gated::refusing(false);
+    let service = FieldService::new(if refuse { gated } else { Gated::new(false) }, passes());
+    let a = view(4.0);
+    service.request(&a, COARSE);
+    assert!(service.wait_idle(WAIT));
+    let failure = service
+        .take_failure()
+        .expect("no failure for the refused key");
+    assert!(
+        service.drain().is_empty(),
+        "a refused key delivered a frame"
+    );
+    assert_eq!(
+        failure.key,
+        FieldKey {
+            sim: a,
+            size: COARSE
+        }
+    );
+    assert!(matches!(failure.error, JobError::Refused(_)), "{failure}");
+}
+
+#[test]
+fn a_refused_key_is_a_typed_failure() {
+    check_refusal_is_typed(true);
+}
+
+negative_control!(
+    a_refused_key_is_a_typed_failure,
+    "a backend that refuses nothing reports no failure",
+    expected = "no failure for the refused key",
+    {
+        check_refusal_is_typed(false);
+    }
+);
+
+/// A panicking backend is a `Lost` failure, not a dead service: the next key computes.
+fn check_panic_is_typed(horizon: f64) {
+    let _one = serial();
+    let service = FieldService::new(Arc::new(Panics), passes());
+    service.request(&view(horizon), COARSE);
+    assert!(service.wait_idle(WAIT));
+    let failure = service
+        .take_failure()
+        .expect("no failure for the lost backend");
+    assert!(matches!(failure.error, JobError::Lost(ref m) if m.contains("device was lost")));
+    let ok = view(4.0);
+    service.request(&ok, COARSE);
+    let frame = service.wait_frame(WAIT).expect("the service lives on");
+    assert_eq!(stored(&frame), &one_shot(&ok, COARSE));
+}
+
+#[test]
+fn a_panicking_backend_is_a_typed_failure_and_the_service_lives_on() {
+    check_panic_is_typed(9.0);
+}
+
+negative_control!(
+    a_panicking_backend_is_a_typed_failure_and_the_service_lives_on,
+    "a backend that does not panic reports no failure",
+    expected = "no failure for the lost backend",
+    {
+        check_panic_is_typed(8.0);
+    }
+);
+
+/// The failure of a key a newer one replaced is dropped: nothing says the field failed when the key moved on.
+fn check_stale_failure_dropped(newer: bool) {
+    let _one = serial();
+    let gated = Gated::refusing(true);
+    let service = FieldService::new(gated.clone(), passes());
+    service.request(&view(4.0), COARSE);
+    gated.wait_entered(1);
+    if newer {
+        service.request(&panned(4.0, 0.25), COARSE);
+    }
+    gated.release();
+    assert!(service.wait_idle(WAIT));
+    assert!(
+        service.take_failure().is_none(),
+        "a failure of the older key was shown"
+    );
+}
+
+#[test]
+fn a_failure_of_an_older_key_is_dropped() {
+    check_stale_failure_dropped(true);
+}
+
+negative_control!(
+    a_failure_of_an_older_key_is_dropped,
+    "with no newer key the failure is the current one and shown",
+    expected = "a failure of the older key was shown",
+    {
+        check_stale_failure_dropped(false);
     }
 );

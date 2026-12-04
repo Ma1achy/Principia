@@ -8,15 +8,17 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use engine::contract::sim_config::SimConfig;
-use engine::field_service::{plan, Body, Frame, Pass, Passes, Trigger};
+use engine::field_service::{
+    plan, Body, Failure, FieldKey, Frame, JobError, Pass, Passes, Trigger,
+};
 
 use super::progress::Progress;
 use crate::clock::time::Instant;
 
 /// The pass in hand.
 struct Job {
-    sim: SimConfig,
-    generation: u64,
+    key: FieldKey,
+    epoch: u64,
     /// The passes still to run after the one in `progress`.
     rest: VecDeque<(Pass, [usize; 2])>,
     pass: Pass,
@@ -28,10 +30,10 @@ struct Job {
 pub struct Stepped {
     passes: Passes,
     trigger: Trigger,
-    generation: u64,
+    epoch: u64,
     job: Option<Job>,
     frames: VecDeque<Frame>,
-    failure: Option<String>,
+    failure: Option<Failure>,
 }
 
 impl Stepped {
@@ -40,7 +42,7 @@ impl Stepped {
         Self {
             passes,
             trigger: Trigger::default(),
-            generation: 0,
+            epoch: 0,
             job: None,
             frames: VecDeque::new(),
             failure: None,
@@ -68,15 +70,25 @@ impl Stepped {
         match Progress::new(sim, first) {
             Ok(progress) => {
                 self.job = Some(Job {
-                    sim: sim.clone(),
-                    generation: self.generation,
+                    key: FieldKey {
+                        sim: sim.clone(),
+                        size,
+                    },
+                    epoch: self.epoch,
                     rest,
                     pass,
                     size: first,
                     progress,
                 });
             }
-            Err(why) => self.failure = Some(why),
+            Err(why) => self.fail(
+                &FieldKey {
+                    sim: sim.clone(),
+                    size,
+                },
+                self.epoch,
+                why,
+            ),
         }
         true
     }
@@ -89,7 +101,7 @@ impl Stepped {
     }
 
     fn drop_work(&mut self) {
-        self.generation += 1;
+        self.epoch += 1;
         self.job = None;
         self.frames.clear();
     }
@@ -100,27 +112,30 @@ impl Stepped {
         while let Some(job) = &mut self.job {
             match job.progress.step(budget.saturating_sub(begun.elapsed())) {
                 Err(why) => {
-                    self.failure = Some(why);
+                    let (key, epoch) = (job.key.clone(), job.epoch);
                     self.job = None;
+                    self.fail(&key, epoch, why);
                 }
                 Ok(Some(picture)) if picture.finished => {
                     self.frames.push_back(Frame {
-                        generation: job.generation,
+                        key: job.key.clone(),
+                        epoch: job.epoch,
                         pass: job.pass,
                         size: job.size,
                         body: Body::Stored(picture.stored),
                     });
                     match job.rest.pop_front() {
                         None => self.job = None,
-                        Some((pass, size)) => match Progress::new(&job.sim, size) {
+                        Some((pass, size)) => match Progress::new(&job.key.sim, size) {
                             Ok(progress) => {
                                 job.pass = pass;
                                 job.size = size;
                                 job.progress = progress;
                             }
                             Err(why) => {
-                                self.failure = Some(why);
+                                let (key, epoch) = (job.key.clone(), job.epoch);
                                 self.job = None;
+                                self.fail(&key, epoch, why);
                             }
                         },
                     }
@@ -131,6 +146,19 @@ impl Stepped {
                 break;
             }
         }
+    }
+
+    fn fail(&mut self, key: &FieldKey, epoch: u64, why: String) {
+        self.failure = Some(Failure {
+            key: key.clone(),
+            epoch,
+            error: JobError::Refused(why),
+        });
+    }
+
+    /// Whether `frame` answers the current request.
+    pub fn is_current(&self, frame: &Frame) -> bool {
+        frame.epoch == self.epoch && self.trigger.is_last(&frame.key)
     }
 
     /// The frames delivered since the last call, in order.
@@ -144,7 +172,8 @@ impl Stepped {
     }
 
     /// Why the last job failed, taken.
-    pub fn take_failure(&mut self) -> Option<String> {
-        self.failure.take()
+    pub fn take_failure(&mut self) -> Option<Failure> {
+        let failure = self.failure.take()?;
+        (failure.epoch == self.epoch && self.trigger.is_last(&failure.key)).then_some(failure)
     }
 }

@@ -14,13 +14,21 @@
 //! adaptive. A target no bigger than the coarse size is one pass.
 //!
 //! **A newer key cancels the older job**: its [`Cancel`] flag is set before the new job is queued, the backend
-//! stops at its next sample, and a frame carries the generation of the key it was computed for, so a frame of an
-//! older generation is never delivered, even one that finished as the key changed.
+//! stops at its next sample, and every result ([`Frame`], [`Failure`]) carries the key it was computed for
+//! ([`FieldKey`]) and the epoch of the request that started it. A result whose key or epoch is no longer the current
+//! one ([`FieldService::is_current`]) is dropped by the service and is never drawn by a front end that asks, even
+//! one that finished as the key changed. The tiled refinement keys its tiles the same way.
+//!
+//! **Errors are values**: a refusal ([`JobError::Refused`]) or a backend that panics, as a lost device does
+//! ([`JobError::Lost`]), comes back as a [`Failure`] from [`FieldService::take_failure`]; the worker survives it and
+//! the next key starts a job as usual.
 //!
 //! The UI thread only ever takes the lock for a few field copies; the work is on the worker, and the backend's own
 //! pool.
 
 use std::collections::VecDeque;
+use std::fmt;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -61,8 +69,10 @@ pub enum Body {
 /// One delivered pass.
 #[derive(Clone, Debug)]
 pub struct Frame {
-    /// The request this frame answers: the count of keys the service has started a job for.
-    pub generation: u64,
+    /// The key this frame was computed for.
+    pub key: FieldKey,
+    /// The epoch of the request that started the job: the count of requests and cancels before it.
+    pub epoch: u64,
     /// The pass.
     pub pass: Pass,
     /// The pass's samples, `[w, h]`.
@@ -78,6 +88,43 @@ impl Frame {
             Body::Stored(s) => &s.field,
             Body::Outcomes { field, .. } => field,
         }
+    }
+}
+
+/// Why a job produced no field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JobError {
+    /// The backend refused the key: a horizon dispatch rejects, a field it cannot hold.
+    Refused(String),
+    /// The backend panicked, as a lost device does; the message it gave.
+    Lost(String),
+}
+
+impl fmt::Display for JobError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(why) => write!(f, "refused · {why}"),
+            Self::Lost(why) => write!(f, "backend lost · {why}"),
+        }
+    }
+}
+
+impl std::error::Error for JobError {}
+
+/// A job that failed, with the key and epoch it ran for: a failure of an older key is dropped like a frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    /// The key the job ran for.
+    pub key: FieldKey,
+    /// The epoch of its request.
+    pub epoch: u64,
+    /// What went wrong.
+    pub error: JobError,
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.error.fmt(f)
     }
 }
 
@@ -102,24 +149,26 @@ struct Faults {
     no_guard: bool,
 }
 
-/// The key a job was started for.
+/// The key a job is for: the sim key and the target size, and nothing a render-side edit reaches.
 #[derive(Clone, Debug, PartialEq)]
-struct Key {
-    sim: SimConfig,
-    size: [usize; 2],
+pub struct FieldKey {
+    /// The sim key.
+    pub sim: SimConfig,
+    /// The target size, `[w, h]` samples.
+    pub size: [usize; 2],
 }
 
 /// The one view-changed trigger, shared by every backend's driver (this service's worker thread, and the browser's
 /// per-frame march): a job starts where the sim key or the target size differs from the last request's, or on a restart.
 #[derive(Default)]
 pub struct Trigger {
-    last: Option<Key>,
+    last: Option<FieldKey>,
 }
 
 impl Trigger {
     /// Whether a request for `sim` at `size` starts a job; the request becomes the last one where it does.
     pub fn fires(&mut self, sim: &SimConfig, size: [usize; 2], restart: bool) -> bool {
-        let key = Key {
+        let key = FieldKey {
             sim: sim.clone(),
             size,
         };
@@ -130,6 +179,11 @@ impl Trigger {
         true
     }
 
+    /// Whether `key` is the last one requested.
+    pub fn is_last(&self, key: &FieldKey) -> bool {
+        self.last.as_ref() == Some(key)
+    }
+
     /// Whether any request has been made.
     pub fn started(&self) -> bool {
         self.last.is_some()
@@ -137,8 +191,8 @@ impl Trigger {
 }
 
 struct Job {
-    key: Key,
-    generation: u64,
+    key: FieldKey,
+    epoch: u64,
     cancel: Cancel,
 }
 
@@ -146,8 +200,8 @@ struct Job {
 struct State {
     /// The key last requested.
     trigger: Trigger,
-    /// The count of keys superseded or started: a frame of an older one is never delivered.
-    generation: u64,
+    /// The count of requests started and cancels: a result of an older epoch is never delivered.
+    epoch: u64,
     /// The job waiting for the worker: only ever the newest.
     waiting: Option<Job>,
     /// The flag of the job the worker is running.
@@ -159,11 +213,16 @@ struct State {
     /// Frames not yet taken, in order.
     frames: VecDeque<Frame>,
     /// Why the last job failed.
-    failure: Option<String>,
+    failure: Option<Failure>,
     shutdown: bool,
 }
 
 impl State {
+    /// Whether a result for `key` of `epoch` is the current one.
+    fn current(&self, key: &FieldKey, epoch: u64) -> bool {
+        epoch == self.epoch && self.trigger.is_last(key)
+    }
+
     fn busy(&self) -> bool {
         self.waiting.is_some() || self.running.is_some()
     }
@@ -243,14 +302,14 @@ impl FieldService {
         if !st.trigger.fires(sim, size, restart) {
             return false;
         }
-        let key = Key {
+        let key = FieldKey {
             sim: sim.clone(),
             size,
         };
         self.supersede(&mut st);
         st.waiting = Some(Job {
             key,
-            generation: st.generation,
+            epoch: st.epoch,
             cancel: Cancel::new(),
         });
         drop(st);
@@ -273,7 +332,7 @@ impl FieldService {
         if self.faults.no_cancel {
             return;
         }
-        st.generation += 1;
+        st.epoch += 1;
         st.waiting = None;
         st.frames.clear();
         if let Some(running) = &st.running {
@@ -282,9 +341,20 @@ impl FieldService {
         }
     }
 
-    /// The frames delivered since the last call, in order.
+    /// The frames delivered since the last call, in order; a frame that is no longer current is left out.
     pub fn drain(&self) -> Vec<Frame> {
-        self.shared.lock().frames.drain(..).collect()
+        let mut st = self.shared.lock();
+        let frames: Vec<Frame> = st.frames.drain(..).collect();
+        frames
+            .into_iter()
+            .filter(|f| self.faults.no_guard || st.current(&f.key, f.epoch))
+            .collect()
+    }
+
+    /// Whether `frame` answers the current request: a front end that took it before a newer key came checks again
+    /// before drawing it.
+    pub fn is_current(&self, frame: &Frame) -> bool {
+        self.shared.lock().current(&frame.key, frame.epoch)
     }
 
     /// Waits up to `timeout` for the next frame, the oldest not taken: the tests'.
@@ -334,9 +404,11 @@ impl FieldService {
         self.shared.lock().cancel_latency
     }
 
-    /// Why the last job failed, taken; none where it did not.
-    pub fn take_failure(&self) -> Option<String> {
-        self.shared.lock().failure.take()
+    /// Why the last job failed, taken; none where it did not, or where the key has moved on since.
+    pub fn take_failure(&self) -> Option<Failure> {
+        let mut st = self.shared.lock();
+        let failure = st.failure.take()?;
+        st.current(&failure.key, failure.epoch).then_some(failure)
     }
 }
 
@@ -391,28 +463,65 @@ fn work(shared: &Shared, backend: &dyn FieldBackend, passes: Passes, faults: Fau
     }
 }
 
-/// `job`'s passes through `backend`, each frame delivered if its key is still the current one.
+/// `backend` called under a guard, so a panic in it is a [`JobError::Lost`] and not the worker's death. Don't call
+/// the backend outside this: a dead worker leaves every later request waiting for a job that never runs.
+fn guarded<T>(call: impl FnOnce() -> T) -> Result<T, JobError> {
+    catch_unwind(AssertUnwindSafe(call)).map_err(|payload| {
+        let why = payload
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "the backend panicked".to_owned());
+        JobError::Lost(why)
+    })
+}
+
+/// One pass through `backend`: its body, `None` where it was cancelled.
+fn pass_body(
+    backend: &dyn FieldBackend,
+    key: &FieldKey,
+    size: [usize; 2],
+    cancel: &Cancel,
+) -> Result<Option<Body>, JobError> {
+    let window = key.sim.chart.window;
+    match guarded(|| backend.stored_until(&key.sim, window, size, cancel))? {
+        Ok(Some(stored)) => Ok(Some(Body::Stored(stored))),
+        Ok(None) => Ok(None),
+        Err(ComputeError(why)) => match guarded(|| backend.field(&key.sim, window, size))? {
+            Ok(field) => Ok(Some(Body::Outcomes { field, why })),
+            Err(e) => Err(JobError::Refused(e.0)),
+        },
+    }
+}
+
+/// `job`'s passes through `backend`, each result delivered if its key and epoch are still the current ones.
 fn run(shared: &Shared, backend: &dyn FieldBackend, passes: Passes, job: &Job, faults: Faults) {
-    let window = job.key.sim.chart.window;
     for (pass, size) in plan(job.key.size, passes) {
-        let body = match backend.stored_until(&job.key.sim, window, size, &job.cancel) {
-            Ok(Some(stored)) => Body::Stored(stored),
+        let body = match pass_body(backend, &job.key, size, &job.cancel) {
+            Ok(Some(body)) => body,
             Ok(None) => return stopped(shared),
-            Err(ComputeError(why)) => match backend.field(&job.key.sim, window, size) {
-                Ok(field) => Body::Outcomes { field, why },
-                Err(e) => {
-                    shared.lock().failure = Some(e.to_string());
+            Err(error) => {
+                let mut st = shared.lock();
+                if st.current(&job.key, job.epoch) {
+                    st.failure = Some(Failure {
+                        key: job.key.clone(),
+                        epoch: job.epoch,
+                        error,
+                    });
                     return;
                 }
-            },
+                drop(st);
+                return stopped(shared);
+            }
         };
         let mut st = shared.lock();
-        if !faults.no_guard && (job.cancel.is_set() || st.generation != job.generation) {
+        if !faults.no_guard && (job.cancel.is_set() || !st.current(&job.key, job.epoch)) {
             drop(st);
             return stopped(shared);
         }
         st.frames.push_back(Frame {
-            generation: job.generation,
+            key: job.key.clone(),
+            epoch: job.epoch,
             pass,
             size,
             body,

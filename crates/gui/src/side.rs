@@ -255,14 +255,22 @@ impl RealSide {
             (None, Some(service)) => (service.drain(), service.take_failure()),
             (None, None) => return,
         };
-        if let Some(why) = failure {
+        if let Some(failure) = failure {
             self.note(
                 Severity::Error,
                 Source::Integrator,
-                format!("the field: {why}"),
+                format!("the field: {failure}"),
             );
         }
-        let (Some(frame), Some(canvas)) = (frames.into_iter().last(), &self.canvas) else {
+        // Newest first: the newest frame still current is the one drawn. The check is repeated here because the
+        // frames were taken before this call and a key may have moved on since.
+        let current = |frame: &engine::field_service::Frame| match (&self.stepped, &self.service) {
+            (Some(stepped), _) => stepped.is_current(frame),
+            (None, Some(service)) => service.is_current(frame),
+            (None, None) => false,
+        };
+        let frame = frames.into_iter().rev().find(|f| current(f));
+        let (Some(frame), Some(canvas)) = (frame, &self.canvas) else {
             return;
         };
         match crate::real::Payload::of_frame(frame) {
