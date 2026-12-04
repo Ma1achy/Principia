@@ -37,10 +37,9 @@
 //! negative control.
 
 use kernel::canon::canonicalise;
-use kernel::decode::retired::convert;
 use kernel::decode::{self, Decoded, Ic, Latent};
 use kernel::encode::encode;
-use kernel::generated::links::{Defaults, SigmoidBeta};
+use kernel::generated::links::Defaults;
 use validation::negative_control;
 use validation::roundtrip::{eps_phys, widen, Precision};
 
@@ -673,16 +672,7 @@ fn encode_qa_burrau_345() {
         .iter()
         .find(|p| p["name"] == "burrau_345")
         .expect("the Burrau pair is listed");
-    // The fixture's z was written under `sigmoid_beta`, a retired β link: its z_β is converted on read to
-    // the periodic link's, the same β.
-    let fz: [f64; 8] = std::array::from_fn(|k| {
-        let z = pair["z"][k].as_f64().expect("a number");
-        if k == 1 {
-            convert::<SigmoidBeta, f64>(z)
-        } else {
-            z
-        }
-    });
+    let fz: [f64; 8] = std::array::from_fn(|k| pair["z"][k].as_f64().expect("a number"));
     let r = qa_phys(&widen(&dec::<f64>(z).ic), &widen(&dec::<f64>(fz).ic));
     assert!(
         r <= eps_phys::<f64>(),

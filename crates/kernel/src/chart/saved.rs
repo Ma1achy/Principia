@@ -64,18 +64,8 @@
 //! the named parent's are refused on reopening. The plan is unclear on this layout; chose the kernel's own, because
 //! chart_reference §1.1 and the export format name what a saved chart carries, not how its words are laid out.
 //!
-//! **The version, and an old file converted on load.** Kinds 0 and 1
-//! are the same layouts written before latent `β` became periodic, their `z_β` made under a retired `β` link
-//! (`crate::decode::retired`); [`Saved::from_words`] refuses them, and [`Saved::load`] reads them, converting each
-//! stored `z_β` once, `z_β′ = L(z_β) − π/2`, from the link the file pins, else from `sigmoid_beta`, the default it
-//! was made under, the assumption reported for the notice on load ([`Loaded::assumed`]). The converted definition
-//! writes the current kinds. The stored `z_β` words: an oblique chart's `z₀[1]`, and a curved chart's frozen `z_β`
-//! where its parent holds one, the invariant charts' `z_cfg[1]` and the mixed charts' `frozen[1]` ([`beta_word`]); no
-//! other parent stores a latent `z_β`. A definition whose plane runs along `z_β`, which the retired link made curved
-//! in the periodic coordinate, is refused rather than approximated by a plane: an oblique chart
-//! with `q₁[1]` or `q₂[1]` nonzero, a mixed chart with a raw `z_β` axis, a curved chart tilted into `z_β`.
-//! A plane's components along `z_β` are directions, which the link cannot convert: such a plane is redefined in the
-//! new coordinates, not converted (dd_decoder §3.2, "How a stored value converts").
+//! **The kinds.** Kinds 0 and 1 are unassigned: a word list that opens with either is no definition and reads as
+//! `None`, as does any other unknown kind.
 //!
 //! **The parent's params** ([`ParentParams`]): each value field in declaration order, an enum as its index in
 //! declaration order ([`Mapping`], [`ShapeMap`]), a body or other index as itself; each type-level parameter as a
@@ -99,8 +89,6 @@ use super::tilt::{
     image, narrow, Folds, Placement, Shift, Strip, Tilt, TiltMap, TiltSpec, Tiltable, Tilted,
 };
 use super::{Chart, SystemImage, REGISTRY};
-#[cfg(not(target_arch = "spirv"))]
-use crate::decode::retired::{RetiredLink, ASSUMED};
 use crate::generated::constants::{SAVED_HEADER_WORDS, SAVED_OBLIQUE_WORDS, SAVED_PARENT_WORDS};
 use spirv_std::num_traits::FloatConst;
 
@@ -125,17 +113,8 @@ const _: () = assert!(OBLIQUE_WORDS <= WORDS);
 #[derive(Clone, Copy)]
 #[repr(u32)]
 enum Kind {
-    /// An oblique chart written before latent `β` became periodic, its `z_β` under a retired link.
-    // Built only by `Saved::load`, which is off the SPIR-V build; the variant stays there so the kinds keep their words
-    // (an index in declaration order), so the SPIR-V build's dead-code lint is allowed on it.
-    #[cfg_attr(target_arch = "spirv", allow(dead_code))]
-    RetiredOblique,
-    /// A curved chart written before latent `β` became periodic, its `z_β` under a retired link.
-    // As `RetiredOblique`.
-    #[cfg_attr(target_arch = "spirv", allow(dead_code))]
-    RetiredCurved,
     /// An oblique chart.
-    Oblique,
+    Oblique = 2,
     /// A curved chart.
     Curved,
     /// A curved chart saved again: the head record of a chain, laid out as a curved chart's.
@@ -735,107 +714,6 @@ impl Saved {
             None
         }
     }
-}
-
-#[cfg(not(target_arch = "spirv"))]
-impl Saved {
-    /// A saved file's words read (the module's note): a definition of the current kinds as it is; one written before
-    /// latent `β` became periodic, kinds 0 and 1, converted from the retired `β` link `pinned`, the link the file pins,
-    /// else from [`ASSUMED`], `sigmoid_beta`, the assumption reported ([`Loaded::assumed`]). `None` where `words` is no
-    /// definition of either version, or an old one whose plane runs along `z_β` ([`Saved::converted`]).
-    pub fn load(words: &[f64; WORDS], pinned: Option<RetiredLink>) -> Option<Loaded> {
-        if let Some(saved) = Saved::from_words(words) {
-            return Some(Loaded {
-                saved,
-                assumed: None,
-            });
-        }
-        let old = Saved::parse(words, Kind::RetiredOblique, Kind::RetiredCurved)?;
-        let link = pinned.unwrap_or(ASSUMED);
-        Some(Loaded {
-            saved: old.converted(link)?,
-            assumed: pinned.is_none().then_some(link),
-        })
-    }
-
-    /// The definition with each stored `z_β`, made under the retired link `link`, converted to the periodic `β`
-    /// (`z_β′ = link(z_β) − π/2`, at f64), everything else as it is; `None` where its plane runs along `z_β` (the
-    /// module's note).
-    pub fn converted(&self, link: RetiredLink) -> Option<Self> {
-        match *self {
-            Saved::Oblique(mut chart) => {
-                if chart.q1[1] != 0.0 || chart.q2[1] != 0.0 {
-                    return None;
-                }
-                chart.z0[1] = link.convert(chart.z0[1]);
-                Some(Saved::Oblique(chart))
-            }
-            Saved::Curved(mut c) => {
-                if let Some(at) = beta_word(&c)? {
-                    c.params[at] = link.convert(c.params[at]);
-                }
-                Some(Saved::Curved(c))
-            }
-            Saved::Chained(chain) => Some(Saved::Chained(chain)),
-        }
-    }
-}
-
-/// What [`Saved::load`] read.
-#[cfg(not(target_arch = "spirv"))]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Loaded {
-    /// The definition, of the current kinds.
-    pub saved: Saved,
-    /// The retired `β` link an old file that pins none was converted from, for the notice on load naming the
-    /// assumption; `None` where the file is of the current kinds or pins its link.
-    pub assumed: Option<RetiredLink>,
-}
-
-#[cfg(not(target_arch = "spirv"))]
-/// The latent index of `z_β`, the hidden coordinate a tilt into `z_β` names on the invariant and mixed charts:
-/// [`mixed::Coordinate::ZBeta`]'s.
-const BETA: u32 = mixed::Coordinate::ZBeta as u32;
-
-#[cfg(not(target_arch = "spirv"))]
-/// The mixed axis code ([`axis_code`]) of a raw `z_β` axis, as a params word holds it: [`BETA`], not derived.
-const RAW_BETA: f64 = BETA as f64;
-
-#[cfg(not(target_arch = "spirv"))]
-/// Where in `c`'s params its parent stores a frozen latent `z_β` (the module's note): `Some(None)` where it stores
-/// none, `None` where its plane runs along `z_β`, a raw `z_β` axis or a tilt into `z_β`, which no conversion keeps
-/// affine. The offsets count the form word: the invariant charts, either form, `[form, z_cfg[0], z_cfg[1], …]`;
-/// `Mixed`, `[form, H, V, frozen…]`; its second form, `[form, A, Q, frozen…]`; its third, `[form, A, frozen…]`.
-fn beta_word(c: &Curved) -> Option<Option<usize>> {
-    let name = REGISTRY.get(c.parent as usize).copied();
-    let form = c.params[0];
-    let at = match name {
-        Some("InvariantLE" | "InvariantLK") => 2,
-        Some("Mixed") if form == f64::from(Form::Own as u32) => {
-            if c.params[1] == RAW_BETA || c.params[2] == RAW_BETA {
-                return None;
-            }
-            4
-        }
-        Some("Mixed") if form == f64::from(Form::Second as u32) => {
-            if c.params[1] == RAW_BETA {
-                return None;
-            }
-            4
-        }
-        Some("Mixed") => {
-            if c.params[1] == RAW_BETA {
-                return None;
-            }
-            3
-        }
-        _ => return Some(None),
-    };
-    let tilted = c.tilt.tau1 != 0.0 || c.tilt.tau2 != 0.0;
-    if tilted && (c.tilt.x == BETA || c.tilt.y == BETA) {
-        return None;
-    }
-    Some(Some(at))
 }
 
 /// A tilt map's word: 0 Tip as sheet, 1 Lean each axis.

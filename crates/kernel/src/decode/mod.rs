@@ -14,8 +14,6 @@
 //! - [`energy_norm`]: the optional `η_E` rescale toward a target energy, between the momentum block and the derived
 //!   invariants, behind an explicit `Option`.
 //! - [`degenerate`]: the `DEGENERATE` reason type.
-//! - [`retired`]: the retired `β` links, kept as conversion sources only, the conversion into the periodic `β` and the
-//!   decode of a record made under one.
 //! - [`units`]: the dimensionless system `G = M = I = 1`.
 //!
 //! **The ordered entry** ([`decode`], through [`decode_with`]): `D = D_mass × D_cfg × D_mom`
@@ -43,7 +41,6 @@ pub mod invariant;
 pub mod latent;
 pub mod mass;
 pub mod momentum;
-pub mod retired;
 pub mod units;
 
 use core::marker::PhantomData;

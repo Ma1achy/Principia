@@ -877,12 +877,17 @@ fn links_file(lits: &[f64], code: &str, names: &[&str], selection: &str) -> Stri
         }
         let _ = writeln!(s, "    /// `num({v:?})`.\n    const LIT_{i}: Self;");
     }
+    // Not a tree literal, so its place never moves with the registry: the encode's `β` on the `-x` half-axis reads it.
+    s.push_str(
+        "\n    /// π's image: rounded toward zero at f32, the nearest at f64 (dd_decoder §3.2).\n    const PI_IMAGE: Self;\n",
+    );
     s.push_str("}\n");
     for ty in ["f32", "f64"] {
         let _ = writeln!(s, "\nimpl Literals for {ty} {{");
         for (i, v) in lits.iter().enumerate() {
             let _ = writeln!(s, "    const LIT_{i}: {ty} = {};", literal(*v, ty));
         }
+        let _ = writeln!(s, "    const PI_IMAGE: {ty} = {};", literal(PI, ty));
         s.push_str("}\n");
     }
     s.push_str(

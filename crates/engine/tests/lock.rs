@@ -1506,8 +1506,7 @@ fn curve_tilt_requires_lock_refuses_a_saturated_control() {
         }),
         "a step past the clamp is not refused"
     );
-    // The configuration's links: `α` at 0 clamps; `β` at `π` does not, `periodic_beta` having no edge on the circle
-    // (R-865). Was: `β` at `π` clamped, under `sigmoid_beta`.
+    // The configuration's links: `α` at 0 clamps; `β` at `π` does not, `periodic_beta` having no edge on the circle.
     let flat = at_point!(
         CurvePoint {
             alpha: 0.0,

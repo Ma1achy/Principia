@@ -358,7 +358,7 @@ fn links_written_in_full() {
         &edit(alpha, r#""id":"periodic_beta","params":{}"#),
         "periodic_beta",
     );
-    // A retired `β` link, a conversion source only, no block's (R-919 Q1 (c)).
+    // A `β` link the registry no longer holds is refused as unknown.
     check_refused(
         &edit(
             r#""beta":{"id":"periodic_beta","params":{}}"#,

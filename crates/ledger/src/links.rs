@@ -27,7 +27,7 @@ pub mod admissible;
 
 pub use admissible::{controls, eval, range_values, Fl, Values};
 
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::OnceLock;
 
 use crate::constants::{
@@ -177,9 +177,6 @@ pub enum Codomain {
     Alpha,
     /// `β` on the circle, a periodic angle (dd_decoder §3.2; R-898, R-919 Q1 (c)): the one `β` slot's codomain.
     Beta,
-    /// `β ∈ (0, π)`, the bounded interval the retired `β` links map onto (R-919 Q1 (c); R-921): conversion sources only,
-    /// no slot's codomain, so no block can select them.
-    RetiredBeta,
     /// A free momentum `q ∈ (−q_max, q_max)`, a symmetric cap (dd_decoder §3.4).
     Momentum,
     /// The positive half-line `(0, ∞)`.
@@ -190,11 +187,10 @@ pub enum Codomain {
 
 impl Codomain {
     /// Every codomain.
-    pub const ALL: [Codomain; 7] = [
+    pub const ALL: [Codomain; 6] = [
         Codomain::Mass,
         Codomain::Alpha,
         Codomain::Beta,
-        Codomain::RetiredBeta,
         Codomain::Momentum,
         Codomain::HalfLine,
         Codomain::RealLine,
@@ -206,7 +202,6 @@ impl Codomain {
             Codomain::Mass => "mass",
             Codomain::Alpha => "alpha",
             Codomain::Beta => "beta",
-            Codomain::RetiredBeta => "retired_beta",
             Codomain::Momentum => "momentum",
             Codomain::HalfLine => "half_line",
             Codomain::RealLine => "real_line",
@@ -217,7 +212,7 @@ impl Codomain {
     pub fn constraint(self) -> Constraint {
         match self {
             Codomain::Mass => Constraint::Simplex,
-            Codomain::Alpha | Codomain::RetiredBeta => Constraint::Bounded,
+            Codomain::Alpha => Constraint::Bounded,
             Codomain::Beta => Constraint::Periodic,
             Codomain::Momentum => Constraint::Symmetric,
             Codomain::HalfLine => Constraint::Positive,
@@ -274,7 +269,6 @@ impl Codomain {
     pub fn range_at(self, alpha_min: f64, q_max: f64) -> Option<(f64, f64)> {
         match self {
             Codomain::Alpha => Some((alpha_min, FRAC_PI_2 - alpha_min)),
-            Codomain::RetiredBeta => Some((0.0, PI)),
             Codomain::Momentum => Some((-q_max, q_max)),
             Codomain::Mass | Codomain::Beta | Codomain::HalfLine | Codomain::RealLine => None,
         }
@@ -319,24 +313,19 @@ pub fn slots() -> [Slot; 7] {
     ]
 }
 
-/// §3.9's six rows, each by its label and the entries that instantiate it, and the rows its R-72 definitions add
-/// (REQ-GEN-026; REQ-DEC-056). The registry must hold every entry named here ([`check`]). The bounded rows' `β` entries
-/// are the retired links (R-919 Q1 (c)), onto [`Codomain::RetiredBeta`].
+/// §3.9's six rows, each by its label and the entries that instantiate it, and the rows its definitions add. The registry must hold every entry named here ([`check`]).
 pub fn rows() -> [(&'static str, &'static [&'static str]); 9] {
     [
         ("Simplex Δ²: softmax ∘ μ_max·tanh", &["softmax_tanh"]),
-        (
-            "Bounded (a,b): scaled/shifted σ",
-            &["sigmoid_alpha", "sigmoid_beta"],
-        ),
-        ("Bounded alt: scaled tanh", &["tanh_alpha", "tanh_beta"]),
+        ("Bounded (a,b): scaled/shifted σ", &["sigmoid_alpha"]),
+        ("Bounded alt: scaled tanh", &["tanh_alpha"]),
         ("Positive (0,∞): softplus / exp", &["softplus", "exp"]),
         ("Symmetric (−c,c): c·tanh", &["tanh_q"]),
         ("Unbounded ℝ: identity", &["identity"]),
         ("Simplex Δ², edge-reaching (R-72)", &["stick_breaking"]),
         (
             "Bounded, heavier-tailed (R-72)",
-            &["softsign_alpha", "softsign_beta", "softsign_q"],
+            &["softsign_alpha", "softsign_q"],
         ),
         (
             "Periodic S¹: the offset onto the angle (R-72; R-1020)",
@@ -550,14 +539,6 @@ fn interval(codomain: Codomain) -> Interval {
                 symmetric: false,
             }
         }
-        Codomain::RetiredBeta => Interval {
-            lo: None,
-            width: num(PI),
-            half: num(FRAC_PI_2),
-            eps: &EPS_Z,
-            params: &[],
-            symmetric: false,
-        },
         Codomain::Momentum => Interval {
             lo: None,
             width: mul(vec![num(2.0), p(&Q_MAX)]),
@@ -567,7 +548,7 @@ fn interval(codomain: Codomain) -> Interval {
             symmetric: true,
         },
         Codomain::Mass | Codomain::Beta | Codomain::HalfLine | Codomain::RealLine => {
-            unreachable!("only α, the retired β and the momenta are intervals")
+            unreachable!("only α and the momenta are intervals")
         }
     }
 }
@@ -770,11 +751,8 @@ pub fn builders() -> &'static [LinkBuilder] {
             softmax_tanh(),
             stick_breaking(),
             sigmoid_link("sigmoid_alpha", Codomain::Alpha),
-            sigmoid_link("sigmoid_beta", Codomain::RetiredBeta),
             tanh_link("tanh_alpha", Codomain::Alpha, tanh_note),
-            tanh_link("tanh_beta", Codomain::RetiredBeta, tanh_note),
             softsign_link("softsign_alpha", Codomain::Alpha),
-            softsign_link("softsign_beta", Codomain::RetiredBeta),
             sigmoid_link("sigmoid_q", Codomain::Momentum),
             tanh_link("tanh_q", Codomain::Momentum, "as bounded"),
             softsign_link("softsign_q", Codomain::Momentum),

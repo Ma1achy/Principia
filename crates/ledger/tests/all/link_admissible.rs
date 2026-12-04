@@ -67,27 +67,20 @@ fn at<'a>(declared: &'a [Param]) -> Values<'a> {
 type Ends = (f64, f64);
 
 /// The bounds at f64 and f32, `alpha_min` = 0.25 and `q_max` = 2: π/2 and π toward zero at f32 (R-417).
-fn check_bounds(beta_hi_f32: f32) {
-    use std::f64::consts::{FRAC_PI_2, PI};
+fn check_bounds(half_pi_32: f32) {
+    use std::f64::consts::FRAC_PI_2;
     let v = values(0.25);
-    let half_pi_32 = f32::from_bits(0x3FC9_0FDA);
-    let want: [(Codomain, Ends, Ends); 7] = [
+    let want: [(Codomain, Ends, Ends); 6] = [
         (
             Codomain::Alpha,
             (0.25, FRAC_PI_2 - 0.25),
             (0.25, f64::from(half_pi_32 - 0.25)),
         ),
-        // `β` on the circle, unbounded on the line (R-898); the retired links' `(0, π)` (R-919 Q1 (c)). Was: `Beta`'s
-        // `(0, π)`.
+        // `β` on the circle, unbounded on the line.
         (
             Codomain::Beta,
             (f64::NEG_INFINITY, f64::INFINITY),
             (f64::NEG_INFINITY, f64::INFINITY),
-        ),
-        (
-            Codomain::RetiredBeta,
-            (0.0, PI),
-            (0.0, f64::from(beta_hi_f32)),
         ),
         (Codomain::Momentum, (-2.0, 2.0), (-2.0, 2.0)),
         (
@@ -124,14 +117,14 @@ fn check_bounds(beta_hi_f32: f32) {
 
 #[test]
 fn link_admissible_bounds() {
-    check_bounds(f32::from_bits(0x4049_0FDA));
+    check_bounds(f32::from_bits(0x3FC9_0FDA));
 }
 
 negative_control!(
     link_admissible_bounds,
-    "the retired β links' f32 upper end is π rounded toward zero, not to nearest",
-    expected = "`retired_beta`'s bounds at f32",
-    check_bounds(std::f32::consts::PI)
+    "α's f32 upper end is π/2 rounded toward zero, not to nearest",
+    expected = "`alpha`'s bounds at f32",
+    check_bounds(std::f32::consts::FRAC_PI_2)
 );
 
 // ── Requirement 1 ───────────────────────────────────────────────────────────────────────────────────────────────

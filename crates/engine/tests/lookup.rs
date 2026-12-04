@@ -612,12 +612,10 @@ negative_control!(
 // ── REQ-ENC-013: the ladder ────────────────────────────────────────────────────────────────────────────────────────
 
 /// The canonical state at the latent controls `z_cfg`, equal masses, with Jacobi momenta `p_ρ`, `p_λ`: `p₂ = p_λ`,
-/// `p₁ = p_ρ − (m₁/M₀₁)p_λ`, `p₀ = −p₁ − p₂`. `z_cfg`'s `z_β` is written for `sigmoid_beta` and converted once to
-/// `periodic_beta`'s (R-898), so each state is the one it was.
+/// `p₁ = p_ρ − (m₁/M₀₁)p_λ`, `p₀ = −p₁ − p₂`.
 fn jacobi_state(z_cfg: [f64; 2], p_rho: [f64; 2], p_lambda: [f64; 2]) -> Ic<f64> {
     let mut z = [0.0; 8];
     z[..2].copy_from_slice(&z_cfg);
-    z[1] = kernel::decode::retired::convert::<kernel::generated::links::SigmoidBeta, f64>(z[1]);
     let x = d(z);
     let w = x.m[1] / (x.m[0] + x.m[1]);
     let p1 = [p_rho[0] - w * p_lambda[0], p_rho[1] - w * p_lambda[1]];
@@ -1326,8 +1324,7 @@ negative_control!(
 );
 
 /// A collinear state moving along its line, the outer body's momentum `t` against the inner pair's ±1, turned by
-/// `angle` and moved: `L_z = 0` exactly, and `β` at the line, where `periodic_beta` has no clamp (R-898; under
-/// `sigmoid_beta` its clamp fired).
+/// `angle` and moved: `L_z = 0` exactly, and `β` at the line, where `periodic_beta` has no clamp.
 fn along(t: f64, angle: f64) -> Ic<f64> {
     let x = Ic {
         m: [1.0 / 3.0; 3],
@@ -1370,8 +1367,7 @@ fn q_case(pull: bool) -> [f64; 8] {
         let u = (q / 2.0 + 1.0) / 2.0;
         (u / (1.0 - u)).ln()
     };
-    // `z_β = 0`, `sigmoid_beta`'s 0 converted, `π/2 − π/2` under the offset link (R-898, R-1020).
-    let beta = kernel::decode::retired::convert::<kernel::generated::links::SigmoidBeta, f64>(0.0);
+    let beta = 0.0;
     if pull {
         [1.0, beta, 0.0, 40.0, logit(2.0 * ratio), 0.0, 0.0, 0.0]
     } else {
@@ -1390,7 +1386,7 @@ fn q_just_past() -> [f64; 8] {
         let u = (q / 2.0 + 1.0) / 2.0;
         (u / (1.0 - u)).ln()
     };
-    let beta = kernel::decode::retired::convert::<kernel::generated::links::SigmoidBeta, f64>(0.0);
+    let beta = 0.0;
     let q1 = 2.0 * (1.0 - 2.0 * 1e-6) * (1.0 + 1e-10);
     [1.0, beta, 0.0, logit(q1), logit(q1 * ratio), 0.0, 0.0, 0.0]
 }
@@ -1632,13 +1628,9 @@ negative_control!(
 // ── REQ-ENC-019: coincident bodies ─────────────────────────────────────────────────────────────────────────────────
 
 /// Entries whose controls clamp: latent `z` on `[−3, 3]⁸` with one control, or both mass controls, pushed to `±20`,
-/// each entered under a gauge element with an offset, a boost, a rotation and a scale. `z_β`, drawn for `sigmoid_beta`,
-/// is converted once to `periodic_beta`'s (R-898), so each entry is the state it was; the entries that pushed `z_β`,
-/// which has no clamp (R-898), are drawn and dropped, the others' draws unchanged. *Was:* `z_β` as drawn, and its
-/// push among the controls.
+/// each entered under a gauge element with an offset, a boost, a rotation and a scale. `z_β` has no clamp, so the
+/// entries that pushed it are drawn and dropped.
 fn clamped_entries(n: usize) -> Vec<Ic<f64>> {
-    use kernel::decode::retired::convert;
-    use kernel::generated::links::SigmoidBeta;
     use validation::decode_f32_eps::SplitMix;
     use validation::gauge::{uniform, Gauge};
     let mut rng = SplitMix::new(38);
@@ -1654,7 +1646,6 @@ fn clamped_entries(n: usize) -> Vec<Ic<f64>> {
                 }
                 c => z[c] = push,
             }
-            z[1] = convert::<SigmoidBeta, f64>(z[1]);
             let g = Gauge {
                 a: [uniform(&mut rng, -4.0, 4.0), uniform(&mut rng, -4.0, 4.0)],
                 u: [uniform(&mut rng, -2.0, 2.0), uniform(&mut rng, -2.0, 2.0)],
@@ -1729,139 +1720,139 @@ negative_control!(
     check_moves(-1.0)
 );
 
-/// The rounding bounds of the first 16 [`clamped_entries`] (of 18 drawn; `z_β`'s two dropped, R-898), each control
+/// The rounding bounds of the first 16 [`clamped_entries`] (of 18 drawn; `z_β`'s two dropped), each control
 /// but `z_β` clamped at either end and the masses together: `ΔL_z`'s, `ΔE`'s, `L_z`'s after and `E`'s after ([`Moves`]), and `L_z`'s and `E`'s on the canonical state
 /// ([`Classes::within`]), the contract's first-order bounds (§ "The zero class in floating point", § "The class a
 /// clamp moves") as computed when TASK-M2-19 set `zero_class`, pinned so that a change to a bound is a change to the
 /// band's calibration (REQ-ENC-037).
 const BOUNDS: [[f64; 6]; 16] = [
     [
-        45133.859988981676,
-        22.14838392164068,
-        55233.93953832394,
-        2538859.8782234127,
-        13377.459799806566,
-        1080389.806280146,
+        68954.71662753588,
+        138.42745462300934,
+        79209.44499337254,
+        2538976.665350394,
+        13377.459803890088,
+        1080389.8066814484,
     ],
     [
-        91928.23277674144,
-        914353093860704.3,
-        1117483197420.071,
-        42907220080395.805,
-        6858.1797058026805,
-        1500023597524619.0,
-    ],
-    [
-        0.0,
-        9285.364131131922,
-        147.7074337012907,
-        8912.34571119876,
-        72.27221258352817,
-        3935.8338592048926,
+        93743.38424742519,
+        928227703723660.4,
+        887971086462.7773,
+        43637913820508.86,
+        6970.606932837676,
+        1525568683948211.0,
     ],
     [
         0.0,
-        4147.844290234301,
-        492.282155450898,
-        10986.951586815188,
-        334.5977375695253,
-        5244.089051112061,
+        7605.992475187082,
+        141.34491546781334,
+        8556.323709724413,
+        54.42680373302016,
+        3419.7516482756682,
     ],
     [
-        16.00366407805,
-        1222.5664404766721,
-        153.0979026980791,
-        3409.5600682002487,
-        102.21956067283885,
-        963.2561682337347,
+        0.0,
+        4108.717575771337,
+        500.8375769009778,
+        10926.281206578758,
+        331.253633555968,
+        5205.993002082288,
     ],
     [
-        82.6018909107174,
-        5138.1920408146025,
-        574.1302792714795,
-        8342.116675514775,
-        202.59135040041338,
-        3126.1110881949153,
+        16.031287886701538,
+        1224.6767041268438,
+        153.35546745106754,
+        3412.130672199508,
+        102.40024807712007,
+        964.3533823017466,
     ],
     [
-        3.925273546195286,
-        266.21972178080523,
-        229.42332672430692,
-        2697.956572841254,
-        155.69070848032393,
-        796.1093803747073,
+        104.383917991644,
+        6493.127510173619,
+        721.2982538600738,
+        9781.136760690262,
+        251.7951233385615,
+        3824.2603041906086,
     ],
     [
-        8.855433070375414,
-        271.4888307792701,
-        623.3275595310087,
-        16036.647917649665,
-        393.12172830801404,
-        4418.02012303223,
+        3.4954640918842848,
+        265.5668198624134,
+        230.18507077937167,
+        2693.2730536438967,
+        154.96785740945887,
+        794.3160974786484,
     ],
     [
-        40.002035223106155,
-        288.42304919343337,
-        652.6356139296912,
-        18949.70127593701,
-        453.5318867388006,
-        4908.053553972432,
+        14.057425701135834,
+        273.00254963631727,
+        655.5679643334066,
+        16109.83712236465,
+        396.19257106774535,
+        4439.437135793743,
     ],
     [
-        94.31972643107042,
-        7265.9837031422185,
-        694.9185934733408,
-        27754.978874718785,
-        546.5151310169628,
-        11513.665597794414,
+        42.793687557520904,
+        287.83649601702047,
+        680.3509411430879,
+        18916.51003289431,
+        452.9614001272578,
+        4900.222587453338,
     ],
     [
-        144.7135629655821,
-        17271.074859266668,
-        32214.824518577992,
-        4447498.643385858,
-        15114.444523359925,
-        814876.0951443075,
+        120.46261932384787,
+        7270.49638994063,
+        676.0253351880986,
+        27766.43723168968,
+        546.6808836143807,
+        11520.036984949185,
     ],
     [
-        205.50249766669484,
-        66504.32502689802,
-        30006.367323391576,
-        7783898.130750687,
-        21578.52762671724,
-        3103629.6402398665,
+        144.43574574143292,
+        17271.168769238484,
+        32062.621301839466,
+        4455906.447998778,
+        15111.577135124448,
+        816358.0306864738,
     ],
     [
-        124.52377545417485,
-        69331.52062929337,
-        47437.325653591346,
-        11534869.384504447,
-        27755.190508705113,
-        4031929.0416882425,
+        55.125920617232204,
+        66505.26726462944,
+        31567.840938477035,
+        7973656.986423866,
+        22125.820446403835,
+        3181486.7665607682,
     ],
     [
-        189.98123345968702,
-        52899.28597191468,
-        12362.223666466542,
-        3131323.9751618346,
-        15200.416091579671,
-        1401659.7878806363,
+        73.10099281561939,
+        69331.38560331186,
+        46718.90345137634,
+        11507630.419371065,
+        27687.784102495854,
+        4022261.753789411,
     ],
     [
-        110.09476867839335,
-        149802.03305292362,
-        7284.274075413174,
-        6493589.5466938615,
-        7324.809396533455,
-        2560067.204025321,
+        190.66769705236908,
+        52899.29909821964,
+        12471.794305334135,
+        3133925.008256568,
+        15215.394464178256,
+        1402887.5279827835,
     ],
     [
-        122.56592254175374,
-        123583.20802163698,
-        27551.249602257987,
-        14334221.040206969,
-        23897.343663465475,
-        6024854.151180288,
+        107.35926106526784,
+        149803.62237851668,
+        7459.757468887375,
+        6653999.832111847,
+        7679.151212201634,
+        2627180.000864445,
+    ],
+    [
+        241.20370509273727,
+        123584.92724665235,
+        34966.144987056614,
+        14507293.325342895,
+        24199.228861969117,
+        6099199.373109069,
     ],
 ];
 
@@ -2006,8 +1997,8 @@ fn check_poles(read: impl Fn(&Ic<f64>) -> Option<Class>) {
             .act(&x);
             let en = e(&g);
             assert_eq!(en.blocks.clamped & 1, 1, "{what}, image {k}: α clamps");
-            // On `λ̃_y = 0`, `β` exactly 0 or `π̂` by its selects, R-437's defined 0 at `λ̃ = 0` among them. Was: `β`'s
-            // clamp bit, set there under `sigmoid_beta`; `periodic_beta` has no clamp (R-898).
+            // On `λ̃_y = 0`, `β` exactly 0 or `π̂` by its selects, the defined 0 at `λ̃ = 0` among them;
+            // `periodic_beta` has no clamp.
             // `β` itself, not `z_β`, which is `β − π/2` under the offset link.
             let beta = en.blocks.beta;
             if beta == 0.0 || beta == std::f64::consts::PI {
