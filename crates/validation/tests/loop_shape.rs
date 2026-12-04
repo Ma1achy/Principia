@@ -91,7 +91,7 @@ fn check(cpu_stop: u32) {
         .words(h.device(), h.queue())
         .unwrap_or_else(|e| panic!("{e}"))
         .expect("the word buffer");
-    let u = survey_uniforms(&k, g.samples() as u32, 0);
+    let u = survey_uniforms(&k, g.samples() as u32, 0).expect("the survey uniform");
     for (f, (name, ic)) in fixtures().iter().enumerate() {
         let gpu = load_state(&states, f * state_words());
         let mut word = OneWord {

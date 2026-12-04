@@ -38,9 +38,11 @@ impl Start {
     /// [`Start::new`] at `size` samples.
     pub fn at(size: [usize; 2]) -> Result<Self, String> {
         let (sim, render) = capture_view();
-        let mut progress = Progress::new(&sim, size)?;
+        let mut progress = Progress::new(&sim, size).map_err(|e| e.to_string())?;
         let first = loop {
-            let step = progress.step(std::time::Duration::MAX)?;
+            let step = progress
+                .step(std::time::Duration::MAX)
+                .map_err(|e| e.to_string())?;
             if let Some(picture) = step {
                 break Payload::stored(picture.stored);
             }

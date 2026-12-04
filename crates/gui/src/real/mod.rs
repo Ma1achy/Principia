@@ -74,7 +74,7 @@ pub fn compute(
 ) -> Result<Field, String> {
     backend
         .field(sim, sim.chart.window, size)
-        .map_err(|e| format!("gui: the field: {e}"))
+        .map_err(|e| e.to_string())
 }
 
 /// A field as it is drawn: its samples' records, as the GPU reads them, and the read side's values to read them at.

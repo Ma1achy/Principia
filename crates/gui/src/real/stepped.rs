@@ -148,7 +148,7 @@ impl Stepped {
         }
     }
 
-    fn fail(&mut self, key: &FieldKey, epoch: u64, why: String) {
+    fn fail(&mut self, key: &FieldKey, epoch: u64, why: engine::field::FieldError) {
         self.failure = Some(Failure {
             key: key.clone(),
             epoch,

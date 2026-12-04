@@ -31,7 +31,7 @@ use kernel::regularisation::pairs::{LogHMode, PairTable};
 use kernel::regularisation::{Composed, NoRegularisation};
 
 use super::record::{Grid, Sampled};
-use crate::compute::ComputeError;
+use super::FieldError;
 use crate::contract::sim_config::{EscapeRule, Integrator, Regularisation, Stepper};
 use crate::first_slice::HeggieRk4;
 pub use kernel::stage::survey::FieldValues;
@@ -72,9 +72,9 @@ impl fmt::Display for OccupantRefused {
 
 impl std::error::Error for OccupantRefused {}
 
-impl From<OccupantRefused> for ComputeError {
+impl From<OccupantRefused> for FieldError {
     fn from(e: OccupantRefused) -> Self {
-        ComputeError(e.to_string())
+        Self::Occupant(e)
     }
 }
 

@@ -1,8 +1,11 @@
 //! `engine::field`'s CPU backend: the march's labels on ICs whose ends are known (a head-on collision, the
 //! figure-eight bounded) and the image's row order. A frame's histogram is gui's test (`real_field`).
 
-use engine::field::{heggie_params, outcome, Field, Outcome};
-use engine::first_slice::uniforms;
+use engine::contract::sim_config::Window;
+use engine::dispatch::validate::DispatchError;
+use engine::field::{heggie_params, outcome, Cpu, Field, FieldBackend, FieldError, Outcome};
+use engine::first_slice::{uniforms, Quad};
+use kernel::chart::Latent;
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::payload::{STATE_BOUNDED, STATE_COLLISION};
@@ -159,4 +162,256 @@ negative_control!(
     "a bounded sample, which the palette draws in its black class",
     expected = "the sample has a colour",
     check_no_colour(BOUNDED)
+);
+
+/// The app's start view, "z_α × z_β" at the default base point, `q₁ = e_α`, `q₂ = e_β`, narrowed to f32.
+fn start_view() -> Latent<f32> {
+    let e = |k: usize| {
+        let mut q = [0.0f32; 8];
+        q[k] = 1.0;
+        q
+    };
+    Latent {
+        z0: [
+            0.180,
+            0.31757693755701344,
+            0.0,
+            -0.227,
+            0.0,
+            0.312,
+            0.333,
+            0.333,
+        ]
+        .map(|x: f64| x as f32),
+        q1: e(0),
+        q2: e(1),
+    }
+}
+
+/// The start chart's sim key at horizon `t`, one sample across and up.
+fn sim_at(t: f64) -> engine::contract::sim_config::SimConfig {
+    let quad = Quad {
+        chart: start_view(),
+        window: Window::SQUARE,
+        size: [1, 1],
+    };
+    let mut sim = quad.sim_key();
+    sim.horizon.t = t;
+    sim
+}
+
+/// Panics unless `run` returns, for each horizon, what the criterion says and never panics: 200 (the cap) gives a field
+/// of its one sample; 200.5, 300 and 1e9 give `HorizonAboveCap`, shown as "horizon T · cap 200"; infinity gives
+/// `HorizonNotFinite`; 0.1, below the escape window, gives `HorizonBelowWindow`.
+fn check_refused_horizons(
+    run: fn(&engine::contract::sim_config::SimConfig) -> Result<usize, FieldError>,
+) {
+    let ran = |t: f64| {
+        std::panic::catch_unwind(|| run(&sim_at(t)))
+            .unwrap_or_else(|_| panic!("the horizon {t} panicked instead of returning an error"))
+    };
+    assert_eq!(
+        ran(200.0),
+        Ok(1),
+        "the cap itself is a horizon the engine runs"
+    );
+    for t in [200.5, 300.0, 1e9] {
+        let err = ran(t).expect_err(&format!("the horizon {t} was not refused"));
+        assert_eq!(
+            err,
+            FieldError::Dispatch(DispatchError::HorizonAboveCap { t_horizon: t }),
+            "the horizon {t} was refused as something else"
+        );
+        assert_eq!(err.to_string(), format!("horizon {t} · cap 200"));
+    }
+    assert!(matches!(
+        ran(f64::INFINITY),
+        Err(FieldError::Dispatch(DispatchError::HorizonNotFinite { .. }))
+    ));
+    assert!(matches!(
+        ran(0.1),
+        Err(FieldError::Dispatch(
+            DispatchError::HorizonBelowWindow { .. }
+        ))
+    ));
+}
+
+#[test]
+fn a_horizon_over_the_cap_is_an_error_not_a_panic() {
+    check_refused_horizons(|sim| {
+        Cpu.field(sim, sim.chart.window, [1, 1])
+            .map(|f| f.outcomes.len())
+    });
+    check_refused_horizons(|sim| {
+        Cpu.stored(sim, sim.chart.window, [1, 1])
+            .map(|s| s.records.len())
+    });
+}
+
+negative_control!(
+    a_horizon_over_the_cap_is_an_error_not_a_panic,
+    "a backend that runs whatever horizon it is given refuses nothing",
+    expected = "was not refused",
+    check_refused_horizons(|sim| {
+        let mut sim = sim.clone();
+        sim.horizon.t = sim.horizon.t.min(200.0);
+        Cpu.field(&sim, sim.chart.window, [1, 1])
+            .map(|f| f.outcomes.len())
+    })
+);
+
+/// Panics unless the stored step count's limit, 65535 sync boundaries, holds exactly: 65535 is held; 65536 is
+/// `HorizonTooLong` with the horizon, the count and the limit it was asked at, shown as labels and values.
+fn check_step_limit(check: fn(f64, u32) -> Result<(), FieldError>) {
+    assert_eq!(check(8000.0, 65_535), Ok(()), "65535 steps is on the limit");
+    let err = check(8000.1, 65_536).expect_err("65536 steps was not refused");
+    assert_eq!(
+        err,
+        FieldError::HorizonTooLong {
+            t_horizon: 8000.1,
+            steps: 65_536,
+            limit: 65_535
+        }
+    );
+    assert_eq!(
+        err.to_string(),
+        "horizon 8000.1 · 65536 steps · limit 65535"
+    );
+}
+
+#[test]
+fn the_stored_step_count_limit_is_one_check() {
+    check_step_limit(engine::field::error::check_horizon_steps);
+}
+
+negative_control!(
+    the_stored_step_count_limit_is_one_check,
+    "a check with the limit one too high refuses nothing at 65536",
+    expected = "65536 steps was not refused",
+    check_step_limit(|t, steps| engine::field::error::check_horizon_steps(
+        t,
+        steps.saturating_sub(1)
+    ))
+);
+
+/// Panics unless `is_no_records` is true of a backend that keeps no records and false of a refused horizon and a
+/// failed pool: no run's failure is read as the backend keeping no records.
+fn check_no_records(is_no_records: fn(&FieldError) -> bool) {
+    struct Bare;
+    impl FieldBackend for Bare {
+        fn field(
+            &self,
+            _: &engine::contract::sim_config::SimConfig,
+            _: Window,
+            _: [usize; 2],
+        ) -> Result<Field, FieldError> {
+            Err(FieldError::Pool("x".into()))
+        }
+    }
+    let sim = sim_at(50.0);
+    let bare = Bare
+        .stored(&sim, sim.chart.window, [1, 1])
+        .expect_err("a bare backend kept records");
+    assert!(
+        is_no_records(&bare),
+        "a backend with no records reads as {bare}"
+    );
+    let refused = Cpu
+        .stored(&sim_at(300.0), Window::SQUARE, [1, 1])
+        .expect_err("300 was not refused");
+    for failure in [refused, FieldError::Pool("x".into())] {
+        assert!(
+            !is_no_records(&failure),
+            "{failure} looks like a backend with no records"
+        );
+    }
+}
+
+#[test]
+fn a_backend_with_no_records_says_so() {
+    check_no_records(FieldError::is_no_records);
+}
+
+negative_control!(
+    a_backend_with_no_records_says_so,
+    "a classifier that reads every error as no records answers a refused horizon by drawing the outcomes alone",
+    expected = "looks like a backend with no records",
+    check_no_records(|_| true)
+);
+
+// ── a refused occupant is an error too ────────────────────────────────────────────────────────────────────────
+
+/// Four pairs, one of each regularisation, under RK4: the default among them.
+fn pairs() -> [engine::contract::sim_config::Integrator; 4] {
+    use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
+    [
+        Regularisation::None,
+        Regularisation::LogH,
+        Regularisation::Heggie,
+        Regularisation::AarsethZare,
+    ]
+    .map(|regularisation| Integrator {
+        regularisation,
+        stepper: Stepper::Rk4,
+    })
+}
+
+/// Panics unless every pair, on the CPU field and its stored records, is refused at horizon `t` as the horizon
+/// criterion says: `HorizonAboveCap`, whatever the pair, never a panic and never a march. `t = 300` is over the cap.
+fn check_horizon_refused_under_every_pair(t: f64) {
+    for integrator in pairs() {
+        let mut sim = sim_at(t);
+        sim.integrator = integrator;
+        let ran = std::panic::catch_unwind(|| {
+            (
+                Cpu.field(&sim, sim.chart.window, [1, 1]).map(|f| f.size),
+                Cpu.stored(&sim, sim.chart.window, [1, 1]).map(|s| s.read),
+            )
+        })
+        .unwrap_or_else(|_| panic!("{integrator:?} at horizon {t} panicked"));
+        for failure in [ran.0.err(), ran.1.err()] {
+            assert_eq!(
+                failure,
+                Some(FieldError::Dispatch(DispatchError::HorizonAboveCap {
+                    t_horizon: t
+                })),
+                "{integrator:?} at horizon {t} was not refused"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_long_horizon_is_refused_under_every_occupant() {
+    check_horizon_refused_under_every_pair(300.0);
+}
+
+negative_control!(
+    a_long_horizon_is_refused_under_every_occupant,
+    "a horizon inside the cap is not refused under any pair",
+    expected = "was not refused",
+    check_horizon_refused_under_every_pair(100.0)
+);
+
+/// Panics unless the GPU's refusal of the pair `integrator` is a `FieldError::Occupant` that shows as its pair and why,
+/// "Aarseth–Zare × RK4 · no GPU variant", and is not read as a backend with no records.
+fn check_occupant_refusal(integrator: engine::contract::sim_config::Integrator) {
+    let refused =
+        engine::field::occupant::check_gpu(integrator).expect_err("the GPU refused no pair");
+    let err = FieldError::from(refused);
+    assert_eq!(err, FieldError::Occupant(refused));
+    assert_eq!(err.to_string(), "Aarseth–Zare × RK4 · no GPU variant");
+    assert!(!err.is_no_records());
+}
+
+#[test]
+fn a_refused_occupant_is_a_field_error_shown_by_its_pair() {
+    check_occupant_refusal(pairs()[3]);
+}
+
+negative_control!(
+    a_refused_occupant_is_a_field_error_shown_by_its_pair,
+    "the default pair, which the GPU bakes, is not refused",
+    expected = "the GPU refused no pair",
+    check_occupant_refusal(pairs()[2])
 );

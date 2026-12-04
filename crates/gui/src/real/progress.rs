@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use engine::contract::sim_config::SimConfig;
-use engine::field::{Marcher, Outcome, Record, Stored};
+use engine::field::{FieldError, Marcher, Outcome, Record, Stored};
 
 use crate::clock::time::Instant;
 
@@ -42,9 +42,8 @@ pub struct Picture {
 
 impl Progress {
     /// The march of `sim`'s chart over its window at `size` samples.
-    pub fn new(sim: &SimConfig, size: [usize; 2]) -> Result<Self, String> {
-        let marcher = Marcher::new(sim, sim.chart.window, size, true)
-            .map_err(|e| format!("gui: the field: {e}"))?;
+    pub fn new(sim: &SimConfig, size: [usize; 2]) -> Result<Self, FieldError> {
+        let marcher = Marcher::new(sim, sim.chart.window, size, true)?;
         let [w, h] = size;
         let mut seen = vec![false; w * h];
         let (mut schedule, mut ends) = (Vec::with_capacity(w * h), Vec::new());
@@ -81,14 +80,11 @@ impl Progress {
 
     /// Computes samples until `budget` is spent, at least one, stopping early at the end of a pass: its picture, if
     /// this call finished one.
-    pub fn step(&mut self, budget: Duration) -> Result<Option<Picture>, String> {
+    pub fn step(&mut self, budget: Duration) -> Result<Option<Picture>, FieldError> {
         let begun = Instant::now();
         while !self.finished() {
             let i = self.schedule[self.next];
-            let sample = self
-                .marcher
-                .sample(i)
-                .map_err(|e| format!("gui: the field: {e}"))?;
+            let sample = self.marcher.sample(i)?;
             self.done[i] = Some(sample);
             self.next += 1;
             if let Some(pass) = self.ends.iter().position(|&e| e == self.next) {
@@ -102,7 +98,7 @@ impl Progress {
     }
 
     /// The picture after pass `pass`, all of whose samples are computed.
-    fn picture(&self, pass: usize) -> Result<Picture, String> {
+    fn picture(&self, pass: usize) -> Result<Picture, FieldError> {
         let stride = STRIDES[pass];
         let [w, h] = self.size;
         let (mut outcomes, mut records) = (Vec::with_capacity(w * h), Vec::with_capacity(w * h));
@@ -114,10 +110,7 @@ impl Progress {
                 records.push(r);
             }
         }
-        let stored = self
-            .marcher
-            .stored(outcomes, records)
-            .map_err(|e| format!("gui: the field: {e}"))?;
+        let stored = self.marcher.stored(outcomes, records)?;
         Ok(Picture {
             stored,
             finished: pass + 1 == STRIDES.len(),
