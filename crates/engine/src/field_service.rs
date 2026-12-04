@@ -32,9 +32,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crate::compute::ComputeError;
 use crate::contract::sim_config::SimConfig;
-use crate::field::{Cancel, Field, FieldBackend, Stored};
+use crate::field::{Cancel, Field, FieldBackend, FieldError, Stored};
 
 /// What the service computes in the first pass, given by the front end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,7 +61,7 @@ pub enum Body {
         /// The field.
         field: Field,
         /// Why the backend gave no records.
-        why: String,
+        why: FieldError,
     },
 }
 
@@ -92,10 +91,11 @@ impl Frame {
 }
 
 /// Why a job produced no field.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum JobError {
-    /// The backend refused the key: a horizon dispatch rejects, a field it cannot hold.
-    Refused(String),
+    /// The backend refused the key: a horizon dispatch rejects, a field it cannot hold. The typed error, which shows as
+    /// its own labels and values.
+    Refused(FieldError),
     /// The backend panicked, as a lost device does; the message it gave.
     Lost(String),
 }
@@ -103,7 +103,7 @@ pub enum JobError {
 impl fmt::Display for JobError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Refused(why) => write!(f, "refused · {why}"),
+            Self::Refused(why) => why.fmt(f),
             Self::Lost(why) => write!(f, "backend lost · {why}"),
         }
     }
@@ -513,9 +513,9 @@ fn pass_body(
     match guarded(|| backend.stored_until(&key.sim, window, size, cancel))? {
         Ok(Some(stored)) => Ok(Some(Body::Stored(stored))),
         Ok(None) => Ok(None),
-        Err(ComputeError(why)) => match guarded(|| backend.field(&key.sim, window, size))? {
+        Err(why) => match guarded(|| backend.field(&key.sim, window, size))? {
             Ok(field) => Ok(Some(Body::Outcomes { field, why })),
-            Err(e) => Err(JobError::Refused(e.0)),
+            Err(e) => Err(JobError::Refused(e)),
         },
     }
 }

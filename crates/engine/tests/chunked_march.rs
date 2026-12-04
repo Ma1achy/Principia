@@ -85,7 +85,7 @@ fn fixtures() -> Vec<(&'static str, Ic<f32>)> {
 /// The fixtures' marching set under `k_stop`.
 fn marching(k: &MarchKey, k_stop: u32) -> (Marching, SurveyUniforms, Vec<Ic<f32>>) {
     let fx = fixtures();
-    let u = survey_uniforms(k, fx.len() as u32, 0);
+    let u = survey_uniforms(k, fx.len() as u32, 0).expect("the survey uniform");
     let ics: Vec<_> = fx.iter().map(|(_, ic)| (*ic, k_stop)).collect();
     let m = Marching::from_ics(&ics, u, k.loop_values.thresholds);
     (m, u, fx.into_iter().map(|(_, ic)| ic).collect())

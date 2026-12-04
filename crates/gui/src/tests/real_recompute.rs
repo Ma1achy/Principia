@@ -270,7 +270,7 @@ impl FieldBackend for Probe {
         sim: &engine::contract::sim_config::SimConfig,
         window: engine::contract::sim_config::Window,
         _size: [usize; 2],
-    ) -> Result<Field, engine::compute::ComputeError> {
+    ) -> Result<Field, engine::field::FieldError> {
         Cpu.field(sim, window, [2, 2])
     }
 
@@ -279,7 +279,7 @@ impl FieldBackend for Probe {
         sim: &engine::contract::sim_config::SimConfig,
         window: engine::contract::sim_config::Window,
         _size: [usize; 2],
-    ) -> Result<Stored, engine::compute::ComputeError> {
+    ) -> Result<Stored, engine::field::FieldError> {
         Cpu.stored(sim, window, [2, 2])
     }
 
@@ -289,7 +289,7 @@ impl FieldBackend for Probe {
         window: engine::contract::sim_config::Window,
         size: [usize; 2],
         cancel: &Cancel,
-    ) -> Result<Option<Stored>, engine::compute::ComputeError> {
+    ) -> Result<Option<Stored>, engine::field::FieldError> {
         use std::sync::atomic::Ordering::SeqCst;
         self.entered.fetch_add(1, SeqCst);
         self.active.fetch_add(1, SeqCst);

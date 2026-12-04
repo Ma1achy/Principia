@@ -32,12 +32,12 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use super::{Body, FieldKey, FieldService, Frame, JobError, Pass, Passes};
-use crate::compute::ComputeError;
 use crate::contract::interface::EngineInterface;
 use crate::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState};
 use crate::contract::set_field::{Edit, RenderField, SetField};
 use crate::contract::sim_config::{Horizon, SimConfig, Window};
 use crate::contract::store::StateStore;
+use crate::field::FieldError;
 use crate::field::{Cancel, Cpu, Field, FieldBackend, Stored};
 use crate::first_slice::Quad;
 use crate::stain::StainGraph;
@@ -170,9 +170,9 @@ impl FieldBackend for Gated {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Field, ComputeError> {
+    ) -> Result<Field, FieldError> {
         if self.refuse && self.entered() == 1 {
-            return Err(ComputeError("the key is refused".into()));
+            return Err(FieldError::Shape("the key is refused".into()));
         }
         Cpu.field(sim, window, size)
     }
@@ -182,7 +182,7 @@ impl FieldBackend for Gated {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Stored, ComputeError> {
+    ) -> Result<Stored, FieldError> {
         Cpu.stored(sim, window, size)
     }
 
@@ -193,7 +193,7 @@ impl FieldBackend for Gated {
         window: Window,
         size: [usize; 2],
         cancel: &Cancel,
-    ) -> Result<Option<Stored>, ComputeError> {
+    ) -> Result<Option<Stored>, FieldError> {
         let nth = self.entered.fetch_add(1, Ordering::SeqCst);
         let mut open = self.gate.lock().unwrap();
         while !*open {
@@ -209,7 +209,7 @@ impl FieldBackend for Gated {
         }
         drop(open);
         if self.refuse && nth == 0 {
-            return Err(ComputeError("the key is refused".into()));
+            return Err(FieldError::Shape("the key is refused".into()));
         }
         if self.oblivious {
             return Cpu.stored(sim, window, size).map(Some);
@@ -619,7 +619,7 @@ impl FieldBackend for Perturbed {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Field, ComputeError> {
+    ) -> Result<Field, FieldError> {
         Cpu.field(sim, window, size)
     }
 
@@ -628,7 +628,7 @@ impl FieldBackend for Perturbed {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Stored, ComputeError> {
+    ) -> Result<Stored, FieldError> {
         let mut s = Cpu.stored(sim, window, size)?;
         if size == FULL {
             let o = &mut s.field.outcomes[0];
@@ -802,11 +802,11 @@ validation::negative_control!(
 struct Panics;
 
 impl FieldBackend for Panics {
-    fn field(&self, sim: &SimConfig, w: Window, size: [usize; 2]) -> Result<Field, ComputeError> {
+    fn field(&self, sim: &SimConfig, w: Window, size: [usize; 2]) -> Result<Field, FieldError> {
         Cpu.field(sim, w, size)
     }
 
-    fn stored(&self, sim: &SimConfig, w: Window, size: [usize; 2]) -> Result<Stored, ComputeError> {
+    fn stored(&self, sim: &SimConfig, w: Window, size: [usize; 2]) -> Result<Stored, FieldError> {
         Cpu.stored(sim, w, size)
     }
 
@@ -816,7 +816,7 @@ impl FieldBackend for Panics {
         w: Window,
         size: [usize; 2],
         cancel: &Cancel,
-    ) -> Result<Option<Stored>, ComputeError> {
+    ) -> Result<Option<Stored>, FieldError> {
         assert!(sim.horizon.t != 9.0, "the device was lost");
         Cpu.stored_until(sim, w, size, cancel)
     }

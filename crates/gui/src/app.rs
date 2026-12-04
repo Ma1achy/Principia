@@ -1801,6 +1801,19 @@ impl<S: EngineSide> App<S> {
         let view =
             crate::side::FigureView::of_drawn(layout, &drawn, ctx.pixels_per_point(), [r, g, b]);
         self.side.figure_view(view);
+        if let Some(why) = self.side.failure() {
+            // The message stands where the picture would, and the settings around it stay live: no canvas, and an area
+            // that takes no input.
+            egui::Area::new(Id::new("figure failure"))
+                .order(Order::Middle)
+                .interactable(false)
+                .pivot(egui::Align2::CENTER_CENTER)
+                .fixed_pos(drawn.clip.center())
+                .show(ctx, |ui| {
+                    ui.colored_label(ctx.global_style().visuals.error_fg_color, why);
+                });
+            return;
+        }
         let Some(canvas) = self.side.figure(drawn.placement) else {
             return;
         };

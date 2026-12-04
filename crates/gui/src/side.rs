@@ -79,6 +79,12 @@ pub trait EngineSide {
         false
     }
 
+    /// Why the field is not drawn, as a short message of labels and values: the app shows it where the figure would
+    /// be. None by default: the mock integrates nothing, so nothing is refused.
+    fn failure(&self) -> Option<String> {
+        None
+    }
+
     /// The Run window's Recompute: the field again for the sim key as it stands, though it is the one drawn. Nothing
     /// by default: the mock integrates nothing.
     fn recompute(&mut self) {}
@@ -170,6 +176,9 @@ pub struct RealSide {
     target: Option<[usize; 2]>,
     /// Recompute was pressed: the next request restarts the job for a key the same as the last's.
     restart: bool,
+    /// Why the field of the current key was not computed: the message the app shows where the figure would be. Gone
+    /// where a new job starts or a frame of the key is drawn: a failure of an older key is never shown.
+    failure: Option<String>,
 }
 
 impl RealSide {
@@ -183,6 +192,7 @@ impl RealSide {
             stepped: None,
             target: None,
             restart: false,
+            failure: None,
         }
     }
 
@@ -200,6 +210,7 @@ impl RealSide {
             stepped: None,
             target: None,
             restart: false,
+            failure: None,
         }
     }
 
@@ -230,19 +241,24 @@ impl RealSide {
         };
         let restart = std::mem::take(&mut self.restart);
         let sim = self.store.sim().clone();
+        let mut started = restart;
         if let Some(service) = &self.service {
             if restart {
                 service.restart(&sim, target);
             } else {
-                service.request(&sim, target);
+                started |= service.request(&sim, target);
             }
         }
         if let Some(stepped) = &mut self.stepped {
             if restart {
                 stepped.restart(&sim, target);
             } else {
-                stepped.request(&sim, target);
+                started |= stepped.request(&sim, target);
             }
+        }
+        // A new job answers a new key: the last key's failure is not this one's.
+        if started {
+            self.failure = None;
         }
         self.deliver();
     }
@@ -256,6 +272,7 @@ impl RealSide {
             (None, None) => return,
         };
         if let Some(failure) = failure {
+            self.failure = Some(failure.to_string());
             self.note(
                 Severity::Error,
                 Source::Integrator,
@@ -405,6 +422,10 @@ impl EngineSide for RealSide {
         if let Some(stepped) = &mut self.stepped {
             stepped.cancel();
         }
+    }
+
+    fn failure(&self) -> Option<String> {
+        self.failure.clone()
     }
 
     /// Whether the service has frames still to come, so the app draws on until they are in.
