@@ -80,10 +80,37 @@ const MALFORMED: [(&str, Option<usize>, &str); 8] = [
     ("unknown_name.wgsl", Some(3), "not_a_function"),
 ];
 
-fn malformed_are_refused_at_their_line() {
+/// [`node::report`]'s signature.
+type Report = fn(&str, &str, Option<Kind>) -> (Vec<String>, bool);
+
+/// [`node::report`] as a checker that put a compiler problem at the assembled module's line, not the author's, would
+/// write it.
+#[cfg(feature = "controls")]
+fn report_at_assembled_line(name: &str, text: &str, kind: Option<Kind>) -> (Vec<String>, bool) {
+    let (mut lines, ok) = node::report(name, text, kind);
+    if let Err(p) = engine::render::custom::check_source(text, kind) {
+        let assembled = p
+            .message
+            .find("wgsl:")
+            .map(|at| &p.message[at + 5..])
+            .and_then(|rest| {
+                rest.chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>()
+                    .parse::<usize>()
+                    .ok()
+            });
+        if let (Some(line), Some(assembled)) = (p.line, assembled) {
+            lines[0] = lines[0].replacen(&format!(":{line}: "), &format!(":{assembled}: "), 1);
+        }
+    }
+    (lines, ok)
+}
+
+fn malformed_are_refused_at_their_line(report: Report, read: fn(&str, String) -> String) {
     for (file, line, word) in MALFORMED {
         let name = fixture(file).display().to_string();
-        let (lines, ok) = node::report(&name, &text_of(&fixture(file)), None);
+        let (lines, ok) = report(&name, &read(file, text_of(&fixture(file))), None);
         assert!(!ok, "{file} was accepted");
         let want = match line {
             Some(l) => format!("{name}:{l}: "),
@@ -99,27 +126,27 @@ fn malformed_are_refused_at_their_line() {
 
 #[test]
 fn node_check_refuses_each_malformed_fixture_at_its_line() {
-    malformed_are_refused_at_their_line();
+    malformed_are_refused_at_their_line(node::report, |_, text| text);
 }
 
 negative_control!(
     node_check_refuses_each_malformed_fixture_at_its_line,
-    "a word the parser does not refuse",
+    "an unknown word the parser would not refuse: the fixture's word is one it knows",
     expected = "unknown_word.wgsl was accepted",
-    engine::render::assemble::declare::probe::without(
-        engine::render::assemble::declare::Check::Word,
-        malformed_are_refused_at_their_line
-    ),
+    malformed_are_refused_at_their_line(node::report, |file, text| {
+        if file == "unknown_word.wgsl" {
+            text.replace("// @colour red", "// @about red")
+        } else {
+            text
+        }
+    }),
 );
 
 negative_control!(
     node_check_refuses_each_malformed_fixture_at_its_line_not_the_assembled_one,
     "a compiler problem reported at the assembled module's line",
     expected = "wgsl_error.wgsl: wanted",
-    engine::render::custom::probe::with(
-        engine::render::custom::Fault::AssembledLine,
-        malformed_are_refused_at_their_line
-    ),
+    malformed_are_refused_at_their_line(report_at_assembled_line, |_, text| text),
 );
 
 // ── The command ───────────────────────────────────────────────────────────────────────────────────────────────────

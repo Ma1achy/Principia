@@ -211,9 +211,7 @@ R-865, R-898, R-919). The definitions the full-circle `β` rests on:
   0, it has no clamp, and its sampling note is "uniform on the circle: no edge to crowd". Its codomain is the circle
   `S¹`, one period `[0, 2π)`, with no bounds (dd_generation_root § 3.9), so the latent space is `ℝ × S¹ × ℝ⁶`, not
   `ℝ⁸` (R-898). `z_β` and `z_β + 2πk` decode to the same system to the rounding of `cos` and `sin` at the larger
-  argument, and bit for bit only where the arguments are the same value. `sigmoid_beta`, `tanh_beta` and
-  `softsign_beta`, the bounded links onto `β ∈ [0, π]` before it, are no block's link: their forward maps stay as
-  conversion sources only, on a codomain no slot takes (R-919; dd_generation_root § 3.9). *17 Nov 2026 (R-1020, RQ-824 (b)):* the offset keeps
+  argument, and bit for bit only where the arguments are the same value. *17 Nov 2026 (R-1020, RQ-824 (b)):* the offset keeps
   `z = 0` the golden IC. The exact floating-point form of `π/2` in the link and its inverse, at f32 and f64, and the
   values it gives on the seam, on the `−x` half-axis and at the pole, are TASK-M2-57's definition under physics review
   (R-72); until it is written, each worked value in this section and in dd_encode § 3.2 and § 3.3 written under the
@@ -276,27 +274,6 @@ R-865, R-898, R-919). The definitions the full-circle `β` rests on:
   definition under R-72, the target TASK-M2-57 builds, in force when it merges:* *Was:* "A wrap enters at one place
   only: where an encoded `z_β ∈ [0, 2π̂]` is placed on a latent chart or trace, the lookup's chart point and the trace
   each take the lift nearest their reference (the chart's centre `z₀[1]`, or the previous sample), as above."
-- **How a stored value converts (R-898, R-919 Q3 (a); R-921).** A `z_β` stored under a retired link `L` converts
-  once to `z_β′ = L(z_β) − π/2` (R-1020), the `β` it decoded to, `L(z_β)` in `[0, π]`, less the offset: one period,
-  so stored reduced and unreduced alike. The old golden, `z = 0` under `sigmoid_beta` (`L(0) = π/2`), converts to
-  `z_β′ = 0`. *17 Nov 2026 (R-1020, RQ-824 (b)):* *Was:* "converts once to `z_β′ = L(z_β)`, the `β` it decoded to, in `[0, π]`: one period, so
-  stored reduced and unreduced alike." An
-  old saved chart converts from the `β` link it pins (R-516), else from `sigmoid_beta`, the default it was made under,
-  with a notice on load naming the assumption. With the offset, `z_β′ = L(z_β) − π/2` rounds once and the decode adds
-  `π/2` back, so a converted value need not decode bit for bit to the old state: at f64 a start with `L(z_β)` in
-  `[π/4, π]` still does (the subtraction and the add back are both exact there, by Sterbenz's lemma), and below `π/4`
-  the round trip can move `β` by up to about one ulp of `π/2`; at f32 the converted value is the f64 `β` less the
-  offset, rounded once, where the old f32 decode evaluated `L` at f32, so its last bits can differ. Each is within
-  REQ-ENC-024's `ε_phys`, and R-898's conversion test is what binds. *17 Nov 2026 (R-1020, RQ-824 (b); physics review
-  5944675263 of PR #560, F1):* *Was:* "Since `z_β′` is that `β`, a `β ∈ [0, π]` start converted at f64 decodes to the
-  old f64 state bit for bit (the same `cos β` and `sin β` operands); at f32 the converted value is the f64 `β` rounded
-  once, where the old f32 decode evaluated `L` at f32, so its last bits can differ, within REQ-ENC-024's `ε_phys`
-  (R-898's conversion test)." A record made under a retired link recreates through that link itself (R-921):
-  `L`'s forward of `z_β` at the decode's precision, then the one decode, bitwise the old decode; nothing is converted
-  on recreation. The conversion applies to a point's `z_β` only: `z₀[1]`, a stored latent view's centre, an IC's
-  `z_β`. A plane's basis components along `z_β`, `q₁[1]` and `q₂[1]`, are directions, and `L` of a direction means
-  nothing (under `sigmoid_beta`, `L(0) = π/2`): they are not converted, and a plane with either nonzero is redefined
-  in the new coordinates (R-919 Q2 (b); physics review 5903954379 of PR #533, P5).
 - **The pole at `λ̃ = 0`.** At `α = 0`, `λ̃ = 0` and `β` is undefined at the point: every `z_β` decodes to the same
   state there. The encode's value is 0, chosen by R-437's select on `λ̃_x = 0` and `λ̃_y = 0`, not `atan2(0, 0)`
   (`principia_dd_encode.md` § 3.2), so `β = 0` and `z_β = −π/2` (R-1020) at the pole on every backend. *17 Nov 2026 (R-1020, RQ-824 (b)):*

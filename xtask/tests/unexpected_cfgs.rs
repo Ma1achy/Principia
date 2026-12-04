@@ -1,10 +1,7 @@
-//! QA tests for R-314 in TASK-M0-14: "accept rustc-check-cfg for spirv in crates/kernel/build.rs (no blanket allow)";
-//! applied: `crates/kernel/build.rs` declares `cargo::rustc-check-cfg=cfg(target_arch, values("spirv"))`, "naming one
-//! expected value and leaving `unexpected_cfgs` on for every other cfg. No `#[allow(unexpected_cfgs)]` or
-//! `#![allow(unexpected_cfgs)]` is used for it, at any scope." A change to lint configuration otherwise needs a ruling
-//! (R-197), so no `[lints]` table relaxes `unexpected_cfgs` either.
+//! `unexpected_cfgs` stays on for every cfg but one: the kernel's manifest declares `target_arch = "spirv"` as an expected
+//! value in its `[lints.rust]` table, and no source or other manifest relaxes the lint.
 //!
-//! They read the workspace's Rust sources and manifests. Each test registers a negative control (R-176).
+//! They read the workspace's Rust sources and manifests. Each test registers a negative control.
 
 use std::path::{Path, PathBuf};
 
@@ -18,6 +15,10 @@ fn root() -> PathBuf {
 fn lint() -> String {
     ["unexpected", "cfgs"].join("_")
 }
+
+/// The kernel manifest's one line for the lint, without whitespace.
+const KERNEL_DECLARATION: &str =
+    r#"unexpected_cfgs={level="warn",check-cfg=['cfg(target_arch,values("spirv"))']}"#;
 
 /// Every `.rs` file and `Cargo.toml` under the workspace's `crates/` and `xtask/` and the root manifest, as
 /// (path relative to the root, text); build output and this file excluded.
@@ -35,7 +36,7 @@ fn sources() -> Vec<(String, String)> {
                 }
             } else if name.ends_with(".rs") || name == "Cargo.toml" {
                 let rel = xtask::repo_path(p.strip_prefix(root).unwrap());
-                if rel != "xtask/tests/qa_TASK-M0-14_check_cfg.rs" {
+                if rel != "xtask/tests/unexpected_cfgs.rs" {
                     if let Ok(t) = std::fs::read_to_string(&p) {
                         out.push((rel, t));
                     }
@@ -52,14 +53,14 @@ fn sources() -> Vec<(String, String)> {
         std::fs::read_to_string(root.join("Cargo.toml")).unwrap(),
     ));
     assert!(
-        out.iter().any(|(p, _)| p == "crates/kernel/build.rs"),
-        "the walk did not reach crates/kernel/build.rs"
+        out.iter().any(|(p, _)| p == "crates/kernel/Cargo.toml"),
+        "the walk did not reach crates/kernel/Cargo.toml"
     );
     out
 }
 
-/// No source silences the lint: no `allow(…)`, `expect(…)` or `warn`-less level for it in an attribute, and no
-/// manifest `[lints]` entry for it (R-314; R-197).
+/// No source silences the lint: no `allow(…)` or `expect(…)` for it in an attribute, and no manifest entry for it but the
+/// kernel's one declaration.
 fn check_no_blanket_allow(files: &[(String, String)]) {
     let lint = lint();
     for (path, text) in files {
@@ -74,7 +75,7 @@ fn check_no_blanket_allow(files: &[(String, String)]) {
                         let args = squeezed[start..].split(')').next().unwrap_or("");
                         assert!(
                             !args.split(',').any(|a| a == lint || a == "warnings"),
-                            "{path}:{}: `{attr}{args})` silences {lint} (R-314: no blanket allow)",
+                            "{path}:{}: `{attr}{args})` silences {lint}",
                             n + 1
                         );
                         at = start;
@@ -83,9 +84,11 @@ fn check_no_blanket_allow(files: &[(String, String)]) {
             } else if code.trim_start().starts_with('#') {
                 continue;
             } else {
+                let squeezed: String = line.chars().filter(|c| !c.is_whitespace()).collect();
                 assert!(
-                    !line.contains(&lint),
-                    "{path}:{}: a manifest configures {lint} ({}), a lint change no ruling allows (R-197, R-314)",
+                    !line.contains(&lint)
+                        || (path == "crates/kernel/Cargo.toml" && squeezed == KERNEL_DECLARATION),
+                    "{path}:{}: a manifest configures {lint} ({})",
                     n + 1,
                     line.trim()
                 );
@@ -95,12 +98,12 @@ fn check_no_blanket_allow(files: &[(String, String)]) {
 }
 
 #[test]
-fn qa_m014_no_source_allows_unexpected_cfgs() {
+fn unexpected_cfgs_no_source_allows_unexpected_cfgs() {
     check_no_blanket_allow(&sources());
 }
 
 negative_control!(
-    qa_m014_no_source_allows_unexpected_cfgs,
+    unexpected_cfgs_no_source_allows_unexpected_cfgs,
     "the kernel's lib.rs with a crate-level allow of the lint",
     expected = "silences unexpected_cfgs",
     {
@@ -115,13 +118,13 @@ negative_control!(
 );
 
 #[test]
-fn qa_m014_no_manifest_configures_unexpected_cfgs() {
+fn unexpected_cfgs_no_manifest_configures_unexpected_cfgs() {
     check_no_blanket_allow(&sources());
 }
 
 negative_control!(
-    qa_m014_no_manifest_configures_unexpected_cfgs,
-    "the kernel's manifest with a [lints.rust] entry for the lint",
+    unexpected_cfgs_no_manifest_configures_unexpected_cfgs,
+    "the kernel's manifest with a second [lints.rust] entry for the lint",
     expected = "a manifest configures unexpected_cfgs",
     {
         let mut files = sources();
@@ -129,40 +132,37 @@ negative_control!(
             .iter_mut()
             .find(|(p, _)| p == "crates/kernel/Cargo.toml")
             .unwrap();
-        *t = format!("{t}\n[lints.rust]\n{} = \"allow\"\n", lint());
+        *t = format!("{t}\n{} = \"allow\"\n", lint());
         check_no_blanket_allow(&files)
     }
 );
 
-/// `crates/kernel/build.rs` declares exactly one check-cfg, R-314's: `target_arch` with the one value `spirv`.
-fn check_the_one_declaration(build_rs: &str) {
-    let decls: Vec<String> = build_rs
+/// The kernel's manifest declares the lint exactly once, with `target_arch` and the one value `spirv`.
+fn check_the_one_declaration(manifest: &str) {
+    let decls: Vec<String> = manifest
         .lines()
-        .filter(|l| !l.trim_start().starts_with("//") && l.contains("rustc-check-cfg"))
+        .filter(|l| !l.trim_start().starts_with('#') && l.contains(&lint()))
         .map(|l| l.chars().filter(|c| !c.is_whitespace()).collect())
         .collect();
     assert_eq!(
         decls,
-        [r#"println!("cargo::rustc-check-cfg=cfg(target_arch,values(\"spirv\"))");"#],
-        "crates/kernel/build.rs does not declare R-314's one check-cfg, target_arch = \"spirv\""
+        [KERNEL_DECLARATION],
+        "crates/kernel/Cargo.toml does not declare the one check-cfg, target_arch = \"spirv\""
     );
 }
 
-fn build_rs() -> String {
-    std::fs::read_to_string(root().join("crates/kernel/build.rs")).unwrap()
+fn kernel_manifest() -> String {
+    std::fs::read_to_string(root().join("crates/kernel/Cargo.toml")).unwrap()
 }
 
 #[test]
-fn qa_m014_build_rs_declares_spirv_alone() {
-    check_the_one_declaration(&build_rs());
+fn unexpected_cfgs_kernel_manifest_declares_spirv_alone() {
+    check_the_one_declaration(&kernel_manifest());
 }
 
 negative_control!(
-    qa_m014_build_rs_declares_spirv_alone,
-    "build.rs declaring every target_arch value expected, a blanket in check-cfg form",
-    expected = "does not declare R-314's one check-cfg",
-    check_the_one_declaration(&build_rs().replace(
-        r#"cfg(target_arch, values(\"spirv\"))"#,
-        r#"cfg(target_arch, values(any()))"#
-    ))
+    unexpected_cfgs_kernel_manifest_declares_spirv_alone,
+    "the manifest declaring every target_arch value expected, a blanket in check-cfg form",
+    expected = "does not declare the one check-cfg",
+    check_the_one_declaration(&kernel_manifest().replace(r#"values("spirv")"#, r#"values(any())"#))
 );

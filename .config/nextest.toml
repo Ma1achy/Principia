@@ -64,7 +64,6 @@ filter = """
     binary_id(=render::roundtrip_preset)
     | binary_id(=validation::roundtrip_preset)
     | binary_id(=validation::roundtrip_preset_golden)
-    | binary_id(=validation::qa_TASK-M2-26)
     | binary_id(=validation::qa_TASK-M2-26_fragment)
     | binary_id(=xtask::fragment_wgsl)
 """
@@ -162,7 +161,8 @@ xtask-cargo = { max-threads = 1 }
 # (`engine`'s `lock_gpu`, TASK-M2-23), the kernel's own f32 `atan2` as the backend compiles it (`engine`'s `arctan_gpu`,
 # RQ-628), the read-back's dispatchers and the cross-backend record (`engine`'s `branch_read_gpu`, validation's
 # `cross_backend_gpu`), the first slice's GPU arm (`engine`'s `first_slice_gpu`), and the
-# flat grid's survey and its dispatch shape, read off `survey.wgsl` (`engine`'s `flat_grid_gpu` and `flat_grid`), and the
+# flat grid's survey and its dispatch shape, read off `survey.wgsl` (`engine`'s `flat_grid_gpu` and `flat_grid`), the
+# chunked survey against the one dispatch (`engine`'s `chunked_march_gpu`, validation's `loop_shape`), and the
 # agreement preset's against the decode stage (validation's
 # `agreement_preset_gpu` and `qa_TASK-M2-25_gpu`) and the fragment snippets' check against the kernel's translation
 # (xtask's `fragment_wgsl`, TASK-M2-25) and the decode hold's place in it (xtask's `hold_gated`); the xtask tests
@@ -200,6 +200,8 @@ default-filter = """
         | binary_id(=engine::first_slice_gpu)
         | binary_id(=engine::flat_grid)
         | binary_id(=engine::flat_grid_gpu)
+        | binary_id(=engine::chunked_march_gpu)
+        | binary_id(=validation::loop_shape)
         | binary_id(=engine::baked_cap_gpu)
         | binary_id(=engine::region_d_variant_gpu)
         | binary_id(=validation::cross_backend_gpu)
@@ -277,6 +279,8 @@ default-filter = """
     | binary_id(=engine::first_slice_gpu)
     | binary_id(=engine::flat_grid)
     | binary_id(=engine::flat_grid_gpu)
+    | binary_id(=engine::chunked_march_gpu)
+    | binary_id(=validation::loop_shape)
     | binary_id(=engine::baked_cap_gpu)
     | binary_id(=engine::region_d_variant_gpu)
     | binary_id(=validation::cross_backend_gpu)
@@ -353,8 +357,8 @@ success-output = "immediate"
 # The Windows runner's `win-vulkan` (`.github/workflows/win-gpu.yml`, TASK-M0-88). Twelve tests are reported there, not
 # asserted, on the RTX 2080 SUPER, a driver other than CI's Metal and lavapipe: the compute fast-math probe's (R-694: "On
 # any other driver it is reported"), the near-tie golden cases' (R-695: "elsewhere reported, not compared to pass"),
-# `qa_compute_fast_math_header_is_the_dispatch`, which assumes an adapter `session_adapter` refuses on a discrete GPU
-# (RQ-201), and `build_kernel_runs_in_ci`, not a GPU test, which runs the real `xtask ci` and which the hosted gpu-kernel
+# `qa_compute_fast_math_header_is_the_dispatch`, which reads the driver off the measured list on this card, and
+# `build_kernel_runs_in_ci`, not a GPU test, which runs the real `xtask ci` and which the hosted gpu-kernel
 # job runs. `win-asserted` is every test but those twelve, for the job's asserting steps; `win-reported` is those twelve
 # alone, for its reporting steps, whose result never fails the job. Each step names its packages and a name filter or
 # target besides, which the default filter narrows. The two lists are the same twelve names, which
@@ -427,6 +431,8 @@ default-filter = """
     | binary_id(=engine::first_slice_gpu)
     | binary_id(=engine::flat_grid)
     | binary_id(=engine::flat_grid_gpu)
+    | binary_id(=engine::chunked_march_gpu)
+    | binary_id(=validation::loop_shape)
     | binary_id(=engine::baked_cap_gpu)
     | binary_id(=engine::region_d_variant_gpu)
     | binary_id(=validation::cross_backend_gpu)

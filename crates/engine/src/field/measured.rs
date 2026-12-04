@@ -26,18 +26,12 @@ pub fn numeric(name: &str) -> Option<&'static NumericView> {
 
 /// Whether the field `name` has a numeric view, so that a range of it can be measured.
 pub(crate) fn has_view(name: &str) -> bool {
-    #[cfg(feature = "controls")]
-    if probe::EVERY.with(std::cell::Cell::get) {
-        return true;
-    }
     numeric(name).is_some()
 }
 
 /// The read-side member `name` of `s` as the view reads it; none where it is no scalar member (a vector, the word, a
 /// quantity the read side does not hold).
 pub fn scalar(s: &SimState, name: &str) -> Option<f32> {
-    #[cfg(feature = "controls")]
-    let name = probe::misread(name);
     let b = |v: bool| f32::from(u8::from(v));
     Some(match name {
         "S" => s.S,
@@ -102,40 +96,5 @@ impl Stored {
             return None;
         }
         Some(view.measured(&values)).filter(|r| r.iter().all(|v| v.is_finite()))
-    }
-}
-
-/// A test's control's reach into [`scalar`], on this thread only.
-#[cfg(feature = "controls")]
-pub mod probe {
-    use std::cell::Cell;
-
-    thread_local! {
-        static SWAPPED: Cell<Option<(&'static str, &'static str)>> = const { Cell::new(None) };
-        pub(super) static EVERY: Cell<bool> = const { Cell::new(false) };
-    }
-
-    /// `f` run with every field taken to have a numeric view, as a host that measured whatever a node reads would.
-    pub fn every_field<T>(f: impl FnOnce() -> T) -> T {
-        let before = EVERY.with(|s| s.replace(true));
-        let out = f();
-        EVERY.with(|s| s.set(before));
-        out
-    }
-
-    /// `f` run with [`super::scalar`] reading `a` for `b` and `b` for `a`, as a table with two arms crossed would.
-    pub fn swapped<T>(a: &'static str, b: &'static str, f: impl FnOnce() -> T) -> T {
-        let before = SWAPPED.with(|s| s.replace(Some((a, b))));
-        let out = f();
-        SWAPPED.with(|s| s.set(before));
-        out
-    }
-
-    pub(super) fn misread(name: &str) -> &str {
-        match SWAPPED.with(Cell::get) {
-            Some((a, b)) if name == a => b,
-            Some((a, b)) if name == b => a,
-            _ => name,
-        }
     }
 }

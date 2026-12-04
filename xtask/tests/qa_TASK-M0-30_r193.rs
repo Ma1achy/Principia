@@ -102,11 +102,7 @@ fn qa_m0_30_r193_deps_passes_without_a_dev_dependency() {
         "qa30_deps",
         &[(
             "crates/kernel/Cargo.toml".to_owned(),
-            manifest(
-                "",
-                "kernel",
-                "\n[build-dependencies]\nledger = { path = \"../ledger\" }\n",
-            ),
+            manifest("", "kernel", ""),
         )],
     );
     check_deps_passes(&root);

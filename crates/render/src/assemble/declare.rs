@@ -293,11 +293,9 @@ pub struct Described {
     pub classes: Vec<(u32, String)>,
 }
 
-/// A refusal's kind, each a check a test's control can lift ([`probe`]).
+/// A refusal's kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Check {
-    /// A word after `@` that is no declaration.
-    Word,
     /// A control word outside the fixed set.
     Control,
     /// A glyph word outside the fixed set, or a glyph with nothing to draw.
@@ -308,54 +306,6 @@ pub enum Check {
     Fit,
     /// A grammar version this build does not read.
     Version,
-    /// A `@uniform` of one of version 2's types (`gradient`, `list`, `lut`, `field`, `image`) with a bad size, default
-    /// or place.
-    Param,
-    /// A `// @` line inside a block comment, which is comment text, not a declaration. Lifted, every line reads by its
-    /// own text alone, as the controls' arm of the block-comment test.
-    Comment,
-    /// A read-side name of a later grammar version than the source declares.
-    ReadSide,
-    /// A read-side name the source defines itself, which is its own and no read-side name. Lifted, a definition is
-    /// refused as a use is.
-    OwnName,
-}
-
-/// A test's control's reach into the checks, on this thread only: one check lifted.
-#[cfg(feature = "controls")]
-pub mod probe {
-    use std::cell::Cell;
-
-    use super::Check;
-
-    thread_local! {
-        static LIFTED: Cell<Option<Check>> = const { Cell::new(None) };
-    }
-
-    /// `f` run with `check` lifted.
-    pub fn without<T>(check: Check, f: impl FnOnce() -> T) -> T {
-        let before = LIFTED.with(|l| l.replace(Some(check)));
-        let out = f();
-        LIFTED.with(|l| l.set(before));
-        out
-    }
-
-    pub(super) fn lifted(check: Check) -> bool {
-        LIFTED.with(|l| l.get() == Some(check))
-    }
-}
-
-/// Whether `check` is applied.
-pub(super) fn on(check: Check) -> bool {
-    #[cfg(feature = "controls")]
-    {
-        !probe::lifted(check)
-    }
-    #[cfg(not(feature = "controls"))]
-    {
-        let _ = check;
-        true
-    }
 }
 
 /// A refusal at a line: its check and why.
@@ -604,7 +554,7 @@ impl<'a> Cursor<'a> {
 
 /// Refuses `what` where the source is written for a grammar before `since`: the later version's words say so first.
 fn needs(grammar: u32, since: u32, what: &str) -> Result<(), Refusal> {
-    if grammar < since && on(Check::Version) {
+    if grammar < since {
         return refuse(
             Check::Version,
             format!(
@@ -915,27 +865,22 @@ pub(super) fn check(
     for (k, c) in d.controls.iter().enumerate() {
         let at = |r: Refusal| (c.line, r);
         let Some(u) = find(&c.uniform) else {
-            if on(Check::Malformed) {
-                return Err(at(Refusal(
-                    Check::Malformed,
-                    format!("no `@uniform {}` is declared", c.uniform),
-                )));
-            }
-            continue;
+            return Err(at(Refusal(
+                Check::Malformed,
+                format!("no `@uniform {}` is declared", c.uniform),
+            )));
         };
-        if on(Check::Malformed) && d.controls[..k].iter().any(|o| o.uniform == c.uniform) {
+        if d.controls[..k].iter().any(|o| o.uniform == c.uniform) {
             return Err(at(Refusal(
                 Check::Malformed,
                 format!("`{}` has a control already", c.uniform),
             )));
         }
-        if on(Check::Fit) {
-            fits(c, u, &find).map_err(|why| at(Refusal(Check::Fit, why)))?;
-            relates(c, u, &d.controls, &find).map_err(|why| at(Refusal(Check::Fit, why)))?;
-        }
+        fits(c, u, &find).map_err(|why| at(Refusal(Check::Fit, why)))?;
+        relates(c, u, &d.controls, &find).map_err(|why| at(Refusal(Check::Fit, why)))?;
         if let Control::Gradient(stops) = &c.control {
             for s in stops.iter().filter(|s| **s != c.uniform) {
-                if on(Check::Malformed) && d.controls.iter().any(|o| &o.uniform == s) {
+                if d.controls.iter().any(|o| &o.uniform == s) {
                     return Err(at(Refusal(
                         Check::Malformed,
                         format!("the stop `{s}` has a control of its own"),
@@ -944,7 +889,7 @@ pub(super) fn check(
                 let earlier = d.controls[..k]
                     .iter()
                     .any(|o| matches!(&o.control, Control::Gradient(t) if t.contains(s)));
-                if on(Check::Malformed) && earlier {
+                if earlier {
                     return Err(at(Refusal(
                         Check::Malformed,
                         format!("the stop `{s}` is a stop of another gradient"),
@@ -955,10 +900,10 @@ pub(super) fn check(
     }
     for (k, p) in d.ports.iter().enumerate() {
         let at = |why: String| (p.line, Refusal(Check::Malformed, why));
-        if on(Check::Malformed) && !inputs.iter().any(|i| i.name == p.input) {
+        if !inputs.iter().any(|i| i.name == p.input) {
             return Err(at(format!("no `@input {}` is declared", p.input)));
         }
-        if on(Check::Malformed) && d.ports[..k].iter().any(|o| o.input == p.input) {
+        if d.ports[..k].iter().any(|o| o.input == p.input) {
             return Err(at(format!("`{}` has a `@port` already", p.input)));
         }
     }
@@ -976,7 +921,7 @@ pub(super) fn check(
                 .any(|c| matches!(c.control, Control::Gradient(_))),
             _ => false,
         };
-        if empty && on(Check::Glyph) {
+        if empty {
             return Err((
                 *line,
                 Refusal(
@@ -1127,7 +1072,7 @@ pub(super) fn declaration_rest<'s>(
 ) -> Option<&'s str> {
     let text = line.trim_start_matches(is_space);
     let at = text.as_ptr() as usize - source.as_ptr() as usize;
-    if on(Check::Comment) && !comments.contains(&at) {
+    if !comments.contains(&at) {
         return None;
     }
     text.strip_prefix("// @")
@@ -1145,9 +1090,6 @@ fn declares(source: &str, line: &str, comments: &BTreeSet<usize>) -> bool {
 /// The first read-side name in `source`'s code that a later grammar than `grammar` introduced, with its 1-based line
 /// and why. A source is read as the version it declares, so a name added later is not silently available to it.
 pub(super) fn read_side(source: &str, grammar: u32) -> Option<(usize, String)> {
-    if !on(Check::ReadSide) {
-        return None;
-    }
     let code = code_text(source);
     // A function the source defines under such a name is its own: a source of an older version may already have one.
     let own = super::defined_functions(&code).unwrap_or_default();
@@ -1156,7 +1098,7 @@ pub(super) fn read_side(source: &str, grammar: u32) -> Option<(usize, String)> {
         .filter(|&(t, _, _)| t == Tok::Ident)
         .find_map(|(_, start, end)| {
             let name = &code[start..end];
-            if on(Check::OwnName) && own.iter().any(|o| o == name) {
+            if own.iter().any(|o| o == name) {
                 return None;
             }
             let since = grammar::read_side_since(name).filter(|&since| since > grammar)?;

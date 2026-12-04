@@ -52,12 +52,15 @@ negative_control!(
 );
 
 negative_control!(
-    qa_kernel_ledger_normal_fails_even_beside_the_build_edge,
-    "the build edge alone, which passes, given to the normal-edge check",
+    qa_kernel_ledger_normal_fails,
+    "the baseline alone, which passes, given to the normal-edge check",
     expected = "kernel → ledger as a normal dependency passes",
     {
-        let (ok, text) = run_deps_on("m022_build_only", &metadata(&baseline_edges(), &[], &[]));
-        check_the_build_edge_alone_passes(ok, &text);
+        let (ok, text) = run_deps_on(
+            "m022_kernel_ledger_baseline",
+            &metadata(&baseline_edges(), &[], &[]),
+        );
+        check_the_baseline_alone_passes(ok, &text);
         check_kernel_ledger_normal_fails(ok, &text);
     }
 );

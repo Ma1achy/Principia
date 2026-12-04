@@ -1643,16 +1643,12 @@ negative_control!(
     })
 );
 
-// ── saved_file_stage2_conversion ───────────────────────────────────────────────────────────────────────────────────
+// ── record_version_refused ─────────────────────────────────────────────────────────────────────────────────────────
 //
-// Pass: every stage-1 record of the fixtures (a free view, a lock on the affine chart off the centre, a lock on the
-// mixed chart, an old lock with no pin, a free morph frame whose ends are locked views) converts on load: each locked
-// view gains its lock's record, the converted record is stage 2's, and at every pixel of an 8² grid and at the pin each
-// converted view decodes to the same system as the old one within `ε_phys` in `‖·‖_phys`; a stage-2 record reads back
-// and writes again bit for bit; a stage-1 record's bytes are what stage 1 wrote (no version), a free record unchanged by
-// conversion. Read through `reader`, which the control replaces.
+// Pass: a record whose version is neither none (no lock's record in it) nor 2 is refused. A locked record written by
+// `to_bytes` reads back and writes again bit for bit. Read through `reader`, which the control replaces.
 
-fn stage1_records() -> Vec<(&'static str, FrameRecord)> {
+fn versioned_records() -> Vec<FrameRecord> {
     let rec = |a: View, b: View| FrameRecord {
         a,
         b,
@@ -1664,151 +1660,109 @@ fn stage1_records() -> Vec<(&'static str, FrameRecord)> {
         retime_hash: None,
         anchor_words: None,
     };
-    let strip = |v: &View| View {
-        anchor: None,
-        ..v.clone()
-    };
     let free = View::latent(sim_of(&plane_a()));
-    let affine = strip(&locked_latent(&plane_a(), (0.3, 0.65)));
-    let nonlinear = strip(&locked_mixed(home(), (0.35, 0.6)));
-    let mut old = View::latent(sim_of(&plane_a()));
-    old.sim.lock.locked = true;
-    old.sim.lock.z_locked = engine::lock::point(&plane_a(), 0.3, 0.65);
-    let morph = View::blend(
-        Blend::new(
-            affine.clone(),
-            View::latent(sim_of(&plane_b())),
-            BlendPath::BlockLine,
-            0.4,
-        )
-        .expect("a blend"),
-    );
+    let locked = locked_latent(&plane_a(), (0.3, 0.65));
     vec![
-        ("free", rec(free.clone(), free)),
-        ("affine lock", rec(View::latent(sim_of(&plane_a())), affine)),
-        ("nonlinear lock", rec(mixed_view(home()), nonlinear)),
-        ("an old lock, no pin", rec(old.clone(), old)),
-        ("a morph frame of a locked view", rec(morph.clone(), morph)),
+        rec(free.clone(), free),
+        rec(View::latent(sim_of(&plane_a())), locked),
     ]
 }
 
-/// The 8² grid and the pin of a view.
-fn probes(v: &View) -> Vec<[f64; 2]> {
-    let mut p: Vec<[f64; 2]> = (0..64)
-        .map(|k| {
-            [
-                (k % 8) as f64 / 8.0 + 1.0 / 16.0,
-                (k / 8) as f64 / 8.0 + 1.0 / 16.0,
-            ]
-        })
-        .collect();
-    if let Some((at, _)) = anchor::pin_address(v) {
-        p.push(at);
+/// Each of `versions` written in place of the locked record's `"version":2` is refused as an unknown version.
+fn check_unknown(versions: &[u32]) {
+    let text = String::from_utf8(versioned_records().remove(1).to_bytes()).expect("utf-8");
+    assert!(
+        text.contains("\"version\":2"),
+        "the locked record carries version 2"
+    );
+    for v in versions {
+        let bytes = text.replacen("\"version\":2", &format!("\"version\":{v}"), 1);
+        let e = FrameRecord::read(bytes.as_bytes()).expect_err("an unknown version is accepted");
+        assert!(
+            format!("{e:?}").contains("unknown record version"),
+            "version {v} is refused for another reason: {e:?}"
+        );
     }
-    p
 }
 
-fn check_conversion(reader: &dyn Fn(&[u8]) -> Result<FrameRecord, PathError>) {
-    let eps_phys = Tolerances::register(0.0).eps_phys;
-    for (name, old) in stage1_records() {
-        let bytes = old.to_bytes();
-        assert_eq!(
-            old.version(),
-            engine::path::Version::One,
-            "{name}: not a stage-1 record"
-        );
-        assert!(
-            !String::from_utf8_lossy(&bytes).contains("\"version\""),
-            "{name}: stage 1's bytes carry a version"
-        );
-        let new = reader(&bytes)
-            .unwrap_or_else(|e| panic!("{name}: an old record does not convert on load: {e:?}"));
-        let locked = [&old.a, &old.b]
-            .iter()
-            .any(|v| v.sim.lock.locked && !matches!(v.map, Map::Blend(_)));
-        assert_eq!(
-            new.version() == engine::path::Version::Two,
-            locked,
-            "{name}: the converted record's version"
-        );
-        let mut worst = 0.0f64;
-        for (o, n) in [(&old.a, &new.a), (&old.b, &new.b)] {
-            for p in probes(n) {
-                let x = state(anchor::state_at(o, &leaves(), p).expect("old")).ic;
-                let y = state(anchor::state_at(n, &leaves(), p).expect("new")).ic;
-                worst = worst.max(phys(&x, &y));
-            }
-        }
-        println!(
-            "saved_file_stage2_conversion: {name}: the converted record's worst distance {:.3} ε",
-            worst / f64::EPSILON
-        );
-        assert!(
-            worst <= eps_phys,
-            "{name}: the converted record decodes to another system: {worst:e}"
-        );
-        let again = FrameRecord::read(&new.to_bytes()).expect("a stage-2 record reads");
-        assert_eq!(
-            again.to_bytes(),
-            new.to_bytes(),
-            "{name}: a stage-2 record does not read back bit for bit"
-        );
-        if !locked {
-            assert_eq!(
-                new.to_bytes(),
-                bytes,
-                "{name}: a free record changed in conversion"
-            );
-        }
-    }
+/// A record with a locked view and no lock's record, written `"version":2` where `versioned`, is refused as a
+/// version-2 record without the lock's record.
+fn check_unrecorded(versioned: bool) {
+    let mut r = versioned_records().remove(1);
+    r.b.anchor = None;
+    let text = String::from_utf8(r.to_bytes()).expect("utf-8");
+    let text = if versioned {
+        text.replacen('{', "{\"version\":2,", 1)
+    } else {
+        text
+    };
+    let e = FrameRecord::read(text.as_bytes())
+        .expect_err("a locked view with no lock's record is accepted");
+    assert!(
+        format!("{e:?}").contains("no lock's record"),
+        "refused for another reason: {e:?}"
+    );
+}
+
+/// A record carrying a lock's record but written with no version is refused; with its version, it reads.
+fn check_unversioned(strip: bool) {
+    let text = String::from_utf8(versioned_records().remove(1).to_bytes()).expect("utf-8");
+    let text = if strip {
+        text.replacen("\"version\":2,", "", 1)
+    } else {
+        text
+    };
+    let e = FrameRecord::read(text.as_bytes())
+        .expect_err("a lock's record with no version is accepted");
+    assert!(
+        format!("{e:?}").contains("no version and a lock's record"),
+        "refused for another reason: {e:?}"
+    );
 }
 
 #[test]
-fn saved_file_stage2_conversion() {
-    check_conversion(&|b| FrameRecord::read_converted(b, &leaves()));
-}
-
-/// `bytes` with `"version": 2` written in, as if stage 2 had written them.
-#[cfg(feature = "controls")]
-fn as_stage2(bytes: &[u8]) -> Vec<u8> {
-    let text = String::from_utf8(bytes.to_vec()).expect("utf-8");
-    text.replacen('{', "{\"version\":2,", 1).into_bytes()
+fn record_version_refused() {
+    check_unknown(&[0, 1, 3, 99]);
+    for r in versioned_records() {
+        let bytes = r.to_bytes();
+        let back = FrameRecord::read(&bytes).expect("a written record reads");
+        assert_eq!(
+            back.to_bytes(),
+            bytes,
+            "a record does not read back bit for bit"
+        );
+    }
 }
 
 negative_control!(
-    saved_file_stage2_conversion,
-    "an old record read as the new version",
-    expected = "does not convert on load",
-    check_conversion(&|b| FrameRecord::read_converted(&as_stage2(b), &leaves()))
+    record_version_refused,
+    "the version left as written is not an unknown version",
+    expected = "is accepted",
+    check_unknown(&[2])
 );
 
-// Pass: a record whose version is neither stage 1's (none) nor stage 2's (2) is refused, read either way.
-fn check_unknown(reader: &dyn Fn(&[u8]) -> Result<FrameRecord, PathError>) {
-    let (_, old) = stage1_records().remove(1);
-    let text = String::from_utf8(old.to_bytes()).expect("utf-8");
-    for v in [0, 1, 3, 99] {
-        let bytes = text.replacen('{', &format!("{{\"version\":{v},"), 1);
-        assert!(
-            reader(bytes.as_bytes()).is_err(),
-            "an unknown version, {v}, is accepted"
-        );
-    }
-}
-
 #[test]
-fn saved_file_stage2_conversion_unknown() {
-    check_unknown(&|b| FrameRecord::read_converted(b, &leaves()));
+fn record_unrecorded_lock_refused() {
+    check_unrecorded(true);
 }
 
 negative_control!(
-    saved_file_stage2_conversion_unknown,
-    "an unknown version accepted: the version dropped before reading",
+    record_unrecorded_lock_refused,
+    "a locked view with no lock's record and no version is read as a record with no lock",
     expected = "is accepted",
-    check_unknown(&|b| {
-        let text = String::from_utf8(b.to_vec()).expect("utf-8");
-        let cut = text.find(',').expect("a field") + 1;
-        FrameRecord::read_converted(format!("{{{}", &text[cut..]).as_bytes(), &leaves())
-    })
+    check_unrecorded(false)
+);
+
+#[test]
+fn record_unversioned_lock_refused() {
+    check_unversioned(true);
+}
+
+negative_control!(
+    record_unversioned_lock_refused,
+    "a lock's record with its version left in is read",
+    expected = "is accepted",
+    check_unversioned(false)
 );
 
 // ── curved_pivot_chart_switch ──────────────────────────────────────────────────────────────────────────────────────

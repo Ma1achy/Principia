@@ -435,7 +435,7 @@ fn link_codomain_compat_rejects_a_mismatched_link() {
     );
     assert!(
         select(&alpha, "sigmoid_beta").is_err(),
-        "β's σ, bounded but onto (0, π), was selected for α"
+        "a link the registry does not hold was selected for α"
     );
 }
 
@@ -689,6 +689,16 @@ fn f32_of(e: &str) -> f32 {
     }
 }
 
+/// The right-hand side of `const PI_IMAGE: {ty} = …;` in `text`: π's image, which no tree holds.
+fn pi_image(text: &str, ty: &str) -> String {
+    let head = format!("const PI_IMAGE: {ty} = ");
+    text.lines()
+        .map(str::trim)
+        .find_map(|l| l.strip_prefix(&head)?.strip_suffix(';'))
+        .unwrap_or_else(|| panic!("no {ty} value of PI_IMAGE"))
+        .to_string()
+}
+
 /// R-417: in `text`, the f32 literals of π/2 and π are `fl↓(π/2)` (bits `0x3FC9_0FDA`) and `fl↓(π)` (`0x4049_0FDA`),
 /// each below its exact value (checked below the f64 nearest value, which itself lies below the exact one), and the
 /// f64 literals are the nearest values, `core::f64::consts`'s.
@@ -698,14 +708,19 @@ fn check_pi_toward_zero(text: &str) {
         (FRAC_PI_2, "FRAC_PI_2", 0x3FC9_0FDA_u32),
         (PI, "PI", 0x4049_0FDA),
     ] {
-        let x = f32_of(&emitted(text, v, "f32"));
+        let (at32, at64) = if name == "PI" {
+            (pi_image(text, "f32"), pi_image(text, "f64"))
+        } else {
+            (emitted(text, v, "f32"), emitted(text, v, "f64"))
+        };
+        let x = f32_of(&at32);
         assert!(
             x.to_bits() == bits && (x as f64) < v,
             "the f32 literal of {name} has bits {:#010X}, not fl↓({name}) = {bits:#010X} below it (R-417)",
             x.to_bits()
         );
         assert_eq!(
-            emitted(text, v, "f64"),
+            at64,
             format!("core::f64::consts::{name}"),
             "the f64 literal of {name} is not the nearest value"
         );
@@ -804,14 +819,12 @@ negative_control!(
 
 /// Each codomain's bounds at the chart constants `alpha_min` = 0.25 and `q_max` = 3, so that no bound reads one as 0.
 fn check_ranges(range: impl Fn(Codomain) -> Option<(f64, f64)>) {
-    use std::f64::consts::{FRAC_PI_2, PI};
+    use std::f64::consts::FRAC_PI_2;
     let want = [
         (Codomain::Mass, None),
         (Codomain::Alpha, Some((0.25, FRAC_PI_2 - 0.25))),
-        // `β` on the circle, no bounds on the line (R-898); the retired links' `(0, π)` (R-919 Q1 (c)). Was: `Beta`'s
-        // `(0, π)`.
+        // `β` on the circle, no bounds on the line.
         (Codomain::Beta, None),
-        (Codomain::RetiredBeta, Some((0.0, PI))),
         (Codomain::Momentum, Some((-3.0, 3.0))),
         (Codomain::HalfLine, None),
         (Codomain::RealLine, None),

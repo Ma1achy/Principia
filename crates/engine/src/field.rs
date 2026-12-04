@@ -4,9 +4,10 @@
 //! **What the CPU backend computes** at each sample of the latent chart's `w × h` quad (`first_slice::Quad`, sample
 //! `(x, y)` at the window's point `((x + ½)/w, (y + ½)/h)`, row by row from the bottom left): the chart decoded at f64
 //! and narrowed once to f32, as `first_slice` does; the dispatch-time label of that IC (`kernel::detect::t0`), which
-//! settles a decode failure or a start already inside `r_coll` with no march; otherwise Heggie × RK4 at f32, registered
-//! once at `t = 0` and marched to the horizon over the sync grid (`kernel::regularisation::heggie::march`), with the
-//! wrapper's own cadence watching every step, so the collision detector, the projection and the invariant monitor run
+//! settles a decode failure or a start already inside `r_coll` with no march; otherwise the sim key's occupant
+//! ([`occupant`]; Heggie × RK4 by default) at f32, marched through the occupant seam over its grid
+//! ([`record::Seam`]): a regularised occupant registered once at `t = 0` and landing on the sync grid, `none` on the
+//! wrapper's macro-step grid under the substep law; with the wrapper's own cadence watching every step, so the collision detector, the projection and the invariant monitor run
 //! as they do under any occupant (`WrapperCadence`, labelled by `monitored`). A march that reaches the horizon is
 //! `bounded`; one whose step budget ran out is `running` (undetermined, as the wrapper labels it); one that went
 //! non-finite is `sim_failed`. **Escape** is the cadence's too (`kernel::detect::escape_rule`): at each sync boundary
@@ -19,6 +20,9 @@
 //!
 //! **The sync grid** is the register's `Δ_sync` (`kernel::regularisation::sync`), and the march stops on the latest
 //! boundary at or before the horizon ([`boundaries`]), never past it (integrator_contract Part 2a; R-565).
+//!
+//! **Every occupant pair runs** ([`occupant::check_cpu`]), one the kernel's pair table measured not to work with its
+//! warning ([`occupant::warning`]).
 //!
 //! **Heggie's other step-control values** are calibrations with no value in the register yet. The plan is unclear here;
 //! chose the integrator contract's radial-collision gate values (`η = 0.01`, the predictive limit's `f = 0.02`, the
@@ -41,22 +45,25 @@
 use kernel::chart::Latent;
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
+use kernel::driver::carried::Carried;
 use kernel::generated::links::Defaults;
 use kernel::occupant::State;
 use kernel::regularisation::heggie::{HgAdvanced, HgParams, DEFAULT_TIME};
 use kernel::regularisation::sync::{boundary_at_or_before, delta_sync};
 use render::colour::outcome::{shown, Shown, Swatch, K, SWATCHES};
 
-use crate::compute::ComputeError;
 use crate::contract::sim_config::{SimConfig, Window};
 use crate::decode_dispatch::decode_only_with;
 use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 
 pub mod ensemble;
+pub mod error;
 pub mod measured;
+pub mod occupant;
 pub mod record;
 
 pub use ensemble::Supersampled;
+pub use error::{check_steps, FieldError};
 /// The escape rule a march takes when none is named, for a front end that shows the default.
 pub use kernel::detect::escape_rule::DefaultRule;
 pub use record::{Record, RecordBytes, Stored};
@@ -139,12 +146,8 @@ impl Field {
 pub trait FieldBackend: Send + Sync {
     /// The field of `sim`'s chart over `window`, `size = [w, h]` samples; an error where the sim key cannot be
     /// computed (not the physics kernel, a horizon dispatch refuses).
-    fn field(
-        &self,
-        sim: &SimConfig,
-        window: Window,
-        size: [usize; 2],
-    ) -> Result<Field, ComputeError>;
+    fn field(&self, sim: &SimConfig, window: Window, size: [usize; 2])
+        -> Result<Field, FieldError>;
 
     /// The field with each sample's stored record ([`Stored`]); an error where this backend keeps no records, as
     /// the default does.
@@ -153,12 +156,55 @@ pub trait FieldBackend: Send + Sync {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Stored, ComputeError> {
+    ) -> Result<Stored, FieldError> {
         let _ = (sim, window, size);
-        Err(ComputeError(
-            "this field backend keeps no stored records".into(),
-        ))
+        Err(FieldError::NoRecords)
     }
+
+    /// [`FieldBackend::stored`] that gives up where `cancel` is set: `Ok(None)` for a cancelled field, never a part
+    /// of one. A backend that cannot stop partway checks it before and after, as the default does.
+    fn stored_until(
+        &self,
+        sim: &SimConfig,
+        window: Window,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        if cancel.is_set() {
+            return Ok(None);
+        }
+        let stored = self.stored(sim, window, size)?;
+        Ok((!cancel.is_set()).then_some(stored))
+    }
+}
+
+/// A flag a job in flight reads to know it is no longer wanted. Clones share the flag.
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Cancel {
+    /// A flag not set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the flag.
+    pub fn set(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Whether the flag is set.
+    pub fn is_set(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+/// Every copy's outcomes and records, and the read side's values ([`Cpu::copies_on`]).
+type Copies = (Vec<Outcome>, Vec<Record>, kernel::payload::ReadParams);
+
+/// The engine's shared worker pool, its failure to start a [`FieldError::Pool`].
+fn shared_pool() -> Result<&'static crate::pool::Pool, FieldError> {
+    crate::pool::shared().map_err(|e| FieldError::Pool(e.0))
 }
 
 /// The CPU backend: the module's note. Blocking, on the engine's shared worker pool (`crate::pool::shared`).
@@ -237,9 +283,10 @@ pub struct Marched {
     pub end: Option<HgAdvanced<f32>>,
 }
 
-/// The march [`outcome_stopping`] reads its outcome from, with where it ended: the one march the field and the
-/// trajectory interface's integrator (`crate::trajectory::Integrated`) share, so a row the interface reads is a state
-/// the field's own march stands on. It is [`record::sample`]'s march, without the word.
+/// The march [`outcome_stopping`] reads its outcome from, with where it ended: Heggie × RK4's direct march
+/// ([`record::Direct`]), which the trajectory interface's integrator (`crate::trajectory::Integrated`) reads. The
+/// field's default occupant through the seam is this march bit for bit (`tests/field_record.rs`), so a row the
+/// interface reads is a state the default field's march stands on. It is [`record::sample`]'s march, without the word.
 pub fn marched(
     ic: &Ic<f32>,
     degenerate: Option<kernel::decode::degenerate::Degenerate>,
@@ -282,8 +329,8 @@ impl FieldBackend for Cpu {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Field, ComputeError> {
-        self.field_on(crate::pool::shared()?, sim, window, size)
+    ) -> Result<Field, FieldError> {
+        self.field_on(shared_pool()?, sim, window, size)
     }
 
     fn stored(
@@ -291,8 +338,32 @@ impl FieldBackend for Cpu {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Stored, ComputeError> {
-        self.stored_on(crate::pool::shared()?, sim, window, size)
+    ) -> Result<Stored, FieldError> {
+        self.stored_on(shared_pool()?, sim, window, size)
+    }
+
+    /// Checked before every sample, so a cancelled job stops after the samples already marching, each a march of its
+    /// own: nothing inside a march is interrupted.
+    fn stored_until(
+        &self,
+        sim: &SimConfig,
+        window: Window,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        let pool = shared_pool()?;
+        let Some((outcomes, records, read)) =
+            self.copies_until(pool, sim, window, size, true, 0, Some(cancel))?
+        else {
+            return Ok(None);
+        };
+        let stored = Stored {
+            field: Field { size, outcomes },
+            records,
+            read,
+        };
+        check_steps(sim, &stored.read)?;
+        Ok(Some(stored))
     }
 }
 
@@ -304,7 +375,7 @@ impl Cpu {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Field, ComputeError> {
+    ) -> Result<Field, FieldError> {
         Ok(self.marched_on(pool, sim, window, size, false)?.field)
     }
 
@@ -316,14 +387,9 @@ impl Cpu {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Stored, ComputeError> {
+    ) -> Result<Stored, FieldError> {
         let stored = self.marched_on(pool, sim, window, size, true)?;
-        if stored.read.horizon_steps > 0xffff {
-            return Err(ComputeError(format!(
-                "the horizon {} is {} sync boundaries, past the 65535 a stored step count holds",
-                sim.horizon.t, stored.read.horizon_steps
-            )));
-        }
+        check_steps(sim, &stored.read)?;
         Ok(stored)
     }
 
@@ -335,7 +401,7 @@ impl Cpu {
         window: Window,
         size: [usize; 2],
         word: bool,
-    ) -> Result<Stored, ComputeError> {
+    ) -> Result<Stored, FieldError> {
         let (outcomes, records, read) = self.copies_on(pool, sim, window, size, word, 0)?;
         Ok(Stored {
             field: Field { size, outcomes },
@@ -355,16 +421,40 @@ impl Cpu {
         size: [usize; 2],
         word: bool,
         e: u32,
-    ) -> Result<(Vec<Outcome>, Vec<Record>, kernel::payload::ReadParams), ComputeError> {
+    ) -> Result<Copies, FieldError> {
+        Ok(self
+            .copies_until(pool, sim, window, size, word, e, None)?
+            .expect("a job with no cancel flag is never cancelled"))
+    }
+
+    /// [`Cpu::copies_on`], `None` where `cancel` was set before every sample was marched.
+    #[allow(clippy::too_many_arguments)]
+    fn copies_until(
+        &self,
+        pool: &crate::pool::Pool,
+        sim: &SimConfig,
+        window: Window,
+        size: [usize; 2],
+        word: bool,
+        e: u32,
+        cancel: Option<&Cancel>,
+    ) -> Result<Option<Copies>, FieldError> {
         let marcher = Marcher::new(sim, window, size, word)?;
         let n = marcher.len();
-        let (outcomes, records) = pool
+        let Some(done) = pool
             .map(n * (e as usize + 1), |j| {
-                marcher.copy(j % n, (j / n) as u32)
+                if cancel.is_some_and(Cancel::is_set) {
+                    return Ok(None);
+                }
+                marcher.copy(j % n, (j / n) as u32).map(Some)
             })?
             .into_iter()
-            .unzip();
-        Ok((outcomes, records, marcher.read()))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Ok(None);
+        };
+        let (outcomes, records) = done.into_iter().unzip();
+        Ok(Some((outcomes, records, marcher.read())))
     }
 
     /// The field of `e + 1` copies per sample ([`Supersampled`]) on the workers of `pool`: copy 0 is
@@ -376,14 +466,9 @@ impl Cpu {
         window: Window,
         size: [usize; 2],
         e: u32,
-    ) -> Result<Supersampled, ComputeError> {
+    ) -> Result<Supersampled, FieldError> {
         let (outcomes, records, read) = self.copies_on(pool, sim, window, size, true, e)?;
-        if read.horizon_steps > 0xffff {
-            return Err(ComputeError(format!(
-                "the horizon {} is {} sync boundaries, past the 65535 a stored step count holds",
-                sim.horizon.t, read.horizon_steps
-            )));
-        }
+        check_steps(sim, &read)?;
         Ok(Supersampled {
             copies: e,
             size,
@@ -402,24 +487,25 @@ pub struct Marcher {
     decode_key: SimConfig,
     key: MarchKey,
     rule: crate::contract::sim_config::EscapeRule,
-    params: HgParams<f32>,
-    k_target: u32,
+    occupant: occupant::Bound,
+    grid: record::Grid,
     word: bool,
     horizon: f64,
 }
 
 impl Marcher {
-    /// The march of `sim`'s chart over `window`, `size` samples, the words marched where `word`. An error where the
-    /// sim key cannot be computed.
+    /// The march of `sim`'s chart over `window`, `size` samples, by `sim`'s occupant ([`occupant::bind`]), the words
+    /// marched where `word`. An error where the sim key cannot be computed, or where the field refuses its occupant
+    /// ([`occupant::OccupantRefused`]).
     pub fn new(
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
         word: bool,
-    ) -> Result<Self, ComputeError> {
-        let key = uniforms_for(sim).map_err(|e| ComputeError(format!("{e:?}")))?;
-        let params = heggie_params();
-        let k_target = boundaries(sim.horizon.t, &params);
+    ) -> Result<Self, FieldError> {
+        let key = uniforms_for(sim)?;
+        let occupant = occupant::bind(sim.integrator)?;
+        let grid = record::Grid::of(occupant.own_sampling, &key, sim.horizon.t);
         let quad = Quad {
             chart: latent(sim),
             window,
@@ -434,8 +520,8 @@ impl Marcher {
             decode_key,
             key,
             rule: sim.escape.rule,
-            params,
-            k_target,
+            occupant,
+            grid,
             word,
             horizon: sim.horizon.t,
         })
@@ -452,41 +538,50 @@ impl Marcher {
     }
 
     /// Copy `copy` of sample `i`, row-major: copy 0 is the field's own sample.
-    pub fn copy(&self, i: usize, copy: u32) -> Result<(Outcome, Record), ComputeError> {
+    pub fn copy(&self, i: usize, copy: u32) -> Result<(Outcome, Record), FieldError> {
+        let (outcome, record, _) = self.carrying(i, copy)?;
+        Ok((outcome, record))
+    }
+
+    /// [`Marcher::copy`] with the trajectory's carried buffer where its march ended, `None` where the dispatch-time
+    /// label settled the sample with no march: the occupant's own numbers, which say which occupant marched it.
+    pub fn carrying(
+        &self,
+        i: usize,
+        copy: u32,
+    ) -> Result<(Outcome, Record, Option<Carried<f32>>), FieldError> {
         let out = decode_only_with::<Latent<f32>, Defaults>(
             &self.quad.chart,
             ensemble::point(&self.quad, i, copy),
             &self.decode_key,
             None,
-        )?;
-        let s = record::sample_under(
+        )
+        .map_err(|e| FieldError::Decode(e.0))?;
+        let s = (self.occupant.march)(
             self.rule,
+            &self.grid,
             &narrow(&out.ic),
             out.degenerate,
             self.key.radius,
-            self.k_target,
-            &self.params,
             self.key.stop_on_escape,
             self.word,
         );
-        Ok((
-            s.outcome,
-            Record {
-                sim: s.sim,
-                word: s.word,
-                ic: record::narrow_descriptor(&out.descriptor),
-            },
-        ))
+        let record = Record {
+            sim: s.sim,
+            word: s.word,
+            ic: record::narrow_descriptor(&out.descriptor),
+        };
+        Ok((s.outcome, record, s.end))
     }
 
     /// Sample `i`: [`Marcher::copy`] 0.
-    pub fn sample(&self, i: usize) -> Result<(Outcome, Record), ComputeError> {
+    pub fn sample(&self, i: usize) -> Result<(Outcome, Record), FieldError> {
         self.copy(i, 0)
     }
 
     /// The read side's values for the records.
     pub fn read(&self) -> kernel::payload::ReadParams {
-        record::read_params(self.k_target, &self.params)
+        self.grid.read()
     }
 
     /// The field of `outcomes` with their `records`, both `w·h` in the field's order, as [`Cpu::stored_on`] returns
@@ -495,14 +590,9 @@ impl Marcher {
         &self,
         outcomes: Vec<Outcome>,
         records: Vec<Record>,
-    ) -> Result<Stored, ComputeError> {
+    ) -> Result<Stored, FieldError> {
         let read = self.read();
-        if read.horizon_steps > 0xffff {
-            return Err(ComputeError(format!(
-                "the horizon {} is {} sync boundaries, past the 65535 a stored step count holds",
-                self.horizon, read.horizon_steps
-            )));
-        }
+        error::check_horizon_steps(self.horizon, read.horizon_steps)?;
         Ok(Stored {
             field: Field {
                 size: self.quad.size,
@@ -515,12 +605,12 @@ impl Marcher {
 }
 
 /// The field through the CPU backend: [`Cpu`]'s [`FieldBackend::field`].
-pub fn field(sim: &SimConfig, window: Window, size: [usize; 2]) -> Result<Field, ComputeError> {
+pub fn field(sim: &SimConfig, window: Window, size: [usize; 2]) -> Result<Field, FieldError> {
     Cpu.field(sim, window, size)
 }
 
 /// The field with each sample's stored record through the CPU backend: [`Cpu`]'s [`FieldBackend::stored`].
-pub fn stored(sim: &SimConfig, window: Window, size: [usize; 2]) -> Result<Stored, ComputeError> {
+pub fn stored(sim: &SimConfig, window: Window, size: [usize; 2]) -> Result<Stored, FieldError> {
     Cpu.stored(sim, window, size)
 }
 
@@ -531,6 +621,6 @@ pub fn supersampled(
     window: Window,
     size: [usize; 2],
     e: u32,
-) -> Result<Supersampled, ComputeError> {
-    Cpu.supersampled_on(crate::pool::shared()?, sim, window, size, e)
+) -> Result<Supersampled, FieldError> {
+    Cpu.supersampled_on(shared_pool()?, sim, window, size, e)
 }

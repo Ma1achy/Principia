@@ -147,7 +147,7 @@ pub fn decode<S: Selection, R: LinkReal>(z_cfg: [R; 2], masses: &Masses<R>) -> C
 }
 
 /// The canonical-frame configuration at `(α, β)`, whatever links gave them: [`hyperspherical`], then [`reconstruct`].
-/// [`decode`]'s tail, and the recreation of a record made under a retired `β` link (`crate::decode::retired`).
+/// [`decode`]'s tail.
 #[inline]
 pub fn from_angles<R: LinkReal>(alpha: R, beta: R, masses: &Masses<R>) -> Config<R> {
     let (rho_t, lambda_t) = hyperspherical(alpha, beta);

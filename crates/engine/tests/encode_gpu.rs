@@ -219,7 +219,7 @@ fn half_axis() -> Vec<[f32; 2]> {
 
 /// The half-axis's `β` on one backend: `π̂`'s bits at every operand.
 fn check_half_axis<R: LinkReal>(betas: &[R], pairs: &[[f32; 2]], backend: &str) {
-    let pi = R::LIT_7;
+    let pi = R::PI_IMAGE;
     assert_eq!(
         betas.len(),
         pairs.len(),

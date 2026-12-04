@@ -6,6 +6,9 @@
 - id: TASK-C1-02
   milestone: C1
   title: A golden frame
+- id: TASK-C1-03
+  milestone: C1
+  title: The real app's picture follows the view
 - id: TASK-M2-57
   milestone: C2
   title: The decoder's mirror step removed, latent β over the full circle, under the owner's bitwise check
@@ -1627,7 +1630,7 @@
   - TASK-M2-90
 - id: TASK-M7-44
   milestone: C7
-  title: 'The embedding''s tiers: the tier table, the drop from the bottom and never below physics, the colour flag and layout version 4, the report, old records, and capacity re-measured'
+  title: 'The embedding''s tiers: the tier table, the drop from the bottom and never below physics, the colour flag and layout version 4, the report, and capacity re-measured'
   depends_on:
   - TASK-M7-31
   - TASK-M7-32

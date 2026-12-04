@@ -28,15 +28,7 @@ pub const LOOP: f64 = 0.22;
 /// enough that part of it is faint and part solid.
 pub const OUT_OF_PLANE: f64 = 0.35;
 
-/// A number in `[0, 1)` from `x`: the fractional part of a large sine, a fixed hash (placeholder content).
-pub fn hash(x: f64) -> f64 {
-    let h = (x.sin() * 43_758.545_3).fract();
-    if h < 0.0 {
-        h + 1.0
-    } else {
-        h
-    }
-}
+pub use crate::defaults::hash;
 
 /// A fixed number in `[0, 1)` for `ic` and `salt`.
 fn ic_hash(ic: &Latent, salt: f64) -> f64 {

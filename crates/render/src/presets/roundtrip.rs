@@ -19,29 +19,22 @@
 //!
 //! **The reference** (Part 4, "One norm for every round trip"; Part 1's T2; Part 8's T2; R-544). `D(E(x))` is `C(x)`
 //! (Part 1's T3), so the second decode is measured against the first where the chart's decode lands on `C`'s section,
-//! and against `C` of it where it does not. Every chart's lands on it since TASK-M2-57 took `C`'s mirror step out
-//! (R-865); before then the shape sphere chart decoded with `C`'s step 3 not taken, so a lower-hemisphere pixel was off
-//! the section and `C` mirrored it (`validation::roundtrip`'s `Against::Canonical`). The chart's decode says which
-//! (`FragDecode.on_section`, the kernel's `FragmentChart::ON_SECTION`); `C(x)` is the generated encode's own
-//! (`FragEncoded.canonical`), so no preset names a chart and nothing of `C` is written by hand.
+//! and against `C` of it where it does not. The chart's decode says which (`FragDecode.on_section`, the kernel's
+//! `FragmentChart::ON_SECTION`); `C(x)` is the generated encode's own (`FragEncoded.canonical`), so no preset names a
+//! chart and nothing of `C` is written by hand.
 //!
-//! **Tagged expected** (Part 8: "Legitimate bright regions: clamp boundaries, feasibility edges, the mirror tie —
-//! tagged expected, not bugs"), each read off what the trip itself reports, by [`Class`], in this order:
+//! **Tagged expected** (Part 8: "Legitimate bright regions: clamp boundaries, feasibility edges" — tagged expected,
+//! not bugs), each read off what the trip itself reports, by [`Class`], in this order:
 //! - **feasibility**: either decode is `DEGENERATE` (its tag word non-zero; the invariant charts' infeasible pairs, an
 //!   energy target out of reach), so the state is not the pixel's;
 //! - **clamp**: the encode reports `lookup_clamped`, a control past its clamp (notices bits 8 to 15) or the coincident
-//!   inner pair (bit 0; R-13);
-//! - **mirror tie**: the encode reports notices bit 1, `lookup_mirrored`, on a chart whose decode lands on `C`'s section
-//!   ([`tie_notices`]). The encode never sets it since TASK-M2-57 took `C`'s mirror step out (R-865; the bit is
-//!   retired, the others in place), so no pixel takes this class; its code and hue stay so the words view's codes do
-//!   not move. Was: there the decoded state had `λ̃_y ≥ 0`, so the mirror fired only where rounding put `λ̃_y` past
-//!   `−δ_λ`, at the tie (R-82), and `D(E(x))` was the mirror image, measured against `x`.
+//!   inner pair (bit 0).
 //!
 //! **Its colour** (Discipline 1: ROUNDTRIP-red means the same thing every time). The brightness is the residual
 //! log-scaled from `ε_phys`: `b = min(log₂ ρ / SPAN, 1)` for `ρ > 1`, 0 at or below it, [`SPAN`] octaves to full scale.
 //! An untagged pixel is `(b, 0, 0)`: black within tolerance, red past it, the one colour with a red channel, so any red
 //! is a defect. A tagged pixel draws its tag's hue with no red, at `FLOOR + (1 − FLOOR)·b`, so its tag shows even
-//! where its residual stays small: feasibility cyan `(0, t, t)`, clamp blue `(0, 0, t)`, mirror tie green `(0, t, 0)`.
+//! where its residual stays small: feasibility cyan `(0, t, t)`, clamp blue `(0, 0, t)`.
 //! A non-finite value among the trip's states, or a non-finite residual, draws the invalid hatch (Discipline 2), tested
 //! on its bits before any arithmetic (R-436). [`colour`] is the CPU twin.
 
@@ -64,7 +57,7 @@ pub fn eps_phys() -> f64 {
 }
 
 /// What a pixel's trip is, by the first that holds, in this order: [`Class::Invalid`] a non-finite value, then the
-/// three tags, then [`Class::Untagged`].
+/// two tags, then [`Class::Untagged`]. The words view's code 3 is unused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
     /// Every value finite, no tag: held to `ε_phys`.
@@ -73,16 +66,13 @@ pub enum Class {
     Feasibility = 1,
     /// The encode's `lookup_clamped`.
     Clamp = 2,
-    /// The encode's `lookup_mirrored` where the decode lands on `C`'s section: R-82's tie ([`tie_notices`]). No pixel
-    /// takes it since TASK-M2-57: the encode never sets the bit (R-865).
-    MirrorTie = 3,
     /// A non-finite value among the trip's states or its residual.
     Invalid = 4,
 }
 
 impl Class {
     /// The class of a trip whose decodes' tag words are `tag` and `tag_free` and whose notices word is `notices`, the
-    /// encode's as [`tie_notices`] passes it, `finite` where every value is finite.
+    /// encode's, `finite` where every value is finite.
     pub fn of(finite: bool, tag: u32, tag_free: u32, notices: u32) -> Class {
         if !finite {
             Class::Invalid
@@ -90,8 +80,6 @@ impl Class {
             Class::Feasibility
         } else if notices & CLAMPED != 0 {
             Class::Clamp
-        } else if notices & MIRRORED != 0 {
-            Class::MirrorTie
         } else {
             Class::Untagged
         }
@@ -103,7 +91,6 @@ impl Class {
             Class::Untagged,
             Class::Feasibility,
             Class::Clamp,
-            Class::MirrorTie,
             Class::Invalid,
         ]
         .into_iter()
@@ -113,21 +100,6 @@ impl Class {
 
 /// The notices bits that are `lookup_clamped`: the coincident inner pair (bit 0) and the eight controls (bits 8 to 15).
 pub const CLAMPED: u32 = 0xff01;
-
-/// The notices bit that was `lookup_mirrored`, retired by TASK-M2-57 (R-865): the encode never sets it.
-pub const MIRRORED: u32 = 2;
-
-/// The encode's notices word as the class reads it: whole where the chart's decode lands on `C`'s section
-/// (`on_section`), so its mirror bit is R-82's tie; with the mirror bit cleared off it, where the mirror would be `C`'s
-/// own and the residual is measured against `C(x)` (the shape sphere before TASK-M2-57, R-544; no chart since). The CPU
-/// twin of the view's `roundtrip_tie_notices`.
-pub fn tie_notices(notices: u32, on_section: bool) -> u32 {
-    if on_section {
-        notices
-    } else {
-        notices & !MIRRORED
-    }
-}
 
 /// `‖y − x‖_phys` (REQ-ENC-029), `x` the reference: the largest of `|Δmᵢ|`, `‖Δrᵢ‖/R_x` and `‖Δpᵢ‖/P_x`, `R_x` and
 /// `P_x` `x`'s extents floored at 1. The CPU twin of the view's `roundtrip_phys`, each state `(m, r, p)`.
@@ -191,7 +163,6 @@ pub fn colour(class: Class, ratio: f64, frag_xy: [f64; 2]) -> [f64; 3] {
         Class::Untagged => [b, 0.0, 0.0],
         Class::Feasibility => [0.0, t, t],
         Class::Clamp => [0.0, 0.0, t],
-        Class::MirrorTie => [0.0, t, 0.0],
     }
 }
 
@@ -245,14 +216,8 @@ fn roundtrip_phys(x: FragCanonical, y: FragFree, bad: bool) -> f32 {{
     return worst;
 }}
 
-// The notices word as the class reads it (render::presets::roundtrip::tie_notices): whole on a chart whose decode lands
-// on C's section, where the mirror bit is R-82's tie; its mirror bit cleared off it (the shape sphere, R-544).
-fn roundtrip_tie_notices(notices: u32, on_section: bool) -> u32 {{
-    return select(notices & ~{MIRRORED}u, notices, on_section);
-}}
-
 // The class (render::presets::roundtrip::Class) of a trip, the first that holds: 4 invalid, 1 either decode DEGENERATE,
-// 2 lookup_clamped, 3 lookup_mirrored, else 0.
+// 2 lookup_clamped, else 0.
 fn roundtrip_class(invalid: bool, tag: u32, tag_free: u32, notices: u32) -> u32 {{
     if (invalid) {{
         return 4u;
@@ -262,9 +227,6 @@ fn roundtrip_class(invalid: bool, tag: u32, tag_free: u32, notices: u32) -> u32 
     }}
     if ((notices & {CLAMPED:#x}u) != 0u) {{
         return 2u;
-    }}
-    if ((notices & {MIRRORED}u) != 0u) {{
-        return 3u;
     }}
     return 0u;
 }}
@@ -290,7 +252,7 @@ fn roundtrip_of(d: FragDecode) -> RoundTrip {{
     let residual = roundtrip_phys(against, back, bad);
     let invalid = bad || preset_non_finite(bitcast<u32>(residual));
     o.ratio = select(residual / ROUNDTRIP_EPS_PHYS, 0.0, invalid);
-    o.kind = roundtrip_class(invalid, d.tag, back.tag, roundtrip_tie_notices(e.notices, d.on_section));
+    o.kind = roundtrip_class(invalid, d.tag, back.tag, e.notices);
     return o;
 }}
 
@@ -302,7 +264,6 @@ fn roundtrip_colour(t: RoundTrip, frag_xy: vec2<f32>) -> vec3<f32> {{
         case 0u: {{ return vec3<f32>(b, 0.0, 0.0); }}
         case 1u: {{ return vec3<f32>(0.0, s, s); }}
         case 2u: {{ return vec3<f32>(0.0, 0.0, s); }}
-        case 3u: {{ return vec3<f32>(0.0, s, 0.0); }}
         default: {{ return debug_invalid(frag_xy); }}
     }}
 }}

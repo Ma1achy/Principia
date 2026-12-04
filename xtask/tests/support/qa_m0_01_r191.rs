@@ -29,12 +29,9 @@ pub fn manifest(name: &str, extra: &str) -> String {
     format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{extra}")
 }
 
-/// kernel's manifest with its build-dependency on ledger (R-185), then `extra`.
+/// kernel's manifest, then `extra`.
 pub fn kernel_manifest(extra: &str) -> String {
-    manifest(
-        "kernel",
-        &format!("\n[build-dependencies]\nledger = {{ path = \"../ledger\" }}\n{extra}"),
-    )
+    manifest("kernel", extra)
 }
 
 /// Writes the workspace for `case`; `files` (paths relative to the root) are written last, over the defaults, which
@@ -52,7 +49,6 @@ pub fn workspace(case: &str, files: &[(&str, &str)]) -> PathBuf {
         ("crates/ledger/Cargo.toml".into(), manifest("ledger", "")),
         ("crates/ledger/src/lib.rs".into(), "pub fn ledger() {}\n".into()),
         ("crates/kernel/Cargo.toml".into(), kernel_manifest("")),
-        ("crates/kernel/build.rs".into(), "use ledger as _;\nfn main() {}\n".into()),
         ("crates/kernel/src/lib.rs".into(), "pub fn kernel() {}\n".into()),
         (
             "crates/validation/Cargo.toml".into(),

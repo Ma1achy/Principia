@@ -10,12 +10,12 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use engine::compute::ComputeError;
 use engine::contract::canvas::Canvas;
 use engine::contract::render_state::{NodeId, Occupant, StainGraph};
 use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::sim_config::{SimConfig, Window};
 use engine::contract::view_ui::Mode;
+use engine::field::FieldError;
 use engine::field::{Cpu, Field, FieldBackend, Outcome, Stored};
 use engine::presets;
 
@@ -230,7 +230,7 @@ impl FieldBackend for Counting {
         _sim: &SimConfig,
         _window: Window,
         size: [usize; 2],
-    ) -> Result<Field, ComputeError> {
+    ) -> Result<Field, FieldError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         let outcomes = (0..(size[0] * size[1]) as u32)
             .map(|i| Outcome {
@@ -246,9 +246,9 @@ impl FieldBackend for Counting {
         _sim: &SimConfig,
         _window: Window,
         _size: [usize; 2],
-    ) -> Result<Stored, ComputeError> {
+    ) -> Result<Stored, FieldError> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        Err(ComputeError("no records".into()))
+        Err(FieldError::NoRecords)
     }
 }
 

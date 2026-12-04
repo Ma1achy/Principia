@@ -1,7 +1,8 @@
-//! The compute-pipeline entry point (R-297; REQ-SYS-074): the per-backend modes the session header records, the path
-//! each backend and setting take, the passthrough's MSL (fast-math off first, the buffers at wgpu's indices, their
-//! sizes beside them), the interface it is built from, and a dispatch through it on the run's GPU, its buffers and their
-//! sizes bound. Each test registers the control that must make it fail (R-176).
+//! The compute-pipeline entry point: the per-backend modes the session header records, the path each backend and
+//! setting take, the passthrough's MSL (fast-math off first, the buffers at wgpu's indices, their sizes beside them),
+//! the HLSL for DX12 (the buffers at the registers wgpu's root signature gives them), the interface they are built
+//! from, and a dispatch through it on the run's GPU, its buffers and their sizes bound. Each test registers the
+//! control that must make it fail.
 
 use super::*;
 
@@ -67,8 +68,8 @@ fn modes(compute: StageMode, display: StageMode) -> Option<CompiledModes> {
     })
 }
 
-/// Metal: compute follows the setting, the display stages on; Vulkan: every stage off, whatever the setting; DX12 and
-/// WebGPU: unknown; no GPU: nothing compiled (R-297, R-303, R-308).
+/// Metal and DX12: compute follows the setting, the display stages on; Vulkan: every stage off, whatever the setting;
+/// WebGPU: unknown; no GPU: nothing compiled.
 fn check_modes(modes_of: Modes) {
     use StageMode::{Off, On, Unknown};
     for (api, setting, want) in [
@@ -76,7 +77,8 @@ fn check_modes(modes_of: Modes) {
         (Api::Metal, FastMath::On, modes(On, On)),
         (Api::Vulkan, FastMath::Off, modes(Off, Off)),
         (Api::Vulkan, FastMath::On, modes(Off, Off)),
-        (Api::Dx12, FastMath::Off, modes(Unknown, Unknown)),
+        (Api::Dx12, FastMath::Off, modes(Off, On)),
+        (Api::Dx12, FastMath::On, modes(On, On)),
         (Api::Webgpu, FastMath::On, modes(Unknown, Unknown)),
         (Api::None, FastMath::On, None),
     ] {
@@ -103,8 +105,9 @@ validation::negative_control!(
 /// The path under test, or a control's broken one.
 type PathOf = fn(wgpu::Backend, FastMath) -> Result<(Path, StageMode), ComputeError>;
 
-/// Metal off is the passthrough, compiled off; Metal on and Vulkan are wgpu's own path, Vulkan compiled off; another
-/// backend has no path. The features are the passthrough's on Metal and none elsewhere.
+/// Metal off is the passthrough, compiled off; DX12 off is the HLSL path, compiled off; Metal on, DX12 on and Vulkan
+/// are wgpu's own path, Vulkan compiled off; another backend has no path. The features are the passthrough's on Metal
+/// and DX12 and none elsewhere.
 fn check_paths(path_of: PathOf) {
     use StageMode::{Off, On};
     for (backend, setting, want) in [
@@ -116,6 +119,8 @@ fn check_paths(path_of: PathOf) {
         (wgpu::Backend::Metal, FastMath::On, (Path::Wgpu, On)),
         (wgpu::Backend::Vulkan, FastMath::Off, (Path::Wgpu, Off)),
         (wgpu::Backend::Vulkan, FastMath::On, (Path::Wgpu, Off)),
+        (wgpu::Backend::Dx12, FastMath::Off, (Path::Hlsl, Off)),
+        (wgpu::Backend::Dx12, FastMath::On, (Path::Wgpu, On)),
     ] {
         assert_eq!(
             path_of(backend, setting),
@@ -123,10 +128,10 @@ fn check_paths(path_of: PathOf) {
             "{backend:?} with the setting {setting:?} takes the wrong path"
         );
     }
-    for backend in [wgpu::Backend::Gl, wgpu::Backend::Dx12] {
+    for backend in [wgpu::Backend::Gl, wgpu::Backend::BrowserWebGpu] {
         let err =
             path_of(backend, FastMath::Off).expect_err("a backend with no known path is accepted");
-        assert!(err.0.contains("R-297"), "{err}");
+        assert!(err.0.contains(&format!("{backend:?}")), "{err}");
         assert_eq!(
             err.to_string(),
             err.0,
@@ -135,6 +140,10 @@ fn check_paths(path_of: PathOf) {
     }
     assert_eq!(
         required_features(wgpu::Backend::Metal),
+        wgpu::Features::PASSTHROUGH_SHADERS
+    );
+    assert_eq!(
+        required_features(wgpu::Backend::Dx12),
         wgpu::Features::PASSTHROUGH_SHADERS
     );
     assert_eq!(
@@ -329,6 +338,44 @@ fn compute_entry_passthrough_descriptor() {
     check_descriptor(passthrough_descriptor);
 }
 
+/// The DX12 descriptor under test, or a control's broken one.
+type DescribeDxbc = for<'a> fn(&'a str, Vec<u8>, &'a str, [u32; 3]) -> PassthroughDescriptor<'a>;
+
+/// The descriptor holds the label, the bytecode in the `dxil` field and nothing else to compile, and the one entry
+/// point with its workgroup size.
+fn check_dxbc_descriptor(describe: DescribeDxbc) {
+    let wrong = "the DX12 passthrough descriptor is not the bytecode's";
+    let d = describe("probe", b"DXBC".to_vec(), "k", [8, 2, 1]);
+    assert_eq!(d.label, Some("probe"), "{wrong}");
+    assert_eq!(d.dxil.as_deref(), Some(b"DXBC".as_slice()), "{wrong}");
+    assert!(
+        d.hlsl.is_none() && d.msl.is_none() && d.spirv.is_none() && d.wgsl.is_none(),
+        "{wrong}: wgpu compiles an `hlsl` field itself, without IEEE strictness"
+    );
+    let entries: Vec<_> = d
+        .entry_points
+        .iter()
+        .map(|e| (e.name.as_ref(), e.workgroup_size))
+        .collect();
+    assert_eq!(entries, [("k", (8, 2, 1))], "{wrong}");
+}
+
+#[test]
+fn compute_entry_dxbc_descriptor() {
+    check_dxbc_descriptor(dxbc_descriptor);
+}
+
+validation::negative_control!(
+    compute_entry_dxbc_descriptor,
+    "a descriptor that also carries HLSL source, which wgpu would compile itself",
+    expected = "wgpu compiles an `hlsl` field itself",
+    check_dxbc_descriptor(|label, bytecode, name, size| {
+        let mut d = dxbc_descriptor(label, bytecode, name, size);
+        d.hlsl = Some("[numthreads(1, 1, 1)] void k() {}".into());
+        d
+    })
+);
+
 validation::negative_control!(
     compute_entry_passthrough_descriptor,
     "a descriptor whose workgroup size is reversed",
@@ -442,6 +489,7 @@ fn check_dispatch(setting: FastMath, sizes_expected: SizesExpected) {
     let backend = h.adapter_info().backend;
     let api = match backend {
         wgpu::Backend::Metal => Api::Metal,
+        wgpu::Backend::Dx12 => Api::Dx12,
         _ => Api::Vulkan,
     };
     assert_eq!(
@@ -517,3 +565,184 @@ validation::negative_control!(
     expected = "the bind groups are not the module's two",
     check_dispatch(FastMath::On, |_, _| true)
 );
+
+/// The HLSL under test, or a control's broken one.
+type TranslateHlsl = fn(&str, &str) -> Result<(String, String), ComputeError>;
+
+fn translate_hlsl(wgsl: &str, entry: &str) -> Result<(String, String), ComputeError> {
+    let (module, info, iface) = interface(wgsl, entry)?;
+    hlsl::hlsl_source(&module, &info, entry, &iface)
+}
+
+/// Each buffer is at the register of its class that wgpu's DX12 root signature gives it, counted on across groups in
+/// binding order (`a`, `b` read-only, so `t0`, `t1`; `out` read-write, so `u0`; a uniform is `b0`), a runtime-sized
+/// buffer's length is read in the shader, so no sizes buffer is bound, workgroup memory is allowed, and the entry
+/// point keeps its name and workgroup size.
+fn check_hlsl(translate: TranslateHlsl) {
+    let (lengths, name) = translate(LENGTHS, "lengths").expect("LENGTHS is not translated");
+    assert_eq!(name, "lengths");
+    for arg in [
+        "ByteAddressBuffer a : register(t0);",
+        "ByteAddressBuffer b : register(t1);",
+        "RWByteAddressBuffer out_ : register(u0);",
+        "GetDimensions",
+        "[numthreads(8, 2, 1)]",
+        "void lengths(",
+    ] {
+        assert!(
+            lengths.contains(arg),
+            "the HLSL does not hold `{arg}`: each buffer at the register wgpu's root signature gives it:\n{lengths}"
+        );
+    }
+    let (fixed, _) = translate(FIXED, "fixed").expect("FIXED is not translated");
+    assert!(
+        fixed.contains("cbuffer k : register(b0)")
+            && fixed.contains("RWByteAddressBuffer out_ : register(u0);"),
+        "the HLSL does not bind the uniform at `b0` and the buffer at `u0`:\n{fixed}"
+    );
+    let (shared, _) = translate(SHARED, "staged").expect("workgroup memory is refused");
+    assert!(
+        shared.contains("groupshared uint scratch[64];"),
+        "the HLSL does not declare the workgroup memory:\n{shared}"
+    );
+}
+
+#[test]
+fn compute_entry_hlsl_registers() {
+    check_hlsl(translate_hlsl);
+}
+
+validation::negative_control!(
+    compute_entry_hlsl_registers,
+    "HLSL with every buffer in the one register class, as if the layout didn't tell them apart",
+    expected = "the HLSL does not hold `ByteAddressBuffer a : register(t0);`",
+    check_hlsl(|wgsl, entry| {
+        translate_hlsl(wgsl, entry).map(|(hlsl, name)| (hlsl.replace("(t", "(u"), name))
+    })
+);
+
+/// The register map counts each class apart, on across groups, all in space 0: two uniforms, two read-only and two
+/// read-write buffers interleaved over two groups.
+fn check_register_map(map_of: fn(&[Binding]) -> naga::back::hlsl::BindingMap) {
+    use wgpu::BufferBindingType::{Storage, Uniform};
+    let bindings = [
+        (0, 0, Uniform),
+        (0, 1, Storage { read_only: true }),
+        (0, 2, Storage { read_only: false }),
+        (1, 0, Uniform),
+        (1, 1, Storage { read_only: false }),
+        (1, 2, Storage { read_only: true }),
+    ]
+    .map(|(group, binding, ty)| Binding { group, binding, ty });
+    let map = map_of(&bindings);
+    // Each binding's register and space: constant buffers from `b0`, read-only from `t0`, read-write from `u0`.
+    for ((group, binding), want) in [
+        ((0, 0), 0),
+        ((0, 1), 0),
+        ((0, 2), 0),
+        ((1, 0), 1),
+        ((1, 1), 1),
+        ((1, 2), 1),
+    ] {
+        let target = map
+            .get(&naga::ResourceBinding { group, binding })
+            .unwrap_or_else(|| panic!("@group({group}) @binding({binding}) has no register"));
+        assert_eq!(
+            (target.space, target.register),
+            (0, want),
+            "@group({group}) @binding({binding}) is not at the register wgpu's root signature gives it"
+        );
+    }
+}
+
+#[test]
+fn compute_entry_hlsl_register_map() {
+    check_register_map(hlsl::register_map);
+}
+
+validation::negative_control!(
+    compute_entry_hlsl_register_map,
+    "one register counter for every class",
+    expected = "is not at the register wgpu's root signature gives it",
+    check_register_map(|bindings| {
+        let mut map = naga::back::hlsl::BindingMap::new();
+        for (register, b) in (0u32..).zip(bindings) {
+            map.insert(
+                naga::ResourceBinding {
+                    group: b.group,
+                    binding: b.binding,
+                },
+                naga::back::hlsl::BindTarget {
+                    register,
+                    ..Default::default()
+                },
+            );
+        }
+        map
+    })
+);
+
+/// FXC compiles the translation with IEEE strictness, and refuses broken source; run on Windows with the `dx12`
+/// feature, where the compiler is.
+#[cfg(all(windows, feature = "dx12"))]
+mod fxc {
+    use super::*;
+
+    type Compile = fn(&str, &str) -> Result<Vec<u8>, ComputeError>;
+
+    /// `LENGTHS` compiles to bytecode that begins `DXBC`, and source that is not HLSL is an error naming FXC.
+    fn check_compile(compile: Compile) {
+        let (module, info, iface) = interface(LENGTHS, "lengths").expect("LENGTHS is refused");
+        let (source, name) = hlsl::hlsl_source(&module, &info, "lengths", &iface).expect("HLSL");
+        let bytes = compile(&source, &name).unwrap_or_else(|e| panic!("{e}"));
+        assert!(bytes.starts_with(b"DXBC"), "FXC wrote no DXBC container");
+        let err = compile("not hlsl {", &name).expect_err("source that is not HLSL compiles");
+        assert!(err.0.contains("FXC compile of"), "{err}");
+    }
+
+    #[test]
+    fn compute_entry_fxc_compile() {
+        check_compile(hlsl::compile);
+    }
+
+    validation::negative_control!(
+        compute_entry_fxc_compile,
+        "a compile that returns source text, not bytecode",
+        expected = "FXC wrote no DXBC container",
+        check_compile(|source, _| Ok(source.as_bytes().to_vec()))
+    );
+
+    /// A multiply and an add of runtime values, which a relaxed compile may fuse into one `mad`.
+    const MULTIPLY_ADD: &str = "ByteAddressBuffer x : register(t0);\n\
+        RWByteAddressBuffer o : register(u0);\n\
+        [numthreads(1, 1, 1)] void k() {\n\
+            o.Store(0, asuint(asfloat(x.Load(0)) * asfloat(x.Load(4)) + asfloat(x.Load(8))));\n\
+        }";
+
+    /// What `compile` emits for [`MULTIPLY_ADD`] holds no `mad`: the multiply and the add stay two roundings.
+    /// Written before the run on the nightly: the strict listing has `mul` and `add` and no `mad`.
+    fn check_no_contraction(compile: Compile) {
+        let bytes = compile(MULTIPLY_ADD, "k").unwrap_or_else(|e| panic!("{e}"));
+        let listing = hlsl::disassemble(&bytes).unwrap_or_else(|e| panic!("{e}"));
+        assert!(
+            !listing.contains("mad "),
+            "the compile fused a multiply and an add:\n{listing}"
+        );
+    }
+
+    #[test]
+    fn compute_entry_fxc_no_contraction() {
+        check_no_contraction(hlsl::compile);
+    }
+
+    validation::negative_control!(
+        compute_entry_fxc_no_contraction,
+        "the shipped compile call with IEEE strictness cleared",
+        expected = "the compile fused a multiply and an add",
+        check_no_contraction(|source, entry| hlsl::compile_with(
+            source,
+            entry,
+            hlsl::FXC_FLAGS & !windows::Win32::Graphics::Direct3D::Fxc::D3DCOMPILE_IEEE_STRICTNESS
+        ))
+    );
+}

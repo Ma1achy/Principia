@@ -47,7 +47,7 @@ fn config(kernel_variant: KernelVariant) -> SimConfig {
             z_locked: [0.0; 8],
         },
         links: Links::defaults(),
-        integrator: Integrator {},
+        integrator: Integrator::default(),
         kernel_variant,
         horizon: Horizon { t: 0.0 },
         collision: Collision::default(),

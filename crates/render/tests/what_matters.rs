@@ -10,11 +10,9 @@
 //!   and the fixtures, on two payloads: the presentation view of every row, the debug view of every fixture and of
 //!   any row where it drops something else (`dead_things_change_no_bit_*`, in parts so a runner spreads them).
 //!
-//! Each property has a control arm, the proof broken one way: branches forgotten, pointer writes forgotten, `0 * x`
-//! folded, or a planted control that does nothing.
+//! Each property has a control arm, the proof's input broken one way: a branch's condition gone, a pointer write gone,
+//! `0 * x` folded away, or a planted control that does nothing.
 
-#[cfg(feature = "controls")]
-use render::assemble::matters::Forget;
 use render::assemble::matters::{self, Standing};
 use render::assemble::{self, Kind, Node, Occupant, Uniform};
 use render::codegen::Slot;
@@ -217,12 +215,12 @@ fn live(kind: Kind, text: &str) -> Vec<bool> {
         .uniforms
 }
 
-fn check_fixtures() {
+fn check_fixtures(branch: &str) {
     // Pass criteria, written before the first run: `k` is live in BRANCH, POINTER and ZERO_TIMES; `unused` is dead in
     // BRANCH and POINTER; in INPUTS input `a`, `gain` and the field `state` are live, input `b`, `unused` and `ftle`
     // dead; CHOICE's three uniforms are all live.
     assert_eq!(
-        live(Kind::Colour, BRANCH),
+        live(Kind::Colour, branch),
         [true, false],
         "the proof on BRANCH"
     );
@@ -255,21 +253,21 @@ fn check_fixtures() {
 
 #[test]
 fn proof_on_fixtures() {
-    check_fixtures();
+    check_fixtures(BRANCH);
 }
 
 negative_control!(
     proof_on_fixtures,
-    "a proof that forgets branches judges BRANCH's `k` dead",
+    "BRANCH with its condition gone: `k` is dead",
     expected = "the proof on BRANCH",
-    matters::probe::forgetting(Forget::Branches, check_fixtures)
+    check_fixtures(&BRANCH.replace("uniforms.k > 0.5", "false"))
 );
 
 // A picture cannot show this one on every backend: lavapipe draws `0.5 + 0.0 * k` as 0.5 for `k` NaN or infinite,
 // folding the product itself. The proof must not: an IEEE backend draws NaN.
-fn check_zero_times() {
+fn check_zero_times(text: &str) {
     assert_eq!(
-        live(Kind::Colour, ZERO_TIMES),
+        live(Kind::Colour, text),
         [true],
         "the proof judged `0 * k`'s `k` dead"
     );
@@ -278,19 +276,19 @@ fn check_zero_times() {
 #[test]
 fn zero_times_reaches() {
     // Pass criterion: `k` in `0.0 * k` can reach the picture.
-    check_zero_times();
+    check_zero_times(ZERO_TIMES);
 }
 
 negative_control!(
     zero_times_reaches,
-    "a proof that folds `0 * x` judges ZERO_TIMES's `k` dead",
+    "ZERO_TIMES with `0 * x` folded to 0: `k` is dead",
     expected = "judged `0 * k`'s `k` dead",
-    matters::probe::forgetting(Forget::ZeroTimes, check_zero_times)
+    check_zero_times(&ZERO_TIMES.replace("0.5 + 0.0 * uniforms.k", "0.5"))
 );
 
 /// DIVISOR assembled: its dead `x` and `n` are dropped and it compiles.
-fn check_divisor() {
-    let stain = Stain::new(showing(Kind::Colour, Occupant::Custom(DIVISOR.into())))
+fn check_divisor(text: &str) {
+    let stain = Stain::new(showing(Kind::Colour, Occupant::Custom(text.into())))
         .unwrap_or_else(|e| panic!("{e}"));
     let f = assemble::assemble(&stain, Tier::FULL)
         .unwrap_or_else(|e| panic!("the dropping assembly of DIVISOR does not compile: {e}"));
@@ -306,14 +304,14 @@ fn check_divisor() {
 #[test]
 fn a_dead_divisor_assembles() {
     // Pass criterion: DIVISOR's `x` and `n` are dropped, and the assembly that drops them compiles.
-    check_divisor();
+    check_divisor(DIVISOR);
 }
 
 negative_control!(
     a_dead_divisor_assembles,
-    "a dropped uniform's reads given a constant zero, which naga folds and refuses",
+    "DIVISOR with the dead reads given their type's zero as a constant, which naga folds and refuses",
     expected = "does not compile",
-    matters::probe::constant_stand_in(check_divisor)
+    check_divisor(&DIVISOR.replace("uniforms.x", "(f32())").replace("uniforms.n", "(i32())"))
 );
 
 fn standing(text: &str, mode: f64) -> Vec<Standing> {
@@ -794,6 +792,48 @@ impl Tally {
     }
 }
 
+/// How a row's graph is assembled in a view with what was judged dead dropped.
+type Dropping = fn(&[Node], View) -> Fragment;
+
+/// The shipped assembly that drops.
+fn dropping(g: &[Node], view: View) -> Fragment {
+    let stain = Stain::new(g.to_vec()).unwrap_or_else(|e| panic!("{e}"));
+    assemble::assemble_view(&stain, Tier::FULL, view).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// `g` with each custom node's text passed through `edit`.
+#[cfg(feature = "controls")]
+fn with_text(g: &[Node], edit: impl Fn(&str) -> String) -> Vec<Node> {
+    g.iter()
+        .map(|n| match &n.occupant {
+            Occupant::Custom(t) => Node {
+                occupant: Occupant::Custom(edit(t)),
+                ..n.clone()
+            },
+            _ => n.clone(),
+        })
+        .collect()
+}
+
+/// The assembly that drops, of the graph with each branch's condition gone: what a proof that did not demand
+/// conditions would judge dead is dropped, though the picture it is drawn beside still reads it.
+#[cfg(feature = "controls")]
+fn dropping_without_conditions(g: &[Node], view: View) -> Fragment {
+    dropping(
+        &with_text(g, |t| t.replace("uniforms.k > 0.5", "false")),
+        view,
+    )
+}
+
+/// The assembly that drops, of the graph with each write through a pointer gone, as above.
+#[cfg(feature = "controls")]
+fn dropping_without_pointer_writes(g: &[Node], view: View) -> Fragment {
+    dropping(
+        &with_text(g, |t| t.replace("put(&x, uniforms.k);", "put(&x, 0.0);")),
+        view,
+    )
+}
+
 /// Row `name` in each view, over `scene`: drawn kept at its defaults, kept with everything judged dead poisoned, a
 /// round for each way a dead uniform is poisoned (one where there is none), and dropped; each the same bits as the
 /// first.
@@ -804,6 +844,7 @@ fn check_row(
     scene: &Scene,
     t: &mut Tally,
     every_view: bool,
+    dropping: Dropping,
 ) {
     let stain = Stain::new(g.to_vec()).unwrap_or_else(|e| panic!("{name}: {e}"));
     t.rows += 1;
@@ -811,8 +852,7 @@ fn check_row(
     for view in [View::Presentation, View::Debug] {
         let kept = assemble::assemble_kept(&stain, Tier::FULL, view)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let dropped = assemble::assemble_view(&stain, Tier::FULL, view)
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let dropped = dropping(g, view);
         let d = &dropped.dropped;
         let gone: Vec<&String> = kept
             .fields
@@ -910,7 +950,15 @@ fn check_rows(h: &GpuHarness, rows: &[(String, Vec<Node>)]) -> Tally {
                     let mut t = Tally::default();
                     for (k, (name, g)) in part {
                         let fixture = name.starts_with("fixture ");
-                        check_row(h, name, g, &scenes[k % scenes.len()], &mut t, fixture);
+                        check_row(
+                            h,
+                            name,
+                            g,
+                            &scenes[k % scenes.len()],
+                            &mut t,
+                            fixture,
+                            dropping,
+                        );
                     }
                     t
                 })
@@ -929,13 +977,13 @@ fn check_rows(h: &GpuHarness, rows: &[(String, Vec<Node>)]) -> Tally {
 
 /// A fixture row checked over every payload.
 #[cfg(feature = "controls")]
-fn check_fixture(h: &GpuHarness, name: &str) {
+fn check_fixture(h: &GpuHarness, name: &str, dropping: Dropping) {
     let (_, g) = fixture_rows()
         .into_iter()
         .find(|(n, _)| n == name)
         .unwrap_or_else(|| panic!("no fixture `{name}`"));
     for scene in payloads() {
-        check_row(h, name, &g, &scene, &mut Tally::default(), true);
+        check_row(h, name, &g, &scene, &mut Tally::default(), true, dropping);
     }
 }
 
@@ -965,15 +1013,14 @@ fn check_part(k: usize) {
     println!("part {k}: {t:?}, in {:.1?}", started.elapsed());
 }
 
-/// The fixture row `name` checked with the proof broken by `forget`.
+/// The fixture row `name` checked with what is dropped judged from the graph with its input broken.
 #[cfg(feature = "controls")]
-fn broken(forget: Forget, name: &str) {
-    let h = gpu();
-    matters::probe::forgetting(forget, || check_fixture(&h, name));
+fn broken(name: &str, dropping: Dropping) {
+    check_fixture(&gpu(), name, dropping);
 }
 
 macro_rules! parts {
-    ($($test:ident: $k:expr, $forget:ident, $fixture:literal;)*) => {$(
+    ($($test:ident: $k:expr, $dropping:ident, $fixture:literal;)*) => {$(
         #[test]
         fn $test() {
             check_part($k);
@@ -981,30 +1028,30 @@ macro_rules! parts {
 
         negative_control!(
             $test,
-            "a proof broken one way drops what reaches the picture, and the picture changes",
+            "what a broken proof would judge dead is dropped, though it reaches the picture, and the picture changes",
             expected = "changed a bit",
-            broken(Forget::$forget, $fixture)
+            broken($fixture, $dropping)
         );
     )*};
 }
 
 parts! {
-    dead_things_change_no_bit_0: 0, Branches, "fixture branch";
-    dead_things_change_no_bit_1: 1, PointerWrites, "fixture pointer";
-    dead_things_change_no_bit_2: 2, Branches, "fixture branch";
-    dead_things_change_no_bit_3: 3, Branches, "fixture branch";
-    dead_things_change_no_bit_4: 4, PointerWrites, "fixture pointer";
-    dead_things_change_no_bit_5: 5, PointerWrites, "fixture pointer";
-    dead_things_change_no_bit_6: 6, Branches, "fixture branch";
-    dead_things_change_no_bit_7: 7, PointerWrites, "fixture pointer";
-    dead_things_change_no_bit_8: 8, Branches, "fixture branch";
-    dead_things_change_no_bit_9: 9, PointerWrites, "fixture pointer";
-    dead_things_change_no_bit_10: 10, Branches, "fixture branch";
-    dead_things_change_no_bit_11: 11, PointerWrites, "fixture pointer";
-    dead_things_change_no_bit_12: 12, Branches, "fixture branch";
-    dead_things_change_no_bit_13: 13, PointerWrites, "fixture pointer";
-    dead_things_change_no_bit_14: 14, Branches, "fixture branch";
-    dead_things_change_no_bit_15: 15, PointerWrites, "fixture pointer";
+    dead_things_change_no_bit_0: 0, dropping_without_conditions, "fixture branch";
+    dead_things_change_no_bit_1: 1, dropping_without_pointer_writes, "fixture pointer";
+    dead_things_change_no_bit_2: 2, dropping_without_conditions, "fixture branch";
+    dead_things_change_no_bit_3: 3, dropping_without_conditions, "fixture branch";
+    dead_things_change_no_bit_4: 4, dropping_without_pointer_writes, "fixture pointer";
+    dead_things_change_no_bit_5: 5, dropping_without_pointer_writes, "fixture pointer";
+    dead_things_change_no_bit_6: 6, dropping_without_conditions, "fixture branch";
+    dead_things_change_no_bit_7: 7, dropping_without_pointer_writes, "fixture pointer";
+    dead_things_change_no_bit_8: 8, dropping_without_conditions, "fixture branch";
+    dead_things_change_no_bit_9: 9, dropping_without_pointer_writes, "fixture pointer";
+    dead_things_change_no_bit_10: 10, dropping_without_conditions, "fixture branch";
+    dead_things_change_no_bit_11: 11, dropping_without_pointer_writes, "fixture pointer";
+    dead_things_change_no_bit_12: 12, dropping_without_conditions, "fixture branch";
+    dead_things_change_no_bit_13: 13, dropping_without_pointer_writes, "fixture pointer";
+    dead_things_change_no_bit_14: 14, dropping_without_conditions, "fixture branch";
+    dead_things_change_no_bit_15: 15, dropping_without_pointer_writes, "fixture pointer";
 }
 
 /// What the proof drops over every row, a presentation view, counted without drawing, the rows shared among threads;
@@ -1195,13 +1242,13 @@ fn pictures(h: &GpuHarness, g: Vec<Node>) -> Vec<Vec<u32>> {
         .collect()
 }
 
-fn check_plain_colour_is_treated() {
+fn check_plain_colour_is_treated(plain: &str) {
     // Pass criterion, written before the first run: over both payloads, which hold samples that are `sim_failed`,
     // `decode_failed` and not a system, the picture of a colour with no validity code is bit for bit the picture of the
     // same colour with the treatment written by hand; and the colour, drawn with no wrapper, is not (so the payloads
     // hold pixels the treatment changes).
     let h = gpu();
-    let wrapped = pictures(&h, showing(Kind::Colour, Occupant::Custom(PLAIN.into())));
+    let wrapped = pictures(&h, showing(Kind::Colour, Occupant::Custom(plain.into())));
     let by_hand = pictures(&h, showing(Kind::Colour, Occupant::Custom(BY_HAND.into())));
     assert_eq!(wrapped, by_hand, "a plain colour is not drawn as treated");
     let bare = pictures(&h, showing(Kind::Colour, Occupant::Custom(BARE.into())));
@@ -1213,17 +1260,17 @@ fn check_plain_colour_is_treated() {
 
 #[test]
 fn a_custom_with_no_validity_code_draws_an_invalid_pixel_as_invalid() {
-    check_plain_colour_is_treated();
+    check_plain_colour_is_treated(PLAIN);
 }
 
 negative_control!(
     a_custom_with_no_validity_code_draws_an_invalid_pixel_as_invalid,
-    "the same check with the wrapper removed: the plain colour draws bad pixels as data",
+    "the same check on a colour the wrapper passes over: it draws bad pixels as data",
     expected = "a plain colour is not drawn as treated",
-    assemble::probe::without_standard_treatment(check_plain_colour_is_treated)
+    check_plain_colour_is_treated(BARE)
 );
 
-fn check_margin_is_as_it_was() {
+fn check_margin_is_as_it_was(unwrapped: bool) {
     // Pass criterion, written before the first run: the shipped margin, which no longer guards itself, draws every
     // pixel of both payloads bit for bit as the margin with both guards in its own code did.
     let h = gpu();
@@ -1237,6 +1284,12 @@ fn check_margin_is_as_it_was() {
         !shipped.contains("STATE_SIM_FAILED") && !shipped.contains("ctx.validity"),
         "the shipped margin still guards itself"
     );
+    // Said to handle validity itself, the margin is not wrapped either.
+    let shipped = if unwrapped {
+        format!("{shipped}\nconst HANDLES_VALIDITY: bool = true;\n")
+    } else {
+        shipped
+    };
     let new = pictures(&h, over_two_fields(&shipped));
     let old = pictures(&h, over_two_fields(MARGIN_OWN));
     assert_eq!(new, old, "the margin draws differently from before");
@@ -1244,17 +1297,17 @@ fn check_margin_is_as_it_was() {
 
 #[test]
 fn the_margin_without_its_own_guards_draws_as_before() {
-    check_margin_is_as_it_was();
+    check_margin_is_as_it_was(false);
 }
 
 negative_control!(
     the_margin_without_its_own_guards_draws_as_before,
-    "the same check with the wrapper removed: the margin is drawn unguarded",
+    "the same check on the margin the wrapper passes over: it is drawn unguarded",
     expected = "the margin draws differently from before",
-    assemble::probe::without_standard_treatment(check_margin_is_as_it_was)
+    check_margin_is_as_it_was(true)
 );
 
-fn check_marked_builtins_are_untouched() {
+fn check_marked_builtins_are_untouched(read: fn(String) -> String) {
     // Pass criterion, written before the first run: every shipped colour and brightness that says it handles validity
     // itself assembles with no standard treatment around it, so its picture is the one its own code draws; at least 60
     // are checked, and the margin, which does not say it, is wrapped.
@@ -1265,7 +1318,7 @@ fn check_marked_builtins_are_untouched() {
         }
         let marked =
             text.contains("handles_validity();") || text.contains("const HANDLES_VALIDITY");
-        let source = pictured_source(kind, text);
+        let source = pictured_source(kind, read(text));
         let wrapped = source.contains("_standard(c");
         if marked {
             assert!(
@@ -1286,6 +1339,16 @@ fn check_marked_builtins_are_untouched() {
     );
 }
 
+/// `text` without the call or the constant that says it handles validity itself.
+#[cfg(feature = "controls")]
+fn without_marker(text: String) -> String {
+    text.replace("handles_validity();", "")
+        .lines()
+        .filter(|l| !l.contains("const HANDLES_VALIDITY"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The source `showing(kind, text)` assembles to, kept whole.
 fn pictured_source(kind: Kind, text: String) -> String {
     let stain = Stain::new(showing(kind, Occupant::Custom(text))).unwrap_or_else(|e| panic!("{e}"));
@@ -1296,12 +1359,12 @@ fn pictured_source(kind: Kind, text: String) -> String {
 
 #[test]
 fn built_ins_that_handle_validity_are_not_wrapped() {
-    check_marked_builtins_are_untouched();
+    check_marked_builtins_are_untouched(|text| text);
 }
 
 negative_control!(
     built_ins_that_handle_validity_are_not_wrapped,
-    "a wrapper that ignores the marker changes the pictures of the built-ins that handle validity",
+    "the built-ins read without their marker, as a wrapper that ignored it would read them",
     expected = "is wrapped though it handles validity itself",
-    assemble::probe::ignoring_the_marker(check_marked_builtins_are_untouched)
+    check_marked_builtins_are_untouched(without_marker)
 );

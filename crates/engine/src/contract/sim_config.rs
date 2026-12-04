@@ -149,11 +149,10 @@ pub struct Slice {
 /// it (the kernel reads `z₀`, `q₁`, `q₂`), so an edit of it alone re-integrates nothing. Each index is a `u32`, as every
 /// serialised index is.
 ///
-/// `tilt_map` is the map from `τ₁`, `τ₂` to the basis where both tilt into one target, Tip as sheet by default; a record
-/// with no such field, made before the map was recorded, reads as Lean each axis, the map it was made with.
-/// `tau1` and `tau2` are the angles as set, in degrees, always written: the basis is computed from them, and under Tip
-/// as sheet they may lie past ±90°. A record with none reads them as 0, and the reading rule below
-/// takes the basis's own angles where stored ones do not give it.
+/// `tilt_map` is the map from `τ₁`, `τ₂` to the basis where both tilt into one target, Tip as sheet by default.
+/// `tau1` and `tau2` are the angles as set, in degrees: the basis is computed from them, and under Tip as sheet they
+/// may lie past ±90°. All three are required: a record without one is refused. The reading rule below takes the
+/// basis's own angles where stored ones do not give it.
 ///
 /// **The rule for a route that writes the basis other than through the angles** (gui_state_contract §2): the
 /// stored angles stand while they give the basis, on the frame's axes and targets under its map, at the basis's own
@@ -169,14 +168,11 @@ pub struct SliceFrame {
     pub tilt_x: u32,
     /// The dimension `τ₂` tilts the vertical axis `q₂` into.
     pub tilt_y: u32,
-    /// The tilt map where both angles tilt into one target: absent from an older record, Lean each axis.
-    #[serde(default = "TiltMap::absent")]
+    /// The tilt map where both angles tilt into one target.
     pub tilt_map: TiltMap,
     /// `τ₁` as set, in degrees.
-    #[serde(default)]
     pub tau1: f64,
     /// `τ₂` as set, in degrees.
-    #[serde(default)]
     pub tau2: f64,
 }
 
@@ -193,11 +189,6 @@ pub enum TiltMap {
 }
 
 impl TiltMap {
-    /// The map a record with no `tilt_map` reads as: Lean each axis, the one map before Tip as sheet was added.
-    pub fn absent() -> Self {
-        TiltMap::Lean
-    }
-
     /// The kernel's map.
     pub fn kernel(self) -> kernel::chart::tilt::TiltMap {
         match self {
@@ -438,10 +429,142 @@ impl Links {
     }
 }
 
-/// Integrator occupant (gui_state_contract §2).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// The integrator occupant (gui_state_contract §2; integrator_contract Part 2b): the regularisation and the stepper,
+/// chosen separately, the occupant their composition (`kernel::regularisation::Composed`). Heggie × RK4 by default,
+/// `kernel::regularisation::pairs::Pair::DEFAULT`. A sim key: a change re-integrates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Integrator {}
+pub struct Integrator {
+    /// The regularisation slot.
+    pub regularisation: Regularisation,
+    /// The stepper slot.
+    pub stepper: Stepper,
+}
+
+impl Integrator {
+    /// The kernel's pair: the stepper and the regularisation with its time transformation, Heggie's under Eq. 22
+    /// (`kernel::regularisation::heggie::DEFAULT_TIME`) and logH in its logH mode, the ones the field marches.
+    pub fn pair(self) -> kernel::regularisation::pairs::Pair {
+        kernel::regularisation::pairs::Pair::select(self.stepper.into(), self.regularisation.into())
+    }
+}
+
+/// The regularisation slot's kinds (integrator_contract Part 2b), by their fixed ids ([`Regularisation::id`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Regularisation {
+    /// None: Cartesian, the independent control.
+    None,
+    /// Aarseth–Zare.
+    AarsethZare,
+    /// Heggie (global), the default.
+    #[default]
+    Heggie,
+    /// logH.
+    #[serde(rename = "logh")]
+    LogH,
+}
+
+impl Regularisation {
+    /// Every kind, in the Run window's order.
+    pub const ALL: [Regularisation; 4] = [
+        Regularisation::None,
+        Regularisation::AarsethZare,
+        Regularisation::Heggie,
+        Regularisation::LogH,
+    ];
+
+    /// The kind's id as a record writes it.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Regularisation::None => "none",
+            Regularisation::AarsethZare => "aarseth_zare",
+            Regularisation::Heggie => "heggie",
+            Regularisation::LogH => "logh",
+        }
+    }
+
+    /// The kind's name as the app shows it.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Regularisation::None => "none",
+            Regularisation::AarsethZare => "Aarseth–Zare",
+            Regularisation::Heggie => "Heggie",
+            Regularisation::LogH => "logH",
+        }
+    }
+}
+
+impl From<Regularisation> for kernel::regularisation::pairs::Choice {
+    /// The pair table's row the field marches: Heggie under Eq. 22, logH in its logH mode.
+    fn from(r: Regularisation) -> Self {
+        use kernel::regularisation::pairs::{Choice, LogHMode};
+        match r {
+            Regularisation::None => Choice::None,
+            Regularisation::AarsethZare => Choice::AarsethZare,
+            Regularisation::Heggie => Choice::Heggie(kernel::regularisation::heggie::DEFAULT_TIME),
+            Regularisation::LogH => Choice::LogH(LogHMode::LogH),
+        }
+    }
+}
+
+/// The stepper slot (integrator_contract Part 2b), by fixed ids ([`Stepper::id`]). Euler is the kernel's debug
+/// stepper and no choice here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stepper {
+    /// The kick–drift–kick leapfrog.
+    Kdk,
+    /// Yoshida-4.
+    Yoshida4,
+    /// Yoshida-6.
+    Yoshida6,
+    /// RK4, the default.
+    #[default]
+    Rk4,
+}
+
+impl Stepper {
+    /// Every stepper, in the Run window's order.
+    pub const ALL: [Stepper; 4] = [
+        Stepper::Kdk,
+        Stepper::Yoshida4,
+        Stepper::Yoshida6,
+        Stepper::Rk4,
+    ];
+
+    /// The stepper's id as a record writes it.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Stepper::Kdk => "kdk",
+            Stepper::Yoshida4 => "yoshida4",
+            Stepper::Yoshida6 => "yoshida6",
+            Stepper::Rk4 => "rk4",
+        }
+    }
+
+    /// The stepper's name as the app shows it.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Stepper::Kdk => "KDK",
+            Stepper::Yoshida4 => "Yoshida-4",
+            Stepper::Yoshida6 => "Yoshida-6",
+            Stepper::Rk4 => "RK4",
+        }
+    }
+}
+
+impl From<Stepper> for kernel::occupant::Selection {
+    fn from(s: Stepper) -> Self {
+        use kernel::occupant::{Occupant, Selection};
+        Selection::Production(match s {
+            Stepper::Kdk => Occupant::Kdk,
+            Stepper::Yoshida4 => Occupant::Yoshida4,
+            Stepper::Yoshida6 => Occupant::Yoshida6,
+            Stepper::Rk4 => Occupant::Rk4,
+        })
+    }
+}
 
 /// The kernel variant, each a baked kernel (lowering Part 3, "Compute side"; R-41): the physics kernel, or the one
 /// debug mode, colour_composition Appendix A's bring-up mode (R-75; `kernel::bringup`).

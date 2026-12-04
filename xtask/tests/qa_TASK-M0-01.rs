@@ -50,18 +50,18 @@ fn qa_every_pair_and_kind_matches_the_crate_map() {
 }
 
 #[test]
-fn qa_kernel_ledger_normal_fails_even_beside_the_build_edge() {
-    // R-185: a normal dependency on kernel → ledger fails, whatever else is present.
+fn qa_kernel_ledger_normal_fails() {
+    // kernel → ledger fails, whatever else is present.
     let mut edges = baseline_edges();
     edges.push(("kernel", "ledger", Kind::Normal));
     let (ok, text) = run_deps_on("kernel_ledger_both", &metadata(&edges, &[], &[]));
     check_kernel_ledger_normal_fails(ok, &text);
-    // Control: the build edge alone passes.
+    // Control: the baseline alone passes.
     let (ok, text) = run_deps_on(
-        "kernel_ledger_build_only",
+        "kernel_ledger_baseline",
         &metadata(&baseline_edges(), &[], &[]),
     );
-    check_the_build_edge_alone_passes(ok, &text);
+    check_the_baseline_alone_passes(ok, &text);
 }
 
 #[test]

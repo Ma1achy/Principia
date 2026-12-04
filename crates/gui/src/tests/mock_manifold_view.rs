@@ -78,6 +78,7 @@ fn one_setfield_moving(out: &Out, plane: &Plane, what: &str) {
         SimField::Lock(_)
         | SimField::Horizon(_)
         | SimField::Escape(_)
+        | SimField::Integrator(_)
         | SimField::Links(_)
         | SimField::Window(_)
         | SimField::SliceFrame { .. } => {
@@ -1184,7 +1185,7 @@ fn mock_manifold_view_a_value_field_reads_no_wider_than_it_holds() {
 
 #[test]
 fn mock_manifold_view_slider_rows_fill_the_panel_at_any_value() {
-    // Values of more digits than a field holds, none of them rounded on its way to the row: a converted base point's,
+    // Values of more digits than a field holds, none of them rounded on its way to the row: the base point's,
     // a negative, a large and a small one. Each row still ends at the body's edge, free and locked.
     let points: [Latent; 4] = [
         MOCK_Z0.map(|v| -v - 0.123_456_789),

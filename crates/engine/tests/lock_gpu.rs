@@ -43,7 +43,7 @@ fn sim(plane: Plane, lock: Lock) -> SimConfig {
         },
         lock,
         links: Links::defaults(),
-        integrator: Integrator {},
+        integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: 100.0 },
         collision: Collision::default(),

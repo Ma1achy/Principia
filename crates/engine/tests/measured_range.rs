@@ -12,8 +12,8 @@
 //!   `u_range` with `ftle`; a custom whose hidden range reads two numeric fields writes `u_range` with no field; the
 //!   outcome palette and a custom whose hidden range is never read take none.
 //!
-//! Controls: `scalar` with two arms crossed (`dE_max` and `dLz_max`) fails the table and the range; every field a node
-//! reads taken as measurable fails which node.
+//! Controls: a reader of `scalar` with two arms crossed (`dE_max` and `dLz_max`) fails the table and the range; a copy
+//! of `measured_range` that takes every field a node reads as measurable fails which node.
 
 use std::sync::OnceLock;
 
@@ -25,6 +25,7 @@ use engine::field::{Cpu, FieldBackend, Stored};
 use engine::first_slice::Quad;
 use kernel::chart::Latent;
 use kernel::payload::SimState;
+use render::assemble::{matters, occupant_source, Control, UniformType};
 use validation::negative_control;
 
 fn zero_view() -> SimConfig {
@@ -143,7 +144,20 @@ fn printed(s: &SimState) -> Vec<(String, f32)> {
     out
 }
 
-fn check_table() {
+/// A reader of `scalar` with the arms of `dE_max` and `dLz_max` crossed, as a table with two arms swapped would read.
+#[cfg(feature = "controls")]
+fn crossed(s: &SimState, name: &str) -> Option<f32> {
+    scalar(
+        s,
+        match name {
+            "dE_max" => "dLz_max",
+            "dLz_max" => "dE_max",
+            n => n,
+        },
+    )
+}
+
+fn check_table(read: &dyn Fn(&SimState, &str) -> Option<f32>) {
     let s = distinct();
     let members = printed(&s);
     assert!(members.len() >= 40, "the Debug parse found {members:?}");
@@ -162,7 +176,7 @@ fn check_table() {
     );
     for (name, value) in &members {
         assert_eq!(
-            scalar(&s, name),
+            read(&s, name),
             Some(*value),
             "the table reads `{name}` as the SimState holds it"
         );
@@ -176,44 +190,64 @@ fn by_hand(field: &str, member: fn(&SimState) -> f32) -> [f64; 2] {
     numeric(field).expect("a numeric view").measured(&values)
 }
 
-fn check_range() {
+/// `Stored::measured` over `read`: the same measurement, each member read by the given reader.
+fn measured_by(
+    s: &Stored,
+    field: &str,
+    read: &dyn Fn(&SimState, &str) -> Option<f32>,
+) -> Option<[f64; 2]> {
+    let view = numeric(field)?;
+    let values = s
+        .records
+        .iter()
+        .map(|r| read(&r.read(&s.read), field))
+        .collect::<Option<Vec<f32>>>()?;
+    if !values.iter().any(|&x| view.on_ramp(x)) {
+        return None;
+    }
+    Some(view.measured(&values)).filter(|r| r.iter().all(|v| v.is_finite()))
+}
+
+fn check_range(measure: &dyn Fn(&Stored, &str) -> Option<[f64; 2]>) {
     let s = stored();
     assert_eq!(
-        s.measured("dE_max"),
+        measure(s, "dE_max"),
         Some(by_hand("dE_max", |r| r.dE_max)),
         "the range of dE_max is its view's measurement"
     );
     assert_eq!(
-        s.measured("t_end_step"),
+        measure(s, "t_end_step"),
         Some(by_hand("t_end_step", |r| r.t_end_step as f32)),
         "the range of t_end_step is its view's measurement"
     );
-    assert_eq!(s.measured("ftle"), None, "no FTLE, no range");
-    assert_eq!(s.measured("r"), None, "no numeric view, no range");
+    assert_eq!(measure(s, "ftle"), None, "no FTLE, no range");
+    assert_eq!(measure(s, "r"), None, "no numeric view, no range");
 }
 
 #[test]
 fn the_table_reads_every_member_by_its_name() {
-    check_table();
+    check_table(&scalar);
 }
 
 #[test]
 fn the_range_is_the_views_own_measurement() {
-    check_range();
+    check_range(&Stored::measured);
+    // The reader-parametrised copy agrees with the shipped measurement, so the control breaks only the reader.
+    check_range(&|s, f| measured_by(s, f, &scalar));
 }
 
 negative_control!(
     the_table_reads_every_member_by_its_name,
     "two arms of the table crossed read one member for another",
     expected = "the table reads `dE_max` as the SimState holds it",
-    engine::field::measured::probe::swapped("dE_max", "dLz_max", check_table)
+    check_table(&crossed)
 );
 
 negative_control!(
     the_range_is_the_views_own_measurement,
     "two arms of the table crossed measure another member",
     expected = "the range of dE_max is its view's measurement",
-    engine::field::measured::probe::swapped("dE_max", "dLz_max", check_range)
+    check_range(&|s, f| measured_by(s, f, &crossed))
 );
 
 const TWO_FIELDS: &str = "// @uniform u_range: vec2<f32> = (0.0, 1.0)
@@ -247,6 +281,42 @@ fn target(kind: NodeKind, o: &Occupant) -> Option<MeasuredRange> {
     measured_range(kind, o).unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// `measured_range` with the numeric-view guard on the fields a node reads replaced by `measurable`.
+fn target_with(
+    kind: NodeKind,
+    o: &Occupant,
+    measurable: &dyn Fn(&str) -> bool,
+) -> Option<MeasuredRange> {
+    let text = occupant_source(kind.into(), &o.into()).unwrap_or_else(|e| panic!("{e}"))?;
+    let shader = matters::shader(kind.into(), &text).unwrap_or_else(|e| panic!("{e}"));
+    if !shader.needs().measured_range {
+        return None;
+    }
+    let reach = shader.never();
+    let declaration = shader.declaration();
+    let uniform = declaration
+        .described
+        .controls
+        .iter()
+        .filter(|c| c.control == Control::Hidden)
+        .find(|c| {
+            declaration
+                .uniforms
+                .iter()
+                .zip(&reach.uniforms)
+                .any(|(u, &live)| live && u.name == c.uniform && u.ty == UniformType::Vec2)
+        })?;
+    let mut numeric = reach.fields.iter().filter(|f| measurable(f));
+    let field = match (numeric.next(), numeric.next()) {
+        (Some(one), None) => Some(one.clone()),
+        _ => None,
+    };
+    Some(MeasuredRange {
+        uniform: uniform.uniform.clone(),
+        field,
+    })
+}
+
 fn writes(field: Option<&str>) -> Option<MeasuredRange> {
     Some(MeasuredRange {
         uniform: "u_range".into(),
@@ -256,17 +326,19 @@ fn writes(field: Option<&str>) -> Option<MeasuredRange> {
 
 #[test]
 fn each_node_says_where_its_range_goes_and_of_what() {
-    check_targets();
+    check_targets(&target);
+    // The copy with the real guard agrees with `measured_range`, so the control breaks only the guard.
+    check_targets(&|k, o| target_with(k, o, &|f| numeric(f).is_some()));
 }
 
 negative_control!(
     each_node_says_where_its_range_goes_and_of_what,
     "a host that takes every field a node reads as one to measure",
     expected = "Outcome × FTLE's lightness",
-    engine::field::measured::probe::every_field(check_targets)
+    check_targets(&|k, o| target_with(k, o, &|_| true))
 );
 
-fn check_targets() {
+fn check_targets(target: &dyn Fn(NodeKind, &Occupant) -> Option<MeasuredRange>) {
     assert_eq!(
         target(
             NodeKind::Colour,

@@ -81,9 +81,6 @@ pub fn scan(render: &Path) -> Result<Vec<Entry>, RegistryError> {
 
 /// Refuses two entries a node of one slot would call by one name ([`Entry::name`]), naming both files.
 fn one_name_each(entries: &[Entry]) -> Result<(), RegistryError> {
-    if scan::lifted() {
-        return Ok(());
-    }
     for (k, a) in entries.iter().enumerate() {
         if let Some(b) = entries[k + 1..]
             .iter()
@@ -138,62 +135,12 @@ fn shipped() -> Result<&'static [Entry], RegistryError> {
 /// slot's file is refused as that file's wrong slot.
 pub fn named(slot: Kind, name: &str) -> Result<&'static Entry, RegistryError> {
     let entries = shipped()?;
-    #[cfg(feature = "controls")]
-    if probe::any_file() {
-        if let Some(e) = entries.iter().find(|e| e.slot == slot) {
-            return Ok(e);
-        }
-    }
     if let Some(e) = entries.iter().find(|e| e.slot == slot && e.name() == name) {
         return Ok(e);
-    }
-    #[cfg(feature = "controls")]
-    if probe::unknown_allowed() {
-        if let Some(e) = entries.iter().find(|e| e.slot == slot) {
-            return Ok(e);
-        }
     }
     match entries.iter().find(|e| e.name() == name) {
         Some(e) => Err(RegistryError::WrongSlot(e.id.clone(), e.slot, slot)),
         None => Err(RegistryError::Unknown(slot, name.to_owned())),
-    }
-}
-
-/// A test's control's reach into the registry, on this thread only.
-#[cfg(feature = "controls")]
-pub mod probe {
-    use std::cell::Cell;
-
-    pub use super::scan::probe::twice_allowed;
-
-    thread_local! {
-        static UNKNOWN: Cell<bool> = const { Cell::new(false) };
-        static ANY_FILE: Cell<bool> = const { Cell::new(false) };
-    }
-
-    /// `f` run with every name read as its slot's first source, known names too, as a lookup that ignored the name
-    /// would.
-    pub fn any_file_in<T>(f: impl FnOnce() -> T) -> T {
-        let before = ANY_FILE.with(|l| l.replace(true));
-        let out = f();
-        ANY_FILE.with(|l| l.set(before));
-        out
-    }
-
-    pub(super) fn any_file() -> bool {
-        ANY_FILE.with(Cell::get)
-    }
-
-    /// `f` run with a name no file gives its slot read as the slot's first source, as a lookup that guessed would.
-    pub fn unknown_allowed_in<T>(f: impl FnOnce() -> T) -> T {
-        let before = UNKNOWN.with(|l| l.replace(true));
-        let out = f();
-        UNKNOWN.with(|l| l.set(before));
-        out
-    }
-
-    pub(super) fn unknown_allowed() -> bool {
-        UNKNOWN.with(Cell::get)
     }
 }
 

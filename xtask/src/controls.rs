@@ -613,17 +613,14 @@ pub fn run_packages(
                 let stdout = if partition == Partition::ALL {
                     // Runs the tests whose names contain `negative_control`: every control, and none when there are
                     // none.
-                    let output =
-                        cargo_test(manifest, mode, resolution, name, "--tests", &[CONTROL_FN])?;
-                    String::from_utf8_lossy(&output.stdout).into_owned()
+                    cargo_test_timed(manifest, mode, resolution, name, &[CONTROL_FN])?
                 } else if mine.is_empty() {
                     String::new()
                 } else {
                     // This shard's controls by exact name; with no name libtest would run every test.
                     let mut harness = vec!["--exact"];
                     harness.extend(mine.iter().map(|c| c.as_str()));
-                    let output = cargo_test(manifest, mode, resolution, name, "--tests", &harness)?;
-                    String::from_utf8_lossy(&output.stdout).into_owned()
+                    cargo_test_timed(manifest, mode, resolution, name, &harness)?
                 };
                 results.extend(parse_results(&stdout));
                 let found = findings(&listed, &results).map_err(|e| format!("{name}: {e}"))?;
@@ -737,6 +734,72 @@ fn cargo_test(
         .map_err(|e| format!("cannot run cargo test: {e}"))
 }
 
+/// libtest's report-time flags: each finished test's line ends `<seconds>s`. They are nightly's, which the workspace
+/// pins.
+const REPORT_TIME: [&str; 2] = ["-Zunstable-options", "--report-time"];
+
+/// `line` without the ` <1.234s>` libtest's report-time ends a finished test's line with, and that time.
+pub fn split_report_time(line: &str) -> (&str, Option<f64>) {
+    if !line.starts_with("test ") {
+        return (line, None);
+    }
+    let Some((rest, tail)) = line.rsplit_once(" <") else {
+        return (line, None);
+    };
+    match tail.strip_suffix("s>").and_then(|t| t.parse::<f64>().ok()) {
+        Some(seconds) => (rest, Some(seconds)),
+        None => (line, None),
+    }
+}
+
+/// [`cargo_test`] on `--tests` with libtest's per-test times, echoed line by line as each control finishes, so a CI log
+/// shows which controls are slow and a stuck one is the last line. Returns libtest's stdout without the times, which
+/// [`parse_results`] and [`parse_outputs`] read. Ends with the slowest controls.
+fn cargo_test_timed(
+    manifest: &Path,
+    mode: Mode,
+    resolution: Resolution,
+    package: &str,
+    harness: &[&str],
+) -> Result<String, String> {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    let mut args: Vec<&str> = REPORT_TIME.to_vec();
+    args.extend_from_slice(harness);
+    let mut child = cargo_test_command(manifest, mode, resolution, package, "--tests", &args)
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot run cargo test: {e}"))?;
+    let stdout = child.stdout.take().ok_or("no stdout")?;
+    let mut kept = String::new();
+    let mut timed: Vec<(f64, String)> = Vec::new();
+    for line in BufReader::new(stdout).lines() {
+        let line = line.map_err(|e| format!("cannot read cargo test: {e}"))?;
+        let (bare, seconds) = split_report_time(&line);
+        if let Some(seconds) = seconds {
+            println!("xtask controls: {package}: {seconds:8.2}s  {}", &bare[5..]);
+            if let Some((name, _)) = bare[5..].rsplit_once(" ... ") {
+                timed.push((seconds, name.to_owned()));
+            }
+        }
+        kept.push_str(bare);
+        kept.push('\n');
+    }
+    child
+        .wait()
+        .map_err(|e| format!("cannot run cargo test: {e}"))?;
+    timed.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let total: f64 = timed.iter().map(|(t, _)| t).sum();
+    println!(
+        "xtask controls: {package}: {} control(s) took {total:.1}s of test time; slowest:",
+        timed.len()
+    );
+    for (seconds, name) in timed.iter().take(15) {
+        println!("xtask controls: {package}: {seconds:8.2}s  {name}");
+    }
+    Ok(kept)
+}
+
 /// The command [`cargo_test`] runs.
 fn cargo_test_command(
     manifest: &Path,
@@ -841,6 +904,43 @@ mod tests {
             }
         }
     }
+
+    /// The time libtest's report-time puts on a finished test's line is split off it, and nothing else is.
+    fn check_report_time(split: fn(&str) -> (&str, Option<f64>)) {
+        assert_eq!(
+            split("test a::negative_control - should panic ... ok <12.345s>"),
+            (
+                "test a::negative_control - should panic ... ok",
+                Some(12.345)
+            ),
+            "the time is not split off"
+        );
+        assert_eq!(
+            split("test a ... FAILED <0.001s>"),
+            ("test a ... FAILED", Some(0.001)),
+            "the time is not split off"
+        );
+        for plain in [
+            "running 2 tests",
+            "panicked at x <1.0s>",
+            "test b ... ok",
+            "test c <x>",
+        ] {
+            assert_eq!(split(plain), (plain, None), "`{plain}` was read as timed");
+        }
+    }
+
+    #[test]
+    fn controls_report_time_is_split_off_a_finished_test() {
+        check_report_time(split_report_time);
+    }
+
+    validation::negative_control!(
+        controls_report_time_is_split_off_a_finished_test,
+        "a split that leaves the time on the line, which parse_results would read as an outcome other than ok",
+        expected = "the time is not split off",
+        check_report_time(|line| (line, None))
+    );
 
     #[test]
     fn controls_partition_is_fnv1a_of_the_name() {

@@ -713,12 +713,9 @@ fn check_collision<R: P>(norm: Norm<R>) {
 }
 
 /// A `z` at f64's collision pole: `α` saturated at the image of π/2, where the emitted `r₀` and `r₁` coincide
-/// (dd_decoder §3.6), found by a grid search over `β` and the masses; its `z_β`, −8 under `sigmoid_beta`, converted to
-/// the periodic link at f64 (`L(−8) − π/2`, rounded once, the same `β` to rounding).
+/// (dd_decoder §3.6), found by a grid search over `β` and the masses.
 fn pole() -> [f64; 8] {
-    let mut z = [60.0, -8.0, 1.0, -0.5, 0.3, 0.7, 0.0, 0.5];
-    z[1] = kernel::decode::retired::convert::<SigmoidBeta, f64>(z[1]);
-    z
+    [60.0, -1.5697427932886427, 1.0, -0.5, 0.3, 0.7, 0.0, 0.5]
 }
 
 #[test]

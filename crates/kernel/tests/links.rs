@@ -91,11 +91,8 @@ fn registry() -> Vec<Under> {
         under::<2, 3, SoftmaxTanh>(),
         under::<2, 3, StickBreaking>(),
         under::<1, 1, SigmoidAlpha>(),
-        under::<1, 1, SigmoidBeta>(),
         under::<1, 1, TanhAlpha>(),
-        under::<1, 1, TanhBeta>(),
         under::<1, 1, SoftsignAlpha>(),
-        under::<1, 1, SoftsignBeta>(),
         under::<1, 1, SigmoidQ>(),
         under::<1, 1, TanhQ>(),
         under::<1, 1, SoftsignQ>(),
@@ -337,7 +334,7 @@ mod simplex_constraint_control {
 fn clamp_tolerance(u: &Under) -> f64 {
     match u.codomain {
         "mass" => f64::EPS_MU * f64::MU_MAX,
-        "alpha" | "retired_beta" => f64::EPS_Z * (u.hi - u.lo),
+        "alpha" => f64::EPS_Z * (u.hi - u.lo),
         "momentum" => f64::EPS_Q * (u.hi - u.lo),
         _ => 0.0,
     }
@@ -409,6 +406,19 @@ fn link_properties_b_round_trip() {
     }
 }
 
+/// `π·σ(x)`, the forward of the controls below: a sigmoid onto `[0, π]`, a link no block selects.
+#[cfg(feature = "controls")]
+fn sigmoid_onto_pi<R: LinkReal>(v: [R; 1]) -> [R; 1] {
+    [num::<R>(PI) / (R::one() + (-v[0]).exp())]
+}
+
+/// `log (π·σ(x)·(1 − σ(x)))`, the log-det of [`sigmoid_onto_pi`].
+#[cfg(feature = "controls")]
+fn sigmoid_onto_pi_log_det<R: LinkReal>(v: [R; 1]) -> R {
+    let s = R::one() / (R::one() + (-v[0]).exp());
+    (num::<R>(PI) * s * (R::one() - s)).ln()
+}
+
 /// σ onto `β` whose inverse clamps `s` at `10⁻³`, not `ε_z`.
 #[cfg(feature = "controls")]
 struct WideClamp;
@@ -418,7 +428,7 @@ impl Link<1, 1> for WideClamp {
     const NAME: &'static str = "wide_clamp";
     type Codomain = Beta;
     fn forward<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        SigmoidBeta::forward(v)
+        sigmoid_onto_pi(v)
     }
     fn inverse<R: LinkReal>(v: [R; 1]) -> [R; 1] {
         let eps = num::<R>(1e-3);
@@ -426,7 +436,7 @@ impl Link<1, 1> for WideClamp {
         [(s / (R::one() - s)).ln()]
     }
     fn log_det<R: LinkReal>(v: [R; 1]) -> R {
-        SigmoidBeta::log_det(v)
+        sigmoid_onto_pi_log_det(v)
     }
 }
 
@@ -440,7 +450,7 @@ impl Link<1, 1> for FourEpsClamp {
     const NAME: &'static str = "four_eps_clamp";
     type Codomain = Beta;
     fn forward<R: LinkReal>(v: [R; 1]) -> [R; 1] {
-        SigmoidBeta::forward(v)
+        sigmoid_onto_pi(v)
     }
     fn inverse<R: LinkReal>(v: [R; 1]) -> [R; 1] {
         let eps = num::<R>(4.0) * R::EPS_Z;
@@ -448,7 +458,7 @@ impl Link<1, 1> for FourEpsClamp {
         [(s / (R::one() - s)).ln()]
     }
     fn log_det<R: LinkReal>(v: [R; 1]) -> R {
-        SigmoidBeta::log_det(v)
+        sigmoid_onto_pi_log_det(v)
     }
 }
 
@@ -783,13 +793,7 @@ mod log_det_precision_control {
 }
 
 /// The entries whose log-det has a `log sech²` term, about `log 4 − 2|x|`, so −∞ where `2·Σ|xₖ|` passes `MAX`.
-const SECH2: [&str; 5] = [
-    "softmax_tanh",
-    "stick_breaking",
-    "tanh_alpha",
-    "tanh_beta",
-    "tanh_q",
-];
+const SECH2: [&str; 4] = ["softmax_tanh", "stick_breaking", "tanh_alpha", "tanh_q"];
 
 /// The controls at the edge of §3.9's finite range, as multiples `(sign, edge)` per control, an edge being `MAX/2`,
 /// `MAX/4` or `MAX`, or the next float above one of them (`+`); `0` is the centre. Inside: one control at `±MAX/2`, or

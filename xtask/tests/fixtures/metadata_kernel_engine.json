@@ -33,10 +33,6 @@
       "id": "path+file:///workspace/crates/kernel#0.1.0",
       "dependencies": [
         {
-          "name": "ledger",
-          "kind": "build"
-        },
-        {
           "name": "engine",
           "kind": null
         }

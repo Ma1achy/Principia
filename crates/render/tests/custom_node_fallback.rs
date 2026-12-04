@@ -23,8 +23,6 @@ use render::codegen::{generate, Arg, Call, Node as Tree, Param, Slot, ValueType}
 use render::custom::{
     line_in, reconcile, settle, template, CustomNodes, Note, Origin, Remembered, Status,
 };
-#[cfg(feature = "controls")]
-use render::custom::{probe, Fault as CustomFault};
 use render::pipeline_cache::{CompileError, NodeKey};
 use render::registry::ZERO;
 use validation::negative_control;
@@ -75,6 +73,23 @@ enum Fault {
 }
 
 fn check_fallback(fault: Option<Fault>) {
+    check_fallback_through(fault, &settle, &|p| p.line);
+}
+
+/// [`settle`]'s signature, and the line a problem reports.
+type Settle = dyn Fn(
+    &Stain,
+    &[NodeKey],
+    Tier,
+    &HashMap<NodeKey, Occupant>,
+) -> Result<render::custom::Settled, CompileError>;
+
+/// [`check_fallback`] with `settle` and the reading of a problem's line given.
+fn check_fallback_through(
+    fault: Option<Fault>,
+    settle: &Settle,
+    line_of: &dyn Fn(&render::custom::Problem) -> Option<usize>,
+) {
     let mut last_valid: HashMap<NodeKey, Occupant> = HashMap::new();
     if fault != Some(Fault::NoLastValid) {
         for (n, k) in graph(A_V1, B_V1).iter().zip(KEYS) {
@@ -122,13 +137,35 @@ fn check_fallback(fault: Option<Fault>) {
     assert_eq!(p.node, Some(A_KEY), "against the node that failed");
     assert_eq!(p.origin, Origin::Code);
     assert_eq!(
-        p.line,
+        line_of(p),
         Some(3),
         "at the author's own line of `A`'s source: {}",
         p.message
     );
     assert_eq!(custom.status(A_KEY), Some(Status::Failed));
     assert_eq!(custom.status(B_KEY), Some(Status::Valid));
+}
+
+/// [`settle`] with every changed node reverted to its last valid occupant, the valid edit too.
+#[cfg(feature = "controls")]
+fn reverting_everything(
+    stain: &Stain,
+    keys: &[NodeKey],
+    tier: Tier,
+    last_valid: &HashMap<NodeKey, Occupant>,
+) -> Result<render::custom::Settled, CompileError> {
+    let mut settled = settle(stain, keys, tier, last_valid)?;
+    let nodes: Vec<Node> = stain
+        .nodes()
+        .iter()
+        .zip(keys)
+        .map(|(n, k)| Node {
+            occupant: last_valid.get(k).unwrap_or(&n.occupant).clone(),
+            ..n.clone()
+        })
+        .collect();
+    settled.stain = Stain::new(nodes).unwrap_or_else(|e| panic!("{e}"));
+    Ok(settled)
 }
 
 /// The `wgsl:<line>` of a naga report: the assembled module's line, as a finder that takes it for the author's.
@@ -164,7 +201,7 @@ negative_control!(
     custom_node_fallback_reverts_only_the_failing_node,
     "settle reverts the valid edit too",
     expected = "`A` at its last valid source, `B` at its new one",
-    probe::with(CustomFault::RevertsEverything, || check_fallback(None)),
+    check_fallback_through(None, &reverting_everything, &|p| p.line),
 );
 
 #[test]
@@ -177,7 +214,7 @@ negative_control!(
     custom_node_fallback_names_the_authors_line,
     "problem_of reports the assembled module's line",
     expected = "at the author's own line",
-    probe::with(CustomFault::AssembledLine, || check_fallback(None)),
+    check_fallback_through(None, &settle, &|p| assembled_line(&p.message)),
 );
 
 /// A quoted line the node's text does not have (it is the prelude's) gives no line, not a wrong one; one it has, its own.

@@ -55,24 +55,19 @@ delete its line when it's done.
   passage through the whole gate. Add one before relying on the gate at a checkpoint.
 - **Windows Vulkan:** four suites are reported rather than asserted on the PC runner, pending the NVIDIA
   driver investigation (see `win-gpu.yml`).
-- **`xtask` has no `dx12` feature**, so the golden runner and the `cargo xtask` suites cannot select DX12; add it
-  with the DX12 compute path (TASK-M0-85).
-- **DX12: wgpu reports no VRAM size**, so the session header cannot be written and
-  `qa_compute_fast_math_header_is_the_dispatch` fails there for that reason, not the fast-math refusal. Engine
-  suites built for DX12 also need `validation/dx12`. Both belong with the DX12 compute path (TASK-M0-85).
+- **No test probes fused multiply-add contraction.** The compute fast-math probes divide; the IEEE-strict flag on
+  DX12 (and the pragma on Metal) is also meant to stop a multiply and an add compiling to one rounding, and nothing
+  measures that on either. Explicit `fma` calls also become `mad` in naga's HLSL (D3D leaves its rounding open), so
+  a kernel that relies on exactly fused `fma` can differ on DX12 off. Add a probe where a fused and an unfused `x * x - c` differ, and run it on every GPU job.
 - **The docs carry old ruling ids and *Was* blocks** (about 10,000 ids, 900 blocks across `docs/contracts`
   and `docs/design`). They are correct, just noisy. Clean a passage when you next edit it; don't run a
   mechanical sweep, because the reasons in them matter.
 - **Test file names** (`qa_TASK-…`) are historical. Rename when touched.
-- **`xtask` has no `dx12` feature**, so the golden runner and the `cargo xtask` suites cannot select DX12; add
-  it with the DX12 compute path (TASK-M0-85).
 - **What was run at import** (Linux, lavapipe): fmt, clippy with and without `controls`, every lint, `xtask
   controls --list`, and the ledger, validation, kernel and engine suites, plus the xtask and render tests the
   move touched. **Not run:** the GPU-kernel suites (they need `cargo xtask build-kernel`, which CI's
   `gpu-kernel` job runs on main), the GUI's and the remaining render and xtask tests (CI runs them on the first
   PR), and the WSL trust tests that need `ssh-keygen`.
-- **`xtask` has no `dx12` feature**, so the golden runner and the `cargo xtask` suites cannot select DX12; add it with
-  the DX12 compute path (TASK-M0-85).
 - **The lock's gate test does not run every G9 pair through its tilt and slice** (TASK-M2-65, PR #59). It runs latent
   to latent, the mixed chart to the mixed chart and latent to the mass simplex at rest (the rest chart's end untilted);
   latent to the exponential shape sphere and the `(L_z, K)` chart to latent run only as locked morphs; a mixed or
@@ -117,3 +112,6 @@ delete its line when it's done.
   Gram solve carries the difference into the other coordinate: 54 of the 330 chart-and-state cases in `one_projection_agreement` (latent and mass simplex)
   differ by up to 39 052 f32 eps in the decoded state (held there only to a regression bound). Find whether the f32
   clamp should be placed on an f32-representable value, and the point's accuracy near the clamp that gives.
+- **The occupant choice reaches the CPU field only.** The GPU survey bakes Heggie × RK4 alone and refuses every other
+  pair (`engine::field::occupant::check_gpu`) until the baked compute variants carry the regularisations; the
+  trajectory interface (`engine::trajectory::Integrated`) marches Heggie × RK4 whatever the sim key names.

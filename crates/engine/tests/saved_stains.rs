@@ -21,7 +21,7 @@ use engine::contract::stain::assembled::node_source;
 use engine::contract::stain::assembled::{assemble, Tier};
 use engine::contract::stain::graph::{NodeId, NodeKind, Occupant, StainGraph};
 #[cfg(feature = "controls")]
-use engine::contract::stain::saved::{self, hash};
+use engine::contract::stain::saved::hash;
 use validation::negative_control;
 
 const FIXTURES: [&str; 4] = ["outcome", "debug_view", "mixed", "field_ramp"];
@@ -275,7 +275,14 @@ negative_control!(
     a_stain_saved_before_a_shipped_source_changed_draws_as_saved_and_offers_the_update,
     "a reader that resolves a saved node by its id",
     expected = "does not draw as it was saved",
-    check_before_change(&|| saved::probe::by_id_in(before_change))
+    check_before_change(&|| {
+        // A reader that resolved a saved node by its id: each pinned node takes what its id names now.
+        let mut g = before_change();
+        for offer in g.updates() {
+            let _ = g.update(offer.node);
+        }
+        g
+    })
 );
 
 /// `before_change.json` with one byte of its saved combiner's text changed and its hash left: refused, naming why.
@@ -301,11 +308,24 @@ fn a_damaged_saved_node_is_refused() {
     check_damaged(&from_str);
 }
 
+/// `text` with every saved shader's hash made that of its source as it now reads: a reader that did not check it.
+#[cfg(feature = "controls")]
+fn restamped(text: &str) -> String {
+    let mut v: serde_json::Value = serde_json::from_str(text).expect("JSON");
+    for n in v["nodes"].as_array_mut().expect("nodes") {
+        if let Some(s) = n["occupant"].get_mut("shader") {
+            let source = s["source"].as_str().expect("a source").to_owned();
+            s["hash"] = hash(&source).into();
+        }
+    }
+    serde_json::to_string(&v).expect("JSON")
+}
+
 negative_control!(
     a_damaged_saved_node_is_refused,
     "a reader that does not check the hash",
     expected = "a damaged saved node opened",
-    check_damaged(&|t| saved::probe::hash_skipped_in(|| from_str(t)))
+    check_damaged(&|t| from_str(&restamped(t)))
 );
 
 /// An old `builtin` naming no file of its slot is refused with that reason, and a version with no id is refused.

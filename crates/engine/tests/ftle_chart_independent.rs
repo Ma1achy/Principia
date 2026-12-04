@@ -11,11 +11,11 @@
 //!    not, so the arms below can tell a warp from a turn.
 //! 2. `λ_T` is finite and its f32 bits are equal across A, B and C, and differ from the `λ_T` of a nearby state (the
 //!    exponent is not constant).
-//! 3. Control: with `δ₀` along the chart's tangent (`Seed::ChartTangent`) the three `λ_T` bits are not equal, and the
-//!    same equality check fails.
+//! 3. Control: with `δ₀` along the chart's tangent (a test-local single-interval exponent) the three `λ_T` bits are
+//!    not equal, and the same equality check fails.
 
 use engine::first_slice::{uniforms, MarchKey, Quad};
-use engine::ftle::{lambda_at, Seed};
+use engine::ftle::lambda_at;
 use kernel::chart::mixed::{Mixed, ZMu1, ZQ1, ZQ2};
 use kernel::chart::warp::AxisWarp;
 use kernel::chart::Latent;
@@ -60,6 +60,66 @@ fn params() -> BenettinParams<f32> {
     }
 }
 
+/// Where the shadow's offset `δ₀` points.
+#[derive(Clone, Copy)]
+enum Seed {
+    /// The Benettin offset, fixed by the state: the shipped `lambda_at`.
+    State,
+    /// `δ₀` along the physical difference between the pixel's state and its neighbour's at `uv + (step, 0)`, a
+    /// direction of the chart's own.
+    #[cfg(feature = "controls")]
+    ChartTangent { step: f64 },
+}
+
+/// The single-interval exponent `ln(δ_T/δ₀)/T` of the shadow started from `ic` toward `next`, at distance `δ₀`.
+#[cfg(feature = "controls")]
+fn tangent_lambda(
+    ic: &Ic<f64>,
+    next: &Ic<f64>,
+    march: &MarchKey,
+    params: BenettinParams<f32>,
+) -> f32 {
+    use kernel::driver::benettin::delta;
+    use kernel::payload::tm_t_end_step;
+
+    let sub = |a: &[[f64; 2]; 3], b: &[[f64; 2]; 3]| {
+        let mut d = [[0.0; 2]; 3];
+        for i in 0..3 {
+            for k in 0..2 {
+                d[i][k] = b[i][k] - a[i][k];
+            }
+        }
+        d
+    };
+    let (dr, dp) = (sub(&ic.r, &next.r), sub(&ic.p, &next.p));
+    let norm = dr
+        .iter()
+        .chain(dp.iter())
+        .flatten()
+        .map(|x| x * x)
+        .sum::<f64>()
+        .sqrt();
+    let d0 = f64::from(params.delta_0);
+    let shifted = |x: &[[f64; 2]; 3], d: &[[f64; 2]; 3]| {
+        let mut o = *x;
+        for i in 0..3 {
+            for k in 0..2 {
+                o[i][k] += d0 * d[i][k] / norm;
+            }
+        }
+        o
+    };
+    let shadow = Ic {
+        m: ic.m,
+        r: shifted(&ic.r, &dr),
+        p: shifted(&ic.p, &dp),
+    };
+    let a = engine::first_slice::march::<A>(&engine::first_slice::narrow(ic), march);
+    let b = engine::first_slice::march::<A>(&engine::first_slice::narrow(&shadow), march);
+    let n = tm_t_end_step(a.times);
+    (delta(&a.r, &a.p, &b.r, &b.p) / params.delta_0).ln() / (n as f32 * march.loop_values.dt_macro)
+}
+
 /// The three charts at `z`, as closures from the seed to `λ_T`, with their decode.
 type Arm = (&'static str, Box<dyn Fn(Seed) -> f32>, Ic<f64>, [f64; 8]);
 
@@ -84,8 +144,19 @@ fn arms(z: [f64; 8]) -> Vec<Arm> {
             mk(
                 $name,
                 $tangent,
-                Box::new(move |seed| {
-                    lambda_at::<_, Defaults, A>(&chart, UV, &sim, &m, params(), seed).unwrap()
+                Box::new(move |seed| match seed {
+                    Seed::State => {
+                        lambda_at::<_, Defaults, A>(&chart, UV, &sim, &m, params()).unwrap()
+                    }
+                    #[cfg(feature = "controls")]
+                    Seed::ChartTangent { step } => {
+                        let at = |uv| {
+                            engine::decode_dispatch::decode_only::<_, Defaults>(&chart, uv, &sim)
+                                .unwrap()
+                                .ic
+                        };
+                        tangent_lambda(&at(UV), &at([UV[0] + step, UV[1]]), &m, params())
+                    }
                 }),
                 ic,
             )

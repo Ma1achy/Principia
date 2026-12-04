@@ -408,7 +408,7 @@ Reading it: the **layout table and link registry are roots** (everything generat
 
 ### 7.1 Crate map
 
-*R-170: drafted from §7 and R-146. **Confirmed by R-185**, with the kernel → ledger edge a build-dependency only.*
+*The kernel has no workspace dependency.*
 
 Each node of the graph above is assigned to one crate of the confirmed layout (R-146; there is no contract crate, R-172).
 `cargo xtask deps` checks the workspace's crate graph against the allowed edges below (REQ-SYS-004). Edges *inside* one
@@ -454,7 +454,7 @@ not a crate edge.
 | `validation` | any of the above except `gui` and `prin` | the harness exercises each seam; where it needs the CLI it runs the built `prin` binary as a separate process (R-187) |
 | any except `gui` (dev-dependency only) | `validation` | R-176, R-187. Never a normal or build dependency, so the no_std kernel and rust-gpu builds never see it. In `kernel` and `ledger`, a test that uses `validation` is an integration test (`tests/`), not a unit test in `src/`, because the dev-dependency cycle would give unit tests two copies of the crate; `cargo xtask deps` enforces it |
 
-The kernel is `no_std` (R-185). Every other workspace edge is forbidden; in particular `ledger` depends on nothing, `kernel` on nothing but `ledger` (and that only as a build-dependency) — normal and build dependencies; dev-dependencies per the `validation` row above (R-187),
+The kernel is `no_std`. Every other workspace edge is forbidden; in particular `ledger` and `kernel` depend on no workspace crate (dev-dependencies per the `validation` row above),
 `render` never on `engine` (the edge would run against the payload's direction), and nothing on `gui`.
 
 ---

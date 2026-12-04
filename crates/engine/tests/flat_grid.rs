@@ -8,6 +8,8 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
+use engine::dispatch::validate::DispatchError;
+use engine::field::FieldError;
 use engine::first_slice::{uniforms, MarchKey};
 use engine::flat_grid::{
     check_workgroups, plan, survey_uniforms, FlatGrid, Step, QUAD_SIDE, QUAD_TEXELS, RESOLVE_ENTRY,
@@ -233,22 +235,23 @@ fn key_at(horizon_steps: u32, n_max: u32) -> MarchKey {
     k
 }
 
-/// Panics unless `build` refuses a key past the bound and accepts one on it: `horizon_steps × N_max` of `2³² − 1`
-/// exactly (65535 × 65537) is held, one more macro-step's worth is refused.
-fn check_bound(build: fn(&MarchKey, u32, u32) -> SurveyUniforms) {
-    let _ = build(&key_at(65_535, 65_537), 64, 0);
-    let past = std::panic::catch_unwind(|| build(&key_at(65_535, 65_538), 64, 0));
-    let message = past.err().map(|e| {
-        e.downcast_ref::<String>()
-            .cloned()
-            .or_else(|| e.downcast_ref::<&str>().map(|s| (*s).to_owned()))
-            .unwrap_or_default()
-    });
+/// Panics unless `build` returns an error, not a panic, for a key past the bound and a value for one on it:
+/// `horizon_steps × N_max` of `2³² − 1` exactly (65535 × 65537) is held, one more macro-step's worth is refused as
+/// the total-substeps refusal, with the numbers it was asked at.
+fn check_bound(build: fn(&MarchKey, u32, u32) -> Result<SurveyUniforms, FieldError>) {
     assert!(
-        message
-            .as_deref()
-            .is_some_and(|m| m.contains("dispatch refused")),
-        "the bound: 65535 × 65538 was not refused at dispatch ({message:?})"
+        build(&key_at(65_535, 65_537), 64, 0).is_ok(),
+        "the bound: 65535 × 65537 is on it and was refused"
+    );
+    let past = std::panic::catch_unwind(|| build(&key_at(65_535, 65_538), 64, 0))
+        .expect("the bound: a key past it panicked instead of returning an error");
+    assert_eq!(
+        past.err(),
+        Some(FieldError::Dispatch(DispatchError::TotalSubsteps {
+            horizon_steps: 65_535,
+            n_max: 65_538,
+        })),
+        "the bound: 65535 × 65538 was not refused at dispatch"
     );
 }
 
@@ -259,15 +262,15 @@ fn horizon_substep_bound() {
 
 negative_control!(
     horizon_substep_bound,
-    "a dispatch with no assert on the bound",
+    "a dispatch with no check on the bound",
     expected = "was not refused",
-    check_bound(|k, samples, copy| SurveyUniforms::new(
+    check_bound(|k, samples, copy| Ok(SurveyUniforms::new(
         &k.loop_values,
         k.radius,
         k.stop_on_escape,
         samples,
         copy
-    ))
+    )))
 );
 
 // ── finished_gate ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -290,7 +293,7 @@ fn check_predicates(finished: fn(u32) -> bool) {
 
 /// One sample's lane over a slot holding `slot`, from the figure-eight's record: the slot's words after it.
 fn lane_over(slot: &SimStateBase) -> (Vec<u32>, Vec<u32>) {
-    let u = survey_uniforms(&key(), 1, 0);
+    let u = survey_uniforms(&key(), 1, 0).expect("the survey uniform");
     let mut records = vec![0; record_words()];
     kernel::stage::decode::write_ic_at(&mut records, 0, &figure_eight());
     records[record_words() - 1] = u.key.y;
@@ -453,7 +456,7 @@ negative_control!(
 /// the word; and the word non-empty, the figure-eight crossing its cuts.
 fn check_separable(compare_last_symbol: bool) {
     let k = key();
-    let u = survey_uniforms(&k, 1, 0);
+    let u = survey_uniforms(&k, 1, 0).expect("the survey uniform");
     let ic = figure_eight();
     let plain = march(&ic, u.key.y, &u, &k.loop_values.thresholds);
     let mut word = OneWord {
@@ -515,7 +518,7 @@ fn words_of(s: &SimStateBase) -> [u32; 32] {
 /// record; the owned arm marched to `k_stop - short`.
 fn check_owned(short: u32) {
     let k = key();
-    let u = survey_uniforms(&k, 1, 0);
+    let u = survey_uniforms(&k, 1, 0).expect("the survey uniform");
     let th = &k.loop_values.thresholds;
     let loop_values = u.loop_values(th);
     let k_stop = u.key.y;
@@ -695,7 +698,7 @@ fn check_forwarding(wrap: fn(&mut Counting)) {
     }
 
     let k = key();
-    let u = survey_uniforms(&k, 1, 0);
+    let u = survey_uniforms(&k, 1, 0).expect("the survey uniform");
     let loop_values = u.loop_values(&k.loop_values.thresholds);
     let ic = figure_eight();
     let mut borrowed = Counting::default();

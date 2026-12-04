@@ -33,8 +33,6 @@ use engine::embed_payload::{payload as engine_payload, Settings};
 use engine::path::tilt_vector;
 use engine::stain::{NodeKind, Occupant, StainGraph};
 use kernel::generated::links::{PeriodicBeta, Select, SigmoidQ, SoftmaxTanh, TanhAlpha};
-use kernel::occupant::{Occupant as Stepper, Selection};
-use kernel::regularisation::pairs::{Choice, HeggieTime};
 use render::embed::payload::{Brightness, Payload, Polarity};
 use render::embed::png::{compress, export_png, payload_of, read_png, ExportOptions, PixelEmbed};
 use render::embed::reader::Outcome;
@@ -99,7 +97,7 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
             z_locked: [0.0; 8],
         },
         links,
-        integrator: Integrator {},
+        integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: 50.0 },
         collision: Collision::default(),
@@ -130,8 +128,6 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
         &render,
         &Settings {
             uniforms: &uniforms,
-            stepper: Selection::Production(Stepper::Rk4),
-            regularisation: Choice::Heggie(HeggieTime::Eq22),
             fast_math: FastMath::Off,
             ensemble: (3, 9),
             brightness: Some(Brightness {

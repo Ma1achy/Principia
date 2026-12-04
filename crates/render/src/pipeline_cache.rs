@@ -1055,21 +1055,13 @@ impl PipelineCache {
                 }
             }
         }
-        #[cfg(feature = "controls")]
-        let keep = probe::carries_over();
-        #[cfg(not(feature = "controls"))]
-        let keep = false;
-        if !keep {
-            lock(&self.shared.cache).clear();
-        }
+        lock(&self.shared.cache).clear();
         *lock(&self.shared.device) = device.clone();
         self.shared.lost.store(false, Ordering::SeqCst);
         watch(device, &self.shared.lost);
-        if !keep {
-            self.current = None;
-            self.rendered = None;
-            self.live_keys.clear();
-        }
+        self.current = None;
+        self.rendered = None;
+        self.live_keys.clear();
         self.errors.clear();
         self.latest = None;
         self.asked = None;
@@ -1108,28 +1100,6 @@ impl Drop for PipelineCache {
 fn watch(device: &wgpu::Device, lost: &Arc<AtomicBool>) {
     let lost = Arc::clone(lost);
     device.set_device_lost_callback(move |_, _| lost.store(true, Ordering::SeqCst));
-}
-
-/// A test's control's reach into [`PipelineCache::recover`], on this thread only.
-#[cfg(feature = "controls")]
-pub mod probe {
-    use std::cell::Cell;
-
-    thread_local! {
-        static CARRIES_OVER: Cell<bool> = const { Cell::new(false) };
-    }
-
-    /// `f` run with a recovery that keeps the dead device's pipelines.
-    pub fn carries_over_in<T>(f: impl FnOnce() -> T) -> T {
-        let before = CARRIES_OVER.with(|l| l.replace(true));
-        let out = f();
-        CARRIES_OVER.with(|l| l.set(before));
-        out
-    }
-
-    pub(super) fn carries_over() -> bool {
-        CARRIES_OVER.with(Cell::get)
-    }
 }
 
 /// `keys` as `stain`'s node keys: one per node, distinct.

@@ -14,7 +14,7 @@ After M2's gate: the real integrator plugs into the trajectory interface as a pr
 - The outcome-class arms of `path_canonical_conversion` and the saved-file conversion, on integrated runs.
 
 ## Acceptance tests
-- `cargo test -p engine trajectory_interface_integrator` and `cargo test -p engine -- path_canonical_conversion_outcome saved_file_stage2_outcome` — the interface's tests re-run with the default integrator as provider; every changed or converted case's outcome class equal on integrated runs, the excluded set near the landmarks stated; controls: a provider whose row reads between boundaries fails, a conversion that flips a class fails.
+- `cargo test -p engine trajectory_interface_integrator` and `cargo test -p engine -- path_canonical_conversion_outcome` — the interface's tests re-run with the default integrator as provider; every changed case's outcome class equal on integrated runs, the excluded set near the landmarks stated; controls: a provider whose row reads between boundaries fails, a conversion that flips a class fails.
 
 ## Notes
 - Waits for M2's gate.
