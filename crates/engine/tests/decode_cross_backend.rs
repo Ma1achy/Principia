@@ -41,8 +41,9 @@ use kernel::chart::invariant::{Invariant, InvariantChart};
 use kernel::chart::mixed::{Alpha, ZMu1};
 use kernel::chart::physical::{AxisVirial, MixedEnergy};
 use kernel::chart::{
-    Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane, InvariantLE,
-    InvariantLK, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody, REGISTRY,
+    Burrau, BurrauLattice, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane,
+    InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody,
+    REGISTRY,
 };
 use kernel::decode::degenerate::Degenerate;
 use kernel::decode::energy_norm::largest;
@@ -52,11 +53,11 @@ use kernel::generated::constants::ChartConstants;
 use kernel::generated::links::{Link, LinkReal, Literals, StickBreaking};
 use kernel::payload::PayloadReal;
 use kernel::stage::decode::{
-    BurrauDefaults, BurrauThetaDeltaMDefaults, BurrauThetaKDefaults, BurrauThetaLzDefaults,
-    DecodeMode, DecodeOut, DecodeVariant, EuclidPlaneDefaults, InvariantLEDefaults,
-    InvariantLKDefaults, LatentDefaults, LatentStickBreaking, MassSimplexDefaults,
-    MixedAlphaVirialDefaults, MixedMu1AlphaDefaults, ShapeSphereDefaults, ThirdBodyDefaults,
-    UniformChart,
+    BurrauDefaults, BurrauLatticeDefaults, BurrauThetaDeltaMDefaults, BurrauThetaKDefaults,
+    BurrauThetaLzDefaults, DecodeMode, DecodeOut, DecodeVariant, EuclidPlaneDefaults,
+    InvariantLEDefaults, InvariantLKDefaults, LatentDefaults, LatentStickBreaking,
+    MassSimplexDefaults, MixedAlphaVirialDefaults, MixedMu1AlphaDefaults, ShapeSphereDefaults,
+    ThirdBodyDefaults, UniformChart,
 };
 use kernel::Real;
 use validation::decode_f32_eps::{
@@ -145,6 +146,7 @@ impl Case for EuclidPlane<f32> {}
 impl Case for Mixed<ZMu1, Alpha, f32> {}
 impl Case for MixedEnergy<Alpha, AxisVirial, kernel::generated::links::Defaults, f32> {}
 impl Case for BurrauThetaDeltaM<f32> {}
+impl Case for BurrauLattice<f32> {}
 impl Case for ShapeSphere<f32> {}
 impl Case for ThirdBody<f32> {}
 
@@ -344,6 +346,11 @@ fn burrau() -> Burrau<f32> {
         k_max: K_MAX.number() as f32,
         gamma_k: GAMMA_K.number() as f32,
     }
+}
+
+/// Sixteen cells along each axis: valid and invalid cells both fall in the unit square.
+fn lattice() -> BurrauLattice<f32> {
+    BurrauLattice { m_max: 16.0 }
 }
 
 fn plane() -> EuclidPlane<f32> {
@@ -832,6 +839,14 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         t,
         false,
     );
+    run::<BurrauLatticeDefaults>(
+        &h,
+        &wgsl,
+        &mut r,
+        ("fuzz", &[(lattice(), points(&mut rng, 128))]),
+        t,
+        false,
+    );
     run::<EuclidPlaneDefaults>(
         &h,
         &wgsl,
@@ -959,8 +974,12 @@ fn entries(wgsl: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The charts with a decode entry that `kernel::chart::REGISTRY` does not list: the third-body plane, region D's pair.
-const OUTSIDE_REGISTRY: [&str; 1] = [kernel::chart::third_body::NAME];
+/// The charts with a decode entry that `kernel::chart::REGISTRY` does not list: the third-body plane, region D's pair,
+/// and the Burrau lattice.
+const OUTSIDE_REGISTRY: [&str; 2] = [
+    kernel::chart::third_body::NAME,
+    kernel::chart::burrau_lattice::NAME,
+];
 
 /// The runs decoded every chart of the registry (`kernel::chart::REGISTRY`), and those outside it with an entry, on the
 /// GPU, through every decode entry point the kernel's WGSL holds.

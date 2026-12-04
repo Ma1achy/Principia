@@ -112,3 +112,6 @@ delete its line when it's done.
   Gram solve carries the difference into the other coordinate: 54 of the 330 chart-and-state cases in `one_projection_agreement` (latent and mass simplex)
   differ by up to 39 052 f32 eps in the decoded state (held there only to a regression bound). Find whether the f32
   clamp should be placed on an f32-representable value, and the point's accuracy near the clamp that gives.
+- **The GPU edge walk has nothing to label.** The stage decode never refuses a pixel the f64 chart accepts: on the GPU
+  job's lavapipe, 148 470 pixels gave no refusal and no band refusal. A GPU arm of the f32 band label needs a refusal in
+  the shader first; the CPU arm (`kernel/tests/f32_band_label.rs`) stands.

@@ -15,8 +15,8 @@ use engine::synthetic::Synthetic;
 use kernel::decode::retired::convert_stored_f32;
 use kernel::generated::links::{Defaults, SigmoidBeta};
 use kernel::stage::decode::{
-    BurrauThetaKDefaults, DecodeMode, DecodeOut, DecodeUniforms, DecodeVariant,
-    EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults, LatentDefaults,
+    BurrauLatticeDefaults, BurrauThetaKDefaults, DecodeMode, DecodeOut, DecodeUniforms,
+    DecodeVariant, EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults, LatentDefaults,
     MassSimplexDefaults, ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
 };
 use kernel::stage::fragment::FragmentChart;
@@ -32,8 +32,8 @@ use crate::decode_f32_eps::physics_key;
 /// (`engine/tests/decode_cross_backend.rs`), one fixed chart each.
 pub fn uniforms(chart: DecodeChart) -> DecodeUniforms {
     use kernel::chart::{
-        invariant::Invariant, BurrauThetaK, EuclidPlane, InvariantLE, InvariantLK, Latent,
-        MassSimplex, ShapeMap, ShapeSphere, ThirdBody,
+        invariant::Invariant, BurrauLattice, BurrauThetaK, EuclidPlane, InvariantLE, InvariantLK,
+        Latent, MassSimplex, ShapeMap, ShapeSphere, ThirdBody,
     };
     let k_max = crate::K_MAX.number() as f32;
     let gamma_k = crate::GAMMA_K.number() as f32;
@@ -103,6 +103,11 @@ pub fn uniforms(chart: DecodeChart) -> DecodeUniforms {
             ],
             k_max,
             gamma_k,
+        }
+        .uniform(),
+        // The lattice's cells run to the Euclid plane's largest `m`.
+        DecodeChart::BurrauLattice => BurrauLattice {
+            m_max: crate::EUCLID_M_MAX.number() as f32,
         }
         .uniform(),
         // Region D's preset at exact rest and equal masses: the window holding the lens, unmasked.
@@ -193,6 +198,7 @@ pub fn reference(
         DecodeChart::EuclidPlane => reference_of::<EuclidPlane<f32>>(u, uv),
         DecodeChart::BurrauThetaK => reference_of::<BurrauThetaK<f32>>(u, uv),
         DecodeChart::ThirdBody => reference_of::<ThirdBody<f32>>(u, uv),
+        DecodeChart::BurrauLattice => reference_of::<BurrauLattice<f32>>(u, uv),
     }
 }
 
@@ -528,6 +534,9 @@ pub fn stage(
             stage_of::<BurrauThetaKDefaults>(device, queue, wgsl, u, points)
         }
         DecodeChart::ThirdBody => stage_of::<ThirdBodyDefaults>(device, queue, wgsl, u, points),
+        DecodeChart::BurrauLattice => {
+            stage_of::<BurrauLatticeDefaults>(device, queue, wgsl, u, points)
+        }
     }
 }
 

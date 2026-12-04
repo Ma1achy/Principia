@@ -1,7 +1,7 @@
 # TASK-M4-06 — The baked compute variants: chart × link × occupant × FTLE, with copy_index a uniform
 
 - **Milestone:** M4
-- **Closes:** REQ-CHART-037, REQ-SYS-024, REQ-INT-065, REQ-INT-069, REQ-RENDER-031, REQ-RENDER-082, REQ-INT-083, REQ-CHART-152
+- **Closes:** REQ-CHART-037, REQ-SYS-024, REQ-INT-065, REQ-INT-069, REQ-RENDER-031, REQ-RENDER-082, REQ-INT-083
 - **Depends on:** TASK-M4-05, TASK-M2-25, TASK-M2-28, TASK-M3-14, TASK-M0-44, TASK-M2-66
 - **Needs (earlier milestones):** REQ-CHART-001, REQ-CHART-002, REQ-CHART-013, REQ-CHART-017, REQ-CHART-028, REQ-CHART-029, REQ-CHART-031, REQ-DEC-007, REQ-INT-005, REQ-PAY-026, REQ-INT-035, REQ-INT-043, REQ-RENDER-027, REQ-SYS-074
 - **Reviewers:** code, qa, physics, perf
@@ -50,7 +50,6 @@ Compute-side lowering, per lowering Part 3 and its appendix: chart type, link se
 - `cargo test -p engine trajectories_per_pixel` — trajectory count per pixel = (E+1) with the FTLE-off variant and 2(E+1) with the FTLE-on variant (the tier names "below Medium" / "from Medium up" arrive with the tier table, REQ-PERF-014 in M5) (REQ-RENDER-031).
 - `cargo test -p engine copy_offsets` — copy 0's offset is exactly zero; copy k's offset equals (Halton_k − ½) scaled to the footprint for k = 1..E (REQ-INT-083).
 - `cargo xtask golden decode-preset` — the DECODE preset for the Burrau int lattice matches a CPU-decoded reference image, without special-casing (REQ-RENDER-082).
-- `cargo test -p engine gpu_f32_band_edge_walk` — the GPU edge walk over HeldLz, HeldK and the Burrau charts, run in the GPU job with its criterion written first, its result in the PR: band refusals labelled rounding, no GPU-accepted non-system; controls: a band refusal drawn as the edge fails, an accepted non-system fails (REQ-CHART-152).
 
 ## Notes
 - RQ-71 ruled: R-141 — the shape sphere's row carries `system_image: n-to-1`, n = 2; `DoubleCover` stays only for the full-range Burrau chart (R-157) (REQ-CHART-037).

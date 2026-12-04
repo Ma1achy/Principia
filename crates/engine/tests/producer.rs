@@ -819,6 +819,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("payload", "driver/producer.rs", "the empty word a sample starts from"),
     ("length", "driver/producer.rs", "the empty word a sample starts from"),
     ("state", "stage/survey.rs", "the fresh slot the host writes before any march, `running`"),
+    ("state", "stage/survey_variants.rs", "a sample stopped short of the horizon by its `k_stop` is `running`, as the plain survey's march labels it"),
     ("d_min", "stage/survey.rs", "the fresh slot the host writes before any march, `d_min` unset"),
     ("dmin_pair", "stage/survey.rs", "the fresh slot the host writes before any march, the pair's sentinel"),
     ("t_end_step", "stage/survey.rs", "the fresh slot the host writes before any march, no step taken"),

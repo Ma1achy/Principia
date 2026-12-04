@@ -35,8 +35,8 @@
 use spirv_std::spirv;
 
 use crate::chart::{
-    BurrauThetaK, EuclidPlane, InvariantLE, InvariantLK, Latent, MassSimplex, ShapeSphere,
-    ThirdBody,
+    BurrauLattice, BurrauThetaK, EuclidPlane, InvariantLE, InvariantLK, Latent, MassSimplex,
+    ShapeSphere, ThirdBody,
 };
 use crate::decode::{descriptor, Ic, Latent as LatentZ};
 use crate::encode;
@@ -89,6 +89,10 @@ impl FragmentChart for EuclidPlane<f32> {
     const ON_SECTION: bool = true;
 }
 impl FragmentChart for BurrauThetaK<f32> {
+    const Z_IS_LATENT: bool = false;
+    const ON_SECTION: bool = true;
+}
+impl FragmentChart for BurrauLattice<f32> {
     const Z_IS_LATENT: bool = false;
     const ON_SECTION: bool = true;
 }
@@ -266,6 +270,15 @@ pub fn decode_third_body_defaults(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] words: &mut [u32; DECODE_WORDS],
 ) {
     decode_at::<ThirdBody<f32>, Defaults>(uniforms, words);
+}
+
+/// The fragment's decode of the Burrau integer lattice ([`decode_at`]).
+#[spirv(compute(threads(1)))]
+pub fn decode_burrau_lattice_defaults(
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] words: &mut [u32; DECODE_WORDS],
+) {
+    decode_at::<BurrauLattice<f32>, Defaults>(uniforms, words);
 }
 
 /// The fragment's projection of the state its words hold onto chart `C` under the links `S`: the encode under the

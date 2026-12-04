@@ -54,8 +54,9 @@ use crate::chart::mixed::{Alpha, ZMu1};
 use crate::chart::physical::{AxisVirial, MixedEnergy};
 use crate::chart::warp::{AxisWarp, WarpKind};
 use crate::chart::{
-    Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, EuclidPlane,
-    InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody,
+    Burrau, BurrauLattice, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode,
+    EuclidPlane, InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere,
+    ThirdBody,
 };
 use crate::decode::{descriptor, energy_norm, Degenerate, Ic};
 use crate::generated::links::{
@@ -506,6 +507,27 @@ impl UniformChart for ShapeSphere<f32> {
     }
 }
 
+/// The Burrau lattice's uniform: row 0 `(M, 0, 0, 0)`, rows 1–5 zero.
+impl UniformChart for BurrauLattice<f32> {
+    #[inline]
+    fn from_uniform(r: &[Vec4; 6]) -> Self {
+        BurrauLattice { m_max: r[0].x }
+    }
+
+    #[inline]
+    fn uniform(&self) -> [Vec4; 6] {
+        let zero = Vec4::ZERO;
+        [
+            Vec4::new(self.m_max, 0.0, 0.0, 0.0),
+            zero,
+            zero,
+            zero,
+            zero,
+            zero,
+        ]
+    }
+}
+
 /// The third-body plane's uniform: row 0 `(m₀, m₁, m₂, 0)`, row 1 `q̄`, row 2 the window `(centre, half)`, rows 3–5
 /// zero. No region-D mask is among them: every pixel of the window decodes, the signed half included.
 impl UniformChart for ThirdBody<f32> {
@@ -672,6 +694,15 @@ impl DecodeVariant for ThirdBodyDefaults {
     type Chart = ThirdBody<f32>;
     type Links = Defaults;
     const ENTRY: &'static str = "stage_decode_third_body_defaults";
+}
+
+/// The Burrau integer lattice under the default links, which it does not read: both axes quantised to cells.
+pub struct BurrauLatticeDefaults;
+
+impl DecodeVariant for BurrauLatticeDefaults {
+    type Chart = BurrauLattice<f32>;
+    type Links = Defaults;
+    const ENTRY: &'static str = "stage_decode_burrau_lattice_defaults";
 }
 
 /// One sample's decode: the integrator's input and the payload side's record of it.
@@ -1144,6 +1175,19 @@ pub fn third_body_defaults(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] descriptors: &mut [u32],
 ) {
     entry::<ThirdBodyDefaults>(id.x, uniforms, uv, ic, tags, descriptors);
+}
+
+/// The decode stage's compute entry point for [`BurrauLatticeDefaults`], as [`latent_defaults`] is for the latent chart.
+#[spirv(compute(threads(64)))]
+pub fn burrau_lattice_defaults(
+    #[spirv(global_invocation_id)] id: UVec3,
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] uv: &[f32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] ic: &mut [u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] tags: &mut [u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] descriptors: &mut [u32],
+) {
+    entry::<BurrauLatticeDefaults>(id.x, uniforms, uv, ic, tags, descriptors);
 }
 
 /// The descriptor writer alone, on given `(m, r, p)`: invocation `i` reads sample `i` of `ic`, as [`write_ic`] wrote it,
