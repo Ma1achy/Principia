@@ -7,7 +7,7 @@
 //! stable `CARGO_TARGET_DIR` under `target/`"), not from the implementation.
 //!
 //! These replace qa's token-level tests of R-187 to R-190 (R-191's one-round exception). Each case is a real cargo
-//! workspace on disk: `ledger`; `kernel`, with `ledger` as its build-dependency (R-185); `validation`, depending on
+//! workspace on disk: `ledger`; `kernel`; `validation`, depending on
 //! both. `xtask deps --manifest-path` runs on it.
 //!
 //! Controls (R-176): every failing case is paired with (1) a plain `cargo check --tests` of the same workspace, with

@@ -2128,7 +2128,6 @@ dependencies = [
 name = "kernel"
 version = "0.1.0"
 dependencies = [
- "ledger",
  "libm",
  "num-bigint",
  "num-rational",
