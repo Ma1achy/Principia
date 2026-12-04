@@ -46,7 +46,7 @@ header = magic(4) ‖ version(1) ‖ flags(1) ‖ payload_len(4) ‖ n_records(2
 | bytes | field | definition |
 |---|---|---|
 | 0–3 | `magic` | four fixed bytes, proposed below (R-71) |
-| 4 | `version` | the record layout's version; R-81's contract-name layout bumps it above the prototype's (§6), to 3, proposed below (R-71, R-380) |
+| 4 | `version` | the record layout's version |
 | 5 | `flags` | the flag bits, below |
 | 6–9 | `payload_len` | the payload's length in bytes, u32 |
 | 10–11 | `n_records` | how many records the writer placed in the RGB plane, u16, below |
@@ -82,8 +82,8 @@ header = magic(4) ‖ version(1) ‖ flags(1) ‖ payload_len(4) ‖ n_records(2
 - **A record is trusted or discarded whole.** The reader discards a record, and keeps nothing from it, when it is
   shorter than its header, when its `magic` differs, when `crc32(header)` fails, when its flags are not a defined
   combination, when it is shorter than its `payload_len` says, or when `crc32(payload)` fails. Bytes after the
-  payload's CRC are not part of the record. A record's `version` is read, not checked: an intact record of another
-  layout is reported as such, never as corrupt.
+  payload's CRC are not part of the record. A record whose `version` is not the current one is
+  discarded whole.
 - **Payload serialisation.** The payload is one JSON object (§6's fields) in the canonical serialisation, JCS
   (RFC 8785; `principia_gui_state_contract.md` §2, R-309, R-318), UTF-8, compressed with raw DEFLATE (RFC 1951, no
   zlib or gzip wrapper: the record's own CRC covers it). `payload_len` is the compressed length. JSON compressed with
@@ -134,16 +134,11 @@ header = magic(4) ‖ version(1) ‖ flags(1) ‖ payload_len(4) ‖ n_records(2
   letters) and no ASCII text. It has 16 of its 32 bits set, so a blank or saturated low-bit plane never reads as it, and
   it differs from its own bit reversal, so a record read back to front does not start with it.
 
-  **The prototype's values, which a new record must not reuse (R-380):** the prototype's magic is `PRPX`
-  (`50 52 50 58`), and its highest version byte is 2. The proposed magic `8F 50 72 6E` differs from `50 52 50 58` in
-  every byte. The proposed version byte is **3**, the prototype's highest plus one: R-81's bump for the contract-name
-  layout (§6). Both are R-71 proposals (REQ-TOOL-109), used provisionally until the human confirms them at the M7 gate;
-  the prototype's version, 2, is the orchestrator's reading of the human's ruling, flagged in R-380 for that gate.
+  The magic is `8F 50 72 6E`.
 
 **Version 4 (R-483, R-484; proposed, R-71, REQ-TOOL-109, confirmed with the magic at the M7 gate).** The layout's
 version is bumped to **4**: the payload's `SimConfig` carries `Links` filled (§6), which a version-3 reader's
-`deny_unknown_fields` cannot read, and the flags define bit 3, `colour`. A version-3 record is read as before, an
-intact record of another layout reported as such, and its `"links":{}` read as "links unrecorded" (§6, "Old records").
+`deny_unknown_fields` cannot read, and the flags define bit 3, `colour`. A record of any other version is discarded.
 
 **Read = collect every intact record, majority-vote per byte.** With 9+ records at the smallest
 resolution, repetition *is* the error correction and Reed–Solomon buys less than a dependency
@@ -296,23 +291,6 @@ read, before anything renders:
 - **Never substitute.** No default link stands in for one the record names, and no default value for a parameter it
   records. A fallback must be visible (below).
 
-**Old records (R-483, X5).** A record or export written before R-483 carries `"links":{}`. Under the **same build
-hash** it means "this build's defaults at the time", and recreates, labelled so. Under a **different build hash** it is
-"state present, links unrecorded": it recreates only if the user explicitly accepts the current defaults, and the
-result is labelled as assumed. The record's `version` is bumped (§2, "Version 4").
-
-**A record made under a retired `β` link (R-921, closing RQ-755).** A record written before TASK-M2-57 names
-`sigmoid_beta`, `tanh_beta` or `softsign_beta` as its `β` link: links R-919 retired as links and keeps as conversion
-sources, each with its forward map and its entry hash. A record stores no physical starting state: tier 1 is the build
-hash, the schema version, the entry hashes and `SimConfig` (below), whose chart holds latent coordinates, `z₀`, `q₁`,
-`q₂` and the slice values (the `slice` line above; `principia_gui_state_contract.md` §2), so each pixel's start is
-decoded on read through the record's links. With every entry hash matching, such a record recreates by decoding its
-stored latent coordinates through that exact retired link to the original physical starting state, bitwise, and running
-from there, labelled "made under a retired link"; its hashes are checked as for any record, a mismatch refused as
-above. Nothing is converted on recreation: converting `z_β` into the periodic link "to rounding" can change the
-starting state's last bits, and a chaotic run then won't reproduce. Conversion into the periodic `β` happens only when
-the record is opened as an editable view, once, with a notice, as R-919 Q3 (a) converts a saved chart. REQ-TOOL-172's
-verify carries the test: a record made before TASK-M2-57 recreates bitwise after it lands.
 
 **Tiers (R-484).** The record is the one channel whose capacity the image sets, so it degrades by tier, and only it
 does. When the record does not fit, the writer drops whole tiers from the bottom:

@@ -59,3 +59,8 @@ test = false
 # Under `controls`, each `negative_control!` in xtask's tests compiles as a test (REQ-VAL-152, R-176).
 [features]
 controls = []
+# DX12, opt-in and off by default: local testing only, untested in CI. With it, `PRIN_GPU_BACKEND=dx12` selects DX12 in
+# the golden runner and the screenshot command, as it does in `validation`'s harness (whose feature of the name this
+# turns on, so the two backend rules stay in step), and without it `dx12` is refused. No required or hosted CI job
+# builds it.
+dx12 = ["wgpu/dx12", "validation/dx12"]

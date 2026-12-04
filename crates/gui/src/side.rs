@@ -16,6 +16,7 @@ use engine::contract::render_state::RenderState;
 use engine::contract::sample::Sample;
 use engine::contract::sim_config::{Latent, SimConfig};
 use engine::contract::store::StateStore;
+use engine::field_service::FieldService;
 
 use crate::clock::TimeSource;
 use crate::layout::{Layout, Placement};
@@ -75,6 +76,24 @@ pub trait EngineSide {
     /// Whether the stain is compiling in the background, or the field is still being computed, so the app draws on
     /// until it is done though no input comes.
     fn compiling(&self) -> bool {
+        false
+    }
+
+    /// Why the field is not drawn, as a short message of labels and values: the app shows it where the figure would
+    /// be. None by default: the mock integrates nothing, so nothing is refused.
+    fn failure(&self) -> Option<String> {
+        None
+    }
+
+    /// The Run window's Recompute: the field again for the sim key as it stands, though it is the one drawn. Nothing
+    /// by default: the mock integrates nothing.
+    fn recompute(&mut self) {}
+
+    /// The Run window's Cancel: stops the field being computed, keeping the picture drawn. Nothing by default.
+    fn cancel_compute(&mut self) {}
+
+    /// Whether the field is being computed in the background, so the app draws on until its frames are in.
+    fn computing(&self) -> bool {
         false
     }
 
@@ -140,15 +159,26 @@ impl FigureView {
     }
 }
 
-/// The real engine's data contract and, when one is open, its canvas, which shows the field `engine::field` computed
-/// for the sim key it started on (`crate::real`), and its stain's content, the store's graph through the real assembler
-/// (`crate::real::stain`). It has no time source and no trace: no frame loop, no telemetry stream.
+/// The real engine's data contract and, when one is open, its canvas, which shows the field `engine::field` computes
+/// for the sim key as it stands (`crate::real`), recomputed through the field service where the side follows it, and
+/// its stain's content, the store's graph through the real assembler (`crate::real::stain`). It has no time source and
+/// no trace: no frame loop, no telemetry stream.
 pub struct RealSide {
     store: StateStore,
     canvas: Option<Arc<crate::real::RealCanvas>>,
     stain: Mutex<crate::real::stain::Compiler>,
-    /// The field still being computed, a share each frame ([`EngineSide::work`]); `None` where it was computed whole.
-    progress: Option<crate::real::progress::Progress>,
+    /// The service that recomputes the field when the sim key changes; none draws the one field the canvas holds.
+    service: Option<FieldService>,
+    /// The browser's backend behind the same trigger: no worker threads, so the passes are marched a share a frame.
+    stepped: Option<crate::real::stepped::Stepped>,
+    /// The samples across and up of the figure's rect, the full pass's size, once the figure has been told its size:
+    /// the first frame's span comes before its view, so a request waits for it.
+    target: Option<[usize; 2]>,
+    /// Recompute was pressed: the next request restarts the job for a key the same as the last's.
+    restart: bool,
+    /// Why the field of the current key was not computed: the message the app shows where the figure would be. Gone
+    /// where a new job starts or a frame of the key is drawn: a failure of an older key is never shown.
+    failure: Option<String>,
 }
 
 impl RealSide {
@@ -158,7 +188,11 @@ impl RealSide {
             store: StateStore::new(sim, render),
             canvas: None,
             stain: Mutex::default(),
-            progress: None,
+            service: None,
+            stepped: None,
+            target: None,
+            restart: false,
+            failure: None,
         }
     }
 
@@ -172,14 +206,98 @@ impl RealSide {
             store: StateStore::new(sim, render),
             canvas: Some(canvas),
             stain: Mutex::default(),
-            progress: None,
+            service: None,
+            stepped: None,
+            target: None,
+            restart: false,
+            failure: None,
         }
     }
 
-    /// This side's field computed by `progress`, a share a frame, each pass's picture drawn on its canvas.
-    pub fn computing(mut self, progress: crate::real::progress::Progress) -> Self {
-        self.progress = Some(progress);
+    /// The side following the sim key through `service`: each frame it hands the service the key and the figure's
+    /// size, and draws what comes back.
+    pub fn following(mut self, service: FieldService) -> Self {
+        self.service = Some(service);
         self
+    }
+
+    /// The side following the sim key through the browser's backend: the same trigger and passes as
+    /// [`RealSide::following`], marched on this thread a share a frame ([`EngineSide::work`]).
+    pub fn following_stepped(mut self, stepped: crate::real::stepped::Stepped) -> Self {
+        self.stepped = Some(stepped);
+        self
+    }
+
+    /// The field service, when the side follows the key.
+    pub fn service(&self) -> Option<&FieldService> {
+        self.service.as_ref()
+    }
+
+    /// Hands the backend, the service or the browser's stepped one, the sim key and the figure's size, then draws what
+    /// it has delivered. One trigger for both: only the backend differs.
+    fn follow(&mut self) {
+        let Some(target) = self.target else {
+            return;
+        };
+        let restart = std::mem::take(&mut self.restart);
+        let sim = self.store.sim().clone();
+        let mut started = restart;
+        if let Some(service) = &self.service {
+            if restart {
+                service.restart(&sim, target);
+            } else {
+                started |= service.request(&sim, target);
+            }
+        }
+        if let Some(stepped) = &mut self.stepped {
+            if restart {
+                stepped.restart(&sim, target);
+            } else {
+                started |= stepped.request(&sim, target);
+            }
+        }
+        // A new job answers a new key: the last key's failure is not this one's.
+        if started {
+            self.failure = None;
+        }
+        self.deliver();
+    }
+
+    /// Draws the newest frame the backend has delivered: the finest pass of the key, the older ones passed over; logs
+    /// a failure.
+    fn deliver(&mut self) {
+        let (frames, failure) = match (&mut self.stepped, &self.service) {
+            (Some(stepped), _) => (stepped.drain(), stepped.take_failure()),
+            (None, Some(service)) => (service.drain(), service.take_failure()),
+            (None, None) => return,
+        };
+        if let Some(failure) = failure {
+            self.failure = Some(failure.to_string());
+            self.note(
+                Severity::Error,
+                Source::Integrator,
+                format!("the field: {failure}"),
+            );
+        }
+        // Newest first: the newest frame still current is the one drawn. The check is repeated here because the
+        // frames were taken before this call and a key may have moved on since.
+        let current = |frame: &engine::field_service::Frame| match (&self.stepped, &self.service) {
+            (Some(stepped), _) => stepped.is_current(frame),
+            (None, Some(service)) => service.is_current(frame),
+            (None, None) => false,
+        };
+        let frame = frames.into_iter().rev().find(|f| current(f));
+        let (Some(frame), Some(canvas)) = (frame, &self.canvas) else {
+            return;
+        };
+        match crate::real::Payload::of_frame(frame) {
+            Ok(payload) => canvas.set_payload(payload),
+            Err(why) => self.note(
+                Severity::Error,
+                Source::Integrator,
+                format!("the field: {why}"),
+            ),
+        }
     }
 
     /// How many times the stain has been assembled.
@@ -273,16 +391,48 @@ impl EngineSide for RealSide {
         Some(Arc::new(crate::real::FigureCanvas(canvas)) as Arc<dyn Canvas>)
     }
 
-    /// The canvas told the background, the colour the window is cleared to.
+    /// The canvas told the background, the colour the window is cleared to, and the side the figure's size in pixels:
+    /// the full pass's.
     fn figure_view(&mut self, view: FigureView) {
         if let Some(canvas) = &self.canvas {
             canvas.set_background(view.background);
         }
+        let max = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
+        self.target = Some(crate::real::target_size(
+            view.size,
+            view.placement.half,
+            max,
+        ));
     }
 
-    /// Nothing: the field is computed once, for the sim key the app started on; re-framing it is TASK-M8-05's, which
-    /// follows R-462 J4.
-    fn show_span(&mut self, _span: [f64; 4]) {}
+    /// The service handed the sim key as it stands, which recomputes the field where the key changed; the span of the
+    /// field shown is re-framed by the canvas, never a reason to compute.
+    fn show_span(&mut self, _span: [f64; 4]) {
+        self.follow();
+    }
+
+    fn recompute(&mut self) {
+        self.restart = true;
+    }
+
+    fn cancel_compute(&mut self) {
+        if let Some(service) = &self.service {
+            service.cancel();
+        }
+        if let Some(stepped) = &mut self.stepped {
+            stepped.cancel();
+        }
+    }
+
+    fn failure(&self) -> Option<String> {
+        self.failure.clone()
+    }
+
+    /// Whether the service has frames still to come, so the app draws on until they are in.
+    fn computing(&self) -> bool {
+        self.service.as_ref().is_some_and(FieldService::busy)
+            || self.stepped.as_ref().is_some_and(|s| s.busy())
+    }
 
     fn time_source(&mut self) -> Option<&mut dyn TimeSource> {
         None
@@ -317,28 +467,15 @@ impl EngineSide for RealSide {
 
     fn compiling(&self) -> bool {
         let drawn = self.canvas.as_ref().is_some_and(|c| c.drew_compiling());
-        self.compiler().compiling() || drawn || self.progress.is_some()
+        self.compiler().compiling() || drawn
     }
 
-    /// The next share of the field, and a picture of it on the canvas where a pass has finished.
+    /// The next share of the field where the backend is the browser's, and a picture of it on the canvas where a pass
+    /// has finished.
     fn work(&mut self) {
-        let Some(progress) = &mut self.progress else {
-            return;
-        };
-        match progress.step(crate::real::progress::FRAME_BUDGET) {
-            Ok(None) => {}
-            Ok(Some(picture)) => {
-                if let Some(canvas) = &self.canvas {
-                    canvas.set_payload(crate::real::Payload::stored(picture.stored));
-                }
-                if picture.finished {
-                    self.progress = None;
-                }
-            }
-            Err(why) => {
-                self.progress = None;
-                self.note(Severity::Error, Source::Integrator, why);
-            }
+        if let Some(stepped) = &mut self.stepped {
+            stepped.step(crate::real::progress::FRAME_BUDGET);
+            self.deliver();
         }
     }
 

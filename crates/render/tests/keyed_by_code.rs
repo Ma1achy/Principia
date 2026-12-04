@@ -98,13 +98,13 @@ fn shipped() -> Vec<(String, Kind, Occupant, String)> {
     out
 }
 
-/// Every shipped source and its pasted copy are one key.
-fn check_one_key() {
+/// Every shipped source and its pasted copy, as `paste` writes it, are one key.
+fn check_one_key(paste: fn(String) -> String) {
     let all = shipped();
     assert!(all.len() > 87, "{} shipped sources and fields", all.len());
     for (name, kind, occupant, text) in &all {
         let shipped = key(showing(*kind, occupant.clone()));
-        let pasted = key(showing(*kind, Occupant::Custom(text.clone())));
+        let pasted = key(showing(*kind, Occupant::Custom(paste(text.clone()))));
         assert!(
             shipped == pasted,
             "{name}: the shipped source and its pasted copy have two keys ({shipped:016x}, {pasted:016x})"
@@ -114,14 +114,14 @@ fn check_one_key() {
 
 #[test]
 fn a_shipped_source_and_its_pasted_copy_are_one_key() {
-    check_one_key();
+    check_one_key(|text| text);
 }
 
 negative_control!(
     a_shipped_source_and_its_pasted_copy_are_one_key,
-    "the shipped source's id written into the key",
+    "a pasted copy whose key differs from the shipped source's, as one that wrote the shipped id into it would",
     expected = "have two keys",
-    assemble::probe::id_in_key_in(check_one_key)
+    check_one_key(|text| text + "\nconst SHIPPED_AS: u32 = 1u;\n")
 );
 
 /// One code is one key: the pasted copy of `pass_through` given as the combiner of a graph keys as the shipped one does,

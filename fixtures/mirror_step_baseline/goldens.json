@@ -48088,7 +48088,10 @@
     "horizon": {
       "t": 0.0
     },
-    "integrator": {},
+    "integrator": {
+      "regularisation": "heggie",
+      "stepper": "rk4"
+    },
     "kernel_variant": "physics",
     "links": {
       "alpha": {

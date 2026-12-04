@@ -18,7 +18,7 @@ impl FieldBackend for MockField {
         sim: &SimConfig,
         window: Window,
         size: [usize; 2],
-    ) -> Result<Field, engine::compute::ComputeError> {
+    ) -> Result<Field, engine::field::FieldError> {
         let [w, h] = size;
         let outcomes = (0..w * h)
             .map(|i| {

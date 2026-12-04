@@ -60,7 +60,7 @@ fn sim() -> SimConfig {
             z_locked: [0.0; 8],
         },
         links: Links::defaults(),
-        integrator: Integrator {},
+        integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: 0.0 },
         collision: Collision::default(),
@@ -191,6 +191,7 @@ struct Broken {
     horizon: Horizon,
     links: Links,
     escape: engine::contract::sim_config::Escape,
+    integrator: Integrator,
     stain_graph: StainGraph,
     debug_view: bool,
     window: engine::contract::sim_config::Window,
@@ -216,6 +217,7 @@ impl Broken {
             horizon: sim().horizon,
             links: sim().links,
             escape: sim().escape,
+            integrator: sim().integrator,
             stain_graph: StainGraph::new(),
             debug_view: false,
             window: sim().chart.window,
@@ -263,6 +265,9 @@ impl Broken {
                 &mut self.escape,
                 e.clone(),
             ))),
+            Edit::Sim(SimField::Integrator(i)) => Edit::Sim(SimField::Integrator(
+                std::mem::replace(&mut self.integrator, *i),
+            )),
             Edit::Sim(SimField::Links(l)) => Edit::Sim(SimField::Links(std::mem::replace(
                 &mut self.links,
                 l.clone(),
@@ -459,6 +464,7 @@ impl EngineInterface for Broken {
                 horizon: self.horizon.clone(),
                 links: self.links.clone(),
                 escape: self.escape.clone(),
+                integrator: self.integrator,
                 chart: Chart {
                     window: self.window,
                     mapping: Default::default(),

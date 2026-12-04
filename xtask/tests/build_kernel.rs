@@ -407,8 +407,8 @@ negative_control!(
     }
 );
 
-/// The survey's entries, 3 of them (`survey`, `survey_word`, `resolve`), are in `survey` alone: the production module
-/// holds none.
+/// The survey's entries, 4 of them (`survey`, `survey_word`, `survey_chunk`, `resolve`), are in `survey` alone: the
+/// production module holds none.
 fn check_survey_parted(production: &str, survey: &str) {
     let entry = format!("fn {SURVEY_ENTRIES}");
     assert_eq!(
@@ -416,10 +416,10 @@ fn check_survey_parted(production: &str, survey: &str) {
         0,
         "the production module holds a survey entry"
     );
-    assert_eq!(survey.matches(&entry).count(), 3);
+    assert_eq!(survey.matches(&entry).count(), 4);
     assert_eq!(
         survey.matches("@compute").count(),
-        3,
+        4,
         "the survey module holds another entry"
     );
 }

@@ -24,6 +24,8 @@ pub struct StateStore {
     render: RenderState,
     history: History,
     log: Vec<LogEntry>,
+    /// The time the next log entries carry, when a double fixes it; the wall clock when `None`.
+    stamp: Option<u64>,
 }
 
 impl StateStore {
@@ -34,7 +36,19 @@ impl StateStore {
             render,
             history: History::new(),
             log: Vec::new(),
+            stamp: None,
         }
+    }
+
+    /// The sim key as it stands: what the field service is handed.
+    pub fn sim(&self) -> &SimConfig {
+        &self.sim
+    }
+
+    /// Stamps the entries logged from now on with `at` milliseconds, in place of the wall clock's, so a double with a
+    /// deterministic clock gets deterministic logs; `None` returns to the wall clock.
+    pub fn set_log_time(&mut self, at: Option<u64>) {
+        self.stamp = at;
     }
 
     /// The render key as it stands, to read without taking the log ([`EngineInterface::snapshot`] hands it over).
@@ -46,7 +60,7 @@ impl StateStore {
     pub fn log(&mut self, severity: Severity, source: Source, message: String) {
         self.log.push(LogEntry {
             severity,
-            at: now_ms(),
+            at: self.stamp.unwrap_or_else(now_ms),
             source,
             message,
         });
@@ -92,6 +106,10 @@ pub fn write(sim: &mut SimConfig, render: &mut RenderState, edit: Edit) -> Edit 
         Edit::Sim(SimField::Escape(escape)) => {
             Edit::Sim(SimField::Escape(replace(&mut sim.escape, escape)))
         }
+        Edit::Sim(SimField::Integrator(integrator)) => Edit::Sim(SimField::Integrator(replace(
+            &mut sim.integrator,
+            integrator,
+        ))),
         Edit::Sim(SimField::Links(links)) => {
             Edit::Sim(SimField::Links(replace(&mut sim.links, links)))
         }
@@ -268,6 +286,9 @@ pub fn edit_value(edit: &Edit) -> String {
             e.rule.id(),
             if e.stop_on_escape { ", stopping" } else { "" }
         ),
+        Edit::Sim(SimField::Integrator(i)) => {
+            format!("{} × {}", i.regularisation.id(), i.stepper.id())
+        }
         Edit::Sim(SimField::Links(links)) => links_text(links),
         Edit::Sim(SimField::SliceFrame { frame, basis }) => {
             let mut text = slice_frame(frame);
@@ -297,6 +318,7 @@ pub fn edit_path(edit: &Edit) -> &'static str {
         Edit::Sim(SimField::Window(_)) => "Chart.window",
         Edit::Sim(SimField::Horizon(_)) => "Horizon.t",
         Edit::Sim(SimField::Escape(_)) => "Escape",
+        Edit::Sim(SimField::Integrator(_)) => "Integrator",
         Edit::Sim(SimField::Links(_)) => "Links",
         Edit::Sim(SimField::SliceFrame { basis: None, .. }) => "Slice.frame",
         Edit::Sim(SimField::SliceFrame { basis: Some(_), .. }) => "Slice.frame Plane.q1 Plane.q2",

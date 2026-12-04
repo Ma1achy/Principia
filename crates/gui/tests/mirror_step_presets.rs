@@ -1,13 +1,8 @@
 //! The gui's chart presets and TASK-M2-57's mirror-step removal (REQ-DEC-055; R-865, R-898, R-919).
 //!
-//! The baseline, `fixtures/mirror_step_baseline/gui.json`, was written once on the task's baseline commit (3c5fb6375)
-//! through its decoder, by the ignored writer this file held there: each of [`PRESETS`] at its home
-//! ([`PRESET_HOMES`]), its sim key and its IC words over a 9 × 9 grid. The gui may not depend on the kernel
-//! (systems_architecture §7.1; `cargo xtask deps`), so the decode half of the conversion test runs in the kernel
-//! (`crates/kernel/tests/mirror_step_presets.rs`), which writes and checks
-//! `fixtures/mirror_step_baseline/gui_converted.json`: each preset's plane with its base point's `z_β` converted from
-//! `sigmoid_beta` (R-898), and whether it runs along `z_β`, redefined as an affine plane in the new coordinates
-//! (R-919 Q2 (b)). Applied per R-369: the test's wiring. *Was:* the writer, here, with a `kernel` dev-dependency.
+//! `fixtures/mirror_step_baseline/gui_converted.json` holds each preset's plane at its home: the base point's `z_β` is
+//! the periodic link's control, and for the plane that runs along `z_β` an affine plane in the periodic link's
+//! coordinates. The engine's tests read the presets from it.
 //!
 //! - `mirror_step_presets_converted` (REQ-DEC-055): every preset's plane at its home, `z₀` its base point and
 //!   `q₁ = σ_h·e_a`, `q₂ = σ_h·e_b`, equals `gui_converted.json`'s, bit for bit, by name and in order. Its control, in

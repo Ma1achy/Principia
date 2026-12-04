@@ -48,7 +48,7 @@ pub enum CorruptReason {
 /// A recovered record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Recovered {
-    /// The record's `version`, as read (§2: an intact record of another layout is reported as such).
+    /// The record's `version`: always [`VERSION`](super::record::VERSION).
     pub version: u8,
     /// The record the vote settled on.
     pub record: Record,

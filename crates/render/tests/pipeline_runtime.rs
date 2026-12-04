@@ -482,7 +482,6 @@ fn check_cache_hit(second: &[Node]) {
     let k1 = PipelineKey::new(&stain(&first), Tier::FULL);
     let k2 = PipelineKey::new(&stain(second), Tier::FULL);
     assert_eq!(k1.fragment, stain(&first).canonical().fragment_key());
-    // Before the request: the compile runs on a worker, which a control's thread-local probe does not reach.
     assert_eq!(k2, k1, "the same stain built two ways gives two keys");
     assert_eq!((k1.has_ftle, k1.has_word), (true, true));
     assert_eq!(k1.tier(), Tier::FULL);
@@ -560,11 +559,16 @@ fn fragment_cache_shipped_and_pasted_compile_once() {
 
 negative_control!(
     fragment_cache_shipped_and_pasted_compile_once,
-    "the shipped source's id written into the key",
+    "a pasted copy whose key differs from the shipped source's, as one that wrote the shipped id into it would",
     expected = "gives two keys",
-    render::assemble::probe::id_in_key_in(|| check_cache_hit(&pasted_pass_through(&flat([
-        0.5, 0.25, 0.125
-    ]))))
+    {
+        let mut pasted = pasted_pass_through(&flat([0.5, 0.25, 0.125]));
+        let Occupant::Custom(text) = &mut pasted[3].occupant else {
+            panic!("the pasted source");
+        };
+        text.push_str("\nconst SHIPPED_AS: u32 = 1u;\n");
+        check_cache_hit(&pasted)
+    }
 );
 
 /// A failed compile keeps the previous pipeline: a stain whose new node fails with no last valid source surfaces a

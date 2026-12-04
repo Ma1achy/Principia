@@ -10,8 +10,8 @@
 //! 4. With the same loop line twice in a source, the one that is unbounded is the one named, not the first line
 //!    that reads the same.
 //!
-//! Each check has a control arm: the check removed lets an unbounded loop through; a check that refuses every loop
-//! fails the bounded ones.
+//! Each check has a control arm that feeds it the other kind of source: bounded loops where unbounded ones belong are
+//! let through, unbounded ones where bounded ones belong are refused.
 
 use render::assemble::{self, Kind, Node, Occupant, Stain, Tier};
 use render::custom::{check_source, Origin};
@@ -247,43 +247,17 @@ fn unbounded() -> Vec<(&'static str, String, usize)> {
     ]
 }
 
-fn check_bounded(refuse_all: bool) {
-    for (what, text) in bounded() {
-        let run = || check_source(&text, Some(Kind::Colour));
-        let result = if refuse_all {
-            #[cfg(feature = "controls")]
-            {
-                render::loops::probe::with(render::loops::probe::Fault::RefusesAll, run)
-            }
-            #[cfg(not(feature = "controls"))]
-            {
-                run()
-            }
-        } else {
-            run()
-        };
-        if let Err(p) = result {
+fn check_bounded(cases: Vec<(&'static str, String)>) {
+    for (what, text) in cases {
+        if let Err(p) = check_source(&text, Some(Kind::Colour)) {
             panic!("{what}: a bounded loop was refused: {}", p.message);
         }
     }
 }
 
-fn check_refused(removed: bool) {
-    for (what, text, line) in unbounded() {
-        let run = || check_source(&text, Some(Kind::Colour));
-        let result = if removed {
-            #[cfg(feature = "controls")]
-            {
-                render::loops::probe::with(render::loops::probe::Fault::Removed, run)
-            }
-            #[cfg(not(feature = "controls"))]
-            {
-                run()
-            }
-        } else {
-            run()
-        };
-        let p = match result {
+fn check_refused(cases: Vec<(&'static str, String, usize)>) {
+    for (what, text, line) in cases {
+        let p = match check_source(&text, Some(Kind::Colour)) {
             Err(p) => p,
             Ok(_) => panic!("{what}: an unbounded loop was let through"),
         };
@@ -311,22 +285,10 @@ fn graph(text: &str) -> Vec<Node> {
     ]
 }
 
-fn check_assemble_refuses(removed: bool) {
-    let text = colour("", "    loop { s += 1.0; }");
+fn check_assemble_refuses(body: &str) {
+    let text = colour("", body);
     let stain = Stain::new(graph(&text)).unwrap_or_else(|e| panic!("{e}"));
-    let run = || assemble::assemble(&stain, Tier::FULL);
-    let result = if removed {
-        #[cfg(feature = "controls")]
-        {
-            render::loops::probe::with(render::loops::probe::Fault::Removed, run)
-        }
-        #[cfg(not(feature = "controls"))]
-        {
-            run()
-        }
-    } else {
-        run()
-    };
+    let result = assemble::assemble(&stain, Tier::FULL);
     match result {
         Err(e) => assert_eq!(e.to_string(), "loop not bounded"),
         Ok(_) => panic!("the stain assembled with an unbounded loop in it"),
@@ -358,38 +320,48 @@ fn check_same_line_twice(by_first_match: bool) {
 
 #[test]
 fn loop_bound_passes_bounded_loops() {
-    check_bounded(false);
+    check_bounded(bounded());
 }
 
 negative_control!(
     loop_bound_passes_bounded_loops,
-    "a check that refuses every loop",
+    "sources the check refuses, taken for bounded ones",
     expected = "a bounded loop was refused",
-    check_bounded(true),
+    check_bounded(
+        unbounded()
+            .into_iter()
+            .map(|(what, text, _)| (what, text))
+            .collect()
+    ),
 );
 
 #[test]
 fn loop_bound_refuses_unbounded_loops_at_their_line() {
-    check_refused(false);
+    check_refused(unbounded());
 }
 
 negative_control!(
     loop_bound_refuses_unbounded_loops_at_their_line,
-    "the check removed",
+    "bounded sources, taken for unbounded ones the check let through",
     expected = "an unbounded loop was let through",
-    check_refused(true),
+    check_refused(
+        bounded()
+            .into_iter()
+            .map(|(what, text)| (what, text, 0))
+            .collect()
+    ),
 );
 
 #[test]
 fn loop_bound_no_assembly_skips_it() {
-    check_assemble_refuses(false);
+    check_assemble_refuses("    loop { s += 1.0; }");
 }
 
 negative_control!(
     loop_bound_no_assembly_skips_it,
-    "the check removed",
+    "a stain with a bounded loop, taken for one the assembler must refuse",
     expected = "the stain assembled with an unbounded loop",
-    check_assemble_refuses(true),
+    check_assemble_refuses("    for (var i = 0u; i < 8u; i++) { s += 1.0; }"),
 );
 
 #[test]

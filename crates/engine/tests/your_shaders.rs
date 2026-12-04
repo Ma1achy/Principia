@@ -22,16 +22,11 @@ use engine::contract::stain::assembled::{assemble, node_source, Tier};
 use engine::contract::stain::edit::{apply, StainEdit};
 use engine::contract::stain::folder::{
     self, checked, edited, label, save_as_node, save_edit, Choices, Disk, Folder, FolderError,
-    Item, ItemKind, Limits, Reader, Writer,
+    Item, ItemKind, Label, Limits, Reader, Writer,
 };
 use engine::contract::stain::graph::{NodeId, NodeKind, Occupant, StainGraph};
 use render::assemble::Kind;
 use validation::negative_control;
-
-#[cfg(feature = "controls")]
-use engine::contract::stain::folder::probe::Lift;
-#[cfg(feature = "controls")]
-use engine::contract::stain::saved;
 
 const COMBINER: NodeId = NodeId(0);
 
@@ -254,6 +249,32 @@ fn reopen(json: &str, _: &Folder) -> StainGraph {
     serde_json::from_str(json).unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// A reader that resolved a saved node by its id, in this build or `folder`: each node offered an update takes it, so
+/// reads as whatever its id names now.
+#[cfg(feature = "controls")]
+fn reopen_by_id(json: &str, folder: &Folder) -> StainGraph {
+    let mut g = reopen(json, folder);
+    for offer in g.updates_in(Some(folder)) {
+        let _ = g.update_in(offer.node, Some(folder));
+    }
+    g
+}
+
+/// A reader that read a saved edit as the file its id names: each edited node is put back to that file's code.
+#[cfg(feature = "controls")]
+fn reopen_edits_as_files(json: &str, folder: Option<&Folder>) -> StainGraph {
+    let mut g = reopen_plain(json);
+    let edited: Vec<NodeId> = g
+        .nodes()
+        .filter(|n| matches!(&n.occupant, Occupant::Pinned(p) if p.edited.is_some()))
+        .map(|n| n.id)
+        .collect();
+    for node in edited {
+        let _ = g.revert_in(node, folder);
+    }
+    g
+}
+
 #[test]
 fn a_saved_stain_draws_the_same_after_its_nodes_file_changes_and_offers_the_update() {
     check_draws_as_saved(&reopen);
@@ -263,9 +284,7 @@ negative_control!(
     a_saved_stain_draws_the_same_after_its_nodes_file_changes_and_offers_the_update,
     "a reader that resolves a saved node by its id, in this build or the folder",
     expected = "draws differently after its file changed",
-    check_draws_as_saved(
-        &|json, folder| saved::probe::by_id_with_folder_in(folder, || reopen(json, folder))
-    )
+    check_draws_as_saved(&reopen_by_id)
 );
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -349,11 +368,23 @@ fn two_files_with_one_id_are_refused_until_one_is_chosen() {
     check_twins(&plain_scan);
 }
 
+/// A scan that takes the first of two files with one id, unasked: each unchosen duplicate is chosen as its first file.
+#[cfg(feature = "controls")]
+fn first_taken_scan(m: &Memory, c: &Choices) -> Folder {
+    let mut choices = c.clone();
+    for d in plain_scan(m, c).duplicates() {
+        if d.chosen.is_none() {
+            choices.insert(d.id.clone(), d.files[0].clone());
+        }
+    }
+    plain_scan(m, &choices)
+}
+
 negative_control!(
     two_files_with_one_id_are_refused_until_one_is_chosen,
     "a scan that takes the first of two files with one id, unasked",
     expected = "two files with one id were used unasked",
-    check_twins(&|m, c| folder::probe::lifted_in(Lift::FirstTaken, || plain_scan(m, c)))
+    check_twins(&first_taken_scan)
 );
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -464,13 +495,41 @@ fn setting_a_control_never_changes_a_shader_its_id_or_your_folder() {
     check_settings(&through_apply);
 }
 
+/// An editor that made a shader of a setting: after the edit, the node holds its own text, the value written in as the
+/// uniform's default.
+#[cfg(feature = "controls")]
+fn through_apply_into_source(g: &StainGraph, edit: StainEdit) -> StainGraph {
+    let StainEdit::Param { node, .. } = &edit else {
+        panic!("a param edit expected: {edit:?}");
+    };
+    let node = *node;
+    let mut next = through_apply(g, edit);
+    let n = next.node(node).expect("the node");
+    let mut scratch = Memory::default();
+    let written = save_as_node(
+        &next,
+        node,
+        "me/scratch",
+        "Scratch",
+        None,
+        &Folder::default(),
+        &mut scratch,
+    )
+    .ok()
+    .and_then(|saved| scratch.files.get(&saved.file).cloned())
+    .and_then(|bytes| String::from_utf8(bytes).ok());
+    let text = written.or_else(|| node_source(n.kind, &n.occupant).ok().flatten());
+    if let Some(text) = text {
+        let _ = next.set_occupant(node, Occupant::Custom(text));
+    }
+    next
+}
+
 negative_control!(
     setting_a_control_never_changes_a_shader_its_id_or_your_folder,
     "a setting written into the node's source as its default",
     expected = "changed its shader",
-    check_settings(
-        &|g, e| folder::probe::lifted_in(Lift::SettingIntoSource, || { through_apply(g, e) })
-    )
+    check_settings(&through_apply_into_source)
 );
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -665,7 +724,7 @@ negative_control!(
     an_edit_to_code_that_is_not_yours_stays_in_the_stain_until_saved,
     "a reader that reads a saved edit as the file its id names",
     expected = "the edit did not stay in the stain",
-    check_edit_stays(&|json| saved::probe::by_id_in(|| reopen_plain(json)))
+    check_edit_stays(&|json| reopen_edits_as_files(json, None))
 );
 
 /// Your own shader, edited: the edit stays in the stain, offered no update, until `save_edit` writes it over its file;
@@ -721,9 +780,7 @@ negative_control!(
     an_edit_to_your_shader_is_written_only_when_saved,
     "a reader that reads a saved edit as the file its id names",
     expected = "the edit was not kept in the stain",
-    check_your_edit(
-        &|json, folder| saved::probe::by_id_with_folder_in(folder, || reopen(json, folder))
-    )
+    check_your_edit(&|json, folder| reopen_edits_as_files(json, Some(folder)))
 );
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -732,7 +789,7 @@ negative_control!(
 /// Pass: each id that is a path, climbs out (`..`), is absolute, has a drive, a backslash, upper case, names a Windows
 /// device or is ours, is refused as an `@id` and as a save's id, and no write is attempted; every shipped id is
 /// refused.
-fn check_an_id_cannot_name_a_path_or_be_ours() {
+fn check_an_id_cannot_name_a_path_or_be_ours(is_yours: &dyn Fn(&str) -> bool) {
     let mut m = Memory::default();
     let f = scan(&m);
     let g = stain_with(Occupant::Named("outcome_state".into()));
@@ -753,7 +810,7 @@ fn check_an_id_cannot_name_a_path_or_be_ours() {
         "com1/x",
         "lpt9",
     ] {
-        assert!(folder::yours(id).is_err(), "`{id}` was taken as an id");
+        assert!(!is_yours(id), "`{id}` was taken as an id");
         assert!(
             save_as_node(&g, NodeId(3), id, "x", None, &f, &mut m).is_err(),
             "`{id}` was saved"
@@ -768,19 +825,15 @@ fn check_an_id_cannot_name_a_path_or_be_ours() {
     }
     assert!(m.writes.borrow().is_empty(), "{:?}", m.writes.borrow());
     for e in render::registry::registry().expect("the registry") {
-        assert!(
-            folder::yours(&e.id).is_err(),
-            "`{}` of ours was taken as an id",
-            e.id
-        );
+        assert!(!is_yours(&e.id), "`{}` of ours was taken as an id", e.id);
     }
     // An id ours do not use is yours, whatever its first segment.
-    assert!(folder::yours("colour/mine").is_ok());
+    assert!(is_yours("colour/mine"));
 }
 
 /// Pass: each path that climbs out, is absolute, has a drive or a backslash, names a Windows device, or ends a part in
 /// `.` or a space is not a path inside the folder, and a plain one is.
-fn check_a_path_cannot_leave_the_folder() {
+fn check_a_path_cannot_leave_the_folder(is_path: &dyn Fn(&str) -> bool) {
     for p in [
         "..",
         "a/../b",
@@ -796,44 +849,45 @@ fn check_a_path_cannot_leave_the_folder() {
         "colour/x ",
         "aux",
     ] {
-        assert!(checked(p).is_err(), "`{p}` is a path inside the folder");
+        assert!(!is_path(p), "`{p}` is a path inside the folder");
     }
-    assert!(checked("colour/me.warm.wgsl").is_ok());
+    assert!(is_path("colour/me.warm.wgsl"));
 }
 
 #[test]
 fn a_path_cannot_leave_the_folder() {
-    check_a_path_cannot_leave_the_folder();
+    check_a_path_cannot_leave_the_folder(&|p| checked(p).is_ok());
 }
 
 negative_control!(
     a_path_cannot_leave_the_folder,
     "paths not checked",
     expected = "is a path inside the folder",
-    folder::probe::lifted_in(Lift::PathsUnchecked, check_a_path_cannot_leave_the_folder)
+    // A stand-in for `checked` that takes every path.
+    check_a_path_cannot_leave_the_folder(&|_| true)
 );
 
 #[test]
 fn an_id_cannot_name_a_path_or_be_ours() {
-    check_an_id_cannot_name_a_path_or_be_ours();
+    check_an_id_cannot_name_a_path_or_be_ours(&|id| folder::yours(id).is_ok());
 }
 
 negative_control!(
     an_id_cannot_name_a_path_or_be_ours,
     "any id taken as yours",
     expected = "was taken as an id",
-    folder::probe::lifted_in(
-        Lift::IdsUnchecked,
-        check_an_id_cannot_name_a_path_or_be_ours
-    )
+    // A stand-in for `yours` that takes every id.
+    check_an_id_cannot_name_a_path_or_be_ours(&|_| true)
 );
 
 /// A link in the folder is reported, never read; the rest is usable. Pass: the link is one problem, the good file is
 /// a shader.
-fn check_a_link_in_the_folder_is_refused_and_the_rest_is_usable() {
+fn check_a_link_in_the_folder_is_refused_and_the_rest_is_usable(
+    scan_of: &dyn Fn(&Memory) -> Folder,
+) {
     let mut m = Memory::with(&[("colour/warm.wgsl", &warm("1", "0.5", BODY))]);
     m.links.insert("colour/elsewhere.wgsl".into());
-    let f = scan(&m);
+    let f = scan_of(&m);
     assert!(f.shader("me/warm").is_ok());
     assert_eq!(f.problems().len(), 1, "{:?}", f.problems());
     assert!(
@@ -845,24 +899,42 @@ fn check_a_link_in_the_folder_is_refused_and_the_rest_is_usable() {
 
 #[test]
 fn a_link_in_the_folder_is_refused_and_the_rest_is_usable() {
-    check_a_link_in_the_folder_is_refused_and_the_rest_is_usable();
+    check_a_link_in_the_folder_is_refused_and_the_rest_is_usable(&|m| scan(m));
+}
+
+/// A folder that reads through links: its links are listed as the files they point to.
+#[cfg(feature = "controls")]
+struct LinksAsFiles<'a>(&'a Memory);
+
+#[cfg(feature = "controls")]
+impl Reader for LinksAsFiles<'_> {
+    fn list(&self, dir: &str, limit: usize) -> io::Result<Vec<Item>> {
+        let mut items = self.0.list(dir, limit)?;
+        for item in &mut items {
+            if item.kind == ItemKind::Link {
+                item.kind = ItemKind::File(0);
+            }
+        }
+        Ok(items)
+    }
+
+    fn read(&self, file: &str, limit: u64) -> io::Result<Vec<u8>> {
+        self.0.read(file, limit)
+    }
 }
 
 negative_control!(
     a_link_in_the_folder_is_refused_and_the_rest_is_usable,
     "links followed",
     expected = "was not refused as one",
-    folder::probe::lifted_in(
-        Lift::LinksFollowed,
-        check_a_link_in_the_folder_is_refused_and_the_rest_is_usable
-    )
+    check_a_link_in_the_folder_is_refused_and_the_rest_is_usable(&|m| scan(&LinksAsFiles(m)))
 );
 
 /// On disk: a linked file and a linked directory are not followed, reading or writing, and a save never writes
 /// outside the folder. Pass: the outside file is unread and unchanged, no file appears outside, the save through the
 /// linked directory is refused, and replacing a file hard-linked to one outside leaves the outside one as it was.
 #[cfg(unix)]
-fn check_on_disk_links_are_not_followed() {
+fn check_on_disk_links_are_not_followed(scan_of: &dyn Fn(&std::path::Path) -> Folder) {
     let dir = temp("links");
     let outside = temp("outside");
     put(
@@ -879,7 +951,7 @@ fn check_on_disk_links_are_not_followed() {
     std::os::unix::fs::symlink(outside.join("colour"), dir.join("post"))
         .expect("a linked directory");
     let mut disk = Disk::new(&dir);
-    let f = scan(&disk);
+    let f = scan_of(&dir);
     assert!(f.shader("them/theirs").is_err(), "a linked file was read");
     assert!(f.shader("me/warm").is_ok());
     assert_eq!(f.problems().len(), 2, "{:?}", f.problems());
@@ -919,7 +991,42 @@ fn check_on_disk_links_are_not_followed() {
 #[cfg(unix)]
 #[test]
 fn on_disk_links_are_not_followed() {
-    check_on_disk_links_are_not_followed();
+    check_on_disk_links_are_not_followed(&|dir| scan(&Disk::new(dir)));
+}
+
+/// A folder on disk that follows links: what a link points to is listed and read as if it were the folder's own.
+#[cfg(all(unix, feature = "controls"))]
+struct FollowsLinks(PathBuf);
+
+#[cfg(all(unix, feature = "controls"))]
+impl Reader for FollowsLinks {
+    fn list(&self, dir: &str, limit: usize) -> io::Result<Vec<Item>> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(self.0.join(dir))?.take(limit.saturating_add(1)) {
+            let e = e?;
+            let m = std::fs::metadata(e.path())?;
+            let kind = if m.is_dir() {
+                ItemKind::Dir
+            } else if m.is_file() {
+                ItemKind::File(m.len())
+            } else {
+                ItemKind::Other
+            };
+            out.push(Item {
+                name: e.file_name().to_string_lossy().into_owned(),
+                kind,
+            });
+        }
+        Ok(out)
+    }
+
+    fn read(&self, file: &str, limit: u64) -> io::Result<Vec<u8>> {
+        let bytes = std::fs::read(self.0.join(file))?;
+        if bytes.len() as u64 > limit {
+            return Err(io::Error::other("too large"));
+        }
+        Ok(bytes)
+    }
 }
 
 #[cfg(unix)]
@@ -927,12 +1034,12 @@ negative_control!(
     on_disk_links_are_not_followed,
     "links followed",
     expected = "a linked file was read",
-    folder::probe::lifted_in(Lift::LinksFollowed, check_on_disk_links_are_not_followed)
+    check_on_disk_links_are_not_followed(&|dir| scan(&FollowsLinks(dir.to_owned())))
 );
 
 /// One bad file of each kind is reported and the rest is usable. Pass: each bad file is one
 /// problem naming it; a hidden directory is not read; the good file is a shader.
-fn check_one_bad_file_is_reported_and_the_rest_is_usable() {
+fn check_one_bad_file_is_reported_and_the_rest_is_usable(ours_id: &str) {
     let good = warm("1", "0.5", BODY);
     let m = Memory::with(&[
         ("colour/warm.wgsl", &good),
@@ -941,10 +1048,7 @@ fn check_one_bad_file_is_reported_and_the_rest_is_usable() {
             "colour/bad_wgsl.wgsl",
             &good.replace("// @uniform", "// @uniformx"),
         ),
-        (
-            "colour/ours.wgsl",
-            &good.replace("me/warm", "colour/outcome_state"),
-        ),
+        ("colour/ours.wgsl", &good.replace("me/warm", ours_id)),
         ("nowhere/x.wgsl", &good.replace("me/warm", "me/nowhere")),
         ("colour/readme.txt", "not a shader"),
         (
@@ -976,32 +1080,28 @@ fn check_one_bad_file_is_reported_and_the_rest_is_usable() {
 
 #[test]
 fn one_bad_file_is_reported_and_the_rest_is_usable() {
-    check_one_bad_file_is_reported_and_the_rest_is_usable();
+    check_one_bad_file_is_reported_and_the_rest_is_usable("colour/outcome_state");
 }
 
 negative_control!(
     one_bad_file_is_reported_and_the_rest_is_usable,
-    "a file of ours read as yours",
-    expected = "colour/outcome_state",
-    folder::probe::lifted_in(
-        Lift::IdsUnchecked,
-        check_one_bad_file_is_reported_and_the_rest_is_usable
-    )
+    "a file naming an id of its own, taken for one naming ours, is read as usable",
+    expected = "assertion `left == right` failed",
+    check_one_bad_file_is_reported_and_the_rest_is_usable("me/ours")
 );
 
 /// Each bound on its own folder. Pass: a file over the size is not read, a file deeper than the depth is not read, and
 /// past the count no more is read; each is reported.
-fn check_size_bound() {
+/// A scan of `m` within the given limits.
+type ScanWithin = dyn Fn(&Memory, Limits) -> Folder;
+
+fn check_size_bound(scan_within: &ScanWithin) {
     let good = warm("1", "0.5", BODY);
     let limits = Limits {
         file_bytes: 64,
         ..Limits::default()
     };
-    let f = Folder::scan(
-        &Memory::with(&[("colour/a.wgsl", &good)]),
-        &Choices::new(),
-        limits,
-    );
+    let f = scan_within(&Memory::with(&[("colour/a.wgsl", &good)]), limits);
     assert!(
         f.shaders().next().is_none() && f.problems().iter().any(|p| p.why.contains("more than 64")),
         "the size bound was not applied: {:?}",
@@ -1009,17 +1109,13 @@ fn check_size_bound() {
     );
 }
 
-fn check_depth_bound() {
+fn check_depth_bound(scan_within: &ScanWithin) {
     let good = warm("1", "0.5", BODY);
     let limits = Limits {
         depth: 1,
         ..Limits::default()
     };
-    let f = Folder::scan(
-        &Memory::with(&[("colour/deep/b.wgsl", &good)]),
-        &Choices::new(),
-        limits,
-    );
+    let f = scan_within(&Memory::with(&[("colour/deep/b.wgsl", &good)]), limits);
     assert!(
         f.shaders().next().is_none()
             && f.problems().iter().any(|p| p.why.contains("deeper than 1")),
@@ -1028,7 +1124,7 @@ fn check_depth_bound() {
     );
 }
 
-fn check_count_bound() {
+fn check_count_bound(scan_within: &ScanWithin) {
     let good = warm("1", "0.5", BODY);
     let many: Vec<(String, String)> = (0..10)
         .map(|k| {
@@ -1043,7 +1139,7 @@ fn check_count_bound() {
         items: 5,
         ..Limits::default()
     };
-    let f = Folder::scan(&Memory::with(&many), &Choices::new(), limits);
+    let f = scan_within(&Memory::with(&many), limits);
     assert!(
         f.shaders().count() <= 5 && f.problems().iter().any(|p| p.why.contains("more than 5")),
         "the count bound was not applied: {} read, {:?}",
@@ -1054,43 +1150,61 @@ fn check_count_bound() {
 
 #[test]
 fn the_size_bound() {
-    check_size_bound();
+    check_size_bound(&within);
 }
 
 #[test]
 fn the_depth_bound() {
-    check_depth_bound();
+    check_depth_bound(&within);
 }
 
 #[test]
 fn the_count_bound() {
-    check_count_bound();
+    check_count_bound(&within);
+}
+
+fn within(m: &Memory, limits: Limits) -> Folder {
+    Folder::scan(m, &Choices::new(), limits)
+}
+
+/// A scan that ignores the limits it is given.
+#[cfg(feature = "controls")]
+fn unbounded(m: &Memory, _: Limits) -> Folder {
+    let limits = Limits {
+        items: usize::MAX,
+        file_bytes: u64::MAX / 4,
+        total_bytes: u64::MAX / 4,
+        depth: usize::MAX / 2,
+    };
+    Folder::scan(m, &Choices::new(), limits)
 }
 
 negative_control!(
     the_size_bound,
     "file sizes not bounded",
     expected = "the size bound was not applied",
-    folder::probe::lifted_in(Lift::SizeUnbounded, check_size_bound)
+    check_size_bound(&unbounded)
 );
 
 negative_control!(
     the_depth_bound,
     "depth not bounded",
     expected = "the depth bound was not applied",
-    folder::probe::lifted_in(Lift::DepthUnbounded, check_depth_bound)
+    check_depth_bound(&unbounded)
 );
 
 negative_control!(
     the_count_bound,
     "the count not bounded",
     expected = "the count bound was not applied",
-    folder::probe::lifted_in(Lift::CountUnbounded, check_count_bound)
+    check_count_bound(&unbounded)
 );
 
 /// What a picture's record keeps of a node of yours: its id, name, version, hash and values; a machine with the same
 /// code puts it back, one with other code says so.
-fn check_a_records_label_puts_a_node_back_where_the_code_is_here() {
+fn check_a_records_label_puts_a_node_back_where_the_code_is_here(
+    restore: &dyn Fn(&Folder, &Label) -> Result<Occupant, FolderError>,
+) {
     let m = Memory::with(&[("colour/warm.wgsl", &warm("1", "0.5", BODY))]);
     let f = scan(&m);
     let mut g = stain_with(f.shader("me/warm").expect("mine").occupant());
@@ -1102,35 +1216,44 @@ fn check_a_records_label_puts_a_node_back_where_the_code_is_here() {
     );
     assert_eq!(l.params["gain"], [1.0]);
     assert_eq!(
-        f.restore(NodeKind::Colour, &l),
+        restore(&f, &l),
         Ok(f.shader("me/warm").expect("mine").occupant())
     );
     let other = scan(&Memory::with(&[(
         "colour/warm.wgsl",
         &warm("1", "0.5", BODY_2),
     )]));
-    assert!(
-        other.restore(NodeKind::Colour, &l).is_err(),
-        "other code put back"
-    );
-    assert!(Folder::default().restore(NodeKind::Colour, &l).is_err());
+    assert!(restore(&other, &l).is_err(), "other code put back");
+    assert!(restore(&Folder::default(), &l).is_err());
     let custom = stain_with(Occupant::Custom(warm("1", "0.5", BODY)));
     assert_eq!(label(&custom, NodeId(3)).expect("ok"), None);
 }
 
 #[test]
 fn a_records_label_puts_a_node_back_where_the_code_is_here() {
-    check_a_records_label_puts_a_node_back_where_the_code_is_here();
+    check_a_records_label_puts_a_node_back_where_the_code_is_here(&|f, l| {
+        f.restore(NodeKind::Colour, l)
+    });
 }
 
 negative_control!(
     a_records_label_puts_a_node_back_where_the_code_is_here,
     "a label put back by its id alone, its hash ignored",
     expected = "other code put back",
-    folder::probe::lifted_in(
-        Lift::HashIgnored,
-        check_a_records_label_puts_a_node_back_where_the_code_is_here
-    )
+    // A record that ignored its hash: the label's hash is made that of the code here.
+    check_a_records_label_puts_a_node_back_where_the_code_is_here(&|f, l| {
+        let here = f.shader(&l.id).map_or_else(
+            |_| l.hash.clone(),
+            |s| engine::contract::stain::saved::hash(&s.entry.source),
+        );
+        f.restore(
+            NodeKind::Colour,
+            &Label {
+                hash: here,
+                ..l.clone()
+            },
+        )
+    })
 );
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1247,6 +1370,17 @@ fn save_node_3(g: &StainGraph, f: &Folder, m: &mut Memory) -> Result<(), FolderE
     save_edit(g, NodeId(3), f, m).map(|_| ())
 }
 
+/// A save that writes the edit over its file without reading the file first.
+#[cfg(feature = "controls")]
+fn save_node_3_unread(g: &StainGraph, f: &Folder, m: &mut Memory) -> Result<(), FolderError> {
+    let Occupant::Pinned(p) = &g.node(NodeId(3)).expect("node 3").occupant else {
+        return Err(FolderError::Node("node 3 holds no edit".into()));
+    };
+    let file = f.shader(&p.id)?.file.clone();
+    m.write(&file, p.source.as_bytes(), true)
+        .map_err(|e| FolderError::Io(file, e.to_string()))
+}
+
 #[test]
 fn saving_an_edit_never_overwrites_a_file_it_was_not_made_from() {
     check_save_edit_refuses_a_moved_file(&save_node_3);
@@ -1256,21 +1390,20 @@ negative_control!(
     saving_an_edit_never_overwrites_a_file_it_was_not_made_from,
     "an edit saved over its file whatever the file holds now",
     expected = "the save overwrote a file it was not made from",
-    check_save_edit_refuses_a_moved_file(&|g, f, m| folder::probe::lifted_in(
-        Lift::SaveUnchecked,
-        || save_node_3(g, f, m)
-    ))
+    check_save_edit_refuses_a_moved_file(&save_node_3_unread)
 );
 
 /// A node whose header line sits inside a block comment: rewriting the header by line would drop the comment's end and
 /// so change the code. Pass: Save as a node refuses it and writes nothing.
-fn check_save_as_keeps_the_code() {
+fn check_save_as_keeps_the_code(
+    save: &dyn Fn(&StainGraph, &Folder, &mut Memory) -> Result<(), FolderError>,
+) {
     let text =
         "/* a note\n// @name Old */\nfn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5); }\n";
     let g = stain_with(Occupant::Custom(text.into()));
     let mut m = Memory::default();
     let f = scan(&m);
-    let r = save_as_node(&g, NodeId(3), "me/kept", "Kept", None, &f, &mut m);
+    let r = save(&g, &f, &mut m);
     assert!(
         r.is_err() && m.writes.borrow().is_empty(),
         "a save changed the node's code: {r:?}"
@@ -1279,30 +1412,53 @@ fn check_save_as_keeps_the_code() {
 
 #[test]
 fn save_as_a_node_keeps_the_nodes_code() {
-    check_save_as_keeps_the_code();
+    check_save_as_keeps_the_code(&|g, f, m| {
+        save_as_node(g, NodeId(3), "me/kept", "Kept", None, f, m).map(|_| ())
+    });
+}
+
+/// A save that rewrites the header by line and does not compare the code it writes with the node's.
+#[cfg(feature = "controls")]
+fn save_by_line(g: &StainGraph, _: &Folder, m: &mut Memory) -> Result<(), FolderError> {
+    let n = g.node(NodeId(3)).expect("node 3");
+    let text = node_source(n.kind, &n.occupant)?.expect("the node's text");
+    let rewritten: String = text
+        .split_inclusive('\n')
+        .map(|l| {
+            if l.trim_start().starts_with("// @name") {
+                "// @name Kept\n"
+            } else {
+                l
+            }
+        })
+        .collect();
+    let file = "colour/me.kept.wgsl";
+    m.write(file, rewritten.as_bytes(), false)
+        .map_err(|e| FolderError::Io(file.to_owned(), e.to_string()))
 }
 
 negative_control!(
     save_as_a_node_keeps_the_nodes_code,
     "a save that does not compare the code it writes",
     expected = "a save changed the node's code",
-    folder::probe::lifted_in(Lift::CodeUnchecked, check_save_as_keeps_the_code)
+    check_save_as_keeps_the_code(&save_by_line)
 );
 
 /// Two files whose ids differ only in capitals are one file on a disk that ignores case: the later is refused and the
 /// first used, and an id with capitals is an id. Pass criterion, before the run: one shader (`me/Warm`), one problem
 /// naming `me/warm`'s file and saying capitals.
-fn check_ids_differing_in_capitals_are_one(scan: &dyn Fn(&Memory, &Choices) -> Folder) {
+/// The ids and the problems' reasons of a scan of `m`.
+type Read = dyn Fn(&Memory) -> (Vec<String>, Vec<String>);
+
+fn check_ids_differing_in_capitals_are_one(read: &Read) {
     let upper = warm("1", "1.0", BODY).replace("me/warm", "me/Warm");
     let lower = warm("1", "1.0", BODY_2);
     let memory = Memory::with(&[("colour/a.wgsl", &upper), ("colour/b.wgsl", &lower)]);
-    let folder = scan(&memory, &Choices::new());
-    let ids: Vec<&str> = folder.shaders().map(|s| s.id.as_str()).collect();
+    let (ids, why) = read(&memory);
     assert!(
         ids == ["me/Warm"],
         "the second id was taken as a different one: {ids:?}"
     );
-    let why: Vec<&str> = folder.problems().iter().map(|p| p.why.as_str()).collect();
     assert!(
         why.len() == 1 && why[0].contains("only in capitals"),
         "the second id was taken as a different one: {why:?}"
@@ -1311,15 +1467,32 @@ fn check_ids_differing_in_capitals_are_one(scan: &dyn Fn(&Memory, &Choices) -> F
 
 #[test]
 fn ids_differing_in_capitals_are_one() {
-    check_ids_differing_in_capitals_are_one(&plain_scan);
+    check_ids_differing_in_capitals_are_one(&|m| read_of(&scan(m)));
+}
+
+fn read_of(f: &Folder) -> (Vec<String>, Vec<String>) {
+    (
+        f.shaders().map(|s| s.id.clone()).collect(),
+        f.problems().iter().map(|p| p.why.clone()).collect(),
+    )
 }
 
 negative_control!(
     ids_differing_in_capitals_are_one,
     "a scan that reads ids as bytes uses both",
     expected = "the second id was taken as a different one",
-    check_ids_differing_in_capitals_are_one(&|m, c| folder::probe::lifted_in(
-        Lift::CaseIgnored,
-        || plain_scan(m, c)
-    ))
+    // A scan that reads ids as bytes: each file scanned alone, so no id is compared with another.
+    check_ids_differing_in_capitals_are_one(&|m| {
+        let (mut ids, mut why) = (Vec::new(), Vec::new());
+        for (path, bytes) in &m.files {
+            let alone = Memory {
+                files: BTreeMap::from([(path.clone(), bytes.clone())]),
+                ..Memory::default()
+            };
+            let (i, w) = read_of(&scan(&alone));
+            ids.extend(i);
+            why.extend(w);
+        }
+        (ids, why)
+    })
 );

@@ -97,39 +97,10 @@ pub fn parse_type(s: &str) -> Result<Option<UniformType>, String> {
 
 /// The size of `ty` in a uniform block: its alignment and size in bytes.
 pub fn align_size(ty: UniformType) -> (u64, u64) {
-    #[cfg(feature = "controls")]
-    if probe::narrow_stride() {
-        // A control's packer that strides a uniform array by the element's 12 or 16 bytes' packed size, not WGSL's 16.
-        if let UniformType::Gradient(n) | UniformType::List { max: n, .. } = ty {
-            return (16, 16 + 12 * u64::from(n));
-        }
-    }
     match ty {
         UniformType::Gradient(n) | UniformType::List { max: n, .. } => (16, 16 + 16 * u64::from(n)),
         UniformType::Lut(n) => (16, 16 * u64::from(n).div_ceil(4)),
         _ => (4, 4),
-    }
-}
-
-/// A test's control's reach into the packer, on this thread only.
-#[cfg(feature = "controls")]
-pub mod probe {
-    use std::cell::Cell;
-
-    thread_local! {
-        static NARROW: Cell<bool> = const { Cell::new(false) };
-    }
-
-    pub(super) fn narrow_stride() -> bool {
-        NARROW.with(Cell::get)
-    }
-
-    /// `f` run with a gradient's and a list's size counted as if its array's stride were 12, not WGSL's 16.
-    pub fn narrow_stride_in<T>(f: impl FnOnce() -> T) -> T {
-        let before = NARROW.with(|c| c.replace(true));
-        let out = f();
-        NARROW.with(|c| c.set(before));
-        out
     }
 }
 

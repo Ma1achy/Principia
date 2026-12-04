@@ -542,11 +542,12 @@ fn mock_windows_open_run_draft_and_its_controls() {
     assert!(
         edits.iter().all(|e| matches!(
             e.edit,
-            engine::contract::set_field::Edit::Sim(engine::contract::set_field::SimField::Escape(
-                _
-            ))
+            engine::contract::set_field::Edit::Sim(
+                engine::contract::set_field::SimField::Escape(_)
+                    | engine::contract::set_field::SimField::Integrator(_)
+            )
         )),
-        "the draft's T unchanged: only the escape group is sent"
+        "the draft's T unchanged: only the escape group and the occupant are sent"
     );
     rejects("Cancel that keeps the progress", || {
         let mut d = run::Draft::default();
@@ -2028,7 +2029,15 @@ fn mock_windows_open_run_fields_show_their_own_text_and_marks() {
         (run::Regularisation::AarsethZare, Mode::Auto),
         (run::Regularisation::Heggie, Mode::Custom),
     ] {
-        app.windows.run.occupant.regularisation = regularisation;
+        app.set_field(engine::contract::set_field::SetField {
+            edit: engine::contract::set_field::Edit::Sim(
+                engine::contract::set_field::SimField::Integrator(run::Integrator {
+                    regularisation,
+                    ..run::Integrator::default()
+                }),
+            ),
+            no_history: false,
+        });
         app.windows.run.quality.mode = quality;
         let mut shown = Vec::new();
         for f in &fields {

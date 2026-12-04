@@ -100,7 +100,7 @@ fn sim(plane: Plane) -> SimConfig {
             z_locked: [0.0; 8],
         },
         links: Links::defaults(),
-        integrator: Integrator {},
+        integrator: Integrator::default(),
         kernel_variant: KernelVariant::Physics,
         horizon: Horizon { t: 100.0 },
         collision: Collision::default(),
@@ -1020,13 +1020,9 @@ fn feasible_here(p: &Pixel<InvariantLE<f64>>) -> Option<bool> {
 /// One pixel of a locked `(L_z, E)` view near the parabola's edge, at `(x, y) = (2s − 1, 2t − 1)`, tilted by `tau`
 /// degrees so its horizontal axis carries `z_α`, after an excursion `δ` of `dza` along `z_α` and `de` along `E`.
 /// The anchor is `K = 1.002` times the parabola's bound, so the untilted window at `δ = 0` is inside it; the potential
-/// rises along `+z_α`. The anchor's `z_β` was written for `sigmoid_beta` (`−0.4`) and is converted once to
-/// `periodic_beta`'s, so the anchor is the configuration it was and the view keeps its place against the parabola.
+/// rises along `+z_α`. The anchor's `z_β` is −0.3100364280092456, so the view keeps its place against the parabola.
 fn view_pixel(tau: f64, dza: f64, de: f64, x: f64, y: f64) -> Pixel<InvariantLE<f64>> {
-    let anchor_cfg = [
-        0.3,
-        kernel::decode::retired::convert::<kernel::generated::links::SigmoidBeta, f64>(-0.4),
-    ];
+    let anchor_cfg = [0.3, -0.3100364280092456];
     let base = frozen_ic(anchor_cfg, le(anchor_cfg).0.z_mass);
     let lz0 = 0.6;
     let e0 = potential(&base) + 1.002 * lz0 * lz0 / (2.0 * inertia(&base));

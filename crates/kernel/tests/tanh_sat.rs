@@ -3,7 +3,7 @@
 //! f32 and f64:
 //! - `tanh_sat_keeps_every_bit`: `tanh` is exactly ±1 at `±tanh_sat` and at every argument past it, at both widths, so
 //!   clamping the argument changes no CPU value; and each link whose control enters only through `tanh` (`tanh_alpha`,
-//!   `tanh_beta`, `softmax_tanh`) gives, past the bound, the bits it gives at the bound, a NaN control giving NaN.
+//!   `softmax_tanh`) gives, past the bound, the bits it gives at the bound, a NaN control giving NaN.
 //!   (`stick_breaking` also reads its control through `σ(2z)`, so its value moves past the bound; its `tanh` terms are
 //!   the first check's.)
 //! - `tanh_sat_operator_is_tanh`: the operator itself, the clamp and then the select to ±1 where `|tanh| > 1`, is `tanh`
@@ -16,7 +16,7 @@
 //! The decode stage on the GPU at saturated controls is `engine`'s `decode_stage_identities`.
 
 use kernel::generated::constants::tanh_sat;
-use kernel::generated::links::{Link, LinkReal, SoftmaxTanh, TanhAlpha, TanhBeta};
+use kernel::generated::links::{Link, LinkReal, SoftmaxTanh, TanhAlpha};
 use validation::negative_control;
 
 /// One float width: its conversions, and the arguments past `t` the check walks.
@@ -76,10 +76,9 @@ impl Width for f64 {
 /// A link's forward on one control, the others 0.
 type Forward<R> = fn(R) -> Vec<R>;
 
-fn links<R: LinkReal>() -> [(&'static str, Forward<R>); 4] {
+fn links<R: LinkReal>() -> [(&'static str, Forward<R>); 3] {
     [
         ("tanh_alpha", |x| TanhAlpha::forward([x]).to_vec()),
-        ("tanh_beta", |x| TanhBeta::forward([x]).to_vec()),
         ("softmax_tanh z₁", |x| {
             SoftmaxTanh::forward([x, R::zero()]).to_vec()
         }),

@@ -743,3 +743,290 @@ negative_control!(
         s
     })
 );
+
+// ── The stored words, held ──────────────────────────────────────────────────────────────────────────────────────────
+
+/// Where the zero view's stored words are held: one line per sample, its `SimStateFTLE`, word and `ICDescriptor` as hex
+/// u32s, with its outcome.
+fn words_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/field_record_words.txt")
+}
+
+/// `stored`'s records as the held file's lines.
+fn words_text(stored: &Stored) -> String {
+    let bytes = stored.bytes();
+    let n = stored.records.len();
+    let hex = |b: &[u8]| {
+        b.chunks(4)
+            .map(|w| format!("{:08x}", u32::from_le_bytes([w[0], w[1], w[2], w[3]])))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let (sim, word, ic) = (
+        bytes.simstate.len() / n,
+        bytes.word.len() / n,
+        bytes.ic.len() / n,
+    );
+    let mut out = String::new();
+    for (i, o) in stored.field.outcomes.iter().enumerate() {
+        out.push_str(&format!(
+            "{i} state {} detail {} | {} | {} | {}\n",
+            o.state,
+            o.detail,
+            hex(&bytes.simstate[i * sim..(i + 1) * sim]),
+            hex(&bytes.word[i * word..(i + 1) * word]),
+            hex(&bytes.ic[i * ic..(i + 1) * ic]),
+        ));
+    }
+    out
+}
+
+/// `stored`'s words equal the held file's, line for line; the first line that differs is named.
+fn check_held_words(stored: &Stored) {
+    let got = words_text(stored);
+    if std::env::var_os("PRINCIPIA_BLESS_FIELD_WORDS").is_some() {
+        std::fs::write(words_path(), &got).expect("the held words written");
+        return;
+    }
+    let want = std::fs::read_to_string(words_path()).expect("the held words");
+    for (g, w) in got.lines().zip(want.lines()) {
+        assert_eq!(g, w, "a stored word differs from the held one");
+    }
+    assert_eq!(
+        got.lines().count(),
+        want.lines().count(),
+        "a stored word differs from the held one: the sample counts differ"
+    );
+}
+
+/// The zero view's records (16 × 16 at `T = 50`, the default occupant, Heggie × RK4) are the held words, every bit: a
+/// change to how the field marches its default occupant moves at least one. To hold new words on purpose:
+/// `PRINCIPIA_BLESS_FIELD_WORDS=1 cargo test -p engine --test field_record held`.
+#[test]
+fn the_zero_views_records_are_the_held_words() {
+    check_held_words(stored());
+}
+
+negative_control!(
+    the_zero_views_records_are_the_held_words,
+    "one bit of one record's total_substeps flipped",
+    expected = "a stored word differs from the held one",
+    check_held_words(&{
+        let mut s = stored().clone();
+        s.records[SIZE[0] * SIZE[1] / 2].sim.total_substeps ^= 1;
+        s
+    })
+);
+
+// ── The selected occupant, through the seam ─────────────────────────────────────────────────────────────────────────
+
+use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
+use engine::field::occupant::FieldValues;
+use engine::field::record::{sample_under, Grid};
+use engine::field::Marcher;
+use kernel::driver::carried::Carried;
+use kernel::regularisation::az::AzReal;
+use kernel::regularisation::heggie::{Heggie, HgConfig, HgParams};
+use kernel::regularisation::Composed;
+
+/// Heggie's field values with a step budget spent within a few boundaries: most samples end `running`, the budget
+/// latched.
+struct Spent;
+
+impl HgConfig for Spent {
+    fn params<R: AzReal>() -> HgParams<R> {
+        HgParams {
+            step_budget_rate: R::at_width(1.0, 1.0),
+            n_min: SPENT_N_MIN,
+            ..<FieldValues as HgConfig>::params::<R>()
+        }
+    }
+}
+
+/// [`Spent`]'s step budget floor.
+const SPENT_N_MIN: u32 = 300;
+
+/// `s`'s outcome and its record's words.
+fn sampled_bits<X>(s: &engine::field::record::Sampled<X>) -> (engine::field::Outcome, Vec<u32>) {
+    let r = Record {
+        sim: s.sim,
+        word: s.word,
+        ic: Default::default(),
+    };
+    (s.outcome, bits(&r))
+}
+
+/// The first 32 zero-view samples, marched by Heggie × RK4 under [`Spent`] through the seam and directly with
+/// `direct`'s values: the outcome, the `SimState` and the word equal, every bit. A spent budget is among them, or the
+/// check fails.
+fn check_seam_is_direct(direct: HgParams<f32>) {
+    let key = uniforms(HORIZON).expect("the horizon");
+    let grid = Grid::of(true, &key, HORIZON);
+    let mut exhausted = 0;
+    for (i, (ic, degenerate)) in ics().iter().take(32).enumerate() {
+        let seam = sample_under::<Composed<kernel::occupant::rk4::Rk4, Heggie<Spent>>>(
+            engine::contract::sim_config::EscapeRule::Fewbody,
+            &grid,
+            ic,
+            *degenerate,
+            key.radius,
+            key.stop_on_escape,
+            true,
+        );
+        let direct = sample(
+            ic,
+            *degenerate,
+            key.radius,
+            grid.steps,
+            &direct,
+            key.stop_on_escape,
+            true,
+        );
+        assert_eq!(
+            sampled_bits(&seam),
+            sampled_bits(&direct),
+            "sample {i}: the seam's march is not the direct march"
+        );
+        exhausted += usize::from(kernel::regularisation::budget::exhausted(
+            seam.sim.budget_bits,
+        ));
+    }
+    assert!(exhausted > 0, "no sample spent its budget");
+}
+
+#[test]
+fn the_seams_march_is_the_direct_march_to_a_spent_budget() {
+    check_seam_is_direct(Spent::params::<f32>());
+}
+
+negative_control!(
+    the_seams_march_is_the_direct_march_to_a_spent_budget,
+    "the direct march given one step more of budget",
+    expected = "the seam's march is not the direct march",
+    check_seam_is_direct(HgParams {
+        n_min: SPENT_N_MIN + 1,
+        ..Spent::params::<f32>()
+    })
+);
+
+/// The regularisation whose numbers `carried` holds, as each occupant writes its own (`kernel::driver::carried`):
+/// Heggie its `(Q, P, h)` and clock, fourteen floats; logH its `B`, `W` and clock, the first three; Aarseth–Zare its
+/// first registration's `E` alone, at 12; `none` nothing, unregistered.
+fn ran(carried: &Carried<f32>) -> Regularisation {
+    let set = |r: core::ops::Range<usize>| carried.x[r].iter().any(|v| *v != 0.0);
+    match (carried.registered, set(0..3), set(3..12), set(12..13)) {
+        (0, false, false, false) => Regularisation::None,
+        (1, false, false, true) => Regularisation::AarsethZare,
+        (1, true, false, false) => Regularisation::LogH,
+        (1, true, true, true) => Regularisation::Heggie,
+        _ => panic!("no occupant writes {carried:?}"),
+    }
+}
+
+/// The zero view at `T = 3`, 4 × 4, under `integrator`.
+fn small_view(integrator: Integrator) -> SimConfig {
+    SimConfig {
+        horizon: Horizon { t: 3.0 },
+        integrator,
+        ..zero_view()
+    }
+}
+
+/// Every sample of the small view the field marches under `integrator`: each marched one's carried buffer, read as
+/// [`ran`], names `want`; where `picture`, the field's outcomes are more than one class.
+fn check_ran(integrator: Integrator, want: Regularisation, picture: bool) {
+    let m = Marcher::new(&small_view(integrator), Window::SQUARE, [4, 4], true).expect("the march");
+    let mut classes = std::collections::BTreeSet::new();
+    let mut marched = 0;
+    for i in 0..m.len() {
+        let (outcome, _, carried) = m.carrying(i, 0).expect("the sample");
+        classes.insert(outcome.state);
+        if let Some(c) = carried {
+            marched += 1;
+            assert_eq!(
+                ran(&c),
+                want,
+                "sample {i} under {integrator:?}: another occupant ran"
+            );
+        }
+    }
+    assert!(marched > 0, "no sample under {integrator:?} was marched");
+    println!("{integrator:?}: classes {classes:?}");
+    assert!(
+        !picture || classes.len() > 1,
+        "{integrator:?}'s field is one class, {classes:?}"
+    );
+}
+
+/// Every pair of the Run window's selectors marches through the one generic march as itself, a measured-bad pair
+/// included; Heggie × RK4, logH × RK4, Aarseth–Zare × RK4 and none × RK4 each make a picture.
+#[test]
+fn the_selected_regularisation_is_the_one_that_ran() {
+    for regularisation in Regularisation::ALL {
+        for stepper in Stepper::ALL {
+            check_ran(
+                Integrator {
+                    regularisation,
+                    stepper,
+                },
+                regularisation,
+                stepper == Stepper::Rk4,
+            );
+        }
+    }
+}
+
+negative_control!(
+    the_selected_regularisation_is_the_one_that_ran,
+    "logH selected and Heggie's march checked against it, as if the selection were ignored",
+    expected = "another occupant ran",
+    check_ran(Integrator::default(), Regularisation::LogH, true)
+);
+
+const fn pair(regularisation: Regularisation, stepper: Stepper) -> Integrator {
+    Integrator {
+        regularisation,
+        stepper,
+    }
+}
+
+/// A `none` field counts the sim key's macro-steps, a regularised one sync boundaries (`Grid::of`): its read side's
+/// grid, as `read` gives it for a pair, is the wrapper's.
+fn check_none_grid(read: impl Fn(Integrator) -> kernel::payload::ReadParams) {
+    let key = uniforms(3.0).expect("the horizon");
+    let none = read(pair(Regularisation::None, Stepper::Yoshida4));
+    assert_eq!(
+        (none.dt_macro, none.horizon_steps),
+        (key.loop_values.dt_macro, key.loop_values.horizon_steps),
+        "the none field's grid is not the wrapper's"
+    );
+    let logh = read(pair(Regularisation::LogH, Stepper::Kdk));
+    assert_eq!(
+        (logh.dt_macro, logh.horizon_steps),
+        (
+            heggie_params().delta_sync,
+            boundaries(3.0, &heggie_params())
+        ),
+        "the logH field's grid is not the sync grid"
+    );
+}
+
+#[test]
+fn a_none_field_counts_the_wrappers_macro_steps() {
+    check_none_grid(|i| {
+        Marcher::new(&small_view(i), Window::SQUARE, [1, 1], false)
+            .expect("the march")
+            .read()
+    });
+}
+
+negative_control!(
+    a_none_field_counts_the_wrappers_macro_steps,
+    "every occupant put on the sync grid, the substep law's grid ignored",
+    expected = "the none field's grid is not the wrapper's",
+    check_none_grid(|i| {
+        let sim = small_view(i);
+        let key = engine::first_slice::uniforms_for(&sim).expect("the horizon");
+        Grid::of(true, &key, sim.horizon.t).read()
+    })
+);

@@ -21,6 +21,9 @@ Commands:
                                   `hover-computeic` is a CPU bench, engine's example: computeIC at t = 50 on
                                   one core timed against a 60 fps frame, printed; no kernel build, trace or
                                   baseline, and it never fails on the number
+                                  `dispatch-chunk` is engine's example on the GPU (kernel built first): the chunked
+                                  survey's per-chunk durations on this machine's adapter against the chunk bound,
+                                  printed, never gated; run it on the Mac (Metal), never on a hosted runner
   build-kernel [--bless]          compile crates/kernel to SPIR-V with rust-gpu (target/spirv/kernel.spv) and
                                   translate it to WGSL with naga (target/spirv/kernel.wgsl, and the read-back's
                                   entries apart in target/spirv/branch_read.wgsl, the parity

@@ -16,7 +16,7 @@ use crate::keyboard::keymap::Direction;
 use crate::keyboard::scopes::{Adjust, StepKind};
 use crate::side::MockSide;
 use crate::windows::quality::{self, Knob, Mode, Settings};
-use crate::windows::run::{self, Draft, EscapeRule, Occupant, Regularisation, Stepper};
+use crate::windows::run::{self, Draft, EscapeRule, Integrator, Regularisation, Stepper};
 
 fn settle(h: &mut Headless, app: &mut App<MockSide>) {
     for _ in 0..8 {
@@ -104,13 +104,13 @@ fn run_fields_defaults_are_the_contracts() {
     assert_eq!(text("run_r_coll"), "0.001");
     assert_eq!(text("run_tau"), "0.001");
     assert_eq!(text("run_escape_window"), "0.4");
-    let heggie_rk4 = |o: Occupant| {
+    let heggie_rk4 = |o: Integrator| {
         assert_eq!(o.regularisation, Regularisation::Heggie);
         assert_eq!(o.stepper, Stepper::Rk4);
     };
     heggie_rk4(d.occupant);
     rejects("the previous default, Heggie × KDK", || {
-        heggie_rk4(Occupant {
+        heggie_rk4(Integrator {
             regularisation: Regularisation::Heggie,
             stepper: Stepper::Kdk,
         })
@@ -754,5 +754,71 @@ fn run_fields_escape_is_the_sim_configs() {
     check_one_source(false);
     rejects("a draft that is not refreshed from the snapshot", || {
         check_one_source(true)
+    });
+}
+
+/// The occupant selectors are the snapshot's `SimConfig::integrator` and nothing else: picking a regularisation or a
+/// stepper sends one undoable `SimField::Integrator` carrying the whole pair, a pair measured not to work included, and
+/// the draft shows what the snapshot holds after the engine applies it, an undo
+/// included. `own_state` is the control's bug: a draft the app never refreshes from the snapshot.
+fn check_occupant_one_source(own_state: bool) {
+    use engine::contract::set_field::{Edit, SimField};
+    let horizon = Horizon { t: run::T_DEFAULT };
+    let mut snapshot = Integrator::default();
+    let mut d = Draft::default();
+    d.mirror_occupant(&snapshot);
+    let mut edits = Vec::new();
+    run::activate("run_reg_logh", &mut d, &horizon, &mut edits);
+    run::activate("run_step_kdk", &mut d, &horizon, &mut edits);
+    run::activate(run::AARSETH, &mut d, &horizon, &mut edits);
+    let sent: Vec<Integrator> = edits
+        .iter()
+        .map(|e| match &e.edit {
+            Edit::Sim(SimField::Integrator(i)) => *i,
+            other => panic!("the occupant selector sent {other:?}"),
+        })
+        .collect();
+    assert_eq!(sent.len(), 3, "one edit per change");
+    assert!(edits.iter().all(|e| !e.no_history), "undoable");
+    assert_eq!(
+        sent,
+        [
+            Integrator {
+                regularisation: Regularisation::LogH,
+                stepper: Stepper::Rk4
+            },
+            Integrator {
+                regularisation: Regularisation::LogH,
+                stepper: Stepper::Kdk
+            },
+            Integrator {
+                regularisation: Regularisation::AarsethZare,
+                stepper: Stepper::Kdk
+            },
+        ],
+        "each edit carries the pair the draft shows"
+    );
+    assert!(
+        engine::field::occupant::warning(sent[2]).is_some(),
+        "Aarseth–Zare × KDK carries its warning"
+    );
+    snapshot = sent[2];
+    d.mirror_occupant(&snapshot);
+    assert_eq!(d.occupant, snapshot);
+    snapshot = Integrator::default();
+    if !own_state {
+        d.mirror_occupant(&snapshot);
+    }
+    assert_eq!(
+        d.occupant, snapshot,
+        "the Run window keeps occupant state of its own, not the snapshot's"
+    );
+}
+
+#[test]
+fn run_fields_occupant_is_the_sim_configs() {
+    check_occupant_one_source(false);
+    rejects("a draft that is not refreshed from the snapshot", || {
+        check_occupant_one_source(true)
     });
 }

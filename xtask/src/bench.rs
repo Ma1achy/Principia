@@ -22,7 +22,16 @@ use crate::deps::cargo;
 /// release-built, with no kernel build, trace or baseline, because the measurement is one CPU call timed against a
 /// frame, which the engine reaches directly, and a p95 diff against a stored baseline would add nothing a printed
 /// time against 16.7 ms does not say. It reports; it never gates.
-pub const ENGINE_BENCHES: &[(&str, &str)] = &[("hover-computeic", "hover_computeic")];
+pub const ENGINE_BENCHES: &[(&str, &str)] = &[
+    ("dispatch-chunk", "dispatch_chunk"),
+    ("hover-computeic", "hover_computeic"),
+];
+
+/// The engine benches that dispatch the survey kernel, so `run` builds the kernel first. The plan is unclear here: it
+/// asks for `cargo xtask bench dispatch-chunk` to measure per-chunk durations "via `prin profile`"; chose an engine
+/// example, as `hover-computeic` is, because the measurement is one chunked survey timed round by round, which needs
+/// no trace or baseline to compare, and reports the durations against the bound.
+pub const ENGINE_GPU_BENCHES: &[&str] = &["dispatch-chunk"];
 
 /// The engine example that runs the bench `name`, if it is one of [`ENGINE_BENCHES`].
 pub fn engine_example(name: &str) -> Option<&'static str> {
@@ -115,7 +124,10 @@ fn registered(cargo: &OsStr, manifest: &Path) -> Result<Vec<String>, String> {
 pub fn run(manifest: &Path, which: Which<'_>, bless: bool) -> Result<(), String> {
     if let Which::One(name) = which {
         if let Some(example) = engine_example(name) {
-            // A CPU bench: no GPU, so no kernel to build.
+            // A CPU bench opens no GPU, so builds no kernel.
+            if ENGINE_GPU_BENCHES.contains(&name) {
+                crate::build_kernel::run(manifest)?;
+            }
             return run_engine(OsStr::new(&cargo()), manifest, name, example);
         }
     }

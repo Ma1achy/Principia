@@ -16,8 +16,7 @@
 //! - T3 against the reference (`t3_qa_reference_canon`): random gauge `g` on canonical states `x₀`, on both halves of
 //!   the `β` circle, both precisions: `D(E(g·x₀)) = C(g·x₀)` against [`qa_canon`], masses within `ε_phys`, the half
 //!   `C` leaves the state in the one `g`'s parity put it in, `λ = 1/s`, `L_z = +L_z,in·λ^{1/2}` and so
-//!   `L_z(D(E(g·x₀))) = det(Π_g)·L_z(C(x₀))`, `E = E_in/λ` (*was:* "`lookup_mirrored` the gauge's parity …
-//!   `L_z = ±L_z,in·λ^{1/2}` with the sign `lookup_mirrored` gives"). Controls: a configuration-only rotation in `C`
+//!   `L_z(D(E(g·x₀))) = det(Π_g)·L_z(C(x₀))`, `E = E_in/λ`. Controls: a configuration-only rotation in `C`
 //!   fails the `L_z` check, and a mirror map reflecting the positions only fails the determinant's.
 //! - `ρ = 0` (`t3_qa_rho_zero`): the coincident inner pair at every sign of the zeros: `φ = 0`, the
 //!   rotation the identity, `lookup_clamped`, at both precisions.
@@ -38,10 +37,9 @@
 //! negative control.
 
 use kernel::canon::canonicalise;
-use kernel::decode::retired::convert;
 use kernel::decode::{self, Decoded, Ic, Latent};
 use kernel::encode::encode;
-use kernel::generated::links::{Defaults, SigmoidBeta};
+use kernel::generated::links::Defaults;
 use validation::negative_control;
 use validation::roundtrip::{eps_phys, widen, Precision};
 
@@ -674,16 +672,7 @@ fn encode_qa_burrau_345() {
         .iter()
         .find(|p| p["name"] == "burrau_345")
         .expect("the Burrau pair is listed");
-    // The fixture's z was written under `sigmoid_beta`, a retired β link: its z_β is converted on read to
-    // the periodic link's, the same β.
-    let fz: [f64; 8] = std::array::from_fn(|k| {
-        let z = pair["z"][k].as_f64().expect("a number");
-        if k == 1 {
-            convert::<SigmoidBeta, f64>(z)
-        } else {
-            z
-        }
-    });
+    let fz: [f64; 8] = std::array::from_fn(|k| pair["z"][k].as_f64().expect("a number"));
     let r = qa_phys(&widen(&dec::<f64>(z).ic), &widen(&dec::<f64>(fz).ic));
     assert!(
         r <= eps_phys::<f64>(),

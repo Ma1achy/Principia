@@ -21,10 +21,10 @@
 //! Reading never needs your folder ([`folder`](super::folder)): a shader of yours opens as its saved text, and
 //! [`StainGraph::updates_in`] offers the folder's file where it differs.
 //!
-//! **The old forms**, which hold no source for a shipped node: `{"builtin": <name>}` (a shipped source by its name in its
-//! slot), `{"field": <field>}` and `{"custom": <text>}`. A `builtin` is read as the file its name gives in this build,
-//! the only reading it has, and every old form is written in the new form. A name no file gives its slot is refused
-//! with that reason; nothing is guessed.
+//! **The by-name forms** hold no source for a shipped node; a shipped preset is written in them:
+//! `{"builtin": <name>}` (a shipped source by its name in its slot), `{"field": <field>}` and `{"custom": <text>}`.
+//! A `builtin` is read as the file its name gives in this build, the only reading it has. Every by-name form is
+//! written back in the `shader` form. A name no file gives its slot is refused with that reason; nothing is guessed.
 
 use std::collections::BTreeMap;
 
@@ -74,7 +74,7 @@ pub struct Shader {
     pub edited: Option<String>,
 }
 
-/// An occupant as saved: the new form, `shader`, or one of the three old forms.
+/// An occupant as saved: `shader`, or one of the three by-name forms.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Form {
@@ -179,7 +179,7 @@ pub fn read(kind: NodeKind, form: Form) -> Result<Occupant, GraphError> {
         }
         Form::Shader(s) => s,
     };
-    if !probe::hash_skipped() && hash(&s.source) != s.hash {
+    if hash(&s.source) != s.hash {
         return Err(GraphError(format!(
             "a saved node is damaged: its hash is {} but its source hashes to {}{}",
             s.hash,
@@ -208,11 +208,6 @@ pub fn read(kind: NodeKind, form: Form) -> Result<Occupant, GraphError> {
     if let Some((occupant @ Occupant::Field(_), now)) = current(kind, &id) {
         let now = assemble::occupant_code(kind.into(), &(&occupant).into())?.unwrap_or(now);
         if s.edited.is_none() && assemble::same_code(&s.source, &now) {
-            return Ok(occupant);
-        }
-    }
-    if probe::by_id() {
-        if let Some((occupant, _)) = current_in(kind, &id, probe::folder().as_ref()) {
             return Ok(occupant);
         }
     }
@@ -481,70 +476,5 @@ impl StainGraph {
         next.set_occupant(node, occupant)?;
         *self = next;
         Ok(Updated { reset })
-    }
-}
-
-/// A test's control's reach into the reader, on this thread only.
-pub mod probe {
-    #[cfg(feature = "controls")]
-    use std::cell::Cell;
-
-    #[cfg(feature = "controls")]
-    use crate::contract::stain::folder::Folder;
-
-    #[cfg(feature = "controls")]
-    thread_local! {
-        static BY_ID: Cell<bool> = const { Cell::new(false) };
-        static NO_HASH: Cell<bool> = const { Cell::new(false) };
-        static FOLDER: std::cell::RefCell<Option<Folder>> = const { std::cell::RefCell::new(None) };
-    }
-
-    /// `f` run with a saved node read as whatever its id names in this build or in `folder`, its saved text ignored.
-    #[cfg(feature = "controls")]
-    pub fn by_id_with_folder_in<T>(folder: &Folder, f: impl FnOnce() -> T) -> T {
-        let before = FOLDER.with(|l| l.replace(Some(folder.clone())));
-        let out = by_id_in(f);
-        FOLDER.with(|l| l.replace(before));
-        out
-    }
-
-    pub(super) fn folder() -> Option<crate::contract::stain::folder::Folder> {
-        #[cfg(feature = "controls")]
-        return FOLDER.with(|l| l.borrow().clone());
-        #[cfg(not(feature = "controls"))]
-        None
-    }
-
-    /// `f` run with a saved node read as whatever its id names in this build, its saved text ignored, as a reader that
-    /// resolves by id would.
-    #[cfg(feature = "controls")]
-    pub fn by_id_in<T>(f: impl FnOnce() -> T) -> T {
-        let before = BY_ID.with(|l| l.replace(true));
-        let out = f();
-        BY_ID.with(|l| l.set(before));
-        out
-    }
-
-    /// `f` run with a saved node's hash not checked, as a reader that trusts its text would.
-    #[cfg(feature = "controls")]
-    pub fn hash_skipped_in<T>(f: impl FnOnce() -> T) -> T {
-        let before = NO_HASH.with(|l| l.replace(true));
-        let out = f();
-        NO_HASH.with(|l| l.set(before));
-        out
-    }
-
-    pub(super) fn by_id() -> bool {
-        #[cfg(feature = "controls")]
-        return BY_ID.with(Cell::get);
-        #[cfg(not(feature = "controls"))]
-        false
-    }
-
-    pub(super) fn hash_skipped() -> bool {
-        #[cfg(feature = "controls")]
-        return NO_HASH.with(Cell::get);
-        #[cfg(not(feature = "controls"))]
-        false
     }
 }

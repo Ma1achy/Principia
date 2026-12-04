@@ -12,13 +12,13 @@
 //! - `t1_mirror_equivariance`: T1 under the mirror: `E(Π·x)` is the mirrored `E(x)`, `z_β → π̂ − z_β` on the
 //!   circle under the offset link (not the identity link's `2π̂ − z_β`), `z_q1` and `z_q3` negated, the rest equal, and
 //!   `L_z` negated on the decode; an encode with a mirror step left in `C` fails. There is no half-mirror test:
-//!   `C` takes no mirror and `lookup_mirrored` is retired.
+//!   `C` takes no mirror.
 //! - `t3_full_state_rigid_ops`: dd_encode §5 test 3, random-gauge `x`, parity included, → `E` → `D` equals `C(x)`, the
 //!   kernel's own, masses, shape and `E` matching, `L_z` with its sign, a lower-half state decoding back to itself;
 //!   a configuration-only mirror and a configuration-only rotation each fail it; at `ρ = 0`, every sign of its zeros,
 //!   `φ` is +0 and the full-state rotation the identity, at both precisions.
 //! - `encode_reuses_decode`: `decode(encode(x)) = canonicalise(x)` within `ε_phys` on random physical states.
-//! - `encode_report`: encode's discard report on the T1–T3 inputs: `λ = 1/s` (T1, T3; `lookup_mirrored` retired), no
+//! - `encode_report`: encode's discard report on the T1–T3 inputs: `λ = 1/s` (T1, T3), no
 //!   clamp on the interior (T2), a clamped control's bit and the coincident pair's `lookup_clamped`; and the orbit's
 //!   decode is its canonical representative.
 //! - `conditioning_physical_space`: dd_encode §5 test 8: near the momentum clamps the `z` residual is ~10⁵× the physical
@@ -600,7 +600,7 @@ type EncodeFn<R> = fn(&Ic<R>) -> Out<R>;
 /// negated `L_z` of `D(E(x₀))`. Returns the worst `z` gap.
 fn t1_mirror<R: Precision>(enc: fn(&Ic<R>) -> [R; 8]) -> f64 {
     let mut rng = SplitMix::new(61);
-    let pi: f64 = <R as kernel::generated::links::Literals>::LIT_7.into();
+    let pi: f64 = <R as kernel::generated::links::Literals>::PI_IMAGE.into();
     let tau = pi + pi;
     let mut worst = 0.0f64;
     for i in 0..T3_SAMPLES {
@@ -1038,9 +1038,7 @@ negative_control!(
 
 // ── encode_golden_pairs (dd_encode §5) ──────────────────────────────────────────────────────────────────────────
 
-/// One golden pair, `fixtures/states/encode_golden.json`. The file's `z` were written under `sigmoid_beta`, the
-/// retired `β` link: each `z_β` is converted on read to the periodic link (`kernel::decode::retired`), the
-/// same `β` bit for bit at f64.
+/// One golden pair, `fixtures/states/encode_golden.json`.
 struct Pair {
     name: String,
     state: Ic<f64>,
@@ -1067,16 +1065,7 @@ fn pairs() -> Vec<Pair> {
                 r: std::array::from_fn(|i| pair2(&p["r"][i])),
                 p: std::array::from_fn(|i| pair2(&p["p"][i])),
             },
-            z: std::array::from_fn(|k| {
-                let z = num(&p["z"][k]);
-                if k == 1 {
-                    kernel::decode::retired::convert::<kernel::generated::links::SigmoidBeta, f64>(
-                        z,
-                    )
-                } else {
-                    z
-                }
-            }),
+            z: std::array::from_fn(|k| num(&p["z"][k])),
             nu: p["nu"].as_f64(),
         })
         .collect()

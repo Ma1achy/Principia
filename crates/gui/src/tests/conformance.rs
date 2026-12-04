@@ -151,3 +151,50 @@ fn conformance_a_mock_dropping_the_horizon_fails_its_case() {
     );
     assert_eq!(err.matches("conformance case").count(), 1, "{err}");
 }
+
+/// The edits the mock and the real store both take, as one history: an edit, then its undo.
+fn edit_and_undo<E: EngineInterface>(engine: &mut E) -> Vec<(u64, String)> {
+    use engine::contract::render_state::Playhead;
+    use engine::contract::set_field::{Edit, RenderField};
+    engine.set_field(SetField {
+        edit: Edit::Render(RenderField::Playhead(Playhead { t: 1.0 })),
+        no_history: false,
+    });
+    engine.undo();
+    engine
+        .snapshot()
+        .log
+        .into_iter()
+        .map(|entry| (entry.at, entry.message))
+        .collect()
+}
+
+/// The mock logs what the real store logs for the same edits, as it applies them through the store, and stamps them with
+/// its own clock, so a capture's log is the same on every run.
+#[test]
+fn conformance_mock_logs_what_the_store_logs_at_its_own_clock() {
+    use engine::contract::store::StateStore;
+    let (sim, render) = crate::mock::state(0.0);
+    let from_store = edit_and_undo(&mut StateStore::new(sim, render));
+    let from_mock = edit_and_undo(&mut MockEngine::frozen());
+    assert!(
+        !from_mock.is_empty(),
+        "the edit and its undo logged nothing"
+    );
+    let words = |log: &[(u64, String)]| log.iter().map(|(_, m)| m.clone()).collect::<Vec<_>>();
+    assert_eq!(words(&from_mock), words(&from_store));
+    assert!(
+        from_mock
+            .iter()
+            .all(|(at, _)| *at == crate::mock::MOCK_START_MS),
+        "{from_mock:?}"
+    );
+    rejects("the store's wall-clock stamps", || {
+        assert!(
+            from_store
+                .iter()
+                .all(|(at, _)| *at == crate::mock::MOCK_START_MS),
+            "the store stamps with the wall clock"
+        )
+    });
+}

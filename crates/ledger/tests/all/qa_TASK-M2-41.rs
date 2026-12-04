@@ -12,34 +12,10 @@
 //!   entry that breaks only strictly inside its range, its ends admissible, is refused at an interior value, so the
 //!   check really samples the interior (`qa_m241_range_*`).
 //! - REQ-GEN-042: each row's default, lo and hi changes the schema version, its citation does not; the bytes before
-//!   the declarations' block, with `mean_y`'s range as it was before this task (provisional, (−∞, ∞)), hash to
-//!   [`MEAN_Y_PROVISIONAL_VERSION`], and with it declared [0, 4] by REQ-PAY-098 (R-426, TASK-M3-13) to
-//!   [`MEAN_Y_DECLARED_VERSION`], so the entries' and chart constants' hashed bytes are today's; those two were
-//!   0x82add40473aecbc5 and 0xdb7b6e049a8494f7 until TASK-M2-37 rewrote `stick_breaking`'s inverse, which R-340 hashes,
-//!   then 0xfca1e771c4f51541 and 0xc129ba1ae962c4cb until TASK-M3-71 added the collision floor's record (R-973), and
-//!   the ledger without that record still hashes to those two, so it is the one change; then 0xea44a653ca48b30d and
-//!   0x7d8bdfe3034efb07 until TASK-M3-71 hashed the record's three register entries, `floor_exp_min`,
-//!   `floor_exp_max` and `floor_code_bias`, as stored-bits entries (dd_generation_root §3.8, "The hash"), and today's
-//!   bytes with those three taken out of the register's hashed block, by §3.8's canonical form, hash to those two
-//!   again, so they are the one change; then 0x86829cc2b286fe80 and 0xccdd707aa771cf86 until TASK-M3-11 added R-37's
-//!   departed bit at `packed_a` bit 15 (R-545) and hashed `θ̃`'s pole-reference entries, `theta_ref_steps` and
-//!   `theta_ref_none` (R-397), and today's bytes without the bit and those two entries hash to those two again, so they
-//!   are the one change; then 0x0ed82d06ffed3aec and 0x97ec01cba5af4336 until TASK-M3-11 declared `closure_min`'s
-//!   unset `+∞` its sentinel (RQ-835 (a); payload §1), and today's bytes with that sentinel cleared hash to those two
-//!   again, so it is the one change; then 0xa348a30b13584059 and 0xfbaf6327b921761f until the escape rule's lagged
-//!   `n̂` register took the place of `SimState`'s `_pad` (payload §1; TASK-M3-12), and today's bytes with the three
-//!   `_nhat_lag_*` members replaced by that `_pad` hash to those two again, so it is the one change; then
-//!   0x4190fd7982e0f199 and 0xf974859f765e5b5f until TASK-M2-57 added the periodic `β` link's entry, `periodic_beta`,
-//!   to the registry (the three bounded `β` links stay, their hashed bytes as they were: the codomain they moved to is
-//!   not hashed), and today's bytes without that entry hash to those two again, so it is the one change; then
-//!   0x2ee1260ae02d31de and 0x5cce9d2ed11dc744 until TASK-M3-41 added the budget word and the regularised drift and
-//!   moved the Cartesian drift latches to the `log16` form, and today's bytes without them hash to those two again, so
-//!   they are the one change; then 0xdf30f3c2b1bdba96 and 0x6420123ffd8c492c until TASK-M3-21 added the re-boot's two
-//!   registers, `_dmin_d2` and `_march_bits`, and today's bytes without them hash to those two again, so they are the
-//!   one change; then 0x8e717ba00507fa26 and 0xbabb7cc468e9b564 until TASK-M7-35 spent `packed_a`'s bits 10–14 on the
-//!   Chazy latch `I_max` (R-545), and today's bytes without that entry, the span reserved again, hash to those two
-//!   again, so it is the one change; an active
-//!   value is no input of the hash (`qa_m241_hash_*`).
+//!   the declarations' block, with `mean_y`'s range provisional over (−∞, ∞), hash to [`MEAN_Y_PROVISIONAL_VERSION`],
+//!   and with it declared [0, 4] to [`MEAN_Y_DECLARED_VERSION`]; each later change to the hashed bytes, taken out of
+//!   today's, gives back the pin before it, so it is the one change; an active value is no input of the hash
+//!   (`qa_m241_hash_*`).
 //! - REQ-DEC-048 (host side): `Codomain::range` at an active `q_max` = 1.5 gives the momenta `[−1.5, 1.5]` and moves no
 //!   other codomain's bounds (`qa_m241_range_with_active`).
 //!
@@ -59,107 +35,70 @@ use ledger::payload;
 use ledger::version::{canonical, fnv1a64, Hashed};
 use validation::negative_control;
 
-/// The hash of the ledger without the declarations' block, `mean_y`'s range provisional over (−∞, ∞) as it was before
-/// TASK-M2-41. Pinned at 0x82ad_d404_73ae_cbc5, the schema version `main` then carried
-/// (`crates/kernel/src/payload/generated.rs` at that merge base), until TASK-M2-37 rewrote `stick_breaking`'s inverse
-/// (§3.9's list of forms): R-340 hashes each link's inverse, so the ledger's bytes move with it, as they should. The
-/// link is the one change: its old inverse under today's tree gives both old pins back, and no schema entry moved.
-/// Then pinned at 0xfca1_e771_c4f5_1541 ([`PRE_FLOOR_PROVISIONAL_VERSION`]) until TASK-M3-71 added the collision
-/// floor's record to the ledger (payload §1, §2; R-973), which the ledger without it gives back
-/// (`qa_m241_hash_floor_record_is_the_one_change`). Then pinned at 0xea44_a653_ca48_b30d
-/// ([`PRE_REGISTER_PROVISIONAL_VERSION`]) until TASK-M3-71 hashed the floor's three register entries as stored-bits
-/// entries (dd_generation_root §3.8, "The hash"), which today's bytes without them give back
-/// (`qa_m241_hash_floor_constants_are_the_one_change`). Then pinned at 0x8682_9cc2_b286_fe80
-/// ([`PRE_DEPARTED_PROVISIONAL_VERSION`]) until TASK-M3-11 added the departed bit (R-545) and hashed `θ̃`'s
-/// pole-reference entries (R-397), which today's bytes without them give back
-/// (`qa_m241_hash_departed_is_the_one_change`). Then pinned at 0x0ed8_2d06_ffed_3aec
-/// ([`PRE_SENTINEL_PROVISIONAL_VERSION`]) until TASK-M3-11 declared `closure_min`'s unset `+∞` its sentinel
-/// (RQ-835 (a); payload §1), which today's bytes with it cleared give back
-/// (`qa_m241_hash_closure_sentinel_is_the_one_change`). Then pinned at 0xa348_a30b_1358_4059
-/// ([`PRE_LAG_PROVISIONAL_VERSION`]) until the escape rule's lagged `n̂` register replaced `SimState`'s `_pad`
-/// (payload §1; TASK-M3-12), which today's bytes with the `_pad` back give back
-/// (`qa_m241_hash_lag_register_is_the_one_change`). Then pinned at 0x4190_fd79_82e0_f199
-/// ([`PRE_PERIODIC_PROVISIONAL_VERSION`]) until TASK-M2-57 added the periodic `β` link's entry to the registry, which
-/// today's bytes without it give back (`qa_m241_hash_periodic_beta_is_the_one_change`). Then pinned at
-/// 0x2ee1_260a_e02d_31de ([`PRE_BUDGET_PROVISIONAL_VERSION`]) until TASK-M3-41 added the budget word and the
-/// regularised drift and moved the Cartesian drift latches to the `log16` form, which today's bytes without them give
-/// back (`qa_m241_hash_budget_and_drift_is_the_one_change`). Then pinned at 0xdf30_f3c2_b1bd_ba96
-/// ([`PRE_REBOOT_PROVISIONAL_VERSION`]) until TASK-M3-21 added the re-boot's two registers, which today's bytes without
-/// them give back (`qa_m241_hash_reboot_registers_are_the_one_change`). Then pinned at 0x8e71_7ba0_0507_fa26
-/// ([`PRE_IMAX_PROVISIONAL_VERSION`]) until TASK-M7-35 spent `packed_a`'s bits 10–14 on `I_max`, which today's bytes
-/// without it give back (`qa_m241_hash_i_max_is_the_one_change`).
-const MEAN_Y_PROVISIONAL_VERSION: u64 = 0x9090_6ff3_f35b_6652;
+/// The hash of the ledger without the declarations' block, `mean_y`'s range provisional over (−∞, ∞). Each
+/// `PRE_*_PROVISIONAL_VERSION` below is the hash of today's bytes with the one named change taken out, so that change
+/// is the only difference from the pin before it (`qa_m241_hash_*`).
+const MEAN_Y_PROVISIONAL_VERSION: u64 = 0xd79f_cbe6_62c7_b6c7;
 
-/// The hash of the ledger without the declarations' block once REQ-PAY-098 declared `mean_y`'s range [0, 4]
-/// (R-426; TASK-M3-13): the one change to the hashed entries since [`MEAN_Y_PROVISIONAL_VERSION`], which reverting it
-/// restores (`qa_m241_hash`). Pinned at 0xdb7b_6e04_9a84_94f7 until TASK-M2-37, for the reason there, and at
-/// 0xc129_ba1a_e962_c4cb ([`PRE_FLOOR_DECLARED_VERSION`]) until TASK-M3-71's record, and at 0x7d8b_dfe3_034e_fb07
-/// ([`PRE_REGISTER_DECLARED_VERSION`]) until TASK-M3-71 hashed its three register entries, and at
-/// 0xccdd_707a_a771_cf86 ([`PRE_DEPARTED_DECLARED_VERSION`]) until TASK-M3-11's departed bit and pole-reference
-/// entries, and at 0x97ec_01cb_a5af_4336 ([`PRE_SENTINEL_DECLARED_VERSION`]) until TASK-M3-11's `closure_min`
-/// sentinel, and at 0xfbaf_6327_b921_761f ([`PRE_LAG_DECLARED_VERSION`]) until TASK-M3-12's lagged `n̂` register, and
-/// at 0xf974_859f_765e_5b5f ([`PRE_PERIODIC_DECLARED_VERSION`]) until TASK-M2-57's periodic `β` link, and at
-/// 0x5cce_9d2e_d11d_c744 ([`PRE_BUDGET_DECLARED_VERSION`]) until TASK-M3-41's budget word and regularised drift, and
-/// at 0x6420_123f_fd8c_492c ([`PRE_REBOOT_DECLARED_VERSION`]) until TASK-M3-21's re-boot registers, and at
-/// 0xbabb_7cc4_68e9_b564 ([`PRE_IMAX_DECLARED_VERSION`]) until TASK-M7-35's `I_max`, for the reasons at
-/// [`MEAN_Y_PROVISIONAL_VERSION`].
-const MEAN_Y_DECLARED_VERSION: u64 = 0xe03d_c91e_108d_63e0;
+/// The hash of the ledger without the declarations' block with `mean_y`'s range declared [0, 4], the one change to the
+/// hashed entries since [`MEAN_Y_PROVISIONAL_VERSION`], which reverting it restores (`qa_m241_hash`).
+const MEAN_Y_DECLARED_VERSION: u64 = 0xb58a_7e28_f654_0455;
 
 /// [`MEAN_Y_PROVISIONAL_VERSION`] before TASK-M7-35 spent `packed_a`'s bits 10–14 on the Chazy latch `I_max` (R-545).
-const PRE_IMAX_PROVISIONAL_VERSION: u64 = 0x8e71_7ba0_0507_fa26;
+const PRE_IMAX_PROVISIONAL_VERSION: u64 = 0x5917_17c3_2b1f_1fbb;
 
 /// [`MEAN_Y_DECLARED_VERSION`] before TASK-M7-35's change.
-const PRE_IMAX_DECLARED_VERSION: u64 = 0xbabb_7cc4_68e9_b564;
+const PRE_IMAX_DECLARED_VERSION: u64 = 0x624d_bb99_0bd1_d4b9;
 
 /// [`MEAN_Y_PROVISIONAL_VERSION`] before TASK-M3-21 added the re-boot's two registers, `_dmin_d2` and `_march_bits`, to
 /// `SimState`'s two variants (payload §1, "Payload purity").
-const PRE_REBOOT_PROVISIONAL_VERSION: u64 = 0xdf30_f3c2_b1bd_ba96;
+const PRE_REBOOT_PROVISIONAL_VERSION: u64 = 0xc9a0_0cca_289c_a8ab;
 
 /// [`MEAN_Y_DECLARED_VERSION`] before TASK-M3-21's change.
-const PRE_REBOOT_DECLARED_VERSION: u64 = 0x6420_123f_fd8c_492c;
+const PRE_REBOOT_DECLARED_VERSION: u64 = 0x59f6_dc44_5813_ac51;
 
 /// [`MEAN_Y_PROVISIONAL_VERSION`] before TASK-M3-41 added the budget word and the regularised drift and moved the
 /// Cartesian drift latches to the `log16` form (payload §1, §2; R-603, R-605, R-632).
-const PRE_BUDGET_PROVISIONAL_VERSION: u64 = 0x2ee1_260a_e02d_31de;
+const PRE_BUDGET_PROVISIONAL_VERSION: u64 = 0x657b_f710_f08b_4083;
 
 /// [`MEAN_Y_DECLARED_VERSION`] before TASK-M3-41's change.
-const PRE_BUDGET_DECLARED_VERSION: u64 = 0x5cce_9d2e_d11d_c744;
+const PRE_BUDGET_DECLARED_VERSION: u64 = 0x3df4_3e19_7b5e_78d9;
 
 /// [`MEAN_Y_PROVISIONAL_VERSION`] before TASK-M2-57 added the periodic `β` link's entry, `periodic_beta`.
-const PRE_PERIODIC_PROVISIONAL_VERSION: u64 = 0x4190_fd79_82e0_f199;
+const PRE_PERIODIC_PROVISIONAL_VERSION: u64 = 0x4cad_4be7_b19c_6e3e;
 
 /// [`MEAN_Y_DECLARED_VERSION`] before TASK-M2-57 added the periodic `β` link's entry, `periodic_beta`.
-const PRE_PERIODIC_DECLARED_VERSION: u64 = 0xf974_859f_765e_5b5f;
+const PRE_PERIODIC_DECLARED_VERSION: u64 = 0x6ae0_77e6_631c_d0c0;
 
 /// [`MEAN_Y_PROVISIONAL_VERSION`] before the lagged `n̂` register replaced `SimState`'s `_pad` (TASK-M3-12).
-const PRE_LAG_PROVISIONAL_VERSION: u64 = 0xa348_a30b_1358_4059;
+const PRE_LAG_PROVISIONAL_VERSION: u64 = 0xfd7f_a09d_f3f6_c57e;
 
 /// [`MEAN_Y_DECLARED_VERSION`] before the lagged `n̂` register replaced `SimState`'s `_pad` (TASK-M3-12).
-const PRE_LAG_DECLARED_VERSION: u64 = 0xfbaf_6327_b921_761f;
+const PRE_LAG_DECLARED_VERSION: u64 = 0x6642_a635_56b3_c600;
 
 /// [`MEAN_Y_PROVISIONAL_VERSION`] before TASK-M3-11 declared `closure_min`'s unset `+∞` its sentinel (RQ-835 (a)).
-const PRE_SENTINEL_PROVISIONAL_VERSION: u64 = 0x0ed8_2d06_ffed_3aec;
+const PRE_SENTINEL_PROVISIONAL_VERSION: u64 = 0x1997_2466_7614_aa27;
 
 /// [`MEAN_Y_DECLARED_VERSION`] before TASK-M3-11 declared `closure_min`'s unset `+∞` its sentinel (RQ-835 (a)).
-const PRE_SENTINEL_DECLARED_VERSION: u64 = 0x97ec_01cb_a5af_4336;
+const PRE_SENTINEL_DECLARED_VERSION: u64 = 0x105f_ee31_7fee_6a9d;
 
 /// [`MEAN_Y_PROVISIONAL_VERSION`] before TASK-M3-11's departed bit and pole-reference entries (R-545, R-397).
-const PRE_DEPARTED_PROVISIONAL_VERSION: u64 = 0x8682_9cc2_b286_fe80;
+const PRE_DEPARTED_PROVISIONAL_VERSION: u64 = 0x1f97_ffc9_41f6_0603;
 
 /// [`MEAN_Y_DECLARED_VERSION`] before TASK-M3-11's departed bit and pole-reference entries (R-545, R-397).
-const PRE_DEPARTED_DECLARED_VERSION: u64 = 0xccdd_707a_a771_cf86;
+const PRE_DEPARTED_DECLARED_VERSION: u64 = 0x1e34_c35b_20e7_236d;
 
 /// [`MEAN_Y_PROVISIONAL_VERSION`] before TASK-M3-71's collision floor's record (R-973).
-const PRE_FLOOR_PROVISIONAL_VERSION: u64 = 0xfca1_e771_c4f5_1541;
+const PRE_FLOOR_PROVISIONAL_VERSION: u64 = 0x2c0a_7a5c_65f1_b0b6;
 
 /// [`MEAN_Y_DECLARED_VERSION`] before TASK-M3-71's collision floor's record (R-973).
-const PRE_FLOOR_DECLARED_VERSION: u64 = 0xc129_ba1a_e962_c4cb;
+const PRE_FLOOR_DECLARED_VERSION: u64 = 0x0dd5_048a_5f96_9744;
 
 /// [`MEAN_Y_PROVISIONAL_VERSION`] with the record but before its three register entries were hashed (§3.8).
-const PRE_REGISTER_PROVISIONAL_VERSION: u64 = 0xea44_a653_ca48_b30d;
+const PRE_REGISTER_PROVISIONAL_VERSION: u64 = 0xc8a2_9f33_98fa_dafa;
 
 /// [`MEAN_Y_DECLARED_VERSION`] with the record but before its three register entries were hashed (§3.8).
-const PRE_REGISTER_DECLARED_VERSION: u64 = 0x7d8b_dfe3_034e_fb07;
+const PRE_REGISTER_DECLARED_VERSION: u64 = 0xeeb3_52d1_4f3a_2758;
 
 /// The chart constant `name`'s value.
 fn chart(name: &str) -> f64 {
@@ -1164,8 +1103,7 @@ negative_control!(
 
 /// TASK-M2-57's periodic `β` link, the registry's entry `periodic_beta`, is the one change to the hashed bytes since
 /// [`PRE_PERIODIC_DECLARED_VERSION`]: taken out, today's ledger hashes to the pins before it, so
-/// [`MEAN_Y_DECLARED_VERSION`] and [`MEAN_Y_PROVISIONAL_VERSION`] follow from it alone. The three bounded `β` links'
-/// move to the retired codomain, and `β`'s new default, changed no hashed byte.
+/// [`MEAN_Y_DECLARED_VERSION`] and [`MEAN_Y_PROVISIONAL_VERSION`] follow from it alone.
 fn check_periodic_beta(strip: Strip) {
     check_strip(
         strip,
@@ -1273,7 +1211,6 @@ fn check_range_with(q: f64) {
     for c in [
         Codomain::Alpha,
         Codomain::Beta,
-        Codomain::RetiredBeta,
         Codomain::Mass,
         Codomain::HalfLine,
         Codomain::RealLine,

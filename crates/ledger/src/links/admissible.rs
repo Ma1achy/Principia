@@ -25,7 +25,7 @@
 //! The check's only tolerance is the register's `ε_phys`; its fuzz and its sample are ledger data, the check's own
 //! inputs ([`controls`], [`range_values`]), not register constants (REQ-SYS-082).
 
-use std::f64::consts::{FRAC_PI_2, PI};
+use std::f64::consts::FRAC_PI_2;
 use std::ops::{Add, Div, Mul, Neg, Sub};
 use std::sync::Mutex;
 
@@ -317,8 +317,8 @@ pub fn constraint<F: Fl>(
     }
 }
 
-/// An interval codomain's closed bounds at `F`, as the emitter writes them: `α`'s and the retired `β`'s upper ends are
-/// π/2 and π images, rounded toward zero at f32, the momenta's `±q_max` at the active value; a line's and the circle's
+/// An interval codomain's closed bounds at `F`, as the emitter writes them: `α`'s upper end is
+/// a π/2 image, rounded toward zero at f32, the momenta's `±q_max` at the active value; a line's and the circle's
 /// are infinite (the circle has no edge: its angle is read modulo its period, R-898) and the half-line's lower end 0.
 pub fn bounds<F: Fl>(codomain: Codomain, values: &Values) -> (f64, f64) {
     let at = |v: f64| F::lit(v).f64();
@@ -327,7 +327,6 @@ pub fn bounds<F: Fl>(codomain: Codomain, values: &Values) -> (f64, f64) {
             let a = values.get("alpha_min");
             (at(a), (F::lit(FRAC_PI_2) - F::lit(a)).f64())
         }
-        Codomain::RetiredBeta => (0.0, at(PI)),
         Codomain::Momentum => {
             let q = at(values.get("q_max"));
             (-q, q)

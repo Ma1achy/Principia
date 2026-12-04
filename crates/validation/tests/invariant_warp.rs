@@ -50,20 +50,17 @@ fn dir() -> PathBuf {
 /// The frozen configurations the infeasibility count runs at, `(z_α, z_β, z_μ₁, z_μ₂)`.
 const FROZEN: [[f64; 4]; 6] = [
     [0.0, 0.0, 0.0, 0.0],
-    [0.3, -0.5, 0.7, -0.4],
-    [1.8, 0.4, -1.0, 1.2],
-    [-1.5, 1.0, 0.2, 0.9],
-    [-0.25, -1.75, 1.5, 1.5],
-    [-1e-30, 0.6, -2.0, 0.1],
+    [0.3, -0.3847173352672657, 0.7, -0.4],
+    [1.8, 0.3100364280092456, -1.0, 1.2],
+    [-1.5, 0.7258919331729228, 0.2, 0.9],
+    [-0.25, -1.1056923370739877, 1.5, 1.5],
+    [-1e-30, 0.4575927815879841, -2.0, 0.1],
 ];
 
-/// The invariant chart at the configuration `z`, `(z_α, z_β, z_μ₁, z_μ₂)`, its `z_β` written for `sigmoid_beta` and
-/// converted once to `periodic_beta`'s (R-898), so each configuration, and the measurement held, is the one it was.
+/// The invariant chart at the configuration `z`, `(z_α, z_β, z_μ₁, z_μ₂)`.
 fn chart(z: [f64; 4], k_max: f64, gamma_k: f64) -> Invariant<f64> {
-    use kernel::decode::retired::convert;
-    use kernel::generated::links::SigmoidBeta;
     Invariant {
-        z_cfg: [z[0], convert::<SigmoidBeta, f64>(z[1])],
+        z_cfg: [z[0], z[1]],
         z_mass: [z[2], z[3]],
         k_max,
         gamma_k,

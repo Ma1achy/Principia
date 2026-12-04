@@ -142,9 +142,9 @@ pub fn display(id: &str) -> &str {
     match id {
         "softmax_tanh" => "softmax·tanh",
         "stick_breaking" => "stick-breaking",
-        "sigmoid_alpha" | "sigmoid_beta" | "sigmoid_q" => "sigmoid",
-        "tanh_alpha" | "tanh_beta" | "tanh_q" => "tanh",
-        "softsign_alpha" | "softsign_beta" | "softsign_q" => "softsign",
+        "sigmoid_alpha" | "sigmoid_q" => "sigmoid",
+        "tanh_alpha" | "tanh_q" => "tanh",
+        "softsign_alpha" | "softsign_q" => "softsign",
         "periodic_beta" => "periodic",
         other => other,
     }
