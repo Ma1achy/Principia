@@ -162,7 +162,8 @@ xtask-cargo = { max-threads = 1 }
 # (`engine`'s `lock_gpu`, TASK-M2-23), the kernel's own f32 `atan2` as the backend compiles it (`engine`'s `arctan_gpu`,
 # RQ-628), the read-back's dispatchers and the cross-backend record (`engine`'s `branch_read_gpu`, validation's
 # `cross_backend_gpu`), the first slice's GPU arm (`engine`'s `first_slice_gpu`), and the
-# flat grid's survey and its dispatch shape, read off `survey.wgsl` (`engine`'s `flat_grid_gpu` and `flat_grid`), and the
+# flat grid's survey and its dispatch shape, read off `survey.wgsl` (`engine`'s `flat_grid_gpu` and `flat_grid`), the
+# chunked survey against the one dispatch (`engine`'s `chunked_march_gpu`, validation's `loop_shape`), and the
 # agreement preset's against the decode stage (validation's
 # `agreement_preset_gpu` and `qa_TASK-M2-25_gpu`) and the fragment snippets' check against the kernel's translation
 # (xtask's `fragment_wgsl`, TASK-M2-25) and the decode hold's place in it (xtask's `hold_gated`); the xtask tests
@@ -200,6 +201,8 @@ default-filter = """
         | binary_id(=engine::first_slice_gpu)
         | binary_id(=engine::flat_grid)
         | binary_id(=engine::flat_grid_gpu)
+        | binary_id(=engine::chunked_march_gpu)
+        | binary_id(=validation::loop_shape)
         | binary_id(=engine::baked_cap_gpu)
         | binary_id(=engine::region_d_variant_gpu)
         | binary_id(=validation::cross_backend_gpu)
@@ -277,6 +280,8 @@ default-filter = """
     | binary_id(=engine::first_slice_gpu)
     | binary_id(=engine::flat_grid)
     | binary_id(=engine::flat_grid_gpu)
+    | binary_id(=engine::chunked_march_gpu)
+    | binary_id(=validation::loop_shape)
     | binary_id(=engine::baked_cap_gpu)
     | binary_id(=engine::region_d_variant_gpu)
     | binary_id(=validation::cross_backend_gpu)
@@ -427,6 +432,8 @@ default-filter = """
     | binary_id(=engine::first_slice_gpu)
     | binary_id(=engine::flat_grid)
     | binary_id(=engine::flat_grid_gpu)
+    | binary_id(=engine::chunked_march_gpu)
+    | binary_id(=validation::loop_shape)
     | binary_id(=engine::baked_cap_gpu)
     | binary_id(=engine::region_d_variant_gpu)
     | binary_id(=validation::cross_backend_gpu)

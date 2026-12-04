@@ -424,6 +424,23 @@ pub const SURVEY_QUAD_SIDE: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The substeps one thread takes in one survey dispatch before it stops at the next macro-step boundary, 16384: the bound
+/// that keeps a dispatch under a driver's watchdog (`engine::chunking`). It counts the substeps taken, so it holds
+/// whatever the occupant's steps per macro-step; a thread's work in one dispatch is under the bound plus one
+/// macro-step's. Chunking changes no word the march writes, so the value decides no stored bit. Admissible as expressed
+/// in canonical units: a substep count, no unit.
+pub const DISPATCH_CHUNK_SUBSTEPS: ConstantBuilder = ConstantBuilder {
+    name: "dispatch_chunk_substeps",
+    value: Some(Value::Exact(16384.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_telemetry_and_tiers.md",
+        section: "6.3 Device loss, timeouts, driver resets",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The axis cap, 4: the most decode entries the kernel bakes beyond the gallery's twelve, counted as entries (a pair
 /// under two link sets is two), each decode-only and created on first use (composition design § 11; lowering contract,
 /// "Composed charts"). `engine::variants` and its `baked_cap` test read it. Admissible as expressed in canonical units: an
@@ -1970,6 +1987,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     U32_RANGE_END,
     FORWARD_TABLE_CHUNK,
     SURVEY_QUAD_SIDE,
+    DISPATCH_CHUNK_SUBSTEPS,
     BAKED_CAP,
     BLEND_HOLD_STEPS,
     FOLD_AREA_FLOOR,
