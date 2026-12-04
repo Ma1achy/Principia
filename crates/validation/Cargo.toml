@@ -28,6 +28,11 @@ libm = { version = "=0.2.16", default-features = false, features = ["force-soft-
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["process", "std"] }
 
+# The session header's VRAM size: wgpu reports none, so on Windows it is read from DXGI, matched to the opened adapter
+# by its PCI ids (`gpu::dxgi_adapters`).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", default-features = false, features = ["Win32_Graphics_Dxgi"] }
+
 # Under `controls`, each `negative_control!` in this crate's tests compiles as a test (REQ-VAL-147, R-176).
 [features]
 controls = []

@@ -752,8 +752,9 @@ fn check_row(baselines: &str, decisions: &str, row: &str, reference: &Path) -> R
     Ok(())
 }
 
-/// The backend a value of `PRIN_GPU_BACKEND` selects, with its name: `metal` or `vulkan`, or unset for the platform's
-/// (metal on macOS, vulkan elsewhere); anything else is an error naming the variable. The same rule as
+/// The backend a value of `PRIN_GPU_BACKEND` selects, with its name: `metal` or `vulkan`, or `dx12` in a build with the
+/// `dx12` feature, or unset for the platform's (metal on macOS, vulkan elsewhere); anything else is an error naming the
+/// variable. The same rule as
 /// `validation::gpu::backend_choice` (R-169, R-206), which xtask may not depend on (systems_architecture §7.1); a test
 /// keeps the two in step.
 pub fn backend_from(value: Option<&str>) -> Result<(&'static str, wgpu::Backends), String> {
@@ -765,8 +766,9 @@ pub fn backend_from(value: Option<&str>) -> Result<(&'static str, wgpu::Backends
     match name {
         "metal" => Ok(("metal", wgpu::Backends::METAL)),
         "vulkan" => Ok(("vulkan", wgpu::Backends::VULKAN)),
+        "dx12" if cfg!(feature = "dx12") => Ok(("dx12", wgpu::Backends::DX12)),
         other => Err(format!(
-            "{BACKEND_VAR}={other:?} is not a backend; set it to metal or vulkan"
+            "{BACKEND_VAR}={other:?} is not a backend; set it to metal or vulkan (dx12 needs the `dx12` feature)"
         )),
     }
 }
@@ -820,7 +822,7 @@ pub fn workspace_root(dir: &Path) -> Result<PathBuf, String> {
 pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    /// The backend it renders on: `metal` or `vulkan`.
+    /// The backend it renders on: `metal`, `vulkan` or `dx12`.
     pub backend: &'static str,
     /// The adapter, for the summaries.
     pub adapter: String,

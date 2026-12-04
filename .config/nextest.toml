@@ -358,8 +358,8 @@ success-output = "immediate"
 # The Windows runner's `win-vulkan` (`.github/workflows/win-gpu.yml`, TASK-M0-88). Twelve tests are reported there, not
 # asserted, on the RTX 2080 SUPER, a driver other than CI's Metal and lavapipe: the compute fast-math probe's (R-694: "On
 # any other driver it is reported"), the near-tie golden cases' (R-695: "elsewhere reported, not compared to pass"),
-# `qa_compute_fast_math_header_is_the_dispatch`, which assumes an adapter `session_adapter` refuses on a discrete GPU
-# (RQ-201), and `build_kernel_runs_in_ci`, not a GPU test, which runs the real `xtask ci` and which the hosted gpu-kernel
+# `qa_compute_fast_math_header_is_the_dispatch`, which reads the driver off the measured list on this card, and
+# `build_kernel_runs_in_ci`, not a GPU test, which runs the real `xtask ci` and which the hosted gpu-kernel
 # job runs. `win-asserted` is every test but those twelve, for the job's asserting steps; `win-reported` is those twelve
 # alone, for its reporting steps, whose result never fails the job. Each step names its packages and a name filter or
 # target besides, which the default filter narrows. The two lists are the same twelve names, which

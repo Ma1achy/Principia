@@ -709,7 +709,8 @@ fn visible_in(bounds: egui::accesskit::Rect, surface: egui::Rect) -> bool {
     x0 < x1 && y0 < y1
 }
 
-/// The backend `value` (of [`BACKEND_VAR`]) selects: metal or vulkan; unset selects the platform's (R-169, R-206).
+/// The backend `value` (of [`BACKEND_VAR`]) selects: metal, vulkan, or dx12 in a build with the `dx12` feature; unset
+/// selects the platform's.
 pub fn backend(value: Option<&str>) -> Result<wgpu::Backends, String> {
     let name = value.unwrap_or(if cfg!(target_os = "macos") {
         "metal"
@@ -719,8 +720,9 @@ pub fn backend(value: Option<&str>) -> Result<wgpu::Backends, String> {
     match name {
         "metal" => Ok(wgpu::Backends::METAL),
         "vulkan" => Ok(wgpu::Backends::VULKAN),
+        "dx12" if cfg!(feature = "dx12") => Ok(wgpu::Backends::DX12),
         other => Err(format!(
-            "{BACKEND_VAR}={other:?} is not a backend; set it to metal or vulkan"
+            "{BACKEND_VAR}={other:?} is not a backend; set it to metal or vulkan (dx12 needs the `dx12` feature)"
         )),
     }
 }

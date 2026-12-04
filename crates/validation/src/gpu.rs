@@ -684,13 +684,64 @@ fn metal_driver(program: &str) -> String {
 /// An adapter's report, as the session header records it (telemetry §2, §5): its name, API and driver; unified memory
 /// for an adapter that shares the machine's RAM (an integrated GPU, Apple silicon's included, or a CPU rasteriser such as
 /// lavapipe); f64 support from `SHADER_F64`; on Metal, which reports no driver, the system's version
-/// (`macOS <ProductVersion> (<BuildVersion>)`, from `sw_vers`). wgpu reports no VRAM size, so a discrete or virtual
-/// adapter is refused rather than given one it doesn't know (RQ-201, decided per R-369).
+/// (`macOS <ProductVersion> (<BuildVersion>)`, from `sw_vers`). wgpu reports no VRAM size, so a discrete adapter's is
+/// read from DXGI, on Windows, matched by PCI ids; one that DXGI doesn't identify is refused rather than given a size
+/// nothing reported.
 pub fn session_adapter(
     info: &wgpu::AdapterInfo,
     features: wgpu::Features,
 ) -> Result<session::Adapter, GpuError> {
     adapter_with(info, features, SW_VERS)
+}
+
+/// One DXGI adapter: its PCI vendor and device ids and its dedicated video memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DxgiAdapter {
+    /// The PCI vendor id.
+    pub vendor: u32,
+    /// The PCI device id.
+    pub device: u32,
+    /// The dedicated video memory, in bytes.
+    pub vram_bytes: u64,
+}
+
+/// The VRAM of the adapter with PCI ids `vendor` and `device` among `adapters`: `None` for none, for a size of zero,
+/// and for two matches, which two identical cards give and which ids can't tell apart.
+pub fn vram_of(adapters: &[DxgiAdapter], vendor: u32, device: u32) -> Option<u64> {
+    let mut found = adapters
+        .iter()
+        .filter(|a| a.vendor == vendor && a.device == device);
+    let first = found.next()?;
+    (found.next().is_none() && first.vram_bytes != 0).then_some(first.vram_bytes)
+}
+
+/// The machine's hardware DXGI adapters; none off Windows.
+#[cfg(windows)]
+fn dxgi_adapters() -> Vec<DxgiAdapter> {
+    use windows::Win32::Graphics::Dxgi::{
+        CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
+    };
+    // SAFETY: DXGI calls with no pointers of ours but the out-structure `GetDesc1` fills.
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+            return Vec::new();
+        };
+        (0..)
+            .map_while(|i| factory.EnumAdapters1(i).ok())
+            .filter_map(|adapter| adapter.GetDesc1().ok())
+            .filter(|d| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
+            .map(|d| DxgiAdapter {
+                vendor: d.VendorId,
+                device: d.DeviceId,
+                vram_bytes: d.DedicatedVideoMemory as u64,
+            })
+            .collect()
+    }
+}
+
+#[cfg(not(windows))]
+fn dxgi_adapters() -> Vec<DxgiAdapter> {
+    Vec::new()
 }
 
 /// The API the session header records for `backend`; `None` for a backend it doesn't record. Read from the opened
@@ -711,6 +762,16 @@ fn adapter_with(
     features: wgpu::Features,
     sw_vers: &str,
 ) -> Result<session::Adapter, GpuError> {
+    adapter_in(info, features, sw_vers, &dxgi_adapters)
+}
+
+/// [`adapter_with`], the machine's DXGI adapters read through `dxgi`, called only for a discrete adapter.
+fn adapter_in(
+    info: &wgpu::AdapterInfo,
+    features: wgpu::Features,
+    sw_vers: &str,
+    dxgi: &dyn Fn() -> Vec<DxgiAdapter>,
+) -> Result<session::Adapter, GpuError> {
     let api = header_api(info.backend).ok_or_else(|| {
         GpuError(format!(
             "{:?} is not an API the header records",
@@ -719,6 +780,16 @@ fn adapter_with(
     })?;
     let memory = match info.device_type {
         wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu => session::AdapterMemory::Unified,
+        wgpu::DeviceType::DiscreteGpu => {
+            let vram = vram_of(&dxgi(), info.vendor, info.device).ok_or_else(|| {
+                GpuError(format!(
+                    "DiscreteGpu adapter {}: wgpu reports no VRAM size and DXGI doesn't identify the adapter \
+                     (vendor {:#06x}, device {:#06x}) for the session header",
+                    info.name, info.vendor, info.device
+                ))
+            })?;
+            session::AdapterMemory::Discrete { vram_bytes: vram }
+        }
         other => {
             return Err(GpuError(format!(
                 "{other:?} adapter {}: wgpu reports no VRAM size for the session header",
@@ -1575,5 +1646,102 @@ mod tests {
         "a mapping that never reads the system's version for Metal must fail the check",
         expected = "the driver of a Metal adapter reporting",
         check_driver_source(|i, f, _| adapter_with(i, f, "/nonexistent/sw_vers"))
+    );
+
+    /// A discrete adapter on `backend` with PCI ids `vendor` and `device`.
+    fn discrete(backend: wgpu::Backend, vendor: u32, device: u32) -> wgpu::AdapterInfo {
+        let mut info = wgpu::AdapterInfo::new(wgpu::DeviceType::DiscreteGpu, backend);
+        info.vendor = vendor;
+        info.device = device;
+        info
+    }
+
+    /// The VRAM lookup under test, or a control's broken one.
+    type VramOf = fn(&[DxgiAdapter], u32, u32) -> Option<u64>;
+
+    /// A discrete adapter's VRAM is the DXGI adapter's with its PCI ids, and only a single, non-empty match counts: no
+    /// match, a second card with the same ids and a size of zero are all unknown.
+    fn check_vram(vram_of: VramOf) {
+        let card = |vendor, device, vram_bytes| DxgiAdapter {
+            vendor,
+            device,
+            vram_bytes,
+        };
+        let list = [card(0x10de, 0x1e81, 8 << 30), card(0x8086, 0x9bc4, 1 << 30)];
+        assert_eq!(
+            vram_of(&list, 0x10de, 0x1e81),
+            Some(8 << 30),
+            "the VRAM is not the matching DXGI adapter's"
+        );
+        assert_eq!(
+            vram_of(&list, 0x10de, 0x1e82),
+            None,
+            "a size is given to an adapter DXGI doesn't list"
+        );
+        let twins = [card(0x10de, 0x1e81, 8 << 30), card(0x10de, 0x1e81, 8 << 30)];
+        assert_eq!(
+            vram_of(&twins, 0x10de, 0x1e81),
+            None,
+            "two cards the ids can't tell apart are given one's size"
+        );
+        assert_eq!(
+            vram_of(&[card(0x10de, 0x1e81, 0)], 0x10de, 0x1e81),
+            None,
+            "a size of zero is recorded as VRAM"
+        );
+    }
+
+    #[test]
+    fn session_adapter_vram_from_dxgi() {
+        check_vram(vram_of);
+    }
+
+    crate::negative_control!(
+        session_adapter_vram_from_dxgi,
+        "a lookup that takes the first adapter listed, whichever it is",
+        expected = "a size is given to an adapter DXGI doesn't list",
+        check_vram(|adapters, _, _| adapters.first().map(|a| a.vram_bytes))
+    );
+
+    /// A discrete adapter's header memory is its VRAM, from the DXGI adapters `dxgi` lists, on any API; one DXGI doesn't
+    /// identify is refused.
+    fn check_discrete_memory(
+        map: fn(&wgpu::AdapterInfo, &[DxgiAdapter]) -> Result<session::Adapter, GpuError>,
+    ) {
+        let list = [DxgiAdapter {
+            vendor: 0x10de,
+            device: 0x1e81,
+            vram_bytes: 8 << 30,
+        }];
+        for backend in [wgpu::Backend::Dx12, wgpu::Backend::Vulkan] {
+            let known = map(&discrete(backend, 0x10de, 0x1e81), &list).unwrap_or_else(|e| {
+                panic!("a discrete {backend:?} adapter DXGI lists is refused: {e}")
+            });
+            assert_eq!(
+                known.memory,
+                session::AdapterMemory::Discrete {
+                    vram_bytes: 8 << 30
+                },
+                "a discrete {backend:?} adapter is not recorded with its VRAM"
+            );
+            assert!(
+                map(&discrete(backend, 0x1002, 0x73bf), &list).is_err(),
+                "a discrete {backend:?} adapter DXGI doesn't list is given a VRAM size"
+            );
+        }
+    }
+
+    #[test]
+    fn session_adapter_discrete_memory() {
+        check_discrete_memory(|info, list| {
+            adapter_in(info, wgpu::Features::empty(), "", &|| list.to_vec())
+        });
+    }
+
+    crate::negative_control!(
+        session_adapter_discrete_memory,
+        "a mapping that is given no DXGI adapters, as off Windows",
+        expected = "a discrete Dx12 adapter DXGI lists is refused",
+        check_discrete_memory(|info, _| adapter_in(info, wgpu::Features::empty(), "", &Vec::new))
     );
 }
