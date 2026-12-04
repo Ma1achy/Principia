@@ -1,0 +1,5 @@
+# InvariantLK: outcome histogram of 16 x 16 samples. To regenerate: crates/engine/tests/path_bitwise.rs (mod chart_pictures).
+# state detail samples
+escape 3 192
+bounded 0 64
+total 256

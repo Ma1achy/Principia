@@ -1,0 +1,6 @@
+# Latent: outcome histogram of 16 x 16 samples. To regenerate: crates/engine/tests/path_bitwise.rs (mod chart_pictures).
+# state detail samples
+escape 2 1
+escape 3 254
+running 0 1
+total 256

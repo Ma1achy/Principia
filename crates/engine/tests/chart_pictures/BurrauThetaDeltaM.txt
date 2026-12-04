@@ -1,0 +1,5 @@
+# BurrauThetaDeltaM: outcome histogram of 16 x 16 samples. To regenerate: crates/engine/tests/path_bitwise.rs (mod chart_pictures).
+# state detail samples
+bounded 0 105
+collision 2 151
+total 256

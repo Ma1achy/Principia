@@ -1,0 +1,6 @@
+# EuclidPlane: outcome histogram of 16 x 16 samples. To regenerate: crates/engine/tests/path_bitwise.rs (mod chart_pictures).
+# state detail samples
+bounded 0 64
+collision 1 64
+collision 2 128
+total 256
