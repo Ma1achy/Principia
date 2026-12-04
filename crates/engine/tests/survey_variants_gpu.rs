@@ -11,6 +11,11 @@
 //! - the shadow changes nothing of the sample, at `k_stop = 0` where nothing amplifies: for each stepper, every word of
 //!   the shadow-on slot equals the shadow-off slot's but the `S` word.
 //!
+//! **The time budget, fixed before the run**: pipeline creation is the cost on lavapipe (about two minutes per entry
+//! alone, and the grid is one 64-sample workgroup with escape, bounded and collision samples all present, so a smaller
+//! grid saves nothing). Each test creates the entries it needs concurrently (`SurveyVariantPipelines::prepare`); each
+//! must finish within 10 minutes on lavapipe, against 41 minutes before.
+//!
 //! A march is Tier S (chaos amplifies a one-ulp difference), so a grid's classes are reported here, never asserted.
 //!
 //! **Controls**: a shadow-on slot compared with another occupant's shadow-off slot; a GPU slot compared with the next
@@ -237,6 +242,9 @@ fn survey_variants_gpu() {
     let (slots, key) = bench(1.0);
     let u = survey_uniforms(&key, slots.len() as u32, 0);
     let mut pipes = SurveyVariantPipelines::new(wgsl(), FastMath::default());
+    pipes
+        .prepare(h.device(), &SurveyVariant::all())
+        .unwrap_or_else(|e| panic!("{e}"));
     for v in SurveyVariant::all() {
         let (states, shadows) = gpu(&h, &mut pipes, v, &slots, &key, params());
         check_tier_n(&states, &cpu(v, &slots, &key, &u), &slots, 0);
@@ -300,8 +308,21 @@ fn survey_variants_gpu_shadow_changes_nothing() {
     let (slots, key) = bench(1.0);
     let slots = at_rest(&slots);
     let mut pipes = SurveyVariantPipelines::new(wgsl(), FastMath::default());
-    for o in SurveyVariant::all().into_iter().filter(|v| v.ftle) {
-        let off = SurveyVariant::new(o.occupant, false).expect("compiled");
+    let pairs: Vec<(SurveyVariant, SurveyVariant)> = SurveyVariant::all()
+        .into_iter()
+        .filter(|v| v.ftle)
+        .map(|on| {
+            (
+                on,
+                SurveyVariant::new(on.occupant, false).expect("compiled"),
+            )
+        })
+        .collect();
+    let wanted: Vec<SurveyVariant> = pairs.iter().flat_map(|&(on, off)| [on, off]).collect();
+    pipes
+        .prepare(h.device(), &wanted)
+        .unwrap_or_else(|e| panic!("{e}"));
+    for (o, off) in pairs {
         let (a, _) = gpu(&h, &mut pipes, o, &slots, &key, params());
         let (b, _) = gpu(&h, &mut pipes, off, &slots, &key, params());
         check_shadow_changes_nothing(&a, &b, slots.len());
@@ -331,6 +352,9 @@ negative_control!(
                     && v.occupant != engine::variants::SurveyOccupant::Heggie
             })
             .expect("another occupant");
+        pipes
+            .prepare(h.device(), &[on, off])
+            .unwrap_or_else(|e| panic!("{e}"));
         let (a, _) = gpu(&h, &mut pipes, on, &one, &key, params());
         let (b, _) = gpu(&h, &mut pipes, off, &one, &key, params());
         check_shadow_changes_nothing(&a, &b, one.len());

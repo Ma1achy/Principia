@@ -376,6 +376,49 @@ impl<P> VariantTable<P> {
     pub fn made(&self) -> impl Iterator<Item = SurveyVariant> + '_ {
         self.made.keys().copied()
     }
+
+    /// Makes every variant of `wanted` not yet made, each on its own thread, and keeps the ones that succeed; the
+    /// first error is returned. Pipeline creation is the cost of a variant (a software driver compiles each entry
+    /// for minutes), and entries do not depend on one another.
+    pub fn prepare<E: Send>(
+        &mut self,
+        wanted: &[SurveyVariant],
+        create: impl Fn(&'static str) -> Result<P, E> + Sync,
+    ) -> Result<(), E>
+    where
+        P: Send,
+    {
+        let mut missing: Vec<SurveyVariant> = wanted
+            .iter()
+            .copied()
+            .filter(|v| !self.made.contains_key(v))
+            .collect();
+        missing.sort();
+        missing.dedup();
+        let create = &create;
+        let results: Vec<(SurveyVariant, Result<P, E>)> = std::thread::scope(|s| {
+            let handles: Vec<_> = missing
+                .iter()
+                .map(|&v| s.spawn(move || (v, create(v.entry()))))
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+                .collect()
+        });
+        let mut first = None;
+        for (v, r) in results {
+            match r {
+                Ok(p) => {
+                    self.made.insert(v, p);
+                }
+                Err(e) => {
+                    first.get_or_insert(e);
+                }
+            }
+        }
+        first.map_or(Ok(()), Err)
+    }
 }
 
 /// The survey variants' compute pipelines from the survey's module `wgsl`, each created through [`pipeline`] under the
@@ -404,6 +447,26 @@ impl SurveyVariantPipelines {
     ) -> Result<&ComputeKernel, ComputeError> {
         let (wgsl, setting) = (&self.wgsl, self.setting);
         self.table.get(variant, |entry| {
+            pipeline(
+                device,
+                &ComputeShader {
+                    label: entry,
+                    wgsl,
+                    entry,
+                },
+                setting,
+            )
+        })
+    }
+
+    /// Creates the pipelines of `variants` not yet made, concurrently (see [`VariantTable::prepare`]).
+    pub fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        variants: &[SurveyVariant],
+    ) -> Result<(), ComputeError> {
+        let (wgsl, setting) = (&self.wgsl, self.setting);
+        self.table.prepare(variants, |entry| {
             pipeline(
                 device,
                 &ComputeShader {
