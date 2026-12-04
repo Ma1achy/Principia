@@ -1193,7 +1193,7 @@ negative_control!(
     ))
 );
 
-/// The archive's one name for the whole run: the upload's, every shard download's, and not the attempt's, so a shard
+/// The archive's one name for the whole run: the upload's, the shards' fetch's, and not the attempt's, so a shard
 /// re-run on its own (a new attempt that doesn't rebuild) still finds it.
 #[cfg(unix)]
 fn check_archive_named_per_run(ci: &str) {
@@ -1207,19 +1207,32 @@ fn check_archive_named_per_run(ci: &str) {
         !name.contains("run_attempt"),
         "the archive's name changes with the attempt: {name}"
     );
-    let downloads: Vec<String> = uses(&ci, "test-shard", "actions/download-artifact@")
-        .iter()
-        .map(|s| {
-            s["with"]["name"]
+    assert!(
+        uses(&ci, "test-shard", "actions/download-artifact@").is_empty(),
+        "a shard downloads with the action again"
+    );
+    let fetch = fetch_step(&ci);
+    assert_eq!(
+        fetch["env"]["ARCHIVE_NAME"].as_str(),
+        Some(name),
+        "the shards fetch {:?}, not the archive `{name}`",
+        fetch["env"]["ARCHIVE_NAME"]
+    );
+}
+
+/// test-shard's one step that runs the fetch script.
+#[cfg(unix)]
+fn fetch_step(ci: &Yaml) -> Yaml {
+    let fetch: Vec<Yaml> = steps_of(ci, "test-shard")
+        .into_iter()
+        .filter(|s| {
+            s["run"]
                 .as_str()
-                .expect("a download's name")
-                .to_owned()
+                .is_some_and(|r| r.contains("fetch_archive.sh"))
         })
         .collect();
-    assert!(
-        !downloads.is_empty() && downloads.iter().all(|d| d == name),
-        "the shards download {downloads:?}, not the archive `{name}`"
-    );
+    assert_eq!(fetch.len(), 1, "test-shard fetches the archive once");
+    fetch[0].clone()
 }
 
 #[test]
@@ -1268,4 +1281,318 @@ negative_control!(
     "an upload that keeps the first attempt's archive",
     expected = "a re-run's upload can't replace the archive",
     check_archive_overwritten(&edited(CI, "          overwrite: true\n", ""))
+);
+
+#[cfg(all(unix, feature = "controls"))]
+mod named_fetch {
+    use super::*;
+    negative_control!(
+        test_archive_is_named_per_run,
+        "a shard that fetches another archive",
+        expected = "the shards fetch",
+        check_archive_named_per_run(&edited(
+            CI,
+            "ARCHIVE_NAME: tests-${{ github.run_id }}\n",
+            "ARCHIVE_NAME: tests-${{ github.run_id }}-${{ github.run_attempt }}\n"
+        ))
+    );
+}
+
+/// The fetch's timer leaves the job its 35 minutes of tests, and the shard has the one permission the fetch needs
+/// beyond reading the code: `actions: read`, for the artifact's download URL. No other job, and not the workflow, has it.
+#[cfg(unix)]
+fn check_fetch_permissions(ci: &str) {
+    let ci = parse(ci);
+    let keys = |y: &Yaml| -> Vec<(String, String)> {
+        let mut v: Vec<(String, String)> = y
+            .as_hash()
+            .expect("a permissions map")
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.as_str().expect("a scope").to_owned(),
+                    v.as_str().expect("a level").to_owned(),
+                )
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    assert_eq!(
+        keys(&ci["permissions"]),
+        vec![pair("contents", "read")],
+        "the workflow's permissions are not contents: read alone"
+    );
+    assert_eq!(
+        keys(&ci["jobs"]["test-shard"]["permissions"]),
+        vec![pair("actions", "read"), pair("contents", "read")],
+        "test-shard's permissions are not exactly contents: read and actions: read"
+    );
+    for (name, job) in ci["jobs"].as_hash().expect("jobs") {
+        let name = name.as_str().expect("a job's name");
+        if name != "test-shard" {
+            assert!(
+                job["permissions"]["actions"].is_badvalue(),
+                "job {name} has the actions permission"
+            );
+        }
+    }
+    let timer = fetch_step(&ci)["timeout-minutes"]
+        .as_i64()
+        .expect("the fetch has a timer");
+    let job = ci["jobs"]["test-shard"]["timeout-minutes"]
+        .as_i64()
+        .expect("the job has a timer");
+    assert!(
+        timer + 35 <= job,
+        "the fetch's {timer} minutes and 35 of tests don't fit the job's {job}"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn test_shard_has_actions_read_alone() {
+    check_fetch_permissions(CI);
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod perm_write {
+    use super::*;
+    negative_control!(
+        test_shard_has_actions_read_alone,
+        "a shard that can write actions",
+        expected = "test-shard's permissions are not exactly",
+        check_fetch_permissions(&edited(
+            CI,
+            "{ contents: read, actions: read }",
+            "{ contents: read, actions: write }"
+        ))
+    );
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod perm_other_job {
+    use super::*;
+    negative_control!(
+        test_shard_has_actions_read_alone,
+        "another job with the actions permission",
+        expected = "job fmt has the actions permission",
+        check_fetch_permissions(&edited_in(
+            CI,
+            "fmt",
+            "    runs-on: ubuntu-24.04\n",
+            "    runs-on: ubuntu-24.04\n    permissions: { contents: read, actions: read }\n"
+        ))
+    );
+}
+
+#[cfg(all(unix, feature = "controls"))]
+mod perm_timer {
+    use super::*;
+    negative_control!(
+        test_shard_has_actions_read_alone,
+        "a fetch timer that leaves no room for the tests",
+        expected = "don't fit the job's",
+        check_fetch_permissions(&edited(
+            CI,
+            "        timeout-minutes: 10\n        env:\n          GH_TOKEN",
+            "        timeout-minutes: 30\n        env:\n          GH_TOKEN"
+        ))
+    );
+}
+
+// ---- The fetch script ---------------------------------------------------------------------------------------------
+
+#[cfg(target_os = "linux")]
+const FETCH: &str = include_str!("../../.github/scripts/fetch_archive.sh");
+
+/// A `curl` that stands for the API and the storage host: it answers the artifact list, the redirect and the download
+/// from the zip in `$FAKE_DIR`. With `STALL_FIRST` its first download ends half way with curl's timeout (28); it honours
+/// `-C -` by appending from the output file's length, and logs the bytes each download served.
+#[cfg(target_os = "linux")]
+const FAKE_CURL: &str = r#"#!/usr/bin/env bash
+out=""; resume=0; url=""; w=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2;;
+    -C) resume=1; shift 2;;
+    -w) w="$2"; shift 2;;
+    -H|--connect-timeout|--speed-limit|--speed-time) shift 2;;
+    -*) shift;;
+    *) url="$1"; shift;;
+  esac
+done
+dir="$FAKE_DIR"
+case "$url" in
+  *"/actions/artifacts?name="*) cat "$dir/list.json"; exit 0;;
+  */zip) printf 'https://storage.invalid/signed'; exit 0;;
+esac
+n=$(( $(cat "$dir/calls" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$dir/calls"
+echo "$resume" >>"$dir/resumes"
+total=$(wc -c <"$dir/artifact.zip"); have=0
+if [ "$resume" = 1 ] && [ -f "$out" ]; then have=$(wc -c <"$out"); else : >"$out"; fi
+upto=$total
+[ "${STALL_FIRST:-0}" = 1 ] && [ "$n" = 1 ] && upto=$(( total / 2 ))
+tail -c +$(( have + 1 )) "$dir/artifact.zip" | head -c $(( upto - have )) >>"$out"
+echo $(( upto - have )) >>"$dir/served"
+[ "$upto" -lt "$total" ] && exit 28
+exit 0
+"#;
+
+#[cfg(target_os = "linux")]
+struct Fetched {
+    ok: bool,
+    stderr: String,
+    dir: PathBuf,
+    payload: Vec<u8>,
+}
+
+/// Runs `script` against the fake `curl`, with a real stored zip of a 3 MB archive; `sha` is the hash the build job
+/// claims, `None` for the archive's own.
+#[cfg(target_os = "linux")]
+fn run_fetch(case: &str, script: &str, sha: Option<&str>, stall_first: bool) -> Fetched {
+    use std::os::unix::fs::PermissionsExt;
+    // The test and its control run at once: each has its own directory.
+    let thread = std::thread::current();
+    let unique: String = thread
+        .name()
+        .unwrap_or("")
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '_' })
+        .collect();
+    let dir = scratch(&format!("{case}_{unique}"));
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let curl = bin.join("curl");
+    fs::write(&curl, FAKE_CURL).expect("fake curl");
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let mut state = 0x9e37_79b9_u32;
+    let payload: Vec<u8> = (0..3_000_000)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect();
+    let serve = dir.join("serve");
+    fs::create_dir_all(&serve).expect("serve");
+    fs::write(serve.join("tests.tar.zst"), &payload).expect("payload");
+    let zip = Command::new("zip")
+        .args(["-0", "-q", "-j", "artifact.zip", "tests.tar.zst"])
+        .current_dir(&serve)
+        .timed_output()
+        .expect("run zip");
+    assert!(zip.status.success(), "zip: {zip:?}");
+    fs::rename(serve.join("artifact.zip"), dir.join("artifact.zip")).expect("move the zip");
+    let size = fs::metadata(dir.join("artifact.zip")).expect("zip").len();
+    fs::write(
+        dir.join("list.json"),
+        format!(r#"{{"artifacts":[{{"id":7,"expired":false,"size_in_bytes":{size}}}]}}"#),
+    )
+    .expect("list");
+    let hash = Command::new("sha256sum")
+        .arg(serve.join("tests.tar.zst"))
+        .timed_output()
+        .expect("run sha256sum");
+    let hash = String::from_utf8_lossy(&hash.stdout)[..64].to_owned();
+    let script_path = dir.join("fetch_archive.sh");
+    fs::write(&script_path, script).expect("the script");
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let output = Command::new("bash")
+        .arg(&script_path)
+        .env("PATH", path)
+        .env("FAKE_DIR", &dir)
+        .env("STALL_FIRST", if stall_first { "1" } else { "0" })
+        .env("GH_TOKEN", "token")
+        .env("GITHUB_REPOSITORY", "owner/repo")
+        .env("ARCHIVE_NAME", "tests-12345")
+        .env("ARCHIVE_SHA256", sha.unwrap_or(&hash))
+        .env("DEST", dir.join("out"))
+        .env("TRIES", "4")
+        .env("PAUSE", "0")
+        .timed_output()
+        .expect("run bash");
+    Fetched {
+        ok: output.status.success(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        dir,
+        payload,
+    }
+}
+
+/// A download that stalls half way is resumed, not restarted: the archive comes out whole, its hash checks, two downloads
+/// ran, the second resumed (`-C -`), and together they served the zip's bytes once.
+#[cfg(target_os = "linux")]
+fn check_fetch_resumes(script: &str) {
+    let f = run_fetch("resume", script, None, true);
+    assert!(f.ok, "the stalled download wasn't resumed: {}", f.stderr);
+    let out = fs::read(f.dir.join("out/tests.tar.zst")).expect("the archive");
+    assert!(out == f.payload, "the archive came out different");
+    let lines = |name: &str| -> Vec<u64> {
+        fs::read_to_string(f.dir.join(name))
+            .expect("a log")
+            .lines()
+            .map(|l| l.parse().expect("a number"))
+            .collect()
+    };
+    assert_eq!(
+        lines("resumes"),
+        [1, 1],
+        "the downloads were not both resumes"
+    );
+    let size = fs::metadata(f.dir.join("artifact.zip")).expect("zip").len();
+    assert_eq!(
+        lines("served").iter().sum::<u64>(),
+        size,
+        "bytes were fetched twice"
+    );
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn fetch_archive_resumes_after_a_stall() {
+    check_fetch_resumes(FETCH);
+}
+
+#[cfg(all(target_os = "linux", feature = "controls"))]
+negative_control!(
+    fetch_archive_resumes_after_a_stall,
+    "a retry loop of one try",
+    expected = "the stalled download wasn't resumed",
+    check_fetch_resumes(&edited(FETCH, r#"seq 1 "$tries""#, r#"seq 1 1"#))
+);
+
+/// An archive whose hash is not the build job's fails the step, naming the artifact.
+#[cfg(target_os = "linux")]
+fn check_fetch_checks_hash(script: &str) {
+    let wrong = "0".repeat(64);
+    let f = run_fetch("hash", script, Some(&wrong), false);
+    assert!(!f.ok, "an archive with the wrong hash passed");
+    assert!(
+        f.stderr.contains("tests-12345"),
+        "the failure doesn't name the archive: {}",
+        f.stderr
+    );
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn fetch_archive_fails_on_the_wrong_hash() {
+    check_fetch_checks_hash(FETCH);
+}
+
+#[cfg(all(target_os = "linux", feature = "controls"))]
+negative_control!(
+    fetch_archive_fails_on_the_wrong_hash,
+    "a script without its hash check",
+    expected = "an archive with the wrong hash passed",
+    check_fetch_checks_hash(&edited(
+        FETCH,
+        r#"sha256sum -c - || fail 'its SHA-256 is not the build job'"'"'s'"#,
+        "cat >/dev/null"
+    ))
 );
