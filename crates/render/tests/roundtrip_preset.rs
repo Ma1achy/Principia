@@ -4,11 +4,8 @@
 //! `ε_phys`.
 //!
 //! - `roundtrip_preset_class_order`: `Class::of` takes the first that holds of invalid, either decode `DEGENERATE`,
-//!   `lookup_clamped` (notices bits 0 and 8 to 15), `lookup_mirrored` (bit 1), at each bit and its neighbours; and each
-//!   class's code round-trips. Control: the clamp and mirror tests swapped.
-//! - `roundtrip_preset_tie_is_on_the_section`: `tie_notices` passes the encode's notices whole on a chart on `C`'s
-//!   section and clears the mirror bit alone off it (the shape sphere, R-544), so a mirror there classes untagged and
-//!   on the section the tie. Control: the notices passed whole off the section.
+//!   `lookup_clamped` (notices bits 0 and 8 to 15), at each bit and its neighbours; each class's code round-trips and
+//!   code 3 is none. Control: the clamp test taken before the decodes' tags.
 //! - `roundtrip_preset_brightness_and_colour`: the brightness is 0 at or below `ε_phys`, `log₂ρ/24` above it, full
 //!   from `2²⁴`; an untagged pixel is `(b, 0, 0)`, a tagged one its hue with no red at `¼ + ¾b`, an invalid one the
 //!   hatch; `ε_phys` is the register's `k` times f32's epsilon. Control: a natural-log brightness.
@@ -23,8 +20,7 @@
 //!   chart's decode. Control: a view without the generated encode.
 
 use render::presets::roundtrip::{
-    self, brightness, colour, eps_phys, ratio, residual, tie_notices, Class, State, CLAMPED, FLOOR,
-    MIRRORED, SPAN,
+    self, brightness, colour, eps_phys, ratio, residual, Class, State, CLAMPED, FLOOR, SPAN,
 };
 use render::presets::{self, section, DecodeChart, DECODE_WGSL, ENCODE_WGSL};
 use validation::negative_control;
@@ -43,8 +39,8 @@ const CASES: [(bool, u32, u32, u32, Class); 16] = [
     (true, 0, 0, 0x0100 | 0x0002, Class::Clamp),
     (true, 0, 0, 0x8000, Class::Clamp),
     (true, 0, 0, 0x0001, Class::Clamp),
-    (true, 0, 0, 0x0002, Class::MirrorTie),
-    (true, 0, 0, 0x0002 | 0x0004, Class::MirrorTie),
+    (true, 0, 0, 0x0002, Class::Untagged),
+    (true, 0, 0, 0x0002 | 0x0004, Class::Untagged),
     (true, 0, 0, 0x0004, Class::Untagged),
     (true, 0, 0, 0x00fc, Class::Untagged),
     (true, 0, 0, 0x0001_0000, Class::Untagged),
@@ -60,16 +56,16 @@ fn check_class(of: fn(bool, u32, u32, u32) -> Class) {
             "the class of (finite {finite}, tags {tag}, {tag_free}, notices {notices:#x})"
         );
     }
-    assert_eq!((CLAMPED, MIRRORED), (0xff01, 2), "the notices' tag bits");
+    assert_eq!(CLAMPED, 0xff01, "the notices' clamp bits");
     for c in [
         Class::Untagged,
         Class::Feasibility,
         Class::Clamp,
-        Class::MirrorTie,
         Class::Invalid,
     ] {
         assert_eq!(Class::from_code(c as u32), Some(c), "{c:?}'s code");
     }
+    assert_eq!(Class::from_code(3), None, "code 3 is no class");
     assert_eq!(Class::from_code(5), None, "code 5 is no class");
 }
 
@@ -80,55 +76,14 @@ fn roundtrip_preset_class_order() {
 
 negative_control!(
     roundtrip_preset_class_order,
-    "the clamp and mirror tests swapped must be found",
+    "the clamp test taken before the decodes' tags must be found",
     expected = "the class of",
     check_class(|finite, tag, tag_free, notices| {
-        match Class::of(finite, tag, tag_free, notices & !(CLAMPED | MIRRORED)) {
-            Class::Untagged if notices & MIRRORED != 0 => Class::Clamp,
-            Class::Untagged if notices & CLAMPED != 0 => Class::MirrorTie,
+        match Class::of(finite, tag, tag_free, notices) {
+            Class::Feasibility if notices & CLAMPED != 0 => Class::Clamp,
             c => c,
         }
     })
-);
-
-// ── The mirror tie ──────────────────────────────────────────────────────────────────────────────────────────────────
-
-/// `tie_notices` on every notices bit alone and on all of them: whole on `C`'s section, its mirror bit cleared off it
-/// and every other bit kept; so a mirror off the section classes untagged, on it the tie.
-fn check_tie(tie: fn(u32, bool) -> u32) {
-    let words = (0..32)
-        .map(|b| 1u32 << b)
-        .chain([0, u32::MAX, CLAMPED | MIRRORED]);
-    for n in words {
-        assert_eq!(tie(n, true), n, "the notices {n:#x} on the section");
-        assert_eq!(
-            tie(n, false),
-            n & !MIRRORED,
-            "the notices {n:#x} off the section"
-        );
-    }
-    assert_eq!(
-        Class::of(true, 0, 0, tie(MIRRORED, false)),
-        Class::Untagged,
-        "a mirror off the section"
-    );
-    assert_eq!(
-        Class::of(true, 0, 0, tie(MIRRORED, true)),
-        Class::MirrorTie,
-        "a mirror on the section"
-    );
-}
-
-#[test]
-fn roundtrip_preset_tie_is_on_the_section() {
-    check_tie(tie_notices);
-}
-
-negative_control!(
-    roundtrip_preset_tie_is_on_the_section,
-    "notices passed whole off the section must be found",
-    expected = "off the section",
-    check_tie(|n, _| n)
 );
 
 // ── The brightness and colour ───────────────────────────────────────────────────────────────────────────────────────
@@ -178,7 +133,6 @@ fn check_colour(bright: fn(f64) -> f64) {
             (Class::Untagged, [b, 0.0, 0.0]),
             (Class::Feasibility, [0.0, t, t]),
             (Class::Clamp, [0.0, 0.0, t]),
-            (Class::MirrorTie, [0.0, t, 0.0]),
             (Class::Invalid, render::present::debug_invalid(xy)),
         ] {
             let got = colour(class, r, xy);
@@ -355,7 +309,7 @@ fn check_text(view: &str) {
     assert_eq!(wgsl_const(view, "ROUNDTRIP_EPS_PHYS"), eps_phys() as f32);
     assert_eq!(f64::from(wgsl_const(view, "ROUNDTRIP_SPAN")), SPAN);
     assert_eq!(f64::from(wgsl_const(view, "ROUNDTRIP_FLOOR")), FLOOR);
-    assert!(view.contains(&format!("{CLAMPED:#x}u")) && view.contains(&format!("& {MIRRORED}u")));
+    assert!(view.contains(&format!("{CLAMPED:#x}u")));
 }
 
 #[test]

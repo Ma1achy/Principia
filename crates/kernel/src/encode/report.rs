@@ -1,7 +1,6 @@
 //! The discard report (inverse-encode contract Parts 1, 2, 3 and 6; dd_encode §2, §4 seam 8): everything encode
 //! discards is reported, `lookup_rescaled` and `lookup_clamped`, each raised iff its operation did.
-//! There is no `lookup_mirrored`: `C` has no mirror step, so nothing is reflected and the user's `L_z` sign never
-//! changes frame.
+//! `C` has no mirror step, so nothing is reflected and the user's `L_z` sign never changes frame.
 //!
 //! - **`lookup_clamped`** ([`Report::lookup_clamped`]) is raised iff `C`'s step 2 met `ρ = 0` exactly, the coincident
 //!   inner pair that cannot be represented ([`Report::coincident`]), or a block inverse clamped one of the eight

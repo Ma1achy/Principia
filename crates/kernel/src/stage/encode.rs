@@ -23,8 +23,7 @@ pub fn encode_words() -> usize {
 }
 
 /// The notices word: bit 0 the coincident inner pair, bit 2 `lookup_rescaled`, bits 8 to 15 the clamped
-/// controls `z[0]` to `z[7]`; bit 1, the retired `lookup_mirrored` (`C` has no mirror step), is never
-/// set, so the other bits keep their places.
+/// controls `z[0]` to `z[7]`.
 #[inline]
 pub fn notices(r: &Report<f32>) -> u32 {
     let coincident = if r.coincident { 1 } else { 0 };

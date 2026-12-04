@@ -1,6 +1,6 @@
 //! What the editor reads to say what a node needs (`describe::needs`) and what a run lacks (`Needs::lacks`): derived
 //! from the node's source, for a shipped node and a custom alike. Its control arm hands the proof a source whose
-//! only read of the FTLE decides a branch, with branches forgotten.
+//! only read of the FTLE decides a branch, with its branch condition removed.
 
 use engine::contract::stain::describe::needs;
 use engine::contract::stain::graph::{NodeKind, Occupant};
@@ -26,18 +26,18 @@ fn lacks(text: &str, tier: Tier, ensemble: bool) -> Vec<Lack> {
         .lacks(tier, ensemble)
 }
 
-fn check() {
+fn check(ftle_branch: &str) {
     // Pass criterion, written before the first run: a custom whose source reads the FTLE only to choose a branch and the
     // ensemble's spread lacks the FTLE on a tier without it and the spread without an ensemble, and nothing on the full
     // tier with one; a shipped view of the FTLE lacks it the same way, whichever the occupant; one that reads
     // nothing lacks nothing anywhere; and the identity is pure.
     assert_eq!(
-        lacks(FTLE_BRANCH, NO_FTLE, false),
+        lacks(ftle_branch, NO_FTLE, false),
         vec![Lack::Ftle, Lack::Spread],
         "what a custom that reads the FTLE lacks without it"
     );
     assert_eq!(
-        lacks(FTLE_BRANCH, Tier::FULL, true),
+        lacks(ftle_branch, Tier::FULL, true),
         vec![],
         "nothing lacks on the full tier"
     );
@@ -66,15 +66,12 @@ fn check() {
 
 #[test]
 fn the_editor_says_what_a_run_lacks() {
-    check();
+    check(FTLE_BRANCH);
 }
 
 negative_control!(
     the_editor_says_what_a_run_lacks,
     "a proof that forgets branches does not find the FTLE that only decides a branch",
     expected = "what a custom that reads the FTLE lacks without it",
-    render::assemble::matters::probe::forgetting(
-        render::assemble::matters::Forget::Branches,
-        check
-    )
+    check(&FTLE_BRANCH.replace("ctx.sample.ftle > 0.0", "false"))
 );

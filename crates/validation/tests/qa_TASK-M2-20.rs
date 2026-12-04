@@ -683,7 +683,7 @@ fn check_through(mass_power: i32) {
         let lc = lz(x.m, x.r, vc);
         let m_tot = 3.0f64;
         // No sign of this file's own: `C` has no mirror step (TASK-M2-57), so the canonical `L_z` keeps the start's
-        // sign and the factor alone takes it back. Was: negated where the encode reported `mirrored`.
+        // sign and the factor alone takes it back.
         let e_back = G * m_tot.powi(mass_power) * lambda * ec;
         let l_back = G.sqrt() * m_tot.powf(1.5) / lambda.sqrt() * lc;
         let (e_paper, l_paper) = (eq4(xi, eta), eta * 1e-4);

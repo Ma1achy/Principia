@@ -12,13 +12,13 @@
 //! - `t1_mirror_equivariance`: T1 under the mirror: `E(Π·x)` is the mirrored `E(x)`, `z_β → π̂ − z_β` on the
 //!   circle under the offset link (not the identity link's `2π̂ − z_β`), `z_q1` and `z_q3` negated, the rest equal, and
 //!   `L_z` negated on the decode; an encode with a mirror step left in `C` fails. There is no half-mirror test:
-//!   `C` takes no mirror and `lookup_mirrored` is retired.
+//!   `C` takes no mirror.
 //! - `t3_full_state_rigid_ops`: dd_encode §5 test 3, random-gauge `x`, parity included, → `E` → `D` equals `C(x)`, the
 //!   kernel's own, masses, shape and `E` matching, `L_z` with its sign, a lower-half state decoding back to itself;
 //!   a configuration-only mirror and a configuration-only rotation each fail it; at `ρ = 0`, every sign of its zeros,
 //!   `φ` is +0 and the full-state rotation the identity, at both precisions.
 //! - `encode_reuses_decode`: `decode(encode(x)) = canonicalise(x)` within `ε_phys` on random physical states.
-//! - `encode_report`: encode's discard report on the T1–T3 inputs: `λ = 1/s` (T1, T3; `lookup_mirrored` retired), no
+//! - `encode_report`: encode's discard report on the T1–T3 inputs: `λ = 1/s` (T1, T3), no
 //!   clamp on the interior (T2), a clamped control's bit and the coincident pair's `lookup_clamped`; and the orbit's
 //!   decode is its canonical representative.
 //! - `conditioning_physical_space`: dd_encode §5 test 8: near the momentum clamps the `z` residual is ~10⁵× the physical

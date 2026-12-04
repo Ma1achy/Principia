@@ -53,45 +53,8 @@ pub fn is_node_function(name: &str) -> bool {
     digits > 0 && rest[digits..].starts_with('_')
 }
 
-/// A fault a test's control injects into [`check`], on this thread only.
-#[cfg(feature = "controls")]
-pub mod probe {
-    use std::cell::Cell;
-
-    /// What the check does instead of its work.
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    pub enum Fault {
-        /// It finds every loop bounded.
-        Removed,
-        /// It finds every loop unbounded.
-        RefusesAll,
-    }
-
-    thread_local! {
-        static FAULT: Cell<Option<Fault>> = const { Cell::new(None) };
-    }
-
-    /// `f` run with `fault` injected.
-    pub fn with<T>(fault: Fault, f: impl FnOnce() -> T) -> T {
-        let before = FAULT.with(|l| l.replace(Some(fault)));
-        let out = f();
-        FAULT.with(|l| l.set(before));
-        out
-    }
-
-    pub(super) fn injected() -> Option<Fault> {
-        FAULT.with(Cell::get)
-    }
-}
-
 /// `module`'s node functions, each checked: the first loop found that is not bounded.
 pub fn check(module: &Module) -> Result<(), Unbounded> {
-    #[cfg(feature = "controls")]
-    match probe::injected() {
-        Some(probe::Fault::Removed) => return Ok(()),
-        Some(probe::Fault::RefusesAll) => return Err(Unbounded { at: 0 }),
-        None => {}
-    }
     let mut cost: HashMap<Handle<Function>, u64> = HashMap::new();
     // A callee is defined before its caller, so each cost is known when a call to it is met.
     for (handle, f) in module.functions.iter() {

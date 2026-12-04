@@ -434,9 +434,7 @@ impl Declaration {
             if word == "version" {
                 let mut read = Described::default();
                 match declare::read("version", v, k + 1, &mut read, 1) {
-                    Err(declare::Refusal(check, why))
-                        if check == Check::Version && declare::on(check) =>
-                    {
+                    Err(declare::Refusal(Check::Version, why)) => {
                         return Err(AssembleError::Declaration {
                             line: k + 1,
                             why: format!("`{}`: {why}", line.trim()),
@@ -458,23 +456,15 @@ impl Declaration {
             match word {
                 "uniform" => match uniform(rest, grammar) {
                     Ok(u) => out.uniforms.push(u),
-                    // A uniform of a new type refused for its own sake is a check a test's control can lift.
-                    Err(why) if is_param(rest) && !declare::on(Check::Param) => {
-                        let _ = why;
-                        continue;
-                    }
                     Err(why) => return Err(bad(&why)),
                 },
                 "input" => out.inputs.push(input(rest).map_err(|w| bad(&w))?),
                 w if grammar::words().any(|x| x == w) => {
                     match declare::read(w, rest, k + 1, &mut out.described, grammar) {
-                        Err(declare::Refusal(check, why)) if declare::on(check) => {
-                            return Err(bad(&why))
-                        }
-                        _ => continue,
+                        Err(declare::Refusal(_, why)) => return Err(bad(&why)),
+                        Ok(()) => continue,
                     }
                 }
-                _ if !declare::on(Check::Word) => continue,
                 _ => {
                     return Err(bad(&format!(
                         "a declaration is `@{}`",
@@ -500,7 +490,7 @@ impl Declaration {
                 .cloned()
                 .collect();
             let size = crate::pipeline_cache::block_layout(&block).1;
-            if word == "uniform" && size > params::BLOCK_MAX && declare::on(Check::Param) {
+            if word == "uniform" && size > params::BLOCK_MAX {
                 return Err(bad(&format!(
                     "the uniforms take {size} bytes; a node's block is at most {}",
                     params::BLOCK_MAX
@@ -523,14 +513,6 @@ impl Declaration {
     }
 }
 
-/// Whether the `@uniform` line `rest` names a type of grammar version 2.
-fn is_param(rest: &str) -> bool {
-    let ty = rest
-        .split_once(':')
-        .map_or("", |(_, t)| t.split_once('=').map_or(t, |(t, _)| t));
-    !matches!(params::parse_type(ty), Ok(None))
-}
-
 /// `<name>: <type> = <default>` then an optional `[<lo>, <hi>]`; the new types of grammar version 2 ([`params`]) read
 /// their default as their own text, and take no range.
 fn uniform(rest: &str, version: u32) -> Result<Uniform, String> {
@@ -543,7 +525,7 @@ fn uniform(rest: &str, version: u32) -> Result<Uniform, String> {
     let since_of = |table: &'static [grammar::Row], word: &str| {
         grammar::find(table, word).map_or(u32::MAX, |r| r.since)
     };
-    if baked && version < since_of(grammar::DEFAULT_WORDS, "baked") && declare::on(Check::Version) {
+    if baked && version < since_of(grammar::DEFAULT_WORDS, "baked") {
         return Err(format!(
             "`baked` is grammar version {}: the source declares `// @version {}` first",
             since_of(grammar::DEFAULT_WORDS, "baked"),
@@ -552,7 +534,7 @@ fn uniform(rest: &str, version: u32) -> Result<Uniform, String> {
     }
     if let Some(ty) = params::parse_type(rest.split_once('=').map_or(rest, |(t, _)| t))? {
         let since = since_of(grammar::UNIFORM_TYPES, ty.word());
-        if version < since && declare::on(Check::Version) {
+        if version < since {
             return Err(format!(
                 "`{}` is a grammar version {since} type: the source declares `// @version {since}` first",
                 rest.split_once('=').map_or(rest, |(t, _)| t).trim()
@@ -563,7 +545,7 @@ fn uniform(rest: &str, version: u32) -> Result<Uniform, String> {
         let scalars = ty == UniformType::Field && default.trim_end().ends_with(" scalar");
         for (word, on) in [("any", any_kind), ("scalar", scalars)] {
             let since = since_of(grammar::DEFAULT_WORDS, word);
-            if on && version < since && declare::on(Check::Version) {
+            if on && version < since {
                 return Err(format!(
                     "`{word}` is grammar version {since}: the source declares `// @version {since}` first"
                 ));
@@ -1203,13 +1185,6 @@ impl Canonical {
                 continue;
             };
             out.push('{');
-            #[cfg(feature = "controls")]
-            if let (true, Occupant::Named(id)) = (probe::id_in_key(), &n.occupant) {
-                json_string("builtin", &mut out);
-                out.push(':');
-                json_string(id, &mut out);
-                out.push(',');
-            }
             json_string("code", &mut out);
             out.push(':');
             json_string(&key_text(code), &mut out);
@@ -1845,10 +1820,6 @@ pub const HANDLES_VALIDITY_CONST: &str = "HANDLES_VALIDITY";
 
 /// Whether `text` says it handles validity itself: it names [`HANDLES_VALIDITY`] outside a comment.
 pub fn handles_validity(text: &str) -> bool {
-    #[cfg(feature = "controls")]
-    if probe::marker_ignored() {
-        return false;
-    }
     tokens(text).0.iter().any(|(t, a, b)| {
         *t == Tok::Ident
             && matches!(
@@ -1861,10 +1832,6 @@ pub fn handles_validity(text: &str) -> bool {
 /// Whether a node of `kind` with source `text` is wrapped in the standard treatment: a colour or a brightness that
 /// does not handle validity itself. A source, a combiner and a post take a colour or a field already treated.
 pub fn wrapped(kind: Kind, text: &str) -> bool {
-    #[cfg(feature = "controls")]
-    if probe::standard_off() {
-        return false;
-    }
     matches!(kind, Kind::Colour | Kind::Brightness) && !handles_validity(text)
 }
 
@@ -2289,57 +2256,3 @@ impl fmt::Display for AssembleError {
 }
 
 impl std::error::Error for AssembleError {}
-
-/// A test's control's reach into the key, on this thread only.
-#[cfg(feature = "controls")]
-pub mod probe {
-    use std::cell::Cell;
-
-    thread_local! {
-        static ID_IN_KEY: Cell<bool> = const { Cell::new(false) };
-    }
-
-    /// `f` run with a shipped source's name written into the fragment key beside its code, as a key by id would.
-    pub fn id_in_key_in<T>(f: impl FnOnce() -> T) -> T {
-        let before = ID_IN_KEY.with(|l| l.replace(true));
-        let out = f();
-        ID_IN_KEY.with(|l| l.set(before));
-        out
-    }
-
-    pub(super) fn id_in_key() -> bool {
-        ID_IN_KEY.with(Cell::get)
-    }
-
-    thread_local! {
-        static STANDARD_OFF: Cell<bool> = const { Cell::new(false) };
-    }
-
-    /// `f` run with no node wrapped in the standard treatment.
-    pub fn without_standard_treatment<T>(f: impl FnOnce() -> T) -> T {
-        let before = STANDARD_OFF.with(|l| l.replace(true));
-        let out = f();
-        STANDARD_OFF.with(|l| l.set(before));
-        out
-    }
-
-    pub(super) fn standard_off() -> bool {
-        STANDARD_OFF.with(Cell::get)
-    }
-
-    thread_local! {
-        static MARKER_IGNORED: Cell<bool> = const { Cell::new(false) };
-    }
-
-    /// `f` run with no source's `handles_validity();` read, so every colour and brightness is wrapped.
-    pub fn ignoring_the_marker<T>(f: impl FnOnce() -> T) -> T {
-        let before = MARKER_IGNORED.with(|l| l.replace(true));
-        let out = f();
-        MARKER_IGNORED.with(|l| l.set(before));
-        out
-    }
-
-    pub(super) fn marker_ignored() -> bool {
-        MARKER_IGNORED.with(Cell::get)
-    }
-}

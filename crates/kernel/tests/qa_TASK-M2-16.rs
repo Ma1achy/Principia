@@ -16,8 +16,7 @@
 //! - T3 against the reference (`t3_qa_reference_canon`): random gauge `g` on canonical states `x₀`, on both halves of
 //!   the `β` circle, both precisions: `D(E(g·x₀)) = C(g·x₀)` against [`qa_canon`], masses within `ε_phys`, the half
 //!   `C` leaves the state in the one `g`'s parity put it in, `λ = 1/s`, `L_z = +L_z,in·λ^{1/2}` and so
-//!   `L_z(D(E(g·x₀))) = det(Π_g)·L_z(C(x₀))`, `E = E_in/λ` (*was:* "`lookup_mirrored` the gauge's parity …
-//!   `L_z = ±L_z,in·λ^{1/2}` with the sign `lookup_mirrored` gives"). Controls: a configuration-only rotation in `C`
+//!   `L_z(D(E(g·x₀))) = det(Π_g)·L_z(C(x₀))`, `E = E_in/λ`. Controls: a configuration-only rotation in `C`
 //!   fails the `L_z` check, and a mirror map reflecting the positions only fails the determinant's.
 //! - `ρ = 0` (`t3_qa_rho_zero`): the coincident inner pair at every sign of the zeros: `φ = 0`, the
 //!   rotation the identity, `lookup_clamped`, at both precisions.

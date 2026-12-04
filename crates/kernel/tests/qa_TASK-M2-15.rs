@@ -1140,8 +1140,7 @@ negative_control!(
 // ── The notices ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// A canonical input raises no notice; nor does its mirror image, which the encode leaves in its own half (`λ̃_y`'s
-/// sign reversed from the input's, `β` on the other side of `π̂`), there being no mirror step to report (*was:* "a
-/// mirrored input raised `lookup_mirrored` alone"); `|q| > q_max` raises `lookup_clamped` alone. Both halves are
+/// sign reversed from the input's, `β` on the other side of `π̂`), there being no mirror step to report; `|q| > q_max` raises `lookup_clamped` alone. Both halves are
 /// reached by the canonical inputs.
 fn check_notices(enc: Enc) {
     let mut rng = Rng(0x2150_0004);

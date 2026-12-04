@@ -8,8 +8,7 @@
 //! the default links; its residual is `validation::roundtrip::phys` on the reference and the second decode, widened,
 //! the reference the decoded state where the chart's decode lands on `C`'s section and the encode's `C(x)` where it does
 //! not (the shape sphere, R-544; inverse-encode Part 4, `crate::roundtrip::Against`); its class
-//! `render::presets::roundtrip::Class::of` on the two tag words and the encode's notices as
-//! `render::presets::roundtrip::tie_notices` passes them.
+//! `render::presets::roundtrip::Class::of` on the two tag words and the encode's notices.
 
 use kernel::chart::{InvariantLE, Latent, ShapeSphere};
 use kernel::decode::Ic;
@@ -140,12 +139,7 @@ pub fn twin_of(x: &Ic<f32>, first_tag: u32, on_section: bool) -> Twin {
             .all(|v| v.is_finite());
     Twin {
         residual,
-        class: Class::of(
-            finite,
-            first_tag,
-            back_tag,
-            roundtrip::tie_notices(notices, on_section),
-        ),
+        class: Class::of(finite, first_tag, back_tag, notices),
         notices,
         tags: roundtrip::tags(first_tag, back_tag),
     }

@@ -12,11 +12,7 @@
 //!
 //! Each property has a control arm that breaks it.
 
-#[cfg(feature = "controls")]
-use render::assemble::declare::{probe as declare_probe, Check};
 use render::assemble::matters;
-#[cfg(feature = "controls")]
-use render::assemble::matters::Forget;
 use render::assemble::params;
 use render::assemble::{
     self, AssembleError, Control, Declaration, Fragment, Kind, Node, Occupant, Stain, Tier,
@@ -167,12 +163,28 @@ fn values() -> Vec<(UniformType, Vec<f64>)> {
     ]
 }
 
-fn check_round_trip() {
+/// [`params::encode`], the block as WGSL lays it out.
+fn encoded(ty: UniformType, v: &[f64]) -> Option<Vec<u8>> {
+    params::encode(ty, v)
+}
+
+/// [`params::encode`] as a packer that strides a gradient's and a list's array by 12 bytes, not WGSL's 16, would write
+/// it: the same words, the block 4 bytes a stop or item short.
+#[cfg(feature = "controls")]
+fn encoded_narrow(ty: UniformType, v: &[f64]) -> Option<Vec<u8>> {
+    let mut bytes = params::encode(ty, v)?;
+    if let UniformType::Gradient(n) | UniformType::List { max: n, .. } = ty {
+        bytes.truncate(16 + 12 * usize::from(n));
+    }
+    Some(bytes)
+}
+
+fn check_round_trip(encode: fn(UniformType, &[f64]) -> Option<Vec<u8>>) {
     // Pass criterion: the value encoded is as long as WGSL lays the struct out, from its own arithmetic (a 16 byte
     // header and `max` 16-byte elements; a lut's `N / 4` of them), and decodes to the value.
     let sizes = [144, 80, 32];
     for ((ty, v), size) in values().into_iter().zip(sizes) {
-        let bytes = params::encode(ty, &v).expect("encoded");
+        let bytes = encode(ty, &v).expect("encoded");
         assert_eq!(
             bytes.len(),
             size,
@@ -184,14 +196,14 @@ fn check_round_trip() {
 
 #[test]
 fn values_round_trip_through_the_block() {
-    check_round_trip();
+    check_round_trip(encoded);
 }
 
 negative_control!(
     values_round_trip_through_the_block,
     "with a gradient's array counted at stride 12, its bytes are not the struct's size",
     expected = "are the size of its struct",
-    params::probe::narrow_stride_in(check_round_trip)
+    check_round_trip(encoded_narrow)
 );
 
 /// `fragment`'s uniform block of `node`, as naga lays it out: each member's offset, and the struct's span.
@@ -212,11 +224,35 @@ fn naga_layout(source: &str, node: usize) -> (Vec<u64>, u64) {
     }
 }
 
-fn check_layout() {
+/// [`block_layout`] with a gradient's and a list's array strided by 12 bytes, not WGSL's 16.
+#[cfg(feature = "controls")]
+fn block_layout_narrow(uniforms: &[Uniform]) -> (Vec<u64>, u64) {
+    let mut at = 0u64;
+    let mut offsets = Vec::new();
+    for u in uniforms {
+        let (align, size) = match u.ty {
+            UniformType::F32 | UniformType::I32 | UniformType::U32 => (4, 4),
+            UniformType::Image | UniformType::Field => (4, 4),
+            UniformType::Vec2 => (8, 8),
+            UniformType::Vec3 => (16, 12),
+            UniformType::Vec4 => (16, 16),
+            UniformType::Gradient(n) | UniformType::List { max: n, .. } => {
+                (16, 16 + 12 * u64::from(n))
+            }
+            UniformType::Lut(n) => (16, 16 * u64::from(n).div_ceil(4)),
+        };
+        at = at.next_multiple_of(align);
+        offsets.push(at);
+        at += size;
+    }
+    (offsets, at.next_multiple_of(16))
+}
+
+fn check_layout(layout: fn(&[Uniform]) -> (Vec<u64>, u64)) {
     // Pass criterion: the packer's offsets and size equal naga's for the module the assembler wrote.
     let f = fragment(EVERY_TYPE);
     let block = f.uniforms.first().expect("the node has a block");
-    let (offsets, size) = block_layout(&block.uniforms);
+    let (offsets, size) = layout(&block.uniforms);
     let (naga_offsets, naga_size) = naga_layout(&f.source, block.node);
     assert_eq!(offsets, naga_offsets, "the block's offsets");
     assert_eq!(size, naga_size, "the block's size");
@@ -224,14 +260,14 @@ fn check_layout() {
 
 #[test]
 fn block_layout_is_the_one_naga_computes() {
-    check_layout();
+    check_layout(block_layout);
 }
 
 negative_control!(
     block_layout_is_the_one_naga_computes,
     "a packer that strides a gradient's array by 12 lays the block out differently from naga",
     expected = "the block's",
-    params::probe::narrow_stride_in(check_layout)
+    check_layout(block_layout_narrow)
 );
 
 // ── Refusals ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -242,6 +278,23 @@ fn refused_line(source: &str) -> Option<usize> {
         Err(AssembleError::Declaration { line, .. }) => Some(line),
         Err(other) => panic!("refused, but not as a declaration: {other}"),
     }
+}
+
+/// Each case with its refused line blanked: the source a parser that did not make that check would accept.
+#[cfg(feature = "controls")]
+fn unchecked<S: AsRef<str>>(cases: &[(S, usize)]) -> Vec<(String, usize)> {
+    cases
+        .iter()
+        .map(|(source, line)| {
+            let lines: Vec<&str> = source.as_ref().split('\n').collect();
+            let blanked: Vec<&str> = lines
+                .iter()
+                .enumerate()
+                .map(|(k, l)| if k + 1 == *line { "" } else { *l })
+                .collect();
+            (blanked.join("\n"), *line)
+        })
+        .collect()
 }
 
 fn check_refusals(cases: &[(String, usize)]) {
@@ -310,7 +363,7 @@ negative_control!(
     types_with_a_bad_size_or_default_are_refused_at_their_line,
     "with the parameter check lifted, a bad gradient, list, lut, field or image is accepted",
     expected = "is not refused",
-    declare_probe::without(Check::Param, || check_refusals(&param_cases()))
+    check_refusals(&unchecked(&param_cases()))
 );
 
 fn fit_cases() -> Vec<(String, usize)> {
@@ -359,7 +412,7 @@ negative_control!(
     controls_that_do_not_fit_are_refused_at_their_line,
     "with the fit check lifted, a control on the wrong type, a soft range outside the range or a bad pair is accepted",
     expected = "is not refused",
-    declare_probe::without(Check::Fit, || check_refusals(&fit_cases()))
+    check_refusals(&unchecked(&fit_cases()))
 );
 
 fn malformed_cases() -> Vec<(String, usize)> {
@@ -394,7 +447,7 @@ negative_control!(
     malformed_relations_and_ports_are_refused_at_their_line,
     "with the malformed-line check lifted, a bad format, soft range or port is accepted",
     expected = "is not refused",
-    declare_probe::without(Check::Malformed, || check_refusals(&malformed_cases()))
+    check_refusals(&unchecked(&malformed_cases()))
 );
 
 fn version_cases() -> Vec<(String, usize)> {
@@ -428,7 +481,7 @@ negative_control!(
     version_two_words_need_version_two,
     "with the version check lifted, a version 1 source may use version 2's words",
     expected = "is not refused",
-    declare_probe::without(Check::Version, || check_refusals(&version_cases()))
+    check_refusals(&unchecked(&version_cases()))
 );
 
 /// A source using every relation, which parses and reads back; its low end's unit is `unit`.
@@ -658,7 +711,7 @@ fn live(text: &str) -> Vec<bool> {
         .uniforms
 }
 
-fn check_proof() {
+fn check_proof(reached: &str) {
     // Pass criteria, written before the first run: in DEAD_PARTS the gain and the ramp are live and `spare`,
     // `unused_list` and `unused_lut` are dead (each is read only into a value nothing reads, or not at all); in REACHED
     // every uniform is live: the gate only as a branch's condition, the mode, the gradient and the lut through a
@@ -669,7 +722,7 @@ fn check_proof() {
         "the proof on DEAD_PARTS"
     );
     assert_eq!(
-        live(REACHED),
+        live(reached),
         [true, true, true, true, true],
         "the proof on REACHED"
     );
@@ -677,26 +730,26 @@ fn check_proof() {
 
 #[test]
 fn proof_follows_the_new_types_through_branches() {
-    check_proof();
+    check_proof(REACHED);
 }
 
 negative_control!(
     proof_follows_the_new_types_through_branches,
-    "a proof that forgets branches judges REACHED's gate, read only as a condition, dead",
+    "REACHED with its gate no longer a condition: the gate is dead",
     expected = "the proof on REACHED",
-    matters::probe::forgetting(Forget::Branches, check_proof)
+    check_proof(&REACHED.replace("uniforms.gate.cyclic != 0u", "false"))
 );
 
 #[test]
 fn proof_follows_the_new_types_through_pointers() {
-    check_proof();
+    check_proof(REACHED);
 }
 
 negative_control!(
     proof_follows_the_new_types_through_pointers,
-    "a proof that forgets pointer writes judges REACHED's list dead",
+    "REACHED with the list no longer written through the pointer: the list is dead",
     expected = "the proof on REACHED",
-    matters::probe::forgetting(Forget::PointerWrites, check_proof)
+    check_proof(&REACHED.replace("put(&x, uniforms.sites.items[1u].x);", "put(&x, 0.0);"))
 );
 
 fn dead_names(text: &str) -> Vec<String> {

@@ -6,12 +6,10 @@
 //!   (`needs_follow_what_reaches_the_result`, `purity_follows_what_reaches_the_result`).
 //! - Which nodes the assembler wraps in the standard treatment (`the_assembler_wraps_what_does_not_handle_validity`).
 //!
-//! Each property has a control arm: the proof broken one way, or the wrapper removed.
+//! Each property has a control arm: the source changed so the property fails, or one the wrapper passes over.
 
 use std::collections::BTreeMap;
 
-#[cfg(feature = "controls")]
-use render::assemble::matters::Forget;
 use render::assemble::matters::{self, Needs};
 use render::assemble::{self, Kind, Node, Occupant, Stain, Tier, View};
 use render::registry::{self, ZERO};
@@ -254,9 +252,25 @@ const NEEDS: [(&str, &str, &[&str]); 7] = [
     ("nothing", "return vec3<f32>(0.5);", &["pure"]),
 ];
 
-fn check_needs() {
+/// `body` with each `if` condition replaced by a constant: what a proof that did not demand conditions would take the
+/// body to be.
+#[cfg(feature = "controls")]
+fn without_conditions(body: &str) -> String {
+    let mut out = String::new();
+    let mut rest = body;
+    while let Some(at) = rest.find("if (") {
+        let (head, tail) = rest.split_at(at + 4);
+        let close = tail.find(") {").expect("an if with a block");
+        out.push_str(head);
+        out.push_str("true");
+        rest = &tail[close..];
+    }
+    out + rest
+}
+
+fn check_needs(read: fn(&str) -> String) {
     for (name, body, want) in NEEDS {
-        let got = words(&colour(body));
+        let got = words(&colour(&read(body)));
         assert_eq!(got, want, "{name}: the needs the proof reads from the code");
     }
 }
@@ -265,14 +279,14 @@ fn check_needs() {
 fn needs_follow_what_reaches_the_result() {
     // Pass criterion: as `NEEDS` says for each colour. A field named by the text and read into nothing is not needed;
     // one that only decides a branch is.
-    check_needs();
+    check_needs(str::to_owned);
 }
 
 negative_control!(
     needs_follow_what_reaches_the_result,
-    "a proof that forgets branches does not find the FTLE that only decides a branch",
+    "a colour whose branch conditions are not there does not need the FTLE that only decides a branch",
     expected = "the needs the proof reads from the code",
-    matters::probe::forgetting(Forget::Branches, check_needs)
+    check_needs(without_conditions)
 );
 
 /// (name, a colour's body, whether it is pure in n̂).
@@ -297,10 +311,10 @@ const PURITY: [(&str, &str, bool); 6] = [
     ),
 ];
 
-fn check_purity() {
+fn check_purity(read: fn(&str) -> String) {
     for (name, body, pure) in PURITY {
         assert_eq!(
-            colour(body).pure_in_n,
+            colour(&read(body)).pure_in_n,
             pure,
             "{name}: whether the picture is a function of n̂"
         );
@@ -310,14 +324,14 @@ fn check_purity() {
 #[test]
 fn purity_follows_what_reaches_the_result() {
     // Pass criterion: as `PURITY` says for each colour.
-    check_purity();
+    check_purity(str::to_owned);
 }
 
 negative_control!(
     purity_follows_what_reaches_the_result,
-    "a proof that forgets branches calls a colour that branches on the pixel pure",
+    "a colour whose branch conditions are not there is called pure though it branched on the pixel",
     expected = "whether the picture is a function of n",
-    matters::probe::forgetting(Forget::Branches, check_purity)
+    check_purity(without_conditions)
 );
 
 // ── What the assembler wraps ──────────────────────────────────────────────────────────────────────────────────────
@@ -352,15 +366,15 @@ fn source_of(colour: &str, brightness: Option<&str>, view: View) -> String {
         .source
 }
 
-fn check_wrapping() {
+fn check_wrapping(plain: &str) {
     let wrapped = |s: &str| s.contains("_standard(c");
     assert!(
-        wrapped(&source_of(PLAIN, None, View::Presentation)),
+        wrapped(&source_of(plain, None, View::Presentation)),
         "a colour with no validity code is wrapped"
     );
     assert!(
-        wrapped(&source_of(PLAIN, Some(LIGHT), View::Presentation))
-            && source_of(PLAIN, Some(LIGHT), View::Presentation).contains("n2_standard(c2)"),
+        wrapped(&source_of(plain, Some(LIGHT), View::Presentation))
+            && source_of(plain, Some(LIGHT), View::Presentation).contains("n2_standard(c2)"),
         "a brightness with no validity code is wrapped"
     );
     assert!(
@@ -372,7 +386,7 @@ fn check_wrapping() {
         "a colour that handles validity itself is left alone"
     );
     assert!(
-        !wrapped(&source_of(PLAIN, Some(LIGHT), View::Debug)),
+        !wrapped(&source_of(plain, Some(LIGHT), View::Debug)),
         "the debug view's arm is not wrapped"
     );
 }
@@ -381,12 +395,12 @@ fn check_wrapping() {
 fn the_assembler_wraps_what_does_not_handle_validity() {
     // Pass criterion: the presentation view's source wraps a plain colour and a plain brightness, and a colour whose
     // comments only name the marker; it does not wrap a colour that calls it, nor either in the debug view.
-    check_wrapping();
+    check_wrapping(PLAIN);
 }
 
 negative_control!(
     the_assembler_wraps_what_does_not_handle_validity,
-    "the check with the wrapper removed finds a plain colour unwrapped",
+    "a plain colour that says it handles validity, as one the wrapper had passed over would be, is found unwrapped",
     expected = "a colour with no validity code is wrapped",
-    assemble::probe::without_standard_treatment(check_wrapping)
+    check_wrapping(HANDLED)
 );

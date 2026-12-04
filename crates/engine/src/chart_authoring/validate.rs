@@ -862,12 +862,6 @@ pub fn same_quantity(a: &str, b: &str) -> bool {
             .any(|&(x, y, _)| (x == a && y == b) || (x == b && y == a))
 }
 
-/// The pair table without `(K, Q)`, for `pair_table_complete`'s control.
-#[cfg(feature = "controls")]
-pub fn same_quantity_without_k_q(a: &str, b: &str) -> bool {
-    same_quantity(a, b) && !matches!((a, b), ("K", "Q") | ("Q", "K"))
-}
-
 /// R-849's general numerical solve, as a typed combination with no registered inverse reports it (§ 3, § 7.3;
 /// RQ-816 (a), point (i)): the coordinates it solves for, its branch rule, its seams and its convergence per pixel.
 /// [`crate::chart_batch`] runs it; it is never a registered numerical inverse.
