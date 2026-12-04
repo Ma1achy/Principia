@@ -543,8 +543,8 @@ pub fn show(ui: &mut Ui, keys: &mut Keys<'_>, state: &mut State, trace: Option<&
                     );
                     substep_histogram(
                         ui,
-                        &crate::mock::profile::SUBSTEPS_PER_PIXEL,
-                        crate::mock::profile::SUBSTEP_BIN,
+                        &crate::defaults::SUBSTEPS_PER_PIXEL,
+                        crate::defaults::SUBSTEP_BIN,
                         N_MAX,
                     );
                     note(ui, HISTOGRAM_NOTE);

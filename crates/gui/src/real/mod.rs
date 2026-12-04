@@ -25,15 +25,16 @@ use crate::stain::needs::Run;
 use crate::layout::Placement;
 use crate::real::stain::ReadsOf;
 
-/// The state the real app starts on: the mock's (`crate::mock::state`), the chart "z_α × z_β" at 01_main.png's `z₀`,
-/// the horizon 50, the kernel's default, the playhead at `t = 0`, so both engines open on the same slice. The plan is
-/// unclear here (it names no start view); chose the mock's because the app's layout and captures are built around it.
-/// Its stain is the outcome stain, the picture the app opens on: the mock's is placeholder content.
+/// The state the real app starts on ([`crate::defaults::state`]): the chart "z_α × z_β" at 01_main.png's `z₀`, the
+/// horizon 50, the kernel's default, the playhead at `t = 0`, so both engines open on the same slice. The plan is
+/// unclear here (it names no start view); chose this one because the app's layout and captures are built around it.
+/// Its stain is the outcome stain, the picture the app opens on.
 pub fn start() -> (SimConfig, engine::contract::render_state::RenderState) {
-    let (sim, mut render) = crate::mock::state(0.0);
-    render.stain_graph = engine::presets::outcome()
-        .expect("the outcome stain is a graph, as the engine's tests check");
-    (sim, render)
+    crate::defaults::state(
+        0.0,
+        engine::presets::outcome()
+            .expect("the outcome stain is a graph, as the engine's tests check"),
+    )
 }
 
 /// The state every image taken from the app is taken on: [`start`]'s, the chart "z_α × z_β" untilted over its default
@@ -395,12 +396,9 @@ impl RealCanvas {
         Self::of(Payload::outcomes(field.clone())?)
     }
 
-    /// Opens a device (`crate::mock::canvas::open`, its backend `PRIN_GPU_BACKEND`'s) for `payload`.
+    /// Opens a device (`crate::device::open`, its backend `PRIN_GPU_BACKEND`'s) for `payload`.
     pub fn of(payload: Payload) -> Result<Self, String> {
-        Ok(Self::on(
-            crate::mock::canvas::open("gui real canvas")?,
-            payload,
-        ))
+        Ok(Self::on(crate::device::open("gui real canvas")?, payload))
     }
 
     /// The canvas on the open device `context`, drawing `payload` in the outcome stain until another is set.
@@ -412,7 +410,7 @@ impl RealCanvas {
             stain: Mutex::new(start().1.stain_graph),
             reads: Mutex::default(),
             placement: Mutex::new(Placement::IDENTITY),
-            background: Mutex::new(crate::mock::canvas::default_background()),
+            background: Mutex::new(crate::device::default_background()),
             drawn: Mutex::default(),
             drew_compiling: AtomicBool::new(false),
             #[cfg(test)]

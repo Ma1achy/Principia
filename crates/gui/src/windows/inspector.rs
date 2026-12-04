@@ -476,7 +476,7 @@ pub fn readouts(s: &Sample) -> Vec<(&'static str, String)> {
     let [alpha, beta] = s.shape.first().copied().unwrap_or([f64::NAN; 2]);
     let m = masses(s);
     // A placeholder round trip, under 10⁻¹⁴ (the IC Inspector's verified bound, its scratchpad).
-    let round_trip = 1e-15 * (1.0 + 9.0 * crate::mock::sample::hash(s.ic.iter().sum::<f64>()));
+    let round_trip = 1e-15 * (1.0 + 9.0 * crate::defaults::hash(s.ic.iter().sum::<f64>()));
     vec![
         // Four to a line: the eight in one line are wider than the window.
         (
