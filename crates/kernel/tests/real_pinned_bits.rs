@@ -580,11 +580,11 @@ fn real_pinned_bits() {
 
 negative_control!(
     real_pinned_bits,
-    "`sine` left on std, the platform's `sin`",
+    "`sine` one ulp up, which no recorded bit pattern allows",
     expected = "sine(",
     {
         let mut m = real::<f64>();
-        m.unary[0].1 = f64::sin;
+        m.unary[0].1 = |x: f64| f64::from_bits(libm::sin(x).to_bits() + 1);
         check_f64(&m)
     }
 );
