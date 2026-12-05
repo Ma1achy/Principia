@@ -12,15 +12,16 @@ use kernel::payload::PAYLOAD_SCHEMA_VERSION;
 use kernel::regularisation::pairs::{Choice, HeggieTime, LogHMode};
 use ledger::version::fnv1a64;
 use render::embed::payload::{
-    Brightness, Build, Chart, Colour, Ensemble, Escape, FastMath, IntegratorOccupant, Node,
-    Payload, Reader, Recreation, Refusal, Sim, Slice, Tier, FORMAT, LATENT_LEN,
+    Brightness, Build, Chart, Colour, Ensemble, EntryIdentity, Escape, FastMath,
+    IntegratorOccupant, Node, Payload, Reader, Recreation, Refusal, Sim, Slice, Tier, FORMAT,
+    LATENT_LEN,
 };
 use render::registry;
 
 use crate::chart_record::ChartRecord;
 use crate::contract::fast_math::FastMath as EngineFastMath;
 use crate::contract::render_state::{NodeKind, Occupant, RenderState};
-use crate::contract::sim_config::SimConfig;
+use crate::contract::sim_config::{Links, SimConfig};
 use crate::contract::sim_uniforms::SimUniforms;
 use crate::contract::stain::saved::FIELD_ID;
 use crate::first_slice::SliceChart;
@@ -91,13 +92,54 @@ pub fn hex(x: u64) -> String {
     format!("{x:016x}")
 }
 
-/// This build's identity as a record writes it.
-pub fn build() -> Build {
-    Build {
-        decoder: hex(decoder_identity()),
-        schema: hex(PAYLOAD_SCHEMA_VERSION),
-        format: FORMAT.to_owned(),
+/// This build's decoder identity and schema version, as the reader compares them.
+fn identity() -> (String, String) {
+    (hex(decoder_identity()), hex(PAYLOAD_SCHEMA_VERSION))
+}
+
+/// This build's identity as a record of `links` writes it: the decoder identity, the schema version and, for each
+/// block, the entry hash of the link it records, a u64 as a decimal string. A link this build's registry lacks has no
+/// hash to write, so the record is refused rather than written with a made-up one.
+pub fn build_for(links: &Links) -> Result<Build, String> {
+    let mut entries = BTreeMap::new();
+    for (block, choice) in [
+        ("mass", &links.mass),
+        ("alpha", &links.alpha),
+        ("beta", &links.beta),
+        ("momenta", &links.momenta),
+    ] {
+        let hash = ledger::version::entry_hash(&choice.id).ok_or_else(|| {
+            format!(
+                "links.{block}: `{}` is not in this build's registry",
+                choice.id
+            )
+        })?;
+        entries.insert(block.to_owned(), hash.to_string());
     }
+    let (decoder, schema) = identity();
+    Ok(Build {
+        decoder,
+        schema,
+        format: FORMAT.to_owned(),
+        entries,
+    })
+}
+
+/// [`build_for`] as the profiler header's `decoder` object: the build hash, the schema version and the entry hashes.
+pub fn decoder_record(links: &Links) -> Result<serde_json::Value, String> {
+    serde_json::to_value(build_for(links)?).map_err(|e| e.to_string())
+}
+
+/// This build's registry entry `id` as the reader compares it.
+pub fn entry(id: &str) -> Option<EntryIdentity> {
+    let hash = ledger::version::entry_hash(id)?;
+    Some(EntryIdentity {
+        hash: hash.to_string(),
+        constants: ledger::version::entry_constants_named(id)?
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+    })
 }
 
 /// What the payload holds that neither `SimConfig` nor `RenderState` does.
@@ -136,7 +178,7 @@ pub fn payload_for(
     let u = settings.uniforms;
     let delta = sim.lock.excursion(&sim.plane.z0);
     Ok(Payload {
-        build: build(),
+        build: build_for(&sim.links)?,
         slice: Slice {
             chart: chart_entry(sim, chart)?,
             z0: sim.plane.z0,
@@ -317,10 +359,11 @@ fn has_occupant(kind: &str, id: &str) -> bool {
 
 /// Recreates `payload` under this build, or refuses it.
 pub fn recreate(payload: &Payload) -> Result<Recreation, Refusal> {
-    let me = build();
+    let (decoder, schema) = identity();
     payload.recreate(&Reader {
-        decoder: &me.decoder,
-        schema: &me.schema,
+        decoder: &decoder,
+        schema: &schema,
+        entry: &entry,
         has_occupant: &has_occupant,
     })
 }

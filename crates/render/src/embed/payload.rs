@@ -59,7 +59,13 @@ pub struct Build {
     /// before a field is read ([`Payload::from_bytes`]). Don't fold it into `schema`: that one is the generated hash of
     /// the stored payload's words, which no field of this record changes.
     pub format: String,
+    /// Each block's recorded link's entry hash, a u64 as a decimal string, keyed by the block ([`BLOCKS`]). Required: a
+    /// record without them is not a payload ([`Payload::from_bytes`]).
+    pub entries: BTreeMap<String, String>,
 }
+
+/// The blocks a record's links and entry hashes are keyed by, in the order a refusal lists them.
+pub const BLOCKS: [&str; 4] = ["mass", "alpha", "beta", "momenta"];
 
 /// The slice (`gui_state_contract` §2): the chart, the plane, the slice values, the lock and the links.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -343,8 +349,31 @@ impl Payload {
 pub struct Reader<'a> {
     pub decoder: &'a str,
     pub schema: &'a str,
+    /// This build's registry entry `id`: its hash and the registry constants that hash covers; `None` for an id the
+    /// build lacks.
+    pub entry: &'a dyn Fn(&str) -> Option<EntryIdentity>,
     /// Whether this build ships a node with this `kind` and occupant id.
     pub has_occupant: &'a dyn Fn(&str, &str) -> bool,
+}
+
+/// What the reading build knows of one registry entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryIdentity {
+    /// The entry hash, a u64 as a decimal string.
+    pub hash: String,
+    /// The registry constants the hash covers (`tanh_sat`, `eps_m01`, `delta_lambda`, `eps_w`).
+    pub constants: Vec<String>,
+}
+
+/// One block whose recorded link the reading build cannot stand behind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkProblem {
+    /// The block, one of [`BLOCKS`].
+    pub block: String,
+    /// The link id the record names for it.
+    pub id: String,
+    /// `None` where the build has no such entry; else the constants its hash covers, to name with the link.
+    pub constants: Option<Vec<String>>,
 }
 
 /// Why a record is not recreated.
@@ -353,8 +382,15 @@ pub enum Refusal {
     /// The decoder the record was written under is not this build's: a slice config means something only relative to
     /// its decoder, so the record is state present that cannot be recreated.
     DecoderChanged { record: String, reader: String },
-    /// The schema differs and the record holds no per-link hashes to show the links unchanged.
-    SchemaChanged { record: String, reader: String },
+    /// A recorded link is unknown to this build or its entry hash differs from this build's entry of that id: exactly
+    /// these links, each with the constants its hash covers. `lead` is set when every block mismatches: the constants
+    /// all four hashes cover, which may be what changed.
+    LinkChanged {
+        links: Vec<LinkProblem>,
+        lead: Vec<String>,
+    },
+    /// The record's links and entry hashes do not name the same four blocks.
+    LinksMalformed(String),
 }
 
 impl std::fmt::Display for Refusal {
@@ -364,10 +400,32 @@ impl std::fmt::Display for Refusal {
                 f,
                 "state present, cannot recreate: the decoder changed (record {record}, this build {reader})"
             ),
-            Refusal::SchemaChanged { record, reader } => write!(
-                f,
-                "state present, cannot recreate: the schema changed (record {record}, this build {reader}), so its links may have"
-            ),
+            Refusal::LinkChanged { links, lead } => {
+                write!(f, "state present, cannot recreate:")?;
+                if !lead.is_empty() {
+                    write!(
+                        f,
+                        " every link differs, so one of {} may be what changed;",
+                        lead.join(", ")
+                    )?;
+                }
+                for l in links {
+                    match &l.constants {
+                        None => write!(f, " {} link `{}` is not in this build;", l.block, l.id)?,
+                        Some(c) => write!(
+                            f,
+                            " {} link `{}` changed (its entry, or {});",
+                            l.block,
+                            l.id,
+                            c.join(", ")
+                        )?,
+                    }
+                }
+                Ok(())
+            }
+            Refusal::LinksMalformed(why) => {
+                write!(f, "state present, cannot recreate: the record's links are unreadable ({why})")
+            }
         }
     }
 }
@@ -399,11 +457,14 @@ pub struct Recreation {
     pub fast_math: FastMath,
     /// Every colouring that falls back, each to be shown.
     pub fallbacks: Vec<Fallback>,
+    /// Whether a stored payload the record holds may be reused: only under the schema version it was written by. Across
+    /// a schema change that left the links alone the view re-integrates instead.
+    pub reuse_stored: bool,
 }
 
 impl Payload {
     /// Recreates the record under `reader`, or refuses it. The decoder is checked first and alone decides a refusal on
-    /// the decode's account; a record with no per-link hashes is also refused across a schema change. A colour id the
+    /// the decode's account; each recorded link is then checked against its entry hash. A colour id the
     /// reader lacks is not a refusal: it is listed in [`Recreation::fallbacks`].
     pub fn recreate(&self, reader: &Reader<'_>) -> Result<Recreation, Refusal> {
         if self.build.decoder != reader.decoder {
@@ -412,12 +473,8 @@ impl Payload {
                 reader: reader.decoder.to_owned(),
             });
         }
-        if self.build.schema != reader.schema {
-            return Err(Refusal::SchemaChanged {
-                record: self.build.schema.clone(),
-                reader: reader.schema.to_owned(),
-            });
-        }
+        self.check_links(&self.build.entries, reader)?;
+        let reuse_stored = self.build.schema == reader.schema;
         let fallbacks = self
             .colour
             .nodes
@@ -434,6 +491,63 @@ impl Payload {
         Ok(Recreation {
             fast_math: self.sim.fast_math,
             fallbacks,
+            reuse_stored,
+        })
+    }
+
+    /// Each block's recorded link against this build's entry of that id.
+    fn check_links(
+        &self,
+        entries: &BTreeMap<String, String>,
+        reader: &Reader<'_>,
+    ) -> Result<(), Refusal> {
+        let keys: Vec<&str> = entries.keys().map(String::as_str).collect();
+        let mut sorted = BLOCKS;
+        sorted.sort_unstable();
+        if keys != sorted {
+            return Err(Refusal::LinksMalformed(format!(
+                "entry hashes for {keys:?}, not the four blocks"
+            )));
+        }
+        let mut problems = Vec::new();
+        let mut covered: Vec<Vec<String>> = Vec::new();
+        for block in BLOCKS {
+            let id = self.slice.blocks[block]["id"].as_str().ok_or_else(|| {
+                Refusal::LinksMalformed(format!("the {block} block names no link id"))
+            })?;
+            match (reader.entry)(id) {
+                None => problems.push(LinkProblem {
+                    block: block.to_owned(),
+                    id: id.to_owned(),
+                    constants: None,
+                }),
+                Some(mine) => {
+                    covered.push(mine.constants.clone());
+                    if mine.hash != entries[block] {
+                        problems.push(LinkProblem {
+                            block: block.to_owned(),
+                            id: id.to_owned(),
+                            constants: Some(mine.constants),
+                        });
+                    }
+                }
+            }
+        }
+        if problems.is_empty() {
+            return Ok(());
+        }
+        let lead = if problems.len() == BLOCKS.len() && covered.len() == BLOCKS.len() {
+            covered[0]
+                .iter()
+                .filter(|c| covered.iter().all(|k| k.contains(c)))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Err(Refusal::LinkChanged {
+            links: problems,
+            lead,
         })
     }
 }

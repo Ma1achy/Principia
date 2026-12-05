@@ -118,3 +118,4 @@ delete its line when it's done.
 - **The occupant choice reaches the CPU field only.** The GPU survey bakes Heggie × RK4 alone and refuses every other
   pair (`engine::field::occupant::check_gpu`) until the baked compute variants carry the regularisations; the
   trajectory interface (`engine::trajectory::Integrated`) marches Heggie × RK4 whatever the sim key names.
+- **Recreating a record is not yet wired into the GUI's record reading.** `engine::embed_payload::recreate` and `Recreation::reuse_stored` have no caller outside tests, so a refused record or a stored payload not to be reused is not yet acted on by the app.

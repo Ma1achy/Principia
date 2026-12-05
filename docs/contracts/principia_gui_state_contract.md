@@ -193,11 +193,7 @@ The GUI requirement adds **no new state** — it says *expose all of it*. Conseq
   the build's refuses nothing on the links' account, the schema version staying the whole-ledger check of what a
   stored payload's bits mean, so a payload the record holds is not reused across it and the view re-integrates; the
   build-hash component that detects a decoder or chart change (REQ-TOOL-112) still refuses what it detects. A record
-  that carries no entry hashes is read as before R-521: a schema version other than the build's is refused, naming its
-  links as possibly changed. No default link or default value ever stands in. *Was:* "the build hash and the schema
-  version (`principia_dd_image_embedding.md` §6)" and "meanwhile a schema version other than the build's is refused
-  the same way (whether each link carries its own entry hash is RQ-385); no default link or default value ever stands
-  in." (stale value, replaced by R-521). A record whose `links` is
+  that carries no entry hashes is not a payload and is not read. No default link or default value ever stands in. A record whose `links` is
   `{}`, written before R-483, recreates under this build's defaults if its build hash is this build's, and otherwise
   only on the user's explicit acceptance, labelled "links assumed".
 - **The round-trip rule (R-484).** Importing an export is the identity on `SimConfig` and `RenderState`, field for field
