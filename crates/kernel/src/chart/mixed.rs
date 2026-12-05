@@ -52,9 +52,9 @@ use core::marker::PhantomData;
 
 use spirv_std::num_traits::Float;
 
+use super::hidden::{shift_controls, Hidden, Shift, Tiltable};
 use super::invariant::WarpReal;
-use super::saved::{axis_code, ParentParams, Reader, Writer};
-use super::tilt::{shift_controls, Hidden, Shift, Tiltable};
+use super::parent::{axis_code, ParentParams, Reader, Writer};
 use super::warp::{AxisWarp, WarpKind};
 use super::{AxisMeta, BlockTouch, Chart, ChartDecode, ChartOut, Constraint, ValidationResult};
 use crate::decode::{self, Decoded, Latent};
@@ -419,7 +419,7 @@ impl<H: Quantity, V: Quantity, P: Copy> Mixed<H, V, P> {
     }
 
     /// [`Mixed::controls_at`] from the frozen controls `z`: the chart's own, or a tilt's, its hidden offsets added
-    /// (`crate::chart::tilt`).
+    /// (`crate::chart::hidden`).
     #[inline]
     fn controls_from<S: Selection, R: LinkReal + From<P>>(
         &self,

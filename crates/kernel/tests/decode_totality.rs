@@ -595,9 +595,7 @@ impl Visit for Names {
     }
 }
 
-/// Every `impl … Chart for <Name>` in `kernel/src/chart`, a macro's included, but `Tilted`: a registered chart under its tilt params, its
-/// name the chart's and its decode the chart's at the tilted point (`kernel::chart::tilt`), not a chart of
-/// its own; `RestStart`, `HeldLz` and `HeldK`, likewise a registered chart with its held hidden coordinates, its
+/// Every `impl … Chart for <Name>` in `kernel/src/chart`, a macro's included, but `RestStart`, `HeldLz` and `HeldK`, likewise a registered chart with its held hidden coordinates, its
 /// name the chart's (`kernel::chart::construction`); and `Paired`, a chart seen through a pair map, its name
 /// and decode the chart's at the mapped point (`kernel::chart::paired`); and `ThirdBody`, a plane outside the registry
 /// (`kernel::chart::third_body`; `region_d_plane` covers its decode, `engine`'s `region_d_variant` its baked entry);
@@ -612,7 +610,6 @@ fn impls() -> BTreeSet<String> {
             if let Some(rest) = line.split(" Chart for ").nth(1) {
                 let name: String = rest.chars().take_while(|c| c.is_alphanumeric()).collect();
                 if ![
-                    "Tilted",
                     "RestStart",
                     "HeldLz",
                     "HeldK",

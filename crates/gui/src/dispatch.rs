@@ -219,7 +219,7 @@ pub fn leaf(plane: &Plane, class: Class) -> Option<Leaf> {
             let spec = TiltSpec {
                 tau1: to.tau1,
                 tau2: to.tau2,
-                map: from.map.kernel(),
+                map: from.map,
                 x: index(from.x),
                 y: index(from.y),
             };

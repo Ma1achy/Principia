@@ -66,7 +66,7 @@ family's interior frame `H_s` calls the *same* function the direct operation cal
 | `RawTilt { form: Single(which), … }` | `nav::ChartConstructor::tilt` | `tilt(committed, A, which, τ_A + s(τ_B − τ_A), target)` | R-474's raw tilt (§ 0.2) |
 | `RawTilt { form: Pair, … }` | `nav::ChartConstructor::tilt_pair` | `tilt_pair` from the committed plane, each `τᵢ` lerped, its target fixed | R-474's raw tilt |
 | `Cut { label }` | the chart switch (no engine code); the lock's set, recentre and snap-back; jumps under a lock; a fresh oblique plane | `A`: no interior | — |
-| `Commit` | Save view as chart (`kernel::chart::saved::Saved`) | `A`: the same pixels, another map | — |
+| `Commit` | Save view as chart (`engine::path::saved::Saved`) | `A`: the same pixels, another map | — |
 
 The two tilt forms are two arms, not one: `tilt` keeps the other vector as `‖current‖·unit(committed)`, where
 `tilt_pair` at angle 0 renormalises it through `tilt_tangent`, and the reviewer measured the two differ in the kept
@@ -79,7 +79,7 @@ an 8-vector); otherwise, as for a tilt of one vector from a plane whose other ve
 rather than compose), the direct operation jumps, and the segment is a cut labelled `TiltReplaces`. A slider move's
 `from` is read from `A` (`A.z₀[k]`), never given by the caller. Each form reads `current`, `A`'s plane, for the lengths
 it keeps. R-474's two maps (Tip as sheet, Lean each axis) are one typed family, `R474Tilt`, over either map (a latent
-view through `kernel::chart::tilt::latent_basis`, a curved one through `Tilted`); no engine route calls them today (the
+view through `path::latent_basis`, a curved one through the view's pivot); no engine route calls them today (the
 GUI's compass does), so it is `NotBuilt` in stage 1 and TASK-M2-64 builds its evaluators.
 
 **A slider move is `Control`, not `Slice`.** `move_slider` assigns `z₀[k]`, a step along `ê_k` with, in general, an
@@ -163,7 +163,7 @@ constructors; the GUI starts using them in the consolidation task (TASK-M2-64).
 
 **What stage 1 does not build (the fence, R-863).** The state blend (`Blend`, the morph, its default path `block line`
 and any other path it names), `PlaneRotation`, `WindowEase`, R-474's tilt family (`R474Tilt`, R-474's Tip as
-sheet and Lean each axis through the kernel's `Tilted`), axes and primitives, pair maps, holds, retiming, alignment and
+sheet and Lean each axis through the chart path's `TiltSpec`), axes and primitives, pair maps, holds, retiming, alignment and
 the stored anchor and pivot are typed in § 2 and return `Err(NotBuilt(..))` until their stage. **The blend names its
 path and assumes none** (R-943): `Blend.path` is a `BlendPath` enum whose only variant today is `BlockLine`, and nothing
 matches on it outside the blend's own evaluator.
@@ -179,7 +179,7 @@ neither is a sketch with one "the plan is unclear" comment.
 | Slice | `nav::slice` | `Segment::slice`; deleted |
 | Tilt (affine) | `nav::ChartConstructor::{tilt, tilt_pair}` | `Segment::raw_tilt` / `raw_tilt_pair` on `path::Constructor`; `tilt_tangent` and `tilt_vector` stay as the family's formula |
 | Tilt (curve axis) | `lock::curve_tilt` (a vector) | stays in `lock`, reading the tilt formula `path::tilt_tangent`; no family |
-| Tilt (R-474's maps) | kernel `latent_basis`, `Tilted<C, P>`; the GUI's compass; no engine route | sketch (`R474Tilt`) |
+| Tilt (Tip as sheet, Lean each axis) | `path::latent_basis`, `path::TiltSpec`; the GUI's compass; no engine route | sketch (`R474Tilt`) |
 | Lock | `engine/src/lock.rs` `set`, `set_on_chart`, `recentre`, `snap_back`, `unlock`, `move_slider` | `path::lock`'s constructors (`Cut` with its label; `Control`); the old functions deleted; stage 2: the lock moves no view |
 | Oblique slice | `nav::oblique` (a plane, not an edit) | `path::oblique`, the same function, a constructor of a view's plane; as an edit, a `Cut`; deleted from `nav` |
 | Chart switch | none in the engine (a `SimConfig` has no chart id) | `Segment::cut` |
@@ -201,7 +201,7 @@ kernel bit.
 
 use crate::contract::sim_config::{Latent, SimConfig};
 use crate::nav::BasisVector;
-use kernel::chart::saved::Saved;
+use engine::path::saved::Saved;
 
 // ── The view: a point in chart space ───────────────────────────────────────────────────────────────────────────────
 
@@ -212,7 +212,7 @@ pub struct View { pub map: Map, pub sim: SimConfig }
 pub enum Map {
     Latent,                       // ✓ Φ = z₀ + (2s−1)q₁ + (2t−1)q₂ (kernel::chart::Latent), window = sim.plane
     Kernel(KernelMap),            // ✓ a registry chart: its REGISTRY index only (see § 1), window = sim.chart.window
-    Saved(Saved),                 // ✓ a saved chart (kernel::chart::saved::Saved), by value
+    Saved(Saved),                 // ✓ a saved chart (engine::path::saved::Saved), by value
     Composed(Composed),           // sketch: axes x primitives x pair map x holds (stage 3, TASK-M2-66)
     Blend(Box<Blend>),            // sketch: the state blend of two views (stage 3+)
 }
@@ -242,7 +242,7 @@ pub enum Family {
     Cut { label: CutLabel },                                     // ✓ no interior
     Commit,                                                      // ✓ Save view as chart: same pixels, another map
     WindowEase,                                                  // sketch: Part 3's fields eased together on one s
-    R474Tilt { from: kernel::chart::tilt::TiltSpec, to: kernel::chart::tilt::TiltSpec }, // sketch: Tip as sheet, Lean each axis; latent and curved
+    R474Tilt { from: crate::path::TiltSpec, to: crate::path::TiltSpec }, // sketch: Tip as sheet, Lean each axis; latent and curved
     PlaneRotation,                                               // sketch: § 17.7's geodesic between two planes
     Blend(BlendPath),                                            // sketch: the state blend, path named
 }

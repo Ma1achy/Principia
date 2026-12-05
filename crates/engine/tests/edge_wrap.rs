@@ -13,7 +13,8 @@
 
 use engine::edge::wrap::{exponential, exponential_at, spherical, Fold};
 use engine::edge::{Count, Kind, Resolved};
-use kernel::chart::{Chart, ShapeMap, ShapeSphere, TiltMap, TiltSpec};
+use engine::path::{TiltMap, TiltSpec};
+use kernel::chart::{Chart, ShapeMap, ShapeSphere};
 use kernel::generated::links::Defaults;
 
 fn sphere(map: ShapeMap, scale: f64) -> ShapeSphere<f64> {
@@ -325,7 +326,7 @@ validation::negative_control!(
 // - a pixel `1e-12` off its line is its own system, counted, in each case. Control: `d` compared with a tolerance of
 //   `1e-6` fails.
 
-use kernel::chart::TiltMap as Map;
+use engine::path::TiltMap as Map;
 
 /// A tilt's spec, its exact `[N_a = 0, N_b = 0]` and its normal.
 type Tilt3 = (TiltSpec, [bool; 2], Option<[f64; 3]>);

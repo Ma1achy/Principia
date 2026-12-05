@@ -28,10 +28,10 @@
 
 use std::f64::consts::FRAC_PI_4;
 
+use kernel::chart::hidden::{shift_controls, Shift, Tiltable};
 use kernel::chart::invariant::{self, Invariant};
 use kernel::chart::mixed::Alpha;
 use kernel::chart::physical::{AxisE, AxisK};
-use kernel::chart::tilt::{shift_controls, Shift, Tiltable};
 use kernel::chart::{
     Burrau, BurrauThetaK, BurrauThetaLz, Chart, InvariantLE, InvariantLK, Mapped, Mapping,
     MixedEnergy,
@@ -1297,7 +1297,6 @@ fn tilted(chart: &InvariantLE<f64>, u: f64, v: f64, dz: f64, seeding: Seeding) -
         y: 0,
         dy: 0.0,
         two: false,
-        ..Shift::none()
     };
     let z = Latent::new(shift_controls(chart.0.controls::<f64>(), &shift));
     let d = match seeding {

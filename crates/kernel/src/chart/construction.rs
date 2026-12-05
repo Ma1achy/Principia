@@ -4,8 +4,8 @@
 //! under tilt and slice").
 //!
 //! **Which coordinates** (chart_reference §4.5's table). A hidden coordinate is named by an index, as on the latent
-//! charts ([`super::tilt`]'s note): a momentum control by its latent index `2..6`, and a physical value by an index of
-//! its own past the controls, which [`super::tilt::shift_controls`] leaves untouched: `ν₀` ([`NU0`]), the held `L_z`
+//! charts ([`super::hidden`]'s note): a momentum control by its latent index `2..6`, and a physical value by an index of
+//! its own past the controls, which [`super::hidden::shift_controls`] leaves untouched: `ν₀` ([`NU0`]), the held `L_z`
 //! ([`HELD_LZ`]) and the held `K` ([`HELD_K`]).
 //! - **A rest start** ([`RestStart`]: the mass simplex, the Euclid plane, the δm strip) is `z_mom = 0`, and each of the
 //!   four momentum controls is a hidden coordinate from 0: the momenta are `D_mom` of the controls under the pixel's
@@ -41,7 +41,7 @@
 //! the tilted value leaves no momentum construction, `K < L_z²/2I`, decided by the construction's exact test
 //! ([`infeasible`], `I = 1`), the cell is no system: its decode carries `DEGENERATE(INVARIANT_INFEASIBLE)`, the tilted
 //! view's `validate` refuses it ([`Constraint::KAboveLzBound`]) and its area weight is 0
-//! ([`super::tilt::Tilted::weight`]); the chart's `system_image` stays its own. The warped path runs the same test, which
+//! (the chart path's weight); the chart's `system_image` stays its own. The warped path runs the same test, which
 //! no pixel inside the square fails: past it `|2b − 1|·λ_L` can pass 1, and a `L_z` with no finite floor is refused
 //! ([`k_floor`]), as is a pixel whose `K*` has no finite double (chart_reference §4.5). Layer 3 reads the pixel's own
 //! decode, and every refusal also runs at the chart's own precision `P`: a target that has no construction only there
@@ -65,9 +65,9 @@ use spirv_std::num_traits::Float;
 use super::burrau::{self, embed, refuse, select, Burrau, EuclidPlane, RestBlocks};
 use super::burrau_acute::{self, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, DeltaMBlocks};
 use super::energy::Mapping;
+use super::hidden::{narrow, shift_controls, shifted, Hidden, Shift, Tiltable};
 use super::invariant::{self, k_floor, WarpReal};
 use super::mass_simplex::{self, MassSimplex};
-use super::tilt::{narrow, shift_controls, shifted, Hidden, Shift, Tiltable};
 use super::{Chart, ChartDecode, ChartOut, Constraint, ValidationResult};
 use crate::decode::config::Config;
 use crate::decode::invariant::no_construction;

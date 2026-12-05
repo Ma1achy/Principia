@@ -58,10 +58,10 @@ use core::marker::PhantomData;
 use spirv_std::num_traits::Float;
 
 use super::energy::{centre_potential, decode_rule, sides, Mapping, Quantity, Rule, Sides};
+use super::hidden::{shift_controls, Hidden, Shift, Tiltable};
 use super::invariant::{self, WarpReal};
 use super::mixed::{axis_check, lerp, place, Quantity as Coordinate};
-use super::saved::{axis_code, quantity_code, Form, ParentParams, Reader, Writer};
-use super::tilt::{shift_controls, Hidden, Shift, Tiltable};
+use super::parent::{axis_code, quantity_code, Form, ParentParams, Reader, Writer};
 use super::{Chart, ChartDecode, ChartOut, Constraint, ValidationResult};
 use crate::decode::invariant::{infeasible, Outcome};
 use crate::decode::{self, mass, Decoded, Latent};

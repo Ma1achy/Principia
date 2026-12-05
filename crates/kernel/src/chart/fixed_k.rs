@@ -22,8 +22,8 @@
 
 use spirv_std::num_traits::Float;
 
+use super::hidden::{shifted, Hidden, Shift, Tiltable};
 use super::third_body::{jacobi_momentum, offset, physical};
-use super::tilt::{shifted, Hidden, Shift, Tiltable};
 use super::{Chart, ChartOut, Constraint, ValidationResult};
 use crate::canon;
 use crate::decode::config;

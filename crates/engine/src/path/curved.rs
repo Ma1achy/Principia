@@ -14,9 +14,12 @@
 //!   a pan, a zoom, a slice or a lock leaves them as they are.
 
 use kernel::chart::construction::{LzChart, RestChart, HELD_K, HELD_LZ, NU0};
+use kernel::chart::hidden::Hidden;
 use kernel::chart::invariant::WarpReal;
 use kernel::chart::mixed::Quantity;
-use kernel::chart::tilt::{Hidden, TiltMap, TiltSpec};
+
+use super::tilt::TiltSpec;
+use crate::contract::sim_config::TiltMap;
 use kernel::chart::{
     BurrauThetaLz, HeldK, HeldLz, InvariantLE, InvariantLK, Mapped, Mapping, Mixed, MixedEnergy,
     MixedMassRatio, RestStart, ShapeSphere,

@@ -22,17 +22,16 @@
 //! a linear mapping an option per axis ([`Mapping`], [`Mapped`]), the warp evaluated per pixel; `PE`, which chart_reference
 //! §2.1 gives no warp, refused ([`energy::written`]).
 //!
-//! **Tilt and slice** ([`mod@tilt`]): the rotation `R(τ₁, τ₂)` from the stored angles and the map,
-//! the latent chart's basis edit, and [`Tilted`], a curved chart under its tilt, on every chart: the charts that hold
-//! their blocks by latent controls, and those that hold one by a physical construction, whose hidden coordinates are
-//! its physical parameters ([`mod@construction`]).
+//! **Hidden coordinates** ([`mod@hidden`]): the controls a chart's axes do not write and how it decodes with an offset
+//! added to them, the part of tilt and slice that is the chart's own; the chart path (`engine::path`) places the pixels
+//! and chooses the offsets, and a chart held by a physical construction names its hidden coordinates past the controls
+//! ([`mod@construction`]).
 //!
 //! **Navigation stops at the edge** (`nav`): one generic stop over this trait and `validate`, keeping the
 //! view's centre valid under every navigation edit, which no chart writes for itself. CPU-side, off the SPIR-V build.
 //!
-//! **Saved charts** ([`mod@saved`]): a latent view saved as the oblique chart `(z₀, q₁, q₂)`, reopened as
-//! [`Latent`] on the stored vectors; a curved one as its parent, slice centre and tilt, reopened as [`Tilted`] on the
-//! parent under the saved tilt composed after a new one ([`Composed`]), so tilts compose.
+//! **A chart's parameters by value** ([`mod@parent`]): the words a saved curved chart keeps its parent chart as, read
+//! back bit for bit ([`parent::ParentParams`]); the saved chart itself is the chart path's (`engine::path::saved`).
 //!
 //! **Masses come from the decode** (lowering Part 3, "Mass source"): every chart's masses are its own
 //! decode's, per pixel, and each declares [`Chart::requires_per_pixel_mass`], CPU-side metadata saying whether a
@@ -78,6 +77,7 @@ pub mod construction;
 pub mod energy;
 pub mod exp_map;
 pub mod fixed_k;
+pub mod hidden;
 pub mod invariant;
 pub mod latent;
 #[cfg(not(target_arch = "spirv"))]
@@ -88,11 +88,10 @@ pub mod mixed;
 pub mod nav;
 #[cfg(not(target_arch = "spirv"))]
 pub mod paired;
+pub mod parent;
 pub mod physical;
-pub mod saved;
 pub mod shape_sphere;
 pub mod third_body;
-pub mod tilt;
 pub mod warp;
 
 use core::fmt;
@@ -113,10 +112,8 @@ pub use latent::Latent;
 pub use mass_simplex::MassSimplex;
 pub use mixed::Mixed;
 pub use physical::{MixedEnergy, MixedMassRatio};
-pub use saved::{Composed, SaveParent, Saved};
 pub use shape_sphere::{ShapeMap, ShapeSphere};
 pub use third_body::ThirdBody;
-pub use tilt::{Tilt, TiltMap, TiltSpec, Tilted};
 
 use crate::decode::{self, Decoded};
 use crate::generated::links::{LinkParams, LinkReal, Selection};

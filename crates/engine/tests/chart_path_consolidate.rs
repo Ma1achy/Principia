@@ -14,7 +14,7 @@
 //!   `0·q` is `+0`, each to `+0`, a difference of 0 in value. Criterion: the components that change are exactly those
 //!   predicted, and each is a signed zero.
 //! - the tilt (Tilt's sliders, the arrows on `τ₁`, `τ₂`, `γ`, the compass's step and drag), the gui's `View::basis` on
-//!   std's `sin_cos`, is now R-474's Lean each axis through `kernel::chart::tilt::latent_basis`, the kernel's pinned
+//!   std's `sin_cos`, is now the Lean each axis map through `engine::path::latent_basis`, the kernel's pinned
 //!   `sin` and `cos`. Each within 1 ulp of the value, at most 1, so `|Δq_i| ≤ 8ε·σ` per component (four products of
 //!   terms off by `ε` at most, and the rounding of two sums). Criterion: every component within `8ε·σ`.
 //! - the compass's slice is not converted: modelled here first as normal to the plane, the gui's own test on CI
@@ -1094,11 +1094,11 @@ enum Interior {
     FromZero,
 }
 
-/// R-474's tilt of a latent view against `kernel::chart::tilt::latent_basis` called directly: `B` and the interior
+/// The tilt of a latent view against `engine::path::latent_basis` called directly: `B` and the interior
 /// frames at `s = ¼, ½, ¾`, the angles lerped, under both maps, one target and two, `z₀` untouched. Criterion: bit for
 /// bit.
 fn check_r474(interior: Interior) {
-    use kernel::chart::tilt::{latent_basis, LatentFrame};
+    use engine::path::{latent_basis, LatentFrame};
     let mut r = Mix(SEED ^ 4);
     let mut cases = 0;
     for _ in 0..500 {

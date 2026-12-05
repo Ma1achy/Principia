@@ -54,8 +54,8 @@ use spirv_std::num_traits::Float;
 use super::burrau::{
     self, embed, lerp, refuse, sanity, select, system_config, system_masses, unread, BurrauBlocks,
 };
+use super::hidden::narrow;
 use super::invariant::{self, WarpReal};
-use super::tilt::narrow;
 use super::{
     AxisMeta, BlockTouch, Chart, ChartDecode, ChartLabel, ChartOut, Constraint, SystemImage,
     ValidationResult,
@@ -128,7 +128,7 @@ fn fold_label(name: &str) -> ChartLabel<'_> {
 }
 
 /// Layer 3 on the decode `d`, at f64 or at a view's own precision (the module's note): the decoded masses positive, then [`sanity`].
-pub(super) fn decoded_sanity<R: LinkReal + PayloadReal>(d: &Decoded<R>) -> Option<Constraint> {
+pub fn decoded_sanity<R: LinkReal + PayloadReal>(d: &Decoded<R>) -> Option<Constraint> {
     if d.ic.m.iter().all(|&m| m > R::zero()) {
         sanity(d)
     } else {
@@ -437,7 +437,7 @@ where
     }
 
     /// The check of a tilted pixel by value at `(u, v)`: the chart's `θ` and finiteness, then `refused`, the pixel's
-    /// own ([`Tiltable::refusal`](super::tilt::Tiltable::refusal)), not the centre's. Nothing is projected: the tilted
+    /// own ([`Tiltable::refusal`](super::hidden::Tiltable::refusal)), not the centre's. Nothing is projected: the tilted
     /// view has no point to project to.
     pub(super) fn validate_at(
         &self,
