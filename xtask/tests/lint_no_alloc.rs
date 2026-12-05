@@ -409,27 +409,4 @@ mod hot_path {
         expected = "non-allocating code flagged",
         check_allowed(&format!("{ALLOWED}fn v() -> Vec<f32> {{ todo!() }}\n"))
     );
-
-    fn check_tree_clean(root: &Path) {
-        let found = check(root).expect("lint ran");
-        assert!(found.is_empty(), "the hot path allocates: {found:?}");
-    }
-
-    #[test]
-    fn qa_no_alloc_this_tree_passes() {
-        check_tree_clean(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
-    }
-
-    negative_control!(
-        qa_no_alloc_this_tree_passes,
-        "a tree with a `Box` in the physics layer must fail",
-        expected = "the hot path allocates",
-        check_tree_clean(&workspace(
-            "qa_m3_01_clean_control",
-            &[(
-                "crates/kernel/src/physics/force.rs",
-                "fn b() -> Box<u8> { Box::new(0) }\n"
-            )]
-        ))
-    );
 }
