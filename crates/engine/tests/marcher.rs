@@ -35,7 +35,7 @@ fn zero_view() -> SimConfig {
 /// The records `Marcher` gives, asked for in reverse order, and stored at `place(i)` for sample `i`.
 fn by_marcher(place: impl Fn(usize) -> usize) -> Stored {
     let sim = zero_view();
-    let marcher = Marcher::new(&sim, Window::SQUARE, SIZE, true).expect("the march");
+    let marcher = Marcher::new(&sim, SIZE, true).expect("the march");
     let n = marcher.len();
     let mut slots = vec![None; n];
     for i in (0..n).rev() {
@@ -60,8 +60,7 @@ fn check(got: &Stored, want: &Stored) {
 }
 
 fn cpu() -> Stored {
-    Cpu.stored(&zero_view(), Window::SQUARE, SIZE)
-        .expect("the CPU field")
+    Cpu.stored(&zero_view(), SIZE).expect("the CPU field")
 }
 
 #[test]

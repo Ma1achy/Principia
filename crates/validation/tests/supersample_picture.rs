@@ -123,7 +123,7 @@ fn view(h: &GpuHarness, size: [u32; 2], first: &RecordBytes, read: ReadParams) -
 /// The supersampled picture of `size` at `e`: every copy drawn and resolved.
 fn picture(h: &GpuHarness, size: [usize; 2], e: u32) -> Image {
     let s = Cpu
-        .supersampled_on(&pool(), &zero_view(), Window::SQUARE, size, e)
+        .supersampled_on(&pool(), &zero_view(), size, e)
         .expect("the supersampled field");
     let bytes = s.bytes();
     let mut v = view(h, size.map(|n| n as u32), &bytes[0], s.read);
@@ -147,7 +147,7 @@ fn differing(a: &[u8], b: &[u8]) -> usize {
 fn check_e0_is_unjittered_picture(copy: u32, e: u32) {
     let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
     let plain = Cpu
-        .stored_on(&pool(), &zero_view(), Window::SQUARE, SMALL)
+        .stored_on(&pool(), &zero_view(), SMALL)
         .expect("the field's records");
     let mut v = view(&h, SMALL.map(|n| n as u32), &plain.bytes(), plain.read);
     let own = v
@@ -167,7 +167,7 @@ fn check_e0_is_unjittered_picture(copy: u32, e: u32) {
         })
         .collect();
     let s = Cpu
-        .supersampled_on(&pool(), &zero_view(), Window::SQUARE, SMALL, e)
+        .supersampled_on(&pool(), &zero_view(), SMALL, e)
         .expect("the supersampled field");
     let copy = s.copy(copy).bytes();
     let mut w = view(&h, SMALL.map(|n| n as u32), &copy, s.read);
@@ -214,8 +214,10 @@ fn reference(h: &GpuHarness) -> Image {
                 centre: [0, 1].map(|a| Window::SQUARE.centre[a] + o[a] * footprint[a]),
                 half,
             };
+            let mut sim = zero_view();
+            sim.chart.window = window;
             let s = Cpu
-                .stored_on(&pool(), &zero_view(), window, SIZE)
+                .stored_on(&pool(), &sim, SIZE)
                 .expect("a reference field");
             let bytes = s.bytes();
             let v = view_of.get_or_insert_with(|| view(h, SIZE.map(|n| n as u32), &bytes, s.read));

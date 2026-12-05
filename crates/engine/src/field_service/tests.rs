@@ -91,8 +91,7 @@ fn passes() -> Passes {
 }
 
 fn one_shot(sim: &SimConfig, size: [usize; 2]) -> Stored {
-    Cpu.stored(sim, sim.chart.window, size)
-        .expect("a stored field")
+    Cpu.stored(sim, size).expect("a stored field")
 }
 
 fn stored(frame: &Frame) -> &Stored {
@@ -165,32 +164,21 @@ impl Gated {
 }
 
 impl FieldBackend for Gated {
-    fn field(
-        &self,
-        sim: &SimConfig,
-        window: Window,
-        size: [usize; 2],
-    ) -> Result<Field, FieldError> {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
         if self.refuse && self.entered() == 1 {
             return Err(FieldError::Shape("the key is refused".into()));
         }
-        Cpu.field(sim, window, size)
+        Cpu.field(sim, size)
     }
 
-    fn stored(
-        &self,
-        sim: &SimConfig,
-        window: Window,
-        size: [usize; 2],
-    ) -> Result<Stored, FieldError> {
-        Cpu.stored(sim, window, size)
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        Cpu.stored(sim, size)
     }
 
     /// A job that finds the gate shut waits for it to open or for its flag, as a march checks its flag.
     fn stored_until(
         &self,
         sim: &SimConfig,
-        window: Window,
         size: [usize; 2],
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
@@ -212,9 +200,9 @@ impl FieldBackend for Gated {
             return Err(FieldError::Shape("the key is refused".into()));
         }
         if self.oblivious {
-            return Cpu.stored(sim, window, size).map(Some);
+            return Cpu.stored(sim, size).map(Some);
         }
-        Cpu.stored_until(sim, window, size, cancel)
+        Cpu.stored_until(sim, size, cancel)
     }
 }
 
@@ -614,22 +602,12 @@ struct Perturbed;
 
 #[cfg(feature = "controls")]
 impl FieldBackend for Perturbed {
-    fn field(
-        &self,
-        sim: &SimConfig,
-        window: Window,
-        size: [usize; 2],
-    ) -> Result<Field, FieldError> {
-        Cpu.field(sim, window, size)
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
     }
 
-    fn stored(
-        &self,
-        sim: &SimConfig,
-        window: Window,
-        size: [usize; 2],
-    ) -> Result<Stored, FieldError> {
-        let mut s = Cpu.stored(sim, window, size)?;
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        let mut s = Cpu.stored(sim, size)?;
         if size == FULL {
             let o = &mut s.field.outcomes[0];
             o.detail = o.detail.wrapping_add(1);
@@ -802,23 +780,22 @@ validation::negative_control!(
 struct Panics;
 
 impl FieldBackend for Panics {
-    fn field(&self, sim: &SimConfig, w: Window, size: [usize; 2]) -> Result<Field, FieldError> {
-        Cpu.field(sim, w, size)
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
     }
 
-    fn stored(&self, sim: &SimConfig, w: Window, size: [usize; 2]) -> Result<Stored, FieldError> {
-        Cpu.stored(sim, w, size)
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        Cpu.stored(sim, size)
     }
 
     fn stored_until(
         &self,
         sim: &SimConfig,
-        w: Window,
         size: [usize; 2],
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
         assert!(sim.horizon.t != 9.0, "the device was lost");
-        Cpu.stored_until(sim, w, size, cancel)
+        Cpu.stored_until(sim, size, cancel)
     }
 }
 

@@ -3,7 +3,7 @@
 //! the stand-in a test swaps in for the real field to see its check reject it.
 
 use engine::contract::legend::SWATCHES;
-use engine::contract::sim_config::{SimConfig, Window};
+use engine::contract::sim_config::SimConfig;
 use engine::field::{Field, FieldBackend, Outcome};
 
 use crate::explore::manifold_view::point;
@@ -13,18 +13,13 @@ use crate::explore::manifold_view::point;
 pub struct MockField;
 
 impl FieldBackend for MockField {
-    fn field(
-        &self,
-        sim: &SimConfig,
-        window: Window,
-        size: [usize; 2],
-    ) -> Result<Field, engine::field::FieldError> {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, engine::field::FieldError> {
         let [w, h] = size;
         let outcomes = (0..w * h)
             .map(|i| {
                 let s = ((i % w) as f64 + 0.5) / w as f64;
                 let t = ((i / w) as f64 + 0.5) / h as f64;
-                let [u, v] = window.at(s, t);
+                let [u, v] = sim.chart.window.at(s, t);
                 let class = super::sample::fate(&point(&sim.plane, u, v));
                 let swatch = SWATCHES
                     .iter()

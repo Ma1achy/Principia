@@ -94,7 +94,7 @@ fn pan(side: &mut RealSide) {
 /// Asserts that the canvas shows the field of the sim key `side` holds, at the figure's size.
 fn check_shows_the_key(side: &mut RealSide, canvas: &RealCanvas, size: [usize; 2]) {
     let sim = side.engine().snapshot().sim;
-    let want = Cpu.field(&sim, sim.chart.window, size).expect("a field");
+    let want = Cpu.field(&sim, size).expect("a field");
     assert_eq!(
         canvas.drawn_field(),
         want,
@@ -268,25 +268,22 @@ impl FieldBackend for Probe {
     fn field(
         &self,
         sim: &engine::contract::sim_config::SimConfig,
-        window: engine::contract::sim_config::Window,
         _size: [usize; 2],
     ) -> Result<Field, engine::field::FieldError> {
-        Cpu.field(sim, window, [2, 2])
+        Cpu.field(sim, [2, 2])
     }
 
     fn stored(
         &self,
         sim: &engine::contract::sim_config::SimConfig,
-        window: engine::contract::sim_config::Window,
         _size: [usize; 2],
     ) -> Result<Stored, engine::field::FieldError> {
-        Cpu.stored(sim, window, [2, 2])
+        Cpu.stored(sim, [2, 2])
     }
 
     fn stored_until(
         &self,
         sim: &engine::contract::sim_config::SimConfig,
-        window: engine::contract::sim_config::Window,
         size: [usize; 2],
         cancel: &Cancel,
     ) -> Result<Option<Stored>, engine::field::FieldError> {
@@ -295,7 +292,7 @@ impl FieldBackend for Probe {
         self.active.fetch_add(1, SeqCst);
         let out = loop {
             if !self.hold.load(SeqCst) {
-                break self.stored(sim, window, size).map(Some);
+                break self.stored(sim, size).map(Some);
             }
             if cancel.is_set() {
                 self.stopped.fetch_add(1, SeqCst);
