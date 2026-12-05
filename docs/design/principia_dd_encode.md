@@ -157,7 +157,7 @@ Every operation acts on the **full state** (all `rᵢ` and all `pᵢ`). Order is
 1b BOOST      p ← p − mᵢ·P_tot/M                       (boosts gauged)
 2  ROTATE     φ = atan2(ρ_y, ρ_x) ;  apply R(−φ) to every rᵢ AND every pᵢ ;  ρ̃ lands on +x
               ρ = 0 → reject (coincident inner pair)
-3  (none)     no mirror (R-865): λ̃_y keeps its sign ; the notices word's bit 1, lookup_mirrored, retired, never set
+3  (none)     no mirror: λ̃_y keeps its sign ; the notices word's bit 1 is unused
 4  INVERT     per §3.1, into the active chart where possible, else latent z (always possible)
 5  FIBRE      chart's own construction first ; smallest-latent-norm only where none exists
 6  VALIDATE   hypercube → chart feasibility → decode sanity ; project / clamp / reject ; surface flags
@@ -177,10 +177,9 @@ apart. `I_in = 0` then happens only when the bodies coincide, and that case keep
 `p = 0`, `lookup_clamped`, `φ = +0` (R-13, R-436, R-437). *Was:* step 0 ran, and noticed `lookup_rescaled`, on every
 input, its output at `I_in` rounded to 0 or `+∞` not defined.
 
-**No mirror step (R-865).** `C` leaves `λ̃_y` as the rotation gives it, either sign, `±0` included: a lower-half state
+**No mirror step.** `C` leaves `λ̃_y` as the rotation gives it, either sign, `±0` included: a lower-half state
 leaves `C` with `λ̃_y < 0` and encodes to `β ∈ (π, 2π)`. The step's number is kept empty so steps 4 to 6 keep theirs
-(inverse_encode_contract Part 6). The notices word's bit 1, `lookup_mirrored`, is retired, never set, the other bits
-in place. `δ_λ` is read by nothing (`principia_dd_decoder.md` § 3.3).
+(inverse_encode_contract Part 6). The notices word's bit 1 is unused. `δ_λ` is read by nothing (`principia_dd_decoder.md` § 3.3).
 
 **The signed encode of `β`** (defined per R-72 by TASK-M2-107 for TASK-M2-57, the target it builds, in force when it merges; REQ-DEC-056, REQ-ENC-007). Step 4's `β`
 is the angle of `λ̃` from `ρ̃` on the full circle, one representative in `[0, 2π̂]`, `π̂` the image of π

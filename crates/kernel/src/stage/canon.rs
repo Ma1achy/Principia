@@ -16,7 +16,7 @@ pub fn canon_words() -> usize {
     ic_words() + 5
 }
 
-/// The notices word: bit 0 `lookup_clamped`, bit 2 `lookup_rescaled`. Bits 4 to 7 are no notice:
+/// The notices word: bit 0 `lookup_clamped`, bit 1 unused, bit 2 `lookup_rescaled`. Bits 4 to 7 are no notice:
 /// they carry the decided signs of `λ̃` ([`Canonical::signs`], `LambdaSigns::word`), so a test reads the GPU's case of
 /// `β` beside the CPU's.
 #[inline]
