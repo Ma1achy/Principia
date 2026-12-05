@@ -5194,6 +5194,7 @@ dependencies = [
  "cargo-gpu-install",
  "egui",
  "egui-wgpu",
+ "engine",
  "ledger",
  "naga",
  "png",

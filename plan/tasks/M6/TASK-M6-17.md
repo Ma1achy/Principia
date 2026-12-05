@@ -1,9 +1,7 @@
 # TASK-M6-17 — The arbiter: one writer, the throughput model, the ladder and the lever order
 
 - **Milestone:** M6
-- **Closes:** REQ-PERF-056, REQ-PERF-057, REQ-PERF-058, REQ-PERF-065, REQ-PERF-046, REQ-PERF-047, REQ-PERF-049, REQ-PERF-036, REQ-GUI-013
 - **Depends on:** TASK-M6-02, TASK-M6-16
-- **Needs (earlier milestones):** REQ-SCHED-046, REQ-PERF-016, REQ-PERF-021, REQ-RENDER-042, REQ-RENDER-052, REQ-SCHED-020
 - **Reviewers:** code, perf, gui
 - **Pitfalls:** none
 - **Size:** ~480 lines
@@ -16,7 +14,6 @@ The live quality controller exists for Auto: a single arbiter owns every write t
 - `docs/design/principia_quality_device_note.md` § "2. Model-based, not reactive"
 - `docs/design/principia_quality_device_note.md` § "3. The quality ladder"
 - `docs/design/principia_quality_device_note.md` § "Open sub-questions (settle at implementation)"
-- `decisions.md` § "R-89 — Depth and E are not on the sim key *(closes RQ-40)*"
 - `docs/design/principia_memory_tiers.md` § "5. Controller levers, ranked by impact"
 - `docs/design/principia_quality_device_note.md` § "10. Two sanctities: the user, and observability"
 - `docs/design/principia_quality_device_note.md` § "The reframe: quality is a preset selector populating one settings struct"
@@ -34,16 +31,15 @@ The live quality controller exists for Auto: a single arbiter owns every write t
 - Lever sequencing with lock-to-native; `e_motion_gating`; the refinement-floor lever driving TASK-M6-02's motion floor; deferral queue for sim-key rung components.
 
 ## Acceptance tests
-- Review checklist (code) — only the arbiter module has write access to QualitySettings in auto mode (REQ-PERF-056).
-- `cargo test -p engine model_pure_function` — same model value → same rung; sensor updates change the model, never knobs directly (REQ-PERF-057).
-- Review checklist (perf) + `cargo test -p engine ladder_monotone` — the ladder is a data table of ~8–12 rungs containing the six named tiers; cost is monotone across rungs; the policy returns an integer (REQ-PERF-058).
-- `cargo test -p engine named_tier_arbiter_off` — under load with High selected, no knob changes (REQ-PERF-065).
-- `cargo test -p engine lever_order` — simulated pressure sequence shows the lever order; memory estimate never exceeds the ceiling while compute overrun only lowers rungs (REQ-PERF-046).
-- `cargo test -p engine sim_key_levers_deferred` — a controller-driven FTLE/word change is deferred until the next invalidation event; E drops under motion leave nominal payloads intact (REQ-PERF-047).
-- `cargo test -p engine live_levers_within_ceiling` — scripted motion: levers drop and restore; memory estimate stays ≤ ceiling throughout (REQ-PERF-049).
-- `cargo test -p engine e_motion_gating` — with a low-throughput model, E drops to ≤ 1 during a march and returns to full E at rest and in export (REQ-PERF-036).
-- `cargo test -p engine lock_to_native` + `cargo test -p gui render_scale_slider_disabled` — with lock on, the controller under load never changes render_scale; slider is disabled (REQ-GUI-013).
+- Review checklist (code) — only the arbiter module has write access to QualitySettings in auto mode.
+- `cargo test -p engine model_pure_function` — same model value → same rung; sensor updates change the model, never knobs directly.
+- Review checklist (perf) + `cargo test -p engine ladder_monotone` — the ladder is a data table of ~8–12 rungs containing the six named tiers; cost is monotone across rungs; the policy returns an integer.
+- `cargo test -p engine named_tier_arbiter_off` — under load with High selected, no knob changes.
+- `cargo test -p engine lever_order` — simulated pressure sequence shows the lever order; memory estimate never exceeds the ceiling while compute overrun only lowers rungs.
+- `cargo test -p engine sim_key_levers_deferred` — a controller-driven FTLE/word change is deferred until the next invalidation event; E drops under motion leave nominal payloads intact.
+- `cargo test -p engine live_levers_within_ceiling` — scripted motion: levers drop and restore; memory estimate stays ≤ ceiling throughout.
+- `cargo test -p engine e_motion_gating` — with a low-throughput model, E drops to ≤ 1 during a march and returns to full E at rest and in export.
+- `cargo test -p engine lock_to_native` + `cargo test -p gui render_scale_slider_disabled` — with lock on, the controller under load never changes render_scale; slider is disabled.
 
 ## Notes
-- The ladder's rung presets are set by REQ-PERF-038's measurement (TASK-M6-16); this task ships the table with the named-tier rows and labelled placeholder rungs between them.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf, gui".
+- The ladder's rung presets are set by the device-characterisation measurement (TASK-M6-16); this task ships the table with the named-tier rows and labelled placeholder rungs between them.

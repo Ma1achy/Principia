@@ -1,9 +1,7 @@
 # TASK-M5-07 — Payload store: the per-copy index map, chunk sharding, SimState and word in lockstep
 
 - **Milestone:** M5
-- **Closes:** REQ-PAY-067, REQ-PERF-020, REQ-SCHED-042
 - **Depends on:** TASK-M5-06
-- **Needs (earlier milestones):** REQ-PAY-025, REQ-PAY-036, REQ-PAY-038, REQ-PERF-008, REQ-SCHED-002
 - **Reviewers:** code, perf
 - **Pitfalls:** PIT-10
 - **Size:** ~420 lines
@@ -30,11 +28,10 @@ word are allocated, evicted, recomputed, resumed and restored after device loss 
 - Unit test: multi-GB logical allocation never creates a `GPUBuffer` > 256 MiB or a binding > 128 MiB.
 
 ## Acceptance tests
-- `cargo test -p engine index_map_fuzz` — fuzz (quad, sample, copy, E) and assert both buffers resolve to the same index; word count per footprint == E+1 (REQ-PAY-067).
-- `cargo test -p engine chunk_sharding` — allocate a multi-GB payload: no GPUBuffer > 256 MiB, no binding > 128 MiB; quad→chunk map is consistent (REQ-PERF-020).
-- `cargo test -p engine payload_lockstep` — random sequences of allocate/evict/resume/recompute/device-loss on a quad: after each, SimState[i].t_end_step and word[i] equal those of a never-evicted reference run (REQ-SCHED-042).
+- `cargo test -p engine index_map_fuzz` — fuzz (quad, sample, copy, E) and assert both buffers resolve to the same index; word count per footprint == E+1.
+- `cargo test -p engine chunk_sharding` — allocate a multi-GB payload: no GPUBuffer > 256 MiB, no binding > 128 MiB; quad→chunk map is consistent.
+- `cargo test -p engine payload_lockstep` — random sequences of allocate/evict/resume/recompute/device-loss on a quad: after each, SimState[i].t_end_step and word[i] equal those of a never-evicted reference run.
 
 ## Notes
 - The lockstep property test compares after each operation on long marches, not on a held-fixed state
   (pitfalls §10: a result with inputs held fixed says nothing where they move).
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".

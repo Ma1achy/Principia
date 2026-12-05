@@ -1083,7 +1083,7 @@ fn jobq_heavy_processes_are_told_apart() {
         ("/opt/homebrew/bin/cargo", "cargo mutants --in-diff d", true),
         ("/opt/homebrew/bin/cargo", "cargo nextest run", true),
         ("/opt/homebrew/bin/cargo", "cargo xtask ci", true),
-        ("/opt/homebrew/bin/cargo", "cargo xtask lint vocab", true),
+        ("/opt/homebrew/bin/cargo", "cargo xtask lint wgsl", true),
         ("/opt/homebrew/bin/cargo", "cargo xtask job wait 3", false),
         ("/opt/homebrew/bin/cargo", "cargo xtask", true),
         ("/opt/homebrew/bin/cargo", "cargo fmt --check", false),

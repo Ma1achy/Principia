@@ -1,0 +1,6 @@
+# InvariantLE: outcome histogram of 16 x 16 samples. To regenerate: crates/engine/tests/path_bitwise.rs (mod chart_pictures).
+# state detail samples
+escape 3 128
+bounded 0 117
+collision 2 11
+total 256

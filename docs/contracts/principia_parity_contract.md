@@ -12,7 +12,6 @@ Chaos is not an exception to this — it is the case where the identical logic *
 
 **The dual instantiation is a feature, not test scaffolding.** The CPU-f64 build ships — it is the Precision ring: the hover dwell-tier, the click inspector, the offline uniform-survey certifier. (The *same* kernel run at f64 is the **precision** reference — f64 removes the numerical ambiguity that would muddy a ground-truth check — but it shares source, so it is *not* independent; the deliberately-**independent** convergence reference, shared-bug-immune, is a *separate* Brutus-style CPU arbitrary-precision integrator with convergence gating — raise the precision and tighten the tolerance until the result stops changing; double-double is a fast screen only (R-33) — validation-ground-truth §correctness-factoring, systems-architecture §1 — spike criterion 4.) Its public surface:
 
-<!-- retired-terms -->
 ```
 computeIC(chart, uv, simKey)      → SimState              // one IC, full f64
 computeICState(state, simKey)     → SimState              // one IC given as its state, full f64 (R-586)
@@ -20,7 +19,6 @@ computeQuad(chart, quadID, simKey) → SimState[]           // a quad's samples,
 stepOnce(state, dt, params)        → state'                // one STEP, either occupant  (parity workhorse)
 decodeOnly(chart, uv, simKey)      → (m, r, p, ICDescriptor)
 ```
-<!-- /retired-terms -->
 
 *12 Nov 2026 (R-926 item 5; the chart audit's F7):* the CPU evaluates the chart in f64 and the integrator reads records; the compute-side lines here (`decodeOnly(chart, uv, simKey) → (m, r, p, ICDescriptor)` as a compute entry the kernel is diffed against) are *Was* until TASK-M2-59 and TASK-M2-60 rewrite this part.
 

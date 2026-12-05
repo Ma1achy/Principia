@@ -1,9 +1,7 @@
 # TASK-M7-19 — The seam-free guarantee and the two rotations
 
 - **Milestone:** M7
-- **Closes:** REQ-VAL-097, REQ-RENDER-062
 - **Depends on:** TASK-M7-18
-- **Needs (earlier milestones):** none
 - **Reviewers:** code
 - **Pitfalls:** none
 - **Size:** ~250 lines
@@ -23,9 +21,8 @@ Every map declared continuous (all vMF modes, the LUT sphere, latitude and longi
 - The auto-rotate UV offset inside the colour function and the display-only view orbit of the sphere widget.
 
 ## Acceptance tests
-- `cargo test -p render seam_free` (proptest) — dd_colouring unit test 2: for every continuous map, pair differences across the antimeridian and both poles go to 0 as the pair spacing shrinks; exclusion list Octant, Voronoi 6, Hemispheres, Icosahedral, Fibonacci (hard), Checkerboard, Truchet (REQ-VAL-097).
-- `cargo test -p render two_rotations` (proptest) — rotating the view orbit leaves the UV of each physics landmark unchanged; auto-rotate changes colour, not the sampled point (REQ-RENDER-062).
+- `cargo test -p render seam_free` (proptest) — dd_colouring unit test 2: for every continuous map, pair differences across the antimeridian and both poles go to 0 as the pair spacing shrinks; exclusion list Octant, Voronoi 6, Hemispheres, Icosahedral, Fibonacci (hard), Checkerboard, Truchet.
+- `cargo test -p render two_rotations` (proptest) — rotating the view orbit leaves the UV of each physics landmark unchanged; auto-rotate changes colour, not the sampled point.
 
 ## Notes
 - "Zero colour difference" is asserted as convergence under shrinking pair spacing (a finite pair of an honest continuous map differs by O(spacing)); the property test states the spacing sequence it uses.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa".

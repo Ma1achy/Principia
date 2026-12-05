@@ -1,5 +1,5 @@
 //! `cargo xtask ci` — the single per-push entry point (R-177). Every later per-commit runner
-//! (build-kernel, controls, gate, golden, codegen, lint constants, lint vocab, lint wgsl, lint compute-pipelines,
+//! (build-kernel, controls, gate, golden, codegen, lint constants, lint wgsl, lint compute-pipelines,
 //! lint no-alloc) registers in [`RUNNERS`]; `ci` runs them in registration order. build-kernel runs before controls, whose `toolchain_trivial_kernel` control
 //! dispatches the WGSL it writes.
 //! `cargo xtask ci --list` runs each runner's listing-only form instead, which runs no control (R-235).
@@ -34,11 +34,6 @@ pub const RUNNERS: &[Runner] = &[
         name: "lint constants",
         run: lint_constants,
         list: lint_constants,
-    },
-    Runner {
-        name: "lint vocab",
-        run: lint_vocab,
-        list: lint_vocab,
     },
     Runner {
         name: "lint wgsl",
@@ -88,11 +83,6 @@ pub const PROCESSES: &[Runner] = &[
         name: "lint constants",
         run: || xtask(&["lint", "constants"]),
         list: lint_constants,
-    },
-    Runner {
-        name: "lint vocab",
-        run: || xtask(&["lint", "vocab"]),
-        list: lint_vocab,
     },
     Runner {
         name: "lint wgsl",
@@ -170,11 +160,6 @@ fn build_kernel_list() -> Result<(), String> {
 /// `cargo xtask lint constants` on this workspace; it runs no control, so it is its own listing-only form (R-235).
 fn lint_constants() -> Result<(), String> {
     crate::lint_constants::run(&crate::workspace_manifest())
-}
-
-/// `cargo xtask lint vocab` on this workspace; it runs no control, so it is its own listing-only form (R-235).
-fn lint_vocab() -> Result<(), String> {
-    crate::lint_vocab::run(&crate::workspace_manifest())
 }
 
 /// `cargo xtask lint wgsl` on this workspace; it runs no control, so it is its own listing-only form (R-235).

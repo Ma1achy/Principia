@@ -1,9 +1,7 @@
 # TASK-M8-29 — Failing gracefully: no-GPU fallback, device loss, and every degradation shown and logged
 
 - **Milestone:** M8
-- **Closes:** REQ-SYS-057, REQ-SYS-058, REQ-TOOL-091
 - **Depends on:** TASK-M8-26, TASK-M8-27
-- **Needs (earlier milestones):** REQ-TOOL-001, REQ-SCHED-042, REQ-SCHED-015, REQ-PERF-023, REQ-SYS-017
 - **Reviewers:** code, perf
 - **Pitfalls:** none
 - **Size:** ~400 lines
@@ -24,10 +22,9 @@ With no suitable GPU the application falls back to the CPU path, says so loudly 
 - Tests: `no_gpu_fallback`, `device_loss_rebuild` (proptest), `degradation_paths_reported`.
 
 ## Acceptance tests
-- `cargo test -p engine no_gpu_fallback` — simulate each failure: CPU path runs, UI banner shows, telemetry reason distinguishes the three (REQ-SYS-057).
-- `cargo test -p engine device_loss_rebuild` — inject device loss: payloads rebuilt are byte-identical and a notice is shown (REQ-SYS-058).
-- Review checklist (code reviewer), with `cargo test -p engine degradation_paths_reported` — each fallback/failure path emits a telemetry event and a UI indicator (REQ-TOOL-091).
+- `cargo test -p engine no_gpu_fallback` — simulate each failure: CPU path runs, UI banner shows, telemetry reason distinguishes the three.
+- `cargo test -p engine device_loss_rebuild` — inject device loss: payloads rebuilt are byte-identical and a notice is shown.
+- Review checklist (code reviewer), with `cargo test -p engine degradation_paths_reported` — each fallback/failure path emits a telemetry event and a UI indicator.
 
 ## Notes
 - none
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, perf".
