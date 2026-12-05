@@ -7,7 +7,7 @@
 - **Size:** ~350 lines
 
 ## Goal
-The escape criterion is re-validated with the `E_rel` criterion against check 2's independent ground truth, with the legacy t = 30 set kept as a comparison: precision, recall and the tau gap are recorded for both. `tau` is set inside the measured gap between escapers' and bound trajectories' `|Δn̂|`, not tuned, with outcomes unchanged across the middle of the gap. A variant firing earlier with any false positives fails (late rather than wrong).
+The escape criterion is re-validated with the `E_rel` criterion against check 2's independent ground truth: precision, recall and the tau gap are recorded. `tau` is set inside the measured gap between escapers' and bound trajectories' `|Δn̂|`, not tuned, with outcomes unchanged across the middle of the gap. A variant firing earlier with any false positives fails (late rather than wrong).
 
 ## References
 - `docs/design/principia_dd_simstate_payload.md` § "8. Build-time settles (measure / specify once running)"
@@ -26,7 +26,7 @@ The escape criterion is re-validated with the `E_rel` criterion against check 2'
 - The chosen tau with its gap evidence, written where integrator contract Part 3 and pitfalls §2.2 state 'to re-measure'; it replaces TASK-M3-12's provisional 1e-3.
 
 ## Acceptance tests
-- `cargo xtask gate escape-revalidation` — re-run against check 2's ground truth and the legacy t = 30 set, which the validation harness regenerates on the config slices (config_stability, config_basin; `fixtures/slices.toml`) at t = 30 under the legacy classifier (`docs/reference/prin-rs/src/outcome.rs`) and checks in as a fixture; precision, recall (previously 100% / 96.3%) and the tau gap (previously 383×) recorded for both.
+- `cargo xtask gate escape-revalidation` — re-run against check 2's ground truth; precision, recall (previously 100% / 96.3%) and the tau gap (previously 383×) recorded.
 - `cargo xtask gate tau-gap` — |Δn̂| distributions of escapers and bound trajectories across t = 25–30; the gap ratio recorded (claimed 383×, 7.04e-05 vs 2.70e-02; prin-rs at best 6.8×); the chosen tau lies within the gap and outcomes are unchanged across the middle of the gap.
 - `cargo xtask gate escape-precision` — on the re-validation set, escape fires whose ground truth is bound are counted; gated at the measured precision (before the `E_rel` criterion: 100.0%); a criterion variant that fires earlier with any false positives fails.
 - `cargo xtask gate convergence --propose` — the proposal states the threshold on the finest r_k, shown to fail the recorded 0.2153 → 0.4423 → 0.5494 → 0.0947 sequence (strides 32, 4, 1, 0) and to pass a converging aggregate from the M3 march; reviewer-checked, confirmed by the human at the M3 gate.
@@ -37,5 +37,4 @@ The escape criterion is re-validated with the `E_rel` criterion against check 2'
 
 ## Notes
 - The convergence threshold is proposed here; the convergence runner and gate stay in M0 (TASK-M0-05) with the provisional threshold 0.1.
-- The legacy t = 30 set isn't stored data; this task's harness regenerates it and checks it in under `fixtures/`.
 - The escape window is confirmed by measurement, over a ladder, with the range a carried window may take.
