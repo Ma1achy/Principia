@@ -125,6 +125,31 @@ negative_control!(
     }
 );
 
+/// The record of `sim` with `cut` left out of its slice frame, and nothing else changed, must not restore.
+fn check_slice_frame_required(cut: &str) {
+    let record = export(&sim(EscapeRule::Fewbody, false, 50.0)).expect("a text");
+    let dropped = record.replacen(cut, "", 1);
+    assert_ne!(dropped, record, "{cut}: nothing was cut");
+    assert!(
+        restore(&dropped).is_err(),
+        "{cut}: a record without it restores"
+    );
+}
+
+#[test]
+fn slice_frame_fields_are_required() {
+    for cut in [r#""tau1":0,"#, r#""tau2":0,"#, r#""tilt_map":"sheet","#] {
+        check_slice_frame_required(cut);
+    }
+}
+
+negative_control!(
+    slice_frame_fields_are_required,
+    "a cut that takes nothing out of the record",
+    expected = "nothing was cut",
+    check_slice_frame_required(r#""tau3":0,"#)
+);
+
 /// The class histogram of the field of `sim`, 12 × 12.
 fn histogram(sim: &SimConfig) -> Vec<((u32, u32), usize)> {
     field(sim, [12, 12])

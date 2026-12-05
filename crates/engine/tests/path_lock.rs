@@ -1637,15 +1637,18 @@ negative_control!(
     })
 );
 
-// ── record_version_refused ─────────────────────────────────────────────────────────────────────────────────────────
+// ── record_form_refused ────────────────────────────────────────────────────────────────────────────────────────────
 //
-// Pass: a record whose version is neither none (no lock's record in it) nor 2 is refused. A locked record written by
-// `to_bytes` reads back and writes again bit for bit. Read through `reader`, which the control replaces.
+// Pass: a locked record written by `to_bytes` reads back and writes again bit for bit, with the lock's record or, for a
+// lock not yet recorded, without; a record carrying a key the format does not define (a `"version"` among them) is
+// refused. The controls read the same text with the offence left in or out.
 
-fn versioned_records() -> Vec<FrameRecord> {
-    let rec = |a: View, b: View| FrameRecord {
-        a,
-        b,
+fn locked_record() -> FrameRecord {
+    let free = View::latent(sim_of(&plane_a()));
+    let locked = locked_latent(&plane_a(), (0.3, 0.65));
+    FrameRecord {
+        a: free,
+        b: locked,
         family: engine::path::Family::Cut {
             label: engine::path::CutLabel::Lock,
         },
@@ -1653,71 +1656,14 @@ fn versioned_records() -> Vec<FrameRecord> {
         align: None,
         retime_hash: None,
         anchor_words: None,
-    };
-    let free = View::latent(sim_of(&plane_a()));
-    let locked = locked_latent(&plane_a(), (0.3, 0.65));
-    vec![
-        rec(free.clone(), free),
-        rec(View::latent(sim_of(&plane_a())), locked),
-    ]
-}
-
-/// Each of `versions` written in place of the locked record's `"version":2` is refused as an unknown version.
-fn check_unknown(versions: &[u32]) {
-    let text = String::from_utf8(versioned_records().remove(1).to_bytes()).expect("utf-8");
-    assert!(
-        text.contains("\"version\":2"),
-        "the locked record carries version 2"
-    );
-    for v in versions {
-        let bytes = text.replacen("\"version\":2", &format!("\"version\":{v}"), 1);
-        let e = FrameRecord::read(bytes.as_bytes()).expect_err("an unknown version is accepted");
-        assert!(
-            format!("{e:?}").contains("unknown record version"),
-            "version {v} is refused for another reason: {e:?}"
-        );
     }
 }
 
-/// A record with a locked view and no lock's record, written `"version":2` where `versioned`, is refused as a
-/// version-2 record without the lock's record.
-fn check_unrecorded(versioned: bool) {
-    let mut r = versioned_records().remove(1);
-    r.b.anchor = None;
-    let text = String::from_utf8(r.to_bytes()).expect("utf-8");
-    let text = if versioned {
-        text.replacen('{', "{\"version\":2,", 1)
-    } else {
-        text
-    };
-    let e = FrameRecord::read(text.as_bytes())
-        .expect_err("a locked view with no lock's record is accepted");
-    assert!(
-        format!("{e:?}").contains("no lock's record"),
-        "refused for another reason: {e:?}"
-    );
-}
-
-/// A record carrying a lock's record but written with no version is refused; with its version, it reads.
-fn check_unversioned(strip: bool) {
-    let text = String::from_utf8(versioned_records().remove(1).to_bytes()).expect("utf-8");
-    let text = if strip {
-        text.replacen("\"version\":2,", "", 1)
-    } else {
-        text
-    };
-    let e = FrameRecord::read(text.as_bytes())
-        .expect_err("a lock's record with no version is accepted");
-    assert!(
-        format!("{e:?}").contains("no version and a lock's record"),
-        "refused for another reason: {e:?}"
-    );
-}
-
 #[test]
-fn record_version_refused() {
-    check_unknown(&[0, 1, 3, 99]);
-    for r in versioned_records() {
+fn record_round_trips() {
+    let mut unrecorded = locked_record();
+    unrecorded.b.anchor = None;
+    for r in [locked_record(), unrecorded] {
         let bytes = r.to_bytes();
         let back = FrameRecord::read(&bytes).expect("a written record reads");
         assert_eq!(
@@ -1729,34 +1675,41 @@ fn record_version_refused() {
 }
 
 negative_control!(
-    record_version_refused,
-    "the version left as written is not an unknown version",
-    expected = "is accepted",
-    check_unknown(&[2])
+    record_round_trips,
+    "a record with a key added does not read back",
+    expected = "a written record reads",
+    {
+        let text = String::from_utf8(locked_record().to_bytes()).expect("utf-8");
+        let bytes = text.replacen('{', "{\"version\":2,", 1);
+        FrameRecord::read(bytes.as_bytes()).expect("a written record reads");
+    }
 );
 
+/// A record with an extra key `key` is refused.
+fn check_unknown_key(key: Option<&str>) {
+    let text = String::from_utf8(locked_record().to_bytes()).expect("utf-8");
+    let text = match key {
+        Some(k) => text.replacen('{', &format!("{{\"{k}\":2,"), 1),
+        None => text,
+    };
+    let e =
+        FrameRecord::read(text.as_bytes()).expect_err("a record with an unknown key is accepted");
+    assert!(
+        format!("{e:?}").contains("unknown field"),
+        "refused for another reason: {e:?}"
+    );
+}
+
 #[test]
-fn record_unrecorded_lock_refused() {
-    check_unrecorded(true);
+fn record_unknown_key_refused() {
+    check_unknown_key(Some("version"));
 }
 
 negative_control!(
-    record_unrecorded_lock_refused,
-    "a locked view with no lock's record and no version is read as a record with no lock",
+    record_unknown_key_refused,
+    "a record with no extra key is read",
     expected = "is accepted",
-    check_unrecorded(false)
-);
-
-#[test]
-fn record_unversioned_lock_refused() {
-    check_unversioned(true);
-}
-
-negative_control!(
-    record_unversioned_lock_refused,
-    "a lock's record with its version left in is read",
-    expected = "is accepted",
-    check_unversioned(false)
+    check_unknown_key(None)
 );
 
 // ── curved_pivot_chart_switch ──────────────────────────────────────────────────────────────────────────────────────

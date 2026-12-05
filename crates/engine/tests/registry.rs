@@ -28,8 +28,7 @@
 //! - `presets_bitwise`: each chart of `kernel::chart::REGISTRY`, the gui's six presets and the saved latent charts,
 //!   built through `validate_spec` and `resolve_spec`, decode to the stored digest exactly: `digest.json` where it holds
 //!   the chart, `registry_charts.json` (recorded on this branch's first commit, before the registry) for the seven it
-//!   does not. Controls: one mantissa bit flipped in a digest; a default field serialised (the slice frame's map and
-//!   angles, which `path_support::key` leaves out at their defaults).
+//!   does not. Control: one mantissa bit flipped in a digest.
 //! - `round_trip_complete`: every registered row with an inverse has a case; each case's `forward(inverse(x)) = x`
 //!   holds within `1e-9·max(1, |x|)` on 12 decodes at two targets each, `x₀ + 0.03·s` and `x₀ − 0.01·s`,
 //!   `s = max(|x₀|, 0.05)`, its `Holds` read back within `1e-9`, and its
@@ -836,8 +835,6 @@ enum Digest {
     Plain,
     #[cfg(feature = "controls")]
     BitFlipped,
-    #[cfg(feature = "controls")]
-    DefaultSerialised,
 }
 
 /// The `name=` field of a digest line.
@@ -855,17 +852,6 @@ fn through_registry(plane: &Plane) -> Plane {
     match resolve_spec(&v).lowering {
         Lowering::Uniform { z0, q1, q2 } => Plane { z0, q1, q2 },
         other => panic!("a latent chart lowers to {other:?}"),
-    }
-}
-
-/// The key of `sim`, with the slice frame's default map and angles serialised where the control asks.
-fn key_of(sim: &engine::contract::sim_config::SimConfig, d: Digest) -> u64 {
-    match d {
-        #[cfg(feature = "controls")]
-        Digest::DefaultSerialised => fnv(engine::contract::canonical::to_string(sim)
-            .expect("canonical")
-            .as_bytes()),
-        _ => key(sim),
     }
 }
 
@@ -922,7 +908,10 @@ fn check_presets(d: Digest) {
     #[cfg(feature = "controls")]
     let flip = d == Digest::BitFlipped;
     #[cfg(not(feature = "controls"))]
-    let flip = false;
+    let flip = {
+        let _ = d;
+        false
+    };
     let stored = stored();
     let baseline = registry_baseline();
     let live: BTreeMap<String, String> = {
@@ -941,7 +930,7 @@ fn check_presets(d: Digest) {
         if flip {
             ic ^= 1;
         }
-        let got_key = format!("{:016x}", key_of(&through, d));
+        let got_key = format!("{:016x}", key(&through));
         let got_ic = format!("{ic:016x}");
         let got_img = format!("{:016x}", image(&through));
         // The image under the live escape label, re-recorded in `escape_live.json` (`path_bitwise.rs`'s overlay).
@@ -1005,18 +994,6 @@ negative_control!(
     "one mantissa bit flipped in a digest",
     expected = "not bit for bit with the stored digests",
     check_presets(Digest::BitFlipped)
-);
-
-#[test]
-fn presets_bitwise_canonical() {
-    check_presets(Digest::Plain);
-}
-
-negative_control!(
-    presets_bitwise_canonical,
-    "a default field serialised: the slice frame's map and angles",
-    expected = "not bit for bit with the stored digests",
-    check_presets(Digest::DefaultSerialised)
 );
 
 // ── round_trip_complete ───────────────────────────────────────────────────────────────────────────────────────────

@@ -181,15 +181,6 @@ fn view_of(t: ViewText) -> Result<View, PathError> {
     })
 }
 
-/// A record's version.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Version {
-    /// Written as no version at all: no view carries a lock's record.
-    One,
-    /// Written `"version": 2`: every locked view carries its lock's record, the anchor.
-    Two,
-}
-
 /// The view's bytes.
 pub(super) fn view_bytes(v: &View) -> Vec<u8> {
     serde_json::to_vec(&view_text(v)).expect("a view serialises")
@@ -197,9 +188,8 @@ pub(super) fn view_bytes(v: &View) -> Vec<u8> {
 
 /// The record as text.
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RecordText {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    version: Option<u32>,
     a: ViewText,
     b: ViewText,
     family: Family,
@@ -235,7 +225,6 @@ impl FrameRecord {
     /// The record's bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
         let text = RecordText {
-            version: (self.version() == Version::Two).then_some(2),
             a: view_text(&self.a),
             b: view_text(&self.b),
             family: self.family.clone(),
@@ -249,48 +238,11 @@ impl FrameRecord {
         serde_json::to_vec(&text).expect("a record serialises")
     }
 
-    /// The record `bytes` hold. No version key is a record with no lock's record in it; `"version": 2` must give every
-    /// locked view its record; any other version is refused.
+    /// The record `bytes` hold. A key the record does not define is refused. A locked view without its lock's record
+    /// is a lock not yet recorded, and reads as that.
     pub fn read(bytes: &[u8]) -> Result<Self, PathError> {
-        Ok(Self::parse(bytes)?.0)
-    }
-
-    /// The views the record holds, a blend's ends included.
-    fn views(&self) -> Vec<&View> {
-        fn walk<'a>(v: &'a View, out: &mut Vec<&'a View>) {
-            out.push(v);
-            if let Map::Blend(blend) = &v.map {
-                walk(&blend.a, out);
-                walk(&blend.b, out);
-            }
-        }
-        let mut out = Vec::new();
-        walk(&self.a, &mut out);
-        walk(&self.b, &mut out);
-        out
-    }
-
-    /// The record's version: [`Version::Two`] where any view in it carries a lock's record, else [`Version::One`].
-    pub fn version(&self) -> Version {
-        match self.views().iter().any(|v| v.anchor.is_some()) {
-            true => Version::Two,
-            false => Version::One,
-        }
-    }
-
-    /// The record and its version, read from `bytes`.
-    fn parse(bytes: &[u8]) -> Result<(Self, Version), PathError> {
         let t: RecordText =
             serde_json::from_slice(bytes).map_err(|e| PathError::Record(e.to_string()))?;
-        let version = match t.version {
-            None => Version::One,
-            Some(2) => Version::Two,
-            Some(other) => {
-                return Err(PathError::Record(format!(
-                    "an unknown record version, {other}"
-                )))
-            }
-        };
         let bits =
             |s: &str| u64::from_str_radix(s, 16).map_err(|e| PathError::Record(e.to_string()));
         let anchor_words = match t.anchor_words {
@@ -312,20 +264,7 @@ impl FrameRecord {
             retime_hash: t.retime_hash.as_deref().map(bits).transpose()?,
             anchor_words,
         };
-        let unrecorded = [&record.a, &record.b]
-            .iter()
-            .any(|v| v.sim.lock.locked && v.anchor.is_none() && !matches!(v.map, Map::Blend(_)));
-        if version == Version::Two && unrecorded {
-            return Err(PathError::Record(
-                "a version-2 record with a locked view and no lock's record".into(),
-            ));
-        }
-        if version == Version::One && record.version() == Version::Two {
-            return Err(PathError::Record(
-                "a record with no version and a lock's record in it".into(),
-            ));
-        }
-        Ok((record, version))
+        Ok(record)
     }
 
     /// The frame the record names: its segment rebuilt from `A` and the family, refused ([`PathError::Rebuilt`]) where
