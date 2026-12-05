@@ -326,7 +326,17 @@ fn read_pid(path: &Path) -> i32 {
 /// label to `order`; lets the gate go and checks the labels ran in the order `expected`.
 fn run_order_case(tag: &str, jobs: &[(&str, &str)], expected: &str) {
     let q = Q::new(tag, "");
-    let gate = q.submit("peek", "gate", &[], &["sh", "-c", GATE]);
+    let gate = q.submit(
+        "peek",
+        "gate",
+        &[],
+        &["sh", "-c", &format!(": > up; {GATE}")],
+    );
+    // Don't submit the rest before the gate runs: a higher class queued first would be picked ahead of the gate.
+    assert!(
+        until(30, || q.work().join("up").exists()),
+        "the gate never started"
+    );
     let ids: Vec<u64> = jobs
         .iter()
         .map(|(class, label)| {
