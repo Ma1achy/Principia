@@ -48,7 +48,7 @@ fn zero_view() -> SimConfig {
 fn stored() -> &'static Stored {
     static STORED: OnceLock<Stored> = OnceLock::new();
     STORED.get_or_init(|| {
-        Cpu.stored(&zero_view(), Window::SQUARE, [8, 8])
+        Cpu.stored(&zero_view(), [8, 8])
             .expect("the zero view's records")
     })
 }

@@ -1,4 +1,4 @@
-//! The field: one entry point, [`field`], from a sim key, a window on its chart and a size to an outcome per sample,
+//! The field: one entry point, [`field`], from a sim key (its chart window included) and a size to an outcome per sample,
 //! behind [`FieldBackend`], whose CPU implementation is [`Cpu`] (the GPU's comes later). The GUI calls only this.
 //!
 //! **What the CPU backend computes** at each sample of the latent chart's `w × h` quad (`first_slice::Quad`, sample
@@ -52,7 +52,7 @@ use kernel::regularisation::heggie::{HgAdvanced, HgParams, DEFAULT_TIME};
 use kernel::regularisation::sync::{boundary_at_or_before, delta_sync};
 use render::colour::outcome::{shown, Shown, Swatch, K, SWATCHES};
 
-use crate::contract::sim_config::{SimConfig, Window};
+use crate::contract::sim_config::SimConfig;
 use crate::decode_dispatch::decode_only_with;
 use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 
@@ -144,20 +144,14 @@ impl Field {
 
 /// What computes a field.
 pub trait FieldBackend: Send + Sync {
-    /// The field of `sim`'s chart over `window`, `size = [w, h]` samples; an error where the sim key cannot be
+    /// The field of `sim`'s chart over its own window (`sim.chart.window`), `size = [w, h]` samples; an error where the sim key cannot be
     /// computed (not the physics kernel, a horizon dispatch refuses).
-    fn field(&self, sim: &SimConfig, window: Window, size: [usize; 2])
-        -> Result<Field, FieldError>;
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError>;
 
     /// The field with each sample's stored record ([`Stored`]); an error where this backend keeps no records, as
     /// the default does.
-    fn stored(
-        &self,
-        sim: &SimConfig,
-        window: Window,
-        size: [usize; 2],
-    ) -> Result<Stored, FieldError> {
-        let _ = (sim, window, size);
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        let _ = (sim, size);
         Err(FieldError::NoRecords)
     }
 
@@ -166,14 +160,13 @@ pub trait FieldBackend: Send + Sync {
     fn stored_until(
         &self,
         sim: &SimConfig,
-        window: Window,
         size: [usize; 2],
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
         if cancel.is_set() {
             return Ok(None);
         }
-        let stored = self.stored(sim, window, size)?;
+        let stored = self.stored(sim, size)?;
         Ok((!cancel.is_set()).then_some(stored))
     }
 }
@@ -324,22 +317,12 @@ fn failed_detail(s: &State<f32>) -> u32 {
 }
 
 impl FieldBackend for Cpu {
-    fn field(
-        &self,
-        sim: &SimConfig,
-        window: Window,
-        size: [usize; 2],
-    ) -> Result<Field, FieldError> {
-        self.field_on(shared_pool()?, sim, window, size)
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        self.field_on(shared_pool()?, sim, size)
     }
 
-    fn stored(
-        &self,
-        sim: &SimConfig,
-        window: Window,
-        size: [usize; 2],
-    ) -> Result<Stored, FieldError> {
-        self.stored_on(shared_pool()?, sim, window, size)
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        self.stored_on(shared_pool()?, sim, size)
     }
 
     /// Checked before every sample, so a cancelled job stops after the samples already marching, each a march of its
@@ -347,13 +330,12 @@ impl FieldBackend for Cpu {
     fn stored_until(
         &self,
         sim: &SimConfig,
-        window: Window,
         size: [usize; 2],
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
         let pool = shared_pool()?;
         let Some((outcomes, records, read)) =
-            self.copies_until(pool, sim, window, size, true, 0, Some(cancel))?
+            self.copies_until(pool, sim, size, true, 0, Some(cancel))?
         else {
             return Ok(None);
         };
@@ -373,10 +355,9 @@ impl Cpu {
         &self,
         pool: &crate::pool::Pool,
         sim: &SimConfig,
-        window: Window,
         size: [usize; 2],
     ) -> Result<Field, FieldError> {
-        Ok(self.marched_on(pool, sim, window, size, false)?.field)
+        Ok(self.marched_on(pool, sim, size, false)?.field)
     }
 
     /// [`FieldBackend::stored`] on the workers of `pool`: the same records, bit for bit, on any pool. An error, beside
@@ -385,10 +366,9 @@ impl Cpu {
         &self,
         pool: &crate::pool::Pool,
         sim: &SimConfig,
-        window: Window,
         size: [usize; 2],
     ) -> Result<Stored, FieldError> {
-        let stored = self.marched_on(pool, sim, window, size, true)?;
+        let stored = self.marched_on(pool, sim, size, true)?;
         check_steps(sim, &stored.read)?;
         Ok(stored)
     }
@@ -398,11 +378,10 @@ impl Cpu {
         &self,
         pool: &crate::pool::Pool,
         sim: &SimConfig,
-        window: Window,
         size: [usize; 2],
         word: bool,
     ) -> Result<Stored, FieldError> {
-        let (outcomes, records, read) = self.copies_on(pool, sim, window, size, word, 0)?;
+        let (outcomes, records, read) = self.copies_on(pool, sim, size, word, 0)?;
         Ok(Stored {
             field: Field { size, outcomes },
             records,
@@ -417,13 +396,12 @@ impl Cpu {
         &self,
         pool: &crate::pool::Pool,
         sim: &SimConfig,
-        window: Window,
         size: [usize; 2],
         word: bool,
         e: u32,
     ) -> Result<Copies, FieldError> {
         Ok(self
-            .copies_until(pool, sim, window, size, word, e, None)?
+            .copies_until(pool, sim, size, word, e, None)?
             .expect("a job with no cancel flag is never cancelled"))
     }
 
@@ -433,13 +411,12 @@ impl Cpu {
         &self,
         pool: &crate::pool::Pool,
         sim: &SimConfig,
-        window: Window,
         size: [usize; 2],
         word: bool,
         e: u32,
         cancel: Option<&Cancel>,
     ) -> Result<Option<Copies>, FieldError> {
-        let marcher = Marcher::new(sim, window, size, word)?;
+        let marcher = Marcher::new(sim, size, word)?;
         let n = marcher.len();
         let Some(done) = pool
             .map(n * (e as usize + 1), |j| {
@@ -463,11 +440,10 @@ impl Cpu {
         &self,
         pool: &crate::pool::Pool,
         sim: &SimConfig,
-        window: Window,
         size: [usize; 2],
         e: u32,
     ) -> Result<Supersampled, FieldError> {
-        let (outcomes, records, read) = self.copies_on(pool, sim, window, size, true, e)?;
+        let (outcomes, records, read) = self.copies_on(pool, sim, size, true, e)?;
         check_steps(sim, &read)?;
         Ok(Supersampled {
             copies: e,
@@ -494,21 +470,16 @@ pub struct Marcher {
 }
 
 impl Marcher {
-    /// The march of `sim`'s chart over `window`, `size` samples, by `sim`'s occupant ([`occupant::bind`]), the words
+    /// The march of `sim`'s chart over its own window (`sim.chart.window`), `size` samples, by `sim`'s occupant ([`occupant::bind`]), the words
     /// marched where `word`. An error where the sim key cannot be computed, or where the field refuses its occupant
     /// ([`occupant::OccupantRefused`]).
-    pub fn new(
-        sim: &SimConfig,
-        window: Window,
-        size: [usize; 2],
-        word: bool,
-    ) -> Result<Self, FieldError> {
+    pub fn new(sim: &SimConfig, size: [usize; 2], word: bool) -> Result<Self, FieldError> {
         let key = uniforms_for(sim)?;
         let occupant = occupant::bind(sim.integrator)?;
         let grid = record::Grid::of(occupant.own_sampling, &key, sim.horizon.t);
         let quad = Quad {
             chart: latent(sim),
-            window,
+            window: sim.chart.window,
             size,
         };
         let decode_key = SimConfig {
@@ -605,22 +576,17 @@ impl Marcher {
 }
 
 /// The field through the CPU backend: [`Cpu`]'s [`FieldBackend::field`].
-pub fn field(sim: &SimConfig, window: Window, size: [usize; 2]) -> Result<Field, FieldError> {
-    Cpu.field(sim, window, size)
+pub fn field(sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+    Cpu.field(sim, size)
 }
 
 /// The field with each sample's stored record through the CPU backend: [`Cpu`]'s [`FieldBackend::stored`].
-pub fn stored(sim: &SimConfig, window: Window, size: [usize; 2]) -> Result<Stored, FieldError> {
-    Cpu.stored(sim, window, size)
+pub fn stored(sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+    Cpu.stored(sim, size)
 }
 
 /// The field of `e + 1` copies per sample through the CPU backend, on the engine's shared worker pool
 /// ([`Cpu::supersampled_on`]).
-pub fn supersampled(
-    sim: &SimConfig,
-    window: Window,
-    size: [usize; 2],
-    e: u32,
-) -> Result<Supersampled, FieldError> {
-    Cpu.supersampled_on(shared_pool()?, sim, window, size, e)
+pub fn supersampled(sim: &SimConfig, size: [usize; 2], e: u32) -> Result<Supersampled, FieldError> {
+    Cpu.supersampled_on(shared_pool()?, sim, size, e)
 }

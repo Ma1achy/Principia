@@ -51,16 +51,13 @@ fn main() {
     for run in 0..6 {
         let start = Instant::now();
         let field = if stored {
-            let s = Cpu
-                .stored_on(&pool, &sim, Window::SQUARE, SIZE)
-                .expect("the records");
+            let s = Cpu.stored_on(&pool, &sim, SIZE).expect("the records");
             if run == 0 {
                 summary(&s);
             }
             s.field
         } else {
-            Cpu.field_on(&pool, &sim, Window::SQUARE, SIZE)
-                .expect("the field")
+            Cpu.field_on(&pool, &sim, SIZE).expect("the field")
         };
         let s = start.elapsed().as_secs_f64();
         let outcomes: Vec<u8> = field

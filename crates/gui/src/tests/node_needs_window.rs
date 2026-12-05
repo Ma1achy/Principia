@@ -195,7 +195,7 @@ fn check_range(ranges: RangesBroken, through_history: bool) {
     let set = show(&mut app, &mut h, &canvas, g.clone());
     let (sim, _) = capture_view();
     let measured = Cpu
-        .stored(&sim, sim.chart.window, SIZE)
+        .stored(&sim, SIZE)
         .expect("the records")
         .measured("t_end_step")
         .expect("a range of t_end_step");

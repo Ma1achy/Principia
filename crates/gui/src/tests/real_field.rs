@@ -159,12 +159,7 @@ fn the_real_canvas_draws_each_sample_where_it_lies() {
 struct Recording(Mutex<Vec<SimConfig>>);
 
 impl FieldBackend for Recording {
-    fn field(
-        &self,
-        sim: &SimConfig,
-        _window: Window,
-        size: [usize; 2],
-    ) -> Result<Field, FieldError> {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
         self.0.lock().expect("the record's lock").push(sim.clone());
         let bounded = Outcome {
             state: BOUNDED,

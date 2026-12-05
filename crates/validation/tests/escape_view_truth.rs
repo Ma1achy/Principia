@@ -840,7 +840,7 @@ fn mirror_disagreements(field: &Field) -> Vec<usize> {
 fn view_corners_separate_the_rule_from_the_stop_option() {
     let c = corners();
     let sim = capture_view();
-    let app = engine::field::field(&sim, sim.chart.window, SIZE).expect("the app's field");
+    let app = engine::field::field(&sim, SIZE).expect("the app's field");
     let differ = (0..app.outcomes.len())
         .filter(|&i| app.outcomes[i] != c.fewbody_live.outcomes[i])
         .count();

@@ -509,11 +509,10 @@ fn pass_body(
     size: [usize; 2],
     cancel: &Cancel,
 ) -> Result<Option<Body>, JobError> {
-    let window = key.sim.chart.window;
-    match guarded(|| backend.stored_until(&key.sim, window, size, cancel))? {
+    match guarded(|| backend.stored_until(&key.sim, size, cancel))? {
         Ok(Some(stored)) => Ok(Some(Body::Stored(stored))),
         Ok(None) => Ok(None),
-        Err(why) => match guarded(|| backend.field(&key.sim, window, size))? {
+        Err(why) => match guarded(|| backend.field(&key.sim, size))? {
             Ok(field) => Ok(Some(Body::Outcomes { field, why })),
             Err(e) => Err(JobError::Refused(e)),
         },
