@@ -127,7 +127,7 @@ negative_control!(
 
 /// The class histogram of the field of `sim`, 12 × 12.
 fn histogram(sim: &SimConfig) -> Vec<((u32, u32), usize)> {
-    field(sim, Window::SQUARE, [12, 12])
+    field(sim, [12, 12])
         .expect("a field")
         .histogram()
         .into_iter()

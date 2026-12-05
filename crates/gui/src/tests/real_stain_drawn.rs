@@ -13,7 +13,7 @@ use std::sync::Arc;
 use engine::contract::canvas::Canvas;
 use engine::contract::render_state::{NodeId, Occupant, StainGraph};
 use engine::contract::set_field::{Edit, RenderField, SetField};
-use engine::contract::sim_config::{SimConfig, Window};
+use engine::contract::sim_config::SimConfig;
 use engine::contract::view_ui::Mode;
 use engine::field::FieldError;
 use engine::field::{Cpu, Field, FieldBackend, Outcome, Stored};
@@ -173,9 +173,7 @@ fn the_outcome_stain_draws_the_outcome_image() {
 #[test]
 fn the_fields_own_records_draw_its_outcome_image() {
     let (sim, render) = start();
-    let stored = Cpu
-        .stored(&sim, sim.chart.window, [16, 16])
-        .expect("the stored field");
+    let stored = Cpu.stored(&sim, [16, 16]).expect("the stored field");
     let field = stored.field.clone();
     let mut shifted = stored.clone();
     shifted.records.rotate_left(1);
@@ -225,12 +223,7 @@ fn every_graph_the_library_loads_draws() {
 pub(super) struct Counting(pub(super) AtomicU64);
 
 impl FieldBackend for Counting {
-    fn field(
-        &self,
-        _sim: &SimConfig,
-        _window: Window,
-        size: [usize; 2],
-    ) -> Result<Field, FieldError> {
+    fn field(&self, _sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         let outcomes = (0..(size[0] * size[1]) as u32)
             .map(|i| Outcome {
@@ -241,12 +234,7 @@ impl FieldBackend for Counting {
         Ok(Field { size, outcomes })
     }
 
-    fn stored(
-        &self,
-        _sim: &SimConfig,
-        _window: Window,
-        _size: [usize; 2],
-    ) -> Result<Stored, FieldError> {
+    fn stored(&self, _sim: &SimConfig, _size: [usize; 2]) -> Result<Stored, FieldError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Err(FieldError::NoRecords)
     }

@@ -194,8 +194,6 @@ fn check_view_roundtrip(view: &View, id_only: bool) {
     for read in through_both(&view.sim, &sent) {
         let rebuilt = View {
             map: match &read.chart {
-                Chart::Latent => Map::Latent,
-                Chart::Kernel(k) => Map::Kernel(*k),
                 Chart::Map(m) => m.clone(),
                 Chart::Builder(_) => panic!("a builder chart for a map"),
             },

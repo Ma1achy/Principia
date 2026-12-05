@@ -43,7 +43,7 @@ pub struct Picture {
 impl Progress {
     /// The march of `sim`'s chart over its window at `size` samples.
     pub fn new(sim: &SimConfig, size: [usize; 2]) -> Result<Self, FieldError> {
-        let marcher = Marcher::new(sim, sim.chart.window, size, true)?;
+        let marcher = Marcher::new(sim, size, true)?;
         let [w, h] = size;
         let mut seen = vec![false; w * h];
         let (mut schedule, mut ends) = (Vec::with_capacity(w * h), Vec::new());

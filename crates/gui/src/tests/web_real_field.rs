@@ -18,7 +18,6 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use engine::contract::interface::EngineInterface;
-use engine::contract::sim_config::Window;
 use engine::field::{Cpu, Field, FieldBackend, Outcome, Stored};
 
 use super::real_stain_drawn::plain_in;
@@ -147,9 +146,7 @@ fn the_page_opens_on_the_desktops_field() {
         "the page's side is the mock"
     );
     // The controls: the mock's field at the same samples, and the mock's side.
-    let mock = MockField
-        .field(&sim, Window::SQUARE, FIELD_SIZE)
-        .expect("the mock's field");
+    let mock = MockField.field(&sim, FIELD_SIZE).expect("the mock's field");
     rejects("the mock's field", || check_lattice(&mock));
     rejects("the mock's side", || {
         let side = MockSide::new(crate::mock::MockEngine::new(), None);
@@ -162,8 +159,7 @@ fn cpu16() -> &'static Stored {
     static STORED: OnceLock<Stored> = OnceLock::new();
     STORED.get_or_init(|| {
         let (sim, _) = capture_view();
-        Cpu.stored(&sim, sim.chart.window, [16, 16])
-            .expect("the CPU's field")
+        Cpu.stored(&sim, [16, 16]).expect("the CPU's field")
     })
 }
 

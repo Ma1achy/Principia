@@ -63,9 +63,7 @@ fn run(workers: NonZeroUsize, sim: &SimConfig) -> (f64, Vec<f64>) {
             late
         });
         let start = Instant::now();
-        let field = Cpu
-            .field_on(&pool, sim, Window::SQUARE, SIZE)
-            .expect("the field");
+        let field = Cpu.field_on(&pool, sim, SIZE).expect("the field");
         let wall = start.elapsed().as_secs_f64();
         std::hint::black_box(field);
         done.store(true, Ordering::Relaxed);

@@ -180,9 +180,7 @@ where
 
 /// FNV-1a 64 of the image of `sim`'s CPU field.
 pub fn image(sim: &SimConfig) -> u64 {
-    fnv(&field(sim, sim.chart.window, IMAGE)
-        .expect("the field")
-        .rgba8())
+    fnv(&field(sim, IMAGE).expect("the field").rgba8())
 }
 
 /// The digest of a latent view `sim` reached by `edits` from `before`, with or without its image.

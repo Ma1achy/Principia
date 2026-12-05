@@ -91,7 +91,7 @@ fn view(t: f64) -> SimConfig {
 /// The 64 × 64 field of [`view`] at the horizon `t`.
 fn frame(t: f64) -> Field {
     let sim = view(t);
-    field(&sim, sim.chart.window, SIZE).expect("the field")
+    field(&sim, SIZE).expect("the field")
 }
 
 /// The directory of the stored files.
