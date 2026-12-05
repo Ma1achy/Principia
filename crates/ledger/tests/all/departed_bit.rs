@@ -1,19 +1,9 @@
-//! QA tests for TASK-M3-11 on the ledger side, written from the requirements, not from the implementation:
-//! - REQ-VAL-055 (R-37, R-545): the ledger row for the departed bit is `packed_a` bit 15, width 1, outside the reserved
-//!   span, and adding it moved the schema version (the ledger without it, bits 10–15 reserved again, hashes
-//!   differently); `δ_dep` is the register's measured threshold, provisional until M3, citing REQ-VAL-055, strictly
-//!   inside its recorded gap, whose populations are the ones `fixtures/gates/delta-dep/REPORT.md` records
-//!   (`qa_m311_departed_*`, `qa_m311_delta_dep_*`).
-//! - REQ-INT-087 (R-397): `theta_ref_steps` and `theta_ref_none` are register entries of value 65535, class
-//!   achievable-maximum, citing R-397, and each, singly, moves the schema version when its value changes; the control
-//!   puts an entry the corpus does not hash (`r_pole`, dd_generation_root §3.8 "The hash"; R-433) through the same
-//!   check (`qa_m311_theta_ref_*`).
-//!
-//! Each test has its registered negative control (R-176).
-// The file name `qa_TASK-M3-11` gives a crate name that is not snake case.
-#![allow(non_snake_case)]
+//! The departed bit and its threshold: the ledger's `departed` row is `packed_a` bit 15, width 1, outside the reserved
+//! span, and adding it moved the schema version (the ledger without it, bits 10-15 reserved again, hashes differently);
+//! `delta_dep` is the register's measured threshold, provisional until M3, strictly inside its recorded gap, whose
+//! populations are the ones `fixtures/gates/delta-dep/REPORT.md` records. Each test registers its negative control.
 
-use ledger::constants::{Admissibility, Citation, ConstantBuilder, RelativeBasis, Value, REGISTER};
+use ledger::constants::{Citation, ConstantBuilder, RelativeBasis, Value, REGISTER};
 use ledger::gen;
 use ledger::layout;
 use ledger::payload;
@@ -42,9 +32,9 @@ fn location(ledger: &Ledger, name: &str) -> Option<Location> {
         .and_then(|e| e.location.clone())
 }
 
-// ── REQ-VAL-055: the departed row ───────────────────────────────────────────────────────────────────────────────
+// ── The departed row ───────────────────────────────────────────────────────────────────────────────
 
-/// `departed` at `packed_a` bit 15, width 1 (R-545), and no reserved span of `packed_a` covering bit 15.
+/// `departed` at `packed_a` bit 15, width 1, and no reserved span of `packed_a` covering bit 15.
 fn check_departed_row(ledger: &Ledger) {
     assert_eq!(
         location(ledger, "departed"),
@@ -71,13 +61,13 @@ fn check_departed_row(ledger: &Ledger) {
 }
 
 #[test]
-fn qa_m311_departed_row() {
+fn departed_row() {
     check_departed_row(&layout());
 }
 
 negative_control!(
-    qa_m311_departed_row,
-    "the departed bit placed at bit 14 is not R-545's",
+    departed_row,
+    "the departed bit placed at bit 14 is not the ledger's",
     expected = "(row)",
     check_departed_row(&{
         let mut l = layout();
@@ -92,7 +82,7 @@ negative_control!(
     })
 );
 
-/// `ledger` without the departed row, `packed_a`'s reserved span bits 10–15 again (payload §2 before R-545).
+/// `ledger` without the departed row, `packed_a`'s reserved span bits 10–15 again (payload §2 before the departed bit).
 fn without_departed(mut l: Ledger) -> Ledger {
     l.entries.retain(|e| e.name != Some("departed"));
     for w in l.words.iter_mut().filter(|w| w.name == "packed_a") {
@@ -115,18 +105,18 @@ fn check_departed_version(strip: fn(Ledger) -> Ledger) {
 }
 
 #[test]
-fn qa_m311_departed_moves_the_version() {
+fn departed_moves_the_version() {
     check_departed_version(without_departed);
 }
 
 negative_control!(
-    qa_m311_departed_moves_the_version,
+    departed_moves_the_version,
     "a strip that removes nothing leaves the version where it is",
     expected = "(version)",
     check_departed_version(|l| l)
 );
 
-// ── REQ-VAL-055: δ_dep ───────────────────────────────────────────────────────────────────────────────────────────
+// ── δ_dep ───────────────────────────────────────────────────────────────────────────────────────────
 
 fn entry(name: &str) -> ConstantBuilder {
     *REGISTER
@@ -155,7 +145,7 @@ fn report_population(report: &str, what: &str) -> (u64, f64, f64) {
 }
 
 /// `δ_dep` (`k`): a threshold set from a measured gap (pitfalls §3), strictly inside it, provisional until M3 and
-/// citing its calibration requirement REQ-VAL-055 (R-37, R-71, R-427); the gap's populations are the recorded
+/// citing its calibration requirement; the gap's populations are the recorded
 /// measurement's (`fixtures/gates/delta-dep/REPORT.md`, rounded as it prints them).
 fn check_delta_dep(k: ConstantBuilder) {
     let v = match k.value {
@@ -200,12 +190,12 @@ fn check_delta_dep(k: ConstantBuilder) {
 }
 
 #[test]
-fn qa_m311_delta_dep_in_measured_gap() {
+fn delta_dep_in_measured_gap() {
     check_delta_dep(entry("delta_dep"));
 }
 
 negative_control!(
-    qa_m311_delta_dep_in_measured_gap,
+    delta_dep_in_measured_gap,
     "δ_dep at the gap's upper edge is not strictly inside it",
     expected = "(gap)",
     check_delta_dep({
@@ -218,70 +208,4 @@ negative_control!(
             ..k
         }
     })
-);
-
-// ── REQ-INT-087: the pole-reference entries ─────────────────────────────────────────────────────────────────────
-
-/// `name`'s value changed by one moves the schema version.
-fn check_moves_version(name: &str) {
-    let base = version(&layout(), REGISTER);
-    let k = entry(name);
-    let v = match k.value {
-        Some(Value::Exact(v)) | Some(Value::Threshold(v)) => v,
-        other => panic!("`{name}` has no number: {other:?}"),
-    };
-    let edited: Vec<ConstantBuilder> = REGISTER
-        .iter()
-        .map(|&e| {
-            if e.name == name {
-                ConstantBuilder {
-                    value: Some(match e.value {
-                        Some(Value::Threshold(_)) => Value::Threshold(v * 0.5),
-                        _ => Value::Exact(v - 1.0),
-                    }),
-                    ..e
-                }
-            } else {
-                e
-            }
-        })
-        .collect();
-    assert_ne!(
-        version(&layout(), &edited),
-        base,
-        "changing `{name}`'s value did not change the schema version (hashed)"
-    );
-}
-
-/// The two entries: in the register at 65535, an achievable maximum citing R-397, and each moves the version alone.
-fn check_theta_ref(names: &[&str]) {
-    for &name in names {
-        let k = entry(name);
-        assert_eq!(k.value, Some(Value::Exact(65535.0)), "`{name}`'s value");
-        assert_eq!(
-            k.class,
-            Some(Admissibility::AchievableMaximum),
-            "`{name}`'s class"
-        );
-        match k.citation {
-            Some(Citation::Corpus { file, section }) => assert!(
-                file == "docs/history/decisions.md" && section.starts_with("R-397 "),
-                "`{name}` cites {file} § {section}"
-            ),
-            other => panic!("`{name}` cites {other:?}"),
-        }
-        check_moves_version(name);
-    }
-}
-
-#[test]
-fn qa_m311_theta_ref_entries_each_move_the_version() {
-    check_theta_ref(&["theta_ref_steps", "theta_ref_none"]);
-}
-
-negative_control!(
-    qa_m311_theta_ref_entries_each_move_the_version,
-    "r_pole, which §3.8 does not hash, fails the version check: the check tells hashed from unhashed",
-    expected = "(hashed)",
-    check_moves_version("r_pole")
 );

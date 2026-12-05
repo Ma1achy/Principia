@@ -148,6 +148,22 @@ negative_control!(
     }
 );
 
+#[cfg(feature = "controls")]
+mod k0_diverging {
+    use super::*;
+    negative_control!(
+        diverging_range_payload_spans_zero_and_energies_are_lin,
+        "`K_0` retagged diverging over [0, ∞) does not span zero",
+        expected = "which does not span zero",
+        {
+            let mut entries = payload();
+            let k = entries.iter_mut().find(|e| e.name == "K_0").expect("K_0");
+            k.scale = Scale::Diverging;
+            check_payload(&entries);
+        }
+    );
+}
+
 /// Checks `spans` against `Range::spans_zero` at the boundary cases.
 fn check_spans(spans: fn(&Range) -> bool) {
     use Bound::{Closed, Open, Unbounded};
@@ -228,4 +244,125 @@ negative_control!(
         },
         "[0, ∞)"
     )])
+);
+
+// A payload entry retagged `diverging` over a range that does not span zero is refused.
+
+/// The payload ledger with entry `name` retagged `diverging` over `range`.
+fn payload_retagged(name: &str, range: Range) -> Ledger {
+    let mut l = ledger::layout();
+    let e = l
+        .entries
+        .iter_mut()
+        .find(|e| e.name == Some(name))
+        .unwrap_or_else(|| panic!("no ledger entry `{name}`"));
+    e.scale = Some(Scale::Diverging);
+    e.range = Some(range);
+    l
+}
+
+/// `s` with the minus sign, infinity and spacing written one way, to read a range's notation.
+fn norm(s: &str) -> String {
+    s.replace('−', "-")
+        .replace("inf", "∞")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect()
+}
+
+/// Generation of `l` fails, and its error names `field` and, where given, the range in interval notation.
+fn check_payload_refused(l: &Ledger, field: &str, range: Option<&str>) {
+    let err = match ledger::gen::validate(l) {
+        Ok(_) => panic!("generation was not refused for `{field}` over {range:?}"),
+        Err(e) => e.to_string(),
+    };
+    let line = err
+        .lines()
+        .find(|line| line.contains(field) && line.contains("diverging"))
+        .unwrap_or_else(|| panic!("the refusal does not name `{field}` and `diverging`: {err}"));
+    if let Some(r) = range {
+        assert!(
+            norm(line).contains(&norm(r)),
+            "the refusal of `{field}` does not name its range {r}: {line}"
+        );
+    }
+}
+
+const fn bounds(lo: Bound, hi: Bound) -> Range {
+    Range { lo, hi }
+}
+
+#[test]
+fn diverging_range_one_signed_is_refused() {
+    use Bound::{Closed, Open, Unbounded};
+    check_payload_refused(
+        &payload_retagged("K_0", bounds(Closed(0.0), Unbounded)),
+        "K_0",
+        Some("[0, ∞)"),
+    );
+    check_payload_refused(
+        &payload_retagged("V_0", bounds(Unbounded, Closed(0.0))),
+        "V_0",
+        Some("(−∞, 0]"),
+    );
+    // The boundary: an end at 0, closed or open, does not span zero.
+    check_payload_refused(
+        &payload_retagged("q_mass", bounds(Closed(-1.0), Closed(0.0))),
+        "q_mass",
+        None,
+    );
+    check_payload_refused(
+        &payload_retagged("q_mass", bounds(Open(0.0), Unbounded)),
+        "q_mass",
+        None,
+    );
+    check_payload_refused(
+        &payload_retagged("q_mass", bounds(Unbounded, Open(0.0))),
+        "q_mass",
+        None,
+    );
+}
+
+negative_control!(
+    diverging_range_one_signed_is_refused,
+    "a diverging entry over (−∞, ∞) spans zero and is not refused",
+    expected = "generation was not refused",
+    check_payload_refused(
+        &payload_retagged("K_0", bounds(Bound::Unbounded, Bound::Unbounded)),
+        "K_0",
+        None
+    )
+);
+
+fn check_payload_generates(l: &Ledger, what: &str) {
+    if let Err(e) = ledger::gen::validate(l) {
+        panic!("{what} was refused: {e}");
+    }
+}
+
+#[test]
+fn diverging_range_spanning_generates_on_the_payload() {
+    use Bound::{Closed, Open, Unbounded};
+    check_payload_generates(
+        &payload_retagged("q_mass", bounds(Unbounded, Unbounded)),
+        "q_mass diverging over (−∞, ∞)",
+    );
+    check_payload_generates(
+        &payload_retagged("q_mass", bounds(Closed(-1.0), Closed(1.0))),
+        "q_mass diverging over [−1, 1]",
+    );
+    check_payload_generates(
+        &payload_retagged("q_mass", bounds(Open(-1.0), Unbounded)),
+        "q_mass diverging over (−1, ∞)",
+    );
+}
+
+negative_control!(
+    diverging_range_spanning_generates_on_the_payload,
+    "a diverging entry over [0, 1] is refused",
+    expected = "was refused",
+    check_payload_generates(
+        &payload_retagged("q_mass", bounds(Bound::Closed(0.0), Bound::Closed(1.0))),
+        "q_mass diverging over [0, 1]"
+    )
 );

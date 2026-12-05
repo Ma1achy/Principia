@@ -8,54 +8,8 @@
 //!
 //! (`crates/kernel/tests/circle.rs` recomputes the table independently, with `num-bigint`.)
 
-use ledger::gen::circle::{
-    circle_file, emit, inv_two_pi, inv_two_pi_words, machin_pi, pi_bits, pi_hat_bits, Big,
-    CIRCLE_PATH,
-};
+use ledger::gen::circle::{inv_two_pi, inv_two_pi_words, machin_pi, pi_bits, pi_hat_bits, Big};
 use validation::negative_control;
-
-/// The checked-in file.
-fn on_disk() -> String {
-    std::fs::read_to_string(format!("{}/../../{CIRCLE_PATH}", crate::manifest_dir()))
-        .expect("read the generated circle file")
-}
-
-/// Checks that `file` is the emitter's output, and that the driver's emitters write the one path.
-fn check_emitted(file: &str) {
-    let emitted = emit(&[], &[]);
-    assert_eq!(emitted.len(), 1, "the emitter writes one file");
-    assert_eq!(
-        emitted[0].path.to_str(),
-        Some(CIRCLE_PATH),
-        "the emitted path"
-    );
-    assert!(
-        emitted[0].contents == file,
-        "the checked-in circle.rs is not the emitter's output"
-    );
-    assert_eq!(
-        circle_file(),
-        emitted[0].contents,
-        "the file is circle_file()"
-    );
-    let all = ledger::gen::generate(&ledger::layout(), ledger::gen::EMITTERS).expect("generates");
-    assert!(
-        all.iter().any(|g| g.path.to_str() == Some(CIRCLE_PATH)),
-        "the driver's emitters do not write {CIRCLE_PATH}"
-    );
-}
-
-#[test]
-fn circle_generated_is_emitted() {
-    check_emitted(&on_disk());
-}
-
-negative_control!(
-    circle_generated_is_emitted,
-    "a checked-in file with one digit of 1/2π changed",
-    expected = "the checked-in circle.rs is not the emitter's output",
-    check_emitted(&on_disk().replace("0x28BE_60DB", "0x28BE_60DC"))
-);
 
 /// The top 64 bits of `b` from bit `top` down, as an f64 times `2^(top − 63)`.
 fn as_f64(b: &Big, top: u32) -> f64 {

@@ -17,7 +17,11 @@ use ledger::constants::{
     RelativeBasis, Value, DIVERGING_X0, HATCH_CYAN, HATCH_HALF_PERIOD, HATCH_VIOLET, LOG_FLOORS,
     LOG_FLOOR_D_MIN, REGISTER, SHAPE_ROUNDTRIP_BOUND, SHAPE_VEC_JS_TOL,
 };
+use ledger::gen::catalogue::numeric_view;
+use ledger::gen::numeric::NumericView;
 use ledger::gen::prelude::{self, Hatch};
+use ledger::schema::Entry;
+use ledger::version::{schema_version, Hashed};
 use validation::negative_control;
 
 const SOURCE: Citation = Citation::Corpus {
@@ -493,7 +497,8 @@ negative_control!(
 #[test]
 fn constants_provisional_without_a_gate_fails_naming_it() {
     for gate in [
-        "", "M", "1", "m1", "M1a", "gate M1", "M-1", "M01", "M00", "M9", "M10",
+        "", "M", "1", "m1", "M1a", "gate M1", "M-1", "M01", "M00", "M9", "M10", "M99", "gate",
+        "M1 ", " M1", "M1.5", "MM1",
     ] {
         assert!(!is_milestone(gate), "`{gate}` read as a milestone");
         check_refused_naming(
@@ -908,4 +913,1293 @@ negative_control!(
     "a tolerance of 8ε must fail",
     expected = "shape_vec_js_tol is not 16ε",
     check_shape_tolerances(8.0 * f64::EPSILON, SHAPE_ROUNDTRIP_BOUND.number())
+);
+
+fn complete(name: &'static str) -> ConstantBuilder {
+    ConstantBuilder {
+        name,
+        value: Some(Value::Exact(1.0)),
+        class: Some(Admissibility::CanonicalUnits),
+        citation: Some(SOURCE),
+        relative_basis: None,
+        provisional: None,
+    }
+}
+
+/// `register` is refused by the generation gate, and the refusal names each of `names`.
+fn register_refused_naming(register: &[ConstantBuilder], names: &[&str]) {
+    let message = match gate(register) {
+        Ok(_) => panic!("the gate admitted the register"),
+        Err(e) => e.to_string(),
+    };
+    for name in names {
+        assert!(
+            message.contains(name),
+            "refused, but the refusal does not name `{name}`: {message}"
+        );
+    }
+}
+
+// A missing citation or class is refused, naming each offending constant.
+
+fn uncited_and_unclassed(
+    uncited: Option<Citation>,
+    unclassed: Option<Admissibility>,
+) -> Vec<ConstantBuilder> {
+    vec![
+        complete("qa_fine"),
+        ConstantBuilder {
+            citation: uncited,
+            ..complete("qa_uncited")
+        },
+        ConstantBuilder {
+            class: unclassed,
+            ..complete("qa_unclassed")
+        },
+    ]
+}
+
+#[test]
+fn constants_gate_names_every_incomplete_constant() {
+    register_refused_naming(
+        &uncited_and_unclassed(None, None),
+        &["qa_uncited", "qa_unclassed"],
+    );
+}
+
+negative_control!(
+    constants_gate_names_every_incomplete_constant,
+    "with both entries complete the gate admits the register, so the refusal check must fail",
+    expected = "the gate admitted the register",
+    register_refused_naming(
+        &uncited_and_unclassed(Some(SOURCE), Some(Admissibility::ConservationLaw)),
+        &["qa_uncited"]
+    )
+);
+
+#[test]
+fn constants_gate_refuses_a_missing_value() {
+    register_refused_naming(
+        &[ConstantBuilder {
+            value: None,
+            ..complete("qa_valueless")
+        }],
+        &["qa_valueless"],
+    );
+}
+
+negative_control!(
+    constants_gate_refuses_a_missing_value,
+    "an entry with a value is complete, so the refusal check must fail",
+    expected = "the gate admitted the register",
+    register_refused_naming(&[complete("qa_valueless")], &["qa_valueless"])
+);
+
+// A value is pending exactly when its citation is its calibration requirement.
+
+#[test]
+fn constants_gate_pending_value_must_cite_its_calibration_requirement() {
+    // A pending value cited to a corpus section, and a settled value cited to a calibration requirement.
+    register_refused_naming(
+        &[ConstantBuilder {
+            value: Some(Value::Calibration),
+            ..complete("qa_pending_uncalibrated")
+        }],
+        &["qa_pending_uncalibrated"],
+    );
+    register_refused_naming(
+        &[ConstantBuilder {
+            citation: Some(Citation::Calibration("REQ-QA-000")),
+            ..complete("qa_settled_but_calibration")
+        }],
+        &["qa_settled_but_calibration"],
+    );
+}
+
+negative_control!(
+    constants_gate_pending_value_must_cite_its_calibration_requirement,
+    "a pending value citing its calibration requirement is admissible, so the refusal check must fail",
+    expected = "the gate admitted the register",
+    register_refused_naming(
+        &[ConstantBuilder {
+            value: Some(Value::Calibration),
+            citation: Some(Citation::Calibration("REQ-QA-000")),
+            ..complete("qa_pending")
+        }],
+        &["qa_pending"]
+    )
+);
+
+// Thresholds.
+
+const fn single_population(name: &'static str, lo: f64, hi: f64) -> Population {
+    Population {
+        name,
+        lo,
+        hi,
+        count: 1,
+    }
+}
+
+fn complete_threshold(name: &'static str, v: f64, basis: Option<RelativeBasis>) -> ConstantBuilder {
+    ConstantBuilder {
+        value: Some(Value::Threshold(v)),
+        relative_basis: basis,
+        ..complete(name)
+    }
+}
+
+fn distribution(percentile: f64, populations: &'static [Population]) -> Option<RelativeBasis> {
+    Some(RelativeBasis::Distribution {
+        source: SOURCE,
+        percentile,
+        populations,
+    })
+}
+
+/// The closure regression under a distribution basis: 2e-3 inside the bound population's range (pitfalls §3), with
+/// the escape population above it. The ranges' ends are this fixture's; the recorded fact is that 2e-3 is inside.
+const CLOSURE: &[Population] = &[
+    single_population("bound", 1e-7, 1e-1),
+    single_population("escape", 1.0, 10.0),
+];
+
+#[test]
+fn constants_threshold_closure_inside_bound_range_fails_under_a_distribution_basis() {
+    register_refused_naming(
+        &[complete_threshold(
+            "closure_cutoff",
+            2e-3,
+            distribution(50.0, CLOSURE),
+        )],
+        &["closure_cutoff", "bound"],
+    );
+}
+
+negative_control!(
+    constants_threshold_closure_inside_bound_range_fails_under_a_distribution_basis,
+    "a cutoff between the bound and escape populations separates them, so the refusal check must fail",
+    expected = "the gate admitted the register",
+    register_refused_naming(
+        &[complete_threshold("closure_cutoff", 0.5, distribution(50.0, CLOSURE))],
+        &["closure_cutoff"]
+    )
+);
+
+/// Two populations the fixture threshold 0.5 lies between.
+const SPLIT: &[Population] = &[
+    single_population("smooth", 1e-3, 1e-1),
+    single_population("structured", 1.0, 1e2),
+];
+
+/// A threshold separates populations. One below every population, or
+/// above every one, separates nothing.
+fn outside_every_population(v: f64) {
+    register_refused_naming(
+        &[complete_threshold(
+            "qa_outside",
+            v,
+            distribution(50.0, SPLIT),
+        )],
+        &["qa_outside"],
+    );
+}
+
+#[test]
+fn constants_threshold_beyond_every_population_separates_nothing() {
+    outside_every_population(1e-5);
+    outside_every_population(1e5);
+}
+
+negative_control!(
+    constants_threshold_beyond_every_population_separates_nothing,
+    "a threshold between the two populations separates them, so the refusal check must fail",
+    expected = "the gate admitted the register",
+    outside_every_population(0.5)
+);
+
+// The register's layout-level entries.
+
+/// The values the register must hold, each derived here from its definition rather than copied.
+fn m0_values() -> Vec<f64> {
+    let horizon = f64::from(u16::MAX); // the greatest count the exact u16 `times` holds
+    let capacity = 1.0 + ((121.0 - 2.0) / 3f64.log2()).floor(); // payload §3
+    let sentinel = f64::from((1u32 << 7) - 1); // payload §3: the 7-bit length field's greatest value
+    let f16_max = (2.0 - 2f64.powi(-10)) * 2f64.powi(15); // binary16's greatest finite value
+    vec![horizon, capacity, sentinel, f16_max]
+}
+
+/// Every value of `m0_values` is in `register`, settled and passing the gate; no entry is the dropped diffusion
+/// sentinel −1.0.
+fn check_m0_register(register: &[ConstantBuilder]) {
+    let built = gate(register).unwrap_or_else(|e| panic!("the register is refused: {e}"));
+    let settled: Vec<f64> = built
+        .iter()
+        .filter_map(|c| match c.value {
+            Value::Exact(v) | Value::Threshold(v) => Some(v),
+            Value::Calibration => None,
+        })
+        .collect();
+    for v in m0_values() {
+        assert!(
+            settled.contains(&v),
+            "the register lacks the M0 value {v}: {settled:?}"
+        );
+    }
+    assert!(
+        !settled.contains(&-1.0),
+        "the register holds a diffusion sentinel −1.0, which the register dropped"
+    );
+    assert_eq!(
+        ledger::check::F16_MAX,
+        m0_values()[3],
+        "the layout check's f16 bound is not binary16's greatest finite value"
+    );
+}
+
+#[test]
+fn constants_register_holds_the_values() {
+    assert_eq!(m0_values(), [65535.0, 76.0, 127.0, 65504.0]);
+    check_m0_register(REGISTER);
+}
+
+negative_control!(
+    constants_register_holds_the_values,
+    "a register without the word capacity must fail the check",
+    expected = "the register lacks the M0 value 76",
+    check_m0_register(&[
+        ledger::constants::HORIZON_STEPS_MAX,
+        ledger::constants::FGW_LENGTH_SENTINEL,
+        ledger::constants::F16_FINITE_MAX,
+    ])
+);
+
+fn threshold_at_percentile(
+    name: &'static str,
+    v: f64,
+    percentile: f64,
+    populations: &'static [Population],
+) -> ConstantBuilder {
+    ConstantBuilder {
+        name,
+        value: Some(Value::Threshold(v)),
+        class: Some(Admissibility::CanonicalUnits),
+        citation: Some(SOURCE),
+        relative_basis: Some(RelativeBasis::Distribution {
+            source: SOURCE,
+            percentile,
+            populations,
+        }),
+        provisional: None,
+    }
+}
+
+/// `entry` is refused by the generation gate, and the refusal names each of `names`.
+fn entry_refused_naming(entry: ConstantBuilder, names: &[&str]) {
+    let message = match gate(&[entry]) {
+        Ok(_) => panic!("the gate admitted the register"),
+        Err(e) => e.to_string(),
+    };
+    for name in names {
+        assert!(
+            message.contains(name),
+            "refused, but the refusal does not name `{name}`: {message}"
+        );
+    }
+}
+
+/// `entry` is admitted by the generation gate.
+fn admitted(entry: ConstantBuilder) {
+    if let Err(e) = gate(&[entry]) {
+        panic!("the gate refused an admissible threshold: {e}");
+    }
+}
+
+// ---- A threshold inside a population fails at whatever percentile, even with neighbours on both sides ----
+
+/// A thin population `mid` holding the threshold 5e-3, with `low` (4 of 1000 observations) wholly below and `high`
+/// wholly above. The recorded 0.4th percentile is the one the counts give (4 of 1000 wholly below), so nothing but
+/// the threshold's lying inside `mid` makes it inadmissible.
+const MID_HOLDS_IT: &[Population] = &[
+    population("low", 1e-4, 1e-3, 4),
+    population("mid", 4e-3, 6e-3, 1),
+    population("high", 1e-2, 1e2, 995),
+];
+
+#[test]
+fn threshold_inside_a_population_fails_with_populations_below_and_above() {
+    entry_refused_naming(
+        threshold_at_percentile("tau_display", 5e-3, 0.4, MID_HOLDS_IT),
+        &["tau_display", "mid"],
+    );
+}
+
+negative_control!(
+    threshold_inside_a_population_fails_with_populations_below_and_above,
+    "with `mid` moved wholly above the threshold, the same 0.4th percentile sits between populations and is \
+     admissible, so the refusal must fail",
+    expected = "the gate admitted the register",
+    {
+        const MID_ABOVE: &[Population] = &[
+            population("low", 1e-4, 1e-3, 4),
+            population("mid", 6e-3, 8e-3, 1),
+            population("high", 1e-2, 1e2, 995),
+        ];
+        entry_refused_naming(threshold_at_percentile("tau_display", 5e-3, 0.4, MID_ABOVE), &["tau_display"])
+    }
+);
+
+// ---- One between populations passes at whatever percentile, its percentile derived from the counts ----
+
+const RARE_LOW: &[Population] = &[
+    population("low", 1e-4, 1e-3, 1),
+    population("high", 1e-2, 1e2, 999),
+];
+const EVEN: &[Population] = &[
+    population("low", 1e-4, 1e-3, 500),
+    population("high", 1e-2, 1e2, 500),
+];
+const RARE_HIGH: &[Population] = &[
+    population("low", 1e-4, 1e-3, 999),
+    population("high", 1e-2, 1e2, 1),
+];
+/// Two populations wholly below: the percentile counts both (3 + 1 of 1000), not the nearest alone.
+const TWO_BELOW: &[Population] = &[
+    population("lower", 1e-5, 1e-4, 3),
+    population("low", 2e-4, 1e-3, 1),
+    population("high", 1e-2, 1e2, 996),
+];
+
+/// The threshold 5e-3 between `low` and `high` of each fixture, recording the percentile its counts give; `v` for
+/// the control.
+fn between_at_whatever_percentile(v: f64) {
+    admitted(threshold_at_percentile("qa_between", v, 0.1, RARE_LOW));
+    admitted(threshold_at_percentile("qa_between", v, 50.0, EVEN));
+    admitted(threshold_at_percentile("qa_between", v, 99.9, RARE_HIGH));
+    admitted(threshold_at_percentile("qa_between", v, 0.4, TWO_BELOW));
+}
+
+#[test]
+fn threshold_between_populations_passes_at_whatever_percentile() {
+    between_at_whatever_percentile(5e-3);
+}
+
+negative_control!(
+    threshold_between_populations_passes_at_whatever_percentile,
+    "the same thresholds moved inside the `low` population are inadmissible, so the admission check must fail",
+    expected = "the gate refused an admissible threshold",
+    between_at_whatever_percentile(5e-4)
+);
+
+// Provisional-entry fixtures.
+
+/// A well-formed provisional entry: a proposed exact number, citing its calibration requirement, until the M1 gate.
+const PROPOSED: ConstantBuilder = ConstantBuilder {
+    name: "qa_proposed",
+    value: Some(Value::Exact(0.25)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration("REQ-QA-001")),
+    relative_basis: None,
+    provisional: Some("M1"),
+};
+
+/// A provisional entry's number, read in a const context.
+const PROPOSED_NUMBER: f64 = PROPOSED.number();
+
+/// A corpus citation, the kind a provisional entry must not carry.
+const CORPUS: Citation = Citation::Corpus {
+    file: "docs/design/principia_dd_generation_root.md",
+    section: "3.8 Metadata schema (what every entry must carry)",
+};
+
+/// A gap basis with populations below and above 0.5, so a threshold of 0.5 sits in the gap.
+const BELOW: Population = Population {
+    name: "qa_below",
+    lo: 0.1,
+    hi: 0.2,
+    count: 3,
+};
+const ABOVE: Population = Population {
+    name: "qa_above",
+    lo: 0.8,
+    hi: 0.9,
+    count: 4,
+};
+
+fn refusal(k: ConstantBuilder) -> Option<String> {
+    gate(&[k]).err().map(|e| format!("{e} {e:?}"))
+}
+
+/// `k` passes the generation gate.
+fn check_admitted(k: ConstantBuilder) {
+    if let Some(e) = refusal(k) {
+        panic!("the gate refused `{}`: {e}", k.name);
+    }
+}
+
+/// `k` is refused by the generation gate, and the refusal names it.
+fn check_refused(k: ConstantBuilder) {
+    let e = refusal(k).unwrap_or_else(|| panic!("the gate admitted `{}`", k.name));
+    assert!(
+        e.contains(k.name),
+        "the refusal does not name `{}`: {e}",
+        k.name
+    );
+}
+
+// A provisional entry builds and reads like any other.
+
+#[test]
+fn constants_provisional_entry_builds_and_reads_at_compile_time() {
+    check_admitted(PROPOSED);
+    assert_eq!(
+        PROPOSED_NUMBER, 0.25,
+        "the provisional number read at compile time"
+    );
+    // A proposed threshold, with its relative basis, is admitted too ("its proposed number or threshold").
+    check_admitted(ConstantBuilder {
+        name: "qa_proposed_threshold",
+        value: Some(Value::Threshold(0.5)),
+        relative_basis: Some(RelativeBasis::Gap {
+            source: CORPUS,
+            below: BELOW,
+            above: ABOVE,
+        }),
+        ..PROPOSED
+    });
+    // Every gate from M0 to M8 is a gate a provisional entry may name.
+    for g in ["M0", "M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8"] {
+        check_admitted(ConstantBuilder {
+            provisional: Some(g),
+            ..PROPOSED
+        });
+    }
+}
+
+negative_control!(
+    constants_provisional_entry_builds_and_reads_at_compile_time,
+    "a provisional entry with no proposed number is refused, so the admission check must fail on it",
+    expected = "the gate refused",
+    check_admitted(ConstantBuilder {
+        value: Some(Value::Calibration),
+        ..PROPOSED
+    })
+);
+
+// The refusals of a provisional entry, each naming the constant.
+
+#[test]
+fn constants_provisional_refuses_a_citation_not_a_calibration_requirement() {
+    check_refused(ConstantBuilder {
+        name: "qa_corpus_cited",
+        citation: Some(CORPUS),
+        ..PROPOSED
+    });
+    check_refused(ConstantBuilder {
+        name: "qa_uncited",
+        citation: None,
+        ..PROPOSED
+    });
+}
+
+negative_control!(
+    constants_provisional_refuses_a_citation_not_a_calibration_requirement,
+    "a calibration citation is the proposal's own, so the refusal check must fail on it",
+    expected = "the gate admitted",
+    check_refused(ConstantBuilder {
+        name: "qa_corpus_cited",
+        ..PROPOSED
+    })
+);
+
+/// The rest of the gate binds a provisional entry: a non-finite number, and a threshold with no relative basis.
+#[test]
+fn constants_provisional_the_other_gate_rules_still_bind() {
+    for v in [f64::NAN, f64::INFINITY] {
+        check_refused(ConstantBuilder {
+            name: "qa_non_finite",
+            value: Some(Value::Exact(v)),
+            ..PROPOSED
+        });
+    }
+    check_refused(ConstantBuilder {
+        name: "qa_threshold_no_basis",
+        value: Some(Value::Threshold(0.5)),
+        ..PROPOSED
+    });
+    check_refused(ConstantBuilder {
+        name: "qa_no_class",
+        class: None,
+        ..PROPOSED
+    });
+}
+
+negative_control!(
+    constants_provisional_the_other_gate_rules_still_bind,
+    "a finite proposed threshold in its gap is admitted, so the refusal check must fail on it",
+    expected = "the gate admitted",
+    check_refused(ConstantBuilder {
+        name: "qa_threshold_no_basis",
+        value: Some(Value::Threshold(0.5)),
+        relative_basis: Some(RelativeBasis::Gap {
+            source: CORPUS,
+            below: BELOW,
+            above: ABOVE,
+        }),
+        ..PROPOSED
+    })
+);
+
+// The list by gate.
+
+/// How a provisional-table entry stands after the M1 gate.
+#[derive(Clone, Copy, Debug)]
+enum Stand {
+    /// Confirmed at the M1 gate: unmarked, citing the confirming heading in `decisions.md`.
+    Confirmed,
+    /// Provisional until the gate, citing the calibration requirement.
+    Until(&'static str, &'static str),
+}
+
+/// Every provisional register entry with its gate and calibration requirement, and the entries confirmed at the M1
+/// gate. A snapshot of the register: when an entry's gate or requirement moves, this table moves with it.
+const TABLE: [(&str, Stand); 52] = [
+    ("log_floor_d_min", Stand::Confirmed),
+    ("log_floor_dE_max", Stand::Confirmed),
+    ("log_floor_dLz_max", Stand::Confirmed),
+    ("log_floor_dE_reg_max", Stand::Until("M3", "REQ-PAY-111")),
+    ("log_floor_closure_min", Stand::Confirmed),
+    ("log_floor_rho_ratio", Stand::Until("M2", "REQ-TOOL-163")),
+    ("log_floor_r_min_pair_0", Stand::Until("M2", "REQ-TOOL-163")),
+    ("hatch_violet", Stand::Confirmed),
+    ("hatch_cyan", Stand::Confirmed),
+    ("hatch_half_period", Stand::Confirmed),
+    ("eps_m01", Stand::Until("M2", "REQ-DEC-039")),
+    ("r_pole", Stand::Until("M3", "REQ-INT-086")),
+    ("tanh_sat", Stand::Until("M2", "REQ-DEC-047")),
+    ("k_max", Stand::Until("M2", "REQ-CHART-044")),
+    ("gamma_k", Stand::Until("M2", "REQ-CHART-044")),
+    ("diverging_x0_E_0", Stand::Until("M7", "REQ-COL-066")),
+    ("diverging_x0_Lz_0", Stand::Until("M7", "REQ-COL-066")),
+    ("shape_vec_js_tol", Stand::Until("M2", "REQ-CHART-049")),
+    ("shape_roundtrip_bound", Stand::Until("M2", "REQ-CHART-053")),
+    ("eps_phys", Stand::Until("M2", "REQ-ENC-024")),
+    ("lock_tolerance", Stand::Until("M2", "REQ-CHART-158")),
+    ("lock_solve_tolerance", Stand::Until("M2", "REQ-CHART-158")),
+    ("near_match_tolerance", Stand::Until("M2", "REQ-GUI-428")),
+    ("decode_sanity", Stand::Until("M2", "REQ-ENC-027")),
+    ("zero_class", Stand::Until("M2", "REQ-ENC-037")),
+    ("literature_import_tol", Stand::Until("M2", "REQ-VAL-120")),
+    ("burrau_nu_half_tol", Stand::Until("M2", "REQ-VAL-118")),
+    ("burrau_theta_min", Stand::Until("M2", "REQ-CHART-045")),
+    ("burrau_theta_max", Stand::Until("M2", "REQ-CHART-045")),
+    ("burrau_theta_lz_k", Stand::Until("M2", "REQ-CHART-046")),
+    (
+        "burrau_theta_lz_fraction",
+        Stand::Until("M2", "REQ-CHART-046"),
+    ),
+    (
+        "burrau_theta_lz_gamma_k",
+        Stand::Until("M2", "REQ-CHART-141"),
+    ),
+    ("step_reversal_tol", Stand::Until("M3", "REQ-VAL-191")),
+    ("step_reversal_edge_f64", Stand::Until("M3", "REQ-VAL-191")),
+    ("step_reversal_edge_f32", Stand::Until("M3", "REQ-VAL-191")),
+    ("step_reversal_edge_max", Stand::Until("M3", "REQ-VAL-191")),
+    ("nsub_table_max", Stand::Until("M3", "REQ-INT-094")),
+    (
+        "suspect_energy_threshold",
+        Stand::Until("M3", "REQ-INT-085"),
+    ),
+    ("suspect_lz_threshold", Stand::Until("M3", "REQ-INT-085")),
+    ("drift_lin_r_E", Stand::Until("M3", "REQ-TOOL-150")),
+    ("drift_lin_r_Lz", Stand::Until("M3", "REQ-TOOL-150")),
+    ("tau_i", Stand::Until("M2", "REQ-ENC-035")),
+    ("sinc_cut", Stand::Until("M2", "REQ-DEC-054")),
+    ("sinc_bound", Stand::Until("M2", "REQ-DEC-054")),
+    ("escape_window", Stand::Until("M3", "REQ-EVT-033")),
+    ("tau", Stand::Until("M3", "REQ-EVT-025")),
+    ("chazy_epsilon", Stand::Until("M7", "REQ-EVT-028")),
+    ("chazy_h_far", Stand::Until("M7", "REQ-EVT-029")),
+    ("chazy_os_ratio", Stand::Until("M7", "REQ-EVT-030")),
+    ("chazy_delta", Stand::Until("M7", "REQ-EVT-029")),
+    ("delta_dep", Stand::Until("M3", "REQ-VAL-055")),
+    ("delta_sync", Stand::Until("M3", "REQ-INT-080")),
+];
+
+/// The stand `TABLE` gives `name`.
+fn stand(name: &str) -> Stand {
+    TABLE
+        .iter()
+        .find(|t| t.0 == name)
+        .unwrap_or_else(|| panic!("`{name}` is not in the table"))
+        .1
+}
+
+/// The register entry `name`.
+fn register_entry(name: &str) -> ConstantBuilder {
+    *REGISTER
+        .iter()
+        .find(|k| k.name == name)
+        .unwrap_or_else(|| panic!("the register holds no `{name}`"))
+}
+
+/// `k` stands as `want`: confirmed, it is unmarked and cites the confirming heading of `decisions.md`; provisional,
+/// it is marked until the gate and cites the calibration requirement.
+fn check_stand(k: &ConstantBuilder, want: Stand) {
+    let name = k.name;
+    match want {
+        Stand::Confirmed => {
+            assert_eq!(k.provisional, None, "`{name}` is still provisional");
+            let Some(Citation::Corpus {
+                file: "docs/history/decisions.md",
+                section,
+            }) = k.citation
+            else {
+                panic!(
+                    "`{name}` does not cite R-428 in decisions.md: {:?}",
+                    k.citation
+                )
+            };
+            let decisions = std::fs::read_to_string(
+                std::path::Path::new(crate::manifest_dir()).join("../../docs/history/decisions.md"),
+            )
+            .expect("read decisions.md");
+            assert!(
+                section.starts_with("R-428 ")
+                    && decisions.lines().any(|l| l == format!("## {section}")),
+                "`{name}` does not cite R-428's heading in decisions.md: {section}"
+            );
+        }
+        Stand::Until(gate, req) => {
+            assert_eq!(
+                k.provisional,
+                Some(gate),
+                "`{name}` is not provisional until {gate}"
+            );
+            assert_eq!(
+                k.citation,
+                Some(Citation::Calibration(req)),
+                "`{name}` does not cite {req}"
+            );
+        }
+    }
+}
+
+fn sorted(mut v: Vec<&str>) -> Vec<&str> {
+    v.sort_unstable();
+    v
+}
+
+/// The register's list for each gate M0 … M8 is exactly the table's entries for that gate.
+fn check_lists_by_gate(register: &[ConstantBuilder]) {
+    for n in 0..=8 {
+        let g = format!("M{n}");
+        let want = sorted(
+            TABLE
+                .iter()
+                .filter(|t| matches!(t.1, Stand::Until(u, _) if u == g))
+                .map(|t| t.0)
+                .collect(),
+        );
+        let got = sorted(provisional_until(register, &g));
+        assert_eq!(got, want, "the register's entries provisional until {g}");
+    }
+}
+
+#[test]
+fn constants_provisional_the_register_lists_its_entries_by_gate() {
+    check_lists_by_gate(REGISTER);
+    // Each entry stands as the table says, and the whole register passes the gate.
+    for (name, want) in TABLE {
+        check_stand(&register_entry(name), want);
+    }
+    gate(REGISTER).unwrap_or_else(|e| panic!("the register is refused: {e:?}"));
+}
+
+negative_control!(
+    constants_provisional_the_register_lists_its_entries_by_gate,
+    "a register with one M2 floor's mark removed lists two for M2, so the list check must fail on it",
+    expected = "the register's entries provisional until M2",
+    {
+        let mut r = REGISTER.to_vec();
+        let k = r.iter_mut().find(|k| k.name == "log_floor_rho_ratio").expect("listed");
+        k.provisional = None;
+        check_lists_by_gate(&r);
+    }
+);
+
+mod confirmed_remarked {
+    use super::*;
+    negative_control!(
+        constants_provisional_the_register_lists_its_entries_by_gate,
+        "a register with a confirmed floor marked provisional until M1 again lists it for M1, so the list check must fail",
+        expected = "the register's entries provisional until M1",
+        {
+            let mut r = REGISTER.to_vec();
+            let k = r.iter_mut().find(|k| k.name == "log_floor_d_min").expect("listed");
+            k.provisional = Some("M1");
+            check_lists_by_gate(&r);
+        }
+    );
+}
+
+mod confirmed_cites_the_ruling {
+    use super::*;
+    negative_control!(
+        constants_provisional_the_register_lists_its_entries_by_gate,
+        "a confirmed entry citing its old calibration requirement does not cite R-428, so the stand check must fail",
+        expected = "does not cite R-428",
+        {
+            let mut k = register_entry("hatch_violet");
+            k.citation = Some(Citation::Calibration("REQ-COL-055"));
+            check_stand(&k, Stand::Confirmed);
+        }
+    );
+}
+
+#[test]
+fn constants_provisional_the_list_is_exact_on_a_fixture() {
+    let r = [
+        ConstantBuilder {
+            name: "qa_a",
+            ..PROPOSED
+        },
+        ConstantBuilder {
+            name: "qa_b",
+            provisional: Some("M2"),
+            ..PROPOSED
+        },
+        ConstantBuilder {
+            name: "qa_c",
+            provisional: None,
+            citation: Some(CORPUS),
+            ..PROPOSED
+        },
+        ConstantBuilder {
+            name: "qa_d",
+            ..PROPOSED
+        },
+    ];
+    assert_eq!(provisional_until(&r, "M1"), ["qa_a", "qa_d"], "until M1");
+    assert_eq!(provisional_until(&r, "M2"), ["qa_b"], "until M2");
+    assert!(provisional_until(&r, "M3").is_empty(), "until M3");
+}
+
+negative_control!(
+    constants_provisional_the_list_is_exact_on_a_fixture,
+    "the list for M1 holds no M2 entry, so a check expecting one must fail",
+    expected = "until M1",
+    {
+        let r = [
+            ConstantBuilder {
+                name: "qa_a",
+                ..PROPOSED
+            },
+            ConstantBuilder {
+                name: "qa_b",
+                provisional: Some("M2"),
+                ..PROPOSED
+            },
+        ];
+        assert_eq!(provisional_until(&r, "M1"), ["qa_a", "qa_b"], "until M1");
+    }
+);
+
+// The mark is not hashed; the value is.
+
+fn version_with(register: &[ConstantBuilder]) -> u64 {
+    let l = ledger::layout();
+    let entries = ledger::gen::validate(&l).unwrap_or_else(|e| panic!("{e}"));
+    let structs = ledger::payload::structs();
+    let h = Hashed {
+        register,
+        ..Hashed::payload(&l.words, &entries, &structs)
+    };
+    schema_version(&h).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The register with the hashed entry `f16_finite_max` replaced by `edit` of it.
+fn with_finite_max(edit: impl Fn(ConstantBuilder) -> ConstantBuilder) -> Vec<ConstantBuilder> {
+    let mut r = REGISTER.to_vec();
+    let k = r
+        .iter_mut()
+        .find(|k| k.name == "f16_finite_max")
+        .expect("the register holds f16_finite_max");
+    *k = edit(*k);
+    r
+}
+
+/// Marking the hashed `f16_finite_max` provisional (with its calibration citation) until each gate, and moving its
+/// mark between gates, leaves the version; changing its value by `nudge` while marked changes it.
+fn check_mark_not_hashed(nudge: f64) {
+    let base = version_with(REGISTER);
+    for g in ["M0", "M1", "M5", "M8"] {
+        let marked = with_finite_max(|k| ConstantBuilder {
+            citation: Some(Citation::Calibration("REQ-QA-001")),
+            provisional: Some(g),
+            ..k
+        });
+        assert_eq!(
+            version_with(&marked),
+            base,
+            "marking it until {g} changed the version"
+        );
+    }
+    let moved = with_finite_max(|k| ConstantBuilder {
+        value: Some(Value::Exact(k.number() + nudge)),
+        citation: Some(Citation::Calibration("REQ-QA-001")),
+        provisional: Some("M1"),
+        ..k
+    });
+    assert_ne!(
+        version_with(&moved),
+        base,
+        "changing the marked value left the version"
+    );
+}
+
+#[test]
+fn constants_provisional_the_mark_is_not_hashed_its_value_is() {
+    check_mark_not_hashed(-1.0);
+}
+
+negative_control!(
+    constants_provisional_the_mark_is_not_hashed_its_value_is,
+    "a zero nudge leaves the value, so the value-change check must fail",
+    expected = "changing the marked value left the version",
+    check_mark_not_hashed(0.0)
+);
+
+// The six log floors, from the register.
+
+/// The six log fields with no ledger floor, with their proposed floors.
+const FLOORS: [(&str, f64); 6] = [
+    ("d_min", 1.0 / 16_384.0),          // 2⁻¹⁴
+    ("dE_max", 1.0 / 1_048_576.0),      // 2⁻²⁰
+    ("dLz_max", 1.0 / 1_048_576.0),     // 2⁻²⁰
+    ("closure_min", 1.0 / 8_388_608.0), // 2⁻²³
+    ("rho_ratio", 1.0 / 8_388_608.0),   // 2⁻²³
+    ("r_min_pair_0", 1.0 / 16_384.0),   // 2⁻¹⁴
+];
+
+fn register_floor(field: &str) -> ConstantBuilder {
+    register_entry(&format!("log_floor_{field}"))
+}
+
+fn ledger_entry(field: &str) -> Entry {
+    let l = ledger::layout();
+    ledger::gen::validate(&l)
+        .unwrap_or_else(|e| panic!("{e}"))
+        .into_iter()
+        .find(|e| e.name == field)
+        .unwrap_or_else(|| panic!("no ledger entry `{field}`"))
+}
+
+/// The WGSL literal the generated view of `field` divides `|raw|` by.
+fn wgsl_floor(field: &str) -> f32 {
+    let l = ledger::layout();
+    let entries = ledger::gen::validate(&l).unwrap_or_else(|e| panic!("{e}"));
+    let wgsl = numeric_view(&l.words, &entries, field, None)
+        .unwrap_or_else(|| panic!("no view of `{field}`"));
+    let squashed: String = wgsl.chars().filter(|c| !c.is_whitespace()).collect();
+    let key = "1.0-1.0/(1.0+log(1.0+abs(raw)/";
+    let at = squashed
+        .find(key)
+        .unwrap_or_else(|| panic!("`{field}`'s view has no log place"));
+    let rest = &squashed[at + key.len()..];
+    let end = rest.find(')').expect("the literal ends");
+    rest[..end]
+        .trim_end_matches('f')
+        .parse()
+        .expect("a float literal")
+}
+
+/// `floor` is the log floor the view of `field` places with, in the CPU twin and in the WGSL.
+fn check_view_floor(field: &str, floor: f64) {
+    let n = NumericView::of(&ledger_entry(field))
+        .unwrap_or_else(|| panic!("`{field}` has no numeric view"));
+    for x in [
+        0.0,
+        floor / 3.0,
+        floor,
+        7.0 * floor,
+        1e-3,
+        0.5,
+        3.0,
+        -2.0 * floor,
+    ] {
+        let want = 1.0 - 1.0 / (1.0 + (1.0 + f64::abs(x) / floor).ln());
+        let got = n.compact(x);
+        assert!(
+            (got - want).abs() <= 1e-12,
+            "`{field}` places {x} at {got}, not {want} by its floor {floor}"
+        );
+    }
+    assert_eq!(
+        wgsl_floor(field).to_bits(),
+        (floor as f32).to_bits(),
+        "`{field}`'s WGSL floor is not {floor}"
+    );
+}
+
+#[test]
+fn numeric_view_template_each_log_view_reads_its_register_floor() {
+    for (field, proposed) in FLOORS {
+        let k = register_floor(field);
+        assert_eq!(
+            k.number(),
+            proposed,
+            "`log_floor_{field}` is not its proposed value"
+        );
+        check_stand(&k, stand(k.name));
+        check_view_floor(field, k.number());
+    }
+}
+
+negative_control!(
+    numeric_view_template_each_log_view_reads_its_register_floor,
+    "d_min's view checked against closure_min's floor fails",
+    expected = "by its floor",
+    check_view_floor("d_min", register_floor("closure_min").number())
+);
+
+mod replaced_epsilon {
+    use super::*;
+    negative_control!(
+        numeric_view_template_each_log_view_reads_its_register_floor,
+        "the replaced single ε = 2⁻²⁴ is not dE_max's floor, so the check must fail on it",
+        expected = "by its floor",
+        check_view_floor("dE_max", 2f64.powi(-24))
+    );
+}
+
+/// Two log fields with different floors place the same `|x|` differently; two with the same floor alike.
+fn check_places_differ(a: &str, b: &str) {
+    let na = NumericView::of(&ledger_entry(a)).expect("a view");
+    let nb = NumericView::of(&ledger_entry(b)).expect("a view");
+    for x in [1e-6, 1e-4, 1e-2, 0.5] {
+        assert_ne!(
+            na.compact(x),
+            nb.compact(x),
+            "`{a}` and `{b}` place {x} alike"
+        );
+    }
+}
+
+#[test]
+fn numeric_view_template_different_floors_place_the_same_x_differently() {
+    check_places_differ("d_min", "closure_min");
+    check_places_differ("dE_max", "r_min_pair_0");
+    check_places_differ("dLz_max", "rho_ratio");
+}
+
+negative_control!(
+    numeric_view_template_different_floors_place_the_same_x_differently,
+    "d_min and r_min_pair_0 share 2⁻¹⁴, so the check must fail on them",
+    expected = "place",
+    check_places_differ("d_min", "r_min_pair_0")
+);
+
+// The hatch from the register.
+
+/// The number of the register entry `name`, checked confirmed: unmarked and citing the M1 confirmation.
+fn hatch_number(name: &str) -> f64 {
+    let k = register_entry(name);
+    check_stand(&k, Stand::Confirmed);
+    k.number()
+}
+
+/// The hatch entries: violet `#9B00FF`, cyan `#48FFFF`, a 4 px stripe.
+fn check_hatch_entries(violet: u32, cyan: u32, half_period: u32) {
+    assert_eq!(
+        hatch_number("hatch_violet"),
+        f64::from(violet),
+        "hatch_violet"
+    );
+    assert_eq!(hatch_number("hatch_cyan"), f64::from(cyan), "hatch_cyan");
+    assert_eq!(
+        hatch_number("hatch_half_period"),
+        f64::from(half_period),
+        "hatch_half_period"
+    );
+}
+
+#[test]
+fn constants_provisional_hatch_entries_are_the_proposal() {
+    check_hatch_entries(0x9B00FF, 0x48FFFF, 4);
+}
+
+negative_control!(
+    constants_provisional_hatch_entries_are_the_proposal,
+    "violet and cyan swapped are caught",
+    expected = "hatch_violet",
+    check_hatch_entries(0x48FFFF, 0x9B00FF, 4)
+);
+
+/// The f32 unit roundoff, 2⁻²⁴ (`n_norm_tol`'s U).
+const U: f64 = 1.0 / 16_777_216.0;
+
+/// The register entry `name` of `register`.
+fn entry_of(register: &[ConstantBuilder], name: &str) -> ConstantBuilder {
+    *register
+        .iter()
+        .find(|k| k.name == name)
+        .unwrap_or_else(|| panic!("the register holds no `{name}`"))
+}
+
+// `r_pole`.
+
+/// `k` is the `r_pole` entry: 0.01, canonical units, provisional until M3.
+fn check_r_pole(k: ConstantBuilder) {
+    assert_eq!(k.value, Some(Value::Exact(0.01)), "`r_pole`'s value");
+    assert_eq!(
+        k.class,
+        Some(Admissibility::CanonicalUnits),
+        "`r_pole`'s class"
+    );
+    assert_eq!(
+        k.provisional,
+        Some("M3"),
+        "`r_pole` is not provisional until M3"
+    );
+    assert_eq!(
+        k.citation,
+        Some(Citation::Calibration("REQ-INT-086")),
+        "`r_pole` does not cite its calibration requirement"
+    );
+    k.build()
+        .unwrap_or_else(|e| panic!("`r_pole` does not build: {e}"));
+}
+
+#[test]
+fn r_pole_is_the_entry_provisional_until() {
+    check_r_pole(entry_of(REGISTER, "r_pole"));
+}
+
+negative_control!(
+    r_pole_is_the_entry_provisional_until,
+    "r_pole confirmed outright at M1, its mark removed, is not provisional until M3",
+    expected = "`r_pole` is not provisional until M3",
+    check_r_pole(ConstantBuilder {
+        provisional: None,
+        ..entry_of(REGISTER, "r_pole")
+    })
+);
+
+#[cfg(feature = "controls")]
+mod r_pole_value {
+    use super::*;
+    negative_control!(
+        r_pole_is_the_entry_provisional_until,
+        "a pole radius of 2e-3, the parity allowance's edge, is not the entry's 0.01",
+        expected = "`r_pole`'s value",
+        check_r_pole(ConstantBuilder {
+            value: Some(Value::Exact(2e-3)),
+            ..entry_of(REGISTER, "r_pole")
+        })
+    );
+}
+
+// `n_norm_tol`.
+
+/// `k` is the `n_norm_tol` entry: 64 U = 2⁻¹⁸ exactly, canonical units, unmarked, citing a heading of
+/// `decisions.md` that is the ruling the entry cites.
+fn check_n_norm_tol(k: ConstantBuilder) {
+    assert_eq!(64.0 * U, 2f64.powi(-18), "64 U is 2⁻¹⁸");
+    assert_eq!(
+        k.value,
+        Some(Value::Exact(64.0 * U)),
+        "`n_norm_tol`'s value"
+    );
+    assert_eq!(
+        k.class,
+        Some(Admissibility::CanonicalUnits),
+        "`n_norm_tol`'s class"
+    );
+    assert_eq!(k.provisional, None, "`n_norm_tol` is still provisional");
+    let Some(Citation::Corpus {
+        file: "docs/history/decisions.md",
+        section,
+    }) = k.citation
+    else {
+        panic!(
+            "`n_norm_tol` does not cite R-433 in decisions.md: {:?}",
+            k.citation
+        )
+    };
+    let decisions = std::fs::read_to_string(
+        std::path::Path::new(crate::manifest_dir()).join("../../docs/history/decisions.md"),
+    )
+    .expect("read decisions.md");
+    assert!(
+        section.starts_with("R-433 ") && decisions.lines().any(|l| l == format!("## {section}")),
+        "`n_norm_tol` does not cite R-433's heading in decisions.md: {section}"
+    );
+    k.build()
+        .unwrap_or_else(|e| panic!("`n_norm_tol` does not build: {e}"));
+}
+
+#[test]
+fn n_norm_tol_is_64_u_confirmed_by() {
+    check_n_norm_tol(entry_of(REGISTER, "n_norm_tol"));
+    assert_eq!(
+        ledger::constants::N_NORM_TOL.number(),
+        64.0 * U,
+        "the tolerance code reads is not 64 U"
+    );
+}
+
+negative_control!(
+    n_norm_tol_is_64_u_confirmed_by,
+    "a tolerance of 128 U is not the entry's 64 U",
+    expected = "`n_norm_tol`'s value",
+    check_n_norm_tol(ConstantBuilder {
+        value: Some(Value::Exact(128.0 * U)),
+        ..entry_of(REGISTER, "n_norm_tol")
+    })
+);
+
+#[cfg(feature = "controls")]
+mod n_norm_tol_citation {
+    use super::*;
+    negative_control!(
+        n_norm_tol_is_64_u_confirmed_by,
+        "an entry citing R-428's heading, the first M1 ruling, does not cite R-433",
+        expected = "does not cite R-433's heading",
+        check_n_norm_tol(ConstantBuilder {
+            citation: entry_of(REGISTER, "hatch_violet").citation,
+            ..entry_of(REGISTER, "n_norm_tol")
+        })
+    );
+}
+
+// Neither `r_pole` nor `n_norm_tol` is hashed.
+
+/// `register` with the entry `name` given the value `v`.
+fn with_value(register: &[ConstantBuilder], name: &str, v: f64) -> Vec<ConstantBuilder> {
+    let mut r = register.to_vec();
+    let k = r
+        .iter_mut()
+        .find(|k| k.name == name)
+        .unwrap_or_else(|| panic!("the register holds no `{name}`"));
+    k.value = Some(Value::Exact(v));
+    r
+}
+
+/// The register's version is unchanged by changing the value of each of `names`.
+fn check_values_unhashed(names: &[&str]) {
+    let base = version_with(REGISTER);
+    for name in names {
+        let v = entry_of(REGISTER, name).number();
+        assert_eq!(
+            version_with(&with_value(REGISTER, name, 2.0 * v + 1.0)),
+            base,
+            "changing `{name}`'s value changed the version"
+        );
+    }
+}
+
+/// The register's version is unchanged by removing all of `names`, and by changing each one's value.
+fn check_unhashed(names: &[&str]) {
+    let without: Vec<ConstantBuilder> = REGISTER
+        .iter()
+        .filter(|k| !names.contains(&k.name))
+        .copied()
+        .collect();
+    assert_eq!(
+        version_with(&without),
+        version_with(REGISTER),
+        "removing {names:?} changed the version"
+    );
+    check_values_unhashed(names);
+}
+
+#[test]
+fn neither_is_hashed() {
+    check_unhashed(&["r_pole", "n_norm_tol"]);
+}
+
+negative_control!(
+    neither_is_hashed,
+    "f16_finite_max decides stored bits and is hashed, so changing its value changes the version",
+    expected = "changed the version",
+    check_values_unhashed(&["f16_finite_max"])
+);
+
+/// `k` holds the provisional number, inside its recorded range.
+fn check_tau_value(k: &ConstantBuilder) {
+    let Some(Value::Exact(v)) = k.value else {
+        panic!("`tau` holds no exact number: {:?}", k.value)
+    };
+    assert_eq!(v, 1e-3, "`tau` is not its provisional number");
+    assert!(
+        (7.04e-5..=2.70e-2).contains(&v),
+        "`tau` {v} is outside the recorded range"
+    );
+}
+
+#[test]
+fn tau_is_the_provisional_number() {
+    check_tau_value(&register_tau());
+    assert_eq!(
+        ledger::constants::TAU.value,
+        register_tau().value,
+        "`TAU` and the register's `tau`"
+    );
+}
+
+negative_control!(
+    tau_is_the_provisional_number,
+    "a `tau` of 1e-2, in the range but not the provisional number, fails",
+    expected = "not its provisional number",
+    check_tau_value(&ConstantBuilder {
+        value: Some(Value::Exact(1e-2)),
+        ..register_tau()
+    })
+);
+
+/// The block of `docs/history/requirements.yaml` that defines `id`.
+fn requirement(requirements_plan: &str, id: &str) -> Option<String> {
+    let head = format!("- id: {id}\n");
+    let from = requirements_plan.find(&head)? + head.len();
+    let rest = &requirements_plan[from..];
+    let end = rest.find("\n- id: ").unwrap_or(rest.len());
+    Some(rest[..end].to_string())
+}
+
+/// `id` is a calibration requirement at milestone M3 in `requirements_plan`.
+fn check_calibration_cited(requirements_plan: &str, id: &str) {
+    let block = requirement(requirements_plan, id)
+        .unwrap_or_else(|| panic!("{id} is not in the requirements_plan"));
+    assert!(
+        block.contains("\n  kind: calibration") || block.starts_with("  kind: calibration"),
+        "{id} is not a calibration"
+    );
+    assert!(block.contains("\n  milestone: M3"), "{id} is not at M3");
+}
+
+fn requirements_plan() -> String {
+    std::fs::read_to_string(
+        std::path::Path::new(crate::manifest_dir()).join("../../docs/history/requirements.yaml"),
+    )
+    .expect("read docs/history/requirements.yaml")
+}
+
+#[test]
+fn tau_cites_a_calibration_at() {
+    let Some(Citation::Calibration(id)) = register_tau().citation else {
+        panic!(
+            "`tau` cites no calibration requirement: {:?}",
+            register_tau().citation
+        )
+    };
+    check_calibration_cited(&requirements_plan(), id);
+}
+
+negative_control!(
+    tau_cites_a_calibration_at,
+    "REQ-EVT-024, the provisional value's own requirement, is not the calibration that confirms it",
+    expected = "REQ-EVT-024 is not a calibration",
+    check_calibration_cited(&requirements_plan(), "REQ-EVT-024")
 );

@@ -1,18 +1,7 @@
-//! QA tests for TASK-M2-54, written from REQ-GEN-045, R-699 and dd_generation_root §3.8, not from the implementation.
-//! - REQ-GEN-045 (`qa_m2_54_entry_*`): the register holds one `arctan_sum_bits`, a confirmed entry: 100 exactly, unmarked,
-//!   citing R-699's own heading in `decisions.md`, the class R-699 lets stand (`canonical-units`), and it passes the
-//!   metadata gate; no gate's list holds it; `sum_bits()` reads 100.
-//! - REQ-GEN-045, "the generated `arctan.rs` unchanged" (`qa_m2_54_generated_*`): the emitter's one file and the
-//!   checked-in file both hash to [`ARCTAN_FNV`], the FNV-1a of the file as it stood before this task.
-//! - R-699, "Not hashed into the schema version" (`qa_m2_54_unhashed`): the register without the entry, or with another
-//!   value, has the same version.
-//! - dd_generation_root §3.8, the deliverable (`qa_m2_54_doc_*`): one row, four columns, the confirmed table's, citing
-//!   R-699, and R-699's dated note beside it; the provisional table's five columns no longer hold it.
-//!
-//! Each test has a registered negative control (R-176).
-
-// The file name `qa_TASK-M2-54` gives a crate name that is not snake case.
-#![allow(non_snake_case)]
+//! The `arctan_sum_bits` register entry: one confirmed entry, 100 exactly, unmarked, citing its own heading in
+//! `decisions.md`, in the `canonical-units` class, on no gate's list, read by `sum_bits()`; the emitted `arctan.rs` is
+//! the file as it stood before the entry was confirmed; the entry is not hashed into the schema version; and the
+//! design doc's one row for it is in the confirmed table, beside its dated note. Each test registers its negative control.
 
 #[cfg(feature = "controls")]
 use ledger::constants::ARCTAN_SUM_BITS;
@@ -25,11 +14,11 @@ use ledger::gen::arctan::{emit, sum_bits, ARCTAN_PATH};
 use ledger::version::{schema_version, Hashed};
 use validation::negative_control;
 
-/// The start of R-699's heading in `decisions.md`.
+/// The start of the entry's heading in `decisions.md`.
 const R699: &str = "## R-699 — ";
 
 /// FNV-1a (64-bit) of `crates/kernel/src/generated/arctan.rs` at this task's merge base, a0225c68, 1217 bytes, taken from
-/// that commit's blob with git and Python, never from this task's emitter. REQ-GEN-045: the file is unchanged.
+/// that commit's blob with git and Python, never from the emitter: confirming the entry leaves the file unchanged.
 const ARCTAN_FNV: u64 = 0x551d_c88b_00f9_54ea;
 
 fn root_file(path: &str) -> String {
@@ -47,17 +36,17 @@ fn fnv1a(text: &str) -> u64 {
     })
 }
 
-/// The only line of `decisions.md` that heads R-699, without its `## `.
-fn r699_heading(decisions: &str) -> &str {
+/// The only line of `decisions.md` that heads the entry's ruling, without its `## `.
+fn decisions_heading(decisions: &str) -> &str {
     let mut heads = decisions.lines().filter(|l| l.starts_with(R699));
     let head = heads.next().expect("decisions.md has no R-699 heading");
     assert!(heads.next().is_none(), "decisions.md heads R-699 twice");
     &head[3..]
 }
 
-// ── REQ-GEN-045: the entry ───────────────────────────────────────────────────────────────────────────────────────
+// ── The entry ───────────────────────────────────────────────────────────────────────────────────────
 
-/// `k` stands as REQ-GEN-045 and R-699 say.
+/// `k` stands as its ruling says.
 fn check_entry(k: ConstantBuilder) {
     assert_eq!(k.value, Some(Value::Exact(100.0)), "the entry's value");
     assert_eq!(k.provisional, None, "the entry is marked provisional");
@@ -76,7 +65,7 @@ fn check_entry(k: ConstantBuilder) {
     };
     assert_eq!(
         cited,
-        r699_heading(&decisions),
+        decisions_heading(&decisions),
         "the entry does not cite R-699's heading"
     );
     k.build()
@@ -94,14 +83,14 @@ fn the_entry(register: &[ConstantBuilder]) -> ConstantBuilder {
 }
 
 #[test]
-fn qa_m2_54_entry_is_confirmed() {
+fn entry_is_confirmed() {
     check_entry(the_entry(REGISTER));
     assert_eq!(sum_bits(), 100, "`sum_bits()` does not read 100");
     gate(REGISTER).unwrap_or_else(|e| panic!("the register is refused: {e:?}"));
 }
 
 negative_control!(
-    qa_m2_54_entry_is_confirmed,
+    entry_is_confirmed,
     "the entry as it stood before R-699: its mark and its calibration requirement",
     expected = "the entry is marked provisional",
     check_entry(ConstantBuilder {
@@ -114,7 +103,7 @@ negative_control!(
 mod marked_only {
     use super::*;
     negative_control!(
-        qa_m2_54_entry_is_confirmed,
+        entry_is_confirmed,
         "the mark off but the citation still the calibration requirement",
         expected = "does not cite R-699's heading",
         check_entry(ConstantBuilder {
@@ -127,7 +116,7 @@ mod marked_only {
 mod another_value {
     use super::*;
     negative_control!(
-        qa_m2_54_entry_is_confirmed,
+        entry_is_confirmed,
         "101 writes the same table (the plateau) but is not the value R-699 confirms",
         expected = "the entry's value",
         check_entry(ConstantBuilder {
@@ -140,7 +129,7 @@ mod another_value {
 mod another_class {
     use super::*;
     negative_control!(
-        qa_m2_54_entry_is_confirmed,
+        entry_is_confirmed,
         "a class other than the one R-699 lets stand",
         expected = "the entry's class",
         check_entry(ConstantBuilder {
@@ -153,7 +142,7 @@ mod another_class {
 mod another_heading {
     use super::*;
     negative_control!(
-        qa_m2_54_entry_is_confirmed,
+        entry_is_confirmed,
         "R-699 in a section text that is not its heading",
         expected = "does not cite R-699's heading",
         check_entry(ConstantBuilder {
@@ -169,7 +158,7 @@ mod another_heading {
 mod duplicated {
     use super::*;
     negative_control!(
-        qa_m2_54_entry_is_confirmed,
+        entry_is_confirmed,
         "a register holding the entry twice",
         expected = "entries",
         {
@@ -189,12 +178,12 @@ fn check_on_no_list(register: &[ConstantBuilder]) {
 }
 
 #[test]
-fn qa_m2_54_entry_is_on_no_list() {
+fn entry_is_on_no_list() {
     check_on_no_list(REGISTER);
 }
 
 negative_control!(
-    qa_m2_54_entry_is_on_no_list,
+    entry_is_on_no_list,
     "the entry marked until M2 is on M2's list",
     expected = "the entry is on M2's list",
     check_on_no_list(&[ConstantBuilder {
@@ -204,7 +193,7 @@ negative_control!(
     }])
 );
 
-// ── REQ-GEN-045: the generated file ──────────────────────────────────────────────────────────────────────────────
+// ── The generated file ──────────────────────────────────────────────────────────────────────────────
 
 /// `text` is the file as it stood before this task.
 fn check_unchanged(text: &str) {
@@ -212,7 +201,7 @@ fn check_unchanged(text: &str) {
 }
 
 #[test]
-fn qa_m2_54_generated_file_is_unchanged() {
+fn generated_file_is_unchanged() {
     let files = emit(&[], &[]);
     assert_eq!(files.len(), 1, "the emitter's files");
     assert_eq!(files[0].path.to_str(), Some(ARCTAN_PATH), "the file's path");
@@ -221,13 +210,13 @@ fn qa_m2_54_generated_file_is_unchanged() {
 }
 
 negative_control!(
-    qa_m2_54_generated_file_is_unchanged,
+    generated_file_is_unchanged,
     "one hex digit of the file changed",
     expected = "the file changed",
     check_unchanged(&arctan_file().replacen("0x1FD5_BA9A", "0x1FD5_BA9B", 1))
 );
 
-// ── R-699: not hashed ────────────────────────────────────────────────────────────────────────────────────────────
+// ── Not hashed ────────────────────────────────────────────────────────────────────────────────────────────
 
 fn version_with(register: &[ConstantBuilder]) -> u64 {
     let l = ledger::layout();
@@ -256,7 +245,7 @@ fn check_value_unhashed(name: &str) {
 }
 
 #[test]
-fn qa_m2_54_unhashed() {
+fn unhashed() {
     check_value_unhashed("arctan_sum_bits");
     let without: Vec<_> = REGISTER
         .iter()
@@ -271,7 +260,7 @@ fn qa_m2_54_unhashed() {
 }
 
 negative_control!(
-    qa_m2_54_unhashed,
+    unhashed,
     "f16_finite_max decides stored bits and is hashed",
     expected = "changed the version",
     check_value_unhashed("f16_finite_max")
@@ -285,7 +274,7 @@ fn cells(row: &str) -> Vec<&str> {
     inner.split(" | ").map(str::trim).collect()
 }
 
-/// `doc` holds the entry's one row, in the confirmed table's four columns (name, value, class, citation), and R-699's
+/// `doc` holds the entry's one row, in the confirmed table's four columns (name, value, class, citation), and its
 /// dated note after it.
 fn check_doc(doc: &str) {
     let rows: Vec<&str> = doc
@@ -310,12 +299,12 @@ fn check_doc(doc: &str) {
 }
 
 #[test]
-fn qa_m2_54_doc_row_is_in_the_confirmed_table() {
+fn doc_row_is_in_the_confirmed_table() {
     check_doc(&root_file("docs/design/principia_dd_generation_root.md"));
 }
 
 negative_control!(
-    qa_m2_54_doc_row_is_in_the_confirmed_table,
+    doc_row_is_in_the_confirmed_table,
     "the provisional table's row, as it stood before this task",
     expected = "the row is not the confirmed table's",
     check_doc(
@@ -327,7 +316,7 @@ negative_control!(
 mod no_note {
     use super::*;
     negative_control!(
-        qa_m2_54_doc_row_is_in_the_confirmed_table,
+        doc_row_is_in_the_confirmed_table,
         "the row moved, its dated note dropped",
         expected = "R-699's dated note",
         check_doc("| `arctan_sum_bits` | 100, a working precision | canonical-units | R-699 |\n")
@@ -337,7 +326,7 @@ mod no_note {
 mod both_tables {
     use super::*;
     negative_control!(
-        qa_m2_54_doc_row_is_in_the_confirmed_table,
+        doc_row_is_in_the_confirmed_table,
         "the row added to the confirmed table and left in the provisional one",
         expected = "§3.8's rows",
         check_doc(

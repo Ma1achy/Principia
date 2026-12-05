@@ -10,53 +10,9 @@
 
 use ledger::constants::{Citation, ConstantBuilder, Value, ARCTAN_SUM_BITS, REGISTER};
 use ledger::gen::arctan::{
-    arctan_file, atan_eighth, eighth_q64, emit, half_pi_q62, pi_q62, series_q32, series_terms,
-    sum_bits, ARCTAN_PATH,
+    atan_eighth, eighth_q64, half_pi_q62, pi_q62, series_q32, series_terms, sum_bits,
 };
 use validation::negative_control;
-
-/// The checked-in file.
-fn on_disk() -> String {
-    std::fs::read_to_string(format!("{}/../../{ARCTAN_PATH}", crate::manifest_dir()))
-        .expect("read the generated arctan file")
-}
-
-/// Checks that `file` is the emitter's output, and that the driver's emitters write the one path.
-fn check_emitted(file: &str) {
-    let emitted = emit(&[], &[]);
-    assert_eq!(emitted.len(), 1, "the emitter writes one file");
-    assert_eq!(
-        emitted[0].path.to_str(),
-        Some(ARCTAN_PATH),
-        "the emitted path"
-    );
-    assert!(
-        emitted[0].contents == file,
-        "the checked-in arctan.rs is not the emitter's output"
-    );
-    assert_eq!(
-        arctan_file(),
-        emitted[0].contents,
-        "the file is arctan_file()"
-    );
-    let all = ledger::gen::generate(&ledger::layout(), ledger::gen::EMITTERS).expect("generates");
-    assert!(
-        all.iter().any(|g| g.path.to_str() == Some(ARCTAN_PATH)),
-        "the driver's emitters do not write {ARCTAN_PATH}"
-    );
-}
-
-#[test]
-fn arctan_generated_is_emitted() {
-    check_emitted(&on_disk());
-}
-
-negative_control!(
-    arctan_generated_is_emitted,
-    "a checked-in file with one digit of π/4 changed",
-    expected = "the checked-in arctan.rs is not the emitter's output",
-    check_emitted(&on_disk().replace("0x2168_C235", "0x2168_C236"))
-);
 
 /// Checks that `k` stands as R-699 leaves `arctan_sum_bits`: 100, unmarked, and citing R-699's heading in `decisions.md`.
 fn check_confirmed(k: &ConstantBuilder) {

@@ -9,6 +9,7 @@ use ledger::constants::{Admissibility, Citation, ConstantBuilder, Value, REGISTE
 use ledger::gen;
 use ledger::layout;
 use ledger::payload;
+use ledger::schema::Ledger;
 use ledger::version::{schema_version, Hashed, STORED_BITS};
 use validation::negative_control;
 
@@ -102,4 +103,89 @@ negative_control!(
             .collect();
         check_entry("theta_ref_none", &hashed);
     }
+);
+
+/// The register's entry `name`.
+fn register_entry(name: &str) -> ConstantBuilder {
+    *REGISTER
+        .iter()
+        .find(|k| k.name == name)
+        .unwrap_or_else(|| panic!("`{name}` is not in the register"))
+}
+
+/// The schema version of `ledger` under `register`.
+fn version_of_ledger(ledger: &Ledger, register: &[ConstantBuilder]) -> u64 {
+    let entries = gen::validate(ledger).expect("the ledger validates");
+    let structs = payload::structs();
+    let quad = payload::QUAD_REDUCTION.to_vec();
+    schema_version(&Hashed {
+        quad_reduction: &quad,
+        register,
+        ..Hashed::payload(&ledger.words, &entries, &structs)
+    })
+    .expect("the schema version")
+}
+
+/// `name`'s value changed by one moves the schema version.
+fn check_moves_version(name: &str) {
+    let base = version_of_ledger(&layout(), REGISTER);
+    let k = register_entry(name);
+    let v = match k.value {
+        Some(Value::Exact(v)) | Some(Value::Threshold(v)) => v,
+        other => panic!("`{name}` has no number: {other:?}"),
+    };
+    let edited: Vec<ConstantBuilder> = REGISTER
+        .iter()
+        .map(|&e| {
+            if e.name == name {
+                ConstantBuilder {
+                    value: Some(match e.value {
+                        Some(Value::Threshold(_)) => Value::Threshold(v * 0.5),
+                        _ => Value::Exact(v - 1.0),
+                    }),
+                    ..e
+                }
+            } else {
+                e
+            }
+        })
+        .collect();
+    assert_ne!(
+        version_of_ledger(&layout(), &edited),
+        base,
+        "changing `{name}`'s value did not change the schema version (hashed)"
+    );
+}
+
+/// The two entries: in the register at 65535, an achievable maximum citing the pole-reference ruling, and each moves the version alone.
+fn check_theta_ref_entries(names: &[&str]) {
+    for &name in names {
+        let k = register_entry(name);
+        assert_eq!(k.value, Some(Value::Exact(65535.0)), "`{name}`'s value");
+        assert_eq!(
+            k.class,
+            Some(Admissibility::AchievableMaximum),
+            "`{name}`'s class"
+        );
+        match k.citation {
+            Some(Citation::Corpus { file, section }) => assert!(
+                file == "docs/history/decisions.md" && section.starts_with("R-397 "),
+                "`{name}` cites {file} § {section}"
+            ),
+            other => panic!("`{name}` cites {other:?}"),
+        }
+        check_moves_version(name);
+    }
+}
+
+#[test]
+fn theta_ref_entries_each_move_the_version() {
+    check_theta_ref_entries(&["theta_ref_steps", "theta_ref_none"]);
+}
+
+negative_control!(
+    theta_ref_entries_each_move_the_version,
+    "r_pole, which §3.8 does not hash, fails the version check: the check tells hashed from unhashed",
+    expected = "(hashed)",
+    check_moves_version("r_pole")
 );
