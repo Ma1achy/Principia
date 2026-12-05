@@ -175,7 +175,7 @@ fn saved_backbone(text: &str) -> String {
 fn expected_config_text(frames: u64) -> String {
     saved_backbone(&format!(
         concat!(
-            "{{\"frames\":{},",
+            "{{\"decoder\":{},\"frames\":{},",
             "\"render\":{{\"debug_view\":false,\"hover\":{{\"at\":null}},",
             "\"overlays\":{{\"burrau_lattice\":false,\"clamped_saturated\":false,\"class_edges\":false,\"depth_colouring\":false,",
             "\"energy_drift\":false,\"forbidden_region\":false,\"grid\":false,\"nan_invalid_pixels\":false,",
@@ -196,8 +196,16 @@ fn expected_config_text(frames: u64) -> String {
             "\"plane\":{{\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0],\"z0\":[0,0,0,0,0,0,0,0]}},",
             "\"quality\":{{}},\"slice\":{{\"frame\":{{\"normal\":5,\"tau1\":0,\"tau2\":0,\"tilt_map\":\"sheet\",\"tilt_x\":5,\"tilt_y\":5}}}}}}}}"
         ),
+        decoder_text(),
         frames
     ))
+}
+
+/// The header's `decoder` object for the default links: the build hash, schema version and one entry hash per block.
+fn decoder_text() -> String {
+    let links = engine::contract::sim_config::Links::defaults();
+    engine::contract::canonical::to_string(&engine::embed_payload::decoder_record(&links).unwrap())
+        .unwrap()
 }
 
 /// `text` is JSON Lines with `frames` frame lines: every line newline-ended, compact, an object validating against
@@ -299,7 +307,7 @@ fn check_header(text: &str, frames: u64, commit: Option<&str>) {
     assert_eq!(
         config,
         expected_config_text(frames),
-        "the header's config is not the canonical {{scenario, frames, sim, render}}"
+        "the header's config is not the canonical {{scenario, frames, sim, render, decoder}}"
     );
 }
 

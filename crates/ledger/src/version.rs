@@ -19,7 +19,7 @@
 //! constant's citation. [`fnv1a64`] hashes the bytes.
 
 use crate::constants::{Admissibility, ConstantBuilder, Value};
-use crate::links::{Expr, Link, Param, Tunable};
+use crate::links::{Codomain, Expr, Link, Op, Param, Tunable};
 use crate::payload::ReductionMember;
 use crate::schema::{
     Bound, Consumer, Entry, FieldType, Location, Overflow, Provenance, Range, Scale, Storage,
@@ -474,6 +474,109 @@ pub fn canonical(h: &Hashed) -> Result<Vec<u8>, String> {
         c.f64(t.hi);
     });
     Ok(c.0)
+}
+
+/// The registry constants every entry's hash covers: the decode's mirror tie-break and seed-selection floor.
+const EVERY_ENTRY: [&str; 2] = ["delta_lambda", "eps_w"];
+
+/// Whether any of `l`'s trees holds a `tanh` node, the operator `tanh_sat` bounds.
+fn holds_tanh(l: &Link) -> bool {
+    fn any(e: &Expr) -> bool {
+        match e {
+            Expr::Op(Op::Tanh, _) => true,
+            Expr::Op(_, args) => args.iter().any(any),
+            _ => false,
+        }
+    }
+    l.forward.iter().chain(l.inverse).any(any) || any(&l.log_det)
+}
+
+/// The registry constants entry `l` onto `codomain` reaches beyond its own members, sorted by name: `delta_lambda`
+/// and `eps_w` for every entry, `eps_m01` for an entry onto the masses, `tanh_sat` for one whose trees hold `tanh`.
+///
+/// Don't count `artanh` as reaching `tanh_sat`: it does not read the constant, so counting it only over-refuses.
+pub fn entry_constants(l: &Link, codomain: Codomain) -> Vec<&'static str> {
+    let mut names = EVERY_ENTRY.to_vec();
+    if codomain == Codomain::Mass {
+        names.push("eps_m01");
+    }
+    if holds_tanh(l) {
+        names.push("tanh_sat");
+    }
+    names.sort_unstable();
+    names
+}
+
+/// One entry's canonical bytes (§3.9, "Each entry's own hash"): its hashed members as the schema version writes
+/// them, its tunable parameters' declarations, and each constant it reaches by value out of `chart_constants`. A
+/// constant `chart_constants` lacks refuses the entry rather than hash without it.
+pub fn entry_canonical(
+    l: &Link,
+    codomain: Codomain,
+    tunables: &[Tunable],
+    chart_constants: &[Param],
+) -> Result<Vec<u8>, String> {
+    let mut c = Canon::default();
+    c.str("principia link entry");
+    c.link(l);
+    let mut mine: Vec<&Tunable> = tunables.iter().filter(|t| t.entry == l.name).collect();
+    mine.sort_by_key(|t| t.param);
+    c.list(&mine, |c, t| {
+        c.str(t.param);
+        c.f64(t.default);
+        c.f64(t.lo);
+        c.f64(t.hi);
+    });
+    let mut values = Vec::new();
+    for name in entry_constants(l, codomain) {
+        match chart_constants.iter().find(|p| p.name == name) {
+            Some(p) => values.push(p),
+            None => {
+                return Err(format!(
+                    "link `{}` reaches the constant `{name}`, which the registry's chart constants lack",
+                    l.name
+                ))
+            }
+        }
+    }
+    c.list(&values, |c, p| c.param(p));
+    Ok(c.0)
+}
+
+/// The entry hash of `l`: [`fnv1a64`] of [`entry_canonical`].
+pub fn entry_hash_of(
+    l: &Link,
+    codomain: Codomain,
+    tunables: &[Tunable],
+    chart_constants: &[Param],
+) -> Result<u64, String> {
+    entry_canonical(l, codomain, tunables, chart_constants).map(|b| fnv1a64(&b))
+}
+
+fn registered_entry(name: &str) -> Option<&'static (Link, Codomain)> {
+    crate::links::registered()
+        .iter()
+        .find(|(l, _)| l.name == name)
+}
+
+/// The entry hash of the registry's entry `name`, `None` where the registry has no such entry.
+pub fn entry_hash(name: &str) -> Option<u64> {
+    let (link, codomain) = registered_entry(name)?;
+    Some(
+        entry_hash_of(
+            link,
+            *codomain,
+            crate::links::tunables(),
+            crate::links::CHART_CONSTANTS,
+        )
+        .unwrap_or_else(|e| panic!("the link registry: {e}")),
+    )
+}
+
+/// The constants the registry's entry `name` reaches, `None` where the registry has no such entry.
+pub fn entry_constants_named(name: &str) -> Option<Vec<&'static str>> {
+    let (link, codomain) = registered_entry(name)?;
+    Some(entry_constants(link, *codomain))
 }
 
 /// The 64-bit FNV-1a hash of `bytes`. Its offset basis and prime are the published FNV-1a 64-bit parameters, part of

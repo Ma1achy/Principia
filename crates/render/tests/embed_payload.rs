@@ -6,7 +6,8 @@
 //!   top-level, `slice`, `sim` and `ensemble` key sets are exactly the contract's names; `z0` has 8 components; no
 //!   object at any depth has `jitter_frac`.
 //! - `embed_build_hash_refusal`: a record whose decoder differs from the reader's is refused; one whose decoder
-//!   matches is recreated; a schema that differs with the decoder the same is refused too.
+//!   matches is recreated; a schema that differs with the decoder and every link the same is recreated without
+//!   reusing a stored payload.
 //! - `embed_fast_math`: `off` and `on` each survive embed → extract and are the setting recreation restores.
 //! - `embed_colour_spec`: a payload of shipped nodes holds no source and leaves the header's source flag off; an
 //!   ejected node's payload holds its source and sets the flag; an id the reader lacks is a listed fallback that
@@ -16,8 +17,8 @@ use std::collections::BTreeMap;
 
 use render::assemble::Kind;
 use render::embed::payload::{
-    Brightness, Build, Chart, Colour, Ensemble, Escape, FastMath, IntegratorOccupant, Node,
-    Payload, Polarity, Reader, Refusal, Sim, Slice, Tier, FORMAT,
+    Brightness, Build, Chart, Colour, Ensemble, EntryIdentity, Escape, FastMath,
+    IntegratorOccupant, Node, Payload, Polarity, Reader, Refusal, Sim, Slice, Tier, BLOCKS, FORMAT,
 };
 use render::embed::reader::{read, Outcome};
 use render::embed::writer::embed;
@@ -28,6 +29,29 @@ use validation::negative_control;
 
 const WRITER: &str = "00000000000000a1";
 const SCHEMA: &str = "00000000000000b2";
+
+/// The entry hash the fixture's record holds for `block`, and the one a reader holds for that block's link.
+fn hash_of(block: &str) -> String {
+    format!(
+        "{}",
+        1000 + BLOCKS.iter().position(|b| *b == block).unwrap()
+    )
+}
+
+/// A reader's registry holding exactly the fixture's four links, each at the hash the record holds.
+fn registry_entry(id: &str) -> Option<EntryIdentity> {
+    let block = match id {
+        "softplus" => "mass",
+        "periodic" => "alpha",
+        "periodic_beta" => "beta",
+        "unit_sphere" => "momenta",
+        _ => return None,
+    };
+    Some(EntryIdentity {
+        hash: hash_of(block),
+        constants: Vec::new(),
+    })
+}
 
 fn node(id: u32, kind: &str, occupant: Option<&str>, source: Option<&str>) -> Node {
     Node {
@@ -46,6 +70,10 @@ fn payload(fast_math: FastMath, nodes: Vec<Node>) -> Payload {
             decoder: WRITER.to_owned(),
             schema: SCHEMA.to_owned(),
             format: FORMAT.to_owned(),
+            entries: BLOCKS
+                .iter()
+                .map(|b| ((*b).to_owned(), hash_of(b)))
+                .collect(),
         },
         slice: Slice {
             chart: Chart {
@@ -61,7 +89,7 @@ fn payload(fast_math: FastMath, nodes: Vec<Node>) -> Payload {
             lock: true,
             z_locked: [0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.9],
             delta: Some([0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.1]),
-            blocks: json!({"alpha":{"id":"periodic","params":{}},"mass":{"id":"softplus","params":{"mu_max":5.0}}}),
+            blocks: json!({"alpha":{"id":"periodic","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softplus","params":{"mu_max":5.0}},"momenta":{"id":"unit_sphere","params":{}}}),
         },
         sim: Sim {
             t_horizon: 50.0,
@@ -269,6 +297,7 @@ fn reader<'a>(
     Reader {
         decoder,
         schema,
+        entry: &registry_entry,
         has_occupant: has,
     }
 }
@@ -295,10 +324,18 @@ fn embed_build_hash_refusal() {
         &reader("00000000000000ff", SCHEMA, &any),
         Some("the decoder changed"),
     );
-    check_refusal(
-        &p,
-        &reader(WRITER, "00000000000000ee", &any),
-        Some("the schema changed"),
+    // A schema change that leaves the links alone refuses nothing; the stored payload is not reused.
+    let across = p
+        .recreate(&reader(WRITER, "00000000000000ee", &any))
+        .expect("links unchanged");
+    assert!(
+        !across.reuse_stored,
+        "a stored payload reused across a schema change"
+    );
+    assert!(
+        p.recreate(&reader(WRITER, SCHEMA, &any))
+            .unwrap()
+            .reuse_stored
     );
     assert!(matches!(
         p.recreate(&reader("00000000000000ff", SCHEMA, &any)),

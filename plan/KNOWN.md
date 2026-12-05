@@ -121,3 +121,4 @@ delete its line when it's done.
   dispatch with no chunk bound (`Survey::run_chunked` refuses it), and a regularised pair has no FTLE entry (its joint
   shadow march is not built). The trajectory interface (`engine::trajectory::Integrated`) marches Heggie × RK4
   whatever the sim key names.
+- **Recreating a record is not yet wired into the GUI's record reading.** `engine::embed_payload::recreate` and `Recreation::reuse_stored` have no caller outside tests, so a refused record or a stored payload not to be reused is not yet acted on by the app.

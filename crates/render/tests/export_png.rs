@@ -39,6 +39,9 @@ fn payload(label: &str) -> Payload {
             decoder: "00000000000000a1".to_owned(),
             schema: "00000000000000b2".to_owned(),
             format: FORMAT.to_owned(),
+            entries: ["mass", "alpha", "beta", "momenta"]
+                .map(|b| (b.to_owned(), "1".to_owned()))
+                .into(),
         },
         slice: Slice {
             chart: Chart {

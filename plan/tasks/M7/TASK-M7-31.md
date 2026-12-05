@@ -26,11 +26,11 @@ The embedded payload carries the build hash, the slice (chart id + params, z₀ 
 - Review (physics): dd_image_embedding §6 names the component and what changes it; a decode or chart-version change alters it and an unrelated build change does not.
 - `cargo test -p render embed_fast_math` — embed → extract round-trips the compute fast-math setting, off and on; recreating from a record with it on restores it on, and from one with it off restores it off.
 - `cargo test -p render embed_colour_spec` — the default preset payload contains no source; an ejected node's payload contains its source; an unknown enum id triggers a visible fallback notice.
-- `cargo test -p engine decoder_identity_refusal` — a record naming a link the reading build's registry lacks reads "state present, cannot recreate", naming the link and its block; a record with no per-link entry hashes and another schema version is refused naming both; nothing is rendered; control: a reader that falls back to the default link fails.
+- `cargo test -p engine decoder_identity_refusal` — a record naming a link the reading build's registry lacks reads "state present, cannot recreate", naming the link and its block; a record with no per-link entry hashes is not a payload and is refused; nothing is rendered; control: a reader that falls back to the default link fails.
 
 ## Notes
 - Accepted interpretation (revised checkpoint A): `rEsc`, `eta` and `nSync` are dropped from the embedded record.
 - The colour "enum ID" is the registry / preset id of each node (TASK-M7-13, -17).
 - The compute fast-math setting travels with the sim fields (dd_image_embedding §6); this task builds it (~30 lines).
 - The payload list includes the links, the tilt fields, the energy-axis mappings and a saved chart by value; the round-trip test covers them likewise.
-- The refusal reads the build's registry plus the record's links; a schema-version mismatch is refused for a record with no entry hashes; the per-link arm is TASK-M7-45.
+- The refusal reads the build's registry plus the record's links; the per-link arm is TASK-M7-45.

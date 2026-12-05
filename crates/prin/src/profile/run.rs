@@ -205,6 +205,10 @@ fn config(scenario: &str, frames: u32) -> Result<Map<String, Value>, String> {
     config.insert("frames".to_owned(), Value::from(frames));
     config.insert("sim".to_owned(), canonical_value(&sim)?);
     config.insert("render".to_owned(), canonical_value(&render)?);
+    config.insert(
+        "decoder".to_owned(),
+        engine::embed_payload::decoder_record(&sim.links)?,
+    );
     Ok(config)
 }
 
