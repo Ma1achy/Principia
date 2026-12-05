@@ -39,14 +39,14 @@ use crate::occupant::kdk::Kdk;
 use crate::occupant::rk4::Rk4;
 use crate::occupant::yoshida4::Yoshida4;
 use crate::occupant::yoshida6::Yoshida6;
+use crate::payload::{
+    sd_state, set_state, SimStateBase, SimStateFTLE, STATE_BOUNDED, STATE_RUNNING,
+};
 use crate::regularisation::az::AarsethZare;
 use crate::regularisation::heggie::Heggie;
 use crate::regularisation::logh::LogH;
 use crate::regularisation::{Composed, NoRegularisation};
 use crate::stage::survey::{FieldAz, FieldLogH, FieldValues};
-use crate::payload::{
-    sd_state, set_state, SimStateBase, SimStateFTLE, STATE_BOUNDED, STATE_RUNNING,
-};
 
 /// The words of one shadow slot: `r_sh` (6), `p_sh` (6) and the sum `S` (1), padded to 16 so a slot is four
 /// 16-byte rows. A structural size of the layout below, not a register constant.
@@ -200,27 +200,39 @@ pub fn ftle_lane<A: Advance>(
     }
 }
 
-/// One occupant's entry with the shadow off.
+/// One host lane of an entry: [`variant_lane`] at the entry's type, the CPU arm of the entry.
+#[cfg(not(target_arch = "spirv"))]
+pub type PlainLane = fn(u32, &SurveyUniforms, &NsubThresholds, &[u32], &mut [u32]);
+
+/// One pair's entry with the shadow off, and with it the host lane at the same type: [`PLAIN_LANES`] is written by
+/// the macro that writes the entries, so a lane cannot name another type than its entry's.
 macro_rules! entries {
-    ($($occupant:ty, $off:ident;)*) => {$(
-        /// The entry of the occupant with the shadow off.
-        #[spirv(compute(threads(64)))]
-        pub fn $off(
-            #[spirv(global_invocation_id)] id: UVec3,
-            #[spirv(uniform, descriptor_set = 0, binding = 0)] u: &SurveyUniforms,
-            #[spirv(uniform, descriptor_set = 0, binding = 1)] thresholds: &NsubThresholds,
-            #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] records: &[u32],
-            #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] states: &mut [u32],
-        ) {
-            variant_lane::<$occupant>(id.x, u, thresholds, records, states);
-        }
-    )*};
+    ($($occupant:ty, $off:ident;)*) => {
+        $(
+            /// The entry of the pair with the shadow off.
+            #[spirv(compute(threads(64)))]
+            pub fn $off(
+                #[spirv(global_invocation_id)] id: UVec3,
+                #[spirv(uniform, descriptor_set = 0, binding = 0)] u: &SurveyUniforms,
+                #[spirv(uniform, descriptor_set = 0, binding = 1)] thresholds: &NsubThresholds,
+                #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] records: &[u32],
+                #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] states: &mut [u32],
+            ) {
+                variant_lane::<$occupant>(id.x, u, thresholds, records, states);
+            }
+        )*
+
+        /// Each shadow-off entry's name (the kernel function's, without the module's prefix) and its host lane.
+        #[cfg(not(target_arch = "spirv"))]
+        pub const PLAIN_LANES: &[(&str, PlainLane)] =
+            &[$((stringify!($off), variant_lane::<$occupant> as PlainLane)),*];
+    };
 }
 
-/// One occupant's entry with the shadow on.
+/// One pair's entry with the shadow on.
 macro_rules! ftle_entries {
     ($($occupant:ty, $on:ident;)*) => {$(
-        /// The entry of the occupant with the shadow on.
+        /// The entry of the pair with the shadow on.
         #[spirv(compute(threads(64)))]
         pub fn $on(
             #[spirv(global_invocation_id)] id: UVec3,

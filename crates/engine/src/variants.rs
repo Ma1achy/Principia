@@ -217,20 +217,33 @@ pub fn plain_entry(integrator: Integrator) -> Option<&'static str> {
 /// not being built (`kernel::driver::producer`).
 pub fn ftle_entry(integrator: Integrator) -> Option<&'static str> {
     match (integrator.regularisation, integrator.stepper) {
-        (Regularisation::None, Stepper::Kdk) => {
-            Some("stage_survey_variants_survey_none_kdk_ftle")
-        }
+        (Regularisation::None, Stepper::Kdk) => Some("stage_survey_variants_survey_none_kdk_ftle"),
         (Regularisation::None, Stepper::Yoshida4) => {
             Some("stage_survey_variants_survey_none_yoshida4_ftle")
         }
         (Regularisation::None, Stepper::Yoshida6) => {
             Some("stage_survey_variants_survey_none_yoshida6_ftle")
         }
-        (Regularisation::None, Stepper::Rk4) => {
-            Some("stage_survey_variants_survey_none_rk4_ftle")
-        }
+        (Regularisation::None, Stepper::Rk4) => Some("stage_survey_variants_survey_none_rk4_ftle"),
         _ => None,
     }
+}
+
+/// The host lane of `integrator`'s shadow-off entry, the CPU arm of the GPU's: the kernel's lane at the entry's own type
+/// (`kernel::stage::survey_variants::PLAIN_LANES`, written by the macro that writes the entries), the default's at the
+/// survey's occupant. `None` where the survey bakes no entry of the pair.
+pub fn plain_lane(integrator: Integrator) -> Option<kernel::stage::survey_variants::PlainLane> {
+    let entry = plain_entry(integrator)?;
+    if entry == crate::flat_grid::SURVEY_ENTRY {
+        return Some(
+            kernel::stage::survey_variants::variant_lane::<kernel::stage::survey::SurveyOccupant>,
+        );
+    }
+    let name = entry.strip_prefix("stage_survey_variants_")?;
+    kernel::stage::survey_variants::PLAIN_LANES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|&(_, lane)| lane)
 }
 
 /// One compiled survey entry: a pair (regularisation × stepper) and the shadow on or off. Nothing else is baked: the

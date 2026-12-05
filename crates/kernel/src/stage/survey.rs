@@ -54,8 +54,8 @@ use crate::payload::{
 use crate::regularisation::az::{AzConfig, AzParams, AzReal};
 use crate::regularisation::heggie::{HgConfig, HgParams, DEFAULT_TIME};
 use crate::regularisation::logh::{LhConfig, LhParams};
-use crate::regularisation::pairs::LogHMode;
 use crate::regularisation::pairs::DefaultOccupant;
+use crate::regularisation::pairs::LogHMode;
 use crate::regularisation::sync::delta_sync;
 use crate::stage::decode::{ic_words, read_ic_at};
 use crate::word::WordBuffer;
