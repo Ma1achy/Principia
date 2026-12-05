@@ -29,7 +29,7 @@ naga = { version = "30", default-features = false, features = ["wgsl-in"] }
 # the engine `main` runs (RQ-252).
 [features]
 mock = []
-# DX12, opt-in and off by default (R-862): local testing only, untested in CI. It adds wgpu's DX12 backend, which
+# DX12, opt-in and off by default: local testing only, untested in CI. It adds wgpu's DX12 backend, which
 # builds on Windows only; with it, `PRIN_GPU_BACKEND=dx12` selects DX12 for the mock's canvas, and without it `dx12`
 # is refused. No required or hosted CI job builds it.
 dx12 = ["wgpu/dx12", "engine/dx12"]
