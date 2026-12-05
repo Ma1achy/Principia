@@ -16,254 +16,245 @@ controls.
    line. It runs the parser and the compiler the app runs.
 5. Put the file in your shaders folder, under the directory of its slot.
 
-## Versions
-
-A source begins `// @version <n>`, the grammar it is written for; absent, 1. A build reads every version up to its own
-and refuses a later one at its `@version` line, naming it. A word, control or read-side name has the version that
-introduced it, shown in the tables below: a source that uses one needs to declare that version or later, and is
-refused at the line otherwise. A word keeps its meaning in every later version.
-
 ## Reference
 
 Written from the grammar's own tables by `prin node guide`; do not edit it by hand.
 
-This build reads declaration grammar up to version 3.
 
 ### Declaration lines
 
 Each is a real line comment, `// @<word> …`, one to a line. Anything else after `@` is refused at its line.
 
-| Word | Form | Meaning | Since |
-|---|---|---|---|
-| `uniform` | `// @uniform <name>: <type> = <default> [<lo>, <hi>]` | A parameter: a member of the node's uniform block, read in the code as `uniforms.<name>`. The range is for numbers; the types of version 2 take none. | 1 |
-| `input` | `// @input <name>` | A wired input, read in the code as `ctx.inputs[<n>]` in declaration order. | 1 |
-| `version` | `// @version <n>` | The grammar the source is written for, from 1; absent, 1. A later version than the build reads is refused at this line. | 1 |
-| `name` | `// @name <text>` | The node's title. | 1 |
-| `group` | `// @group <text>` | The group the node is listed under. | 1 |
-| `about` | `// @about <text>` | One sentence on what the node does. | 1 |
-| `maps` | `// @maps <input> [<scale>]` | What the node's input means and its scale, written into the editor's "maps … → …" line. | 1 |
-| `glyph` | `// @glyph <glyph>` | The state glyph drawn under the title. | 1 |
-| `control` | `// @control <uniform> <control> "<label>" [clauses]` | How one uniform is edited; at most one line a uniform. | 1 |
-| `id` | `// @id <id>` | The node's identity: one to eight segments of `a`–`z`, `A`–`Z`, `0`–`9`, `_` and `-` joined by `/`, never a path. | 1 |
-| `author` | `// @author <text>` | Who wrote it, for the shaders list. | 1 |
-| `licence` | `// @licence <text>` | Under what terms it is shared. | 1 |
-| `node_version` | `// @node_version <n>[.<n>…]` | The node's own version, one to four whole numbers joined by `.`. | 1 |
-| `symbol` | `// @symbol <text>` | The symbol of the field the node's out-port carries, for labels and legends. | 3 |
-| `unit` | `// @unit <text>` | The unit of the field the node's out-port carries. | 3 |
-| `class` | `// @class <code> "<name>"` | Names one class code of a categorical field; each code at most once, any number of lines. | 3 |
-| `port` | `// @port <input> "<label>" [clauses]` | What an `@input` says about itself, off the `@input` line so that editing it changes no code key. | 2 |
+| Word | Form | Meaning |
+|---|---|---|
+| `uniform` | `// @uniform <name>: <type> = <default> [<lo>, <hi>]` | A parameter: a member of the node's uniform block, read in the code as `uniforms.<name>`. The range is for numbers; the other types take none. |
+| `input` | `// @input <name>` | A wired input, read in the code as `ctx.inputs[<n>]` in declaration order. |
+| `name` | `// @name <text>` | The node's title. |
+| `group` | `// @group <text>` | The group the node is listed under. |
+| `about` | `// @about <text>` | One sentence on what the node does. |
+| `maps` | `// @maps <input> [<scale>]` | What the node's input means and its scale, written into the editor's "maps … → …" line. |
+| `glyph` | `// @glyph <glyph>` | The state glyph drawn under the title. |
+| `control` | `// @control <uniform> <control> "<label>" [clauses]` | How one uniform is edited; at most one line a uniform. |
+| `id` | `// @id <id>` | The node's identity: one to eight segments of `a`–`z`, `A`–`Z`, `0`–`9`, `_` and `-` joined by `/`, never a path. |
+| `author` | `// @author <text>` | Who wrote it, for the shaders list. |
+| `licence` | `// @licence <text>` | Under what terms it is shared. |
+| `node_version` | `// @node_version <n>[.<n>…]` | The node's own version, one to four whole numbers joined by `.`. |
+| `symbol` | `// @symbol <text>` | The symbol of the field the node's out-port carries, for labels and legends. |
+| `unit` | `// @unit <text>` | The unit of the field the node's out-port carries. |
+| `class` | `// @class <code> "<name>"` | Names one class code of a categorical field; each code at most once, any number of lines. |
+| `port` | `// @port <input> "<label>" [clauses]` | What an `@input` says about itself, off the `@input` line so that editing it changes no code key. |
 
 ### Controls
 
 What a `@control` line names after the uniform. A control must fit its uniform's type.
 
-| Word | Form | Meaning | Since |
-|---|---|---|---|
-| `slider` | `slider` | A scalar with a range. | 1 |
-| `log_slider` | `log_slider` | An `f32` whose range is above 0, on a log scale. | 1 |
-| `stepper` | `stepper` | An `i32` or `u32`. | 1 |
-| `toggle` | `toggle` | An `i32` or `u32`, range none or `[0, 1]`. | 1 |
-| `choice` | `choice("<a>", "<b>", …)` | An `i32` or `u32`: two names or more, range none or `[0, n − 1]`. | 1 |
-| `flags` | `flags("<a>", …)` | A `u32`, a name per bit from bit 0, 32 at most. | 1 |
-| `colour` | `colour` | A `vec3<f32>`, linear RGB. | 1 |
-| `angle` | `angle` | An `f32`, radians. | 1 |
-| `gradient` | `gradient(<stop>, …)` | A `vec3<f32>`: it and each named `vec3<f32>` uniform, in order, are one gradient's stops, which take no control of their own. With no stop list, the control of a `gradient<N>` uniform (version 2). | 1 |
-| `fields` | `fields` | A number field per component. | 1 |
-| `hidden` | `hidden` | Not drawn: a value the host writes. | 1 |
-| `list` | `list` | A `list<T, N>` uniform: add, remove and edit items. | 2 |
-| `lut` | `lut` | A `lut<N>` uniform: a curve drawn over `[0, 1]`. | 2 |
-| `field` | `field` | A `field` uniform: a pick from the fields the source reads. | 2 |
-| `image` | `image` | An `image` uniform: a pick of an image. | 2 |
+| Word | Form | Meaning |
+|---|---|---|
+| `slider` | `slider` | A scalar with a range. |
+| `log_slider` | `log_slider` | An `f32` whose range is above 0, on a log scale. |
+| `stepper` | `stepper` | An `i32` or `u32`. |
+| `toggle` | `toggle` | An `i32` or `u32`, range none or `[0, 1]`. |
+| `choice` | `choice("<a>", "<b>", …)` | An `i32` or `u32`: two names or more, range none or `[0, n − 1]`. |
+| `flags` | `flags("<a>", …)` | A `u32`, a name per bit from bit 0, 32 at most. |
+| `colour` | `colour` | A `vec3<f32>`, linear RGB. |
+| `angle` | `angle` | An `f32`, radians. |
+| `gradient` | `gradient(<stop>, …)` | A `vec3<f32>`: it and each named `vec3<f32>` uniform, in order, are one gradient's stops, which take no control of their own. With no stop list, the control of a `gradient<N>` uniform. |
+| `fields` | `fields` | A number field per component. |
+| `hidden` | `hidden` | Not drawn: a value the host writes. |
+| `list` | `list` | A `list<T, N>` uniform: add, remove and edit items. |
+| `lut` | `lut` | A `lut<N>` uniform: a curve drawn over `[0, 1]`. |
+| `field` | `field` | A `field` uniform: a pick from the fields the source reads. |
+| `image` | `image` | An `image` uniform: a pick of an image. |
 
 ### Control clauses
 
 After the label, each at most once, in any order.
 
-| Word | Form | Meaning | Since |
-|---|---|---|---|
-| `in` | `in "<group>"` | The control group it is drawn in. | 1 |
-| `order` | `order <integer>` | Sorts the controls for display only; the uniform block keeps declaration order. | 1 |
-| `pair` | `pair <uniform>` | This control is the low end of a pair whose high end is `<uniform>`'s control; the two stay ordered. | 2 |
-| `soft` | `soft [<lo>, <hi>]` | The part of the uniform's range the control spans; a value may still be typed anywhere in the range. | 2 |
-| `unit` | `unit "<text>"` | The unit written after the value. | 2 |
-| `format` | `format <format>` | How the value is written. | 2 |
+| Word | Form | Meaning |
+|---|---|---|
+| `in` | `in "<group>"` | The control group it is drawn in. |
+| `order` | `order <integer>` | Sorts the controls for display only; the uniform block keeps declaration order. |
+| `pair` | `pair <uniform>` | This control is the low end of a pair whose high end is `<uniform>`'s control; the two stay ordered. |
+| `soft` | `soft [<lo>, <hi>]` | The part of the uniform's range the control spans; a value may still be typed anywhere in the range. |
+| `unit` | `unit "<text>"` | The unit written after the value. |
+| `format` | `format <format>` | How the value is written. |
 
 ### Formats
 
 For a `format` clause.
 
-| Word | Form | Meaning | Since |
-|---|---|---|---|
-| `fixed` | `fixed(<0-9>)` | That many decimals. | 2 |
-| `percent` | `percent` | The value times 100 and a `%`. | 2 |
-| `scientific` | `scientific` | `1.5e-3`. | 2 |
-| `whole` | `whole` | No decimals, rounded. | 2 |
+| Word | Form | Meaning |
+|---|---|---|
+| `fixed` | `fixed(<0-9>)` | That many decimals. |
+| `percent` | `percent` | The value times 100 and a `%`. |
+| `scientific` | `scientific` | `1.5e-3`. |
+| `whole` | `whole` | No decimals, rounded. |
 
 ### Glyphs
 
 For a `@glyph` line.
 
-| Word | Form | Meaning | Since |
-|---|---|---|---|
-| `name` | `name` | The node's name, as text. | 1 |
-| `dropdown` | `dropdown` | The node's name on a dropdown's face. | 1 |
-| `swatches` | `swatches ["<control group>"]` | The colour controls as chips: of the named group, or of the group a choice naming it has chosen, else every colour control. | 1 |
-| `ramp` | `ramp` | A ramp from full to dark, what a brightness does. | 1 |
-| `gradient` | `gradient` | The first gradient control's stops. | 1 |
-| `none` | `none` | Nothing. | 1 |
+| Word | Form | Meaning |
+|---|---|---|
+| `name` | `name` | The node's name, as text. |
+| `dropdown` | `dropdown` | The node's name on a dropdown's face. |
+| `swatches` | `swatches ["<control group>"]` | The colour controls as chips: of the named group, or of the group a choice naming it has chosen, else every colour control. |
+| `ramp` | `ramp` | A ramp from full to dark, what a brightness does. |
+| `gradient` | `gradient` | The first gradient control's stops. |
+| `none` | `none` | Nothing. |
 
 ### Port clauses
 
 After a `@port` line's label, each at most once.
 
-| Word | Form | Meaning | Since |
-|---|---|---|---|
-| `accepts` | `accepts <subtype> [\| <subtype> …]` | The field subtypes the port takes; absent, any. | 2 |
-| `required` | `required` | The node does not work with nothing wired. | 2 |
-| `optional` | `optional` | The node works with nothing wired. | 2 |
-| `unit` | `unit "<text>"` | The unit of what the port carries. | 2 |
+| Word | Form | Meaning |
+|---|---|---|
+| `accepts` | `accepts <subtype> [\| <subtype> …]` | The field subtypes the port takes; absent, any. |
+| `required` | `required` | The node does not work with nothing wired. |
+| `optional` | `optional` | The node works with nothing wired. |
+| `unit` | `unit "<text>"` | The unit of what the port carries. |
 
 ### Subtypes
 
 For an `accepts` clause.
 
-| Word | Form | Meaning | Since |
-|---|---|---|---|
-| `scalar` | `scalar` | One number per sample. | 2 |
-| `vector` | `vector` | Several numbers per sample. | 2 |
-| `categorical` | `categorical` | A class per sample, named by the ledger. | 2 |
-| `position` | `position` | A place in the plane. | 2 |
+| Word | Form | Meaning |
+|---|---|---|
+| `scalar` | `scalar` | One number per sample. |
+| `vector` | `vector` | Several numbers per sample. |
+| `categorical` | `categorical` | A class per sample, named by the ledger. |
+| `position` | `position` | A place in the plane. |
 
 ### Uniform types
 
 Beyond numbers and short vectors; each takes no range.
 
-| Word | Form | Meaning | Since |
-|---|---|---|---|
-| `gradient` | `gradient<N>` | `2 ≤ count ≤ N` stops, in linear RGB or OKLab, read with `gradientN_at`. | 2 |
-| `list` | `list<T, N>` | `T` is `f32` or `vec2/3/4<f32>`; up to `N` items. | 2 |
-| `lut` | `lut<N>` | `N` numbers sampled over `[0, 1]`, read with `lutN_at`. | 2 |
-| `field` | `field` | A read-side field picked by name, read as the field in the code. | 2 |
-| `image` | `image` | An image's handle, a whole number. | 2 |
+| Word | Form | Meaning |
+|---|---|---|
+| `gradient` | `gradient<N>` | `2 ≤ count ≤ N` stops, in linear RGB or OKLab, read with `gradientN_at`. |
+| `list` | `list<T, N>` | `T` is `f32` or `vec2/3/4<f32>`; up to `N` items. |
+| `lut` | `lut<N>` | `N` numbers sampled over `[0, 1]`, read with `lutN_at`. |
+| `field` | `field` | A read-side field picked by name, read as the field in the code. |
+| `image` | `image` | An image's handle, a whole number. |
 
 ### Default words
 
 The last word of a `@uniform` default.
 
-| Word | Form | Meaning | Since |
-|---|---|---|---|
-| `any` | `= <default> any` | A `field` that may be swapped for one of the other kind. | 2 |
-| `scalar` | `= <default> scalar` | A `field` chosen among every scalar field a ramp reads. | 2 |
-| `baked` | `= <default> baked` | A value written into the code, no member of the block, read only as `uniforms.<name>.<word>`. A line `//? when uniforms.<name>.<word>` keeps the line after it only where the word has a value. | 2 |
+| Word | Form | Meaning |
+|---|---|---|
+| `any` | `= <default> any` | A `field` that may be swapped for one of the other kind. |
+| `scalar` | `= <default> scalar` | A `field` chosen among every scalar field a ramp reads. |
+| `baked` | `= <default> baked` | A value written into the code, no member of the block, read only as `uniforms.<name>.<word>`. A line `//? when uniforms.<name>.<word>` keeps the line after it only where the word has a value. |
 
 ### Read-side names
 
-Names the read side gives the code. A source reads one only when it declares the version that introduced it. A function the source defines under the same name is its own.
+Names the read side gives the code. A function the source defines under the same name is its own.
 
-| Word | Form | Meaning | Since |
-|---|---|---|---|
-| `gradient<N>_at` | `gradient<N>_at(g, t)` | The gradient `g` at `t`, linear RGB. | 2 |
-| `lut<N>_at` | `lut<N>_at(l, x)` | The lut `l` at `x` in `[0, 1]`. | 2 |
+| Word | Form | Meaning |
+|---|---|---|
+| `gradient<N>_at` | `gradient<N>_at(g, t)` | The gradient `g` at `t`, linear RGB. |
+| `lut<N>_at` | `lut<N>_at(l, x)` | The lut `l` at `x` in `[0, 1]`. |
 
 ### Fields
 
 What a `field` parameter picks, from the ledger. A new field appears here when the ledger gains it.
 
-| Word | Form | Meaning | Since |
-|---|---|---|---|
-| `S` | `S` | a scalar field. | 1 |
-| `theta` | `theta` | a scalar field. | 1 |
-| `mean_y` | `mean_y` | a scalar field. | 1 |
-| `C_ty` | `C_ty` | a scalar field. | 1 |
-| `E_0` | `E_0` | a scalar field. | 1 |
-| `Lz_0` | `Lz_0` | a scalar field. | 1 |
-| `state` | `state` | a categorical field. | 1 |
-| `detail` | `detail` | a categorical field. | 1 |
-| `saturated` | `saturated` | a categorical field. | 1 |
-| `dmin_pair` | `dmin_pair` | a categorical field. | 1 |
-| `last_symbol` | `last_symbol` | a categorical field. | 1 |
-| `I_max` | `I_max` | a scalar field. | 1 |
-| `departed` | `departed` | a categorical field. | 1 |
-| `d_min` | `d_min` | a scalar field. | 1 |
-| `dE_max` | `dE_max` | a scalar field. | 1 |
-| `dLz_max` | `dLz_max` | a scalar field. | 1 |
-| `t_end_step` | `t_end_step` | a scalar field. | 1 |
-| `t_dmin_step` | `t_dmin_step` | a scalar field. | 1 |
-| `total_substeps` | `total_substeps` | a scalar field. | 1 |
-| `budget_exhausted` | `budget_exhausted` | a categorical field. | 1 |
-| `floor_hits` | `floor_hits` | a scalar field. | 1 |
-| `cap_hits` | `cap_hits` | a scalar field. | 1 |
-| `dE_reg_final` | `dE_reg_final` | a scalar field. | 1 |
-| `dE_reg_max` | `dE_reg_max` | a scalar field. | 1 |
-| `closure_min` | `closure_min` | a scalar field. | 1 |
-| `closure_step` | `closure_step` | a scalar field. | 1 |
-| `coll_floor` | `coll_floor` | a scalar field. | 1 |
-| `ftle` | `ftle` | a scalar field. | 1 |
-| `ftle_valid` | `ftle_valid` | a categorical field. | 1 |
-| `diffusion` | `diffusion` | a scalar field. | 1 |
-| `diffusion_slope_valid` | `diffusion_slope_valid` | a categorical field. | 1 |
-| `total_substeps_log2` | `total_substeps_log2` | a scalar field. | 1 |
-| `t_end_fraction` | `t_end_fraction` | a scalar field. | 1 |
-| `t_dmin_fraction` | `t_dmin_fraction` | a scalar field. | 1 |
-| `orbit_count` | `orbit_count` | a scalar field. | 1 |
-| `retrograde` | `retrograde` | a categorical field. | 1 |
-| `is_resolved_outcome` | `is_resolved_outcome` | a categorical field. | 1 |
-| `is_running` | `is_running` | a categorical field. | 1 |
-| `is_failed` | `is_failed` | a categorical field. | 1 |
-| `is_finished` | `is_finished` | a categorical field. | 1 |
-| `ensemble_spread` | `ensemble_spread` | a scalar field. | 1 |
-| `energy_drift` | `energy_drift` | a scalar field. | 1 |
-| `Lz_drift` | `Lz_drift` | a scalar field. | 1 |
-| `n` | `n` | a vector field. | 1 |
+| Word | Form | Meaning |
+|---|---|---|
+| `S` | `S` | a scalar field. |
+| `theta` | `theta` | a scalar field. |
+| `mean_y` | `mean_y` | a scalar field. |
+| `C_ty` | `C_ty` | a scalar field. |
+| `E_0` | `E_0` | a scalar field. |
+| `Lz_0` | `Lz_0` | a scalar field. |
+| `state` | `state` | a categorical field. |
+| `detail` | `detail` | a categorical field. |
+| `saturated` | `saturated` | a categorical field. |
+| `dmin_pair` | `dmin_pair` | a categorical field. |
+| `last_symbol` | `last_symbol` | a categorical field. |
+| `I_max` | `I_max` | a scalar field. |
+| `departed` | `departed` | a categorical field. |
+| `d_min` | `d_min` | a scalar field. |
+| `dE_max` | `dE_max` | a scalar field. |
+| `dLz_max` | `dLz_max` | a scalar field. |
+| `t_end_step` | `t_end_step` | a scalar field. |
+| `t_dmin_step` | `t_dmin_step` | a scalar field. |
+| `total_substeps` | `total_substeps` | a scalar field. |
+| `budget_exhausted` | `budget_exhausted` | a categorical field. |
+| `floor_hits` | `floor_hits` | a scalar field. |
+| `cap_hits` | `cap_hits` | a scalar field. |
+| `dE_reg_final` | `dE_reg_final` | a scalar field. |
+| `dE_reg_max` | `dE_reg_max` | a scalar field. |
+| `closure_min` | `closure_min` | a scalar field. |
+| `closure_step` | `closure_step` | a scalar field. |
+| `coll_floor` | `coll_floor` | a scalar field. |
+| `ftle` | `ftle` | a scalar field. |
+| `ftle_valid` | `ftle_valid` | a categorical field. |
+| `diffusion` | `diffusion` | a scalar field. |
+| `diffusion_slope_valid` | `diffusion_slope_valid` | a categorical field. |
+| `total_substeps_log2` | `total_substeps_log2` | a scalar field. |
+| `t_end_fraction` | `t_end_fraction` | a scalar field. |
+| `t_dmin_fraction` | `t_dmin_fraction` | a scalar field. |
+| `orbit_count` | `orbit_count` | a scalar field. |
+| `retrograde` | `retrograde` | a categorical field. |
+| `is_resolved_outcome` | `is_resolved_outcome` | a categorical field. |
+| `is_running` | `is_running` | a categorical field. |
+| `is_failed` | `is_failed` | a categorical field. |
+| `is_finished` | `is_finished` | a categorical field. |
+| `ensemble_spread` | `ensemble_spread` | a scalar field. |
+| `energy_drift` | `energy_drift` | a scalar field. |
+| `Lz_drift` | `Lz_drift` | a scalar field. |
+| `n` | `n` | a vector field. |
 
 ### Scalar fields
 
 What a `field` parameter whose default ends in `scalar` picks among.
 
-| Word | Form | Meaning | Since |
-|---|---|---|---|
-| `S` | `S` | a scalar field. | 1 |
-| `theta` | `theta` | a scalar field. | 1 |
-| `mean_y` | `mean_y` | a scalar field. | 1 |
-| `C_ty` | `C_ty` | a scalar field. | 1 |
-| `E_0` | `E_0` | a scalar field. | 1 |
-| `Lz_0` | `Lz_0` | a scalar field. | 1 |
-| `total_substeps` | `total_substeps` | a scalar field. | 1 |
-| `closure_min` | `closure_min` | a scalar field. | 1 |
-| `closure_step` | `closure_step` | a scalar field. | 1 |
-| `state` | `state` | a categorical field. | 1 |
-| `detail` | `detail` | a categorical field. | 1 |
-| `dmin_pair` | `dmin_pair` | a categorical field. | 1 |
-| `last_symbol` | `last_symbol` | a categorical field. | 1 |
-| `I_max` | `I_max` | a scalar field. | 1 |
-| `d_min` | `d_min` | a scalar field. | 1 |
-| `dE_max` | `dE_max` | a scalar field. | 1 |
-| `dLz_max` | `dLz_max` | a scalar field. | 1 |
-| `floor_hits` | `floor_hits` | a scalar field. | 1 |
-| `cap_hits` | `cap_hits` | a scalar field. | 1 |
-| `dE_reg_final` | `dE_reg_final` | a scalar field. | 1 |
-| `dE_reg_max` | `dE_reg_max` | a scalar field. | 1 |
-| `t_end_step` | `t_end_step` | a scalar field. | 1 |
-| `t_dmin_step` | `t_dmin_step` | a scalar field. | 1 |
-| `coll_floor` | `coll_floor` | a scalar field. | 1 |
-| `ftle` | `ftle` | a scalar field. | 1 |
-| `energy_drift` | `energy_drift` | a scalar field. | 1 |
-| `Lz_drift` | `Lz_drift` | a scalar field. | 1 |
-| `diffusion` | `diffusion` | a scalar field. | 1 |
-| `m0` | `m0` | A scalar the ramps read. | 1 |
-| `m1` | `m1` | A scalar the ramps read. | 1 |
-| `m2` | `m2` | A scalar the ramps read. | 1 |
-| `q_mass` | `q_mass` | A scalar the ramps read. | 1 |
-| `rho_mag` | `rho_mag` | A scalar the ramps read. | 1 |
-| `lambda_mag` | `lambda_mag` | A scalar the ramps read. | 1 |
-| `rho_ratio` | `rho_ratio` | A scalar the ramps read. | 1 |
-| `rho_angle` | `rho_angle` | A scalar the ramps read. | 1 |
-| `K_0` | `K_0` | A scalar the ramps read. | 1 |
-| `V_0` | `V_0` | A scalar the ramps read. | 1 |
-| `virial_ratio` | `virial_ratio` | A scalar the ramps read. | 1 |
-| `r_min_pair_0` | `r_min_pair_0` | A scalar the ramps read. | 1 |
-| `payload` | `payload` | A scalar the ramps read. | 1 |
-| `length` | `length` | A scalar the ramps read. | 1 |
+| Word | Form | Meaning |
+|---|---|---|
+| `S` | `S` | a scalar field. |
+| `theta` | `theta` | a scalar field. |
+| `mean_y` | `mean_y` | a scalar field. |
+| `C_ty` | `C_ty` | a scalar field. |
+| `E_0` | `E_0` | a scalar field. |
+| `Lz_0` | `Lz_0` | a scalar field. |
+| `total_substeps` | `total_substeps` | a scalar field. |
+| `closure_min` | `closure_min` | a scalar field. |
+| `closure_step` | `closure_step` | a scalar field. |
+| `state` | `state` | a categorical field. |
+| `detail` | `detail` | a categorical field. |
+| `dmin_pair` | `dmin_pair` | a categorical field. |
+| `last_symbol` | `last_symbol` | a categorical field. |
+| `I_max` | `I_max` | a scalar field. |
+| `d_min` | `d_min` | a scalar field. |
+| `dE_max` | `dE_max` | a scalar field. |
+| `dLz_max` | `dLz_max` | a scalar field. |
+| `floor_hits` | `floor_hits` | a scalar field. |
+| `cap_hits` | `cap_hits` | a scalar field. |
+| `dE_reg_final` | `dE_reg_final` | a scalar field. |
+| `dE_reg_max` | `dE_reg_max` | a scalar field. |
+| `t_end_step` | `t_end_step` | a scalar field. |
+| `t_dmin_step` | `t_dmin_step` | a scalar field. |
+| `coll_floor` | `coll_floor` | a scalar field. |
+| `ftle` | `ftle` | a scalar field. |
+| `energy_drift` | `energy_drift` | a scalar field. |
+| `Lz_drift` | `Lz_drift` | a scalar field. |
+| `diffusion` | `diffusion` | a scalar field. |
+| `m0` | `m0` | A scalar the ramps read. |
+| `m1` | `m1` | A scalar the ramps read. |
+| `m2` | `m2` | A scalar the ramps read. |
+| `q_mass` | `q_mass` | A scalar the ramps read. |
+| `rho_mag` | `rho_mag` | A scalar the ramps read. |
+| `lambda_mag` | `lambda_mag` | A scalar the ramps read. |
+| `rho_ratio` | `rho_ratio` | A scalar the ramps read. |
+| `rho_angle` | `rho_angle` | A scalar the ramps read. |
+| `K_0` | `K_0` | A scalar the ramps read. |
+| `V_0` | `V_0` | A scalar the ramps read. |
+| `virial_ratio` | `virial_ratio` | A scalar the ramps read. |
+| `r_min_pair_0` | `r_min_pair_0` | A scalar the ramps read. |
+| `payload` | `payload` | A scalar the ramps read. |
+| `length` | `length` | A scalar the ramps read. |
 
 ## The complete example
 
@@ -271,11 +262,10 @@ The same file `prin node check` accepts, in `crates/render/tests/data/node_compl
 
 ```wgsl
 // The complete example of a node: every declaration word, every control, control clause, format, port clause, subtype,
-// uniform type and default word of grammar version 3, in one colour node that draws a field through a lookup curve
+// uniform type and default word, in one colour node that draws a field through a lookup curve
 // and a gradient, with sites and an image as its extra settings. The descriptive lines are comments; the code is the
 // uniforms and `colour` below. Paste it into a colour node, or save it in your shaders folder, and the editor draws it
 // as it draws one of ours.
-// @version 3
 // @id examples/complete
 // @author The Principia authors
 // @licence CC0-1.0

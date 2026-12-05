@@ -21,7 +21,8 @@ use validation::negative_control;
 const COMBINER: NodeId = NodeId(0);
 
 /// A colour node reading its input as the lut's argument through a gradient, with a list, a field and an image.
-const EVERY_TYPE: &str = "// @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
+const EVERY_TYPE: &str =
+    "// @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
 // @control ramp gradient \"Ramp\"
 // @uniform sites: list<vec3<f32>, 4> = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
 // @control sites list \"Sites\"
@@ -513,7 +514,8 @@ fn check_description(port_unit: &str) {
 
 // ── The proof of what matters, through the engine ────────────────────────────────────────────────────────────────
 
-const DEAD_SPARE: &str = "// @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
+const DEAD_SPARE: &str =
+    "// @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
 // @uniform spare: gradient<4> = linear 0:(0.0, 0.0, 0.0) 1:(1.0, 1.0, 1.0)
 fn colour(ctx: Ctx) -> vec3<f32> {
     let unused = gradient4_at(uniforms.spare, 0.5);

@@ -204,10 +204,7 @@ fn committed_guide() -> String {
 
 /// Pass criterion: `guide` made from `tables` is the committed file byte for byte.
 fn guide_is_current(tables: &[Table]) {
-    let made = node::guide_with(&grammar::reference_of(
-        engine::render::assemble::declare::VERSION,
-        tables,
-    ));
+    let made = node::guide_with(&grammar::reference_of(tables));
     assert!(
         made == committed_guide(),
         "the guide is stale: regenerate it with `cargo run -p prin -- node guide > docs/design/principia_node_guide.md`"
@@ -229,7 +226,6 @@ negative_control!(
             word: "sparkle",
             form: "// @sparkle",
             about: "A word the guide has not seen.",
-            since: 3,
         });
         guide_is_current(&tables);
     },

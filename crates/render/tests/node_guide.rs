@@ -245,7 +245,7 @@ fn the_tables_name_every_word_the_parser_reads(parse: Parse) {
             "the refusal misses `@{w}`: {why}"
         );
     }
-    assert!(grammar::words().count() >= 15);
+    assert!(grammar::words().count() >= 14);
 }
 
 #[test]

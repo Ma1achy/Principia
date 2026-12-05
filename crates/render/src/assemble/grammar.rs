@@ -31,7 +31,7 @@ pub struct Table {
 
 /// Every declaration line: the assembler's `uniform` and `input`, then those [`super::declare`] reads.
 pub const DECLARATIONS: &[Row] = &[
-    row("uniform", "// @uniform <name>: <type> = <default> [<lo>, <hi>]", "A parameter: a member of the node's uniform block, read in the code as `uniforms.<name>`. The range is for numbers; the types of version 2 take none."),
+    row("uniform", "// @uniform <name>: <type> = <default> [<lo>, <hi>]", "A parameter: a member of the node's uniform block, read in the code as `uniforms.<name>`. The range is for numbers; the other types take none."),
     row("input", "// @input <name>", "A wired input, read in the code as `ctx.inputs[<n>]` in declaration order."),
     row("name", "// @name <text>", "The node's title."),
     row("group", "// @group <text>", "The group the node is listed under."),
@@ -59,7 +59,7 @@ pub const CONTROLS: &[Row] = &[
     row("flags", "flags(\"<a>\", …)", "A `u32`, a name per bit from bit 0, 32 at most."),
     row("colour", "colour", "A `vec3<f32>`, linear RGB."),
     row("angle", "angle", "An `f32`, radians."),
-    row("gradient", "gradient(<stop>, …)", "A `vec3<f32>`: it and each named `vec3<f32>` uniform, in order, are one gradient's stops, which take no control of their own. With no stop list, the control of a `gradient<N>` uniform (version 2)."),
+    row("gradient", "gradient(<stop>, …)", "A `vec3<f32>`: it and each named `vec3<f32>` uniform, in order, are one gradient's stops, which take no control of their own. With no stop list, the control of a `gradient<N>` uniform."),
     row("fields", "fields", "A number field per component."),
     row("hidden", "hidden", "Not drawn: a value the host writes."),
     row("list", "list", "A `list<T, N>` uniform: add, remove and edit items."),

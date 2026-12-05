@@ -310,27 +310,27 @@ fn check_refusals(cases: &[(String, usize)]) {
 fn param_cases() -> Vec<(String, usize)> {
     let u = |decl: &str| format!("// @uniform x: {decl}\n");
     let mut cases = vec![
-        (u("gradient<1> = linear 0:(0,0,0) 1:(1,1,1)"), 2),
-        (u("gradient<17> = linear 0:(0,0,0) 1:(1,1,1)"), 2),
-        (u("gradient<4> = linear 0:(0,0,0)"), 2),
-        (u("gradient<4> = linear 0.5:(0,0,0) 0.25:(1,1,1)"), 2),
-        (u("gradient<4> = linear 0:(0,0,0) 1.5:(1,1,1)"), 2),
-        (u("gradient<4> = oklab 0:(2,0,0) 1:(1,0,0)"), 2),
-        (u("gradient<2> = linear 0:(0,0,0) 0.5:(1,1,1) 1:(0,0,0)"), 2),
-        (u("gradient<4> = linear 0:(0,0) 1:(1,1,1)"), 2),
-        (u("gradient<4> = wide 0:(0,0,0) 1:(1,1,1)"), 2),
-        (u("list<vec5<f32>, 4> = []"), 2),
-        (u("list<f32, 0> = []"), 2),
-        (u("list<f32, 33> = []"), 2),
-        (u("list<f32, 2> = [1.0, 2.0, 3.0]"), 2),
-        (u("list<vec2<f32>, 4> = [(1.0, 2.0, 3.0)]"), 2),
-        (u("list<vec2<f32>, 4> = [1.0, 2.0]"), 2),
-        (u("lut<1> = [0.0]"), 2),
-        (u("lut<257> = [0.0]"), 2),
-        (u("lut<4> = [0.0, 1.0]"), 2),
-        (u("field = no_such_field"), 2),
-        (u("image = 5"), 2),
-        (u("gradient<4> = linear 0:(0,0,0) 1:(1,1,1) [0, 1]"), 2),
+        (u("gradient<1> = linear 0:(0,0,0) 1:(1,1,1)"), 1),
+        (u("gradient<17> = linear 0:(0,0,0) 1:(1,1,1)"), 1),
+        (u("gradient<4> = linear 0:(0,0,0)"), 1),
+        (u("gradient<4> = linear 0.5:(0,0,0) 0.25:(1,1,1)"), 1),
+        (u("gradient<4> = linear 0:(0,0,0) 1.5:(1,1,1)"), 1),
+        (u("gradient<4> = oklab 0:(2,0,0) 1:(1,0,0)"), 1),
+        (u("gradient<2> = linear 0:(0,0,0) 0.5:(1,1,1) 1:(0,0,0)"), 1),
+        (u("gradient<4> = linear 0:(0,0) 1:(1,1,1)"), 1),
+        (u("gradient<4> = wide 0:(0,0,0) 1:(1,1,1)"), 1),
+        (u("list<vec5<f32>, 4> = []"), 1),
+        (u("list<f32, 0> = []"), 1),
+        (u("list<f32, 33> = []"), 1),
+        (u("list<f32, 2> = [1.0, 2.0, 3.0]"), 1),
+        (u("list<vec2<f32>, 4> = [(1.0, 2.0, 3.0)]"), 1),
+        (u("list<vec2<f32>, 4> = [1.0, 2.0]"), 1),
+        (u("lut<1> = [0.0]"), 1),
+        (u("lut<257> = [0.0]"), 1),
+        (u("lut<4> = [0.0, 1.0]"), 1),
+        (u("field = no_such_field"), 1),
+        (u("image = 5"), 1),
+        (u("gradient<4> = linear 0:(0,0,0) 1:(1,1,1) [0, 1]"), 1),
     ];
     // A node's block is at most 16 KiB: seventeen 1 KiB tables are 17 KiB, and the seventeenth is the line.
     let big: String = (0..17)
@@ -341,7 +341,7 @@ fn param_cases() -> Vec<(String, usize)> {
             )
         })
         .collect();
-    cases.push((big, 18));
+    cases.push((big, 17));
     cases
 }
 
@@ -362,34 +362,34 @@ fn fit_cases() -> Vec<(String, usize)> {
                 // @uniform t: u32 = 0 [0, 1]\n// @uniform g: gradient<4> = linear 0:(0,0,0) 1:(1,1,1)\n";
     let with = |tail: &str| format!("{head}{tail}");
     vec![
-        (with("// @control a gradient \"A\"\n"), 6),
-        (with("// @control g slider \"G\"\n"), 6),
-        (with("// @control a list \"A\"\n"), 6),
-        (with("// @control a lut \"A\"\n"), 6),
-        (with("// @control a field \"A\"\n"), 6),
-        (with("// @control a image \"A\"\n"), 6),
-        (with("// @control a slider \"A\" soft [0.5, 2]\n"), 6),
-        (with("// @control a slider \"A\" soft [-1, 0.5]\n"), 6),
-        (with("// @control t toggle \"T\" unit \"deg\"\n"), 6),
-        (with("// @control g gradient \"G\" soft [0, 1]\n"), 6),
-        (with("// @control a slider \"A\" pair a\n"), 6),
-        (with("// @control a slider \"A\" pair nowhere\n"), 6),
-        (with("// @control a slider \"A\" pair b\n"), 6),
+        (with("// @control a gradient \"A\"\n"), 5),
+        (with("// @control g slider \"G\"\n"), 5),
+        (with("// @control a list \"A\"\n"), 5),
+        (with("// @control a lut \"A\"\n"), 5),
+        (with("// @control a field \"A\"\n"), 5),
+        (with("// @control a image \"A\"\n"), 5),
+        (with("// @control a slider \"A\" soft [0.5, 2]\n"), 5),
+        (with("// @control a slider \"A\" soft [-1, 0.5]\n"), 5),
+        (with("// @control t toggle \"T\" unit \"deg\"\n"), 5),
+        (with("// @control g gradient \"G\" soft [0, 1]\n"), 5),
+        (with("// @control a slider \"A\" pair a\n"), 5),
+        (with("// @control a slider \"A\" pair nowhere\n"), 5),
+        (with("// @control a slider \"A\" pair b\n"), 5),
         (
             with("// @control a slider \"A\" pair b\n// @control b slider \"B\" pair a\n"),
-            6,
+            5,
         ),
         // The low end's default is above the high end's.
         (
             "// @uniform a: f32 = 0.75 [0, 1]\n// @uniform b: f32 = 0.25 [0, 1]\n\
                 // @control a slider \"A\" pair b\n// @control b slider \"B\"\n".to_owned(),
-            4,
+            3,
         ),
         // Two lows name one high.
         (
             "// @uniform a: f32 = 0.0 [0, 1]\n// @uniform c: f32 = 0.0 [0, 1]\n// @uniform b: f32 = 1.0 [0, 1]\n\
                 // @control a slider \"A\" pair b\n// @control c slider \"C\" pair b\n// @control b slider \"B\"\n".to_owned(),
-            5,
+            4,
         ),
     ]
 }
@@ -410,22 +410,22 @@ fn malformed_cases() -> Vec<(String, usize)> {
     let head = "// @input field\n// @uniform a: f32 = 0.25 [0, 1]\n";
     let with = |tail: &str| format!("{head}{tail}");
     vec![
-        (with("// @control a slider \"A\" format fixed(10)\n"), 4),
-        (with("// @control a slider \"A\" format fixed\n"), 4),
-        (with("// @control a slider \"A\" unit \"\"\n"), 4),
-        (with("// @control a slider \"A\" soft [1, 0]\n"), 4),
-        (with("// @control a slider \"A\" soft [0.1]\n"), 4),
+        (with("// @control a slider \"A\" format fixed(10)\n"), 3),
+        (with("// @control a slider \"A\" format fixed\n"), 3),
+        (with("// @control a slider \"A\" unit \"\"\n"), 3),
+        (with("// @control a slider \"A\" soft [1, 0]\n"), 3),
+        (with("// @control a slider \"A\" soft [0.1]\n"), 3),
         (
             with("// @control a slider \"A\" unit \"m\" unit \"s\"\n"),
-            4,
+            3,
         ),
-        (with("// @control a slider \"A\" order 1 order 2\n"), 4),
-        (with("// @port nowhere \"N\"\n"), 4),
-        (with("// @port field\n"), 4),
-        (with("// @port field \"F\" accepts sparkle\n"), 4),
-        (with("// @port field \"F\" accepts scalar | scalar\n"), 4),
-        (with("// @port field \"F\" required optional\n"), 4),
-        (with("// @port field \"F\"\n// @port field \"G\"\n"), 5),
+        (with("// @control a slider \"A\" order 1 order 2\n"), 3),
+        (with("// @port nowhere \"N\"\n"), 3),
+        (with("// @port field\n"), 3),
+        (with("// @port field \"F\" accepts sparkle\n"), 3),
+        (with("// @port field \"F\" accepts scalar | scalar\n"), 3),
+        (with("// @port field \"F\" required optional\n"), 3),
+        (with("// @port field \"F\"\n// @port field \"G\"\n"), 4),
     ]
 }
 
