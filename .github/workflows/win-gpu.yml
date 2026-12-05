@@ -354,7 +354,7 @@ jobs:
         id: kernel
         # A kernel cache hit takes seconds; a miss (any kernel source change) compiles the SPIR-V kernel from scratch,
         # and the compile is one unit, so a cut-off run leaves nothing for the next.
-        timeout-minutes: 7
+        timeout-minutes: 18
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run build-kernel cargo xtask build-kernel
           exit $LASTEXITCODE
@@ -681,7 +681,7 @@ jobs:
           exit $LASTEXITCODE
       - name: cargo xtask build-kernel
         id: kernel
-        timeout-minutes: 3
+        timeout-minutes: 18
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run build-kernel cargo xtask build-kernel
           exit $LASTEXITCODE
