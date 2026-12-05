@@ -255,6 +255,7 @@ entries! {
     Composed<Yoshida4, NoRegularisation>, survey_none_yoshida4_plain;
     Composed<Yoshida6, NoRegularisation>, survey_none_yoshida6_plain;
     Composed<Rk4, NoRegularisation>, survey_none_rk4_plain;
+    Composed<Kdk, LogH<FieldLogH>>, survey_logh_kdk_plain;
 }
 
 // The shadow is marched beside `none` pairs only (the module's note).
