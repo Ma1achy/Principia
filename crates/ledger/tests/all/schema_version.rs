@@ -7,11 +7,17 @@
 //! R-251). The `provisional` mark and its gate are not hashed: marking or unmarking a hashed entry leaves the version,
 //! and changing a marked entry's value changes it (R-427; REQ-SYS-081; `constants_provisional_*`).
 
+use std::collections::HashSet;
+use std::path::Path;
+
 use ledger::constants::{Admissibility, Citation, ConstantBuilder, Value, REGISTER};
 use ledger::gen;
 use ledger::layout;
 use ledger::payload::{self, ReductionMember};
-use ledger::schema::{Entry, Location, Storage, Struct, Word};
+use ledger::schema::{
+    Bound, Consumer, Entry, FieldType, Location, Overflow, Provenance, Scale, Span, Storage,
+    Struct, Word,
+};
 use ledger::version::{fnv1a64, schema_version, Hashed, STORED_BITS};
 use validation::negative_control;
 
@@ -930,4 +936,1081 @@ negative_control!(
         })
         .hashed()
     )
+);
+
+// --- The hashed code tables are the corpus's, and each assignment moves the version -----------------------------
+
+/// Payload §2: "0 escape · 1 bounded · 2 collision · 3 running · 4 sim_failed · 5 decode_failed".
+const STATES: [&str; 6] = [
+    "escape",
+    "bounded",
+    "collision",
+    "running",
+    "sim_failed",
+    "decode_failed",
+];
+
+/// Payload §3: "Symbol codes `a=0, A=1, b=2, B=3`".
+const SYMBOLS: [&str; 4] = ["a", "A", "b", "B"];
+
+/// Payload §2: "pair 0 = bodies (1, 2), pair 1 = (2, 0), pair 2 = (0, 1)".
+const PAIRS: [[u32; 2]; 3] = [[1, 2], [2, 0], [0, 1]];
+
+/// Payload §2's `detail`: meaningful when state ∈ {escape, collision, sim_failed, decode_failed}; for each, a
+/// keyword each code's meaning must carry. escape → body id, 3 = triple ejection; collision → pair id, 3 = triple
+/// collision; sim_failed: 0 NaN in state, 1 Inf/overflow in state, 2 non-finite derived quantity, 3 reserved;
+/// decode_failed: 0 non-finite decode output, 1 degenerate configuration, 2 invalid mass construction, 3
+/// other/reserved.
+const DETAIL: [(&str, [&str; 4]); 4] = [
+    ("escape", ["body 0", "body 1", "body 2", "triple ejection"]),
+    (
+        "collision",
+        ["pair 0", "pair 1", "pair 2", "triple collision"],
+    ),
+    (
+        "sim_failed",
+        [
+            "nan in state",
+            "inf/overflow in state",
+            "non-finite derived",
+            "reserved",
+        ],
+    ),
+    (
+        "decode_failed",
+        [
+            "non-finite decode output",
+            "degenerate configuration",
+            "invalid mass construction",
+            "reserved",
+        ],
+    ),
+];
+
+/// The code tables `h` hashes are payload §2's and §3's.
+fn check_tables(h: &Hashed) {
+    assert_eq!(
+        h.states, STATES,
+        "the hashed state codes are not payload §2's"
+    );
+    assert_eq!(
+        h.symbols, SYMBOLS,
+        "the hashed symbol codes are not payload §3's"
+    );
+    assert_eq!(
+        h.pair_bodies, PAIRS,
+        "the hashed pair map is not the documented one"
+    );
+    // The rule itself: pair k is the side opposite body k.
+    for (k, pair) in h.pair_bodies.iter().enumerate() {
+        assert!(
+            !pair.contains(&(k as u32)) && pair[0] != pair[1] && pair.iter().all(|&b| b < 3),
+            "the hashed pair map is not the documented one: pair {k} = {pair:?}"
+        );
+    }
+    // The symbol codes agree with payload §3's `inverse = [1,0,3,2]`: a symbol's inverse is its case swap.
+    for (i, s) in h.symbols.iter().enumerate() {
+        let inv = h.symbols[h.inverse[i] as usize];
+        assert!(
+            inv != *s && inv.eq_ignore_ascii_case(s),
+            "the hashed symbol codes are not payload §3's: inverse({s}) = {inv}"
+        );
+    }
+    for (i, (state, keys)) in DETAIL.iter().enumerate() {
+        let (got_state, meanings) = h.detail_meanings[i];
+        assert_eq!(
+            got_state, *state,
+            "the hashed detail meanings are not payload §2's"
+        );
+        assert!(
+            h.states.contains(&got_state),
+            "the hashed detail meanings are not payload §2's: `{got_state}` is no state"
+        );
+        for (code, key) in keys.iter().enumerate() {
+            assert!(
+                meanings[code].to_ascii_lowercase().contains(key),
+                "the hashed detail meanings are not payload §2's: {state} code {code} = `{}`, wants `{key}`",
+                meanings[code]
+            );
+        }
+    }
+}
+
+#[test]
+fn the_hashed_code_tables_are_the_corpus() {
+    check_tables(&Hashed::payload(&[], &[], &[]));
+}
+
+negative_control!(
+    the_hashed_code_tables_are_the_corpus,
+    "the pair map with pair 1 = (0, 2) is pair 1 naming a side that touches body 1, so the pair-map check must fail",
+    expected = "the hashed pair map is not the documented one",
+    {
+        let mut h = Hashed::payload(&[], &[], &[]);
+        h.pair_bodies[1] = [0, 2];
+        check_tables(&h);
+    }
+);
+
+negative_control!(
+    the_hashed_code_tables_are_the_corpus_detail,
+    "sim_failed's NaN and Inf codes exchanged are not payload §2's enum, so the detail check must fail",
+    expected = "the hashed detail meanings are not payload §2's",
+    {
+        let mut h = Hashed::payload(&[], &[], &[]);
+        h.detail_meanings[2].1.swap(0, 1);
+        check_tables(&h);
+    }
+);
+
+/// Each realistic re-assignment of codes, alone, gives a version distinct from the base and from every other.
+fn check_reassignments_move(edits: Vec<(&str, Hashed)>) {
+    let entries = gen::validate(&layout()).expect("the payload ledger validates");
+    let words = layout().words;
+    let structs = payload::structs();
+    let base = schema_version(&Hashed::payload(&words, &entries, &structs)).expect("computed");
+    let mut seen = std::collections::HashSet::from([base]);
+    for (what, edit) in edits {
+        let h = Hashed {
+            words: &words,
+            entries: &entries,
+            structs: &structs,
+            ..edit
+        };
+        let v = schema_version(&h).expect("computed");
+        assert_ne!(v, base, "the schema version did not change: {what}");
+        assert!(
+            seen.insert(v),
+            "two re-assignments gave one version: {what}"
+        );
+    }
+}
+
+fn reassignments() -> Vec<(&'static str, Hashed<'static>)> {
+    let base = || Hashed::payload(&[], &[], &[]);
+    let mut out = Vec::new();
+    let mut h = base();
+    h.states.swap(4, 5);
+    out.push(("sim_failed and decode_failed codes exchanged", h));
+    let mut h = base();
+    h.states.swap(1, 3);
+    out.push(("bounded and running codes exchanged", h));
+    let mut h = base();
+    h.symbols.swap(1, 2);
+    out.push(("symbols A and b exchanged", h));
+    let mut h = base();
+    h.pair_bodies = [[0, 1], [1, 2], [2, 0]];
+    out.push(("pair k names the side from body k (the earlier reading)", h));
+    let mut h = base();
+    h.pair_bodies[0] = [2, 1];
+    out.push(("pair 0's bodies written in the other order", h));
+    let mut h = base();
+    h.detail_meanings[3].1.swap(1, 2);
+    out.push(("decode_failed degenerate and mass codes exchanged", h));
+    let mut h = base();
+    h.detail_meanings.swap(0, 1);
+    out.push(("escape and collision detail unions exchanged", h));
+    out
+}
+
+#[test]
+fn each_code_reassignment_changes_the_version() {
+    check_reassignments_move(reassignments());
+}
+
+negative_control!(
+    each_code_reassignment_changes_the_version,
+    "a state swapped with itself is no re-assignment, so the change check must fail",
+    expected = "the schema version did not change",
+    {
+        let mut h = Hashed::payload(&[], &[], &[]);
+        h.states.swap(2, 2);
+        check_reassignments_move(vec![("no-op", h)]);
+    }
+);
+
+/// The checked-in generated Rust declares `STATE_<NAME>` for exactly payload §2's six states, each at its code.
+fn check_state_constants(text: &str) {
+    let mut found: Vec<(String, u32)> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("pub const STATE_"))
+        .map(|rest| {
+            let (name, value) = rest.split_once(": u32 = ").expect("a u32 state constant");
+            (
+                name.to_ascii_lowercase(),
+                value
+                    .trim_end_matches(';')
+                    .trim()
+                    .parse()
+                    .expect("a decimal code"),
+            )
+        })
+        .collect();
+    found.sort_by_key(|(_, v)| *v);
+    let want: Vec<(String, u32)> = STATES
+        .iter()
+        .enumerate()
+        .map(|(c, s)| (s.to_string(), c as u32))
+        .collect();
+    assert_eq!(
+        found, want,
+        "the generated state constants are not payload §2's"
+    );
+}
+
+#[test]
+fn the_generated_state_constants_are_payload_section_2s() {
+    let path = format!(
+        "{}/../kernel/src/payload/generated.rs",
+        crate::manifest_dir()
+    );
+    check_state_constants(&std::fs::read_to_string(path).expect("generated.rs reads"));
+}
+
+negative_control!(
+    the_generated_state_constants_are_payload_section_2s,
+    "a file whose running code is 4 is not payload §2's, so the check must fail",
+    expected = "the generated state constants are not payload §2's",
+    {
+        let path = format!(
+            "{}/../kernel/src/payload/generated.rs",
+            crate::manifest_dir()
+        );
+        let text = std::fs::read_to_string(path).expect("reads").replace(
+            "pub const STATE_RUNNING: u32 = 3;",
+            "pub const STATE_RUNNING: u32 = 4;",
+        );
+        check_state_constants(&text);
+    }
+);
+
+// --- Every hashed part of the ledger, one edit at a time -----------------------------------------------------------
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+/// The payload ledger, owned, so one part can be edited.
+#[derive(Clone)]
+struct EditableLedger {
+    words: Vec<Word>,
+    entries: Vec<Entry>,
+    structs: Vec<Struct>,
+    quad: Vec<ReductionMember>,
+    register: Vec<ConstantBuilder>,
+    cont_symbol: [[u32; 4]; 3],
+}
+
+impl EditableLedger {
+    fn new() -> Self {
+        let l = layout();
+        EditableLedger {
+            words: l.words.clone(),
+            entries: gen::validate(&l).expect("the payload ledger validates"),
+            structs: payload::structs(),
+            quad: payload::QUAD_REDUCTION.to_vec(),
+            register: REGISTER.to_vec(),
+            cont_symbol: Hashed::payload(&[], &[], &[]).cont_symbol,
+        }
+    }
+
+    fn version(&self) -> u64 {
+        let h = Hashed {
+            quad_reduction: &self.quad,
+            register: &self.register,
+            cont_symbol: self.cont_symbol,
+            ..Hashed::payload(&self.words, &self.entries, &self.structs)
+        };
+        schema_version(&h).expect("the schema version is computed")
+    }
+}
+
+fn base_version() -> u64 {
+    EditableLedger::new().version()
+}
+
+/// Each edited ledger's version differs from the base's and from every other edit's.
+fn check_all_distinct(label: &str, edits: Vec<(String, EditableLedger)>) {
+    assert!(!edits.is_empty(), "{label}: no edits");
+    let b = base_version();
+    let mut seen: HashSet<u64> = HashSet::from([b]);
+    for (what, o) in &edits {
+        let v = o.version();
+        assert_ne!(v, b, "{label}: the schema version did not change: {what}");
+        assert!(
+            seen.insert(v),
+            "{label}: two edits gave one version: {what}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Change one ledger row → the version changes. Every field of every entry, one at a time.
+
+fn other_bound(b: Bound) -> Bound {
+    match b {
+        Bound::Closed(v) => Bound::Open(v),
+        Bound::Open(v) => Bound::Closed(v),
+        Bound::Unbounded => Bound::Closed(0.0),
+    }
+}
+
+/// One edit of each §3.8 field of `e`.
+fn entry_edits(e: &Entry) -> Vec<(&'static str, Entry)> {
+    let mut out = Vec::new();
+    let mut push = |what, f: &dyn Fn(&mut Entry)| {
+        let mut x = e.clone();
+        f(&mut x);
+        out.push((what, x));
+    };
+    push("name", &|x| x.name = leak(format!("{}_qa", x.name)));
+    match &e.location {
+        Location::Packed { .. } => {
+            push("offset", &|x| {
+                if let Location::Packed { offset, .. } = &mut x.location {
+                    *offset ^= 1
+                }
+            });
+            push("width", &|x| {
+                if let Location::Packed { width, .. } = &mut x.location {
+                    *width += 1
+                }
+            });
+            push("word", &|x| {
+                if let Location::Packed { word, .. } = &mut x.location {
+                    *word = leak(format!("{word}_qa"))
+                }
+            });
+        }
+        Location::Scalar(_) => push("scalar index", &|x| {
+            if let Location::Scalar(i) = &mut x.location {
+                *i += 1
+            }
+        }),
+        Location::Derived { .. } => push("derived from", &|x| {
+            if let Location::Derived { from } = &mut x.location {
+                from.push("qa_extra")
+            }
+        }),
+    }
+    push("type", &|x| {
+        x.ty = if x.ty == FieldType::F32 {
+            FieldType::UBits
+        } else {
+            FieldType::F32
+        }
+    });
+    push("scale", &|x| {
+        x.scale = if x.scale == Scale::Lin {
+            Scale::Log
+        } else {
+            Scale::Lin
+        }
+    });
+    push("range lo", &|x| x.range.lo = other_bound(x.range.lo));
+    push("range hi", &|x| x.range.hi = other_bound(x.range.hi));
+    push("sentinel", &|x| {
+        x.sentinel = match x.sentinel {
+            None => Some(0.0),
+            // `None`: a sentinel may be ±∞ (`d_min`'s), where `v + 1` is no edit.
+            Some(_) => None,
+        }
+    });
+    push("tier_gate", &|x| {
+        x.tier_gate = match x.tier_gate {
+            None => Some("qa_gate"),
+            Some(_) => None,
+        }
+    });
+    push("overflow", &|x| {
+        x.overflow = match x.overflow {
+            None => Some(Overflow::Saturate),
+            Some(Overflow::Saturate) => Some(Overflow::Inf),
+            Some(Overflow::Inf) => None,
+        }
+    });
+    push("floor", &|x| {
+        x.floor = match x.floor {
+            None => Some("qa_floor"),
+            Some(_) => None,
+        }
+    });
+    push("provenance", &|x| {
+        x.provenance = if x.provenance == Provenance::Kernel {
+            Provenance::Cpu
+        } else {
+            Provenance::Kernel
+        }
+    });
+    push("consumers", &|x| {
+        if x.consumers.contains(&Consumer::Scheduler) {
+            x.consumers.retain(|c| *c != Consumer::Scheduler)
+        } else {
+            x.consumers.push(Consumer::Scheduler)
+        }
+    });
+    out
+}
+
+fn every_entry_edit(base: &EditableLedger) -> Vec<(String, EditableLedger)> {
+    let mut out = Vec::new();
+    for (i, e) in base.entries.iter().enumerate() {
+        for (what, edited) in entry_edits(e) {
+            let mut o = base.clone();
+            o.entries[i] = edited;
+            out.push((format!("entry `{}` {what}", e.name), o));
+        }
+    }
+    out
+}
+
+#[test]
+fn every_field_of_every_entry_changes_the_version() {
+    let o = EditableLedger::new();
+    assert!(o.entries.len() >= 10, "the payload ledger has its entries");
+    check_all_distinct("entries", every_entry_edit(&o));
+}
+
+negative_control!(
+    every_field_of_every_entry_changes_the_version,
+    "an edit that writes back the same entry leaves the base version, so the change check must fail",
+    expected = "the schema version did not change",
+    {
+        let o = EditableLedger::new();
+        check_all_distinct("entries", vec![("a no-op edit".into(), o)]);
+    }
+);
+
+negative_control!(
+    every_field_of_every_entry_changes_the_version_collision,
+    "the same edit listed twice gives one version twice, so the distinctness check must fail",
+    expected = "two edits gave one version",
+    {
+        let mut edits = every_entry_edit(&EditableLedger::new());
+        edits.truncate(1);
+        let again = edits[0].clone();
+        edits.push(again);
+        check_all_distinct("entries", edits);
+    }
+);
+
+/// The body-index names are a schema event. Swapping the names `m0` and `m1` (each at the other's slot), and
+/// renaming `m0` alone, each change the version.
+#[test]
+fn body_index_renaming_changes_the_version() {
+    let base = EditableLedger::new();
+    let find = |n: &str| {
+        base.entries
+            .iter()
+            .position(|e| e.name == n)
+            .unwrap_or_else(|| panic!("the ledger has `{n}` (§3.6)"))
+    };
+    let (i0, i1) = (find("m0"), find("m1"));
+    let mut swapped = base.clone();
+    swapped.entries[i0].name = "m1";
+    swapped.entries[i1].name = "m0";
+    let mut renamed = base.clone();
+    renamed.entries[i0].name = "m_0";
+    check_all_distinct(
+        "body index names",
+        vec![
+            ("m0 and m1 swapped".into(), swapped),
+            ("m0 renamed".into(), renamed),
+        ],
+    );
+}
+
+negative_control!(
+    body_index_renaming_changes_the_version,
+    "renaming m0 to itself is no edit, so the change check must fail",
+    expected = "the schema version did not change",
+    {
+        let mut o = EditableLedger::new();
+        for e in &mut o.entries {
+            if e.name == "m0" {
+                e.name = "m0";
+            }
+        }
+        check_all_distinct("body index names", vec![("m0 to m0".into(), o)]);
+    }
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// The words, the struct layout and the QuadReduction member list are ledger too.
+
+fn every_layout_edit(base: &EditableLedger) -> Vec<(String, EditableLedger)> {
+    let mut out = Vec::new();
+    for (i, w) in base.words.iter().enumerate() {
+        let mut o = base.clone();
+        o.words[i].bits += 1;
+        out.push((format!("word `{}` bits", w.name), o));
+        let mut o = base.clone();
+        o.words[i].name = leak(format!("{}_qa", w.name));
+        out.push((format!("word `{}` name", w.name), o));
+        let mut o = base.clone();
+        if o.words[i].reserved.is_empty() {
+            o.words[i].reserved.push(Span {
+                offset: 0,
+                width: 1,
+            });
+        } else {
+            o.words[i].reserved.pop();
+        }
+        out.push((format!("word `{}` reserved", w.name), o));
+    }
+    for (i, s) in base.structs.iter().enumerate() {
+        let mut o = base.clone();
+        o.structs[i].align *= 2;
+        out.push((format!("struct `{}` align", s.name), o));
+        let mut o = base.clone();
+        o.structs[i].indexed = !s.indexed;
+        out.push((format!("struct `{}` indexed", s.name), o));
+        let mut o = base.clone();
+        o.structs[i].buffer = match s.buffer {
+            None => Some("qa_buffer"),
+            Some(_) => None,
+        };
+        out.push((format!("struct `{}` buffer", s.name), o));
+        for (j, m) in s.members.iter().enumerate() {
+            let mut o = base.clone();
+            o.structs[i].members[j].storage = match m.storage {
+                Storage::F32 => Storage::U32,
+                Storage::Pad(n) => Storage::Pad(n + 1),
+                _ => Storage::F32,
+            };
+            out.push((
+                format!("struct `{}` member `{}` storage", s.name, m.name),
+                o,
+            ));
+            let mut o = base.clone();
+            o.structs[i].members[j].name = leak(format!("{}_qa", m.name));
+            out.push((format!("struct `{}` member `{}` name", s.name, m.name), o));
+        }
+        // Two adjacent members exchanged: the repr(C) layout changes.
+        if s.members.len() >= 2 && s.members[0] != s.members[1] {
+            let mut o = base.clone();
+            o.structs[i].members.swap(0, 1);
+            out.push((format!("struct `{}` members 0 and 1 swapped", s.name), o));
+        }
+    }
+    for (i, m) in base.quad.iter().enumerate() {
+        let mut o = base.clone();
+        o.quad[i].name = leak(format!("{}_qa", m.name));
+        out.push((format!("QuadReduction `{}` name", m.name), o));
+        let mut o = base.clone();
+        o.quad[i].ty = match m.ty {
+            Some("f32") => Some("f16"),
+            Some(_) => Some("f32"),
+            None => Some("u8"),
+        };
+        out.push((format!("QuadReduction `{}` type", m.name), o));
+    }
+    let mut o = base.clone();
+    o.quad.pop();
+    out.push(("QuadReduction last member removed".into(), o));
+    out
+}
+
+#[test]
+fn every_word_struct_member_and_reduction_member_changes_the_version() {
+    let o = EditableLedger::new();
+    assert!(
+        !o.words.is_empty() && !o.structs.is_empty() && !o.quad.is_empty(),
+        "the ledger has words, structs and QuadReduction members"
+    );
+    check_all_distinct("layout", every_layout_edit(&o));
+}
+
+negative_control!(
+    every_word_struct_member_and_reduction_member_changes_the_version,
+    "a word edited and edited back is the base ledger, so the change check must fail",
+    expected = "the schema version did not change",
+    {
+        let mut o = EditableLedger::new();
+        o.words[0].bits += 1;
+        o.words[0].bits -= 1;
+        check_all_distinct("layout", vec![("bits +1 −1".into(), o)]);
+    }
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// The continuation table, as payload §3 writes it, is hashed.
+
+/// Payload §3's frozen table, transcribed from the corpus.
+const INVERSE: [u32; 4] = [1, 0, 3, 2];
+const CONT_SYMBOL: [[u32; 4]; 3] = [[0, 1, 2, 3], [2, 3, 0, 1], [3, 2, 1, 0]];
+const CONTINUATION_INDEX: [[u32; 4]; 4] = [[0, 3, 1, 2], [3, 0, 2, 1], [1, 2, 0, 3], [2, 1, 3, 0]];
+
+/// The table the version hashes is payload §3's: `inverse`, `cont_symbol`, `predecessor_symbol == cont_symbol`
+/// (each digit map is an involution) and `continuation_index` with 3 at the inverse.
+fn check_hashed_table(h: &Hashed) {
+    assert_eq!(h.inverse, INVERSE, "the hashed table is not payload §3's");
+    assert_eq!(
+        h.cont_symbol, CONT_SYMBOL,
+        "the hashed table is not payload §3's"
+    );
+    assert_eq!(
+        h.predecessor_symbol, CONT_SYMBOL,
+        "the hashed table is not payload §3's"
+    );
+    assert_eq!(
+        h.continuation_index, CONTINUATION_INDEX,
+        "the hashed table is not payload §3's"
+    );
+}
+
+#[test]
+fn the_hashed_continuation_table_is_payload_section_3s() {
+    check_hashed_table(&Hashed::payload(&[], &[], &[]));
+}
+
+negative_control!(
+    the_hashed_continuation_table_is_payload_section_3s,
+    "a table with digits 1 and 2 exchanged is not payload §3's, so the table check must fail",
+    expected = "the hashed table is not payload §3's",
+    {
+        let mut h = Hashed::payload(&[], &[], &[]);
+        h.cont_symbol.swap(1, 2);
+        check_hashed_table(&h);
+    }
+);
+
+/// Exchanging digits 1 and 2 of `cont_symbol` gives another valid table (each digit still a permutation avoiding the
+/// inverse) but changes what every stored word means: the version changes.
+#[test]
+fn reordering_the_continuation_digits_changes_the_version() {
+    let mut o = EditableLedger::new();
+    o.cont_symbol.swap(1, 2);
+    let mut p = EditableLedger::new();
+    p.cont_symbol.swap(0, 1);
+    check_all_distinct(
+        "continuation",
+        vec![
+            ("digits 1, 2 swapped".into(), o),
+            ("digits 0, 1 swapped".into(), p),
+        ],
+    );
+}
+
+negative_control!(
+    reordering_the_continuation_digits_changes_the_version,
+    "a digit swapped with itself is no edit, so the change check must fail",
+    expected = "the schema version did not change",
+    {
+        let mut o = EditableLedger::new();
+        o.cont_symbol.swap(1, 1);
+        check_all_distinct("continuation", vec![("digit 1 with itself".into(), o)]);
+    }
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// §3.8's five stored-bits entries are hashed by value, type and class, not citation.
+
+/// The generation root's §3.8, "The hash": "the word's capacity and length sentinel (§3.3), the `horizon_steps` limit
+/// (§3.1), the f16 pack clamp (payload §1) and the f16 subnormal floor, which today are all five entries".
+const SECTION_3_8_HASHED: [&str; 5] = [
+    "horizon_steps_max",
+    "fgw_capacity",
+    "fgw_length_sentinel",
+    "f16_finite_max",
+    "f16_min_subnormal",
+];
+
+fn with_register_edit(name: &str, edit: impl FnOnce(&mut ConstantBuilder)) -> EditableLedger {
+    let mut o = EditableLedger::new();
+    let k = o
+        .register
+        .iter_mut()
+        .find(|k| k.name == name)
+        .unwrap_or_else(|| panic!("the register holds `{name}`"));
+    edit(k);
+    o
+}
+
+fn number(k: &ConstantBuilder) -> f64 {
+    match k.value {
+        Some(Value::Exact(v)) | Some(Value::Threshold(v)) => v,
+        _ => panic!("`{}` has a settled number", k.name),
+    }
+}
+
+/// For `name`: a value edit, a type edit (exact ↔ threshold at the same number, and to calibration) and each other
+/// class.
+fn hashed_edits(name: &'static str) -> Vec<(String, EditableLedger)> {
+    let k = *REGISTER
+        .iter()
+        .find(|k| k.name == name)
+        .expect("in the register");
+    let v = number(&k);
+    let mut out = vec![
+        (
+            format!("`{name}` value ×2"),
+            with_register_edit(name, |k| {
+                k.value = Some(match k.value {
+                    Some(Value::Threshold(_)) => Value::Threshold(v * 2.0),
+                    _ => Value::Exact(v * 2.0),
+                })
+            }),
+        ),
+        (
+            format!("`{name}` type flipped"),
+            with_register_edit(name, |k| {
+                k.value = Some(match k.value {
+                    Some(Value::Threshold(_)) => Value::Exact(v),
+                    _ => Value::Threshold(v),
+                })
+            }),
+        ),
+        (
+            format!("`{name}` type calibration"),
+            with_register_edit(name, |k| k.value = Some(Value::Calibration)),
+        ),
+    ];
+    for class in [
+        Admissibility::AchievableMaximum,
+        Admissibility::ConservationLaw,
+        Admissibility::CanonicalUnits,
+    ] {
+        if k.class != Some(class) {
+            out.push((
+                format!("`{name}` class {class:?}"),
+                with_register_edit(name, |k| k.class = Some(class)),
+            ));
+        }
+    }
+    out
+}
+
+#[test]
+fn each_hashed_register_entry_value_type_class_changes_the_version() {
+    let mut edits = Vec::new();
+    for name in SECTION_3_8_HASHED {
+        edits.extend(hashed_edits(name));
+    }
+    check_all_distinct("register", edits);
+}
+
+negative_control!(
+    each_hashed_register_entry_value_type_class_changes_the_version,
+    "a class set to the one it already has is no edit, so the change check must fail",
+    expected = "the schema version did not change",
+    {
+        let o = with_register_edit("f16_min_subnormal", |k| {
+            k.class = Some(Admissibility::AchievableMaximum)
+        });
+        check_all_distinct("register", vec![("same class".into(), o)]);
+    }
+);
+
+/// Every citation-only edit to `name` leaves the base version.
+fn check_citation_free(name: &str) {
+    let b = base_version();
+    for c in [
+        Citation::Corpus {
+            file: "docs/design/principia_dd_generation_root.md",
+            section: "qa another section",
+        },
+        Citation::PrinRs {
+            commit: "0000000",
+            path: "results/qa.md",
+        },
+        Citation::Calibration("REQ-QA-000"),
+    ] {
+        let o = with_register_edit(name, |k| k.citation = Some(c));
+        assert_eq!(
+            o.version(),
+            b,
+            "a citation-only edit to `{name}` changed the version"
+        );
+    }
+    let o = with_register_edit(name, |k| k.citation = None);
+    assert_eq!(
+        o.version(),
+        b,
+        "a citation-only edit to `{name}` changed the version"
+    );
+}
+
+#[test]
+fn a_citation_only_edit_to_any_hashed_entry_leaves_the_version() {
+    for name in SECTION_3_8_HASHED {
+        check_citation_free(name);
+    }
+}
+
+negative_control!(
+    a_citation_only_edit_to_any_hashed_entry_leaves_the_version,
+    "a register whose fgw_capacity value moved gives another version, so the unchanged check must fail",
+    expected = "changed the version",
+    {
+        let o = with_register_edit("fgw_capacity", |k| k.value = Some(Value::Exact(75.0)));
+        assert_eq!(
+            o.version(),
+            base_version(),
+            "a citation-only edit to `fgw_capacity` changed the version"
+        );
+    }
+);
+
+/// Register entries outside §3.8's list, added and then edited in value, type, class and citation, never move the
+/// version — including ones whose names extend a hashed name (a prefix match would wrongly hash them).
+fn check_unhashed(names: &[&'static str]) {
+    let b = base_version();
+    for &name in names {
+        let knob = ConstantBuilder {
+            name,
+            value: Some(Value::Exact(0.5)),
+            class: Some(Admissibility::CanonicalUnits),
+            citation: Some(Citation::Corpus {
+                file: "docs/contracts/principia_render_contract.md",
+                section: "qa",
+            }),
+            relative_basis: None,
+            provisional: None,
+        };
+        for k in [
+            knob,
+            ConstantBuilder {
+                value: Some(Value::Exact(7.0)),
+                ..knob
+            },
+            ConstantBuilder {
+                value: Some(Value::Calibration),
+                citation: Some(Citation::Calibration("REQ-QA-001")),
+                ..knob
+            },
+            ConstantBuilder {
+                class: Some(Admissibility::ConservationLaw),
+                ..knob
+            },
+        ] {
+            let mut o = EditableLedger::new();
+            o.register.push(k);
+            assert_eq!(
+                o.version(),
+                b,
+                "the unhashed entry `{name}` changed the version"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_entry_that_does_not_decide_stored_bits_is_not_hashed() {
+    check_unhashed(&[
+        "qa_render_gamma",
+        "qa_scheduler_budget",
+        "fgw_capacity_display",
+        "f16_finite_max_render",
+        "horizon_steps_max2",
+    ]);
+}
+
+negative_control!(
+    an_entry_that_does_not_decide_stored_bits_is_not_hashed,
+    "an entry named fgw_capacity, with another value and class, is the hashed entry, so the unchanged check must \
+     fail on it",
+    expected = "fgw_capacity",
+    {
+        let b = base_version();
+        let mut o = EditableLedger::new();
+        o.register.retain(|k| k.name != "fgw_capacity");
+        o.register.push(ConstantBuilder {
+            name: "fgw_capacity",
+            value: Some(Value::Exact(0.5)),
+            class: Some(Admissibility::CanonicalUnits),
+            citation: None,
+            relative_basis: None,
+            provisional: None,
+        });
+        assert_eq!(o.version(), b, "the unhashed entry `fgw_capacity` changed the version");
+    }
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// The emitted constant is the computed hash, for the base ledger and for an edited one (seam 13: an edit
+// to one ledger entry changes the generated artefact with it), and the checked-in file carries the base's.
+
+fn emitted_literal(text: &str) -> u64 {
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains("PAYLOAD_SCHEMA_VERSION"))
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect();
+    assert_eq!(
+        lines.len(),
+        1,
+        "PAYLOAD_SCHEMA_VERSION is declared once: {lines:?}"
+    );
+    let lit = lines[0]
+        .split('=')
+        .nth(1)
+        .expect("a value")
+        .trim()
+        .trim_end_matches(';')
+        .replace('_', "");
+    let lit = lit.trim();
+    if let Some(hex) = lit.strip_prefix("0x") {
+        u64::from_str_radix(hex, 16).expect("a hex literal")
+    } else {
+        lit.parse().expect("a decimal literal")
+    }
+}
+
+fn generated_rust(l: &ledger::schema::Ledger) -> String {
+    gen::generate(l, gen::EMITTERS)
+        .expect("the ledger generates")
+        .into_iter()
+        .find(|f| f.path.ends_with("generated.rs"))
+        .expect("the Rust emitter writes generated.rs")
+        .contents
+}
+
+/// A ledger edit that still passes generation: the first entry's provenance moved.
+fn edited_ledger() -> ledger::schema::Ledger {
+    let mut l = layout();
+    let e = &mut l.entries[0];
+    e.provenance = Some(match e.provenance {
+        Some(Provenance::Kernel) => Provenance::Cpu,
+        _ => Provenance::Kernel,
+    });
+    l
+}
+
+fn version_of(l: &ledger::schema::Ledger) -> u64 {
+    let entries = gen::validate(l).expect("validates");
+    let structs = payload::structs();
+    schema_version(&Hashed::payload(&l.words, &entries, &structs)).expect("computed")
+}
+
+fn check_emitted_is_hash(l: &ledger::schema::Ledger, expected: u64) {
+    assert_eq!(
+        emitted_literal(&generated_rust(l)),
+        expected,
+        "the emitted version is not the ledger's hash"
+    );
+}
+
+#[test]
+fn the_emitted_constant_is_the_hash_of_base_and_edited_ledgers() {
+    let base_l = layout();
+    let edited = edited_ledger();
+    assert_ne!(
+        version_of(&base_l),
+        version_of(&edited),
+        "the edit is a ledger change"
+    );
+    check_emitted_is_hash(&base_l, version_of(&base_l));
+    check_emitted_is_hash(&edited, version_of(&edited));
+    assert_eq!(
+        version_of(&base_l),
+        base_version(),
+        "Hashed::payload is the ledger's"
+    );
+}
+
+negative_control!(
+    the_emitted_constant_is_the_hash_of_base_and_edited_ledgers,
+    "the edited ledger's generated file carries the edited hash, not the base's, so the check must fail",
+    expected = "the emitted version is not the ledger's hash",
+    check_emitted_is_hash(&edited_ledger(), version_of(&layout()))
+);
+
+fn check_checked_in(expected: u64) {
+    let path = Path::new(crate::manifest_dir()).join("../kernel/src/payload/generated.rs");
+    let text = std::fs::read_to_string(&path).expect("generated.rs reads");
+    assert_eq!(
+        emitted_literal(&text),
+        expected,
+        "the checked-in version is not the ledger's hash"
+    );
+}
+
+/// The checked-in file was generated in another process (and, on CI, read on another machine): its literal equals
+/// this process's hash, so the version is stable across runs and machines.
+#[test]
+fn the_checked_in_constant_is_the_hash() {
+    check_checked_in(version_of(&layout()));
+}
+
+negative_control!(
+    the_checked_in_constant_is_the_hash,
+    "an edited ledger's hash is not the checked-in one, so the check must fail",
+    expected = "the checked-in version is not the ledger's hash",
+    check_checked_in(version_of(&edited_ledger()))
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// No hand-bumped version number exists anywhere. No crate's hand-written source
+// declares a schema-version constant; only the generated file carries one.
+
+fn rust_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    for e in std::fs::read_dir(dir).expect("reads").flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            if p.file_name().is_some_and(|n| n != "target") {
+                rust_files(&p, out);
+            }
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push(p);
+        }
+    }
+}
+
+/// The hand-written `.rs` files under `crates/*/src` that declare a `const`/`static` whose name contains
+/// `SCHEMA_VERSION` or `PAYLOAD_VERSION` and gives it a numeric literal.
+fn hand_versions(crates: &Path, generated: &[&str]) -> Vec<String> {
+    let mut files = Vec::new();
+    for c in std::fs::read_dir(crates).expect("crates/ reads").flatten() {
+        let src = c.path().join("src");
+        if src.is_dir() {
+            rust_files(&src, &mut files);
+        }
+    }
+    let mut found = Vec::new();
+    for f in files {
+        let s = f.to_string_lossy().replace('\\', "/");
+        if generated.iter().any(|g| s.ends_with(g)) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&f).unwrap_or_default();
+        for (n, line) in text.lines().enumerate() {
+            let t = line.trim_start();
+            let decl = t.starts_with("const ")
+                || t.starts_with("pub const ")
+                || t.starts_with("static ")
+                || t.starts_with("pub static ")
+                || t.starts_with("pub(crate) const ");
+            let upper = t.to_ascii_uppercase();
+            // A hand-bumped version is a numeric literal; an emitter's format string (`= {v:#018x}`) is not one.
+            let literal = t.split_once('=').is_some_and(|(_, rhs)| {
+                rhs.trim_start().starts_with(|ch: char| ch.is_ascii_digit())
+            });
+            if decl
+                && literal
+                && (upper.contains("SCHEMA_VERSION") || upper.contains("PAYLOAD_VERSION"))
+            {
+                found.push(format!("{s}:{}", n + 1));
+            }
+        }
+    }
+    found
+}
+
+fn check_no_hand_version(generated: &[&str]) {
+    let crates = Path::new(crate::manifest_dir()).join("..");
+    let found = hand_versions(&crates, generated);
+    assert!(found.is_empty(), "a hand-written schema version: {found:?}");
+}
+
+#[test]
+fn no_hand_written_schema_version_exists() {
+    check_no_hand_version(&["kernel/src/payload/generated.rs"]);
+}
+
+negative_control!(
+    no_hand_written_schema_version_exists,
+    "without the generated file's exemption, its PAYLOAD_SCHEMA_VERSION is found, so the check must fail",
+    expected = "a hand-written schema version",
+    check_no_hand_version(&[])
 );

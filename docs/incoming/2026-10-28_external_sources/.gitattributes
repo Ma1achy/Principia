@@ -1,3 +1,0 @@
-# The committed source files are kept byte for byte, as sources.tsv hashes them: no line-ending conversion.
-*.pdf binary
-*.zip binary

@@ -1,5 +1,5 @@
 //! Pair maps (design `principia_chart_composition.md` § 5.1): `(a, b) = M(u, v)` sits before a chart's axes, so a
-//! chart `C` seen through `M` is `Φ_C(M(u, v))`. [`Paired<C, M>`] is the wrapper, as [`super::Tilted`] wraps a chart
+//! chart `C` seen through `M` is `Φ_C(M(u, v))`. [`Paired<C, M>`] is the wrapper, as the chart path places a chart
 //! under its tilt; `M` is the chart's type, its parameters values.
 //!
 //! | Map | `(a, b)` | `u`'s extension | `v`'s extension |
@@ -354,7 +354,7 @@ where
     }
 
     /// The map's own bound, then the chart's check at `(a, b)`.
-    // The plan is unclear here; chose to refuse any failure of the inner chart's check, as `Tilted` does, because a
+    // The plan is unclear here; chose to refuse any failure of the inner chart's check because a
     // point it clamps in `(a, b)` can have its nearest `(u, v)` across a periodic seam.
     fn validate_params(&self, u: f64, v: f64, p: &LinkParams<f64>) -> ValidationResult {
         let [bu, bv] = self.pair.bound(u, v);

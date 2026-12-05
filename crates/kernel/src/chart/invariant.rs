@@ -80,7 +80,7 @@ use core::marker::PhantomData;
 use spirv_std::num_traits::Float;
 
 use super::burrau_acute::decoded_sanity;
-use super::tilt::{shift_controls, Hidden, Shift, Tiltable};
+use super::hidden::{shift_controls, Hidden, Shift, Tiltable};
 use super::{Chart, ChartOut, Constraint, ValidationResult};
 use crate::decode::config::{self, Config};
 use crate::decode::invariant::{
@@ -624,7 +624,7 @@ where
 }
 
 /// [`decode_params()`] with the frozen controls `z` given: the chart's own, or a tilt's, its hidden offsets added
-/// (`crate::chart::tilt`).
+/// (`crate::chart::hidden`).
 #[inline]
 pub fn decode_controls<S, R, C>(
     chart: &C,

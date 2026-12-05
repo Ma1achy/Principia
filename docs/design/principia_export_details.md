@@ -1,7 +1,7 @@
 # Principia: export details — the colour window, the viewer's settings and mark sizes
 
 *Adopted by R-581, R-582 and R-583 (gap sweep PR 2c, 21 Oct 2026), from the human's design `export_details.md`
-(`docs/incoming/2026-10-21_gap_sweep_exports_picture_ic/designs/`), its "Decided" section his words: "All three accepted
+(the gap sweep's exports, picture and saved-start designs (2026)), its "Decided" section his words: "All three accepted
 as proposed". Where the draft gave a choice with a recommendation (its §5), the recommendation is what was accepted.
 Queued from it: RQ-562 (the export's frozen window and `base_width`, written into the exported `RenderState`, against
 R-484's round trip), since ruled by R-588 (24 Oct 2026): the identity holds on the record.*

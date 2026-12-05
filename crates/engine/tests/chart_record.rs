@@ -35,11 +35,10 @@ use engine::edge::resolve::Control;
 use engine::edge::Kind;
 use engine::embed_payload::{chart_of, payload_for, Settings};
 use engine::path::blend::{Blend, ChartLeaves, LatentLeaves};
+use engine::path::saved::Saved;
 use engine::path::{BlendPath, Map, Segment, View};
-use kernel::chart::saved::Saved;
-use kernel::chart::tilt::{TiltMap, TiltSpec};
-use kernel::chart::Chart as _;
-use kernel::chart::ShapeSphere;
+use engine::path::{TiltMap, TiltSpec};
+use kernel::chart::{Latent, ShapeSphere};
 use kernel::generated::links::Defaults;
 use path_support::{invariant_le, sim, spec_of, sphere, window};
 use render::embed::payload::Payload;
@@ -121,11 +120,16 @@ fn states(view: &View) -> Vec<String> {
         .iter()
         .map(|&[s, t]| match &view.map {
             Map::Saved(_) => {
-                let reopened = view
-                    .reopened::<ShapeSphere<f64>>()
-                    .unwrap_or_else(|e| panic!("the chart does not reopen: {e:?}"));
+                let Map::Saved(saved) = &view.map else {
+                    unreachable!()
+                };
+                let Saved::Curved(curved) = **saved else {
+                    panic!("a saved curved chart")
+                };
+                let reopened = path_support::shown::opened::<ShapeSphere<f64>>(&curved)
+                    .expect("the chart does not reopen");
                 let [u, v] = view.sim.chart.window.at(s, t);
-                format!("{:?}", reopened.decode::<Defaults, f64>(u, v))
+                format!("{:?}", reopened(u, v))
             }
             Map::Blend(blend) => {
                 let leaves = (
@@ -221,6 +225,77 @@ negative_control!(
     "recording only the chart's id must fail the round trip",
     expected = "the chart read back does not decode the same states",
     check_view_roundtrip(&saved_view(), true)
+);
+
+/// The definition words of the saved views, written, read back and written again: every word's bits.
+fn words_after_reading(corrupt: bool) -> Vec<(String, String)> {
+    let latent = Saved::latent(&Latent {
+        z0: [0.5, -0.0, 3.25, 0.0, -1.5, 2.0, 0.125, -7.0],
+        q1: [1.0, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.3],
+        q2: [0.0, 1.0, 0.2, 0.0, 0.0, 0.4, 0.0, 0.0],
+    });
+    let Map::Saved(curved) = saved_view().map else {
+        panic!("a saved view")
+    };
+    let mut out = Vec::new();
+    for (name, saved) in [("oblique", latent), ("curved", *curved)] {
+        let words = saved.to_words();
+        let mut read = Saved::from_words(&words)
+            .expect("the words read back")
+            .to_words();
+        if corrupt {
+            read[1] = f64::from_bits(read[1].to_bits() ^ 1);
+        }
+        let bits = |w: &[f64]| {
+            w.iter()
+                .map(|x| format!("{:016x}", x.to_bits()))
+                .collect::<String>()
+        };
+        out.push((bits(&words), bits(&read)));
+        out.last_mut().unwrap().0.insert_str(0, name);
+        out.last_mut().unwrap().1.insert_str(0, name);
+    }
+    out
+}
+
+#[test]
+fn saved_words_read_back_bit_for_bit() {
+    for (written, read) in words_after_reading(false) {
+        assert_eq!(
+            written, read,
+            "the words read back are not the words written"
+        );
+    }
+    // A word list that is no definition reads as nothing.
+    let mut words = Saved::latent(&Latent {
+        z0: [0.0; 8],
+        q1: [1.0; 8],
+        q2: [2.0; 8],
+    })
+    .to_words();
+    words[3] = f64::NAN;
+    assert!(
+        Saved::from_words(&words).is_none(),
+        "a non-finite word reads as a chart"
+    );
+    words[3] = 0.0;
+    words[0] = 0.0;
+    assert!(
+        Saved::from_words(&words).is_none(),
+        "an unassigned kind reads as a chart"
+    );
+}
+
+negative_control!(
+    saved_words_read_back_bit_for_bit,
+    "one flipped bit in the words read back must fail the comparison",
+    expected = "the words read back are not the words written",
+    for (written, read) in words_after_reading(true) {
+        assert_eq!(
+            written, read,
+            "the words read back are not the words written"
+        );
+    }
 );
 
 #[test]

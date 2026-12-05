@@ -27,6 +27,7 @@ use validation::negative_control;
 use validation::roundtrip::phys;
 
 mod path_shim;
+mod path_support;
 use path_shim::sim_of;
 
 // ── Fixtures ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -105,16 +106,9 @@ fn swapped(z0: Latent) -> Mixed<Alpha, ZMu1, f64> {
 /// `chart`'s decode at `(u, v)` as `view` shows it: under its own tilt about its pin where it has one.
 fn decode_on<C>(view: &View, chart: C, u: f64, v: f64) -> Result<Decoded<f64>, PathError>
 where
-    C: kernel::chart::tilt::Tiltable<Param = f64>,
+    C: kernel::chart::hidden::Tiltable<Param = f64>,
 {
-    match view.tilt.is_some_and(|t| !t.spec().untilted()) {
-        true => Ok(kernel::chart::Chart::decode::<Defaults, f64>(
-            &view.tilted(chart)?,
-            u,
-            v,
-        )),
-        false => Ok(kernel::chart::Chart::decode::<Defaults, f64>(&chart, u, v)),
-    }
+    Ok(path_support::shown::decode(view, &chart, u, v))
 }
 
 /// The leaves of the tests' charts: the latent map, the mixed chart, the `(L_z, K)` chart and the exponential shape
@@ -1265,7 +1259,7 @@ negative_control!(
 // ── The owner's gate test: lock → morph A → B → tilt → slice → morph back ─────────────────────────────────────────
 
 use engine::path::LatentTilt;
-use kernel::chart::tilt::{TiltMap, TiltSpec};
+use engine::path::{TiltMap, TiltSpec};
 
 /// Where the morph is paused for the tilt and the slice.
 const MID: f64 = 0.4;
@@ -5463,4 +5457,117 @@ negative_control!(
     "every failed follow read as an end, main's reading, at (0, 0)",
     expected = "a direct failure read as an end",
     check_edge_reading(true, &[[0.0, 0.0]])
+);
+
+// ── The tilt's columns ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/// The tilt's columns `R·e_a`, `R·e_b` on one target: untilted they are `e_a` and `e_b` exactly; Tip as sheet with both
+/// angles set is a rotation, so its columns are unit and orthogonal to rounding; Lean each axis keeps each column unit
+/// but leaves the two skewed (`û₁·û₂ = −sin τ₁ sin τ₂`); the control claims it a rotation.
+fn column_dots(map: engine::path::TiltMap, claim_rotation: bool) {
+    use engine::path::TiltSpec;
+    let spec = |tau1, tau2, map| TiltSpec {
+        tau1,
+        tau2,
+        map,
+        x: 2,
+        y: 2,
+    };
+    let [a, b] = spec(0.0, 0.0, map).columns();
+    assert_eq!(
+        a,
+        [1.0, 0.0, 0.0, 0.0],
+        "an untilted first column is not e_a"
+    );
+    assert_eq!(
+        b,
+        [0.0, 1.0, 0.0, 0.0],
+        "an untilted second column is not e_b"
+    );
+    let [a, b] = spec(30.0, -40.0, map).columns();
+    let dot = |p: [f64; 4], q: [f64; 4]| p.iter().zip(&q).map(|(x, y)| x * y).sum::<f64>();
+    assert!(
+        (dot(a, a) - 1.0).abs() < 1e-14,
+        "the first column is not unit"
+    );
+    assert!(
+        (dot(b, b) - 1.0).abs() < 1e-14,
+        "the second column is not unit"
+    );
+    if claim_rotation {
+        assert!(dot(a, b).abs() < 1e-14, "the columns are not orthogonal");
+    }
+}
+
+#[test]
+fn tilt_columns_are_unit_and_sheet_is_a_rotation() {
+    column_dots(engine::path::TiltMap::Sheet, true);
+    column_dots(engine::path::TiltMap::Lean, false);
+}
+
+negative_control!(
+    tilt_columns_are_unit_and_sheet_is_a_rotation,
+    "claiming Lean each axis is a rotation must fail the orthogonality check",
+    expected = "the columns are not orthogonal",
+    column_dots(engine::path::TiltMap::Lean, true)
+);
+
+/// The tilt's repeat strip, area weight, system image and share on closed forms: `N_b = 0` alone repeats `t` with
+/// period 2, so the strip is `b − ½ ∈ [−1, 1)`; Lean on one target weighs a pixel by the length of the columns' cross
+/// product; the rank-losing corner weighs 0 and is ray-degenerate; a share of nothing is undefined.
+fn strip_and_weight(wrong_period: bool) {
+    use engine::path::{share, TiltMap, TiltSpec};
+    use kernel::chart::SystemImage;
+    let spec = |tau1, tau2, map| TiltSpec {
+        tau1,
+        tau2,
+        map,
+        x: 2,
+        y: 2,
+    };
+    // sin τ₂ = 0 with τ₁ set: N_b = 0 alone.
+    let strip = spec(30.0, 180.0, TiltMap::Lean)
+        .strip()
+        .expect("a strip along t");
+    assert_eq!(strip.dir, [0.0, 1.0], "the strip is not along t");
+    let edge = if wrong_period { 1.0 } else { 1.5 };
+    assert!(strip.canonical(0.5, 0.5), "the centre is not canonical");
+    assert!(strip.canonical(0.5, -0.5), "the strip's lower edge is in");
+    assert!(
+        !strip.canonical(0.5, edge),
+        "the strip's upper edge is not out"
+    );
+    let (t1, t2) = (30.0_f64.to_radians(), -40.0_f64.to_radians());
+    let cross = [
+        t1.sin() * t2.cos(),
+        t1.cos() * t2.sin(),
+        t1.cos() * t2.cos(),
+    ];
+    let want = cross.iter().map(|c| c * c).sum::<f64>().sqrt();
+    let got = spec(30.0, -40.0, TiltMap::Lean).area_weight();
+    assert!(
+        (got - want).abs() < 1e-14,
+        "Lean's weight is {got}, not {want}"
+    );
+    assert_eq!(spec(30.0, -40.0, TiltMap::Sheet).area_weight(), 1.0);
+    let corner = spec(90.0, 90.0, TiltMap::Lean);
+    assert_eq!(corner.area_weight(), 0.0, "the corner has weight");
+    assert_eq!(
+        corner.system_image(SystemImage::Bijective),
+        SystemImage::RayDegenerate
+    );
+    assert_eq!(share(1.0, 0.0), None, "a share of nothing is defined");
+    assert_eq!(share(1.0, 4.0), Some(0.25));
+}
+
+#[test]
+fn tilt_strip_weight_image_and_share_are_the_closed_forms() {
+    strip_and_weight(false);
+}
+
+negative_control!(
+    tilt_strip_weight_image_and_share_are_the_closed_forms,
+    "taking the strip's upper edge for 1 instead of 3/2 must fail the strip's edge",
+    expected = "the strip's upper edge is not out",
+    strip_and_weight(true)
 );

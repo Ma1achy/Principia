@@ -16,7 +16,7 @@
 //! **The tilt toward time** ([`TimedPlane::tilt_toward_time`]) turns one screen axis's column in the plane of its latent
 //! direction and `e_t`, about the window's centre, keeping its length: the zoom is kept and the playhead is not moved.
 //! Its sine and cosine are exact at the quarter turns, decided on the stored degrees as the latent tilt decides its own
-//! right angles (`kernel::chart::tilt`), so at 90° the axis's latent column is exactly zero and every pixel of a screen
+//! right angles (`engine::path`), so at 90° the axis's latent column is exactly zero and every pixel of a screen
 //! column reads one start, bit for bit: a column is one trajectory, as § 18.1's column march has it.
 //!
 //! **The target index** ([`TimedPlane::index_at`]): a pixel's time `t` maps to the greatest `k` with `k·Δ ≤ t`, `Δ` the

@@ -176,8 +176,7 @@ pub struct SliceFrame {
     pub tau2: f64,
 }
 
-/// The tilt map with one target and both angles set, serialised `sheet` or `lean`: the contract's copy
-/// of `kernel::chart::tilt::TiltMap`, which has no serialisation ([`TiltMap::kernel`]).
+/// The tilt map with one target and both angles set, serialised `sheet` or `lean`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TiltMap {
@@ -189,14 +188,6 @@ pub enum TiltMap {
 }
 
 impl TiltMap {
-    /// The kernel's map.
-    pub fn kernel(self) -> kernel::chart::tilt::TiltMap {
-        match self {
-            TiltMap::Sheet => kernel::chart::tilt::TiltMap::Sheet,
-            TiltMap::Lean => kernel::chart::tilt::TiltMap::Lean,
-        }
-    }
-
     /// The map's name in the Tilt section's selector.
     pub fn name(self) -> &'static str {
         match self {
@@ -226,16 +217,16 @@ impl SliceFrame {
     }
 
     /// The basis `(q₁, q₂)` the stored angles give on the axes `(e_a, e_b)` at the scale `σ` and the rotation `γ`
-    /// (radians), toward this frame's targets under its map: the kernel's `latent_basis`, the one construction the
+    /// (radians), toward this frame's targets under its map: the path's `latent_basis`, the one construction the
     /// decoder's basis edit and the engine's tilt leaf share. `None` where a target is one of `a`, `b`.
     pub fn latent_basis(&self, a: u32, b: u32, scale: f64, gamma: f64) -> Option<(Latent, Latent)> {
-        use kernel::chart::tilt::{latent_basis, LatentFrame, TiltSpec};
+        use crate::path::{latent_basis, LatentFrame, TiltSpec};
         latent_basis(
             &LatentFrame { a, b, scale, gamma },
             &TiltSpec {
                 tau1: self.tau1,
                 tau2: self.tau2,
-                map: self.tilt_map.kernel(),
+                map: self.tilt_map,
                 x: self.tilt_x,
                 y: self.tilt_y,
             },

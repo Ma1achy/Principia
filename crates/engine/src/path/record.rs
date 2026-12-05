@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use kernel::chart::saved::{Saved, WORDS};
+use super::saved::{Saved, WORDS};
 
 use super::anchor::Anchor;
 use super::blend::Blend;

@@ -33,9 +33,9 @@ use engine::lock::{curve_tilt, kernel_chart, Nearest};
 use engine::lookup::Tolerances;
 use engine::nav::directions::hidden;
 use engine::nav::BasisVector;
+use engine::path::saved::Saved;
 use engine::path::{Map, PathError, Segment, View};
-use kernel::chart::saved::Saved;
-use kernel::chart::tilt::{TiltMap, TiltSpec};
+use engine::path::{TiltMap, TiltSpec};
 use kernel::chart::{ChartDecode, ShapeSphere};
 use kernel::decode::Ic;
 use kernel::generated::links::Defaults;
@@ -573,22 +573,14 @@ fn record(variant: Variant) -> BTreeMap<String, String> {
     ];
     let centre = [0.4, 0.55];
     let span = [1.0, 1.0];
-    let untilted = TiltSpec {
-        tau1: 0.0,
-        tau2: 0.0,
-        map: TiltMap::Sheet,
-        x: 5,
-        y: 5,
-    };
     for (i, spec) in specs.iter().enumerate() {
         let def = saved_through_object(&sphere(), *spec, centre, span).expect("a curved parent");
         let words = def.to_words();
         let Some(Saved::Curved(curved)) = Saved::from_words(&words) else {
             panic!("a saved curved view does not read back");
         };
-        let opened = curved
-            .open::<ShapeSphere<f64>>(&untilted, centre, span)
-            .expect("reopened");
+        let opened =
+            shown::opened_ic::<ShapeSphere<f64>>(&curved, &window(centre, 0.25)).expect("reopened");
         put(
             format!("save/curved/{i}"),
             format!(
@@ -597,7 +589,7 @@ fn record(variant: Variant) -> BTreeMap<String, String> {
                     .iter()
                     .flat_map(|w| w.to_bits().to_be_bytes())
                     .collect::<Vec<_>>()),
-                chart_ic(&opened, &window(centre, 0.25))
+                opened
             ),
         );
     }
@@ -607,15 +599,15 @@ fn record(variant: Variant) -> BTreeMap<String, String> {
     for (i, spec) in specs.iter().enumerate() {
         put(
             format!("save/curved_le/{i}"),
-            saved_curved(&invariant_le(), *spec, centre, span, &untilted),
+            saved_curved(&invariant_le(), *spec, centre, span),
         );
         put(
             format!("save/curved_lk/{i}"),
-            saved_curved(&invariant_lk(), *spec, centre, span, &untilted),
+            saved_curved(&invariant_lk(), *spec, centre, span),
         );
         put(
             format!("save/curved_mixed/{i}"),
-            saved_curved(&mixed(), *spec, centre, span, &untilted),
+            saved_curved(&mixed(), *spec, centre, span),
         );
     }
     for (name, plane) in presets() {
@@ -642,19 +634,12 @@ fn record(variant: Variant) -> BTreeMap<String, String> {
     out
 }
 
-/// A curved view of `parent` saved under `spec` about `centre`, digested: its words and the chart reopened from them
-/// under `new`, or what the kernel refused.
-fn saved_curved<C>(
-    parent: &C,
-    spec: TiltSpec,
-    centre: [f64; 2],
-    span: [f64; 2],
-    new: &TiltSpec,
-) -> String
+/// A curved view of `parent` saved under `spec` about `centre`, digested: its words and the chart reopened from them,
+/// or what the path refused.
+fn saved_curved<C>(parent: &C, spec: TiltSpec, centre: [f64; 2], span: [f64; 2]) -> String
 where
-    C: kernel::chart::saved::SaveParent
-        + kernel::chart::saved::ParentParams
-        + kernel::chart::tilt::Tiltable<Param = f64>
+    C: kernel::chart::parent::ParentParams
+        + kernel::chart::hidden::Tiltable<Param = f64>
         + ChartDecode,
 {
     let Some(def) = saved_through_object(parent, spec, centre, span) else {
@@ -668,11 +653,8 @@ where
         .iter()
         .flat_map(|w| w.to_bits().to_be_bytes())
         .collect::<Vec<_>>());
-    match curved.open::<C>(new, centre, span) {
-        Some(opened) => format!(
-            "words={digest:016x} ic={:016x}",
-            chart_ic(&opened, &window(centre, 0.25))
-        ),
+    match shown::opened_ic::<C>(&curved, &window(centre, 0.25)) {
+        Some(ic) => format!("words={digest:016x} ic={ic:016x}"),
         None => format!("words={digest:016x} refused=open"),
     }
 }
@@ -700,7 +682,7 @@ fn saved_through_object<C>(
     span: [f64; 2],
 ) -> Option<Saved>
 where
-    C: kernel::chart::saved::SaveParent + kernel::chart::saved::ParentParams,
+    C: kernel::chart::Chart + kernel::chart::parent::ParentParams,
 {
     let view = View::kernel(parent, sim(zero())).expect("a registry chart");
     match Segment::save_curved(&view, parent, spec, centre, span) {

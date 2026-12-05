@@ -597,8 +597,7 @@ negative_control!(
 const KDK: usize = 1;
 const RK4: usize = 4;
 
-/// The design's probe printed, to two places, the orders its ladder fitted for Heggie's pairs
-/// (`docs/incoming/2026-10-21_gap_sweep_integrator/evidence/heggie_stepper_probe_2026-10-21b_output.txt`): KDK and
+/// The design's probe printed, to two places, the orders its ladder fitted for Heggie's pairs: KDK and
 /// RK4 under Eq. 20, then under Eq. 22. The contract's band "0.8–1.2" is 0.77 and 1.21 written to one place.
 const PROBE: [(HeggieTime, f64, f64); 2] = [
     (HeggieTime::Eq20, 1.21, 3.99),

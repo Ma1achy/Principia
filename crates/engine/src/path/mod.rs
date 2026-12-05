@@ -29,22 +29,25 @@ pub mod family;
 pub mod leaf;
 pub mod lock;
 pub(crate) mod record;
+pub mod saved;
 pub mod stop;
+mod tilt;
 mod timing;
 
 use kernel::chart::nav::Field;
-use kernel::chart::saved::{Composed, ParentParams, SaveParent, Saved};
-use kernel::chart::tilt::{latent_basis, LatentFrame, Placement, Tiltable, Tilted};
-use kernel::chart::{Latent as LatentChart, REGISTRY};
+use kernel::chart::parent::ParentParams;
+use kernel::chart::{Chart, Latent as LatentChart, REGISTRY};
 use kernel::decode::Ic;
 use serde::{Deserialize, Serialize};
 
+pub use crate::contract::sim_config::TiltMap;
 pub use curved::{held_k, CurvedTilt, Pivot, SliderSpan, LATENT_SPAN, NU0_SPAN};
 pub use family::{oblique, tilt_tangent, tilt_vector, Constructor};
-pub use kernel::chart::tilt::{TiltMap, TiltSpec};
-pub use lock::{hold_plane, hold_window, ChartLock, Held, Pivoted};
+pub use lock::{hold_plane, hold_window, ChartLock, Held, Pivoted, Placed};
 pub use record::{Align, FrameRecord, Version};
+pub use saved::Saved;
 pub use stop::{Gate, Numbers};
+pub use tilt::{latent_basis, share, LatentFrame, Strip, TiltSpec};
 pub use timing::{Easing, MonotoneTable, Timing};
 
 use crate::chart_authoring::composed::Composed as ComposedChart;
@@ -283,11 +286,7 @@ impl View {
     /// else the pivot at the pinned pixel, `window.at(pin)`, placed at the pin's held chart point, its hidden offsets zero
     /// (`[−0, −0]`); or about the window's centre while free or pinned there, the kernel's tilt bit for bit.
     /// [`PathError::WrongMap`] off a kernel map.
-    pub fn pivoted(
-        &self,
-        spec: &kernel::chart::tilt::TiltSpec,
-        span: [f64; 2],
-    ) -> Result<Pivoted, PathError> {
+    pub fn pivoted(&self, spec: &TiltSpec, span: [f64; 2]) -> Result<Pivoted, PathError> {
         let ViewWindow::Chart(window) = self.window() else {
             return Err(PathError::WrongMap);
         };
@@ -317,44 +316,6 @@ impl View {
         self.pivoted(&tilt.spec(), tilt.span)
     }
 
-    /// The kernel map `chart` as this view shows it: `chart` under the view's placement ([`View::placement`]);
-    /// [`PathError::WrongMap`] where the view is not of `chart`, [`PathError::Refused`] where a target is not hidden.
-    pub fn tilted<C>(&self, chart: C) -> Result<Tilted<C, f64, Pivoted>, PathError>
-    where
-        C: Tiltable<Param = f64>,
-    {
-        if self.map != Map::Kernel(KernelMap::of(&chart)?) {
-            return Err(PathError::WrongMap);
-        }
-        Tilted::placed(chart, self.placement()?).ok_or(PathError::Refused(TARGET_REFUSED))
-    }
-
-    /// A saved curved chart as this view shows it (R-475, R-513): reopened from its definition alone on its parent `C`,
-    /// under the view's own tilt `R′` about the window's centre (the saved `R` after it, [`Composed`]); at `R′ = 0` the
-    /// view it was saved from, bit for bit. [`PathError::WrongMap`] off a saved curved chart or where `C` is not its
-    /// parent; [`PathError::NotBuilt`] with the pin off the centre, about which `Composed` does not turn.
-    pub fn reopened<C>(&self) -> Result<Tilted<C, f64, Composed<f64>>, PathError>
-    where
-        C: Tiltable<Param = f64> + ParentParams,
-    {
-        let Map::Saved(saved) = &self.map else {
-            return Err(PathError::WrongMap);
-        };
-        let Saved::Curved(curved) = **saved else {
-            return Err(PathError::WrongMap);
-        };
-        if matches!(self.pin, Some(Pin::At { .. })) {
-            return Err(PathError::NotBuilt(
-                "a saved curved chart's tilt about a pin off its centre",
-            ));
-        }
-        curved.parent::<C>().ok_or(PathError::WrongMap)?;
-        let tilt = self.tilt.unwrap_or_else(untilted);
-        curved
-            .open::<C>(&tilt.spec(), self.sim.chart.window.centre, tilt.span)
-            .ok_or(PathError::Refused(TARGET_REFUSED))
-    }
-
     /// The window `(c, Q)`, by the map's window shape (one evaluator per shape).
     pub fn window(&self) -> ViewWindow<'_> {
         match &self.map {
@@ -362,7 +323,7 @@ impl View {
             Map::Kernel(_) => ViewWindow::Chart(&self.sim.chart.window),
             Map::Saved(saved) => match **saved {
                 Saved::Oblique(_) => ViewWindow::Plane(&self.sim.plane),
-                Saved::Curved(_) | Saved::Chained(_) => ViewWindow::Chart(&self.sim.chart.window),
+                Saved::Curved(_) => ViewWindow::Chart(&self.sim.chart.window),
             },
             Map::Blend(blend) => blend.a.window(),
         }
@@ -573,7 +534,7 @@ pub enum Family {
     /// Several fields eased together on one `s` (export contract Part 3): not built.
     WindowEase,
     /// R-474's tilt of a latent view (Tip as sheet or Lean each axis, one target or two): the basis
-    /// `kernel::chart::tilt::latent_basis` gives on the frame `(e_a, e_b)` at the scale `σ`, `(τ₁, τ₂, γ)` lerped from
+    /// ``latent_basis`` gives on the frame `(e_a, e_b)` at the scale `σ`, `(τ₁, τ₂, γ)` lerped from
     /// `from` to `to`, the map and the targets the same at both ends, `z₀` kept (or re-solved about the pin). On a
     /// curved view it is [`Family::CurvedTilt`].
     R474Tilt {
@@ -1455,12 +1416,12 @@ impl Segment {
     pub fn save_curved<C>(
         a: &View,
         parent: &C,
-        tilt: kernel::chart::tilt::TiltSpec,
+        tilt: TiltSpec,
         centre: [f64; 2],
         span: [f64; 2],
     ) -> Result<Self, PathError>
     where
-        C: kernel::chart::saved::SaveParent + kernel::chart::saved::ParentParams,
+        C: Chart + ParentParams,
     {
         if a.map != Map::Kernel(KernelMap::of(parent)?) {
             return Err(PathError::WrongMap);
@@ -1478,7 +1439,7 @@ impl Segment {
     /// untilt's (R-899 (a1)): not built.
     pub fn save_view_curved<C>(a: &View, parent: &C) -> Result<Self, PathError>
     where
-        C: SaveParent + ParentParams,
+        C: Chart + ParentParams,
     {
         if a.map != Map::Kernel(KernelMap::of(parent)?) {
             return Err(PathError::WrongMap);
@@ -1718,12 +1679,12 @@ fn pivot_at(a: &View, (s, t): (f64, f64)) -> Result<Option<Pivot>, PathError> {
         ));
     }
     let [u, v] = a.sim.chart.window.at(s, t);
-    let (point, shift) = a.placement()?.place(u, v);
+    let Placed { point, offsets } = a.placement()?.place(u, v);
     Ok(Some(Pivot {
         address: [s, t],
         assumed: false,
         point,
-        d0: [shift.dx, shift.dy],
+        d0: offsets,
     }))
 }
 
@@ -1773,7 +1734,7 @@ fn pan_edit(a: &View, ds: f64, dt: f64) -> Result<SetField, PathError> {
 }
 
 /// R-474's tilt of a latent view (chart_decoder_contract Part 4, "Tilt"; R-457 E1; R-474 K1): the frame `(e_a, e_b)` at
-/// the scale `σ`, and `(τ₁, τ₂, γ)` at `A`, in degrees. The basis at an angle is `kernel::chart::tilt::latent_basis`'s:
+/// the scale `σ`, and `(τ₁, τ₂, γ)` at `A`, in degrees. The basis at an angle is ``latent_basis``'s:
 /// `û₁ = R e_a`, `û₂ = R e_b` on the axes and the targets, turned by `γ` and scaled by `σ`.
 ///
 /// The plan is unclear here; chose to read `A`'s frame and angles from the caller (the gui's reading of its basis,

@@ -3,7 +3,7 @@
 **Adopted by R-572 and R-573 (21 Oct 2026, the human's gap sweep, PR 2).** This document is part of the corpus from
 those rulings on: where it says "proposal", the proposal is what is built, except where R-572, R-573 or a later ruling
 says otherwise. Its source is the bundle's `designs/results.md` (drafted against main @45caf8be), recorded byte for byte
-in `docs/incoming/2026-10-21_gap_sweep_results_honesty/`; its four open questions are closed by the human's "Decided"
+in the gap sweep's results and honesty designs (2026); its four open questions are closed by the human's "Decided"
 section (§5). Line numbers cited below are the draft's, against main @45caf8be.
 
 ---

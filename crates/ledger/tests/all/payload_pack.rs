@@ -6,7 +6,7 @@
 use ledger::check;
 use ledger::gen::{self, rust};
 use ledger::layout;
-use ledger::schema::{Ledger, Span, Word};
+use ledger::schema::{Ledger, Location, Span, Word};
 use validation::negative_control;
 
 /// The emitted Rust file for the payload ledger.
@@ -379,4 +379,124 @@ negative_control!(
     "a packer of seven arguments, at clippy's limit, never carries the allowance",
     expected = "lacks the too_many_arguments allowance",
     check_packer_allowance(&without_departed(), &without_departed())
+);
+
+/// Payload §2's `packed_a`: `(field, first bit, width)`, the descriptor, the departed bit at 15, then `d_min`.
+const PACKED_A: [(&str, u32, u32); 8] = [
+    ("state", 0, 3),
+    ("detail", 3, 2),
+    ("saturated", 5, 1),
+    ("dmin_pair", 6, 2),
+    ("last_symbol", 8, 2),
+    ("I_max", 10, 5),
+    ("departed", 15, 1),
+    ("d_min", 16, 16),
+];
+
+fn location(ledger: &Ledger, name: &str) -> Option<Location> {
+    ledger
+        .entries
+        .iter()
+        .find(|e| e.name == Some(name))
+        .and_then(|e| e.location.clone())
+}
+
+// Each descriptor field of the ledger sits at payload §2's bits.
+
+/// Each of payload §2's fields sits in `ledger` at the table's `packed_a` bits.
+fn check_locations(ledger: &Ledger) {
+    for &(field, offset, width) in &PACKED_A {
+        assert_eq!(
+            location(ledger, field),
+            Some(Location::Packed {
+                word: "packed_a",
+                offset,
+                width
+            }),
+            "`{field}`'s location against payload §2"
+        );
+    }
+}
+
+#[test]
+fn descriptor_table_ledger_locations_match_payload_section_2() {
+    check_locations(&layout());
+}
+
+/// The layout with `dmin_pair` and `last_symbol` exchanged: a valid layout, but not payload §2's.
+#[cfg(feature = "controls")]
+fn swapped() -> Ledger {
+    let mut l = layout();
+    for e in l.entries.iter_mut() {
+        let to = match e.name {
+            Some("dmin_pair") => 8,
+            Some("last_symbol") => 6,
+            _ => continue,
+        };
+        if let Some(Location::Packed { offset, .. }) = e.location.as_mut() {
+            *offset = to;
+        }
+    }
+    l
+}
+
+negative_control!(
+    descriptor_table_ledger_locations_match_payload_section_2,
+    "dmin_pair and last_symbol exchanged is not payload §2's table, so the location check must fail",
+    expected = "`dmin_pair`'s location",
+    check_locations(&swapped())
+);
+
+// No bit of packed_a is reserved (10–14 are `I_max`'s level, 15 the departed bit), and payload §2's fields tile it
+// exactly.
+
+/// `packed_a` in `ledger` reserves no span, and its fields, each where the ledger places it, cover each of the 32 bits
+/// exactly once.
+fn check_reserved_tiling(ledger: &Ledger) {
+    let word = ledger
+        .words
+        .iter()
+        .find(|w| w.name == "packed_a")
+        .expect("packed_a");
+    assert!(
+        word.reserved.is_empty(),
+        "packed_a's reserved spans: {:?}",
+        word.reserved
+    );
+    let mut cover = [0u32; 32];
+    let spans = PACKED_A
+        .iter()
+        .filter_map(|&(name, o, w)| {
+            matches!(
+                location(ledger, name),
+                Some(Location::Packed { word: "packed_a", offset, width, .. }) if offset == o && width == w
+            )
+            .then_some((o, w))
+        })
+        .chain(word.reserved.iter().map(|s| (s.offset, s.width)));
+    for (o, w) in spans {
+        for b in o..o + w {
+            cover[b as usize] += 1;
+        }
+    }
+    assert_eq!(
+        cover, [1; 32],
+        "packed_a's fields and reserved spans tile its 32 bits: {cover:?}"
+    );
+}
+
+#[test]
+fn reserved_bits_ledger_reserves_exactly_10_to_15() {
+    check_reserved_tiling(&layout());
+}
+
+negative_control!(
+    reserved_bits_ledger_reserves_exactly_10_to_15,
+    "a ledger without `I_max` leaves 10–14 unaccounted, so the tiling check must fail",
+    expected = "tile its 32 bits",
+    check_reserved_tiling(&{
+        let mut l = layout();
+        l.entries.retain(|e| e.name != Some("I_max"));
+        l
+    })
 );

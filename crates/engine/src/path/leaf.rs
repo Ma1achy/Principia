@@ -24,8 +24,8 @@
 //! A drag sends one leaf per frame, each from the view where it began; [`Emitted`] keeps the last view it sent, so a
 //! drag held past the stop sends nothing new and one brought back inside sends the value.
 
+use super::tilt::TiltSpec;
 use kernel::chart::nav::{Check, Edit};
-use kernel::chart::tilt::TiltSpec;
 
 use super::stop::{Gate, Numbers};
 use super::{ChartLock, CutLabel, LatentTilt, PathError, Segment, SliderSpan, View};

@@ -10,8 +10,8 @@ Pass criterion, written before the rebuilt files were compared:
   3. tightening the tolerance of dragonfly's integration to 3e-14 moves its closure by less than 1e-9:
      the closure error (about 2e-3) is then the five-digit initial conditions, not the integrator.
   4. every catalogue orbit's initial conditions equal a value printed in Table I of Suvakov and
-     Dmitrasinovic, PRL 110, 114301 (2013), as transcribed in the repo (fixtures/crossings/prl_orbits.py,
-     docs/incoming/2026-10-26_belgrade_gallery/crosscheck.py), digit for digit. The figure-eight is the
+     Dmitrasinovic, PRL 110, 114301 (2013), as transcribed in the repo (fixtures/crossings/prl_orbits.py and
+     TABLE_I_MORE below), digit for digit. The figure-eight is the
      Chenciner-Montgomery one in crates/kernel/tests/derived.rs.
   5. the 36 s loop closes: the three body positions the drawing uses (in the P's units, cap height 2) at t and
      at t + 36 s differ by less than 1e-3, and a step across the seam (42 s - 1e-4 s to 42 s) moves a body no
@@ -38,11 +38,14 @@ def load_sim():
     return ns
 
 
-def literal(path, name):
-    tree = ast.parse(open(os.path.join(REPO, path)).read())
-    for n in tree.body:
-        if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', None) == name:
-            return ast.literal_eval(n.value)
+# Table I rows (vx1(0), vy1(0), T) that prl_orbits.py does not carry.
+TABLE_I_MORE = {
+    'BUMBLEBEE': (0.18428, 0.58719, 63.5345),
+    'MOTH III': (0.38344, 0.37736, 25.8406),
+    'BUTTERFLY IV': (0.350112, 0.07934, 79.4759),
+    'YIN-YANG 2a': (0.41682, 0.33033, 55.7898),
+    'YIN-YANG 2b': (0.41734, 0.31310, 54.2076),
+}
 
 
 def sources():
@@ -50,8 +53,8 @@ def sources():
     txt = open(os.path.join(REPO, 'fixtures/crossings/prl_orbits.py')).read()
     for name, a, b, T in re.findall(r'\("([^"]+)",\s*([\d.]+),\s*([\d.]+),\s*([\d.]+),', txt):
         cat[(float(a), float(b), float(T))] = 'Table I row "%s" in fixtures/crossings/prl_orbits.py' % name
-    for k, v in literal('docs/incoming/2026-10-26_belgrade_gallery/crosscheck.py', 'T1').items():
-        cat.setdefault((v[0], v[1], v[2]), 'Table 1 row "%s" in docs/incoming/2026-10-26_belgrade_gallery/crosscheck.py' % k)
+    for k, v in TABLE_I_MORE.items():
+        cat.setdefault(v, 'Table I row "%s" in TABLE_I_MORE' % k)
     return cat
 
 

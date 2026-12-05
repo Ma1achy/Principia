@@ -276,8 +276,8 @@ negative_control!(
         let mut files = sources();
         let chart = files
             .iter_mut()
-            .find(|(rel, _)| rel == "chart/tilt.rs")
-            .expect("chart/tilt.rs");
+            .find(|(rel, _)| rel == "chart/hidden.rs")
+            .expect("chart/hidden.rs");
         chart
             .1
             .push_str("\nfn planted(x: f64) -> f64 {\n    Float::sin(x)\n}\n");

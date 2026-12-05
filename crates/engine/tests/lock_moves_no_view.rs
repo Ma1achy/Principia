@@ -35,7 +35,8 @@ use engine::lookup::Tolerances;
 use engine::nav::directions::hidden;
 use engine::nav::BasisVector;
 use engine::path::{Constructor, Pin, Segment, View};
-use kernel::chart::tilt::{Tilt, TiltMap, TiltSpec, Tiltable, Tilted};
+use engine::path::{TiltMap, TiltSpec};
+use kernel::chart::hidden::Tiltable;
 use kernel::chart::ChartDecode;
 use kernel::decode::Ic;
 use kernel::generated::links::Defaults;
@@ -424,18 +425,13 @@ where
             let got = match variant {
                 #[cfg(feature = "controls")]
                 Variant::CurvedAboutCentre => {
-                    let t = Tilt::new(spec, view.sim.chart.window.centre, SPAN);
-                    Tilted::new(*chart, t)
-                        .expect("a tilt")
-                        .decode_at::<Defaults, f64>(u, w)
-                        .ic
+                    let c = view.sim.chart.window.centre;
+                    let about = engine::path::Pivoted::new(spec, c, c, [-0.0, -0.0], SPAN);
+                    shown::decode_at(chart, &about, u, w).ic
                 }
                 _ => {
                     let p = view.pivoted(spec, SPAN).expect("a pivot");
-                    Tilted::placed(*chart, p)
-                        .expect("a tilt")
-                        .decode_at::<Defaults, f64>(u, w)
-                        .ic
+                    shown::decode_at(chart, &p, u, w).ic
                 }
             };
             let same = words(&got) == words(&clicked);
@@ -444,31 +440,6 @@ where
                 same,
                 "the pinned pixel moved: {name} at {at:?}, curved tilt {i}"
             );
-        }
-    }
-}
-
-/// The pivot of a free view is the kernel's tilt about the centre, bit for bit, at every probe pixel.
-fn check_free_pivot<C>(chart: &C, [x, y]: [u32; 2])
-where
-    C: ChartDecode + Tiltable<Param = f64> + Copy,
-    f64: From<<C as kernel::chart::Chart>::Param>,
-{
-    let view = chart_view(chart, window([0.45, 0.55], 0.25));
-    for spec in specs(x, y) {
-        let ours =
-            Tilted::placed(*chart, view.pivoted(&spec, SPAN).expect("a pivot")).expect("a tilt");
-        let kernel = Tilted::new(*chart, Tilt::new(&spec, view.sim.chart.window.centre, SPAN))
-            .expect("a tilt");
-        for t in PROBE {
-            for s in PROBE {
-                let [u, w] = view.sim.chart.window.at(s, t);
-                assert_eq!(
-                    words(&ours.decode_at::<Defaults, f64>(u, w).ic),
-                    words(&kernel.decode_at::<Defaults, f64>(u, w).ic),
-                    "a free view's pivot is not the kernel's tilt about the centre"
-                );
-            }
         }
     }
 }
@@ -486,8 +457,6 @@ fn check_charts(variant: Variant) {
 #[test]
 fn lock_moves_no_view() {
     check_latent(Variant::Object);
-    check_free_pivot(&mixed(), [2, 3]);
-    check_free_pivot(&invariant_le(), [0, 6]);
 }
 
 negative_control!(
