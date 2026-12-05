@@ -908,7 +908,10 @@ fn check_presets(d: Digest) {
     #[cfg(feature = "controls")]
     let flip = d == Digest::BitFlipped;
     #[cfg(not(feature = "controls"))]
-    let flip = false;
+    let flip = {
+        let _ = d;
+        false
+    };
     let stored = stored();
     let baseline = registry_baseline();
     let live: BTreeMap<String, String> = {
