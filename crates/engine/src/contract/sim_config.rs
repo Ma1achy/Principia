@@ -432,7 +432,7 @@ impl Links {
 /// The integrator occupant (gui_state_contract §2; integrator_contract Part 2b): the regularisation and the stepper,
 /// chosen separately, the occupant their composition (`kernel::regularisation::Composed`). Heggie × RK4 by default,
 /// `kernel::regularisation::pairs::Pair::DEFAULT`. A sim key: a change re-integrates.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Integrator {
     /// The regularisation slot.
@@ -450,7 +450,7 @@ impl Integrator {
 }
 
 /// The regularisation slot's kinds (integrator_contract Part 2b), by their fixed ids ([`Regularisation::id`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Regularisation {
     /// None: Cartesian, the independent control.
@@ -510,7 +510,7 @@ impl From<Regularisation> for kernel::regularisation::pairs::Choice {
 
 /// The stepper slot (integrator_contract Part 2b), by fixed ids ([`Stepper::id`]). Euler is the kernel's debug
 /// stepper and no choice here.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stepper {
     /// The kick–drift–kick leapfrog.

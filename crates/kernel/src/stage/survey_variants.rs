@@ -1,6 +1,7 @@
-//! The survey's baked variants: the integrator occupant and the FTLE shadow, one `#[spirv]` entry per pair. The
-//! entry [`super::survey`] is the default occupant (Heggie × RK4) with no shadow; the others are the fixed-step
-//! steppers, each with the shadow off and on.
+//! The survey's baked variants: the regularisation, the stepper and the FTLE shadow, one `#[spirv]` entry per pair.
+//! The entry [`super::survey`] is the default pair (Heggie × RK4) with no shadow; every other (regularisation ×
+//! stepper) is an entry here, the stepper `S` under the regularisation `G` as `Composed<S, G>`, the one type
+//! [`variant_lane`] is generic over. Only the `none` pairs also have the shadow on.
 //!
 //! **Baked, never branched.** The occupant is a type parameter of [`variant_lane`] and [`ftle_lane`] and the shadow is
 //! the choice of function, so no uniform holds an occupant or an FTLE flag: [`SurveyUniforms`] is the shared
@@ -10,11 +11,12 @@
 //! and leaves the `SimState` slot in the base layout, so the resolve pass and the gate read it unchanged and an FTLE-off
 //! entry names no shadow state at all. The shadow's sum `S` is the slot's `S` word.
 //!
-//! **Entry names end in a letter**: naga appends `_` to a name ending in a digit, so `survey_rk4` would be written
-//! `survey_rk4_` and no pipeline would find it; the shadow-off entries end `_plain`.
+//! **Entry names end in a letter**: naga appends `_` to a name ending in a digit, so `survey_none_rk4` would be written
+//! `survey_none_rk4_` and no pipeline would find it; the shadow-off entries end `_plain`.
 //!
-//! **Not baked: the default occupant with the shadow.** Heggie's joint march is not built (`driver::producer`), so its
-//! shadow would be the failed one and `ftle` would read invalid; the pair has no entry.
+//! **Not baked: a regularised pair with the shadow.** An occupant that owns its time mapping has no joint shadow march
+//! (`driver::producer`), so its shadow would be the failed one and `ftle` would read invalid; those pairs have no
+//! shadow entry.
 //!
 //! **The march stops at `min(k_stop, horizon)`** by shortening the loop values' horizon, and a sample so stopped short
 //! is relabelled `running` from `bounded`, as the plain survey labels it. The shadow's march has no stop-index entry, so
@@ -37,6 +39,11 @@ use crate::occupant::kdk::Kdk;
 use crate::occupant::rk4::Rk4;
 use crate::occupant::yoshida4::Yoshida4;
 use crate::occupant::yoshida6::Yoshida6;
+use crate::regularisation::az::AarsethZare;
+use crate::regularisation::heggie::Heggie;
+use crate::regularisation::logh::LogH;
+use crate::regularisation::{Composed, NoRegularisation};
+use crate::stage::survey::{FieldAz, FieldLogH, FieldValues};
 use crate::payload::{
     sd_state, set_state, SimStateBase, SimStateFTLE, STATE_BOUNDED, STATE_RUNNING,
 };
@@ -229,16 +236,30 @@ macro_rules! ftle_entries {
     )*};
 }
 
+// Every pair the survey bakes but the default (Heggie × RK4, `super::survey`): `none`, Aarseth–Zare and logH with each
+// stepper, and Heggie with the three it is not the default of.
 entries! {
-    Kdk, survey_kdk_plain;
-    Yoshida4, survey_yoshida4_plain;
-    Yoshida6, survey_yoshida6_plain;
-    Rk4, survey_rk4_plain;
+    Composed<Kdk, NoRegularisation>, survey_none_kdk_plain;
+    Composed<Yoshida4, NoRegularisation>, survey_none_yoshida4_plain;
+    Composed<Yoshida6, NoRegularisation>, survey_none_yoshida6_plain;
+    Composed<Rk4, NoRegularisation>, survey_none_rk4_plain;
+    Composed<Kdk, AarsethZare<FieldAz>>, survey_az_kdk_plain;
+    Composed<Yoshida4, AarsethZare<FieldAz>>, survey_az_yoshida4_plain;
+    Composed<Yoshida6, AarsethZare<FieldAz>>, survey_az_yoshida6_plain;
+    Composed<Rk4, AarsethZare<FieldAz>>, survey_az_rk4_plain;
+    Composed<Kdk, Heggie<FieldValues>>, survey_heggie_kdk_plain;
+    Composed<Yoshida4, Heggie<FieldValues>>, survey_heggie_yoshida4_plain;
+    Composed<Yoshida6, Heggie<FieldValues>>, survey_heggie_yoshida6_plain;
+    Composed<Kdk, LogH<FieldLogH>>, survey_logh_kdk_plain;
+    Composed<Yoshida4, LogH<FieldLogH>>, survey_logh_yoshida4_plain;
+    Composed<Yoshida6, LogH<FieldLogH>>, survey_logh_yoshida6_plain;
+    Composed<Rk4, LogH<FieldLogH>>, survey_logh_rk4_plain;
 }
 
+// The shadow is marched beside `none` pairs only (the module's note).
 ftle_entries! {
-    Kdk, survey_kdk_ftle;
-    Yoshida4, survey_yoshida4_ftle;
-    Yoshida6, survey_yoshida6_ftle;
-    Rk4, survey_rk4_ftle;
+    Composed<Kdk, NoRegularisation>, survey_none_kdk_ftle;
+    Composed<Yoshida4, NoRegularisation>, survey_none_yoshida4_ftle;
+    Composed<Yoshida6, NoRegularisation>, survey_none_yoshida6_ftle;
+    Composed<Rk4, NoRegularisation>, survey_none_rk4_ftle;
 }
