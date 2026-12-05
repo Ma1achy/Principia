@@ -30,7 +30,7 @@ Read on 13 Nov 2026 from `gh api repos/Ma1achy/Principia/actions/runs/<run>/atte
 | Workflow | Job | Step | Completed runs on the PC, newest first (run id, job id, seconds) | Measured (s) | Limit (min) |
 | --- | --- | --- | --- | --- | --- |
 | win-gpu.yml | win-vulkan | (job) | run 43316207795, job 131524774857, 4077 s; run 43288884452, job 131429514850, 4144 s; run 43243728779, job 131270707151, 4142 s; run 43230901521, job 131225617401, 6203 s; run 43224843606, job 131205264773, 4086 s | 6203 | 156 |
-| win-gpu.yml | win-vulkan | cargo xtask build-kernel | run 43316207795, job 131524774857, 90 s; run 43288884452, job 131429514850, 51 s; run 43243728779, job 131270707151, 79 s; run 43230901521, job 131225617401, 56 s; run 43224843606, job 131205264773, 70 s; hand-measured cold build on the PC, 2 Dec 2026 (main 9c056dd), outside the runner, 262 s | 262 | 7 |
+| win-gpu.yml | win-vulkan | cargo xtask build-kernel | run 43316207795, job 131524774857, 90 s; run 43288884452, job 131429514850, 51 s; run 43243728779, job 131270707151, 79 s; run 43230901521, job 131225617401, 56 s; run 43224843606, job 131205264773, 70 s; hand-measured cold build on the PC, 5 Dec 2026 (main e2d9d4a), outside the runner, 691 s | 691 | 18 |
 | win-gpu.yml | win-vulkan | The harness runs on the RTX 2080 SUPER | run 43316207795, job 131524774857, 81 s; run 43288884452, job 131429514850, 77 s; run 43243728779, job 131270707151, 82 s; run 43230901521, job 131225617401, 451 s; run 43224843606, job 131205264773, 74 s | 451 | 12 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p validation -p xtask -p engine | run 43316207795, job 131524774857, 701 s; run 43288884452, job 131429514850, 728 s; run 43243728779, job 131270707151, 745 s; run 43230901521, job 131225617401, 1745 s; run 43224843606, job 131205264773, 698 s | 1745 | 44 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p xtask --test build_kernel | none | — | 44 |
@@ -64,7 +64,7 @@ Read on 13 Nov 2026 from `gh api repos/Ma1achy/Principia/actions/runs/<run>/atte
 | win-gpu.yml | win-vulkan | Reported, not asserted, golden_halfway | none | — | 15 |
 | win-gpu.yml | win-vulkan | Weekly trim of the compile cache | none | — | none |
 | win-gpu.yml | win-dx12 | (job) | none | — | 156 |
-| win-gpu.yml | win-dx12 | cargo xtask build-kernel | none | — | 3 |
+| win-gpu.yml | win-dx12 | cargo xtask build-kernel | hand-measured cold build on the PC, 5 Dec 2026 (main e2d9d4a), outside the runner, 691 s | 691 | 18 |
 | win-gpu.yml | win-dx12 | The harness opens the RTX 2080 SUPER under DX12 | none | — | 12 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p validation -p engine (dx12) | none | — | 44 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p validation --features controls,dx12 gpu_harness | none | — | 1 |
