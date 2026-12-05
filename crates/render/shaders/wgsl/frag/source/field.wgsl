@@ -1,4 +1,3 @@
-// @version 2
 // A read-side field as a source: a scalar in the field's x, a vector in its xyz. `as_field` is written into the code
 // as the chosen field's own read, so the field is what the proof, the field set and the code key see.
 // @name Field · {field}

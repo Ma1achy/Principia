@@ -142,11 +142,4 @@ controls.
 4. Check it outside the app: `prin node check my_node.wgsl` prints each problem as `file:line: message`, at your own
    line. It runs the parser and the compiler the app runs.
 5. Put the file in your shaders folder, under the directory of its slot.
-
-## Versions
-
-A source begins `// @version <n>`, the grammar it is written for; absent, 1. A build reads every version up to its own
-and refuses a later one at its `@version` line, naming it. A word, control or read-side name has the version that
-introduced it, shown in the tables below: a source that uses one needs to declare that version or later, and is
-refused at the line otherwise. A word keeps its meaning in every later version.
 ";

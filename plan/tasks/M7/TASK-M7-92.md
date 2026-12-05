@@ -9,7 +9,7 @@ Every readable field (stored, derived at read, and the initial conditions `ctx.i
 line, search words and a kind (categorical with named classes, flag, number with scale, range, unit and sentinel,
 vector, or point), the kind built from the ledger's own scale, range and sentinel. Labels only: ids, saved stains,
 exports and the schema version do not move. The palette, the field source's title, the picker, legend and inspector
-read it; a custom node declares the same for its out-port (`@symbol`, `@unit`, `@class`, grammar version 3).
+read it; a custom node declares the same for its out-port (`@symbol`, `@unit`, `@class`).
 
 ## References
 - `docs/design/principia_node_sdk.md`

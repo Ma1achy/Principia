@@ -3,7 +3,6 @@
 // and a gradient, with sites and an image as its extra settings. The descriptive lines are comments; the code is the
 // uniforms and `colour` below. Paste it into a colour node, or save it in your shaders folder, and the editor draws it
 // as it draws one of ours.
-// @version 3
 // @id examples/complete
 // @author The Principia authors
 // @licence CC0-1.0

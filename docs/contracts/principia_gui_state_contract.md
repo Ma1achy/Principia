@@ -300,8 +300,7 @@ declaration is an error, never a silent default.
   the input means and its scale), `// @glyph <glyph>` (`name`, `dropdown`, `swatches ["<control group>"]`, `ramp`,
   `gradient` or `none`; a swatches glyph whose group a choice names among its values draws the group chosen), `// @control <uniform> <control> "<label>" [in "<group>"] [order <n>]` (`slider`,
   `log_slider`, `stepper`, `toggle`, `choice("a", …)`, `flags("a", …)`, `colour`, `angle`, `gradient(<stop>, …)`,
-  `fields` or `hidden`, each fitting its uniform's type) and `// @version <n>` (absent, 1; an older version is read, a
-  later one refused with its number). Each is given once, `@control` once per uniform; a malformed line, an unknown
+  `fields` or `hidden`, each fitting its uniform's type). Each is given once, `@control` once per uniform; a malformed line, an unknown
   control or glyph, or a control that does not fit is refused with its line. A declaration of either kind is a real line
   comment: a `// @` line inside a `/* … */` is that comment's text and declares nothing. They are not code: the
   assembler places them blanked and the fragment key hashes a custom's text without them, so editing one changes no picture and
