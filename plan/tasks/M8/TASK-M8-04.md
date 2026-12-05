@@ -1,9 +1,7 @@
 # TASK-M8-04 — The gui crate and its firewall: F3 layer, crate-graph wall, and the GUI string lints
 
 - **Milestone:** M8
-- **Closes:** REQ-GUI-032, REQ-GUI-033, REQ-SYS-052, REQ-SYS-053, REQ-SYS-062, REQ-GUI-072, REQ-GUI-107
 - **Depends on:** TASK-M8-01, TASK-M6-24
-- **Needs (earlier milestones):** REQ-SYS-004, REQ-SYS-003, REQ-SYS-002
 - **Reviewers:** code, gui
 - **Pitfalls:** none
 - **Size:** ~350 lines
@@ -31,15 +29,14 @@
 - Tests: `f3_toggle`, `firewall_compile_fail`.
 
 ## Acceptance tests
-- `cargo test -p gui f3_toggle` and `cargo test -p gui firewall_compile_fail` — F3 toggles the menu; a compile-fail test shows the dev-GUI crate cannot name engine internals beyond the pub state surface (REQ-GUI-032).
-- Review checklist (gui reviewer) over the `Client` type, backed by `cargo xtask lint-gui` — every dev-GUI write is a set_field call and every read a snapshot field; no direct engine call (REQ-GUI-033).
-- `cargo test -p gui firewall_compile_fail` — compile-fail test (trybuild): a gui-crate snippet naming the scheduler, cache, kernel or a payload buffer fails to compile (REQ-SYS-052).
-- `cargo xtask lint-gui` (engine dependency tree check) — cargo tree for the engine crate lists no gui crate and no egui dependency (REQ-SYS-053).
-- `cargo xtask lint-gui` (gui-crate grep) and Review checklist (gui reviewer) — grep the gui crate: no engine type other than the state surface is named; no &mut engine borrow; every edit path ends in set_field (REQ-SYS-062).
-- `cargo xtask lint-gui` (camera grep) — grep GUI strings, window titles, SetField variant names and log sources for 'camera' (case-insensitive): no hits (REQ-GUI-072).
-- `cargo xtask lint-gui` (Fate grep) — grep GUI strings for 'Fate' as a legend/overlay/node name: no hits (REQ-GUI-107).
+- `cargo test -p gui f3_toggle` and `cargo test -p gui firewall_compile_fail` — F3 toggles the menu; a compile-fail test shows the dev-GUI crate cannot name engine internals beyond the pub state surface.
+- Review checklist (gui reviewer) over the `Client` type, backed by `cargo xtask lint-gui` — every dev-GUI write is a set_field call and every read a snapshot field; no direct engine call.
+- `cargo test -p gui firewall_compile_fail` — compile-fail test (trybuild): a gui-crate snippet naming the scheduler, cache, kernel or a payload buffer fails to compile.
+- `cargo xtask lint-gui` (engine dependency tree check) — cargo tree for the engine crate lists no gui crate and no egui dependency.
+- `cargo xtask lint-gui` (gui-crate grep) and Review checklist (gui reviewer) — grep the gui crate: no engine type other than the state surface is named; no &mut engine borrow; every edit path ends in set_field.
+- `cargo xtask lint-gui` (camera grep) — grep GUI strings, window titles, SetField variant names and log sources for 'camera' (case-insensitive): no hits.
+- `cargo xtask lint-gui` (Fate grep) — grep GUI strings for 'Fate' as a legend/overlay/node name: no hits.
 
 ## Notes
 - The lints run on every later GUI task's PR; the window tasks add their strings under the same check.
-- R-390: TASK-M6-24 builds the gui crate's app, its F3 toggle and its client on the mock engine; this task depends on it and adds the firewall (the visibility pass, the compile-fail test, `cargo xtask lint-gui`) over that code and every later track task's, keeping every requirement it closes.
-- *19 Nov 2026 (R-1034, applied by TASK-M0-76; logged in `plan/DECISIONS-LOG.md`):* qa's independent tests are asked only of physics-critical tasks, those naming physics among their reviewers, and this task's list names no physics, so qa no longer reviews it. *Was (Reviewers):* "code, qa, gui".
+- TASK-M6-24 builds the gui crate's app, its F3 toggle and its client on the mock engine; this task depends on it and adds the firewall (the visibility pass, the compile-fail test, `cargo xtask lint-gui`) over that code and every later track task's, keeping every requirement it closes.

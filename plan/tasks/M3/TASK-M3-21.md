@@ -1,9 +1,7 @@
 # TASK-M3-21 — Payload purity and the parity-tier tags
 
 - **Milestone:** M3
-- **Closes:** REQ-SCHED-002, REQ-VAL-026
 - **Depends on:** TASK-M3-19
-- **Needs (earlier milestones):** REQ-PAY-005
 - **Reviewers:** code, qa, physics
 - **Pitfalls:** PIT-1, PIT-1.7
 - **Size:** ~300 lines
@@ -34,8 +32,8 @@ A quad's SimState is shown to be a pure function of (IC, sim key, playhead t) on
 - A test attribute/registry `#[parity_tier(L|B|N|S)]` and a lint in `xtask` that fails on an untagged integrator test or a tag that disagrees with parity §8's index.
 
 ## Acceptance tests
-- `cargo test -p engine payload_purity` — property test: for random ICs the state at a fixed t via (a) continuous march, (b) off-loop catch-up after reveal, (c) evict + re-boot, (d) different visit orders / frame budgets is bit-identical on the same backend (REQ-SCHED-002).
-- `cargo xtask lint parity-tiers` — each test in the suite is tagged L/B/N/S matching parity §8 (L: substep integer, detector labels and priority; N: order scaling, one-step and drift; S: Burrau smoke and divergence structure) (REQ-VAL-026).
+- `cargo test -p engine payload_purity` — property test: for random ICs the state at a fixed t via (a) continuous march, (b) off-loop catch-up after reveal, (c) evict + re-boot, (d) different visit orders / frame budgets is bit-identical on the same backend.
+- `cargo xtask lint parity-tiers` — each test in the suite is tagged L/B/N/S matching parity §8 (L: substep integer, detector labels and priority; N: order scaling, one-step and drift; S: Burrau smoke and divergence structure).
 
 ## Notes
 - None.

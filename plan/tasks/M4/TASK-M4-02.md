@@ -1,9 +1,7 @@
 # TASK-M4-02 — The native in-process wgpu parity harness: GPU stepOnce and decodeOnly on shared states
 
 - **Milestone:** M4
-- **Closes:** REQ-VAL-063, REQ-INT-071
 - **Depends on:** TASK-M4-01, TASK-M3-21
-- **Needs (earlier milestones):** REQ-SYS-017, REQ-GEN-004, REQ-VAL-026, REQ-INT-036, REQ-EVT-003, REQ-INT-028, REQ-DEC-022
 - **Reviewers:** code, qa, physics
 - **Pitfalls:** PIT-10, PIT-3
 - **Size:** ~400 lines
@@ -25,8 +23,8 @@ The mechanics every parity tier runs on: a native `#[test]` process that instant
 - Every harness test names its parity tier (L / B / N / S) in its name or doc comment.
 
 ## Acceptance tests
-- `cargo test -p validation harness_shared_state` — the `stepOnce` / `decodeOnly` harness takes shared states, not shared ICs; synthetic generators exist for the three named regimes and each generator's output is shown to lie in its regime (and a generator deliberately pointed outside it is detected) (REQ-VAL-063).
-- `cargo test -p validation three_pairs_hamiltonian` — GPU vs CPU Hamiltonian on the fixed spike state sums all three body pairs: H = −1.732, not −0.577 (REQ-INT-071).
+- `cargo test -p validation harness_shared_state` — the `stepOnce` / `decodeOnly` harness takes shared states, not shared ICs; synthetic generators exist for the three named regimes and each generator's output is shown to lie in its regime (and a generator deliberately pointed outside it is detected).
+- `cargo test -p validation three_pairs_hamiltonian` — GPU vs CPU Hamiltonian on the fixed spike state sums all three body pairs: H = −1.732, not −0.577.
 
 ## Notes
 - Domain statement (pitfalls §10): these are fixed-input comparisons. They say nothing about labels along a trajectory; TASK-M4-18 owns that regime.
