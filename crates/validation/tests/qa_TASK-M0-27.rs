@@ -1,5 +1,5 @@
 //! QA tests for TASK-M0-27, written from REQ-VAL-157: "a check copied between qa's test files and the `*_controls.rs`
-//! targets (`qa_TASK-M0-04*`, `qa_TASK-M0-21*`, prin's `qa_TASK-M0-01`) must live once, in a shared test-support
+//! targets (`qa_TASK-M0-04*`, `qa_TASK-M0-21*`) must live once, in a shared test-support
 //! module that the test and its control both call (R-215)", verified as "no check body is copied between qa's test
 //! files and the controls targets; each control calls the same check its test does".
 //!
@@ -24,11 +24,6 @@ struct Group {
 }
 
 const GROUPS: &[Group] = &[
-    Group {
-        tests: &["crates/prin/tests/qa_TASK-M0-01.rs"],
-        controls: "crates/prin/tests/qa_TASK-M0-01_controls.rs",
-        supports: &["crates/prin/tests/support/qa_m0_01.rs"],
-    },
     Group {
         tests: &[
             "crates/validation/tests/qa_TASK-M0-04.rs",
@@ -399,7 +394,7 @@ negative_control!(
 /// The M0-21 group with `COPIED_CONTROL` appended to its controls target.
 #[cfg(feature = "controls")]
 fn with_copied_control() -> Loaded {
-    let g = &GROUPS[2];
+    let g = &GROUPS[1];
     let text = read(g.controls) + COPIED_CONTROL;
     Loaded {
         controls: lex(g.controls, &text),

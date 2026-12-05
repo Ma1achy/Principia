@@ -1,8 +1,8 @@
-//! `cargo xtask build-kernel` (canonical_spec §1 item 2; R-169): the pinned channel it reads from
+//! `cargo xtask build-kernel` (canonical_spec §1 item 2): the pinned channel it reads from
 //! `rust-toolchain.toml`, its refusal of a rust-gpu backend built on another nightly, its exact pin of the backend and
 //! the backend build it makes in a scratch crate through a stand-in cargo (never rust-gpu's real cache), naga's SPIR-V
 //! → WGSL translation of the kernel it built, and its listing form in `cargo xtask ci --list`, which builds nothing
-//! (R-235).
+//! (it builds nothing).
 //!
 //! `build_kernel_translates_the_kernel` reads `target/spirv/kernel.spv`, so `cargo xtask build-kernel` runs first, as
 //! CI runs it before the tests.
@@ -330,7 +330,7 @@ negative_control!(
     }
 );
 
-/// The read-back's entries, 13 of them, are in `read` alone (TASK-M4-27): the production module holds none.
+/// The read-back's entries, 13 of them, are in `read` alone: the production module holds none.
 fn check_parted(production: &str, read: &str) {
     let entries = |wgsl: &str| wgsl.matches("@compute").count();
     let read_back = format!("fn {READ_ENTRIES}");
@@ -644,7 +644,7 @@ fn stand_in_cargo(case: &str, status: u8) -> (PathBuf, PathBuf) {
     (cargo, log)
 }
 
-/// Runs `command` through the shared spawn helper (R-214, REQ-SYS-070): what [`build_backend`] and [`ensure_backend`] are
+/// Runs `command` through the shared spawn helper: what [`build_backend`] and [`ensure_backend`] are
 /// given to run cargo with here, in place of `Command::status`.
 fn spawned(command: &mut Command) -> std::io::Result<ExitStatus> {
     command.timed_output().map(|output| output.status)
@@ -666,7 +666,7 @@ fn check_backend_build(case: &str, status: u8) {
     let dir = empty_backend_dir(case);
     let (cargo, log) = stand_in_cargo(case, status);
     let result = build_backend(&dir, "nightly-2026-04-11", Command::new(cargo), spawned);
-    // Without Windows' verbatim prefix, which `canonicalize` adds there and no working directory prints (REQ-TOOL-237).
+    // Without Windows' verbatim prefix, which `canonicalize` adds there and no working directory prints.
     let dir_real = validation::paths::plain(&dir.canonicalize().unwrap());
     assert_eq!(
         calls(&log),
@@ -803,7 +803,7 @@ negative_control!(
     check_source_refused(&crates_io(BACKEND_VERSION))
 );
 
-// ── the workspace's host flags never reach the SPIR-V build (R-547, REQ-TOOL-188) ──────────────────────────────
+// ── the workspace's host flags never reach the SPIR-V build ──────────────────────────────
 
 /// spirv-builder 0.10.0-alpha.1's own rustflags for the SPIR-V build, after its `-Zcodegen-backend=<backend>`
 /// (`spirv-builder/src/lib.rs`, `invoke_rustc`, the `rustflags` list), as build-kernel's builder configures it: no
@@ -992,7 +992,7 @@ negative_control!(
     check_hit_restores_fingerprints(false)
 );
 
-/// The table of `.cargo/config.toml` that carries the native build's `-Zmir-enable-passes=-GVN` (R-547).
+/// The table of `.cargo/config.toml` that carries the native build's `-Zmir-enable-passes=-GVN`.
 const HOST_TABLE: &str = r#"cfg(not(target_arch = "spirv"))"#;
 
 /// In `config`, the text of a `.cargo/config.toml`: `[target.'cfg(not(target_arch = "spirv"))']` carries
@@ -1121,3 +1121,117 @@ negative_control!(
     expected = "the old path overflowed",
     assert!(probe_returns("main1mb"), "the old path overflowed")
 );
+
+mod spirv_module {
+    //! Tests for `cargo xtask build-kernel` against canonical_spec §1 items 2 and 3 (the kernel is
+    //! compiled "to **f32 / SPIR-V** for the GPU via rust-gpu", "SPIR-V → WGSL", and "the GPU is f32-locked") and the
+    //! task's acceptance line (rust-gpu compiles `crates/kernel` to SPIR-V and naga translates it to WGSL). Each test
+    //! registers a negative control.
+    //!
+    //! They read `target/spirv/kernel.spv` and `kernel.wgsl`, so `cargo xtask build-kernel` runs first, as CI runs it.
+
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use validation::negative_control;
+    use xtask::build_kernel::{to_wgsl, SPV, WGSL};
+
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+    }
+
+    fn spv_words() -> Vec<u32> {
+        let bytes = fs::read(root().join(SPV))
+            .expect("target/spirv/kernel.spv: run `cargo xtask build-kernel` first");
+        assert_eq!(bytes.len() % 4, 0, "the SPIR-V module is not whole words");
+        bytes
+            .chunks_exact(4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect()
+    }
+
+    /// SPIR-V (Khronos spec §2.3, §3): the magic number; a compute (`GLCompute`, 5) entry point; no `Float64` capability
+    /// (10) and no 64-bit `OpTypeFloat` (22): an f32 module, as the f32-locked GPU needs.
+    fn check_f32_compute_module(words: &[u32]) {
+        assert!(
+            words.len() > 5 && words[0] == 0x0723_0203,
+            "not a SPIR-V module (magic {:#010x})",
+            words.first().copied().unwrap_or(0)
+        );
+        let (mut compute, mut at) = (false, 5);
+        while at < words.len() {
+            let count = (words[at] >> 16) as usize;
+            let op = words[at] & 0xffff;
+            assert!(
+                count > 0 && at + count <= words.len(),
+                "malformed instruction at word {at}"
+            );
+            let args = &words[at + 1..at + count];
+            match op {
+                17 => assert_ne!(
+                    args[0], 10,
+                    "the module declares the Float64 capability: not f32-locked"
+                ),
+                22 => assert_ne!(
+                    args[1], 64,
+                    "the module declares a 64-bit float type: not f32-locked"
+                ),
+                15 => compute |= args[0] == 5,
+                _ => {}
+            }
+            at += count;
+        }
+        assert!(compute, "the module has no GLCompute entry point");
+    }
+
+    /// canonical_spec §1 items 2–3: the GPU build is an f32 SPIR-V compute module, and its WGSL names no f64.
+    #[test]
+    fn build_kernel_spirv_is_an_f32_compute_module() {
+        check_f32_compute_module(&spv_words());
+        let wgsl = fs::read_to_string(root().join(WGSL)).expect("target/spirv/kernel.wgsl");
+        assert!(!wgsl.contains("f64"), "the kernel's WGSL names f64");
+    }
+
+    negative_control!(
+        build_kernel_spirv_is_an_f32_compute_module,
+        "the kernel's module with `OpCapability Float64` appended",
+        expected = "declares the Float64 capability",
+        {
+            let mut words = spv_words();
+            words.extend([(2 << 16) | 17, 10]);
+            check_f32_compute_module(&words)
+        }
+    );
+
+    /// The WGSL on disk is `text`, naga's translation of the SPIR-V on disk, byte for byte.
+    fn check_is_translation(translated: &str, on_disk: &str) {
+        assert!(
+            translated == on_disk,
+            "target/spirv/kernel.wgsl is not naga's translation of target/spirv/kernel.spv"
+        );
+    }
+
+    /// The acceptance line: the WGSL the GPU dispatches is naga's translation of the SPIR-V rust-gpu built, the pair
+    /// written by one run, not a WGSL from elsewhere.
+    #[test]
+    fn build_kernel_wgsl_is_the_spirv_translated() {
+        let spv = fs::read(root().join(SPV)).expect("target/spirv/kernel.spv");
+        let on_disk = fs::read_to_string(root().join(WGSL)).expect("target/spirv/kernel.wgsl");
+        let translated = to_wgsl(&spv).unwrap_or_else(|e| panic!("{e}"));
+        check_is_translation(&translated, &on_disk);
+    }
+
+    negative_control!(
+        build_kernel_wgsl_is_the_spirv_translated,
+        "the translation with its workgroup size changed, which is not the WGSL on disk",
+        expected = "is not naga's translation",
+        {
+            let spv = fs::read(root().join(SPV)).expect("target/spirv/kernel.spv");
+            let on_disk = fs::read_to_string(root().join(WGSL)).expect("target/spirv/kernel.wgsl");
+            let translated = to_wgsl(&spv)
+                .unwrap()
+                .replace("workgroup_size(64", "workgroup_size(32");
+            check_is_translation(&translated, &on_disk)
+        }
+    );
+}
