@@ -486,6 +486,28 @@ pub fn integrate_owned_for_work<A: Advance, R: WrapperReal, C: Cadence<R>>(
 /// No bound on the substeps a march takes: the work test never fires.
 const NO_WORK_LIMIT: u32 = u32::MAX;
 
+/// [`integrate_with_co`] with the cadence owned and handed back, as [`integrate_owned_for`] hands it: the GPU march's
+/// entry for a run with a trajectory beside it, which holds no pointer in a struct.
+#[inline]
+pub fn integrate_owned_co<A: Advance, R: WrapperReal, C: Cadence<R>, M: CoMarch<R>>(
+    ic: &Ic<R>,
+    uniforms: &WrapperUniforms<R>,
+    cadence: C,
+    co: &mut M,
+) -> (SimStateBaseOf<R>, C) {
+    let mut carried = Carried::unregistered();
+    let end = uniforms.horizon_steps;
+    march::<A, R, C, M>(
+        uniforms,
+        cadence,
+        co,
+        Start::fresh(ic),
+        end,
+        NO_WORK_LIMIT,
+        &mut carried,
+    )
+}
+
 /// A trajectory the wrapper marches beside the sample's own, macro-step by macro-step (dd_integrator §3.4: the
 /// wrapper runs the per-`STEP` sequence on every marching trajectory it owns): the Benettin shadow
 /// ([`super::benettin`]). It is never the sample: nothing it does reaches the sample's state or its cadence.

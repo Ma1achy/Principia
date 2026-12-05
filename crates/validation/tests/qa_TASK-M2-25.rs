@@ -122,7 +122,8 @@ fn defined_z(chart: DecodeChart, st: [f64; 2], swap: bool) -> ([f64; 8], bool) {
         DecodeChart::MassSimplex
         | DecodeChart::EuclidPlane
         | DecodeChart::BurrauThetaK
-        | DecodeChart::ThirdBody => {}
+        | DecodeChart::ThirdBody
+        | DecodeChart::BurrauLattice => {}
     }
     (z, false)
 }
@@ -471,6 +472,7 @@ fn cpu32(
         DecodeChart::EuclidPlane => of::<EuclidPlane<f32>>(u, uv),
         DecodeChart::BurrauThetaK => of::<BurrauThetaK<f32>>(u, uv),
         DecodeChart::ThirdBody => of::<kernel::chart::ThirdBody<f32>>(u, uv),
+        DecodeChart::BurrauLattice => of::<kernel::chart::BurrauLattice<f32>>(u, uv),
     }
 }
 

@@ -221,7 +221,7 @@ fn check_gate(scrambled: Verdict) {
         healthy.negative_results
     );
     assert_eq!(healthy.gate, "decode-agreement");
-    assert_eq!(healthy.negative_results.len(), 8);
+    assert_eq!(healthy.negative_results.len(), DecodeChart::ALL.len());
     let poisoned =
         run(serde_json::json!({"description": "p", "side": [4, 4], "depth": 2, "poison": [5]}));
     assert_eq!(

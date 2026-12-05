@@ -970,7 +970,7 @@ impl<R: WrapperReal> Cadence<R> for StopAfter<R> {
 }
 
 /// A co-march that hands the shadow the macro-step's full `N_sub`, whatever the sample took.
-struct FullMacro<F>(Benettin<f64, F>);
+struct FullMacro<F: ShadowForm>(Benettin<f64, F>);
 
 impl<F: ShadowForm> CoMarch<f64> for FullMacro<F> {
     fn after_macro<A: Advance>(
@@ -1023,12 +1023,12 @@ fn lockstep<F: ShadowForm>(stop: u32, full: bool) -> (u32, u32, f64) {
 }
 
 /// The shadow as the kernel marches it, or with [`FullMacro`].
-enum FullMacroOr<F> {
+enum FullMacroOr<F: ShadowForm> {
     Kernel(Benettin<f64, F>),
     Full(FullMacro<F>),
 }
 
-impl<F> FullMacroOr<F> {
+impl<F: ShadowForm> FullMacroOr<F> {
     fn inner(&self) -> &Benettin<f64, F> {
         match self {
             Self::Kernel(b) | Self::Full(FullMacro(b)) => b,
