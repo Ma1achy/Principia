@@ -2038,4 +2038,79 @@ mod regularised_variants {
             assert!(a != b, "the default and the default share a lane's words");
         }
     );
+
+    /// FNV-1a of the words of `lane` over the depth-1 grid's 256 samples at the horizon of 1, every odd one stopped at
+    /// macro-step 3.
+    fn digest(lane: PlainLane) -> u64 {
+        use engine::contract::sim_config::{Horizon, SimConfig, Window};
+        use engine::first_slice::{uniforms, Quad};
+        let e = |k: usize| {
+            let mut q = [0.0f32; 8];
+            q[k] = 1.0;
+            q
+        };
+        let quad = Quad {
+            chart: Latent {
+                z0: [0.180, 0.410, 0.0, -0.227, 0.0, 0.312, 0.333, 0.333].map(|x: f64| x as f32),
+                q1: e(0),
+                q2: e(1),
+            },
+            window: Window::SQUARE,
+            size: [1, 1],
+        };
+        let sim = SimConfig {
+            horizon: Horizon { t: 1.0 },
+            ..quad.sim_key()
+        };
+        let key = uniforms(1.0).expect("the march key");
+        let mut s = engine::flat_grid::FlatGrid::new(1)
+            .latent_records(
+                &engine::field::latent(&sim),
+                Window::SQUARE,
+                &sim,
+                key.radius,
+                key.loop_values.horizon_steps,
+            )
+            .expect("records");
+        for i in (1..s.len()).step_by(2) {
+            s.records[(i + 1) * kernel::stage::survey::record_words() - 1] = 3;
+        }
+        let words = states_of(lane, &s, &key);
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in words.iter().flat_map(|w| w.to_le_bytes()) {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        h
+    }
+
+    /// The digest the default pair's lane gave before the regularised entries were added (the same example run on the
+    /// commit before them): the default entry's march is bitwise what it was.
+    const DEFAULT_LANE_DIGEST: u64 = 0x5b11_701e_769d_1fe0;
+
+    #[test]
+    fn regularised_variants_default_lane_is_unchanged() {
+        assert_eq!(
+            digest(plain_lane(Integrator::default()).expect("a lane")),
+            DEFAULT_LANE_DIGEST,
+            "the default lane's words changed"
+        );
+    }
+
+    negative_control!(
+        regularised_variants_default_lane_is_unchanged,
+        "the digest of logH × RK4's lane against the default's",
+        expected = "the default lane's words changed",
+        {
+            let logh = Integrator {
+                regularisation: Regularisation::LogH,
+                stepper: Stepper::Rk4,
+            };
+            assert_eq!(
+                digest(plain_lane(logh).expect("a lane")),
+                DEFAULT_LANE_DIGEST,
+                "the default lane's words changed"
+            );
+        }
+    );
 }
