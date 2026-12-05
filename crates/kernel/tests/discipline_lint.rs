@@ -1194,10 +1194,6 @@ fn check_scan(skip_host: bool) {
         !read.contains("driver/nsub_table.rs"),
         "scan of the layers: the host's driver/nsub_table.rs is read"
     );
-    assert!(
-        !read.contains("chart/tilt.rs"),
-        "scan of the layers: chart/tilt.rs is read"
-    );
     // The cast's text as quote prints it, the form `CASTS` keys on.
     let cast = lint(
         &[(

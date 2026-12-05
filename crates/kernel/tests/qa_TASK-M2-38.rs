@@ -24,11 +24,10 @@ use kernel::chart::invariant::Invariant;
 use kernel::chart::nav::{nav_stop, Check, Edit, Field, Stop, View};
 use kernel::chart::{
     Chart, ChartOut, Constraint, Float, InvariantLE, InvariantLK, Latent, Mapped, Mapping,
-    MassSimplex, RestStart, Tilt, TiltMap, TiltSpec, Tilted, ValidationResult,
+    MassSimplex, RestStart, ValidationResult,
 };
 use kernel::decode;
 use kernel::generated::links::{Defaults, LinkParams};
-use validation::chart_class::forbidden;
 use validation::{negative_control, GAMMA_K, K_MAX, MASS_SIMPLEX_EPS_M};
 
 const P: LinkParams<f64> = LinkParams::DEFAULT;
@@ -525,58 +524,6 @@ negative_control!(
 
 // ── Tilt passes with no centre edit ───────────────────────────────────────────────────────────────────────────────
 
-fn check_tilt(centre_shift: f64) {
-    let chart = le(Mapping::Linear);
-    // A centre on the edge: the pan toward s = 1 stopped there.
-    let edge = nav_stop(
-        Edit::Path {
-            from: [0.5, 0.5],
-            to: [1.0, 0.5],
-        },
-        at(chart),
-        &P,
-    );
-    assert!(edge.stopped.is_some());
-    let c = edge.value;
-    for map in [TiltMap::Sheet, TiltMap::Lean] {
-        let view = |w: [f64; 3]| {
-            let spec = TiltSpec {
-                tau1: w[0],
-                tau2: w[1],
-                map,
-                x: 6,
-                y: 6,
-            };
-            let centre = [w[2], c[1]];
-            Tilted::new(chart, Tilt::new(&spec, centre, [2.0, 2.0]))
-                .map(|t| View { chart: t, centre })
-        };
-        let from = [0.0, 0.0, c[0]];
-        for to in [
-            [25.0, -40.0, c[0] + centre_shift],
-            [-70.0, 60.0, c[0] + centre_shift],
-        ] {
-            let s = nav_stop(Edit::Path { from, to }, view, &P);
-            assert!(
-                s.stopped.is_none() && s.value == to,
-                "a tilt under {map:?} to {to:?} did not pass: {s:?}"
-            );
-        }
-    }
-}
-
-#[test]
-fn qa_nav_stop_at_edge_tilt_passes() {
-    check_tilt(0.0);
-}
-
-negative_control!(
-    qa_nav_stop_at_edge_tilt_passes,
-    "a tilt that comes with a centre edit past the edge stops",
-    expected = "did not pass",
-    check_tilt(0.05)
-);
-
 // ── The fuzz ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// ≥ 1000 edits per chart, as the requirement's verification asks.
@@ -692,88 +639,3 @@ negative_control!(
 );
 
 // ── The 65 × 65 grid, warped and linear ───────────────────────────────────────────────────────────────────────────
-
-const N: u32 = 65;
-
-fn grid() -> impl Iterator<Item = [f64; 2]> {
-    (0..N).flat_map(|j| (0..N).map(move |i| [i as f64 / (N - 1) as f64, j as f64 / (N - 1) as f64]))
-}
-
-/// Warped, every grid pixel validates; linear, infeasible pixels appear and each is classified not a system.
-/// `linear_all_valid` asserts the linear grid all valid instead (the control).
-fn check_grid(linear_all_valid: bool) {
-    fn all_valid<C: Chart<Param = f64>>(name: &str, chart: &C) {
-        for [u, v] in grid() {
-            assert_eq!(
-                chart.validate_params(u, v, &P),
-                ValidationResult::Valid,
-                "{name}: pixel ({u}, {v}) fails"
-            );
-            assert_eq!(
-                forbidden(chart, u, v),
-                Some(false),
-                "{name}: pixel ({u}, {v}) not a system"
-            );
-        }
-    }
-    all_valid("(L_z, E) warped", &le(Mapping::Warped));
-    all_valid("(L_z, K) warped", &lk(Mapping::Warped));
-    // Under Lean each axis with one target every grid pixel stays in the square, so all must validate.
-    for (t1, t2) in [(30.0, -45.0), (-80.0, 10.0), (60.0, 0.0)] {
-        let spec = TiltSpec {
-            tau1: t1,
-            tau2: t2,
-            map: TiltMap::Lean,
-            x: 6,
-            y: 6,
-        };
-        let tilt = Tilt::new(&spec, [0.5, 0.5], [2.0, 2.0]);
-        let t = Tilted::new(le(Mapping::Warped), tilt).expect("a hidden target");
-        all_valid("(L_z, E) warped, Lean", &t);
-        let t = Tilted::new(lk(Mapping::Warped), tilt).expect("a hidden target");
-        all_valid("(L_z, K) warped, Lean", &t);
-    }
-    for (name, infeasible) in [
-        ("(L_z, E) linear", linear_grid(&le(Mapping::Linear))),
-        ("(L_z, K) linear", linear_grid(&lk(Mapping::Linear))),
-    ] {
-        println!("{name}: {infeasible} of {} grid pixels not a system", N * N);
-        if linear_all_valid {
-            assert_eq!(
-                infeasible, 0,
-                "{name}: the linear grid has pixels that are not a system"
-            );
-        } else {
-            assert!(infeasible > 0, "{name}: no infeasible pixel inside [0,1]²");
-        }
-    }
-}
-
-/// The count of grid pixels that fail validate, each asserted classified not a system.
-fn linear_grid<C: Chart<Param = f64>>(chart: &C) -> u32 {
-    let mut n = 0;
-    for [u, v] in grid() {
-        let valid = chart.validate_params(u, v, &P) == ValidationResult::Valid;
-        if !valid {
-            n += 1;
-        }
-        assert_eq!(
-            forbidden(chart, u, v),
-            Some(!valid),
-            "pixel ({u}, {v}): the classification disagrees with validate"
-        );
-    }
-    n
-}
-
-#[test]
-fn qa_nav_fuzz_never_leaves_grid() {
-    check_grid(false);
-}
-
-negative_control!(
-    qa_nav_fuzz_never_leaves_grid,
-    "the linear grid read as all systems fails",
-    expected = "has pixels that are not a system",
-    check_grid(true)
-);

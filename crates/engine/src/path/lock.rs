@@ -19,11 +19,11 @@
 //! - **A curved chart's tilt turns about the pin** ([`Pivoted`]): the pixel at window point `(u, v)` is placed at
 //!   `point + R·(u − at)`, its hidden offsets `d0 + R_d·(u − at)`, so the pin, at `at`, is placed at `point + R·0`.
 
-use kernel::chart::tilt::{Placement, Shift, Tilt, TiltSpec};
-use kernel::chart::{Float, ValidationResult};
+use kernel::chart::ValidationResult;
 use kernel::decode::Ic;
 
 use super::family::edit;
+use super::tilt::TiltSpec;
 use crate::chart_authoring::composed::{Composed, Hidden};
 use crate::contract::set_field::{SetField, SimField};
 use crate::contract::sim_config::{Latent, Lock, Plane, SimConfig, Window, LATENT_DIM};
@@ -261,19 +261,33 @@ pub fn hold_window(window: &Window, [s, t]: [f64; 2], target: &[f64; 2]) -> ([f6
 
 // ── A curved chart's tilt about the pin ────────────────────────────────────────────────────────────────────────────
 
-/// A curved chart's tilt turned about a pivot, the pin (chart_decoder_contract Part 4, "How the pin is held"): the pixel at window point `(u, v)` is placed
-/// at `point + R·(u − at)` with hidden offsets `d0 + R_d·(u − at)`, the tilt's own [`Tilt::offsets`]. The pin, at `at`,
-/// is placed at `point + R·0`: its own chart point and hidden offsets, bit for bit wherever adding a zero is exact (every
-/// value but `−0`). At `at = point = c`, the window's centre, and `d0 = [−0, −0]` it is the kernel's [`Tilt`] about the
-/// centre bit for bit (`x + (−0) = x` for every `x`). `d0` is R-899's pivot record's hidden offset ([`super::Pivot`]):
-/// zero by value at a centred pin, the only lock on a tilted curved view built; a lock off its centre and the untilt
-/// need a non-zero one.
+/// A curved chart's tilt turned about a pivot, the pin (chart_decoder_contract Part 4, "How the pin is held"): the pixel
+/// at window point `(u, v)` is placed at `point + R·(u − at)` with hidden offsets `d0 + R_d·(u − at)`, each hidden
+/// offset scaled by its target's slider span. The pin, at `at`, is placed at `point + R·0`: its own chart point and
+/// hidden offsets, bit for bit wherever adding a zero is exact (every value but `−0`). With `d0 = [−0, −0]` the
+/// offsets are the tilt's own about `at` (`x + (−0) = x` for every `x`). `d0` is the pivot record's hidden offset
+/// ([`super::Pivot`]): zero by value at a centred pin, the only lock on a tilted curved view built; a lock off its
+/// centre and the untilt need a non-zero one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pivoted {
-    tilt: Tilt<f64>,
+    /// `R·e_a` and `R·e_b` in `(a, b, d_X, d_Y)` ([`TiltSpec::columns`]).
+    columns: [[f64; 4]; 2],
+    /// The targets' slider spans.
+    span: [f64; 2],
+    /// The hidden coordinates `τ₁` and `τ₂` tilt into, and whether the second is a target of its own.
+    targets: ([u32; 2], bool),
     at: [f64; 2],
     point: [f64; 2],
     d0: [f64; 2],
+}
+
+/// Where a view places one pixel: its chart point and the offsets added to the two hidden coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placed {
+    /// The chart point `(a, b)`.
+    pub point: [f64; 2],
+    /// The hidden offsets `[d_X, d_Y]`, in the coordinates' own units.
+    pub offsets: [f64; 2],
 }
 
 impl Pivoted {
@@ -287,47 +301,38 @@ impl Pivoted {
         span: [f64; 2],
     ) -> Self {
         Pivoted {
-            tilt: Tilt::new(spec, at, span),
+            columns: spec.columns(),
+            span,
+            targets: ([spec.x, spec.y], spec.two_targets()),
             at,
             point,
             d0,
         }
     }
-}
 
-impl Pivoted {
     /// The pivot: its window point `at`, the chart point it is placed at, and its hidden offsets `d0`.
     pub fn pivot(&self) -> ([f64; 2], [f64; 2], [f64; 2]) {
         (self.at, self.point, self.d0)
     }
-}
 
-impl Placement<f64> for Pivoted {
-    fn on(&self) -> bool {
-        self.tilt.on
+    /// The hidden coordinates the offsets name, `[x, y]`, and whether `y` is a second one.
+    pub fn targets(&self) -> ([u32; 2], bool) {
+        self.targets
     }
 
-    fn place<R: Float + From<f64>>(&self, u: R, v: R) -> ([R; 2], Shift<R>) {
-        let w = <R as From<f64>>::from;
-        let [da, db, dx, dy] = self.tilt.offsets(u - w(self.at[0]), v - w(self.at[1]));
-        (
-            [w(self.point[0]) + da, w(self.point[1]) + db],
-            Shift {
-                x: self.tilt.x,
-                dx: dx + w(self.d0[0]),
-                y: self.tilt.y,
-                dy: dy + w(self.d0[1]),
-                two: self.tilt.two,
-                ..Shift::none()
-            },
-        )
-    }
-
-    fn targets(&self) -> ([u32; 2], bool) {
-        ([self.tilt.x, self.tilt.y], self.tilt.two)
-    }
-
-    fn area_weight(&self) -> f64 {
-        self.tilt.weight
+    /// The pixel at window point `(u, v)`, placed.
+    pub fn place(&self, u: f64, v: f64) -> Placed {
+        let (du, dv) = (u - self.at[0], v - self.at[1]);
+        let [c1, c2] = self.columns;
+        Placed {
+            point: [
+                self.point[0] + (c1[0] * du + c2[0] * dv),
+                self.point[1] + (c1[1] * du + c2[1] * dv),
+            ],
+            offsets: [
+                self.span[0] * (c1[2] * du + c2[2] * dv) + self.d0[0],
+                self.span[1] * (c1[3] * du + c2[3] * dv) + self.d0[1],
+            ],
+        }
     }
 }

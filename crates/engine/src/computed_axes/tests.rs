@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::contract::sim_config::Plane;
-use kernel::chart::tilt::{latent_basis, LatentFrame, TiltMap, TiltSpec};
+use crate::path::{latent_basis, LatentFrame, TiltMap, TiltSpec};
 use kernel::chart::Chart as KernelChart;
 
 const EPS: f64 = f64::EPSILON;

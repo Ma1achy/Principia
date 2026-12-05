@@ -281,7 +281,7 @@ fn curve_search() -> String {
 }
 
 /// The tilt's angles in degrees, the register's `tilt_right_angle`, `tilt_half_turn` and `tilt_turn` (R-474 R3, R8),
-/// which `kernel::chart::tilt` reads on the CPU from the stored angles, each one f64. They are not chart constants, so
+/// which `engine::path::tilt` reads on the CPU from the stored angles, each one f64. They are not chart constants, so
 /// not [`links::CHART_CONSTANTS`] members, and not hashed.
 fn tilt_angles() -> String {
     use crate::constants::{TILT_HALF_TURN, TILT_RIGHT_ANGLE, TILT_TURN};
@@ -318,7 +318,7 @@ fn hidden_indices() -> String {
 }
 
 /// A saved chart's word counts, the register's `saved_header_words`, `saved_parent_words` and `saved_oblique_words`
-/// (R-475 L4, L5; R-483 H3), which `kernel::chart::saved` lays its serialisation out by, written as the hidden indices
+/// which `engine::path::saved` lays its serialisation out by, written as the hidden indices
 /// are. They are not chart constants, so not [`links::CHART_CONSTANTS`] members, and not hashed.
 fn saved_words() -> String {
     use crate::constants::{SAVED_HEADER_WORDS, SAVED_OBLIQUE_WORDS, SAVED_PARENT_WORDS};

@@ -37,8 +37,8 @@ use spirv_std::num_traits::Float;
 
 use super::burrau::{self, embed, unread, BurrauBlocks};
 use super::burrau_acute::{decoded_sanity, BurrauThetaK};
+use super::hidden::{shift_controls, Hidden, Shift, Tiltable};
 use super::invariant::{self, Invariant, InvariantLE, InvariantLK, WarpReal};
-use super::tilt::{shift_controls, Hidden, Shift, Tiltable};
 use super::{Burrau, Chart, ChartDecode, ChartOut, Constraint, ValidationResult};
 use crate::decode::config::{self, Config};
 use crate::decode::invariant::{self as construction, infeasible, ExactSign, Outcome, Seed};
@@ -581,7 +581,7 @@ where
 
 /// A mapped invariant chart's `validate` at a tilt's `(a, b)` with its hidden offsets `shift`, not every axis warped:
 /// the warp's bounded sides refused (below `t = 0`, past `s`'s edges), then the construction's exact test on the
-/// pixel's own decode under `S`, its `U` the pixel's. [`super::tilt::Tilted::validate`] refuses every failure.
+/// pixel's own decode under `S`, its `U` the pixel's. the chart path refuses every failure.
 fn invariant_validate_shifted<S: Selection, P: Copy>(
     inv: &Invariant<P>,
     mapping: [Mapping; 2],

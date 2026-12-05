@@ -217,8 +217,7 @@ fn declared(src: &str, trait_: &str) -> Vec<String> {
 }
 
 /// Every chart type: `Authored` in `engine::chart_authoring::charts`, the registered charts' descriptors, and `Chart`
-/// in `kernel::chart`'s sources, but the wrappers, none a chart of its own: `Tilted`, a registered chart under its tilt
-/// params (`kernel::chart::tilt`); `RestStart`, `HeldLz` and `HeldK`, a registered chart with its held hidden
+/// in `kernel::chart`'s sources, but the wrappers, none a chart of its own: `RestStart`, `HeldLz` and `HeldK`, a registered chart with its held hidden
 /// coordinates (`kernel::chart::construction`); and `Paired`, a chart seen through a pair map (`kernel::chart::paired`).
 fn chart_types() -> Vec<String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -239,7 +238,6 @@ fn chart_types() -> Vec<String> {
     for f in files {
         types.extend(declared(&read(&f), "Chart").into_iter().filter(|t| {
             ![
-                "Tilted",
                 "RestStart",
                 "HeldLz",
                 "HeldK",

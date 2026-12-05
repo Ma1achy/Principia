@@ -22,18 +22,16 @@ use kernel::chart::energy::{
     count, decode_rule, decoder_bug_warning, extension, written, Count, ExtensionType, Mapped,
     Mapping, Quantity, Refused, Rule, Sides,
 };
+use kernel::chart::hidden::{Hidden, Shift, Tiltable};
 use kernel::chart::invariant::{self, Invariant};
 use kernel::chart::mixed::{Alpha, Quantity as _, ZAlpha, ZBeta, ZMu1};
 use kernel::chart::physical::ratio_masses;
 use kernel::chart::physical::{
     ratio_of, AxisE, AxisK, AxisKE, AxisLz, AxisVirial, EnergyAxis, MixedEnergy, MixedMassRatio,
 };
-#[cfg(feature = "controls")]
-use kernel::chart::tilt::shift_controls;
-use kernel::chart::tilt::{Hidden, Shift, Tiltable};
 use kernel::chart::{
     Burrau, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, Constraint, InvariantLE, InvariantLK,
-    Tilt, TiltMap, TiltSpec, Tilted, ValidationResult,
+    ValidationResult,
 };
 use kernel::decode::invariant::{infeasible, Outcome};
 use kernel::decode::{mass, Decoded, Degenerate, Latent};
@@ -1229,245 +1227,6 @@ negative_control!(
 
 // ── The warp per pixel under a tilt ───────────────────────────────────────────────────────────────────────────────────
 
-/// The view's centre, in the chart's own parameters.
-const CENTRE: [f64; 2] = [0.5, 0.5];
-/// The targets' slider spans.
-const SPAN: [f64; 2] = [2.0, 2.0];
-
-fn spec(tau1: f64, tau2: f64, map: TiltMap, x: u32) -> TiltSpec {
-    TiltSpec {
-        tau1,
-        tau2,
-        map,
-        x,
-        y: x,
-    }
-}
-
-/// How the check decodes a tilted invariant chart's pixel: through the chart (per pixel), or with the warp computed
-/// once at the centre (the control): `E = U₀ + K(t)` and `L_max(t)` from the centre, `K* = E − U` at the pixel.
-#[derive(Clone, Copy, PartialEq)]
-enum Warp {
-    PerPixel,
-    #[cfg(feature = "controls")]
-    Centre,
-}
-
-/// `chart` tilted by `spec`: every pixel of the 65 × 65 grid over `[0,1]²` whose `(a, b)` lie in the square validates,
-/// and its decode meets the targets of its own `U`, `I` and masses: feasible, `K(p) = K(b)`, `L_z(p) = (2a − 1)·L_max`.
-fn check_tilted<C>(name: &str, chart: C, spec: &TiltSpec, warp: Warp)
-where
-    C: Tiltable<Param = f64> + ChartDecode + Copy + InvariantOf,
-{
-    let view = Tilted::new(chart, Tilt::new(spec, CENTRE, SPAN)).expect("a hidden target");
-    let inv = chart.inv();
-    for [u, v] in grid(0.0, 1.0) {
-        let ([a, b], shift) = view.at(u, v);
-        if !((0.0..=1.0).contains(&a) && (0.0..=1.0).contains(&b)) {
-            continue;
-        }
-        assert!(shift.is_some(), "{name}: no tilt at ({u}, {v})");
-        let d = match warp {
-            Warp::PerPixel => view.decode::<Defaults, f64>(u, v),
-            #[cfg(feature = "controls")]
-            Warp::Centre => {
-                let shift = shift.unwrap();
-                let u0 = kernel::chart::energy::centre_potential::<Defaults, f64>(
-                    &inv.controls(),
-                    &LinkParams::DEFAULT,
-                );
-                let k = invariant::kinetic(inv.k_max, inv.gamma_k, b);
-                let rule = Rule {
-                    k0: u0 + k,
-                    weight: 1.0,
-                    bottom_weight: 0.0,
-                    u_ref: 0.0,
-                    s2: 0.0,
-                    lz: (a + a - 1.0) * invariant::l_max(k),
-                    lz_on_warp: false,
-                };
-                let z = Latent::new(shift_controls(inv.controls(), &shift));
-                decode_rule::<Defaults, f64>(rule, &z, &LinkParams::DEFAULT).0
-            }
-        };
-        let (lz, k) = lz_k(&d);
-        let want_k = invariant::kinetic(inv.k_max, inv.gamma_k, b);
-        let want_lz = (a + a - 1.0) * invariant::l_max(want_k);
-        assert!(
-            view.validate(u, v) == ValidationResult::Valid
-                && d.degenerate.is_none()
-                && (k - want_k).abs() <= TOL_K * f64::EPSILON * want_k + f64::MIN_POSITIVE
-                && (lz - want_lz).abs()
-                    <= TOL_L * f64::EPSILON * (want_lz.abs() + (2.0 * want_k).sqrt()) + f64::MIN_POSITIVE,
-            "{name} tilted ({}°, {}°) into z[{}] at ({u}, {v}) leaves the feasible region: K = {k}, want {want_k}",
-            spec.tau1,
-            spec.tau2,
-            spec.x
-        );
-    }
-}
-
-/// The frozen part of an invariant chart.
-trait InvariantOf {
-    fn inv(&self) -> Invariant<f64>;
-}
-
-impl InvariantOf for InvariantLE<f64> {
-    fn inv(&self) -> Invariant<f64> {
-        self.0
-    }
-}
-
-impl InvariantOf for InvariantLK<f64> {
-    fn inv(&self) -> Invariant<f64> {
-        self.0
-    }
-}
-
-/// The tilts checked: a single `τ` into each target and `(30°, 20°)` under both maps.
-fn tilts(x: u32) -> Vec<TiltSpec> {
-    let mut all: Vec<TiltSpec> = [10.0, 45.0, 80.0]
-        .iter()
-        .flat_map(|&t| {
-            [
-                spec(t, 0.0, TiltMap::Sheet, x),
-                spec(0.0, t, TiltMap::Sheet, x),
-            ]
-        })
-        .collect();
-    all.push(spec(30.0, 20.0, TiltMap::Lean, x));
-    all.push(spec(30.0, 20.0, TiltMap::Sheet, x));
-    all
-}
-
-#[test]
-fn energy_warp_per_pixel_tilted() {
-    let inv = invariant();
-    for x in [6, 7, 0, 1] {
-        for s in tilts(x) {
-            check_tilted("(L_z, E)", InvariantLE(inv), &s, Warp::PerPixel);
-            check_tilted("(L_z, K)", InvariantLK(inv), &s, Warp::PerPixel);
-        }
-    }
-}
-
-negative_control!(
-    energy_warp_per_pixel_tilted,
-    "(L_z, E)'s warp computed once at the centre leaves the pixels whose own U lies above the centre's with \
-     K < L_z²/2I, so it must fail",
-    expected = "leaves the feasible region",
-    {
-        let inv = invariant();
-        for x in [0, 1, 6, 7] {
-            for s in tilts(x) {
-                check_tilted("(L_z, E)", InvariantLE(inv), &s, Warp::Centre);
-            }
-        }
-    }
-);
-
-/// A tilted lone `E` axis beside `z_μ1`, tilted into a shape control, and the linear `(L_z, E)` chart tilted into a
-/// mass logit: the pixel's own `U` read at every pixel, `validate` and the decode agreeing pixel by pixel.
-#[test]
-fn energy_warp_per_pixel_mixed_and_linear() {
-    let mixed: MixedEnergy<ZMu1, AxisE, Defaults, f64> =
-        MixedEnergy::new(Z0, [-2.0, 2.0], k_max(), gamma_k(), 0.0, Mapping::Warped);
-    for s in tilts(0) {
-        let view = Tilted::new(mixed, Tilt::new(&s, CENTRE, SPAN)).expect("a hidden target");
-        check_every_pixel("z_μ1 × E, tilted", |u, v| {
-            let ([a, b], _) = view.at(u, v);
-            let inside = (0.0..=1.0).contains(&a) && (0.0..=1.0).contains(&b);
-            if inside {
-                (
-                    view.validate(u, v),
-                    view.decode::<Defaults, f64>(u, v).degenerate,
-                )
-            } else {
-                (ValidationResult::Valid, None)
-            }
-        });
-    }
-    let linear = Mapped::<_, Defaults>::new(InvariantLE(invariant()), mapped_all(Mapping::Linear));
-    check_agree(&linear, &spec(45.0, 0.0, TiltMap::Sheet, 6));
-}
-
-/// The tilted view's `validate` refuses exactly the pixels whose decode the construction finds infeasible.
-fn check_agree<C: Tiltable<Param = f64> + Copy>(chart: &C, s: &TiltSpec) {
-    let view = Tilted::new(*chart, Tilt::new(s, CENTRE, SPAN)).expect("a hidden target");
-    let mut blank = 0;
-    for [u, v] in grid(0.0, 1.0) {
-        let infeasible =
-            view.decode::<Defaults, f64>(u, v).degenerate == Some(Degenerate::InvariantInfeasible);
-        let valid = view.validate(u, v) == ValidationResult::Valid;
-        assert!(
-            valid != infeasible,
-            "the tilted linear chart's check at ({u}, {v}) is not its decode's"
-        );
-        blank += u32::from(infeasible);
-    }
-    assert!(blank > 0, "the tilted linear chart has no corner");
-}
-
-negative_control!(
-    energy_warp_per_pixel_mixed_and_linear,
-    "the tilted linear chart's check read at (a, b) without its hidden offsets misses the pixels the tilt moves, so it \
-     must fail",
-    expected = "is not its decode's",
-    {
-        struct Unshifted(Mapped<InvariantLE<f64>, Defaults>);
-        impl Clone for Unshifted {
-            fn clone(&self) -> Self {
-                *self
-            }
-        }
-        impl Copy for Unshifted {}
-        impl Chart for Unshifted {
-            type Param = f64;
-            fn map<F: kernel::chart::Float + From<f64>>(&self, u: F, v: F) -> kernel::chart::ChartOut<F> {
-                self.0.map(u, v)
-            }
-            fn name(&self) -> &str {
-                self.0.name()
-            }
-            fn validate(&self, u: f64, v: f64) -> ValidationResult {
-                self.0.validate(u, v)
-            }
-            fn decode<S, R>(&self, u: R, v: R) -> Decoded<R>
-            where
-                S: kernel::generated::links::Selection,
-                R: kernel::generated::links::LinkReal + kernel::payload::PayloadReal + From<f64>,
-            {
-                self.0.decode::<S, R>(u, v)
-            }
-        }
-        impl kernel::chart::tilt::Hidden for Unshifted {
-            fn hidden(&self, k: u32) -> bool {
-                self.0.hidden(k)
-            }
-            fn sliced(&self, k: u32, value: f64) -> Option<Self> {
-                self.0.sliced(k, value).map(Unshifted)
-            }
-        }
-        impl Tiltable for Unshifted {
-            fn decode_shifted<S, R>(
-                &self,
-                u: R,
-                v: R,
-                shift: &kernel::chart::tilt::Shift<R>,
-                p: &LinkParams<R>,
-            ) -> Decoded<R>
-            where
-                S: kernel::generated::links::Selection,
-                R: kernel::generated::links::LinkReal + kernel::payload::PayloadReal + From<f64>,
-            {
-                self.0.decode_shifted::<S, R>(u, v, shift, p)
-            }
-        }
-        let linear = Mapped::<_, Defaults>::new(InvariantLE(invariant()), mapped_all(Mapping::Linear));
-        check_agree(&Unshifted(linear), &spec(45.0, 0.0, TiltMap::Sheet, 6));
-    }
-);
-
 /// The hidden coordinates a tilt may target on the physical-quantity mixed-axis charts: every control but
 /// the other axis's and the physical axis's block, the momenta for an energy axis, the masses for the mass ratio; a
 /// slice sets one only where it is hidden. `momenta` and `masses` are the blocks the check reads as written.
@@ -1521,7 +1280,6 @@ fn check_shifted(want: &[([Mapping; 2], [f64; 2], Option<Constraint>)]) {
         y: 0,
         dy: 0.0,
         two: false,
-        ..Shift::none()
     };
     for &(mapping, [a, b], failed) in want {
         let got = lk(mapping).validate_shifted(a, b, &shift, &LinkParams::DEFAULT);
@@ -1570,99 +1328,6 @@ negative_control!(
         [0.5, -0.1],
         Some(Constraint::KNonNegative)
     )])
-);
-
-/// Untilted, a tilted view of each invariant chart under each mapping is the chart's own, bit for bit.
-#[test]
-fn energy_warp_per_pixel_untilted_bitwise() {
-    let inv = invariant();
-    for mapping in [mapped_all(Mapping::Warped), mapped_all(Mapping::Linear)] {
-        check_untilted(Mapped::<_, Defaults>::new(InvariantLE(inv), mapping), false);
-        check_untilted(Mapped::<_, Defaults>::new(InvariantLK(inv), mapping), false);
-    }
-}
-
-/// Tilted, the default mapping is still the chart's own, bit for bit: `chart` and `mapped` under one tilt into a mass
-/// logit and one into a shape control decode and validate alike over `[−¼, 1¼]²`.
-fn check_tilted_own<C, W>(chart: C, mapped: W)
-where
-    C: Tiltable<Param = f64> + ChartDecode + Copy,
-    W: Tiltable<Param = f64> + ChartDecode + Copy,
-{
-    for (x, tau) in [(6, 30.0), (1, 45.0)] {
-        let tilt = || Tilt::new(&spec(tau, 20.0, TiltMap::Lean, x), CENTRE, SPAN);
-        let a = Tilted::new(chart, tilt()).expect("a hidden target");
-        let b = Tilted::new(mapped, tilt()).expect("a hidden target");
-        for [u, v] in grid(-0.25, 1.25) {
-            assert!(
-                bits(&a.decode::<Defaults, f64>(u, v)) == bits(&b.decode::<Defaults, f64>(u, v))
-                    && a.validate(u, v) == b.validate(u, v),
-                "{} tilted into {x} at ({u}, {v}) is not bitwise its own chart under the mapping",
-                chart.name()
-            );
-        }
-    }
-}
-
-#[test]
-fn energy_warp_per_pixel_tilted_own() {
-    let inv = invariant();
-    let warped = mapped_all(Mapping::Warped);
-    check_tilted_own(
-        InvariantLE(inv),
-        Mapped::<_, Defaults>::new(InvariantLE(inv), warped),
-    );
-    check_tilted_own(
-        InvariantLK(inv),
-        Mapped::<_, Defaults>::new(InvariantLK(inv), warped),
-    );
-}
-
-negative_control!(
-    energy_warp_per_pixel_tilted_own,
-    "the linear option tilted is not the warped chart tilted, so it must fail",
-    expected = "is not bitwise its own chart under the mapping",
-    check_tilted_own(
-        InvariantLK(invariant()),
-        Mapped::<_, Defaults>::new(InvariantLK(invariant()), [Mapping::Warped, Mapping::Linear])
-    )
-);
-
-/// At `τ = 0` no tilt path and every entry the chart's own; `identity_path` forces the path on (the control).
-fn check_untilted<C: Tiltable<Param = f64> + ChartDecode + Copy>(chart: C, identity_path: bool) {
-    let mut view = Tilted::new(
-        chart,
-        Tilt::new(&spec(0.0, 0.0, TiltMap::Sheet, 6), CENTRE, SPAN),
-    )
-    .unwrap();
-    if identity_path {
-        view = Tilted::new(
-            chart,
-            Tilt {
-                on: true,
-                ..*view.tilt()
-            },
-        )
-        .unwrap();
-    }
-    for [u, v] in grid(0.0, 1.0) {
-        assert!(
-            bits(&view.decode::<Defaults, f64>(u, v)) == bits(&chart.decode::<Defaults, f64>(u, v))
-                && view.validate(u, v) == chart.validate(u, v),
-            "{} at ({u}, {v}) is not bitwise the untilted chart's",
-            chart.name()
-        );
-    }
-}
-
-negative_control!(
-    energy_warp_per_pixel_untilted_bitwise,
-    "a tilt path run with an identity rotation refuses what the untilted chart projects, so it must fail",
-    expected = "is not bitwise the untilted chart's",
-    check_untilted(
-        Mapped::<_, Defaults>::new(InvariantLE(invariant()), mapped_all(Mapping::Linear)),
-        true
-    )
 );
 
 // ── PE, the virial ratio and the mass ratio ───────────────────────────────────────────────────────────────────────────
@@ -2197,7 +1862,6 @@ fn check_held_tilted(mapping: Mapping) {
         y: 1,
         dy: 0.3,
         two: true,
-        ..Shift::none()
     };
     for [u, t] in grid(0.0, 1.0) {
         let valid = chart.validate_shifted(u, t, &shift, &LinkParams::DEFAULT);

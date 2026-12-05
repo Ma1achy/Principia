@@ -109,7 +109,7 @@
 
 use spirv_std::num_traits::{Float, FloatConst};
 
-use super::tilt::{shift_controls, Hidden, Shift, Tiltable};
+use super::hidden::{shift_controls, Hidden, Shift, Tiltable};
 use super::{Chart, ChartLabel, ChartOut, SystemImage, ValidationResult};
 use crate::canon;
 use crate::decode::config::{self, Config};
@@ -457,7 +457,7 @@ impl<P: Copy + FloatConst> Chart for ShapeSphere<P> {
 
 impl<P: Copy + FloatConst> ShapeSphere<P> {
     /// [`Chart::decode_params`]'s `D ∘ Φ` with the held blocks `z_mass` and `z_mom` given: the chart's own, widened,
-    /// or a tilt's, its hidden offsets added (`crate::chart::tilt`).
+    /// or a tilt's, its hidden offsets added (`crate::chart::hidden`).
     #[inline]
     fn decode_held<S, R>(
         &self,

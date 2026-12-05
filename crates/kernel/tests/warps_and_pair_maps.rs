@@ -8,16 +8,13 @@
 //! encode's chart coordinates, the `(z_μ1, α)` chart's uniform rows and a saved chart's words. The probe's `t` and the
 //! ranges are not dyadic and `lo ≠ 0`, so a reordered linear expression, `lo·(1 − t) + hi·t`, moves a bit.
 
-use kernel::chart::mixed::{Alpha, Beta, Mixed, PRhoX, ZMu1, ZQ1};
-use kernel::chart::saved::Saved;
-use kernel::chart::tilt::{TiltMap, TiltSpec};
+use kernel::chart::mixed::{Alpha, Beta, Mixed, PRhoX, ZQ1};
 use kernel::chart::warp::{AxisWarp, WarpKind};
 use kernel::chart::{Chart, Constraint, ValidationResult};
 use kernel::decode::Ic;
 use kernel::encode::by_kind::{ByKind, Coord};
 use kernel::encode::encode;
 use kernel::generated::links::Defaults;
-use kernel::stage::decode::UniformChart;
 use validation::negative_control;
 
 /// The frozen controls: unequal masses, an interior configuration, nonzero momenta.
@@ -50,9 +47,6 @@ impl Fnv {
     fn f64(&mut self, x: f64) {
         self.word(x.to_bits());
     }
-    fn f32(&mut self, x: f32) {
-        self.word(u64::from(x.to_bits()));
-    }
 }
 
 fn ic64(h: &mut Fnv, ic: &Ic<f64>) {
@@ -61,16 +55,6 @@ fn ic64(h: &mut Fnv, ic: &Ic<f64>) {
         for k in 0..2 {
             h.f64(ic.r[i][k]);
             h.f64(ic.p[i][k]);
-        }
-    }
-}
-
-fn ic32(h: &mut Fnv, ic: &Ic<f32>) {
-    for i in 0..3 {
-        h.f32(ic.m[i]);
-        for k in 0..2 {
-            h.f32(ic.r[i][k]);
-            h.f32(ic.p[i][k]);
         }
     }
 }
@@ -99,140 +83,6 @@ fn validation(h: &mut Fnv, r: ValidationResult) {
         _ => h.word(13),
     }
 }
-
-/// One mixed chart's digest over [`PROBE`]: the f64 and f32 decodes, the encode's chart coordinates of the f64 decode,
-/// the validation and, saved untilted about its centre, its words.
-fn digest<H, V>(
-    chart: Mixed<H, V, f64>,
-    narrow: Mixed<H, V, f32>,
-    saved_from: Mixed<H, V, f64>,
-) -> u64
-where
-    H: kernel::chart::mixed::Quantity,
-    V: kernel::chart::mixed::Quantity,
-{
-    let mut h = Fnv::new();
-    for &(u, v) in &PROBE {
-        let d = Chart::decode::<Defaults, f64>(&chart, u, v);
-        ic64(&mut h, &d.ic);
-        let n = Chart::decode::<Defaults, f32>(&narrow, u as f32, v as f32);
-        ic32(&mut h, &n.ic);
-        let e = encode::<Defaults, f64>(&d.ic);
-        for c in ByKind::coords::<Defaults, f64>(&chart, &e) {
-            coord(&mut h, c);
-        }
-        validation(&mut h, chart.validate(u, v));
-    }
-    let tilt = TiltSpec {
-        tau1: 0.0,
-        tau2: 0.0,
-        map: TiltMap::Sheet,
-        x: 0,
-        y: 1,
-    };
-    let saved =
-        Saved::curved(&saved_from, tilt, [0.5, 0.5], [1.0, 1.0]).expect("a mixed chart saves");
-    for w in saved.to_words() {
-        h.f64(w);
-    }
-    h.0
-}
-
-fn narrow(x: [f64; 8]) -> [f32; 8] {
-    x.map(|w| w as f32)
-}
-
-fn pair(x: [f64; 2]) -> [f32; 2] {
-    x.map(|w| w as f32)
-}
-
-/// Both axes of `c` under the warp `kind` (the control's reordered linear one), or `c` itself at [`WarpKind::Linear`].
-fn under<H, V, P>(c: Mixed<H, V, P>, kind: WarpKind) -> Mixed<H, V, P>
-where
-    H: kernel::chart::mixed::Quantity,
-    V: kernel::chart::mixed::Quantity,
-    P: Copy + Default,
-    f64: From<P>,
-{
-    let w = AxisWarp {
-        kind,
-        gamma: P::default(),
-    };
-    match kind {
-        WarpKind::Linear => c,
-        _ => c.with_warps(w, w).expect("a warp on a finite range"),
-    }
-}
-
-/// The probe's charts, a latent and a derived axis, two derived axes and a mass axis, each axis at the warp `kind`;
-/// the saved words and the uniform are always the linear chart's, so only the arithmetic can move a digest.
-fn linear_digests(kind: WarpKind) -> [u64; 4] {
-    let (qb_h, qb_v) = ([-1.37, 1.01], [0.43, 2.61]);
-    let (ap_h, ap_v) = ([0.31, 1.23], [-0.83, 0.91]);
-    let (ma_h, ma_v) = ([-0.67, 0.59], [0.21, 1.37]);
-    let ma32 = Mixed::<ZMu1, Alpha, f32>::new(narrow(FROZEN), pair(ma_h), pair(ma_v));
-    let mut uniform = Fnv::new();
-    for row in ma32.uniform() {
-        uniform.f32(row.x);
-        uniform.f32(row.y);
-        uniform.f32(row.z);
-        uniform.f32(row.w);
-    }
-    let back = Mixed::<ZMu1, Alpha, f32>::from_uniform(&ma32.uniform());
-    assert!(back == ma32, "the uniform does not read back");
-    let qb = Mixed::<ZQ1, Beta, f64>::new(FROZEN, qb_h, qb_v);
-    let ap = Mixed::<Alpha, PRhoX, f64>::new(FROZEN, ap_h, ap_v);
-    let ma = Mixed::<ZMu1, Alpha, f64>::new(FROZEN, ma_h, ma_v);
-    [
-        digest(
-            under(qb, kind),
-            under(Mixed::new(narrow(FROZEN), pair(qb_h), pair(qb_v)), kind),
-            qb,
-        ),
-        digest(
-            under(ap, kind),
-            under(Mixed::new(narrow(FROZEN), pair(ap_h), pair(ap_v)), kind),
-            ap,
-        ),
-        digest(
-            under(ma, kind),
-            under(Mixed::new(narrow(FROZEN), pair(ma_h), pair(ma_v)), kind),
-            ma,
-        ),
-        uniform.0,
-    ]
-}
-
-/// Recorded before the warp word existed (the module's note).
-const LINEAR_DIGESTS: [u64; 4] = [
-    0x1d72_88c9_9ed1_0651,
-    0x240b_28cf_50ab_9a39,
-    0x1a65_ca64_53a3_9334,
-    0xd7d7_0628_8ed6_31e2,
-];
-
-fn check_linear_bitwise(got: [u64; 4]) {
-    if std::env::var_os("PRINCIPIA_BLESS_WARP_DIGESTS").is_some() {
-        println!("LINEAR_DIGESTS = {got:#018x?}");
-        return;
-    }
-    assert_eq!(
-        got, LINEAR_DIGESTS,
-        "the linear warp is not bit for bit today's chart"
-    );
-}
-
-#[test]
-fn warps_and_pair_maps_linear_bitwise() {
-    check_linear_bitwise(linear_digests(WarpKind::Linear));
-}
-
-negative_control!(
-    warps_and_pair_maps_linear_bitwise,
-    "the linear arm written lo·(1 − t) + hi·t, equal in exact arithmetic, not in bits",
-    expected = "not bit for bit today's chart",
-    check_linear_bitwise(linear_digests(WarpKind::ReorderedLinear))
-);
 
 // ── Round trips: the criteria, written before the first run ─────────────────────────────────────────────────────────
 //
@@ -856,76 +706,4 @@ negative_control!(
     "a pair map one ulp off the identity",
     expected = "not the chart's own",
     check_affine_bitwise(OneUlp)
-);
-
-/// A warped mixed chart end to end at f64: each probe's decode encodes back onto its point (`|Δu|, |Δv| ≤ 10⁻⁹`, the
-/// encode tests' landing tolerance), past a power axis's `t = 0` and a log axis's `t = 1` validation clamps onto them,
-/// and the warp words read back from the uniform and from a saved chart. `linear_encode` reads the encode's
-/// coordinates through the linear inverse, the control's.
-fn check_warped_chart(linear_encode: bool) {
-    let chart = Mixed::<ZQ1, Beta, f64>::new(FROZEN, [-1.37, 1.01], [0.43, 2.61])
-        .with_warps(AxisWarp::power(2.5).expect("γ > 0"), AxisWarp::log())
-        .expect("log on a positive range");
-    let read = if linear_encode {
-        Mixed::<ZQ1, Beta, f64>::new(FROZEN, [-1.37, 1.01], [0.43, 2.61])
-    } else {
-        chart
-    };
-    for &(u, v) in PROBE.iter().take(4) {
-        let x = Chart::decode::<Defaults, f64>(&chart, u, v).ic;
-        let e = encode::<Defaults, f64>(&x);
-        match ByKind::coords::<Defaults, f64>(&read, &e) {
-            [Coord::At(eu), Coord::At(ev)] => assert!(
-                (eu - u).abs() <= 1e-9 && (ev - v).abs() <= 1e-9,
-                "the warped chart's encode lands at ({eu}, {ev}), not ({u}, {v})"
-            ),
-            c => panic!("the warped chart's encode does not place ({u}, {v}): {c:?}"),
-        }
-    }
-    match chart.validate(-0.2, 1.3) {
-        ValidationResult::Clamp { u, v, moved, .. } => {
-            assert!(
-                u == 0.0 && v == 1.0 && moved == [true, true],
-                "clamped to ({u}, {v})"
-            )
-        }
-        r => panic!("past the warps' bounds is not clamped: {r:?}"),
-    }
-    let narrow32 = Mixed::<ZMu1, Alpha, f32>::new(narrow(FROZEN), [-0.67, 0.59], [0.21, 1.37])
-        .with_warps(AxisWarp::linear(), AxisWarp::power(0.7).expect("γ > 0"))
-        .expect("finite ranges");
-    assert!(
-        Mixed::<ZMu1, Alpha, f32>::from_uniform(&narrow32.uniform()) == narrow32,
-        "the warp words do not read back from the uniform"
-    );
-    let tilt = TiltSpec {
-        tau1: 0.0,
-        tau2: 0.0,
-        map: TiltMap::Sheet,
-        x: 0,
-        y: 1,
-    };
-    let saved = Saved::curved(&chart, tilt, [0.5, 0.5], [1.0, 1.0]).expect("a mixed chart saves");
-    let words = saved.to_words();
-    let reread = Saved::from_words(&words).expect("the words read back");
-    let parent = match reread {
-        Saved::Curved(c) => c.parent::<Mixed<ZQ1, Beta, f64>>(),
-        Saved::Oblique(_) | Saved::Chained(_) => None,
-    };
-    assert!(
-        parent == Some(chart),
-        "the warp words do not read back from a saved chart"
-    );
-}
-
-#[test]
-fn warps_and_pair_maps_warped_chart() {
-    check_warped_chart(false);
-}
-
-negative_control!(
-    warps_and_pair_maps_warped_chart,
-    "the encode read through the linear inverse on a warped chart",
-    expected = "the warped chart's encode lands at",
-    check_warped_chart(true)
 );

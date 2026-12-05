@@ -622,3 +622,165 @@ pub fn decode_word(decode: impl Fn(f64, f64) -> Ic<f64>, window: &Window) -> Str
     }
     format!("ic={:016x}", fnv(&bytes))
 }
+
+// ── A kernel chart as a view shows it ──────────────────────────────────────────────────────────────────────────────
+
+/// The chart's decode, check and floor flag at the pixel `(u, v)` of a view that tilts it: the view's own placement
+/// ([`View::placement`]) gives the chart point `(a, b)` and the hidden offsets, and the chart answers at them
+/// ([`kernel::chart::hidden::Tiltable`]). An untilted view is the chart's own, with no arithmetic of the tilt's.
+pub mod shown {
+    use engine::contract::sim_config::Window;
+    use engine::path::saved::Curved;
+    use engine::path::{Pivoted, Placed, View};
+    use kernel::chart::burrau_acute::decoded_sanity;
+    use kernel::chart::hidden::{Shift, Tiltable};
+    use kernel::chart::parent::ParentParams;
+    use kernel::chart::ValidationResult;
+    use kernel::decode::Decoded;
+    use kernel::generated::links::{Defaults, LinkParams};
+
+    /// The chart point and the offsets the view places `(u, v)` at; `None` where the view takes no tilt path.
+    pub fn at(view: &View, u: f64, v: f64) -> Option<([f64; 2], Shift<f64>)> {
+        if view.tilt?.spec().untilted() {
+            return None;
+        }
+        Some(place(&view.placement().expect("a placement"), u, v))
+    }
+
+    /// The chart point and the offsets `pivot` places `(u, v)` at.
+    pub fn place(pivot: &Pivoted, u: f64, v: f64) -> ([f64; 2], Shift<f64>) {
+        let Placed {
+            point,
+            offsets: [dx, dy],
+        } = pivot.place(u, v);
+        let ([x, y], two) = pivot.targets();
+        (point, Shift { x, dx, y, dy, two })
+    }
+
+    /// The chart's decode where `pivot` places `(u, v)`.
+    pub fn decode_at<C: Tiltable<Param = f64>>(
+        chart: &C,
+        pivot: &Pivoted,
+        u: f64,
+        v: f64,
+    ) -> Decoded<f64> {
+        let ([a, b], shift) = place(pivot, u, v);
+        chart.decode_shifted::<Defaults, f64>(a, b, &shift, &LinkParams::DEFAULT)
+    }
+
+    /// `D ∘ Φ` at `(u, v)`.
+    pub fn decode<C: Tiltable<Param = f64>>(
+        view: &View,
+        chart: &C,
+        u: f64,
+        v: f64,
+    ) -> Decoded<f64> {
+        match at(view, u, v) {
+            Some(([a, b], shift)) => {
+                chart.decode_shifted::<Defaults, f64>(a, b, &shift, &LinkParams::DEFAULT)
+            }
+            None => chart.decode::<Defaults, f64>(u, v),
+        }
+    }
+
+    /// The chart's check at the placed point, then what it refuses of the placed values at its own precision, then the
+    /// decode's own sanity there: a failure is reported as refused.
+    pub fn validate<C: Tiltable<Param = f64>>(
+        view: &View,
+        chart: &C,
+        u: f64,
+        v: f64,
+    ) -> ValidationResult {
+        let p = LinkParams::DEFAULT;
+        let Some(([a, b], shift)) = at(view, u, v) else {
+            return chart.validate_params(u, v, &p);
+        };
+        let rest = chart.validate_shifted(a, b, &shift, &p);
+        if rest != ValidationResult::Valid {
+            return reject(rest);
+        }
+        let refused = chart
+            .refusal_own(a, b, &shift)
+            .or_else(|| decoded_sanity(&chart.decode_shifted::<Defaults, f64>(a, b, &shift, &p)));
+        match refused {
+            Some(failed) => ValidationResult::Reject { failed },
+            None => ValidationResult::Valid,
+        }
+    }
+
+    /// A saved curved chart's decode at `(u, v)`, reopened from its definition alone on its parent `C`: the parent under
+    /// the saved tilt about the saved centre, the parent's own where the saved tilt is zero. `None` where `C` is not the
+    /// saved parent, or where the saved tilt is on and a target is not one of the parent's hidden coordinates.
+    pub fn opened<C>(curved: &Curved) -> Option<impl Fn(f64, f64) -> Decoded<f64>>
+    where
+        C: Tiltable<Param = f64> + ParentParams,
+    {
+        let parent = curved.parent::<C>()?;
+        let untilted = curved.tilt.untilted();
+        if !untilted && (!parent.hidden(curved.tilt.x) || !parent.hidden(curved.tilt.y)) {
+            return None;
+        }
+        let pivot = Pivoted::new(
+            &curved.tilt,
+            curved.centre,
+            curved.centre,
+            [-0.0, -0.0],
+            curved.span,
+        );
+        Some(move |u, v| match untilted {
+            true => parent.decode::<Defaults, f64>(u, v),
+            false => decode_at(&parent, &pivot, u, v),
+        })
+    }
+
+    /// FNV-1a 64 of the states [`opened`] decodes at the probe through `window`.
+    pub fn opened_ic<C>(curved: &Curved, window: &Window) -> Option<u64>
+    where
+        C: Tiltable<Param = f64> + ParentParams,
+    {
+        let decode = opened::<C>(curved)?;
+        let mut bytes = Vec::new();
+        for t in super::PROBE {
+            for s in super::PROBE {
+                let [u, v] = window.at(s, t);
+                super::ic_words(&decode(u, v).ic, &mut bytes);
+            }
+        }
+        Some(super::fnv(&bytes))
+    }
+
+    /// A view and the chart it tilts, answering as the chart does.
+    pub struct Shown<'a, C>(pub &'a View, pub &'a C);
+
+    impl<C: Tiltable<Param = f64>> Shown<'_, C> {
+        /// [`decode`].
+        pub fn decode(&self, u: f64, v: f64) -> Decoded<f64> {
+            decode(self.0, self.1, u, v)
+        }
+
+        /// [`validate`].
+        pub fn validate(&self, u: f64, v: f64) -> ValidationResult {
+            validate(self.0, self.1, u, v)
+        }
+
+        /// [`held_at_floor`].
+        pub fn held_at_floor(&self, u: f64, v: f64) -> bool {
+            held_at_floor(self.0, self.1, u, v)
+        }
+    }
+
+    /// Whether `(u, v)` is a system whose held energy is clamped at its floor.
+    pub fn held_at_floor<C: Tiltable<Param = f64>>(view: &View, chart: &C, u: f64, v: f64) -> bool {
+        at(view, u, v).is_some_and(|(_, s)| chart.held_at_floor(&s))
+            && validate(view, chart, u, v) == ValidationResult::Valid
+    }
+
+    fn reject(r: ValidationResult) -> ValidationResult {
+        match r {
+            ValidationResult::Valid => ValidationResult::Valid,
+            ValidationResult::Project { failed, .. }
+            | ValidationResult::Clamp { failed, .. }
+            | ValidationResult::Reject { failed } => ValidationResult::Reject { failed },
+        }
+    }
+}

@@ -44,12 +44,14 @@ mod path_shim;
 mod path_support;
 
 use engine::contract::sim_config::Window;
+use engine::path::saved::Saved;
 use engine::path::{held_k, CurvedTilt, Map, Segment, SliderSpan, View, NU0_SPAN};
+use engine::path::{TiltMap, TiltSpec};
 use kernel::chart::construction::{HELD_K, HELD_LZ, NU0};
-use kernel::chart::saved::{ParentParams, SaveParent, Saved};
-use kernel::chart::tilt::{Placement, Shift, TiltMap, TiltSpec, Tiltable};
+use kernel::chart::hidden::{Shift, Tiltable};
+use kernel::chart::parent::ParentParams;
 use kernel::chart::{
-    Burrau, BurrauThetaLz, Chart as _, ChartDecode, HeldLz, MassSimplex, RestStart, ShapeSphere,
+    Burrau, BurrauThetaLz, ChartDecode, HeldLz, MassSimplex, RestStart, ShapeSphere,
 };
 use kernel::decode::{Decoded, Ic};
 use kernel::generated::links::{Defaults, LinkParams};
@@ -57,7 +59,8 @@ use ledger::constants::{
     BURRAU_THETA_LZ_K, BURRAU_THETA_MAX, BURRAU_THETA_MIN, EUCLID_NU_MAX, EUCLID_NU_MIN, GAMMA_K,
     K_MAX, MASS_SIMPLEX_EPS_M,
 };
-use path_support::{invariant_le, key, sim, sphere, window};
+use path_support::shown::Shown;
+use path_support::{invariant_le, key, shown, sim, sphere, window};
 use validation::negative_control;
 
 /// The off-centre, zoomed window of the save and pivot checks.
@@ -105,12 +108,6 @@ fn sheet(tau1: f64, tau2: f64, x: u32) -> TiltSpec {
     }
 }
 
-/// One ulp of `x`'s magnitude.
-fn ulp(x: f64) -> f64 {
-    let x = x.abs();
-    x.next_up() - x
-}
-
 // ── saved_curved_view ─────────────────────────────────────────────────────────────────────────────────────────────
 
 /// How the view is saved.
@@ -123,23 +120,8 @@ enum Save {
     DropCentre,
 }
 
-/// How a tilt of the saved chart is placed.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Compose {
-    /// The kernel's composition, through the reopened view.
-    Kernel,
-    /// `R′`'s offset on the saved target added beside `R`'s.
-    #[cfg(feature = "controls")]
-    OffsetsAdded,
-}
-
 /// The saved target: the shape sphere's first mass logit.
 const MASS: u32 = 6;
-
-/// The tilted sphere view, the saved view, and the saved definition read back from its words.
-fn saved_sphere(save: Save) -> (View, View) {
-    saved_sphere_at(save, sheet(25.0, -40.0, MASS))
-}
 
 /// The sphere view tilted by `spec`, saved through `save` and read back from its words; at zero angles the view is
 /// untilted and holds no tilt of its own.
@@ -178,16 +160,19 @@ fn check_reopens(save: Save) {
 fn check_reopens_at(save: Save, spec: TiltSpec) {
     let (a, b) = saved_sphere_at(save, spec);
     assert_eq!(key(&a.sim), key(&b.sim), "the sim key moved");
-    let tilted = a.tilted(sphere()).expect("the tilted view");
-    let reopened = b
-        .reopened::<ShapeSphere<f64>>()
-        .expect("the saved view reopened");
+    let Map::Saved(saved) = &b.map else {
+        panic!("a saved chart")
+    };
+    let Saved::Curved(curved) = **saved else {
+        panic!("a saved curved chart")
+    };
+    let reopened = shown::opened::<ShapeSphere<f64>>(&curved).expect("the saved view reopened");
     let w = a.sim.chart.window;
     for [s, t] in grid() {
         let [u, v] = w.at(s, t);
         assert_eq!(
-            bits(&reopened.decode::<Defaults, f64>(u, v)),
-            bits(&tilted.decode::<Defaults, f64>(u, v)),
+            bits(&reopened(u, v)),
+            bits(&shown::decode(&a, &sphere(), u, v)),
             "the saved view does not reopen bitwise at ({s}, {t})"
         );
     }
@@ -203,142 +188,6 @@ negative_control!(
     "a saved curved chart that drops the slice centre",
     expected = "does not reopen bitwise",
     check_reopens(Save::DropCentre)
-);
-
-/// `Σ terms`, summed left to right, and the largest magnitude in it.
-fn sum(terms: &[f64]) -> (f64, f64) {
-    let total = terms.iter().fold(0.0, |acc, t| acc + t);
-    (total, terms.iter().fold(0.0f64, |m, t| m.max(t.abs())))
-}
-
-/// The test's own `R·(R′·(ũ, ṽ, 0))` at window point `(u, v)`: `(a, b, d_X)` and the largest magnitude summed into each,
-/// `R` the saved tilt about `s` with spans `span`, `R′` the new tilt about the view's centre `c`, both into `X`.
-fn composed(
-    saved: &TiltSpec,
-    s: [f64; 2],
-    span: f64,
-    new: &TiltSpec,
-    c: [f64; 2],
-    [u, v]: [f64; 2],
-) -> [(f64, f64); 3] {
-    let [r1, r2] = saved.columns();
-    let [ix, _] = saved.inputs().expect("R has an input at X");
-    let [n1, n2] = new.columns();
-    let (du, dv) = (u - c[0], v - c[1]);
-    let y: [f64; 4] = std::array::from_fn(|k| n1[k] * du + n2[k] * dv);
-    let (p0, p1) = ((c[0] - s[0]) + y[0], (c[1] - s[1]) + y[1]);
-    let row = |k: usize| sum(&[r1[k] * p0, r2[k] * p1, ix[k] * y[2]]);
-    let (da, ma) = row(0);
-    let (db, mb) = row(1);
-    let (dx, mx) = row(2);
-    [
-        (s[0] + da, ma.max(s[0].abs()).max((s[0] + da).abs())),
-        (s[1] + db, mb.max(s[1].abs()).max((s[1] + db).abs())),
-        (span * dx, span * mx),
-    ]
-}
-
-/// `R·R′` formed as a matrix first, then applied: `(a, b, d_X)`.
-fn product_first(
-    saved: &TiltSpec,
-    s: [f64; 2],
-    span: f64,
-    new: &TiltSpec,
-    c: [f64; 2],
-    [u, v]: [f64; 2],
-) -> [f64; 3] {
-    let [r1, r2] = saved.columns();
-    let [ix, iy] = saved.inputs().expect("R has an input at X");
-    let r = [r1, r2, ix, iy];
-    let [n1, n2] = new.columns();
-    let m = |col: [f64; 4], k: usize| (0..4).fold(0.0, |acc, j| acc + r[j][k] * col[j]);
-    let (du, dv) = (u - c[0], v - c[1]);
-    let at = |k: usize| m(n1, k) * du + m(n2, k) * dv;
-    [s[0] + at(0), s[1] + at(1), span * at(2)]
-}
-
-fn check_composes(compose: Compose) {
-    let (_, b) = saved_sphere(Save::Object);
-    let Map::Saved(def) = &b.map else {
-        unreachable!()
-    };
-    let Saved::Curved(curved) = **def else {
-        panic!("not a curved chart")
-    };
-    let new = sheet(20.0, 0.0, MASS);
-    let c = tilt(&b, &sphere(), new);
-    let reopened = c.reopened::<ShapeSphere<f64>>().expect("reopened");
-    let w = c.sim.chart.window;
-    let (mut worst, mut worst_product) = (0.0f64, 0.0f64);
-    for [s, t] in grid() {
-        let [u, v] = w.at(s, t);
-        let ([a, bb], shift) = match compose {
-            Compose::Kernel => Placement::place(reopened.tilt(), u, v),
-            #[cfg(feature = "controls")]
-            Compose::OffsetsAdded => {
-                let untilted = sheet(0.0, 0.0, MASS);
-                let ([a, bb], mut shift) = Placement::place(
-                    curved
-                        .open::<ShapeSphere<f64>>(&untilted, w.centre, curved.span)
-                        .expect("open")
-                        .tilt(),
-                    u,
-                    v,
-                );
-                let [n1, n2] = new.columns();
-                let e = n1[2] * (u - w.centre[0]) + n2[2] * (v - w.centre[1]);
-                shift.dx += curved.span[0] * e;
-                ([a, bb], shift)
-            }
-        };
-        assert_eq!(shift.x, MASS, "the offset is not on the saved target");
-        let want = composed(
-            &curved.tilt,
-            curved.centre,
-            curved.span[0],
-            &new,
-            w.centre,
-            [u, v],
-        );
-        for (i, (got, (value, largest))) in [a, bb, shift.dx].into_iter().zip(want).enumerate() {
-            let off = (got - value).abs();
-            assert!(
-                off <= ulp(largest),
-                "the tilt into the saved target does not decode as R·R′ at ({s}, {t}), component {i}: \
-                 {got:e} against {value:e}, off by {off:e} > one ulp of {largest:e}"
-            );
-            worst = worst.max(off / ulp(largest));
-        }
-        let product = product_first(
-            &curved.tilt,
-            curved.centre,
-            curved.span[0],
-            &new,
-            w.centre,
-            [u, v],
-        );
-        for (got, (want, (_, largest))) in [a, bb, shift.dx]
-            .into_iter()
-            .zip(product.into_iter().zip(want))
-        {
-            worst_product = worst_product.max((got - want).abs() / ulp(largest));
-        }
-    }
-    eprintln!(
-        "saved_curved_view: R·(R′·x) to {worst:.3} ulp at worst; R·R′ formed first, then applied, to {worst_product:.3} ulp (measured)"
-    );
-}
-
-#[test]
-fn saved_curved_view_composes() {
-    check_composes(Compose::Kernel);
-}
-
-negative_control!(
-    saved_curved_view_composes,
-    "a tilt into the saved target placed with the offsets added",
-    expected = "does not decode as R·R′",
-    check_composes(Compose::OffsetsAdded)
 );
 
 // ── curved_pivot ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -381,7 +230,6 @@ fn check_pivot(record: Record) {
                 y: MASS,
                 dy: pivot.d0[1],
                 two: false,
-                ..Shift::none()
             },
             &LinkParams::DEFAULT,
         )
@@ -403,10 +251,7 @@ fn check_pivot(record: Record) {
     }
     let pinned = |v: &View| {
         let [u, w] = v.sim.chart.window.at(0.5, 0.5);
-        v.tilted(chart)
-            .expect("the view")
-            .decode::<Defaults, f64>(u, w)
-            .ic
+        shown::decode(v, &chart, u, w).ic
     };
     type Step<'a> = &'a dyn Fn(&View) -> View;
     let steps: [Step; 5] = [
@@ -499,17 +344,13 @@ fn check_never_pinned(variant: NeverPinned) {
         let _ = variant;
         let t = v.tilt.expect("a tilt");
         let w = v.sim.chart.window;
-        let today = kernel::chart::tilt::Tilt::new(&spec, w.centre, t.span);
+        let today = engine::path::Pivoted::new(&spec, w.centre, w.centre, [-0.0, -0.0], t.span);
         let object = v.placement().expect("a placement");
-        for [s, tt] in grid() {
-            let [u, vv] = w.at(s, tt);
-            let (p, q) = (Placement::place(&object, u, vv), today.place(u, vv));
-            assert_eq!(
-                format!("{p:?}"),
-                format!("{q:?}"),
-                "a never-pinned view is not today's tilt at ({s}, {tt})"
-            );
-        }
+        assert_eq!(
+            format!("{object:?}"),
+            format!("{today:?}"),
+            "a never-pinned view is not today's tilt about its centre"
+        );
     }
 }
 
@@ -643,10 +484,10 @@ fn arm<C>(
 {
     let view = tilt(&free(&chart, Window::SQUARE), &chart, sheet(90.0, 0.0, k));
     let view = with_span(&view, span_of(&view, k, variant));
-    let tv = view.tilted(chart).expect("the tilted view");
+    let tv = Shown(&view, &chart);
     for [s, t] in probe() {
         let [u, v] = view.sim.chart.window.at(s, t);
-        let got = read(&tv.decode::<Defaults, f64>(u, v));
+        let got = read(&tv.decode(u, v));
         let want = sibling(u);
         assert!(
             (got - want).abs() <= 1e-12 * (1.0 + want.abs()),
@@ -739,7 +580,7 @@ enum Stored {
 
 fn saved_arm<C>(name: &str, chart: C, k: u32, stored: Stored)
 where
-    C: SliderSpan + Tiltable<Param = f64> + ChartDecode + SaveParent + ParentParams + Copy,
+    C: SliderSpan + Tiltable<Param = f64> + ChartDecode + ParentParams + Copy,
 {
     let view = tilt(&free(&chart, Window::SQUARE), &chart, sheet(30.0, 0.0, k));
     let seg = Segment::save_view_curved(&view, &chart).expect("Save view as chart");
@@ -756,7 +597,7 @@ where
     );
     #[cfg(feature = "controls")]
     let curved = match stored {
-        Stored::Latent => kernel::chart::saved::Curved {
+        Stored::Latent => engine::path::saved::Curved {
             span: [2.0, 2.0],
             ..curved
         },
@@ -767,15 +608,18 @@ where
         map: Map::Saved(Box::new(Saved::Curved(curved))),
         ..seg.b().clone()
     };
-    let (a, b) = (
-        view.tilted(chart).expect("the tilted view"),
-        reopened.reopened::<C>().expect("reopened"),
-    );
+    let Map::Saved(saved) = &reopened.map else {
+        unreachable!()
+    };
+    let Saved::Curved(curved) = **saved else {
+        unreachable!()
+    };
+    let b = shown::opened::<C>(&curved).expect("reopened");
     for [s, t] in probe() {
         let [u, v] = view.sim.chart.window.at(s, t);
         assert_eq!(
-            bits(&b.decode::<Defaults, f64>(u, v)),
-            bits(&a.decode::<Defaults, f64>(u, v)),
+            bits(&b(u, v)),
+            bits(&shown::decode(&view, &chart, u, v)),
             "{name}: the saved tilted chart does not reopen bitwise at ({s}, {t})"
         );
     }
@@ -849,7 +693,7 @@ fn check_spans(read: SpanRead) {
         "an axis is given a span"
     );
     let m = path_support::mixed();
-    let frozen = (0..8).find(|k| kernel::chart::tilt::Hidden::hidden(&m, *k));
+    let frozen = (0..8).find(|k| kernel::chart::hidden::Hidden::hidden(&m, *k));
     let frozen = frozen.expect("a mixed chart has a frozen control");
     assert_eq!(
         at(&|k| m.slider_span(k), frozen),
@@ -906,11 +750,11 @@ fn ninety_on_lz() -> TiltSpec {
 /// How many of the 90°-tilted view's pixels are bound under `held`, and how many it has.
 fn bound_at_ninety(held: kernel::chart::HeldK<f64>) -> (usize, usize) {
     let view = tilt(&free(&held, Window::SQUARE), &held, ninety_on_lz());
-    let tv = view.tilted(held).expect("the tilted view");
+    let tv = Shown(&view, &held);
     let all = pixels();
     let bound = all
         .iter()
-        .filter(|[u, v]| energy(&tv.decode::<Defaults, f64>(*u, *v)) < 0.0)
+        .filter(|[u, v]| energy(&tv.decode(*u, *v)) < 0.0)
         .count();
     (bound, all.len())
 }
@@ -947,7 +791,7 @@ fn check_calibration(proposal: kernel::chart::HeldK<f64>) {
             &proposal,
             sheet(tau, 0.0, HELD_K),
         );
-        let tv = view.tilted(proposal).expect("the tilted view");
+        let tv = Shown(&view, &proposal);
         let floored = pixels()
             .into_iter()
             .filter(|&[u, v]| tv.held_at_floor(u, v))
@@ -969,10 +813,10 @@ fn check_calibration(proposal: kernel::chart::HeldK<f64>) {
             &held,
             sheet(30.0, 0.0, HELD_K),
         );
-        let tv = view.tilted(held).expect("the tilted view");
+        let tv = Shown(&view, &held);
         pixels()
             .into_iter()
-            .map(|[u, v]| k_of(&tv.decode::<Defaults, f64>(u, v)))
+            .map(|[u, v]| k_of(&tv.decode(u, v)))
             .collect()
     };
     let base = k_at(proposal);

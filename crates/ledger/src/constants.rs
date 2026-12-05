@@ -1919,17 +1919,17 @@ const SAVED_BY_VALUE: Citation = Citation::Corpus {
 };
 
 /// A saved curved chart's header, 11 words: the kind, the parent's registry index, the slice centre's two, the stored
-/// angles `τ₁`, `τ₂`, the map, the targets `X`, `Y` and the two spans (R-475 L5; `kernel::chart::saved`, TASK-M2-40).
+/// angles `τ₁`, `τ₂`, the map, the targets `X`, `Y` and the two spans (`engine::path::saved`).
 /// Admissible as expressed in canonical units: a word count, no unit.
 pub const SAVED_HEADER_WORDS: ConstantBuilder = chart("saved_header_words", 11.0, SAVED_BY_VALUE);
 
-/// A saved curved chart's parent, 20 words: its form, then its params, the longest being the shape sphere's 19 (R-475
-/// L5, REQ-CHART-073's "parent chart (id and params)"; `kernel::chart::saved::PARAMS`, TASK-M2-40). Admissible as
+/// A saved curved chart's parent, 20 words: its form, then its params, the longest being the shape sphere's 19
+/// (a parent chart's id and params; `kernel::chart::parent::PARAMS`). Admissible as
 /// expressed in canonical units: a word count, no unit.
 pub const SAVED_PARENT_WORDS: ConstantBuilder = chart("saved_parent_words", 20.0, SAVED_BY_VALUE);
 
-/// A saved oblique chart, 25 words: the kind, then `z₀`, `q₁`, `q₂`, eight each (R-475 L4; `kernel::chart::saved`,
-/// TASK-M2-40). Admissible as expressed in canonical units: a word count, no unit.
+/// A saved oblique chart, 25 words: the kind, then `z₀`, `q₁`, `q₂`, eight each (`engine::path::saved`).
+/// Admissible as expressed in canonical units: a word count, no unit.
 pub const SAVED_OBLIQUE_WORDS: ConstantBuilder = chart("saved_oblique_words", 25.0, SAVED_BY_VALUE);
 
 // ── The collision test's floor's record (integrator_contract Part 7, "The floor's record, defined"; R-954, R-973;

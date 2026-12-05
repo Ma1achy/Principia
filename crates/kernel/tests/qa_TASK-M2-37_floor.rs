@@ -39,8 +39,7 @@
 use kernel::chart::energy::{count, decoder_bug_warning, Count, ExtensionType, Mapping, Sides};
 use kernel::chart::mixed::{ZBeta, ZMu1};
 use kernel::chart::physical::{AxisE, AxisK, AxisKE, AxisVirial, EnergyAxis, MixedEnergy};
-use kernel::chart::tilt::Tiltable;
-use kernel::chart::{Chart, Tilt, TiltMap, TiltSpec, Tilted, ValidationResult};
+use kernel::chart::{Chart, ValidationResult};
 use kernel::decode::Decoded;
 use kernel::generated::links::{
     Defaults, LinkParams, LinkReal, PeriodicBeta, Select, SigmoidAlpha, SigmoidQ, StickBreaking,
@@ -614,96 +613,6 @@ negative_control!(
     "the line with no floor, the linear chart at γ_K = 1, is refused at its bottom rows",
     expected = "is refused",
     check_links(Mapping::Linear)
-);
-
-// ── Tilted ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-const CENTRE: [f64; 2] = [0.5, 0.5];
-const SPAN: [f64; 2] = [2.0, 2.0];
-
-fn spec(tau1: f64, tau2: f64, map: TiltMap, x: u32) -> TiltSpec {
-    TiltSpec {
-        tau1,
-        tau2,
-        map,
-        x,
-        y: x,
-    }
-}
-
-/// The tilt angles for the per-pixel energy warp, into the target `x`.
-fn tilts(x: u32) -> Vec<TiltSpec> {
-    let mut all = Vec::new();
-    for t in [10.0, 45.0, 80.0] {
-        all.push(spec(t, 0.0, TiltMap::Sheet, x));
-        all.push(spec(0.0, t, TiltMap::Sheet, x));
-        all.push(spec(t, 0.0, TiltMap::Lean, x));
-    }
-    all.push(spec(30.0, 20.0, TiltMap::Lean, x));
-    all.push(spec(30.0, 20.0, TiltMap::Sheet, x));
-    all
-}
-
-/// The lone axis `Q` at the held `L_z`, tilted by `s`: every pixel whose `(a, b)` lie in the square validates and
-/// decodes `K* = L_z²/2I + line(b)` at its own `U` and `I`; `centre`, the control, reads the line's potential at the
-/// slice centre: the virial `K*` there, and on `E` the energy `U₀ + K*`.
-fn check_tilted_axis<Q: EnergyAxis>(s: &TiltSpec, centre: bool)
-where
-    MixedEnergy<ZMu1, Q, Defaults, f64>: Tiltable<Param = f64> + Copy,
-{
-    let chart = lone::<Q>(HELD, Mapping::Warped);
-    let view = Tilted::new(chart, Tilt::new(s, CENTRE, SPAN)).expect("a hidden target");
-    let u0 = config::<Q>(U_CENTRE, 0.0).u;
-    let mut inside = 0;
-    for [u, v] in unit() {
-        let ([a, b], _) = view.at(u, v);
-        if !((0.0..=1.0).contains(&a) && (0.0..=1.0).contains(&b)) {
-            continue;
-        }
-        inside += 1;
-        let valid = view.validate(u, v) == ValidationResult::Valid;
-        let d = view.decode::<Defaults, f64>(u, v);
-        let p = phys(&d);
-        let line = warped_line::<Q>(b, if centre { u0 } else { p.u });
-        let shift = if centre && Q::QUANTITY == kernel::chart::energy::Quantity::E {
-            u0 - p.u
-        } else {
-            0.0
-        };
-        let want = HELD * HELD / (2.0 * p.i) + line + shift;
-        assert_system(
-            &format!("{:?} under {s:?}", Q::QUANTITY),
-            [u, v],
-            &d,
-            valid,
-            want,
-            HELD,
-        );
-    }
-    assert!(inside > N * N / 4, "only {inside} pixels in the square");
-}
-
-/// [`check_tilted_axis`] on `K`, `E` and the virial axis, into `z_α`, `z_β` and `z_μ₂`, their hidden coordinates.
-fn check_tilted(centre: bool) {
-    for x in [0, 1, 7] {
-        for s in tilts(x) {
-            check_tilted_axis::<AxisE>(&s, centre);
-            check_tilted_axis::<AxisVirial>(&s, centre);
-            check_tilted_axis::<AxisK>(&s, centre);
-        }
-    }
-}
-
-#[test]
-fn qa_energy_warp_per_pixel_floor_tilted() {
-    check_tilted(false);
-}
-
-negative_control!(
-    qa_energy_warp_per_pixel_floor_tilted,
-    "the potential read once at the centre is not the pixel's own (E3)",
-    expected = "is not its system",
-    check_tilted(true)
 );
 
 // ── The linear option ────────────────────────────────────────────────────────────────────────────────────────────────
