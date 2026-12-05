@@ -3,7 +3,7 @@
 **Adopted by R-574 and R-575 (21 Oct 2026, the human's gap sweep, PR 2).** This document is part of the corpus from
 those rulings on: where it says "proposal", the proposal is what is built, except where R-574, R-575 or a later ruling
 says otherwise. Its source is the bundle's `designs/honesty_precision.md` (drafted against main @45caf8be), recorded
-byte for byte in `docs/incoming/2026-10-21_gap_sweep_results_honesty/` with the probe its marks were measured with
+byte for byte in the gap sweep's results and honesty designs (2026) with the probe its marks were measured with
 (`evidence/parting_probe.rs`, prin-rs PR #34) and its output. The human's "Decided" section (§5) supersedes the draft's
 §3 where they differ; this document is written as decided. The owner's request, as the draft quotes it: "showing how
 the fp32 and fp64 trajectories in real space & on the shape sphere differ in the trajectory viewer". Line numbers cited
@@ -282,7 +282,7 @@ RQ-555; meanwhile `T_horizon ∈ (0, 200]`"
 - **Never discard:** a failed or budget-exhausted run is shown as such, with its end time (R-563).
 - **What this rests on (R-661):** no paper in this set tests f32 ensemble statistics. Boekholt & Portegies Zwart 2015 is f64 against a
   converged code; its "unbiased" result holds only after an energy cut. That f32 statistics agree with f64's or a
-  converged reference's is a hypothesis Principia will measure, and no paper establishes it (`../incoming/2026-10-27_validation_plan/PLAN.md` § 3.2,
+  converged reference's is a hypothesis Principia will measure, and no paper establishes it (the validation plan (2026) § 3.2,
   BZ-1C), and nothing here depends on it: this design shows per-point parting.
 - **R-132** is amended as to the horizon's range (R-575).
 

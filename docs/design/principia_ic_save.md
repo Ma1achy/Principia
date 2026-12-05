@@ -1,7 +1,7 @@
 # Principia: saving, sharing and exporting an initial condition
 
 *Adopted by R-586 and R-587 (gap sweep PR 2c, 21 Oct 2026), from the human's design `ic_save.md`
-(`docs/incoming/2026-10-21_gap_sweep_exports_picture_ic/designs/`), its "Decided" section his words: "Accepted as
+(the gap sweep's exports, picture and saved-start designs (2026)), its "Decided" section his words: "Accepted as
 proposed, with one change: **CSV body labels are 1-based**". Where the draft gave a choice with a recommendation (its
 §5), the recommendation is what was accepted, but for that change. Queued from it: RQ-563 (the frame the constructor
 integrates, against R-544) and RQ-564 (a kept orbit's `Trace`, against R-553), since ruled (24 Oct 2026): RQ-563 by

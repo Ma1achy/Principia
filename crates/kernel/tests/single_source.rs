@@ -67,10 +67,8 @@ fn files(exts: &[&str]) -> Vec<(String, String)> {
                 .and_then(|n| n.to_str())
                 .unwrap_or_default();
             if path.is_dir() {
-                let skip = name.starts_with('.')
-                    || name.starts_with("target")
-                    || name == "node_modules"
-                    || rel == "docs/incoming";
+                let skip =
+                    name.starts_with('.') || name.starts_with("target") || name == "node_modules";
                 if !skip {
                     stack.push(path);
                 }

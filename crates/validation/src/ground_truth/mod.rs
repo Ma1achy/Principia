@@ -47,7 +47,7 @@ use kernel::regularisation::sync::delta_sync;
 ///
 /// **Derived from the reference computation's regularisation.** Szebehely & Peters (1967, AJ 72, 876) integrated the
 /// Burrau problem with Levi-Civita regularisation and a fifth-order Runge–Kutta method (S&P pp. 881–883, as
-/// `docs/incoming/2026-10-27_papers/valtonen2016/README.md` records): point masses, every binary encounter regularised
+/// Valtonen et al. 2016 record): point masses, every binary encounter regularised
 /// and integrated through, nothing terminated at a separation. The comparison is with that computation, so no
 /// separation may end a march here either: `r_coll = 0`, with Heggie × RK4, the default occupant, standing in for
 /// Levi-Civita. The default `10⁻³` is not the reference's: it labels as a collision any approach closer than

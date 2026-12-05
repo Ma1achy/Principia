@@ -437,7 +437,7 @@ it:
     a hand-written radius per icon, so a new icon or icon set needs no entry. The demo's `iconBox` measures it once per
     icon shape and 1/64 turn of rotation, on an offscreen canvas at 2× (a pixel counts where its alpha is above 8 of
     255), pads it by one unit each side, and caches it; `withIcon` clamps the anchor so the box, scaled by the icon's
-    size, fits (`docs/incoming/2026-10-21_trace_playback/demo/trace_markers.html`, version 29, and `trace_sound.html`,
+    size, fits (the trace-playback demos (2026), version 29, and `trace_sound.html`,
     version 10). The pictures set's chart rings (`circle`) go through the same placement.
   - **Faint as before.** An icon is faint only when its event point itself is off screen and pinned (R-538 TM6); moving
     an on-screen icon inward does not make it faint.
@@ -528,7 +528,7 @@ it:
       "sets the playhead to 0 and keeps playing"). While paused the head does not move. Panning, zooming or re-projecting the same trace (a tilt, a slice, a chart's repeats) is
       not a new trace and does not restart it; nor is a hover or click on a pixel that is not a system, which
       integrates nothing (§8 "Not a system"). The demo's `restartOnNewRun`, called from `compute` after the run is
-      integrated (`docs/incoming/2026-10-21_trace_playback/demo/`). **Only a new run restarts** (R-616, closing
+      integrated (the trace-playback demos (2026)). **Only a new run restarts** (closing
       RQ-533): a hover into a repeat of the same system, or a click that pins the trace the hover already shows,
       integrates no new run and does not restart; "another point" in R-569 meant another run. *11 Nov 2026, while a
       morph plays (R-944; applied per R-369 under the owner's go-ahead of 10 Nov 2026, as §4.1's note, listed for
