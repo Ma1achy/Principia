@@ -10,4 +10,4 @@ The assembler's generated source WGSL becomes one shipped source, `field`, with 
 - `docs/design/principia_node_sdk.md`
 
 ## Acceptance tests
-- `cargo test -p render`: for every readable field the assembled code is byte-identical to before, control: the subtype taken from the wrong field; old saved sources open.
+- `cargo test -p render`: for every readable field the assembled code is byte-identical to before, control: the subtype taken from the wrong field.
