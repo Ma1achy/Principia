@@ -38,11 +38,6 @@
 //! the backend's builtin, unchanged. `crates/kernel/tests/transcendental_pin.rs` fails on a `Float::` or inherent
 //! transcendental anywhere in the evaluator's source outside this file's `Real` items, and on a platform maths call in
 //! the production crates.
-//!
-//! Two features, off in every build but the measurement's (`cargo xtask measure libm-pin`), change the host
-//! path: `measure-std-maths` puts it back on `num_traits::Float`, the platform's library (the
-//! f32 sine and cosine stay the kernel's own), and `measure-perturb-sin` moves [`Real::sine`]'s f64 result one ulp up,
-//! the measurement's control.
 
 use core::fmt::Debug;
 use core::ops::{Add, Div, Mul, Neg, Sub};
@@ -282,8 +277,7 @@ pub trait Real:
 }
 
 /// The f32 path: the kernel's own `atan2`, `sinc`, reduction, sine and cosine on every target; on the host each other
-/// transcendental the pinned libm's f32 function, gated off the SPIR-V target, where the backend's builtin stays, and
-/// off under `measure-std-maths` (the module's note).
+/// transcendental the pinned libm's f32 function, gated off the SPIR-V target, where the backend's builtin stays.
 impl Real for f32 {
     const NAME: &'static str = "f32";
 
@@ -317,91 +311,91 @@ impl Real for f32 {
         crate::trig::sin_cos_f32(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn arctangent2(self, x: f32) -> f32 {
         libm::atan2f(self, x)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn tangent(self) -> f32 {
         libm::tanf(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn arcsine(self) -> f32 {
         libm::asinf(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn arccosine(self) -> f32 {
         libm::acosf(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn exponential(self) -> f32 {
         libm::expf(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn exp_minus_one(self) -> f32 {
         libm::expm1f(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn logarithm(self) -> f32 {
         libm::logf(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn ln_one_plus(self) -> f32 {
         libm::log1pf(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn cube_root(self) -> f32 {
         libm::cbrtf(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn hyperbolic_sine(self) -> f32 {
         libm::sinhf(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn hyperbolic_cosine(self) -> f32 {
         libm::coshf(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn hyperbolic_tangent(self) -> f32 {
         libm::tanhf(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn arctanh(self) -> f32 {
         libm::atanhf(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn power(self, x: f32) -> f32 {
         libm::powf(self, x)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn hypotenuse(self, x: f32) -> f32 {
         libm::hypotf(self, x)
@@ -410,119 +404,113 @@ impl Real for f32 {
 
 /// The f64 path: on the host each transcendental the pinned libm's (the module's note), [`Real::sinc`] and
 /// [`Real::sine_cosine`] the defaults, through [`Real::sine`] and [`Real::cosine`]. Each override is gated off the SPIR-V
-/// target, where the pinned libm is not built and the kernel instantiates f32 alone, and off under
-/// `measure-std-maths`, the measurement's path before the pin; there every method is the default, `num_traits::Float`'s,
-/// on the host the platform's maths library. Under `measure-perturb-sin`, the measurement's control, [`Real::sine`]'s
-/// result is moved one ulp up, its bit pattern plus one.
+/// target, where the pinned libm is not built and the kernel instantiates f32 alone.
 impl Real for f64 {
     const NAME: &'static str = "f64";
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn arctan2(self, x: f64) -> f64 {
         libm::atan2(self, x)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn arctangent2(self, x: f64) -> f64 {
         libm::atan2(self, x)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn sine(self) -> f64 {
-        let s = libm::sin(self);
-        #[cfg(feature = "measure-perturb-sin")]
-        let s = f64::from_bits(s.to_bits().wrapping_add(1));
-        s
+        libm::sin(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn cosine(self) -> f64 {
         libm::cos(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn tangent(self) -> f64 {
         libm::tan(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn arcsine(self) -> f64 {
         libm::asin(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn arccosine(self) -> f64 {
         libm::acos(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn exponential(self) -> f64 {
         libm::exp(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn exp_minus_one(self) -> f64 {
         libm::expm1(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn logarithm(self) -> f64 {
         libm::log(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn ln_one_plus(self) -> f64 {
         libm::log1p(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn cube_root(self) -> f64 {
         libm::cbrt(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn hyperbolic_sine(self) -> f64 {
         libm::sinh(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn hyperbolic_cosine(self) -> f64 {
         libm::cosh(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn hyperbolic_tangent(self) -> f64 {
         libm::tanh(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn arctanh(self) -> f64 {
         libm::atanh(self)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn power(self, x: f64) -> f64 {
         libm::pow(self, x)
     }
 
-    #[cfg(not(any(target_arch = "spirv", feature = "measure-std-maths")))]
+    #[cfg(not(target_arch = "spirv"))]
     #[inline]
     fn hypotenuse(self, x: f64) -> f64 {
         libm::hypot(self, x)

@@ -159,14 +159,6 @@ fn millis(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
-/// The maths arm this build evaluates on: the pinned libm (R-991), or, under `measure-std-maths`, the platform's, as
-/// before the pin (the libm-pin measurement's arm, `kernel`'s feature of that name).
-pub const FIRST_SLICE_MATHS: &str = if cfg!(feature = "measure-std-maths") {
-    "platform"
-} else {
-    "pinned"
-};
-
 /// The split of one chart's timed work into its parts, in ns a sample (REQ-PERF-120: a shortfall's named, measured
 /// cost). Each of [`FIRST_SLICE_RUNS`] rounds, after one untimed, times three runs one after another, so a load that
 /// comes and goes falls on all three alike, and each part is read on its least time over the rounds, the run least
@@ -175,9 +167,6 @@ pub const FIRST_SLICE_MATHS: &str = if cfg!(feature = "measure-std-maths") {
 /// - `store`: the table's nodes and the narrowed records written into buffers already allocated and touched
 ///   ([`forward_table_into`], [`records_into`]), less `decode`;
 /// - `allocate`: the timed run's work, `evaluate` with its buffers fresh (`total`), less the reused buffers' run.
-///
-/// The maths arm is this build's, [`FIRST_SLICE_MATHS`]; the other arm's split is the same bench built with
-/// `--features measure-std-maths`.
 fn first_slice_split<C: Preset>(size: [usize; 2]) -> Result<Map<String, Value>, String> {
     let quad = C::quad(GRIDS[0], size);
     let key = quad.sim_key();
@@ -234,7 +223,6 @@ fn split_parts([decode, warm, fresh]: [f64; 3], samples: usize) -> Map<String, V
     let ns = 1e6 / samples.max(1) as f64;
     let [d, w, t] = [decode, warm, fresh].map(|ms| ms * ns);
     let mut split = Map::new();
-    split.insert("maths".to_owned(), Value::from(FIRST_SLICE_MATHS));
     split.insert("decode".to_owned(), Value::from(d));
     split.insert("store".to_owned(), Value::from(w - d));
     split.insert("allocate".to_owned(), Value::from(t - w));
@@ -302,8 +290,7 @@ fn first_slice(root: &Path) -> Result<Trace, String> {
 /// 1920 × 1080 in the bench), one thread, five warm runs, each run a frame whose integrate stage is one scope, the
 /// chart's name, and every run's rate, samples a second, printed and in the header's config with
 /// [`first_slice_reading`]'s reading of them. It opens no GPU, so the header's GPU fields are null and it is not held to
-/// [`check_complete`]. The evaluation is the pinned libm's (R-991), whose cost the rate includes, or under
-/// `measure-std-maths` the platform's ([`FIRST_SLICE_MATHS`], in the config). After the runs, each chart's
+/// [`check_complete`]. The evaluation is the pinned libm's, whose cost the rate includes. After the runs, each chart's
 /// [`first_slice_split`] is timed and kept in the config, outside the frames.
 fn first_slice_sized(root: &Path, size: [usize; 2]) -> Result<Trace, String> {
     let samples = (size[0] * size[1]) as f64;
@@ -330,7 +317,6 @@ fn first_slice_sized(root: &Path, size: [usize; 2]) -> Result<Trace, String> {
     config.insert("samples".to_owned(), Value::from(samples));
     config.insert("threads".to_owned(), Value::from(1));
     config.insert("target_rate".to_owned(), Value::from(FIRST_SLICE_RATE));
-    config.insert("maths".to_owned(), Value::from(FIRST_SLICE_MATHS));
     for (name, runs, split) in charts {
         let ms = runs(size)?;
         let rates: Vec<f64> = ms.iter().map(|m| samples / (m / 1000.0)).collect();
@@ -344,7 +330,7 @@ fn first_slice_sized(root: &Path, size: [usize; 2]) -> Result<Trace, String> {
         eprintln!("first_slice {name}: {reading}");
         let split = split(size)?;
         eprintln!(
-            "first_slice {name}: split, ns a sample, least of {FIRST_SLICE_RUNS} interleaved rounds, {FIRST_SLICE_MATHS} maths: {}",
+            "first_slice {name}: split, ns a sample, least of {FIRST_SLICE_RUNS} interleaved rounds: {}",
             ["decode", "store", "allocate", "total"]
                 .map(|k| format!("{k} {:.1}", split[k].as_f64().unwrap_or(f64::NAN)))
                 .join(", ")
@@ -516,7 +502,6 @@ fn forward_table_sized(root: &Path, size: [usize; 2], all: NonZeroUsize) -> Resu
         "target_rate_all_cores".to_owned(),
         Value::from(FORWARD_TABLE_RATE_ALL),
     );
-    config.insert("maths".to_owned(), Value::from(FIRST_SLICE_MATHS));
     for (name, runs) in charts {
         let mut chart = Map::new();
         let mut tables = Vec::new();
@@ -821,11 +806,6 @@ mod tests {
                 "frame {k}'s work and heap"
             );
         }
-        assert_eq!(
-            config["maths"],
-            Value::from(FIRST_SLICE_MATHS),
-            "the maths arm"
-        );
         for name in names {
             let rates: Vec<f64> = config[name]["rates"]
                 .as_array()
@@ -844,8 +824,7 @@ mod tests {
             assert!(
                 part("decode") > 0.0
                     && part("total") > 0.0
-                    && (sum - part("total")).abs() <= 1e-9 * part("total")
-                    && split["maths"].as_str() == Some(FIRST_SLICE_MATHS),
+                    && (sum - part("total")).abs() <= 1e-9 * part("total"),
                 "{name}'s split does not add up to its total: {split}"
             );
         }
