@@ -37,12 +37,14 @@ use std::sync::OnceLock;
 
 use crate::compute::{pipeline, ComputeError, ComputeKernel, ComputeShader};
 use crate::contract::fast_math::FastMath;
-use crate::contract::sim_config::{SimConfig, Window};
+use crate::contract::sim_config::{Integrator, Regularisation, SimConfig, Stepper, Window};
 use crate::decode_dispatch::decode_only_with;
 use crate::dispatch::validate::check_total_substeps;
+use crate::field::occupant::OccupantRefused;
 use crate::field::FieldError;
 use crate::first_slice::{narrow, MarchKey};
 use crate::quad::QUAD_REDUCTION_SIZE;
+use crate::variants::plain_entry;
 
 /// The quad side `N`, the register's `survey_quad_side`.
 pub const QUAD_SIDE: u32 = SURVEY_QUAD_SIDE.number() as u32;
@@ -307,6 +309,8 @@ pub struct SurveyPipelines {
     resolve: ComputeKernel,
     survey_word: OnceLock<ComputeKernel>,
     chunk: OnceLock<ComputeKernel>,
+    /// The baked entry of each other pair, created on its first use, in [`pair_index`]'s order.
+    pairs: [OnceLock<ComputeKernel>; PAIRS],
     /// Whether the module holds the chunked entry ([`SurveyPipelines::chunked`]).
     has_chunk: bool,
 }
@@ -322,6 +326,7 @@ impl SurveyPipelines {
             resolve: make_entry(device, wgsl, setting, RESOLVE_ENTRY)?,
             survey_word: OnceLock::new(),
             chunk: OnceLock::new(),
+            pairs: std::array::from_fn(|_| OnceLock::new()),
             // A module built before the chunked entry existed has none; the chunked march is then unavailable, not
             // an error for the unchunked survey.
             has_chunk: wgsl.contains(&format!("fn {SURVEY_CHUNK_ENTRY}(")),
@@ -332,6 +337,21 @@ impl SurveyPipelines {
     /// Whether the module holds the chunked entry.
     pub fn chunked(&self) -> bool {
         self.has_chunk
+    }
+
+    /// The plain survey entry of `integrator`: the default's, made with the set, or another pair's baked entry
+    /// ([`crate::variants::plain_entry`]), created on its first use. The pipeline choice is the sim key's integrator: no
+    /// pair runs another's entry.
+    fn plain(&self, integrator: Integrator) -> Result<&ComputeKernel, ComputeError> {
+        let Some(entry) = plain_entry(integrator) else {
+            return Err(ComputeError(
+                FieldError::from(OccupantRefused::NoGpuVariant { integrator }).to_string(),
+            ));
+        };
+        if integrator == Integrator::default() {
+            return Ok(&self.survey);
+        }
+        self.lazily(&self.pairs[pair_index(integrator)], entry)
     }
 
     /// The word-buffer entry's pipeline, created on first use.
@@ -358,6 +378,22 @@ impl SurveyPipelines {
         let kernel = make_entry(&self.device, &self.wgsl, self.setting, entry)?;
         Ok(cell.get_or_init(|| kernel))
     }
+}
+
+/// The pairs the survey has an entry of: every regularisation with every stepper.
+const PAIRS: usize = Regularisation::ALL.len() * Stepper::ALL.len();
+
+/// The index of `integrator` among the [`PAIRS`].
+fn pair_index(integrator: Integrator) -> usize {
+    let r = Regularisation::ALL
+        .iter()
+        .position(|&r| r == integrator.regularisation)
+        .unwrap_or(0);
+    let s = Stepper::ALL
+        .iter()
+        .position(|&s| s == integrator.stepper)
+        .unwrap_or(0);
+    r * Stepper::ALL.len() + s
 }
 
 fn make_entry(
@@ -399,6 +435,8 @@ pub struct Survey {
     k_stops: Vec<u32>,
     resolve_uniform: wgpu::Buffer,
     chunking: Option<Chunking>,
+    /// The pair the frame marches, the default until [`Survey::marching`] says otherwise.
+    integrator: Integrator,
 }
 
 fn buffer(
@@ -506,6 +544,7 @@ impl Survey {
                 wgpu::BufferUsages::UNIFORM,
             ),
             chunking: None,
+            integrator: Integrator::default(),
         })
     }
 
@@ -578,6 +617,9 @@ impl Survey {
             .chunking
             .as_ref()
             .ok_or_else(|| ComputeError("run_chunked: enable_chunking was not called".into()))?;
+        // The chunked entry carries the default pair's regularised state; no other pair has a chunked entry, so its whole
+        // march is one dispatch, as the plain entries are.
+        self.check_default_only("the chunked march")?;
         let kernel = pipelines.chunk()?.ok_or_else(|| {
             ComputeError(format!(
                 "run_chunked: the module has no {SURVEY_CHUNK_ENTRY}"
@@ -636,6 +678,20 @@ impl Survey {
             .transpose()
     }
 
+    /// The frame marched by the pair `integrator`: [`SurveyPipelines`] dispatches that pair's baked entry. Refused where the
+    /// survey bakes none of it ([`crate::field::occupant::check_gpu`]). The word buffer and the chunked march are the
+    /// default pair's alone ([`Survey::run_steps`], [`Survey::run_chunked`]).
+    pub fn marching(mut self, integrator: Integrator) -> Result<Self, ComputeError> {
+        crate::field::occupant::check_gpu(integrator).map_err(FieldError::from)?;
+        self.integrator = integrator;
+        Ok(self)
+    }
+
+    /// The pair the frame marches.
+    pub fn integrator(&self) -> Integrator {
+        self.integrator
+    }
+
     /// Whether the word buffer is allocated.
     pub fn has_words(&self) -> bool {
         self.words.is_some()
@@ -680,6 +736,7 @@ impl Survey {
                     let u = &self.uniforms[copy_index as usize];
                     let (kernel, bindings) = match &self.words {
                         Some(words) => {
+                            self.check_default_only("the word buffer")?;
                             let word = pipelines.word()?;
                             (
                                 word,
@@ -689,13 +746,16 @@ impl Survey {
                                 )?,
                             )
                         }
-                        None => (
-                            &pipelines.survey,
-                            pipelines.survey.bind(
-                                device,
-                                &[&[u, &self.thresholds, &self.records, &self.states]],
-                            )?,
-                        ),
+                        None => {
+                            let plain = pipelines.plain(self.integrator)?;
+                            (
+                                plain,
+                                plain.bind(
+                                    device,
+                                    &[&[u, &self.thresholds, &self.records, &self.states]],
+                                )?,
+                            )
+                        }
                     };
                     kernel.set(&mut pass, &bindings);
                     pass.dispatch_workgroups(workgroups, 1, 1);
@@ -710,6 +770,17 @@ impl Survey {
             }
         }
         queue.submit([encoder.finish()]);
+        Ok(())
+    }
+
+    /// An error where the frame marches a pair other than the default, which has no entry of `what`.
+    fn check_default_only(&self, what: &str) -> Result<(), ComputeError> {
+        if self.integrator != Integrator::default() {
+            return Err(ComputeError(format!(
+                "{what} is baked for the default pair, and the frame marches another: {:?}",
+                self.integrator
+            )));
+        }
         Ok(())
     }
 

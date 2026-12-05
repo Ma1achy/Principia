@@ -1115,7 +1115,7 @@ mod occupant_ftle_baked {
     //! `engine::variants`), never branched on at run time.
     //!
     //! **The criteria, fixed before the first run.**
-    //! - `occupant_ftle_baked`: every compiled (occupant, shadow) pair names its own entry, nine of them, and each entry is
+    //! - `occupant_ftle_baked`: every compiled (regularisation, stepper, shadow) names its own entry, twenty of them, and each entry is
     //!   a function in the kernel's source; the default occupant with the shadow is refused.
     //! - `occupant_ftle_baked_no_branch`: no `if` in the kernel's variant lanes reads the shadow, the occupant or a
     //!   variant, and the per-dispatch uniform (`SurveyUniforms`) is the two rows it was, with no field for either.
@@ -1130,11 +1130,12 @@ mod occupant_ftle_baked {
     use std::collections::BTreeSet;
     use std::path::Path;
 
+    use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
     use engine::contract::sim_config::{SimConfig, Window};
     use engine::field::latent;
     use engine::first_slice::{uniforms, Quad};
     use engine::flat_grid::{plan, survey_uniforms, FlatGrid, Slots, Step};
-    use engine::variants::{Selection, SurveyOccupant, SurveyVariant};
+    use engine::variants::{Selection, SurveyVariant};
     use kernel::chart::Latent;
     use kernel::driver::advance::Advance;
     use kernel::driver::benettin::BenettinParams;
@@ -1156,7 +1157,7 @@ mod occupant_ftle_baked {
         let distinct: BTreeSet<&&str> = entries.iter().collect();
         assert_eq!(
             distinct.len(),
-            9,
+            20,
             "two variants share an entry: {entries:?}"
         );
         for e in entries.iter().filter(|e| e.contains("_variants_")) {
@@ -1198,7 +1199,7 @@ mod occupant_ftle_baked {
         let all = SurveyVariant::all();
         let entries: Vec<&str> = all.iter().map(|v| v.entry()).collect();
         check_entries(&entries, &kernel_source());
-        assert!(SurveyVariant::new(SurveyOccupant::Heggie, true).is_err());
+        assert!(SurveyVariant::new(Integrator::default(), true).is_err());
     }
 
     negative_control!(
@@ -1288,7 +1289,10 @@ mod occupant_ftle_baked {
     #[test]
     fn occupant_ftle_baked_e() {
         let sel = Selection {
-            occupant: SurveyOccupant::Yoshida4,
+            integrator: Integrator {
+                regularisation: Regularisation::None,
+                stepper: Stepper::Yoshida4,
+            },
             ftle: true,
             copies: 3,
         };
@@ -1305,9 +1309,9 @@ mod occupant_ftle_baked {
         "a copy that dispatches another entry",
         expected = "the copies dispatch more than one entry",
         check_e(|k| if k == 3 {
-            "stage_survey_variants_survey_kdk"
+            "stage_survey_variants_survey_none_kdk_plain"
         } else {
-            "stage_survey_variants_survey_rk4"
+            "stage_survey_variants_survey_none_rk4_plain"
         })
     );
 
@@ -1474,11 +1478,19 @@ mod trajectories_per_pixel {
     //!
     //! **Controls.** A count that ignores the shadow; a count that ignores E.
 
+    use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
     use engine::flat_grid::{plan, Step};
-    use engine::variants::{trajectories_per_pixel as count_of, SurveyOccupant, SurveyVariant};
+    use engine::variants::{trajectories_per_pixel as count_of, SurveyVariant};
     use validation::negative_control;
 
     const SAMPLES: u32 = 64;
+
+    fn none(stepper: Stepper) -> Integrator {
+        Integrator {
+            regularisation: Regularisation::None,
+            stepper,
+        }
+    }
 
     fn dispatched(steps: &[Step], variant: SurveyVariant) -> u32 {
         let surveys = steps
@@ -1489,8 +1501,8 @@ mod trajectories_per_pixel {
     }
 
     fn check(count: impl Fn(u32, bool) -> u32) {
-        let off = SurveyVariant::new(SurveyOccupant::Rk4, false).expect("compiled");
-        let on = SurveyVariant::new(SurveyOccupant::Rk4, true).expect("compiled");
+        let off = SurveyVariant::new(none(Stepper::Rk4), false).expect("compiled");
+        let on = SurveyVariant::new(none(Stepper::Rk4), true).expect("compiled");
         for e in [0, 1, 3, 7, 15] {
             assert_eq!(count(e, false), e + 1, "E = {e}, shadow off");
             assert_eq!(count(e, true), 2 * (e + 1), "E = {e}, shadow on");
@@ -1545,13 +1557,17 @@ mod variant_selection {
     use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use engine::variants::{Edit, Selection, SurveyOccupant, SurveyVariant, VariantTable};
+    use engine::contract::sim_config::{Integrator, Regularisation};
+    use engine::variants::{stepper_of, Edit, Selection, SurveyVariant, VariantTable};
     use kernel::occupant::table::{default_occupant, Tier};
     use validation::negative_control;
 
     fn start() -> Selection {
         Selection {
-            occupant: SurveyOccupant::of(default_occupant(Tier::Potato)),
+            integrator: Integrator {
+                regularisation: Regularisation::None,
+                stepper: stepper_of(default_occupant(Tier::Potato)),
+            },
             ftle: false,
             copies: 0,
         }
@@ -1752,5 +1768,349 @@ mod variant_selection {
             SurveyVariant::all().len() - 1,
             "prepare created other than the missing variants once"
         )
+    );
+}
+
+mod regularised_variants {
+    //! Every (regularisation × stepper) pair has its own baked entry, each the stepper under the regularisation as one
+    //! `Composed<S, G>` (`kernel::stage::survey_variants`, `engine::variants`), on the host: the CPU arm of each entry is
+    //! the kernel's lane at the entry's own type.
+    //!
+    //! **The criteria, fixed before the first run.**
+    //! - the table: every pair names a shadow-off entry and the GPU's check passes it; a regularised pair with the shadow
+    //!   is refused, a typed `NoVariant`, as only the `none` pairs have a joint shadow march;
+    //! - the types: in the kernel's source each entry's row is `Composed<S, G>` of its own pair's stepper and
+    //!   regularisation, so a row cannot name another pair's type;
+    //! - the lanes: the default's lane is `survey_lane`'s, word for word; a `none` pair's is the bare stepper's, word for
+    //!   word; and any two pairs' lanes differ in at least one word of a sample marched three macro-steps, so no entry is
+    //!   another pair's march under its name.
+    //!
+    //! **Controls.** A table that refuses a regularised pair on the GPU; a row swapped with another pair's; the lane of
+    //! another stepper compared with the bare one; one pair's lane compared with itself as if it were another's.
+
+    use std::path::Path;
+
+    use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
+    use engine::field::occupant::check_gpu;
+    use engine::variants::{plain_entry, plain_lane, SurveyVariant};
+    use kernel::chart::Latent;
+    use kernel::occupant::kdk::Kdk;
+    use kernel::occupant::rk4::Rk4;
+    use kernel::occupant::yoshida4::Yoshida4;
+    use kernel::occupant::yoshida6::Yoshida6;
+    use kernel::stage::survey::{state_words, survey_lane};
+    use kernel::stage::survey_variants::{variant_lane, PlainLane};
+    use validation::negative_control;
+
+    fn pairs() -> Vec<Integrator> {
+        Regularisation::ALL
+            .into_iter()
+            .flat_map(|regularisation| {
+                Stepper::ALL.into_iter().map(move |stepper| Integrator {
+                    regularisation,
+                    stepper,
+                })
+            })
+            .collect()
+    }
+
+    fn check_table(refuse_regularised: bool) {
+        for i in pairs() {
+            let v = SurveyVariant::new(i, false).expect("every pair names an entry");
+            assert_eq!(Some(v.entry()), plain_entry(i));
+            assert!(
+                check_gpu(i).is_ok() && !refuse_regularised
+                    || i.regularisation == Regularisation::None,
+                "{i:?} is refused on the GPU"
+            );
+            if i.regularisation != Regularisation::None {
+                assert!(
+                    SurveyVariant::new(i, true).is_err(),
+                    "{i:?} has a shadow entry"
+                );
+            }
+        }
+        assert_eq!(SurveyVariant::all().len(), 20);
+    }
+
+    #[test]
+    fn regularised_variants_table() {
+        check_table(false);
+    }
+
+    negative_control!(
+        regularised_variants_table,
+        "a table that refuses the regularised pairs on the GPU",
+        expected = "is refused on the GPU",
+        check_table(true)
+    );
+
+    fn kernel_source() -> String {
+        let p =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../kernel/src/stage/survey_variants.rs");
+        std::fs::read_to_string(p).expect("the kernel's survey variants")
+    }
+
+    /// The type the entry row of `i` must hold, as the source writes it.
+    fn expected_type(i: Integrator) -> String {
+        let s = match i.stepper {
+            Stepper::Kdk => "Kdk",
+            Stepper::Yoshida4 => "Yoshida4",
+            Stepper::Yoshida6 => "Yoshida6",
+            Stepper::Rk4 => "Rk4",
+        };
+        let g = match i.regularisation {
+            Regularisation::None => "NoRegularisation",
+            Regularisation::AarsethZare => "AarsethZare<FieldAz>",
+            Regularisation::Heggie => "Heggie<FieldValues>",
+            Regularisation::LogH => "LogH<FieldLogH>",
+        };
+        format!("Composed<{s}, {g}>")
+    }
+
+    /// Panics unless the row naming the entry of `named` holds the type of `typed`.
+    fn check_row(source: &str, named: Integrator, typed: Integrator) {
+        let entry = plain_entry(named).expect("an entry");
+        let name = entry.trim_start_matches("stage_survey_variants_");
+        let row = format!("{}, {name};", expected_type(typed));
+        assert!(
+            source.contains(&row),
+            "the entry {name} is not a row of {}",
+            expected_type(typed)
+        );
+    }
+
+    #[test]
+    fn regularised_variants_rows() {
+        let source = kernel_source();
+        for i in pairs().into_iter().filter(|&i| i != Integrator::default()) {
+            check_row(&source, i, i);
+        }
+    }
+
+    negative_control!(
+        regularised_variants_rows,
+        "the Aarseth–Zare × KDK entry checked against logH × KDK's type",
+        expected = "is not a row of",
+        {
+            let i = |regularisation| Integrator {
+                regularisation,
+                stepper: Stepper::Kdk,
+            };
+            check_row(
+                &kernel_source(),
+                i(Regularisation::AarsethZare),
+                i(Regularisation::LogH),
+            );
+        }
+    );
+
+    /// Slots over the survey's plane at a horizon of 1, and the march key.
+    fn records() -> (engine::flat_grid::Slots, engine::first_slice::MarchKey) {
+        use engine::contract::sim_config::{Horizon, SimConfig, Window};
+        use engine::first_slice::{uniforms, Quad};
+        use engine::flat_grid::FlatGrid;
+        let e = |k: usize| {
+            let mut q = [0.0f32; 8];
+            q[k] = 1.0;
+            q
+        };
+        let quad = Quad {
+            chart: Latent {
+                z0: [0.180, 0.410, 0.0, -0.227, 0.0, 0.312, 0.333, 0.333].map(|x: f64| x as f32),
+                q1: e(0),
+                q2: e(1),
+            },
+            window: Window::SQUARE,
+            size: [1, 1],
+        };
+        let sim = SimConfig {
+            horizon: Horizon { t: 1.0 },
+            ..quad.sim_key()
+        };
+        let key = uniforms(1.0).expect("the march key");
+        let s = FlatGrid::new(0)
+            .latent_records(
+                &engine::field::latent(&sim),
+                Window::SQUARE,
+                &sim,
+                key.radius,
+                key.loop_values.horizon_steps,
+            )
+            .expect("records");
+        // A regularised march takes no step inside the first three macro-steps (they differ by stepper from the horizon
+        // on), so the lanes are compared at the horizon.
+        (s, key)
+    }
+
+    fn states_of(
+        lane: PlainLane,
+        slots: &engine::flat_grid::Slots,
+        key: &engine::first_slice::MarchKey,
+    ) -> Vec<u32> {
+        let u = engine::flat_grid::survey_uniforms(key, slots.len() as u32, 0).expect("uniform");
+        let mut states = slots.states.clone();
+        for i in 0..slots.len() as u32 {
+            lane(
+                i,
+                &u,
+                &key.loop_values.thresholds,
+                &slots.records,
+                &mut states,
+            );
+        }
+        states
+    }
+
+    fn check_same(a: &[u32], b: &[u32], what: &str) {
+        assert!(a == b, "{what}: the lane differs from the other's");
+    }
+
+    #[test]
+    fn regularised_variants_lanes_are_their_pair() {
+        let (slots, key) = records();
+        assert!(slots.len() * state_words() > 0);
+        let lane = |i| plain_lane(i).expect("a lane");
+        let default = states_of(lane(Integrator::default()), &slots, &key);
+        let by_survey = states_of(survey_lane, &slots, &key);
+        check_same(&default, &by_survey, "the default's lane and survey_lane");
+        let none = |stepper| Integrator {
+            regularisation: Regularisation::None,
+            stepper,
+        };
+        let bare: [(Stepper, PlainLane); 4] = [
+            (Stepper::Kdk, variant_lane::<Kdk>),
+            (Stepper::Yoshida4, variant_lane::<Yoshida4>),
+            (Stepper::Yoshida6, variant_lane::<Yoshida6>),
+            (Stepper::Rk4, variant_lane::<Rk4>),
+        ];
+        for (stepper, bare) in bare {
+            check_same(
+                &states_of(lane(none(stepper)), &slots, &key),
+                &states_of(bare, &slots, &key),
+                &format!("{stepper:?} under none and bare"),
+            );
+        }
+        let all: Vec<(Integrator, Vec<u32>)> = pairs()
+            .into_iter()
+            .map(|i| (i, states_of(lane(i), &slots, &key)))
+            .collect();
+        for (n, (i, a)) in all.iter().enumerate() {
+            assert!(a != &slots.states, "{i:?}: no sample was marched");
+            for (j, b) in &all[n + 1..] {
+                let n = a.iter().zip(b).filter(|(x, y)| x != y).count();
+                eprintln!("{i:?} vs {j:?}: {n} words differ");
+                assert!(a != b, "{i:?} and {j:?} share a lane's words");
+            }
+        }
+    }
+
+    negative_control!(
+        regularised_variants_lanes_are_their_pair,
+        "the lane of one stepper compared with the bare other",
+        expected = "the lane differs from the other's",
+        {
+            let (slots, key) = records();
+            let kdk = Integrator {
+                regularisation: Regularisation::None,
+                stepper: Stepper::Kdk,
+            };
+            check_same(
+                &states_of(plain_lane(kdk).expect("a lane"), &slots, &key),
+                &states_of(variant_lane::<Rk4>, &slots, &key),
+                "KDK under none and bare RK4",
+            );
+        }
+    );
+
+    negative_control!(
+        regularised_variants_lanes_share_words,
+        "one pair's lane taken for another's",
+        expected = "share a lane's words",
+        {
+            let (slots, key) = records();
+            let a = states_of(
+                plain_lane(Integrator::default()).expect("a lane"),
+                &slots,
+                &key,
+            );
+            let b = states_of(survey_lane, &slots, &key);
+            assert!(a != b, "the default and the default share a lane's words");
+        }
+    );
+
+    /// FNV-1a of the words of `lane` over the depth-1 grid's 256 samples at the horizon of 1, every odd one stopped at
+    /// macro-step 3.
+    fn digest(lane: PlainLane) -> u64 {
+        use engine::contract::sim_config::{Horizon, SimConfig, Window};
+        use engine::first_slice::{uniforms, Quad};
+        let e = |k: usize| {
+            let mut q = [0.0f32; 8];
+            q[k] = 1.0;
+            q
+        };
+        let quad = Quad {
+            chart: Latent {
+                z0: [0.180, 0.410, 0.0, -0.227, 0.0, 0.312, 0.333, 0.333].map(|x: f64| x as f32),
+                q1: e(0),
+                q2: e(1),
+            },
+            window: Window::SQUARE,
+            size: [1, 1],
+        };
+        let sim = SimConfig {
+            horizon: Horizon { t: 1.0 },
+            ..quad.sim_key()
+        };
+        let key = uniforms(1.0).expect("the march key");
+        let mut s = engine::flat_grid::FlatGrid::new(1)
+            .latent_records(
+                &engine::field::latent(&sim),
+                Window::SQUARE,
+                &sim,
+                key.radius,
+                key.loop_values.horizon_steps,
+            )
+            .expect("records");
+        for i in (1..s.len()).step_by(2) {
+            s.records[(i + 1) * kernel::stage::survey::record_words() - 1] = 3;
+        }
+        let words = states_of(lane, &s, &key);
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in words.iter().flat_map(|w| w.to_le_bytes()) {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        h
+    }
+
+    /// The digest the default pair's lane gave before the regularised entries were added (the same example run on the
+    /// commit before them): the default entry's march is bitwise what it was.
+    const DEFAULT_LANE_DIGEST: u64 = 0x5b11_701e_769d_1fe0;
+
+    #[test]
+    fn regularised_variants_default_lane_is_unchanged() {
+        assert_eq!(
+            digest(plain_lane(Integrator::default()).expect("a lane")),
+            DEFAULT_LANE_DIGEST,
+            "the default lane's words changed"
+        );
+    }
+
+    negative_control!(
+        regularised_variants_default_lane_is_unchanged,
+        "the digest of logH × RK4's lane against the default's",
+        expected = "the default lane's words changed",
+        {
+            let logh = Integrator {
+                regularisation: Regularisation::LogH,
+                stepper: Stepper::Rk4,
+            };
+            assert_eq!(
+                digest(plain_lane(logh).expect("a lane")),
+                DEFAULT_LANE_DIGEST,
+                "the default lane's words changed"
+            );
+        }
     );
 }

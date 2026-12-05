@@ -115,7 +115,10 @@ delete its line when it's done.
 - **The GPU edge walk has nothing to label.** The stage decode never refuses a pixel the f64 chart accepts: on the GPU
   job's lavapipe, 148 470 pixels gave no refusal and no band refusal. A GPU arm of the f32 band label needs a refusal in
   the shader first; the CPU arm (`kernel/tests/f32_band_label.rs`) stands.
-- **The occupant choice reaches the CPU field only.** The GPU survey bakes Heggie × RK4 alone and refuses every other
-  pair (`engine::field::occupant::check_gpu`) until the baked compute variants carry the regularisations; the
-  trajectory interface (`engine::trajectory::Integrated`) marches Heggie × RK4 whatever the sim key names.
+- **The GPU marches every pair, but not the chunked march or the word buffer, and the shadow only on `none`.** The survey
+  bakes an entry of every regularisation × stepper (`engine::variants::plain_entry`); the chunked entry
+  (`survey_chunk`) and the word buffer's (`survey_word`) are Heggie × RK4's alone, so another pair's march is one
+  dispatch with no chunk bound (`Survey::run_chunked` refuses it), and a regularised pair has no FTLE entry (its joint
+  shadow march is not built). The trajectory interface (`engine::trajectory::Integrated`) marches Heggie × RK4
+  whatever the sim key names.
 - **Recreating a record is not yet wired into the GUI's record reading.** `engine::embed_payload::recreate` and `Recreation::reuse_stored` have no caller outside tests, so a refused record or a stored payload not to be reused is not yet acted on by the app.

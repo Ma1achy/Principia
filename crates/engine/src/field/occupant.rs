@@ -9,8 +9,10 @@
 //! measured not to work carries the cell's warning ([`warning`]): Aarseth–Zare × every stepper, and Heggie × KDK, ×
 //! Yoshida-4 and × Yoshida-6.
 //!
-//! **On the GPU** ([`check_gpu`]): the survey bakes one occupant, Heggie × RK4 (`kernel::stage::survey::
-//! SurveyOccupant`); every other pair is refused there.
+//! **On the GPU** ([`check_gpu`]): the survey bakes an entry for every pair
+//! (`kernel::stage::survey_variants`, `crate::variants::plain_entry`), each the same `Composed<S, G>` as the CPU's
+//! march at the same values; a pair the kernel bakes no entry of is refused, and a measured-bad pair runs with the
+//! same [`warning`] as on the CPU.
 //!
 //! **The regularisations' values** ([`FieldAz`], [`FieldLogH`]): Aarseth–Zare's and logH's step-control values are
 //! Heggie's ([`FieldValues`], the CPU field's), field for field, logH in its logH mode. They are calibrations with no
@@ -24,17 +26,17 @@ use kernel::occupant::kdk::Kdk;
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::yoshida4::Yoshida4;
 use kernel::occupant::yoshida6::Yoshida6;
-use kernel::regularisation::az::{AarsethZare, AzConfig, AzParams, AzReal};
-use kernel::regularisation::heggie::{Heggie, HgConfig};
-use kernel::regularisation::logh::{LhConfig, LhParams, LogH};
-use kernel::regularisation::pairs::{LogHMode, PairTable};
+use kernel::regularisation::az::AarsethZare;
+use kernel::regularisation::heggie::Heggie;
+use kernel::regularisation::logh::LogH;
+use kernel::regularisation::pairs::PairTable;
 use kernel::regularisation::{Composed, NoRegularisation};
 
 use super::record::{Grid, Sampled};
 use super::FieldError;
 use crate::contract::sim_config::{EscapeRule, Integrator, Regularisation, Stepper};
 use crate::first_slice::HeggieRk4;
-pub use kernel::stage::survey::FieldValues;
+pub use kernel::stage::survey::{FieldAz, FieldLogH, FieldValues};
 
 /// Why a backend does not march a pair: a value a front end can match and show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,12 +92,12 @@ pub fn warning(integrator: Integrator) -> Option<&'static str> {
     integrator.pair().warning(&PairTable::part_2b())
 }
 
-/// Whether the GPU survey marches `integrator`: only the occupant it bakes, Heggie × RK4.
+/// Whether the GPU survey marches `integrator`: where the survey bakes an entry of it ([`crate::variants::plain_entry`]).
 pub fn check_gpu(integrator: Integrator) -> Result<(), OccupantRefused> {
     check_cpu(integrator)?;
-    match integrator == Integrator::default() {
-        true => Ok(()),
-        false => Err(OccupantRefused::NoGpuVariant { integrator }),
+    match crate::variants::plain_entry(integrator) {
+        Some(_) => Ok(()),
+        None => Err(OccupantRefused::NoGpuVariant { integrator }),
     }
 }
 
@@ -161,49 +163,6 @@ pub fn bind(integrator: Integrator) -> Result<Bound, OccupantRefused> {
     })
 }
 
-/// Aarseth–Zare's values for the field: Heggie's ([`FieldValues`]), field for field (the module's note).
-#[derive(Clone, Copy, Debug)]
-pub struct FieldAz;
-
-impl AzConfig for FieldAz {
-    fn params<R: AzReal>() -> AzParams<R> {
-        let v = <FieldValues as HgConfig>::params::<R>();
-        AzParams {
-            eta: v.eta,
-            delta_sync: v.delta_sync,
-            tiny: v.tiny,
-            predictive_f: v.predictive_f,
-            step_budget_rate: v.step_budget_rate,
-            n_min: v.n_min,
-            clamp: v.clamp,
-            secant_tries: v.secant_tries,
-            bisect_tries: v.bisect_tries,
-        }
-    }
-}
-
-/// logH's values for the field, in its logH mode: Heggie's ([`FieldValues`]), field for field (the module's note).
-#[derive(Clone, Copy, Debug)]
-pub struct FieldLogH;
-
-impl LhConfig for FieldLogH {
-    fn params<R: AzReal>() -> LhParams<R> {
-        let v = <FieldValues as HgConfig>::params::<R>();
-        LhParams {
-            eta: v.eta,
-            delta_sync: v.delta_sync,
-            tiny: v.tiny,
-            predictive_f: v.predictive_f,
-            step_budget_rate: v.step_budget_rate,
-            n_min: v.n_min,
-            clamp: v.clamp,
-            secant_tries: v.secant_tries,
-            bisect_tries: v.bisect_tries,
-            mode: LogHMode::LogH,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,18 +193,13 @@ mod tests {
                 "{i:?}: the CPU refuses it"
             );
             assert_eq!(warning(i).is_some(), measured_bad(i), "{i:?}: its warning");
-            assert_eq!(
-                gpu(i).is_ok(),
-                i == Integrator::default(),
-                "{i:?} on the GPU"
-            );
+            assert!(gpu(i).is_ok(), "{i:?}: refused on the GPU");
         }
     }
 
-    /// Every pair runs on the CPU, a measured-bad one with its cell's warning; the GPU refuses every pair but the
-    /// default.
+    /// Every pair runs on the CPU and on the GPU, a measured-bad one with its cell's warning on both.
     #[test]
-    fn every_pair_runs_on_the_cpu_and_the_default_alone_on_the_gpu() {
+    fn every_pair_runs_on_the_cpu_and_the_gpu() {
         check_policy(check_gpu);
         let az = Integrator {
             regularisation: Regularisation::AarsethZare,
@@ -255,17 +209,16 @@ mod tests {
             warning(az),
             Some(kernel::regularisation::pairs::AARSETH_ZARE_RK4_WARNING)
         );
-        assert_eq!(
-            check_gpu(az).map_err(|e| e.to_string()),
-            Err("Aarseth–Zare × RK4 · no GPU variant".to_owned())
-        );
     }
 
     validation::negative_control!(
-        every_pair_runs_on_the_cpu_and_the_default_alone_on_the_gpu,
-        "a GPU check that refuses nothing, every pair passed as if baked",
-        expected = "on the GPU",
-        check_policy(|_| Ok(()))
+        every_pair_runs_on_the_cpu_and_the_gpu,
+        "a GPU check that refuses every pair but the default, as when only that one was baked",
+        expected = "refused on the GPU",
+        check_policy(|i| match i == Integrator::default() {
+            true => Ok(()),
+            false => Err(OccupantRefused::NoGpuVariant { integrator: i }),
+        })
     );
 
     /// Every pair bound by `bind` samples as its regularisation does: `none` on the wrapper's grid, every regularisation
