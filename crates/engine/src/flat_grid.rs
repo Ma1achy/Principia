@@ -309,9 +309,6 @@ enum Which {
     Pair(Integrator),
 }
 
-/// The entries that are not a pair's.
-const FIXED: usize = 4;
-
 impl Which {
     /// The plain survey entry that marches `integrator`: the default's own, or its pair's baked entry.
     fn plain(integrator: Integrator) -> Which {
@@ -319,17 +316,6 @@ impl Which {
             Which::Survey
         } else {
             Which::Pair(integrator)
-        }
-    }
-
-    /// The entry's slot.
-    fn index(self) -> usize {
-        match self {
-            Which::Survey => 0,
-            Which::Resolve => 1,
-            Which::Word => 2,
-            Which::Chunk => 3,
-            Which::Pair(integrator) => FIXED + pair_index(integrator),
         }
     }
 
@@ -378,7 +364,9 @@ pub struct SurveyPipelines {
     device: wgpu::Device,
     wgsl: String,
     setting: FastMath,
-    slots: [Slot; FIXED + PAIRS],
+    slots: [Slot; 4],
+    /// The baked entry of each pair other than the default, in [`pair_index`]'s order.
+    pairs: [Slot; PAIRS],
     /// Whether the module holds the chunked entry ([`SurveyPipelines::chunked`]).
     has_chunk: bool,
 }
@@ -392,6 +380,7 @@ impl SurveyPipelines {
             wgsl: wgsl.to_owned(),
             setting,
             slots: Default::default(),
+            pairs: std::array::from_fn(|_| Slot::default()),
             // A module built before the chunked entry existed has none; the chunked march is then unavailable, not
             // an error for the unchunked survey.
             has_chunk: wgsl.contains(&format!("fn {SURVEY_CHUNK_ENTRY}(")),
@@ -407,12 +396,19 @@ impl SurveyPipelines {
     pub fn created(&self) -> usize {
         self.slots
             .iter()
+            .chain(&self.pairs)
             .filter(|s| s.kernel.get().is_some())
             .count()
     }
 
     fn slot(&self, which: Which) -> &Slot {
-        &self.slots[which.index()]
+        match which {
+            Which::Survey => &self.slots[0],
+            Which::Resolve => &self.slots[1],
+            Which::Word => &self.slots[2],
+            Which::Chunk => &self.slots[3],
+            Which::Pair(integrator) => &self.pairs[pair_index(integrator)],
+        }
     }
 
     /// The entry's pipeline, created if no thread has.
