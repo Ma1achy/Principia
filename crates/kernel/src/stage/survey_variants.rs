@@ -255,6 +255,10 @@ entries! {
     Composed<Yoshida4, NoRegularisation>, survey_none_yoshida4_plain;
     Composed<Yoshida6, NoRegularisation>, survey_none_yoshida6_plain;
     Composed<Rk4, NoRegularisation>, survey_none_rk4_plain;
+    Composed<Kdk, AarsethZare<FieldAz>>, survey_az_kdk_plain;
+    Composed<Yoshida4, AarsethZare<FieldAz>>, survey_az_yoshida4_plain;
+    Composed<Yoshida6, AarsethZare<FieldAz>>, survey_az_yoshida6_plain;
+    Composed<Rk4, AarsethZare<FieldAz>>, survey_az_rk4_plain;
     Composed<Kdk, Heggie<FieldValues>>, survey_heggie_kdk_plain;
     Composed<Yoshida4, Heggie<FieldValues>>, survey_heggie_yoshida4_plain;
     Composed<Yoshida6, Heggie<FieldValues>>, survey_heggie_yoshida6_plain;
