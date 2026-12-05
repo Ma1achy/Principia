@@ -1175,11 +1175,10 @@ pub fn plane_edit(sim: &SimConfig, basis: (Latent, Latent)) -> SetField {
 }
 
 /// The edits `edits`, made against `sim`, with each basis edit turned about the pin while locked (render_gui_spec §G4:
-/// tilt, rotation, zoom and chart changes "all turn about the pin"): the anchor's chart point `(s, t)` is kept, so the
-/// basis edit `(q₁, q₂) → (q₁', q₂')` is preceded by the `SetField` on `z₀` that moves the centre to
-/// `z₀' = z₀ + (2s−1)(q₁ − q₁') + (2t−1)(q₂ − q₂')` (chart_decoder_contract Part 4: the lock is the pivot). Free, or with
-/// the anchor at the centre, or with a degenerate basis, the edits pass as they are. The edits are read in order, each
-/// against the state the earlier ones leave. [`commands_about_the_pin`] flattened.
+/// tilt, rotation, zoom and chart changes "all turn about the pin"): the engine's rebase ([`dispatch::rebase`]) puts the
+/// `SetField` on `z₀` that keeps the pin's pixel where it is ahead of the basis edit. Free, or with the anchor at the
+/// centre, or with a degenerate basis, the edits pass as they are. The edits are read in order, each against the state
+/// the earlier ones leave. [`commands_about_the_pin`] flattened.
 pub fn about_the_pin(
     edits: Vec<SetField>,
     sim: &engine::contract::sim_config::SimConfig,
@@ -1219,31 +1218,9 @@ fn turned(edit: SetField, plane: &Plane, lock: &Lock) -> Vec<SetField> {
     turned_about(edit, plane, pivot)
 }
 
-/// One edit's command on `plane`, turned about the chart point `pivot`: a basis edit, with a pivot, preceded by the
-/// `SetField` on `z₀` that keeps the plane's point at `pivot` where it is; any other edit, or none, as it is.
+/// One edit's command on `plane`, turned about the chart point `pivot`: the engine's rebase ([`dispatch::rebase`]).
 pub fn turned_about(edit: SetField, plane: &Plane, pivot: Option<(f64, f64)>) -> Vec<SetField> {
-    let mut command = Vec::with_capacity(2);
-    if let Edit::Sim(
-        SimField::Basis { q1, q2 }
-        | SimField::SliceFrame {
-            basis: Some((q1, q2)),
-            ..
-        },
-    ) = &edit.edit
-    {
-        if let Some((s, t)) = pivot {
-            let z0 = add(
-                &add(&plane.z0, 2.0 * s - 1.0, &add(&plane.q1, -1.0, q1)),
-                2.0 * t - 1.0,
-                &add(&plane.q2, -1.0, q2),
-            );
-            if z0 != plane.z0 {
-                command.push(z0_edit(z0));
-            }
-        }
-    }
-    command.push(edit);
-    command
+    dispatch::rebase(plane, pivot, edit)
 }
 
 /// A `SetField` on the lock.
@@ -1498,25 +1475,10 @@ fn agreed(edit: SetField, state: &SimConfig, chart: Option<&saved::SavedChart>) 
     }
 }
 
-/// `sim` with `edit` written into it, as the state store writes it (`engine::contract::store::write`); a render edit
-/// leaves it as it is.
+/// `sim` with `edit` written into it by the state store's own write; a render edit leaves it as it is.
 fn written(sim: &mut SimConfig, edit: &SetField) {
-    match &edit.edit {
-        Edit::Sim(SimField::Z0(z0)) => sim.plane.z0 = *z0,
-        Edit::Sim(SimField::Basis { q1, q2 }) => (sim.plane.q1, sim.plane.q2) = (*q1, *q2),
-        Edit::Sim(SimField::Lock(lock)) => sim.lock = lock.clone(),
-        Edit::Sim(SimField::Window(window)) => sim.chart.window = *window,
-        Edit::Sim(SimField::Horizon(horizon)) => sim.horizon = horizon.clone(),
-        Edit::Sim(SimField::Escape(escape)) => sim.escape = escape.clone(),
-        Edit::Sim(SimField::Integrator(integrator)) => sim.integrator = *integrator,
-        Edit::Sim(SimField::Links(links)) => sim.links = links.clone(),
-        Edit::Sim(SimField::SliceFrame { frame, basis }) => {
-            sim.slice.frame = *frame;
-            if let Some((q1, q2)) = basis {
-                (sim.plane.q1, sim.plane.q2) = (*q1, *q2);
-            }
-        }
-        Edit::Render(_) => {}
+    if let Edit::Sim(field) = &edit.edit {
+        engine::contract::store::write_sim(sim, field.clone());
     }
 }
 
@@ -1567,7 +1529,7 @@ pub fn activate(id: &str, snapshot: &Snapshot, scratch: &mut Scratch, out: &mut 
         saved::SAVE => out.chart = Some(saved::Switch::Save),
         saved::RENAME => chart::begin_rename(sim, scratch),
         saved::DELETE => chart::delete_active(sim, scratch, out),
-        UNLOCK => lock::unlock(&sim.lock, out),
+        UNLOCK => lock::unlock(sim, out),
         CENTRE_ON_PIN => lock::centre_on_pin(sim, scratch, out),
         CENTRE_ON_PIN_SETTING => lock::toggle_setting(scratch, out),
         OPEN_INSPECTOR => lock::open_inspector(&sim.lock, out),

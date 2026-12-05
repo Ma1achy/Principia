@@ -12,6 +12,8 @@
 //! | Tilt's sliders, their arrows, the compass's tilt step and drag | [`Class::Tilt`] | `leaf::tilt`, the view's map |
 //! | K, lock here | [`Class::Lock`] | `leaf::lock`, with the centre-on-pin setting (off by default) |
 //! | The lock badge's centre on pin | [`Class::CentreOnPin`] | `leaf::centre_on_pin` |
+//! | Unlock | [`unlock`] | `leaf::unlock` |
+//! | A basis set whole: a preset, a reset, Home, a typed or steered basis, a compass drag's frame | [`rebase`] | `leaf::rebase`, which turns it about the pin |
 //!
 //! **Not merged: the compass's slice**, `z₀ + a·n` along the drawn normal. CI measured it 1.6·10⁻³ from the slice
 //! leaf's `z₀ + a·off_plane(n)` on a tilted plane, so the drawn normal is not normal to the plane in 8D there: a
@@ -19,14 +21,16 @@
 //! `path_slice_not_merged`), not patched around.
 //!
 //! **What stays in the gui.** Reading the basis into the panel's frame and angles (`manifold_view::View::framed`), and
-//! turning each basis edit about the pin (`manifold_view::about_the_pin`): the gui reads the pin's address from the
-//! snapshot, `z_locked`'s chart point (`manifold_view::chart_coords`), so undo and redo carry it with the lock.
+//! reading the pin's address from the snapshot, `z_locked`'s chart point (`manifold_view::chart_coords`), so undo and
+//! redo carry it with the lock. The pivot itself is the engine's: the leaves for pan, zoom, control and tilt are given
+//! the plane alone and return the basis or `z₀` they set; `manifold_view::Out::sends` hands each basis edit to
+//! [`rebase`] with the pin's address, and `z₀` is re-solved there, nowhere else.
 //!
-//! **The pin centre on pin reads.** The engine's leaf moves `z₀` to the pin's held point (`engine::path::Pin`). The
-//! plan is unclear here; chose to hand it the pin the lock's own leaf returned while the snapshot's plane and lock are
-//! still the ones that leaf made ([`Pinned`]), and otherwise the engine's pin at the address read from the snapshot
-//! (`Pin::at`), because the history restores `SimConfig` alone, so a pin held outside it would go stale on undo, and
-//! the leaf's own pin makes lock then centre on pin the setting's one command bit for bit.
+//! **The pin centre on pin reads.** The engine's leaf moves `z₀` to the pin's held point (`engine::path::Pin`). Hand it
+//! the pin the lock's own leaf returned while the snapshot's plane and lock are still the ones that leaf made
+//! ([`Pinned`]), and otherwise the engine's pin at the address read from the snapshot (`Pin::at`), because the history
+//! restores `SimConfig` alone, so a pin held outside it would go stale on undo, and the leaf's own pin makes lock then
+//! centre on pin the setting's one command bit for bit.
 
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{
@@ -239,6 +243,25 @@ pub fn leaf(plane: &Plane, class: Class) -> Option<Leaf> {
         }
     };
     leaf.ok()
+}
+
+/// Unlock on `sim`: the engine's unlock leaf, its lock-group edit alone; none while `sim` is free.
+pub fn unlock(sim: &SimConfig) -> Vec<SetField> {
+    let mut view = affine(&sim.plane);
+    view.sim.lock = sim.lock.clone();
+    leaf::unlock(&view, &stop::affine()).map_or_else(|_| Vec::new(), |l| l.edits().to_vec())
+}
+
+/// The command `edit` records on `plane`, turned about the chart point `pivot` where it sets the basis: the engine's
+/// rebase, `z₀` re-solved so the pinned pixel keeps its point, ahead of the edit. Any other edit, or one the rebase
+/// refuses, as it is.
+pub fn rebase(plane: &Plane, pivot: Option<(f64, f64)>, edit: SetField) -> Vec<SetField> {
+    let mut view = affine(plane);
+    view.pin = pivot.map(|(s, t)| Pin::at(&view, s, t));
+    match leaf::rebase(&view, edit.clone(), &stop::affine()) {
+        Ok(leaf) if leaf.stopped().is_none() => leaf.edits().to_vec(),
+        _ => vec![edit],
+    }
 }
 
 /// The one edit `class` records on `plane`, for a route that sends one: the leaf's, or, where the leaf refuses it, the
