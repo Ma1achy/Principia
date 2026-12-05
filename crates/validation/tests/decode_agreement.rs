@@ -98,9 +98,6 @@ negative_control!(
     check_hatch(false)
 );
 
-const REQUIREMENTS: &str =
-    "- id: REQ-DEC-043\n  kind: calibration\n- id: REQ-COL-060\n  kind: calibration\n";
-
 fn config(threshold: &str) -> GateConfig {
     GateConfig::parse(
         &format!(
@@ -108,7 +105,6 @@ fn config(threshold: &str) -> GateConfig {
             "threshold": {{"value": {threshold}, "requirement": "REQ-COL-060", "status": "provisional", "ruling": "R-71"}},
             "min_regions": {{"value": null, "requirement": "REQ-DEC-043"}}}}"#
         ),
-        REQUIREMENTS,
     )
     .unwrap()
 }

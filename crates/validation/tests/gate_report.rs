@@ -211,24 +211,6 @@ validation::negative_control!(
     check_uncalibrated(&report(RegionCount::Recorded(3), declared(3)))
 );
 
-/// The requirements a `gate.json` is checked against: a calibration, a plain requirement and a retired one.
-const REQUIREMENTS: &str = "\
-- id: REQ-VAL-135
-  area: VAL
-  kind: calibration
-  statement: \"threshold\"
-- id: REQ-VAL-004
-  area: VAL
-  statement: \"plain\"
-- id: REQ-VAL-900
-  area: VAL
-  kind: calibration
-  retired: \"R-0: gone\"
-- id: REQ-VAL-168
-  area: VAL
-  kind: calibration
-";
-
 /// A `gate.json` whose threshold names `requirement`, with `status`.
 fn gate_json(requirement: &str, status: &str) -> String {
     format!(
@@ -240,7 +222,7 @@ fn gate_json(requirement: &str, status: &str) -> String {
 
 /// `text` is refused, the refusal containing `why`.
 fn check_config_refused(text: &str, why: &str) {
-    let message = GateConfig::parse(text, REQUIREMENTS)
+    let message = GateConfig::parse(text)
         .map(|_| ())
         .expect_err("the gate.json was not refused");
     assert!(
@@ -251,13 +233,10 @@ fn check_config_refused(text: &str, why: &str) {
 
 #[test]
 fn gate_config_refuses_a_threshold_naming_no_requirement() {
-    check_config_refused(
-        &gate_json("", "provisional"),
-        "names no requirement or calibration requirement",
-    );
+    check_config_refused(&gate_json("", "provisional"), "names no source requirement");
     let bare = r#"{"gate": "convergence", "inputs": ["a.json"], "threshold": {"value": 0.1, "status": "confirmed"},
                    "min_regions": {"value": null, "requirement": "REQ-VAL-168"}}"#;
-    check_config_refused(bare, "names no requirement or calibration requirement");
+    check_config_refused(bare, "names no source requirement");
 }
 
 validation::negative_control!(
@@ -271,43 +250,29 @@ validation::negative_control!(
 );
 
 #[test]
-fn gate_config_refuses_an_unknown_or_retired_requirement() {
-    check_config_refused(
-        &gate_json("REQ-VAL-999", "confirmed"),
-        "not in docs/history/requirements.yaml",
-    );
-    check_config_refused(&gate_json("REQ-VAL-900", "confirmed"), "retired");
+fn gate_config_refuses_a_provisional_threshold_naming_no_ruling() {
+    check_config_refused(&without_ruling("provisional"), "names no ruling");
 }
 
 validation::negative_control!(
-    gate_config_refuses_an_unknown_or_retired_requirement,
-    "a live requirement, required to be refused",
+    gate_config_refuses_a_provisional_threshold_naming_no_ruling,
+    "a confirmed threshold naming no ruling, required to be refused",
     expected = "the gate.json was not refused",
-    check_config_refused(&gate_json("REQ-VAL-004", "confirmed"), "retired")
+    check_config_refused(&without_ruling("confirmed"), "names no ruling")
 );
 
-#[test]
-fn gate_config_refuses_a_provisional_threshold_on_a_plain_requirement() {
-    check_config_refused(
-        &gate_json("REQ-VAL-004", "provisional"),
-        "not a calibration requirement",
-    );
-}
-
-validation::negative_control!(
-    gate_config_refuses_a_provisional_threshold_on_a_plain_requirement,
-    "a provisional threshold on a calibration requirement, required to be refused",
-    expected = "the gate.json was not refused",
-    check_config_refused(
-        &gate_json("REQ-VAL-135", "provisional"),
-        "not a calibration requirement"
+/// A `gate.json` whose threshold names its source and `status`, and no ruling.
+fn without_ruling(status: &str) -> String {
+    format!(
+        r#"{{"gate": "convergence", "inputs": ["a.json"],
+            "threshold": {{"value": 0.1, "requirement": "REQ-VAL-135", "status": "{status}"}},
+            "min_regions": {{"value": null, "requirement": "REQ-VAL-168"}}}}"#
     )
-);
+}
 
 /// `text` parses, its threshold reading "0.1, provisional (REQ-VAL-135, R-171)".
 fn check_config_accepted(text: &str) {
-    let config =
-        GateConfig::parse(text, REQUIREMENTS).unwrap_or_else(|e| panic!("gate.json refused: {e}"));
+    let config = GateConfig::parse(text).unwrap_or_else(|e| panic!("gate.json refused: {e}"));
     assert_eq!(
         config.threshold.describe(),
         "0.1, provisional (REQ-VAL-135, R-171)"

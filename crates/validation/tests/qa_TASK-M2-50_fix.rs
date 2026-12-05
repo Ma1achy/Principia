@@ -28,12 +28,6 @@ fn run_with(tag: &str, bound: Value, expected: &str) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&copy);
     let dir = copy.join("fixtures/gates/inspector-handles");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::create_dir_all(copy.join("docs/history")).unwrap();
-    std::fs::copy(
-        root().join("docs/history/requirements.yaml"),
-        copy.join("docs/history/requirements.yaml"),
-    )
-    .unwrap();
     let committed = root().join("fixtures/gates/inspector-handles/gate.json");
     let mut config: Value =
         serde_json::from_str(&std::fs::read_to_string(committed).unwrap()).unwrap();

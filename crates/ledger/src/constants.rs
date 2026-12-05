@@ -318,7 +318,7 @@ pub const HORIZON_STEPS_MAX: ConstantBuilder = maximum(
     "horizon_steps_max",
     65535.0,
     Citation::Corpus {
-        file: "docs/history/decisions.md",
+        file: "fixtures/ledger/rulings.md",
         section: "R-86 — The payload doc governs the eight payload items *(closes RQ-37)*",
     },
 );
@@ -372,7 +372,7 @@ pub const F16_MIN_SUBNORMAL: ConstantBuilder = maximum(
     "f16_min_subnormal",
     1.0 / 16_777_216.0,
     Citation::Corpus {
-        file: "docs/history/decisions.md",
+        file: "fixtures/ledger/rulings.md",
         section: "R-271 — `d_min`'s unset value is +inf; stored values never reach 0.0 *(closes RQ-163, amends payload §1)*",
     },
 );
@@ -401,7 +401,7 @@ pub const FORWARD_TABLE_CHUNK: ConstantBuilder = ConstantBuilder {
     value: Some(Value::Exact(1024.0)),
     class: Some(Admissibility::CanonicalUnits),
     citation: Some(Citation::Corpus {
-        file: "docs/history/decisions.md",
+        file: "fixtures/ledger/rulings.md",
         section: "R-926 — The new chart system: a chart is a map from named coordinates to a system state and a time, composed with a flat window of a centre and a basis, every view edit an edit of the window and an axis change a tilt to 90°; time the last coordinate of every map, the playhead the window's centre along it; a morph a blend of two charts' states, linear in masses, momenta and time and a slerp on shape, exact at both ends, navigated by one pixel-space edit on both ends; the lock one constraint, \"this pixel shows this system\", re-solved; the CPU evaluates charts in f64 and the GPU only integrates records, with no chart code in the integrator; per-quad forward tables and no inverse on that path; a backwards table with a table search fallback for the fragment's needs only; no refusal path; three slope tiers; table debug views; a small quad's one-cell table the linearised decoder *(supersedes R-839; amends R-842; refines R-902)*",
     }),
     relative_basis: None,
@@ -500,7 +500,7 @@ const fn chart(name: &'static str, value: f64, citation: Citation) -> ConstantBu
 }
 
 const R10: Citation = Citation::Corpus {
-    file: "docs/history/decisions.md",
+    file: "fixtures/ledger/rulings.md",
     section: "R-10 — μ_max and q_max are settled *(closes RQ-8, amends R-5)*",
 };
 
@@ -520,7 +520,7 @@ pub const ALPHA_MIN: ConstantBuilder = chart(
     "alpha_min",
     0.0,
     Citation::Corpus {
-        file: "docs/history/decisions.md",
+        file: "fixtures/ledger/rulings.md",
         section: "R-21 — `α_min = 0` *(CD-1)*",
     },
 );
@@ -539,7 +539,7 @@ pub const DELTA_LAMBDA: ConstantBuilder = chart(
     "delta_lambda",
     1e-12,
     Citation::Corpus {
-        file: "docs/history/decisions.md",
+        file: "fixtures/ledger/rulings.md",
         section: "R-82 — One mirror test, one seed rule *(closes RQ-33)*",
     },
 );
@@ -817,7 +817,7 @@ const fn proposed(
 /// a value confirmed at its gate cites the ruling that records the confirmation, in place of its calibration
 /// requirement.
 const R428: Citation = Citation::Corpus {
-    file: "docs/history/decisions.md",
+    file: "fixtures/ledger/rulings.md",
     section: "R-428 — The M1 gate's nine provisional register entries are confirmed as proposed: the six log floors and the hatch's colours and stripe width; `d_min`'s floor at 2⁻¹⁴ is intended; `rho_ratio`'s and `r_min_pair_0`'s floors stay provisional until M2 *(amends R-401, R-419 and R-427 as they apply to these values)*",
 };
 
@@ -969,7 +969,7 @@ pub const HATCH_HALF_PERIOD: ConstantBuilder = confirmed("hatch_half_period", 4.
 /// The ruling that confirmed the M1 gate's other calibrations (dd_generation_root §3.8, `provisional`): `n_norm_tol`
 /// cites it.
 const R433: Citation = Citation::Corpus {
-    file: "docs/history/decisions.md",
+    file: "fixtures/ledger/rulings.md",
     section: "R-433 — The M1 gate's other calibrations are confirmed: `r_pole` = 0.01, a constants-register entry provisional until M3; the running grey `#4E4E4E`; the triple outcomes' `#D6A1FF` and `#000097`; the banding criterion, 1/16 of a step; the ‖n‖ = 1 tolerance, 64 U = 2⁻¹⁸, one register entry *(closes RQ-279; amends R-389, R-395, R-398, R-399 and R-428 as they apply to these values)*",
 };
 
@@ -995,7 +995,7 @@ pub const R_POLE: ConstantBuilder = proposed(
 /// The ruling that stores `θ̃`'s frozen pole reference in `_reserved` (payload §2): `theta_ref_steps` and
 /// `theta_ref_none` cite it.
 const R397: Citation = Citation::Corpus {
-    file: "docs/history/decisions.md",
+    file: "fixtures/ledger/rulings.md",
     section: "R-397 — `θ̃`'s frozen pole reference is stored in `_reserved` as a u16, with 0xFFFF for none; `SimState`'s size is unchanged *(closes RQ-226)*",
 };
 
@@ -1399,7 +1399,7 @@ pub const INV_PHI: ConstantBuilder = ConstantBuilder {
 /// The ruling that confirmed `arctan_sum_bits` (dd_generation_root §3.8, `provisional`): the entry cites it in place of
 /// its calibration requirement.
 const R699: Citation = Citation::Corpus {
-    file: "docs/history/decisions.md",
+    file: "fixtures/ledger/rulings.md",
     section: "R-699 — `arctan_sum_bits` = 100 is confirmed as proposed: mid-plateau, with margin on both sides *(closes RQ-635)*",
 };
 
@@ -1570,7 +1570,7 @@ pub const T_HORIZON_MAX: ConstantBuilder = wrapper(
     "t_horizon_max",
     200.0,
     Citation::Corpus {
-        file: "docs/history/decisions.md",
+        file: "fixtures/ledger/rulings.md",
         section: "R-610 — The horizon's floor is one closure window, 0.4, below which the escape arm cannot fire, and the settings say so; the cap stays at 200 until long horizons are measured for cost: `T_horizon ∈ [0.4, 200]`, default 50 *(closes RQ-555; amends R-575's interim range)*",
     },
 );
@@ -1581,7 +1581,7 @@ pub const DT_MACRO_FLOOR: ConstantBuilder = wrapper(
     "dt_macro_floor",
     1e-3,
     Citation::Corpus {
-        file: "docs/history/decisions.md",
+        file: "fixtures/ledger/rulings.md",
         section:
             "R-132 — The R-71/R-72 classification is accepted, with three changes *(closes RQ-110)*",
     },
@@ -1871,7 +1871,7 @@ pub const DRIFT_LIN_R_LZ: ConstantBuilder = proposed(
 /// The ruling that settles the tilt's two maps, Tip as sheet's wrap in total tip and Lean each axis's dead zone
 /// (R-474).
 const R474: Citation = Citation::Corpus {
-    file: "docs/history/decisions.md",
+    file: "fixtures/ledger/rulings.md",
     section: "R-474 — RQ-340 is ruled: two tilt maps, \"Tip as sheet\", the nav cube's axis-angle map and the default, and \"Lean each axis\", today's, an option, differing only with one target and both angles set; Tip as sheet carries on over the pole, wrapped only in total tip at 360° and never folded onto its 180° partner; planes are compared up to sign and never written back; the map is recorded everywhere as `tilt_map`; the compass draws the active map, B11 revisited; Lean's Gram factor and warnings; every readout shows each axis's components *(closes RQ-340; amends R-451, R-457 and R-459)*",
 };
 
@@ -1914,7 +1914,7 @@ pub const HIDDEN_HELD_K: ConstantBuilder = chart("hidden_held_k", 10.0, HIDDEN_P
 
 /// A saved chart travels by value (R-483 H3; R-475 L4, L5): its definition, the parent's params included, as doubles.
 const SAVED_BY_VALUE: Citation = Citation::Corpus {
-    file: "docs/history/decisions.md",
+    file: "fixtures/ledger/rulings.md",
     section: "R-483 — Export, sharing and the embedded record carry the decoder: `SimConfig`'s `Links` holds each block's link id and parameter values, the one place they live, written in full even at the defaults; the embedded record's list gains the links, the tilt fields, the energy-axis mappings and a saved chart by value; a record's decoder is the build's registry plus its links, an unknown or changed link refused and never substituted; an old record reads under its own build's defaults; capacity is re-measured and a record never truncated; a link change between keyframes is a cut; the sim key and the compatibility signature gain the parameter values; two questions queued (RQ-384, RQ-385)",
 };
 

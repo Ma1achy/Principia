@@ -557,12 +557,6 @@ negative_control!(
         let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("shape_roundtrip_copy");
         let dir = copy.join("fixtures/gates").join(shape_roundtrip::NAME);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::create_dir_all(copy.join("docs/history")).unwrap();
-        std::fs::copy(
-            root().join("docs/history/requirements.yaml"),
-            copy.join("docs/history/requirements.yaml"),
-        )
-        .unwrap();
         for entry in
             std::fs::read_dir(root().join("fixtures/gates").join(shape_roundtrip::NAME)).unwrap()
         {

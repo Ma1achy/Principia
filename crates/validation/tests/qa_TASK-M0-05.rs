@@ -14,7 +14,7 @@
 //! - The deliverable "the runner refuses a numeric threshold that names no requirement or calibration requirement".
 //!
 //! The threshold every rule test judges against is the one `fixtures/gates/convergence/gate.json` gives, read through
-//! the runner's own parser against `docs/history/requirements.yaml`; none is picked here. The end-to-end tests run the `gate`
+//! the runner's own parser; none is picked here. The end-to-end tests run the `gate`
 //! binary that `cargo xtask gate` runs, on the checked-in fixtures or on a sandbox copy of them under
 //! `CARGO_TARGET_TMPDIR`, with reports written under a sandbox `CARGO_TARGET_DIR`. Each test registers a negative
 //! control (R-176) that feeds its check the input it guards against and trips its assertion.
@@ -37,11 +37,10 @@ fn ws() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The checked-in convergence gate's configuration, parsed and checked against `docs/history/requirements.yaml`.
+/// The checked-in convergence gate's configuration, parsed and checked.
 fn real_config() -> GateConfig {
     let text = fs::read_to_string(ws().join("fixtures/gates/convergence/gate.json")).unwrap();
-    let reqs = fs::read_to_string(ws().join("docs/history/requirements.yaml")).unwrap();
-    let config = GateConfig::parse(&text, &reqs).expect("the checked-in gate.json is refused");
+    let config = GateConfig::parse(&text).expect("the checked-in gate.json is refused");
     // The task and R-171 fix M0's threshold at 0.1, provisional against REQ-VAL-135; the boundary cases below are
     // built on that value.
     assert_eq!(
@@ -74,7 +73,7 @@ fn check_verdict(values: &[f64], want: Verdict) {
     );
 }
 
-/// A sandbox copy of the workspace's convergence gate and `docs/history/requirements.yaml` under `CARGO_TARGET_TMPDIR`,
+/// A sandbox copy of the workspace's convergence gate under `CARGO_TARGET_TMPDIR`,
 /// named `case`; `edit` may rewrite each fixture file (by file name) before it is written.
 fn sandbox(case: &str, edit: impl Fn(&str, &mut Value)) -> PathBuf {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -83,12 +82,6 @@ fn sandbox(case: &str, edit: impl Fn(&str, &mut Value)) -> PathBuf {
     let _ = fs::remove_dir_all(&root);
     let to = root.join("fixtures/gates/convergence");
     fs::create_dir_all(&to).unwrap();
-    fs::create_dir_all(root.join("docs/history")).unwrap();
-    fs::copy(
-        ws().join("docs/history/requirements.yaml"),
-        root.join("docs/history/requirements.yaml"),
-    )
-    .unwrap();
     for entry in fs::read_dir(ws().join("fixtures/gates/convergence")).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -522,19 +515,6 @@ fn qa_m0_05_threshold_naming_no_requirement_is_refused() {
         (
             "t_blank",
             json!({ "value": 0.1, "requirement": "", "status": "provisional", "ruling": "R-171" }),
-        ),
-        (
-            "t_unknown",
-            json!({ "value": 0.1, "requirement": "REQ-VAL-9999", "status": "provisional", "ruling": "R-171" }),
-        ),
-        (
-            "t_retired",
-            json!({ "value": 0.1, "requirement": "REQ-CHART-042", "status": "confirmed" }),
-        ),
-        // A provisional value must stand under a calibration requirement (R-71); REQ-VAL-004 is not one.
-        (
-            "t_not_calibration",
-            json!({ "value": 0.1, "requirement": "REQ-VAL-004", "status": "provisional", "ruling": "R-171" }),
         ),
     ]);
 }

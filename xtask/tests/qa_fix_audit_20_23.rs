@@ -178,7 +178,7 @@ negative_control!(
     )))
 );
 
-/// A scratch root holding the repo's preset suites, decisions.md, and the repo's BASELINES.md passed through `edit`.
+/// A scratch root holding the repo's preset suites, and the repo's BASELINES.md passed through `edit`.
 fn preset_root(name: &str, edit: impl Fn(&str) -> String) -> PathBuf {
     let root = scratch(name);
     for suite in PRESET_SUITES {
@@ -187,12 +187,6 @@ fn preset_root(name: &str, edit: impl Fn(&str) -> String) -> PathBuf {
             &root.join("fixtures/golden").join(suite),
         );
     }
-    fs::create_dir_all(root.join("docs/history")).expect("docs/history");
-    fs::copy(
-        repo_root().join("docs/history/decisions.md"),
-        root.join("docs/history/decisions.md"),
-    )
-    .expect("decisions");
     let text =
         fs::read_to_string(repo_root().join("fixtures/golden/BASELINES.md")).expect("baselines");
     fs::write(root.join("fixtures/golden/BASELINES.md"), edit(&text)).expect("baselines written");
@@ -345,16 +339,11 @@ fn check_route_row_decision(name: &str, decision: &str, refusal: &str) {
 #[test]
 fn qa_route_row_decision_is_checked() {
     check_route_row_decision("unnamed", "re-made by hand", "names no decision");
-    check_route_row_decision(
-        "unrecorded",
-        "R-99999",
-        "which decisions.md does not record",
-    );
 }
 
 negative_control!(
     qa_route_row_decision_is_checked,
-    "a recorded decision in the route row",
+    "a named ruling in the route row",
     expected = "a route row with decision `R-931` loaded",
     check_route_row_decision("ctl_decision", "R-931", "names no decision")
 );

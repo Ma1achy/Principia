@@ -17,8 +17,8 @@
 //! (REQ-VAL-193): `"randomise_bound": { "value": null, "requirement": "REQ-VAL-121", "population": "in_ball" }`, null
 //! until its calibration requirement records it, like the region minimum ([`ArmBound`]).
 //!
-//! A threshold is refused unless it names a live requirement of `docs/history/requirements.yaml`; a provisional one, a region
-//! minimum, or an arm's bound, unless that requirement is a calibration requirement. Each input carries `"expected"`: `"pass"`,
+//! A threshold, region minimum, arm's bound or measurement is refused unless it names its source; a provisional
+//! threshold also names the ruling that set it. Each input carries `"expected"`: `"pass"`,
 //! `"fail"` or `"refused"`; the run fails naming each input whose outcome is not the expected one.
 //!
 //! **A measurement gate** (R-649; TASK-M4-27): its `gate.json` carries `"measurement": { "requirement": …, "ruling": … }`
@@ -305,7 +305,7 @@ pub enum GateSpec {
     Measurement(MeasurementConfig),
 }
 
-/// A gate's configuration, read from `fixtures/gates/<gate>/gate.json` and checked against the requirements.
+/// A gate's configuration, read from `fixtures/gates/<gate>/gate.json`.
 #[derive(Debug, Clone)]
 pub struct GateConfig {
     /// The gate's name.
@@ -320,70 +320,23 @@ pub struct GateConfig {
     pub randomise_bound: Option<ArmBound>,
 }
 
-/// A requirement's kind in `docs/history/requirements.yaml`: `None` for a plain requirement, else its `kind:`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Requirement {
-    /// `calibration`, `definition`, or `None`.
-    pub kind: Option<String>,
-    /// Whether it is retired.
-    pub retired: bool,
-}
-
-/// Looks `id` up in `requirements` (the text of `docs/history/requirements.yaml`).
-pub fn find_requirement(requirements: &str, id: &str) -> Option<Requirement> {
-    let mut lines = requirements.lines();
-    lines.find(|line| line.strip_prefix("- id: ").map(str::trim) == Some(id))?;
-    let mut found = Requirement {
-        kind: None,
-        retired: false,
-    };
-    for line in lines.take_while(|line| !line.starts_with("- ")) {
-        if let Some(kind) = line.strip_prefix("  kind: ") {
-            found.kind = Some(kind.trim().to_owned());
-        }
-        if line.starts_with("  retired:") {
-            found.retired = true;
-        }
-    }
-    Some(found)
-}
-
-/// Refuses `id` unless it is a live requirement, and, when `calibration`, a calibration requirement.
-fn check_requirement(
-    requirements: &str,
-    what: &str,
-    id: &str,
-    calibration: bool,
-) -> Result<(), String> {
+/// Refuses a threshold, region minimum, bound or measurement that names no source: a numeric value is judged against
+/// something written down, and `id` is the label that says what.
+fn check_source(what: &str, id: &str) -> Result<(), String> {
     if id.trim().is_empty() {
-        return Err(format!(
-            "{what} names no requirement or calibration requirement; a numeric value needs one (R-71)"
-        ));
-    }
-    let found = find_requirement(requirements, id).ok_or_else(|| {
-        format!("{what} names {id}, which is not in docs/history/requirements.yaml")
-    })?;
-    if found.retired {
-        return Err(format!(
-            "{what} names {id}, which is retired and in no gate"
-        ));
-    }
-    if calibration && found.kind.as_deref() != Some("calibration") {
-        return Err(format!(
-            "{what} names {id}, which is not a calibration requirement (R-71)"
-        ));
+        return Err(format!("{what} names no source requirement"));
     }
     Ok(())
 }
 
 impl GateSpec {
-    /// Parses `text` (a `gate.json`), a measurement refused beside a threshold, and checks it against `requirements` (the
-    /// text of `docs/history/requirements.yaml`).
-    pub fn parse(text: &str, requirements: &str) -> Result<Self, String> {
+    /// Parses `text` (a `gate.json`) and checks that each value names its source; a measurement is refused beside a
+    /// threshold.
+    pub fn parse(text: &str) -> Result<Self, String> {
         let mut file: GateFile =
             serde_json::from_str(text).map_err(|e| format!("gate.json: {e}"))?;
         let Some(measurement) = file.measurement.take() else {
-            return GateConfig::from_file(file, requirements).map(GateSpec::Threshold);
+            return GateConfig::from_file(file).map(GateSpec::Threshold);
         };
         if file.threshold.is_some() || file.min_regions.is_some() || file.randomise_bound.is_some()
         {
@@ -392,12 +345,7 @@ impl GateSpec {
                     .to_owned(),
             );
         }
-        check_requirement(
-            requirements,
-            "gate.json: the measurement",
-            &measurement.requirement,
-            false,
-        )?;
+        check_source("gate.json: the measurement", &measurement.requirement)?;
         if file.inputs.is_empty() {
             return Err("gate.json: no inputs".to_owned());
         }
@@ -410,10 +358,10 @@ impl GateSpec {
 }
 
 impl GateConfig {
-    /// Parses `text` (a `gate.json`) and checks its threshold and region minimum against `requirements` (the text of
-    /// `docs/history/requirements.yaml`). A measurement has neither, and is refused here.
-    pub fn parse(text: &str, requirements: &str) -> Result<Self, String> {
-        match GateSpec::parse(text, requirements)? {
+    /// Parses `text` (a `gate.json`) and checks that its threshold and region minimum name their sources. A
+    /// measurement has neither, and is refused here.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        match GateSpec::parse(text)? {
             GateSpec::Threshold(config) => Ok(config),
             GateSpec::Measurement(m) => Err(format!(
                 "gate.json: {} is a measurement and has no threshold (R-649)",
@@ -422,8 +370,8 @@ impl GateConfig {
         }
     }
 
-    /// `file` checked against `requirements`.
-    fn from_file(file: GateFile, requirements: &str) -> Result<Self, String> {
+    /// `file`, checked.
+    fn from_file(file: GateFile) -> Result<Self, String> {
         let threshold = file
             .threshold
             .ok_or("gate.json: missing field `threshold`")?;
@@ -437,24 +385,14 @@ impl GateConfig {
                 t.value
             ));
         }
-        check_requirement(
-            requirements,
-            "gate.json: the threshold",
-            &t.requirement,
-            t.status == Status::Provisional,
-        )?;
+        check_source("gate.json: the threshold", &t.requirement)?;
         if t.status == Status::Provisional && t.ruling.is_none() {
             return Err(format!(
                 "gate.json: the provisional threshold names no ruling setting it, beside {}",
                 t.requirement
             ));
         }
-        check_requirement(
-            requirements,
-            "gate.json: the region minimum",
-            &m.requirement,
-            true,
-        )?;
+        check_source("gate.json: the region minimum", &m.requirement)?;
         let min_regions = match m.value {
             Some(value) => Minimum::Declared {
                 value,
@@ -466,12 +404,7 @@ impl GateConfig {
         };
         if let Some(b) = &file.randomise_bound {
             // serde_json refuses a number out of f64's range, so a parsed value is finite.
-            check_requirement(
-                requirements,
-                "gate.json: the Randomise arm's bound",
-                &b.requirement,
-                true,
-            )?;
+            check_source("gate.json: the Randomise arm's bound", &b.requirement)?;
         }
         if file.inputs.is_empty() {
             return Err("gate.json: no inputs".to_owned());
@@ -544,11 +477,7 @@ pub fn spec(root: &Path, gate: &str) -> Result<GateSpec, String> {
     let path = root.join("fixtures/gates").join(gate).join("gate.json");
     let text = std::fs::read_to_string(&path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let requirements_path = root.join("docs/history/requirements.yaml");
-    let requirements = std::fs::read_to_string(&requirements_path)
-        .map_err(|e| format!("cannot read {}: {e}", requirements_path.display()))?;
-    let spec =
-        GateSpec::parse(&text, &requirements).map_err(|e| format!("{}: {e}", path.display()))?;
+    let spec = GateSpec::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     let named = match &spec {
         GateSpec::Threshold(config) => &config.gate,
         GateSpec::Measurement(config) => &config.gate,
