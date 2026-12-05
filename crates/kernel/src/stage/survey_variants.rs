@@ -257,6 +257,7 @@ entries! {
     Composed<Rk4, NoRegularisation>, survey_none_rk4_plain;
     Composed<Kdk, Heggie<FieldValues>>, survey_heggie_kdk_plain;
     Composed<Yoshida4, Heggie<FieldValues>>, survey_heggie_yoshida4_plain;
+    Composed<Yoshida6, Heggie<FieldValues>>, survey_heggie_yoshida6_plain;
     Composed<Kdk, LogH<FieldLogH>>, survey_logh_kdk_plain;
     Composed<Yoshida4, LogH<FieldLogH>>, survey_logh_yoshida4_plain;
     Composed<Yoshida6, LogH<FieldLogH>>, survey_logh_yoshida6_plain;
