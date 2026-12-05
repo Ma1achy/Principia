@@ -4,7 +4,7 @@
 //!
 //! **The charts** ([`Preset`]): the latent chart, the shape sphere and the `(L_z, E)` chart at the parameters the
 //! DECODE preset holds ([`crate::decode_preset::uniforms`], one source), at f32, the shape sphere under its exponential
-//! map, as the libm-pin measurement holds them (R-991; `xtask/libm_pin`).
+//! map.
 //!
 //! **The grids** ([`Grid`], [`GRIDS`]; REQ-DEC-057): one quad of [`SIDE`] × [`SIDE`] samples over each chart's home
 //! window, and the same zoomed 2¹⁰ and 2²⁰ (R-90's `ℓ_switch = 20`) about an O(1) point and about the chart's origin.

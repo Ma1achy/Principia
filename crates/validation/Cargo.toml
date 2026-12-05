@@ -36,9 +36,6 @@ windows = { version = "0.62", default-features = false, features = ["Win32_Graph
 # Under `controls`, each `negative_control!` in this crate's tests compiles as a test (REQ-VAL-147, R-176).
 [features]
 controls = []
-# The libm-pin measurement's platform-maths arm (R-991; `kernel`'s feature of that name), for the first_slice bench's
-# split of its timed work (REQ-PERF-120): the same bench on the maths before the pin. Off in every other build.
-measure-std-maths = ["kernel/measure-std-maths"]
 # DX12, opt-in and off by default: local testing only, untested in CI. It adds wgpu's DX12 backend, which
 # builds on Windows only; with it, `PRIN_GPU_BACKEND=dx12` selects DX12 in `GpuHarness`, and without it `dx12` is
 # refused. No required or hosted CI job builds it.
