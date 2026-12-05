@@ -14,7 +14,6 @@ pub mod golden;
 #[cfg(unix)]
 pub mod jobq;
 pub mod kernel_cache;
-pub mod libm_pin;
 pub mod lint_builtin;
 pub mod lint_compute;
 pub mod lint_constants;
