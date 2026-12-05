@@ -15,6 +15,7 @@
 //! | Snap-back | [`snap_back`] | `Cut` `SnapBack` | a lock |
 //! | Recentre | [`recentre`] | `Cut` `LockRecentre` | a lock |
 //! | Unlock | [`unlock`] | `Cut` `Unlock` | a path (it moves no number) |
+//! | A basis set whole: a preset, a reset, Home, a typed or steered basis | [`rebase`] | `Cut` `Rebase` | a lock on `B` |
 //! | A jump: chart switch, Home, a preset, a steer | [`jump`] | `Cut` with its label | a lock on `B` |
 //!
 //! A path whose requested value fails stops at its last valid value: the segment is [`Family::Stopped`], its `B` that
@@ -310,6 +311,24 @@ pub fn jump(a: &View, b: View, label: CutLabel, gate: &dyn Gate) -> Leaf {
             found: None,
         },
     }
+}
+
+/// The basis `change` of `a` set whole (a preset, a reset, Home, a typed or steered basis), turned about the pin
+/// ([`Segment::rebase`]): a cut, taken where its centre passes `gate` and refused otherwise, `B` then `A`.
+pub fn rebase(a: &View, change: SetField, gate: &dyn Gate) -> Result<Leaf, PathError> {
+    let seg = Segment::rebase(a, change)?;
+    Ok(match gate.check(seg.b()) {
+        None => Leaf {
+            segment: seg,
+            stopped: None,
+            found: None,
+        },
+        Some(check) => Leaf {
+            segment: Segment::stopped(&seg, 0.0),
+            stopped: Some(check),
+            found: None,
+        },
+    })
 }
 
 // ── A drag ─────────────────────────────────────────────────────────────────────────────────────────────────────────

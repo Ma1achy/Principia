@@ -14,6 +14,7 @@
 //! Each criterion is written before its run; `LOCK_TOLERANCE` (the ledger's `lock_tolerance`) is the one constant they
 //! read.
 
+use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{Latent, Plane, SimConfig, Window};
 use engine::lookup::Tolerances;
 use engine::path::anchor::{self, Anchor, LockedEnd, LOCK_TOLERANCE};
@@ -5523,4 +5524,175 @@ negative_control!(
     "taking the strip's upper edge for 1 instead of 3/2 must fail the strip's edge",
     expected = "the strip's upper edge is not out",
     strip_and_weight(true)
+);
+
+// ── A basis set whole, about the pin ────────────────────────────────────────────────────────────────────────────────
+//
+// Criteria, written before the run. Where a view locked at `(s, t)` has its basis set whole (a preset, a reset, a typed
+// basis), the pixel at `(s, t)` of `B` is the point `A` placed there, every component within `PINNED_PIXEL` (the bases
+// are of order 1, so a few ulps of the solve); the command is `z₀` (where it moved) then the change, the change untouched; and where
+// there is no pin, or it is the centre, the command is the change alone. A change that is not a basis is refused.
+
+/// The most a pinned pixel may move, per component: the solve holds it to the ulp, the bases being of order 1.
+const PINNED_PIXEL: f64 = 1e-14;
+
+fn set(field: SimField) -> SetField {
+    SetField {
+        edit: Edit::Sim(field),
+        no_history: false,
+    }
+}
+
+fn rebase_bases() -> Vec<(Latent, Latent)> {
+    vec![
+        (e(0, 0.25), e(1, 0.25)),
+        (e(2, 1.5), e(5, 0.5)),
+        (plane_b().q1, plane_b().q2),
+        (e(4, 1e-3), e(7, 2e-3)),
+    ]
+}
+
+fn check_rebase(drop_z0: bool) {
+    for (s, t) in [(0.2, 0.7), (0.9, 0.1), (0.5, 0.9)] {
+        for plane in [plane_a(), plane_b()] {
+            let mut a = View::latent(sim_of(&plane));
+            a.sim.lock = engine::contract::sim_config::Lock {
+                locked: true,
+                z_locked: engine::lock::point(&plane, s, t),
+            };
+            a.pin = Some(Pin::at(&a, s, t));
+            let held = engine::lock::point(&plane, s, t);
+            for (q1, q2) in rebase_bases() {
+                let change = set(SimField::Basis { q1, q2 });
+                let leaf =
+                    engine::path::leaf::rebase(&a, change.clone(), &engine::path::stop::affine())
+                        .expect("a rebase");
+                assert!(leaf.stopped().is_none(), "the affine chart stops nothing");
+                let edits = leaf.edits();
+                let same = (q1, q2) == (plane.q1, plane.q2);
+                assert_eq!(
+                    edits.len(),
+                    if same { 1 } else { 2 },
+                    "z₀ where it moved, then the change, at ({s}, {t})"
+                );
+                assert_eq!(edits.last(), Some(&change), "the change is sent as it is");
+                let mut b = leaf.b().sim.plane.clone();
+                if drop_z0 {
+                    b.z0 = plane.z0;
+                }
+                let at = engine::lock::point(&b, s, t);
+                for k in 0..8 {
+                    assert!(
+                        (at[k] - held[k]).abs() <= PINNED_PIXEL,
+                        "the pinned pixel moved: component {k} is {} for {}",
+                        at[k],
+                        held[k]
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn path_rebase_holds_the_pinned_pixel() {
+    check_rebase(false);
+}
+
+negative_control!(
+    path_rebase_holds_the_pinned_pixel,
+    "the re-solved z₀ left out of B: the pinned pixel moves with the basis",
+    expected = "the pinned pixel moved",
+    check_rebase(true)
+);
+
+fn check_rebase_unpinned(pin: Option<Pin>, refuse: bool) {
+    let mut a = View::latent(sim_of(&plane_a()));
+    a.pin = pin;
+    let (q1, q2) = (e(0, 0.25), e(1, 0.25));
+    let basis = set(SimField::Basis { q1, q2 });
+    let leaf = engine::path::leaf::rebase(&a, basis.clone(), &engine::path::stop::affine())
+        .expect("a rebase");
+    assert_eq!(leaf.edits(), [basis], "no pivot: the change alone");
+    let z0 = set(SimField::Z0([0.0; 8]));
+    let refused = engine::path::Segment::rebase(&a, z0).is_err();
+    assert_eq!(
+        refused, refuse,
+        "an edit that sets no basis is refused by a rebase"
+    );
+}
+
+#[test]
+fn path_rebase_without_a_pin_is_the_change_alone() {
+    check_rebase_unpinned(None, true);
+    check_rebase_unpinned(Some(Pin::Centre), true);
+}
+
+negative_control!(
+    path_rebase_without_a_pin_is_the_change_alone,
+    "a z₀ edit read as a basis: the rebase would take it",
+    expected = "is refused by a rebase",
+    check_rebase_unpinned(None, false)
+);
+
+// ── A chart saved at a tilt ─────────────────────────────────────────────────────────────────────────────────────────
+//
+// Criteria, written before the run. On a skewed saved pair, untilted, the tilted pair is the stored pair bit for bit;
+// under Tip as sheet with one target and both angles set, the tilt is a rigid turn, so `|q₁|`, `|q₂|` and `q₁·q₂` are
+// kept within 1e-13 of themselves (the pair is of order 1); a target the plane already holds (`e_0`, on the pair) is
+// not offered.
+
+fn gram(q1: &Latent, q2: &Latent) -> [f64; 3] {
+    let dot = |a: &Latent, b: &Latent| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+    [dot(q1, q1), dot(q2, q2), dot(q1, q2)]
+}
+
+fn check_saved_tilt(map: TiltMap) {
+    use engine::path::saved_tilt::Oblique;
+    use engine::path::TiltSpec;
+    let plane = plane_a();
+    let frame = Oblique::of(&plane).expect("a pair that spans a plane");
+    let spec = |tau1, tau2, map| TiltSpec {
+        tau1,
+        tau2,
+        map,
+        x: 4,
+        y: 4,
+    };
+    let at_rest = frame
+        .tilted(&plane, (0, 1), &spec(0.0, 0.0, map), 1e-12)
+        .expect("a pair");
+    assert_eq!(
+        (at_rest.0.map(f64::to_bits), at_rest.1.map(f64::to_bits)),
+        (plane.q1.map(f64::to_bits), plane.q2.map(f64::to_bits)),
+        "untilted, the stored pair comes back bit for bit"
+    );
+    let (q1, q2) = frame
+        .tilted(&plane, (0, 1), &spec(30.0, -20.0, map), 1e-12)
+        .expect("a tilted pair");
+    let (before, after) = (gram(&plane.q1, &plane.q2), gram(&q1, &q2));
+    for k in 0..3 {
+        assert!(
+            (before[k] - after[k]).abs() <= 1e-13,
+            "the Gram entry {k} moved from {} to {}",
+            before[k],
+            after[k]
+        );
+    }
+    assert!(
+        frame.offers((0, 1), 1e-12).iter().all(|&(d, _)| d > 1),
+        "a dimension on the named axes is offered"
+    );
+}
+
+#[test]
+fn a_saved_pair_tilts_rigidly_under_tip_as_sheet() {
+    check_saved_tilt(TiltMap::Sheet);
+}
+
+negative_control!(
+    a_saved_pair_tilts_rigidly_under_tip_as_sheet,
+    "Lean each axis is no rigid turn: the Gram entries move",
+    expected = "the Gram entry",
+    check_saved_tilt(TiltMap::Lean)
 );

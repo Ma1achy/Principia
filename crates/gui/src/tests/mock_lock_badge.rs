@@ -248,10 +248,10 @@ fn mock_lock_badge_unlock_emits_the_setfield_clearing_the_lock() {
     });
     // Free, unlock emits nothing.
     let mut out = crate::explore::manifold_view::Out::default();
-    crate::explore::manifold_view::lock::unlock(&after.sim.lock, &mut out);
+    crate::explore::manifold_view::lock::unlock(&after.sim, &mut out);
     assert!(out.edits.is_empty(), "nothing to unlock");
     let mut out = crate::explore::manifold_view::Out::default();
-    crate::explore::manifold_view::lock::unlock(&before.sim.lock, &mut out);
+    crate::explore::manifold_view::lock::unlock(&before.sim, &mut out);
     let edit = out.edits.first().map(|e| e.edit.clone());
     assert_eq!(
         edit,

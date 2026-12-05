@@ -1,72 +1,19 @@
-//! The tilt of a chart saved at a tilt (render_gui_spec §G2; chart_reference §1.1): its stored pair `(q₁, q₂)` is not
-//! orthonormal and its named dimensions are not off its plane, so both tilt maps act in the orthonormal frame
-//! `(q̂₁, q̂₂⊥, t̂_X, t̂_Y)` built from it, and the tilted pair is the stored pair carried by the map: `(M q₁, M q₂)`.
-//!
-//! - `q̂₁ = q₁/|q₁|`, `q̂₂⊥ = normalise(q₂ − (q₂·q̂₁) q̂₁)`.
-//! - A target `e` is projected off the plane and normalised, `t̂ = t/|t|`; the second is also orthogonalised against the
-//!   first. A dimension whose `|t|²` is at most [`VANISHES`] is no target; a second that vanishes is the one-target case.
-//! - `M` is the kernel's map ([`SliceFrame::latent_basis`]) on `(a, b, X, Y) → (q̂₁, q̂₂⊥, t̂_X, t̂_Y)`. At both angles 0
-//!   the stored pair is returned as it is, so the chart reopens bit for bit.
-//!
+//! The tilt of a chart saved at a tilt (render_gui_spec §G2; chart_reference §1.1): the pair's orthonormal frame and the
+//! tilted pair are the engine's ([`engine::path::saved_tilt`]); this module builds the slice-frame edits that set them.
 //! The tilt's state is the slice frame (angles, targets, map) beside the chart, and the plane is the tilted pair at the
-//! frame, times the zoom the view holds ([`zoom`]). Don't re-orthonormalise the stored pair: a pair saved under Lean each
-//! axis with one target and both angles set is skewed, and carrying `q₂` rather than giving `M q̂₂⊥` the length `|q₂|`
-//! keeps the tilt continuous at 0.
+//! frame, times the zoom the view holds ([`zoom`]).
 
 use engine::contract::set_field::SetField;
-use engine::contract::sim_config::{Latent, Plane, SimConfig, SliceFrame, TiltMap, LATENT_DIM};
+use engine::contract::sim_config::{Latent, SimConfig, SliceFrame, TiltMap};
+use engine::path::saved_tilt::Oblique;
+use engine::path::TiltSpec;
 
 use super::saved::SavedChart;
 use super::tilt::{tilt_range, Angles};
-use super::{add, axis, dot, frame_edit, norm, Target};
+use super::{dot, frame_edit, Target};
 
 /// `|t|²` at or under which a projected dimension is no target: its angle to the plane has a sine of 10⁻⁶.
 pub const VANISHES: f64 = 1e-12;
-
-/// The orthonormal frame of a stored pair, and the pair in it.
-#[derive(Clone, Copy, Debug)]
-struct Ortho {
-    /// `q̂₁`.
-    e1: Latent,
-    /// `q̂₂⊥`.
-    e2: Latent,
-    /// `|q₁|`.
-    l1: f64,
-    /// `q₂·q̂₁`.
-    c1: f64,
-    /// `q₂·q̂₂⊥`, `|q₂⊥|`.
-    c2: f64,
-}
-
-impl Ortho {
-    /// The frame of `plane`'s pair; `None` where it spans no plane or is not finite.
-    fn of(plane: &Plane) -> Option<Self> {
-        let l1 = norm(&plane.q1);
-        let e1 = plane.q1.map(|v| v / l1);
-        let c1 = dot(&plane.q2, &e1);
-        let off = add(&plane.q2, -c1, &e1);
-        let c2 = norm(&off);
-        let e2 = off.map(|v| v / c2);
-        let finite = [l1, c1, c2].iter().all(|v| v.is_finite());
-        (finite && l1 > 0.0 && c2 > 0.0).then_some(Self { e1, e2, l1, c1, c2 })
-    }
-
-    /// The dimension `d` projected off the plane, and off `against` where given, normalised, and whether the projection
-    /// moved it; `None` where it vanishes.
-    fn target(&self, d: usize, against: Option<&Latent>) -> Option<(Latent, bool)> {
-        let moved = self.e1[d] != 0.0 || self.e2[d] != 0.0;
-        let mut t = add(
-            &add(&axis(d, 1.0), -self.e1[d], &self.e1),
-            -self.e2[d],
-            &self.e2,
-        );
-        if let Some(h) = against {
-            t = add(&t, -dot(&t, h), h);
-        }
-        let square = dot(&t, &t);
-        (square > VANISHES).then(|| (t.map(|v| v / square.sqrt()), moved))
-    }
-}
 
 /// A target the Tilt section offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,61 +38,26 @@ pub fn name(offer: Offer) -> String {
 /// vanishing ones dropped. Empty where its pair spans no plane.
 pub fn offers(chart: &SavedChart) -> Vec<Offer> {
     let home = chart.view();
-    let Some(o) = Ortho::of(&chart.plane) else {
-        return Vec::new();
-    };
-    (0..LATENT_DIM)
-        .filter(|&d| d != home.a && d != home.b)
-        .filter_map(|dim| {
-            o.target(dim, None)
-                .map(|(_, projected)| Offer { dim, projected })
-        })
-        .collect()
+    Oblique::of(&chart.plane).map_or_else(Vec::new, |o| {
+        o.offers((home.a, home.b), VANISHES)
+            .into_iter()
+            .map(|(dim, projected)| Offer { dim, projected })
+            .collect()
+    })
 }
 
 /// The pair `chart` has at `frame`'s angles, targets and map, at the stored scale; `None` where the pair spans no plane
 /// or a target of the frame is not offered.
 pub fn pair(chart: &SavedChart, frame: &SliceFrame) -> Option<(Latent, Latent)> {
-    let stored = (chart.plane.q1, chart.plane.q2);
-    if frame.tau1 == 0.0 && frame.tau2 == 0.0 {
-        return Some(stored);
-    }
-    let o = Ortho::of(&chart.plane)?;
-    let (x, y) = (
-        usize::try_from(frame.tilt_x).ok()?,
-        usize::try_from(frame.tilt_y).ok()?,
-    );
+    let spec = TiltSpec {
+        tau1: frame.tau1,
+        tau2: frame.tau2,
+        map: frame.tilt_map,
+        x: frame.tilt_x,
+        y: frame.tilt_y,
+    };
     let home = chart.view();
-    let ok = |d: usize| d < LATENT_DIM && d != home.a && d != home.b;
-    if !(ok(x) && ok(y)) {
-        return None;
-    }
-    let (tx, _) = o.target(x, None)?;
-    let ty = if y == x {
-        None
-    } else {
-        o.target(y, Some(&tx)).map(|(t, _)| t)
-    };
-    let on = SliceFrame {
-        tilt_x: 2,
-        tilt_y: if ty.is_some() { 3 } else { 2 },
-        ..*frame
-    };
-    let (u1, u2) = on.latent_basis(0, 1, 1.0, 0.0)?;
-    let zero = [0.0; LATENT_DIM];
-    let image = |u: &Latent| {
-        let mut w = add(&add(&zero, u[0], &o.e1), u[1], &o.e2);
-        w = add(&w, u[2], &tx);
-        match &ty {
-            Some(ty) => add(&w, u[3], ty),
-            None => w,
-        }
-    };
-    let (w1, w2) = (image(&u1), image(&u2));
-    let q1 = w1.map(|v| v * o.l1);
-    let q2 = add(&w2.map(|v| v * o.c2), o.c1, &w1);
-    let finite = q1.iter().chain(&q2).all(|v| v.is_finite());
-    finite.then_some((q1, q2))
+    Oblique::of(&chart.plane)?.tilted(&chart.plane, (home.a, home.b), &spec, VANISHES)
 }
 
 /// The zoom of `sim`'s view of `chart`: the ratio of its pair to the tilted pair at its frame; `None` where it is no

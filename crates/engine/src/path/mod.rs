@@ -30,6 +30,7 @@ pub mod leaf;
 pub mod lock;
 pub(crate) mod record;
 pub mod saved;
+pub mod saved_tilt;
 pub mod stop;
 mod tilt;
 mod timing;
@@ -384,6 +385,23 @@ fn keeps_anchor(family: &Family) -> bool {
 /// The kernel's refusal of a tilt whose target is not one of the chart's hidden coordinates.
 const TARGET_REFUSED: &str = "a target that is not one of the chart's hidden coordinates";
 
+/// The refusal of a rebase by an edit that is not a basis.
+const NOT_A_BASIS: &str = "a rebase by an edit that sets no basis";
+
+/// `edits` with a slice frame edit read as the basis it carries: what [`apply`] writes.
+fn edits_without_frame(edits: &[SetField]) -> Vec<SetField> {
+    edits
+        .iter()
+        .map(|e| match &e.edit {
+            Edit::Sim(SimField::SliceFrame {
+                basis: Some((q1, q2)),
+                ..
+            }) => family::edit(SimField::Basis { q1: *q1, q2: *q2 }),
+            _ => e.clone(),
+        })
+        .collect()
+}
+
 /// An edit of a saved chart's view. The plan is unclear here; chose to refuse it in stage 1, because a saved chart holds
 /// its definition by value (an oblique one its `z₀`, `q₁`, `q₂`) beside the window in `SimConfig`, so an edit of the
 /// window would leave the two disagreeing. A saved curved chart's new tilt is built ([`Segment::curved_tilt`], composed
@@ -440,6 +458,9 @@ pub enum CutLabel {
     TiltReplaces,
     /// A fresh oblique plane put in place of the view's.
     Oblique,
+    /// A latent view's basis set whole (a preset, a reset, Home, a typed or steered basis), `z₀` re-solved so the pinned
+    /// pixel keeps its point ([`Segment::rebase`]).
+    Rebase,
     /// A chart switch under a lock to a target that holds the pinned state: the target re-centred on it, the lock's
     /// record carried unchanged ([`Segment::locked_switch`]).
     SwitchHolds,
@@ -1387,6 +1408,60 @@ impl Segment {
             edits: Vec::new(),
             timing: Timing::default(),
         }
+    }
+
+    /// The basis `change` of the latent view `a` set whole, about its pin: a cut labelled `Rebase`. `change` is the
+    /// basis alone or the slice frame carrying the basis it gives; where `a` is pinned off the centre, `z₀` is
+    /// re-solved for the new basis ([`hold_plane`]) so the pinned pixel keeps the point it had, and is the command's
+    /// first edit where it moved. Any other edit is refused ([`PathError::Refused`]).
+    pub fn rebase(a: &View, change: SetField) -> Result<Self, PathError> {
+        a.plane()?;
+        let Edit::Sim(field) = &change.edit else {
+            return Err(PathError::Refused(NOT_A_BASIS));
+        };
+        let (basis, frame) = match field {
+            SimField::Basis { q1, q2 } => ((*q1, *q2), None),
+            SimField::SliceFrame {
+                frame,
+                basis: Some(basis),
+            } => (*basis, Some(*frame)),
+            _ => return Err(PathError::Refused(NOT_A_BASIS)),
+        };
+        crate::nav::finite(&basis.0)?;
+        crate::nav::finite(&basis.1)?;
+        let plane = a.plane()?;
+        let unchanged = |x: &Latent, y: &Latent| x.map(f64::to_bits) == y.map(f64::to_bits);
+        // A basis that is the plane's own turns nothing: don't re-solve `z₀`, which would move it by rounding.
+        let turned = match unchanged(&basis.0, &plane.q1) && unchanged(&basis.1, &plane.q2) {
+            true => vec![change.clone()],
+            false => about_pin(
+                a,
+                family::edit(SimField::Basis {
+                    q1: basis.0,
+                    q2: basis.1,
+                }),
+            ),
+        };
+        let moved = |e: &SetField| match &e.edit {
+            Edit::Sim(SimField::Z0(z0)) => z0.map(f64::to_bits) != a.sim.plane.z0.map(f64::to_bits),
+            _ => true,
+        };
+        let mut edits: Vec<SetField> = turned.into_iter().skip(1).filter(moved).collect();
+        edits.push(change);
+        let mut b = View {
+            sim: apply(&a.sim, &edits_without_frame(&edits)),
+            ..a.clone()
+        };
+        if let Some(frame) = frame {
+            b.sim.slice.frame = frame;
+        }
+        Ok(Segment {
+            a: a.clone(),
+            b,
+            family: cut(CutLabel::Rebase),
+            edits,
+            timing: Timing::default(),
+        })
     }
 
     /// The chart switch to `b` (the chart-space model's § 3, "a jump"): a cut labelled `ChartSwitch`, or

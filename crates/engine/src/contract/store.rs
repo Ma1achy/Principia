@@ -86,34 +86,25 @@ impl StateStore {
     }
 }
 
-/// Writes `edit` into `sim` and `render` and returns the value it replaced, as an edit restoring it: the one write
-/// both the state store and a double holding the same state apply.
-pub fn write(sim: &mut SimConfig, render: &mut RenderState, edit: Edit) -> Edit {
+/// Writes the sim `field` into `sim` and returns the value it replaced, as a field restoring it: the one write of the sim
+/// group, which the state store and a caller folding edits on a copy of the state both apply.
+pub fn write_sim(sim: &mut SimConfig, field: SimField) -> SimField {
     use std::mem::replace;
-    match edit {
-        Edit::Sim(SimField::Z0(z0)) => Edit::Sim(SimField::Z0(replace(&mut sim.plane.z0, z0))),
-        Edit::Sim(SimField::Basis { q1, q2 }) => Edit::Sim(SimField::Basis {
+    match field {
+        SimField::Z0(z0) => SimField::Z0(replace(&mut sim.plane.z0, z0)),
+        SimField::Basis { q1, q2 } => SimField::Basis {
             q1: replace(&mut sim.plane.q1, q1),
             q2: replace(&mut sim.plane.q2, q2),
-        }),
-        Edit::Sim(SimField::Lock(lock)) => Edit::Sim(SimField::Lock(replace(&mut sim.lock, lock))),
-        Edit::Sim(SimField::Window(window)) => {
-            Edit::Sim(SimField::Window(replace(&mut sim.chart.window, window)))
+        },
+        SimField::Lock(lock) => SimField::Lock(replace(&mut sim.lock, lock)),
+        SimField::Window(window) => SimField::Window(replace(&mut sim.chart.window, window)),
+        SimField::Horizon(horizon) => SimField::Horizon(replace(&mut sim.horizon, horizon)),
+        SimField::Escape(escape) => SimField::Escape(replace(&mut sim.escape, escape)),
+        SimField::Integrator(integrator) => {
+            SimField::Integrator(replace(&mut sim.integrator, integrator))
         }
-        Edit::Sim(SimField::Horizon(horizon)) => {
-            Edit::Sim(SimField::Horizon(replace(&mut sim.horizon, horizon)))
-        }
-        Edit::Sim(SimField::Escape(escape)) => {
-            Edit::Sim(SimField::Escape(replace(&mut sim.escape, escape)))
-        }
-        Edit::Sim(SimField::Integrator(integrator)) => Edit::Sim(SimField::Integrator(replace(
-            &mut sim.integrator,
-            integrator,
-        ))),
-        Edit::Sim(SimField::Links(links)) => {
-            Edit::Sim(SimField::Links(replace(&mut sim.links, links)))
-        }
-        Edit::Sim(SimField::SliceFrame { frame, basis }) => Edit::Sim(SimField::SliceFrame {
+        SimField::Links(links) => SimField::Links(replace(&mut sim.links, links)),
+        SimField::SliceFrame { frame, basis } => SimField::SliceFrame {
             frame: replace(&mut sim.slice.frame, frame),
             basis: basis.map(|(q1, q2)| {
                 (
@@ -121,7 +112,16 @@ pub fn write(sim: &mut SimConfig, render: &mut RenderState, edit: Edit) -> Edit 
                     replace(&mut sim.plane.q2, q2),
                 )
             }),
-        }),
+        },
+    }
+}
+
+/// Writes `edit` into `sim` and `render` and returns the value it replaced, as an edit restoring it: the one write
+/// both the state store and a double holding the same state apply.
+pub fn write(sim: &mut SimConfig, render: &mut RenderState, edit: Edit) -> Edit {
+    use std::mem::replace;
+    match edit {
+        Edit::Sim(field) => Edit::Sim(write_sim(sim, field)),
         Edit::Render(RenderField::Playhead(playhead)) => Edit::Render(RenderField::Playhead(
             replace(&mut render.playhead, playhead),
         )),
