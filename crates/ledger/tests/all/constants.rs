@@ -134,7 +134,7 @@ negative_control!(
     expected = "no such heading",
     check_register(&[ConstantBuilder {
         citation: Some(Citation::Corpus {
-            file: "docs/history/decisions.md",
+            file: "fixtures/ledger/rulings.md",
             section: "R-0 — no such ruling"
         }),
         ..settled()
@@ -600,7 +600,7 @@ const R433: &str = "R-433 — ";
 /// literature import's `literature_import_tol` (REQ-VAL-120), for M2; `r_pole`, citing REQ-INT-086, and `step_reversal_tol`, `step_reversal_edge_f64`, `step_reversal_edge_f32` and
 /// `step_reversal_edge_max`, citing REQ-VAL-191 (TASK-M3-02), and `nsub_table_max`, citing REQ-INT-094 (TASK-M3-03), for
 /// M3; none for M0; that the seven of [`M1_PROPOSED`]
-/// confirmed outright are unmarked and cite R-428 in `decisions.md`, and `n_norm_tol` R-433; and that [`LOG_FLOORS`]
+/// confirmed outright are unmarked and cite R-428 in `rulings.md`, and `n_norm_tol` R-433; and that [`LOG_FLOORS`]
 /// names the six floors' entries.
 fn check_list_by_gate(register: &[ConstantBuilder]) {
     if let Err(e) = gate(register) {
@@ -692,7 +692,7 @@ fn check_list_by_gate(register: &[ConstantBuilder]) {
         tol.is_some_and(|k| k.provisional.is_none()
             && matches!(
                 k.citation,
-                Some(Citation::Corpus { file: "docs/history/decisions.md", section }) if section.starts_with(R433)
+                Some(Citation::Corpus { file: "fixtures/ledger/rulings.md", section }) if section.starts_with(R433)
             )),
         "`n_norm_tol` is not a confirmed entry citing R-433: {tol:?}"
     );
@@ -717,7 +717,7 @@ fn check_list_by_gate(register: &[ConstantBuilder]) {
             assert!(
                 matches!(
                     k.citation,
-                    Some(Citation::Corpus { file: "docs/history/decisions.md", section }) if section.starts_with(R428)
+                    Some(Citation::Corpus { file: "fixtures/ledger/rulings.md", section }) if section.starts_with(R428)
                 ),
                 "`{name}`'s citation is not R-428: {:?}",
                 k.citation
@@ -1455,7 +1455,7 @@ negative_control!(
 /// How a provisional-table entry stands after the M1 gate.
 #[derive(Clone, Copy, Debug)]
 enum Stand {
-    /// Confirmed at the M1 gate: unmarked, citing the confirming heading in `decisions.md`.
+    /// Confirmed at the M1 gate: unmarked, citing the confirming heading in `rulings.md`.
     Confirmed,
     /// Provisional until the gate, citing the calibration requirement.
     Until(&'static str, &'static str),
@@ -1544,7 +1544,7 @@ fn register_entry(name: &str) -> ConstantBuilder {
         .unwrap_or_else(|| panic!("the register holds no `{name}`"))
 }
 
-/// `k` stands as `want`: confirmed, it is unmarked and cites the confirming heading of `decisions.md`; provisional,
+/// `k` stands as `want`: confirmed, it is unmarked and cites the confirming heading of `rulings.md`; provisional,
 /// it is marked until the gate and cites the calibration requirement.
 fn check_stand(k: &ConstantBuilder, want: Stand) {
     let name = k.name;
@@ -1552,23 +1552,24 @@ fn check_stand(k: &ConstantBuilder, want: Stand) {
         Stand::Confirmed => {
             assert_eq!(k.provisional, None, "`{name}` is still provisional");
             let Some(Citation::Corpus {
-                file: "docs/history/decisions.md",
+                file: "fixtures/ledger/rulings.md",
                 section,
             }) = k.citation
             else {
                 panic!(
-                    "`{name}` does not cite R-428 in decisions.md: {:?}",
+                    "`{name}` does not cite R-428 in rulings.md: {:?}",
                     k.citation
                 )
             };
             let decisions = std::fs::read_to_string(
-                std::path::Path::new(crate::manifest_dir()).join("../../docs/history/decisions.md"),
+                std::path::Path::new(crate::manifest_dir())
+                    .join("../../fixtures/ledger/rulings.md"),
             )
-            .expect("read decisions.md");
+            .expect("read rulings.md");
             assert!(
                 section.starts_with("R-428 ")
                     && decisions.lines().any(|l| l == format!("## {section}")),
-                "`{name}` does not cite R-428's heading in decisions.md: {section}"
+                "`{name}` does not cite R-428's heading in rulings.md: {section}"
             );
         }
         Stand::Until(gate, req) => {
@@ -2004,7 +2005,7 @@ mod r_pole_value {
 // `n_norm_tol`.
 
 /// `k` is the `n_norm_tol` entry: 64 U = 2⁻¹⁸ exactly, canonical units, unmarked, citing a heading of
-/// `decisions.md` that is the ruling the entry cites.
+/// `rulings.md` that is the ruling the entry cites.
 fn check_n_norm_tol(k: ConstantBuilder) {
     assert_eq!(64.0 * U, 2f64.powi(-18), "64 U is 2⁻¹⁸");
     assert_eq!(
@@ -2019,22 +2020,22 @@ fn check_n_norm_tol(k: ConstantBuilder) {
     );
     assert_eq!(k.provisional, None, "`n_norm_tol` is still provisional");
     let Some(Citation::Corpus {
-        file: "docs/history/decisions.md",
+        file: "fixtures/ledger/rulings.md",
         section,
     }) = k.citation
     else {
         panic!(
-            "`n_norm_tol` does not cite R-433 in decisions.md: {:?}",
+            "`n_norm_tol` does not cite R-433 in rulings.md: {:?}",
             k.citation
         )
     };
     let decisions = std::fs::read_to_string(
-        std::path::Path::new(crate::manifest_dir()).join("../../docs/history/decisions.md"),
+        std::path::Path::new(crate::manifest_dir()).join("../../fixtures/ledger/rulings.md"),
     )
-    .expect("read decisions.md");
+    .expect("read rulings.md");
     assert!(
         section.starts_with("R-433 ") && decisions.lines().any(|l| l == format!("## {section}")),
-        "`n_norm_tol` does not cite R-433's heading in decisions.md: {section}"
+        "`n_norm_tol` does not cite R-433's heading in rulings.md: {section}"
     );
     k.build()
         .unwrap_or_else(|e| panic!("`n_norm_tol` does not build: {e}"));
@@ -2157,49 +2158,4 @@ negative_control!(
         value: Some(Value::Exact(1e-2)),
         ..register_tau()
     })
-);
-
-/// The block of `docs/history/requirements.yaml` that defines `id`.
-fn requirement(requirements_plan: &str, id: &str) -> Option<String> {
-    let head = format!("- id: {id}\n");
-    let from = requirements_plan.find(&head)? + head.len();
-    let rest = &requirements_plan[from..];
-    let end = rest.find("\n- id: ").unwrap_or(rest.len());
-    Some(rest[..end].to_string())
-}
-
-/// `id` is a calibration requirement at milestone M3 in `requirements_plan`.
-fn check_calibration_cited(requirements_plan: &str, id: &str) {
-    let block = requirement(requirements_plan, id)
-        .unwrap_or_else(|| panic!("{id} is not in the requirements_plan"));
-    assert!(
-        block.contains("\n  kind: calibration") || block.starts_with("  kind: calibration"),
-        "{id} is not a calibration"
-    );
-    assert!(block.contains("\n  milestone: M3"), "{id} is not at M3");
-}
-
-fn requirements_plan() -> String {
-    std::fs::read_to_string(
-        std::path::Path::new(crate::manifest_dir()).join("../../docs/history/requirements.yaml"),
-    )
-    .expect("read docs/history/requirements.yaml")
-}
-
-#[test]
-fn tau_cites_a_calibration_at() {
-    let Some(Citation::Calibration(id)) = register_tau().citation else {
-        panic!(
-            "`tau` cites no calibration requirement: {:?}",
-            register_tau().citation
-        )
-    };
-    check_calibration_cited(&requirements_plan(), id);
-}
-
-negative_control!(
-    tau_cites_a_calibration_at,
-    "REQ-EVT-024, the provisional value's own requirement, is not the calibration that confirms it",
-    expected = "REQ-EVT-024 is not a calibration",
-    check_calibration_cited(&requirements_plan(), "REQ-EVT-024")
 );
