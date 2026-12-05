@@ -36,9 +36,10 @@
 //! Each test has a registered negative control (R-176).
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use engine::contract::fast_math::FastMath;
-use engine::decode_dispatch::{canonicalise_gpu, decode_only_with, DecodeStage};
+use engine::decode_dispatch::{canonicalise_gpu, decode_only_with, DecodeStages};
 use kernel::canon::{canonicalise, Canonical};
 use kernel::chart::invariant::Invariant;
 use kernel::chart::{
@@ -105,14 +106,27 @@ fn grid() -> Vec<[f32; 2]> {
     p
 }
 
-fn gpu<V: DecodeVariant>(
+/// The one device of this process and the decode stages on it: a stage is a shader compile of minutes on lavapipe, so
+/// each variant's is created once and every test in the process shares it.
+fn harness() -> &'static GpuHarness {
+    static HARNESS: OnceLock<GpuHarness> = OnceLock::new();
+    HARNESS.get_or_init(|| GpuHarness::new().expect("a GPU device"))
+}
+
+fn stages() -> &'static DecodeStages {
+    static STAGES: OnceLock<DecodeStages> = OnceLock::new();
+    STAGES.get_or_init(|| DecodeStages::new(harness().device(), &wgsl(), FastMath::default()))
+}
+
+fn gpu<V: DecodeVariant + Send + Sync + 'static>(
     h: &GpuHarness,
-    wgsl: &str,
+    _wgsl: &str,
     chart: &V::Chart,
     uv: &[[f32; 2]],
     e: Option<f32>,
 ) -> Vec<DecodeOut<f32>> {
-    DecodeStage::<V>::new(h.device(), wgsl, FastMath::default())
+    stages()
+        .stage::<V>()
         .expect("the decode stage's pipeline")
         .run_with(h.device(), h.queue(), chart, DecodeMode::Full, e, uv)
         .expect("the decode dispatch")
@@ -130,7 +144,7 @@ fn feasibility<V>(
     drop: bool,
 ) -> usize
 where
-    V: DecodeVariant,
+    V: DecodeVariant + Send + Sync + 'static,
     V::Chart: Chart<Param = f32> + Copy,
 {
     let key = physics_key();
@@ -171,26 +185,16 @@ where
 }
 
 fn check_feasibility(drop: bool) {
-    let h = GpuHarness::new().expect("a GPU device");
+    let h = harness();
     let wgsl = wgsl();
     let uv = grid();
     let mut rng = Rng(2424);
     let mut found = [0usize; 2];
     for _ in 0..3 {
-        found[0] += feasibility::<InvariantLEDefaults>(
-            &h,
-            &wgsl,
-            &InvariantLE(frozen(&mut rng)),
-            &uv,
-            drop,
-        );
-        found[1] += feasibility::<InvariantLKDefaults>(
-            &h,
-            &wgsl,
-            &InvariantLK(frozen(&mut rng)),
-            &uv,
-            drop,
-        );
+        found[0] +=
+            feasibility::<InvariantLEDefaults>(h, &wgsl, &InvariantLE(frozen(&mut rng)), &uv, drop);
+        found[1] +=
+            feasibility::<InvariantLKDefaults>(h, &wgsl, &InvariantLK(frozen(&mut rng)), &uv, drop);
     }
     let b = Burrau {
         nu_range: [0.1, 0.9],
@@ -204,7 +208,7 @@ fn check_feasibility(drop: bool) {
         .copied()
         .filter(|p| (0.0..=1.0).contains(&p[0]))
         .collect();
-    let nb = feasibility::<BurrauDefaults>(&h, &wgsl, &b, &inside, drop);
+    let nb = feasibility::<BurrauDefaults>(h, &wgsl, &b, &inside, drop);
     eprintln!(
         "qa_m224_gpu_feasibility_tag: INVARIANT_INFEASIBLE on {} (L_z, E) and {} (L_z, K) of {} points each, {nb} \
          (ν, K) of {}, on {}",
@@ -255,7 +259,7 @@ fn agree<V>(
     f: f64,
 ) -> f64
 where
-    V: DecodeVariant,
+    V: DecodeVariant + Send + Sync + 'static,
     V::Chart: ChartDecode + Chart<Param = f32>,
 {
     let key = physics_key();
@@ -334,7 +338,7 @@ const TARGETS: [[f32; 3]; 3] = [
 /// `drift` is a control's defect: the f64 reference of the `(θ, K)` strip reads `γ_K + 10⁻³`, a uniform slot read
 /// wrong.
 fn check_new_charts(drift: bool) {
-    let h = GpuHarness::new().expect("a GPU device");
+    let h = harness();
     let wgsl = wgsl();
     let f = factor();
     let mut rng = Rng(9024);
@@ -351,7 +355,7 @@ fn check_new_charts(drift: bool) {
         }
         let uv = interior(&mut rng, 96);
         worst[0] = worst[0].max(agree::<BurrauThetaKDefaults>(
-            &h, &wgsl, &k, &k_ref, &uv, None, f,
+            h, &wgsl, &k, &k_ref, &uv, None, f,
         ));
         let lz = BurrauThetaLz {
             theta_range: theta_range(&mut rng),
@@ -360,7 +364,7 @@ fn check_new_charts(drift: bool) {
         };
         let uv = interior(&mut rng, 96);
         worst[1] = worst[1].max(agree::<BurrauThetaLzDefaults>(
-            &h, &wgsl, &lz, &lz, &uv, None, f,
+            h, &wgsl, &lz, &lz, &uv, None, f,
         ));
         let m = BurrauThetaDeltaM {
             theta_range: theta_range(&mut rng),
@@ -369,7 +373,7 @@ fn check_new_charts(drift: bool) {
         let uv = interior(&mut rng, 96);
         for e in [None, Some(0.0), Some(-40.0)] {
             worst[2] = worst[2].max(agree::<BurrauThetaDeltaMDefaults>(
-                &h, &wgsl, &m, &m, &uv, e, f,
+                h, &wgsl, &m, &m, &uv, e, f,
             ));
         }
         for (n, map) in [ShapeMap::Spherical, ShapeMap::Exponential]
@@ -381,7 +385,7 @@ fn check_new_charts(drift: bool) {
             assert!(uv.len() > 48, "the pole filter left {} points", uv.len());
             for e in [None, Some(0.0), Some(1.5)] {
                 worst[3 + n] =
-                    worst[3 + n].max(agree::<ShapeSphereDefaults>(&h, &wgsl, &c, &c, &uv, e, f));
+                    worst[3 + n].max(agree::<ShapeSphereDefaults>(h, &wgsl, &c, &c, &uv, e, f));
             }
         }
     }
@@ -414,7 +418,7 @@ negative_control!(
 /// each output finite, and the tag reached. `drop` is a control's defect: the GPU's feasibility tag
 /// read as none.
 fn check_theta_lz(drop: bool) {
-    let h = GpuHarness::new().expect("a GPU device");
+    let h = harness();
     let wgsl = wgsl();
     let key = physics_key();
     let mut uv = Vec::new();
@@ -433,7 +437,7 @@ fn check_theta_lz(drop: bool) {
             k: BURRAU_THETA_LZ_K.number() as f32,
             lz_fraction: fraction,
         };
-        let g = gpu::<BurrauThetaLzDefaults>(&h, &wgsl, &c, &uv, None);
+        let g = gpu::<BurrauThetaLzDefaults>(h, &wgsl, &c, &uv, None);
         for (i, p) in uv.iter().enumerate() {
             let cpu = decode_only_with::<_, <BurrauThetaLzDefaults as DecodeVariant>::Links>(
                 &c,
@@ -515,7 +519,7 @@ fn words(o: &[DecodeOut<f32>]) -> String {
 
 fn ignores<V>(h: &GpuHarness, wgsl: &str, chart: &V::Chart, uv: &[[f32; 2]])
 where
-    V: DecodeVariant,
+    V: DecodeVariant + Send + Sync + 'static,
     V::Chart: Chart<Param = f32> + UniformChart,
 {
     let off = words(&gpu::<V>(h, wgsl, chart, uv, None));
@@ -530,7 +534,7 @@ where
 }
 
 fn check_switch(latent_too: bool) {
-    let h = GpuHarness::new().expect("a GPU device");
+    let h = harness();
     let wgsl = wgsl();
     let mut rng = Rng(77);
     let uv: Vec<[f32; 2]> = (0..64)
@@ -539,14 +543,14 @@ fn check_switch(latent_too: bool) {
     let le = InvariantLE(frozen(&mut rng));
     let lk = InvariantLK(frozen(&mut rng));
     assert!(le.forbids_energy_normalisation() && lk.forbids_energy_normalisation());
-    ignores::<InvariantLEDefaults>(&h, &wgsl, &le, &uv);
-    ignores::<InvariantLKDefaults>(&h, &wgsl, &lk, &uv);
+    ignores::<InvariantLEDefaults>(h, &wgsl, &le, &uv);
+    ignores::<InvariantLKDefaults>(h, &wgsl, &lk, &uv);
     let b = Burrau {
         nu_range: [0.1, 0.9],
         k_max: K_MAX.number() as f32,
         gamma_k: GAMMA_K.number() as f32,
     };
-    ignores::<BurrauDefaults>(&h, &wgsl, &b, &uv);
+    ignores::<BurrauDefaults>(h, &wgsl, &b, &uv);
     let range = [
         BURRAU_THETA_MIN.number() as f32,
         BURRAU_THETA_MAX.number() as f32,
@@ -562,16 +566,16 @@ fn check_switch(latent_too: bool) {
         lz_fraction: BURRAU_THETA_LZ_FRACTION.number() as f32,
     };
     assert!(strip_k.forbids_energy_normalisation() && strip_lz.forbids_energy_normalisation());
-    ignores::<BurrauThetaKDefaults>(&h, &wgsl, &strip_k, &uv);
-    ignores::<BurrauThetaLzDefaults>(&h, &wgsl, &strip_lz, &uv);
+    ignores::<BurrauThetaKDefaults>(h, &wgsl, &strip_k, &uv);
+    ignores::<BurrauThetaLzDefaults>(h, &wgsl, &strip_lz, &uv);
     // The δm strip is a rest start, `K₀ = 0`, with `V₀ < 0`: `Some(0)` lies above `V₀`, so dd_decoder §3.7 tags every
     // pixel `ENERGY_UNSCALABLE`, where `None` tags none.
     let strip_m = BurrauThetaDeltaM {
         theta_range: range,
         m_target: TARGETS[0],
     };
-    let m_off = gpu::<BurrauThetaDeltaMDefaults>(&h, &wgsl, &strip_m, &uv, None);
-    let m_zero = gpu::<BurrauThetaDeltaMDefaults>(&h, &wgsl, &strip_m, &uv, Some(0.0));
+    let m_off = gpu::<BurrauThetaDeltaMDefaults>(h, &wgsl, &strip_m, &uv, None);
+    let m_zero = gpu::<BurrauThetaDeltaMDefaults>(h, &wgsl, &strip_m, &uv, Some(0.0));
     for (i, p) in uv.iter().enumerate() {
         assert_eq!(m_off[i].degenerate, None, "(θ, Δm) at {p:?}: η_E off tags");
         assert_eq!(
@@ -582,8 +586,8 @@ fn check_switch(latent_too: bool) {
     }
     for map in [ShapeMap::Spherical, ShapeMap::Exponential] {
         let c = sphere(&mut rng, map);
-        let off = gpu::<ShapeSphereDefaults>(&h, &wgsl, &c, &uv, None);
-        let zero = gpu::<ShapeSphereDefaults>(&h, &wgsl, &c, &uv, Some(0.0));
+        let off = gpu::<ShapeSphereDefaults>(h, &wgsl, &c, &uv, None);
+        let zero = gpu::<ShapeSphereDefaults>(h, &wgsl, &c, &uv, Some(0.0));
         let moved = off
             .iter()
             .zip(&zero)
@@ -600,8 +604,8 @@ fn check_switch(latent_too: bool) {
         q1: draw(0.5),
         q2: draw(0.5),
     };
-    let off = gpu::<LatentDefaults>(&h, &wgsl, &lat, &uv, None);
-    let zero = gpu::<LatentDefaults>(&h, &wgsl, &lat, &uv, Some(0.0));
+    let off = gpu::<LatentDefaults>(h, &wgsl, &lat, &uv, None);
+    let zero = gpu::<LatentDefaults>(h, &wgsl, &lat, &uv, Some(0.0));
     let moved = off
         .iter()
         .zip(&zero)
@@ -612,7 +616,7 @@ fn check_switch(latent_too: bool) {
         "Some(0) on the GPU left every latent decode as off: it is read as off"
     );
     if latent_too {
-        ignores::<LatentDefaults>(&h, &wgsl, &lat, &uv);
+        ignores::<LatentDefaults>(h, &wgsl, &lat, &uv);
     }
 }
 
@@ -699,7 +703,7 @@ fn turn(v: [f64; 2], a: f64) -> [f64; 2] {
 /// r̃₀` on `+x`, its `x` positive and its `y` within the factor (against f64's 0). `skew` is a control's defect: the
 /// f64 reference turned a further `skew` radians, a step 2 whose angle is off.
 fn check_canon_turn(skew: f64) {
-    let h = GpuHarness::new().expect("a GPU device");
+    let h = harness();
     let f = factor();
     let states = far_light(4096);
     let g: Vec<Canonical<f32>> =

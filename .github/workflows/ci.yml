@@ -291,7 +291,8 @@ jobs:
   gpu-shard:
     # The rust-gpu kernel build and, shard by shard, its suites on lavapipe, every negative control and the golden
     # renders. gpu_touch.sh lists the shards and picks the ones this run needs. The controls are split by package, not by
-    # hash, so each package's tests are built once.
+    # hash, so each package's tests are built once; a controls run is one process a test binary, so its tests share the
+    # binary's device and the pipelines they create (a pipeline is minutes of shader compile on lavapipe).
     needs: gpu-touch
     if: needs.gpu-touch.outputs.run == 'true'
     name: gpu-shard (${{ matrix.name }})

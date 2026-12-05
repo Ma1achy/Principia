@@ -11,8 +11,8 @@
 //! The chunked entry exists only in a kernel built with it; a module without it fails the test.
 
 use std::path::Path;
+use std::sync::OnceLock;
 
-use engine::compute::pipelines_created;
 use engine::contract::fast_math::FastMath;
 use engine::first_slice::{narrow, uniforms, MarchKey};
 use engine::flat_grid::{FlatGrid, Slots, Survey, SurveyPipelines};
@@ -107,26 +107,34 @@ fn chunked(h: &GpuHarness, p: &SurveyPipelines, k: &MarchKey, work: u32) -> (Vec
     (words, rounds)
 }
 
-fn setup() -> (GpuHarness, SurveyPipelines) {
-    let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-    let p = SurveyPipelines::new(h.device(), &wgsl(), FastMath::default())
-        .unwrap_or_else(|e| panic!("{e}"));
-    (h, p)
+/// The one device of this process, and the survey pipelines the comparison shares: a pipeline is a shader compile of
+/// minutes on lavapipe.
+fn harness() -> &'static GpuHarness {
+    static HARNESS: OnceLock<GpuHarness> = OnceLock::new();
+    HARNESS.get_or_init(|| GpuHarness::new().unwrap_or_else(|e| panic!("{e}")))
+}
+
+fn shared() -> &'static SurveyPipelines {
+    static PIPELINES: OnceLock<SurveyPipelines> = OnceLock::new();
+    PIPELINES.get_or_init(|| {
+        SurveyPipelines::new(harness().device(), &wgsl(), FastMath::default())
+            .unwrap_or_else(|e| panic!("{e}"))
+    })
 }
 
 /// The check: the chunked march at each bound is the one dispatch's words, and a bound that cuts the march took more than
 /// one round; `compare_other_sample` is the control's seeded fault, each sample compared with its neighbour's words.
 fn check_equal(compare_other_sample: bool) {
-    let (h, p) = setup();
+    let (h, p) = (harness(), shared());
     assert!(
         p.chunked(),
         "gpu chunk: the kernel's module has no chunked survey entry"
     );
     let k = key();
-    let one = whole(&h, &p, &k);
+    let one = whole(h, p, &k);
     let sw = state_words();
     for work in WORKS {
-        let (words, rounds) = chunked(&h, &p, &k, work);
+        let (words, rounds) = chunked(h, p, &k, work);
         if work < 1_000_000 {
             assert!(
                 rounds > 1,
@@ -156,38 +164,38 @@ negative_control!(
     check_equal(true)
 );
 
-/// The survey's pipelines are shader compiles, the longest wait of every GPU test: the set creates the survey entry and
-/// the resolve pass, and the chunked entry only when a chunked march first needs it, once. `eager` is the count of
-/// pipelines `SurveyPipelines::new` is expected to have created.
-fn check_lazy_pipelines(eager: u64) {
-    let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-    let before = pipelines_created();
+/// The survey's pipelines are shader compiles, the longest wait of every GPU test: a set creates none with itself, and
+/// an entry once, when a march first needs it. A chunked march needs the chunked entry and the resolve pass. `eager` is
+/// the count of pipelines a new set is expected to hold; the set is a private one on the shared device, so what the
+/// other tests have created is not counted.
+fn check_lazy_pipelines(eager: usize) {
+    let h = harness();
     let p = SurveyPipelines::new(h.device(), &wgsl(), FastMath::default())
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
-        pipelines_created() - before,
+        p.created(),
         eager,
         "gpu chunk: pipelines created by SurveyPipelines::new"
     );
     let k = key();
     // One round: a bound no fixture reaches.
-    chunked(&h, &p, &k, 1_000_000_000);
+    chunked(h, &p, &k, 1_000_000_000);
     assert_eq!(
-        pipelines_created() - before,
-        eager + 1,
+        p.created(),
+        eager + 2,
         "gpu chunk: pipelines created once a chunked march ran"
     );
-    chunked(&h, &p, &k, 1_000_000_000);
+    chunked(h, &p, &k, 1_000_000_000);
     assert_eq!(
-        pipelines_created() - before,
-        eager + 1,
+        p.created(),
+        eager + 2,
         "gpu chunk: a second chunked march created a pipeline again"
     );
 }
 
 #[test]
 fn survey_pipelines_create_the_chunked_entry_on_first_use() {
-    check_lazy_pipelines(2);
+    check_lazy_pipelines(0);
 }
 
 negative_control!(
@@ -195,4 +203,45 @@ negative_control!(
     "the count of a set that creates the word-buffer and chunked entries up front",
     expected = "pipelines created by SurveyPipelines::new",
     check_lazy_pipelines(4)
+);
+
+/// A module without the chunked entry refuses a chunked march with an error naming the entry, creating no pipeline: no
+/// compile is attempted, so the module's text is not parsed at all. `module` is the control's: a module that has it.
+fn check_missing_entry(module: &str) {
+    let h = harness();
+    let p = SurveyPipelines::new(h.device(), module, FastMath::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let k = key();
+    let (g, slots) = slots(&k);
+    let mut s = Survey::new(h.device(), &g, &k, 0, &slots, false).unwrap_or_else(|e| panic!("{e}"));
+    s.enable_chunking(h.device(), 100)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let err = s
+        .run_chunked(h.device(), h.queue(), &p, |_| true)
+        .expect_err("gpu chunk: a module without the chunked entry ran a chunked march");
+    assert!(
+        err.0.contains("the module has no"),
+        "gpu chunk: the refusal does not name the missing entry: {}",
+        err.0
+    );
+    assert_eq!(
+        p.created(),
+        0,
+        "gpu chunk: pipelines created by a refused chunked march"
+    );
+}
+
+#[test]
+fn a_module_without_the_chunked_entry_refuses_cleanly() {
+    check_missing_entry("");
+}
+
+negative_control!(
+    a_module_without_the_chunked_entry_refuses_cleanly,
+    "a module that holds the chunked entry, whose refusal is a compile error",
+    expected = "does not name the missing entry",
+    check_missing_entry(&format!(
+        "fn {}() {{}}",
+        engine::flat_grid::SURVEY_CHUNK_ENTRY
+    ))
 );

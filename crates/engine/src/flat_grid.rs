@@ -33,7 +33,7 @@ use kernel::stage::survey::{
 };
 use ledger::constants::SURVEY_QUAD_SIDE;
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use crate::compute::{pipeline, ComputeError, ComputeKernel, ComputeShader};
 use crate::contract::fast_math::FastMath;
@@ -296,37 +296,60 @@ pub fn check_workgroups(steps: &[Step], max_per_dimension: u32) -> Result<(), Co
     }
 }
 
-/// The survey's pipelines: the survey entry and the resolve pass, created with the set; the word-buffer entry and the
-/// chunked entry, each created on its first use and then kept. Don't create all four up front: a pipeline is a full
-/// shader compile (the survey's is the longest the GPU tests wait on), and most frames use neither of the two.
+/// One of the survey module's entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Which {
+    Survey,
+    Resolve,
+    Word,
+    Chunk,
+}
+
+impl Which {
+    const ALL: [Which; 4] = [Which::Survey, Which::Resolve, Which::Word, Which::Chunk];
+
+    fn entry(self) -> &'static str {
+        match self {
+            Which::Survey => SURVEY_ENTRY,
+            Which::Resolve => RESOLVE_ENTRY,
+            Which::Word => SURVEY_WORD_ENTRY,
+            Which::Chunk => SURVEY_CHUNK_ENTRY,
+        }
+    }
+}
+
+/// An entry's pipeline and the lock that keeps two threads from compiling it at once.
+#[derive(Default)]
+struct Slot {
+    kernel: OnceLock<ComputeKernel>,
+    making: Mutex<()>,
+}
+
+/// The survey's pipelines, each created on first use and then kept, and shareable across threads: a thread that wants an
+/// entry another is compiling waits for it. Don't create entries up front: a pipeline is a full shader compile (the
+/// survey's is the longest the GPU tests wait on), and a frame uses two of the four.
 pub struct SurveyPipelines {
     device: wgpu::Device,
     wgsl: String,
     setting: FastMath,
-    survey: ComputeKernel,
-    resolve: ComputeKernel,
-    survey_word: OnceLock<ComputeKernel>,
-    chunk: OnceLock<ComputeKernel>,
+    slots: [Slot; 4],
     /// Whether the module holds the chunked entry ([`SurveyPipelines::chunked`]).
     has_chunk: bool,
 }
 
 impl SurveyPipelines {
-    /// The pipelines from the survey's module `wgsl` (`target/spirv/survey.wgsl`) under the fast-math `setting`.
+    /// The pipelines from the survey's module `wgsl` (`target/spirv/survey.wgsl`) under the fast-math `setting`; none is
+    /// created yet.
     pub fn new(device: &wgpu::Device, wgsl: &str, setting: FastMath) -> Result<Self, ComputeError> {
-        let made = SurveyPipelines {
+        Ok(SurveyPipelines {
             device: device.clone(),
             wgsl: wgsl.to_owned(),
             setting,
-            survey: make_entry(device, wgsl, setting, SURVEY_ENTRY)?,
-            resolve: make_entry(device, wgsl, setting, RESOLVE_ENTRY)?,
-            survey_word: OnceLock::new(),
-            chunk: OnceLock::new(),
+            slots: Default::default(),
             // A module built before the chunked entry existed has none; the chunked march is then unavailable, not
             // an error for the unchunked survey.
             has_chunk: wgsl.contains(&format!("fn {SURVEY_CHUNK_ENTRY}(")),
-        };
-        Ok(made)
+        })
     }
 
     /// Whether the module holds the chunked entry.
@@ -334,29 +357,60 @@ impl SurveyPipelines {
         self.has_chunk
     }
 
-    /// The word-buffer entry's pipeline, created on first use.
-    fn word(&self) -> Result<&ComputeKernel, ComputeError> {
-        self.lazily(&self.survey_word, SURVEY_WORD_ENTRY)
+    /// How many entries have been created.
+    pub fn created(&self) -> usize {
+        self.slots
+            .iter()
+            .filter(|s| s.kernel.get().is_some())
+            .count()
     }
 
-    /// The chunked entry's pipeline, created on first use; `None` where the module has no such entry.
+    fn slot(&self, which: Which) -> &Slot {
+        &self.slots[which as usize]
+    }
+
+    /// The entry's pipeline, created if no thread has.
+    fn get(&self, which: Which) -> Result<&ComputeKernel, ComputeError> {
+        let slot = self.slot(which);
+        if let Some(kernel) = slot.kernel.get() {
+            return Ok(kernel);
+        }
+        let _making = slot.making.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(kernel) = slot.kernel.get() {
+            return Ok(kernel);
+        }
+        let kernel = make_entry(&self.device, &self.wgsl, self.setting, which.entry())?;
+        Ok(slot.kernel.get_or_init(|| kernel))
+    }
+
+    /// Creates the entries of `wanted` not yet created, each on its own thread: a software driver compiles an entry for
+    /// minutes and entries do not depend on one another.
+    fn prepare(&self, wanted: &[Which]) -> Result<(), ComputeError> {
+        let missing: Vec<Which> = Which::ALL
+            .into_iter()
+            .filter(|w| wanted.contains(w) && self.slot(*w).kernel.get().is_none())
+            .collect();
+        match missing[..] {
+            [] => Ok(()),
+            [one] => self.get(one).map(drop),
+            _ => std::thread::scope(|s| {
+                let handles: Vec<_> = missing
+                    .iter()
+                    .map(|&w| s.spawn(move || self.get(w).map(drop)))
+                    .collect();
+                handles
+                    .into_iter()
+                    .try_for_each(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+            }),
+        }
+    }
+
+    /// The chunked entry's pipeline; `None` where the module has no such entry.
     fn chunk(&self) -> Result<Option<&ComputeKernel>, ComputeError> {
         if !self.has_chunk {
             return Ok(None);
         }
-        self.lazily(&self.chunk, SURVEY_CHUNK_ENTRY).map(Some)
-    }
-
-    fn lazily<'a>(
-        &'a self,
-        cell: &'a OnceLock<ComputeKernel>,
-        entry: &str,
-    ) -> Result<&'a ComputeKernel, ComputeError> {
-        if let Some(kernel) = cell.get() {
-            return Ok(kernel);
-        }
-        let kernel = make_entry(&self.device, &self.wgsl, self.setting, entry)?;
-        Ok(cell.get_or_init(|| kernel))
+        self.get(Which::Chunk).map(Some)
     }
 }
 
@@ -578,6 +632,10 @@ impl Survey {
             .chunking
             .as_ref()
             .ok_or_else(|| ComputeError("run_chunked: enable_chunking was not called".into()))?;
+        // Not before the guard below: preparing a module without the entry would compile a missing entry point.
+        if pipelines.chunked() {
+            pipelines.prepare(&[Which::Chunk, Which::Resolve])?;
+        }
         let kernel = pipelines.chunk()?.ok_or_else(|| {
             ComputeError(format!(
                 "run_chunked: the module has no {SURVEY_CHUNK_ENTRY}"
@@ -669,6 +727,19 @@ impl Survey {
         steps: &[Step],
     ) -> Result<(), ComputeError> {
         check_workgroups(steps, device.limits().max_compute_workgroups_per_dimension)?;
+        let survey = if self.words.is_some() {
+            Which::Word
+        } else {
+            Which::Survey
+        };
+        let wanted: Vec<Which> = steps
+            .iter()
+            .map(|s| match s {
+                Step::Survey { .. } => survey,
+                Step::Resolve { .. } => Which::Resolve,
+            })
+            .collect();
+        pipelines.prepare(&wanted)?;
         let mut encoder = device.create_command_encoder(&Default::default());
         for &step in steps {
             let mut pass = encoder.begin_compute_pass(&Default::default());
@@ -678,33 +749,25 @@ impl Survey {
                     workgroups,
                 } => {
                     let u = &self.uniforms[copy_index as usize];
-                    let (kernel, bindings) = match &self.words {
-                        Some(words) => {
-                            let word = pipelines.word()?;
-                            (
-                                word,
-                                word.bind(
-                                    device,
-                                    &[&[u, &self.thresholds, &self.records, &self.states, words]],
-                                )?,
-                            )
-                        }
-                        None => (
-                            &pipelines.survey,
-                            pipelines.survey.bind(
-                                device,
-                                &[&[u, &self.thresholds, &self.records, &self.states]],
-                            )?,
-                        ),
+                    let kernel = pipelines.get(survey)?;
+                    let bindings = match &self.words {
+                        Some(words) => kernel.bind(
+                            device,
+                            &[&[u, &self.thresholds, &self.records, &self.states, words]],
+                        )?,
+                        None => kernel.bind(
+                            device,
+                            &[&[u, &self.thresholds, &self.records, &self.states]],
+                        )?,
                     };
                     kernel.set(&mut pass, &bindings);
                     pass.dispatch_workgroups(workgroups, 1, 1);
                 }
                 Step::Resolve { workgroups } => {
-                    let bindings = pipelines
-                        .resolve
-                        .bind(device, &[&[&self.resolve_uniform, &self.reductions]])?;
-                    pipelines.resolve.set(&mut pass, &bindings);
+                    let resolve = pipelines.get(Which::Resolve)?;
+                    let bindings =
+                        resolve.bind(device, &[&[&self.resolve_uniform, &self.reductions]])?;
+                    resolve.set(&mut pass, &bindings);
                     pass.dispatch_workgroups(workgroups, 1, 1);
                 }
             }

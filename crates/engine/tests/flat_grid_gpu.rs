@@ -24,6 +24,7 @@
 //! **Domain** (pitfalls §10): one frame of one plane at `T = 1`, on this machine's GPU backend.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Instant;
 
 use engine::contract::fast_math::FastMath;
@@ -51,8 +52,19 @@ fn wgsl() -> String {
         .expect("target/spirv/survey.wgsl: run `cargo xtask build-kernel` first")
 }
 
-fn harness() -> GpuHarness {
-    GpuHarness::new().unwrap_or_else(|e| panic!("{e}"))
+/// The one device of this process, and its survey pipelines: a pipeline is a shader compile of minutes on lavapipe, so
+/// every test in the process shares each entry's, created by the first test that dispatches it.
+fn harness() -> &'static GpuHarness {
+    static HARNESS: OnceLock<GpuHarness> = OnceLock::new();
+    HARNESS.get_or_init(|| GpuHarness::new().unwrap_or_else(|e| panic!("{e}")))
+}
+
+fn pipelines() -> &'static SurveyPipelines {
+    static PIPELINES: OnceLock<SurveyPipelines> = OnceLock::new();
+    PIPELINES.get_or_init(|| {
+        SurveyPipelines::new(harness().device(), &wgsl(), FastMath::default())
+            .unwrap_or_else(|e| panic!("{e}"))
+    })
 }
 
 /// The horizon: short, so a march stays near its pre-divergence stretch, and lavapipe marches a grid in seconds.
@@ -110,17 +122,11 @@ fn gpu_frame(
     copies: u32,
     words: bool,
 ) -> (Survey, Vec<u32>, f64) {
-    let t = Instant::now();
-    let p = SurveyPipelines::new(h.device(), &wgsl(), FastMath::default())
-        .unwrap_or_else(|e| panic!("{e}"));
-    eprintln!(
-        "survey pipelines created in {:.3} s",
-        t.elapsed().as_secs_f64()
-    );
+    let p = pipelines();
     let s =
         Survey::new(h.device(), g, &key(), copies, slots, words).unwrap_or_else(|e| panic!("{e}"));
     let t = Instant::now();
-    s.run(h.device(), h.queue(), &p)
+    s.run(h.device(), h.queue(), p)
         .unwrap_or_else(|e| panic!("{e}"));
     let out = s
         .states(h.device(), h.queue())
@@ -217,7 +223,7 @@ fn check_grid(h: &GpuHarness, shift: usize) -> String {
 #[test]
 fn flat_grid_gpu_agrees_with_the_cpu_at_t0() {
     let h = harness();
-    eprintln!("{}", check_grid(&h, 0));
+    eprintln!("{}", check_grid(h, 0));
 }
 
 negative_control!(
@@ -226,7 +232,7 @@ negative_control!(
     expected = "at t = 0 off the CPU's",
     {
         let h = harness();
-        check_grid(&h, 1);
+        check_grid(h, 1);
     }
 );
 
@@ -384,7 +390,7 @@ fn check_t0_words(h: &GpuHarness, shift: usize) -> String {
 #[test]
 fn flat_grid_gpu_slot_words_at_k_stop_0() {
     let h = harness();
-    eprintln!("{}", check_t0_words(&h, 0));
+    eprintln!("{}", check_t0_words(h, 0));
 }
 
 negative_control!(
@@ -393,7 +399,7 @@ negative_control!(
     expected = "at k_stop = 0 off the CPU's",
     {
         let h = harness();
-        check_t0_words(&h, 1);
+        check_t0_words(h, 1);
     }
 );
 
@@ -558,7 +564,7 @@ fn check_fixtures(h: &GpuHarness, k_stop: u32, nudge: f32) -> String {
 fn flat_grid_gpu_fixtures_match_the_cpu() {
     let h = harness();
     let k = key();
-    eprintln!("{}", check_fixtures(&h, k.loop_values.horizon_steps, 0.0));
+    eprintln!("{}", check_fixtures(h, k.loop_values.horizon_steps, 0.0));
 }
 
 negative_control!(
@@ -567,7 +573,7 @@ negative_control!(
     expected = "differs from the CPU's",
     {
         let h = harness();
-        check_fixtures(&h, key().loop_values.horizon_steps / 2, 0.0);
+        check_fixtures(h, key().loop_values.horizon_steps / 2, 0.0);
     }
 );
 
@@ -577,7 +583,7 @@ negative_control!(
     expected = "the final state is off the CPU's",
     {
         let h = harness();
-        check_fixtures(&h, key().loop_values.horizon_steps, 2.0 * FIXTURE_BOUND);
+        check_fixtures(h, key().loop_values.horizon_steps, 2.0 * FIXTURE_BOUND);
     }
 );
 
@@ -612,7 +618,7 @@ fn check_redispatch(h: &GpuHarness, reset: bool) {
 #[test]
 fn finished_gate_gpu() {
     let h = harness();
-    check_redispatch(&h, false);
+    check_redispatch(h, false);
 }
 
 negative_control!(
@@ -621,7 +627,7 @@ negative_control!(
     expected = "re-dispatched",
     {
         let h = harness();
-        check_redispatch(&h, true);
+        check_redispatch(h, true);
     }
 );
 
@@ -677,7 +683,7 @@ fn check_words(h: &GpuHarness) {
 #[test]
 fn word_buffer_separable() {
     let h = harness();
-    check_words(&h);
+    check_words(h);
 }
 
 negative_control!(
@@ -689,8 +695,8 @@ negative_control!(
         // wherever the word is not empty, which the grid's marches give.
         let h = harness();
         let (g, slots) = grid();
-        let (_, with, _) = gpu_frame(&h, &g, &slots, 0, true);
-        let (_, without, _) = gpu_frame(&h, &g, &slots, 0, false);
+        let (_, with, _) = gpu_frame(h, &g, &slots, 0, true);
+        let (_, without, _) = gpu_frame(h, &g, &slots, 0, false);
         assert_eq!(
             with, without,
             "word buffer separable: the slots differ in last_symbol"
@@ -703,14 +709,13 @@ negative_control!(
 fn check_resolve(h: &GpuHarness, keep: fn(&Step) -> bool) {
     let (g, slots) = grid();
     let two = slots.repeated(1);
-    let p = SurveyPipelines::new(h.device(), &wgsl(), FastMath::default())
-        .unwrap_or_else(|e| panic!("{e}"));
+    let p = pipelines();
     let s = Survey::new(h.device(), &g, &key(), 1, &two, false).unwrap_or_else(|e| panic!("{e}"));
     let steps: Vec<Step> = plan(g.quads.len() as u32, 1)
         .into_iter()
         .filter(keep)
         .collect();
-    s.run_steps(h.device(), h.queue(), &p, &steps)
+    s.run_steps(h.device(), h.queue(), p, &steps)
         .unwrap_or_else(|e| panic!("{e}"));
     let states = s
         .states(h.device(), h.queue())
@@ -732,14 +737,14 @@ fn check_resolve(h: &GpuHarness, keep: fn(&Step) -> bool) {
 
 #[test]
 fn resolve_pass_writes_each_reduction_after_the_copies() {
-    check_resolve(&harness(), |_| true);
+    check_resolve(harness(), |_| true);
 }
 
 negative_control!(
     resolve_pass_writes_each_reduction_after_the_copies,
     "a frame with the resolve pass left out",
     expected = "a reduction word the resolve pass did not write",
-    check_resolve(&harness(), |s| !matches!(s, Step::Resolve { .. }))
+    check_resolve(harness(), |s| !matches!(s, Step::Resolve { .. }))
 );
 
 /// The neutral band's `k'` on a GPU-computed reference (render contract Part 5, "The neutral band"): the
@@ -794,7 +799,7 @@ fn check_gpu_band(h: &GpuHarness, nudge: f32) -> String {
 #[test]
 fn drift_band_fresh_sample_on_a_gpu_reference() {
     let h = harness();
-    eprintln!("{}", check_gpu_band(&h, 0.0));
+    eprintln!("{}", check_gpu_band(h, 0.0));
 }
 
 negative_control!(
@@ -803,7 +808,7 @@ negative_control!(
     expected = "reads outside the band",
     {
         let h = harness();
-        check_gpu_band(&h, 2.0);
+        check_gpu_band(h, 2.0);
     }
 );
 
