@@ -558,3 +558,1274 @@ negative_control!(
         "golden suite(s) refused: selftest"
     )
 );
+
+mod runner {
+    //! QA tests for TASK-M0-06's golden-image runner, written from REQ-VAL-003 ("an image artefact must be diagnosed by a
+    //! controlled reproduction with exactly one variable changed"; verify: the RGB values across a line), REQ-VAL-009
+    //! ("every co-located symptom must be re-measured separately; an unchanged column must be treated as evidence of a
+    //! second defect"; verify: "each symptom in its own column per arm"), R-110 ("no re-baselining without a gate
+    //! decision"), pitfalls §3 (a measurement that cannot fire is not a measurement) and the task's Deliverables (`--all`,
+    //! the diff output, BASELINES.md). Known answers come from the self-test shader's own formulas
+    //! (`fixtures/golden/selftest/gradient/gradient.wgsl`: R = min(x + step, 255), G = y, B = floor((x + y) / 2), in 8-bit
+    //! steps), not from the runner. Each test has a registered negative control (R-176).
+
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    use validation::negative_control;
+    use xtask::golden::{self, Case, Config, Image, Line, Renderer, Repro};
+
+    fn repo_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("qa_m006_{name}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("scratch created");
+        dir
+    }
+
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).expect("dir created");
+        for entry in fs::read_dir(from).expect("dir read") {
+            let entry = entry.expect("entry");
+            let target = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), &target).expect("copied");
+            }
+        }
+    }
+
+    fn sha(path: &Path) -> String {
+        format!("{:x}", Sha256::digest(fs::read(path).expect("read")))
+    }
+
+    /// A scratch root holding the repo's self-test suite under each name in `suites`, decisions.md, and a BASELINES.md
+    /// with one row per case of each copy, naming R-186 and the hash of the file then on disk.
+    fn root_with(name: &str, suites: &[&str], edit: impl Fn(&Path)) -> PathBuf {
+        let root = scratch(name);
+        for suite in suites {
+            copy_tree(
+                &repo_root().join("fixtures/golden/selftest"),
+                &root.join("fixtures/golden").join(suite),
+            );
+        }
+        fs::create_dir_all(root.join("docs/history")).expect("docs/history created");
+        fs::copy(
+            repo_root().join("docs/history/decisions.md"),
+            root.join("docs/history/decisions.md"),
+        )
+        .expect("decisions");
+        edit(&root);
+        let mut table = String::from("| case | sha256 | decision |\n|---|---|---|\n");
+        for suite in suites {
+            for case in ["gradient", "gradient_shifted"] {
+                let reference = root.join(format!("fixtures/golden/{suite}/{case}/reference.png"));
+                table.push_str(&format!(
+                    "| `{suite}/{case}` | `{}` | R-186 (qa scratch) |\n",
+                    sha(&reference)
+                ));
+            }
+        }
+        fs::write(root.join("fixtures/golden/BASELINES.md"), table).expect("baselines");
+        root
+    }
+
+    /// Replaces `suite/<to>/reference.png` with `suite/<from>/reference.png` under `root`.
+    fn swap_reference(root: &Path, suite: &str, from: &str, to: &str) {
+        let dir = root.join("fixtures/golden").join(suite);
+        fs::copy(
+            dir.join(from).join("reference.png"),
+            dir.join(to).join("reference.png"),
+        )
+        .expect("reference swapped");
+    }
+
+    fn selftest_case() -> Case {
+        Case::load(
+            &repo_root().join("fixtures/golden/selftest/gradient"),
+            "selftest/gradient",
+        )
+        .expect("selftest/gradient loads")
+    }
+
+    fn with(case: &Case, field: &str, value: serde_json::Value) -> Config {
+        let mut c = case.config.clone();
+        c.set(field, value).expect("field set");
+        c
+    }
+
+    fn run_repro(case: &Case, a: Config, b: Config) -> Result<Repro, String> {
+        let renderer = Renderer::new().unwrap_or_else(|e| panic!("{e}"));
+        golden::repro(case, [a, b], &renderer)
+    }
+
+    // --- REQ-VAL-003: the CLI refuses a pair that is not a one-variable change -----------------------------------------
+
+    /// `cargo xtask golden repro` with two `--vary` flags changes two fields: it must be refused, naming both.
+    fn check_cli_refuses(args: &[&str]) {
+        let err = golden::cli(&repo_root(), args)
+            .expect_err("the CLI ran a repro that is not a one-variable change");
+        assert!(
+            err.contains("refused"),
+            "the CLI failed, but not by refusing the pair: {err}"
+        );
+    }
+
+    #[test]
+    fn qa_m006_cli_repro_two_fields_refused() {
+        check_cli_refuses(&[
+            "repro",
+            "selftest/gradient",
+            "--vary",
+            "constants.step=0,1",
+            "--vary",
+            "height=256,128",
+        ]);
+    }
+
+    negative_control!(
+        qa_m006_cli_repro_two_fields_refused,
+        "a one-variable CLI repro given to the refusal check",
+        expected = "the CLI ran a repro that is not a one-variable change",
+        check_cli_refuses(&["repro", "selftest/gradient", "--vary", "constants.step=0,1"])
+    );
+
+    /// A `--vary` whose two values are the same number, written two ways (`1` and `1.0`), changes no variable: the
+    /// reproduction has zero variables changed, and must be refused like any identical pair.
+    #[test]
+    fn qa_m006_cli_repro_same_number_two_spellings_refused() {
+        check_cli_refuses(&[
+            "repro",
+            "selftest/gradient",
+            "--vary",
+            "constants.step=1,1.0",
+        ]);
+    }
+
+    negative_control!(
+        qa_m006_cli_repro_same_number_two_spellings_refused,
+        "two different numbers given as the same number",
+        expected = "the CLI ran a repro that is not a one-variable change",
+        check_cli_refuses(&[
+            "repro",
+            "selftest/gradient",
+            "--vary",
+            "constants.step=1,2.0"
+        ])
+    );
+
+    // --- REQ-VAL-003: the RGB values along a line, per arm, against the shader's formulas ------------------------------
+
+    /// The analytic pixel of the self-test at `(x, y)` with `constants.step = step`.
+    fn analytic(x: u32, y: u32, step: u32) -> [u8; 3] {
+        [(x + step).min(255) as u8, y as u8, ((x + y) / 2) as u8]
+    }
+
+    /// The repro of `selftest/gradient`, `constants.step` 0 against 1, with three extra lines: the diagonal, and row 0
+    /// walked right to left. Each arm's profile must be the analytic pixels of that arm's own step.
+    fn check_profiles(steps: [u32; 2]) {
+        let mut case = selftest_case();
+        case.lines.push(Line {
+            name: "diag".into(),
+            from: [0, 0],
+            to: [255, 255],
+        });
+        case.lines.push(Line {
+            name: "row0_reversed".into(),
+            from: [255, 0],
+            to: [0, 0],
+        });
+        let repro = run_repro(
+            &case,
+            with(&case, "constants.step", json!(0)),
+            with(&case, "constants.step", json!(1)),
+        )
+        .expect("repro ran");
+        assert_eq!(repro.field, "constants.step");
+        let names: Vec<&str> = repro.lines.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["row_128", "diag", "row0_reversed"]);
+        for (arm, step) in repro.arms.iter().zip(steps) {
+            let row_128: Vec<[u8; 3]> = (0..256).map(|x| analytic(x, 128, step)).collect();
+            let diag: Vec<[u8; 3]> = (0..256).map(|k| analytic(k, k, step)).collect();
+            let reversed: Vec<[u8; 3]> = (0..256).rev().map(|x| analytic(x, 0, step)).collect();
+            assert!(
+                arm.profiles == [row_128, diag, reversed],
+                "a profile is not the analytic gradient at step {step}"
+            );
+        }
+        let report = repro.report();
+        // Row 128 at step 0: R rises one step per pixel, B one every other pixel, so the largest R+G+B step is 2: the 8-bit
+        // staircase, which is what the profile must let a reader tell apart from a structure (pitfalls §1.2 (b)).
+        assert!(
+        report.contains("arm a line row_128 (largest R+G+B step between neighbours: 2): (0,128,64) (1,128,64) (2,128,65)"),
+        "arm a's row_128 profile is not in the report: {report}"
+    );
+        assert!(
+        report.contains(
+            "arm b line row_128 (largest R+G+B step between neighbours: 2): (1,128,64) (2,128,64)"
+        ),
+        "arm b's row_128 profile is not in the report: {report}"
+    );
+    }
+
+    #[test]
+    fn qa_m006_repro_profiles_are_analytic() {
+        check_profiles([0, 1]);
+    }
+
+    negative_control!(
+        qa_m006_repro_profiles_are_analytic,
+        "the arms' steps given the wrong way round",
+        expected = "is not the analytic gradient",
+        check_profiles([1, 0])
+    );
+
+    // --- REQ-VAL-009: each symptom in its own column; the column the change left alone is reported unchanged ----------
+
+    /// On the checked-in `selftest/gradient`, whose symptoms are `red_mean` and `green_mean`: `constants.step` 0 -> 1
+    /// moves R only, so red_mean goes 127.5 -> (sum_{x<255}(x + 1) + 255) / 256 = 128.49609375 and green_mean stays 127.5,
+    /// reported unchanged in its own column.
+    fn check_step_columns(field: &str, a: serde_json::Value, b: serde_json::Value) {
+        let case = selftest_case();
+        let repro =
+            run_repro(&case, with(&case, field, a), with(&case, field, b)).expect("repro ran");
+        let columns = repro.columns();
+        let got: Vec<(&str, [f64; 2], bool)> = columns
+            .iter()
+            .map(|c| (c.name.as_str(), c.values, c.moved))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("red_mean", [127.5, 128.49609375], true),
+                ("green_mean", [127.5, 127.5], false)
+            ],
+            "the columns are not red moved and green unchanged"
+        );
+        let report = repro.report();
+        let change = report
+            .lines()
+            .find(|l| l.split_whitespace().next() == Some("change"))
+            .unwrap_or_else(|| panic!("no change row: {report}"));
+        assert_eq!(
+            change.split_whitespace().collect::<Vec<_>>(),
+            ["change", "moved", "unchanged"],
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn qa_m006_repro_columns_selftest_step() {
+        check_step_columns("constants.step", json!(0), json!(1));
+    }
+
+    negative_control!(
+        qa_m006_repro_columns_selftest_step,
+        "step 1 -> 2 given as step 0 -> 1: the red column holds other values",
+        expected = "the columns are not red moved and green unchanged",
+        check_step_columns("constants.step", json!(1), json!(2))
+    );
+
+    // --- REQ-VAL-003: a one-field change of the target's size still reports, and never panics --------------------------
+
+    /// Runs `f`, and fails if it panics: a repro must refuse or report, never crash.
+    fn check_no_panic(what: &str, f: impl FnOnce() -> Result<(), String> + std::panic::UnwindSafe) {
+        let outcome = std::panic::catch_unwind(f);
+        assert!(
+            outcome.is_ok(),
+            "{what} panicked instead of refusing or reporting"
+        );
+    }
+
+    /// `height` is a render field the CLI accepts in `--vary`; halving it moves `row_128` outside arm b's target. The
+    /// one-field repro must either report or refuse with a message, not index out of bounds.
+    #[test]
+    fn qa_m006_repro_size_change_does_not_panic() {
+        check_no_panic("repro --vary height=256,128", || {
+            golden::cli(
+                &repo_root(),
+                &["repro", "selftest/gradient", "--vary", "height=256,128"],
+            )
+        });
+    }
+
+    negative_control!(
+        qa_m006_repro_size_change_does_not_panic,
+        "a body that panics",
+        expected = "panicked instead of refusing or reporting",
+        check_no_panic("a panicking body", || panic!("deliberate"))
+    );
+
+    // --- Pitfalls §3: a can-fire case that passes fails the suite ------------------------------------------------------
+
+    fn check_suite_fails(root: &Path, suite: &str, case: &str) {
+        let err = golden::run_suite(root, suite, &root.join("out"))
+            .expect_err("the suite passed with a case that did not do what it expects");
+        assert!(
+            err.contains(case),
+            "the failure does not name {case}: {err}"
+        );
+    }
+
+    #[test]
+    fn qa_m006_can_fire_case_that_passes_fails_suite() {
+        // The shifted twin's reference replaced by the true gradient: the `expect: fail` case now passes its comparison,
+        // so the runner could not fire, and the suite must fail naming it.
+        let root = root_with("canfire", &["selftest"], |root| {
+            swap_reference(root, "selftest", "gradient", "gradient_shifted")
+        });
+        check_suite_fails(&root, "selftest", "selftest/gradient_shifted");
+    }
+
+    negative_control!(
+        qa_m006_can_fire_case_that_passes_fails_suite,
+        "the self-test left as checked in",
+        expected = "the suite passed with a case that did not do what it expects",
+        {
+            let root = root_with("canfire_ctl", &["selftest"], |_| {});
+            check_suite_fails(&root, "selftest", "selftest/gradient_shifted");
+        }
+    );
+
+    // --- `--all` fails when any suite fails ----------------------------------------------------------------------------
+
+    fn check_all_fails(root: &Path, suite: &str) {
+        let err =
+            golden::cli(root, &["--all"]).expect_err("`golden --all` passed with a failing suite");
+        assert!(
+            err.contains(suite),
+            "the failure does not name {suite}: {err}"
+        );
+    }
+
+    #[test]
+    fn qa_m006_all_fails_on_one_failing_suite() {
+        // Two suites; in `zz`, the gradient's reference is the shifted one, so its `expect: pass` case fails.
+        let root = root_with("all", &["aa", "zz"], |root| {
+            swap_reference(root, "zz", "gradient_shifted", "gradient")
+        });
+        check_all_fails(&root, "zz");
+    }
+
+    negative_control!(
+        qa_m006_all_fails_on_one_failing_suite,
+        "both suites left as the self-test",
+        expected = "`golden --all` passed with a failing suite",
+        {
+            let root = root_with("all_ctl", &["aa", "zz"], |_| {});
+            check_all_fails(&root, "zz");
+        }
+    );
+
+    // --- The diff output: a per-pixel difference image ------------------------------------------------------------------
+
+    /// The shifted twin differs from the gradient's render by exactly one 8-bit step in every channel of every pixel
+    /// (255 -> 254 is also one step), and the gradient by none: the written `diff.png`s must be those images.
+    fn check_diff_image(case: &str, value: u8) {
+        let out = scratch(&format!("diff_out_{}_{value}", case.replace('/', "_")));
+        golden::run_suite(&repo_root(), "selftest", &out).expect("self-test passes");
+        let dir = out.join(case);
+        let diff = Image::read_png(&dir.join("diff.png")).expect("diff.png read");
+        assert_eq!((diff.width, diff.height), (256, 256));
+        assert!(
+            diff.rgb.iter().all(|&d| d == value),
+            "{case}'s diff.png is not {value} in every channel"
+        );
+        let summary = fs::read_to_string(dir.join("summary.txt")).expect("summary.txt read");
+        assert!(summary.contains(&format!("max step: {value}")), "{summary}");
+    }
+
+    #[test]
+    fn qa_m006_diff_image_is_the_difference() {
+        check_diff_image("selftest/gradient_shifted", 1);
+        check_diff_image("selftest/gradient", 0);
+    }
+
+    negative_control!(
+        qa_m006_diff_image_is_the_difference,
+        "the gradient's diff checked for one step",
+        expected = "diff.png is not 1 in every channel",
+        check_diff_image("selftest/gradient", 1)
+    );
+
+    // --- R-110: a reference with no BASELINES.md row is refused, before anything renders --------------------------------
+
+    fn check_no_row_refused(root: &Path) {
+        let err = golden::load_suite(root, "selftest")
+            .expect_err("a case with no BASELINES.md row was loaded");
+        assert!(
+            err.contains("selftest/extra"),
+            "refused for another case: {err}"
+        );
+    }
+
+    #[test]
+    fn qa_m006_case_without_baseline_row_refused() {
+        let root = root_with("norow", &["selftest"], |_| {});
+        copy_tree(
+            &root.join("fixtures/golden/selftest/gradient"),
+            &root.join("fixtures/golden/selftest/extra"),
+        );
+        check_no_row_refused(&root);
+    }
+
+    negative_control!(
+        qa_m006_case_without_baseline_row_refused,
+        "the new case given its row",
+        expected = "a case with no BASELINES.md row was loaded",
+        {
+            let root = root_with("norow_ctl", &["selftest"], |_| {});
+            let extra = root.join("fixtures/golden/selftest/extra");
+            copy_tree(&root.join("fixtures/golden/selftest/gradient"), &extra);
+            let path = root.join("fixtures/golden/BASELINES.md");
+            let mut text = fs::read_to_string(&path).unwrap();
+            text.push_str(&format!(
+                "| `selftest/extra` | `{}` | R-186 (qa scratch) |\n",
+                sha(&extra.join("reference.png"))
+            ));
+            fs::write(&path, text).unwrap();
+            check_no_row_refused(&root);
+        }
+    );
+
+    // --- The tolerance is an id, never a number, and never absent -------------------------------------------------------
+
+    fn check_tolerance_refused(value: serde_json::Value) {
+        let err = golden::tolerance(&value)
+            .expect_err("a tolerance that is not a requirement id was accepted");
+        assert!(!err.is_empty());
+    }
+
+    #[test]
+    fn qa_m006_tolerance_must_be_an_id() {
+        for value in [
+            json!(null),
+            json!(1e0),
+            json!("1e0"),
+            json!(" 0 "),
+            json!(["REQ-VAL-138"]),
+            json!("req-val-138"),
+        ] {
+            check_tolerance_refused(value);
+        }
+    }
+
+    negative_control!(
+        qa_m006_tolerance_must_be_an_id,
+        "REQ-VAL-138 given as the refused tolerance",
+        expected = "a tolerance that is not a requirement id was accepted",
+        check_tolerance_refused(json!("REQ-VAL-138"))
+    );
+}
+
+mod list {
+    //! QA tests for TASK-M0-06, `golden --list` (the golden runner's listing form in `cargo xtask ci --list`, R-235): it
+    //! renders nothing, but it still loads every case of every suite with the run's refusals. Written from R-110 ("no
+    //! re-baselining without a gate decision") and the Deliverables' BASELINES.md rule ("the golden runner refuses a case
+    //! whose reference changed without an entry naming that decision"): a listing that passed such a case would let
+    //! `cargo xtask ci --list` report a refused baseline as fine. Each test has a registered negative control (R-176).
+
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    use sha2::{Digest, Sha256};
+    use validation::negative_control;
+    use validation::spawn::Spawn;
+    use xtask::golden;
+
+    fn repo_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("qa_m006_list_{name}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("scratch created");
+        dir
+    }
+
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).expect("dir created");
+        for entry in fs::read_dir(from).expect("dir read") {
+            let entry = entry.expect("entry");
+            let target = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), &target).expect("copied");
+            }
+        }
+    }
+
+    fn sha(path: &Path) -> String {
+        format!("{:x}", Sha256::digest(fs::read(path).expect("read")))
+    }
+
+    /// A scratch root holding the repo's self-test suite under each name in `suites`, decisions.md, and a BASELINES.md
+    /// with one row per case naming R-186 and the hash of the reference then on disk.
+    fn root_with(name: &str, suites: &[&str]) -> PathBuf {
+        let root = scratch(name);
+        for suite in suites {
+            copy_tree(
+                &repo_root().join("fixtures/golden/selftest"),
+                &root.join("fixtures/golden").join(suite),
+            );
+        }
+        fs::create_dir_all(root.join("docs/history")).expect("docs/history created");
+        fs::copy(
+            repo_root().join("docs/history/decisions.md"),
+            root.join("docs/history/decisions.md"),
+        )
+        .expect("decisions");
+        let mut table = String::from("| case | sha256 | decision |\n|---|---|---|\n");
+        for suite in suites {
+            for case in ["gradient", "gradient_shifted"] {
+                let reference = root.join(format!("fixtures/golden/{suite}/{case}/reference.png"));
+                table.push_str(&format!(
+                    "| `{suite}/{case}` | `{}` | R-186 (qa scratch) |\n",
+                    sha(&reference)
+                ));
+            }
+        }
+        fs::write(root.join("fixtures/golden/BASELINES.md"), table).expect("baselines");
+        root
+    }
+
+    /// Replaces `<suite>/gradient`'s reference with `<suite>/gradient_shifted`'s, after BASELINES.md was written: a
+    /// baseline changed with no row naming a decision for the new image.
+    fn rebaseline_without_row(root: &Path, suite: &str) {
+        let dir = root.join("fixtures/golden").join(suite);
+        fs::copy(
+            dir.join("gradient_shifted/reference.png"),
+            dir.join("gradient/reference.png"),
+        )
+        .expect("reference replaced");
+    }
+
+    /// `golden --list` on `root` is refused, naming `suite`.
+    fn check_list_refused(root: &Path, suite: &str) {
+        let err = golden::cli(root, &["--list"])
+            .expect_err("golden --list passed a baseline changed without its BASELINES.md row");
+        assert!(
+            err.contains(suite),
+            "refused, but not naming {suite}: {err}"
+        );
+    }
+
+    // --- A reference changed without its BASELINES.md row fails the listing, as it fails the run -----------------------
+
+    #[test]
+    fn qa_m006_list_refuses_a_rebaseline_without_row() {
+        let root = root_with("rebaseline", &["selftest"]);
+        rebaseline_without_row(&root, "selftest");
+        check_list_refused(&root, "selftest");
+    }
+
+    negative_control!(
+        qa_m006_list_refuses_a_rebaseline_without_row,
+        "the reference left as its row records it",
+        expected = "golden --list passed a baseline changed without its BASELINES.md row",
+        check_list_refused(&root_with("rebaseline_ctl", &["selftest"]), "selftest")
+    );
+
+    // --- The listing covers every suite, not only the first ------------------------------------------------------------
+
+    #[test]
+    fn qa_m006_list_refuses_a_rebaseline_in_a_later_suite() {
+        let root = root_with("later", &["aaa", "zzz"]);
+        rebaseline_without_row(&root, "zzz");
+        check_list_refused(&root, "zzz");
+    }
+
+    negative_control!(
+        qa_m006_list_refuses_a_rebaseline_in_a_later_suite,
+        "both suites left as their rows record them",
+        expected = "golden --list passed a baseline changed without its BASELINES.md row",
+        check_list_refused(&root_with("later_ctl", &["aaa", "zzz"]), "zzz")
+    );
+
+    // --- The run and the listing agree on a refused baseline ------------------------------------------------------------
+
+    /// The full run on `root` is refused too: the listing refuses what the run refuses, no more.
+    fn check_run_refused(root: &Path, suite: &str) {
+        let err = golden::load_suite(root, suite)
+            .expect_err("the run loaded a baseline changed without its BASELINES.md row");
+        assert!(err.contains("gradient"), "refused for another case: {err}");
+    }
+
+    #[test]
+    fn qa_m006_list_and_run_agree_on_a_refused_baseline() {
+        let root = root_with("agree", &["selftest"]);
+        rebaseline_without_row(&root, "selftest");
+        check_run_refused(&root, "selftest");
+        check_list_refused(&root, "selftest");
+    }
+
+    negative_control!(
+        qa_m006_list_and_run_agree_on_a_refused_baseline,
+        "the reference left as its row records it",
+        expected = "the run loaded a baseline changed without its BASELINES.md row",
+        {
+            let root = root_with("agree_ctl", &["selftest"]);
+            check_run_refused(&root, "selftest");
+        }
+    );
+
+    // --- `cargo xtask ci --list` runs golden's listing form, which lists the cases without a device (R-235) -------------
+
+    /// The `xtask` binary run with `args` on this repo, with `PRIN_GPU_BACKEND` set to a value that is no backend, so that
+    /// opening a device fails: whether it passed, and its stdout.
+    fn xtask_without_device(args: &[&str]) -> (bool, String) {
+        let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+            .args(args)
+            .env(golden::BACKEND_VAR, "none")
+            .timed_output()
+            .expect("run xtask");
+        (
+            output.status.success(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+        )
+    }
+
+    /// The run passed and listed each self-test case: the ci listing form reached the golden cases, rather than passing
+    /// without loading them.
+    fn check_lists_golden_cases((passed, stdout): (bool, String)) {
+        assert!(passed, "the listing failed without a device: {stdout}");
+        for case in ["selftest/gradient:", "selftest/gradient_shifted:"] {
+            assert!(
+                stdout.contains(case),
+                "the listing did not list the golden case {case}: {stdout}"
+            );
+        }
+    }
+
+    #[test]
+    fn qa_m006_ci_list_lists_golden_cases_without_a_device() {
+        check_lists_golden_cases(xtask_without_device(&["ci", "--list"]));
+    }
+
+    negative_control!(
+        qa_m006_ci_list_lists_golden_cases_without_a_device,
+        "a listing that passes without reaching the golden cases (`gate --list`)",
+        expected = "the listing did not list the golden case",
+        check_lists_golden_cases(xtask_without_device(&["gate", "--list"]))
+    );
+}
+
+mod reference_png {
+    //! QA tests for TASK-M0-06, third round: reading a reference image. The case format holds a reference image
+    //! (TASK-M0-06 Deliverables), compared with the render to REQ-VAL-138's tolerance in 8-bit steps; the runner's reader
+    //! states its domain as "an 8-bit RGB or RGBA PNG; alpha is dropped". The merge moved the reader from png 0.17 to
+    //! 0.18, so these pin the reader's contract from outside: an RGBA reference reads as its RGB with alpha dropped (not
+    //! premultiplied), a reference in any other colour type or depth is refused naming the file rather than misread as
+    //! 8-bit RGB, a damaged file is refused rather than panicking, and an image written by the runner reads back as
+    //! itself at sizes whose rows are not a multiple of four bytes. Known values are hand-filled. Each test has a
+    //! registered negative control (R-176).
+
+    use std::fs;
+    use std::io::BufWriter;
+    use std::path::{Path, PathBuf};
+
+    use validation::negative_control;
+    use xtask::golden::Image;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("qa_m006_png_{name}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Writes `data` as a PNG of the given colour type and depth, with png itself (not the runner's writer).
+    fn write_raw(
+        path: &Path,
+        w: u32,
+        h: u32,
+        colour: png::ColorType,
+        depth: png::BitDepth,
+        data: &[u8],
+    ) {
+        let file = fs::File::create(path).unwrap();
+        let mut encoder = png::Encoder::new(BufWriter::new(file), w, h);
+        encoder.set_color(colour);
+        encoder.set_depth(depth);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(data)
+            .unwrap();
+    }
+
+    // --- An RGBA reference reads as its RGB, alpha dropped ------------------------------------------------------------
+
+    /// A 3x2 RGBA image whose pixels carry alphas 0, 1, 128, 254, 255 and 7.
+    const RGBA: [u8; 24] = [
+        10, 20, 30, 0, //
+        40, 50, 60, 1, //
+        70, 80, 90, 128, //
+        100, 110, 120, 254, //
+        130, 140, 150, 255, //
+        255, 0, 200, 7, //
+    ];
+
+    /// The RGB the reader must give for `RGBA`: each pixel's first three bytes.
+    fn rgb_dropping_alpha() -> Vec<u8> {
+        RGBA.chunks(4).flat_map(|p| [p[0], p[1], p[2]]).collect()
+    }
+
+    /// The RGB a reader that premultiplied by alpha would give: a wrong reading.
+    #[cfg(feature = "controls")]
+    fn rgb_premultiplied() -> Vec<u8> {
+        RGBA.chunks(4)
+            .flat_map(|p| {
+                let m = |c: u8| ((u32::from(c) * u32::from(p[3]) + 127) / 255) as u8;
+                [m(p[0]), m(p[1]), m(p[2])]
+            })
+            .collect()
+    }
+
+    fn check_rgba_reads_as(name: &str, expected: Vec<u8>) {
+        let path = scratch(name).join("rgba.png");
+        write_raw(
+            &path,
+            3,
+            2,
+            png::ColorType::Rgba,
+            png::BitDepth::Eight,
+            &RGBA,
+        );
+        let image = Image::read_png(&path)
+            .unwrap_or_else(|e| panic!("an 8-bit RGBA reference was refused: {e}"));
+        assert!(
+            (image.width, image.height) == (3, 2) && image.rgb == expected,
+            "the RGBA reference did not read as its RGB with alpha dropped: {image:?}"
+        );
+    }
+
+    #[test]
+    fn qa_m006_png_rgba_reference_drops_alpha() {
+        check_rgba_reads_as("rgba", rgb_dropping_alpha());
+    }
+
+    negative_control!(
+        qa_m006_png_rgba_reference_drops_alpha,
+        "the RGB a premultiplying reader would give, taken as the expected reading",
+        expected = "did not read as its RGB with alpha dropped",
+        check_rgba_reads_as("ctl_rgba", rgb_premultiplied())
+    );
+
+    // --- A reference that is not 8-bit RGB or RGBA is refused, naming the file -----------------------------------------
+
+    /// Each (colour type, depth, bytes for a 2x1 image) given is written and must be refused, naming the file and the
+    /// 8-bit RGB/RGBA domain; none may be read as some other image.
+    fn check_formats_refused(name: &str, formats: &[(png::ColorType, png::BitDepth, Vec<u8>)]) {
+        let dir = scratch(name);
+        for (i, (colour, depth, data)) in formats.iter().enumerate() {
+            let path = dir.join(format!("f{i}.png"));
+            write_raw(&path, 2, 1, *colour, *depth, data);
+            match Image::read_png(&path) {
+            Ok(image) => panic!("a {colour:?} {depth:?} reference was read as an image: {image:?}"),
+            Err(e) => assert!(
+                e.contains(&path.display().to_string()) && e.contains("8-bit RGB or RGBA"),
+                "a {colour:?} {depth:?} reference was refused without naming the file and the domain: {e}"
+            ),
+        }
+        }
+    }
+
+    #[test]
+    fn qa_m006_png_other_formats_refused() {
+        use png::{BitDepth::*, ColorType::*};
+        check_formats_refused(
+            "formats",
+            &[
+                (Rgb, Sixteen, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+                (Rgba, Sixteen, vec![9; 16]),
+                (Grayscale, Eight, vec![17, 200]),
+                (Grayscale, Sixteen, vec![1, 2, 3, 4]),
+                (GrayscaleAlpha, Eight, vec![17, 255, 200, 255]),
+            ],
+        );
+    }
+
+    negative_control!(
+        qa_m006_png_other_formats_refused,
+        "an 8-bit RGB reference given to the refusal check",
+        expected = "reference was read as an image",
+        check_formats_refused(
+            "ctl_formats",
+            &[(
+                png::ColorType::Rgb,
+                png::BitDepth::Eight,
+                vec![1, 2, 3, 4, 5, 6]
+            )]
+        )
+    );
+
+    // --- A damaged reference is refused, not a panic ------------------------------------------------------------------
+
+    /// A valid 7x5 RGB reference, cut to `keep` of its bytes (all of them when `keep` is `None`), must be refused naming
+    /// the file.
+    fn check_damaged_refused(name: &str, keep: Option<usize>) {
+        let path = scratch(name).join("damaged.png");
+        let data: Vec<u8> = (0..7 * 5 * 3).map(|i| (i * 37 % 256) as u8).collect();
+        write_raw(
+            &path,
+            7,
+            5,
+            png::ColorType::Rgb,
+            png::BitDepth::Eight,
+            &data,
+        );
+        if let Some(keep) = keep {
+            let bytes = fs::read(&path).unwrap();
+            fs::write(&path, &bytes[..keep.min(bytes.len())]).unwrap();
+        }
+        match Image::read_png(&path) {
+            Ok(_) => panic!("a damaged reference was read as an image"),
+            Err(e) => assert!(
+                e.contains(&path.display().to_string()),
+                "a damaged reference was refused without naming the file: {e}"
+            ),
+        }
+    }
+
+    #[test]
+    fn qa_m006_png_damaged_reference_refused() {
+        // Empty; the signature only; the header but no image data; the image data cut short.
+        for (i, keep) in [0, 8, 33, 50].into_iter().enumerate() {
+            check_damaged_refused(&format!("damaged_{i}"), Some(keep));
+        }
+        // Not a PNG at all.
+        let path = scratch("not_png").join("reference.png");
+        fs::write(&path, b"P6\n2 1\n255\n\x01\x02\x03\x04\x05\x06").unwrap();
+        assert!(
+            Image::read_png(&path).is_err_and(|e| e.contains(&path.display().to_string())),
+            "a file that is not a PNG was not refused naming the file"
+        );
+    }
+
+    negative_control!(
+        qa_m006_png_damaged_reference_refused,
+        "the undamaged file given to the refusal check",
+        expected = "a damaged reference was read as an image",
+        check_damaged_refused("ctl_damaged", None)
+    );
+
+    // --- The runner's writer and reader round-trip ---------------------------------------------------------------------
+
+    /// A w x h image whose every byte differs from its neighbours'.
+    fn pattern(w: u32, h: u32) -> Image {
+        Image {
+            width: w,
+            height: h,
+            rgb: (0..w * h * 3).map(|i| (i * 53 % 256) as u8).collect(),
+        }
+    }
+
+    /// Writes each image with the runner's writer and reads it back with its reader; the read must be `expected(image)`.
+    fn check_round_trip(name: &str, expected: impl Fn(&Image) -> Image) {
+        let dir = scratch(name);
+        for (w, h) in [(1, 1), (3, 2), (7, 5), (1, 9), (257, 1)] {
+            let image = pattern(w, h);
+            let path = dir.join(format!("{w}x{h}.png"));
+            image.write_png(&path).unwrap();
+            let read = Image::read_png(&path).unwrap();
+            assert!(
+                read == expected(&image),
+                "{w}x{h}: the image did not read back as written"
+            );
+        }
+    }
+
+    #[test]
+    fn qa_m006_png_round_trip() {
+        check_round_trip("round_trip", Image::clone);
+    }
+
+    negative_control!(
+        qa_m006_png_round_trip,
+        "the expected reading with its first byte changed by one step",
+        expected = "the image did not read back as written",
+        check_round_trip("ctl_round_trip", |i| {
+            let mut j = i.clone();
+            j.rgb[0] = j.rgb[0].wrapping_add(1);
+            j
+        })
+    );
+}
+
+mod route_column {
+    //! QA tests for the chart audit's edit 20 (12 Nov 2026, finding F18), written from the fix it states: the DECODE-preset
+    //! and ROUNDTRIP-preset goldens' `fixtures/golden/BASELINES.md` rows carry a route column, closed form or table, the two
+    //! ways R-925 items 1 and 2 give a shader feature to reach a chart; every current row is closed form; a change of route
+    //! is a recorded conversion under R-931, so the runner reads the column and refuses any other value. Each preset case is
+    //! found on disk, not from a list, and every check has a registered negative control (R-176).
+    //!
+    //! What a route row must still be: its hash checked against the reference (R-110) and its decision a recorded `R-n`
+    //! (R-110), the same refusals a row without a route has, so the new column opens no way around them.
+
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use sha2::{Digest, Sha256};
+    use validation::negative_control;
+    use xtask::golden;
+
+    /// The golden suites whose reference is the CPU decode at each pixel's chart point (audit F18).
+    const PRESET_SUITES: [&str; 2] = ["decode-preset", "roundtrip-preset"];
+
+    fn repo_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("qa_audit20_{name}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("scratch created");
+        dir
+    }
+
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).expect("dir created");
+        for entry in fs::read_dir(from).expect("dir read") {
+            let entry = entry.expect("entry");
+            let target = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), &target).expect("copied");
+            }
+        }
+    }
+
+    fn sha(path: &Path) -> String {
+        format!("{:x}", Sha256::digest(fs::read(path).expect("read")))
+    }
+
+    /// A markdown table line's cells, trimmed, with the outer pipes dropped.
+    fn cells(line: &str) -> Vec<String> {
+        line.trim()
+            .trim_matches('|')
+            .split('|')
+            .map(|c| c.trim().to_owned())
+            .collect()
+    }
+
+    /// Every preset case under `root`, as `<suite>/<case>`, from the case directories on disk.
+    fn preset_cases(root: &Path) -> Vec<String> {
+        let mut cases = Vec::new();
+        for suite in PRESET_SUITES {
+            for entry in fs::read_dir(root.join("fixtures/golden").join(suite)).expect("suite read")
+            {
+                let entry = entry.expect("entry");
+                if entry.path().is_dir() {
+                    cases.push(format!("{suite}/{}", entry.file_name().to_string_lossy()));
+                }
+            }
+        }
+        cases.sort();
+        cases
+    }
+
+    /// Each preset case under `root` has exactly one row in `baselines`, of four cells, case, hash, route and decision, its
+    /// route `closed form` and its hash the case's reference's. Returns how many cases were checked.
+    fn check_preset_rows(root: &Path, baselines: &str) -> usize {
+        let cases = preset_cases(root);
+        for case in &cases {
+            let rows: Vec<Vec<String>> = baselines
+                .lines()
+                .map(cells)
+                .filter(|c| c[0].trim_matches('`') == case)
+                .collect();
+            assert_eq!(
+                rows.len(),
+                1,
+                "{case}: {} BASELINES.md rows, not one",
+                rows.len()
+            );
+            let row = &rows[0];
+            assert_eq!(row.len(), 4, "{case}: its row has no route cell: {row:?}");
+            assert_eq!(
+                row[2], "closed form",
+                "{case}: its route is not closed form: {row:?}"
+            );
+            let reference = root
+                .join("fixtures/golden")
+                .join(case)
+                .join("reference.png");
+            assert_eq!(
+                row[1].trim_matches('`'),
+                sha(&reference),
+                "{case}: its row's hash is not its reference's"
+            );
+        }
+        cases.len()
+    }
+
+    // --- Every current preset row names closed form (edit 20: "every current row is closed form") ---------------------
+
+    /// The repo's BASELINES.md against the repo's preset cases; nine cases on disk today (TASK-M2-25's seven, TASK-M2-26's
+    /// two), so the check reads at least one row of each suite.
+    fn check_repo_preset_rows(baselines: &str) {
+        let n = check_preset_rows(&repo_root(), baselines);
+        assert!(n >= 9, "only {n} preset cases found on disk");
+    }
+
+    #[test]
+    fn qa_every_preset_row_is_closed_form() {
+        check_repo_preset_rows(
+            &fs::read_to_string(repo_root().join("fixtures/golden/BASELINES.md"))
+                .expect("baselines"),
+        );
+    }
+
+    negative_control!(
+        qa_every_preset_row_is_closed_form,
+        "the last preset row's route set to table",
+        expected = "its route is not closed form",
+        {
+            let text =
+                fs::read_to_string(repo_root().join("fixtures/golden/BASELINES.md")).unwrap();
+            let at = text.rfind("| closed form |").expect("a route cell");
+            let mut edited = text.clone();
+            edited.replace_range(at..at + "| closed form |".len(), "| table |");
+            check_repo_preset_rows(&edited);
+        }
+    );
+
+    /// The same check, as its own test so the dropped-cell control has a name of its own (one control per test).
+    #[test]
+    fn qa_every_preset_row_has_a_route_cell() {
+        check_repo_preset_rows(
+            &fs::read_to_string(repo_root().join("fixtures/golden/BASELINES.md"))
+                .expect("baselines"),
+        );
+    }
+
+    negative_control!(
+        qa_every_preset_row_has_a_route_cell,
+        "a preset row with its route cell dropped",
+        expected = "its row has no route cell",
+        check_repo_preset_rows(
+            &fs::read_to_string(repo_root().join("fixtures/golden/BASELINES.md"))
+                .unwrap()
+                .replacen(" | closed form |", " |", 1),
+        )
+    );
+
+    // --- The runner loads the repo's preset suites with their route rows ---------------------------------------------
+
+    /// Both preset suites under `root` load, each with at least one case.
+    fn check_suites_load(root: &Path) {
+        for suite in PRESET_SUITES {
+            let cases = golden::load_suite(root, suite)
+                .unwrap_or_else(|e| panic!("suite {suite} refused: {e}"));
+            assert!(!cases.is_empty(), "suite {suite} loaded no case");
+        }
+    }
+
+    #[test]
+    fn qa_runner_loads_preset_suites_with_routes() {
+        check_suites_load(&repo_root());
+    }
+
+    negative_control!(
+        qa_runner_loads_preset_suites_with_routes,
+        "the repo's preset suites with one route misspelt",
+        expected = "suite decode-preset refused",
+        check_suites_load(&preset_root("ctl_load", |t| with_latent_route(
+            t,
+            "closed  form"
+        )))
+    );
+
+    /// A scratch root holding the repo's preset suites, decisions.md, and the repo's BASELINES.md passed through `edit`.
+    fn preset_root(name: &str, edit: impl Fn(&str) -> String) -> PathBuf {
+        let root = scratch(name);
+        for suite in PRESET_SUITES {
+            copy_tree(
+                &repo_root().join("fixtures/golden").join(suite),
+                &root.join("fixtures/golden").join(suite),
+            );
+        }
+        fs::create_dir_all(root.join("docs/history")).expect("docs/history");
+        fs::copy(
+            repo_root().join("docs/history/decisions.md"),
+            root.join("docs/history/decisions.md"),
+        )
+        .expect("decisions");
+        let text = fs::read_to_string(repo_root().join("fixtures/golden/BASELINES.md"))
+            .expect("baselines");
+        fs::write(root.join("fixtures/golden/BASELINES.md"), edit(&text))
+            .expect("baselines written");
+        root
+    }
+
+    /// `decode-preset/latent`'s row, with its route cell replaced by `route`.
+    fn with_latent_route(text: &str, route: &str) -> String {
+        text.lines()
+            .map(|line| {
+                let c = cells(line);
+                if c[0] == "`decode-preset/latent`" && c.len() == 4 {
+                    format!("| {} | {} | {route} | {} |", c[0], c[1], c[3])
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Loads both preset suites of a scratch root whose `decode-preset/latent` row names `route`.
+    fn load_latent_route(name: &str, route: &str) -> Result<(), String> {
+        let root = preset_root(name, |t| with_latent_route(t, route));
+        for suite in PRESET_SUITES {
+            golden::load_suite(&root, suite)?;
+        }
+        Ok(())
+    }
+
+    // --- Both routes R-925 names load; nothing else does (R-925 items 1 and 2, R-931) --------------------------------
+
+    /// A row naming `closed form` and a row naming `table` both load: a recorded conversion to the table route is a row
+    /// the runner accepts.
+    fn check_both_routes_load(name: &str, routes: [&str; 2]) {
+        for route in routes {
+            load_latent_route(&format!("{name}_{}", route.replace(' ', "_")), route)
+                .unwrap_or_else(|e| panic!("route `{route}` was refused: {e}"));
+        }
+    }
+
+    #[test]
+    fn qa_closed_form_and_table_routes_load() {
+        check_both_routes_load("ok", ["closed form", "table"]);
+    }
+
+    negative_control!(
+        qa_closed_form_and_table_routes_load,
+        "a route spelled as R-922's lookup texture",
+        expected = "route `lookup texture` was refused",
+        check_both_routes_load("ctl_ok", ["closed form", "lookup texture"])
+    );
+
+    /// Each of `routes` in `decode-preset/latent`'s row is refused, the message naming the route.
+    fn check_routes_refused(name: &str, routes: &[&str]) {
+        for (k, route) in routes.iter().enumerate() {
+            match load_latent_route(&format!("{name}_{k}"), route) {
+                Ok(()) => panic!("route `{route}` was not refused"),
+                Err(e) => assert!(
+                    e.contains(&format!("`{route}`")) && e.contains("decode-preset/latent"),
+                    "route `{route}` refused for another reason: {e}"
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn qa_other_routes_are_refused() {
+        check_routes_refused(
+            "bad",
+            &[
+                "lookup texture",
+                "closed-form",
+                "CLOSED FORM",
+                "tables",
+                "closed form or table",
+                "R-925",
+                "",
+            ],
+        );
+    }
+
+    negative_control!(
+        qa_other_routes_are_refused,
+        "the table route, which is one of R-925's two",
+        expected = "route `table` was not refused",
+        check_routes_refused("ctl_bad", &["table"])
+    );
+
+    // --- A route row keeps R-110's refusals: its hash and its decision are still checked -----------------------------
+
+    /// A route row for `decode-preset/latent` whose hash is `roundtrip-preset/latent`'s is refused as a changed reference.
+    fn check_route_row_hash_checked(name: &str, wrong: bool) {
+        let other = sha(&repo_root().join("fixtures/golden/roundtrip-preset/latent/reference.png"));
+        let mine = sha(&repo_root().join("fixtures/golden/decode-preset/latent/reference.png"));
+        assert_ne!(other, mine, "the two references differ");
+        let root = preset_root(name, |t| {
+            if wrong {
+                t.replacen(
+                    &format!("`{mine}` | closed form"),
+                    &format!("`{other}` | closed form"),
+                    1,
+                )
+            } else {
+                t.to_owned()
+            }
+        });
+        match golden::load_suite(&root, "decode-preset") {
+            Ok(_) => panic!("a route row with another reference's hash loaded"),
+            Err(e) => assert!(
+                e.contains("changed without"),
+                "refused for another reason: {e}"
+            ),
+        }
+    }
+
+    #[test]
+    fn qa_route_row_hash_is_checked() {
+        check_route_row_hash_checked("hash", true);
+    }
+
+    negative_control!(
+        qa_route_row_hash_is_checked,
+        "the row's hash left right",
+        expected = "a route row with another reference's hash loaded",
+        check_route_row_hash_checked("ctl_hash", false)
+    );
+
+    /// A route row for `decode-preset/latent` whose decision is `decision` is refused with `refusal`.
+    fn check_route_row_decision(name: &str, decision: &str, refusal: &str) {
+        let root = preset_root(name, |t| {
+            t.lines()
+                .map(|line| {
+                    let c = cells(line);
+                    if c[0] == "`decode-preset/latent`" && c.len() == 4 {
+                        format!("| {} | {} | {} | {decision} |", c[0], c[1], c[2])
+                    } else {
+                        line.to_owned()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
+        match golden::load_suite(&root, "decode-preset") {
+            Ok(_) => panic!("a route row with decision `{decision}` loaded"),
+            Err(e) => assert!(e.contains(refusal), "refused for another reason: {e}"),
+        }
+    }
+
+    #[test]
+    fn qa_route_row_decision_is_checked() {
+        check_route_row_decision("unnamed", "re-made by hand", "names no decision");
+        check_route_row_decision(
+            "unrecorded",
+            "R-99999",
+            "which decisions.md does not record",
+        );
+    }
+
+    negative_control!(
+        qa_route_row_decision_is_checked,
+        "a recorded decision in the route row",
+        expected = "a route row with decision `R-931` loaded",
+        check_route_row_decision("ctl_decision", "R-931", "names no decision")
+    );
+}

@@ -16,7 +16,7 @@ experimental = ["wrapper-scripts"]
 filter = """
     binary_id(validation::qa_TASK-M0-24)
     | (binary_id(xtask::controls) & test(/^controls_on_this_workspace_skips_gui/))
-    | (binary_id(xtask::qa_TASK-M0-01) & test(=qa_cargo_xtask_alias_runs_deps))
+    | (binary_id(xtask::deps) & test(=graph::qa_cargo_xtask_alias_runs_deps))
     | (binary_id(xtask::screenshot) & test(/^screenshot_gui_surface/))
 """
 threads-required = "num-test-threads"
@@ -36,9 +36,9 @@ threads-required = "num-test-threads"
 # Applied per R-369.
 [[profile.default.overrides]]
 filter = """
-    (binary_id(=xtask::qa_TASK-M0-06_list) & test(=qa_m006_ci_list_lists_golden_cases_without_a_device))
-    | (binary_id(=xtask::qa_TASK-M0-06_runner) & test(=qa_m006_ci_golden_runner_renders))
-    | (binary_id(=xtask::qa_TASK-M0-22) & test(/^qa_m022_ci_(passes_when_every_control_trips|fails_on_)/))
+    (binary_id(=xtask::golden) & test(=list::qa_m006_ci_list_lists_golden_cases_without_a_device))
+    | (binary_id(=xtask::ci) & test(=golden_in_ci::qa_m006_ci_golden_runner_renders))
+    | (binary_id(=xtask::ci) & test(/^controls_step::qa_m022_ci_(passes_when_every_control_trips|fails_on_)/))
 """
 test-group = "xtask-cargo"
 
@@ -50,7 +50,7 @@ test-group = "xtask-cargo"
 # stays after that one, whose filter the negative controls in `qa_ops_nextest_cargo_group` edit at the binary's first
 # mention. Applied per R-369.
 [[profile.default.overrides]]
-filter = "binary_id(=xtask::qa_TASK-M0-06_list) & test(=qa_m006_ci_list_lists_golden_cases_without_a_device)"
+filter = "binary_id(=xtask::golden) & test(=list::qa_m006_ci_list_lists_golden_cases_without_a_device)"
 threads-required = "num-test-threads"
 
 # The tests that exercise TASK-M2-26's own source run first in any run that selects them, ahead of their packages'
@@ -214,13 +214,12 @@ default-filter = """
         | binary_id(=validation::tier_n_gpu)
         | binary_id(=validation::tier_l_gpu)
         | binary_id(=xtask::build_kernel)
-        | binary_id(=xtask::qa_TASK-M0-14)
         | binary_id(=xtask::fragment_wgsl)
         | binary_id(=xtask::hold_gated)
         | binary_id(=validation::qa_TASK-M0-24)
         | (binary_id(=xtask::controls) & test(/^controls_on_this_workspace_skips_gui/))
-        | (binary_id(=xtask::qa_TASK-M0-01) & test(=qa_cargo_xtask_alias_runs_deps))
-        | (binary_id(=xtask::qa_TASK-M0-06_list) & test(=qa_m006_ci_list_lists_golden_cases_without_a_device))
+        | (binary_id(=xtask::deps) & test(=graph::qa_cargo_xtask_alias_runs_deps))
+        | (binary_id(=xtask::golden) & test(=list::qa_m006_ci_list_lists_golden_cases_without_a_device))
         | (binary_id(=xtask::screenshot) & test(/^screenshot_gui_surface/))
     )
 """
@@ -241,7 +240,7 @@ success-output = "immediate"
 # test thread. Validation's `qa_TASK-M0-24` joins them: it runs `cargo test --doc` and `cargo tree` on the workspace; when
 # it still listed the workspace with `--features controls` (until R-909), in a `ci` shard that rebuild left `ci (4)`
 # 13 MiB free on a 72 GB runner (run 41756812074). It is not in xtask, so each job that runs
-# this profile has a step that names validation. `xtask ci --list`'s test in `qa_TASK-M0-06_list` joins them, that one
+# this profile has a step that names validation. `xtask ci --list`'s test in `xtask/tests/golden.rs` joins them, that one
 # test, as its binary's others build nothing: the same listing in a `ci` shard took `ci (3)`'s `target/debug/deps` from
 # 17 GB to 42 GB (run 41775231980). Applied per R-369.
 [profile.ci-workspace]
@@ -249,8 +248,8 @@ fail-fast = false
 default-filter = """
     binary_id(=validation::qa_TASK-M0-24)
     | (binary_id(=xtask::controls) & test(/^controls_on_this_workspace_skips_gui/))
-    | (binary_id(=xtask::qa_TASK-M0-01) & test(=qa_cargo_xtask_alias_runs_deps))
-    | (binary_id(=xtask::qa_TASK-M0-06_list) & test(=qa_m006_ci_list_lists_golden_cases_without_a_device))
+    | (binary_id(=xtask::deps) & test(=graph::qa_cargo_xtask_alias_runs_deps))
+    | (binary_id(=xtask::golden) & test(=list::qa_m006_ci_list_lists_golden_cases_without_a_device))
     | (binary_id(=xtask::screenshot) & test(/^screenshot_gui_surface/))
 """
 
@@ -292,7 +291,6 @@ default-filter = """
     | binary_id(=validation::tier_n_gpu)
     | binary_id(=validation::tier_l_gpu)
     | binary_id(=xtask::build_kernel)
-    | binary_id(=xtask::qa_TASK-M0-14)
     | binary_id(=xtask::fragment_wgsl)
     | binary_id(=xtask::hold_gated)
 """
@@ -442,7 +440,7 @@ default-filter = """
     | binary_id(=validation::qa_TASK-M2-25_gpu)
     | binary_id(=validation::parity_harness_gpu)
     | binary_id(=validation::tier_l_gpu)
-    | binary_id(=xtask::qa_TASK-M0-14)
+    | (binary_id(=xtask::build_kernel) & test(/^spirv_module::/))
     | binary_id(=xtask::fragment_wgsl)
     | binary_id(=xtask::hold_gated)
     | binary_id(=engine::path_bitwise)
@@ -534,7 +532,6 @@ default-filter = """
     | (binary_id(=validation::parity_harness_gpu) & test(=three_pairs_hamiltonian))
     | (binary_id(=xtask::build_kernel) & not test(=build_kernel_runs_in_ci) & not test(=build_kernel_listed_in_ci))
     | binary_id(=xtask::fragment_wgsl)
-    | binary_id(=xtask::qa_TASK-M0-14)
     | (binary_id(=validation) & test(/^gpu::tests::(metal_hosted_probe|compute_fast_math_|gpu_harness_)/))
     | (binary_id(=engine) & test(/^compute::tests::compute_entry_/))
     | (binary_id(=gui) & test(/^tests::mock_lattice::lattice_/))

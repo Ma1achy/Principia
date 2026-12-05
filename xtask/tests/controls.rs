@@ -775,3 +775,378 @@ validation::negative_control!(
     expected = "\"cannot run cargo metadata\" not in",
     check_reached_cargo("m022-unknown", &without_cargo("m022-unknown"))
 );
+
+mod finding_output {
+    //! qa's tests for TASK-M0-34, written from REQ-VAL-167 (R-236, R-244) and philosophy §4.4: "When a registered control
+    //! fails to make its test fail, `xtask/src/controls.rs`'s finding (`ControlPasses` / `WrongPanic`) must include that
+    //! control's own output, and must not say it \"leaves it passing\""; verify: "a scratch control that leaves its test
+    //! passing, and one that fails it with the wrong panic, each show that control's output in `cargo xtask controls`'s
+    //! finding".
+    //!
+    //! Each test runs `xtask controls` on one copy of the fixture `fixtures/controls_qa_m0_34/output_kept`, whose three
+    //! controls each fail to make their test fail and each write a marker of their own (see its `src/lib.rs`), and looks
+    //! for that marker in the finding naming that test: the lines from `xtask controls: <crate>: test `<name>`` up to
+    //! the next line xtask starts. Each has a negative control (R-176): the same check for the marker of another
+    //! control, which must not be in that finding, so the check tells one control's output from another's.
+
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+    use std::sync::OnceLock;
+
+    use validation::spawn::Spawn;
+
+    use super::own_target::{fixture_files, Lease, FIXTURES};
+
+    const LEAKY: &str = "QA_M034_LEAKY_MARKER";
+    const WRONG: &str = "QA_M034_WRONG_PANIC_MARKER";
+    const AFTER: &str = "QA_M034_AFTER_MARKER";
+
+    /// The outcome of the one `xtask controls` run on the fixture.
+    struct Verdict {
+        ok: bool,
+        stderr: String,
+    }
+
+    /// `xtask controls --manifest-path` on a copy of the fixture, outside the workspace, with the `validation` path made
+    /// absolute, in its fixture type's directory, held while it runs (REQ-VAL-164, R-270); run once per process and
+    /// shared. The copy is kept across runs (R-231).
+    fn verdict() -> &'static Verdict {
+        static RUN: OnceLock<Verdict> = OnceLock::new();
+        RUN.get_or_init(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            let mut files = fixture_files(&root.join("fixtures/controls_qa_m0_34/output_kept"));
+            for (path, bytes) in &mut files {
+                if path == Path::new("Cargo.toml") {
+                    *bytes = String::from_utf8_lossy(bytes)
+                        .replace(
+                            "../../../crates/validation",
+                            &validation::paths::escaped(&root.join("crates/validation")),
+                        )
+                        .into_bytes();
+                }
+            }
+            files.push((
+                PathBuf::from("Cargo.lock"),
+                std::fs::read(root.join("Cargo.lock")).unwrap(),
+            ));
+            let target = Lease::take(FIXTURES, Some("controls_qa_m0_34"));
+            let manifest = target.copy("output_kept", &files).join("Cargo.toml");
+            let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+                .args(["controls", "--manifest-path"])
+                .arg(&manifest)
+                .env("CARGO_TARGET_DIR", target.dir())
+                .timed_output()
+                .expect("run xtask controls");
+            Verdict {
+                ok: output.status.success(),
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            }
+        })
+    }
+
+    /// The finding naming `test`: its line and the lines after it, up to the next line xtask starts.
+    fn finding(stderr: &str, test: &str) -> Option<String> {
+        let head = format!("xtask controls: qa_controls_m034: test `{test}`");
+        let mut lines = stderr.lines().skip_while(|line| !line.starts_with(&head));
+        let first = lines.next()?;
+        let rest = lines
+            .take_while(|line| !line.starts_with("xtask controls:") && !line.starts_with("xtask:"));
+        Some(
+            std::iter::once(first)
+                .chain(rest)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    }
+
+    /// REQ-VAL-167: the command fails, its finding for `test` holds `marker` (from that control's own output) and does
+    /// not say "leaves it passing".
+    fn check_output_in_finding(v: &Verdict, test: &str, marker: &str) {
+        assert!(
+            !v.ok,
+            "controls that do not make their tests fail passed the command:\n{}",
+            v.stderr
+        );
+        let Some(found) = finding(&v.stderr, test) else {
+            panic!("no finding names test `{test}`:\n{}", v.stderr);
+        };
+        assert!(
+        found.contains(marker),
+        "the control's output ({marker}) is not in the finding for `{test}`:\n{found}\n\nfull stderr:\n{}",
+        v.stderr
+    );
+        assert!(
+            !found.contains("leaves it passing"),
+            "the finding for `{test}` says \"leaves it passing\":\n{found}"
+        );
+    }
+
+    /// A control that leaves its test passing (`ControlPasses`): what it printed is in the finding.
+    #[test]
+    fn qa_m034_leaky_control_output_is_in_its_finding() {
+        check_output_in_finding(verdict(), "leaks", LEAKY);
+    }
+
+    /// A control that panics without its expected message (`WrongPanic`, R-212): its panic is in the finding, which
+    /// says so.
+    #[test]
+    fn qa_m034_wrong_panic_control_output_is_in_its_finding() {
+        let v = verdict();
+        check_output_in_finding(v, "misfires", WRONG);
+        let found = finding(&v.stderr, "misfires").unwrap();
+        assert!(
+            found.contains("panicked without its expected message"),
+            "the finding for `misfires` does not name the wrong panic:\n{found}"
+        );
+    }
+
+    /// A control whose output holds a line `failures:` (a child's libtest report embedded in it): the output after that
+    /// line is the control's own too, and is in the finding.
+    #[test]
+    fn qa_m034_control_output_after_a_failures_line_is_in_its_finding() {
+        check_output_in_finding(verdict(), "nests", AFTER);
+    }
+
+    validation::negative_control!(
+        qa_m034_leaky_control_output_is_in_its_finding,
+        "another control's marker, which the leaky control's finding must not hold",
+        expected =
+            "the control's output (QA_M034_WRONG_PANIC_MARKER) is not in the finding for `leaks`",
+        check_output_in_finding(verdict(), "leaks", WRONG)
+    );
+
+    validation::negative_control!(
+        qa_m034_wrong_panic_control_output_is_in_its_finding,
+        "another control's marker, which the wrong-panic control's finding must not hold",
+        expected =
+            "the control's output (QA_M034_LEAKY_MARKER) is not in the finding for `misfires`",
+        check_output_in_finding(verdict(), "misfires", LEAKY)
+    );
+
+    validation::negative_control!(
+        qa_m034_control_output_after_a_failures_line_is_in_its_finding,
+        "another control's marker, which the nested control's finding must not hold",
+        expected = "the control's output (QA_M034_LEAKY_MARKER) is not in the finding for `nests`",
+        check_output_in_finding(verdict(), "nests", LEAKY)
+    );
+}
+
+mod abort {
+    //! qa's tests for TASK-M0-34 (REQ-VAL-167, R-236, R-244): the finding of a control that did not make its test fail
+    //! carries that control's own output. `cargo xtask controls` runs `cargo test --no-fail-fast`, so one test target
+    //! can end without libtest's closing report (a test aborts the process: `std::process::abort`, a stack overflow)
+    //! and the next targets still run. The output of each control in those later targets must still be read, and be
+    //! that control's alone.
+    //!
+    //! `STDOUT` is the stdout of `cargo test --no-fail-fast` (rustc 1.9x, thread ids removed) on a scratch crate with
+    //! four test targets: `a_silent` (a failing test that prints nothing), `b_abort` (one test fails, then another
+    //! calls `std::process::abort()`), `c_after` and `d_later` (one failing test each, panicking with a marker).
+    //! Each check has its negative control (R-176): the same check for another test's marker.
+
+    use xtask::controls::parse_outputs;
+
+    const STDOUT: &str = "
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test silent_negative_control ... FAILED
+
+failures:
+
+failures:
+    silent_negative_control
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test fails_negative_control ... FAILED
+
+running 1 test
+test after_negative_control ... FAILED
+
+failures:
+
+---- after_negative_control stdout ----
+
+thread 'after_negative_control' panicked at tests/c_after.rs:1:39:
+AFTER_MARKER
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    after_negative_control
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test later_negative_control ... FAILED
+
+failures:
+
+---- later_negative_control stdout ----
+
+thread 'later_negative_control' panicked at tests/d_later.rs:1:39:
+LATER_MARKER
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    later_negative_control
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+";
+
+    /// The one output `parse_outputs` keeps for `test` holds `marker` and nothing of libtest's closing report or of
+    /// another target.
+    fn check(test: &str, marker: &str) {
+        let outputs = parse_outputs(STDOUT);
+        let Some(kept) = outputs.get(test) else {
+            panic!("no output kept for `{test}`: {outputs:#?}");
+        };
+        assert_eq!(
+            kept.len(),
+            1,
+            "`{test}` has {} outputs: {kept:#?}",
+            kept.len()
+        );
+        let kept = &kept[0];
+        assert!(
+            kept.contains(marker),
+            "the output kept for `{test}` does not hold {marker}:\n{kept}"
+        );
+        assert!(
+            !kept.contains("test result:") && !kept.contains("running 1 test"),
+            "the output kept for `{test}` runs past its target's list of failures:\n{kept}"
+        );
+    }
+
+    /// The target right after the aborted one: its control's output is kept, and stops at its own list of failures.
+    #[test]
+    fn qa_m034_output_after_an_aborted_target_is_its_own() {
+        check("after_negative_control", "AFTER_MARKER");
+    }
+
+    /// A later target: its control's output is still found.
+    #[test]
+    fn qa_m034_output_two_targets_after_an_aborted_target_is_kept() {
+        check("later_negative_control", "LATER_MARKER");
+    }
+
+    validation::negative_control!(
+    qa_m034_output_after_an_aborted_target_is_its_own,
+    "the later target's marker, which the output of the target after the aborted one must not hold",
+    expected = "the output kept for `after_negative_control` does not hold LATER_MARKER",
+    check("after_negative_control", "LATER_MARKER")
+);
+
+    validation::negative_control!(
+        qa_m034_output_two_targets_after_an_aborted_target_is_kept,
+        "the earlier target's marker, which the later target's output must not hold",
+        expected = "the output kept for `later_negative_control` does not hold AFTER_MARKER",
+        check("later_negative_control", "AFTER_MARKER")
+    );
+}
+
+mod abort_plural {
+    //! qa's tests for TASK-M0-34 (REQ-VAL-167, R-236, R-244): the finding of a control that did not make its test fail
+    //! carries that control's own output, also for a target run after one that died without libtest's closing report.
+    //!
+    //! `qa_TASK-M0-34_abort.rs` covers a target of one test (`running 1 test`) after the aborted one. Here the target
+    //! after the aborted one runs several tests (`running 3 tests`, libtest's plural form) and two of them fail, so
+    //! both of their outputs must be kept, each its own, and none may run on into libtest's closing report.
+    //! `STDOUT` has libtest's plain-text layout (as `cargo test --no-fail-fast` prints it): a target `b_abort` that
+    //! reports one `FAILED` and then aborts (no `failures:` list, no `test result:`), then `c_many` with three tests.
+    //! Each check has its negative control (R-176): the same check for the other test's marker.
+
+    use xtask::controls::parse_outputs;
+
+    const STDOUT: &str = "
+running 2 tests
+test aborted_negative_control ... FAILED
+
+running 3 tests
+test passes_fine ... ok
+test first_negative_control ... FAILED
+test second_negative_control ... FAILED
+
+failures:
+
+---- first_negative_control stdout ----
+
+thread 'first_negative_control' panicked at tests/c_many.rs:1:39:
+FIRST_MARKER
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- second_negative_control stdout ----
+
+thread 'second_negative_control' panicked at tests/c_many.rs:2:39:
+SECOND_MARKER
+
+
+failures:
+    first_negative_control
+    second_negative_control
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+";
+
+    /// The one output `parse_outputs` keeps for `test` holds `marker` and nothing of libtest's closing report.
+    fn check(test: &str, marker: &str) {
+        let outputs = parse_outputs(STDOUT);
+        let Some(kept) = outputs.get(test) else {
+            panic!("no output kept for `{test}`: {outputs:#?}");
+        };
+        assert_eq!(
+            kept.len(),
+            1,
+            "`{test}` has {} outputs: {kept:#?}",
+            kept.len()
+        );
+        let kept = &kept[0];
+        assert!(
+            kept.contains(marker),
+            "the output kept for `{test}` does not hold {marker}:\n{kept}"
+        );
+        assert!(
+            !kept.contains("test result:") && !kept.contains("    second_negative_control"),
+            "the output kept for `{test}` runs past its target's list of failures:\n{kept}"
+        );
+    }
+
+    /// The first failing test of a many-test target after the aborted one: its output is kept, and is its own.
+    #[test]
+    fn qa_m034_first_output_of_a_plural_target_after_an_abort_is_kept() {
+        check("first_negative_control", "FIRST_MARKER");
+    }
+
+    /// The second failing test of that target: its output is kept, and stops at libtest's list of failures.
+    #[test]
+    fn qa_m034_second_output_of_a_plural_target_after_an_abort_is_kept() {
+        check("second_negative_control", "SECOND_MARKER");
+    }
+
+    validation::negative_control!(
+        qa_m034_first_output_of_a_plural_target_after_an_abort_is_kept,
+        "the second test's marker, which the first test's output must not hold",
+        expected = "the output kept for `first_negative_control` does not hold SECOND_MARKER",
+        check("first_negative_control", "SECOND_MARKER")
+    );
+
+    validation::negative_control!(
+        qa_m034_second_output_of_a_plural_target_after_an_abort_is_kept,
+        "the first test's marker, which the second test's output must not hold",
+        expected = "the output kept for `second_negative_control` does not hold FIRST_MARKER",
+        check("second_negative_control", "FIRST_MARKER")
+    );
+}
