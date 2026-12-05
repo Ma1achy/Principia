@@ -12,3 +12,4 @@ pub mod encode;
 pub mod fragment;
 pub mod parity;
 pub mod survey;
+pub mod survey_variants;

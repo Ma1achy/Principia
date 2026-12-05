@@ -271,6 +271,9 @@ fn check_charts(expect: Expect) {
             DecodeChart::EuclidPlane => check_chart::<EuclidPlane<f32>>(which, expect),
             DecodeChart::BurrauThetaK => check_chart::<BurrauThetaK<f32>>(which, expect),
             DecodeChart::ThirdBody => check_chart::<kernel::chart::ThirdBody<f32>>(which, expect),
+            DecodeChart::BurrauLattice => {
+                check_chart::<kernel::chart::BurrauLattice<f32>>(which, expect)
+            }
         }
     }
 }

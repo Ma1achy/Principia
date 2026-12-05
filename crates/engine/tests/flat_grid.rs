@@ -818,3 +818,939 @@ negative_control!(
     expected = "texel and sample disagree",
     check_cover(1)
 );
+
+mod copy_offsets {
+    //! The flat grid's copy offsets (`engine::variants`, on `FlatGrid`): copy 0 at the centre, copy `k` at Halton (2,3)
+    //! point `k` minus ½ in units of the texel.
+    //!
+    //! **The criteria, fixed before the first run.**
+    //! - copy 0's point is the texel's centre `((x + ½)/W, (y + ½)/W)`, bit for bit, and its offset is exactly `(0, 0)`;
+    //! - copy `k`'s point, for k = 1..=15, is `((x + ½ + oₓ)/W, (y + ½ + o_y)/W)` with `o = Halton(k) − ½`, equal bit for
+    //!   bit to the CPU field's `ensemble::point` on a `W × W` quad over the same window, for every sample of a depth-1
+    //!   grid;
+    //! - the records of copy `k` are the decode of that point: the records `latent_copies` writes for copy `k` equal
+    //!   `latent_records`' on a grid whose points were moved there, here checked as copy 0 of `latent_copies` equal
+    //!   `latent_records` word for word, and copy 1's differing from copy 0's in some record.
+    //!
+    //! **Controls.** The offsets applied along the swapped axes; copy 0 given copy 1's offset; the copies not offset.
+
+    use engine::contract::sim_config::{Horizon, SimConfig, Window};
+    use engine::field::ensemble::{offset, point};
+    use engine::field::latent;
+    use engine::first_slice::{uniforms, Quad};
+    use engine::flat_grid::FlatGrid;
+    use kernel::chart::Latent;
+    use validation::negative_control;
+
+    fn quad(grid: &FlatGrid) -> Quad<Latent<f32>> {
+        let e = |k: usize| {
+            let mut q = [0.0f32; 8];
+            q[k] = 1.0;
+            q
+        };
+        Quad {
+            chart: Latent {
+                z0: [0.180, 0.410, 0.0, -0.227, 0.0, 0.312, 0.333, 0.333].map(|x: f64| x as f32),
+                q1: e(0),
+                q2: e(1),
+            },
+            window: Window::SQUARE,
+            size: [grid.width(), grid.width()],
+        }
+    }
+
+    fn check_points(grid: &FlatGrid, at: impl Fn(&FlatGrid, usize, u32) -> [f64; 2]) {
+        let q = quad(grid);
+        let w = grid.width();
+        for i in 0..grid.samples() {
+            let [x, y] = grid.texel(i);
+            let cpu_i = y * w + x;
+            assert_eq!(
+                at(grid, i, 0).map(f64::to_bits),
+                grid.point(i).map(f64::to_bits),
+                "sample {i}: copy 0 is not the centre"
+            );
+            for k in 1..=15 {
+                assert_eq!(
+                    {
+                        let [s, t] = at(grid, i, k);
+                        q.window.at(s, t).map(f64::to_bits)
+                    },
+                    point(&q, cpu_i, k).map(f64::to_bits),
+                    "sample {i}: copy {k}'s point is not the CPU field's"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn copy_offsets() {
+        assert_eq!(offset(0), [0.0, 0.0]);
+        check_points(&FlatGrid::new(1), |g, i, k| g.copy_point(i, k));
+    }
+
+    negative_control!(
+        copy_offsets,
+        "the offsets applied along the swapped axes",
+        expected = "is not the CPU field's",
+        check_points(&FlatGrid::new(1), |g, i, k| {
+            if k == 0 {
+                return g.point(i);
+            }
+            let [x, y] = g.texel(i);
+            let w = g.width() as f64;
+            let [ox, oy] = offset(k);
+            [(x as f64 + 0.5 + oy) / w, (y as f64 + 0.5 + ox) / w]
+        })
+    );
+
+    negative_control!(
+        copy_offsets_copy0,
+        "copy 0 given copy 1's offset",
+        expected = "copy 0 is not the centre",
+        check_points(&FlatGrid::new(1), |g, i, k| g.copy_point(i, k.max(1)))
+    );
+
+    fn records(copies: u32) -> (engine::flat_grid::Slots, engine::flat_grid::Slots) {
+        let g = FlatGrid::new(0);
+        let q = quad(&g);
+        let sim = SimConfig {
+            horizon: Horizon { t: 1.0 },
+            ..q.sim_key()
+        };
+        let key = uniforms(1.0).expect("the march key");
+        let k_stop = key.loop_values.horizon_steps;
+        let base = g
+            .latent_records(&latent(&sim), Window::SQUARE, &sim, key.radius, k_stop)
+            .expect("records");
+        let all = g
+            .latent_copies(
+                &latent(&sim),
+                Window::SQUARE,
+                &sim,
+                key.radius,
+                k_stop,
+                copies,
+            )
+            .expect("copies");
+        (base, all)
+    }
+
+    fn check_records(base: &engine::flat_grid::Slots, all: &engine::flat_grid::Slots) {
+        let n = base.len();
+        assert_eq!(all.len(), n * 2, "two copies of the samples");
+        assert_eq!(
+            &all.records[..base.records.len()],
+            &base.records[..],
+            "copy 0's records are not the centre's"
+        );
+        assert_ne!(
+            &all.records[base.records.len()..],
+            &base.records[..],
+            "copy 1's records are copy 0's"
+        );
+    }
+
+    #[test]
+    fn copy_offsets_records() {
+        let (base, all) = records(1);
+        check_records(&base, &all);
+    }
+
+    negative_control!(
+        copy_offsets_records,
+        "copies that are not offset",
+        expected = "copy 1's records are copy 0's",
+        {
+            let (base, _) = records(1);
+            check_records(&base, &base.repeated(1));
+        }
+    );
+}
+
+mod ftle_off_no_shadow {
+    //! The shadow-off variants hold no shadow state, and no ensemble variant exists (`engine::variants`,
+    //! `kernel::stage::survey_variants`).
+    //!
+    //! **The criteria, fixed before the first run.**
+    //! - every shadow-off variant has zero shadow words and four bindings (the uniform, the thresholds, the records, the
+    //!   slots); every shadow-on one has the shadow's words and six; in the kernel's source the shadow-off entry's
+    //!   parameters name no `shadows` buffer and no Benettin uniform;
+    //! - no kernel survey entry is named for the ensemble or the copies: every entry is the default or an occupant's, with
+    //!   the shadow off or on;
+    //! - E = 0 dispatches no copy beside copy 0: the plan holds one survey step, `copy_index` 0.
+    //!
+    //! **Controls.** A shadow-off variant with shadow words; a shadow-off entry that binds `shadows`; an entry named for
+    //! the ensemble; a plan at E = 0 that dispatches a copy.
+
+    use std::path::Path;
+
+    use engine::flat_grid::{plan, Step};
+    use engine::variants::SurveyVariant;
+    use validation::negative_control;
+
+    fn source() -> String {
+        let p =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../kernel/src/stage/survey_variants.rs");
+        std::fs::read_to_string(p).expect("the kernel's survey variants")
+    }
+
+    /// The parameter list of the macro's shadow-off entry in `source`.
+    fn off_entry_params(source: &str) -> &str {
+        let from = source.find("pub fn $off(").expect("the off entry");
+        let rest = &source[from..];
+        &rest[..rest.find(") {").expect("its parameters")]
+    }
+
+    fn check_state(shadow_words: impl Fn(SurveyVariant) -> usize, off_params: &str) {
+        for v in SurveyVariant::all() {
+            if v.ftle {
+                assert_eq!(v.bindings(), 6);
+                assert!(shadow_words(v) > 0, "a shadow-on variant holds no shadow");
+            } else {
+                assert_eq!(
+                    v.bindings(),
+                    4,
+                    "a shadow-off variant binds more than four buffers"
+                );
+                assert_eq!(
+                    shadow_words(v),
+                    0,
+                    "a shadow-off variant holds shadow state"
+                );
+            }
+        }
+        assert!(
+            !off_params.contains("shadows") && !off_params.contains("FtleUniforms"),
+            "the shadow-off entry binds shadow state"
+        );
+    }
+
+    #[test]
+    fn ftle_off_no_shadow() {
+        let s = source();
+        check_state(SurveyVariant::shadow_words, off_entry_params(&s));
+    }
+
+    negative_control!(
+        ftle_off_no_shadow,
+        "a shadow-off variant with shadow words",
+        expected = "a shadow-off variant holds shadow state",
+        check_state(|_| 16, off_entry_params(&source()))
+    );
+
+    negative_control!(
+        ftle_off_no_shadow_binding,
+        "a shadow-off entry that binds the shadow buffer",
+        expected = "the shadow-off entry binds shadow state",
+        check_state(
+            SurveyVariant::shadow_words,
+            "pub fn $off(shadows: &mut [u32]"
+        )
+    );
+
+    fn check_no_ensemble(entries: &[&str]) {
+        for e in entries {
+            assert!(
+                !e.contains("ensemble") && !e.contains("copies") && !e.contains("copy"),
+                "an entry is named for the ensemble: {e}"
+            );
+        }
+    }
+
+    #[test]
+    fn ftle_off_no_ensemble_variant() {
+        let mut entries: Vec<&str> = SurveyVariant::all().iter().map(|v| v.entry()).collect();
+        check_no_ensemble(&entries);
+        // The kernel's own entry functions, read from its source: the survey's and the variants'.
+        let kernel = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kernel/src/stage");
+        let text = [
+            source(),
+            std::fs::read_to_string(kernel.join("survey.rs")).expect("survey"),
+        ]
+        .join("\n");
+        let spirv: Vec<&str> = text
+            .split("#[spirv(compute(threads(")
+            .skip(1)
+            .filter_map(|b| b.split("pub fn ").nth(1)?.split(['(', '<']).next())
+            .collect();
+        assert!(spirv.len() >= 4, "the source read finds the entries");
+        entries.extend(spirv);
+        check_no_ensemble(&entries);
+    }
+
+    negative_control!(
+        ftle_off_no_ensemble_variant,
+        "an entry named for the ensemble",
+        expected = "an entry is named for the ensemble",
+        check_no_ensemble(&["stage_survey_survey", "stage_survey_ensemble"])
+    );
+
+    fn check_e0(steps: &[Step]) {
+        let copies: Vec<u32> = steps
+            .iter()
+            .filter_map(|s| match s {
+                Step::Survey { copy_index, .. } => Some(*copy_index),
+                Step::Resolve { .. } => None,
+            })
+            .collect();
+        assert_eq!(copies, [0], "E = 0 dispatches a copy beside copy 0");
+    }
+
+    #[test]
+    fn ftle_off_e0_dispatches_no_copy() {
+        check_e0(&plan(64, 0));
+    }
+
+    negative_control!(
+        ftle_off_e0_dispatches_no_copy,
+        "a plan at E = 0 that dispatches a copy",
+        expected = "E = 0 dispatches a copy beside copy 0",
+        check_e0(&plan(64, 1))
+    );
+}
+
+mod occupant_ftle_baked {
+    //! The occupant and the shadow are baked into the survey's entries (`kernel::stage::survey_variants`,
+    //! `engine::variants`), never branched on at run time.
+    //!
+    //! **The criteria, fixed before the first run.**
+    //! - `occupant_ftle_baked`: every compiled (occupant, shadow) pair names its own entry, nine of them, and each entry is
+    //!   a function in the kernel's source; the default occupant with the shadow is refused.
+    //! - `occupant_ftle_baked_no_branch`: no `if` in the kernel's variant lanes reads the shadow, the occupant or a
+    //!   variant, and the per-dispatch uniform (`SurveyUniforms`) is the two rows it was, with no field for either.
+    //! - `occupant_ftle_baked_e`: E = 0 and E = 3 dispatch the one entry: the plans' survey steps differ only in
+    //!   `copy_index`, and the selected variant is the same.
+    //! - `occupant_ftle_baked_same_sample`: for each stepper, a march with the shadow on writes the `SimState` the
+    //!   march with it off writes, word for word but the `S` word, which holds the shadow's sum, on the same records.
+    //!
+    //! **Controls.** Two pairs sharing an entry; an `if` on the shadow in a lane; a plan whose copy 3 names another
+    //! entry; a shadow-on march compared with another occupant's shadow-off march.
+
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    use engine::contract::sim_config::{SimConfig, Window};
+    use engine::field::latent;
+    use engine::first_slice::{uniforms, Quad};
+    use engine::flat_grid::{plan, survey_uniforms, FlatGrid, Slots, Step};
+    use engine::variants::{Selection, SurveyOccupant, SurveyVariant};
+    use kernel::chart::Latent;
+    use kernel::driver::advance::Advance;
+    use kernel::driver::benettin::BenettinParams;
+    use kernel::occupant::kdk::Kdk;
+    use kernel::occupant::rk4::Rk4;
+    use kernel::occupant::yoshida4::Yoshida4;
+    use kernel::occupant::yoshida6::Yoshida6;
+    use kernel::stage::survey::{load_state, read_record, record_words, state_words};
+    use kernel::stage::survey_variants::{ftle_lane, shadow_words, variant_lane, FtleUniforms};
+    use validation::negative_control;
+
+    fn kernel_source() -> String {
+        let p =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../kernel/src/stage/survey_variants.rs");
+        std::fs::read_to_string(p).expect("the kernel's survey variants")
+    }
+
+    fn check_entries(entries: &[&str], source: &str) {
+        let distinct: BTreeSet<&&str> = entries.iter().collect();
+        assert_eq!(
+            distinct.len(),
+            9,
+            "two variants share an entry: {entries:?}"
+        );
+        for e in entries.iter().filter(|e| e.contains("_variants_")) {
+            let f = e.trim_start_matches("stage_survey_variants_");
+            assert!(
+                source.contains(&format!("{f},")) || source.contains(&format!(", {f};")),
+                "the kernel names no entry {f}"
+            );
+        }
+    }
+
+    /// Naga writes a name ending in a digit with a `_` after it, so no pipeline would find the entry under the name the
+    /// kernel's source gives it.
+    fn check_names(entries: &[&str]) {
+        for e in entries {
+            assert!(
+                !e.ends_with(|c: char| c.is_ascii_digit()),
+                "the entry {e} ends in a digit, which naga renames"
+            );
+        }
+    }
+
+    #[test]
+    fn occupant_ftle_baked_names() {
+        let all = SurveyVariant::all();
+        let entries: Vec<&str> = all.iter().map(|v| v.entry()).collect();
+        check_names(&entries);
+    }
+
+    negative_control!(
+        occupant_ftle_baked_names,
+        "an entry named for the rk4 occupant with no letter after it",
+        expected = "ends in a digit",
+        check_names(&["stage_survey_variants_survey_rk4"])
+    );
+
+    #[test]
+    fn occupant_ftle_baked() {
+        let all = SurveyVariant::all();
+        let entries: Vec<&str> = all.iter().map(|v| v.entry()).collect();
+        check_entries(&entries, &kernel_source());
+        assert!(SurveyVariant::new(SurveyOccupant::Heggie, true).is_err());
+    }
+
+    negative_control!(
+        occupant_ftle_baked,
+        "two variants sharing an entry",
+        expected = "two variants share an entry",
+        {
+            let mut entries: Vec<&str> = SurveyVariant::all().iter().map(|v| v.entry()).collect();
+            entries[3] = entries[2];
+            check_entries(&entries, &kernel_source());
+        }
+    );
+
+    /// The conditions of every `if` in `source`.
+    fn conditions(source: &str) -> Vec<String> {
+        source
+            .split("if ")
+            .skip(1)
+            .map(|rest| rest.split('{').next().unwrap_or("").to_owned())
+            .collect()
+    }
+
+    fn check_no_branch(source: &str) {
+        for c in conditions(source) {
+            let c = c.to_lowercase();
+            assert!(
+                !c.contains("ftle") && !c.contains("occupant") && !c.contains("variant"),
+                "a lane branches on the variant: if {c}"
+            );
+        }
+        assert_eq!(
+            std::mem::size_of::<kernel::stage::survey::SurveyUniforms>(),
+            32,
+            "the per-dispatch uniform grew a field"
+        );
+    }
+
+    #[test]
+    fn occupant_ftle_baked_no_branch() {
+        check_no_branch(&kernel_source());
+    }
+
+    negative_control!(
+        occupant_ftle_baked_no_branch,
+        "a lane that branches on the shadow",
+        expected = "a lane branches on the variant",
+        {
+            let mut s = kernel_source();
+            s.push_str("\nfn f() { if u.ftle_on() { x(); } }\n");
+            check_no_branch(&s);
+        }
+    );
+
+    fn survey_steps(steps: &[Step]) -> Vec<u32> {
+        steps
+            .iter()
+            .filter_map(|s| match s {
+                Step::Survey { copy_index, .. } => Some(*copy_index),
+                Step::Resolve { .. } => None,
+            })
+            .collect()
+    }
+
+    /// Every survey step's entry, given the entry of copy `k` by `entry_of`.
+    fn entries_of(
+        steps: &[Step],
+        entry_of: impl Fn(u32) -> &'static str,
+    ) -> BTreeSet<&'static str> {
+        survey_steps(steps).into_iter().map(entry_of).collect()
+    }
+
+    fn check_e(entry_of: impl Fn(u32) -> &'static str) {
+        for e in [0, 3] {
+            assert_eq!(
+                survey_steps(&plan(16, e)),
+                (0..=e).collect::<Vec<_>>(),
+                "the plan's copies differ by more than copy_index"
+            );
+            assert_eq!(
+                entries_of(&plan(16, e), &entry_of).len(),
+                1,
+                "the copies dispatch more than one entry"
+            );
+        }
+    }
+
+    #[test]
+    fn occupant_ftle_baked_e() {
+        let sel = Selection {
+            occupant: SurveyOccupant::Yoshida4,
+            ftle: true,
+            copies: 3,
+        };
+        let v = sel.variant().expect("compiled");
+        assert_eq!(
+            v,
+            Selection { copies: 0, ..sel }.variant().expect("compiled")
+        );
+        check_e(|_| v.entry());
+    }
+
+    negative_control!(
+        occupant_ftle_baked_e,
+        "a copy that dispatches another entry",
+        expected = "the copies dispatch more than one entry",
+        check_e(|k| if k == 3 {
+            "stage_survey_variants_survey_kdk"
+        } else {
+            "stage_survey_variants_survey_rk4"
+        })
+    );
+
+    /// Quad 0 of the depth-1 grid over the latent plane the survey's tests sample, at a horizon of 1.
+    fn records() -> (Slots, engine::first_slice::MarchKey) {
+        let e = |k: usize| {
+            let mut q = [0.0f32; 8];
+            q[k] = 1.0;
+            q
+        };
+        let quad = Quad {
+            chart: Latent {
+                z0: [0.180, 0.410, 0.0, -0.227, 0.0, 0.312, 0.333, 0.333].map(|x: f64| x as f32),
+                q1: e(0),
+                q2: e(1),
+            },
+            window: Window::SQUARE,
+            size: [1, 1],
+        };
+        let sim = SimConfig {
+            horizon: engine::contract::sim_config::Horizon { t: 1.0 },
+            ..quad.sim_key()
+        };
+        let key = uniforms(1.0).expect("the march key");
+        let g = FlatGrid::new(0);
+        let s = g
+            .latent_records(
+                &latent(&sim),
+                Window::SQUARE,
+                &sim,
+                key.radius,
+                key.loop_values.horizon_steps,
+            )
+            .expect("records");
+        (s, key)
+    }
+
+    fn marches<A: Advance>(
+        slots: &Slots,
+        key: &engine::first_slice::MarchKey,
+    ) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+        let n = slots.len();
+        let u = survey_uniforms(key, n as u32, 0).unwrap_or_else(|e| panic!("{e}"));
+        let f = FtleUniforms::new(BenettinParams {
+            delta_0: 1e-5,
+            n_renorm: 10,
+        });
+        let (mut off, mut on) = (slots.states.clone(), slots.states.clone());
+        let mut shadows = vec![0u32; n * shadow_words()];
+        for i in 0..n as u32 {
+            variant_lane::<A>(i, &u, &key.loop_values.thresholds, &slots.records, &mut off);
+            ftle_lane::<A>(
+                i,
+                &u,
+                &key.loop_values.thresholds,
+                &f,
+                &slots.records,
+                &mut on,
+                &mut shadows,
+            );
+        }
+        (off, on, shadows)
+    }
+
+    /// The `S` word, the shadow's sum on the shadow-on slot.
+    const S_WORD: usize = 12;
+
+    fn check_same_sample(off: &[u32], on: &[u32], n: usize) {
+        for i in 0..n {
+            let at = i * state_words();
+            for w in 0..state_words() {
+                if w != S_WORD {
+                    assert_eq!(
+                        off[at + w],
+                        on[at + w],
+                        "sample {i} word {w}: the shadow changed the sample"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn occupant_ftle_baked_same_sample() {
+        let (slots, key) = records();
+        let n = slots.len();
+        assert!(n > 0 && record_words() > 0);
+        macro_rules! each {
+        ($($a:ty),*) => {$({
+            let (off, on, shadows) = marches::<$a>(&slots, &key);
+            check_same_sample(&off, &on, n);
+            let marched = (0..n).filter(|&i| load_state(&on, i * state_words()) != load_state(&slots.states, i * state_words())).count();
+            assert!(marched > 0, "no sample was marched");
+            assert!(shadows.iter().any(|&w| w != 0), "no shadow was written");
+        })*};
+    }
+        each!(Kdk, Yoshida4, Yoshida6, Rk4);
+    }
+
+    /// The records stopped at macro-step 3, short of the horizon: the shadow-on march labels them as the plain survey does.
+    fn stopped_short(slots: &Slots) -> Slots {
+        let mut s = slots.clone();
+        for i in 0..s.len() {
+            s.records[(i + 1) * record_words() - 1] = 3;
+        }
+        s
+    }
+
+    #[test]
+    fn occupant_ftle_baked_stopped_short() {
+        let (slots, key) = records();
+        let slots = stopped_short(&slots);
+        let (off, on, _) = marches::<Yoshida4>(&slots, &key);
+        check_same_sample(&off, &on, slots.len());
+        check_running(&on, slots.len());
+    }
+
+    fn check_running(on: &[u32], n: usize) {
+        let running = (0..n)
+            .filter(|&i| {
+                kernel::payload::sd_state(load_state(on, i * state_words()).packed_a)
+                    == kernel::payload::STATE_RUNNING
+            })
+            .count();
+        assert!(running > 0, "no sample stopped short is labelled running");
+    }
+
+    negative_control!(
+        occupant_ftle_baked_stopped_short,
+        "a march run to the horizon, labelled bounded",
+        expected = "no sample stopped short is labelled running",
+        {
+            let (slots, key) = records();
+            let (_, on, _) = marches::<Yoshida4>(&slots, &key);
+            check_running(&on, slots.len());
+        }
+    );
+
+    negative_control!(
+        occupant_ftle_baked_same_sample,
+        "the shadow-on march compared with another occupant's",
+        expected = "the shadow changed the sample",
+        {
+            let (slots, key) = records();
+            let (off, _, _) = marches::<Kdk>(&slots, &key);
+            let (_, on, _) = marches::<Rk4>(&slots, &key);
+            check_same_sample(&off, &on, slots.len());
+        }
+    );
+
+    #[allow(dead_code)]
+    fn unused() {
+        let _ = read_record;
+    }
+}
+
+mod trajectories_per_pixel {
+    //! Trajectories per render pixel (`engine::variants::trajectories_per_pixel`, `engine::flat_grid::plan`).
+    //!
+    //! **The criteria, fixed before the first run.** For E in 0, 1, 3, 7, 15 and the shadow off or on, the trajectories a
+    //! pixel integrates are `E + 1` off and `2(E + 1)` on, and the frame's dispatched samples agree: the survey steps the
+    //! plan holds, each over `samples` records, with one shadow per marched sample where the variant carries one, count
+    //! `samples · (E + 1)` samples and `samples · (E + 1) · (1 + [shadow])` trajectories.
+    //!
+    //! **Controls.** A count that ignores the shadow; a count that ignores E.
+
+    use engine::flat_grid::{plan, Step};
+    use engine::variants::{trajectories_per_pixel as count_of, SurveyOccupant, SurveyVariant};
+    use validation::negative_control;
+
+    const SAMPLES: u32 = 64;
+
+    fn dispatched(steps: &[Step], variant: SurveyVariant) -> u32 {
+        let surveys = steps
+            .iter()
+            .filter(|s| matches!(s, Step::Survey { .. }))
+            .count() as u32;
+        surveys * SAMPLES * if variant.ftle { 2 } else { 1 }
+    }
+
+    fn check(count: impl Fn(u32, bool) -> u32) {
+        let off = SurveyVariant::new(SurveyOccupant::Rk4, false).expect("compiled");
+        let on = SurveyVariant::new(SurveyOccupant::Rk4, true).expect("compiled");
+        for e in [0, 1, 3, 7, 15] {
+            assert_eq!(count(e, false), e + 1, "E = {e}, shadow off");
+            assert_eq!(count(e, true), 2 * (e + 1), "E = {e}, shadow on");
+            assert_eq!(
+                dispatched(&plan(1, e), off),
+                count(e, false) * SAMPLES,
+                "E = {e}: dispatched, off"
+            );
+            assert_eq!(
+                dispatched(&plan(1, e), on),
+                count(e, true) * SAMPLES,
+                "E = {e}: dispatched, on"
+            );
+        }
+    }
+
+    #[test]
+    fn trajectories_per_pixel() {
+        check(count_of);
+    }
+
+    negative_control!(
+        trajectories_per_pixel,
+        "a count that ignores the shadow",
+        expected = "shadow on",
+        check(|e, _| e + 1)
+    );
+
+    negative_control!(
+        trajectories_per_pixel_e,
+        "a count that ignores E",
+        expected = "E = 1, shadow off",
+        check(|_, ftle| if ftle { 2 } else { 1 })
+    );
+}
+
+mod variant_selection {
+    //! Which edits select a survey variant (`engine::variants`, `engine::flat_grid::plan`), on the CPU.
+    //!
+    //! **The criteria, fixed before the first run.** Starting from the Potato tier with the shadow off:
+    //! - a navigation edit selects the same variant and the table makes no pipeline;
+    //! - a tier change that binds another occupant selects another variant, and the table makes exactly one pipeline for it;
+    //! - the shadow switched on selects another variant, one more pipeline; switched off again, the first, none more;
+    //! - a change of E selects the same variant, whatever E, and makes none;
+    //! - E is not part of any variant's identity: E = 0 and E = 3 name the same entry.
+    //!
+    //! - `prepare` creates each wanted variant that is not yet made exactly once, whatever the order or repeats of
+    //!   the request, keeps them all, and returns an error from a failed creation.
+    //!
+    //! **Control.** A selector that puts E into the key makes a pipeline per E and fails the last two.
+
+    use std::collections::BTreeSet;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use engine::variants::{Edit, Selection, SurveyOccupant, SurveyVariant, VariantTable};
+    use kernel::occupant::table::{default_occupant, Tier};
+    use validation::negative_control;
+
+    fn start() -> Selection {
+        Selection {
+            occupant: SurveyOccupant::of(default_occupant(Tier::Potato)),
+            ftle: false,
+            copies: 0,
+        }
+    }
+
+    /// The variants `key` names, over the edits, and the pipelines made: one per distinct key, as a table makes them.
+    fn run(key: impl Fn(Selection) -> (SurveyVariant, u32)) -> Vec<usize> {
+        let other_tier = Tier::ALL
+            .into_iter()
+            .find(|&t| default_occupant(t) != default_occupant(Tier::Potato))
+            .expect("a tier that binds another occupant");
+        let edits = [
+            Edit::Navigation,
+            Edit::Tier(other_tier),
+            Edit::Ftle(true),
+            Edit::Ftle(false),
+            Edit::Copies(3),
+            Edit::Copies(0),
+            Edit::Copies(15),
+        ];
+        let mut made = BTreeSet::new();
+        made.insert(key(start()));
+        let mut at = start();
+        let mut counts = Vec::new();
+        for e in edits {
+            at = at.apply(e);
+            // `Edit::Tier` sets E from the tier too; the edits after it set their own.
+            made.insert(key(at));
+            counts.push(made.len());
+        }
+        counts
+    }
+
+    fn check(counts: &[usize]) {
+        // After: navigation, tier, ftle on, ftle off, E = 3, E = 0, E = 15.
+        assert_eq!(counts[0], 1, "a navigation edit made a pipeline");
+        assert_eq!(counts[1], 2, "a tier change made other than one pipeline");
+        assert_eq!(counts[2], 3, "the shadow made other than one pipeline");
+        assert_eq!(counts[3], 3, "the shadow switched off made a pipeline");
+        assert_eq!(counts[4], 3, "a change of E made a pipeline");
+        assert_eq!(counts[5], 3, "E back to 0 made a pipeline");
+        assert_eq!(counts[6], 3, "a change of E made a pipeline");
+    }
+
+    #[test]
+    fn variant_selection() {
+        check(&run(|s| (s.variant().expect("a compiled variant"), 0)));
+    }
+
+    /// The pipelines a table makes over a run of edits, each variant keyed by `key`.
+    fn made_by_table(key: impl Fn(Selection) -> (SurveyVariant, u32)) -> usize {
+        let mut table = std::collections::BTreeMap::new();
+        let mut at = start();
+        for e in [
+            Edit::Navigation,
+            Edit::Ftle(true),
+            Edit::Copies(7),
+            Edit::Copies(0),
+        ] {
+            at = at.apply(e);
+            table.entry(key(at)).or_insert(());
+        }
+        table.len()
+    }
+
+    #[test]
+    fn variant_selection_through_the_table() {
+        let mut table = VariantTable::<u32>::default();
+        let mut created = 0;
+        let mut at = start();
+        for e in [
+            Edit::Navigation,
+            Edit::Ftle(true),
+            Edit::Copies(7),
+            Edit::Copies(0),
+        ] {
+            at = at.apply(e);
+            table
+                .get(at.variant().expect("compiled"), |_| {
+                    created += 1;
+                    Ok::<_, ()>(created)
+                })
+                .expect("made");
+        }
+        assert_eq!(
+            created, 2,
+            "the table made other than one pipeline per variant"
+        );
+        assert_eq!(
+            made_by_table(|s| (s.variant().expect("compiled"), 0)),
+            2,
+            "the table made other than one pipeline per variant"
+        );
+    }
+
+    negative_control!(
+        variant_selection_through_the_table,
+        "a table keyed by E as well",
+        expected = "the table made other than one pipeline per variant",
+        assert_eq!(
+            made_by_table(|s| (s.variant().expect("compiled"), s.copies)),
+            2,
+            "the table made other than one pipeline per variant"
+        )
+    );
+
+    fn check_identity(a: Selection, b: Selection, key: impl Fn(Selection) -> (SurveyVariant, u32)) {
+        assert_eq!(key(a), key(b), "E = 0 and E = 3 select different variants");
+    }
+
+    #[test]
+    fn variant_selection_e_is_not_identity() {
+        let (a, b) = (
+            Selection {
+                copies: 0,
+                ..start()
+            },
+            Selection {
+                copies: 3,
+                ..start()
+            },
+        );
+        check_identity(a, b, |s| (s.variant().expect("compiled"), 0));
+    }
+
+    negative_control!(
+        variant_selection_e_is_not_identity,
+        "E in the variant's identity",
+        expected = "E = 0 and E = 3 select different variants",
+        {
+            let (a, b) = (
+                Selection {
+                    copies: 0,
+                    ..start()
+                },
+                Selection {
+                    copies: 3,
+                    ..start()
+                },
+            );
+            check_identity(a, b, |s| (s.variant().expect("compiled"), s.copies));
+        }
+    );
+
+    negative_control!(
+        variant_selection,
+        "a selector with E in the variant's key",
+        expected = "a change of E made a pipeline",
+        check(&run(|s| (s.variant().expect("compiled"), s.copies)))
+    );
+
+    /// The pipelines `prepare` creates for a request of every variant twice, over a table holding the first; `naive`
+    /// makes the request of every variant, ignoring what is made.
+    fn prepare_creates(naive: bool) -> (usize, usize) {
+        let all = SurveyVariant::all();
+        let mut table = VariantTable::<u32>::default();
+        table.get(all[0], |_| Ok::<_, ()>(0)).expect("made");
+        let created = AtomicUsize::new(0);
+        let wanted: Vec<SurveyVariant> = all.iter().chain(all.iter()).copied().collect();
+        let make = |_| {
+            created.fetch_add(1, Ordering::SeqCst);
+            Ok::<_, ()>(1)
+        };
+        if naive {
+            for _ in &all {
+                make(()).expect("made");
+            }
+        } else {
+            table.prepare(&wanted, |_| make(())).expect("prepared");
+        }
+        (created.load(Ordering::SeqCst), table.made().count())
+    }
+
+    #[test]
+    fn variant_table_prepare_makes_each_missing_variant_once() {
+        let missing = SurveyVariant::all().len() - 1;
+        let (created, kept) = prepare_creates(false);
+        assert_eq!(
+            created, missing,
+            "prepare created other than the missing variants once"
+        );
+        assert_eq!(
+            kept,
+            missing + 1,
+            "prepare kept other than every wanted variant"
+        );
+        let mut table = VariantTable::<u32>::default();
+        let failed = table.prepare(&SurveyVariant::all(), |_| Err::<u32, _>("no pipeline"));
+        assert_eq!(failed, Err("no pipeline"), "prepare hid a failed creation");
+    }
+
+    negative_control!(
+        variant_table_prepare_makes_each_missing_variant_once,
+        "every variant created again, whether made or not",
+        expected = "prepare created other than the missing variants once",
+        assert_eq!(
+            prepare_creates(true).0,
+            SurveyVariant::all().len() - 1,
+            "prepare created other than the missing variants once"
+        )
+    );
+}
