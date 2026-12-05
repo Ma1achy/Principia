@@ -11,7 +11,7 @@
 # fault is re-run once, automatically, by the hosted job `win-retry` (`win-retry.yml`, R-988), the one reader of this
 # workflow, which logs every such stop and every hang; nothing else retries a job here. `xtask/tests/runner_security.rs`
 # fails if that ever stops holding, or if a rule below is broken. DX12 runs here alone, in `win-dx12`: no hosted or
-# required job builds the `dx12` feature or sets PRIN_GPU_BACKEND=dx12 (`xtask/tests/qa_TASK-M0-57.rs`). No
+# required job builds the `dx12` feature or sets PRIN_GPU_BACKEND=dx12 (`xtask/tests/runner_security.rs`). No
 # benchmarks or soak run here, and no mutants outside the WSL2 distro's `wsl-cpu` (below), which runs one named mutation
 # workload when dispatched with it and nothing else.
 #
