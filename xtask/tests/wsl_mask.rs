@@ -175,6 +175,8 @@ fn check_masked(script: &str) {
 #[test]
 fn wsl_mask_hides_the_tailnet_and_nothing_else() {
     check_masked(&read(PS));
+    tailnet::hides_every_tailnet_ipv4_address_and_no_other();
+    tailnet::hides_the_tailnet_ipv6_prefix_and_no_other();
 }
 
 negative_control!(
@@ -2038,6 +2040,7 @@ mod probes_anchor {
 #[test]
 fn wsl_proofs_print_addresses_only_through_the_mask() {
     check_routes(&read(PS));
+    tailnet::prints_addresses_only_through_report();
 }
 
 negative_control!(
@@ -3952,15 +3955,14 @@ mod tailnet {
         }
     }
 
-    #[test]
-    fn qa_wsl_mask_hides_every_tailnet_ipv4_address_and_no_other() {
+    pub(super) fn hides_every_tailnet_ipv4_address_and_no_other() {
         check_v4(&read(PS));
     }
 
     mod v4_low_edge {
         use super::*;
         negative_control!(
-            qa_wsl_mask_hides_every_tailnet_ipv4_address_and_no_other,
+            wsl_mask_hides_the_tailnet_and_nothing_else,
             "the IPv4 range starting at 100.65: 100.64.0.0/16 printed",
             expected = "qa: Hide-Tailnet prints \"100.64.0.0\" as \"100.64.0.0\"",
             check_v4(&edited(&read(PS), "(6[4-9]|", "(6[5-9]|"))
@@ -3970,7 +3972,7 @@ mod tailnet {
     mod v4_high_edge {
         use super::*;
         negative_control!(
-            qa_wsl_mask_hides_every_tailnet_ipv4_address_and_no_other,
+            wsl_mask_hides_the_tailnet_and_nothing_else,
             "the IPv4 range ending at 100.126: 100.127.0.0/16 printed",
             expected = "qa: Hide-Tailnet prints \"100.127.0.0\" as \"100.127.0.0\"",
             check_v4(&edited(&read(PS), "|12[0-7])", "|12[0-6])"))
@@ -3980,7 +3982,7 @@ mod tailnet {
     mod v4_middle_gap {
         use super::*;
         negative_control!(
-            qa_wsl_mask_hides_every_tailnet_ipv4_address_and_no_other,
+            wsl_mask_hides_the_tailnet_and_nothing_else,
             "the 100.70s left out of the range",
             expected = "qa: Hide-Tailnet prints \"100.70.0.0\" as \"100.70.0.0\"",
             check_v4(&edited(&read(PS), "|[7-9][0-9]|", "|[8-9][0-9]|"))
@@ -3990,7 +3992,7 @@ mod tailnet {
     mod v4_over_wide {
         use super::*;
         negative_control!(
-            qa_wsl_mask_hides_every_tailnet_ipv4_address_and_no_other,
+            wsl_mask_hides_the_tailnet_and_nothing_else,
             "the range running on to 100.128: one address past its end masked",
             expected = "qa: Hide-Tailnet prints \"100.128.0.0\" as \"100.x.x.x\"",
             check_v4(&edited(&read(PS), "|12[0-7])", "|12[0-8])"))
@@ -4000,7 +4002,7 @@ mod tailnet {
     mod v4_any_first_octet {
         use super::*;
         negative_control!(
-        qa_wsl_mask_hides_every_tailnet_ipv4_address_and_no_other,
+        wsl_mask_hides_the_tailnet_and_nothing_else,
         "any first octet from 100 to 199 masked: 101.64.1.2, outside the range, hidden",
         expected = "qa: Hide-Tailnet prints \"listening on: '101.64.1.2'\" as \"listening on: '100.x.x.x'\"",
         check_v4(&edited(&read(PS), "'\\b100\\.", "'\\b1[0-9][0-9]\\."))
@@ -4010,7 +4012,7 @@ mod tailnet {
     mod v4_partial_mask {
         use super::*;
         negative_control!(
-            qa_wsl_mask_hides_every_tailnet_ipv4_address_and_no_other,
+            wsl_mask_hides_the_tailnet_and_nothing_else,
             "the last octet left out of the match, printed after the mask",
             expected = "qa: Hide-Tailnet prints \"100.64.0.0\" as \"100.x.x.x.0\"",
             check_v4(&edited(
@@ -4057,15 +4059,14 @@ mod tailnet {
         }
     }
 
-    #[test]
-    fn qa_wsl_mask_hides_the_tailnet_ipv6_prefix_and_no_other() {
+    pub(super) fn hides_the_tailnet_ipv6_prefix_and_no_other() {
         check_v6(&read(PS));
     }
 
     mod v6_lowercase_only {
         use super::*;
         negative_control!(
-            qa_wsl_mask_hides_the_tailnet_ipv6_prefix_and_no_other,
+            wsl_mask_hides_the_tailnet_and_nothing_else,
             "the IPv6 prefix matched in lowercase only",
             expected = "qa: Hide-Tailnet prints \"FD7A:115C:A1E0:AB12:4843:CD96:6258:B240\" as",
             check_v6(&edited(&read(PS), "'(?i)\\bfd7a", "'\\bfd7a"))
@@ -4075,7 +4076,7 @@ mod tailnet {
     mod v6_host_left {
         use super::*;
         negative_control!(
-            qa_wsl_mask_hides_the_tailnet_ipv6_prefix_and_no_other,
+            wsl_mask_hides_the_tailnet_and_nothing_else,
             "the host part after the /48 left printed",
             expected = "qa: Hide-Tailnet prints \"fd7a:115c:a1e0::1\" as \"fd7a:115c:a1e0::x::1\"",
             check_v6(&edited(&read(PS), "a1e0(:[0-9a-f]{0,4})*'", "a1e0'"))
@@ -4085,7 +4086,7 @@ mod tailnet {
     mod v6_too_wide {
         use super::*;
         negative_control!(
-            qa_wsl_mask_hides_the_tailnet_ipv6_prefix_and_no_other,
+            wsl_mask_hides_the_tailnet_and_nothing_else,
             "the whole of fd7a:115c::/32 masked: the next /48 hidden",
             expected = "qa: Hide-Tailnet prints \"fd7a:115c:a1e1::1\" as",
             check_v6(&edited(
@@ -4099,7 +4100,7 @@ mod tailnet {
     mod v6_step_dropped {
         use super::*;
         negative_control!(
-        qa_wsl_mask_hides_the_tailnet_ipv6_prefix_and_no_other,
+        wsl_mask_hides_the_tailnet_and_nothing_else,
         "Hide-Tailnet running only the IPv4 step",
         expected = "qa: Hide-Tailnet prints \"fd7a:115c:a1e0::1\" as \"fd7a:115c:a1e0::1\"",
         check_v6(&edited(
@@ -4469,15 +4470,14 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
         }
     }
 
-    #[test]
-    fn qa_wsl_proofs_print_addresses_only_through_report() {
+    pub(super) fn prints_addresses_only_through_report() {
         check_no_bare_print(&read(PS));
     }
 
     mod bare_gateway_string {
         use super::*;
         negative_control!(
-            qa_wsl_proofs_print_addresses_only_through_report,
+            wsl_proofs_print_addresses_only_through_the_mask,
             "the gateway printed in a string of its own",
             expected = "qa: the proofs print an address outside Report at line",
             check_no_bare_print(&edited(
@@ -4491,7 +4491,7 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     mod bare_lan_variable {
         use super::*;
         negative_control!(
-            qa_wsl_proofs_print_addresses_only_through_report,
+            wsl_proofs_print_addresses_only_through_the_mask,
             "the LAN addresses left on the output stream",
             expected = "qa: the proofs print an address outside Report at line",
             check_no_bare_print(&edited(
@@ -4505,7 +4505,7 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     mod clone_failure_unmasked {
         use super::*;
         negative_control!(
-            qa_wsl_proofs_print_addresses_only_through_report,
+            wsl_proofs_print_addresses_only_through_the_mask,
             "the clone's failure printed unmasked",
             expected = "qa: the proofs print an address outside Report at line",
             check_no_bare_print(&edited(

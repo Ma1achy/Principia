@@ -343,6 +343,8 @@ fn check_lost(script: &str) {
 #[test]
 fn ci_win_retry_reruns_a_runner_lost_mid_job() {
     check_lost(&script());
+    #[cfg(unix)]
+    retry::reruns_a_runner_lost_or_shut_down_once();
 }
 
 negative_control!(
@@ -606,6 +608,8 @@ fn check_recovered(script: &str) {
 #[test]
 fn ci_win_retry_keeps_a_step_limit_the_job_passed_on_from() {
     check_recovered(&script());
+    #[cfg(unix)]
+    recovered_limit::logs_a_step_limit_a_passing_job_went_on_from();
 }
 
 negative_control!(
@@ -985,6 +989,8 @@ fn check_every_limit(script: &str) {
 #[test]
 fn ci_win_retry_logs_every_time_limit_once() {
     check_every_limit(&script());
+    #[cfg(unix)]
+    every_hang::logs_each_hang_of_a_job_once();
 }
 
 negative_control!(
@@ -1528,6 +1534,8 @@ fn check_decide_logs(script: &str) {
 #[test]
 fn ci_win_retry_decide_logs_every_unclear_stop_and_hang() {
     check_decide_logs(&script());
+    #[cfg(unix)]
+    retry::logs_every_unclear_stop_and_hang();
 }
 
 negative_control!(
@@ -1560,6 +1568,8 @@ fn check_decide_recovered(script: &str) {
 #[test]
 fn ci_win_retry_decide_logs_a_step_limit_the_job_passed_on_from() {
     check_decide_recovered(&script());
+    #[cfg(unix)]
+    recovered_limit::decide_logs_a_step_limit_of_a_passing_run();
 }
 
 negative_control!(
@@ -2756,8 +2766,7 @@ exit 1
     use classifier::*;
 
     #[cfg(unix)]
-    #[test]
-    fn qa_win_retry_reruns_a_runner_lost_or_shut_down_once() {
+    pub(super) fn reruns_a_runner_lost_or_shut_down_once() {
         check_reruns(&lost());
         check_reruns(&shutdown());
         check_reruns(&lost().on("schedule", "main"));
@@ -2766,7 +2775,7 @@ exit 1
 
     #[cfg(unix)]
     negative_control!(
-        qa_win_retry_reruns_a_runner_lost_or_shut_down_once,
+        ci_win_retry_reruns_a_runner_lost_mid_job,
         "the re-run check pointed at a test failure must fail",
         expected = "qa: a runner-level fault is not re-run once, alone",
         check_reruns(&test_failure())
@@ -2806,8 +2815,7 @@ exit 1
     }
 
     #[cfg(unix)]
-    #[test]
-    fn qa_win_retry_logs_every_unclear_stop_and_hang() {
+    pub(super) fn logs_every_unclear_stop_and_hang() {
         check_logged_rerun(&lost());
         check_logged_hang(&step_limit());
         check_marked_rerun(&test_failure().attempt(2));
@@ -2815,7 +2823,7 @@ exit 1
 
     #[cfg(unix)]
     negative_control!(
-        qa_win_retry_logs_every_unclear_stop_and_hang,
+        ci_win_retry_decide_logs_every_unclear_stop_and_hang,
         "the logged re-run check pointed at a hang must fail",
         expected = "qa: decide did not ask for exactly the one job's re-run",
         check_logged_rerun(&step_limit())
@@ -2827,7 +2835,7 @@ exit 1
         mod c4 {
             use super::*;
             negative_control!(
-                qa_win_retry_logs_every_unclear_stop_and_hang,
+                ci_win_retry_decide_logs_every_unclear_stop_and_hang,
                 "the hang check pointed at a test failure must fail",
                 expected = "qa: the summary does not log the hang's the signature",
                 check_logged_hang(&test_failure())
@@ -2836,7 +2844,7 @@ exit 1
         mod c5 {
             use super::*;
             negative_control!(
-                qa_win_retry_logs_every_unclear_stop_and_hang,
+                ci_win_retry_decide_logs_every_unclear_stop_and_hang,
                 "the re-run mark checked on a first attempt must fail",
                 expected = "qa: a re-run's summary does not say it is one",
                 check_marked_rerun(&test_failure())
@@ -3324,15 +3332,14 @@ exit 1
         );
     }
 
-    #[test]
-    fn qa_win_retry_logs_each_hang_of_a_job_once() {
+    pub(super) fn logs_each_hang_of_a_job_once() {
         check_every_hang(&[BUILD_LIMIT, TESTS_LIMIT, JOB_LIMIT], "build, tests, job");
         // The order GitHub gives them in changes nothing.
         check_every_hang(&[JOB_LIMIT, TESTS_LIMIT, BUILD_LIMIT], "job, tests, build");
     }
 
     negative_control!(
-    qa_win_retry_logs_each_hang_of_a_job_once,
+    ci_win_retry_logs_every_time_limit_once,
     "the check pointed at a job that reached only its build step's limit must fail",
     expected = "qa: build alone: the limit `The action 'Run the GPU tests' has timed out after 30 minutes.` is not \
                 logged once at step 'Run the GPU tests'",
@@ -4018,14 +4025,13 @@ mod recovered_limit {
         );
     }
 
-    #[test]
-    fn qa_win_retry_logs_a_step_limit_a_passing_job_went_on_from() {
+    pub(super) fn logs_a_step_limit_a_passing_job_went_on_from() {
         check_every_event();
         check_no_false_hang();
     }
 
     negative_control!(
-    qa_win_retry_logs_a_step_limit_a_passing_job_went_on_from,
+    ci_win_retry_keeps_a_step_limit_the_job_passed_on_from,
     "the logged check pointed at a passing job with no limit reached must fail",
     expected = "qa: a push run, attempt 1: a step's limit in a passing job is not logged as a hang with its step",
     check_logged(&case(None))
@@ -4035,7 +4041,7 @@ mod recovered_limit {
     mod qa_false_hang_control {
         use super::*;
         negative_control!(
-            qa_win_retry_logs_a_step_limit_a_passing_job_went_on_from,
+            ci_win_retry_keeps_a_step_limit_the_job_passed_on_from,
             "the no-false-hang check pointed at a step's limit must fail",
             expected = "qa: a passing job's own step failure is logged as a hang or re-run",
             {
@@ -4133,8 +4139,7 @@ exit 1
         }
     }
 
-    #[test]
-    fn qa_win_retry_decide_logs_a_step_limit_of_a_passing_run() {
+    pub(super) fn decide_logs_a_step_limit_of_a_passing_run() {
         check_decide_logged(&case(Some(STEP_LIMIT)));
         check_decide_logged(&Case {
             event: "schedule",
@@ -4144,7 +4149,7 @@ exit 1
     }
 
     negative_control!(
-        qa_win_retry_decide_logs_a_step_limit_of_a_passing_run,
+        ci_win_retry_decide_logs_a_step_limit_the_job_passed_on_from,
         "the summary check pointed at a passing job with no limit reached must fail",
         expected = "qa: the summary does not log the passing job's hang's the job",
         check_decide_logged(&case(None))

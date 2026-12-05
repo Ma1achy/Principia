@@ -4085,6 +4085,7 @@ fn check_stdin_encoding(script: &str) {
 #[test]
 fn wsl_stdin_carries_no_byte_order_mark() {
     check_stdin_encoding(&read(PS));
+    proofs::stdin_never_starts_with_a_mark();
 }
 
 negative_control!(
@@ -4174,6 +4175,7 @@ fn check_proof_six_tail(script: &str) {
 #[test]
 fn wsl_proof_six_says_how_a_side_failed() {
     check_proof_six_tail(&read(PS));
+    proofs::failed_proof_six_names_each_sides_end();
 }
 
 negative_control!(
@@ -4575,6 +4577,7 @@ fn check_parity_lavapipe(workflow: &str, ci: &str) {
 #[test]
 fn wsl_parity_runs_on_the_hosted_jobs_lavapipe() {
     check_parity_lavapipe(&read(WORKFLOW), &read(CI));
+    proofs::parity_hosted_side_has_ci_lavapipe();
 }
 
 /// The workflow with `from`, in the `wsl-parity` job alone, replaced by `to`.
@@ -5701,13 +5704,12 @@ else:
         }
     }
 
-    #[test]
-    fn qa_wsl_stdin_never_starts_with_a_mark() {
+    pub(super) fn stdin_never_starts_with_a_mark() {
         check_no_mark(&read(PS));
     }
 
     negative_control!(
-        qa_wsl_stdin_never_starts_with_a_mark,
+        wsl_stdin_carries_no_byte_order_mark,
         "the encoding with its mark",
         expected = "stdin's encoding keeps a byte-order mark",
         check_no_mark(&edited(
@@ -5721,7 +5723,7 @@ else:
     mod qa_mark_default_utf8 {
         use super::*;
         negative_control!(
-            qa_wsl_stdin_never_starts_with_a_mark,
+            wsl_stdin_carries_no_byte_order_mark,
             "the encoding .NET's UTF8, which has a preamble",
             expected = "stdin's encoding keeps a byte-order mark",
             check_no_mark(&edited(
@@ -5750,7 +5752,7 @@ else:
     mod qa_mark_set_late {
         use super::*;
         negative_control!(
-            qa_wsl_stdin_never_starts_with_a_mark,
+            wsl_stdin_carries_no_byte_order_mark,
             "the encoding set after the verbs have run",
             expected = "stdin's encoding is set after a process may start",
             check_no_mark(&moved_late(&read(PS)))
@@ -5761,7 +5763,7 @@ else:
     mod qa_mark_no_console {
         use super::*;
         negative_control!(
-            qa_wsl_stdin_never_starts_with_a_mark,
+            wsl_stdin_carries_no_byte_order_mark,
             "no fallback where there is no console",
             expected = "with no console, stdin's encoding keeps its mark",
             check_no_mark(&edited(
@@ -5776,7 +5778,7 @@ else:
     mod qa_mark_per_process {
         use super::*;
         negative_control!(
-        qa_wsl_stdin_never_starts_with_a_mark,
+        wsl_stdin_carries_no_byte_order_mark,
         "StandardInputEncoding left to .NET",
         expected = "leaves a process's StandardInputEncoding to .NET's default",
         check_no_mark(&edited(
@@ -5791,7 +5793,7 @@ else:
     mod qa_mark_unguarded {
         use super::*;
         negative_control!(
-        qa_wsl_stdin_never_starts_with_a_mark,
+        wsl_stdin_carries_no_byte_order_mark,
         "stdin sent with no guard",
         expected = "sends stdin unguarded",
         check_no_mark(&edited(
@@ -5806,7 +5808,7 @@ else:
     mod qa_mark_piped {
         use super::*;
         negative_control!(
-            qa_wsl_stdin_never_starts_with_a_mark,
+            wsl_stdin_carries_no_byte_order_mark,
             "a string piped into wsl.exe",
             expected = "pipes into wsl.exe",
             check_no_mark(&edited(
@@ -5935,13 +5937,12 @@ else:
         }
     }
 
-    #[test]
-    fn qa_wsl_failed_proof_six_names_each_sides_end() {
+    pub(super) fn failed_proof_six_names_each_sides_end() {
         check_failure_line(&read(PS));
     }
 
     negative_control!(
-        qa_wsl_failed_proof_six_names_each_sides_end,
+        wsl_proof_six_says_how_a_side_failed,
         "the parity side's tail left out",
         expected = "a failed side's tail is left out",
         check_failure_line(&edited(
@@ -5955,7 +5956,7 @@ else:
     mod qa_tail_compare_dropped {
         use super::*;
         negative_control!(
-        qa_wsl_failed_proof_six_names_each_sides_end,
+        wsl_proof_six_says_how_a_side_failed,
         "the compare side's tail left out",
         expected = "a failed side's tail is left out",
         check_failure_line(&edited(
@@ -5970,7 +5971,7 @@ else:
     mod qa_tail_without_stderr {
         use super::*;
         negative_control!(
-            qa_wsl_failed_proof_six_names_each_sides_end,
+            wsl_proof_six_says_how_a_side_failed,
             "the tail without stderr",
             expected = "a failed side's tail leaves out its stdout or its stderr",
             check_failure_line(&edited(
@@ -5985,7 +5986,7 @@ else:
     mod qa_tail_stderr_not_kept {
         use super::*;
         negative_control!(
-            qa_wsl_failed_proof_six_names_each_sides_end,
+            wsl_proof_six_says_how_a_side_failed,
             "Invoke-Wsl keeping no stderr",
             expected = "Invoke-Wsl's result keeps no stderr",
             check_failure_line(&edited(&read(PS), "; Err = \"$e\" }", " }"))
@@ -5996,7 +5997,7 @@ else:
     mod qa_tail_not_reported {
         use super::*;
         negative_control!(
-            qa_wsl_failed_proof_six_names_each_sides_end,
+            wsl_proof_six_says_how_a_side_failed,
             "the tail built but not reported",
             expected = "a failed side's tail is left out of Report 6",
             check_failure_line(&edited(
@@ -6321,8 +6322,7 @@ else:
         );
     }
 
-    #[test]
-    fn qa_wsl_parity_hosted_side_has_ci_lavapipe() {
+    pub(super) fn parity_hosted_side_has_ci_lavapipe() {
         check_lavapipe(&read(CI), &read(WORKFLOW), &read(INSIDE));
     }
 
@@ -6364,7 +6364,7 @@ else:
     }
 
     negative_control!(
-        qa_wsl_parity_hosted_side_has_ci_lavapipe,
+        wsl_parity_runs_on_the_hosted_jobs_lavapipe,
         "wsl-parity with no lavapipe",
         expected = "wsl-parity installs no lavapipe",
         check_lavapipe(
@@ -6382,7 +6382,7 @@ else:
     mod qa_lavapipe_late {
         use super::*;
         negative_control!(
-            qa_wsl_parity_hosted_side_has_ci_lavapipe,
+            wsl_parity_runs_on_the_hosted_jobs_lavapipe,
             "lavapipe installed after proof 6's command",
             expected = "wsl-parity installs lavapipe late",
             check_lavapipe(
@@ -6408,7 +6408,7 @@ else:
     mod qa_lavapipe_other_packages {
         use super::*;
         negative_control!(
-            qa_wsl_parity_hosted_side_has_ci_lavapipe,
+            wsl_parity_runs_on_the_hosted_jobs_lavapipe,
             "other packages installed",
             expected = "wsl-parity installs other packages",
             check_lavapipe(
@@ -6427,7 +6427,7 @@ else:
     mod qa_lavapipe_other_restore {
         use super::*;
         negative_control!(
-            qa_wsl_parity_hosted_side_has_ci_lavapipe,
+            wsl_parity_runs_on_the_hosted_jobs_lavapipe,
             "other packages restored",
             expected = "wsl-parity installs other packages",
             check_lavapipe(
@@ -6446,7 +6446,7 @@ else:
     mod qa_lavapipe_never_on_miss {
         use super::*;
         negative_control!(
-            qa_wsl_parity_hosted_side_has_ci_lavapipe,
+            wsl_parity_runs_on_the_hosted_jobs_lavapipe,
             "the install skipped on a cache miss",
             expected = "does not run on the restore's miss",
             check_lavapipe(
@@ -6465,7 +6465,7 @@ else:
     mod qa_lavapipe_not_vulkan {
         use super::*;
         negative_control!(
-            qa_wsl_parity_hosted_side_has_ci_lavapipe,
+            wsl_parity_runs_on_the_hosted_jobs_lavapipe,
             "inside.sh not selecting Vulkan",
             expected = "inside.sh does not select Vulkan on both sides",
             check_lavapipe(

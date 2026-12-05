@@ -443,6 +443,7 @@ fn check_checked(script: &str) {
 #[test]
 fn wsl_cache_never_registers_an_unchecked_image() {
     check_checked(&read(PS));
+    image_cache::registers_only_the_checked_cached_copy();
 }
 
 negative_control!(
@@ -583,6 +584,7 @@ fn check_folder(script: &str, workflow: &str) {
 #[test]
 fn wsl_cache_fails_cleanly_without_its_folder() {
     check_folder(&read(PS), &read(WORKFLOW));
+    image_cache::fails_cleanly_naming_a_missing_folder();
 }
 
 negative_control!(
@@ -753,6 +755,7 @@ fn check_e_only(script: &str) {
 #[test]
 fn wsl_cache_writes_only_under_e() {
     check_e_only(&read(PS));
+    image_cache::writes_only_under_e();
 }
 
 negative_control!(
@@ -860,6 +863,7 @@ fn check_keep_two(script: &str) {
 #[test]
 fn wsl_cache_keeps_this_image_and_the_one_before() {
     check_keep_two(&read(PS));
+    image_cache::keeps_two_and_deletes_nothing_else();
 }
 
 negative_control!(
@@ -1017,6 +1021,7 @@ fn check_recipe(script: &str, build: &str) {
 #[test]
 fn wsl_recipe_key_covers_what_the_build_reads() {
     check_recipe(&read(PS), &read(BUILD));
+    image_cache::recipe_key_changes_with_every_build_input();
 }
 
 negative_control!(
@@ -2726,13 +2731,12 @@ mod image_cache {
         assert!(exits, "Fail doesn't exit non-zero");
     }
 
-    #[test]
-    fn qa_wsl_cache_registers_only_the_checked_cached_copy() {
+    pub(super) fn registers_only_the_checked_cached_copy() {
         check_checked(&read(PS));
     }
 
     negative_control!(
-        qa_wsl_cache_registers_only_the_checked_cached_copy,
+        wsl_cache_never_registers_an_unchecked_image,
         "the cached copy imported without its check",
         expected = "register imports the cached image without checking it",
         check_checked(&edited(
@@ -2747,7 +2751,7 @@ mod image_cache {
         use super::*;
         // The check moves into the miss branch: a hit registers whatever the folder named by the key holds.
         negative_control!(
-        qa_wsl_cache_registers_only_the_checked_cached_copy,
+        wsl_cache_never_registers_an_unchecked_image,
         "the cached copy checked only on a miss",
         expected = "register imports the cached image without checking it",
         check_checked(&edited(
@@ -2766,7 +2770,7 @@ mod image_cache {
     mod qa_download_imported {
         use super::*;
         negative_control!(
-            qa_wsl_cache_registers_only_the_checked_cached_copy,
+            wsl_cache_never_registers_an_unchecked_image,
             "this run's download imported, not the cache's copy",
             expected = "register imports a tarball from outside the cache",
             check_checked(&edited(
@@ -2781,7 +2785,7 @@ mod image_cache {
     mod qa_length_unchecked {
         use super::*;
         negative_control!(
-            qa_wsl_cache_registers_only_the_checked_cached_copy,
+            wsl_cache_never_registers_an_unchecked_image,
             "the check without its length",
             expected = "Assert-Image doesn't fail on a length other than the recorded one",
             check_checked(&without_line(&read(PS), "if ($copiedLength -lt"))
@@ -2792,7 +2796,7 @@ mod image_cache {
     mod qa_hash_unchecked {
         use super::*;
         negative_control!(
-            qa_wsl_cache_registers_only_the_checked_cached_copy,
+            wsl_cache_never_registers_an_unchecked_image,
             "the check without its SHA-256",
             expected = "Assert-Image doesn't fail on a SHA-256 other than the recorded one",
             check_checked(&without_line(&read(PS), "if ($copied -ne $built)"))
@@ -2803,7 +2807,7 @@ mod image_cache {
     mod qa_fail_exits_zero {
         use super::*;
         negative_control!(
-            qa_wsl_cache_registers_only_the_checked_cached_copy,
+            wsl_cache_never_registers_an_unchecked_image,
             "a failed check that exits 0",
             expected = "Fail doesn't exit non-zero",
             check_checked(&edited(&read(PS), "    exit 125\n", "    exit 0\n"))
@@ -2814,7 +2818,7 @@ mod image_cache {
     mod qa_second_import {
         use super::*;
         negative_control!(
-        qa_wsl_cache_registers_only_the_checked_cached_copy,
+        wsl_cache_never_registers_an_unchecked_image,
         "a second import, of the download",
         expected = "wsl.ps1 imports a distro in more than one place",
         check_checked(&format!(
@@ -3127,13 +3131,12 @@ mod image_cache {
     );
     }
 
-    #[test]
-    fn qa_wsl_cache_keeps_two_and_deletes_nothing_else() {
+    pub(super) fn keeps_two_and_deletes_nothing_else() {
         check_keep_two(&read(PS));
     }
 
     negative_control!(
-        qa_wsl_cache_keeps_two_and_deletes_nothing_else,
+        wsl_cache_keeps_this_image_and_the_one_before,
         "two images kept besides this one",
         expected = "the sweep keeps more than one image besides this one",
         check_keep_two(&edited(
@@ -3147,7 +3150,7 @@ mod image_cache {
     mod qa_oldest_kept {
         use super::*;
         negative_control!(
-            qa_wsl_cache_keeps_two_and_deletes_nothing_else,
+            wsl_cache_keeps_this_image_and_the_one_before,
             "the oldest image kept, not the previous",
             expected = "the sweep keeps an image older than the one used before this one",
             check_keep_two(&edited(
@@ -3162,7 +3165,7 @@ mod image_cache {
     mod qa_never_swept {
         use super::*;
         negative_control!(
-            qa_wsl_cache_keeps_two_and_deletes_nothing_else,
+            wsl_cache_keeps_this_image_and_the_one_before,
             "register without the sweep",
             expected = "register never sweeps the cache",
             check_keep_two(&without_line(&read(PS), "        Limit-Cache $key"))
@@ -3173,7 +3176,7 @@ mod image_cache {
     mod qa_current_unmarked {
         use super::*;
         negative_control!(
-            qa_wsl_cache_keeps_two_and_deletes_nothing_else,
+            wsl_cache_keeps_this_image_and_the_one_before,
             "this image not marked as just used",
             expected = "the sweep doesn't mark this image as just used",
             check_keep_two(&without_line(
@@ -3187,7 +3190,7 @@ mod image_cache {
     mod qa_kept_removed {
         use super::*;
         negative_control!(
-            qa_wsl_cache_keeps_two_and_deletes_nothing_else,
+            wsl_cache_keeps_this_image_and_the_one_before,
             "the removal unguarded by what is kept",
             expected = "the sweep removes an image it keeps",
             check_keep_two(&edited(
@@ -3202,7 +3205,7 @@ mod image_cache {
     mod qa_files_swept {
         use super::*;
         negative_control!(
-            qa_wsl_cache_keeps_two_and_deletes_nothing_else,
+            wsl_cache_keeps_this_image_and_the_one_before,
             "the sweep over files as well as folders",
             expected = "the sweep reaches files in the cache's folder",
             check_keep_two(&edited(
@@ -3218,7 +3221,7 @@ mod image_cache {
         use super::*;
         // The filter loses its end anchor and suffix: any folder whose name starts with a key goes.
         negative_control!(
-            qa_wsl_cache_keeps_two_and_deletes_nothing_else,
+            wsl_cache_keeps_this_image_and_the_one_before,
             "every folder whose name starts with a key swept",
             expected = ", which the cache never makes",
             check_keep_two(&edited(
@@ -3234,7 +3237,7 @@ mod image_cache {
         use super::*;
         // PowerShell's `-match` ignores case: a filter written with it sweeps a folder named in capitals.
         negative_control!(
-            qa_wsl_cache_keeps_two_and_deletes_nothing_else,
+            wsl_cache_keeps_this_image_and_the_one_before,
             "the filter case-insensitive",
             expected = "the sweep removes a folder named in capitals",
             check_keep_two(&read(PS).replace(" -cmatch ", " -match "))
@@ -3407,13 +3410,12 @@ mod image_cache {
         }
     }
 
-    #[test]
-    fn qa_wsl_cache_fails_cleanly_naming_a_missing_folder() {
+    pub(super) fn fails_cleanly_naming_a_missing_folder() {
         check_folder(&read(PS), &read(WORKFLOW));
     }
 
     negative_control!(
-    qa_wsl_cache_fails_cleanly_naming_a_missing_folder,
+    wsl_cache_fails_cleanly_without_its_folder,
     "the folder's check tolerated",
     expected = "a missing cache folder doesn't fail wsl-register",
     check_folder(
@@ -3430,7 +3432,7 @@ mod image_cache {
     mod qa_folder_check_skippable {
         use super::*;
         negative_control!(
-        qa_wsl_cache_fails_cleanly_naming_a_missing_folder,
+        wsl_cache_fails_cleanly_without_its_folder,
         "the folder's check conditional",
         expected = "wsl-register can skip the cache folder's check",
         check_folder(
@@ -3449,7 +3451,7 @@ mod image_cache {
         use super::*;
         // The step moves after the downloads, just before the registration.
         negative_control!(
-            qa_wsl_cache_fails_cleanly_naming_a_missing_folder,
+            wsl_cache_fails_cleanly_without_its_folder,
             "the folder checked after the download",
             expected = "wsl-register reaches the image before checking the cache's folder",
             {
@@ -3469,7 +3471,7 @@ mod image_cache {
     mod qa_folder_unnamed {
         use super::*;
         negative_control!(
-            qa_wsl_cache_fails_cleanly_naming_a_missing_folder,
+            wsl_cache_fails_cleanly_without_its_folder,
             "the failure without the folder's name",
             expected = "the missing folder's failure doesn't name it",
             check_folder(
@@ -3487,7 +3489,7 @@ mod image_cache {
     mod qa_folder_made {
         use super::*;
         negative_control!(
-        qa_wsl_cache_fails_cleanly_naming_a_missing_folder,
+        wsl_cache_fails_cleanly_without_its_folder,
         "the check makes the folder it should find",
         expected = "the cache folder's check makes or writes something",
         check_folder(
@@ -3505,7 +3507,7 @@ mod image_cache {
     mod qa_file_for_folder {
         use super::*;
         negative_control!(
-            qa_wsl_cache_fails_cleanly_naming_a_missing_folder,
+            wsl_cache_fails_cleanly_without_its_folder,
             "a file in the folder's place taken for it",
             expected = "cache-ready takes a file named wsl-cache for the folder",
             check_folder(
@@ -3520,7 +3522,7 @@ mod image_cache {
         use super::*;
         // New-Item makes missing parents, so a Save-Image without the check would make the folder.
         negative_control!(
-            qa_wsl_cache_fails_cleanly_naming_a_missing_folder,
+            wsl_cache_fails_cleanly_without_its_folder,
             "Save-Image writing before the folder's check",
             expected = "Save-Image writes in the cache before checking its folder is there",
             check_folder(
@@ -3760,13 +3762,12 @@ mod image_cache {
         assert!(seen > 0, "qa: the test found no write in the cache's code");
     }
 
-    #[test]
-    fn qa_wsl_cache_writes_only_under_e() {
+    pub(super) fn writes_only_under_e() {
         check_e_only(&read(PS));
     }
 
     negative_control!(
-        qa_wsl_cache_writes_only_under_e,
+        wsl_cache_writes_only_under_e,
         "the cache on C:",
         expected = "the image cache writes outside E:",
         check_e_only(&edited(
@@ -3780,7 +3781,7 @@ mod image_cache {
     mod qa_partial_in_temp {
         use super::*;
         negative_control!(
-            qa_wsl_cache_writes_only_under_e,
+            wsl_cache_writes_only_under_e,
             "the image filled in the user's temp folder",
             expected = "the image cache writes outside E:",
             check_e_only(&edited(
@@ -3795,7 +3796,7 @@ mod image_cache {
     mod qa_copy_to_profile {
         use super::*;
         negative_control!(
-        qa_wsl_cache_writes_only_under_e,
+        wsl_cache_writes_only_under_e,
         "a copy of the image in the user's profile",
         expected = "the image cache writes outside E:",
         check_e_only(&edited(
@@ -3810,7 +3811,7 @@ mod image_cache {
     mod qa_redirect_to_c {
         use super::*;
         negative_control!(
-            qa_wsl_cache_writes_only_under_e,
+            wsl_cache_writes_only_under_e,
             "the key written to C: by a redirection",
             expected = "the image cache writes outside E:",
             check_e_only(&edited(
@@ -3960,13 +3961,12 @@ mod image_cache {
         }
     }
 
-    #[test]
-    fn qa_wsl_recipe_key_changes_with_every_build_input() {
+    pub(super) fn recipe_key_changes_with_every_build_input() {
         check_recipe(&read(PS), &read(BUILD), &read(WORKFLOW));
     }
 
     negative_control!(
-        qa_wsl_recipe_key_changes_with_every_build_input,
+        wsl_recipe_key_covers_what_the_build_reads,
         "the toolchain file left out of the key",
         expected = "the recipe key leaves out rust-toolchain.toml",
         check_recipe(
@@ -3980,7 +3980,7 @@ mod image_cache {
     mod qa_new_input {
         use super::*;
         negative_control!(
-            qa_wsl_recipe_key_changes_with_every_build_input,
+            wsl_recipe_key_covers_what_the_build_reads,
             "a new file the build reads, not in the key",
             expected = "the recipe key leaves out scripts/wsl/extra.conf",
             check_recipe(
@@ -3995,7 +3995,7 @@ mod image_cache {
     mod qa_snapshot_from_env {
         use super::*;
         negative_control!(
-            qa_wsl_recipe_key_changes_with_every_build_input,
+            wsl_recipe_key_covers_what_the_build_reads,
             "the snapshot date overridable from the environment",
             expected = "build-image.sh reads SNAPSHOT from its environment",
             {
@@ -4019,7 +4019,7 @@ mod image_cache {
     mod qa_names_only {
         use super::*;
         negative_control!(
-            qa_wsl_recipe_key_changes_with_every_build_input,
+            wsl_recipe_key_covers_what_the_build_reads,
             "the key over the files' names only",
             expected = "the recipe key doesn't hash each recipe file's bytes",
             check_recipe(
@@ -4034,7 +4034,7 @@ mod image_cache {
     mod qa_build_env {
         use super::*;
         negative_control!(
-        qa_wsl_recipe_key_changes_with_every_build_input,
+        wsl_recipe_key_covers_what_the_build_reads,
         "the hosted build given an input by the workflow",
         expected = "the hosted build takes inputs from the workflow",
         check_recipe(
@@ -4053,7 +4053,7 @@ mod image_cache {
     mod qa_lookup_unkeyed {
         use super::*;
         negative_control!(
-            qa_wsl_recipe_key_changes_with_every_build_input,
+            wsl_recipe_key_covers_what_the_build_reads,
             "the lookup by a fixed name",
             expected = "cache-lookup doesn't file the image by the recipe key",
             check_recipe(

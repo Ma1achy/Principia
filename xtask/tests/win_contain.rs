@@ -95,6 +95,7 @@ fn check_limits(script: &str, contain: &str) {
 #[test]
 fn win_contain_sets_the_three_limits() {
     check_limits(&read(SCRIPT), &read(CONTAIN));
+    job_object::cap_is_eight_gib();
 }
 
 negative_control!(
@@ -641,6 +642,7 @@ fn check_workflow(text: &str) {
 #[test]
 fn win_contain_job_is_dispatch_only_and_runs_the_check() {
     check_workflow(&read(WORKFLOW));
+    job_object::job_dispatch_alone();
 }
 
 negative_control!(
@@ -779,13 +781,12 @@ mod job_object {
         );
     }
 
-    #[test]
-    fn qa_win_contain_cap_is_eight_gib() {
+    pub(super) fn cap_is_eight_gib() {
         check_cap(&read(SCRIPT));
     }
 
     negative_control!(
-        qa_win_contain_cap_is_eight_gib,
+        win_contain_sets_the_three_limits,
         "a decimal 8 GB cap in place of 8 GiB",
         expected = "isn't the owner's 8 GiB",
         check_cap(&edited(
@@ -798,7 +799,7 @@ mod job_object {
     mod qa_flag {
         use super::*;
         negative_control!(
-            qa_win_contain_cap_is_eight_gib,
+            win_contain_sets_the_three_limits,
             "the process-memory flag given JOB_OBJECT_LIMIT_JOB_MEMORY's value",
             expected = "aren't winnt.h's JOB_OBJECT_LIMIT_* values",
             check_cap(&edited(
@@ -1183,13 +1184,12 @@ mod job_object {
         );
     }
 
-    #[test]
-    fn qa_win_contain_job_dispatch_alone() {
+    pub(super) fn job_dispatch_alone() {
         check_job(&read(WORKFLOW), &read(OPERATIONS));
     }
 
     negative_control!(
-    qa_win_contain_job_dispatch_alone,
+    win_contain_job_is_dispatch_only_and_runs_the_check,
     "the job also run nightly",
     expected = "can hold on other than its own dispatch",
     check_job(
@@ -1205,7 +1205,7 @@ mod job_object {
     mod qa_not_push {
         use super::*;
         negative_control!(
-            qa_win_contain_job_dispatch_alone,
+            win_contain_job_is_dispatch_only_and_runs_the_check,
             "the job run on anything but a push",
             expected = "can hold on other than its own dispatch",
             check_job(
@@ -1222,7 +1222,7 @@ mod job_object {
     mod qa_hosted {
         use super::*;
         negative_control!(
-        qa_win_contain_job_dispatch_alone,
+        win_contain_job_is_dispatch_only_and_runs_the_check,
         "the job moved to a hosted runner",
         expected = "isn't on the self-hosted Windows runner",
         check_job(
