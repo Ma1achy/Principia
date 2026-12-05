@@ -44,7 +44,7 @@ pub use crate::contract::sim_config::TiltMap;
 pub use curved::{held_k, CurvedTilt, Pivot, SliderSpan, LATENT_SPAN, NU0_SPAN};
 pub use family::{oblique, tilt_tangent, tilt_vector, Constructor};
 pub use lock::{hold_plane, hold_window, ChartLock, Held, Pivoted, Placed};
-pub use record::{Align, FrameRecord, Version};
+pub use record::{Align, FrameRecord};
 pub use saved::Saved;
 pub use stop::{Gate, Numbers};
 pub use tilt::{latent_basis, share, LatentFrame, Strip, TiltSpec};
