@@ -321,8 +321,7 @@ fn field_sim() -> SimConfig {
 
 /// The field the check computes: 9 × 7 samples of [`field_sim`]'s plane.
 fn field_on(pool: &Pool) -> Field {
-    Cpu.field_on(pool, &field_sim(), Window::SQUARE, [9, 7])
-        .unwrap()
+    Cpu.field_on(pool, &field_sim(), [9, 7]).unwrap()
 }
 
 #[test]

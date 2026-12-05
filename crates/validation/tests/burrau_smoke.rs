@@ -57,12 +57,6 @@ fn check_gate(relabel: fn(&str, String) -> String) {
     let copy = out("root");
     let dir = copy.join("fixtures/gates").join(NAME);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::create_dir_all(copy.join("docs/history")).unwrap();
-    std::fs::copy(
-        root().join("docs/history/requirements.yaml"),
-        copy.join("docs/history/requirements.yaml"),
-    )
-    .unwrap();
     for entry in std::fs::read_dir(root().join("fixtures/gates").join(NAME)).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_str().unwrap().to_owned();

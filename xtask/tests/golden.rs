@@ -1,7 +1,7 @@
 //! `cargo xtask golden` (TASK-M0-06; R-110, R-186): the self-test's analytic gradient matches its analytically computed
 //! reference and its one-step-shifted twin fails, so the runner can fire (pitfalls §3); the tolerance REQ-VAL-138
 //! proposes passes a same-backend re-render and fails a one-variable change; a bare-number tolerance, a reference
-//! changed without a BASELINES.md entry, an entry naming no recorded decision, and an entry naming a route that is
+//! changed without a BASELINES.md entry, an entry naming no decision, and an entry naming a route that is
 //! neither closed form nor table are refused, and every preset golden's row names closed form; `golden --list` lists
 //! and checks every case without opening a device (R-235), and `golden repro` with no case gives its usage.
 
@@ -39,7 +39,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// A copy of the repo's self-test suite, BASELINES.md and decisions.md under a scratch root.
+/// A copy of the repo's self-test suite and BASELINES.md under a scratch root.
 fn selftest_copy(name: &str) -> PathBuf {
     let root = scratch(name);
     copy_dir(
@@ -51,12 +51,6 @@ fn selftest_copy(name: &str) -> PathBuf {
         root.join("fixtures/golden/BASELINES.md"),
     )
     .expect("BASELINES.md copied");
-    fs::create_dir_all(root.join("docs/history")).expect("docs/history created");
-    fs::copy(
-        repo_root().join("docs/history/decisions.md"),
-        root.join("docs/history/decisions.md"),
-    )
-    .expect("decisions.md copied");
     root
 }
 
@@ -298,11 +292,7 @@ fn load_with_decision(name: &str, decision: &str) -> Result<(), String> {
 }
 
 #[test]
-fn golden_refuses_unrecorded_decision() {
-    check_refused(
-        load_with_decision("unrecorded", "R-99999"),
-        "which decisions.md does not record",
-    );
+fn golden_refuses_an_entry_naming_no_decision() {
     check_refused(
         load_with_decision("unnamed", "re-made"),
         "names no decision",
@@ -319,12 +309,12 @@ fn golden_refuses_unrecorded_decision() {
 }
 
 negative_control!(
-    golden_refuses_unrecorded_decision,
-    "an entry naming a recorded decision",
+    golden_refuses_an_entry_naming_no_decision,
+    "an entry naming a ruling",
     expected = "the case was not refused",
     check_refused(
         load_with_decision("ctl_unrecorded", "R-110"),
-        "which decisions.md does not record"
+        "names no decision"
     )
 );
 
@@ -557,4 +547,83 @@ negative_control!(
         list_with_tolerance("ctl_list_bare", json!("REQ-VAL-138")),
         "golden suite(s) refused: selftest"
     )
+);
+
+// --- Gates, the golden check and the ledger read nothing under the frozen history folder -------------------------
+
+/// Every `.rs` file under `dir` (repo-relative), with its text.
+fn rust_files(dir: &str, out: &mut Vec<(String, String)>) {
+    let Ok(entries) = fs::read_dir(repo_root().join(dir)) else {
+        return;
+    };
+    for entry in entries {
+        let entry = entry.expect("entry read");
+        let rel = format!("{dir}/{}", entry.file_name().to_string_lossy());
+        if entry.path().is_dir() {
+            rust_files(&rel, out);
+        } else if rel.ends_with(".rs") {
+            let text = fs::read_to_string(entry.path()).expect("source read");
+            out.push((rel, text));
+        }
+    }
+}
+
+/// Panics naming each non-comment line of `files` that names a path under the history folder or one of the two files
+/// it holds. The needles are built from pieces so this file does not name them itself; the vocabulary lint's
+/// exclusion list names the folder to skip it, which opens nothing.
+fn check_reads_no_history(files: &[(String, String)]) {
+    let needles = [
+        concat!("docs/", "history"),
+        concat!("decisions", ".md"),
+        concat!("requirements", ".yaml"),
+    ];
+    let mut found = Vec::new();
+    for (path, text) in files {
+        for (n, line) in text.lines().enumerate() {
+            let code = !line.trim_start().starts_with("//");
+            let exclusion = line.contains("DOCS_EXCLUDED");
+            if code && !exclusion && needles.iter().any(|needle| line.contains(needle)) {
+                found.push(format!("{path}:{}", n + 1));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "code reads a path under the history folder: {found:?}"
+    );
+}
+
+#[test]
+fn gates_golden_and_ledger_read_nothing_under_history() {
+    let mut files = Vec::new();
+    for dir in [
+        "crates/validation/src",
+        "crates/validation/tests",
+        "crates/ledger/src",
+        "crates/ledger/tests",
+        "xtask/src",
+        "xtask/tests",
+    ] {
+        rust_files(dir, &mut files);
+    }
+    assert!(
+        files.len() > 100,
+        "the scan found only {} files",
+        files.len()
+    );
+    check_reads_no_history(&files);
+}
+
+negative_control!(
+    gates_golden_and_ledger_read_nothing_under_history,
+    "a gate that reads the requirements file from the history folder",
+    expected = "code reads a path under the history folder",
+    check_reads_no_history(&[(
+        "crates/validation/src/gate/mod.rs".to_owned(),
+        format!(
+            "let p = root.join(\"{}/{}\");",
+            concat!("docs/", "history"),
+            concat!("requirements", ".yaml")
+        ),
+    )])
 );

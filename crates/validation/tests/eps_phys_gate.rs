@@ -606,7 +606,7 @@ negative_control!(
 
 // ── The fixtures ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// A copy of the gate's fixtures under a scratch root named `name`, with `docs/history/requirements.yaml`: `gate.json` and
+/// A copy of the gate's fixtures under a scratch root named `name`, with `gate.json` and
 /// `mismatched.json` as checked in, and `interior.json` with its draws cut to 2048 points per chart and 2¹⁵ latents, so
 /// the runner's test runs in a debug build (`cargo xtask gate encode-eps-phys` runs the full input). `edit` then edits
 /// the copy's gate directory.
@@ -614,12 +614,6 @@ fn fixture_copy(name: &str, edit: fn(&Path)) -> PathBuf {
     let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let dir = copy.join("fixtures/gates").join(NAME);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::create_dir_all(copy.join("docs/history")).unwrap();
-    std::fs::copy(
-        root().join("docs/history/requirements.yaml"),
-        copy.join("docs/history/requirements.yaml"),
-    )
-    .unwrap();
     for file in ["gate.json", "interior.json", "mismatched.json"] {
         std::fs::copy(
             root().join("fixtures/gates").join(NAME).join(file),

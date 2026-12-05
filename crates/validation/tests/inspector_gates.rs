@@ -1542,9 +1542,7 @@ fn bound_config(value: Option<serde_json::Value>) -> GateConfig {
             file.as_object_mut().unwrap().remove("randomise_bound");
         }
     }
-    let requirements =
-        std::fs::read_to_string(root().join("docs/history/requirements.yaml")).unwrap();
-    GateConfig::parse(&file.to_string(), &requirements).unwrap()
+    GateConfig::parse(&file.to_string()).unwrap()
 }
 
 /// The arm's worst over every move and seed in the in-ball subset, this file's own reading of the draws.
@@ -1787,16 +1785,12 @@ fn check_bound_refused(drop: bool) {
     .unwrap()
     .replace(
         r#""randomise_bound": { "value": null, "requirement": "REQ-VAL-121""#,
-        r#""randomise_bound": { "value": null, "requirement": "REQ-VAL-193""#,
+        r#""randomise_bound": { "value": null, "requirement": """#,
     );
-    let requirements =
-        std::fs::read_to_string(root().join("docs/history/requirements.yaml")).unwrap();
-    let e = GateConfig::parse(&text, &requirements).unwrap_err();
+    let e = GateConfig::parse(&text).unwrap_err();
     assert!(
-        e.contains(
-            "the Randomise arm's bound names REQ-VAL-193, which is not a calibration requirement"
-        ),
-        "a plain requirement's bound is not refused: {e}"
+        e.contains("the Randomise arm's bound names no source requirement"),
+        "a bound naming no source is not refused: {e}"
     );
 }
 
@@ -1835,12 +1829,6 @@ negative_control!(
     expected = "fixtures do not give their expected outcomes",
     {
         let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("inspector_copy");
-        std::fs::create_dir_all(copy.join("docs/history")).unwrap();
-        std::fs::copy(
-            root().join("docs/history/requirements.yaml"),
-            copy.join("docs/history/requirements.yaml"),
-        )
-        .unwrap();
         for name in [HANDLES, ROUNDTRIP] {
             let dir = copy.join("fixtures/gates").join(name);
             std::fs::create_dir_all(&dir).unwrap();

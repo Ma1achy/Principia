@@ -1,5 +1,5 @@
 //! The `arctan_sum_bits` register entry: one confirmed entry, 100 exactly, unmarked, citing its own heading in
-//! `decisions.md`, in the `canonical-units` class, on no gate's list, read by `sum_bits()`; the emitted `arctan.rs` is
+//! `rulings.md`, in the `canonical-units` class, on no gate's list, read by `sum_bits()`; the emitted `arctan.rs` is
 //! the file as it stood before the entry was confirmed; the entry is not hashed into the schema version; and the
 //! design doc's one row for it is in the confirmed table, beside its dated note. Each test registers its negative control.
 
@@ -14,7 +14,7 @@ use ledger::gen::arctan::{emit, sum_bits, ARCTAN_PATH};
 use ledger::version::{schema_version, Hashed};
 use validation::negative_control;
 
-/// The start of the entry's heading in `decisions.md`.
+/// The start of the entry's heading in `rulings.md`.
 const R699: &str = "## R-699 — ";
 
 /// FNV-1a (64-bit) of `crates/kernel/src/generated/arctan.rs` at this task's merge base, a0225c68, 1217 bytes, taken from
@@ -36,11 +36,11 @@ fn fnv1a(text: &str) -> u64 {
     })
 }
 
-/// The only line of `decisions.md` that heads the entry's ruling, without its `## `.
+/// The only line of `rulings.md` that heads the entry's ruling, without its `## `.
 fn decisions_heading(decisions: &str) -> &str {
     let mut heads = decisions.lines().filter(|l| l.starts_with(R699));
-    let head = heads.next().expect("decisions.md has no R-699 heading");
-    assert!(heads.next().is_none(), "decisions.md heads R-699 twice");
+    let head = heads.next().expect("rulings.md has no R-699 heading");
+    assert!(heads.next().is_none(), "rulings.md heads R-699 twice");
     &head[3..]
 }
 
@@ -55,10 +55,10 @@ fn check_entry(k: ConstantBuilder) {
         Some(Admissibility::CanonicalUnits),
         "the entry's class is not the one R-699 lets stand"
     );
-    let decisions = root_file("docs/history/decisions.md");
+    let decisions = root_file("fixtures/ledger/rulings.md");
     let cited = match k.citation {
         Some(Citation::Corpus {
-            file: "docs/history/decisions.md",
+            file: "fixtures/ledger/rulings.md",
             section,
         }) => section,
         other => panic!("the entry does not cite R-699's heading: {other:?}"),
@@ -147,7 +147,7 @@ mod another_heading {
         expected = "does not cite R-699's heading",
         check_entry(ConstantBuilder {
             citation: Some(Citation::Corpus {
-                file: "docs/history/decisions.md",
+                file: "fixtures/ledger/rulings.md",
                 section: "R-699 — `arctan_sum_bits` = 100 is confirmed",
             }),
             ..the_entry(REGISTER)

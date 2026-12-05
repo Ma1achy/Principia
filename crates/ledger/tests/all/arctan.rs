@@ -6,7 +6,7 @@
 //!   two); `atan 0 = 0` and `ATAN_EIGHTHS[8] = π/4` exactly, the generator's `π/4`; and `1/(2j + 3)` in Q0.32, rounded
 //!   to nearest.
 //! - `arctan_sum_bits_confirmed`: the register's `arctan_sum_bits` is a confirmed entry, 100, citing R-699's heading in
-//!   `decisions.md`, unmarked (REQ-GEN-045; `arctan_generated_is_emitted` holds the file byte-identical to it).
+//!   `rulings.md`, unmarked (REQ-GEN-045; `arctan_generated_is_emitted` holds the file byte-identical to it).
 
 use ledger::constants::{Citation, ConstantBuilder, Value, ARCTAN_SUM_BITS, REGISTER};
 use ledger::gen::arctan::{
@@ -14,7 +14,7 @@ use ledger::gen::arctan::{
 };
 use validation::negative_control;
 
-/// Checks that `k` stands as R-699 leaves `arctan_sum_bits`: 100, unmarked, and citing R-699's heading in `decisions.md`.
+/// Checks that `k` stands as R-699 leaves `arctan_sum_bits`: 100, unmarked, and citing R-699's heading in `rulings.md`.
 fn check_confirmed(k: &ConstantBuilder) {
     assert!(
         matches!(k.value, Some(Value::Exact(v)) if v == 100.0),
@@ -26,23 +26,23 @@ fn check_confirmed(k: &ConstantBuilder) {
         "`arctan_sum_bits` is still provisional"
     );
     let Some(Citation::Corpus {
-        file: "docs/history/decisions.md",
+        file: "fixtures/ledger/rulings.md",
         section,
     }) = k.citation
     else {
         panic!(
-            "`arctan_sum_bits` does not cite R-699 in decisions.md: {:?}",
+            "`arctan_sum_bits` does not cite R-699 in rulings.md: {:?}",
             k.citation
         )
     };
     let decisions = std::fs::read_to_string(format!(
-        "{}/../../docs/history/decisions.md",
+        "{}/../../fixtures/ledger/rulings.md",
         crate::manifest_dir()
     ))
-    .expect("read decisions.md");
+    .expect("read rulings.md");
     assert!(
         section.starts_with("R-699 ") && decisions.lines().any(|l| l == format!("## {section}")),
-        "`arctan_sum_bits` does not cite R-699's heading in decisions.md: {section}"
+        "`arctan_sum_bits` does not cite R-699's heading in rulings.md: {section}"
     );
 }
 
@@ -83,7 +83,7 @@ mod cites_its_requirement {
     negative_control!(
         arctan_sum_bits_confirmed,
         "the entry still citing its calibration requirement",
-        expected = "does not cite R-699 in decisions.md",
+        expected = "does not cite R-699 in rulings.md",
         check_confirmed(&ConstantBuilder {
             citation: Some(Citation::Calibration("REQ-GEN-044")),
             ..ARCTAN_SUM_BITS
@@ -95,11 +95,11 @@ mod cites_another_ruling {
     use super::*;
     negative_control!(
         arctan_sum_bits_confirmed,
-        "the entry citing a heading in decisions.md that is not R-699's",
+        "the entry citing a heading in rulings.md that is not R-699's",
         expected = "does not cite R-699's heading",
         check_confirmed(&ConstantBuilder {
             citation: Some(Citation::Corpus {
-                file: "docs/history/decisions.md",
+                file: "fixtures/ledger/rulings.md",
                 section: "R-1 — not R-699",
             }),
             ..ARCTAN_SUM_BITS
@@ -111,11 +111,11 @@ mod cites_no_heading {
     use super::*;
     negative_control!(
         arctan_sum_bits_confirmed,
-        "the entry citing R-699 by a heading decisions.md does not hold",
+        "the entry citing R-699 by a heading rulings.md does not hold",
         expected = "does not cite R-699's heading",
         check_confirmed(&ConstantBuilder {
             citation: Some(Citation::Corpus {
-                file: "docs/history/decisions.md",
+                file: "fixtures/ledger/rulings.md",
                 section: "R-699 — no such heading",
             }),
             ..ARCTAN_SUM_BITS

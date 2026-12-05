@@ -38,7 +38,7 @@ use crate::contract::stain::folder::Folder;
 use crate::contract::stain::graph::{GraphError, Node, NodeId, NodeKind, Occupant, StainGraph};
 use crate::contract::stain::ramp::Ramp;
 
-/// The id prefix of the per-field sources old stains saved: `source/ctx.E_0` is the shipped `field` source set to `E_0`.
+/// The id prefix of the per-field sources the by-name `field` form stands for: `source/ctx.E_0` is the shipped `field` source set to `E_0`.
 // The plan is unclear here; chose `source/ctx.<field>` as a field source's id because it sits in the source slot's
 // directory beside `source/zero` and is the name the editor shows, `ctx.<field>`, and no shipped file can be named so.
 pub const FIELD_ID: &str = "source/ctx.";
@@ -165,7 +165,7 @@ pub fn write(kind: NodeKind, occupant: &Occupant) -> Result<Form, GraphError> {
 }
 
 /// The occupant a node of `kind` saved as `form` holds, or why it cannot be read: a damaged text, a version with no
-/// id, or an old `builtin` naming no file of the slot.
+/// id, or a `builtin` naming no file of the slot.
 pub fn read(kind: NodeKind, form: Form) -> Result<Occupant, GraphError> {
     let s = match form {
         Form::None => return Ok(Occupant::None),
@@ -203,7 +203,7 @@ pub fn read(kind: NodeKind, form: Form) -> Result<Occupant, GraphError> {
         }
         return Ok(Occupant::Custom(s.source));
     };
-    // The old per-field source, saved as its own generated text: where its code is what the shipped `field` source
+    // A per-field source saved as its own generated text: where its code is what the shipped `field` source
     // gives that field, it is that node, and saves as one; any other text stays as saved.
     if let Some((occupant @ Occupant::Field(_), now)) = current(kind, &id) {
         let now = assemble::occupant_code(kind.into(), &(&occupant).into())?.unwrap_or(now);

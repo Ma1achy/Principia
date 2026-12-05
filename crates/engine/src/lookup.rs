@@ -221,7 +221,7 @@ pub struct Notices {
     /// `λ`, `lookup_rescaled`'s value.
     pub lambda: f64,
     /// `M`, the entered masses' sum, the mass unit the entry was carried from to the section's `M = 1` (Part 6, "The
-    /// physical form's masses"): with `λ`, the multiply-back's factor (REQ-ENC-014).
+    /// physical form's masses"): with `λ`, the multiply-back's factor.
     pub mass: f64,
     /// A curve chart's fold flag (`kernel::encode::curve`; REQ-ENC-022).
     pub past_fold: bool,

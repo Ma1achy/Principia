@@ -65,7 +65,9 @@ fn pool(workers: usize) -> Pool {
 }
 
 fn supersampled(workers: usize, window: Window, size: [usize; 2], e: u32) -> Supersampled {
-    Cpu.supersampled_on(&pool(workers), &zero_view(), window, size, e)
+    let mut sim = zero_view();
+    sim.chart.window = window;
+    Cpu.supersampled_on(&pool(workers), &sim, size, e)
         .expect("the supersampled field")
 }
 
@@ -203,10 +205,10 @@ fn direct(window: Window, uv: [f64; 2], k_target: u32) -> (engine::field::Outcom
 /// a direct march at each sample's centre (`window.at((x + ½)/w, (y + ½)/h)`).
 fn check_e0_is_unjittered(copy0: &Stored, planes: usize) {
     let plain = Cpu
-        .stored_on(&pool(3), &zero_view(), Window::SQUARE, SMALL)
+        .stored_on(&pool(3), &zero_view(), SMALL)
         .expect("the field's records");
     let field = Cpu
-        .field_on(&pool(3), &zero_view(), Window::SQUARE, SMALL)
+        .field_on(&pool(3), &zero_view(), SMALL)
         .expect("the field");
     assert_eq!(planes, 1, "E = 0 holds {planes} planes, not one");
     assert_eq!(

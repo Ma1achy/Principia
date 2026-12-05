@@ -46,7 +46,7 @@ fn run(stepped: &mut Stepped) -> Vec<Frame> {
 }
 
 fn one_shot(sim: &engine::contract::sim_config::SimConfig, size: [usize; 2]) -> Field {
-    Cpu.field(sim, sim.chart.window, size).expect("a field")
+    Cpu.field(sim, size).expect("a field")
 }
 
 #[test]

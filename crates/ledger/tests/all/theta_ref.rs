@@ -58,7 +58,7 @@ fn check_entry(name: &str, hashed: &[&str]) {
     );
     match k.citation {
         Some(Citation::Corpus { file, section }) => assert!(
-            file == "docs/history/decisions.md" && section.starts_with("R-397 "),
+            file == "fixtures/ledger/rulings.md" && section.starts_with("R-397 "),
             "`{name}` cites {file} § {section}, not R-397"
         ),
         other => panic!("`{name}` cites {other:?}, not R-397"),
@@ -169,7 +169,7 @@ fn check_theta_ref_entries(names: &[&str]) {
         );
         match k.citation {
             Some(Citation::Corpus { file, section }) => assert!(
-                file == "docs/history/decisions.md" && section.starts_with("R-397 "),
+                file == "fixtures/ledger/rulings.md" && section.starts_with("R-397 "),
                 "`{name}` cites {file} § {section}"
             ),
             other => panic!("`{name}` cites {other:?}"),

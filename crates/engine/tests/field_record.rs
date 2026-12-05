@@ -70,7 +70,7 @@ fn pool(workers: usize) -> Pool {
 
 /// The zero view's field and records on `workers` workers.
 fn stored_on(workers: usize) -> Stored {
-    Cpu.stored_on(&pool(workers), &zero_view(), Window::SQUARE, SIZE)
+    Cpu.stored_on(&pool(workers), &zero_view(), SIZE)
         .expect("the zero view's records")
 }
 
@@ -417,7 +417,7 @@ fn one_worker_and_three_store_the_same_records() {
     check_same(stored_one(), stored());
     // The plain field, which marches without the word, has the records' outcomes.
     let field = Cpu
-        .field_on(&pool(3), &zero_view(), Window::SQUARE, SIZE)
+        .field_on(&pool(3), &zero_view(), SIZE)
         .expect("the field");
     assert_eq!(
         field,
@@ -600,7 +600,7 @@ fn thetas() -> &'static Vec<(f32, f32)> {
     static THETAS: OnceLock<Vec<(f32, f32)>> = OnceLock::new();
     THETAS.get_or_init(|| {
         let s = Cpu
-            .stored_on(&pool(3), &zero_view(), Window::SQUARE, [8, 8])
+            .stored_on(&pool(3), &zero_view(), [8, 8])
             .expect("the 8 x 8 records");
         let quad = Quad {
             chart: engine::field::latent(&zero_view()),
@@ -670,7 +670,7 @@ negative_control!(
 fn failed_view() -> Stored {
     let mut sim = zero_view();
     sim.plane.z0[6] = f64::NAN;
-    Cpu.stored_on(&pool(1), &sim, Window::SQUARE, [2, 2])
+    Cpu.stored_on(&pool(1), &sim, [2, 2])
         .expect("the failed view's records")
 }
 
@@ -935,7 +935,7 @@ fn small_view(integrator: Integrator) -> SimConfig {
 /// Every sample of the small view the field marches under `integrator`: each marched one's carried buffer, read as
 /// [`ran`], names `want`; where `picture`, the field's outcomes are more than one class.
 fn check_ran(integrator: Integrator, want: Regularisation, picture: bool) {
-    let m = Marcher::new(&small_view(integrator), Window::SQUARE, [4, 4], true).expect("the march");
+    let m = Marcher::new(&small_view(integrator), [4, 4], true).expect("the march");
     let mut classes = std::collections::BTreeSet::new();
     let mut marched = 0;
     for i in 0..m.len() {
@@ -1014,7 +1014,7 @@ fn check_none_grid(read: impl Fn(Integrator) -> kernel::payload::ReadParams) {
 #[test]
 fn a_none_field_counts_the_wrappers_macro_steps() {
     check_none_grid(|i| {
-        Marcher::new(&small_view(i), Window::SQUARE, [1, 1], false)
+        Marcher::new(&small_view(i), [1, 1], false)
             .expect("the march")
             .read()
     });

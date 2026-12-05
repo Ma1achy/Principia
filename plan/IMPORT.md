@@ -12,8 +12,9 @@ All seven crates and their tests; `fixtures/`; `docs/contracts`, `docs/design`, 
 `scripts/progress_banner.py`, now drawing `plan/tasks.yaml` by checkpoint).
 
 ## What changed
-- `decisions.md` and `requirements.yaml` are frozen in `docs/history/`. Calibrated constants cite their ruling
-  there, and the validation gates read thresholds by requirement id, so the code points there now.
+- `decisions.md` and `requirements.yaml` are frozen in `docs/history/`. Nothing reads them at run time: the
+  rulings the constants register cites are in `fixtures/ledger/rulings.md`, and a gate's `gate.json` names its own
+  source.
 - New: `CLAUDE.md`, `plan/WORKFLOW.md`, `plan/PLAN.md`, `plan/tasks.yaml`, `plan/MACHINES.md`,
   `plan/KNOWN.md`, three agent files, `AGENTS.md`, and a short `ci.yml`.
 - `xtask`: the plan, review, PR, gate-report, mutation and Pages modules are gone, with their subcommands.
@@ -22,7 +23,7 @@ All seven crates and their tests; `fixtures/`; `docs/contracts`, `docs/design`, 
   read-only token; no secrets; every action pinned to a commit. Each check has a control. The PC's
   `win-self-check` guard step now runs it.
 - Golden baselines: a new row in `fixtures/golden/BASELINES.md` names the PR that made it (`#n`); old rows keep
-  citing their ruling, checked against `docs/history/`. A baseline still can't change without a named reason.
+  citing their ruling. A baseline still can't change without a named reason.
 - The WSL image's nextest is checked against `ci.yml` (the hosted mutation workflow it was checked against is
   gone). `contain.rs` lost its check that mutation workflows run contained, since there are none.
 - Two test arms that checked the old plan's files were cut: `part6_catalogue`'s "a task closes this

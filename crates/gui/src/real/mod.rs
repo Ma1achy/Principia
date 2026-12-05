@@ -72,9 +72,7 @@ pub fn compute(
     sim: &SimConfig,
     size: [usize; 2],
 ) -> Result<Field, String> {
-    backend
-        .field(sim, sim.chart.window, size)
-        .map_err(|e| e.to_string())
+    backend.field(sim, size).map_err(|e| e.to_string())
 }
 
 /// A field as it is drawn: its samples' records, as the GPU reads them, and the read side's values to read them at.
@@ -201,7 +199,7 @@ pub fn payload(
     sim: &SimConfig,
     size: [usize; 2],
 ) -> Result<Payload, String> {
-    match backend.stored(sim, sim.chart.window, size) {
+    match backend.stored(sim, size) {
         Ok(stored) => Ok(Payload::stored(stored)),
         Err(why) => {
             let mut p = Payload::outcomes(compute(backend, sim, size)?)?;

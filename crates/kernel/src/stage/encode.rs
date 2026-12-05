@@ -22,7 +22,7 @@ pub fn encode_words() -> usize {
     12
 }
 
-/// The notices word: bit 0 the coincident inner pair, bit 2 `lookup_rescaled`, bits 8 to 15 the clamped
+/// The notices word: bit 0 the coincident inner pair, bit 1 unused, bit 2 `lookup_rescaled`, bits 8 to 15 the clamped
 /// controls `z[0]` to `z[7]`.
 #[inline]
 pub fn notices(r: &Report<f32>) -> u32 {

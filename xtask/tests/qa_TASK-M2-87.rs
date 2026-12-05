@@ -239,8 +239,8 @@ negative_control!(
 );
 
 /// Panics unless each other contract that points at the record contract (the scheduler's Part 5, the chart and
-/// decoder's Part 2) names its heading in a TASK-M2-87 note, and the requirement's source names it too.
-fn check_pointers(texts: &[(&str, String)], requirements: &str) {
+/// decoder's Part 2) names its heading in a TASK-M2-87 note.
+fn check_pointers(texts: &[(&str, String)]) {
     for (name, text) in texts {
         let pointed = notes(text).iter().any(|n| n.contains(HEADING));
         assert!(
@@ -248,14 +248,6 @@ fn check_pointers(texts: &[(&str, String)], requirements: &str) {
             "qa_m2_87: {name} has no TASK-M2-87 note naming {HEADING:?}"
         );
     }
-    let req = requirements
-        .split("\n- id: ")
-        .find(|block| block.starts_with("REQ-INT-115\n"))
-        .expect("REQ-INT-115 is in docs/history/requirements.yaml");
-    assert!(
-        req.contains(&format!("section: {HEADING}")),
-        "qa_m2_87: REQ-INT-115's source does not name {HEADING:?}"
-    );
 }
 
 #[test]
@@ -266,7 +258,7 @@ fn qa_m2_87_pointers_name_the_record_contract() {
         .into_iter()
         .map(|rel| (rel, read(rel)))
         .collect();
-    check_pointers(&texts, &read("docs/history/requirements.yaml"));
+    check_pointers(&texts);
 }
 
 negative_control!(
@@ -287,6 +279,6 @@ negative_control!(
                 (rel, text)
             })
             .collect();
-        check_pointers(&texts, &read("docs/history/requirements.yaml"))
+        check_pointers(&texts)
     }
 );

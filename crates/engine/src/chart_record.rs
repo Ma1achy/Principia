@@ -35,14 +35,11 @@ pub const BLEND: &str = "blend";
 /// See [`SAVED`].
 pub const BUILDER: &str = "builder";
 
-/// A chart.
+/// A chart: a map of the chart path (the latent chart and a registry chart are built in, a saved chart and a blend are
+/// by value), or a Chart builder chart, by value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Chart {
-    /// The latent chart, a built-in.
-    Latent,
-    /// A registry chart, a built-in.
-    Kernel(KernelMap),
-    /// A saved chart or a blend, by value.
+    /// A map.
     Map(Map),
     /// A Chart builder chart, by value.
     Builder(Box<ChartSpec>),
@@ -50,11 +47,7 @@ pub enum Chart {
 
 impl From<Map> for Chart {
     fn from(map: Map) -> Self {
-        match map {
-            Map::Latent => Chart::Latent,
-            Map::Kernel(k) => Chart::Kernel(k),
-            other => Chart::Map(other),
-        }
+        Chart::Map(map)
     }
 }
 
@@ -70,7 +63,7 @@ pub struct ChartRecord {
 impl Default for ChartRecord {
     fn default() -> Self {
         ChartRecord {
-            chart: Chart::Latent,
+            chart: Chart::Map(Map::Latent),
             edges: EdgeKinds::default(),
         }
     }
@@ -353,27 +346,26 @@ impl ChartRecord {
     /// The chart's id: the latent chart's, the registry chart's name, or the kind of definition.
     pub fn id(&self) -> String {
         match &self.chart {
-            Chart::Latent => LATENT.to_owned(),
-            Chart::Kernel(k) => REGISTRY[k.registry as usize].to_owned(),
+            Chart::Map(Map::Latent) => LATENT.to_owned(),
+            Chart::Map(Map::Kernel(k)) => REGISTRY[k.registry as usize].to_owned(),
             Chart::Map(Map::Blend(_)) => BLEND.to_owned(),
-            Chart::Map(_) => SAVED.to_owned(),
+            Chart::Map(Map::Saved(_)) => SAVED.to_owned(),
             Chart::Builder(_) => BUILDER.to_owned(),
         }
     }
 
     /// Whether the chart is built in, so that its id names it.
     pub fn built_in(&self) -> bool {
-        matches!(self.chart, Chart::Latent | Chart::Kernel(_))
+        matches!(self.chart, Chart::Map(Map::Latent | Map::Kernel(_)))
     }
 
     pub(crate) fn text(&self) -> RecordText {
         let definition = match &self.chart {
-            Chart::Latent | Chart::Kernel(_) => None,
-            Chart::Map(map) => Some(match map_text(map) {
-                MapText::Saved(words) => Definition::Saved(words),
-                MapText::Blend(b) => Definition::Blend(b),
-                MapText::Latent | MapText::Kernel(_) => unreachable!("built in"),
-            }),
+            Chart::Map(map) => match map_text(map) {
+                MapText::Saved(words) => Some(Definition::Saved(words)),
+                MapText::Blend(b) => Some(Definition::Blend(b)),
+                MapText::Latent | MapText::Kernel(_) => None,
+            },
             Chart::Builder(spec) => Some(Definition::Builder(Box::new(spec_text(spec)))),
         };
         RecordText {
@@ -398,12 +390,12 @@ impl ChartRecord {
             serde_json::from_value(value).map_err(|e| PathError::Record(e.to_string()))?;
         let chart = match t.definition {
             None => match t.id.as_str() {
-                LATENT => Chart::Latent,
-                id => Chart::Kernel(KernelMap::named(id).map_err(|_| {
+                LATENT => Chart::Map(Map::Latent),
+                id => Chart::Map(Map::Kernel(KernelMap::named(id).map_err(|_| {
                     PathError::Record(format!(
                         "the chart `{id}` is neither built in nor given with its definition"
                     ))
-                })?),
+                })?)),
             },
             Some(def) => {
                 let (chart, id) = match def {

@@ -58,12 +58,6 @@ negative_control!(
             };
             std::fs::write(gates.join(name), text).expect("a fixture's copy");
         }
-        std::fs::create_dir_all(dir.join("docs/history")).expect("a temporary plan directory");
-        std::fs::copy(
-            root().join("docs/history/requirements.yaml"),
-            dir.join("docs/history/requirements.yaml"),
-        )
-        .expect("the requirements' copy");
         let result = gate::run(&dir, NAME, &dir.join("out"));
         let _ = std::fs::remove_dir_all(&dir);
         result.expect("each input gives its expected outcome");

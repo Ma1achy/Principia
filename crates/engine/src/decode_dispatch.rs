@@ -21,7 +21,10 @@
 //!
 //! **Domain** (pitfalls §10): a decode, its inputs fixed; no trajectory.
 
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
 use std::marker::PhantomData;
+use std::sync::{Arc, Mutex};
 
 use kernel::canon::Canonical;
 use kernel::chart::ChartDecode;
@@ -191,6 +194,57 @@ fn dispatch_and_read(
 pub struct DecodeStage<V: DecodeVariant> {
     kernel: ComputeKernel,
     variant: PhantomData<V>,
+}
+
+/// A variant's stage, once created, behind the lock its creation holds.
+type Made = Arc<Mutex<Option<Arc<dyn Any + Send + Sync>>>>;
+
+/// The decode stages of one device and module, each variant's created on its first use and then shared: a pipeline is a
+/// shader compile (minutes on a software driver), so a caller that runs a variant more than once, or from several
+/// threads, takes its stage from here and compiles it once. Variants compile concurrently; a thread that wants a
+/// variant another is compiling waits for it.
+pub struct DecodeStages {
+    device: wgpu::Device,
+    wgsl: String,
+    setting: FastMath,
+    made: Mutex<HashMap<TypeId, Made>>,
+}
+
+impl DecodeStages {
+    /// An empty set over `wgsl` (`target/spirv/kernel.wgsl`) on `device` under the fast-math `setting`.
+    pub fn new(device: &wgpu::Device, wgsl: &str, setting: FastMath) -> Self {
+        DecodeStages {
+            device: device.clone(),
+            wgsl: wgsl.to_owned(),
+            setting,
+            made: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// `V`'s stage, created if no thread has.
+    pub fn stage<V>(&self) -> Result<Arc<DecodeStage<V>>, ComputeError>
+    where
+        V: DecodeVariant + Send + Sync + 'static,
+    {
+        // The map's lock is held for the lookup only: the cell's lock is the one held across the compile.
+        let cell = Arc::clone(
+            self.made
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .entry(TypeId::of::<V>())
+                .or_default(),
+        );
+        let mut slot = cell.lock().unwrap_or_else(|p| p.into_inner());
+        if slot.is_none() {
+            let stage = DecodeStage::<V>::new(&self.device, &self.wgsl, self.setting)?;
+            *slot = Some(Arc::new(stage));
+        }
+        let made = Arc::clone(slot.as_ref().unwrap_or_else(|| unreachable!()));
+        drop(slot);
+        made.downcast::<DecodeStage<V>>().map_err(|_| {
+            ComputeError("decode stages: a stage of another type under this variant".into())
+        })
+    }
 }
 
 impl<V: DecodeVariant> DecodeStage<V> {

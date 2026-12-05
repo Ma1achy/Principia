@@ -238,14 +238,8 @@ fn check_refused_horizons(
 
 #[test]
 fn a_horizon_over_the_cap_is_an_error_not_a_panic() {
-    check_refused_horizons(|sim| {
-        Cpu.field(sim, sim.chart.window, [1, 1])
-            .map(|f| f.outcomes.len())
-    });
-    check_refused_horizons(|sim| {
-        Cpu.stored(sim, sim.chart.window, [1, 1])
-            .map(|s| s.records.len())
-    });
+    check_refused_horizons(|sim| Cpu.field(sim, [1, 1]).map(|f| f.outcomes.len()));
+    check_refused_horizons(|sim| Cpu.stored(sim, [1, 1]).map(|s| s.records.len()));
 }
 
 negative_control!(
@@ -255,8 +249,7 @@ negative_control!(
     check_refused_horizons(|sim| {
         let mut sim = sim.clone();
         sim.horizon.t = sim.horizon.t.min(200.0);
-        Cpu.field(&sim, sim.chart.window, [1, 1])
-            .map(|f| f.outcomes.len())
+        Cpu.field(&sim, [1, 1]).map(|f| f.outcomes.len())
     })
 );
 
@@ -302,7 +295,6 @@ fn check_no_records(is_no_records: fn(&FieldError) -> bool) {
         fn field(
             &self,
             _: &engine::contract::sim_config::SimConfig,
-            _: Window,
             _: [usize; 2],
         ) -> Result<Field, FieldError> {
             Err(FieldError::Pool("x".into()))
@@ -310,14 +302,14 @@ fn check_no_records(is_no_records: fn(&FieldError) -> bool) {
     }
     let sim = sim_at(50.0);
     let bare = Bare
-        .stored(&sim, sim.chart.window, [1, 1])
+        .stored(&sim, [1, 1])
         .expect_err("a bare backend kept records");
     assert!(
         is_no_records(&bare),
         "a backend with no records reads as {bare}"
     );
     let refused = Cpu
-        .stored(&sim_at(300.0), Window::SQUARE, [1, 1])
+        .stored(&sim_at(300.0), [1, 1])
         .expect_err("300 was not refused");
     for failure in [refused, FieldError::Pool("x".into())] {
         assert!(
@@ -364,8 +356,8 @@ fn check_horizon_refused_under_every_pair(t: f64) {
         sim.integrator = integrator;
         let ran = std::panic::catch_unwind(|| {
             (
-                Cpu.field(&sim, sim.chart.window, [1, 1]).map(|f| f.size),
-                Cpu.stored(&sim, sim.chart.window, [1, 1]).map(|s| s.read),
+                Cpu.field(&sim, [1, 1]).map(|f| f.size),
+                Cpu.stored(&sim, [1, 1]).map(|s| s.read),
             )
         })
         .unwrap_or_else(|_| panic!("{integrator:?} at horizon {t} panicked"));
@@ -418,4 +410,60 @@ negative_control!(
     "the refusal of the default pair, shown as itself",
     expected = "the refusal shows as another pair",
     check_occupant_refusal(pairs()[2])
+);
+
+/// Panics unless a field reads its window from the sim it is given and from nowhere else: over `whole`, a 2 × 1 field's
+/// two samples sit at `(0.2, 0.4)` and `(0.4, 0.4)`, so their initial conditions are those of the 1 × 1 fields over the
+/// windows centred there, `left` and `right`, each with its own sim.
+fn check_window_is_the_sims(left: Window, right: Window) {
+    let key = |window: Window| {
+        let mut sim = sim_at(1.0);
+        sim.chart.window = window;
+        sim
+    };
+    let words = |window: Window, size: [usize; 2]| {
+        Cpu.stored(&key(window), size)
+            .expect("a stored field")
+            .records
+            .iter()
+            .map(|r| engine::synthetic::ic_words(&r.ic))
+            .collect::<Vec<_>>()
+    };
+    let whole = Window {
+        centre: [0.3, 0.4],
+        half: [0.2, 0.1],
+    };
+    let both = words(whole, [2, 1]);
+    assert_eq!(
+        both[0],
+        words(left, [1, 1])[0],
+        "the left sample is not where the sim's window puts it"
+    );
+    assert_eq!(
+        both[1],
+        words(right, [1, 1])[0],
+        "the right sample is not where the sim's window puts it"
+    );
+}
+
+#[test]
+fn a_field_reads_the_sims_window() {
+    let at = |u: f64| Window {
+        centre: [u, 0.4],
+        half: [0.1, 0.1],
+    };
+    check_window_is_the_sims(at(0.2), at(0.4));
+}
+
+negative_control!(
+    a_field_reads_the_sims_window,
+    "a right sample taken over the default window is not where the sim's window puts it",
+    expected = "the right sample is not where the sim's window puts it",
+    check_window_is_the_sims(
+        Window {
+            centre: [0.2, 0.4],
+            half: [0.1, 0.1],
+        },
+        Window::SQUARE
+    )
 );

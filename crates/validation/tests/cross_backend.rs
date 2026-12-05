@@ -1264,13 +1264,7 @@ fn scratch(name: &str) -> PathBuf {
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{n}"));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("docs/history")).unwrap();
     std::fs::create_dir_all(dir.join("fixtures/gates").join(NAME)).unwrap();
-    std::fs::copy(
-        root().join("docs/history/requirements.yaml"),
-        dir.join("docs/history/requirements.yaml"),
-    )
-    .unwrap();
     dir
 }
 
@@ -1600,12 +1594,8 @@ negative_control!(
 const MEASURED: &str = r#"{ "gate": "m", "inputs": ["a.json"],
     "measurement": { "requirement": "REQ-VAL-347", "ruling": "R-649" } }"#;
 
-fn requirements() -> String {
-    std::fs::read_to_string(root().join("docs/history/requirements.yaml")).unwrap()
-}
-
 fn check_loads(text: &str) {
-    let spec = GateSpec::parse(text, &requirements()).expect("the measurement did not load");
+    let spec = GateSpec::parse(text).expect("the measurement did not load");
     let GateSpec::Measurement(m) = spec else {
         panic!("not a measurement");
     };
@@ -1625,15 +1615,15 @@ fn measurement_gate_loads_and_lists() {
     gate::run(root(), NAME, &scratch("run").join("out")).unwrap();
     let e = gate::config(root(), NAME).unwrap_err();
     assert!(e.contains("has no threshold"), "{e}");
-    let e = GateConfig::parse(MEASURED, &requirements()).unwrap_err();
+    let e = GateConfig::parse(MEASURED).unwrap_err();
     assert!(e.contains("has no threshold"), "{e}");
 }
 
 negative_control!(
     measurement_gate_loads_and_lists,
-    "a measurement naming no requirement the plan holds",
+    "a measurement naming no source",
     expected = "the measurement did not load",
-    check_loads(&MEASURED.replace("REQ-VAL-347", "REQ-VAL-0"))
+    check_loads(&MEASURED.replace("REQ-VAL-347", ""))
 );
 
 #[test]
@@ -1643,17 +1633,16 @@ fn measurement_gate_with_a_threshold_is_refused() {
     check_both(r#""randomise_bound": { "value": null, "population": "in_ball" }, "#);
     let e = GateSpec::parse(
         r#"{ "gate": "m", "inputs": [], "measurement": { "requirement": "REQ-VAL-347", "ruling": "R-649" } }"#,
-        &requirements(),
     )
     .unwrap_err();
     assert!(e.contains("no inputs"), "{e}");
-    let e = GateSpec::parse(r#"{ "gate": "m", "inputs": ["a"] }"#, "").unwrap_err();
+    let e = GateSpec::parse(r#"{ "gate": "m", "inputs": ["a"] }"#).unwrap_err();
     assert!(e.contains("missing field `threshold`"), "{e}");
 }
 
 fn check_both(field: &str) {
     let text = MEASURED.replacen("\"inputs\"", &format!("{field}\"inputs\""), 1);
-    let e = match GateSpec::parse(&text, &requirements()) {
+    let e = match GateSpec::parse(&text) {
         Err(e) => e,
         Ok(_) => panic!("a measurement with a threshold loaded"),
     };

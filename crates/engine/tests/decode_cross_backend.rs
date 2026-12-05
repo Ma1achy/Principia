@@ -33,9 +33,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use engine::contract::fast_math::FastMath;
-use engine::decode_dispatch::{decode_only_with, DecodeStage, DESCRIBE_ENTRY};
+use engine::decode_dispatch::{decode_only_with, DecodeStages, DESCRIBE_ENTRY};
 use kernel::chart::energy::Mapping;
 use kernel::chart::invariant::{Invariant, InvariantChart};
 use kernel::chart::mixed::{Alpha, ZMu1};
@@ -641,17 +642,16 @@ fn compare<C: Case>(r: &mut Report, chart: &C, s: Sample) {
 /// rest start at `E* = V₀_GPU` and the CPU's at `E* = V₀_CPU`.
 fn run<V>(
     h: &GpuHarness,
-    wgsl: &str,
+    _wgsl: &str,
     r: &mut Report,
     (label, batches): (&str, &[Batch<V::Chart>]),
     targets: &[f32],
     own: bool,
 ) where
-    V: DecodeVariant,
+    V: DecodeVariant + Send + Sync + 'static,
     V::Chart: Case,
 {
-    let stage = DecodeStage::<V>::new(h.device(), wgsl, FastMath::default())
-        .expect("the decode stage's pipeline");
+    let stage = stages().stage::<V>().expect("the decode stage's pipeline");
     let key = physics_key();
     let gpu_run = |chart: &V::Chart, uv: &[[f32; 2]], e: Option<f32>| {
         stage
@@ -747,16 +747,60 @@ fn run<V>(
 /// unbound one.
 const TARGETS: [f32; 4] = [0.0, -0.3, -40.0, 1.5];
 
+/// The one device of this process and the decode stages on it: a stage is a shader compile, so each variant's is created
+/// once and every test in the process shares it.
+fn harness() -> &'static GpuHarness {
+    static HARNESS: OnceLock<GpuHarness> = OnceLock::new();
+    HARNESS.get_or_init(|| GpuHarness::new().expect("a GPU device"))
+}
+
+fn stages() -> &'static DecodeStages {
+    static STAGES: OnceLock<DecodeStages> = OnceLock::new();
+    STAGES.get_or_init(|| DecodeStages::new(harness().device(), &wgsl(), FastMath::default()))
+}
+
+/// Creates every variant [`run_all`] dispatches at once, each on its own thread, rather than one after another as the
+/// first `run` reaches it.
+fn warm() {
+    std::thread::scope(|s| {
+        macro_rules! create {
+            ($($variant:ty),*) => {
+                $(s.spawn(|| {
+                    stages().stage::<$variant>().expect("the decode stage's pipeline");
+                });)*
+            };
+        }
+        create!(
+            LatentDefaults,
+            LatentStickBreaking,
+            InvariantLEDefaults,
+            InvariantLKDefaults,
+            MassSimplexDefaults,
+            BurrauDefaults,
+            BurrauLatticeDefaults,
+            EuclidPlaneDefaults,
+            MixedMu1AlphaDefaults,
+            MixedAlphaVirialDefaults,
+            BurrauThetaKDefaults,
+            BurrauThetaLzDefaults,
+            BurrauThetaDeltaMDefaults,
+            ShapeSphereDefaults,
+            ThirdBodyDefaults
+        );
+    });
+}
+
 /// Every variant, `η_E` off; and, where `energy` holds, toward [`TARGETS`] and each backend's own `V₀` on the charts that
 /// allow it, and toward the targets on two that forbid it, which must ignore them.
 fn run_all(taint: Taint, energy: bool) -> Report {
-    let h = GpuHarness::new().expect("a GPU device");
+    let h = harness();
     let wgsl = wgsl();
+    warm();
     let mut r = Report::new(taint);
     let t: &[f32] = if energy { &TARGETS } else { &[] };
     let mut rng = SplitMix::new(324);
     run::<LatentDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         ("defaults", &latent_defaults()),
@@ -764,25 +808,18 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         energy,
     );
     run::<LatentStickBreaking>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         ("interior", &latent_stick(false)),
         t,
         false,
     );
-    run::<LatentStickBreaking>(
-        &h,
-        &wgsl,
-        &mut r,
-        (SATURATED, &latent_stick(true)),
-        t,
-        false,
-    );
+    run::<LatentStickBreaking>(h, &wgsl, &mut r, (SATURATED, &latent_stick(true)), t, false);
     let le: Vec<_> = (0..3).map(|_| InvariantLE(frozen(&mut rng))).collect();
     let lk: Vec<_> = (0..3).map(|_| InvariantLK(frozen(&mut rng))).collect();
     run::<InvariantLEDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         ("fuzz", &with(&le, &mut rng, |g| inside(g, 64))),
@@ -790,7 +827,7 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         false,
     );
     run::<InvariantLKDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         ("fuzz", &with(&lk, &mut rng, |g| inside(g, 64))),
@@ -798,7 +835,7 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         false,
     );
     run::<InvariantLEDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         (EDGES, &with(&le, &mut rng, edges)),
@@ -806,7 +843,7 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         false,
     );
     run::<InvariantLKDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         (EDGES, &with(&lk, &mut rng, edges)),
@@ -814,7 +851,7 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         false,
     );
     run::<InvariantLEDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         (PAST, &with(&le, &mut rng, past)),
@@ -822,7 +859,7 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         false,
     );
     run::<InvariantLKDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         (PAST, &with(&lk, &mut rng, past)),
@@ -830,9 +867,9 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         false,
     );
     let one = |c, n| vec![(c, points(&mut SplitMix::new(n), 128))];
-    run::<MassSimplexDefaults>(&h, &wgsl, &mut r, ("fuzz", &one(simplex(), 1)), t, energy);
+    run::<MassSimplexDefaults>(h, &wgsl, &mut r, ("fuzz", &one(simplex(), 1)), t, energy);
     run::<BurrauDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         ("fuzz", &[(burrau(), points(&mut rng, 128))]),
@@ -840,7 +877,7 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         false,
     );
     run::<BurrauLatticeDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         ("fuzz", &[(lattice(), points(&mut rng, 128))]),
@@ -848,7 +885,7 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         false,
     );
     run::<EuclidPlaneDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         ("fuzz", &[(plane(), points(&mut rng, 128))]),
@@ -858,7 +895,7 @@ fn run_all(taint: Taint, energy: bool) -> Report {
     let mx: Vec<_> = (0..3)
         .map(|_| (mixed(&mut rng), points(&mut rng, 64)))
         .collect();
-    run::<MixedMu1AlphaDefaults>(&h, &wgsl, &mut r, ("fuzz", &mx), t, false);
+    run::<MixedMu1AlphaDefaults>(h, &wgsl, &mut r, ("fuzz", &mx), t, false);
     let vr: Vec<_> = [
         ([1.0, 2.5], 0.2),
         ([1.0, 2.5], -0.05),
@@ -868,9 +905,9 @@ fn run_all(taint: Taint, energy: bool) -> Report {
     .into_iter()
     .map(|(asked, held)| (virial(&mut rng, asked, held), points(&mut rng, 64)))
     .collect();
-    run::<MixedAlphaVirialDefaults>(&h, &wgsl, &mut r, ("fuzz", &vr), t, false);
+    run::<MixedAlphaVirialDefaults>(h, &wgsl, &mut r, ("fuzz", &vr), t, false);
     run::<BurrauThetaKDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         ("fuzz", &[(strip_k(), points(&mut rng, 128))]),
@@ -878,7 +915,7 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         false,
     );
     run::<BurrauThetaLzDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         ("fuzz", &[(strip_lz(), points(&mut rng, 128))]),
@@ -886,7 +923,7 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         false,
     );
     run::<BurrauThetaDeltaMDefaults>(
-        &h,
+        h,
         &wgsl,
         &mut r,
         ("fuzz", &[(strip_m(), points(&mut rng, 128))]),
@@ -903,7 +940,7 @@ fn run_all(taint: Taint, energy: bool) -> Report {
             (sphere(&mut rng, map), uv.collect())
         })
         .collect();
-    run::<ShapeSphereDefaults>(&h, &wgsl, &mut r, ("fuzz", &spheres), t, energy);
+    run::<ShapeSphereDefaults>(h, &wgsl, &mut r, ("fuzz", &spheres), t, energy);
     let pole = [(sphere(&mut rng, ShapeMap::Spherical), POLES.to_vec())];
     {
         use engine::chart_authoring::region_d::Velocities;
@@ -924,11 +961,11 @@ fn run_all(taint: Taint, energy: bool) -> Report {
             planes.push((chart, uv));
             lambda_poles.push((chart, at_pole));
         }
-        run::<ThirdBodyDefaults>(&h, &wgsl, &mut r, ("fuzz", &planes), t, energy);
+        run::<ThirdBodyDefaults>(h, &wgsl, &mut r, ("fuzz", &planes), t, energy);
         lambda_poles.retain(|(_, uv)| !uv.is_empty());
-        run::<ThirdBodyDefaults>(&h, &wgsl, &mut r, (LAMBDA_POLE, &lambda_poles), t, energy);
+        run::<ThirdBodyDefaults>(h, &wgsl, &mut r, (LAMBDA_POLE, &lambda_poles), t, energy);
     }
-    run::<ShapeSphereDefaults>(&h, &wgsl, &mut r, (POLE, &pole), t, energy);
+    run::<ShapeSphereDefaults>(h, &wgsl, &mut r, (POLE, &pole), t, energy);
     for (domain, (e, k, at)) in &r.worst {
         let (b, bk, _) = &r.backend[domain];
         eprintln!(
@@ -1321,8 +1358,9 @@ struct Crossings {
 /// (REQ-VAL-079; dd_decoder §3.1, "Its premise"). Where the GPU's masses are the native f32 decode's bit for bit, its
 /// tag is the native decode's. Both tags are reached.
 fn check_crossings(taint: fn(&mut DecodeOut<f32>)) -> Crossings {
-    let h = GpuHarness::new().expect("a GPU device");
-    let stage = DecodeStage::<LatentStickBreaking>::new(h.device(), &wgsl(), FastMath::default())
+    let h = harness();
+    let stage = stages()
+        .stage::<LatentStickBreaking>()
         .expect("the decode stage's pipeline");
     let (chart, uv) = crossing_batch();
     let gpu = stage

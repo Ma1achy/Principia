@@ -259,18 +259,12 @@ negative_control!(
     })
 );
 
-/// A copy of the gate's fixtures under a scratch root `name`, with `docs/history/requirements.yaml`, `fuzz.json` cut to 1024
+/// A copy of the gate's fixtures under a scratch root `name`, with `fuzz.json` cut to 1024
 /// points per chart and 2¹⁴ latents for a debug build; `edit` then edits the copy's gate directory.
 fn fixture_copy(name: &str, edit: fn(&Path)) -> PathBuf {
     let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let dir = copy.join("fixtures/gates").join(NAME);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::create_dir_all(copy.join("docs/history")).unwrap();
-    std::fs::copy(
-        root().join("docs/history/requirements.yaml"),
-        copy.join("docs/history/requirements.yaml"),
-    )
-    .unwrap();
     for file in ["gate.json", "fuzz.json", "shifted.json"] {
         std::fs::copy(
             root().join("fixtures/gates").join(NAME).join(file),
