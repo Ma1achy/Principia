@@ -14,8 +14,7 @@ use engine::contract::view_ui::Window;
 use engine::path::leaf::CentreOnPin;
 
 use super::{
-    lock_edit, row_ui, Out, Panel, Scratch, CENTRE_ON_PIN, CENTRE_ON_PIN_SETTING, OPEN_INSPECTOR,
-    UNLOCK,
+    row_ui, Out, Panel, Scratch, CENTRE_ON_PIN, CENTRE_ON_PIN_SETTING, OPEN_INSPECTOR, UNLOCK,
 };
 use crate::dispatch::{self, Class, Pinned};
 use crate::explore::lock::{anchor_text, badge};
@@ -72,13 +71,10 @@ pub fn toggle_setting(scratch: &mut Scratch, out: &mut Out) {
     out.save_settings = true;
 }
 
-/// Unlock: the `SetField` that clears the lock, while it is set.
-pub fn unlock(lock: &Lock, out: &mut Out) {
-    if lock.locked {
-        out.send_edit(lock_edit(Lock {
-            locked: false,
-            z_locked: [0.0; 8],
-        }));
+/// Unlock: the engine's unlock leaf ([`dispatch::unlock`]), while `sim` is locked.
+pub fn unlock(sim: &SimConfig, out: &mut Out) {
+    for edit in dispatch::unlock(sim) {
+        out.send_edit(edit);
     }
 }
 
@@ -97,7 +93,7 @@ pub fn show(ui: &mut Ui, badge_row: Rect, anchor_row: Rect, clip: Rect, panel: &
     panel.place(UNLOCK, &unlock_button, clip);
     panel.place(OPEN_INSPECTOR, &inspector, clip);
     if unlock_button.clicked() {
-        unlock(&lock, panel.out);
+        unlock(&panel.snapshot.sim, panel.out);
     }
     if inspector.clicked() {
         open_inspector(&lock, panel.out);

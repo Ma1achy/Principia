@@ -14,6 +14,7 @@
 //! Each criterion is written before its run; `LOCK_TOLERANCE` (the ledger's `lock_tolerance`) is the one constant they
 //! read.
 
+use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{Latent, Plane, SimConfig, Window};
 use engine::lookup::Tolerances;
 use engine::path::anchor::{self, Anchor, LockedEnd, LOCK_TOLERANCE};
@@ -1637,15 +1638,18 @@ negative_control!(
     })
 );
 
-// ── record_version_refused ─────────────────────────────────────────────────────────────────────────────────────────
+// ── record_form_refused ────────────────────────────────────────────────────────────────────────────────────────────
 //
-// Pass: a record whose version is neither none (no lock's record in it) nor 2 is refused. A locked record written by
-// `to_bytes` reads back and writes again bit for bit. Read through `reader`, which the control replaces.
+// Pass: a locked record written by `to_bytes` reads back and writes again bit for bit, with the lock's record or, for a
+// lock not yet recorded, without; a record carrying a key the format does not define (a `"version"` among them) is
+// refused. The controls read the same text with the offence left in or out.
 
-fn versioned_records() -> Vec<FrameRecord> {
-    let rec = |a: View, b: View| FrameRecord {
-        a,
-        b,
+fn locked_record() -> FrameRecord {
+    let free = View::latent(sim_of(&plane_a()));
+    let locked = locked_latent(&plane_a(), (0.3, 0.65));
+    FrameRecord {
+        a: free,
+        b: locked,
         family: engine::path::Family::Cut {
             label: engine::path::CutLabel::Lock,
         },
@@ -1653,71 +1657,14 @@ fn versioned_records() -> Vec<FrameRecord> {
         align: None,
         retime_hash: None,
         anchor_words: None,
-    };
-    let free = View::latent(sim_of(&plane_a()));
-    let locked = locked_latent(&plane_a(), (0.3, 0.65));
-    vec![
-        rec(free.clone(), free),
-        rec(View::latent(sim_of(&plane_a())), locked),
-    ]
-}
-
-/// Each of `versions` written in place of the locked record's `"version":2` is refused as an unknown version.
-fn check_unknown(versions: &[u32]) {
-    let text = String::from_utf8(versioned_records().remove(1).to_bytes()).expect("utf-8");
-    assert!(
-        text.contains("\"version\":2"),
-        "the locked record carries version 2"
-    );
-    for v in versions {
-        let bytes = text.replacen("\"version\":2", &format!("\"version\":{v}"), 1);
-        let e = FrameRecord::read(bytes.as_bytes()).expect_err("an unknown version is accepted");
-        assert!(
-            format!("{e:?}").contains("unknown record version"),
-            "version {v} is refused for another reason: {e:?}"
-        );
     }
 }
 
-/// A record with a locked view and no lock's record, written `"version":2` where `versioned`, is refused as a
-/// version-2 record without the lock's record.
-fn check_unrecorded(versioned: bool) {
-    let mut r = versioned_records().remove(1);
-    r.b.anchor = None;
-    let text = String::from_utf8(r.to_bytes()).expect("utf-8");
-    let text = if versioned {
-        text.replacen('{', "{\"version\":2,", 1)
-    } else {
-        text
-    };
-    let e = FrameRecord::read(text.as_bytes())
-        .expect_err("a locked view with no lock's record is accepted");
-    assert!(
-        format!("{e:?}").contains("no lock's record"),
-        "refused for another reason: {e:?}"
-    );
-}
-
-/// A record carrying a lock's record but written with no version is refused; with its version, it reads.
-fn check_unversioned(strip: bool) {
-    let text = String::from_utf8(versioned_records().remove(1).to_bytes()).expect("utf-8");
-    let text = if strip {
-        text.replacen("\"version\":2,", "", 1)
-    } else {
-        text
-    };
-    let e = FrameRecord::read(text.as_bytes())
-        .expect_err("a lock's record with no version is accepted");
-    assert!(
-        format!("{e:?}").contains("no version and a lock's record"),
-        "refused for another reason: {e:?}"
-    );
-}
-
 #[test]
-fn record_version_refused() {
-    check_unknown(&[0, 1, 3, 99]);
-    for r in versioned_records() {
+fn record_round_trips() {
+    let mut unrecorded = locked_record();
+    unrecorded.b.anchor = None;
+    for r in [locked_record(), unrecorded] {
         let bytes = r.to_bytes();
         let back = FrameRecord::read(&bytes).expect("a written record reads");
         assert_eq!(
@@ -1729,34 +1676,41 @@ fn record_version_refused() {
 }
 
 negative_control!(
-    record_version_refused,
-    "the version left as written is not an unknown version",
-    expected = "is accepted",
-    check_unknown(&[2])
+    record_round_trips,
+    "a record with a key added does not read back",
+    expected = "a written record reads",
+    {
+        let text = String::from_utf8(locked_record().to_bytes()).expect("utf-8");
+        let bytes = text.replacen('{', "{\"version\":2,", 1);
+        FrameRecord::read(bytes.as_bytes()).expect("a written record reads");
+    }
 );
 
+/// A record with an extra key `key` is refused.
+fn check_unknown_key(key: Option<&str>) {
+    let text = String::from_utf8(locked_record().to_bytes()).expect("utf-8");
+    let text = match key {
+        Some(k) => text.replacen('{', &format!("{{\"{k}\":2,"), 1),
+        None => text,
+    };
+    let e =
+        FrameRecord::read(text.as_bytes()).expect_err("a record with an unknown key is accepted");
+    assert!(
+        format!("{e:?}").contains("unknown field"),
+        "refused for another reason: {e:?}"
+    );
+}
+
 #[test]
-fn record_unrecorded_lock_refused() {
-    check_unrecorded(true);
+fn record_unknown_key_refused() {
+    check_unknown_key(Some("version"));
 }
 
 negative_control!(
-    record_unrecorded_lock_refused,
-    "a locked view with no lock's record and no version is read as a record with no lock",
+    record_unknown_key_refused,
+    "a record with no extra key is read",
     expected = "is accepted",
-    check_unrecorded(false)
-);
-
-#[test]
-fn record_unversioned_lock_refused() {
-    check_unversioned(true);
-}
-
-negative_control!(
-    record_unversioned_lock_refused,
-    "a lock's record with its version left in is read",
-    expected = "is accepted",
-    check_unversioned(false)
+    check_unknown_key(None)
 );
 
 // ── curved_pivot_chart_switch ──────────────────────────────────────────────────────────────────────────────────────
@@ -5570,4 +5524,175 @@ negative_control!(
     "taking the strip's upper edge for 1 instead of 3/2 must fail the strip's edge",
     expected = "the strip's upper edge is not out",
     strip_and_weight(true)
+);
+
+// ── A basis set whole, about the pin ────────────────────────────────────────────────────────────────────────────────
+//
+// Criteria, written before the run. Where a view locked at `(s, t)` has its basis set whole (a preset, a reset, a typed
+// basis), the pixel at `(s, t)` of `B` is the point `A` placed there, every component within `PINNED_PIXEL` (the bases
+// are of order 1, so a few ulps of the solve); the command is `z₀` (where it moved) then the change, the change untouched; and where
+// there is no pin, or it is the centre, the command is the change alone. A change that is not a basis is refused.
+
+/// The most a pinned pixel may move, per component: the solve holds it to the ulp, the bases being of order 1.
+const PINNED_PIXEL: f64 = 1e-14;
+
+fn set(field: SimField) -> SetField {
+    SetField {
+        edit: Edit::Sim(field),
+        no_history: false,
+    }
+}
+
+fn rebase_bases() -> Vec<(Latent, Latent)> {
+    vec![
+        (e(0, 0.25), e(1, 0.25)),
+        (e(2, 1.5), e(5, 0.5)),
+        (plane_b().q1, plane_b().q2),
+        (e(4, 1e-3), e(7, 2e-3)),
+    ]
+}
+
+fn check_rebase(drop_z0: bool) {
+    for (s, t) in [(0.2, 0.7), (0.9, 0.1), (0.5, 0.9)] {
+        for plane in [plane_a(), plane_b()] {
+            let mut a = View::latent(sim_of(&plane));
+            a.sim.lock = engine::contract::sim_config::Lock {
+                locked: true,
+                z_locked: engine::lock::point(&plane, s, t),
+            };
+            a.pin = Some(Pin::at(&a, s, t));
+            let held = engine::lock::point(&plane, s, t);
+            for (q1, q2) in rebase_bases() {
+                let change = set(SimField::Basis { q1, q2 });
+                let leaf =
+                    engine::path::leaf::rebase(&a, change.clone(), &engine::path::stop::affine())
+                        .expect("a rebase");
+                assert!(leaf.stopped().is_none(), "the affine chart stops nothing");
+                let edits = leaf.edits();
+                let same = (q1, q2) == (plane.q1, plane.q2);
+                assert_eq!(
+                    edits.len(),
+                    if same { 1 } else { 2 },
+                    "z₀ where it moved, then the change, at ({s}, {t})"
+                );
+                assert_eq!(edits.last(), Some(&change), "the change is sent as it is");
+                let mut b = leaf.b().sim.plane.clone();
+                if drop_z0 {
+                    b.z0 = plane.z0;
+                }
+                let at = engine::lock::point(&b, s, t);
+                for k in 0..8 {
+                    assert!(
+                        (at[k] - held[k]).abs() <= PINNED_PIXEL,
+                        "the pinned pixel moved: component {k} is {} for {}",
+                        at[k],
+                        held[k]
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn path_rebase_holds_the_pinned_pixel() {
+    check_rebase(false);
+}
+
+negative_control!(
+    path_rebase_holds_the_pinned_pixel,
+    "the re-solved z₀ left out of B: the pinned pixel moves with the basis",
+    expected = "the pinned pixel moved",
+    check_rebase(true)
+);
+
+fn check_rebase_unpinned(pin: Option<Pin>, refuse: bool) {
+    let mut a = View::latent(sim_of(&plane_a()));
+    a.pin = pin;
+    let (q1, q2) = (e(0, 0.25), e(1, 0.25));
+    let basis = set(SimField::Basis { q1, q2 });
+    let leaf = engine::path::leaf::rebase(&a, basis.clone(), &engine::path::stop::affine())
+        .expect("a rebase");
+    assert_eq!(leaf.edits(), [basis], "no pivot: the change alone");
+    let z0 = set(SimField::Z0([0.0; 8]));
+    let refused = engine::path::Segment::rebase(&a, z0).is_err();
+    assert_eq!(
+        refused, refuse,
+        "an edit that sets no basis is refused by a rebase"
+    );
+}
+
+#[test]
+fn path_rebase_without_a_pin_is_the_change_alone() {
+    check_rebase_unpinned(None, true);
+    check_rebase_unpinned(Some(Pin::Centre), true);
+}
+
+negative_control!(
+    path_rebase_without_a_pin_is_the_change_alone,
+    "a z₀ edit read as a basis: the rebase would take it",
+    expected = "is refused by a rebase",
+    check_rebase_unpinned(None, false)
+);
+
+// ── A chart saved at a tilt ─────────────────────────────────────────────────────────────────────────────────────────
+//
+// Criteria, written before the run. On a skewed saved pair, untilted, the tilted pair is the stored pair bit for bit;
+// under Tip as sheet with one target and both angles set, the tilt is a rigid turn, so `|q₁|`, `|q₂|` and `q₁·q₂` are
+// kept within 1e-13 of themselves (the pair is of order 1); a target the plane already holds (`e_0`, on the pair) is
+// not offered.
+
+fn gram(q1: &Latent, q2: &Latent) -> [f64; 3] {
+    let dot = |a: &Latent, b: &Latent| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+    [dot(q1, q1), dot(q2, q2), dot(q1, q2)]
+}
+
+fn check_saved_tilt(map: TiltMap) {
+    use engine::path::saved_tilt::Oblique;
+    use engine::path::TiltSpec;
+    let plane = plane_a();
+    let frame = Oblique::of(&plane).expect("a pair that spans a plane");
+    let spec = |tau1, tau2, map| TiltSpec {
+        tau1,
+        tau2,
+        map,
+        x: 4,
+        y: 4,
+    };
+    let at_rest = frame
+        .tilted(&plane, (0, 1), &spec(0.0, 0.0, map), 1e-12)
+        .expect("a pair");
+    assert_eq!(
+        (at_rest.0.map(f64::to_bits), at_rest.1.map(f64::to_bits)),
+        (plane.q1.map(f64::to_bits), plane.q2.map(f64::to_bits)),
+        "untilted, the stored pair comes back bit for bit"
+    );
+    let (q1, q2) = frame
+        .tilted(&plane, (0, 1), &spec(30.0, -20.0, map), 1e-12)
+        .expect("a tilted pair");
+    let (before, after) = (gram(&plane.q1, &plane.q2), gram(&q1, &q2));
+    for k in 0..3 {
+        assert!(
+            (before[k] - after[k]).abs() <= 1e-13,
+            "the Gram entry {k} moved from {} to {}",
+            before[k],
+            after[k]
+        );
+    }
+    assert!(
+        frame.offers((0, 1), 1e-12).iter().all(|&(d, _)| d > 1),
+        "a dimension on the named axes is offered"
+    );
+}
+
+#[test]
+fn a_saved_pair_tilts_rigidly_under_tip_as_sheet() {
+    check_saved_tilt(TiltMap::Sheet);
+}
+
+negative_control!(
+    a_saved_pair_tilts_rigidly_under_tip_as_sheet,
+    "Lean each axis is no rigid turn: the Gram entries move",
+    expected = "the Gram entry",
+    check_saved_tilt(TiltMap::Lean)
 );

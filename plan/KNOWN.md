@@ -122,3 +122,11 @@ delete its line when it's done.
   shadow march is not built). The trajectory interface (`engine::trajectory::Integrated`) marches Heggie × RK4
   whatever the sim key names.
 - **Recreating a record is not yet wired into the GUI's record reading.** `engine::embed_payload::recreate` and `Recreation::reuse_stored` have no caller outside tests, so a refused record or a stored payload not to be reused is not yet acted on by the app.
+- **The GUI still holds chart code of its own** (one chart system, the last of step c). Its saved-chart record
+  (`gui/src/explore/manifold_view/saved.rs`: `SavedChart`, its settings JSON, `holds`, `split`, the active-chart mark)
+  sits beside `engine::path::saved::Saved`; the engine refuses pan, zoom and tilt of a `Map::Saved` view, so a saved
+  oblique chart is still edited as a latent plane. The compass's slice (`compass::slice`) is not the slice leaf
+  (1.6·10⁻³ apart on a tilted plane, `chart_path_consolidate::path_slice_not_merged`). `Out::agreeing` reads a tilt's
+  angles back from a basis the GUI wrote. The pin's address is read from `z_locked` by `manifold_view::chart_coords`,
+  the engine having no inverse of `lock::point`. The leaves for pan, zoom, control and tilt are given the plane alone;
+  `Out::sends` turns their basis edits about the pin through `leaf::rebase`.
