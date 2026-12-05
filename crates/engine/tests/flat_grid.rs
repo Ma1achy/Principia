@@ -1798,7 +1798,7 @@ mod regularised_variants {
     use kernel::occupant::rk4::Rk4;
     use kernel::occupant::yoshida4::Yoshida4;
     use kernel::occupant::yoshida6::Yoshida6;
-    use kernel::stage::survey::{record_words, state_words, survey_lane};
+    use kernel::stage::survey::{state_words, survey_lane};
     use kernel::stage::survey_variants::{variant_lane, PlainLane};
     use validation::negative_control;
 
@@ -1905,8 +1905,7 @@ mod regularised_variants {
         }
     );
 
-    /// Slots over the survey's plane at a horizon of 1 stopped at macro-step 3 (short of the horizon, so no pair has
-    /// failed or finished), and the march key.
+    /// Slots over the survey's plane at a horizon of 1, and the march key.
     fn records() -> (engine::flat_grid::Slots, engine::first_slice::MarchKey) {
         use engine::contract::sim_config::{Horizon, SimConfig, Window};
         use engine::first_slice::{uniforms, Quad};
@@ -1930,7 +1929,7 @@ mod regularised_variants {
             ..quad.sim_key()
         };
         let key = uniforms(1.0).expect("the march key");
-        let mut s = FlatGrid::new(0)
+        let s = FlatGrid::new(0)
             .latent_records(
                 &engine::field::latent(&sim),
                 Window::SQUARE,
@@ -1939,9 +1938,8 @@ mod regularised_variants {
                 key.loop_values.horizon_steps,
             )
             .expect("records");
-        for i in 0..s.len() {
-            s.records[(i + 1) * record_words() - 1] = 3;
-        }
+        // A regularised march takes no step inside the first three macro-steps (they differ by stepper from the horizon
+        // on), so the lanes are compared at the horizon.
         (s, key)
     }
 
@@ -2000,6 +1998,8 @@ mod regularised_variants {
         for (n, (i, a)) in all.iter().enumerate() {
             assert!(a != &slots.states, "{i:?}: no sample was marched");
             for (j, b) in &all[n + 1..] {
+                let n = a.iter().zip(b).filter(|(x, y)| x != y).count();
+                eprintln!("{i:?} vs {j:?}: {n} words differ");
                 assert!(a != b, "{i:?} and {j:?} share a lane's words");
             }
         }
