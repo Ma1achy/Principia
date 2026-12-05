@@ -353,7 +353,7 @@ mod controls_step {
     use validation::spawn::Spawn;
 
     /// One crate, `qa_m022_fake`, declaring the `controls` feature, with no doctest target.
-    const METADATA: &str = r#"{"packages":[{"name":"qa_m022_fake","features":{"controls":[]},"targets":[{"doctest":false}]}]}"#;
+    const METADATA: &str = r#"{"packages":[{"name":"fake","features":{"controls":[]},"targets":[{"doctest":false}]}]}"#;
 
     /// A libtest listing of one test and its control.
     const LISTED: &str = "qa_m022_t::pairs: test\nqa_m022_t::pairs::negative_control: test\n";
@@ -380,19 +380,20 @@ mod controls_step {
     /// Runs `xtask <args>` with `CARGO` set to a stand-in that prints `listed` for `--list` and `run` for any other
     /// cargo call, each of bare `ci`'s other steps among them, in a directory of its own named `case`.
     fn run_with_fake_cargo(case: &str, args: &[&str], listed: &str, run: &str) -> Outcome {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("qa_m022_{case}"));
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ci_{case}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("metadata.json"), METADATA).unwrap();
-        fs::write(dir.join("listed.txt"), listed).unwrap();
-        fs::write(dir.join("run.txt"), run).unwrap();
         let log = dir.join("calls.log");
-        let script = format!(
-        "#!/bin/sh\nD='{d}'\necho \"$*\" >> \"$D/calls.log\"\ncase \"$1\" in\n  metadata) cat \"$D/metadata.json\"; exit 0;;\nesac\nfor a in \"$@\"; do\n  if [ \"$a\" = \"--list\" ]; then cat \"$D/listed.txt\"; exit 0; fi\ndone\ncat \"$D/run.txt\"\nif grep -q FAILED \"$D/run.txt\"; then exit 101; fi\nexit 0\n",
-        d = dir.display()
-    );
-        let cargo = dir.join("cargo");
-        validation::spawn::write_executable(&cargo, script).unwrap();
+        let cargo = super::stand_in::stand_in_cargo(
+            &dir,
+            serde_json::json!({
+                "log": log,
+                "metadata": METADATA,
+                "listed": listed,
+                "output": run,
+                "status": if run.contains("FAILED") { 101 } else { 0 },
+            }),
+        );
         let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
             .args(args)
             .env("CARGO", &cargo)

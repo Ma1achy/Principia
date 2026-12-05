@@ -175,6 +175,13 @@ fn profile_binaries(nextest: &str, profile: &str) -> Option<Vec<(String, String)
     let mut out = Vec::new();
     for item in filter.split('|') {
         let item = item.trim();
+        // A binary narrowed to some of its tests, `(binary_id(=a::b) & test(…))`, counts as the whole binary here:
+        // the check reads its file in full.
+        let item = item
+            .strip_prefix('(')
+            .and_then(|i| i.strip_suffix(')'))
+            .and_then(|i| i.split_once(" & test("))
+            .map_or(item, |(binary, _)| binary);
         let target = item
             .strip_prefix("binary_id(=")
             .and_then(|i| i.strip_suffix(')'))
