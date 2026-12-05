@@ -251,7 +251,7 @@ the default links, with the names of the link entries and of the charts. A chang
 or to a link entry or chart name changes it; a comment, a renamed helper, a GUI edit or a new build target does not.
 The other links and the other charts travel as ids and parameters, and their own identity is each recorded link's entry
 hash (below). A record whose `build.decoder` differs from the reading build's is refused, "state present, cannot
-recreate", before anything renders; so is one whose `build.schema` differs and which holds no entry hashes.
+recreate", before anything renders. A record without `build.entries` is not read as a payload at all.
 
 **Removed lines.** The prototype's `rEsc`, `eta` and `nSync` are not in the record, and neither is any jitter field
 (the footprint fixes the copies' offsets): a record that holds a `jitter_frac` at any depth is not read. `z₀` is the
@@ -284,10 +284,7 @@ read, before anything renders:
   recorded link is tanh-bearing; physics review P8 of PR #265, applied per R-369); when all four match, a schema version other than the reader's
   refuses nothing on the links' account, and the schema version stays the whole-ledger check of what the stored
   payload's bits mean, so a stored payload is not reused across it and the view re-integrates. A record with no entry
-  hashes is read as before R-521: a schema version other than the reader's is refused, naming its links as possibly
-  changed. *Was:* "meanwhile a record whose schema version differs from the reader's is refused, naming its links as
-  possibly changed. Whether each recorded link carries its own entry hash, so that the refusal names exactly the
-  changed link, is RQ-385." (stale value, replaced by R-521).
+  hashes is not a payload and is not read.
 - **Never substitute.** No default link stands in for one the record names, and no default value for a parameter it
   records. A fallback must be visible (below).
 

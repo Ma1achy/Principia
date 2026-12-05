@@ -242,7 +242,7 @@ fn expected_commit() -> String {
         .unwrap_or_else(|| "unknown".to_owned())
 }
 
-/// The header line holds the build hash and the config `{"scenario", "frames", "sim", "render"}`, as text in the
+/// The header line holds the build hash and the config `{"scenario", "frames", "sim", "render", "decoder"}`, as text in the
 /// canonical serialisation, `SimConfig` and `RenderState` as the skeleton serialises them; the two read
 /// back to the skeleton.
 fn check_provenance(header_line: &str, frames: u32, commit: &str) {
@@ -274,8 +274,8 @@ fn check_provenance(header_line: &str, frames: u32, commit: &str) {
     let keys: BTreeSet<&str> = config.keys().map(String::as_str).collect();
     assert_eq!(
         keys,
-        BTreeSet::from(["scenario", "frames", "sim", "render"]),
-        "the config's keys are not scenario, frames, sim and render"
+        BTreeSet::from(["scenario", "frames", "sim", "render", "decoder"]),
+        "the config's keys are not scenario, frames, sim, render and decoder"
     );
     assert_eq!(
         config["frames"],
@@ -283,8 +283,25 @@ fn check_provenance(header_line: &str, frames: u32, commit: &str) {
         "config.frames is not the frame count as a JSON number (R-327)"
     );
     let (sim, render) = skeleton();
+    for (block, id) in [
+        ("mass", &sim.links.mass.id),
+        ("alpha", &sim.links.alpha.id),
+        ("beta", &sim.links.beta.id),
+        ("momenta", &sim.links.momenta.id),
+    ] {
+        assert_eq!(
+            config["decoder"]["entries"][block],
+            json!(
+                engine::embed_payload::entry(id)
+                    .expect("a registered link")
+                    .hash
+            ),
+            "the header's {block} entry hash is not the registry entry `{id}`'s"
+        );
+    }
     let expected = format!(
-        r#"{{"frames":{frames},"render":{},"scenario":"synthetic_frames","sim":{}}}"#,
+        r#"{{"decoder":{},"frames":{frames},"render":{},"scenario":"synthetic_frames","sim":{}}}"#,
+        canonical::to_string(&engine::embed_payload::decoder_record(&sim.links).unwrap()).unwrap(),
         canonical::to_string(&render).unwrap(),
         canonical::to_string(&sim).unwrap()
     );
@@ -332,14 +349,33 @@ validation::negative_control!(
     profile_file_header_holds_build_hash_and_config,
     "a config written in declaration order, not the canonical key order, must fail",
     expected = "the config is not the canonical text",
-    check_provenance(
-        &lines_of(&synthetic(4).1)[0].replace(
-            &saved_backbone(r#""config":{"frames":4,"render":{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"combiner","occupant":{"builtin":"pass_through"},"params":{}},{"id":1,"kind":"out","occupant":"none","params":{}}],"wires":[{"from":0,"port":0,"to":1}]}},"scenario":"synthetic_frames","#),
-            &saved_backbone(r#""config":{"scenario":"synthetic_frames","frames":4,"render":{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"combiner","occupant":{"builtin":"pass_through"},"params":{}},{"id":1,"kind":"out","occupant":"none","params":{}}],"wires":[{"from":0,"port":0,"to":1}]}},"#)
-        ),
-        4,
-        &expected_commit()
-    )
+    {
+        let decoder =
+            canonical::to_string(
+                &engine::embed_payload::decoder_record(
+                    &engine::contract::sim_config::Links::defaults(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let render = r#""render":{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"combiner","occupant":{"builtin":"pass_through"},"params":{}},{"id":1,"kind":"out","occupant":"none","params":{}}],"wires":[{"from":0,"port":0,"to":1}]}}"#;
+        let canonical_order = saved_backbone(&format!(
+            r#""config":{{"decoder":{decoder},"frames":4,{render},"scenario":"synthetic_frames","#
+        ));
+        let declaration_order = saved_backbone(&format!(
+            r#""config":{{"scenario":"synthetic_frames","decoder":{decoder},"frames":4,{render},"#
+        ));
+        let header = lines_of(&synthetic(4).1)[0].to_owned();
+        assert!(
+            header.contains(&canonical_order),
+            "the control's canonical text is not in the header, so its rewrite would change nothing"
+        );
+        check_provenance(
+            &header.replace(&canonical_order, &declaration_order),
+            4,
+            &expected_commit(),
+        )
+    }
 );
 
 /// `prin profile` reads the file back: `show` prints it and `diff` of it against itself finds no regression.
