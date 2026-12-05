@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fails if the Three Body Orbits operator's atlas-params.json, or any copy of it, is tracked.
-# It was sent by email and not published, so it stays out of the repo (docs/incoming/2026-10-26_orbit_catalogues/,
-# "Data terms"); .gitignore keeps it out of `git add`, and this catches `git add -f`, a rename, a gzip or zip copy, and
+# It was sent by email and not published, so it stays out of the repo (the Three Body Orbits operator's data terms);
+# .gitignore keeps it out of `git add`, and this catches `git add -f`, a rename, a gzip or zip copy, and
 # a re-serialisation that keeps each key and its colon on one line.
 # Three tests:
 # - the file names;

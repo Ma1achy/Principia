@@ -1,7 +1,7 @@
 # Principia: the spotlight reel — a film that passes for Explore
 
 *Adopted by R-578 (gap sweep PR 2b, 21 Oct 2026), from the human's designs `reel_click.md` and the reel half of
-`keyframes_reel.md` (`docs/incoming/2026-10-21_gap_sweep_keyframes_reel/designs/`), their "Decided" sections his words.
+`keyframes_reel.md` (the gap sweep's keyframes and reel designs (2026)), their "Decided" sections his words.
 The specs it plays are made in the Sequence window (`principia_sequence.md`, R-577). Queued from it: RQ-561 (a takeover
 inside a segment the film interpolates and live playback cuts), ruled (a), with the interim rule for a mid-ease
 takeover, by R-624 (25 Oct 2026).*

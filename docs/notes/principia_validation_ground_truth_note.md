@@ -190,7 +190,7 @@ and escaped at 100; at 0.05 resolution the reference's onset is 59.6, which the 
 
 **Proposed: `r_coll = 0` for the Burrau benchmark** (`validation::ground_truth::BENCHMARK_R_COLL`). Szebehely & Peters
 integrated with Levi-Civita regularisation and a fifth-order Runge–Kutta method (S&P pp. 881–883, as
-`docs/incoming/2026-10-27_papers/valtonen2016/README.md` records): point masses, every binary encounter regularised and
+the validation-targets transcriptions (2026) records): point masses, every binary encounter regularised and
 integrated through, none terminated at a separation. So no separation may end the benchmark's march: `r_coll = 0`, no
 collision terminal, with the default occupant, Heggie × RK4, regularising as Levi-Civita did. The default `10⁻³` would
 not be theirs: the march's least separation is `d_min = 1.85·10⁻⁴` (measured), so at the default the run would end at

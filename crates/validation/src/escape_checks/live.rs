@@ -17,7 +17,7 @@
 //!   `T_eval = 3·t_max` (Burrau: 300 of Szebehely & Peters' units) and its continued-run truth to `10·T_eval`.
 //! - **Periodic orbits that must never escape**, truth bound by construction ([`Truth::Bound`]): the figure-eight
 //!   (`ground_truth::tiers::figure_eight`, the repo's anchor), and Broucke A7 and Broucke R3, the two Broucke orbits in
-//!   the repo's records (the Belgrade gallery, `docs/incoming/2026-10-26_belgrade_gallery/belgrade_gallery.csv`; its
+//!   the repo's records (the Belgrade gallery, `belgrade_gallery.csv`; its
 //!   terms: copy and use with credit to `http://three-body.ipb.ac.rs/` and Šuvakov & Dmitrašinović 2013). No Hénon
 //!   orbit is in the repo: the gallery's Hénon pages were not archived. Each runs to `T_eval = 200` canonical. Its truth
 //!   holds while the orbit stays on its path: until the first record (every 2 time units) whose greatest hierarchy

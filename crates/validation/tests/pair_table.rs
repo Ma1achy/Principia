@@ -14,8 +14,7 @@ use kernel::regularisation::pairs::{Choice, PairTable};
 use validation::negative_control;
 use validation::pair_table::{contract_table, fit, shown, verdict_of, Mark, Measured, CONTRACT};
 
-/// The design's measurements (`docs/incoming/2026-10-21_gap_sweep_integrator/designs/integrator_findings.md` §1 and
-/// the probe's output): `(pair, order, largest energy error over 100 orbits, measured bad)`.
+/// The design's measurements (the integrator findings §1 and the probe's output): `(pair, order, largest energy error over 100 orbits, measured bad)`.
 const DESIGN: [(&str, f64, f64, bool); 6] = [
     ("Heggie (Eq. 20) × RK4", 3.99, 5.026e-7, false),
     ("Heggie (Eq. 22) × RK4", 3.99, 2.617e-6, false),
