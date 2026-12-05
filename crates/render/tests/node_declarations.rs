@@ -57,8 +57,6 @@ fn word_cases() -> Vec<(&'static str, usize)> {
     vec![
         ("// @name N\n// @colour red\n", 2),
         ("// @name N\n// @title N\n", 2),
-        // The grammar has no version word.
-        ("// @name N\n// @version 2\n", 2),
     ]
 }
 

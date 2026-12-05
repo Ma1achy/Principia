@@ -210,6 +210,31 @@ negative_control!(
     parser_lists_the_tables(&|s| Declaration::parse(&s.replace("sparkle", "slider"))),
 );
 
+// ── A name of the source's own ────────────────────────────────────────────────────────────────────────────────────
+
+const OWN: &str = "// @name N\nfn lut8_at(l: f32, x: f32) -> f32 { return l * x; }\nfn colour(ctx: Ctx) -> vec3<f32> {\n    return vec3<f32>(lut8_at(0.5, 0.5));\n}\n";
+
+fn a_name_the_source_defines_is_its_own(source: &str) {
+    // Pass criterion: a source that defines `lut8_at`, a read-side name, and calls it is read, and checks as a node.
+    Declaration::parse(source).unwrap_or_else(|e| panic!("refused: {e}"));
+    render::custom::check_source(source, None).unwrap_or_else(|p| panic!("refused: {p:?}"));
+}
+
+#[test]
+fn a_helper_named_like_a_read_side_name_is_the_source_own() {
+    a_name_the_source_defines_is_its_own(OWN);
+}
+
+negative_control!(
+    a_helper_named_like_a_read_side_name_is_the_source_own,
+    "a source that calls the read side's name without defining it",
+    expected = "refused",
+    // The definition removed, so the call is a use of the read side, which a source without the lookup tables lacks.
+    a_name_the_source_defines_is_its_own(
+        &OWN.replace("fn lut8_at(l: f32, x: f32) -> f32 { return l * x; }\n", "")
+    ),
+);
+
 fn the_tables_name_every_word_the_parser_reads(parse: Parse) {
     // Pass criterion: the words the parser dispatches on are `grammar::words()` and nothing else is accepted: a word
     // the table lacks is refused with the table's words listed.

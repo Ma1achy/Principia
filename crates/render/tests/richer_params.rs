@@ -1,9 +1,9 @@
-//! A node's richer parameters (`render::assemble::params`, grammar version 2): a gradient, a list, a lookup table, a
+//! A node's richer parameters (`render::assemble::params`): a gradient, a list, a lookup table, a
 //! field and an image; `pair`, `soft`, `unit` and `format` on a control; `@port` on an input.
 //!
 //! - Each type parses with its default, its value survives the bytes the uniform block holds, and the block's layout is
 //!   the one naga computes for the same module (`types_parse_*`, `values_round_trip_*`, `block_layout_*`).
-//! - Each malformed declaration is refused at its line, and a version 1 source cannot use the new words (`*_refused_*`).
+//! - Each malformed declaration is refused at its line (`*_refused_*`).
 //! - Today's field ramps, `lerp` and `diverging`, read as gradients to the same `f32` bits as `ramp.wgsl` computes them
 //!   (`ramps_as_gradients_*`); the same on a device is `gradient_draw_*`, which runs where there is an adapter.
 //! - What can matter is proved for the new types as for the old, and a gradient or a lut nothing reads changes no bit of
@@ -310,11 +310,6 @@ fn check_refusals(cases: &[(String, usize)]) {
 fn param_cases() -> Vec<(String, usize)> {
     let u = |decl: &str| format!("// @uniform x: {decl}\n");
     let mut cases = vec![
-        // Version 1 cannot use a version 2 type.
-        (
-            "// @uniform x: gradient<4> = linear 0:(0,0,0) 1:(1,1,1)\n".to_owned(),
-            1,
-        ),
         (u("gradient<1> = linear 0:(0,0,0) 1:(1,1,1)"), 2),
         (u("gradient<17> = linear 0:(0,0,0) 1:(1,1,1)"), 2),
         (u("gradient<4> = linear 0:(0,0,0)"), 2),
@@ -880,7 +875,7 @@ negative_control!(
 );
 
 fn check_no_new_words(extra: Option<&str>) {
-    // Pass criterion: no shipped source declares a version 2 type or a `@port`, so the pinned code is untouched; but
+    // Pass criterion: no shipped source declares a richer type or a `@port`, so the pinned code is untouched; but
     // `source/field`, whose one uniform is a `field`, and the three field ramps, whose uniforms are a `field`, a
     // gradient and plain numbers.
     let mut sources: Vec<(String, String)> = render::registry::registry()
@@ -898,7 +893,7 @@ fn check_no_new_words(extra: Option<&str>) {
                         d.uniforms.iter().map(|u| u.ty).collect::<Vec<_>>()[..],
                         [UniformType::Field]
                     ),
-                "{id} uses a version 2 word other than its one field"
+                "{id} uses a richer word other than its one field"
             );
             continue;
         }
@@ -913,7 +908,7 @@ fn check_no_new_words(extra: Option<&str>) {
                             | UniformType::Field
                             | UniformType::Image
                     )),
-                "{id} uses a version 2 word other than its one port"
+                "{id} uses a richer word other than its one port"
             );
             continue;
         }
@@ -924,7 +919,7 @@ fn check_no_new_words(extra: Option<&str>) {
                         u.ty,
                         UniformType::List { .. } | UniformType::Lut(_) | UniformType::Image
                     )),
-                "{id} uses a version 2 word other than a field and a gradient"
+                "{id} uses a richer word other than a field and a gradient"
             );
             continue;
         }
@@ -937,7 +932,7 @@ fn check_no_new_words(extra: Option<&str>) {
                         | UniformType::Field
                         | UniformType::Image
                 )),
-                "{id} uses a version 2 word other than its two lists and its one port"
+                "{id} uses a richer word other than its two lists and its one port"
             );
             continue;
         }
@@ -951,7 +946,7 @@ fn check_no_new_words(extra: Option<&str>) {
                         | UniformType::Field
                         | UniformType::Image
                 )),
-            "{id} uses a version 2 word"
+            "{id} uses a richer word"
         );
     }
 }
@@ -963,8 +958,8 @@ fn no_shipped_source_uses_a_new_word_yet() {
 
 negative_control!(
     no_shipped_source_uses_a_new_word_yet,
-    "a source with a gradient uniform uses a version 2 word",
-    expected = "uses a version 2 word",
+    "a source with a gradient uniform uses a richer word",
+    expected = "uses a richer word",
     check_no_new_words(Some(
         "// @uniform g: gradient<2> = linear 0:(0,0,0) 1:(1,1,1)\n"
     ))
