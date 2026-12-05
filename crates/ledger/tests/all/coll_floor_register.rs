@@ -1,19 +1,16 @@
-//! QA tests for TASK-M3-71's register entries, written from dd_simstate_payload §2, `coll_floor_bits` (R-973;
-//! integrator contract Part 7, "The floor's record, defined"), not from the implementation: the code table there
-//! stores the floor `2^(code − 41)` as codes 1 to 145, the floors `2⁻⁴⁰` to `2¹⁰⁴`, in bits 0–7, with 0 "not recorded"
-//! and 146 to 255 never written. So the register's `floor_exp_min` is −40, `floor_exp_max` 104 and `floor_code_bias`
-//! 41: the least code, `floor_exp_min + floor_code_bias`, is 1 (0 stays free for "not recorded"), the greatest,
-//! `floor_exp_max + floor_code_bias`, is 145, inside the 8-bit field.
+//! The collision floor's register entries (dd_simstate_payload §2, `coll_floor_bits`; integrator contract Part 7, "The
+//! floor's record, defined"): the code table stores the floor `2^(code - 41)` as codes 1 to 145, the floors `2^-40` to
+//! `2^104`, in bits 0-7, with 0 "not recorded" and 146 to 255 never written. So the register's `floor_exp_min` is -40,
+//! `floor_exp_max` 104 and `floor_code_bias` 41: the least code, `floor_exp_min + floor_code_bias`, is 1 (0 stays free
+//! for "not recorded"), the greatest, `floor_exp_max + floor_code_bias`, is 145, inside the 8-bit field.
 //!
 //! The three entries give a stored code its floor and its clamps, so each is hashed into the schema version as a
-//! stored-bits entry by its value, type and class, never its citation (dd_generation_root §3.8, "The hash"; R-251):
-//! changing any one of them changes the version, even where the stored range, codes 0 to 145, stays as it is (a bias of
-//! 42 with `floor_exp_max` 103) (`qa_coll_floor_constants_move_the_version`).
+//! stored-bits entry by its value, type and class, never its citation (dd_generation_root §3.8, "The hash"): changing
+//! any one of them changes the version, even where the stored range, codes 0 to 145, stays as it is (a bias of 42 with
+//! `floor_exp_max` 103).
 //!
-//! Its negative controls (R-176): a register missing an entry, one whose bias would put the least floor on code 0, and
-//! an edit to an unhashed register entry, which does not move the version.
-// The file name `qa_TASK-M3-71` gives a crate name that is not snake case.
-#![allow(non_snake_case)]
+//! Its negative controls: a register missing an entry, one whose bias would put the least floor on code 0, and an edit
+//! to an unhashed register entry, which does not move the version.
 
 use ledger::constants::{Admissibility, Citation, ConstantBuilder, Value, REGISTER};
 use ledger::version::{canonical, fnv1a64, Hashed};
@@ -57,7 +54,7 @@ fn check_floor_entries(register: &[ConstantBuilder]) {
 }
 
 #[test]
-fn qa_coll_floor_register_entries() {
+fn coll_floor_register_entries() {
     check_floor_entries(REGISTER);
 }
 
@@ -65,7 +62,7 @@ fn qa_coll_floor_register_entries() {
 mod missing {
     use super::*;
     negative_control!(
-        qa_coll_floor_register_entries,
+        coll_floor_register_entries,
         "a register without floor_code_bias",
         expected = "the register has no `floor_code_bias`",
         check_floor_entries(
@@ -82,7 +79,7 @@ mod missing {
 mod bias_40 {
     use super::*;
     negative_control!(
-        qa_coll_floor_register_entries,
+        coll_floor_register_entries,
         "a bias of 40, the least floor on code 0",
         expected = "`floor_code_bias` is 40",
         check_floor_entries(
@@ -191,7 +188,7 @@ fn floor_cases() -> Vec<Case> {
     cases
 }
 
-/// Each case in `cases` changes the schema version; a citation-only edit of a floor entry does not (R-251).
+/// Each case in `cases` changes the schema version; a citation-only edit of a floor entry does not.
 fn check_floor_constants_hashed(cases: &[Case]) {
     let base = version_with(REGISTER);
     for (what, edits) in cases {
@@ -212,12 +209,12 @@ fn check_floor_constants_hashed(cases: &[Case]) {
 }
 
 #[test]
-fn qa_coll_floor_constants_move_the_version() {
+fn coll_floor_constants_move_the_version() {
     check_floor_constants_hashed(&floor_cases());
 }
 
 negative_control!(
-    qa_coll_floor_constants_move_the_version,
+    coll_floor_constants_move_the_version,
     "an edit to an unhashed register entry, the log floor of d_min, does not move the version",
     expected = "(floor hash)",
     check_floor_constants_hashed(&[("value + 1", vec![("log_floor_d_min", plus_one)])])

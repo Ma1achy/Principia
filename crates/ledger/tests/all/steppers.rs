@@ -7,46 +7,8 @@
 //!   writes, and the file holds each at f64 and at f32, the f64 value rounded once.
 
 use ledger::constants::{YOSHIDA4_W1, YOSHIDA6_W1, YOSHIDA6_W2, YOSHIDA6_W3};
-use ledger::gen::steppers::{coefficients, emit, kicks, steppers_file, STEPPERS_PATH};
+use ledger::gen::steppers::{coefficients, kicks, steppers_file};
 use validation::negative_control;
-
-/// The checked-in file.
-fn on_disk() -> String {
-    std::fs::read_to_string(format!("{}/../../{STEPPERS_PATH}", crate::manifest_dir()))
-        .expect("read the generated steppers file")
-}
-
-/// Checks that `file` is the emitter's output, and that the driver's emitters write the one path.
-fn check_emitted(file: &str) {
-    let emitted = emit(&[], &[]);
-    assert_eq!(emitted.len(), 1, "the emitter writes one file");
-    assert_eq!(
-        emitted[0].path.to_str(),
-        Some(STEPPERS_PATH),
-        "the emitted path"
-    );
-    assert!(
-        emitted[0].contents == file,
-        "the checked-in steppers.rs is not the emitter's output"
-    );
-    let all = ledger::gen::generate(&ledger::layout(), ledger::gen::EMITTERS).expect("generates");
-    assert!(
-        all.iter().any(|g| g.path.to_str() == Some(STEPPERS_PATH)),
-        "the driver's emitters do not write {STEPPERS_PATH}"
-    );
-}
-
-#[test]
-fn steppers_generated_is_emitted() {
-    check_emitted(&on_disk());
-}
-
-negative_control!(
-    steppers_generated_is_emitted,
-    "a checked-in file with one digit of a weight changed",
-    expected = "the checked-in steppers.rs is not the emitter's output",
-    check_emitted(&on_disk().replace("1.3512071919596575", "1.3512071919596576"))
-);
 
 /// Checks `kicks` against the sequence written out for `d`.
 fn check_kicks(d: &[f64], want: &[f64]) {

@@ -31,6 +31,9 @@
 //!
 //! Each test registers its negative control (R-176).
 
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
 use ledger::constants::{LOG_FLOORS, LOG_FLOOR_CLOSURE_MIN, LOG_FLOOR_DE_MAX, LOG_FLOOR_D_MIN};
 use ledger::gen::catalogue::numeric_view;
 use ledger::gen::numeric::{self, End, NumericView, Placement, Ramp, Sentinel, Shown};
@@ -1766,3 +1769,1501 @@ negative_control!(
     expected = "is not refused",
     check_refused_floor("rho_ratio", true)
 );
+
+/// An f32's exponent field, all ones: the non-finite guard's mask and value (it replaced lowering Part 3a's
+/// canonical quiet NaN, 0x7FC0_0000, as the guard's bits).
+const NON_FINITE_MASK: u32 = 0x7F80_0000;
+
+/// f32 +∞'s bits: f16 +∞ (0x7C00) widened by `unpack2x16float`.
+const F32_INF: u32 = 0x7F80_0000;
+
+/// The fields whose unset value is +∞, drawn "not yet": `d_min`'s, f16 +∞, and `closure_min`'s, f32 +∞
+/// before departure (payload §1).
+const UNSET_INF: [&str; 2] = ["d_min", "closure_min"];
+
+/// The log-scaled numeric fields with no ledger `floor`: six, and the regularised drift's maximum, `dE_reg_max`, the
+/// seventh, with its own register floor.
+const LOG_FIELDS: [&str; 7] = [
+    "d_min",
+    "dE_max",
+    "dE_reg_max",
+    "dLz_max",
+    "closure_min",
+    "rho_ratio",
+    "r_min_pair_0",
+];
+
+/// The floor of the log field `f`, `ε_f`: its own constants-register entry, `log_floor_<f>`.
+fn eps(f: &str) -> f32 {
+    let name = format!("log_floor_{f}");
+    ledger::constants::REGISTER
+        .iter()
+        .find(|k| k.name == name)
+        .unwrap_or_else(|| panic!("the register holds no `{name}`"))
+        .number() as f32
+}
+
+fn payload_entries() -> Vec<Entry> {
+    ledger::gen::validate(&ledger::layout()).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Whether the template colours `e`, from its §3.8 metadata alone.
+fn is_numeric(e: &Entry) -> bool {
+    !matches!(e.ty, FieldType::Vector { .. })
+        && e.floor.is_none()
+        && matches!(
+            e.scale,
+            Scale::Lin | Scale::Log | Scale::Cyclic | Scale::Diverging
+        )
+}
+
+fn finite(b: Bound) -> Option<f64> {
+    match b {
+        Bound::Closed(v) | Bound::Open(v) if v.is_finite() => Some(v),
+        _ => None,
+    }
+}
+
+/// Whether `e`'s declared range spans zero, `lo < 0 < hi`, either end possibly unbounded: an end at 0,
+/// open or closed, does not.
+fn spans_zero(e: &Entry) -> bool {
+    let below = match e.range.lo {
+        Bound::Closed(v) | Bound::Open(v) => v < 0.0,
+        Bound::Unbounded => true,
+    };
+    let above = match e.range.hi {
+        Bound::Closed(v) | Bound::Open(v) => v > 0.0,
+        Bound::Unbounded => true,
+    };
+    below && above
+}
+
+/// Whether `e`'s view is on `ramp_coolwarm`, symmetric about 0: a `lin` or `diverging` field whose declared range
+/// spans zero (only such a field is `diverging`).
+fn is_coolwarm(e: &Entry) -> bool {
+    matches!(e.scale, Scale::Lin | Scale::Diverging) && spans_zero(e)
+}
+
+/// A step index (render_gui_spec §10.1: "a `u16` step index `[0, horizon_steps]`").
+fn is_step_index(e: &Entry) -> bool {
+    e.name.ends_with("_step")
+}
+
+fn generated_path(field: &str) -> PathBuf {
+    PathBuf::from(crate::manifest_dir())
+        .join("../render/frag/debug/generated")
+        .join(format!("{field}.wgsl"))
+}
+
+/// The checked-in view of `field`.
+fn checked_in(field: &str) -> String {
+    let p = generated_path(field);
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+/// `s` without whitespace.
+fn squash(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// The statements of `colour()`'s body, trimmed.
+fn body_lines(wgsl: &str) -> Vec<String> {
+    let start = wgsl
+        .find("fn colour(ctx: Ctx) -> vec3<f32> {")
+        .unwrap_or_else(|| panic!("no colour() in:\n{wgsl}"));
+    wgsl[start..]
+        .lines()
+        .skip(1)
+        .map(str::trim)
+        .take_while(|l| *l != "}")
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The text of the call `name(...)`'s arguments, split at its top-level commas.
+fn call_args(text: &str, name: &str) -> Option<Vec<String>> {
+    let at = text.find(&format!("{name}("))? + name.len() + 1;
+    let mut depth = 0i32;
+    let mut args = vec![String::new()];
+    for c in text[at..].chars() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some(args.iter().map(|a| a.trim().to_owned()).collect()),
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                args.push(String::new());
+                continue;
+            }
+            _ => {}
+        }
+        args.last_mut().unwrap().push(c);
+    }
+    None
+}
+
+/// Every comparison in `wgsl` whose two operands are the same text: a self-comparison, which fast-math may fold away
+/// (a self-comparison is no NaN test).
+fn self_comparisons(wgsl: &str) -> Vec<String> {
+    let b = wgsl.as_bytes();
+    let mut out = Vec::new();
+    for op in ["!=", "=="] {
+        for (at, _) in wgsl.match_indices(op) {
+            let mut depth = 0i32;
+            let mut l = at;
+            while l > 0 {
+                let c = b[l - 1];
+                match c {
+                    b')' => depth += 1,
+                    b'(' if depth == 0 => break,
+                    b'(' => depth -= 1,
+                    b',' | b'&' | b'|' | b'{' | b';' | b'\n' if depth == 0 => break,
+                    _ => {}
+                }
+                l -= 1;
+            }
+            let mut depth = 0i32;
+            let mut r = at + 2;
+            while r < b.len() {
+                let c = b[r];
+                match c {
+                    b'(' => depth += 1,
+                    b')' if depth == 0 => break,
+                    b')' => depth -= 1,
+                    b',' | b'&' | b'|' | b'{' | b';' | b'\n' if depth == 0 => break,
+                    _ => {}
+                }
+                r += 1;
+            }
+            let (lhs, rhs) = (squash(&wgsl[l..at]), squash(&wgsl[at + 2..r]));
+            if !lhs.is_empty() && lhs == rhs {
+                out.push(format!("{lhs} {op} {rhs}"));
+            }
+        }
+    }
+    out
+}
+
+/// A WGSL f32 literal's value.
+fn lit(s: &str) -> f32 {
+    s.trim()
+        .trim_end_matches('f')
+        .parse::<f32>()
+        .unwrap_or_else(|e| panic!("`{s}` is no f32 literal: {e}"))
+}
+
+/// The `RANGE_AUTO` default `e`'s view must carry: 1 for an unbounded ledger range, 0 for a bounded one, and 0 for a
+/// cyclic field, which sits on its fixed [0, 1] (render_gui_spec §10.1).
+fn range_auto_default(e: &Entry) -> f64 {
+    let bounded = finite(e.range.lo).is_some() && finite(e.range.hi).is_some();
+    if bounded || e.scale == Scale::Cyclic {
+        0.0
+    } else {
+        1.0
+    }
+}
+
+/// Checks `wgsl`, the view of `e`, against the template and its scale's `raw`.
+fn check_view_template(e: &Entry, wgsl: &str) {
+    let f = e.name;
+    let selfs = self_comparisons(wgsl);
+    assert!(
+        selfs.is_empty(),
+        "`{f}`'s view has a self-comparison: {selfs:?}"
+    );
+    assert!(!wgsl.contains("isnan"), "`{f}`'s view tests NaN with isnan");
+
+    // The header: RANGE_AUTO and u_range, and nothing else.
+    let decl = Declaration::parse(wgsl).unwrap_or_else(|e| panic!("`{f}`: {e:?}"));
+    let names: Vec<&str> = decl.uniforms.iter().map(|u| u.name.as_str()).collect();
+    assert_eq!(names, ["RANGE_AUTO", "u_range"], "`{f}`'s view's uniforms");
+    let ra = &decl.uniforms[0];
+    assert!(
+        ra.ty == UniformType::U32 && ra.range == Some((0.0, 1.0)),
+        "`{f}`'s RANGE_AUTO is not a u32 in [0, 1]: {ra:?}"
+    );
+    assert_eq!(
+        ra.default,
+        vec![range_auto_default(e)],
+        "`{f}`'s RANGE_AUTO default for its ledger range {:?}",
+        e.range
+    );
+    assert_eq!(
+        decl.uniforms[1].ty,
+        UniformType::Vec2,
+        "`{f}`'s u_range type"
+    );
+
+    // The body: `let raw`, a sentinel's or unset value's line, the guard, the ramp (the guard follows the
+    // sentinel's or unset value's line, render_gui_spec §10.1).
+    let lines = body_lines(wgsl);
+    assert!(
+        lines.len() >= 3 && lines[0].starts_with("let raw = "),
+        "`{f}`'s colour() does not bind raw first: {lines:?}"
+    );
+    let g = 1 + usize::from(e.sentinel.is_some());
+    assert!(
+        lines.len() > g + 1,
+        "`{f}`'s colour() is too short: {lines:?}"
+    );
+    assert_eq!(
+        squash(&lines[g]),
+        squash(&format!(
+            "if ((bitcast<u32>(raw) & {NON_FINITE_MASK:#010x}u) == {NON_FINITE_MASK:#010x}u) {{ return debug_invalid(ctx.frag_xy); }}"
+        )),
+        "`{f}`'s line after raw and its sentinel's is not the bitcast non-finite guard returning the hatch"
+    );
+    let last = lines.last().unwrap();
+    let ramp = if e.scale == Scale::Cyclic {
+        "ramp_twilight"
+    } else if is_coolwarm(e) {
+        "ramp_coolwarm"
+    } else {
+        "ramp_viridis"
+    };
+    assert!(
+        last.starts_with(&format!("return {ramp}(range_norm(")),
+        "`{f}`'s last line is not `return {ramp}(range_norm(…))`: {last}"
+    );
+    let args = call_args(last, "range_norm").unwrap_or_else(|| panic!("`{f}`: {last}"));
+    assert_eq!(args.len(), 5, "`{f}`'s range_norm arguments: {args:?}");
+    assert!(
+        args[3].contains("RANGE_AUTO"),
+        "`{f}`'s range_norm is not switched by RANGE_AUTO: {args:?}"
+    );
+    let middle: Vec<String> = lines[1..g]
+        .iter()
+        .chain(&lines[g + 1..lines.len() - 1])
+        .cloned()
+        .collect();
+    let lets: Vec<&String> = middle.iter().filter(|l| l.starts_with("let ")).collect();
+    let meas_ok = args[4].contains("u_range") || lets.iter().all(|l| l.contains("u_range"));
+    assert!(meas_ok, "`{f}`'s measured range is not u_range's: {args:?}");
+
+    // raw' and the fixed [lo, hi], by scale.
+    let raw = squash(&args[0]);
+    match e.scale {
+        Scale::Log => {
+            let want = "1.0-1.0/(1.0+log(1.0+abs(raw)/";
+            assert!(
+                raw.starts_with(want) && raw.ends_with("))"),
+                "`{f}`'s log view does not place raw at dbg_log's form: {raw}"
+            );
+            let e_lit = &raw[want.len()..raw.len() - 2];
+            assert_eq!(
+                lit(e_lit).to_bits(),
+                eps(f).to_bits(),
+                "`{f}`'s log floor ε is {e_lit}, not its register entry `log_floor_{f}`"
+            );
+            assert!(
+                lit(&args[1]) == 0.0 && lit(&args[2]) == 1.0,
+                "`{f}`'s log view is not on the fixed [0, 1]: {args:?}"
+            );
+        }
+        Scale::Cyclic => {
+            let want = "fract(raw/";
+            assert!(
+                raw.starts_with(want) && raw.ends_with(')'),
+                "`{f}`'s cyclic view does not place raw at fract(raw / period): {raw}"
+            );
+            let p = &raw[want.len()..raw.len() - 1];
+            assert_eq!(
+                lit(p).to_bits(),
+                (std::f64::consts::TAU as f32).to_bits(),
+                "`{f}`'s cyclic period is {p}, not 2π"
+            );
+            assert!(
+                lit(&args[1]) == 0.0 && lit(&args[2]) == 1.0,
+                "`{f}`'s cyclic view is not on the fixed [0, 1]: {args:?}"
+            );
+        }
+        Scale::Lin => {
+            assert_eq!(raw, "raw", "`{f}`'s lin view compacts raw");
+            if spans_zero(e) {
+                let (lo, hi) = (squash(&args[1]), squash(&args[2]));
+                assert!(
+                    lo == format!("-{hi}") || lo == format!("-({hi})"),
+                    "`{f}`'s zero-spanning range is not symmetric about 0: {args:?}"
+                );
+            } else if is_step_index(e) {
+                assert!(
+                    lit(&args[1]) == 0.0 && squash(&args[2]).contains("horizon_steps"),
+                    "`{f}`, a step index, is not on [0, horizon_steps]: {args:?}"
+                );
+            } else {
+                for (k, (b, axis)) in [(e.range.lo, "x"), (e.range.hi, "y")]
+                    .into_iter()
+                    .enumerate()
+                {
+                    match finite(b) {
+                        Some(v) => assert_eq!(
+                            lit(&args[1 + k]),
+                            v as f32,
+                            "`{f}`'s fixed end {k} is not its ledger range's {v}: {args:?}"
+                        ),
+                        None => assert!(
+                            squash(&args[1 + k]).contains(&format!("u_range.{axis}")),
+                            "`{f}`'s unbounded end {k} is not the measured one: {args:?}"
+                        ),
+                    }
+                }
+            }
+        }
+        Scale::Diverging => {
+            assert_eq!(raw, "raw", "`{f}`'s diverging view compacts raw");
+            let (lo, hi) = (squash(&args[1]), squash(&args[2]));
+            assert!(
+                lo == format!("-{hi}") || lo == format!("-({hi})"),
+                "`{f}`'s diverging range is not symmetric about 0: {args:?}"
+            );
+        }
+        _ => unreachable!(),
+    }
+
+    // A stored sentinel's line or d_min's unset line, and nothing else.
+    let mut want_middle = 0;
+    match e.sentinel {
+        Some(s) if s.is_finite() => {
+            want_middle += 1;
+            let line = middle
+                .iter()
+                .find(|l| l.contains("dbg_sentinel("))
+                .unwrap_or_else(|| {
+                    panic!("`{f}`'s sentinel {s} has no dbg_sentinel line: {lines:?}")
+                });
+            let sarg = call_args(line, "dbg_sentinel").unwrap();
+            assert_eq!(
+                squash(&sarg[0]),
+                raw,
+                "`{f}`'s sentinel is not fed the compacted value: {line}"
+            );
+            assert!(
+                line.contains(&format!("{s}")),
+                "`{f}`'s sentinel line does not test its sentinel {s}: {line}"
+            );
+        }
+        Some(_) => {
+            want_middle += 1;
+            let line = middle
+                .iter()
+                .find(|l| l.contains("debug_not_yet"))
+                .unwrap_or_else(|| {
+                    panic!("`{f}`'s unset value is not drawn in the \"not yet\" style: {lines:?}")
+                });
+            assert_eq!(
+                squash(line),
+                squash(&format!(
+                    "if (bitcast<u32>(raw) == {F32_INF:#010x}u) {{ return debug_not_yet(ctx.frag_xy); }}"
+                )),
+                "`{f}`'s unset value is not tested by its bits"
+            );
+        }
+        None => {}
+    }
+    let others: Vec<&String> = middle.iter().filter(|l| !l.starts_with("let ")).collect();
+    assert_eq!(
+        others.len(),
+        want_middle,
+        "`{f}`'s colour() has lines beyond the template's: {lines:?}"
+    );
+    // "Not yet" is never the flat grey, in any view.
+    assert!(
+        !wgsl.contains("DBG_NOT_YET"),
+        "`{f}`'s view draws the flat \"not yet\" grey"
+    );
+    if !UNSET_INF.contains(&f) {
+        assert!(
+            !wgsl.contains("debug_not_yet"),
+            "`{f}`'s view draws the \"not yet\" style, which is d_min's and closure_min's unset values' alone"
+        );
+    }
+}
+
+/// Checks each numeric field's checked-in view, and that it is what the generator writes, `views` the views by field.
+fn check_all(views: &[(Entry, String)]) {
+    assert!(views.len() >= 20, "only {} numeric fields", views.len());
+    for (e, wgsl) in views {
+        check_view_template(e, wgsl);
+    }
+}
+
+fn checked_in_numeric_views() -> Vec<(Entry, String)> {
+    let l = ledger::layout();
+    let es = payload_entries();
+    es.iter()
+        .filter(|e| is_numeric(e))
+        .map(|e| {
+            let gen = numeric_view(&l.words, &es, e.name, None)
+                .unwrap_or_else(|| panic!("`{}` is numeric but has no numeric view", e.name));
+            let file = checked_in(e.name);
+            assert_eq!(
+                gen, file,
+                "`{}`'s checked-in view is not the generator's",
+                e.name
+            );
+            (e.clone(), file)
+        })
+        .collect()
+}
+
+#[test]
+fn numeric_view_template_every_numeric_view_is_the_template() {
+    check_all(&checked_in_numeric_views());
+}
+
+negative_control!(
+    numeric_view_template_every_numeric_view_is_the_template,
+    "a view guarded by `raw != raw` instead of the bitcast is caught",
+    expected = "has a self-comparison",
+    {
+        let views: Vec<(Entry, String)> = checked_in_numeric_views()
+            .into_iter()
+            .map(|(e, w)| {
+                let w = w.replace(
+                    "(bitcast<u32>(raw) & 0x7f800000u) == 0x7f800000u",
+                    "raw != raw",
+                );
+                (e, w)
+            })
+            .collect();
+        check_all(&views)
+    }
+);
+
+/// More controls: each leg of the template can fail.
+#[cfg(feature = "controls")]
+mod numeric_view_template_controls {
+    use super::*;
+
+    fn mutated(field: &str, from: &str, to: &str) -> Vec<(Entry, String)> {
+        checked_in_numeric_views()
+            .into_iter()
+            .map(|(e, w)| {
+                let w = if e.name == field {
+                    assert!(w.contains(from), "`{field}` has no `{from}`");
+                    w.replace(from, to)
+                } else {
+                    w
+                };
+                (e, w)
+            })
+            .collect()
+    }
+
+    mod guard_returns_ramp {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "a NaN guard that returns the ramp's start rather than the hatch is caught",
+            expected = "is not the bitcast non-finite guard",
+            check_all(&mutated(
+                "ftle",
+                "return debug_invalid(ctx.frag_xy);",
+                "return ramp_viridis(0.0);"
+            ))
+        );
+    }
+
+    mod log_eps {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "a log view with the replaced single ε = 2^-24 in place of its own floor 2^-23 is caught",
+            expected = "not its register entry",
+            check_all(&mutated("closure_min", "1.1920929e-7", "5.9604645e-8"))
+        );
+    }
+
+    mod cyclic_period {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "a cyclic view with period π is caught",
+            expected = "not 2π",
+            check_all(&mutated("rho_angle", "6.2831855", "3.1415927"))
+        );
+    }
+
+    mod cyclic_ramp {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "a cyclic view on viridis is caught",
+            expected = "is not `return ramp_twilight",
+            check_all(&mutated("rho_angle", "ramp_twilight", "ramp_viridis"))
+        );
+    }
+
+    mod zero_spanning_on_viridis {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "a zero-spanning field (E_0) on viridis is caught",
+            expected = "is not `return ramp_coolwarm",
+            check_all(&mutated("E_0", "ramp_coolwarm", "ramp_viridis"))
+        );
+    }
+
+    mod one_signed_on_coolwarm {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "a one-signed field (V_0) on cool-warm is caught",
+            expected = "is not `return ramp_viridis",
+            check_all(&mutated("V_0", "ramp_viridis", "ramp_coolwarm"))
+        );
+    }
+
+    mod zero_spanning_asymmetric {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "a zero-spanning lin field (C_ty) on its measured, asymmetric range is caught",
+            expected = "is not symmetric about 0",
+            check_all(&mutated(
+                "C_ty",
+                "raw, -m, m,",
+                "raw, uniforms.u_range.x, m,"
+            ))
+        );
+    }
+
+    mod unset_flat_grey {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "d_min's unset value drawn in the flat grey is caught",
+            expected = "is not drawn in the \"not yet\" style",
+            check_all(&mutated(
+                "d_min",
+                "debug_not_yet(ctx.frag_xy)",
+                "DBG_NOT_YET"
+            ))
+        );
+    }
+
+    mod unset_float_compare {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "d_min's unset value tested by a float comparison is caught",
+            expected = "is not tested by its bits",
+            check_all(&mutated(
+                "d_min",
+                "bitcast<u32>(raw) == 0x7f800000u",
+                "raw == 1.0 / 0.0"
+            ))
+        );
+    }
+
+    mod unset_flat_grey_closure_min {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "closure_min's unset value drawn in the flat grey is caught",
+            expected = "`closure_min`'s unset value is not drawn in the \"not yet\" style",
+            check_all(&mutated(
+                "closure_min",
+                "debug_not_yet(ctx.frag_xy)",
+                "DBG_NOT_YET"
+            ))
+        );
+    }
+
+    mod unset_float_compare_closure_min {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "closure_min's unset value tested by a float comparison is caught",
+            expected = "`closure_min`'s unset value is not tested by its bits",
+            check_all(&mutated(
+                "closure_min",
+                "bitcast<u32>(raw) == 0x7f800000u",
+                "raw == 1.0 / 0.0"
+            ))
+        );
+    }
+
+    mod not_yet_elsewhere {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "a view other than d_min's and closure_min's naming the \"not yet\" style is caught (its template's \
+             lines are checked above, so the name goes in its header)",
+            expected = "`dE_max`'s view draws the \"not yet\" style",
+            check_all(&mutated(
+                "dE_max",
+                "Its colouring is the numeric template",
+                "Its colouring, debug_not_yet(ctx.frag_xy), is the numeric template"
+            ))
+        );
+    }
+
+    mod step_range {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "t_end_step on its ledger [0, 65535] rather than [0, horizon_steps] is caught",
+            expected = "is not on [0, horizon_steps]",
+            check_all(&mutated(
+                "t_end_step",
+                "f32(ctx.params.horizon_steps)",
+                "65535.0"
+            ))
+        );
+    }
+
+    mod masked {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "a view masking a failed state is caught",
+            expected = "has lines beyond the template's",
+            check_all(&mutated(
+                "dE_max",
+                "    return ramp_viridis(",
+                "    if (ctx.sample.state == 4u) { return debug_invalid(ctx.frag_xy); }\n    return ramp_viridis("
+            ))
+        );
+    }
+
+    mod range_auto_default {
+        use super::*;
+        negative_control!(
+            numeric_view_template_every_numeric_view_is_the_template,
+            "an unbounded field whose RANGE_AUTO defaults to 0 is caught",
+            expected = "RANGE_AUTO default for its ledger range",
+            check_all(&mutated(
+                "ftle",
+                "@uniform RANGE_AUTO: u32 = 1",
+                "@uniform RANGE_AUTO: u32 = 0"
+            ))
+        );
+    }
+}
+
+// ── The log fields, ε ───────────────────────────────────────────────────────────────────────────────
+
+/// The numeric log fields are exactly the statement's six and `dE_reg_max`, and the drifts (with a ledger floor) are no numeric view.
+fn check_log_fields(es: &[Entry]) {
+    let got: BTreeSet<&str> = es
+        .iter()
+        .filter(|e| is_numeric(e) && e.scale == Scale::Log)
+        .map(|e| e.name)
+        .collect();
+    let want: BTreeSet<&str> = LOG_FIELDS.into_iter().collect();
+    assert_eq!(
+        got, want,
+        "the log fields with no ledger floor are not the documented six and dE_reg_max"
+    );
+    let l = ledger::layout();
+    for drift in ["energy_drift", "Lz_drift"] {
+        assert!(
+            numeric_view(&l.words, es, drift, None).is_none(),
+            "`{drift}` takes the template, not the diagnostic view"
+        );
+    }
+}
+
+#[test]
+fn numeric_view_template_log_fields_are_req_tool_160s() {
+    check_log_fields(&payload_entries());
+}
+
+negative_control!(
+    numeric_view_template_log_fields_are_req_tool_160s,
+    "a seventh log field is caught",
+    expected = "are not the documented six",
+    {
+        let mut es = payload_entries();
+        let k = es.iter().position(|e| e.name == "ftle").unwrap();
+        es[k].scale = Scale::Log;
+        check_log_fields(&es)
+    }
+);
+
+// ── render_gui_spec §10.1 gives the period ──────────────────────────────────────────────────────────
+
+/// render_gui_spec §10.1's text.
+fn spec_10_1() -> String {
+    let p =
+        PathBuf::from(crate::manifest_dir()).join("../../docs/gui/principia_render_gui_spec.md");
+    let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    let start = text
+        .find("### 10.1 The shared prelude library")
+        .expect("§10.1");
+    let rest = &text[start + 4..];
+    let end = rest.find("\n## ").unwrap_or(rest.len());
+    rest[..end].to_owned()
+}
+
+fn check_period_defined(section: &str) {
+    let flat = section.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains("cyclic period is one turn, 2π") && flat.contains("radians"),
+        "render_gui_spec §10.1 does not give the cyclic period 2π, in radians"
+    );
+    assert!(
+        flat.contains("REQ-TOOL-161"),
+        "render_gui_spec §10.1's period does not cite REQ-TOOL-161"
+    );
+}
+
+#[test]
+fn numeric_view_template_spec_defines_the_cyclic_period() {
+    check_period_defined(&spec_10_1());
+}
+
+negative_control!(
+    numeric_view_template_spec_defines_the_cyclic_period,
+    "§10.1 without the period is caught",
+    expected = "does not give the cyclic period",
+    check_period_defined(&spec_10_1().replace("2π", "τ/2"))
+);
+
+// ── RANGE_AUTO, node param ↔ code ─────────────────────────────────────────────────────────────────
+
+/// For every numeric field and each value of the param, the generated header's `RANGE_AUTO` default is the param, read
+/// back by `Declaration::parse`; the two views differ in that line alone.
+fn check_range_auto(gen: impl Fn(&str, Option<bool>) -> Option<String>) {
+    let es = payload_entries();
+    for e in es.iter().filter(|e| is_numeric(e)) {
+        let f = e.name;
+        let mut views = Vec::new();
+        for on in [false, true] {
+            let w = gen(f, Some(on)).unwrap_or_else(|| panic!("`{f}` has no view"));
+            let d = Declaration::parse(&w).unwrap_or_else(|e| panic!("`{f}`: {e:?}"));
+            let ra = d
+                .uniforms
+                .iter()
+                .find(|u| u.name == "RANGE_AUTO")
+                .unwrap_or_else(|| panic!("`{f}` declares no RANGE_AUTO"));
+            assert_eq!(
+                ra.default,
+                vec![f64::from(u8::from(on))],
+                "`{f}`'s RANGE_AUTO param {on} is not the code's default"
+            );
+            views.push(w);
+        }
+        let differ: Vec<(&str, &str)> = views[0]
+            .lines()
+            .zip(views[1].lines())
+            .filter(|(a, b)| a != b)
+            .collect();
+        assert!(
+            views[0].lines().count() == views[1].lines().count()
+                && differ.len() == 1
+                && differ[0].0.contains("@uniform RANGE_AUTO"),
+            "`{f}`: toggling RANGE_AUTO changes {differ:?}"
+        );
+    }
+}
+
+#[test]
+fn numeric_view_template_range_auto_param_round_trips() {
+    let l = ledger::layout();
+    let es = payload_entries();
+    check_range_auto(|f, on| numeric_view(&l.words, &es, f, on));
+}
+
+negative_control!(
+    numeric_view_template_range_auto_param_round_trips,
+    "a generator ignoring the param is caught",
+    expected = "is not the code's default",
+    {
+        let l = ledger::layout();
+        let es = payload_entries();
+        check_range_auto(|f, _| numeric_view(&l.words, &es, f, Some(true)))
+    }
+);
+
+// ── Every non-finite payload, every view: the CPU twin, the measured range and the checked-in WGSL ───────────────────
+//
+// Each view's CPU twin draws every non-finite f32 (each NaN payload of either sign, and ±∞) in the invalid colour in
+// fixed and auto range alike, except the field's declared unset value, which keeps its "not yet" style; no finite f32
+// is drawn invalid. The measured range is taken over the finite samples only. Every view's checked-in WGSL carries the
+// bit test once, after the sentinel's or unset value's line and before the ramp. The sentinel each field declares is
+// read from the ledger's own entry, never from the emitter's classification.
+
+/// f32 `+∞`'s bits: `d_min`'s unset value, f16 `+∞` (0x7C00) widened, and `closure_min`'s, f32 `+∞`.
+const POS_INF: u32 = 0x7F80_0000;
+/// f32 `−∞`'s bits: `V_0`'s and `E_0`'s value at the collision pole.
+const NEG_INF: u32 = 0xFF80_0000;
+/// An f32's exponent field (IEEE 754 binary32): all ones is non-finite.
+const EXP: u32 = 0x7F80_0000;
+const SIGN: u32 = 0x8000_0000;
+const MANT: u32 = 0x007F_FFFF;
+
+/// The read side's `horizon_steps` the tests draw with (the golden scenes' context).
+const HORIZON: u32 = 1000;
+
+fn ledger_entries() -> Vec<Entry> {
+    ledger::gen::validate(&ledger::layout()).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Every field the catalogue generates a numeric view for, with its CPU twin and its checked-in WGSL.
+fn views() -> Vec<(Entry, NumericView, String)> {
+    let l = ledger::layout();
+    let es = ledger_entries();
+    let out: Vec<(Entry, NumericView, String)> = es
+        .iter()
+        .filter_map(|e| {
+            let gen = numeric_view(&l.words, &es, e.name, None)?;
+            let n = NumericView::of(e)
+                .unwrap_or_else(|| panic!("`{}` has a numeric view but no twin", e.name));
+            let p = std::path::PathBuf::from(crate::manifest_dir())
+                .join("../render/frag/debug/generated")
+                .join(format!("{}.wgsl", e.name));
+            let file =
+                std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+            assert_eq!(
+                gen, file,
+                "`{}`'s checked-in view is not the generator's",
+                e.name
+            );
+            Some((e.clone(), n, file))
+        })
+        .collect();
+    assert!(out.len() >= 30, "only {} numeric views", out.len());
+    out
+}
+
+/// The non-finite f32 bit patterns probed: `±∞`, and NaN payloads of both signs, quiet (mantissa's top bit set) and
+/// signalling (clear, mantissa non-zero), at the mantissa's edges and on a stride through it.
+fn non_finite_bits() -> Vec<u32> {
+    let mut m: Vec<u32> = vec![
+        0, // ±∞
+        1,
+        2,
+        0x0020_0000,
+        0x003F_FFFF, // the largest signalling payload
+        0x0040_0000, // the canonical quiet NaN
+        0x0040_0001,
+        0x0055_5555,
+        0x007F_FFFE,
+        MANT,
+    ];
+    m.extend((1..MANT).step_by(7919));
+    m.iter().flat_map(|&m| [EXP | m, SIGN | EXP | m]).collect()
+}
+
+/// Finite f32 bit patterns at the edges: `±0`, `±` the smallest and largest subnormal, `±` the smallest normal,
+/// `±` the largest finite and the one below it, and, for every exponent below all ones, its smallest and largest
+/// mantissa of each sign.
+fn finite_bits() -> Vec<u32> {
+    let mut v: Vec<u32> = [0, 1, MANT, 0x0080_0000, 0x7F7F_FFFF, 0x7F7F_FFFE]
+        .iter()
+        .flat_map(|&b| [b, SIGN | b])
+        .collect();
+    for e in 0..255u32 {
+        for m in [0, MANT] {
+            v.push(e << 23 | m);
+            v.push(SIGN | e << 23 | m);
+        }
+    }
+    v
+}
+
+/// What `field`'s view must draw for a stored non-finite `bits`, from the ledger's entry alone: its unset value's
+/// "not yet" style when `bits` is the field's declared non-finite sentinel, `d_min`'s or `closure_min`'s `+∞`, else
+/// the invalid colour.
+fn want_non_finite(e: &Entry, bits: u32) -> Shown {
+    match e.sentinel {
+        Some(s) if !s.is_finite() && (s as f32).to_bits() == bits => Shown::NotYet,
+        _ => Shown::Invalid,
+    }
+}
+
+/// The `u_range`s the twin is drawn with: the default unit interval, and wide, narrow and reversed ones.
+const U_RANGES: [[f64; 2]; 4] = [[0.0, 1.0], [-1e30, 1e30], [0.25, 0.25], [3.0, -2.0]];
+
+/// `shown` the CPU twin under test: `NumericView::shown`, or a control's wrong one.
+type Twin = fn(&NumericView, f32, bool, [f64; 2], u32) -> Shown;
+
+fn shown_twin(n: &NumericView, x: f32, auto: bool, u: [f64; 2], h: u32) -> Shown {
+    n.shown(x, auto, u, h)
+}
+
+/// Checks `shown` over every numeric view: every non-finite value invalid but the declared unset value, which is
+/// "not yet"; every finite one on the ramp (or its literal sentinel), at a finite `t` in `[0, 1]`.
+fn check_twin(shown: Twin) {
+    let nf = non_finite_bits();
+    let fin = finite_bits();
+    for (e, n, _) in views() {
+        let f = e.name;
+        for auto in [false, true] {
+            for u in U_RANGES {
+                for &b in &nf {
+                    let x = f32::from_bits(b);
+                    assert_eq!(
+                        shown(&n, x, auto, u, HORIZON),
+                        want_non_finite(&e, b),
+                        "`{f}` draws the non-finite {b:#010x} (auto {auto}, u_range {u:?})"
+                    );
+                }
+                for &b in &fin {
+                    let x = f32::from_bits(b);
+                    match shown(&n, x, auto, u, HORIZON) {
+                        Shown::Ramp { t, .. } => assert!(
+                            t.is_finite() && (0.0..=1.0).contains(&t),
+                            "`{f}` places the finite {b:#010x} at t = {t}"
+                        ),
+                        Shown::Literal(_) if e.sentinel == Some(f64::from(x)) => {}
+                        other => panic!(
+                            "`{f}` draws the finite {b:#010x} ({x:e}) as {other:?}, not on its ramp"
+                        ),
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn non_finite_twin_every_view_every_payload() {
+    check_twin(shown_twin);
+}
+
+/// The ±∞ sentinels the views declare are exactly `closure_min`'s and `d_min`'s unset `+∞`, in
+/// the ledger's order: a new one has no drawn style here, so it must not silently take the "not yet" style.
+fn check_infinite_sentinels(es: &[Entry]) {
+    let got: Vec<(&str, u32)> = es
+        .iter()
+        .filter_map(|e| {
+            e.sentinel
+                .filter(|s| !s.is_finite())
+                .map(|s| (e.name, (s as f32).to_bits()))
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [("closure_min", POS_INF), ("d_min", POS_INF)],
+        "the views' non-finite sentinels"
+    );
+}
+
+#[test]
+fn non_finite_twin_the_infinite_sentinels_are_the_unset_values() {
+    let es: Vec<Entry> = views().into_iter().map(|(e, ..)| e).collect();
+    check_infinite_sentinels(&es);
+}
+
+negative_control!(
+    non_finite_twin_the_infinite_sentinels_are_the_unset_values,
+    "a view declaring a second infinite sentinel (V_0 at its collision pole's -inf) is caught",
+    expected = "the views' non-finite sentinels",
+    {
+        let es: Vec<Entry> = views()
+            .into_iter()
+            .map(|(mut e, ..)| {
+                if e.name == "V_0" {
+                    e.sentinel = Some(f64::NEG_INFINITY);
+                }
+                e
+            })
+            .collect();
+        assert!(
+            es.iter().any(|e| e.name == "V_0"),
+            "no `V_0` view to mutate"
+        );
+        check_infinite_sentinels(&es)
+    }
+);
+
+negative_control!(
+    non_finite_twin_every_view_every_payload,
+    "a twin whose guard tests the canonical NaN alone draws +inf on the ramp",
+    expected = "draws the non-finite 0x7f800000",
+    check_twin(|n, x, auto, u, h| {
+        if x.to_bits() != 0x7FC0_0000 && x.is_nan() {
+            // Keep every other NaN invalid, so the control isolates ±∞.
+            return Shown::Invalid;
+        }
+        if x.is_infinite()
+            && !matches!(n.sentinel, Some(ledger::gen::numeric::Sentinel::Unset { bits }) if bits == x.to_bits())
+        {
+            // ±∞ reaching the ramp, as the old guard let it: the compaction of the largest finite value.
+            return n.shown(f32::MAX.copysign(x), auto, u, h);
+        }
+        n.shown(x, auto, u, h)
+    })
+);
+
+/// More controls: the other ways the twin can be wrong.
+#[cfg(feature = "controls")]
+mod non_finite_twin_controls {
+    use super::*;
+
+    mod guard_before_unset {
+        use super::*;
+        negative_control!(
+            non_finite_twin_every_view_every_payload,
+            "a twin testing the non-finite guard before d_min's unset value draws its +inf invalid",
+            expected = "`d_min` draws the non-finite 0x7f800000",
+            check_twin(|n, x, auto, u, h| {
+                // d_min's alone, so the control names it: closure_min, before it in the ledger, has its own.
+                if n.field == "d_min" && x.to_bits() & EXP == EXP {
+                    return Shown::Invalid;
+                }
+                n.shown(x, auto, u, h)
+            })
+        );
+    }
+
+    /// `closure_min`'s unset `+∞`, as `d_min`'s.
+    mod guard_before_unset_closure_min {
+        use super::*;
+        negative_control!(
+            non_finite_twin_every_view_every_payload,
+            "a twin testing the non-finite guard before closure_min's unset value draws its +inf invalid",
+            expected = "`closure_min` draws the non-finite 0x7f800000",
+            check_twin(|n, x, auto, u, h| {
+                if n.field == "closure_min" && x.to_bits() & EXP == EXP {
+                    return Shown::Invalid;
+                }
+                n.shown(x, auto, u, h)
+            })
+        );
+    }
+
+    mod guard_too_wide {
+        use super::*;
+        negative_control!(
+            non_finite_twin_every_view_every_payload,
+            "a guard that also catches the largest finite value (a float comparison against it) is caught",
+            expected = "draws the finite 0x7f7fffff",
+            check_twin(|n, x, auto, u, h| {
+                if x.to_bits() == 0x7F7F_FFFF {
+                    return Shown::Invalid;
+                }
+                n.shown(x, auto, u, h)
+            })
+        );
+    }
+
+    mod signalling_nan_missed {
+        use super::*;
+        negative_control!(
+            non_finite_twin_every_view_every_payload,
+            "a guard that misses a signalling NaN of negative sign is caught",
+            expected = "draws the non-finite 0xff800001",
+            check_twin(|n, x, auto, u, h| {
+                if x.to_bits() == 0xFF80_0001 {
+                    return n.shown(0.0, auto, u, h);
+                }
+                n.shown(x, auto, u, h)
+            })
+        );
+    }
+}
+
+// ── The measured range over the finite samples ──────────────────────────────────────────────────────────────────
+
+/// `measured` under test: `NumericView::measured`, or a control's wrong one.
+type Measure = fn(&NumericView, &[f32]) -> [f64; 2];
+
+fn measure(n: &NumericView, xs: &[f32]) -> [f64; 2] {
+    n.measured(xs)
+}
+
+/// A field's finite sample values, of both signs, a subnormal among them.
+const FINITE: [f32; 6] = [0.75, -1.5, 2.25, 0.0, 9.5, 1e-40];
+
+/// `a` and `b` interleaved, the rest of the longer appended.
+fn interleave(a: &[f32], b: &[f32]) -> Vec<f32> {
+    (0..a.len().max(b.len()))
+        .flat_map(|k| a.get(k).into_iter().chain(b.get(k)).copied())
+        .collect()
+}
+
+/// Checks `measure` over every view: the buffer `FINITE` with every non-finite probe interleaved measures as `FINITE`
+/// alone, bit for bit; a `lin` view's as `FINITE`'s own `(min, max)`, and, with `±∞` beside `∓` the largest finite
+/// value, as those finite ends; a buffer of non-finite values only, as an empty one; and no end is ever non-finite.
+fn check_measured_over_finite(measure: Measure) {
+    let nf: Vec<f32> = non_finite_bits()
+        .into_iter()
+        .step_by(37)
+        .chain([POS_INF, NEG_INF])
+        .map(f32::from_bits)
+        .collect();
+    for (e, n, _) in views() {
+        let f = e.name;
+        let fin: Vec<f32> = FINITE
+            .into_iter()
+            .filter(|&x| e.sentinel != Some(f64::from(x)))
+            .collect();
+        let mixed = interleave(&fin, &nf);
+        assert_eq!(mixed.len(), fin.len() + nf.len(), "`{f}`: the mix");
+        let (a, b) = (measure(&n, &mixed), measure(&n, &fin));
+        assert!(
+            a.iter().all(|v| v.is_finite()),
+            "`{f}`'s measured range over finite values and ±inf has a non-finite end: {a:?}"
+        );
+        assert_eq!(
+            a.map(f64::to_bits),
+            b.map(f64::to_bits),
+            "`{f}`'s measured range with ±inf and NaN mixed in is {a:?}, not the finite values' {b:?}"
+        );
+        if e.scale == Scale::Lin {
+            let lo = fin.iter().copied().fold(f32::INFINITY, f32::min);
+            let hi = fin.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            assert_eq!(
+                a,
+                [f64::from(lo), f64::from(hi)],
+                "`{f}`, lin, measures the mix as {a:?}, not its finite values' (min, max)"
+            );
+            let edge = [
+                f32::from_bits(NEG_INF),
+                -f32::MAX,
+                0.5,
+                f32::MAX,
+                f32::from_bits(POS_INF),
+                f32::NAN,
+            ];
+            let got = measure(&n, &edge);
+            assert_eq!(
+                got,
+                [-f64::from(f32::MAX), f64::from(f32::MAX)],
+                "`{f}`, lin, measures -inf, -max, 0.5, max, +inf, NaN as {got:?}, not the finite values' (min, max)"
+            );
+        }
+        let none = measure(&n, &nf);
+        assert!(
+            none.iter().all(|v| v.is_finite()),
+            "`{f}`'s measured range over non-finite values only has a non-finite end: {none:?}"
+        );
+        assert_eq!(
+            none.map(f64::to_bits),
+            measure(&n, &[]).map(f64::to_bits),
+            "`{f}`'s measured range over non-finite values only is {none:?}, not an empty buffer's"
+        );
+    }
+}
+
+#[test]
+fn non_finite_measured_over_the_finite_samples() {
+    check_measured_over_finite(measure);
+}
+
+negative_control!(
+    non_finite_measured_over_the_finite_samples,
+    "a measured range that takes -inf as its low end is caught",
+    expected = "has a non-finite end",
+    check_measured_over_finite(|n, xs| {
+        let mut r = n.measured(xs);
+        if xs.iter().any(|x| x.to_bits() == NEG_INF) {
+            r[0] = f64::NEG_INFINITY;
+        }
+        r
+    })
+);
+
+#[cfg(feature = "controls")]
+mod non_finite_measured_controls {
+    use super::*;
+
+    mod nan_payload_counted {
+        use super::*;
+        negative_control!(
+            non_finite_measured_over_the_finite_samples,
+            "a measured range that counts a NaN payload's compaction as a sample is caught",
+            expected = "not the finite values'",
+            check_measured_over_finite(|n, xs| {
+                let counted: Vec<f32> = xs
+                    .iter()
+                    .map(|&x| if x.is_nan() { 1e6 } else { x })
+                    .collect();
+                n.measured(&counted)
+            })
+        );
+    }
+}
+
+// ── The generated WGSL ──────────────────────────────────────────────────────────────────────────────────────────
+
+/// The statements of `colour()`'s body, trimmed.
+fn trimmed_body(wgsl: &str) -> Vec<String> {
+    let start = wgsl
+        .find("fn colour(ctx: Ctx) -> vec3<f32> {")
+        .unwrap_or_else(|| panic!("no colour() in:\n{wgsl}"));
+    wgsl[start..]
+        .lines()
+        .skip(1)
+        .map(str::trim)
+        .take_while(|l| *l != "}")
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The float literals in `code` (a token of digits with a `.` or an exponent), with their values.
+fn valued_float_literals(code: &str) -> Vec<(String, f64)> {
+    let b = code.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let starts = b[i].is_ascii_digit()
+            && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'));
+        if !starts {
+            i += 1;
+            continue;
+        }
+        let s = i;
+        while i < b.len()
+            && (b[i].is_ascii_alphanumeric()
+                || b[i] == b'.'
+                || ((b[i] == b'-' || b[i] == b'+') && matches!(b[i - 1], b'e' | b'E')))
+        {
+            i += 1;
+        }
+        let tok = &code[s..i];
+        if tok.starts_with("0x") || tok.starts_with("0X") {
+            continue;
+        }
+        let t = tok.trim_end_matches(['f', 'h', 'u', 'i']);
+        if t.contains('.') || t.contains('e') || t.contains('E') {
+            if let Ok(v) = t.parse::<f64>() {
+                out.push((tok.to_owned(), v));
+            }
+        }
+    }
+    out
+}
+
+/// The guard line every numeric view carries.
+fn guard() -> String {
+    squash("if ((bitcast<u32>(raw) & 0x7f800000u) == 0x7f800000u) { return debug_invalid(ctx.frag_xy); }")
+}
+
+/// Checks one view's WGSL `wgsl` for the field `e`.
+fn check_wgsl(e: &Entry, wgsl: &str) {
+    let f = e.name;
+    let code: String = wgsl
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // No isinf, no infinite literal, no comparison against the largest finite value (naga rejects an infinite literal).
+    assert!(!code.contains("isinf"), "`{f}`'s view tests isinf");
+    assert!(!code.contains("isnan"), "`{f}`'s view tests isnan");
+    for (tok, v) in valued_float_literals(&code) {
+        assert!(
+            (v as f32).is_finite(),
+            "`{f}`'s view carries the infinite literal `{tok}`"
+        );
+        assert!(
+            (v as f32).abs() != f32::MAX,
+            "`{f}`'s view compares against the largest finite value `{tok}`"
+        );
+    }
+    let sq = squash(&code);
+    for z in ["/0.0", "/0.", "/-0.0", "/0f", "/0.0f"] {
+        assert!(
+            !sq.contains(&format!("{z})")) && !sq.contains(&format!("{z};")),
+            "`{f}`'s view divides by zero (an infinite value): {z}"
+        );
+    }
+
+    // The order: let raw; the declared sentinel's or unset value's line; the guard, exactly once; the ramp.
+    let lines = trimmed_body(wgsl);
+    assert!(
+        lines[0].starts_with("let raw = "),
+        "`{f}` does not bind raw first: {lines:?}"
+    );
+    let g = guard();
+    let at: Vec<usize> = (0..lines.len())
+        .filter(|&k| squash(&lines[k]) == g)
+        .collect();
+    assert_eq!(
+        at.len(),
+        1,
+        "`{f}`'s view does not carry the non-finite bit test exactly once: {lines:?}"
+    );
+    let at = at[0];
+    let before = &lines[1..at];
+    let want_before = usize::from(e.sentinel.is_some());
+    assert_eq!(
+        before.len(),
+        want_before,
+        "`{f}`'s non-finite guard is not right after its declared sentinel's or unset value's line: {lines:?}"
+    );
+    match e.sentinel {
+        Some(s) if !s.is_finite() => assert_eq!(
+            squash(&before[0]),
+            squash(&format!(
+                "if (bitcast<u32>(raw) == {:#010x}u) {{ return debug_not_yet(ctx.frag_xy); }}",
+                (s as f32).to_bits()
+            )),
+            "`{f}`'s unset value is not tested by its bits ahead of the guard"
+        ),
+        Some(_) => assert!(
+            before[0].contains("dbg_sentinel(") && before[0].starts_with("if ("),
+            "`{f}`'s line before the guard is not its sentinel's: {}",
+            before[0]
+        ),
+        None => {}
+    }
+    // No arithmetic on raw before the guard: before it, `raw` appears only bitcast or compared with the sentinel.
+    for l in before {
+        let cond = &l[..l.find('{').unwrap_or(l.len())];
+        let stripped = squash(cond)
+            .replace("bitcast<u32>(raw)", "")
+            .replace("raw==", "");
+        assert!(
+            !stripped.contains("raw"),
+            "`{f}`'s line before the guard reads raw in arithmetic: {l}"
+        );
+    }
+    let last = lines.last().unwrap();
+    assert!(
+        at < lines.len() - 1 && last.starts_with("return ramp_"),
+        "`{f}`'s guard is not before the ramp: {lines:?}"
+    );
+}
+
+fn check_all_wgsl(views: &[(Entry, NumericView, String)]) {
+    for (e, _, w) in views {
+        check_wgsl(e, w);
+    }
+}
+
+#[test]
+fn non_finite_wgsl_every_view_bit_test_in_order() {
+    check_all_wgsl(&views());
+}
+
+/// Each view with `from` replaced by `to` in `field`'s.
+#[cfg(feature = "controls")]
+fn mutated(field: &str, from: &str, to: &str) -> Vec<(Entry, NumericView, String)> {
+    views()
+        .into_iter()
+        .map(|(e, n, w)| {
+            let w = if e.name == field {
+                assert!(w.contains(from), "`{field}` has no `{from}`");
+                w.replace(from, to)
+            } else {
+                w
+            };
+            (e, n, w)
+        })
+        .collect()
+}
+
+negative_control!(
+    non_finite_wgsl_every_view_bit_test_in_order,
+    "rho_ratio's view guarding the canonical NaN alone is caught",
+    expected = "`rho_ratio`'s view does not carry the non-finite bit test",
+    check_all_wgsl(&mutated(
+        "rho_ratio",
+        "(bitcast<u32>(raw) & 0x7f800000u) == 0x7f800000u",
+        "bitcast<u32>(raw) == 0x7fc00000u"
+    ))
+);
+
+#[cfg(feature = "controls")]
+mod non_finite_wgsl_controls {
+    use super::*;
+
+    const D_MIN_UNSET: &str =
+        "    if (bitcast<u32>(raw) == 0x7f800000u) { return debug_not_yet(ctx.frag_xy); }\n";
+    const D_MIN_GUARD: &str = "    if ((bitcast<u32>(raw) & 0x7f800000u) == 0x7f800000u) { return debug_invalid(ctx.frag_xy); }\n";
+
+    mod guard_before_unset {
+        use super::*;
+        negative_control!(
+            non_finite_wgsl_every_view_bit_test_in_order,
+            "d_min's guard ahead of its unset line is caught",
+            expected = "`d_min`'s non-finite guard is not right after",
+            check_all_wgsl(&mutated(
+                "d_min",
+                &format!("{D_MIN_UNSET}{D_MIN_GUARD}"),
+                &format!("{D_MIN_GUARD}{D_MIN_UNSET}")
+            ))
+        );
+    }
+
+    /// `closure_min`'s unset line, the same as `d_min`'s.
+    mod guard_before_unset_closure_min {
+        use super::*;
+        negative_control!(
+            non_finite_wgsl_every_view_bit_test_in_order,
+            "closure_min's guard ahead of its unset line is caught",
+            expected = "`closure_min`'s non-finite guard is not right after",
+            check_all_wgsl(&mutated(
+                "closure_min",
+                &format!("{D_MIN_UNSET}{D_MIN_GUARD}"),
+                &format!("{D_MIN_GUARD}{D_MIN_UNSET}")
+            ))
+        );
+    }
+
+    mod isinf {
+        use super::*;
+        negative_control!(
+            non_finite_wgsl_every_view_bit_test_in_order,
+            "a view testing isinf is caught",
+            expected = "`V_0`'s view tests isinf",
+            check_all_wgsl(&mutated(
+                "V_0",
+                "    return ramp_viridis(",
+                "    if (isinf(raw)) { return debug_invalid(ctx.frag_xy); }\n    return ramp_viridis("
+            ))
+        );
+    }
+
+    mod infinite_literal {
+        use super::*;
+        negative_control!(
+            non_finite_wgsl_every_view_bit_test_in_order,
+            "a view comparing with an infinite literal is caught",
+            expected = "carries the infinite literal `1e39`",
+            check_all_wgsl(&mutated(
+                "E_0",
+                "    return ramp_coolwarm(",
+                "    if (abs(raw) == 1e39) { return debug_invalid(ctx.frag_xy); }\n    return ramp_coolwarm("
+            ))
+        );
+    }
+
+    mod max_compare {
+        use super::*;
+        negative_control!(
+            non_finite_wgsl_every_view_bit_test_in_order,
+            "a view comparing with the largest finite value is caught",
+            expected = "compares against the largest finite value",
+            check_all_wgsl(&mutated(
+                "rho_ratio",
+                "    return ramp_viridis(",
+                "    if (abs(raw) > 3.4028235e38) { return debug_invalid(ctx.frag_xy); }\n    return ramp_viridis("
+            ))
+        );
+    }
+
+    mod divide_by_zero {
+        use super::*;
+        negative_control!(
+            non_finite_wgsl_every_view_bit_test_in_order,
+            "a view forming +inf as 1.0 / 0.0 is caught",
+            expected = "divides by zero",
+            check_all_wgsl(&mutated(
+                "K_0",
+                "    return ramp_viridis(",
+                "    if (raw == 1.0 / 0.0) { return debug_invalid(ctx.frag_xy); }\n    return ramp_viridis("
+            ))
+        );
+    }
+
+    mod arithmetic_before_guard {
+        use super::*;
+        negative_control!(
+            non_finite_wgsl_every_view_bit_test_in_order,
+            "length's sentinel line doing arithmetic on raw ahead of the guard is caught",
+            expected = "reads raw in arithmetic",
+            check_all_wgsl(&mutated(
+                "length",
+                "if (raw == 127.0)",
+                "if (raw - 127.0 == 0.0)"
+            ))
+        );
+    }
+}

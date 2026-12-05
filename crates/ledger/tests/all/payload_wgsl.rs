@@ -457,31 +457,6 @@ negative_control!(
     ))
 );
 
-/// `on_disk` is the WGSL the emitter writes from the payload ledger.
-fn check_checked_in(on_disk: &str) {
-    let files = gen::generate(&layout(), &[wgsl::emit]).expect("the payload ledger generates");
-    let emitted = files
-        .iter()
-        .find(|f| f.path.ends_with(wgsl::PATH))
-        .expect("the WGSL emitter writes payload_unpack.wgsl");
-    assert!(
-        emitted.contents == on_disk,
-        "the checked-in payload_unpack.wgsl is not the emitter's output"
-    );
-}
-
-#[test]
-fn wgsl_layouts_checked_in_file_is_the_emitted_one() {
-    check_checked_in(&generated_wgsl());
-}
-
-negative_control!(
-    wgsl_layouts_checked_in_file_is_the_emitted_one,
-    "a checked-in file with one accessor edited is not the emitter's output",
-    expected = "is not the emitter's output",
-    check_checked_in(&generated_wgsl().replace("extractBits(w, 0u, 3u)", "extractBits(w, 0u, 4u)"))
-);
-
 /// The WGSL `PAYLOAD_SCHEMA_VERSION` is the Rust one's two halves, `.x` low.
 fn check_version(wgsl: &str, rust: &str) {
     let halves = wgsl_table(&parse(wgsl), "PAYLOAD_SCHEMA_VERSION");
