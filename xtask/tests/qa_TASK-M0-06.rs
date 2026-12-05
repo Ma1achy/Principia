@@ -43,7 +43,7 @@ fn sha(path: &Path) -> String {
     format!("{:x}", Sha256::digest(fs::read(path).expect("read")))
 }
 
-/// A scratch root holding the repo's self-test suite under each name in `suites`, decisions.md, and a BASELINES.md
+/// A scratch root holding the repo's self-test suite under each name in `suites`, and a BASELINES.md
 /// with one row per case of each copy, naming R-186 and the hash of the file then on disk.
 fn root_with(name: &str, suites: &[&str], edit: impl Fn(&Path)) -> PathBuf {
     let root = scratch(name);
@@ -53,12 +53,6 @@ fn root_with(name: &str, suites: &[&str], edit: impl Fn(&Path)) -> PathBuf {
             &root.join("fixtures/golden").join(suite),
         );
     }
-    fs::create_dir_all(root.join("docs/history")).expect("docs/history created");
-    fs::copy(
-        repo_root().join("docs/history/decisions.md"),
-        root.join("docs/history/decisions.md"),
-    )
-    .expect("decisions");
     edit(&root);
     let mut table = String::from("| case | sha256 | decision |\n|---|---|---|\n");
     for suite in suites {

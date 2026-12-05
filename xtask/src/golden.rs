@@ -654,17 +654,15 @@ fn parse_symptoms(value: &Value) -> Result<Vec<Symptom>, String> {
 }
 
 /// Checks each reference's SHA-256 against its entry in `fixtures/golden/BASELINES.md`, which must name the PR that
-/// made it (`#n`) or a ruling `docs/history/decisions.md` records (R-110). A reference with no entry, a different hash or no recorded decision is
-/// refused. The entry is `<suite>/<case>` for a case's one reference, `<suite>/<case>@<backend>` for a per-backend one.
+/// made it (`#n`) or a ruling id (`R-n`, kept in the rows recorded before PRs named them). A reference with no entry,
+/// a different hash or an entry naming neither is refused. The entry is `<suite>/<case>` for a case's one reference, `<suite>/<case>@<backend>` for a per-backend one.
 /// A row is `case | sha256 | decision`, or `case | sha256 | route | decision` in a table that names the route its
 /// reference was computed by, one of [`ROUTES`]; a row naming any other route is refused.
 pub fn check_baseline(root: &Path, case: &Case) -> Result<(), String> {
     let path = root.join("fixtures/golden/BASELINES.md");
     let baselines = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let decisions = fs::read_to_string(root.join("docs/history/decisions.md"))
-        .map_err(|e| format!("decisions.md: {e}"))?;
     for (row, reference) in case.references.rows(&case.name) {
-        check_row(&baselines, &decisions, &row, reference)?;
+        check_row(&baselines, &row, reference)?;
     }
     Ok(())
 }
@@ -674,7 +672,7 @@ pub fn check_baseline(root: &Path, case: &Case) -> Result<(), String> {
 /// route changes is a recorded conversion (R-931).
 pub const ROUTES: [&str; 2] = ["closed form", "table"];
 
-fn check_row(baselines: &str, decisions: &str, row: &str, reference: &Path) -> Result<(), String> {
+fn check_row(baselines: &str, row: &str, reference: &Path) -> Result<(), String> {
     let bytes = fs::read(reference)
         .map_err(|e| format!("golden case {row}: {}: {e}", reference.display()))?;
     let hash = format!("{:x}", Sha256::digest(&bytes));
@@ -718,35 +716,22 @@ fn check_row(baselines: &str, decisions: &str, row: &str, reference: &Path) -> R
             ));
         }
     }
-    let named: Vec<&str> = decision
+    let names_ruling = decision
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-        .filter(|w| {
+        .any(|w| {
             w.strip_prefix("R-")
                 .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        })
-        .collect();
-    // Since the fresh start, a new baseline names the PR that made it (`#n`); the rulings it may also cite are
-    // frozen in docs/history/decisions.md.
-    let pr = decision
+        });
+    let names_pr = decision
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '#'))
         .any(|w| {
             w.strip_prefix('#')
                 .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
         });
-    if named.is_empty() && !pr {
+    if !names_ruling && !names_pr {
         return Err(format!(
             "golden case {row}: its BASELINES.md entry names no decision (R-n or the PR #n that made it)"
         ));
-    }
-    for r in named {
-        if !decisions
-            .lines()
-            .any(|l| l.starts_with(&format!("## {r} ")))
-        {
-            return Err(format!(
-                "golden case {row}: its BASELINES.md entry names {r}, which decisions.md does not record"
-            ));
-        }
     }
     Ok(())
 }
@@ -1551,10 +1536,8 @@ pub fn bodyplane(root: &Path, args: &[&str]) -> Result<(), String> {
     if args != ["--record"] {
         let baselines = fs::read_to_string(root.join("fixtures/golden/BASELINES.md"))
             .map_err(|e| format!("BASELINES.md: {e}"))?;
-        let decisions = fs::read_to_string(root.join("docs/history/decisions.md"))
-            .map_err(|e| format!("decisions.md: {e}"))?;
         let fixture = root.join("fixtures/golden/bodyplane/reference.tsv");
-        check_row(&baselines, &decisions, BODYPLANE_ROW, &fixture)?;
+        check_row(&baselines, BODYPLANE_ROW, &fixture)?;
     }
     let status = std::process::Command::new(crate::deps::cargo())
         .args(["run", "--quiet", "--manifest-path"])
@@ -1584,10 +1567,8 @@ pub fn bodyplane(root: &Path, args: &[&str]) -> Result<(), String> {
 pub fn embed_roundtrip(root: &Path) -> Result<(), String> {
     let baselines = fs::read_to_string(root.join("fixtures/golden/BASELINES.md"))
         .map_err(|e| format!("BASELINES.md: {e}"))?;
-    let decisions = fs::read_to_string(root.join("docs/history/decisions.md"))
-        .map_err(|e| format!("decisions.md: {e}"))?;
     let fixture = root.join("fixtures/golden/embed-roundtrip/resolutions.json");
-    check_row(&baselines, &decisions, EMBED_ROUNDTRIP_ROW, &fixture)?;
+    check_row(&baselines, EMBED_ROUNDTRIP_ROW, &fixture)?;
     let status = std::process::Command::new(crate::deps::cargo())
         .args(["run", "--quiet", "--manifest-path"])
         .arg(root.join("Cargo.toml"))

@@ -111,20 +111,11 @@ validation::negative_control!(
     check_order_refused(&[32, 4, 1, 0])
 );
 
-/// The requirements the configs here are checked against.
-const REQUIREMENTS: &str = "\
-- id: REQ-VAL-135
-  kind: calibration
-- id: REQ-VAL-168
-  kind: calibration
-";
-
 fn config() -> GateConfig {
     GateConfig::parse(
         r#"{"gate": "convergence", "inputs": ["two.json"],
             "threshold": {"value": 0.1, "requirement": "REQ-VAL-135", "status": "provisional", "ruling": "R-171"},
             "min_regions": {"value": null, "requirement": "REQ-VAL-168"}}"#,
-        REQUIREMENTS,
     )
     .unwrap()
 }
@@ -195,12 +186,6 @@ fn copy_gate(case: &str, pitfall_expected: &str) -> PathBuf {
     let from = root().join("fixtures/gates/convergence");
     let to = copy.join("fixtures/gates/convergence");
     fs::create_dir_all(&to).unwrap();
-    fs::create_dir_all(copy.join("docs/history")).unwrap();
-    fs::copy(
-        root().join("docs/history/requirements.yaml"),
-        copy.join("docs/history/requirements.yaml"),
-    )
-    .unwrap();
     for entry in fs::read_dir(&from).unwrap() {
         let path = entry.unwrap().path();
         fs::copy(&path, to.join(path.file_name().unwrap())).unwrap();
