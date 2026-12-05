@@ -1115,7 +1115,7 @@ mod qa_limit_controls {
                 &[
                     (
                         WIN_GPU,
-                        edited(&read(WIN_GPU), "        timeout-minutes: 7\n", "")
+                        edited(&read(WIN_GPU), "        timeout-minutes: 18\n", "")
                     ),
                     (RUNNER_PROOF, read(RUNNER_PROOF))
                 ]
@@ -1145,9 +1145,9 @@ mod qa_limit_controls {
         negative_control!(
             qa_every_limit_is_one_and_a_half_times_its_measured_time,
             "a table limit that is not 1.5 times its measured time must fail",
-            expected = "qa: win-vulkan Some(\"cargo xtask build-kernel\")'s limit is not the ceiling of 1.5 times 262 s",
+            expected = "qa: win-vulkan Some(\"cargo xtask build-kernel\")'s limit is not the ceiling of 1.5 times 691 s",
             check_limits(
-                &edited(&read(TIMES), "| 262 | 7 |", "| 262 | 8 |"),
+                &edited(&read(TIMES), "| 691 | 18 |", "| 691 | 19 |"),
                 &runner_files()
             )
         );
