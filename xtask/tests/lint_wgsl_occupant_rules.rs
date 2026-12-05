@@ -992,12 +992,12 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     }
 
     #[test]
-    fn qa_m1_15_guard_follows_part4() {
+    fn guard_follows_part4() {
         check_probes(&guard_probes());
     }
 
     negative_control!(
-    qa_m1_15_guard_follows_part4,
+    guard_follows_part4,
     "the guard probes with their marks dropped, as a guard rule that fires nowhere would leave them",
     expected = "does not find what Part 4 says",
     check_probes(&unmarked(guard_probes()))
@@ -1036,12 +1036,12 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     }
 
     #[test]
-    fn qa_m1_15_nan_tests_fail_everywhere() {
+    fn nan_tests_fail_everywhere() {
         check_probes(&nan_probes());
     }
 
     negative_control!(
-        qa_m1_15_nan_tests_fail_everywhere,
+        nan_tests_fail_everywhere,
         "the NaN-test probes with their marks dropped",
         expected = "does not find what Part 4 says",
         check_probes(&unmarked(nan_probes()))
@@ -1111,12 +1111,12 @@ fn qa_read_side_shadow(s: SimState) -> f32 {
     }
 
     #[test]
-    fn qa_m1_15_shadow_read_only_by_sample_read() {
+    fn shadow_read_only_by_sample_read() {
         check_probes(&shadow_probes());
     }
 
     negative_control!(
-        qa_m1_15_shadow_read_only_by_sample_read,
+        shadow_read_only_by_sample_read,
         "the shadow probes with their marks dropped",
         expected = "does not find what Part 4 says",
         check_probes(&unmarked(shadow_probes()))
@@ -1212,12 +1212,12 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     }
 
     #[test]
-    fn qa_m1_15_seams_5_and_6_follow_part4() {
+    fn seams_5_and_6_follow_part4() {
         check_probes(&seam_probes());
     }
 
     negative_control!(
-        qa_m1_15_seams_5_and_6_follow_part4,
+        seams_5_and_6_follow_part4,
         "the seam probes with their marks dropped",
         expected = "does not find what Part 4 says",
         check_probes(&unmarked(seam_probes()))
@@ -1252,12 +1252,12 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     }
 
     #[test]
-    fn qa_m1_15_exceptions_are_each_to_one_rule() {
+    fn exceptions_are_each_to_one_rule() {
         check_probes(&exception_probes());
     }
 
     negative_control!(
-        qa_m1_15_exceptions_are_each_to_one_rule,
+        exceptions_are_each_to_one_rule,
         "the exception probes with their marks dropped",
         expected = "does not find what Part 4 says",
         check_probes(&unmarked(exception_probes()))
@@ -1279,14 +1279,13 @@ mod chart_path_definition {
     //!
     //! The source wins over the requirement (`plan/MILESTONES.md` § "Assumptions"): R-936 (i-a) retires `AxisBlend`,
     //! `PairMap`'s bend and `PerField`, not `Path::Line`, which is the state blend, the morph itself (design § 17.2), so
-    //! `qa_m260_line_is_the_morph_not_a_retired_arm` asserts R-936's list, and R-943's time block is asserted with the
+    //! `line_is_the_morph_not_a_retired_arm` asserts R-936's list, and R-943's time block is asserted with the
     //! other three.
     //!
     //! These read the checked-in documents: `plan/check_plan.py` only resolves the cited headings, so without these a
     //! later edit could empty the definition and every check stay green. Each test registers a negative control (R-176),
     //! the document edited to lose the one thing that test asserts.
 
-    // The file name `qa_TASK-M2-60` gives a crate name that is not snake case.
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -1386,12 +1385,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_a_view_is_a_point_and_a_path_window_edits_plus_the_blend() {
+    fn a_view_is_a_point_and_a_path_window_edits_plus_the_blend() {
         check_view_and_path(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_a_view_is_a_point_and_a_path_window_edits_plus_the_blend,
+        a_view_is_a_point_and_a_path_window_edits_plus_the_blend,
         "the path made window edits only, with no blend",
         expected = "a view and a path",
         check_view_and_path(&edited(
@@ -1402,12 +1401,12 @@ mod chart_path_definition {
     );
 
     #[test]
-    fn qa_m260_the_chart_path_is_in_part_3() {
+    fn the_chart_path_is_in_part_3() {
         assert!(!chart_path(&read(EXPORT)).is_empty());
     }
 
     negative_control!(
-        qa_m260_the_chart_path_is_in_part_3,
+        the_chart_path_is_in_part_3,
         "the chart-path item moved out of Part 3, past Part 4's heading",
         expected = "Part 3 has no chart-path item",
         {
@@ -1434,12 +1433,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_a_morph_is_pairing_path_and_easing_timing_only() {
+    fn a_morph_is_pairing_path_and_easing_timing_only() {
         check_morph(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_a_morph_is_pairing_path_and_easing_timing_only,
+        a_morph_is_pairing_path_and_easing_timing_only,
         "the easing allowed to change more than timing",
         expected = "the morph",
         check_morph(&edited(
@@ -1489,12 +1488,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_the_default_path_blocks() {
+    fn the_default_path_blocks() {
         check_default_path(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_the_default_path_blocks,
+        the_default_path_blocks,
         "the mass row blending the masses, not their log-ratios",
         expected = "the default path's mass row is not linear in μ_k",
         check_default_path(&edited(
@@ -1526,12 +1525,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_the_other_arms_are_retired_as_morphs_and_offered_as_maps() {
+    fn the_other_arms_are_retired_as_morphs_and_offered_as_maps() {
         check_other_arms(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_the_other_arms_are_retired_as_morphs_and_offered_as_maps,
+        the_other_arms_are_retired_as_morphs_and_offered_as_maps,
         "the per-field arm dropped from the retired list",
         expected = "the retired arms: `PerField` missing",
         check_other_arms(&edited(
@@ -1552,12 +1551,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_line_is_the_morph_not_a_retired_arm() {
+    fn line_is_the_morph_not_a_retired_arm() {
         check_line_kept(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_line_is_the_morph_not_a_retired_arm,
+        line_is_the_morph_not_a_retired_arm,
         "the line arm listed among the retired arms",
         expected = "the retired arms name Path::Line",
         check_line_kept(&edited(
@@ -1582,12 +1581,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_another_path_allowed_not_built_not_designed_out() {
+    fn another_path_allowed_not_built_not_designed_out() {
         check_another_path(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_another_path_allowed_not_built_not_designed_out,
+        another_path_allowed_not_built_not_designed_out,
         "the default made the only path the record can hold",
         expected = "another path",
         check_another_path(&edited(
@@ -1614,12 +1613,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_two_tests_per_operation_never_across_families() {
+    fn two_tests_per_operation_never_across_families() {
         check_two_tests(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_two_tests_per_operation_never_across_families,
+        two_tests_per_operation_never_across_families,
         "R-850's withdrawn test (2), agreement with the general formula to a tolerance",
         expected = "two tests per operation",
         check_two_tests(&edited(
@@ -1660,12 +1659,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_a_chart_change_may_morph() {
+    fn a_chart_change_may_morph() {
         check_transition(&read(EXPORT));
     }
 
     negative_control!(
-    qa_m260_a_chart_change_may_morph,
+    a_chart_change_may_morph,
     "Part 3's rule as it read before R-850, chart switches only cuts or dissolves",
     expected = "a chart switch: no morph",
     check_transition(&edited(
@@ -1693,12 +1692,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_a_morph_frame_records_ends_path_and_parameter() {
+    fn a_morph_frame_records_ends_path_and_parameter() {
         check_record(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_a_morph_frame_records_ends_path_and_parameter,
+        a_morph_frame_records_ends_path_and_parameter,
         "the path's name dropped from the frame record",
         expected = "the frame record",
         check_record(&edited(
@@ -1739,12 +1738,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_decoder_part_4_carries_the_chart_path() {
+    fn decoder_part_4_carries_the_chart_path() {
         check_decoder(&read(DECODER));
     }
 
     negative_control!(
-        qa_m260_decoder_part_4_carries_the_chart_path,
+        decoder_part_4_carries_the_chart_path,
         "the subsection placed under Part 5",
         expected = "Part 4 has no chart-paths subsection",
         {
@@ -1774,12 +1773,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_the_sequence_carries_the_morph() {
+    fn the_sequence_carries_the_morph() {
         check_sequence(&read(SEQUENCE));
     }
 
     negative_control!(
-    qa_m260_the_sequence_carries_the_morph,
+    the_sequence_carries_the_morph,
     "§3.6's preview cutting a morph as it cuts a dissolve",
     expected = "the Sequence ### 3.6",
     check_sequence(&edited(
@@ -1792,12 +1791,12 @@ mod chart_path_definition {
     /// R-1028 restated §3.4's default ("on every pair of ends"), and the old wording survives in the section's *Was*
     /// quote, so the pin must still tell the live sentence from the quote.
     #[test]
-    fn qa_m260_a_new_chart_change_segment_morphs_on_every_pair_of_ends() {
+    fn a_new_chart_change_segment_morphs_on_every_pair_of_ends() {
         check_sequence(&read(SEQUENCE));
     }
 
     negative_control!(
-    qa_m260_a_new_chart_change_segment_morphs_on_every_pair_of_ends,
+    a_new_chart_change_segment_morphs_on_every_pair_of_ends,
     "§3.4's live sentence reverted to R-1028's *Was* (a morph only where the ends allow)",
     expected = "the Sequence ### 3.4",
     check_sequence(&edited(
@@ -1821,12 +1820,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_the_ends_compare_s_exactly() {
+    fn the_ends_compare_s_exactly() {
         check_ends_exact(&read(EXPORT));
     }
 
     negative_control!(
-    qa_m260_the_ends_compare_s_exactly,
+    the_ends_compare_s_exactly,
     "the end frames left to the blend's arithmetic, `a + (b − a)` taken as `b`",
     expected = "the ends",
     check_ends_exact(&edited(
@@ -1860,12 +1859,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_a_morph_frame_is_recorded_by_value() {
+    fn a_morph_frame_is_recorded_by_value() {
         check_record_by_value(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_a_morph_frame_is_recorded_by_value,
+        a_morph_frame_is_recorded_by_value,
         "the end charts recorded by name, not by value",
         expected = "the frame record by value",
         check_record_by_value(&edited(
@@ -1885,12 +1884,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_the_recorded_s_is_its_f64_bits() {
+    fn the_recorded_s_is_its_f64_bits() {
         check_s_bits(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_the_recorded_s_is_its_f64_bits,
+        the_recorded_s_is_its_f64_bits,
         "s recorded at f32 (REQ-CHART-113's control, s at f32)",
         expected = "the recorded s",
         check_s_bits(&edited(&read(EXPORT), "as its f64 bits", "as an f32"))
@@ -1911,12 +1910,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_a_morph_is_tested_against_the_block_line() {
+    fn a_morph_is_tested_against_the_block_line() {
         check_morph_family(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_a_morph_is_tested_against_the_block_line,
+        a_morph_is_tested_against_the_block_line,
         "a morph tested against the latent line (\"blend in Z only\", withdrawn by RQ-736)",
         expected = "a morph's family",
         check_morph_family(&edited(
@@ -1945,12 +1944,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_the_tie_is_a_declared_seam_and_the_playhead_left_open() {
+    fn the_tie_is_a_declared_seam_and_the_playhead_left_open() {
         check_tie_and_open(&read(EXPORT));
     }
 
     negative_control!(
-    qa_m260_the_tie_is_a_declared_seam_and_the_playhead_left_open,
+    the_tie_is_a_declared_seam_and_the_playhead_left_open,
     "the time block's meeting with the playhead filled by the generic rule (RQ-831 guessed; deferred to M8 by R-1026)",
     expected = "a morph segment: the playhead's rule assumed",
     check_tie_and_open(&edited(
@@ -1974,12 +1973,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_a_mid_morph_frame_never_claims_a_held_value() {
+    fn a_mid_morph_frame_never_claims_a_held_value() {
         check_no_held_claim(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_a_mid_morph_frame_never_claims_a_held_value,
+        a_mid_morph_frame_never_claims_a_held_value,
         "a value on at one end only claimed as held mid-path",
         expected = "a mid-morph hold",
         check_no_held_claim(&edited(
@@ -2009,12 +2008,12 @@ mod chart_path_definition {
     }
 
     #[test]
-    fn qa_m260_the_mass_block_saturates_never_blank() {
+    fn the_mass_block_saturates_never_blank() {
         check_mass_saturation(&read(EXPORT));
     }
 
     negative_control!(
-        qa_m260_the_mass_block_saturates_never_blank,
+        the_mass_block_saturates_never_blank,
         "a blend's interior pixel below M01_TINY left blank (RQ-787's rejected reading)",
         expected = "the mass block's saturation",
         check_mass_saturation(&edited(

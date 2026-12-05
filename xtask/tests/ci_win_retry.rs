@@ -1973,7 +1973,7 @@ mod retry {
     }
 
     fn read(rel: &str) -> String {
-        std::fs::read_to_string(root().join(rel)).unwrap_or_else(|e| panic!("qa: read {rel}: {e}"))
+        std::fs::read_to_string(root().join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"))
     }
 
     // Used by the negative controls alone, which compile under `controls`.
@@ -1988,7 +1988,7 @@ mod retry {
 
     fn parse(text: &str) -> Yaml {
         YamlLoader::load_from_str(text)
-            .expect("qa: the workflow parses")
+            .expect("the workflow parses")
             .remove(0)
     }
 
@@ -2034,7 +2034,7 @@ mod retry {
     fn runner_jobs(text: &str) -> Vec<(String, Yaml)> {
         let doc = parse(text);
         let Yaml::Hash(jobs) = &doc["jobs"] else {
-            panic!("qa: a workflow without jobs")
+            panic!("a workflow without jobs")
         };
         jobs.iter()
             .filter(|(_, j)| self_hosted(j))
@@ -2051,7 +2051,7 @@ mod retry {
             let top = &doc["concurrency"];
             assert!(
                 top.is_badvalue() || top["cancel-in-progress"].as_bool() != Some(true),
-                "qa: a workflow-wide concurrency cancels every job on the runner"
+                "a workflow-wide concurrency cancels every job on the runner"
             );
             for (name, job) in runner_jobs(text) {
                 let cancel = job["concurrency"]["cancel-in-progress"].as_bool();
@@ -2061,34 +2061,34 @@ mod retry {
                     assert_eq!(
                     job["concurrency"]["group"].as_str(),
                     Some("${{ github.event_name == 'schedule' && 'win-vulkan-nightly' || 'win-vulkan' }}"),
-                    "qa: win-vulkan's concurrency group is not its own"
+                    "win-vulkan's concurrency group is not its own"
                 );
                     assert_eq!(
                         job["concurrency"]["cancel-in-progress"].as_str(),
                         Some("${{ github.event_name != 'schedule' }}"),
-                        "qa: win-vulkan does not cancel an older run in progress"
+                        "win-vulkan does not cancel an older run in progress"
                     );
                 } else {
                     assert_eq!(
                         cancel,
                         Some(false),
-                        "qa: {name} on the runner does not keep cancel-in-progress false"
+                        "{name} on the runner does not keep cancel-in-progress false"
                     );
                 }
             }
         }
-        assert!(seen_vulkan, "qa: no win-vulkan on the runner");
+        assert!(seen_vulkan, "no win-vulkan on the runner");
     }
 
     #[test]
-    fn qa_win_vulkan_alone_cancels_an_older_run() {
+    fn win_vulkan_alone_cancels_an_older_run() {
         check_cancels(&read(WIN_GPU), &read(RUNNER_PROOF));
     }
 
     negative_control!(
-        qa_win_vulkan_alone_cancels_an_older_run,
+        win_vulkan_alone_cancels_an_older_run,
         "a win-vulkan that finishes an older run must fail",
-        expected = "qa: win-vulkan does not cancel an older run in progress",
+        expected = "win-vulkan does not cancel an older run in progress",
         check_cancels(
             &edited(
                 &read(WIN_GPU),
@@ -2100,12 +2100,12 @@ mod retry {
     );
 
     #[cfg(feature = "controls")]
-    mod qa_other_job_cancels {
+    mod other_job_cancels {
         use super::*;
         negative_control!(
-            qa_win_vulkan_alone_cancels_an_older_run,
+            win_vulkan_alone_cancels_an_older_run,
             "another job on the runner that cancels must fail",
-            expected = "qa: win-self-check on the runner does not keep cancel-in-progress false",
+            expected = "win-self-check on the runner does not keep cancel-in-progress false",
             check_cancels(
                 &edited(
                     &read(WIN_GPU),
@@ -2118,12 +2118,12 @@ mod retry {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_runner_proof_cancels {
+    mod runner_proof_cancels {
         use super::*;
         negative_control!(
-            qa_win_vulkan_alone_cancels_an_older_run,
+            win_vulkan_alone_cancels_an_older_run,
             "runner-proof cancelling must fail",
-            expected = "qa: runner-proof on the runner does not keep cancel-in-progress false",
+            expected = "runner-proof on the runner does not keep cancel-in-progress false",
             check_cancels(
                 &read(WIN_GPU),
                 &edited(
@@ -2141,7 +2141,7 @@ mod retry {
         for key in keys(on) {
             assert!(
                 ["push", "schedule", "workflow_dispatch"].contains(&key.as_str()),
-                "qa: the runner's workflow starts on {key}"
+                "the runner's workflow starts on {key}"
             );
         }
         let push = &on["push"];
@@ -2149,27 +2149,27 @@ mod retry {
             assert_eq!(
                 strings(&push["branches"]),
                 vec!["main".to_owned()],
-                "qa: the runner's push trigger is not main's alone"
+                "the runner's push trigger is not main's alone"
             );
             for k in ["branches-ignore", "tags", "tags-ignore"] {
                 assert!(
                     push[k].is_badvalue(),
-                    "qa: the runner's push trigger carries {k}"
+                    "the runner's push trigger carries {k}"
                 );
             }
         }
     }
 
     #[test]
-    fn qa_runner_starts_on_main_nightly_and_dispatch_only() {
+    fn runner_starts_on_main_nightly_and_dispatch_only() {
         check_triggers(&read(WIN_GPU));
         check_triggers(&read(RUNNER_PROOF));
     }
 
     negative_control!(
-        qa_runner_starts_on_main_nightly_and_dispatch_only,
+        runner_starts_on_main_nightly_and_dispatch_only,
         "a push to another branch must fail",
-        expected = "qa: the runner's push trigger is not main's alone",
+        expected = "the runner's push trigger is not main's alone",
         check_triggers(&edited(
             &read(WIN_GPU),
             "    branches: [main]\n",
@@ -2178,12 +2178,12 @@ mod retry {
     );
 
     #[cfg(feature = "controls")]
-    mod qa_pull_request_trigger {
+    mod pull_request_trigger {
         use super::*;
         negative_control!(
-            qa_runner_starts_on_main_nightly_and_dispatch_only,
+            runner_starts_on_main_nightly_and_dispatch_only,
             "a pull_request trigger on the runner must fail",
-            expected = "qa: the runner's workflow starts on pull_request",
+            expected = "the runner's workflow starts on pull_request",
             check_triggers(&edited(
                 &read(RUNNER_PROOF),
                 "  workflow_dispatch:",
@@ -2200,7 +2200,7 @@ mod retry {
         assert_eq!(
             keys(on),
             vec!["workflow_run".to_owned()],
-            "qa: win-retry starts on something besides workflow_run"
+            "win-retry starts on something besides workflow_run"
         );
         // workflow_run names a workflow by its `name:`.
         let mut followed = strings(&on["workflow_run"]["workflows"]);
@@ -2218,26 +2218,26 @@ mod retry {
         runner.sort();
         assert_eq!(
             followed, runner,
-            "qa: win-retry does not follow exactly the runner's two workflows"
+            "win-retry does not follow exactly the runner's two workflows"
         );
         assert!(
             strings(&on["workflow_run"]["types"]).contains(&"completed".to_owned()),
-            "qa: win-retry does not run on a completed run"
+            "win-retry does not run on a completed run"
         );
         let Yaml::Hash(jobs) = &doc["jobs"] else {
-            panic!("qa: win-retry has no jobs")
+            panic!("win-retry has no jobs")
         };
-        assert!(!jobs.is_empty(), "qa: win-retry has no jobs");
+        assert!(!jobs.is_empty(), "win-retry has no jobs");
         for (name, job) in jobs {
             let name = name.as_str().unwrap_or("?");
             assert!(
                 !self_hosted(job),
-                "qa: win-retry's job {name} runs on the self-hosted runner"
+                "win-retry's job {name} runs on the self-hosted runner"
             );
             let runs_on = strings(&job["runs-on"]);
             assert!(
                 !runs_on.is_empty() && runs_on.iter().all(|l| !l.contains("${{")),
-                "qa: win-retry's job {name} has no fixed hosted runner"
+                "win-retry's job {name} has no fixed hosted runner"
             );
             let perm = |key: &str| {
                 let j = &job["permissions"][key];
@@ -2250,20 +2250,20 @@ mod retry {
             assert_eq!(
                 perm("actions").as_deref(),
                 Some("write"),
-                "qa: win-retry's job {name} cannot ask for a re-run"
+                "win-retry's job {name} cannot ask for a re-run"
             );
         }
     }
 
     #[test]
-    fn qa_win_retry_follows_the_runner_alone_from_a_hosted_job() {
+    fn win_retry_follows_the_runner_alone_from_a_hosted_job() {
         check_win_retry(&read(WIN_RETRY), &read(WIN_GPU), &read(RUNNER_PROOF));
     }
 
     negative_control!(
-        qa_win_retry_follows_the_runner_alone_from_a_hosted_job,
+        win_retry_follows_the_runner_alone_from_a_hosted_job,
         "a pull_request trigger on win-retry must fail",
-        expected = "qa: win-retry starts on something besides workflow_run",
+        expected = "win-retry starts on something besides workflow_run",
         check_win_retry(
             &edited(
                 &read(WIN_RETRY),
@@ -2276,16 +2276,16 @@ mod retry {
     );
 
     #[cfg(feature = "controls")]
-    mod qa_win_retry_controls {
+    mod win_retry_controls {
         use super::*;
 
         // The runner's workflow renamed: win-retry's `workflows:` then names nothing that runs.
         mod c1 {
             use super::*;
             negative_control!(
-                qa_win_retry_follows_the_runner_alone_from_a_hosted_job,
+                win_retry_follows_the_runner_alone_from_a_hosted_job,
                 "a follow list that misses the runner's workflow by name must fail",
-                expected = "qa: win-retry does not follow exactly the runner's two workflows",
+                expected = "win-retry does not follow exactly the runner's two workflows",
                 check_win_retry(
                     &read(WIN_RETRY),
                     &edited(&read(WIN_GPU), "name: win-gpu\n", "name: win-gpu-vulkan\n"),
@@ -2297,9 +2297,9 @@ mod retry {
         mod c2 {
             use super::*;
             negative_control!(
-                qa_win_retry_follows_the_runner_alone_from_a_hosted_job,
+                win_retry_follows_the_runner_alone_from_a_hosted_job,
                 "win-retry on the self-hosted runner must fail",
-                expected = "qa: win-retry's job win-retry runs on the self-hosted runner",
+                expected = "win-retry's job win-retry runs on the self-hosted runner",
                 check_win_retry(
                     &edited(
                         &read(WIN_RETRY),
@@ -2315,9 +2315,9 @@ mod retry {
         mod c3 {
             use super::*;
             negative_control!(
-                qa_win_retry_follows_the_runner_alone_from_a_hosted_job,
+                win_retry_follows_the_runner_alone_from_a_hosted_job,
                 "win-retry without actions: write must fail",
-                expected = "qa: win-retry's job win-retry cannot ask for a re-run",
+                expected = "win-retry's job win-retry cannot ask for a re-run",
                 check_win_retry(
                     &edited(&read(WIN_RETRY), "  actions: write\n", "  actions: read\n"),
                     &read(WIN_GPU),
@@ -2350,7 +2350,7 @@ mod retry {
             if followed.iter().any(|w| runner.contains(w)) {
                 assert_eq!(
                     file, WIN_RETRY,
-                    "qa: {file} follows the runner's workflows besides win-retry"
+                    "{file} follows the runner's workflows besides win-retry"
                 );
             }
         }
@@ -2374,20 +2374,17 @@ mod retry {
     }
 
     #[test]
-    fn qa_win_retry_is_the_one_reader_of_the_runner() {
+    fn win_retry_is_the_one_reader_of_the_runner() {
         let files = workflows();
-        assert!(
-            files.contains_key(WIN_RETRY),
-            "qa: win-retry.yml is missing"
-        );
+        assert!(files.contains_key(WIN_RETRY), "win-retry.yml is missing");
         check_one_reader(&files);
     }
 
     negative_control!(
-        qa_win_retry_is_the_one_reader_of_the_runner,
+        win_retry_is_the_one_reader_of_the_runner,
         "progress.yml following win-gpu must fail",
         expected =
-            "qa: .github/workflows/progress.yml follows the runner's workflows besides win-retry",
+            ".github/workflows/progress.yml follows the runner's workflows besides win-retry",
         {
             let mut files = workflows();
             let follower = edited(
@@ -2561,10 +2558,10 @@ mod retry {
                 .arg("classify")
                 .arg(&data)
                 .timed_output()
-                .expect("qa: python3 ran");
+                .expect("python3 ran");
             assert!(
                 out.status.success(),
-                "qa: the classifier failed: {}",
+                "the classifier failed: {}",
                 String::from_utf8_lossy(&out.stderr)
             );
             String::from_utf8_lossy(&out.stdout).into_owned()
@@ -2605,12 +2602,12 @@ mod retry {
             assert_eq!(
                 first,
                 format!("rerun=job {JOB}"),
-                "qa: a runner-level fault is not re-run once, alone: {text}"
+                "a runner-level fault is not re-run once, alone: {text}"
             );
             assert!(
                 text.lines()
                     .any(|l| l.contains("win-vulkan") && !l.starts_with("rerun=")),
-                "qa: the fault is not logged with its job: {text}"
+                "the fault is not logged with its job: {text}"
             );
         }
 
@@ -2619,12 +2616,12 @@ mod retry {
             let text = verdict(case);
             assert!(
                 text.starts_with("rerun=none\n"),
-                "qa: a stop that must not re-run is re-run: {text}"
+                "a stop that must not re-run is re-run: {text}"
             );
             assert!(
                 text.lines()
                     .any(|l| l.contains("win-vulkan") && !l.starts_with("rerun=")),
-                "qa: the stop is not logged with its job: {text}"
+                "the stop is not logged with its job: {text}"
             );
         }
 
@@ -2681,10 +2678,10 @@ exit 1
                 .env("WORKFLOW_ID", "4242")
                 .env("GITHUB_STEP_SUMMARY", &summary)
                 .timed_output()
-                .expect("qa: python3 ran");
+                .expect("python3 ran");
             assert!(
                 out.status.success(),
-                "qa: decide failed: {}",
+                "decide failed: {}",
                 String::from_utf8_lossy(&out.stderr)
             );
             Decided {
@@ -2700,7 +2697,7 @@ exit 1
             assert!(
                 d.posts.contains(&format!("actions/jobs/{JOB}/rerun"))
                     && d.posts.lines().count() == 1,
-                "qa: decide did not ask for exactly the one job's re-run: {:?}",
+                "decide did not ask for exactly the one job's re-run: {:?}",
                 d.posts
             );
             for (what, needle) in [
@@ -2715,7 +2712,7 @@ exit 1
             ] {
                 assert!(
                     d.summary.contains(&needle),
-                    "qa: the summary does not log {what}: {}",
+                    "the summary does not log {what}: {}",
                     d.summary
                 );
             }
@@ -2724,11 +2721,7 @@ exit 1
         /// A hang: no re-run asked for; the summary names the run, the job, the step and the time limit's line.
         pub fn check_logged_hang(case: &Case) {
             let d = decide(case);
-            assert!(
-                d.posts.is_empty(),
-                "qa: decide re-ran a hang: {:?}",
-                d.posts
-            );
+            assert!(d.posts.is_empty(), "decide re-ran a hang: {:?}", d.posts);
             for (what, needle) in [
                 ("the run", RUN.to_string()),
                 ("the job", "win-vulkan".to_owned()),
@@ -2737,7 +2730,7 @@ exit 1
             ] {
                 assert!(
                     d.summary.contains(&needle),
-                    "qa: the summary does not log the hang's {what}: {}",
+                    "the summary does not log the hang's {what}: {}",
                     d.summary
                 );
             }
@@ -2746,17 +2739,13 @@ exit 1
         /// A second attempt: the summary says it is a re-run; nothing is asked for.
         pub fn check_marked_rerun(case: &Case) {
             let d = decide(case);
-            assert!(
-                d.posts.is_empty(),
-                "qa: decide re-ran a re-run: {:?}",
-                d.posts
-            );
+            assert!(d.posts.is_empty(), "decide re-ran a re-run: {:?}", d.posts);
             let lower = d.summary.to_lowercase();
             assert!(
                 lower.contains("re-run")
                     && lower.contains("attempt 2")
                     && d.summary.contains(&RUN.to_string()),
-                "qa: a re-run's summary does not say it is one: {}",
+                "a re-run's summary does not say it is one: {}",
                 d.summary
             );
         }
@@ -2777,13 +2766,13 @@ exit 1
     negative_control!(
         ci_win_retry_reruns_a_runner_lost_mid_job,
         "the re-run check pointed at a test failure must fail",
-        expected = "qa: a runner-level fault is not re-run once, alone",
+        expected = "a runner-level fault is not re-run once, alone",
         check_reruns(&test_failure())
     );
 
     #[cfg(unix)]
     #[test]
-    fn qa_win_retry_never_reruns_anything_else() {
+    fn win_retry_never_reruns_anything_else() {
         check_kept(&test_failure());
         check_kept(&step_limit());
         check_kept(&job_limit());
@@ -2803,13 +2792,13 @@ exit 1
         "The self-hosted runner: malachys-pc-rtx2080s lost communication with the server.";
 
     #[cfg(all(unix, feature = "controls"))]
-    mod qa_kept_controls {
+    mod kept_controls {
         use super::*;
         // Each must-not-re-run check, pointed at a run that must re-run, fails.
         negative_control!(
-            qa_win_retry_never_reruns_anything_else,
+            win_retry_never_reruns_anything_else,
             "the kept check pointed at a runner lost must fail",
-            expected = "qa: a stop that must not re-run is re-run",
+            expected = "a stop that must not re-run is re-run",
             check_kept(&lost())
         );
     }
@@ -2825,19 +2814,19 @@ exit 1
     negative_control!(
         ci_win_retry_decide_logs_every_unclear_stop_and_hang,
         "the logged re-run check pointed at a hang must fail",
-        expected = "qa: decide did not ask for exactly the one job's re-run",
+        expected = "decide did not ask for exactly the one job's re-run",
         check_logged_rerun(&step_limit())
     );
 
     #[cfg(all(unix, feature = "controls"))]
-    mod qa_logged_controls {
+    mod logged_controls {
         use super::*;
         mod c4 {
             use super::*;
             negative_control!(
                 ci_win_retry_decide_logs_every_unclear_stop_and_hang,
                 "the hang check pointed at a test failure must fail",
-                expected = "qa: the summary does not log the hang's the signature",
+                expected = "the summary does not log the hang's the signature",
                 check_logged_hang(&test_failure())
             );
         }
@@ -2846,7 +2835,7 @@ exit 1
             negative_control!(
                 ci_win_retry_decide_logs_every_unclear_stop_and_hang,
                 "the re-run mark checked on a first attempt must fail",
-                expected = "qa: a re-run's summary does not say it is one",
+                expected = "a re-run's summary does not say it is one",
                 check_marked_rerun(&test_failure())
             );
         }
@@ -2914,12 +2903,12 @@ exit 1
 
     fn check_limits(times: &str, files: &[(&str, String)]) {
         let rows = table(times);
-        assert!(!rows.is_empty(), "qa: the measured-times table has no rows");
+        assert!(!rows.is_empty(), "the measured-times table has no rows");
         for row in &rows {
             if let Some(measured) = row.measured {
                 assert!(
                     !row.seconds.is_empty() && row.seconds.len() - row.by_hand <= 5,
-                    "qa: {} {:?} lists {} runs, not one to five",
+                    "{} {:?} lists {} runs, not one to five",
                     row.job,
                     row.step,
                     row.seconds.len() - row.by_hand
@@ -2927,7 +2916,7 @@ exit 1
                 assert_eq!(
                     Some(&measured),
                     row.seconds.iter().max(),
-                    "qa: {} {:?}'s measured time is not the slowest of its runs",
+                    "{} {:?}'s measured time is not the slowest of its runs",
                     row.job,
                     row.step
                 );
@@ -2935,7 +2924,7 @@ exit 1
                 assert_eq!(
                     row.limit,
                     Some(want),
-                    "qa: {} {:?}'s limit is not the ceiling of 1.5 times {measured} s",
+                    "{} {:?}'s limit is not the ceiling of 1.5 times {measured} s",
                     row.job,
                     row.step
                 );
@@ -2947,11 +2936,11 @@ exit 1
                 let row = rows
                     .iter()
                     .find(|r| r.workflow == wf && r.job == job && r.step.is_none())
-                    .unwrap_or_else(|| panic!("qa: the job {job} of {wf} is not in the table"));
+                    .unwrap_or_else(|| panic!("the job {job} of {wf} is not in the table"));
                 assert_eq!(
                     body["timeout-minutes"].as_i64().map(|v| v as u64),
                     row.limit,
-                    "qa: the job {job}'s limit is not the table's"
+                    "the job {job}'s limit is not the table's"
                 );
                 for step in body["steps"].as_vec().into_iter().flatten() {
                     if !builds_or_tests(step) {
@@ -2964,18 +2953,15 @@ exit 1
                             r.workflow == wf && r.job == job && r.step.as_deref() == Some(name)
                         })
                         .unwrap_or_else(|| {
-                            panic!("qa: the step '{name}' of {job} is not in the table")
+                            panic!("the step '{name}' of {job} is not in the table")
                         });
                     let limit = step["timeout-minutes"].as_i64().map(|v| v as u64);
                     assert_eq!(
                         limit, row.limit,
-                        "qa: the step '{name}' of {job} has not the table's limit"
+                        "the step '{name}' of {job} has not the table's limit"
                     );
                     if row.measured.is_some() {
-                        assert!(
-                            limit.is_some(),
-                            "qa: the step '{name}' of {job} has no limit"
-                        );
+                        assert!(limit.is_some(), "the step '{name}' of {job} has no limit");
                     }
                 }
             }
@@ -2987,14 +2973,14 @@ exit 1
     }
 
     #[test]
-    fn qa_every_limit_is_one_and_a_half_times_its_measured_time() {
+    fn every_limit_is_one_and_a_half_times_its_measured_time() {
         check_limits(&read(TIMES), &runner_files());
     }
 
     negative_control!(
-        qa_every_limit_is_one_and_a_half_times_its_measured_time,
+        every_limit_is_one_and_a_half_times_its_measured_time,
         "a job's limit above 1.5 times its measured time must fail",
-        expected = "qa: the job win-vulkan's limit is not the table's",
+        expected = "the job win-vulkan's limit is not the table's",
         check_limits(
             &read(TIMES),
             &[
@@ -3012,15 +2998,15 @@ exit 1
     );
 
     #[cfg(feature = "controls")]
-    mod qa_limit_controls {
+    mod limit_controls {
         use super::*;
 
         mod c6 {
             use super::*;
             negative_control!(
-            qa_every_limit_is_one_and_a_half_times_its_measured_time,
+            every_limit_is_one_and_a_half_times_its_measured_time,
             "a step's limit below 1.5 times its measured time must fail",
-            expected = "qa: the step 'cargo xtask gate decode-agreement' of win-vulkan has not the table's limit",
+            expected = "the step 'cargo xtask gate decode-agreement' of win-vulkan has not the table's limit",
             check_limits(
                 &read(TIMES),
                 &[
@@ -3041,29 +3027,29 @@ exit 1
         mod c7 {
             use super::*;
             negative_control!(
-            qa_every_limit_is_one_and_a_half_times_its_measured_time,
-            "a build or test step with no limit must fail",
-            expected =
-                "qa: the step 'cargo xtask build-kernel' of win-vulkan has not the table's limit",
-            check_limits(
-                &read(TIMES),
-                &[
-                    (
-                        WIN_GPU,
-                        edited(&read(WIN_GPU), "        timeout-minutes: 7\n", "")
-                    ),
-                    (RUNNER_PROOF, read(RUNNER_PROOF))
-                ]
-            )
-        );
+                every_limit_is_one_and_a_half_times_its_measured_time,
+                "a build or test step with no limit must fail",
+                expected =
+                    "the step 'cargo xtask build-kernel' of win-vulkan has not the table's limit",
+                check_limits(
+                    &read(TIMES),
+                    &[
+                        (
+                            WIN_GPU,
+                            edited(&read(WIN_GPU), "        timeout-minutes: 7\n", "")
+                        ),
+                        (RUNNER_PROOF, read(RUNNER_PROOF))
+                    ]
+                )
+            );
         }
 
         mod c8 {
             use super::*;
             negative_control!(
-                qa_every_limit_is_one_and_a_half_times_its_measured_time,
+                every_limit_is_one_and_a_half_times_its_measured_time,
                 "a job missing from the table must fail",
-                expected = "qa: the job runner-proof of runner-proof.yml is not in the table",
+                expected = "the job runner-proof of runner-proof.yml is not in the table",
                 check_limits(
                     &edited(
                         &read(TIMES),
@@ -3078,9 +3064,9 @@ exit 1
         mod c9 {
             use super::*;
             negative_control!(
-            qa_every_limit_is_one_and_a_half_times_its_measured_time,
+            every_limit_is_one_and_a_half_times_its_measured_time,
             "a table limit that is not 1.5 times its measured time must fail",
-            expected = "qa: win-vulkan Some(\"cargo xtask build-kernel\")'s limit is not the ceiling of 1.5 times 262 s",
+            expected = "win-vulkan Some(\"cargo xtask build-kernel\")'s limit is not the ceiling of 1.5 times 262 s",
             check_limits(
                 &edited(&read(TIMES), "| 262 | 7 |", "| 262 | 8 |"),
                 &runner_files()
@@ -3091,7 +3077,7 @@ exit 1
         mod c10 {
             use super::*;
             negative_control!(
-                qa_every_limit_is_one_and_a_half_times_its_measured_time,
+                every_limit_is_one_and_a_half_times_its_measured_time,
                 "a measured time below the slowest listed run must fail",
                 expected = "'s measured time is not the slowest of its runs",
                 check_limits(
@@ -3104,19 +3090,19 @@ exit 1
         mod c11 {
             use super::*;
             negative_control!(
-            qa_every_limit_is_one_and_a_half_times_its_measured_time,
-            "a sixth runner run listed beside a hand measurement must fail",
-            expected =
-                "qa: win-vulkan Some(\"cargo xtask build-kernel\") lists 6 runs, not one to five",
-            check_limits(
-                &edited(
-                    &read(TIMES),
-                    "run 43224843606, job 131205264773, 70 s; hand",
-                    "run 43224843606, job 131205264773, 70 s; run 1, job 2, 1 s; hand"
-                ),
-                &runner_files()
-            )
-        );
+                every_limit_is_one_and_a_half_times_its_measured_time,
+                "a sixth runner run listed beside a hand measurement must fail",
+                expected =
+                    "win-vulkan Some(\"cargo xtask build-kernel\") lists 6 runs, not one to five",
+                check_limits(
+                    &edited(
+                        &read(TIMES),
+                        "run 43224843606, job 131205264773, 70 s; hand",
+                        "run 43224843606, job 131205264773, 70 s; run 1, job 2, 1 s; hand"
+                    ),
+                    &runner_files()
+                )
+            );
         }
     }
 }
@@ -3270,10 +3256,10 @@ exit 1
             .env("WORKFLOW_ID", "4245")
             .env("GITHUB_STEP_SUMMARY", &summary)
             .timed_output()
-            .expect("qa: python3 ran");
+            .expect("python3 ran");
         assert!(
             out.status.success(),
-            "qa: decide failed: {}",
+            "decide failed: {}",
             String::from_utf8_lossy(&out.stderr)
         );
         Decided {
@@ -3289,7 +3275,7 @@ exit 1
         let posts: Vec<&str> = d.posts.lines().collect();
         assert!(
             posts.len() == 1 && posts[0].contains(&format!("actions/jobs/{FAULTED}/rerun")),
-            "qa: {what}: the lost runner's job is not re-run once, alone: {:?}",
+            "{what}: the lost runner's job is not re-run once, alone: {:?}",
             d.posts
         );
         let rows: Vec<&str> = d
@@ -3308,26 +3294,26 @@ exit 1
                 .collect::<Vec<_>>();
             assert!(
                 found.len() == 1,
-                "qa: {what}: the limit `{line}` is not logged once at step '{step}': {}",
+                "{what}: the limit `{line}` is not logged once at step '{step}': {}",
                 d.summary
             );
             assert!(
                 found[0].contains("hang") && found[0].ends_with("| — |"),
-                "qa: {what}: the limit `{line}` is not logged as a hang, never re-run: {}",
+                "{what}: the limit `{line}` is not logged as a hang, never re-run: {}",
                 found[0]
             );
         }
         assert_eq!(
             rows.len(),
             3,
-            "qa: {what}: a hung job's limits logged other than once each: {}",
+            "{what}: a hung job's limits logged other than once each: {}",
             d.summary
         );
         assert!(
             d.summary.lines().any(|l| l.starts_with("| win-metal |")
                 && l.contains("runner-level fault")
                 && l.contains(&format!("run {RUN}, attempt 2"))),
-            "qa: {what}: the fault is not logged with its re-run: {}",
+            "{what}: the fault is not logged with its re-run: {}",
             d.summary
         );
     }
@@ -3341,7 +3327,7 @@ exit 1
     negative_control!(
     ci_win_retry_logs_every_time_limit_once,
     "the check pointed at a job that reached only its build step's limit must fail",
-    expected = "qa: build alone: the limit `The action 'Run the GPU tests' has timed out after 30 minutes.` is not \
+    expected = "build alone: the limit `The action 'Run the GPU tests' has timed out after 30 minutes.` is not \
                 logged once at step 'Run the GPU tests'",
     check_every_hang(&[BUILD_LIMIT], "build alone")
 );
@@ -3427,10 +3413,10 @@ mod fault_after_failure {
             .arg("classify")
             .arg(&data)
             .timed_output()
-            .expect("qa: python3 ran");
+            .expect("python3 ran");
         assert!(
             out.status.success(),
-            "qa: the classifier failed: {}",
+            "the classifier failed: {}",
             String::from_utf8_lossy(&out.stderr)
         );
         String::from_utf8_lossy(&out.stdout).into_owned()
@@ -3493,13 +3479,13 @@ mod fault_after_failure {
         let text = verdict(jobs);
         assert!(
             text.starts_with("rerun=none\n"),
-            "qa: {what}: re-run, though the job failed on its own output first: {text}"
+            "{what}: re-run, though the job failed on its own output first: {text}"
         );
         for j in jobs {
             assert!(
                 text.lines()
                     .any(|l| !l.starts_with("rerun=") && l.contains(j.name)),
-                "qa: {what}: the stop of {} is not logged: {text}",
+                "{what}: the stop of {} is not logged: {text}",
                 j.name
             );
         }
@@ -3510,7 +3496,7 @@ mod fault_after_failure {
         assert_eq!(
             text.lines().next().unwrap_or(""),
             format!("rerun=job {id}"),
-            "qa: {what}: the runner-level fault is not re-run once, alone: {text}"
+            "{what}: the runner-level fault is not re-run once, alone: {text}"
         );
     }
 
@@ -3578,15 +3564,15 @@ mod fault_after_failure {
     }
 
     #[test]
-    fn qa_win_retry_keeps_a_failure_the_runner_going_follows() {
+    fn win_retry_keeps_a_failure_the_runner_going_follows() {
         check_failure_wins();
     }
 
     negative_control!(
-        qa_win_retry_keeps_a_failure_the_runner_going_follows,
+        win_retry_keeps_a_failure_the_runner_going_follows,
         "the kept check pointed at a shutdown alone must fail",
         expected =
-            "qa: a shutdown and its cancel: re-run, though the job failed on its own output first",
+            "a shutdown and its cancel: re-run, though the job failed on its own output first",
         check_kept(
             "a shutdown and its cancel",
             &[job(A, "win-vulkan", &[SHUTDOWN, CANCELED], &[CANCELED])]
@@ -3594,15 +3580,15 @@ mod fault_after_failure {
     );
 
     #[test]
-    fn qa_win_retry_reruns_the_runner_going_and_its_cancel_alone() {
+    fn win_retry_reruns_the_runner_going_and_its_cancel_alone() {
         check_fault_alone_reruns();
     }
 
     negative_control!(
-        qa_win_retry_reruns_the_runner_going_and_its_cancel_alone,
+        win_retry_reruns_the_runner_going_and_its_cancel_alone,
         "the re-run check pointed at a test failure then a shutdown must fail",
         expected =
-            "qa: a test failure, then a shutdown: the runner-level fault is not re-run once, alone",
+            "a test failure, then a shutdown: the runner-level fault is not re-run once, alone",
         check_rerun(
             "a test failure, then a shutdown",
             &[job(
@@ -3755,10 +3741,10 @@ exit 1
             .env("WORKFLOW_ID", "4244")
             .env("GITHUB_STEP_SUMMARY", &summary)
             .timed_output()
-            .expect("qa: python3 ran");
+            .expect("python3 ran");
         assert!(
             out.status.success(),
-            "qa: decide failed: {}",
+            "decide failed: {}",
             String::from_utf8_lossy(&out.stderr)
         );
         Decided {
@@ -3775,13 +3761,13 @@ exit 1
         assert_eq!(
         posts.len(),
         1,
-        "qa: {what}: a fault after a step limit passed on from is not re-run exactly once: {:?}\n{}",
+        "{what}: a fault after a step limit passed on from is not re-run exactly once: {:?}\n{}",
         d.posts,
         d.stdout
     );
         assert!(
             posts[0].contains(&format!("actions/jobs/{JOB}/rerun")),
-            "qa: {what}: the re-run is not of the faulted job alone: {}",
+            "{what}: the re-run is not of the faulted job alone: {}",
             posts[0]
         );
         let rows: Vec<&str> = d
@@ -3792,7 +3778,7 @@ exit 1
         assert!(
             rows.iter().any(|r| r.contains("runner-level fault")
                 && r.contains(&format!("run {RUN}, attempt 2"))),
-            "qa: {what}: the summary does not log the fault with its re-run: {}",
+            "{what}: the summary does not log the fault with its re-run: {}",
             d.summary
         );
         assert!(
@@ -3800,37 +3786,37 @@ exit 1
                 && r.contains("hang")
                 && r.contains("has timed out after 7 minutes")
                 && !r.contains("attempt 2")),
-            "qa: {what}: the summary does not log the step's limit as a hang, not re-run: {}",
+            "{what}: the summary does not log the step's limit as a hang, not re-run: {}",
             d.summary
         );
     }
 
     #[test]
-    fn qa_win_retry_reruns_a_fault_after_a_step_limit_passed_on_from() {
+    fn win_retry_reruns_a_fault_after_a_step_limit_passed_on_from() {
         check_rerun_once(&case("success", LOST), "a lost runner");
         check_rerun_once(&case("success", SHUTDOWN), "a shutdown");
     }
 
     negative_control!(
-    qa_win_retry_reruns_a_fault_after_a_step_limit_passed_on_from,
-    "the re-run check pointed at a job its step's limit stopped must fail",
-    expected =
-        "qa: a stopped step: a fault after a step limit passed on from is not re-run exactly once",
-    check_rerun_once(&case("cancelled", LOST), "a stopped step")
-);
+        win_retry_reruns_a_fault_after_a_step_limit_passed_on_from,
+        "the re-run check pointed at a job its step's limit stopped must fail",
+        expected =
+            "a stopped step: a fault after a step limit passed on from is not re-run exactly once",
+        check_rerun_once(&case("cancelled", LOST), "a stopped step")
+    );
 
     #[cfg(feature = "controls")]
-    mod qa_own_failure_control {
+    mod own_failure_control {
         use super::*;
         // GitHub's text for a step's exit.
         const OWN_FAILURE: &str = "Process completed with exit code 1.";
         negative_control!(
-        qa_win_retry_reruns_a_fault_after_a_step_limit_passed_on_from,
-        "the re-run check pointed at a failure of the job's own after the limit must fail",
-        expected =
-            "qa: own failure: a fault after a step limit passed on from is not re-run exactly once",
-        check_rerun_once(&case("success", OWN_FAILURE), "own failure")
-    );
+            win_retry_reruns_a_fault_after_a_step_limit_passed_on_from,
+            "the re-run check pointed at a failure of the job's own after the limit must fail",
+            expected =
+                "own failure: a fault after a step limit passed on from is not re-run exactly once",
+            check_rerun_once(&case("success", OWN_FAILURE), "own failure")
+        );
     }
 
     /// A step's limit that stopped the step (it did not pass) stopped the job: a hang, never re-run, though the runner's
@@ -3839,28 +3825,28 @@ exit 1
         let d = decide(c);
         assert!(
             d.posts.is_empty(),
-            "qa: {what}: a job its step's limit stopped is re-run: {:?}",
+            "{what}: a job its step's limit stopped is re-run: {:?}",
             d.posts
         );
         assert!(
             d.summary.lines().any(|l| l.starts_with("| wsl-proofs |")
                 && l.contains(FIRST)
                 && l.contains("hang")),
-            "qa: {what}: the stopping limit is not logged as a hang: {}",
+            "{what}: the stopping limit is not logged as a hang: {}",
             d.summary
         );
     }
 
     #[test]
-    fn qa_win_retry_keeps_a_job_its_step_limit_stopped() {
+    fn win_retry_keeps_a_job_its_step_limit_stopped() {
         check_hang_kept(&case("cancelled", LOST), "a cancelled step");
         check_hang_kept(&case("failure", LOST), "a failed step");
     }
 
     negative_control!(
-        qa_win_retry_keeps_a_job_its_step_limit_stopped,
+        win_retry_keeps_a_job_its_step_limit_stopped,
         "the hang check pointed at a step passed on from, the runner lost after it, must fail",
-        expected = "qa: a passed-on step: a job its step's limit stopped is re-run",
+        expected = "a passed-on step: a job its step's limit stopped is re-run",
         check_hang_kept(&case("success", LOST), "a passed-on step")
     );
 }
@@ -3970,10 +3956,10 @@ mod recovered_limit {
             .arg("classify")
             .arg(&data)
             .timed_output()
-            .expect("qa: python3 ran");
+            .expect("python3 ran");
         assert!(
             out.status.success(),
-            "qa: the classifier failed: {}",
+            "the classifier failed: {}",
             String::from_utf8_lossy(&out.stderr)
         );
         String::from_utf8_lossy(&out.stdout).into_owned()
@@ -3986,18 +3972,18 @@ mod recovered_limit {
         let text = classified(c);
         assert!(
             text.starts_with("rerun=none\n"),
-            "qa: {what}: a step's limit in a passing job is re-run: {text}"
+            "{what}: a step's limit in a passing job is re-run: {text}"
         );
         let row = text.lines().find(|l| {
             !l.starts_with("rerun=") && !l.starts_with("evidence=") && l.contains("wsl-proofs")
         });
         assert!(
-        row.is_some_and(|l| l.contains("hang") && l.contains(STEP)),
-        "qa: {what}: a step's limit in a passing job is not logged as a hang with its step: {text}"
-    );
+            row.is_some_and(|l| l.contains("hang") && l.contains(STEP)),
+            "{what}: a step's limit in a passing job is not logged as a hang with its step: {text}"
+        );
         assert!(
             text.contains("has timed out after 5 minutes"),
-            "qa: {what}: the limit's signature is not logged: {text}"
+            "{what}: the limit's signature is not logged: {text}"
         );
     }
 
@@ -4021,7 +4007,7 @@ mod recovered_limit {
         let text = classified(&case(Some(OWN_FAILURE)));
         assert!(
             text.starts_with("rerun=none\n") && !text.lines().any(|l| l.contains("hang")),
-            "qa: a passing job's own step failure is logged as a hang or re-run: {text}"
+            "a passing job's own step failure is logged as a hang or re-run: {text}"
         );
     }
 
@@ -4033,22 +4019,22 @@ mod recovered_limit {
     negative_control!(
     ci_win_retry_keeps_a_step_limit_the_job_passed_on_from,
     "the logged check pointed at a passing job with no limit reached must fail",
-    expected = "qa: a push run, attempt 1: a step's limit in a passing job is not logged as a hang with its step",
+    expected = "a push run, attempt 1: a step's limit in a passing job is not logged as a hang with its step",
     check_logged(&case(None))
 );
 
     #[cfg(feature = "controls")]
-    mod qa_false_hang_control {
+    mod false_hang_control {
         use super::*;
         negative_control!(
             ci_win_retry_keeps_a_step_limit_the_job_passed_on_from,
             "the no-false-hang check pointed at a step's limit must fail",
-            expected = "qa: a passing job's own step failure is logged as a hang or re-run",
+            expected = "a passing job's own step failure is logged as a hang or re-run",
             {
                 let text = classified(&case(Some(STEP_LIMIT)));
                 assert!(
                     text.starts_with("rerun=none\n") && !text.lines().any(|l| l.contains("hang")),
-                    "qa: a passing job's own step failure is logged as a hang or re-run: {text}"
+                    "a passing job's own step failure is logged as a hang or re-run: {text}"
                 );
             }
         );
@@ -4105,10 +4091,10 @@ exit 1
             .env("WORKFLOW_ID", "4243")
             .env("GITHUB_STEP_SUMMARY", &summary)
             .timed_output()
-            .expect("qa: python3 ran");
+            .expect("python3 ran");
         assert!(
             out.status.success(),
-            "qa: decide failed on a passing run: {}",
+            "decide failed on a passing run: {}",
             String::from_utf8_lossy(&out.stderr)
         );
         Decided {
@@ -4122,7 +4108,7 @@ exit 1
         let d = decide(c);
         assert!(
             d.posts.is_empty(),
-            "qa: decide re-ran a step's limit in a passing job: {:?}",
+            "decide re-ran a step's limit in a passing job: {:?}",
             d.posts
         );
         for (what, needle) in [
@@ -4133,7 +4119,7 @@ exit 1
         ] {
             assert!(
                 d.summary.contains(&needle),
-                "qa: the summary does not log the passing job's hang's {what}: {}",
+                "the summary does not log the passing job's hang's {what}: {}",
                 d.summary
             );
         }
@@ -4151,7 +4137,7 @@ exit 1
     negative_control!(
         ci_win_retry_decide_logs_a_step_limit_the_job_passed_on_from,
         "the summary check pointed at a passing job with no limit reached must fail",
-        expected = "qa: the summary does not log the passing job's hang's the job",
+        expected = "the summary does not log the passing job's hang's the job",
         check_decide_logged(&case(None))
     );
 
@@ -4161,11 +4147,11 @@ exit 1
     /// conclusion (the expression's `&&`, `||`, `==`, `!=`, `>`, quoted strings and the four contexts it may name).
     fn guard_admits(workflow: &str, attempt: u64, conclusion: &str) -> bool {
         let doc = YamlLoader::load_from_str(workflow)
-            .expect("qa: win-retry.yml parses")
+            .expect("win-retry.yml parses")
             .remove(0);
         let cond = doc["jobs"]["win-retry"]["if"]
             .as_str()
-            .expect("qa: win-retry has a guard")
+            .expect("win-retry has a guard")
             .replace("${{", "")
             .replace("}}", "")
             .replace("&&", " and ")
@@ -4181,10 +4167,10 @@ exit 1
         .arg(attempt.to_string())
         .arg(conclusion)
         .timed_output()
-        .expect("qa: python3 ran");
+        .expect("python3 ran");
         assert!(
             out.status.success(),
-            "qa: win-retry's guard does not evaluate ({cond}): {}",
+            "win-retry's guard does not evaluate ({cond}): {}",
             String::from_utf8_lossy(&out.stderr)
         );
         String::from_utf8_lossy(&out.stdout).trim() == "True"
@@ -4193,32 +4179,29 @@ exit 1
     fn check_guard(workflow: &str) {
         assert!(
             guard_admits(workflow, 1, "failure"),
-            "qa: win-retry passes over a failed first attempt"
+            "win-retry passes over a failed first attempt"
         );
         assert!(
             guard_admits(workflow, 1, "success"),
-            "qa: win-retry passes over a passing first attempt, its step limits unlogged"
+            "win-retry passes over a passing first attempt, its step limits unlogged"
         );
         assert!(
             guard_admits(workflow, 2, "success"),
-            "qa: win-retry passes over a passing re-run, its step limits unlogged"
+            "win-retry passes over a passing re-run, its step limits unlogged"
         );
     }
 
     #[test]
-    fn qa_win_retry_reads_a_passing_run() {
-        check_guard(
-            &std::fs::read_to_string(root().join(WIN_RETRY)).expect("qa: read win-retry.yml"),
-        );
+    fn win_retry_reads_a_passing_run() {
+        check_guard(&std::fs::read_to_string(root().join(WIN_RETRY)).expect("read win-retry.yml"));
     }
 
     negative_control!(
-        qa_win_retry_reads_a_passing_run,
+        win_retry_reads_a_passing_run,
         "the guard that read failed first attempts alone must fail",
-        expected = "qa: win-retry passes over a passing first attempt, its step limits unlogged",
+        expected = "win-retry passes over a passing first attempt, its step limits unlogged",
         {
-            let text =
-                std::fs::read_to_string(root().join(WIN_RETRY)).expect("qa: read win-retry.yml");
+            let text = std::fs::read_to_string(root().join(WIN_RETRY)).expect("read win-retry.yml");
             let from = "github.event.workflow_run.conclusion != 'skipped'";
             assert!(
                 text.contains(from),

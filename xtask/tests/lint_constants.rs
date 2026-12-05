@@ -254,7 +254,7 @@ pub(crate) static NEG: f64 = -1.0;\n";
     }
 
     #[test]
-    fn qa_lint_constants_names_file_and_line_in_every_linted_crate() {
+    fn lint_constants_names_file_and_line_in_every_linted_crate() {
         check_findings(
             &bad_tree(),
             &[
@@ -268,7 +268,7 @@ pub(crate) static NEG: f64 = -1.0;\n";
     }
 
     negative_control!(
-    qa_lint_constants_names_file_and_line_in_every_linted_crate,
+    lint_constants_names_file_and_line_in_every_linted_crate,
     "a tree whose constants all read the register has no findings, so the expected-findings check must fail",
     expected = "the lint's findings are not the expected ones",
     check_findings(
@@ -285,7 +285,7 @@ pub(crate) static NEG: f64 = -1.0;\n";
 
     /// A constant read from the register but altered by a literal is not "read from the register".
     #[test]
-    fn qa_lint_constants_flags_a_register_read_altered_by_a_literal() {
+    fn lint_constants_flags_a_register_read_altered_by_a_literal() {
         check_findings(
             &tree(
                 "altered",
@@ -299,7 +299,7 @@ pub(crate) static NEG: f64 = -1.0;\n";
     }
 
     negative_control!(
-        qa_lint_constants_flags_a_register_read_altered_by_a_literal,
+        lint_constants_flags_a_register_read_altered_by_a_literal,
         "an unaltered register read is no finding, so the expected-finding check must fail",
         expected = "the lint's findings are not the expected ones",
         check_findings(
@@ -316,13 +316,13 @@ pub(crate) static NEG: f64 = -1.0;\n";
 
     /// The lint on this workspace, through `cargo xtask lint constants`'s entry point: it passes (acceptance).
     #[test]
-    fn qa_lint_constants_run_passes_on_the_workspace() {
+    fn lint_constants_run_passes_on_the_workspace() {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../Cargo.toml");
         xtask::lint_constants::run(&manifest).expect("the lint fails on the tree");
     }
 
     negative_control!(
-        qa_lint_constants_run_passes_on_the_workspace,
+        lint_constants_run_passes_on_the_workspace,
         "a workspace with a bare numeric const in kernel must fail the run",
         expected = "the lint fails on the tree",
         {
@@ -386,12 +386,12 @@ mod kernel_entry {
     }
 
     #[test]
-    fn qa_lint_constants_run_fails_on_a_bare_const_in_kernel() {
+    fn lint_constants_run_fails_on_a_bare_const_in_kernel() {
         check_run_fails(HAND_WRITTEN);
     }
 
     negative_control!(
-    qa_lint_constants_run_fails_on_a_bare_const_in_kernel,
+    lint_constants_run_fails_on_a_bare_const_in_kernel,
     "the same const in the exempt generated file is no finding, so the run passes and the check must fail",
     expected = "the run passed a bare numeric const",
     check_run_fails(GENERATED)
@@ -407,12 +407,12 @@ mod kernel_entry {
     }
 
     #[test]
-    fn qa_lint_constants_run_exempts_the_generated_kernel_file() {
+    fn lint_constants_run_exempts_the_generated_kernel_file() {
         check_run_passes(GENERATED);
     }
 
     negative_control!(
-        qa_lint_constants_run_exempts_the_generated_kernel_file,
+        lint_constants_run_exempts_the_generated_kernel_file,
         "the same const in a hand-written kernel file is a finding, so the check must fail",
         expected = "the run failed on an exempt file",
         check_run_passes(HAND_WRITTEN)
@@ -498,12 +498,12 @@ pub const SHIP_LAST: f64 = 2.5;
     }
 
     #[test]
-    fn qa_lint_constants_test_code_skip_reaches_no_shipped_constant() {
+    fn lint_constants_test_code_skip_reaches_no_shipped_constant() {
         check_scan(SOURCE, &SHIPPED);
     }
 
     negative_control!(
-        qa_lint_constants_test_code_skip_reaches_no_shipped_constant,
+        lint_constants_test_code_skip_reaches_no_shipped_constant,
         "a test-only constant is no finding, so expecting it among the shipped ones must fail",
         expected = "the lint's findings are not the shipped constants",
         check_scan(
@@ -544,7 +544,7 @@ pub const SHIP_LAST: f64 = 2.5;
     }
 
     #[test]
-    fn qa_lint_constants_test_module_is_resolved_from_its_declaring_file() {
+    fn lint_constants_test_module_is_resolved_from_its_declaring_file() {
         check_tree(
             &tree("qa_m1_18_lint_tree"),
             &["crates/kernel/src/tests.rs: SHIP_ROOT_TESTS"],
@@ -552,7 +552,7 @@ pub const SHIP_LAST: f64 = 2.5;
     }
 
     negative_control!(
-        qa_lint_constants_test_module_is_resolved_from_its_declaring_file,
+        lint_constants_test_module_is_resolved_from_its_declaring_file,
         "a's test module is skipped, so expecting its constant as a finding must fail",
         expected = "the lint's findings are not the shipped module's",
         check_tree(

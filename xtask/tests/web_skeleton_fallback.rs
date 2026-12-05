@@ -606,7 +606,6 @@ mod frame_rate_record {
     //! refresh rate and work time, the capped mark exactly where a figure is within 2% of its refresh rate, the mean being
     //! frames over the 30 s window; every text-input case present per browser, with only Safari's IME composition and
     //! cross-application paste allowed to read pending; the Pages URL and no local server; and where egui ran, per browser.
-    // The file name `qa_TASK-M8-96` gives a crate name that is not snake case.
     use std::path::Path;
 
     use validation::negative_control;
@@ -790,12 +789,12 @@ mod frame_rate_record {
     }
 
     #[test]
-    fn qa_m8_96_frame_rate_record() {
+    fn frame_rate_record() {
         check_frame_rate(&section()).unwrap();
     }
 
     negative_control!(
-        qa_m8_96_frame_rate_record,
+        frame_rate_record,
         "a capped Chrome mean with its mark dropped",
         expected = "capped mark wrong",
         check_frame_rate(&edited("| 120.00 capped | 110.13 |", "| 120.00 | 110.13 |")).unwrap()
@@ -803,12 +802,12 @@ mod frame_rate_record {
 
     /// The uncapped direction: a figure more than 2% from its refresh rate marked capped.
     #[test]
-    fn qa_m8_96_uncapped_figure_not_marked() {
+    fn uncapped_figure_not_marked() {
         check_frame_rate(&section()).unwrap();
     }
 
     negative_control!(
-        qa_m8_96_uncapped_figure_not_marked,
+        uncapped_figure_not_marked,
         "Safari's worker pan mean, 2.2% above its refresh rate, marked capped",
         expected = "capped mark wrong",
         check_frame_rate(&edited("| 61.27 | 58.62 |", "| 61.27 capped | 58.62 |")).unwrap()
@@ -816,12 +815,12 @@ mod frame_rate_record {
 
     /// The mean fps is the frames presented in the 30 s window over its duration (REQ-PERF-115's verify).
     #[test]
-    fn qa_m8_96_mean_is_frames_over_window() {
+    fn mean_is_frames_over_window() {
         check_frame_rate(&section()).unwrap();
     }
 
     negative_control!(
-        qa_m8_96_mean_is_frames_over_window,
+        mean_is_frames_over_window,
         "native pan's frame count changed",
         expected = "frames over 30 s",
         check_frame_rate(&edited(
@@ -833,12 +832,12 @@ mod frame_rate_record {
 
     /// A figure with no window size or browser version fails the review (REQ-PERF-115's controls).
     #[test]
-    fn qa_m8_96_figures_carry_version_and_size() {
+    fn figures_carry_version_and_size() {
         check_frame_rate(&section()).unwrap();
     }
 
     negative_control!(
-        qa_m8_96_figures_carry_version_and_size,
+        figures_carry_version_and_size,
         "a Safari row's version removed",
         expected = "no browser version",
         check_frame_rate(&edited(
@@ -913,12 +912,12 @@ mod frame_rate_record {
     }
 
     #[test]
-    fn qa_m8_96_text_input_record() {
+    fn text_input_record() {
         check_text_input(&section()).unwrap();
     }
 
     negative_control!(
-        qa_m8_96_text_input_record,
+        text_input_record,
         "Safari's scriptable non-ASCII worker cell marked pending",
         expected = "a script can drive",
         check_text_input(&edited(
@@ -931,12 +930,12 @@ mod frame_rate_record {
     /// Safari's IME composition and cross-application paste cells, now entered, are held to the full form: each layout
     /// cell and the permission prompt filled, so a result blanked out of the record fails.
     #[test]
-    fn qa_m8_96_safari_human_cells_entered_in_full() {
+    fn safari_human_cells_entered_in_full() {
         check_text_input(&section()).unwrap();
     }
 
     negative_control!(
-    qa_m8_96_safari_human_cells_entered_in_full,
+    safari_human_cells_entered_in_full,
     "Safari's entered IME composition worker cell blanked",
     expected = "has an empty cell",
     check_text_input(&edited(
@@ -948,12 +947,12 @@ mod frame_rate_record {
 
     /// The same for the cross-application paste row's permission prompt.
     #[test]
-    fn qa_m8_96_safari_paste_prompt_entered() {
+    fn safari_paste_prompt_entered() {
         check_text_input(&section()).unwrap();
     }
 
     negative_control!(
-    qa_m8_96_safari_paste_prompt_entered,
+    safari_paste_prompt_entered,
     "Safari's entered cross-application paste prompt blanked",
     expected = "has an empty cell",
     check_text_input(&edited(
@@ -965,12 +964,12 @@ mod frame_rate_record {
 
     /// Every case is present per browser.
     #[test]
-    fn qa_m8_96_text_input_cases_present() {
+    fn text_input_cases_present() {
         check_text_input(&section()).unwrap();
     }
 
     negative_control!(
-        qa_m8_96_text_input_cases_present,
+        text_input_cases_present,
         "Chrome's IME composition row removed",
         expected = "has no IME composition case",
         check_text_input(&edited(
@@ -1041,12 +1040,12 @@ mod frame_rate_record {
     }
 
     #[test]
-    fn qa_m8_96_isolation_on_pages() {
+    fn isolation_on_pages() {
         check_isolation(&section()).unwrap();
     }
 
     negative_control!(
-        qa_m8_96_isolation_on_pages,
+        isolation_on_pages,
         "the Never-registered reading said to come from a local server",
         expected = "a result from a local server",
         check_isolation(&edited(
@@ -1058,12 +1057,12 @@ mod frame_rate_record {
 
     /// Each browser records the unregistered state.
     #[test]
-    fn qa_m8_96_isolation_both_states() {
+    fn isolation_both_states() {
         check_isolation(&section()).unwrap();
     }
 
     negative_control!(
-        qa_m8_96_isolation_both_states,
+        isolation_both_states,
         "Safari's unregistered row dropped",
         expected = "Safari has no `Unregistered",
         check_isolation(&edited(
@@ -1133,12 +1132,12 @@ mod frame_rate_record {
     }
 
     #[test]
-    fn qa_m8_96_where_egui_ran() {
+    fn where_egui_ran() {
         check_where_ran(&section()).unwrap();
     }
 
     negative_control!(
-        qa_m8_96_where_egui_ran,
+        where_egui_ran,
         "a Chrome layout row with its version removed",
         expected = "no browser version",
         check_where_ran(&edited(

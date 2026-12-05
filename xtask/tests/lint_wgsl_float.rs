@@ -1426,24 +1426,24 @@ mod float_rules {
 ];
 
     #[test]
-    fn qa_lint_wgsl_unset_isinf_isnan_fire() {
+    fn lint_wgsl_unset_isinf_isnan_fire() {
         all_fire(&UNSET_FIRES_ISINF_ISNAN, Rule::IsInfNan);
     }
 
     negative_control!(
-        qa_lint_wgsl_unset_isinf_isnan_fire,
+        lint_wgsl_unset_isinf_isnan_fire,
         "a bit-pattern unset test calls no isinf/isnan, so the rule must not fire",
         expected = "did not fire",
         all_fire(&UNSET_QUIET, Rule::IsInfNan)
     );
 
     #[test]
-    fn qa_lint_wgsl_unset_inf_nan_constants_fire() {
+    fn lint_wgsl_unset_inf_nan_constants_fire() {
         all_fire(&UNSET_FIRES_CONSTANT, Rule::InfNanConstant);
     }
 
     negative_control!(
-        qa_lint_wgsl_unset_inf_nan_constants_fire,
+        lint_wgsl_unset_inf_nan_constants_fire,
         "comparisons against finite bit patterns and integer bit tests hold no inf/NaN constant",
         expected = "did not fire",
         all_fire(&UNSET_QUIET, Rule::InfNanConstant)
@@ -1460,12 +1460,12 @@ mod float_rules {
 ];
 
     #[test]
-    fn qa_lint_wgsl_unset_bit_tests_are_quiet() {
+    fn lint_wgsl_unset_bit_tests_are_quiet() {
         all_quiet(&UNSET_QUIET);
     }
 
     negative_control!(
-        qa_lint_wgsl_unset_bit_tests_are_quiet,
+        lint_wgsl_unset_bit_tests_are_quiet,
         "comparisons against inf/NaN constants are float-rule findings",
         expected = "float rule finding(s)",
         all_quiet(&UNSET_FIRES_CONSTANT)
@@ -1512,12 +1512,12 @@ mod float_rules {
     }
 
     #[test]
-    fn qa_lint_wgsl_unset_naga_is_inf_is_nan_fire() {
+    fn lint_wgsl_unset_naga_is_inf_is_nan_fire() {
         naga_relational(true);
     }
 
     negative_control!(
-        qa_lint_wgsl_unset_naga_is_inf_is_nan_fire,
+        lint_wgsl_unset_naga_is_inf_is_nan_fire,
         "the unrewritten `all` is no IsInf/IsNan",
         expected = "did not fire",
         naga_relational(false)
@@ -1570,24 +1570,24 @@ mod float_rules {
 ];
 
     #[test]
-    fn qa_lint_wgsl_self_compare_fires() {
+    fn lint_wgsl_self_compare_fires() {
         all_fire(&SELF_FIRES, Rule::SelfCompare);
     }
 
     negative_control!(
-        qa_lint_wgsl_self_compare_fires,
+        lint_wgsl_self_compare_fires,
         "different values, or reads with a store between, are no self-comparison",
         expected = "did not fire",
         all_fire(&SELF_QUIET, Rule::SelfCompare)
     );
 
     #[test]
-    fn qa_lint_wgsl_self_compare_near_misses_are_quiet() {
+    fn lint_wgsl_self_compare_near_misses_are_quiet() {
         all_quiet(&SELF_QUIET);
     }
 
     negative_control!(
-        qa_lint_wgsl_self_compare_near_misses_are_quiet,
+        lint_wgsl_self_compare_near_misses_are_quiet,
         "self-comparisons are float-rule findings",
         expected = "float rule finding(s)",
         all_quiet(&SELF_FIRES)
@@ -1639,24 +1639,24 @@ mod float_rules {
     ];
 
     #[test]
-    fn qa_lint_wgsl_finite_max_fires() {
+    fn lint_wgsl_finite_max_fires() {
         all_fire(&FINITE_MAX_FIRES, Rule::FiniteMax);
     }
 
     negative_control!(
-        qa_lint_wgsl_finite_max_fires,
+        lint_wgsl_finite_max_fires,
         "neighbours of the stand-ins and integer bit tests are no finite-max comparison",
         expected = "did not fire",
         all_fire(&FINITE_MAX_QUIET, Rule::FiniteMax)
     );
 
     #[test]
-    fn qa_lint_wgsl_finite_max_near_misses_are_quiet() {
+    fn lint_wgsl_finite_max_near_misses_are_quiet() {
         all_quiet(&FINITE_MAX_QUIET);
     }
 
     negative_control!(
-        qa_lint_wgsl_finite_max_near_misses_are_quiet,
+        lint_wgsl_finite_max_near_misses_are_quiet,
         "comparisons against finite-max stand-ins are float-rule findings",
         expected = "float rule finding(s)",
         all_quiet(&FINITE_MAX_FIRES)
@@ -1738,13 +1738,13 @@ mod float_rules {
     }
 
     #[test]
-    fn qa_lint_wgsl_self_compare_in_the_generated_file_fails() {
+    fn lint_wgsl_self_compare_in_the_generated_file_fails() {
         let (g, line) = generated_with_self_compare();
         run_fails_naming(&g, &[], GENERATED, Rule::SelfCompare, line);
     }
 
     negative_control!(
-        qa_lint_wgsl_self_compare_in_the_generated_file_fails,
+        lint_wgsl_self_compare_in_the_generated_file_fails,
         "the real generated file passes, so run does not fail",
         expected = "lint wgsl passed",
         run_fails_naming(&real_generated(), &[], GENERATED, Rule::SelfCompare, 1)
@@ -1754,7 +1754,7 @@ mod float_rules {
     const DEEP: &str = "fn g(d: f32) -> bool {\n    return d > 65504.0;\n}\n";
 
     #[test]
-    fn qa_lint_wgsl_finite_max_in_a_nested_hand_written_file_fails() {
+    fn lint_wgsl_finite_max_in_a_nested_hand_written_file_fails() {
         run_fails_naming(
             &real_generated(),
             &[("a/b/deep.wgsl", DEEP)],
@@ -1765,7 +1765,7 @@ mod float_rules {
     }
 
     negative_control!(
-        qa_lint_wgsl_finite_max_in_a_nested_hand_written_file_fails,
+        lint_wgsl_finite_max_in_a_nested_hand_written_file_fails,
         "the nested file with 65503.0 passes",
         expected = "lint wgsl passed",
         run_fails_naming(
@@ -1809,12 +1809,12 @@ fn d(x: f32) -> bool {\n\
     }
 
     #[test]
-    fn qa_lint_wgsl_each_rule_names_its_line() {
+    fn lint_wgsl_each_rule_names_its_line() {
         multi_lines(MULTI);
     }
 
     negative_control!(
-        qa_lint_wgsl_each_rule_names_its_line,
+        lint_wgsl_each_rule_names_its_line,
         "the file shifted down a line reports each finding one line later",
         expected = "not reported at line",
         multi_lines(&format!("\n{MULTI}"))
@@ -1915,12 +1915,12 @@ mod blocks {
     }
 
     #[test]
-    fn qa_m0_50_every_float_rule_fires_inside_bare_blocks() {
+    fn every_float_rule_fires_inside_bare_blocks() {
         all_fire(&IN_BLOCKS);
     }
 
     negative_control!(
-        qa_m0_50_every_float_rule_fires_inside_bare_blocks,
+        every_float_rule_fires_inside_bare_blocks,
         "the near misses carry no use any float rule names",
         expected = "did not fire",
         all_fire(
@@ -1933,12 +1933,12 @@ mod blocks {
     );
 
     #[test]
-    fn qa_m0_50_near_misses_inside_bare_blocks_stay_quiet() {
+    fn near_misses_inside_bare_blocks_stay_quiet() {
         all_quiet(&IN_BLOCKS_NEAR);
     }
 
     negative_control!(
-        qa_m0_50_near_misses_inside_bare_blocks_stay_quiet,
+        near_misses_inside_bare_blocks_stay_quiet,
         "the firing cases are findings",
         expected = "a near miss fired",
         all_quiet(&IN_BLOCKS.iter().map(|&(_, b)| b).collect::<Vec<_>>())
@@ -1951,7 +1951,7 @@ mod self_compare_cfg {
     //! the same `let`, argument, variable or buffer element with no store between)" (R-352, R-353), and the task's "with
     //! no store to that variable between the two reads".
     //!
-    //! "Between" is read as control flow, as in `qa_TASK-M0-50_paths.rs`: a store lies between two reads when some
+    //! "Between" is read as control flow, as in `self_compare_paths`: a store lies between two reads when some
     //! execution runs it after the first read the comparison uses and before the second. WGSL has no labelled `break`,
     //! so the "labelled-style" exits here are an inner loop's `break` that lands on the outer loop's read, or a flag the
     //! outer loop breaks on. A call stores to a place when its callee, however deep, writes through the pointer it is
@@ -2106,48 +2106,48 @@ fn wif(p: ptr<function, f32>, c: bool) { if c { *p = 1.0; } }
 ];
 
     #[test]
-    fn qa_lint_wgsl_self_compare_cfg_fires() {
+    fn lint_wgsl_self_compare_cfg_fires() {
         check(&CFG_SELF, true);
     }
 
     negative_control!(
-        qa_lint_wgsl_self_compare_cfg_fires,
+        lint_wgsl_self_compare_cfg_fires,
         "each near miss has a store on a path between its reads, so the rule must not fire",
         expected = "did not fire",
         check(&CFG_STORED, true)
     );
 
     #[test]
-    fn qa_lint_wgsl_self_compare_cfg_near_misses_are_quiet() {
+    fn lint_wgsl_self_compare_cfg_near_misses_are_quiet() {
         check(&CFG_STORED, false);
     }
 
     negative_control!(
-        qa_lint_wgsl_self_compare_cfg_near_misses_are_quiet,
+        lint_wgsl_self_compare_cfg_near_misses_are_quiet,
         "each self-comparison has no store between its reads, so the rule must fire",
         expected = "fired on",
         check(&CFG_SELF, false)
     );
 
     #[test]
-    fn qa_lint_wgsl_self_compare_call_chain_fires() {
+    fn lint_wgsl_self_compare_call_chain_fires() {
         check(&CALL_SELF, true);
     }
 
     negative_control!(
-        qa_lint_wgsl_self_compare_call_chain_fires,
+        lint_wgsl_self_compare_call_chain_fires,
         "each near miss's callee chain writes through the pointer, so the rule must not fire",
         expected = "did not fire",
         check(&CALL_STORED, true)
     );
 
     #[test]
-    fn qa_lint_wgsl_self_compare_call_chain_near_misses_are_quiet() {
+    fn lint_wgsl_self_compare_call_chain_near_misses_are_quiet() {
         check(&CALL_STORED, false);
     }
 
     negative_control!(
-    qa_lint_wgsl_self_compare_call_chain_near_misses_are_quiet,
+    lint_wgsl_self_compare_call_chain_near_misses_are_quiet,
     "no callee in each self-comparison's chain writes through the pointer, so the rule must fire",
     expected = "fired on",
     check(&CALL_SELF, false)
@@ -2194,24 +2194,24 @@ fn wif(p: ptr<function, f32>, c: bool) { if c { *p = 1.0; } }
     ];
 
     #[test]
-    fn qa_lint_wgsl_self_compare_callee_flow_fires() {
+    fn lint_wgsl_self_compare_callee_flow_fires() {
         check(&CALLEE_FLOW_SELF, true);
     }
 
     negative_control!(
-        qa_lint_wgsl_self_compare_callee_flow_fires,
+        lint_wgsl_self_compare_callee_flow_fires,
         "each near miss's store reaches the second read, so the rule must not fire",
         expected = "did not fire",
         check(&CALLEE_FLOW_STORED, true)
     );
 
     #[test]
-    fn qa_lint_wgsl_self_compare_callee_flow_near_misses_are_quiet() {
+    fn lint_wgsl_self_compare_callee_flow_near_misses_are_quiet() {
         check(&CALLEE_FLOW_STORED, false);
     }
 
     negative_control!(
-        qa_lint_wgsl_self_compare_callee_flow_near_misses_are_quiet,
+        lint_wgsl_self_compare_callee_flow_near_misses_are_quiet,
         "no store reaches each self-comparison's second read, so the rule must fire",
         expected = "fired on",
         check(&CALLEE_FLOW_SELF, false)
@@ -2350,24 +2350,24 @@ fn local_only() -> f32 { var t = 1.0; t = t + 1.0; return t; }
 ];
 
     #[test]
-    fn qa_lint_wgsl_self_compare_paths_fire() {
+    fn lint_wgsl_self_compare_paths_fire() {
         check(&SELF, true);
     }
 
     negative_control!(
-        qa_lint_wgsl_self_compare_paths_fire,
+        lint_wgsl_self_compare_paths_fire,
         "each near miss has a store on a path between its reads, so the rule must not fire",
         expected = "did not fire",
         check(&STORED, true)
     );
 
     #[test]
-    fn qa_lint_wgsl_self_compare_paths_near_misses_are_quiet() {
+    fn lint_wgsl_self_compare_paths_near_misses_are_quiet() {
         check(&STORED, false);
     }
 
     negative_control!(
-        qa_lint_wgsl_self_compare_paths_near_misses_are_quiet,
+        lint_wgsl_self_compare_paths_near_misses_are_quiet,
         "each self-comparison has no store between its reads, so the rule must fire",
         expected = "fired on",
         check(&SELF, false)
@@ -2380,7 +2380,7 @@ mod self_compare_summary {
     //! the same `let`, argument, variable or buffer element with no store between)" (R-352, R-353), and the task's "with
     //! no store to that variable between the two reads".
     //!
-    //! "Between" is read as control flow, as in `qa_TASK-M0-50_cfg.rs`: a store lies between two reads when some
+    //! "Between" is read as control flow, as in `self_compare_cfg`: a store lies between two reads when some
     //! execution runs it after the first read and before the second. A call runs its callee's store, as the caller sees
     //! it, only when some path through the callee runs the store and then returns to the caller; a path that discards
     //! ("Aborts the current shader execution") or never leaves a loop never comes back. This file probes that across the
@@ -2523,24 +2523,24 @@ fn cont_set_never_back_on(p: ptr<function, f32>, c: bool, d: bool) { cont_set_ne
 ];
 
     #[test]
-    fn qa_lint_wgsl_self_compare_callee_summary_fires() {
+    fn lint_wgsl_self_compare_callee_summary_fires() {
         check(&SUMMARY_SELF, true);
     }
 
     negative_control!(
-    qa_lint_wgsl_self_compare_callee_summary_fires,
+    lint_wgsl_self_compare_callee_summary_fires,
     "each near miss's callee runs its store and returns on some path, so the rule must not fire",
     expected = "did not fire",
     check(&SUMMARY_STORED, true)
 );
 
     #[test]
-    fn qa_lint_wgsl_self_compare_callee_summary_near_misses_are_quiet() {
+    fn lint_wgsl_self_compare_callee_summary_near_misses_are_quiet() {
         check(&SUMMARY_STORED, false);
     }
 
     negative_control!(
-        qa_lint_wgsl_self_compare_callee_summary_near_misses_are_quiet,
+        lint_wgsl_self_compare_callee_summary_near_misses_are_quiet,
         "no path through each self-comparison's callee stores and returns, so the rule must fire",
         expected = "fired on",
         check(&SUMMARY_SELF, false)
@@ -2578,24 +2578,24 @@ fn cont_set_never_back_on(p: ptr<function, f32>, c: bool, d: bool) { cont_set_ne
     }
 
     #[test]
-    fn qa_lint_wgsl_refuses_recursion_and_stored_pointers() {
+    fn lint_wgsl_refuses_recursion_and_stored_pointers() {
         check_refused(&REFUSED, true);
     }
 
     negative_control!(
-        qa_lint_wgsl_refuses_recursion_and_stored_pointers,
+        lint_wgsl_refuses_recursion_and_stored_pointers,
         "each accepted source is valid WGSL, so it must not be refused",
         expected = "refusal is not true",
         check_refused(&ACCEPTED, true)
     );
 
     #[test]
-    fn qa_lint_wgsl_accepts_the_near_misses_of_refused_forms() {
+    fn lint_wgsl_accepts_the_near_misses_of_refused_forms() {
         check_refused(&ACCEPTED, false);
     }
 
     negative_control!(
-        qa_lint_wgsl_accepts_the_near_misses_of_refused_forms,
+        lint_wgsl_accepts_the_near_misses_of_refused_forms,
         "each refused source is invalid WGSL, so it must be refused",
         expected = "refusal is not false",
         check_refused(&REFUSED, false)

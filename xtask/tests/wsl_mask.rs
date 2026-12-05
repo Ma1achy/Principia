@@ -3809,10 +3809,10 @@ mod tailnet {
         let head = format!("\nfunction {name}(");
         let start = script
             .find(&head)
-            .unwrap_or_else(|| panic!("qa: {PS} has no function {name}"))
+            .unwrap_or_else(|| panic!("{PS} has no function {name}"))
             + 1;
         let rest = &script[start..];
-        &rest[..rest.find("\n}\n").expect("qa: the function ends") + 2]
+        &rest[..rest.find("\n}\n").expect("the function ends") + 2]
     }
 
     /// The `switch ($verb)` arm `name`, up to the next arm.
@@ -3820,7 +3820,7 @@ mod tailnet {
         let head = format!("\n    '{name}' {{\n");
         let start = script
             .find(&head)
-            .unwrap_or_else(|| panic!("qa: {PS} has no arm {name}"))
+            .unwrap_or_else(|| panic!("{PS} has no arm {name}"))
             + 1;
         let rest = &script[start + head.len() - 1..];
         let next = Regex::new(r"\n    ('[a-z-]+'|default) \{\n").expect("compiles");
@@ -3833,7 +3833,7 @@ mod tailnet {
         let line = Regex::new(&format!(r"(?m)^\${name} = '((?:[^']|'')*)'\s*$")).expect("compiles");
         let c = line
             .captures(script)
-            .unwrap_or_else(|| panic!("qa: {PS} assigns no single-quoted ${name}"));
+            .unwrap_or_else(|| panic!("{PS} assigns no single-quoted ${name}"));
         c[1].replace("''", "'")
     }
 
@@ -3856,11 +3856,11 @@ mod tailnet {
                         };
                         assert!(
                             !c[3].contains('$'),
-                            "qa: a replacement with a substitution: {}",
+                            "a replacement with a substitution: {}",
                             &c[3]
                         );
                         let re = Regex::new(&pattern)
-                            .unwrap_or_else(|e| panic!("qa: ${} doesn't compile: {e}", &c[2]));
+                            .unwrap_or_else(|e| panic!("${} doesn't compile: {e}", &c[2]));
                         (re, c[3].to_string())
                     })
                     .collect(),
@@ -3936,10 +3936,10 @@ mod tailnet {
                             input.clone()
                         };
                         let got = mask.apply(&input);
-                        assert_eq!(got, want, "qa: Hide-Tailnet prints {input:?} as {got:?}");
+                        assert_eq!(got, want, "Hide-Tailnet prints {input:?} as {got:?}");
                         assert!(
                             leaks(&got).is_empty(),
-                            "qa: {got:?} still shows a tailnet address"
+                            "{got:?} still shows a tailnet address"
                         );
                     }
                 }
@@ -3950,7 +3950,7 @@ mod tailnet {
             for b in [0u32, 63, 64, 100, 127, 128] {
                 let input = format!("listening on: '{a}.{b}.1.2'");
                 let got = mask.apply(&input);
-                assert_eq!(got, input, "qa: Hide-Tailnet prints {input:?} as {got:?}");
+                assert_eq!(got, input, "Hide-Tailnet prints {input:?} as {got:?}");
             }
         }
     }
@@ -3964,7 +3964,7 @@ mod tailnet {
         negative_control!(
             wsl_mask_hides_the_tailnet_and_nothing_else,
             "the IPv4 range starting at 100.65: 100.64.0.0/16 printed",
-            expected = "qa: Hide-Tailnet prints \"100.64.0.0\" as \"100.64.0.0\"",
+            expected = "Hide-Tailnet prints \"100.64.0.0\" as \"100.64.0.0\"",
             check_v4(&edited(&read(PS), "(6[4-9]|", "(6[5-9]|"))
         );
     }
@@ -3974,7 +3974,7 @@ mod tailnet {
         negative_control!(
             wsl_mask_hides_the_tailnet_and_nothing_else,
             "the IPv4 range ending at 100.126: 100.127.0.0/16 printed",
-            expected = "qa: Hide-Tailnet prints \"100.127.0.0\" as \"100.127.0.0\"",
+            expected = "Hide-Tailnet prints \"100.127.0.0\" as \"100.127.0.0\"",
             check_v4(&edited(&read(PS), "|12[0-7])", "|12[0-6])"))
         );
     }
@@ -3984,7 +3984,7 @@ mod tailnet {
         negative_control!(
             wsl_mask_hides_the_tailnet_and_nothing_else,
             "the 100.70s left out of the range",
-            expected = "qa: Hide-Tailnet prints \"100.70.0.0\" as \"100.70.0.0\"",
+            expected = "Hide-Tailnet prints \"100.70.0.0\" as \"100.70.0.0\"",
             check_v4(&edited(&read(PS), "|[7-9][0-9]|", "|[8-9][0-9]|"))
         );
     }
@@ -3994,7 +3994,7 @@ mod tailnet {
         negative_control!(
             wsl_mask_hides_the_tailnet_and_nothing_else,
             "the range running on to 100.128: one address past its end masked",
-            expected = "qa: Hide-Tailnet prints \"100.128.0.0\" as \"100.x.x.x\"",
+            expected = "Hide-Tailnet prints \"100.128.0.0\" as \"100.x.x.x\"",
             check_v4(&edited(&read(PS), "|12[0-7])", "|12[0-8])"))
         );
     }
@@ -4004,7 +4004,7 @@ mod tailnet {
         negative_control!(
         wsl_mask_hides_the_tailnet_and_nothing_else,
         "any first octet from 100 to 199 masked: 101.64.1.2, outside the range, hidden",
-        expected = "qa: Hide-Tailnet prints \"listening on: '101.64.1.2'\" as \"listening on: '100.x.x.x'\"",
+        expected = "Hide-Tailnet prints \"listening on: '101.64.1.2'\" as \"listening on: '100.x.x.x'\"",
         check_v4(&edited(&read(PS), "'\\b100\\.", "'\\b1[0-9][0-9]\\."))
     );
     }
@@ -4014,7 +4014,7 @@ mod tailnet {
         negative_control!(
             wsl_mask_hides_the_tailnet_and_nothing_else,
             "the last octet left out of the match, printed after the mask",
-            expected = "qa: Hide-Tailnet prints \"100.64.0.0\" as \"100.x.x.x.0\"",
+            expected = "Hide-Tailnet prints \"100.64.0.0\" as \"100.x.x.x.0\"",
             check_v4(&edited(
                 &read(PS),
                 "\\.[0-9]{1,3}\\.[0-9]{1,3}\\b'",
@@ -4051,10 +4051,10 @@ mod tailnet {
         let mask = Mask::of(script);
         for (input, want) in V6_CASES {
             let got = mask.apply(input);
-            assert_eq!(got, want, "qa: Hide-Tailnet prints {input:?} as {got:?}");
+            assert_eq!(got, want, "Hide-Tailnet prints {input:?} as {got:?}");
             assert!(
                 leaks(&got).is_empty(),
-                "qa: {got:?} still shows a tailnet address"
+                "{got:?} still shows a tailnet address"
             );
         }
     }
@@ -4068,7 +4068,7 @@ mod tailnet {
         negative_control!(
             wsl_mask_hides_the_tailnet_and_nothing_else,
             "the IPv6 prefix matched in lowercase only",
-            expected = "qa: Hide-Tailnet prints \"FD7A:115C:A1E0:AB12:4843:CD96:6258:B240\" as",
+            expected = "Hide-Tailnet prints \"FD7A:115C:A1E0:AB12:4843:CD96:6258:B240\" as",
             check_v6(&edited(&read(PS), "'(?i)\\bfd7a", "'\\bfd7a"))
         );
     }
@@ -4078,7 +4078,7 @@ mod tailnet {
         negative_control!(
             wsl_mask_hides_the_tailnet_and_nothing_else,
             "the host part after the /48 left printed",
-            expected = "qa: Hide-Tailnet prints \"fd7a:115c:a1e0::1\" as \"fd7a:115c:a1e0::x::1\"",
+            expected = "Hide-Tailnet prints \"fd7a:115c:a1e0::1\" as \"fd7a:115c:a1e0::x::1\"",
             check_v6(&edited(&read(PS), "a1e0(:[0-9a-f]{0,4})*'", "a1e0'"))
         );
     }
@@ -4088,7 +4088,7 @@ mod tailnet {
         negative_control!(
             wsl_mask_hides_the_tailnet_and_nothing_else,
             "the whole of fd7a:115c::/32 masked: the next /48 hidden",
-            expected = "qa: Hide-Tailnet prints \"fd7a:115c:a1e1::1\" as",
+            expected = "Hide-Tailnet prints \"fd7a:115c:a1e1::1\" as",
             check_v6(&edited(
                 &read(PS),
                 "'(?i)\\bfd7a:115c:a1e0(:[0-9a-f]{0,4})*'",
@@ -4102,7 +4102,7 @@ mod tailnet {
         negative_control!(
         wsl_mask_hides_the_tailnet_and_nothing_else,
         "Hide-Tailnet running only the IPv4 step",
-        expected = "qa: Hide-Tailnet prints \"fd7a:115c:a1e0::1\" as \"fd7a:115c:a1e0::1\"",
+        expected = "Hide-Tailnet prints \"fd7a:115c:a1e0::1\" as \"fd7a:115c:a1e0::1\"",
         check_v6(&edited(
             &read(PS),
             "($Text -creplace $TailnetV4, '100.x.x.x') -creplace $TailnetV6, 'fd7a:115c:a1e0::x'",
@@ -4126,37 +4126,34 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     fn check_proof_line(script: &str) {
         let mask = Mask::of(script);
         let got = mask.apply(PROOF_3);
-        assert_eq!(got, PROOF_3_MASKED, "qa: proof 3's line prints as {got:?}");
+        assert_eq!(got, PROOF_3_MASKED, "proof 3's line prints as {got:?}");
         assert!(
             leaks(&got).is_empty(),
-            "qa: proof 3's line still shows {:?}",
+            "proof 3's line still shows {:?}",
             leaks(&got)
         );
         // The verdict the summary counts (`proof *: PASS:*`) survives the mask.
         assert!(
             got.starts_with("proof 3: PASS: "),
-            "qa: the mask changed the verdict"
+            "the mask changed the verdict"
         );
         // Masking a line twice shows nothing more (Hide-Tailnet isn't idempotent on IPv6: its own `fd7a:115c:a1e0::x`
         // masks again to `::xx`; nothing in wsl.ps1 masks a line twice).
         let twice = mask.apply(&got);
-        assert!(
-            leaks(&twice).is_empty(),
-            "qa: masking twice shows {twice:?}"
-        );
+        assert!(leaks(&twice).is_empty(), "masking twice shows {twice:?}");
     }
 
     #[test]
-    fn qa_wsl_mask_prints_proof_3s_line_without_a_tailnet_address() {
+    fn wsl_mask_prints_proof_3s_line_without_a_tailnet_address() {
         check_proof_line(&read(PS));
     }
 
     mod proof_line_unmasked {
         use super::*;
         negative_control!(
-        qa_wsl_mask_prints_proof_3s_line_without_a_tailnet_address,
+        wsl_mask_prints_proof_3s_line_without_a_tailnet_address,
         "Hide-Tailnet returning its text as given",
-        expected = "qa: proof 3's line prints as",
+        expected = "proof 3's line prints as",
         check_proof_line(&edited(
             &read(PS),
             "    ($Text -creplace $TailnetV4, '100.x.x.x') -creplace $TailnetV6, 'fd7a:115c:a1e0::x'\n",
@@ -4172,7 +4169,7 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
         assert_eq!(
             script.matches("\nfunction Hide-Tailnet(").count(),
             1,
-            "qa: not exactly one Hide-Tailnet"
+            "not exactly one Hide-Tailnet"
         );
         let body = function_text(script, "Hide-Tailnet");
         let outside = script.replacen(body, "", 1);
@@ -4184,7 +4181,7 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
             }
             if let Some(m) = used.find(line) {
                 panic!(
-                    "qa: a second mask outside Hide-Tailnet ({}) at line {n}: {line}",
+                    "a second mask outside Hide-Tailnet ({}) at line {n}: {line}",
                     m.as_str()
                 );
             }
@@ -4192,16 +4189,16 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     }
 
     #[test]
-    fn qa_wsl_mask_is_one_function() {
+    fn wsl_mask_is_one_function() {
         check_one_mask(&read(PS));
     }
 
     mod second_mask {
         use super::*;
         negative_control!(
-        qa_wsl_mask_is_one_function,
+        wsl_mask_is_one_function,
         "a second masking function beside Hide-Tailnet",
-        expected = "qa: a second mask outside Hide-Tailnet",
+        expected = "a second mask outside Hide-Tailnet",
         check_one_mask(&edited(
             &read(PS),
             "\nfunction Fail($message) {",
@@ -4225,31 +4222,31 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
                 writes += 1;
                 assert!(
                     line[m.end()..].starts_with("(Hide-Tailnet "),
-                    "qa: a console write not through Hide-Tailnet at line {n}: {line}"
+                    "a console write not through Hide-Tailnet at line {n}: {line}"
                 );
             }
             if let Some(m) = other.find(line) {
                 panic!(
-                    "qa: a print by {} at line {n}, beside the masked console writes: {line}",
+                    "a print by {} at line {n}, beside the masked console writes: {line}",
                     m.as_str()
                 );
             }
         }
         // Fail, the echo of wsl.exe's stdout and of its stderr: at least these three.
-        assert!(writes >= 3, "qa: only {writes} console writes found");
+        assert!(writes >= 3, "only {writes} console writes found");
     }
 
     #[test]
-    fn qa_wsl_console_writes_go_through_the_mask() {
+    fn wsl_console_writes_go_through_the_mask() {
         check_console(&read(PS));
     }
 
     mod fail_unmasked {
         use super::*;
         negative_control!(
-            qa_wsl_console_writes_go_through_the_mask,
+            wsl_console_writes_go_through_the_mask,
             "Fail printing its message unmasked",
-            expected = "qa: a console write not through Hide-Tailnet at line",
+            expected = "a console write not through Hide-Tailnet at line",
             check_console(&edited(
                 &read(PS),
                 "[Console]::Out.WriteLine((Hide-Tailnet \"::error::wsl.ps1: $message\"))",
@@ -4261,9 +4258,9 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     mod stdout_echo_unmasked {
         use super::*;
         negative_control!(
-            qa_wsl_console_writes_go_through_the_mask,
+            wsl_console_writes_go_through_the_mask,
             "the echo of wsl.exe's stdout unmasked",
-            expected = "qa: a console write not through Hide-Tailnet at line",
+            expected = "a console write not through Hide-Tailnet at line",
             check_console(&edited(
                 &read(PS),
                 "[Console]::Out.WriteLine((Hide-Tailnet $line))",
@@ -4275,9 +4272,9 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     mod stderr_echo_unmasked {
         use super::*;
         negative_control!(
-            qa_wsl_console_writes_go_through_the_mask,
+            wsl_console_writes_go_through_the_mask,
             "the echo of wsl.exe's stderr unmasked",
-            expected = "qa: a console write not through Hide-Tailnet at line",
+            expected = "a console write not through Hide-Tailnet at line",
             check_console(&edited(
                 &read(PS),
                 "[Console]::Out.WriteLine((Hide-Tailnet $e.TrimEnd()))",
@@ -4289,9 +4286,9 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     mod error_write {
         use super::*;
         negative_control!(
-        qa_wsl_console_writes_go_through_the_mask,
+        wsl_console_writes_go_through_the_mask,
         "a proof's error written to stderr unmasked",
-        expected = "qa: a console write not through Hide-Tailnet at line",
+        expected = "a console write not through Hide-Tailnet at line",
         check_console(&edited(
             &read(PS),
             "                Report 3 $ok ",
@@ -4303,9 +4300,9 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     mod write_host {
         use super::*;
         negative_control!(
-        qa_wsl_console_writes_go_through_the_mask,
+        wsl_console_writes_go_through_the_mask,
         "Write-Host printing the LAN addresses",
-        expected = "qa: a print by Write-Host at line",
+        expected = "a print by Write-Host at line",
         check_console(&edited(
             &read(PS),
             "                Report 3 $ok ",
@@ -4338,19 +4335,19 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
             } else if let Some(c) = add.captures(line) {
                 assert!(
                     is_masked(&masked, &c[1]),
-                    "qa: Report keeps an unmasked line: {line}"
+                    "Report keeps an unmasked line: {line}"
                 );
                 kept += 1;
             } else {
                 assert!(
                     is_masked(&masked, line) || line.starts_with("Hide-Tailnet "),
-                    "qa: Report prints an unmasked line: {line}"
+                    "Report prints an unmasked line: {line}"
                 );
                 printed += 1;
             }
         }
-        assert!(printed >= 1, "qa: Report prints no line");
-        assert!(kept >= 1, "qa: Report keeps no line for the summary");
+        assert!(printed >= 1, "Report prints no line");
+        assert!(kept >= 1, "Report keeps no line for the summary");
         // The summary and wsl-proofs.txt are written from what Report keeps, and nothing else is written to a file in the
         // proofs.
         let writes = Regex::new(
@@ -4360,24 +4357,24 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
         for (n, line) in code_lines(arm(script, "proofs")) {
             if writes.is_match(line) {
                 assert!(
-                line.trim_start().starts_with("$results | "),
-                "qa: the proofs write a file from something but Report's lines at line {n}: {line}"
-            );
+                    line.trim_start().starts_with("$results | "),
+                    "the proofs write a file from something but Report's lines at line {n}: {line}"
+                );
             }
         }
     }
 
     #[test]
-    fn qa_wsl_report_prints_and_keeps_only_its_masked_line() {
+    fn wsl_report_prints_and_keeps_only_its_masked_line() {
         check_report(&read(PS));
     }
 
     mod report_unmasked {
         use super::*;
         negative_control!(
-            qa_wsl_report_prints_and_keeps_only_its_masked_line,
+            wsl_report_prints_and_keeps_only_its_masked_line,
             "Report's line built without the mask",
-            expected = "qa: Report prints an unmasked line: $line",
+            expected = "Report prints an unmasked line: $line",
             check_report(&edited(
                 &read(PS),
                 "    $line = Hide-Tailnet \"proof ${Proof}",
@@ -4389,9 +4386,9 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     mod report_keeps_raw {
         use super::*;
         negative_control!(
-            qa_wsl_report_prints_and_keeps_only_its_masked_line,
+            wsl_report_prints_and_keeps_only_its_masked_line,
             "Report keeping the raw evidence for the summary",
-            expected = "qa: Report keeps an unmasked line",
+            expected = "Report keeps an unmasked line",
             check_report(&edited(
                 &read(PS),
                 "    $script:results.Add($line)",
@@ -4403,9 +4400,9 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     mod report_echoes_evidence {
         use super::*;
         negative_control!(
-            qa_wsl_report_prints_and_keeps_only_its_masked_line,
+            wsl_report_prints_and_keeps_only_its_masked_line,
             "Report printing its evidence as given, beside the masked line",
-            expected = "qa: Report prints an unmasked line: $Evidence",
+            expected = "Report prints an unmasked line: $Evidence",
             check_report(&edited(
                 &read(PS),
                 "    $line\n    $script:results",
@@ -4417,9 +4414,9 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     mod artifact_from_addresses {
         use super::*;
         negative_control!(
-        qa_wsl_report_prints_and_keeps_only_its_masked_line,
+        wsl_report_prints_and_keeps_only_its_masked_line,
         "the LAN addresses written to a file in the uploaded record",
-        expected = "qa: the proofs write a file from something but Report's lines",
+        expected = "the proofs write a file from something but Report's lines",
         check_report(&edited(
             &read(PS),
             "            $results | Set-Content",
@@ -4465,7 +4462,7 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
                 || block_string.captures_iter(t).any(|c| uses.is_match(&c[1]));
             assert!(
                 !printed,
-                "qa: the proofs print an address outside Report at line {n}: {t}"
+                "the proofs print an address outside Report at line {n}: {t}"
             );
         }
     }
@@ -4479,7 +4476,7 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
         negative_control!(
             wsl_proofs_print_addresses_only_through_the_mask,
             "the gateway printed in a string of its own",
-            expected = "qa: the proofs print an address outside Report at line",
+            expected = "the proofs print an address outside Report at line",
             check_no_bare_print(&edited(
                 &read(PS),
                 "                Report 3 $ok ",
@@ -4493,7 +4490,7 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
         negative_control!(
             wsl_proofs_print_addresses_only_through_the_mask,
             "the LAN addresses left on the output stream",
-            expected = "qa: the proofs print an address outside Report at line",
+            expected = "the proofs print an address outside Report at line",
             check_no_bare_print(&edited(
                 &read(PS),
                 "                Report 3 $ok ",
@@ -4507,7 +4504,7 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
         negative_control!(
             wsl_proofs_print_addresses_only_through_the_mask,
             "the clone's failure printed unmasked",
-            expected = "qa: the proofs print an address outside Report at line",
+            expected = "the proofs print an address outside Report at line",
             check_no_bare_print(&edited(
                 &read(PS),
                 "if ($cloned) { Hide-Tailnet \"the clone failed: $cloned\" }",
@@ -4542,7 +4539,7 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
                         && !before.contains("foreach"));
                 assert!(
                     allowed,
-                    "qa: a masked value feeds something but a print at line {n}: {}",
+                    "a masked value feeds something but a print at line {n}: {}",
                     line.trim()
                 );
             }
@@ -4550,16 +4547,16 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     }
 
     #[test]
-    fn qa_wsl_proofs_decide_on_the_real_addresses() {
+    fn wsl_proofs_decide_on_the_real_addresses() {
         check_decisions(&read(PS));
     }
 
     mod kept_lines_masked {
         use super::*;
         negative_control!(
-            qa_wsl_proofs_decide_on_the_real_addresses,
+            wsl_proofs_decide_on_the_real_addresses,
             "Invoke-Wsl keeping masked lines, which proof 3 reads its addresses from",
-            expected = "qa: a masked value feeds something but a print at line",
+            expected = "a masked value feeds something but a print at line",
             check_decisions(&edited(
                 &read(PS),
                 "            $lines.Add($line)",
@@ -4571,9 +4568,9 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     mod address_masked {
         use super::*;
         negative_control!(
-        qa_wsl_proofs_decide_on_the_real_addresses,
+        wsl_proofs_decide_on_the_real_addresses,
         "proof 3's listener address masked before it is tested",
-        expected = "qa: a masked value feeds something but a print at line",
+        expected = "a masked value feeds something but a print at line",
         check_decisions(&edited(
             &read(PS),
             "$address = ((Invoke-Ci @('bash', $Inside, 'address')).Lines | Select-Object -Last 1)",
@@ -4585,9 +4582,9 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     mod gateway_compared_masked {
         use super::*;
         negative_control!(
-            qa_wsl_proofs_decide_on_the_real_addresses,
+            wsl_proofs_decide_on_the_real_addresses,
             "the gateway's check run on its masked text",
-            expected = "qa: a masked value feeds something but a print at line",
+            expected = "a masked value feeds something but a print at line",
             check_decisions(&edited(
                 &read(PS),
                 "if ($gateway -notmatch ",
@@ -4599,9 +4596,9 @@ True; reached from Windows at: '', accepted from outside: '', relayed through lo
     mod lan_masked_in_block {
         use super::*;
         negative_control!(
-            qa_wsl_proofs_decide_on_the_real_addresses,
+            wsl_proofs_decide_on_the_real_addresses,
             "the LAN addresses collected masked",
-            expected = "qa: a masked value feeds something but a print at line",
+            expected = "a masked value feeds something but a print at line",
             check_decisions(&edited(
                 &read(PS),
                 "ForEach-Object { $_.IPAddress })\n                $gateway",

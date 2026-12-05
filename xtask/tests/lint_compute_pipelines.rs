@@ -266,7 +266,6 @@ mod entry_point {
     //! The seeded violations are written here in shapes the implementer's tests don't use: a fully qualified call, a
     //! renamed import, a call split over lines, a pipeline in a test file and in an example, and the passthrough beside a
     //! render pipeline outside the entry point. Each test registers its negative control (R-176).
-    // The file name `qa_TASK-M0-44` gives a crate name that is not snake case.
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -371,12 +370,12 @@ mod entry_point {
     }
 
     #[test]
-    fn qa_lint_compute_pipelines_seeded_shapes_fail() {
+    fn lint_compute_pipelines_seeded_shapes_fail() {
         check_each_seeded(&seeded());
     }
 
     negative_control!(
-        qa_lint_compute_pipelines_seeded_shapes_fail,
+        lint_compute_pipelines_seeded_shapes_fail,
         "a seeded 'violation' that is only a comment",
         expected = "the lint misses a seeded violation",
         check_each_seeded(&[(
@@ -395,7 +394,7 @@ mod entry_point {
     }
 
     #[test]
-    fn qa_lint_compute_pipelines_clean_tree_passes() {
+    fn lint_compute_pipelines_clean_tree_passes() {
         let root = tree(
             "qa44_clean",
             &[
@@ -413,7 +412,7 @@ mod entry_point {
     }
 
     negative_control!(
-        qa_lint_compute_pipelines_clean_tree_passes,
+        lint_compute_pipelines_clean_tree_passes,
         "the clean tree with the display's render pipeline moved into the entry point",
         expected = "the lint flags a clean tree",
         check_clean(&tree(

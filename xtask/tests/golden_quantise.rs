@@ -620,7 +620,7 @@ mod fragment_quantise {
             }
         }
         println!(
-        "qa_m043: {}: quantised grid matches half-to-even on all {} channel values; {} exact f32 tie columns",
+        "{}: quantised grid matches half-to-even on all {} channel values; {} exact f32 tie columns",
         renderer.backend,
         256 * 2 * 3,
         grid.tie_columns.len()
@@ -628,12 +628,12 @@ mod fragment_quantise {
     }
 
     #[test]
-    fn qa_m043_quantised_levels_round_half_to_even() {
+    fn quantised_levels_round_half_to_even() {
         check_grid_levels("levels", level_half_even);
     }
 
     negative_control!(
-        qa_m043_quantised_levels_round_half_to_even,
+        quantised_levels_round_half_to_even,
         "the stored levels checked against rounding each tie away from zero",
         expected = "channel 0 is",
         check_grid_levels("levels_ctl", |v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
@@ -668,12 +668,12 @@ mod fragment_quantise {
     }
 
     #[test]
-    fn qa_m043_off_tie_quantised_equals_automatic() {
+    fn off_tie_quantised_equals_automatic() {
         check_off_tie_matches_automatic("off_tie", [0, 1, 2]);
     }
 
     negative_control!(
-        qa_m043_off_tie_quantised_equals_automatic,
+        off_tie_quantised_equals_automatic,
         "quantised R, (k + 0.25) / 255, compared with automatic G, (k + 0.75) / 255: a level apart",
         expected = "quantised and automatic differ",
         check_off_tie_matches_automatic("off_tie_ctl", [1, 1, 2])
@@ -783,12 +783,12 @@ mod fragment_quantise {
     }
 
     #[test]
-    fn qa_m043_runner_judges_against_running_backend_reference() {
+    fn runner_judges_against_running_backend_reference() {
         check_runner_uses_own_reference("own", false);
     }
 
     negative_control!(
-        qa_m043_runner_judges_against_running_backend_reference,
+        runner_judges_against_running_backend_reference,
         "the running backend's reference one step off, the other backend's the true render",
         expected = "the runner failed the render against its own backend's reference",
         check_runner_uses_own_reference("own_ctl", true)
@@ -808,12 +808,12 @@ mod fragment_quantise {
     }
 
     #[test]
-    fn qa_m043_runner_missing_reference_names_backend() {
+    fn runner_missing_reference_names_backend() {
         check_runner_missing_reference("missing", false);
     }
 
     negative_control!(
-        qa_m043_runner_missing_reference_names_backend,
+        runner_missing_reference_names_backend,
         "the running backend's reference present",
         expected = "the runner judged a render with no reference for its backend",
         check_runner_missing_reference("missing_ctl", true)
@@ -853,12 +853,12 @@ mod fragment_quantise {
     }
 
     #[test]
-    fn qa_m043_each_backend_reference_needs_its_baseline_row() {
+    fn each_backend_reference_needs_its_baseline_row() {
         check_each_reference_needs_row("rows", false);
     }
 
     negative_control!(
-        qa_m043_each_backend_reference_needs_its_baseline_row,
+        each_backend_reference_needs_its_baseline_row,
         "a row for each backend's reference",
         expected = "a per-backend reference with no BASELINES.md row of its own was loaded",
         check_each_reference_needs_row("rows_ctl", true)
@@ -900,12 +900,12 @@ mod fragment_quantise {
     }
 
     #[test]
-    fn qa_m043_per_backend_references_only_where_named() {
+    fn per_backend_references_only_where_named() {
         check_per_backend_only_where_named(&["quantise/halfway", "quantise/halfway_automatic"]);
     }
 
     negative_control!(
-        qa_m043_per_backend_references_only_where_named,
+        per_backend_references_only_where_named,
         "the control case left off the named list",
         expected = "keeps one reference per backend, and is not a case the PR names",
         check_per_backend_only_where_named(&["quantise/halfway"])

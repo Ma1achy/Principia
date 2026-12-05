@@ -376,12 +376,12 @@ mod hot_path {
     }
 
     #[test]
-    fn qa_no_alloc_planted_uses_fail() {
+    fn no_alloc_planted_uses_fail() {
         check_planted(&PLANTED);
     }
 
     negative_control!(
-        qa_no_alloc_planted_uses_fail,
+        no_alloc_planted_uses_fail,
         "a planted use the lint does not flag (a `Vec` in a non-.rs file) must fail the check",
         expected = "not found",
         check_planted(&[("crates/kernel/src/physics/notes.txt", "Vec<u8>\n", "Vec")])
@@ -399,12 +399,12 @@ mod hot_path {
     }
 
     #[test]
-    fn qa_no_alloc_allowed_uses_pass() {
+    fn no_alloc_allowed_uses_pass() {
         check_allowed(ALLOWED);
     }
 
     negative_control!(
-        qa_no_alloc_allowed_uses_pass,
+        no_alloc_allowed_uses_pass,
         "the same source with a `Vec<f32>` added must be flagged",
         expected = "non-allocating code flagged",
         check_allowed(&format!("{ALLOWED}fn v() -> Vec<f32> {{ todo!() }}\n"))

@@ -752,7 +752,6 @@ mod presence {
     //!
     //! Each test's control (R-176) feeds the same assertion an input differing in the one respect the requirement turns
     //! on (where the control sits relative to the surface), and trips the assertion by its message.
-    // The file name `qa_TASK-M0-40` gives a crate name that is not snake case.
     use std::fs;
     use std::path::Path;
 
@@ -1248,7 +1247,6 @@ mod surface_forms {
     //! The runs that spawn cargo stay the implementer's `screenshot_gui_surface` tests, in the `ci-workspace` profile;
     //! these read the runner's parts without spawning a build. Each test's control (R-176) feeds the same check an input
     //! differing in the one respect the requirement turns on.
-    // The file name `qa_TASK-M6-24` gives a crate name that is not snake case.
     use std::path::{Path, PathBuf};
 
     use serde_json::{json, Value};
@@ -1308,12 +1306,12 @@ mod surface_forms {
     }
 
     #[test]
-    fn qa_screenshot_surface_forms() {
+    fn screenshot_surface_forms() {
         check_forms("scroll");
     }
 
     negative_control!(
-        qa_screenshot_surface_forms,
+        screenshot_surface_forms,
         "a step of the closed list must be accepted, so the check must fail on it",
         expected = "outside the closed forms but was accepted",
         check_forms("f3")
@@ -1435,7 +1433,7 @@ mod surface_forms {
     }
 
     #[test]
-    fn qa_screenshot_01_main_cases() {
+    fn screenshot_01_main_cases() {
         check_01_main(&cases_at(
             &repo().join("fixtures/screenshot/01_main/cases.json"),
         ));
@@ -1450,7 +1448,7 @@ mod surface_forms {
     }
 
     negative_control!(
-        qa_screenshot_01_main_cases,
+        screenshot_01_main_cases,
         "the suite with mock_f3_off's F3 removed must fail",
         expected = "mock_f3_off does not press F3",
         {
@@ -1516,7 +1514,7 @@ mod surface_forms {
     }
 
     #[test]
-    fn qa_screenshot_capture_command() {
+    fn screenshot_capture_command() {
         check_command(
             vec![
                 GuiStep::RaiseWarning,
@@ -1529,7 +1527,7 @@ mod surface_forms {
     }
 
     negative_control!(
-        qa_screenshot_capture_command,
+        screenshot_capture_command,
         "the steps in another order must not match",
         expected = "the command's arguments",
         check_command(
@@ -1560,12 +1558,12 @@ mod surface_forms {
     }
 
     #[test]
-    fn qa_screenshot_names_by_visibility() {
+    fn screenshot_names_by_visibility() {
         check_names([200, 100]);
     }
 
     negative_control!(
-        qa_screenshot_names_by_visibility,
+        screenshot_names_by_visibility,
         "names written for another capture size must be refused",
         expected = "the names file was refused",
         check_names([2160, 1350])
@@ -1584,7 +1582,7 @@ mod surface_forms {
     }
 
     #[test]
-    fn qa_no_crate_depends_on_gui() {
+    fn no_crate_depends_on_gui() {
         let edges = Metadata::from_cargo()
             .expect("cargo metadata")
             .edges()
@@ -1597,7 +1595,7 @@ mod surface_forms {
     }
 
     negative_control!(
-        qa_no_crate_depends_on_gui,
+        no_crate_depends_on_gui,
         "xtask depending on gui, as a runner linking the app would, must fail",
         expected = "edges into gui",
         check_no_edge_into_gui(&[Edge {

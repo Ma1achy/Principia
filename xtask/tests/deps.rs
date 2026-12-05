@@ -1356,10 +1356,10 @@ validation::negative_control!(
 );
 
 mod graph_support {
-    //! The helpers, inputs and checks of `qa_TASK-M0-01.rs`, in a module so the controls TASK-M0-22 registers in a target
+    //! The helpers, inputs and checks of `graph`, in a module so the controls TASK-M0-22 registers in a target
     //! of their own run the test's own check on the test's own inputs, not a copy of them (REQ-VAL-160; R-215, R-218). A
     //! `tests/*.rs` file is a crate of its own, so each includes this file with `#[path]`; every item here is used by each
-    //! file that includes it, but the two marked `allow(dead_code)`, which `qa_TASK-M0-01.rs` calls no more since R-909
+    //! file that includes it, but the two marked `allow(dead_code)`, which `graph` calls no more since R-909
     //! retired its test of `cargo xtask deps` through the alias. The `_live` module's helpers of the same names differ
     //! (its metadata has the dependencies, its runs return stderr apart), so the two stay apart and qa's calls stay as they
     //! are (R-215).
@@ -1528,7 +1528,7 @@ mod graph_support {
         (out.status.success(), text)
     }
 
-    /// `qa_oracle_is_not_trivial`'s check on the oracle `expected` (the test passes the §7.1 oracle above): it both allows
+    /// `oracle_is_not_trivial`'s check on the oracle `expected` (the test passes the §7.1 oracle above): it both allows
     /// and forbids in every kind, allows each baseline edge, and gives the R-187 cases the ruling's verdicts.
     pub fn check_the_oracle_is_not_trivial(expected: fn(&str, &str, Kind) -> bool) {
         // Control on the oracle itself: it both allows and forbids, in every kind.
@@ -1576,12 +1576,12 @@ mod graph_support {
         }
     }
 
-    /// `qa_baseline_graph_passes`'s check: `xtask deps` passes on the §7.1 workspace graph (`ok`, output `text`).
+    /// `baseline_graph_passes`'s check: `xtask deps` passes on the §7.1 workspace graph (`ok`, output `text`).
     pub fn check_the_baseline_graph_passes(ok: bool, text: &str) {
         assert!(ok, "the §7.1 workspace graph fails:\n{text}");
     }
 
-    /// `qa_every_pair_and_kind_matches_the_crate_map`'s check on one case, the baseline plus `from → to` (`kind`), which
+    /// `every_pair_and_kind_matches_the_crate_map`'s check on one case, the baseline plus `from → to` (`kind`), which
     /// §7.1 `allowed` or not: `xtask deps` (`ok`, output `text`) agrees, and a failure names the edge (and, for kernel →
     /// ledger, its kind). Each disagreement is pushed onto `wrong`.
     pub fn check_the_case(
@@ -1621,7 +1621,7 @@ mod graph_support {
         }
     }
 
-    /// `qa_every_pair_and_kind_matches_the_crate_map`'s check over every case: no case disagrees with §7.1.
+    /// `every_pair_and_kind_matches_the_crate_map`'s check over every case: no case disagrees with §7.1.
     pub fn check_no_case_disagrees(wrong: &[String]) {
         assert!(
             wrong.is_empty(),
@@ -1631,7 +1631,7 @@ mod graph_support {
         );
     }
 
-    /// `qa_kernel_ledger_normal_fails`'s check: `xtask deps` (`ok`, output `text`) fails on
+    /// `kernel_ledger_normal_fails`'s check: `xtask deps` (`ok`, output `text`) fails on
     /// kernel → ledger as a normal dependency, naming the edge and its kind.
     pub fn check_kernel_ledger_normal_fails(ok: bool, text: &str) {
         assert!(!ok, "kernel → ledger as a normal dependency passes");
@@ -1641,18 +1641,18 @@ mod graph_support {
         );
     }
 
-    /// `qa_kernel_ledger_normal_fails`'s check on its control: the baseline alone passes.
+    /// `kernel_ledger_normal_fails`'s check on its control: the baseline alone passes.
     pub fn check_the_baseline_alone_passes(ok: bool, text: &str) {
         assert!(ok, "{text}");
     }
 
-    /// `qa_renamed_workspace_dependency_is_still_an_edge`'s check: kernel → engine, renamed, fails naming the edge.
+    /// `renamed_workspace_dependency_is_still_an_edge`'s check: kernel → engine, renamed, fails naming the edge.
     pub fn check_the_renamed_edge_fails(ok: bool, text: &str) {
         assert!(!ok, "a renamed forbidden workspace dependency passes");
         assert!(text.contains("kernel → engine"), "{text}");
     }
 
-    /// `qa_target_specific_and_optional_workspace_dependencies_are_edges`'s check: prin → gui, target-specific, fails
+    /// `target_specific_and_optional_workspace_dependencies_are_edges`'s check: prin → gui, target-specific, fails
     /// naming the edge.
     pub fn check_the_target_specific_edge_fails(ok: bool, text: &str) {
         assert!(
@@ -1662,20 +1662,20 @@ mod graph_support {
         assert!(text.contains("prin → gui"), "{text}");
     }
 
-    /// `qa_target_specific_and_optional_workspace_dependencies_are_edges`'s check: render → engine, optional, fails naming
+    /// `target_specific_and_optional_workspace_dependencies_are_edges`'s check: render → engine, optional, fails naming
     /// the edge.
     pub fn check_the_optional_edge_fails(ok: bool, text: &str) {
         assert!(!ok, "an optional forbidden workspace dependency passes");
         assert!(text.contains("render → engine"), "{text}");
     }
 
-    /// `qa_registry_dependency_sharing_a_workspace_name_is_not_a_workspace_edge`'s check: engine's registry dependency
+    /// `registry_dependency_sharing_a_workspace_name_is_not_a_workspace_edge`'s check: engine's registry dependency
     /// named `gui` passes.
     pub fn check_the_registry_dependency_passes(ok: bool, text: &str) {
         assert!(ok, "a non-workspace dependency named like a workspace crate is reported as a workspace edge:\n{text}");
     }
 
-    /// `qa_registry_dependency_sharing_a_workspace_name_is_not_a_workspace_edge`'s check on its control: engine → the
+    /// `registry_dependency_sharing_a_workspace_name_is_not_a_workspace_edge`'s check on its control: engine → the
     /// workspace's gui fails.
     pub fn check_the_workspace_gui_edge_fails(ok: bool) {
         assert!(!ok, "engine → workspace gui passes");
@@ -1745,7 +1745,7 @@ mod graph_support {
         edges
     }
 
-    /// `qa_live_workspace_has_the_plan_crates_and_no_contract_crate`'s check on the metadata `doc`: its crates are the
+    /// `live_workspace_has_the_plan_crates_and_no_contract_crate`'s check on the metadata `doc`: its crates are the
     /// plan's, and none is `contract`.
     pub fn check_the_plan_crates_and_no_contract_crate(doc: &Value) {
         let mut names: Vec<String> = doc["packages"]
@@ -1767,7 +1767,7 @@ mod graph_support {
         );
     }
 
-    /// `qa_live_workspace_edges_are_all_allowed`'s check on the `edges` read: some were read, §7.1 allows each, kernel →
+    /// `live_workspace_edges_are_all_allowed`'s check on the `edges` read: some were read, §7.1 allows each, kernel →
     /// ledger is build-only, and ledger has none but validation as a dev-dependency.
     pub fn check_the_live_edges_are_all_allowed(edges: Vec<(String, String, Kind)>) {
         assert!(
@@ -1794,7 +1794,7 @@ mod graph_support {
     }
 
     /// Runs `cargo <args>` in the workspace root. A separate target dir avoids the lock held by the running `cargo test`.
-    // Called by `qa_TASK-M0-01_controls.rs` and `qa_TASK-M0-29.rs`, not by `qa_TASK-M0-01.rs`, which includes this module
+    // Called by the controls of `graph` and `live_workspace_accepts`, not by `graph`, which includes this module
     // too: R-909 retired its one caller there, `qa_cargo_xtask_alias_runs_the_deps_check`.
     #[allow(dead_code)]
     pub fn run_cargo_in_the_workspace(args: &[&str]) -> Output {
@@ -1808,8 +1808,8 @@ mod graph_support {
             .expect("run cargo xtask")
     }
 
-    /// `qa_cargo_xtask_alias_runs_deps`'s check: the run `out` of `cargo xtask deps` passes.
-    // Called by `qa_TASK-M0-01_controls.rs` and `qa_TASK-M0-29.rs`, not by `qa_TASK-M0-01.rs`, which includes this module
+    /// `cargo_xtask_alias_runs_deps`'s check: the run `out` of `cargo xtask deps` passes.
+    // Called by the controls of `graph` and `live_workspace_accepts`, not by `graph`, which includes this module
     // too: R-909 retired its one caller there, `qa_cargo_xtask_alias_runs_the_deps_check`.
     #[allow(dead_code)]
     pub fn check_the_alias_runs_deps(out: &Output) {
@@ -1820,7 +1820,7 @@ mod graph_support {
         );
     }
 
-    /// `qa_cargo_xtask_alias_runs_deps`'s check: the run `out` of `cargo xtask ci --list` passes.
+    /// `cargo_xtask_alias_runs_deps`'s check: the run `out` of `cargo xtask ci --list` passes.
     pub fn check_the_alias_runs_ci(out: &Output) {
         assert!(
             out.status.success(),
@@ -1829,7 +1829,7 @@ mod graph_support {
         );
     }
 
-    /// `qa_cargo_xtask_alias_runs_deps`'s check on its control: the run `out` of `cargo xtask qa-no-such-command` fails.
+    /// `cargo_xtask_alias_runs_deps`'s check on its control: the run `out` of `cargo xtask qa-no-such-command` fails.
     pub fn check_the_alias_refuses_an_unknown_command(out: &Output) {
         assert!(
             !out.status.success(),
@@ -1837,7 +1837,7 @@ mod graph_support {
         );
     }
 
-    /// `qa_kernel_is_no_std`'s check on `src`, the kernel's `src/lib.rs`: a line of code declares `#![no_std]`.
+    /// `kernel_is_no_std`'s check on `src`, the kernel's `src/lib.rs`: a line of code declares `#![no_std]`.
     pub fn check_the_kernel_is_no_std(src: &str) {
         let code: Vec<&str> = src
             .lines()
@@ -1852,7 +1852,7 @@ mod graph_support {
         );
     }
 
-    /// `qa_ci_workflow_runs_the_per_push_steps_and_not_bench`'s check on `yml`, `.github/workflows/ci.yml`: it triggers on
+    /// `ci_workflow_runs_the_per_push_steps_and_not_bench`'s check on `yml`, `.github/workflows/ci.yml`: it triggers on
     /// push and pull_request and does not run bench. (The per-push step list was the old CI's layout; this CI's jobs are
     /// its own, so only the triggers and the bench rule are checked.)
     pub fn check_the_ci_workflow(yml: &str) {
@@ -1896,18 +1896,18 @@ mod graph {
     use serde_json::json;
 
     #[test]
-    fn qa_oracle_is_not_trivial() {
+    fn oracle_is_not_trivial() {
         check_the_oracle_is_not_trivial(expected);
     }
 
     #[test]
-    fn qa_baseline_graph_passes() {
+    fn baseline_graph_passes() {
         let (ok, text) = run_deps_on("baseline", &metadata(&baseline_edges(), &[], &[]));
         check_the_baseline_graph_passes(ok, &text);
     }
 
     #[test]
-    fn qa_every_pair_and_kind_matches_the_crate_map() {
+    fn every_pair_and_kind_matches_the_crate_map() {
         let mut wrong = Vec::new();
         for from in CRATES {
             for to in CRATES {
@@ -1928,7 +1928,7 @@ mod graph {
     }
 
     #[test]
-    fn qa_kernel_ledger_normal_fails() {
+    fn kernel_ledger_normal_fails() {
         // kernel → ledger fails, whatever else is present.
         let mut edges = baseline_edges();
         edges.push(("kernel", "ledger", Kind::Normal));
@@ -1943,7 +1943,7 @@ mod graph {
     }
 
     #[test]
-    fn qa_renamed_workspace_dependency_is_still_an_edge() {
+    fn renamed_workspace_dependency_is_still_an_edge() {
         // `eng = { package = "engine", path = ... }` in kernel: `cargo metadata` names the package in `name`
         // and the alias in `rename`. The edge kernel → engine is forbidden however it is spelled.
         let mut dep = dep_entry("engine", Kind::Normal);
@@ -1956,7 +1956,7 @@ mod graph {
     }
 
     #[test]
-    fn qa_target_specific_and_optional_workspace_dependencies_are_edges() {
+    fn target_specific_and_optional_workspace_dependencies_are_edges() {
         let mut target = dep_entry("gui", Kind::Normal);
         target["target"] = json!("cfg(unix)");
         let (ok, text) = run_deps_on(
@@ -1975,7 +1975,7 @@ mod graph {
     }
 
     #[test]
-    fn qa_registry_dependency_sharing_a_workspace_name_is_not_a_workspace_edge() {
+    fn registry_dependency_sharing_a_workspace_name_is_not_a_workspace_edge() {
         // REQ-SYS-004 constrains *workspace* edges. A crates.io package that happens to share a workspace
         // crate's name is not one: engine depending on registry `gui` is not engine → workspace gui.
         let registry = "registry+https://github.com/rust-lang/crates.io-index";
@@ -2005,19 +2005,19 @@ mod graph {
     // --- The live workspace -------------------------------------------------------------------------------
 
     #[test]
-    fn qa_live_workspace_has_the_plan_crates_and_no_contract_crate() {
+    fn live_workspace_has_the_plan_crates_and_no_contract_crate() {
         let doc = live_metadata();
         check_the_plan_crates_and_no_contract_crate(&doc);
     }
 
     #[test]
-    fn qa_live_workspace_edges_are_all_allowed() {
+    fn live_workspace_edges_are_all_allowed() {
         let edges = live_edges(&live_metadata());
         check_the_live_edges_are_all_allowed(edges);
     }
 
     /// Runs `cargo <args>` in the workspace root on the workspace's own target directory, the one the running tests were
-    /// built in, whose `--features controls` build `ci --list` reuses, as `qa_TASK-M0-06_list`'s listing does. A target
+    /// built in, whose `--features controls` build `ci --list` reuses, as `list`'s listing does. A target
     /// directory of its own was cold in every CI run, and its full `--features controls` build outlasted the child's 600 s
     /// timer (R-214, REQ-VAL-156; gate.yml run 38598243202). `cargo xtask` is `cargo run -p xtask`, which replaces the
     /// workspace's `xtask` binary while other tests spawn it (REQ-VAL-164), so `.config/nextest.toml` runs this test alone,
@@ -2032,7 +2032,7 @@ mod graph {
     }
 
     #[test]
-    fn qa_cargo_xtask_alias_runs_deps() {
+    fn cargo_xtask_alias_runs_deps() {
         // The acceptance command itself, through the `.cargo/config.toml` alias, on the workspace's own target directory
         // (`run_cargo_on_the_workspace_target`). Its `cargo xtask deps` run was split out so that neither held a CI
         // shard over its target (R-336, REQ-SYS-077), and R-909 retired that test: CI's own `cargo xtask deps` step runs
@@ -2047,7 +2047,7 @@ mod graph {
     }
 
     #[test]
-    fn qa_kernel_is_no_std() {
+    fn kernel_is_no_std() {
         // R-185 / §7.1: "The kernel is no_std".
         let src =
             std::fs::read_to_string(workspace_root().join("crates/kernel/src/lib.rs")).unwrap();
@@ -2055,7 +2055,7 @@ mod graph {
     }
 
     #[test]
-    fn qa_ci_workflow_runs_the_per_push_steps_and_not_bench() {
+    fn ci_workflow_runs_the_per_push_steps_and_not_bench() {
         // Task deliverable + R-177: on push and pull_request; build, test, deps, `cargo xtask ci`; bench is
         // not in the per-commit workflow.
         let yml =
@@ -2066,7 +2066,7 @@ mod graph {
     #[cfg(feature = "controls")]
     mod controls {
         use super::*;
-        // Negative controls for qa's tests in `qa_TASK-M0-01.rs` (REQ-VAL-007; R-199, R-209, R-212): each runs its test's
+        // Negative controls for qa's tests in `graph` (REQ-VAL-007; R-199, R-209, R-212): each runs its test's
         // check, called from the shared module its test calls too (REQ-VAL-160; R-215, R-218), on an input the check must
         // reject, so the test can fail (philosophy §4.4). Where a test runs several checks, its control passes the earlier
         // ones and trips the last, as the test would. Metadata documents are written under tags `m022_*`, apart from qa's.
@@ -2076,14 +2076,14 @@ mod graph {
         use validation::negative_control;
 
         negative_control!(
-            qa_oracle_is_not_trivial,
+            oracle_is_not_trivial,
             "the oracle sign-flipped, which forbids every baseline edge",
             expected = "baseline edge",
             check_the_oracle_is_not_trivial(|from, to, kind| !expected(from, to, kind))
         );
 
         negative_control!(
-            qa_baseline_graph_passes,
+            baseline_graph_passes,
             "the baseline graph plus engine → gui, which §7.1 forbids",
             expected = "the §7.1 workspace graph fails",
             {
@@ -2095,7 +2095,7 @@ mod graph {
         );
 
         negative_control!(
-            qa_every_pair_and_kind_matches_the_crate_map,
+            every_pair_and_kind_matches_the_crate_map,
             "prin → gui in every kind, with §7.1's verdict sign-flipped",
             expected = "case(s) disagree with §7.1",
             {
@@ -2115,7 +2115,7 @@ mod graph {
         );
 
         negative_control!(
-            qa_kernel_ledger_normal_fails,
+            kernel_ledger_normal_fails,
             "the baseline alone, which passes, given to the normal-edge check",
             expected = "kernel → ledger as a normal dependency passes",
             {
@@ -2129,7 +2129,7 @@ mod graph {
         );
 
         negative_control!(
-            qa_renamed_workspace_dependency_is_still_an_edge,
+            renamed_workspace_dependency_is_still_an_edge,
             "the renamed dependency on engine in gui, where §7.1 allows it",
             expected = "a renamed forbidden workspace dependency passes",
             {
@@ -2144,7 +2144,7 @@ mod graph {
         );
 
         negative_control!(
-    qa_target_specific_and_optional_workspace_dependencies_are_edges,
+    target_specific_and_optional_workspace_dependencies_are_edges,
     "a target-specific prin → gui, which fails, then an optional render → ledger, which §7.1 allows",
     expected = "an optional forbidden workspace dependency passes",
     {
@@ -2166,7 +2166,7 @@ mod graph {
 );
 
         negative_control!(
-            qa_registry_dependency_sharing_a_workspace_name_is_not_a_workspace_edge,
+            registry_dependency_sharing_a_workspace_name_is_not_a_workspace_edge,
             "engine → the workspace's gui, which fails, given to the registry check",
             expected = "is reported as a workspace edge",
             {
@@ -2179,7 +2179,7 @@ mod graph {
         );
 
         negative_control!(
-            qa_live_workspace_has_the_plan_crates_and_no_contract_crate,
+            live_workspace_has_the_plan_crates_and_no_contract_crate,
             "the live metadata with a `contract` package added",
             expected = "workspace crates differ from the plan's",
             {
@@ -2193,7 +2193,7 @@ mod graph {
         );
 
         negative_control!(
-            qa_live_workspace_edges_are_all_allowed,
+            live_workspace_edges_are_all_allowed,
             "the live edges plus engine → gui, which §7.1 forbids",
             expected = "is not allowed by §7.1",
             {
@@ -2204,7 +2204,7 @@ mod graph {
         );
 
         negative_control!(
-            qa_cargo_xtask_alias_runs_deps,
+            cargo_xtask_alias_runs_deps,
             "the `cargo xtask ci --list` run replaced by an unknown command's, which fails",
             expected = "cargo xtask ci: ",
             {
@@ -2216,7 +2216,7 @@ mod graph {
         );
 
         negative_control!(
-            qa_kernel_is_no_std,
+            kernel_is_no_std,
             "the kernel's source with `#![no_std]` commented out",
             expected = "crates/kernel/src/lib.rs has no #![no_std]",
             {
@@ -2228,7 +2228,7 @@ mod graph {
         );
 
         negative_control!(
-            qa_ci_workflow_runs_the_per_push_steps_and_not_bench,
+            ci_workflow_runs_the_per_push_steps_and_not_bench,
             "ci.yml with a `cargo xtask bench` step added",
             expected = "R-177: bench is not per-commit",
             {
@@ -2242,10 +2242,10 @@ mod graph {
 }
 
 mod live_support {
-    //! The helpers, inputs and checks of `qa_TASK-M0-01_live.rs`, in a module so the controls TASK-M0-22 registers in a
+    //! The helpers, inputs and checks of `live_workspace`, in a module so the controls TASK-M0-22 registers in a
     //! target of their own run the test's own check on the test's own inputs, not a copy of them (REQ-VAL-160; R-215,
     //! R-218). A `tests/*.rs` file is a crate of its own, so each includes this file with `#[path]`; every item here is
-    //! used by each file that includes it, but the one marked `allow(dead_code)`, which `qa_TASK-M0-29_live.rs` calls no
+    //! used by each file that includes it, but the one marked `allow(dead_code)`, which `live_workspace_accepts` calls no
     //! more since R-909 retired its test of it. The `qa_m0_01` module's helpers of the same names differ (its metadata has
     //! no dependencies, its runs join stdout and stderr), so the two stay apart and qa's calls stay as they are (R-215).
 
@@ -2372,7 +2372,7 @@ mod live_support {
         dir_of(members(doc).iter().find(|p| p["name"] == name).unwrap())
     }
 
-    /// `qa_live_deps_sees_every_live_workspace_edge`'s check on `want`, the independent count: the reader found edges.
+    /// `live_deps_sees_every_live_workspace_edge`'s check on `want`, the independent count: the reader found edges.
     pub fn check_the_independent_reader_finds_edges(want: usize) {
         assert!(
             want > 0,
@@ -2380,9 +2380,9 @@ mod live_support {
         );
     }
 
-    /// `qa_live_deps_sees_every_live_workspace_edge`'s check on the run `out` of `xtask deps` on the workspace (the
+    /// `live_deps_sees_every_live_workspace_edge`'s check on the run `out` of `xtask deps` on the workspace (the
     /// default path, reading cargo metadata itself): it passes and reports `want` edges.
-    // Called by `qa_TASK-M0-01_live.rs` and its controls, not by `qa_TASK-M0-29_live.rs`, which includes this module too:
+    // Called by `live_workspace` and its controls, not by `live_workspace_accepts`, which includes this module too:
     // R-909 retired its one caller there, `qa_m0_29_live_default_path_check_accepts_the_live_count`.
     #[allow(dead_code)]
     pub fn check_the_default_path_sees_every_edge(out: &Output, want: usize) {
@@ -2399,14 +2399,14 @@ mod live_support {
         );
     }
 
-    /// `qa_live_deps_sees_every_live_workspace_edge`'s check on the unmodified document through `--metadata` (`ok`,
+    /// `live_deps_sees_every_live_workspace_edge`'s check on the unmodified document through `--metadata` (`ok`,
     /// `stdout`, `stderr`): it passes and reports `want` edges.
     pub fn check_the_unmodified_metadata_passes(ok: bool, stdout: &str, stderr: &str, want: usize) {
         assert!(ok, "the unmodified live metadata fails:\n{stderr}");
         assert_eq!(reported_edges(stdout), want);
     }
 
-    /// `qa_live_metadata_with_a_forbidden_edge_fails`'s check on one case, the real metadata plus `from → to` (normal):
+    /// `live_metadata_with_a_forbidden_edge_fails`'s check on one case, the real metadata plus `from → to` (normal):
     /// `xtask deps` (`ok`, `stderr`) fails naming the edge (and, for kernel → ledger, its kind).
     pub fn check_the_forbidden_edge_fails(from: &str, to: &str, ok: bool, stderr: &str) {
         assert!(!ok, "real metadata plus {from} → {to} (normal) passes");
@@ -2422,7 +2422,7 @@ mod live_support {
         }
     }
 
-    /// `qa_live_path_package_outside_the_workspace_is_not_a_workspace_edge`'s check: engine's path dependency on a `gui`
+    /// `live_path_package_outside_the_workspace_is_not_a_workspace_edge`'s check: engine's path dependency on a `gui`
     /// outside the workspace passes.
     pub fn check_the_outside_package_passes(ok: bool, stderr: &str) {
         assert!(
@@ -2431,7 +2431,7 @@ mod live_support {
         );
     }
 
-    /// `qa_live_path_package_outside_the_workspace_is_not_a_workspace_edge`'s check on its control: engine → the
+    /// `live_path_package_outside_the_workspace_is_not_a_workspace_edge`'s check on its control: engine → the
     /// workspace's gui fails.
     pub fn check_the_inside_package_fails(ok: bool) {
         assert!(!ok, "control: engine → workspace gui passes");
@@ -2444,7 +2444,7 @@ mod live_support {
         dep
     }
 
-    /// `qa_live_metadata_with_the_r187_validation_edges`'s check: the real metadata plus `from` → validation (dev) passes.
+    /// `live_metadata_with_the_validation_edges`'s check: the real metadata plus `from` → validation (dev) passes.
     pub fn check_the_validation_dev_edge_passes(from: &str, ok: bool, stderr: &str) {
         assert!(
             ok,
@@ -2452,7 +2452,7 @@ mod live_support {
         );
     }
 
-    /// `qa_live_metadata_with_the_r187_validation_edges`'s check on its control: the real metadata plus `from` →
+    /// `live_metadata_with_the_validation_edges`'s check on its control: the real metadata plus `from` →
     /// validation (normal) fails.
     pub fn check_the_validation_normal_edge_fails(from: &str, ok: bool) {
         assert!(
@@ -2461,14 +2461,14 @@ mod live_support {
         );
     }
 
-    /// `qa_live_metadata_with_the_r187_validation_edges`'s check: the real metadata plus gui → validation (dev) fails,
+    /// `live_metadata_with_the_validation_edges`'s check: the real metadata plus gui → validation (dev) fails,
     /// naming the edge.
     pub fn check_gui_validation_dev_fails(ok: bool, stderr: &str) {
         assert!(!ok, "real metadata plus gui → validation (dev) passes");
         assert!(stderr.contains("gui → validation"), "{stderr}");
     }
 
-    /// `qa_live_metadata_with_the_r187_validation_edges`'s check: the real metadata plus validation → prin (of kind
+    /// `live_metadata_with_the_validation_edges`'s check: the real metadata plus validation → prin (of kind
     /// `tag`) fails, naming the edge.
     pub fn check_validation_prin_fails(tag: &str, ok: bool, stderr: &str) {
         assert!(!ok, "real metadata plus validation → prin ({tag}) passes");
@@ -2491,7 +2491,7 @@ mod live_workspace {
     use validation::spawn::Spawn;
 
     #[test]
-    fn qa_live_deps_sees_every_live_workspace_edge() {
+    fn live_deps_sees_every_live_workspace_edge() {
         let doc = live_metadata();
         let want = independent_edge_count(&doc);
         check_the_independent_reader_finds_edges(want);
@@ -2510,10 +2510,10 @@ mod live_workspace {
     }
 
     #[test]
-    fn qa_live_metadata_with_a_forbidden_edge_fails() {
+    fn live_metadata_with_a_forbidden_edge_fails() {
         let doc = live_metadata();
         // Each forbidden edge the task names, injected into the real document as a path dependency on the real
-        // member directory. Control: `qa_live_deps_sees_every_live_workspace_edge` (the unmodified doc passes).
+        // member directory. Control: `live_deps_sees_every_live_workspace_edge` (the unmodified doc passes).
         for (from, to) in [
             ("kernel", "engine"),
             ("engine", "gui"),
@@ -2528,7 +2528,7 @@ mod live_workspace {
     }
 
     #[test]
-    fn qa_live_path_package_outside_the_workspace_is_not_a_workspace_edge() {
+    fn live_path_package_outside_the_workspace_is_not_a_workspace_edge() {
         // REQ-SYS-004 is about *workspace* edges. A path dependency named `gui` whose directory is not the
         // workspace's gui is not engine → gui. Control: the same entry pointing at the member directory fails.
         let doc = live_metadata();
@@ -2547,7 +2547,7 @@ mod live_workspace {
     }
 
     #[test]
-    fn qa_live_metadata_with_the_r187_validation_edges() {
+    fn live_metadata_with_the_validation_edges() {
         // R-187 on the real document. Allowed: kernel and ledger take validation as a dev-dependency (their
         // real src/ does not use it). Forbidden: gui → validation (dev), validation → prin (normal and dev).
         let doc = live_metadata();
@@ -2587,7 +2587,7 @@ mod live_workspace {
     #[cfg(feature = "controls")]
     mod controls {
         use super::*;
-        // Negative controls for qa's tests in `qa_TASK-M0-01_live.rs` (REQ-VAL-007; R-199, R-209, R-212): each runs its
+        // Negative controls for qa's tests in `live_workspace` (REQ-VAL-007; R-199, R-209, R-212): each runs its
         // test's check, called from the shared module its test calls too (REQ-VAL-160; R-215, R-218), on the real
         // `cargo metadata` document with one input the check must reject, so the test can fail (philosophy §4.4). Where a
         // test runs several checks, its control passes the earlier ones and trips the last, as the test would. Documents are
@@ -2598,7 +2598,7 @@ mod live_workspace {
         use validation::spawn::Spawn;
 
         negative_control!(
-    qa_live_deps_sees_every_live_workspace_edge,
+    live_deps_sees_every_live_workspace_edge,
     "the edge count of the real document plus one edge, compared with what `xtask deps` sees in the real one",
     expected = "xtask deps does not see every live workspace edge",
     {
@@ -2622,7 +2622,7 @@ mod live_workspace {
 );
 
         negative_control!(
-            qa_live_metadata_with_a_forbidden_edge_fails,
+            live_metadata_with_a_forbidden_edge_fails,
             "the real document plus a second engine → ledger, which §7.1 allows",
             expected = "real metadata plus engine → ledger (normal) passes",
             {
@@ -2635,7 +2635,7 @@ mod live_workspace {
         );
 
         negative_control!(
-    qa_live_path_package_outside_the_workspace_is_not_a_workspace_edge,
+    live_path_package_outside_the_workspace_is_not_a_workspace_edge,
     "the path dependency on the workspace's own gui, which fails, given to the outside-package check",
     expected = "a non-member path package named gui is reported as a workspace edge",
     {
@@ -2648,7 +2648,7 @@ mod live_workspace {
 );
 
         negative_control!(
-    qa_live_metadata_with_the_r187_validation_edges,
+    live_metadata_with_the_validation_edges,
     "gui → validation (dev), which R-187 forbids, given to the check that kernel's and ledger's pass",
     expected = "real metadata plus gui → validation (dev) fails",
     {
@@ -2670,17 +2670,16 @@ mod live_workspace {
 
 mod live_workspace_accepts {
     //! QA tests for TASK-M0-29, written from REQ-VAL-160 — "the helpers and inline checks in qa's
-    //! `xtask/tests/qa_TASK-M0-01.rs` and `qa_TASK-M0-01_live.rs` must live in shared test-support modules that each test
+    //! `graph` and `live_workspace` must live in shared test-support modules that each test
     //! and a control can both call, so a control in a new target trips the test's own assertion and shares its inputs" —
     //! not from the implementation.
     //!
-    //! This file is such a new target for `support/qa_m0_01_live.rs`: it uses every item of the module but
-    //! `check_the_default_path_sees_every_edge`, whose test here R-909 retired (`qa_TASK-M0-01_live.rs` still calls it),
+    //! This file is such a new target for `live_support`: it uses every item of the module but
+    //! `check_the_default_path_sees_every_edge`, whose test here R-909 retired (`live_workspace` still calls it),
     //! and runs each check on an input it must accept (the test) and on one it must reject, tripping the check's own
     //! assertion by its message (the control, R-176, R-212). The inputs are the real `cargo metadata` document with one
-    //! edge injected, as in `qa_TASK-M0-01_live.rs`; the allowed and forbidden edges are §7.1's and R-187's. Documents are
+    //! edge injected, as in `live_workspace`; the allowed and forbidden edges are §7.1's and R-187's. Documents are
     //! written under tags `qa29_*`, apart from that file's.
-    // The file name `qa_TASK-M0-29_live` gives a crate name that is not snake case.
 
     use super::live_support::*;
     use serde_json::Value;
@@ -2703,19 +2702,19 @@ mod live_workspace_accepts {
     // --- The independent count and the default path --------------------------------------------------------------
 
     #[test]
-    fn qa_m0_29_live_independent_reader_check_accepts_the_live_count() {
+    fn live_independent_reader_check_accepts_the_live_count() {
         check_the_independent_reader_finds_edges(independent_edge_count(&live_metadata()));
     }
 
     negative_control!(
-        qa_m0_29_live_independent_reader_check_accepts_the_live_count,
+        live_independent_reader_check_accepts_the_live_count,
         "a count of zero is a broken reader, so the reader check must reject it",
         expected = "independent reader found no workspace edges",
         check_the_independent_reader_finds_edges(0)
     );
 
     #[test]
-    fn qa_m0_29_live_independent_count_sees_an_injected_edge() {
+    fn live_independent_count_sees_an_injected_edge() {
         // The independent count moves by one with one more member edge, and not with a dependency on a path outside.
         let doc = live_metadata();
         let base = independent_edge_count(&doc);
@@ -2729,7 +2728,7 @@ mod live_workspace_accepts {
         check_the_count_is_unchanged(base, &off);
     }
 
-    /// `qa_m0_29_live_independent_count_sees_an_injected_edge`'s check: `doc`'s independent count is still `base`.
+    /// `live_independent_count_sees_an_injected_edge`'s check: `doc`'s independent count is still `base`.
     fn check_the_count_is_unchanged(base: usize, doc: &Value) {
         assert_eq!(
             independent_edge_count(doc),
@@ -2739,7 +2738,7 @@ mod live_workspace_accepts {
     }
 
     negative_control!(
-        qa_m0_29_live_independent_count_sees_an_injected_edge,
+        live_independent_count_sees_an_injected_edge,
         "a member edge injected moves the count, so the unchanged-count check must reject it",
         expected = "the independent count counts a non-member path",
         check_the_count_is_unchanged(
@@ -2749,7 +2748,7 @@ mod live_workspace_accepts {
     );
 
     #[test]
-    fn qa_m0_29_live_unmodified_check_accepts_the_live_document() {
+    fn live_unmodified_check_accepts_the_live_document() {
         let doc = live_metadata();
         let want = independent_edge_count(&doc);
         let (ok, stdout, stderr) = run_deps_on("qa29_live_unmodified", &doc);
@@ -2757,7 +2756,7 @@ mod live_workspace_accepts {
     }
 
     negative_control!(
-    qa_m0_29_live_unmodified_check_accepts_the_live_document,
+    live_unmodified_check_accepts_the_live_document,
     "the live document plus kernel → engine fails, so the unmodified-document check must reject it",
     expected = "the unmodified live metadata fails",
     {
@@ -2771,7 +2770,7 @@ mod live_workspace_accepts {
     // --- Injected edges -----------------------------------------------------------------------------------------
 
     #[test]
-    fn qa_m0_29_live_forbidden_check_accepts_each_forbidden_edge() {
+    fn live_forbidden_check_accepts_each_forbidden_edge() {
         for (from, to) in [
             ("kernel", "engine"),
             ("engine", "gui"),
@@ -2785,7 +2784,7 @@ mod live_workspace_accepts {
     }
 
     negative_control!(
-    qa_m0_29_live_forbidden_check_accepts_each_forbidden_edge,
+    live_forbidden_check_accepts_each_forbidden_edge,
     "the live document plus engine → ledger (allowed) passes, so the forbidden-edge check must reject it",
     expected = "real metadata plus engine → ledger (normal) passes",
     {
@@ -2795,13 +2794,13 @@ mod live_workspace_accepts {
 );
 
     #[test]
-    fn qa_m0_29_live_forbidden_check_accepts_kernel_ledger_naming_its_kind() {
+    fn live_forbidden_check_accepts_kernel_ledger_naming_its_kind() {
         let (ok, _, stderr) = run_deps_on("qa29_live_kl_kind", &live_plus("kernel", "ledger"));
         check_the_forbidden_edge_fails("kernel", "ledger", ok, &stderr);
     }
 
     negative_control!(
-        qa_m0_29_live_forbidden_check_accepts_kernel_ledger_naming_its_kind,
+        live_forbidden_check_accepts_kernel_ledger_naming_its_kind,
         "a kernel → ledger failure that does not name its kind must be rejected",
         expected = "kernel → ledger failure does not name its kind",
         check_the_forbidden_edge_fails(
@@ -2824,13 +2823,13 @@ mod live_workspace_accepts {
     }
 
     #[test]
-    fn qa_m0_29_live_outside_check_accepts_a_non_member_gui() {
+    fn live_outside_check_accepts_a_non_member_gui() {
         let (ok, _, stderr) = run_deps_on("qa29_live_outside", &engine_on_gui(true));
         check_the_outside_package_passes(ok, &stderr);
     }
 
     negative_control!(
-        qa_m0_29_live_outside_check_accepts_a_non_member_gui,
+        live_outside_check_accepts_a_non_member_gui,
         "engine on the member gui fails, so the outside-package check must reject it",
         expected = "a non-member path package named gui is reported as a workspace edge",
         {
@@ -2840,13 +2839,13 @@ mod live_workspace_accepts {
     );
 
     #[test]
-    fn qa_m0_29_live_inside_check_accepts_the_member_gui() {
+    fn live_inside_check_accepts_the_member_gui() {
         let (ok, _, _) = run_deps_on("qa29_live_inside", &engine_on_gui(false));
         check_the_inside_package_fails(ok);
     }
 
     negative_control!(
-        qa_m0_29_live_inside_check_accepts_the_member_gui,
+        live_inside_check_accepts_the_member_gui,
         "engine on a non-member gui passes, so the inside-package check must reject it",
         expected = "control: engine → workspace gui passes",
         {
@@ -2858,7 +2857,7 @@ mod live_workspace_accepts {
     // --- R-187 --------------------------------------------------------------------------------------------------
 
     #[test]
-    fn qa_m0_29_live_validation_dev_check_accepts_kernel_and_ledger() {
+    fn live_validation_dev_check_accepts_kernel_and_ledger() {
         for from in ["kernel", "ledger"] {
             let (ok, _, stderr) = run_deps_on(
                 &format!("qa29_live_{from}_validation_dev"),
@@ -2869,7 +2868,7 @@ mod live_workspace_accepts {
     }
 
     negative_control!(
-        qa_m0_29_live_validation_dev_check_accepts_kernel_and_ledger,
+        live_validation_dev_check_accepts_kernel_and_ledger,
         "kernel → validation as a normal dependency fails, so the dev-edge check must reject it",
         expected = "real metadata plus kernel → validation (dev) fails",
         {
@@ -2882,7 +2881,7 @@ mod live_workspace_accepts {
     );
 
     #[test]
-    fn qa_m0_29_live_validation_normal_check_accepts_kernel_and_ledger() {
+    fn live_validation_normal_check_accepts_kernel_and_ledger() {
         for from in ["kernel", "ledger"] {
             let (ok, _, _) = run_deps_on(
                 &format!("qa29_live_{from}_validation_normal"),
@@ -2893,7 +2892,7 @@ mod live_workspace_accepts {
     }
 
     negative_control!(
-        qa_m0_29_live_validation_normal_check_accepts_kernel_and_ledger,
+        live_validation_normal_check_accepts_kernel_and_ledger,
         "ledger → validation as a dev-dependency passes, so the normal-edge check must reject it",
         expected = "control: real metadata plus ledger → validation (normal) passes",
         {
@@ -2906,7 +2905,7 @@ mod live_workspace_accepts {
     );
 
     #[test]
-    fn qa_m0_29_live_gui_validation_check_accepts_the_dev_edge() {
+    fn live_gui_validation_check_accepts_the_dev_edge() {
         let (ok, _, stderr) = run_deps_on(
             "qa29_live_gui_validation_dev",
             &live_plus_kind("gui", "validation", "dev"),
@@ -2915,7 +2914,7 @@ mod live_workspace_accepts {
     }
 
     negative_control!(
-    qa_m0_29_live_gui_validation_check_accepts_the_dev_edge,
+    live_gui_validation_check_accepts_the_dev_edge,
     "prin → validation as a dev-dependency passes, so the gui → validation check must reject it",
     expected = "real metadata plus gui → validation (dev) passes",
     {
@@ -2928,7 +2927,7 @@ mod live_workspace_accepts {
 );
 
     #[test]
-    fn qa_m0_29_live_validation_prin_check_accepts_both_kinds() {
+    fn live_validation_prin_check_accepts_both_kinds() {
         for (tag, doc) in [
             ("normal", live_plus("validation", "prin")),
             ("dev", live_plus_kind("validation", "prin", "dev")),
@@ -2939,7 +2938,7 @@ mod live_workspace_accepts {
     }
 
     negative_control!(
-        qa_m0_29_live_validation_prin_check_accepts_both_kinds,
+        live_validation_prin_check_accepts_both_kinds,
         "validation → engine (allowed) passes, so the validation → prin check must reject it",
         expected = "real metadata plus validation → prin (normal) passes",
         {
@@ -2954,7 +2953,7 @@ mod live_workspace_accepts {
     // --- The reported count --------------------------------------------------------------------------------------
 
     #[test]
-    fn qa_m0_29_live_reported_edges_reads_the_figure() {
+    fn live_reported_edges_reads_the_figure() {
         // `dir_of` and `members` are the reader's own: every member's directory holds its manifest.
         let doc = live_metadata();
         for m in members(&doc) {
@@ -2966,7 +2965,7 @@ mod live_workspace_accepts {
         );
     }
 
-    /// `qa_m0_29_live_reported_edges_reads_the_figure`'s check: `reported_edges` reads `n` from `stdout`.
+    /// `live_reported_edges_reads_the_figure`'s check: `reported_edges` reads `n` from `stdout`.
     fn check_the_figure(stdout: &str, n: usize) {
         assert_eq!(
             reported_edges(stdout),
@@ -2976,7 +2975,7 @@ mod live_workspace_accepts {
     }
 
     negative_control!(
-        qa_m0_29_live_reported_edges_reads_the_figure,
+        live_reported_edges_reads_the_figure,
         "output without the figure has no count, so reading it must fail",
         expected = "no edge count in xtask deps output",
         check_the_figure("xtask deps: all allowed\n", 17)
@@ -2984,7 +2983,7 @@ mod live_workspace_accepts {
 }
 
 mod r191_support {
-    //! The helpers, inputs and checks of `qa_TASK-M0-01_r191.rs`, in a module so the controls TASK-M0-22 registers in a
+    //! The helpers, inputs and checks of `unit_test_use`, in a module so the controls TASK-M0-22 registers in a
     //! target of their own run the test's own check on the test's own inputs, not a copy of them (REQ-VAL-161; R-215,
     //! R-218). A `tests/*.rs` file is a crate of its own, so each includes this file with `#[path]`; every item here is
     //! used by each file that includes it.
@@ -3111,7 +3110,7 @@ mod r191_support {
         );
     }
 
-    /// Premise of `qa_unit_test_of_a_lib_with_test_false_fails`: the unit test is built and run by `cargo test --lib`.
+    /// Premise of `unit_test_of_a_lib_with_test_false_fails`: the unit test is built and run by `cargo test --lib`.
     pub fn premise_cargo_test_lib_runs_the_unit_test(root: &Path) {
         let out = Command::new(env!("CARGO"))
             .args([
@@ -3133,7 +3132,7 @@ mod r191_support {
         );
     }
 
-    /// `qa_unit_test_of_a_lib_with_test_false_fails`'s check: `xtask deps` fails on `root`.
+    /// `unit_test_of_a_lib_with_test_false_fails`'s check: `xtask deps` fails on `root`.
     pub fn check_lib_test_false_fails(root: &Path) {
         let (ok, stdout, stderr) = deps(root);
         assert!(
@@ -3246,7 +3245,7 @@ mod unit_test_use {
     /// R-187 for ledger as for kernel, in the crate root and in a nested module file; the failure shows the compiler's
     /// error at that file. Control: the same use in `tests/` passes the check.
     #[test]
-    fn qa_unit_test_use_in_kernel_or_ledger_fails_and_its_integration_test_passes() {
+    fn unit_test_use_in_kernel_or_ledger_fails_and_its_integration_test_passes() {
         for krate in ["kernel", "ledger"] {
             let cargo = format!("crates/{krate}/Cargo.toml");
             let text = if krate == "kernel" {
@@ -3298,7 +3297,7 @@ mod unit_test_use {
     /// Control for each: `compiles_with_the_dependency`; and the same manifest with a unit test that does not use the
     /// crate passes the check.
     #[test]
-    fn qa_every_form_of_the_dev_dependency_is_removed() {
+    fn every_form_of_the_dev_dependency_is_removed() {
         let ws_members = "[workspace]\nresolver = \"2\"\nmembers = [\"crates/ledger\", \"crates/kernel\", \"crates/validation\"]\n";
         let ws_dep = format!(
         "{ws_members}\n[workspace.dependencies]\nvalidation = {{ path = \"crates/validation\" }}\n"
@@ -3361,7 +3360,7 @@ mod unit_test_use {
     /// `--tests` compiles the unit tests of binary targets too: a unit test in kernel's `src/main.rs` or in
     /// `src/bin/tool.rs` that uses validation fails. Control: the same binaries without the use pass.
     #[test]
-    fn qa_unit_test_in_a_kernel_binary_fails() {
+    fn unit_test_in_a_kernel_binary_fails() {
         let cargo = kernel_manifest(VALIDATION_DEV);
         let main = format!("fn main() {{}}\n\n{UNIT_USE}");
         let plain = "fn main() {}\n";
@@ -3386,7 +3385,7 @@ mod unit_test_use {
     /// still builds and runs them (premise, checked below), with the validation dev-dependency, so they are unit tests
     /// that use validation (R-187), and the check must fail. Control: the same manifest without the use passes.
     #[test]
-    fn qa_unit_test_of_a_lib_with_test_false_fails() {
+    fn unit_test_of_a_lib_with_test_false_fails() {
         let cargo = kernel_manifest(&format!("\n[lib]\ntest = false\n{VALIDATION_DEV}"));
         let root = workspace(
             "lib_test_false",
@@ -3411,7 +3410,7 @@ mod unit_test_use {
     /// R-192 for ledger: a ledger unit test behind a ledger feature (off by default) that uses validation fails.
     /// Control: the same feature-gated test without the use passes.
     #[test]
-    fn qa_ledger_unit_test_behind_a_feature_fails() {
+    fn ledger_unit_test_behind_a_feature_fails() {
         let cargo = manifest(
             "ledger",
             &format!("\n[features]\nslow = []\n{VALIDATION_DEV}"),
@@ -3447,7 +3446,7 @@ mod unit_test_use {
     /// Each loads a file outside `src/` whose unit test uses validation, and must fail. Control: R-191 lifts the token
     /// rules, so the same route loading the same file without the use passes.
     #[test]
-    fn qa_path_and_include_routes_fail_only_when_the_loaded_file_uses_validation() {
+    fn path_and_include_routes_fail_only_when_the_loaded_file_uses_validation() {
         let used = "#[test]\nfn t() {\n    let _ = validation::Harness;\n}\n";
         let unused = "#[test]\nfn t() {}\n";
         let routes: [(&str, &str, &str, Option<&str>); 5] = [
@@ -3521,7 +3520,7 @@ mod unit_test_use {
     /// declared (auto-discovered, `tests/<dir>/main.rs`, or an explicit `[[test]]`, `[[example]]` or `[[bench]]`).
     /// Control: `compiles_with_the_dependency` shows each does use it; the unit-test cases above show the check can fail.
     #[test]
-    fn qa_integration_tests_examples_and_benches_may_use_validation() {
+    fn integration_tests_examples_and_benches_may_use_validation() {
         let example = "fn main() {\n    let _ = validation::Harness;\n}\n";
         let explicit = kernel_manifest(&format!(
         "{VALIDATION_DEV}\n[[test]]\nname = \"explicit\"\npath = \"checks/explicit.rs\"\n\n\
@@ -3561,7 +3560,7 @@ mod unit_test_use {
     /// Deliverables): a directory created there by the run, the same one on a second run. Control on the premise: before
     /// the first run, the target directory has no such new directory.
     #[test]
-    fn qa_the_check_leaves_the_workspace_unchanged_and_uses_a_stable_target_dir_under_target() {
+    fn the_check_leaves_the_workspace_unchanged_and_uses_a_stable_target_dir_under_target() {
         let cargo = kernel_manifest(VALIDATION_DEV);
         let root = workspace(
             "unchanged",
@@ -3595,7 +3594,7 @@ mod unit_test_use {
     #[cfg(feature = "controls")]
     mod controls {
         use super::*;
-        // Negative controls for qa's tests in `qa_TASK-M0-01_r191.rs` (REQ-VAL-007; R-199, R-209, R-212): each runs its
+        // Negative controls for qa's tests in `unit_test_use` (REQ-VAL-007; R-199, R-209, R-212): each runs its
         // test's check, called from the shared module its test calls too (REQ-VAL-161; R-215, R-218), on a workspace the
         // check must reject, so the test can fail (philosophy §4.4). A case's use of validation is taken out by rewriting the
         // shared `UNIT_USE`; where a test runs several checks, its control passes the earlier ones and trips the last, as the
@@ -3609,7 +3608,7 @@ mod unit_test_use {
         }
 
         negative_control!(
-            qa_unit_test_use_in_kernel_or_ledger_fails_and_its_integration_test_passes,
+            unit_test_use_in_kernel_or_ledger_fails_and_its_integration_test_passes,
             "the use in an integration test of kernel, which passes, given to the unit-test check",
             expected =
                 "m022_integration: a unit test of kernel that uses validation passes xtask deps",
@@ -3629,7 +3628,7 @@ mod unit_test_use {
         );
 
         negative_control!(
-            qa_every_form_of_the_dev_dependency_is_removed,
+            every_form_of_the_dev_dependency_is_removed,
             "a renamed dev-dependency on validation that kernel's unit test does not use",
             expected = "m022_renamed: a unit test of kernel that uses validation passes xtask deps",
             {
@@ -3653,7 +3652,7 @@ mod unit_test_use {
         );
 
         negative_control!(
-            qa_unit_test_in_a_kernel_binary_fails,
+            unit_test_in_a_kernel_binary_fails,
             "a kernel binary whose unit test does not use validation",
             expected = "m022_bin: a unit test of kernel that uses validation passes xtask deps",
             {
@@ -3676,7 +3675,7 @@ mod unit_test_use {
         );
 
         negative_control!(
-    qa_unit_test_of_a_lib_with_test_false_fails,
+    unit_test_of_a_lib_with_test_false_fails,
     "a lib with `test = false` whose unit test, which `cargo test --lib` runs, does not use validation",
     expected = "in a lib with `test = false`, passes xtask deps",
     {
@@ -3696,7 +3695,7 @@ mod unit_test_use {
 );
 
         negative_control!(
-            qa_ledger_unit_test_behind_a_feature_fails,
+            ledger_unit_test_behind_a_feature_fails,
             "a ledger unit test behind a feature that does not use validation",
             expected =
                 "m022_ledger_feature: a unit test of ledger that uses validation passes xtask deps",
@@ -3725,7 +3724,7 @@ mod unit_test_use {
         );
 
         negative_control!(
-            qa_path_and_include_routes_fail_only_when_the_loaded_file_uses_validation,
+            path_and_include_routes_fail_only_when_the_loaded_file_uses_validation,
             "a `#[path]` route in ledger loading a unit test that does not use validation",
             expected = "m022_route: a unit test of ledger that uses validation passes xtask deps",
             {
@@ -3746,7 +3745,7 @@ mod unit_test_use {
         );
 
         negative_control!(
-            qa_integration_tests_examples_and_benches_may_use_validation,
+            integration_tests_examples_and_benches_may_use_validation,
             "an integration test that uses validation beside a unit test that uses it too",
             expected = "m022_external_and_unit: xtask deps fails",
             {
@@ -3765,7 +3764,7 @@ mod unit_test_use {
         );
 
         negative_control!(
-    qa_the_check_leaves_the_workspace_unchanged_and_uses_a_stable_target_dir_under_target,
+    the_check_leaves_the_workspace_unchanged_and_uses_a_stable_target_dir_under_target,
     "the directories under the target after the first run, compared with those from before it",
     expected = "the second run used a different target directory: not stable",
     {
@@ -3792,16 +3791,15 @@ mod unit_test_use {
 
 mod unit_test_use_helpers {
     //! QA tests for TASK-M0-30, written from REQ-VAL-161 — "the helpers and inline checks in qa's
-    //! `xtask/tests/qa_TASK-M0-01_r191.rs` ... must live in shared test-support modules that each test and a control can
+    //! `unit_test_use` ... must live in shared test-support modules that each test and a control can
     //! both call, so a control in a new target trips the test's own assertion and shares its inputs" — not from the
     //! implementation.
     //!
-    //! This file is such a new target: it includes `support/qa_m0_01_r191.rs` as a control of TASK-M0-22 will, uses
+    //! This file is such a new target: it includes `r191_support` as a control of TASK-M0-22 will, uses
     //! every item of it (so the module compiles, without dead code, in a target other than the one it was moved from),
     //! and runs each check twice: on an input it must accept (the test), and on one it must reject, tripping the check's
     //! own assertion by its message (the control, R-176, R-212). Workspaces are named `qa30_*`, apart from the cases of
-    //! `qa_TASK-M0-01_r191.rs`, which write to the same directory.
-    // The file name `qa_TASK-M0-30_…` gives a crate name that is not snake case.
+    //! `unit_test_use`, which write to the same directory.
 
     use super::r191_support::*;
     use std::path::PathBuf;
@@ -3843,7 +3841,7 @@ mod unit_test_use_helpers {
 
     /// `fails_with_compiler_error`, called from a new target, accepts a kernel unit test that uses validation.
     #[test]
-    fn qa_m0_30_r191_compiler_error_check_accepts_a_unit_test_use() {
+    fn compiler_error_check_accepts_a_unit_test_use() {
         let root = kernel_unit_use("qa30_unit");
         let stderr =
             fails_with_compiler_error("qa30_unit", &root, "kernel", "crates/kernel/src/lib.rs");
@@ -3851,7 +3849,7 @@ mod unit_test_use_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r191_compiler_error_check_accepts_a_unit_test_use,
+        compiler_error_check_accepts_a_unit_test_use,
         "the use in an integration test passes xtask deps, so the failure check must reject it",
         expected = "a unit test of kernel that uses validation passes xtask deps",
         {
@@ -3867,7 +3865,7 @@ mod unit_test_use_helpers {
     /// `passes_the_compile_check` and `compiles_with_the_dependency`, called from a new target, accept a ledger
     /// integration test that uses validation.
     #[test]
-    fn qa_m0_30_r191_pass_check_accepts_an_integration_test_use() {
+    fn pass_check_accepts_an_integration_test_use() {
         let cargo = manifest("ledger", VALIDATION_DEV);
         let root = workspace(
             "qa30_ledger_it",
@@ -3881,7 +3879,7 @@ mod unit_test_use_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r191_pass_check_accepts_an_integration_test_use,
+        pass_check_accepts_an_integration_test_use,
         "a unit-test use fails xtask deps, so the pass check must reject it",
         expected = "xtask deps fails",
         passes_the_compile_check("qa30_ledger_it_nc", &kernel_unit_use("qa30_ledger_it_nc"))
@@ -3889,13 +3887,13 @@ mod unit_test_use_helpers {
 
     /// `compiles_with_the_dependency` accepts a kernel whose integration test uses its validation dev-dependency.
     #[test]
-    fn qa_m0_30_r191_compile_control_accepts_a_real_dependency() {
+    fn compile_control_accepts_a_real_dependency() {
         let root = kernel_external_use("qa30_compiles");
         compiles_with_the_dependency("qa30_compiles", &root, "kernel");
     }
 
     negative_control!(
-    qa_m0_30_r191_compile_control_accepts_a_real_dependency,
+    compile_control_accepts_a_real_dependency,
     "without the dev-dependency the use does not compile, so the compile control must reject it",
     expected = "does not compile even with its validation dev-dependency",
     compiles_with_the_dependency(
@@ -3911,7 +3909,7 @@ mod unit_test_use_helpers {
     /// `premise_cargo_test_lib_runs_the_unit_test` and `check_lib_test_false_fails`, called from a new target, on a lib
     /// with `test = false` whose unit test uses validation.
     #[test]
-    fn qa_m0_30_r191_lib_test_false_check_accepts_the_use() {
+    fn lib_test_false_check_accepts_the_use() {
         let cargo = kernel_manifest(&format!("\n[lib]\ntest = false\n{VALIDATION_DEV}"));
         let root = workspace(
             "qa30_test_false",
@@ -3925,7 +3923,7 @@ mod unit_test_use_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r191_lib_test_false_check_accepts_the_use,
+        lib_test_false_check_accepts_the_use,
         "the same lib without the use passes xtask deps, so the test = false check must reject it",
         expected = "in a lib with `test = false`, passes xtask deps",
         check_lib_test_false_fails(&workspace(
@@ -3941,9 +3939,9 @@ mod unit_test_use_helpers {
     );
 
     /// The unchanged-workspace and stable-target-directory checks, called from a new target, in the order
-    /// `qa_the_check_leaves_the_workspace_unchanged_and_uses_a_stable_target_dir_under_target` runs them.
+    /// `the_check_leaves_the_workspace_unchanged_and_uses_a_stable_target_dir_under_target` runs them.
     #[test]
-    fn qa_m0_30_r191_unchanged_and_stable_target_checks_accept_the_check() {
+    fn unchanged_and_stable_target_checks_accept_the_check() {
         let root = kernel_unit_use("qa30_unchanged");
         let target = target_directory(&root);
         let before = dirs(&target);
@@ -3963,7 +3961,7 @@ mod unit_test_use_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r191_unchanged_and_stable_target_checks_accept_the_check,
+        unchanged_and_stable_target_checks_accept_the_check,
         "a workspace without the use passes xtask deps, so the use check must reject it",
         expected = "the unit test that uses validation passes",
         check_the_use_fails(&kernel_external_use("qa30_unchanged_nc"))
@@ -3971,14 +3969,14 @@ mod unit_test_use_helpers {
 
     /// `check_unchanged` accepts a file whose bytes are those read before.
     #[test]
-    fn qa_m0_30_r191_unchanged_check_accepts_the_same_bytes() {
+    fn unchanged_check_accepts_the_same_bytes() {
         let root = kernel_unit_use("qa30_bytes");
         let before = read(&root, "crates/kernel/src/lib.rs");
         check_unchanged(&root, "crates/kernel/src/lib.rs", &before);
     }
 
     negative_control!(
-        qa_m0_30_r191_unchanged_check_accepts_the_same_bytes,
+        unchanged_check_accepts_the_same_bytes,
         "a file whose bytes changed must fail the unchanged check, naming the file",
         expected = "xtask deps changed kernel's src/lib.rs",
         check_unchanged(
@@ -3990,12 +3988,12 @@ mod unit_test_use_helpers {
 
     /// `check_no_orig` accepts a workspace with no `Cargo.toml.orig` beside kernel's manifest.
     #[test]
-    fn qa_m0_30_r191_no_orig_check_accepts_a_clean_workspace() {
+    fn no_orig_check_accepts_a_clean_workspace() {
         check_no_orig(&kernel_unit_use("qa30_orig"));
     }
 
     negative_control!(
-        qa_m0_30_r191_no_orig_check_accepts_a_clean_workspace,
+        no_orig_check_accepts_a_clean_workspace,
         "a Cargo.toml.orig left beside kernel's manifest must fail the check",
         expected = "Cargo.toml.orig",
         {
@@ -4007,7 +4005,7 @@ mod unit_test_use_helpers {
 
     /// `check_a_new_target_dir` accepts a directory the run created.
     #[test]
-    fn qa_m0_30_r191_new_target_dir_check_accepts_a_new_directory() {
+    fn new_target_dir_check_accepts_a_new_directory() {
         let t = scratch("new_dir");
         let before = dirs(&t);
         std::fs::create_dir(t.join("compile-check")).unwrap();
@@ -4016,7 +4014,7 @@ mod unit_test_use_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r191_new_target_dir_check_accepts_a_new_directory,
+        new_target_dir_check_accepts_a_new_directory,
         "no directory created by the run must fail the check",
         expected = "the compile check left no target directory under",
         {
@@ -4029,7 +4027,7 @@ mod unit_test_use_helpers {
 
     /// `check_the_same_target_dir` accepts a target directory holding exactly the first run's directories.
     #[test]
-    fn qa_m0_30_r191_same_target_dir_check_accepts_the_same_directories() {
+    fn same_target_dir_check_accepts_the_same_directories() {
         let t = scratch("same_dir");
         std::fs::create_dir(t.join("compile-check")).unwrap();
         let after_first = dirs(&t);
@@ -4037,7 +4035,7 @@ mod unit_test_use_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r191_same_target_dir_check_accepts_the_same_directories,
+        same_target_dir_check_accepts_the_same_directories,
         "a second run that adds a directory must fail the stability check",
         expected = "the second run used a different target directory: not stable",
         {
@@ -4051,7 +4049,7 @@ mod unit_test_use_helpers {
 }
 
 mod r193_support {
-    //! The helpers and checks of `qa_TASK-M0-01_r193.rs`, in a module so the controls TASK-M0-22 registers in a target
+    //! The helpers and checks of `gated_unit_test`, in a module so the controls TASK-M0-22 registers in a target
     //! of their own run the test's own check, not a copy of it (REQ-VAL-161; R-215, R-218). A `tests/*.rs` file is a crate
     //! of its own, so each includes this file with `#[path]`; every item here is used by each file that includes it. The
     //! r194 module's helpers are near-duplicates of these, kept apart so qa's calls stay as they are (R-215).
@@ -4239,7 +4237,7 @@ mod gated_unit_test {
 
     /// R-193 keeps the host in scope: a unit test gated on the host's own `target_os`, and on its family, is seen.
     #[test]
-    fn qa_a_unit_test_gated_on_the_host_platform_fails() {
+    fn a_unit_test_gated_on_the_host_platform_fails() {
         let os = std::env::consts::OS;
         let family = std::env::consts::FAMILY;
         fails_and_its_control_passes(
@@ -4264,7 +4262,7 @@ mod gated_unit_test {
     /// `cargo test` (default features) with the dev-dependency, and is not gated on another platform (R-193), so the
     /// check must see it too.
     #[test]
-    fn qa_a_unit_test_gated_on_a_missing_feature_fails() {
+    fn a_unit_test_gated_on_a_missing_feature_fails() {
         let features = "\n[features]\ngpu = []\n";
         let cfg = "all(test, not(feature = \"gpu\"))";
         fails_and_its_control_passes("not_feature_kernel", "kernel", "", features, cfg, &[]);
@@ -4274,7 +4272,7 @@ mod gated_unit_test {
     /// `cargo test --release` builds a unit test gated on `not(debug_assertions)` with the dev-dependency, on the host, so
     /// it is a unit test that uses validation (R-187) outside R-193's known limit, and the check must see it.
     #[test]
-    fn qa_a_unit_test_gated_on_the_release_profile_fails() {
+    fn a_unit_test_gated_on_the_release_profile_fails() {
         fails_and_its_control_passes(
             "release_kernel",
             "kernel",
@@ -4289,7 +4287,7 @@ mod gated_unit_test {
     /// (`lib.test = …`) key for kernel: `cargo test --lib` still builds the unit test with the dev-dependency, so the check
     /// must fail.
     #[test]
-    fn qa_a_lib_with_test_false_in_every_toml_form_fails() {
+    fn a_lib_with_test_false_in_every_toml_form_fails() {
         fails_and_its_control_passes(
             "lib_table_ledger",
             "ledger",
@@ -4319,7 +4317,7 @@ mod gated_unit_test {
     #[cfg(feature = "controls")]
     mod controls {
         use super::*;
-        // Negative controls for qa's tests in `qa_TASK-M0-01_r193.rs` (REQ-VAL-007; R-199, R-209, R-212): each runs its
+        // Negative controls for qa's tests in `gated_unit_test` (REQ-VAL-007; R-199, R-209, R-212): each runs its
         // test's case, `fails_and_its_control_passes` from the shared module its test calls too (REQ-VAL-161; R-215, R-218),
         // with the unit test's gate moved outside what the compile check compiles: `b` on and `c` off, two features that are
         // not default, which `cargo test --features b` builds and none of the check's six runs does (R-194's known limit).
@@ -4335,7 +4333,7 @@ mod gated_unit_test {
         const OUTSIDE: &str = "feature = \"b\", not(feature = \"c\")";
 
         negative_control!(
-            qa_a_unit_test_gated_on_the_host_platform_fails,
+            a_unit_test_gated_on_the_host_platform_fails,
             "a unit test of kernel gated on the host platform and on `b` without `c`",
             expected = "builds with validation passes xtask deps (R-187; R-193",
             fails_and_its_control_passes(
@@ -4352,7 +4350,7 @@ mod gated_unit_test {
         );
 
         negative_control!(
-            qa_a_unit_test_gated_on_a_missing_feature_fails,
+            a_unit_test_gated_on_a_missing_feature_fails,
             "a unit test of ledger gated on the missing `c` and on `b`",
             expected = "builds with validation passes xtask deps (R-187; R-193",
             fails_and_its_control_passes(
@@ -4366,7 +4364,7 @@ mod gated_unit_test {
         );
 
         negative_control!(
-            qa_a_unit_test_gated_on_the_release_profile_fails,
+            a_unit_test_gated_on_the_release_profile_fails,
             "a unit test of kernel gated on the release profile and on `b` without `c`",
             expected = "builds with validation passes xtask deps (R-187; R-193",
             fails_and_its_control_passes(
@@ -4380,7 +4378,7 @@ mod gated_unit_test {
         );
 
         negative_control!(
-            qa_a_lib_with_test_false_in_every_toml_form_fails,
+            a_lib_with_test_false_in_every_toml_form_fails,
             "a unit test of ledger, in a lib with `test = false`, gated on `b` without `c`",
             expected = "builds with validation passes xtask deps (R-187; R-193",
             fails_and_its_control_passes(
@@ -4397,15 +4395,14 @@ mod gated_unit_test {
 
 mod gated_unit_test_helpers {
     //! QA tests for TASK-M0-30, written from REQ-VAL-161 — "the helpers and inline checks in qa's
-    //! `xtask/tests/qa_TASK-M0-01_r191.rs`, `_r193.rs` and `_r194.rs` must live in shared test-support modules that each
+    //! `unit_test_use`, `_r193.rs` and `_r194.rs` must live in shared test-support modules that each
     //! test and a control can both call, so a control in a new target trips the test's own assertion and shares its
     //! inputs" — not from the implementation.
     //!
-    //! This file is such a new target for `support/qa_m0_01_r193.rs`: it uses every item of the module, and runs each
+    //! This file is such a new target for `r193_support`: it uses every item of the module, and runs each
     //! check on an input it must accept (the test) and on one it must reject, tripping the check's own assertion by its
     //! message (the control, R-176, R-212). Workspaces are named `qa30_*`, apart from the cases of
-    //! `qa_TASK-M0-01_r193.rs`, which write to the same directory.
-    // The file name `qa_TASK-M0-30_…` gives a crate name that is not snake case.
+    //! `gated_unit_test`, which write to the same directory.
 
     use super::r193_support::*;
     use std::path::{Path, PathBuf};
@@ -4427,12 +4424,12 @@ mod gated_unit_test_helpers {
 
     /// `fails_and_its_control_passes`, called from a new target, on a plain `cfg(test)` unit test of ledger.
     #[test]
-    fn qa_m0_30_r193_case_and_control_accept_a_plain_unit_test_use() {
+    fn case_and_control_accept_a_plain_unit_test_use() {
         fails_and_its_control_passes("qa30_plain_ledger", "ledger", "", "", "test", &[]);
     }
 
     negative_control!(
-        qa_m0_30_r193_case_and_control_accept_a_plain_unit_test_use,
+        case_and_control_accept_a_plain_unit_test_use,
         "`cfg(any())` is never built by cargo test, so the premise must reject it",
         expected = "does not run the unit test that uses validation",
         fails_and_its_control_passes("qa30_plain_ledger_nc", "ledger", "", "", "any()", &[])
@@ -4440,7 +4437,7 @@ mod gated_unit_test_helpers {
 
     /// `check_the_case_fails` accepts a kernel unit test that uses validation (premise first, as the case runs it).
     #[test]
-    fn qa_m0_30_r193_case_check_accepts_a_unit_test_use() {
+    fn case_check_accepts_a_unit_test_use() {
         let root = kernel("qa30_case", true);
         premise_cargo_test_runs_the_unit_test("qa30_case", &root, "kernel", &[]);
         check_the_case_fails(
@@ -4453,7 +4450,7 @@ mod gated_unit_test_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r193_case_check_accepts_a_unit_test_use,
+        case_check_accepts_a_unit_test_use,
         "the same workspace without the use passes xtask deps, so the case check must reject it",
         expected = "builds with validation passes xtask deps",
         check_the_case_fails(
@@ -4467,18 +4464,18 @@ mod gated_unit_test_helpers {
 
     /// `check_the_control_passes` accepts the same kernel workspace without the use.
     #[test]
-    fn qa_m0_30_r193_control_check_accepts_the_workspace_without_the_use() {
+    fn control_check_accepts_the_workspace_without_the_use() {
         check_the_control_passes("qa30_control", &kernel("qa30_control", false));
     }
 
     negative_control!(
-        qa_m0_30_r193_control_check_accepts_the_workspace_without_the_use,
+        control_check_accepts_the_workspace_without_the_use,
         "a workspace with the use fails xtask deps, so the control check must reject it",
         expected = "the same workspace without the use fails xtask deps",
         check_the_control_passes("qa30_control_nc", &kernel("qa30_control_nc", true))
     );
 
-    /// `qa_m0_30_r193_deps_passes_without_a_dev_dependency`'s check, called by the test and its control: `xtask deps`
+    /// `deps_passes_without_a_dev_dependency`'s check, called by the test and its control: `xtask deps`
     /// passes on `root`.
     fn check_deps_passes(root: &Path) {
         let (ok, stdout, stderr) = deps(root);
@@ -4491,7 +4488,7 @@ mod gated_unit_test_helpers {
 
     /// `deps` and `manifest`, called directly: `xtask deps` passes on a workspace whose kernel has no dev-dependency.
     #[test]
-    fn qa_m0_30_r193_deps_passes_without_a_dev_dependency() {
+    fn deps_passes_without_a_dev_dependency() {
         let root = workspace(
             "qa30_deps",
             &[(
@@ -4503,7 +4500,7 @@ mod gated_unit_test_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r193_deps_passes_without_a_dev_dependency,
+        deps_passes_without_a_dev_dependency,
         "a unit test that uses validation fails xtask deps, so `deps` must report failure",
         expected = "xtask deps fails on",
         {
@@ -4513,7 +4510,7 @@ mod gated_unit_test_helpers {
 }
 
 mod r194_support {
-    //! The helpers, inputs and checks of `qa_TASK-M0-01_r194.rs`, in a module so the controls TASK-M0-22 registers in a
+    //! The helpers, inputs and checks of `feature_matrix`, in a module so the controls TASK-M0-22 registers in a
     //! target of their own run the test's own check on the test's own inputs, not a copy of them (REQ-VAL-161; R-215,
     //! R-218). A `tests/*.rs` file is a crate of its own, so each includes this file with `#[path]`; every item here is
     //! used by each file that includes it. The r193 module's helpers are near-duplicates of these, kept apart so qa's
@@ -4707,7 +4704,7 @@ mod r194_support {
         );
     }
 
-    /// `qa_a_ledger_doctest_using_validation_passes`'s premise: `cargo test --doc` runs the doctest with the
+    /// `a_ledger_doctest_using_validation_passes`'s premise: `cargo test --doc` runs the doctest with the
     /// dev-dependency.
     pub fn premise_the_doctest_runs(root: &Path) {
         let (ok, out) = cargo_test(root, "ledger", &["--doc"]);
@@ -4717,7 +4714,7 @@ mod r194_support {
     );
     }
 
-    /// `qa_a_ledger_doctest_using_validation_passes`'s check: `xtask deps` passes on `root`, with the compile check run.
+    /// `a_ledger_doctest_using_validation_passes`'s check: `xtask deps` passes on `root`, with the compile check run.
     pub fn check_the_doctest_passes(root: &Path) {
         let (ok, stdout, stderr) = deps(root);
         assert!(ok, "a ledger doctest that uses validation fails xtask deps (R-194 allows it):\n{stdout}\n{stderr}");
@@ -4727,7 +4724,7 @@ mod r194_support {
         );
     }
 
-    /// `qa_a_ledger_doctest_using_validation_passes`'s check on its control: `xtask deps` fails on `root`, whose ledger
+    /// `a_ledger_doctest_using_validation_passes`'s check on its control: `xtask deps` fails on `root`, whose ledger
     /// unit test uses validation, with the compiler's error.
     pub fn check_the_unit_test_use_fails(root: &Path) {
         let (ok, stdout, stderr) = deps(root);
@@ -4771,7 +4768,7 @@ mod feature_matrix {
 
     /// Default features, dev profile: only that cell compiles a unit test under `a` on and `b` off, `a` default.
     #[test]
-    fn qa_a_unit_test_seen_only_with_default_features_in_dev_fails() {
+    fn a_unit_test_seen_only_with_default_features_in_dev_fails() {
         let cfg = "all(test, feature = \"a\", not(feature = \"b\"))";
         let others: &[&[&str]] = &[&["--features", "b"]];
         fails_and_its_control_passes(
@@ -4795,7 +4792,7 @@ mod feature_matrix {
     /// Default features, release profile: only that cell compiles a unit test under `a` on, `b` off and
     /// `not(debug_assertions)`.
     #[test]
-    fn qa_a_unit_test_seen_only_with_default_features_in_release_fails() {
+    fn a_unit_test_seen_only_with_default_features_in_release_fails() {
         let cfg = "all(test, feature = \"a\", not(feature = \"b\"), not(debug_assertions))";
         let others: &[&[&str]] = &[&[], &["--release", "--features", "b"]];
         fails_and_its_control_passes(
@@ -4811,7 +4808,7 @@ mod feature_matrix {
     /// All features, release profile: only that cell compiles a unit test under non-default `x` and
     /// `not(debug_assertions)`.
     #[test]
-    fn qa_a_unit_test_seen_only_with_all_features_in_release_fails() {
+    fn a_unit_test_seen_only_with_all_features_in_release_fails() {
         let cfg = "all(test, feature = \"x\", not(debug_assertions))";
         let others: &[&[&str]] = &[&["--release"], &["--features", "x"]];
         fails_and_its_control_passes(
@@ -4835,7 +4832,7 @@ mod feature_matrix {
     /// R-194: a ledger doctest may use validation. Premise: `cargo test --doc` runs the doctest with the dev-dependency.
     /// Negative control: the same use in a ledger unit test fails the check.
     #[test]
-    fn qa_a_ledger_doctest_using_validation_passes() {
+    fn a_ledger_doctest_using_validation_passes() {
         let toml = "crates/ledger/Cargo.toml".to_owned();
         let lib = "crates/ledger/src/lib.rs".to_owned();
         let cargo = crate_manifest("ledger", "");
@@ -4858,7 +4855,7 @@ mod feature_matrix {
     #[cfg(feature = "controls")]
     mod controls {
         use super::*;
-        // Negative controls for qa's tests in `qa_TASK-M0-01_r194.rs` (REQ-VAL-007; R-199, R-209, R-212): each runs its
+        // Negative controls for qa's tests in `feature_matrix` (REQ-VAL-007; R-199, R-209, R-212): each runs its
         // test's checks, from the shared module its test calls too (REQ-VAL-161; R-215, R-218), on a workspace they must
         // reject, so the test can fail (philosophy §4.4). A matrix case keeps its test's features and profile, with the unit
         // test's gate moved to a combination outside the 3×2 matrix (R-194's known limit): its cell's premises hold, `xtask
@@ -4868,7 +4865,7 @@ mod feature_matrix {
         use validation::negative_control;
 
         negative_control!(
-    qa_a_unit_test_seen_only_with_default_features_in_dev_fails,
+    a_unit_test_seen_only_with_default_features_in_dev_fails,
     "a unit test of kernel under `b` without a third feature `c`, in dev, which no run of the matrix builds",
     expected = "builds with validation passes xtask deps (R-187; R-194",
     fails_and_its_control_passes(
@@ -4882,7 +4879,7 @@ mod feature_matrix {
 );
 
         negative_control!(
-    qa_a_unit_test_seen_only_with_default_features_in_release_fails,
+    a_unit_test_seen_only_with_default_features_in_release_fails,
     "a unit test of ledger under `b` without a third feature `c`, in release, which no run of the matrix builds",
     expected = "builds with validation passes xtask deps (R-187; R-194",
     fails_and_its_control_passes(
@@ -4896,7 +4893,7 @@ mod feature_matrix {
 );
 
         negative_control!(
-    qa_a_unit_test_seen_only_with_all_features_in_release_fails,
+    a_unit_test_seen_only_with_all_features_in_release_fails,
     "a unit test of kernel under `x` without a second feature `y`, in release, which no run of the matrix builds",
     expected = "builds with validation passes xtask deps (R-187; R-194",
     fails_and_its_control_passes(
@@ -4910,7 +4907,7 @@ mod feature_matrix {
 );
 
         negative_control!(
-    qa_a_ledger_doctest_using_validation_passes,
+    a_ledger_doctest_using_validation_passes,
     "a ledger whose doctest runs and whose unit test uses validation, given to the doctest check",
     expected = "a ledger doctest that uses validation fails xtask deps",
     {
@@ -4938,16 +4935,15 @@ mod feature_matrix {
 
 mod feature_matrix_helpers {
     //! QA tests for TASK-M0-30, written from REQ-VAL-161 — "the helpers and inline checks in qa's
-    //! `xtask/tests/qa_TASK-M0-01_r191.rs`, `_r193.rs` and `_r194.rs` must live in shared test-support modules that each
+    //! `unit_test_use`, `_r193.rs` and `_r194.rs` must live in shared test-support modules that each
     //! test and a control can both call, so a control in a new target trips the test's own assertion and shares its
     //! inputs" — not from the implementation.
     //!
-    //! This file is such a new target for `support/qa_m0_01_r194.rs`: it uses every item of the module, including the
+    //! This file is such a new target for `r194_support`: it uses every item of the module, including the
     //! shared feature tables `A_DEFAULT_B_NOT` and `X_NOT_DEFAULT` (R-218), and runs each check on an input it must accept
     //! (the test) and on one it must reject, tripping the check's own assertion by its message (the control, R-176,
-    //! R-212). Workspaces are named `qa30_*`, apart from the cases of `qa_TASK-M0-01_r194.rs`, which write to the same
+    //! R-212). Workspaces are named `qa30_*`, apart from the cases of `feature_matrix`, which write to the same
     //! directory.
-    // The file name `qa_TASK-M0-30_…` gives a crate name that is not snake case.
 
     use super::r194_support::*;
     use std::path::{Path, PathBuf};
@@ -4973,7 +4969,7 @@ mod feature_matrix_helpers {
     /// `fails_and_its_control_passes`, called from a new target, on a ledger unit test under non-default `x` that only
     /// `--all-features` builds (dev profile), with the default cell as the other.
     #[test]
-    fn qa_m0_30_r194_case_and_control_accept_an_all_features_cell() {
+    fn case_and_control_accept_an_all_features_cell() {
         fails_and_its_control_passes(
             "qa30_all_dev_ledger",
             "ledger",
@@ -4985,7 +4981,7 @@ mod feature_matrix_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r194_case_and_control_accept_an_all_features_cell,
+        case_and_control_accept_an_all_features_cell,
         "`--features x` builds the unit test too, so the isolation premise must reject it",
         expected = "builds the unit test too, so the case does not isolate",
         fails_and_its_control_passes(
@@ -5000,7 +4996,7 @@ mod feature_matrix_helpers {
 
     /// `premise_the_cell_runs_the_unit_test` accepts the default-features cell of a unit test under `a` on, `b` off.
     #[test]
-    fn qa_m0_30_r194_cell_premise_accepts_the_cell_that_builds_the_test() {
+    fn cell_premise_accepts_the_cell_that_builds_the_test() {
         let root = with_lib(
             "qa30_cell",
             "kernel",
@@ -5011,7 +5007,7 @@ mod feature_matrix_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r194_cell_premise_accepts_the_cell_that_builds_the_test,
+        cell_premise_accepts_the_cell_that_builds_the_test,
         "`--features b` does not build the unit test, so the cell premise must reject it",
         expected = "does not run the unit test that uses validation",
         premise_the_cell_runs_the_unit_test(
@@ -5029,7 +5025,7 @@ mod feature_matrix_helpers {
 
     /// `premise_no_other_cell_builds_it` accepts a cell that does not build the unit test.
     #[test]
-    fn qa_m0_30_r194_isolation_premise_accepts_a_cell_that_does_not_build_it() {
+    fn isolation_premise_accepts_a_cell_that_does_not_build_it() {
         let root = with_lib(
             "qa30_iso",
             "kernel",
@@ -5040,7 +5036,7 @@ mod feature_matrix_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r194_isolation_premise_accepts_a_cell_that_does_not_build_it,
+        isolation_premise_accepts_a_cell_that_does_not_build_it,
         "`--all-features` builds the unit test, so the isolation premise must reject it",
         expected = "builds the unit test too, so the case does not isolate",
         premise_no_other_cell_builds_it(
@@ -5058,7 +5054,7 @@ mod feature_matrix_helpers {
 
     /// `check_the_case_fails` accepts a kernel unit test that uses validation.
     #[test]
-    fn qa_m0_30_r194_case_check_accepts_a_unit_test_use() {
+    fn case_check_accepts_a_unit_test_use() {
         let root = with_lib("qa30_case", "kernel", "", lib_rs("test", true));
         check_the_case_fails(
             "qa30_case",
@@ -5070,7 +5066,7 @@ mod feature_matrix_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r194_case_check_accepts_a_unit_test_use,
+        case_check_accepts_a_unit_test_use,
         "the same workspace without the use passes xtask deps, so the case check must reject it",
         expected = "builds with validation passes xtask deps",
         check_the_case_fails(
@@ -5084,13 +5080,13 @@ mod feature_matrix_helpers {
 
     /// `check_the_control_passes` accepts the workspace without the use.
     #[test]
-    fn qa_m0_30_r194_control_check_accepts_the_workspace_without_the_use() {
+    fn control_check_accepts_the_workspace_without_the_use() {
         let root = with_lib("qa30_control", "kernel", "", lib_rs("test", false));
         check_the_control_passes("qa30_control", &root);
     }
 
     negative_control!(
-        qa_m0_30_r194_control_check_accepts_the_workspace_without_the_use,
+        control_check_accepts_the_workspace_without_the_use,
         "a workspace with the use fails xtask deps, so the control check must reject it",
         expected = "the same workspace without the use fails xtask deps",
         check_the_control_passes(
@@ -5101,14 +5097,14 @@ mod feature_matrix_helpers {
 
     /// `premise_the_doctest_runs` and `check_the_doctest_passes` accept a ledger doctest that uses validation.
     #[test]
-    fn qa_m0_30_r194_doctest_checks_accept_a_doctest_use() {
+    fn doctest_checks_accept_a_doctest_use() {
         let root = with_lib("qa30_doc", "ledger", "", DOC_USE.to_owned());
         premise_the_doctest_runs(&root);
         check_the_doctest_passes(&root);
     }
 
     negative_control!(
-        qa_m0_30_r194_doctest_checks_accept_a_doctest_use,
+        doctest_checks_accept_a_doctest_use,
         "the same use in a ledger unit test fails xtask deps, so the doctest check must reject it",
         expected = "a ledger doctest that uses validation fails xtask deps",
         check_the_doctest_passes(&with_lib("qa30_doc_nc", "ledger", "", lib_rs("test", true),))
@@ -5116,19 +5112,19 @@ mod feature_matrix_helpers {
 
     /// `check_the_unit_test_use_fails` accepts a ledger unit test that uses validation.
     #[test]
-    fn qa_m0_30_r194_unit_test_use_check_accepts_a_unit_test_use() {
+    fn unit_test_use_check_accepts_a_unit_test_use() {
         let root = with_lib("qa30_unit", "ledger", "", lib_rs("test", true));
         check_the_unit_test_use_fails(&root);
     }
 
     negative_control!(
-        qa_m0_30_r194_unit_test_use_check_accepts_a_unit_test_use,
+        unit_test_use_check_accepts_a_unit_test_use,
         "a doctest use passes xtask deps, so the unit-test check must reject it",
         expected = "the same use in a ledger unit test passes xtask deps",
         check_the_unit_test_use_fails(&with_lib("qa30_unit_nc", "ledger", "", DOC_USE.to_owned()))
     );
 
-    /// `qa_m0_30_r194_runners_report_a_passing_doctest`'s doctest check, called by the test and its control: `cargo test
+    /// `runners_report_a_passing_doctest`'s doctest check, called by the test and its control: `cargo test
     /// --doc` on `root`'s ledger passes and reports one doctest passed.
     fn check_the_doctest_count(root: &Path) {
         let (ok, out) = cargo_test(root, "ledger", &["--doc"]);
@@ -5138,7 +5134,7 @@ mod feature_matrix_helpers {
     /// `cargo_test` and `deps`, called directly: the doctest premise's runner reports the doctest's pass, and `xtask deps`
     /// passes the doctest workspace.
     #[test]
-    fn qa_m0_30_r194_runners_report_a_passing_doctest() {
+    fn runners_report_a_passing_doctest() {
         let root = with_lib("qa30_runners", "ledger", "", DOC_USE.to_owned());
         check_the_doctest_count(&root);
         let (ok, stdout, stderr) = deps(&root);
@@ -5149,7 +5145,7 @@ mod feature_matrix_helpers {
     }
 
     negative_control!(
-        qa_m0_30_r194_runners_report_a_passing_doctest,
+        runners_report_a_passing_doctest,
         "a ledger without the doctest runs none, so the doctest-count check must reject it",
         expected = "cargo test --doc:",
         {

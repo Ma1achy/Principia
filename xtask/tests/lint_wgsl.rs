@@ -483,7 +483,7 @@ mod traps {
     }
 
     #[test]
-    fn qa_lint_wgsl_generated_file_is_clean() {
+    fn lint_wgsl_generated_file_is_clean() {
         let found = check(&generated()).expect("the generated WGSL parses and validates");
         assert!(
             found.is_empty(),
@@ -492,7 +492,7 @@ mod traps {
     }
 
     negative_control!(
-        qa_lint_wgsl_generated_file_is_clean,
+        lint_wgsl_generated_file_is_clean,
         "the generated file with an f64 helper appended is not clean",
         expected = "lint wgsl findings on the generated file",
         {
@@ -511,7 +511,7 @@ mod traps {
     const SD_STATE: &str = "fn sd_state(w: u32) -> u32 { return extractBits(w, 0u, 3u); }";
 
     #[test]
-    fn qa_lint_wgsl_i32_extract_bits_fires() {
+    fn lint_wgsl_i32_extract_bits_fires() {
         fires(
         &edit(
             SD_STATE,
@@ -522,14 +522,14 @@ mod traps {
     }
 
     negative_control!(
-        qa_lint_wgsl_i32_extract_bits_fires,
+        lint_wgsl_i32_extract_bits_fires,
         "the u32 accessor must not fire",
         expected = "rule extractBits-u32 did not fire",
         fires(&edit(SD_STATE, SD_STATE), Rule::ExtractBitsU32)
     );
 
     #[test]
-    fn qa_lint_wgsl_i32_vector_extract_bits_fires() {
+    fn lint_wgsl_i32_vector_extract_bits_fires() {
         fires(
         &format!(
             "{}\nfn fgw_signed(word: vec4<u32>) -> vec4<i32> {{ return extractBits(bitcast<vec4<i32>>(word), 25u, 7u); }}\n",
@@ -540,7 +540,7 @@ mod traps {
     }
 
     negative_control!(
-    qa_lint_wgsl_i32_vector_extract_bits_fires,
+    lint_wgsl_i32_vector_extract_bits_fires,
     "the vec4<u32> form must not fire",
     expected = "rule extractBits-u32 did not fire",
     fires(
@@ -553,7 +553,7 @@ mod traps {
 );
 
     #[test]
-    fn qa_lint_wgsl_f64_fires() {
+    fn lint_wgsl_f64_fires() {
         fires(
             &format!("{}\nfn wide(x: f64) -> f64 {{ return x; }}\n", generated()),
             Rule::NoF64,
@@ -561,7 +561,7 @@ mod traps {
     }
 
     negative_control!(
-        qa_lint_wgsl_f64_fires,
+        lint_wgsl_f64_fires,
         "an f32 helper must not fire",
         expected = "rule no-f64 did not fire",
         fires(
@@ -574,12 +574,12 @@ mod traps {
     );
 
     #[test]
-    fn qa_lint_wgsl_enable_f16_fires() {
+    fn lint_wgsl_enable_f16_fires() {
         fires(&format!("enable f16;\n{}", generated()), Rule::NoEnableF16);
     }
 
     negative_control!(
-        qa_lint_wgsl_enable_f16_fires,
+        lint_wgsl_enable_f16_fires,
         "`enable f16` in a comment is no directive and must not fire",
         expected = "rule no-enable-f16 did not fire",
         fires(
@@ -591,12 +591,12 @@ mod traps {
     const R_SH: &str = "    r_sh: array<vec2<f32>, 3>,";
 
     #[test]
-    fn qa_lint_wgsl_shadow_not_vec2_grouped_fires() {
+    fn lint_wgsl_shadow_not_vec2_grouped_fires() {
         fires(&edit(R_SH, "    r_sh: array<f32, 6>,"), Rule::Vec2Groups);
     }
 
     negative_control!(
-        qa_lint_wgsl_shadow_not_vec2_grouped_fires,
+        lint_wgsl_shadow_not_vec2_grouped_fires,
         "the vec2 shadow must not fire",
         expected = "rule vec2-groups did not fire",
         fires(&edit(R_SH, R_SH), Rule::Vec2Groups)
@@ -609,7 +609,7 @@ mod traps {
     const CLOSURE_FTLE: &str = "    _dmin_d2: u32,\n    _march_bits: u32,\n}\n\n// `SimStateBase`";
 
     #[test]
-    fn qa_lint_wgsl_word_inside_simstate_fires() {
+    fn lint_wgsl_word_inside_simstate_fires() {
         fires(
         &edit(
             CLOSURE_FTLE,
@@ -620,7 +620,7 @@ mod traps {
     }
 
     negative_control!(
-        qa_lint_wgsl_word_inside_simstate_fires,
+        lint_wgsl_word_inside_simstate_fires,
         "the SimState without a word must not fire",
         expected = "rule word-binding did not fire",
         fires(&edit(CLOSURE_FTLE, CLOSURE_FTLE), Rule::WordBinding)
@@ -632,7 +632,7 @@ mod traps {
         "@group(1) @binding(1) var<storage, read> word_buffer: array<vec4<u32>>;";
 
     #[test]
-    fn qa_lint_wgsl_state_in_group_0_fires() {
+    fn lint_wgsl_state_in_group_0_fires() {
         fires(
             &edit(
                 STATE_BIND,
@@ -643,14 +643,14 @@ mod traps {
     }
 
     negative_control!(
-        qa_lint_wgsl_state_in_group_0_fires,
+        lint_wgsl_state_in_group_0_fires,
         "the state at @group(1) @binding(0) must not fire",
         expected = "rule bindings did not fire",
         fires(&edit(STATE_BIND, STATE_BIND), Rule::Bindings)
     );
 
     #[test]
-    fn qa_lint_wgsl_word_at_wrong_binding_fires() {
+    fn lint_wgsl_word_at_wrong_binding_fires() {
         fires(
             &edit(
                 WORD_BIND,
@@ -661,14 +661,14 @@ mod traps {
     }
 
     negative_control!(
-        qa_lint_wgsl_word_at_wrong_binding_fires,
+        lint_wgsl_word_at_wrong_binding_fires,
         "the word at @group(1) @binding(1) must not fire",
         expected = "rule bindings did not fire",
         fires(&edit(WORD_BIND, WORD_BIND), Rule::Bindings)
     );
 
     #[test]
-    fn qa_lint_wgsl_state_buffer_of_base_fires() {
+    fn lint_wgsl_state_buffer_of_base_fires() {
         fires(
             &edit(
                 STATE_BIND,
@@ -683,7 +683,7 @@ mod traps {
     }
 
     negative_control!(
-        qa_lint_wgsl_state_buffer_of_base_fires,
+        lint_wgsl_state_buffer_of_base_fires,
         "array<SimStateFTLE> must not fire",
         expected = "rule bindings did not fire",
         fires(&edit(STATE_BIND, STATE_BIND), Rule::Bindings)
@@ -692,7 +692,7 @@ mod traps {
     const WORD_BINDING_CONST: &str = "const WORD_BINDING: u32 = 1u;";
 
     #[test]
-    fn qa_lint_wgsl_binding_constant_differs_from_attribute_fires() {
+    fn lint_wgsl_binding_constant_differs_from_attribute_fires() {
         fires(
             &edit(WORD_BINDING_CONST, "const WORD_BINDING: u32 = 2u;"),
             Rule::Bindings,
@@ -700,7 +700,7 @@ mod traps {
     }
 
     negative_control!(
-        qa_lint_wgsl_binding_constant_differs_from_attribute_fires,
+        lint_wgsl_binding_constant_differs_from_attribute_fires,
         "WORD_BINDING = 1u must not fire",
         expected = "rule bindings did not fire",
         fires(
@@ -710,7 +710,7 @@ mod traps {
     );
 
     #[test]
-    fn qa_lint_wgsl_extra_group_0_binding_fires() {
+    fn lint_wgsl_extra_group_0_binding_fires() {
         fires(
             &format!(
                 "{}\n@group(0) @binding(0) var<uniform> frame: vec4<u32>;\n",
@@ -721,7 +721,7 @@ mod traps {
     }
 
     negative_control!(
-        qa_lint_wgsl_extra_group_0_binding_fires,
+        lint_wgsl_extra_group_0_binding_fires,
         "a uniform in group 2 must not fire",
         expected = "rule bindings did not fire",
         fires(
@@ -741,7 +741,7 @@ mod traps {
     const STATE_OF_READER: &str = "fn state_of(i: u32) -> u32 { return sample_read(i, 0.0, false, vec3<f32>(1.0), ReadParams(1.0, 1.0, 1u, 1u)).state; }";
 
     #[test]
-    fn qa_lint_wgsl_state_read_outside_sample_state_fires() {
+    fn lint_wgsl_state_read_outside_sample_state_fires() {
         fires(
             &format!(
                 "{}\nfn state_of(i: u32) -> u32 {{ return simstate_buffer[i].packed_a; }}\n",
@@ -753,7 +753,7 @@ mod traps {
     }
 
     negative_control!(
-        qa_lint_wgsl_state_read_outside_sample_state_fires,
+        lint_wgsl_state_read_outside_sample_state_fires,
         "reading through sample_read must not fire",
         expected = "rule sample-only did not fire",
         fires_in(read_side_with(STATE_OF_READER), Rule::SampleOnly)
@@ -765,7 +765,7 @@ mod traps {
     const FS_READER: &str = "@fragment\nfn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> { let w = sample_read(u32(p.x), 0.0, false, vec3<f32>(1.0), ReadParams(1.0, 1.0, 1u, 1u)).word; return vec4<f32>(f32(w.w)); }";
 
     #[test]
-    fn qa_lint_wgsl_word_read_in_entry_point_fires() {
+    fn lint_wgsl_word_read_in_entry_point_fires() {
         fires(
         &format!(
             "{}\n@fragment\nfn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {{ let w = word_buffer[u32(p.x)]; return vec4<f32>(f32(w.w)); }}\n",
@@ -777,7 +777,7 @@ mod traps {
     }
 
     negative_control!(
-        qa_lint_wgsl_word_read_in_entry_point_fires,
+        lint_wgsl_word_read_in_entry_point_fires,
         "an entry point reading through sample_read must not fire",
         expected = "rule sample-only did not fire",
         fires_in(read_side_with(FS_READER), Rule::SampleOnly)
@@ -836,7 +836,7 @@ mod sample_read {
     const OUT: &str = "    var out: SimState;\n";
 
     #[test]
-    fn qa_lint_per_member_whole_struct_load_in_sample_read_fires() {
+    fn lint_per_member_whole_struct_load_in_sample_read_fires() {
         fires(
             &edited(
                 OUT,
@@ -847,7 +847,7 @@ mod sample_read {
     }
 
     negative_control!(
-        qa_lint_per_member_whole_struct_load_in_sample_read_fires,
+        lint_per_member_whole_struct_load_in_sample_read_fires,
         "one more member load must not fire",
         expected = "rule per-member did not fire",
         fires(
@@ -860,7 +860,7 @@ mod sample_read {
     );
 
     #[test]
-    fn qa_lint_per_member_whole_struct_returned_fires() {
+    fn lint_per_member_whole_struct_returned_fires() {
         // a sample_state-style reader, R-343's old form, appended beside the read side
         let rs = format!(
             "{}\nfn sample_state(i: u32) -> SimStateFTLE {{ return simstate_buffer[i]; }}\n",
@@ -872,7 +872,7 @@ mod sample_read {
     }
 
     negative_control!(
-        qa_lint_per_member_whole_struct_returned_fires,
+        lint_per_member_whole_struct_returned_fires,
         "a helper that takes a loaded member, not the buffer, must not fire",
         expected = "rule per-member did not fire",
         {
@@ -890,7 +890,7 @@ mod sample_read {
     const HEAD: &str = "fn sample_read(i: u32,";
 
     #[test]
-    fn qa_lint_per_member_buffers_at_different_indices_fires() {
+    fn lint_per_member_buffers_at_different_indices_fires() {
         let rs = read(READ_SIDE_FILE);
         assert!(rs.contains(HEAD) && rs.contains("word_buffer[i]"));
         let rs = rs
@@ -903,7 +903,7 @@ mod sample_read {
     }
 
     negative_control!(
-        qa_lint_per_member_buffers_at_different_indices_fires,
+        lint_per_member_buffers_at_different_indices_fires,
         "a second argument unused for indexing must not fire",
         expected = "rule per-member did not fire",
         {
@@ -1035,7 +1035,7 @@ mod contract_record {
         assert_eq!(
             starts.len(),
             1,
-            "qa_m2_87: heading {wanted:?} found {} times, want once",
+            "heading {wanted:?} found {} times, want once",
             starts.len()
         );
         text.lines()
@@ -1055,7 +1055,7 @@ mod contract_record {
             .collect();
         assert!(
             missing.is_empty(),
-            "qa_m2_87: the record contract misses: {}",
+            "the record contract misses: {}",
             missing.join("; ")
         );
     }
@@ -1095,7 +1095,7 @@ mod contract_record {
             for quote in was_quotes(note) {
                 assert!(
                     rest.contains(&norm(&quote)),
-                    "qa_m2_87: {name}'s *Was* quote is not kept in the contract: {quote:?}"
+                    "{name}'s *Was* quote is not kept in the contract: {quote:?}"
                 );
                 checked += 1;
             }
@@ -1104,14 +1104,14 @@ mod contract_record {
     }
 
     #[test]
-    fn qa_m2_87_record_contract_states_every_element_of_req_int_115() {
+    fn record_contract_states_every_element_of() {
         check_states_everything(&section(&read(LOWERING), HEADING));
     }
 
     negative_control!(
-        qa_m2_87_record_contract_states_every_element_of_req_int_115,
+        record_contract_states_every_element_of,
         "the section with its route bullet (R-995) and its tier-3 bullet (R-989 Q2 (i)) taken out",
-        expected = "qa_m2_87: the record contract misses: the route (R-995)",
+        expected = "the record contract misses: the route (R-995)",
         {
             let body: String = section(&read(LOWERING), HEADING)
                 .lines()
@@ -1123,7 +1123,7 @@ mod contract_record {
     );
 
     #[test]
-    fn qa_m2_87_every_was_quote_is_kept_verbatim() {
+    fn every_was_quote_is_kept_verbatim() {
         let mut checked = 0;
         for rel in [LOWERING, SCHEDULER, DECODER] {
             checked += check_was_kept(rel, &read(rel));
@@ -1131,14 +1131,14 @@ mod contract_record {
         // The lowering contract's Part 3 note quotes two clauses, the scheduler contract's Part 5 note four.
         assert!(
             checked >= 6,
-            "qa_m2_87: only {checked} *Was* quotes found in TASK-M2-87's notes, want at least 6"
+            "only {checked} *Was* quotes found in TASK-M2-87's notes, want at least 6"
         );
     }
 
     negative_control!(
-    qa_m2_87_every_was_quote_is_kept_verbatim,
+    every_was_quote_is_kept_verbatim,
     "the scheduler contract with the replaced DECODE_MODE paragraph's sentence removed, its *Was* quote then kept nowhere",
-    expected = "qa_m2_87: docs/contracts/principia_scheduler_contract.md's *Was* quote is not kept in the contract",
+    expected = "docs/contracts/principia_scheduler_contract.md's *Was* quote is not kept in the contract",
     {
         let text = read(SCHEDULER);
         let original = "When `DECODE_MODE` is set, the reference IC `x₀` and the Jacobian `J_D` travel in a \
@@ -1162,10 +1162,7 @@ mod contract_record {
     fn check_pointers(texts: &[(&str, String)], requirements: &str) {
         for (name, text) in texts {
             let pointed = notes(text).iter().any(|n| n.contains(HEADING));
-            assert!(
-                pointed,
-                "qa_m2_87: {name} has no TASK-M2-87 note naming {HEADING:?}"
-            );
+            assert!(pointed, "{name} has no TASK-M2-87 note naming {HEADING:?}");
         }
         let req = requirements
             .split("\n- id: ")
@@ -1173,12 +1170,12 @@ mod contract_record {
             .expect("REQ-INT-115 is in docs/history/requirements.yaml");
         assert!(
             req.contains(&format!("section: {HEADING}")),
-            "qa_m2_87: REQ-INT-115's source does not name {HEADING:?}"
+            "REQ-INT-115's source does not name {HEADING:?}"
         );
     }
 
     #[test]
-    fn qa_m2_87_pointers_name_the_record_contract() {
+    fn pointers_name_the_record_contract() {
         // The section exists once (section() panics otherwise).
         let _ = section(&read(LOWERING), HEADING);
         let texts: Vec<(&str, String)> = [SCHEDULER, DECODER]
@@ -1189,24 +1186,23 @@ mod contract_record {
     }
 
     negative_control!(
-    qa_m2_87_pointers_name_the_record_contract,
-    "the scheduler contract's pointer naming a heading that does not exist",
-    expected =
-        "qa_m2_87: docs/contracts/principia_scheduler_contract.md has no TASK-M2-87 note naming",
-    {
-        let texts: Vec<(&str, String)> = [SCHEDULER, DECODER]
-            .into_iter()
-            .map(|rel| {
-                let text = read(rel);
-                let text = if rel == SCHEDULER {
-                    text.replace(HEADING, "The record contract (CPU to GPU)")
-                } else {
-                    text
-                };
-                (rel, text)
-            })
-            .collect();
-        check_pointers(&texts, &read("docs/history/requirements.yaml"))
-    }
-);
+        pointers_name_the_record_contract,
+        "the scheduler contract's pointer naming a heading that does not exist",
+        expected = "docs/contracts/principia_scheduler_contract.md has no TASK-M2-87 note naming",
+        {
+            let texts: Vec<(&str, String)> = [SCHEDULER, DECODER]
+                .into_iter()
+                .map(|rel| {
+                    let text = read(rel);
+                    let text = if rel == SCHEDULER {
+                        text.replace(HEADING, "The record contract (CPU to GPU)")
+                    } else {
+                        text
+                    };
+                    (rel, text)
+                })
+                .collect();
+            check_pointers(&texts, &read("docs/history/requirements.yaml"))
+        }
+    );
 }

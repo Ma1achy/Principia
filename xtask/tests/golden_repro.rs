@@ -303,12 +303,12 @@ mod repro_edges {
     }
 
     #[test]
-    fn qa_m006_repro_line_on_last_row_reported() {
+    fn repro_line_on_last_row_reported() {
         check_last_row_reported(129);
     }
 
     negative_control!(
-        qa_m006_repro_line_on_last_row_reported,
+        repro_line_on_last_row_reported,
         "arm b's height set to 128, one row short of row_128",
         expected = "a line on the arm's last row was refused",
         check_last_row_reported(128)
@@ -330,13 +330,13 @@ mod repro_edges {
     }
 
     #[test]
-    fn qa_m006_repro_line_one_past_edge_refused() {
+    fn repro_line_one_past_edge_refused() {
         check_one_past_refused("height", 128);
         check_one_past_refused("width", 255);
     }
 
     negative_control!(
-        qa_m006_repro_line_one_past_edge_refused,
+        repro_line_one_past_edge_refused,
         "arm b's height set to 129, which holds row_128",
         expected = "a line one pixel past the arm's image was not refused",
         check_one_past_refused("height", 129)
@@ -360,7 +360,7 @@ mod repro_edges {
     }
 
     #[test]
-    fn qa_m006_repro_distinct_large_integers_differ() {
+    fn repro_distinct_large_integers_differ() {
         check_integers_differ(
             json!(9_223_372_036_854_775_808u64),
             json!(9_223_372_036_854_775_809u64),
@@ -372,7 +372,7 @@ mod repro_edges {
     }
 
     negative_control!(
-        qa_m006_repro_distinct_large_integers_differ,
+        repro_distinct_large_integers_differ,
         "the same integer in both arms",
         expected = "two different integers were taken as one value",
         check_integers_differ(
@@ -428,12 +428,12 @@ mod repro_edges {
     }
 
     #[test]
-    fn qa_m006_repro_interior_line_profiles() {
+    fn repro_interior_line_profiles() {
         check_interior_profiles([0, 1]);
     }
 
     negative_control!(
-        qa_m006_repro_interior_line_profiles,
+        repro_interior_line_profiles,
         "the arms' steps swapped in the expectation",
         expected = "an interior line's profile is not the analytic gradient",
         check_interior_profiles([1, 0])
@@ -469,12 +469,12 @@ mod repro_edges {
     }
 
     #[test]
-    fn qa_m006_repro_report_gives_each_arm_configuration() {
+    fn repro_report_gives_each_arm_configuration() {
         check_report_configurations(&selftest_report());
     }
 
     negative_control!(
-        qa_m006_repro_report_gives_each_arm_configuration,
+        repro_report_gives_each_arm_configuration,
         "the report with arm b's configuration line removed",
         expected = "the report does not give arm b's configuration",
         check_report_configurations(
@@ -517,12 +517,12 @@ mod repro_edges {
     }
 
     #[test]
-    fn qa_m006_symptom_metrics_known_values() {
+    fn symptom_metrics_known_values() {
         check_symptoms_known(vec![255, 255, 255, 255, 255, 255, 255, 0, 255, 0, 0, 0]);
     }
 
     negative_control!(
-        qa_m006_symptom_metrics_known_values,
+        symptom_metrics_known_values,
         "an all-white image in place of the known one",
         expected = "a symptom metric is not its known value",
         check_symptoms_known(vec![255; 12])
@@ -575,7 +575,7 @@ mod repro_edges {
     }
 
     #[test]
-    fn qa_m006_case_line_outside_or_malformed_refused() {
+    fn case_line_outside_or_malformed_refused() {
         let (edge, _dir) = load_with_line("edge", json!([255, 255]), json!([0, 255]));
         let edge = edge.expect("a line on the last row loads");
         assert_eq!(
@@ -592,7 +592,7 @@ mod repro_edges {
     }
 
     negative_control!(
-        qa_m006_case_line_outside_or_malformed_refused,
+        case_line_outside_or_malformed_refused,
         "a line on the image's last row given to the refusal check",
         expected = "a line that is not two pixels inside the image was loaded",
         check_bad_lines_refused(&[(json!([255, 255]), json!([0, 255]))])
@@ -631,7 +631,7 @@ mod repro_edges {
     }
 
     #[test]
-    fn qa_m006_diff_known_values() {
+    fn diff_known_values() {
         let mut render = vec![10u8; 18];
         render[9] = 11; // (0, 1) red, +1
         render[16] = 5; // (2, 1) green, -5
@@ -639,7 +639,7 @@ mod repro_edges {
     }
 
     negative_control!(
-        qa_m006_diff_known_values,
+        diff_known_values,
         "a render identical to its reference",
         expected = "the diff is not its known value",
         check_diff_known(vec![10; 18])
@@ -691,12 +691,12 @@ mod repro_edges {
     }
 
     #[test]
-    fn qa_m006_symptom_each_channel_mean() {
+    fn symptom_each_channel_mean() {
         check_channel_means([10, 20, 30]);
     }
 
     negative_control!(
-        qa_m006_symptom_each_channel_mean,
+        symptom_each_channel_mean,
         "the pixel's channels reversed",
         expected = "a channel mean is not that channel's value",
         check_channel_means([30, 20, 10])
@@ -717,7 +717,7 @@ mod repro_edges {
     }
 
     #[test]
-    fn qa_m006_case_symptom_colour_malformed_refused() {
+    fn case_symptom_colour_malformed_refused() {
         let (case, _dir) = load_with_symptoms(
             "ok",
             json!([{ "name": "c", "kind": "count", "rgb": [255, 0, 255] }]),
@@ -732,7 +732,7 @@ mod repro_edges {
     }
 
     negative_control!(
-        qa_m006_case_symptom_colour_malformed_refused,
+        case_symptom_colour_malformed_refused,
         "a three-channel colour given to the refusal check",
         expected = "a colour that is not three channels in 0..=255 was loaded",
         check_bad_rgb_refused(&[json!([255, 0, 255])])

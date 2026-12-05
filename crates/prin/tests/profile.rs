@@ -2328,7 +2328,7 @@ mod usage {
     }
 
     #[test]
-    fn qa_prin_help_succeeds_and_prints_usage() {
+    fn prin_help_succeeds_and_prints_usage() {
         let out = prin(&["--help"]);
         check_help_succeeds(&out);
         let text = String::from_utf8_lossy(&out.stdout);
@@ -2339,21 +2339,21 @@ mod usage {
     }
 
     #[test]
-    fn qa_prin_refuses_an_unknown_argument() {
+    fn prin_refuses_an_unknown_argument() {
         // Control: the binary distinguishes --help from anything else, so the test above can fail.
         let out = prin(&["--qa-no-such-flag"]);
         check_refused(&out);
     }
 
     validation::negative_control!(
-        qa_prin_help_succeeds_and_prints_usage,
+        prin_help_succeeds_and_prints_usage,
         "an unknown flag fails, so the --help check must fail on it",
         expected = "prin --help fails",
         check_help_succeeds(&prin(&["--qa-no-such-flag"]))
     );
 
     validation::negative_control!(
-        qa_prin_refuses_an_unknown_argument,
+        prin_refuses_an_unknown_argument,
         "--help succeeds, so the refusal check must fail on it",
         expected = "prin accepts an unknown flag",
         check_refused(&prin(&["--help"]))
@@ -2610,14 +2610,14 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_file_is_json_lines_against_schema_v1() {
+    fn profile_file_is_json_lines_against_schema_v1() {
         for frames in [0u64, 1, 6] {
             check_json_lines(&run_synthetic(frames), frames as usize);
         }
     }
 
     validation::negative_control!(
-        qa_profile_file_is_json_lines_against_schema_v1,
+        profile_file_is_json_lines_against_schema_v1,
         "a pretty-printed header line must fail the JSON Lines check",
         expected = "not a header",
         {
@@ -2673,7 +2673,7 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_file_header_has_build_hash_and_canonical_config() {
+    fn profile_file_header_has_build_hash_and_canonical_config() {
         let commit = head_commit();
         for frames in [0u64, 3, 1234] {
             check_header(&run_synthetic(frames), frames, commit.as_deref());
@@ -2681,7 +2681,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_file_header_has_build_hash_and_canonical_config,
+        profile_file_header_has_build_hash_and_canonical_config,
         "a header whose config is out of canonical key order must fail the check",
         expected = "is not the canonical",
         {
@@ -2696,14 +2696,14 @@ mod cli {
     );
 
     validation::negative_control!(
-        qa_profile_file_header_has_build_hash_and_canonical_config_commit,
+        profile_file_header_has_build_hash_and_canonical_config_commit,
         "a header naming another commit must fail the check",
         expected = "is not the build's commit",
         check_header(&run_synthetic(1), 1, Some(&"0".repeat(40)))
     );
 
     #[test]
-    fn qa_profile_file_header_has_build_hash_and_canonical_config_commit() {
+    fn profile_file_header_has_build_hash_and_canonical_config_commit() {
         check_header(&run_synthetic(1), 1, head_commit().as_deref());
     }
 
@@ -2730,13 +2730,13 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_file_reads_back() {
+    fn profile_file_reads_back_typed() {
         let text = run_synthetic(4);
         check_reads_back(&write("readback.jsonl", &text), 4);
     }
 
     validation::negative_control!(
-        qa_profile_file_reads_back,
+        profile_file_reads_back_typed,
         "a file with an extra header key must not read back",
         expected = "the reader rejects the file",
         {
@@ -2800,7 +2800,7 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_scenario_same_count_and_sequence_twice() {
+    fn profile_scenario_same_count_and_sequence_twice() {
         for frames in [1usize, 9] {
             check_same_run(
                 &run_synthetic(frames as u64),
@@ -2811,7 +2811,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_scenario_same_count_and_sequence_twice,
+        profile_scenario_same_count_and_sequence_twice,
         "a run with one scope renamed must fail the same-sequence check",
         expected = "sequences differ",
         {
@@ -2825,14 +2825,14 @@ mod cli {
     );
 
     validation::negative_control!(
-        qa_profile_scenario_same_count_and_sequence_twice_count,
+        profile_scenario_same_count_and_sequence_twice_count,
         "a run one frame short must fail the frame-count check",
         expected = "the second run has 2 frames",
         check_same_run(&run_synthetic(3), &run_synthetic(2), 3)
     );
 
     #[test]
-    fn qa_profile_scenario_same_count_and_sequence_twice_count() {
+    fn profile_scenario_same_count_and_sequence_twice_count() {
         check_same_run(&run_synthetic(3), &run_synthetic(3), 3);
     }
 
@@ -2864,7 +2864,7 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_scenario_unregistered_name_refused() {
+    fn profile_scenario_unregistered_name_refused() {
         for name in [
             "deep_zoom_03",
             "synthetic",
@@ -2876,7 +2876,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_scenario_unregistered_name_refused,
+        profile_scenario_unregistered_name_refused,
         "the registered scenario must not be refused",
         expected = "was not refused",
         check_refused("synthetic_frames")
@@ -3046,12 +3046,12 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_diff_six_percent_each_scope_kind() {
+    fn profile_diff_six_percent_each_scope_kind() {
         check_six_percent(&raised_six_percent());
     }
 
     validation::negative_control!(
-        qa_profile_diff_six_percent_each_scope_kind,
+        profile_diff_six_percent_each_scope_kind,
         "a 4% rise must fail the 6% check at 5%",
         expected = "does not exit as a regression at --threshold 5%",
         check_six_percent(&[(
@@ -3084,7 +3084,7 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_diff_speedup_is_not_a_regression() {
+    fn profile_diff_speedup_is_not_a_regression() {
         let mut faster = base_times();
         scale(&mut faster.inner, 0.94);
         scale(&mut faster.frame, 0.5);
@@ -3093,7 +3093,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_diff_speedup_is_not_a_regression,
+        profile_diff_speedup_is_not_a_regression,
         "a slow-down must fail the speed-up check",
         expected = "is called a regression",
         {
@@ -3107,7 +3107,7 @@ mod cli {
     /// means): with 20 frames, the 19th of the sorted samples. Raising only the slowest frame of a scope, ten-fold, leaves
     /// its p95, so it is no regression, though its mean and max rise far; raising the slowest two raises the p95.
     #[test]
-    fn qa_profile_diff_compares_p95_not_mean_or_max() {
+    fn profile_diff_compares_p95_not_mean_or_max() {
         let mut tail = base_times();
         let last = tail.inner.len() - 1;
         tail.inner[last] *= 10.0; // 20 -> 200 ms: the max and the mean rise, the p95 (19 ms) does not.
@@ -3119,7 +3119,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_diff_compares_p95_not_mean_or_max,
+        profile_diff_compares_p95_not_mean_or_max,
         "a rise below the p95 alone must not be taken for a regression",
         expected = "is not a regression",
         {
@@ -3133,7 +3133,7 @@ mod cli {
     /// NEW splits `inner` into two occurrences per frame, each half of 1.06× the base: the sum is 6% up, each occurrence
     /// 47% down.
     #[test]
-    fn qa_profile_diff_repeated_scope_sums() {
+    fn profile_diff_repeated_scope_sums() {
         let mut split = base_times();
         scale(&mut split.inner, 1.06);
         split.inner_split = 2;
@@ -3152,7 +3152,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_diff_repeated_scope_sums,
+        profile_diff_repeated_scope_sums,
         "a split with the same sum must not be a regression",
         expected = "is not a regression",
         {
@@ -3169,7 +3169,7 @@ mod cli {
 
     /// From a base p95 of 0, any rise is a regression (render_gui_spec § "Profiler"); 0 to 0 is none.
     #[test]
-    fn qa_profile_diff_from_zero() {
+    fn profile_diff_from_zero() {
         let mut zero = base_times();
         zero.blit = vec![0.0; 20];
         let mut risen = zero.clone();
@@ -3179,7 +3179,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_diff_from_zero,
+        profile_diff_from_zero,
         "a rise to 0 from 0 must not be a regression",
         expected = "is not a regression",
         {
@@ -3215,7 +3215,7 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_diff_missing_scope_listed_not_failed() {
+    fn profile_diff_missing_scope_listed_not_failed() {
         let mut renamed = base_times();
         renamed.inner_name = "renamed_scope";
         scale(&mut renamed.inner, 3.0); // A large rise under the new name: not compared.
@@ -3225,7 +3225,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_diff_missing_scope_listed_not_failed,
+        profile_diff_missing_scope_listed_not_failed,
         "a missing scope beside a real regression must not be read as a pass",
         expected = "a renamed scope gives exit Some(1), not 0",
         {
@@ -3249,7 +3249,7 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_diff_unreadable_file_refused() {
+    fn profile_diff_unreadable_file_refused() {
         let good = trace(&base_times());
         let pretty: Vec<String> = good
             .lines()
@@ -3263,7 +3263,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_diff_unreadable_file_refused,
+        profile_diff_unreadable_file_refused,
         "a readable NEW must not be refused",
         expected = "gives exit Some(0)",
         check_unreadable_refused(&trace(&base_times()))
@@ -3303,7 +3303,7 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_diff_threshold_is_exact() {
+    fn profile_diff_threshold_is_exact_one_ulp_above() {
         // 100 -> 107 is a rise of exactly 7%. In floating point, (107 - 100) / 100 * 100 is
         // 7.000000000000001, above 7.
         check_exact(100.0, 107.0, "7%");
@@ -3318,7 +3318,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_diff_threshold_is_exact,
+        profile_diff_threshold_is_exact_one_ulp_above,
         "one ulp above 7% must not pass as exactly 7%",
         expected = "is called a regression at --threshold 7%",
         check_passes(
@@ -3366,7 +3366,7 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_diff_new_without_frames_exits_2() {
+    fn profile_diff_new_without_frames_exits_2() {
         let (header, frames, summary) = split_trace(&trace(&base_times()));
         check_no_frames_exits_2(
             &format!("{header}\n{summary}\n"),
@@ -3383,7 +3383,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_diff_new_without_frames_exits_2,
+        profile_diff_new_without_frames_exits_2,
         "a NEW with one frame record must not exit 2",
         expected = "a NEW with one frame record gives exit Some(",
         {
@@ -3462,7 +3462,7 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_diff_incomplete_trace_says_so_and_compares() {
+    fn profile_diff_incomplete_trace_says_so_and_compares() {
         let base = trace(&base_times());
         let mut raised = base_times();
         scale(&mut raised.outer, 1.06);
@@ -3494,7 +3494,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_diff_incomplete_trace_says_so_and_compares,
+        profile_diff_incomplete_trace_says_so_and_compares,
         "a complete NEW must not satisfy the incomplete check",
         expected = "does not print \"session incomplete\"",
         {
@@ -3504,7 +3504,7 @@ mod cli {
     );
 
     validation::negative_control!(
-        qa_profile_diff_incomplete_trace_says_so_and_compares_bytes,
+        profile_diff_incomplete_trace_says_so_and_compares_bytes,
         "a wrong dropped-byte count must fail the check",
         expected = "does not state the 174 bytes dropped",
         {
@@ -3521,7 +3521,7 @@ mod cli {
     );
 
     #[test]
-    fn qa_profile_diff_incomplete_trace_says_so_and_compares_bytes() {
+    fn profile_diff_incomplete_trace_says_so_and_compares_bytes() {
         let base = trace(&base_times());
         check_incomplete(
             &base,
@@ -3536,7 +3536,7 @@ mod cli {
     /// A malformed line that ends in a newline stays an error: the diff exits 2. A cut-off line after the summary line is
     /// not: that file is a complete session, read and compared, its dropped bytes stated without "session incomplete".
     #[test]
-    fn qa_profile_diff_cut_line_with_newline_is_unreadable() {
+    fn profile_diff_cut_line_with_newline_is_unreadable() {
         let base = trace(&base_times());
         let (header, frames, summary) = split_trace(&base);
         check_unreadable_refused(&format!("{}\n", incomplete(&base, true)));
@@ -3562,7 +3562,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_diff_cut_line_with_newline_is_unreadable,
+        profile_diff_cut_line_with_newline_is_unreadable,
         "a cut-off last line with no newline is read, so must fail the unreadable check",
         expected = "gives exit Some(0)",
         check_unreadable_refused(&incomplete(&trace(&base_times()), true))
@@ -3639,7 +3639,7 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_show_pretty_indents_and_keeps_values() {
+    fn profile_show_pretty_indents_and_keeps_values() {
         for file in [show_fixture(), run_synthetic(3)] {
             let path = write("show.jsonl", &file);
             let out = show(&path, true);
@@ -3651,7 +3651,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_show_pretty_indents_and_keeps_values,
+        profile_show_pretty_indents_and_keeps_values,
         "a printout with one value changed must fail the same-values check",
         expected = "does not parse to the same values",
         {
@@ -3665,7 +3665,7 @@ mod cli {
     );
 
     validation::negative_control!(
-        qa_profile_show_pretty_indents_and_keeps_values_indent,
+        profile_show_pretty_indents_and_keeps_values_indent,
         "the compact file itself must fail the indentation check",
         expected = "is not indented",
         {
@@ -3675,7 +3675,7 @@ mod cli {
     );
 
     #[test]
-    fn qa_profile_show_pretty_indents_and_keeps_values_indent() {
+    fn profile_show_pretty_indents_and_keeps_values_indent() {
         let file = show_fixture();
         let out = show(&write("show2.jsonl", &file), true);
         check_pretty(&file, &String::from_utf8(out.stdout).unwrap());
@@ -3724,20 +3724,20 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_no_gpu_synthetic_header() {
+    fn profile_no_gpu_synthetic_header() {
         let text = run_synthetic(2);
         check_no_gpu(text.lines().next().unwrap());
     }
 
     validation::negative_control!(
-        qa_profile_no_gpu_synthetic_header,
+        profile_no_gpu_synthetic_header,
         "a header with a GPU must fail the no-GPU check",
         expected = "is not \"none\"",
         check_no_gpu(&serde_json::to_string(&gpu_header_line()).unwrap())
     );
 
     validation::negative_control!(
-        qa_profile_no_gpu_synthetic_header_missing_key,
+        profile_no_gpu_synthetic_header_missing_key,
         "a no-GPU header that drops precision's key must fail the check",
         expected = "precision is not present and null",
         {
@@ -3749,7 +3749,7 @@ mod cli {
     );
 
     #[test]
-    fn qa_profile_no_gpu_synthetic_header_missing_key() {
+    fn profile_no_gpu_synthetic_header_missing_key() {
         let text = run_synthetic(1);
         check_no_gpu(text.lines().next().unwrap());
     }
@@ -3812,7 +3812,7 @@ mod cli {
 
     /// `prin profile --scenario synthetic_frames` runs and writes its trace, and opens no GPU adapter.
     #[test]
-    fn qa_profile_no_gpu_run_requests_no_adapter() {
+    fn profile_no_gpu_run_requests_no_adapter() {
         let path = scratch("no_adapter.jsonl");
         let out = with_load_log(Command::new(env!("CARGO_BIN_EXE_prin")).args([
             "profile",
@@ -3830,7 +3830,7 @@ mod cli {
     }
 
     validation::negative_control!(
-    qa_profile_no_gpu_run_requests_no_adapter,
+    profile_no_gpu_run_requests_no_adapter,
     "a process that opens a GPU adapter (this binary, as a child, through the GPU harness) must fail the check",
     expected = "loaded a GPU driver, so it opened a GPU adapter",
     {
@@ -3843,7 +3843,7 @@ mod cli {
         let out = with_load_log(
             Command::new(std::env::current_exe().unwrap())
                 .args([
-                    "cli::qa_profile_no_gpu_run_requests_no_adapter::negative_control",
+                    "cli::profile_no_gpu_run_requests_no_adapter::negative_control",
                     "--exact",
                     "--nocapture",
                     "--test-threads=1",
@@ -3905,7 +3905,7 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_no_gpu_typed_and_schema_accept_none() {
+    fn profile_no_gpu_typed_and_schema_accept_none() {
         for api in ["none", "metal", "vulkan", "dx12", "webgpu"] {
             check_api(api, true);
         }
@@ -3915,7 +3915,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_no_gpu_typed_and_schema_accept_none,
+        profile_no_gpu_typed_and_schema_accept_none,
         "an api outside the five must not be taken as accepted",
         expected = "rejects a no-GPU header with api \"opengl\"",
         check_api("opengl", true)
@@ -3940,7 +3940,7 @@ mod cli {
     }
 
     #[test]
-    fn qa_profile_no_gpu_null_is_not_a_missing_key() {
+    fn profile_no_gpu_null_is_not_a_missing_key() {
         for (parent, key) in [
             ("/header/backend", "driver"),
             ("/header/device", "gpu"),
@@ -3953,7 +3953,7 @@ mod cli {
     }
 
     validation::negative_control!(
-        qa_profile_no_gpu_null_is_not_a_missing_key,
+        profile_no_gpu_null_is_not_a_missing_key,
         "dropping a key that does not exist leaves a valid header, which must fail the check",
         expected = "the typed reader accepts a header without /header/device/absent",
         check_missing_key_rejected("/header/device", "absent")
@@ -4065,7 +4065,7 @@ mod diff_base {
     }
 
     #[test]
-    fn qa_profile_diff_base_without_frames_exits_2() {
+    fn profile_diff_base_without_frames_exits_2() {
         let (header, frames, summary) = split(&synthetic());
         check_base_refused(
             &format!("{header}\n{summary}\n"),
@@ -4082,7 +4082,7 @@ mod diff_base {
     }
 
     validation::negative_control!(
-        qa_profile_diff_base_without_frames_exits_2,
+        profile_diff_base_without_frames_exits_2,
         "a BASE with one frame record must not exit 2",
         expected = "a BASE with one frame record gives exit Some(",
         {
@@ -4105,8 +4105,8 @@ mod frames_and_cores {
     //!   every key present (an absent value is `null`); a `cpu_cores` key is not schema v1, for the typed reader or for
     //!   `profile_v1.json`; the typed writer writes a `None` total as a present `null`.
     //!
-    //! A BASE or NEW with no frame records is tested by `qa_profile_diff_base_without_frames_exits_2` and
-    //! `qa_profile_diff_new_without_frames_exits_2`.
+    //! A BASE or NEW with no frame records is tested by `profile_diff_base_without_frames_exits_2` and
+    //! `profile_diff_new_without_frames_exits_2`.
     use std::path::Path;
     use std::process::{Command, Output};
 
@@ -4186,14 +4186,14 @@ mod frames_and_cores {
     }
 
     #[test]
-    fn qa_r327_config_frames_is_a_json_number() {
+    fn config_frames_is_a_json_number() {
         for frames in [1u32, 7] {
             check_frames_number(&synthetic_header(frames), frames);
         }
     }
 
     validation::negative_control!(
-    qa_r327_config_frames_is_a_json_number,
+    config_frames_is_a_json_number,
     "a header whose frames is written as a string, as a u64 field would be, must fail the check",
     expected = "not a JSON integer",
     {
@@ -4215,7 +4215,7 @@ mod frames_and_cores {
     }
 
     #[test]
-    fn qa_r327_frames_past_u32_refused() {
+    fn frames_past_u32_refused() {
         for n in [
             (u64::from(u32::MAX) + 1).to_string(),
             u64::MAX.to_string(),
@@ -4226,7 +4226,7 @@ mod frames_and_cores {
     }
 
     validation::negative_control!(
-        qa_r327_frames_past_u32_refused,
+        frames_past_u32_refused,
         "a frame count inside u32 must fail the refusal check",
         expected = "was not refused as a usage error",
         check_frames_refused("2")
@@ -4292,7 +4292,7 @@ mod frames_and_cores {
     }
 
     #[test]
-    fn qa_r329_core_counts_in_range_accepted() {
+    fn core_counts_in_range_accepted() {
         let max = json!(u32::MAX);
         for (available, total, what) in [
             (json!(8), json!(8), "both counts 8"),
@@ -4306,7 +4306,7 @@ mod frames_and_cores {
     }
 
     validation::negative_control!(
-        qa_r329_core_counts_in_range_accepted,
+        core_counts_in_range_accepted,
         "cpu_cores_total one past u32 must fail the accepted check",
         expected = "rejects",
         check_both(
@@ -4317,7 +4317,7 @@ mod frames_and_cores {
     );
 
     #[test]
-    fn qa_r329_not_v1_core_counts_rejected() {
+    fn not_v1_core_counts_rejected() {
         let past = json!(u64::from(u32::MAX) + 1);
         let cases: Vec<(Value, &str)> = vec![
             (
@@ -4377,7 +4377,7 @@ mod frames_and_cores {
     }
 
     validation::negative_control!(
-        qa_r329_not_v1_core_counts_rejected,
+        not_v1_core_counts_rejected,
         "a valid device must fail the rejected check",
         expected = "accepts",
         check_both(
@@ -4412,13 +4412,13 @@ mod frames_and_cores {
     }
 
     #[test]
-    fn qa_r329_writer_writes_total_or_null() {
+    fn writer_writes_total_or_null() {
         check_written_total(&header_line(device(json!(8), json!(12))), &json!(12));
         check_written_total(&header_line(device(json!(8), Value::Null)), &Value::Null);
     }
 
     validation::negative_control!(
-        qa_r329_writer_writes_total_or_null,
+        writer_writes_total_or_null,
         "a null total expected where a count was written must fail the check",
         expected = "the writer wrote cpu_cores_total as",
         check_written_total(&header_line(device(json!(8), json!(12))), &Value::Null)
@@ -4472,12 +4472,12 @@ mod fast_math {
     }
 
     #[test]
-    fn qa_profile_no_gpu_fast_math_recorded() {
+    fn profile_no_gpu_fast_math_recorded() {
         check_no_gpu_fast_math(&synthetic_header());
     }
 
     negative_control!(
-        qa_profile_no_gpu_fast_math_recorded,
+        profile_no_gpu_fast_math_recorded,
         "the synthetic header with compiled filled as Metal's",
         expected = "the no-GPU header's fast_math is not the default setting with compiled null",
         {
@@ -4499,7 +4499,7 @@ mod streamed_trace {
     //!   and the frames from 0 in order and reports "session incomplete", dropping a cut-off last line with its byte count;
     //! - a run whose trace cannot be written fails, and says which trace (telemetry §5: a writer "fails rather than write").
     //!
-    //! The flush policy itself is tested on the engine's streaming writer, in `crates/engine/tests/qa_TASK-M0-47_stream.rs`.
+    //! The flush policy itself is tested on the engine's streaming writer, in `crates/engine/tests/the engine streaming writer's tests`.
     //! The memory bound (no growth with `--frames`) is not asserted here: it is checked at review, as the run's peak memory
     //! at two frame counts, one 100 times the other. Expected values are written from telemetry §5, not from the code's
     //! output.
@@ -4585,14 +4585,14 @@ mod streamed_trace {
     }
 
     #[test]
-    fn qa_profile_stream_completed_run_is_a_complete_session() {
+    fn profile_stream_completed_run_is_a_complete_session() {
         for frames in [0, 1, 60, 61, 125] {
             check_complete(&completed_run(frames), frames);
         }
     }
 
     validation::negative_control!(
-        qa_profile_stream_completed_run_is_a_complete_session,
+        profile_stream_completed_run_is_a_complete_session,
         "a trace with its summary line cut must fail the completeness check",
         expected = "is not complete",
         {
@@ -4689,12 +4689,12 @@ mod streamed_trace {
     }
 
     #[test]
-    fn qa_profile_stream_killed_mid_session() {
+    fn profile_stream_killed_mid_session() {
         check_killed(|path| profile_command(u32::MAX, path));
     }
 
     validation::negative_control!(
-        qa_profile_stream_killed_mid_session,
+        profile_stream_killed_mid_session,
         "a run whose trace appears whole, in one step, must fail the growth check",
         expected = "did not grow while the run ran",
         check_killed(|path| {
@@ -4739,12 +4739,12 @@ mod streamed_trace {
     }
 
     #[test]
-    fn qa_profile_stream_unwritable_trace_fails_naming_it() {
+    fn profile_stream_unwritable_trace_fails_naming_it() {
         check_unwritable("0");
     }
 
     validation::negative_control!(
-        qa_profile_stream_unwritable_trace_fails_naming_it,
+        profile_stream_unwritable_trace_fails_naming_it,
         "a run with room to write must fail the unwritable check",
         expected = "unwritable: the run succeeded",
         check_unwritable("unlimited")
@@ -5009,12 +5009,12 @@ mod cut_off_after_summary {
     }
 
     #[test]
-    fn qa_m051_show_states_bytes_dropped_after_the_summary_line() {
+    fn show_states_bytes_dropped_after_the_summary_line() {
         check_show_cases(show);
     }
 
     validation::negative_control!(
-    qa_m051_show_states_bytes_dropped_after_the_summary_line,
+    show_states_bytes_dropped_after_the_summary_line,
     "show with TASK-M0-18's notice, \"session incomplete\" whenever bytes were dropped, must fail",
     expected = "\"session incomplete\" is wrongly present",
     {
@@ -5032,7 +5032,7 @@ mod cut_off_after_summary {
 );
 
     validation::negative_control!(
-        qa_m051_show_states_bytes_dropped_after_the_summary_line_silent,
+        show_states_bytes_dropped_after_the_summary_line_silent,
         "show printing no notice for the complete trace with dropped bytes must fail",
         expected = "does not print the notice",
         {
@@ -5161,12 +5161,12 @@ mod cut_off_after_summary {
     }
 
     #[test]
-    fn qa_m051_diff_states_bytes_then_compares() {
+    fn diff_states_bytes_then_compares() {
         check_diff_cases(diff);
     }
 
     validation::negative_control!(
-        qa_m051_diff_states_bytes_then_compares,
+        diff_states_bytes_then_compares,
         "a diff with TASK-M0-18's notices, none for a complete session, must fail",
         expected = "does not state the bytes dropped after the summary line first",
         {
@@ -5184,7 +5184,7 @@ mod cut_off_after_summary {
     );
 
     validation::negative_control!(
-        qa_m051_diff_states_bytes_then_compares_after,
+        diff_states_bytes_then_compares_after,
         "a diff stating the bytes after the comparison must fail",
         expected = "does not state the bytes dropped after the summary line first",
         {
@@ -5270,12 +5270,12 @@ mod cut_off_after_summary {
     }
 
     #[test]
-    fn qa_m051_diff_states_bytes_before_a_no_frames_refusal() {
+    fn diff_states_bytes_before_a_no_frames_refusal() {
         check_no_frames_cases(diff);
     }
 
     validation::negative_control!(
-        qa_m051_diff_states_bytes_before_a_no_frames_refusal,
+        diff_states_bytes_before_a_no_frames_refusal,
         "a refusal with no notice for a complete session with dropped bytes must fail",
         expected = "before its refusal",
         {
@@ -5319,12 +5319,12 @@ mod cut_off_after_summary {
     }
 
     #[test]
-    fn qa_m051_diff_incomplete_session_still_says_so() {
+    fn diff_incomplete_session_still_says_so() {
         check_incomplete_still_said(diff);
     }
 
     validation::negative_control!(
-        qa_m051_diff_incomplete_session_still_says_so,
+        diff_incomplete_session_still_says_so,
         "a diff giving an incomplete session the complete one's notice must fail",
         expected = "does not get",
         {

@@ -1522,14 +1522,14 @@ mod no_wsl {
     }
 
     #[test]
-    fn qa_wsl_conf_is_the_owners_with_r1010s_two_additions() {
+    fn wsl_conf_is_the_owners_with_r1010s_two_additions() {
         check_conf(&read(CONF));
     }
 
     mod conf_systemd_in_boot {
         use super::*;
         negative_control!(
-            qa_wsl_conf_is_the_owners_with_r1010s_two_additions,
+            wsl_conf_is_the_owners_with_r1010s_two_additions,
             "systemd=true beside the boot command",
             expected = "wsl.conf sets systemd in [boot]",
             check_conf(&format!("{}systemd=true\n", read(CONF)))
@@ -1539,7 +1539,7 @@ mod no_wsl {
     mod conf_systemd_in_user {
         use super::*;
         negative_control!(
-            qa_wsl_conf_is_the_owners_with_r1010s_two_additions,
+            wsl_conf_is_the_owners_with_r1010s_two_additions,
             "systemd in the owner's [user] section",
             expected = "wsl.conf sets systemd in [user]",
             check_conf(&edited(
@@ -1553,7 +1553,7 @@ mod no_wsl {
     mod conf_owner_changed {
         use super::*;
         negative_control!(
-            qa_wsl_conf_is_the_owners_with_r1010s_two_additions,
+            wsl_conf_is_the_owners_with_r1010s_two_additions,
             "the owner's default user changed",
             expected = "wsl.conf doesn't start with the owner's file, unchanged",
             check_conf(&edited(&read(CONF), "default=ci\n", "default=root\n"))
@@ -1563,7 +1563,7 @@ mod no_wsl {
     mod conf_interop_on {
         use super::*;
         negative_control!(
-            qa_wsl_conf_is_the_owners_with_r1010s_two_additions,
+            wsl_conf_is_the_owners_with_r1010s_two_additions,
             "interop switched on",
             expected = "wsl.conf doesn't start with the owner's file, unchanged",
             check_conf(&edited(
@@ -1577,7 +1577,7 @@ mod no_wsl {
     mod conf_gpu_on {
         use super::*;
         negative_control!(
-            qa_wsl_conf_is_the_owners_with_r1010s_two_additions,
+            wsl_conf_is_the_owners_with_r1010s_two_additions,
             "the GPU share left on",
             expected = "wsl.conf's [gpu] isn't `enabled=false` alone",
             check_conf(&edited(
@@ -1591,7 +1591,7 @@ mod no_wsl {
     mod conf_gpu_missing {
         use super::*;
         negative_control!(
-            qa_wsl_conf_is_the_owners_with_r1010s_two_additions,
+            wsl_conf_is_the_owners_with_r1010s_two_additions,
             "no [gpu] section",
             expected = "wsl.conf adds sections other than R-1010's [gpu] and [boot]",
             check_conf(&edited(&read(CONF), "\n[gpu]\nenabled=false\n", ""))
@@ -1601,7 +1601,7 @@ mod no_wsl {
     mod conf_boot_missing {
         use super::*;
         negative_control!(
-            qa_wsl_conf_is_the_owners_with_r1010s_two_additions,
+            wsl_conf_is_the_owners_with_r1010s_two_additions,
             "no [boot] section",
             expected = "wsl.conf adds sections other than R-1010's [gpu] and [boot]",
             {
@@ -1615,7 +1615,7 @@ mod no_wsl {
     mod conf_boot_two_lines {
         use super::*;
         negative_control!(
-            qa_wsl_conf_is_the_owners_with_r1010s_two_additions,
+            wsl_conf_is_the_owners_with_r1010s_two_additions,
             "a second boot line",
             expected = "wsl.conf's [boot] holds other than one line",
             check_conf(&format!("{}protectBinfmt=false\n", read(CONF)))
@@ -1625,7 +1625,7 @@ mod no_wsl {
     mod conf_third_section {
         use super::*;
         negative_control!(
-            qa_wsl_conf_is_the_owners_with_r1010s_two_additions,
+            wsl_conf_is_the_owners_with_r1010s_two_additions,
             "a third section added",
             expected = "wsl.conf adds sections other than R-1010's [gpu] and [boot]",
             check_conf(&format!("{}\n[network]\ngenerateHosts=false\n", read(CONF)))
@@ -1635,7 +1635,7 @@ mod no_wsl {
     mod conf_sudo {
         use super::*;
         negative_control!(
-            qa_wsl_conf_is_the_owners_with_r1010s_two_additions,
+            wsl_conf_is_the_owners_with_r1010s_two_additions,
             "the boot command run through sudo",
             expected = "wsl.conf names sudo",
             check_conf(&edited(&read(CONF), "command=", "command=sudo "))
@@ -1695,7 +1695,7 @@ mod no_wsl {
 
     #[cfg(unix)]
     #[test]
-    fn qa_boot_command_removes_the_wslinterop_registration() {
+    fn boot_command_removes_the_wslinterop_registration() {
         check_boot_command(&read(CONF));
     }
 
@@ -1703,7 +1703,7 @@ mod no_wsl {
     mod boot_enables {
         use super::*;
         negative_control!(
-            qa_boot_command_removes_the_wslinterop_registration,
+            boot_command_removes_the_wslinterop_registration,
             "the registration enabled, not removed",
             expected = "the boot command doesn't write -1 to",
             check_boot_command(&edited(&read(CONF), "echo -1 >", "echo 1 >"))
@@ -1714,7 +1714,7 @@ mod no_wsl {
     mod boot_late_only {
         use super::*;
         negative_control!(
-            qa_boot_command_removes_the_wslinterop_registration,
+            boot_command_removes_the_wslinterop_registration,
             "only WSLInterop-late removed",
             expected = "the boot command doesn't name /proc/sys/fs/binfmt_misc/WSLInterop once",
             check_boot_command(&edited(
@@ -1729,7 +1729,7 @@ mod no_wsl {
     mod boot_more {
         use super::*;
         negative_control!(
-            qa_boot_command_removes_the_wslinterop_registration,
+            boot_command_removes_the_wslinterop_registration,
             "a second command chained after the removal",
             expected = "the boot command does more than remove the registration",
             check_boot_command(&edited(
@@ -1850,7 +1850,7 @@ mod no_wsl {
 
     #[cfg(unix)]
     #[test]
-    fn qa_image_cargo_config_is_cis_bytes_and_roots() {
+    fn image_cargo_config_is_cis_bytes_and_roots() {
         check_cargo_config(&read(BUILD), &read(CARGO_CI_CONFIG));
     }
 
@@ -1862,7 +1862,7 @@ mod no_wsl {
     mod cargo_as_ci {
         use super::*;
         negative_control!(
-            qa_image_cargo_config_is_cis_bytes_and_roots,
+            image_cargo_config_is_cis_bytes_and_roots,
             "ci's cargo config written by ci, as the image did before",
             expected = "the build doesn't install ci's cargo config",
             check_cargo_config(
@@ -1880,7 +1880,7 @@ mod no_wsl {
     mod cargo_world_writable {
         use super::*;
         negative_control!(
-            qa_image_cargo_config_is_cis_bytes_and_roots,
+            image_cargo_config_is_cis_bytes_and_roots,
             "the config installed writable by all",
             expected = "ci's cargo config isn't installed as root's, 0644, from the build's copy",
             check_cargo_config(
@@ -1898,7 +1898,7 @@ mod no_wsl {
     mod cargo_cis_group {
         use super::*;
         negative_control!(
-            qa_image_cargo_config_is_cis_bytes_and_roots,
+            image_cargo_config_is_cis_bytes_and_roots,
             "the config installed in ci's group",
             expected = "ci's cargo config isn't installed as root's, 0644, from the build's copy",
             check_cargo_config(
@@ -1916,7 +1916,7 @@ mod no_wsl {
     mod cargo_ci_after {
         use super::*;
         negative_control!(
-            qa_image_cargo_config_is_cis_bytes_and_roots,
+            image_cargo_config_is_cis_bytes_and_roots,
             "a command run as ci after the install",
             expected = "a command runs as ci after ci's cargo config is installed",
             check_cargo_config(
@@ -1934,7 +1934,7 @@ mod no_wsl {
     mod cargo_chown_after {
         use super::*;
         negative_control!(
-            qa_image_cargo_config_is_cis_bytes_and_roots,
+            image_cargo_config_is_cis_bytes_and_roots,
             "ci's home handed back after the install",
             expected =
                 "the build changes ci's home's owners or modes after installing its cargo config",
@@ -1953,7 +1953,7 @@ mod no_wsl {
     mod cargo_other_bytes {
         use super::*;
         negative_control!(
-            qa_image_cargo_config_is_cis_bytes_and_roots,
+            image_cargo_config_is_cis_bytes_and_roots,
             "CI's config changed and the image's not",
             expected =
                 "ci's cargo config in the image isn't the bytes config.sh gives a hosted job",
@@ -2087,7 +2087,7 @@ mod no_wsl {
 
     #[cfg(unix)]
     #[test]
-    fn qa_parity_fails_when_no_test_ran() {
+    fn parity_fails_when_no_test_ran() {
         check_parity(&read(INSIDE));
     }
 
@@ -2110,7 +2110,7 @@ mod no_wsl {
     mod parity_as_before {
         use super::*;
         negative_control!(
-            qa_parity_fails_when_no_test_ran,
+            parity_fails_when_no_test_ran,
             "parity as it was: the summary alone",
             expected = "parity passes with no test run, cargo exiting 101",
             check_parity(&parity_ending("  :"))
@@ -2121,7 +2121,7 @@ mod no_wsl {
     mod parity_fails_on_exit_only {
         use super::*;
         negative_control!(
-            qa_parity_fails_when_no_test_ran,
+            parity_fails_when_no_test_ran,
             "parity failing on cargo's exit alone",
             expected = "parity passes with no test run, cargo exiting 0",
             check_parity(&parity_ending(
@@ -2134,7 +2134,7 @@ mod no_wsl {
     mod parity_silent {
         use super::*;
         negative_control!(
-        qa_parity_fails_when_no_test_ran,
+        parity_fails_when_no_test_ran,
         "parity failing with no test run, but saying nothing of cargo's log",
         expected = "parity doesn't print the end of cargo's log on stderr with no test run, cargo exiting 101",
         check_parity(&parity_ending(
@@ -2147,7 +2147,7 @@ mod no_wsl {
     mod parity_log_head {
         use super::*;
         negative_control!(
-        qa_parity_fails_when_no_test_ran,
+        parity_fails_when_no_test_ran,
         "the start of cargo's log printed, not its end",
         expected = "parity doesn't print the end of cargo's log on stderr with no test run, cargo exiting 101",
         check_parity(&edited(

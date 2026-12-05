@@ -141,26 +141,23 @@ mod slashes {
 
     /// Each lint's printed finding names its path with `/` and holds no `\`.
     fn check_printed(lines: &[(&str, String)]) {
-        assert_eq!(lines.len(), 3, "qa: not the three lints");
+        assert_eq!(lines.len(), 3, "not the three lints");
         for (lint, line) in lines {
             assert!(
                 line.starts_with("crates/kernel/src/driver/step.rs:7:"),
-                "qa: lint {lint} does not print its finding's path with `/`: {line}"
+                "lint {lint} does not print its finding's path with `/`: {line}"
             );
-            assert!(
-                !line.contains('\\'),
-                "qa: lint {lint} prints a `\\`: {line}"
-            );
+            assert!(!line.contains('\\'), "lint {lint} prints a `\\`: {line}");
         }
     }
 
     #[test]
-    fn qa_m0_65_three_lints_print_finding_paths_with_slashes() {
+    fn three_lints_print_finding_paths_with_slashes() {
         check_printed(&printed());
     }
 
     negative_control!(
-        qa_m0_65_three_lints_print_finding_paths_with_slashes,
+        three_lints_print_finding_paths_with_slashes,
         "each finding printed with its path as Windows writes it",
         expected = "does not print its finding's path with `/`",
         check_printed(
@@ -169,7 +166,7 @@ mod slashes {
                 .map(|(lint, line)| {
                     let rest = line
                         .strip_prefix("crates/kernel/src/driver/step.rs")
-                        .expect("qa: the shipped line names the path first")
+                        .expect("the shipped line names the path first")
                         .to_owned();
                     (lint, format!(r"crates\kernel\src\driver\step.rs{rest}"))
                 })
@@ -200,18 +197,18 @@ mod slashes {
             assert_eq!(
                 read.as_deref(),
                 Some(want),
-                "qa: {path:?} written into TOML as {text:?} does not read back as {want:?}"
+                "{path:?} written into TOML as {text:?} does not read back as {want:?}"
             );
         }
     }
 
     #[test]
-    fn qa_m0_65_escaped_path_reads_back_plain_from_toml() {
+    fn escaped_path_reads_back_plain_from_toml() {
         check_toml(escaped);
     }
 
     negative_control!(
-        qa_m0_65_escaped_path_reads_back_plain_from_toml,
+        escaped_path_reads_back_plain_from_toml,
         "escaped, but with the verbatim prefix kept",
         expected = "does not read back",
         check_toml(|p| p

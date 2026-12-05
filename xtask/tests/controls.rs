@@ -883,14 +883,14 @@ mod finding_output {
 
     /// A control that leaves its test passing (`ControlPasses`): what it printed is in the finding.
     #[test]
-    fn qa_m034_leaky_control_output_is_in_its_finding() {
+    fn leaky_control_output_is_in_its_finding() {
         check_output_in_finding(verdict(), "leaks", LEAKY);
     }
 
     /// A control that panics without its expected message (`WrongPanic`, R-212): its panic is in the finding, which
     /// says so.
     #[test]
-    fn qa_m034_wrong_panic_control_output_is_in_its_finding() {
+    fn wrong_panic_control_output_is_in_its_finding() {
         let v = verdict();
         check_output_in_finding(v, "misfires", WRONG);
         let found = finding(&v.stderr, "misfires").unwrap();
@@ -903,12 +903,12 @@ mod finding_output {
     /// A control whose output holds a line `failures:` (a child's libtest report embedded in it): the output after that
     /// line is the control's own too, and is in the finding.
     #[test]
-    fn qa_m034_control_output_after_a_failures_line_is_in_its_finding() {
+    fn control_output_after_a_failures_line_is_in_its_finding() {
         check_output_in_finding(verdict(), "nests", AFTER);
     }
 
     validation::negative_control!(
-        qa_m034_leaky_control_output_is_in_its_finding,
+        leaky_control_output_is_in_its_finding,
         "another control's marker, which the leaky control's finding must not hold",
         expected =
             "the control's output (QA_M034_WRONG_PANIC_MARKER) is not in the finding for `leaks`",
@@ -916,7 +916,7 @@ mod finding_output {
     );
 
     validation::negative_control!(
-        qa_m034_wrong_panic_control_output_is_in_its_finding,
+        wrong_panic_control_output_is_in_its_finding,
         "another control's marker, which the wrong-panic control's finding must not hold",
         expected =
             "the control's output (QA_M034_LEAKY_MARKER) is not in the finding for `misfires`",
@@ -924,7 +924,7 @@ mod finding_output {
     );
 
     validation::negative_control!(
-        qa_m034_control_output_after_a_failures_line_is_in_its_finding,
+        control_output_after_a_failures_line_is_in_its_finding,
         "another control's marker, which the nested control's finding must not hold",
         expected = "the control's output (QA_M034_LEAKY_MARKER) is not in the finding for `nests`",
         check_output_in_finding(verdict(), "nests", LEAKY)
@@ -1032,25 +1032,25 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
     /// The target right after the aborted one: its control's output is kept, and stops at its own list of failures.
     #[test]
-    fn qa_m034_output_after_an_aborted_target_is_its_own() {
+    fn output_after_an_aborted_target_is_its_own() {
         check("after_negative_control", "AFTER_MARKER");
     }
 
     /// A later target: its control's output is still found.
     #[test]
-    fn qa_m034_output_two_targets_after_an_aborted_target_is_kept() {
+    fn output_two_targets_after_an_aborted_target_is_kept() {
         check("later_negative_control", "LATER_MARKER");
     }
 
     validation::negative_control!(
-    qa_m034_output_after_an_aborted_target_is_its_own,
+    output_after_an_aborted_target_is_its_own,
     "the later target's marker, which the output of the target after the aborted one must not hold",
     expected = "the output kept for `after_negative_control` does not hold LATER_MARKER",
     check("after_negative_control", "LATER_MARKER")
 );
 
     validation::negative_control!(
-        qa_m034_output_two_targets_after_an_aborted_target_is_kept,
+        output_two_targets_after_an_aborted_target_is_kept,
         "the earlier target's marker, which the later target's output must not hold",
         expected = "the output kept for `later_negative_control` does not hold AFTER_MARKER",
         check("later_negative_control", "AFTER_MARKER")
@@ -1061,7 +1061,7 @@ mod abort_plural {
     //! qa's tests for TASK-M0-34 (REQ-VAL-167, R-236, R-244): the finding of a control that did not make its test fail
     //! carries that control's own output, also for a target run after one that died without libtest's closing report.
     //!
-    //! `qa_TASK-M0-34_abort.rs` covers a target of one test (`running 1 test`) after the aborted one. Here the target
+    //! `abort` covers a target of one test (`running 1 test`) after the aborted one. Here the target
     //! after the aborted one runs several tests (`running 3 tests`, libtest's plural form) and two of them fail, so
     //! both of their outputs must be kept, each its own, and none may run on into libtest's closing report.
     //! `STDOUT` has libtest's plain-text layout (as `cargo test --no-fail-fast` prints it): a target `b_abort` that
@@ -1126,25 +1126,25 @@ test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; 
 
     /// The first failing test of a many-test target after the aborted one: its output is kept, and is its own.
     #[test]
-    fn qa_m034_first_output_of_a_plural_target_after_an_abort_is_kept() {
+    fn first_output_of_a_plural_target_after_an_abort_is_kept() {
         check("first_negative_control", "FIRST_MARKER");
     }
 
     /// The second failing test of that target: its output is kept, and stops at libtest's list of failures.
     #[test]
-    fn qa_m034_second_output_of_a_plural_target_after_an_abort_is_kept() {
+    fn second_output_of_a_plural_target_after_an_abort_is_kept() {
         check("second_negative_control", "SECOND_MARKER");
     }
 
     validation::negative_control!(
-        qa_m034_first_output_of_a_plural_target_after_an_abort_is_kept,
+        first_output_of_a_plural_target_after_an_abort_is_kept,
         "the second test's marker, which the first test's output must not hold",
         expected = "the output kept for `first_negative_control` does not hold SECOND_MARKER",
         check("first_negative_control", "SECOND_MARKER")
     );
 
     validation::negative_control!(
-        qa_m034_second_output_of_a_plural_target_after_an_abort_is_kept,
+        second_output_of_a_plural_target_after_an_abort_is_kept,
         "the first test's marker, which the second test's output must not hold",
         expected = "the output kept for `second_negative_control` does not hold FIRST_MARKER",
         check("second_negative_control", "FIRST_MARKER")

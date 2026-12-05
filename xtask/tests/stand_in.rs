@@ -304,12 +304,12 @@ mod stand_in_binary {
     }
 
     #[test]
-    fn qa_four_files_stand_in_through_the_binary() {
+    fn four_files_stand_in_through_the_binary() {
         check_no_shell_stand_in(&four_sources());
     }
 
     negative_control!(
-        qa_four_files_stand_in_through_the_binary,
+        four_files_stand_in_through_the_binary,
         "one file's stand-in written back as the shell script it was",
         expected = "still writes a shell script as its stand-in cargo",
         {
@@ -343,14 +343,14 @@ mod stand_in_binary {
     }
 
     #[test]
-    fn qa_the_copied_stand_in_is_native() {
+    fn the_copied_stand_in_is_native() {
         let dir = scratch("native");
         let cargo = copy_stand_in(&dir, &json!({}));
         check_native(&fs::read(cargo).unwrap());
     }
 
     negative_control!(
-        qa_the_copied_stand_in_is_native,
+        the_copied_stand_in_is_native,
         "a shell script, which Windows refuses to run (os error 193)",
         expected = "the stand-in is not a native executable",
         check_native(b"#!/bin/sh\necho hi\n")
@@ -396,12 +396,12 @@ mod stand_in_binary {
     }
 
     #[test]
-    fn qa_the_stand_in_reads_its_configuration_beside_itself() {
+    fn the_stand_in_reads_its_configuration_beside_itself() {
         check_config_beside_itself("test", 4);
     }
 
     negative_control!(
-        qa_the_stand_in_reads_its_configuration_beside_itself,
+        the_stand_in_reads_its_configuration_beside_itself,
         "the working directory's configuration taken as the one that counts",
         expected = "the stand-in did not read the configuration beside itself",
         check_config_beside_itself("ctl", 9)
@@ -449,12 +449,12 @@ mod stand_in_binary {
     }
 
     #[test]
-    fn qa_the_golden_harness_goes_to_the_real_cargo() {
+    fn the_golden_harness_goes_to_the_real_cargo() {
         check_handed("test", &["test", "-p", "kernel"]);
     }
 
     negative_control!(
-        qa_the_golden_harness_goes_to_the_real_cargo,
+        the_golden_harness_goes_to_the_real_cargo,
         "a golden-harness call given to the check as one that must not be handed on",
         expected = "a call not naming the golden harness reached the real cargo",
         check_handed("ctl", &["run", "-p", "golden_harness"])
@@ -509,12 +509,12 @@ mod stand_in_binary {
     }
 
     #[test]
-    fn qa_cargo_xtask_still_runs_xtask() {
+    fn cargo_xtask_still_runs_xtask() {
         check_default_run(&metadata());
     }
 
     negative_control!(
-        qa_cargo_xtask_still_runs_xtask,
+        cargo_xtask_still_runs_xtask,
         "the package without its default binary",
         expected = "`cargo xtask` would not run xtask",
         {

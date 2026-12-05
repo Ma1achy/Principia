@@ -950,7 +950,6 @@ mod fixtures {
     //!   every edge but its own (B8's control "a label on the wrong edge", every wrong edge).
     //!
     //! Each check runs its control (R-176) through [`rejects`].
-    // The file name `qa_TASK-M6-33` gives a crate name that is not snake case.
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -1137,7 +1136,7 @@ mod fixtures {
     }
 
     #[test]
-    fn qa_compass_golden_reference_records_draw_the_cube_r451_transcribes() {
+    fn compass_golden_reference_records_draw_the_cube_transcribes() {
         let reference = dir().join("reference");
         let mut seen = Vec::new();
         for entry in fs::read_dir(&reference).expect("the reference records") {
@@ -1175,7 +1174,7 @@ mod fixtures {
     }
 
     #[test]
-    fn qa_compass_golden_slice_records_polygon_labels_numbers_and_readout() {
+    fn compass_golden_slice_records_polygon_labels_numbers_and_readout() {
         for (name, depth) in [("slice_0", 0.0), ("slice_+0.25", 0.25)] {
             check_slice_record(name, name, depth);
         }
@@ -1263,7 +1262,7 @@ mod fixtures {
     }
 
     #[test]
-    fn qa_compass_golden_tilt_records_place_their_label_on_the_bottom_right_edge() {
+    fn compass_golden_tilt_records_place_their_label_on_the_bottom_right_edge() {
         let iso = Iso::fit(172.0, 172.0);
         for name in ["tilt_0", "tilt_30_0", "tilt_45_45"] {
             let r = json(&dir().join("reference").join(format!("{name}.json")));
@@ -1361,7 +1360,7 @@ mod fixtures {
     }
 
     #[test]
-    fn qa_compass_golden_decoder_records_are_the_decoders_plane() {
+    fn compass_golden_decoder_records_are_the_decoders_plane() {
         for (case, t) in [
             ("mock_compass_cube_tilt_0", (0.0, 0.0)),
             ("mock_compass_cube_tilt_rect", (30.0, 0.0)),
@@ -1410,7 +1409,7 @@ mod fixtures {
     }
 
     #[test]
-    fn qa_compass_golden_compare_refuses_a_label_on_every_wrong_edge() {
+    fn compass_golden_compare_refuses_a_label_on_every_wrong_edge() {
         let iso = Iso::fit(172.0, 172.0);
         // Tilt mode: the third axis's label on any edge but the bottom-right (R-459 G1, G11).
         for (case, third) in TILT_THIRD_AXIS {
@@ -1500,21 +1499,21 @@ mod fixtures {
     }
 
     negative_control!(
-        qa_compass_golden_reference_records_draw_the_cube_r451_transcribes,
+        compass_golden_reference_records_draw_the_cube_transcribes,
         "a record with a corner a point off the projection must fail the check",
         expected = "the projection's",
         check_cube(&moved(), "moved")
     );
 
     negative_control!(
-        qa_compass_golden_slice_records_polygon_labels_numbers_and_readout,
+        compass_golden_slice_records_polygon_labels_numbers_and_readout,
         "slice_0's record read as the slice case at +0.25 must fail the check",
         expected = "the rectangle is",
         check_slice_record("slice_0 at +0.25", "slice_0", 0.25)
     );
 
     negative_control!(
-        qa_compass_golden_tilt_records_place_their_label_on_the_bottom_right_edge,
+        compass_golden_tilt_records_place_their_label_on_the_bottom_right_edge,
         "a tilt label looked for on the bottom-left edge must fail the check",
         expected = "not on the edge",
         check_tilt_label(
@@ -1525,14 +1524,14 @@ mod fixtures {
     );
 
     negative_control!(
-        qa_compass_golden_decoder_records_are_the_decoders_plane,
+        compass_golden_decoder_records_are_the_decoders_plane,
         "tilt_rect's record read as the hexagon's tilt must fail the check",
         expected = "the normal",
         check_decoder("mock_compass_cube_tilt_rect", (45.0, 45.0))
     );
 
     negative_control!(
-        qa_compass_golden_compare_refuses_a_label_on_every_wrong_edge,
+        compass_golden_compare_refuses_a_label_on_every_wrong_edge,
         "a label on its own edge is not refused, so the check must fail on it",
         expected = "passes",
         right_edge_refused()

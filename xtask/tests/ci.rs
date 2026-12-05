@@ -464,19 +464,19 @@ mod controls_step {
     }
 
     #[test]
-    fn qa_m022_ci_fails_on_a_control_that_leaves_its_test_passing() {
+    fn ci_fails_on_a_control_that_leaves_its_test_passing() {
         let o = run_with_fake_cargo("ci_leaked", &["ci"], LISTED, LEAKED);
         check_ci_fails_naming(&o, "qa_m022_t::pairs", "its control did not make it fail");
     }
 
     #[test]
-    fn qa_m022_ci_fails_on_a_test_without_control() {
+    fn ci_fails_on_a_test_without_control() {
         let o = run_with_fake_cargo("ci_missing", &["ci"], LISTED_MISSING, TRIPPED);
         check_ci_fails_naming(&o, "qa_m022_t::alone", "has no control");
     }
 
     #[test]
-    fn qa_m022_ci_passes_when_every_control_trips() {
+    fn ci_passes_when_every_control_trips() {
         check_ci_passes_running_controls(&run_with_fake_cargo(
             "ci_tripped",
             &["ci"],
@@ -486,7 +486,7 @@ mod controls_step {
     }
 
     #[test]
-    fn qa_m022_list_runs_no_control() {
+    fn list_runs_no_control() {
         let o = run_with_fake_cargo("list_leaked", &["controls", "--list"], LISTED, LEAKED);
         assert!(
             o.ok,
@@ -497,7 +497,7 @@ mod controls_step {
     }
 
     validation::negative_control!(
-        qa_m022_ci_fails_on_a_control_that_leaves_its_test_passing,
+        ci_fails_on_a_control_that_leaves_its_test_passing,
         "every control tripping, where the check requires ci to fail",
         expected = "xtask ci passed with",
         check_ci_fails_naming(
@@ -508,7 +508,7 @@ mod controls_step {
     );
 
     validation::negative_control!(
-        qa_m022_ci_fails_on_a_test_without_control,
+        ci_fails_on_a_test_without_control,
         "every listed test with its control, where the check requires ci to fail",
         expected = "xtask ci passed with",
         check_ci_fails_naming(
@@ -519,7 +519,7 @@ mod controls_step {
     );
 
     validation::negative_control!(
-        qa_m022_ci_passes_when_every_control_trips,
+        ci_passes_when_every_control_trips,
         "a leaking control, where the check requires ci to pass",
         expected = "xtask ci failed with every control tripping",
         check_ci_passes_running_controls(&run_with_fake_cargo(
@@ -531,7 +531,7 @@ mod controls_step {
     );
 
     validation::negative_control!(
-        qa_m022_list_runs_no_control,
+        list_runs_no_control,
         "bare `xtask controls`, which runs the controls, given to the no-run check",
         expected = "xtask controls --list ran cargo test beyond the listings",
         check_no_control_run(&run_with_fake_cargo(
@@ -594,7 +594,7 @@ mod git_guard_split {
             .filter(|line| line.starts_with('\''))
             .map(|line| line.trim_matches('\'').to_owned())
             .collect();
-        assert!(pairs.len() >= 10, "qa: $allowed read short: {pairs:?}");
+        assert!(pairs.len() >= 10, "$allowed read short: {pairs:?}");
         pairs
     }
 
@@ -795,7 +795,7 @@ mod git_guard_split {
         for k in SPARSE {
             assert!(
                 allowed.iter().any(|pair| key(pair) == k),
-                "qa: {k} isn't on $allowed"
+                "{k} isn't on $allowed"
             );
         }
         let dir = checkout(&scratch("clean"), disable);
@@ -806,32 +806,32 @@ mod git_guard_split {
         worktree.sort();
         assert_eq!(
             worktree, SPARSE,
-            "qa: a clean checkout's config.worktree doesn't hold exactly the sparse keys"
+            "a clean checkout's config.worktree doesn't hold exactly the sparse keys"
         );
         for pair in pairs(&dir.join(".git/config")) {
             assert!(
                 !SPARSE.contains(&key(&pair)),
-                "qa: a clean checkout's .git/config holds {pair}"
+                "a clean checkout's .git/config holds {pair}"
             );
         }
         // What's there is on the list, each value as the list has it.
         for pair in pairs(&dir.join(".git/config.worktree")) {
             assert!(
                 allowed.contains(&pair),
-                "qa: config.worktree's {pair} isn't on $allowed"
+                "config.worktree's {pair} isn't on $allowed"
             );
         }
     }
 
     #[test]
-    fn qa_clean_checkout_holds_the_sparse_keys_in_config_worktree() {
+    fn clean_checkout_holds_the_sparse_keys_in_config_worktree() {
         check_clean_checkout_split(true);
     }
 
     negative_control!(
-        qa_clean_checkout_holds_the_sparse_keys_in_config_worktree,
+        clean_checkout_holds_the_sparse_keys_in_config_worktree,
         "a checkout made without sparse-checkout disable",
-        expected = "qa: a clean checkout's config.worktree doesn't hold exactly the sparse keys",
+        expected = "a clean checkout's config.worktree doesn't hold exactly the sparse keys",
         check_clean_checkout_split(false)
     );
 
@@ -848,7 +848,7 @@ mod git_guard_split {
         let found = guard_findings(&dir, &allowed);
         assert!(
             found.is_empty(),
-            "qa: the guard's rule refuses its own list: {found:?}"
+            "the guard's rule refuses its own list: {found:?}"
         );
         let mut all = pairs(&dir.join(".git/config"));
         all.extend(pairs(&dir.join(".git/config.worktree")));
@@ -857,17 +857,17 @@ mod git_guard_split {
         want.sort();
         assert_eq!(
             all, want,
-            "qa: the planted files aren't the list, each pair once"
+            "the planted files aren't the list, each pair once"
         );
         for k in SPARSE {
             let wrong = format!("{k}=true");
-            assert!(!allowed.contains(&wrong), "qa: {wrong} is on $allowed");
+            assert!(!allowed.contains(&wrong), "{wrong} is on $allowed");
             let dir = checkout(&scratch("wrong"), true);
             plant_split(&dir, &allowed, Some(&wrong));
             assert_eq!(
                 guard_findings(&dir, &allowed),
                 vec![format!("config value off the allowlist: {wrong}")],
-                "qa: a wrong sparse value isn't refused for its value alone"
+                "a wrong sparse value isn't refused for its value alone"
             );
         }
         let wrong = "gc.auto=1";
@@ -876,19 +876,19 @@ mod git_guard_split {
         assert_eq!(
             guard_findings(&dir, &allowed),
             vec![format!("config value off the allowlist: {wrong}")],
-            "qa: a wrong value in .git/config isn't refused for its value alone"
+            "a wrong value in .git/config isn't refused for its value alone"
         );
     }
 
     #[test]
-    fn qa_whole_list_planted_split_passes_the_guards_rule() {
+    fn whole_list_planted_split_passes_the_guards_rule() {
         check_split_planting(true);
     }
 
     negative_control!(
-        qa_whole_list_planted_split_passes_the_guards_rule,
+        whole_list_planted_split_passes_the_guards_rule,
         "the whole list in .git/config over the checkout's own config.worktree",
-        expected = "qa: the guard's rule refuses its own list",
+        expected = "the guard's rule refuses its own list",
         check_split_planting(false)
     );
 }
@@ -940,12 +940,12 @@ mod golden_in_ci {
     }
 
     #[test]
-    fn qa_m006_binary_golden_selftest_runs() {
+    fn binary_golden_selftest_runs() {
         check_binary_renders_selftest("selftest", &["golden", "selftest"]);
     }
 
     negative_control!(
-        qa_m006_binary_golden_selftest_runs,
+        binary_golden_selftest_runs,
         "a suite that does not exist",
         expected = "did not render the self-test suite",
         check_binary_renders_selftest("ctl", &["golden", "no_such_suite"])
@@ -983,12 +983,12 @@ mod golden_in_ci {
     }
 
     #[test]
-    fn qa_m006_ci_golden_runner_renders() {
+    fn ci_golden_runner_renders() {
         check_runner_renders(golden_runner().run);
     }
 
     negative_control!(
-        qa_m006_ci_golden_runner_renders,
+        ci_golden_runner_renders,
         "a runner that passes without rendering",
         expected = "the ci golden runner did not render the suites",
         check_runner_renders(|| Ok(()))
@@ -1014,12 +1014,12 @@ mod golden_in_ci {
     }
 
     #[test]
-    fn qa_m006_ci_golden_listing_renders_nothing() {
+    fn ci_golden_listing_renders_nothing() {
         check_runner_lists_without_rendering(golden_runner().list);
     }
 
     negative_control!(
-        qa_m006_ci_golden_listing_renders_nothing,
+        ci_golden_listing_renders_nothing,
         "the runner's full form in place of its listing form",
         expected = "the ci golden listing rendered the suites",
         check_runner_lists_without_rendering(golden_runner().run)

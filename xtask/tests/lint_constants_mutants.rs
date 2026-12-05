@@ -294,11 +294,7 @@ mod item_lines {
     /// Asserts the lint's findings in `source` are exactly `want`, as (line, name), in source order.
     fn expect(source: &str, want: &[(usize, &str)]) {
         let want: Vec<(usize, String)> = want.iter().map(|&(l, n)| (l, n.to_owned())).collect();
-        assert_eq!(
-            scan(source),
-            want,
-            "qa: unexpected lint findings in:\n{source}"
-        );
+        assert_eq!(scan(source), want, "unexpected lint findings in:\n{source}");
     }
 
     /// `let` bindings named by raw identifiers that spell the keywords; a `const` block and a `const fn` hold numbers but
@@ -313,14 +309,14 @@ const REAL: u8 = 9;
 ";
 
     #[test]
-    fn qa_lint_constants_a_let_named_by_a_raw_keyword_is_no_item() {
+    fn lint_constants_a_let_named_by_a_raw_keyword_is_no_item() {
         expect(RAW_IDENTS, &[(7, "REAL")]);
     }
 
     negative_control!(
-    qa_lint_constants_a_let_named_by_a_raw_keyword_is_no_item,
+    lint_constants_a_let_named_by_a_raw_keyword_is_no_item,
     "with `let r#const` turned into the item `const C: u8`, line 2 is a numeric item the check must report",
-    expected = "qa: unexpected lint findings",
+    expected = "unexpected lint findings",
     expect(
         &RAW_IDENTS.replace("let r#const", "const C: u8"),
         &[(7, "REAL")]
@@ -338,7 +334,7 @@ const F: u8 = 7;
 "####;
 
     #[test]
-    fn qa_lint_constants_reads_past_byte_and_c_raw_strings() {
+    fn lint_constants_reads_past_byte_and_c_raw_strings() {
         expect(
             RAW_BYTES,
             &[
@@ -352,9 +348,9 @@ const F: u8 = 7;
     }
 
     negative_control!(
-    qa_lint_constants_reads_past_byte_and_c_raw_strings,
+    lint_constants_reads_past_byte_and_c_raw_strings,
     "with the byte raw string on line 5 made plain code, IN_E is a numeric item the check must report",
-    expected = "qa: unexpected lint findings",
+    expected = "unexpected lint findings",
     expect(
         &RAW_BYTES.replace(r#"br"const IN_E: u8 = 6;";"#, "0; const IN_E: u8 = 6;"),
         &[
@@ -382,14 +378,14 @@ const F: u8 = 7;
 ";
 
     #[test]
-    fn qa_lint_constants_reads_a_metavariable_named_macro_item() {
+    fn lint_constants_reads_a_metavariable_named_macro_item() {
         expect(MACRO, &[(4, "$cap"), (5, "$count"), (6, "$scale")]);
     }
 
     negative_control!(
-    qa_lint_constants_reads_a_metavariable_named_macro_item,
+    lint_constants_reads_a_metavariable_named_macro_item,
     "with $read's value a bare number rather than the register's, line 7 is a finding the check must report",
-    expected = "qa: unexpected lint findings",
+    expected = "unexpected lint findings",
     expect(
         &MACRO.replace("ledger::constants::FGW_CAPACITY", "4096"),
         &[(4, "$cap"), (5, "$count"), (6, "$scale")]

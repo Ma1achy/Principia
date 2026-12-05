@@ -1638,12 +1638,12 @@ mod cache_key {
     }
 
     #[test]
-    fn qa_m0_62_the_pc_s_recipe_key_is_lowercase_hex() {
+    fn the_pc_s_recipe_key_is_lowercase_hex() {
         check_pc_key_is_lowercase_hex(&read(PS_SCRIPT));
     }
 
     negative_control!(
-        qa_m0_62_the_pc_s_recipe_key_is_lowercase_hex,
+        the_pc_s_recipe_key_is_lowercase_hex,
         "Get-Sha256 without its lowercasing, so each recipe line carries an uppercase hash",
         expected = "Get-Sha256 does not lowercase",
         check_pc_key_is_lowercase_hex(
@@ -1658,7 +1658,7 @@ mod cache_key {
         mod an_uppercase_key {
             use super::*;
             negative_control!(
-                qa_m0_62_the_pc_s_recipe_key_is_lowercase_hex,
+                the_pc_s_recipe_key_is_lowercase_hex,
                 "Get-TextSha256 formatting the key `X2`, uppercase",
                 expected = "does not format the key as lowercase hex",
                 check_pc_key_is_lowercase_hex(
@@ -1670,7 +1670,7 @@ mod cache_key {
         mod no_last_newline {
             use super::*;
             negative_control!(
-                qa_m0_62_the_pc_s_recipe_key_is_lowercase_hex,
+                the_pc_s_recipe_key_is_lowercase_hex,
                 "Get-TextSha256 without the last line's newline",
                 expected = "does not hash its lines as `echo` writes them",
                 check_pc_key_is_lowercase_hex(
@@ -2024,12 +2024,12 @@ mod cache_key {
     // ---- Tests ---------------------------------------------------------------------------------------------------------
 
     #[test]
-    fn qa_m0_62_wsl_image_restores_the_pc_s_recipe_key_in_every_run() {
+    fn wsl_image_restores_the_pc_s_recipe_key_in_every_run() {
         check_restore(&win_gpu(), &read(PS_SCRIPT));
     }
 
     negative_control!(
-        qa_m0_62_wsl_image_restores_the_pc_s_recipe_key_in_every_run,
+        wsl_image_restores_the_pc_s_recipe_key_in_every_run,
         "the cache keyed on the commit, not the recipe",
         expected = "is not `wsl-image-` and the recipe key",
         check_restore(
@@ -2049,7 +2049,7 @@ mod cache_key {
         mod a_key_named_for_another_cache {
             use super::*;
             negative_control!(
-                qa_m0_62_wsl_image_restores_the_pc_s_recipe_key_in_every_run,
+                wsl_image_restores_the_pc_s_recipe_key_in_every_run,
                 "the cache keyed `wsl-` and the recipe, not `wsl-image-`",
                 expected = "is not `wsl-image-` and the recipe key",
                 check_restore(
@@ -2066,7 +2066,7 @@ mod cache_key {
         mod a_recipe_without_the_toolchain {
             use super::*;
             negative_control!(
-                qa_m0_62_wsl_image_restores_the_pc_s_recipe_key_in_every_run,
+                wsl_image_restores_the_pc_s_recipe_key_in_every_run,
                 "the recipe key computed without rust-toolchain.toml, so not the PC's",
                 expected = "the PC's recipe key",
                 check_restore(
@@ -2083,7 +2083,7 @@ mod cache_key {
         mod a_recipe_in_another_order {
             use super::*;
             negative_control!(
-                qa_m0_62_wsl_image_restores_the_pc_s_recipe_key_in_every_run,
+                wsl_image_restores_the_pc_s_recipe_key_in_every_run,
                 "the recipe's files hashed in another order than the PC's",
                 expected = "the PC's recipe key",
                 check_restore(
@@ -2100,7 +2100,7 @@ mod cache_key {
         mod another_scheme_line {
             use super::*;
             negative_control!(
-                qa_m0_62_wsl_image_restores_the_pc_s_recipe_key_in_every_run,
+                wsl_image_restores_the_pc_s_recipe_key_in_every_run,
                 "the recipe key's scheme line changed here and not on the PC",
                 expected = "the PC's recipe key",
                 check_restore(
@@ -2117,7 +2117,7 @@ mod cache_key {
         mod a_restore_on_main_alone {
             use super::*;
             negative_control!(
-            qa_m0_62_wsl_image_restores_the_pc_s_recipe_key_in_every_run,
+            wsl_image_restores_the_pc_s_recipe_key_in_every_run,
         "the restore limited to `main`, so another branch's dispatch always builds",
         expected = "does not restore in every run",
         check_restore(
@@ -2134,7 +2134,7 @@ mod cache_key {
         mod a_restore_key {
             use super::*;
             negative_control!(
-            qa_m0_62_wsl_image_restores_the_pc_s_recipe_key_in_every_run,
+            wsl_image_restores_the_pc_s_recipe_key_in_every_run,
         "a restore key that admits another recipe's image",
         expected = "restores with restore keys",
         check_restore(
@@ -2154,12 +2154,12 @@ mod cache_key {
         "        if: steps.cache.outputs.cache-hit != 'true' || inputs.only == 'wsl-proofs'\n";
 
     #[test]
-    fn qa_m0_62_wsl_image_builds_only_on_a_miss_and_always_for_wsl_proofs() {
+    fn wsl_image_builds_only_on_a_miss_and_always_for_wsl_proofs() {
         check_build(&win_gpu());
     }
 
     negative_control!(
-        qa_m0_62_wsl_image_builds_only_on_a_miss_and_always_for_wsl_proofs,
+        wsl_image_builds_only_on_a_miss_and_always_for_wsl_proofs,
         "the build unconditioned, as before R-1004",
         expected = "builds on a hit",
         check_build(&edited(&win_gpu(), BUILD_IF, ""))
@@ -2172,7 +2172,7 @@ mod cache_key {
         mod proofs_skip_the_rebuild_on_a_hit {
             use super::*;
             negative_control!(
-                qa_m0_62_wsl_image_builds_only_on_a_miss_and_always_for_wsl_proofs,
+                wsl_image_builds_only_on_a_miss_and_always_for_wsl_proofs,
                 "the build on a miss alone, so wsl-proofs takes the cached image on a hit",
                 expected = "wsl-proofs does not rebuild the image",
                 check_build(&edited(
@@ -2186,7 +2186,7 @@ mod cache_key {
         mod a_build_on_a_hit_alone {
             use super::*;
             negative_control!(
-            qa_m0_62_wsl_image_builds_only_on_a_miss_and_always_for_wsl_proofs,
+            wsl_image_builds_only_on_a_miss_and_always_for_wsl_proofs,
             "the build for wsl-proofs alone, so a register dispatch's miss uploads nothing built",
             expected = "does not build on a miss",
             check_build(&edited(
@@ -2206,12 +2206,12 @@ mod cache_key {
     const SAVE_STEP: &str = "      - name: Keep the build in the Actions cache\n";
 
     #[test]
-    fn qa_m0_62_wsl_image_saves_only_from_a_register_dispatch_on_main() {
+    fn wsl_image_saves_only_from_a_register_dispatch_on_main() {
         check_save(&win_gpu());
     }
 
     negative_control!(
-    qa_m0_62_wsl_image_saves_only_from_a_register_dispatch_on_main,
+    wsl_image_saves_only_from_a_register_dispatch_on_main,
     "the job run on pull requests too, and its save not limited to the dispatch",
     expected = "saves in a pull_request run",
     check_save(&edited(
@@ -2232,7 +2232,7 @@ mod cache_key {
         mod a_save_on_a_push_to_another_branch {
             use super::*;
             negative_control!(
-            qa_m0_62_wsl_image_saves_only_from_a_register_dispatch_on_main,
+            wsl_image_saves_only_from_a_register_dispatch_on_main,
         "the job run on pushes too, and its save on any miss",
         expected = "saves in a push run on refs/heads/task/",
         check_save(&edited(
@@ -2250,7 +2250,7 @@ mod cache_key {
         mod a_save_from_another_branch_s_dispatch {
             use super::*;
             negative_control!(
-            qa_m0_62_wsl_image_saves_only_from_a_register_dispatch_on_main,
+            wsl_image_saves_only_from_a_register_dispatch_on_main,
         "the save's `main` term dropped",
         expected = "saves in a workflow_dispatch run on refs/heads/task/",
         check_save(&edited(
@@ -2264,7 +2264,7 @@ mod cache_key {
         mod a_save_from_wsl_proofs {
             use super::*;
             negative_control!(
-            qa_m0_62_wsl_image_saves_only_from_a_register_dispatch_on_main,
+            wsl_image_saves_only_from_a_register_dispatch_on_main,
         "the save's `wsl-register` term dropped, so a wsl-proofs dispatch saves",
         expected = "saves in a workflow_dispatch run on refs/heads/main for \"wsl-proofs\"",
         check_save(&edited(
@@ -2278,7 +2278,7 @@ mod cache_key {
         mod a_save_never_run {
             use super::*;
             negative_control!(
-            qa_m0_62_wsl_image_saves_only_from_a_register_dispatch_on_main,
+            wsl_image_saves_only_from_a_register_dispatch_on_main,
         "the save conditioned on a hit, so a miss is never kept",
         expected = "does not save the build of a wsl-register dispatch on main",
         check_save(&edited(
@@ -2292,7 +2292,7 @@ mod cache_key {
         mod no_save_step {
             use super::*;
             negative_control!(
-                qa_m0_62_wsl_image_saves_only_from_a_register_dispatch_on_main,
+                wsl_image_saves_only_from_a_register_dispatch_on_main,
                 "the save step removed, so nothing is kept",
                 expected = "actions/cache/save steps, not one",
                 check_save(&{
@@ -2307,7 +2307,7 @@ mod cache_key {
         mod a_save_of_another_path {
             use super::*;
             negative_control!(
-            qa_m0_62_wsl_image_saves_only_from_a_register_dispatch_on_main,
+            wsl_image_saves_only_from_a_register_dispatch_on_main,
         "the save of the runner's whole temp directory",
         expected = "saves another path than it restores",
         check_save(&edited(
@@ -2321,7 +2321,7 @@ mod cache_key {
         mod a_save_before_the_build {
             use super::*;
             negative_control!(
-                qa_m0_62_wsl_image_saves_only_from_a_register_dispatch_on_main,
+                wsl_image_saves_only_from_a_register_dispatch_on_main,
                 "the save moved ahead of the build, saving an empty directory",
                 expected = "saves before it builds",
                 check_save(&{
@@ -2349,7 +2349,7 @@ mod cache_key {
         mod a_second_cache_on_the_pc {
             use super::*;
             negative_control!(
-            qa_m0_62_wsl_image_saves_only_from_a_register_dispatch_on_main,
+            wsl_image_saves_only_from_a_register_dispatch_on_main,
         "wsl-register, on the PC, given an Actions cache step of the image",
         expected = "`wsl-register` has an Actions cache step",
         check_save(&edited(
@@ -2362,12 +2362,12 @@ mod cache_key {
     }
 
     #[test]
-    fn qa_m0_62_wsl_image_uploads_the_image_in_every_run() {
+    fn wsl_image_uploads_the_image_in_every_run() {
         check_upload(&win_gpu());
     }
 
     negative_control!(
-    qa_m0_62_wsl_image_uploads_the_image_in_every_run,
+    wsl_image_uploads_the_image_in_every_run,
     "the upload on a miss alone, so a hit gives the PC no image",
     expected = "does not upload the image",
     check_upload(&edited(
@@ -2378,7 +2378,7 @@ mod cache_key {
 );
 
     #[test]
-    fn qa_m0_62_no_self_hosted_job_holds_a_credential() {
+    fn no_self_hosted_job_holds_a_credential() {
         check_no_credential(&workflows());
     }
 
@@ -2387,7 +2387,7 @@ mod cache_key {
     "    needs: [wsl-image]\n    runs-on: [self-hosted, windows, nvidia]\n    timeout-minutes: 95\n";
 
     negative_control!(
-    qa_m0_62_no_self_hosted_job_holds_a_credential,
+    no_self_hosted_job_holds_a_credential,
     "wsl-register given `actions: read`, to download another run's image",
     expected = "job `wsl-register`, on the PC, is given permissions",
     check_no_credential(&files_edited(
@@ -2403,7 +2403,7 @@ mod cache_key {
         mod a_workflow_permission {
             use super::*;
             negative_control!(
-                qa_m0_62_no_self_hosted_job_holds_a_credential,
+                no_self_hosted_job_holds_a_credential,
                 "win-gpu.yml granting `actions: read` to every job",
                 expected = "grants workflow permissions other than `contents: read` alone",
                 check_no_credential(&files_edited(
@@ -2416,7 +2416,7 @@ mod cache_key {
         mod a_token_input {
             use super::*;
             negative_control!(
-            qa_m0_62_no_self_hosted_job_holds_a_credential,
+            no_self_hosted_job_holds_a_credential,
         "wsl-register's download given the run's token",
         expected = "puts a credential on the PC",
         check_no_credential(&files_edited(
@@ -2429,7 +2429,7 @@ mod cache_key {
         mod a_secret_in_the_env {
             use super::*;
             negative_control!(
-            qa_m0_62_no_self_hosted_job_holds_a_credential,
+            no_self_hosted_job_holds_a_credential,
         "a secret in a self-hosted step's environment",
         expected = "puts a credential on the PC",
         check_no_credential(&files_edited(
@@ -2442,7 +2442,7 @@ mod cache_key {
         mod a_token_named_variable {
             use super::*;
             negative_control!(
-            qa_m0_62_no_self_hosted_job_holds_a_credential,
+            no_self_hosted_job_holds_a_credential,
         "a self-hosted step's environment naming a token, whatever its value",
         expected = "puts a credential on the PC",
         check_no_credential(&files_edited(
@@ -2455,7 +2455,7 @@ mod cache_key {
         mod a_persisted_checkout {
             use super::*;
             negative_control!(
-            qa_m0_62_no_self_hosted_job_holds_a_credential,
+            no_self_hosted_job_holds_a_credential,
         "a self-hosted job's checkout keeping its token in .git/config",
         expected = "a checkout persists its credentials",
         check_no_credential(&files_edited(
@@ -2747,7 +2747,7 @@ mod image_cache {
     );
 
     #[cfg(feature = "controls")]
-    mod qa_checked_on_a_miss_only {
+    mod checked_on_a_miss_only {
         use super::*;
         // The check moves into the miss branch: a hit registers whatever the folder named by the key holds.
         negative_control!(
@@ -2767,7 +2767,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_download_imported {
+    mod download_imported {
         use super::*;
         negative_control!(
             wsl_cache_never_registers_an_unchecked_image,
@@ -2782,7 +2782,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_length_unchecked {
+    mod length_unchecked {
         use super::*;
         negative_control!(
             wsl_cache_never_registers_an_unchecked_image,
@@ -2793,7 +2793,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_hash_unchecked {
+    mod hash_unchecked {
         use super::*;
         negative_control!(
             wsl_cache_never_registers_an_unchecked_image,
@@ -2804,7 +2804,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_fail_exits_zero {
+    mod fail_exits_zero {
         use super::*;
         negative_control!(
             wsl_cache_never_registers_an_unchecked_image,
@@ -2815,7 +2815,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_second_import {
+    mod second_import {
         use super::*;
         negative_control!(
         wsl_cache_never_registers_an_unchecked_image,
@@ -2865,7 +2865,7 @@ mod image_cache {
         }
         let mut i = 0;
         let pieces = sequence(&chars, &mut i, text);
-        assert_eq!(i, chars.len(), "qa: the test can't read the pattern {text}");
+        assert_eq!(i, chars.len(), "the test can't read the pattern {text}");
         Pattern { start, end, pieces }
     }
 
@@ -2878,7 +2878,7 @@ mod image_cache {
                     match c.get(*i) {
                         Some('d') => Atom::Class(vec![('0', '9')], false),
                         Some(&ch) if !ch.is_ascii_alphanumeric() => Atom::Lit(ch),
-                        _ => panic!("qa: the test can't read the pattern {text}"),
+                        _ => panic!("the test can't read the pattern {text}"),
                     }
                 }
                 '.' => Atom::Any,
@@ -2899,7 +2899,7 @@ mod image_cache {
                             *i += 1;
                         }
                     }
-                    assert!(*i < c.len(), "qa: the test can't read the pattern {text}");
+                    assert!(*i < c.len(), "the test can't read the pattern {text}");
                     Atom::Class(ranges, neg)
                 }
                 '(' => {
@@ -2910,12 +2910,12 @@ mod image_cache {
                     let inner = sequence(c, i, text);
                     assert!(
                         c.get(*i) == Some(&')'),
-                        "qa: the test can't read the pattern {text}"
+                        "the test can't read the pattern {text}"
                     );
                     Atom::Group(inner)
                 }
                 '|' | '^' | '$' | '*' | '+' | '?' | '{' => {
-                    panic!("qa: the test can't read the pattern {text}")
+                    panic!("the test can't read the pattern {text}")
                 }
                 ch => Atom::Lit(ch),
             };
@@ -2928,13 +2928,12 @@ mod image_cache {
                     let close = c[*i..]
                         .iter()
                         .position(|ch| *ch == '}')
-                        .unwrap_or_else(|| panic!("qa: the test can't read the pattern {text}"));
+                        .unwrap_or_else(|| panic!("the test can't read the pattern {text}"));
                     let inside: String = c[*i + 1..*i + close].iter().collect();
                     *i += close;
                     let n = |s: &str| {
-                        s.parse::<usize>().unwrap_or_else(|_| {
-                            panic!("qa: the test can't read the pattern {text}")
-                        })
+                        s.parse::<usize>()
+                            .unwrap_or_else(|_| panic!("the test can't read the pattern {text}"))
                     };
                     match inside.split_once(',') {
                         None => (n(&inside), n(&inside)),
@@ -3097,7 +3096,7 @@ mod image_cache {
                     .map(|(_, r)| (*op, r))
             })
             .unwrap_or_else(|| {
-                panic!("qa: the sweep's filter isn't a match the test reads: {entries}")
+                panic!("the sweep's filter isn't a match the test reads: {entries}")
             });
         let pat = pattern(&rest[..rest.find('\'').expect("the pattern closes")]);
         let case_sensitive = op == "-cmatch";
@@ -3147,7 +3146,7 @@ mod image_cache {
     );
 
     #[cfg(feature = "controls")]
-    mod qa_oldest_kept {
+    mod oldest_kept {
         use super::*;
         negative_control!(
             wsl_cache_keeps_this_image_and_the_one_before,
@@ -3162,7 +3161,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_never_swept {
+    mod never_swept {
         use super::*;
         negative_control!(
             wsl_cache_keeps_this_image_and_the_one_before,
@@ -3173,7 +3172,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_current_unmarked {
+    mod current_unmarked {
         use super::*;
         negative_control!(
             wsl_cache_keeps_this_image_and_the_one_before,
@@ -3187,7 +3186,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_kept_removed {
+    mod kept_removed {
         use super::*;
         negative_control!(
             wsl_cache_keeps_this_image_and_the_one_before,
@@ -3202,7 +3201,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_files_swept {
+    mod files_swept {
         use super::*;
         negative_control!(
             wsl_cache_keeps_this_image_and_the_one_before,
@@ -3217,7 +3216,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_prefix_swept {
+    mod prefix_swept {
         use super::*;
         // The filter loses its end anchor and suffix: any folder whose name starts with a key goes.
         negative_control!(
@@ -3233,7 +3232,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_capitals_swept {
+    mod capitals_swept {
         use super::*;
         // PowerShell's `-match` ignores case: a filter written with it sweeps a folder named in capitals.
         negative_control!(
@@ -3429,7 +3428,7 @@ mod image_cache {
 );
 
     #[cfg(feature = "controls")]
-    mod qa_folder_check_skippable {
+    mod folder_check_skippable {
         use super::*;
         negative_control!(
         wsl_cache_fails_cleanly_without_its_folder,
@@ -3447,7 +3446,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_folder_checked_late {
+    mod folder_checked_late {
         use super::*;
         // The step moves after the downloads, just before the registration.
         negative_control!(
@@ -3468,7 +3467,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_folder_unnamed {
+    mod folder_unnamed {
         use super::*;
         negative_control!(
             wsl_cache_fails_cleanly_without_its_folder,
@@ -3486,7 +3485,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_folder_made {
+    mod folder_made {
         use super::*;
         negative_control!(
         wsl_cache_fails_cleanly_without_its_folder,
@@ -3504,7 +3503,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_file_for_folder {
+    mod file_for_folder {
         use super::*;
         negative_control!(
             wsl_cache_fails_cleanly_without_its_folder,
@@ -3518,7 +3517,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_saved_unchecked {
+    mod saved_unchecked {
         use super::*;
         // New-Item makes missing parents, so a Save-Image without the check would make the folder.
         negative_control!(
@@ -3743,7 +3742,7 @@ mod image_cache {
                     Some(r)
                 } else if writes(l) {
                     Some(target(l).unwrap_or_else(|| {
-                        panic!("qa: the test can't read the write `{}` in {what}", l.trim())
+                        panic!("the test can't read the write `{}` in {what}", l.trim())
                     }))
                 } else {
                     None
@@ -3759,7 +3758,7 @@ mod image_cache {
                 }
             }
         }
-        assert!(seen > 0, "qa: the test found no write in the cache's code");
+        assert!(seen > 0, "the test found no write in the cache's code");
     }
 
     pub(super) fn writes_only_under_e() {
@@ -3778,7 +3777,7 @@ mod image_cache {
     );
 
     #[cfg(feature = "controls")]
-    mod qa_partial_in_temp {
+    mod partial_in_temp {
         use super::*;
         negative_control!(
             wsl_cache_writes_only_under_e,
@@ -3793,7 +3792,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_copy_to_profile {
+    mod copy_to_profile {
         use super::*;
         negative_control!(
         wsl_cache_writes_only_under_e,
@@ -3808,7 +3807,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_redirect_to_c {
+    mod redirect_to_c {
         use super::*;
         negative_control!(
             wsl_cache_writes_only_under_e,
@@ -3977,7 +3976,7 @@ mod image_cache {
     );
 
     #[cfg(feature = "controls")]
-    mod qa_new_input {
+    mod new_input {
         use super::*;
         negative_control!(
             wsl_recipe_key_covers_what_the_build_reads,
@@ -3992,7 +3991,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_snapshot_from_env {
+    mod snapshot_from_env {
         use super::*;
         negative_control!(
             wsl_recipe_key_covers_what_the_build_reads,
@@ -4016,7 +4015,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_names_only {
+    mod names_only {
         use super::*;
         negative_control!(
             wsl_recipe_key_covers_what_the_build_reads,
@@ -4031,7 +4030,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_build_env {
+    mod build_env {
         use super::*;
         negative_control!(
         wsl_recipe_key_covers_what_the_build_reads,
@@ -4050,7 +4049,7 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_lookup_unkeyed {
+    mod lookup_unkeyed {
         use super::*;
         negative_control!(
             wsl_recipe_key_covers_what_the_build_reads,
@@ -4230,7 +4229,7 @@ mod image_cache {
     }
 
     #[test]
-    fn qa_self_hosted_jobs_have_no_pr_trigger_and_no_token() {
+    fn self_hosted_jobs_have_no_pr_trigger_and_no_token() {
         check_no_pr_no_token(&all_workflows(), &[]);
     }
 
@@ -4247,7 +4246,7 @@ mod image_cache {
     }
 
     negative_control!(
-        qa_self_hosted_jobs_have_no_pr_trigger_and_no_token,
+        self_hosted_jobs_have_no_pr_trigger_and_no_token,
         "pull_request added to the PC's workflow",
         expected = "win-gpu.yml: a self-hosted job under the trigger `pull_request`",
         check_no_pr_no_token(
@@ -4261,10 +4260,10 @@ mod image_cache {
     );
 
     #[cfg(feature = "controls")]
-    mod qa_pr_target_listed {
+    mod pr_target_listed {
         use super::*;
         negative_control!(
-            qa_self_hosted_jobs_have_no_pr_trigger_and_no_token,
+            self_hosted_jobs_have_no_pr_trigger_and_no_token,
             "pull_request_target in a list of triggers",
             expected = "win-gpu.yml: a self-hosted job under the trigger `pull_request_target`",
             {
@@ -4286,10 +4285,10 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_new_trigger {
+    mod new_trigger {
         use super::*;
         negative_control!(
-            qa_self_hosted_jobs_have_no_pr_trigger_and_no_token,
+            self_hosted_jobs_have_no_pr_trigger_and_no_token,
             "a workflow_run trigger, a new one",
             expected =
                 "win-gpu.yml: a self-hosted job under a trigger beyond push, schedule and dispatch",
@@ -4305,10 +4304,10 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_token_to_register {
+    mod token_to_register {
         use super::*;
         negative_control!(
-        qa_self_hosted_jobs_have_no_pr_trigger_and_no_token,
+        self_hosted_jobs_have_no_pr_trigger_and_no_token,
         "the run's token handed to the registration",
         expected = "win-gpu.yml/wsl-register hands a job a token or secret",
         check_no_pr_no_token(
@@ -4323,10 +4322,10 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_actions_read {
+    mod actions_read {
         use super::*;
         negative_control!(
-            qa_self_hosted_jobs_have_no_pr_trigger_and_no_token,
+            self_hosted_jobs_have_no_pr_trigger_and_no_token,
             "actions: read granted, which a ranged artifact download needs",
             expected = "win-gpu.yml: the token holds a permission beyond contents: read",
             check_no_pr_no_token(
@@ -4341,10 +4340,10 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_checkout_keeps_token {
+    mod checkout_keeps_token {
         use super::*;
         negative_control!(
-            qa_self_hosted_jobs_have_no_pr_trigger_and_no_token,
+            self_hosted_jobs_have_no_pr_trigger_and_no_token,
             "a checkout that keeps the token",
             expected = "win-gpu.yml/wsl-register leaves the token in the checkout",
             {
@@ -4368,10 +4367,10 @@ mod image_cache {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_script_token {
+    mod script_token {
         use super::*;
         negative_control!(
-            qa_self_hosted_jobs_have_no_pr_trigger_and_no_token,
+            self_hosted_jobs_have_no_pr_trigger_and_no_token,
             "wsl.ps1 fetching with the run's token",
             expected = "wsl.ps1, which win-gpu.yml/wsl-register runs, handles a token",
             check_no_pr_no_token(
@@ -4687,37 +4686,37 @@ mod download_retry {
                 let case = format!("tries {t1:?} then {t2:?}");
                 assert!(
                     !run.cancelled,
-                    "qa: a hung image download ran to the job's limit ({case})"
+                    "a hung image download ran to the job's limit ({case})"
                 );
                 if let Some(state) = &run.reached {
                     assert!(
                         state.get("wsl-image").copied().unwrap_or(false),
-                        "qa: registration reached an image that is not whole ({case})"
+                        "registration reached an image that is not whole ({case})"
                     );
                 }
                 let any_whole = t1 == Try::Whole || t2 == Try::Whole;
                 if any_whole {
                     assert!(
                         run.reached.is_some(),
-                        "qa: a whole try never reached registration ({case}): failed with {:?}",
+                        "a whole try never reached registration ({case}): failed with {:?}",
                         run.failed_with
                     );
                 } else {
                     assert!(
                         run.reached.is_none(),
-                        "qa: registration reached with no whole try ({case})"
+                        "registration reached with no whole try ({case})"
                     );
                     let message = run.failed_with.clone().unwrap_or_default();
                     assert!(
                     message.contains("::error::") && message.contains("the image"),
-                    "qa: both tries failed and the job didn't fail naming the image ({case}): {message:?}"
+                    "both tries failed and the job didn't fail naming the image ({case}): {message:?}"
                 );
                 }
                 if t1 == Try::Whole {
                     assert_eq!(
                         run.downloads.get("wsl-image").copied(),
                         Some(1),
-                        "qa: a whole first try was downloaded again ({case})"
+                        "a whole first try was downloaded again ({case})"
                     );
                 }
             }
@@ -4725,15 +4724,15 @@ mod download_retry {
     }
 
     #[test]
-    fn qa_image_download_retries_and_registers_only_a_whole_image() {
+    fn image_download_retries_and_registers_only_a_whole_image() {
         check_register(&read(WORKFLOW));
     }
 
     // The retry runs only when the first download failed outright, not when it ended short with exit 0.
     negative_control!(
-        qa_image_download_retries_and_registers_only_a_whole_image,
+        image_download_retries_and_registers_only_a_whole_image,
         "a retry that skips a short first try must fail",
-        expected = "qa: a whole try never reached registration (tries Short then Whole)",
+        expected = "a whole try never reached registration (tries Short then Whole)",
         check_register(&edited(
             &read(WORKFLOW),
             "if: steps.image-check.outcome != 'success'\n",
@@ -4742,13 +4741,13 @@ mod download_retry {
     );
 
     #[cfg(feature = "controls")]
-    mod qa_image_download_hang_control {
+    mod image_download_hang_control {
         use super::*;
         // The first try has no limit of its own: a hang runs to the job's.
         negative_control!(
-            qa_image_download_retries_and_registers_only_a_whole_image,
+            image_download_retries_and_registers_only_a_whole_image,
             "a first try with no time limit of its own must fail",
-            expected = "qa: a hung image download ran to the job's limit",
+            expected = "a hung image download ran to the job's limit",
             check_register(&edited(
                 &read(WORKFLOW),
                 "        id: image\n        timeout-minutes: 25\n",
@@ -4758,13 +4757,13 @@ mod download_retry {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_image_retry_unchecked_control {
+    mod image_retry_unchecked_control {
         use super::*;
         // The stop step looks at the second download's own outcome, so a short second try, exit 0, goes unchecked.
         negative_control!(
-            qa_image_download_retries_and_registers_only_a_whole_image,
+            image_download_retries_and_registers_only_a_whole_image,
             "an unchecked retried image must fail",
-            expected = "qa: registration reached an image that is not whole",
+            expected = "registration reached an image that is not whole",
             check_register(&edited(
                 &read(WORKFLOW),
                 "&& steps.image-check-again.outcome != 'success'",
@@ -4774,25 +4773,25 @@ mod download_retry {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_image_failure_unnamed_control {
+    mod image_failure_unnamed_control {
         use super::*;
         // The stop step fails without naming the image.
         negative_control!(
-            qa_image_download_retries_and_registers_only_a_whole_image,
+            image_download_retries_and_registers_only_a_whole_image,
             "a failure that doesn't name the image must fail",
-            expected = "qa: both tries failed and the job didn't fail naming the image",
+            expected = "both tries failed and the job didn't fail naming the image",
             check_register(&edited(&read(WORKFLOW), "twice (the image)", "twice"))
         );
     }
 
     #[cfg(feature = "controls")]
-    mod qa_image_failure_missing_control {
+    mod image_failure_missing_control {
         use super::*;
         // No stop step: both tries bad and the job goes on to register.
         negative_control!(
-            qa_image_download_retries_and_registers_only_a_whole_image,
+            image_download_retries_and_registers_only_a_whole_image,
             "a job that goes on after two bad tries must fail",
-            expected = "qa: registration reached",
+            expected = "registration reached",
             check_register(&edited(
                 &read(WORKFLOW),
                 "the length and SHA-256 built'\n          exit 1\n",
@@ -4817,23 +4816,23 @@ mod download_retry {
                     let case = format!("{name}: tries {t1:?} then {t2:?}");
                     assert!(
                         !run.cancelled,
-                        "qa: a hung download ran to the job's limit ({case})"
+                        "a hung download ran to the job's limit ({case})"
                     );
                     if t1 == Try::Whole || t2 == Try::Whole {
                         assert!(
                             run.reached.is_some(),
-                            "qa: a whole try never reached the proofs ({case}): failed with {:?}",
+                            "a whole try never reached the proofs ({case}): failed with {:?}",
                             run.failed_with
                         );
                     } else {
                         assert!(
                             run.reached.is_none(),
-                            "qa: the proofs ran with no download ({case})"
+                            "the proofs ran with no download ({case})"
                         );
                         let message = run.failed_with.clone().unwrap_or_default();
                         assert!(
                         message.contains("::error::") && message.contains(word),
-                        "qa: both tries failed and the job didn't fail naming the {word} ({case}): {message:?}"
+                        "both tries failed and the job didn't fail naming the {word} ({case}): {message:?}"
                     );
                     }
                 }
@@ -4842,15 +4841,15 @@ mod download_retry {
     }
 
     #[test]
-    fn qa_proofs_downloads_retry_and_fail_naming_the_artifact() {
+    fn proofs_downloads_retry_and_fail_naming_the_artifact() {
         check_proofs(&read(WORKFLOW));
     }
 
     // The parity results' retry is gone: a failed first try and the job stops though a second would have been whole.
     negative_control!(
-        qa_proofs_downloads_retry_and_fail_naming_the_artifact,
+        proofs_downloads_retry_and_fail_naming_the_artifact,
         "a download with no retry must fail",
-        expected = "qa: a whole try never reached the proofs (wsl-parity",
+        expected = "a whole try never reached the proofs (wsl-parity",
         check_proofs(&edited(
             &read(WORKFLOW),
             "if: steps.parity.outputs.download-path == ''\n",
@@ -4859,13 +4858,13 @@ mod download_retry {
     );
 
     #[cfg(feature = "controls")]
-    mod qa_proofs_hang_control {
+    mod proofs_hang_control {
         use super::*;
         // The manifest's first try has no limit of its own.
         negative_control!(
-            qa_proofs_downloads_retry_and_fail_naming_the_artifact,
+            proofs_downloads_retry_and_fail_naming_the_artifact,
             "a manifest try with no time limit must fail",
-            expected = "qa: a hung download ran to the job's limit (wsl-manifest",
+            expected = "a hung download ran to the job's limit (wsl-manifest",
             check_proofs(&edited(
                 &read(WORKFLOW),
                 "        id: manifest\n        timeout-minutes: 5\n",
@@ -4896,35 +4895,35 @@ mod download_retry {
                 }
             }
         }
-        assert!(!downloads.is_empty(), "qa: the workflow downloads nothing");
+        assert!(!downloads.is_empty(), "the workflow downloads nothing");
         for name in downloads {
             assert!(
             !name.contains("run_attempt"),
-            "qa: a download names the run's attempt, which a re-run of the failed jobs changes: {name}"
+            "a download names the run's attempt, which a re-run of the failed jobs changes: {name}"
         );
             let matching: Vec<bool> = uploads
                 .iter()
                 .filter(|(u, _)| *u == name)
                 .map(|(_, o)| *o)
                 .collect();
-            assert!(!matching.is_empty(), "qa: no upload is named {name}");
+            assert!(!matching.is_empty(), "no upload is named {name}");
             assert!(
-            matching.iter().all(|o| *o),
-            "qa: the upload of {name} doesn't overwrite, so a re-run of its job can't replace it"
-        );
+                matching.iter().all(|o| *o),
+                "the upload of {name} doesn't overwrite, so a re-run of its job can't replace it"
+            );
         }
     }
 
     #[test]
-    fn qa_reruns_find_their_artifacts_by_name() {
+    fn reruns_find_their_artifacts_by_name() {
         check_names(&read(WORKFLOW));
     }
 
     // The image's upload names the attempt again; its download doesn't.
     negative_control!(
-    qa_reruns_find_their_artifacts_by_name,
+    reruns_find_their_artifacts_by_name,
     "an upload that names the attempt must fail",
-    expected = "qa: no upload is named wsl-image-",
+    expected = "no upload is named wsl-image-",
     check_names(&edited(
         &read(WORKFLOW),
         "name: wsl-image-${{ github.run_id }}\n          path: ${{ runner.temp }}/wsl-image\n          retention-days",
@@ -4933,13 +4932,13 @@ mod download_retry {
 );
 
     #[cfg(feature = "controls")]
-    mod qa_names_overwrite_control {
+    mod names_overwrite_control {
         use super::*;
         // The parity results' upload doesn't overwrite.
         negative_control!(
-        qa_reruns_find_their_artifacts_by_name,
+        reruns_find_their_artifacts_by_name,
         "an upload that doesn't overwrite must fail",
-        expected = "qa: the upload of wsl-parity-",
+        expected = "the upload of wsl-parity-",
         check_names(&edited(
             &read(WORKFLOW),
             "path: ${{ runner.temp }}/wsl-parity\n          retention-days: 90\n          overwrite: true\n",
@@ -4949,13 +4948,13 @@ mod download_retry {
     }
 
     #[cfg(feature = "controls")]
-    mod qa_names_attempt_control {
+    mod names_attempt_control {
         use super::*;
         // Both sides name the attempt again: they match, but a re-run of the failed jobs looks for an attempt never made.
         negative_control!(
-            qa_reruns_find_their_artifacts_by_name,
+            reruns_find_their_artifacts_by_name,
             "a download that names the attempt must fail",
-            expected = "qa: a download names the run's attempt",
+            expected = "a download names the run's attempt",
             check_names(&read(WORKFLOW).replace(
                 "wsl-manifest-${{ github.run_id }}\n",
                 "wsl-manifest-${{ github.run_id }}-${{ github.run_attempt }}\n"
@@ -4984,24 +4983,20 @@ mod download_retry {
             .map(|s| {
                 s["timeout-minutes"]
                     .as_i64()
-                    .expect("qa: an image download has no time limit of its own")
+                    .expect("an image download has no time limit of its own")
             })
             .collect();
-        assert_eq!(
-            image.len(),
-            2,
-            "qa: the image is not downloaded at most twice"
-        );
+        assert_eq!(image.len(), 2, "the image is not downloaded at most twice");
         for limit in &image {
             assert!(
             *limit as f64 > SLOWER_WHOLE_IMAGE_MINUTES,
-            "qa: a try's limit of {limit} min cuts off a whole download ({SLOWER_WHOLE_IMAGE_MINUTES:.2} min)"
+            "a try's limit of {limit} min cuts off a whole download ({SLOWER_WHOLE_IMAGE_MINUTES:.2} min)"
         );
         }
         let worst = image.iter().sum::<i64>() + REST_OF_REGISTER;
         assert!(
         worst <= job_limit,
-        "qa: two tries to their limits and the rest take {worst} min, over wsl-register's {job_limit}"
+        "two tries to their limits and the rest take {worst} min, over wsl-register's {job_limit}"
     );
         let proofs = job(&doc, "wsl-proofs");
         let proofs_limit = proofs["timeout-minutes"]
@@ -5013,25 +5008,25 @@ mod download_retry {
             .map(|s| {
                 s["timeout-minutes"]
                     .as_i64()
-                    .expect("qa: a proofs download has no time limit of its own")
+                    .expect("a proofs download has no time limit of its own")
             })
             .sum();
         assert!(
             downloads < proofs_limit,
-            "qa: wsl-proofs' downloads can take {downloads} min, its whole limit {proofs_limit}"
+            "wsl-proofs' downloads can take {downloads} min, its whole limit {proofs_limit}"
         );
     }
 
     #[test]
-    fn qa_download_limits_fit_inside_the_job() {
+    fn download_limits_fit_inside_the_job() {
         check_limits(&read(WORKFLOW));
     }
 
     // Each try gets 40 minutes: two of them and the rest no longer fit in 90.
     negative_control!(
-    qa_download_limits_fit_inside_the_job,
+    download_limits_fit_inside_the_job,
     "tries too long for the job must fail",
-    expected = "qa: two tries to their limits and the rest take",
+    expected = "two tries to their limits and the rest take",
     check_limits(&read(WORKFLOW).replace(
         "        timeout-minutes: 25\n        continue-on-error: true\n        uses: actions/download-artifact",
         "        timeout-minutes: 40\n        continue-on-error: true\n        uses: actions/download-artifact"
@@ -5039,13 +5034,13 @@ mod download_retry {
 );
 
     #[cfg(feature = "controls")]
-    mod qa_limits_short_try_control {
+    mod limits_short_try_control {
         use super::*;
         // A try's limit below the slower whole download.
         negative_control!(
-            qa_download_limits_fit_inside_the_job,
+            download_limits_fit_inside_the_job,
             "a try that cuts off a whole download must fail",
-            expected = "qa: a try's limit of 15 min cuts off a whole download",
+            expected = "a try's limit of 15 min cuts off a whole download",
             check_limits(&edited(
                 &read(WORKFLOW),
                 "        id: image\n        timeout-minutes: 25\n",
@@ -5067,7 +5062,7 @@ mod download_retry {
         let open = format!("    '{verb}' {{");
         let start = script
             .find(&open)
-            .unwrap_or_else(|| panic!("qa: wsl.ps1 has no {verb} verb"));
+            .unwrap_or_else(|| panic!("wsl.ps1 has no {verb} verb"));
         let rest = &script[start + open.len()..];
         let end = rest.find("\n    '").unwrap_or(rest.len());
         &rest[..end]
@@ -5102,18 +5097,16 @@ mod download_retry {
             for needle in ["rootfs.bytes", "rootfs.sha256", ".Length", "Get-Sha256"] {
                 assert!(
                     seen.contains(needle),
-                    "qa: wsl.ps1 {verb} doesn't check the image by {needle}"
+                    "wsl.ps1 {verb} doesn't check the image by {needle}"
                 );
             }
             assert!(
                 seen.contains("short"),
-                "qa: wsl.ps1 {verb} doesn't name a short copy"
+                "wsl.ps1 {verb} doesn't name a short copy"
             );
         }
         let register = ps_arm_only(script, "register");
-        let import = register
-            .find("--import")
-            .expect("qa: register imports nothing");
+        let import = register.find("--import").expect("register imports nothing");
         let check = register.find("rootfs.bytes").into_iter().chain(
             ps_calls(script, register)
                 .into_iter()
@@ -5122,20 +5115,20 @@ mod download_retry {
         );
         assert!(
             check.min().is_some_and(|at| at < import),
-            "qa: wsl.ps1 register imports before it checks the image's length"
+            "wsl.ps1 register imports before it checks the image's length"
         );
     }
 
     #[test]
-    fn qa_each_try_and_registration_check_the_image() {
+    fn each_try_and_registration_check_the_image() {
         check_ps(&read(PS));
     }
 
     // check-image looks only at the hash: a short copy is not named as one.
     negative_control!(
-    qa_each_try_and_registration_check_the_image,
+    each_try_and_registration_check_the_image,
     "a check without the length must fail",
-    expected = "qa: wsl.ps1 check-image doesn't check the image by rootfs.bytes",
+    expected = "wsl.ps1 check-image doesn't check the image by rootfs.bytes",
     check_ps(&edited(
         &read(PS),
         "    'check-image' {\n        Assert-Image $env:WSL_IMAGE\n",
@@ -5150,7 +5143,7 @@ mod download_retry {
         let line = build
             .lines()
             .find(|l| l.contains("rootfs.bytes") && !l.trim_start().starts_with('#'))
-            .expect("qa: build-image.sh writes no rootfs.bytes");
+            .expect("build-image.sh writes no rootfs.bytes");
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
             "qa-win-download-retry-{}-{:?}",
             std::process::id(),
@@ -5171,27 +5164,27 @@ mod download_retry {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(
             status.success(),
-            "qa: build-image.sh's rootfs.bytes line failed: {line}"
+            "build-image.sh's rootfs.bytes line failed: {line}"
         );
         assert_eq!(
             written,
             length.to_string(),
-            "qa: rootfs.bytes is not the image's length as bare digits"
+            "rootfs.bytes is not the image's length as bare digits"
         );
     }
 
     #[cfg(unix)]
     #[test]
-    fn qa_build_writes_the_images_length() {
+    fn build_writes_the_images_length() {
         check_length_file(&read(BUILD));
     }
 
     // `wc -c` given the file by name writes its name after the length.
     #[cfg(unix)]
     negative_control!(
-        qa_build_writes_the_images_length,
+        build_writes_the_images_length,
         "a length file holding more than the length must fail",
-        expected = "qa: rootfs.bytes is not the image's length as bare digits",
+        expected = "rootfs.bytes is not the image's length as bare digits",
         check_length_file(&edited(
             &read(BUILD),
             "wc -c < \"$out/rootfs.tar.gz\"",

@@ -678,7 +678,7 @@ mod runner {
     }
 
     #[test]
-    fn qa_m006_cli_repro_two_fields_refused() {
+    fn cli_repro_two_fields_refused() {
         check_cli_refuses(&[
             "repro",
             "selftest/gradient",
@@ -690,7 +690,7 @@ mod runner {
     }
 
     negative_control!(
-        qa_m006_cli_repro_two_fields_refused,
+        cli_repro_two_fields_refused,
         "a one-variable CLI repro given to the refusal check",
         expected = "the CLI ran a repro that is not a one-variable change",
         check_cli_refuses(&["repro", "selftest/gradient", "--vary", "constants.step=0,1"])
@@ -699,7 +699,7 @@ mod runner {
     /// A `--vary` whose two values are the same number, written two ways (`1` and `1.0`), changes no variable: the
     /// reproduction has zero variables changed, and must be refused like any identical pair.
     #[test]
-    fn qa_m006_cli_repro_same_number_two_spellings_refused() {
+    fn cli_repro_same_number_two_spellings_refused() {
         check_cli_refuses(&[
             "repro",
             "selftest/gradient",
@@ -709,7 +709,7 @@ mod runner {
     }
 
     negative_control!(
-        qa_m006_cli_repro_same_number_two_spellings_refused,
+        cli_repro_same_number_two_spellings_refused,
         "two different numbers given as the same number",
         expected = "the CLI ran a repro that is not a one-variable change",
         check_cli_refuses(&[
@@ -775,12 +775,12 @@ mod runner {
     }
 
     #[test]
-    fn qa_m006_repro_profiles_are_analytic() {
+    fn repro_profiles_are_analytic() {
         check_profiles([0, 1]);
     }
 
     negative_control!(
-        qa_m006_repro_profiles_are_analytic,
+        repro_profiles_are_analytic,
         "the arms' steps given the wrong way round",
         expected = "is not the analytic gradient",
         check_profiles([1, 0])
@@ -821,12 +821,12 @@ mod runner {
     }
 
     #[test]
-    fn qa_m006_repro_columns_selftest_step() {
+    fn repro_columns_selftest_step() {
         check_step_columns("constants.step", json!(0), json!(1));
     }
 
     negative_control!(
-        qa_m006_repro_columns_selftest_step,
+        repro_columns_selftest_step,
         "step 1 -> 2 given as step 0 -> 1: the red column holds other values",
         expected = "the columns are not red moved and green unchanged",
         check_step_columns("constants.step", json!(1), json!(2))
@@ -846,7 +846,7 @@ mod runner {
     /// `height` is a render field the CLI accepts in `--vary`; halving it moves `row_128` outside arm b's target. The
     /// one-field repro must either report or refuse with a message, not index out of bounds.
     #[test]
-    fn qa_m006_repro_size_change_does_not_panic() {
+    fn repro_size_change_does_not_panic() {
         check_no_panic("repro --vary height=256,128", || {
             golden::cli(
                 &repo_root(),
@@ -856,7 +856,7 @@ mod runner {
     }
 
     negative_control!(
-        qa_m006_repro_size_change_does_not_panic,
+        repro_size_change_does_not_panic,
         "a body that panics",
         expected = "panicked instead of refusing or reporting",
         check_no_panic("a panicking body", || panic!("deliberate"))
@@ -874,7 +874,7 @@ mod runner {
     }
 
     #[test]
-    fn qa_m006_can_fire_case_that_passes_fails_suite() {
+    fn can_fire_case_that_passes_fails_suite() {
         // The shifted twin's reference replaced by the true gradient: the `expect: fail` case now passes its comparison,
         // so the runner could not fire, and the suite must fail naming it.
         let root = root_with("canfire", &["selftest"], |root| {
@@ -884,7 +884,7 @@ mod runner {
     }
 
     negative_control!(
-        qa_m006_can_fire_case_that_passes_fails_suite,
+        can_fire_case_that_passes_fails_suite,
         "the self-test left as checked in",
         expected = "the suite passed with a case that did not do what it expects",
         {
@@ -905,7 +905,7 @@ mod runner {
     }
 
     #[test]
-    fn qa_m006_all_fails_on_one_failing_suite() {
+    fn all_fails_on_one_failing_suite() {
         // Two suites; in `zz`, the gradient's reference is the shifted one, so its `expect: pass` case fails.
         let root = root_with("all", &["aa", "zz"], |root| {
             swap_reference(root, "zz", "gradient_shifted", "gradient")
@@ -914,7 +914,7 @@ mod runner {
     }
 
     negative_control!(
-        qa_m006_all_fails_on_one_failing_suite,
+        all_fails_on_one_failing_suite,
         "both suites left as the self-test",
         expected = "`golden --all` passed with a failing suite",
         {
@@ -942,13 +942,13 @@ mod runner {
     }
 
     #[test]
-    fn qa_m006_diff_image_is_the_difference() {
+    fn diff_image_is_the_difference() {
         check_diff_image("selftest/gradient_shifted", 1);
         check_diff_image("selftest/gradient", 0);
     }
 
     negative_control!(
-        qa_m006_diff_image_is_the_difference,
+        diff_image_is_the_difference,
         "the gradient's diff checked for one step",
         expected = "diff.png is not 1 in every channel",
         check_diff_image("selftest/gradient", 1)
@@ -966,7 +966,7 @@ mod runner {
     }
 
     #[test]
-    fn qa_m006_case_without_baseline_row_refused() {
+    fn case_without_baseline_row_refused() {
         let root = root_with("norow", &["selftest"], |_| {});
         copy_tree(
             &root.join("fixtures/golden/selftest/gradient"),
@@ -976,7 +976,7 @@ mod runner {
     }
 
     negative_control!(
-        qa_m006_case_without_baseline_row_refused,
+        case_without_baseline_row_refused,
         "the new case given its row",
         expected = "a case with no BASELINES.md row was loaded",
         {
@@ -1003,7 +1003,7 @@ mod runner {
     }
 
     #[test]
-    fn qa_m006_tolerance_must_be_an_id() {
+    fn tolerance_must_be_an_id() {
         for value in [
             json!(null),
             json!(1e0),
@@ -1017,7 +1017,7 @@ mod runner {
     }
 
     negative_control!(
-        qa_m006_tolerance_must_be_an_id,
+        tolerance_must_be_an_id,
         "REQ-VAL-138 given as the refused tolerance",
         expected = "a tolerance that is not a requirement id was accepted",
         check_tolerance_refused(json!("REQ-VAL-138"))
@@ -1122,14 +1122,14 @@ mod list {
     // --- A reference changed without its BASELINES.md row fails the listing, as it fails the run -----------------------
 
     #[test]
-    fn qa_m006_list_refuses_a_rebaseline_without_row() {
+    fn list_refuses_a_rebaseline_without_row() {
         let root = root_with("rebaseline", &["selftest"]);
         rebaseline_without_row(&root, "selftest");
         check_list_refused(&root, "selftest");
     }
 
     negative_control!(
-        qa_m006_list_refuses_a_rebaseline_without_row,
+        list_refuses_a_rebaseline_without_row,
         "the reference left as its row records it",
         expected = "golden --list passed a baseline changed without its BASELINES.md row",
         check_list_refused(&root_with("rebaseline_ctl", &["selftest"]), "selftest")
@@ -1138,14 +1138,14 @@ mod list {
     // --- The listing covers every suite, not only the first ------------------------------------------------------------
 
     #[test]
-    fn qa_m006_list_refuses_a_rebaseline_in_a_later_suite() {
+    fn list_refuses_a_rebaseline_in_a_later_suite() {
         let root = root_with("later", &["aaa", "zzz"]);
         rebaseline_without_row(&root, "zzz");
         check_list_refused(&root, "zzz");
     }
 
     negative_control!(
-        qa_m006_list_refuses_a_rebaseline_in_a_later_suite,
+        list_refuses_a_rebaseline_in_a_later_suite,
         "both suites left as their rows record them",
         expected = "golden --list passed a baseline changed without its BASELINES.md row",
         check_list_refused(&root_with("later_ctl", &["aaa", "zzz"]), "zzz")
@@ -1161,7 +1161,7 @@ mod list {
     }
 
     #[test]
-    fn qa_m006_list_and_run_agree_on_a_refused_baseline() {
+    fn list_and_run_agree_on_a_refused_baseline() {
         let root = root_with("agree", &["selftest"]);
         rebaseline_without_row(&root, "selftest");
         check_run_refused(&root, "selftest");
@@ -1169,7 +1169,7 @@ mod list {
     }
 
     negative_control!(
-        qa_m006_list_and_run_agree_on_a_refused_baseline,
+        list_and_run_agree_on_a_refused_baseline,
         "the reference left as its row records it",
         expected = "the run loaded a baseline changed without its BASELINES.md row",
         {
@@ -1207,12 +1207,12 @@ mod list {
     }
 
     #[test]
-    fn qa_m006_ci_list_lists_golden_cases_without_a_device() {
+    fn ci_list_lists_golden_cases_without_a_device() {
         check_lists_golden_cases(xtask_without_device(&["ci", "--list"]));
     }
 
     negative_control!(
-        qa_m006_ci_list_lists_golden_cases_without_a_device,
+        ci_list_lists_golden_cases_without_a_device,
         "a listing that passes without reaching the golden cases (`gate --list`)",
         expected = "the listing did not list the golden case",
         check_lists_golden_cases(xtask_without_device(&["gate", "--list"]))
@@ -1310,12 +1310,12 @@ mod reference_png {
     }
 
     #[test]
-    fn qa_m006_png_rgba_reference_drops_alpha() {
+    fn png_rgba_reference_drops_alpha() {
         check_rgba_reads_as("rgba", rgb_dropping_alpha());
     }
 
     negative_control!(
-        qa_m006_png_rgba_reference_drops_alpha,
+        png_rgba_reference_drops_alpha,
         "the RGB a premultiplying reader would give, taken as the expected reading",
         expected = "did not read as its RGB with alpha dropped",
         check_rgba_reads_as("ctl_rgba", rgb_premultiplied())
@@ -1341,7 +1341,7 @@ mod reference_png {
     }
 
     #[test]
-    fn qa_m006_png_other_formats_refused() {
+    fn png_other_formats_refused() {
         use png::{BitDepth::*, ColorType::*};
         check_formats_refused(
             "formats",
@@ -1356,7 +1356,7 @@ mod reference_png {
     }
 
     negative_control!(
-        qa_m006_png_other_formats_refused,
+        png_other_formats_refused,
         "an 8-bit RGB reference given to the refusal check",
         expected = "reference was read as an image",
         check_formats_refused(
@@ -1398,7 +1398,7 @@ mod reference_png {
     }
 
     #[test]
-    fn qa_m006_png_damaged_reference_refused() {
+    fn png_damaged_reference_refused() {
         // Empty; the signature only; the header but no image data; the image data cut short.
         for (i, keep) in [0, 8, 33, 50].into_iter().enumerate() {
             check_damaged_refused(&format!("damaged_{i}"), Some(keep));
@@ -1413,7 +1413,7 @@ mod reference_png {
     }
 
     negative_control!(
-        qa_m006_png_damaged_reference_refused,
+        png_damaged_reference_refused,
         "the undamaged file given to the refusal check",
         expected = "a damaged reference was read as an image",
         check_damaged_refused("ctl_damaged", None)
@@ -1446,12 +1446,12 @@ mod reference_png {
     }
 
     #[test]
-    fn qa_m006_png_round_trip() {
+    fn png_round_trip() {
         check_round_trip("round_trip", Image::clone);
     }
 
     negative_control!(
-        qa_m006_png_round_trip,
+        png_round_trip,
         "the expected reading with its first byte changed by one step",
         expected = "the image did not read back as written",
         check_round_trip("ctl_round_trip", |i| {
@@ -1580,7 +1580,7 @@ mod route_column {
     }
 
     #[test]
-    fn qa_every_preset_row_is_closed_form() {
+    fn every_preset_row_is_closed_form() {
         check_repo_preset_rows(
             &fs::read_to_string(repo_root().join("fixtures/golden/BASELINES.md"))
                 .expect("baselines"),
@@ -1588,7 +1588,7 @@ mod route_column {
     }
 
     negative_control!(
-        qa_every_preset_row_is_closed_form,
+        every_preset_row_is_closed_form,
         "the last preset row's route set to table",
         expected = "its route is not closed form",
         {
@@ -1603,7 +1603,7 @@ mod route_column {
 
     /// The same check, as its own test so the dropped-cell control has a name of its own (one control per test).
     #[test]
-    fn qa_every_preset_row_has_a_route_cell() {
+    fn every_preset_row_has_a_route_cell() {
         check_repo_preset_rows(
             &fs::read_to_string(repo_root().join("fixtures/golden/BASELINES.md"))
                 .expect("baselines"),
@@ -1611,7 +1611,7 @@ mod route_column {
     }
 
     negative_control!(
-        qa_every_preset_row_has_a_route_cell,
+        every_preset_row_has_a_route_cell,
         "a preset row with its route cell dropped",
         expected = "its row has no route cell",
         check_repo_preset_rows(
@@ -1633,12 +1633,12 @@ mod route_column {
     }
 
     #[test]
-    fn qa_runner_loads_preset_suites_with_routes() {
+    fn runner_loads_preset_suites_with_routes() {
         check_suites_load(&repo_root());
     }
 
     negative_control!(
-        qa_runner_loads_preset_suites_with_routes,
+        runner_loads_preset_suites_with_routes,
         "the repo's preset suites with one route misspelt",
         expected = "suite decode-preset refused",
         check_suites_load(&preset_root("ctl_load", |t| with_latent_route(
@@ -1705,12 +1705,12 @@ mod route_column {
     }
 
     #[test]
-    fn qa_closed_form_and_table_routes_load() {
+    fn closed_form_and_table_routes_load() {
         check_both_routes_load("ok", ["closed form", "table"]);
     }
 
     negative_control!(
-        qa_closed_form_and_table_routes_load,
+        closed_form_and_table_routes_load,
         "a route spelled as R-922's lookup texture",
         expected = "route `lookup texture` was refused",
         check_both_routes_load("ctl_ok", ["closed form", "lookup texture"])
@@ -1730,7 +1730,7 @@ mod route_column {
     }
 
     #[test]
-    fn qa_other_routes_are_refused() {
+    fn other_routes_are_refused() {
         check_routes_refused(
             "bad",
             &[
@@ -1746,7 +1746,7 @@ mod route_column {
     }
 
     negative_control!(
-        qa_other_routes_are_refused,
+        other_routes_are_refused,
         "the table route, which is one of R-925's two",
         expected = "route `table` was not refused",
         check_routes_refused("ctl_bad", &["table"])
@@ -1780,12 +1780,12 @@ mod route_column {
     }
 
     #[test]
-    fn qa_route_row_hash_is_checked() {
+    fn route_row_hash_is_checked() {
         check_route_row_hash_checked("hash", true);
     }
 
     negative_control!(
-        qa_route_row_hash_is_checked,
+        route_row_hash_is_checked,
         "the row's hash left right",
         expected = "a route row with another reference's hash loaded",
         check_route_row_hash_checked("ctl_hash", false)
@@ -1813,7 +1813,7 @@ mod route_column {
     }
 
     #[test]
-    fn qa_route_row_decision_is_checked() {
+    fn route_row_decision_is_checked() {
         check_route_row_decision("unnamed", "re-made by hand", "names no decision");
         check_route_row_decision(
             "unrecorded",
@@ -1823,7 +1823,7 @@ mod route_column {
     }
 
     negative_control!(
-        qa_route_row_decision_is_checked,
+        route_row_decision_is_checked,
         "a recorded decision in the route row",
         expected = "a route row with decision `R-931` loaded",
         check_route_row_decision("ctl_decision", "R-931", "names no decision")

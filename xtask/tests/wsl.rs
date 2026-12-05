@@ -5397,13 +5397,13 @@ else:
 
     #[cfg(unix)]
     #[test]
-    fn qa_wsl_compare_reads_the_open_stdin_past_a_mark() {
+    fn wsl_compare_reads_the_open_stdin_past_a_mark() {
         check_compare(&read(INSIDE), &read(PARITY));
     }
 
     #[cfg(unix)]
     negative_control!(
-        qa_wsl_compare_reads_the_open_stdin_past_a_mark,
+        wsl_compare_reads_the_open_stdin_past_a_mark,
         "inside.sh compare reopening /dev/stdin",
         expected = "inside.sh compare did not read the open stdin",
         check_compare(
@@ -5417,10 +5417,10 @@ else:
     );
 
     #[cfg(all(unix, feature = "controls"))]
-    mod qa_compare_via_fd {
+    mod compare_via_fd {
         use super::*;
         negative_control!(
-            qa_wsl_compare_reads_the_open_stdin_past_a_mark,
+            wsl_compare_reads_the_open_stdin_past_a_mark,
             "inside.sh compare reopening the descriptor by /dev/fd/0",
             expected = "inside.sh compare did not read the open stdin",
             check_compare(
@@ -5435,10 +5435,10 @@ else:
     }
 
     #[cfg(all(unix, feature = "controls"))]
-    mod qa_compare_mark_as_text {
+    mod compare_mark_as_text {
         use super::*;
         negative_control!(
-            qa_wsl_compare_reads_the_open_stdin_past_a_mark,
+            wsl_compare_reads_the_open_stdin_past_a_mark,
             "parity.py reading stdin's byte-order mark as text",
             expected = "inside.sh compare did not read the open stdin",
             check_compare(
@@ -5503,13 +5503,13 @@ else:
 
     #[cfg(unix)]
     #[test]
-    fn qa_wsl_parity_drops_a_mark_on_every_input() {
+    fn wsl_parity_drops_a_mark_on_every_input() {
         check_mark_dropped(&read(PARITY));
     }
 
     #[cfg(unix)]
     negative_control!(
-        qa_wsl_parity_drops_a_mark_on_every_input,
+        wsl_parity_drops_a_mark_on_every_input,
         "parity.py reading a summary file's mark as text",
         expected = "parity.py read a summary file's byte-order mark as text",
         check_mark_dropped(&edited(
@@ -5520,10 +5520,10 @@ else:
     );
 
     #[cfg(all(unix, feature = "controls"))]
-    mod qa_summarize_mark_as_text {
+    mod summarize_mark_as_text {
         use super::*;
         negative_control!(
-            qa_wsl_parity_drops_a_mark_on_every_input,
+            wsl_parity_drops_a_mark_on_every_input,
             "parity.py summarize reading stdin's mark as text",
             expected = "parity.py summarize read stdin's byte-order mark as text",
             check_mark_dropped(&edited(
@@ -5720,7 +5720,7 @@ else:
     );
 
     #[cfg(feature = "controls")]
-    mod qa_mark_default_utf8 {
+    mod mark_default_utf8 {
         use super::*;
         negative_control!(
             wsl_stdin_carries_no_byte_order_mark,
@@ -5749,7 +5749,7 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_mark_set_late {
+    mod mark_set_late {
         use super::*;
         negative_control!(
             wsl_stdin_carries_no_byte_order_mark,
@@ -5760,7 +5760,7 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_mark_no_console {
+    mod mark_no_console {
         use super::*;
         negative_control!(
             wsl_stdin_carries_no_byte_order_mark,
@@ -5775,7 +5775,7 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_mark_per_process {
+    mod mark_per_process {
         use super::*;
         negative_control!(
         wsl_stdin_carries_no_byte_order_mark,
@@ -5790,7 +5790,7 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_mark_unguarded {
+    mod mark_unguarded {
         use super::*;
         negative_control!(
         wsl_stdin_carries_no_byte_order_mark,
@@ -5805,7 +5805,7 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_mark_piped {
+    mod mark_piped {
         use super::*;
         negative_control!(
             wsl_stdin_carries_no_byte_order_mark,
@@ -5953,7 +5953,7 @@ else:
     );
 
     #[cfg(feature = "controls")]
-    mod qa_tail_compare_dropped {
+    mod tail_compare_dropped {
         use super::*;
         negative_control!(
         wsl_proof_six_says_how_a_side_failed,
@@ -5968,7 +5968,7 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_tail_without_stderr {
+    mod tail_without_stderr {
         use super::*;
         negative_control!(
             wsl_proof_six_says_how_a_side_failed,
@@ -5983,7 +5983,7 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_tail_stderr_not_kept {
+    mod tail_stderr_not_kept {
         use super::*;
         negative_control!(
             wsl_proof_six_says_how_a_side_failed,
@@ -5994,7 +5994,7 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_tail_not_reported {
+    mod tail_not_reported {
         use super::*;
         negative_control!(
             wsl_proof_six_says_how_a_side_failed,
@@ -6084,22 +6084,22 @@ else:
     }
 
     #[test]
-    fn qa_wsl_proof_three_fails_on_a_relayed_connection() {
+    fn wsl_proof_three_fails_on_a_relayed_connection() {
         check_relayed(&read(PS));
     }
 
     negative_control!(
-        qa_wsl_proof_three_fails_on_a_relayed_connection,
+        wsl_proof_three_fails_on_a_relayed_connection,
         "a relayed connection passing",
         expected = "a relayed connection passes proof 3",
         check_relayed(&edited(&read(PS), " -and $relayed -eq 0", ""))
     );
 
     #[cfg(feature = "controls")]
-    mod qa_relayed_unreported {
+    mod relayed_unreported {
         use super::*;
         negative_control!(
-            qa_wsl_proof_three_fails_on_a_relayed_connection,
+            wsl_proof_three_fails_on_a_relayed_connection,
             "a relayed connection left out of the evidence",
             expected = "a relayed connection is left out of proof 3's evidence",
             check_relayed(&edited(
@@ -6111,10 +6111,10 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_relayed_looser {
+    mod relayed_looser {
         use super::*;
         negative_control!(
-            qa_wsl_proof_three_fails_on_a_relayed_connection,
+            wsl_proof_three_fails_on_a_relayed_connection,
             "an outside address accepted",
             expected = "proof 3's pass condition is looser",
             check_relayed(&edited(&read(PS), " -and -not $accepted", ""))
@@ -6122,10 +6122,10 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_relayed_minus_one {
+    mod relayed_minus_one {
         use super::*;
         negative_control!(
-            qa_wsl_proof_three_fails_on_a_relayed_connection,
+            wsl_proof_three_fails_on_a_relayed_connection,
             "one always taken out, even when the one from inside failed",
             expected = "without taking out only the one from inside",
             check_relayed(&edited(
@@ -6137,10 +6137,10 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_relayed_from_filtered {
+    mod relayed_from_filtered {
         use super::*;
         negative_control!(
-            qa_wsl_proof_three_fails_on_a_relayed_connection,
+            wsl_proof_three_fails_on_a_relayed_connection,
             "relayed connections counted from the list that dropped them",
             expected = "proof 3 counts relayed connections from a list without them",
             check_relayed(&edited(
@@ -6176,13 +6176,9 @@ else:
         let mut out = BufReader::new(child.stdout.take().unwrap());
         let mut first = String::new();
         out.read_line(&mut first).unwrap();
-        assert_eq!(
-            first.trim(),
-            "listening",
-            "qa: inside.sh listen did not start"
-        );
+        assert_eq!(first.trim(), "listening", "inside.sh listen did not start");
         for _ in 0..2 {
-            drop(TcpStream::connect(("127.0.0.1", port)).expect("qa: connects to the listener"));
+            drop(TcpStream::connect(("127.0.0.1", port)).expect("connects to the listener"));
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
         let mut rest = String::new();
@@ -6200,13 +6196,13 @@ else:
 
     #[cfg(unix)]
     #[test]
-    fn qa_wsl_listen_reports_each_connection() {
+    fn wsl_listen_reports_each_connection() {
         check_listen_counts(&read(INSIDE));
     }
 
     #[cfg(unix)]
     negative_control!(
-    qa_wsl_listen_reports_each_connection,
+    wsl_listen_reports_each_connection,
     "a listener reporting each address once",
     expected = "a relayed connection is not counted",
     check_listen_counts(&edited(
@@ -6281,12 +6277,12 @@ else:
                 None => want = Some((restore, install)),
                 Some(w) => assert!(
                     *w == (restore.clone(), install.clone()),
-                    "qa: ci.yml's Vulkan test jobs install different Mesa packages ({name:?})"
+                    "ci.yml's Vulkan test jobs install different Mesa packages ({name:?})"
                 ),
             }
         }
         let (restore_want, install_want) =
-            want.expect("qa: ci.yml has a Vulkan test job installing lavapipe");
+            want.expect("ci.yml has a Vulkan test job installing lavapipe");
         let wf = parse(workflow);
         let job = &wf["jobs"]["wsl-parity"];
         let proof = steps(job)
@@ -6379,7 +6375,7 @@ else:
     );
 
     #[cfg(feature = "controls")]
-    mod qa_lavapipe_late {
+    mod lavapipe_late {
         use super::*;
         negative_control!(
             wsl_parity_runs_on_the_hosted_jobs_lavapipe,
@@ -6405,7 +6401,7 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_lavapipe_other_packages {
+    mod lavapipe_other_packages {
         use super::*;
         negative_control!(
             wsl_parity_runs_on_the_hosted_jobs_lavapipe,
@@ -6424,7 +6420,7 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_lavapipe_other_restore {
+    mod lavapipe_other_restore {
         use super::*;
         negative_control!(
             wsl_parity_runs_on_the_hosted_jobs_lavapipe,
@@ -6443,7 +6439,7 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_lavapipe_never_on_miss {
+    mod lavapipe_never_on_miss {
         use super::*;
         negative_control!(
             wsl_parity_runs_on_the_hosted_jobs_lavapipe,
@@ -6462,7 +6458,7 @@ else:
     }
 
     #[cfg(feature = "controls")]
-    mod qa_lavapipe_not_vulkan {
+    mod lavapipe_not_vulkan {
         use super::*;
         negative_control!(
             wsl_parity_runs_on_the_hosted_jobs_lavapipe,

@@ -796,7 +796,7 @@ mod job_object {
         ))
     );
 
-    mod qa_flag {
+    mod flag {
         use super::*;
         negative_control!(
             win_contain_sets_the_three_limits,
@@ -861,21 +861,21 @@ mod job_object {
     }
 
     #[test]
-    fn qa_win_contain_fails_closed() {
+    fn win_contain_fails_closed() {
         check_fail_closed(&read(SCRIPT));
     }
 
     negative_control!(
-        qa_win_contain_fails_closed,
+        win_contain_fails_closed,
         "Fail exits 0",
         expected = "Fail doesn't fail the run",
         check_fail_closed(&edited(&read(SCRIPT), "    exit 125\n}", "    exit 0\n}"))
     );
 
-    mod qa_fallback {
+    mod fallback {
         use super::*;
         negative_control!(
-        qa_win_contain_fails_closed,
+        win_contain_fails_closed,
         "a failed job falls back to running the command plainly",
         expected = "starts its command outside the job",
         check_fail_closed(&edited(
@@ -886,10 +886,10 @@ mod job_object {
     );
     }
 
-    mod qa_load {
+    mod load {
         use super::*;
         negative_control!(
-        qa_win_contain_fails_closed,
+        win_contain_fails_closed,
         "an Add-Type failure only warned about",
         expected = "runs on when the Job Object API can't be loaded",
         check_fail_closed(&edited(
@@ -924,21 +924,21 @@ mod job_object {
     }
 
     #[test]
-    fn qa_win_contain_process_limit_only_lowered() {
+    fn win_contain_process_limit_only_lowered() {
         check_lower_only(&read(SCRIPT));
     }
 
     negative_control!(
-        qa_win_contain_process_limit_only_lowered,
+        win_contain_process_limit_only_lowered,
         "PRIN_CONTAIN_PROCESSES may raise the limit",
         expected = "lets PRIN_CONTAIN_PROCESSES raise or drop the process limit",
         check_lower_only(&edited(&read(SCRIPT), " -or $n -gt $ProcessLimit", ""))
     );
 
-    mod qa_readback {
+    mod readback {
         use super::*;
         negative_control!(
-            qa_win_contain_process_limit_only_lowered,
+            win_contain_process_limit_only_lowered,
             "the cap not read back",
             expected = "without reading back all three limits",
             check_lower_only(&edited(
@@ -1000,12 +1000,12 @@ mod job_object {
     }
 
     #[test]
-    fn qa_win_contain_probe_matches_contain_sh() {
+    fn win_contain_probe_matches_contain_sh() {
         check_one_for_one(&read(SCRIPT), &read(CONTAIN));
     }
 
     negative_control!(
-        qa_win_contain_probe_matches_contain_sh,
+        win_contain_probe_matches_contain_sh,
         "contain.sh gains a scenario the Windows probe lacks",
         expected = "has no counterpart of scripts/contain.sh's scenario 47",
         check_one_for_one(
@@ -1018,10 +1018,10 @@ mod job_object {
         )
     );
 
-    mod qa_cap_one_way {
+    mod cap_one_way {
         use super::*;
         negative_control!(
-            qa_win_contain_probe_matches_contain_sh,
+            win_contain_probe_matches_contain_sh,
             "a granted over-cap commit passing 44",
             expected = "doesn't hold the cap at its boundary both ways",
             check_one_for_one(
@@ -1035,10 +1035,10 @@ mod job_object {
         );
     }
 
-    mod qa_limits_41 {
+    mod limits_41 {
         use super::*;
         negative_control!(
-            qa_win_contain_probe_matches_contain_sh,
+            win_contain_probe_matches_contain_sh,
             "41 not comparing the memory cap",
             expected = "scenario 41 doesn't compare every limit",
             check_one_for_one(
@@ -1097,12 +1097,12 @@ mod job_object {
     }
 
     #[test]
-    fn qa_win_contain_leftovers_are_listed() {
+    fn win_contain_leftovers_are_listed() {
         check_all_marked(&read(SCRIPT));
     }
 
     negative_control!(
-        qa_win_contain_leftovers_are_listed,
+        win_contain_leftovers_are_listed,
         "the probe's detached child unmarked",
         expected = "probe starts a process the leftover lister can't find",
         check_all_marked(&edited(
@@ -1112,10 +1112,10 @@ mod job_object {
         ))
     );
 
-    mod qa_mode_leak {
+    mod mode_leak {
         use super::*;
         negative_control!(
-            qa_win_contain_leftovers_are_listed,
+            win_contain_leftovers_are_listed,
             "a leftover after a mode only reported",
             expected = "doesn't fail on a process left after a mode",
             check_all_marked(&edited(
@@ -1126,10 +1126,10 @@ mod job_object {
         );
     }
 
-    mod qa_early_pass {
+    mod early_pass {
         use super::*;
         negative_control!(
-            qa_win_contain_leftovers_are_listed,
+            win_contain_leftovers_are_listed,
             "the check passing before the kill-on-close scenario",
             expected = "can pass before kill-on-close is proved",
             check_all_marked(&edited(
@@ -1202,7 +1202,7 @@ mod job_object {
     )
 );
 
-    mod qa_not_push {
+    mod not_push {
         use super::*;
         negative_control!(
             win_contain_job_is_dispatch_only_and_runs_the_check,
@@ -1219,7 +1219,7 @@ mod job_object {
         );
     }
 
-    mod qa_hosted {
+    mod hosted {
         use super::*;
         negative_control!(
         win_contain_job_is_dispatch_only_and_runs_the_check,
@@ -1303,12 +1303,12 @@ mod job_object {
     }
 
     #[test]
-    fn qa_win_contain_created_in_its_job_or_not_run() {
+    fn win_contain_created_in_its_job_or_not_run() {
         check_in_job_or_failed(&read(SCRIPT));
     }
 
     negative_control!(
-        qa_win_contain_created_in_its_job_or_not_run,
+        win_contain_created_in_its_job_or_not_run,
         "the gate asks about any job, which the runner's own would satisfy",
         expected = "asks whether its command is in any job",
         check_in_job_or_failed(&edited(
@@ -1318,10 +1318,10 @@ mod job_object {
         ))
     );
 
-    mod qa_gate_ignores_answer {
+    mod gate_ignores_answer {
         use super::*;
         negative_control!(
-            qa_win_contain_created_in_its_job_or_not_run,
+            win_contain_created_in_its_job_or_not_run,
             "the gate fails only when the question fails, not on a no",
             expected = "runs on when its command isn't in its job",
             check_in_job_or_failed(&edited(
@@ -1332,10 +1332,10 @@ mod job_object {
         );
     }
 
-    mod qa_gate_falls_through {
+    mod gate_falls_through {
         use super::*;
         negative_control!(
-            qa_win_contain_created_in_its_job_or_not_run,
+            win_contain_created_in_its_job_or_not_run,
             "the gate cleans up and falls through to the resume",
             expected = "resumes a command that isn't in its job",
             check_in_job_or_failed(&edited(
@@ -1346,10 +1346,10 @@ mod job_object {
         );
     }
 
-    mod qa_start_fallback {
+    mod start_fallback {
         use super::*;
         negative_control!(
-        qa_win_contain_created_in_its_job_or_not_run,
+        win_contain_created_in_its_job_or_not_run,
         "an older host's refusal of the job list falls back to a start outside the job",
         expected = "swallows a failed start in its job",
         check_in_job_or_failed(&edited(
@@ -1360,10 +1360,10 @@ mod job_object {
     );
     }
 
-    mod qa_attribute_ignored {
+    mod attribute_ignored {
         use super::*;
         negative_control!(
-            qa_win_contain_created_in_its_job_or_not_run,
+            win_contain_created_in_its_job_or_not_run,
             "a refused PROC_THREAD_ATTRIBUTE_JOB_LIST ignored",
             expected = "runs on when `if (!UpdateProcThreadAttribute(` fails",
             check_in_job_or_failed(&edited(
@@ -1374,10 +1374,10 @@ mod job_object {
         );
     }
 
-    mod qa_list_ignored {
+    mod list_ignored {
         use super::*;
         negative_control!(
-            qa_win_contain_created_in_its_job_or_not_run,
+            win_contain_created_in_its_job_or_not_run,
             "a failed attribute list initialisation ignored",
             expected = "runs on when `if (!InitializeProcThreadAttributeList(list` fails",
             check_in_job_or_failed(&edited(

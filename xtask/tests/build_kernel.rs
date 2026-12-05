@@ -1186,14 +1186,14 @@ mod spirv_module {
 
     /// canonical_spec §1 items 2–3: the GPU build is an f32 SPIR-V compute module, and its WGSL names no f64.
     #[test]
-    fn qa_build_kernel_spirv_is_an_f32_compute_module() {
+    fn build_kernel_spirv_is_an_f32_compute_module() {
         check_f32_compute_module(&spv_words());
         let wgsl = fs::read_to_string(root().join(WGSL)).expect("target/spirv/kernel.wgsl");
         assert!(!wgsl.contains("f64"), "the kernel's WGSL names f64");
     }
 
     negative_control!(
-        qa_build_kernel_spirv_is_an_f32_compute_module,
+        build_kernel_spirv_is_an_f32_compute_module,
         "the kernel's module with `OpCapability Float64` appended",
         expected = "declares the Float64 capability",
         {
@@ -1214,7 +1214,7 @@ mod spirv_module {
     /// The acceptance line: the WGSL the GPU dispatches is naga's translation of the SPIR-V rust-gpu built, the pair
     /// written by one run, not a WGSL from elsewhere.
     #[test]
-    fn qa_build_kernel_wgsl_is_the_spirv_translated() {
+    fn build_kernel_wgsl_is_the_spirv_translated() {
         let spv = fs::read(root().join(SPV)).expect("target/spirv/kernel.spv");
         let on_disk = fs::read_to_string(root().join(WGSL)).expect("target/spirv/kernel.wgsl");
         let translated = to_wgsl(&spv).unwrap_or_else(|e| panic!("{e}"));
@@ -1222,7 +1222,7 @@ mod spirv_module {
     }
 
     negative_control!(
-        qa_build_kernel_wgsl_is_the_spirv_translated,
+        build_kernel_wgsl_is_the_spirv_translated,
         "the translation with its workgroup size changed, which is not the WGSL on disk",
         expected = "is not naga's translation",
         {

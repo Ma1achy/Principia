@@ -182,7 +182,7 @@ mod no_change {
     //! qa's test for TASK-M0-07's `cargo xtask codegen` (TASK-M0-07 Deliverables; R-241: "`cargo xtask codegen`
     //! (regenerates the checked-in generated files), depending on `ledger` directly"). The live layout table is empty
     //! until §3 is transcribed (R-242), so `codegen` on this workspace must succeed and change no file of it; the
-    //! refusal of an incomplete entry is `ledger`'s tests' (`crates/ledger/tests/all/qa_TASK-M0-07.rs`).
+    //! refusal of an incomplete entry is `ledger`'s tests' (`crates/ledger/tests/all`).
 
     use std::path::Path;
     use std::process::Command;
@@ -200,7 +200,7 @@ mod no_change {
             .args(["status", "--porcelain", "--untracked-files=all"])
             .current_dir(workspace_root())
             .timed_output()
-            .expect("qa: run git status");
+            .expect("run git status");
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
@@ -211,7 +211,7 @@ mod no_change {
             .args(args)
             .current_dir(workspace_root())
             .timed_output()
-            .expect("qa: run xtask");
+            .expect("run xtask");
         let text = format!(
             "{}{}",
             String::from_utf8_lossy(&out.stdout),
@@ -219,29 +219,29 @@ mod no_change {
         );
         assert!(
             out.status.success(),
-            "qa: `xtask {}` failed: {text}",
+            "`xtask {}` failed: {text}",
             args.join(" ")
         );
         assert!(
             text.contains("codegen"),
-            "qa: `xtask {}` says nothing of codegen: {text}",
+            "`xtask {}` says nothing of codegen: {text}",
             args.join(" ")
         );
         assert_eq!(
             before,
             git_status(),
-            "qa: `xtask {}` changed the workspace although the layout table is empty",
+            "`xtask {}` changed the workspace although the layout table is empty",
             args.join(" ")
         );
     }
 
     #[test]
-    fn qa_m007_xtask_codegen_runs_on_the_empty_layout() {
+    fn xtask_codegen_runs_on_the_empty_layout() {
         check_codegen_runs_clean(&["codegen"]);
     }
 
     negative_control!(
-        qa_m007_xtask_codegen_runs_on_the_empty_layout,
+        xtask_codegen_runs_on_the_empty_layout,
         "an unrecognised codegen argument makes xtask fail, so the check must fail on it",
         expected = "failed",
         check_codegen_runs_clean(&["codegen", "--qa-no-such-flag"])
@@ -365,12 +365,12 @@ mod mtimes {
     }
 
     #[test]
-    fn qa_codegen_unchanged_run_twice_keeps_every_mtime() {
+    fn codegen_unchanged_run_twice_keeps_every_mtime() {
         check_run_twice_keeps_mtimes("run_twice", no_change);
     }
 
     negative_control!(
-    qa_codegen_unchanged_run_twice_keeps_every_mtime,
+    codegen_unchanged_run_twice_keeps_every_mtime,
     "generated.rs hand-edited between the runs differs from the generated content, so it is rewritten and its mtime moves",
     expected = "the second codegen run moved the modification time of",
     check_run_twice_keeps_mtimes("run_twice_control", hand_edit_generated_rs)
@@ -452,60 +452,60 @@ mod mtimes {
     }
 
     #[test]
-    fn qa_codegen_unchanged_prefix_is_rewritten() {
+    fn codegen_unchanged_prefix_is_rewritten() {
         check_stale_is_rewritten("prefix", drop_last_byte);
     }
 
     #[test]
-    fn qa_codegen_unchanged_extra_byte_is_rewritten() {
+    fn codegen_unchanged_extra_byte_is_rewritten() {
         check_stale_is_rewritten("extra", extra_newline);
     }
 
     #[test]
-    fn qa_codegen_unchanged_empty_is_rewritten() {
+    fn codegen_unchanged_empty_is_rewritten() {
         check_stale_is_rewritten("empty", empty);
     }
 
     #[test]
-    fn qa_codegen_unchanged_not_utf8_is_rewritten() {
+    fn codegen_unchanged_not_utf8_is_rewritten() {
         check_stale_is_rewritten("not_utf8", not_utf8);
     }
 
     #[test]
-    fn qa_codegen_unchanged_same_length_edit_is_rewritten() {
+    fn codegen_unchanged_same_length_edit_is_rewritten() {
         check_stale_is_rewritten("flipped", one_byte_flipped);
     }
 
     negative_control!(
-        qa_codegen_unchanged_prefix_is_rewritten,
+        codegen_unchanged_prefix_is_rewritten,
         "a file already holding the generated content is left alone, so it is not reported written",
         expected = "a stale file was not rewritten",
         check_stale_is_rewritten("prefix_control", identical)
     );
 
     negative_control!(
-        qa_codegen_unchanged_extra_byte_is_rewritten,
+        codegen_unchanged_extra_byte_is_rewritten,
         "a file already holding the generated content is left alone, so it is not reported written",
         expected = "a stale file was not rewritten",
         check_stale_is_rewritten("extra_control", identical)
     );
 
     negative_control!(
-        qa_codegen_unchanged_empty_is_rewritten,
+        codegen_unchanged_empty_is_rewritten,
         "a file already holding the generated content is left alone, so it is not reported written",
         expected = "a stale file was not rewritten",
         check_stale_is_rewritten("empty_control", identical)
     );
 
     negative_control!(
-        qa_codegen_unchanged_not_utf8_is_rewritten,
+        codegen_unchanged_not_utf8_is_rewritten,
         "a file already holding the generated content is left alone, so it is not reported written",
         expected = "a stale file was not rewritten",
         check_stale_is_rewritten("not_utf8_control", identical)
     );
 
     negative_control!(
-        qa_codegen_unchanged_same_length_edit_is_rewritten,
+        codegen_unchanged_same_length_edit_is_rewritten,
         "a file already holding the generated content is left alone, so it is not reported written",
         expected = "a stale file was not rewritten",
         check_stale_is_rewritten("flipped_control", identical)
@@ -636,12 +636,12 @@ mod mtimes {
     }
 
     #[test]
-    fn qa_codegen_unchanged_one_entry_rewrites_only_affected_files() {
+    fn codegen_unchanged_one_entry_rewrites_only_affected_files() {
         check_one_entry_rewrites_only_affected("one_entry", 0, no_change);
     }
 
     negative_control!(
-    qa_codegen_unchanged_one_entry_rewrites_only_affected_files,
+    codegen_unchanged_one_entry_rewrites_only_affected_files,
     "an unaffected file hand-edited between the runs is rewritten as well, so the moved set exceeds the affected set",
     expected = "the files whose modification time moved are not the affected ones",
     check_one_entry_rewrites_only_affected("one_entry_control", 0, hand_edit_fixed)
@@ -681,12 +681,12 @@ mod mtimes {
     }
 
     #[test]
-    fn qa_codegen_unchanged_refused_register_writes_nothing() {
+    fn codegen_unchanged_refused_register_writes_nothing() {
         check_refused_register_writes_nothing("refused", &uncited_register());
     }
 
     negative_control!(
-    qa_codegen_unchanged_refused_register_writes_nothing,
+    codegen_unchanged_refused_register_writes_nothing,
     "the complete register passes the gate, so the stale file is rewritten and the check must fail",
     expected = "codegen wrote generated.rs although the register",
     check_refused_register_writes_nothing("refused_control", ledger::constants::REGISTER)

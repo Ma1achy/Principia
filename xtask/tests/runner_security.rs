@@ -529,8 +529,8 @@ mod named_jobs {
     fn workflows() -> Vec<(String, String)> {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
         let mut out: Vec<(String, String)> = std::fs::read_dir(&dir)
-            .expect("qa: .github/workflows is not readable")
-            .map(|e| e.expect("qa: workflow entry").path())
+            .expect(".github/workflows is not readable")
+            .map(|e| e.expect("workflow entry").path())
             .filter(|p| p.extension().is_some_and(|x| x == "yml" || x == "yaml"))
             .map(|p| {
                 let name = p.file_name().unwrap().to_string_lossy().into_owned();
@@ -542,7 +542,7 @@ mod named_jobs {
         out.sort();
         assert!(
             out.iter().any(|(n, _)| n == WIN_GPU) && out.iter().any(|(n, _)| n == PROOF),
-            "qa: the runner's two workflows aren't both there"
+            "the runner's two workflows aren't both there"
         );
         out
     }
@@ -584,10 +584,10 @@ mod named_jobs {
 
     fn parse(file: &str, text: &str) -> Yaml {
         YamlLoader::load_from_str(text)
-            .unwrap_or_else(|e| panic!("qa: {file} doesn't parse: {e}"))
+            .unwrap_or_else(|e| panic!("{file} doesn't parse: {e}"))
             .into_iter()
             .next()
-            .unwrap_or_else(|| panic!("qa: {file} is empty"))
+            .unwrap_or_else(|| panic!("{file} is empty"))
     }
 
     fn keys(value: &Yaml) -> Vec<String> {
@@ -696,7 +696,7 @@ mod named_jobs {
                                 s.push(*ch);
                                 i += 1;
                             }
-                            None => panic!("qa: cannot read {what}'s condition: an open string"),
+                            None => panic!("cannot read {what}'s condition: an open string"),
                         }
                     }
                     out.push(Tok::Str(s));
@@ -738,7 +738,7 @@ mod named_jobs {
                     }
                     out.push(Tok::Ident(b[start..i].iter().collect()));
                 }
-                other => panic!("qa: cannot read {what}'s condition: {other:?}"),
+                other => panic!("cannot read {what}'s condition: {other:?}"),
             }
         }
         out
@@ -826,14 +826,14 @@ mod named_jobs {
                 .toks
                 .get(self.at)
                 .cloned()
-                .unwrap_or_else(|| panic!("qa: cannot read {what}'s condition: it ends early"));
+                .unwrap_or_else(|| panic!("cannot read {what}'s condition: it ends early"));
             self.at += 1;
             match tok {
                 Tok::Open => {
                     let v = self.or();
                     assert!(
                         self.peek() == Some(&Tok::Close),
-                        "qa: cannot read {what}'s condition: an unclosed bracket"
+                        "cannot read {what}'s condition: an unclosed bracket"
                     );
                     self.at += 1;
                     v
@@ -844,17 +844,17 @@ mod named_jobs {
                 Tok::Ident(id) => {
                     assert!(
                         self.peek() != Some(&Tok::Open),
-                        "qa: cannot read {what}'s condition: a call to {id}"
+                        "cannot read {what}'s condition: a call to {id}"
                     );
                     let v = self
                         .ctx
                         .iter()
                         .find(|(k, _)| *k == id)
                         .map(|(_, v)| v.clone())
-                        .unwrap_or_else(|| panic!("qa: cannot read {what}'s condition: {id}"));
+                        .unwrap_or_else(|| panic!("cannot read {what}'s condition: {id}"));
                     Val::Str(v)
                 }
-                other => panic!("qa: cannot read {what}'s condition: {other:?}"),
+                other => panic!("cannot read {what}'s condition: {other:?}"),
             }
         }
     }
@@ -876,7 +876,7 @@ mod named_jobs {
         let v = e.or();
         assert!(
             e.at == e.toks.len(),
-            "qa: cannot read {what}'s condition: something after its end"
+            "cannot read {what}'s condition: something after its end"
         );
         v.truthy()
     }
@@ -957,7 +957,7 @@ mod named_jobs {
         &docs
             .iter()
             .find(|(f, _)| f == file)
-            .unwrap_or_else(|| panic!("qa: no workflow {file}"))
+            .unwrap_or_else(|| panic!("no workflow {file}"))
             .1
     }
 
@@ -973,28 +973,28 @@ mod named_jobs {
         let mut wrong = Vec::new();
         for (f, j) in found.difference(&ruled) {
             wrong.push(format!(
-                "qa: {f}/{j} runs on the PC, and no ruling places it there"
+                "{f}/{j} runs on the PC, and no ruling places it there"
             ));
         }
         for (f, j) in ruled.difference(&found) {
             wrong.push(format!(
-                "qa: {f}/{j}, on the ruled list, is not a job on the PC"
+                "{f}/{j}, on the ruled list, is not a job on the PC"
             ));
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[test]
-    fn qa_pc_jobs_are_exactly_the_ruled_list() {
+    fn pc_jobs_are_exactly_the_ruled_list() {
         check_list(&workflows());
     }
 
     mod list_unlisted {
         use super::*;
         negative_control!(
-        qa_pc_jobs_are_exactly_the_ruled_list,
+        pc_jobs_are_exactly_the_ruled_list,
         "an unlisted job on the PC in the measurement workflow",
-        expected = "qa: win-gpu.yml/win-bench runs on the PC, and no ruling places it there",
+        expected = "win-gpu.yml/win-bench runs on the PC, and no ruling places it there",
         check_list(&edited(
             WIN_GPU,
             "\njobs:\n",
@@ -1006,9 +1006,9 @@ mod named_jobs {
     mod list_unlisted_elsewhere {
         use super::*;
         negative_control!(
-            qa_pc_jobs_are_exactly_the_ruled_list,
+            pc_jobs_are_exactly_the_ruled_list,
             "a job on the PC in a hosted workflow",
-            expected = "qa: ci.yml/pc runs on the PC, and no ruling places it there",
+            expected = "ci.yml/pc runs on the PC, and no ruling places it there",
             check_list(&edited(
                 "ci.yml",
                 "\njobs:\n",
@@ -1020,9 +1020,9 @@ mod named_jobs {
     mod list_hidden_runner {
         use super::*;
         negative_control!(
-            qa_pc_jobs_are_exactly_the_ruled_list,
+            pc_jobs_are_exactly_the_ruled_list,
             "a job whose runner is an expression",
-            expected = "qa: ci.yml/pc runs on the PC, and no ruling places it there",
+            expected = "ci.yml/pc runs on the PC, and no ruling places it there",
             check_list(&edited(
                 "ci.yml",
                 "\njobs:\n",
@@ -1034,9 +1034,9 @@ mod named_jobs {
     mod list_idle_removed {
         use super::*;
         negative_control!(
-            qa_pc_jobs_are_exactly_the_ruled_list,
+            pc_jobs_are_exactly_the_ruled_list,
             "gpu-idle removed",
-            expected = "qa: runner-proof.yml/gpu-idle, on the ruled list, is not a job on the PC",
+            expected = "runner-proof.yml/gpu-idle, on the ruled list, is not a job on the PC",
             check_list(&edited(PROOF, "  gpu-idle:\n", "  gpu-sample:\n"))
         );
     }
@@ -1044,9 +1044,9 @@ mod named_jobs {
     mod list_vulkan_off_the_pc {
         use super::*;
         negative_control!(
-            qa_pc_jobs_are_exactly_the_ruled_list,
+            pc_jobs_are_exactly_the_ruled_list,
             "the Vulkan suites moved off the PC",
-            expected = "qa: win-gpu.yml/win-vulkan, on the ruled list, is not a job on the PC",
+            expected = "win-gpu.yml/win-vulkan, on the ruled list, is not a job on the PC",
             check_list(&{
                 let files = workflows();
                 let text = &files.iter().find(|(f, _)| f == WIN_GPU).unwrap().1;
@@ -1078,13 +1078,11 @@ mod named_jobs {
             let name = reported(&id, &doc["jobs"][id.as_str()]);
             if name != id {
                 wrong.push(format!(
-                    "qa: {file}/{id} reports under {name:?}, not its own name"
+                    "{file}/{id} reports under {name:?}, not its own name"
                 ));
             }
             if REQUIRED.contains(&name.as_str()) {
-                wrong.push(format!(
-                    "qa: {file}/{id} reports as the required check {name}"
-                ));
+                wrong.push(format!("{file}/{id} reports as the required check {name}"));
             }
             for (other_file, other) in &docs {
                 for other_id in keys(&other["jobs"]) {
@@ -1093,7 +1091,7 @@ mod named_jobs {
                     }
                     if reported(&other_id, &other["jobs"][other_id.as_str()]) == name {
                         wrong.push(format!(
-                            "qa: {other_file}/{other_id} reports under {file}/{id}'s name {name:?}"
+                            "{other_file}/{other_id} reports under {file}/{id}'s name {name:?}"
                         ));
                     }
                 }
@@ -1102,7 +1100,7 @@ mod named_jobs {
             for t in PR_PATH {
                 if doc_triggers.iter().any(|x| x == t) {
                     wrong.push(format!(
-                        "qa: {file}, which runs {id} on the PC, triggers on {t}"
+                        "{file}, which runs {id} on the PC, triggers on {t}"
                     ));
                 }
             }
@@ -1111,16 +1109,16 @@ mod named_jobs {
     }
 
     #[test]
-    fn qa_pc_jobs_report_under_their_own_names_never_required() {
+    fn pc_jobs_report_under_their_own_names_never_required() {
         check_names(&workflows());
     }
 
     mod names_renamed {
         use super::*;
         negative_control!(
-            qa_pc_jobs_report_under_their_own_names_never_required,
+            pc_jobs_report_under_their_own_names_never_required,
             "gpu-idle reporting under another name",
-            expected = "qa: runner-proof.yml/gpu-idle reports under \"GPU idle\", not its own name",
+            expected = "runner-proof.yml/gpu-idle reports under \"GPU idle\", not its own name",
             check_names(&edited(
                 PROOF,
                 "  gpu-idle:\n",
@@ -1132,9 +1130,9 @@ mod named_jobs {
     mod names_required {
         use super::*;
         negative_control!(
-            qa_pc_jobs_report_under_their_own_names_never_required,
+            pc_jobs_report_under_their_own_names_never_required,
             "the Vulkan suites reporting as a required check",
-            expected = "qa: win-gpu.yml/win-vulkan reports as the required check gpu-lavapipe",
+            expected = "win-gpu.yml/win-vulkan reports as the required check gpu-lavapipe",
             check_names(&edited(
                 WIN_GPU,
                 "  win-vulkan:\n",
@@ -1146,9 +1144,9 @@ mod named_jobs {
     mod names_shared {
         use super::*;
         negative_control!(
-            qa_pc_jobs_report_under_their_own_names_never_required,
+            pc_jobs_report_under_their_own_names_never_required,
             "a hosted job reporting under gpu-idle's name",
-            expected = "qa: ci.yml/fmt reports under runner-proof.yml/gpu-idle's name \"gpu-idle\"",
+            expected = "ci.yml/fmt reports under runner-proof.yml/gpu-idle's name \"gpu-idle\"",
             check_names(&edited(
                 "ci.yml",
                 "\n  fmt:\n",
@@ -1160,10 +1158,9 @@ mod named_jobs {
     mod names_pull_request {
         use super::*;
         negative_control!(
-            qa_pc_jobs_report_under_their_own_names_never_required,
+            pc_jobs_report_under_their_own_names_never_required,
             "a pull-request trigger on the weekly proof's workflow",
-            expected =
-                "qa: runner-proof.yml, which runs gpu-idle on the PC, triggers on pull_request",
+            expected = "runner-proof.yml, which runs gpu-idle on the PC, triggers on pull_request",
             check_names(&edited(PROOF, "\non:\n", "\non:\n  pull_request:\n"))
         );
     }
@@ -1171,10 +1168,9 @@ mod named_jobs {
     mod names_called {
         use super::*;
         negative_control!(
-            qa_pc_jobs_report_under_their_own_names_never_required,
+            pc_jobs_report_under_their_own_names_never_required,
             "the measurement workflow callable from another, a required one among them",
-            expected =
-                "qa: win-gpu.yml, which runs win-vulkan on the PC, triggers on workflow_call",
+            expected = "win-gpu.yml, which runs win-vulkan on the PC, triggers on workflow_call",
             check_names(&edited(WIN_GPU, "\non:\n", "\non:\n  workflow_call:\n"))
         );
     }
@@ -1194,7 +1190,7 @@ mod named_jobs {
         let vulkan = events_run(WIN_GPU, gpu, "win-vulkan");
         for e in ["push", "schedule"] {
             if !vulkan.contains(e) {
-                wrong.push(format!("qa: win-vulkan doesn't run on {e}: {vulkan:?}"));
+                wrong.push(format!("win-vulkan doesn't run on {e}: {vulkan:?}"));
             }
         }
         let branches: Vec<&str> = gpu["on"]["push"]["branches"]
@@ -1203,14 +1199,14 @@ mod named_jobs {
             .unwrap_or_default();
         if branches != ["main"] {
             wrong.push(format!(
-                "qa: {WIN_GPU}'s push is not to main alone: {branches:?}"
+                "{WIN_GPU}'s push is not to main alone: {branches:?}"
             ));
         }
 
         // The self-check, nightly: the security rules' daily re-proof (R-860).
         let check = events_run(WIN_GPU, gpu, "win-self-check");
         if !check.contains("schedule") {
-            wrong.push(format!("qa: win-self-check doesn't run nightly: {check:?}"));
+            wrong.push(format!("win-self-check doesn't run nightly: {check:?}"));
         }
 
         // gpu-idle by `workflow_dispatch` alone, and only on the dispatch that names it, with nothing alongside it.
@@ -1224,10 +1220,10 @@ mod named_jobs {
             let idle = runs(idle_job["if"].as_str(), &ctx, "runner-proof.yml/gpu-idle");
             let named = event == "workflow_dispatch" && only == IDLE;
             if idle && event != "workflow_dispatch" {
-                wrong.push(format!("qa: gpu-idle runs on {event}"));
+                wrong.push(format!("gpu-idle runs on {event}"));
             } else if idle != named {
                 wrong.push(format!(
-                    "qa: gpu-idle runs={idle} on a dispatch naming {only:?}"
+                    "gpu-idle runs={idle} on a dispatch naming {only:?}"
                 ));
             }
             if idle {
@@ -1240,21 +1236,21 @@ mod named_jobs {
                         )
                     {
                         wrong.push(format!(
-                            "qa: {PROOF}/{other} runs alongside gpu-idle on {event}"
+                            "{PROOF}/{other} runs alongside gpu-idle on {event}"
                         ));
                     }
                 }
             }
         }
         if !events_run(PROOF, proof, IDLE).contains("workflow_dispatch") {
-            wrong.push("qa: gpu-idle can't be dispatched".to_owned());
+            wrong.push("gpu-idle can't be dispatched".to_owned());
         }
 
         // The weekly proof, on a weekly schedule.
         let weekly = events_run(PROOF, proof, "runner-proof");
         if !weekly.contains("schedule") {
             wrong.push(format!(
-                "qa: the weekly proof doesn't run on its schedule: {weekly:?}"
+                "the weekly proof doesn't run on its schedule: {weekly:?}"
             ));
         }
         let crons: Vec<&str> = proof["on"]["schedule"]
@@ -1273,7 +1269,7 @@ mod named_jobs {
         };
         if crons.len() != 1 || !weekly_cron(crons[0]) {
             wrong.push(format!(
-                "qa: the weekly proof's schedule isn't once a week: {crons:?}"
+                "the weekly proof's schedule isn't once a week: {crons:?}"
             ));
         }
 
@@ -1282,7 +1278,7 @@ mod named_jobs {
             let doc = find(&docs, &file);
             for e in events_run(&file, doc, &id) {
                 if !set(&["push", "schedule", "workflow_dispatch"]).contains(&e) {
-                    wrong.push(format!("qa: {file}/{id} runs on {e}"));
+                    wrong.push(format!("{file}/{id} runs on {e}"));
                 }
             }
         }
@@ -1290,16 +1286,16 @@ mod named_jobs {
     }
 
     #[test]
-    fn qa_pc_jobs_run_when_their_rulings_say() {
+    fn pc_jobs_run_when_their_rulings_say() {
         check_events(&workflows());
     }
 
     mod events_idle_on_push {
         use super::*;
         negative_control!(
-            qa_pc_jobs_run_when_their_rulings_say,
+            pc_jobs_run_when_their_rulings_say,
             "gpu-idle under a push trigger",
-            expected = "qa: gpu-idle runs on push",
+            expected = "gpu-idle runs on push",
             check_events(&{
                 let files = edited(
                     PROOF,
@@ -1325,9 +1321,9 @@ mod named_jobs {
     mod events_idle_on_schedule {
         use super::*;
         negative_control!(
-            qa_pc_jobs_run_when_their_rulings_say,
+            pc_jobs_run_when_their_rulings_say,
             "gpu-idle on the weekly schedule",
-            expected = "qa: gpu-idle runs on schedule",
+            expected = "gpu-idle runs on schedule",
             check_events(&edited(
                 PROOF,
                 "github.event_name == 'workflow_dispatch' && inputs.only == 'gpu-idle'",
@@ -1339,10 +1335,9 @@ mod named_jobs {
     mod events_idle_alongside {
         use super::*;
         negative_control!(
-            qa_pc_jobs_run_when_their_rulings_say,
+            pc_jobs_run_when_their_rulings_say,
             "the weekly proof on the dispatch naming gpu-idle",
-            expected =
-                "qa: runner-proof.yml/runner-proof runs alongside gpu-idle on workflow_dispatch",
+            expected = "runner-proof.yml/runner-proof runs alongside gpu-idle on workflow_dispatch",
             check_events(&edited(PROOF, " && inputs.only != 'gpu-idle'", ""))
         );
     }
@@ -1350,9 +1345,9 @@ mod named_jobs {
     mod events_idle_on_plain_dispatch {
         use super::*;
         negative_control!(
-            qa_pc_jobs_run_when_their_rulings_say,
+            pc_jobs_run_when_their_rulings_say,
             "gpu-idle on a dispatch that doesn't name it",
-            expected = "qa: gpu-idle runs=true on a dispatch naming \"runner-proof\"",
+            expected = "gpu-idle runs=true on a dispatch naming \"runner-proof\"",
             check_events(&edited(
                 PROOF,
                 "github.event_name == 'workflow_dispatch' && inputs.only == 'gpu-idle'",
@@ -1364,9 +1359,9 @@ mod named_jobs {
     mod events_idle_never {
         use super::*;
         negative_control!(
-            qa_pc_jobs_run_when_their_rulings_say,
+            pc_jobs_run_when_their_rulings_say,
             "gpu-idle that no dispatch can start",
-            expected = "qa: gpu-idle can't be dispatched",
+            expected = "gpu-idle can't be dispatched",
             check_events(&edited(
                 PROOF,
                 "inputs.only == 'gpu-idle'",
@@ -1378,9 +1373,9 @@ mod named_jobs {
     mod events_idle_or {
         use super::*;
         negative_control!(
-            qa_pc_jobs_run_when_their_rulings_say,
+            pc_jobs_run_when_their_rulings_say,
             "an `||` that lets gpu-idle run on the schedule",
-            expected = "qa: gpu-idle runs on schedule",
+            expected = "gpu-idle runs on schedule",
             check_events(&edited(
                 PROOF,
                 "inputs.only == 'gpu-idle'\n",
@@ -1392,9 +1387,9 @@ mod named_jobs {
     mod events_vulkan_not_nightly {
         use super::*;
         negative_control!(
-        qa_pc_jobs_run_when_their_rulings_say,
+        pc_jobs_run_when_their_rulings_say,
         "the Vulkan suites off the nightly schedule",
-        expected = "qa: win-vulkan doesn't run on schedule",
+        expected = "win-vulkan doesn't run on schedule",
         check_events(&edited(
             WIN_GPU,
             "github.actor == 'Ma1achy' && (inputs.only == '' || inputs.only == 'all' || inputs.only == 'win-vulkan')",
@@ -1406,9 +1401,9 @@ mod named_jobs {
     mod events_vulkan_other_branch {
         use super::*;
         negative_control!(
-            qa_pc_jobs_run_when_their_rulings_say,
+            pc_jobs_run_when_their_rulings_say,
             "the measurement workflow pushed from another branch",
-            expected = "qa: win-gpu.yml's push is not to main alone",
+            expected = "win-gpu.yml's push is not to main alone",
             check_events(&edited(
                 WIN_GPU,
                 "branches: [main]",
@@ -1420,9 +1415,9 @@ mod named_jobs {
     mod events_self_check_gone_nightly {
         use super::*;
         negative_control!(
-        qa_pc_jobs_run_when_their_rulings_say,
+        pc_jobs_run_when_their_rulings_say,
         "the self-check only by hand",
-        expected = "qa: win-self-check doesn't run nightly",
+        expected = "win-self-check doesn't run nightly",
         check_events(&edited(
             WIN_GPU,
             "github.event_name != 'push' && (inputs.only == '' || inputs.only == 'all' || inputs.only == 'win-self-check')",
@@ -1434,9 +1429,9 @@ mod named_jobs {
     mod events_proof_daily {
         use super::*;
         negative_control!(
-            qa_pc_jobs_run_when_their_rulings_say,
+            pc_jobs_run_when_their_rulings_say,
             "the weekly proof made daily",
-            expected = "qa: the weekly proof's schedule isn't once a week",
+            expected = "the weekly proof's schedule isn't once a week",
             check_events(&edited(PROOF, "\"0 5 * * 0\"", "\"0 5 * * *\""))
         );
     }
@@ -1444,9 +1439,9 @@ mod named_jobs {
     mod events_unreadable {
         use super::*;
         negative_control!(
-            qa_pc_jobs_run_when_their_rulings_say,
+            pc_jobs_run_when_their_rulings_say,
             "a condition the evaluator can't read, which fails rather than passes",
-            expected = "qa: cannot read runner-proof.yml/gpu-idle's condition: a call to always",
+            expected = "cannot read runner-proof.yml/gpu-idle's condition: a call to always",
             check_events(&edited(
                 PROOF,
                 "inputs.only == 'gpu-idle'\n",
@@ -1458,9 +1453,9 @@ mod named_jobs {
     mod events_issue_comment {
         use super::*;
         negative_control!(
-            qa_pc_jobs_run_when_their_rulings_say,
+            pc_jobs_run_when_their_rulings_say,
             "a job on the PC started by a comment",
-            expected = "qa: win-gpu.yml/win-vulkan runs on issue_comment",
+            expected = "win-gpu.yml/win-vulkan runs on issue_comment",
             check_events(&edited(WIN_GPU, "\non:\n", "\non:\n  issue_comment:\n"))
         );
     }
@@ -1481,7 +1476,7 @@ mod named_jobs {
             ] {
                 for (event, ctx) in contexts(doc, repo, actor) {
                     if runs(job["if"].as_str(), &ctx, &what) {
-                        wrong.push(format!("qa: {what} runs on {event} for {repo} by {actor}"));
+                        wrong.push(format!("{what} runs on {event} for {repo} by {actor}"));
                     }
                 }
             }
@@ -1490,16 +1485,16 @@ mod named_jobs {
     }
 
     #[test]
-    fn qa_pc_jobs_run_only_for_the_owner_here() {
+    fn pc_jobs_run_only_for_the_owner_here() {
         check_guard(&workflows());
     }
 
     mod guard_actor {
         use super::*;
         negative_control!(
-        qa_pc_jobs_run_only_for_the_owner_here,
+        pc_jobs_run_only_for_the_owner_here,
         "the actor left out of gpu-idle's guard",
-        expected = "qa: runner-proof.yml/gpu-idle runs on workflow_dispatch for Ma1achy/Principia by someone",
+        expected = "runner-proof.yml/gpu-idle runs on workflow_dispatch for Ma1achy/Principia by someone",
         check_guard(&edited(
             PROOF,
             "github.actor == 'Ma1achy' && github.event_name",
@@ -1511,9 +1506,9 @@ mod named_jobs {
     mod guard_repository {
         use super::*;
         negative_control!(
-        qa_pc_jobs_run_only_for_the_owner_here,
+        pc_jobs_run_only_for_the_owner_here,
         "the repository left out of the weekly proof's guard",
-        expected = "qa: runner-proof.yml/runner-proof runs on schedule for someone/Principia by Ma1achy",
+        expected = "runner-proof.yml/runner-proof runs on schedule for someone/Principia by Ma1achy",
         check_guard(&edited(
             PROOF,
             "if: github.repository == 'Ma1achy/Principia' && github.actor == 'Ma1achy' && inputs.only != 'gpu-idle'",
@@ -1525,9 +1520,9 @@ mod named_jobs {
     mod guard_or {
         use super::*;
         negative_control!(
-        qa_pc_jobs_run_only_for_the_owner_here,
+        pc_jobs_run_only_for_the_owner_here,
         "an `||` around the guard",
-        expected = "qa: runner-proof.yml/gpu-idle runs on workflow_dispatch for someone/Principia by someone",
+        expected = "runner-proof.yml/gpu-idle runs on workflow_dispatch for someone/Principia by someone",
         check_guard(&edited(
             PROOF,
             "if: github.repository == 'Ma1achy/Principia' && github.actor == 'Ma1achy' && github.event_name",
@@ -1549,17 +1544,14 @@ mod named_jobs {
         let mut wrong = Vec::new();
         let steps = job["steps"].as_vec().cloned().unwrap_or_default();
         if steps.len() != 1 {
-            wrong.push(format!(
-                "qa: gpu-idle has {} steps, not its one",
-                steps.len()
-            ));
+            wrong.push(format!("gpu-idle has {} steps, not its one", steps.len()));
         }
         for step in &steps {
             if !step["uses"].is_badvalue() {
-                wrong.push(format!("qa: gpu-idle uses an action: {:?}", step["uses"]));
+                wrong.push(format!("gpu-idle uses an action: {:?}", step["uses"]));
             }
             if !step["continue-on-error"].is_badvalue() {
-                wrong.push("qa: gpu-idle's step may fail and pass".to_owned());
+                wrong.push("gpu-idle's step may fail and pass".to_owned());
             }
             let run = step["run"].as_str().unwrap_or("");
             let lines: Vec<&str> = run
@@ -1572,24 +1564,24 @@ mod named_jobs {
                 .is_some_and(|l| l.starts_with("powershell ") && l.contains(SAMPLE));
             if !starts || lines.last() != Some(&"exit $LASTEXITCODE") || lines.len() != 2 {
                 wrong.push(format!(
-                    "qa: gpu-idle's step isn't the sample alone, its status kept: {lines:?}"
+                    "gpu-idle's step isn't the sample alone, its status kept: {lines:?}"
                 ));
             }
         }
         if !job["continue-on-error"].is_badvalue() {
-            wrong.push("qa: gpu-idle may fail and pass".to_owned());
+            wrong.push("gpu-idle may fail and pass".to_owned());
         }
         // No credential: the workflow reads contents only, the job asks for nothing more, and no secret is named anywhere
         // in its workflow.
         let perms = &doc["permissions"];
         if keys(perms) != ["contents"] || perms["contents"].as_str() != Some("read") {
             wrong.push(format!(
-                "qa: {PROOF}'s permissions aren't contents: read: {perms:?}"
+                "{PROOF}'s permissions aren't contents: read: {perms:?}"
             ));
         }
         if !job["permissions"].is_badvalue() {
             wrong.push(format!(
-                "qa: gpu-idle sets permissions: {:?}",
+                "gpu-idle sets permissions: {:?}",
                 job["permissions"]
             ));
         }
@@ -1597,22 +1589,22 @@ mod named_jobs {
             || text.contains("GITHUB_TOKEN")
             || text.contains("github.token")
         {
-            wrong.push(format!("qa: {PROOF} names a credential"));
+            wrong.push(format!("{PROOF} names a credential"));
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[test]
-    fn qa_gpu_idle_is_the_read_only_sample_alone() {
+    fn gpu_idle_is_the_read_only_sample_alone() {
         check_idle(&workflows());
     }
 
     mod idle_checkout {
         use super::*;
         negative_control!(
-        qa_gpu_idle_is_the_read_only_sample_alone,
+        gpu_idle_is_the_read_only_sample_alone,
         "a checkout ahead of the sample",
-        expected = "qa: gpu-idle has 2 steps, not its one",
+        expected = "gpu-idle has 2 steps, not its one",
         check_idle(&edited(
             PROOF,
             "      - name: Sample the GPU, read-only\n",
@@ -1624,9 +1616,9 @@ mod named_jobs {
     mod idle_exit_zero {
         use super::*;
         negative_control!(
-            qa_gpu_idle_is_the_read_only_sample_alone,
+            gpu_idle_is_the_read_only_sample_alone,
             "the sample's status dropped",
-            expected = "qa: gpu-idle's step isn't the sample alone, its status kept",
+            expected = "gpu-idle's step isn't the sample alone, its status kept",
             check_idle(&edited(
                 PROOF,
                 "service-job\n          exit $LASTEXITCODE",
@@ -1638,9 +1630,9 @@ mod named_jobs {
     mod idle_other_script {
         use super::*;
         negative_control!(
-            qa_gpu_idle_is_the_read_only_sample_alone,
+            gpu_idle_is_the_read_only_sample_alone,
             "another script in place of the sample",
-            expected = "qa: gpu-idle's step isn't the sample alone, its status kept",
+            expected = "gpu-idle's step isn't the sample alone, its status kept",
             check_idle(&every(PROOF, "06-gpu-sample.ps1", "07-gpu-load.ps1"))
         );
     }
@@ -1648,9 +1640,9 @@ mod named_jobs {
     mod idle_secret {
         use super::*;
         negative_control!(
-            qa_gpu_idle_is_the_read_only_sample_alone,
+            gpu_idle_is_the_read_only_sample_alone,
             "a secret handed to gpu-idle",
-            expected = "qa: runner-proof.yml names a credential",
+            expected = "runner-proof.yml names a credential",
             check_idle(&edited(
                 PROOF,
                 "    timeout-minutes: 14\n",
@@ -1662,9 +1654,9 @@ mod named_jobs {
     mod idle_write {
         use super::*;
         negative_control!(
-            qa_gpu_idle_is_the_read_only_sample_alone,
+            gpu_idle_is_the_read_only_sample_alone,
             "gpu-idle granted write",
-            expected = "qa: gpu-idle sets permissions",
+            expected = "gpu-idle sets permissions",
             check_idle(&edited(
                 PROOF,
                 "    timeout-minutes: 14\n",
@@ -1676,9 +1668,9 @@ mod named_jobs {
     mod idle_may_fail {
         use super::*;
         negative_control!(
-            qa_gpu_idle_is_the_read_only_sample_alone,
+            gpu_idle_is_the_read_only_sample_alone,
             "gpu-idle passing whatever it finds",
-            expected = "qa: gpu-idle may fail and pass",
+            expected = "gpu-idle may fail and pass",
             check_idle(&edited(
                 PROOF,
                 "    timeout-minutes: 14\n",
@@ -1702,30 +1694,30 @@ mod named_jobs {
             let text = &files
                 .iter()
                 .find(|(f, _)| f == file)
-                .unwrap_or_else(|| panic!("qa: no workflow {file}"))
+                .unwrap_or_else(|| panic!("no workflow {file}"))
                 .1;
             let head = header(text);
             for r in ["R-711", "R-859"] {
                 assert!(
                     head.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
                         .any(|w| w == r),
-                    "qa: {file}'s header doesn't cite {r}"
+                    "{file}'s header doesn't cite {r}"
                 );
             }
         }
     }
 
     #[test]
-    fn qa_runner_headers_cite_r859_beside_r711() {
+    fn runner_headers_cite_beside() {
         check_headers(&workflows());
     }
 
     mod headers_proof {
         use super::*;
         negative_control!(
-            qa_runner_headers_cite_r859_beside_r711,
+            runner_headers_cite_beside,
             "R-859 gone from the weekly proof's header",
-            expected = "qa: runner-proof.yml's header doesn't cite R-859",
+            expected = "runner-proof.yml's header doesn't cite R-859",
             check_headers(&every(PROOF, "R-859", "the ruling"))
         );
     }
@@ -1733,9 +1725,9 @@ mod named_jobs {
     mod headers_gpu {
         use super::*;
         negative_control!(
-            qa_runner_headers_cite_r859_beside_r711,
+            runner_headers_cite_beside,
             "R-859 gone from the measurement workflow's header",
-            expected = "qa: win-gpu.yml's header doesn't cite R-859",
+            expected = "win-gpu.yml's header doesn't cite R-859",
             check_headers(&every(WIN_GPU, "R-859", "the ruling"))
         );
     }
@@ -1818,7 +1810,7 @@ mod no_dx12 {
     /// R-862: no required or hosted CI job builds the `dx12` feature or sets `PRIN_GPU_BACKEND=dx12`. Every required job is
     /// a hosted one, so reading every hosted job covers both.
     #[test]
-    fn qa_m0_57_no_hosted_job_names_dx12() {
+    fn no_hosted_job_names_dx12() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
         let mut jobs = 0;
         for entry in std::fs::read_dir(&dir).expect("the workflows") {
@@ -1839,7 +1831,7 @@ mod no_dx12 {
     }
 
     negative_control!(
-        qa_m0_57_no_hosted_job_names_dx12,
+        no_hosted_job_names_dx12,
         "a hosted job setting PRIN_GPU_BACKEND=dx12 in its env",
         expected = "names dx12",
         {
@@ -1856,7 +1848,7 @@ mod no_dx12 {
     /// The check's other reaches each fail: the feature by `--features`, by `-F`, inline in a command, every feature, the
     /// workflow's own env; and a self-hosted job doing the same passes.
     #[test]
-    fn qa_m0_57_workflow_check_sees_each_way_in() {
+    fn workflow_check_sees_each_way_in() {
         let fails = |text: &str, what: &str| {
             let outcome = std::panic::catch_unwind(|| check_workflow("synthetic", text))
                 .expect_err(&format!("passed: {what}"));
@@ -1900,7 +1892,7 @@ mod no_dx12 {
     }
 
     negative_control!(
-        qa_m0_57_workflow_check_sees_each_way_in,
+        workflow_check_sees_each_way_in,
         "a hosted job with nothing of DX12, which the check passes",
         expected = "passed: nothing of DX12",
         {
@@ -1926,7 +1918,7 @@ mod no_dx12 {
     /// `PRIN_GPU_BACKEND` too and build wgpu without DX12, so `dx12` there is refused naming the variable, never quietly
     /// another backend. (Whether their refusal must also name a feature xtask lacks is left to the review, not guessed.)
     #[test]
-    fn qa_m0_57_xtask_runners_refuse_dx12() {
+    fn xtask_runners_refuse_dx12() {
         check_refusal(
             "golden and screenshot",
             engine::gpu::backend_from(Some("dx12")),
@@ -1934,7 +1926,7 @@ mod no_dx12 {
     }
 
     negative_control!(
-        qa_m0_57_xtask_runners_refuse_dx12,
+        xtask_runners_refuse_dx12,
         "dx12 quietly read as Vulkan",
         expected = "was taken as",
         check_refusal("golden", Ok(wgpu::Backends::VULKAN))

@@ -268,12 +268,12 @@ fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return lib_scale(rgb) * unifor
     }
 
     #[test]
-    fn qa_occupant_context_presents_each_piece_on_its_own_lines() {
+    fn occupant_context_presents_each_piece_on_its_own_lines() {
         check_presented(occupant_context);
     }
 
     negative_control!(
-        qa_occupant_context_presents_each_piece_on_its_own_lines,
+        occupant_context_presents_each_piece_on_its_own_lines,
         "pieces joined without the newline a piece lacks",
         expected = "not presented",
         check_presented(|prelude, library, _| {
@@ -304,12 +304,12 @@ fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return lib_scale(rgb) * unifor
     }
 
     #[test]
-    fn qa_occupant_context_refuses_a_uniform_without_name_or_type() {
+    fn occupant_context_refuses_a_uniform_without_name_or_type() {
         check_malformed(occupant_context);
     }
 
     negative_control!(
-        qa_occupant_context_refuses_a_uniform_without_name_or_type,
+        occupant_context_refuses_a_uniform_without_name_or_type,
         "a context that accepts every line",
         expected = "malformed uniform line accepted",
         check_malformed(|prelude, _, _| Ok(prelude.to_owned()))

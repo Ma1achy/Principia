@@ -282,36 +282,36 @@ mod constant_eval {
 ];
 
     #[test]
-    fn qa_lint_wgsl_eval_arith_inf_nan_fires() {
+    fn lint_wgsl_eval_arith_inf_nan_fires() {
         all_fire(&INF_NAN_ARITH, Rule::InfNanConstant);
     }
 
     negative_control!(
-        qa_lint_wgsl_eval_arith_inf_nan_fires,
+        lint_wgsl_eval_arith_inf_nan_fires,
         "finite constant expressions are no inf/NaN constant",
         expected = "did not fire",
         all_fire(&ARITH_QUIET, Rule::InfNanConstant)
     );
 
     #[test]
-    fn qa_lint_wgsl_eval_arith_finite_max_fires() {
+    fn lint_wgsl_eval_arith_finite_max_fires() {
         all_fire(&FINITE_MAX_ARITH, Rule::FiniteMax);
     }
 
     negative_control!(
-        qa_lint_wgsl_eval_arith_finite_max_fires,
+        lint_wgsl_eval_arith_finite_max_fires,
         "neighbours of the stand-ins are no finite-max comparison",
         expected = "did not fire",
         all_fire(&ARITH_QUIET, Rule::FiniteMax)
     );
 
     #[test]
-    fn qa_lint_wgsl_eval_arith_near_misses_are_quiet() {
+    fn lint_wgsl_eval_arith_near_misses_are_quiet() {
         all_quiet(&ARITH_QUIET);
     }
 
     negative_control!(
-        qa_lint_wgsl_eval_arith_near_misses_are_quiet,
+        lint_wgsl_eval_arith_near_misses_are_quiet,
         "constant expressions evaluating to inf, NaN or a stand-in are float-rule findings",
         expected = "float rule finding(s)",
         all_quiet(&FINITE_MAX_ARITH)
@@ -373,36 +373,36 @@ mod constant_eval {
 ];
 
     #[test]
-    fn qa_lint_wgsl_eval_builtins_inf_nan_fires() {
+    fn lint_wgsl_eval_builtins_inf_nan_fires() {
         all_fire(&INF_NAN_BUILTINS, Rule::InfNanConstant);
     }
 
     negative_control!(
-        qa_lint_wgsl_eval_builtins_inf_nan_fires,
+        lint_wgsl_eval_builtins_inf_nan_fires,
         "built-ins evaluating to finite values are no inf/NaN constant",
         expected = "did not fire",
         all_fire(&BUILTINS_QUIET, Rule::InfNanConstant)
     );
 
     #[test]
-    fn qa_lint_wgsl_eval_builtins_finite_max_fires() {
+    fn lint_wgsl_eval_builtins_finite_max_fires() {
         all_fire(&FINITE_MAX_BUILTINS, Rule::FiniteMax);
     }
 
     negative_control!(
-        qa_lint_wgsl_eval_builtins_finite_max_fires,
+        lint_wgsl_eval_builtins_finite_max_fires,
         "built-ins evaluating to other finite values are no finite-max comparison",
         expected = "did not fire",
         all_fire(&BUILTINS_QUIET, Rule::FiniteMax)
     );
 
     #[test]
-    fn qa_lint_wgsl_eval_builtins_near_misses_are_quiet() {
+    fn lint_wgsl_eval_builtins_near_misses_are_quiet() {
         all_quiet(&BUILTINS_QUIET);
     }
 
     negative_control!(
-        qa_lint_wgsl_eval_builtins_near_misses_are_quiet,
+        lint_wgsl_eval_builtins_near_misses_are_quiet,
         "comparisons against a constant stand-in are float-rule findings",
         expected = "float rule finding(s)",
         all_quiet(&[("65504.0", "fn g(d: f32) -> bool { return d < 65504.0; }")])
@@ -511,36 +511,36 @@ mod nan_bits {
 ];
 
     #[test]
-    fn qa_lint_wgsl_nan_bits_inf_nan_fires() {
+    fn lint_wgsl_nan_bits_inf_nan_fires() {
         all_fire(&NAN_BITS_INF_NAN, Rule::InfNanConstant);
     }
 
     negative_control!(
-    qa_lint_wgsl_nan_bits_inf_nan_fires,
+    lint_wgsl_nan_bits_inf_nan_fires,
     "constant expressions over a NaN's bits evaluating to finite values are no inf/NaN constant",
     expected = "did not fire",
     all_fire(&NAN_BITS_QUIET, Rule::InfNanConstant)
 );
 
     #[test]
-    fn qa_lint_wgsl_nan_bits_finite_max_fires() {
+    fn lint_wgsl_nan_bits_finite_max_fires() {
         all_fire(&NAN_BITS_FINITE_MAX, Rule::FiniteMax);
     }
 
     negative_control!(
-    qa_lint_wgsl_nan_bits_finite_max_fires,
+    lint_wgsl_nan_bits_finite_max_fires,
     "constant expressions over a NaN's bits evaluating to other finite values are no finite-max comparison",
     expected = "did not fire",
     all_fire(&NAN_BITS_QUIET, Rule::FiniteMax)
 );
 
     #[test]
-    fn qa_lint_wgsl_nan_bits_near_misses_are_quiet() {
+    fn lint_wgsl_nan_bits_near_misses_are_quiet() {
         all_quiet(&NAN_BITS_QUIET);
     }
 
     negative_control!(
-        qa_lint_wgsl_nan_bits_near_misses_are_quiet,
+        lint_wgsl_nan_bits_near_misses_are_quiet,
         "a comparison against a NaN by its bits is a float-rule finding",
         expected = "float rule finding(s)",
         all_quiet(&[(
@@ -705,36 +705,36 @@ mod wide {
     }
 
     #[test]
-    fn qa_lint_wgsl_wide_inf_nan_fires() {
+    fn lint_wgsl_wide_inf_nan_fires() {
         all_fire(&inf_nan(), Rule::InfNanConstant);
     }
 
     negative_control!(
-        qa_lint_wgsl_wide_inf_nan_fires,
+        lint_wgsl_wide_inf_nan_fires,
         "the near misses evaluate to no inf or NaN, so the rule must not fire",
         expected = "did not fire",
         all_fire(&near_misses(), Rule::InfNanConstant)
     );
 
     #[test]
-    fn qa_lint_wgsl_wide_finite_max_fires() {
+    fn lint_wgsl_wide_finite_max_fires() {
         all_fire(&finite_max(), Rule::FiniteMax);
     }
 
     negative_control!(
-        qa_lint_wgsl_wide_finite_max_fires,
+        lint_wgsl_wide_finite_max_fires,
         "the near misses evaluate to no stand-in, so the rule must not fire",
         expected = "did not fire",
         all_fire(&near_misses(), Rule::FiniteMax)
     );
 
     #[test]
-    fn qa_lint_wgsl_wide_near_misses_are_quiet() {
+    fn lint_wgsl_wide_near_misses_are_quiet() {
         all_quiet(&near_misses());
     }
 
     negative_control!(
-        qa_lint_wgsl_wide_near_misses_are_quiet,
+        lint_wgsl_wide_near_misses_are_quiet,
         "the inf and NaN cases have findings, so the quiet check must fail",
         expected = "near miss",
         all_quiet(&inf_nan())

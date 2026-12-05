@@ -392,7 +392,7 @@ mod flip {
     }
 
     #[test]
-    fn qa_golden_m1_coords_green_rises_upward() {
+    fn golden_coords_green_rises_upward() {
         let c = case();
         assert_eq!(
             c.config.prepend().expect("prepend"),
@@ -403,7 +403,7 @@ mod flip {
     }
 
     negative_control!(
-        qa_golden_m1_coords_green_rises_upward,
+        golden_coords_green_rises_upward,
         "the case's fragment without the prepended flip does not render",
         expected = "did not render",
         {
@@ -423,12 +423,12 @@ mod flip {
     }
 
     #[test]
-    fn qa_golden_m1_coords_takes_the_flip_from_the_library() {
+    fn golden_coords_takes_the_flip_from_the_library() {
         check_needs_the_library(&without_prepend(&case().config));
     }
 
     negative_control!(
-        qa_golden_m1_coords_takes_the_flip_from_the_library,
+        golden_coords_takes_the_flip_from_the_library,
         "with the library prepended it renders",
         expected = "renders without lib/coords.wgsl",
         check_needs_the_library(&case().config)
