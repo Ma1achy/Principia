@@ -1375,6 +1375,8 @@ fn check_unchanged(file: &str, printed: &[u8]) {
 fn profile_show_plain_prints_lines_unchanged() {
     let (path, text) = synthetic(3);
     check_unchanged(&text, &show(&path, false).stdout);
+    let base = write_scratch("plain.jsonl", &fixture());
+    check_unchanged(&fixture(), &show(&base, false).stdout);
 }
 
 validation::negative_control!(
@@ -1717,6 +1719,45 @@ validation::negative_control!(
         "cpu_cores": 8, "cpu_cores_available": 8, "cpu_cores_total": 8
     }))
 );
+
+/// The device of a synthetic run's header.
+#[cfg(feature = "controls")]
+fn synthetic_device() -> Value {
+    let head: Value = serde_json::from_str(lines_of(&synthetic(1).1)[0]).unwrap();
+    head["header"]["device"].clone()
+}
+
+#[cfg(feature = "controls")]
+mod total_below_available {
+    use super::*;
+
+    validation::negative_control!(
+        profile_file_header_core_counts,
+        "a device whose cpu_cores_total is below its available cores must fail the core-count check",
+        expected = "below the",
+        {
+            let mut device = synthetic_device();
+            device["cpu_cores_total"] = json!(device["cpu_cores_available"].as_u64().unwrap() - 1);
+            check_core_counts(&device)
+        }
+    );
+}
+
+#[cfg(feature = "controls")]
+mod total_null_where_reported {
+    use super::*;
+
+    validation::negative_control!(
+        profile_file_header_core_counts,
+        "a null cpu_cores_total on macOS or Linux must fail the core-count check",
+        expected = "not a count this platform reports",
+        {
+            let mut device = synthetic_device();
+            device["cpu_cores_total"] = Value::Null;
+            check_core_counts(&device)
+        }
+    );
+}
 
 /// `prin profile --frames N` takes a u32: a count past u32 is refused as a usage error.
 fn check_frames_refused(n: &str) {
@@ -3640,32 +3681,6 @@ mod cli {
         check_pretty(&file, &String::from_utf8(out.stdout).unwrap());
     }
 
-    fn check_unchanged(file: &[u8], printed: &[u8]) {
-        assert!(
-            file == printed,
-            "show without --pretty does not print the file's bytes unchanged"
-        );
-    }
-
-    #[test]
-    fn qa_profile_show_plain_prints_file_unchanged() {
-        for file in [show_fixture(), run_synthetic(2)] {
-            let out = show(&write("plain.jsonl", &file), false);
-            check_unchanged(file.as_bytes(), &out.stdout);
-        }
-    }
-
-    validation::negative_control!(
-        qa_profile_show_plain_prints_file_unchanged,
-        "the pretty printout must fail the unchanged check",
-        expected = "unchanged",
-        {
-            let file = show_fixture();
-            let out = show(&write("plain-bad.jsonl", &file), true);
-            check_unchanged(file.as_bytes(), &out.stdout);
-        }
-    );
-
     // ---------------------------------------------------------------------------------------------------------------
     // The no-GPU header
 
@@ -4219,77 +4234,6 @@ mod frames_and_cores {
 
     // ---------------------------------------------------------------------------------------------------------------
     // The core counts
-
-    /// A run's device has `cpu_cores_available`, the cores this process may use, and `cpu_cores_total`, the machine's
-    /// count (at least the available ones) or null, both within u32, and no `cpu_cores`. macOS and Linux report the
-    /// machine's count cheaply, so there it is a count.
-    fn check_device(device: &Value) {
-        assert!(
-            device.get("cpu_cores").is_none(),
-            "the device still has the cpu_cores key (R-329)"
-        );
-        let available = device["cpu_cores_available"]
-            .as_u64()
-            .unwrap_or_else(|| panic!("cpu_cores_available is not a count: {device}"));
-        let expected = std::thread::available_parallelism().map_or(0, |n| n.get()) as u64;
-        assert_eq!(
-            available, expected,
-            "cpu_cores_available is not the cores this process may use"
-        );
-        let total = device
-            .get("cpu_cores_total")
-            .unwrap_or_else(|| panic!("the device has no cpu_cores_total key: {device}"));
-        match total.as_u64() {
-            Some(n) => assert!(
-            n >= available && n >= 1 && n <= u64::from(u32::MAX),
-            "cpu_cores_total is {n}: not a count of at least the {available} available, within u32"
-        ),
-            None => {
-                assert!(
-                    total.is_null(),
-                    "cpu_cores_total is {total}: neither a count nor null"
-                );
-                if cfg!(any(target_os = "macos", target_os = "linux")) {
-                    panic!("cpu_cores_total is null on a platform that reports it cheaply");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn qa_r329_run_writes_both_core_counts() {
-        check_device(&synthetic_header(1)["header"]["device"]);
-    }
-
-    validation::negative_control!(
-        qa_r329_run_writes_both_core_counts,
-        "a device whose cpu_cores_total is below its available cores must fail the check",
-        expected = "not a count of at least",
-        {
-            let mut device = synthetic_header(1)["header"]["device"].clone();
-            // The available count stays this machine's, so the total is what trips.
-            device["cpu_cores_total"] = json!(device["cpu_cores_available"].as_u64().unwrap() - 1);
-            check_device(&device);
-        }
-    );
-
-    /// A run of a different length writes the same device: macOS and Linux report the machine's count cheaply, so its
-    /// total is a count there, never null.
-    #[test]
-    fn qa_r329_total_reported_on_macos_and_linux() {
-        check_device(&synthetic_header(3)["header"]["device"]);
-    }
-
-    validation::negative_control!(
-        qa_r329_total_reported_on_macos_and_linux,
-        "a null cpu_cores_total on macOS or Linux must fail the check",
-        expected = "null on a platform that reports it cheaply",
-        {
-            let mut device = synthetic_header(1)["header"]["device"].clone();
-            device["cpu_cores_total"] = Value::Null;
-            check_device(&device);
-        }
-    );
 
     /// A complete header-only trace, written by hand from telemetry §5, with `device` as given.
     fn header_line(device: Value) -> Value {
