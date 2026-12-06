@@ -61,7 +61,7 @@ use engine::first_slice::{
 };
 use kernel::chart::invariant::WarpReal;
 use kernel::chart::shape_sphere::{inverse_pole, inverse_pq};
-use kernel::chart::{InvariantLE, Latent, ShapeSphere};
+use kernel::chart::{ChartDecode, InvariantLE, Latent, ShapeSphere};
 use kernel::decode::invariant::{
     construct_expansion, construction_short, doubling_input, feasibility_input, infeasible,
     seed_word,
@@ -100,9 +100,8 @@ const ARM_STRIDE: usize = 16;
 /// runs the comparison, the selects and the pairs, and proves the arm can fire (`first_slice_arm_can_fire`).
 const ARMS: bool = !cfg!(debug_assertions);
 
-/// The seed in force, named in the report (the task's deliverable).
-const SEED: &str = "seed in force: R-934's expansion w = r/√I on every pixel, no seed branch; R-82's rule, the \
-                    largest-norm seed decided on z_α's sign, is the named legacy option, not run here";
+/// The seed, named in the report.
+const SEED: &str = "seed: the expansion w = r/√I on every pixel, no seed branch";
 
 /// The quad of `grid` on the chart `C`, REQ-DEC-057's 256 × 256.
 fn quad<C: Preset>(grid: Grid) -> Quad<C> {
@@ -479,16 +478,25 @@ negative_control!(
 // ── The measurement ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// A float the selects are read at: the decode's own bounds and `From<f32>`, the charts' parameter type.
-trait Q: LinkReal + PayloadReal + WarpReal + From<f32> + Into<f64> {}
-impl Q for f32 {}
-impl Q for f64 {}
+trait Q: LinkReal + PayloadReal + WarpReal + From<f32> + Into<f64> {
+    fn of(x: f64) -> Self;
+}
+impl Q for f32 {
+    fn of(x: f64) -> Self {
+        x as f32
+    }
+}
+impl Q for f64 {
+    fn of(x: f64) -> Self {
+        x
+    }
+}
 
 /// The branch selects compared, in the order [`Selects`] holds them: the `DEGENERATE` tag; the descriptor's poles
 /// (R-436); `rho_angle`'s three (R-437), the last its upper/lower select; the shape sphere inverse's hemisphere (its
 /// upper/lower select) and its `p = q = 0` pole (R-437); the `(L_z, E)` chart's feasibility and its seed, the seed the
-/// decode in force takes: R-934's `w = r/√I`, word 5, where `I > 0`, else none, word 4 (its only select; R-82's rule,
-/// decided on `z_α`'s sign, is the named legacy option and is not read). Today's decode has no sheet select (R-937's
-/// second sheet is not built).
+/// decode takes: the expansion `w = r/√I`, word 5, where `I > 0`, else none, word 4 (its only select). The decode has
+/// no sheet select.
 const SELECTS: [&str; 11] = [
     "tag",
     "ratio_pole",
@@ -544,7 +552,7 @@ impl Reads for InvariantLE<f32> {
 
     /// The feasibility edge `s ∈ {0, 1}`, the floor `t = 0` and the line `z_α = 0` (the frozen control, the same at
     /// every sample): crossed where the neighbourhood's range of `u`, of `v` or `z_α` holds it. `z_α = 0` is not a seam
-    /// of the seed in force: it is R-82's legacy seed's seam and the `α` link's widest step (RQ-820 (closed by R-1022)).
+    /// of the seed: it is the `α` link's widest step.
     fn kinked(q: &Quad<Self>, x: usize, y: usize) -> bool {
         let (x, y) = (x as i64, y as i64);
         let pts = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)].map(|(dx, dy)| q.at(x + dx, y + dy));
@@ -1361,4 +1369,99 @@ negative_control!(
     {
         check_triple(TRIPLE, plain::<f32>);
     }
+);
+
+// ── The seed select is the decode's ────────────────────────────────────────────────────────────────────────────────
+
+/// Samples a side on each grid for the seed-select check: a coarse lattice of the first slice's quads.
+const SEED_LATTICE: usize = 33;
+
+/// A reader of the `(L_z, E)` chart's seed select on the decode `d` at `(u, v)`, as a word of `seed_word`.
+type SeedReader<R> = fn(&InvariantLE<f32>, R, R, &Decoded<R>) -> u32;
+
+/// The first slice's reader, its `s[10]` expression: the seed `construct_expansion` takes on the decoded masses and
+/// configuration at the chart's targets.
+fn seed_read<R: Q>(chart: &InvariantLE<f32>, u: R, v: R, d: &Decoded<R>) -> u32 {
+    let t = chart.0.targets::<R>(u, v);
+    seed_word(construct_expansion(&d.masses, &d.config, t.lz, t.k).seed)
+}
+
+/// A reader that names no seed.
+#[cfg(feature = "controls")]
+fn seed_none<R: Q>(_: &InvariantLE<f32>, _: R, _: R, _: &Decoded<R>) -> u32 {
+    seed_word(None)
+}
+
+/// `I = Σ mᵢ|rᵢ|²` about the CoM, at f64, of the decode's masses and configuration.
+fn inertia<R: Q>(d: &Decoded<R>) -> f64 {
+    (0..3)
+        .map(|i| {
+            let m: f64 = d.masses.m[i].into();
+            let [x, y] = d.config.r[i].map(Into::into);
+            m * (x * x + y * y)
+        })
+        .sum()
+}
+
+/// Checks `read` against the decode on every grid's lattice at precision `R`: the seed it names rebuilds the decode's
+/// momenta bit for bit (word 5 the expansion, word 4 none, momenta 0), and is the expansion where `I > 0`. Returns the
+/// samples checked.
+fn check_seed_at<R: Q>(read: SeedReader<R>) -> usize {
+    let mut checked = 0;
+    for grid in GRIDS {
+        let q: Quad<InvariantLE<f32>> =
+            <InvariantLE<f32> as Preset>::quad(grid, [SEED_LATTICE, SEED_LATTICE]);
+        for i in 0..q.len() {
+            let [u, v] = q.uv(i).map(R::of);
+            let d = q.chart.decode_at::<Defaults, R>(u, v);
+            let word = read(&q.chart, u, v, &d);
+            let t = q.chart.0.targets::<R>(u, v);
+            let at = format!(
+                "grid {} sample {i} (u, v) = ({:e}, {:e})",
+                grid.name(),
+                u.into(),
+                v.into()
+            );
+            let p = match word {
+                5 => construct_expansion(&d.masses, &d.config, t.lz, t.k).p,
+                4 => [[R::zero(); 2]; 3],
+                _ => panic!("seed word {word} is no seed_word word"),
+            };
+            let bits = |p: [[R; 2]; 3]| p.map(|b| b.map(|x| Into::<f64>::into(x).to_bits()));
+            assert_eq!(
+                bits(p),
+                bits(d.momentum.p),
+                "{at}: the select names seed word {word}, whose construction is not the decode's momenta"
+            );
+            if inertia(&d) > 0.0 {
+                assert_eq!(
+                    word, 5,
+                    "{at}: I > 0 and the select names seed word {word}, not the expansion's 5"
+                );
+            }
+            checked += 1;
+        }
+    }
+    checked
+}
+
+fn check_seed(read64: SeedReader<f64>, read32: SeedReader<f32>) {
+    let n = check_seed_at::<f64>(read64) + check_seed_at::<f32>(read32);
+    assert_eq!(
+        n,
+        2 * GRIDS.len() * SEED_LATTICE * SEED_LATTICE,
+        "samples checked"
+    );
+}
+
+#[test]
+fn first_slice_seed_select_is_the_decodes() {
+    check_seed(seed_read::<f64>, seed_read::<f32>);
+}
+
+negative_control!(
+    first_slice_seed_select_is_the_decodes,
+    "a select that names no seed is not the seed the decode takes",
+    expected = "whose construction is not the decode's momenta",
+    check_seed(seed_none::<f64>, seed_none::<f32>)
 );

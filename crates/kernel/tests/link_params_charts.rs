@@ -13,7 +13,7 @@ use kernel::chart::{
 use kernel::decode::{self, config, descriptor, energy_norm, mass, momentum, Decoded, Ic, Latent};
 use kernel::encode::by_kind::{
     encode_into_within, encode_into_within_params, fibre, fibre_at, fibre_at_params, fibre_params,
-    HoldRatio, Lookup, Residual, SeedRule,
+    HoldRatio, Lookup, Residual,
 };
 use kernel::generated::constants::ChartConstants;
 use kernel::generated::links::{Defaults, Link, LinkParams, SigmoidQ};
@@ -371,9 +371,8 @@ fn frozen_blocks(p: &LinkParams<f64>) -> (mass::Masses<f64>, config::Config<f64>
 /// The fibre point of `(0, k)` at the frozen blocks and `p`.
 fn fibre_k(k: f64, p: &LinkParams<f64>) -> Lookup<f64> {
     let (masses, config) = frozen_blocks(&D);
-    let rule = SeedRule::Expansion;
     let low_wide = (Constraint::KNonNegative, Constraint::KAboveLzBound);
-    fibre_at_params::<Defaults, f64>(&masses, &config, rule, (0.0, k), low_wide, p)
+    fibre_at_params::<Defaults, f64>(&masses, &config, (0.0, k), low_wide, p)
 }
 
 /// The encoded fibre point's momentum controls and clamp bits.
@@ -439,10 +438,9 @@ fn check_by_kind(controls: Controls, p15: &LinkParams<f64>) {
     let (_, bits2) = encoded(fibre_k(k, &D));
     assert_eq!(bits2, 0, "a fibre |q| of 1.8 is flagged at q_max = 2");
     let (masses, config) = frozen_blocks(&D);
-    let rule = SeedRule::Expansion;
     let low_wide = (Constraint::KNonNegative, Constraint::KAboveLzBound);
     same(
-        &fibre_at::<Defaults, f64>(&masses, &config, rule, (0.0, k), low_wide),
+        &fibre_at::<Defaults, f64>(&masses, &config, (0.0, k), low_wide),
         &fibre_k(k, &D),
         "the fibre point at the defaults",
     );
@@ -463,7 +461,6 @@ fn check_by_kind(controls: Controls, p15: &LinkParams<f64>) {
         fibre_at_params::<Defaults, f64>(
             &m4,
             &c4,
-            rule,
             (lz, k4),
             (Constraint::LzEParabola, Constraint::LzEParabola),
             &mu4(),

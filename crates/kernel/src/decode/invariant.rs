@@ -4,13 +4,13 @@
 //!
 //! ```text
 //! (i)   ω = L_z/I            vᵢ⁽ᴸ⁾ = ω·J rᵢ          K_min = L_z²/(2I)           J(x, y) = (−y, x)
-//! (ii)  the seed in force: the uniform expansion, vᵢ = rᵢ, so w = r/√I
+//! (ii)  the seed: the uniform expansion, vᵢ = rᵢ, so w = r/√I
 //!       w⁽¹⁾ᵢ = vᵢ − c/M, c = Σ mᵢvᵢ       w⁽²⁾ᵢ = w⁽¹⁾ᵢ − β_L·J rᵢ, β_L = L(w⁽¹⁾)/I, L(w) = Σ mᵢ(rᵢ × wᵢ)_z
 //!       wᵢ = w⁽²⁾ᵢ/‖w⁽²⁾‖_m;  ‖w⁽²⁾‖²_m = 0, which is I = 0 about the CoM, → DEGENERATE
 //! (iii) K* < K_min → infeasible;  else a = √(2(K* − K_min)),  vᵢ = vᵢ⁽ᴸ⁾ + a·wᵢ,  pᵢ = mᵢvᵢ
 //! ```
 //!
-//! **The seed in force** ([`construct_expansion`], [`expansion`]; chart_reference §2.2, dd_decoder §3.4): the
+//! **The seed** ([`construct_expansion`], [`expansion`]; chart_reference §2.2, dd_decoder §3.4): the
 //! uniform expansion `vᵢ = rᵢ`. The configuration's CoM is at the origin, so its drift is 0, and `rᵢ × rᵢ = 0`, so it
 //! carries no `L_z`: the projections of (ii) leave it, to rounding, and `w = r/√I`, `‖w‖²_m = I/I = 1`. It is one seed
 //! with no choice, so the construction has no seed branch, no seam where a choice flips, and `NO_QUALIFYING_SEED` is
@@ -25,48 +25,11 @@
 //! `L(w⁽¹⁾)` is 0 too. Every pixel's state is then
 //! `vᵢ = (ω·J + a/√I)·rᵢ`, a rotation and a uniform dilation of the configuration: a homographic start.
 //!
-//! **The largest-norm rule, the named legacy option** ([`construct`], [`construct_seeded`], [`construct_by_norms`],
-//! [`choose`]): the seeds `(ρ̇, λ̇) = (ρ, 0), (0, λ), (Jρ, 0), (0, Jλ)`, in that order, as particle velocities
-//! `v₀ = −(m₂/M)λ̇ − (m₁/M₀₁)ρ̇`, `v₁ = −(m₂/M)λ̇ + (m₀/M₀₁)ρ̇`, `v₂ = (M₀₁/M)λ̇`, each projected as in (ii); among those
-//! with `‖w⁽²⁾‖²_m > ε_w` the largest, ties by seed order; none → `DEGENERATE`. Its seam is declared: where its choice
-//! of seed flips (`z_α = 0` on a decoded configuration, `ν = 1/3` on Burrau's) the two seeds are orthogonal, and the
-//! decoded velocity jumps by `‖Δv‖_m = √2·a = 2√(K* − K_min)`, an artefact of the rule, not physics. The notes
-//! below on the rule describe this option.
-//!
 //! **`I` and `M`** (dd_decoder §3.4, "with `I = 1` at the canonical scale"; [`crate::decode::units`]): the
 //! configuration block emits `M = Σmᵢ = 1` and `I = Σmᵢ‖rᵢ‖² = 1`, so the construction reads both as the dimensionless
 //! system's 1, not recomputed from the rounded positions: `ω = L_z`, `β_L = L(w⁽¹⁾)`, `K_min = L_z²/2`. The
 //! configuration's own `I` is 1 to rounding, so `L_z(p)` and `K(p)` meet their targets to rounding, and the feasibility
 //! branch reads only the pixel's own `(L_z, K*)`.
-//!
-//! **The legacy seed rule**: among the seeds with `‖w⁽²⁾‖²_m > ε_w` (the chart constant `eps_w`,
-//! [`crate::generated::constants`]) the largest, ties by seed order; none → `DEGENERATE`. [`choose`] is the rule on given
-//! norms, compared squared, the order of the norms: a seed is taken over the one held only if its norm is strictly
-//! larger, so an exact tie keeps the earlier seed.
-//!
-//! **The legacy rule on a decoded configuration is decided on `z_α`** ([`decoded_seed`], [`construct`]; dd_decoder §2,
-//! "branch decisions … bit-identical across backends", §5 test 12). The canonical-frame decode
-//! (chart_reference §0.2) has `ρ̃ = cos α·(1, 0)`, `λ̃ = sin α·(cos β, sin β)`, `I = M = 1`. The Jacobi velocities
-//! `(ρ̇, λ̇)` carry no CoM drift and `‖v‖²_m = μ_ρ‖ρ̇‖² + μ_λ‖λ̇‖²`, `L(v) = μ_ρ ρ×ρ̇ + μ_λ λ×λ̇`, so in exact arithmetic
-//! the four norms are
-//!
-//! ```text
-//! (ρ, 0):   ‖ρ̃‖² = cos²α          L = 0, nothing projected
-//! (0, λ):   ‖λ̃‖² = sin²α          L = 0
-//! (Jρ, 0):  cos²α·sin²α           L = cos²α:  w⁽²⁾ = (sin²α·Jρ, −cos²α·Jλ)
-//! (0, Jλ):  cos²α·sin²α           L = sin²α:  w⁽²⁾ = (−sin²α·Jρ, cos²α·Jλ)
-//! ```
-//!
-//! `cos²α·sin²α ≤ min(cos²α, sin²α)`, and where one of them is 0 the other is 1, so the last two seeds are never the
-//! largest, and the largest is at least ½ > `ε_w`: a decoded configuration is never `DEGENERATE` by the seed rule. The
-//! rule takes `(ρ, 0)` exactly where `cos²α ≥ sin²α`, `α ≤ π/4` (a tie keeps the earlier), else `(0, λ)`. Every
-//! registered α link is `α_min + c·(1 + u(z_α))`, `c = π/4 − α_min`, `u` odd and strictly increasing (`σ(x) =
-//! (1 + tanh(x/2))/2`; dd_generation_root §3.9's table), so `α ≤ π/4` exactly where `z_α ≤ 0`. That comparison reads
-//! the control itself, an input, on its bits (subnormals included, as [`ExactSign::binade`] reads them), so one control
-//! takes one seed at f32 and f64 and on every backend; comparing the
-//! computed `cos²α` and `sin²α` would fork where they differ in their last bits, near `z_α = 0`, and the seeds there
-//! are orthogonal, so the momenta would differ at O(1). [`construct_by_norms`], the rule on computed norms, serves a configuration not from the canonical decode, and its
-//! choice near a tie is not claimed branch-identical.
 //!
 //! **The infeasible pixel** (chart_reference §2.2): `K* < K_min` is
 //! `DEGENERATE(INVARIANT_INFEASIBLE)`, recorded as `decode_failed`, detail 3 (other) ([`infeasible_label`]); an earlier
@@ -109,10 +72,9 @@
 //! and the decode of a finite input is finite. No `K*` is saturated into a system.
 //!
 //! **What is not a branch here.** `a` (formed as `√max(fma(−L_z, L_z, 2K*), 0)`), `w` and the seeds' norms are
-//! continuous values. Under the seed in force the branches are the feasibility test and the expansion's
+//! continuous values. The branches are the feasibility test and the expansion's
 //! `‖w⁽²⁾‖²_m > 0`, reached false only at `I = 0`, which no decoded configuration has, and its test of every scaled
-//! position the same, which sets `w⁽¹⁾` to exactly 0 there; under the legacy rule, on a
-//! decoded configuration, `z_α ≤ 0` too.
+//! position the same, which sets `w⁽¹⁾` to exactly 0 there.
 
 use spirv_std::glam::UVec3;
 use spirv_std::num_traits::Float;
@@ -331,20 +293,12 @@ pub fn j<R: LinkReal>(v: [R; 2]) -> [R; 2] {
     [-v[1], v[0]]
 }
 
-/// The seeds: the legacy rule's four, in its tie-break order (chart_reference §2.2), and the expansion, the seed in
-/// force.
+/// The seed the construction takes: the uniform expansion `vᵢ = rᵢ`, `w = r/√I`. An enum so that `Option<Seed>` carries
+/// "none qualified" and [`seed_word`] keeps the payload's word values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Seed {
-    /// `(ρ̇, λ̇) = (ρ, 0)`, the legacy rule's primary.
-    Rho,
-    /// `(0, λ)`.
-    Lambda,
-    /// `(Jρ, 0)`.
-    JRho,
-    /// `(0, Jλ)`.
-    JLambda,
-    /// The uniform expansion `vᵢ = rᵢ`, `w = r/√I`: the seed in force.
+    /// The uniform expansion `vᵢ = rᵢ`, `w = r/√I`.
     Expansion,
 }
 
@@ -356,18 +310,6 @@ pub enum Sheet {
     One,
     /// `a` negated.
     Two,
-}
-
-/// Which seed rule the construction runs under: the seed in force, or the largest-norm rule, kept as a named option
-/// with its seam declared (the module's note).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u32)]
-pub enum Seeding {
-    /// The expansion `w = r/√I` on every pixel ([`construct_expansion`]): the seed in force.
-    #[default]
-    Expansion,
-    /// The largest-norm rule, the named legacy option: on a decoded configuration decided on `z_α` ([`construct`]).
-    LargestNorm,
 }
 
 /// The sheet of a state from its momentum along the seed, `dot = Σ pᵢ·wᵢ = ⟨v, w⟩_m`: sheet 2 where `dot < 0`, sheet 1
@@ -382,7 +324,7 @@ pub fn sheet_of_dot<R: LinkReal>(dot: R) -> Sheet {
     select(dot < R::zero(), Sheet::Two, Sheet::One)
 }
 
-/// The sheet of the state `(m, r, p)`: [`sheet_of_dot`] of its momentum along the seed in force, `w ∝ w⁽²⁾` of
+/// The sheet of the state `(m, r, p)`: [`sheet_of_dot`] of its momentum along the seed, `w ∝ w⁽²⁾` of
 /// [`expansion`] (the positive norm does not change the sign). `w` is the construction's own, so the state's sheet
 /// and the construction's sheet read one seed; where `I` about the CoM is 0 the seed is 0, the dot is 0, and the
 /// sheet is 1. Near the fold (`a` within rounding of 0) the rotation's rounding residue in the dot can exceed
@@ -403,9 +345,7 @@ pub enum Outcome {
     /// `K* < K_min`, or no finite `2K*`: labelled [`infeasible_label`], momenta the rigid rotation (0 where `2K*` or
     /// `L_z²` has no finite float, the module's note).
     Infeasible,
-    /// Feasible, but no seed qualified: `DEGENERATE`, momenta the rigid rotation. Under the expansion only at `I = 0`
-    /// about the CoM;
-    /// under the legacy largest-norm rule where no seed has `‖w⁽²⁾‖²_m > ε_w`.
+    /// Feasible, but no seed qualified: `DEGENERATE`, momenta the rigid rotation. Only at `I = 0` about the CoM.
     Degenerate,
 }
 
@@ -431,37 +371,12 @@ pub struct Construction<R> {
     pub w: [[R; 2]; 3],
     /// The mixing amplitude `a`; 0 where infeasible or `DEGENERATE`.
     pub a: R,
-    /// Under the legacy largest-norm rule, each of its seeds' `‖w⁽²⁾‖²_m`, in seed order; under the expansion, its own
-    /// `‖w⁽²⁾‖²_m` at the scaled positions ([`expansion`]) first, finite, exactly 0 where `I` about the CoM is 0, the
-    /// other three 0.
-    pub norms: [R; 4],
+    /// The seed's `‖w⁽²⁾‖²_m` at the scaled positions ([`expansion`]): finite, exactly 0 where `I` about the CoM is 0.
+    pub norm2: R,
     /// The seed taken, `None` where none qualified.
     pub seed: Option<Seed>,
     /// What the construction did.
     pub outcome: Outcome,
-}
-
-/// The seed `(ρ̇, λ̇)` as particle velocities (chart_reference §2.2), `M = 1`.
-#[inline]
-pub fn velocities<R: LinkReal>(
-    masses: &Masses<R>,
-    rho_dot: [R; 2],
-    lambda_dot: [R; 2],
-) -> [[R; 2]; 3] {
-    let [m0, m1, m2] = masses.m;
-    let m01 = masses.m01;
-    let (w0, w1) = (m1 / m01, m0 / m01);
-    [
-        [
-            -(m2 * lambda_dot[0]) - w0 * rho_dot[0],
-            -(m2 * lambda_dot[1]) - w0 * rho_dot[1],
-        ],
-        [
-            -(m2 * lambda_dot[0]) + w1 * rho_dot[0],
-            -(m2 * lambda_dot[1]) + w1 * rho_dot[1],
-        ],
-        [m01 * lambda_dot[0], m01 * lambda_dot[1]],
-    ]
 }
 
 /// `L(w) = Σ mᵢ(rᵢ × wᵢ)_z`.
@@ -497,75 +412,6 @@ pub fn project<R: LinkReal>(m: [R; 3], r: &[[R; 2]; 3], v: &[[R; 2]; 3]) -> [[R;
         [w[0] - beta * jr[0], w[1] - beta * jr[1]]
     };
     [off(w1[0], r[0]), off(w1[1], r[1]), off(w1[2], r[2])]
-}
-
-/// One step of [`choose`]: `(best, held, found)` after considering `seed`, of norm `n`: taken where it is above `eps`
-/// and either nothing is held or it is strictly larger than the norm held.
-#[inline]
-fn consider<R: LinkReal>(state: (Seed, R, bool), seed: Seed, n: R, eps: R) -> (Seed, R, bool) {
-    let (best, held, found) = state;
-    let take = (n > eps) & (!found | (n > held));
-    (
-        select(take, seed, best),
-        select(take, n, held),
-        found | take,
-    )
-}
-
-/// The legacy seed rule on the seeds' `‖w⁽²⁾‖²_m`, in seed order: among those above `ε_w`, the largest; an exact tie
-/// keeps the earlier; `None` where none is above `ε_w`.
-#[inline]
-pub fn choose<R: LinkReal>(norms: [R; 4]) -> Option<Seed> {
-    let eps = R::EPS_W;
-    let state = (Seed::Rho, norms[0], norms[0] > eps);
-    let state = consider(state, Seed::Lambda, norms[1], eps);
-    let state = consider(state, Seed::JRho, norms[2], eps);
-    let (best, _, found) = consider(state, Seed::JLambda, norms[3], eps);
-    select(found, Some(best), None)
-}
-
-/// The seed the largest-norm rule takes on a configuration of the canonical-frame decode, from its configuration
-/// control `z_α`: `(ρ, 0)` where `z_α ≤ 0`, else `(0, λ)` (the module's note). `z_α ≤ 0` is read on its bits, the sign
-/// bit set or every other bit clear, as the feasibility test reads its signs: a GPU that flushes a subnormal `z_α` to 0
-/// in its float comparisons reads the same input.
-#[inline]
-pub fn decoded_seed<R: ExactSign>(z_alpha: R) -> Seed {
-    let (negative, zero) = alpha_sign(z_alpha);
-    seed_of_sign(negative, zero)
-}
-
-/// `z_α`'s sign reads, the seed's branch input: the sign bit, and every other bit clear.
-#[inline]
-pub fn alpha_sign<R: ExactSign>(z_alpha: R) -> (bool, bool) {
-    let b = z_alpha.binade();
-    (b.negative, b.zero)
-}
-
-/// The seed [`alpha_sign`]'s reads take: `(ρ, 0)` where `z_α ≤ 0`, else `(0, λ)`.
-#[inline]
-pub fn seed_of_sign(negative: bool, zero: bool) -> Seed {
-    select(negative | zero, Seed::Rho, Seed::Lambda)
-}
-
-/// The legacy rule's seeds' `w⁽²⁾`, in seed order, and their `‖w⁽²⁾‖²_m`.
-#[inline]
-fn seeds<R: LinkReal>(masses: &Masses<R>, config: &Config<R>) -> ([[[R; 2]; 3]; 4], [R; 4]) {
-    let (m, r) = (masses.m, config.r);
-    let none = [R::zero(); 2];
-    let (rho, lambda) = (config.rho, config.lambda);
-    let w = [
-        project(m, &r, &velocities(masses, rho, none)),
-        project(m, &r, &velocities(masses, none, lambda)),
-        project(m, &r, &velocities(masses, j(rho), none)),
-        project(m, &r, &velocities(masses, none, j(lambda))),
-    ];
-    let norms = [
-        mass_norm2(m, &w[0]),
-        mass_norm2(m, &w[1]),
-        mass_norm2(m, &w[2]),
-        mass_norm2(m, &w[3]),
-    ];
-    (w, norms)
 }
 
 /// `r` scaled by a power of two, exactly where nothing underflows, so that its largest component lies in `[1, 2)`:
@@ -626,13 +472,12 @@ pub fn expansion<R: ExactSign>(m: [R; 3], r: &[[R; 2]; 3]) -> ([[R; 2]; 3], R) {
 }
 
 /// The construction with the seed taken (`None`: none qualified), from its `w⁽²⁾` and `‖w⁽²⁾‖²_m`, which are not read
-/// where none qualified (`w = 0` is selected), and `norms`, [`Construction::norms`].
+/// where none qualified (`w = 0` is selected).
 #[inline]
 fn finish<R: ExactSign>(
     masses: &Masses<R>,
     config: &Config<R>,
     (w, n2): ([[R; 2]; 3], R),
-    norms: [R; 4],
     seed: Option<Seed>,
     (lz, k_star): (R, R),
     sheet: Sheet,
@@ -683,34 +528,13 @@ fn finish<R: ExactSign>(
         ],
         w,
         a,
-        norms,
+        norm2: n2,
         seed,
         outcome,
     }
 }
 
-/// The construction under the legacy largest-norm rule with its seed `seed` taken (`None`: none qualified) from its
-/// seeds' fields and norms ([`seeds`]).
-#[inline]
-fn legacy<R: ExactSign>(
-    masses: &Masses<R>,
-    config: &Config<R>,
-    (fields, norms): ([[[R; 2]; 3]; 4], [R; 4]),
-    seed: Option<Seed>,
-    lz: R,
-    k_star: R,
-) -> Construction<R> {
-    // Literal indices (gpu_determinism_note rule 5); `(ρ, 0)`'s also stands where none qualified, and is not read.
-    let taken = match seed {
-        Some(Seed::Lambda) => (fields[1], norms[1]),
-        Some(Seed::JRho) => (fields[2], norms[2]),
-        Some(Seed::JLambda) => (fields[3], norms[3]),
-        _ => (fields[0], norms[0]),
-    };
-    finish(masses, config, taken, norms, seed, (lz, k_star), Sheet::One)
-}
-
-/// The invariant-momentum construction (chart_reference §2.2) under the seed in force: the momenta realising
+/// The invariant-momentum construction (chart_reference §2.2): the momenta realising
 /// `L_z = lz` and `K = k_star` with the expansion seed `w = r/√I` ([`expansion`]), on every configuration, one seed
 /// with no choice, so no seed branch and no seam (the module's note); `DEGENERATE` only where `I = 0`.
 #[inline]
@@ -736,88 +560,7 @@ pub fn construct_expansion_on<R: ExactSign>(
     let (w, n2) = expansion(masses.m, &config.r);
     let zero = R::zero();
     let seed = select(n2 > zero, Some(Seed::Expansion), None);
-    finish(
-        masses,
-        config,
-        (w, n2),
-        [n2, zero, zero, zero],
-        seed,
-        (lz, k_star),
-        sheet,
-    )
-}
-
-/// The invariant-momentum construction (chart_reference §2.2) on a configuration of the canonical-frame decode from
-/// the configuration control `z_alpha`, under `seeding`: the seed in force, [`construct_expansion`], which does not
-/// read `z_alpha`, or the legacy largest-norm rule, [`construct`].
-#[inline]
-pub fn construct_with<R: ExactSign>(
-    masses: &Masses<R>,
-    config: &Config<R>,
-    seeding: Seeding,
-    z_alpha: R,
-    lz: R,
-    k_star: R,
-) -> Construction<R> {
-    match seeding {
-        Seeding::Expansion => construct_expansion(masses, config, lz, k_star),
-        Seeding::LargestNorm => construct(masses, config, z_alpha, lz, k_star),
-    }
-}
-
-/// The invariant-momentum construction (chart_reference §2.2) under the largest-norm rule, the named legacy option, on
-/// a configuration of the canonical-frame decode from the configuration control `z_alpha`: the momenta realising `L_z =
-/// lz` and `K = k_star`, the seed decided on `z_α` ([`decoded_seed`]), so one input takes one seed on every backend
-/// (the module's note), with the seam at `z_α = 0` the rule declares.
-#[inline]
-pub fn construct<R: ExactSign>(
-    masses: &Masses<R>,
-    config: &Config<R>,
-    z_alpha: R,
-    lz: R,
-    k_star: R,
-) -> Construction<R> {
-    construct_seeded(masses, config, decoded_seed(z_alpha), lz, k_star)
-}
-
-/// The invariant-momentum construction (chart_reference §2.2) with the seed `seed` given: [`Seed::Expansion`], the
-/// seed in force ([`construct_expansion`]), or one of the legacy rule's, its choice decided by the chart on an input
-/// of its own so that one input takes one seed on every backend, as [`construct`] decides it on `z_α` (the module's
-/// note); the Burrau charts decide it on `ν` (`crate::chart::burrau::seed`).
-#[inline]
-pub fn construct_seeded<R: ExactSign>(
-    masses: &Masses<R>,
-    config: &Config<R>,
-    seed: Seed,
-    lz: R,
-    k_star: R,
-) -> Construction<R> {
-    match seed {
-        Seed::Expansion => construct_expansion(masses, config, lz, k_star),
-        _ => legacy(
-            masses,
-            config,
-            seeds(masses, config),
-            Some(seed),
-            lz,
-            k_star,
-        ),
-    }
-}
-
-/// The invariant-momentum construction (chart_reference §2.2) under the legacy largest-norm rule on a configuration not
-/// from the canonical-frame decode: the rule ([`choose`]) on the computed norms, `DEGENERATE` where none qualifies. Its
-/// choice near a tie is not claimed branch-identical (the module's note).
-#[inline]
-pub fn construct_by_norms<R: ExactSign>(
-    masses: &Masses<R>,
-    config: &Config<R>,
-    lz: R,
-    k_star: R,
-) -> Construction<R> {
-    let fields = seeds(masses, config);
-    let seed = choose(fields.1);
-    legacy(masses, config, fields, seed, lz, k_star)
+    finish(masses, config, (w, n2), seed, (lz, k_star), sheet)
 }
 
 /// The word of an outcome: 0 feasible, 1 infeasible, 2 `DEGENERATE`.
@@ -830,14 +573,11 @@ pub fn outcome_word(outcome: Outcome) -> u32 {
     }
 }
 
-/// The word of a seed: the legacy rule's seeds' index in their order, 4 for none, 5 for the expansion.
+/// The word of a seed: 4 for none, 5 for the expansion. Payload words are generated and hashed with these values: don't
+/// renumber.
 #[inline]
 pub fn seed_word(seed: Option<Seed>) -> u32 {
     match seed {
-        Some(Seed::Rho) => 0,
-        Some(Seed::Lambda) => 1,
-        Some(Seed::JRho) => 2,
-        Some(Seed::JLambda) => 3,
         None => 4,
         Some(Seed::Expansion) => 5,
     }
@@ -880,10 +620,9 @@ pub fn construct_out_words() -> usize {
     8
 }
 
-/// The construction under the legacy largest-norm rule at f32 under the default links, so a test reads the GPU's
-/// branches of the named option (the seed in force has no seed branch; the decode stage's entries run it): invocation
+/// The construction at f32 under the default links, so a test reads the GPU's result: invocation
 /// `n` reads sample `n`'s [`construct_in_words`] words of `input` (f32 bits), decodes the masses and configuration from
-/// them, constructs ([`construct`], its seed decided on `z_α`), and writes [`construct_out_words`] words at sample `n`
+/// them, constructs ([`construct_expansion`]), and writes [`construct_out_words`] words at sample `n`
 /// of `output`; an invocation past the last sample writes nothing.
 #[spirv(compute(threads(64)))]
 pub fn construct_defaults(
@@ -898,7 +637,7 @@ pub fn construct_defaults(
         let z_cfg = [word(input, at + 2), word(input, at + 3)];
         let config = config::decode::<Defaults, f32>(z_cfg, &masses);
         let (lz, k_star) = (word(input, at + 4), word(input, at + 5));
-        let c = construct(&masses, &config, z_cfg[0], lz, k_star);
+        let c = construct_expansion(&masses, &config, lz, k_star);
         let out = construct_out_words() * n;
         output[out] = c.p[0][0].to_bits();
         output[out + 1] = c.p[0][1].to_bits();
