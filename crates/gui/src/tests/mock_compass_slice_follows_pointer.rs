@@ -156,7 +156,13 @@ fn mock_compass_slice_follows_pointer_untilted() {
     // Straight right: along −e_d, the image moving right and up.
     let (before, after) = dragged(&mut app, &mut h, egui::vec2(half as f32, 0.0));
     let (moved, _) = moved_along(&before, &after.z0, &e_d);
-    assert!(moved < -0.1, "a drag right moves along −e_d: {moved}");
+    check_moved(
+        &before,
+        &after.z0,
+        &e_d,
+        -3f64.sqrt() / 2.0 * HALF_RANGE,
+        "right",
+    );
     let ([bx, by], [ax, ay]) = (nearest_image(&iso, &before), nearest_image(&iso, &after));
     assert!(
         ax > bx && ay < by,
