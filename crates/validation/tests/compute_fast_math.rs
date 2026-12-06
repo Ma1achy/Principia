@@ -1073,8 +1073,7 @@ mod gpu_harness_and_prop {
         validation::negative_control!(
             prop_shared_config_runs_256_cases_marked_provisional,
             "CASES_PROVISIONAL still true",
-            expected =
-                "256 was confirmed at the M0 gate, yet CASES is still marked provisional",
+            expected = "256 was confirmed at the M0 gate, yet CASES is still marked provisional",
             check_marked_confirmed(true, &prop::cases_status())
         );
     }

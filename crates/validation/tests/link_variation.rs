@@ -946,7 +946,11 @@ mod generated_links {
             wide(R::Q_MAX).to_bits(),
             "DEFAULT.q_max"
         );
-        assert_eq!((wide(d.mu_max), wide(d.q_max)), (5.0, 2.0), "the chart constants");
+        assert_eq!(
+            (wide(d.mu_max), wide(d.q_max)),
+            (5.0, 2.0),
+            "the chart constants"
+        );
     }
 
     /// `name` one ulp above its default at `R` moves some output of `L`'s forward, inverse or log-det in the sample.

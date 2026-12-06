@@ -1369,7 +1369,10 @@ mod independent_rederivation {
         }
         let got = mismatches(rows);
         let ns: Vec<u32> = got.iter().map(|g| g.0).collect();
-        assert_eq!(ns, EXCEPTIONS, "the printed-M mismatches are the exception list");
+        assert_eq!(
+            ns, EXCEPTIONS,
+            "the printed-M mismatches are the exception list"
+        );
         let d = RegionD::parse(&read("fixtures/anosova/region_d.json")).expect("region_d.json");
         let listed: Vec<(u32, String, String)> = d
             .m_exceptions
