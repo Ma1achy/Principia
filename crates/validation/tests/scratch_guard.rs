@@ -51,7 +51,9 @@ mod scratch_in_failure_output {
         std::fs::create_dir_all(&dir).expect("the record's folder is made");
         let record = dir.join("paths");
         let mut cmd = Command::new(std::env::current_exe().expect("the test binary"));
-        cmd.args([name, "--exact", "--test-threads", "1"])
+        // libtest's exact name carries the module path, less the crate's own name.
+        let path = module_path!().split_once("::").map_or("", |(_, rest)| rest);
+        cmd.args([&format!("{path}::{name}"), "--exact", "--test-threads", "1"])
             .env(RECORD, &record);
         for (k, v) in env {
             cmd.env(k, v);

@@ -371,8 +371,10 @@ mod type_directory {
         let _ = std::fs::remove_dir_all(&signals);
         std::fs::create_dir_all(&signals).unwrap();
         let exe = std::env::current_exe().unwrap();
+        // libtest's exact name carries the module path, less the crate's own name.
+        let path = module_path!().split_once("::").map_or("", |(_, rest)| rest);
         let (child_signals, child_pool, child_test) =
-            (signals.clone(), pool.to_owned(), test.to_owned());
+            (signals.clone(), pool.to_owned(), format!("{path}::{test}"));
         let child_run = std::thread::spawn(move || {
             Command::new(exe)
                 .args([&child_test, "--exact", "--nocapture", "--test-threads", "1"])

@@ -16,7 +16,7 @@
 ## Deliverables
 - The measured list beside the header code, with its definition: which runs qualify, what keys an entry (adapter name, driver version, or both), each entry naming its run; Metal and lavapipe are the first candidates, on CI's runs.
 - `crates/engine/src/compute.rs` and `crates/engine/src/contract/fast_math.rs`: the header reads the adapter's identity, and records "Off", or wgpu's path with "driver unverified"; `fast_math.rs`:24's doc says what it records.
-- `crates/validation/src/gpu.rs`:978-979: "on every backend" narrowed to the two named jobs. `crates/validation/tests/qa_TASK-M0-44.rs`:3-4 says the same: qa's to change.
+- `crates/validation/src/gpu.rs`:978-979: "on every backend" narrowed to the two named jobs. `crates/validation/tests/compute_fast_math.rs`:3-4 says the same: to change.
 
 ## Acceptance tests
 - `cargo test -p engine session_header_driver` — a listed driver reads "Off"; an unlisted adapter identity, injected, reads wgpu's path with "driver unverified", the setting as asked for unchanged; a header missing the word fails to parse; the browser build's "unknown" is unchanged; control: a header that writes "Off" for an unlisted driver fails.

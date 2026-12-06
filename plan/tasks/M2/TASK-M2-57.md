@@ -46,7 +46,7 @@ coordinates.
   back to itself, not its mirror image; a latent-chart trace through a syzygy at `β = 0` and at `β = π` continuous; controls: the mirror
   step left in fails, a σ-type link that jumps at `β = 0` fails.
 - `cargo test -p render --test debug_views`, `cargo test -p render --test qa_TASK-M2-32`, `cargo test -p validation --test
-  decode_preset_golden` and `cargo test -p validation --test qa_TASK-M2-28` — the golden suites re-run with every
+  decode_preset_golden` and `cargo test -p validation --test shape_scene` — the golden suites re-run with every
   golden's outcome classes identical and its regenerated hash recorded with the reason, in the GPU jobs that run them;
   a golden whose plane runs along `z_β` (the latent decode golden's `q₁[1]`, `q₂[1]`) redefined in the new coordinates,
   exempt, its regenerated hash recorded with why.
