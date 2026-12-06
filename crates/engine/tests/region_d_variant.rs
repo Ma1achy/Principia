@@ -1,10 +1,10 @@
-//! Region D's baked entry and its lowering row, on the CPU (composition design § 7.1, § 8.4; lowering contract,
-//! the appendix's Anosova physical-frame row). The GPU arm is `region_d_variant_gpu.rs`.
+//! Region D's third-body chart, its lowering row and its uniform, on the CPU (composition design § 7.1, § 8.4; lowering
+//! contract, the appendix's Anosova physical-frame row). The GPU arm is `region_d_variant_gpu.rs`.
 //!
 //! **The criteria**, each written before the first run:
-//! - `region_d_variant_lowering`: the pair `(ξ, η)` validates and lowers to its baked entry, `Lowering::Baked` naming
-//!   the third-body chart and `ThirdBodyDefaults::ENTRY`, labelled live, its route closed form; the entry is among
-//!   `variants::BAKED` and under the cap; transposed, `(η, ξ)` is the CPU's, not baked.
+//! - `region_d_variant_lowering`: the pair `(ξ, η)` validates and lowers to the registered chart, `Lowering::Registered`
+//!   naming the third-body chart, labelled live, its route closed form; transposed, `(η, ξ)` is the CPU's, not
+//!   registered.
 //! - `region_d_variant_uniform`: on both presets the uniform holds the masses, `q̄` and the window and nothing else
 //!   (rows 3 to 5 and row 0's fourth word zero: no region-D mask), reads back to the same chart, and the decode from the
 //!   uniform is the chart's own, bit for bit, at every pixel of a 32 × 32 lattice over the window; every pixel below
@@ -21,12 +21,11 @@ use engine::chart_authoring::lowering::{resolve_spec, Label, Lowering, Route};
 use engine::chart_authoring::region_d::{RegionD, Velocities};
 use engine::chart_authoring::registry::{AxisSpec, ChartSpec, Registry};
 use engine::chart_authoring::validate::validate_spec;
-use engine::variants::{beyond_gallery, cap, BAKED};
 use kernel::canon::lambda_t_y;
 use kernel::chart::third_body::NAME;
 use kernel::chart::ThirdBody;
 use kernel::generated::links::Defaults;
-use kernel::stage::decode::{sample, DecodeVariant, ThirdBodyDefaults, UniformChart};
+use kernel::stage::decode::{sample, UniformChart};
 use validation::negative_control;
 
 // ── region_d_variant_lowering ───────────────────────────────────────────────────────────────────────────────────
@@ -37,16 +36,11 @@ fn check_lowering(h: &str, v: &str) {
     let r = resolve_spec(&valid);
     assert_eq!(
         r.lowering,
-        Lowering::Baked {
-            chart: NAME,
-            entry: ThirdBodyDefaults::ENTRY
-        },
-        "({h}, {v}) does not lower to region D's baked entry"
+        Lowering::Registered { chart: NAME },
+        "({h}, {v}) does not lower to region D's registered chart"
     );
     assert_eq!(r.lowering.route(), Route::ClosedForm);
     assert!(r.labels.contains(&Label::Live), "({h}, {v}) is not live");
-    assert!(BAKED.contains(&ThirdBodyDefaults::ENTRY));
-    beyond_gallery(BAKED, cap()).expect("the baked entries are within the cap");
 }
 
 #[test]
@@ -56,14 +50,14 @@ fn region_d_variant_lowering() {
     let valid = validate_spec(&Registry::standard(), &spec).expect("transposed, still valid");
     assert!(
         matches!(resolve_spec(&valid).lowering, Lowering::Cpu { .. }),
-        "(η, ξ) is not baked"
+        "(η, ξ) is not registered"
     );
 }
 
 negative_control!(
     region_d_variant_lowering,
     "the pair looked up transposed",
-    expected = "does not lower to region D's baked entry",
+    expected = "does not lower to region D's registered chart",
     check_lowering("η", "ξ")
 );
 
