@@ -42,6 +42,7 @@ use kernel::decode::invariant::{construct_expansion, Outcome, Seed};
 use kernel::decode::mass::{from_masses, Masses};
 use kernel::decode::{decode_with, Decoded, Ic, Latent};
 use kernel::generated::links::*;
+use kernel::payload::{sd_dmin_pair, set_dmin_pair};
 use validation::{
     negative_control, pair_bodies, prop, BURRAU_NU_HALF_TOL, EUCLID_M_MAX, EUCLID_M_MIN,
     EUCLID_NU_MAX, EUCLID_NU_MIN, GAMMA_K, K_MAX,
@@ -760,6 +761,19 @@ fn check_construction<R: Q>(dec: NuKDecode<R>, u: f64, v: f64) {
         k.f()
     );
     assert_eq!(c.seed, Some(Seed::Expansion), "the seed at {at}");
+    // The masses and configuration are the rest decode's at the same ν: K only sets the momenta.
+    let rest = decode_plane(
+        &EuclidPlane {
+            m_range: [R::of(1.0), R::of(32.0)],
+            nu_range: chart.nu_range,
+        },
+        u,
+    );
+    assert_eq!(
+        (d.ic.m, d.ic.r),
+        (rest.ic.m, rest.ic.r),
+        "K moves the configuration or the masses at {at}"
+    );
     // At `L_z = 0` the expansion moves every body at `λ·rᵢ`, one `λ = √(2K*/I)`, `I` the configuration's own.
     if k.f() > 0.0 {
         let inertia: f64 = (0..3)
@@ -792,6 +806,9 @@ fn burrau_nu_continuous_construction() {
         check_construction::<f32>(decode, u, v);
         Ok(())
     });
+    // `K(v)` past the square is still §2's construction.
+    check_construction::<f64>(decode, 0.25, 1.5);
+    check_construction::<f32>(decode, 0.25, 1.5);
     // At K = 0 the construction gives the rest start: the (ν, K) chart's bottom row is the Euclid plane's system.
     let (d, _) = decode(&nu_k::<f64>(), 0.5, 0.0);
     assert_eq!(d.ic, decode_plane(&plane::<f64>(), 0.5).ic);
@@ -921,6 +938,18 @@ fn check_identical<R: Q>(dec: PlaneDecode<R>) {
     for j in 0..=64 {
         let v = R::of(j as f64 / 64.0);
         let base = dec(&c, R::zero(), v);
+        assert!(
+            base.ic.p.iter().flatten().all(|x| x.f() == 0.0),
+            "the plane's IC is not at rest"
+        );
+        let s = embed(c.nu(v));
+        let total: f64 = s.m.iter().map(|x| x.f()).sum();
+        for k in 0..3 {
+            assert!(
+                (base.ic.m[k].f() - s.m[k].f() / total).abs() <= RND * R::eps(),
+                "the plane's masses are not Burrau's"
+            );
+        }
         assert_eq!(
             base,
             decode_plane(&c, v),
@@ -953,6 +982,21 @@ negative_control!(
     check_identical::<f64>(|c, u, v| decode_plane(c, v + 1e-3 * u))
 );
 
+mod identical_rest {
+    use super::*;
+
+    negative_control!(
+        euclid_plane_identical_ics,
+        "a decode with momentum must fail the check",
+        expected = "is not at rest",
+        check_identical::<f64>(|c, _, v| {
+            let mut d = decode_plane(c, v);
+            d.ic.p[0][0] = 1e-3;
+            d
+        })
+    );
+}
+
 /// `m(u)` and `ν(v)` are §4.5's at the defaults `[1, 32]` and `[1/32, 31/32]`: `m(0) = 1`, `m(1) = 32`, `m(½) = √32`,
 /// increasing; `ν` linear, `ν(0) = 1/32`, `ν(1) = 31/32`, `ν(½) = ½`, `ν(¼) = 1/32 + ¼·30/32`.
 fn check_maps(c: &EuclidPlane<f64>) {
@@ -972,6 +1016,21 @@ fn check_maps(c: &EuclidPlane<f64>) {
         (0..100).all(|j| c.m(j as f64 / 100.0) < c.m((j + 1) as f64 / 100.0)),
         "m(u) does not increase"
     );
+    for i in 0..=64 {
+        let t = i as f64 / 64.0;
+        let m = 32f64.powf(t);
+        assert!(
+            (c.m(t) - m).abs() <= RND * f64::EPSILON * m,
+            "m({t}) = {} is not 32^{t}",
+            c.m(t)
+        );
+        let nu = 1.0 / 32.0 + 30.0 / 32.0 * t;
+        assert!(
+            (c.nu(t) - nu).abs() <= RND * f64::EPSILON,
+            "ν({t}) = {} is not linear on [1/32, 31/32]",
+            c.nu(t)
+        );
+    }
     assert_eq!(
         (c.nu(0.0f64), c.nu(1.0f64), c.nu(0.5f64), c.nu(0.25f64)),
         (
@@ -1213,6 +1272,14 @@ fn check_ignores_m(dec: PlaneDecode<f64>) {
                 c.nu(v)
             );
         }
+        for u in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -7.0, 1e9, -0.0] {
+            assert_eq!(
+                dec(&c, u, v).ic,
+                want,
+                "u = {u} at ν = {} changes the IC",
+                c.nu(v)
+            );
+        }
     }
 }
 
@@ -1241,6 +1308,23 @@ negative_control!(
 
 // ── body_indices ────────────────────────────────────────────────────────────────────────────────────────────────
 
+mod ignores_nonfinite_m {
+    use super::*;
+
+    negative_control!(
+        annotation_axis_ignored,
+        "a decode that reads a non-finite u must fail the check",
+        expected = "changes the IC",
+        check_ignores_m(|c, u, v| {
+            let mut d = decode_plane(c, v);
+            if !u.is_finite() {
+                d.ic.m[0] += 1e-9;
+            }
+            d
+        })
+    );
+}
+
 /// `pair_id` is the payload's pair-id map: pair `k` is `pair_bodies()[k]`, either order, and no pair of a body with
 /// itself or past body 2; the collision of bodies 0 and 1 is pair 2.
 fn check_pairs(f: fn(u32, u32) -> Option<u32>) {
@@ -1261,6 +1345,17 @@ fn check_pairs(f: fn(u32, u32) -> Option<u32>) {
             "pair ({j}, {i}) is not pair id {k}"
         );
     }
+    // The payload's map, by literal: pair `k` is the side opposite body `k`, and the id reads back through
+    // `sample_descriptor`'s `dmin_pair` bits.
+    for (k, bodies) in [[1, 2], [2, 0], [0, 1]].into_iter().enumerate() {
+        assert_eq!(pair_bodies()[k], bodies, "the payload's map at pair {k}");
+    }
+    let packed = set_dmin_pair(0, f(0, 1).unwrap());
+    assert_eq!(
+        pair_bodies()[sd_dmin_pair(packed) as usize],
+        [0, 1],
+        "the pair id does not read back as (0, 1)"
+    );
     for i in 0..5 {
         assert_eq!(f(i, i), None, "a body paired with itself");
         assert_eq!(f(i, 3), None, "body 3 does not exist");
@@ -1311,6 +1406,16 @@ fn check_loads<R: Q>(d: Decoded<R>) {
     );
     let names = ["m0", "m1", "m2"].map(|n| field(&d.descriptor, n));
     assert_eq!(names, named);
+    // Body 0 sits at the right angle, body 1 on the short leg (3).
+    let r = d.ic.r.map(w2);
+    assert!(
+        dot(sub(r[1], r[0]), sub(r[2], r[0])).abs() <= RND * R::eps(),
+        "body 0 is not at the right angle"
+    );
+    assert!(
+        norm(sub(r[1], r[0])) < norm(sub(r[2], r[0])),
+        "body 1 is not on the short leg"
+    );
 }
 
 #[test]
@@ -1321,6 +1426,23 @@ fn body_indices_burrau_loads() {
     check_loads::<f32>(at_rest(t.burrau()));
     check_loads::<f64>(decode_plane(&plane::<f64>(), 0.5));
     check_loads::<f32>(decode_plane(&plane::<f32>(), 0.5));
+    check_loads::<f64>(decode(&nu_k::<f64>(), 0.5, 0.0).0);
+    check_loads::<f32>(decode(&nu_k::<f32>(), 0.5, 0.0).0);
+}
+
+mod loads_legs {
+    use super::*;
+
+    negative_control!(
+        body_indices_burrau_loads,
+        "bodies 1 and 2 swapped in position must fail the check",
+        expected = "body 1 is not on the short leg",
+        check_loads::<f64>({
+            let mut d = at_rest(euclid(2, 1).unwrap().burrau::<f64>());
+            d.ic.r.swap(1, 2);
+            d
+        })
+    );
 }
 
 negative_control!(
@@ -1414,6 +1536,52 @@ negative_control!(
     "the decode at ν = 1/2 + 1e-6 must fail the check",
     expected = "past the tolerance",
     check_nu_half::<f64>(|| at_rest(embed(0.5 + 1e-6)))
+);
+
+/// The classical configuration in the canonical section, by hand: masses `(5, 4, 3)/12` on `r₀ = (0, 0)`,
+/// `r₁ = (3, 0)`, `r₂ = (0, 4)` (historical units). CoM `(1, 1)`; `ρ = (3, 0)` already on `+x`, `λ_y > 0`, so no
+/// rotation or mirror; `I = Σmᵢ|rᵢ − CoM|² = (5·2 + 4·5 + 3·10)/12 = 5`, so `ℓ = √5`; at rest.
+fn classical_by_hand() -> Vec<f64> {
+    let l = 5f64.sqrt();
+    let mut v = vec![5.0 / 12.0, 4.0 / 12.0, 3.0 / 12.0];
+    v.extend([-1.0 / l, -1.0 / l, 2.0 / l, -1.0 / l, -1.0 / l, 3.0 / l]);
+    v.extend([0.0; 6]);
+    v
+}
+
+/// The `ν = 1/2` decode against the hand-derived classical configuration, which does not go through `canon`, within
+/// the register's tolerance, componentwise on the canonical `(m, r, p)`, in eps.
+fn check_nu_half_by_hand<R: Q>(d: &Decoded<R>) {
+    let tol = BURRAU_NU_HALF_TOL.number();
+    let e = largest(&flat_ic(&d.ic), &classical_by_hand()) / R::eps();
+    assert!(
+        e <= tol,
+        "ν = 1/2 is {e:.2} eps from the hand-derived classical configuration at {}, past the tolerance {tol}",
+        R::LABEL
+    );
+}
+
+#[test]
+fn burrau_nu_half_by_hand() {
+    check_nu_half_by_hand::<f64>(&decode_plane(&plane::<f64>(), 0.5));
+    check_nu_half_by_hand::<f32>(&decode_plane(&plane::<f32>(), 0.5));
+    check_nu_half_by_hand::<f64>(&decode(&nu_k::<f64>(), 0.5, 0.0).0);
+    check_nu_half_by_hand::<f32>(&decode(&nu_k::<f32>(), 0.5, 0.0).0);
+    assert_eq!(
+        nu_k::<f64>().nu(0.5),
+        0.5,
+        "the (ν, K) chart's ν(1/2) is not 1/2"
+    );
+}
+
+negative_control!(
+    burrau_nu_half_by_hand,
+    "the decode at ν = 1/2 + 2⁻²⁰ is not the classical configuration",
+    expected = "hand-derived classical configuration",
+    check_nu_half_by_hand::<f64>(&decode_plane(
+        &plane::<f64>(),
+        0.5 + 1.0 / (1u64 << 20) as f64
+    ))
 );
 
 /// The measurement file, relative to the workspace root.
@@ -1633,6 +1801,22 @@ fn check_validate(nu_k: &Burrau<f64>, plane: &EuclidPlane<f64>) {
         reject(Constraint::ComAtOrigin),
         "(ν, K) at the least ν"
     );
+    // On the default charts, a coordinate past the square puts ν outside (0, 1): ν(t) = 1/32 + (30/32)t is 0 at
+    // t = −1/30 and 1 at 31/30.
+    for (u, v) in [(0.5, -0.04), (0.5, 1.04)] {
+        assert_eq!(
+            plane.validate(u, v),
+            reject(Constraint::BurrauNu),
+            "plane at ({u}, {v}), ν outside (0, 1)"
+        );
+    }
+    for (u, v) in [(-0.04, 0.5), (1.04, 0.5)] {
+        assert_eq!(
+            nu_k.validate(u, v),
+            reject(Constraint::BurrauNu),
+            "(ν, K) at ({u}, {v}), ν outside (0, 1)"
+        );
+    }
     // K(v) overflows far above K_max: the momenta are not finite.
     assert_eq!(
         nu_k.validate(0.5, 1e200),

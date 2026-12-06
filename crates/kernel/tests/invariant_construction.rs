@@ -17,6 +17,9 @@
 //! - `invariant_construction_binade`: each operand's sign, zero flag and `s·2^e` read from its bits, exactly,
 //!   subnormals included, and the limbs of `s`, each on its grid, summing to `s`.
 //! - `invariant_construction_entries`: the two compute entry points, called natively, write what the construction gives.
+//! - `invariant_construction_targets_property`, `_targets_edge`: the same targets in double-double residuals (the check's
+//!   own rounding does not enter), over a property sweep of the warp and a grid at the parabola's edge, ulps included.
+//! - `invariant_construction_tag_across_precisions`: f32 and f64 tag the same pairs infeasible.
 //! - `invariant_construction_follows_the_expansion`: the momenta equal an independent f64 transcription of §2.2 under
 //!   the expansion seed, which the three invariants alone cannot see.
 //!
@@ -42,6 +45,7 @@ use kernel::decode::mass::{self, Masses};
 use kernel::decode::{self as dec, Latent};
 use kernel::generated::links::*;
 use kernel::payload::STATE_DECODE_FAILED;
+use proptest::prelude::*;
 use spirv_std::glam::UVec3;
 use validation::decode_f32_eps::SplitMix;
 use validation::negative_control;
@@ -997,4 +1001,290 @@ negative_control!(
     "a transcription with body 0's seed velocity negated must differ from the construction",
     expected = "differs from the transcription's",
     check_follows_the_expansion(true)
+);
+
+// ── invariant_construction_targets_exact ────────────────────────────────────────────────────────────────────────
+
+/// An unevaluated sum `hi + lo`, enough to form a residual of f64 inputs without the check's own rounding mattering.
+#[derive(Clone, Copy)]
+struct Dd(f64, f64);
+
+impl Dd {
+    fn zero() -> Self {
+        Dd(0.0, 0.0)
+    }
+    fn add(self, x: f64) -> Self {
+        let s = self.0 + x;
+        let bb = s - self.0;
+        let err = (self.0 - (s - bb)) + (x - bb);
+        let lo = self.1 + err;
+        let hi = s + lo;
+        Dd(hi, lo - (hi - s))
+    }
+    fn add_prod(self, a: f64, b: f64) -> Self {
+        let p = a * b;
+        let e = a.mul_add(b, -p);
+        self.add(p).add(e)
+    }
+    fn div(self, m: f64) -> Self {
+        let q1 = self.0 / m;
+        let r = (-q1).mul_add(m, self.0) + self.1;
+        Dd(q1, 0.0).add(r / m)
+    }
+    fn value(self) -> f64 {
+        self.0 + self.1
+    }
+}
+
+/// The residuals of a construction in double-double, each in units of `eps` times its scale: `(Σp, L_z, K)`. Unlike
+/// [`residuals`], the check's own rounding does not enter.
+fn exact_residuals<R: Q>(
+    m: [R; 3],
+    r: [[R; 2]; 3],
+    p: [[R; 2]; 3],
+    lz: R,
+    k: R,
+) -> (f64, f64, f64) {
+    let (lz, k) = (lz.f(), k.f());
+    let mut sx = Dd::zero();
+    let mut sy = Dd::zero();
+    let mut l = Dd::zero().add(-lz);
+    let mut two_k = Dd::zero().add(-2.0 * k);
+    let mut size = 0.0;
+    for i in 0..3 {
+        let (px, py) = (p[i][0].f(), p[i][1].f());
+        let (rx, ry) = (r[i][0].f(), r[i][1].f());
+        sx = sx.add(px);
+        sy = sy.add(py);
+        size += px.abs() + py.abs();
+        l = l.add_prod(rx, py).add_prod(-ry, px);
+        two_k = two_k.add(
+            Dd::zero()
+                .add_prod(px, px)
+                .add_prod(py, py)
+                .div(m[i].f())
+                .value(),
+        );
+    }
+    let sum = sx.value().abs().max(sy.value().abs());
+    let eps = R::eps();
+    let rp = if size == 0.0 { sum } else { sum / (eps * size) };
+    let l_scale = lz.abs() + (2.0 * k).max(0.0).sqrt();
+    let rl = if l_scale == 0.0 {
+        l.value().abs()
+    } else {
+        l.value().abs() / (eps * l_scale)
+    };
+    let rk = if k == 0.0 {
+        two_k.value().abs()
+    } else {
+        (two_k.value() / 2.0).abs() / (eps * k)
+    };
+    (rp, rl, rk)
+}
+
+/// A feasible construction meets its targets in double-double residuals, to the proposed tolerances.
+fn check_exact_targets<R: Q>(
+    masses: &Masses<R>,
+    config: &Config<R>,
+    c: &Construction<R>,
+    lz: R,
+    k: R,
+    at: &str,
+) {
+    assert_eq!(
+        c.outcome,
+        Outcome::Feasible,
+        "{at}: a feasible pair is not Feasible"
+    );
+    let (rp, rl, rk) = exact_residuals(masses.m, config.r, c.p, lz, k);
+    assert!(rp <= TOL_P, "{at}: Σp is {rp} eps of Σ|p|");
+    assert!(rl <= TOL_L, "{at}: L_z(p) misses L_z by {rl} eps");
+    assert!(rk <= TOL_K, "{at}: K(p) misses K* by {rk} eps");
+}
+
+/// One property case at `R`: controls `z`, warp inputs `(u, v, K_max, γ)`. A pair the exact test calls infeasible (the
+/// warp's rounding at `u ∈ {0, 1}`) is tagged `Infeasible`; every other pair meets its targets.
+fn property_case<R: Q>(z: [f32; 4], u: f64, v: f64, k_max: f64, gamma: f64) {
+    let (masses, config) = decode_at::<R>(z);
+    let k = k_max * v.powf(gamma);
+    let lz = (2.0 * u - 1.0) * (2.0 * k).sqrt();
+    let (lz, k) = (R::of(lz), R::of(k));
+    let c = construct_expansion(&masses, &config, lz, k);
+    let at = format!(
+        "{} z={z:?} (u,v)=({u},{v}) K_max={k_max} γ={gamma}",
+        R::NAME
+    );
+    if reference(1.0, k.f(), lz.f()) {
+        assert_eq!(
+            c.outcome,
+            Outcome::Infeasible,
+            "{at}: an infeasible pair is not tagged"
+        );
+    } else {
+        check_exact_targets(&masses, &config, &c, lz, k, &at);
+    }
+}
+
+#[test]
+fn invariant_construction_targets_property() {
+    let strategy = (
+        proptest::array::uniform4(-4.0f32..4.0),
+        prop_oneof![Just(0.0f64), Just(1.0f64), Just(0.5f64), 0.0f64..=1.0],
+        prop_oneof![Just(1.0f64), Just(0.0f64), 0.0f64..=1.0],
+        -6.0f64..6.0,
+        prop_oneof![Just(1.0f64), Just(2.0f64), 1.0f64..4.0],
+    )
+        .prop_map(|(z, u, v, lk, g)| (z, u, v, 10f64.powf(lk), g));
+    validation::prop::run(&strategy, |(z, u, v, k_max, g)| {
+        property_case::<f64>(z, u, v, k_max, g);
+        property_case::<f32>(z, u, v, k_max, g);
+        Ok(())
+    });
+}
+
+negative_control!(
+    invariant_construction_targets_property,
+    "a construction aimed at K*·(1 + 2⁻¹⁰) must miss K*",
+    expected = "K(p) misses K*",
+    {
+        let (masses, config) = decode_at::<f64>([0.4, -1.1, 1.3, -0.7]);
+        let (lz, k) = (-0.3, 1.0);
+        let c = construct_expansion(&masses, &config, lz, k * (1.0 + 2f64.powi(-10)));
+        check_exact_targets(&masses, &config, &c, lz, k, "control");
+    }
+);
+
+/// The targets at the edge of the parabola, at one configuration: `K* = K_min·(1 + δ)`, `δ` from 0 through the last
+/// ulps to 10³, stepped up to the first feasible value and two more; and `L_z = 0` with `K* ≥ 0`.
+fn edge_grid<R: Q>(z: [f32; 4]) -> usize {
+    let (masses, config) = decode_at::<R>(z);
+    let mut n = 0;
+    let lzs = [
+        -2.5, -1.0, -0.375, -1e-3, 0.0, 1e-6, 0.125, 0.75, 1.0, 1.5, 3.0,
+    ];
+    let deltas = [
+        0.0, 1e-15, 1e-12, 1e-9, 1e-7, 1e-5, 1e-3, 1e-1, 1.0, 10.0, 1e3,
+    ];
+    for &lz in &lzs {
+        let lz = R::of(lz);
+        let kmin = lz.f() * lz.f() / 2.0;
+        for &d in &deltas {
+            let mut k = R::of(kmin * (1.0 + d));
+            while reference(1.0, k.f(), lz.f()) {
+                k = step(k, 1);
+            }
+            // At L_z = 0 the edge is K* = 0 itself; the ulps above it are subnormal, where a relative residual has no
+            // scale, so the edge is checked alone there.
+            let edge = if kmin == 0.0 {
+                vec![k]
+            } else {
+                vec![k, step(k, 1), step(k, 2)]
+            };
+            for kk in edge {
+                let c = construct_expansion(&masses, &config, lz, kk);
+                let at = format!("{} z={z:?} L_z={:e} K*={:e}", R::NAME, lz.f(), kk.f());
+                check_exact_targets(&masses, &config, &c, lz, kk, &at);
+                n += 1;
+            }
+        }
+    }
+    for &k in &[0.0, 1e-30, 1e-3, 1.0, 1e4] {
+        let (lz, k) = (R::of(0.0), R::of(k));
+        let c = construct_expansion(&masses, &config, lz, k);
+        let at = format!("{} z={z:?} L_z=0 K*={:e}", R::NAME, k.f());
+        check_exact_targets(&masses, &config, &c, lz, k, &at);
+        n += 1;
+    }
+    n
+}
+
+#[test]
+fn invariant_construction_targets_edge() {
+    let mut n = 0;
+    for z in ZS {
+        let z = z.map(|x| x as f32);
+        n += edge_grid::<f64>(z);
+        n += edge_grid::<f32>(z);
+    }
+    assert!(n > 1000, "the grid is smaller than designed: {n}");
+}
+
+negative_control!(
+    invariant_construction_targets_edge,
+    "a momentum set carrying a CoM drift of 1e-9 must fail Σp = 0",
+    expected = "Σp is",
+    {
+        let (masses, config) = decode_at::<f64>([-1.0, 0.3, 2.0, 1.5]);
+        let mut c = construct_expansion(&masses, &config, 1.0, 0.75);
+        c.p[2][0] += 1e-9;
+        check_exact_targets(&masses, &config, &c, 1.0, 0.75, "control");
+    }
+);
+
+// ── invariant_construction_tag_across_precisions ────────────────────────────────────────────────────────────────
+
+/// The same f32 `(L_z, K*)` pairs, around `K_min` and on both sides, are tagged `Infeasible` alike by the f32 and the
+/// f64 construction at each decoded configuration.
+fn check_tag_agrees(build64: Construct<f64>) {
+    for z in ZS {
+        let z = z.map(|x| x as f32);
+        let (m32, c32) = decode_at::<f32>(z);
+        let (m64, c64) = decode_at::<f64>(z);
+        for l in [
+            0.0f32,
+            1.0,
+            -1.0,
+            3.0,
+            -0.5,
+            1.5,
+            2.0f32.powi(-60),
+            1e-3,
+            0.1,
+            -7.3,
+        ] {
+            let kmin = (f64::from(l) * f64::from(l) / 2.0) as f32;
+            for k in [
+                kmin,
+                step(kmin, -1),
+                step(kmin, -2),
+                step(kmin, 1),
+                -1.0,
+                -0.0,
+                0.0,
+                kmin * 0.5,
+                kmin * 2.0,
+            ] {
+                let o32 = construct_expansion(&m32, &c32, l, k).outcome == Outcome::Infeasible;
+                let o64 =
+                    build64(&m64, &c64, f64::from(l), f64::from(k)).outcome == Outcome::Infeasible;
+                assert_eq!(
+                    o32, o64,
+                    "z={z:?} L_z={l:e} K*={k:e}: f32 and f64 tag differently"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn invariant_construction_tag_across_precisions() {
+    check_tag_agrees(construct_expansion::<f64>);
+}
+
+negative_control!(
+    invariant_construction_tag_across_precisions,
+    "an f64 construction that tests K* ≤ L_z²/2 must tag differently from f32 at the boundary",
+    expected = "tag differently",
+    check_tag_agrees(|m, c, lz, k| {
+        let out = construct_expansion(m, c, lz, k);
+        if k == lz * lz / 2.0 && out.outcome == Outcome::Feasible {
+            Construction {
+                outcome: Outcome::Infeasible,
+                ..out
+            }
+        } else {
+            out
+        }
+    })
 );
