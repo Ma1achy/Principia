@@ -729,3 +729,1100 @@ negative_control!(
         check_max_delta_1(&before, &after)
     }
 );
+
+mod survives_transforms {
+    use proptest::prelude::*;
+    use render::embed::reader::{read, Dihedral, Outcome, Recovered};
+    use render::embed::writer::embed;
+    use render::embed::Image;
+    use validation::{negative_control, prop};
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Fixtures.
+
+    /// §7: the measured config-only payload, deflated.
+    const CONFIG: usize = 382;
+    /// §7: the config plus the full shader, deflated (382 + 2,969).
+    const CONFIG_SHADER: usize = 382 + 2_969;
+    /// §7: the survives list's resolution, the requirement's verify detail.
+    const SIDE: u32 = 512;
+    /// §2 by hand: the RGB tile side of §7's config record (see the module docs).
+    const RGB_SIDE: u32 = 33;
+    /// §2 by hand: the alpha tile side of §7's config record.
+    const ALPHA_SIDE: u32 = 57;
+
+    /// SplitMix64, `seed` picking the stream.
+    fn bytes(len: usize, seed: u64) -> Vec<u8> {
+        let mut s = seed;
+        (0..len)
+            .map(|_| {
+                s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut z = s;
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                (z ^ (z >> 31)) as u8
+            })
+            .collect()
+    }
+
+    /// An opaque RGBA canvas whose R, G and B are pseudo-random.
+    fn canvas(width: u32, height: u32, seed: u64) -> Image {
+        let mut px = bytes((width * height * 4) as usize, seed);
+        for a in px.iter_mut().skip(3).step_by(4) {
+            *a = 255;
+        }
+        Image::new(width, height, true, px)
+    }
+
+    /// A canvas with a `len`-byte payload embedded: the image before, after, and the payload.
+    fn embedded(width: u32, height: u32, len: usize, seed: u64) -> (Image, Image, Vec<u8>) {
+        let before = canvas(width, height, seed);
+        let payload = bytes(len, seed ^ 0xA5A5_5A5A);
+        let mut after = before.clone();
+        embed(&mut after, &payload, false).expect("the payload embeds");
+        (before, after, payload)
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // The transforms, forward.
+
+    fn channels(image: &Image) -> usize {
+        if image.has_alpha() {
+            4
+        } else {
+            3
+        }
+    }
+
+    /// The `w` × `h` image whose pixel `(u, v)` is `image`'s pixel `at(u, v)`.
+    fn build(image: &Image, w: u32, h: u32, at: impl Fn(u32, u32) -> (u32, u32)) -> Image {
+        let c = channels(image);
+        let src = image.pixels();
+        let iw = image.width() as usize;
+        let mut out = Vec::with_capacity(w as usize * h as usize * c);
+        for v in 0..h {
+            for u in 0..w {
+                let (x, y) = at(u, v);
+                let i = (y as usize * iw + x as usize) * c;
+                out.extend_from_slice(&src[i..i + c]);
+            }
+        }
+        Image::new(w, h, image.has_alpha(), out)
+    }
+
+    /// Rotated 90° counter-clockwise: the top-right pixel becomes the top-left, the width becomes the height.
+    fn rot90(image: &Image) -> Image {
+        let (w, h) = (image.width(), image.height());
+        build(image, h, w, |u, v| (w - 1 - v, u))
+    }
+
+    /// Flipped left to right.
+    fn flip_h(image: &Image) -> Image {
+        let w = image.width();
+        build(image, w, image.height(), |u, v| (w - 1 - u, v))
+    }
+
+    /// `image` as `t` leaves it, composed from [`rot90`] and [`flip_h`] only.
+    fn apply(image: &Image, t: Dihedral) -> Image {
+        let r = |i: &Image, n: usize| (0..n).fold(i.clone(), |i, _| rot90(&i));
+        match t {
+            Dihedral::Identity => image.clone(),
+            Dihedral::Rot90 => r(image, 1),
+            Dihedral::Rot180 => r(image, 2),
+            Dihedral::Rot270 => r(image, 3),
+            Dihedral::FlipH => flip_h(image),
+            Dihedral::FlipV => r(&flip_h(image), 2),
+            Dihedral::Transpose => r(&flip_h(image), 1),
+            Dihedral::AntiTranspose => r(&flip_h(image), 3),
+        }
+    }
+
+    const DIHEDRAL: [Dihedral; 8] = [
+        Dihedral::Identity,
+        Dihedral::Rot90,
+        Dihedral::Rot180,
+        Dihedral::Rot270,
+        Dihedral::FlipH,
+        Dihedral::FlipV,
+        Dihedral::Transpose,
+        Dihedral::AntiTranspose,
+    ];
+
+    /// Nearest-neighbour upscale by `s`: every pixel an `s` × `s` block.
+    fn upscale(image: &Image, s: u32) -> Image {
+        build(image, image.width() * s, image.height() * s, |u, v| {
+            (u / s, v / s)
+        })
+    }
+
+    /// The `w` × `h` region from `(x, y)`.
+    fn crop(image: &Image, x: u32, y: u32, w: u32, h: u32) -> Image {
+        build(image, w, h, |u, v| (x + u, y + v))
+    }
+
+    /// Saved as a PNG at deflate level 9 with adaptive filtering (§7: `optimize=True`, `compress_level=9`) and loaded.
+    fn png_round_trip(image: &Image) -> Image {
+        let mut file = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut file, image.width(), image.height());
+            enc.set_color(if image.has_alpha() {
+                png::ColorType::Rgba
+            } else {
+                png::ColorType::Rgb
+            });
+            enc.set_depth(png::BitDepth::Eight);
+            enc.set_deflate_compression(png::DeflateCompression::Level(9));
+            enc.set_filter(png::Filter::Adaptive);
+            let mut w = enc.write_header().expect("PNG header");
+            w.write_image_data(image.pixels()).expect("PNG data");
+        }
+        let mut dec = png::Decoder::new(std::io::Cursor::new(file))
+            .read_info()
+            .expect("PNG info");
+        let mut px = vec![0; dec.output_buffer_size().expect("PNG buffer size")];
+        let info = dec.next_frame(&mut px).expect("PNG frame");
+        px.truncate(info.buffer_size());
+        Image::new(
+            info.width,
+            info.height,
+            info.color_type == png::ColorType::Rgba,
+            px,
+        )
+    }
+
+    /// The top `rows` rows replaced by other opaque pixels.
+    fn overwrite_top(image: &Image, rows: u32, seed: u64) -> Image {
+        let mut out = image.clone();
+        let c = channels(image);
+        let n = rows as usize * image.width() as usize * c;
+        let fresh = bytes(n, seed);
+        for (i, (p, f)) in out.pixels_mut()[..n].iter_mut().zip(fresh).enumerate() {
+            *p = if c == 4 && i % 4 == 3 {
+                255 ^ (f & 1)
+            } else {
+                f
+            };
+        }
+        out
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // The checks.
+
+    /// The report the requirement asks for: `{transform, decimate, tiles}`, with the grid offset the search found.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Report {
+        dihedral: Dihedral,
+        decimate: u32,
+        /// RGB tiles found, of the `n_records` the record carries.
+        tiles: (u32, u32),
+    }
+
+    fn recovered<'a>(outcome: &'a Outcome, payload: &[u8]) -> &'a Recovered {
+        let Outcome::Recovered(r) = outcome else {
+            panic!("the payload was not recovered: {outcome:?}");
+        };
+        assert_eq!(
+            r.record.payload, payload,
+            "the payload was not recovered intact"
+        );
+        r
+    }
+
+    /// `image` reads back `payload`, and the report names `want`.
+    fn check_report(image: &Image, payload: &[u8], want: Report) -> Recovered {
+        let outcome = read(image);
+        let r = recovered(&outcome, payload).clone();
+        let t = r.how.transform;
+        let got = Report {
+            dihedral: t.dihedral,
+            decimate: t.decimate,
+            tiles: (r.how.tiles.found, r.how.tiles.of),
+        };
+        assert_eq!(
+            got, want,
+            "the report does not say how the image was recovered"
+        );
+        r
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // the three searches, the CRC as the oracle, and the report.
+
+    /// §4's own example: `{transform: rot270, decimate: 2, tiles: 9/9}` — 128² with the config payload (9 tiles, §7),
+    /// rotated 270° and upscaled ×2.
+    fn check_section_4_example(t: Dihedral, s: u32, report: Report) {
+        let (_, image, payload) = embedded(128, 128, CONFIG, 1);
+        check_report(&upscale(&apply(&image, t), s), &payload, report);
+    }
+
+    #[test]
+    fn embed_searches_section_4_example() {
+        check_section_4_example(
+            Dihedral::Rot270,
+            2,
+            Report {
+                dihedral: Dihedral::Rot270,
+                decimate: 2,
+                tiles: (9, 9),
+            },
+        );
+    }
+
+    negative_control!(
+        embed_searches_section_4_example,
+        "rot90 instead of rot270 must be reported as rot90, so §4's report fails",
+        expected = "the report does not say how",
+        check_section_4_example(
+            Dihedral::Rot90,
+            2,
+            Report {
+                dihedral: Dihedral::Rot270,
+                decimate: 2,
+                tiles: (9, 9),
+            },
+        )
+    );
+
+    /// A 37 px crop of 128² and of 512²: the grid moves to `33 − 37 mod 33 = 29`, and the whole tiles left are
+    /// ⌊(n − 37 − 29) / 33⌋ a side.
+    fn check_crop_37(n: u32, at: u32) {
+        let (_, image, payload) = embedded(n, n, CONFIG, 2);
+        let cropped = crop(&image, at, at, n - at, n - at);
+        let origin = (RGB_SIDE - at % RGB_SIDE) % RGB_SIDE;
+        let a_side = (n - at - origin) / RGB_SIDE;
+        let all = (n / RGB_SIDE).pow(2);
+        let r = check_report(
+            &cropped,
+            &payload,
+            Report {
+                dihedral: Dihedral::Identity,
+                decimate: 1,
+                tiles: (a_side * a_side, all),
+            },
+        );
+        assert_eq!(
+            (r.how.transform.dx, r.how.transform.dy),
+            (origin, origin),
+            "the offset found is not the grid's"
+        );
+    }
+
+    #[test]
+    fn embed_searches_crop_37px() {
+        check_crop_37(128, 37);
+        check_crop_37(SIDE, 37);
+    }
+
+    negative_control!(
+        embed_searches_crop_37px,
+        "an uncropped image must not report the cropped grid's tile count",
+        expected = "the report does not say how",
+        {
+            let (_, image, payload) = embedded(SIDE, SIDE, CONFIG, 2);
+            check_report(
+                &image,
+                &payload,
+                Report {
+                    dihedral: Dihedral::Identity,
+                    decimate: 1,
+                    tiles: (169, 225),
+                },
+            );
+        }
+    );
+
+    /// Every dihedral transform, on a non-square image so a transform that swaps the sides is told from one that does
+    /// not, alone and with a ×2 and ×3 upscale: each is recovered and reported by its name.
+    fn check_every_transform(name: impl Fn(Dihedral) -> Dihedral) {
+        let (_, image, payload) = embedded(100, 70, CONFIG, 3);
+        let all = (100 / RGB_SIDE) * (70 / RGB_SIDE);
+        for t in DIHEDRAL {
+            for s in [1, 2, 3] {
+                check_report(
+                    &upscale(&apply(&image, t), s),
+                    &payload,
+                    Report {
+                        dihedral: name(t),
+                        decimate: s,
+                        tiles: (all, all),
+                    },
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn embed_searches_every_transform_and_decimation() {
+        check_every_transform(|t| t);
+    }
+
+    negative_control!(
+        embed_searches_every_transform_and_decimation,
+        "expecting each transform's inverse's name must fail for rot90",
+        expected = "the report does not say how",
+        check_every_transform(|t| match t {
+            Dihedral::Rot90 => Dihedral::Rot270,
+            Dihedral::Rot270 => Dihedral::Rot90,
+            t => t,
+        })
+    );
+
+    /// The three searches at once: upscaled ×3, rotated, then cropped at an offset that is a multiple neither of the
+    /// scale nor of the tile side, so the decimation's phase and the grid offset both move.
+    fn check_all_three(t: Dihedral) {
+        let (_, image, payload) = embedded(128, 128, CONFIG, 4);
+        let big = apply(&upscale(&image, 3), Dihedral::Rot90);
+        let cut = crop(&big, 37, 37, big.width() - 37, big.height() - 37);
+        // ⌈(384 − 37) / 3⌉ = 116 view pixels, from view pixel 12 or 13 of the original: one full tile row is lost at
+        // most, so at least 4 of the 9 tiles remain.
+        let outcome = read(&cut);
+        let r = recovered(&outcome, &payload);
+        assert_eq!(
+            (r.how.transform.dihedral, r.how.transform.decimate),
+            (t, 3),
+            "the report does not say how the image was recovered"
+        );
+        assert!(r.how.tiles.found >= 4, "too few tiles: {:?}", r.how.tiles);
+    }
+
+    #[test]
+    fn embed_searches_upscale_rotate_crop_together() {
+        check_all_three(Dihedral::Rot90);
+    }
+
+    negative_control!(
+        embed_searches_upscale_rotate_crop_together,
+        "the report must name rot90, not the identity",
+        expected = "the report does not say how",
+        check_all_three(Dihedral::Identity)
+    );
+
+    /// The CRC is the oracle: no candidate verifies when every record's payload is damaged, so nothing is recovered, and
+    /// an image with no state reads as none, through every transform.
+    fn check_no_false_recovery(damage: bool) {
+        let (before, mut image, _) = embedded(128, 128, CONFIG, 5);
+        if damage {
+            // Flip the low bit of every channel inside the payload of each tile: rows 2..30 of each 33-px tile hold
+            // payload bits only (the header and its CRC are the first 128 bits, ⌈128 / 3⌉ = 43 px, row 0 and 1).
+            let w = image.width() as usize;
+            for (i, p) in image.pixels_mut().iter_mut().enumerate() {
+                let y = (i / 4) / w;
+                if (2..30).contains(&(y % 33)) {
+                    *p ^= 1;
+                }
+            }
+        }
+        for t in DIHEDRAL {
+            let outcome = read(&apply(&image, t));
+            assert!(
+                !matches!(outcome, Outcome::Recovered(_)),
+                "a damaged record was recovered under {t:?}: {outcome:?}"
+            );
+            assert_ne!(
+                outcome,
+                Outcome::None,
+                "a damaged record read as no state under {t:?}"
+            );
+        }
+        assert_eq!(read(&before), Outcome::None, "a bare canvas reads as state");
+    }
+
+    #[test]
+    fn embed_searches_crc_is_the_oracle() {
+        check_no_false_recovery(true);
+    }
+
+    negative_control!(
+        embed_searches_crc_is_the_oracle,
+        "an undamaged image must be recovered, so the check must fail",
+        expected = "a damaged record was recovered",
+        check_no_false_recovery(false)
+    );
+
+    /// §7, "Does not survive": averaging destroys the low bit; the reader must not report a recovery.
+    fn check_averaged_is_lost(s: u32) {
+        let (_, image, payload) = embedded(SIDE / 2, SIDE / 2, CONFIG, 6);
+        let big = upscale(&image, s);
+        // A 2 × 2 box filter, as a bilinear resample at half a pixel leaves it.
+        let c = channels(&big);
+        let (w, h) = (big.width() as usize, big.height() as usize);
+        let src = big.pixels().to_vec();
+        let mut out = big.clone();
+        for y in 0..h {
+            for x in 0..w {
+                for k in 0..c {
+                    let at = |xx: usize, yy: usize| {
+                        u32::from(src[(yy.min(h - 1) * w + xx.min(w - 1)) * c + k])
+                    };
+                    out.pixels_mut()[(y * w + x) * c + k] =
+                        ((at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1) + 2) / 4) as u8;
+                }
+            }
+        }
+        if let Outcome::Recovered(r) = read(&out) {
+            assert_ne!(r.record.payload, payload, "an averaged image was recovered");
+            panic!("an averaged image was recovered with a wrong payload");
+        }
+    }
+
+    #[test]
+    fn embed_searches_averaging_is_not_recovered() {
+        check_averaged_is_lost(1);
+    }
+
+    negative_control!(
+        embed_searches_averaging_is_not_recovered,
+        "a ×2 nearest upscale's 2 × 2 box filter averages equal pixels, so the image is recovered and the check fails",
+        expected = "an averaged image was recovered",
+        check_averaged_is_lost(2)
+    );
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // §7's "Survives" list at 512², max pixel delta 1.
+
+    /// One step a pipeline can apply, from §7's list.
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        Png,
+        StripAlpha,
+        /// Crop to 50 %, from `(x, y)`.
+        CropHalf(u32, u32),
+        /// Crop at an arbitrary offset `(x, y)` (§7: 37 px).
+        CropAt(u32, u32),
+        Dihedral(Dihedral),
+        Upscale(u32),
+        /// Rot90 and an upscale together.
+        Rot90Upscale(u32),
+        /// The top 50 % overwritten.
+        OverwriteTop,
+    }
+
+    impl Step {
+        fn run(self, image: &Image, seed: u64) -> Image {
+            let (w, h) = (image.width(), image.height());
+            match self {
+                Self::Png => png_round_trip(image),
+                Self::StripAlpha => image.without_alpha(),
+                Self::CropHalf(x, y) => crop(image, x.min(w / 2), y.min(h / 2), w / 2, h / 2),
+                Self::CropAt(x, y) => crop(image, x, y, w - x, h - y),
+                Self::Dihedral(t) => apply(image, t),
+                Self::Upscale(s) => upscale(image, s),
+                Self::Rot90Upscale(s) => upscale(&rot90(image), s),
+                Self::OverwriteTop => overwrite_top(image, h / 2, seed),
+            }
+        }
+    }
+
+    /// Each step of §7's list.
+    fn step() -> impl Strategy<Value = Step> {
+        prop_oneof![
+            Just(Step::Png),
+            Just(Step::StripAlpha),
+            (0..=SIDE / 2, 0..=SIDE / 2).prop_map(|(x, y)| Step::CropHalf(x, y)),
+            Just(Step::CropAt(37, 37)),
+            (0..RGB_SIDE * 2, 0..RGB_SIDE * 2).prop_map(|(x, y)| Step::CropAt(x, y)),
+            proptest::sample::select(DIHEDRAL.to_vec()).prop_map(Step::Dihedral),
+            (2..=3u32).prop_map(Step::Upscale),
+            (2..=3u32).prop_map(Step::Rot90Upscale),
+            Just(Step::OverwriteTop),
+        ]
+    }
+
+    /// The embedding moves no channel by more than 1, and after `step` the payload is recovered intact.
+    fn check_survives(seed: u64, step: Step) {
+        let (before, after, payload) = embedded(SIDE, SIDE, CONFIG, seed);
+        check_delta_1(&before, &after);
+        recovered(&read(&step.run(&after, seed.wrapping_add(7))), &payload);
+    }
+
+    fn check_delta_1(before: &Image, after: &Image) {
+        let worst = before
+            .pixels()
+            .iter()
+            .zip(after.pixels())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .expect("pixels");
+        assert!(
+            worst <= 1,
+            "the embedding moved a channel by {worst}, more than 1"
+        );
+    }
+
+    #[test]
+    fn embed_survives_property() {
+        prop::run(&(any::<u64>(), step()), |(seed, step)| {
+            check_survives(seed, step);
+            Ok(())
+        });
+    }
+
+    negative_control!(
+        embed_survives_property,
+        "LANCZOS/bilinear-style averaging is not on the list (§7): a 2 × 2 box filter on the embedded image is lost",
+        expected = "the payload was not recovered",
+        {
+            let (_, after, payload) = embedded(SIDE, SIDE, CONFIG, 8);
+            // Every channel averaged with its right-hand neighbour's.
+            let mut out = after.clone();
+            let src = after.pixels();
+            for (i, p) in out.pixels_mut().iter_mut().enumerate() {
+                let j = if (i / 4) % SIDE as usize == SIDE as usize - 1 { i } else { i + 4 };
+                *p = (u16::from(src[i]) + u16::from(src[j])).div_ceil(2) as u8;
+            }
+            recovered(&read(&out), &payload);
+        }
+    );
+
+    /// §7's list, entry by entry, with the counts §2's geometry gives at 512² (RGB 33 px, 15 × 15 = 225; alpha 57 px,
+    /// 8 × 8 = 64), alpha counted where the image keeps it.
+    fn check_list_counts(expect: impl Fn(&str, u32, Option<u32>) -> (u32, Option<u32>)) {
+        let (_, image, payload) = embedded(SIDE, SIDE, CONFIG, 9);
+        let alpha = |n: u32| Some(n);
+        // From 128: the RGB grid at 33 − 128 mod 33 = 4, ⌊(256 − 4) / 33⌋ = 7; alpha at 57 − 128 mod 57 = 43,
+        // ⌊(256 − 43) / 57⌋ = 3.
+        // From 37: RGB at 29, ⌊(475 − 29) / 33⌋ = 13; alpha at 20, ⌊(475 − 20) / 57⌋ = 7.
+        // Top 256 rows lost: RGB tile rows r with 33 r ≥ 256, r ≥ 8, 7 rows; alpha rows with 57 r ≥ 256, r ≥ 5, 3 rows.
+        let cases: [(&str, Image, u32, Option<u32>); 16] = [
+            ("png", png_round_trip(&image), 225, alpha(64)),
+            ("alpha stripped", image.without_alpha(), 225, None),
+            ("crop 50%", crop(&image, 128, 128, 256, 256), 49, alpha(9)),
+            ("crop 37", crop(&image, 37, 37, 475, 475), 169, alpha(49)),
+            (
+                "crop 37 + png",
+                png_round_trip(&crop(&image, 37, 37, 475, 475)),
+                169,
+                alpha(49),
+            ),
+            ("rot90", apply(&image, Dihedral::Rot90), 225, alpha(64)),
+            ("rot180", apply(&image, Dihedral::Rot180), 225, alpha(64)),
+            ("rot270", apply(&image, Dihedral::Rot270), 225, alpha(64)),
+            ("flip h", apply(&image, Dihedral::FlipH), 225, alpha(64)),
+            ("flip v", apply(&image, Dihedral::FlipV), 225, alpha(64)),
+            (
+                "transpose",
+                apply(&image, Dihedral::Transpose),
+                225,
+                alpha(64),
+            ),
+            ("upscale 2", upscale(&image, 2), 225, alpha(64)),
+            ("upscale 3", upscale(&image, 3), 225, alpha(64)),
+            (
+                "rot90 + upscale 2",
+                upscale(&rot90(&image), 2),
+                225,
+                alpha(64),
+            ),
+            (
+                "rot90 + upscale 3",
+                upscale(&rot90(&image), 3),
+                225,
+                alpha(64),
+            ),
+            (
+                "top 50% overwritten",
+                overwrite_top(&image, 256, 10),
+                105,
+                alpha(24),
+            ),
+        ];
+        for (name, out, rgb, a) in cases {
+            let outcome = read(&out);
+            let r = recovered(&outcome, &payload);
+            let got = (r.how.tiles.found, r.how.alpha.map(|c| c.found));
+            assert_eq!(r.how.tiles.of, 225, "{name}: n_records is not §7's 225");
+            assert_eq!(
+                got,
+                expect(name, rgb, a),
+                "{name}: the tiles recovered are not §2's count"
+            );
+        }
+    }
+
+    #[test]
+    fn embed_survives_list_with_counts() {
+        check_list_counts(|_, rgb, a| (rgb, a));
+    }
+
+    negative_control!(
+        embed_survives_list_with_counts,
+        "the overwrite's count taken as the untouched image's 225 must fail",
+        expected = "the tiles recovered are not",
+        check_list_counts(|name, rgb, a| if name.starts_with("top") {
+            (225, Some(64))
+        } else {
+            (rgb, a)
+        })
+    );
+
+    /// Max pixel delta 1 at both ends of the channel range, with and without alpha, and with §7's larger payload
+    /// (config + full shader, 25 tiles at 512²), which still reads back through a rotation.
+    fn check_extremes(bump: u8) {
+        for alpha in [true, false] {
+            for len in [CONFIG, CONFIG_SHADER] {
+                for fill in [0u8, 255, 254, 1] {
+                    let c = if alpha { 4 } else { 3 };
+                    let before =
+                        Image::new(SIDE, SIDE, alpha, vec![fill; (SIDE * SIDE) as usize * c]);
+                    let payload = bytes(len, u64::from(fill) + len as u64);
+                    let mut after = before.clone();
+                    embed(&mut after, &payload, false).expect("the payload embeds");
+                    after.pixels_mut()[0] = after.pixels()[0].wrapping_add(bump);
+                    check_delta_1(&before, &after);
+                    assert!(before != after, "the embedding changed nothing");
+                    if fill == 1 && alpha {
+                        check_report(
+                            &apply(&after, Dihedral::Rot90),
+                            &payload,
+                            Report {
+                                dihedral: Dihedral::Rot90,
+                                decimate: 1,
+                                tiles: if len == CONFIG { (225, 225) } else { (25, 25) },
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn embed_survives_max_pixel_delta_1_at_the_extremes() {
+        check_extremes(0);
+    }
+
+    negative_control!(
+        embed_survives_max_pixel_delta_1_at_the_extremes,
+        "one channel moved by 2 more must fail the delta check",
+        expected = "more than 1",
+        check_extremes(2)
+    );
+
+    #[test]
+    fn embed_survives_alpha_side_is_57() {
+        // Sanity on the by-hand geometry the counts above rest on.
+        let bits = 8 * (16 + CONFIG as u32 + 4);
+        let side = |b: u32, bpp: u32| (1..).find(|s: &u32| s * s * bpp >= b).expect("a side");
+        assert_eq!(
+            (side(bits, 3), side(bits, 1)),
+            (RGB_SIDE, ALPHA_SIDE),
+            "the by-hand sides are wrong"
+        );
+    }
+
+    negative_control!(
+        embed_survives_alpha_side_is_57,
+        "a 2-bit plane's side is not 33 and must fail",
+        expected = "the by-hand sides are wrong",
+        {
+            let bits = 8 * (16 + CONFIG as u32 + 4);
+            let side = |b: u32, bpp: u32| (1..).find(|s: &u32| s * s * bpp >= b).expect("a side");
+            assert_eq!(
+                (side(bits, 2), side(bits, 1)),
+                (RGB_SIDE, ALPHA_SIDE),
+                "the by-hand sides are wrong"
+            );
+        }
+    );
+}
+
+mod survives_present {
+    use proptest::prelude::*;
+    use render::embed::reader::{read, CorruptReason, Outcome};
+    use render::embed::writer::embed;
+    use render::embed::{Image, Plane};
+    use validation::{negative_control, prop};
+
+    /// §2's proposed magic.
+    const MAGIC: [u8; 4] = [0x8F, 0x50, 0x72, 0x6E];
+    /// §7: the survives list's resolution.
+    const SIDE: u32 = 512;
+    /// §7: the measured config-only payload, deflated.
+    const CONFIG: usize = 382;
+    /// §2 by hand: the RGB and alpha tile sides of §7's config record, and their counts per row at 512².
+    const RGB: (u32, u32) = (33, 15);
+    const ALPHA: (u32, u32) = (57, 8);
+
+    /// SplitMix64, `seed` picking the stream.
+    fn bytes(len: usize, seed: u64) -> Vec<u8> {
+        let mut s = seed;
+        (0..len)
+            .map(|_| {
+                s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut z = s;
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                (z ^ (z >> 31)) as u8
+            })
+            .collect()
+    }
+
+    /// An opaque RGBA canvas whose R, G and B are pseudo-random.
+    fn canvas(width: u32, height: u32, seed: u64) -> Image {
+        let mut px = bytes((width * height * 4) as usize, seed);
+        for a in px.iter_mut().skip(3).step_by(4) {
+            *a = 255;
+        }
+        Image::new(width, height, true, px)
+    }
+
+    /// The `w` × `h` image whose pixel `(u, v)` is `image`'s pixel `at(u, v)`.
+    fn build(image: &Image, w: u32, h: u32, at: impl Fn(u32, u32) -> (u32, u32)) -> Image {
+        let c = if image.has_alpha() { 4 } else { 3 };
+        let src = image.pixels();
+        let iw = image.width() as usize;
+        let mut out = Vec::with_capacity(w as usize * h as usize * c);
+        for v in 0..h {
+            for u in 0..w {
+                let (x, y) = at(u, v);
+                let i = (y as usize * iw + x as usize) * c;
+                out.extend_from_slice(&src[i..i + c]);
+            }
+        }
+        Image::new(w, h, image.has_alpha(), out)
+    }
+
+    /// Rotated 90° counter-clockwise.
+    fn rot90(image: &Image) -> Image {
+        let (w, h) = (image.width(), image.height());
+        build(image, h, w, |u, v| (w - 1 - v, u))
+    }
+
+    /// The left `n` columns and top `n` rows cut away.
+    fn crop(image: &Image, n: u32) -> Image {
+        build(image, image.width() - n, image.height() - n, |u, v| {
+            (u + n, v + n)
+        })
+    }
+
+    /// Nearest-neighbour upscale by `s`.
+    fn upscale(image: &Image, s: u32) -> Image {
+        build(image, image.width() * s, image.height() * s, |u, v| {
+            (u / s, v / s)
+        })
+    }
+
+    /// The three views §4's searches fix that the writer's grid does not: none, rot90 then a 37 px crop, and rot90 ×3
+    /// then ×2 upscale.
+    fn views(image: &Image) -> [(&'static str, Image); 3] {
+        let rot270 = rot90(&rot90(&rot90(image)));
+        [
+            ("identity", image.clone()),
+            ("rot90 + 37 px crop", crop(&rot90(image), 37)),
+            ("rot270 + ×2 upscale", upscale(&rot270, 2)),
+        ]
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Corrupted all records, seen through a transform: still "state present, corrupt".
+
+    /// §7's config record embedded at 512², then one payload bit (record bit 200, past the 128-bit header) flipped in every
+    /// tile of both planes: every header intact, every record discarded.
+    fn all_records_corrupted() -> Image {
+        let mut image = canvas(SIDE, SIDE, 31);
+        embed(&mut image, &bytes(CONFIG, 32), false).expect("the payload embeds");
+        for (plane, (side, n)) in [(Plane::Rgb, RGB), (Plane::Alpha, ALPHA)] {
+            for row in 0..n {
+                for col in 0..n {
+                    let mut lows = image.tile_lows(plane, col, row, side);
+                    lows[200] ^= 1;
+                    image.set_tile_lows(plane, col, row, side, &lows);
+                }
+            }
+        }
+        image
+    }
+
+    fn check_corrupt_in_every_view(image: &Image) {
+        for (name, view) in views(image) {
+            match read(&view) {
+                Outcome::Corrupt(c) => {
+                    assert_eq!(
+                        c.intact, 0,
+                        "{name}: an intact record survived the corruption"
+                    );
+                    assert_eq!(c.reason, CorruptReason::NoIntactRecord, "{name}");
+                }
+                other => panic!("{name}: is not state present, corrupt: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn embed_searches_corrupted_records_under_a_transform_are_corrupt() {
+        check_corrupt_in_every_view(&all_records_corrupted());
+    }
+
+    negative_control!(
+        embed_searches_corrupted_records_under_a_transform_are_corrupt,
+        "a plain canvas, with no record, is not state present in any view",
+        expected = "is not state present, corrupt",
+        { check_corrupt_in_every_view(&canvas(SIDE, SIDE, 31)) }
+    );
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // The magic alone: state present on the writer's grid at any tile start, not just (0, 0); no state off it.
+
+    /// A 64² noise patch whose top row spells the magic from its top-left pixel (11 RGB pixels, so it starts any tile of
+    /// side 11 or more), followed by noise, so no header's CRC verifies.
+    fn magic_patch() -> Image {
+        let mut patch = canvas(64, 64, 41);
+        for i in 0..32 {
+            let bit = (MAGIC[i / 8] >> (7 - i % 8)) & 1;
+            let at = (i / 3) * 4 + i % 3;
+            let px = &mut patch.pixels_mut()[at];
+            *px = (*px & !1) | bit;
+        }
+        patch
+    }
+
+    /// A 512² noise canvas with [`magic_patch`] pasted at `(x, y)`.
+    fn magic_at(x: u32, y: u32) -> Image {
+        let patch = magic_patch();
+        let mut image = canvas(SIDE, SIDE, 42);
+        let row = (patch.width() * 4) as usize;
+        for b in 0..patch.height() {
+            let from = (b * patch.width() * 4) as usize;
+            let to = (((y + b) * SIDE + x) * 4) as usize;
+            image.pixels_mut()[to..to + row].copy_from_slice(&patch.pixels()[from..from + row]);
+        }
+        image
+    }
+
+    /// Tile starts of the writer's grid away from the origin: (86, 129) = 43 × (2, 3), a side at which the 128-bit header
+    /// fits in one row (⌈128 / 3⌉ = 43 pixels); (66, 99) = 33 × (2, 3) = 11 × (6, 9), sides at which it wraps.
+    const ON_GRID: [(u32, u32); 2] = [(86, 129), (66, 99)];
+    /// The same pixels one step off: (87, 129) has gcd 3 and (67, 99) gcd 1, both below any side a record can have
+    /// (the smallest record, 20 B = 160 bits, needs side ⌈√54⌉ = 8).
+    const OFF_GRID: [(u32, u32); 2] = [(87, 129), (67, 99)];
+
+    fn check_corrupt_at(points: &[(u32, u32)]) {
+        for &(x, y) in points {
+            match read(&magic_at(x, y)) {
+                Outcome::Corrupt(c) => {
+                    assert_eq!(c.reason, CorruptReason::NoIntactRecord, "({x}, {y})");
+                }
+                other => panic!("the magic at ({x}, {y}) is not state present: {other:?}"),
+            }
+        }
+    }
+
+    fn check_none_at(points: &[(u32, u32)]) {
+        for &(x, y) in points {
+            assert_eq!(
+                read(&magic_at(x, y)),
+                Outcome::None,
+                "the magic off the writer's grid at ({x}, {y}) reads as state present"
+            );
+        }
+    }
+
+    #[test]
+    fn embed_searches_magic_on_the_writer_grid_is_present() {
+        check_corrupt_at(&ON_GRID);
+    }
+
+    negative_control!(
+        embed_searches_magic_on_the_writer_grid_is_present,
+        "the magic one pixel off the writer's grid is not state present",
+        expected = "is not state present",
+        { check_corrupt_at(&OFF_GRID) }
+    );
+
+    #[test]
+    fn embed_searches_magic_off_the_writer_grid_is_none() {
+        check_none_at(&OFF_GRID);
+    }
+
+    negative_control!(
+        embed_searches_magic_off_the_writer_grid_is_none,
+        "the magic at a tile start of the writer's grid is state present",
+        expected = "reads as state present",
+        { check_none_at(&ON_GRID) }
+    );
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Plain images: "no embedded state" in every view the searches fix ("plain PNG → none").
+    //
+    // The searches must add no false "state present" beyond the writer's grid's own: a noise image whose own low bits spell
+    // the magic at a tile start of the writer's grid is state present by the rule the tests above hold (about 3 in 10^6
+    // images of 128² noise; CI run 43689455720 drew one), so the property passes over those images and holds every other
+    // one, and every other view of every image, to "none".
+
+    /// The smallest record, 20 B = 160 bits (§2), and the bits per pixel of each plane: its tile side, and the first side
+    /// from which the 32-bit magic lies in a tile's top row, so every wider side reads it the same.
+    const PLANES: [(u32, u32, u32); 2] = [(3, 8, 11), (1, 13, 32)];
+
+    /// The bit `i` of the tile of side `side` with top-left pixel `(x, y)` in a plane of `bpp` bits per pixel (§2: MSB
+    /// first, `bpp` bits to a pixel, pixels row-major in the tile; the RGB plane's bits are R, G, B's low bits, the alpha
+    /// plane's alpha's).
+    fn tile_bit(image: &Image, bpp: u32, x: u32, y: u32, side: u32, i: u32) -> u8 {
+        let (c, first) = if image.has_alpha() {
+            (4, if bpp == 1 { 3 } else { 0 })
+        } else {
+            (3, 0)
+        };
+        let pixel = i / bpp;
+        let (px, py) = (x + pixel % side, y + pixel / side);
+        let at = (py * image.width() + px) as usize * c + first + (i % bpp) as usize;
+        image.pixels()[at] & 1
+    }
+
+    /// Whether the tile of side `side` at `(x, y)` starts with the magic.
+    fn spells_magic(image: &Image, bpp: u32, x: u32, y: u32, side: u32) -> bool {
+        (0..32).all(|i| {
+            tile_bit(image, bpp, x, y, side, i) == (MAGIC[(i / 8) as usize] >> (7 - i % 8)) & 1
+        })
+    }
+
+    /// The first tile start `(x, y, side)` in `image` itself (no transform) where a tile of a side a record can have, that
+    /// fits the image, starts with the magic, and, when `grid` holds, lies on the writer's grid: `x` and `y` multiples of
+    /// that side.
+    fn magic_tile(image: &Image, grid: bool) -> Option<(u32, u32, u32)> {
+        let (w, h) = (image.width(), image.height());
+        let planes = if image.has_alpha() {
+            &PLANES[..]
+        } else {
+            &PLANES[..1]
+        };
+        for y in 0..h {
+            for x in 0..w {
+                let largest = (w - x).min(h - y);
+                for &(bpp, smallest, unwrapped) in planes {
+                    for side in smallest..=unwrapped.min(largest) {
+                        if !spells_magic(image, bpp, x, y, side) {
+                            continue;
+                        }
+                        // From `unwrapped` up every side reads the same magic, so any of them that fits may be the grid's.
+                        let top = if side == unwrapped { largest } else { side };
+                        let found = (side..=top)
+                            .find(|&s| !grid || (x.is_multiple_of(s) && y.is_multiple_of(s)));
+                        if let Some(s) = found {
+                            return Some((x, y, s));
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn check_plain_is_none(image: &Image) {
+        for (name, view) in views(image) {
+            assert_eq!(
+                read(&view),
+                Outcome::None,
+                "{name}: a plain image reads as state present"
+            );
+        }
+    }
+
+    /// The noise image of `(seed, alpha)`, every channel noise, alpha included, so both planes' low bits are random.
+    fn noise(seed: u64, alpha: bool) -> Image {
+        let image = Image::new(128, 128, true, bytes(128 * 128 * 4, seed));
+        if alpha {
+            image
+        } else {
+            image.without_alpha()
+        }
+    }
+
+    fn plain_case((seed, alpha): (u64, bool)) -> Result<(), TestCaseError> {
+        let image = noise(seed, alpha);
+        prop_assume!(
+            magic_tile(&image, true).is_none(),
+            "the image spells the magic on the writer's grid"
+        );
+        check_plain_is_none(&image);
+        Ok(())
+    }
+
+    #[test]
+    fn embed_searches_plain_images_are_none_in_every_view() {
+        prop::run(&(any::<u64>(), any::<bool>()), plain_case);
+    }
+
+    negative_control!(
+        embed_searches_plain_images_are_none_in_every_view,
+        "an image holding a record is not plain",
+        expected = "a plain image reads as state present",
+        {
+            let mut image = canvas(128, 128, 51);
+            embed(&mut image, &bytes(CONFIG, 52), false).expect("the payload embeds");
+            check_plain_is_none(&image)
+        }
+    );
+
+    /// CI run 43689455720's seed and minimal case: the RGB plane spells the magic at (104, 40), a tile start of side 8.
+    const RUN_SEED: u64 = 16_063_740_455_302_563_729;
+    const RUN_CASE: (u64, bool) = (14_797_254_989_348_758_884, false);
+
+    /// Run 43689455720's case and seed: the case is on the writer's grid and present only in the identity view, and the
+    /// property, with `case` as its body, passes on that seed.
+    fn check_run_43689455720(case: impl Fn((u64, bool)) -> Result<(), TestCaseError>) {
+        let image = noise(RUN_CASE.0, RUN_CASE.1);
+        assert_eq!(magic_tile(&image, true), Some((104, 40, 8)));
+        // State present, by the writer's grid's own rule; no other view shows it.
+        assert!(
+            matches!(read(&image), Outcome::Corrupt(_)),
+            "{:?}",
+            read(&image)
+        );
+        for (name, view) in views(&image).into_iter().skip(1) {
+            assert_eq!(read(&view), Outcome::None, "{name}");
+        }
+        let run = prop::check_with_seed(RUN_SEED, &(any::<u64>(), any::<bool>()), case);
+        assert_eq!(run, Ok(()));
+    }
+
+    #[test]
+    fn embed_searches_plain_images_regression_run_43689455720() {
+        check_run_43689455720(plain_case);
+    }
+
+    negative_control!(
+        embed_searches_plain_images_regression_run_43689455720,
+        "the property without its skip fails on run 43689455720's seed",
+        expected = "a plain image reads as state present",
+        {
+            check_run_43689455720(|(seed, alpha)| {
+                check_plain_is_none(&noise(seed, alpha));
+                Ok(())
+            })
+        }
+    );
+
+    /// The skip is narrow: it takes the magic at a tile start of the writer's grid and nothing else, matching the reader's
+    /// "state present" on the fixtures above.
+    fn check_skip_is_narrow(skip: impl Fn(&Image) -> bool) {
+        for &(x, y) in &ON_GRID {
+            assert!(
+                skip(&magic_at(x, y)),
+                "the skip misses the magic at ({x}, {y})"
+            );
+        }
+        for &(x, y) in &OFF_GRID {
+            assert!(
+                !skip(&magic_at(x, y)),
+                "the skip takes the magic off the writer's grid at ({x}, {y})"
+            );
+        }
+        assert!(
+            !skip(&canvas(SIDE, SIDE, 42)),
+            "the skip takes a plain canvas"
+        );
+    }
+
+    #[test]
+    fn embed_searches_plain_images_skip_is_narrow() {
+        check_skip_is_narrow(|image| magic_tile(image, true).is_some());
+    }
+
+    negative_control!(
+        embed_searches_plain_images_skip_is_narrow,
+        "the skip with the writer's grid check dropped takes the magic off the grid",
+        expected = "the skip takes the magic off the writer's grid",
+        { check_skip_is_narrow(|image| magic_tile(image, false).is_some()) }
+    );
+}
