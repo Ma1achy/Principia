@@ -1,8 +1,7 @@
 //! Fixture workspaces written only when their content changes (REQ-VAL-165; R-231). A file already holding its bytes
 //! is left alone, so its modification time holds and a warm build of the fixture, in its own target directory kept
 //! across runs, rebuilds nothing; a file whose bytes differ is rewritten, and one no longer in the fixture is removed.
-//! Included with `#[path]` by `own_target.rs`, `qa_TASK-M0-24.rs`, `qa_TASK-M0-26.rs`, and xtask's `tests/deps.rs` and
-//! `tests/support/qa_m0_01_r19{1,3,4}.rs`.
+//! Included with `#[path]` by the test files, validation's and xtask's, that build fixture crates.
 
 use std::path::Path;
 

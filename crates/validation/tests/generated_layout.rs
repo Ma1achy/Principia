@@ -3,7 +3,7 @@
 //! layout check with the generated reserved spans (dd_generation_root §5 test 1). Each test registers a negative
 //! control (R-176).
 //!
-//! They stood in `qa_TASK-M0-14.rs` and `codegen_selftest.rs`, binaries `.config/nextest.toml` runs only after a merge,
+//! They stood in `toolchain.rs` and `codegen_selftest.rs`, binaries `.config/nextest.toml` runs only after a merge,
 //! in `gpu-kernel`, for their GPU tests; so a stale width function went red on main unseen by the PR that made it
 //! stale (#43). Needing neither the GPU nor the built kernel, they run here, in every PR's `test` shards.
 
@@ -103,7 +103,7 @@ fn check_width_function(w: u32, a: u32) {
 /// REQ-PAY-017: the generated table is the ledger's width function at each precision row, and that function is §1's at
 /// widths no row uses yet, so a new row (philosophy §7.1: "a `DoubleF64` impl is another row") needs no fork.
 #[test]
-fn qa_generated_table_is_the_width_function() {
+fn generated_table_is_the_width_function() {
     let rows = precisions();
     assert_eq!(
         rows.len(),
@@ -145,7 +145,7 @@ fn qa_generated_table_is_the_width_function() {
 }
 
 negative_control!(
-    qa_generated_table_is_the_width_function,
+    generated_table_is_the_width_function,
     "§1's function at 8 B given the ledger's layout at 4 B, as a width hardcoded to f32 would give",
     expected = "is not dd_simstate_payload §1's",
     {

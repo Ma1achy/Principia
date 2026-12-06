@@ -9,8 +9,9 @@ use validation::negative_control;
 use validation::paths::{escaped, plain, slashed};
 
 /// Each path of `cases` and what `plain` must make of it: a verbatim drive path and a verbatim UNC path lose their
-/// prefixes; a drive path, a UNC path, a Unix path, a relative path and a bare prefix are unchanged.
-const PLAIN: [(&str, &str); 7] = [
+/// prefixes, a verbatim drive's root included; a drive path, a UNC path, a device path, a Unix path, a relative path,
+/// an empty path and a bare prefix are unchanged.
+const PLAIN: [(&str, &str); 10] = [
     (
         r"\\?\E:\actions-runner\_work\crates\validation",
         r"E:\actions-runner\_work\crates\validation",
@@ -24,6 +25,9 @@ const PLAIN: [(&str, &str); 7] = [
     ),
     ("crates/validation", "crates/validation"),
     (r"\\?", r"\\?"),
+    (r"\\?\E:\", r"E:\"),
+    (r"\\.\pipe\a", r"\\.\pipe\a"),
+    ("", ""),
 ];
 
 /// `strip` gives each path of `cases` as the case says.
@@ -52,9 +56,10 @@ negative_control!(
 /// Verbatim paths at the edge of a drive and what `plain` must make of each: a volume path, a bare drive (`\\?\E:`,
 /// absolute, where `E:` alone is relative), a device path, a drive with no `\` after it, a digit for a letter and a
 /// two-letter name keep their prefixes, since without it each would read as relative.
-const VERBATIM_EDGE: [(&str, &str); 7] = [
+const VERBATIM_EDGE: [(&str, &str); 8] = [
     (r"\\?\Volume{0}\a", r"\\?\Volume{0}\a"),
     (r"\\?\E:", r"\\?\E:"),
+    (r"\\?\e:", r"\\?\e:"),
     (
         r"\\?\GLOBALROOT\Device\HarddiskVolume1\a",
         r"\\?\GLOBALROOT\Device\HarddiskVolume1\a",
@@ -81,8 +86,10 @@ negative_control!(
 );
 
 /// Paths with each character a JSON or TOML string escapes: Windows' `\`, verbatim and plain, and a `"`.
-const SPLICED: [&str; 4] = [
+const SPLICED: [&str; 6] = [
     r"\\?\E:\actions-runner\_work\Principia\Principia\crates\validation",
+    r"\\?\UNC\server\share\crates",
+    r"\\server\share\crates",
     r"E:\runner-tools\target\tmp\deps_targets\case",
     "/Users/runner/crates/validation",
     r#"C:\a "quoted" dir\crates"#,
@@ -129,6 +136,11 @@ fn check_slashed(read: fn(&str) -> String) {
         read(windows)
     );
     let unix = "error[E0433]: crates/kernel/src/lib.rs:3:5: failed to resolve";
+    assert!(
+        !read(windows).contains('\\'),
+        "Windows output read as {:?} keeps a `\\`",
+        read(windows)
+    );
     assert_eq!(read(unix), unix, "output with `/` changed");
 }
 

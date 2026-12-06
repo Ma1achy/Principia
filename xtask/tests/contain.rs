@@ -192,6 +192,28 @@ negative_control!(
     ))
 );
 
+/// The nextest config must be valid TOML: its filters sit in basic strings, where `\w` is an escape error and the
+/// whole config is refused.
+fn check_nextest_parses(text: &str) {
+    if let Err(e) = text.parse::<toml_edit::DocumentMut>() {
+        panic!("nextest.toml does not parse: {e}");
+    }
+}
+
+#[test]
+fn contain_nextest_config_parses() {
+    check_nextest_parses(&read(".config/nextest.toml"));
+}
+
+negative_control!(
+    contain_nextest_config_parses,
+    "a filter regex with a backslash class in a basic string",
+    expected = "nextest.toml does not parse",
+    check_nextest_parses(
+        &read(".config/nextest.toml").replace("test(/^look_colour::/)", "test(/^\\w+::/)")
+    )
+);
+
 /// Each queue test file's xtask calls must have CPU and file-size limits, so a mutant's spinning or endlessly writing
 /// runner ends.
 fn check_limits(text: impl Fn(&str) -> String) {
