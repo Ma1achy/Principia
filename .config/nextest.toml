@@ -96,14 +96,14 @@ priority = 100
 # 6 Nov 2026, outside the rulings report.
 [[profile.default.overrides]]
 filter = """
-    test(/^(\w+::)?projection_parity_/)
-    | test(/^(\w+::)?drift_/)
-    | test(/^(\w+::)?golden_scene_/)
+    test(/^([a-z0-9_]+::)?projection_parity_/)
+    | test(/^([a-z0-9_]+::)?drift_/)
+    | test(/^([a-z0-9_]+::)?golden_scene_/)
     | test(/^look_colour::/)
-    | test(/^(\w+::)?com_projection_/)
-    | test(/^(\w+::)?close_encounter_drift_/)
-    | test(/^(\w+::)?invariant_monitor_/)
-    | test(/^(\w+::)?fixtures_/)
+    | test(/^([a-z0-9_]+::)?com_projection_/)
+    | test(/^([a-z0-9_]+::)?close_encounter_drift_/)
+    | test(/^([a-z0-9_]+::)?invariant_monitor_/)
+    | test(/^([a-z0-9_]+::)?fixtures_/)
     | test(/^stored_values_no_nan/)
 """
 priority = 75
