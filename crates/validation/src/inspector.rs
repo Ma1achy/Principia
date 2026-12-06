@@ -70,7 +70,7 @@
 //! maximum `8.68×10⁻¹³`, below `10⁻¹²`. *The rule applied:* `4 × 8.68×10⁻¹³ = 3.47×10⁻¹²`, rounded up to
 //! `5×10⁻¹²`, [`COLLINEAR_TOL`]. *Reported for the physics review, not explained:* other draws of the same family
 //! reach above the `10⁻¹²` expectation, all under `5×10⁻¹²`: seed 2's maximum is `2.73×10⁻¹²` (2 of 2000 states above
-//! `10⁻¹²`), seed 3's `2.3×10⁻¹³`, and `tests/qa_TASK-M2-50.rs`'s own 6000 draws reach `3.85×10⁻¹²`.
+//! `10⁻¹²`), seed 3's `2.3×10⁻¹³`, and `tests/inspector_gates.rs`'s own 6000 draws reach `3.85×10⁻¹²`.
 //!
 //! **The Randomise arm** (REQ-VAL-193; R-551, RQ-477 (c); [`RandomiseArm`]). The Inspector's Randomise distribution
 //! (render GUI spec §G8's Randomise: masses on `[0.4, 1.8]` normalised, positions on `±0.9`, velocities on `±0.6`,

@@ -4,17 +4,17 @@ experimental = ["wrapper-scripts"]
 # cargo-nextest's configuration: CI and the documented local run test through nextest (R-231, REQ-VAL-165).
 #
 # nextest runs each test in a process of its own, and tests from every binary at once. A cargo run into the
-# workspace's own target directory replaces the binaries uplifted there (`CARGO_BIN_EXE_xtask`, `qa_child`, `gate`)
+# workspace's own target directory replaces the binaries uplifted there (`CARGO_BIN_EXE_xtask`, `child_body`, `gate`)
 # even when nothing is rebuilt, while other tests spawn them (REQ-VAL-164). Under `cargo test` those runs were kept
 # apart by in-process locks (`WORKSPACE_TARGET` in xtask's `tests/controls.rs`, `WORKSPACE_RUN` in validation's
-# `tests/qa_TASK-M0-24.rs`) and by test binaries running one after another; here each test that runs cargo, or an
+# `tests/expected_message.rs`) and by test binaries running one after another; here each test that runs cargo, or an
 # xtask command that runs cargo, on the workspace's own target directory takes every test thread, so it runs alone.
 # Among them is the alias test (TASK-M0-01), whose `cargo xtask` is `cargo run -p xtask` and whose `cargo xtask ci
 # --list` reuses the workspace's `--features controls` build: in a target directory of its own, cold in every run, that
 # build alone outlasted the 600 s timer on its child (R-214; gate.yml run 38598243202, 699 s). Applied per R-369.
 [[profile.default.overrides]]
 filter = """
-    binary_id(validation::qa_TASK-M0-24)
+    (binary_id(=validation::expected_message) & test(/^workspace_doctests::/))
     | (binary_id(xtask::controls) & test(/^controls_on_this_workspace_skips_gui/))
     | (binary_id(xtask::deps) & test(=graph::cargo_xtask_alias_runs_deps))
     | (binary_id(xtask::screenshot) & test(/^screenshot_gui_surface/))
@@ -64,7 +64,6 @@ filter = """
     binary_id(=render::roundtrip_preset)
     | binary_id(=validation::roundtrip_preset)
     | binary_id(=validation::roundtrip_preset_golden)
-    | binary_id(=validation::qa_TASK-M2-26_fragment)
     | binary_id(=xtask::fragment_wgsl)
 """
 priority = 50
@@ -87,7 +86,7 @@ priority = 100
 # fails, and `--max-fail=1:immediate` (`.cargo/mutants.toml`) stops the run there at once. On PR #360 (run 42131013368,
 # 661 of its 676 mutants reported) the catching test took about 0.01 s and started some 350 s in, behind
 # `agreement_preset_gpu` and `codegen_selftest`, 63% of the test time spent before a catch in validation, and two
-# mutants caught by `qa_look_*` waited 2750 s; three of the eight shards stood cut at 300 min in its last attempt, and
+# mutants caught by `look_*` waited 2750 s; three of the eight shards stood cut at 300 min in its last attempt, and
 # six were cut in one attempt or another. The tests named here take 163 s of test time in all. On the same tree and
 # shards, run 42268889165: the 323 mutants with a reference came out the same, mutant for mutant, and the caught ones'
 # test time fell from 1067 min to 34.
@@ -97,14 +96,14 @@ priority = 100
 # 6 Nov 2026, outside the rulings report.
 [[profile.default.overrides]]
 filter = """
-    test(/^projection_parity_/)
-    | test(/^drift_/)
-    | test(/^golden_scene_/)
-    | test(/^qa_look_/)
-    | test(/^com_projection_/)
-    | test(/^close_encounter_drift_/)
-    | test(/^invariant_monitor_/)
-    | test(/^fixtures_/)
+    test(/^([a-z0-9_]+::)?projection_parity_/)
+    | test(/^([a-z0-9_]+::)?drift_/)
+    | test(/^([a-z0-9_]+::)?golden_scene_/)
+    | test(/^look_colour::/)
+    | test(/^([a-z0-9_]+::)?com_projection_/)
+    | test(/^([a-z0-9_]+::)?close_encounter_drift_/)
+    | test(/^([a-z0-9_]+::)?invariant_monitor_/)
+    | test(/^([a-z0-9_]+::)?fixtures_/)
     | test(/^stored_values_no_nan/)
 """
 priority = 75
@@ -118,7 +117,6 @@ priority = 75
 filter = """
     binary_id(=validation::cross_backend_inputs)
     | binary_id(=validation::cross_backend)
-    | binary_id(=validation::qa_TASK-M4-27)
     | binary_id(=kernel::branch_read)
 """
 priority = 80
@@ -164,9 +162,9 @@ xtask-cargo = { max-threads = 1 }
 # flat grid's survey and its dispatch shape, read off `survey.wgsl` (`engine`'s `flat_grid_gpu` and `flat_grid`), the
 # chunked survey against the one dispatch (`engine`'s `chunked_march_gpu`, validation's `loop_shape`), and the
 # agreement preset's against the decode stage (validation's
-# `agreement_preset_gpu` and `qa_TASK-M2-25_gpu`) and the fragment snippets' check against the kernel's translation
+# `agreement_preset_gpu`) and the fragment snippets' check against the kernel's translation
 # (xtask's `fragment_wgsl`, TASK-M2-25) and the decode hold's place in it (xtask's `hold_gated`); the xtask tests
-# that run cargo on the workspace's own target directory, and validation's `qa_TASK-M0-24`, run in the `ci-workspace`
+# that run cargo on the workspace's own target directory, and validation's `workspace_doctests` tests, run in the `ci-workspace`
 # job under the `ci-workspace` profile (R-372, REQ-SYS-078; below); every other test runs in the `ci` job under the `ci`
 # profile. Each CI step names its profile in NEXTEST_PROFILE. The three filters are disjoint and together select every
 # test, so the jobs run every test once, as
@@ -179,7 +177,6 @@ xtask-cargo = { max-threads = 1 }
 default-filter = """
     not (
         binary_id(=validation::toolchain)
-        | binary_id(=validation::qa_TASK-M0-14)
         | binary_id(=validation::codegen_selftest)
         | binary_id(=validation::bringup)
         | binary_id(=engine::decode_stage_gpu)
@@ -208,7 +205,6 @@ default-filter = """
         | binary_id(=validation::decode_f32_eps_gpu)
         | binary_id(=validation::invariant_gradient_gpu)
         | binary_id(=validation::agreement_preset_gpu)
-        | binary_id(=validation::qa_TASK-M2-25_gpu)
         | binary_id(=validation::one_projection_agreement_gpu)
         | binary_id(=validation::parity_harness_gpu)
         | binary_id(=validation::tier_n_gpu)
@@ -216,7 +212,7 @@ default-filter = """
         | binary_id(=xtask::build_kernel)
         | binary_id(=xtask::fragment_wgsl)
         | binary_id(=xtask::hold_gated)
-        | binary_id(=validation::qa_TASK-M0-24)
+        | (binary_id(=validation::expected_message) & test(/^workspace_doctests::/))
         | (binary_id(=xtask::controls) & test(/^controls_on_this_workspace_skips_gui/))
         | (binary_id(=xtask::deps) & test(=graph::cargo_xtask_alias_runs_deps))
         | (binary_id(=xtask::golden) & test(=list::ci_list_lists_golden_cases_without_a_device))
@@ -237,7 +233,7 @@ success-output = "immediate"
 # screenshot runner's `gui` surface tests, which run gui's capture mode through `cargo run` (RQ-252), which CI's
 # `ci-workspace` job runs on a build of its own, beside the `ci` shards (R-372, REQ-SYS-078): the shards run from an
 # archive, which carries no cargo build state, so in a shard each would rebuild the workspace while holding every
-# test thread. Validation's `qa_TASK-M0-24` joins them: it runs `cargo test --doc` and `cargo tree` on the workspace; when
+# test thread. Validation's `workspace_doctests` tests join them: it runs `cargo test --doc` and `cargo tree` on the workspace; when
 # it still listed the workspace with `--features controls` (until R-909), in a `ci` shard that rebuild left `ci (4)`
 # 13 MiB free on a 72 GB runner (run 41756812074). It is not in xtask, so each job that runs
 # this profile has a step that names validation. `xtask ci --list`'s test in `xtask/tests/golden.rs` joins them, that one
@@ -246,7 +242,7 @@ success-output = "immediate"
 [profile.ci-workspace]
 fail-fast = false
 default-filter = """
-    binary_id(=validation::qa_TASK-M0-24)
+    (binary_id(=validation::expected_message) & test(/^workspace_doctests::/))
     | (binary_id(=xtask::controls) & test(/^controls_on_this_workspace_skips_gui/))
     | (binary_id(=xtask::deps) & test(=graph::cargo_xtask_alias_runs_deps))
     | (binary_id(=xtask::golden) & test(=list::ci_list_lists_golden_cases_without_a_device))
@@ -257,7 +253,6 @@ default-filter = """
 fail-fast = false
 default-filter = """
     binary_id(=validation::toolchain)
-    | binary_id(=validation::qa_TASK-M0-14)
     | binary_id(=validation::codegen_selftest)
     | binary_id(=validation::bringup)
     | binary_id(=engine::decode_stage_gpu)
@@ -286,7 +281,6 @@ default-filter = """
     | binary_id(=validation::decode_f32_eps_gpu)
     | binary_id(=validation::invariant_gradient_gpu)
     | binary_id(=validation::agreement_preset_gpu)
-    | binary_id(=validation::qa_TASK-M2-25_gpu)
     | binary_id(=validation::parity_harness_gpu)
     | binary_id(=validation::tier_n_gpu)
     | binary_id(=validation::tier_l_gpu)
@@ -355,7 +349,7 @@ success-output = "immediate"
 # The Windows runner's `win-vulkan` (`.github/workflows/win-gpu.yml`, TASK-M0-88). Twelve tests are reported there, not
 # asserted, on the RTX 2080 SUPER, a driver other than CI's Metal and lavapipe: the compute fast-math probe's (R-694: "On
 # any other driver it is reported"), the near-tie golden cases' (R-695: "elsewhere reported, not compared to pass"),
-# `qa_compute_fast_math_header_is_the_dispatch`, which reads the driver off the measured list on this card, and
+# `compute_fast_math_header_is_the_dispatch`, which reads the driver off the measured list on this card, and
 # `build_kernel_runs_in_ci`, not a GPU test, which runs the real `xtask ci` and which the hosted gpu-kernel
 # job runs. `win-asserted` is every test but those twelve, for the job's asserting steps; `win-reported` is those twelve
 # alone, for its reporting steps, whose result never fails the job. Each step names its packages and a name filter or
@@ -370,12 +364,12 @@ default-filter = """
         test(=build_kernel_runs_in_ci)
         | test(=gpu::tests::compute_fast_math_off_is_correctly_rounded)
         | test(=gpu::tests::compute_fast_math_switch_acts)
-        | test(=qa_compute_fast_math_default_off)
-        | test(=qa_compute_fast_math_header_is_the_dispatch)
-        | test(=qa_compute_fast_math_off_fuzzed_exact)
-        | test(=qa_compute_fast_math_off_halfway_exact)
-        | test(=qa_compute_fast_math_off_halfway_exact::negative_control)
-        | test(=qa_compute_fast_math_switch_per_backend)
+        | test(=compute_fast_math_default_off)
+        | test(=compute_fast_math_header_is_the_dispatch)
+        | test(=compute_fast_math_off_fuzzed_exact)
+        | test(=compute_fast_math_off_halfway_exact)
+        | test(=compute_fast_math_off_halfway_exact::negative_control)
+        | test(=compute_fast_math_switch_per_backend)
         | test(=golden_halfway_automatic_matches_backend_reference)
         | test(=golden_halfway_quantised_matches_backend_reference)
         | test(=golden_halfway_quantised_matches_backend_reference::negative_control)
@@ -388,12 +382,12 @@ default-filter = """
     test(=build_kernel_runs_in_ci)
     | test(=gpu::tests::compute_fast_math_off_is_correctly_rounded)
     | test(=gpu::tests::compute_fast_math_switch_acts)
-    | test(=qa_compute_fast_math_default_off)
-    | test(=qa_compute_fast_math_header_is_the_dispatch)
-    | test(=qa_compute_fast_math_off_fuzzed_exact)
-    | test(=qa_compute_fast_math_off_halfway_exact)
-    | test(=qa_compute_fast_math_off_halfway_exact::negative_control)
-    | test(=qa_compute_fast_math_switch_per_backend)
+    | test(=compute_fast_math_default_off)
+    | test(=compute_fast_math_header_is_the_dispatch)
+    | test(=compute_fast_math_off_fuzzed_exact)
+    | test(=compute_fast_math_off_halfway_exact)
+    | test(=compute_fast_math_off_halfway_exact::negative_control)
+    | test(=compute_fast_math_switch_per_backend)
     | test(=golden_halfway_automatic_matches_backend_reference)
     | test(=golden_halfway_quantised_matches_backend_reference)
     | test(=golden_halfway_quantised_matches_backend_reference::negative_control)
@@ -407,7 +401,6 @@ default-filter = """
 fail-fast = false
 default-filter = """
     binary_id(=validation::toolchain)
-    | binary_id(=validation::qa_TASK-M0-14)
     | binary_id(=validation::codegen_selftest)
     | binary_id(=validation::bringup)
     | binary_id(=engine::decode_stage_gpu)
@@ -437,7 +430,6 @@ default-filter = """
     | binary_id(=validation::decode_f32_eps_gpu)
     | binary_id(=validation::invariant_gradient_gpu)
     | binary_id(=validation::agreement_preset_gpu)
-    | binary_id(=validation::qa_TASK-M2-25_gpu)
     | binary_id(=validation::parity_harness_gpu)
     | binary_id(=validation::tier_l_gpu)
     | (binary_id(=xtask::build_kernel) & test(/^spirv_module::/))
@@ -507,8 +499,7 @@ success-output = "immediate"
 #   not timed).
 # About 126 s of test time on lavapipe, under a minute of the job's wall time on its four test threads. Beside them, the
 # kernel build's own checks, which read the kernel the job has just built and take under a second: xtask's
-# `build_kernel` tests but its two slow-tier ones, which `cargo xtask build-kernel` itself covers, `fragment_wgsl` and
-# `qa_TASK-M0-14`. `gpu-metal` runs the six with a Metal time, the stages the Metal suites ran before, by `--test`; the
+# `build_kernel` tests but its two slow-tier ones, which `cargo xtask build-kernel` itself covers, `fragment_wgsl`. `gpu-metal` runs the six with a Metal time, the stages the Metal suites ran before, by `--test`; the
 # ones Metal did not run stay lavapipe's, so the smoke set asks nothing of Metal its suites never did. Beside them on
 # Metal, the GPU harness's, the compute fast-math probe's and the hosted-Metal probe's unit tests in validation, and the
 # compute entry point's in engine (R-297), each under a second. On both, the mock noise's shared-lattice-corner tests in

@@ -10,7 +10,7 @@
 //! - `escape_rules_default_is_the_kernels`: `RuleId::DEFAULT`'s production march is the default march
 //!   (`engine::precision::integrate_ic`, the kernel's `DefaultRule`), bit for bit. Control: the energy floor named.
 //!
-//! - `escape_rules_gauge_r0_is_one`: the three fixtures' and the Burrau anchor's ICs have `R_0 = √(I_0/M) = 1`, the gauge's
+//! - `escape_rules_gauge_is_one`: the three fixtures' and the Burrau anchor's ICs have `R_0 = √(I_0/M) = 1`, the gauge's
 //!   value the distance floor and the Chazy rule read. Control: the ICs scaled by 2.
 //!
 //! **Domain**: f64, Heggie × RK4 as the field backend marches it, for the harness; constructed records for the truth.
@@ -195,12 +195,12 @@ fn check_r0(scale: f64) {
 }
 
 #[test]
-fn escape_rules_gauge_r0_is_one() {
+fn escape_rules_gauge_is_one() {
     check_r0(1.0);
 }
 
 negative_control!(
-    escape_rules_gauge_r0_is_one,
+    escape_rules_gauge_is_one,
     "the ICs scaled by 2",
     expected = "not the gauge's 1",
     check_r0(2.0)
