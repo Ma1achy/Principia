@@ -694,7 +694,7 @@ mod spawn_group_kill {
 
     /// A grandchild started by `start` (which writes its pid to `$1/grandchild`), after which the child hangs.
     const IN_GROUP: &str = "sleep 37 & echo $! > \"$1/grandchild\"";
-    /// The same grandchild, in a process group of its own from its spawn (`child_body`'s `grandchild_out_of_group`, R-276), so it
+    /// The same grandchild, in a process group of its own from its spawn (`child_body`'s `grandchild_out_of_group`), so it
     /// is out of the child's group before the timeout can fire. SIGTERM is ignored until it is spawned (an ignored signal
     /// stays ignored across exec), so a timeout that fires first cannot end the spawner before it.
     #[cfg(feature = "controls")]

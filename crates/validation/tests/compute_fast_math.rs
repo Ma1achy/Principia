@@ -613,7 +613,7 @@ mod gpu_backend_default {
     }
 
     /// `GpuHarness::new()` opens the backend selected for this run's variable, set or unset. Its child path, which prints
-    /// the backend it opened for `harness_logs_the_backend_it_ran_on`, is the `child_body` body `opened_backend` (R-213).
+    /// the backend it opened for `harness_logs_the_backend_it_ran_on`, is the `child_body` body `opened_backend`.
     #[test]
     fn harness_opens_the_selected_backend() {
         let value = std::env::var(BACKEND_VAR).ok();
@@ -1079,9 +1079,8 @@ mod gpu_harness_and_prop {
         );
     }
 
-    /// REQ-VAL-151 / R-203: the shared config runs 256 cases per property, and says the value is confirmed: the human
-    /// confirmed 256 at the M0 gate (R-376), so it is no longer marked provisional (R-182). The test keeps its name, which
-    /// the GPU harness tests cite; what it asserts is R-376's.
+    /// The shared config runs 256 cases per property, and says the value is confirmed: it is no longer marked
+    /// provisional. The test keeps its name, which the GPU harness tests cite.
     #[test]
     fn prop_shared_config_runs_256_cases_marked_provisional() {
         use std::sync::atomic::{AtomicU32, Ordering};

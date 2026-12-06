@@ -1,4 +1,4 @@
-//! The convergence-under-refinement gate (REQ-VAL-004, REQ-VAL-168, REQ-VAL-169; R-171, R-258): r_k on the pitfalls §3 record and a converging
+//! The convergence-under-refinement gate: r_k on the pitfalls §3 record and a converging
 //! sequence (the pass rule itself is judged through the gate, in `gate_report.rs`), the refusal of a sequence not ordered coarse → fine, the
 //! scatter of a two-region input computed by hand, and the runner on `fixtures/gates/convergence/`.
 

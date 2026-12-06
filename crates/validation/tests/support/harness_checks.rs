@@ -16,7 +16,7 @@ pub fn diff_at(a: &[u32], b: &[u32]) -> Option<usize> {
     (0..a.len()).find(|&i| a[i] != b[i])
 }
 
-/// Runs the `child_body` body `test` in a child process with the given environment changes (R-210).
+/// Runs the `child_body` body `test` in a child process with the given environment changes.
 pub fn child(test: &str, env: &[(&str, Option<&str>)]) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_child_body"));
     cmd.arg(test.strip_prefix("child_body_").expect("a child_body body"));
@@ -52,7 +52,7 @@ pub fn open_with(value: Option<&str>) -> String {
     marker(&t, "QA_OPEN_")
 }
 
-/// The backend an unset `PRIN_GPU_BACKEND` selects on this platform, as the variable names it (R-206).
+/// The backend an unset `PRIN_GPU_BACKEND` selects on this platform, as the variable names it.
 pub fn platform_default() -> &'static str {
     if cfg!(target_os = "macos") {
         "metal"
@@ -114,7 +114,7 @@ pub fn check_same_draw(first: &str, again: &str) {
 
 /// `prop_shared_config_runs_256_cases_marked_provisional`'s check on the counted cases.
 pub fn check_ran_256(n: u32) {
-    assert_eq!(n, 256, "prop::run did not run R-203's 256 cases");
+    assert_eq!(n, 256, "prop::run did not run the 256 cases");
 }
 
 /// The identity kernel of `gpu_harness_identity_round_trips_2_16_words_bit_exact` and
