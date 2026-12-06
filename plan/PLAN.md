@@ -227,7 +227,7 @@ only integrates the starting systems the CPU hands it.
 - Tier L: branch decisions bit-identical on identical inputs, at the enumerated branch inputs (TASK-M4-03)
 - Tier B and Tier N: integer fields exact, continuous values within measured native-wgpu tolerances (TASK-M4-04)
 - Flat-grid compute: in-kernel decode from chart uniforms, one workgroup per quad, an in-place march (TASK-M4-05)
-- The baked compute variants: chart × link × occupant × FTLE, with copy_index a uniform (TASK-M4-06)
+- The baked compute variants: chart × link × regularisation × stepper × FTLE, with copy_index a uniform (TASK-M4-06)
 - The precompile rule and the bounded monomorphisation set (TASK-M4-07)
 - The sim key, the render key and resolve() (TASK-M4-08)
 - Bounded dispatch: chunked marches that return before a watchdog (TASK-M4-09)

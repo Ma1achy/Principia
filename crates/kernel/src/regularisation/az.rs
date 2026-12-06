@@ -524,11 +524,12 @@ impl<R: AzReal> Flow<R> for AzSystem<R> {
     #[inline]
     fn q_weighted(two: R, k: [&AzQ<R>; 4]) -> AzQ<R> {
         let w = |a: R, b: R, c: R, d: R| a + two * b + two * c + d;
-        let v =
-            |f: fn(&AzQ<R>) -> V<R>, i: usize| w(f(k[0])[i], f(k[1])[i], f(k[2])[i], f(k[3])[i]);
+        // The components are passed, never a field selector as a `fn` pointer: an indirect call does not lower to SPIR-V.
+        let v = |c: [&V<R>; 4], i: usize| w(c[0][i], c[1][i], c[2][i], c[3][i]);
+        let col = |a: &V<R>, b: &V<R>, c: &V<R>, d: &V<R>| [v([a, b, c, d], 0), v([a, b, c, d], 1)];
         AzQ {
-            u1: [v(|x| x.u1, 0), v(|x| x.u1, 1)],
-            u2: [v(|x| x.u2, 0), v(|x| x.u2, 1)],
+            u1: col(&k[0].u1, &k[1].u1, &k[2].u1, &k[3].u1),
+            u2: col(&k[0].u2, &k[1].u2, &k[2].u2, &k[3].u2),
             t: w(k[0].t, k[1].t, k[2].t, k[3].t),
         }
     }
@@ -536,11 +537,11 @@ impl<R: AzReal> Flow<R> for AzSystem<R> {
     #[inline]
     fn p_weighted(two: R, k: [&AzP<R>; 4]) -> AzP<R> {
         let w = |a: R, b: R, c: R, d: R| a + two * b + two * c + d;
-        let v =
-            |f: fn(&AzP<R>) -> V<R>, i: usize| w(f(k[0])[i], f(k[1])[i], f(k[2])[i], f(k[3])[i]);
+        let v = |c: [&V<R>; 4], i: usize| w(c[0][i], c[1][i], c[2][i], c[3][i]);
+        let col = |a: &V<R>, b: &V<R>, c: &V<R>, d: &V<R>| [v([a, b, c, d], 0), v([a, b, c, d], 1)];
         AzP {
-            p1: [v(|x| x.p1, 0), v(|x| x.p1, 1)],
-            p2: [v(|x| x.p2, 0), v(|x| x.p2, 1)],
+            p1: col(&k[0].p1, &k[1].p1, &k[2].p1, &k[3].p1),
+            p2: col(&k[0].p2, &k[1].p2, &k[2].p2, &k[3].p2),
         }
     }
 }
