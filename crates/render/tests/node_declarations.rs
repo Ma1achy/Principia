@@ -133,8 +133,6 @@ fn malformed_cases() -> Vec<(String, usize)> {
         ("// @name N\n// @name M\n".to_owned(), 2),
         ("// @name\n".to_owned(), 1),
         ("// @about a \"quoted\" word\n".to_owned(), 1),
-        ("// @version one\n".to_owned(), 1),
-        ("// @version 0\n".to_owned(), 1),
         (format!("{HEAD}// @glyph name extra\n"), 4),
         (
             format!(
@@ -202,27 +200,6 @@ negative_control!(
     "with the fit check lifted, a control on the wrong type is accepted",
     expected = "is not refused",
     check_owned(&unchecked(&fit_cases()))
-);
-
-fn version_cases() -> Vec<(&'static str, usize)> {
-    vec![
-        ("// @name N\n// @version 4\n", 2),
-        ("// @version 7\n", 1),
-        // A later grammar's new word above its version line is refused as a later grammar.
-        ("// @name N\n// @sparkle on\n// @version 4\n", 3),
-    ]
-}
-
-#[test]
-fn declarations_refuse_a_later_grammar() {
-    check_refusals(&version_cases());
-}
-
-negative_control!(
-    declarations_refuse_a_later_grammar,
-    "with the version check lifted, a later grammar is read as this one",
-    expected = "is not refused",
-    check_owned(&unchecked(&version_cases()))
 );
 
 // ── The worked example ─────────────────────────────────────────────────────────────────────────────────────────────

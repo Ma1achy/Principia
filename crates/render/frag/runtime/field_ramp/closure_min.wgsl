@@ -1,4 +1,3 @@
-// @version 2
 // A scalar field of the read side drawn as a colour. The field's value is compacted to [0, 1] by the curve over the
 // range, the polarity says which end is bright, and the ramp turns it into a colour. Every parameter but the colours
 // is written into the code where the node is made, so a ramp is the code the field, the curve and the ramp choose and

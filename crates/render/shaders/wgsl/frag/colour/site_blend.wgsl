@@ -1,4 +1,3 @@
-// @version 2
 // A direction on the sphere drawn as a colour: the weighted mean of site colours, each site weighted by how near the
 // direction is to it. The kernel chooses the weights (vMF, the k nearest sharing the weight, or the nearest alone), the space
 // chooses where the mean is taken. Both are written into the code where the node is made, so a node holds only the

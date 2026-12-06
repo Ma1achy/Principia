@@ -1,4 +1,3 @@
-// @version 2
 // The styles of a field ramp over the combiner's output: the canvas background for a pixel that is not a system and a
 // failed decode, the "not yet" style at the field's unset value, the invalid treatment where the field's value is
 // invalid, and every other colour as it is. A lightness draws neither style, so the brightness ramp's post does,
