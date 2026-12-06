@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::ThreadId;
 
 #[path = "fixture_tree.rs"]
-mod fixture_tree;
+pub mod fixture_tree;
 
 /// The pool the fixture types build in: one directory per type (R-270). CI caches it between runs.
 pub const FIXTURES: &str = "fixture-targets";

@@ -6,9 +6,7 @@ use std::sync::OnceLock;
 use validation::spawn::Spawn;
 
 // A target directory of its own for each nested cargo run (REQ-VAL-164; R-227).
-#[path = "own_target.rs"]
-mod own_target;
-use own_target::{fixture_files, Lease, FIXTURES};
+use super::own_target::{fixture_files, Lease, FIXTURES};
 
 /// The workspace root (this crate is `crates/validation`), without Windows' verbatim prefix (REQ-TOOL-237).
 fn root() -> PathBuf {

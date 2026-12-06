@@ -9,8 +9,6 @@ mod controls_binary_checks;
 mod controls_checks;
 #[path = "support/controls_fixture.rs"]
 mod controls_fixture;
-#[path = "support/fixture_tree.rs"]
-mod fixture_tree;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -337,7 +335,7 @@ mod controls_pairing_controls {
 
 /// Every registered control, listed over the workspace; no doctests; a text block is not a doctest.
 mod workspace_doctests {
-    use crate::fixture_tree;
+    use crate::own_target::fixture_tree;
     use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::sync::{Mutex, PoisonError};
