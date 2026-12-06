@@ -115,24 +115,6 @@ pub struct PostEscape {
     pub t_end: f64,
     /// The sampling grid's quantum: the sync quantum under an occupant that owns its sampling, else the macro-step.
     pub quantum: f64,
-    /// The state at the first sampling point at or after [`SNAPSHOT_T`], where the march reached it: the legacy
-    /// `t = 30` ground truth reads it ([`super::revalidation`]).
-    pub snapshot: Option<Snapshot>,
-}
-
-/// The time, canonical, the harness keeps one state at: the legacy ground truth's `t = 30` (pitfalls §2.2's table, read
-/// on the config chart).
-pub const SNAPSHOT_T: f64 = 30.0;
-
-/// A state the harness kept ([`PostEscape::snapshot`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Snapshot {
-    /// The physical time.
-    pub t: f64,
-    /// The positions.
-    pub r: [[f64; 2]; 3],
-    /// The momenta.
-    pub p: [[f64; 2]; 3],
 }
 
 /// Each body's distance from the centre of mass of the other two, from the state's positions and masses alone.
@@ -154,7 +136,6 @@ pub struct Harness {
     firing: Option<Firing>,
     points: Vec<Point>,
     marks: Vec<Mark>,
-    snapshot: Option<Snapshot>,
 }
 
 impl Harness {
@@ -170,7 +151,6 @@ impl Harness {
             firing: None,
             points: Vec::new(),
             marks: Vec::new(),
-            snapshot: None,
         }
     }
 
@@ -221,13 +201,6 @@ impl Cadence<f64> for Harness {
                 chord: chord2(n, self.n_lag).sqrt(),
             });
             self.n_lag = n;
-        }
-        if self.snapshot.is_none() && t >= SNAPSHOT_T {
-            self.snapshot = Some(Snapshot {
-                t,
-                r: state.r,
-                p: state.p,
-            });
         }
         let e_0 = self.inner.monitor_state().e_0();
         self.points.push(Point {
@@ -322,7 +295,6 @@ pub fn march_past<A: Advance>(ic: &Ic<f64>, key: &MarchKey64, horizon_steps: u32
         stop,
         t_end,
         quantum,
-        snapshot: harness.snapshot,
     }
 }
 

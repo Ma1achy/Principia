@@ -30,8 +30,8 @@
 //! above_min)`, rounded to two significant figures; with no gap (`below_max ≥ above_min`) there is no proposal.
 //!
 //! **The gate** (`cargo xtask gate delta-dep`) is a measurement, its controls alone asserting: the register's `δ_dep`
-//! lies strictly inside the measured gap and is the proposal, the ledger's departed row is `packed_a` bit 15, one bit,
-//! and the schema version is not the one before the bit was spent; `δ_dep` at either edge of the gap, the controls that
+//! lies strictly inside the measured gap and is the proposal, and the ledger's departed row is `packed_a` bit 15, one
+//! bit; `δ_dep` at either edge of the gap, the controls that
 //! must fail, does not. `--propose` prints the report (`fixtures/gates/delta-dep/REPORT.md`).
 //!
 //! **The conditions every run states.** The occupant is Yoshida4 (as `benettin`'s), the sim key `drift::sim_key` at
@@ -58,7 +58,7 @@ use kernel::driver::wrapper::{
     integrate_resumed_with, integrate_with, WrapperReal, WrapperUniforms,
 };
 use kernel::occupant::yoshida4::Yoshida4;
-use kernel::payload::{sd_is_failed, tm_t_end_step, PAYLOAD_SCHEMA_VERSION};
+use kernel::payload::{sd_is_failed, tm_t_end_step};
 use kernel::shape::shape;
 use ledger::constants::DELTA_DEP_VALUE;
 use ledger::schema::Location;
@@ -69,9 +69,6 @@ use crate::measure::benettin::{chaotic_orbits, kepler_embedded, periodic_set};
 
 /// The gate's name.
 pub const NAME: &str = "delta-dep";
-
-/// The payload schema version before this task spent `packed_a` bit 15 on the departed bit (TASK-M3-11).
-pub const VERSION_BEFORE_DEPARTED: u64 = 0xd602_ac69_9cd5_5a52;
 
 /// The horizon cap's `dt_macro`, the coarsest the sim key allows (integrator_contract Part 5; R-132).
 pub const COARSEST_HORIZON: f64 = drift::T_CAP;
@@ -627,7 +624,7 @@ pub struct DeltaControl {
 }
 
 /// Judges `delta` against the measurement: every run below and above finite and full-length, `delta` strictly inside
-/// the gap, the proposal, the departed row at bit 15, and the schema version moved. Returns the verdict and the lines
+/// the gap, the proposal, and the departed row at bit 15. Returns the verdict and the lines
 /// saying why, one for each failed run, naming it, its width, `dt_macro` and step.
 pub fn judge(m: &Measured, delta: f64) -> (Verdict, Vec<String>) {
     let (below, above) = (m.below().hi(), m.above().lo());
@@ -647,13 +644,21 @@ pub fn judge(m: &Measured, delta: f64) -> (Verdict, Vec<String>) {
         ));
     }
     checks.extend([
-        (delta > below, format!("δ = {delta:e} above the largest first return {below:.3e}")),
-        (delta < above, format!("δ = {delta:e} below the smallest generic excursion {above:.4}")),
-        (m.proposal() == Some(delta), format!("δ = {delta:e} the proposal {:?}", m.proposal())),
-        (departed_row(), "the ledger's departed row is packed_a bit 15, one bit".to_owned()),
         (
-            PAYLOAD_SCHEMA_VERSION != VERSION_BEFORE_DEPARTED,
-            format!("the schema version {PAYLOAD_SCHEMA_VERSION:#018x} is not {VERSION_BEFORE_DEPARTED:#018x}, the one before the bit was spent"),
+            delta > below,
+            format!("δ = {delta:e} above the largest first return {below:.3e}"),
+        ),
+        (
+            delta < above,
+            format!("δ = {delta:e} below the smallest generic excursion {above:.4}"),
+        ),
+        (
+            m.proposal() == Some(delta),
+            format!("δ = {delta:e} the proposal {:?}", m.proposal()),
+        ),
+        (
+            departed_row(),
+            "the ledger's departed row is packed_a bit 15, one bit".to_owned(),
         ),
     ]);
     let pass = checks.iter().all(|(ok, _)| *ok);

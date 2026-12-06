@@ -217,8 +217,7 @@ Part 7; `principia_01_pitfalls.md` §2); the gap is to re-measure with R-29's `E
 - **The escaper** is the body with `E_rel > 0` and the largest separation from the other two: its distance `d` to their
   centre of mass, the same `d` as in `E_rel` (R-61).
 - **To re-measure:** precision, recall and the `tau` gap were measured before `E_rel` was fixed. Re-validate them with
-  this `E_rel`, against check 2's independent ground truth (pitfalls §2.4), keeping the legacy `t = 30` set as a
-  comparison (R-95).
+  this `E_rel`, against check 2's independent ground truth (pitfalls §2.4).
 - **After escape fires (R-31, R-95, R-103):** `state` reads `escape` and `t_end` is fixed. Time averages (FTLE's `S/T` and
   the like) freeze at `t_esc`. In production `done` is set when escape fires and the loop ends. The post-escape march
   for the checks of pitfalls §2.4 runs only in the validation harness, which keeps its own state; the payload never
