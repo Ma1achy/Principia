@@ -69,11 +69,9 @@ negative_control!(
 // ── Each malformed fixture is refused at its line ─────────────────────────────────────────────────────────────────
 
 /// (file, the line its problem is on or none, a word its message holds). Written before the run.
-const MALFORMED: [(&str, Option<usize>, &str); 8] = [
+const MALFORMED: [(&str, Option<usize>, &str); 6] = [
     ("unknown_word.wgsl", Some(3), "a declaration is"),
     ("control_does_not_fit.wgsl", Some(5), "does not fit"),
-    ("later_grammar.wgsl", Some(1), "declaration grammar 99"),
-    ("version_two_name.wgsl", Some(5), "lut8_at"),
     ("wgsl_error.wgsl", Some(6), "expected expression"),
     ("no_slot_function.wgsl", None, "defines none of"),
     ("type_error.wgsl", Some(6), "is invalid"),
@@ -206,10 +204,7 @@ fn committed_guide() -> String {
 
 /// Pass criterion: `guide` made from `tables` is the committed file byte for byte.
 fn guide_is_current(tables: &[Table]) {
-    let made = node::guide_with(&grammar::reference_of(
-        engine::render::assemble::declare::VERSION,
-        tables,
-    ));
+    let made = node::guide_with(&grammar::reference_of(tables));
     assert!(
         made == committed_guide(),
         "the guide is stale: regenerate it with `cargo run -p prin -- node guide > docs/design/principia_node_guide.md`"
@@ -231,7 +226,6 @@ negative_control!(
             word: "sparkle",
             form: "// @sparkle",
             about: "A word the guide has not seen.",
-            since: 3,
         });
         guide_is_current(&tables);
     },

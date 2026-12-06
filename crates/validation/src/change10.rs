@@ -1,16 +1,15 @@
-//! The change-10 re-run (TASK-M3-36; R-35; REQ-VAL-036, REQ-VAL-035): the Python cross-check's Aarseth–Zare cases
-//! re-run against the patched NumPy reference, and the divergence-vs-horizon table regenerated
-//! (`cargo xtask gate change10-rerun`; dd_validation_orbits §0.1 and §5, dd_predictability_horizon §7).
+//! The change-10 re-run: the Python cross-check's Aarseth–Zare cases against the patched NumPy reference, and the
+//! divergence-vs-horizon table (`cargo xtask gate change10-rerun`; dd_validation_orbits §0.1 and §5,
+//! dd_predictability_horizon §7).
 //!
-//! **The reference side.** `docs/reference/prin-rs/tools/xcheck/dump_ref.py`, run unmodified on its six AZ cases
-//! (`az_t0p5` … `az_t13`): the 3 × 3 near-field window of `tb.burrau_grid`, masses `(3, 4, 5)` at rest, η = 0.01,
-//! `dtau_mode = per-step-interval`, `clamp_final = 1`, and `tb_az.integrate_az`'s secant landing on by default
-//! (`LAND_ITERATE_DEFAULT`): the overshoot patch adopted. CI has no numpy, so the dumps are recorded under
-//! `fixtures/gates/change10-rerun/` (`--record` re-runs them) and read here. The task names `workbench/tb_az.py`; that
-//! file is not in the repository, and the imported reference's `reference/tb_az.py` is the one run.
+//! **The reference side.** Six AZ cases (`az_t0p5` … `az_t13`) from the cross-check's NumPy reference: the 3 × 3
+//! near-field window of `tb.burrau_grid`, masses `(3, 4, 5)` at rest, η = 0.01, `dtau_mode = per-step-interval`,
+//! `clamp_final = 1`, and `tb_az.integrate_az`'s secant landing on (the overshoot patch adopted). The dumps are frozen
+//! under `fixtures/gates/change10-rerun/` (outside numbers; their `#` headers name the case, step control and masses)
+//! and read here; nothing regenerates them.
 //!
 //! **The Rust side.** The kernel's Aarseth–Zare march (`kernel::regularisation::az::march`, RK4), driven as
-//! `dump_ref.py` drives the NumPy one: one sync interval per call, interval `k` of length `(k+1)·T/n − k·T/n`, the
+//! prin-rs's `dump_ref.py` drives the NumPy one: one sync interval per call, interval `k` of length `(k+1)·T/n − k·T/n`, the
 //! reference's own floats, from the Cartesian state the last interval returned. The initial positions are read from the
 //! body plane's recorded fixture (its `xcheck_near_field` window: the reference's own linspace nodes), so both sides
 //! start from bit-identical states. The step control is set to the reference's: η = 0.01, `TINY = 1e-300`, the
@@ -48,7 +47,7 @@ use crate::gate::{MeasurementConfig, MeasurementControl, MeasurementGate};
 /// The gate's name.
 pub const NAME: &str = "change10-rerun";
 
-/// The cases, `(name, t_max)`, as `tools/xcheck/cases.py`'s `AZ_HORIZONS`.
+/// The cases, `(name, t_max)`, as prin-rs's `tools/xcheck/cases.py`'s `AZ_HORIZONS`.
 pub const CASES: [(&str, f64); 6] = [
     ("az_t0p5", 0.5),
     ("az_t1", 1.0),
@@ -120,7 +119,7 @@ pub struct End12 {
     pub ended: bool,
 }
 
-/// The kernel's march of one trajectory from body 0 at `at` to `t_max` over `n` intervals, as `dump_ref.py` steps it.
+/// The kernel's march of one trajectory from body 0 at `at` to `t_max` over `n` intervals, as prin-rs's `dump_ref.py` steps it.
 pub fn run(at: [f64; 2], t_max: f64, n: u32, landing: Landing) -> End12 {
     let mut r = crate::gate::reregistration::BURRAU_R;
     r[0] = at;
@@ -418,30 +417,6 @@ pub fn text(rows: &[TableRow], landing: Landing) -> String {
     s
 }
 
-/// `--record`: re-runs `dump_ref.py` with `python3 -I` for each case, writing the dumps under `root`.
-pub fn record(root: &Path) -> Result<(), String> {
-    for (case, _) in CASES {
-        let out = root
-            .join("fixtures/gates")
-            .join(NAME)
-            .join(format!("ref_{case}.tsv"));
-        let status = std::process::Command::new("python3")
-            .arg("-I")
-            .arg(root.join("docs/reference/prin-rs/tools/xcheck/dump_ref.py"))
-            .args(["--case", case, "--out"])
-            .arg(&out)
-            .env_remove("PRIN_DTAU_MODE")
-            .env_remove("PRIN_CLAMP_FINAL")
-            .current_dir(root)
-            .status()
-            .map_err(|e| format!("cannot run python3: {e}"))?;
-        if !status.success() {
-            return Err(format!("dump_ref.py --case {case} failed ({status})"));
-        }
-    }
-    Ok(())
-}
-
 /// A control input: which landing the kernel runs.
 #[derive(serde::Deserialize)]
 struct Control {
@@ -487,7 +462,6 @@ impl MeasurementGate for Change10Gate {
 
     fn flags(&self, root: &Path, args: &[&str]) -> Result<(), String> {
         match args {
-            ["--record"] => record(root),
             ["--shadow"] => {
                 println!("{}", shadow_text(&shadow(root)?));
                 Ok(())
@@ -499,7 +473,7 @@ impl MeasurementGate for Change10Gate {
                 Ok(())
             }
             _ => Err(format!(
-                "{NAME}: unrecognised flags `{}`; --record, --table or --shadow",
+                "{NAME}: unrecognised flags `{}`; --table or --shadow",
                 args.join(" ")
             )),
         }

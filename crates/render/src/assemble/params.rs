@@ -1,5 +1,5 @@
 //! The parameter types beyond numbers and short vectors: a gradient, a list, a lookup table, a field and an image. A
-//! node declares one with `// @uniform <name>: <type> = <default>` (grammar version 2), and its value is a flat list of
+//! node declares one with `// @uniform <name>: <type> = <default>` and its value is a flat list of
 //! numbers like any other, so a stain's params, its canonical form and a saved stain hold it unchanged.
 //!
 //! | type | value | in the uniform block |

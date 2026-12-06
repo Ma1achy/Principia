@@ -17,7 +17,7 @@
 //! initial conditions of the reference's slice, not a field at a common physical time (each pixel's unit of time is
 //! its own `√(I³)` once the gauge is applied).
 //!
-//! **The reference** (chart_reference §5.1). The Python reference (`docs/reference/prin-rs/reference/tb.py`'s
+//! **The reference** (chart_reference §5.1). The Python reference (`prin-rs/reference/tb.py`'s
 //! `burrau_grid`, masses `(3, 4, 5)` at `(1, 3)`, `(−2, −1)`, `(1, −1)`) places the body at `numpy.linspace`'s nodes,
 //! `i·((b − a)/(n − 1)) + a` with the last node `b` exactly: a different operation order from `Φ`'s at `u = i/(n − 1)`,
 //! so the two agree to a calibrated tolerance, not bitwise (`validation::bodyplane`, `cargo xtask golden bodyplane`).

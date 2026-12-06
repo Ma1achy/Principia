@@ -1,4 +1,4 @@
-//! Region D's baked entry on the GPU (composition design § 8.2, § 8.4; `kernel::stage::decode::ThirdBodyDefaults`), from
+//! Region D's decode entry on the GPU (composition design § 8.2, § 8.4; `kernel::stage::decode::ThirdBodyDefaults`), from
 //! the WGSL `cargo xtask build-kernel` wrote. CI runs this file in the `gpu-kernel` job. The CPU half, the lowering row
 //! and the uniform, is `region_d_variant.rs`.
 //!

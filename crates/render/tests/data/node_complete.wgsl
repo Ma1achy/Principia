@@ -1,9 +1,8 @@
 // The complete example of a node: every declaration word, every control, control clause, format, port clause, subtype,
-// uniform type and default word of grammar version 3, in one colour node that draws a field through a lookup curve
+// uniform type and default word, in one colour node that draws a field through a lookup curve
 // and a gradient, with sites and an image as its extra settings. The descriptive lines are comments; the code is the
 // uniforms and `colour` below. Paste it into a colour node, or save it in your shaders folder, and the editor draws it
 // as it draws one of ours.
-// @version 3
 // @id examples/complete
 // @author The Principia authors
 // @licence CC0-1.0

@@ -155,8 +155,7 @@ ESCAPE  <=>  |Δn̂| over a window < tau    AND    E_rel > 0
   this `E_rel`.
 
 Measured on the config chart, ground truth = unbound and receding at `t = 30`. *These numbers predate R-29's `E_rel` (prin-rs's
-implementation uses `M_pair` only). To re-validate against check 2's independent ground truth (§2.4), with this
-legacy `t = 30` set kept as a comparison (R-95).*
+implementation uses `M_pair` only). To re-validate against check 2's independent ground truth (§2.4).*
 
 | criterion | fires | **precision** | recall | median `t` |
 |---|---|---|---|---|

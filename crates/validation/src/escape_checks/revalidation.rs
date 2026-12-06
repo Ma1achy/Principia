@@ -1,44 +1,27 @@
-//! `cargo xtask gate escape-revalidation` and `cargo xtask gate escape-precision` (TASK-M3-34): the escape rule's
-//! precision and recall re-measured with R-29's `E_rel`, against check 2's independent ground truth and against the
-//! legacy `t = 30` set kept as a comparison (pitfalls §2.2).
+//! `cargo xtask gate escape-revalidation` and `cargo xtask gate escape-precision`: the escape rule's precision and
+//! recall re-measured with `E_rel` against check 2's independent ground truth (pitfalls §2.2).
 //!
-//! **The legacy `t = 30` set** ([`legacy_truth`]): pitfalls §2.2's table's ground truth, "unbound and receding at
-//! `t = 30`", on the config chart, transcribed from prin-rs's classifier (`docs/reference/prin-rs/src/outcome.rs`,
-//! `escapes` with no distance gate): body `b` is unbound and receding where `½|Δv|² − M_pair/|Δr| > 0` (prin-rs's
-//! `rel_two_body`, the pair's mass only, its distance floored at `10⁻¹²`) and `Δr·Δv > 0`, `Δr` and `Δv` relative to
-//! the other two's centre of mass. It reads the state at the first sampling point at or after `t = 30` of the same
-//! harness march ([`super::march::SNAPSHOT_T`]); a march a collision ended before it is censored. The harness
-//! regenerates it on the two config slices (`config_stability` at its own `r_coll`, `config_basin` at `r_coll = 0`,
-//! [`legacy_slices`]) and checks it in as `fixtures/escape/legacy_t30.json` ([`LEGACY_FIXTURE`]); the gate scores against
-//! the checked-in set and reports how many labels a fresh regeneration differs in.
-//!
-//! **Scoring against it**: a firing by `t = 30` is a true positive where its escaper is one of the set's (any, for a
-//! triple ejection), a false positive otherwise; an unbound-and-receding pixel not fired on by then is a false negative.
-//!
-//! **`escape-revalidation`** ([`EscapeRevalidationGate`]): an input names a slice or two and a truth (`check2` or
-//! `legacy`) and a rule; it passes where the precision is at least the gate's threshold over at least
-//! [`check2::MIN_DECIDED_FIRINGS`] decided firings and, for the detector, the replay at the register's rule is the
-//! detector's own firing on every trajectory ([`replay::reproduces`]). Recall is recorded, not judged: late rather
-//! than wrong.
+//! **`escape-revalidation`** ([`EscapeRevalidationGate`]): an input names a slice or two and a rule; it passes where the
+//! precision is at least the gate's threshold over at least [`check2::MIN_DECIDED_FIRINGS`] decided firings and, for the
+//! detector, the replay at the register's rule is the detector's own firing on every trajectory
+//! ([`replay::reproduces`]). Recall is recorded, not judged: late rather than wrong.
 //!
 //! **`escape-precision`** ([`EscapePrecisionGate`]): on the re-validation set, the firings whose ground truth is bound
-//! (or another body's escape) are counted; it passes where that count is at most the gate's threshold, `0`, the
-//! measured precision (100.0%, as pre-R-29). Its controls are criteria that fire earlier: a larger `tau`, and the
-//! pre-fix energy-and-receding rule. Each has false positives, so each fails.
+//! (or another body's escape) are counted; it passes where that count is at most the gate's threshold, `0`. Its
+//! controls are criteria that fire earlier: a larger `tau`, and the pre-fix energy-and-receding rule. Each has false
+//! positives, so each fails.
 
-use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use kernel::generated::links::Defaults;
-use kernel::payload::DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION;
 
 use crate::gate::{Gate, GateConfig, GateReport, RegionCount, Regions, Verdict};
 
 use super::check2::{self, Tally};
 use super::gate::{energy_receding, Marched};
-use super::march::{self, PostEscape, Snapshot};
+use super::march::{self, PostEscape};
 use super::replay::{self, Rule};
 use super::tau_gap::{self, Slice};
 use super::GroundTruthOccupant;
@@ -48,246 +31,30 @@ pub const REVALIDATION_NAME: &str = "escape-revalidation";
 /// `escape-precision`'s name.
 pub const PRECISION_NAME: &str = "escape-precision";
 
-/// The checked-in legacy set, relative to the workspace root.
-pub const LEGACY_FIXTURE: &str = "fixtures/escape/legacy_t30.json";
+/// The pixels per side of the re-validation set (the sample of record, fixed before it was run).
+pub const REVALIDATION_N: usize = 64;
 
-/// The pixels per side of the legacy set and of the re-validation set (the sample of record, fixed before it was run).
-pub const LEGACY_N: usize = 64;
-
-/// The slices the legacy set is regenerated on, with their collision radii: `config_stability` at its own, and
-/// `config_basin` at 0. The plan is unclear here: at its own `r_coll = 0.02` every `config_basin` march ends in a
-/// collision by `t = 0.25` (measured: `d_min = 0.012` at the first close approach), which censors the whole slice; chose
-/// `r_coll = 0`, no collision terminal, as check 3 chose for `deep interior`, because a censored slice scores nothing.
-pub fn legacy_slices() -> [Slice; 2] {
+/// The re-validation set, check 2's populations: `config_stability` at its own `r_coll`, `config_basin` at 0 (at its
+/// own `r_coll = 0.02` every `config_basin` march ends in a collision by `t = 0.25`, which would leave nothing to
+/// score), and `deep interior` at check 3's.
+pub fn revalidation_slices() -> [Slice; 3] {
     [
         Slice {
             slice: "config_stability".into(),
-            n: LEGACY_N,
+            n: REVALIDATION_N,
             r_coll: None,
         },
         Slice {
             slice: "config_basin".into(),
-            n: LEGACY_N,
+            n: REVALIDATION_N,
             r_coll: Some(0.0),
         },
-    ]
-}
-
-/// The re-validation set, check 2's populations: `config_stability` at its own `r_coll`, `config_basin` at 0, and
-/// `deep interior` at check 3's.
-pub fn revalidation_slices() -> [Slice; 3] {
-    let [a, b] = legacy_slices();
-    [
-        a,
-        b,
         Slice {
             slice: "deep_interior".into(),
-            n: LEGACY_N,
+            n: REVALIDATION_N,
             r_coll: Some(super::check3::R_COLL),
         },
     ]
-}
-
-/// The legacy ground truth of one pixel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Legacy {
-    /// The bodies unbound and receding at `t = 30`, a bit each; at least one.
-    Escapes(u8),
-    /// None is.
-    Bound,
-    /// The march ended before `t = 30`.
-    Censored,
-}
-
-impl Legacy {
-    /// Its word in the checked-in set: `B`, `C`, or `E` and the bodies.
-    pub fn word(&self) -> String {
-        match self {
-            Legacy::Bound => "B".into(),
-            Legacy::Censored => "C".into(),
-            Legacy::Escapes(mask) => {
-                let mut s = "E".to_owned();
-                for b in 0..3 {
-                    if mask & (1 << b) != 0 {
-                        s += &b.to_string();
-                    }
-                }
-                s
-            }
-        }
-    }
-
-    /// The truth a word names.
-    pub fn parse(word: &str) -> Result<Self, String> {
-        match word {
-            "B" => Ok(Legacy::Bound),
-            "C" => Ok(Legacy::Censored),
-            w if w.starts_with('E') && w.len() > 1 => {
-                let mut mask = 0u8;
-                for c in w[1..].chars() {
-                    let b = c.to_digit(10).filter(|&b| b < 3).ok_or(format!("`{w}`"))?;
-                    mask |= 1 << b;
-                }
-                Ok(Legacy::Escapes(mask))
-            }
-            w => Err(format!("no legacy label `{w}`")),
-        }
-    }
-}
-
-/// prin-rs's `escapes(s, m, b, 0)` (the module's note): body `b` unbound from the other two by the pair's mass alone,
-/// and receding from their centre of mass.
-pub fn legacy_escapes(m: &[f64; 3], s: &Snapshot, b: usize) -> bool {
-    let (i, j) = ((b + 1) % 3, (b + 2) % 3);
-    let mp = m[i] + m[j];
-    let v = |k: usize| [s.p[k][0] / m[k], s.p[k][1] / m[k]];
-    let (vi, vj, vb) = (v(i), v(j), v(b));
-    let dr: [f64; 2] =
-        std::array::from_fn(|x| s.r[b][x] - (m[i] * s.r[i][x] + m[j] * s.r[j][x]) / mp);
-    let dv: [f64; 2] = std::array::from_fn(|x| vb[x] - (m[i] * vi[x] + m[j] * vj[x]) / mp);
-    let spec = 0.5 * (dv[0] * dv[0] + dv[1] * dv[1]) - mp / dr[0].hypot(dr[1]).max(1e-12);
-    spec > 0.0 && dr[0] * dv[0] + dr[1] * dv[1] > 0.0
-}
-
-/// The legacy truth of `run` from masses `m` (the module's note).
-pub fn legacy_truth(m: &[f64; 3], run: &PostEscape) -> Legacy {
-    match run.snapshot {
-        None => Legacy::Censored,
-        Some(s) => {
-            let mask = (0..3)
-                .filter(|&b| legacy_escapes(m, &s, b))
-                .fold(0u8, |a, b| a | 1 << b);
-            if mask == 0 {
-                Legacy::Bound
-            } else {
-                Legacy::Escapes(mask)
-            }
-        }
-    }
-}
-
-/// The confusion of `runs` against the legacy labels `truth`: firings by the snapshot's time, `t = 30`.
-pub fn legacy_tally(runs: &[PostEscape], truth: &[Legacy]) -> Tally {
-    let mut t = Tally {
-        n: runs.len(),
-        ..Tally::default()
-    };
-    for (r, l) in runs.iter().zip(truth) {
-        let fired = r.firing.filter(|f| f.t <= march::SNAPSHOT_T);
-        match (fired, l) {
-            (Some(f), Legacy::Escapes(mask))
-                if f.detail == DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION
-                    || mask & (1 << f.escaper) != 0 =>
-            {
-                t.tp += 1
-            }
-            (Some(_), Legacy::Censored) => t.fired_censored += 1,
-            (Some(_), _) => t.fp += 1,
-            (None, Legacy::Escapes(_)) => {
-                t.fn_ += 1;
-                t.fn_late += usize::from(r.firing.is_some());
-            }
-            (None, Legacy::Bound) => t.tn += 1,
-            (None, Legacy::Censored) => t.censored += 1,
-        }
-    }
-    t
-}
-
-/// The checked-in legacy set.
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct LegacySet {
-    /// What it is.
-    pub description: String,
-    /// The time it is read at, canonical.
-    pub t: f64,
-    /// Each slice's labels.
-    pub slices: Vec<LegacySlice>,
-}
-
-/// One slice of the legacy set.
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct LegacySlice {
-    /// The slice.
-    pub slice: String,
-    /// Pixels per side.
-    pub n: usize,
-    /// Its collision radius; null for its own.
-    pub r_coll: Option<f64>,
-    /// Each row of pixels from the bottom, its labels ([`Legacy::word`]) left to right, separated by spaces.
-    pub rows: Vec<String>,
-}
-
-/// The legacy set regenerated by the harness on [`legacy_slices`].
-pub fn regenerate() -> Result<LegacySet, String> {
-    let mut slices = Vec::new();
-    for s in legacy_slices() {
-        let m = s.marched()?;
-        slices.push(LegacySlice {
-            slice: s.slice.clone(),
-            n: s.n,
-            r_coll: s.r_coll,
-            rows: m
-                .runs
-                .iter()
-                .zip(&m.pop.ics)
-                .map(|(r, ic)| legacy_truth(&ic.m, r).word())
-                .collect::<Vec<_>>()
-                .chunks(s.n)
-                .map(|row| row.join(" "))
-                .collect(),
-        });
-    }
-    Ok(LegacySet {
-        description: "The legacy t = 30 ground truth (pitfalls §2.2's table): per pixel of the config slices, the bodies \
-                      unbound by the pair's mass alone and receding at the first sampling point at or after t = 30 \
-                      (prin-rs outcome.rs `escapes`, no distance gate), B for none, C where the march ended before; \
-                      regenerated by `cargo xtask gate escape-revalidation --write-legacy` under Heggie × RK4."
-            .into(),
-        t: march::SNAPSHOT_T,
-        slices,
-    })
-}
-
-/// The checked-in legacy set under the workspace `root`.
-pub fn read_legacy(root: &Path) -> Result<LegacySet, String> {
-    let path = root.join(LEGACY_FIXTURE);
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-/// The checked-in labels of `slice`, parsed, with how many a fresh regeneration on `m` differs in.
-fn checked_in(set: &LegacySet, slice: &Slice, m: &Marched) -> Result<(Vec<Legacy>, usize), String> {
-    let s = set
-        .slices
-        .iter()
-        .find(|s| s.slice == slice.slice && s.n == slice.n && s.r_coll == slice.r_coll)
-        .ok_or(format!(
-            "the legacy set has no `{}` at n = {}, r_coll {:?}",
-            slice.slice, slice.n, slice.r_coll
-        ))?;
-    let labels = s
-        .rows
-        .iter()
-        .flat_map(|row| row.split_whitespace())
-        .map(Legacy::parse)
-        .collect::<Result<Vec<_>, _>>()?;
-    if labels.len() != m.runs.len() {
-        return Err(format!(
-            "the legacy set's `{}` has {} labels for {} pixels",
-            s.slice,
-            labels.len(),
-            m.runs.len()
-        ));
-    }
-    let differ = labels
-        .iter()
-        .zip(m.runs.iter().zip(&m.pop.ics))
-        .filter(|(l, (r, ic))| **l != legacy_truth(&ic.m, r))
-        .count();
-    Ok((labels, differ))
 }
 
 /// Which firings an input scores.
@@ -307,9 +74,6 @@ pub enum Scored {
 struct Input {
     description: String,
     populations: Vec<Slice>,
-    /// `check2` or `legacy`; `escape-precision` reads `check2` only.
-    #[serde(default)]
-    truth: Option<String>,
     /// `detector`, `replay` or `energy_receding`.
     rule: String,
     /// For `replay`: the `tau`; null for the register's.
@@ -392,7 +156,7 @@ pub fn sum(ts: &[Tally]) -> Tally {
     })
 }
 
-/// An input's populations marched, its truth and rule.
+/// An input's populations marched, and its rule.
 fn read(
     name: &str,
     fixture: &serde_json::Value,
@@ -416,12 +180,6 @@ fn read(
 /// `escape-revalidation` (the module's note).
 pub struct EscapeRevalidationGate;
 
-/// The workspace root the gate binary was given, for the checked-in legacy set; set by [`Gate::flags`] or found from
-/// the crate's own location.
-fn workspace_root() -> std::path::PathBuf {
-    crate::import::root()
-}
-
 impl Gate for EscapeRevalidationGate {
     fn name(&self) -> &'static str {
         REVALIDATION_NAME
@@ -434,45 +192,15 @@ impl Gate for EscapeRevalidationGate {
         fixture: &serde_json::Value,
     ) -> Result<GateReport, String> {
         let (input, scored, pops) = read(name, fixture)?;
-        let legacy = match input.truth.as_deref() {
-            Some("check2") | None => false,
-            Some("legacy") => true,
-            Some(other) => {
-                return Err(format!(
-                    "refused: {name}: no truth `{other}` (check2, legacy)"
-                ))
-            }
-        };
-        let set = if legacy {
-            Some(read_legacy(&workspace_root()).map_err(|e| format!("refused: {name}: {e}"))?)
-        } else {
-            None
-        };
-        let mut scatter = vec![format!(
-            "rule {scored:?}, truth {}",
-            if legacy { "legacy t = 30" } else { "check 2" }
-        )];
+        let mut scatter = vec![format!("rule {scored:?}")];
         let mut negative = Vec::new();
         let mut tallies = Vec::new();
         let mut reproduced = true;
-        for (slice, m) in input.populations.iter().zip(&pops) {
+        for m in &pops {
             let runs = firings(m, scored);
-            let t = if let Some(set) = &set {
-                let (labels, differ) =
-                    checked_in(set, slice, m).map_err(|e| format!("refused: {name}: {e}"))?;
-                scatter.push(format!(
-                    "{}: against the checked-in legacy set ({differ} of {} labels differ in a fresh regeneration, \
-                     reported): {}",
-                    m.pop.name,
-                    labels.len(),
-                    tally_line(&legacy_tally(&runs, &labels))
-                ));
-                legacy_tally(&runs, &labels)
-            } else {
-                let scores = check2::score(&m.pop, &runs);
-                scatter.push(check2::report(m.pop.name, &m.pop, &runs, &scores));
-                check2::tally(&scores, false)
-            };
+            let scores = check2::score(&m.pop, &runs);
+            scatter.push(check2::report(m.pop.name, &m.pop, &runs, &scores));
+            let t = check2::tally(&scores, false);
             if scored == Scored::Detector {
                 let (bad, first) = unreproduced(m);
                 reproduced &= bad == 0;
@@ -508,24 +236,6 @@ impl Gate for EscapeRevalidationGate {
             negative_results: negative,
         })
     }
-
-    fn flags(&self, root: &Path, args: &[&str]) -> Result<(), String> {
-        match args {
-            ["--write-legacy"] => {
-                let set = regenerate()?;
-                let path = root.join(LEGACY_FIXTURE);
-                let text = serde_json::to_string_pretty(&set).map_err(|e| e.to_string())?;
-                std::fs::write(&path, text + "\n")
-                    .map_err(|e| format!("{}: {e}", path.display()))?;
-                println!("wrote {}", path.display());
-                Ok(())
-            }
-            _ => Err(format!(
-                "escape-revalidation: unrecognised flags `{}`; use `--write-legacy`",
-                args.join(" ")
-            )),
-        }
-    }
 }
 
 /// `escape-precision` (the module's note).
@@ -543,12 +253,7 @@ impl Gate for EscapePrecisionGate {
         fixture: &serde_json::Value,
     ) -> Result<GateReport, String> {
         let (input, scored, pops) = read(name, fixture)?;
-        if input.truth.as_deref().is_some_and(|t| t != "check2") {
-            return Err(format!(
-                "refused: {name}: escape-precision reads check 2's truth only"
-            ));
-        }
-        let mut scatter = vec![format!("rule {scored:?}, truth check 2")];
+        let mut scatter = vec![format!("rule {scored:?}")];
         let mut tallies = Vec::new();
         for m in &pops {
             let runs = firings(m, scored);
@@ -619,7 +324,7 @@ pub fn burrau_firing(rule: Rule) -> Option<(f64, u32)> {
 }
 
 /// `tau-gap --propose` (REQ-EVT-025): the confirmed `tau` the gap sets, with the gap, the outcomes across its middle,
-/// precision and recall at it on both ground truths, and the Burrau anchor.
+/// precision and recall at it on check 2's ground truth, and the Burrau anchor.
 pub fn propose_tau() -> Result<String, String> {
     let slices = revalidation_slices();
     let pops = slices
@@ -655,8 +360,7 @@ pub fn propose_tau() -> Result<String, String> {
             m.pop.name, x.changed, x.gained, x.fp_low, x.fp_high
         );
     }
-    out += "\nPrecision and recall by tau (check 2, judged firings by T_h/2; legacy t = 30 on the config slices):\n";
-    let set = read_legacy(&workspace_root()).ok();
+    out += "\nPrecision and recall by tau (check 2, judged firings by T_h/2):\n";
     let mut taus = vec![
         1e-3,
         2e-3,
@@ -675,14 +379,10 @@ pub fn propose_tau() -> Result<String, String> {
     for tau in taus {
         let rule = Rule { tau, window };
         let mut line = format!("- tau {tau:.4e}:");
-        for (slice, m) in slices.iter().zip(&pops) {
+        for m in &pops {
             let runs = firings(m, Scored::Replay(rule));
             let t = check2::tally(&check2::score(&m.pop, &runs), false);
             line += &format!(" {} TP {} FP {} FN {}", m.pop.name, t.tp, t.fp, t.fn_);
-            if let Some((labels, _)) = set.as_ref().and_then(|s| checked_in(s, slice, m).ok()) {
-                let l = legacy_tally(&runs, &labels);
-                line += &format!(" (legacy TP {} FP {} FN {})", l.tp, l.fp, l.fn_);
-            }
             line += ";";
         }
         line += &format!(

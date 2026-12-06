@@ -1,4 +1,3 @@
-// @version 2
 // Chazy's status stain (drill-down §10.6), a built-in occupant of the `colour` slot: one colour per class of
 // `chazy_status`, the classifier's working states beside what it has committed to. Read it beside a final-motion map:
 // that one says what, this one says how sure. The input is the field's class code, `0..7`: committed, B-stable,

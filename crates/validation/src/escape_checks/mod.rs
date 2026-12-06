@@ -46,7 +46,7 @@ use march::PostEscape;
 /// Check 1 as prin-rs recorded it: the shipped criterion's firings, integrated past firing, all still unbound.
 pub const CHECK1_PRIN_RS: &str = "check 1 (integrate past firing; nothing re-binds): passed in prin-rs. Of the \
 trajectories the shipped criterion `|Δn| over a window < τ AND E_rel > 0` fires on, 1.0000 are still unbound at +1, \
-+2, +4, +8 sync boundaries and at 3·t_max, in every region tested (docs/reference/prin-rs/FINDINGS.md §4, \
++2, +4, +8 sync boundaries and at 3·t_max, in every region tested (prin-rs/FINDINGS.md §4, \
 \"Termination: what counts as an outcome\").";
 
 /// The harness horizon as a multiple of the slice's own horizon `t_max`, proposed: prin-rs's check 1 read its firings

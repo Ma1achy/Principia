@@ -122,6 +122,7 @@ delete its line when it's done.
   shadow march is not built). The trajectory interface (`engine::trajectory::Integrated`) marches Heggie × RK4
   whatever the sim key names.
 - **Recreating a record is not yet wired into the GUI's record reading.** `engine::embed_payload::recreate` and `Recreation::reuse_stored` have no caller outside tests, so a refused record or a stored payload not to be reused is not yet acted on by the app.
+- **The kernel's `stage::decode` entries (`*Defaults::ENTRY`) are still compiled per chart.** No pair is baked in the engine any more (the lowering names a registered chart, nothing counts entries), but the entries stay as the GPU's test and parity entries (`baked_cap_gpu`, `region_d_variant_gpu`, the decode-stage cross-backend checks). Deleting them is a kernel change with a WGSL re-emit, and takes those GPU tests with it.
 - **The GUI still holds chart code of its own** (one chart system, the last of step c). Its saved-chart record
   (`gui/src/explore/manifold_view/saved.rs`: `SavedChart`, its settings JSON, `holds`, `split`, the active-chart mark)
   sits beside `engine::path::saved::Saved`; the engine refuses pan, zoom and tilt of a `Map::Saved` view, so a saved

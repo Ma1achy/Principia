@@ -25,8 +25,7 @@ This is axiom 4 ("charts lower; they do not interpret") made literal: the resolu
 
 *15 Nov 2026 (TASK-M2-59; REQ-CHART-094): ported from `principia_chart_composition.md` § 7 and § 11, as R-837, R-839,
 R-872, R-925, R-926, R-935 and R-1012 rule them.* The composition design gave a composed pair three ways to run:
-**uniform affine** (both axes latent directions, `Latent`'s uniforms), a **baked entry** (the gallery's pairs and those
-inside the cap, each a compute entry) and **CPU batch** (everything else: f64 on the CPU, each start rounded once to
+**uniform affine** (both axes latent directions, `Latent`'s uniforms), a **registered chart** (a pair of rows a registered chart closes on, evaluated as that chart) and **CPU batch** (everything else: f64 on the CPU, each start rounded once to
 f32, the IC buffer filled, then the integrator, a re-render per view, labelled). Under R-926 (items 5 and 6) the third is
 how **every** view is filled, live or not, the coarse cover in motion and refinement at rest: the CPU evaluates every
 chart in f64 and the integrator reads the narrowed records, with no chart code in the integrator and no inverse on that
@@ -52,17 +51,10 @@ fragment side: a chart with closed-form code takes its generated WGSL, one with 
   Rust compiled to WebAssembly, a coarse cover in motion and the exact view at rest, with no route label of its own
   (R-1012, RQ-817 (a); R-889's "labelled and not live" reads "as natively"). The share of charts whose wasm evaluation of a
   coarse cover fits one frame at 60 Hz is measured and reported, labelling nothing (TASK-M8-102, REQ-CHART-155).
-- **The cap** (R-837, RQ-716 (a)). The GPU decode, canonicalise and encode entries stay as test entries, the cross-backend
-  parity checks and the agreement presets that compare the fragment's generated code (R-935, RQ-765 (a)). Their cap is 4
-  baked entries beyond the gallery, counted as entries (a pair under two link sets is two), decode-only, created on first
-  use; a first use may take a compile, accepted as an exception to REQ-PERF-006's "every chart at startup". `SuvakovPlane`
-  counts as one of the 4. The value lives in one ledger constant, tested by `baked_cap`. Its criterion is the composition
-  design's § 11, C1 to C5, written before the first measurement; C3's 2 s start-up limit is the Mac's, issue #427 setting
-  any Vulkan and Windows budget from its own measurements (R-872). R-837's "past the cap a pair runs as CPU batch,
-  labelled" is moot under R-926, every chart being evaluated on the CPU. The cap and REQ-PERF-116 are retired as moot
-  once the fragment pipeline's compile time and module size with every generated chart section have been measured, on
-  the Mac and on lavapipe, against C3's limit, the criterion as R-837's measurement wrote it; until that measurement is
-  reported the cap stands (R-935).
+- **No cap.** The GPU decode, canonicalise and encode entries stay as test entries, the cross-backend parity checks and
+  the agreement presets that compare the fragment's generated code. No pair is baked as an entry of its own and
+  nothing counts or caps entries: a registered chart is evaluated on the CPU like every other, and no ledger constant
+  or test stands for a count.
 
 ---
 

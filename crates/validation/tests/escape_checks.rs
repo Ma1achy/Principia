@@ -185,7 +185,6 @@ fn synthetic(t_h: f64, d: impl Fn(f64) -> f64, e: f64, stop: Stop) -> PostEscape
         marks: Vec::<Mark>::new(),
         stop,
         quantum: 0.125,
-        snapshot: None,
     }
 }
 

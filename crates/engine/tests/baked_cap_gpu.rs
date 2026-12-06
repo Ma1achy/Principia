@@ -1,35 +1,23 @@
-//! The baked entries on the GPU (composition design § 11, § 13 V1; `engine::variants`), from the WGSL `cargo xtask
-//! build-kernel` wrote. CI runs this file in the `gpu-kernel` job.
+//! V1's decode-time measurement on the GPU (composition design § 13 V1), from the WGSL `cargo xtask build-kernel` wrote.
+//! CI runs this file in the `gpu-kernel` job.
 //!
-//! **The criteria**, each written before the first run:
-//! - `baked_cap_created_once_gpu`: making the decode pipelines creates none; the first switch to the virial pair
-//!   creates its pipeline, the one creation of the run, through the compute entry point on the device; a second switch
-//!   and a switch to the latent plane create none.
-//! - `baked_cap_v1_decode_time`: on a probe grid every arm decodes every probe, untagged, to a finite state; the
-//!   second linear arm's states equal the first's, and the power and log arms' differ from linear's, so the warp word
-//!   reaches the kernel and the timing compares different work. Then the four arms are timed (`validation::warp_time`)
-//!   and the reading printed with its backend, fixed-cost share and verdict, each ratio finite. The time is a
-//!   measurement: it is reported, never asserted, and no warp is baked on it here.
+//! **The criterion**, written before the first run: `baked_cap_v1_decode_time`: on a probe grid every arm decodes every
+//! probe, untagged, to a finite state; the second linear arm's states equal the first's, and the power and log arms'
+//! differ from linear's, so the warp word reaches the kernel and the timing compares different work. Then the four arms
+//! are timed (`validation::warp_time`) and the reading printed with its backend, fixed-cost share and verdict, each
+//! ratio finite. The time is a measurement: it is reported, never asserted, and no warp is baked on it here.
 //!
-//! **Controls**, each of which must fail: the pipelines made anew at each switch; the power arm with its warp word
-//! zeroed.
+//! **Control**, which must fail: the power arm with its warp word zeroed.
 //!
 //! **Domain** (pitfalls §10): the decode alone, its inputs held fixed; no trajectory.
 
 use std::path::{Path, PathBuf};
 
-use engine::chart_authoring::lowering::{resolve_spec, Lowering};
-use engine::chart_authoring::registry::{AxisSpec, ChartSpec, Registry};
-use engine::chart_authoring::validate::validate_spec;
-use engine::compute::pipelines_created;
 use engine::contract::fast_math::FastMath;
 use engine::decode_dispatch::DecodeStage;
-use engine::variants::DecodePipelines;
 use kernel::chart::warp::WarpKind;
 use kernel::decode::Ic;
-use kernel::stage::decode::{
-    DecodeMode, DecodeVariant, MixedAlphaVirialDefaults, MixedMu1AlphaDefaults,
-};
+use kernel::stage::decode::{DecodeMode, MixedMu1AlphaDefaults};
 use validation::gpu::GpuHarness;
 use validation::negative_control;
 use validation::warp_time::{grid, measure, overhead, read, verdict, Arm, REPEATS, ROUNDS, SIDE};
@@ -47,61 +35,6 @@ fn wgsl() -> String {
 fn harness() -> GpuHarness {
     GpuHarness::new().expect("a GPU device")
 }
-
-fn lowering(h: &str, v: &str) -> Lowering {
-    let spec = ChartSpec::new(AxisSpec::pick(h), AxisSpec::pick(v), [0.0; 8]);
-    let valid = validate_spec(&Registry::standard(), &spec).expect("a registered pair validates");
-    resolve_spec(&valid).lowering
-}
-
-// ── baked_cap_created_once_gpu ───────────────────────────────────────────────────────────────────────────────────
-
-/// Switches to the virial pair twice, then to the latent plane; `fresh` makes the pipelines anew at each switch.
-fn check_created_once_gpu(fresh: bool) {
-    let h = harness();
-    let wgsl = wgsl();
-    let virial = lowering("α", "Q");
-    let latent = lowering("z_α", "z_β");
-    let before = pipelines_created();
-    let mut pipelines = DecodePipelines::new(wgsl.clone(), FastMath::default());
-    assert_eq!(
-        pipelines_created(),
-        before,
-        "making the pipelines created one"
-    );
-    for _ in 0..2 {
-        if fresh {
-            pipelines = DecodePipelines::new(wgsl.clone(), FastMath::default());
-        }
-        let made = pipelines
-            .apply(h.device(), &virial)
-            .expect("the virial entry compiles");
-        assert!(made.is_some(), "the virial pair has its pipeline");
-    }
-    let none = pipelines.apply(h.device(), &latent).expect("no entry");
-    assert!(none.is_none(), "a uniform chart has no entry");
-    let created = pipelines_created() - before;
-    assert_eq!(
-        created, 1,
-        "the baked pair's pipeline created {created} times, not once"
-    );
-    assert_eq!(
-        pipelines.made().collect::<Vec<_>>(),
-        [MixedAlphaVirialDefaults::ENTRY]
-    );
-}
-
-#[test]
-fn baked_cap_created_once_gpu() {
-    check_created_once_gpu(false);
-}
-
-negative_control!(
-    baked_cap_created_once_gpu,
-    "the pipelines made anew at each chart switch",
-    expected = "not once",
-    check_created_once_gpu(true)
-);
 
 // ── baked_cap_v1_decode_time ─────────────────────────────────────────────────────────────────────────────────────
 

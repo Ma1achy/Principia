@@ -582,7 +582,7 @@ pub fn spec_of(name: &str) -> ChartSpec {
         let dir = |q| AxisSpec::of(Primitive::Direction(q));
         return ChartSpec::new(dir(l.q1), dir(l.q2), l.z0);
     }
-    let (h, v, _, _) = PAIRS
+    let (h, v, _) = PAIRS
         .iter()
         .find(|p| p.2 == name)
         .unwrap_or_else(|| panic!("{name}: no registered pair"));

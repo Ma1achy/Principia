@@ -253,7 +253,7 @@ against the code.
 | Exists | Where | Used here as |
 |---|---|---|
 | Four axis kinds, "a closed set"; "no fifth" | chart_decoder_contract Part 3; `chart_authoring::axis::AxisKind`; REQ-CHART-004 | every primitive declares one (§ 3) |
-| Axis kinds lower, never interpreted | core_design seam 2; lowering Parts 1 to 4; REQ-CHART-004 | a pair runs on the GPU only as a baked entry (§ 7) |
+| Axis kinds lower, never interpreted | core_design seam 2; lowering Parts 1 to 4 | a registered pair is the registered chart, evaluated on the CPU (§ 7) |
 | `Mixed<H, V, P>`, any two quantities, the other six frozen | `kernel::chart::mixed`; chart_reference §1.3; REQ-CHART-008 | the pair's home |
 | Warps and the linear option | R-471, R-506, R-508; `kernel::chart::energy::{Mapping, Mapped}`, TASK-M2-37's | the warp slot of each axis (§ 4) |
 | Extension types, primary ranges | R-407, R-408, R-472, R-537; chart_reference §5.4 | each primitive's natural type (§ 3) |
@@ -279,7 +279,7 @@ field is not serialised, so the canonical form (gui_state_contract §2; R-484) a
 ```
 Axis    (independent): primitive or combination · warp · extension type · what it holds fixed
 Chart   (optional, couples both axes): pair map · constraints (hold E, hold L_z)
-Lower   (one of three): uniform affine · baked entry · CPU batch        ← a label, never a refusal
+Lower   (one of three): uniform affine · registered chart · CPU batch        ← a label, never a refusal
 ```
 
 An axis written alone is independent. § 5 says each place where that is not so. In the CPU authoring layer:
@@ -915,7 +915,7 @@ of rank 2 (§ 12).
 
 | Label | Meaning |
 |---|---|
-| `live` | uniform affine, or a baked entry |
+| `live` | uniform affine, or a registered chart |
 | `CPU batch: not baked` | closed-form, past the cap (§ 11) or not in the baked set |
 | `CPU batch: numerical` | a numerical inverse: its branch rule and seam shown |
 | `ray-degenerate` | a line of pixels is one system; areas are not system fractions (contract Part 5) |
@@ -1023,7 +1023,7 @@ The model's § 0.6 says the same. What this design's own sections owe: § 8's re
 | Way | Which pairs | What runs | Navigation |
 |---|---|---|---|
 | **Uniform affine** | both axes latent directions | `Latent`, its `z₀, q₁, q₂` | live, uniforms only |
-| **Baked entry** | the gallery's, and the pairs inside the cap | a `#[spirv(compute)]` entry, lowering Part 4 | live, uniforms only |
+| **Registered chart** | the pair of rows a registered chart closes on | the chart itself, evaluated on the CPU in f64 | live, uniforms only |
 | **CPU batch** | everything else | f64 on the CPU, each start rounded once to f32, the IC buffer filled, then the integrator | not live: a re-render per view, labelled |
 
 **As ruled (R-926 items 5 to 8, R-925; carried 14 Nov 2026).** The CPU evaluates every chart in f64 and the GPU only
@@ -1037,9 +1037,10 @@ with none the table route, never a refusal (R-925 item 1); and the GPU decode en
 
 ### 7.1 What runs on the GPU
 
-`axis kinds` never reach the kernel, and nothing dispatches on them (REQ-CHART-004). A `DecodeVariant` wrapper, as in
-`stage::decode`, is what a baked pair is. The composed chart's `resolve` looks its `(H, V, M)` up in the baked table; a
-hit returns the entry, a miss returns `CpuBatch`.
+`axis kinds` never reach the kernel, and nothing dispatches on them. The composed chart's `resolve`
+looks its `(H, V, M)` up among the registered pairs (`chart_authoring::registry::PAIRS`); a hit returns the registered
+chart, a miss returns `CpuBatch`. No compute entry stands behind a registered chart: `stage::decode`'s `DecodeVariant`
+entries are test and parity entries, and no pair is baked.
 
 ### 7.2 CPU batch
 
@@ -1954,7 +1955,6 @@ Each with a control (R-176), named here and owned by a task.
 | `symmetry_filter_fixed_velocity` | the owner's: on a fixed-velocity shape-sphere chart, the `p_ρ = (0.1, 0.1)`, `p_λ = (0, 0)` fixture relative to `ρ̃` on `+x`, the test first asserts `Π·p ≠ p` after signed `C`, then that the filter blanks nothing and reads "no duplicates in this chart"; the same chart at `p_ρ = (0.1, 0)` does blank | the partner check removed, blanking by the map's `(θ, π − φ)` alone | TASK-M2-84 (R-916; *was* TASK-M8-120) |
 | `symmetry_filter_toggle` | the toggle on the chart's panel and in the export dialog; its no-partners state; one click to the full disc with no new run | the toggle left live with no partners | TASK-M8-120 |
 | `symmetry_filter_statement` | the legend and sidecar state the canonical choice; a paper-frame preset opens with it on, any other chart with it off | the statement dropped; the default on for every chart | TASK-M8-120; its region-D area check TASK-M2-84 (REQ-CHART-176) (R-916; *was* TASK-M8-120) |
-| `baked_cap` | baked pairs in `stage::decode` at or under the ledger's constant | one entry over | TASK-M4-33 |
 | `combination_class` (RQ-816 (a), applied per R-369; listed for the owner's veto, physics review 5902556608; *was* `excluded_primitives`) | a row with an inverse naming a binary phase, eccentricity, impact parameter or fixed `k` registers (R-847 reverses R-669, the guard's only reason); a typed combination with no registered inverse, a registered `none` row typed as an expression included, takes R-849's general numerical solve, which (i) is distinguishable from a registered numerical inverse, stating the coordinates it solves for, its branch rule, its seams and its convergence per pixel (REQ-CHART-145); (ii) the `SizeOnly`, `NoWarpWritten`, `AxisAndHold` and `SameQuantity` refusals still apply to it; (iii) `NoJointInverse` is raised only for a registered `none` row picked as an axis (REQ-CHART-096). *Was:* "no row with an inverse names a binary phase, eccentricity, impact parameter or fixed `k` (R-669); R-847 reverses R-669, so what this guard becomes is RQ-816, nothing chosen here" | a binary-phase row refused; the general solve reported as a registered numerical inverse; a size-only typed combination accepted (*was* "one added") | TASK-M2-66 (R-916; *was* TASK-M4-33) |
 | `region_d_native` | § 8.8's table: read-back within tolerance **and** the paper's three separations in the paper's own frame against the decoded state, eq. 4's energy on AA rows | `d` dropped on both sides; bodies 0, 1 swapped at unequal masses; `η` mirrored | TASK-M2-75 |
 | `preset_paper_coords` | § 20's table: the same oracle per frame; offsets below the working float at f64 only, neighbours distinct | the same three; a sub-resolution row at f32 | TASK-M2-77 |

@@ -441,22 +441,6 @@ pub const DISPATCH_CHUNK_SUBSTEPS: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
-/// The axis cap, 4: the most decode entries the kernel bakes beyond the gallery's twelve, counted as entries (a pair
-/// under two link sets is two), each decode-only and created on first use (composition design § 11; lowering contract,
-/// "Composed charts"). `engine::variants` and its `baked_cap` test read it. Admissible as expressed in canonical units: an
-/// entry count, no unit.
-pub const BAKED_CAP: ConstantBuilder = ConstantBuilder {
-    name: "baked_cap",
-    value: Some(Value::Exact(4.0)),
-    class: Some(Admissibility::CanonicalUnits),
-    citation: Some(Citation::Corpus {
-        file: "docs/design/principia_chart_composition.md",
-        section: "11. The axis cap",
-    }),
-    relative_basis: None,
-    provisional: None,
-};
-
 const COMPOSITION_HONESTY: Citation = Citation::Corpus {
     file: "docs/design/principia_chart_composition.md",
     section: "17.11 Honesty",
@@ -1988,7 +1972,6 @@ pub const REGISTER: &[ConstantBuilder] = &[
     FORWARD_TABLE_CHUNK,
     SURVEY_QUAD_SIDE,
     DISPATCH_CHUNK_SUBSTEPS,
-    BAKED_CAP,
     BLEND_HOLD_STEPS,
     FOLD_AREA_FLOOR,
     MU_MAX,

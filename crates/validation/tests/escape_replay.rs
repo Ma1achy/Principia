@@ -1,21 +1,18 @@
-//! The escape rule replayed on the harness march (`validation::escape_checks::replay`; TASK-M3-34), and the legacy
-//! `t = 30` truth:
+//! The escape rule replayed on the harness march (`validation::escape_checks::replay`):
 //! - `escape_replay_marks_are_the_kernels`: the replay's window marks at the register's window are the kernel's
 //!   `is_mark`, on the sync grid and on a macro-step grid. Control: a window of 0.41.
 //! - `escape_replay_is_the_detector`: on a `config stability` pixel that fires and on the Burrau anchor's march, the
 //!   replay at the register's rule fires where the detector fired, with its escaper and `detail`. Control: the replay
 //!   at another window.
-//! - `escape_legacy_truth_takes_the_pair_mass`: prin-rs's legacy test reads the pair's mass alone: a body unbound by
-//!   it and bound by the total mass is an escaper of the legacy truth. Control: the total mass in its place.
 //! - `escape_burrau_label_band`: the Burrau label's firing time against `tau`, as the PR reports it: 157.6 of S&P's
 //!   units at `1e-3`, in `[50, 100]` at `3e-3`, naming the lightest body. Control: `2e-3`, which fires at 123.
 //!
 //! **Domain**: f64, Heggie × RK4 as the field backend marches it; the population measurements are the gates'
 //! (`cargo xtask gate tau-gap`, `escape-revalidation`, `escape-precision`, `escape-window-ladder`).
 
-use validation::escape_checks::march::{self, Snapshot};
+use validation::escape_checks::march;
 use validation::escape_checks::replay::{self, Rule};
-use validation::escape_checks::revalidation::{self, burrau_firing, Legacy};
+use validation::escape_checks::revalidation::{self, burrau_firing};
 use validation::escape_checks::{config_stability, GroundTruthOccupant};
 use validation::ground_truth::tiers::BURRAU_WINDOW;
 use validation::negative_control;
@@ -80,60 +77,6 @@ negative_control!(
     "the replay at another window",
     expected = "the replay does not fire where the detector did",
     check_detector(0.8)
-);
-
-/// Body 2 at distance 10 from the other two (unit masses at ±0.5), receding at speed `v`: unbound by the pair's mass
-/// 2 for `½v² > 2/10`, by the total mass 3 only for `½v² > 3/10`. `v = 0.7` lies between.
-fn between() -> (Snapshot, [f64; 3]) {
-    let m = [1.0, 1.0, 1.0];
-    (
-        Snapshot {
-            t: 30.0,
-            r: [[-0.5, 0.0], [0.5, 0.0], [0.0, 10.0]],
-            p: [[0.0, 0.0], [0.0, 0.0], [0.0, 0.7]],
-        },
-        m,
-    )
-}
-
-fn check_legacy(escapes: fn(&[f64; 3], &Snapshot, usize) -> bool) {
-    let (s, m) = between();
-    assert!(
-        escapes(&m, &s, 2),
-        "the legacy truth does not call body 2 unbound and receding"
-    );
-    let e_rel = kernel::detect::escape::e_rel(&m, &s.r, &s.p)[2];
-    assert!(e_rel < 0.0, "E_rel with the total mass is {e_rel}");
-    // Approaching instead of receding: not an escaper.
-    let back = Snapshot {
-        p: [[0.0, 0.0], [0.0, 0.0], [0.0, -0.7]],
-        ..s
-    };
-    assert!(
-        !escapes(&m, &back, 2),
-        "an approaching body is called an escaper"
-    );
-    assert_eq!(Legacy::parse("E02"), Ok(Legacy::Escapes(0b101)));
-    assert_eq!(Legacy::Escapes(0b101).word(), "E02");
-}
-
-/// The legacy test read with the total mass, the control.
-#[cfg_attr(not(feature = "controls"), allow(dead_code))]
-fn total_mass(m: &[f64; 3], s: &Snapshot, b: usize) -> bool {
-    let e = kernel::detect::escape::e_rel(m, &s.r, &s.p)[b];
-    e > 0.0 && revalidation::legacy_escapes(m, s, b)
-}
-
-#[test]
-fn escape_legacy_truth_takes_the_pair_mass() {
-    check_legacy(revalidation::legacy_escapes);
-}
-
-negative_control!(
-    escape_legacy_truth_takes_the_pair_mass,
-    "the legacy test with the total mass",
-    expected = "does not call body 2 unbound and receding",
-    check_legacy(total_mass)
 );
 
 fn check_band(tau: f64) {

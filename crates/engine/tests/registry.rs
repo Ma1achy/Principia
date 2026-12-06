@@ -22,9 +22,9 @@
 //!   unresolved. Rank 1 iff the pair table refuses it. Controls: the table without `(K, Q)`; a rank-2 pair `(E, L_z)`
 //!   added to it.
 //! - `lowering_labels`: a latent pair lowers uniform with its `z₀, q₁, q₂`, labelled live; a registered pair to its
-//!   chart's entry, live; an unbaked closed pair `(z_q0, E)` to the CPU, `CPU batch: not baked`, route table; a
+//!   registered chart, live; a closed pair no chart closes on, `(z_q0, E)`, to the CPU, `CPU batch: no registered chart`, route table; a
 //!   numerical pair to the CPU, `CPU batch: numerical` with its branch and seam. Every validated chart resolves; none
-//!   is refused. Control: the unbaked pair returning a refusal.
+//!   is refused. Control: the unregistered pair returning a refusal.
 //! - `presets_bitwise`: each chart of `kernel::chart::REGISTRY`, the gui's six presets and the saved latent charts,
 //!   built through `validate_spec` and `resolve_spec`, decode to the stored digest exactly: `digest.json` where it holds
 //!   the chart, `registry_charts.json` (recorded on this branch's first commit, before the registry) for the seven it
@@ -662,13 +662,12 @@ fn virial_pair() -> kernel::chart::physical::MixedEnergy<
     .expect("an offered range")
 }
 
-/// The axis kinds the chart `name` baked as `entry` declares (`Authored::descriptor`), horizontal then vertical: two
-/// entries share the name `Mixed`.
-fn declared_kinds(name: &str, entry: &str) -> [Option<engine::chart_authoring::AxisKind>; 2] {
+/// The axis kinds the chart `name` declares for the pair `(h, v)` (`Authored::descriptor`), horizontal then vertical:
+/// two pairs share the name `Mixed`.
+fn declared_kinds(name: &str, h: &str) -> [Option<engine::chart_authoring::AxisKind>; 2] {
     use engine::chart_authoring::Authored;
-    use kernel::stage::decode::{DecodeVariant, MixedAlphaVirialDefaults};
     let d = match name {
-        "Mixed" if entry == MixedAlphaVirialDefaults::ENTRY => virial_pair().descriptor(),
+        "Mixed" if h == "α" => virial_pair().descriptor(),
         "ShapeSphere" => sphere().descriptor(),
         "Burrau" => charts::burrau::<f64>().descriptor(),
         "EuclidPlane" => charts::euclid_plane::<f64>().descriptor(),
@@ -685,12 +684,12 @@ fn declared_kinds(name: &str, entry: &str) -> [Option<engine::chart_authoring::A
     d.axes.map(|a| a.kind())
 }
 
-fn check_pairs(pairs: &[(&str, &str, &str, &str)]) {
+fn check_pairs(pairs: &[(&str, &str, &str)]) {
     // Each registered pair's rows are of the kinds its chart's own descriptor declares, an annotation axis (no kind)
     // matching a row of any kind, since it writes nothing.
     let registry = Registry::standard();
-    for (h, v, chart, entry) in pairs {
-        let declared = declared_kinds(chart, entry);
+    for (h, v, chart) in pairs {
+        let declared = declared_kinds(chart, h);
         for (row, kind) in [h, v].into_iter().zip(declared) {
             let row_kind = registry.row(row).expect("the row").kind;
             assert!(
@@ -712,7 +711,7 @@ negative_control!(
     expected = "the chart declares",
     {
         let mut pairs = PAIRS;
-        pairs[1] = ("K", "ν", pairs[1].2, pairs[1].3);
+        pairs[1] = ("K", "ν", pairs[1].2);
         check_pairs(&pairs)
     }
 );
@@ -724,7 +723,7 @@ fn direction(q: [f64; 8]) -> AxisSpec {
     AxisSpec::of(Primitive::Direction(q))
 }
 
-fn check_lowering(unbaked_refused: bool) {
+fn check_lowering(unregistered_refused: bool) {
     let registry = Registry::with([numerical_row()]).expect("the rows");
     let resolve = |s: ChartSpec| -> engine::chart_authoring::lowering::Resolution {
         let v = validate_spec(&registry, &s).expect("a validated chart resolves");
@@ -760,14 +759,14 @@ fn check_lowering(unbaked_refused: bool) {
     );
     assert_eq!(r.lowering.route(), Route::ClosedForm);
     assert_eq!(r.labels, vec![Label::Live]);
-    // Each registered pair: its chart's entry, live.
-    for (h, v, chart, entry) in PAIRS {
+    // Each registered pair: its chart, live.
+    for (h, v, chart) in PAIRS {
         let r = resolve(spec(AxisSpec::pick(h), AxisSpec::pick(v)));
-        assert_eq!(r.lowering, Lowering::Baked { chart, entry }, "({h}, {v})");
+        assert_eq!(r.lowering, Lowering::Registered { chart }, "({h}, {v})");
         assert!(r.labels.contains(&Label::Live), "({h}, {v}) live");
     }
-    // A registered pair transposed: still closed, never refused; not baked in that orientation.
-    for (h, v, _, _) in PAIRS {
+    // A registered pair transposed: still closed, never refused; not registered in that orientation.
+    for (h, v, _) in PAIRS {
         let r = resolve(spec(AxisSpec::pick(v), AxisSpec::pick(h)));
         assert_eq!(
             r.lowering,
@@ -777,12 +776,15 @@ fn check_lowering(unbaked_refused: bool) {
             },
             "({v}, {h}), transposed"
         );
-        assert!(r.labels.contains(&Label::NotBaked), "({v}, {h}) not baked");
+        assert!(
+            r.labels.contains(&Label::NotRegistered),
+            "({v}, {h}) not registered"
+        );
     }
-    // An unbaked closed pair: the CPU, labelled not baked, the table route.
-    let unbaked = spec(AxisSpec::pick("z_q0"), AxisSpec::pick("E"));
-    let checked = validate_spec(&registry, &unbaked);
-    let checked = if unbaked_refused {
+    // A closed pair no chart closes on: the CPU, labelled so, the table route.
+    let unregistered = spec(AxisSpec::pick("z_q0"), AxisSpec::pick("E"));
+    let checked = validate_spec(&registry, &unregistered);
+    let checked = if unregistered_refused {
         Err(Refusal::NoJointInverse {
             a: "z_q0".into(),
             b: "E".into(),
@@ -790,7 +792,8 @@ fn check_lowering(unbaked_refused: bool) {
     } else {
         checked
     };
-    let r = resolve_spec(&checked.expect("the unbaked closed pair is labelled, never refused"));
+    let r =
+        resolve_spec(&checked.expect("the unregistered closed pair is labelled, never refused"));
     assert_eq!(
         r.lowering,
         Lowering::Cpu {
@@ -798,8 +801,11 @@ fn check_lowering(unbaked_refused: bool) {
             solve: CpuSolve::Closed
         }
     );
-    assert!(r.labels.contains(&Label::NotBaked));
-    assert_eq!(Label::NotBaked.to_string(), "CPU batch: not baked");
+    assert!(r.labels.contains(&Label::NotRegistered));
+    assert_eq!(
+        Label::NotRegistered.to_string(),
+        "CPU batch: no registered chart"
+    );
     // A numerical pair: the CPU, labelled numerical, its branch and seam.
     let r = resolve(spec(AxisSpec::pick("K + L_z"), AxisSpec::pick("α")));
     assert!(matches!(
@@ -822,8 +828,8 @@ fn lowering_labels() {
 
 negative_control!(
     lowering_labels,
-    "an unbaked pair returning a refusal",
-    expected = "the unbaked closed pair is labelled, never refused",
+    "an unregistered pair returning a refusal",
+    expected = "the unregistered closed pair is labelled, never refused",
     check_lowering(true)
 );
 
@@ -1631,7 +1637,7 @@ fn check_refusal_paths(holds_on: bool) {
             "refused as {want:?}"
         );
     }
-    // A gauge axis carries `paper scale differs`, a baked pair included.
+    // A gauge axis carries `paper scale differs`, a registered pair included.
     let v = validate_spec(&registry, &spec(AxisSpec::pick("L_z"), AxisSpec::pick("E"))).unwrap();
     assert!(resolve_spec(&v).labels.contains(&Label::PaperScaleDiffers));
     let v = validate_spec(&registry, &spec(AxisSpec::pick("α"), AxisSpec::pick("β"))).unwrap();
@@ -1716,12 +1722,12 @@ negative_control!(
     check_off_pair(true)
 );
 
-// ── baked_spec_kept ──────────────────────────────────────────────────────────────────────────────────────────────
+// ── registered_spec_kept ──────────────────────────────────────────────────────────────────────────────────────────────
 
 /// A registered pair whose spec says more than its two rows (a scaled or negated direction, a non-default warp or
-/// extension, a stated holds, or a constraint) never takes the baked entry, which would drop it silently: it lowers
-/// to the CPU, not baked. The plain pair still takes its entry.
-fn check_baked_kept(guard: bool) {
+/// extension, a stated holds, or a constraint) is never taken as the registered chart, which would drop it silently:
+/// it lowers to the CPU. The plain pair still lowers to its chart.
+fn check_registered_kept(guard: bool) {
     use engine::chart_authoring::lowering::resolve_spec_with;
     use engine::chart_authoring::registry::{Extension, Warp};
     let registry = Registry::standard();
@@ -1732,8 +1738,8 @@ fn check_baked_kept(guard: bool) {
     let mut e6 = [0.0; 8];
     e6[6] = 1.0;
     assert!(
-        matches!(lower(mixed(e6)), Lowering::Baked { chart: "Mixed", .. }),
-        "the plain pair (e₆, α) takes Mixed's entry"
+        matches!(lower(mixed(e6)), Lowering::Registered { chart: "Mixed" }),
+        "the plain pair (e₆, α) is Mixed's"
     );
     let mut said: Vec<(&str, ChartSpec)> = Vec::new();
     for (what, k) in [("2·e₆", 2.0), ("−e₆", -1.0)] {
@@ -1772,13 +1778,13 @@ fn check_baked_kept(guard: bool) {
 }
 
 #[test]
-fn baked_spec_kept() {
-    check_baked_kept(true);
+fn registered_spec_kept() {
+    check_registered_kept(true);
 }
 
 negative_control!(
-    baked_spec_kept,
-    "the guard off: a registered pair takes its entry whatever its spec says",
+    registered_spec_kept,
+    "the guard off: a registered pair is taken whatever its spec says",
     expected = "dropping what the spec says",
-    check_baked_kept(false)
+    check_registered_kept(false)
 );

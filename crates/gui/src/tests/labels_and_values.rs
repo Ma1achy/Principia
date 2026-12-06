@@ -264,3 +264,213 @@ fn labels_and_values_what_helps_is_a_hover_tip() {
         crate::explore::trajectory::LISTEN_MAPPING,
     );
 }
+
+mod near_corner_angles {
+    use crate::explore::compass::{cube_s, frame_basis, P3};
+    use crate::explore::manifold_view::{View, PRESETS, SLICE_AXIS};
+
+    const SIGMAS: [f64; 6] = [0.01, 0.1, 0.5, 1.0, 2.0, 4.0];
+
+    /// The view `(τ₁, τ₂)` in radians, `γ = 45°`, at scale `σ`, in the first preset's frame.
+    fn view(tau1: f64, tau2: f64, sigma: f64) -> View {
+        View {
+            preset: Some(0),
+            a: PRESETS[0].0,
+            b: PRESETS[0].1,
+            d: SLICE_AXIS,
+            x: SLICE_AXIS,
+            y: SLICE_AXIS,
+            scale: sigma,
+            tau1,
+            tau2,
+            gamma: 45f64.to_radians(),
+            map: engine::contract::sim_config::TiltMap::Lean,
+        }
+    }
+
+    fn cross(a: P3, b: P3) -> P3 {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    }
+
+    fn norm(a: P3) -> f64 {
+        a.iter().map(|x| x * x).sum::<f64>().sqrt()
+    }
+
+    /// The sine of the angle between `q₁` and `q₂`, and `s`, of `view`.
+    fn sine_and_s(view: &View) -> (f64, f64) {
+        let (q1, q2) = frame_basis(view);
+        (norm(cross(q1, q2)) / (norm(q1) * norm(q2)), cube_s(q1, q2))
+    }
+
+    /// `x` moved by `k` ulps.
+    fn ulps(x: f64, k: i64) -> f64 {
+        f64::from_bits((x.to_bits() as i64 + k) as u64)
+    }
+
+    /// At `τ₁ = τ₂ = tau` (radians), every scale: the sine and `s` move by less than 10⁻⁹ of themselves when `τ₁` and
+    /// `τ₂` move by up to four ulps, and `s` is the angles' closed form to 10⁻⁹.
+    fn check_set_by_the_angles(tau: f64) {
+        for sigma in SIGMAS {
+            let (sine, s) = sine_and_s(&view(tau, tau, sigma));
+            for k1 in -4..=4 {
+                for k2 in -4..=4 {
+                    let (nudged_sine, nudged_s) =
+                        sine_and_s(&view(ulps(tau, k1), ulps(tau, k2), sigma));
+                    assert!(
+                        (nudged_sine - sine).abs() <= 1e-9 * sine.abs()
+                            && (nudged_s - s).abs() <= 1e-9 * s.abs(),
+                        "rounding residue sets the value at τ = {tau}, σ {sigma}: sine {sine} → {nudged_sine}, \
+                         s {s} → {nudged_s} for ({k1}, {k2}) ulps"
+                    );
+                }
+            }
+            let closed = tau.cos() * (1.0 + tau.sin().powi(2)).sqrt();
+            assert!(
+                (s - closed).abs() <= 1e-9 * closed,
+                "s at τ = {tau}, σ {sigma} reads {s}, the angles give {closed}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_near_corner_values_are_set_by_the_angles() {
+        let tau = 89.98f64.to_radians();
+        check_set_by_the_angles(tau);
+        // And they are the values the compass test reads: the sine is 1 and s is under the draw cut (10⁻³).
+        for sigma in SIGMAS {
+            let (sine, s) = sine_and_s(&view(tau, tau, sigma));
+            assert!(
+                (sine - 1.0).abs() < 1e-9 && s < 1e-3 && s > 4e-4,
+                "σ {sigma}: sine {sine}, s {s}"
+            );
+        }
+        // The control: at the corner itself only residue sets them, and the check says so.
+        let corner = std::panic::catch_unwind(|| check_set_by_the_angles(90f64.to_radians()));
+        assert!(
+            corner.is_err(),
+            "the check passed at the corner τ = (90°, 90°), where only rounding residue sets the sine"
+        );
+    }
+}
+
+mod hidden_editor_focus {
+    use crate::app::App;
+    use crate::capture::{click, FORMAT, PIXELS_PER_POINT, SIZE};
+    use crate::explore::footer::FOOTER;
+    use crate::explore::manifold_view::{PRESET, Q1_COMPONENTS, Q1_EDIT};
+    use crate::headless::Headless;
+    use crate::mock::MockEngine;
+    use crate::side::MockSide;
+    use crate::windows::console::{HEADER, WINDOW};
+    use eframe::egui::{pos2, Event, Key, Modifiers, PointerButton, Rect};
+    use engine::contract::view_ui::{KeyMode, Window};
+
+    type Rig = (App<MockSide>, Headless);
+
+    fn settle(h: &mut Headless, app: &mut App<MockSide>) {
+        for _ in 0..6 {
+            let _ = h.frame(app, Vec::new());
+        }
+    }
+
+    fn press(h: &mut Headless, app: &mut App<MockSide>, key: Key, modifiers: Modifiers) {
+        for pressed in [true, false] {
+            let _ = h.frame(
+                app,
+                vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                }],
+            );
+        }
+    }
+
+    fn path(app: &App<MockSide>, id: &str) -> Vec<String> {
+        app.keyboard.tree(app.view.mode).path_to(id)
+    }
+
+    /// The focus on `id`, in navigation mode, a frame on.
+    fn at(h: &mut Headless, app: &mut App<MockSide>, id: &str) {
+        app.view.focus.path = path(app, id);
+        app.view.focus.mode = KeyMode::Navigation;
+        let _ = h.frame(app, Vec::new());
+    }
+
+    fn console(app: &App<MockSide>) -> Rect {
+        app.keyboard
+            .place_of(WINDOW)
+            .expect("the console drawn")
+            .rect
+    }
+
+    /// The console's top edge dragged to `y`.
+    fn top_to(h: &mut Headless, app: &mut App<MockSide>, y: f32) {
+        let from = pos2(200.0, console(app).min.y);
+        let to = pos2(200.0, y);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        for events in [
+            vec![Event::PointerMoved(from)],
+            vec![button(from, true)],
+            vec![Event::PointerMoved(pos2(200.0, (from.y + y) / 2.0))],
+            vec![Event::PointerMoved(to)],
+            vec![button(to, false)],
+        ] {
+            let _ = h.frame(app, events);
+        }
+        settle(h, app);
+    }
+
+    /// A GUI on the mock, its console open, `q₁`'s editor asked for by a click, and the console over part of the editor,
+    /// which is so no longer drawn.
+    fn hidden() -> Rig {
+        let mut app = App::new(MockSide::new(MockEngine::new(), None), FORMAT);
+        let mut h = Headless::new(SIZE, PIXELS_PER_POINT);
+        settle(&mut h, &mut app);
+        app.view.focus.path.clear();
+        press(&mut h, &mut app, Key::Tab, Modifiers::SHIFT);
+        assert_eq!(app.view.focus.path, [FOOTER]);
+        press(&mut h, &mut app, Key::Enter, Modifiers::NONE);
+        settle(&mut h, &mut app);
+        assert!(app.is_open(Window::Console));
+        let button = app.keyboard.place_of(Q1_EDIT).expect("drawn").rect;
+        for events in click(button.center()) {
+            let _ = h.frame(&mut app, events);
+        }
+        settle(&mut h, &mut app);
+        let field = app.keyboard.place_of(Q1_COMPONENTS[0]).expect("drawn").rect;
+        top_to(&mut h, &mut app, field.max.y + 2.0);
+        assert!(app.keyboard.place_of(Q1_COMPONENTS[0]).is_none(), "hidden");
+        assert!(app.manifold.editing[0], "it stays asked for");
+        (app, h)
+    }
+
+    #[test]
+    fn a_focus_on_the_hidden_field_goes_back_to_the_button() {
+        let (mut app, mut h) = hidden();
+        at(&mut h, &mut app, Q1_COMPONENTS[0]);
+        let _ = h.frame(&mut app, Vec::new());
+        assert_eq!(app.view.focus.path, path(&app, Q1_EDIT));
+    }
+
+    #[test]
+    fn a_focus_elsewhere_stays_where_it_is() {
+        for id in [HEADER, PRESET, Q1_EDIT] {
+            let (mut app, mut h) = hidden();
+            at(&mut h, &mut app, id);
+            settle(&mut h, &mut app);
+            assert_eq!(app.view.focus.path, path(&app, id), "{id}");
+        }
+    }
+}
