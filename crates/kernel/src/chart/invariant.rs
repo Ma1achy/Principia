@@ -37,11 +37,7 @@
 //!
 //! **The decode** ([`decode()`]): the shared mass and configuration blocks, then the construction in place of the free
 //! momentum block ([`InvariantBlocks`]), then the shared derived invariants ([`crate::decode::decode_with`]). The
-//! construction runs under the seed in force, the expansion `w = r/√I`
-//! ([`crate::decode::invariant::construct_expansion`]); the legacy largest-norm rule is a named option
-//! ([`decode_seeded`], [`InvariantBlocks::seeded`]), for which the configuration block hands the construction the `z_α`
-//! it decoded, so its seed is decided on the very control the configuration came from
-//! ([`crate::decode::invariant::construct`]). `Φ`'s [`ChartOut`] carries the frozen controls (the momentum controls 0,
+//! construction runs under the expansion seed `w = r/√I` ([`crate::decode::invariant::construct_expansion`]). `Φ`'s [`ChartOut`] carries the frozen controls (the momentum controls 0,
 //! unread); the targets `(L_z, K*)` are [`Invariant::targets`]. Both charts override [`Chart::decode`] with it, the
 //! outcome dropped, so every entry runs the construction, never the free decode of `Φ`'s controls; the exact-sign
 //! arithmetic it needs ([`WarpReal`]) every payload float type has ([`crate::real::IeeeBits`]'s bound).
@@ -84,7 +80,7 @@ use super::hidden::{shift_controls, Hidden, Shift, Tiltable};
 use super::{Chart, ChartOut, Constraint, ValidationResult};
 use crate::decode::config::{self, Config};
 use crate::decode::invariant::{
-    self as construction, infeasible, ExactSign, Outcome, Seeding, Sheet,
+    self as construction, infeasible, ExactSign, Outcome, Sheet,
 };
 use crate::decode::mass::{self, Masses};
 use crate::decode::momentum::Momentum;
@@ -469,20 +465,15 @@ impl<P: Copy> Chart for InvariantLK<P> {
 }
 
 /// The invariant charts' decoder under the selection `S`: the shared mass and configuration blocks, the construction
-/// in place of the free momentum block, and the shared derived invariants. The construction runs under its seeding, the
-/// seed in force unless [`InvariantBlocks::seeded`] names the legacy largest-norm rule; the configuration block keeps
-/// the `z_α` it decoded, which the legacy rule reads. The mass block reads the tunable parameters `params`, the active
+/// in place of the free momentum block, and the shared derived invariants. The construction runs under the expansion
+/// seed. The mass block reads the tunable parameters `params`, the active
 /// `μ_max` (`crate::chart`'s note).
 pub struct InvariantBlocks<S, R> {
     /// The target `L_z`.
     lz: R,
     /// The target `K*`.
     k_star: R,
-    /// The `z_α` the configuration block decoded.
-    z_alpha: R,
-    /// The seed rule the construction runs under.
-    seeding: Seeding,
-    /// The sheet the construction builds: sheet 2 only under the seed in force.
+    /// The sheet the construction builds.
     sheet: Sheet,
     /// What the construction did.
     outcome: Outcome,
@@ -500,14 +491,12 @@ impl<S, R: Float + ChartConstants> InvariantBlocks<S, R> {
 }
 
 impl<S, R: Float> InvariantBlocks<S, R> {
-    /// The decoder of the targets `lz`, `k_star` at the tunable parameters `params`, under the seed in force.
+    /// The decoder of the targets `lz`, `k_star` at the tunable parameters `params`.
     #[inline]
     pub fn new_at(lz: R, k_star: R, params: LinkParams<R>) -> Self {
         InvariantBlocks {
             lz,
             k_star,
-            z_alpha: R::zero(),
-            seeding: Seeding::Expansion,
             sheet: Sheet::One,
             outcome: Outcome::Feasible,
             params,
@@ -515,14 +504,7 @@ impl<S, R: Float> InvariantBlocks<S, R> {
         }
     }
 
-    /// This decoder with the construction under `seeding`: [`Seeding::LargestNorm`] is the named legacy option.
-    #[inline]
-    pub fn seeded(self, seeding: Seeding) -> Self {
-        InvariantBlocks { seeding, ..self }
-    }
-
-    /// This decoder with the construction on `sheet` ([`Sheet::Two`] is the time-reversed system; the legacy
-    /// largest-norm rule has no second sheet and ignores it).
+    /// This decoder with the construction on `sheet` ([`Sheet::Two`] is the time-reversed system).
     #[inline]
     pub fn on_sheet(self, sheet: Sheet) -> Self {
         InvariantBlocks { sheet, ..self }
@@ -557,32 +539,14 @@ impl<S: Selection, R: LinkReal + PayloadReal + ExactSign> Blocks<R> for Invarian
 
     #[inline]
     fn config(&mut self, z_cfg: [R; 2], masses: &Masses<R>) -> Config<R> {
-        self.z_alpha = z_cfg[0];
         config::decode::<S, R>(z_cfg, masses)
     }
 
-    /// The construction (chart_reference §2.2) under the decoder's seeding, the legacy largest-norm rule's seed decided
-    /// on the decoded `z_α`; the momentum controls are not read. [`Momentum::q`] holds the construction's Jacobi
-    /// momenta `(p_ρ, p_λ)`, not decoded controls.
+    /// The construction (chart_reference §2.2) under the expansion seed; the momentum controls are not read.
+    /// [`Momentum::q`] holds the construction's Jacobi momenta `(p_ρ, p_λ)`, not decoded controls.
     #[inline]
     fn momentum(&mut self, _z_mom: [R; 4], masses: &Masses<R>, config: &Config<R>) -> Momentum<R> {
-        let c = match self.seeding {
-            Seeding::Expansion => construction::construct_expansion_on(
-                masses,
-                config,
-                self.lz,
-                self.k_star,
-                self.sheet,
-            ),
-            Seeding::LargestNorm => construction::construct_with(
-                masses,
-                config,
-                self.seeding,
-                self.z_alpha,
-                self.lz,
-                self.k_star,
-            ),
-        };
+        let c = construction::construct_expansion_on(masses, config, self.lz, self.k_star, self.sheet);
         self.outcome = c.outcome;
         jacobi(masses, c.p)
     }
@@ -638,27 +602,8 @@ where
     R: LinkReal + PayloadReal + WarpReal + From<C::Param>,
     C: InvariantChart,
 {
-    decode_seeded::<S, R, C>(chart, u, v, z, p, Seeding::Expansion)
-}
-
-/// [`decode_controls()`] with the construction under `seeding`: [`Seeding::Expansion`] is the chart's own decode, the
-/// seed in force; [`Seeding::LargestNorm`] is the named legacy option, its seam at `z_α = 0` declared.
-#[inline]
-pub fn decode_seeded<S, R, C>(
-    chart: &C,
-    u: R,
-    v: R,
-    z: &decode::Latent<R>,
-    p: &LinkParams<R>,
-    seeding: Seeding,
-) -> (Decoded<R>, Outcome)
-where
-    S: Selection,
-    R: LinkReal + PayloadReal + WarpReal + From<C::Param>,
-    C: InvariantChart,
-{
     let t = chart.invariant().targets(u, v);
-    let mut blocks = InvariantBlocks::<S, R>::new_at(t.lz, t.k, *p).seeded(seeding);
+    let mut blocks = InvariantBlocks::<S, R>::new_at(t.lz, t.k, *p);
     let decoded = decode::decode_with(&mut blocks, z);
     (decoded, blocks.outcome())
 }

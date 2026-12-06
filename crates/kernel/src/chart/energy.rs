@@ -41,7 +41,7 @@ use super::hidden::{shift_controls, Hidden, Shift, Tiltable};
 use super::invariant::{self, Invariant, InvariantLE, InvariantLK, WarpReal};
 use super::{Burrau, Chart, ChartDecode, ChartOut, Constraint, ValidationResult};
 use crate::decode::config::{self, Config};
-use crate::decode::invariant::{self as construction, infeasible, ExactSign, Outcome, Seed};
+use crate::decode::invariant::{self as construction, infeasible, ExactSign, Outcome};
 use crate::decode::mass::{self, Masses};
 use crate::decode::momentum::Momentum;
 use crate::decode::{self, descriptor, Blocks, Decoded, Degenerate, Ic, Latent};
@@ -300,7 +300,7 @@ impl<R: WarpReal> Rule<R> {
 
 /// The decoder of a [`Rule`]'s targets under the selection `S`: the shared mass and configuration blocks at the tunable
 /// parameters, the construction (chart_reference §2.2) at the targets the rule gives on the pixel's own potential,
-/// under the seed in force, the expansion `w = r/√I`, and the shared descriptor.
+/// under the expansion seed `w = r/√I`, and the shared descriptor.
 pub struct RuleBlocks<S, R> {
     rule: Rule<R>,
     outcome: Outcome,
@@ -309,7 +309,7 @@ pub struct RuleBlocks<S, R> {
 }
 
 impl<S, R: Float> RuleBlocks<S, R> {
-    /// The decoder of `rule` at the tunable parameters `params`, under the seed in force.
+    /// The decoder of `rule` at the tunable parameters `params`, under the expansion seed.
     #[inline]
     pub fn new(rule: Rule<R>, params: LinkParams<R>) -> Self {
         RuleBlocks {
@@ -829,7 +829,7 @@ macro_rules! mapped_k {
             {
                 let nu = self.chart.nu(u);
                 let k = <R as From<P>>::from(self.chart.k_max) * v;
-                let mut blocks = BurrauBlocks::new(embed(nu), Seed::Expansion, R::zero(), k);
+                let mut blocks = BurrauBlocks::new(embed(nu), R::zero(), k);
                 let decoded = decode::decode_with(&mut blocks, &unread::<R>().z);
                 (decoded, blocks.outcome())
             }
