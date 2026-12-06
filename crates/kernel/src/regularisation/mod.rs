@@ -74,6 +74,10 @@ pub trait Regularisation {
     /// Which of the slot's kinds this is.
     const KIND: Kind;
 
+    /// [`Kind::owns_time_mapping`] of [`Self::KIND`], evaluated at compile time. Don't call that on `KIND` inside a
+    /// march: the enum compare is a `u8` at run time, which SPIR-V does not take without the Int8 capability.
+    const OWNS_TIME_MAPPING: bool = Self::KIND.owns_time_mapping();
+
     /// The profile of the pair with the stepper `S` (Part 2b: "the composed occupant's profile is the pair's, not the
     /// stepper's row"). Its `owns_time_mapping` is not read: [`Composed::profile`] sets that from [`Self::KIND`].
     fn profile<S: Stepper>() -> CapabilityProfile;
@@ -106,7 +110,7 @@ pub trait Regularisation {
         cadence: &mut C,
     ) -> (Advanced<R>, Reached) {
         let out = Self::advance::<S, R, C>(state, geom, t_now, t_target, params, cadence);
-        let reached = if !Self::KIND.owns_time_mapping() {
+        let reached = if !Self::OWNS_TIME_MAPPING {
             Reached::by_count(out.substeps, params.n_sub)
         } else if cadence.done() {
             Reached::Short
