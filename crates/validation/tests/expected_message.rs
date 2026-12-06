@@ -3,6 +3,13 @@
 //! expected message reaches the check passes. Runs `cargo test --features controls` on a copy of xtask's
 //! `wrong_message` fixture, which holds one control of each kind.
 
+#[path = "support/controls_binary_checks.rs"]
+mod controls_binary_checks;
+#[path = "support/controls_checks.rs"]
+mod controls_checks;
+#[path = "support/controls_fixture.rs"]
+mod controls_fixture;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -81,3 +88,671 @@ validation::negative_control!(
     expected = "the control panicking in its setup did not fail",
     check_outcomes(fixture_run(), "doubles", "doubles_again")
 );
+
+/// `xtask controls` pairing, run on fixture crates.
+mod controls_pairing {
+    use crate::controls_checks;
+    use crate::controls_fixture;
+    use controls_checks::*;
+    use controls_fixture::*;
+
+    fn has(text: &str, needle: &str) {
+        assert!(text.contains(needle), "{needle:?} not in:\n{text}");
+    }
+
+    /// "fail naming the test when a control leaves its test passing". Two test targets each hold a test
+    /// `doubles` with a control named `doubles`; the control in `a_leaky.rs` leaves its test passing. The command must
+    /// fail naming `doubles`: a sound control of the same name in another target must not hide the leaky one.
+    #[test]
+    fn leaky_control_beside_a_sound_one_of_the_same_name_fails_naming_the_test() {
+        let v = controls("dup_name", &[]);
+        check_leaky_fails(&v);
+        has(
+            &v.stderr,
+            "test `doubles`: its control did not make it fail",
+        );
+        // Control: with the leaky target removed, only the sound control remains and the command passes.
+        let sound = controls("dup_name", &["tests/a_leaky.rs"]);
+        assert!(
+            sound.ok,
+            "control: the sound control alone failed the command:\n{}",
+            sound.all()
+        );
+        // Control: with the sound target removed, the leaky control alone is reported, so the fixture does leak.
+        let leaky = controls("dup_name", &["tests/b_sound.rs"]);
+        assert!(
+            !leaky.ok,
+            "control: the leaky control alone passed:\n{}",
+            leaky.all()
+        );
+        has(
+            &leaky.stderr,
+            "test `doubles`: its control did not make it fail",
+        );
+    }
+
+    /// Pairing is by the name given in `negative_control!`. A discriminating control registered as `double`
+    /// does not pair with the test `doubles`, which the command reports as having no control.
+    #[test]
+    fn control_under_another_name_does_not_pair() {
+        let v = controls("misnamed", &["tests/named.rs"]);
+        check_misnamed_fails(&v);
+        has(&v.stderr, "test `doubles` has no control");
+        // Control: the same control registered as `doubles` pairs, and the command passes.
+        let named = controls("misnamed", &["tests/misnamed.rs"]);
+        assert!(
+            named.ok,
+            "control: the control named `doubles` did not pair:\n{}",
+            named.all()
+        );
+        lacks(&named.stderr, "`doubles`");
+    }
+
+    /// "Across all of a crate's test targets": a unit test in the crate's binary target pairs by
+    /// name with the control registered in its `tests/`.
+    #[test]
+    fn unit_test_in_a_binary_target_pairs_with_its_control_in_tests() {
+        let v = controls("bin_target", &[]);
+        check_bin_target_pairs(&v);
+        has(
+            &v.stdout,
+            "qa_controls_bin_target: 1 test(s), each failed by its control",
+        );
+        // Control: without the control in tests/, the binary's unit test is reported by name.
+        let bare = controls("bin_target", &["tests/controls.rs"]);
+        assert!(
+            !bare.ok,
+            "control: the binary's unit test passed with no control:\n{}",
+            bare.all()
+        );
+        has(&bare.stderr, "test `bin_tests::quadruples` has no control");
+    }
+
+    /// Pairing is within a crate's own targets, and a crate without the feature is skipped and reported,
+    /// not failed. In a three-crate workspace, `bare`'s `doubles` has no control even though `controlled` registers
+    /// one named `doubles`; `plain` is skipped.
+    #[test]
+    fn workspace_pairs_within_each_crate_and_skips_the_featureless_one() {
+        let v = controls("workspace", &[]);
+        check_workspace_fails(&v);
+        has(
+            &v.stderr,
+            "qa_controls_ws_bare: test `doubles` has no control",
+        );
+        lacks(&v.stderr, "qa_controls_ws_controlled: test");
+        lacks(&v.stderr, "qa_controls_ws_plain");
+        has(
+            &v.stdout,
+            "qa_controls_ws_plain: skipped: it declares no `controls` feature",
+        );
+        has(
+            &v.stdout,
+            "qa_controls_ws_controlled: 1 test(s), each failed by its control",
+        );
+        // Control: with `bare`'s test removed, nothing is reported, the skipped crate does not fail the command, and it
+        // is still reported skipped.
+        let clean = controls("workspace", &["bare/tests/doubles.rs"]);
+        assert!(
+            clean.ok,
+            "control: the workspace failed with every test controlled:\n{}",
+            clean.all()
+        );
+        has(&clean.stdout, "qa_controls_ws_plain: skipped");
+    }
+
+    /// "Run every control under the `controls` feature": a control compiles only under the
+    /// calling crate's feature, so an ordinary `cargo test` neither lists nor runs it, and a leaky control does not
+    /// fail the ordinary suite.
+    #[test]
+    fn controls_exist_only_under_the_feature() {
+        let copy = Copy::new("dup_name", &[]);
+        let test = |features: &[&str]| cargo_test(&copy, features);
+        let plain = test(&[]);
+        assert!(
+            plain.ok,
+            "cargo test without the feature failed:\n{}",
+            plain.all()
+        );
+        lacks(&plain.stdout, "negative_control");
+        has(&plain.stdout, "test doubles ... ok");
+        // Control: under the feature the controls are compiled and run, and the leaky one fails.
+        let with = test(&["--features", "controls"]);
+        assert!(
+            !with.ok,
+            "control: the leaky control did not run under the feature:\n{}",
+            with.all()
+        );
+        has(&with.stdout, "doubles::negative_control");
+    }
+}
+
+/// A binary-only crate is checked and passes.
+mod controls_binary_only_crate {
+    use crate::controls_binary_checks;
+    use crate::controls_fixture;
+    use controls_binary_checks::*;
+    use controls_fixture::*;
+
+    fn has(text: &str, needle: &str) {
+        assert!(text.contains(needle), "{needle:?} not in:\n{text}");
+    }
+
+    /// Every crate declaring the feature has its controls run, and a unit test in `src/` pairs with its
+    /// control in `tests/`. A crate with only a binary target is such a crate: the command must check it and
+    /// pass, not stop on it for want of a library (looking for doctests where there can be none).
+    #[test]
+    fn binary_only_crate_is_checked_and_passes() {
+        let v = controls("bin_only", &[]);
+        check_bin_only_passes(&v);
+        has(
+            &v.stdout,
+            "qa_controls_bin_only: 1 test(s), each failed by its control",
+        );
+        // Control: without its control in `tests/`, the same crate fails naming the unit test, so it was checked, not
+        // skipped, and the pass above is the control's.
+        let bare = controls("bin_only", &["tests/controls.rs"]);
+        assert!(
+            !bare.ok,
+            "control: the binary's unit test passed with no control:\n{}",
+            bare.all()
+        );
+        has(&bare.stderr, "test `tests::doubles` has no control");
+    }
+}
+
+#[cfg(feature = "controls")]
+mod controls_pairing_controls {
+    use crate::controls_binary_checks;
+    use crate::controls_checks;
+    use crate::controls_fixture;
+    use controls_binary_checks::*;
+    use controls_checks::*;
+    use controls_fixture::*;
+    use validation::negative_control;
+
+    negative_control!(
+        leaky_control_beside_a_sound_one_of_the_same_name_fails_naming_the_test,
+        "with the leaky control removed, the command passes, so the must-fail check must fail",
+        expected = "a control that leaves `doubles` passing passed the command",
+        {
+            check_leaky_fails(&controls("dup_name", &["tests/a_leaky.rs"]));
+        }
+    );
+
+    negative_control!(
+    control_under_another_name_does_not_pair,
+    "with the misnamed control removed, the rightly named one pairs, so the must-fail check must fail",
+    expected = "a test whose only control names another test passed",
+    {
+        check_misnamed_fails(&controls("misnamed", &["tests/misnamed.rs"]));
+    }
+);
+
+    negative_control!(
+        unit_test_in_a_binary_target_pairs_with_its_control_in_tests,
+        "with the control in tests/ removed, the must-pass check must fail",
+        expected = "the binary's unit test did not pair with its control",
+        {
+            check_bin_target_pairs(&controls("bin_target", &["tests/controls.rs"]));
+        }
+    );
+
+    negative_control!(
+    workspace_pairs_within_each_crate_and_skips_the_featureless_one,
+    "with bare's uncontrolled test removed, the command passes, so the must-fail check must fail",
+    expected = "a test paired with a control in another crate",
+    {
+        check_workspace_fails(&controls("workspace", &["bare/tests/doubles.rs"]));
+    }
+);
+
+    negative_control!(
+        binary_only_crate_is_checked_and_passes,
+        "with the control in tests/ removed, the must-pass check must fail",
+        expected =
+            "a binary-only crate whose one test has a discriminating control failed the command",
+        {
+            check_bin_only_passes(&controls("bin_only", &["tests/controls.rs"]));
+        }
+    );
+
+    negative_control!(
+        controls_exist_only_under_the_feature,
+        "under the feature the sound control compiles and runs, so the no-control check must fail",
+        expected = "\"negative_control\" in:",
+        {
+            let copy = Copy::new("dup_name", &["tests/a_leaky.rs"]);
+            let with = cargo_test(&copy, &["--features", "controls"]);
+            assert!(
+                with.ok,
+                "cargo test with the feature failed:\n{}",
+                with.all()
+            );
+            lacks(&with.stdout, "negative_control");
+        }
+    );
+}
+
+/// Every registered control, listed over the workspace; no doctests; a text block is not a doctest.
+mod workspace_doctests {
+    use crate::own_target::fixture_tree;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+    use std::sync::{Mutex, PoisonError};
+    use validation::spawn::Spawn;
+
+    /// The workspace manifest (this crate is `crates/validation`).
+    fn workspace_manifest() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml")
+    }
+
+    fn cargo() -> Command {
+        Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned()))
+    }
+
+    /// Held by each of this binary's cargo runs on the workspace, for the whole run. A
+    /// cargo run into the workspace's target replaces `debug/xtask` and `debug/child_body` even when nothing is rebuilt.
+    /// Those runs are all in this process (cargo test runs one test binary at a time), so running them one at a time means
+    /// none replaces a binary another run's tests are spawning.
+    /// They stay on the workspace's warm target: a target of their own builds cold inside one 300 s child.
+    static WORKSPACE_RUN: Mutex<()> = Mutex::new(());
+
+    /// `cargo test` on `manifest`'s package `package`, `cargo_args` before `--` and `harness_args` after: whether it
+    /// succeeded, and its stdout.
+    fn cargo_test_status(
+        manifest: &Path,
+        package: &str,
+        cargo_args: &[&str],
+        harness_args: &[&str],
+    ) -> (bool, String) {
+        let _run = (manifest == workspace_manifest())
+            .then(|| WORKSPACE_RUN.lock().unwrap_or_else(PoisonError::into_inner));
+        let mut command = cargo();
+        if manifest != workspace_manifest() {
+            // A fixture crate builds in a target directory of its own, kept across runs.
+            command.env("CARGO_TARGET_DIR", manifest.with_file_name("target"));
+        }
+        let output = command
+            .arg("test")
+            .arg("--manifest-path")
+            .arg(manifest)
+            .args(["-p", package])
+            .args(cargo_args)
+            .arg("--")
+            .args(harness_args)
+            .timed_output()
+            .expect("run cargo test");
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        if !output.status.success() && stdout.is_empty() {
+            // Nothing ran: a build or argument error, which no judgment below may read as a result.
+            panic!(
+                "cargo test -p {package} {cargo_args:?} -- {harness_args:?} did not run:\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        (output.status.success(), stdout)
+    }
+
+    /// As `cargo_test_status`, asserted successful; the stdout.
+    fn cargo_test(
+        manifest: &Path,
+        package: &str,
+        cargo_args: &[&str],
+        harness_args: &[&str],
+    ) -> String {
+        let (ok, stdout) = cargo_test_status(manifest, package, cargo_args, harness_args);
+        assert!(
+            ok,
+            "cargo test -p {package} {cargo_args:?} -- {harness_args:?} failed:\n{stdout}"
+        );
+        stdout
+    }
+
+    /// The test names in a libtest `--list` output (lines `<name>: test`).
+    fn listed(stdout: &str) -> Vec<String> {
+        stdout
+            .lines()
+            .filter_map(|line| line.strip_suffix(": test"))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// `package` declares the `controls` feature (cargo refuses a feature a package does not declare) and has a direct
+    /// dev-dependency on the workspace's `crates/validation`, by `cargo tree`'s dev edges.
+    fn assert_declares_controls(package: &str) {
+        let tree = |extra: &[&str]| {
+            cargo()
+                .args(["tree", "--manifest-path"])
+                .arg(workspace_manifest())
+                .args(["-p", package, "--prefix", "none"])
+                .args(extra)
+                .timed_output()
+                .expect("run cargo tree")
+        };
+        let featured = tree(&["--features", "controls", "--depth", "0"]);
+        assert!(
+            featured.status.success(),
+            "{package} declares no `controls` feature: {}",
+            String::from_utf8_lossy(&featured.stderr)
+        );
+        let dev = tree(&["--edges", "dev", "--depth", "1"]);
+        assert!(dev.status.success(), "cargo tree failed");
+        // Without Windows' verbatim prefix, which `canonicalize` adds there and cargo tree never prints.
+        let validation_dir = validation::paths::plain(
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .canonicalize()
+                .unwrap(),
+        );
+        let wanted = format!("({})", validation_dir.display());
+        let stdout = String::from_utf8_lossy(&dev.stdout);
+        assert!(
+            stdout
+                .lines()
+                .skip(1)
+                .any(|l| l.starts_with("validation v") && l.contains(&wanted)),
+            "{package} has no dev-dependency on {}:\n{stdout}",
+            validation_dir.display()
+        );
+    }
+
+    #[test]
+    fn xtask_declares_controls_with_a_validation_dev_dependency() {
+        assert_declares_controls("xtask");
+    }
+
+    validation::negative_control!(
+        xtask_declares_controls_with_a_validation_dev_dependency,
+        "gui, which has neither the feature nor the dev-dependency, checked the same way",
+        expected = "gui declares no `controls` feature",
+        assert_declares_controls("gui")
+    );
+
+    /// The doctests `cargo test --doc -- --list` lists for the package at `manifest`.
+    fn doctests(manifest: &Path, package: &str) -> Vec<String> {
+        listed(&cargo_test(manifest, package, &["--doc"], &["--list"]))
+    }
+
+    #[test]
+    fn validation_lists_no_doctest() {
+        let found = doctests(&workspace_manifest(), "validation");
+        assert!(found.is_empty(), "validation lists doctests: {found:?}");
+    }
+
+    /// A one-file library crate in its own workspace under the target's temporary directory, whose one doc comment
+    /// holds `fence` around a statement. One per fence, kept across runs with its own target directory, and written only
+    /// where it changed.
+    fn crate_with_fence(fence: &str) -> PathBuf {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join("qa_m0_24")
+            .join(fence.replace(|c: char| !c.is_alphanumeric(), "_"));
+        fixture_tree::write_tree(
+        &dir,
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"qa_m0_24_doc\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n"
+                    .to_owned(),
+            ),
+            (
+                "src/lib.rs",
+                format!("//! {fence}\n//! assert_eq!(1 + 1, 2);\n//! ```\n\n/// {fence}\n/// let _ = 1;\n/// ```\npub fn f() {{}}\n"),
+            ),
+        ],
+    );
+        dir.join("Cargo.toml")
+    }
+
+    validation::negative_control!(
+    validation_lists_no_doctest,
+    "a crate whose examples are ```ignore blocks (control.rs's earlier fence): rustdoc still lists them",
+    expected = "the crate lists doctests",
+    {
+        let manifest = crate_with_fence("```ignore");
+        let found = doctests(&manifest, "qa_m0_24_doc");
+        assert!(found.is_empty(), "the crate lists doctests: {found:?}");
+    }
+);
+
+    /// The known answer the check above relies on: a ```text block is not a doctest, a ```ignore one is.
+    #[test]
+    fn a_text_block_is_not_a_doctest() {
+        let manifest = crate_with_fence("```text");
+        let found = doctests(&manifest, "qa_m0_24_doc");
+        assert!(
+            found.is_empty(),
+            "a ```text block is listed as a doctest: {found:?}"
+        );
+    }
+
+    validation::negative_control!(
+        a_text_block_is_not_a_doctest,
+        "the same crate with ```rust blocks, which are doctests",
+        expected = "the crate lists doctests",
+        {
+            let manifest = crate_with_fence("```rust");
+            let found = doctests(&manifest, "qa_m0_24_doc");
+            assert!(found.is_empty(), "the crate lists doctests: {found:?}");
+        }
+    );
+}
+
+/// The controls target copies no check; shader text lives in the shared module.
+mod shared_checks_in_controls {
+    use std::path::Path;
+    use validation::negative_control;
+
+    /// The file at `rel` (from the validation crate's root), read to a string.
+    fn read(rel: &str) -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(rel);
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+    }
+
+    /// `text` without its whole-line comments (`//`, `///`, `//!`).
+    fn code(text: &str) -> String {
+        text.lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Each `negative_control!` in `text`: the test it names and its body (the text up to the macro call's closing `);`
+    /// at the start of a line).
+    fn controls_in(text: &str) -> Vec<(String, String)> {
+        code(text)
+            .split("negative_control!(")
+            .skip(1)
+            .map(|chunk| {
+                let name: String = chunk
+                    .trim_start()
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                let body = chunk.split("\n);").next().unwrap_or(chunk).to_owned();
+                (name, body)
+            })
+            .collect()
+    }
+
+    /// The names of the `check_*` functions called in `text`.
+    fn check_calls(text: &str) -> Vec<String> {
+        let mut calls: Vec<String> = text
+            .match_indices("check_")
+            .filter(|(i, _)| {
+                // A whole identifier, not the tail of one.
+                !text[..*i]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_')
+            })
+            .filter_map(|(i, _)| {
+                let ident: String = text[i..]
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                text[i + ident.len()..].starts_with('(').then_some(ident)
+            })
+            .collect();
+        calls.sort();
+        calls.dedup();
+        calls
+    }
+
+    /// The body of the unit test `fn name()` in `src` (up to the end of the function at the `mod tests` indent).
+    fn unit_test_body<'a>(src: &'a str, name: &str) -> Option<&'a str> {
+        let start = src.find(&format!("fn {name}() {{"))?;
+        let rest = &src[start..];
+        Some(&rest[..rest.find("\n    }\n").unwrap_or(rest.len())])
+    }
+
+    /// The bodies of every `pub mod checks` in `src` (each up to the `mod tests` that follows it: a closing brace at
+    /// column 0 also ends a line of the WGSL the module holds), joined.
+    fn checks_modules(src: &str) -> String {
+        let bodies: Vec<&str> = src
+            .match_indices("pub mod checks {")
+            .map(|(start, _)| {
+                let rest = &src[start..];
+                &rest[..rest.find("\nmod tests {").unwrap_or(rest.len())]
+            })
+            .collect();
+        assert!(
+            !bodies.is_empty(),
+            "no `pub mod checks` in the unit tests' source"
+        );
+        bodies.join("\n")
+    }
+
+    /// The first half: the controls target holds no assertion of its own, so no check body is copied into it;
+    /// every check its controls run is called, not written there.
+    fn check_no_check_copied_into(controls: &str) {
+        let copied: Vec<String> = code(controls)
+            .lines()
+            .filter(|l| {
+                ["assert!", "assert_eq!", "assert_ne!", "panic!("]
+                    .iter()
+                    .any(|m| l.contains(m))
+            })
+            .map(str::to_owned)
+            .collect();
+        assert!(
+            copied.is_empty(),
+            "the controls target copies a check:\n{}",
+            copied.join("\n")
+        );
+    }
+
+    /// The second half: each control in the controls target names a unit test in `src`, and calls a check of the
+    /// shared `checks` module that its test calls too, so it trips the test's own assertion.
+    fn check_controls_call_their_tests_checks(src: &str, controls: &str) {
+        let found = controls_in(controls);
+        assert!(
+            !found.is_empty(),
+            "no negative_control! in the controls target"
+        );
+        let checks = checks_modules(src);
+        let defined: Vec<String> = checks
+            .match_indices("pub fn check_")
+            .map(|(i, _)| {
+                let s = &checks[i + "pub fn ".len()..];
+                s[..s.find('(').unwrap_or(s.len())].to_owned()
+            })
+            .collect();
+        for (name, body) in found {
+            let test = unit_test_body(src, &name).unwrap_or_else(|| {
+                panic!("control `{name}` names no unit test in gpu.rs or prop.rs")
+            });
+            let test_calls = check_calls(test);
+            let common: Vec<String> = check_calls(&body)
+                .into_iter()
+                .filter(|c| test_calls.contains(c) && defined.contains(c))
+                .collect();
+            assert!(
+            !common.is_empty(),
+            "control `{name}` calls none of its test's shared checks (test calls {test_calls:?})"
+        );
+        }
+    }
+
+    /// The unit tests' source: `src/gpu.rs` and `src/prop.rs`, whose `checks` modules hold the shared checks.
+    fn unit_tests_src() -> String {
+        format!("{}\n{}", read("src/gpu.rs"), read("src/prop.rs"))
+    }
+
+    /// `tests/controls.rs` holds no copy of a `gpu` or `prop` unit-test check.
+    #[test]
+    fn controls_target_copies_no_check() {
+        check_no_check_copied_into(&read("tests/controls.rs"));
+    }
+
+    negative_control!(
+    controls_target_copies_no_check,
+    "the controls target with a control that copies its test's assertion inline, as before the shared checks",
+    expected = "the controls target copies a check",
+    check_no_check_copied_into(&format!(
+        "{}\nnegative_control!(\n    gpu_backend_env_selects_backend,\n    \"d\",\n    expected = \"e\",\n    \
+         assert_eq!(backend_from(Some(\"metal\")), Ok(wgpu::Backends::VULKAN), \"control: copied\")\n);\n",
+        read("tests/controls.rs")
+    ))
+);
+
+    /// Every control in `tests/controls.rs` calls a check from `gpu::checks` or `prop::checks` that the unit
+    /// test it names calls too.
+    #[test]
+    fn each_control_calls_its_tests_shared_check() {
+        check_controls_call_their_tests_checks(&unit_tests_src(), &read("tests/controls.rs"));
+    }
+
+    negative_control!(
+    each_control_calls_its_tests_shared_check,
+    "a control of gpu_backend_env_selects_backend that calls a check its test does not",
+    expected = "control `gpu_backend_env_selects_backend` calls none of its test's shared checks",
+    check_controls_call_their_tests_checks(
+        &unit_tests_src(),
+        "negative_control!(\n    gpu_backend_env_selects_backend,\n    \"d\",\n    expected = \"e\",\n    \
+         check_no_persistence(&Config::default())\n);\n"
+    )
+);
+
+    /// The controls target: it holds no shader text of its own.
+    const SHADER_USERS: &[&str] = &["tests/controls.rs"];
+
+    /// No file in `files` (name, text) holds WGSL; it takes its shader text from the shared module.
+    fn check_no_shader_text_in(files: &[(&str, String)]) {
+        for (name, text) in files {
+            let wgsl: Vec<&str> = text
+                .lines()
+                .filter(|l| {
+                    l.contains("@compute") || l.contains("@group(") || l.contains("@builtin(")
+                })
+                .collect();
+            assert!(
+                wgsl.is_empty(),
+                "{name} holds shader text outside the shared module:\n{}",
+                wgsl.join("\n")
+            );
+        }
+    }
+
+    fn shader_users() -> Vec<(&'static str, String)> {
+        SHADER_USERS.iter().map(|f| (*f, read(f))).collect()
+    }
+
+    /// The shader text lives in the shared module only.
+    #[test]
+    fn no_shader_text_outside_the_shared_module() {
+        check_no_shader_text_in(&shader_users());
+    }
+
+    negative_control!(
+        no_shader_text_outside_the_shared_module,
+        "the controls target with a copy of the faulty kernels",
+        expected = "tests/controls.rs holds shader text outside the shared module",
+        {
+            let mut files = shader_users();
+            files[0].1.push_str(
+            "\nconst FAULTY: &str = r\"\n@group(0) @binding(0) var<storage, read> input: array<u32>;\n\
+             @compute @workgroup_size(64)\nfn skip_last(@builtin(global_invocation_id) id: vec3<u32>) {}\n\";\n",
+        );
+            check_no_shader_text_in(&files);
+        }
+    );
+}
