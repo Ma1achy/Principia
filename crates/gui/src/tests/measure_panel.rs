@@ -1225,3 +1225,881 @@ fn measure_reports_the_apps_size() {
         assert_eq!(first["app_width"], 1500.0);
     });
 }
+
+mod refresh_report_mark {
+    use crate::app::App;
+    use crate::capture::FORMAT;
+    use crate::measure::stats::{WARM_UP_MS, WINDOW_MS};
+    use crate::measure::{Environment, Measured, Run, Session};
+    use crate::mock::MockEngine;
+    use crate::side::MockSide;
+    use eframe::egui::{self, pos2, Rect, ViewportId};
+    use serde_json::Value;
+
+    fn rejects(what: &str, check: impl FnOnce()) {
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(check));
+        assert!(
+            outcome.is_err(),
+            "the check passed on {what}, which it must reject"
+        );
+    }
+
+    /// A browser session, as the loader's JSON gives it: an idle loop at 60 Hz measured at page load, and `?run=` when
+    /// `run` is given.
+    fn browser(run: Option<&str>) -> Session {
+        let run = run.map_or(String::new(), |r| format!(r#","run":"{r}""#));
+        let text = format!(
+            r#"{{"crossOriginIsolated":true,"sharedArrayBuffer":true,"wasmThreads":"ok","layout":"worker","idleLoopMs":[0,16.667,33.333,50,66.667,83.333]{run}}}"#
+        );
+        Session::new(Environment::browser(&text).expect("the loader's JSON"))
+    }
+
+    /// A native session as `PRIN_MEASURE=1` opens it, `PRIN_MEASURE_RUN` being `run`.
+    fn native(run: Option<&str>) -> Session {
+        Session::new(
+            Environment::native(Some("1"), None, run, Some(60.0))
+                .expect("the flags")
+                .expect("open"),
+        )
+    }
+
+    /// Where a session's run is read: as it starts, mid-run, and once it is done.
+    const TIMES: [f64; 3] = [0.0, WARM_UP_MS + 1.0, WARM_UP_MS + WINDOW_MS + 1.0];
+
+    /// Steps `s` through one whole run, the native frame reading the monitor (`Some(rate)`) or, the browser, nothing; returns
+    /// the report at each of [`TIMES`].
+    fn drive(s: &mut Session, monitor: Option<f64>) -> Vec<Value> {
+        TIMES
+            .iter()
+            .map(|&t| {
+                let step = s.step(t);
+                if let Some(hz) = monitor {
+                    s.watch_display(step, None, &|| Some(hz));
+                }
+                s.report()
+            })
+            .collect()
+    }
+
+    /// The run reported, at every point, its status the one expected there, and the mark `marked` (JSON `true` for a run
+    /// that is not a measurement, `false` for one that is); the panel's row says the same at the end.
+    fn check_reports(reports: &[Value], s: &Session, run: &str, marked: bool) {
+        assert_eq!(reports.len(), TIMES.len());
+        for (report, status) in reports.iter().zip(["running", "running", "done"]) {
+            assert_eq!(report["status"], status, "the run's phase");
+            assert_eq!(report["run"], run, "the run reported");
+            assert_eq!(
+                report["not_a_measurement"],
+                Value::Bool(marked),
+                "{status}: the report's not-a-measurement mark"
+            );
+        }
+        let row = s
+            .rows()
+            .into_iter()
+            .find(|(label, _)| *label == "not a measurement")
+            .expect("the panel's row for the mark")
+            .1;
+        assert_eq!(row, if marked { "yes" } else { "no" }, "the panel's row");
+    }
+
+    /// The arm: a browser run from the panel's button is marked, from its start to its end, for either run.
+    #[test]
+    fn browser_button_run_is_marked() {
+        for (run, name) in [(Run::Idle, "idle"), (Run::Pan, "pan")] {
+            let mut s = browser(None);
+            assert_ne!(
+                s.report()["not_a_measurement"],
+                Value::Bool(true),
+                "no run yet, nothing marked"
+            );
+            s.request(run);
+            let reports = drive(&mut s, None);
+            check_reports(&reports, &s, name, true);
+            rejects("the button's run read as a measurement", || {
+                check_reports(&reports, &s, name, false);
+            });
+            // The report the runner writes is the JSON text; the mark is in it.
+            let text = reports[2].to_string();
+            assert!(
+                text.contains(r#""not_a_measurement":true"#),
+                "the written report carries the mark: {text}"
+            );
+        }
+    }
+
+    /// The control: a `?run=` run in the browser is unchanged, unmarked, even when the panel's button is pressed while it
+    /// runs (a run under way ignores it).
+    #[test]
+    fn browser_flag_run_is_unmarked() {
+        for name in ["idle", "pan"] {
+            let mut s = browser(Some(name));
+            let mut reports = Vec::new();
+            for (k, &t) in TIMES.iter().enumerate() {
+                if k == 1 {
+                    s.request(Run::Pan);
+                    s.request(Run::Idle);
+                }
+                s.step(t);
+                reports.push(s.report());
+            }
+            check_reports(&reports, &s, name, false);
+            rejects("a ?run= run marked", || {
+                check_reports(&reports, &s, name, true)
+            });
+        }
+    }
+
+    /// The control: a native run from the panel's button reads the monitor's rate as it starts, so it is unmarked; so is a
+    /// native flag's run.
+    #[test]
+    fn native_runs_are_unmarked() {
+        let mut button = native(None);
+        button.request(Run::Idle);
+        let reports = drive(&mut button, Some(60.0));
+        check_reports(&reports, &button, "idle", false);
+        rejects("a native button run marked", || {
+            check_reports(&reports, &button, "idle", true)
+        });
+
+        let mut flag = native(Some("pan"));
+        let reports = drive(&mut flag, Some(144.0));
+        check_reports(&reports, &flag, "pan", false);
+    }
+
+    /// Each run is marked for how it was started, not for what ran before: in the browser, a `?run=` run, then a button's
+    /// run (marked), then another button's run (marked); natively, a button's run after a flag's (unmarked).
+    #[test]
+    fn mark_follows_each_run() {
+        let mut s = browser(Some("idle"));
+        let first = drive(&mut s, None);
+        check_reports(&first, &s, "idle", false);
+        let offset = TIMES[2] + 1.0;
+        for run in [Run::Pan, Run::Idle] {
+            s.request(run);
+            let reports: Vec<Value> = TIMES
+                .iter()
+                .map(|&t| {
+                    s.step(offset + t);
+                    s.report()
+                })
+                .collect();
+            check_reports(&reports, &s, run.name(), true);
+        }
+        // The browser's last run was the button's: its finished report still says so.
+        assert_eq!(s.report()["not_a_measurement"], Value::Bool(true));
+
+        let mut n = native(Some("idle"));
+        drive(&mut n, Some(60.0));
+        n.request(Run::Pan);
+        let reports: Vec<Value> = TIMES
+            .iter()
+            .map(|&t| {
+                let step = n.step(offset + t);
+                n.watch_display(step, None, &|| Some(60.0));
+                n.report()
+            })
+            .collect();
+        check_reports(&reports, &n, "pan", false);
+    }
+
+    fn run_frame(ctx: &egui::Context, measured: &mut Measured<MockSide>, time: f64) {
+        let mut raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_max(pos2(0.0, 0.0), pos2(1740.0, 900.0))),
+            time: Some(time),
+            ..Default::default()
+        };
+        raw.viewports
+            .entry(ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(1.0);
+        measured.raw_input_hook(ctx, &mut raw);
+        ctx.run_ui(raw, |ui| measured.ui(ui)).textures_delta.clear();
+    }
+
+    /// Through the app's frame, as the browser runs it (the panel with no monitor to read): the button's run is marked in
+    /// the session's report as it starts, and a `?run=` run, which starts as the panel opens, is not; the first report the
+    /// sink is told for the `?run=` run carries the field, unmarked.
+    #[test]
+    fn browser_frame_path() {
+        let app = || App::new(MockSide::new(MockEngine::new(), None), FORMAT);
+        let mark = |m: &Measured<MockSide>| {
+            m.session.as_ref().expect("open").report()["not_a_measurement"].clone()
+        };
+
+        let ctx = egui::Context::default();
+        let mut m = Measured::new(app(), Some(browser(None)), Box::new(|_| {}));
+        run_frame(&ctx, &mut m, 0.0);
+        assert_ne!(mark(&m), Value::Bool(true), "no run yet, nothing marked");
+        m.session.as_mut().expect("open").request(Run::Idle);
+        run_frame(&ctx, &mut m, 0.1);
+        assert!(
+            m.session.as_ref().expect("open").running(),
+            "the button's run started"
+        );
+        assert_eq!(
+            mark(&m),
+            Value::Bool(true),
+            "the button's browser run is marked"
+        );
+
+        let ctx = egui::Context::default();
+        let reports = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let sink = reports.clone();
+        let mut f = Measured::new(
+            app(),
+            Some(browser(Some("idle"))),
+            Box::new(move |json| sink.borrow_mut().push(json)),
+        );
+        run_frame(&ctx, &mut f, 0.0);
+        assert!(
+            f.session.as_ref().expect("open").running(),
+            "the ?run= run started"
+        );
+        assert_eq!(mark(&f), Value::Bool(false), "a ?run= run is unmarked");
+        let first: Value = serde_json::from_str(&reports.borrow()[0]).expect("the report's JSON");
+        assert_eq!(first["status"], "running");
+        assert_eq!(
+            first["not_a_measurement"],
+            Value::Bool(false),
+            "the sink's report"
+        );
+        rejects("the ?run= run's report read as marked", || {
+            assert_eq!(first["not_a_measurement"], Value::Bool(true))
+        });
+    }
+}
+
+mod window_stats {
+    use crate::app::App;
+    use crate::capture::FORMAT;
+    use crate::measure::stats::{
+        capped, nearest_rank, refresh_hz, window_stats, Frame, WindowStats,
+    };
+    use crate::measure::{
+        frame_delay, pan_edit, pan_offset, split, Environment, Measured, Phase, Run, Session,
+        PANEL_WIDTH,
+    };
+    use crate::mock::MockEngine;
+    use crate::side::{EngineSide, MockSide};
+    use eframe::egui::{self, pos2, Rect, ViewportId};
+    use engine::contract::interface::EngineInterface;
+
+    fn rejects(what: &str, check: impl FnOnce()) {
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(check));
+        assert!(
+            outcome.is_err(),
+            "the check passed on {what}, which it must reject"
+        );
+    }
+
+    fn close(got: f64, want: f64, what: &str) {
+        assert!((got - want).abs() < 1e-9, "{what}: {got}, not {want}");
+    }
+
+    fn frame(at_ms: f64) -> Frame {
+        Frame {
+            at_ms,
+            work_ms: 1.0,
+            acquire_ms: 0.0,
+        }
+    }
+
+    /// `count` frames from `from` ms, `step` ms apart.
+    fn frames(from: f64, step: f64, count: u32) -> impl Iterator<Item = Frame> {
+        (0..count).map(move |k| frame(from + step * f64::from(k)))
+    }
+
+    type Stats = dyn Fn(&[Frame], Option<f64>) -> Option<WindowStats>;
+
+    /// 1500 frames at 10 ms, 500 at 30 ms, and frames past the window: 2000 frames in the 30 s, so 66.67 fps, where the mean
+    /// of the per-frame fps is 83.3; rank 100 of 2000 is a 30 ms frame's 33.3. Then a short window after a slow warm-up: 60
+    /// frames at 10 ms give rank 3, 100 fps, where the warm-up's five slow frames in it would give rank 4 of 65, 1 fps.
+    fn check_window(stats: &Stats) {
+        let mut run: Vec<Frame> = [1000.0, 2000.0, 3000.0, 4000.0, 4990.0].map(frame).to_vec();
+        run.extend(frames(5000.0, 10.0, 1500));
+        run.extend(frames(20000.0, 30.0, 500));
+        run.extend([35000.5, 36000.0, 37000.0].map(frame));
+        let got = stats(&run, None).expect("frames in the window");
+        assert_eq!(got.frames, 2000, "the frames presented in the window");
+        close(got.mean_fps.fps, 2000.0 / 30.0, "the mean fps");
+        close(got.p5_fps.fps, 1000.0 / 30.0, "the 5th-percentile fps");
+
+        let mut short: Vec<Frame> = [0.0, 1000.0, 2000.0, 3000.0, 4000.0, 4990.0]
+            .map(frame)
+            .to_vec();
+        short.extend(frames(5000.0, 10.0, 60));
+        let got = stats(&short, None).expect("frames in the window");
+        assert_eq!(got.frames, 60, "the warm-up's frames are not in the window");
+        close(got.mean_fps.fps, 2.0, "60 frames in the 30 s");
+        close(got.p5_fps.fps, 100.0, "the warm-up is in no figure");
+    }
+
+    #[test]
+    fn window_mean_and_percentile() {
+        check_window(&window_stats);
+        rejects("a window with the warm-up in it", || {
+            check_window(&|f, r| {
+                let mut s = window_stats(f, r)?;
+                let every: Vec<f64> = f
+                    .windows(2)
+                    .map(|w| 1000.0 / (w[1].at_ms - w[0].at_ms))
+                    .collect();
+                s.p5_fps.fps = nearest_rank(&every, 5.0)?;
+                Some(s)
+            });
+        });
+        rejects("a mean taken as the mean of the per-frame fps", || {
+            check_window(&|f, r| {
+                let mut s = window_stats(f, r)?;
+                let fps: Vec<f64> = f
+                    .windows(2)
+                    .filter(|w| (5000.0..35000.0).contains(&w[1].at_ms))
+                    .map(|w| 1000.0 / (w[1].at_ms - w[0].at_ms))
+                    .collect();
+                s.mean_fps.fps = fps.iter().sum::<f64>() / fps.len() as f64;
+                Some(s)
+            });
+        });
+        rejects("a mean over the time the frames span", || {
+            check_window(&|f, r| {
+                let mut s = window_stats(f, r)?;
+                s.mean_fps.fps = f64::from(s.frames as u32) / 29.0;
+                Some(s)
+            });
+        });
+    }
+
+    /// The mean is over the window's duration even when the frames stop early: a hung run reads low.
+    #[test]
+    fn mean_is_over_the_window_not_the_frames_span() {
+        let run: Vec<Frame> = frames(5000.0, 10.0, 600).collect();
+        close(
+            window_stats(&run, None).expect("frames").mean_fps.fps,
+            20.0,
+            "600 frames in the 30 s",
+        );
+    }
+
+    /// Every frame in the window counts, its first by the interval from the warm-up's last: a stall across the boundary is a
+    /// frame presented in the window.
+    #[test]
+    fn the_windows_first_frame_has_its_interval() {
+        let mut run = vec![frame(3000.0)];
+        run.extend(frames(5000.0, 20.0, 19));
+        close(
+            window_stats(&run, None).expect("frames").p5_fps.fps,
+            0.5,
+            "rank 1 of 19: the 2000 ms stall",
+        );
+    }
+
+    /// The nearest rank, where it differs from the interpolated value: of 25 intervals rank 2 of the fps; of 40 work times
+    /// rank 38.
+    fn check_ranks(stats: &Stats) {
+        let mut at = 5000.0;
+        let mut run = Vec::new();
+        for k in 0..25 {
+            at += f64::from(100 - k);
+            run.push(frame(at));
+        }
+        run.insert(0, frame(5000.0 - 1.0));
+        close(
+            stats(&run, None).expect("frames").p5_fps.fps,
+            1000.0 / 99.0,
+            "rank 2 of the fps",
+        );
+        let works: Vec<Frame> = (0..40)
+            .map(|k| Frame {
+                work_ms: f64::from(k + 1),
+                ..frame(5000.0 + 20.0 * f64::from(k))
+            })
+            .collect();
+        let got = stats(&works, None).expect("frames");
+        close(got.work_mean_ms, 20.5, "the work time's mean");
+        close(got.work_p95_ms, 38.0, "the work time's rank 38 of 40");
+    }
+
+    #[test]
+    fn percentiles_are_by_the_nearest_rank() {
+        check_ranks(&window_stats);
+        rejects("an interpolated work percentile", || {
+            check_ranks(&|f, r| {
+                let mut s = window_stats(f, r)?;
+                s.work_p95_ms += 0.05;
+                Some(s)
+            });
+        });
+        rejects("an fps percentile read from the work times", || {
+            check_ranks(&|f, r| {
+                let mut s = window_stats(f, r)?;
+                s.p5_fps.fps = 1000.0 / f[0].work_ms;
+                Some(s)
+            });
+        });
+        // The rank itself, by hand, at the counts a run gives.
+        assert_eq!(nearest_rank(&[3.0, 1.0, 2.0], 5.0), Some(1.0));
+        assert_eq!(nearest_rank(&[3.0, 1.0, 2.0], 95.0), Some(3.0));
+        assert_eq!(nearest_rank(&[], 5.0), None);
+        for n in [20usize, 1800, 3600, 7200, 18000] {
+            let sorted: Vec<f64> = (1..=n).map(|v| v as f64).collect();
+            assert_eq!(nearest_rank(&sorted, 5.0), Some((n / 20) as f64), "n={n}");
+            assert_eq!(
+                nearest_rank(&sorted, 95.0),
+                Some((n * 19 / 20) as f64),
+                "n={n}"
+            );
+        }
+    }
+
+    /// A run whose mean is 48 fps and whose 5th percentile is 40 fps: 1200 frames at 20 ms, then 240 at 25 ms.
+    fn two_rates() -> Vec<Frame> {
+        let mut run = vec![frame(4980.0)];
+        run.extend(frames(5000.0, 20.0, 1200));
+        run.extend(frames(29000.0, 25.0, 240));
+        run
+    }
+
+    /// Each figure is marked on its own, within 2% of the refresh rate, on either side of it.
+    fn check_marks(stats: &Stats) {
+        let marks = |hz: Option<f64>| {
+            let got = stats(&two_rates(), hz).expect("frames");
+            close(got.mean_fps.fps, 48.0, "the mean");
+            close(got.p5_fps.fps, 40.0, "the percentile");
+            (got.mean_fps.capped, got.p5_fps.capped)
+        };
+        assert_eq!(marks(Some(48.5)), (true, false), "the mean 1% below");
+        assert_eq!(marks(Some(47.5)), (true, false), "the mean 1% above");
+        assert_eq!(marks(Some(40.5)), (false, true), "the percentile 1% below");
+        assert_eq!(marks(Some(50.0)), (false, false), "the mean 4% below");
+        assert_eq!(marks(Some(60.0)), (false, false), "both far below");
+        assert_eq!(marks(None), (false, false), "no rate caps nothing");
+    }
+
+    #[test]
+    fn each_figure_is_capped_on_its_own_at_2_percent() {
+        check_marks(&window_stats);
+        rejects("a capped mark at 10%", || {
+            check_marks(&|f, r| {
+                let mut s = window_stats(f, r)?;
+                let wide = |fps: f64| r.is_some_and(|hz| (fps - hz).abs() <= 0.10 * hz);
+                s.mean_fps.capped = wide(s.mean_fps.fps);
+                s.p5_fps.capped = wide(s.p5_fps.fps);
+                Some(s)
+            });
+        });
+        rejects("one mark for both figures, from the mean", || {
+            check_marks(&|f, r| {
+                let mut s = window_stats(f, r)?;
+                s.p5_fps.capped = s.mean_fps.capped;
+                Some(s)
+            });
+        });
+        assert!(capped(59.0, Some(60.0)));
+        assert!(!capped(58.0, Some(60.0)));
+    }
+
+    /// The median interval of the idle loop, which an outlier does not move; a loop with no interval to read gives none.
+    fn check_refresh(refresh: impl Fn(&[f64]) -> Option<f64>) {
+        let hz = refresh(&[0.0, 10.0, 20.0, 30.0, 130.0, 140.0]).expect("intervals");
+        close(hz, 100.0, "a stalled frame is not the display's rate");
+        let hz = refresh(&[0.0, 10.0, 30.0]).expect("intervals");
+        close(hz, 1000.0 / 15.0, "the middle two of an even count");
+        assert_eq!(refresh(&[]), None, "no stamp");
+        assert_eq!(refresh(&[5.0]), None, "one stamp");
+        assert_eq!(refresh(&[3.0, 3.0, 3.0]), None, "no positive interval");
+    }
+
+    #[test]
+    fn refresh_is_the_median_of_the_idle_loop() {
+        check_refresh(refresh_hz);
+        rejects("the mean interval", || {
+            check_refresh(|stamps| {
+                let n = stamps.len().checked_sub(1).filter(|n| *n > 0)? as f64;
+                let ms = (stamps.last()? - stamps.first()?) / n;
+                (ms > 0.0).then(|| 1000.0 / ms)
+            });
+        });
+    }
+
+    /// The browser's refresh rate comes from the idle loop alone, whatever delay the frames carry; natively, from the
+    /// monitor's, also whatever the delay.
+    #[test]
+    fn the_delay_does_not_move_the_refresh_rate() {
+        let browser = |delay: &str| {
+            Environment::browser(&format!(
+                r#"{{"layout":"worker","idleLoopMs":[0,10,20,30],"frameDelayMs":"{delay}"}}"#
+            ))
+            .expect("the loader's JSON")
+        };
+        let (none, slow) = (browser("0"), browser("50"));
+        assert_eq!(slow.frame_delay_ms, 50.0, "the delay is read");
+        assert_eq!(none.refresh_hz, Some(100.0));
+        assert_eq!(slow.refresh_hz, none.refresh_hz, "it fell with the delay");
+        let native = Environment::native(Some("1"), Some("50"), None, Some(120.0))
+            .expect("good flags")
+            .expect("open");
+        assert_eq!(
+            (native.frame_delay_ms, native.refresh_hz),
+            (50.0, Some(120.0))
+        );
+    }
+
+    /// `1` opens the panel; nothing else does, and a value that is no delay or no run is refused.
+    #[test]
+    fn flags() {
+        for off in [None, Some("0"), Some(""), Some("true"), Some("11")] {
+            assert_eq!(
+                Environment::native(off, None, None, None),
+                Ok(None),
+                "{off:?}"
+            );
+        }
+        let open = Environment::native(Some("1"), None, None, Some(60.0))
+            .expect("good flags")
+            .expect("open");
+        assert_eq!(open.layout, "native");
+        assert_eq!(open.cross_origin_isolated, None, "browser-only");
+        assert_eq!(frame_delay(None), Ok(0.0));
+        assert_eq!(frame_delay(Some("16.5")), Ok(16.5));
+        for bad in ["-1", "NaN", "inf", "-inf", "1e999", "", "abc", "5ms"] {
+            assert!(frame_delay(Some(bad)).is_err(), "the delay {bad:?}");
+        }
+        for bad in ["PAN", "", "both"] {
+            assert!(Run::parse(bad).is_err(), "the run {bad:?}");
+        }
+        assert!(Environment::native(Some("1"), Some("x"), None, None).is_err());
+        assert!(Environment::native(Some("1"), None, Some("x"), None).is_err());
+        assert!(
+            Environment::browser(r#"{"crossOriginIsolated":true}"#).is_err(),
+            "no layout"
+        );
+        assert!(Environment::browser(r#"{"layout":"main","frameDelayMs":"x"}"#).is_err());
+        assert!(Environment::browser(r#"{"layout":"main","run":"x"}"#).is_err());
+        assert!(Environment::browser("not json").is_err());
+        let env = Environment::browser(
+            r#"{"crossOriginIsolated":false,"sharedArrayBuffer":true,"wasmThreads":"ok",
+                "layout":"main","fallbackReason":"OffscreenCanvas is missing","run":"pan"}"#,
+        )
+        .expect("the loader's JSON");
+        assert_eq!(env.cross_origin_isolated, Some(false));
+        assert_eq!(env.shared_array_buffer, Some(true));
+        assert_eq!(env.wasm_threads.as_deref(), Some("ok"));
+        assert_eq!(env.layout, "main");
+        assert_eq!(
+            env.fallback_reason.as_deref(),
+            Some("OffscreenCanvas is missing"),
+            "the worker's reason"
+        );
+        assert_eq!(env.run, Some(Run::Pan));
+    }
+
+    /// One figure width in 5 s, there and back, at a constant rate.
+    fn check_pan_rate(offset: impl Fn(f64) -> f64) {
+        for (ms, want) in [
+            (0.0, 0.0),
+            (1250.0, 0.25),
+            (2500.0, 0.5),
+            (5000.0, 1.0),
+            (6250.0, 0.75),
+            (7500.0, 0.5),
+            (10000.0, 0.0),
+            (12500.0, 0.5),
+            (35000.0, 1.0),
+        ] {
+            close(offset(ms), want, &format!("at {ms} ms"));
+        }
+    }
+
+    #[test]
+    fn pan_is_one_width_every_5_s_back_and_forth() {
+        check_pan_rate(pan_offset);
+        rejects("a pan that does not come back", || {
+            check_pan_rate(|ms| ms / 5000.0);
+        });
+        rejects("a pan at half the rate", || {
+            check_pan_rate(|ms| pan_offset(ms / 2.0));
+        });
+        rejects("a pan eased, not constant", || {
+            check_pan_rate(|ms| pan_offset(ms).powi(2));
+        });
+    }
+
+    fn mock_app() -> App<MockSide> {
+        App::new(MockSide::new(MockEngine::new(), None), FORMAT)
+    }
+
+    /// `pan_edit` moves the view `offset × 2 q₁`, one figure width at 1, along the view's own axis, from the plane it is
+    /// given whatever the view is now, with no undo entry.
+    #[test]
+    fn pan_edit_goes_its_offset_in_figure_widths() {
+        for offset in [0.25, 0.5, 1.0] {
+            let mut app = mock_app();
+            let from = app.side().engine().snapshot();
+            let plane = &from.sim.plane;
+            let width: f64 = plane.q1.iter().map(|x| 4.0 * x * x).sum::<f64>().sqrt();
+            assert!(width > 0.0, "the mock's view has a width");
+            app.set_field(pan_edit(plane, 0.75));
+            app.set_field(pan_edit(plane, offset));
+            let to = app.side().engine().snapshot();
+            let moved: Vec<f64> = (0..8).map(|i| to.sim.plane.z0[i] - plane.z0[i]).collect();
+            let length = moved.iter().map(|x| x * x).sum::<f64>().sqrt();
+            assert!(
+                (length - offset * width).abs() < 1e-5 * width,
+                "{offset}: moved {length}, a width is {width}"
+            );
+            let along: f64 = (0..8).map(|i| moved[i] * plane.q1[i]).sum();
+            let q1: f64 = plane.q1.iter().map(|x| x * x).sum::<f64>().sqrt();
+            assert!(
+                (along.abs() - length * q1).abs() < 1e-5 * width * q1,
+                "{offset}: not along q₁"
+            );
+            assert_eq!(
+                to.history.undo_depth, from.history.undo_depth,
+                "a scripted pan leaves no undo entry"
+            );
+            assert_eq!(to.sim.plane.q1, plane.q1, "the scale is the view's");
+        }
+    }
+
+    /// The run's script on the session's clock: the warm-up and the window, then the figures, once.
+    #[test]
+    fn a_run_ends_after_the_warm_up_and_the_window() {
+        let env = Environment {
+            layout: "native".to_owned(),
+            run: Some(Run::Pan),
+            ..Environment::default()
+        };
+        let mut session = Session::new(env);
+        assert!(!session.running(), "a run starts at the first step");
+        let first = session.step(1000.0);
+        assert!(first.started && !first.finished);
+        close(first.pan.expect("the pan's offset"), 0.0, "from the start");
+        assert!(!session.step(1000.0 + 34_999.0).finished, "in the window");
+        close(
+            session.step(1000.0 + 7500.0).pan.expect("pan"),
+            0.5,
+            "the clock runs from the run's start",
+        );
+        let last = session.step(1000.0 + 35_000.0);
+        assert!(last.finished && last.pan.is_none(), "35 s in");
+        assert!(!session.running());
+        assert_eq!(
+            session.phase,
+            Phase::Done {
+                run: Run::Pan,
+                stats: None
+            },
+            "no frame in its window"
+        );
+        assert!(!session.step(50_000.0).finished, "it ends once");
+
+        session.request(Run::Idle);
+        let idle = session.step(60_000.0);
+        assert!(idle.started && idle.pan.is_none(), "idle has no pan");
+        session.request(Run::Pan);
+        let during = session.step(61_000.0);
+        assert!(!during.started, "a request during a run starts nothing");
+        assert!(during.pan.is_none(), "it stays idle");
+    }
+
+    fn report_keys(report: &serde_json::Value) -> Vec<String> {
+        let mut keys: Vec<String> = report
+            .as_object()
+            .expect("the report is an object")
+            .keys()
+            .cloned()
+            .collect();
+        keys.sort();
+        keys
+    }
+
+    /// The panel's items in the rows and the report, in each phase, on one set of keys in both builds; a figure's value and
+    /// its mark as computed.
+    #[test]
+    fn both_builds_report_the_same_fields() {
+        let native = Session::new(
+            Environment::native(Some("1"), None, None, Some(48.5))
+                .expect("flags")
+                .expect("open"),
+        );
+        let mut browser = Session::new(
+            Environment::browser(
+                r#"{"crossOriginIsolated":true,"sharedArrayBuffer":true,"wasmThreads":"ok","layout":"worker"}"#,
+            )
+            .expect("the loader's JSON"),
+        );
+        assert_eq!(
+            report_keys(&native.report()),
+            report_keys(&browser.report()),
+            "the two builds' fields"
+        );
+        let ready = report_keys(&browser.report());
+        for item in [
+            "cross_origin_isolated",
+            "shared_array_buffer",
+            "wasm_threads",
+            "layout",
+            "fallback_reason",
+            "refresh_hz",
+            "mean_fps",
+            "mean_fps_capped",
+            "p5_fps",
+            "p5_fps_capped",
+            "work_mean_ms",
+            "work_p95_ms",
+        ] {
+            assert!(ready.iter().any(|k| k == item), "the report lacks {item}");
+        }
+        browser.step(0.0);
+        browser.request(Run::Idle);
+        browser.step(0.0);
+        assert_eq!(report_keys(&browser.report()), ready, "while running");
+
+        let stats = window_stats(&two_rates(), Some(48.5));
+        browser.phase = Phase::Done {
+            run: Run::Idle,
+            stats,
+        };
+        let report = browser.report();
+        assert_eq!(report_keys(&report), ready, "when done");
+        assert_eq!(report["status"], "done");
+        assert_eq!(report["run"], "idle");
+        assert_eq!(report["layout"], "worker");
+        assert_eq!(report["mean_fps"], 48.0);
+        assert_eq!(report["mean_fps_capped"], true);
+        assert_eq!(report["p5_fps"], 40.0);
+        assert_eq!(report["p5_fps_capped"], false);
+
+        let rows = browser.rows();
+        let row = |label: &str| {
+            rows.iter()
+                .find(|(l, _)| *l == label)
+                .unwrap_or_else(|| panic!("no row {label}: {rows:?}"))
+                .1
+                .clone()
+        };
+        assert_eq!(row("crossOriginIsolated"), "yes");
+        assert_eq!(row("SharedArrayBuffer"), "yes");
+        assert_eq!(row("wasm threads"), "ok");
+        assert_eq!(row("layout"), "worker");
+        assert!(row("mean fps").contains("capped"), "{}", row("mean fps"));
+        assert!(
+            !row("5th-percentile fps").contains("capped"),
+            "{}",
+            row("5th-percentile fps")
+        );
+        for label in ["refresh rate", "work mean", "work p95"] {
+            row(label);
+        }
+    }
+
+    /// Beside the figure and never over it, in a window of any width.
+    fn check_beside(split: impl Fn(Rect) -> (Rect, Rect)) {
+        for width in [1.0_f32, 299.0, 300.0, 301.0, 1440.0, 1740.0, 5000.0] {
+            let window = Rect::from_min_max(pos2(10.0, 20.0), pos2(10.0 + width, 920.0));
+            let (app, panel) = split(window);
+            assert!(app.max.x <= panel.min.x, "{width}: they overlap");
+            assert_eq!(app.min, window.min, "{width}: the app's corner");
+            assert_eq!(panel.max, window.max, "{width}: the panel's corner");
+            assert_eq!(app.height(), 900.0, "{width}: the app's height");
+            assert_eq!(panel.height(), 900.0, "{width}: the panel's height");
+            assert_eq!(
+                panel.width(),
+                PANEL_WIDTH.min(width),
+                "{width}: the panel's width"
+            );
+        }
+    }
+
+    #[test]
+    fn panel_is_beside_the_figure() {
+        check_beside(split);
+        rejects("a panel laid over the app", || {
+            check_beside(|w| {
+                let (_, panel) = split(w);
+                (w, panel)
+            });
+        });
+    }
+
+    fn run_frame(ctx: &egui::Context, measured: &mut Measured<MockSide>, window: Rect, time: f64) {
+        let mut raw = egui::RawInput {
+            screen_rect: Some(window),
+            time: Some(time),
+            ..Default::default()
+        };
+        raw.viewports
+            .entry(ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(1.0);
+        measured.raw_input_hook(ctx, &mut raw);
+        ctx.run_ui(raw, |ui| measured.ui(ui)).textures_delta.clear();
+    }
+
+    /// What opening the panel may not touch: the sim, the render state and the history, compared whole.
+    fn state(measured: &mut Measured<MockSide>) -> String {
+        let snap = measured.app.side().engine().snapshot();
+        format!("{:?} {:?} {:?}", snap.sim, snap.render, snap.history)
+    }
+
+    fn window() -> Rect {
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1740.0, 900.0))
+    }
+
+    fn open_session() -> Session {
+        Session::new(
+            Environment::native(Some("1"), None, None, Some(60.0))
+                .expect("flags")
+                .expect("open"),
+        )
+    }
+
+    /// Opening the panel leaves the engine's whole state as the app without it has it, and the app its 1440 × 900.
+    #[test]
+    fn opening_the_panel_edits_nothing() {
+        let ctx = egui::Context::default();
+        let mut with = Measured::new(mock_app(), Some(open_session()), Box::new(|_| {}));
+        let mut without = Measured::new(mock_app(), None, Box::new(|_| {}));
+        let plain = egui::Context::default();
+        for i in 0..4 {
+            run_frame(&ctx, &mut with, window(), f64::from(i) * 0.1);
+            run_frame(&plain, &mut without, window(), f64::from(i) * 0.1);
+        }
+        assert_eq!(state(&mut with), state(&mut without), "the panel edited");
+        let snap = with.app.side().engine().snapshot();
+        assert!(!snap.render.debug_view, "it is not View › Debug view");
+        let size = with.session.as_ref().expect("open").app_size;
+        assert_eq!(size, Some(egui::vec2(1440.0, 900.0)), "the app's part");
+
+        // The comparison can fail: a scripted pan does edit the view.
+        rejects("a panel that pans the view", || {
+            let plane = with.app.side().engine().snapshot().sim.plane.clone();
+            with.app.set_field(pan_edit(&plane, 0.5));
+            assert_eq!(state(&mut with), state(&mut without), "the panel edited");
+        });
+    }
+
+    /// A flag's run starts the frame the panel opens; it reports at once, the run named, and a run under way asks for frames.
+    #[test]
+    fn a_flags_run_starts_as_the_panel_opens() {
+        let ctx = egui::Context::default();
+        let reports = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let sink = reports.clone();
+        let env = Environment::native(Some("1"), None, Some("idle"), Some(60.0))
+            .expect("flags")
+            .expect("open");
+        let mut measured = Measured::new(
+            mock_app(),
+            Some(Session::new(env)),
+            Box::new(move |json| sink.borrow_mut().push(json)),
+        );
+        run_frame(&ctx, &mut measured, window(), 0.0);
+        assert!(measured.session.as_ref().expect("open").running());
+        assert!(ctx.has_requested_repaint(), "a run repaints every frame");
+        let first: serde_json::Value =
+            serde_json::from_str(&reports.borrow()[0]).expect("the report's JSON");
+        assert_eq!(first["status"], "running");
+        assert_eq!(first["run"], "idle");
+    }
+}

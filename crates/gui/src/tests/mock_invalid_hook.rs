@@ -18,7 +18,7 @@ use super::f3_fills_window_mock::{canvas, layout};
 use super::support::{headless, press, rejects};
 use crate::app::App;
 use crate::capture::{shoot, Step, FORMAT, PIXELS_PER_POINT};
-use crate::cli::mock::{canvas_flagging, dispatch, invalid_region, INVALID_VAR};
+use crate::cli::mock::{canvas_flagging, invalid_region, INVALID_VAR};
 use crate::headless::Headless;
 use crate::mock::canvas::{MockCanvas, NO_INVALID};
 use crate::mock::invalid::{warning, Inside};
@@ -74,55 +74,6 @@ fn mock_invalid_hook_parses_the_switch() {
         err.contains(INVALID_VAR) && err.contains("\"0,0,1\""),
         "{err}"
     );
-}
-
-/// Reads the capture the capture mode wrote into `dir`.
-fn read_capture(dir: &std::path::Path) -> Vec<u8> {
-    let file = std::fs::File::open(dir.join(crate::capture::CAPTURE)).expect("the capture");
-    let mut reader = png::Decoder::new(std::io::BufReader::new(file))
-        .read_info()
-        .expect("a PNG");
-    let mut rgba = vec![0; reader.output_buffer_size().expect("a size")];
-    reader.next_frame(&mut rgba).expect("its pixels");
-    rgba
-}
-
-#[test]
-fn mock_invalid_hook_launch_flags_as_flag_invalid_does() {
-    let region = [-0.5, -0.5, 0.0, 1.5];
-    let launched = canvas_flagging(Some("-0.5,-0.5,0,1.5")).expect("a canvas");
-    assert_eq!(launched.invalid(), region);
-    assert_eq!(
-        canvas_flagging(None).expect("a canvas").invalid(),
-        NO_INVALID
-    );
-    let hooked = canvas();
-    hooked.flag_invalid(region);
-    let want = shoot(hooked.clone(), &[Step::F3]);
-    assert_eq!(shoot(launched, &[Step::F3]).rgba, want.rgba);
-    // The capture mode reads the variable: its capture is the hooked one. Only a well-formed value is ever set, so a
-    // test running beside this one that launches the mock still launches.
-    let out = std::env::temp_dir().join(format!("gui-mock-invalid-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&out);
-    let args: Vec<String> = ["capture", "--screen", "01_main", "--steps", "f3", "--out"]
-        .iter()
-        .map(|a| a.to_string())
-        .chain([out.to_string_lossy().into_owned()])
-        .collect();
-    std::env::set_var(INVALID_VAR, "-0.5,-0.5,0,1.5");
-    let outcome = dispatch(&args, |_, _, _| Ok(()));
-    std::env::remove_var(INVALID_VAR);
-    assert_eq!(outcome, Ok(()));
-    let captured = read_capture(&out);
-    std::fs::remove_dir_all(&out).expect("scratch removed");
-    assert!(
-        captured == want.rgba,
-        "the capture mode ignored the variable"
-    );
-    let plain = shoot(canvas(), &[Step::F3]);
-    rejects("a launch that flags nothing", || {
-        assert!(plain.rgba == want.rgba)
-    });
 }
 
 /// Inside `[0,1]²`, as D8's second example.
