@@ -530,8 +530,21 @@ pub fn shoot_real(
     canvas: &dyn Canvas,
     screen: &str,
     shaders: crate::shaders::Shaders,
+    tile_overlay: bool,
 ) -> Shot {
     let mut app = crate::app::App::new(side, FORMAT).with_shaders(shaders);
+    if tile_overlay {
+        let overlays = engine::contract::render_state::Overlays {
+            tile_bounds: true,
+            ..Default::default()
+        };
+        app.set_field(engine::contract::set_field::SetField {
+            edit: engine::contract::set_field::Edit::Render(
+                engine::contract::set_field::RenderField::Overlays(overlays),
+            ),
+            no_history: true,
+        });
+    }
     if screen == "02_stain" {
         app.view.mode = engine::contract::view_ui::Mode::Stain;
     }
@@ -713,7 +726,7 @@ pub fn write(shot: &Shot, out: &Path) -> Result<(), String> {
 }
 
 /// The capture command's arguments, after `capture`: `--screen <screen> --steps <steps> --out <dir>`, and
-/// `--shaders <dir>`.
+/// `--shaders <dir>`, and on the real engine `--tile <N>`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Args {
     /// The screen.
@@ -724,12 +737,15 @@ pub struct Args {
     pub out: std::path::PathBuf,
     /// The folder of shaders the app reads, never the person's own unless named; none reads none.
     pub shaders: Option<std::path::PathBuf>,
+    /// The real engine's tile resolution `N` to shoot with its debug overlay on; none shoots the opening tile.
+    pub tile: Option<usize>,
 }
 
 impl Args {
     /// Parses `args`; `--steps` may be empty or left out, and each flag is given once.
     pub fn parse(args: &[String]) -> Result<Self, String> {
-        let (mut screen, mut steps, mut out, mut shaders) = (None, None, None, None);
+        let (mut screen, mut steps, mut out, mut shaders, mut tile) =
+            (None, None, None, None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let slot = match flag.as_str() {
@@ -737,6 +753,7 @@ impl Args {
                 "--steps" => &mut steps,
                 "--out" => &mut out,
                 "--shaders" => &mut shaders,
+                "--tile" => &mut tile,
                 other => return Err(format!("capture: unknown argument `{other}`")),
             };
             let value = it
@@ -758,6 +775,17 @@ impl Args {
             steps: Step::parse_list(steps.as_deref().unwrap_or(""))?,
             out: out.ok_or("capture: --out is required")?.into(),
             shaders: shaders.map(Into::into),
+            tile: tile
+                .map(|n| {
+                    n.parse::<usize>()
+                        .ok()
+                        .filter(|n| crate::real::TILE_RESOLUTIONS.contains(n))
+                        .ok_or(format!(
+                            "capture: --tile is one of {:?}",
+                            crate::real::TILE_RESOLUTIONS
+                        ))
+                })
+                .transpose()?,
         })
     }
 }

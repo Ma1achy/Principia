@@ -49,7 +49,7 @@
 # in the code): on this card, a driver other than CI's Metal and lavapipe, twelve tests and the golden suite `quantise` are
 # run and their result recorded, but never fail the job. R-694: `compute_fast_math` is a measurement on gpu-metal and
 # gpu-lavapipe, and "On any other driver it is reported"; R-695: near-tie golden cases are "held only on CI's
-# backends; elsewhere reported, not compared to pass"; `qa_compute_fast_math_header_is_the_dispatch` assumes an adapter
+# backends; elsewhere reported, not compared to pass"; `compute_fast_math_header_is_the_dispatch` assumes an adapter
 # `session_adapter` refuses on a discrete GPU (RQ-201); `build_kernel_runs_in_ci` is not a GPU test, and the hosted
 # gpu-kernel job runs it. The asserting steps leave them out through `.config/nextest.toml`'s `win-asserted` and
 # `win-gpu-kernel` profiles, and the golden suites run one step each, `quantise` aside; each reporting step runs

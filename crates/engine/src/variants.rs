@@ -1,4 +1,4 @@
-//! The survey's compiled entries: integrator occupant × FTLE shadow, `copy_index` a uniform. The chart is no part of
+//! The survey's compiled entries: regularisation × stepper × FTLE shadow, `copy_index` a uniform. The chart is no part of
 //! an entry: every view is decoded on the CPU into records, so a chart costs the GPU nothing to switch to.
 
 use std::collections::BTreeMap;
@@ -6,104 +6,155 @@ use std::collections::BTreeMap;
 use crate::compute::{pipeline, ComputeError, ComputeKernel, ComputeShader};
 use crate::contract::fast_math::FastMath;
 
-// --- The survey's baked variants: occupant × FTLE shadow, `copy_index` a uniform ---------------------------------------
+// --- The survey's baked variants: regularisation × stepper × FTLE shadow, `copy_index` a uniform --------------------
 
 use kernel::occupant::table::{default_occupant, Tier};
 use kernel::occupant::Occupant;
 use kernel::stage::survey_variants::shadow_words;
 
+use crate::contract::sim_config::{Integrator, Regularisation, SimConfig, Stepper};
 use crate::field::ensemble::offset;
 use crate::flat_grid::{FlatGrid, Slots};
 
-/// The integrator occupant a survey entry is compiled for: the default, Heggie × RK4 (the flat grid's), or one of the
-/// production steppers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum SurveyOccupant {
-    /// Heggie × RK4 under Eq. 22, the survey's default.
-    Heggie,
-    /// The KDK leapfrog.
-    Kdk,
-    /// Yoshida's fourth-order composition.
-    Yoshida4,
-    /// Yoshida's sixth-order composition.
-    Yoshida6,
-    /// The classical fourth-order Runge–Kutta method.
-    Rk4,
+/// The stepper of the production occupant `o`.
+pub fn stepper_of(o: Occupant) -> Stepper {
+    match o {
+        Occupant::Kdk => Stepper::Kdk,
+        Occupant::Yoshida4 => Stepper::Yoshida4,
+        Occupant::Yoshida6 => Stepper::Yoshida6,
+        Occupant::Rk4 => Stepper::Rk4,
+    }
 }
 
-impl SurveyOccupant {
-    /// Every occupant a survey entry is compiled for.
-    pub const ALL: [SurveyOccupant; 5] = [
-        SurveyOccupant::Heggie,
-        SurveyOccupant::Kdk,
-        SurveyOccupant::Yoshida4,
-        SurveyOccupant::Yoshida6,
-        SurveyOccupant::Rk4,
-    ];
+/// The entry of `integrator` with the shadow off, as naga writes its name (`stage_survey_variants_` and the kernel's
+/// function), or `None` where the kernel bakes no entry. The one table the variants, the GPU's refusal and the pipeline
+/// choice all read: a pair that fails to lower is one arm here, and `None` is its typed refusal.
+pub fn plain_entry(integrator: Integrator) -> Option<&'static str> {
+    use Regularisation as G;
+    use Stepper as S;
+    Some(match (integrator.regularisation, integrator.stepper) {
+        (G::Heggie, S::Rk4) => crate::flat_grid::SURVEY_ENTRY,
+        (G::None, S::Kdk) => "stage_survey_variants_survey_none_kdk_plain",
+        (G::None, S::Yoshida4) => "stage_survey_variants_survey_none_yoshida4_plain",
+        (G::None, S::Yoshida6) => "stage_survey_variants_survey_none_yoshida6_plain",
+        (G::None, S::Rk4) => "stage_survey_variants_survey_none_rk4_plain",
+        // The pairs the pair table measured bad. Don't bake them to fill the table: each entry copies the whole march, and
+        // the module then outgrows what a hosted runner builds and loads.
+        (G::AarsethZare, _) | (G::Heggie, S::Kdk | S::Yoshida4 | S::Yoshida6) => return None,
+        (G::LogH, S::Kdk) => "stage_survey_variants_survey_logh_kdk_plain",
+        (G::LogH, S::Yoshida4) => "stage_survey_variants_survey_logh_yoshida4_plain",
+        (G::LogH, S::Yoshida6) => "stage_survey_variants_survey_logh_yoshida6_plain",
+        (G::LogH, S::Rk4) => "stage_survey_variants_survey_logh_rk4_plain",
+    })
+}
 
-    /// The survey occupant of the production stepper `o`.
-    pub fn of(o: Occupant) -> Self {
-        match o {
-            Occupant::Kdk => SurveyOccupant::Kdk,
-            Occupant::Yoshida4 => SurveyOccupant::Yoshida4,
-            Occupant::Yoshida6 => SurveyOccupant::Yoshida6,
-            Occupant::Rk4 => SurveyOccupant::Rk4,
+/// The entry of `integrator` with the shadow on: only the `none` pairs have one, a regularised pair's joint shadow march
+/// not being built (`kernel::driver::producer`).
+pub fn ftle_entry(integrator: Integrator) -> Option<&'static str> {
+    match (integrator.regularisation, integrator.stepper) {
+        (Regularisation::None, Stepper::Kdk) => Some("stage_survey_variants_survey_none_kdk_ftle"),
+        (Regularisation::None, Stepper::Yoshida4) => {
+            Some("stage_survey_variants_survey_none_yoshida4_ftle")
         }
-    }
-
-    /// Whether the occupant owns its time mapping, so no shadow is marched beside it (`kernel::driver::producer`).
-    pub fn owns_time_mapping(self) -> bool {
-        self == SurveyOccupant::Heggie
+        (Regularisation::None, Stepper::Yoshida6) => {
+            Some("stage_survey_variants_survey_none_yoshida6_ftle")
+        }
+        (Regularisation::None, Stepper::Rk4) => Some("stage_survey_variants_survey_none_rk4_ftle"),
+        _ => None,
     }
 }
 
-/// One compiled survey entry: an occupant and the shadow on or off. Nothing else is baked: the chart is decoded on
-/// the CPU into records, the links are the decode's, and the ensemble is `copy_index`, a uniform.
+/// The host lane of `integrator`'s shadow-off entry, the CPU arm of the GPU's: the kernel's lane at the entry's own type
+/// (`kernel::stage::survey_variants::PLAIN_LANES`, written by the macro that writes the entries), the default's at the
+/// survey's occupant. `None` where the survey bakes no entry of the pair.
+pub fn plain_lane(integrator: Integrator) -> Option<kernel::stage::survey_variants::PlainLane> {
+    let entry = plain_entry(integrator)?;
+    if entry == crate::flat_grid::SURVEY_ENTRY {
+        return Some(
+            kernel::stage::survey_variants::variant_lane::<kernel::stage::survey::SurveyOccupant>,
+        );
+    }
+    let name = entry.strip_prefix("stage_survey_variants_")?;
+    kernel::stage::survey_variants::PLAIN_LANES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|&(_, lane)| lane)
+}
+
+/// One compiled survey entry: a pair (regularisation × stepper) and the shadow on or off. Nothing else is baked: the
+/// chart is decoded on the CPU into records, the links are the decode's, and the ensemble is `copy_index`, a uniform.
+/// Built by [`SurveyVariant::new`] alone, so it always names an entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SurveyVariant {
-    /// The occupant.
-    pub occupant: SurveyOccupant,
+    /// The pair.
+    pub integrator: Integrator,
     /// Whether the Benettin shadow is marched beside each sample.
+    pub ftle: bool,
+    entry: &'static str,
+}
+
+/// A pair no entry is compiled for: the integrator and the shadow asked of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoVariant {
+    /// The pair.
+    pub integrator: Integrator,
+    /// The shadow.
     pub ftle: bool,
 }
 
-/// A pair no entry is compiled for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NoVariant(pub SurveyVariant);
-
 impl SurveyVariant {
-    /// The variant of `occupant` with the shadow `ftle`; `Err` for the default occupant with the shadow, whose joint
-    /// march is not built (its shadow would be the failed one and the exponent would read invalid).
-    pub fn new(occupant: SurveyOccupant, ftle: bool) -> Result<Self, NoVariant> {
-        let v = SurveyVariant { occupant, ftle };
-        if ftle && occupant.owns_time_mapping() {
-            return Err(NoVariant(v));
-        }
-        Ok(v)
+    /// The variant of `integrator` with the shadow `ftle`; `Err` for a pair the kernel bakes no such entry of: a
+    /// regularised pair with the shadow, whose joint march is not built (its shadow would be the failed one and the
+    /// exponent would read invalid).
+    pub fn new(integrator: Integrator, ftle: bool) -> Result<Self, NoVariant> {
+        let entry = if ftle {
+            ftle_entry(integrator)
+        } else {
+            plain_entry(integrator)
+        };
+        entry
+            .map(|entry| SurveyVariant {
+                integrator,
+                ftle,
+                entry,
+            })
+            .ok_or(NoVariant { integrator, ftle })
     }
 
-    /// Every compiled variant: the default occupant without the shadow, and each stepper with and without.
+    /// The variant `sim` selects, with the shadow `ftle`: its sim key's integrator.
+    pub fn of_sim(sim: &SimConfig, ftle: bool) -> Result<Self, NoVariant> {
+        Self::new(sim.integrator, ftle)
+    }
+
+    /// Every compiled variant.
     pub fn all() -> Vec<SurveyVariant> {
-        SurveyOccupant::ALL
+        Regularisation::ALL
             .iter()
-            .flat_map(|&o| [false, true].map(|f| SurveyVariant::new(o, f)))
+            .flat_map(|&regularisation| {
+                Stepper::ALL.iter().flat_map(move |&stepper| {
+                    [false, true].map(|ftle| {
+                        SurveyVariant::new(
+                            Integrator {
+                                regularisation,
+                                stepper,
+                            },
+                            ftle,
+                        )
+                    })
+                })
+            })
             .filter_map(Result::ok)
             .collect()
     }
 
-    /// The entry's name as naga writes it, `stage_survey_` and its module's name then the function's.
+    /// The entry's name as naga writes it.
     pub fn entry(self) -> &'static str {
-        match (self.occupant, self.ftle) {
-            (SurveyOccupant::Heggie, _) => crate::flat_grid::SURVEY_ENTRY,
-            (SurveyOccupant::Kdk, false) => "stage_survey_variants_survey_kdk_plain",
-            (SurveyOccupant::Kdk, true) => "stage_survey_variants_survey_kdk_ftle",
-            (SurveyOccupant::Yoshida4, false) => "stage_survey_variants_survey_yoshida4_plain",
-            (SurveyOccupant::Yoshida4, true) => "stage_survey_variants_survey_yoshida4_ftle",
-            (SurveyOccupant::Yoshida6, false) => "stage_survey_variants_survey_yoshida6_plain",
-            (SurveyOccupant::Yoshida6, true) => "stage_survey_variants_survey_yoshida6_ftle",
-            (SurveyOccupant::Rk4, false) => "stage_survey_variants_survey_rk4_plain",
-            (SurveyOccupant::Rk4, true) => "stage_survey_variants_survey_rk4_ftle",
-        }
+        self.entry
+    }
+
+    /// Whether the pair owns its time mapping, so no shadow is marched beside it (`kernel::driver::producer`).
+    pub fn owns_time_mapping(self) -> bool {
+        self.integrator.pair().owns_time_mapping()
     }
 
     /// The words of shadow state a slot of this variant holds: none with the shadow off.
@@ -132,11 +183,11 @@ pub fn trajectories_per_pixel(copies: u32, ftle: bool) -> u32 {
     (copies + 1) * if ftle { 2 } else { 1 }
 }
 
-/// What picks a variant: the bound occupant, the shadow, and the ensemble's `E`, which picks none.
+/// What picks a variant: the sim key's integrator, the shadow, and the ensemble's `E`, which picks none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection {
-    /// The occupant.
-    pub occupant: SurveyOccupant,
+    /// The integrator pair.
+    pub integrator: Integrator,
     /// The shadow.
     pub ftle: bool,
     /// The copies beside copy 0.
@@ -148,8 +199,8 @@ pub struct Selection {
 pub enum Edit {
     /// Pan, zoom or tilt: new records and uniforms, never a new pipeline.
     Navigation,
-    /// A tier change: the occupant its table binds ([`default_occupant`]) and its `E`.
-    // The occupant the tier binds is the one thing a tier changes that an entry is compiled for.
+    /// A tier change: the stepper its table binds ([`default_occupant`]), unregularised, and its `E`.
+    // The stepper the tier binds is the one thing a tier changes that an entry is compiled for.
     Tier(Tier),
     /// The shadow switched.
     Ftle(bool),
@@ -163,7 +214,10 @@ impl Selection {
         match edit {
             Edit::Navigation => self,
             Edit::Tier(t) => Selection {
-                occupant: SurveyOccupant::of(default_occupant(t)),
+                integrator: Integrator {
+                    regularisation: Regularisation::None,
+                    stepper: stepper_of(default_occupant(t)),
+                },
                 copies: crate::field::ensemble::copies(t),
                 ..self
             },
@@ -174,7 +228,7 @@ impl Selection {
 
     /// The compiled variant the selection dispatches.
     pub fn variant(self) -> Result<SurveyVariant, NoVariant> {
-        SurveyVariant::new(self.occupant, self.ftle)
+        SurveyVariant::new(self.integrator, self.ftle)
     }
 
     /// The trajectories per pixel ([`trajectories_per_pixel`]).

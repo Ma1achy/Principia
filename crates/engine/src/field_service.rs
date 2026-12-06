@@ -8,16 +8,16 @@
 //! pan, a zoom or a tilt reaches the service only as the sim key it produces, so the trigger is the same whatever
 //! produces the key.
 //!
-//! **The job** is two passes on one worker thread behind a [`FieldBackend`]: a fixed coarse one ([`Passes::coarse`])
-//! and the full one at the target size, in that order, so a picture follows the key at once and sharpens after. It
-//! is a stand-in for the tiled refinement that replaces it behind the same trigger: no intermediate passes, nothing
-//! adaptive. A target no bigger than the coarse size is one pass.
+//! **The job** is one pass on one worker thread behind a [`FieldBackend`]: the field of the key's sim key at its size.
+//! The size is the front end's texel resolution `N` (`crate::tile`), never the screen's pixels, and a picture sharpens
+//! by asking for a larger `N`; nothing here is progressive or adaptive. The tiled refinement keys its tiles the same
+//! way behind the same trigger.
 //!
 //! **A newer key cancels the older job**: its [`Cancel`] flag is set before the new job is queued, the backend
 //! stops at its next sample, and every result ([`Frame`], [`Failure`]) carries the key it was computed for
 //! ([`FieldKey`]) and the epoch of the request that started it. A result whose key or epoch is no longer the current
 //! one ([`FieldService::is_current`]) is dropped by the service and is never drawn by a front end that asks, even
-//! one that finished as the key changed. The tiled refinement keys its tiles the same way.
+//! one that finished as the key changed.
 //!
 //! **Errors are values**: a refusal ([`JobError::Refused`]) or a backend that panics, as a lost device does
 //! ([`JobError::Lost`]), comes back as a [`Failure`] from [`FieldService::take_failure`]; the worker survives it and
@@ -35,23 +35,7 @@ use std::time::{Duration, Instant};
 use crate::contract::sim_config::SimConfig;
 use crate::field::{Cancel, Field, FieldBackend, FieldError, Stored};
 
-/// What the service computes in the first pass, given by the front end.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Passes {
-    /// The coarse pass's size, `[w, h]` samples.
-    pub coarse: [usize; 2],
-}
-
-/// Which pass a frame is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pass {
-    /// The fixed coarse pass.
-    Coarse,
-    /// The pass at the target size.
-    Full,
-}
-
-/// What a pass delivers.
+/// What a job delivers.
 #[derive(Clone, Debug)]
 pub enum Body {
     /// The field with each sample's stored record.
@@ -65,16 +49,14 @@ pub enum Body {
     },
 }
 
-/// One delivered pass.
+/// One delivered field.
 #[derive(Clone, Debug)]
 pub struct Frame {
     /// The key this frame was computed for.
     pub key: FieldKey,
     /// The epoch of the request that started the job: the count of requests and cancels before it.
     pub epoch: u64,
-    /// The pass.
-    pub pass: Pass,
-    /// The pass's samples, `[w, h]`.
+    /// The samples, `[w, h]`.
     pub size: [usize; 2],
     /// The samples.
     pub body: Body,
@@ -278,19 +260,19 @@ pub struct FieldService {
 }
 
 impl FieldService {
-    /// A service computing through `backend`, with `passes`.
-    pub fn new(backend: Arc<dyn FieldBackend>, passes: Passes) -> Self {
-        Self::start(backend, passes, Faults::default())
+    /// A service computing through `backend`.
+    pub fn new(backend: Arc<dyn FieldBackend>) -> Self {
+        Self::start(backend, Faults::default())
     }
 
     /// A service with `fault` in it: a control's.
     #[cfg(feature = "controls")]
-    pub fn faulty(backend: Arc<dyn FieldBackend>, passes: Passes, fault: Fault) -> Self {
+    pub fn faulty(backend: Arc<dyn FieldBackend>, fault: Fault) -> Self {
         let faults = Faults { fault: Some(fault) };
-        Self::start(backend, passes, faults)
+        Self::start(backend, faults)
     }
 
-    fn start(backend: Arc<dyn FieldBackend>, passes: Passes, faults: Faults) -> Self {
+    fn start(backend: Arc<dyn FieldBackend>, faults: Faults) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             changed: Condvar::new(),
@@ -299,7 +281,7 @@ impl FieldService {
             let shared = Arc::clone(&shared);
             std::thread::Builder::new()
                 .name("principia-field".into())
-                .spawn(move || work(&shared, backend.as_ref(), passes, faults))
+                .spawn(move || work(&shared, backend.as_ref(), faults))
                 .expect("the field service's worker thread")
         };
         Self {
@@ -454,18 +436,8 @@ impl Drop for FieldService {
     }
 }
 
-/// The passes a job at `size` runs, in order.
-pub fn plan(size: [usize; 2], passes: Passes) -> Vec<(Pass, [usize; 2])> {
-    let [cw, ch] = passes.coarse;
-    if size[0] <= cw && size[1] <= ch {
-        vec![(Pass::Full, size)]
-    } else {
-        vec![(Pass::Coarse, passes.coarse), (Pass::Full, size)]
-    }
-}
-
-/// The worker: takes the waiting job, runs its passes, until the service is dropped.
-fn work(shared: &Shared, backend: &dyn FieldBackend, passes: Passes, faults: Faults) {
+/// The worker: takes the waiting job and runs it, until the service is dropped.
+fn work(shared: &Shared, backend: &dyn FieldBackend, faults: Faults) {
     loop {
         let job = {
             let mut st = shared.lock();
@@ -480,7 +452,7 @@ fn work(shared: &Shared, backend: &dyn FieldBackend, passes: Passes, faults: Fau
                 st = shared.changed.wait(st).expect("the field service's lock");
             }
         };
-        run(shared, backend, passes, &job, faults);
+        run(shared, backend, &job, faults);
         let mut st = shared.lock();
         st.running = None;
         st.cancelled_at = None;
@@ -502,13 +474,13 @@ fn guarded<T>(call: impl FnOnce() -> T) -> Result<T, JobError> {
     })
 }
 
-/// One pass through `backend`: its body, `None` where it was cancelled.
-fn pass_body(
+/// `job`'s field through `backend`: its body, `None` where it was cancelled.
+fn job_body(
     backend: &dyn FieldBackend,
     key: &FieldKey,
-    size: [usize; 2],
     cancel: &Cancel,
 ) -> Result<Option<Body>, JobError> {
+    let size = key.size;
     match guarded(|| backend.stored_until(&key.sim, size, cancel))? {
         Ok(Some(stored)) => Ok(Some(Body::Stored(stored))),
         Ok(None) => Ok(None),
@@ -519,41 +491,38 @@ fn pass_body(
     }
 }
 
-/// `job`'s passes through `backend`, each result delivered if its key and epoch are still the current ones.
-fn run(shared: &Shared, backend: &dyn FieldBackend, passes: Passes, job: &Job, faults: Faults) {
-    for (pass, size) in plan(job.key.size, passes) {
-        let body = match pass_body(backend, &job.key, size, &job.cancel) {
-            Ok(Some(body)) => body,
-            Ok(None) => return stopped(shared),
-            Err(error) => {
-                let mut st = shared.lock();
-                if faults.no_guard() || st.current(&job.key, job.epoch) {
-                    st.failure = Some(Failure {
-                        key: job.key.clone(),
-                        epoch: job.epoch,
-                        error,
-                    });
-                    return;
-                }
-                drop(st);
-                return stopped(shared);
+/// `job` through `backend`, its result delivered if its key and epoch are still the current ones.
+fn run(shared: &Shared, backend: &dyn FieldBackend, job: &Job, faults: Faults) {
+    let body = match job_body(backend, &job.key, &job.cancel) {
+        Ok(Some(body)) => body,
+        Ok(None) => return stopped(shared),
+        Err(error) => {
+            let mut st = shared.lock();
+            if faults.no_guard() || st.current(&job.key, job.epoch) {
+                st.failure = Some(Failure {
+                    key: job.key.clone(),
+                    epoch: job.epoch,
+                    error,
+                });
+                return;
             }
-        };
-        let mut st = shared.lock();
-        if !faults.no_guard() && (job.cancel.is_set() || !st.current(&job.key, job.epoch)) {
             drop(st);
             return stopped(shared);
         }
-        st.frames.push_back(Frame {
-            key: job.key.clone(),
-            epoch: job.epoch,
-            pass,
-            size,
-            body,
-        });
+    };
+    let mut st = shared.lock();
+    if !faults.no_guard() && (job.cancel.is_set() || !st.current(&job.key, job.epoch)) {
         drop(st);
-        shared.changed.notify_all();
+        return stopped(shared);
     }
+    st.frames.push_back(Frame {
+        key: job.key.clone(),
+        epoch: job.epoch,
+        size: job.key.size,
+        body,
+    });
+    drop(st);
+    shared.changed.notify_all();
 }
 
 /// The worker has dropped a cancelled job: how long that took.

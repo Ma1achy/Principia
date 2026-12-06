@@ -39,10 +39,22 @@ Open the app and see a real three-body field. The smallest piece, and nothing el
   and the control (the mock's field swapped in) fails. Screenshot in the PR.
 - **TASK-C1-02 A golden frame.** A fixed 64² frame of a fixed chart window, stored as an image and its class
   histogram, checked in CI, so a regression is caught by a test and not by eye.
-- **TASK-C1-03 The real app's picture follows the view (the field service).** `engine::field_service` takes the sim key and a target size and
-  delivers two passes on a worker, a fixed coarse one and then one at the figure's size, cancelling older work when the
-  key changes; `RealSide` hands it the key each frame and the real canvas swaps in each pass. The tiled refinement of C5
-  to C6 replaces the two passes behind the same trigger.
+- **TASK-C1-03 The real app's picture follows the view (the field service).** `engine::field_service` takes the sim key and a size and
+  delivers one pass on a worker, cancelling older work when the key changes; `RealSide` hands it the tile's key each
+  frame and the real canvas swaps in the field. The tiled refinement of C5 to C6 replaces the one tile behind the same
+  trigger.
+
+**Vertical slice (one tile).** The app shows one tile of the slice plane: the root quad, `N × N` texels with `N`
+chosen in the Run window's Tile section (16 to 256), each texel one simulation at its centre, drawn nearest-sampled into
+the tile's rectangle of the figure. The tile is anchored on the sim key at the last edit that was not a pan or a zoom, so
+a pan or zoom moves the tile on the figure and recomputes nothing, while any other edit of the key (the horizon, a tilt,
+a chart choice) or Recompute anchors a new tile; a resize of the figure changes no texel. `engine::tile` holds the
+address, the rectangle, the texel mappings and the view's map of the plane, `gui::real::tile` the screen's pixel ↔ view
+pair and the tile's placement; the "tile bounds" overlay draws the border, the texel grid where texels are at least six
+pixels wide, and the address. The browser build runs the same tile through its stepped backend. Next slice steps, in
+order: a cache of computed tiles keyed by sim key, quad address and `N`; a fixed grid of tiles with no quadtree, so a
+pan shows neighbours and not an empty figure; the stain graph colouring the real tile (its records, not the outcome
+palette alone).
 
 ## C2 — The chart system
 
@@ -227,7 +239,7 @@ only integrates the starting systems the CPU hands it.
 - Tier L: branch decisions bit-identical on identical inputs, at the enumerated branch inputs (TASK-M4-03)
 - Tier B and Tier N: integer fields exact, continuous values within measured native-wgpu tolerances (TASK-M4-04)
 - Flat-grid compute: in-kernel decode from chart uniforms, one workgroup per quad, an in-place march (TASK-M4-05)
-- The baked compute variants: chart × link × occupant × FTLE, with copy_index a uniform (TASK-M4-06)
+- The baked compute variants: chart × link × regularisation × stepper × FTLE, with copy_index a uniform (TASK-M4-06)
 - The precompile rule and the bounded monomorphisation set (TASK-M4-07)
 - The sim key, the render key and resolve() (TASK-M4-08)
 - Bounded dispatch: chunked marches that return before a watchdog (TASK-M4-09)
@@ -259,8 +271,10 @@ Quads, the scheduler and the cache: pan and zoom reuse computed squares, each sq
 table.
 
 - Quality tiers and the one settings struct (TASK-M5-02)
-- Quad addresses in the slice plane's frame (the per-slice quadtree) (TASK-M5-03)
-- QuadRequest: flags, per-quad uniforms and quad-local sample positions (TASK-M5-04)
+- Quad addresses in the slice plane's frame (the per-slice quadtree) (TASK-M5-03). The root address, its rectangle
+  and its texel mappings are built (the vertical slice); children, parent and viewport → addresses are not
+- QuadRequest: flags, per-quad uniforms and quad-local sample positions (TASK-M5-04). The sample positions are built
+  for the CPU backend (the tile's window; texel centres); the request struct, flags and uniforms are not
 - Chart-domain quad skip and the label of skipped pixels (TASK-M5-05)
 - Sim key, render key, cache identity and the payload compatibility signature (TASK-M5-06)
 - Payload store: the per-copy index map, chunk sharding, SimState and word in lockstep (TASK-M5-07)
@@ -285,7 +299,8 @@ table.
 - Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
 - Precompiled pipelines: no compile on the gesture path (TASK-M5-27)
 - The frame record, percentiles and the bounded telemetry file (TASK-M5-28)
-- Tier 3 tile debug shaders and the quad-state transition table (TASK-M5-29)
+- Tier 3 tile debug shaders and the quad-state transition table (TASK-M5-29). The tile border, texel grid and address
+  overlay is built (the vertical slice, as egui lines); the per-quad state shaders and the table are not
 - Membrane audit: QuadReduction is the sole automatic return (TASK-M5-30)
 - The uniform echo view (TASK-M5-31)
 - The quadtree past the square: roots tiling the plane, canonical addresses, neighbours across seams, poles and

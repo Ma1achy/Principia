@@ -115,9 +115,14 @@ delete its line when it's done.
 - **The GPU edge walk has nothing to label.** The stage decode never refuses a pixel the f64 chart accepts: on the GPU
   job's lavapipe, 148 470 pixels gave no refusal and no band refusal. A GPU arm of the f32 band label needs a refusal in
   the shader first; the CPU arm (`kernel/tests/f32_band_label.rs`) stands.
-- **The occupant choice reaches the CPU field only.** The GPU survey bakes Heggie × RK4 alone and refuses every other
-  pair (`engine::field::occupant::check_gpu`) until the baked compute variants carry the regularisations; the
-  trajectory interface (`engine::trajectory::Integrated`) marches Heggie × RK4 whatever the sim key names.
+- **The GPU marches the default, the `none` pairs and the logH pairs, not every pair.** The survey bakes an entry of each
+  (`engine::variants::plain_entry`); Aarseth–Zare × every stepper and Heggie × KDK, × Yoshida-4 and × Yoshida-6, the
+  pairs the pair table measured bad, have none and are a typed `NoGpuVariant` refusal (`check_gpu`), because each entry
+  copies the whole march: with all of them, `survey.wgsl` was 2.09 times main's and the hosted GPU jobs ran out of
+  memory and time. The chunked entry (`survey_chunk`) and the word buffer's (`survey_word`) are Heggie × RK4's alone, so
+  another pair's march is one dispatch with no chunk bound (`Survey::run_chunked` refuses it), and a regularised pair
+  has no FTLE entry (its joint shadow march is not built). The trajectory interface (`engine::trajectory::Integrated`)
+  marches Heggie × RK4 whatever the sim key names.
 - **Recreating a record is not yet wired into the GUI's record reading.** `engine::embed_payload::recreate` and `Recreation::reuse_stored` have no caller outside tests, so a refused record or a stored payload not to be reused is not yet acted on by the app.
 - **The kernel's `stage::decode` entries (`*Defaults::ENTRY`) are still compiled per chart.** No pair is baked in the engine any more (the lowering names a registered chart, nothing counts entries), but the entries stay as the GPU's test and parity entries (`baked_cap_gpu`, `region_d_variant_gpu`, the decode-stage cross-backend checks). Deleting them is a kernel change with a WGSL re-emit, and takes those GPU tests with it.
 - **The GUI still holds chart code of its own** (one chart system, the last of step c). Its saved-chart record

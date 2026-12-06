@@ -51,9 +51,11 @@ use crate::payload::{
     half, pack_times, set_d_min_unset, set_dmin_pair, set_state, tm_t_end_step, SimStateBase,
     SD_DMIN_PAIR_SENTINEL, SIM_STATE_BASE_SIZE, STATE_RUNNING,
 };
-use crate::regularisation::az::AzReal;
+use crate::regularisation::az::{AzConfig, AzParams, AzReal};
 use crate::regularisation::heggie::{HgConfig, HgParams, DEFAULT_TIME};
+use crate::regularisation::logh::{LhConfig, LhParams};
 use crate::regularisation::pairs::DefaultOccupant;
+use crate::regularisation::pairs::LogHMode;
 use crate::regularisation::sync::delta_sync;
 use crate::stage::decode::{ic_words, read_ic_at};
 use crate::word::WordBuffer;
@@ -78,6 +80,51 @@ impl HgConfig for FieldValues {
             secant_tries: 4,
             bisect_tries: 64,
             time: DEFAULT_TIME,
+        }
+    }
+}
+
+/// Aarseth–Zare's values for the survey: [`FieldValues`]'s, field for field. The other regularised entries
+/// ([`super::survey_variants`]) march at the values the default is measured at, so a pair differs from the default's in
+/// its regularisation alone.
+#[derive(Clone, Copy, Debug)]
+pub struct FieldAz;
+
+impl AzConfig for FieldAz {
+    fn params<R: AzReal>() -> AzParams<R> {
+        let v = <FieldValues as HgConfig>::params::<R>();
+        AzParams {
+            eta: v.eta,
+            delta_sync: v.delta_sync,
+            tiny: v.tiny,
+            predictive_f: v.predictive_f,
+            step_budget_rate: v.step_budget_rate,
+            n_min: v.n_min,
+            clamp: v.clamp,
+            secant_tries: v.secant_tries,
+            bisect_tries: v.bisect_tries,
+        }
+    }
+}
+
+/// logH's values for the survey, in its logH mode: [`FieldValues`]'s, field for field (see [`FieldAz`]).
+#[derive(Clone, Copy, Debug)]
+pub struct FieldLogH;
+
+impl LhConfig for FieldLogH {
+    fn params<R: AzReal>() -> LhParams<R> {
+        let v = <FieldValues as HgConfig>::params::<R>();
+        LhParams {
+            eta: v.eta,
+            delta_sync: v.delta_sync,
+            tiny: v.tiny,
+            predictive_f: v.predictive_f,
+            step_budget_rate: v.step_budget_rate,
+            n_min: v.n_min,
+            clamp: v.clamp,
+            secant_tries: v.secant_tries,
+            bisect_tries: v.bisect_tries,
+            mode: LogHMode::LogH,
         }
     }
 }

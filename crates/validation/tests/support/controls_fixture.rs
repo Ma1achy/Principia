@@ -1,6 +1,4 @@
-//! The fixture copy and the `cargo xtask controls` run that `qa_TASK-M0-21.rs` and `qa_TASK-M0-21_r2.rs` share with
-//! their controls in `qa_TASK-M0-21_controls.rs` (REQ-VAL-157; R-215). A `tests/*.rs` file is a crate of its own, so
-//! each includes this file with `#[path]`; every item here is used by each of the three.
+//! The fixture copy and the `cargo xtask controls` run that the controls-pairing tests share with their controls. Included with `#[path]`; every item here is used by each user.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -8,9 +6,7 @@ use std::sync::OnceLock;
 use validation::spawn::Spawn;
 
 // A target directory of its own for each nested cargo run (REQ-VAL-164; R-227).
-#[path = "own_target.rs"]
-mod own_target;
-use own_target::{fixture_files, Lease, FIXTURES};
+use super::own_target::{fixture_files, Lease, FIXTURES};
 
 /// The workspace root (this crate is `crates/validation`), without Windows' verbatim prefix (REQ-TOOL-237).
 fn root() -> PathBuf {

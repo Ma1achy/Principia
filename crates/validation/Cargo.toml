@@ -41,9 +41,9 @@ controls = []
 # refused. No required or hosted CI job builds it.
 dx12 = ["wgpu/dx12", "engine/dx12"]
 
-# The subprocess bodies qa's tests spawn, out of libtest (R-210).
+# The subprocess bodies the tests spawn, out of libtest.
 [[bin]]
-name = "qa_child"
+name = "child_body"
 test = false
 
 # The numerical-gate runner, which `cargo xtask gate` runs as a separate process: xtask reaches validation only as a
@@ -69,7 +69,7 @@ test = false
 name = "golden_bodyplane"
 test = false
 
-# A GPU test (`tests/qa_TASK-M2-25_gpu.rs`) finds the kernel's own sine in its WGSL by parsing it: naga, at render's
+# A GPU test (`tests/agreement_preset_gpu.rs`) finds the kernel's own sine in its WGSL by parsing it: naga, at render's
 # version, already in the build.
 [dev-dependencies]
 naga = { version = "30", features = ["wgsl-in"] }

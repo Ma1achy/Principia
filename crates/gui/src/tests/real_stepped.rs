@@ -1,29 +1,31 @@
-//! The browser's backend of the field service ([`Stepped`]): no worker threads, so the same two passes behind the same
-//! view-changed trigger are marched on the calling thread a share a frame. Pass criteria, written before the runs:
+//! The browser's backend of the field service ([`Stepped`]): no worker threads, so the same one pass behind the same
+//! view-changed trigger is marched on the calling thread a share a frame. Pass criteria, written before the runs:
 //!
-//! - The passes come coarse, then full, each at its size; the last equals a one-shot compute at the full size, bit for
-//!   bit, and the lattice pictures of the march's own schedule are never delivered. Control: the coarse frame is not
-//!   the full field.
+//! - A job delivers one frame at the key's size, equal to a one-shot compute at that size bit for bit; the lattice
+//!   pictures of the march's own schedule are never delivered. Control: the field of another size is not it.
 //! - A key change in the middle of a job drops it: only the new key's frames are delivered, the last equal to the new
 //!   key's one-shot field. Control: the old key's field is not it.
 //! - The same key asked again starts nothing (the frame loop asks every frame); a changed key, a restart, and a
 //!   changed size do. Control: a key that changed starts one.
 //! - Cancel drops the job and its frames, and the same key asked again after it still starts nothing.
-//! - A page's side asks through the one trigger: the canvas ends on the key's field at the figure's size.
+//! - A page's side asks through the one trigger: the canvas ends on the tile's field at `N`, a pan of the view starts no
+//!   job, and an edit of the horizon does. Control: the pan starts one where the horizon edit's job is asserted absent.
 
 use std::time::Duration;
 
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
+use engine::contract::sim_config::Horizon;
 use engine::field::{Cpu, Field, FieldBackend};
-use engine::field_service::{Frame, Pass, Passes};
+use engine::field_service::Frame;
+use engine::tile::Tile;
 
 use super::support::rejects;
 use crate::real::start;
 use crate::real::stepped::Stepped;
 
-const COARSE: [usize; 2] = [4, 4];
 const FULL: [usize; 2] = [8, 6];
+const N: usize = 16;
 
 fn sim_at(horizon: f64) -> engine::contract::sim_config::SimConfig {
     let (mut sim, _) = start();
@@ -50,21 +52,17 @@ fn one_shot(sim: &engine::contract::sim_config::SimConfig, size: [usize; 2]) -> 
 }
 
 #[test]
-fn real_stepped_passes_come_coarse_then_full_and_the_last_is_the_one_shot() {
+fn real_stepped_a_job_is_one_pass_and_the_one_shot() {
     let sim = sim_at(4.0);
-    let mut stepped = Stepped::new(Passes { coarse: COARSE });
+    let mut stepped = Stepped::new();
     assert!(stepped.request(&sim, FULL));
     let frames = run(&mut stepped);
-    let passes: Vec<_> = frames.iter().map(|f| (f.pass, f.size)).collect();
-    assert_eq!(
-        passes,
-        vec![(Pass::Coarse, COARSE), (Pass::Full, FULL)],
-        "exactly two passes"
-    );
+    assert_eq!(frames.len(), 1, "exactly one pass");
+    assert_eq!(frames[0].size, FULL);
     let full = one_shot(&sim, FULL);
-    assert_eq!(*frames[1].field(), full, "the last pass is the one-shot");
-    rejects("the coarse frame as the full field", || {
-        assert_eq!(*frames[0].field(), full);
+    assert_eq!(*frames[0].field(), full, "the pass is the one-shot");
+    rejects("the field of another size", || {
+        assert_eq!(*frames[0].field(), one_shot(&sim, [FULL[0] + 1, FULL[1]]));
     });
 }
 
@@ -73,15 +71,14 @@ fn real_stepped_a_key_change_drops_the_job_in_hand() {
     let old = sim_at(4.0);
     let mut new = sim_at(4.0);
     new.plane.z0[0] += 0.25;
-    let mut stepped = Stepped::new(Passes { coarse: COARSE });
+    let mut stepped = Stepped::new();
     stepped.request(&old, FULL);
     stepped.step(Duration::from_millis(1));
     assert!(stepped.busy(), "the old job is mid-march");
     assert!(stepped.request(&new, FULL));
     let frames = run(&mut stepped);
-    assert_eq!(frames.len(), 2);
-    assert!(frames.iter().all(|f| f.epoch == frames[0].epoch));
-    let last = frames[1].field().clone();
+    assert_eq!(frames.len(), 1);
+    let last = frames[0].field().clone();
     assert_eq!(last, one_shot(&new, FULL), "the new key's field");
     rejects("the old key's field", || {
         assert_eq!(last, one_shot(&old, FULL));
@@ -91,7 +88,7 @@ fn real_stepped_a_key_change_drops_the_job_in_hand() {
 #[test]
 fn real_stepped_the_same_key_starts_nothing() {
     let sim = sim_at(4.0);
-    let mut stepped = Stepped::new(Passes { coarse: COARSE });
+    let mut stepped = Stepped::new();
     assert!(stepped.request(&sim, FULL));
     run(&mut stepped);
     assert!(!stepped.request(&sim, FULL), "the frame loop's repeat");
@@ -111,7 +108,7 @@ fn real_stepped_the_same_key_starts_nothing() {
 #[test]
 fn real_stepped_cancel_drops_the_job_and_keeps_the_key() {
     let sim = sim_at(4.0);
-    let mut stepped = Stepped::new(Passes { coarse: COARSE });
+    let mut stepped = Stepped::new();
     stepped.request(&sim, FULL);
     stepped.step(Duration::from_millis(1));
     stepped.cancel();
@@ -140,8 +137,9 @@ fn real_stepped_a_side_follows_the_key_through_it() {
         })
         .expect("a GPU adapter for the real canvas"),
     );
-    let mut side = RealSide::with_canvas(sim, render, canvas.clone())
-        .following_stepped(Stepped::new(Passes { coarse: COARSE }));
+    let mut side =
+        RealSide::with_canvas(sim, render, canvas.clone()).following_stepped(Stepped::new());
+    side.set_tile_resolution(N);
     side.figure_view(FigureView {
         size: [16, 12],
         placement: Placement {
@@ -151,24 +149,38 @@ fn real_stepped_a_side_follows_the_key_through_it() {
         clip: [0, 0, 16, 12],
         background: [0, 0, 0],
     });
-    let mut frames = 0;
-    loop {
-        side.show_span([0.0, 0.0, 1.0, 1.0]);
-        side.work();
-        if !side.computing() {
-            break;
+    let settle = |side: &mut RealSide| {
+        let mut frames = 0;
+        loop {
+            side.show_span([0.0, 0.0, 1.0, 1.0]);
+            side.work();
+            if !side.computing() {
+                break;
+            }
+            frames += 1;
+            assert!(frames < 1_000_000, "the march never finished");
         }
-        frames += 1;
-        assert!(frames < 1_000_000, "the march never finished");
-    }
-    side.show_span([0.0, 0.0, 1.0, 1.0]);
+        side.show_span([0.0, 0.0, 1.0, 1.0]);
+    };
+    settle(&mut side);
     let sim = side.engine().snapshot().sim;
-    assert_eq!(canvas.drawn_field(), one_shot(&sim, FULL));
-    // A pan is a sim edit: the picture follows.
-    let mut z0 = sim.plane.z0;
-    z0[0] += 0.25;
+    let tile = Tile::root(N);
+    assert_eq!(canvas.drawn_field(), one_shot(&tile.sim(&sim), tile.size()));
+    // A pan within the plane moves the tile on the figure and computes nothing.
+    let plane = sim.plane.clone();
+    let mut z0 = plane.z0;
+    for (z, q) in z0.iter_mut().zip(plane.q1) {
+        *z += 0.5 * q;
+    }
     side.engine().set_field(SetField {
         edit: Edit::Sim(SimField::Z0(z0)),
+        no_history: false,
+    });
+    side.show_span([0.0, 0.0, 1.0, 1.0]);
+    assert!(!side.computing(), "a pan started a job");
+    // The horizon is the sim key's: the job starts.
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon { t: 5.0 })),
         no_history: false,
     });
     side.show_span([0.0, 0.0, 1.0, 1.0]);

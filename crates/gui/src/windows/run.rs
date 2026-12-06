@@ -39,6 +39,8 @@ pub const INTEGRATION: ScopeId = "run_integration";
 pub const ESCAPE: ScopeId = "run_escape";
 /// The Refinement section.
 pub const REFINEMENT: ScopeId = "run_refinement";
+/// The Tile section: the texel resolution of the one tile.
+pub const TILE: ScopeId = "run_tile";
 /// Recompute and Cancel.
 pub const ACTIONS: ScopeId = "run_actions";
 
@@ -66,6 +68,15 @@ pub const FTLE: ScopeId = "run_ftle";
 pub const RECOMPUTE: ScopeId = "run_recompute";
 /// Cancel.
 pub const CANCEL: ScopeId = "run_cancel";
+
+/// The tile's texel resolutions `N`, as the Tile section's selector offers them.
+pub const TILE_SIZES: [(ScopeId, usize, &str); 5] = [
+    ("run_tile_16", 16, "16"),
+    ("run_tile_32", 32, "32"),
+    ("run_tile_64", 64, "64"),
+    ("run_tile_128", 128, "128"),
+    ("run_tile_256", 256, "256"),
+];
 
 /// `T_horizon`'s cap (Part 3): 200 until long horizons are measured for cost. Its floor is the escape window.
 pub const T_CAP: f64 = 200.0;
@@ -315,6 +326,8 @@ pub struct Draft {
     pub fast_math: bool,
     /// The quality selector and its settings.
     pub quality: Quality,
+    /// The tile's texel resolution `N`, across and up.
+    pub tile_n: usize,
     /// The recompute's progress, from 0 to 1, once Recompute is pressed; `None` before, or after Cancel.
     pub progress: Option<f32>,
     /// Recompute was pressed since the app last took it: the engine side computes the field again.
@@ -341,6 +354,7 @@ impl Default for Draft {
             escape: Escape::default(),
             fast_math: false,
             quality: Quality::default(),
+            tile_n: crate::real::TILE_N,
             progress: None,
             recompute: false,
             cancel: false,
@@ -362,6 +376,7 @@ pub fn register(tree: &mut ScopeTree) {
         (INTEGRATION, "Integration"),
         (ESCAPE, "Escape"),
         (REFINEMENT, "Refinement"),
+        (TILE, "Tile"),
         (ACTIONS, "Recompute"),
     ] {
         tree.register(Some(WINDOW), Scope::group(id, label));
@@ -402,6 +417,9 @@ pub fn register(tree: &mut ScopeTree) {
     let (n_id, n_label, _) = QUALITY_FIELDS[3];
     add(REFINEMENT, Scope::text(n_id, n_label));
     add(REFINEMENT, Scope::control(FTLE, "FTLE"));
+    for (id, _, label) in TILE_SIZES {
+        add(TILE, Scope::control(id, label));
+    }
     add(ACTIONS, Scope::control(RECOMPUTE, "Recompute"));
     add(ACTIONS, Scope::control(CANCEL, "Cancel"));
 }
@@ -537,6 +555,8 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
         set_rule(draft, *r, edits);
     } else if let Some((_, m, _)) = QUALITY_MODES.iter().find(|(i, _, _)| *i == id) {
         draft.quality.select(*m);
+    } else if let Some((_, n, _)) = TILE_SIZES.iter().find(|(i, _, _)| *i == id) {
+        draft.tile_n = *n;
     } else {
         match id {
             FAST_MATH => draft.fast_math = !draft.fast_math,
@@ -725,6 +745,11 @@ pub fn show(
     });
     section(ui, keys, REFINEMENT, "Refinement", |ui, keys| {
         refinement(ui, keys, draft)
+    });
+    section(ui, keys, TILE, "Tile", |ui, keys| {
+        if let Some(n) = selector(ui, keys, "N", &TILE_SIZES, draft.tile_n) {
+            draft.tile_n = n;
+        }
     });
     section(ui, keys, ACTIONS, "Recompute", |ui, keys| {
         ui.horizontal(|ui| {

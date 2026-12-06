@@ -13,7 +13,7 @@
 //!
 //! **The inputs** ([`build_inputs`]) are those `crates/engine/tests/canon_gpu.rs` and
 //! `crates/engine/tests/decode_cross_backend.rs` build, seeds fixed, with #393's from
-//! `crates/validation/tests/qa_TASK-M2-25_gpu.rs`: this file's own copy of those builders, since a binary can't call a
+//! `crates/validation/tests/agreement_preset_gpu.rs`: this file's own copy of those builders, since a binary can't call a
 //! test file and those files stay as they are, the qa file above all (R-290). They are written once by `--write-inputs`,
 //! no GPU, under `fixtures/gates/cross-backend-branches/inputs/`, committed, and every backend's `--record` reads them
 //! from there. The builders reach no platform maths call (`kernel::Real`'s methods are the pinned library's or the
@@ -1620,7 +1620,7 @@ fn crossing_batch() -> Charted<Latent<f32>> {
     (chart, uv)
 }
 
-// #393's points (`crates/validation/tests/qa_TASK-M2-25_gpu.rs`).
+// #393's points (`crates/validation/tests/agreement_preset_gpu.rs`).
 
 const SCALE_393: f32 = 1e-4;
 

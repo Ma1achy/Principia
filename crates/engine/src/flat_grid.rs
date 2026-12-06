@@ -37,12 +37,14 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::compute::{pipeline, ComputeError, ComputeKernel, ComputeShader};
 use crate::contract::fast_math::FastMath;
-use crate::contract::sim_config::{SimConfig, Window};
+use crate::contract::sim_config::{Integrator, Regularisation, SimConfig, Stepper, Window};
 use crate::decode_dispatch::decode_only_with;
 use crate::dispatch::validate::check_total_substeps;
+use crate::field::occupant::OccupantRefused;
 use crate::field::FieldError;
 use crate::first_slice::{narrow, MarchKey};
 use crate::quad::QUAD_REDUCTION_SIZE;
+use crate::variants::plain_entry;
 
 /// The quad side `N`, the register's `survey_quad_side`.
 pub const QUAD_SIDE: u32 = SURVEY_QUAD_SIDE.number() as u32;
@@ -303,19 +305,49 @@ enum Which {
     Resolve,
     Word,
     Chunk,
+    /// The baked plain entry of a pair other than the default.
+    Pair(Integrator),
 }
 
 impl Which {
-    const ALL: [Which; 4] = [Which::Survey, Which::Resolve, Which::Word, Which::Chunk];
+    /// The plain survey entry that marches `integrator`: the default's own, or its pair's baked entry.
+    fn plain(integrator: Integrator) -> Which {
+        if integrator == Integrator::default() {
+            Which::Survey
+        } else {
+            Which::Pair(integrator)
+        }
+    }
 
-    fn entry(self) -> &'static str {
-        match self {
+    fn entry(self) -> Result<&'static str, ComputeError> {
+        Ok(match self {
             Which::Survey => SURVEY_ENTRY,
             Which::Resolve => RESOLVE_ENTRY,
             Which::Word => SURVEY_WORD_ENTRY,
             Which::Chunk => SURVEY_CHUNK_ENTRY,
-        }
+            Which::Pair(integrator) => plain_entry(integrator).ok_or_else(|| {
+                ComputeError(
+                    FieldError::from(OccupantRefused::NoGpuVariant { integrator }).to_string(),
+                )
+            })?,
+        })
     }
+}
+
+/// The pairs the survey has an entry of: every regularisation with every stepper.
+const PAIRS: usize = Regularisation::ALL.len() * Stepper::ALL.len();
+
+/// The index of `integrator` among the [`PAIRS`].
+fn pair_index(integrator: Integrator) -> usize {
+    let r = Regularisation::ALL
+        .iter()
+        .position(|&r| r == integrator.regularisation)
+        .unwrap_or(0);
+    let s = Stepper::ALL
+        .iter()
+        .position(|&s| s == integrator.stepper)
+        .unwrap_or(0);
+    r * Stepper::ALL.len() + s
 }
 
 /// An entry's pipeline and the lock that keeps two threads from compiling it at once.
@@ -333,6 +365,8 @@ pub struct SurveyPipelines {
     wgsl: String,
     setting: FastMath,
     slots: [Slot; 4],
+    /// The baked entry of each pair other than the default, in [`pair_index`]'s order.
+    pairs: [Slot; PAIRS],
     /// Whether the module holds the chunked entry ([`SurveyPipelines::chunked`]).
     has_chunk: bool,
 }
@@ -346,6 +380,7 @@ impl SurveyPipelines {
             wgsl: wgsl.to_owned(),
             setting,
             slots: Default::default(),
+            pairs: std::array::from_fn(|_| Slot::default()),
             // A module built before the chunked entry existed has none; the chunked march is then unavailable, not
             // an error for the unchunked survey.
             has_chunk: wgsl.contains(&format!("fn {SURVEY_CHUNK_ENTRY}(")),
@@ -361,12 +396,19 @@ impl SurveyPipelines {
     pub fn created(&self) -> usize {
         self.slots
             .iter()
+            .chain(&self.pairs)
             .filter(|s| s.kernel.get().is_some())
             .count()
     }
 
     fn slot(&self, which: Which) -> &Slot {
-        &self.slots[which as usize]
+        match which {
+            Which::Survey => &self.slots[0],
+            Which::Resolve => &self.slots[1],
+            Which::Word => &self.slots[2],
+            Which::Chunk => &self.slots[3],
+            Which::Pair(integrator) => &self.pairs[pair_index(integrator)],
+        }
     }
 
     /// The entry's pipeline, created if no thread has.
@@ -379,17 +421,19 @@ impl SurveyPipelines {
         if let Some(kernel) = slot.kernel.get() {
             return Ok(kernel);
         }
-        let kernel = make_entry(&self.device, &self.wgsl, self.setting, which.entry())?;
+        let kernel = make_entry(&self.device, &self.wgsl, self.setting, which.entry()?)?;
         Ok(slot.kernel.get_or_init(|| kernel))
     }
 
     /// Creates the entries of `wanted` not yet created, each on its own thread: a software driver compiles an entry for
     /// minutes and entries do not depend on one another.
     fn prepare(&self, wanted: &[Which]) -> Result<(), ComputeError> {
-        let missing: Vec<Which> = Which::ALL
-            .into_iter()
-            .filter(|w| wanted.contains(w) && self.slot(*w).kernel.get().is_none())
-            .collect();
+        let mut missing: Vec<Which> = Vec::new();
+        for &w in wanted {
+            if self.slot(w).kernel.get().is_none() && !missing.contains(&w) {
+                missing.push(w);
+            }
+        }
         match missing[..] {
             [] => Ok(()),
             [one] => self.get(one).map(drop),
@@ -453,6 +497,8 @@ pub struct Survey {
     k_stops: Vec<u32>,
     resolve_uniform: wgpu::Buffer,
     chunking: Option<Chunking>,
+    /// The pair the frame marches, the default until [`Survey::marching`] says otherwise.
+    integrator: Integrator,
 }
 
 fn buffer(
@@ -560,6 +606,7 @@ impl Survey {
                 wgpu::BufferUsages::UNIFORM,
             ),
             chunking: None,
+            integrator: Integrator::default(),
         })
     }
 
@@ -632,6 +679,9 @@ impl Survey {
             .chunking
             .as_ref()
             .ok_or_else(|| ComputeError("run_chunked: enable_chunking was not called".into()))?;
+        // The chunked entry carries the default pair's regularised state; no other pair has a chunked entry, so its whole
+        // march is one dispatch, as the plain entries are.
+        self.check_default_only("the chunked march")?;
         // Not before the guard below: preparing a module without the entry would compile a missing entry point.
         if pipelines.chunked() {
             pipelines.prepare(&[Which::Chunk, Which::Resolve])?;
@@ -694,6 +744,20 @@ impl Survey {
             .transpose()
     }
 
+    /// The frame marched by the pair `integrator`: [`SurveyPipelines`] dispatches that pair's baked entry. Refused where the
+    /// survey bakes none of it ([`crate::field::occupant::check_gpu`]). The word buffer and the chunked march are the
+    /// default pair's alone ([`Survey::run_steps`], [`Survey::run_chunked`]).
+    pub fn marching(mut self, integrator: Integrator) -> Result<Self, ComputeError> {
+        crate::field::occupant::check_gpu(integrator).map_err(FieldError::from)?;
+        self.integrator = integrator;
+        Ok(self)
+    }
+
+    /// The pair the frame marches.
+    pub fn integrator(&self) -> Integrator {
+        self.integrator
+    }
+
     /// Whether the word buffer is allocated.
     pub fn has_words(&self) -> bool {
         self.words.is_some()
@@ -728,9 +792,10 @@ impl Survey {
     ) -> Result<(), ComputeError> {
         check_workgroups(steps, device.limits().max_compute_workgroups_per_dimension)?;
         let survey = if self.words.is_some() {
+            self.check_default_only("the word buffer")?;
             Which::Word
         } else {
-            Which::Survey
+            Which::plain(self.integrator)
         };
         let wanted: Vec<Which> = steps
             .iter()
@@ -773,6 +838,17 @@ impl Survey {
             }
         }
         queue.submit([encoder.finish()]);
+        Ok(())
+    }
+
+    /// An error where the frame marches a pair other than the default, which has no entry of `what`.
+    fn check_default_only(&self, what: &str) -> Result<(), ComputeError> {
+        if self.integrator != Integrator::default() {
+            return Err(ComputeError(format!(
+                "{what} is baked for the default pair, and the frame marches another: {:?}",
+                self.integrator
+            )));
+        }
         Ok(())
     }
 

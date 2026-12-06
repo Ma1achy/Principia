@@ -1343,3 +1343,271 @@ negative_control!(
     expected = "the control is not told apart",
     check_eight_orbit_gate(Verdict::Pass)
 );
+
+/// A calibration sample whose shadow sum went non-finite is dropped.
+mod coincident_shadow {
+    use validation::measure::benettin::{figure_eight, measure, Ftle, Orbit};
+    use validation::negative_control;
+
+    use kernel::driver::benettin::{Absolute, Displacement};
+    use kernel::occupant::yoshida4::Yoshida4;
+
+    /// A read of `λ_T` from one measurement: the measurement's own, or a stand-in.
+    type Read = fn(&Ftle) -> f64;
+
+    /// Each absolute-form precision's measurement on `orbit` at `delta_0`, renormalised every macro-step.
+    fn runs(orbit: &Orbit, delta_0_f32: f64, delta_0_f64: f64) -> [(&'static str, Ftle); 2] {
+        [
+            (
+                "f32 absolute",
+                measure::<Yoshida4, f32, Absolute>(orbit, delta_0_f32, 1),
+            ),
+            (
+                "f64 absolute",
+                measure::<Yoshida4, f64, Absolute>(orbit, delta_0_f64, 1),
+            ),
+        ]
+    }
+
+    /// The f32 displacement form's measurement on `orbit` at `delta_0`, renormalised every macro-step.
+    fn displacement(orbit: &Orbit, delta_0: f64) -> Ftle {
+        measure::<Yoshida4, f32, Displacement>(orbit, delta_0, 1)
+    }
+
+    fn check_coincident(read: Read) {
+        let orbit = figure_eight(0.01);
+        // ‖δ₀‖ far below half an ulp of the figure-eight's coordinates (order 0.1 to 1): 1e-20 at f32 (ulp(0.1) ≈ 7.5e-9),
+        // 1e-40 at f64 (ulp(0.1) ≈ 1.4e-17).
+        for (name, f) in runs(&orbit, 1e-20, 1e-40) {
+            assert!(f.steps > 1, "fixture ({name}): {} macro-steps", f.steps);
+            assert!(
+                !f.s_sum.is_finite(),
+                "fixture ({name}): the coincident shadow's sum {} is finite",
+                f.s_sum
+            );
+            let l = read(&f);
+            assert!(l.is_nan(), "{name}: a non-finite sum reads {l}, not NaN");
+        }
+        for (name, f) in runs(&orbit, 1e-3, 1e-3) {
+            assert!(
+                f.s_sum.is_finite(),
+                "fixture ({name}): the healthy shadow's sum {} is not finite",
+                f.s_sum
+            );
+            let l = read(&f);
+            assert!(l.is_finite(), "{name}: a healthy run reads {l}");
+        }
+        // The displacement form's healthy read; below (a1)'s floor its finite sum measures nothing (§3.8).
+        let f = displacement(&orbit, 1e-3);
+        assert!(
+            f.steps > 1,
+            "fixture (f32 displacement): {} macro-steps",
+            f.steps
+        );
+        assert!(
+            f.s_sum.is_finite(),
+            "fixture (f32 displacement, ‖δ₀‖ = 1e-3): the shadow's sum {} is not finite",
+            f.s_sum
+        );
+        let l = read(&f);
+        assert!(
+            l.is_finite(),
+            "f32 displacement, ‖δ₀‖ = 1e-3: a finite sum reads {l}"
+        );
+    }
+
+    #[test]
+    fn measure_coincident_shadow() {
+        check_coincident(|f| f.lambda);
+    }
+
+    negative_control!(
+        measure_coincident_shadow,
+        "a read that keeps a non-finite-sum sample as exponent 0 must fail",
+        expected = "not NaN",
+        check_coincident(|f| if f.s_sum.is_finite() { f.lambda } else { 0.0 })
+    );
+}
+
+/// The shadow-form criterion, rule by rule on synthetic inputs.
+mod shadow_form_rules {
+    use validation::measure::benettin::{choose, worst_gap, Form, FormRow};
+    use validation::negative_control;
+
+    /// The horizon the criterion's worst gaps are read over, `T` = 30 (the task file).
+    const T: f64 = 30.0;
+
+    type Choose = fn([f64; 2], [bool; 2], f64) -> Form;
+
+    fn check_rules(choose: Choose) {
+        let step = 1.0 / T;
+        // Rule 1: exactly one finite on Burrau.
+        assert_eq!(
+            choose([0.0, 5.0], [false, true], T),
+            Form::CancellationFree,
+            "rule 1: only (a2) finite on Burrau, (a2) chosen whatever the gaps"
+        );
+        assert_eq!(
+            choose([5.0, 0.0], [true, false], T),
+            Form::Plain,
+            "rule 1: only (a1) finite on Burrau, (a1) chosen whatever the gaps"
+        );
+        // Rule 2, both finite and both not finite on Burrau alike ("otherwise").
+        for burrau in [[true, true], [false, false]] {
+            assert_eq!(
+                choose([step, 0.0], burrau, T),
+                Form::CancellationFree,
+                "rule 2: W(a1) − W(a2) = 1/T exactly chooses (a2) (Burrau {burrau:?})"
+            );
+            assert_eq!(
+                choose([2.0 * step, 0.0], burrau, T),
+                Form::CancellationFree,
+                "rule 2: W(a1) − W(a2) > 1/T chooses (a2) (Burrau {burrau:?})"
+            );
+            assert_eq!(
+                choose([f64::INFINITY, 0.1], burrau, T),
+                Form::CancellationFree,
+                "rule 2: W(a1) infinite, W(a2) finite chooses (a2) (Burrau {burrau:?})"
+            );
+            // Rule 3.
+            assert_eq!(
+                choose([0.5 * step, 0.0], burrau, T),
+                Form::Plain,
+                "rule 3: a gain below 1/T chooses (a1) (Burrau {burrau:?})"
+            );
+            assert_eq!(
+                choose([0.1, 0.4], burrau, T),
+                Form::Plain,
+                "rule 3: (a2) worse chooses (a1) (Burrau {burrau:?})"
+            );
+            assert_eq!(
+                choose([f64::INFINITY, f64::INFINITY], burrau, T),
+                Form::Plain,
+                "rule 3: both worst gaps infinite choose (a1) (Burrau {burrau:?})"
+            );
+        }
+        // The task file's recorded run: W(a1) 0.00017, W(a2) 0.00011, both finite on Burrau: (a1).
+        assert_eq!(
+            choose([0.00017, 0.00011], [true, true], T),
+            Form::Plain,
+            "the recorded run chooses (a1)"
+        );
+    }
+
+    #[test]
+    fn criterion_rules() {
+        check_rules(choose);
+    }
+
+    /// A choice by the gaps alone, rule 1 skipped.
+    #[cfg(feature = "controls")]
+    fn gaps_only(w: [f64; 2], _burrau: [bool; 2], horizon: f64) -> Form {
+        if w[0] - w[1] >= 1.0 / horizon {
+            Form::CancellationFree
+        } else {
+            Form::Plain
+        }
+    }
+
+    negative_control!(
+        criterion_rules,
+        "a choice that skips the Burrau rule must fail",
+        expected = "rule 1",
+        check_rules(gaps_only)
+    );
+
+    /// A row whose gap in the form `form` is `f32 − f64`, the other forms' gaps zero.
+    fn row(form: Form, f32_l: f64, f64_l: f64) -> FormRow {
+        let k = Form::ALL.iter().position(|&f| f == form).unwrap();
+        let mut lambdas = [[0.25, 0.25]; 3];
+        lambdas[k] = [f32_l, f64_l];
+        FormRow {
+            orbit: "synthetic",
+            known: 0.25,
+            lambdas,
+        }
+    }
+
+    type Worst = fn(&[FormRow], Form) -> f64;
+
+    fn check_worst(worst: Worst) {
+        for form in Form::ALL {
+            let rows = [
+                row(form, 0.30, 0.20),
+                row(form, 0.10, 0.40),
+                row(form, 0.25, 0.25),
+            ];
+            let w = worst(&rows, form);
+            assert!(
+                (w - 0.30).abs() < 1e-12,
+                "{}: W = {w}, not the largest |gap| 0.30 (a negative gap counts by its magnitude)",
+                form.word()
+            );
+            for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                for rows in [
+                    [row(form, 0.30, 0.20), row(form, bad, 0.4)],
+                    [row(form, 0.30, 0.20), row(form, 0.4, bad)],
+                ] {
+                    let w = worst(&rows, form);
+                    assert!(
+                        w == f64::INFINITY,
+                        "{}: a gap with a λ_T of {bad} gives W = {w}, not infinite",
+                        form.word()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shadow_form_worst_gap() {
+        check_worst(worst_gap);
+    }
+
+    /// The largest signed gap.
+    #[cfg(feature = "controls")]
+    fn signed(rows: &[FormRow], form: Form) -> f64 {
+        rows.iter()
+            .map(|r| r.gap(form))
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    negative_control!(
+        shadow_form_worst_gap,
+        "a worst gap read as the largest signed gap must fail",
+        expected = "not the largest |gap|",
+        check_worst(signed)
+    );
+
+    type Parse = fn(&str) -> Result<Form, String>;
+
+    fn check_words(parse: Parse) {
+        assert_eq!(parse("absolute"), Ok(Form::Absolute));
+        assert_eq!(parse("plain"), Ok(Form::Plain));
+        assert_eq!(parse("cancellation-free"), Ok(Form::CancellationFree));
+        for word in ["displacement", "", "Plain", "a1"] {
+            assert!(
+                parse(word).is_err(),
+                "the form word `{word}` names no form and is accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn form_words() {
+        check_words(Form::parse);
+    }
+
+    /// A parse that reads every unknown word as the absolute form.
+    #[cfg(feature = "controls")]
+    fn lenient(word: &str) -> Result<Form, String> {
+        Ok(Form::parse(word).unwrap_or(Form::Absolute))
+    }
+
+    negative_control!(
+        form_words,
+        "a parse that accepts a word naming no form must fail",
+        expected = "names no form and is accepted",
+        check_words(lenient)
+    );
+}
