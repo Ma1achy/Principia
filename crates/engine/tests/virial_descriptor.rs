@@ -6,14 +6,14 @@
 //! - `virial_descriptor`: the validator takes `(α, Q)` at a held `L_z ≠ 0`, its vertical axis kind 3, `Q`, solved into
 //!   the momenta, reading configuration and masses, not conserved along the flow; it refuses a view's energy target
 //!   (hold `E` on the view), and on the registry's path refuses `(α, Q)` under hold `E` (`AxisAndHold`) and `(K, Q)`
-//!   (`SameQuantity`); `(α, Q)` lowers to its baked entry. Labels: `Q above the floor` warped at a held `L_z ≠ 0` with
+//!   (`SameQuantity`); `(α, Q)` lowers to its registered chart. Labels: `Q above the floor` warped at a held `L_z ≠ 0` with
 //!   `Q₀ = 0`; `Q` at `Q₀ > 0`, at a held `L_z = 0` and linear. At `Q₀ > 0`, on the crossing chart below, a bottom-row
 //!   pixel whose column has `Q_min(U) > Q₀·(1 + 10⁻³)` is marked and one with `Q_min(U) < Q₀·(1 − 10⁻³)` is not, at
 //!   least 8 of each; the readout is the state's own `2K/|U|` exactly, and at a marked pixel the axis reads it less
 //!   `Q_min(U) − Q₀`. Control: the pair with no descriptor for its virial axis (a kind-2 stand-in in the momenta).
 //! - `virial_descriptor_round_trip` and its siblings: `forward(inverse(x)) = x`, the inverse the chart's own decode at
 //!   `(u, t)`, `x` its axis value `scale(t)`, on a 65 × 65 grid at f64 and at f32 (the chart built and decoded at that
-//!   precision, the state widened to f64), on `α` (the baked chart) and on `z_α`, over the arms: linear
+//!   precision, the state widened to f64), on `α` (the registered chart) and on `z_α`, over the arms: linear
 //!   (`[−0.5, 2]`, held 0.2, systems only, the forward also against the decode's own `virial_ratio`); warped `Q₀ = 0`
 //!   at held 0 and at held 0.15; warped `Q₀ = 1` at a held `L_z` putting `Q_min(U) = Q₀` at the column `u = ½`
 //!   (columns below, at and above `Q₀`: at least 8 below and 8 above on the bottom row, and one within 10⁻³) and at one
@@ -43,7 +43,6 @@ use kernel::chart::{Chart, ChartOut, Float, ValidationResult};
 use kernel::decode::{Decoded, Ic};
 use kernel::generated::links::{Defaults, LinkParams, LinkReal};
 use kernel::payload::PayloadReal;
-use kernel::stage::decode::{DecodeVariant, MixedAlphaVirialDefaults};
 use validation::negative_control;
 
 /// The grid side: 65 points `i/64` per axis, edges included.
@@ -450,7 +449,7 @@ fn check_descriptor(b: Break) {
         matches!(validate(pair, Some(-0.5)), Err(Refusal::View(_))),
         "a view's energy target on the virial pair is not refused"
     );
-    // The registry's path: refused under hold E and beside K; (α, Q) lowers to its baked entry.
+    // The registry's path: refused under hold E and beside K; (α, Q) lowers to its registered chart.
     let registry = Registry::standard();
     let spec = |h: &str, v: &str| ChartSpec::new(AxisSpec::pick(h), AxisSpec::pick(v), Z0);
     let mut held_e = spec("α", "Q");
@@ -472,11 +471,8 @@ fn check_descriptor(b: Break) {
     let r = resolve_spec(&validate_spec(&registry, &spec("α", "Q")).expect("(α, Q) validates"));
     assert_eq!(
         r.lowering,
-        Lowering::Baked {
-            chart: "Mixed",
-            entry: MixedAlphaVirialDefaults::ENTRY
-        },
-        "(α, Q) does not lower to its baked entry"
+        Lowering::Registered { chart: "Mixed" },
+        "(α, Q) does not lower to its registered chart"
     );
     // Labels.
     let label = |asked: [f64; 2], held: f64, m: Mapping| {

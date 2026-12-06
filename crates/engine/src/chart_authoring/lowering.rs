@@ -2,15 +2,14 @@
 //! lowers one of three ways, and a reduced capability is a label, never a refusal.
 //!
 //! - **Uniform affine**: both axes latent directions, the latent chart's `z₀, q₁, q₂`.
-//! - **Baked entry**: a registered pair, today's chart, its compute entry (§ 7.1).
-//! - **CPU**: everything else, evaluated on the CPU in f64. A closed pair with no entry is labelled
-//!   `CPU batch: not baked`; a registered numerical inverse `CPU batch: numerical`, its branch rule and seam shown
-//!   (§ 7.3); a typed combination with no registered inverse takes R-849's general numerical solve, labelled as such
-//!   and never as a registered numerical inverse (RQ-816 (a), point (i)).
+//! - **Registered**: the pair of rows a registered chart closes on ([`super::registry::PAIRS`]), the chart itself, taken
+//!   as it is. No compute entry stands behind it: every chart is evaluated on the CPU in f64.
+//! - **CPU**: everything else. A closed pair no registered chart closes on is labelled `CPU batch: no registered chart`;
+//!   a registered numerical inverse `CPU batch: numerical`, its branch rule and seam shown (§ 7.3); a typed combination
+//!   with no registered inverse takes the general numerical solve, labelled as such and never as a registered numerical
+//!   inverse.
 //!
-//! **The route.** The task's notes of 11 and 12 Nov say the lowering label becomes the fragment's route, `closed form`
-//! or `table` (R-935), and that every chart is evaluated on the CPU (R-926). The plan is unclear here; chose to keep the
-//! acceptance test's labels and give each lowering its route beside them: uniform and baked charts have closed-form
+//! **The route.** Each lowering has its fragment route beside its label: uniform and registered charts have closed-form
 //! code, `closed form`; every other chart has none yet, `table`. Both are read off one [`Resolution`].
 //!
 //! Further labels: `approximate` for an axis on a conserved row steady only in a limit (§ 3.3), and
@@ -22,7 +21,7 @@ use super::registry::{pair, Class, Constraints, Exactness, Inverse, PairMap, Sca
 use super::validate::{AxisInverse, GeneralSolve, ValidatedSpec};
 use crate::contract::sim_config::Latent;
 
-/// The fragment's route (R-935).
+/// The fragment's route.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
     /// The chart's closed-form code.
@@ -34,7 +33,7 @@ pub enum Route {
 /// How a CPU chart inverts.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CpuSolve {
-    /// Closed, with no baked entry.
+    /// Closed, with no registered chart.
     Closed,
     /// A registered numerical inverse.
     Numerical {
@@ -43,7 +42,7 @@ pub enum CpuSolve {
         /// Its branch rule.
         branch: &'static str,
     },
-    /// R-849's general numerical solve.
+    /// The general numerical solve.
     General(GeneralSolve),
 }
 
@@ -59,12 +58,10 @@ pub enum Lowering {
         /// The vertical direction.
         q2: Latent,
     },
-    /// A registered pair's compute entry.
-    Baked {
-        /// The chart, by `kernel::chart::REGISTRY` name.
+    /// A registered chart: the pair of rows it closes on.
+    Registered {
+        /// The chart, by name: `kernel::chart::REGISTRY`'s, or the third-body chart's.
         chart: &'static str,
-        /// Its compute entry.
-        entry: &'static str,
     },
     /// The CPU.
     Cpu {
@@ -79,7 +76,7 @@ impl Lowering {
     /// The fragment's route.
     pub fn route(&self) -> Route {
         match self {
-            Lowering::Uniform { .. } | Lowering::Baked { .. } => Route::ClosedForm,
+            Lowering::Uniform { .. } | Lowering::Registered { .. } => Route::ClosedForm,
             Lowering::Cpu { route, .. } => *route,
         }
     }
@@ -88,13 +85,13 @@ impl Lowering {
 /// A label: a reduced capability, never a refusal (§ 6.2).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Label {
-    /// Uniform affine, or a baked entry.
+    /// Uniform affine, or a registered chart.
     Live,
-    /// Closed-form, not in the baked set.
-    NotBaked,
+    /// Closed-form, but no registered chart closes on the pair.
+    NotRegistered,
     /// A registered numerical inverse.
     Numerical,
-    /// R-849's general numerical solve.
+    /// The general numerical solve.
     GeneralSolve,
     /// The branch rule a solve takes.
     Branch(&'static str),
@@ -115,7 +112,7 @@ impl fmt::Display for Label {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Label::Live => f.write_str("live"),
-            Label::NotBaked => f.write_str("CPU batch: not baked"),
+            Label::NotRegistered => f.write_str("CPU batch: no registered chart"),
             Label::Numerical => f.write_str("CPU batch: numerical"),
             Label::GeneralSolve => f.write_str("CPU batch: general numerical solve"),
             Label::Branch(rule) => write!(f, "branch: {rule}"),
@@ -143,9 +140,9 @@ fn names(chart: &ValidatedSpec) -> [Option<&'static str>; 2] {
 }
 
 /// Whether a validated chart says nothing beyond its two rows: no constraint, every axis at its default warp,
-/// extension and holds, and each latent axis the unit direction of its coordinate. Only such a chart takes a baked
-/// entry, which carries no orientation, scale, warp or hold of its own; any other goes to the CPU, so nothing a spec
-/// says is dropped silently.
+/// extension and holds, and each latent axis the unit direction of its coordinate. Only such a chart is taken as the
+/// registered chart, which carries no orientation, scale, warp or hold of its own; any other goes to the CPU, so
+/// nothing a spec says is dropped silently.
 fn plain(chart: &ValidatedSpec) -> bool {
     let spec = chart.spec();
     let unit = |q: &Latent| {
@@ -169,8 +166,8 @@ pub fn resolve_spec(chart: &ValidatedSpec) -> Resolution {
     resolve_spec_with(chart, true)
 }
 
-/// [`resolve_spec`], with the guard that only a chart saying nothing beyond its rows takes a baked entry on or off
-/// (its control turns it off).
+/// [`resolve_spec`], with the guard that only a chart saying nothing beyond its rows is taken as the registered chart
+/// on or off (its control turns it off).
 pub fn resolve_spec_with(chart: &ValidatedSpec, guard: bool) -> Resolution {
     let [h, v] = chart.axes();
     let mut labels = Vec::new();
@@ -189,8 +186,8 @@ pub fn resolve_spec_with(chart: &ValidatedSpec, guard: bool) -> Resolution {
         },
         _ => match names(chart) {
             [Some(a), Some(b)] if pair(a, b).is_some() && (!guard || plain(chart)) => {
-                let (chart, entry) = pair(a, b).expect("the pair");
-                Lowering::Baked { chart, entry }
+                let chart = pair(a, b).expect("the pair");
+                Lowering::Registered { chart }
             }
             _ => {
                 let general = chart.axes().iter().find_map(|a| match a {
@@ -219,9 +216,9 @@ pub fn resolve_spec_with(chart: &ValidatedSpec, guard: bool) -> Resolution {
         },
     };
     match &lowering {
-        Lowering::Uniform { .. } | Lowering::Baked { .. } => labels.push(Label::Live),
+        Lowering::Uniform { .. } | Lowering::Registered { .. } => labels.push(Label::Live),
         Lowering::Cpu { solve, .. } => match solve {
-            CpuSolve::Closed => labels.push(Label::NotBaked),
+            CpuSolve::Closed => labels.push(Label::NotRegistered),
             CpuSolve::Numerical { branch, .. } => labels.extend([
                 Label::Numerical,
                 Label::Branch(branch),

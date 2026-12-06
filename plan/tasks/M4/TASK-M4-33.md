@@ -24,7 +24,7 @@ The baked side of TASK-M2-66's registry on the GPU: the closed-form pairs baked 
 - V1's decode time: a warped axis's decode against the linear arm on the GPU, recorded, past +2% the warp becomes baked (§ 13 V1).
 
 ## Acceptance tests
-- `cargo test -p engine baked_cap` — the count of baked pairs in the variant table at or under the ledger constant; control: one entry over fails; a chart switch to a baked pair creates its pipeline once, inside the re-integration; and V1's decode time: a warped axis's decode against the linear arm on the GPU, recorded, past +2% the warp becomes baked (§ 13 V1).
+- `cargo test -p engine baked_cap` — no pair is baked and nothing caps a count of entries; what stays is V1's decode time: a warped axis's decode against the linear arm on the GPU, recorded, past +2% the warp becomes baked (§ 13 V1).
 
 ## Notes
 - **Build order:** the GPU adapter onto stage 3's registry, which is TASK-M2-66's in M2: the baked entries, the cap and V1's decode time. It depends on TASK-M2-66 and TASK-M2-70, and starts after M2's gate.
