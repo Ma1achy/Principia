@@ -376,7 +376,7 @@ mod every_selection {
     use validation::roundtrip::{eps_phys, phys};
 
     /// The blocks of `Links`, in `Links::blocks`' order, and the registry slot whose codomain each takes (the momenta the
-    /// first momentum control's, which the four share, R-479 E1).
+    /// first momentum control's, which the four share).
     const BLOCKS: [(&str, &str); 4] = [
         ("mass", "mass"),
         ("alpha", "alpha"),
@@ -439,7 +439,7 @@ mod every_selection {
                 }
             }
         }
-        // The momentum controls q1..q3 take q0's codomain, so one momenta link serves all four (R-479 E1).
+        // The momentum controls q1..q3 take q0's codomain, so one momenta link serves all four.
         for q in ["q1", "q2", "q3"] {
             assert_eq!(
                 entries(q),
@@ -477,7 +477,7 @@ mod every_selection {
         let rows = diagnose(&moving());
         check_covers(&rows);
         // Two mass entries, three each for α and the momenta, and β's one, the periodic link, in today's registry
-        // (dd_generation_root §3.9). Was, before TASK-M2-57 retired the three bounded β links: 2·3·3·3 = 54.
+        // (dd_generation_root §3.9).
         assert_eq!(rows.len(), 2 * 3 * 3, "the product is not 18 selections");
         for r in &rows {
             assert_eq!(
@@ -667,7 +667,7 @@ mod every_selection {
                 q2: [0.0; 8],
             },
             slice: Slice {
-                // The slice frame (R-457 E3), at its defaults: the normal and both targets z_q3.
+                // The slice frame, at its defaults: the normal and both targets z_q3.
                 frame: engine::contract::sim_config::SliceFrame::along(
                     engine::contract::sim_config::Z_Q3,
                 ),
@@ -797,7 +797,7 @@ mod generated_links {
         <R as Fl>::f64(v)
     }
 
-    /// The register's `ε_phys·ε_R` at `R`: the encode's tolerance in canonical units (REQ-ENC-024).
+    /// The register's `ε_phys·ε_R` at `R`: the encode's tolerance in canonical units.
     fn eps_phys<R: Fl>() -> f64 {
         EPS_PHYS.number() * R::EPS
     }
@@ -853,7 +853,7 @@ mod generated_links {
         tunables().iter().find(|t| t.entry == entry).unwrap().param
     }
 
-    /// `LinkParams` at `R` with `name` set to `v` (rounded to nearest, as R-481 G7 has the f32 uniform), the other field
+    /// `LinkParams` at `R` with `name` set to `v` (rounded to nearest, as the f32 uniform is), the other field
     /// its default.
     fn params<R: Both>(name: &str, v: f64) -> LinkParams<R> {
         let mut p = LinkParams::<R>::DEFAULT;
@@ -865,7 +865,7 @@ mod generated_links {
         p
     }
 
-    // ── REQ-GEN-040: the defaults bitwise today's ───────────────────────────────────────────────────────────────────
+    // ── The defaults bitwise today's ───────────────────────────────────────────────────────────────────
 
     /// The registry's trees of `L`, evaluated at `R` with the chart constants by name and `active` over them.
     fn trees<R: Both>(name: &str, which: usize, x: &[R], active: &[Param]) -> Vec<R> {
@@ -933,7 +933,7 @@ mod generated_links {
         check_link::<1, 1, SoftsignQ, R>(p, active);
     }
 
-    /// `LinkParams::DEFAULT` is the chart constants (R-10's 5 and 2) by bits.
+    /// `LinkParams::DEFAULT` is the chart constants (5 and 2) by bits.
     fn check_default_fields<R: Both>() {
         let d = LinkParams::<R>::DEFAULT;
         assert_eq!(
@@ -946,7 +946,7 @@ mod generated_links {
             wide(R::Q_MAX).to_bits(),
             "DEFAULT.q_max"
         );
-        assert_eq!((wide(d.mu_max), wide(d.q_max)), (5.0, 2.0), "R-10's values");
+        assert_eq!((wide(d.mu_max), wide(d.q_max)), (5.0, 2.0), "the chart constants");
     }
 
     /// `name` one ulp above its default at `R` moves some output of `L`'s forward, inverse or log-det in the sample.
@@ -1053,7 +1053,7 @@ mod generated_links {
     }
 );
 
-    // ── REQ-GEN-041 on the generated code: the ranges admissible ───────────────────────────────────────────────────
+    // ── On the generated code: the ranges admissible ───────────────────────────────────────────────────
 
     /// `[lo, hi]`'s ends and 16 interior values, evenly spaced strictly inside it.
     fn range_sample(lo: f64, hi: f64) -> Vec<f64> {
@@ -1175,7 +1175,7 @@ mod generated_links {
         }
     );
 
-    // ── REQ-GEN-039 (C5): the log-det at the active value ───────────────────────────────────────────────────────────
+    // ── The log-det at the active value ───────────────────────────────────────────────────────────
 
     /// The forward's central difference along control `k` at `x`, step `m·h`, `h = ε^(1/3)·max(1, |x_k|)`: the column and
     /// its rounding bound, each forward value within `ε_phys·ε·max(1, |f|)`.
@@ -1322,7 +1322,7 @@ mod generated_links {
         }
     );
 
-    // ── REQ-DEC-048: the active value everywhere ────────────────────────────────────────────────────────────────────
+    // ── The active value everywhere ────────────────────────────────────────────────────────────────────
 
     type TanhMomenta = Select<SoftmaxTanh, SigmoidAlpha, PeriodicBeta, TanhQ, TanhQ, TanhQ, TanhQ>;
     type SoftsignMomenta =

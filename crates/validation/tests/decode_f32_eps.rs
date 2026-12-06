@@ -588,7 +588,7 @@ mod measure_and_gate {
         )])
     );
 
-    /// `gate.json` proposes `factor` provisionally under REQ-DEC-043, R-71, and runs the golden IC, the interior and the
+    /// `gate.json` proposes `factor` provisionally, and runs the golden IC, the interior and the
     /// perturbed input.
     fn check_config(factor: f64) {
         let c = validation::gate::config(root(), "decode-f32-eps").expect("gate.json");
@@ -597,14 +597,14 @@ mod measure_and_gate {
         assert_eq!(
             c.threshold.status,
             Status::Provisional,
-            "REQ-DEC-043 is not confirmed until the M2 gate"
+            "the decode factor is not confirmed until the M2 gate"
         );
         assert_eq!(c.inputs, ["golden.json", "interior.json", "perturbed.json"]);
     }
 
     #[test]
     fn gate_config() {
-        // The proposal the PR makes: 256 f32 eps (task acceptance line; REQ-DEC-043).
+        // The proposal the PR makes: 256 f32 eps.
         check_config(256.0);
     }
 

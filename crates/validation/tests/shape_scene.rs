@@ -640,7 +640,7 @@ mod octant_goldens {
         u8::from(n[0] < 0.0) + 2 * u8::from(n[1] < 0.0) + 4 * u8::from(n[2] < 0.0)
     }
 
-    /// R-14's spherical point at `(s, t)`: `θ = 2πs`, `φ = π(1 − t)`.
+    /// The spherical point at `(s, t)`: `θ = 2πs`, `φ = π(1 − t)`.
     fn sphere_point(s: f64, t: f64) -> [f64; 3] {
         let (theta, phi) = (2.0 * PI * s, PI * (1.0 - t));
         [phi.sin() * theta.cos(), phi.sin() * theta.sin(), phi.cos()]

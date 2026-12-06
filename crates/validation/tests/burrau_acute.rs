@@ -605,7 +605,7 @@ mod calibrations {
 
     negative_control!(
         calibration_register,
-        "the warp's K_max, which cites REQ-CHART-044, is not REQ-CHART-046's",
+        "the warp's K_max, which cites another requirement, is not the Lz bound's",
         expected = "does not cite REQ-CHART-046",
         check_register(
             [

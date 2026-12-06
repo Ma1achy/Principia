@@ -182,7 +182,7 @@ mod pattern_oracle {
             ("packed_b", |s, b| s.packed_b ^= 1 << b, 32),
             ("times", |s, b| s.times ^= 1 << b, 32),
             ("total_substeps", |s, b| s.total_substeps ^= 1 << b, 32),
-            // the budget word and the regularised drift, zero in the pattern (payload §1; TASK-M3-41)
+            // the budget word and the regularised drift, zero in the pattern (payload §1)
             ("budget_bits", |s, b| s.budget_bits ^= 1 << b, 32),
             ("dE_reg", |s, b| s.dE_reg ^= 1 << b, 32),
             ("closure_step", |s, b| s.closure_step ^= 1 << b, 16),

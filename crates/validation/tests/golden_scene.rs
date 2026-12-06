@@ -1408,7 +1408,7 @@ mod tiles_and_goldens {
         buf
     }
 
-    /// `pixels` as 8-bit RGB, clamped, times 255, half to even (R-287).
+    /// `pixels` as 8-bit RGB, clamped, times 255, half to even.
     fn quantise(pixels: &[[f32; 4]]) -> Vec<u8> {
         pixels
             .iter()

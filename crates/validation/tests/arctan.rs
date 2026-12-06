@@ -463,12 +463,12 @@ mod encode_wgsl {
         check_half_ulp(|y, x| f32::from_bits(atan2_f32(y, x).to_bits() + 1))
     );
 
-    // ── RQ-628's light body ──────────────────────────────────────────────────────────────────────────────────────────────
+    // ── The light body ──────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// The least `cos α` the sweep reaches, under RQ-628's `|ρ̃|/|λ̃| = 0.034`.
+    /// The least `cos α` the sweep reaches, under `|ρ̃|/|λ̃| = 0.034`.
     const LEAST_COS: f64 = 0.03;
 
-    /// `ε_phys` at f32: REQ-ENC-024's `k·2⁻²³`.
+    /// `ε_phys` at f32: `k·2⁻²³`.
     fn eps_phys() -> f64 {
         ledger::constants::EPS_PHYS.number() * f64::from(f32::EPSILON)
     }
@@ -509,7 +509,7 @@ mod encode_wgsl {
 
     negative_control!(
         light_body_angle_keeps_rho_within_eps_phys,
-        "RQ-628's lavapipe error near π/2 returns ρ̃ past ε_phys",
+        "the lavapipe error near π/2 returns ρ̃ past ε_phys",
         expected = "past ε_phys",
         check_light_body(|y, x| {
             let exact = f64::from(y).atan2(f64::from(x));

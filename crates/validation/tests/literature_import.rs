@@ -939,7 +939,7 @@ mod independent_rederivation {
 
     use scratch::Scratch;
 
-    /// R-592's exception list: the rows whose printed column 11 is not `η·10⁻⁴` (RQ-571's ruling).
+    /// The exception list: the rows whose printed column 11 is not `η·10⁻⁴`.
     const EXCEPTIONS: [u32; 5] = [16, 23, 26, 32, 34];
 
     /// dd_validation_orbits §1.6's constants: `G` in the papers' units, eq. 3's velocities and `K₀`.
@@ -955,7 +955,7 @@ mod independent_rederivation {
         std::fs::read_to_string(root().join(p)).unwrap_or_else(|e| panic!("{p}: {e}"))
     }
 
-    /// The register's `literature_import_tol`, `k` in `k·ε` relative (REQ-VAL-120, provisional until M2).
+    /// The register's `literature_import_tol`, `k` in `k·ε` relative (provisional until M2).
     fn tol() -> f64 {
         LITERATURE_IMPORT_TOL.number() * f64::EPSILON
     }
@@ -1241,7 +1241,7 @@ mod independent_rederivation {
 
     // ── Which η each row uses ────────────────────────────────────────────────────────────────────────────────────────
 
-    /// R-592's six rows where the papers differ: `N`, paper I's `η`, paper II's, and the source used.
+    /// The six rows where the papers differ: `N`, paper I's `η`, paper II's, and the source used.
     const DIFFER: [(u32, &str, &str, &str); 6] = [
         (26, "0.760908567", "0.760908565", "I"),
         (61, "0.150592949", "0.150593949", "I"),
@@ -1300,7 +1300,7 @@ mod independent_rederivation {
 
     negative_control!(
         eta_used_is_paper_twos_only_on_row_88,
-        "row 93 taking paper II's η is not R-592's choice",
+        "row 93 taking paper II's η is not the choice made",
         expected = "N = 93: the η used is paper I's",
         check_eta_used(&qa_rows(&table_with(93, "eta_used", "0.471612279")))
     );
@@ -1359,7 +1359,7 @@ mod independent_rederivation {
             .collect()
     }
 
-    /// The printed column 11 matches on every row printing one except exactly R-592's list, and the fixture's list
+    /// The printed column 11 matches on every row printing one except exactly the exception list, and the fixture's list
     /// carries each one's printed and computed values; no `η` sits on a rounding tie.
     fn check_exception_list(rows: &[QaRow]) {
         for r in rows {
@@ -1369,7 +1369,7 @@ mod independent_rederivation {
         }
         let got = mismatches(rows);
         let ns: Vec<u32> = got.iter().map(|g| g.0).collect();
-        assert_eq!(ns, EXCEPTIONS, "the printed-M mismatches are R-592's list");
+        assert_eq!(ns, EXCEPTIONS, "the printed-M mismatches are the exception list");
         let d = RegionD::parse(&read("fixtures/anosova/region_d.json")).expect("region_d.json");
         let listed: Vec<(u32, String, String)> = d
             .m_exceptions
@@ -1390,7 +1390,7 @@ mod independent_rederivation {
     negative_control!(
         printed_m_matches_but_on_the_exception_list,
         "a sixth misprinted M is a mismatch not on the list",
-        expected = "the printed-M mismatches are R-592's list",
+        expected = "the printed-M mismatches are the exception list",
         check_exception_list(&qa_rows(&table_with(1, "M_col11_e4", "0.5171")))
     );
 
@@ -1587,7 +1587,7 @@ mod independent_rederivation {
             let ec = kinetic(x.m, vc) + potential(1.0, x.m, x.r);
             let lc = lz(x.m, x.r, vc);
             let m_tot = 3.0f64;
-            // No sign of this file's own: `C` has no mirror step (TASK-M2-57), so the canonical `L_z` keeps the start's
+            // No sign of this file's own: `C` has no mirror step, so the canonical `L_z` keeps the start's
             // sign and the factor alone takes it back.
             let e_back = G * m_tot.powi(mass_power) * lambda * ec;
             let l_back = G.sqrt() * m_tot.powf(1.5) / lambda.sqrt() * lc;
@@ -1637,7 +1637,7 @@ mod independent_rederivation {
         );
         assert_eq!(
             cfg.threshold.requirement, "REQ-VAL-120",
-            "the threshold cites REQ-VAL-120"
+            "the threshold cites its requirement"
         );
         check_through(2);
     }
@@ -1688,10 +1688,10 @@ mod independent_rederivation {
         check_outside(&[[0.2, 0.5]])
     );
 
-    // ── Column 8: recorded, not asserted (RQ-570) ────────────────────────────────────────────────────────────────────
+    // ── Column 8: recorded, not asserted ────────────────────────────────────────────────────────────────────
 
     /// `col8_comparison.csv` has one line per row: eq. 4 (this file's) times 10⁷, column 8 as Table 1 prints it, their
-    /// ratio; RQ-566's examples read as the ruling gives them.
+    /// ratio; the examples read as the spec gives them.
     fn check_col8_record(table: &[QaRow]) {
         let text = read("fixtures/anosova/col8_comparison.csv");
         let mut lines = text.lines();
@@ -1721,9 +1721,9 @@ mod independent_rederivation {
             assert_eq!(
                 format!("{:.3}", eq4(r.xi(), r.eta()) * 1e7),
                 eq,
-                "RQ-566's N = {n}: computed"
+                "N = {n}: computed"
             );
-            assert_eq!(r.col8, printed, "RQ-566's N = {n}: Table 1's column 8");
+            assert_eq!(r.col8, printed, "N = {n}: Table 1's column 8");
         }
     }
 
@@ -1775,7 +1775,7 @@ mod independent_rederivation {
         check_not_judged(1, "M_col11_e4", "-9.999")
     );
 
-    // ── The Burrau constants (REQ-VAL-174) ───────────────────────────────────────────────────────────────────────────
+    // ── The Burrau constants ───────────────────────────────────────────────────────────────────────────
 
     /// The Burrau rest start, imported, multiplied back by `(M, G, λ)` with the energy's mass power `mass_power`: `M`,
     /// `R = 1/λ` and `E` read `12`, `2.2361` and `−12.8167`.
@@ -1833,9 +1833,9 @@ mod independent_rederivation {
         check_burrau(0)
     );
 
-    // ── Table 1's ξ: paper I's on every row (R-592's applied text) ───────────────────────────────────────────────────
+    // ── Table 1's ξ: paper I's on every row ───────────────────────────────────────────────────
 
-    /// R-592 and dd_validation_orbits §1.6: paper II's `ξ` differs from paper I's on four rows; paper I's is the `ξ` used,
+    /// dd_validation_orbits §1.6: paper II's `ξ` differs from paper I's on four rows; paper I's is the `ξ` used,
     /// and paper II's is recorded in the row's note. `N`, paper I's `ξ`, paper II's.
     const XI_DIFFER: [(u32, &str, &str); 4] = [
         (35, "0.480736434", "0.480236434"),
@@ -1883,7 +1883,7 @@ mod independent_rederivation {
 
     negative_control!(
         xi_is_paper_ones_on_every_row,
-        "row 54 taking paper II's ξ is not R-592's choice",
+        "row 54 taking paper II's ξ is not the choice made",
         expected = "N = 54: the ξ used is paper I's",
         check_xi(&qa_rows(&table_with(54, "xi", "0.077480639")))
     );

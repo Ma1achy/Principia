@@ -2494,7 +2494,7 @@ mod compare_model {
         );
     }
 
-    /// N counts "only evaluations of kind + and × with operands bit-identical to CPU f32's" (REQ-VAL-347): a row the host
+    /// N counts "only evaluations of kind + and × with operands bit-identical to CPU f32's": a row the host
     /// arbitrates, at operands CPU f32's run didn't produce, is outside it whether it agrees or fails.
     #[test]
     fn n_holds_no_row_off_cpu_operands() {
@@ -2512,7 +2512,7 @@ mod compare_model {
 
     // ── The words ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// Fails where `text` claims a driver verified or supported: "never verified or supported" (REQ-VAL-347).
+    /// Fails where `text` claims a driver verified or supported: "never verified or supported".
     fn check_no_claim(text: &str) {
         let rest = text
             .to_lowercase()
@@ -2610,7 +2610,7 @@ mod compare_model {
 
     const BURRAU: &str = "stage_branch_read_burrau_defaults";
 
-    /// The seed is no branch under R-934, so `seed_nu`'s two-sum rows are gone; the exact row on the Burrau entry used here
+    /// The seed is no branch under the current rules, so `seed_nu`'s two-sum rows are gone; the exact row on the Burrau entry used here
     /// is `angle_dot_negative`, whose bit word is the dot `ρ̃₀λ̃₀ + ρ̃₁λ̃₁` as rounded: that word one ulp off with its sign
     /// and zero-ness unchanged is what a driver that contracts the sum into an fma gives, a difference of bits at identical
     /// operands with the outcome unmoved. Returns the row's input; no change where `rewrite` is false.
@@ -2678,7 +2678,7 @@ mod compare_model {
         let c = compare(&[cpu.clone(), d]).unwrap();
         let p = c.pair(CPU, "Metal").unwrap();
         // Canon's six branches: skip, coincidence, rho_zero, rho_x_zero, rho_y_zero and lambda_signs, the signs of λ̃ that
-        // choose the encode's case of β, decided in C since the mirror branch went with C's mirror step (TASK-M2-57).
+        // choose the encode's case of β, decided in C since the mirror branch went with C's mirror step.
         let canon_rows = 6;
         assert_eq!(
             p.level_1, canon_rows,
@@ -2978,7 +2978,7 @@ mod compare_model {
             .unwrap()
             .iter()
             .find(|r| r["requirement"] == "REQ-VAL-347")
-            .expect("REQ-VAL-347's row")["state"]
+            .expect("the driver requirement's row")["state"]
             .as_str()
             .unwrap()
             .to_owned()
@@ -3009,7 +3009,7 @@ mod compare_model {
         }
     );
 
-    /// Every recorded driver has a version: "adapter and driver version" (REQ-VAL-347), the words of its domain attaching to
+    /// Every recorded driver has a version: "adapter and driver version", the words of its domain attaching to
     /// that driver (the task's notes).
     fn check_drivers(text: &str) {
         for r in table(text, "## Records") {

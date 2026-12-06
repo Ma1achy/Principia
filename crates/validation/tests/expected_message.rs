@@ -100,7 +100,7 @@ mod controls_pairing {
         assert!(text.contains(needle), "{needle:?} not in:\n{text}");
     }
 
-    /// REQ-VAL-147: "fail naming the test when a control leaves its test passing". Two test targets each hold a test
+    /// "fail naming the test when a control leaves its test passing". Two test targets each hold a test
     /// `doubles` with a control named `doubles`; the control in `a_leaky.rs` leaves its test passing. The command must
     /// fail naming `doubles`: a sound control of the same name in another target must not hide the leaky one.
     #[test]
@@ -131,7 +131,7 @@ mod controls_pairing {
         );
     }
 
-    /// R-199: pairing is by the name given in `negative_control!`. A discriminating control registered as `double`
+    /// Pairing is by the name given in `negative_control!`. A discriminating control registered as `double`
     /// does not pair with the test `doubles`, which the command reports as having no control.
     #[test]
     fn control_under_another_name_does_not_pair() {
@@ -148,7 +148,7 @@ mod controls_pairing {
         lacks(&named.stderr, "`doubles`");
     }
 
-    /// R-201, REQ-VAL-147 "across all of a crate's test targets": a unit test in the crate's binary target pairs by
+    /// "Across all of a crate's test targets": a unit test in the crate's binary target pairs by
     /// name with the control registered in its `tests/`.
     #[test]
     fn unit_test_in_a_binary_target_pairs_with_its_control_in_tests() {
@@ -168,7 +168,7 @@ mod controls_pairing {
         has(&bare.stderr, "test `bin_tests::quadruples` has no control");
     }
 
-    /// REQ-VAL-147: pairing is within a crate's own targets, and a crate without the feature is skipped and reported,
+    /// Pairing is within a crate's own targets, and a crate without the feature is skipped and reported,
     /// not failed. In a three-crate workspace, `bare`'s `doubles` has no control even though `controlled` registers
     /// one named `doubles`; `plain` is skipped.
     #[test]
@@ -200,7 +200,7 @@ mod controls_pairing {
         has(&clean.stdout, "qa_controls_ws_plain: skipped");
     }
 
-    /// R-176, REQ-VAL-147 "run every control under the `controls` feature": a control compiles only under the
+    /// "Run every control under the `controls` feature": a control compiles only under the
     /// calling crate's feature, so an ordinary `cargo test` neither lists nor runs it, and a leaky control does not
     /// fail the ordinary suite.
     #[test]
@@ -237,8 +237,8 @@ mod controls_binary_only_crate {
         assert!(text.contains(needle), "{needle:?} not in:\n{text}");
     }
 
-    /// REQ-VAL-147: every crate declaring the feature has its controls run, and a unit test in `src/` pairs with its
-    /// control in `tests/` (R-201). A crate with only a binary target is such a crate: the command must check it and
+    /// Every crate declaring the feature has its controls run, and a unit test in `src/` pairs with its
+    /// control in `tests/`. A crate with only a binary target is such a crate: the command must check it and
     /// pass, not stop on it for want of a library (looking for doctests where there can be none).
     #[test]
     fn binary_only_crate_is_checked_and_passes() {
@@ -350,7 +350,7 @@ mod workspace_doctests {
         Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned()))
     }
 
-    /// Held by each of this binary's cargo runs on the workspace, for the whole run (REQ-VAL-164, applied per R-227). A
+    /// Held by each of this binary's cargo runs on the workspace, for the whole run. A
     /// cargo run into the workspace's target replaces `debug/xtask` and `debug/child_body` even when nothing is rebuilt.
     /// Those runs are all in this process (cargo test runs one test binary at a time), so running them one at a time means
     /// none replaces a binary another run's tests are spawning.
@@ -369,7 +369,7 @@ mod workspace_doctests {
             .then(|| WORKSPACE_RUN.lock().unwrap_or_else(PoisonError::into_inner));
         let mut command = cargo();
         if manifest != workspace_manifest() {
-            // A fixture crate builds in a target directory of its own, kept across runs (R-231).
+            // A fixture crate builds in a target directory of its own, kept across runs.
             command.env("CARGO_TARGET_DIR", manifest.with_file_name("target"));
         }
         let output = command
@@ -437,7 +437,7 @@ mod workspace_doctests {
         );
         let dev = tree(&["--edges", "dev", "--depth", "1"]);
         assert!(dev.status.success(), "cargo tree failed");
-        // Without Windows' verbatim prefix, which `canonicalize` adds there and cargo tree never prints (REQ-TOOL-237).
+        // Without Windows' verbatim prefix, which `canonicalize` adds there and cargo tree never prints.
         let validation_dir = validation::paths::plain(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
                 .canonicalize()
@@ -462,7 +462,7 @@ mod workspace_doctests {
 
     validation::negative_control!(
         xtask_declares_controls_with_a_validation_dev_dependency,
-        "gui, which has neither the feature nor the dev-dependency (R-187), checked the same way",
+        "gui, which has neither the feature nor the dev-dependency, checked the same way",
         expected = "gui declares no `controls` feature",
         assert_declares_controls("gui")
     );
@@ -480,7 +480,7 @@ mod workspace_doctests {
 
     /// A one-file library crate in its own workspace under the target's temporary directory, whose one doc comment
     /// holds `fence` around a statement. One per fence, kept across runs with its own target directory, and written only
-    /// where it changed (R-231).
+    /// where it changed.
     fn crate_with_fence(fence: &str) -> PathBuf {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join("qa_m0_24")
@@ -504,7 +504,7 @@ mod workspace_doctests {
 
     validation::negative_control!(
     validation_lists_no_doctest,
-    "a crate whose examples are ```ignore blocks (control.rs's fence before R-208): rustdoc still lists them",
+    "a crate whose examples are ```ignore blocks (control.rs's earlier fence): rustdoc still lists them",
     expected = "the crate lists doctests",
     {
         let manifest = crate_with_fence("```ignore");
@@ -621,7 +621,7 @@ mod shared_checks_in_controls {
         bodies.join("\n")
     }
 
-    /// REQ-VAL-158's first half: the controls target holds no assertion of its own, so no check body is copied into it;
+    /// The first half: the controls target holds no assertion of its own, so no check body is copied into it;
     /// every check its controls run is called, not written there.
     fn check_no_check_copied_into(controls: &str) {
         let copied: Vec<String> = code(controls)
@@ -640,7 +640,7 @@ mod shared_checks_in_controls {
         );
     }
 
-    /// REQ-VAL-158's second half: each control in the controls target names a unit test in `src`, and calls a check of the
+    /// The second half: each control in the controls target names a unit test in `src`, and calls a check of the
     /// shared `checks` module that its test calls too, so it trips the test's own assertion.
     fn check_controls_call_their_tests_checks(src: &str, controls: &str) {
         let found = controls_in(controls);
@@ -677,7 +677,7 @@ mod shared_checks_in_controls {
         format!("{}\n{}", read("src/gpu.rs"), read("src/prop.rs"))
     }
 
-    /// REQ-VAL-158: `tests/controls.rs` holds no copy of a `gpu` or `prop` unit-test check.
+    /// `tests/controls.rs` holds no copy of a `gpu` or `prop` unit-test check.
     #[test]
     fn controls_target_copies_no_check() {
         check_no_check_copied_into(&read("tests/controls.rs"));
@@ -685,7 +685,7 @@ mod shared_checks_in_controls {
 
     negative_control!(
     controls_target_copies_no_check,
-    "the controls target with a control that copies its test's assertion inline, as before TASK-M0-28",
+    "the controls target with a control that copies its test's assertion inline, as before the shared checks",
     expected = "the controls target copies a check",
     check_no_check_copied_into(&format!(
         "{}\nnegative_control!(\n    gpu_backend_env_selects_backend,\n    \"d\",\n    expected = \"e\",\n    \
@@ -694,7 +694,7 @@ mod shared_checks_in_controls {
     ))
 );
 
-    /// REQ-VAL-158: every control in `tests/controls.rs` calls a check from `gpu::checks` or `prop::checks` that the unit
+    /// Every control in `tests/controls.rs` calls a check from `gpu::checks` or `prop::checks` that the unit
     /// test it names calls too.
     #[test]
     fn each_control_calls_its_tests_shared_check() {

@@ -293,7 +293,7 @@ mod fields_shown {
         change: &dyn Fn(&mut Synthetic),
     ) {
         let mut s: Scene =
-            row_scene("qa TASK-M1-19", 2, colouring).unwrap_or_else(|err| panic!("{err}"));
+            row_scene("descriptor row", 2, colouring).unwrap_or_else(|err| panic!("{err}"));
         let grid = Grid::new([2, 1], 1, e, 8).unwrap_or_else(|err| panic!("{err}"));
         s.set = Synthetic::flat(grid, 0);
         s.context.grid = grid;
@@ -581,7 +581,7 @@ mod fields_shown {
             s.sample(0).theta(1.0);
             s.sample(1).theta(-1.0);
         }),
-        // ⌊log₂ total_substeps⌋ (R-86): 1 at 3, 2 at 4.
+        // ⌊log₂ total_substeps⌋: 1 at 3, 2 at 4.
         (
             "debug/derived/total_substeps_log2",
             "ctx.sample.total_substeps_log2",
@@ -765,13 +765,13 @@ mod rho_angle {
         LinkReal + PayloadReal + WarpReal + From<f32> + Copy + PartialEq + std::fmt::Debug + 'static
     {
         const LABEL: &'static str;
-        /// `π̂`, §3.2's image of π (R-417).
+        /// `π̂`, §3.2's image of π.
         const PI_HAT: Self;
         fn of(x: f64) -> Self;
         fn f(self) -> f64;
         fn bits(self) -> u64;
         fn nil() -> Self;
-        /// `atan2(y, x)`: `Real::arctangent2`, at f32 the backend's own, unchanged, and at f64 the pinned libm's (R-991).
+        /// `atan2(y, x)`: `Real::arctangent2`, at f32 the backend's own, unchanged, and at f64 the pinned libm's.
         fn angle2(y: Self, x: Self) -> Self;
     }
 
@@ -832,7 +832,7 @@ mod rho_angle {
         }
     }
 
-    /// The positions' Jacobi vectors `ρ = r₁ − r₀`, `λ = r₂ − (m₀r₀ + m₁r₁)/M₀₁`, the form R-628 replaced (the controls).
+    /// The positions' Jacobi vectors `ρ = r₁ − r₀`, `λ = r₂ − (m₀r₀ + m₁r₁)/M₀₁`, the form the pole fix replaced (the controls).
     #[cfg(feature = "controls")]
     fn positional<R: W>(ic: &Ic<R>) -> ([R; 2], [R; 2]) {
         let [m0, m1, _] = ic.m;
@@ -845,7 +845,7 @@ mod rho_angle {
         )
     }
 
-    /// Which expectation: R-628's, or a control's.
+    /// Which expectation: the fixed decode's, or a control's.
     #[derive(Clone, Copy, PartialEq, Debug)]
     enum Expect {
         /// `Φ`'s `(ρ̃, λ̃)`, the configuration block's.
@@ -1023,7 +1023,7 @@ mod rho_angle {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
-    /// REQ-DEC-043's factor, in f32 eps.
+    /// The decode factor, in f32 eps.
     fn factor() -> f64 {
         validation::gate::config(&root(), "decode-f32-eps")
             .expect("decode-f32-eps's gate.json")
@@ -1111,7 +1111,7 @@ mod rho_angle {
                         assert!(
                         err <= f,
                         "n₀ = {n0:?}, φ_f = {phase}: the f32 rho_angle {got:e} is {err} eps from Φ's f64 angle \
-                         {truth:e}, over REQ-DEC-043's {f}"
+                         {truth:e}, over the decode factor {f}"
                     );
                     }
                 }

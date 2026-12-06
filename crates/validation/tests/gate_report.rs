@@ -338,11 +338,11 @@ mod gate_verdicts {
     fn real_config() -> GateConfig {
         let text = fs::read_to_string(ws().join("fixtures/gates/convergence/gate.json")).unwrap();
         let config = GateConfig::parse(&text).expect("the checked-in gate.json is refused");
-        // The task and R-171 fix M0's threshold at 0.1, provisional against REQ-VAL-135; the boundary cases below are
+        // The task fixes M0's threshold at 0.1, provisional; the boundary cases below are
         // built on that value.
         assert_eq!(
             config.threshold.value, 0.1,
-            "the M0 threshold is not R-171's 0.1"
+            "the M0 threshold is not the proposed 0.1"
         );
         assert_eq!(config.threshold.requirement, "REQ-VAL-135");
         config
@@ -437,11 +437,11 @@ mod gate_verdicts {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // REQ-VAL-004 — the R-171 pass rule, at its edges
+    // The pass rule, at its edges
     // ---------------------------------------------------------------------------------------------------------------
 
     /// r = 1/32, 1/32, 1/64 exactly (binary-exact arithmetic): r does not *strictly* decrease, though the finest r is
-    /// far below 0.1. R-171: "pass iff r_k is strictly decreasing".
+    /// far below 0.1. The rule: "pass iff r_k is strictly decreasing".
     const EQUAL_STEPS: [f64; 4] = [64.0, 66.0, 68.0625, 69.1259765625];
     /// r = 1/32, 1/64, 1/128 exactly: strictly decreasing, finest below 0.1.
     const HALVING_STEPS: [f64; 4] = [64.0, 66.0, 67.03125, 67.554931640625];
@@ -470,7 +470,7 @@ mod gate_verdicts {
         check_verdict(&EQUAL_STEPS, Verdict::Pass)
     );
 
-    /// r = 1, 0.25, then exactly 1/10 == 0.1 in f64: the finest r equals the threshold. R-171: "the finest r_k below the
+    /// r = 1, 0.25, then exactly 1/10 == 0.1 in f64: the finest r equals the threshold. The rule: "the finest r_k below the
     /// threshold" — equal is not below.
     const FINEST_AT_THRESHOLD: [f64; 4] = [4.0, 8.0, 10.0, 11.0];
     /// The same, finest r = 0.099: below.
@@ -505,7 +505,7 @@ mod gate_verdicts {
         check_verdict(&FINEST_AT_THRESHOLD, Verdict::Pass)
     );
 
-    /// REQ-VAL-004's statement: "a quantity whose largest relative step is at the finest sampling must not be reported as
+    /// The statement: "a quantity whose largest relative step is at the finest sampling must not be reported as
     /// converged". r = 0.05, 0.02, 0.06: every r is below 0.1, the largest is at the finest step.
     const LARGEST_AT_FINEST: [f64; 4] = [1.0, 1.05, 1.071, 1.13526];
     /// r = 0.05, 0.02, 0.01.
@@ -524,7 +524,7 @@ mod gate_verdicts {
         check_verdict(&SHRINKING_SMALL, Verdict::Fail)
     );
 
-    /// r_k divides by |x_{k−1}| (R-171): a negative aggregate converging in magnitude has the same r as its mirror and
+    /// r_k divides by |x_{k−1}|: a negative aggregate converging in magnitude has the same r as its mirror and
     /// passes. Without the absolute value every r would be negative, and r would be increasing.
     const NEGATIVE_CONVERGING: [f64; 4] = [-0.3000, -0.3200, -0.3260, -0.3275];
     /// The pitfalls §3 record, negated.
@@ -586,7 +586,7 @@ mod gate_verdicts {
 
     negative_control!(
         orders_other_than_coarse_to_fine_are_refused,
-        "R-171's own order, strides 32, 4, 1, 0, required to be refused",
+        "the rule's own order, strides 32, 4, 1, 0, required to be refused",
         expected = "were not refused",
         check_refused_orders(&[&[32, 4, 1, 0]])
     );
@@ -617,12 +617,12 @@ mod gate_verdicts {
     );
 
     // ---------------------------------------------------------------------------------------------------------------
-    // REQ-VAL-004 / REQ-VAL-168 / PIT-3 — the runner end to end, on the checked-in fixtures
+    // The runner end to end, on the checked-in fixtures
     // ---------------------------------------------------------------------------------------------------------------
 
     /// The binary on `root`: the pitfalls record fails, the converging fixture passes, the wrong-order fixture is refused
-    /// and writes no report; each report names the threshold as "provisional (REQ-VAL-135, R-171)"; the output prints
-    /// the region count seen and "minimum not yet calibrated" (REQ-VAL-168).
+    /// and writes no report; each report names the threshold as provisional, with its requirement and ruling; the output prints
+    /// the region count seen and "minimum not yet calibrated".
     fn check_end_to_end(root: &Path, out: &Path) {
         let (ok, text) = run_gate(root, "convergence", out);
         assert!(ok, "the gate run failed:\n{text}");
@@ -693,8 +693,8 @@ mod gate_verdicts {
         )
     );
 
-    /// The checked-in convergence fixtures record their region count as "not recorded" (R-258 (2)), and `gate.json`
-    /// declares its region minimum against the calibration requirement REQ-VAL-168 with no value yet (R-258 (1)).
+    /// The checked-in convergence fixtures record their region count as "not recorded", and `gate.json`
+    /// declares its region minimum against its calibration requirement with no value yet.
     fn check_fixture_counts(dir: &Path) {
         for name in ["pitfall_escape_fraction.json", "converging.json"] {
             let v: Value =
@@ -732,7 +732,7 @@ mod gate_verdicts {
 
     /// With a declared minimum of 1 (sandbox): the converging fixture, recorded as 1 region, is not flagged; the pitfalls
     /// fixture, one series but its count "not recorded", is flagged all the same — "a conclusion drawn from an unrecorded
-    /// count is flagged like one from too few regions" (R-258 (2)), even when the series seen would meet the minimum.
+    /// count is flagged like one from too few regions", even when the series seen would meet the minimum.
     fn check_unrecorded_flagged(root: &Path, out: &Path) {
         let (_, text) = run_gate(root, "convergence", out);
         let flags = |stem: &str| {
@@ -821,7 +821,7 @@ mod gate_verdicts {
 
     negative_control!(
         threshold_naming_no_requirement_is_refused,
-        "the checked-in threshold (0.1 against REQ-VAL-135), required to be refused",
+        "the checked-in threshold (0.1, provisional), required to be refused",
         expected = "was not refused",
         check_threshold_refused(&[(
             "ctl_t_ok",
@@ -853,7 +853,7 @@ mod gate_verdicts {
     );
 
     // ---------------------------------------------------------------------------------------------------------------
-    // REQ-VAL-002 — the report's sections and the region flag
+    // The report's sections and the region flag
     // ---------------------------------------------------------------------------------------------------------------
 
     /// A complete report; `f` may strip it.
@@ -921,7 +921,7 @@ mod gate_verdicts {
     );
 
     // ---------------------------------------------------------------------------------------------------------------
-    // REQ-VAL-169 — scatter on a two-region input computed by hand
+    // Scatter on a two-region input computed by hand
     // ---------------------------------------------------------------------------------------------------------------
 
     /// Two regions, strides 32, 4, 1, 0, the smaller final r in the FIRST region. By hand:
@@ -1064,7 +1064,7 @@ mod bench_runner {
     // ---- The adapter's report, as the header records it (telemetry §2) --------------------------------------------------
 
     /// An integrated GPU and a CPU rasteriser share the machine's RAM: unified memory. A discrete adapter is refused rather
-    /// than given a VRAM size wgpu does not report (RQ-201).
+    /// than given a VRAM size wgpu does not report.
     fn check_memory(map: Mapper) {
         for t in [wgpu::DeviceType::IntegratedGpu, wgpu::DeviceType::Cpu] {
             let a = map(
@@ -1226,7 +1226,7 @@ mod bench_runner {
     // ---- The live harness fills a complete header from the adapter it opened ---------------------------------------------
 
     /// The adapter the harness opened gives a header with every GPU field filled (the bench's "session header is
-    /// complete"), and the same header with no adapter is R-308's form: the GPU's fields come only from an opened adapter.
+    /// complete"), and the same header with no adapter is the form in which the GPU's fields come only from an opened adapter.
     fn check_live(header_of: fn(Option<&Adapter>) -> profile::SessionHeader) {
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
         let adapter = h
@@ -1652,12 +1652,12 @@ mod bench_first_slice {
     };
     use validation::negative_control;
 
-    /// REQ-PERF-120's charts, in the report's names.
+    /// The bench's charts, in the report's names.
     const CHARTS: [&str; 3] = ["latent", "shape-sphere-exponential", "invariant-lz-e"];
 
     // ── The reading: the slowest run against 8.1·10⁶ ────────────────────────────────────────────────────────────────────
 
-    /// The registered bench's numbers are REQ-PERF-120's.
+    /// The registered bench's numbers are the specified ones.
     #[test]
     fn bench_numbers() {
         assert!(find("first_slice").is_some(), "no first_slice bench");
@@ -1730,7 +1730,7 @@ mod bench_first_slice {
         (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs())
     }
 
-    /// `trace` reports REQ-PERF-120's run: the three charts at 1920 × 1080 samples, one thread, five rates each, each the
+    /// `trace` reports the specified run: the three charts at 1920 × 1080 samples, one thread, five rates each, each the
     /// samples over a frame of its own, the frames in the charts' order, and each chart's reading the slowest run's.
     fn check_baseline(trace: &Trace) {
         let config = &trace.header.config;
@@ -1808,7 +1808,7 @@ mod bench_forward_table {
     };
     use validation::negative_control;
 
-    /// REQ-PERF-121's numbers.
+    /// The specified numbers.
     const SIZE: [usize; 2] = [1920, 1080];
     const RUNS: usize = 5;
     const RATE_ONE: f64 = 8.1e6;
@@ -1858,7 +1858,7 @@ mod bench_forward_table {
 
     // ── The reading is on the slowest run ────────────────────────────────────────────────────────────────────────────────
 
-    /// One rate set's reading checked against REQ-PERF-121's rule.
+    /// One rate set's reading checked against the specified rule.
     fn check_one(reading: fn(&[f64], f64) -> String, rates: &[f64], target: f64) {
         let r = reading(rates, target);
         let slowest = slowest_of(rates);
@@ -1955,16 +1955,16 @@ mod bench_forward_table {
         );
         assert_eq!(
             size, SIZE,
-            "the bench's samples per chart are not REQ-PERF-121's 1920 × 1080"
+            "the bench's samples per chart are not the specified 1920 × 1080"
         );
         assert_eq!(
             runs, RUNS,
-            "the bench's warm runs are not REQ-PERF-121's five"
+            "the bench's warm runs are not the specified five"
         );
         assert_eq!(
             rates,
             [RATE_ONE, RATE_ALL],
-            "the bench's rates are not REQ-PERF-121's"
+            "the bench's rates are not the specified ones"
         );
     }
 
@@ -2015,7 +2015,7 @@ mod bench_forward_table {
         let cpu = header["device"]["cpu"].as_str().unwrap_or("");
         assert!(
             cpu.starts_with("Apple"),
-            "the report was not taken on the Mac (R-186): CPU {cpu:?}"
+            "the report was not taken on the Mac: CPU {cpu:?}"
         );
         assert_eq!(
             header["build"]["profile"], "release",

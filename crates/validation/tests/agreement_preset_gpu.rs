@@ -736,7 +736,7 @@ mod kernel_descriptors {
         [0, 1, 2].map(|k| f64::from(f32::from_bits(w[k])))
     }
 
-    // ── REQ-COL-006: a scramble is spatial ──────────────────────────────────────────────────────────────────────────────
+    // ── A scramble is spatial ──────────────────────────────────────────────────────────────────────────────
 
     /// Is the agreement colour `c` the preset's disagreement (red, no green) or its agreement (green, no red)?
     fn red(c: [f64; 3]) -> bool {
@@ -824,9 +824,9 @@ mod kernel_descriptors {
         check_swap(false)
     );
 
-    // ── REQ-COL-006, R-628: the kernel decode stage's rho_angle at the λ̃ = 0 pole ─────────────────────────────────────────
+    // ── The kernel decode stage's rho_angle at the λ̃ = 0 pole ─────────────────────────────────────────
 
-    /// REQ-DEC-043's factor, in f32 eps.
+    /// The decode factor, in f32 eps.
     fn factor() -> f64 {
         validation::gate::config(&root(), "decode-f32-eps")
             .expect("decode-f32-eps's gate.json")
@@ -961,7 +961,7 @@ mod kernel_descriptors {
                 assert!(
                 err <= f,
                 "n₀ = {:?}, φ_f = {} at {uv:?}: the kernel decode stage's rho_angle {g:e} is {err} eps from Φ's f64 \
-                 angle {truth:e}, over REQ-DEC-043's {f}",
+                 angle {truth:e}, over the decode factor {f}",
                 c.n0,
                 c.phase
             );
@@ -976,14 +976,14 @@ mod kernel_descriptors {
 
     negative_control!(
     kernel_rho_angle_at_the_lambda_pole,
-    "the angle of the stage's stored positions, the form R-628 replaced, must be found at or near the pole",
+    "the angle of the stage's stored positions, the form the pole fix replaced, must be found at or near the pole",
     expected = "the kernel decode stage's rho_angle",
     check_kernel_pole(true)
 );
 
-    // ── REQ-DEC-053, R-696: the same fixture with the backend's `sin` emulated as 0 near 0 ───────────────────────────────
+    // ── The same fixture with the backend's `sin` emulated as 0 near 0 ───────────────────────────────
 
-    /// The kernel's WGSL with its sine emulated as RQ-687's card read: 0 up to WGSL's absolute `2⁻¹¹`. The kernel's f32
+    /// The kernel's WGSL with its sine emulated as a card read: 0 up to WGSL's absolute `2⁻¹¹`. The kernel's f32
     /// sine is its own (`kernel::trig::sin_cos_f32`), one out-of-line function the `stage_decode_sine_cosine` entry calls;
     /// it is renamed, and a function of its name returns its result with the sine flattened. Any builtin `sin` left is
     /// flattened too.
@@ -1100,7 +1100,7 @@ mod kernel_descriptors {
         }
     }
 
-    /// `wgsl` with each f32 sinc back to the line before R-696: R-696's inner select, on the series, dropped for its
+    /// `wgsl` with each f32 sinc back to the line before the sinc fix: its inner select, on the series, dropped for its
     /// quotient `sin(r)/r`. The sinc is the select whose condition is the cut, `… < 0.0625f`, and whose accepted value is
     /// the series' `fma`: its first operand, the quotient, is kept.
     #[cfg(feature = "controls")]
@@ -1150,7 +1150,7 @@ mod kernel_descriptors {
                 assert!(
                 err <= f,
                 "under the flat sin, n₀ = {:?}, φ_f = {} at {uv:?}: rho_angle {g:e} is {err} eps from Φ's f64 angle \
-                 {truth:e}, over REQ-DEC-043's {f}",
+                 {truth:e}, over the decode factor {f}",
                 c.n0,
                 c.phase
             );
@@ -1165,7 +1165,7 @@ mod kernel_descriptors {
 
     negative_control!(
         flat_sin_keeps_rho_angle_near_the_lambda_pole,
-        "the line before R-696, on the flat sin, must move rho_angle at the near points",
+        "the line before the sinc fix, on the flat sin, must move rho_angle at the near points",
         expected = "under the flat sin",
         check_flat_pole(&flat_sin(&old_sinc(&kernel_wgsl())))
     );

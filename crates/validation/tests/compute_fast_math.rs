@@ -464,7 +464,7 @@ mod gpu_backend_default {
     use validation::gpu::{backend_choice, backend_from, GpuHarness, BACKEND_VAR};
     use validation::spawn::Spawn;
 
-    /// R-206's platform default, from the ruling (not from the implementation): metal on macOS, vulkan elsewhere.
+    /// The platform default, from the spec (not from the implementation): metal on macOS, vulkan elsewhere.
     fn ruling_default() -> (&'static str, wgpu::Backends) {
         if cfg!(target_os = "macos") {
             ("metal", wgpu::Backends::METAL)
@@ -503,7 +503,7 @@ mod gpu_backend_default {
     }
 
     /// Unset selects the platform's backend and logs it; an explicit value overrides the default, including the backend
-    /// that is not the platform's (R-206).
+    /// that is not the platform's.
     #[test]
     fn unset_defaults_by_platform_and_explicit_overrides() {
         let (name, want) = ruling_default();
@@ -537,20 +537,20 @@ mod gpu_backend_default {
         );
     }
 
-    /// `value` selects DX12, as `dx12` does in a build with validation's `dx12` feature (R-862, amending R-206).
+    /// `value` selects DX12, as `dx12` does in a build with validation's `dx12` feature.
     #[cfg(feature = "dx12")]
     fn check_selects_dx12(value: &str) {
         assert_eq!(
             backend_from(Some(value)).map_err(|e| e.to_string()),
             Ok(wgpu::Backends::DX12),
-            "{BACKEND_VAR}={value:?} did not select DX12 with the dx12 feature (R-862)"
+            "{BACKEND_VAR}={value:?} did not select DX12 with the dx12 feature"
         );
     }
 
-    /// An unknown value is still an error naming the variable (R-206): a set-but-empty value is a value, not "unset",
+    /// An unknown value is still an error naming the variable: a set-but-empty value is a value, not "unset",
     /// and near-misses of the two names are not silently taken as the platform default. `dx12` is one only in a build
-    /// without validation's `dx12` feature; with it, R-862 (amending R-206) makes `dx12` select DX12. `dx13` is unknown in
-    /// every build, so the unknown-value case keeps a witness whatever the features (REQ-TOOL-259).
+    /// without validation's `dx12` feature; with it, it makes `dx12` select DX12. `dx13` is unknown in
+    /// every build, so the unknown-value case keeps a witness whatever the features.
     #[test]
     fn unknown_value_is_still_an_error() {
         #[cfg(not(feature = "dx12"))]
@@ -684,7 +684,7 @@ mod gpu_backend_default {
         );
     }
 
-    /// "Log which backend was chosen, so a test run always says what it ran on" (R-206): `GpuHarness::new()` writes a
+    /// "Log which backend was chosen, so a test run always says what it ran on": `GpuHarness::new()` writes a
     /// line naming the backend to stderr, whether the variable is unset (the platform default) or set explicitly.
     #[test]
     fn harness_logs_the_backend_it_ran_on() {
@@ -721,7 +721,7 @@ mod gpu_backend_default {
     );
     }
 
-    /// "An explicit value still overrides" (R-206), at the harness: setting the other platform's backend does not open
+    /// "An explicit value still overrides", at the harness: setting the other platform's backend does not open
     /// this platform's default.
     #[test]
     fn harness_explicit_value_overrides_the_default() {
@@ -759,7 +759,7 @@ mod gpu_harness_and_prop {
         v
     }
 
-    /// REQ-SYS-065 / acceptance `gpu_harness`: a WGSL identity dispatch round-trips 2^16 u32 words bit-exact.
+    /// A WGSL identity dispatch round-trips 2^16 u32 words bit-exact.
     #[test]
     fn gpu_harness_identity_round_trips_2_16_words_bit_exact() {
         let h = harness();
@@ -864,7 +864,7 @@ mod gpu_harness_and_prop {
             && line.contains(BACKEND_VAR)
     }
 
-    /// `GpuHarness::new()`'s line for `PRIN_GPU_BACKEND=dx12` in a build with validation's `dx12` feature (R-862): it
+    /// `GpuHarness::new()`'s line for `PRIN_GPU_BACKEND=dx12` in a build with validation's `dx12` feature: it
     /// opened DX12, or it failed naming the variable for want of a DX12 adapter (off Windows); never another backend.
     #[cfg(feature = "dx12")]
     fn check_dx12_opens_dx12_or_no_adapter(line: &str) {
@@ -875,8 +875,8 @@ mod gpu_harness_and_prop {
     }
 
     /// The closing control of `gpu_backend_env_governs_harness_new`: `line`, the harness's outcome for the backend
-    /// this run was given (`current`, or the platform default, R-206), opened exactly that backend. With validation's
-    /// `dx12` feature, `dx12` (the PC's DX12 run, TASK-M0-58) may instead fail for want of a DX12 adapter (R-862).
+    /// this run was given (`current`, or the platform default), opened exactly that backend. With validation's
+    /// `dx12` feature, `dx12` (the PC's DX12 run) may instead fail for want of a DX12 adapter.
     fn check_configured_backend_opens(current: &str, line: &str) {
         let want = match current {
             "metal" => "Metal",
@@ -892,10 +892,10 @@ mod gpu_harness_and_prop {
         );
     }
 
-    /// REQ-SYS-065 / acceptance `gpu_backend_env`: `GpuHarness::new()` itself (not only the parser) fails naming
+    /// `GpuHarness::new()` itself (not only the parser) fails naming
     /// `PRIN_GPU_BACKEND` when it is an unknown value (`dx13`), empty or a wrong-case name, and `dx12` in a build without
-    /// validation's `dx12` feature; with the feature, `dx12` opens DX12 or fails for want of a DX12 adapter (R-862,
-    /// amending R-206). Unset opens the platform's backend and logs that it was the default (R-206); `metal` and `vulkan`
+    /// validation's `dx12` feature; with the feature, `dx12` opens DX12 or fails for want of a DX12 adapter.
+    /// Unset opens the platform's backend and logs that it was the default; `metal` and `vulkan`
     /// select that backend and never another.
     #[test]
     fn gpu_backend_env_governs_harness_new() {
@@ -947,9 +947,9 @@ mod gpu_harness_and_prop {
             )),
             "unset {BACKEND_VAR}: the harness did not log the default it chose: {unset}"
         );
-        // Control: the backend this run was given (or the platform default, R-206) opens a device on exactly that
+        // Control: the backend this run was given (or the platform default) opens a device on exactly that
         // backend, so the refusals above are not unconditional; with the dx12 feature, a run given dx12 opens DX12 or
-        // fails for want of a DX12 adapter (R-862).
+        // fails for want of a DX12 adapter.
         let current = std::env::var(BACKEND_VAR).unwrap_or_else(|_| default.to_owned());
         check_configured_backend_opens(&current, &open_with(Some(&current)));
     }
@@ -1000,20 +1000,20 @@ mod gpu_harness_and_prop {
         );
     }
 
-    /// REQ-VAL-151 / R-376: 256 is marked confirmed, not provisional, and the printed status says so. "confirmed" alone
-    /// would also match the provisional form ("provisional until confirmed at the M0 gate"), so the status must name R-376
+    /// 256 is marked confirmed, not provisional, and the printed status says so. "confirmed" alone
+    /// would also match the provisional form ("provisional until confirmed at the M0 gate"), so the status must name its confirmation
     /// and must not say provisional.
     fn check_marked_confirmed(provisional: bool, status: &str) {
         assert!(
             !provisional,
-            "256 was confirmed at the M0 gate (R-376), yet CASES is still marked provisional"
+            "256 was confirmed at the M0 gate, yet CASES is still marked provisional"
         );
         assert!(
             status.contains("256")
                 && status.contains("confirmed")
                 && status.contains("R-376")
                 && !status.contains("provisional"),
-            "status hides value or its confirmed status (R-376): {status}"
+            "status hides value or its confirmed status: {status}"
         );
     }
 
@@ -1059,7 +1059,7 @@ mod gpu_harness_and_prop {
         validation::negative_control!(
         prop_shared_config_runs_256_cases_marked_provisional,
         "the status line prop.rs prints while CASES is provisional, with the flag off",
-        expected = "status hides value or its confirmed status (R-376)",
+        expected = "status hides value or its confirmed status",
         check_marked_confirmed(
             false,
             "prop::CASES = 256 (provisional until confirmed at the M0 gate; REQ-VAL-151, R-203, R-376)"
@@ -1074,7 +1074,7 @@ mod gpu_harness_and_prop {
             prop_shared_config_runs_256_cases_marked_provisional,
             "CASES_PROVISIONAL still true",
             expected =
-                "256 was confirmed at the M0 gate (R-376), yet CASES is still marked provisional",
+                "256 was confirmed at the M0 gate, yet CASES is still marked provisional",
             check_marked_confirmed(true, &prop::cases_status())
         );
     }
@@ -1093,7 +1093,7 @@ mod gpu_harness_and_prop {
         assert_eq!(
             prop::config(1).cases,
             256,
-            "the shared config's case count is not R-203's 256"
+            "the shared config's case count is not the calibrated 256"
         );
         let status = prop::cases_status();
         println!("{status}");
@@ -1214,7 +1214,7 @@ mod gpu_harness_and_prop_controls {
     negative_control!(
         prop_shared_config_runs_256_cases_marked_provisional,
         "a runner of 255 cases must fail the 256-case count",
-        expected = "prop::run did not run R-203's 256 cases",
+        expected = "prop::run did not run the 256 cases",
         {
             let n = AtomicU32::new(0);
             proptest::test_runner::TestRunner::new(proptest::test_runner::Config {
@@ -1260,7 +1260,7 @@ mod adapter_printout_and_cases {
     use printout_checks::*;
     use validation::gpu::{AdapterInfo, GpuHarness};
 
-    /// REQ-SYS-065: the printed adapter info names the backend, the adapter and the driver, so the CI log shows which
+    /// The printed adapter info names the backend, the adapter and the driver, so the CI log shows which
     /// backend each GPU job ran on.
     #[test]
     fn adapter_info_printout_names_the_backend() {
@@ -1281,7 +1281,7 @@ mod adapter_printout_and_cases {
         assert!(!info(wgpu::Backend::Metal).to_string().contains("Vulkan"));
         assert!(!info(wgpu::Backend::Vulkan).to_string().contains("Metal"));
 
-        // With validation's `dx12` feature (R-862), a run given `PRIN_GPU_BACKEND=dx12` (the PC's DX12 run, TASK-M0-58)
+        // With validation's `dx12` feature, a run given `PRIN_GPU_BACKEND=dx12` (the PC's DX12 run)
         // expects a printout naming DX12; checked here on a constructed DX12 adapter, as the Mac has none.
         #[cfg(feature = "dx12")]
         check_live_names_selected(Ok("dx12"), &info(wgpu::Backend::Dx12));
@@ -1293,15 +1293,15 @@ mod adapter_printout_and_cases {
     }
 
     /// `adapter_info_printout_names_the_backend`'s live check: `live`'s printout names the backend that `var`, the
-    /// value of `PRIN_GPU_BACKEND`, selected (unset: the platform default, R-206; `dx12` only with validation's `dx12`
-    /// feature, R-862) and the adapter's name.
+    /// value of `PRIN_GPU_BACKEND`, selected (unset: the platform default; `dx12` only with validation's `dx12`
+    /// feature) and the adapter's name.
     fn check_live_names_selected(var: Result<&str, &std::env::VarError>, live: &AdapterInfo) {
         let expected = match var {
             Ok("metal") => "Metal",
             Ok("vulkan") => "Vulkan",
             #[cfg(feature = "dx12")]
             Ok("dx12") => "Dx12",
-            // Unset: the platform default (R-206).
+            // Unset: the platform default.
             Err(std::env::VarError::NotPresent) if cfg!(target_os = "macos") => "Metal",
             Err(std::env::VarError::NotPresent) => "Vulkan",
             other => panic!("PRIN_GPU_BACKEND must be metal, vulkan or unset here: {other:?}"),
@@ -1325,7 +1325,7 @@ mod adapter_printout_and_cases {
     );
     }
 
-    /// REQ-VAL-151 / R-203: the shared config runs the calibrated 256 cases per property even when proptest's own
+    /// The shared config runs the calibrated 256 cases per property even when proptest's own
     /// `PROPTEST_CASES` says otherwise, so no environment silently replaces the value the human confirms at the M0 gate.
     #[test]
     fn prop_case_count_is_not_replaced_by_proptest_cases() {
@@ -1380,7 +1380,7 @@ mod prop_failure_draw {
         );
     }
 
-    /// R-210 and the task's review line: the moved `failing_property` body keeps what its parent test reads. The first
+    /// The moved `failing_property` body keeps what its parent test reads. The first
     /// failing draw it prints is one the property it was moved from fails on (`x % 7 == 3`, one draw in seven), so the
     /// parent's seed test reproduces a case reached after passing draws, not merely the first draw.
     #[test]
@@ -1408,7 +1408,7 @@ mod dx12_opt_in {
     /// Whether this test build has validation's `dx12` feature, read by the test crate itself.
     const FEATURE: bool = cfg!(feature = "dx12");
 
-    /// The words R-862 has the opt-in documented with.
+    /// The words the opt-in is documented with.
     const DOC_WORDS: &str = "local testing only, untested in CI";
 
     /// A selection as `validation::gpu::backend_choice` gives it: the backends and the line logged for them, or the error.
@@ -1418,7 +1418,7 @@ mod dx12_opt_in {
         backend_choice(value).map_err(|e| e.to_string())
     }
 
-    /// R-206's platform default, from the ruling: metal on macOS, vulkan elsewhere.
+    /// The platform default, from the spec: metal on macOS, vulkan elsewhere.
     fn platform() -> wgpu::Backends {
         if cfg!(target_os = "macos") {
             wgpu::Backends::METAL
@@ -1450,7 +1450,7 @@ mod dx12_opt_in {
     }
 
     /// `PRIN_GPU_BACKEND=dx12` as `choice` takes it in a build with the feature (`feature`) or without: with it, DX12 and
-    /// only DX12, its log line naming dx12 (R-206: every run says what it ran on); without it, refused naming the variable
+    /// only DX12, its log line naming dx12 (every run says what it ran on); without it, refused naming the variable
     /// and the feature, never another backend.
     fn check_dx12(choice: &dyn Fn(Option<&str>) -> Choice, feature: bool) {
         match (feature, choice(Some("dx12"))) {
@@ -1473,7 +1473,7 @@ mod dx12_opt_in {
         }
     }
 
-    /// REQ-SYS-097: this build's own reading of `PRIN_GPU_BACKEND=dx12`, through both of the harness's parsers.
+    /// This build's own reading of `PRIN_GPU_BACKEND=dx12`, through both of the harness's parsers.
     #[test]
     fn dx12_as_this_build_reads_it() {
         check_dx12(&this_build, FEATURE);
@@ -1516,7 +1516,7 @@ mod dx12_opt_in {
         check_names_the_feature(&default_build_refusal("gl"))
     );
 
-    /// "An unset value never selects it (R-206)": unset is the platform's backend, never DX12, in this build and in either
+    /// "An unset value never selects it": unset is the platform's backend, never DX12, in this build and in either
     /// arm of the selection.
     fn check_unset(choice: &dyn Fn(Option<&str>) -> Choice) {
         let (backends, _) = choice(None).unwrap_or_else(|e| panic!("unset was refused: {e}"));
@@ -1580,7 +1580,7 @@ mod dx12_opt_in {
                 line == "QA_OPEN_OK backend=Dx12" || line.starts_with("QA_OPEN_ERR"),
                 "dx12 at the harness, with the feature, opened another backend: {line}"
             );
-            // R-206: a run says what it ran on. With no DX12 adapter (off Windows) nothing ran, so only an opened harness
+            // A run says what it ran on. With no DX12 adapter (off Windows) nothing ran, so only an opened harness
             // is held to the log line.
             if line.starts_with("QA_OPEN_OK") {
                 assert!(
@@ -1599,7 +1599,7 @@ mod dx12_opt_in {
         }
     }
 
-    /// REQ-SYS-097 at `GpuHarness::new()` itself, not only its parser.
+    /// At `GpuHarness::new()` itself, not only its parser.
     #[test]
     fn harness_reads_dx12_as_this_build() {
         let (line, text) = open_harness(Some("dx12"));
@@ -1828,7 +1828,7 @@ mod dx12_opt_in {
 
     validation::negative_control!(
     values_documented_local_testing_only,
-    "module docs naming the variable's values without R-862's words",
+    "module docs naming the variable's values without the opt-in's words",
     expected = "do not document dx12",
     check_documented(
         "synthetic",

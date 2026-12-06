@@ -1859,13 +1859,13 @@ mod random_ics {
     use validation::inspector::round_trip;
     use validation::negative_control;
 
-    /// REQ-VAL-021's bound.
+    /// The handle-move bound.
     const HANDLE_BOUND: f64 = 1.6e-14;
-    /// REQ-VAL-022's round-trip bound.
+    /// The round-trip bound.
     const TRIP_BOUND: f64 = 1.2e-13;
-    /// REQ-VAL-022's canonical-CoM bound.
+    /// The canonical-CoM bound.
     const COM_BOUND: f64 = 1.7e-16;
-    /// REQ-VAL-021's and REQ-VAL-022's sample counts.
+    /// The handle-move and round-trip sample counts.
     const N: usize = 20_000;
 
     /// SplitMix64, this file's own generator.
@@ -1891,7 +1891,7 @@ mod random_ics {
     }
 
     /// `‖a − b‖` on the latent space: Euclidean, with `z_β`'s difference (component 1) taken on the circle, the nearest of
-    /// the differences `2πk` apart. `z_β` is a periodic angle since TASK-M2-57, so `z` and `z + 2π·e_β` are one point, and
+    /// the differences `2πk` apart. `z_β` is a periodic angle now, so `z` and `z + 2π·e_β` are one point, and
     /// the encode returns one period's value whichever the decode was given. *Was:* the Euclidean norm on ℝ⁸.
     fn gap(a: [f64; 8], b: [f64; 8]) -> f64 {
         let tau = std::f64::consts::TAU;
@@ -1953,8 +1953,8 @@ mod random_ics {
         }
     }
 
-    /// Where REQ-VAL-021's random ICs come from. What "2×10⁴ random ICs" means is RQ-477's, and the reading of "|z| < 4"
-    /// RQ-476's: the gate's own distribution is asserted meanwhile, the Inspector's Randomise measured and reported only.
+    /// Where the random ICs come from. What "2×10⁴ random ICs" means is held, and the reading of "|z| < 4"
+    /// held too: the gate's own distribution is asserted meanwhile, the Inspector's Randomise measured and reported only.
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Draw {
         /// The gate's: `g₀·D(z)`, `z` uniform in `‖z‖ < 4`, `g₀` a random gauge element (scale `s₀` on `2^[−4, 4)`, any
@@ -2042,21 +2042,21 @@ mod random_ics {
         for (w, name) in worst.iter().zip(HANDLE_NAMES) {
             assert!(
                 *w <= HANDLE_BOUND,
-                "REQ-VAL-021: {name} moves z by {w:e}, past {HANDLE_BOUND:e}"
+                "{name} moves z by {w:e}, past {HANDLE_BOUND:e}"
             );
         }
     }
 
-    /// REQ-VAL-021: 2×10⁴ random ICs, each handle applied, `max ‖Δz‖ ≤ 1.6×10⁻¹⁴`, asserted on the gate's own
-    /// distribution (RQ-476 holds its reading of "|z| < 4" meanwhile). On the Inspector's Randomise the worst `‖Δz‖` per
-    /// handle is measured and printed, held (RQ-477), not judged: what "random ICs" means is RQ-477's.
+    /// 2×10⁴ random ICs, each handle applied, `max ‖Δz‖ ≤ 1.6×10⁻¹⁴`, asserted on the gate's own
+    /// distribution (its reading of "|z| < 4" meanwhile). On the Inspector's Randomise the worst `‖Δz‖` per
+    /// handle is measured and printed, held, not judged: what "random ICs" means is held.
     #[test]
     fn handles_hold_on_randomised_ics() {
         check_handles(N, false);
         let held = handles_worst(N, Draw::Randomise, false);
         for (w, name) in held.iter().zip(HANDLE_NAMES) {
             eprintln!(
-            "held (RQ-477), not judged: Randomise, {name}: max ‖Δz‖ {w:.3e} over {N} ICs (REQ-VAL-021's bound \
+            "held, not judged: Randomise, {name}: max ‖Δz‖ {w:.3e} over {N} ICs (the handle-move bound \
              {HANDLE_BOUND:e})"
         );
         }
@@ -2065,7 +2065,7 @@ mod random_ics {
     negative_control!(
         handles_hold_on_randomised_ics,
         "moving one body, not every body, must move z past the bound",
-        expected = "REQ-VAL-021: translate-all moves z",
+        expected = "translate-all moves z",
         check_handles(200, true)
     );
 
@@ -2118,7 +2118,7 @@ mod random_ics {
         decode::decode::<Defaults, f64>(&Latent::new(z)).ic
     }
 
-    /// REQ-VAL-022 over `n` random `z`: the worst `‖z − E(D(z + nudge·e₀))‖` and the worst canonical CoM, the canonical
+    /// Over `n` random `z`: the worst `‖z − E(D(z + nudge·e₀))‖` and the worst canonical CoM, the canonical
     /// state moved by `offset` on both axes before its CoM is read (0 in the test, the control's offset otherwise).
     fn trips_worst(n: usize, nudge: f64, offset: f64) -> (f64, f64) {
         let mut rng = Rng(0x5157_0022);
@@ -2143,15 +2143,15 @@ mod random_ics {
         let (trip, com) = trips_worst(n, nudge, offset);
         assert!(
             trip <= TRIP_BOUND,
-            "REQ-VAL-022: a round trip of {trip:e}, past {TRIP_BOUND:e}"
+            "a round trip of {trip:e}, past {TRIP_BOUND:e}"
         );
         assert!(
             com <= COM_BOUND,
-            "REQ-VAL-022: a canonical CoM {com:e} from the origin, past {COM_BOUND:e}"
+            "a canonical CoM {com:e} from the origin, past {COM_BOUND:e}"
         );
     }
 
-    /// REQ-VAL-022: 2×10⁴ random `z`, `‖z‖ < 4`: `max ‖z − E(D(z))‖ ≤ 1.2×10⁻¹³`, canonical CoM ≤ 1.7×10⁻¹⁶.
+    /// 2×10⁴ random `z`, `‖z‖ < 4`: `max ‖z − E(D(z))‖ ≤ 1.2×10⁻¹³`, canonical CoM ≤ 1.7×10⁻¹⁶.
     #[test]
     fn round_trip_and_canonical_com() {
         check_trips(N, 0.0, 0.0);
@@ -2160,14 +2160,14 @@ mod random_ics {
     negative_control!(
         round_trip_and_canonical_com,
         "z nudged by 10⁻¹² before the decode must fail the round trip",
-        expected = "REQ-VAL-022: a round trip of",
+        expected = "a round trip of",
         check_trips(200, 1e-12, 0.0)
     );
 
     negative_control!(
         round_trip_com_control,
         "the canonical state moved by 2⁻⁵⁰ must fail the CoM bound",
-        expected = "REQ-VAL-022: a canonical CoM",
+        expected = "a canonical CoM",
         check_trips(200, 0.0, (-50f64).exp2())
     );
 
@@ -2237,7 +2237,7 @@ mod shape_handles {
     };
     use validation::negative_control;
 
-    /// REQ-VAL-021's bound, which the Randomise arm never loosens (R-551).
+    /// The handle-move bound, which the Randomise arm never loosens.
     const HANDLE_BOUND: f64 = 1.6e-14;
     /// The retired bounded β links' clamp, `ε_z`: the periodic link has none, which the image test's control reads.
     const EPS_Z: f64 = 1e-6;
@@ -2285,7 +2285,7 @@ mod shape_handles {
         }
     }
 
-    /// A random gauge element of RQ-475's families (REQ-VAL-022's verify): scale `2^[−4, 4)`, any turn, either parity,
+    /// A random gauge element of the two families: scale `2^[−4, 4)`, any turn, either parity,
     /// offset and boost on `[−2, 2)²`. Returns the image and whether it mirrored.
     fn gauge(rng: &mut Rng, x: &Ic<f64>) -> (Ic<f64>, bool) {
         let s = rng.on(-4.0, 4.0).exp2();
@@ -2315,7 +2315,7 @@ mod shape_handles {
         [0.0, PI_HAT].map(|b| BetaLink::inverse([b])[0])
     }
 
-    /// What this file reads off RQ-475's two families.
+    /// What this file reads off the two families.
     struct Measured {
         /// The equilateral states' `|w − w_in|` on `C(x)`, `w_in` the input's own orientation.
         pole: Vec<f64>,
@@ -2341,7 +2341,7 @@ mod shape_handles {
         line: Vec<f64>,
     }
 
-    /// RQ-475's families from `seed`, `n` of each: the equal-mass unit equilateral triangle (L⁺; the gauge's parity gives
+    /// The two families from `seed`, `n` of each: the equal-mass unit equilateral triangle (L⁺; the gauge's parity gives
     /// L⁻), and three bodies on the `x`-axis at `[−1, 1)` with masses from `z_μ` on `[−4, 4)²`, body 2 raised by `lift`
     /// off the line; each at rest, then through a random gauge element; and the collinear state again through a gauge
     /// element that keeps it on the axis ([`axis_gauge`]). `nudge` moves each `z_β` one ulp before it is compared.
@@ -2474,7 +2474,7 @@ mod shape_handles {
         })
     );
 
-    /// REQ-VAL-022 on the decoder without `β`'s clamp: no state of either family sets `lookup_clamped`'s `β` bit; every
+    /// On the decoder without `β`'s clamp: no state of either family sets `lookup_clamped`'s `β` bit; every
     /// collinear state whose `C(x)` has `λ̃_y` exactly `±0` has its `z_β` at an image, bit for bit, the axis family's
     /// every state among them, with both images reached; no equilateral state's `z_β` is at an image.
     fn check_bits(nudge: bool) {
@@ -2518,7 +2518,7 @@ mod shape_handles {
     );
 
     /// The bit check tells collinear from not: body 2 raised `lift` off the line leaves every axis state off the images,
-    /// its `λ̃_y` not `±0` (RQ-624 (2), the optional control). *Was:* a lift putting `β` past `π·ε_z` left the clamp.
+    /// its `λ̃_y` not `±0` (the optional control).
     fn check_leaves_images(lift: f64) {
         let m = measure(SEEDS[0], N_SHAPES, lift, false);
         assert!(
@@ -2543,7 +2543,7 @@ mod shape_handles {
 
     // ── The pole and the equator, on C(x) ───────────────────────────────────────────────────────────────────────────
 
-    /// REQ-VAL-022: the equal-mass equilateral family's `max |w − w_in|`, read on `C(x)`, `w_in` the input's own
+    /// The equal-mass equilateral family's `max |w − w_in|`, read on `C(x)`, `w_in` the input's own
     /// orientation, within the proposed pole bound; both L⁺ and L⁻ drawn, the mirrored ones at `w = −1` before `C` and on
     /// `C(x)`, which keeps the sign. `own` false is the control's reading, every input against `+1`.
     fn check_pole(own: bool) {
@@ -2580,7 +2580,7 @@ mod shape_handles {
         check_pole(false)
     );
 
-    /// REQ-VAL-022 (RQ-624 (1a)): the collinear family's `max |w|`, read on `C(x)`, within the proposed equator bound,
+    /// The collinear family's `max |w|`, read on `C(x)`, within the proposed equator bound,
     /// the states `ulps` ulps of 1 off the line (0 in the test). `D(E(x))`'s `|w|` is reported, not judged. *Was:*
     /// `D(E(x))`'s `|w|` held to the retired clamp's image, `sin(π·ε_z)`, and read against the bound as the control; with
     /// no clamp on `β` it is rounding, like `C(x)`'s, and controls nothing.
@@ -2612,7 +2612,7 @@ mod shape_handles {
         check_equator(1000)
     );
 
-    /// RQ-624 (2): the collinear family moved `ulps` ulps of 1 off the line (body 2's `y`, before the gauge) sets no `β`
+    /// The collinear family moved `ulps` ulps of 1 off the line (body 2's `y`, before the gauge) sets no `β`
     /// bit, `β` having no clamp, while `|w|` on `C(x)` catches it, several times the bound. *Was:* the lifted states kept
     /// `z_β` at its clamp image with its bit set.
     fn check_in_band(ulps: u32) {
@@ -2637,7 +2637,7 @@ mod shape_handles {
         check_in_band(0)
     );
 
-    /// REQ-VAL-121 (R-71): each proposed shape bound passes its measurement over this file's own draws, and sits on it, at
+    /// Each proposed shape bound passes its measurement over this file's own draws, and sits on it, at
     /// most 4× its worst, so the bound can fire; a bound one ulp below the measurement fails. The pole's measure is
     /// `|w − w_in|` (was `|w − 1|`).
     fn check_bounds(pole_bound: f64, equator_bound: f64) {
@@ -2672,7 +2672,7 @@ mod shape_handles {
         check_bounds(f64::from_bits(f64::EPSILON.to_bits() - 1), EQUATOR_BOUND)
     );
 
-    /// REQ-VAL-022, the collinear tolerance: every collinear state in a random gauge whose `C(x)` has `λ̃_y` not `±0`,
+    /// The collinear tolerance: every collinear state in a random gauge whose `C(x)` has `λ̃_y` not `±0`,
     /// the members not judged bit for bit, has `|λ̃_y|` within `tol` (the gate's, proposed from its own measurement).
     fn check_collinear_tolerance(tol: fn(f64) -> f64) {
         let mut worst = 0.0f64;
@@ -2705,7 +2705,7 @@ mod shape_handles {
         check_collinear_tolerance(|worst| f64::from_bits(worst.to_bits() - 1))
     );
 
-    // ── REQ-VAL-193: the Randomise arm ──────────────────────────────────────────────────────────────────────────────
+    // ── The Randomise arm ──────────────────────────────────────────────────────────────────────────────
 
     /// A wrong Randomise, the control's: positions on `±1.0`, not `±0.9`.
     #[cfg(feature = "controls")]
@@ -2715,7 +2715,7 @@ mod shape_handles {
         x
     }
 
-    /// The Randomise draw is REQ-VAL-193's distribution: `Σmᵢ = 1`, each ratio `mᵢ/mⱼ` inside `[0.4/1.8, 1.8/0.4]` and
+    /// The Randomise draw is the arm's distribution: `Σmᵢ = 1`, each ratio `mᵢ/mⱼ` inside `[0.4/1.8, 1.8/0.4]` and
     /// reaching near its ends; positions uniform on `±0.9` and velocities `pᵢ/mᵢ` on `±0.6`, each inside its range,
     /// reaching its ends, with the uniform's mean 0 and variance `a²/3`, to five standard errors.
     fn check_distribution(draw: fn(&mut SplitMix) -> Ic<f64>) {
@@ -2791,8 +2791,7 @@ mod shape_handles {
     );
 
     /// `‖a − b‖` on the latent space, this file's own: Euclidean, with `z_β`'s difference (component 1) taken on the
-    /// circle, the nearest of the differences `2πk` apart, `z_β` being a periodic angle since TASK-M2-57. *Was:* the
-    /// Euclidean norm on ℝ⁸.
+    /// circle, the nearest of the differences `2πk` apart, `z_β` being a periodic angle now.
     fn circle_norm(a: [f64; 8], b: [f64; 8]) -> f64 {
         let mut sum = 0.0;
         for k in 0..8 {
@@ -2814,7 +2813,7 @@ mod shape_handles {
         )
     }
 
-    /// The arm's measurement is REQ-VAL-193's: re-drawn here from the same stream, each of the six moves is the handle it
+    /// The arm's measurement is re-drawn here from the same stream, each of the six moves is the handle it
     /// names (only its own component off the identity, the buttons at 15° and ×1.25), each `‖Δz‖` is `‖E(h·x) − E(x)‖`
     /// read by this file's own gauge action (to `10⁻¹³`, the actions' roundings apart), the in-ball flag is
     /// `‖E(x)‖ < 4` (the norm with `z_β` on the circle), and the reported worst, over all the draws and over the in-ball subset, is this file's maximum.
@@ -2924,15 +2923,15 @@ mod shape_handles {
         }
     }
 
-    /// R-551, REQ-VAL-193: the gate's threshold is 1.6×10⁻¹⁴ from `gate.json`; the shipped input runs the arm unfed; an arm
-    /// whose worst is past 1.6×10⁻¹⁴ leaves REQ-VAL-021's verdict and its judged lines as they are without it, a pass; and
-    /// it does not rescue a REQ-VAL-021 failure (a rotation leak). `fed` is the control's.
+    /// The gate's threshold is 1.6×10⁻¹⁴ from `gate.json`; the shipped input runs the arm unfed; an arm
+    /// whose worst is past 1.6×10⁻¹⁴ leaves the gate's verdict and its judged lines as they are without it, a pass; and
+    /// it does not rescue a handle-move failure (a rotation leak). `fed` is the control's.
     fn check_never_loosens(fed: bool) {
         let config: GateConfig =
             gate::config(&root(), HANDLES).expect("the handles gate's gate.json");
         assert_eq!(
             config.threshold.value, HANDLE_BOUND,
-            "REQ-VAL-021's threshold is not 1.6×10⁻¹⁴"
+            "the gate's threshold is not 1.6×10⁻¹⁴"
         );
         let shipped: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(root().join("fixtures/gates/inspector-handles/random.json"))
@@ -2941,7 +2940,7 @@ mod shape_handles {
         .expect("random.json parses");
         assert!(
             shipped["randomise"]["fed"] == false && shipped["expected"] == "pass",
-            "the shipped input feeds the arm into REQ-VAL-021's verdict"
+            "the shipped input feeds the arm into the gate's verdict"
         );
         let arm = RandomiseArm {
             seeds: vec![4, 6],
@@ -2962,16 +2961,16 @@ mod shape_handles {
             |i: &HandlesInput| InspectorHandlesGate::judge(&config, "qa", i).expect("judged");
         let without = judge(&handles(Leak::None, None));
         let with = judge(&handles(Leak::None, Some(arm.clone())));
-        assert_eq!(without.verdict, Verdict::Pass, "REQ-VAL-021's arm fails");
+        assert_eq!(without.verdict, Verdict::Pass, "the gate's arm fails");
         assert_eq!(
             with.verdict,
             Verdict::Pass,
-            "REQ-VAL-021's verdict reads the Randomise arm"
+            "the gate's verdict reads the Randomise arm"
         );
         assert_eq!(
             with.negative_results[..4],
             without.negative_results[..4],
-            "the Randomise arm moves REQ-VAL-021's judged lines"
+            "the Randomise arm moves the gate's judged lines"
         );
         assert_eq!(
             with.threshold.value, HANDLE_BOUND,
@@ -2981,7 +2980,7 @@ mod shape_handles {
         assert_eq!(
             leak.verdict,
             Verdict::Fail,
-            "the Randomise arm rescues a failing REQ-VAL-021 arm"
+            "the Randomise arm rescues a failing handle-move arm"
         );
     }
 
@@ -2992,12 +2991,12 @@ mod shape_handles {
 
     negative_control!(
         randomise_never_loosens,
-        "the arm's maximum fed into REQ-VAL-021's verdict must fail it",
-        expected = "REQ-VAL-021's verdict reads the Randomise arm",
+        "the arm's maximum fed into the gate's verdict must fail it",
+        expected = "the gate's verdict reads the Randomise arm",
         check_never_loosens(true)
     );
 
-    /// REQ-VAL-193's report: for each of the six moves, the gate prints the arm's maximum over all the draws and, beside it,
+    /// The report: for each of the six moves, the gate prints the arm's maximum over all the draws and, beside it,
     /// over the in-ball subset, each equal to this file's own maximum over the arm's draws (a seed reported alone, and
     /// both seeds together).
     fn check_report(swap: bool) {
@@ -3079,13 +3078,13 @@ mod handles_through_the_runner {
             serde_json::from_str(&std::fs::read_to_string(committed).unwrap()).unwrap();
         assert_eq!(
             config["randomise_bound"]["requirement"], "REQ-VAL-121",
-            "the committed gate.json names no REQ-VAL-121 bound for the Randomise arm"
+            "the committed gate.json names no randomise bound for the Randomise arm"
         );
         config["randomise_bound"]["value"] = bound;
         config["inputs"] = json!(["arm.json"]);
         std::fs::write(dir.join("gate.json"), config.to_string()).unwrap();
         let input = json!({
-            "description": "qa: the Randomise arm under a set bound, REQ-VAL-021's arm leak-free",
+            "description": "the Randomise arm under a set bound, the handle-move arm leak-free",
             "seed": 1,
             "ics": 200,
             "radius": 4.0,

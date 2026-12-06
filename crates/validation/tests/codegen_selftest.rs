@@ -929,10 +929,10 @@ fn qa_m015(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     // ------------------------------------------------------------------------------------------------------------------
-    // The display fraction's endpoints (REQ-GEN-006; REQ-RENDER-019; R-361, R-365)
+    // The display fraction's endpoints
     // ------------------------------------------------------------------------------------------------------------------
 
-    /// REQ-GEN-006: for every horizon `h` in 1..=65535, a step equal to `h` reads exactly 1.0 and a step of 0 exactly +0.0,
+    /// For every horizon `h` in 1..=65535, a step equal to `h` reads exactly 1.0 and a step of 0 exactly +0.0,
     /// in each of `times`' halves, on the GPU through `generated` and on the host.
     fn check_one_at_horizon(h: &GpuHarness, generated: &str) {
         let (one, zero) = (1f32.to_bits(), 0f32.to_bits());
@@ -977,12 +977,12 @@ fn qa_m015(@builtin(global_invocation_id) id: vec3<u32>) {
         check_one_at_horizon(&harness(), GENERATED);
     }
 
-    // The fraction as it was generated before R-361. On Metal, `f32(n) / f32(n)` is not 1.0 for thousands of horizons, so
+    // The fraction as it was generated before the endpoint fix. On Metal, `f32(n) / f32(n)` is not 1.0 for thousands of horizons, so
     // this form fails there; the second form, the same division as the reciprocal multiply Metal compiles it to, misses
     // 1.0 on every adapter (e.g. 41 · RN(1/41) ≠ 1 in f32), so the control fails on lavapipe as well.
     negative_control!(
         codegen_selftest_fraction_one_at_horizon,
-        "the pre-R-361 fraction, which divides at the endpoint, must miss 1.0",
+        "the pre-fix fraction, which divides at the endpoint, must miss 1.0",
         expected = "display fraction on the GPU",
         {
             let h = harness();
@@ -1003,7 +1003,7 @@ fn tm_t_dmin_fraction(w: u32, horizon_steps: u32) -> f32 { return select(0.0, f3
         }
     );
 
-    /// REQ-RENDER-019 and R-365: with `horizon_steps = 0` the fraction is 0 (exactly +0.0, not −0, not NaN, not 1) for
+    /// With `horizon_steps = 0` the fraction is 0 (exactly +0.0, not −0, not NaN, not 1) for
     /// every step, the step 0 included (where `s == h`), on the GPU through `generated` and on the host.
     fn check_empty_horizon(h: &GpuHarness, generated: &str) {
         let steps = [0u32, 1, 2, 0x7fff, 0x8000, 0xfffe, 0xffff];
@@ -1036,7 +1036,7 @@ fn tm_t_dmin_fraction(w: u32, horizon_steps: u32) -> f32 { return select(0.0, f3
         check_empty_horizon(&harness(), GENERATED);
     }
 
-    // The other nesting, the endpoint select outermost: at `s == h == 0` it reads 1.0 (R-365 rules the guard outermost).
+    // The other nesting, the endpoint select outermost: at `s == h == 0` it reads 1.0 (the guard stays outermost).
     negative_control!(
     codegen_selftest_fraction_empty_horizon,
     "the endpoint select outside the h > 0 guard must read 1.0 at s = h = 0",
@@ -1051,7 +1051,7 @@ fn tm_t_dmin_fraction(w: u32, horizon_steps: u32) -> f32 { let s = tm_t_dmin_ste
 );
 
     // ------------------------------------------------------------------------------------------------------------------
-    // The u-bits fields at the doc's offsets, top bits set (REQ-GEN-004, REQ-GEN-007, REQ-TOOL-003)
+    // The u-bits fields at the doc's offsets, top bits set
     // ------------------------------------------------------------------------------------------------------------------
 
     /// The host Rust accessor for U_FIELDS' selector `sel`.
@@ -1162,7 +1162,7 @@ fn tm_t_dmin_fraction(w: u32, horizon_steps: u32) -> f32 { let s = tm_t_dmin_ste
 );
 
     // ------------------------------------------------------------------------------------------------------------------
-    // f16 pairs without shader-f16 (REQ-PAY-011, REQ-GEN-007)
+    // f16 pairs without shader-f16
     // ------------------------------------------------------------------------------------------------------------------
 
     /// IEEE 754 binary16 patterns and their exact f32 values: normal, the largest finite, the least normal and subnormal,
@@ -1181,7 +1181,7 @@ fn tm_t_dmin_fraction(w: u32, horizon_steps: u32) -> f32 { let s = tm_t_dmin_ste
     ];
 
     /// `log16` patterns and their exact f32 values (payload §2, "The `log16` form": code `c ≥ 1` is the f32 whose bits are
-    /// `(c − 1 + 0x1F00) << 15`, bit 15 the sign): `dE_max` and `dLz_max` since R-632. 1.0, −2.0, 0.5, 0.25, 3.0, the least
+    /// `(c − 1 + 0x1F00) << 15`, bit 15 the sign): `dE_max` and `dLz_max`. 1.0, −2.0, 0.5, 0.25, 3.0, the least
     /// code `2⁻⁹⁶`, the greatest `2³¹·(1 + 254/256)`, and both zeros.
     const LOG16_KNOWN: [(u16, f32); 9] = [
         (0x6001, 1.0),

@@ -27,7 +27,7 @@ mod scratch_in_failure_output {
     #[cfg(feature = "controls")]
     const MOCK: &str = "QA48_MOCK";
 
-    /// The R-359 control's expected message, which its matching child modes contain.
+    /// The control's expected message, which its matching child modes contain.
     #[cfg(feature = "controls")]
     const EXPECTED: &str = "control's scratch was deleted";
 
@@ -73,7 +73,7 @@ mod scratch_in_failure_output {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // R-342: a failing test's scratch is kept, its path in libtest's failure report.
+    // A failing test's scratch is kept, its path in libtest's failure report.
 
     /// The child's body for [`failing_tests_scratch_path_in_failure_output`]: a scratch folder holding a file,
     /// then a panic, with the guard live (`held`) or dropped first (`dropped`, the control's).
@@ -129,7 +129,7 @@ mod scratch_in_failure_output {
 );
 
     // ---------------------------------------------------------------------------------------------------------------
-    // R-359: a control's scratch is deleted only when its panic message matches; libtest's verdict is unchanged.
+    // A control's scratch is deleted only when its panic message matches; libtest's verdict is unchanged.
 
     /// The control child's body: a scratch file dropped before the end, then a folder (holding a file) and a file live
     /// at the end, each recorded; then, by `mode`, a panic whose message matches [`EXPECTED`] (`match_str`, a `&str`;
@@ -272,7 +272,7 @@ mod scratch_in_failure_output {
 );
 
     // ---------------------------------------------------------------------------------------------------------------
-    // R-359 on the function `negative_control!` expands to, `validation::control::run`, without the `controls` feature.
+    // On the function `negative_control!` expands to, `validation::control::run`, without the `controls` feature.
 
     /// The expected message every case of [`check_run_settles`] is run against.
     const RUN_EXPECTED: &str = "the run's expected trip";

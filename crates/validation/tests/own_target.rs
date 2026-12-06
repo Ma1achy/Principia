@@ -288,7 +288,7 @@ mod type_directory {
     }
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // R-270: one build directory per fixture type, shared by its copies.
+    // One build directory per fixture type, shared by its copies.
 
     /// Three copies of fixture type `x`, each made in the lease `take` gives for it, one after the other: all three are
     /// in one directory of the pool, and each copy's files are there.
@@ -323,7 +323,7 @@ mod type_directory {
 
     negative_control!(
         the_copies_of_a_fixture_type_share_one_build_directory,
-        "a directory per copy, as before R-270, required to be one directory per fixture type",
+        "a directory per copy, as before the shared directories, required to be one directory per fixture type",
         expected = "directories, not one",
         check_copies_share_one_directory("qa_m0_33_type-share-control", |pool, copy| {
             Lease::take(pool, Some(copy))
@@ -331,7 +331,7 @@ mod type_directory {
     );
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // R-224, REQ-VAL-164 under nextest: a type's directory is held by one process at a time.
+    // Under nextest: a type's directory is held by one process at a time.
 
     /// Set in the child process: the directory the child and its parent signal through.
     const CHILD_DIR: &str = "QA_M0_33_TYPE_CHILD_DIR";

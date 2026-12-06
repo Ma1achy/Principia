@@ -766,7 +766,7 @@ mod phys_measure {
         check_norm(|x, y| phys(y, x))
     );
 
-    /// `ε_phys` at both precisions and the register entry `k`, `entry`, against Part 4 and REQ-ENC-024.
+    /// `ε_phys` at both precisions and the register entry `k`, `entry`, against Part 4.
     fn check_eps(entry: ConstantBuilder, at64: f64, at32: f64) {
         assert_eq!(entry.name, "eps_phys", "the register's name");
         assert_eq!(entry.number(), 64.0, "k as proposed");
@@ -802,7 +802,7 @@ mod phys_measure {
         );
         assert_eq!(
             gate["threshold"]["requirement"], "REQ-ENC-024",
-            "the gate cites REQ-ENC-024"
+            "the gate cites the encode requirement"
         );
         assert_eq!(
             gate["threshold"]["status"], "provisional",

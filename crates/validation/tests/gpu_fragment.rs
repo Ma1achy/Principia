@@ -164,7 +164,7 @@ mod fragment_presets {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
-    /// REQ-DEC-043's factor, in f32 eps.
+    /// The decode factor, in f32 eps.
     fn factor() -> f64 {
         validation::gate::config(&root(), "decode-f32-eps")
             .expect("decode-f32-eps's gate.json")
@@ -187,7 +187,7 @@ mod fragment_presets {
         f64::from(f32::from_bits(w))
     }
 
-    // ── REQ-COL-057: ctx.chart.z per colour_composition §3's table ──────────────────────────────────────────────────────
+    // ── ctx.chart.z per colour_composition §3's table ──────────────────────────────────────────────────────
 
     /// The latent chart's frame, as the harness fixes it (`validation::decode_preset::uniforms`).
     const Z0: [f32; 8] = [0.3, -0.156_558_13, 0.1, -0.4, 0.25, 0.05, 0.2, -0.35];
@@ -290,7 +290,7 @@ mod fragment_presets {
         check_chart_z(true)
     );
 
-    // ── REQ-RENDER-027, REQ-TOOL-029: the DECODE preset's panels ────────────────────────────────────────────────────────
+    // ── The DECODE preset's panels ────────────────────────────────────────────────────────
 
     /// `squash`'s inverse: `d = 2c − 1 = x/(1 + |x|)`, so `x = d/(1 − |d|)`.
     fn unsquash(c: f64) -> f64 {
@@ -417,7 +417,7 @@ mod fragment_presets {
         check_panels(true)
     );
 
-    // ── REQ-TOOL-029, R-437: off the lattice and at the centre pole ─────────────────────────────────────────────────────
+    // ── Off the lattice and at the centre pole ─────────────────────────────────────────────────────
 
     /// A fixed-seed generator, so the points do not hang on the implementation's.
     struct Rng(u64);
@@ -448,7 +448,7 @@ mod fragment_presets {
             let e = validation::decode_f32_eps::error(frag[k], cpu[k]);
             assert!(
                 e <= f,
-                "{chart:?} at {uv:?}: {} is {} eps from decodeOnly, over REQ-DEC-043's {f}",
+                "{chart:?} at {uv:?}: {} is {} eps from decodeOnly, over the decode factor {f}",
                 validation::decode_f32_eps::QUANTITIES[k],
                 e
             );
@@ -496,7 +496,7 @@ mod fragment_presets {
             // p ≈ −4.37·10⁻⁸ and q ≈ −2.19·10⁻⁸, not 0, and this is a near-pole point, not the atan2 pole itself (the
             // generated decode's ±0 pole is not reached here). The GPU is held to the CPU there: the CPU's f32 decode of
             // the same source, since at these parameters n is a near-coincident pair (ρ̃ ≈ 4.9·10⁻⁸), where V ∝ 1/ρ and no
-            // f32 decode can meet the f64 one within REQ-DEC-043's factor (whose domain, the golden IC and fuzzed
+            // f32 decode can meet the f64 one within the decode factor (whose domain, the golden IC and fuzzed
             // interiors, excludes it). Both are held to the factor of the f32 CPU value.
             // The plan is unclear on the third-body chart's centre: (½, ½) is (ξ, η) = (0, 0), where λ̃ = 0 is rho_ratio's
             // +∞ pole and backends split; chose depth 7's cell (64, 64), ½ + 2⁻⁸ on each axis (rho_ratio 110.85, 19.78 eps
@@ -519,7 +519,7 @@ mod fragment_presets {
                 let e = validation::decode_f32_eps::error(f32w(w[x]), cpu[k]);
                 assert!(
                 e <= f,
-                "{chart:?} at the centre: {} is {e} eps from the CPU's f32 decode, over REQ-DEC-043's {f}",
+                "{chart:?} at the centre: {} is {e} eps from the CPU's f32 decode, over the decode factor {f}",
                 validation::decode_f32_eps::QUANTITIES[k]
             );
             }
@@ -527,7 +527,7 @@ mod fragment_presets {
     }
 
     /// The CPU's f32 decode of `chart` at `uv` (`kernel::stage::decode::sample_with`, toward the uniform's energy target,
-    /// as the decode stage runs it): the 27 values in REQ-DEC-043's order, widened, and the tag word.
+    /// as the decode stage runs it): the 27 values in the decode's order, widened, and the tag word.
     fn cpu32(
         chart: DecodeChart,
         u: &kernel::stage::decode::DecodeUniforms,
@@ -595,7 +595,7 @@ mod fragment_presets {
         check_off_lattice(true)
     );
 
-    // ── REQ-COL-006, R-436: each operand tested on its bits ─────────────────────────────────────────────────────────────
+    // ── Each operand tested on its bits ─────────────────────────────────────────────────────────────
 
     /// Non-finite bit patterns: `+∞`, `−∞`, a quiet NaN, a negative NaN, a signalling NaN.
     const NON_FINITE: [u32; 5] = [
@@ -725,7 +725,7 @@ mod fragment_presets {
         })
     );
 
-    // ── REQ-COL-006: encode(decode(z)) in the fragment ──────────────────────────────────────────────────────────────────
+    // ── encode(decode(z)) in the fragment ──────────────────────────────────────────────────────────────────
 
     /// A view: `frag_encode(frag_decode(slice_uv))`, its words group `group` of `(z₀…z₇, α, β, λ, notices)`.
     fn roundtrip_view(group: usize) -> String {
@@ -858,7 +858,7 @@ mod fragment_presets {
         check_roundtrip(true)
     );
 
-    // ── REQ-SYS-085: the read side's shape() is the translation's ───────────────────────────────────────────────────────
+    // ── The read side's shape() is the translation's ───────────────────────────────────────────────────────
 
     /// dd_decoder §3's shape-map names a hand transcription would carry.
     const SHAPE_FORMULA: [&str; 3] = ["mu_rho", "mu_lambda", "m01"];
@@ -1049,7 +1049,7 @@ mod fragment_presets {
         );
     }
 
-    // ── REQ-COL-006, R-436: no infinite literal and no division by a literal zero in the generated snippets ─────────────
+    // ── No infinite literal and no division by a literal zero in the generated snippets ─────────────
 
     /// The float literals of WGSL `text` (decimal, an optional `f` or `h` suffix; integer literals, `u`/`i`-suffixed or
     /// hex, are skipped), each with whether a `/` precedes it.
@@ -1098,18 +1098,18 @@ mod fragment_presets {
         for (token, value, divided) in &lits {
             assert!(
                 value.is_finite() && value.abs() <= f64::from(f32::MAX),
-                "{name}: the literal {token} is infinite at f32: an infinite literal (R-436)"
+                "{name}: the literal {token} is infinite at f32: an infinite literal"
             );
             assert!(
                 !(*divided && *value == 0.0),
-                "{name}: a division by the literal {token}: an infinity written as 1/0 (R-436)"
+                "{name}: a division by the literal {token}: an infinity written as 1/0"
             );
         }
         for word in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
             let w = word.to_ascii_lowercase();
             assert!(
                 w != "inf" && w != "infinity",
-                "{name}: the identifier {word}: an infinite literal (R-436)"
+                "{name}: the identifier {word}: an infinite literal"
             );
         }
     }

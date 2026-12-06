@@ -1397,7 +1397,7 @@ mod coincident_shadow {
             let l = read(&f);
             assert!(l.is_finite(), "{name}: a healthy run reads {l}");
         }
-        // The displacement form's healthy read (R-974); below (a1)'s floor its finite sum measures nothing (§3.8).
+        // The displacement form's healthy read; below (a1)'s floor its finite sum measures nothing (§3.8).
         let f = displacement(&orbit, 1e-3);
         assert!(
             f.steps > 1,

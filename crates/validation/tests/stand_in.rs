@@ -108,10 +108,10 @@ mod spawn_timeout {
     /// A slack for process start-up and reaping on a loaded machine, on top of the timeout the helper is given.
     const SLACK: Duration = Duration::from_secs(5);
 
-    /// The grace `run_sleeper` gives the helper in place of R-217's 5 s, so no test waits it (R-231).
+    /// The grace `run_sleeper` gives the helper in place of the calibrated 5 s, so no test waits it.
     const SHORT_GRACE: Duration = Duration::from_secs(2);
 
-    /// The workspace root, without Windows' verbatim prefix (REQ-TOOL-237).
+    /// The workspace root, without Windows' verbatim prefix.
     fn root() -> PathBuf {
         validation::paths::plain(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -163,12 +163,12 @@ mod spawn_timeout {
     }
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // REQ-VAL-156: the helper's timeout is 600 s, confirmed at the M0 gate (R-376), in place of R-217's 300 s provisional.
+    // The helper's timeout is 600 s, confirmed at the M0 gate, in place of the 300 s provisional.
 
     fn check_timeout_is(want: Duration) {
         assert_eq!(
             SPAWN_TIMEOUT, want,
-            "the helper's timeout is not the confirmed REQ-VAL-156 value (600 s, R-376)"
+            "the helper's timeout is not the confirmed value (600 s)"
         );
     }
 
@@ -179,13 +179,13 @@ mod spawn_timeout {
 
     negative_control!(
         the_timeout_is_the_confirmed_600_s,
-        "a timeout of 300 s, R-217's provisional value, required to be the helper's",
-        expected = "the helper's timeout is not the confirmed REQ-VAL-156 value (600 s, R-376)",
+        "a timeout of 300 s, the provisional value, required to be the helper's",
+        expected = "the helper's timeout is not the confirmed value (600 s)",
         check_timeout_is(Duration::from_secs(300))
     );
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // REQ-VAL-155: a child past the timeout is killed, the error names it, the child no longer exists.
+    // A child past the timeout is killed, the error names it, the child no longer exists.
 
     /// Runs `sh -c <script> qa_m0_26_sleeper` under `timeout`; the script writes its own pid (the `exec`'d process) to a
     /// file first. Returns the helper's result, the time it took, and the child's pid.
@@ -251,7 +251,7 @@ mod spawn_timeout {
     );
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // REQ-VAL-155: a child that exits in time returns its output — all of it, from both streams, and its status.
+    // A child that exits in time returns its output — all of it, from both streams, and its status.
 
     /// 1 MiB, more than a pipe buffer holds, on each stream: stderr written first, so a helper that read stdout to its
     /// end before stderr would deadlock with the child.
@@ -295,7 +295,7 @@ mod spawn_timeout {
     );
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // REQ-VAL-155: "waits at most the timeout", also when the child exits but a grandchild keeps its output open.
+    // "waits at most the timeout", also when the child exits but a grandchild keeps its output open.
 
     /// `sh` backgrounds a sleeping grandchild that inherits stdout, then exits at once. The helper, given `timeout`,
     /// returns within `bound`; the grandchild is killed afterwards.
@@ -339,7 +339,7 @@ mod spawn_timeout {
 );
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // REQ-VAL-154: the macro requires the expected message.
+    // The macro requires the expected message.
 
     /// `cargo` in the workspace root; the caller gives it its own target directory.
     fn cargo() -> Command {
@@ -349,7 +349,7 @@ mod spawn_timeout {
     }
 
     /// Copies `fixtures/qa_m0_26/old_form` to a directory of the test's or the control's own, making its validation path
-    /// absolute; `add_expected` adds R-212's `expected = …` to the control. Returns `cargo test --no-run --features
+    /// absolute; `add_expected` adds an `expected = …` to the control. Returns `cargo test --no-run --features
     /// controls` on the copy.
     fn build_old_form(add_expected: bool) -> Output {
         let fixture = root().join("fixtures/qa_m0_26/old_form");
@@ -369,7 +369,7 @@ mod spawn_timeout {
                 &format!("{description}\n    expected = \"not the double of 3\","),
             );
         }
-        // The copy is kept across runs and written only where it changed, so a warm run rebuilds nothing (R-231).
+        // The copy is kept across runs and written only where it changed, so a warm run rebuilds nothing.
         let copy =
             Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("qa_m0_26-old_form-{own}-src"));
         fixture_tree::write_tree(
@@ -384,8 +384,8 @@ mod spawn_timeout {
                 ),
             ],
         );
-        // A target directory each of the test and its control has to itself, as R-208 gave `deps.rs`'s workspaces: neither
-        // reuses the other's build (R-224). Each keeps its own across runs.
+        // A target directory each of the test and its control has to itself, as `deps.rs`'s workspaces have: neither
+        // reuses the other's build. Each keeps its own across runs.
         let o = cargo()
             .env(
                 "CARGO_TARGET_DIR",
@@ -447,7 +447,7 @@ mod spawn_gone_at_return {
     /// How many helper calls each case runs at once.
     const RUNS: usize = 16;
 
-    /// The timeout and grace the cases inject, in place of the calibrated ones (R-231).
+    /// The timeout and grace the cases inject, in place of the calibrated ones.
     const SHORT_WAIT: Duration = Duration::from_millis(300);
     const SHORT_GRACE: Duration = Duration::from_millis(200);
 
@@ -584,7 +584,7 @@ mod spawn_group_kill {
     /// A slack for process start-up, signalling and reaping on a loaded machine.
     const SLACK: Duration = Duration::from_secs(5);
 
-    /// The grace these tests give the helper in place of R-217's 5 s ([`GRACE`]), so none waits it (R-231).
+    /// The grace these tests give the helper in place of the calibrated 5 s ([`GRACE`]), so none waits it.
     const SHORT_GRACE: Duration = Duration::from_secs(2);
 
     /// A fresh scratch directory under the target's tmp dir.
@@ -705,7 +705,7 @@ mod spawn_group_kill {
     );
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // R-217: a child that starts a grandchild and then hangs. After the timeout, both are gone.
+    // A child that starts a grandchild and then hangs. After the timeout, both are gone.
 
     fn check_child_and_grandchild_gone(start: &str) {
         let (result, _, dir) = run(&format!("{start}; sleep 37"), Duration::from_secs(1));
@@ -740,7 +740,7 @@ mod spawn_group_kill {
 );
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // R-217: "... and no process from the group remains."
+    // "... and no process from the group remains."
 
     /// `left`, the live processes found in the group `pgid`, is empty.
     fn check_group_empty(pgid: &str, left: &[String]) {
@@ -792,11 +792,11 @@ mod spawn_group_kill {
     );
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // R-217: SIGTERM first; SIGKILL only after a 5 s grace.
+    // SIGTERM first; SIGKILL only after a 5 s grace.
 
-    /// The grace is R-217's 5 s.
+    /// The grace is 5 s.
     fn check_grace_is(want: Duration) {
-        assert_eq!(GRACE, want, "the helper's grace is not R-217's 5 s");
+        assert_eq!(GRACE, want, "the helper's grace is not the calibrated 5 s");
     }
 
     #[test]
@@ -807,7 +807,7 @@ mod spawn_group_kill {
     negative_control!(
         the_grace_is_5_s,
         "a grace of 4 s, required to be the helper's",
-        expected = "the helper's grace is not R-217's 5 s",
+        expected = "the helper's grace is not the calibrated 5 s",
         check_grace_is(Duration::from_secs(4))
     );
 
@@ -884,7 +884,7 @@ mod spawn_group_kill {
 );
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // R-217 "Nothing a child started may survive its timeout", also when the child exits and what it started holds its
+    // "Nothing a child started may survive its timeout", also when the child exits and what it started holds its
     // output open past the timeout.
 
     fn check_holder_gone(start: &str) {
@@ -918,7 +918,7 @@ mod spawn_group_kill {
 );
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // R-214/R-217: on timeout the helper "fails naming it", whatever state the group's members are in. Here the only
+    // On timeout the helper "fails naming it", whatever state the group's members are in. Here the only
     // member left in the child's group when it is signalled is a zombie: the holder of the output forks a process that
     // exits at once (and is never reaped), then leaves the group, keeping the output open past the timeout. (macOS refuses
     // a signal to a group of zombies with EPERM; Linux delivers it.)
@@ -1008,7 +1008,7 @@ mod spawn_injected_grace {
     }
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // R-231 / REQ-VAL-156: a caller that injects nothing keeps a grace after SIGTERM.
+    // A caller that injects nothing keeps a grace after SIGTERM.
 
     /// A child timed out after 500 ms by `run`, whose SIGTERM handler takes 0.5 s and then records that it ran: the
     /// handler ran to its end, so the group got SIGTERM and a grace before SIGKILL; and the helper returned once the group
@@ -1058,7 +1058,7 @@ mod spawn_injected_grace {
             .output_within_grace(Duration::from_millis(500), Duration::ZERO))
     );
 
-    /// The calibrated values stand (REQ-VAL-156, R-231): 600 s timeout, confirmed by R-376, and R-217's 5 s grace.
+    /// The calibrated values stand: 600 s timeout, confirmed, and a 5 s grace.
     fn check_calibrated(timeout: Duration, grace: Duration) {
         assert_eq!(
             (SPAWN_TIMEOUT, GRACE),
@@ -1083,14 +1083,14 @@ mod spawn_injected_grace {
         use super::*;
         negative_control!(
             the_calibrated_values_are_unchanged,
-            "R-217's 300 s provisional timeout, required to be R-376's confirmed 600 s",
+            "the 300 s provisional timeout, required to be the confirmed 600 s",
             expected = "the calibrated timeout and grace changed",
             check_calibrated(Duration::from_secs(300), Duration::from_secs(5))
         );
     }
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // REQ-VAL-165: the grace is injectable, so a test need not wait the calibrated one.
+    // The grace is injectable, so a test need not wait the calibrated one.
 
     /// A group that ignores SIGTERM, timed out after 300 ms with `injected` grace: the helper ends it no sooner than the
     /// timeout plus `expected`, and well before the timeout plus the calibrated grace; nothing of the group is left.
@@ -1140,9 +1140,9 @@ mod spawn_injected_grace {
     );
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // REQ-VAL-165: fixtures are written only when their content changes.
+    // Fixtures are written only when their content changes.
 
-    /// Writes `files` under `root` unconditionally, as the fixture writers did before R-231.
+    /// Writes `files` under `root` unconditionally, as the fixture writers did before they wrote only changes.
     #[cfg(feature = "controls")]
     fn write_always(root: &Path, files: &[(&str, String)]) {
         for (rel, text) in files {
@@ -1210,7 +1210,7 @@ mod spawn_injected_grace {
 
     negative_control!(
     a_fixture_file_is_written_only_when_it_changes,
-    "the pre-R-231 writer, which writes every file on every run, required to leave unchanged files alone",
+    "the always-writing writer, which writes every file on every run, required to leave unchanged files alone",
     expected = "a fixture file whose content did not change was rewritten",
     check_rewrite("rewrite-control", write_always)
 );
@@ -1263,7 +1263,7 @@ mod spawn_injected_grace {
 
     negative_control!(
     a_warm_build_of_an_unchanged_fixture_rebuilds_nothing,
-    "the pre-R-231 writer, which writes every file on every run, required to leave the build fresh",
+    "the always-writing writer, which writes every file on every run, required to leave the build fresh",
     expected = "a warm build of an unchanged fixture rebuilt it",
     check_warm_build("warm-control", write_always)
 );
@@ -1292,7 +1292,7 @@ mod no_spawn_during_write {
     const SIZE: usize = 1 << 20;
 
     /// A fresh FIFO under the target's tmp, one per call, with the scratch folder holding it: deleted when the test
-    /// passes, kept with its path printed when it fails (R-342).
+    /// passes, kept with its path printed when it fails.
     fn fifo() -> (Scratch, PathBuf) {
         let dir = Scratch::new("qa_m038_fifo");
         std::fs::create_dir_all(&dir).unwrap();
@@ -1370,7 +1370,7 @@ mod grandchild_own_group {
     use crate::scratch::Scratch;
 
     /// A fresh scratch directory under the target's tmp dir: deleted when the test passes, kept with its path printed when
-    /// it fails (R-342).
+    /// it fails.
     fn scratch() -> Scratch {
         let dir = Scratch::new("qa_m039");
         std::fs::create_dir_all(&dir).unwrap();
@@ -1447,7 +1447,7 @@ mod grandchild_own_group {
         "\" grandchild_out_of_group \"$1/grandchild\" sleep 37 > /dev/null 2>&1"
     );
 
-    /// The old grandchild, leaving the group by perl's `setpgrp`, here 2 s late: what CI load did to it (R-276).
+    /// The old grandchild, leaving the group by perl's `setpgrp`, here 2 s late: what CI load did to it.
     #[cfg(feature = "controls")]
     const BY_PERL_LATE: &str =
         "perl -e 'select(undef, undef, undef, 2); setpgrp(0, 0); exec @ARGV' sleep 37 \

@@ -634,7 +634,7 @@ mod boundary_overlay {
         }
     }
 
-    /// REQ-RENDER-024's cases: depths 3 and 20, quad sizes 16, 32 and 64 px, widths 2 and 3 px.
+    /// The cases: depths 3 and 20, quad sizes 16, 32 and 64 px, widths 2 and 3 px.
     fn constant_width_cases() -> Vec<Case> {
         let mut cases = Vec::new();
         for depth in [3, 20] {
@@ -803,7 +803,7 @@ mod boundary_overlay {
         check_custom_width(&gpu(), 3, 1, 17, SPEC_FWIDTH_D, 2.0)
     );
 
-    // ---- REQ-TOOL-026 / REQ-TOOL-124 -------------------------------------------------------------------------------
+    // ---- Structural overlays -------------------------------------------------------------------------------
 
     /// IEC 61966-2-1's sRGB decode, of an 8-bit value.
     fn decode8(v: u8) -> f64 {
@@ -957,7 +957,7 @@ mod boundary_overlay {
         check_spread(&gpu(), "s_spread_ensemble", true)
     );
 
-    /// Checks the pending hatch and the fallback tint against debug_tooling_plan §F's definition (REQ-TOOL-124), over
+    /// Checks the pending hatch and the fallback tint against debug_tooling_plan §F's definition, over
     /// the quad-state view rendered without them: in `pending_hatch`, a pending quad's pixel `(x, y)` is `#0000FF` iff
     /// `(x − y) mod 8 < 2`, and every other pixel is the colour beneath; in `fallback_tint`, a quad with `ancestor_gap > 0`
     /// is the colour beneath mixed 0.4 toward `#FF69FF`, linear RGB, and every other quad the colour beneath.

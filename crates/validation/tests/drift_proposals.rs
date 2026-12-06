@@ -811,7 +811,7 @@ mod proposal_conditions {
             .expect("an occupant measured")
     }
 
-    /// REQ-TOOL-150's condition: Euler's and RK4's final drifts on test 2, at each precision, are distinct 8-bit pixels,
+    /// The condition that Euler's and RK4's final drifts on test 2, at each precision, are distinct 8-bit pixels,
     /// neither at an end.
     fn check_range(table: &[Measured], read: fn(&Drifts) -> f64, r: f64) {
         for (euler, rk4) in [
@@ -862,7 +862,7 @@ mod proposal_conditions {
         )
     }
 
-    /// REQ-INT-085's condition, read as the predicates read it: the stored latches.
+    /// The condition, read as the predicates read it: the stored latches.
     fn check_thresholds(test2: &[Measured], test7: &[Measured]) {
         for run in [&on(test2, "Euler").f32, &on(test2, "Euler").f64] {
             assert_eq!(
@@ -1034,11 +1034,11 @@ mod neutral_band {
     const LZ: &str = "debug/generated/Lz_drift";
     const DERIVED: &str = "debug/derived/energy_drift";
     const EPS: f64 = 1e-6;
-    /// `k·2⁻²³`, `k = 128`, relative to the reference: R-652's band, which bounds the fresh draws' domain (`k_E`, `k_L` ≤
+    /// `k·2⁻²³`, `k = 128`, relative to the reference: the band, which bounds the fresh draws' domain (`k_E`, `k_L` ≤
     /// 128) and sets their control's offset (render contract Part 5).
     #[cfg(feature = "controls")]
     const BAND: f64 = 128.0 / 8_388_608.0;
-    /// R-928's band factors, `k'·2⁻²³` of the rounding's own scale: 15 of `K + |V|` for the energy, 5 of `S` for `L_z`
+    /// The band factors, `k'·2⁻²³` of the rounding's own scale: 15 of `K + |V|` for the energy, 5 of `S` for `L_z`
     /// (render contract Part 5, "The neutral band").
     const BAND_E: f64 = 15.0 / 8_388_608.0;
     const BAND_LZ: f64 = 5.0 / 8_388_608.0;
@@ -1309,7 +1309,7 @@ mod neutral_band {
             .drift_max(de_max, dlz_max);
     }
 
-    /// R-928's band at tile `i` of `s` on the dyadic state, in f64: `15·2⁻²³·(K + |V|)` for the energy, `5·2⁻²³·S` for
+    /// The band at tile `i` of `s` on the dyadic state, in f64: `15·2⁻²³·(K + |V|)` for the energy, `5·2⁻²³·S` for
     /// `L_z`, with the tile's own masses.
     fn band(s: &Scene, i: u32, energy: bool) -> f64 {
         let f = |x: f32| f64::from(x);
@@ -1334,7 +1334,7 @@ mod neutral_band {
     }
 
     /// Multiples of the band, each way. The rounding of `H` on the state is under the band (render contract Part 5's
-    /// bound, R-928), so a drift of `f` bands is known to `1 ± 1/f`; the brackets below hold that much.
+    /// bound), so a drift of `f` bands is known to `1 ± 1/f`; the brackets below hold that much.
     const PAST: [f64; 4] = [2.0, 16.0, -2.0, -16.0];
 
     /// Each tile of `PAST` is on its own side of `c0` and between the colours of its drift over and under by the rounding.
@@ -1572,7 +1572,7 @@ mod neutral_band {
         "a failed run's output: overflowing momenta, E_0 = +inf at the IC, stored 0.0",
     ];
 
-    /// R-79, R-436 and render_gui_spec §10.1: a non-finite operand draws the hatch, never a place on the ramp; so does a
+    /// render_gui_spec §10.1: a non-finite operand draws the hatch, never a place on the ramp; so does a
     /// failed sample in every drift view, its references being failed-state values (payload §1). Every view and
     /// case is judged before it fails, so the failure lists them all.
     fn check_invalid(ids: &[(&str, Colouring)]) {
@@ -1644,7 +1644,7 @@ mod look_colour {
     /// Past the hatch's and the suspect styling's periods, so that each stripe and each line is met.
     const SIDE: u32 = 16;
 
-    /// The absence NaN (R-79), whose hatch `dbg_drift` draws by itself: the case the rest are not.
+    /// The absence NaN, whose hatch `dbg_drift` draws by itself: the case the rest are not.
     const ABSENT: u32 = 0x7fc0_0000;
     /// NaNs other than the absence NaN: its sign set, a quiet payload, a signalling one, and both of the last with the sign.
     const OTHER_NANS: [u32; 5] = [
@@ -1721,7 +1721,7 @@ mod look_colour {
     }
 
     /// The look as it would be with no non-finite guard: the ramp, the suspect styling over it. The look's `x` is the drift
-    /// as read, its neutral band already applied there (R-928, R-929).
+    /// as read, its neutral band already applied there.
     #[cfg(feature = "controls")]
     fn unguarded(look: Look, [px, py]: [u32; 2]) -> Rgb {
         let Look::Drift {

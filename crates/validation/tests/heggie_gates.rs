@@ -1086,7 +1086,7 @@ mod radial_gate {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
-    // ── the radial collision case (dd_validation_orbits § 2; REQ-VAL-045) ─────────────────────────────────────────────
+    // ── the radial collision case (dd_validation_orbits § 2) ─────────────────────────────────────────────
 
     /// Two-body radial (e = 1) Kepler separation at time `t` from rest at separation `d0`, total mass `mu` (G = 1): from
     /// apocentre, `r = a(1 − cos E)`, `t = √(a³/μ)(E − sin E − π)`, `a = d0/2`, continued through the collision
@@ -1181,7 +1181,7 @@ mod radial_gate {
 
     /// Both occupants' marches of the passage to `t = 2` at `η = 0.01`: the march ended normally at `t = 2`, past the
     /// analytic collision time, on the analytic separation; the gate's passage goes below `1e-10` and the regularised drift
-    /// below `1e-12` (REQ-VAL-045's values; R-257, R-566).
+    /// below `1e-12` (the gate's values).
     fn check_marches(kepler: impl Fn(&str, &State<f64>, f64)) {
         let f = radial();
         let t_end = f.delta_sync * f64::from(f.boundaries);
@@ -1219,7 +1219,7 @@ mod radial_gate {
             t_collision(1.0, 2.0 / 3.0) < t_end,
             "the collision is not inside the run"
         );
-        // The Cartesian energy of the end state, the diagnostic read-out after the passage, is bounded too (R-566: read
+        // The Cartesian energy of the end state, the diagnostic read-out after the passage, is bounded too (read
         // only from a run that did not stop at an event, as these did not).
         for (name, s) in [("Heggie", &h.state), ("Aarseth–Zare", &a.state)] {
             let rel = ((energy(s) - energy(&f.state)) / energy(&f.state)).abs();
@@ -1254,7 +1254,7 @@ mod radial_gate {
         check_marches(|name, s, _t| check_kepler(name, s, 0.0))
     );
 
-    // ── the gate's verdicts, regions and ladder (REQ-VAL-045, REQ-VAL-357) ─────────────────────────────────────────────
+    // ── the gate's verdicts, regions and ladder ─────────────────────────────────────────────
 
     fn input(occupant: &str, reader: &str, ladder: &[f64]) -> serde_json::Value {
         json!({ "description": "qa", "occupant": occupant, "reader": reader, "eta": 0.01, "ladder": ladder })
@@ -1262,17 +1262,17 @@ mod radial_gate {
 
     const LADDER: [f64; 4] = [0.01, 0.005, 0.0025, 0.00125];
 
-    /// The gate's threshold is REQ-VAL-045's `1e-12`, its region minimum REQ-VAL-357's; under each occupant the
+    /// The gate's threshold is `1e-12`, with its own region minimum; under each occupant the
     /// regularised reader passes and the Cartesian reader fails; the region count is the ladder's rungs, and a ladder
-    /// shorter than a declared minimum of 4 (REQ-VAL-357's proposal) is flagged.
+    /// shorter than a declared minimum of 4 (the proposal) is flagged.
     fn check_gate(reader: &str) {
         let c = gate::config(&root(), RADIAL_NAME).expect("gate.json");
-        assert_eq!(c.threshold.value, 1e-12, "REQ-VAL-045's |dE/E| < 1e-12");
+        assert_eq!(c.threshold.value, 1e-12, "the gate's |dE/E| < 1e-12");
         assert_eq!(c.threshold.requirement, "REQ-VAL-045");
         assert!(
             matches!(&c.min_regions, Minimum::NotCalibrated { requirement } if requirement == "REQ-VAL-357")
                 || matches!(&c.min_regions, Minimum::Declared { requirement, .. } if requirement == "REQ-VAL-357"),
-            "the region minimum is not REQ-VAL-357's: {:?}",
+            "the region minimum is not the proposed one: {:?}",
             c.min_regions
         );
         for occupant in ["heggie", "aarseth-zare"] {
@@ -1336,7 +1336,7 @@ mod radial_gate {
         check_gate("cartesian")
     );
 
-    /// The checked-in ladder is a halving ladder of four rungs, coarsest first, the passage's `η` its first (REQ-VAL-357's
+    /// The checked-in ladder is a halving ladder of four rungs, coarsest first, the passage's `η` its first (a
     /// proposal of 4); and the "does not fall with η" control is read over a halving ladder only: a ladder that does not
     /// halve rung by rung (a constant one, on which no read-out can fall, or one finest first) is refused or fails, never
     /// passes.
@@ -1357,7 +1357,7 @@ mod radial_gate {
                 .iter()
                 .map(|x| x.as_f64().expect("a number"))
                 .collect();
-            assert_eq!(ladder.len(), 4, "{name}: REQ-VAL-357's 4 rungs");
+            assert_eq!(ladder.len(), 4, "{name}: 4 rungs");
             assert_eq!(v["eta"].as_f64(), Some(ladder[0]), "{name}");
             for w in ladder.windows(2) {
                 assert_eq!(
@@ -1419,7 +1419,7 @@ mod radial_gate {
         check_falls(|_x: &[f64]| false)
     );
 
-    // ── hamiltonian-fd (REQ-VAL-170, REQ-VAL-171) ─────────────────────────────────────────────────────────────────────
+    // ── hamiltonian-fd ─────────────────────────────────────────────────────────────────────
 
     /// `L(u)w` (integrator contract Part 2b).
     fn l(u: [f64; 2], w: [f64; 2]) -> [f64; 2] {
@@ -1589,7 +1589,7 @@ mod radial_gate {
         }
     }
 
-    /// At the gate's step and tolerance (`gate.json`, REQ-VAL-171's proposal, the fixtures' step), each occupant's
+    /// At the gate's step and tolerance (`gate.json`, the proposal, the fixtures' step), each occupant's
     /// unedited rates pass over 16 random states; a sign flip of any one rate, position, momentum or `dt/dτ`, fails at
     /// least one of them; and so does `dt/dτ` scaled by `1 + 1e-6`, a wrong time transformation's error two orders above
     /// the tolerance.
@@ -1665,7 +1665,7 @@ mod radial_gate {
         check_fd(true)
     );
 
-    // ── separation-floor's Heggie arm (REQ-INT-105; integrator contract Part 6) ───────────────────────────────────────
+    // ── separation-floor's Heggie arm (integrator contract Part 6) ───────────────────────────────────────
 
     /// On the radial collision passage at f64, under Eq. 20 and Eq. 22, with `factor` scaling the `TINY` below every
     /// pre-floor value: a `TINY` half the least of the pre-floor `dt/dτ`, `S` and `Rᵢ` floors no step (the floor acts only
@@ -1733,7 +1733,7 @@ mod radial_gate {
 
     /// The proposal's Heggie arm covers each fixture (the radial collision passage and the close-encounter fixtures) under
     /// both time transformations at both widths, each row with its floored count, and reports the reference's values beside
-    /// it (REQ-INT-105's verify).
+    /// it.
     fn check_proposal(proposal: &str) {
         let rows: Vec<&str> = proposal
             .lines()
