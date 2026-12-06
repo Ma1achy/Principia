@@ -721,7 +721,7 @@ mod proposal_conditions {
     }
 
     #[test]
-    fn qa_projection_parity_flags_fewer_classes() {
+    fn projection_parity_flags_fewer_classes() {
         for states in 1..4 {
             check_flagged(states);
         }
@@ -730,7 +730,7 @@ mod proposal_conditions {
     }
 
     negative_control!(
-        qa_projection_parity_flags_fewer_classes,
+        projection_parity_flags_fewer_classes,
         "four classes are the minimum, so nothing flags them",
         expected = "is not flagged",
         check_flagged(4)
@@ -753,7 +753,7 @@ mod proposal_conditions {
     }
 
     #[test]
-    fn qa_projection_parity_prints_its_classes_against_the_minimum() {
+    fn projection_parity_prints_its_classes_against_the_minimum() {
         let text = report_on(8).markdown().expect("a well-formed report");
         check_prints(&text, 4);
         let few = report_on(2).markdown().expect("a well-formed report");
@@ -761,7 +761,7 @@ mod proposal_conditions {
     }
 
     negative_control!(
-        qa_projection_parity_prints_its_classes_against_the_minimum,
+        projection_parity_prints_its_classes_against_the_minimum,
         "a report with no classes",
         expected = "doesn't name",
         check_prints("region count: 4", 4)
@@ -838,14 +838,14 @@ mod proposal_conditions {
     }
 
     #[test]
-    fn qa_proposal_lin_range_separates_euler_and_rk4() {
+    fn proposal_lin_range_separates_euler_and_rk4() {
         let table = measure(&figure_eight());
         check_range(&table, final_e, DRIFT_LIN_R_E.number());
         check_range(&table, final_l, DRIFT_LIN_R_LZ.number());
     }
 
     negative_control!(
-        qa_proposal_lin_range_separates_euler_and_rk4,
+        proposal_lin_range_separates_euler_and_rk4,
         "an R far under Euler's drift saturates it",
         expected = "saturates",
         check_range(
@@ -882,12 +882,12 @@ mod proposal_conditions {
     }
 
     #[test]
-    fn qa_proposal_thresholds_hold_the_criterion() {
+    fn proposal_thresholds_hold_the_criterion() {
         check_thresholds(&measure(&figure_eight()), &measure(&close_encounter()));
     }
 
     negative_control!(
-    qa_proposal_thresholds_hold_the_criterion,
+    proposal_thresholds_hold_the_criterion,
     "test 7 read as test 2: KDK's spike lights the energy predicate, which test 2's condition forbids",
     expected = "on test 2 lit",
     {
@@ -959,12 +959,12 @@ mod proposal_conditions {
     }
 
     #[test]
-    fn qa_figure_eight_returns_at_its_period() {
+    fn figure_eight_returns_at_its_period() {
         check_return(fixture_period());
     }
 
     negative_control!(
-        qa_figure_eight_returns_at_its_period,
+        figure_eight_returns_at_its_period,
         "a tenth of a period off, the orbit isn't back",
         expected = "from its start",
         check_return(1.1 * fixture_period())
@@ -983,14 +983,14 @@ mod proposal_conditions {
     }
 
     #[test]
-    fn qa_close_encounter_is_one_substep() {
+    fn close_encounter_is_one_substep() {
         let f = close_encounter();
         assert_eq!(f.horizon, T_DEFAULT);
         check_one_substep(&f.ic);
     }
 
     negative_control!(
-        qa_close_encounter_is_one_substep,
+        close_encounter_is_one_substep,
         "e = 0.99 takes the pericentre under r_sub, so the law substeps",
         expected = "every step is one substep",
         check_one_substep(
@@ -1222,14 +1222,14 @@ mod neutral_band {
     }
 
     #[test]
-    fn qa_band_fresh_decoded_sample_is_exactly_neutral() {
+    fn band_fresh_decoded_sample_is_exactly_neutral() {
         check_fresh(ENERGY, true, view(ENERGY), 0.0, 48);
         check_fresh(DERIVED, true, view(DERIVED), 0.0, 48);
         check_fresh(LZ, false, view(LZ), 0.0, 48);
     }
 
     negative_control!(
-        qa_band_fresh_decoded_sample_is_exactly_neutral,
+        band_fresh_decoded_sample_is_exactly_neutral,
         "references off by four bands: not a fresh sample",
         expected = "is not neutral",
         check_fresh(ENERGY, true, view(ENERGY), 4.0 * BAND as f32, 48)
@@ -1272,7 +1272,7 @@ mod neutral_band {
     }
 
     #[test]
-    fn qa_band_references_hold_the_neutral_fresh_tile() {
+    fn band_references_hold_the_neutral_fresh_tile() {
         for case in [
             "debug-views/generated-energy_drift",
             "debug-views/generated-Lz_drift",
@@ -1283,7 +1283,7 @@ mod neutral_band {
     }
 
     negative_control!(
-        qa_band_references_hold_the_neutral_fresh_tile,
+        band_references_hold_the_neutral_fresh_tile,
         "a tile that holds a real drift",
         expected = "is not the neutral",
         check_reference_neutral("debug-views/generated-energy_drift", 1)
@@ -1381,14 +1381,14 @@ mod neutral_band {
     }
 
     #[test]
-    fn qa_band_drift_past_it_keeps_its_place() {
+    fn band_drift_past_it_keeps_its_place() {
         check_past(ENERGY, true, view(ENERGY));
         check_past(DERIVED, true, view(DERIVED));
         check_past(LZ, false, view(LZ));
     }
 
     negative_control!(
-        qa_band_drift_past_it_keeps_its_place,
+        band_drift_past_it_keeps_its_place,
         "a band 8 times wider swallows two bands",
         expected = "the band swallowed",
         check_past(
@@ -1418,14 +1418,14 @@ mod neutral_band {
     }
 
     #[test]
-    fn qa_band_never_hides_a_lit_predicate() {
+    fn band_never_hides_a_lit_predicate() {
         for id in [ENERGY, DERIVED, LZ] {
             check_lit(id, view(id));
         }
     }
 
     negative_control!(
-        qa_band_never_hides_a_lit_predicate,
+        band_never_hides_a_lit_predicate,
         "the styling handed the band's reading: nothing lit",
         expected = "with both predicates lit",
         check_lit(LZ, broken(LZ, "suspect_lz(ctx.sample.dLz_max)", "false"))
@@ -1488,7 +1488,7 @@ mod neutral_band {
     }
 
     #[test]
-    fn qa_non_finite_marks_every_occupant_failed() {
+    fn non_finite_marks_every_occupant_failed() {
         check_every_occupant::<Euler>("Euler");
         check_every_occupant::<Kdk>("KDK");
         check_every_occupant::<Rk4>("RK4");
@@ -1497,7 +1497,7 @@ mod neutral_band {
     }
 
     negative_control!(
-        qa_non_finite_marks_every_occupant_failed,
+        non_finite_marks_every_occupant_failed,
         "a healthy run",
         expected = "not marked failed",
         check_marked::<Kdk, f32>("the figure-eight", &figure_eight(), 2)
@@ -1521,12 +1521,12 @@ mod neutral_band {
     }
 
     #[test]
-    fn qa_non_finite_stays_past_a_finite_state() {
+    fn non_finite_stays_past_a_finite_state() {
         check_stays(true);
     }
 
     negative_control!(
-        qa_non_finite_stays_past_a_finite_state,
+        non_finite_stays_past_a_finite_state,
         "no NaN measured",
         expected = "forgot a NaN",
         check_stays(false)
@@ -1605,7 +1605,7 @@ mod neutral_band {
     }
 
     #[test]
-    fn qa_drift_views_draw_a_non_finite_operand_invalid() {
+    fn drift_views_draw_a_non_finite_operand_invalid() {
         check_invalid(&[
             (ENERGY, view(ENERGY)),
             (DERIVED, view(DERIVED)),
@@ -1614,7 +1614,7 @@ mod neutral_band {
     }
 
     negative_control!(
-        qa_drift_views_draw_a_non_finite_operand_invalid,
+        drift_views_draw_a_non_finite_operand_invalid,
         "a view with no hatch at all",
         expected = "not invalid",
         check_invalid(&[(LZ, {
@@ -1746,12 +1746,12 @@ mod look_colour {
     }
 
     #[test]
-    fn qa_look_drift_non_finite_operand_draws_the_hatch() {
+    fn look_drift_non_finite_operand_draws_the_hatch() {
         check_non_finite(Look::colour);
     }
 
     negative_control!(
-        qa_look_drift_non_finite_operand_draws_the_hatch,
+        look_drift_non_finite_operand_draws_the_hatch,
         "the ramp and the suspect styling with no non-finite guard",
         expected = "not invalid",
         check_non_finite(unguarded)
@@ -1786,12 +1786,12 @@ mod look_colour {
     }
 
     #[test]
-    fn qa_look_drift_finite_operands_keep_their_place() {
+    fn look_drift_finite_operands_keep_their_place() {
         check_finite(Look::colour);
     }
 
     negative_control!(
-        qa_look_drift_finite_operands_keep_their_place,
+        look_drift_finite_operands_keep_their_place,
         "a guard that hatches every sample",
         expected = "off its place",
         check_finite(|_, [px, py]| present::debug_invalid([

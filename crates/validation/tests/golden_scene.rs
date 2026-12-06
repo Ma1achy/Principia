@@ -1301,7 +1301,7 @@ mod tiles_and_goldens {
     }
 
     #[test]
-    fn qa_m1_14_each_tile_shows_its_own_sample() {
+    fn each_tile_shows_its_own_sample() {
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
         let cases = cases();
         assert_eq!(
@@ -1316,7 +1316,7 @@ mod tiles_and_goldens {
     }
 
     negative_control!(
-        qa_m1_14_each_tile_shows_its_own_sample,
+        each_tile_shows_its_own_sample,
         "each tile compared with its neighbour's sample alone, as a scrambled read would show it",
         expected = "its own sample alone draws",
         {
@@ -1373,13 +1373,13 @@ mod tiles_and_goldens {
     }
 
     #[test]
-    fn qa_m1_14_whole_word_renders_as_its_fields() {
+    fn whole_word_renders_as_its_fields() {
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
         check_fields(&h, LAYOUT);
     }
 
     negative_control!(
-        qa_m1_14_whole_word_renders_as_its_fields,
+        whole_word_renders_as_its_fields,
         "the fields decoded by a layout with `state` one bit high, as a shifted unpack reads them",
         expected = "renders unlike its fields",
         {
@@ -1464,12 +1464,12 @@ mod tiles_and_goldens {
     }
 
     #[test]
-    fn qa_m1_14_each_golden_is_its_render_and_can_fail() {
+    fn each_golden_is_its_render_and_can_fail() {
         check_goldens(perturb);
     }
 
     negative_control!(
-    qa_m1_14_each_golden_is_its_render_and_can_fail,
+    each_golden_is_its_render_and_can_fail,
     "a change that flips a reserved bit (10) only, which every unpack masks: no golden can see it",
     expected = "the golden cannot fail",
     check_goldens(|s| {
@@ -1520,7 +1520,7 @@ mod tiles_and_goldens {
     }
 
     #[test]
-    fn qa_m1_14_state_view_tells_states_apart() {
+    fn state_view_tells_states_apart() {
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
         let s = named("set_state");
         let codes: Vec<u32> = (0..8)
@@ -1534,7 +1534,7 @@ mod tiles_and_goldens {
     }
 
     negative_control!(
-        qa_m1_14_state_view_tells_states_apart,
+        state_view_tells_states_apart,
         "a state colouring that draws sim_failed and decode_failed alike",
         expected = "the state view draws state",
         {

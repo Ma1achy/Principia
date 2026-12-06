@@ -973,7 +973,7 @@ fn qa_m015(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
-    fn codegen_selftest_qa_fraction_one_at_horizon() {
+    fn codegen_selftest_fraction_one_at_horizon() {
         check_one_at_horizon(&harness(), GENERATED);
     }
 
@@ -981,7 +981,7 @@ fn qa_m015(@builtin(global_invocation_id) id: vec3<u32>) {
     // this form fails there; the second form, the same division as the reciprocal multiply Metal compiles it to, misses
     // 1.0 on every adapter (e.g. 41 · RN(1/41) ≠ 1 in f32), so the control fails on lavapipe as well.
     negative_control!(
-        codegen_selftest_qa_fraction_one_at_horizon,
+        codegen_selftest_fraction_one_at_horizon,
         "the pre-R-361 fraction, which divides at the endpoint, must miss 1.0",
         expected = "display fraction on the GPU",
         {
@@ -1032,13 +1032,13 @@ fn tm_t_dmin_fraction(w: u32, horizon_steps: u32) -> f32 { return select(0.0, f3
     }
 
     #[test]
-    fn codegen_selftest_qa_fraction_empty_horizon() {
+    fn codegen_selftest_fraction_empty_horizon() {
         check_empty_horizon(&harness(), GENERATED);
     }
 
     // The other nesting, the endpoint select outermost: at `s == h == 0` it reads 1.0 (R-365 rules the guard outermost).
     negative_control!(
-    codegen_selftest_qa_fraction_empty_horizon,
+    codegen_selftest_fraction_empty_horizon,
     "the endpoint select outside the h > 0 guard must read 1.0 at s = h = 0",
     expected = "empty horizon on the GPU",
     check_empty_horizon(
@@ -1106,7 +1106,7 @@ fn tm_t_dmin_fraction(w: u32, horizon_steps: u32) -> f32 { let s = tm_t_dmin_ste
     }
 
     #[test]
-    fn codegen_selftest_qa_doc_fields_property() {
+    fn codegen_selftest_doc_fields_property() {
         let h = harness();
         prop::run(&proptest::collection::vec(sample(), 64), |batch| {
             check_doc_fields(&h, GENERATED, &batch);
@@ -1115,7 +1115,7 @@ fn tm_t_dmin_fraction(w: u32, horizon_steps: u32) -> f32 { let s = tm_t_dmin_ste
     }
 
     negative_control!(
-        codegen_selftest_qa_doc_fields_property,
+        codegen_selftest_doc_fields_property,
         "a WGSL `detail` accessor reading one bit too high must fail the round trip",
         expected = "field `detail` on the GPU",
         check_doc_fields(
@@ -1143,12 +1143,12 @@ fn tm_t_dmin_fraction(w: u32, horizon_steps: u32) -> f32 { let s = tm_t_dmin_ste
     }
 
     #[test]
-    fn codegen_selftest_qa_doc_fields_top_bit() {
+    fn codegen_selftest_doc_fields_top_bit() {
         check_doc_fields(&harness(), GENERATED, &top_bit_samples());
     }
 
     negative_control!(
-    codegen_selftest_qa_doc_fields_top_bit,
+    codegen_selftest_doc_fields_top_bit,
     "the accessors built with the sign-extending i32 extractBits overload must fail",
     expected = "on the GPU: word",
     check_doc_fields(
@@ -1226,7 +1226,7 @@ fn tm_t_dmin_fraction(w: u32, horizon_steps: u32) -> f32 { let s = tm_t_dmin_ste
     }
 
     #[test]
-    fn codegen_selftest_qa_f16_without_shader_f16() {
+    fn codegen_selftest_f16_without_shader_f16() {
         let h = harness();
         assert!(
             !h.features().contains(wgpu::Features::SHADER_F16),
@@ -1242,7 +1242,7 @@ fn tm_t_dmin_fraction(w: u32, horizon_steps: u32) -> f32 { let s = tm_t_dmin_ste
     }
 
     negative_control!(
-        codegen_selftest_qa_f16_without_shader_f16,
+        codegen_selftest_f16_without_shader_f16,
         "`dE_max` read from the high half must miss the known answers",
         expected = "f16 `dE_max` on the GPU without shader-f16",
         check_f16_known(

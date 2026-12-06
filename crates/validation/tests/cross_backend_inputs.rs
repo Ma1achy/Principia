@@ -5,7 +5,7 @@
 //! These tests say what the states are:
 //! - first the property each state is built to have, as the file it is copied from states it
 //!   (`crates/engine/tests/canon_gpu.rs`, `crates/engine/tests/decode_cross_backend.rs`,
-//!   `crates/validation/tests/qa_TASK-M2-25_gpu.rs`). A mirror tie's `λ̃_y` is `−a` exactly; a `τ_I` state's `I_in` is its
+//!   `crates/validation/tests/agreement_preset_gpu.rs`). A mirror tie's `λ̃_y` is `−a` exactly; a `τ_I` state's `I_in` is its
 //!   target exactly; the hierarchy's `λ̃_y` is `−k·δ_λ`; a crossing's two points are adjacent floats either side of
 //!   `M01_TINY`. Where the file defines a state by a formula on `sin_cos`, the test evaluates that formula on the pinned
 //!   one the builders call (`kernel::Real`'s), so it holds bit for bit.

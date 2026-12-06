@@ -9,8 +9,8 @@
 //! while another test builds it (REQ-VAL-164). A lease for a type waits while another thread or process holds it; a
 //! thread that already holds it shares its lease, since one thread's runs cannot overlap.
 //!
-//! Included with `#[path]` by `expected_message.rs`, `support/qa_m0_21_fixture.rs` and xtask's `tests/controls.rs`,
-//! `tests/qa_TASK-M0-34.rs` and `tests/qa_TASK-M0-38.rs`, which share its pool, [`FIXTURES`].
+//! Included with `#[path]` by every test file, validation's and xtask's, that builds a fixture crate; they share its
+//! pool, [`FIXTURES`].
 
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};

@@ -22,7 +22,7 @@ mod scratch_in_failure_output {
     /// Set in a child run: what its body does (see [`subject`]).
     const MODE: &str = "QA48_MODE";
 
-    /// Set in a child run of [`qa_m048_control_scratch_kept_unless_message_matches`] itself: the body runs under the
+    /// Set in a child run of [`control_scratch_kept_unless_message_matches`] itself: the body runs under the
     /// stand-in for #114's first design, which deletes the scratch on any panic.
     #[cfg(feature = "controls")]
     const MOCK: &str = "QA48_MOCK";
@@ -73,7 +73,7 @@ mod scratch_in_failure_output {
     // ---------------------------------------------------------------------------------------------------------------
     // R-342: a failing test's scratch is kept, its path in libtest's failure report.
 
-    /// The child's body for [`qa_m048_failing_tests_scratch_path_in_failure_output`]: a scratch folder holding a file,
+    /// The child's body for [`failing_tests_scratch_path_in_failure_output`]: a scratch folder holding a file,
     /// then a panic, with the guard live (`held`) or dropped first (`dropped`, the control's).
     fn failing_body(mode: &str) {
         let folder = Scratch::new("qa_m048_failing");
@@ -90,7 +90,7 @@ mod scratch_in_failure_output {
     /// A child test whose body fails keeps its scratch folder, with its contents, and its path is in libtest's report.
     fn check_failing_keeps(mode: &str) {
         let (passed, text, paths) = run_child(
-            "qa_m048_failing_tests_scratch_path_in_failure_output",
+            "failing_tests_scratch_path_in_failure_output",
             &[(MODE, mode)],
         );
         let [made] = paths.as_slice() else {
@@ -112,7 +112,7 @@ mod scratch_in_failure_output {
     }
 
     #[test]
-    fn qa_m048_failing_tests_scratch_path_in_failure_output() {
+    fn failing_tests_scratch_path_in_failure_output() {
         match std::env::var(MODE) {
             Ok(mode) => failing_body(&mode),
             Err(_) => check_failing_keeps("held"),
@@ -120,7 +120,7 @@ mod scratch_in_failure_output {
     }
 
     validation::negative_control!(
-    qa_m048_failing_tests_scratch_path_in_failure_output,
+    failing_tests_scratch_path_in_failure_output,
     "a failing child that drops its guard before it panics, so its folder is gone: the check must see it gone",
     expected = "a failing test's scratch was deleted",
     check_failing_keeps("dropped")
@@ -187,7 +187,7 @@ mod scratch_in_failure_output {
     /// quotes it).
     #[cfg(feature = "controls")]
     fn check_control_scratch(mock: bool) {
-        let name = "qa_m048_control_scratch_kept_unless_message_matches";
+        let name = "control_scratch_kept_unless_message_matches";
         let real = format!("{name}::negative_control");
         for (mode, matched, quoted) in [
             ("wrong_str", false, Some("another message, a &str")),
@@ -249,7 +249,7 @@ mod scratch_in_failure_output {
 
     #[cfg(feature = "controls")]
     #[test]
-    fn qa_m048_control_scratch_kept_unless_message_matches() {
+    fn control_scratch_kept_unless_message_matches() {
         match std::env::var(MODE) {
             Ok(mode) if std::env::var_os(MOCK).is_some() => deletes_on_any_panic(|| subject(&mode)),
             Ok(mode) => panic!("qa48: a child run of the test itself without {MOCK} ({mode})"),
@@ -260,7 +260,7 @@ mod scratch_in_failure_output {
     // Run as a child (MODE set), the control is the subject of the check under the real macro. Run in the suite, it runs
     // the check against the stand-in that deletes on any panic, which must trip it at the first wrong message.
     validation::negative_control!(
-    qa_m048_control_scratch_kept_unless_message_matches,
+    control_scratch_kept_unless_message_matches,
     "a control wrapper that deletes the scratch on any panic (#114's first design) must fail the check",
     expected = "control's scratch was deleted",
     match std::env::var(MODE) {
@@ -366,12 +366,12 @@ mod scratch_in_failure_output {
     }
 
     #[test]
-    fn qa_m048_control_run_settles_by_the_message() {
+    fn control_run_settles_by_the_message() {
         check_run_settles(None);
     }
 
     validation::negative_control!(
-    qa_m048_control_run_settles_by_the_message,
+    control_run_settles_by_the_message,
     "run with an empty expected message, which every string panic contains: it deletes on any panic, as #114's \
      first design did, and must fail the check",
     expected = "run's scratch was deleted",

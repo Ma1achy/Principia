@@ -395,12 +395,12 @@ mod fields_shown {
     }
 
     #[test]
-    fn qa_icdescriptor_all_12_shown() {
+    fn icdescriptor_all_12_shown() {
         check_ic(|m| m);
     }
 
     negative_control!(
-        qa_icdescriptor_all_12_shown,
+        icdescriptor_all_12_shown,
         "q_mass's view checked with only rho_mag changed",
         expected = "debug/generated/q_mass: the view does not change",
         check_ic(|m| if m == "q_mass" { "rho_mag" } else { m })
@@ -485,12 +485,12 @@ mod fields_shown {
     }
 
     #[test]
-    fn qa_simstate_scalars_shown() {
+    fn simstate_scalars_shown() {
         check_scalars(&SCALARS);
     }
 
     negative_control!(
-        qa_simstate_scalars_shown,
+        simstate_scalars_shown,
         "the mean_y view checked with only E_0 changed",
         expected = "debug/generated/mean_y: the view does not change",
         check_scalars(&[("mean_y", |s| {
@@ -540,12 +540,12 @@ mod fields_shown {
     }
 
     #[test]
-    fn qa_sample_descriptor_subfields_shown() {
+    fn sample_descriptor_subfields_shown() {
         check_subfields(&SUBFIELDS);
     }
 
     negative_control!(
-        qa_sample_descriptor_subfields_shown,
+        sample_descriptor_subfields_shown,
         "the dmin_pair view checked with only saturated changed",
         expected = "debug/generated/dmin_pair: the view does not change",
         check_subfields(&[("dmin_pair", |s| {
@@ -601,12 +601,12 @@ mod fields_shown {
     }
 
     #[test]
-    fn qa_times_and_derived_shown() {
+    fn times_and_derived_shown() {
         check_times(&TIMES);
     }
 
     negative_control!(
-        qa_times_and_derived_shown,
+        times_and_derived_shown,
         "total_substeps_log2 checked across 4 and 7, one octave, so ⌊log₂⌋ is 2 at both",
         expected = "debug/derived/total_substeps_log2: the view does not change",
         check_times(&[(
@@ -722,12 +722,12 @@ mod fields_shown {
     }
 
     #[test]
-    fn qa_quad_fields_all_9_shown() {
+    fn quad_fields_all_9_shown() {
         check_quads(&QUAD_FIELDS);
     }
 
     negative_control!(
-        qa_quad_fields_all_9_shown,
+        quad_fields_all_9_shown,
         "the coherence view checked with only outcome_impurity changed",
         expected = "debug/s_coherence: the view does not change",
         check_quads(&[(
@@ -999,19 +999,19 @@ mod rho_angle {
     }
 
     #[test]
-    fn qa_m225_rho_angle_is_phis_on_every_chart() {
+    fn rho_angle_is_phis_on_every_chart() {
         check_charts(Expect::Phi);
     }
 
     negative_control!(
-        qa_m225_rho_angle_is_phis_on_every_chart,
+        rho_angle_is_phis_on_every_chart,
         "rho_angle expected from the positions' Jacobi vectors must be found",
         expected = "is not §3.6's angle of Φ's",
         check_charts(Expect::Positional)
     );
 
     negative_control!(
-        qa_m225_rho_angle_is_phis_on_every_chart_mirror,
+        rho_angle_is_phis_on_every_chart_mirror,
         "rho_angle expected with λ̃ mirrored must be found",
         expected = "is not §3.6's angle of Φ's",
         check_charts(Expect::Mirrored)
@@ -1120,12 +1120,12 @@ mod rho_angle {
     }
 
     #[test]
-    fn qa_m225_rho_angle_at_and_near_the_lambda_pole() {
+    fn rho_angle_at_and_near_the_lambda_pole() {
         check_pole(Expect::Phi);
     }
 
     negative_control!(
-        qa_m225_rho_angle_at_and_near_the_lambda_pole,
+        rho_angle_at_and_near_the_lambda_pole,
         "rho_angle expected from the positions' Jacobi vectors at the pole must be found",
         expected = "is not §3.6's angle of Φ's",
         check_pole(Expect::Positional)

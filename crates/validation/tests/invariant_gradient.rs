@@ -479,12 +479,12 @@ mod gradient_gate {
     }
 
     #[test]
-    fn qa_m7_02_gate_counts_points_beyond() {
+    fn gate_counts_points_beyond() {
         check_over_count(judge_lines);
     }
 
     negative_control!(
-        qa_m7_02_gate_counts_points_beyond,
+        gate_counts_points_beyond,
         "a report counting the points at or beyond the threshold must fail",
         expected = "the gate's count of points beyond",
         check_over_count(|config, _name, input| {
@@ -545,7 +545,7 @@ mod gradient_gate {
     }
 
     #[test]
-    fn qa_m7_02_measure_first_of_ties() {
+    fn measure_first_of_ties() {
         check_first_of_ties(|k, stride| {
             let m = measure(k, stride).expect("a lattice");
             (m.linear.at, m.srgb.at)
@@ -553,7 +553,7 @@ mod gradient_gate {
     }
 
     negative_control!(
-        qa_m7_02_measure_first_of_ties,
+        measure_first_of_ties,
         "reporting the last of the tied maxima must fail",
         expected = "not the first of the tied maxima",
         check_first_of_ties(|k, stride| {

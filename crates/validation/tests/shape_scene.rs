@@ -817,7 +817,7 @@ mod octant_goldens {
     }
 
     #[test]
-    fn qa_m228_references_whole_sphere() {
+    fn references_whole_sphere() {
         for (suite, case, layout) in [
             ("shape-sphere", "spherical", Layout::Spherical),
             ("shape-sphere", "exponential_straddling", Layout::Straddling),
@@ -847,7 +847,7 @@ mod octant_goldens {
     }
 
     negative_control!(
-    qa_m228_references_whole_sphere,
+    references_whole_sphere,
     "a reference drawing the upper hemisphere's colours on the lower half does not tell the hemispheres apart, so it \
      must fail",
     expected = "two octants share a colour",
@@ -867,7 +867,7 @@ mod octant_goldens {
     }
 
     #[test]
-    fn qa_m228_scenes_whole_sphere() {
+    fn scenes_whole_sphere() {
         for (name, layout) in [
             ("shape_spherical", Layout::Spherical),
             ("shape_equal_area", Layout::EqualArea),
@@ -878,7 +878,7 @@ mod octant_goldens {
     }
 
     negative_control!(
-    qa_m228_scenes_whole_sphere,
+    scenes_whole_sphere,
     "the one-hemisphere control draws the upper hemisphere's octants across the square, so it must fail",
     expected = "two octants share a colour",
     {
@@ -893,7 +893,7 @@ mod octant_goldens {
     mod flagged {
         use super::*;
         negative_control!(
-        qa_m228_scenes_whole_sphere,
+        scenes_whole_sphere,
         "the flagged control stripes the lower half, a second colour within its octants, so it must fail",
         expected = "is drawn in more than one colour",
         {
@@ -1001,7 +1001,7 @@ mod equal_area_margin {
     }
 
     #[test]
-    fn qa_m228_margin_blank_reference() {
+    fn margin_blank_reference() {
         let image = read_png(&golden("shape-sphere-projection", "equal_area"));
         check_margin(
             "shape-sphere-projection/equal_area",
@@ -1040,7 +1040,7 @@ mod equal_area_margin {
     }
 
     negative_control!(
-    qa_m228_margin_blank_reference,
+    margin_blank_reference,
     "the margin hatched as the debug views hatch a non-system sample is not blank, so it must fail",
     expected = "is not drawn blank",
     {
@@ -1064,12 +1064,12 @@ mod equal_area_margin {
     }
 
     #[test]
-    fn qa_m228_margin_blank_scene() {
+    fn margin_blank_scene() {
         check_margin("shape_equal_area", &cpu_render(), &blank_linear());
     }
 
     negative_control!(
-    qa_m228_margin_blank_scene,
+    margin_blank_scene,
     "a chart pixel inside the ellipse drawn blank is a system hidden as margin, so it must fail",
     expected = "a chart pixel, is drawn blank",
     {

@@ -1075,12 +1075,12 @@ mod measured_floor {
     }
 
     #[test]
-    fn qa_nonfinite_measured_floor_fails_the_arm() {
+    fn nonfinite_measured_floor_fails_the_arm() {
         check_nonfinite_floor(diagnose_floor);
     }
 
     negative_control!(
-    qa_nonfinite_measured_floor_fails_the_arm,
+    nonfinite_measured_floor_fails_the_arm,
     "the measured floor taken as the larger with the stated one, unchecked: a NaN falls back to the stated floor",
     expected = "a NaN measured floor beside a clean ladder fails the arm",
     check_nonfinite_floor(|rungs, measured, fc, expected, margin| {
@@ -1089,12 +1089,12 @@ mod measured_floor {
 );
 
     #[test]
-    fn qa_floor_is_the_larger_of_stated_and_measured() {
+    fn floor_is_the_larger_of_stated_and_measured() {
         check_larger_floor(diagnose_floor);
     }
 
     negative_control!(
-        qa_floor_is_the_larger_of_stated_and_measured,
+        floor_is_the_larger_of_stated_and_measured,
         "the measured floor alone, the stated floor ignored",
         expected = "the stated floor binds where it is the larger",
         check_larger_floor(|rungs, measured, fc, expected, margin| {
@@ -1218,12 +1218,12 @@ mod nonfinite_rung {
     }
 
     #[test]
-    fn qa_nonfinite_rung_fails_the_arm() {
+    fn nonfinite_rung_fails_the_arm() {
         check(diagnose_rungs);
     }
 
     negative_control!(
-    qa_nonfinite_rung_fails_the_arm,
+    nonfinite_rung_fails_the_arm,
     "the floor's selection with no finiteness check: a NaN rung is dropped and the rest read round-off",
     expected = "a NaN rung beside rungs at the floor is non-finite, not round-off",
     check(|rungs, floor, fc, expected, margin| {

@@ -444,12 +444,12 @@ mod measure_and_gate {
     }
 
     #[test]
-    fn qa_m206_measure_known_answers() {
+    fn measure_known_answers() {
         check_measure(error);
     }
 
     negative_control!(
-        qa_m206_measure_known_answers,
+        measure_known_answers,
         "a measure that is always absolute must fail at magnitude 1000",
         expected = "eps, not 7",
         check_measure(|a, b| {
@@ -510,12 +510,12 @@ mod measure_and_gate {
     }
 
     #[test]
-    fn qa_m206_measure_tags_exact() {
+    fn measure_tags_exact() {
         check_tags(|o| o.degenerate = Some(Degenerate::M01Tiny));
     }
 
     negative_control!(
-        qa_m206_measure_tags_exact,
+        measure_tags_exact,
         "a 'mark' that leaves the tag as it was must fail",
         expected = "was measured, not refused",
         check_tags(|_| {})
@@ -568,12 +568,12 @@ mod measure_and_gate {
     }
 
     #[test]
-    fn qa_m206_gate_refuses_empty_inputs() {
+    fn gate_refuses_empty_inputs() {
         check_refusals(empty_inputs());
     }
 
     negative_control!(
-        qa_m206_gate_refuses_empty_inputs,
+        gate_refuses_empty_inputs,
         "a valid perturbation is not refused, so the check must fail on it",
         expected = "was not refused",
         check_refusals(vec![(
@@ -603,13 +603,13 @@ mod measure_and_gate {
     }
 
     #[test]
-    fn qa_m206_gate_config() {
+    fn gate_config() {
         // The proposal the PR makes: 256 f32 eps (task acceptance line; REQ-DEC-043).
         check_config(256.0);
     }
 
     negative_control!(
-        qa_m206_gate_config,
+        gate_config,
         "another factor must fail",
         expected = "gate.json's factor",
         check_config(128.0)

@@ -395,12 +395,12 @@ mod encode_wgsl {
     }
 
     #[test]
-    fn qa_m226_encode_wgsl_reads_no_backend_atan2() {
+    fn encode_wgsl_reads_no_backend_atan2() {
         check_no_builtin(ENCODE_WGSL);
     }
 
     negative_control!(
-        qa_m226_encode_wgsl_reads_no_backend_atan2,
+        encode_wgsl_reads_no_backend_atan2,
         "an encode with one builtin atan2 added is refused",
         expected = "calls the backend's atan2",
         check_no_builtin(&format!(
@@ -452,12 +452,12 @@ mod encode_wgsl {
     }
 
     #[test]
-    fn qa_m226_atan2_within_half_ulp_everywhere() {
+    fn atan2_within_half_ulp_everywhere() {
         check_half_ulp(atan2_f32);
     }
 
     negative_control!(
-        qa_m226_atan2_within_half_ulp_everywhere,
+        atan2_within_half_ulp_everywhere,
         "a result one step up is past the stated bound",
         expected = "ULP from",
         check_half_ulp(|y, x| f32::from_bits(atan2_f32(y, x).to_bits() + 1))
@@ -503,12 +503,12 @@ mod encode_wgsl {
     }
 
     #[test]
-    fn qa_m226_light_body_angle_keeps_rho_within_eps_phys() {
+    fn light_body_angle_keeps_rho_within_eps_phys() {
         check_light_body(atan2_f32);
     }
 
     negative_control!(
-        qa_m226_light_body_angle_keeps_rho_within_eps_phys,
+        light_body_angle_keeps_rho_within_eps_phys,
         "RQ-628's lavapipe error near π/2 returns ρ̃ past ε_phys",
         expected = "past ε_phys",
         check_light_body(|y, x| {

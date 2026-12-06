@@ -213,12 +213,12 @@ mod pattern_oracle {
     }
 
     #[test]
-    fn qa_bringup_pattern_spirv_oracle() {
+    fn bringup_pattern_spirv_oracle() {
         check_oracle(check);
     }
 
     negative_control!(
-        qa_bringup_pattern_spirv_oracle,
+        bringup_pattern_spirv_oracle,
         "an oracle blind to _reserved must fail",
         expected = "with _reserved bit",
         check_oracle(|i, s| check(i, &SimStateFTLE { _reserved: 0, ..*s }))

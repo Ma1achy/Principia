@@ -177,12 +177,12 @@ mod verbatim_forms {
     }
 
     #[test]
-    fn qa_m0_65_plain_strips_the_requirements_verbatim_forms_only() {
+    fn plain_strips_the_requirements_verbatim_forms_only() {
         check_plain(plain);
     }
 
     negative_control!(
-        qa_m0_65_plain_strips_the_requirements_verbatim_forms_only,
+        plain_strips_the_requirements_verbatim_forms_only,
         "the prefix kept",
         expected = "did not lose its prefix",
         check_plain(Path::to_path_buf)
@@ -221,12 +221,12 @@ mod verbatim_forms {
     }
 
     #[test]
-    fn qa_m0_65_escaped_verbatim_path_reads_back_plain_from_json() {
+    fn escaped_verbatim_path_reads_back_plain_from_json() {
         check_json(escaped, &VERBATIM_SPLICED);
     }
 
     negative_control!(
-        qa_m0_65_escaped_verbatim_path_reads_back_plain_from_json,
+        escaped_verbatim_path_reads_back_plain_from_json,
         "escaped, but with the verbatim prefix kept",
         expected = "does not read back",
         check_json(
@@ -240,12 +240,12 @@ mod verbatim_forms {
     );
 
     #[test]
-    fn qa_m0_65_escaped_path_reads_back_from_json() {
+    fn escaped_path_reads_back_from_json() {
         check_json(escaped, &ESCAPED_SPLICED);
     }
 
     negative_control!(
-        qa_m0_65_escaped_path_reads_back_from_json,
+        escaped_path_reads_back_from_json,
         "the path unescaped",
         expected = "does not read back",
         check_json(|p| p.to_str().unwrap().to_owned(), &ESCAPED_SPLICED)
@@ -271,12 +271,12 @@ mod verbatim_forms {
     }
 
     #[test]
-    fn qa_m0_65_slashed_reads_windows_separators_as_slash() {
+    fn slashed_reads_windows_separators_as_slash() {
         check_slashed(slashed);
     }
 
     negative_control!(
-        qa_m0_65_slashed_reads_windows_separators_as_slash,
+        slashed_reads_windows_separators_as_slash,
         "the separator left as `\\`",
         expected = "does not end with crates/kernel/src/lib.rs",
         check_slashed(str::to_owned)
@@ -314,12 +314,12 @@ mod drive_edge {
     }
 
     #[test]
-    fn qa_m0_65_plain_never_makes_a_verbatim_drive_relative() {
+    fn plain_never_makes_a_verbatim_drive_relative() {
         check_drive_edge(plain);
     }
 
     negative_control!(
-        qa_m0_65_plain_never_makes_a_verbatim_drive_relative,
+        plain_never_makes_a_verbatim_drive_relative,
         "the prefix stripped before any drive letter and colon",
         expected = "which reads as relative",
         check_drive_edge(|p| {

@@ -188,7 +188,7 @@ mod payload_s2_native_and_gpu {
     /// lengths off the workgroup size of 64, the native build and the GPU build each write payload §2's pack/unpack, and
     /// agree bit for bit.
     #[test]
-    fn qa_toolchain_native_and_gpu_are_payload_s2_bit_for_bit() {
+    fn toolchain_native_and_gpu_are_payload_s2_bit_for_bit() {
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
         eprintln!("{}", h.adapter_info());
         let wgsl = kernel_wgsl();
@@ -203,7 +203,7 @@ mod payload_s2_native_and_gpu {
     }
 
     negative_control!(
-        qa_toolchain_native_and_gpu_are_payload_s2_bit_for_bit,
+        toolchain_native_and_gpu_are_payload_s2_bit_for_bit,
         "the input words themselves, where `packed_a`'s bits 10–31 must come back zero",
         expected = "is not payload §2's pack/unpack",
         {
@@ -296,7 +296,7 @@ mod payload_s2_native_and_gpu {
     /// Tier B covers "all packed descriptor fields … and their bit offsets" and both step indices: a GPU build with any
     /// one field's read mis-built differs from the native words, at that field's bits only.
     #[test]
-    fn qa_toolchain_each_tier_b_field_misbuild_is_seen() {
+    fn toolchain_each_tier_b_field_misbuild_is_seen() {
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
         let wgsl = kernel_wgsl();
         let input = qa_words(1 << 16);
@@ -309,7 +309,7 @@ mod payload_s2_native_and_gpu {
     }
 
     negative_control!(
-        qa_toolchain_each_tier_b_field_misbuild_is_seen,
+        toolchain_each_tier_b_field_misbuild_is_seen,
         "a `mis-build` that changes nothing, which the comparison must not claim to see",
         expected = "went unseen by the bit-for-bit comparison",
         {

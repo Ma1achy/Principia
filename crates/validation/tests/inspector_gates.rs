@@ -2051,7 +2051,7 @@ mod random_ics {
     /// distribution (RQ-476 holds its reading of "|z| < 4" meanwhile). On the Inspector's Randomise the worst `‖Δz‖` per
     /// handle is measured and printed, held (RQ-477), not judged: what "random ICs" means is RQ-477's.
     #[test]
-    fn qa_handles_hold_on_randomised_ics() {
+    fn handles_hold_on_randomised_ics() {
         check_handles(N, false);
         let held = handles_worst(N, Draw::Randomise, false);
         for (w, name) in held.iter().zip(HANDLE_NAMES) {
@@ -2063,7 +2063,7 @@ mod random_ics {
     }
 
     negative_control!(
-        qa_handles_hold_on_randomised_ics,
+        handles_hold_on_randomised_ics,
         "moving one body, not every body, must move z past the bound",
         expected = "REQ-VAL-021: translate-all moves z",
         check_handles(200, true)
@@ -2153,19 +2153,19 @@ mod random_ics {
 
     /// REQ-VAL-022: 2×10⁴ random `z`, `‖z‖ < 4`: `max ‖z − E(D(z))‖ ≤ 1.2×10⁻¹³`, canonical CoM ≤ 1.7×10⁻¹⁶.
     #[test]
-    fn qa_round_trip_and_canonical_com() {
+    fn round_trip_and_canonical_com() {
         check_trips(N, 0.0, 0.0);
     }
 
     negative_control!(
-        qa_round_trip_and_canonical_com,
+        round_trip_and_canonical_com,
         "z nudged by 10⁻¹² before the decode must fail the round trip",
         expected = "REQ-VAL-022: a round trip of",
         check_trips(200, 1e-12, 0.0)
     );
 
     negative_control!(
-        qa_round_trip_com_control,
+        round_trip_com_control,
         "the canonical state moved by 2⁻⁵⁰ must fail the CoM bound",
         expected = "REQ-VAL-022: a canonical CoM",
         check_trips(200, 0.0, (-50f64).exp2())
@@ -2207,12 +2207,12 @@ mod random_ics {
     }
 
     #[test]
-    fn qa_shift_is_added() {
+    fn shift_is_added() {
         check_shift(1.0);
     }
 
     negative_control!(
-        qa_shift_is_added,
+        shift_is_added,
         "the opposite shift's CoM must not match",
         expected = "not the +shift state's",
         check_shift(-1.0)
@@ -2460,12 +2460,12 @@ mod shape_handles {
     }
 
     #[test]
-    fn qa_beta_images_are_the_links() {
+    fn beta_images_are_the_links() {
         check_beta_images(|b| b - PI / 2.0);
     }
 
     negative_control!(
-        qa_beta_images_are_the_links,
+        beta_images_are_the_links,
         "the retired sigmoid link's clamp image, logit at ε_z and 1 − ε_z, must not match",
         expected = "is not the link's inverse at β",
         check_beta_images(|b| {
@@ -2506,12 +2506,12 @@ mod shape_handles {
     }
 
     #[test]
-    fn qa_beta_bit_for_bit() {
+    fn beta_bit_for_bit() {
         check_bits(false);
     }
 
     negative_control!(
-        qa_beta_bit_for_bit,
+        beta_bit_for_bit,
         "z_β one ulp off its image must fail the bit-for-bit check",
         expected = "a collinear z_β not at its image",
         check_bits(true)
@@ -2530,12 +2530,12 @@ mod shape_handles {
     }
 
     #[test]
-    fn qa_beta_off_line_leaves_images() {
+    fn beta_off_line_leaves_images() {
         check_leaves_images(1e-2);
     }
 
     negative_control!(
-        qa_beta_off_line_leaves_images,
+        beta_off_line_leaves_images,
         "a state on the line must still be at its image",
         expected = "off the line is still at an image",
         check_leaves_images(0.0)
@@ -2569,12 +2569,12 @@ mod shape_handles {
     }
 
     #[test]
-    fn qa_pole_on_canonical_state() {
+    fn pole_on_canonical_state() {
         check_pole(true);
     }
 
     negative_control!(
-        qa_pole_on_canonical_state,
+        pole_on_canonical_state,
         "L⁻ read against w = +1, where the retired mirror step put it, must fail",
         expected = "the pole's |w − w_in| reaches",
         check_pole(false)
@@ -2601,12 +2601,12 @@ mod shape_handles {
     }
 
     #[test]
-    fn qa_equator_on_canonical_state() {
+    fn equator_on_canonical_state() {
         check_equator(0);
     }
 
     negative_control!(
-        qa_equator_on_canonical_state,
+        equator_on_canonical_state,
         "collinear states 1000 ulps of 1 off the line must fail the equator's bound",
         expected = "the equator's |w| reaches",
         check_equator(1000)
@@ -2626,12 +2626,12 @@ mod shape_handles {
     }
 
     #[test]
-    fn qa_off_line_caught_by_w() {
+    fn off_line_caught_by_w() {
         check_in_band(1000);
     }
 
     negative_control!(
-        qa_off_line_caught_by_w,
+        off_line_caught_by_w,
         "a state on the line must not be caught",
         expected = "off the line is not caught by |w|",
         check_in_band(0)
@@ -2661,12 +2661,12 @@ mod shape_handles {
     }
 
     #[test]
-    fn qa_shape_bounds_from_measurement() {
+    fn shape_bounds_from_measurement() {
         check_bounds(POLE_BOUND, EQUATOR_BOUND);
     }
 
     negative_control!(
-        qa_shape_bounds_from_measurement,
+        shape_bounds_from_measurement,
         "the pole's bound one ulp below 2⁻⁵², the measured worst, must fail",
         expected = "a shape bound below its measurement",
         check_bounds(f64::from_bits(f64::EPSILON.to_bits() - 1), EQUATOR_BOUND)
@@ -2694,12 +2694,12 @@ mod shape_handles {
     }
 
     #[test]
-    fn qa_collinear_tolerance() {
+    fn collinear_tolerance() {
         check_collinear_tolerance(|_| COLLINEAR_TOL);
     }
 
     negative_control!(
-        qa_collinear_tolerance,
+        collinear_tolerance,
         "a tolerance one ulp below the measured worst must fail",
         expected = "past the collinear tolerance",
         check_collinear_tolerance(|worst| f64::from_bits(worst.to_bits() - 1))
@@ -2779,12 +2779,12 @@ mod shape_handles {
     }
 
     #[test]
-    fn qa_randomise_distribution() {
+    fn randomise_distribution() {
         check_distribution(randomise_ic);
     }
 
     negative_control!(
-        qa_randomise_distribution,
+        randomise_distribution,
         "positions drawn on ±1.0 must fail",
         expected = "positions outside ±0.9",
         check_distribution(wide_randomise)
@@ -2896,12 +2896,12 @@ mod shape_handles {
     }
 
     #[test]
-    fn qa_randomise_arm_measures() {
+    fn randomise_arm_measures() {
         check_arm_measures(Leak::None);
     }
 
     negative_control!(
-        qa_randomise_arm_measures,
+        randomise_arm_measures,
         "an arm measured with C's rotation dropped is not ‖E(h·x) − E(x)‖",
         expected = "is not ‖E(h·x) − E(x)‖",
         check_arm_measures(Leak::Rotate)
@@ -2986,12 +2986,12 @@ mod shape_handles {
     }
 
     #[test]
-    fn qa_randomise_never_loosens() {
+    fn randomise_never_loosens() {
         check_never_loosens(false);
     }
 
     negative_control!(
-        qa_randomise_never_loosens,
+        randomise_never_loosens,
         "the arm's maximum fed into REQ-VAL-021's verdict must fail it",
         expected = "REQ-VAL-021's verdict reads the Randomise arm",
         check_never_loosens(true)
@@ -3043,12 +3043,12 @@ mod shape_handles {
     }
 
     #[test]
-    fn qa_randomise_report() {
+    fn randomise_report() {
         check_report(false);
     }
 
     negative_control!(
-        qa_randomise_report,
+        randomise_report,
         "the two populations swapped must not match the report",
         expected = "the reported maxima are not the arm's",
         check_report(true)
@@ -3109,12 +3109,12 @@ mod handles_through_the_runner {
     }
 
     #[test]
-    fn qa_randomise_arm_fails_above_recorded_bound() {
+    fn randomise_arm_fails_above_recorded_bound() {
         check_fails_above("low", json!(1e-30));
     }
 
     negative_control!(
-        qa_randomise_arm_fails_above_recorded_bound,
+        randomise_arm_fails_above_recorded_bound,
         "with the bound null the arm is reported only and must not fail the gate",
         expected = "the arm above its recorded bound does not fail the gate",
         check_fails_above("null", Value::Null)
@@ -3130,12 +3130,12 @@ mod handles_through_the_runner {
     }
 
     #[test]
-    fn qa_randomise_arm_passes_within_recorded_bound() {
+    fn randomise_arm_passes_within_recorded_bound() {
         check_passes_below("high", json!(1.0));
     }
 
     negative_control!(
-        qa_randomise_arm_passes_within_recorded_bound,
+        randomise_arm_passes_within_recorded_bound,
         "a bound below every rounding error must fail the arm",
         expected = "the arm within its recorded bound fails the gate",
         check_passes_below("low_pass", json!(1e-30))

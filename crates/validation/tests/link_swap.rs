@@ -140,7 +140,7 @@ mod both_directions {
     }
 
     #[test]
-    fn qa_link_swap_t2_every_registry_link() {
+    fn link_swap_t2_every_registry_link() {
         run(&prop::array::uniform8(-1.5f64..1.5), |z| {
             t2::<Defaults>(z)?;
             t2::<WMass<StickBreaking>>(z)?;
@@ -152,7 +152,7 @@ mod both_directions {
     }
 
     negative_control!(
-    qa_link_swap_t2_every_registry_link,
+    link_swap_t2_every_registry_link,
     "controls read through softsign while the selection's α link is tanh are not its registry inverses",
     expected = "encode's controls are not the registry inverses",
     {
@@ -289,7 +289,7 @@ mod both_directions {
     }
 
     #[test]
-    fn qa_link_swap_provenance_and_directions() {
+    fn link_swap_provenance_and_directions() {
         check_swap::<WMass<StickBreaking>>("mass", &[6, 7]);
         check_swap::<WAlpha<TanhAlpha>>("alpha", &[0]);
         check_swap::<WAlpha<SoftsignAlpha>>("alpha", &[0]);
@@ -298,19 +298,19 @@ mod both_directions {
     }
 
     negative_control!(
-        qa_link_swap_provenance_and_directions,
+        link_swap_provenance_and_directions,
         "a swap to the defaults' own links changes no provenance",
         expected = "the swap's provenance changed",
         check_swap::<WAlpha<SigmoidAlpha>>("alpha", &[0])
     );
 
     #[test]
-    fn qa_link_swap_covers_the_registrys_swaps() {
+    fn link_swap_covers_the_registrys_swaps() {
         check_registry_swaps(PeriodicBeta::NAME);
     }
 
     negative_control!(
-        qa_link_swap_covers_the_registrys_swaps,
+        link_swap_covers_the_registrys_swaps,
         "sigmoid_beta is not the registry's β entry",
         expected = "the registry's β entries are not the one periodic link",
         check_registry_swaps("sigmoid_beta")

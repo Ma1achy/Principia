@@ -655,7 +655,7 @@ mod boundary_overlay {
     }
 
     #[test]
-    fn qa_boundary_width_is_constant_across_quad_size_and_depth() {
+    fn boundary_width_is_constant_across_quad_size_and_depth() {
         check_widths(&gpu(), &constant_width_cases());
     }
 
@@ -704,7 +704,7 @@ mod boundary_overlay {
     }
 
     negative_control!(
-        qa_boundary_width_is_constant_across_quad_size_and_depth,
+        boundary_width_is_constant_across_quad_size_and_depth,
         "the thresholded-uv control (u < 0.01) does not keep one width across quad sizes",
         expected = "the line measures",
         {
@@ -783,7 +783,7 @@ mod boundary_overlay {
     }
 
     #[test]
-    fn qa_boundary_width_holds_where_a_pixel_block_straddles_the_edge() {
+    fn boundary_width_holds_where_a_pixel_block_straddles_the_edge() {
         check_straddles(&gpu(), &straddle_cases());
     }
 
@@ -797,7 +797,7 @@ mod boundary_overlay {
     return mix(rgb, vec3<f32>(1.0), a);\n}\n";
 
     negative_control!(
-        qa_boundary_width_holds_where_a_pixel_block_straddles_the_edge,
+        boundary_width_holds_where_a_pixel_block_straddles_the_edge,
         "§12.1's printed fwidth(d) form loses the line at an odd quad edge",
         expected = "the line measures",
         check_custom_width(&gpu(), 3, 1, 17, SPEC_FWIDTH_D, 2.0)
@@ -897,7 +897,7 @@ mod boundary_overlay {
     ];
 
     #[test]
-    fn qa_structural_views_colour_by_the_cpu_struct() {
+    fn structural_views_colour_by_the_cpu_struct() {
         let h = gpu();
         for view in VIEWS {
             check_view_reads_struct(&h, view, &structural_record);
@@ -905,7 +905,7 @@ mod boundary_overlay {
     }
 
     negative_control!(
-        qa_structural_views_colour_by_the_cpu_struct,
+        structural_views_colour_by_the_cpu_struct,
         "the views checked against records whose two quads' values were swapped for a third's fail",
         expected = "but are coloured",
         {
@@ -944,14 +944,14 @@ mod boundary_overlay {
     }
 
     #[test]
-    fn qa_spread_present_iff_ensemble() {
+    fn spread_present_iff_ensemble() {
         let h = gpu();
         check_spread(&h, "s_spread", true);
         check_spread(&h, "s_spread_ensemble", false);
     }
 
     negative_control!(
-        qa_spread_present_iff_ensemble,
+        spread_present_iff_ensemble,
         "the spread with an ensemble checked as hatched fails",
         expected = "hatched should be true",
         check_spread(&gpu(), "s_spread_ensemble", true)
@@ -1012,12 +1012,12 @@ mod boundary_overlay {
     }
 
     #[test]
-    fn qa_pending_hatch_and_fallback_tint_follow_the_definition() {
+    fn pending_hatch_and_fallback_tint_follow_the_definition() {
         check_hatch_and_tint(&gpu(), "pending_hatch", "fallback_tint");
     }
 
     negative_control!(
-        qa_pending_hatch_and_fallback_tint_follow_the_definition,
+        pending_hatch_and_fallback_tint_follow_the_definition,
         "the tint scene checked as the hatch fails",
         expected = "`fallback_tint` pixel",
         check_hatch_and_tint(&gpu(), "fallback_tint", "fallback_tint")

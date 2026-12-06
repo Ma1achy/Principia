@@ -542,7 +542,7 @@ mod calibrations {
         );
     }
 
-    // ── qa_m211_calibration_register ─────────────────────────────────────────────────────────────────────────────────
+    // ── calibration_register ─────────────────────────────────────────────────────────────────────────────────
 
     fn check_entry(k: &ConstantBuilder, requirement: &str) {
         assert_eq!(
@@ -591,7 +591,7 @@ mod calibrations {
     }
 
     #[test]
-    fn qa_m211_calibration_register() {
+    fn calibration_register() {
         check_register(
             [
                 (&BURRAU_THETA_MIN, "REQ-CHART-045"),
@@ -604,7 +604,7 @@ mod calibrations {
     }
 
     negative_control!(
-        qa_m211_calibration_register,
+        calibration_register,
         "the warp's K_max, which cites REQ-CHART-044, is not REQ-CHART-046's",
         expected = "does not cite REQ-CHART-046",
         check_register(
@@ -749,18 +749,18 @@ mod calibrations {
     }
 
     #[test]
-    fn qa_m211_calibration_physics() {
+    fn calibration_physics() {
         check_physics(&measurement(), u_abs);
     }
 
     negative_control!(
-        qa_m211_calibration_physics,
+        calibration_physics,
         "a potential without the I = 1 scale gauge is not the measurement's |U|",
         expected = "|U| at θ_min",
         check_physics(&measurement(), |t| u_abs(t) / 2.0)
     );
 
-    // ── qa_m211_calibration_renders ──────────────────────────────────────────────────────────────────────────────────
+    // ── calibration_renders ──────────────────────────────────────────────────────────────────────────────────
 
     struct Gray {
         w: usize,
@@ -821,7 +821,7 @@ mod calibrations {
     }
 
     #[test]
-    fn qa_m211_calibration_renders() {
+    fn calibration_renders() {
         let range = [BURRAU_THETA_MIN.number(), BURRAU_THETA_MAX.number()];
         check_theta_k_render(&read_png("theta_k_fields.png"), range);
 
@@ -872,7 +872,7 @@ mod calibrations {
     }
 
     negative_control!(
-    qa_m211_calibration_renders,
+    calibration_renders,
     "the θ × K render read against another θ range (θ_max = π/8) is not the render at the proposed defaults",
     expected = "bound/unbound state",
     check_theta_k_render(
@@ -974,12 +974,12 @@ mod mass_floors {
     }
 
     #[test]
-    fn qa_m229_burrau_floors() {
+    fn burrau_floors() {
         check_floors(FLOOR_1_64);
     }
 
     negative_control!(
-        qa_m229_burrau_floors,
+        burrau_floors,
         "a claimed floor of 1/32 is above the ranges' least mass",
         expected = "is under the floor",
         check_floors(1.0 / 32.0)
@@ -1061,7 +1061,7 @@ mod mass_floors {
     }
 
     #[test]
-    fn qa_m229_separation_scale_bound() {
+    fn separation_scale_bound() {
         check_bound(0.5);
         // At the least mass §6 names, √m_k/2 is δ: no such system's floor reaches δ.
         assert_eq!(
@@ -1072,7 +1072,7 @@ mod mass_floors {
     }
 
     negative_control!(
-        qa_m229_separation_scale_bound,
+        separation_scale_bound,
         "the coefficient 3/4 is over the tight case's 1/√2",
         expected = "under the bound",
         check_bound(0.75)

@@ -189,14 +189,14 @@ mod lease_directory {
     }
 
     #[test]
-    fn qa_m0_33_a_lease_returns_to_the_directory_holding_its_copy() {
+    fn a_lease_returns_to_the_directory_holding_its_copy() {
         check_lease_returns("qa_m0_33-lease", |pool| {
             Lease::take(pool, Some("qa_m0_33_copy"))
         });
     }
 
     negative_control!(
-    qa_m0_33_a_lease_returns_to_the_directory_holding_its_copy,
+    a_lease_returns_to_the_directory_holding_its_copy,
     "a lease taken without naming the copy's type, required to come back to the directory holding it",
     expected = "the lease for a copy did not come back to the directory that built it",
     check_lease_returns("qa_m0_33-lease-control", |pool| Lease::take(pool, None))
@@ -244,14 +244,14 @@ mod lease_directory {
     }
 
     #[test]
-    fn qa_m0_33_a_warm_run_builds_each_fixture_where_it_was_built() {
+    fn a_warm_run_builds_each_fixture_where_it_was_built() {
         check_warm_run_keeps_its_directories("qa_m0_33-warm-run", |pool| {
             Lease::take(pool, Some("x"))
         });
     }
 
     negative_control!(
-        qa_m0_33_a_warm_run_builds_each_fixture_where_it_was_built,
+        a_warm_run_builds_each_fixture_where_it_was_built,
         "leases taken without naming the fixture type, required to land where x was built",
         expected = "a target directory that never built it",
         check_warm_run_keeps_its_directories("qa_m0_33-warm-run-control", |pool| Lease::take(
@@ -315,14 +315,14 @@ mod type_directory {
     }
 
     #[test]
-    fn qa_m0_33_the_copies_of_a_fixture_type_share_one_build_directory() {
+    fn the_copies_of_a_fixture_type_share_one_build_directory() {
         check_copies_share_one_directory("qa_m0_33_type-share", |pool, _copy| {
             Lease::take(pool, Some("x"))
         });
     }
 
     negative_control!(
-        qa_m0_33_the_copies_of_a_fixture_type_share_one_build_directory,
+        the_copies_of_a_fixture_type_share_one_build_directory,
         "a directory per copy, as before R-270, required to be one directory per fixture type",
         expected = "directories, not one",
         check_copies_share_one_directory("qa_m0_33_type-share-control", |pool, copy| {
@@ -421,20 +421,20 @@ mod type_directory {
     }
 
     #[test]
-    fn qa_m0_33_a_fixture_type_is_held_by_one_process_at_a_time() {
+    fn a_fixture_type_is_held_by_one_process_at_a_time() {
         check_one_process_at_a_time(
-            "qa_m0_33_a_fixture_type_is_held_by_one_process_at_a_time",
+            "a_fixture_type_is_held_by_one_process_at_a_time",
             "qa_m0_33_type-process",
             |pool| Lease::take(pool, Some("x")),
         );
     }
 
     negative_control!(
-    qa_m0_33_a_fixture_type_is_held_by_one_process_at_a_time,
+    a_fixture_type_is_held_by_one_process_at_a_time,
     "this process's lease taken as a directory of no type, required to wait for the child holding x",
     expected = "two processes held fixture type x's directory at once",
     check_one_process_at_a_time(
-        "qa_m0_33_a_fixture_type_is_held_by_one_process_at_a_time",
+        "a_fixture_type_is_held_by_one_process_at_a_time",
         "qa_m0_33_type-process-control",
         |pool| Lease::take(pool, None),
     )

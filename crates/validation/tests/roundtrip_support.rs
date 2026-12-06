@@ -755,12 +755,12 @@ mod phys_measure {
     }
 
     #[test]
-    fn phys_norm_qa_part4() {
+    fn phys_norm_part4() {
         check_norm(phys);
     }
 
     negative_control!(
-        phys_norm_qa_part4,
+        phys_norm_part4,
         "a norm taking the measured state's extent in place of the reference's must fail",
         expected = "with x's extent 1",
         check_norm(|x, y| phys(y, x))
@@ -811,12 +811,12 @@ mod phys_measure {
     }
 
     #[test]
-    fn eps_phys_qa_register() {
+    fn eps_phys_register() {
         check_eps(EPS_PHYS, eps_phys::<f64>(), eps_phys::<f32>());
     }
 
     negative_control!(
-        eps_phys_qa_register,
+        eps_phys_register,
         "an f32 tolerance at the f64 epsilon must fail the per-precision check",
         expected = "ε_phys at f32",
         check_eps(EPS_PHYS, eps_phys::<f64>(), eps_phys::<f64>())

@@ -2158,7 +2158,7 @@ mod compare_model {
     }
 
     #[test]
-    fn qa_rate_counts_inputs_not_rows() {
+    fn rate_counts_inputs_not_rows() {
         check_rate(|a, b| {
             compare(&[a.clone(), b.clone()])
                 .unwrap()
@@ -2169,7 +2169,7 @@ mod compare_model {
     }
 
     negative_control!(
-        qa_rate_counts_inputs_not_rows,
+        rate_counts_inputs_not_rows,
         "a rate over rows",
         expected = "the rate does not count inputs",
         check_rate(|a, b| {
@@ -2439,12 +2439,12 @@ mod compare_model {
     }
 
     #[test]
-    fn qa_compare_is_the_statement_on_random_records() {
+    fn compare_is_the_statement_on_random_records() {
         check_model(false);
     }
 
     negative_control!(
-        qa_compare_is_the_statement_on_random_records,
+        compare_is_the_statement_on_random_records,
         "a model whose N counts all rows, not those at CPU f32's operands",
         expected = "'s word",
         check_model(true)
@@ -2472,12 +2472,12 @@ mod compare_model {
 
     /// "An input disagrees if any of its rows' outcomes does": a row only a third record holds is no row of this pair's.
     #[test]
-    fn qa_a_row_neither_of_a_pair_reached_is_no_disagreement() {
+    fn a_row_neither_of_a_pair_reached_is_no_disagreement() {
         check_neither_reached(&one_input(Some(Move::Clean), Move::Dropped, Move::Dropped));
     }
 
     negative_control!(
-        qa_a_row_neither_of_a_pair_reached_is_no_disagreement,
+        a_row_neither_of_a_pair_reached_is_no_disagreement,
         "a row one of the pair reached",
         expected = "a row neither of the pair reached counted against the pair",
         check_neither_reached(&one_input(Some(Move::Clean), Move::Clean, Move::Dropped))
@@ -2497,14 +2497,14 @@ mod compare_model {
     /// N counts "only evaluations of kind + and × with operands bit-identical to CPU f32's" (REQ-VAL-347): a row the host
     /// arbitrates, at operands CPU f32's run didn't produce, is outside it whether it agrees or fails.
     #[test]
-    fn qa_n_holds_no_row_off_cpu_operands() {
+    fn n_holds_no_row_off_cpu_operands() {
         check_n_off_cpu(Move::Shared, Move::Shared);
         check_n_off_cpu(Move::Shared, Move::SharedBits);
         check_n_off_cpu(Move::Shared, Move::SharedOutcome);
     }
 
     negative_control!(
-        qa_n_holds_no_row_off_cpu_operands,
+        n_holds_no_row_off_cpu_operands,
         "a row at CPU f32's operands",
         expected = "N counted an evaluation whose operands are not CPU f32's",
         check_n_off_cpu(Move::Clean, Move::Clean)
@@ -2534,7 +2534,7 @@ mod compare_model {
     }
 
     #[test]
-    fn qa_report_never_claims_verified_or_supported() {
+    fn report_never_claims_verified_or_supported() {
         let text = synthetic_report();
         assert!(text.contains("unverified, not supported"));
         assert!(text.contains("no failure in"));
@@ -2543,7 +2543,7 @@ mod compare_model {
     }
 
     negative_control!(
-        qa_report_never_claims_verified_or_supported,
+        report_never_claims_verified_or_supported,
         "a report that calls a clean driver verified",
         expected = "the report claims `verified`",
         check_no_claim(&synthetic_report().replace("no failure in", "verified in"))
@@ -2597,12 +2597,12 @@ mod compare_model {
     }
 
     #[test]
-    fn qa_real_rows_against_themselves_read_zero_of_the_inputs() {
+    fn real_rows_against_themselves_read_zero_of_the_inputs() {
         check_counts(|r| rows_of(r, Kind::AddMul));
     }
 
     negative_control!(
-        qa_real_rows_against_themselves_read_zero_of_the_inputs,
+        real_rows_against_themselves_read_zero_of_the_inputs,
         "a compare whose N counts all rows",
         expected = "N is not the first kind's rows",
         check_counts(|r| rows_of(r, Kind::AddMul) + rows_of(r, Kind::Other))
@@ -2655,12 +2655,12 @@ mod compare_model {
     }
 
     #[test]
-    fn qa_real_rows_a_folded_error_term_fails_the_driver() {
+    fn real_rows_a_folded_error_term_fails_the_driver() {
         check_folded(true);
     }
 
     negative_control!(
-        qa_real_rows_a_folded_error_term_fails_the_driver,
+        real_rows_a_folded_error_term_fails_the_driver,
         "no rewrite",
         expected = "the bits alone did not fail it",
         check_folded(false)
@@ -2693,12 +2693,12 @@ mod compare_model {
     }
 
     #[test]
-    fn qa_real_rows_an_upstream_operand_is_no_evidence() {
+    fn real_rows_an_upstream_operand_is_no_evidence() {
         check_upstream(move_canon_operand);
     }
 
     negative_control!(
-        qa_real_rows_an_upstream_operand_is_no_evidence,
+        real_rows_an_upstream_operand_is_no_evidence,
         "no operand moved",
         expected = "canon's rows don't share their operands",
         check_upstream(|_, _| {})
@@ -2733,12 +2733,12 @@ mod compare_model {
     }
 
     #[test]
-    fn qa_real_rows_a_stage_difference_is_production_only() {
+    fn real_rows_a_stage_difference_is_production_only() {
         check_production_only(flip_skip_stage);
     }
 
     negative_control!(
-        qa_real_rows_a_stage_difference_is_production_only,
+        real_rows_a_stage_difference_is_production_only,
         "no stage word moved",
         expected = "the stage's outcome is not in the rate",
         check_production_only(|_, _| {})
@@ -2826,13 +2826,13 @@ mod compare_model {
     }
 
     #[test]
-    fn qa_every_tag_the_stage_raises_is_a_row() {
+    fn every_tag_the_stage_raises_is_a_row() {
         let (inputs, r) = cpu_record();
         check_tags_reach(r, inputs);
     }
 
     negative_control!(
-        qa_every_tag_the_stage_raises_is_a_row,
+        every_tag_the_stage_raises_is_a_row,
         "a record with a branch's rows left out",
         expected = "a tag the record does not hold",
         {
@@ -2985,7 +2985,7 @@ mod compare_model {
     }
 
     #[test]
-    fn qa_committed_comparison_is_the_report_the_requirement_names() {
+    fn committed_comparison_is_the_report_the_requirement_names() {
         let (inputs, _) = cpu_record();
         let text = comparison_md();
         check_report(&text, inputs);
@@ -3000,7 +3000,7 @@ mod compare_model {
     }
 
     negative_control!(
-        qa_committed_comparison_is_the_report_the_requirement_names,
+        committed_comparison_is_the_report_the_requirement_names,
         "a report over other inputs",
         expected = "the report is not over the committed inputs",
         {
@@ -3022,12 +3022,12 @@ mod compare_model {
     }
 
     #[test]
-    fn qa_committed_comparison_names_each_drivers_version() {
+    fn committed_comparison_names_each_drivers_version() {
         check_drivers(&comparison_md());
     }
 
     negative_control!(
-    qa_committed_comparison_names_each_drivers_version,
+    committed_comparison_names_each_drivers_version,
     "a record with a blank driver",
     expected = "record has no driver version",
     check_drivers("## Records\n\n| b | c | a | d | f | h |\n|---|---|---|---|---|---|\n| X | c | a |   | f | h |\n")

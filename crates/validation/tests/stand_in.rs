@@ -173,12 +173,12 @@ mod spawn_timeout {
     }
 
     #[test]
-    fn qa_m0_26_the_timeout_is_the_confirmed_600_s() {
+    fn the_timeout_is_the_confirmed_600_s() {
         check_timeout_is(Duration::from_secs(600));
     }
 
     negative_control!(
-        qa_m0_26_the_timeout_is_the_confirmed_600_s,
+        the_timeout_is_the_confirmed_600_s,
         "a timeout of 300 s, R-217's provisional value, required to be the helper's",
         expected = "the helper's timeout is not the confirmed REQ-VAL-156 value (600 s, R-376)",
         check_timeout_is(Duration::from_secs(300))
@@ -223,12 +223,12 @@ mod spawn_timeout {
     }
 
     #[test]
-    fn qa_m0_26_a_child_past_the_timeout_is_killed_named_and_gone() {
+    fn a_child_past_the_timeout_is_killed_named_and_gone() {
         check_killed_named_and_gone(Duration::from_secs(1), "sleep 37");
     }
 
     negative_control!(
-        qa_m0_26_a_child_past_the_timeout_is_killed_named_and_gone,
+        a_child_past_the_timeout_is_killed_named_and_gone,
         "a child that exits well within the timeout, required to be killed",
         expected = "the child was not killed at the timeout",
         check_killed_named_and_gone(Duration::from_secs(10), "true")
@@ -236,7 +236,7 @@ mod spawn_timeout {
 
     /// A child that ignores SIGTERM is still gone after the timeout.
     #[test]
-    fn qa_m0_26_a_child_ignoring_sigterm_is_still_killed() {
+    fn a_child_ignoring_sigterm_is_still_killed() {
         check_killed_named_and_gone(
             Duration::from_secs(1),
             "sh -c 'trap \"\" TERM; sleep 37 & wait'",
@@ -244,7 +244,7 @@ mod spawn_timeout {
     }
 
     negative_control!(
-        qa_m0_26_a_child_ignoring_sigterm_is_still_killed,
+        a_child_ignoring_sigterm_is_still_killed,
         "the same SIGTERM-ignoring child, exiting in time, required to be killed",
         expected = "the child was not killed at the timeout",
         check_killed_named_and_gone(Duration::from_secs(10), "sh -c 'trap \"\" TERM; true'")
@@ -283,12 +283,12 @@ mod spawn_timeout {
     }
 
     #[test]
-    fn qa_m0_26_a_child_in_time_returns_all_its_output() {
+    fn a_child_in_time_returns_all_its_output() {
         check_returns_all_output(Duration::from_secs(60), BIG, BIG);
     }
 
     negative_control!(
-        qa_m0_26_a_child_in_time_returns_all_its_output,
+        a_child_in_time_returns_all_its_output,
         "a child that writes half the stdout, required to return 1 MiB of it",
         expected = "the child's output was not returned whole",
         check_returns_all_output(Duration::from_secs(60), BIG / 2, BIG)
@@ -324,7 +324,7 @@ mod spawn_timeout {
     }
 
     #[test]
-    fn qa_m0_26_a_grandchild_holding_the_output_does_not_outlast_the_timeout() {
+    fn a_grandchild_holding_the_output_does_not_outlast_the_timeout() {
         check_bounded_by_the_timeout(
             Duration::from_millis(500),
             Duration::from_millis(500) + SLACK,
@@ -332,7 +332,7 @@ mod spawn_timeout {
     }
 
     negative_control!(
-    qa_m0_26_a_grandchild_holding_the_output_does_not_outlast_the_timeout,
+    a_grandchild_holding_the_output_does_not_outlast_the_timeout,
     "a 3 s timeout, which the helper waits out on the open output, required to return within 1 s",
     expected = "on a grandchild holding the output, past the bound",
     check_bounded_by_the_timeout(Duration::from_secs(3), Duration::from_secs(1))
@@ -419,12 +419,12 @@ mod spawn_timeout {
     }
 
     #[test]
-    fn qa_m0_26_a_control_without_an_expected_message_does_not_compile() {
+    fn a_control_without_an_expected_message_does_not_compile() {
         check_refused_by_the_macro(&build_old_form(false));
     }
 
     negative_control!(
-        qa_m0_26_a_control_without_an_expected_message_does_not_compile,
+        a_control_without_an_expected_message_does_not_compile,
         "the same fixture with the expected message added, which compiles, required to be refused",
         expected = "a control without an expected message compiled",
         check_refused_by_the_macro(&build_old_form(true))
@@ -530,12 +530,12 @@ mod spawn_gone_at_return {
     }
 
     #[test]
-    fn qa_m0_26_gone_at_return_when_the_child_hangs() {
+    fn gone_at_return_when_the_child_hangs() {
         check_gone_at_return(HANGS);
     }
 
     negative_control!(
-        qa_m0_26_gone_at_return_when_the_child_hangs,
+        gone_at_return_when_the_child_hangs,
         "a grandchild left alive in the group, required to be gone as the helper returns",
         expected =
             "a member of the child's process group could still be signalled as the helper returned",
@@ -543,12 +543,12 @@ mod spawn_gone_at_return {
     );
 
     #[test]
-    fn qa_m0_26_gone_at_return_when_child_and_grandchild_ignore_sigterm() {
+    fn gone_at_return_when_child_and_grandchild_ignore_sigterm() {
         check_gone_at_return(BOTH_DEAF);
     }
 
     negative_control!(
-        qa_m0_26_gone_at_return_when_child_and_grandchild_ignore_sigterm,
+        gone_at_return_when_child_and_grandchild_ignore_sigterm,
         "a grandchild left alive in the group, required to be gone as the helper returns",
         expected =
             "a member of the child's process group could still be signalled as the helper returned",
@@ -556,12 +556,12 @@ mod spawn_gone_at_return {
     );
 
     #[test]
-    fn qa_m0_26_gone_at_return_when_a_grandchild_holds_the_output() {
+    fn gone_at_return_when_a_grandchild_holds_the_output() {
         check_gone_at_return(OUTPUT_HELD);
     }
 
     negative_control!(
-        qa_m0_26_gone_at_return_when_a_grandchild_holds_the_output,
+        gone_at_return_when_a_grandchild_holds_the_output,
         "a grandchild left alive in the group, required to be gone as the helper returns",
         expected =
             "a member of the child's process group could still be signalled as the helper returned",
@@ -694,14 +694,14 @@ mod spawn_group_kill {
 
     /// A grandchild started by `start` (which writes its pid to `$1/grandchild`), after which the child hangs.
     const IN_GROUP: &str = "sleep 37 & echo $! > \"$1/grandchild\"";
-    /// The same grandchild, in a process group of its own from its spawn (`qa_child`'s `r217_out_of_group`, R-276), so it
+    /// The same grandchild, in a process group of its own from its spawn (`child_body`'s `grandchild_out_of_group`, R-276), so it
     /// is out of the child's group before the timeout can fire. SIGTERM is ignored until it is spawned (an ignored signal
     /// stays ignored across exec), so a timeout that fires first cannot end the spawner before it.
     #[cfg(feature = "controls")]
     const OUT_OF_GROUP: &str = concat!(
         "trap '' TERM; \"",
-        env!("CARGO_BIN_EXE_qa_child"),
-        "\" r217_out_of_group \"$1/grandchild\" sleep 37; trap - TERM"
+        env!("CARGO_BIN_EXE_child_body"),
+        "\" grandchild_out_of_group \"$1/grandchild\" sleep 37; trap - TERM"
     );
 
     // ---------------------------------------------------------------------------------------------------------------------
@@ -728,12 +728,12 @@ mod spawn_group_kill {
     }
 
     #[test]
-    fn qa_r217_a_hanging_child_and_its_grandchild_are_gone_after_the_timeout() {
+    fn a_hanging_child_and_its_grandchild_are_gone_after_the_timeout() {
         check_child_and_grandchild_gone(IN_GROUP);
     }
 
     negative_control!(
-    qa_r217_a_hanging_child_and_its_grandchild_are_gone_after_the_timeout,
+    a_hanging_child_and_its_grandchild_are_gone_after_the_timeout,
     "a grandchild that leaves the child's process group, beyond the helper's reach, required to be gone",
     expected = "survived the timeout",
     check_child_and_grandchild_gone(OUT_OF_GROUP)
@@ -763,7 +763,7 @@ mod spawn_group_kill {
     }
 
     #[test]
-    fn qa_r217_no_process_of_the_group_remains_after_the_timeout() {
+    fn no_process_of_the_group_remains_after_the_timeout() {
         let pgid = timed_out_group();
         let left = live_in_group(&pgid);
         // Survivors are killed before the check, so a failing run leaks nothing.
@@ -782,7 +782,7 @@ mod spawn_group_kill {
     }
 
     negative_control!(
-        qa_r217_no_process_of_the_group_remains_after_the_timeout,
+        no_process_of_the_group_remains_after_the_timeout,
         "this test process's own group, which has a live member, required to be empty",
         expected = "of the group",
         {
@@ -800,12 +800,12 @@ mod spawn_group_kill {
     }
 
     #[test]
-    fn qa_r217_the_grace_is_5_s() {
+    fn the_grace_is_5_s() {
         check_grace_is(Duration::from_secs(5));
     }
 
     negative_control!(
-        qa_r217_the_grace_is_5_s,
+        the_grace_is_5_s,
         "a grace of 4 s, required to be the helper's",
         expected = "the helper's grace is not R-217's 5 s",
         check_grace_is(Duration::from_secs(4))
@@ -831,12 +831,12 @@ mod spawn_group_kill {
     }
 
     #[test]
-    fn qa_r217_a_timed_out_child_gets_sigterm_and_the_grace() {
+    fn a_timed_out_child_gets_sigterm_and_the_grace() {
         check_sigterm_then_grace("0.5");
     }
 
     negative_control!(
-        qa_r217_a_timed_out_child_gets_sigterm_and_the_grace,
+        a_timed_out_child_gets_sigterm_and_the_grace,
         "a SIGTERM handler taking 4 s, past the grace, required to run to its end",
         expected = "the child's SIGTERM handler did not run to its end before SIGKILL",
         check_sigterm_then_grace("4")
@@ -872,12 +872,12 @@ mod spawn_group_kill {
     }
 
     #[test]
-    fn qa_r217_a_group_ignoring_sigterm_is_killed_when_the_grace_runs_out() {
+    fn a_group_ignoring_sigterm_is_killed_when_the_grace_runs_out() {
         check_killed_after_the_grace(&format!("trap '' TERM; {IN_GROUP}; wait"));
     }
 
     negative_control!(
-    qa_r217_a_group_ignoring_sigterm_is_killed_when_the_grace_runs_out,
+    a_group_ignoring_sigterm_is_killed_when_the_grace_runs_out,
     "the same group without the trap, which SIGTERM ends at once, required to last the whole grace",
     expected = "before the 1s timeout and the 2s grace ran out",
     check_killed_after_the_grace(&format!("{IN_GROUP}; wait"))
@@ -906,12 +906,12 @@ mod spawn_group_kill {
     }
 
     #[test]
-    fn qa_r217_a_grandchild_holding_the_output_is_gone_after_the_timeout() {
+    fn a_grandchild_holding_the_output_is_gone_after_the_timeout() {
         check_holder_gone(IN_GROUP);
     }
 
     negative_control!(
-    qa_r217_a_grandchild_holding_the_output_is_gone_after_the_timeout,
+    a_grandchild_holding_the_output_is_gone_after_the_timeout,
     "a holder that leaves the child's process group, beyond the helper's reach, required to be gone",
     expected = "holding the output survived the timeout",
     check_holder_gone(OUT_OF_GROUP)
@@ -948,12 +948,12 @@ mod spawn_group_kill {
     }
 
     #[test]
-    fn qa_r217_a_zombie_left_in_the_group_still_fails_naming_the_child() {
+    fn a_zombie_left_in_the_group_still_fails_naming_the_child() {
         check_fails_naming_the_child(ZOMBIE_IN_GROUP);
     }
 
     negative_control!(
-        qa_r217_a_zombie_left_in_the_group_still_fails_naming_the_child,
+        a_zombie_left_in_the_group_still_fails_naming_the_child,
         "a child that exits in time and closes its output, required to fail with a timeout",
         expected = "the helper did not fail with a timeout naming the child",
         check_fails_naming_the_child(IN_TIME)
@@ -1044,14 +1044,14 @@ mod spawn_injected_grace {
     }
 
     #[test]
-    fn qa_m0_33_output_within_keeps_a_grace_after_sigterm() {
+    fn output_within_keeps_a_grace_after_sigterm() {
         check_default_grace("default-grace", |c| {
             c.output_within(Duration::from_millis(500))
         });
     }
 
     negative_control!(
-        qa_m0_33_output_within_keeps_a_grace_after_sigterm,
+        output_within_keeps_a_grace_after_sigterm,
         "a zero grace injected, which SIGKILLs the handler at once, required to let it finish",
         expected = "the SIGTERM handler was not let finish: no grace after SIGTERM",
         check_default_grace("default-grace-control", |c| c
@@ -1068,12 +1068,12 @@ mod spawn_injected_grace {
     }
 
     #[test]
-    fn qa_m0_33_the_calibrated_values_are_unchanged() {
+    fn the_calibrated_values_are_unchanged() {
         check_calibrated(Duration::from_secs(600), Duration::from_secs(5));
     }
 
     negative_control!(
-        qa_m0_33_the_calibrated_values_are_unchanged,
+        the_calibrated_values_are_unchanged,
         "a 2 s grace, required to be the calibrated one",
         expected = "the calibrated timeout and grace changed",
         check_calibrated(Duration::from_secs(600), Duration::from_secs(2))
@@ -1082,7 +1082,7 @@ mod spawn_injected_grace {
     mod provisional_timeout {
         use super::*;
         negative_control!(
-            qa_m0_33_the_calibrated_values_are_unchanged,
+            the_calibrated_values_are_unchanged,
             "R-217's 300 s provisional timeout, required to be R-376's confirmed 600 s",
             expected = "the calibrated timeout and grace changed",
             check_calibrated(Duration::from_secs(300), Duration::from_secs(5))
@@ -1120,7 +1120,7 @@ mod spawn_injected_grace {
     }
 
     #[test]
-    fn qa_m0_33_an_injected_grace_is_the_one_waited() {
+    fn an_injected_grace_is_the_one_waited() {
         check_injected_grace(
             "injected",
             Duration::from_millis(700),
@@ -1129,7 +1129,7 @@ mod spawn_injected_grace {
     }
 
     negative_control!(
-        qa_m0_33_an_injected_grace_is_the_one_waited,
+        an_injected_grace_is_the_one_waited,
         "a zero grace injected, required to last 700 ms",
         expected = "before the injected grace ran out",
         check_injected_grace(
@@ -1202,14 +1202,14 @@ mod spawn_injected_grace {
     }
 
     #[test]
-    fn qa_m0_33_a_fixture_file_is_written_only_when_it_changes() {
+    fn a_fixture_file_is_written_only_when_it_changes() {
         check_rewrite("rewrite", |root, files| {
             fixture_tree::write_tree(root, files)
         });
     }
 
     negative_control!(
-    qa_m0_33_a_fixture_file_is_written_only_when_it_changes,
+    a_fixture_file_is_written_only_when_it_changes,
     "the pre-R-231 writer, which writes every file on every run, required to leave unchanged files alone",
     expected = "a fixture file whose content did not change was rewritten",
     check_rewrite("rewrite-control", write_always)
@@ -1257,12 +1257,12 @@ mod spawn_injected_grace {
     }
 
     #[test]
-    fn qa_m0_33_a_warm_build_of_an_unchanged_fixture_rebuilds_nothing() {
+    fn a_warm_build_of_an_unchanged_fixture_rebuilds_nothing() {
         check_warm_build("warm", |root, files| fixture_tree::write_tree(root, files));
     }
 
     negative_control!(
-    qa_m0_33_a_warm_build_of_an_unchanged_fixture_rebuilds_nothing,
+    a_warm_build_of_an_unchanged_fixture_rebuilds_nothing,
     "the pre-R-231 writer, which writes every file on every run, required to leave the build fresh",
     expected = "a warm build of an unchanged fixture rebuilt it",
     check_warm_build("warm-control", write_always)
@@ -1272,7 +1272,7 @@ mod spawn_injected_grace {
 /// No spawn starts while a stand-in is open for writing.
 #[cfg(unix)]
 mod no_spawn_during_write {
-        use std::fs::File;
+    use std::fs::File;
     use std::io::{self, Read};
     use std::path::{Path, PathBuf};
     use std::process::Command;
@@ -1346,12 +1346,12 @@ mod no_spawn_during_write {
     }
 
     #[test]
-    fn qa_m038_no_spawn_while_a_stand_in_is_open_for_writing() {
+    fn no_spawn_while_a_stand_in_is_open_for_writing() {
         check_spawn_held_back(write_executable);
     }
 
     validation::negative_control!(
-        qa_m038_no_spawn_while_a_stand_in_is_open_for_writing,
+        no_spawn_while_a_stand_in_is_open_for_writing,
         "the same stand-in written by a plain `std::fs::write`, which holds no spawn back",
         expected = "a child was spawned while the stand-in executable was open for writing",
         check_spawn_held_back(|path, contents| std::fs::write(path, contents))
@@ -1361,7 +1361,7 @@ mod no_spawn_during_write {
 /// The out-of-group grandchild is in its own process group at spawn.
 #[cfg(unix)]
 mod grandchild_own_group {
-        use std::path::Path;
+    use std::path::Path;
     use std::process::Command;
 
     use validation::negative_control;
@@ -1440,11 +1440,11 @@ mod grandchild_own_group {
     );
     }
 
-    /// qa_TASK-M0-26_r217's spawner (`qa_child`'s `r217_out_of_group`), starting the same `sleep 37`.
+    /// qa_TASK-M0-26_r217's spawner (`child_body`'s `grandchild_out_of_group`), starting the same `sleep 37`.
     const AT_SPAWN: &str = concat!(
         "\"",
-        env!("CARGO_BIN_EXE_qa_child"),
-        "\" r217_out_of_group \"$1/grandchild\" sleep 37 > /dev/null 2>&1"
+        env!("CARGO_BIN_EXE_child_body"),
+        "\" grandchild_out_of_group \"$1/grandchild\" sleep 37 > /dev/null 2>&1"
     );
 
     /// The old grandchild, leaving the group by perl's `setpgrp`, here 2 s late: what CI load did to it (R-276).
@@ -1454,12 +1454,12 @@ mod grandchild_own_group {
      > /dev/null 2>&1 & echo $! > \"$1/grandchild\"";
 
     #[test]
-    fn qa_m039_the_r217_grandchild_is_in_its_own_process_group_at_spawn() {
+    fn the_grandchild_is_in_its_own_process_group_at_spawn() {
         check_own_group_at_spawn(AT_SPAWN);
     }
 
     negative_control!(
-    qa_m039_the_r217_grandchild_is_in_its_own_process_group_at_spawn,
+    the_grandchild_is_in_its_own_process_group_at_spawn,
     "a grandchild that leaves its spawner's group by perl's setpgrp, 2 s late, required to be out of it at spawn",
     expected = "was not in a process group of its own at spawn",
     check_own_group_at_spawn(BY_PERL_LATE)

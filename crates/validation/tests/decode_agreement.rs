@@ -1062,12 +1062,12 @@ mod fragment_tier_n {
     }
 
     #[test]
-    fn qa_m229_worst_factor_of_finite_samples() {
+    fn worst_factor_of_finite_samples() {
         assert_eq!(worst_factor("finite", &[0.5, 3.0, 2.0]), 3.0);
     }
 
     negative_control!(
-        qa_m229_worst_factor_of_finite_samples,
+        worst_factor_of_finite_samples,
         "a NaN factor among the compared samples must be refused, not dropped by the reduction",
         expected = "is not finite",
         assert_eq!(worst_factor("one NaN", &[0.5, f64::NAN, 3.0]), 3.0)
@@ -1137,12 +1137,12 @@ mod fragment_tier_n {
     }
 
     #[test]
-    fn qa_m229_collision_windows_flat() {
+    fn collision_windows_flat() {
         check_windows(true);
     }
 
     negative_control!(
-        qa_m229_collision_windows_flat,
+        collision_windows_flat,
         "the per-operand form must fail the collision input",
         expected = "which exceeds the tolerance",
         check_windows(false)
@@ -1184,12 +1184,12 @@ mod fragment_tier_n {
     }
 
     #[test]
-    fn qa_m229_scramble_still_fails() {
+    fn scramble_still_fails() {
         check_scramble(37);
     }
 
     negative_control!(
-        qa_m229_scramble_still_fails,
+        scramble_still_fails,
         "with no scramble, no chart may disagree",
         expected = "shows no disagreement",
         check_scramble(0)
@@ -1348,12 +1348,12 @@ mod fragment_tier_n {
     }
 
     #[test]
-    fn qa_m229_wgsl_term_finite_and_twinned() {
+    fn wgsl_term_finite_and_twinned() {
         check_wgsl(true);
     }
 
     negative_control!(
-        qa_m229_wgsl_term_finite_and_twinned,
+        wgsl_term_finite_and_twinned,
         "the WGSL term without the separation's floor must be caught non-finite at the pole",
         expected = "is not finite and within",
         check_wgsl(false)

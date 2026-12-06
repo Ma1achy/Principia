@@ -1,7 +1,4 @@
-//! The helpers and checks `qa_TASK-M0-04.rs` shares with its controls in `qa_TASK-M0-04_controls.rs`, so each control
-//! runs the check it controls, not a copy of it (REQ-VAL-157; R-215). A `tests/*.rs` file is a crate of its own, so
-//! each includes this file with `#[path]`; every item here is used by both. The shader text is shared too, as an input
-//! the test and its controls both need (REQ-VAL-159; R-218).
+//! The helpers and checks the GPU harness tests share with their controls, so each control runs the check it controls, not a copy of it. The shader text is shared too, as an input the test and its controls both need.
 
 use std::process::{Command, Output};
 use validation::gpu::{AdapterInfo, GpuHarness, BACKEND_VAR};
@@ -19,17 +16,17 @@ pub fn diff_at(a: &[u32], b: &[u32]) -> Option<usize> {
     (0..a.len()).find(|&i| a[i] != b[i])
 }
 
-/// Runs the `qa_child` body `test` in a child process with the given environment changes (R-210).
+/// Runs the `child_body` body `test` in a child process with the given environment changes (R-210).
 pub fn child(test: &str, env: &[(&str, Option<&str>)]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_qa_child"));
-    cmd.arg(test.strip_prefix("qa_child_").expect("a qa_child body"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_child_body"));
+    cmd.arg(test.strip_prefix("child_body_").expect("a child_body body"));
     for (k, v) in env {
         match v {
             Some(v) => cmd.env(k, v),
             None => cmd.env_remove(k),
         };
     }
-    cmd.timed_output().expect("qa_child ran")
+    cmd.timed_output().expect("child_body ran")
 }
 
 /// The child's marker line, from `tag` to the end of its line (the child may print before it).
@@ -49,7 +46,7 @@ pub fn text(o: &Output) -> String {
 }
 
 pub fn open_with(value: Option<&str>) -> String {
-    let o = child("qa_child_open_harness", &[(BACKEND_VAR, value)]);
+    let o = child("child_body_open_harness", &[(BACKEND_VAR, value)]);
     let t = text(&o);
     assert!(o.status.success(), "child crashed: {t}");
     marker(&t, "QA_OPEN_")
@@ -68,7 +65,7 @@ pub fn first_draw(t: &str) -> String {
     marker(t, "QA_FIRST_DRAW")
 }
 
-/// `qa_gpu_harness_identity_round_trips_2_16_words_bit_exact`'s check.
+/// `gpu_harness_identity_round_trips_2_16_words_bit_exact`'s check.
 pub fn check_bit_exact(input: &[u32], out: &[u32], on: &AdapterInfo) {
     assert_eq!(
         diff_at(input, out),
@@ -77,12 +74,12 @@ pub fn check_bit_exact(input: &[u32], out: &[u32], on: &AdapterInfo) {
     );
 }
 
-/// `qa_gpu_harness_round_trips_lengths_off_the_workgroup_size`'s check.
+/// `gpu_harness_round_trips_lengths_off_the_workgroup_size`'s check.
 pub fn check_length(len: usize, input: &[u32], out: &[u32]) {
     assert_eq!(diff_at(input, out), None, "identity failed at length {len}");
 }
 
-/// `qa_gpu_harness_binds_several_inputs_in_order`'s check.
+/// `gpu_harness_binds_several_inputs_in_order`'s check.
 pub fn check_sub(want: &[u32], got: &[u32]) {
     assert_eq!(
         diff_at(want, got),
@@ -91,7 +88,7 @@ pub fn check_sub(want: &[u32], got: &[u32]) {
     );
 }
 
-/// `qa_gpu_harness_sees_extractbits_sign_extension_at_every_width`'s check at a width below 32, word `i`.
+/// `gpu_harness_sees_extractbits_sign_extension_at_every_width`'s check at a width below 32, word `i`.
 pub fn check_overloads_differ(s: u32, u: u32, w: u32, i: usize) {
     assert_ne!(
         s, u,
@@ -99,7 +96,7 @@ pub fn check_overloads_differ(s: u32, u: u32, w: u32, i: usize) {
     );
 }
 
-/// `qa_gpu_backend_env_governs_harness_new`'s check that `value` is refused.
+/// `gpu_backend_env_governs_harness_new`'s check that `value` is refused.
 pub fn check_refused(value: Option<&str>, line: &str) {
     assert!(
         line.starts_with("QA_OPEN_ERR"),
@@ -107,7 +104,7 @@ pub fn check_refused(value: Option<&str>, line: &str) {
     );
 }
 
-/// `qa_prop_seed_printed_and_rerun_through_the_environment`'s check.
+/// `prop_seed_printed_and_rerun_through_the_environment`'s check.
 pub fn check_same_draw(first: &str, again: &str) {
     assert_eq!(
         first, again,
@@ -115,13 +112,13 @@ pub fn check_same_draw(first: &str, again: &str) {
     );
 }
 
-/// `qa_prop_shared_config_runs_256_cases_marked_provisional`'s check on the counted cases.
+/// `prop_shared_config_runs_256_cases_marked_provisional`'s check on the counted cases.
 pub fn check_ran_256(n: u32) {
     assert_eq!(n, 256, "prop::run did not run R-203's 256 cases");
 }
 
-/// The identity kernel of `qa_gpu_harness_identity_round_trips_2_16_words_bit_exact` and
-/// `qa_gpu_harness_round_trips_lengths_off_the_workgroup_size`, with the faulty entry points their controls dispatch.
+/// The identity kernel of `gpu_harness_identity_round_trips_2_16_words_bit_exact` and
+/// `gpu_harness_round_trips_lengths_off_the_workgroup_size`, with the faulty entry points their controls dispatch.
 pub const IDENTITY: &str = r"
 @group(0) @binding(0) var<storage, read> input: array<u32>;
 @group(0) @binding(1) var<storage, read_write> output: array<u32>;
@@ -141,7 +138,7 @@ fn skip_last(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 ";
 
-/// `qa_gpu_harness_binds_several_inputs_in_order`'s kernel: `out = a - b`.
+/// `gpu_harness_binds_several_inputs_in_order`'s kernel: `out = a - b`.
 pub const SUB: &str = r"
 @group(0) @binding(0) var<storage, read> a: array<u32>;
 @group(0) @binding(1) var<storage, read> b: array<u32>;
@@ -152,7 +149,7 @@ fn sub(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 ";
 
-/// `qa_gpu_harness_sees_extractbits_sign_extension_at_every_width`'s two `extractBits` overloads, at a width per word.
+/// `gpu_harness_sees_extractbits_sign_extension_at_every_width`'s two `extractBits` overloads, at a width per word.
 pub const EXTRACT: &str = r"
 @group(0) @binding(0) var<storage, read> word: array<u32>;
 @group(0) @binding(1) var<storage, read> width: array<u32>;

@@ -996,12 +996,12 @@ mod fragment_as_compiled {
     }
 
     #[test]
-    fn qa_m226_latent_slices_dark_and_within_eps_phys() {
+    fn latent_slices_dark_and_within_eps_phys() {
         check_latent(None);
     }
 
     negative_control!(
-    qa_m226_latent_slices_dark_and_within_eps_phys,
+    latent_slices_dark_and_within_eps_phys,
     "an encode of momenta scaled by 1.001 breaks the inverse: the interior goes past ε_phys",
     expected = "past ε_phys",
     check_latent(Some((
@@ -1070,12 +1070,12 @@ mod fragment_as_compiled {
     }
 
     #[test]
-    fn qa_m226_le_feasibility_edge_is_tagged() {
+    fn le_feasibility_edge_is_tagged() {
         check_le(None);
     }
 
     negative_control!(
-        qa_m226_le_feasibility_edge_is_tagged,
+        le_feasibility_edge_is_tagged,
         "with the class's feasibility test cut the infeasible side is not tagged",
         expected = "not tagged feasibility",
         check_le(Some(("if (tag != 0u || tag_free != 0u) {", "if (false) {")))

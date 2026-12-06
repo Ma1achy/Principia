@@ -1144,14 +1144,14 @@ mod radial_gate {
     }
 
     #[test]
-    fn qa_radial_case_is_the_gates() {
+    fn radial_case_is_the_gates() {
         let f = radial();
         let t_end = f.delta_sync * f64::from(f.boundaries);
         check_case(&f.state, t_end);
     }
 
     negative_control!(
-        qa_radial_case_is_the_gates,
+        radial_case_is_the_gates,
         "the pair given momentum: no longer from rest",
         expected = "is not at rest",
         {
@@ -1243,12 +1243,12 @@ mod radial_gate {
     }
 
     #[test]
-    fn qa_radial_passage_meets_kepler() {
+    fn radial_passage_meets_kepler() {
         check_marches(check_kepler);
     }
 
     negative_control!(
-        qa_radial_passage_meets_kepler,
+        radial_passage_meets_kepler,
         "the analytic separation read at the run's start, as if the march had not moved",
         expected = "the radial Kepler orbit's",
         check_marches(|name, s, _t| check_kepler(name, s, 0.0))
@@ -1325,12 +1325,12 @@ mod radial_gate {
     }
 
     #[test]
-    fn qa_radial_gate_verdicts_and_regions() {
+    fn radial_gate_verdicts_and_regions() {
         check_gate("regularised");
     }
 
     negative_control!(
-        qa_radial_gate_verdicts_and_regions,
+        radial_gate_verdicts_and_regions,
         "the gate's reader pointed at the Cartesian read-out",
         expected = "Pass",
         check_gate("cartesian")
@@ -1380,12 +1380,12 @@ mod radial_gate {
     }
 
     #[test]
-    fn qa_radial_ladder_halves() {
+    fn radial_ladder_halves() {
         check_ladder(&[&[0.01, 0.01, 0.01, 0.01], &[0.00125, 0.0025, 0.005, 0.01]]);
     }
 
     negative_control!(
-        qa_radial_ladder_halves,
+        radial_ladder_halves,
         "the checked-in halving ladder offered as one that does not halve",
         expected = "passes the \"does not fall with η\" control",
         check_ladder(&[&LADDER])
@@ -1408,12 +1408,12 @@ mod radial_gate {
     }
 
     #[test]
-    fn qa_radial_falls_criterion() {
+    fn radial_falls_criterion() {
         check_falls(falls);
     }
 
     negative_control!(
-        qa_radial_falls_criterion,
+        radial_falls_criterion,
         "a criterion that never reads a fall",
         expected = "a first-order fall does not read as falling",
         check_falls(|_x: &[f64]| false)
@@ -1555,12 +1555,12 @@ mod radial_gate {
     }
 
     #[test]
-    fn qa_fd_hamiltonians_are_the_contracts() {
+    fn fd_hamiltonians_are_the_contracts() {
         check_hamiltonians(1.0);
     }
 
     negative_control!(
-        qa_fd_hamiltonians_are_the_contracts,
+        fd_hamiltonians_are_the_contracts,
         "Heggie's energy with its coupling term's sign flipped",
         expected = "is not (H − h)·R₀R₁R₂",
         check_hamiltonians(-1.0)
@@ -1654,12 +1654,12 @@ mod radial_gate {
     }
 
     #[test]
-    fn qa_fd_every_rate_can_fail() {
+    fn fd_every_rate_can_fail() {
         check_fd(false);
     }
 
     negative_control!(
-        qa_fd_every_rate_can_fail,
+        fd_every_rate_can_fail,
         "the baseline with the first momentum rate's sign flipped",
         expected = "the unedited rates fail",
         check_fd(true)
@@ -1720,12 +1720,12 @@ mod radial_gate {
     }
 
     #[test]
-    fn qa_floor_counts_every_floored_step() {
+    fn floor_counts_every_floored_step() {
         check_floor(0.5);
     }
 
     negative_control!(
-        qa_floor_counts_every_floored_step,
+        floor_counts_every_floored_step,
         "a TINY ten times the least pre-floor value offered as one below every value",
         expected = "below every pre-floor value floors",
         check_floor(10.0)
@@ -1763,12 +1763,12 @@ mod radial_gate {
     }
 
     #[test]
-    fn qa_floor_proposal_covers_heggie() {
+    fn floor_proposal_covers_heggie() {
         check_proposal(&propose_floor_heggie());
     }
 
     negative_control!(
-        qa_floor_proposal_covers_heggie,
+        floor_proposal_covers_heggie,
         "the proposal with its Eq. 20 rows dropped",
         expected = "the proposal has no row",
         {
@@ -1816,7 +1816,7 @@ mod radial_ladder {
     }
 
     #[test]
-    fn qa_radial_non_halving_ladder_refused() {
+    fn radial_non_halving_ladder_refused() {
         check_refused(&[
             // one rung: no fall to read
             &[0.01],
@@ -1835,7 +1835,7 @@ mod radial_ladder {
     }
 
     negative_control!(
-        qa_radial_non_halving_ladder_refused,
+        radial_non_halving_ladder_refused,
         "a ladder that halves exactly, offered as one to refuse",
         expected = "is not refused",
         check_refused(&[&[0.01, 0.005, 0.0025, 0.00125]])
@@ -1862,7 +1862,7 @@ mod radial_ladder {
     }
 
     #[test]
-    fn qa_radial_proposal_is_four() {
+    fn radial_proposal_is_four() {
         check_proposal(
             &[0.02, 0.01, 0.005, 0.0025, 0.00125, 0.000625, 0.0003125],
             4,
@@ -1870,7 +1870,7 @@ mod radial_ladder {
     }
 
     negative_control!(
-    qa_radial_proposal_is_four,
+    radial_proposal_is_four,
     "the proposal over a ladder stopping at η = 0.005, which cannot show four rungs from the gate's η",
     expected = "the proposal is not 4",
     check_proposal(&[0.02, 0.01, 0.005], 4)
@@ -1928,12 +1928,12 @@ mod radial_nonfinite {
     }
 
     #[test]
-    fn qa_fd_nan_rate_kept() {
+    fn fd_nan_rate_kept() {
         check_nan_kept(f64::NAN);
     }
 
     negative_control!(
-        qa_fd_nan_rate_kept,
+        fd_nan_rate_kept,
         "a finite wrong rate, 1e6, put where the NaN goes",
         expected = "the discrepancy is not NaN",
         check_nan_kept(1e6)
@@ -1950,13 +1950,13 @@ mod radial_nonfinite {
     }
 
     #[test]
-    fn qa_radial_no_vacuous_minimum() {
+    fn radial_no_vacuous_minimum() {
         // The gate's η is the finest rung: no sub-ladder of two rungs or more starts at it or finer.
         check_no_vacuous_minimum(&[0.02, REGION_ETA]);
     }
 
     negative_control!(
-        qa_radial_no_vacuous_minimum,
+        radial_no_vacuous_minimum,
         "the contract's seven-rung ladder, whose minimum stands on measured sub-ladders",
         expected = "a minimum proposed with no sub-ladder measured at it",
         check_no_vacuous_minimum(&validation::heggie::REGION_LADDER)

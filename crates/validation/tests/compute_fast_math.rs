@@ -7,10 +7,10 @@
 //!
 //! The probe is stateless (pitfalls §10): it certifies single divisions given identical inputs, not a trajectory.
 
-#[path = "support/qa_m0_04.rs"]
-mod qa_m0_04;
-#[path = "support/qa_m0_04_r2.rs"]
-mod qa_m0_04_r2;
+#[path = "support/harness_checks.rs"]
+mod harness_checks;
+#[path = "support/printout_checks.rs"]
+mod printout_checks;
 
 use engine::contract::fast_math::{CompiledModes, FastMath, StageMode};
 use engine::telemetry::session;
@@ -165,12 +165,12 @@ fn check_off_halfway(h: &GpuHarness, reference: Reference) {
 }
 
 #[test]
-fn qa_compute_fast_math_off_halfway_exact() {
+fn compute_fast_math_off_halfway_exact() {
     check_off_halfway(&harness(), correctly_rounded);
 }
 
 negative_control!(
-    qa_compute_fast_math_off_halfway_exact,
+    compute_fast_math_off_halfway_exact,
     "the halfway quotients compared with multiplication by f32(1/255), which differs on 94 columns",
     expected = "with compute fast-math off,",
     check_off_halfway(&harness(), reciprocal)
@@ -208,12 +208,12 @@ fn check_off_fuzzed(h: &GpuHarness, reference: Reference) {
 }
 
 #[test]
-fn qa_compute_fast_math_off_fuzzed_exact() {
+fn compute_fast_math_off_fuzzed_exact() {
     check_off_fuzzed(&harness(), correctly_rounded);
 }
 
 negative_control!(
-    qa_compute_fast_math_off_fuzzed_exact,
+    compute_fast_math_off_fuzzed_exact,
     "the fuzzed divisions compared with multiplication by the divisor's f32 reciprocal",
     expected = "with compute fast-math off,",
     check_off_fuzzed(&harness(), reciprocal)
@@ -251,13 +251,13 @@ fn check_fuzzed_set(ns: &[u32], ds: &[u32]) {
 }
 
 #[test]
-fn qa_compute_fast_math_fuzzed_set_shape() {
+fn compute_fast_math_fuzzed_set_shape() {
     let (ns, ds) = fuzzed();
     check_fuzzed_set(&ns, &ds);
 }
 
 negative_control!(
-    qa_compute_fast_math_fuzzed_set_shape,
+    compute_fast_math_fuzzed_set_shape,
     "a set with a subnormal divisor",
     expected = "the fuzzed set holds a division outside the normal range",
     {
@@ -315,12 +315,12 @@ fn check_switch_per_backend(h: &GpuHarness, flip: bool) {
 }
 
 #[test]
-fn qa_compute_fast_math_switch_per_backend() {
+fn compute_fast_math_switch_per_backend() {
     check_switch_per_backend(&harness(), false);
 }
 
 negative_control!(
-    qa_compute_fast_math_switch_per_backend,
+    compute_fast_math_switch_per_backend,
     "each setting required to compile to, and divide as, the other mode",
     expected = "the switch does not act as stated",
     check_switch_per_backend(&harness(), true)
@@ -348,12 +348,12 @@ fn check_default(h: &GpuHarness, default: FastMath) {
 }
 
 #[test]
-fn qa_compute_fast_math_default_off() {
+fn compute_fast_math_default_off() {
     check_default(&harness(), FastMath::default());
 }
 
 negative_control!(
-    qa_compute_fast_math_default_off,
+    compute_fast_math_default_off,
     "the setting on taken as the default",
     expected = "the compute fast-math default is not off",
     check_default(&harness(), FastMath::On)
@@ -445,14 +445,14 @@ fn check_header_is_the_dispatch(h: &GpuHarness, adapter: Option<&session::Adapte
 }
 
 #[test]
-fn qa_compute_fast_math_header_is_the_dispatch() {
+fn compute_fast_math_header_is_the_dispatch() {
     let h = harness();
     let adapter = h.session_adapter().expect("no session adapter").clone();
     check_header_is_the_dispatch(&h, Some(&adapter));
 }
 
 negative_control!(
-    qa_compute_fast_math_header_is_the_dispatch,
+    compute_fast_math_header_is_the_dispatch,
     "the header written as if no GPU were opened, so it records nothing compiled",
     expected = "the header does not record the dispatch as compiled",
     check_header_is_the_dispatch(&harness(), None)
@@ -505,7 +505,7 @@ mod gpu_backend_default {
     /// Unset selects the platform's backend and logs it; an explicit value overrides the default, including the backend
     /// that is not the platform's (R-206).
     #[test]
-    fn qa_r206_unset_defaults_by_platform_and_explicit_overrides() {
+    fn unset_defaults_by_platform_and_explicit_overrides() {
         let (name, want) = ruling_default();
         check_selects(None, want, name);
         let (other_name, other) = ruling_other();
@@ -514,7 +514,7 @@ mod gpu_backend_default {
     }
 
     validation::negative_control!(
-        qa_r206_unset_defaults_by_platform_and_explicit_overrides,
+        unset_defaults_by_platform_and_explicit_overrides,
         "an unset variable claimed to select the other platform's backend must fail",
         expected = "PRIN_GPU_BACKEND=None selected",
         {
@@ -552,7 +552,7 @@ mod gpu_backend_default {
     /// without validation's `dx12` feature; with it, R-862 (amending R-206) makes `dx12` select DX12. `dx13` is unknown in
     /// every build, so the unknown-value case keeps a witness whatever the features (REQ-TOOL-259).
     #[test]
-    fn qa_r206_unknown_value_is_still_an_error() {
+    fn unknown_value_is_still_an_error() {
         #[cfg(not(feature = "dx12"))]
         check_refused("dx12");
         #[cfg(feature = "dx12")]
@@ -575,7 +575,7 @@ mod gpu_backend_default {
     }
 
     validation::negative_control!(
-        qa_r206_unknown_value_is_still_an_error,
+        unknown_value_is_still_an_error,
         "a known backend name must not be refused",
         expected = "was accepted",
         check_refused(ruling_default().0)
@@ -585,7 +585,7 @@ mod gpu_backend_default {
     mod dx13_is_not_dx12 {
         use super::*;
         validation::negative_control!(
-            qa_r206_unknown_value_is_still_an_error,
+            unknown_value_is_still_an_error,
             "an unknown value must not pass as selecting DX12 with the dx12 feature",
             expected = "did not select DX12 with the dx12 feature",
             check_selects_dx12("dx13")
@@ -613,9 +613,9 @@ mod gpu_backend_default {
     }
 
     /// `GpuHarness::new()` opens the backend selected for this run's variable, set or unset. Its child path, which prints
-    /// the backend it opened for `qa_r206_harness_logs_the_backend_it_ran_on`, is the `qa_child` body `r206_opened` (R-213).
+    /// the backend it opened for `harness_logs_the_backend_it_ran_on`, is the `child_body` body `opened_backend` (R-213).
     #[test]
-    fn qa_r206_harness_opens_the_selected_backend() {
+    fn harness_opens_the_selected_backend() {
         let value = std::env::var(BACKEND_VAR).ok();
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
         let opened = h.adapter_info().backend;
@@ -623,7 +623,7 @@ mod gpu_backend_default {
     }
 
     validation::negative_control!(
-        qa_r206_harness_opens_the_selected_backend,
+        harness_opens_the_selected_backend,
         "an adapter on the other backend must not pass as the selected one",
         expected = "PRIN_GPU_BACKEND=None: opened",
         {
@@ -641,14 +641,14 @@ mod gpu_backend_default {
     mod dx12_opened_when_unset {
         use super::*;
         validation::negative_control!(
-        qa_r206_harness_opens_the_selected_backend,
+        harness_opens_the_selected_backend,
         "with the dx12 feature, a DX12 adapter opened while the variable is unset must not pass as the selected one",
         expected = "PRIN_GPU_BACKEND=None: opened Dx12",
         check_opened(None, wgpu::Backend::Dx12)
     );
     }
 
-    /// Runs the `qa_child` body `r206_opened` in a child with `PRIN_GPU_BACKEND` set to `value` (or removed); returns
+    /// Runs the `child_body` body `opened_backend` in a child with `PRIN_GPU_BACKEND` set to `value` (or removed); returns
     /// (stdout, stderr).
     fn run_child(value: Option<&str>) -> (String, String) {
         let (ok, out, err) = spawn_child(value);
@@ -658,13 +658,13 @@ mod gpu_backend_default {
 
     /// `run_child` without the success assertion: (success, stdout, stderr).
     fn spawn_child(value: Option<&str>) -> (bool, String, String) {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_qa_child"));
-        cmd.arg("r206_opened");
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_child_body"));
+        cmd.arg("opened_backend");
         match value {
             Some(v) => cmd.env(BACKEND_VAR, v),
             None => cmd.env_remove(BACKEND_VAR),
         };
-        let o = cmd.timed_output().expect("qa_child ran");
+        let o = cmd.timed_output().expect("child_body ran");
         let out = String::from_utf8_lossy(&o.stdout).into_owned();
         let err = String::from_utf8_lossy(&o.stderr).into_owned();
         (o.status.success(), out, err)
@@ -687,7 +687,7 @@ mod gpu_backend_default {
     /// "Log which backend was chosen, so a test run always says what it ran on" (R-206): `GpuHarness::new()` writes a
     /// line naming the backend to stderr, whether the variable is unset (the platform default) or set explicitly.
     #[test]
-    fn qa_r206_harness_logs_the_backend_it_ran_on() {
+    fn harness_logs_the_backend_it_ran_on() {
         let (name, _) = ruling_default();
         let shown = if name == "metal" { "Metal" } else { "Vulkan" };
         for value in [None, Some(name)] {
@@ -697,7 +697,7 @@ mod gpu_backend_default {
     }
 
     validation::negative_control!(
-        qa_r206_harness_logs_the_backend_it_ran_on,
+        harness_logs_the_backend_it_ran_on,
         "a run on the platform's backend must not pass as logging the other one",
         expected = "no stderr line says the run used",
         {
@@ -724,12 +724,12 @@ mod gpu_backend_default {
     /// "An explicit value still overrides" (R-206), at the harness: setting the other platform's backend does not open
     /// this platform's default.
     #[test]
-    fn qa_r206_harness_explicit_value_overrides_the_default() {
+    fn harness_explicit_value_overrides_the_default() {
         check_not_the_default(Some(ruling_other().0));
     }
 
     validation::negative_control!(
-        qa_r206_harness_explicit_value_overrides_the_default,
+        harness_explicit_value_overrides_the_default,
         "an unset variable opens the default, so it must fail the check",
         expected = "the harness opened the platform default",
         check_not_the_default(None)
@@ -738,8 +738,8 @@ mod gpu_backend_default {
 
 /// The GPU harness's readbacks and backend variable, and the shared property config's seed and case count.
 mod gpu_harness_and_prop {
-    use crate::qa_m0_04;
-    use qa_m0_04::*;
+    use crate::harness_checks;
+    use harness_checks::*;
     use validation::gpu::BACKEND_VAR;
     use validation::prop;
 
@@ -761,7 +761,7 @@ mod gpu_harness_and_prop {
 
     /// REQ-SYS-065 / acceptance `gpu_harness`: a WGSL identity dispatch round-trips 2^16 u32 words bit-exact.
     #[test]
-    fn qa_gpu_harness_identity_round_trips_2_16_words_bit_exact() {
+    fn gpu_harness_identity_round_trips_2_16_words_bit_exact() {
         let h = harness();
         let input = qa_fixture();
         assert_eq!(input.len(), 1 << 16);
@@ -778,7 +778,7 @@ mod gpu_harness_and_prop {
 
     /// The harness dispatches over the whole buffer, not only whole workgroups: lengths off the workgroup size.
     #[test]
-    fn qa_gpu_harness_round_trips_lengths_off_the_workgroup_size() {
+    fn gpu_harness_round_trips_lengths_off_the_workgroup_size() {
         let h = harness();
         let fixture = qa_fixture();
         for len in [1usize, 63, 64, 65, 1000, (1 << 16) - 1] {
@@ -797,7 +797,7 @@ mod gpu_harness_and_prop {
 
     /// `run_wgsl(module, entry, inputs)` takes several storage buffers; input k is binding k, output the next.
     #[test]
-    fn qa_gpu_harness_binds_several_inputs_in_order() {
+    fn gpu_harness_binds_several_inputs_in_order() {
         let h = harness();
         let a = qa_fixture();
         let b: Vec<u32> = a.iter().map(|w| w.rotate_left(7) ^ 0xA5A5_A5A5).collect();
@@ -817,7 +817,7 @@ mod gpu_harness_and_prop {
     /// (nothing to extend), and with bit 31 clear they agree at every width. The harness's reachable output includes the
     /// sign-extension failure.
     #[test]
-    fn qa_gpu_harness_sees_extractbits_sign_extension_at_every_width() {
+    fn gpu_harness_sees_extractbits_sign_extension_at_every_width() {
         let h = harness();
         let base = qa_fixture();
         let widths: Vec<u32> = (0..base.len()).map(|i| 1 + (i as u32 % 32)).collect();
@@ -874,7 +874,7 @@ mod gpu_harness_and_prop {
     );
     }
 
-    /// The closing control of `qa_gpu_backend_env_governs_harness_new`: `line`, the harness's outcome for the backend
+    /// The closing control of `gpu_backend_env_governs_harness_new`: `line`, the harness's outcome for the backend
     /// this run was given (`current`, or the platform default, R-206), opened exactly that backend. With validation's
     /// `dx12` feature, `dx12` (the PC's DX12 run, TASK-M0-58) may instead fail for want of a DX12 adapter (R-862).
     fn check_configured_backend_opens(current: &str, line: &str) {
@@ -898,7 +898,7 @@ mod gpu_harness_and_prop {
     /// amending R-206). Unset opens the platform's backend and logs that it was the default (R-206); `metal` and `vulkan`
     /// select that backend and never another.
     #[test]
-    fn qa_gpu_backend_env_governs_harness_new() {
+    fn gpu_backend_env_governs_harness_new() {
         #[cfg(feature = "dx12")]
         check_dx12_opens_dx12_or_no_adapter(&open_with(Some("dx12")));
         #[cfg(not(feature = "dx12"))]
@@ -929,7 +929,7 @@ mod gpu_harness_and_prop {
                 );
             }
         }
-        let unset = text(&child("qa_child_open_harness", &[(BACKEND_VAR, None)]));
+        let unset = text(&child("child_body_open_harness", &[(BACKEND_VAR, None)]));
         let default = platform_default();
         let shown = if default == "metal" {
             "Metal"
@@ -969,13 +969,16 @@ mod gpu_harness_and_prop {
     /// Acceptance `prop_seed`: a property made to fail prints the seed it failed on, and re-running with that seed the
     /// way the message says (`PROPTEST_RNG_SEED=<seed>`, a fresh process) fails on the same case.
     #[test]
-    fn qa_prop_seed_printed_and_rerun_through_the_environment() {
-        let first = child("qa_child_failing_property", &[("PROPTEST_RNG_SEED", None)]);
+    fn prop_seed_printed_and_rerun_through_the_environment() {
+        let first = child(
+            "child_body_failing_property",
+            &[("PROPTEST_RNG_SEED", None)],
+        );
         let t1 = text(&first);
         assert!(!first.status.success(), "the failing property passed: {t1}");
         let seed = seed_in(&t1);
         let again = child(
-            "qa_child_failing_property",
+            "child_body_failing_property",
             &[("PROPTEST_RNG_SEED", Some(&seed.to_string()))],
         );
         let t2 = text(&again);
@@ -987,7 +990,7 @@ mod gpu_harness_and_prop {
         check_same_draw(&first_draw(&t1), &first_draw(&t2));
         // Control: another seed draws a different first failing case, so the match above is the seed's doing.
         let other = child(
-            "qa_child_failing_property",
+            "child_body_failing_property",
             &[("PROPTEST_RNG_SEED", Some(&(seed ^ 0xDEAD_BEEF).to_string()))],
         );
         assert_ne!(
@@ -1018,7 +1021,7 @@ mod gpu_harness_and_prop {
     mod dx12_opened_another_backend {
         use super::*;
         validation::negative_control!(
-        qa_gpu_backend_env_governs_harness_new,
+        gpu_backend_env_governs_harness_new,
         "the platform's own backend, opened, must not pass as dx12's outcome with the dx12 feature",
         expected = "with the dx12 feature opened another backend",
         check_dx12_opens_dx12_or_no_adapter(&open_with(Some(platform_default())))
@@ -1029,7 +1032,7 @@ mod gpu_harness_and_prop {
     mod no_vulkan_adapter_is_not_no_dx12_adapter {
         use super::*;
         validation::negative_control!(
-        qa_gpu_backend_env_governs_harness_new,
+        gpu_backend_env_governs_harness_new,
         "a refusal for want of another backend's adapter must not pass as dx12's no-adapter outcome",
         expected = "with the dx12 feature opened another backend or failed otherwise",
         check_dx12_opens_dx12_or_no_adapter(
@@ -1042,7 +1045,7 @@ mod gpu_harness_and_prop {
     mod configured_dx12_opened_another_backend {
         use super::*;
         validation::negative_control!(
-        qa_gpu_backend_env_governs_harness_new,
+        gpu_backend_env_governs_harness_new,
         "with the dx12 feature, a run configured for dx12 whose harness opened the platform's backend must fail the \
          closing control",
         expected = "PRIN_GPU_BACKEND=dx12 with the dx12 feature opened another backend",
@@ -1054,7 +1057,7 @@ mod gpu_harness_and_prop {
     mod marked_confirmed {
         use super::*;
         validation::negative_control!(
-        qa_prop_shared_config_runs_256_cases_marked_provisional,
+        prop_shared_config_runs_256_cases_marked_provisional,
         "the status line prop.rs prints while CASES is provisional, with the flag off",
         expected = "status hides value or its confirmed status (R-376)",
         check_marked_confirmed(
@@ -1068,7 +1071,7 @@ mod gpu_harness_and_prop {
     mod flag_provisional {
         use super::*;
         validation::negative_control!(
-            qa_prop_shared_config_runs_256_cases_marked_provisional,
+            prop_shared_config_runs_256_cases_marked_provisional,
             "CASES_PROVISIONAL still true",
             expected =
                 "256 was confirmed at the M0 gate (R-376), yet CASES is still marked provisional",
@@ -1078,9 +1081,9 @@ mod gpu_harness_and_prop {
 
     /// REQ-VAL-151 / R-203: the shared config runs 256 cases per property, and says the value is confirmed: the human
     /// confirmed 256 at the M0 gate (R-376), so it is no longer marked provisional (R-182). The test keeps its name, which
-    /// `qa_TASK-M0-04_controls.rs` and `qa_TASK-M0-25.rs` cite; what it asserts is R-376's.
+    /// the GPU harness tests cite; what it asserts is R-376's.
     #[test]
-    fn qa_prop_shared_config_runs_256_cases_marked_provisional() {
+    fn prop_shared_config_runs_256_cases_marked_provisional() {
         use std::sync::atomic::{AtomicU32, Ordering};
         let n = AtomicU32::new(0);
         prop::run(&proptest::prelude::any::<u64>(), |_| {
@@ -1117,10 +1120,10 @@ mod gpu_harness_and_prop {
 
 #[cfg(feature = "controls")]
 mod gpu_harness_and_prop_controls {
-    use crate::qa_m0_04;
-    use crate::qa_m0_04_r2;
-    use qa_m0_04::*;
-    use qa_m0_04_r2::*;
+    use crate::harness_checks;
+    use crate::printout_checks;
+    use harness_checks::*;
+    use printout_checks::*;
     use std::sync::atomic::{AtomicU32, Ordering};
     use validation::negative_control;
     use validation::prop;
@@ -1133,7 +1136,7 @@ mod gpu_harness_and_prop_controls {
     }
 
     negative_control!(
-        qa_gpu_harness_identity_round_trips_2_16_words_bit_exact,
+        gpu_harness_identity_round_trips_2_16_words_bit_exact,
         "a dispatch that flips one low bit must fail the bit-exact check",
         expected = "identity is not bit-exact",
         {
@@ -1145,7 +1148,7 @@ mod gpu_harness_and_prop_controls {
     );
 
     negative_control!(
-    qa_gpu_harness_round_trips_lengths_off_the_workgroup_size,
+    gpu_harness_round_trips_lengths_off_the_workgroup_size,
     "a dispatch that leaves the last word unwritten must fail at a length off the workgroup size",
     expected = "identity failed at length 65",
     {
@@ -1156,7 +1159,7 @@ mod gpu_harness_and_prop_controls {
 );
 
     negative_control!(
-        qa_gpu_harness_binds_several_inputs_in_order,
+        gpu_harness_binds_several_inputs_in_order,
         "inputs bound in the swapped order must fail the a - b check",
         expected = "a - b is wrong: inputs bound out of order or lost",
         {
@@ -1169,7 +1172,7 @@ mod gpu_harness_and_prop_controls {
     );
 
     negative_control!(
-    qa_gpu_harness_sees_extractbits_sign_extension_at_every_width,
+    gpu_harness_sees_extractbits_sign_extension_at_every_width,
     "with bit 31 clear there is no sign to extend, so the overloads agree and the check must fail",
     expected = "i32 and u32 overloads agree at width",
     {
@@ -1185,7 +1188,7 @@ mod gpu_harness_and_prop_controls {
 );
 
     negative_control!(
-        qa_gpu_backend_env_governs_harness_new,
+        gpu_backend_env_governs_harness_new,
         "the platform's own backend opens a device, so the refusal check must fail on it",
         expected = "opened a device",
         {
@@ -1195,13 +1198,13 @@ mod gpu_harness_and_prop_controls {
     );
 
     negative_control!(
-        qa_prop_seed_printed_and_rerun_through_the_environment,
+        prop_seed_printed_and_rerun_through_the_environment,
         "two different seeds must fail the same-failing-case check",
         expected = "the printed seed did not reproduce the failing case",
         {
             let draw = |seed: &str| {
                 first_draw(&text(&child(
-                    "qa_child_failing_property",
+                    "child_body_failing_property",
                     &[("PROPTEST_RNG_SEED", Some(seed))],
                 )))
             };
@@ -1210,7 +1213,7 @@ mod gpu_harness_and_prop_controls {
     );
 
     negative_control!(
-        qa_prop_shared_config_runs_256_cases_marked_provisional,
+        prop_shared_config_runs_256_cases_marked_provisional,
         "a runner of 255 cases must fail the 256-case count",
         expected = "prop::run did not run R-203's 256 cases",
         {
@@ -1229,7 +1232,7 @@ mod gpu_harness_and_prop_controls {
     );
 
     negative_control!(
-        qa_adapter_info_printout_names_the_backend,
+        adapter_info_printout_names_the_backend,
         "a Metal adapter's printout must fail the check that it names Vulkan",
         expected = "adapter info does not name Vulkan",
         {
@@ -1238,7 +1241,7 @@ mod gpu_harness_and_prop_controls {
     );
 
     negative_control!(
-    qa_prop_case_count_is_not_replaced_by_proptest_cases,
+    prop_case_count_is_not_replaced_by_proptest_cases,
     "a shared count replaced as the default runner's is by PROPTEST_CASES=3 must fail the 256-case check",
     expected = "PROPTEST_CASES=3 changed the shared case count",
     {
@@ -1254,14 +1257,14 @@ mod gpu_harness_and_prop_controls {
 
 /// The adapter printout names the backend, and a `PROPTEST_CASES` variable does not replace the shared case count.
 mod adapter_printout_and_cases {
-    use crate::qa_m0_04_r2;
-    use qa_m0_04_r2::*;
+    use crate::printout_checks;
+    use printout_checks::*;
     use validation::gpu::{AdapterInfo, GpuHarness};
 
     /// REQ-SYS-065: the printed adapter info names the backend, the adapter and the driver, so the CI log shows which
     /// backend each GPU job ran on.
     #[test]
-    fn qa_adapter_info_printout_names_the_backend() {
+    fn adapter_info_printout_names_the_backend() {
         for (backend, name) in [
             (wgpu::Backend::Metal, "Metal"),
             (wgpu::Backend::Vulkan, "Vulkan"),
@@ -1290,7 +1293,7 @@ mod adapter_printout_and_cases {
         check_live_names_selected(var.as_deref(), h.adapter_info());
     }
 
-    /// `qa_adapter_info_printout_names_the_backend`'s live check: `live`'s printout names the backend that `var`, the
+    /// `adapter_info_printout_names_the_backend`'s live check: `live`'s printout names the backend that `var`, the
     /// value of `PRIN_GPU_BACKEND`, selected (unset: the platform default, R-206; `dx12` only with validation's `dx12`
     /// feature, R-862) and the adapter's name.
     fn check_live_names_selected(var: Result<&str, &std::env::VarError>, live: &AdapterInfo) {
@@ -1316,7 +1319,7 @@ mod adapter_printout_and_cases {
     mod dx12_printout_names_another_backend {
         use super::*;
         validation::negative_control!(
-        qa_adapter_info_printout_names_the_backend,
+        adapter_info_printout_names_the_backend,
         "with the dx12 feature, a run given dx12 whose adapter info names another backend must fail",
         expected = "does not name Dx12 and its adapter",
         check_live_names_selected(Ok("dx12"), &info(wgpu::Backend::Metal))
@@ -1326,7 +1329,7 @@ mod adapter_printout_and_cases {
     /// REQ-VAL-151 / R-203: the shared config runs the calibrated 256 cases per property even when proptest's own
     /// `PROPTEST_CASES` says otherwise, so no environment silently replaces the value the human confirms at the M0 gate.
     #[test]
-    fn qa_prop_case_count_is_not_replaced_by_proptest_cases() {
+    fn prop_case_count_is_not_replaced_by_proptest_cases() {
         for n in ["3", "1000"] {
             let line = counts_with(n);
             check_count_kept(n, &line);
@@ -1348,11 +1351,11 @@ mod prop_failure_draw {
 
     /// The first failing draw the `failing_property` body prints, run with `PROPTEST_RNG_SEED=seed`.
     fn first_failing_draw(seed: &str) -> u32 {
-        let o = Command::new(env!("CARGO_BIN_EXE_qa_child"))
+        let o = Command::new(env!("CARGO_BIN_EXE_child_body"))
             .arg("failing_property")
             .env("PROPTEST_RNG_SEED", seed)
             .timed_output()
-            .expect("run qa_child");
+            .expect("run child_body");
         let t = format!(
             "{}{}",
             String::from_utf8_lossy(&o.stdout),
@@ -1369,7 +1372,7 @@ mod prop_failure_draw {
             .unwrap_or_else(|| panic!("the failing draw is not a u32: {t}"))
     }
 
-    /// The property moved from `qa_TASK-M0-04.rs` fails exactly on draws with `x % 7 == 3`.
+    /// The property fails exactly on draws with `x % 7 == 3`.
     fn check_fails_as_moved(draw: u32) {
         assert_eq!(
             draw % 7,
@@ -1382,14 +1385,14 @@ mod prop_failure_draw {
     /// failing draw it prints is one the property it was moved from fails on (`x % 7 == 3`, one draw in seven), so the
     /// parent's seed test reproduces a case reached after passing draws, not merely the first draw.
     #[test]
-    fn qa_m0_25_moved_failing_property_reports_a_draw_the_property_fails_on() {
+    fn moved_failing_property_reports_a_draw_the_property_fails_on() {
         for seed in ["1", "2", "3", "12345", "18446744073709551615"] {
             check_fails_as_moved(first_failing_draw(seed));
         }
     }
 
     negative_control!(
-        qa_m0_25_moved_failing_property_reports_a_draw_the_property_fails_on,
+        moved_failing_property_reports_a_draw_the_property_fails_on,
         "the draw after the reported one is not 3 mod 7, so the check must fail on it",
         expected = "is not one the moved property (x % 7 == 3) fails on",
         check_fails_as_moved(first_failing_draw("1").wrapping_add(1))
@@ -1473,7 +1476,7 @@ mod dx12_opt_in {
 
     /// REQ-SYS-097: this build's own reading of `PRIN_GPU_BACKEND=dx12`, through both of the harness's parsers.
     #[test]
-    fn qa_m0_57_dx12_as_this_build_reads_it() {
+    fn dx12_as_this_build_reads_it() {
         check_dx12(&this_build, FEATURE);
         let from = backend_from(Some("dx12")).map_err(|e| e.to_string());
         assert_eq!(
@@ -1487,7 +1490,7 @@ mod dx12_opt_in {
     }
 
     validation::negative_control!(
-        qa_m0_57_dx12_as_this_build_reads_it,
+        dx12_as_this_build_reads_it,
         "this build read as the other one",
         expected = "dx12 with",
         check_dx12(&this_build, !FEATURE)
@@ -1496,7 +1499,7 @@ mod dx12_opt_in {
     /// A build without the feature refuses `dx12` naming the variable and the feature, read through the library's
     /// both-arms entry so that it is tested in the feature build too.
     #[test]
-    fn qa_m0_57_dx12_refusal_names_the_feature() {
+    fn dx12_refusal_names_the_feature() {
         check_names_the_feature(&default_build_refusal("dx12"));
     }
 
@@ -1508,7 +1511,7 @@ mod dx12_opt_in {
     }
 
     validation::negative_control!(
-        qa_m0_57_dx12_refusal_names_the_feature,
+        dx12_refusal_names_the_feature,
         "an unknown value's refusal, which names the variable and no feature",
         expected = "does not name the feature",
         check_names_the_feature(&default_build_refusal("gl"))
@@ -1526,7 +1529,7 @@ mod dx12_opt_in {
     }
 
     #[test]
-    fn qa_m0_57_unset_never_selects_dx12() {
+    fn unset_never_selects_dx12() {
         check_unset(&this_build);
         for feature in [false, true] {
             check_unset(&|v| {
@@ -1536,7 +1539,7 @@ mod dx12_opt_in {
     }
 
     validation::negative_control!(
-        qa_m0_57_unset_never_selects_dx12,
+        unset_never_selects_dx12,
         "unset read as dx12 in a build with the feature",
         expected = "selected DX12",
         check_unset(
@@ -1545,16 +1548,16 @@ mod dx12_opt_in {
         )
     );
 
-    /// The `qa_child` body `open_harness` (`GpuHarness::new()`) with `PRIN_GPU_BACKEND` set to `value` or removed: its
+    /// The `child_body` body `open_harness` (`GpuHarness::new()`) with `PRIN_GPU_BACKEND` set to `value` or removed: its
     /// marker line and its whole output.
     fn open_harness(value: Option<&str>) -> (String, String) {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_qa_child"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_child_body"));
         cmd.arg("open_harness");
         match value {
             Some(v) => cmd.env(BACKEND_VAR, v),
             None => cmd.env_remove(BACKEND_VAR),
         };
-        let o = cmd.timed_output().expect("qa_child ran");
+        let o = cmd.timed_output().expect("child_body ran");
         let text = format!(
             "{}{}",
             String::from_utf8_lossy(&o.stdout),
@@ -1599,13 +1602,13 @@ mod dx12_opt_in {
 
     /// REQ-SYS-097 at `GpuHarness::new()` itself, not only its parser.
     #[test]
-    fn qa_m0_57_harness_reads_dx12_as_this_build() {
+    fn harness_reads_dx12_as_this_build() {
         let (line, text) = open_harness(Some("dx12"));
         check_harness(FEATURE, &line, &text);
     }
 
     validation::negative_control!(
-        qa_m0_57_harness_reads_dx12_as_this_build,
+        harness_reads_dx12_as_this_build,
         "the harness's output for an unset variable, which opens the platform's backend",
         expected = "dx12 at the harness",
         {
@@ -1684,7 +1687,7 @@ mod dx12_opt_in {
     const CRATES: [&str; 3] = ["engine", "gui", "validation"];
 
     #[test]
-    fn qa_m0_57_manifests_declare_dx12_off_by_default() {
+    fn manifests_declare_dx12_off_by_default() {
         for name in CRATES {
             let path = root().join("crates").join(name).join("Cargo.toml");
             let manifest = std::fs::read_to_string(&path)
@@ -1706,7 +1709,7 @@ mod dx12_opt_in {
     }
 
     validation::negative_control!(
-        qa_m0_57_manifests_declare_dx12_off_by_default,
+        manifests_declare_dx12_off_by_default,
         "a manifest whose dx12 feature is on by default",
         expected = "is on by default",
         {
@@ -1721,7 +1724,7 @@ mod dx12_opt_in {
     /// The other ways a manifest can miss the opt-in each fail the check: DX12 in wgpu's base features, the feature
     /// enabling nothing of wgpu's, no feature, and the feature undocumented.
     #[test]
-    fn qa_m0_57_manifest_check_sees_each_miss() {
+    fn manifest_check_sees_each_miss() {
         for (edit, message) in [
             (
                 ("\"vulkan\"] }", "\"vulkan\", \"dx12\"] }"),
@@ -1749,7 +1752,7 @@ mod dx12_opt_in {
     }
 
     validation::negative_control!(
-        qa_m0_57_manifest_check_sees_each_miss,
+        manifest_check_sees_each_miss,
         "the manifest as the deliverable has it, which the check passes",
         expected = "the check refused nothing",
         {
@@ -1769,7 +1772,7 @@ mod dx12_opt_in {
 
     /// Every wgpu dependency in the workspace keeps DX12 out of its base features, so a default build has no DX12.
     #[test]
-    fn qa_m0_57_no_crate_builds_dx12_by_default() {
+    fn no_crate_builds_dx12_by_default() {
         let mut manifests = vec![root().join("xtask/Cargo.toml")];
         for entry in std::fs::read_dir(root().join("crates")).expect("crates/") {
             let path = entry.expect("an entry").path().join("Cargo.toml");
@@ -1789,7 +1792,7 @@ mod dx12_opt_in {
     }
 
     validation::negative_control!(
-        qa_m0_57_no_crate_builds_dx12_by_default,
+        no_crate_builds_dx12_by_default,
         "a wgpu line with DX12 in its base features",
         expected = "wgpu's DX12 backend is in the default build",
         {
@@ -1814,7 +1817,7 @@ mod dx12_opt_in {
     }
 
     #[test]
-    fn qa_m0_57_values_documented_local_testing_only() {
+    fn values_documented_local_testing_only() {
         for file in [
             "crates/validation/src/gpu.rs",
             "crates/gui/src/mock/canvas.rs",
@@ -1825,7 +1828,7 @@ mod dx12_opt_in {
     }
 
     validation::negative_control!(
-    qa_m0_57_values_documented_local_testing_only,
+    values_documented_local_testing_only,
     "module docs naming the variable's values without R-862's words",
     expected = "do not document dx12",
     check_documented(
@@ -1891,12 +1894,12 @@ mod api_from_opened_backend {
     }
 
     #[test]
-    fn qa_the_api_comes_from_the_opened_backend() {
+    fn the_api_comes_from_the_opened_backend() {
         check_api_of(|info| header_api(info.backend));
     }
 
     negative_control!(
-        qa_the_api_comes_from_the_opened_backend,
+        the_api_comes_from_the_opened_backend,
         "the API read through the session header, as the fast-math checks read it before",
         expected = "a discrete Metal adapter's API is misread",
         check_api_of(|info| session_adapter(info, wgpu::Features::empty())
@@ -2007,7 +2010,7 @@ fn mix(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
-    fn qa_reuse_unwritten_words_read_the_cases_sentinel() {
+    fn reuse_unwritten_words_read_the_cases_sentinel() {
         let h = harness();
         let (prepared, cases) = stale_cases(&h);
         for (input, sentinel) in &cases {
@@ -2017,7 +2020,7 @@ fn mix(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     negative_control!(
-    qa_reuse_unwritten_words_read_the_cases_sentinel,
+    reuse_unwritten_words_read_the_cases_sentinel,
     "the output a case writing nothing would read with no sentinel fill (the previous case's) must fail",
     expected = "stale output",
     {
@@ -2044,7 +2047,7 @@ fn mix(@builtin(global_invocation_id) id: vec3<u32>) {
 
     /// Each load, after a run that wrote every word, fills the whole output with its own sentinel.
     #[test]
-    fn qa_reuse_load_fills_every_word_with_its_sentinel() {
+    fn reuse_load_fills_every_word_with_its_sentinel() {
         let h = harness();
         let input = evens(3);
         let prepared = h.prepare(PARTIAL_WGSL, "partial", &[&input]);
@@ -2056,7 +2059,7 @@ fn mix(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     negative_control!(
-        qa_reuse_load_fills_every_word_with_its_sentinel,
+        reuse_load_fills_every_word_with_its_sentinel,
         "the output of a run with no load after it, read as if loaded, must fail",
         expected = "load did not fill the output with the sentinel",
         {
@@ -2098,7 +2101,7 @@ fn mix(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
-    fn qa_reuse_load_refuses_other_lengths_and_counts() {
+    fn reuse_load_refuses_other_lengths_and_counts() {
         let h = harness();
         let (a, b) = (words(5, N), words(6, N));
         let long = words(7, N + 1);
@@ -2117,7 +2120,7 @@ fn mix(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     negative_control!(
-    qa_reuse_load_refuses_other_lengths_and_counts,
+    reuse_load_refuses_other_lengths_and_counts,
     "a load of the prepared lengths and count, which must be taken, must fail the refusal check",
     expected = "load accepted inputs",
     {
@@ -2165,7 +2168,7 @@ fn mix(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
-    fn qa_reuse_each_case_matches_a_fresh_pipeline() {
+    fn reuse_each_case_matches_a_fresh_pipeline() {
         let h = harness();
         let cases = leak_cases();
         let (a0, b0) = &cases[0];
@@ -2179,7 +2182,7 @@ fn mix(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     negative_control!(
-    qa_reuse_each_case_matches_a_fresh_pipeline,
+    reuse_each_case_matches_a_fresh_pipeline,
     "the previous case's output, what a load that never reached `b` gives, must fail the case's check",
     expected = "reload leaked state",
     {

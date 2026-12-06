@@ -279,12 +279,12 @@ mod fragment_presets {
     }
 
     #[test]
-    fn qa_m225_chart_z_is_the_definition() {
+    fn chart_z_is_the_definition() {
         check_chart_z(false);
     }
 
     negative_control!(
-        qa_m225_chart_z_is_the_definition,
+        chart_z_is_the_definition,
         "the latent slice with q1 and q2 exchanged must not match",
         expected = "colour_composition §3 defines",
         check_chart_z(true)
@@ -406,12 +406,12 @@ mod fragment_presets {
     }
 
     #[test]
-    fn qa_m225_decode_preset_panels() {
+    fn decode_preset_panels() {
         check_panels(false);
     }
 
     negative_control!(
-        qa_m225_decode_preset_panels,
+        decode_preset_panels,
         "the latent chart's z panel held to the hatch must fail",
         expected = "the z panel's hatch is false",
         check_panels(true)
@@ -584,12 +584,12 @@ mod fragment_presets {
     }
 
     #[test]
-    fn qa_m225_decode_off_lattice_and_pole() {
+    fn decode_off_lattice_and_pole() {
         check_off_lattice(false);
     }
 
     negative_control!(
-        qa_m225_decode_off_lattice_and_pole,
+        decode_off_lattice_and_pole,
         "a reference at the mirrored point must fail",
         expected = "decodeOnly",
         check_off_lattice(true)
@@ -710,12 +710,12 @@ mod fragment_presets {
     }
 
     #[test]
-    fn qa_m225_agreement_tests_each_operand_on_its_bits() {
+    fn agreement_tests_each_operand_on_its_bits() {
         check_operands(|s| s);
     }
 
     negative_control!(
-        qa_m225_agreement_tests_each_operand_on_its_bits,
+        agreement_tests_each_operand_on_its_bits,
         "the preset's WGSL without V₀'s bit test must be found",
         expected = "the bits say false",
         check_operands(|s| {
@@ -847,12 +847,12 @@ mod fragment_presets {
     }
 
     #[test]
-    fn qa_m225_fragment_encode_of_fragment_decode() {
+    fn fragment_encode_of_fragment_decode() {
         check_roundtrip(false);
     }
 
     negative_control!(
-        qa_m225_fragment_encode_of_fragment_decode,
+        fragment_encode_of_fragment_decode,
         "the fragment's z read one component off must be found",
         expected = "decodes to",
         check_roundtrip(true)
@@ -987,7 +987,7 @@ mod fragment_presets {
     }
 
     #[test]
-    fn qa_m225_read_side_shape_is_the_translation() {
+    fn read_side_shape_is_the_translation() {
         let root = root();
         let read_side =
             std::fs::read_to_string(root.join("crates/render/frag/generated/read_side.wgsl"))
@@ -1027,7 +1027,7 @@ mod fragment_presets {
     }
 
     negative_control!(
-        qa_m225_read_side_shape_is_the_translation,
+        read_side_shape_is_the_translation,
         "a mu_rho formula planted in a .wgsl file must be found",
         expected = "a hand-written shape formula",
         check_shape_scan(
@@ -1039,7 +1039,7 @@ mod fragment_presets {
     mod read_rs_plant {
         use super::*;
         negative_control!(
-            qa_m225_read_side_shape_is_the_translation,
+            read_side_shape_is_the_translation,
             "a mu_rho formula planted in a string of read.rs must be found",
             expected = "a hand-written shape formula",
             check_shape_scan(
@@ -1140,12 +1140,12 @@ mod fragment_presets {
     }
 
     #[test]
-    fn qa_m225_generated_snippets_have_no_infinite_literal() {
+    fn generated_snippets_have_no_infinite_literal() {
         check_snippets_literals("");
     }
 
     negative_control!(
-        qa_m225_generated_snippets_have_no_infinite_literal,
+        generated_snippets_have_no_infinite_literal,
         "a V written as 1/0 must be found",
         expected = "an infinity written as 1/0",
         check_snippets_literals("\nfn planted_v() -> f32 { return -1f / 0f; }\n")
@@ -1154,7 +1154,7 @@ mod fragment_presets {
     mod infinite_literal_plant {
         use super::*;
         negative_control!(
-            qa_m225_generated_snippets_have_no_infinite_literal,
+            generated_snippets_have_no_infinite_literal,
             "a literal past f32's range must be found",
             expected = "an infinite literal",
             check_snippets_literals("\nconst PLANTED: f32 = -1e39f;\n")

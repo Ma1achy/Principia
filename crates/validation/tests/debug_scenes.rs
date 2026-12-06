@@ -532,7 +532,7 @@ mod structural_fixtures {
     }
 
     #[test]
-    fn qa_every_uncased_debug_view_has_its_structural_fixture() {
+    fn every_uncased_debug_view_has_its_structural_fixture() {
         let ids = uncased();
         // The views left out of the showcase are exactly the structural views.
         let mut got: Vec<&str> = ids.iter().map(|id| id.as_str()).collect();
@@ -551,7 +551,7 @@ mod structural_fixtures {
     }
 
     negative_control!(
-        qa_every_uncased_debug_view_has_its_structural_fixture,
+        every_uncased_debug_view_has_its_structural_fixture,
         "a structural view whose debug-views fixture is missing",
         expected = "the debug view `debug/s_depth` has no debug-views fixture",
         {

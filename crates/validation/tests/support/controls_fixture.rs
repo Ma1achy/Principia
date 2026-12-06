@@ -1,6 +1,4 @@
-//! The fixture copy and the `cargo xtask controls` run that `qa_TASK-M0-21.rs` and `qa_TASK-M0-21_r2.rs` share with
-//! their controls in `qa_TASK-M0-21_controls.rs` (REQ-VAL-157; R-215). A `tests/*.rs` file is a crate of its own, so
-//! each includes this file with `#[path]`; every item here is used by each of the three.
+//! The fixture copy and the `cargo xtask controls` run that the controls-pairing tests share with their controls. Included with `#[path]`; every item here is used by each user.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

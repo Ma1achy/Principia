@@ -1228,12 +1228,12 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_table1_keeps_every_row_with_its_page() {
+    fn table1_keeps_every_row_with_its_page() {
         check_every_row(&rows());
     }
 
     negative_control!(
-        qa_m2_20_table1_keeps_every_row_with_its_page,
+        table1_keeps_every_row_with_its_page,
         "a table with a \"—\" row dropped does not keep every row",
         expected = "Table 1's rows N = 1 … 100",
         check_every_row(&rows().into_iter().filter(|r| r.n != 11).collect::<Vec<_>>())
@@ -1294,12 +1294,12 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_eta_used_is_paper_twos_only_on_row_88() {
+    fn eta_used_is_paper_twos_only_on_row_88() {
         check_eta_used(&rows());
     }
 
     negative_control!(
-        qa_m2_20_eta_used_is_paper_twos_only_on_row_88,
+        eta_used_is_paper_twos_only_on_row_88,
         "row 93 taking paper II's η is not R-592's choice",
         expected = "N = 93: the η used is paper I's",
         check_eta_used(&qa_rows(&table_with(93, "eta_used", "0.471612279")))
@@ -1337,12 +1337,12 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_angular_momentum_is_eta_e4_on_every_row() {
+    fn angular_momentum_is_eta_e4_on_every_row() {
         check_m(V3);
     }
 
     negative_control!(
-        qa_m2_20_angular_momentum_is_eta_e4_on_every_row,
+        angular_momentum_is_eta_e4_on_every_row,
         "with A₃'s ẋ sign-flipped, M is −η·10⁻⁴",
         expected = "N = 1: M = ",
         check_m([[5e-5, 0.0], [5e-5, 0.0], [1e-4, 0.0]])
@@ -1383,12 +1383,12 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_printed_m_matches_but_on_the_exception_list() {
+    fn printed_m_matches_but_on_the_exception_list() {
         check_exception_list(&rows());
     }
 
     negative_control!(
-        qa_m2_20_printed_m_matches_but_on_the_exception_list,
+        printed_m_matches_but_on_the_exception_list,
         "a sixth misprinted M is a mismatch not on the list",
         expected = "the printed-M mismatches are R-592's list",
         check_exception_list(&qa_rows(&table_with(1, "M_col11_e4", "0.5171")))
@@ -1411,7 +1411,7 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_gate_judges_the_exception_list() {
+    fn gate_judges_the_exception_list() {
         check_gate_table(&table_text(), "pass");
         // A new mismatch fails.
         check_gate_table(&table_with(1, "M_col11_e4", "0.5171"), "fail");
@@ -1422,7 +1422,7 @@ mod independent_rederivation {
     }
 
     negative_control!(
-        qa_m2_20_gate_judges_the_exception_list,
+        gate_judges_the_exception_list,
         "a sixth printed-M mismatch does not pass the gate",
         expected = "the gate's outcome on the edited table",
         check_gate_table(&table_with(1, "M_col11_e4", "0.5171"), "pass")
@@ -1465,12 +1465,12 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_energy_by_eq4() {
+    fn energy_by_eq4() {
         check_eq4(K0);
     }
 
     negative_control!(
-        qa_m2_20_energy_by_eq4,
+        energy_by_eq4,
         "eq. 4 without K₀ is not the start's energy",
         expected = "against the start's E",
         check_eq4(0.0)
@@ -1521,7 +1521,7 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_exact_rest_control() {
+    fn exact_rest_control() {
         let rest: serde_json::Value =
             serde_json::from_str(&read("fixtures/anosova/exact_rest.json"))
                 .expect("exact_rest.json");
@@ -1536,7 +1536,7 @@ mod independent_rederivation {
     }
 
     negative_control!(
-        qa_m2_20_exact_rest_control,
+        exact_rest_control,
         "eq. 3's near-rest velocities are not rest: L_z = η·10⁻⁴",
         expected = "the start's L_z",
         check_rest(V3, 1.0)
@@ -1623,7 +1623,7 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_through_the_chart_after_the_rescale() {
+    fn through_the_chart_after_the_rescale() {
         assert_eq!(
             LITERATURE_IMPORT_TOL.number(),
             256.0,
@@ -1643,7 +1643,7 @@ mod independent_rederivation {
     }
 
     negative_control!(
-        qa_m2_20_through_the_chart_after_the_rescale,
+        through_the_chart_after_the_rescale,
         "the energy multiplied back by M¹ in place of M² misses eq. 4 by a factor 3",
         expected = "E through the chart",
         check_through(1)
@@ -1665,7 +1665,7 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_outside_region_d_refused() {
+    fn outside_region_d_refused() {
         let outside = [
             [0.432697866, 0.7311230217], // N = 88 as paper I prints it
             [0.3, 0.8],                  // past the arc: 0.64 + 0.64 > 1
@@ -1682,7 +1682,7 @@ mod independent_rederivation {
     }
 
     negative_control!(
-        qa_m2_20_outside_region_d_refused,
+        outside_region_d_refused,
         "a point inside region D is not refused",
         expected = "the gate on (0.2, 0.5)",
         check_outside(&[[0.2, 0.5]])
@@ -1728,12 +1728,12 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_column8_is_recorded() {
+    fn column8_is_recorded() {
         check_col8_record(&rows());
     }
 
     negative_control!(
-        qa_m2_20_column8_is_recorded,
+        column8_is_recorded,
         "a record not taken from Table 1's column 8 is not the record",
         expected = "N = 2: column 8 recorded as printed",
         check_col8_record(&qa_rows(&table_with(2, "E_col8_e7", "-2.302")))
@@ -1762,14 +1762,14 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_column8_is_not_judged() {
+    fn column8_is_not_judged() {
         check_not_judged(1, "E_col8_e7", "-9.999");
         check_not_judged(10, "E_col8_e7", "+123.456");
         check_not_judged(11, "E_col8_e7", "-2.000");
     }
 
     negative_control!(
-        qa_m2_20_column8_is_not_judged,
+        column8_is_not_judged,
         "the same edit in column 11, which is judged, fails the gate",
         expected = "the gate with row 1's M_col11_e4",
         check_not_judged(1, "M_col11_e4", "-9.999")
@@ -1822,12 +1822,12 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_burrau_constants() {
+    fn burrau_constants() {
         check_burrau(2);
     }
 
     negative_control!(
-        qa_m2_20_burrau_constants,
+        burrau_constants,
         "without M² the energy does not read −12.8167",
         expected = "the Burrau constants read back",
         check_burrau(0)
@@ -1877,24 +1877,24 @@ mod independent_rederivation {
     }
 
     #[test]
-    fn qa_m2_20_xi_is_paper_ones_on_every_row() {
+    fn xi_is_paper_ones_on_every_row() {
         check_xi(&rows());
     }
 
     negative_control!(
-        qa_m2_20_xi_is_paper_ones_on_every_row,
+        xi_is_paper_ones_on_every_row,
         "row 54 taking paper II's ξ is not R-592's choice",
         expected = "N = 54: the ξ used is paper I's",
         check_xi(&qa_rows(&table_with(54, "xi", "0.077480639")))
     );
 
     #[test]
-    fn qa_m2_20_xi_17_is_the_settled_reading() {
+    fn xi_17_is_the_settled_reading() {
         check_xi_17(&rows());
     }
 
     negative_control!(
-        qa_m2_20_xi_17_is_the_settled_reading,
+        xi_17_is_the_settled_reading,
         "row 17 taking transcription A's reading is not the settled ξ",
         expected = "N = 17: ξ is settled as 0.115279340",
         check_xi_17(&qa_rows(&table_with(17, "xi", "0.115219340")))

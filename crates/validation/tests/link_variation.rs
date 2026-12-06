@@ -473,7 +473,7 @@ mod every_selection {
     }
 
     #[test]
-    fn qa_link_variation_covers_every_selection() {
+    fn link_variation_covers_every_selection() {
         let rows = diagnose(&moving());
         check_covers(&rows);
         // Two mass entries, three each for α and the momenta, and β's one, the periodic link, in today's registry
@@ -489,7 +489,7 @@ mod every_selection {
     }
 
     negative_control!(
-        qa_link_variation_covers_every_selection,
+        link_variation_covers_every_selection,
         "a diagnosis that repeats one selection in place of another does not cover every selection",
         expected = "a selection has two rows",
         {
@@ -601,7 +601,7 @@ mod every_selection {
     }
 
     #[test]
-    fn qa_link_variation_reports_each_selections_own() {
+    fn link_variation_reports_each_selections_own() {
         let ic = moving();
         let rows = diagnose(&ic);
         check_own(&rows, &ic);
@@ -628,7 +628,7 @@ mod every_selection {
     }
 
     negative_control!(
-        qa_link_variation_reports_each_selections_own,
+        link_variation_reports_each_selections_own,
         "rows whose results are swapped between two selections do not report their own",
         expected = "does not report its own selection's",
         {
@@ -720,7 +720,7 @@ mod every_selection {
     }
 
     #[test]
-    fn qa_link_variation_provenance_and_default() {
+    fn link_variation_provenance_and_default() {
         let defaults = Links::defaults();
         let ids_before = Defaults::LINK_IDS;
         for (s, id) in ledger::links::slots().iter().zip(ids_before) {
@@ -758,7 +758,7 @@ mod every_selection {
     }
 
     negative_control!(
-        qa_link_variation_provenance_and_default,
+        link_variation_provenance_and_default,
         "a row recording a β link on its α block records links the registry refuses",
         expected = "records links the registry refuses",
         {
@@ -1022,7 +1022,7 @@ mod generated_links {
     }
 
     #[test]
-    fn qa_m241_default_bitwise() {
+    fn default_bitwise() {
         check_default_fields::<f32>();
         check_default_fields::<f64>();
         check_all::<f32>(&LinkParams::DEFAULT, &[]);
@@ -1041,7 +1041,7 @@ mod generated_links {
     }
 
     negative_control!(
-    qa_m241_default_bitwise,
+    default_bitwise,
     "the links at mu_max and q_max one ulp off their defaults are not the trees at the defaults",
     expected = "(bitwise)",
     {
@@ -1161,13 +1161,13 @@ mod generated_links {
     }
 
     #[test]
-    fn qa_m241_range_admissible_generated() {
+    fn range_admissible_generated() {
         check_ranges::<f32>();
         check_ranges::<f64>();
     }
 
     negative_control!(
-        qa_m241_range_admissible_generated,
+        range_admissible_generated,
         "tanh_q's forward run at q_max = 3 and judged at the default's [−2, 2] leaves its codomain",
         expected = "(admissible)",
         {
@@ -1294,7 +1294,7 @@ mod generated_links {
     }
 
     #[test]
-    fn qa_m241_logdet_params() {
+    fn logdet_params() {
         check_logdet();
         // C5's mutation arm: the log-det left at the default while the forward runs elsewhere disagrees.
         assert!(
@@ -1314,7 +1314,7 @@ mod generated_links {
     }
 
     negative_control!(
-        qa_m241_logdet_params,
+        logdet_params,
         "the log-det at the default mu_max = 5 against the forward at 4 fails the strict check",
         expected = "(logdet)",
         {
@@ -1483,7 +1483,7 @@ mod generated_links {
     }
 
     #[test]
-    fn qa_m241_active() {
+    fn active() {
         check_decode_q::<f64>(1.5);
         check_decode_q::<f32>(1.5);
         check_encode_q(1.5);
@@ -1492,7 +1492,7 @@ mod generated_links {
     }
 
     negative_control!(
-        qa_m241_active,
+        active,
         "at the default q_max = 2 the decode passes 1.5",
         expected = "(active)",
         check_decode_q::<f64>(2.0)

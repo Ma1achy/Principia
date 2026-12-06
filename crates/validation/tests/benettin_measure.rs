@@ -1417,12 +1417,12 @@ mod coincident_shadow {
     }
 
     #[test]
-    fn qa_m314_measure_coincident_shadow() {
+    fn measure_coincident_shadow() {
         check_coincident(|f| f.lambda);
     }
 
     negative_control!(
-        qa_m314_measure_coincident_shadow,
+        measure_coincident_shadow,
         "a read that keeps a non-finite-sum sample as exponent 0 must fail",
         expected = "not NaN",
         check_coincident(|f| if f.s_sum.is_finite() { f.lambda } else { 0.0 })
@@ -1495,7 +1495,7 @@ mod shadow_form_rules {
     }
 
     #[test]
-    fn qa_m372_criterion_rules() {
+    fn criterion_rules() {
         check_rules(choose);
     }
 
@@ -1510,7 +1510,7 @@ mod shadow_form_rules {
     }
 
     negative_control!(
-        qa_m372_criterion_rules,
+        criterion_rules,
         "a choice that skips the Burrau rule must fail",
         expected = "rule 1",
         check_rules(gaps_only)
@@ -1560,7 +1560,7 @@ mod shadow_form_rules {
     }
 
     #[test]
-    fn qa_m372_worst_gap() {
+    fn shadow_form_worst_gap() {
         check_worst(worst_gap);
     }
 
@@ -1573,7 +1573,7 @@ mod shadow_form_rules {
     }
 
     negative_control!(
-        qa_m372_worst_gap,
+        shadow_form_worst_gap,
         "a worst gap read as the largest signed gap must fail",
         expected = "not the largest |gap|",
         check_worst(signed)
@@ -1594,7 +1594,7 @@ mod shadow_form_rules {
     }
 
     #[test]
-    fn qa_m372_form_words() {
+    fn form_words() {
         check_words(Form::parse);
     }
 
@@ -1605,7 +1605,7 @@ mod shadow_form_rules {
     }
 
     negative_control!(
-        qa_m372_form_words,
+        form_words,
         "a parse that accepts a word naming no form must fail",
         expected = "names no form and is accepted",
         check_words(lenient)

@@ -813,12 +813,12 @@ mod kernel_descriptors {
     }
 
     #[test]
-    fn qa_m225_two_swapped_descriptors_show_where_they_are() {
+    fn two_swapped_descriptors_show_where_they_are() {
         check_swap(true);
     }
 
     negative_control!(
-        qa_m225_two_swapped_descriptors_show_where_they_are,
+        two_swapped_descriptors_show_where_they_are,
         "with nothing exchanged no pixel disagrees, so the expected two are missing",
         expected = "the disagreement is not where the descriptors were exchanged",
         check_swap(false)
@@ -970,12 +970,12 @@ mod kernel_descriptors {
     }
 
     #[test]
-    fn qa_m225_kernel_rho_angle_at_the_lambda_pole() {
+    fn kernel_rho_angle_at_the_lambda_pole() {
         check_kernel_pole(false);
     }
 
     negative_control!(
-    qa_m225_kernel_rho_angle_at_the_lambda_pole,
+    kernel_rho_angle_at_the_lambda_pole,
     "the angle of the stage's stored positions, the form R-628 replaced, must be found at or near the pole",
     expected = "the kernel decode stage's rho_angle",
     check_kernel_pole(true)
@@ -1159,12 +1159,12 @@ mod kernel_descriptors {
     }
 
     #[test]
-    fn qa_m253_flat_sin_keeps_rho_angle_near_the_lambda_pole() {
+    fn flat_sin_keeps_rho_angle_near_the_lambda_pole() {
         check_flat_pole(&flat_sin(&kernel_wgsl()));
     }
 
     negative_control!(
-        qa_m253_flat_sin_keeps_rho_angle_near_the_lambda_pole,
+        flat_sin_keeps_rho_angle_near_the_lambda_pole,
         "the line before R-696, on the flat sin, must move rho_angle at the near points",
         expected = "under the flat sin",
         check_flat_pole(&flat_sin(&old_sinc(&kernel_wgsl())))

@@ -1,8 +1,6 @@
-//! The checks `qa_TASK-M0-21.rs` shares with its controls in `qa_TASK-M0-21_controls.rs`, so each control runs the
-//! check it controls, not a copy of it (REQ-VAL-157; R-215). A `tests/*.rs` file is a crate of its own, so each
-//! includes this file with `#[path]` beside `qa_m0_21_fixture.rs`; every item here is used by both.
+//! The checks the controls-pairing tests share with their controls, beside `controls_fixture.rs`: each control runs the check it controls, not a copy of it.
 
-use super::qa_m0_21_fixture::{cargo, Copy, Verdict};
+use super::controls_fixture::{cargo, Copy, Verdict};
 use std::process::Command;
 use validation::spawn::Spawn;
 
@@ -23,7 +21,7 @@ pub fn lacks(text: &str, needle: &str) {
     assert!(!text.contains(needle), "{needle:?} in:\n{text}");
 }
 
-/// `qa_leaky_control_beside_a_sound_one_of_the_same_name_fails_naming_the_test`'s check.
+/// `leaky_control_beside_a_sound_one_of_the_same_name_fails_naming_the_test`'s check.
 pub fn check_leaky_fails(v: &Verdict) {
     assert!(
         !v.ok,
@@ -33,7 +31,7 @@ pub fn check_leaky_fails(v: &Verdict) {
     );
 }
 
-/// `qa_control_under_another_name_does_not_pair`'s check.
+/// `control_under_another_name_does_not_pair`'s check.
 pub fn check_misnamed_fails(v: &Verdict) {
     assert!(
         !v.ok,
@@ -42,7 +40,7 @@ pub fn check_misnamed_fails(v: &Verdict) {
     );
 }
 
-/// `qa_unit_test_in_a_binary_target_pairs_with_its_control_in_tests`'s check.
+/// `unit_test_in_a_binary_target_pairs_with_its_control_in_tests`'s check.
 pub fn check_bin_target_pairs(v: &Verdict) {
     assert!(
         v.ok,
@@ -51,7 +49,7 @@ pub fn check_bin_target_pairs(v: &Verdict) {
     );
 }
 
-/// `qa_workspace_pairs_within_each_crate_and_skips_the_featureless_one`'s check.
+/// `workspace_pairs_within_each_crate_and_skips_the_featureless_one`'s check.
 pub fn check_workspace_fails(v: &Verdict) {
     assert!(
         !v.ok,

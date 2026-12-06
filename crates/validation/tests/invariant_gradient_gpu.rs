@@ -260,7 +260,7 @@ mod gradient_view {
     }
 
     #[test]
-    fn qa_m212_gradient_view() {
+    fn gradient_view() {
         check_gradient(view_le, "(L_z, E)");
         check_gradient(view_lk, "(L_z, K)");
     }
@@ -281,7 +281,7 @@ mod gradient_view {
     }
 
     negative_control!(
-        qa_m212_gradient_view,
+        gradient_view,
         "A construction whose E₀ leans along L_z by 10⁻³·L_z²/2 fails the gradient view",
         expected = "E₀ is not",
         check_gradient(leaning, "leaning")
@@ -329,7 +329,7 @@ mod gradient_view {
     }
 
     #[test]
-    fn qa_m212_view_fixes_geometry_and_spans() {
+    fn view_fixes_geometry_and_spans() {
         check_fixed(v_k_le);
         check_fixed(v_k_lk);
     }
@@ -345,7 +345,7 @@ mod gradient_view {
     }
 
     negative_control!(
-        qa_m212_view_fixes_geometry_and_spans,
+        view_fixes_geometry_and_spans,
         "A chart whose configuration moves with the pixel does not fix geometry",
         expected = "V₀ moves with the pixel",
         check_fixed(moving)
