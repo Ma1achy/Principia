@@ -40,12 +40,6 @@ use kernel::encode::encode;
 use kernel::generated::links::{Defaults, Link, Selection};
 use kernel::shape::{shape_vec, weighted_jacobi};
 use kernel::slope::{line_jumps, Cause, Hit, Kink, Tier};
-use kernel::stage::decode::{
-    BurrauDefaults, BurrauThetaDeltaMDefaults, BurrauThetaKDefaults, BurrauThetaLzDefaults,
-    DecodeVariant, EuclidPlaneDefaults, InvariantLEDefaults, InvariantLKDefaults,
-    MassSimplexDefaults, MixedAlphaVirialDefaults, MixedMu1AlphaDefaults, ShapeSphereDefaults,
-    ThirdBodyDefaults,
-};
 use kernel::Real;
 
 mod config;
@@ -1610,40 +1604,26 @@ impl ChartSpec {
     }
 }
 
-/// The registered pairs: today's charts, each a pair of rows closed together, by `kernel::chart::REGISTRY` name, and
-/// the compute entry the kernel bakes it as (`kernel::stage::decode`'s variant at the default links; § 7.1). The
-/// latent chart's pairs are uniform, not baked.
-pub static PAIRS: [(&str, &str, &str, &str); 12] = [
-    ("θ", "φ", "ShapeSphere", ShapeSphereDefaults::ENTRY),
-    ("ν", "K", "Burrau", BurrauDefaults::ENTRY),
-    ("m", "ν", "EuclidPlane", EuclidPlaneDefaults::ENTRY),
-    ("θ_B", "K", "BurrauThetaK", BurrauThetaKDefaults::ENTRY),
-    ("θ_B", "L_z", "BurrauThetaLz", BurrauThetaLzDefaults::ENTRY),
-    (
-        "θ_B",
-        "δm",
-        "BurrauThetaDeltaM",
-        BurrauThetaDeltaMDefaults::ENTRY,
-    ),
-    ("L_z", "E", "InvariantLE", InvariantLEDefaults::ENTRY),
-    ("L_z", "K", "InvariantLK", InvariantLKDefaults::ENTRY),
-    (
-        "m₁ = x",
-        "y = (1 − x)·v",
-        "MassSimplex",
-        MassSimplexDefaults::ENTRY,
-    ),
-    ("z_μ1", "α", "Mixed", MixedMu1AlphaDefaults::ENTRY),
-    ("α", "Q", "Mixed", MixedAlphaVirialDefaults::ENTRY),
-    ("ξ", "η", "ThirdBody", ThirdBodyDefaults::ENTRY),
+/// The registered pairs: today's charts, each a pair of rows closed together, by chart name (`kernel::chart::REGISTRY`'s,
+/// or the third-body chart's). The latent chart's pairs are uniform, not listed.
+pub static PAIRS: [(&str, &str, &str); 12] = [
+    ("θ", "φ", "ShapeSphere"),
+    ("ν", "K", "Burrau"),
+    ("m", "ν", "EuclidPlane"),
+    ("θ_B", "K", "BurrauThetaK"),
+    ("θ_B", "L_z", "BurrauThetaLz"),
+    ("θ_B", "δm", "BurrauThetaDeltaM"),
+    ("L_z", "E", "InvariantLE"),
+    ("L_z", "K", "InvariantLK"),
+    ("m₁ = x", "y = (1 − x)·v", "MassSimplex"),
+    ("z_μ1", "α", "Mixed"),
+    ("α", "Q", "Mixed"),
+    ("ξ", "η", "ThirdBody"),
 ];
 
-/// The registered pair `(h, v)`, in that order: its chart and entry.
-pub fn pair(h: &str, v: &str) -> Option<(&'static str, &'static str)> {
-    PAIRS
-        .iter()
-        .find(|p| p.0 == h && p.1 == v)
-        .map(|p| (p.2, p.3))
+/// The chart registered for the pair `(h, v)`, in that order.
+pub fn pair(h: &str, v: &str) -> Option<&'static str> {
+    PAIRS.iter().find(|p| p.0 == h && p.1 == v).map(|p| p.2)
 }
 
 // ── Kink flags ────────────────────────────────────────────────────────────────────────────────────────────────────

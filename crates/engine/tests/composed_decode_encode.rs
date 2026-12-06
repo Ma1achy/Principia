@@ -13,7 +13,7 @@
 //! - an inverse, the exact lookup, called directly beside the composed chart (counts short);
 //! - one mantissa bit of a stored word flipped.
 //!
-//! `composed_unresolved`: a spec that lowers to the CPU batch does not compose, and a baked pair whose chart the table
+//! `composed_unresolved`: a spec that lowers to the CPU batch does not compose, and a registered pair whose chart the table
 //! does not hold names it. Control: the CPU spec expected to compose.
 
 mod path_shim;
@@ -403,7 +403,7 @@ negative_control!(
 
 fn check_unresolved(expect_cpu_composes: bool) {
     let registry = Registry::standard();
-    // `(z_q0, E)` is closed but unbaked: it lowers to the CPU batch.
+    // `(z_q0, E)` is closed but no chart closes on it: it lowers to the CPU batch.
     let cpu = ChartSpec::new(AxisSpec::pick("z_q0"), AxisSpec::pick("E"), [0.0; 8]);
     let v = validate_spec(&registry, &cpu).expect("validates");
     let got = Composed::new(&v, Charts::new());

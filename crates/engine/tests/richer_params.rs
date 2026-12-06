@@ -21,8 +21,8 @@ use validation::negative_control;
 const COMBINER: NodeId = NodeId(0);
 
 /// A colour node reading its input as the lut's argument through a gradient, with a list, a field and an image.
-const EVERY_TYPE: &str = "// @version 2
-// @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
+const EVERY_TYPE: &str =
+    "// @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
 // @control ramp gradient \"Ramp\"
 // @uniform sites: list<vec3<f32>, 4> = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
 // @control sites list \"Sites\"
@@ -195,8 +195,7 @@ negative_control!(
 );
 
 /// A colour node declaring a gradient, for the ramp's home, and the ramp the editor holds.
-const RAMPED: &str = "// @version 2
-// @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
+const RAMPED: &str = "// @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
 fn colour(ctx: Ctx) -> vec3<f32> { return gradient8_at(uniforms.ramp, ctx.inputs[0].x); }
 ";
 
@@ -340,8 +339,7 @@ negative_control!(
 
 // ── A pair ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const PAIRED: &str = "// @version 2
-// @uniform lo: f32 = 0.25 [0, 10]
+const PAIRED: &str = "// @uniform lo: f32 = 0.25 [0, 10]
 // @uniform hi: f32 = 4.0 [0, 10]
 // @control lo slider \"Low\" pair hi soft [0, 5] unit \"m\" format fixed(2)
 // @control hi slider \"High\" unit \"m\"
@@ -380,8 +378,7 @@ negative_control!(
 
 // ── A field read in the code ──────────────────────────────────────────────────────────────────────────────────────
 
-const FIELDED: &str = "// @version 2
-// @uniform src: field = d_min
+const FIELDED: &str = "// @uniform src: field = d_min
 // @uniform gain: f32 = 0.5 [0, 1]
 fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(uniforms.src * uniforms.gain); }
 ";
@@ -422,7 +419,7 @@ negative_control!(
 
 fn noting(accepts: &str) -> String {
     format!(
-        "// @version 2\n// @input depth\n// @port depth \"Depth\" {accepts} optional unit \"m\"\n\
+        "// @input depth\n// @port depth \"Depth\" {accepts} optional unit \"m\"\n\
          fn colour(ctx: Ctx) -> vec3<f32> {{ return vec3<f32>(ctx.inputs[0].x); }}\n"
     )
 }
@@ -517,8 +514,8 @@ fn check_description(port_unit: &str) {
 
 // ── The proof of what matters, through the engine ────────────────────────────────────────────────────────────────
 
-const DEAD_SPARE: &str = "// @version 2
-// @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
+const DEAD_SPARE: &str =
+    "// @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
 // @uniform spare: gradient<4> = linear 0:(0.0, 0.0, 0.0) 1:(1.0, 1.0, 1.0)
 fn colour(ctx: Ctx) -> vec3<f32> {
     let unused = gradient4_at(uniforms.spare, 0.5);
@@ -579,7 +576,7 @@ negative_control!(
 
 fn field_then_slider(reads_gain: bool) -> String {
     format!(
-        "// @version 2\n// @uniform src: field = d_min\n// @uniform gain: f32 = 0.5 [0, 1]\n\
+        "// @uniform src: field = d_min\n// @uniform gain: f32 = 0.5 [0, 1]\n\
          // @control gain slider \"Gain\"\n\
          fn colour(ctx: Ctx) -> vec3<f32> {{ return vec3<f32>(uniforms.src{}); }}\n",
         if reads_gain { " * uniforms.gain" } else { "" }

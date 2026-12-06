@@ -270,7 +270,7 @@ where
     C: Fill + FrozenControls + Clone + 'static,
     f64: From<C::Param>,
 {
-    let (h, v, name, _) = PAIRS
+    let (h, v, name) = PAIRS
         .iter()
         .find(|p| p.2 == chart.name())
         .expect("a registered pair");

@@ -9,10 +9,10 @@ use engine::contract::stain::describe::{from_source, Description, OutPort};
 use engine::contract::stain::graph::NodeKind;
 use validation::negative_control;
 
-const CUSTOM: &str = "// @version 3\n// @name Stretch\n// @symbol λ\n// @unit 1/time\n\
+const CUSTOM: &str = "// @name Stretch\n// @symbol λ\n// @unit 1/time\n\
 fn source(ctx: Ctx) -> Field { return Field(ctx.sample.ftle, 0.0, 0.0, 0.0); }\n";
 
-const CLASSES: &str = "// @version 3\n// @name Hand\n// @class 0 \"left-handed\"\n// @class 1 \"right-handed\"\n\
+const CLASSES: &str = "// @name Hand\n// @class 0 \"left-handed\"\n// @class 1 \"right-handed\"\n\
 fn source(ctx: Ctx) -> Field { return Field(select(0.0, 1.0, ctx.sample.retrograde), 0.0, 0.0, 0.0); }\n";
 
 fn described(text: &str) -> Description {

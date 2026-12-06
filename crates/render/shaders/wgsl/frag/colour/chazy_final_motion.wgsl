@@ -1,4 +1,3 @@
-// @version 2
 // Chazy's final-motion stain (drill-down §10.1 to §10.4), a built-in occupant of the `colour` slot: one colour per
 // class of `chazy_final`, from the class wired to its input and nothing else. Hue carries the class; there is no
 // lightness encoding, so lightness stays free for a field in the brightness slot. Three sets: Chazy's seven (the

@@ -1,9 +1,9 @@
-//! A node's richer parameters (`render::assemble::params`, grammar version 2): a gradient, a list, a lookup table, a
+//! A node's richer parameters (`render::assemble::params`): a gradient, a list, a lookup table, a
 //! field and an image; `pair`, `soft`, `unit` and `format` on a control; `@port` on an input.
 //!
 //! - Each type parses with its default, its value survives the bytes the uniform block holds, and the block's layout is
 //!   the one naga computes for the same module (`types_parse_*`, `values_round_trip_*`, `block_layout_*`).
-//! - Each malformed declaration is refused at its line, and a version 1 source cannot use the new words (`*_refused_*`).
+//! - Each malformed declaration is refused at its line (`*_refused_*`).
 //! - Today's field ramps, `lerp` and `diverging`, read as gradients to the same `f32` bits as `ramp.wgsl` computes them
 //!   (`ramps_as_gradients_*`); the same on a device is `gradient_draw_*`, which runs where there is an adapter.
 //! - What can matter is proved for the new types as for the old, and a gradient or a lut nothing reads changes no bit of
@@ -67,8 +67,8 @@ fn declaration(text: &str) -> Declaration {
 // ── The types ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// A colour node declaring each new type, reading each.
-const EVERY_TYPE: &str = "// @version 2
-// @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
+const EVERY_TYPE: &str =
+    "// @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
 // @control ramp gradient \"Ramp\"
 // @uniform sites: list<vec3<f32>, 4> = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
 // @control sites list \"Sites\"
@@ -307,39 +307,30 @@ fn check_refusals(cases: &[(String, usize)]) {
     }
 }
 
-fn v2(rest: &str) -> String {
-    format!("// @version 2\n{rest}")
-}
-
 fn param_cases() -> Vec<(String, usize)> {
-    let u = |decl: &str| v2(&format!("// @uniform x: {decl}\n"));
+    let u = |decl: &str| format!("// @uniform x: {decl}\n");
     let mut cases = vec![
-        // Version 1 cannot use a version 2 type.
-        (
-            "// @uniform x: gradient<4> = linear 0:(0,0,0) 1:(1,1,1)\n".to_owned(),
-            1,
-        ),
-        (u("gradient<1> = linear 0:(0,0,0) 1:(1,1,1)"), 2),
-        (u("gradient<17> = linear 0:(0,0,0) 1:(1,1,1)"), 2),
-        (u("gradient<4> = linear 0:(0,0,0)"), 2),
-        (u("gradient<4> = linear 0.5:(0,0,0) 0.25:(1,1,1)"), 2),
-        (u("gradient<4> = linear 0:(0,0,0) 1.5:(1,1,1)"), 2),
-        (u("gradient<4> = oklab 0:(2,0,0) 1:(1,0,0)"), 2),
-        (u("gradient<2> = linear 0:(0,0,0) 0.5:(1,1,1) 1:(0,0,0)"), 2),
-        (u("gradient<4> = linear 0:(0,0) 1:(1,1,1)"), 2),
-        (u("gradient<4> = wide 0:(0,0,0) 1:(1,1,1)"), 2),
-        (u("list<vec5<f32>, 4> = []"), 2),
-        (u("list<f32, 0> = []"), 2),
-        (u("list<f32, 33> = []"), 2),
-        (u("list<f32, 2> = [1.0, 2.0, 3.0]"), 2),
-        (u("list<vec2<f32>, 4> = [(1.0, 2.0, 3.0)]"), 2),
-        (u("list<vec2<f32>, 4> = [1.0, 2.0]"), 2),
-        (u("lut<1> = [0.0]"), 2),
-        (u("lut<257> = [0.0]"), 2),
-        (u("lut<4> = [0.0, 1.0]"), 2),
-        (u("field = no_such_field"), 2),
-        (u("image = 5"), 2),
-        (u("gradient<4> = linear 0:(0,0,0) 1:(1,1,1) [0, 1]"), 2),
+        (u("gradient<1> = linear 0:(0,0,0) 1:(1,1,1)"), 1),
+        (u("gradient<17> = linear 0:(0,0,0) 1:(1,1,1)"), 1),
+        (u("gradient<4> = linear 0:(0,0,0)"), 1),
+        (u("gradient<4> = linear 0.5:(0,0,0) 0.25:(1,1,1)"), 1),
+        (u("gradient<4> = linear 0:(0,0,0) 1.5:(1,1,1)"), 1),
+        (u("gradient<4> = oklab 0:(2,0,0) 1:(1,0,0)"), 1),
+        (u("gradient<2> = linear 0:(0,0,0) 0.5:(1,1,1) 1:(0,0,0)"), 1),
+        (u("gradient<4> = linear 0:(0,0) 1:(1,1,1)"), 1),
+        (u("gradient<4> = wide 0:(0,0,0) 1:(1,1,1)"), 1),
+        (u("list<vec5<f32>, 4> = []"), 1),
+        (u("list<f32, 0> = []"), 1),
+        (u("list<f32, 33> = []"), 1),
+        (u("list<f32, 2> = [1.0, 2.0, 3.0]"), 1),
+        (u("list<vec2<f32>, 4> = [(1.0, 2.0, 3.0)]"), 1),
+        (u("list<vec2<f32>, 4> = [1.0, 2.0]"), 1),
+        (u("lut<1> = [0.0]"), 1),
+        (u("lut<257> = [0.0]"), 1),
+        (u("lut<4> = [0.0, 1.0]"), 1),
+        (u("field = no_such_field"), 1),
+        (u("image = 5"), 1),
+        (u("gradient<4> = linear 0:(0,0,0) 1:(1,1,1) [0, 1]"), 1),
     ];
     // A node's block is at most 16 KiB: seventeen 1 KiB tables are 17 KiB, and the seventeenth is the line.
     let big: String = (0..17)
@@ -350,7 +341,7 @@ fn param_cases() -> Vec<(String, usize)> {
             )
         })
         .collect();
-    cases.push((v2(&big), 18));
+    cases.push((big, 17));
     cases
 }
 
@@ -367,38 +358,38 @@ negative_control!(
 );
 
 fn fit_cases() -> Vec<(String, usize)> {
-    let head = "// @version 2\n// @uniform a: f32 = 0.25 [0, 1]\n// @uniform b: f32 = 0.75 [0, 1]\n\
+    let head = "// @uniform a: f32 = 0.25 [0, 1]\n// @uniform b: f32 = 0.75 [0, 1]\n\
                 // @uniform t: u32 = 0 [0, 1]\n// @uniform g: gradient<4> = linear 0:(0,0,0) 1:(1,1,1)\n";
     let with = |tail: &str| format!("{head}{tail}");
     vec![
-        (with("// @control a gradient \"A\"\n"), 6),
-        (with("// @control g slider \"G\"\n"), 6),
-        (with("// @control a list \"A\"\n"), 6),
-        (with("// @control a lut \"A\"\n"), 6),
-        (with("// @control a field \"A\"\n"), 6),
-        (with("// @control a image \"A\"\n"), 6),
-        (with("// @control a slider \"A\" soft [0.5, 2]\n"), 6),
-        (with("// @control a slider \"A\" soft [-1, 0.5]\n"), 6),
-        (with("// @control t toggle \"T\" unit \"deg\"\n"), 6),
-        (with("// @control g gradient \"G\" soft [0, 1]\n"), 6),
-        (with("// @control a slider \"A\" pair a\n"), 6),
-        (with("// @control a slider \"A\" pair nowhere\n"), 6),
-        (with("// @control a slider \"A\" pair b\n"), 6),
+        (with("// @control a gradient \"A\"\n"), 5),
+        (with("// @control g slider \"G\"\n"), 5),
+        (with("// @control a list \"A\"\n"), 5),
+        (with("// @control a lut \"A\"\n"), 5),
+        (with("// @control a field \"A\"\n"), 5),
+        (with("// @control a image \"A\"\n"), 5),
+        (with("// @control a slider \"A\" soft [0.5, 2]\n"), 5),
+        (with("// @control a slider \"A\" soft [-1, 0.5]\n"), 5),
+        (with("// @control t toggle \"T\" unit \"deg\"\n"), 5),
+        (with("// @control g gradient \"G\" soft [0, 1]\n"), 5),
+        (with("// @control a slider \"A\" pair a\n"), 5),
+        (with("// @control a slider \"A\" pair nowhere\n"), 5),
+        (with("// @control a slider \"A\" pair b\n"), 5),
         (
             with("// @control a slider \"A\" pair b\n// @control b slider \"B\" pair a\n"),
-            6,
+            5,
         ),
         // The low end's default is above the high end's.
         (
-            v2("// @uniform a: f32 = 0.75 [0, 1]\n// @uniform b: f32 = 0.25 [0, 1]\n\
-                // @control a slider \"A\" pair b\n// @control b slider \"B\"\n"),
-            4,
+            "// @uniform a: f32 = 0.75 [0, 1]\n// @uniform b: f32 = 0.25 [0, 1]\n\
+                // @control a slider \"A\" pair b\n// @control b slider \"B\"\n".to_owned(),
+            3,
         ),
         // Two lows name one high.
         (
-            v2("// @uniform a: f32 = 0.0 [0, 1]\n// @uniform c: f32 = 0.0 [0, 1]\n// @uniform b: f32 = 1.0 [0, 1]\n\
-                // @control a slider \"A\" pair b\n// @control c slider \"C\" pair b\n// @control b slider \"B\"\n"),
-            5,
+            "// @uniform a: f32 = 0.0 [0, 1]\n// @uniform c: f32 = 0.0 [0, 1]\n// @uniform b: f32 = 1.0 [0, 1]\n\
+                // @control a slider \"A\" pair b\n// @control c slider \"C\" pair b\n// @control b slider \"B\"\n".to_owned(),
+            4,
         ),
     ]
 }
@@ -416,25 +407,25 @@ negative_control!(
 );
 
 fn malformed_cases() -> Vec<(String, usize)> {
-    let head = "// @version 2\n// @input field\n// @uniform a: f32 = 0.25 [0, 1]\n";
+    let head = "// @input field\n// @uniform a: f32 = 0.25 [0, 1]\n";
     let with = |tail: &str| format!("{head}{tail}");
     vec![
-        (with("// @control a slider \"A\" format fixed(10)\n"), 4),
-        (with("// @control a slider \"A\" format fixed\n"), 4),
-        (with("// @control a slider \"A\" unit \"\"\n"), 4),
-        (with("// @control a slider \"A\" soft [1, 0]\n"), 4),
-        (with("// @control a slider \"A\" soft [0.1]\n"), 4),
+        (with("// @control a slider \"A\" format fixed(10)\n"), 3),
+        (with("// @control a slider \"A\" format fixed\n"), 3),
+        (with("// @control a slider \"A\" unit \"\"\n"), 3),
+        (with("// @control a slider \"A\" soft [1, 0]\n"), 3),
+        (with("// @control a slider \"A\" soft [0.1]\n"), 3),
         (
             with("// @control a slider \"A\" unit \"m\" unit \"s\"\n"),
-            4,
+            3,
         ),
-        (with("// @control a slider \"A\" order 1 order 2\n"), 4),
-        (with("// @port nowhere \"N\"\n"), 4),
-        (with("// @port field\n"), 4),
-        (with("// @port field \"F\" accepts sparkle\n"), 4),
-        (with("// @port field \"F\" accepts scalar | scalar\n"), 4),
-        (with("// @port field \"F\" required optional\n"), 4),
-        (with("// @port field \"F\"\n// @port field \"G\"\n"), 5),
+        (with("// @control a slider \"A\" order 1 order 2\n"), 3),
+        (with("// @port nowhere \"N\"\n"), 3),
+        (with("// @port field\n"), 3),
+        (with("// @port field \"F\" accepts sparkle\n"), 3),
+        (with("// @port field \"F\" accepts scalar | scalar\n"), 3),
+        (with("// @port field \"F\" required optional\n"), 3),
+        (with("// @port field \"F\"\n// @port field \"G\"\n"), 4),
     ]
 }
 
@@ -450,45 +441,11 @@ negative_control!(
     check_refusals(&unchecked(&malformed_cases()))
 );
 
-fn version_cases() -> Vec<(String, usize)> {
-    let head =
-        "// @input field\n// @uniform a: f32 = 0.25 [0, 1]\n// @uniform b: f32 = 0.75 [0, 1]\n";
-    let with = |tail: &str| format!("{head}{tail}");
-    vec![
-        (
-            with("// @control a slider \"A\" pair b\n// @control b slider \"B\"\n"),
-            4,
-        ),
-        (with("// @control a slider \"A\" soft [0, 0.5]\n"), 4),
-        (with("// @control a slider \"A\" unit \"m\"\n"), 4),
-        (with("// @control a slider \"A\" format percent\n"), 4),
-        (with("// @port field \"F\"\n"), 4),
-        (
-            "// @uniform g: vec3<f32> = (0.0, 0.0, 0.0)\n// @control g gradient \"G\"\n".to_owned(),
-            2,
-        ),
-        // Version 4 is a later grammar than this build's.
-        ("// @version 4\n".to_owned(), 1),
-    ]
-}
-
-#[test]
-fn version_two_words_need_version_two() {
-    check_refusals(&version_cases());
-}
-
-negative_control!(
-    version_two_words_need_version_two,
-    "with the version check lifted, a version 1 source may use version 2's words",
-    expected = "is not refused",
-    check_refusals(&unchecked(&version_cases()))
-);
-
 /// A source using every relation, which parses and reads back; its low end's unit is `unit`.
 fn check_relations(unit: &str) {
     // Pass criterion: each clause is on its control line, and the port says what it declares.
     let d = declaration(&format!(
-        "// @version 2\n// @input field [0, 1]\n// @uniform lo: f32 = 0.25 [0, 10]\n\
+        "// @input field [0, 1]\n// @uniform lo: f32 = 0.25 [0, 10]\n\
          // @uniform hi: f32 = 4.0 [0, 10]\n\
          // @control lo slider \"Low\" in \"Range\" pair hi soft [0, 5] unit \"{unit}\" format fixed(2) order 1\n\
          // @control hi slider \"High\" unit \"m\" format scientific\n\
@@ -669,8 +626,7 @@ negative_control!(
 // ── The proof ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// Reads `ramp`; leaves `spare` (a gradient), `unused_list` and `unused_lut` alone.
-const DEAD_PARTS: &str = "// @version 2
-// @uniform gain: f32 = 0.5 [0, 1]
+const DEAD_PARTS: &str = "// @uniform gain: f32 = 0.5 [0, 1]
 // @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
 // @uniform spare: gradient<4> = linear 0:(0.0, 0.0, 0.0) 1:(1.0, 1.0, 1.0)
 // @uniform unused_list: list<vec3<f32>, 4> = [(1.0, 0.0, 0.0)]
@@ -682,8 +638,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 ";
 
 /// A gradient read only inside a branch, a list only through a pointer write.
-const REACHED: &str = "// @version 2
-// @uniform mode: u32 = 0
+const REACHED: &str = "// @uniform mode: u32 = 0
 // @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
 // @uniform sites: list<f32, 4> = [1.0, 2.0]
 // @uniform curve: lut<8> = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 1.0]
@@ -834,8 +789,7 @@ negative_control!(
 
 // ── A field read in the code; a port is no code ───────────────────────────────────────────────────────────────────
 
-const FIELD_NODE: &str = "// @version 2
-// @uniform src: field = d_min
+const FIELD_NODE: &str = "// @uniform src: field = d_min
 // @uniform gain: f32 = 0.5 [0, 1]
 // @control gain slider \"Gain\"
 // @control src field \"Field\"
@@ -891,7 +845,7 @@ negative_control!(
 /// The same node's key, with its port and its control lines edited.
 fn port_key(label: &str, domain: &str) -> u64 {
     key(&format!(
-        "// @version 2\n// @input field {domain}\n// @uniform a: f32 = 0.25 [0, 1]\n\
+        "// @input field {domain}\n// @uniform a: f32 = 0.25 [0, 1]\n\
          // @control a slider \"{label}\" unit \"m\"\n\
          // @port field \"{label}\" accepts scalar optional unit \"m\"\n\
          fn colour(ctx: Ctx) -> vec3<f32> {{ return vec3<f32>(ctx.inputs[0].x * uniforms.a); }}\n"
@@ -921,7 +875,7 @@ negative_control!(
 );
 
 fn check_no_new_words(extra: Option<&str>) {
-    // Pass criterion: no shipped source declares a version 2 type or a `@port`, so the pinned code is untouched; but
+    // Pass criterion: no shipped source declares a richer type or a `@port`, so the pinned code is untouched; but
     // `source/field`, whose one uniform is a `field`, and the three field ramps, whose uniforms are a `field`, a
     // gradient and plain numbers.
     let mut sources: Vec<(String, String)> = render::registry::registry()
@@ -939,7 +893,7 @@ fn check_no_new_words(extra: Option<&str>) {
                         d.uniforms.iter().map(|u| u.ty).collect::<Vec<_>>()[..],
                         [UniformType::Field]
                     ),
-                "{id} uses a version 2 word other than its one field"
+                "{id} uses a richer word other than its one field"
             );
             continue;
         }
@@ -954,7 +908,7 @@ fn check_no_new_words(extra: Option<&str>) {
                             | UniformType::Field
                             | UniformType::Image
                     )),
-                "{id} uses a version 2 word other than its one port"
+                "{id} uses a richer word other than its one port"
             );
             continue;
         }
@@ -965,7 +919,7 @@ fn check_no_new_words(extra: Option<&str>) {
                         u.ty,
                         UniformType::List { .. } | UniformType::Lut(_) | UniformType::Image
                     )),
-                "{id} uses a version 2 word other than a field and a gradient"
+                "{id} uses a richer word other than a field and a gradient"
             );
             continue;
         }
@@ -978,7 +932,7 @@ fn check_no_new_words(extra: Option<&str>) {
                         | UniformType::Field
                         | UniformType::Image
                 )),
-                "{id} uses a version 2 word other than its two lists and its one port"
+                "{id} uses a richer word other than its two lists and its one port"
             );
             continue;
         }
@@ -992,7 +946,7 @@ fn check_no_new_words(extra: Option<&str>) {
                         | UniformType::Field
                         | UniformType::Image
                 )),
-            "{id} uses a version 2 word"
+            "{id} uses a richer word"
         );
     }
 }
@@ -1004,10 +958,10 @@ fn no_shipped_source_uses_a_new_word_yet() {
 
 negative_control!(
     no_shipped_source_uses_a_new_word_yet,
-    "a source with a gradient uniform uses a version 2 word",
-    expected = "uses a version 2 word",
+    "a source with a gradient uniform uses a richer word",
+    expected = "uses a richer word",
     check_no_new_words(Some(
-        "// @version 2\n// @uniform g: gradient<2> = linear 0:(0,0,0) 1:(1,1,1)\n"
+        "// @uniform g: gradient<2> = linear 0:(0,0,0) 1:(1,1,1)\n"
     ))
 );
 
@@ -1016,7 +970,7 @@ negative_control!(
 /// A `field` declared first, a slider after it: the slider is the second declared uniform and the first member.
 fn field_first(reads_gain: bool) -> String {
     format!(
-        "// @version 2\n// @uniform src: field = d_min\n// @uniform gain: f32 = 0.5 [0, 1]\n\
+        "// @uniform src: field = d_min\n// @uniform gain: f32 = 0.5 [0, 1]\n\
          fn colour(ctx: Ctx) -> vec3<f32> {{ return vec3<f32>(uniforms.src{}); }}\n",
         if reads_gain { " * uniforms.gain" } else { "" }
     )
@@ -1207,7 +1161,7 @@ fn check_whole_read_refused(with_field: bool) {
         ""
     };
     let text = format!(
-        "// @version 2\n{field}// @uniform gain: f32 = 0.5 [0, 1]\n\
+        "{field}// @uniform gain: f32 = 0.5 [0, 1]\n\
          fn colour(ctx: Ctx) -> vec3<f32> {{ let u = uniforms; return vec3<f32>(u.gain); }}\n"
     );
     let refused = assemble::declaration(Kind::Colour, &Occupant::Custom(text)).is_err();

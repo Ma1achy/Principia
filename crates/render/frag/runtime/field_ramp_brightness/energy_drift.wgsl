@@ -1,4 +1,3 @@
-// @version 2
 // A scalar field of the read side as a lightness: compacted to [0, 1] by the curve over the range, the polarity
 // applied. A blank, unset or invalid sample returns 0; its style is drawn by the ramp's post, which takes the same
 // field and curve. Every parameter is written into the code where the node is made.

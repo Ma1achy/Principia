@@ -249,8 +249,8 @@ only integrates the starting systems the CPU hands it.
 - Written forms for `E_rel` and `|Δn̂|` that use no driver division or `√` in the decision (TASK-M4-29)
 - The header records "Off" only for drivers measured, otherwise wgpu's path with "driver unverified" (TASK-M4-30)
 - Near-tie golden cases held only on CI's backends, elsewhere reported (TASK-M4-31)
-- The baked entries on the GPU, the axis cap and V1's decode time (TASK-M4-33)
-- Region D on the GPU: the pair's baked entry, its lowering row and its GPU reference (TASK-M4-34)
+- V1's decode time on the GPU; no baked chart pairs and no axis cap (TASK-M4-33)
+- Region D on the GPU: the third-body chart's decode entry, its lowering row and its GPU reference (TASK-M4-34)
 - Per-backend accuracy of cos near π/2 against f64 (TASK-M4-38)
 
 ## C5 — Tiles and caching

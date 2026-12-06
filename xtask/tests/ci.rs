@@ -263,6 +263,51 @@ validation::negative_control!(
     check_no_control_ran(run_with_stand_in_cargo("ctl_list", &["ci"]))
 );
 
+/// Every scratch-folder name `source` passes to `run_with_stand_in_cargo` or `run_with_fake_cargo`, in order.
+fn scratch_case_names(source: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for helper in ["run_with_stand_in_cargo(", "run_with_fake_cargo("] {
+        for part in source.split(helper).skip(1) {
+            let arg = part.trim_start();
+            if let Some(rest) = arg.strip_prefix('"') {
+                if let Some((name, _)) = rest.split_once('"') {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+    }
+    names
+}
+
+/// Each name in `names` is used once: tests run in parallel, and two that share a name share a scratch folder,
+/// each deleting the other's stand-in and call log mid-run. Don't reuse a name across the tests and their controls.
+fn check_scratch_names_are_unique(names: &[String]) {
+    let mut seen = std::collections::HashSet::new();
+    for name in names {
+        assert!(
+            seen.insert(name),
+            "two xtask ci tests share the scratch folder ci_{name}"
+        );
+    }
+}
+
+#[test]
+fn ci_tests_do_not_share_scratch_folders() {
+    let source = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/ci.rs")).unwrap();
+    let names = scratch_case_names(&source);
+    assert!(names.len() >= 8, "found only {} scratch names", names.len());
+    check_scratch_names_are_unique(&names);
+}
+
+validation::negative_control!(
+    ci_tests_do_not_share_scratch_folders,
+    "the same scratch name given to two tests",
+    expected = "two xtask ci tests share the scratch folder ci_ctl_list",
+    check_scratch_names_are_unique(&scratch_case_names(
+        "run_with_stand_in_cargo(\"ctl_list\", &[]); run_with_fake_cargo(\n \"ctl_list\", &[])"
+    ))
+);
+
 /// `processes`, the table bare `xtask ci` runs, holds the registry's runners by name, in its order.
 fn check_processes_are_the_registry(processes: &[Runner]) {
     let names = |runners: &[Runner]| runners.iter().map(|r| r.name).collect::<Vec<_>>();
@@ -535,7 +580,7 @@ mod controls_step {
         "bare `xtask controls`, which runs the controls, given to the no-run check",
         expected = "xtask controls --list ran cargo test beyond the listings",
         check_no_control_run(&run_with_fake_cargo(
-            "ctl_list",
+            "ctl_controls_list",
             &["controls"],
             LISTED,
             TRIPPED

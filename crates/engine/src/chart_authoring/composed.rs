@@ -3,7 +3,7 @@
 //! § 3, § 7).
 //!
 //! **One dispatch for these callers.** [`Composed::new`] resolves the spec, then builds what the lowering names: a
-//! uniform lowering is the latent chart on the lowering's own `z₀, q₁, q₂`; a baked one is the kernel chart its rows
+//! uniform lowering is the latent chart on the lowering's own `z₀, q₁, q₂`; a registered one is the kernel chart its rows
 //! close on, taken from the caller's [`Charts`], which holds each chart's parameters (the window, the frozen controls),
 //! since a spec carries none. Decode and the inverses then run through the kernel's generic source at the defaults
 //! links and the physical norm. The lock (`path::lock`, `path::leaf`, `Segment::lock_on_chart`), the gate's composed
@@ -190,7 +190,7 @@ pub struct Hidden {
     pub set_by_axes: [bool; LATENT_DIM],
 }
 
-/// The kernel charts a baked lowering can name, each with its parameters, by `kernel::chart::REGISTRY` name.
+/// The kernel charts a registered lowering can name, each with its parameters, by `kernel::chart::REGISTRY` name.
 #[derive(Default)]
 pub struct Charts {
     entries: BTreeMap<&'static str, Entry>,
@@ -343,7 +343,7 @@ impl Composed {
                     edges: None,
                 }
             }
-            Lowering::Baked { chart, .. } => charts
+            Lowering::Registered { chart } => charts
                 .entries
                 .remove(chart)
                 .ok_or(Unresolved::NoChart(chart))?,
