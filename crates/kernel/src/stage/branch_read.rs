@@ -40,9 +40,7 @@ use crate::chart::{
     Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, EuclidPlane,
     InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, ShapeSphere,
 };
-use crate::decode::invariant::{
-    construction_short, doubling_input, feasibility_input, ExactSign,
-};
+use crate::decode::invariant::{construction_short, doubling_input, feasibility_input, ExactSign};
 use crate::decode::{descriptor, energy_norm, mass, Ic};
 use crate::stage::decode::ic_words;
 use crate::stage::decode::{

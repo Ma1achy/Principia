@@ -6,8 +6,7 @@
 //!   state the normalised convention.
 //! - `burrau_nu_continuous_*`: the embed's masses, positions and Jacobi vectors, and the decoded IC, are continuous in
 //!   `ν`; the primitive triples' `ν = n/m` reproduce the discrete family; the `(ν, K)` chart's momenta are §2's
-//!   construction at `L_z = 0`, `K(v)`, under the seed in force, the expansion; the legacy seed rule's seed is decided
-//!   exactly on `ν`.
+//!   construction at `L_z = 0`, `K(v)`, under the expansion seed.
 //! - `euclid_plane_*`: varying `u` at fixed `v` gives identical ICs; the overlay marks exactly the primitive-triple
 //!   lattice points; `m(u)` and `ν(v)` are §4.5's maps.
 //! - `annotation_axis_*`: the Euclid plane's `m` axis is annotation-only and the decoder ignores it; the chart is a
@@ -31,9 +30,7 @@ use kernel::burrau::{
     Triple, CONVENTION, CONVENTION_STATEMENT,
 };
 use kernel::canon;
-use kernel::chart::burrau::{
-    acute_angle, decode, decode_plane, embed, seed, LatticePoint, RestBlocks,
-};
+use kernel::chart::burrau::{acute_angle, decode, decode_plane, embed, LatticePoint, RestBlocks};
 use kernel::chart::invariant::WarpReal;
 use kernel::chart::Axis;
 use kernel::chart::{
@@ -41,7 +38,7 @@ use kernel::chart::{
     ChartDecode, Constraint, EuclidPlane, Statistic, StatisticRefused, ValidationResult,
 };
 use kernel::decode::config::{from_jacobi, Config};
-use kernel::decode::invariant::{choose, construct_seeded, Outcome, Seed};
+use kernel::decode::invariant::{construct_expansion, Outcome, Seed};
 use kernel::decode::mass::{from_masses, Masses};
 use kernel::decode::{decode_with, Decoded, Ic, Latent};
 use kernel::generated::links::*;
@@ -61,17 +58,12 @@ const TOL_K: f64 = 8.0;
 /// A precision under test.
 trait Q: P + WarpReal {
     const LABEL: &'static str;
-    /// The next float above a positive finite `self`.
-    fn up(self) -> Self;
     /// The next float below a positive finite `self`.
     fn down(self) -> Self;
 }
 
 impl Q for f64 {
     const LABEL: &'static str = "f64";
-    fn up(self) -> Self {
-        f64::from_bits(self.to_bits() + 1)
-    }
     fn down(self) -> Self {
         f64::from_bits(self.to_bits() - 1)
     }
@@ -79,9 +71,6 @@ impl Q for f64 {
 
 impl Q for f32 {
     const LABEL: &'static str = "f32";
-    fn up(self) -> Self {
-        f32::from_bits(self.to_bits() + 1)
-    }
     fn down(self) -> Self {
         f32::from_bits(self.to_bits() - 1)
     }
@@ -494,17 +483,15 @@ negative_control!(
 type NuKDecode<R> = fn(&Burrau<R>, R, R) -> (Decoded<R>, Outcome);
 
 /// The `(ν, K)` chart's decode at `(u, v)` is the shared blocks with §2's construction: its momenta are
-/// [`construct_seeded`]'s on the decoded masses and configuration at `L_z = 0`, `K* = K(v)`, the seed in force,
-/// [`Seed::Expansion`], bit for bit, its outcome feasible; they meet `Σpᵢ = 0`, `L_z(p) = 0` and `K(p) = K*` within
-/// the tolerances above; and away from `ν = 1/3` the seed the legacy seed rule decides on `ν` ([`seed`]) is the one it
-/// takes on the computed norms ([`choose`]).
+/// [`construct_expansion`]'s on the decoded masses and configuration at `L_z = 0`, `K* = K(v)`, bit for bit, its
+/// outcome feasible; they meet `Σpᵢ = 0`, `L_z(p) = 0` and `K(p) = K*` within the tolerances above, at `ν = 1/3` as
+/// anywhere (no seam).
 fn check_construction<R: Q>(dec: NuKDecode<R>, u: f64, v: f64) {
     let chart = nu_k::<R>();
     let (u, v) = (R::of(u), R::of(v));
     let (d, outcome) = dec(&chart, u, v);
-    let nu = chart.nu(u);
     let k = chart.kinetic(v);
-    let c = construct_seeded(&d.masses, &d.config, Seed::Expansion, R::zero(), k);
+    let c = construct_expansion(&d.masses, &d.config, R::zero(), k);
     let at = format!("(u, v) = ({:e}, {:e}) at {}", u.f(), v.f(), R::LABEL);
     assert_eq!(
         d.ic.p, c.p,
@@ -544,13 +531,21 @@ fn check_construction<R: Q>(dec: NuKDecode<R>, u: f64, v: f64) {
         k.f()
     );
     assert_eq!(c.seed, Some(Seed::Expansion), "the seed at {at}");
-    if (nu.f() - 1.0 / 3.0).abs() > 1e-4 && k.f() > 0.0 {
-        let legacy = construct_seeded(&d.masses, &d.config, seed(nu), R::zero(), k);
-        assert_eq!(
-            Some(seed(nu)),
-            choose(legacy.norms),
-            "the seed at {at} is not R-82's"
-        );
+    // At `L_z = 0` the expansion moves every body at `λ·rᵢ`, one `λ = √(2K*/I)`, `I` the configuration's own.
+    if k.f() > 0.0 {
+        let inertia: f64 = (0..3)
+            .map(|b| m[b].f() * (r[b][0].f().powi(2) + r[b][1].f().powi(2)))
+            .sum();
+        let lam = (2.0 * k.f() / inertia).sqrt();
+        for b in 0..3 {
+            for x in 0..2 {
+                let want = m[b].f() * lam * r[b][x].f();
+                assert!(
+                    (p[b][x].f() - want).abs() <= 32.0 * eps * scale,
+                    "p[{b}][{x}] is not mᵢ·λ·rᵢ at {at}"
+                );
+            }
+        }
     }
 }
 
@@ -675,76 +670,6 @@ negative_control!(
     "an entry that drops ρ_y must fail the check",
     expected = "ρ̃, λ̃ of [0.3, 0.4]",
     check_from_jacobi(|m, rho, lambda| from_jacobi(m, [rho[0], 0.0], lambda))
-);
-
-/// Whether `3x ≤ 1` in exact arithmetic, for a positive normal `x` (an f32 widens to f64 exactly): with
-/// `x = M·2^E`, `M` the integer significand, that is `3M ≤ 2^−E`.
-fn third_at_most(x: f64) -> bool {
-    let bits = x.to_bits();
-    let m = (bits & ((1 << 52) - 1)) | (1 << 52);
-    let e = ((bits >> 52) & 0x7FF) as i32 - 1075;
-    3 * (m as u128) <= 1u128 << (-e)
-}
-
-/// The largest float `ν` at `R` with `3ν ≤ 1` in exact arithmetic.
-fn third_below<R: Q>() -> R {
-    let mut nu = R::of(1.0 / 3.0);
-    while !third_at_most(nu.f()) {
-        nu = nu.down();
-    }
-    while third_at_most(nu.up().f()) {
-        nu = nu.up();
-    }
-    nu
-}
-
-/// The seed is `(ρ, 0)` at the largest float with `3ν ≤ 1` and `(0, λ)` at the next one up, and so across a grid.
-fn check_seed<R: Q>(f: fn(R) -> Seed) {
-    let t = third_below::<R>();
-    assert_eq!(
-        f(t),
-        Seed::Rho,
-        "the seed at ν = {:e} ({}), 3ν ≤ 1",
-        t.f(),
-        R::LABEL
-    );
-    assert_eq!(
-        f(t.up()),
-        Seed::Lambda,
-        "the seed at ν = {:e} ({}), 3ν > 1",
-        t.up().f(),
-        R::LABEL
-    );
-    for j in 1..1000 {
-        let nu = R::of(j as f64 / 1000.0);
-        let want = if third_at_most(nu.f()) {
-            Seed::Rho
-        } else {
-            Seed::Lambda
-        };
-        assert_eq!(f(nu), want, "the seed at ν = {:e} ({})", nu.f(), R::LABEL);
-    }
-}
-
-#[test]
-fn burrau_nu_continuous_seed() {
-    check_seed::<f64>(seed);
-    check_seed::<f32>(seed);
-    // The f64 and f32 roundings of 1/3 sit on opposite sides of it, so both branches of the exact sum are reached.
-    assert!(third_at_most(1.0f64 / 3.0) && seed(1.0f64 / 3.0) == Seed::Rho);
-    assert!(!third_at_most((1.0f32 / 3.0) as f64));
-    assert_eq!(seed(1.0f32 / 3.0), Seed::Lambda);
-}
-
-negative_control!(
-    burrau_nu_continuous_seed,
-    "a seed decided on the rounded 3ν must fail the check",
-    expected = "the seed at ν =",
-    check_seed::<f32>(|nu| if nu * 3.0 <= 1.0 {
-        Seed::Rho
-    } else {
-        Seed::Lambda
-    })
 );
 
 // ── euclid_plane ────────────────────────────────────────────────────────────────────────────────────────────────

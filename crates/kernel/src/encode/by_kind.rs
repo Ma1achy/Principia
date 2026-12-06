@@ -107,9 +107,7 @@ use crate::chart::{
 use crate::decode::config::{self, Config};
 use crate::decode::descriptor::pi_image;
 use crate::decode::hold::{hold_ic, Targets};
-use crate::decode::invariant::{
-    construct_expansion, infeasible, ExactSign, Outcome,
-};
+use crate::decode::invariant::{construct_expansion, infeasible, ExactSign, Outcome};
 use crate::decode::mass::{self, Masses};
 use crate::decode::{descriptor, Ic};
 use crate::generated::links::{Link, LinkParams, LinkReal, Selection};
@@ -959,13 +957,7 @@ where
     S::MassLink: SimplexClamp,
     R: LinkReal + PayloadReal,
 {
-    fibre_at_params::<S, R>(
-        masses,
-        config,
-        targets,
-        constraints,
-        &LinkParams::DEFAULT,
-    )
+    fibre_at_params::<S, R>(masses, config, targets, constraints, &LinkParams::DEFAULT)
 }
 
 /// [`fibre_at`] at the tunable parameters `params`: the free-momentum inverse and its clamp bits, layer 1, at the active

@@ -34,7 +34,7 @@ enum"):
 | Reason | Raised by, and when | `decode_failed` `detail` |
 |---|---|---|
 | `M01_TINY` | the mass block: `M₀₁ < ε_M01` (§3.1), on the emitted masses of every chart, a chart that sets its masses directly included | 2, invalid mass construction |
-| `NO_QUALIFYING_SEED` | the invariant-momentum construction: feasible targets, but the seed does not qualify; under the seed in force, the expansion `w = r/√I`, only where its `‖w⁽²⁾‖²_m` is 0, which is `I = 0` about the CoM, a finite 0 there, so it is unreachable for `I > 0` (§3.4, R-934); under R-82's named legacy option, where no seed has `‖w⁽²⁾‖²_m > ε_w`. *Was:* "the invariant-momentum construction: feasible targets, but no seed has `‖w⁽²⁾‖²_m > ε_w` (§3.4, R-82)" | 1, degenerate configuration |
+| `NO_QUALIFYING_SEED` | the invariant-momentum construction: feasible targets, but the seed does not qualify; the expansion `w = r/√I` qualifies except where its `‖w⁽²⁾‖²_m` is 0, which is `I = 0` about the CoM, a finite 0 there, so it is unreachable for `I > 0` (§3.4) | 1, degenerate configuration |
 | `INVARIANT_INFEASIBLE` | the invariant-momentum construction: `K* < L_z²/(2I)`, or a `K*` whose `2K*` has no finite float at the decode's own precision (`principia_chart_reference.md` §2.2, §4.5) | 3, other |
 | `ENERGY_INFEASIBLE` | `η_E`: `E* < U` (§3.7) | 3, other |
 | `ENERGY_UNSCALABLE` | `η_E`: the rest start at `E* > U`, or the collision pole `U = −∞` (§3.7) | 3, other |
@@ -47,9 +47,8 @@ keep code 3, for the reason given below for `η_E`'s: a target the decoded confi
 raises none. The table's "`η_E`" in those two rows reads "`η_E`, or both-held".
 
 - **Why these codes.** `M01_TINY` is the mass simplex's boundary, a mass → 0, which is code 2's own example.
-  `NO_QUALIFYING_SEED` fires, under the seed in force, only where the expansion's norm is 0, at `I = 0` about the CoM,
-  every body at the CoM (R-934, §3.4); under R-82's legacy option only where every seed's projected norm is at most `ε_w`, and at
-  `I = 1` the largest is at least ½. Either way it is reached only on a configuration collapsed toward a point, which is
+  `NO_QUALIFYING_SEED` fires only where the expansion's norm is 0, at `I = 0` about the CoM,
+  every body at the CoM (§3.4). It is reached only on a configuration collapsed toward a point, which is
   code 1's degenerate configuration. *Was:* "`NO_QUALIFYING_SEED` fires only where every seed's projected norm is at
   most `ε_w`; at `I = 1` the largest is at least ½ (`principia_chart_reference.md` §2.2), so it is reached only on a
   configuration collapsed toward a point, which is code 1's degenerate configuration." The other three are a target the decoded configuration cannot meet, not
@@ -80,7 +79,7 @@ decode makes that test 12 compares bit for bit across backends, with the value i
 | `INVARIANT_INFEASIBLE` | the sign of `2·I·K* − L_z²`, exactly, from the operands' bits: binades and limb products, every product exact, no `fma`, no `√`, no division; and `K*`'s binade, an integer, for a `2K*` with no finite float, NaN included (applied meanwhile under RQ-298; the corrected rule's form, R-547, as built by TASK-M2-09) | `kernel::decode::invariant::infeasible`, `no_construction` |
 | the momenta's `L_z`, 0 in its place | `K*`'s binade at or past `2K*`'s limit, or twice `L_z`'s binade past it (the limit is 1023 at f64, 127 at f32), integers read on the bits, each precision at its own range: a select, reached only where the outcome is already `INVARIANT_INFEASIBLE` (`principia_chart_reference.md` §2.2) | `kernel::decode::invariant::finish` |
 | `L_max`'s four steps down (the warp's edge columns) | the same exact sign at each step | `kernel::chart::invariant::l_max` |
-| the seed | none: the seed in force is the expansion `w = r/√I` on every chart that uses the construction, one seed with no choice, so the decode makes no seed decision and has no seam (R-934; §3.4). *Was:* two rows, "the seed, on a decoded configuration: `z_α ≤ 0`, read on the control's bits (`kernel::decode::invariant::decoded_seed`)" and "the seed, on the Burrau family: `3ν ≤ 1`, by a two-sum of `2ν + ν`, comparisons only (`kernel::chart::burrau::seed`)", which are now R-82's named legacy option's, its seam declared, and no production decode's | `kernel::decode::invariant::construct_expansion` |
+| the seed | none: the seed is the expansion `w = r/√I` on every chart that uses the construction, one seed with no choice, so the decode makes no seed decision and has no seam (§3.4) | `kernel::decode::invariant::construct_expansion` |
 | `NO_QUALIFYING_SEED` | the expansion's `‖w⁽²⁾‖²_m > 0`, its positions first scaled by a power of two read from their bits so that the largest component lies in `[1, 2)`, exactly: a sum of non-negative products, one of them at least the mass of the body holding that component, the masses positive, so, the CoM at the origin, it is false only where every position is 0 (`I = 0`), on every backend, and never on a decoded configuration (`I = 1`); `β_L`'s divisor is held at 1 where the scaled `I` is 0, so the norm compared is a finite 0 there, not NaN, and a configuration from elsewhere with every body at one point (`I = 0` about its CoM) gives an exact 0 too, its positions relative to the CoM set to exactly 0 where every scaled position is the same (R-934; §3.4). *Was:* "each seed's computed `‖w⁽²⁾‖²_m` against `ε_w`, strict comparisons in seed order; reached only through the rule on computed norms, on a configuration not from the canonical decode, whose choice near a tie is not claimed branch-identical (§3.4)" (`kernel::decode::invariant::choose`), now the legacy option's | `kernel::decode::invariant::construct_expansion` |
 | `η_E`'s outcome | `r_min_pair_0 = 0`, `E* < V₀`, `E* = V₀` and `s = 0`, comparisons of emitted values with no arithmetic at the decision (§3.7) | `kernel::decode::energy_norm::normalise` |
 | `η_E`'s switch | the energy target's `Option`: on the GPU a uniform flag beside `E*` (R-25), the same for the whole dispatch | `kernel::stage::decode::target` |
@@ -371,9 +370,7 @@ of `principia_chart_reference.md` §2.2 removing only rounding. It is one seed w
 and no seam, and `NO_QUALIFYING_SEED` is unreachable for `I > 0`; at `I = 0` the norm is an exact 0: where every body is at one
 point the positions relative to the CoM are set to exactly 0 (`rᵢ − c` would be a rounding residue where the masses
 do not sum to 1 exactly), and `β_L`'s divisor is held at 1 where the scaled `I` is 0. Every pixel then starts from `vᵢ = (ω·J + a/√I)·rᵢ`,
-a rotation and a uniform dilation of its configuration: a homographic start. R-82's rule stays a named legacy option,
-its seam declared: where its choice flips (`z_α = 0` on a decoded configuration, `ν = 1/3` on Burrau's) its two seeds
-are orthogonal and the decoded velocity jumps by `‖Δv‖_m = 2√(K* − K_min)`, an artefact of the rule, not physics.
+a rotation and a uniform dilation of its configuration: a homographic start.
 *Was:*
 
 ```

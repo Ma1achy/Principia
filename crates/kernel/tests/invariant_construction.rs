@@ -1,6 +1,6 @@
 //! The invariant-momentum construction (`kernel::decode::invariant`; chart_reference §2.2; dd_decoder §3.4, §5 test 8),
 //! each check at the f64 and the f32 instantiation natively:
-//! - `invariant_construction_targets`: the decoder's `construct`, over random `(u, v)` through §2.1's warp and a grid
+//! - `invariant_construction_targets`: the decoder's `construct_expansion`, over random `(u, v)` through §2.1's warp and a grid
 //!   of `(L_z, K*)`, near `K* → K_min` included, at fixed decoded configurations with unequal masses (PIT-9), and over
 //!   20 random warp pairs at each of 20 000 fuzzed decoded configurations: `Σpᵢ = 0`, `L_z(p) = L_z` and `K(p) = K*`,
 //!   within the proposed tolerances ([`TOL_P`], [`TOL_L`], [`TOL_K`]), whose worst residuals it prints,
@@ -17,20 +17,8 @@
 //! - `invariant_construction_binade`: each operand's sign, zero flag and `s·2^e` read from its bits, exactly,
 //!   subnormals included, and the limbs of `s`, each on its grid, summing to `s`.
 //! - `invariant_construction_entries`: the two compute entry points, called natively, write what the construction gives.
-//! - `seed_selection_largest`: where several seeds qualify the largest-norm one is taken, not the first, on a dyadic
-//!   fixture and on decoded configurations against an independent transcription of §2.2.
-//! - `seed_selection_tie`: an exact tie of norms keeps the earlier seed.
-//! - `seed_selection_fallback`: with the primary seed degenerate (`ρ = 0`) a fallback is taken, not `DEGENERATE`.
-//! - `seed_selection_degenerate`: `DEGENERATE` fires only where no seed has `‖w⁽²⁾‖²_m > ε_w`, `ε_w` itself not
-//!   qualifying and the next float above it qualifying, at every seed position.
-//! - `seed_selection_decoded`: on decoded configurations `construct`'s seed is the largest-norm rule's decided on
-//!   `z_α`, the same at f32 and f64 for one input at `z_α = 0` and either side of it, subnormals included, never
-//!   `DEGENERATE`, the rule on §2.2's norms wherever they are apart, the momenta agreeing across the precisions; every
-//!   registered α link maps `z_α = 0` to `π/4` and each sign to its side (dd_decoder §5 test 12).
-//!
-//! The seed rule's own tests (`seed_selection_largest`, `_tie`, `_fallback`, `_degenerate`) run `choose` and
-//! `construct_by_norms` on fixtures, configurations not from the canonical decode, where `ρ = 0` and the coincident
-//! configuration are reachable.
+//! - `invariant_construction_follows_the_expansion`: the momenta equal an independent f64 transcription of §2.2 under
+//!   the expansion seed, which the three invariants alone cannot see.
 //!
 //! **The tolerances** (proposed): each residual is in
 //! units of the precision's `eps` times its scale: `|Σpᵢ|` of `Σ|pᵢ|`, `|L_z(p) − L_z|` of `|L_z| + √(2K*)` (the rigid
@@ -47,8 +35,8 @@ mod decode_support;
 use decode_support::*;
 use kernel::decode::config::Config;
 use kernel::decode::invariant::{
-    self, choose, construct, construct_by_norms, infeasible, infeasible_label, Binade,
-    Construction, ExactSign, Outcome, Seed,
+    self, construct_expansion, infeasible, infeasible_label, Binade, Construction, ExactSign,
+    Outcome, Seed,
 };
 use kernel::decode::mass::{self, Masses};
 use kernel::decode::{self as dec, Latent};
@@ -347,13 +335,6 @@ fn config_of<R: Q>(masses: &Masses<R>, rho: [R; 2], lambda: [R; 2]) -> Config<R>
     }
 }
 
-/// A dyadic fixture: masses, `ρ`, `λ`, every product exact and `I = 1` exactly.
-fn dyadic<R: Q>(m: [f64; 3], rho: [f64; 2], lambda: [f64; 2]) -> (Masses<R>, Config<R>) {
-    let masses = mass::from_masses(m.map(R::of));
-    let config = config_of(&masses, rho.map(R::of), lambda.map(R::of));
-    (masses, config)
-}
-
 /// The decoded configurations at fixed controls: the golden IC's `z = 0`, then unequal masses under the defaults
 /// (PIT-9) over the configuration controls' range, a tight inner pair and a wide one among them.
 fn decoded<R: Q>() -> Vec<(Masses<R>, Config<R>)> {
@@ -403,9 +384,6 @@ fn fuzzed(seed: u64, n: usize) -> Vec<[f32; 4]> {
 
 /// A construction under check.
 type Construct<R> = fn(&Masses<R>, &Config<R>, R, R) -> Construction<R>;
-
-/// A decoder construction under check: `(masses, config, z_α, L_z, K*)`.
-type Decoded<R> = fn(&Masses<R>, &Config<R>, R, R, R) -> Construction<R>;
 
 /// The fuzzed configurations of the targets check, and the pairs at each.
 const FUZZ: (usize, usize) = (20_000, 20);
@@ -480,7 +458,7 @@ fn residuals<R: Q>(
 /// Every pair at every decoded configuration, the fixed ones with [`pairs`] and [`FUZZ`]'s fuzzed ones with random
 /// pairs through the warp: the outcome is the exact test's, and a feasible construction meets its targets within the
 /// tolerances. It records each configuration's `|I_c − 1|`, `I_c = Σmᵢ‖rᵢ‖²` of the rounded positions, in eps.
-fn check_targets<R: Q>(build: Decoded<R>, worst: &Worst) {
+fn check_targets<R: Q>(build: Construct<R>, worst: &Worst) {
     let fixed: Vec<[f32; 4]> = ZS.iter().map(|z| z.map(|x| x as f32)).collect();
     let grid = pairs(9);
     let mut g = SplitMix::new(31);
@@ -500,7 +478,7 @@ fn check_targets<R: Q>(build: Decoded<R>, worst: &Worst) {
         };
         for (lz, k) in pairs {
             let (lz, k) = (R::of(lz), R::of(k));
-            let c = build(&masses, &config, R::of(f64::from(z[0])), lz, k);
+            let c = build(&masses, &config, lz, k);
             let feasible = !reference(1.0, k.f(), lz.f());
             assert_eq!(
                 c.outcome == Outcome::Feasible,
@@ -541,8 +519,8 @@ fn assemble<R: Q>(m: [R; 3], r: &[[R; 2]; 3], lz: R, a: R, w: &[[R; 2]; 3]) -> [
 #[test]
 fn invariant_construction_targets() {
     let worst = Worst::default();
-    check_targets::<f64>(construct::<f64>, &worst);
-    check_targets::<f32>(construct::<f32>, &worst);
+    check_targets::<f64>(construct_expansion::<f64>, &worst);
+    check_targets::<f32>(construct_expansion::<f32>, &worst);
     worst.print("invariant_construction_targets");
 }
 
@@ -551,8 +529,8 @@ negative_control!(
     "a construction whose a is 1e-4 too large must miss K*",
     expected = "misses K*",
     check_targets::<f64>(
-        |m, c, z_alpha, lz, k| {
-            let out = construct(m, c, z_alpha, lz, k);
+        |m, c, lz, k| {
+            let out = construct_expansion(m, c, lz, k);
             Construction {
                 p: assemble(m.m, &c.r, lz, out.a * 1.0001, &out.w),
                 ..out
@@ -570,11 +548,10 @@ mod targets_pit9 {
         "a projection whose CoM drift is taken with m₀ and m₁ swapped must fail Σp = 0 at unequal masses (PIT-9)",
         expected = "Σp is",
         check_targets::<f64>(
-            |m, c, z_alpha, lz, k| {
-                let out = construct(m, c, z_alpha, lz, k);
+            |m, c, lz, k| {
+                let out = construct_expansion(m, c, lz, k);
                 let swapped = [m.m[1], m.m[0], m.m[2]];
-                let v = invariant::velocities(m, c.rho, [0.0; 2]);
-                let w = invariant::project(swapped, &c.r, &v);
+                let w = invariant::project(swapped, &c.r, &c.r);
                 let norm = invariant::mass_norm2(m.m, &w).sqrt();
                 let w = w.map(|wi| wi.map(|x| x / norm));
                 Construction {
@@ -661,8 +638,8 @@ fn check_tagged<R: Q>(build: Construct<R>) {
 
 #[test]
 fn invariant_construction_infeasible_tagged() {
-    check_tagged::<f64>(construct_by_norms::<f64>);
-    check_tagged::<f32>(construct_by_norms::<f32>);
+    check_tagged::<f64>(construct_expansion::<f64>);
+    check_tagged::<f32>(construct_expansion::<f32>);
 }
 
 negative_control!(
@@ -670,7 +647,7 @@ negative_control!(
     "a construction that tests K* ≤ L_z²/2 must fail at the boundary",
     expected = "the tag",
     check_tagged::<f64>(|m, c, lz, k| {
-        let out = construct_by_norms(m, c, lz, k);
+        let out = construct_expansion(m, c, lz, k);
         if k == lz * lz / 2.0 && out.outcome == Outcome::Feasible {
             Construction {
                 outcome: Outcome::Infeasible,
@@ -690,7 +667,7 @@ mod tagged_nan {
         "a construction that takes √(2(K* − K_min)) where infeasible must fail on its NaN",
         expected = "a non-finite momentum",
         check_tagged::<f64>(|m, c, lz, k| {
-            let out = construct_by_norms(m, c, lz, k);
+            let out = construct_expansion(m, c, lz, k);
             let a = f64::sqrt(2.0 * k - lz * lz);
             Construction {
                 p: assemble(m.m, &c.r, lz, a, &out.w),
@@ -880,7 +857,7 @@ fn check_entries(feasibility: FeasibilityEntry, construct_entry: FeasibilityEntr
     for (n, s) in samples.iter().enumerate() {
         let masses = mass::decode::<Defaults, f32>([s[0], s[1]]);
         let config = kernel::decode::config::decode::<Defaults, f32>([s[2], s[3]], &masses);
-        let c = construct(&masses, &config, s[2], s[4], s[5]);
+        let c = construct_expansion(&masses, &config, s[4], s[5]);
         let want: Vec<u32> =
             c.p.iter()
                 .flatten()
@@ -908,13 +885,7 @@ fn check_entries(feasibility: FeasibilityEntry, construct_entry: FeasibilityEntr
     for (o, w) in words_of {
         assert_eq!(invariant::outcome_word(o), w, "{o:?}'s word");
     }
-    let seeds = [
-        (Some(Seed::Rho), 0),
-        (Some(Seed::Lambda), 1),
-        (Some(Seed::JRho), 2),
-        (Some(Seed::JLambda), 3),
-        (None, 4),
-    ];
+    let seeds = [(None, 4), (Some(Seed::Expansion), 5)];
     for (s, w) in seeds {
         assert_eq!(invariant::seed_word(s), w, "{s:?}'s word");
     }
@@ -941,416 +912,89 @@ negative_control!(
     )
 );
 
-// ── Seed selection ──────────────────────────────────────────────────────────────────────────────────────────────
+// ── invariant_construction_follows_the_expansion ───────────────────────────────────────────────────────────────
 
-/// A seed rule under check.
-type Chooser<R> = fn([R; 4]) -> Option<Seed>;
-
-/// `ε_w` at `R`.
-fn eps_w<R: Q>() -> R {
-    R::EPS_W
-}
-
-/// The seeds, in order.
-const SEEDS: [Seed; 4] = [Seed::Rho, Seed::Lambda, Seed::JRho, Seed::JLambda];
-
-/// §2.2's `w⁽²⁾` norms, transcribed independently at f64 with the configuration's own `M` and `I`.
-fn reference_norms(m: [f64; 3], r: [[f64; 2]; 3], rho: [f64; 2], lambda: [f64; 2]) -> [f64; 4] {
-    let j = |v: [f64; 2]| [-v[1], v[0]];
+/// The expansion construction transcribed at f64 from the doc, `M` and `I` recomputed from the masses and positions:
+/// the seed velocities `vᵢ = rᵢ` (`flipped` negates body 0's, the control's wrong direction), the CoM drift and rigid
+/// rotation projected out, normalised, then `pᵢ = mᵢ(ω·J rᵢ + a·wᵢ)`.
+fn expansion_transcribed(
+    m: [f64; 3],
+    r: [[f64; 2]; 3],
+    lz: f64,
+    k: f64,
+    flipped: bool,
+) -> [[f64; 2]; 3] {
+    let jv = |v: [f64; 2]| [-v[1], v[0]];
     let big_m: f64 = m.iter().sum();
-    let m01 = m[0] + m[1];
     let inertia: f64 = (0..3)
         .map(|i| m[i] * (r[i][0] * r[i][0] + r[i][1] * r[i][1]))
         .sum();
-    let norm = |rd: [f64; 2], ld: [f64; 2]| {
-        let v: [[f64; 2]; 3] = [
-            [0, 1].map(|d| -(m[2] / big_m) * ld[d] - (m[1] / m01) * rd[d]),
-            [0, 1].map(|d| -(m[2] / big_m) * ld[d] + (m[0] / m01) * rd[d]),
-            [0, 1].map(|d| (m01 / big_m) * ld[d]),
-        ];
-        let c = [0, 1].map(|d| (0..3).map(|i| m[i] * v[i][d]).sum::<f64>());
-        let w1: Vec<[f64; 2]> = v
-            .iter()
-            .map(|vi| [vi[0] - c[0] / big_m, vi[1] - c[1] / big_m])
-            .collect();
-        let l: f64 = (0..3)
-            .map(|i| m[i] * (r[i][0] * w1[i][1] - r[i][1] * w1[i][0]))
-            .sum();
-        let beta = if inertia == 0.0 { 0.0 } else { l / inertia };
-        (0..3)
-            .map(|i| {
-                let w = [w1[i][0] - beta * j(r[i])[0], w1[i][1] - beta * j(r[i])[1]];
-                m[i] * (w[0] * w[0] + w[1] * w[1])
-            })
-            .sum::<f64>()
-    };
-    let z = [0.0; 2];
-    [
-        norm(rho, z),
-        norm(z, lambda),
-        norm(j(rho), z),
-        norm(z, j(lambda)),
-    ]
+    let v: Vec<[f64; 2]> = (0..3)
+        .map(|i| {
+            let s = if flipped && i == 0 { -1.0 } else { 1.0 };
+            [s * r[i][0], s * r[i][1]]
+        })
+        .collect();
+    let c = [
+        (0..3).map(|i| m[i] * v[i][0]).sum::<f64>() / big_m,
+        (0..3).map(|i| m[i] * v[i][1]).sum::<f64>() / big_m,
+    ];
+    let w1: Vec<[f64; 2]> = (0..3).map(|i| [v[i][0] - c[0], v[i][1] - c[1]]).collect();
+    let beta = (0..3)
+        .map(|i| m[i] * (r[i][0] * w1[i][1] - r[i][1] * w1[i][0]))
+        .sum::<f64>()
+        / inertia;
+    let w2: Vec<[f64; 2]> = (0..3)
+        .map(|i| {
+            let jr = jv(r[i]);
+            [w1[i][0] - beta * jr[0], w1[i][1] - beta * jr[1]]
+        })
+        .collect();
+    let norm = (0..3)
+        .map(|i| m[i] * (w2[i][0].powi(2) + w2[i][1].powi(2)))
+        .sum::<f64>()
+        .sqrt();
+    let omega = lz / inertia;
+    let a = (2.0 * (k - lz * lz / (2.0 * inertia))).max(0.0).sqrt();
+    std::array::from_fn(|i| {
+        let jr = jv(r[i]);
+        [0, 1].map(|x| m[i] * (omega * jr[x] + a * w2[i][x] / norm))
+    })
 }
 
-/// The seed the rule takes on `norms`, by its statement: the largest above `ε_w`, the first of equals.
-fn rule(norms: [f64; 4], eps: f64) -> Option<Seed> {
-    let mut best: Option<(usize, f64)> = None;
-    for (n, &x) in norms.iter().enumerate() {
-        if x > eps && best.is_none_or(|(_, b)| x > b) {
-            best = Some((n, x));
-        }
-    }
-    best.map(|(n, _)| SEEDS[n])
-}
-
-/// The norms of a fixture as the construction computes them, checked against the reference.
-fn fixture_norms<R: Q>(masses: &Masses<R>, config: &Config<R>) -> [R; 4] {
-    let c = construct_by_norms(masses, config, R::zero(), R::one());
-    let want = reference_norms(
-        masses.m.map(|x| x.f()),
-        config.r.map(|v| v.map(|x| x.f())),
-        config.rho.map(|x| x.f()),
-        config.lambda.map(|x| x.f()),
-    );
-    for n in 0..4 {
-        let tol = 64.0 * R::eps() * want.iter().cloned().fold(0.0, f64::max).max(1e-300);
-        assert!(
-            (c.norms[n].f() - want[n]).abs() <= tol,
-            "seed {n}'s norm {} is not §2.2's {} ({})",
-            c.norms[n].f(),
-            want[n],
-            R::NAME
-        );
-    }
-    assert_eq!(
-        c.seed,
-        choose(c.norms),
-        "the construction's seed is the rule's on its norms"
-    );
-    c.norms
-}
-
-/// Where several seeds qualify, `chooser` takes the largest: a dyadic fixture whose second seed is larger than its
-/// first, and decoded configurations, against the rule on the reference norms where they are apart.
-fn check_largest<R: Q>(chooser: Chooser<R>) {
-    let (masses, config) = dyadic::<R>([0.375, 0.125, 0.5], [2.0, 0.0], [1.5, 0.5]);
-    let norms = fixture_norms(&masses, &config);
-    assert_eq!(norms[0].f(), 0.375, "the fixture's primary norm");
-    assert_eq!(norms[1].f(), 0.625, "the fixture's second norm");
-    let want = rule(norms.map(|x| x.f()), eps_w::<R>().f());
-    assert_ne!(
-        want,
-        Some(Seed::Rho),
-        "the fixture's largest is not the first"
-    );
-    assert_eq!(
-        chooser(norms),
-        want,
-        "the largest of {norms:?} ({})",
-        R::NAME
-    );
-    for (masses, config) in decoded::<R>() {
-        let norms = fixture_norms(&masses, &config);
-        let mut sorted = norms.map(|x| x.f());
-        sorted.sort_by(|a, b| b.total_cmp(a));
-        if sorted[0] - sorted[1] > 1e-3 * sorted[0] {
-            assert_eq!(
-                chooser(norms),
-                rule(norms.map(|x| x.f()), eps_w::<R>().f()),
-                "the largest of {norms:?}"
-            );
-        }
-    }
-}
-
-#[test]
-fn seed_selection_largest() {
-    check_largest::<f64>(choose::<f64>);
-    check_largest::<f32>(choose::<f32>);
-}
-
-negative_control!(
-    seed_selection_largest,
-    "a rule that takes the first qualifying seed must fail",
-    expected = "the largest of",
-    check_largest::<f64>(|n| SEEDS
-        .into_iter()
-        .zip(n)
-        .find(|(_, x)| *x > eps_w::<f64>())
-        .map(|(s, _)| s))
-);
-
-/// An exact tie keeps the earlier seed: the dyadic fixture whose norms are `(½, ½, ¼, ¼)` exactly, and ties at every
-/// pair of positions.
-fn check_tie<R: Q>(chooser: Chooser<R>) {
-    let (masses, config) = dyadic::<R>([0.25, 0.25, 0.5], [2.0, 0.0], [1.0, 1.0]);
-    let norms = fixture_norms(&masses, &config);
-    assert_eq!(
-        norms.map(|x| x.f()),
-        [0.5, 0.5, 0.25, 0.25],
-        "the fixture's norms"
-    );
-    assert_eq!(chooser(norms), Some(Seed::Rho), "the tie of {norms:?}");
-    let (lo, hi) = (R::of(0.25), R::of(0.5));
-    for a in 0..4 {
-        for b in a + 1..4 {
-            let mut n = [lo; 4];
-            n[a] = hi;
-            n[b] = hi;
-            assert_eq!(chooser(n), Some(SEEDS[a]), "the tie of {n:?}");
-        }
-    }
-}
-
-#[test]
-fn seed_selection_tie() {
-    check_tie::<f64>(choose::<f64>);
-    check_tie::<f32>(choose::<f32>);
-}
-
-negative_control!(
-    seed_selection_tie,
-    "a rule that takes the later of equal norms must fail",
-    expected = "the tie of",
-    check_tie::<f64>(|n| {
-        let mut best = None;
-        for (s, x) in SEEDS.into_iter().zip(n) {
-            if x > eps_w::<f64>() && best.is_none_or(|(_, b)| x >= b) {
-                best = Some((s, x));
+/// At f64 on decoded configurations and feasible pairs, the construction's momenta are the transcription's to the
+/// `L_z` tolerance's scale, `4·eps·(|L_z| + √(2K*))` per component.
+fn check_follows_the_expansion(flipped: bool) {
+    let mut g = SplitMix::new(20922);
+    let mut unit = || (g.next_u64() >> 11) as f64 / (1u64 << 53) as f64;
+    for _ in 0..500 {
+        let z = [0; 4].map(|_| (unit() * 8.0 - 4.0) as f32);
+        let (masses, config) = decode_at::<f64>(z);
+        let lz = (unit() - 0.5) * 2.0;
+        let k = lz * lz * 0.6 + 0.05 + unit();
+        let c = construct_expansion(&masses, &config, lz, k);
+        let p = expansion_transcribed(masses.m, config.r, lz, k, flipped);
+        let tol = TOL_L * f64::EPSILON * (lz.abs() + (2.0 * k).sqrt());
+        for (i, (got, want)) in c.p.iter().zip(&p).enumerate() {
+            for x in 0..2 {
+                let d = (got[x] - want[x]).abs();
+                assert!(
+                    d <= tol,
+                    "z={z:?} L_z={lz} K*={k}: p[{i}][{x}] differs from the transcription's by {d:e} (tolerance {tol:e})"
+                );
             }
         }
-        best.map(|(s, _)| s)
-    })
-);
-
-/// With `ρ = 0` the primary seed degenerates and the construction takes `(0, λ)`, feasible, not `DEGENERATE`.
-fn check_fallback<R: Q>(chooser: Chooser<R>) {
-    let (masses, config) = dyadic::<R>([0.25, 0.25, 0.5], [0.0, 0.0], [2.0, 0.0]);
-    let norms = fixture_norms(&masses, &config);
-    assert_eq!(
-        norms.map(|x| x.f()),
-        [0.0, 1.0, 0.0, 0.0],
-        "the fixture's norms"
-    );
-    assert_eq!(
-        chooser(norms),
-        Some(Seed::Lambda),
-        "the fallback at ρ = 0 ({})",
-        R::NAME
-    );
-    let c = construct_by_norms(&masses, &config, R::of(0.5), R::one());
-    assert_eq!(
-        (c.seed, c.outcome),
-        (Some(Seed::Lambda), Outcome::Feasible),
-        "the construction at ρ = 0"
-    );
-}
-
-#[test]
-fn seed_selection_fallback() {
-    check_fallback::<f64>(choose::<f64>);
-    check_fallback::<f32>(choose::<f32>);
-}
-
-negative_control!(
-    seed_selection_fallback,
-    "a rule with no fallback seed must fail at ρ = 0",
-    expected = "the fallback at ρ = 0",
-    check_fallback::<f64>(|n| (n[0] > eps_w::<f64>()).then_some(Seed::Rho))
-);
-
-/// `DEGENERATE` (no seed) only where no norm exceeds `ε_w`: `ε_w` itself does not qualify and the next float above it
-/// does, at each position; random norms around `ε_w` follow the rule; the coincident configuration is `DEGENERATE`.
-fn check_degenerate<R: Q>(chooser: Chooser<R>) {
-    let eps = eps_w::<R>();
-    let above = step(eps, 1);
-    for a in 0..4 {
-        let mut n = [R::zero(); 4];
-        n[a] = eps;
-        assert_eq!(
-            chooser(n),
-            None,
-            "a norm of exactly ε_w qualifies, at seed {a} ({})",
-            R::NAME
-        );
-        n[a] = above;
-        assert_eq!(
-            chooser(n),
-            Some(SEEDS[a]),
-            "the norm just above ε_w at seed {a} does not qualify"
-        );
-    }
-    let mut g = SplitMix::new(3);
-    for _ in 0..4000 {
-        let n = [0; 4].map(|_| step(eps, (g.next_u64() % 9) as i64 - 4));
-        assert_eq!(
-            chooser(n),
-            rule(n.map(|x| x.f()), eps.f()),
-            "the rule on {n:?}"
-        );
-    }
-    let (masses, config) = dyadic::<R>([0.25, 0.25, 0.5], [0.0, 0.0], [0.0, 0.0]);
-    let norms = fixture_norms(&masses, &config);
-    assert_eq!(chooser(norms), None, "the coincident configuration's seed");
-}
-
-#[test]
-fn seed_selection_degenerate() {
-    check_degenerate::<f64>(choose::<f64>);
-    check_degenerate::<f32>(choose::<f32>);
-}
-
-negative_control!(
-    seed_selection_degenerate,
-    "a rule that lets a norm of exactly ε_w qualify must fail",
-    expected = "a norm of exactly ε_w qualifies",
-    check_degenerate::<f64>(|n| rule(n, eps_w::<f64>() * (1.0 - 1e-12)))
-);
-
-// ── seed_selection_decoded ──────────────────────────────────────────────────────────────────────────────────────
-
-/// One registered α link's forward at f64.
-type AlphaForward = fn([f64; 1]) -> [f64; 1];
-
-/// Each registered α link maps `z_α = 0` to `π/4`, to rounding, and every `z_α` to its side of `π/4`: the property
-/// that makes `z_α ≤ 0` the rule's `α ≤ π/4` (the module note of `kernel::decode::invariant`).
-fn check_alpha_links(links: &[(&str, AlphaForward)]) {
-    let quarter = std::f64::consts::FRAC_PI_4;
-    for (name, forward) in links {
-        let [mid] = forward([0.0]);
-        assert!(
-            (mid - quarter).abs() <= 4.0 * f64::EPSILON * quarter,
-            "{name} maps z_α = 0 to {mid}, not π/4"
-        );
-        for x in [1e-12, 1e-9, 1e-6, 1e-3, 0.1, 1.0, 5.0] {
-            let ([up], [down]) = (forward([x]), forward([-x]));
-            assert!(
-                down < quarter && quarter < up,
-                "{name} maps ±{x:e} to {down} and {up}, not either side of π/4"
-            );
-        }
-    }
-}
-
-/// The controls of the decoded seed check: `z_α` at 0, either side of it to `3e-7` (where the norms `cos²α` and
-/// `sin²α` are equal to rounding) and beyond, each with fuzzed unequal masses and `β`.
-fn seed_controls() -> Vec<[f32; 4]> {
-    let mut g = SplitMix::new(41);
-    let mut unit = || (g.next_u64() >> 40) as f32 / (1u32 << 24) as f32;
-    let mut alphas = vec![0.0f32, -0.0, f32::from_bits(1), -f32::from_bits(1)];
-    for x in [
-        1e-30f32, 1e-12, 1e-9, 1e-8, 3e-8, 1e-7, 3e-7, 1e-6, 1e-2, 0.5, 2.0, 6.0,
-    ] {
-        alphas.extend([x, -x]);
-    }
-    let mut out = Vec::new();
-    for &a in &alphas {
-        for _ in 0..40 {
-            out.push([
-                a,
-                8.0 * unit() - 4.0,
-                8.0 * unit() - 4.0,
-                8.0 * unit() - 4.0,
-            ]);
-        }
-    }
-    for _ in 0..4000 {
-        let a = (2.0 * unit() - 1.0) * 3e-7;
-        out.push([
-            a,
-            8.0 * unit() - 4.0,
-            8.0 * unit() - 4.0,
-            8.0 * unit() - 4.0,
-        ]);
-    }
-    out
-}
-
-/// On decoded configurations, `b32` and `b64` take the largest-norm rule's seed decided on `z_α`, `(ρ, 0)` where
-/// `z_α ≤ 0`, the same at f32 and f64 for one input, never `DEGENERATE`; it is the rule on §2.2's independently
-/// transcribed norms wherever those are apart; and the momenta agree across the precisions to f32's rounding, not at
-/// a fork's O(1).
-fn check_decoded(b32: Decoded<f32>, b64: Decoded<f64>) {
-    let (lz, k) = (0.375, 0.75);
-    for z in seed_controls() {
-        let want = if z[0] <= 0.0 { Seed::Rho } else { Seed::Lambda };
-        let (m32, c32) = decode_at::<f32>(z);
-        let (m64, c64) = decode_at::<f64>(z);
-        let x32 = b32(&m32, &c32, z[0], lz as f32, k as f32);
-        let x64 = b64(&m64, &c64, f64::from(z[0]), lz, k);
-        let at = format!("at z = {z:?}");
-        assert!(
-            x32.seed == Some(want) && x64.seed == Some(want),
-            "the seed {at}: f32 {:?}, f64 {:?}, R-82 on z_α {want:?}",
-            x32.seed,
-            x64.seed
-        );
-        assert!(
-            x32.outcome == Outcome::Feasible && x64.outcome == Outcome::Feasible,
-            "the outcome {at}: f32 {:?}, f64 {:?}",
-            x32.outcome,
-            x64.outcome
-        );
-        let norms = reference_norms(m64.m, c64.r, c64.rho, c64.lambda);
-        if (norms[0] - norms[1]).abs() > 1e-9 {
-            assert_eq!(
-                rule(norms, 1e-10),
-                Some(want),
-                "R-82 on the norms {norms:?} {at}"
-            );
-        }
-        let size: f64 = x64.p.iter().flatten().map(|x| x.abs()).sum();
-        let apart: f64 = x32
-            .p
-            .iter()
-            .flatten()
-            .zip(x64.p.iter().flatten())
-            .map(|(a, b)| (f64::from(*a) - b).abs())
-            .sum();
-        assert!(
-            apart <= 1e-4 * size,
-            "the momenta {at} differ by {apart:e} of {size:e} across the precisions"
-        );
     }
 }
 
 #[test]
-fn seed_selection_decoded() {
-    check_alpha_links(&[
-        (
-            "sigmoid_alpha",
-            <SigmoidAlpha as Link<1, 1>>::forward::<f64>,
-        ),
-        ("tanh_alpha", <TanhAlpha as Link<1, 1>>::forward::<f64>),
-        (
-            "softsign_alpha",
-            <SoftsignAlpha as Link<1, 1>>::forward::<f64>,
-        ),
-    ]);
-    check_decoded(construct::<f32>, construct::<f64>);
+fn invariant_construction_follows_the_expansion() {
+    check_follows_the_expansion(false);
 }
 
 negative_control!(
-    seed_selection_decoded,
-    "the rule on the computed norms must fork from z_α's seed near z_α = 0",
-    expected = "the seed",
-    check_decoded(
-        |m, c, _, lz, k| construct_by_norms(m, c, lz, k),
-        |m, c, _, lz, k| construct_by_norms(m, c, lz, k)
-    )
+    invariant_construction_follows_the_expansion,
+    "a transcription with body 0's seed velocity negated must differ from the construction",
+    expected = "differs from the transcription's",
+    check_follows_the_expansion(true)
 );
-
-mod decoded_link {
-    use super::*;
-
-    negative_control!(
-        seed_selection_decoded,
-        "an α link centred off π/4 must fail",
-        expected = "not π/4",
-        check_alpha_links(&[("shifted", |z| {
-            let [a] = <SigmoidAlpha as Link<1, 1>>::forward::<f64>(z);
-            [a + 1e-9]
-        })])
-    );
-}

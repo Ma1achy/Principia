@@ -79,9 +79,7 @@ use super::burrau_acute::decoded_sanity;
 use super::hidden::{shift_controls, Hidden, Shift, Tiltable};
 use super::{Chart, ChartOut, Constraint, ValidationResult};
 use crate::decode::config::{self, Config};
-use crate::decode::invariant::{
-    self as construction, infeasible, ExactSign, Outcome, Sheet,
-};
+use crate::decode::invariant::{self as construction, infeasible, ExactSign, Outcome, Sheet};
 use crate::decode::mass::{self, Masses};
 use crate::decode::momentum::Momentum;
 use crate::decode::{self, descriptor, Blocks, Decoded, Degenerate, Ic};
@@ -546,7 +544,8 @@ impl<S: Selection, R: LinkReal + PayloadReal + ExactSign> Blocks<R> for Invarian
     /// [`Momentum::q`] holds the construction's Jacobi momenta `(p_ρ, p_λ)`, not decoded controls.
     #[inline]
     fn momentum(&mut self, _z_mom: [R; 4], masses: &Masses<R>, config: &Config<R>) -> Momentum<R> {
-        let c = construction::construct_expansion_on(masses, config, self.lz, self.k_star, self.sheet);
+        let c =
+            construction::construct_expansion_on(masses, config, self.lz, self.k_star, self.sheet);
         self.outcome = c.outcome;
         jacobi(masses, c.p)
     }
