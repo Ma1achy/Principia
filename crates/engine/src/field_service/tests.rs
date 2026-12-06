@@ -1,4 +1,4 @@
-//! The field service: the field follows the sim key, coarse then full, and work for an older key never shows.
+//! The field service: the field follows the sim key, and work for an older key never shows.
 //! Pass criteria, written before the runs:
 //!
 //! - A sim key that differs from the last request's starts a job whose last frame is the field of the new key, equal
@@ -16,9 +16,8 @@
 //! - A cancel stops the job in hand and delivers nothing of it; the same key asked again after it starts nothing, and
 //!   a restart of the same key starts a job and delivers its field. Control: a service that cancels nothing; a
 //!   request where a restart is asked.
-//! - A job at a target larger than the coarse size delivers its coarse pass, then its full pass, in that order, at
-//!   those sizes, each equal bit for bit to a one-shot compute at its size. Control: a backend that changes one
-//!   outcome of the full pass.
+//! - A job delivers one frame, at the key's size, equal bit for bit to a one-shot compute at that size. Control: a
+//!   backend that changes one outcome.
 //! - Every frame carries the key it was computed for and the epoch of its request; a frame taken before a newer key
 //!   arrives is no longer current (`is_current`), so a front end that checks before drawing never draws it. Control: the currency checks
 //!   removed (`Fault::NoStaleGuard`), so the frame is still current.
@@ -31,7 +30,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{Body, FieldKey, FieldService, Frame, JobError, Pass, Passes};
+use super::{Body, FieldKey, FieldService, Frame, JobError};
 use crate::contract::interface::EngineInterface;
 use crate::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState};
 use crate::contract::set_field::{Edit, RenderField, SetField};
@@ -57,8 +56,8 @@ const WAIT: Duration = Duration::from_secs(120);
 /// How long after the request that cancelled it a stale job on the CPU backend may take to stop.
 const STOP_WITHIN: Duration = Duration::from_secs(1);
 
-/// The coarse pass of these tests, and a target above it in both directions.
-const COARSE: [usize; 2] = [4, 4];
+/// A small target of these tests, and a larger one in both directions.
+const SMALL: [usize; 2] = [4, 4];
 const FULL: [usize; 2] = [12, 8];
 
 /// The zero view at `horizon`.
@@ -84,10 +83,6 @@ fn panned(horizon: f64, by: f64) -> SimConfig {
     let mut sim = view(horizon);
     sim.plane.z0[0] += by;
     sim
-}
-
-fn passes() -> Passes {
-    Passes { coarse: COARSE }
 }
 
 fn one_shot(sim: &SimConfig, size: [usize; 2]) -> Stored {
@@ -235,7 +230,7 @@ fn check_key_change_new_field(service: &FieldService) {
 #[test]
 fn a_key_change_produces_a_new_field() {
     let _one = serial();
-    check_key_change_new_field(&FieldService::new(Arc::new(Cpu), passes()));
+    check_key_change_new_field(&FieldService::new(Arc::new(Cpu)));
 }
 
 #[cfg(feature = "controls")]
@@ -247,7 +242,6 @@ validation::negative_control!(
         let _one = serial();
         check_key_change_new_field(&FieldService::faulty(
             Arc::new(Cpu),
-            passes(),
             crate::field_service::Fault::NoTrigger,
         ));
     }
@@ -287,7 +281,7 @@ fn check_occupant_change_new_field(service: &FieldService) {
 #[test]
 fn an_occupant_change_produces_its_field() {
     let _one = serial();
-    check_occupant_change_new_field(&FieldService::new(Arc::new(Cpu), passes()));
+    check_occupant_change_new_field(&FieldService::new(Arc::new(Cpu)));
 }
 
 #[cfg(feature = "controls")]
@@ -299,7 +293,6 @@ validation::negative_control!(
         let _one = serial();
         check_occupant_change_new_field(&FieldService::faulty(
             Arc::new(Cpu),
-            passes(),
             crate::field_service::Fault::NoTrigger,
         ));
     }
@@ -309,10 +302,10 @@ validation::negative_control!(
 
 fn check_unchanged_key_recomputes_nothing(again: &SimConfig) {
     let gated = Gated::new(false);
-    let service = FieldService::new(gated.clone(), passes());
+    let service = FieldService::new(gated.clone());
     let sim = view(4.0);
     assert!(service.request(&sim, FULL));
-    assert_eq!(frames_until_idle(&service).len(), 2);
+    assert_eq!(frames_until_idle(&service).len(), 1);
     let entered = gated.entered();
     assert!(
         !service.request(again, FULL),
@@ -350,7 +343,7 @@ validation::negative_control!(
 
 fn check_render_edit_recomputes_nothing(edit: Edit) {
     let gated = Gated::new(false);
-    let service = FieldService::new(gated.clone(), passes());
+    let service = FieldService::new(gated.clone());
     let mut store = StateStore::new(
         view(4.0),
         RenderState {
@@ -363,7 +356,7 @@ fn check_render_edit_recomputes_nothing(edit: Edit) {
         },
     );
     assert!(service.request(store.sim(), FULL));
-    assert_eq!(frames_until_idle(&service).len(), 2);
+    assert_eq!(frames_until_idle(&service).len(), 1);
     let entered = gated.entered();
     store.set_field(SetField {
         edit,
@@ -418,24 +411,18 @@ fn check_newer_key_cancels_older(service: &FieldService, gated: &Gated) {
         "the older job took {latency:?} to stop"
     );
     assert!(!frames.is_empty(), "no frame of the newer key");
-    let (coarse, full) = (one_shot(&b, COARSE), one_shot(&b, FULL));
+    let want = one_shot(&b, FULL);
     for f in &frames {
-        let want = if f.pass == Pass::Coarse {
-            &coarse
-        } else {
-            &full
-        };
-        assert_eq!(stored(f), want, "a frame of the older key was shown");
+        assert_eq!(stored(f), &want, "a frame of the older key was shown");
         assert_eq!(f.key.sim, b, "a frame of the older key was shown");
     }
-    assert_eq!(frames.last().map(|f| f.pass), Some(Pass::Full));
 }
 
 #[test]
 fn a_newer_key_cancels_the_older_job() {
     let _one = serial();
     let gated = Gated::new(true);
-    let service = FieldService::new(gated.clone(), passes());
+    let service = FieldService::new(gated.clone());
     check_newer_key_cancels_older(&service, &gated);
 }
 
@@ -447,11 +434,7 @@ validation::negative_control!(
     {
         let _one = serial();
         let gated = Gated::new(true);
-        let service = FieldService::faulty(
-            gated.clone(),
-            passes(),
-            crate::field_service::Fault::NoCancel,
-        );
+        let service = FieldService::faulty(gated.clone(), crate::field_service::Fault::NoCancel);
         // Nothing cancels the older job, so the gate must open for it, and the test's wait for its stop is waived.
         let (a, b) = (view(4.0), panned(4.0, 0.25));
         service.request(&a, FULL);
@@ -475,23 +458,18 @@ fn check_oblivious_older_result_dropped(service: &FieldService, gated: &Gated) {
     service.request(&b, FULL);
     gated.release();
     let frames = frames_until_idle(service);
-    let (coarse, full) = (one_shot(&b, COARSE), one_shot(&b, FULL));
+    let want = one_shot(&b, FULL);
     for f in &frames {
-        let want = if f.pass == Pass::Coarse {
-            &coarse
-        } else {
-            &full
-        };
-        assert_eq!(stored(f), want, "a frame of the older key was shown");
+        assert_eq!(stored(f), &want, "a frame of the older key was shown");
     }
-    assert_eq!(frames.last().map(|f| f.pass), Some(Pass::Full));
+    assert_eq!(frames.len(), 1, "no frame of the newer key");
 }
 
 #[test]
 fn a_finished_older_result_is_never_shown() {
     let _one = serial();
     let gated = Gated::with(true, true);
-    let service = FieldService::new(gated.clone(), passes());
+    let service = FieldService::new(gated.clone());
     check_oblivious_older_result_dropped(&service, &gated);
 }
 
@@ -502,11 +480,8 @@ validation::negative_control!(
     {
         let _one = serial();
         let gated = Gated::with(true, true);
-        let service = FieldService::faulty(
-            gated.clone(),
-            passes(),
-            crate::field_service::Fault::NoStaleGuard,
-        );
+        let service =
+            FieldService::faulty(gated.clone(), crate::field_service::Fault::NoStaleGuard);
         check_oblivious_older_result_dropped(&service, &gated);
     }
 );
@@ -544,7 +519,7 @@ fn check_cancel_and_restart(service: &FieldService, gated: &Gated, restart: bool
 fn a_cancel_stops_the_job_and_a_restart_starts_it_again() {
     let _one = serial();
     let gated = Gated::new(true);
-    let service = FieldService::new(gated.clone(), passes());
+    let service = FieldService::new(gated.clone());
     check_cancel_and_restart(&service, &gated, true);
 }
 
@@ -555,48 +530,37 @@ validation::negative_control!(
     {
         let _one = serial();
         let gated = Gated::new(true);
-        let service = FieldService::new(gated.clone(), passes());
+        let service = FieldService::new(gated.clone());
         check_cancel_and_restart(&service, &gated, false);
     }
 );
 
-// ---- Coarse to fine, the last the one-shot's bit for bit. -------------------------------------------------------
+// ---- One pass at the key's size, the one-shot's bit for bit. ------------------------------------------------------
 
-fn check_passes(backend: Arc<dyn FieldBackend>) {
+fn check_one_pass(backend: Arc<dyn FieldBackend>) {
     let sim = panned(4.0, 0.125);
-    let service = FieldService::new(backend, passes());
+    let service = FieldService::new(backend);
     service.request(&sim, FULL);
     let frames = frames_until_idle(&service);
-    let order: Vec<(Pass, [usize; 2])> = frames.iter().map(|f| (f.pass, f.size)).collect();
+    assert_eq!(frames.len(), 1, "the job took more than one pass");
+    let f = &frames[0];
+    assert_eq!(f.size, FULL, "the pass is not at the key's size");
+    let want = one_shot(&sim, FULL);
     assert_eq!(
-        order,
-        [(Pass::Coarse, COARSE), (Pass::Full, FULL)],
-        "the passes are not coarse then full"
+        stored(f).bytes(),
+        want.bytes(),
+        "the pass's records are not the one-shot compute's"
     );
-    for f in &frames {
-        let want = one_shot(&sim, f.size);
-        assert_eq!(
-            stored(f).bytes(),
-            want.bytes(),
-            "the {:?} pass's records are not the one-shot compute's",
-            f.pass
-        );
-        assert_eq!(
-            stored(f),
-            &want,
-            "the {:?} pass is not the one-shot compute's",
-            f.pass
-        );
-    }
+    assert_eq!(stored(f), &want, "the pass is not the one-shot compute's");
 }
 
 #[test]
-fn passes_come_coarse_to_fine_and_the_last_is_the_one_shot() {
+fn a_job_is_one_pass_at_its_size_and_is_the_one_shot() {
     let _one = serial();
-    check_passes(Arc::new(Cpu));
+    check_one_pass(Arc::new(Cpu));
 }
 
-/// A backend whose full pass has one sample's outcome changed.
+/// A backend whose pass has one sample's outcome changed.
 #[cfg(feature = "controls")]
 struct Perturbed;
 
@@ -617,37 +581,12 @@ impl FieldBackend for Perturbed {
 }
 
 validation::negative_control!(
-    passes_come_coarse_to_fine_and_the_last_is_the_one_shot,
-    "a backend that changes one outcome of the full pass is not the one-shot compute",
+    a_job_is_one_pass_at_its_size_and_is_the_one_shot,
+    "a backend that changes one outcome of the pass is not the one-shot compute",
     expected = "is not the one-shot compute's",
     {
         let _one = serial();
-        check_passes(Arc::new(Perturbed));
-    }
-);
-
-/// A target no bigger than `COARSE` is one pass; a bigger one is two.
-fn check_one_pass(target: [usize; 2]) {
-    let service = FieldService::new(Arc::new(Cpu), passes());
-    service.request(&view(4.0), target);
-    let frames = frames_until_idle(&service);
-    assert_eq!(frames.len(), 1, "the target took more than one pass");
-    assert_eq!(frames[0].pass, Pass::Full);
-}
-
-#[test]
-fn a_target_no_bigger_than_the_coarse_size_is_one_pass() {
-    let _one = serial();
-    check_one_pass(COARSE);
-}
-
-validation::negative_control!(
-    a_target_no_bigger_than_the_coarse_size_is_one_pass,
-    "a target above the coarse size is two passes",
-    expected = "the target took more than one pass",
-    {
-        let _one = serial();
-        check_one_pass(FULL);
+        check_one_pass(Arc::new(Perturbed));
     }
 );
 
@@ -662,34 +601,25 @@ fn measured_horizon() -> f64 {
         .unwrap_or(10.0)
 }
 
-/// The coarse pass of the measurement, and a target the CPU backend takes long over, so a cancel finds it marching.
-const MEASURED_COARSE: [usize; 2] = [16, 16];
+/// A small target to replace the stale one with, and a target the CPU backend takes long over, so a cancel finds it
+/// marching.
+const MEASURED_SMALL: [usize; 2] = [16, 16];
 const HEAVY: [usize; 2] = [32, 32];
 
-/// A stale job on the real CPU backend, cancelled while its full pass marches, stops within `STOP_WITHIN`; the
-/// coarse pass time, the full pass time and the stop are printed for the PR.
+/// How long the heavy job is left to start marching before a newer key cancels it.
+const MARCHING_AFTER: Duration = Duration::from_millis(50);
+
+/// A stale job on the real CPU backend, cancelled while it marches, stops within `STOP_WITHIN`; the job's stop is
+/// printed for the PR.
 #[test]
 fn the_cancel_stops_a_stale_job_promptly() {
     let _one = serial();
     let horizon = measured_horizon();
-    let service = FieldService::new(
-        Arc::new(Cpu),
-        Passes {
-            coarse: MEASURED_COARSE,
-        },
-    );
-    let begun = Instant::now();
+    let service = FieldService::new(Arc::new(Cpu));
     service.request(&view(horizon), HEAVY);
-    let coarse = service.wait_frame(WAIT).expect("the coarse frame");
-    eprintln!(
-        "horizon {horizon}: coarse {:?} took {:?}",
-        coarse.size,
-        begun.elapsed()
-    );
-    assert_eq!(coarse.pass, Pass::Coarse);
-    // The full pass is marching now: a newer key cancels it.
+    std::thread::sleep(MARCHING_AFTER);
     let asked = Instant::now();
-    service.request(&panned(horizon, 0.25), MEASURED_COARSE);
+    service.request(&panned(horizon, 0.25), MEASURED_SMALL);
     assert!(service.wait_idle(WAIT));
     let latency = service
         .cancel_latency()
@@ -710,16 +640,10 @@ validation::negative_control!(
     expected = "the stale job never stopped",
     {
         let _one = serial();
-        let service = FieldService::faulty(
-            Arc::new(Cpu),
-            Passes {
-                coarse: MEASURED_COARSE,
-            },
-            crate::field_service::Fault::NoCancel,
-        );
+        let service = FieldService::faulty(Arc::new(Cpu), crate::field_service::Fault::NoCancel);
         service.request(&view(measured_horizon()), HEAVY);
-        service.wait_frame(WAIT).expect("the coarse frame");
-        service.request(&panned(measured_horizon(), 0.25), MEASURED_COARSE);
+        std::thread::sleep(MARCHING_AFTER);
+        service.request(&panned(measured_horizon(), 0.25), MEASURED_SMALL);
         assert!(service.wait_idle(WAIT));
         service
             .cancel_latency()
@@ -734,20 +658,20 @@ validation::negative_control!(
 fn check_taken_frame_goes_stale(service: FieldService) {
     let _one = serial();
     let a = view(4.0);
-    service.request(&a, COARSE);
+    service.request(&a, SMALL);
     let frame = service.wait_frame(WAIT).expect("a frame");
     assert_eq!(
         frame.key,
         FieldKey {
             sim: a,
-            size: COARSE
+            size: SMALL
         }
     );
     assert!(
         service.is_current(&frame),
         "a frame of the key asked is current"
     );
-    service.request(&panned(4.0, 0.25), COARSE);
+    service.request(&panned(4.0, 0.25), SMALL);
     assert!(
         !service.is_current(&frame),
         "a frame taken before a newer key is still current"
@@ -757,7 +681,7 @@ fn check_taken_frame_goes_stale(service: FieldService) {
 
 #[test]
 fn a_frame_taken_before_a_newer_key_is_not_current() {
-    check_taken_frame_goes_stale(FieldService::new(Arc::new(Cpu), passes()));
+    check_taken_frame_goes_stale(FieldService::new(Arc::new(Cpu)));
 }
 
 #[cfg(feature = "controls")]
@@ -768,7 +692,6 @@ validation::negative_control!(
     {
         check_taken_frame_goes_stale(FieldService::faulty(
             Arc::new(Cpu),
-            passes(),
             crate::field_service::Fault::NoStaleGuard,
         ));
     }
@@ -803,9 +726,9 @@ impl FieldBackend for Panics {
 fn check_refusal_is_typed(refuse: bool) {
     let _one = serial();
     let gated = Gated::refusing(false);
-    let service = FieldService::new(if refuse { gated } else { Gated::new(false) }, passes());
+    let service = FieldService::new(if refuse { gated } else { Gated::new(false) });
     let a = view(4.0);
-    service.request(&a, COARSE);
+    service.request(&a, SMALL);
     assert!(service.wait_idle(WAIT));
     let failure = service
         .take_failure()
@@ -818,7 +741,7 @@ fn check_refusal_is_typed(refuse: bool) {
         failure.key,
         FieldKey {
             sim: a,
-            size: COARSE
+            size: SMALL
         }
     );
     assert!(matches!(failure.error, JobError::Refused(_)), "{failure}");
@@ -841,17 +764,17 @@ validation::negative_control!(
 /// A panicking backend is a `Lost` failure, not a dead service: the next key computes.
 fn check_panic_is_typed(horizon: f64) {
     let _one = serial();
-    let service = FieldService::new(Arc::new(Panics), passes());
-    service.request(&view(horizon), COARSE);
+    let service = FieldService::new(Arc::new(Panics));
+    service.request(&view(horizon), SMALL);
     assert!(service.wait_idle(WAIT));
     let failure = service
         .take_failure()
         .expect("no failure for the lost backend");
     assert!(matches!(failure.error, JobError::Lost(ref m) if m.contains("device was lost")));
     let ok = view(4.0);
-    service.request(&ok, COARSE);
+    service.request(&ok, SMALL);
     let frame = service.wait_frame(WAIT).expect("the service lives on");
-    assert_eq!(stored(&frame), &one_shot(&ok, COARSE));
+    assert_eq!(stored(&frame), &one_shot(&ok, SMALL));
 }
 
 #[test]
@@ -871,9 +794,9 @@ validation::negative_control!(
 /// The failure of a key a newer one replaced is dropped: nothing says the field failed when the key moved on.
 fn check_stale_failure_dropped(service: FieldService, gated: &Gated) {
     let _one = serial();
-    service.request(&view(4.0), COARSE);
+    service.request(&view(4.0), SMALL);
     gated.wait_entered(1);
-    service.request(&panned(4.0, 0.25), COARSE);
+    service.request(&panned(4.0, 0.25), SMALL);
     gated.release();
     assert!(service.wait_idle(WAIT));
     assert!(
@@ -885,7 +808,7 @@ fn check_stale_failure_dropped(service: FieldService, gated: &Gated) {
 #[test]
 fn a_failure_of_an_older_key_is_dropped() {
     let gated = Gated::refusing(true);
-    check_stale_failure_dropped(FieldService::new(gated.clone(), passes()), &gated);
+    check_stale_failure_dropped(FieldService::new(gated.clone()), &gated);
 }
 
 #[cfg(feature = "controls")]
@@ -895,11 +818,8 @@ validation::negative_control!(
     expected = "a failure of the older key was shown",
     {
         let gated = Gated::refusing(true);
-        let service = FieldService::faulty(
-            gated.clone(),
-            passes(),
-            crate::field_service::Fault::NoStaleGuard,
-        );
+        let service =
+            FieldService::faulty(gated.clone(), crate::field_service::Fault::NoStaleGuard);
         check_stale_failure_dropped(service, &gated);
     }
 );

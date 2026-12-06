@@ -1795,6 +1795,7 @@ impl<S: EngineSide> App<S> {
     fn paint_figure(&mut self, ctx: &egui::Context, layout: &Layout, shown: bool) {
         let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
         self.side.fit(drawn.fit);
+        self.side.set_tile_resolution(self.windows.run.tile_n);
         self.side.show_span(drawn.span);
         let background = clear_colour(&ctx.global_style().visuals).to_array();
         let [r, g, b, _] = background;
@@ -1830,9 +1831,15 @@ impl<S: EngineSide> App<S> {
                 format: self.format,
             },
         );
-        ctx.layer_painter(LayerId::new(Order::Middle, Id::new("figure")))
-            .with_clip_rect(clip)
-            .add(callback);
+        let painter = ctx
+            .layer_painter(LayerId::new(Order::Middle, Id::new("figure")))
+            .with_clip_rect(clip);
+        painter.add(callback);
+        if self.snapshot.render.overlays.tile_bounds {
+            if let Some(tile) = self.side.tile_overlay() {
+                explore::tile_overlay::paint(&painter, &tile, layout.window, drawn.placement, clip);
+            }
+        }
     }
 }
 

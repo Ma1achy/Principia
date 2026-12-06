@@ -250,8 +250,12 @@ pub mod backwards_table;
 // documented in the module itself, whose links resolve there.
 pub mod field;
 
-/// The field service: the sim key in, frames out, coarse then full, stale work cancelled.
+/// The field service: the sim key in, frames out, stale work cancelled.
 pub mod field_service;
+
+/// The tile: one quad of the slice plane's frame at a texel resolution, and the mappings between the view, the plane, the
+/// quad's UV and its texels.
+pub mod tile;
 
 // The Precision ring: computeIC, computeQuad, stepOnce and decodeOnly over the kernel at f64, and the Inspector's RK45
 // reference, held outside the occupant system (parity_contract §1; TASK-M3-19): documented in the module itself.

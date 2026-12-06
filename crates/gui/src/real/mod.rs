@@ -1,14 +1,16 @@
 //! The real engine's figure: the field `engine::field` computes, its samples' stored records uploaded and drawn
 //! through the stain graph (`engine::contract::stain::view::StainView`) into the figure's rect at the placement the app
 //! gives, as the mock's canvas draws its stand-in. The canvas draws the latest payload set on it
-//! ([`RealCanvas::set_payload`]): `RealSide` hands the sim key to the engine's field service each frame and sets each
-//! pass it delivers, a coarse one and then one at the figure's size; nothing here decides when to recompute, and
+//! ([`RealCanvas::set_payload`]): `RealSide` hands the engine's field service the tile's sim key and texel resolution
+//! each frame and sets the field it delivers, drawn nearest-sampled into the tile's rectangle of the figure
+//! ([`RealCanvas::set_placement`]), so a texel shows as a texel; nothing here decides when to recompute, and
 //! nothing does when the stain changes: an edit of the graph draws the same records another way. `field.wgsl` draws
 //! the outcome palette's image of a field with no stain, what the tests hold the outcome stain's picture to.
 
 pub mod progress;
 pub mod stain;
 pub mod stepped;
+pub mod tile;
 pub mod web;
 
 use std::collections::{BTreeMap, HashMap};
@@ -51,19 +53,20 @@ pub fn capture_view() -> (SimConfig, engine::contract::render_state::RenderState
 /// The samples across and up of the field the app shows.
 pub const FIELD_SIZE: [usize; 2] = [64, 64];
 
-/// The coarse pass's size: the first picture of a key, which the full pass at the figure's size follows.
-pub const COARSE: [usize; 2] = [16, 16];
+/// The texel resolutions the tile's control offers, `N` across and up.
+pub const TILE_RESOLUTIONS: [usize; 5] = [16, 32, 64, 128, 256];
 
-/// The full pass's size: the samples across and up of the figure's rect, which fills `half` of a viewport `size`
-/// pixels wide and high, at least one each way, scaled down with its shape kept where it has more than `max` samples,
-/// the most a storage buffer holds ([`RealCanvas::max_samples`]): a field past it would be computed and not drawn.
-pub fn target_size(size: [u32; 2], half: [f32; 2], max: usize) -> [usize; 2] {
-    let [w, h] = [0, 1].map(|k| ((half[k] * size[k] as f32).round() as usize).max(1));
-    if w.saturating_mul(h) <= max {
-        return [w, h];
-    }
-    let k = (max as f64 / (w as f64 * h as f64)).sqrt();
-    [w, h].map(|n| ((n as f64 * k) as usize).max(1))
+/// The tile's resolution the app starts on.
+pub const TILE_N: usize = 64;
+
+/// `n` at the largest of [`TILE_RESOLUTIONS`] not above it whose field has at most `max` samples, the most a storage
+/// buffer holds ([`RealCanvas::max_samples`]): a field past it would be computed and not drawn. At least the smallest.
+pub fn tile_resolution(n: usize, max: usize) -> usize {
+    TILE_RESOLUTIONS
+        .into_iter()
+        .rev()
+        .find(|&r| r <= n && r.saturating_mul(r) <= max)
+        .unwrap_or(TILE_RESOLUTIONS[0])
 }
 
 /// The field of `sim`'s chart over its window, `size` samples, through `backend`: the one call the GUI makes for it.
@@ -404,15 +407,15 @@ impl View {
     }
 }
 
-/// The views of one target format, most recently drawn first. One per field size, as a view's size is fixed: the coarse
-/// pass and the full pass each keep theirs, so a pass swapped back to a size already drawn only re-uploads its records
-/// and compiles nothing. Two are kept.
+/// The views of one target format, most recently drawn first. One per field size, as a view's size is fixed: the last
+/// two resolutions drawn each keep theirs, so a tile swapped back to a size already drawn only re-uploads its records
+/// and compiles nothing.
 struct Views {
     format: wgpu::TextureFormat,
     views: Vec<View>,
 }
 
-/// How many views are kept: the coarse pass's and the full pass's.
+/// How many views are kept.
 const KEPT_VIEWS: usize = 2;
 
 /// The real engine's canvas: its device, and the field's records drawn on it through the stain. The field it draws is

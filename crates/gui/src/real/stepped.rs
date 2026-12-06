@@ -1,16 +1,14 @@
-//! The field service's browser backend: the same view-changed trigger ([`Trigger`]) and the same two passes
-//! ([`plan`]: a fixed coarse one, then the full pass at the figure's size) as [`engine::field_service::FieldService`],
-//! computed on the calling thread a share a frame by [`Progress`], since the page has no worker threads. A key change
-//! drops the job in hand where it stands, so nothing of the older key is ever drawn. Don't give it a thread, and don't
-//! deliver [`Progress`]'s own intermediate lattice pictures: the service's frames are its two passes only.
+//! The field service's browser backend: the same view-changed trigger ([`Trigger`]) and the same one pass at the key's
+//! size as [`engine::field_service::FieldService`], computed on the calling thread a share a frame by [`Progress`],
+//! since the page has no worker threads. A key change drops the job in hand where it stands, so nothing of the older
+//! key is ever drawn. Don't give it a thread, and don't deliver [`Progress`]'s own intermediate lattice pictures: the
+//! service's frames are its one pass only.
 
 use std::collections::VecDeque;
 use std::time::Duration;
 
 use engine::contract::sim_config::SimConfig;
-use engine::field_service::{
-    plan, Body, Failure, FieldKey, Frame, JobError, Pass, Passes, Trigger,
-};
+use engine::field_service::{Body, Failure, FieldKey, Frame, JobError, Trigger};
 
 use super::progress::Progress;
 use crate::clock::time::Instant;
@@ -19,16 +17,11 @@ use crate::clock::time::Instant;
 struct Job {
     key: FieldKey,
     epoch: u64,
-    /// The passes still to run after the one in `progress`.
-    rest: VecDeque<(Pass, [usize; 2])>,
-    pass: Pass,
-    size: [usize; 2],
     progress: Progress,
 }
 
 /// The browser's field backend, driven by [`Stepped::step`] once a frame.
 pub struct Stepped {
-    passes: Passes,
     trigger: Trigger,
     epoch: u64,
     job: Option<Job>,
@@ -37,10 +30,9 @@ pub struct Stepped {
 }
 
 impl Stepped {
-    /// A backend with `passes`' coarse size.
-    pub fn new(passes: Passes) -> Self {
+    /// A backend with no job.
+    pub fn new() -> Self {
         Self {
-            passes,
             trigger: Trigger::default(),
             epoch: 0,
             job: None,
@@ -65,9 +57,7 @@ impl Stepped {
             return false;
         }
         self.drop_work();
-        let mut rest: VecDeque<_> = plan(size, self.passes).into();
-        let (pass, first) = rest.pop_front().expect("a plan has a pass");
-        match Progress::new(sim, first) {
+        match Progress::new(sim, size) {
             Ok(progress) => {
                 self.job = Some(Job {
                     key: FieldKey {
@@ -75,9 +65,6 @@ impl Stepped {
                         size,
                     },
                     epoch: self.epoch,
-                    rest,
-                    pass,
-                    size: first,
                     progress,
                 });
             }
@@ -120,25 +107,10 @@ impl Stepped {
                     self.frames.push_back(Frame {
                         key: job.key.clone(),
                         epoch: job.epoch,
-                        pass: job.pass,
-                        size: job.size,
+                        size: job.key.size,
                         body: Body::Stored(picture.stored),
                     });
-                    match job.rest.pop_front() {
-                        None => self.job = None,
-                        Some((pass, size)) => match Progress::new(&job.key.sim, size) {
-                            Ok(progress) => {
-                                job.pass = pass;
-                                job.size = size;
-                                job.progress = progress;
-                            }
-                            Err(why) => {
-                                let (key, epoch) = (job.key.clone(), job.epoch);
-                                self.job = None;
-                                self.fail(&key, epoch, why);
-                            }
-                        },
-                    }
+                    self.job = None;
                 }
                 Ok(_) => {}
             }
@@ -175,5 +147,11 @@ impl Stepped {
     pub fn take_failure(&mut self) -> Option<Failure> {
         let failure = self.failure.take()?;
         (failure.epoch == self.epoch && self.trigger.is_last(&failure.key)).then_some(failure)
+    }
+}
+
+impl Default for Stepped {
+    fn default() -> Self {
+        Self::new()
     }
 }
