@@ -1301,9 +1301,9 @@ is a system (a binary collision is a system with `V₀ = −∞`). `Φ` reproduc
 field at a common physical time: the decode's gauge gives each pixel its own length and time unit, so only gauge-free
 quantities (the shape vector, `E·√I/M^{5/2}`, `r_min/R`) compare across the two.
 
-**The reference it matches.** The Python reference imported at `docs/reference/prin-rs/reference/` (`tb.burrau_grid`,
+**The reference it matches.** The Python reference in prin-rs (`reference/`) (`tb.burrau_grid`,
 Burrau's masses `(3, 4, 5)` at `(1, 3)`, `(−2, −1)`, `(1, −1)`, at rest), its output recorded as the fixture
-`fixtures/golden/bodyplane/reference.tsv` by `crates/validation/xcheck/bodyplane_ref.py` over the five Burrau regions
+`fixtures/golden/bodyplane/reference.tsv` over the five Burrau regions
 (9 × 9) and the cross-check's 3 × 3 window; `cargo xtask golden bodyplane` compares. Bitwise where the operation order
 is identical (the placement of the body at the reference's own position); otherwise within the stated tolerance: `Φ`'s
 pixel position against `numpy.linspace`'s node within 6 ulp of `max(|c ± h|)`, derived from the two orders' roundings;

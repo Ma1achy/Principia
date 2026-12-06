@@ -4,7 +4,7 @@
 //!
 //! **The offsets** ([`offsets`]) are the times prin-rs's +1, +2, +3, +4 and +8 sync boundaries stood at in the
 //! measurement that found the 0 of 895: `deep interior`, `t_max = 13` and `n_sync = 32` in Burrau's units
-//! (`docs/reference/prin-rs/src/integrate/az/driver.rs`, `escape_confirm`'s note: "In `deep interior`, of the 895
+//! (`prin-rs/src/integrate/az/driver.rs`, `escape_confirm`'s note: "In `deep interior`, of the 895
 //! trajectories that escape under `escape_every = 1` …, 0.000 are still unbound one boundary later — and 0.000 at +2,
 //! +3, +4 and +8"; its grid, the integrator contract Part 2a's "production grid (`t_max / n_sync = 13/32`)"). So the
 //! offsets are `k·13/32` Burrau time units, `k ∈ {1, 2, 3, 4, 8}`: 0.40625, 0.8125, 1.21875, 1.625 and 3.25, each

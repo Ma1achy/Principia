@@ -104,7 +104,7 @@ The abbreviations the plan uses, with the sources they stand for.
 | PL26 | the precision-ladder proposal; its §5 has twelve tests; nothing in it in force |
 | LR | the literature review, fourth revision: §13 periodic-orbit catalogues, §14 validation targets, §15 gaps |
 | ATP | "Mapping the Three Body Orbits atlas into Principia: a plan" (26 Oct 2026), deliverables D1–D7, as PLAN.md reports them; not a source of any reference value |
-| FND | the prototype's findings (`docs/reference/prin-rs/FINDINGS.md`), a record |
+| FND | the prototype's findings (`prin-rs/FINDINGS.md`), a record |
 
 **Data terms.** The atlas's catalogue and its extracted CSV are used under CC BY 4.0, attributed to
 `https://www.threebodyorbits.com`, with the per-family credits of `OC26/CITATIONS.md`; every figure that uses them

@@ -19,7 +19,7 @@ checks rather than produces. The GPU is f32-locked, so f64 means the CPU (`princ
 summary, image, frame records": "payload summary" appeared nowhere else, and "frame records" are the adaptive loop's.
 The GUI's only progress-and-cancel is the Run window's, for the live view (`principia_render_gui_spec.md` § "Run —
 from the top bar"). prin-rs's `prin` writes a self-describing `.raw` (f64 fields at either precision) and PNGs with no
-settings (`docs/reference/prin-rs`, reference only).
+settings (the public prin-rs repository, reference only).
 
 ## 2. The gap
 

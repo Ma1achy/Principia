@@ -1,6 +1,6 @@
 # The 32-case integrator matrix (R-165, R-166 (b)).
-# Transcribed from docs/reference/prin-rs/examples/integrator_gallery.rs:138-176 and the gallery list at
-# docs/reference/prin-rs/src/grid.rs:919-1041 (prin-rs 8600d45). The values are copied, not chosen.
+# Transcribed from prin-rs/examples/integrator_gallery.rs:138-176 and the gallery list at
+# prin-rs/src/grid.rs:919-1041 (prin-rs 8600d45). The values are copied, not chosen.
 #
 # 32 cases = config_stability + the five Burrau regions + the 26 gallery charts. The slices are defined in
 # fixtures/slices.toml. Result quoted by the contracts: err>10 3915 -> 74 at 8600d45; the original run at 70cfbc4

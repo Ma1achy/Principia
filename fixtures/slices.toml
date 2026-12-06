@@ -1,5 +1,5 @@
 # The named slices (R-166 (a)).
-# Transcribed from docs/reference/prin-rs/src/grid.rs (prin-rs 8600d45). The values are copied, not chosen.
+# Transcribed from prin-rs/src/grid.rs (prin-rs 8600d45). The values are copied, not chosen.
 #
 # Latent coordinates are in the spec's order: index 0 = z_alpha, 1 = z_beta, 2..5 = z_q, 6..7 = z_mu.
 # The reference UI's ten-slot z0 ("z_glsl") is in the GLSL order: slot 0 = beta, 1 = alpha, 2 and 3 are

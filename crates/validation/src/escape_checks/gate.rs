@@ -393,7 +393,7 @@ pub fn propose_offsets() -> Result<String, String> {
     let mut out = format!(
         "REQ-EVT-032, the re-bind test's five offsets past firing, proposed:\n- The grid: prin-rs's measurement of the \
          895 transients, deep interior at t_max = {} and n_sync = {} in Burrau's units, one boundary t_max/n_sync = {} \
-         (docs/reference/prin-rs/src/integrate/az/driver.rs, `escape_confirm`'s note; the integrator contract Part 2a's \
+         (prin-rs/src/integrate/az/driver.rs, `escape_confirm`'s note; the integrator contract Part 2a's \
          \"production grid (t_max / n_sync = 13/32)\").\n- The offsets, +{:?} boundaries: {:?} Burrau units; at the \
          deep interior's centre pixel, {:?} canonical (×{:.6}); each pixel converts at its own scale and reads at the \
          first sync boundary (Δ_sync = 1/8) at or after t_fire + offset.\n",
