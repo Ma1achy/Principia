@@ -40,7 +40,7 @@ use kernel::decode::degenerate::{
     DETAIL_DECODE_FAILED_OTHER_RESERVED,
 };
 use kernel::decode::energy_norm::{self, largest};
-use kernel::decode::invariant::{construct_by_norms, infeasible, Outcome};
+use kernel::decode::invariant::{construct_expansion, infeasible, Outcome};
 use kernel::decode::{config, mass, Decoded};
 use kernel::generated::constants::ChartConstants;
 use kernel::generated::links::{Defaults, LinkReal, Selection};
@@ -858,8 +858,8 @@ negative_control!(
 // ── degenerate_totality_reasons_reached ─────────────────────────────────────────────────────────────────────────
 
 /// Each reason a chart raises, raised: `INVARIANT_INFEASIBLE` on the invariant charts and the `L_z` strip at a point
-/// past their feasible region, with the momenta finite, the rigid rotation; `NO_QUALIFYING_SEED` by the construction's
-/// rule on computed norms at a collapsed configuration (`I = 0`), the one place the rule finds no seed; and, under the
+/// past their feasible region, with the momenta finite, the rigid rotation; `NO_QUALIFYING_SEED` by the construction
+/// at a collapsed configuration (`I = 0`), the one place the expansion finds no seed; and, under the
 /// totality check, the label each must carry.
 fn check_reached(retag: fn(Option<Degenerate>) -> Option<Degenerate>) {
     let mut t = Labels {
@@ -896,7 +896,7 @@ fn check_reached(retag: fn(Option<Degenerate>) -> Option<Degenerate>) {
     collapsed.r = [[0.0; 2]; 3];
     collapsed.rho = [0.0; 2];
     collapsed.lambda = [0.0; 2];
-    let c = construct_by_norms(&masses, &collapsed, lz, k);
+    let c = construct_expansion(&masses, &collapsed, lz, k);
     assert_eq!(
         c.outcome,
         Outcome::Degenerate,

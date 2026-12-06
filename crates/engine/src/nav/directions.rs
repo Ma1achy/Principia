@@ -115,7 +115,7 @@ pub fn mass_away_from_burrau_params<S: Selection>(
 
 /// The energy increase at fixed `L_z` at the centre `z0`, under the link selection `S` (Part 4, "Their latent
 /// vectors"): in the momentum block, the velocity with its rigid rotation projected out, `δv = v − (L_z/I)·J r`
-/// (chart_reference §2.2's projection), or §2.2's seed direction `w` where `‖δv‖²_m ≤ ε_w·‖v‖²_m`, the seed in force,
+/// (chart_reference §2.2's projection), or §2.2's seed direction `w` where `‖δv‖²_m ≤ ε_w·‖v‖²_m`, the expansion,
 /// the expansion `w = r/√I` (R-934), so on the `(L_z, K)` construction's image it stays that axis's tangent; as Jacobi momenta,
 /// pulled back through each momentum link's derivative `exp(log_det)`, normalised. Unavailable where a derivative
 /// underflows to 0.

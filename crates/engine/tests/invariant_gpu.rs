@@ -12,9 +12,9 @@
 //!   `(L_z, K*)` pairs on both sides of `K* = L_z²/2`, the boundary itself included: tagged infeasible exactly where the
 //!   CPU at f32 and f64 tags it, which is exactly `K* < L_z²/2`; every momentum finite, none NaN, none dropped
 //!   (REQ-DEC-022).
-//! - `invariant_seed_parity`: the decoder's seed on the GPU is R-82's decided on `z_α`, CPU-f64's, at `z_α = 0` and
-//!   either side of it to where `cos²α` and `sin²α` are equal to rounding, with unequal masses (PIT-9), and the momenta
-//!   agree to f32's rounding (REQ-DEC-021; dd_decoder §5 test 12).
+//! - `invariant_seed_parity`: the decoder's seed on the GPU is the expansion, CPU-f64's, at `z_α = 0` and either side
+//!   of it to where `cos²α` and `sin²α` are equal to rounding, with unequal masses (PIT-9), and the momenta agree to
+//!   f32's rounding with no seam (dd_decoder §5 test 12).
 //!
 //! **Domain** (pitfalls §10): the construction alone, its inputs held fixed; no trajectory. **PIT-10:** the claim is for
 //! identical inputs; the GPU's continuous values (`a`, `w`, `p`) may differ from the CPU's in their last bits.
@@ -22,7 +22,7 @@
 use std::path::{Path, PathBuf};
 
 use engine::contract::fast_math::FastMath;
-use kernel::decode::invariant::{self, construct, infeasible, ExactSign, Outcome};
+use kernel::decode::invariant::{self, construct_expansion, infeasible, ExactSign, Outcome};
 use kernel::decode::{config, mass};
 use kernel::generated::links::Defaults;
 use kernel::real::IeeeBits;
@@ -439,15 +439,15 @@ fn samples() -> Vec<[f32; 6]> {
         .collect()
 }
 
-/// The CPU's decoder construction at `R` on a sample, its masses and configuration decoded at `R`, its seed decided on
-/// `z_α` (`construct`).
+/// The CPU's decoder construction at `R` on a sample, its masses and configuration decoded at `R`
+/// (`construct_expansion`).
 fn cpu<R: ExactSign + IeeeBits + From<f32>>(
     s: &[f32; 6],
 ) -> kernel::decode::invariant::Construction<R> {
     let w = s.map(<R as From<f32>>::from);
     let masses = mass::decode::<Defaults, R>([w[0], w[1]]);
     let config = config::decode::<Defaults, R>([w[2], w[3]], &masses);
-    construct(&masses, &config, w[2], w[4], w[5])
+    construct_expansion(&masses, &config, w[4], w[5])
 }
 
 /// `out`, the GPU's words for `samples`: each tag is CPU-f32's and CPU-f64's and the exact `K* < L_z²/2`'s, and every
@@ -584,19 +584,18 @@ fn seed_samples() -> Vec<[f32; 6]> {
         .collect()
 }
 
-/// `out`, the GPU's words for `samples`: each seed is R-82's decided on `z_α`, `(ρ, 0)` (word 0) where `z_α ≤ 0` and
-/// `(0, λ)` (word 1) elsewhere, CPU-f64's; and the momenta are CPU-f64's to f32's rounding, not a fork's O(1)
-/// (dd_decoder §5 test 12).
+/// `out`, the GPU's words for `samples`: each seed is the expansion's (word 5), CPU-f64's, wherever `z_α` lies; and the
+/// momenta are CPU-f64's to f32's rounding, with no fork's O(1) at `z_α = 0` (dd_decoder §5 test 12).
 fn check_seeds(samples: &[[f32; 6]], out: &[u32]) {
     let n = invariant::construct_out_words();
     assert_eq!(out.len(), samples.len() * n, "the GPU's words");
     for (s, w) in samples.iter().zip(out.chunks(n)) {
         let at = format!("at z = {:?}, (L_z, K*) = ({:e}, {:e})", &s[..4], s[4], s[5]);
-        let want = u32::from(s[2] > 0.0);
+        let want = 5;
         let c64 = cpu::<f64>(s);
         assert!(
             w[7] == want && invariant::seed_word(c64.seed) == want,
-            "the seed {at}: GPU-f32 {}, CPU-f64 {}, R-82 on z_α {want}",
+            "the seed {at}: GPU-f32 {}, CPU-f64 {}, the expansion {want}",
             w[7],
             invariant::seed_word(c64.seed)
         );
@@ -634,20 +633,14 @@ fn invariant_seed_parity() {
 
 negative_control!(
     invariant_seed_parity,
-    "seeds and momenta from the rule on the computed norms, at f32, must fork from z_α's near z_α = 0",
+    "a seed word decided on the sign of z_α must fail",
     expected = "the seed",
     {
         let s = seed_samples();
         let n = invariant::construct_out_words();
         let mut out = gpu_construct(&s);
         for (x, w) in s.iter().zip(out.chunks_mut(n)) {
-            let masses = mass::decode::<Defaults, f32>([x[0], x[1]]);
-            let config = config::decode::<Defaults, f32>([x[2], x[3]], &masses);
-            let c = invariant::construct_by_norms(&masses, &config, x[4], x[5]);
-            for (o, p) in w.iter_mut().zip(c.p.iter().flatten()) {
-                *o = p.to_bits();
-            }
-            w[7] = invariant::seed_word(c.seed);
+            w[7] = u32::from(x[2] > 0.0);
         }
         check_seeds(&s, &out)
     }

@@ -8,7 +8,6 @@ use kernel::canon::{
     signs_of, skip_input, skip_taken, step_runs, wide_state, Canonical, LambdaSigns, SignsInput,
     Wide,
 };
-use kernel::chart::burrau::{seed, seed_input, seed_of_sum};
 use kernel::chart::invariant::Invariant;
 use kernel::chart::mixed::{Alpha, ZMu1};
 use kernel::chart::shape_sphere::{inverse_pole, inverse_pq};
@@ -20,8 +19,8 @@ use kernel::decode::descriptor::{
     collision_pole, cross_dot, cross_zero, dot_negative, dot_zero, ratio_pole, virial_pole,
 };
 use kernel::decode::invariant::{
-    alpha_sign, construction_short, doubling_input, feasibility_input, feasibility_short,
-    no_construction, seed_of_sign, seed_word, Feasibility,
+    construction_short, doubling_input, feasibility_input, feasibility_short, no_construction,
+    Feasibility,
 };
 use kernel::decode::mass::{m01_input, m01_tiny};
 use kernel::decode::{energy_norm, Ic};
@@ -183,18 +182,16 @@ fn branch_read_the_layout_is_the_declared_one() {
         (read::AXIS_BITS, 1),
         (read::M01_AT, 0),
         (read::FEASIBILITY_AT, 8),
-        (read::ALPHA_SEED_AT, 17),
-        (read::NU_SEED_AT, 22),
-        (read::ENERGY_INFEASIBLE_AT, 27),
-        (read::ENERGY_UNSCALABLE_AT, 29),
-        (read::RATIO_POLE_AT, 31),
-        (read::COLLISION_POLE_AT, 33),
-        (read::VIRIAL_POLE_AT, 35),
-        (read::CROSS_ZERO_AT, 37),
-        (read::DOT_ZERO_AT, 44),
-        (read::DOT_NEGATIVE_AT, 51),
-        (read::SPHERE_POLE_AT, 58),
-        (read::DECODE_WORDS, 60),
+        (read::ENERGY_INFEASIBLE_AT, 17),
+        (read::ENERGY_UNSCALABLE_AT, 19),
+        (read::RATIO_POLE_AT, 21),
+        (read::COLLISION_POLE_AT, 23),
+        (read::VIRIAL_POLE_AT, 25),
+        (read::CROSS_ZERO_AT, 27),
+        (read::DOT_ZERO_AT, 34),
+        (read::DOT_NEGATIVE_AT, 41),
+        (read::SPHERE_POLE_AT, 48),
+        (read::DECODE_WORDS, 50),
     ];
     for (k, (got, want)) in shapes.into_iter().enumerate() {
         assert_eq!(got, want, "the layout moved, entry {k}");
@@ -202,8 +199,6 @@ fn branch_read_the_layout_is_the_declared_one() {
     assert_eq!(read::M01_SHAPE, (2, 4));
     assert_eq!(read::ANGLE_SHAPE, (4, 1));
     assert_eq!(read::FEASIBILITY_SHAPE, (2, 5));
-    assert_eq!(read::ALPHA_SEED_SHAPE, (1, 2));
-    assert_eq!(read::NU_SEED_SHAPE, (1, 2));
 }
 
 negative_control!(
@@ -334,25 +329,6 @@ fn branch_read_slots_of_the_decode_branches() {
             got, e,
             "INVARIANT_INFEASIBLE's slot at K* = {k:e}, L_z = {lz}"
         );
-    }
-    for z in [1.0, -1.0, 0.0, -0.0] {
-        let got = check_written(5, |o, at| read::write_alpha_seed(o, at, z));
-        let (negative, zero) = alpha_sign(z);
-        let seeded = seed_word(Some(seed_of_sign(negative, zero)));
-        let e = vec![1, seeded, z.to_bits(), word(negative), word(zero)];
-        assert_eq!(got, e, "the seed on z_α's slot");
-    }
-    for nu in [0.25, 1.0 / 3.0, 0.5] {
-        let got = check_written(5, |o, at| read::write_nu_seed(o, at, nu));
-        let (s, sum) = seed_input(nu);
-        let e = vec![
-            1,
-            seed_word(Some(seed_of_sum(s, sum))),
-            nu.to_bits(),
-            s.to_bits(),
-            sum.to_bits(),
-        ];
-        assert_eq!(got, e, "the seed on ν's slot");
     }
 }
 
@@ -720,24 +696,7 @@ negative_control!(
     assert!(!step_runs(false, false), "a skip read as run")
 );
 
-fn check_seeds() {
-    assert_eq!(
-        seed(1.0f32 / 3.0),
-        seed_of_sum(1.0f32, seed_input(1.0f32 / 3.0).1)
-    );
-    let (below, above) = (0.25f32, 0.5f32);
-    let (s, e) = seed_input(below);
-    assert_eq!(seed_of_sum(s, e), seed(below));
-    let (s, e) = seed_input(above);
-    assert_eq!(seed_of_sum(s, e), seed(above));
-    assert_ne!(seed(below), seed(above), "the two sides of 3ν = 1");
-    assert_eq!(seed_of_sign(true, false), seed_of_sign(false, true));
-    assert_eq!(seed_of_sign(true, true), seed_of_sign(false, true));
-    assert_ne!(seed_of_sign(false, false), seed_of_sign(true, false));
-    assert_eq!(alpha_sign(0.0f32), (false, true));
-    assert_eq!(alpha_sign(-0.0f32), (true, true));
-    assert_eq!(alpha_sign(1.0f32), (false, false));
-    assert_eq!(alpha_sign(-1.0f32), (true, false));
+fn check_feasibility() {
     let f = feasibility_input(1.0f32, 0.5, 1.0);
     assert!(!f.flat && !f.negative && f.moving);
     assert!(feasibility_input(0.0f32, 1.0, 1.0).flat && feasibility_input(1.0f32, 0.0, 1.0).flat);
@@ -762,12 +721,12 @@ fn check_seeds() {
 }
 
 #[test]
-fn branch_read_seeds_and_feasibility_at_their_boundary() {
-    check_seeds();
+fn branch_read_feasibility_at_its_boundary() {
+    check_feasibility();
 }
 
 negative_control!(
-    branch_read_seeds_and_feasibility_at_their_boundary,
+    branch_read_feasibility_at_its_boundary,
     "the boundary taken as short",
     expected = "2·k = l² read short",
     assert!(

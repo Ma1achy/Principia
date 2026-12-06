@@ -13,8 +13,7 @@
 //!
 //! **`Φ_θ,K`** ([`BurrauThetaK`]). `K(v) = K_max·v^γ_K`, the invariant warp's ([`super::invariant::kinetic`]; its
 //! `K_max` and `γ_K` the constants register's), and the momenta §2.2's construction at `(L_z = 0, K(v))`, under the
-//! seed in force, the expansion `w = r/√I`, as on the `(ν, K)` chart. (The legacy largest-norm rule, a named option,
-//! would take `(0, λ)` everywhere here, `ν ≥ √2 − 1 > 1/3`; [`super::burrau::seed`].)
+//! expansion seed `w = r/√I`, as on the `(ν, K)` chart.
 //!
 //! **`Φ_θ,L_z`** ([`BurrauThetaLz`]). `K` fixed and `L_z(v) = (2v − 1)·λ_L·L_max(K)`, `λ_L ∈ (0, 1]`, both
 //! the constants register's: a band symmetric about 0 inside the feasible `|L_z| ≤ √(2IK)`, `I = 1`. `L_max` is the
@@ -62,7 +61,7 @@ use super::{
 };
 use crate::burrau::{Convention, System, CONVENTION, CONVENTION_STATEMENT};
 use crate::decode::config::Config;
-use crate::decode::invariant::{infeasible, no_construction, Outcome, Seed};
+use crate::decode::invariant::{infeasible, no_construction, Outcome};
 use crate::decode::mass::Masses;
 use crate::decode::momentum::Momentum;
 use crate::decode::{self, descriptor, Blocks, Decoded, Ic};
@@ -309,7 +308,7 @@ where
     P: Copy,
 {
     let nu = chart.nu(u);
-    let mut blocks = BurrauBlocks::new(embed(nu), Seed::Expansion, lz, k);
+    let mut blocks = BurrauBlocks::new(embed(nu), lz, k);
     let decoded = decode::decode_with(&mut blocks, &unread().z);
     (decoded, blocks.outcome())
 }
@@ -536,7 +535,7 @@ where
     }
 }
 
-/// `D ∘ Φ_θ,L_z` at `(u, v)`: the embed at `ν(θ(u))`, §2's construction at `L_z(v)`, `K* = K`, under the seed in force;
+/// `D ∘ Φ_θ,L_z` at `(u, v)`: the embed at `ν(θ(u))`, §2's construction at `L_z(v)`, `K* = K`, under the expansion seed;
 /// and the construction's outcome.
 #[inline]
 pub fn decode_theta_lz<R, P>(chart: &BurrauThetaLz<P>, u: R, v: R) -> (Decoded<R>, Outcome)
@@ -561,7 +560,7 @@ where
     P: Copy,
 {
     let nu = chart.nu(u);
-    let mut blocks = BurrauBlocks::new(embed(nu), Seed::Expansion, lz, k);
+    let mut blocks = BurrauBlocks::new(embed(nu), lz, k);
     let decoded = decode::decode_with(&mut blocks, &unread().z);
     (decoded, blocks.outcome())
 }

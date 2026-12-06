@@ -27,16 +27,8 @@
 //! which takes `(L_z = 0, K(v))`, with `ν` in place of `θ`. So `K_min = 0` and every `v ≥ 0` is feasible. Energy is
 //! fixed by the construction, so the chart forbids `η_E` (chart_reference §0.6).
 //!
-//! **The seed**: the construction runs under the seed in force, the expansion `w = r/√I`
-//! ([`crate::decode::invariant::construct_expansion`]), one seed with no choice, so no seam at `ν = 1/3`. **The
-//! largest-norm rule, the named legacy option, is decided on `ν`** ([`seed`], [`decode_lz_seeded`]). The embed's
-//! configuration is a canonical-frame one at `I = 1`, so the construction's four seed norms are `cos²α`, `sin²α` and
-//! twice `cos²α·sin²α` ([`crate::decode::invariant`]'s note): that rule takes `(ρ, 0)` where `cos²α ≥ sin²α`, else
-//! `(0, λ)`. On the embed `‖λ̃‖²/‖ρ̃‖² = b(a² + (b+c)²)/(a·c·(a+b+c)) = 2ν/(1 − ν)`, so `(ρ, 0)` is taken exactly where
-//! `3ν ≤ 1`. That is decided on `ν`'s own value, exactly ([`seed`]: `3ν` as an exact sum of two floats), not on the
-//! computed norms, which would fork near `ν = 1/3` where the seeds are orthogonal: one `ν` takes one seed at every
-//! precision and on every backend that keeps its additions correctly rounded and unreassociated. `ν = 1/3` is
-//! `(m, n) = (3, 1)`, the leg-swapped classical triangle, where the legacy rule's seam lies, a declared seam.
+//! **The seed**: the construction runs under the expansion `w = r/√I`
+//! ([`crate::decode::invariant::construct_expansion`]), one seed with no choice, so no seam at `ν = 1/3`.
 //!
 //! **The Euclid plane** ([`EuclidPlane`]; §4.5; chart_decoder_contract Part 5). `m(u) = m_min·(m_max/m_min)^u` and
 //! `ν(v) = ν_min + (ν_max − ν_min)·v` (defaults `[1, 32]` and `[1/32, 31/32]`, the constants register's
@@ -72,7 +64,7 @@ use super::{
 };
 use crate::burrau::{self as family, Convention, System, CONVENTION, CONVENTION_STATEMENT};
 use crate::decode::config::{self, Config};
-use crate::decode::invariant::{construct_seeded, ExactSign, Outcome, Seed, Seeding};
+use crate::decode::invariant::{construct_expansion, ExactSign, Outcome};
 use crate::decode::mass::{self, Masses};
 use crate::decode::momentum::Momentum;
 use crate::decode::{self, descriptor, Blocks, Decoded, Degenerate, Ic, Latent};
@@ -104,33 +96,6 @@ pub fn embed<R: Float>(nu: R) -> System<R> {
 #[inline]
 pub fn acute_angle<R: Float + Real>(nu: R) -> R {
     Real::arctangent2(R::one() - nu * nu, nu + nu)
-}
-
-/// The seed the legacy largest-norm rule takes on the embed at `ν`: `(ρ, 0)` where `3ν ≤ 1`, else `(0, λ)` (the
-/// module's note). `3ν` is formed exactly as `s + e`, `s = 2ν + ν` rounded and `e` its error by the two-sum, and
-/// `3ν ≤ 1` is `s < 1`, or `s = 1` and `e ≤ 0`: only additions, subtractions and comparisons, so one `ν` takes one seed
-/// on every backend.
-#[inline]
-pub fn seed<R: Float>(nu: R) -> Seed {
-    let (s, e) = seed_input(nu);
-    seed_of_sum(s, e)
-}
-
-/// [`seed`]'s branch input: `3ν` as the exact sum `s + e`.
-#[inline]
-pub fn seed_input<R: Float>(nu: R) -> (R, R) {
-    let two = nu + nu;
-    let s = two + nu;
-    let back = s - two;
-    (s, (two - (s - back)) + (nu - back))
-}
-
-/// [`seed`]'s decision on [`seed_input`]'s `s + e`: `(ρ, 0)` where it is at most 1, else `(0, λ)`.
-#[inline]
-pub fn seed_of_sum<R: Float>(s: R, e: R) -> Seed {
-    let one = R::one();
-    let at_most = (s < one) | ((s == one) & (e <= R::zero()));
-    select(at_most, Seed::Rho, Seed::Lambda)
 }
 
 /// `lo + (hi − lo)·t`.
@@ -202,13 +167,10 @@ impl<R: LinkReal + PayloadReal> Blocks<R> for RestBlocks<R> {
 }
 
 /// The `(ν, K)` chart's decoder: the system's masses and configuration as [`RestBlocks`] takes them, the momenta by
-/// §2's construction at the targets `(L_z, K*)` with the seed given ([`Seed::Expansion`], the seed in force, or the
-/// legacy rule's [`seed`]), and the shared descriptor. No block reads its `z` slice.
+/// §2's construction at the targets `(L_z, K*)` under the expansion seed, and the shared descriptor. No block reads its `z` slice.
 pub struct BurrauBlocks<R> {
     /// The system the embed gave.
     system: System<R>,
-    /// The construction's seed: [`Seed::Expansion`], or the legacy largest-norm rule's, [`seed`]'s.
-    seed: Seed,
     /// The target `L_z`.
     lz: R,
     /// The target `K*`.
@@ -218,12 +180,11 @@ pub struct BurrauBlocks<R> {
 }
 
 impl<R> BurrauBlocks<R> {
-    /// The decoder of `system` with the construction at `L_z = lz`, `K* = k`, its seed `seed`.
+    /// The decoder of `system` with the construction at `L_z = lz`, `K* = k`.
     #[inline]
-    pub fn new(system: System<R>, seed: Seed, lz: R, k: R) -> Self {
+    pub fn new(system: System<R>, lz: R, k: R) -> Self {
         BurrauBlocks {
             system,
-            seed,
             lz,
             k,
             outcome: Outcome::Feasible,
@@ -252,7 +213,7 @@ impl<R: LinkReal + PayloadReal + ExactSign> Blocks<R> for BurrauBlocks<R> {
     /// invariant charts.
     #[inline]
     fn momentum(&mut self, _z_mom: [R; 4], masses: &Masses<R>, config: &Config<R>) -> Momentum<R> {
-        let c = construct_seeded(masses, config, self.seed, self.lz, self.k);
+        let c = construct_expansion(masses, config, self.lz, self.k);
         self.outcome = c.outcome;
         invariant::jacobi(masses, c.p)
     }
@@ -520,8 +481,8 @@ where
     }
 }
 
-/// `D ∘ Φ` at `(u, v)` on the `(ν, K)` chart: the embed at `ν(u)`, §2's construction at `L_z = 0`, `K* = K(v)`, its
-/// seed [`seed`]`(ν)`; and the construction's outcome.
+/// `D ∘ Φ` at `(u, v)` on the `(ν, K)` chart: the embed at `ν(u)`, §2's construction at `L_z = 0`, `K* = K(v)`; and
+/// the construction's outcome.
 #[inline]
 pub fn decode<R, P>(chart: &Burrau<P>, u: R, v: R) -> (Decoded<R>, Outcome)
 where
@@ -539,30 +500,8 @@ where
     R: LinkReal + PayloadReal + WarpReal + From<P>,
     P: Copy,
 {
-    decode_lz_seeded(chart, u, lz, k, Seeding::Expansion)
-}
-
-/// [`decode_lz`] under `seeding`: [`Seeding::Expansion`] is the chart's own decode, the seed in force;
-/// [`Seeding::LargestNorm`] is the named legacy option, its seed [`seed`]`(ν)`, its seam at `ν = 1/3`
-/// declared.
-#[inline]
-pub fn decode_lz_seeded<R, P>(
-    chart: &Burrau<P>,
-    u: R,
-    lz: R,
-    k: R,
-    seeding: Seeding,
-) -> (Decoded<R>, Outcome)
-where
-    R: LinkReal + PayloadReal + WarpReal + From<P>,
-    P: Copy,
-{
     let nu = chart.nu(u);
-    let taken = match seeding {
-        Seeding::Expansion => Seed::Expansion,
-        Seeding::LargestNorm => seed(nu),
-    };
-    let mut blocks = BurrauBlocks::new(embed(nu), taken, lz, k);
+    let mut blocks = BurrauBlocks::new(embed(nu), lz, k);
     let decoded = decode::decode_with(&mut blocks, &unread().z);
     (decoded, blocks.outcome())
 }

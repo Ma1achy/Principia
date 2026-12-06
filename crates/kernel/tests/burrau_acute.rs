@@ -25,7 +25,7 @@ use kernel::chart::{
     BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, ChartLabel, Constraint, EuclidPlane,
     StatisticRefused, SystemImage, ValidationResult,
 };
-use kernel::decode::invariant::{construct_seeded, infeasible, Outcome, Seed};
+use kernel::decode::invariant::{construct_expansion, infeasible, Outcome};
 use kernel::decode::mass::from_masses;
 use kernel::decode::{Decoded, Latent};
 use kernel::generated::links::Defaults;
@@ -193,7 +193,7 @@ negative_control!(
 type ThetaKDecode<R> = fn(&BurrauThetaK<R>, R, R) -> (Decoded<R>, Outcome);
 
 /// `Φ_θ,K` at `(u, v)` is the shared blocks with §2's construction at `L_z = 0`, `K* = K(v)`: its masses the embed's at
-/// `ν(θ(u))`, its momenta [`construct_seeded`]'s with the seed in force, [`Seed::Expansion`], bit for bit, the
+/// `ν(θ(u))`, its momenta [`construct_expansion`]'s, bit for bit, the
 /// outcome feasible; and they meet `L_z(p) = 0`, `K(p) = K*` and `Σpᵢ = 0` within the tolerances above.
 fn check_theta_k<R: Q>(dec: ThetaKDecode<R>, u: f64, v: f64) {
     let chart = theta_k::<R>();
@@ -207,7 +207,7 @@ fn check_theta_k<R: Q>(dec: ThetaKDecode<R>, u: f64, v: f64) {
         embed(nu).m,
         "the masses are not the embed's at {at}"
     );
-    let c = construct_seeded(&d.masses, &d.config, Seed::Expansion, R::zero(), k);
+    let c = construct_expansion(&d.masses, &d.config, R::zero(), k);
     assert_eq!(
         d.ic.p, c.p,
         "the momenta are not the construction's at {at}"
@@ -279,8 +279,7 @@ negative_control!(
 type ThetaLzDecode<R> = fn(&BurrauThetaLz<R>, R, R) -> (Decoded<R>, Outcome);
 
 /// `Φ_θ,L_z` at `(u, v)` holds `K` fixed: `K(p) = K` at every `v`, `L_z(p) = L_z(v) = (2v − 1)·λ_L·L_max(K)`,
-/// `Σpᵢ = 0`, within the tolerances above; its momenta are [`construct_seeded`]'s at `(L_z(v), K)` with the seed in
-/// force, the outcome feasible, the edges `v ∈ {0, 1}` included, where `L_z = ∓λ_L·L_max(K)`, and `L_max(K)² ≤ 2K`.
+/// `Σpᵢ = 0`, within the tolerances above; its momenta are [`construct_expansion`]'s at `(L_z(v), K)`, the outcome feasible, the edges `v ∈ {0, 1}` included, where `L_z = ∓λ_L·L_max(K)`, and `L_max(K)² ≤ 2K`.
 fn check_theta_lz<R: Q>(dec: ThetaLzDecode<R>, chart: &BurrauThetaLz<R>, u: f64, v: f64) {
     let (u, v) = (R::of(u), R::of(v));
     let (d, outcome) = dec(chart, u, v);
@@ -304,7 +303,7 @@ fn check_theta_lz<R: Q>(dec: ThetaLzDecode<R>, chart: &BurrauThetaLz<R>, u: f64,
         "Σpᵢ = {sum:?} at {at}"
     );
     let nu = chart.nu(u);
-    let c = construct_seeded(&d.masses, &d.config, Seed::Expansion, target, k);
+    let c = construct_expansion(&d.masses, &d.config, target, k);
     assert_eq!(
         d.ic.p, c.p,
         "the momenta are not the construction's at {at}"

@@ -70,7 +70,7 @@ pub fn decode_free<R: LinkReal + PayloadReal>(s: &DecodeIn<R>) -> Decoded<R> {
     decode::decode::<Defaults, R>(&Latent::new(s.z))
 }
 
-/// The invariant charts' decode of `s` under the default links and the seed in force.
+/// The invariant charts' decode of `s` under the default links and the expansion seed.
 #[inline]
 pub fn decode_invariant<R: LinkReal + PayloadReal + ExactSign>(s: &DecodeIn<R>) -> Decoded<R> {
     let mut blocks = InvariantBlocks::<Defaults, R>::new(s.lz, s.k_star);
