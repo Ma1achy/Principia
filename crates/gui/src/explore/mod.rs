@@ -19,6 +19,7 @@ pub mod legend;
 pub mod lock;
 pub mod manifold_view;
 pub mod overlays_menu;
+pub mod tile_overlay;
 pub mod time;
 pub mod top_bar;
 pub mod trajectory;

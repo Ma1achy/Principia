@@ -265,7 +265,8 @@ fn frames_drive_the_march_to_the_cpus_field() {
     let start = Start::at([16, 16]).expect("the page's start");
     let context = crate::mock::canvas::open("web real field test").expect("a GPU adapter");
     let (mut side, canvas) = start.open(context);
-    // The figure is told its size: the full pass is 16 × 16, the coarse pass's size, so one pass runs.
+    // The tile is asked for at 16 × 16 texels, whatever the figure's size in pixels.
+    side.set_tile_resolution(16);
     side.figure_view(FigureView {
         size: [32, 32],
         placement: Placement {

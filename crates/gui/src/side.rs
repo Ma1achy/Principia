@@ -14,9 +14,10 @@ use engine::contract::log::{Severity, Source};
 use engine::contract::profile::Trace;
 use engine::contract::render_state::RenderState;
 use engine::contract::sample::Sample;
-use engine::contract::sim_config::{Latent, SimConfig};
+use engine::contract::sim_config::{Latent, Plane, SimConfig};
 use engine::contract::store::StateStore;
 use engine::field_service::FieldService;
+use engine::tile::{Tile, ViewMap};
 
 use crate::clock::TimeSource;
 use crate::layout::{Layout, Placement};
@@ -55,6 +56,15 @@ pub trait EngineSide {
     /// splitter or by F3 is re-framed, never re-integrated (R-406; R-462 J4). It is no `SetField`: the contract has no
     /// viewport field.
     fn show_span(&mut self, span: [f64; 4]);
+
+    /// The tile's texel resolution `N`, told each frame before [`EngineSide::show_span`]. Nothing by default: the mock
+    /// has no tile.
+    fn set_tile_resolution(&mut self, _n: usize) {}
+
+    /// Where the tile drawn is on the figure and what it is, for the debug overlay; `None` where there is none.
+    fn tile_overlay(&self) -> Option<TileOverlay> {
+        None
+    }
 
     /// The time source the app's clock reads; `None` holds the clock.
     fn time_source(&mut self) -> Option<&mut dyn TimeSource>;
@@ -105,6 +115,16 @@ pub trait EngineSide {
     /// under the sim key as it stands and read at the playhead, as the hover's sample is: what the Trajectory panel's
     /// pin re-integrates (R-453 D1, D5). `None` when the engine side has none.
     fn compute_ic(&mut self, ic: &Latent, at: [f64; 2]) -> Option<Sample>;
+}
+
+/// What the tile debug overlay draws: the tile's rectangle on the figure, in the figure's own `(s, t)` coordinates, and
+/// what the tile is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TileOverlay {
+    /// The tile's rectangle, `[s₀, t₀, s₁, t₁]`.
+    pub rect: [f64; 4],
+    /// The tile's address and texel resolution.
+    pub tile: Tile,
 }
 
 /// The figure as the app draws it (R-406; R-467 D2): its viewport's size in physical pixels, the shown rect's placement
@@ -159,6 +179,12 @@ impl FigureView {
     }
 }
 
+/// The tile on the canvas: its address and resolution, and the plane of the key it was computed under.
+struct Drawn {
+    plane: Plane,
+    tile: Tile,
+}
+
 /// The real engine's data contract and, when one is open, its canvas, which shows the field `engine::field` computes
 /// for the sim key as it stands (`crate::real`), recomputed through the field service where the side follows it, and
 /// its stain's content, the store's graph through the real assembler (`crate::real::stain`). It has no time source and
@@ -169,11 +195,15 @@ pub struct RealSide {
     stain: Mutex<crate::real::stain::Compiler>,
     /// The service that recomputes the field when the sim key changes; none draws the one field the canvas holds.
     service: Option<FieldService>,
-    /// The browser's backend behind the same trigger: no worker threads, so the passes are marched a share a frame.
+    /// The browser's backend behind the same trigger: no worker threads, so the tile is marched a share a frame.
     stepped: Option<crate::real::stepped::Stepped>,
-    /// The samples across and up of the figure's rect, the full pass's size, once the figure has been told its size:
-    /// the first frame's span comes before its view, so a request waits for it.
-    target: Option<[usize; 2]>,
+    /// The tile's texel resolution `N`, as the control last set it.
+    tile_n: usize,
+    /// The sim key the tile is computed under: the key as it stood when the tile was last anchored. A pan or a zoom of
+    /// the view leaves it, and so the tile's samples, as they are; any other edit anchors a new tile on the view.
+    anchor: Option<SimConfig>,
+    /// The tile the canvas draws and the plane it was computed against.
+    drawn: Option<Drawn>,
     /// Recompute was pressed: the next request restarts the job for a key the same as the last's.
     restart: bool,
     /// Why the field of the current key was not computed: the message the app shows where the figure would be. Gone
@@ -190,7 +220,9 @@ impl RealSide {
             stain: Mutex::default(),
             service: None,
             stepped: None,
-            target: None,
+            tile_n: crate::real::TILE_N,
+            anchor: None,
+            drawn: None,
             restart: false,
             failure: None,
         }
@@ -202,13 +234,20 @@ impl RealSide {
         render: RenderState,
         canvas: Arc<crate::real::RealCanvas>,
     ) -> Self {
+        // The field the canvas opens on is a root tile of the start key's plane.
+        let drawn = Drawn {
+            plane: sim.plane.clone(),
+            tile: Tile::root(canvas.shown().0[0]),
+        };
         Self {
             store: StateStore::new(sim, render),
             canvas: Some(canvas),
             stain: Mutex::default(),
             service: None,
             stepped: None,
-            target: None,
+            tile_n: crate::real::TILE_N,
+            anchor: None,
+            drawn: Some(drawn),
             restart: false,
             failure: None,
         }
@@ -233,27 +272,54 @@ impl RealSide {
         self.service.as_ref()
     }
 
-    /// Hands the backend, the service or the browser's stepped one, the sim key and the figure's size, then draws what
+    /// The sim key the tile is computed under for the view `sim`: the anchor kept while `sim` is a pan and a zoom of
+    /// it, else `sim` itself, anchoring a new tile. Don't key the tile on the view: a pan would recompute samples that
+    /// did not change.
+    fn anchored(&mut self, sim: &SimConfig, reanchor: bool) -> SimConfig {
+        let kept = self.anchor.as_ref().filter(|a| {
+            !reanchor
+                && SimConfig {
+                    plane: a.plane.clone(),
+                    ..sim.clone()
+                } == **a
+                && ViewMap::between(&a.plane, &sim.plane).is_some()
+        });
+        match kept {
+            Some(anchor) => anchor.clone(),
+            None => {
+                self.anchor = Some(sim.clone());
+                sim.clone()
+            }
+        }
+    }
+
+    /// The tile asked for: the root quad at the control's resolution, or the largest below it the canvas can draw.
+    fn tile(&self) -> Tile {
+        let max = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
+        Tile::root(crate::real::tile_resolution(self.tile_n, max))
+    }
+
+    /// Hands the backend, the service or the browser's stepped one, the tile's sim key and resolution, then draws what
     /// it has delivered. One trigger for both: only the backend differs.
     fn follow(&mut self) {
-        let Some(target) = self.target else {
-            return;
-        };
         let restart = std::mem::take(&mut self.restart);
-        let sim = self.store.sim().clone();
+        let view = self.store.sim().clone();
+        let tile = self.tile();
+        let sim = tile.sim(&self.anchored(&view, restart));
+        let size = tile.size();
         let mut started = restart;
         if let Some(service) = &self.service {
             if restart {
-                service.restart(&sim, target);
+                service.restart(&sim, size);
             } else {
-                started |= service.request(&sim, target);
+                started |= service.request(&sim, size);
             }
         }
         if let Some(stepped) = &mut self.stepped {
             if restart {
-                stepped.restart(&sim, target);
+                stepped.restart(&sim, size);
             } else {
-                started |= stepped.request(&sim, target);
+                started |= stepped.request(&sim, size);
             }
         }
         // A new job answers a new key: the last key's failure is not this one's.
@@ -261,6 +327,12 @@ impl RealSide {
             self.failure = None;
         }
         self.deliver();
+    }
+
+    /// The view's map of the drawn tile's plane, the identity where the view is no pan and zoom of it: the last
+    /// picture stays where it was until the new anchor's tile replaces it.
+    fn view_map(&self, drawn: &Drawn) -> ViewMap {
+        ViewMap::between(&drawn.plane, &self.store.sim().plane).unwrap_or(ViewMap::identity())
     }
 
     /// Draws the newest frame the backend has delivered: the finest pass of the key, the older ones passed over; logs
@@ -290,8 +362,15 @@ impl RealSide {
         let (Some(frame), Some(canvas)) = (frame, &self.canvas) else {
             return;
         };
+        let drawn = Drawn {
+            plane: frame.key.sim.plane.clone(),
+            tile: Tile::root(frame.size[0]),
+        };
         match crate::real::Payload::of_frame(frame) {
-            Ok(payload) => canvas.set_payload(payload),
+            Ok(payload) => {
+                canvas.set_payload(payload);
+                self.drawn = Some(drawn);
+            }
             Err(why) => self.note(
                 Severity::Error,
                 Source::Integrator,
@@ -387,28 +466,43 @@ impl EngineSide for RealSide {
     /// canvas background (the fill past it, REQ-GUI-180, is TASK-M8-05's).
     fn figure(&self, placement: Placement) -> Option<Arc<dyn Canvas>> {
         let canvas = self.stained()?;
-        canvas.set_placement(placement);
+        // The tile drawn is placed in the figure by the view's map of its plane.
+        let placed = match &self.drawn {
+            Some(drawn) => {
+                crate::real::tile::tile_placement(placement, &self.view_map(drawn), &drawn.tile)
+            }
+            None => placement,
+        };
+        canvas.set_placement(placed);
         Some(Arc::new(crate::real::FigureCanvas(canvas)) as Arc<dyn Canvas>)
     }
 
-    /// The canvas told the background, the colour the window is cleared to, and the side the figure's size in pixels:
-    /// the full pass's.
+    /// The canvas told the background, the colour the window is cleared to. The figure's size in pixels is no part of
+    /// the tile: a resize re-frames it and computes nothing.
     fn figure_view(&mut self, view: FigureView) {
         if let Some(canvas) = &self.canvas {
             canvas.set_background(view.background);
         }
-        let max = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
-        self.target = Some(crate::real::target_size(
-            view.size,
-            view.placement.half,
-            max,
-        ));
     }
 
-    /// The service handed the sim key as it stands, which recomputes the field where the key changed; the span of the
-    /// field shown is re-framed by the canvas, never a reason to compute.
+    /// The service handed the tile's sim key as it stands, which recomputes where the key or the resolution changed;
+    /// the span of the field shown is re-framed by the canvas, never a reason to compute.
     fn show_span(&mut self, _span: [f64; 4]) {
         self.follow();
+    }
+
+    fn set_tile_resolution(&mut self, n: usize) {
+        self.tile_n = n;
+    }
+
+    /// The tile drawn, where the view puts it on the figure.
+    fn tile_overlay(&self) -> Option<TileOverlay> {
+        let drawn = self.drawn.as_ref()?;
+        let rect = self.view_map(drawn).rect_in_view(drawn.tile.rect());
+        Some(TileOverlay {
+            rect,
+            tile: drawn.tile,
+        })
     }
 
     fn recompute(&mut self) {

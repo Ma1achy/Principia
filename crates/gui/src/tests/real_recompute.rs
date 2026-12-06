@@ -1,18 +1,23 @@
-//! The real app's picture follows the view: the sim key the store holds is handed to the field service each frame,
-//! and the picture on the canvas is the field of that key. Pass criteria, written before the runs:
+//! The real app's tile follows the sim key: the key the store holds anchors the tile, the service computes the tile at
+//! its texel resolution, and the picture on the canvas is that field. Pass criteria, written before the runs:
 //!
-//! - An edit of the sim key (a pan of the slice) replaces the picture on the canvas with the field of the new key,
-//!   equal outcome for outcome to a one-shot compute at the figure's size. Control: a side that follows nothing keeps
-//!   the field it was opened on.
-//! - The picture is the figure's size in pixels: the placement's half of the viewport. Control: the coarse size.
-//! - A new pass set on the canvas is what the next frame draws, pixel for pixel, at the same size as the one before
-//!   (its records re-uploaded) and at another (a view built for it). Control: the frame checked against the pass it
+//! - An edit of the sim key that is no pan or zoom (the horizon) replaces the picture on the canvas with the tile of the
+//!   new key, equal outcome for outcome to a one-shot compute of that tile at `N`. Control: a side that follows nothing
+//!   keeps the field it was opened on.
+//! - A pan and a zoom of the view start no job and swap in no picture; they move the tile on the figure (its
+//!   placement) and leave the field drawn as it was. Control: a horizon edit swaps a picture in.
+//! - The picture is `N × N` texels whatever the figure's size in pixels: a resize of the figure starts no job and swaps
+//!   in no picture, and a change of `N` does. Control: the change of `N` swaps a picture in.
+//! - A resolution the canvas cannot hold is lowered to the largest it can, never raised past the one asked for.
+//!   Control: the resolution asked for, unclamped.
+//! - A new field set on the canvas is what the next frame draws, pixel for pixel, at the same size as the one before
+//!   (its records re-uploaded) and at another (a view built for it). Control: the frame checked against the field it
 //!   replaced.
 //! - The Run window's Recompute computes the field again for the key as it stands, and its Cancel stops the job in
 //!   hand: the backend is entered again after Recompute, and sees its flag after Cancel. Control: neither pressed.
 //! - A render-side edit (the debug view) swaps in no picture. Control: the horizon, a sim edit, does.
 //!
-//! The service's own properties (the trigger, the cancel, the passes) are `engine`'s `field_service` tests.
+//! The service's own properties (the trigger, the cancel) are `engine`'s `field_service` tests.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,22 +26,22 @@ use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
 use engine::contract::sim_config::Horizon;
 use engine::field::{Cancel, Cpu, Field, FieldBackend, Outcome, Stored};
-use engine::field_service::{FieldService, Passes};
+use engine::field_service::FieldService;
+use engine::tile::Tile;
 
 use super::support::{click_scope, headless, rejects};
 use crate::app::App;
 use crate::capture::{render_frame_on, FORMAT, PIXELS_PER_POINT, SIZE};
 use crate::headless::Headless;
 use crate::layout::Placement;
-use crate::real::{start, target_size, Payload, RealCanvas};
+use crate::real::{start, tile_resolution, Payload, RealCanvas};
 use crate::side::{EngineSide, FigureView, RealSide};
 use crate::windows::run;
 
-/// The coarse pass of these tests, and the figure's viewport: the full pass is the placement's half of it, 24 × 16.
-const COARSE: [usize; 2] = [4, 4];
+/// The tile's resolution in these tests, and the figure's viewport.
+const N: usize = 16;
 const VIEWPORT: [u32; 2] = [48, 32];
 const HALF: [f32; 2] = [0.5, 0.5];
-const FULL: [usize; 2] = [24, 16];
 
 /// The side on the start view at a short horizon, over a canvas holding a 2 × 2 field, following the service when
 /// `follow`, the figure told its size.
@@ -52,19 +57,24 @@ fn side(follow: bool) -> (RealSide, Arc<RealCanvas>) {
     );
     let mut side = RealSide::with_canvas(sim, render, canvas.clone());
     if follow {
-        let service = FieldService::new(Arc::new(Cpu), Passes { coarse: COARSE });
-        side = side.following(service);
+        side = side.following(FieldService::new(Arc::new(Cpu)));
     }
+    side.set_tile_resolution(N);
+    resize(&mut side, VIEWPORT);
+    (side, canvas)
+}
+
+/// The figure told it fills `HALF` of a viewport `size` pixels wide and high.
+fn resize(side: &mut RealSide, size: [u32; 2]) {
     side.figure_view(FigureView {
-        size: VIEWPORT,
+        size,
         placement: Placement {
             centre: [0.0, 0.0],
             half: HALF,
         },
-        clip: [0, 0, VIEWPORT[0], VIEWPORT[1]],
+        clip: [0, 0, size[0], size[1]],
         background: [0, 0, 0],
     });
-    (side, canvas)
 }
 
 /// Frames until the service has delivered what it will for the key as it stands.
@@ -82,23 +92,60 @@ fn settle(side: &mut RealSide) {
     side.show_span([0.0, 0.0, 1.0, 1.0]);
 }
 
+/// A pan of the slice within its plane: a quarter of the plane's side along its first axis.
 fn pan(side: &mut RealSide) {
-    let mut z0 = side.engine().snapshot().sim.plane.z0;
-    z0[0] += 0.25;
+    let plane = side.engine().snapshot().sim.plane;
+    let mut z0 = plane.z0;
+    for (z, q) in z0.iter_mut().zip(plane.q1) {
+        *z += 0.5 * q;
+    }
     side.engine().set_field(SetField {
         edit: Edit::Sim(SimField::Z0(z0)),
         no_history: false,
     });
 }
 
-/// Asserts that the canvas shows the field of the sim key `side` holds, at the figure's size.
-fn check_shows_the_key(side: &mut RealSide, canvas: &RealCanvas, size: [usize; 2]) {
-    let sim = side.engine().snapshot().sim;
-    let want = Cpu.field(&sim, size).expect("a field");
+/// A zoom of the slice into the plane's centre: both axes halved.
+fn zoom(side: &mut RealSide) {
+    let plane = side.engine().snapshot().sim.plane;
+    let halve = |v: [f64; 8]| v.map(|x| 0.5 * x);
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Basis {
+            q1: halve(plane.q1),
+            q2: halve(plane.q2),
+        }),
+        no_history: false,
+    });
+}
+
+fn set_horizon(side: &mut RealSide, t: f64) {
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Horizon(Horizon { t })),
+        no_history: false,
+    });
+}
+
+/// The canvas's placement for the figure at `HALF`, as the side puts the tile there.
+fn placed(side: &RealSide, canvas: &RealCanvas) -> Placement {
+    let _ = side.figure(Placement {
+        centre: [0.0, 0.0],
+        half: HALF,
+    });
+    canvas.placement()
+}
+
+/// Asserts that the canvas shows the tile of `anchor` at `n` texels.
+fn check_shows_the_tile(
+    canvas: &RealCanvas,
+    anchor: &engine::contract::sim_config::SimConfig,
+    n: usize,
+) {
+    let tile = Tile::root(n);
+    let want = Cpu.field(&tile.sim(anchor), tile.size()).expect("a field");
     assert_eq!(
         canvas.drawn_field(),
         want,
-        "the canvas does not show the field of the sim key"
+        "the canvas does not show the tile of the sim key"
     );
 }
 
@@ -106,53 +153,88 @@ fn check_shows_the_key(side: &mut RealSide, canvas: &RealCanvas, size: [usize; 2
 fn a_sim_edit_replaces_the_picture_with_the_new_keys() {
     let (mut side, canvas) = side(true);
     settle(&mut side);
-    check_shows_the_key(&mut side, &canvas, FULL);
-    pan(&mut side);
+    let first = side.engine().snapshot().sim;
+    check_shows_the_tile(&canvas, &first, N);
+    set_horizon(&mut side, 5.0);
     settle(&mut side);
-    check_shows_the_key(&mut side, &canvas, FULL);
+    let second = side.engine().snapshot().sim;
+    check_shows_the_tile(&canvas, &second, N);
 
     let (mut idle, held) = self::side(false);
     settle(&mut idle);
-    pan(&mut idle);
+    set_horizon(&mut idle, 5.0);
     settle(&mut idle);
     rejects("a side that follows nothing", || {
-        check_shows_the_key(&mut idle, &held, FULL)
-    });
-    rejects("the coarse size", || {
-        check_shows_the_key(&mut side, &canvas, COARSE)
+        check_shows_the_tile(&held, &second, N)
     });
 }
 
-#[test]
-fn the_full_pass_is_the_figures_size_in_pixels() {
-    assert_eq!(target_size(VIEWPORT, HALF, usize::MAX), FULL);
-    rejects("the viewport's own size", || {
-        assert_eq!(target_size(VIEWPORT, [1.0, 1.0], usize::MAX), FULL)
-    });
+/// What a view edit does to the picture: how many fields were swapped in, and the placement of the tile before and
+/// after it.
+fn view_edit(edit: impl Fn(&mut RealSide)) -> (u64, Placement, Placement) {
+    let (mut side, canvas) = side(true);
+    settle(&mut side);
+    let (before, shown) = (placed(&side, &canvas), canvas.shown().1);
+    edit(&mut side);
+    settle(&mut side);
+    (canvas.shown().1 - shown, before, placed(&side, &canvas))
 }
 
-/// A figure with more samples than a storage buffer holds is scaled down to fit it, its shape kept; a buffer that
-/// holds it all changes nothing. A 1024 × 1024 field's records are 184 549 376 B, 56 MiB over the 128 MiB a binding may
-/// be: the draw the canvas refused and drew nothing for.
 #[test]
-fn a_figure_too_big_for_a_buffer_is_scaled_down_to_fit() {
-    let fits = |max: usize| {
-        let [w, h] = target_size([2048, 1024], [1.0, 1.0], max);
-        assert!(w * h <= max, "{w} × {h} is more than {max} samples");
-        assert!(
-            w.abs_diff(2 * h) <= 2,
-            "{w} × {h} is not the figure's shape"
+fn a_pan_or_zoom_moves_the_tile_and_computes_nothing() {
+    for (name, edit) in [("pan", pan as fn(&mut RealSide)), ("zoom", zoom)] {
+        let (swapped, before, after) = view_edit(edit);
+        assert_eq!(swapped, 0, "a {name} swapped in a picture");
+        assert_ne!(
+            before, after,
+            "a {name} did not move the tile on the figure"
         );
+    }
+    rejects("a horizon edit", || {
+        let (swapped, _, _) = view_edit(|s| set_horizon(s, 5.0));
+        assert_eq!(swapped, 0, "a horizon edit swapped in a picture");
+    });
+}
+
+#[test]
+fn the_picture_is_the_tiles_texels_not_the_figures_pixels() {
+    let (mut side, canvas) = side(true);
+    settle(&mut side);
+    assert_eq!(canvas.drawn_field().size, [N; 2], "the tile is not N × N");
+    let shown = canvas.shown().1;
+    resize(&mut side, [4 * VIEWPORT[0], 4 * VIEWPORT[1]]);
+    settle(&mut side);
+    assert_eq!(canvas.shown().1, shown, "a resize swapped in a picture");
+    rejects("a change of N", || {
+        side.set_tile_resolution(2 * N);
+        settle(&mut side);
+        assert_eq!(canvas.shown().1, shown, "a resize swapped in a picture");
+    });
+}
+
+/// A resolution more than a storage buffer holds is lowered to fit it; one that fits is kept. A 1024 × 1024 field's
+/// records are 184 549 376 B, 56 MiB over the 128 MiB a binding may be: the draw the canvas refused and drew nothing
+/// for.
+#[test]
+fn a_resolution_too_big_for_a_buffer_is_lowered_to_fit() {
+    let fits = |n: usize, max: usize, want: usize| {
+        let got = tile_resolution(n, max);
+        assert_eq!(got, want, "{n} under {max} samples is {got}, not {want}");
+        assert!(got * got <= max.max(16 * 16) && got <= n.max(16));
     };
-    fits(762_600);
-    fits(10_000);
-    assert_eq!(
-        target_size([2048, 1024], [1.0, 1.0], usize::MAX),
-        [2048, 1024]
-    );
-    rejects("a size clamped to the wrong count", || {
-        let [w, h] = target_size([2048, 1024], [1.0, 1.0], usize::MAX);
-        assert!(w * h <= 762_600, "{w} × {h} is over 762600 samples");
+    fits(256, usize::MAX, 256);
+    fits(128, usize::MAX, 128);
+    fits(256, 10_000, 64);
+    fits(256, 762_600, 256);
+    fits(100, usize::MAX, 64);
+    fits(256, 1, 16);
+    rejects("the resolution asked for, unclamped", || {
+        let got = 256;
+        assert_eq!(
+            got,
+            tile_resolution(256, 10_000),
+            "256 under 10000 samples is not 256"
+        );
     });
 }
 
@@ -316,7 +398,7 @@ fn run_window(probe: &Arc<Probe>) -> (App<RealSide>, crate::headless::Headless) 
         })
         .expect("a GPU adapter for the real canvas"),
     );
-    let service = FieldService::new(probe.clone(), Passes { coarse: COARSE });
+    let service = FieldService::new(probe.clone());
     let side = RealSide::with_canvas(sim, render, canvas).following(service);
     let mut app = App::new(side, FORMAT);
     let mut h = headless();
@@ -349,10 +431,10 @@ fn frames_until(
     false
 }
 
-/// Both passes of the opening key have been through the backend and none is in it.
+/// The opening key has been through the backend and none is in it.
 fn settled(probe: &Probe) -> bool {
     use std::sync::atomic::Ordering::SeqCst;
-    probe.entered.load(SeqCst) >= 2 && probe.active.load(SeqCst) == 0
+    probe.entered.load(SeqCst) >= 1 && probe.active.load(SeqCst) == 0
 }
 
 fn entered(probe: &Probe) -> usize {

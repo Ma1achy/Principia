@@ -1,5 +1,6 @@
-//! The real field in the window: the app on the real engine shows the field `engine::field` computes. A fixed 16 × 16
-//! frame of the start chart has the stored outcome histogram, and the mock's field swapped in for it does not; the
+//! The real field in the window: the app on the real engine shows the field `engine::field` computes. The root tile of
+//! the start chart at N = 16 has the stored outcome histogram, and the mock's field swapped in for it does not, nor does
+//! the same tile offset by one texel; the
 //! real side's canvas draws each sample's swatch where its field point lies in the figure, the bottom row at the
 //! bottom. The capture shoots the origin slice of z_α × z_β, its field computed from that state. Each check also runs
 //! on an input it must reject (through `rejects`).
@@ -10,6 +11,7 @@ use engine::contract::interface::EngineInterface;
 use engine::contract::legend::SWATCHES;
 use engine::contract::sim_config::{SimConfig, Window};
 use engine::field::{Cpu, Field, FieldBackend, FieldError, Outcome};
+use engine::tile::Tile;
 
 use super::support::rejects;
 use crate::app::App;
@@ -22,7 +24,7 @@ use crate::mock::field::MockField;
 use crate::real::{capture_view, compute, start, RealCanvas};
 use crate::side::{EngineSide, RealSide};
 
-/// The fixed frame: the start chart over its window, 16 × 16 samples.
+/// The fixed frame: the root tile of the start chart, 16 × 16 texels.
 const FRAME: [usize; 2] = [16, 16];
 
 /// The `state` codes (payload §2).
@@ -41,8 +43,34 @@ const COLLISION: u32 = 2;
 /// labelled by Fewbody's tidal test there, and read `bounded` (6 in all).
 const STORED: &[(u32, u32, usize)] = &[(ESCAPE, 3, 248), (BOUNDED, 0, 6), (COLLISION, 1, 2)];
 
-/// Asserts that `field`'s histogram is the stored one.
+/// The fixed frame's outcomes, top row first, as [`outcome_map`] writes them. The histogram alone does not tell the tile
+/// from its neighbour one texel over: measured, the tile offset by one texel has the same histogram (the pattern
+/// shifted a texel, the new column the old one's colour), so the position of each outcome is stored too.
+const STORED_MAP: &str = "dddddddd......dd
+dddddddddddddddd
+dddddddddddd1ddd
+dddddddddddddddd
+dddddddddddddddd
+ddddddddddddddd1
+dddddddddddddddd
+dddddddddddddddd
+dddddddddddddddd
+dddddddddddddddd
+dddddddddddddddd
+dddddddddddddddd
+dddddddddddddddd
+dddddddddddddddd
+dddddddddddddddd
+dddddddddddddddd
+";
+
+/// Asserts that `field`'s histogram and map are the stored ones.
 fn check_histogram(field: &Field) {
+    assert_eq!(
+        outcome_map(field),
+        STORED_MAP,
+        "the frame's map is not the stored one"
+    );
     let got: Vec<(u32, u32, usize)> = field
         .histogram()
         .into_iter()
@@ -51,11 +79,9 @@ fn check_histogram(field: &Field) {
     assert_eq!(got, STORED, "the frame's histogram is not the stored one");
 }
 
-#[test]
-fn the_real_frame_has_the_stored_histogram() {
-    let (sim, _) = start();
-    let field = compute(&Cpu, &sim, FRAME).expect("the real field");
-    let map: String = (0..FRAME[1])
+/// The field's outcomes as text, top row first: '.' bounded, a digit a collision's pair, a letter an escape.
+fn outcome_map(field: &Field) -> String {
+    (0..FRAME[1])
         .rev()
         .map(|y| {
             (0..FRAME[0])
@@ -74,7 +100,15 @@ fn the_real_frame_has_the_stored_histogram() {
                 .collect::<String>()
                 + "\n"
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn the_real_frame_has_the_stored_histogram() {
+    let (sim, _) = start();
+    let tile = Tile::root(FRAME[0]);
+    let field = compute(&Cpu, &tile.sim(&sim), tile.size()).expect("the real field");
+    let map = outcome_map(&field);
     eprintln!(
         "the frame, top row first ('.' bounded, a digit a collision's pair, a letter an escape: a to c the \
          escaper's body, d a triple ejection):\n{map}"
@@ -82,6 +116,12 @@ fn the_real_frame_has_the_stored_histogram() {
     check_histogram(&field);
     let mock = compute(&MockField, &sim, FRAME).expect("the mock's field");
     rejects("the mock's field", || check_histogram(&mock));
+    // The same tile one texel to the right: a window shifted by a texel's width in the plane's frame.
+    let mut shifted = tile.sim(&sim);
+    shifted.chart.window.centre[0] += 2.0 * shifted.chart.window.half[0] / FRAME[0] as f64;
+    let offset = compute(&Cpu, &shifted, tile.size()).expect("the offset field");
+    eprintln!("the tile offset by one texel:\n{}", outcome_map(&offset));
+    rejects("the tile offset by one texel", || check_histogram(&offset));
 }
 
 /// Asserts that the horizon `t` is the kernel's default.
@@ -246,9 +286,7 @@ fn check_refused_horizon_shown(t: f64) {
 
     let (sim, render) = start();
     let start = sim.horizon.t;
-    let side = RealSide::new(sim, render).following_stepped(crate::real::stepped::Stepped::new(
-        engine::field_service::Passes { coarse: [4, 4] },
-    ));
+    let side = RealSide::new(sim, render).following_stepped(crate::real::stepped::Stepped::new());
     let mut app = App::new(side, FORMAT);
     let mut h = headless();
     let set = |app: &mut App<RealSide>, t: f64| {
@@ -295,4 +333,170 @@ fn a_refused_horizon_is_shown_where_the_picture_would_be_and_the_app_runs_on() {
     rejects("a horizon the engine runs", || {
         check_refused_horizon_shown(150.0)
     });
+}
+
+// ── the tile on the screen ────────────────────────────────────────────────────────────────────────────────────────
+
+/// The tile mappings' tests. Pass criteria, written before the runs:
+///
+/// - The screen's corners of the figure: in a 200 × 100 viewport with the figure at centre `(0.25, −0.125)`,
+///   half `(0.5, 0.5)` (exact in f32), view `(0, 0)` is at pixel `(75, 81.25)` and `(1, 1)` at `(175, 31.25)`, rows from
+///   the top.
+/// - Pixel ↔ view and texel ↔ pixel invert each other to within 1e-9 pixels on a grid, through a pan and a zoom of the
+///   view, for every texel at N = 16; the first texel's centre is at pixel `(78.125, 79.6875)` under the identity map.
+/// - The placement the tile is drawn at puts the field's lower left corner where the chain puts the tile's lower left
+///   corner, to within 1e-6 in normalised device coordinates, and a pan moves it.
+mod tile_screen {
+    use engine::tile::{Tile, ViewMap};
+
+    use crate::layout::Placement;
+    use crate::real::tile::{
+        pixel_to_texel, pixel_to_view, texel_to_pixel, tile_placement, view_to_pixel,
+    };
+    use crate::tests::support::rejects;
+
+    const VIEWPORT: [f64; 2] = [200.0, 100.0];
+    const FIGURE: Placement = Placement {
+        centre: [0.25, -0.125],
+        half: [0.5, 0.5],
+    };
+
+    fn near(a: [f64; 2], b: [f64; 2], tol: f64, what: &str) {
+        for k in 0..2 {
+            assert!((a[k] - b[k]).abs() <= tol, "{what}: {a:?} is not {b:?}");
+        }
+    }
+
+    type ToView = dyn Fn([f64; 2], [f64; 2], Placement) -> [f64; 2];
+
+    fn check_view_mapping(to_view: &ToView) {
+        near(
+            view_to_pixel([0.0, 0.0], VIEWPORT, FIGURE),
+            [75.0, 81.25],
+            1e-9,
+            "view (0, 0)",
+        );
+        near(
+            view_to_pixel([1.0, 1.0], VIEWPORT, FIGURE),
+            [175.0, 31.25],
+            1e-9,
+            "view (1, 1)",
+        );
+        for x in 0..=10 {
+            for y in 0..=10 {
+                let st = [f64::from(x) / 10.0 - 0.3, f64::from(y) / 10.0 + 0.2];
+                let px = view_to_pixel(st, VIEWPORT, FIGURE);
+                near(
+                    to_view(px, VIEWPORT, FIGURE),
+                    st,
+                    1e-9,
+                    "pixel to view and back",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_view_and_the_screen_round_trip() {
+        check_view_mapping(&pixel_to_view);
+        rejects("a pixel to view with rows from the bottom", || {
+            check_view_mapping(&|p, v, f| pixel_to_view([p[0], v[1] - p[1]], v, f))
+        });
+    }
+
+    type ToTexel = dyn Fn([f64; 2], &ViewMap, &Tile) -> Option<[usize; 2]>;
+
+    fn check_texel_chain(to_texel: &ToTexel) {
+        let tile = Tile::root(16);
+        let first = texel_to_pixel([0, 0], VIEWPORT, FIGURE, &ViewMap::identity(), &tile);
+        near(first, [78.125, 79.6875], 1e-9, "the first texel's centre");
+        let maps = [
+            ViewMap::identity(),
+            ViewMap {
+                origin: [0.25, -0.125],
+                scale: [0.5, 0.5],
+            },
+        ];
+        for map in &maps {
+            for y in 0..16 {
+                for x in 0..16 {
+                    let px = texel_to_pixel([x, y], VIEWPORT, FIGURE, map, &tile);
+                    assert_eq!(
+                        to_texel(px, map, &tile),
+                        Some([x, y]),
+                        "texel ({x}, {y}) does not round trip through the screen"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_texel_and_the_screen_round_trip() {
+        check_texel_chain(&|p, m, t| pixel_to_texel(p, VIEWPORT, FIGURE, m, t));
+        rejects("a lookup one pixel off", || {
+            check_texel_chain(&|p, m, t| {
+                pixel_to_texel([p[0] + 20.0, p[1]], VIEWPORT, FIGURE, m, t)
+            })
+        });
+    }
+
+    fn check_placement(place: &dyn Fn(Placement, &ViewMap, &Tile) -> Placement) {
+        let tile = Tile::root(16);
+        let pan = ViewMap {
+            origin: [0.25, -0.125],
+            scale: [1.0, 1.0],
+        };
+        for map in [ViewMap::identity(), pan] {
+            let p = place(FIGURE, &map, &tile);
+            // The field's lower left corner is at `centre − half`; the chain's, the plane's `(0, 0)`.
+            let want = view_to_pixel(map.plane_to_view([0.0, 0.0]), VIEWPORT, FIGURE);
+            let ndc = [p.centre[0] - p.half[0], p.centre[1] - p.half[1]];
+            let got = [
+                (f64::from(ndc[0]) + 1.0) / 2.0 * VIEWPORT[0],
+                (1.0 - f64::from(ndc[1])) / 2.0 * VIEWPORT[1],
+            ];
+            near(got, want, 1e-4, "the tile's lower left corner");
+        }
+    }
+
+    #[test]
+    fn the_tile_is_placed_where_the_view_puts_it() {
+        check_placement(&tile_placement);
+        rejects("a placement that ignores the view", || {
+            check_placement(&|figure, _, _| figure)
+        });
+    }
+
+    /// The overlay's geometry. Pass criteria, written before the run: the tile's rectangle for view `[0, 0, 1, 1]` in a
+    /// 200 × 100 window at `FIGURE` is x 75 to 175, y 31.25 to 81.25; a 320-point square of 32 texels at one pixel per
+    /// point has 31 lines each way, one of 256 texels (1.25 px) has none; the label names the address and N.
+    #[test]
+    fn the_tile_overlay_is_where_the_tile_is() {
+        use crate::explore::tile_overlay::{grid_lines, label, screen_rect};
+        use crate::side::TileOverlay;
+        use eframe::egui::{pos2, Rect};
+        let overlay = |n| TileOverlay {
+            rect: [0.0, 0.0, 1.0, 1.0],
+            tile: Tile::root(n),
+        };
+        let window = Rect::from_min_max(pos2(0.0, 0.0), pos2(200.0, 100.0));
+        let r = screen_rect(&overlay(32), window, FIGURE);
+        assert_eq!(
+            [r.min.x, r.min.y, r.max.x, r.max.y],
+            [75.0, 31.25, 175.0, 81.25],
+            "the tile's rectangle on screen"
+        );
+        let square = Rect::from_min_size(pos2(10.0, 10.0), eframe::egui::vec2(320.0, 320.0));
+        let lines = |n| {
+            let (xs, ys) = grid_lines(square, n, square, 1.0);
+            (xs.len(), ys.len())
+        };
+        assert_eq!(lines(32), (31, 31), "the grid of 32 texels");
+        assert_eq!(lines(256), (0, 0), "no grid under six pixels a texel");
+        assert!(label(&overlay(32), square, 1.0).starts_with("quad 0/0/0 · 32×32 texels"));
+        rejects("a grid at 1.25 px a texel", || {
+            assert_eq!(lines(256), (255, 255), "the grid of 256 texels")
+        });
+    }
 }

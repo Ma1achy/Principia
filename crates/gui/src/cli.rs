@@ -62,11 +62,11 @@ pub mod real {
     use crate::app::{window_title, App};
     use crate::capture;
     use crate::layout::LEAST_WINDOW;
-    use crate::real::{capture_view, payload, start, RealCanvas, COARSE, FIELD_SIZE};
+    use crate::real::{capture_view, payload, start, RealCanvas, FIELD_SIZE, TILE_RESOLUTIONS};
     use crate::settings::Store;
     use crate::shaders::Shaders;
     use crate::side::{EngineSide, RealSide};
-    use engine::field_service::{FieldService, Passes};
+    use engine::field_service::FieldService;
 
     /// What the binary says of a command the real engine does not run.
     pub fn unknown(command: &str) -> String {
@@ -89,22 +89,26 @@ pub mod real {
                 if !args.steps.is_empty() {
                     return Err("capture: the real engine takes no steps yet".to_owned());
                 }
-                let (side, canvas) = open_capture(&Cpu, FIELD_SIZE)?;
+                let size = args.tile.map_or(FIELD_SIZE, |n| [n; 2]);
+                let (side, canvas) = open_capture(&Cpu, size)?;
                 let shaders = args.shaders.as_deref().map(Shaders::at);
                 let shaders = shaders.unwrap_or_default();
-                let shot = capture::shoot_real(side, canvas.as_ref(), &args.screen, shaders);
+                let overlay = args.tile.is_some();
+                let shot =
+                    capture::shoot_real(side, canvas.as_ref(), &args.screen, shaders, overlay);
                 capture::write(&shot, &args.out)
             }
             Some(other) => Err(unknown(other)),
         }
     }
 
-    /// The real side at its start state ([`start`]), its [`COARSE`] field computed on the CPU, blocking, for the
-    /// canvas to open on, and following the sim key through the field service on the CPU backend: what the app's
-    /// window opens on. The service's coarse pass replaces the opening field as soon as the figure's size is known.
+    /// The real side at its start state ([`start`]), its smallest tile computed on the CPU, blocking, for the canvas to
+    /// open on, and following the tile through the field service on the CPU backend: what the app's window opens on.
+    /// The service's tile at the chosen resolution replaces the opening one on the first frame.
     pub fn open() -> Result<(RealSide, Arc<RealCanvas>), String> {
-        let (side, canvas) = open_at(start(), &Cpu, COARSE)?;
-        let service = FieldService::new(Arc::new(Cpu), Passes { coarse: COARSE });
+        let small = TILE_RESOLUTIONS[0];
+        let (side, canvas) = open_at(start(), &Cpu, [small; 2])?;
+        let service = FieldService::new(Arc::new(Cpu));
         Ok((side.following(service), canvas))
     }
 
@@ -250,6 +254,9 @@ pub mod mock {
                 let args = capture::Args::parse(&args[1..])?;
                 if args.shaders.is_some() {
                     return Err("capture: the mock takes no --shaders".to_owned());
+                }
+                if args.tile.is_some() {
+                    return Err("capture: the mock takes no --tile".to_owned());
                 }
                 let canvas = canvas()?;
                 let (shot, compass) = capture::shoot_case(canvas, &args.screen, &args.steps);

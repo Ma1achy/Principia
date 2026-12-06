@@ -154,3 +154,22 @@ fn cli_eframe_draws_the_app_through_its_ui() {
         assert!(shapes_painted(|_| {}) > 0, "drew nothing")
     });
 }
+
+/// The capture's `--tile` takes one of the resolutions the Tile control offers, and the real engine's tile is what
+/// the flag names. Pass criteria, written before the run: `--tile 32` parses to 32, `--tile 128` to 128; a resolution
+/// the control does not offer (48) and a word are refused. Control: 48 parsed in the offered ones' place.
+#[test]
+fn cli_capture_tile_is_one_of_the_offered_resolutions() {
+    use crate::capture::Args;
+    let parse = |n: &str| {
+        Args::parse(&["--screen", "01_main", "--out", "x", "--tile", n].map(str::to_owned))
+            .map(|a| a.tile)
+    };
+    assert_eq!(parse("32"), Ok(Some(32)));
+    assert_eq!(parse("128"), Ok(Some(128)));
+    assert!(parse("48").is_err(), "48 is not an offered resolution");
+    assert!(parse("wide").is_err(), "a word is not a resolution");
+    rejects("48 taken as offered", || {
+        assert_eq!(parse("48"), Ok(Some(48)))
+    });
+}
