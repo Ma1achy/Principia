@@ -6,7 +6,7 @@ validation moved over; the process around them didn't.
 
 ## What moved, unchanged
 All seven crates and their tests; `fixtures/`; `docs/contracts`, `docs/design`, `docs/read_first`,
-`docs/notes`, `docs/gui`, `docs/reference`, `docs/experiments`,
+`docs/notes`, `docs/gui`, `docs/experiments`,
 `docs/readme`; `formal/`; `web/`; the README; the toolchain and cargo config; the Windows runner's workflows
 (`win-gpu.yml`, `win-retry.yml`, `runner-proof.yml`) and scripts; the README's progress grid (`progress.yml`,
 `scripts/progress_banner.py`, now drawing `plan/tasks.yaml` by checkpoint).

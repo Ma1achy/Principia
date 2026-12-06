@@ -42,7 +42,7 @@ a schema change. Each requirement TASK-M3-08 built a Heggie or Aarseth–Zare ar
 - Default occupant config = Heggie × RK4; `none`, AZ, logH selectable, and every stepper under each.
 - Doc change: `docs/contracts/principia_integrator_contract.md` § "The equations and the step control" —
   the logH and TTL equations of motion, time transformations and step control, transcribed from
-  `docs/reference/prin-rs/src/integrate/logh/` with citations (Mikkola & Tanikawa 1999; Preto & Tremaine 1999), beside
+  prin-rs's `src/integrate/logh/` with citations (Mikkola & Tanikawa 1999; Preto & Tremaine 1999), beside
   TASK-M3-08's Heggie transcription.
 - Doc change: `docs/contracts/principia_integrator_contract.md` § "The profile gains a field" — where the re-registration
   count lives; if a payload field: the ledger row in `crates/ledger`, its generated accessors and the

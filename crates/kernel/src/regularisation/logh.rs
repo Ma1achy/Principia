@@ -1,7 +1,7 @@
 //! logH, the algorithmic regularisation: a time transformation and nothing else (integrator_contract Part 2b § "logH
 //! and TTL: the equations, the time transformations, the map and the step control (transcribed)"; Mikkola & Tanikawa,
 //! MNRAS 310 (1999) 745; Preto & Tremaine, AJ 118 (1999) 2532; the TTL mode after Mikkola & Aarseth, CMDA 84 (2002)
-//! 343, as the reference set cites it). Planar, `G = 1`. Transcribed from `docs/reference/prin-rs/src/integrate/logh/`.
+//! 343, as the reference set cites it). Planar, `G = 1`. Transcribed from `prin-rs/src/integrate/logh/`.
 //!
 //! **No chart.** The state is the Cartesian one, `(r, p)`, with the interval clock `t` and the auxiliary `W`
 //! ([`LhQ`], [`LhP`]); there is no coordinate transformation, no reference body and nothing to re-register, so the

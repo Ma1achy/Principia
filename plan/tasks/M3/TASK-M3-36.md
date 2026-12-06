@@ -7,7 +7,7 @@
 - **Size:** ~350 lines
 
 ## Goal
-The BodyPlane chart (today's slice) is kept and reproduces the Python reference's output, recorded here as its fixture: bit-exact where the operation order is identical, otherwise within a calibrated tolerance, with the Python cross-check green; chart_reference §5.1 defines its Φ and names that reference and cross-check. The change-10 cross-checks are re-run with the patched NumPy reference and the divergence-vs-horizon table regenerated or retired, and any figure quoted past the predictability horizon cites its precision or shadowing evidence.
+The BodyPlane chart (today's slice) is kept and reproduces the Python reference's output, recorded here as its fixture: bit-exact where the operation order is identical, otherwise within a calibrated tolerance, with the Python cross-check green; chart_reference §5.1 defines its Φ and names that reference and cross-check. The change-10 cross-checks are re-run against the frozen patched-reference dumps and the divergence-vs-horizon table regenerated or retired, and any figure quoted past the predictability horizon cites its precision or shadowing evidence.
 
 ## References
 - `docs/design/principia_chart_reference.md` § "5.1 One trait, one dispatch"
@@ -23,9 +23,9 @@ The BodyPlane chart (today's slice) is kept and reproduces the Python reference'
 
 ## Deliverables
 - Doc change: `docs/design/principia_chart_reference.md` §5.1 — BodyPlane's Φ, the recorded reference dump and the Python cross-check.
-- `crates/kernel` chart `BodyPlane` (a Φ only) and `xtask golden bodyplane` against `fixtures/golden/bodyplane/`, the fixture recorded from the Python reference (`docs/reference/prin-rs/tools/xcheck`, `reference/*.py`).
+- `crates/kernel` chart `BodyPlane` (a Φ only) and `xtask golden bodyplane` against `fixtures/golden/bodyplane/`, the fixture holding the Python reference's output, frozen.
 - Calibration proposal for the tolerance where the operation order differs.
-- `xtask gate change10-rerun` driving `workbench/tb_az.py` with the overshoot patch against the Rust AZ; the regenerated (or retired) table in `docs/design/principia_dd_predictability_horizon.md`.
+- `xtask gate change10-rerun`: the Rust AZ against the six frozen reference dumps in `fixtures/gates/change10-rerun/`; the regenerated (or retired) table in `docs/design/principia_dd_predictability_horizon.md`.
 
 ## Acceptance tests
 - `cargo test -p kernel gallery_sweep_unit_square` — BodyPlane added to TASK-M2-35's sweep at the parameter sets this task names: 0 forbidden and 0 non-finite pixels over `[0,1]²` at f64 and f32; past `[0,1]²`, on a grid over `[−1, 2]²`, every pixel a system and the map affine; control: a BodyPlane declaring a bounded axis fails.
@@ -36,7 +36,6 @@ The BodyPlane chart (today's slice) is kept and reproduces the Python reference'
 - Review (physics): each quoted long-t figure cites its precision or shadowing evidence; escape statistics at t = 240 stay labelled indicative.
 
 ## Notes
-- The Python cross-check and its reference are imported (`docs/reference/prin-rs/tools/xcheck`, `reference/*.py`; reference, not authority) and this task records their output as the fixture.
 - The change-10 re-run supplies the f64 figure and the method; `t_max(f32)` itself is the GPU measurement (M4).
 - BodyPlane is not built at M2, so TASK-M2-35's sweep leaves it out and this task, which builds it, adds it to that sweep; its `Φ` must be affine past `[0,1]²` and never forbidden.
 - Depends on TASK-M3-68, not TASK-M3-07: Aarseth–Zare is TASK-M3-68, and the change-10 re-run drives the Rust Aarseth–Zare.

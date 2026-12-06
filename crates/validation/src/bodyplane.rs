@@ -1,11 +1,9 @@
-//! The body plane against the Python reference (TASK-M3-36; chart_reference §5.1; REQ-VAL-028, REQ-VAL-119,
-//! REQ-VAL-146): `cargo xtask golden bodyplane` and `tests/bodyplane.rs`.
+//! The body plane against the Python reference (chart_reference §5.1): `cargo xtask golden bodyplane` and
+//! `tests/bodyplane.rs`.
 //!
-//! **The fixture** (`fixtures/golden/bodyplane/reference.tsv`) is the Python reference's output, recorded by
-//! `crates/validation/xcheck/bodyplane_ref.py` from `docs/reference/prin-rs/reference/` unmodified: the moved body's
+//! **The fixture** (`fixtures/golden/bodyplane/reference.tsv`) holds the outside numbers, frozen: the moved body's
 //! position at each node of `tb.burrau_grid` (numpy.linspace, nominal copies), and the reference's own algebra on that
-//! state (`tb.energy`, `tb.pair_dists`, `tb_ftle.inertia`, `refine_test.shape_vec`). CI has no numpy, so the TSV is
-//! committed and read here; `--record` re-runs the script.
+//! state (`tb.energy`, `tb.pair_dists`, `tb_ftle.inertia`, `refine_test.shape_vec`). Nothing regenerates it.
 //!
 //! **What is compared, and how** (each criterion fixed before the first run):
 //! - **placement, bitwise** — the one operation whose order is identical on both sides. [`BodyPlane::system_at`] at the
@@ -32,7 +30,7 @@
 //! convention, applied as a sign before the comparison, never absorbed in the tolerance (the control without it fails).
 
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use kernel::chart::BodyPlane;
 use kernel::shape::shape;
@@ -41,9 +39,6 @@ use crate::gate::reregistration::{BURRAU_M, BURRAU_R};
 
 /// The fixture, relative to the workspace root.
 pub const FIXTURE: &str = "fixtures/golden/bodyplane/reference.tsv";
-
-/// The recording script, relative to the workspace root.
-pub const SCRIPT: &str = "crates/validation/xcheck/bodyplane_ref.py";
 
 /// `Φ`'s pixel position against numpy's linspace node, in units in the last place of `max(|c − h|, |c + h|)` (the
 /// module's note).
@@ -434,24 +429,7 @@ pub fn proposal(fx: &Fixture) -> String {
     s
 }
 
-/// `--record`: re-runs the recording script with `python3 -I`, writing the fixture under `root`.
-pub fn record(root: &Path) -> Result<PathBuf, String> {
-    let out = root.join(FIXTURE);
-    let status = std::process::Command::new("python3")
-        .arg("-I")
-        .arg(root.join(SCRIPT))
-        .arg("--out")
-        .arg(&out)
-        .status()
-        .map_err(|e| format!("cannot run python3: {e}"))?;
-    if status.success() {
-        Ok(out)
-    } else {
-        Err(format!("{SCRIPT} failed ({status})"))
-    }
-}
-
-/// `golden bodyplane [--propose | --record]` under the workspace `root`.
+/// `golden bodyplane [--propose]` under the workspace `root`.
 pub fn cli(root: &Path, args: &[&str]) -> Result<(), String> {
     match args {
         [] => {
@@ -471,16 +449,8 @@ pub fn cli(root: &Path, args: &[&str]) -> Result<(), String> {
             print!("{}", proposal(&Fixture::load(root)?));
             Ok(())
         }
-        ["--record"] => {
-            let out = record(root)?;
-            println!(
-                "recorded {}; update its row in fixtures/golden/BASELINES.md with the new SHA-256",
-                out.display()
-            );
-            Ok(())
-        }
         _ => Err(format!(
-            "unrecognised arguments `{}`; usage: golden bodyplane [--propose | --record]",
+            "unrecognised arguments `{}`; usage: golden bodyplane [--propose]",
             args.join(" ")
         )),
     }

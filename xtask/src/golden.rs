@@ -1527,18 +1527,15 @@ pub const EMBED_ROUNDTRIP_ROW: &str = "embed-roundtrip/resolutions";
 /// The body plane's fixture, as its BASELINES.md row names it.
 pub const BODYPLANE_ROW: &str = "bodyplane/reference";
 
-/// `cargo xtask golden bodyplane [--propose | --record]` (TASK-M3-36): checks the fixture's SHA-256 against its
+/// `cargo xtask golden bodyplane [--propose]`: checks the fixture's SHA-256 against its
 /// BASELINES.md row (a fixture changes only with a row naming the PR that changed it), then runs validation's
 /// `golden_bodyplane` binary, which compares the kernel's body plane with the Python reference's recorded output; xtask
-/// reaches validation only as a dev-dependency, so it runs the binary, as `gate` does. `--record` re-records the
-/// fixture with python3 and numpy and skips the hash check, which the new row then has to satisfy.
+/// reaches validation only as a dev-dependency, so it runs the binary, as `gate` does.
 pub fn bodyplane(root: &Path, args: &[&str]) -> Result<(), String> {
-    if args != ["--record"] {
-        let baselines = fs::read_to_string(root.join("fixtures/golden/BASELINES.md"))
-            .map_err(|e| format!("BASELINES.md: {e}"))?;
-        let fixture = root.join("fixtures/golden/bodyplane/reference.tsv");
-        check_row(&baselines, BODYPLANE_ROW, &fixture)?;
-    }
+    let baselines = fs::read_to_string(root.join("fixtures/golden/BASELINES.md"))
+        .map_err(|e| format!("BASELINES.md: {e}"))?;
+    let fixture = root.join("fixtures/golden/bodyplane/reference.tsv");
+    check_row(&baselines, BODYPLANE_ROW, &fixture)?;
     let status = std::process::Command::new(crate::deps::cargo())
         .args(["run", "--quiet", "--manifest-path"])
         .arg(root.join("Cargo.toml"))

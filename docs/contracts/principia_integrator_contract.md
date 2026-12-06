@@ -435,7 +435,7 @@ slot rather than being folded into `STEP`.
 #### The equations and the step control (R-160, R-161)
 
 The Heggie, logH and TTL equations of motion, their time transformations and their step control are transcribed into
-this Part from the prin-rs reference set (`docs/reference/prin-rs/src/integrate/heggie/`, `.../logh/`; reference, not
+this Part from the prin-rs reference set (`prin-rs/src/integrate/heggie/`, `.../logh/`; reference, not
 authority, R-159), with citations: Heggie 1974; Mikkola & Tanikawa 1999; Preto & Tremaine 1999. The transcription is
 physics-reviewed and confirmed at the M3 gate (R-160). Settled already:
 
@@ -487,13 +487,13 @@ and the step control (transcribed)" below.
 
 #### Aarseth–Zare: the equations, the reference body, the Levi-Civita inverse and the step control (transcribed)
 
-*Transcribed from docs/reference per CLAUDE.md § Authority, applied per R-369 (10 Nov 2026); physics-reviewed;
+*Transcribed from the prin-rs reference set; physics-reviewed;
 confirmed at the M3 gate.* The precedent is R-160, which put Heggie, logH and TTL in the section above; this one does
 the same for Aarseth–Zare (RQ-756). Citation: Aarseth & Zare 1974, Celest. Mech. 10, 185, doi:10.1007/BF01227619. Each
 equation is written as the prin-rs reference set computes it (reference, not authority, R-159), each checked line by
-line against the cited file: `docs/reference/prin-rs/reference/tb_az.py` (`tb_az.py` below),
-`docs/reference/prin-rs/reference/tb_lc.py` (`tb_lc.py`), `docs/reference/prin-rs/reference/tb.py` (`tb.py`) and
-`docs/reference/prin-rs/src/integrate/az/driver.rs` (`driver.rs`). The Rust AZ system, its Levi-Civita map and its
+line against the cited file: `prin-rs/reference/tb_az.py` (`tb_az.py` below),
+`prin-rs/reference/tb_lc.py` (`tb_lc.py`), `prin-rs/reference/tb.py` (`tb.py`) and
+`prin-rs/src/integrate/az/driver.rs` (`driver.rs`). The Rust AZ system, its Levi-Civita map and its
 reference-body selector (`src/integrate/az/system.rs`, `hamiltonian.rs`, `reference_body.rs`) are not in the imported
 set, so the equations of motion, the inverse map and the reference-body rule are the NumPy reference's, which
 `driver.rs:4` names as the source it was transcribed from. Planar, `G = 1` (`tb.py:10`). Where the reference and the
@@ -516,7 +516,7 @@ meanwhile.
 
 *11 Nov 2026 (R-953, the owner's answer on RQ-756, which it closes):* the three Rust files are imported, verbatim, from
 prin-rs at commit `b1e6006`, which differs from the set's `8600d45` by the owner's word:
-`docs/reference/prin-rs/src/integrate/az/system.rs` (`system.rs` below), `.../az/lc.rs` (`lc.rs`) and
+`prin-rs/src/integrate/az/system.rs` (`system.rs` below), `.../az/lc.rs` (`lc.rs`) and
 `.../az/reference_body.rs` (`reference_body.rs`). `hamiltonian.rs` is not imported and is not needed: the equations
 below stay `tb_az.py`'s, which `system.rs:7` names as its source. What they settle, each now written into the text
 below with its *Was*:
@@ -804,7 +804,7 @@ is the latched last finite one (payload § 2; TASK-M3-18).
 closes it); physics-reviewed; confirmed at the M3 gate.* Citation: D. C. Heggie, *A global regularisation of the
 gravitational N-body problem*, Celestial Mechanics **10** (1974) 217–241; equation numbers are his. Each equation is
 written as the prin-rs reference set computes it (reference, not authority, R-159), checked line by line against the
-cited file of `docs/reference/prin-rs/src/integrate/heggie/`: `mod.rs`, `state.rs`, `system.rs`, `hamiltonian.rs`,
+cited file of `prin-rs/src/integrate/heggie/`: `mod.rs`, `state.rs`, `system.rs`, `hamiltonian.rs`,
 `rk4.rs` and `driver.rs` (each by its file name below). Planar, `G = 1`. The Levi-Civita map, its conditioned inverse
 and `L(u)` are the Aarseth–Zare section's above (`system.rs:13` takes them from `az::lc`).
 
@@ -995,7 +995,7 @@ Citations: S. Mikkola & K. Tanikawa, *Algorithmic regularization of the few-body
 M. Preto & S. Tremaine, *A class of symplectic integrators with adaptive time step for separable Hamiltonian systems*,
 AJ **118** (1999) 2532; and, for the TTL mode, S. Mikkola & S. Aarseth, CMDA **84** (2002) 343, the paper the reference
 file cites for it (`hamiltonian.rs:79`). No equation numbers are given: the papers are not in the repository, so each
-equation is cited to the reference file it was transcribed from, `docs/reference/prin-rs/src/integrate/logh/`:
+equation is cited to the reference file it was transcribed from, `prin-rs/src/integrate/logh/`:
 `mod.rs`, `state.rs`, `system.rs`, `hamiltonian.rs`, `step.rs` and `driver.rs` (each by its file name below;
 reference, not authority). Planar, `G = 1`. The kernel's is `crates/kernel/src/regularisation/logh.rs`.
 
