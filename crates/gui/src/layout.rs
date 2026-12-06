@@ -63,7 +63,7 @@ pub const MIN_BOTTOM_H: f32 = 172.0;
 /// cube narrows the column until it reaches half this width. Measured with the line where no plane is drawn citing
 /// "(Lean each axis)", widths down from 346 in steps of 2, every height from [`MIN_BOTTOM_H`] to the artboard's
 /// window's 197, at every scale offered (1 to 3): its last row shows from 332 up at every height, and leaves the view
-/// at 330 at 2 pixels per point, 328 at most others (`qa_m6_55_min_compass_w_is_what_its_doc_measured`).
+/// at 330 at 2 pixels per point, 328 at most others (`min_compass_w_is_what_its_doc_measured`).
 /// The plan is unclear here; kept the old measured value rather than re-tightening, so the layout does not move.
 pub const MIN_COMPASS_W: f32 = 346.0;
 /// Time's least width, in points: its transport row, the speed slider and its value, whole (J2; measured: the speed's

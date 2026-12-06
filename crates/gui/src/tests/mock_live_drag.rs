@@ -426,10 +426,15 @@ fn drag_rail(
     }
 }
 
-/// Every frame the snapshot's plane, the figure's chart and the compass's drawn plane (by `drawn`, its offset or its
-/// normal) change, the figure's chart the snapshot's; the compass in `mode` from the press on; the drag one entry from
-/// its first frame, and one console line.
-fn check_slider(t: &SliderTrace, mode: Touch, drawn: fn(&compass::Cut) -> Vec<f64>) {
+/// Every frame the snapshot's plane moves on in the drag's direction (`moved` rises), the compass's drawn plane
+/// (by `drawn`, its offset or its normal) changes, and the figure's chart is the snapshot's. The compass is in
+/// `mode` from the press on, and the drag is one entry from its first frame and one console line.
+fn check_slider(
+    t: &SliderTrace,
+    mode: Touch,
+    moved: fn(&Plane) -> f64,
+    drawn: fn(&compass::Cut) -> Vec<f64>,
+) {
     assert_eq!(
         t.pressed, mode,
         "the compass's mode on the drag's first frame"
@@ -444,6 +449,10 @@ fn check_slider(t: &SliderTrace, mode: Touch, drawn: fn(&compass::Cut) -> Vec<f6
         assert_eq!(s.depth, t.depth0 + 1, "frame {k}: the drag is one entry");
         let cut = s.drawn.as_ref().expect("a drawn plane");
         if let Some(prev) = last {
+            assert!(
+                moved(&s.plane) > moved(&prev.plane),
+                "frame {k}: the value did not rise with the drag"
+            );
             assert!(
                 !same_plane(&s.plane, &prev.plane, 1e-12),
                 "frame {k}: the plane did not move"
@@ -476,6 +485,13 @@ fn slider_entry_per_frame(t: &SliderTrace) -> SliderTrace {
     c
 }
 
+/// The trace of a drag whose value falls as the pointer goes on.
+fn value_falls(t: &SliderTrace) -> SliderTrace {
+    let mut c = t.clone();
+    c.frames.reverse();
+    c
+}
+
 /// The trace a GUI that switches the compass only on a changed value would leave, its thumb pressed and not yet moved.
 fn switch_on_change(t: &SliderTrace, other: Touch) -> SliderTrace {
     SliderTrace {
@@ -488,18 +504,22 @@ fn switch_on_change(t: &SliderTrace, other: Touch) -> SliderTrace {
 fn mock_live_slider_drag_slice_centre_of_the_normal() {
     // The compass starts in Tilt: the slider of the slice normal switches it to Slice from its first frame.
     let t = slider_drag(SLIDERS[SLICE_AXIS], (-1.0, 1.0), 0.0, 6.0, Touch::Tilt);
+    let z: fn(&Plane) -> f64 = |p| p.z0[SLICE_AXIS];
     let offset: fn(&compass::Cut) -> Vec<f64> = |c| vec![c.offset];
-    check_slider(&t, Touch::Slice, offset);
+    check_slider(&t, Touch::Slice, z, offset);
     assert!(
         t.frames[0].plane.z0[SLICE_AXIS] > 0.0,
         "the drag right raised z_q3: {:?}",
         t.frames[0].plane.z0
     );
     rejects("a switch only on a changed value", || {
-        check_slider(&switch_on_change(&t, Touch::Tilt), Touch::Slice, offset)
+        check_slider(&switch_on_change(&t, Touch::Tilt), Touch::Slice, z, offset)
     });
     rejects("a slider that pushes an undo entry per frame", || {
-        check_slider(&slider_entry_per_frame(&t), Touch::Slice, offset)
+        check_slider(&slider_entry_per_frame(&t), Touch::Slice, z, offset)
+    });
+    rejects("a value that falls as the drag goes on", || {
+        check_slider(&value_falls(&t), Touch::Slice, z, offset)
     });
 }
 
@@ -507,13 +527,22 @@ fn mock_live_slider_drag_slice_centre_of_the_normal() {
 fn mock_live_slider_drag_tau1() {
     // The compass starts in Slice: τ₁ switches it to Tilt from its first frame, and the drawn plane tilts every frame.
     let t = slider_drag(TAU1, (-90.0, 90.0), 0.0, 6.0, Touch::Slice);
+    let tau1: fn(&Plane) -> f64 = |p| p.q1[SLICE_AXIS].atan2(p.q1[0]).to_degrees();
     let normal: fn(&compass::Cut) -> Vec<f64> = |c| c.normal.to_vec();
-    check_slider(&t, Touch::Tilt, normal);
+    check_slider(&t, Touch::Tilt, tau1, normal);
     rejects("a switch only on a changed value", || {
-        check_slider(&switch_on_change(&t, Touch::Slice), Touch::Tilt, normal)
+        check_slider(
+            &switch_on_change(&t, Touch::Slice),
+            Touch::Tilt,
+            tau1,
+            normal,
+        )
     });
     rejects("a slider that pushes an undo entry per frame", || {
-        check_slider(&slider_entry_per_frame(&t), Touch::Tilt, normal)
+        check_slider(&slider_entry_per_frame(&t), Touch::Tilt, tau1, normal)
+    });
+    rejects("a value that falls as the drag goes on", || {
+        check_slider(&value_falls(&t), Touch::Tilt, tau1, normal)
     });
 }
 
