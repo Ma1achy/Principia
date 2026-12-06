@@ -230,7 +230,7 @@ pub mod grammar;
 pub mod matters;
 pub mod params;
 
-pub use declare::{code_text, key_text, Check, Control, ControlLine, Described, Glyph};
+pub use declare::{code_text, key_text, Control, ControlLine, Described, Glyph};
 
 /// A uniform's type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -257,7 +257,7 @@ pub enum UniformType {
 }
 
 impl UniformType {
-    /// The word of [`grammar::UNIFORM_TYPES`] a parameter type of grammar version 2 or later is written with; a number
+    /// The word of [`grammar::UNIFORM_TYPES`] a non-numeric parameter type is written with; a number
     /// type is `""`.
     pub fn word(self) -> &'static str {
         match self {
@@ -347,8 +347,6 @@ pub struct Uniform {
     pub any_kind: bool,
     /// A `field` chosen among every scalar field a ramp reads ([`ramp_fields`]), with its validity, not among the fields
     /// a source reads. Written `= <field> scalar`.
-    // The plan is unclear here; chose the trailing words `scalar` and `baked`, as `any` is, because a source that never
-    // writes them reads as before; they are version 2 words, so a version 1 source writing one is refused.
     pub scalars: bool,
     /// Written into the code where the node is made, never bound: a `field` always is, and any other uniform written
     /// `= <default> baked`. Its value reaches the code only through the words of [`params::specialise`], so choosing
@@ -424,26 +422,6 @@ impl Declaration {
         let mut out = Declaration::default();
         let all = lines(source);
         let comments = declare::line_comments(source);
-        // The version first, so a later grammar is refused as one whatever word comes before its `@version` line.
-        let mut grammar = 1;
-        for (k, line) in all.iter().enumerate() {
-            let Some(rest) = declare::declaration_rest(source, line, &comments) else {
-                continue;
-            };
-            let (word, v) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-            if word == "version" {
-                let mut read = Described::default();
-                match declare::read("version", v, k + 1, &mut read, 1) {
-                    Err(declare::Refusal(Check::Version, why)) => {
-                        return Err(AssembleError::Declaration {
-                            line: k + 1,
-                            why: format!("`{}`: {why}", line.trim()),
-                        })
-                    }
-                    _ => grammar = read.version.unwrap_or(1),
-                }
-            }
-        }
         for (k, line) in all.iter().enumerate() {
             let Some(rest) = declare::declaration_rest(source, line, &comments) else {
                 continue;
@@ -454,14 +432,14 @@ impl Declaration {
             };
             let (word, rest) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
             match word {
-                "uniform" => match uniform(rest, grammar) {
+                "uniform" => match uniform(rest) {
                     Ok(u) => out.uniforms.push(u),
                     Err(why) => return Err(bad(&why)),
                 },
                 "input" => out.inputs.push(input(rest).map_err(|w| bad(&w))?),
                 w if grammar::words().any(|x| x == w) => {
-                    match declare::read(w, rest, k + 1, &mut out.described, grammar) {
-                        Err(declare::Refusal(_, why)) => return Err(bad(&why)),
+                    match declare::read(w, rest, k + 1, &mut out.described) {
+                        Err(declare::Refusal(why)) => return Err(bad(&why)),
                         Ok(()) => continue,
                     }
                 }
@@ -497,14 +475,8 @@ impl Declaration {
                 )));
             }
         }
-        if let Some((line, why)) = declare::read_side(source, grammar) {
-            return Err(AssembleError::Declaration {
-                line,
-                why: format!("`{}`: {why}", all[line - 1].trim()),
-            });
-        }
         declare::check(&out.described, &out.uniforms, &out.inputs).map_err(
-            |(line, declare::Refusal(_, why))| AssembleError::Declaration {
+            |(line, declare::Refusal(why))| AssembleError::Declaration {
                 line,
                 why: format!("`{}`: {why}", all[line - 1].trim()),
             },
@@ -513,44 +485,19 @@ impl Declaration {
     }
 }
 
-/// `<name>: <type> = <default>` then an optional `[<lo>, <hi>]`; the new types of grammar version 2 ([`params`]) read
+/// `<name>: <type> = <default>` then an optional `[<lo>, <hi>]`; the non-numeric types ([`params`]) read
 /// their default as their own text, and take no range.
-fn uniform(rest: &str, version: u32) -> Result<Uniform, String> {
+fn uniform(rest: &str) -> Result<Uniform, String> {
     let (rest, baked) = match rest.trim_end().strip_suffix(" baked") {
         Some(r) => (r, true),
         None => (rest, false),
     };
     let (name, rest) = rest.split_once(':').ok_or("no `:` after the name")?;
     let name = identifier(name)?;
-    let since_of = |table: &'static [grammar::Row], word: &str| {
-        grammar::find(table, word).map_or(u32::MAX, |r| r.since)
-    };
-    if baked && version < since_of(grammar::DEFAULT_WORDS, "baked") {
-        return Err(format!(
-            "`baked` is grammar version {}: the source declares `// @version {}` first",
-            since_of(grammar::DEFAULT_WORDS, "baked"),
-            since_of(grammar::DEFAULT_WORDS, "baked")
-        ));
-    }
     if let Some(ty) = params::parse_type(rest.split_once('=').map_or(rest, |(t, _)| t))? {
-        let since = since_of(grammar::UNIFORM_TYPES, ty.word());
-        if version < since {
-            return Err(format!(
-                "`{}` is a grammar version {since} type: the source declares `// @version {since}` first",
-                rest.split_once('=').map_or(rest, |(t, _)| t).trim()
-            ));
-        }
         let (_, default) = rest.split_once('=').ok_or("no `=` before the default")?;
         let any_kind = ty == UniformType::Field && default.trim_end().ends_with(" any");
         let scalars = ty == UniformType::Field && default.trim_end().ends_with(" scalar");
-        for (word, on) in [("any", any_kind), ("scalar", scalars)] {
-            let since = since_of(grammar::DEFAULT_WORDS, word);
-            if on && version < since {
-                return Err(format!(
-                    "`{word}` is grammar version {since}: the source declares `// @version {since}` first"
-                ));
-            }
-        }
         let default = if any_kind {
             default.trim_end().trim_end_matches("any")
         } else if scalars {

@@ -30,7 +30,7 @@ its picture come out the same. Its control arm is a branch on the id.
 - **Shader path, shared.** `render::assemble` takes a built-in's file and a custom's text alike, with `// @uniform` and
   `// @input` lines (gui_state_contract §3).
 - **Description, shared (TASK-M7-76).** `render::assemble::declare`: `@name`, `@group`, `@about`, `@maps`,
-  `@glyph`, `@control`, `@version`; every built-in declares itself, the generated ones through their generators (the
+  `@glyph`, `@control`; every built-in declares itself, the generated ones through their generators (the
   debug catalogue; a field's source is the shipped one's text); declaration lines are outside the fragment and render keys, so
   a label edit changes no picture and compiles nothing. `engine::contract::stain::describe::describe` gives the editor
   one description, and each library entry carries its own. The occupant algebra's expression trees
@@ -100,7 +100,6 @@ A node in a stain is a shader and its settings. They are kept apart.
 | 19 | Two nodes with one id, or a name of ours. | Ours are under a reserved prefix. Yours may share a name, never an id: the second import is asked to replace or keep both. (M7-80) |
 | 20 | Someone else's stain can carry a shader. WGSL cannot touch files or the network, but it can hang the GPU, and no document covers that. | A source from outside does not run until the owner of the machine allows it; until then the node says so and its slot's default is drawn. Loops are bounded by a check on the parsed module, and a lost device brings the app back with that node off. (M7-81) |
 | 21 | The picture's embedded record drops custom sources first (image embedding, tier 3). | Unchanged. The record keeps the node's id, name and controls' values, so the fallback can say which node is missing and a machine that has it can put it back. (M7-31, M7-80) |
-| 22 | The grammar will grow. | `@version`, read by every build. An older source is always read; a newer one is refused with the version named. The read-side names a source may use are part of the version: each table row carries the version that introduced it, and a source that reads a later one's name is refused at the line. (M7-76, M7-82) |
 
 ### Proving what matters
 

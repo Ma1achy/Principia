@@ -1,7 +1,6 @@
 // A worked example of a custom colour node that declares itself: every control and the swatches glyph. Paste it into
 // a colour node and the editor draws it as it draws a built-in. The descriptive lines are comments; the code is the
 // uniforms and `colour` below.
-// @version 1
 // @name Banded tint
 // @group Examples
 // @about A field's value as bands of a gradient, tinted, with every control the editor draws.

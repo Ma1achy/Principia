@@ -267,7 +267,7 @@ fn hostile() -> Vec<(String, String)> {
                     // @name x */\n    c = vec3<f32>(0.0, 1.0, 0.0); // */\n    return c;\n}\n";
     let nested = "fn colour(ctx: Ctx) -> vec3<f32> {\n    var c = vec3<f32>(1.0, 0.0, 0.0);\n    /* outer /* inner */\n    \
                   // @control k slider \"K\" */\n    c = vec3<f32>(0.0, 1.0, 0.0); // */\n    return c;\n}\n";
-    let declares_in_block = "/*\n// @uniform k: f32 = 1.0\n// @input other\n// @glyph sparkle\n// @version 9\n*/\n\
+    let declares_in_block = "/*\n// @uniform k: f32 = 1.0\n// @input other\n// @glyph sparkle\n// @maps y\n*/\n\
                              fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x); }\n";
     let unclosed = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5); }\n/* never closed\n// @name x\n";
     let after_code = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5); } // @name x\n";

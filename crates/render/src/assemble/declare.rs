@@ -4,7 +4,6 @@
 //! below; it never carries UI code.
 //!
 //! ```text
-//! // @version 1
 //! // @name Outcome palette
 //! // @group Colour
 //! // @about One colour per outcome class, from the sample's state and detail.
@@ -27,18 +26,18 @@
 //!   radians), `gradient(<stop>, …)` (`vec3<f32>`: it and each named `vec3<f32>` uniform, in order, are one gradient's
 //!   stops, which take no control of their own), `fields` (a number per component) and `hidden` (not drawn: a value
 //!   the host writes). `order` sorts the controls for display only; the uniform block keeps declaration order.
-//! - Grammar version 2 (`// @version 2` first) adds to a `@control`, after its label, any of `in`, `order`, and
+//! - A `@control` takes, after its label, any of `in`, `order`, and
 //!   `pair <uniform>` (this control is the low end of a pair whose high end is `<uniform>`'s control; the two stay
 //!   ordered), `soft [<lo>, <hi>]` (the part of the uniform's range the control spans), `unit "<text>"` and
 //!   `format fixed(<0-9>) | percent | scientific | whole`; the controls `list`, `lut`, `field` and `image`, and
 //!   `gradient` with no stops, for a uniform of the types in [`super::params`]; and `@port <input> "<label>"
 //!   [accepts <subtype> | …] [required | optional] [unit "<text>"]`, what an `@input` says about itself. The `@port`
 //!   line is not code, as no declaration here is, so a label or a subtype edit changes no key.
-//! - Grammar version 2 also lets a `@uniform` default end in a word: `any` (a `field` that may be swapped for one of
+//! - A `@uniform` default may end in a word: `any` (a `field` that may be swapped for one of
 //!   the other kind), `scalar` (a `field` chosen among every scalar field a ramp reads) and `baked` (a value written
 //!   into the code, no member of the block, read only as `uniforms.<name>.<word>`); and a line `//? when
 //!   uniforms.<name>.<word>`, which is a plain comment to WGSL, keeps the line after it only where the word has a value.
-//! - Grammar version 3 (`// @version 3` first) adds what a node's out-port reads as, the same things a field's
+//! - What a node's out-port reads as, the same things a field's
 //!   description gives a field: `@symbol <text>` and `@unit <text>`, texts as `@name` is, and `@class <code> "<name>"`,
 //!   one line per class of a categorical output, each code once. Like every declaration they are not code.
 //! - `@id`, `@author`, `@licence`, `@node_version`: who the node is, for the shaders list and a saved stain's label,
@@ -47,9 +46,6 @@
 //!   cannot climb out of a folder (`..`), name a root, a drive or a device. A folder refuses a file whose id differs
 //!   from an earlier file's only in case, which a case-insensitive disk would make one file. `@author` and `@licence` are texts as `@name` is. `@node_version` is the node's own
 //!   version, one to four whole numbers joined by `.` (`2`, `1.4.0`), compared part by part ([`node_version_order`]).
-//! - `@version <n>`: the grammar the source is written for, from 1; absent, it is 1. A build reads every version up to
-//!   its own, [`VERSION`], and refuses a later one at its line, naming it, so a later grammar is recognised by its
-//!   `@version` line and never misread. A later version may add words and controls; a word keeps its meaning.
 //!
 //! A declaration is a real line comment: a `// @` line inside a `/* … */` is that comment's text, read as nothing and
 //! left as it is. An unknown word, control or glyph, a malformed line, a line given twice, a control naming no declared uniform or not
@@ -64,9 +60,6 @@ use std::collections::BTreeSet;
 use super::grammar::{self, CONTROLS, FORMATS, GLYPHS, SUBTYPES};
 use super::{Uniform, UniformType};
 use crate::lex::{is_line_break, is_space, tokens, Tok};
-
-/// The grammar version this build reads.
-pub const VERSION: u32 = 3;
 
 /// The longest `@id`, in bytes.
 pub const ID_MAX: usize = 128;
@@ -110,7 +103,7 @@ pub enum Control {
     Gradient(Vec<String>),
     Fields,
     Hidden,
-    /// A `list<T, N>` uniform: add, remove and edit items (grammar version 2).
+    /// A `list<T, N>` uniform: add, remove and edit items.
     List,
     /// A `lut<N>` uniform: a curve drawn over `[0, 1]`.
     Curve,
@@ -135,14 +128,9 @@ pub enum Format {
 
 impl Format {
     fn parse(c: &mut Cursor) -> Result<Format, Refusal> {
-        let word = c
-            .word()
-            .map_or_else(|| refuse(Check::Malformed, "expected a format"), Ok)?;
+        let word = c.word().map_or_else(|| refuse("expected a format"), Ok)?;
         if grammar::find(FORMATS, word).is_none() {
-            return refuse(
-                Check::Control,
-                format!("`{word}` is no format: {}", grammar::list(FORMATS)),
-            );
+            return refuse(format!("`{word}` is no format: {}", grammar::list(FORMATS)));
         }
         Ok(match word {
             "percent" => Format::Percent,
@@ -153,18 +141,17 @@ impl Format {
                     c.word()
                         .and_then(|w| w.parse::<u8>().ok())
                         .filter(|n| *n <= 9)
-                        .map_or_else(|| refuse(Check::Malformed, "decimals are 0 to 9"), Ok)
+                        .map_or_else(|| refuse("decimals are 0 to 9"), Ok)
                 })?;
                 match n[..] {
                     [n] => Format::Fixed(n),
-                    _ => return refuse(Check::Malformed, "`fixed` takes one number of decimals"),
+                    _ => return refuse("`fixed` takes one number of decimals"),
                 }
             }
             other => {
-                return refuse(
-                    Check::Control,
-                    format!("`{other}` is a row of the formats table the parser has no arm for"),
-                )
+                return refuse(format!(
+                    "`{other}` is a row of the formats table the parser has no arm for"
+                ))
             }
         })
     }
@@ -222,7 +209,7 @@ pub struct ControlLine {
     // uniform block's layout must not move with a label.
     pub order: Option<i64>,
     /// The uniform this control's value may not exceed: the two are one low and high pair, and the editor keeps them
-    /// ordered (grammar version 2).
+    /// ordered.
     pub pair: Option<String>,
     /// The part of the uniform's range the control spans; a value may still be typed anywhere in the range.
     pub soft: Option<(f64, f64)>,
@@ -234,7 +221,7 @@ pub struct ControlLine {
 }
 
 /// One `@port` line: what an `@input` says about itself, kept off the `@input` line so that editing it changes no code
-/// key (grammar version 2).
+/// key.
 // The plan is unclear here; chose a line of its own, `@port`, for the label, subtypes, optionality and unit the brief
 // puts on `@input`, because `@input` lines are hashed into the code key and a label edit must compile nothing.
 #[derive(Clone, Debug, PartialEq)]
@@ -272,7 +259,6 @@ impl Accepts {
 /// What a source declares about itself; each part `None` where it declares nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Described {
-    pub version: Option<u32>,
     pub name: Option<String>,
     pub group: Option<String>,
     pub about: Option<String>,
@@ -285,34 +271,19 @@ pub struct Described {
     pub author: Option<String>,
     pub licence: Option<String>,
     pub node_version: Option<String>,
-    /// The out-port's symbol (grammar version 3).
+    /// The out-port's symbol.
     pub symbol: Option<String>,
-    /// The out-port's unit (grammar version 3).
+    /// The out-port's unit.
     pub unit: Option<String>,
-    /// A categorical out-port's classes, each its code and name, in declaration order (grammar version 3).
+    /// A categorical out-port's classes, each its code and name, in declaration order.
     pub classes: Vec<(u32, String)>,
 }
 
-/// A refusal's kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Check {
-    /// A control word outside the fixed set.
-    Control,
-    /// A glyph word outside the fixed set, or a glyph with nothing to draw.
-    Glyph,
-    /// A line that does not parse, is given twice or names no declared uniform.
-    Malformed,
-    /// A control that does not fit its uniform.
-    Fit,
-    /// A grammar version this build does not read.
-    Version,
-}
-
 /// A refusal at a line: its check and why.
-pub(super) struct Refusal(pub Check, pub String);
+pub(super) struct Refusal(pub String);
 
-fn refuse<T>(check: Check, why: impl Into<String>) -> Result<T, Refusal> {
-    Err(Refusal(check, why.into()))
+fn refuse<T>(why: impl Into<String>) -> Result<T, Refusal> {
+    Err(Refusal(why.into()))
 }
 
 /// Reads the declaration `word` (one of [`grammar::words`]) with the rest of its line `rest`, at `line`, into `out`.
@@ -321,36 +292,15 @@ pub(super) fn read(
     rest: &str,
     line: usize,
     out: &mut Described,
-    grammar: u32,
 ) -> Result<(), Refusal> {
-    // Every declaration word is held to the version its table row says, here and nowhere else.
-    if let Some(row) = grammar::find(grammar::DECLARATIONS, word) {
-        needs(grammar, row.since, &format!("`@{word}`"))?;
-    }
     let twice = |set: bool| {
         if set {
-            refuse(Check::Malformed, format!("`@{word}` is given twice"))
+            refuse(format!("`@{word}` is given twice"))
         } else {
             Ok(())
         }
     };
     match word {
-        "version" => {
-            twice(out.version.is_some())?;
-            let v: u32 = rest.trim().parse().ok().filter(|&v| v >= 1).map_or_else(
-                || refuse(Check::Malformed, "a version is a whole number from 1"),
-                Ok,
-            )?;
-            if v > VERSION {
-                return refuse(
-                    Check::Version,
-                    format!(
-                        "the source is written for declaration grammar {v}; this build reads up to {VERSION}"
-                    ),
-                );
-            }
-            out.version = Some(v);
-        }
         "name" | "group" | "about" | "maps" | "author" | "licence" => {
             let slot = match word {
                 "name" => &mut out.name,
@@ -365,16 +315,13 @@ pub(super) fn read(
         }
         "id" => {
             twice(out.id.is_some())?;
-            out.id = Some(node_id(rest.trim()).map_err(|why| Refusal(Check::Malformed, why))?);
+            out.id = Some(node_id(rest.trim()).map_err(Refusal)?);
         }
         "node_version" => {
             twice(out.node_version.is_some())?;
             let v = rest.trim();
             if node_version_parts(v).is_none() {
-                return refuse(
-                    Check::Malformed,
-                    "a node version is one to four whole numbers joined by `.`",
-                );
+                return refuse("a node version is one to four whole numbers joined by `.`");
             }
             out.node_version = Some(v.to_owned());
         }
@@ -394,23 +341,20 @@ pub(super) fn read(
         }
         "class" => {
             let mut c = Cursor(rest);
-            let code = c.word().and_then(|w| w.parse::<u32>().ok()).map_or_else(
-                || refuse(Check::Malformed, "a class's code is a whole number"),
-                Ok,
-            )?;
+            let code = c
+                .word()
+                .and_then(|w| w.parse::<u32>().ok())
+                .map_or_else(|| refuse("a class's code is a whole number"), Ok)?;
             let name = c.quoted()?;
             if !c.done() {
-                return refuse(
-                    Check::Malformed,
-                    "expected `<code> \"<name>\"` and nothing after",
-                );
+                return refuse("expected `<code> \"<name>\"` and nothing after");
             }
             if out.classes.iter().any(|(k, _)| *k == code) {
-                return refuse(Check::Malformed, format!("class {code} is given twice"));
+                return refuse(format!("class {code} is given twice"));
             }
             out.classes.push((code, name));
         }
-        _ => out.controls.push(control(rest, line, grammar)?),
+        _ => out.controls.push(control(rest, line)?),
     }
     Ok(())
 }
@@ -472,10 +416,7 @@ pub fn node_version_order(a: &str, b: &str) -> Option<std::cmp::Ordering> {
 fn text(rest: &str) -> Result<String, Refusal> {
     let t = rest.trim();
     if t.is_empty() || t.contains('"') || t.chars().any(char::is_control) {
-        return refuse(
-            Check::Malformed,
-            "a text is the rest of the line, not empty and with no `\"`",
-        );
+        return refuse("a text is the rest of the line, not empty and with no `\"`");
     }
     Ok(t.to_owned())
 }
@@ -518,7 +459,7 @@ impl<'a> Cursor<'a> {
 
     /// A `"…"` string, not empty, with no control character.
     fn quoted(&mut self) -> Result<String, Refusal> {
-        let bad = || refuse(Check::Malformed, "expected a `\"…\"` text, not empty");
+        let bad = || refuse("expected a `\"…\"` text, not empty");
         if !self.eat('"') {
             return bad();
         }
@@ -539,30 +480,17 @@ impl<'a> Cursor<'a> {
         mut item: impl FnMut(&mut Self) -> Result<T, Refusal>,
     ) -> Result<Vec<T>, Refusal> {
         if !self.eat('(') {
-            return refuse(Check::Malformed, "expected `(` after the control");
+            return refuse("expected `(` after the control");
         }
         let mut out = vec![item(self)?];
         while self.eat(',') {
             out.push(item(self)?);
         }
         if !self.eat(')') {
-            return refuse(Check::Malformed, "expected `)` closing the list");
+            return refuse("expected `)` closing the list");
         }
         Ok(out)
     }
-}
-
-/// Refuses `what` where the source is written for a grammar before `since`: the later version's words say so first.
-fn needs(grammar: u32, since: u32, what: &str) -> Result<(), Refusal> {
-    if grammar < since {
-        return refuse(
-            Check::Version,
-            format!(
-                "{what} is grammar version {since}: the source declares `// @version {since}` first"
-            ),
-        );
-    }
-    Ok(())
 }
 
 /// `<input> "<label>" [accepts <subtype> | …] [required | optional] [unit "<text>"]`.
@@ -571,24 +499,21 @@ fn port(rest: &str, line: usize) -> Result<PortLine, Refusal> {
     let input = c
         .word()
         .and_then(|w| super::identifier(w).ok())
-        .map_or_else(|| refuse(Check::Malformed, "expected the input's name"), Ok)?;
+        .map_or_else(|| refuse("expected the input's name"), Ok)?;
     let label = c.quoted()?;
     let (mut accepts, mut optional, mut unit) = (Vec::new(), None, None);
     while let Some(clause) = c.clone_word().map(str::to_owned) {
         c.word();
         if grammar::find(grammar::PORT_CLAUSES, &clause).is_none() {
-            return refuse(
-                Check::Malformed,
-                format!(
-                    "`{clause}` is no port clause: {}",
-                    grammar::list(grammar::PORT_CLAUSES)
-                ),
-            );
+            return refuse(format!(
+                "`{clause}` is no port clause: {}",
+                grammar::list(grammar::PORT_CLAUSES)
+            ));
         }
         match clause.as_str() {
             "accepts" => {
                 if !accepts.is_empty() {
-                    return refuse(Check::Malformed, "`accepts` is given twice");
+                    return refuse("`accepts` is given twice");
                 }
                 loop {
                     let word = c.word().filter(|w| grammar::find(SUBTYPES, w).is_some());
@@ -599,13 +524,12 @@ fn port(rest: &str, line: usize) -> Result<PortLine, Refusal> {
                         Some("position") => Accepts::Position,
                         _ => {
                             return refuse(
-                                Check::Malformed,
                                 format!("a subtype is {}", grammar::list(SUBTYPES)),
                             )
                         }
                     };
                     if accepts.contains(&a) {
-                        return refuse(Check::Malformed, "a subtype is named twice");
+                        return refuse("a subtype is named twice");
                     }
                     accepts.push(a);
                     if !c.eat('|') {
@@ -615,19 +539,18 @@ fn port(rest: &str, line: usize) -> Result<PortLine, Refusal> {
             }
             "required" | "optional" => {
                 if optional.is_some() {
-                    return refuse(Check::Malformed, "`required` or `optional`, once");
+                    return refuse("`required` or `optional`, once");
                 }
                 optional = Some(clause == "optional");
             }
             "unit" => {
                 if unit.is_some() {
-                    return refuse(Check::Malformed, "`unit` is given twice");
+                    return refuse("`unit` is given twice");
                 }
                 unit = Some(c.quoted()?);
             }
             _ => {
                 return refuse(
-                    Check::Malformed,
                     "expected `[accepts <subtype> | …] [required | optional] [unit \"<text>\"]` and nothing after",
                 )
             }
@@ -645,14 +568,9 @@ fn port(rest: &str, line: usize) -> Result<PortLine, Refusal> {
 
 fn glyph(rest: &str) -> Result<Glyph, Refusal> {
     let mut c = Cursor(rest);
-    let word = c
-        .word()
-        .map_or_else(|| refuse(Check::Malformed, "expected a glyph"), Ok)?;
+    let word = c.word().map_or_else(|| refuse("expected a glyph"), Ok)?;
     if grammar::find(GLYPHS, word).is_none() {
-        return refuse(
-            Check::Glyph,
-            format!("`{word}` is no glyph: {}", grammar::list(GLYPHS)),
-        );
+        return refuse(format!("`{word}` is no glyph: {}", grammar::list(GLYPHS)));
     }
     let g = match word {
         "name" => Glyph::Name,
@@ -663,40 +581,32 @@ fn glyph(rest: &str) -> Result<Glyph, Refusal> {
         "gradient" => Glyph::Gradient,
         "none" => Glyph::None,
         other => {
-            return refuse(
-                Check::Glyph,
-                format!("`{other}` is a row of the glyphs table the parser has no arm for"),
-            )
+            return refuse(format!(
+                "`{other}` is a row of the glyphs table the parser has no arm for"
+            ))
         }
     };
     if !c.done() {
-        return refuse(Check::Malformed, "nothing may follow the glyph");
+        return refuse("nothing may follow the glyph");
     }
     Ok(g)
 }
 
-fn control(rest: &str, line: usize, grammar: u32) -> Result<ControlLine, Refusal> {
+fn control(rest: &str, line: usize) -> Result<ControlLine, Refusal> {
     let mut c = Cursor(rest);
     let uniform = c
         .word()
         .and_then(|w| super::identifier(w).ok())
-        .map_or_else(
-            || refuse(Check::Malformed, "expected the uniform's name"),
-            Ok,
-        )?;
-    let word = c
-        .word()
-        .map_or_else(|| refuse(Check::Malformed, "expected a control"), Ok)?;
+        .map_or_else(|| refuse("expected the uniform's name"), Ok)?;
+    let word = c.word().map_or_else(|| refuse("expected a control"), Ok)?;
     let names = |c: &mut Cursor| c.list(Cursor::quoted);
-    // A word the table does not hold is refused whatever the match below reads, and one it holds is read as its row's
-    // version says: the table is the grammar.
-    let Some(row) = grammar::find(CONTROLS, word) else {
-        return refuse(
-            Check::Control,
-            format!("`{word}` is no control: {}", grammar::list(CONTROLS)),
-        );
-    };
-    needs(grammar, row.since, &format!("the `{word}` control"))?;
+    // A word the table does not hold is refused whatever the match below reads: the table is the grammar.
+    if grammar::find(CONTROLS, word).is_none() {
+        return refuse(format!(
+            "`{word}` is no control: {}",
+            grammar::list(CONTROLS)
+        ));
+    }
     let control = match word {
         "slider" => Control::Slider,
         "log_slider" => Control::LogSlider,
@@ -706,17 +616,11 @@ fn control(rest: &str, line: usize, grammar: u32) -> Result<ControlLine, Refusal
         "flags" => Control::Flags(names(&mut c)?),
         "colour" => Control::Colour,
         "angle" => Control::Angle,
-        "gradient" if c.clone_char() != Some('(') => {
-            needs(grammar, 2, "a `gradient` control with no stops")?;
-            Control::Gradient(Vec::new())
-        }
+        "gradient" if c.clone_char() != Some('(') => Control::Gradient(Vec::new()),
         "gradient" => Control::Gradient(c.list(|c| {
             c.word()
                 .and_then(|w| super::identifier(w).ok())
-                .map_or_else(
-                    || refuse(Check::Malformed, "a stop is a uniform's name"),
-                    Ok,
-                )
+                .map_or_else(|| refuse("a stop is a uniform's name"), Ok)
         })?),
         "fields" => Control::Fields,
         "hidden" => Control::Hidden,
@@ -727,10 +631,9 @@ fn control(rest: &str, line: usize, grammar: u32) -> Result<ControlLine, Refusal
             _ => Control::ImagePicker,
         },
         other => {
-            return refuse(
-                Check::Control,
-                format!("`{other}` is a row of the controls table the parser has no arm for"),
-            )
+            return refuse(format!(
+                "`{other}` is a row of the controls table the parser has no arm for"
+            ))
         }
     };
     let label = c.quoted()?;
@@ -740,20 +643,17 @@ fn control(rest: &str, line: usize, grammar: u32) -> Result<ControlLine, Refusal
     while let Some(clause) = c.clone_word().map(str::to_owned) {
         let twice = |set: bool| {
             if set {
-                refuse(Check::Malformed, format!("`{clause}` is given twice"))
+                refuse(format!("`{clause}` is given twice"))
             } else {
                 Ok(())
             }
         };
         c.word();
         if grammar::find(grammar::CONTROL_CLAUSES, &clause).is_none() {
-            return refuse(
-                Check::Malformed,
-                format!(
-                    "`{clause}` is no control clause: {}",
-                    grammar::list(grammar::CONTROL_CLAUSES)
-                ),
-            );
+            return refuse(format!(
+                "`{clause}` is no control clause: {}",
+                grammar::list(grammar::CONTROL_CLAUSES)
+            ));
         }
         match clause.as_str() {
             "in" => {
@@ -767,13 +667,11 @@ fn control(rest: &str, line: usize, grammar: u32) -> Result<ControlLine, Refusal
                 order = Some(
                     c.0[..end]
                         .parse::<i64>()
-                        .or_else(|_| refuse(Check::Malformed, "an order is a whole number"))?,
+                        .or_else(|_| refuse("an order is a whole number"))?,
                 );
                 c.0 = &c.0[end..];
             }
             "pair" | "soft" | "unit" | "format" => {
-                let since = grammar::find(grammar::CONTROL_CLAUSES, &clause).map_or(2, |r| r.since);
-                needs(grammar, since, &format!("`{clause}`"))?;
                 match clause.as_str() {
                     "pair" => {
                         twice(pair.is_some())?;
@@ -781,7 +679,7 @@ fn control(rest: &str, line: usize, grammar: u32) -> Result<ControlLine, Refusal
                             c.word()
                                 .and_then(|w| super::identifier(w).ok())
                                 .map_or_else(
-                                    || refuse(Check::Malformed, "`pair` names the uniform of the high end"),
+                                    || refuse("`pair` names the uniform of the high end"),
                                     Ok,
                                 )?,
                         );
@@ -802,7 +700,6 @@ fn control(rest: &str, line: usize, grammar: u32) -> Result<ControlLine, Refusal
             }
             _ => {
                 return refuse(
-                    Check::Malformed,
                     "expected `[in \"<group>\"] [order <n>] [pair <u>] [soft [<lo>, <hi>]] [unit \"<u>\"] \
                      [format <f>]` and nothing after",
                 )
@@ -811,7 +708,7 @@ fn control(rest: &str, line: usize, grammar: u32) -> Result<ControlLine, Refusal
     }
     if let Control::Choice(n) | Control::Flags(n) = &control {
         if (1..n.len()).any(|k| n[..k].contains(&n[k])) {
-            return refuse(Check::Malformed, "a value is named twice");
+            return refuse("a value is named twice");
         }
     }
     Ok(ControlLine {
@@ -837,7 +734,7 @@ impl Cursor<'_> {
     /// `[<lo>, <hi>]`, `lo < hi`.
     fn range(&mut self) -> Result<(f64, f64), Refusal> {
         self.skip();
-        let bad = || refuse(Check::Malformed, "a range is `[<lo>, <hi>]`, `lo < hi`");
+        let bad = || refuse("a range is `[<lo>, <hi>]`, `lo < hi`");
         let Some(inner) = self.0.strip_prefix('[').and_then(|r| r.split_once(']')) else {
             return bad();
         };
@@ -865,41 +762,39 @@ pub(super) fn check(
     for (k, c) in d.controls.iter().enumerate() {
         let at = |r: Refusal| (c.line, r);
         let Some(u) = find(&c.uniform) else {
-            return Err(at(Refusal(
-                Check::Malformed,
-                format!("no `@uniform {}` is declared", c.uniform),
-            )));
+            return Err(at(Refusal(format!(
+                "no `@uniform {}` is declared",
+                c.uniform
+            ))));
         };
         if d.controls[..k].iter().any(|o| o.uniform == c.uniform) {
-            return Err(at(Refusal(
-                Check::Malformed,
-                format!("`{}` has a control already", c.uniform),
-            )));
+            return Err(at(Refusal(format!(
+                "`{}` has a control already",
+                c.uniform
+            ))));
         }
-        fits(c, u, &find).map_err(|why| at(Refusal(Check::Fit, why)))?;
-        relates(c, u, &d.controls, &find).map_err(|why| at(Refusal(Check::Fit, why)))?;
+        fits(c, u, &find).map_err(|why| at(Refusal(why)))?;
+        relates(c, u, &d.controls, &find).map_err(|why| at(Refusal(why)))?;
         if let Control::Gradient(stops) = &c.control {
             for s in stops.iter().filter(|s| **s != c.uniform) {
                 if d.controls.iter().any(|o| &o.uniform == s) {
-                    return Err(at(Refusal(
-                        Check::Malformed,
-                        format!("the stop `{s}` has a control of its own"),
-                    )));
+                    return Err(at(Refusal(format!(
+                        "the stop `{s}` has a control of its own"
+                    ))));
                 }
                 let earlier = d.controls[..k]
                     .iter()
                     .any(|o| matches!(&o.control, Control::Gradient(t) if t.contains(s)));
                 if earlier {
-                    return Err(at(Refusal(
-                        Check::Malformed,
-                        format!("the stop `{s}` is a stop of another gradient"),
-                    )));
+                    return Err(at(Refusal(format!(
+                        "the stop `{s}` is a stop of another gradient"
+                    ))));
                 }
             }
         }
     }
     for (k, p) in d.ports.iter().enumerate() {
-        let at = |why: String| (p.line, Refusal(Check::Malformed, why));
+        let at = |why: String| (p.line, Refusal(why));
         if !inputs.iter().any(|i| i.name == p.input) {
             return Err(at(format!("no `@input {}` is declared", p.input)));
         }
@@ -924,10 +819,7 @@ pub(super) fn check(
         if empty {
             return Err((
                 *line,
-                Refusal(
-                    Check::Glyph,
-                    "the glyph has nothing to draw: no control of its kind".into(),
-                ),
+                Refusal("the glyph has nothing to draw: no control of its kind".into()),
             ));
         }
     }
@@ -1085,39 +977,6 @@ fn declares(source: &str, line: &str, comments: &BTreeSet<usize>) -> bool {
         let word = rest.split(char::is_whitespace).next().unwrap_or(rest);
         grammar::words().any(|w| w == word)
     })
-}
-
-/// The first read-side name in `source`'s code that a later grammar than `grammar` introduced, with its 1-based line
-/// and why. A source is read as the version it declares, so a name added later is not silently available to it.
-pub(super) fn read_side(source: &str, grammar: u32) -> Option<(usize, String)> {
-    let code = code_text(source);
-    // A function the source defines under such a name is its own: a source of an older version may already have one.
-    let own = super::defined_functions(&code).unwrap_or_default();
-    let (toks, _) = tokens(&code);
-    toks.into_iter()
-        .filter(|&(t, _, _)| t == Tok::Ident)
-        .find_map(|(_, start, end)| {
-            let name = &code[start..end];
-            if own.iter().any(|o| o == name) {
-                return None;
-            }
-            let since = grammar::read_side_since(name).filter(|&since| since > grammar)?;
-            let before = &code[..start];
-            let mut line = 1;
-            let mut prev = '\0';
-            for c in before.chars() {
-                if is_line_break(c) && !(prev == '\r' && c == '\n') {
-                    line += 1;
-                }
-                prev = c;
-            }
-            Some((
-                line,
-                format!(
-                    "`{name}` is read by grammar version {since}: the source declares `// @version {since}` first"
-                ),
-            ))
-        })
 }
 
 /// `source` with each line this module reads blanked, its line breaks kept, so a line number naga reports is the

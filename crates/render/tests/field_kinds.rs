@@ -147,9 +147,9 @@ const CODE: &str =
 
 /// Checks `key` keeps a source's key when it gains out-port declarations, and moves it for a one-character code edit.
 fn check_keys(key: &dyn Fn(&str) -> String) {
-    let plain = format!("// @version 3\n{CODE}");
+    let plain = CODE.to_owned();
     let declared = format!(
-        "// @version 3\n// @symbol λ\n// @unit 1/time\n// @class 0 \"calm\"\n// @class 1 \"wild\"\n{CODE}"
+        "// @symbol λ\n// @unit 1/time\n// @class 0 \"calm\"\n// @class 1 \"wild\"\n{CODE}"
     );
     assert_eq!(key(&plain), key(&declared), "a declaration moved the key");
     let edited = plain.replace("0.0, 0.0, 0.0", "0.0, 0.0, 1.0");
@@ -162,8 +162,6 @@ fn check_keys(key: &dyn Fn(&str) -> String) {
         d.described.classes,
         vec![(0, "calm".to_owned()), (1, "wild".to_owned())]
     );
-    // Before version 3 they are refused.
-    assert!(assemble::Declaration::parse(&format!("// @version 2\n// @unit m\n{CODE}")).is_err());
 }
 
 #[test]

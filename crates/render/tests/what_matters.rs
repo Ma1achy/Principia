@@ -196,8 +196,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 "#;
 
 /// A colour that reads one gradient, and holds a second, a list and a lut it never reads into its result.
-pub const GRADIENTS: &str = "// @version 2
-// @uniform gain: f32 = 0.5 [0, 1]
+pub const GRADIENTS: &str = "// @uniform gain: f32 = 0.5 [0, 1]
 // @uniform ramp: gradient<8> = oklab 0:(0.25, 0.0, 0.0) 1:(0.875, 0.0, 0.0)
 // @uniform spare: gradient<4> = linear 0:(0.0, 0.0, 0.0) 1:(1.0, 1.0, 1.0)
 // @uniform unused_list: list<vec3<f32>, 4> = [(1.0, 0.0, 0.0)]

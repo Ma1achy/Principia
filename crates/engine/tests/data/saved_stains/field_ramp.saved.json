@@ -26,8 +26,8 @@
         "shader": {
           "id": "source/field",
           "version": null,
-          "hash": "bfbc931b9d609e39",
-          "source": "// @version 2\n// A read-side field as a source: a scalar in the field's x, a vector in its xyz. `as_field` is written into the code\n// as the chosen field's own read, so the field is what the proof, the field set and the code key see.\n// @name Field · {field}\n// @group Source\n// @about A read-side field of the system, chosen by the Field setting; the out-port's kind follows it.\n// @maps {field.path}\n// @glyph dropdown\n// @uniform field: field = state any\n// @control field field \"Field\"\nfn source(ctx: Ctx) -> Field { return as_field(uniforms.field); }\n"
+          "hash": "33245d69c7f62e3f",
+          "source": "// A read-side field as a source: a scalar in the field's x, a vector in its xyz. `as_field` is written into the code\n// as the chosen field's own read, so the field is what the proof, the field set and the code key see.\n// @name Field · {field}\n// @group Source\n// @about A read-side field of the system, chosen by the Field setting; the out-port's kind follows it.\n// @maps {field.path}\n// @glyph dropdown\n// @uniform field: field = state any\n// @control field field \"Field\"\nfn source(ctx: Ctx) -> Field { return as_field(uniforms.field); }\n"
         }
       },
       "params": {},
