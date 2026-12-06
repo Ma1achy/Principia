@@ -1418,3 +1418,994 @@ negative_control!(
         "{ print_frame.res: f32, print_n1.p_x: f32"
     ))
 );
+
+mod declaration_blankspace {
+    use render::assemble::{Declaration, UniformType};
+    use validation::negative_control;
+
+    /// Runs of WGSL blankspace, each opening a declaration line; the marks alone, mixed, and after a line break.
+    const BLANK: [&str; 6] = [
+        "\u{200E}",
+        "\u{200F}",
+        "\u{200E}\u{200F}",
+        " \u{200F}\t",
+        "\t\u{200E} ",
+        "\u{2028}\u{200F}",
+    ];
+
+    /// Unicode White_Space that WGSL does not read as blankspace.
+    const NOT_BLANK: [&str; 4] = ["\u{A0}", "\u{2000}", "\u{3000}", "\u{200E}\u{A0}"];
+
+    /// Each of `blank` opening the declaration lines declares them, and each of `not_blank` declares nothing; every
+    /// failure panics "qa decl:".
+    fn check(blank: &[&str], not_blank: &[&str]) {
+        for p in blank {
+            let source = format!(
+                "{p}// @uniform gain: f32 = 1.0 [0.0, 2.0]\n{p}// @input a [0.0, 1.0]\nfn colour() {{}}"
+            );
+            let d = Declaration::parse(&source)
+                .unwrap_or_else(|e| panic!("qa decl: {p:?} opening the lines, refused: {e}"));
+            let u: Vec<_> = d
+                .uniforms
+                .iter()
+                .map(|u| (u.name.as_str(), u.ty, u.default.clone()))
+                .collect();
+            assert_eq!(
+                u,
+                vec![("gain", UniformType::F32, vec![1.0])],
+                "qa decl: {p:?} opening the line, the uniform is not read"
+            );
+            let i: Vec<_> = d
+                .inputs
+                .iter()
+                .map(|i| (i.name.as_str(), i.domain))
+                .collect();
+            assert_eq!(
+                i,
+                vec![("a", Some((0.0, 1.0)))],
+                "qa decl: {p:?} opening the line, the input is not read"
+            );
+            let twice = format!("// @input a\n{p}// @input a");
+            assert!(
+                Declaration::parse(&twice).is_err(),
+                "qa decl: {p:?} opening the line, its second declaration of `a` is not refused"
+            );
+        }
+        for p in not_blank {
+            let source =
+                format!("{p}// @uniform gain: f32 = 1.0\n{p}// @input a\nfn colour() {{}}");
+            if let Ok(d) = Declaration::parse(&source) {
+                assert!(
+                    d.uniforms.is_empty() && d.inputs.is_empty(),
+                    "qa decl: {p:?} is no WGSL blankspace, yet the lines it opens declared {d:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn declaration_lines_opened_by_wgsl_blankspace() {
+        check(&BLANK, &NOT_BLANK);
+    }
+
+    negative_control!(
+        declaration_lines_opened_by_wgsl_blankspace,
+        "the no-break space and its kin taken for WGSL blankspace: the lines they open are expected to declare",
+        expected = "qa decl:",
+        check(&NOT_BLANK, &[])
+    );
+}
+
+mod comment_line_breaks {
+    use naga::valid::{Capabilities, ValidationFlags, Validator};
+    use render::print::codegen::generate;
+    use render::print::graph::{expand, Graph};
+    use render::print::registry::Registry;
+    use render::print::shipped;
+    use validation::negative_control;
+
+    fn decl(id: &str) -> String {
+        serde_json::json!({
+            "id": id,
+            "label": format!("QA {id}"),
+            "category": "op",
+            "doc": "A qa test entry.",
+            "inputs": [{ "name": "in", "type": "image", "default": "render" }],
+            "outputs": [{ "name": "out", "type": "image" }],
+            "params": [{ "name": "amount", "kind": "number", "default": 0.5, "min": 0, "max": 1, "step": 0.01, "unit": "fraction" }],
+            "passes": [format!("{id}.wgsl")],
+            "cost": "light",
+            "motion": "full",
+            "temporally_stable": true,
+            "screen_medium": false,
+            "deviations": ["A qa test entry."]
+        })
+        .to_string()
+    }
+
+    /// Two `qa_brk` nodes in a chain, the Render node feeding the first and the output reading the second.
+    const TWO: &str = r#"{"format":"principia.print/1","name":"Two qa_brk","nodes":{"img":{"type":"render"},
+      "a":{"type":"qa_brk","params":{"amount":0.3},"in":{"in":"img"}},
+      "b":{"type":"qa_brk","params":{"amount":0.7},"in":{"in":"a"}},
+      "out":{"type":"output","in":{"in":"b"}}},"out":"out"}"#;
+
+    /// The module two `qa_brk` nodes of `pass` generate, validated under naga; every failure panics "qa breaks:".
+    fn two_node_module(pass: &str) -> String {
+        let mut r: Registry = shipped().registry.clone();
+        let text = pass.to_owned();
+        let read = move |file: &str| (file == "qa_brk.wgsl").then(|| text.clone());
+        if let Err(e) = r.register(&decl("qa_brk"), &read) {
+            panic!("qa breaks: the pass is refused: {e}");
+        }
+        let e = expand(&Graph::parse(TWO).expect("parses"), &|_: &str| None).expect("expands");
+        let source = match generate(&e, &r) {
+            Ok(g) => g.source,
+            Err(e) => panic!("qa breaks: the graph does not generate: {e}"),
+        };
+        let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| {
+            panic!(
+                "qa breaks: the generated WGSL does not parse: {}",
+                e.emit_to_string(&source)
+            )
+        });
+        if let Err(e) =
+            Validator::new(ValidationFlags::all(), Capabilities::default()).validate(&module)
+        {
+            panic!(
+                "qa breaks: the generated WGSL does not validate: {}",
+                e.emit_to_string(&source)
+            );
+        }
+        source
+    }
+
+    /// WGSL's line breaks other than the line feed.
+    const BREAKS: [char; 6] = ['\u{B}', '\u{C}', '\r', '\u{85}', '\u{2028}', '\u{2029}'];
+
+    /// A pass whose helpers each follow a `//` comment ended by `brk`, one comment holding a `/*` that opens nothing.
+    fn pass_with(brk: char) -> String {
+        format!(
+            "// the weight /* not a block comment{brk}const qa_k: f32 = 0.5;\n\
+             // the helper{brk}fn qa_h(c: vec4<f32>) -> vec4<f32> {{ return c * qa_k; }}\n\
+             fn run(uv: vec2<f32>) -> vec4<f32> {{ return qa_h(tex(in_in, uv)) * p_amount; }}\n"
+        )
+    }
+
+    /// For each line break, `make(brk)` generates and validates as a two-node module holding each node's pass, each
+    /// comment and the line break after it as written.
+    fn check_breaks(make: fn(char) -> String) {
+        for brk in BREAKS {
+            let source = two_node_module(&make(brk));
+            for comment in [
+                format!("// the weight /* not a block comment{brk}"),
+                format!("// the helper{brk}"),
+            ] {
+                assert_eq!(
+                    source.matches(comment.as_str()).count(),
+                    2,
+                    "{brk:?}: the module does not hold each node's pass, `{comment:?}` as written"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn print_helpers_after_a_line_comment_ended_by_each_wgsl_line_break() {
+        check_breaks(pass_with);
+    }
+
+    negative_control!(
+        print_helpers_after_a_line_comment_ended_by_each_wgsl_line_break,
+        "each line break replaced by a no-break space U+00A0, which ends no WGSL comment: the helpers are commented out",
+        expected = "qa breaks:",
+        check_breaks(|_| pass_with('\u{A0}'))
+    );
+}
+
+mod comments_are_text {
+    use naga::valid::{Capabilities, ValidationFlags, Validator};
+    use render::print::codegen::generate;
+    use render::print::graph::{expand, Graph};
+    use render::print::registry::Registry;
+    use render::print::shipped;
+    use validation::negative_control;
+
+    fn compile(source: &str) {
+        let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| {
+            panic!(
+                "the generated WGSL does not parse: {}",
+                e.emit_to_string(source)
+            )
+        });
+        Validator::new(ValidationFlags::all(), Capabilities::default())
+            .validate(&module)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "the generated WGSL does not validate: {}",
+                    e.emit_to_string(source)
+                )
+            });
+    }
+
+    fn decl(id: &str, passes: &[&str]) -> String {
+        serde_json::json!({
+            "id": id,
+            "label": format!("QA {id}"),
+            "category": "op",
+            "doc": "A qa test entry.",
+            "inputs": [{ "name": "in", "type": "image", "default": "render" }],
+            "outputs": [{ "name": "out", "type": "image" }],
+            "params": [{ "name": "amount", "kind": "number", "default": 0.5, "min": 0, "max": 1, "step": 0.01, "unit": "fraction" }],
+            "passes": passes,
+            "cost": "light",
+            "motion": "full",
+            "temporally_stable": true,
+            "screen_medium": false,
+            "deviations": ["A qa test entry."]
+        })
+        .to_string()
+    }
+
+    /// A pass whose own names are used straight after comments ending in `.`, and whose struct's member, named as its own
+    /// `const`, is read across a comment after the `.`.
+    const COMMENTED: &str = "var<private> qa_acc: f32;
+    const qa_k: f32 = 0.5;
+    struct QaQ { qa_k: f32 }
+    fn run(uv: vec2<f32>) -> vec4<f32> {
+        let q = QaQ(0.25);
+        // Accumulate.
+        qa_acc = qa_k;
+        /* acc. */ qa_acc = qa_acc + q. /* member */ qa_k;
+        return tex(in_in, uv) * qa_acc * p_amount;
+    }
+    ";
+
+    fn wgsl(file: &str) -> Option<String> {
+        (file == "qa_commented.wgsl").then(|| COMMENTED.to_owned())
+    }
+
+    const TWO: &str = r#"{"format":"principia.print/1","name":"Two commented","nodes":{"img":{"type":"render"},
+      "a":{"type":"qa_commented","params":{"amount":0.3},"in":{"in":"img"}},
+      "b":{"type":"qa_commented","params":{"amount":0.7},"in":{"in":"a"}},
+      "out":{"type":"output","in":{"in":"b"}}},"out":"out"}"#;
+
+    /// The module of two `qa_commented` nodes, as `emit` hands it on, validates under naga and holds both nodes' passes.
+    fn check(emit: fn(String) -> String) {
+        let mut r: Registry = shipped().registry.clone();
+        r.register(&decl("qa_commented", &["qa_commented.wgsl"]), &wgsl)
+            .expect("qa_commented registers");
+        let e = expand(
+            &Graph::parse(TWO).unwrap_or_else(|e| panic!("parse: {e}")),
+            &|_: &str| None,
+        )
+        .expect("expands");
+        let g = generate(&e, &r).unwrap_or_else(|e| panic!("does not generate: {e}"));
+        let source = emit(g.source);
+        compile(&source);
+        for comment in ["// Accumulate.", "/* acc. */", "/* member */"] {
+            assert_eq!(
+                source.matches(comment).count(),
+                2,
+                "the module does not hold each node's pass, comment `{comment}`"
+            );
+        }
+    }
+
+    /// `source` with the identifier after each `marker` (and its spaces) rewritten by `f`.
+    #[cfg(feature = "controls")]
+    fn after(source: &str, marker: &str, f: fn(&str) -> String) -> String {
+        let mut out = String::with_capacity(source.len());
+        let mut rest = source;
+        while let Some(i) = rest.find(marker) {
+            let j = i + marker.len();
+            out.push_str(&rest[..j]);
+            rest = &rest[j..];
+            let ws = rest.len() - rest.trim_start().len();
+            out.push_str(&rest[..ws]);
+            rest = &rest[ws..];
+            let end = rest
+                .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+                .unwrap_or(rest.len());
+            out.push_str(&f(&rest[..end]));
+            rest = &rest[end..];
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// The name as the pass wrote it, whatever namespace the module gave it.
+    #[cfg(feature = "controls")]
+    fn bare(word: &str) -> String {
+        word.rsplit_once("_h_").map_or(word, |(_, w)| w).to_owned()
+    }
+
+    /// The name namespaced as though it were the pass's own helper.
+    #[cfg(feature = "controls")]
+    fn namespaced(word: &str) -> String {
+        format!("qa_ns_h_{word}")
+    }
+
+    #[test]
+    fn print_use_after_a_comment_ending_in_a_dot_is_the_helper() {
+        check(|s| s);
+    }
+
+    negative_control!(
+        print_use_after_a_comment_ending_in_a_dot_is_the_helper,
+        "each use after a comment ending in `.` left as the pass wrote it",
+        expected = "the generated WGSL does not",
+        check(|s| after(&after(&s, "// Accumulate.", bare), "/* acc. */", bare))
+    );
+
+    #[test]
+    fn print_member_after_a_dot_and_a_comment_stays_a_member() {
+        check(|s| s);
+    }
+
+    negative_control!(
+        print_member_after_a_dot_and_a_comment_stays_a_member,
+        "the member after a `.` and a comment namespaced as a helper",
+        expected = "the generated WGSL does not",
+        check(|s| after(&s, "/* member */", namespaced))
+    );
+}
+
+mod preset_passthrough {
+    use naga::valid::{Capabilities, ValidationFlags, Validator};
+    use render::print::codegen::{generate, Generated, Reads};
+    use render::print::graph::{expand, Graph};
+    use render::print::registry::{check, Registry};
+    use render::print::{shipped, NODES, PRESETS, WGSL};
+    use validation::negative_control;
+
+    fn compile(source: &str) -> naga::Module {
+        let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| {
+            panic!(
+                "the generated WGSL does not parse: {}",
+                e.emit_to_string(source)
+            )
+        });
+        Validator::new(ValidationFlags::all(), Capabilities::default())
+            .validate(&module)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "the generated WGSL does not validate: {}",
+                    e.emit_to_string(source)
+                )
+            });
+        module
+    }
+
+    /// A §4.3 declaration, every field present, of one image input defaulting to the render and an `amount` fraction.
+    fn decl(id: &str, passes: &[&str]) -> String {
+        serde_json::json!({
+            "id": id,
+            "label": format!("QA {id}"),
+            "category": "op",
+            "doc": "A qa test entry.",
+            "inputs": [{ "name": "in", "type": "image", "default": "render" }],
+            "outputs": [{ "name": "out", "type": "image" }],
+            "params": [{ "name": "amount", "kind": "number", "default": 0.5, "min": 0, "max": 1, "step": 0.01, "unit": "fraction" }],
+            "passes": passes,
+            "cost": "light",
+            "motion": "full",
+            "temporally_stable": true,
+            "screen_medium": false,
+            "deviations": ["A qa test entry."]
+        })
+        .to_string()
+    }
+
+    /// A pass as a lab port writes one: helpers at module level, one reading the node's input and parameter.
+    const HELPED_A: &str = "const QA_GAIN: f32 = 0.5;
+    struct QaPair { a: f32, b: f32 }
+    fn qa_luma(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)); }
+    fn qa_sample(uv: vec2<f32>) -> vec4<f32> { return tex(in_in, uv) * p_amount; }
+    fn run(uv: vec2<f32>) -> vec4<f32> {
+        let c = qa_sample(uv);
+        let p = QaPair(qa_luma(c.rgb), QA_GAIN);
+        return vec4<f32>(c.rgb * p.a * p.b, 1.0);
+    }
+    ";
+
+    /// Its second pass, declaring a helper of the first pass's name.
+    const HELPED_B: &str = "fn qa_luma(c: vec3<f32>) -> f32 { return max(c.r, max(c.g, c.b)); }
+    fn run(uv: vec2<f32>) -> vec4<f32> {
+        return vec4<f32>(vec3<f32>(qa_luma(tex(prev, uv).rgb)), 1.0);
+    }
+    ";
+
+    /// A one-pass tint, no helpers.
+    const TINT: &str = "fn run(uv: vec2<f32>) -> vec4<f32> {
+        return tex(in_in, uv) * vec4<f32>(0.25, 0.5, 0.75, 1.0) * p_amount;
+    }
+    ";
+
+    fn wgsl(file: &str) -> Option<String> {
+        match file {
+            "qa_helped_a.wgsl" => Some(HELPED_A.into()),
+            "qa_helped_b.wgsl" => Some(HELPED_B.into()),
+            "qa_tint.wgsl" => Some(TINT.into()),
+            _ => None,
+        }
+    }
+
+    fn registry() -> Registry {
+        let mut r = shipped().registry.clone();
+        r.register(
+            &decl("qa_helped", &["qa_helped_a.wgsl", "qa_helped_b.wgsl"]),
+            &wgsl,
+        )
+        .expect("qa_helped registers");
+        r.register(&decl("qa_tint", &["qa_tint.wgsl"]), &wgsl)
+            .expect("qa_tint registers");
+        r
+    }
+
+    fn parse(text: &str) -> Graph {
+        Graph::parse(text).unwrap_or_else(|e| panic!("parse: {e}"))
+    }
+
+    // ───────────────────────────── two nodes of a helper-bearing type ─────────────────────────────
+
+    const TWO_HELPED: &str = r#"{"format":"principia.print/1","name":"Two helped","nodes":{"img":{"type":"render"},
+      "a":{"type":"qa_helped","params":{"amount":0.3},"in":{"in":"img"}},
+      "b":{"type":"qa_helped","params":{"amount":0.7},"in":{"in":"a"}},
+      "out":{"type":"output","in":{"in":"b"}}},"out":"out"}"#;
+
+    #[cfg(feature = "controls")]
+    const HELPERS: [&str; 4] = ["qa_luma", "qa_sample", "QA_GAIN", "QaPair"];
+
+    /// The module, as `emit` hands it on, validates under naga, holds each node's two passes, and has one fragment entry
+    /// point per pass of its nodes (render none, two helped two each, output one).
+    fn check_two_helped(emit: fn(String) -> String) {
+        let r = registry();
+        let e = expand(&parse(TWO_HELPED), &|_: &str| None).expect("expands");
+        let g = generate(&e, &r).unwrap_or_else(|e| panic!("does not generate: {e}"));
+        let source = emit(g.source);
+        let module = compile(&source);
+        for body in [
+            "vec3<f32>(0.2126, 0.7152, 0.0722)",
+            "max(c.r, max(c.g, c.b))",
+        ] {
+            assert_eq!(
+                source.matches(body).count(),
+                2,
+                "the module does not hold each node's pass `{body}`"
+            );
+        }
+        let fragments = module
+            .entry_points
+            .iter()
+            .filter(|ep| ep.stage == naga::ShaderStage::Fragment)
+            .count();
+        assert_eq!(fragments, 5, "not one fragment entry point per pass");
+    }
+
+    /// Every identifier ending `_<helper>` written back as the bare helper, whatever namespace the module gave it: each
+    /// node's helpers declared under the names the pass wrote.
+    #[cfg(feature = "controls")]
+    fn bare_helpers(source: String) -> String {
+        let mut out = String::with_capacity(source.len());
+        let mut rest = source.as_str();
+        while let Some(c) = rest.chars().next() {
+            if c.is_ascii_alphabetic() || c == '_' {
+                let end = rest
+                    .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+                    .unwrap_or(rest.len());
+                let word = &rest[..end];
+                let bare = HELPERS
+                    .iter()
+                    .find(|h| word.len() > h.len() && word.ends_with(&format!("_{h}")));
+                out.push_str(bare.copied().unwrap_or(word));
+                rest = &rest[end..];
+            } else {
+                out.push(c);
+                rest = &rest[c.len_utf8()..];
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn print_two_nodes_of_a_helper_bearing_type_compile() {
+        check_two_helped(|s| s);
+    }
+
+    negative_control!(
+        print_two_nodes_of_a_helper_bearing_type_compile,
+        "each node's helpers declared under the pass's own names",
+        expected = "the generated WGSL does not",
+        check_two_helped(bare_helpers)
+    );
+
+    // ───────────────────────────── a preset's unconnected output ─────────────────────────────
+
+    /// A preset whose output node is left unconnected: it passes the picture coming in through.
+    const QA_BARE: &str = r#"{"format":"principia.print/1","name":"QA Bare","nodes":{"o":{"type":"output"}},"out":"o"}"#;
+
+    /// A preset holding QA Bare, its preset node's input unconnected, and its own output unconnected.
+    const QA_OUTER: &str = r#"{"format":"principia.print/1","name":"QA Outer","nodes":{"i":{"type":"preset:QA Bare"},
+      "o":{"type":"output"}},"out":"o"}"#;
+
+    /// A preset that changes the picture: its tint reads the picture coming in, its output the tint.
+    #[cfg(feature = "controls")]
+    const QA_TINTED: &str = r#"{"format":"principia.print/1","name":"QA Bare","nodes":{"u":{"type":"qa_tint"},
+      "o":{"type":"output","in":{"in":"u"}}},"out":"o"}"#;
+
+    /// The render, tinted, through preset node `p` of type `preset`.
+    fn through(preset: &str) -> String {
+        format!(
+            r#"{{"format":"principia.print/1","name":"G","nodes":{{"img":{{"type":"render"}},
+            "t":{{"type":"qa_tint","in":{{"in":"img"}}}},"p":{{"type":"preset:{preset}","in":{{"in":"t"}}}},
+            "out":{{"type":"output","in":{{"in":"p"}}}}}},"out":"out"}}"#
+        )
+    }
+
+    /// Preset node `p` of type `preset`, unwired.
+    const UNWIRED: &str = r#"{"format":"principia.print/1","name":"G","nodes":{"p":{"type":"preset:QA Bare"},
+      "out":{"type":"output","in":{"in":"p"}}},"out":"out"}"#;
+
+    fn generated(text: &str, bare: &str) -> Generated {
+        let presets = |name: &str| match name {
+            "QA Bare" => Some(parse(bare)),
+            "QA Outer" => Some(parse(QA_OUTER)),
+            _ => None,
+        };
+        let e = expand(&parse(text), &presets)
+            .unwrap_or_else(|e| panic!("the preset node does not expand: {e}"));
+        generate(&e, &registry()).unwrap_or_else(|e| panic!("does not generate: {e}"))
+    }
+
+    /// The module's texture reads.
+    fn reads(g: &Generated) -> Vec<&Reads> {
+        g.textures.iter().map(|t| &t.reads).collect()
+    }
+
+    /// `bare`, as QA Bare, passes the picture coming in through: wired from the tint, directly and nested in QA Outer,
+    /// the output reads the tint and the tint the render; unwired, the output reads the render.
+    fn check_pass_through(bare: &str) {
+        for preset in ["QA Bare", "QA Outer"] {
+            let g = generated(&through(preset), bare);
+            let r = reads(&g);
+            let tint = r
+                .iter()
+                .filter(|r| matches!(r, Reads::Node { node, .. } if node == "t"))
+                .count();
+            assert_eq!(
+                (tint, r.len()),
+                (1, 2),
+                "through `{preset}`, the unconnected output does not read the picture coming in: {r:?}"
+            );
+            assert!(
+                r.contains(&&Reads::Source),
+                "the tint reads no render: {r:?}"
+            );
+        }
+        let g = generated(UNWIRED, bare);
+        let r = reads(&g);
+        assert!(
+            !r.is_empty() && r.iter().all(|r| **r == Reads::Source),
+            "unwired, the unconnected output does not read the render: {r:?}"
+        );
+    }
+
+    #[test]
+    fn print_preset_unconnected_output_passes_the_picture_through() {
+        check_pass_through(QA_BARE);
+        // The build-time check passes it beside the shipped registry and presets.
+        let presets: Vec<(&str, &str)> = PRESETS
+            .iter()
+            .copied()
+            .chain([("QA Bare.json", QA_BARE), ("QA Outer.json", QA_OUTER)])
+            .collect();
+        check(NODES, WGSL, &presets).unwrap_or_else(|e| panic!("the check refuses QA Bare: {e}"));
+    }
+
+    negative_control!(
+        print_preset_unconnected_output_passes_the_picture_through,
+        "a preset that tints the picture coming in",
+        expected = "the unconnected output does not read the picture coming in",
+        check_pass_through(QA_TINTED)
+    );
+}
+
+mod nested_comments {
+    use naga::valid::{Capabilities, ValidationFlags, Validator};
+    use render::print::codegen::generate;
+    use render::print::graph::{expand, Graph};
+    use render::print::registry::Registry;
+    use render::print::shipped;
+    use validation::negative_control;
+
+    fn compile(source: &str) {
+        let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| {
+            panic!(
+                "the generated WGSL does not parse: {}",
+                e.emit_to_string(source)
+            )
+        });
+        Validator::new(ValidationFlags::all(), Capabilities::default())
+            .validate(&module)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "the generated WGSL does not validate: {}",
+                    e.emit_to_string(source)
+                )
+            });
+    }
+
+    fn decl(id: &str) -> String {
+        serde_json::json!({
+            "id": id,
+            "label": format!("QA {id}"),
+            "category": "op",
+            "doc": "A qa test entry.",
+            "inputs": [{ "name": "in", "type": "image", "default": "render" }],
+            "outputs": [{ "name": "out", "type": "image" }],
+            "params": [{ "name": "amount", "kind": "number", "default": 0.5, "min": 0, "max": 1, "step": 0.01, "unit": "fraction" }],
+            "passes": [format!("{id}.wgsl")],
+            "cost": "light",
+            "motion": "full",
+            "temporally_stable": true,
+            "screen_medium": false,
+            "deviations": ["A qa test entry."]
+        })
+        .to_string()
+    }
+
+    /// The shipped registry with `qa_lex` registered, its one pass `pass`.
+    fn registry(pass: &str) -> Result<Registry, String> {
+        let mut r: Registry = shipped().registry.clone();
+        let text = pass.to_owned();
+        let read = move |file: &str| (file == "qa_lex.wgsl").then(|| text.clone());
+        r.register(&decl("qa_lex"), &read)
+            .map(|_| ())
+            .map_err(|e| format!("{e}"))?;
+        Ok(r)
+    }
+
+    /// Two `qa_lex` nodes in a chain, the Render node feeding the first and the output reading the second.
+    const TWO: &str = r#"{"format":"principia.print/1","name":"Two qa_lex","nodes":{"img":{"type":"render"},
+      "a":{"type":"qa_lex","params":{"amount":0.3},"in":{"in":"img"}},
+      "b":{"type":"qa_lex","params":{"amount":0.7},"in":{"in":"a"}},
+      "out":{"type":"output","in":{"in":"b"}}},"out":"out"}"#;
+
+    /// The module of `TWO` over `r`, or the codegen's refusal.
+    fn module(r: &Registry) -> Result<String, String> {
+        let e = expand(
+            &Graph::parse(TWO).unwrap_or_else(|e| panic!("parse: {e}")),
+            &|_: &str| None,
+        )
+        .expect("expands");
+        generate(&e, r)
+            .map(|g| g.source)
+            .map_err(|e| format!("{e}"))
+    }
+
+    // ----- `fn run` after a nested comment's inner `*/` -----
+
+    const RUN_IN_NESTED: &str =
+        "/* outer /* inner */ fn run(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); } */
+    fn runner(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }
+    ";
+
+    /// `pass` is refused as defining no `fn run`; and the same nested comment above a real `fn run` registers, generates
+    /// and validates, the commented `run` never the module's.
+    fn check_run_in_nested(pass: &str) {
+        match registry(pass) {
+            Ok(_) => panic!("a pass whose only `fn run` is inside a nested comment registered"),
+            Err(e) => assert!(
+                e.contains("fn run"),
+                "the refusal does not name `fn run`: {e}"
+            ),
+        }
+        let real = format!(
+            "{RUN_IN_NESTED}fn run(uv: vec2<f32>) -> vec4<f32> {{ return runner(uv) * p_amount; }}\n"
+        );
+        let r = registry(&real)
+            .unwrap_or_else(|e| panic!("the pass with a real `fn run` is refused: {e}"));
+        let source = module(&r).unwrap_or_else(|e| panic!("does not generate: {e}"));
+        compile(&source);
+        assert_eq!(
+            source.matches("/* outer /* inner */ fn run(").count(),
+            2,
+            "the module does not hold each node's pass, its nested comment as written"
+        );
+    }
+
+    #[test]
+    fn print_run_after_a_nested_comments_inner_close_is_no_run() {
+        check_run_in_nested(RUN_IN_NESTED);
+    }
+
+    negative_control!(
+        print_run_after_a_nested_comments_inner_close_is_no_run,
+        "the pass as a lexer ending a block comment at its first `*/` reads it: `fn run` outside the comment",
+        expected = "inside a nested comment registered",
+        check_run_in_nested(&RUN_IN_NESTED.replacen("/* outer /* inner */", "/* outer inner */", 1))
+    );
+
+    // ----- a member after a `.` and a nested comment -----
+
+    /// A struct member named as the pass's own `const`, read after a `.` and a nested comment holding non-ASCII text, and
+    /// the `const` itself read beside it.
+    const MEMBER: &str = "struct QaS { qa_m: f32 }
+    const qa_m: f32 = 0.5;
+    fn run(uv: vec2<f32>) -> vec4<f32> {
+        let s = QaS(0.25);
+        /* é /* ∂ */ ü */
+        return tex(in_in, uv) * (s. /* a /* b */ c */ qa_m + qa_m) * p_amount;
+    }
+    ";
+
+    fn check_member(emit: fn(String) -> String) {
+        let r = registry(MEMBER).unwrap_or_else(|e| panic!("qa_lex is refused: {e}"));
+        let source = emit(module(&r).unwrap_or_else(|e| panic!("does not generate: {e}")));
+        compile(&source);
+        for comment in ["/* é /* ∂ */ ü */", "s. /* a /* b */ c */ qa_m"] {
+            assert_eq!(
+                source.matches(comment).count(),
+                2,
+                "the module does not hold each node's pass, `{comment}` as written"
+            );
+        }
+    }
+
+    #[test]
+    fn print_member_after_a_nested_comment_stays_a_member() {
+        check_member(|s| s);
+    }
+
+    negative_control!(
+        print_member_after_a_nested_comment_stays_a_member,
+        "the member renamed as a helper, as a lexer ending the comment at its first `*/` (`c` then code) leaves it",
+        expected = "the generated WGSL does not",
+        check_member(|s| s.replace("c */ qa_m", "c */ qa_ns_h_qa_m"))
+    );
+
+    // ----- a nested block comment never closed -----
+
+    const UNCLOSED: &str =
+        "fn run(uv: vec2<f32>) -> vec4<f32> { return tex(in_in, uv) * p_amount; }
+    /* open /* nested */ still open
+    ";
+
+    /// `pass`, its nested comment never closed, is refused, at registration or by the codegen, before a module is
+    /// handed on.
+    fn check_unclosed(pass: &str) {
+        let refusal = match registry(pass) {
+            Err(e) => e,
+            Ok(r) => match module(&r) {
+                Ok(source) => panic!("a pass with an unclosed nested comment generated:\n{source}"),
+                Err(e) => e,
+            },
+        };
+        assert!(
+            refusal.contains("/*") || refusal.contains("unclosed"),
+            "the refusal does not name the unclosed comment: {refusal}"
+        );
+    }
+
+    #[test]
+    fn print_unclosed_nested_comment_is_refused() {
+        check_unclosed(UNCLOSED);
+    }
+
+    negative_control!(
+        print_unclosed_nested_comment_is_refused,
+        "the pass's nested comment closed, as a lexer ending it at its first `*/` reads it",
+        expected = "with an unclosed nested comment generated",
+        check_unclosed(&UNCLOSED.replace("still open\n", "still open */\n"))
+    );
+}
+
+mod wgsl_names {
+    use naga::valid::{Capabilities, ValidationFlags, Validator};
+    use render::print::codegen::generate;
+    use render::print::graph::{expand, Graph};
+    use render::print::registry::Registry;
+    use render::print::shipped;
+    use validation::negative_control;
+
+    fn compile(source: &str) {
+        let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| {
+            panic!(
+                "qa names: the generated WGSL does not parse: {}",
+                e.emit_to_string(source)
+            )
+        });
+        Validator::new(ValidationFlags::all(), Capabilities::default())
+            .validate(&module)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "qa names: the generated WGSL does not validate: {}",
+                    e.emit_to_string(source)
+                )
+            });
+    }
+
+    fn decl(id: &str) -> String {
+        serde_json::json!({
+            "id": id,
+            "label": format!("QA {id}"),
+            "category": "op",
+            "doc": "A qa test entry.",
+            "inputs": [{ "name": "in", "type": "image", "default": "render" }],
+            "outputs": [{ "name": "out", "type": "image" }],
+            "params": [{ "name": "amount", "kind": "number", "default": 0.5, "min": 0, "max": 1, "step": 0.01, "unit": "fraction" }],
+            "passes": [format!("{id}.wgsl")],
+            "cost": "light",
+            "motion": "full",
+            "temporally_stable": true,
+            "screen_medium": false,
+            "deviations": ["A qa test entry."]
+        })
+        .to_string()
+    }
+
+    /// The shipped registry with `qa_names` registered, its one pass `pass`, or the refusal.
+    fn registry(pass: &str) -> Result<Registry, String> {
+        let mut r: Registry = shipped().registry.clone();
+        let text = pass.to_owned();
+        let read = move |file: &str| (file == "qa_names.wgsl").then(|| text.clone());
+        r.register(&decl("qa_names"), &read)
+            .map(|_| ())
+            .map_err(|e| format!("{e}"))?;
+        Ok(r)
+    }
+
+    /// Two `qa_names` nodes in a chain, the Render node feeding the first and the output reading the second.
+    const TWO: &str = r#"{"format":"principia.print/1","name":"Two qa_names","nodes":{"img":{"type":"render"},
+      "a":{"type":"qa_names","params":{"amount":0.3},"in":{"in":"img"}},
+      "b":{"type":"qa_names","params":{"amount":0.7},"in":{"in":"a"}},
+      "out":{"type":"output","in":{"in":"b"}}},"out":"out"}"#;
+
+    /// The module of `TWO` over `r`, or the codegen's refusal.
+    fn module(r: &Registry) -> Result<String, String> {
+        let e = expand(
+            &Graph::parse(TWO).unwrap_or_else(|e| panic!("parse: {e}")),
+            &|_: &str| None,
+        )
+        .expect("expands");
+        generate(&e, r)
+            .map(|g| g.source)
+            .map_err(|e| format!("{e}"))
+    }
+
+    // ----- passes the module can hold -----
+
+    /// Helpers named beyond ASCII: a decomposed `é` (a combining mark, XID_Continue), Greek letters, and a digit after
+    /// one; each used in `run`.
+    const UNICODE: &str = "const cafe\u{301}: f32 = 0.25;
+    const αβ: f32 = 0.5;
+    fn π2(x: f32) -> f32 { return x * 2.0; }
+    fn run(uv: vec2<f32>) -> vec4<f32> {
+        return tex(in_in, uv) * (cafe\u{301} + αβ * π2(p_amount));
+    }";
+
+    /// A helper named as the attribute beside it, `align`; the attribute's name is kept, its argument is the helper.
+    const ATTRIBUTE: &str = "const align: u32 = 16u;
+    struct QaA { @align(align) v: f32, w: f32 }
+    fn run(uv: vec2<f32>) -> vec4<f32> {
+        let a = QaA(uv.x, uv.y);
+        return vec4<f32>(a.v, a.w, 0.0, 1.0) * p_amount;
+    }";
+
+    /// Directive words only inside comments, inside a longer name, and a `@diagnostic` attribute with a comment between
+    /// its `@` and its name.
+    const DIRECTIVE_WORDS: &str = "// enable f16;
+    /* requires readonly_and_readwrite_storage_textures; /* diagnostic(off, derivative_uniformity); */ */
+    const enabled: f32 = 1.0;
+    @ /* an attribute */ diagnostic(off, derivative_uniformity) fn requires_one(c: f32) -> f32 { return c * enabled; }
+    fn run(uv: vec2<f32>) -> vec4<f32> { return tex(in_in, uv) * requires_one(p_amount); }";
+
+    /// The lab's names read, never declared, in a helper and in `run`, beside names that hold `p_`, `in_` or `res` only
+    /// inside them.
+    const LAB_READS: &str =
+        "fn shade(c: vec4<f32>) -> vec4<f32> { return c * p_amount + vec4<f32>(px, res) * 0.0; }
+    fn cap_in_(x: f32) -> f32 { return x; }
+    fn run(uv: vec2<f32>) -> vec4<f32> {
+        let resin = cap_in_(uv.x);
+        let prevy = tex(in_in, uv);
+        return shade(prevy) * resin;
+    }";
+
+    const ADMITTED: [(&str, &str); 4] = [
+        ("names beyond ASCII", UNICODE),
+        ("an attribute's name", ATTRIBUTE),
+        ("directive words that are no directive", DIRECTIVE_WORDS),
+        ("the lab's names read", LAB_READS),
+    ];
+
+    /// Each of `cases` registers, and the two-node module, as `emit` writes it, validates under naga and holds the pass's
+    /// helpers once per node, each its node's own (`helpers` per case: the names that must be renamed).
+    fn check_admitted(cases: &[(&str, &str)], helpers: &[&[&str]], emit: fn(String) -> String) {
+        for ((what, pass), names) in cases.iter().zip(helpers) {
+            let r = registry(pass).unwrap_or_else(|e| panic!("qa names: {what}: refused: {e}"));
+            let source = emit(module(&r).unwrap_or_else(|e| panic!("qa names: {what}: {e}")));
+            for name in *names {
+                for k in [1, 2] {
+                    let own = format!("print_n{k}_pass0_h_{name}");
+                    assert!(
+                        source.contains(&own),
+                        "qa names: {what}: no `{own}` in {source}"
+                    );
+                }
+            }
+            compile(&source);
+        }
+    }
+
+    const HELPERS: [&[&str]; 4] = [
+        &["cafe\u{301}", "αβ", "π2"],
+        &["align", "QaA"],
+        &["enabled", "requires_one"],
+        &["shade", "cap_in_"],
+    ];
+
+    #[test]
+    fn print_admitted_names_generate_a_valid_module() {
+        check_admitted(&ADMITTED, &HELPERS, |s| s);
+    }
+
+    negative_control!(
+        print_admitted_names_generate_a_valid_module,
+        "two nodes' helpers given one name: the module declares each twice",
+        expected = "qa names:",
+        // The second node's helpers named as the first's, as a renaming that stopped at the first character beyond
+        // ASCII would leave two passes declaring one name.
+        check_admitted(&ADMITTED[..1], &[&[][..]], |s| s
+            .replace("print_n2_pass0_h_", "print_n1_pass0_h_"))
+    );
+
+    // ----- passes the module cannot hold -----
+
+    const RUN: &str = "fn run(uv: vec2<f32>) -> vec4<f32> { return tex(in_in, uv) * p_amount; }";
+
+    /// Each pass of `cases` fails to register, the refusal naming `qa_names.wgsl` and holding its text.
+    fn check_refused(cases: &[(String, &str)]) {
+        for (pass, says) in cases {
+            match registry(pass) {
+                Ok(_) => panic!("qa names: a pass the module cannot hold registered: {pass}"),
+                Err(e) => assert!(
+                    e.contains("qa_names.wgsl") && e.contains(says),
+                    "qa names: the refusal {e:?} does not name the file and {says:?}"
+                ),
+            }
+        }
+    }
+
+    fn refused_cases() -> Vec<(String, &'static str)> {
+        let with = |head: &str| format!("{head}\n{RUN}");
+        let body = |stmt: &str| {
+            format!(
+                "fn run(uv: vec2<f32>) -> vec4<f32> {{ {stmt} return tex(in_in, uv) * p_amount; }}"
+            )
+        };
+        vec![
+            (format!("{RUN}\nenable f16;"), "`enable`"),
+            (
+                with("fn shade(a: f32, /* second */ px: f32) -> f32 { return a; }"),
+                "`px`",
+            ),
+            (body("for (var p_i: i32 = 0; p_i < 2; p_i++) { }"), "`p_i`"),
+            (body("let res: f32 = 1.0;"), "`res`"),
+            (with("const tex: f32 = 1.0;"), "`tex`"),
+            (with("var<private> in_x: f32;"), "`in_x`"),
+            (with("const p_π: f32 = 1.0;"), "`p_π`"),
+        ]
+    }
+
+    #[test]
+    fn print_unholdable_passes_refused() {
+        check_refused(&refused_cases());
+    }
+
+    negative_control!(
+        print_unholdable_passes_refused,
+        "a pass that declares only `fn run` of the lab's names, its words in comments: the module can hold it",
+        expected = "qa names: a pass the module cannot hold registered",
+        check_refused(&[(DIRECTIVE_WORDS.to_owned(), "")])
+    );
+}
