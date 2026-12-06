@@ -38,13 +38,9 @@ pub fn plain_entry(integrator: Integrator) -> Option<&'static str> {
         (G::None, S::Yoshida4) => "stage_survey_variants_survey_none_yoshida4_plain",
         (G::None, S::Yoshida6) => "stage_survey_variants_survey_none_yoshida6_plain",
         (G::None, S::Rk4) => "stage_survey_variants_survey_none_rk4_plain",
-        (G::AarsethZare, S::Kdk) => "stage_survey_variants_survey_az_kdk_plain",
-        (G::AarsethZare, S::Yoshida4) => "stage_survey_variants_survey_az_yoshida4_plain",
-        (G::AarsethZare, S::Yoshida6) => "stage_survey_variants_survey_az_yoshida6_plain",
-        (G::AarsethZare, S::Rk4) => "stage_survey_variants_survey_az_rk4_plain",
-        (G::Heggie, S::Kdk) => "stage_survey_variants_survey_heggie_kdk_plain",
-        (G::Heggie, S::Yoshida4) => "stage_survey_variants_survey_heggie_yoshida4_plain",
-        (G::Heggie, S::Yoshida6) => "stage_survey_variants_survey_heggie_yoshida6_plain",
+        // The pairs the pair table measured bad. Don't bake them to fill the table: each entry copies the whole march, and
+        // the module then outgrows what a hosted runner builds and loads.
+        (G::AarsethZare, _) | (G::Heggie, S::Kdk | S::Yoshida4 | S::Yoshida6) => return None,
         (G::LogH, S::Kdk) => "stage_survey_variants_survey_logh_kdk_plain",
         (G::LogH, S::Yoshida4) => "stage_survey_variants_survey_logh_yoshida4_plain",
         (G::LogH, S::Yoshida6) => "stage_survey_variants_survey_logh_yoshida6_plain",

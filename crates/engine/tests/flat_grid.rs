@@ -1157,7 +1157,7 @@ mod occupant_ftle_baked {
         let distinct: BTreeSet<&&str> = entries.iter().collect();
         assert_eq!(
             distinct.len(),
-            20,
+            13,
             "two variants share an entry: {entries:?}"
         );
         for e in entries.iter().filter(|e| e.contains("_variants_")) {
@@ -1772,26 +1772,26 @@ mod variant_selection {
 }
 
 mod regularised_variants {
-    //! Every (regularisation × stepper) pair has its own baked entry, each the stepper under the regularisation as one
+    //! Every (regularisation × stepper) pair the pair table did not measure bad has its own baked entry, each the stepper under the regularisation as one
     //! `Composed<S, G>` (`kernel::stage::survey_variants`, `engine::variants`), on the host: the CPU arm of each entry is
     //! the kernel's lane at the entry's own type.
     //!
     //! **The criteria, fixed before the first run.**
-    //! - the table: every pair names a shadow-off entry and the GPU's check passes it; a regularised pair with the shadow
-    //!   is refused, a typed `NoVariant`, as only the `none` pairs have a joint shadow march;
+    //! - the table: every pair the pair table did not measure bad names a shadow-off entry and the GPU's check passes
+    //!   it, and a measured-bad pair names none and is refused; a regularised pair with the shadow is refused, a typed `NoVariant`, as only the `none` pairs have a joint shadow march;
     //! - the types: in the kernel's source each entry's row is `Composed<S, G>` of its own pair's stepper and
     //!   regularisation, so a row cannot name another pair's type;
     //! - the lanes: the default's lane is `survey_lane`'s, word for word; a `none` pair's is the bare stepper's, word for
     //!   word; and any two pairs' lanes differ in at least one word of a sample marched three macro-steps, so no entry is
     //!   another pair's march under its name.
     //!
-    //! **Controls.** A table that refuses a regularised pair on the GPU; a row swapped with another pair's; the lane of
+    //! **Controls.** A table that refuses a baked pair on the GPU; a row swapped with another pair's; the lane of
     //! another stepper compared with the bare one; one pair's lane compared with itself as if it were another's.
 
     use std::path::Path;
 
     use engine::contract::sim_config::{Integrator, Regularisation, Stepper};
-    use engine::field::occupant::check_gpu;
+    use engine::field::occupant::{check_gpu, warning};
     use engine::variants::{plain_entry, plain_lane, SurveyVariant};
     use kernel::chart::Latent;
     use kernel::occupant::kdk::Kdk;
@@ -1802,6 +1802,7 @@ mod regularised_variants {
     use kernel::stage::survey_variants::{variant_lane, PlainLane};
     use validation::negative_control;
 
+    /// Every pair of the Run window's selectors; [`baked`] those the survey has an entry of.
     fn pairs() -> Vec<Integrator> {
         Regularisation::ALL
             .into_iter()
@@ -1814,15 +1815,31 @@ mod regularised_variants {
             .collect()
     }
 
+    /// The pairs the survey bakes an entry of: every pair the pair table did not measure bad.
+    fn baked() -> Vec<Integrator> {
+        pairs()
+            .into_iter()
+            .filter(|&i| warning(i).is_none())
+            .collect()
+    }
+
     fn check_table(refuse_regularised: bool) {
         for i in pairs() {
-            let v = SurveyVariant::new(i, false).expect("every pair names an entry");
-            assert_eq!(Some(v.entry()), plain_entry(i));
-            assert!(
-                check_gpu(i).is_ok() && !refuse_regularised
-                    || i.regularisation == Regularisation::None,
-                "{i:?} is refused on the GPU"
+            let baked = warning(i).is_none();
+            assert_eq!(
+                SurveyVariant::new(i, false).is_ok(),
+                baked,
+                "{i:?}: its entry is not the pair table's"
             );
+            if baked {
+                assert_eq!(
+                    SurveyVariant::new(i, false).map(|v| Some(v.entry())),
+                    Ok(plain_entry(i))
+                );
+            }
+            let gpu = check_gpu(i).is_ok()
+                && !(refuse_regularised && i.regularisation == Regularisation::LogH);
+            assert_eq!(gpu, baked, "{i:?}: the GPU's answer is not its entry's");
             if i.regularisation != Regularisation::None {
                 assert!(
                     SurveyVariant::new(i, true).is_err(),
@@ -1830,7 +1847,7 @@ mod regularised_variants {
                 );
             }
         }
-        assert_eq!(SurveyVariant::all().len(), 20);
+        assert_eq!(SurveyVariant::all().len(), 13);
     }
 
     #[test]
@@ -1840,8 +1857,8 @@ mod regularised_variants {
 
     negative_control!(
         regularised_variants_table,
-        "a table that refuses the regularised pairs on the GPU",
-        expected = "is refused on the GPU",
+        "a table that refuses the logH pairs on the GPU",
+        expected = "the GPU's answer is not its entry's",
         check_table(true)
     );
 
@@ -1861,9 +1878,10 @@ mod regularised_variants {
         };
         let g = match i.regularisation {
             Regularisation::None => "NoRegularisation",
-            Regularisation::AarsethZare => "AarsethZare<FieldAz>",
-            Regularisation::Heggie => "Heggie<FieldValues>",
             Regularisation::LogH => "LogH<FieldLogH>",
+            Regularisation::AarsethZare | Regularisation::Heggie => {
+                unreachable!("{i:?} has no entry row")
+            }
         };
         format!("Composed<{s}, {g}>")
     }
@@ -1883,14 +1901,14 @@ mod regularised_variants {
     #[test]
     fn regularised_variants_rows() {
         let source = kernel_source();
-        for i in pairs().into_iter().filter(|&i| i != Integrator::default()) {
+        for i in baked().into_iter().filter(|&i| i != Integrator::default()) {
             check_row(&source, i, i);
         }
     }
 
     negative_control!(
         regularised_variants_rows,
-        "the Aarseth–Zare × KDK entry checked against logH × KDK's type",
+        "the none × KDK entry checked against logH × KDK's type",
         expected = "is not a row of",
         {
             let i = |regularisation| Integrator {
@@ -1899,7 +1917,7 @@ mod regularised_variants {
             };
             check_row(
                 &kernel_source(),
-                i(Regularisation::AarsethZare),
+                i(Regularisation::None),
                 i(Regularisation::LogH),
             );
         }
@@ -1991,7 +2009,7 @@ mod regularised_variants {
                 &format!("{stepper:?} under none and bare"),
             );
         }
-        let all: Vec<(Integrator, Vec<u32>)> = pairs()
+        let all: Vec<(Integrator, Vec<u32>)> = baked()
             .into_iter()
             .map(|i| (i, states_of(lane(i), &slots, &key)))
             .collect();

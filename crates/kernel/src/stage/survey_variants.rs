@@ -1,7 +1,7 @@
 //! The survey's baked variants: the regularisation, the stepper and the FTLE shadow, one `#[spirv]` entry per pair.
-//! The entry [`super::survey`] is the default pair (Heggie × RK4) with no shadow; every other (regularisation ×
-//! stepper) is an entry here, the stepper `S` under the regularisation `G` as `Composed<S, G>`, the one type
-//! [`variant_lane`] is generic over. Only the `none` pairs also have the shadow on.
+//! The entry [`super::survey`] is the default pair (Heggie × RK4) with no shadow; the `none` and logH pairs are
+//! entries here, the stepper `S` under the regularisation `G` as `Composed<S, G>`, the one type [`variant_lane`] is
+//! generic over. Only the `none` pairs also have the shadow on. The pairs the pair table measured bad have no entry.
 //!
 //! **Baked, never branched.** The occupant is a type parameter of [`variant_lane`] and [`ftle_lane`] and the shadow is
 //! the choice of function, so no uniform holds an occupant or an FTLE flag: [`SurveyUniforms`] is the shared
@@ -42,11 +42,9 @@ use crate::occupant::yoshida6::Yoshida6;
 use crate::payload::{
     sd_state, set_state, SimStateBase, SimStateFTLE, STATE_BOUNDED, STATE_RUNNING,
 };
-use crate::regularisation::az::AarsethZare;
-use crate::regularisation::heggie::Heggie;
 use crate::regularisation::logh::LogH;
 use crate::regularisation::{Composed, NoRegularisation};
-use crate::stage::survey::{FieldAz, FieldLogH, FieldValues};
+use crate::stage::survey::FieldLogH;
 
 /// The words of one shadow slot: `r_sh` (6), `p_sh` (6) and the sum `S` (1), padded to 16 so a slot is four
 /// 16-byte rows. A structural size of the layout below, not a register constant.
@@ -248,20 +246,14 @@ macro_rules! ftle_entries {
     )*};
 }
 
-// Every pair the survey bakes but the default (Heggie × RK4, `super::survey`): `none`, Aarseth–Zare and logH with each
-// stepper, and Heggie with the three it is not the default of.
+// Every pair the survey bakes but the default (Heggie × RK4, `super::survey`): `none` and logH with each stepper. Don't
+// add Aarseth–Zare or Heggie × a leapfrog: each entry copies the whole march, and the module is then too big for a hosted
+// runner to build and the GPU tests to load. Those pairs run on the CPU and are a refusal on the GPU.
 entries! {
     Composed<Kdk, NoRegularisation>, survey_none_kdk_plain;
     Composed<Yoshida4, NoRegularisation>, survey_none_yoshida4_plain;
     Composed<Yoshida6, NoRegularisation>, survey_none_yoshida6_plain;
     Composed<Rk4, NoRegularisation>, survey_none_rk4_plain;
-    Composed<Kdk, AarsethZare<FieldAz>>, survey_az_kdk_plain;
-    Composed<Yoshida4, AarsethZare<FieldAz>>, survey_az_yoshida4_plain;
-    Composed<Yoshida6, AarsethZare<FieldAz>>, survey_az_yoshida6_plain;
-    Composed<Rk4, AarsethZare<FieldAz>>, survey_az_rk4_plain;
-    Composed<Kdk, Heggie<FieldValues>>, survey_heggie_kdk_plain;
-    Composed<Yoshida4, Heggie<FieldValues>>, survey_heggie_yoshida4_plain;
-    Composed<Yoshida6, Heggie<FieldValues>>, survey_heggie_yoshida6_plain;
     Composed<Kdk, LogH<FieldLogH>>, survey_logh_kdk_plain;
     Composed<Yoshida4, LogH<FieldLogH>>, survey_logh_yoshida4_plain;
     Composed<Yoshida6, LogH<FieldLogH>>, survey_logh_yoshida6_plain;

@@ -834,17 +834,16 @@ mod survey_variants_gpu {
     //! A march is Tier S (chaos amplifies a one-ulp difference), so a grid's classes are reported here, never asserted.
     //!
     //! **The regularised entries' criteria, fixed before the first GPU run** (`survey_variants_regularised_gpu`): the
-    //! eleven pairs of Aarseth–Zare, logH and Heggie that are not the default, each marching the figure-eight and the
+    //! four logH pairs (the survey bakes no entry of the pairs the pair table measured bad), each marching the figure-eight and the
     //! hierarchical triple to the horizon of `T = 1` (the fixtures above). Against the pair's own CPU lane: a fixture whose
     //! CPU lane ends `bounded` has its label, detail and `t_end_step` exactly the CPU's, its `total_substeps` within 1 %,
     //! and its final `(r, p)` within [`REGULARISED_BOUND`] of `max(1, |x|)`, four times the largest change a one-ulp change
     //! of every start component made to any pair's own CPU lane (the hierarchical triple, Yoshida-4 with no regularisation,
     //! 2.65e-5; measured on the host, 14 of the 16 pairs' lanes, before any GPU run); a fixture whose CPU lane runs out of
-    //! its step budget (`running`: Yoshida-4 under Aarseth–Zare and under Heggie, measured bad) has the CPU's label alone,
-    //! its sensitivity being O(1). The production path (`survey_variants_regularised_gpu_production_path`): the frame
+    //! its step budget (`running`) has the CPU's label alone, its sensitivity being O(1). The production path (`survey_variants_regularised_gpu_production_path`): the frame
     //! `Survey::marching(logH × RK4)` dispatches has every word of that pair's entry through the variant table.
     //!
-    //! **Their time budget, fixed before the run**: eleven entries created concurrently, each within 25 minutes on lavapipe
+    //! **Their time budget, fixed before the run**: four entries created concurrently, each within 25 minutes on lavapipe
     //! (the entries are larger than the plain steppers'); the production path's test creates the survey's two and one
     //! variant, within 15.
     //!
@@ -1294,7 +1293,7 @@ mod survey_variants_gpu {
         let u = survey_uniforms(&key, slots.len() as u32, 0).unwrap_or_else(|e| panic!("{e}"));
         let mut pipes = SurveyVariantPipelines::new(wgsl(), FastMath::default());
         let wanted = regularised();
-        assert_eq!(wanted.len(), 11, "the regularised entries");
+        assert_eq!(wanted.len(), 4, "the regularised entries");
         pipes
             .prepare(h.device(), &wanted)
             .unwrap_or_else(|e| panic!("{e}"));

@@ -407,9 +407,10 @@ negative_control!(
     }
 );
 
-/// The survey's entries, 23 of them (`survey`, `survey_word`, `survey_chunk`, `resolve`, and the nineteen baked variants:
-/// the eleven regularised pairs and the four `none` steppers shadow-off, those four again shadow-on), are in `survey` alone: the production module holds none.
-const SURVEY_ENTRY_COUNT: usize = 23;
+/// The survey's entries, 16 of them (`survey`, `survey_word`, `survey_chunk`, `resolve`, and the twelve baked variants:
+/// the four `none` steppers and the four logH steppers shadow-off, the four `none` steppers again shadow-on), are in
+/// `survey` alone: the production module holds none.
+const SURVEY_ENTRY_COUNT: usize = 16;
 
 fn check_survey_parted(production: &str, survey: &str) {
     let entry = format!("fn {SURVEY_ENTRIES}");

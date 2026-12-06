@@ -9,10 +9,10 @@
 //! measured not to work carries the cell's warning ([`warning`]): Aarseth–Zare × every stepper, and Heggie × KDK, ×
 //! Yoshida-4 and × Yoshida-6.
 //!
-//! **On the GPU** ([`check_gpu`]): the survey bakes an entry for every pair
-//! (`kernel::stage::survey_variants`, `crate::variants::plain_entry`), each the same `Composed<S, G>` as the CPU's
-//! march at the same values; a pair the kernel bakes no entry of is refused, and a measured-bad pair runs with the
-//! same [`warning`] as on the CPU.
+//! **On the GPU** ([`check_gpu`]): the survey bakes an entry for the default, every `none` pair and every logH pair
+//! (`kernel::stage::survey_variants`, `crate::variants::plain_entry`), each the same `Composed<S, G>` as the CPU's march
+//! at the same values; the measured-bad pairs have no entry (each would copy the whole march into the module) and are
+//! refused there.
 //!
 //! **The regularisations' values** ([`FieldAz`], [`FieldLogH`]): Aarseth–Zare's and logH's step-control values are
 //! Heggie's ([`FieldValues`], the CPU field's), field for field, logH in its logH mode. They are calibrations with no
@@ -193,13 +193,14 @@ mod tests {
                 "{i:?}: the CPU refuses it"
             );
             assert_eq!(warning(i).is_some(), measured_bad(i), "{i:?}: its warning");
-            assert!(gpu(i).is_ok(), "{i:?}: refused on the GPU");
+            assert_eq!(gpu(i).is_ok(), !measured_bad(i), "{i:?} on the GPU");
         }
     }
 
-    /// Every pair runs on the CPU and on the GPU, a measured-bad one with its cell's warning on both.
+    /// Every pair runs on the CPU, a measured-bad one with its cell's warning; the GPU runs every pair but the
+    /// measured-bad ones, which it refuses as unbaked.
     #[test]
-    fn every_pair_runs_on_the_cpu_and_the_gpu() {
+    fn every_pair_runs_on_the_cpu_and_the_baked_ones_on_the_gpu() {
         check_policy(check_gpu);
         let az = Integrator {
             regularisation: Regularisation::AarsethZare,
@@ -209,16 +210,17 @@ mod tests {
             warning(az),
             Some(kernel::regularisation::pairs::AARSETH_ZARE_RK4_WARNING)
         );
+        assert_eq!(
+            check_gpu(az).map_err(|e| e.to_string()),
+            Err("Aarseth–Zare × RK4 · no GPU variant".to_owned())
+        );
     }
 
     validation::negative_control!(
-        every_pair_runs_on_the_cpu_and_the_gpu,
-        "a GPU check that refuses every pair but the default, as when only that one was baked",
-        expected = "refused on the GPU",
-        check_policy(|i| match i == Integrator::default() {
-            true => Ok(()),
-            false => Err(OccupantRefused::NoGpuVariant { integrator: i }),
-        })
+        every_pair_runs_on_the_cpu_and_the_baked_ones_on_the_gpu,
+        "a GPU check that refuses nothing, every pair passed as if baked",
+        expected = "on the GPU",
+        check_policy(|_| Ok(()))
     );
 
     /// Every pair bound by `bind` samples as its regularisation does: `none` on the wrapper's grid, every regularisation
