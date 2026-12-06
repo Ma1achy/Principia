@@ -47,6 +47,8 @@ use validation::{
     EUCLID_NU_MAX, EUCLID_NU_MIN, GAMMA_K, K_MAX,
 };
 
+/// Rounding bound, in eps, absolute, for a quantity of magnitude at most 1: the few operations each formula writes.
+const RND: f64 = 32.0;
 /// `|Σpᵢ|` in units of `eps·Σ|pᵢ|`, at most (the invariant construction's proposed tolerance;
 /// `invariant_construction.rs`).
 const TOL_P: f64 = 4.0;
@@ -118,6 +120,27 @@ fn largest(a: &[f64], b: &[f64]) -> f64 {
         .fold(0.0, f64::max)
 }
 
+/// A point of the golden-ratio sequence on `[0, 1)`, a deterministic spread.
+fn golden(i: usize) -> f64 {
+    (0.5 + i as f64 * 0.618_033_988_749_894_9).fract()
+}
+
+fn w2<R: Q>(v: [R; 2]) -> [f64; 2] {
+    [v[0].f(), v[1].f()]
+}
+
+fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+fn norm(a: [f64; 2]) -> f64 {
+    a[0].hypot(a[1])
+}
+
+fn dot(a: [f64; 2], b: [f64; 2]) -> f64 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
 /// The decode of `system` at rest, through the shared blocks.
 fn at_rest<R: Q>(system: System<R>) -> Decoded<R> {
     decode_with(&mut RestBlocks::new(system), &Latent::new([R::zero(); 8]))
@@ -170,6 +193,32 @@ fn check_euclid(f: EuclidFn) {
                 );
                 assert_eq!(t.a * t.a + t.b * t.b, t.c * t.c, "not Pythagorean: {t:?}");
             }
+        }
+    }
+    // From the triple's side: every primitive `(a, b, c)`, `c ≤ 400`, arises from exactly one `(m, n)`, legs in either
+    // order.
+    let gcd64 = |mut x: u64, mut y: u64| {
+        while y != 0 {
+            (x, y) = (y, x % y);
+        }
+        x
+    };
+    for c in 1..=400u64 {
+        for a in 1..c {
+            let bb = c * c - a * a;
+            let b = (bb as f64).sqrt().round() as u64;
+            if b * b != bb || a > b || gcd64(a, b) != 1 {
+                continue;
+            }
+            let hits = (1..=21u32)
+                .flat_map(|m| (1..m).map(move |n| (m, n)))
+                .filter_map(|(m, n)| f(m, n))
+                .filter(|t| t.c == c && ((t.a, t.b) == (a, b) || (t.a, t.b) == (b, a)))
+                .count();
+            assert_eq!(
+                hits, 1,
+                "the primitive triple ({a}, {b}, {c}) arises {hits} times"
+            );
         }
     }
 }
@@ -275,6 +324,87 @@ negative_control!(
     })
 );
 
+/// The system of the triple `(a, b, c)` by geometry and by definition, not by its formulas: `r₀ = 0`, the right angle
+/// at body 0, the hypotenuse `|r₂ − r₁| = 1`, legs `a/c` and `b/c`; each mass its opposite side over the perimeter,
+/// `Σm = 1`; `ρ = r₁ − r₀`, `λ = r₂ − CoM₀₁`.
+fn check_geometry<R: Q>(s: &System<R>, (a, b, c): (u64, u64, u64)) {
+    let tol = RND * R::eps();
+    let r = s.r.map(w2);
+    let m = s.m.map(|x| x.f());
+    let (a, b, c) = (a as f64, b as f64, c as f64);
+    assert_eq!(r[0], [0.0, 0.0], "body 0 is not at the origin");
+    let (e1, e2) = (sub(r[1], r[0]), sub(r[2], r[0]));
+    assert!(
+        dot(e1, e2).abs() <= tol,
+        "the right angle is not at body 0 ({})",
+        R::LABEL
+    );
+    assert!(
+        (norm(sub(r[2], r[1])) - 1.0).abs() <= tol,
+        "the hypotenuse is not normalised to 1 ({})",
+        R::LABEL
+    );
+    assert!(
+        (norm(e1) - a / c).abs() <= tol && (norm(e2) - b / c).abs() <= tol,
+        "the legs are not a/c, b/c"
+    );
+    let opposite = [
+        norm(sub(r[2], r[1])),
+        norm(sub(r[2], r[0])),
+        norm(sub(r[1], r[0])),
+    ];
+    let perimeter: f64 = opposite.iter().sum();
+    for k in 0..3 {
+        assert!(
+            (m[k] - opposite[k] / perimeter).abs() <= tol,
+            "mass {k} is not its opposite side over the perimeter ({}): {m:?}",
+            R::LABEL
+        );
+    }
+    assert!((m.iter().sum::<f64>() - 1.0).abs() <= tol, "Σm is not 1");
+    let m01 = m[0] + m[1];
+    let com01 = [
+        (m[0] * r[0][0] + m[1] * r[1][0]) / m01,
+        (m[0] * r[0][1] + m[1] * r[1][1]) / m01,
+    ];
+    assert!(
+        norm(sub(w2(s.rho), e1)) <= tol,
+        "ρ is not r₁ − r₀ ({})",
+        R::LABEL
+    );
+    assert!(
+        norm(sub(w2(s.lambda), sub(r[2], com01))) <= tol,
+        "λ is not r₂ − CoM₀₁ ({})",
+        R::LABEL
+    );
+}
+
+#[test]
+fn burrau_euclid_geometry() {
+    for m in 2..=24u32 {
+        for n in 1..m {
+            if let Some(t) = euclid(m, n) {
+                check_geometry::<f64>(&t.burrau(), (t.a, t.b, t.c));
+                check_geometry::<f32>(&t.burrau(), (t.a, t.b, t.c));
+            }
+        }
+    }
+}
+
+negative_control!(
+    burrau_euclid_geometry,
+    "the historical mass order on the normalised triangle puts no mass on its opposite side",
+    expected = "is not its opposite side over the perimeter",
+    check_geometry::<f64>(
+        &{
+            let mut s: System<f64> = euclid(2, 1).unwrap().burrau();
+            s.m = [3.0 / 12.0, 4.0 / 12.0, 5.0 / 12.0];
+            s
+        },
+        (3, 4, 5)
+    )
+);
+
 /// The table's acute angles, `atan2(a, b)` and `atan2(b, a)` in degrees, to its 0.1°, and `a/b` to its 0.01; the
 /// `ν` axis's `θ(n/m)` is the first.
 fn check_angles(theta: fn(f64) -> f64) {
@@ -346,6 +476,105 @@ negative_control!(
 );
 
 // ── burrau_nu_continuous ────────────────────────────────────────────────────────────────────────────────────────
+
+/// `θ(ν) = arctan((1 − ν²)/(2ν))` over 2000 spread `ν`, and it is the embed's angle at body 2 (opposite the leg `a`),
+/// within [`RND`] eps.
+fn check_angle<R: Q>(theta: fn(R) -> R) {
+    for i in 0..2000 {
+        let r = R::of(0.001 + 0.998 * golden(i));
+        let nu = r.f();
+        let want = ((1.0 - nu * nu) / (2.0 * nu)).atan();
+        let got = theta(r).f();
+        assert!(
+            (got - want).abs() <= RND * R::eps(),
+            "θ({nu}) = {got}, not arctan((1 − ν²)/(2ν)) = {want}"
+        );
+        let p = embed(r).r.map(w2);
+        let (u, w) = (sub(p[0], p[2]), sub(p[1], p[2]));
+        let at2 = (u[0] * w[1] - u[1] * w[0]).abs().atan2(dot(u, w));
+        assert!(
+            (at2 - want).abs() <= RND * R::eps(),
+            "θ({nu}) is not the angle at body 2"
+        );
+    }
+}
+
+#[test]
+fn burrau_nu_acute_angle() {
+    check_angle::<f64>(acute_angle);
+    check_angle::<f32>(acute_angle);
+}
+
+negative_control!(
+    burrau_nu_acute_angle,
+    "the complementary angle arctan(2ν/(1 − ν²)) is not θ(ν)",
+    expected = "not arctan((1 − ν²)/(2ν))",
+    check_angle::<f64>(|nu| (2.0 * nu / (1.0 - nu * nu)).atan())
+);
+
+/// The largest increment of `f` between neighbours of the grid of `n` steps on `[lo, hi]`.
+fn max_step(f: &dyn Fn(f64) -> Vec<f64>, lo: f64, hi: f64, n: usize) -> f64 {
+    let mut prev = f(lo);
+    let mut worst: f64 = 0.0;
+    for i in 1..=n {
+        let next = f(lo + (hi - lo) * i as f64 / n as f64);
+        worst = worst.max(largest(&prev, &next));
+        prev = next;
+    }
+    worst
+}
+
+/// `f` is continuous on `[lo, hi]`, with no constant to tune: refining the grid sixteenfold shrinks its largest
+/// increment at least fourfold (a continuous function's falls sixteenfold, a jump's not at all).
+fn check_continuous(what: &str, f: &dyn Fn(f64) -> Vec<f64>, lo: f64, hi: f64) {
+    let coarse = max_step(f, lo, hi, 2_000);
+    let fine = max_step(f, lo, hi, 32_000);
+    assert!(coarse > 0.0, "{what} does not vary with ν");
+    assert!(
+        fine <= coarse / 4.0,
+        "{what} is not continuous in ν: its largest increment {coarse:e} only falls to {fine:e} on refinement"
+    );
+}
+
+/// The decoded IC's masses and positions.
+fn ic_cfg<R: Q>(d: &Decoded<R>) -> Vec<f64> {
+    let mut v: Vec<f64> = d.ic.m.iter().map(|x| x.f()).collect();
+    v.extend(d.ic.r.iter().flatten().map(|x| x.f()));
+    v
+}
+
+#[test]
+fn burrau_nu_continuous_refinement() {
+    let (lo, hi) = (EUCLID_NU_MIN.number(), EUCLID_NU_MAX.number());
+    check_continuous("the embed (f64)", &|nu| flat(&embed(nu)), lo, hi);
+    check_continuous("the embed (f32)", &|nu| flat(&embed(nu as f32)), lo, hi);
+    let p = plane::<f64>();
+    check_continuous(
+        "the plane's decoded IC",
+        &|v| ic_cfg(&decode_plane(&p, v)),
+        0.0,
+        1.0,
+    );
+    let c = nu_k::<f64>();
+    check_continuous(
+        "the (ν, K) chart's masses and positions",
+        &|u| ic_cfg(&decode(&c, u, 0.7).0),
+        0.0,
+        1.0,
+    );
+}
+
+negative_control!(
+    burrau_nu_continuous_refinement,
+    "an embed that jumps at ν = 1/2 is not continuous",
+    expected = "is not continuous in ν",
+    check_continuous(
+        "a jumping embed",
+        &|nu| flat(&embed(if nu > 0.5 { nu + 0.01 } else { nu })),
+        1.0 / 32.0,
+        31.0 / 32.0
+    )
+);
 
 /// A map of `ν` to a list of quantities, under check for continuity.
 type Curve = fn(f64) -> Vec<f64>;
@@ -541,7 +770,7 @@ fn check_construction<R: Q>(dec: NuKDecode<R>, u: f64, v: f64) {
             for x in 0..2 {
                 let want = m[b].f() * lam * r[b][x].f();
                 assert!(
-                    (p[b][x].f() - want).abs() <= 32.0 * eps * scale,
+                    (p[b][x].f() - want).abs() <= RND * eps * scale,
                     "p[{b}][{x}] is not mᵢ·λ·rᵢ at {at}"
                 );
             }
