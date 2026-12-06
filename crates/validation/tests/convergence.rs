@@ -1,11 +1,11 @@
-//! The convergence-under-refinement gate (REQ-VAL-004, REQ-VAL-168, REQ-VAL-169; R-171, R-258): r_k and the pass
-//! rule on the pitfalls §3 record and a converging sequence, the refusal of a sequence not ordered coarse → fine, the
+//! The convergence-under-refinement gate (REQ-VAL-004, REQ-VAL-168, REQ-VAL-169; R-171, R-258): r_k on the pitfalls §3 record and a converging
+//! sequence (the pass rule itself is judged through the gate, in `gate_report.rs`), the refusal of a sequence not ordered coarse → fine, the
 //! scatter of a two-region input computed by hand, and the runner on `fixtures/gates/convergence/`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use validation::convergence::{check_order, passes, relative_steps, ConvergenceGate, Input};
+use validation::convergence::{check_order, relative_steps, ConvergenceGate, Input};
 use validation::gate::{self, GateConfig, Verdict};
 
 /// The pitfalls §3 record, ordered coarse → fine: strides 32, 4, 1, 0.
@@ -39,54 +39,6 @@ validation::negative_control!(
     "the absolute steps the ruling first quoted (0.227, 0.107, 0.455), in place of the relative ones",
     expected = "r_1 = ",
     check_steps(&PITFALL, &[0.227, 0.107, 0.455])
-);
-
-/// The pass rule gives `pass` on `values` against 0.1.
-fn check_rule(values: &[f64], pass: bool) {
-    let r = relative_steps(values).unwrap();
-    assert_eq!(
-        passes(&r, 0.1),
-        pass,
-        "the rule gave {} on {values:?} (r = {r:?})",
-        !pass
-    );
-}
-
-#[test]
-fn convergence_pitfall_record_fails() {
-    check_rule(&PITFALL, false);
-}
-
-validation::negative_control!(
-    convergence_pitfall_record_fails,
-    "the converging sequence, required to fail",
-    expected = "the rule gave true",
-    check_rule(&CONVERGING, false)
-);
-
-#[test]
-fn convergence_converging_sequence_passes() {
-    check_rule(&CONVERGING, true);
-}
-
-validation::negative_control!(
-    convergence_converging_sequence_passes,
-    "the pitfalls record, required to pass",
-    expected = "the rule gave false",
-    check_rule(&PITFALL, true)
-);
-
-#[test]
-fn convergence_finest_step_above_threshold_fails() {
-    // r = 0.5, 0.2: strictly decreasing, but the finest r is not below 0.1.
-    check_rule(&[1.0, 1.5, 1.2], false);
-}
-
-validation::negative_control!(
-    convergence_finest_step_above_threshold_fails,
-    "a finest r of 0.05, below the threshold, required to fail",
-    expected = "the rule gave true",
-    check_rule(&[1.0, 1.5, 1.425], false)
 );
 
 /// `strides` are refused as not coarse → fine.

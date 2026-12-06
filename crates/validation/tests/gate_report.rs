@@ -47,17 +47,21 @@ fn without(section: &str) -> GateReport {
     let mut r = report(RegionCount::Recorded(5), declared(5));
     match section {
         "scatter" => r.scatter.clear(),
+        "blank scatter" => r.scatter = vec!["   ".to_owned()],
         "region count" => r.regions = None,
         "negative results" => r.negative_results = vec!["  ".to_owned()],
+        "no negative results" => r.negative_results.clear(),
+        "blank negative results" => r.negative_results = vec![String::new(), "\t".to_owned()],
         "none" => {}
         other => panic!("no section `{other}`"),
     }
     r
 }
 
-/// `report` is refused, by the check and by each writer, naming `section`.
+/// `report` is refused, by the check and by each writer, naming `section`, and a refused write leaves no files.
 fn check_refused(report: &GateReport, section: &str) {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("gate_report_refused");
+    let _ = std::fs::remove_dir_all(&dir);
     for (what, result) in [
         ("check", report.check().map(|_| ())),
         ("markdown", report.markdown().map(|_| ())),
@@ -72,11 +76,16 @@ fn check_refused(report: &GateReport, section: &str) {
             "{what}'s refusal does not name {section}: {message}"
         );
     }
+    assert!(
+        !dir.join(&report.gate).exists(),
+        "a report refused for {section} left files"
+    );
 }
 
 #[test]
 fn gate_report_refuses_missing_scatter() {
     check_refused(&without("scatter"), "scatter");
+    check_refused(&without("blank scatter"), "scatter");
 }
 
 validation::negative_control!(
@@ -101,6 +110,8 @@ validation::negative_control!(
 #[test]
 fn gate_report_refuses_empty_negative_results() {
     check_refused(&without("negative results"), "negative results");
+    check_refused(&without("no negative results"), "negative results");
+    check_refused(&without("blank negative results"), "negative results");
 }
 
 validation::negative_control!(
@@ -133,6 +144,10 @@ fn gate_report_flags_fewer_regions_than_declared() {
         &report(RegionCount::Recorded(2), declared(5)),
         "conclusion drawn from 2 region(s), fewer than the 5 the gate declares",
     );
+    check_flagged(
+        &report(RegionCount::Recorded(0), declared(1)),
+        "conclusion drawn from 0 region(s), fewer than the 1 the gate declares",
+    );
 }
 
 validation::negative_control!(
@@ -149,6 +164,10 @@ validation::negative_control!(
 fn gate_report_flags_an_unrecorded_count() {
     check_flagged(
         &report(RegionCount::NotRecorded { series: 1 }, declared(1)),
+        "conclusion drawn from an unrecorded region count: flagged as one from too few regions",
+    );
+    check_flagged(
+        &report(RegionCount::NotRecorded { series: 9 }, declared(5)),
         "conclusion drawn from an unrecorded region count: flagged as one from too few regions",
     );
 }
@@ -175,6 +194,7 @@ fn check_not_flagged(report: &GateReport) {
 #[test]
 fn gate_report_does_not_flag_enough_regions() {
     check_not_flagged(&report(RegionCount::Recorded(6), declared(5)));
+    check_not_flagged(&report(RegionCount::Recorded(5), declared(5)));
 }
 
 validation::negative_control!(
@@ -858,40 +878,6 @@ mod gate_verdicts {
         r
     }
 
-    /// `r` is refused by the writer, and nothing is written.
-    fn check_writer_refuses(r: &GateReport, case: &str) {
-        let dir = out_dir(&format!("writer_{case}"));
-        let got = r.write(&dir);
-        assert!(got.is_err(), "{case}: the writer accepted the report");
-        assert!(
-            r.markdown().is_err() && r.json().is_err(),
-            "{case}: a rendering accepted the report"
-        );
-        assert!(
-            !dir.join("convergence").exists(),
-            "{case}: a refused report left files"
-        );
-    }
-
-    #[test]
-    fn writer_refuses_each_missing_or_blank_section() {
-        check_writer_refuses(&report(|r| r.scatter.clear()), "no_scatter");
-        check_writer_refuses(&report(|r| r.scatter = vec!["   ".into()]), "blank_scatter");
-        check_writer_refuses(&report(|r| r.regions = None), "no_regions");
-        check_writer_refuses(&report(|r| r.negative_results.clear()), "no_negative");
-        check_writer_refuses(
-            &report(|r| r.negative_results = vec!["".into(), "\t".into()]),
-            "blank_negative",
-        );
-    }
-
-    negative_control!(
-        writer_refuses_each_missing_or_blank_section,
-        "a complete report, required to be refused",
-        expected = "the writer accepted the report",
-        check_writer_refuses(&report(|_| {}), "ctl_complete")
-    );
-
     /// A complete report writes markdown with a section for each of scatter, region count and negative results, and JSON
     /// carrying them, with the threshold's source id.
     fn check_written_sections(r: &GateReport, case: &str) {
@@ -932,40 +918,6 @@ mod gate_verdicts {
         "a report without its region-count section",
         expected = "refused",
         check_written_sections(&report(|r| r.regions = None), "ctl_sections")
-    );
-
-    /// The flags on a conclusion from `count` against a declared minimum `min` (REQ-VAL-002: "conclusions from few
-    /// regions are flagged"; R-258: an unrecorded count flagged like too few). `flagged` is what is required.
-    fn check_flag(count: RegionCount, min: u32, flagged: bool) {
-        let regions = Regions {
-            count: count.clone(),
-            minimum: Minimum::Declared {
-                value: min,
-                requirement: "REQ-VAL-168".into(),
-            },
-        };
-        let got = !regions.flags().is_empty();
-        assert_eq!(
-            got, flagged,
-            "a conclusion from {count:?} against a minimum of {min}: flagged = {got}"
-        );
-    }
-
-    #[test]
-    fn region_flag_at_its_boundary() {
-        check_flag(RegionCount::Recorded(4), 5, true); // fewer than declared
-        check_flag(RegionCount::Recorded(0), 1, true);
-        check_flag(RegionCount::Recorded(5), 5, false); // exactly the minimum is not "fewer"
-        check_flag(RegionCount::Recorded(6), 5, false);
-        check_flag(RegionCount::NotRecorded { series: 9 }, 5, true); // unrecorded: like too few, whatever was seen
-        check_flag(RegionCount::NotRecorded { series: 1 }, 1, true);
-    }
-
-    negative_control!(
-        region_flag_at_its_boundary,
-        "exactly the declared minimum, required to be flagged",
-        expected = "flagged = false",
-        check_flag(RegionCount::Recorded(5), 5, true)
     );
 
     // ---------------------------------------------------------------------------------------------------------------
