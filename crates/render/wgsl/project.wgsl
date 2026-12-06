@@ -66,166 +66,166 @@ struct fp_latent_words {
 var<uniform> fp_latent_uniforms: fp_latent_t8_;
 
 fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
-    var phi_1562729_: fp_latent_t10_;
-    var phi_1562737_: fp_latent_t10_;
-    var phi_1562781_: fp_latent_t10_;
-    var phi_1562789_: fp_latent_t10_;
-    var phi_1562837_: fp_latent_t10_;
-    var phi_1562845_: fp_latent_t10_;
-    var phi_1562889_: fp_latent_t10_;
-    var phi_1562897_: fp_latent_t10_;
-    var phi_1562945_: fp_latent_t10_;
-    var phi_1562953_: fp_latent_t10_;
-    var phi_1562997_: fp_latent_t10_;
-    var phi_1563005_: fp_latent_t10_;
-    var phi_1563206_: fp_latent_t10_;
-    var phi_1563216_: fp_latent_t10_;
-    var phi_1563321_: fp_latent_t10_;
-    var phi_1563329_: fp_latent_t10_;
-    var phi_1563493_: fp_latent_t10_;
-    var phi_1563501_: fp_latent_t10_;
-    var phi_1563574_: fp_latent_t10_;
-    var phi_1563582_: fp_latent_t10_;
-    var phi_1563713_: fp_latent_t10_;
-    var phi_1563721_: fp_latent_t10_;
-    var phi_1563885_: fp_latent_t10_;
-    var phi_1563893_: fp_latent_t10_;
-    var phi_1563965_: fp_latent_t10_;
-    var phi_1563973_: fp_latent_t10_;
-    var phi_1564117_: fp_latent_t10_;
-    var phi_1564125_: fp_latent_t10_;
-    var phi_1564201_: fp_latent_t10_;
-    var phi_1564209_: fp_latent_t10_;
-    var phi_1564334_: fp_latent_t10_;
-    var phi_1564342_: fp_latent_t10_;
-    var phi_1564418_: fp_latent_t10_;
-    var phi_1564426_: fp_latent_t10_;
-    var phi_1564474_: fp_latent_t10_;
-    var phi_1564482_: fp_latent_t10_;
-    var phi_1564526_: fp_latent_t10_;
-    var phi_1564534_: fp_latent_t10_;
-    var phi_1564582_: fp_latent_t10_;
-    var phi_1564590_: fp_latent_t10_;
-    var phi_1564634_: fp_latent_t10_;
-    var phi_1564642_: fp_latent_t10_;
-    var phi_1564690_: fp_latent_t10_;
-    var phi_1564698_: fp_latent_t10_;
-    var phi_1564742_: fp_latent_t10_;
-    var phi_1564750_: fp_latent_t10_;
-    var phi_1564868_: fp_latent_t10_;
-    var phi_1564876_: fp_latent_t10_;
-    var phi_1564989_: fp_latent_t10_;
-    var phi_1564997_: fp_latent_t10_;
-    var phi_1565110_: fp_latent_t10_;
-    var phi_1565118_: fp_latent_t10_;
-    var phi_1565237_: fp_latent_t10_;
-    var phi_1565245_: fp_latent_t10_;
-    var phi_1565321_: fp_latent_t10_;
-    var phi_1565329_: fp_latent_t10_;
-    var phi_1565416_: fp_latent_t10_;
-    var phi_1565424_: fp_latent_t10_;
-    var phi_1566592_: fp_latent_t10_;
-    var phi_1566600_: fp_latent_t10_;
-    var phi_1566979_: fp_latent_t11_;
-    var phi_1566990_: fp_latent_t11_;
-    var phi_1567001_: fp_latent_t11_;
-    var phi_1567012_: fp_latent_t11_;
-    var phi_1567023_: fp_latent_t11_;
-    var phi_1567034_: fp_latent_t11_;
-    var phi_1567045_: fp_latent_t11_;
-    var phi_1567056_: fp_latent_t11_;
-    var phi_1567097_: fp_latent_t12_;
-    var phi_1567100_: fp_latent_t11_;
-    var phi_1567102_: u32;
-    var phi_1567129_: fp_latent_t13_;
-    var phi_1567098_: fp_latent_t12_;
-    var phi_1567143_: fp_latent_t13_;
-    var phi_1567101_: fp_latent_t11_;
-    var phi_1567103_: u32;
-    var phi_1818533_: bool;
+    var phi_1003300_: fp_latent_t10_;
+    var phi_1003308_: fp_latent_t10_;
+    var phi_1003352_: fp_latent_t10_;
+    var phi_1003360_: fp_latent_t10_;
+    var phi_1003408_: fp_latent_t10_;
+    var phi_1003416_: fp_latent_t10_;
+    var phi_1003460_: fp_latent_t10_;
+    var phi_1003468_: fp_latent_t10_;
+    var phi_1003516_: fp_latent_t10_;
+    var phi_1003524_: fp_latent_t10_;
+    var phi_1003568_: fp_latent_t10_;
+    var phi_1003576_: fp_latent_t10_;
+    var phi_1003777_: fp_latent_t10_;
+    var phi_1003787_: fp_latent_t10_;
+    var phi_1003892_: fp_latent_t10_;
+    var phi_1003900_: fp_latent_t10_;
+    var phi_1004064_: fp_latent_t10_;
+    var phi_1004072_: fp_latent_t10_;
+    var phi_1004145_: fp_latent_t10_;
+    var phi_1004153_: fp_latent_t10_;
+    var phi_1004284_: fp_latent_t10_;
+    var phi_1004292_: fp_latent_t10_;
+    var phi_1004456_: fp_latent_t10_;
+    var phi_1004464_: fp_latent_t10_;
+    var phi_1004536_: fp_latent_t10_;
+    var phi_1004544_: fp_latent_t10_;
+    var phi_1004688_: fp_latent_t10_;
+    var phi_1004696_: fp_latent_t10_;
+    var phi_1004772_: fp_latent_t10_;
+    var phi_1004780_: fp_latent_t10_;
+    var phi_1004905_: fp_latent_t10_;
+    var phi_1004913_: fp_latent_t10_;
+    var phi_1004989_: fp_latent_t10_;
+    var phi_1004997_: fp_latent_t10_;
+    var phi_1005045_: fp_latent_t10_;
+    var phi_1005053_: fp_latent_t10_;
+    var phi_1005097_: fp_latent_t10_;
+    var phi_1005105_: fp_latent_t10_;
+    var phi_1005153_: fp_latent_t10_;
+    var phi_1005161_: fp_latent_t10_;
+    var phi_1005205_: fp_latent_t10_;
+    var phi_1005213_: fp_latent_t10_;
+    var phi_1005261_: fp_latent_t10_;
+    var phi_1005269_: fp_latent_t10_;
+    var phi_1005313_: fp_latent_t10_;
+    var phi_1005321_: fp_latent_t10_;
+    var phi_1005439_: fp_latent_t10_;
+    var phi_1005447_: fp_latent_t10_;
+    var phi_1005560_: fp_latent_t10_;
+    var phi_1005568_: fp_latent_t10_;
+    var phi_1005681_: fp_latent_t10_;
+    var phi_1005689_: fp_latent_t10_;
+    var phi_1005808_: fp_latent_t10_;
+    var phi_1005816_: fp_latent_t10_;
+    var phi_1005892_: fp_latent_t10_;
+    var phi_1005900_: fp_latent_t10_;
+    var phi_1005987_: fp_latent_t10_;
+    var phi_1005995_: fp_latent_t10_;
+    var phi_1007163_: fp_latent_t10_;
+    var phi_1007171_: fp_latent_t10_;
+    var phi_1007550_: fp_latent_t11_;
+    var phi_1007561_: fp_latent_t11_;
+    var phi_1007572_: fp_latent_t11_;
+    var phi_1007583_: fp_latent_t11_;
+    var phi_1007594_: fp_latent_t11_;
+    var phi_1007605_: fp_latent_t11_;
+    var phi_1007616_: fp_latent_t11_;
+    var phi_1007627_: fp_latent_t11_;
+    var phi_1007668_: fp_latent_t12_;
+    var phi_1007671_: fp_latent_t11_;
+    var phi_1007673_: u32;
+    var phi_1007700_: fp_latent_t13_;
+    var phi_1007669_: fp_latent_t12_;
+    var phi_1007714_: fp_latent_t13_;
+    var phi_1007672_: fp_latent_t11_;
+    var phi_1007674_: u32;
+    var phi_1221092_: bool;
     var local: fp_latent_t11_;
     var local_1: fp_latent_t11_;
-    var phi_1567233_: fp_latent_t11_;
-    var phi_1567241_: fp_latent_t11_;
-    var phi_1567423_: fp_latent_t11_;
-    var phi_1567431_: fp_latent_t11_;
-    var phi_1567447_: fp_latent_t11_;
-    var phi_1567476_: fp_latent_t11_;
-    var phi_1567484_: fp_latent_t11_;
-    var phi_1567508_: fp_latent_t11_;
-    var phi_1567537_: fp_latent_t11_;
-    var phi_1567545_: fp_latent_t11_;
-    var phi_1567588_: fp_latent_t11_;
-    var phi_1567606_: fp_latent_t11_;
-    var phi_1567626_: fp_latent_t11_;
-    var phi_1567642_: fp_latent_t14_;
-    var phi_1567696_: fp_latent_t11_;
-    var phi_1567704_: fp_latent_t11_;
-    var phi_1567984_: fp_latent_t11_;
-    var phi_1567995_: fp_latent_t11_;
-    var phi_1568006_: fp_latent_t11_;
-    var phi_1568017_: fp_latent_t11_;
-    var phi_1568028_: fp_latent_t11_;
-    var phi_1568039_: fp_latent_t11_;
-    var phi_1568050_: fp_latent_t11_;
-    var phi_1568061_: fp_latent_t11_;
-    var phi_1568102_: fp_latent_t12_;
-    var phi_1568105_: fp_latent_t11_;
-    var phi_1568107_: u32;
-    var phi_1568134_: fp_latent_t13_;
-    var phi_1568103_: fp_latent_t12_;
-    var phi_1568148_: fp_latent_t13_;
-    var phi_1568106_: fp_latent_t11_;
-    var phi_1568108_: u32;
-    var phi_1818817_: bool;
+    var phi_1007804_: fp_latent_t11_;
+    var phi_1007812_: fp_latent_t11_;
+    var phi_1007994_: fp_latent_t11_;
+    var phi_1008002_: fp_latent_t11_;
+    var phi_1008018_: fp_latent_t11_;
+    var phi_1008047_: fp_latent_t11_;
+    var phi_1008055_: fp_latent_t11_;
+    var phi_1008079_: fp_latent_t11_;
+    var phi_1008108_: fp_latent_t11_;
+    var phi_1008116_: fp_latent_t11_;
+    var phi_1008159_: fp_latent_t11_;
+    var phi_1008177_: fp_latent_t11_;
+    var phi_1008197_: fp_latent_t11_;
+    var phi_1008213_: fp_latent_t14_;
+    var phi_1008267_: fp_latent_t11_;
+    var phi_1008275_: fp_latent_t11_;
+    var phi_1008555_: fp_latent_t11_;
+    var phi_1008566_: fp_latent_t11_;
+    var phi_1008577_: fp_latent_t11_;
+    var phi_1008588_: fp_latent_t11_;
+    var phi_1008599_: fp_latent_t11_;
+    var phi_1008610_: fp_latent_t11_;
+    var phi_1008621_: fp_latent_t11_;
+    var phi_1008632_: fp_latent_t11_;
+    var phi_1008673_: fp_latent_t12_;
+    var phi_1008676_: fp_latent_t11_;
+    var phi_1008678_: u32;
+    var phi_1008705_: fp_latent_t13_;
+    var phi_1008674_: fp_latent_t12_;
+    var phi_1008719_: fp_latent_t13_;
+    var phi_1008677_: fp_latent_t11_;
+    var phi_1008679_: u32;
+    var phi_1221376_: bool;
     var local_2: fp_latent_t11_;
     var local_3: fp_latent_t11_;
-    var phi_1568238_: fp_latent_t11_;
-    var phi_1568246_: fp_latent_t11_;
-    var phi_1568428_: fp_latent_t11_;
-    var phi_1568436_: fp_latent_t11_;
-    var phi_1568452_: fp_latent_t11_;
-    var phi_1568481_: fp_latent_t11_;
-    var phi_1568489_: fp_latent_t11_;
-    var phi_1568513_: fp_latent_t11_;
-    var phi_1568542_: fp_latent_t11_;
-    var phi_1568550_: fp_latent_t11_;
-    var phi_1568593_: fp_latent_t11_;
-    var phi_1568611_: fp_latent_t11_;
-    var phi_1568631_: fp_latent_t11_;
-    var phi_1568647_: fp_latent_t14_;
-    var phi_1568701_: fp_latent_t11_;
-    var phi_1568709_: fp_latent_t11_;
-    var phi_1726532_: bool;
-    var phi_1726547_: bool;
-    var phi_1726562_: bool;
-    var phi_1726577_: bool;
-    var phi_1726592_: bool;
-    var phi_1726607_: bool;
-    var phi_1726622_: bool;
-    var phi_1726637_: bool;
-    var phi_1726652_: bool;
-    var phi_1726667_: bool;
-    var phi_1726682_: bool;
-    var phi_1726697_: bool;
-    var phi_1726712_: bool;
-    var phi_1726727_: bool;
-    var phi_1727936_: bool;
-    var phi_1728088_: array<fp_latent_t9_, 2>;
-    var phi_1728091_: array<fp_latent_t9_, 2>;
-    var phi_1728092_: bool;
-    var phi_1728100_: array<fp_latent_t9_, 2>;
-    var phi_1569276_: fp_latent_t16_;
-    var phi_1569294_: fp_latent_t16_;
-    var phi_1569315_: bool;
-    var phi_1569328_: bool;
-    var phi_1569341_: bool;
-    var phi_1569354_: bool;
-    var phi_1569367_: bool;
-    var phi_1569380_: bool;
-    var phi_1569393_: bool;
-    var phi_1569406_: bool;
-    var phi_1569437_: bool;
+    var phi_1008809_: fp_latent_t11_;
+    var phi_1008817_: fp_latent_t11_;
+    var phi_1008999_: fp_latent_t11_;
+    var phi_1009007_: fp_latent_t11_;
+    var phi_1009023_: fp_latent_t11_;
+    var phi_1009052_: fp_latent_t11_;
+    var phi_1009060_: fp_latent_t11_;
+    var phi_1009084_: fp_latent_t11_;
+    var phi_1009113_: fp_latent_t11_;
+    var phi_1009121_: fp_latent_t11_;
+    var phi_1009164_: fp_latent_t11_;
+    var phi_1009182_: fp_latent_t11_;
+    var phi_1009202_: fp_latent_t11_;
+    var phi_1009218_: fp_latent_t14_;
+    var phi_1009272_: fp_latent_t11_;
+    var phi_1009280_: fp_latent_t11_;
+    var phi_1148281_: bool;
+    var phi_1148296_: bool;
+    var phi_1148311_: bool;
+    var phi_1148326_: bool;
+    var phi_1148341_: bool;
+    var phi_1148356_: bool;
+    var phi_1148371_: bool;
+    var phi_1148386_: bool;
+    var phi_1148401_: bool;
+    var phi_1148416_: bool;
+    var phi_1148431_: bool;
+    var phi_1148446_: bool;
+    var phi_1148461_: bool;
+    var phi_1148476_: bool;
+    var phi_1149685_: bool;
+    var phi_1149837_: array<fp_latent_t9_, 2>;
+    var phi_1149840_: array<fp_latent_t9_, 2>;
+    var phi_1149841_: bool;
+    var phi_1149849_: array<fp_latent_t9_, 2>;
+    var phi_1009847_: fp_latent_t16_;
+    var phi_1009865_: fp_latent_t16_;
+    var phi_1009886_: bool;
+    var phi_1009899_: bool;
+    var phi_1009912_: bool;
+    var phi_1009925_: bool;
+    var phi_1009938_: bool;
+    var phi_1009951_: bool;
+    var phi_1009964_: bool;
+    var phi_1009977_: bool;
+    var phi_1010008_: bool;
     var words: fp_latent_words;
 
     words = words_in;
@@ -309,17 +309,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e544 = -(_e360);
             let _e545 = (_e435 >= _e363);
             if _e545 {
-                phi_1562729_ = fp_latent_t10_(_e432, _e435);
+                phi_1003300_ = fp_latent_t10_(_e432, _e435);
             } else {
-                phi_1562729_ = fp_latent_t10_(_e544, _e363);
+                phi_1003300_ = fp_latent_t10_(_e544, _e363);
             }
-            let _e549 = phi_1562729_;
+            let _e549 = phi_1003300_;
             if _e545 {
-                phi_1562737_ = fp_latent_t10_(_e544, _e363);
+                phi_1003308_ = fp_latent_t10_(_e544, _e363);
             } else {
-                phi_1562737_ = fp_latent_t10_(_e432, _e435);
+                phi_1003308_ = fp_latent_t10_(_e432, _e435);
             }
-            let _e555 = phi_1562737_;
+            let _e555 = phi_1003308_;
             let _e558 = (_e549.member_1 - _e555.member_1);
             let _e567 = (_e549.member + (_e555.member * bitcast<f32>((bitcast<u32>((127i - select(_e558, 60i, (_e558 > 60i)))) << bitcast<u32>(23i)))));
             let _e572 = bitcast<i32>(((bitcast<u32>(_e567) >> bitcast<u32>(23i)) & 255u));
@@ -328,17 +328,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e583 = -(_e396);
             let _e584 = (_e471 >= _e399);
             if _e584 {
-                phi_1562781_ = fp_latent_t10_(_e468, _e471);
+                phi_1003352_ = fp_latent_t10_(_e468, _e471);
             } else {
-                phi_1562781_ = fp_latent_t10_(_e583, _e399);
+                phi_1003352_ = fp_latent_t10_(_e583, _e399);
             }
-            let _e588 = phi_1562781_;
+            let _e588 = phi_1003352_;
             if _e584 {
-                phi_1562789_ = fp_latent_t10_(_e583, _e399);
+                phi_1003360_ = fp_latent_t10_(_e583, _e399);
             } else {
-                phi_1562789_ = fp_latent_t10_(_e468, _e471);
+                phi_1003360_ = fp_latent_t10_(_e468, _e471);
             }
-            let _e594 = phi_1562789_;
+            let _e594 = phi_1003360_;
             let _e597 = (_e588.member_1 - _e594.member_1);
             let _e606 = (_e588.member + (_e594.member * bitcast<f32>((bitcast<u32>((127i - select(_e597, 60i, (_e597 > 60i)))) << bitcast<u32>(23i)))));
             let _e611 = bitcast<i32>(((bitcast<u32>(_e606) >> bitcast<u32>(23i)) & 255u));
@@ -346,34 +346,34 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e621 = select((_e588.member_1 + (_e611 - 127i)), -32768i, (_e606 == 0f));
             let _e622 = (_e507 >= _e363);
             if _e622 {
-                phi_1562837_ = fp_latent_t10_(_e504, _e507);
+                phi_1003408_ = fp_latent_t10_(_e504, _e507);
             } else {
-                phi_1562837_ = fp_latent_t10_(_e544, _e363);
+                phi_1003408_ = fp_latent_t10_(_e544, _e363);
             }
-            let _e626 = phi_1562837_;
+            let _e626 = phi_1003408_;
             if _e622 {
-                phi_1562845_ = fp_latent_t10_(_e544, _e363);
+                phi_1003416_ = fp_latent_t10_(_e544, _e363);
             } else {
-                phi_1562845_ = fp_latent_t10_(_e504, _e507);
+                phi_1003416_ = fp_latent_t10_(_e504, _e507);
             }
-            let _e632 = phi_1562845_;
+            let _e632 = phi_1003416_;
             let _e635 = (_e626.member_1 - _e632.member_1);
             let _e644 = (_e626.member + (_e632.member * bitcast<f32>((bitcast<u32>((127i - select(_e635, 60i, (_e635 > 60i)))) << bitcast<u32>(23i)))));
             let _e649 = bitcast<i32>(((bitcast<u32>(_e644) >> bitcast<u32>(23i)) & 255u));
             let _e656 = (_e644 * bitcast<f32>((bitcast<u32>((254i - _e649)) << bitcast<u32>(23i))));
             let _e660 = (_e543 >= _e399);
             if _e660 {
-                phi_1562889_ = fp_latent_t10_(_e540, _e543);
+                phi_1003460_ = fp_latent_t10_(_e540, _e543);
             } else {
-                phi_1562889_ = fp_latent_t10_(_e583, _e399);
+                phi_1003460_ = fp_latent_t10_(_e583, _e399);
             }
-            let _e664 = phi_1562889_;
+            let _e664 = phi_1003460_;
             if _e660 {
-                phi_1562897_ = fp_latent_t10_(_e583, _e399);
+                phi_1003468_ = fp_latent_t10_(_e583, _e399);
             } else {
-                phi_1562897_ = fp_latent_t10_(_e540, _e543);
+                phi_1003468_ = fp_latent_t10_(_e540, _e543);
             }
-            let _e670 = phi_1562897_;
+            let _e670 = phi_1003468_;
             let _e673 = (_e664.member_1 - _e670.member_1);
             let _e682 = (_e664.member + (_e670.member * bitcast<f32>((bitcast<u32>((127i - select(_e673, 60i, (_e673 > 60i)))) << bitcast<u32>(23i)))));
             let _e687 = bitcast<i32>(((bitcast<u32>(_e682) >> bitcast<u32>(23i)) & 255u));
@@ -381,17 +381,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e698 = -(_e432);
             let _e699 = (_e507 >= _e435);
             if _e699 {
-                phi_1562945_ = fp_latent_t10_(_e504, _e507);
+                phi_1003516_ = fp_latent_t10_(_e504, _e507);
             } else {
-                phi_1562945_ = fp_latent_t10_(_e698, _e435);
+                phi_1003516_ = fp_latent_t10_(_e698, _e435);
             }
-            let _e703 = phi_1562945_;
+            let _e703 = phi_1003516_;
             if _e699 {
-                phi_1562953_ = fp_latent_t10_(_e698, _e435);
+                phi_1003524_ = fp_latent_t10_(_e698, _e435);
             } else {
-                phi_1562953_ = fp_latent_t10_(_e504, _e507);
+                phi_1003524_ = fp_latent_t10_(_e504, _e507);
             }
-            let _e709 = phi_1562953_;
+            let _e709 = phi_1003524_;
             let _e712 = (_e703.member_1 - _e709.member_1);
             let _e721 = (_e703.member + (_e709.member * bitcast<f32>((bitcast<u32>((127i - select(_e712, 60i, (_e712 > 60i)))) << bitcast<u32>(23i)))));
             let _e726 = bitcast<i32>(((bitcast<u32>(_e721) >> bitcast<u32>(23i)) & 255u));
@@ -399,17 +399,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e737 = -(_e468);
             let _e738 = (_e543 >= _e471);
             if _e738 {
-                phi_1562997_ = fp_latent_t10_(_e540, _e543);
+                phi_1003568_ = fp_latent_t10_(_e540, _e543);
             } else {
-                phi_1562997_ = fp_latent_t10_(_e737, _e471);
+                phi_1003568_ = fp_latent_t10_(_e737, _e471);
             }
-            let _e742 = phi_1562997_;
+            let _e742 = phi_1003568_;
             if _e738 {
-                phi_1563005_ = fp_latent_t10_(_e737, _e471);
+                phi_1003576_ = fp_latent_t10_(_e737, _e471);
             } else {
-                phi_1563005_ = fp_latent_t10_(_e540, _e543);
+                phi_1003576_ = fp_latent_t10_(_e540, _e543);
             }
-            let _e748 = phi_1563005_;
+            let _e748 = phi_1003576_;
             let _e751 = (_e742.member_1 - _e748.member_1);
             let _e760 = (_e742.member + (_e748.member * bitcast<f32>((bitcast<u32>((127i - select(_e751, 60i, (_e751 > 60i)))) << bitcast<u32>(23i)))));
             let _e765 = bitcast<i32>(((bitcast<u32>(_e760) >> bitcast<u32>(23i)) & 255u));
@@ -421,17 +421,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e795 = (_e618 * bitcast<f32>((bitcast<u32>((127i - select(_e787, 60i, (_e787 > 60i)))) << bitcast<u32>(23i))));
             let _e798 = ((_e579 == 0f) && (_e618 == 0f));
             if _e798 {
-                phi_1563206_ = fp_latent_t10_(1f, 0i);
+                phi_1003777_ = fp_latent_t10_(1f, 0i);
             } else {
-                phi_1563206_ = fp_latent_t10_(_e579, _e582);
+                phi_1003777_ = fp_latent_t10_(_e579, _e582);
             }
-            let _e801 = phi_1563206_;
+            let _e801 = phi_1003777_;
             if _e798 {
-                phi_1563216_ = fp_latent_t10_(0f, -32768i);
+                phi_1003787_ = fp_latent_t10_(0f, -32768i);
             } else {
-                phi_1563216_ = fp_latent_t10_(_e618, _e621);
+                phi_1003787_ = fp_latent_t10_(_e618, _e621);
             }
-            let _e806 = phi_1563216_;
+            let _e806 = phi_1003787_;
             let _e811 = bitcast<f32>((bitcast<u32>(_e252) & 4294963200u));
             let _e814 = bitcast<f32>((bitcast<u32>(_e694) & 4294963200u));
             let _e815 = (_e252 - _e811);
@@ -450,17 +450,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e870 = select(((_e291 + select((_e742.member_1 + (_e765 - 127i)), -32768i, (_e760 == 0f))) + (_e860 - 127i)), -32768i, (_e854 == 0f));
             let _e871 = (_e839 >= _e870);
             if _e871 {
-                phi_1563321_ = fp_latent_t10_(_e836, _e839);
+                phi_1003892_ = fp_latent_t10_(_e836, _e839);
             } else {
-                phi_1563321_ = fp_latent_t10_(_e867, _e870);
+                phi_1003892_ = fp_latent_t10_(_e867, _e870);
             }
-            let _e875 = phi_1563321_;
+            let _e875 = phi_1003892_;
             if _e871 {
-                phi_1563329_ = fp_latent_t10_(_e867, _e870);
+                phi_1003900_ = fp_latent_t10_(_e867, _e870);
             } else {
-                phi_1563329_ = fp_latent_t10_(_e836, _e839);
+                phi_1003900_ = fp_latent_t10_(_e836, _e839);
             }
-            let _e881 = phi_1563329_;
+            let _e881 = phi_1003900_;
             let _e884 = (_e875.member_1 - _e881.member_1);
             let _e893 = (_e875.member + (_e881.member * bitcast<f32>((bitcast<u32>((127i - select(_e884, 60i, (_e884 > 60i)))) << bitcast<u32>(23i)))));
             let _e898 = bitcast<i32>(((bitcast<u32>(_e893) >> bitcast<u32>(23i)) & 255u));
@@ -487,17 +487,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e993 = select(((_e291 + select((_e703.member_1 + (_e726 - 127i)), -32768i, (_e721 == 0f))) + (_e983 - 127i)), -32768i, (_e977 == 0f));
             let _e994 = (_e966 >= _e993);
             if _e994 {
-                phi_1563493_ = fp_latent_t10_(_e963, _e966);
+                phi_1004064_ = fp_latent_t10_(_e963, _e966);
             } else {
-                phi_1563493_ = fp_latent_t10_(_e990, _e993);
+                phi_1004064_ = fp_latent_t10_(_e990, _e993);
             }
-            let _e998 = phi_1563493_;
+            let _e998 = phi_1004064_;
             if _e994 {
-                phi_1563501_ = fp_latent_t10_(_e990, _e993);
+                phi_1004072_ = fp_latent_t10_(_e990, _e993);
             } else {
-                phi_1563501_ = fp_latent_t10_(_e963, _e966);
+                phi_1004072_ = fp_latent_t10_(_e963, _e966);
             }
-            let _e1004 = phi_1563501_;
+            let _e1004 = phi_1004072_;
             let _e1007 = (_e998.member_1 - _e1004.member_1);
             let _e1016 = (_e998.member + (_e1004.member * bitcast<f32>((bitcast<u32>((127i - select(_e1007, 60i, (_e1007 > 60i)))) << bitcast<u32>(23i)))));
             let _e1021 = bitcast<i32>(((bitcast<u32>(_e1016) >> bitcast<u32>(23i)) & 255u));
@@ -512,32 +512,32 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1063 = -((_e1046 * bitcast<f32>((bitcast<u32>((254i - _e1052)) << bitcast<u32>(23i)))));
             let _e1064 = (_e939 >= _e1062);
             if _e1064 {
-                phi_1563574_ = fp_latent_t10_(_e936, _e939);
+                phi_1004145_ = fp_latent_t10_(_e936, _e939);
             } else {
-                phi_1563574_ = fp_latent_t10_(_e1063, _e1062);
+                phi_1004145_ = fp_latent_t10_(_e1063, _e1062);
             }
-            let _e1068 = phi_1563574_;
+            let _e1068 = phi_1004145_;
             if _e1064 {
-                phi_1563582_ = fp_latent_t10_(_e1063, _e1062);
+                phi_1004153_ = fp_latent_t10_(_e1063, _e1062);
             } else {
-                phi_1563582_ = fp_latent_t10_(_e936, _e939);
+                phi_1004153_ = fp_latent_t10_(_e936, _e939);
             }
-            let _e1074 = phi_1563582_;
+            let _e1074 = phi_1004153_;
             let _e1077 = (_e1068.member_1 - _e1074.member_1);
             let _e1086 = (_e1068.member + (_e1074.member * bitcast<f32>((bitcast<u32>((127i - select(_e1077, 60i, (_e1077 > 60i)))) << bitcast<u32>(23i)))));
             let _e1097 = (_e1086 * bitcast<f32>((bitcast<u32>((254i - bitcast<i32>(((bitcast<u32>(_e1086) >> bitcast<u32>(23i)) & 255u)))) << bitcast<u32>(23i))));
             if _e994 {
-                phi_1563713_ = fp_latent_t10_(_e963, _e966);
+                phi_1004284_ = fp_latent_t10_(_e963, _e966);
             } else {
-                phi_1563713_ = fp_latent_t10_(_e990, _e993);
+                phi_1004284_ = fp_latent_t10_(_e990, _e993);
             }
-            let _e1101 = phi_1563713_;
+            let _e1101 = phi_1004284_;
             if _e994 {
-                phi_1563721_ = fp_latent_t10_(_e990, _e993);
+                phi_1004292_ = fp_latent_t10_(_e990, _e993);
             } else {
-                phi_1563721_ = fp_latent_t10_(_e963, _e966);
+                phi_1004292_ = fp_latent_t10_(_e963, _e966);
             }
-            let _e1107 = phi_1563721_;
+            let _e1107 = phi_1004292_;
             let _e1110 = (_e1101.member_1 - _e1107.member_1);
             let _e1119 = (_e1101.member + (_e1107.member * bitcast<f32>((bitcast<u32>((127i - select(_e1110, 60i, (_e1110 > 60i)))) << bitcast<u32>(23i)))));
             let _e1124 = bitcast<i32>(((bitcast<u32>(_e1119) >> bitcast<u32>(23i)) & 255u));
@@ -549,17 +549,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1158 = (_e1145 * bitcast<f32>((bitcast<u32>((254i - _e1151)) << bitcast<u32>(23i))));
             let _e1161 = select(((_e801.member_1 + select((_e1101.member_1 + (_e1124 - 127i)), -32768i, (_e1119 == 0f))) + (_e1151 - 127i)), -32768i, (_e1145 == 0f));
             if _e871 {
-                phi_1563885_ = fp_latent_t10_(_e836, _e839);
+                phi_1004456_ = fp_latent_t10_(_e836, _e839);
             } else {
-                phi_1563885_ = fp_latent_t10_(_e867, _e870);
+                phi_1004456_ = fp_latent_t10_(_e867, _e870);
             }
-            let _e1165 = phi_1563885_;
+            let _e1165 = phi_1004456_;
             if _e871 {
-                phi_1563893_ = fp_latent_t10_(_e867, _e870);
+                phi_1004464_ = fp_latent_t10_(_e867, _e870);
             } else {
-                phi_1563893_ = fp_latent_t10_(_e836, _e839);
+                phi_1004464_ = fp_latent_t10_(_e836, _e839);
             }
-            let _e1171 = phi_1563893_;
+            let _e1171 = phi_1004464_;
             let _e1174 = (_e1165.member_1 - _e1171.member_1);
             let _e1183 = (_e1165.member + (_e1171.member * bitcast<f32>((bitcast<u32>((127i - select(_e1174, 60i, (_e1174 > 60i)))) << bitcast<u32>(23i)))));
             let _e1188 = bitcast<i32>(((bitcast<u32>(_e1183) >> bitcast<u32>(23i)) & 255u));
@@ -572,17 +572,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1225 = select(((_e806.member_1 + select((_e1165.member_1 + (_e1188 - 127i)), -32768i, (_e1183 == 0f))) + (_e1215 - 127i)), -32768i, (_e1209 == 0f));
             let _e1226 = (_e1161 >= _e1225);
             if _e1226 {
-                phi_1563965_ = fp_latent_t10_(_e1158, _e1161);
+                phi_1004536_ = fp_latent_t10_(_e1158, _e1161);
             } else {
-                phi_1563965_ = fp_latent_t10_(_e1222, _e1225);
+                phi_1004536_ = fp_latent_t10_(_e1222, _e1225);
             }
-            let _e1230 = phi_1563965_;
+            let _e1230 = phi_1004536_;
             if _e1226 {
-                phi_1563973_ = fp_latent_t10_(_e1222, _e1225);
+                phi_1004544_ = fp_latent_t10_(_e1222, _e1225);
             } else {
-                phi_1563973_ = fp_latent_t10_(_e1158, _e1161);
+                phi_1004544_ = fp_latent_t10_(_e1158, _e1161);
             }
-            let _e1236 = phi_1563973_;
+            let _e1236 = phi_1004544_;
             let _e1239 = (_e1230.member_1 - _e1236.member_1);
             let _e1248 = (_e1230.member + (_e1236.member * bitcast<f32>((bitcast<u32>((127i - select(_e1239, 60i, (_e1239 > 60i)))) << bitcast<u32>(23i)))));
             let _e1259 = (_e1248 * bitcast<f32>((bitcast<u32>((254i - bitcast<i32>(((bitcast<u32>(_e1248) >> bitcast<u32>(23i)) & 255u)))) << bitcast<u32>(23i))));
@@ -602,17 +602,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1321 = select(((_e291 + _e435) + (_e1311 - 127i)), -32768i, (_e1305 == 0f));
             let _e1322 = (_e1294 >= _e1321);
             if _e1322 {
-                phi_1564117_ = fp_latent_t10_(_e1291, _e1294);
+                phi_1004688_ = fp_latent_t10_(_e1291, _e1294);
             } else {
-                phi_1564117_ = fp_latent_t10_(_e1318, _e1321);
+                phi_1004688_ = fp_latent_t10_(_e1318, _e1321);
             }
-            let _e1326 = phi_1564117_;
+            let _e1326 = phi_1004688_;
             if _e1322 {
-                phi_1564125_ = fp_latent_t10_(_e1318, _e1321);
+                phi_1004696_ = fp_latent_t10_(_e1318, _e1321);
             } else {
-                phi_1564125_ = fp_latent_t10_(_e1291, _e1294);
+                phi_1004696_ = fp_latent_t10_(_e1291, _e1294);
             }
-            let _e1332 = phi_1564125_;
+            let _e1332 = phi_1004696_;
             let _e1335 = (_e1326.member_1 - _e1332.member_1);
             let _e1344 = (_e1326.member + (_e1332.member * bitcast<f32>((bitcast<u32>((127i - select(_e1335, 60i, (_e1335 > 60i)))) << bitcast<u32>(23i)))));
             let _e1349 = bitcast<i32>(((bitcast<u32>(_e1344) >> bitcast<u32>(23i)) & 255u));
@@ -628,17 +628,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1390 = select(((_e327 + _e507) + (_e1380 - 127i)), -32768i, (_e1374 == 0f));
             let _e1391 = (_e1359 >= _e1390);
             if _e1391 {
-                phi_1564201_ = fp_latent_t10_(_e1356, _e1359);
+                phi_1004772_ = fp_latent_t10_(_e1356, _e1359);
             } else {
-                phi_1564201_ = fp_latent_t10_(_e1387, _e1390);
+                phi_1004772_ = fp_latent_t10_(_e1387, _e1390);
             }
-            let _e1395 = phi_1564201_;
+            let _e1395 = phi_1004772_;
             if _e1391 {
-                phi_1564209_ = fp_latent_t10_(_e1387, _e1390);
+                phi_1004780_ = fp_latent_t10_(_e1387, _e1390);
             } else {
-                phi_1564209_ = fp_latent_t10_(_e1356, _e1359);
+                phi_1004780_ = fp_latent_t10_(_e1356, _e1359);
             }
-            let _e1401 = phi_1564209_;
+            let _e1401 = phi_1004780_;
             let _e1404 = (_e1395.member_1 - _e1401.member_1);
             let _e1413 = (_e1395.member + (_e1401.member * bitcast<f32>((bitcast<u32>((127i - select(_e1404, 60i, (_e1404 > 60i)))) << bitcast<u32>(23i)))));
             let _e1418 = bitcast<i32>(((bitcast<u32>(_e1413) >> bitcast<u32>(23i)) & 255u));
@@ -657,17 +657,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1482 = select(((_e291 + _e471) + (_e1472 - 127i)), -32768i, (_e1466 == 0f));
             let _e1483 = (_e1455 >= _e1482);
             if _e1483 {
-                phi_1564334_ = fp_latent_t10_(_e1452, _e1455);
+                phi_1004905_ = fp_latent_t10_(_e1452, _e1455);
             } else {
-                phi_1564334_ = fp_latent_t10_(_e1479, _e1482);
+                phi_1004905_ = fp_latent_t10_(_e1479, _e1482);
             }
-            let _e1487 = phi_1564334_;
+            let _e1487 = phi_1004905_;
             if _e1483 {
-                phi_1564342_ = fp_latent_t10_(_e1479, _e1482);
+                phi_1004913_ = fp_latent_t10_(_e1479, _e1482);
             } else {
-                phi_1564342_ = fp_latent_t10_(_e1452, _e1455);
+                phi_1004913_ = fp_latent_t10_(_e1452, _e1455);
             }
-            let _e1493 = phi_1564342_;
+            let _e1493 = phi_1004913_;
             let _e1496 = (_e1487.member_1 - _e1493.member_1);
             let _e1505 = (_e1487.member + (_e1493.member * bitcast<f32>((bitcast<u32>((127i - select(_e1496, 60i, (_e1496 > 60i)))) << bitcast<u32>(23i)))));
             let _e1510 = bitcast<i32>(((bitcast<u32>(_e1505) >> bitcast<u32>(23i)) & 255u));
@@ -681,17 +681,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1547 = select(((_e327 + _e543) + (_e1537 - 127i)), -32768i, (_e1531 == 0f));
             let _e1548 = (_e1520 >= _e1547);
             if _e1548 {
-                phi_1564418_ = fp_latent_t10_(_e1517, _e1520);
+                phi_1004989_ = fp_latent_t10_(_e1517, _e1520);
             } else {
-                phi_1564418_ = fp_latent_t10_(_e1544, _e1547);
+                phi_1004989_ = fp_latent_t10_(_e1544, _e1547);
             }
-            let _e1552 = phi_1564418_;
+            let _e1552 = phi_1004989_;
             if _e1548 {
-                phi_1564426_ = fp_latent_t10_(_e1544, _e1547);
+                phi_1004997_ = fp_latent_t10_(_e1544, _e1547);
             } else {
-                phi_1564426_ = fp_latent_t10_(_e1517, _e1520);
+                phi_1004997_ = fp_latent_t10_(_e1517, _e1520);
             }
-            let _e1558 = phi_1564426_;
+            let _e1558 = phi_1004997_;
             let _e1561 = (_e1552.member_1 - _e1558.member_1);
             let _e1570 = (_e1552.member + (_e1558.member * bitcast<f32>((bitcast<u32>((127i - select(_e1561, 60i, (_e1561 > 60i)))) << bitcast<u32>(23i)))));
             let _e1575 = bitcast<i32>(((bitcast<u32>(_e1570) >> bitcast<u32>(23i)) & 255u));
@@ -699,17 +699,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1586 = -((_e1413 * bitcast<f32>((bitcast<u32>((254i - _e1418)) << bitcast<u32>(23i)))));
             let _e1587 = (_e363 >= _e1428);
             if _e1587 {
-                phi_1564474_ = fp_latent_t10_(_e360, _e363);
+                phi_1005045_ = fp_latent_t10_(_e360, _e363);
             } else {
-                phi_1564474_ = fp_latent_t10_(_e1586, _e1428);
+                phi_1005045_ = fp_latent_t10_(_e1586, _e1428);
             }
-            let _e1591 = phi_1564474_;
+            let _e1591 = phi_1005045_;
             if _e1587 {
-                phi_1564482_ = fp_latent_t10_(_e1586, _e1428);
+                phi_1005053_ = fp_latent_t10_(_e1586, _e1428);
             } else {
-                phi_1564482_ = fp_latent_t10_(_e360, _e363);
+                phi_1005053_ = fp_latent_t10_(_e360, _e363);
             }
-            let _e1597 = phi_1564482_;
+            let _e1597 = phi_1005053_;
             let _e1600 = (_e1591.member_1 - _e1597.member_1);
             let _e1609 = (_e1591.member + (_e1597.member * bitcast<f32>((bitcast<u32>((127i - select(_e1600, 60i, (_e1600 > 60i)))) << bitcast<u32>(23i)))));
             let _e1614 = bitcast<i32>(((bitcast<u32>(_e1609) >> bitcast<u32>(23i)) & 255u));
@@ -718,17 +718,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1625 = -((_e1570 * bitcast<f32>((bitcast<u32>((254i - _e1575)) << bitcast<u32>(23i)))));
             let _e1626 = (_e399 >= _e1585);
             if _e1626 {
-                phi_1564526_ = fp_latent_t10_(_e396, _e399);
+                phi_1005097_ = fp_latent_t10_(_e396, _e399);
             } else {
-                phi_1564526_ = fp_latent_t10_(_e1625, _e1585);
+                phi_1005097_ = fp_latent_t10_(_e1625, _e1585);
             }
-            let _e1630 = phi_1564526_;
+            let _e1630 = phi_1005097_;
             if _e1626 {
-                phi_1564534_ = fp_latent_t10_(_e1625, _e1585);
+                phi_1005105_ = fp_latent_t10_(_e1625, _e1585);
             } else {
-                phi_1564534_ = fp_latent_t10_(_e396, _e399);
+                phi_1005105_ = fp_latent_t10_(_e396, _e399);
             }
-            let _e1636 = phi_1564534_;
+            let _e1636 = phi_1005105_;
             let _e1639 = (_e1630.member_1 - _e1636.member_1);
             let _e1648 = (_e1630.member + (_e1636.member * bitcast<f32>((bitcast<u32>((127i - select(_e1639, 60i, (_e1639 > 60i)))) << bitcast<u32>(23i)))));
             let _e1653 = bitcast<i32>(((bitcast<u32>(_e1648) >> bitcast<u32>(23i)) & 255u));
@@ -736,17 +736,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1663 = select((_e1630.member_1 + (_e1653 - 127i)), -32768i, (_e1648 == 0f));
             let _e1664 = (_e435 >= _e1428);
             if _e1664 {
-                phi_1564582_ = fp_latent_t10_(_e432, _e435);
+                phi_1005153_ = fp_latent_t10_(_e432, _e435);
             } else {
-                phi_1564582_ = fp_latent_t10_(_e1586, _e1428);
+                phi_1005153_ = fp_latent_t10_(_e1586, _e1428);
             }
-            let _e1668 = phi_1564582_;
+            let _e1668 = phi_1005153_;
             if _e1664 {
-                phi_1564590_ = fp_latent_t10_(_e1586, _e1428);
+                phi_1005161_ = fp_latent_t10_(_e1586, _e1428);
             } else {
-                phi_1564590_ = fp_latent_t10_(_e432, _e435);
+                phi_1005161_ = fp_latent_t10_(_e432, _e435);
             }
-            let _e1674 = phi_1564590_;
+            let _e1674 = phi_1005161_;
             let _e1677 = (_e1668.member_1 - _e1674.member_1);
             let _e1686 = (_e1668.member + (_e1674.member * bitcast<f32>((bitcast<u32>((127i - select(_e1677, 60i, (_e1677 > 60i)))) << bitcast<u32>(23i)))));
             let _e1691 = bitcast<i32>(((bitcast<u32>(_e1686) >> bitcast<u32>(23i)) & 255u));
@@ -754,17 +754,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1701 = select((_e1668.member_1 + (_e1691 - 127i)), -32768i, (_e1686 == 0f));
             let _e1702 = (_e471 >= _e1585);
             if _e1702 {
-                phi_1564634_ = fp_latent_t10_(_e468, _e471);
+                phi_1005205_ = fp_latent_t10_(_e468, _e471);
             } else {
-                phi_1564634_ = fp_latent_t10_(_e1625, _e1585);
+                phi_1005205_ = fp_latent_t10_(_e1625, _e1585);
             }
-            let _e1706 = phi_1564634_;
+            let _e1706 = phi_1005205_;
             if _e1702 {
-                phi_1564642_ = fp_latent_t10_(_e1625, _e1585);
+                phi_1005213_ = fp_latent_t10_(_e1625, _e1585);
             } else {
-                phi_1564642_ = fp_latent_t10_(_e468, _e471);
+                phi_1005213_ = fp_latent_t10_(_e468, _e471);
             }
-            let _e1712 = phi_1564642_;
+            let _e1712 = phi_1005213_;
             let _e1715 = (_e1706.member_1 - _e1712.member_1);
             let _e1724 = (_e1706.member + (_e1712.member * bitcast<f32>((bitcast<u32>((127i - select(_e1715, 60i, (_e1715 > 60i)))) << bitcast<u32>(23i)))));
             let _e1729 = bitcast<i32>(((bitcast<u32>(_e1724) >> bitcast<u32>(23i)) & 255u));
@@ -772,17 +772,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1739 = select((_e1706.member_1 + (_e1729 - 127i)), -32768i, (_e1724 == 0f));
             let _e1740 = (_e507 >= _e1428);
             if _e1740 {
-                phi_1564690_ = fp_latent_t10_(_e504, _e507);
+                phi_1005261_ = fp_latent_t10_(_e504, _e507);
             } else {
-                phi_1564690_ = fp_latent_t10_(_e1586, _e1428);
+                phi_1005261_ = fp_latent_t10_(_e1586, _e1428);
             }
-            let _e1744 = phi_1564690_;
+            let _e1744 = phi_1005261_;
             if _e1740 {
-                phi_1564698_ = fp_latent_t10_(_e1586, _e1428);
+                phi_1005269_ = fp_latent_t10_(_e1586, _e1428);
             } else {
-                phi_1564698_ = fp_latent_t10_(_e504, _e507);
+                phi_1005269_ = fp_latent_t10_(_e504, _e507);
             }
-            let _e1750 = phi_1564698_;
+            let _e1750 = phi_1005269_;
             let _e1753 = (_e1744.member_1 - _e1750.member_1);
             let _e1762 = (_e1744.member + (_e1750.member * bitcast<f32>((bitcast<u32>((127i - select(_e1753, 60i, (_e1753 > 60i)))) << bitcast<u32>(23i)))));
             let _e1767 = bitcast<i32>(((bitcast<u32>(_e1762) >> bitcast<u32>(23i)) & 255u));
@@ -790,17 +790,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1777 = select((_e1744.member_1 + (_e1767 - 127i)), -32768i, (_e1762 == 0f));
             let _e1778 = (_e543 >= _e1585);
             if _e1778 {
-                phi_1564742_ = fp_latent_t10_(_e540, _e543);
+                phi_1005313_ = fp_latent_t10_(_e540, _e543);
             } else {
-                phi_1564742_ = fp_latent_t10_(_e1625, _e1585);
+                phi_1005313_ = fp_latent_t10_(_e1625, _e1585);
             }
-            let _e1782 = phi_1564742_;
+            let _e1782 = phi_1005313_;
             if _e1778 {
-                phi_1564750_ = fp_latent_t10_(_e1625, _e1585);
+                phi_1005321_ = fp_latent_t10_(_e1625, _e1585);
             } else {
-                phi_1564750_ = fp_latent_t10_(_e540, _e543);
+                phi_1005321_ = fp_latent_t10_(_e540, _e543);
             }
-            let _e1788 = phi_1564750_;
+            let _e1788 = phi_1005321_;
             let _e1791 = (_e1782.member_1 - _e1788.member_1);
             let _e1800 = (_e1782.member + (_e1788.member * bitcast<f32>((bitcast<u32>((127i - select(_e1791, 60i, (_e1791 > 60i)))) << bitcast<u32>(23i)))));
             let _e1805 = bitcast<i32>(((bitcast<u32>(_e1800) >> bitcast<u32>(23i)) & 255u));
@@ -820,17 +820,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1867 = select(((_e1663 + _e1663) + (_e1857 - 127i)), -32768i, (_e1851 == 0f));
             let _e1868 = (_e1841 >= _e1867);
             if _e1868 {
-                phi_1564868_ = fp_latent_t10_(_e1838, _e1841);
+                phi_1005439_ = fp_latent_t10_(_e1838, _e1841);
             } else {
-                phi_1564868_ = fp_latent_t10_(_e1864, _e1867);
+                phi_1005439_ = fp_latent_t10_(_e1864, _e1867);
             }
-            let _e1872 = phi_1564868_;
+            let _e1872 = phi_1005439_;
             if _e1868 {
-                phi_1564876_ = fp_latent_t10_(_e1864, _e1867);
+                phi_1005447_ = fp_latent_t10_(_e1864, _e1867);
             } else {
-                phi_1564876_ = fp_latent_t10_(_e1838, _e1841);
+                phi_1005447_ = fp_latent_t10_(_e1838, _e1841);
             }
-            let _e1878 = phi_1564876_;
+            let _e1878 = phi_1005447_;
             let _e1881 = (_e1872.member_1 - _e1878.member_1);
             let _e1890 = (_e1872.member + (_e1878.member * bitcast<f32>((bitcast<u32>((127i - select(_e1881, 60i, (_e1881 > 60i)))) << bitcast<u32>(23i)))));
             let _e1895 = bitcast<i32>(((bitcast<u32>(_e1890) >> bitcast<u32>(23i)) & 255u));
@@ -849,17 +849,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e1957 = select(((_e1739 + _e1739) + (_e1947 - 127i)), -32768i, (_e1941 == 0f));
             let _e1958 = (_e1931 >= _e1957);
             if _e1958 {
-                phi_1564989_ = fp_latent_t10_(_e1928, _e1931);
+                phi_1005560_ = fp_latent_t10_(_e1928, _e1931);
             } else {
-                phi_1564989_ = fp_latent_t10_(_e1954, _e1957);
+                phi_1005560_ = fp_latent_t10_(_e1954, _e1957);
             }
-            let _e1962 = phi_1564989_;
+            let _e1962 = phi_1005560_;
             if _e1958 {
-                phi_1564997_ = fp_latent_t10_(_e1954, _e1957);
+                phi_1005568_ = fp_latent_t10_(_e1954, _e1957);
             } else {
-                phi_1564997_ = fp_latent_t10_(_e1928, _e1931);
+                phi_1005568_ = fp_latent_t10_(_e1928, _e1931);
             }
-            let _e1968 = phi_1564997_;
+            let _e1968 = phi_1005568_;
             let _e1971 = (_e1962.member_1 - _e1968.member_1);
             let _e1980 = (_e1962.member + (_e1968.member * bitcast<f32>((bitcast<u32>((127i - select(_e1971, 60i, (_e1971 > 60i)))) << bitcast<u32>(23i)))));
             let _e1985 = bitcast<i32>(((bitcast<u32>(_e1980) >> bitcast<u32>(23i)) & 255u));
@@ -878,17 +878,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e2047 = select(((_e1815 + _e1815) + (_e2037 - 127i)), -32768i, (_e2031 == 0f));
             let _e2048 = (_e2021 >= _e2047);
             if _e2048 {
-                phi_1565110_ = fp_latent_t10_(_e2018, _e2021);
+                phi_1005681_ = fp_latent_t10_(_e2018, _e2021);
             } else {
-                phi_1565110_ = fp_latent_t10_(_e2044, _e2047);
+                phi_1005681_ = fp_latent_t10_(_e2044, _e2047);
             }
-            let _e2052 = phi_1565110_;
+            let _e2052 = phi_1005681_;
             if _e2048 {
-                phi_1565118_ = fp_latent_t10_(_e2044, _e2047);
+                phi_1005689_ = fp_latent_t10_(_e2044, _e2047);
             } else {
-                phi_1565118_ = fp_latent_t10_(_e2018, _e2021);
+                phi_1005689_ = fp_latent_t10_(_e2018, _e2021);
             }
-            let _e2058 = phi_1565118_;
+            let _e2058 = phi_1005689_;
             let _e2061 = (_e2052.member_1 - _e2058.member_1);
             let _e2070 = (_e2052.member + (_e2058.member * bitcast<f32>((bitcast<u32>((127i - select(_e2061, 60i, (_e2061 > 60i)))) << bitcast<u32>(23i)))));
             let _e2075 = bitcast<i32>(((bitcast<u32>(_e2070) >> bitcast<u32>(23i)) & 255u));
@@ -907,17 +907,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e2139 = select(((_e291 + select((_e1962.member_1 + (_e1985 - 127i)), -32768i, (_e1980 == 0f))) + (_e2129 - 127i)), -32768i, (_e2123 == 0f));
             let _e2140 = (_e2112 >= _e2139);
             if _e2140 {
-                phi_1565237_ = fp_latent_t10_(_e2109, _e2112);
+                phi_1005808_ = fp_latent_t10_(_e2109, _e2112);
             } else {
-                phi_1565237_ = fp_latent_t10_(_e2136, _e2139);
+                phi_1005808_ = fp_latent_t10_(_e2136, _e2139);
             }
-            let _e2144 = phi_1565237_;
+            let _e2144 = phi_1005808_;
             if _e2140 {
-                phi_1565245_ = fp_latent_t10_(_e2136, _e2139);
+                phi_1005816_ = fp_latent_t10_(_e2136, _e2139);
             } else {
-                phi_1565245_ = fp_latent_t10_(_e2109, _e2112);
+                phi_1005816_ = fp_latent_t10_(_e2109, _e2112);
             }
-            let _e2150 = phi_1565245_;
+            let _e2150 = phi_1005816_;
             let _e2153 = (_e2144.member_1 - _e2150.member_1);
             let _e2162 = (_e2144.member + (_e2150.member * bitcast<f32>((bitcast<u32>((127i - select(_e2153, 60i, (_e2153 > 60i)))) << bitcast<u32>(23i)))));
             let _e2167 = bitcast<i32>(((bitcast<u32>(_e2162) >> bitcast<u32>(23i)) & 255u));
@@ -931,17 +931,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e2204 = select(((_e327 + select((_e2052.member_1 + (_e2075 - 127i)), -32768i, (_e2070 == 0f))) + (_e2194 - 127i)), -32768i, (_e2188 == 0f));
             let _e2205 = (_e2177 >= _e2204);
             if _e2205 {
-                phi_1565321_ = fp_latent_t10_(_e2174, _e2177);
+                phi_1005892_ = fp_latent_t10_(_e2174, _e2177);
             } else {
-                phi_1565321_ = fp_latent_t10_(_e2201, _e2204);
+                phi_1005892_ = fp_latent_t10_(_e2201, _e2204);
             }
-            let _e2209 = phi_1565321_;
+            let _e2209 = phi_1005892_;
             if _e2205 {
-                phi_1565329_ = fp_latent_t10_(_e2201, _e2204);
+                phi_1005900_ = fp_latent_t10_(_e2201, _e2204);
             } else {
-                phi_1565329_ = fp_latent_t10_(_e2174, _e2177);
+                phi_1005900_ = fp_latent_t10_(_e2174, _e2177);
             }
-            let _e2215 = phi_1565329_;
+            let _e2215 = phi_1005900_;
             let _e2218 = (_e2209.member_1 - _e2215.member_1);
             let _e2227 = (_e2209.member + (_e2215.member * bitcast<f32>((bitcast<u32>((127i - select(_e2218, 60i, (_e2218 > 60i)))) << bitcast<u32>(23i)))));
             let _e2232 = bitcast<i32>(((bitcast<u32>(_e2227) >> bitcast<u32>(23i)) & 255u));
@@ -949,17 +949,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e2242 = select((_e2209.member_1 + (_e2232 - 127i)), -32768i, (_e2227 == 0f));
             let _e2243 = (_e2242 >= 0i);
             if _e2243 {
-                phi_1565416_ = fp_latent_t10_(_e2239, _e2242);
+                phi_1005987_ = fp_latent_t10_(_e2239, _e2242);
             } else {
-                phi_1565416_ = fp_latent_t10_(-1f, 0i);
+                phi_1005987_ = fp_latent_t10_(-1f, 0i);
             }
-            let _e2246 = phi_1565416_;
+            let _e2246 = phi_1005987_;
             if _e2243 {
-                phi_1565424_ = fp_latent_t10_(-1f, 0i);
+                phi_1005995_ = fp_latent_t10_(-1f, 0i);
             } else {
-                phi_1565424_ = fp_latent_t10_(_e2239, _e2242);
+                phi_1005995_ = fp_latent_t10_(_e2239, _e2242);
             }
-            let _e2251 = phi_1565424_;
+            let _e2251 = phi_1005995_;
             let _e2254 = (_e2246.member_1 - _e2251.member_1);
             let _e2263 = (_e2246.member + (_e2251.member * bitcast<f32>((bitcast<u32>((127i - select(_e2254, 60i, (_e2254 > 60i)))) << bitcast<u32>(23i)))));
             let _e2268 = bitcast<i32>(((bitcast<u32>(_e2263) >> bitcast<u32>(23i)) & 255u));
@@ -1032,17 +1032,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e2616 = fma(_e2589, _e2582, -((_e2591 * _e2581)));
             let _e2617 = (_e255 >= _e291);
             if _e2617 {
-                phi_1566592_ = fp_latent_t10_(_e252, _e255);
+                phi_1007163_ = fp_latent_t10_(_e252, _e255);
             } else {
-                phi_1566592_ = fp_latent_t10_(_e288, _e291);
+                phi_1007163_ = fp_latent_t10_(_e288, _e291);
             }
-            let _e2621 = phi_1566592_;
+            let _e2621 = phi_1007163_;
             if _e2617 {
-                phi_1566600_ = fp_latent_t10_(_e288, _e291);
+                phi_1007171_ = fp_latent_t10_(_e288, _e291);
             } else {
-                phi_1566600_ = fp_latent_t10_(_e252, _e255);
+                phi_1007171_ = fp_latent_t10_(_e252, _e255);
             }
-            let _e2627 = phi_1566600_;
+            let _e2627 = phi_1007171_;
             let _e2630 = (_e2621.member_1 - _e2627.member_1);
             let _e2639 = (_e2621.member + (_e2627.member * bitcast<f32>((bitcast<u32>((127i - select(_e2630, 60i, (_e2630 > 60i)))) << bitcast<u32>(23i)))));
             let _e2644 = bitcast<i32>(((bitcast<u32>(_e2639) >> bitcast<u32>(23i)) & 255u));
@@ -1095,111 +1095,111 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e2798 = (_e2769 && (_e2775 >= (15u * _e2758)));
             let _e2813 = (((((((select(0u, 1u, _e2777) + select(0u, 1u, _e2780)) + select(0u, 1u, _e2783)) + select(0u, 1u, _e2786)) + select(0u, 1u, _e2789)) + select(0u, 1u, _e2792)) + select(0u, 1u, _e2795)) + select(0u, 1u, _e2798));
             if _e2777 {
-                phi_1566979_ = fp_latent_t11_(534100634u, 2888789446u);
+                phi_1007550_ = fp_latent_t11_(534100634u, 2888789446u);
             } else {
-                phi_1566979_ = fp_latent_t11_(0u, 0u);
+                phi_1007550_ = fp_latent_t11_(0u, 0u);
             }
-            let _e2815 = phi_1566979_;
+            let _e2815 = phi_1007550_;
             if _e2780 {
-                phi_1566990_ = fp_latent_t11_(1052175346u, 1493285573u);
+                phi_1007561_ = fp_latent_t11_(1052175346u, 1493285573u);
             } else {
-                phi_1566990_ = _e2815;
+                phi_1007561_ = _e2815;
             }
-            let _e2817 = phi_1566990_;
+            let _e2817 = phi_1007561_;
             if _e2783 {
-                phi_1567001_ = fp_latent_t11_(1540908295u, 2474361402u);
+                phi_1007572_ = fp_latent_t11_(1540908295u, 2474361402u);
             } else {
-                phi_1567001_ = _e2817;
+                phi_1007572_ = _e2817;
             }
-            let _e2819 = phi_1567001_;
+            let _e2819 = phi_1007572_;
             if _e2786 {
-                phi_1567012_ = fp_latent_t11_(1991351317u, 2263694755u);
+                phi_1007583_ = fp_latent_t11_(1991351317u, 2263694755u);
             } else {
-                phi_1567012_ = _e2819;
+                phi_1007583_ = _e2819;
             }
-            let _e2821 = phi_1567012_;
+            let _e2821 = phi_1007583_;
             if _e2789 {
-                phi_1567023_ = fp_latent_t11_(2399165790u, 4160069531u);
+                phi_1007594_ = fp_latent_t11_(2399165790u, 4160069531u);
             } else {
-                phi_1567023_ = _e2821;
+                phi_1007594_ = _e2821;
             }
-            let _e2823 = phi_1567023_;
+            let _e2823 = phi_1007594_;
             if _e2792 {
-                phi_1567034_ = fp_latent_t11_(2763816217u, 888604964u);
+                phi_1007605_ = fp_latent_t11_(2763816217u, 888604964u);
             } else {
-                phi_1567034_ = _e2823;
+                phi_1007605_ = _e2823;
             }
-            let _e2825 = phi_1567034_;
+            let _e2825 = phi_1007605_;
             if _e2795 {
-                phi_1567045_ = fp_latent_t11_(3087351339u, 3258031732u);
+                phi_1007616_ = fp_latent_t11_(3087351339u, 3258031732u);
             } else {
-                phi_1567045_ = _e2825;
+                phi_1007616_ = _e2825;
             }
-            let _e2827 = phi_1567045_;
+            let _e2827 = phi_1007616_;
             if _e2798 {
-                phi_1567056_ = fp_latent_t11_(3373259426u, 560513589u);
+                phi_1007627_ = fp_latent_t11_(3373259426u, 560513589u);
             } else {
-                phi_1567056_ = _e2827;
+                phi_1007627_ = _e2827;
             }
-            let _e2829 = phi_1567056_;
+            let _e2829 = phi_1007627_;
             let _e2832 = (_e2736 >= _e2758);
             let _e2840 = (_e2758 << bitcast<u32>(4i));
             let _e2844 = ((_e2775 << bitcast<u32>(3i)) - (_e2813 * _e2840));
             let _e2847 = ((_e2844 >> bitcast<u32>(31i)) == 1u);
             let _e2854 = (_e2813 == 0u);
             let _e2856 = select(((_e2840 << bitcast<u32>(3i)) + (_e2813 * _e2775)), select(_e2758, (_e2758 << bitcast<u32>(1i)), _e2832), _e2854);
-            phi_1567097_ = fp_latent_t12_(0i, 64i);
-            phi_1567100_ = fp_latent_t11_(0u, 0u);
-            phi_1567102_ = select(select(_e2844, (0u - _e2844), _e2847), _e2736, _e2854);
+            phi_1007668_ = fp_latent_t12_(0i, 64i);
+            phi_1007671_ = fp_latent_t11_(0u, 0u);
+            phi_1007673_ = select(select(_e2844, (0u - _e2844), _e2847), _e2736, _e2854);
             loop {
-                let _e2858 = phi_1567097_;
-                let _e2860 = phi_1567100_;
-                let _e2862 = phi_1567102_;
+                let _e2858 = phi_1007668_;
+                let _e2860 = phi_1007671_;
+                let _e2862 = phi_1007673_;
                 local = _e2860;
                 local_1 = _e2860;
                 if (_e2858.member < _e2858.member_1) {
                     let _e2868 = (_e2858.member + 1i);
                     if select(false, true, ((false == (_e2868 > _e2858.member)) != false)) {
-                        phi_1567129_ = fp_latent_t13_(0u, fp_latent_t13_().member_1);
+                        phi_1007700_ = fp_latent_t13_(0u, fp_latent_t13_().member_1);
                     } else {
-                        phi_1567129_ = fp_latent_t13_(1u, _e2868);
+                        phi_1007700_ = fp_latent_t13_(1u, _e2868);
                     }
-                    let _e2877 = phi_1567129_;
+                    let _e2877 = phi_1007700_;
                     if (bitcast<i32>(_e2877.member) != 0i) {
                     } else {
-                        phi_1818533_ = true;
+                        phi_1221092_ = true;
                         break;
                     }
-                    phi_1567098_ = fp_latent_t12_(_e2877.member_1, _e2858.member_1);
-                    phi_1567143_ = fp_latent_t13_(1u, _e2858.member);
+                    phi_1007669_ = fp_latent_t12_(_e2877.member_1, _e2858.member_1);
+                    phi_1007714_ = fp_latent_t13_(1u, _e2858.member);
                 } else {
-                    phi_1567098_ = _e2858;
-                    phi_1567143_ = fp_latent_t13_(0u, fp_latent_t13_().member_1);
+                    phi_1007669_ = _e2858;
+                    phi_1007714_ = fp_latent_t13_(0u, fp_latent_t13_().member_1);
                 }
-                let _e2886 = phi_1567098_;
-                let _e2888 = phi_1567143_;
+                let _e2886 = phi_1007669_;
+                let _e2888 = phi_1007714_;
                 let _e2891 = (bitcast<i32>(_e2888.member) != 0i);
                 if _e2891 {
                     let _e2896 = (_e2862 << bitcast<u32>(1i));
                     let _e2898 = (((_e2862 >> bitcast<u32>(31i)) == 1u) || (_e2896 >= _e2856));
-                    phi_1567101_ = fp_latent_t11_(((_e2860.member << bitcast<u32>(1i)) | (_e2860.member_1 >> bitcast<u32>(31i))), ((_e2860.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e2898)));
-                    phi_1567103_ = select(_e2896, (_e2896 - _e2856), _e2898);
+                    phi_1007672_ = fp_latent_t11_(((_e2860.member << bitcast<u32>(1i)) | (_e2860.member_1 >> bitcast<u32>(31i))), ((_e2860.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e2898)));
+                    phi_1007674_ = select(_e2896, (_e2896 - _e2856), _e2898);
                 } else {
-                    phi_1567101_ = fp_latent_t11_();
-                    phi_1567103_ = u32();
+                    phi_1007672_ = fp_latent_t11_();
+                    phi_1007674_ = u32();
                 }
-                let _e2914 = phi_1567101_;
-                let _e2916 = phi_1567103_;
+                let _e2914 = phi_1007672_;
+                let _e2916 = phi_1007674_;
                 continue;
                 continuing {
-                    phi_1567097_ = _e2886;
-                    phi_1567100_ = _e2914;
-                    phi_1567102_ = _e2916;
-                    phi_1818533_ = false;
+                    phi_1007668_ = _e2886;
+                    phi_1007671_ = _e2914;
+                    phi_1007673_ = _e2916;
+                    phi_1221092_ = false;
                     break if !(_e2891);
                 }
             }
-            let _e2919 = phi_1818533_;
+            let _e2919 = phi_1221092_;
             if _e2919 {
                 break;
             }
@@ -1213,17 +1213,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e2952 = (_e2944 & 31u);
             let _e2957 = (_e2924.member_1 << bitcast<u32>(_e2952));
             if (_e2940 >= 32u) {
-                phi_1567233_ = fp_latent_t11_(_e2957, 0u);
+                phi_1007804_ = fp_latent_t11_(_e2957, 0u);
             } else {
-                phi_1567233_ = fp_latent_t11_(((_e2921.member << bitcast<u32>(_e2952)) | select((_e2924.member_1 >> bitcast<u32>((((32u - _e2944) & 31u) & 31u))), 0u, (_e2944 == 0u))), _e2957);
+                phi_1007804_ = fp_latent_t11_(((_e2921.member << bitcast<u32>(_e2952)) | select((_e2924.member_1 >> bitcast<u32>((((32u - _e2944) & 31u) & 31u))), 0u, (_e2944 == 0u))), _e2957);
             }
-            let _e2963 = phi_1567233_;
+            let _e2963 = phi_1007804_;
             if (_e2940 >= 64u) {
-                phi_1567241_ = fp_latent_t11_(0u, 0u);
+                phi_1007812_ = fp_latent_t11_(0u, 0u);
             } else {
-                phi_1567241_ = _e2963;
+                phi_1007812_ = _e2963;
             }
-            let _e2965 = phi_1567241_;
+            let _e2965 = phi_1007812_;
             let _e2969 = (_e2965.member >> bitcast<u32>(16i));
             let _e2970 = (_e2965.member & 65535u);
             let _e2972 = (_e2970 * _e2969);
@@ -1270,87 +1270,87 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e3136 = ((((_e2969 * _e3116) + (_e3119 >> bitcast<u32>(16i))) + (_e3120 >> bitcast<u32>(16i))) + (_e3127 >> bitcast<u32>(16i)));
             let _e3149 = (_e3136 >> bitcast<u32>(_e2994));
             if _e2992 {
-                phi_1567423_ = fp_latent_t11_(0u, _e3149);
+                phi_1007994_ = fp_latent_t11_(0u, _e3149);
             } else {
-                phi_1567423_ = fp_latent_t11_(_e3149, ((((_e3118 & 65535u) | (_e3127 << bitcast<u32>(16i))) >> bitcast<u32>(_e2994)) | select((_e3136 << bitcast<u32>((((32u - _e2993) & 31u) & 31u))), 0u, (_e2993 == 0u))));
+                phi_1007994_ = fp_latent_t11_(_e3149, ((((_e3118 & 65535u) | (_e3127 << bitcast<u32>(16i))) >> bitcast<u32>(_e2994)) | select((_e3136 << bitcast<u32>((((32u - _e2993) & 31u) & 31u))), 0u, (_e2993 == 0u))));
             }
-            let _e3157 = phi_1567423_;
+            let _e3157 = phi_1007994_;
             if (_e2991 >= 64u) {
-                phi_1567431_ = fp_latent_t11_(0u, 0u);
+                phi_1008002_ = fp_latent_t11_(0u, 0u);
             } else {
-                phi_1567431_ = _e3157;
+                phi_1008002_ = _e3157;
             }
-            let _e3159 = phi_1567431_;
+            let _e3159 = phi_1008002_;
             if _e2765 {
-                phi_1567447_ = fp_latent_t11_(0u, 0u);
+                phi_1008018_ = fp_latent_t11_(0u, 0u);
             } else {
-                phi_1567447_ = fp_latent_t11_(((_e2965.member - _e3159.member) - select(0u, 1u, (_e2965.member_1 < _e3159.member_1))), (_e2965.member_1 - _e3159.member_1));
+                phi_1008018_ = fp_latent_t11_(((_e2965.member - _e3159.member) - select(0u, 1u, (_e2965.member_1 < _e3159.member_1))), (_e2965.member_1 - _e3159.member_1));
             }
-            let _e3169 = phi_1567447_;
+            let _e3169 = phi_1008018_;
             let _e3173 = bitcast<u32>(-(_e2943));
             let _e3174 = (_e3173 & 31u);
             let _e3182 = (_e3174 & 31u);
             let _e3184 = (_e3169.member >> bitcast<u32>(_e3182));
             if (_e3173 >= 32u) {
-                phi_1567476_ = fp_latent_t11_(0u, _e3184);
+                phi_1008047_ = fp_latent_t11_(0u, _e3184);
             } else {
-                phi_1567476_ = fp_latent_t11_(_e3184, ((_e3169.member_1 >> bitcast<u32>(_e3182)) | select((_e3169.member << bitcast<u32>((((32u - _e3174) & 31u) & 31u))), 0u, (_e3174 == 0u))));
+                phi_1008047_ = fp_latent_t11_(_e3184, ((_e3169.member_1 >> bitcast<u32>(_e3182)) | select((_e3169.member << bitcast<u32>((((32u - _e3174) & 31u) & 31u))), 0u, (_e3174 == 0u))));
             }
-            let _e3193 = phi_1567476_;
+            let _e3193 = phi_1008047_;
             if (_e3173 >= 64u) {
-                phi_1567484_ = fp_latent_t11_(0u, 0u);
+                phi_1008055_ = fp_latent_t11_(0u, 0u);
             } else {
-                phi_1567484_ = _e3193;
+                phi_1008055_ = _e3193;
             }
-            let _e3195 = phi_1567484_;
+            let _e3195 = phi_1008055_;
             let _e3203 = (_e2829.member_1 + _e3195.member_1);
             if _e2847 {
-                phi_1567508_ = fp_latent_t11_(((_e2829.member - _e3195.member) - select(0u, 1u, (_e2829.member_1 < _e3195.member_1))), (_e2829.member_1 - _e3195.member_1));
+                phi_1008079_ = fp_latent_t11_(((_e2829.member - _e3195.member) - select(0u, 1u, (_e2829.member_1 < _e3195.member_1))), (_e2829.member_1 - _e3195.member_1));
             } else {
-                phi_1567508_ = fp_latent_t11_(((_e2829.member + _e3195.member) + select(0u, 1u, (_e3203 < _e2829.member_1))), _e3203);
+                phi_1008079_ = fp_latent_t11_(((_e2829.member + _e3195.member) + select(0u, 1u, (_e3203 < _e2829.member_1))), _e3203);
             }
-            let _e3211 = phi_1567508_;
+            let _e3211 = phi_1008079_;
             let _e3215 = bitcast<u32>((2i - _e2943));
             let _e3216 = (_e3215 & 31u);
             let _e3224 = (_e3216 & 31u);
             let _e3226 = (_e3169.member >> bitcast<u32>(_e3224));
             if (_e3215 >= 32u) {
-                phi_1567537_ = fp_latent_t11_(0u, _e3226);
+                phi_1008108_ = fp_latent_t11_(0u, _e3226);
             } else {
-                phi_1567537_ = fp_latent_t11_(_e3226, ((_e3169.member_1 >> bitcast<u32>(_e3224)) | select((_e3169.member << bitcast<u32>((((32u - _e3216) & 31u) & 31u))), 0u, (_e3216 == 0u))));
+                phi_1008108_ = fp_latent_t11_(_e3226, ((_e3169.member_1 >> bitcast<u32>(_e3224)) | select((_e3169.member << bitcast<u32>((((32u - _e3216) & 31u) & 31u))), 0u, (_e3216 == 0u))));
             }
-            let _e3235 = phi_1567537_;
+            let _e3235 = phi_1008108_;
             if (_e3215 >= 64u) {
-                phi_1567545_ = fp_latent_t11_(0u, 0u);
+                phi_1008116_ = fp_latent_t11_(0u, 0u);
             } else {
-                phi_1567545_ = _e3235;
+                phi_1008116_ = _e3235;
             }
-            let _e3237 = phi_1567545_;
+            let _e3237 = phi_1008116_;
             if _e2854 {
-                phi_1567588_ = _e3237;
+                phi_1008159_ = _e3237;
             } else {
-                phi_1567588_ = fp_latent_t11_((_e3211.member >> bitcast<u32>(2u)), ((_e3211.member_1 >> bitcast<u32>(2u)) | (_e3211.member << bitcast<u32>(30u))));
+                phi_1008159_ = fp_latent_t11_((_e3211.member >> bitcast<u32>(2u)), ((_e3211.member_1 >> bitcast<u32>(2u)) | (_e3211.member << bitcast<u32>(30u))));
             }
-            let _e3247 = phi_1567588_;
+            let _e3247 = phi_1008159_;
             if _e2714 {
-                phi_1567606_ = fp_latent_t11_(((1686629713u - _e3247.member) - select(0u, 1u, (280256794u < _e3247.member_1))), (280256794u - _e3247.member_1));
+                phi_1008177_ = fp_latent_t11_(((1686629713u - _e3247.member) - select(0u, 1u, (280256794u < _e3247.member_1))), (280256794u - _e3247.member_1));
             } else {
-                phi_1567606_ = _e3247;
+                phi_1008177_ = _e3247;
             }
-            let _e3257 = phi_1567606_;
+            let _e3257 = phi_1008177_;
             let _e3262 = ((_e2708 >> bitcast<u32>(31i)) == 1u);
             if _e3262 {
-                phi_1567626_ = fp_latent_t11_(((3373259426u - _e3257.member) - select(0u, 1u, (560513589u < _e3257.member_1))), (560513589u - _e3257.member_1));
+                phi_1008197_ = fp_latent_t11_(((3373259426u - _e3257.member) - select(0u, 1u, (560513589u < _e3257.member_1))), (560513589u - _e3257.member_1));
             } else {
-                phi_1567626_ = _e3257;
+                phi_1008197_ = _e3257;
             }
-            let _e3270 = phi_1567626_;
+            let _e3270 = phi_1008197_;
             if ((_e2854 && !(_e2714)) && !(_e3262)) {
-                phi_1567642_ = fp_latent_t14_(_e3169, _e2943);
+                phi_1008213_ = fp_latent_t14_(_e3169, _e2943);
             } else {
-                phi_1567642_ = fp_latent_t14_(_e3270, 2i);
+                phi_1008213_ = fp_latent_t14_(_e3270, 2i);
             }
-            let _e3278 = phi_1567642_;
+            let _e3278 = phi_1008213_;
             let _e3284 = (_e3278.member.member == 0u);
             let _e3285 = (_e3278.member.member_1 == 0u);
             let _e3297 = select(select(select((bitcast<u32>(31i) - firstLeadingBit(_e3278.member.member)), 32u, _e3284), 32u, _e3284), (32u + select(select((bitcast<u32>(31i) - firstLeadingBit(_e3278.member.member_1)), 32u, _e3285), 32u, _e3285)), _e3284);
@@ -1358,17 +1358,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e3308 = (_e3300 & 31u);
             let _e3313 = (_e3278.member.member_1 << bitcast<u32>(_e3308));
             if (_e3297 >= 32u) {
-                phi_1567696_ = fp_latent_t11_(_e3313, 0u);
+                phi_1008267_ = fp_latent_t11_(_e3313, 0u);
             } else {
-                phi_1567696_ = fp_latent_t11_(((_e3278.member.member << bitcast<u32>(_e3308)) | select((_e3278.member.member_1 >> bitcast<u32>((((32u - _e3300) & 31u) & 31u))), 0u, (_e3300 == 0u))), _e3313);
+                phi_1008267_ = fp_latent_t11_(((_e3278.member.member << bitcast<u32>(_e3308)) | select((_e3278.member.member_1 >> bitcast<u32>((((32u - _e3300) & 31u) & 31u))), 0u, (_e3300 == 0u))), _e3313);
             }
-            let _e3319 = phi_1567696_;
+            let _e3319 = phi_1008267_;
             if (_e3297 >= 64u) {
-                phi_1567704_ = fp_latent_t11_(0u, 0u);
+                phi_1008275_ = fp_latent_t11_(0u, 0u);
             } else {
-                phi_1567704_ = _e3319;
+                phi_1008275_ = _e3319;
             }
-            let _e3321 = phi_1567704_;
+            let _e3321 = phi_1008275_;
             let _e3325 = (_e3278.member_1 - bitcast<i32>(_e3297));
             let _e3326 = (_e3325 + 126i);
             let _e3327 = (_e3326 >= 1i);
@@ -1415,111 +1415,111 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e3471 = (_e3442 && (_e3448 >= (15u * _e3431)));
             let _e3486 = (((((((select(0u, 1u, _e3450) + select(0u, 1u, _e3453)) + select(0u, 1u, _e3456)) + select(0u, 1u, _e3459)) + select(0u, 1u, _e3462)) + select(0u, 1u, _e3465)) + select(0u, 1u, _e3468)) + select(0u, 1u, _e3471));
             if _e3450 {
-                phi_1567984_ = fp_latent_t11_(534100634u, 2888789446u);
+                phi_1008555_ = fp_latent_t11_(534100634u, 2888789446u);
             } else {
-                phi_1567984_ = fp_latent_t11_(0u, 0u);
+                phi_1008555_ = fp_latent_t11_(0u, 0u);
             }
-            let _e3488 = phi_1567984_;
+            let _e3488 = phi_1008555_;
             if _e3453 {
-                phi_1567995_ = fp_latent_t11_(1052175346u, 1493285573u);
+                phi_1008566_ = fp_latent_t11_(1052175346u, 1493285573u);
             } else {
-                phi_1567995_ = _e3488;
+                phi_1008566_ = _e3488;
             }
-            let _e3490 = phi_1567995_;
+            let _e3490 = phi_1008566_;
             if _e3456 {
-                phi_1568006_ = fp_latent_t11_(1540908295u, 2474361402u);
+                phi_1008577_ = fp_latent_t11_(1540908295u, 2474361402u);
             } else {
-                phi_1568006_ = _e3490;
+                phi_1008577_ = _e3490;
             }
-            let _e3492 = phi_1568006_;
+            let _e3492 = phi_1008577_;
             if _e3459 {
-                phi_1568017_ = fp_latent_t11_(1991351317u, 2263694755u);
+                phi_1008588_ = fp_latent_t11_(1991351317u, 2263694755u);
             } else {
-                phi_1568017_ = _e3492;
+                phi_1008588_ = _e3492;
             }
-            let _e3494 = phi_1568017_;
+            let _e3494 = phi_1008588_;
             if _e3462 {
-                phi_1568028_ = fp_latent_t11_(2399165790u, 4160069531u);
+                phi_1008599_ = fp_latent_t11_(2399165790u, 4160069531u);
             } else {
-                phi_1568028_ = _e3494;
+                phi_1008599_ = _e3494;
             }
-            let _e3496 = phi_1568028_;
+            let _e3496 = phi_1008599_;
             if _e3465 {
-                phi_1568039_ = fp_latent_t11_(2763816217u, 888604964u);
+                phi_1008610_ = fp_latent_t11_(2763816217u, 888604964u);
             } else {
-                phi_1568039_ = _e3496;
+                phi_1008610_ = _e3496;
             }
-            let _e3498 = phi_1568039_;
+            let _e3498 = phi_1008610_;
             if _e3468 {
-                phi_1568050_ = fp_latent_t11_(3087351339u, 3258031732u);
+                phi_1008621_ = fp_latent_t11_(3087351339u, 3258031732u);
             } else {
-                phi_1568050_ = _e3498;
+                phi_1008621_ = _e3498;
             }
-            let _e3500 = phi_1568050_;
+            let _e3500 = phi_1008621_;
             if _e3471 {
-                phi_1568061_ = fp_latent_t11_(3373259426u, 560513589u);
+                phi_1008632_ = fp_latent_t11_(3373259426u, 560513589u);
             } else {
-                phi_1568061_ = _e3500;
+                phi_1008632_ = _e3500;
             }
-            let _e3502 = phi_1568061_;
+            let _e3502 = phi_1008632_;
             let _e3505 = (_e3409 >= _e3431);
             let _e3513 = (_e3431 << bitcast<u32>(4i));
             let _e3517 = ((_e3448 << bitcast<u32>(3i)) - (_e3486 * _e3513));
             let _e3520 = ((_e3517 >> bitcast<u32>(31i)) == 1u);
             let _e3527 = (_e3486 == 0u);
             let _e3529 = select(((_e3513 << bitcast<u32>(3i)) + (_e3486 * _e3448)), select(_e3431, (_e3431 << bitcast<u32>(1i)), _e3505), _e3527);
-            phi_1568102_ = fp_latent_t12_(0i, 64i);
-            phi_1568105_ = fp_latent_t11_(0u, 0u);
-            phi_1568107_ = select(select(_e3517, (0u - _e3517), _e3520), _e3409, _e3527);
+            phi_1008673_ = fp_latent_t12_(0i, 64i);
+            phi_1008676_ = fp_latent_t11_(0u, 0u);
+            phi_1008678_ = select(select(_e3517, (0u - _e3517), _e3520), _e3409, _e3527);
             loop {
-                let _e3531 = phi_1568102_;
-                let _e3533 = phi_1568105_;
-                let _e3535 = phi_1568107_;
+                let _e3531 = phi_1008673_;
+                let _e3533 = phi_1008676_;
+                let _e3535 = phi_1008678_;
                 local_2 = _e3533;
                 local_3 = _e3533;
                 if (_e3531.member < _e3531.member_1) {
                     let _e3541 = (_e3531.member + 1i);
                     if select(false, true, ((false == (_e3541 > _e3531.member)) != false)) {
-                        phi_1568134_ = fp_latent_t13_(0u, fp_latent_t13_().member_1);
+                        phi_1008705_ = fp_latent_t13_(0u, fp_latent_t13_().member_1);
                     } else {
-                        phi_1568134_ = fp_latent_t13_(1u, _e3541);
+                        phi_1008705_ = fp_latent_t13_(1u, _e3541);
                     }
-                    let _e3550 = phi_1568134_;
+                    let _e3550 = phi_1008705_;
                     if (bitcast<i32>(_e3550.member) != 0i) {
                     } else {
-                        phi_1818817_ = true;
+                        phi_1221376_ = true;
                         break;
                     }
-                    phi_1568103_ = fp_latent_t12_(_e3550.member_1, _e3531.member_1);
-                    phi_1568148_ = fp_latent_t13_(1u, _e3531.member);
+                    phi_1008674_ = fp_latent_t12_(_e3550.member_1, _e3531.member_1);
+                    phi_1008719_ = fp_latent_t13_(1u, _e3531.member);
                 } else {
-                    phi_1568103_ = _e3531;
-                    phi_1568148_ = fp_latent_t13_(0u, fp_latent_t13_().member_1);
+                    phi_1008674_ = _e3531;
+                    phi_1008719_ = fp_latent_t13_(0u, fp_latent_t13_().member_1);
                 }
-                let _e3559 = phi_1568103_;
-                let _e3561 = phi_1568148_;
+                let _e3559 = phi_1008674_;
+                let _e3561 = phi_1008719_;
                 let _e3564 = (bitcast<i32>(_e3561.member) != 0i);
                 if _e3564 {
                     let _e3569 = (_e3535 << bitcast<u32>(1i));
                     let _e3571 = (((_e3535 >> bitcast<u32>(31i)) == 1u) || (_e3569 >= _e3529));
-                    phi_1568106_ = fp_latent_t11_(((_e3533.member << bitcast<u32>(1i)) | (_e3533.member_1 >> bitcast<u32>(31i))), ((_e3533.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e3571)));
-                    phi_1568108_ = select(_e3569, (_e3569 - _e3529), _e3571);
+                    phi_1008677_ = fp_latent_t11_(((_e3533.member << bitcast<u32>(1i)) | (_e3533.member_1 >> bitcast<u32>(31i))), ((_e3533.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e3571)));
+                    phi_1008679_ = select(_e3569, (_e3569 - _e3529), _e3571);
                 } else {
-                    phi_1568106_ = fp_latent_t11_();
-                    phi_1568108_ = u32();
+                    phi_1008677_ = fp_latent_t11_();
+                    phi_1008679_ = u32();
                 }
-                let _e3587 = phi_1568106_;
-                let _e3589 = phi_1568108_;
+                let _e3587 = phi_1008677_;
+                let _e3589 = phi_1008679_;
                 continue;
                 continuing {
-                    phi_1568102_ = _e3559;
-                    phi_1568105_ = _e3587;
-                    phi_1568107_ = _e3589;
-                    phi_1818817_ = _e2919;
+                    phi_1008673_ = _e3559;
+                    phi_1008676_ = _e3587;
+                    phi_1008678_ = _e3589;
+                    phi_1221376_ = _e2919;
                     break if !(_e3564);
                 }
             }
-            let _e3592 = phi_1818817_;
+            let _e3592 = phi_1221376_;
             if _e3592 {
                 break;
             }
@@ -1533,17 +1533,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e3625 = (_e3617 & 31u);
             let _e3630 = (_e3597.member_1 << bitcast<u32>(_e3625));
             if (_e3613 >= 32u) {
-                phi_1568238_ = fp_latent_t11_(_e3630, 0u);
+                phi_1008809_ = fp_latent_t11_(_e3630, 0u);
             } else {
-                phi_1568238_ = fp_latent_t11_(((_e3594.member << bitcast<u32>(_e3625)) | select((_e3597.member_1 >> bitcast<u32>((((32u - _e3617) & 31u) & 31u))), 0u, (_e3617 == 0u))), _e3630);
+                phi_1008809_ = fp_latent_t11_(((_e3594.member << bitcast<u32>(_e3625)) | select((_e3597.member_1 >> bitcast<u32>((((32u - _e3617) & 31u) & 31u))), 0u, (_e3617 == 0u))), _e3630);
             }
-            let _e3636 = phi_1568238_;
+            let _e3636 = phi_1008809_;
             if (_e3613 >= 64u) {
-                phi_1568246_ = fp_latent_t11_(0u, 0u);
+                phi_1008817_ = fp_latent_t11_(0u, 0u);
             } else {
-                phi_1568246_ = _e3636;
+                phi_1008817_ = _e3636;
             }
-            let _e3638 = phi_1568246_;
+            let _e3638 = phi_1008817_;
             let _e3642 = (_e3638.member >> bitcast<u32>(16i));
             let _e3643 = (_e3638.member & 65535u);
             let _e3645 = (_e3643 * _e3642);
@@ -1590,87 +1590,87 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e3809 = ((((_e3642 * _e3789) + (_e3792 >> bitcast<u32>(16i))) + (_e3793 >> bitcast<u32>(16i))) + (_e3800 >> bitcast<u32>(16i)));
             let _e3822 = (_e3809 >> bitcast<u32>(_e3667));
             if _e3665 {
-                phi_1568428_ = fp_latent_t11_(0u, _e3822);
+                phi_1008999_ = fp_latent_t11_(0u, _e3822);
             } else {
-                phi_1568428_ = fp_latent_t11_(_e3822, ((((_e3791 & 65535u) | (_e3800 << bitcast<u32>(16i))) >> bitcast<u32>(_e3667)) | select((_e3809 << bitcast<u32>((((32u - _e3666) & 31u) & 31u))), 0u, (_e3666 == 0u))));
+                phi_1008999_ = fp_latent_t11_(_e3822, ((((_e3791 & 65535u) | (_e3800 << bitcast<u32>(16i))) >> bitcast<u32>(_e3667)) | select((_e3809 << bitcast<u32>((((32u - _e3666) & 31u) & 31u))), 0u, (_e3666 == 0u))));
             }
-            let _e3830 = phi_1568428_;
+            let _e3830 = phi_1008999_;
             if (_e3664 >= 64u) {
-                phi_1568436_ = fp_latent_t11_(0u, 0u);
+                phi_1009007_ = fp_latent_t11_(0u, 0u);
             } else {
-                phi_1568436_ = _e3830;
+                phi_1009007_ = _e3830;
             }
-            let _e3832 = phi_1568436_;
+            let _e3832 = phi_1009007_;
             if _e3438 {
-                phi_1568452_ = fp_latent_t11_(0u, 0u);
+                phi_1009023_ = fp_latent_t11_(0u, 0u);
             } else {
-                phi_1568452_ = fp_latent_t11_(((_e3638.member - _e3832.member) - select(0u, 1u, (_e3638.member_1 < _e3832.member_1))), (_e3638.member_1 - _e3832.member_1));
+                phi_1009023_ = fp_latent_t11_(((_e3638.member - _e3832.member) - select(0u, 1u, (_e3638.member_1 < _e3832.member_1))), (_e3638.member_1 - _e3832.member_1));
             }
-            let _e3842 = phi_1568452_;
+            let _e3842 = phi_1009023_;
             let _e3846 = bitcast<u32>(-(_e3616));
             let _e3847 = (_e3846 & 31u);
             let _e3855 = (_e3847 & 31u);
             let _e3857 = (_e3842.member >> bitcast<u32>(_e3855));
             if (_e3846 >= 32u) {
-                phi_1568481_ = fp_latent_t11_(0u, _e3857);
+                phi_1009052_ = fp_latent_t11_(0u, _e3857);
             } else {
-                phi_1568481_ = fp_latent_t11_(_e3857, ((_e3842.member_1 >> bitcast<u32>(_e3855)) | select((_e3842.member << bitcast<u32>((((32u - _e3847) & 31u) & 31u))), 0u, (_e3847 == 0u))));
+                phi_1009052_ = fp_latent_t11_(_e3857, ((_e3842.member_1 >> bitcast<u32>(_e3855)) | select((_e3842.member << bitcast<u32>((((32u - _e3847) & 31u) & 31u))), 0u, (_e3847 == 0u))));
             }
-            let _e3866 = phi_1568481_;
+            let _e3866 = phi_1009052_;
             if (_e3846 >= 64u) {
-                phi_1568489_ = fp_latent_t11_(0u, 0u);
+                phi_1009060_ = fp_latent_t11_(0u, 0u);
             } else {
-                phi_1568489_ = _e3866;
+                phi_1009060_ = _e3866;
             }
-            let _e3868 = phi_1568489_;
+            let _e3868 = phi_1009060_;
             let _e3876 = (_e3502.member_1 + _e3868.member_1);
             if _e3520 {
-                phi_1568513_ = fp_latent_t11_(((_e3502.member - _e3868.member) - select(0u, 1u, (_e3502.member_1 < _e3868.member_1))), (_e3502.member_1 - _e3868.member_1));
+                phi_1009084_ = fp_latent_t11_(((_e3502.member - _e3868.member) - select(0u, 1u, (_e3502.member_1 < _e3868.member_1))), (_e3502.member_1 - _e3868.member_1));
             } else {
-                phi_1568513_ = fp_latent_t11_(((_e3502.member + _e3868.member) + select(0u, 1u, (_e3876 < _e3502.member_1))), _e3876);
+                phi_1009084_ = fp_latent_t11_(((_e3502.member + _e3868.member) + select(0u, 1u, (_e3876 < _e3502.member_1))), _e3876);
             }
-            let _e3884 = phi_1568513_;
+            let _e3884 = phi_1009084_;
             let _e3888 = bitcast<u32>((2i - _e3616));
             let _e3889 = (_e3888 & 31u);
             let _e3897 = (_e3889 & 31u);
             let _e3899 = (_e3842.member >> bitcast<u32>(_e3897));
             if (_e3888 >= 32u) {
-                phi_1568542_ = fp_latent_t11_(0u, _e3899);
+                phi_1009113_ = fp_latent_t11_(0u, _e3899);
             } else {
-                phi_1568542_ = fp_latent_t11_(_e3899, ((_e3842.member_1 >> bitcast<u32>(_e3897)) | select((_e3842.member << bitcast<u32>((((32u - _e3889) & 31u) & 31u))), 0u, (_e3889 == 0u))));
+                phi_1009113_ = fp_latent_t11_(_e3899, ((_e3842.member_1 >> bitcast<u32>(_e3897)) | select((_e3842.member << bitcast<u32>((((32u - _e3889) & 31u) & 31u))), 0u, (_e3889 == 0u))));
             }
-            let _e3908 = phi_1568542_;
+            let _e3908 = phi_1009113_;
             if (_e3888 >= 64u) {
-                phi_1568550_ = fp_latent_t11_(0u, 0u);
+                phi_1009121_ = fp_latent_t11_(0u, 0u);
             } else {
-                phi_1568550_ = _e3908;
+                phi_1009121_ = _e3908;
             }
-            let _e3910 = phi_1568550_;
+            let _e3910 = phi_1009121_;
             if _e3527 {
-                phi_1568593_ = _e3910;
+                phi_1009164_ = _e3910;
             } else {
-                phi_1568593_ = fp_latent_t11_((_e3884.member >> bitcast<u32>(2u)), ((_e3884.member_1 >> bitcast<u32>(2u)) | (_e3884.member << bitcast<u32>(30u))));
+                phi_1009164_ = fp_latent_t11_((_e3884.member >> bitcast<u32>(2u)), ((_e3884.member_1 >> bitcast<u32>(2u)) | (_e3884.member << bitcast<u32>(30u))));
             }
-            let _e3920 = phi_1568593_;
+            let _e3920 = phi_1009164_;
             if _e3387 {
-                phi_1568611_ = fp_latent_t11_(((1686629713u - _e3920.member) - select(0u, 1u, (280256794u < _e3920.member_1))), (280256794u - _e3920.member_1));
+                phi_1009182_ = fp_latent_t11_(((1686629713u - _e3920.member) - select(0u, 1u, (280256794u < _e3920.member_1))), (280256794u - _e3920.member_1));
             } else {
-                phi_1568611_ = _e3920;
+                phi_1009182_ = _e3920;
             }
-            let _e3930 = phi_1568611_;
+            let _e3930 = phi_1009182_;
             let _e3935 = ((_e3381 >> bitcast<u32>(31i)) == 1u);
             if _e3935 {
-                phi_1568631_ = fp_latent_t11_(((3373259426u - _e3930.member) - select(0u, 1u, (560513589u < _e3930.member_1))), (560513589u - _e3930.member_1));
+                phi_1009202_ = fp_latent_t11_(((3373259426u - _e3930.member) - select(0u, 1u, (560513589u < _e3930.member_1))), (560513589u - _e3930.member_1));
             } else {
-                phi_1568631_ = _e3930;
+                phi_1009202_ = _e3930;
             }
-            let _e3943 = phi_1568631_;
+            let _e3943 = phi_1009202_;
             if ((_e3527 && !(_e3387)) && !(_e3935)) {
-                phi_1568647_ = fp_latent_t14_(_e3842, _e3616);
+                phi_1009218_ = fp_latent_t14_(_e3842, _e3616);
             } else {
-                phi_1568647_ = fp_latent_t14_(_e3943, 2i);
+                phi_1009218_ = fp_latent_t14_(_e3943, 2i);
             }
-            let _e3951 = phi_1568647_;
+            let _e3951 = phi_1009218_;
             let _e3957 = (_e3951.member.member == 0u);
             let _e3958 = (_e3951.member.member_1 == 0u);
             let _e3970 = select(select(select((bitcast<u32>(31i) - firstLeadingBit(_e3951.member.member)), 32u, _e3957), 32u, _e3957), (32u + select(select((bitcast<u32>(31i) - firstLeadingBit(_e3951.member.member_1)), 32u, _e3958), 32u, _e3958)), _e3957);
@@ -1678,17 +1678,17 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e3981 = (_e3973 & 31u);
             let _e3986 = (_e3951.member.member_1 << bitcast<u32>(_e3981));
             if (_e3970 >= 32u) {
-                phi_1568701_ = fp_latent_t11_(_e3986, 0u);
+                phi_1009272_ = fp_latent_t11_(_e3986, 0u);
             } else {
-                phi_1568701_ = fp_latent_t11_(((_e3951.member.member << bitcast<u32>(_e3981)) | select((_e3951.member.member_1 >> bitcast<u32>((((32u - _e3973) & 31u) & 31u))), 0u, (_e3973 == 0u))), _e3986);
+                phi_1009272_ = fp_latent_t11_(((_e3951.member.member << bitcast<u32>(_e3981)) | select((_e3951.member.member_1 >> bitcast<u32>((((32u - _e3973) & 31u) & 31u))), 0u, (_e3973 == 0u))), _e3986);
             }
-            let _e3992 = phi_1568701_;
+            let _e3992 = phi_1009272_;
             if (_e3970 >= 64u) {
-                phi_1568709_ = fp_latent_t11_(0u, 0u);
+                phi_1009280_ = fp_latent_t11_(0u, 0u);
             } else {
-                phi_1568709_ = _e3992;
+                phi_1009280_ = _e3992;
             }
-            let _e3994 = phi_1568709_;
+            let _e3994 = phi_1009280_;
             let _e3998 = (_e3951.member_1 - bitcast<i32>(_e3970));
             let _e3999 = (_e3998 + 126i);
             let _e4000 = (_e3999 >= 1i);
@@ -1703,108 +1703,108 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e4062 = select(select(select(select(0f, select(_e4045, 3.1415925f, (_e4045 > 3.1415925f)), (_e4045 > 0f)), (6.283185f - _e4045), (_e1097 < 0f)), select(0f, 3.1415925f, _e1262), (_e1097 == 0f)), select(_e2696, _e2691, _e4056), (_e4056 || ((bitcast<u32>(_e2696) & 2147483647u) > 2139095040u)));
             let _e4063 = (_e3372 * 0.6366198f);
             if (_e4063 != _e4063) {
-                phi_1726532_ = true;
+                phi_1148281_ = true;
             } else {
-                phi_1726532_ = (0.000001f >= _e4063);
+                phi_1148281_ = (0.000001f >= _e4063);
             }
-            let _e4067 = phi_1726532_;
+            let _e4067 = phi_1148281_;
             let _e4068 = select(_e4063, 0.000001f, _e4067);
             if (_e4068 != _e4068) {
-                phi_1726547_ = true;
+                phi_1148296_ = true;
             } else {
-                phi_1726547_ = (0.999999f <= _e4068);
+                phi_1148296_ = (0.999999f <= _e4068);
             }
-            let _e4072 = phi_1726547_;
+            let _e4072 = phi_1148296_;
             let _e4073 = select(_e4068, 0.999999f, _e4072);
             let _e4080 = (0.5f * ((_e2698 * 0.5f) + 1f));
             if (_e4080 != _e4080) {
-                phi_1726562_ = true;
+                phi_1148311_ = true;
             } else {
-                phi_1726562_ = (0.000001f >= _e4080);
+                phi_1148311_ = (0.000001f >= _e4080);
             }
-            let _e4084 = phi_1726562_;
+            let _e4084 = phi_1148311_;
             let _e4085 = select(_e4080, 0.000001f, _e4084);
             if (_e4085 != _e4085) {
-                phi_1726577_ = true;
+                phi_1148326_ = true;
             } else {
-                phi_1726577_ = (0.999999f <= _e4085);
+                phi_1148326_ = (0.999999f <= _e4085);
             }
-            let _e4089 = phi_1726577_;
+            let _e4089 = phi_1148326_;
             let _e4090 = select(_e4085, 0.999999f, _e4089);
             let _e4096 = (0.5f * ((_e2700 * 0.5f) + 1f));
             if (_e4096 != _e4096) {
-                phi_1726592_ = true;
+                phi_1148341_ = true;
             } else {
-                phi_1726592_ = (0.000001f >= _e4096);
+                phi_1148341_ = (0.000001f >= _e4096);
             }
-            let _e4100 = phi_1726592_;
+            let _e4100 = phi_1148341_;
             let _e4101 = select(_e4096, 0.000001f, _e4100);
             if (_e4101 != _e4101) {
-                phi_1726607_ = true;
+                phi_1148356_ = true;
             } else {
-                phi_1726607_ = (0.999999f <= _e4101);
+                phi_1148356_ = (0.999999f <= _e4101);
             }
-            let _e4105 = phi_1726607_;
+            let _e4105 = phi_1148356_;
             let _e4106 = select(_e4101, 0.999999f, _e4105);
             let _e4112 = (0.5f * ((_e2613 * 0.5f) + 1f));
             if (_e4112 != _e4112) {
-                phi_1726622_ = true;
+                phi_1148371_ = true;
             } else {
-                phi_1726622_ = (0.000001f >= _e4112);
+                phi_1148371_ = (0.000001f >= _e4112);
             }
-            let _e4116 = phi_1726622_;
+            let _e4116 = phi_1148371_;
             let _e4117 = select(_e4112, 0.000001f, _e4116);
             if (_e4117 != _e4117) {
-                phi_1726637_ = true;
+                phi_1148386_ = true;
             } else {
-                phi_1726637_ = (0.999999f <= _e4117);
+                phi_1148386_ = (0.999999f <= _e4117);
             }
-            let _e4121 = phi_1726637_;
+            let _e4121 = phi_1148386_;
             let _e4122 = select(_e4117, 0.999999f, _e4121);
             let _e4128 = (0.5f * ((_e2616 * 0.5f) + 1f));
             if (_e4128 != _e4128) {
-                phi_1726652_ = true;
+                phi_1148401_ = true;
             } else {
-                phi_1726652_ = (0.000001f >= _e4128);
+                phi_1148401_ = (0.000001f >= _e4128);
             }
-            let _e4132 = phi_1726652_;
+            let _e4132 = phi_1148401_;
             let _e4133 = select(_e4128, 0.000001f, _e4132);
             if (_e4133 != _e4133) {
-                phi_1726667_ = true;
+                phi_1148416_ = true;
             } else {
-                phi_1726667_ = (0.999999f <= _e4133);
+                phi_1148416_ = (0.999999f <= _e4133);
             }
-            let _e4137 = phi_1726667_;
+            let _e4137 = phi_1148416_;
             let _e4138 = select(_e4133, 0.999999f, _e4137);
             let _e4143 = select(0.000000000000000000000000000000000000011754944f, _e163, (_e163 > 0f));
             let _e4149 = log((select(0.000000000000000000000000000000000000011754944f, _e167, (_e167 > 0f)) / _e4143));
             if (_e4149 != _e4149) {
-                phi_1726682_ = true;
+                phi_1148431_ = true;
             } else {
-                phi_1726682_ = (-4.9999948f >= _e4149);
+                phi_1148431_ = (-4.9999948f >= _e4149);
             }
-            let _e4153 = phi_1726682_;
+            let _e4153 = phi_1148431_;
             let _e4154 = select(_e4149, -4.9999948f, _e4153);
             if (_e4154 != _e4154) {
-                phi_1726697_ = true;
+                phi_1148446_ = true;
             } else {
-                phi_1726697_ = (4.9999948f <= _e4154);
+                phi_1148446_ = (4.9999948f <= _e4154);
             }
-            let _e4158 = phi_1726697_;
+            let _e4158 = phi_1148446_;
             let _e4163 = log((select(0.000000000000000000000000000000000000011754944f, _e171, (_e171 > 0f)) / _e4143));
             if (_e4163 != _e4163) {
-                phi_1726712_ = true;
+                phi_1148461_ = true;
             } else {
-                phi_1726712_ = (-4.9999948f >= _e4163);
+                phi_1148461_ = (-4.9999948f >= _e4163);
             }
-            let _e4167 = phi_1726712_;
+            let _e4167 = phi_1148461_;
             let _e4168 = select(_e4163, -4.9999948f, _e4167);
             if (_e4168 != _e4168) {
-                phi_1726727_ = true;
+                phi_1148476_ = true;
             } else {
-                phi_1726727_ = (4.9999948f <= _e4168);
+                phi_1148476_ = (4.9999948f <= _e4168);
             }
-            let _e4172 = phi_1726727_;
+            let _e4172 = phi_1148476_;
             let _e4225 = (log((_e4073 / (1f - _e4073))) - _e115.x);
             let _e4226 = ((_e4062 - 1.5707963f) - _e115.y);
             let _e4227 = (log((_e4090 / (1f - _e4090))) - _e115.z);
@@ -1873,129 +1873,129 @@ fn fp_latent_body(words_in: fp_latent_words) -> fp_latent_words {
             let _e4541 = fma(_e4533, _e4533, fma(_e4529, _e4529, fma(_e4525, _e4525, fma(_e4521, _e4521, fma(_e4517, _e4517, fma(_e4513, _e4513, fma(_e4509, _e4509, (_e4505 * _e4505))))))));
             let _e4544 = (fma(_e4432, _e4432, (_e4433 * _e4433)) <= fma(_e4500, _e4500, (_e4501 * _e4501)));
             if (_e4473 < _e4541) {
-                phi_1727936_ = true;
+                phi_1149685_ = true;
             } else {
-                phi_1727936_ = select(false, _e4544, (_e4473 == _e4541));
+                phi_1149685_ = select(false, _e4544, (_e4473 == _e4541));
             }
-            let _e4549 = phi_1727936_;
+            let _e4549 = phi_1149685_;
             let _e4554 = (_e4226 + (select(_e4407, _e4406, select(_e4549, _e4544, _e4383)) * 6.283185f));
             let _e4561 = fma(_e135.w, _e4232, fma(_e135.z, _e4231, fma(_e135.y, _e4230, fma(_e135.x, _e4229, fma(_e131.w, _e4228, fma(_e131.z, _e4227, fma(_e131.y, _e4554, _e4257)))))));
             let _e4568 = fma(_e151.w, _e4232, fma(_e151.z, _e4231, fma(_e151.y, _e4230, fma(_e151.x, _e4229, fma(_e147.w, _e4228, fma(_e147.z, _e4227, fma(_e147.y, _e4554, _e4265)))))));
             if select(false, _e4279, _e4279) {
                 if _e4279 {
-                    phi_1728088_ = array<fp_latent_t9_, 2>(fp_latent_t9_(0u, (((((_e4256 * _e4561) - (_e4248 * _e4568)) / _e4280) + 1f) * 0.5f)), fp_latent_t9_(0u, (((((_e4240 * _e4568) - (_e4248 * _e4561)) / _e4280) + 1f) * 0.5f)));
+                    phi_1149837_ = array<fp_latent_t9_, 2>(fp_latent_t9_(0u, (((((_e4256 * _e4561) - (_e4248 * _e4568)) / _e4280) + 1f) * 0.5f)), fp_latent_t9_(0u, (((((_e4240 * _e4568) - (_e4248 * _e4561)) / _e4280) + 1f) * 0.5f)));
                 } else {
-                    phi_1728088_ = array<fp_latent_t9_, 2>();
+                    phi_1149837_ = array<fp_latent_t9_, 2>();
                 }
-                let _e4585 = phi_1728088_;
-                phi_1728091_ = _e4585;
-                phi_1728092_ = select(true, false, _e4279);
+                let _e4585 = phi_1149837_;
+                phi_1149840_ = _e4585;
+                phi_1149841_ = select(true, false, _e4279);
             } else {
-                phi_1728091_ = array<fp_latent_t9_, 2>();
-                phi_1728092_ = true;
+                phi_1149840_ = array<fp_latent_t9_, 2>();
+                phi_1149841_ = true;
             }
-            let _e4588 = phi_1728091_;
-            let _e4590 = phi_1728092_;
+            let _e4588 = phi_1149840_;
+            let _e4590 = phi_1149841_;
             if _e4590 {
                 let _e4591 = fp_latent_t9_(2u, f32());
-                phi_1728100_ = array<fp_latent_t9_, 2>(_e4591, _e4591);
+                phi_1149849_ = array<fp_latent_t9_, 2>(_e4591, _e4591);
             } else {
-                phi_1728100_ = _e4588;
+                phi_1149849_ = _e4588;
             }
-            let _e4594 = phi_1728100_;
+            let _e4594 = phi_1149849_;
             switch bitcast<i32>(_e4594[0].member) {
                 case 0: {
-                    phi_1569276_ = fp_latent_t16_(_e4594[0].member_1, !(((bitcast<u32>(_e4594[0].member_1) & 2139095040u) == 2139095040u)));
+                    phi_1009847_ = fp_latent_t16_(_e4594[0].member_1, !(((bitcast<u32>(_e4594[0].member_1) & 2139095040u) == 2139095040u)));
                     break;
                 }
                 case 1: {
-                    phi_1569276_ = fp_latent_t16_(0f, true);
+                    phi_1009847_ = fp_latent_t16_(0f, true);
                     break;
                 }
                 case 2: {
-                    phi_1569276_ = fp_latent_t16_(0f, false);
+                    phi_1009847_ = fp_latent_t16_(0f, false);
                     break;
                 }
                 default: {
-                    phi_1569276_ = fp_latent_t16_();
+                    phi_1009847_ = fp_latent_t16_();
                     break;
                 }
             }
-            let _e4606 = phi_1569276_;
+            let _e4606 = phi_1009847_;
             switch bitcast<i32>(_e4594[1].member) {
                 case 0: {
-                    phi_1569294_ = fp_latent_t16_(_e4594[1].member_1, !(((bitcast<u32>(_e4594[1].member_1) & 2139095040u) == 2139095040u)));
+                    phi_1009865_ = fp_latent_t16_(_e4594[1].member_1, !(((bitcast<u32>(_e4594[1].member_1) & 2139095040u) == 2139095040u)));
                     break;
                 }
                 case 1: {
-                    phi_1569294_ = fp_latent_t16_(0f, true);
+                    phi_1009865_ = fp_latent_t16_(0f, true);
                     break;
                 }
                 case 2: {
-                    phi_1569294_ = fp_latent_t16_(0f, false);
+                    phi_1009865_ = fp_latent_t16_(0f, false);
                     break;
                 }
                 default: {
-                    phi_1569294_ = fp_latent_t16_();
+                    phi_1009865_ = fp_latent_t16_();
                     break;
                 }
             }
-            let _e4620 = phi_1569294_;
+            let _e4620 = phi_1009865_;
             let _e4623 = select(false, _e4620.member_1, _e4606.member_1);
             if (_e131.x != 0f) {
-                phi_1569315_ = true;
+                phi_1009886_ = true;
             } else {
-                phi_1569315_ = (_e147.x != 0f);
+                phi_1009886_ = (_e147.x != 0f);
             }
-            let _e4627 = phi_1569315_;
+            let _e4627 = phi_1009886_;
             if (_e131.y != 0f) {
-                phi_1569328_ = true;
+                phi_1009899_ = true;
             } else {
-                phi_1569328_ = (_e147.y != 0f);
+                phi_1009899_ = (_e147.y != 0f);
             }
-            let _e4632 = phi_1569328_;
+            let _e4632 = phi_1009899_;
             if (_e131.z != 0f) {
-                phi_1569341_ = true;
+                phi_1009912_ = true;
             } else {
-                phi_1569341_ = (_e147.z != 0f);
+                phi_1009912_ = (_e147.z != 0f);
             }
-            let _e4637 = phi_1569341_;
+            let _e4637 = phi_1009912_;
             if (_e131.w != 0f) {
-                phi_1569354_ = true;
+                phi_1009925_ = true;
             } else {
-                phi_1569354_ = (_e147.w != 0f);
+                phi_1009925_ = (_e147.w != 0f);
             }
-            let _e4642 = phi_1569354_;
+            let _e4642 = phi_1009925_;
             if (_e135.x != 0f) {
-                phi_1569367_ = true;
+                phi_1009938_ = true;
             } else {
-                phi_1569367_ = (_e151.x != 0f);
+                phi_1009938_ = (_e151.x != 0f);
             }
-            let _e4647 = phi_1569367_;
+            let _e4647 = phi_1009938_;
             if (_e135.y != 0f) {
-                phi_1569380_ = true;
+                phi_1009951_ = true;
             } else {
-                phi_1569380_ = (_e151.y != 0f);
+                phi_1009951_ = (_e151.y != 0f);
             }
-            let _e4652 = phi_1569380_;
+            let _e4652 = phi_1009951_;
             if (_e135.z != 0f) {
-                phi_1569393_ = true;
+                phi_1009964_ = true;
             } else {
-                phi_1569393_ = (_e151.z != 0f);
+                phi_1009964_ = (_e151.z != 0f);
             }
-            let _e4657 = phi_1569393_;
+            let _e4657 = phi_1009964_;
             if (_e135.w != 0f) {
-                phi_1569406_ = true;
+                phi_1009977_ = true;
             } else {
-                phi_1569406_ = (_e151.w != 0f);
+                phi_1009977_ = (_e151.w != 0f);
             }
-            let _e4662 = phi_1569406_;
+            let _e4662 = phi_1009977_;
             if ((((((((select(0u, 1u, !(((_e3372 >= 0.0000015707959f) && (_e3372 <= 1.5707946f)))) | select(0u, 2u, !(((_e4062 >= 0f) && (_e4062 <= 6.283185f))))) | select(0u, 4u, !(((_e2698 >= -1.999996f) && (_e2698 <= 1.9999957f))))) | select(0u, 8u, !(((_e2700 >= -1.999996f) && (_e2700 <= 1.9999957f))))) | select(0u, 16u, !(((_e2613 >= -1.999996f) && (_e2613 <= 1.9999957f))))) | select(0u, 32u, !(((_e2616 >= -1.999996f) && (_e2616 <= 1.9999957f))))) | ((select(0u, 1u, !(((_e4149 >= -4.9999948f) && (_e4149 <= 4.9999948f)))) | select(0u, 2u, !(((_e4163 >= -4.9999948f) && (_e4163 <= 4.9999948f))))) << bitcast<u32>(6i))) & (((((((select(0u, 1u, _e4627) | (select(0u, 1u, _e4632) << bitcast<u32>(1i))) | (select(0u, 1u, _e4637) << bitcast<u32>(2i))) | (select(0u, 1u, _e4642) << bitcast<u32>(3i))) | (select(0u, 1u, _e4647) << bitcast<u32>(4i))) | (select(0u, 1u, _e4652) << bitcast<u32>(5i))) | (select(0u, 1u, _e4657) << bitcast<u32>(6i))) | (select(0u, 1u, _e4662) << bitcast<u32>(7i)))) != 0u) {
-                phi_1569437_ = true;
+                phi_1010008_ = true;
             } else {
-                phi_1569437_ = !(_e4623);
+                phi_1010008_ = !(_e4623);
             }
-            let _e4691 = phi_1569437_;
+            let _e4691 = phi_1010008_;
             words.w[15u] = bitcast<u32>(select(0f, _e4606.member, _e4623));
             words.w[16u] = bitcast<u32>(select(0f, _e4620.member, _e4623));
             words.w[17u] = select(0u, 1u, _e4691);
@@ -2082,164 +2082,164 @@ struct fp_shape_sphere_words {
 var<uniform> fp_shape_sphere_uniforms: fp_shape_sphere_t8_;
 
 fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_words {
-    var phi_1620005_: fp_shape_sphere_t9_;
-    var phi_1620013_: fp_shape_sphere_t9_;
-    var phi_1620057_: fp_shape_sphere_t9_;
-    var phi_1620065_: fp_shape_sphere_t9_;
-    var phi_1620113_: fp_shape_sphere_t9_;
-    var phi_1620121_: fp_shape_sphere_t9_;
-    var phi_1620165_: fp_shape_sphere_t9_;
-    var phi_1620173_: fp_shape_sphere_t9_;
-    var phi_1621393_: fp_shape_sphere_t9_;
-    var phi_1621401_: fp_shape_sphere_t9_;
-    var phi_1621477_: fp_shape_sphere_t9_;
-    var phi_1621485_: fp_shape_sphere_t9_;
-    var phi_1621610_: fp_shape_sphere_t9_;
-    var phi_1621618_: fp_shape_sphere_t9_;
-    var phi_1621694_: fp_shape_sphere_t9_;
-    var phi_1621702_: fp_shape_sphere_t9_;
-    var phi_1621750_: fp_shape_sphere_t9_;
-    var phi_1621758_: fp_shape_sphere_t9_;
-    var phi_1621802_: fp_shape_sphere_t9_;
-    var phi_1621810_: fp_shape_sphere_t9_;
-    var phi_1621858_: fp_shape_sphere_t9_;
-    var phi_1621866_: fp_shape_sphere_t9_;
-    var phi_1621910_: fp_shape_sphere_t9_;
-    var phi_1621918_: fp_shape_sphere_t9_;
-    var phi_1621966_: fp_shape_sphere_t9_;
-    var phi_1621974_: fp_shape_sphere_t9_;
-    var phi_1622018_: fp_shape_sphere_t9_;
-    var phi_1622026_: fp_shape_sphere_t9_;
-    var phi_1622144_: fp_shape_sphere_t9_;
-    var phi_1622152_: fp_shape_sphere_t9_;
-    var phi_1622265_: fp_shape_sphere_t9_;
-    var phi_1622273_: fp_shape_sphere_t9_;
-    var phi_1622386_: fp_shape_sphere_t9_;
-    var phi_1622394_: fp_shape_sphere_t9_;
-    var phi_1622513_: fp_shape_sphere_t9_;
-    var phi_1622521_: fp_shape_sphere_t9_;
-    var phi_1622597_: fp_shape_sphere_t9_;
-    var phi_1622605_: fp_shape_sphere_t9_;
-    var phi_1622692_: fp_shape_sphere_t9_;
-    var phi_1622700_: fp_shape_sphere_t9_;
-    var phi_1623868_: fp_shape_sphere_t9_;
-    var phi_1623876_: fp_shape_sphere_t9_;
-    var phi_1624373_: fp_shape_sphere_t12_;
-    var phi_1624405_: fp_shape_sphere_t13_;
-    var phi_1624374_: fp_shape_sphere_t12_;
-    var phi_1624419_: fp_shape_sphere_t13_;
-    var phi_1820096_: bool;
-    var phi_1625378_: fp_shape_sphere_t12_;
-    var phi_1625410_: fp_shape_sphere_t13_;
-    var phi_1625379_: fp_shape_sphere_t12_;
-    var phi_1625424_: fp_shape_sphere_t13_;
-    var phi_1820381_: bool;
-    var phi_1627716_: fp_shape_sphere_t11_;
-    var phi_1627727_: fp_shape_sphere_t11_;
-    var phi_1627738_: fp_shape_sphere_t11_;
-    var phi_1627749_: fp_shape_sphere_t11_;
-    var phi_1627760_: fp_shape_sphere_t11_;
-    var phi_1627771_: fp_shape_sphere_t11_;
-    var phi_1627782_: fp_shape_sphere_t11_;
-    var phi_1627793_: fp_shape_sphere_t11_;
-    var phi_1627834_: fp_shape_sphere_t12_;
-    var phi_1627837_: fp_shape_sphere_t11_;
-    var phi_1627839_: u32;
-    var phi_1627866_: fp_shape_sphere_t13_;
-    var phi_1627835_: fp_shape_sphere_t12_;
-    var phi_1627880_: fp_shape_sphere_t13_;
-    var phi_1627838_: fp_shape_sphere_t11_;
-    var phi_1627840_: u32;
-    var phi_1820470_: bool;
+    var phi_1060576_: fp_shape_sphere_t9_;
+    var phi_1060584_: fp_shape_sphere_t9_;
+    var phi_1060628_: fp_shape_sphere_t9_;
+    var phi_1060636_: fp_shape_sphere_t9_;
+    var phi_1060684_: fp_shape_sphere_t9_;
+    var phi_1060692_: fp_shape_sphere_t9_;
+    var phi_1060736_: fp_shape_sphere_t9_;
+    var phi_1060744_: fp_shape_sphere_t9_;
+    var phi_1061964_: fp_shape_sphere_t9_;
+    var phi_1061972_: fp_shape_sphere_t9_;
+    var phi_1062048_: fp_shape_sphere_t9_;
+    var phi_1062056_: fp_shape_sphere_t9_;
+    var phi_1062181_: fp_shape_sphere_t9_;
+    var phi_1062189_: fp_shape_sphere_t9_;
+    var phi_1062265_: fp_shape_sphere_t9_;
+    var phi_1062273_: fp_shape_sphere_t9_;
+    var phi_1062321_: fp_shape_sphere_t9_;
+    var phi_1062329_: fp_shape_sphere_t9_;
+    var phi_1062373_: fp_shape_sphere_t9_;
+    var phi_1062381_: fp_shape_sphere_t9_;
+    var phi_1062429_: fp_shape_sphere_t9_;
+    var phi_1062437_: fp_shape_sphere_t9_;
+    var phi_1062481_: fp_shape_sphere_t9_;
+    var phi_1062489_: fp_shape_sphere_t9_;
+    var phi_1062537_: fp_shape_sphere_t9_;
+    var phi_1062545_: fp_shape_sphere_t9_;
+    var phi_1062589_: fp_shape_sphere_t9_;
+    var phi_1062597_: fp_shape_sphere_t9_;
+    var phi_1062715_: fp_shape_sphere_t9_;
+    var phi_1062723_: fp_shape_sphere_t9_;
+    var phi_1062836_: fp_shape_sphere_t9_;
+    var phi_1062844_: fp_shape_sphere_t9_;
+    var phi_1062957_: fp_shape_sphere_t9_;
+    var phi_1062965_: fp_shape_sphere_t9_;
+    var phi_1063084_: fp_shape_sphere_t9_;
+    var phi_1063092_: fp_shape_sphere_t9_;
+    var phi_1063168_: fp_shape_sphere_t9_;
+    var phi_1063176_: fp_shape_sphere_t9_;
+    var phi_1063263_: fp_shape_sphere_t9_;
+    var phi_1063271_: fp_shape_sphere_t9_;
+    var phi_1064439_: fp_shape_sphere_t9_;
+    var phi_1064447_: fp_shape_sphere_t9_;
+    var phi_1064944_: fp_shape_sphere_t12_;
+    var phi_1064976_: fp_shape_sphere_t13_;
+    var phi_1064945_: fp_shape_sphere_t12_;
+    var phi_1064990_: fp_shape_sphere_t13_;
+    var phi_1222655_: bool;
+    var phi_1065949_: fp_shape_sphere_t12_;
+    var phi_1065981_: fp_shape_sphere_t13_;
+    var phi_1065950_: fp_shape_sphere_t12_;
+    var phi_1065995_: fp_shape_sphere_t13_;
+    var phi_1222940_: bool;
+    var phi_1068287_: fp_shape_sphere_t11_;
+    var phi_1068298_: fp_shape_sphere_t11_;
+    var phi_1068309_: fp_shape_sphere_t11_;
+    var phi_1068320_: fp_shape_sphere_t11_;
+    var phi_1068331_: fp_shape_sphere_t11_;
+    var phi_1068342_: fp_shape_sphere_t11_;
+    var phi_1068353_: fp_shape_sphere_t11_;
+    var phi_1068364_: fp_shape_sphere_t11_;
+    var phi_1068405_: fp_shape_sphere_t12_;
+    var phi_1068408_: fp_shape_sphere_t11_;
+    var phi_1068410_: u32;
+    var phi_1068437_: fp_shape_sphere_t13_;
+    var phi_1068406_: fp_shape_sphere_t12_;
+    var phi_1068451_: fp_shape_sphere_t13_;
+    var phi_1068409_: fp_shape_sphere_t11_;
+    var phi_1068411_: u32;
+    var phi_1223029_: bool;
     var local: fp_shape_sphere_t11_;
     var local_1: fp_shape_sphere_t11_;
-    var phi_1627970_: fp_shape_sphere_t11_;
-    var phi_1627978_: fp_shape_sphere_t11_;
-    var phi_1628160_: fp_shape_sphere_t11_;
-    var phi_1628168_: fp_shape_sphere_t11_;
-    var phi_1628184_: fp_shape_sphere_t11_;
-    var phi_1628213_: fp_shape_sphere_t11_;
-    var phi_1628221_: fp_shape_sphere_t11_;
-    var phi_1628245_: fp_shape_sphere_t11_;
-    var phi_1628274_: fp_shape_sphere_t11_;
-    var phi_1628282_: fp_shape_sphere_t11_;
-    var phi_1628325_: fp_shape_sphere_t11_;
-    var phi_1628343_: fp_shape_sphere_t11_;
-    var phi_1628363_: fp_shape_sphere_t11_;
-    var phi_1628379_: fp_shape_sphere_t14_;
-    var phi_1628433_: fp_shape_sphere_t11_;
-    var phi_1628441_: fp_shape_sphere_t11_;
-    var phi_1628721_: fp_shape_sphere_t11_;
-    var phi_1628732_: fp_shape_sphere_t11_;
-    var phi_1628743_: fp_shape_sphere_t11_;
-    var phi_1628754_: fp_shape_sphere_t11_;
-    var phi_1628765_: fp_shape_sphere_t11_;
-    var phi_1628776_: fp_shape_sphere_t11_;
-    var phi_1628787_: fp_shape_sphere_t11_;
-    var phi_1628798_: fp_shape_sphere_t11_;
-    var phi_1628839_: fp_shape_sphere_t12_;
-    var phi_1628842_: fp_shape_sphere_t11_;
-    var phi_1628844_: u32;
-    var phi_1628871_: fp_shape_sphere_t13_;
-    var phi_1628840_: fp_shape_sphere_t12_;
-    var phi_1628885_: fp_shape_sphere_t13_;
-    var phi_1628843_: fp_shape_sphere_t11_;
-    var phi_1628845_: u32;
-    var phi_1820644_: bool;
+    var phi_1068541_: fp_shape_sphere_t11_;
+    var phi_1068549_: fp_shape_sphere_t11_;
+    var phi_1068731_: fp_shape_sphere_t11_;
+    var phi_1068739_: fp_shape_sphere_t11_;
+    var phi_1068755_: fp_shape_sphere_t11_;
+    var phi_1068784_: fp_shape_sphere_t11_;
+    var phi_1068792_: fp_shape_sphere_t11_;
+    var phi_1068816_: fp_shape_sphere_t11_;
+    var phi_1068845_: fp_shape_sphere_t11_;
+    var phi_1068853_: fp_shape_sphere_t11_;
+    var phi_1068896_: fp_shape_sphere_t11_;
+    var phi_1068914_: fp_shape_sphere_t11_;
+    var phi_1068934_: fp_shape_sphere_t11_;
+    var phi_1068950_: fp_shape_sphere_t14_;
+    var phi_1069004_: fp_shape_sphere_t11_;
+    var phi_1069012_: fp_shape_sphere_t11_;
+    var phi_1069292_: fp_shape_sphere_t11_;
+    var phi_1069303_: fp_shape_sphere_t11_;
+    var phi_1069314_: fp_shape_sphere_t11_;
+    var phi_1069325_: fp_shape_sphere_t11_;
+    var phi_1069336_: fp_shape_sphere_t11_;
+    var phi_1069347_: fp_shape_sphere_t11_;
+    var phi_1069358_: fp_shape_sphere_t11_;
+    var phi_1069369_: fp_shape_sphere_t11_;
+    var phi_1069410_: fp_shape_sphere_t12_;
+    var phi_1069413_: fp_shape_sphere_t11_;
+    var phi_1069415_: u32;
+    var phi_1069442_: fp_shape_sphere_t13_;
+    var phi_1069411_: fp_shape_sphere_t12_;
+    var phi_1069456_: fp_shape_sphere_t13_;
+    var phi_1069414_: fp_shape_sphere_t11_;
+    var phi_1069416_: u32;
+    var phi_1223203_: bool;
     var local_2: fp_shape_sphere_t11_;
     var local_3: fp_shape_sphere_t11_;
-    var phi_1628975_: fp_shape_sphere_t11_;
-    var phi_1628983_: fp_shape_sphere_t11_;
-    var phi_1629165_: fp_shape_sphere_t11_;
-    var phi_1629173_: fp_shape_sphere_t11_;
-    var phi_1629189_: fp_shape_sphere_t11_;
-    var phi_1629218_: fp_shape_sphere_t11_;
-    var phi_1629226_: fp_shape_sphere_t11_;
-    var phi_1629250_: fp_shape_sphere_t11_;
-    var phi_1629279_: fp_shape_sphere_t11_;
-    var phi_1629287_: fp_shape_sphere_t11_;
-    var phi_1629330_: fp_shape_sphere_t11_;
-    var phi_1629348_: fp_shape_sphere_t11_;
-    var phi_1629368_: fp_shape_sphere_t11_;
-    var phi_1629384_: fp_shape_sphere_t14_;
-    var phi_1629438_: fp_shape_sphere_t11_;
-    var phi_1629446_: fp_shape_sphere_t11_;
-    var phi_1626692_: fp_shape_sphere_t11_;
-    var phi_1626703_: fp_shape_sphere_t11_;
-    var phi_1626714_: fp_shape_sphere_t11_;
-    var phi_1626725_: fp_shape_sphere_t11_;
-    var phi_1626736_: fp_shape_sphere_t11_;
-    var phi_1626747_: fp_shape_sphere_t11_;
-    var phi_1626758_: fp_shape_sphere_t11_;
-    var phi_1626769_: fp_shape_sphere_t11_;
-    var phi_1626810_: fp_shape_sphere_t12_;
-    var phi_1626813_: fp_shape_sphere_t11_;
-    var phi_1626815_: u32;
-    var phi_1626842_: fp_shape_sphere_t13_;
-    var phi_1626811_: fp_shape_sphere_t12_;
-    var phi_1626856_: fp_shape_sphere_t13_;
-    var phi_1626814_: fp_shape_sphere_t11_;
-    var phi_1626816_: u32;
-    var phi_1820733_: bool;
+    var phi_1069546_: fp_shape_sphere_t11_;
+    var phi_1069554_: fp_shape_sphere_t11_;
+    var phi_1069736_: fp_shape_sphere_t11_;
+    var phi_1069744_: fp_shape_sphere_t11_;
+    var phi_1069760_: fp_shape_sphere_t11_;
+    var phi_1069789_: fp_shape_sphere_t11_;
+    var phi_1069797_: fp_shape_sphere_t11_;
+    var phi_1069821_: fp_shape_sphere_t11_;
+    var phi_1069850_: fp_shape_sphere_t11_;
+    var phi_1069858_: fp_shape_sphere_t11_;
+    var phi_1069901_: fp_shape_sphere_t11_;
+    var phi_1069919_: fp_shape_sphere_t11_;
+    var phi_1069939_: fp_shape_sphere_t11_;
+    var phi_1069955_: fp_shape_sphere_t14_;
+    var phi_1070009_: fp_shape_sphere_t11_;
+    var phi_1070017_: fp_shape_sphere_t11_;
+    var phi_1067263_: fp_shape_sphere_t11_;
+    var phi_1067274_: fp_shape_sphere_t11_;
+    var phi_1067285_: fp_shape_sphere_t11_;
+    var phi_1067296_: fp_shape_sphere_t11_;
+    var phi_1067307_: fp_shape_sphere_t11_;
+    var phi_1067318_: fp_shape_sphere_t11_;
+    var phi_1067329_: fp_shape_sphere_t11_;
+    var phi_1067340_: fp_shape_sphere_t11_;
+    var phi_1067381_: fp_shape_sphere_t12_;
+    var phi_1067384_: fp_shape_sphere_t11_;
+    var phi_1067386_: u32;
+    var phi_1067413_: fp_shape_sphere_t13_;
+    var phi_1067382_: fp_shape_sphere_t12_;
+    var phi_1067427_: fp_shape_sphere_t13_;
+    var phi_1067385_: fp_shape_sphere_t11_;
+    var phi_1067387_: u32;
+    var phi_1223292_: bool;
     var local_4: fp_shape_sphere_t11_;
     var local_5: fp_shape_sphere_t11_;
-    var phi_1626946_: fp_shape_sphere_t11_;
-    var phi_1626954_: fp_shape_sphere_t11_;
-    var phi_1627136_: fp_shape_sphere_t11_;
-    var phi_1627144_: fp_shape_sphere_t11_;
-    var phi_1627160_: fp_shape_sphere_t11_;
-    var phi_1627189_: fp_shape_sphere_t11_;
-    var phi_1627197_: fp_shape_sphere_t11_;
-    var phi_1627221_: fp_shape_sphere_t11_;
-    var phi_1627250_: fp_shape_sphere_t11_;
-    var phi_1627258_: fp_shape_sphere_t11_;
-    var phi_1627301_: fp_shape_sphere_t11_;
-    var phi_1627319_: fp_shape_sphere_t11_;
-    var phi_1627339_: fp_shape_sphere_t11_;
-    var phi_1627355_: fp_shape_sphere_t14_;
-    var phi_1627409_: fp_shape_sphere_t11_;
-    var phi_1627417_: fp_shape_sphere_t11_;
-    var phi_1629528_: fp_shape_sphere_t10_;
+    var phi_1067517_: fp_shape_sphere_t11_;
+    var phi_1067525_: fp_shape_sphere_t11_;
+    var phi_1067707_: fp_shape_sphere_t11_;
+    var phi_1067715_: fp_shape_sphere_t11_;
+    var phi_1067731_: fp_shape_sphere_t11_;
+    var phi_1067760_: fp_shape_sphere_t11_;
+    var phi_1067768_: fp_shape_sphere_t11_;
+    var phi_1067792_: fp_shape_sphere_t11_;
+    var phi_1067821_: fp_shape_sphere_t11_;
+    var phi_1067829_: fp_shape_sphere_t11_;
+    var phi_1067872_: fp_shape_sphere_t11_;
+    var phi_1067890_: fp_shape_sphere_t11_;
+    var phi_1067910_: fp_shape_sphere_t11_;
+    var phi_1067926_: fp_shape_sphere_t14_;
+    var phi_1067980_: fp_shape_sphere_t11_;
+    var phi_1067988_: fp_shape_sphere_t11_;
+    var phi_1070099_: fp_shape_sphere_t10_;
     var words: fp_shape_sphere_words;
 
     words = words_in;
@@ -2316,17 +2316,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e481 = -(_e297);
             let _e482 = (_e372 >= _e300);
             if _e482 {
-                phi_1620005_ = fp_shape_sphere_t9_(_e369, _e372);
+                phi_1060576_ = fp_shape_sphere_t9_(_e369, _e372);
             } else {
-                phi_1620005_ = fp_shape_sphere_t9_(_e481, _e300);
+                phi_1060576_ = fp_shape_sphere_t9_(_e481, _e300);
             }
-            let _e486 = phi_1620005_;
+            let _e486 = phi_1060576_;
             if _e482 {
-                phi_1620013_ = fp_shape_sphere_t9_(_e481, _e300);
+                phi_1060584_ = fp_shape_sphere_t9_(_e481, _e300);
             } else {
-                phi_1620013_ = fp_shape_sphere_t9_(_e369, _e372);
+                phi_1060584_ = fp_shape_sphere_t9_(_e369, _e372);
             }
-            let _e492 = phi_1620013_;
+            let _e492 = phi_1060584_;
             let _e495 = (_e486.member_1 - _e492.member_1);
             let _e504 = (_e486.member + (_e492.member * bitcast<f32>((bitcast<u32>((127i - select(_e495, 60i, (_e495 > 60i)))) << bitcast<u32>(23i)))));
             let _e509 = bitcast<i32>(((bitcast<u32>(_e504) >> bitcast<u32>(23i)) & 255u));
@@ -2335,17 +2335,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e520 = -(_e333);
             let _e521 = (_e408 >= _e336);
             if _e521 {
-                phi_1620057_ = fp_shape_sphere_t9_(_e405, _e408);
+                phi_1060628_ = fp_shape_sphere_t9_(_e405, _e408);
             } else {
-                phi_1620057_ = fp_shape_sphere_t9_(_e520, _e336);
+                phi_1060628_ = fp_shape_sphere_t9_(_e520, _e336);
             }
-            let _e525 = phi_1620057_;
+            let _e525 = phi_1060628_;
             if _e521 {
-                phi_1620065_ = fp_shape_sphere_t9_(_e520, _e336);
+                phi_1060636_ = fp_shape_sphere_t9_(_e520, _e336);
             } else {
-                phi_1620065_ = fp_shape_sphere_t9_(_e405, _e408);
+                phi_1060636_ = fp_shape_sphere_t9_(_e405, _e408);
             }
-            let _e531 = phi_1620065_;
+            let _e531 = phi_1060636_;
             let _e534 = (_e525.member_1 - _e531.member_1);
             let _e543 = (_e525.member + (_e531.member * bitcast<f32>((bitcast<u32>((127i - select(_e534, 60i, (_e534 > 60i)))) << bitcast<u32>(23i)))));
             let _e548 = bitcast<i32>(((bitcast<u32>(_e543) >> bitcast<u32>(23i)) & 255u));
@@ -2353,32 +2353,32 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e558 = select((_e525.member_1 + (_e548 - 127i)), -32768i, (_e543 == 0f));
             let _e559 = (_e444 >= _e300);
             if _e559 {
-                phi_1620113_ = fp_shape_sphere_t9_(_e441, _e444);
+                phi_1060684_ = fp_shape_sphere_t9_(_e441, _e444);
             } else {
-                phi_1620113_ = fp_shape_sphere_t9_(_e481, _e300);
+                phi_1060684_ = fp_shape_sphere_t9_(_e481, _e300);
             }
-            let _e563 = phi_1620113_;
+            let _e563 = phi_1060684_;
             if _e559 {
-                phi_1620121_ = fp_shape_sphere_t9_(_e481, _e300);
+                phi_1060692_ = fp_shape_sphere_t9_(_e481, _e300);
             } else {
-                phi_1620121_ = fp_shape_sphere_t9_(_e441, _e444);
+                phi_1060692_ = fp_shape_sphere_t9_(_e441, _e444);
             }
-            let _e569 = phi_1620121_;
+            let _e569 = phi_1060692_;
             let _e572 = (_e563.member_1 - _e569.member_1);
             let _e581 = (_e563.member + (_e569.member * bitcast<f32>((bitcast<u32>((127i - select(_e572, 60i, (_e572 > 60i)))) << bitcast<u32>(23i)))));
             let _e593 = (_e480 >= _e336);
             if _e593 {
-                phi_1620165_ = fp_shape_sphere_t9_(_e477, _e480);
+                phi_1060736_ = fp_shape_sphere_t9_(_e477, _e480);
             } else {
-                phi_1620165_ = fp_shape_sphere_t9_(_e520, _e336);
+                phi_1060736_ = fp_shape_sphere_t9_(_e520, _e336);
             }
-            let _e597 = phi_1620165_;
+            let _e597 = phi_1060736_;
             if _e593 {
-                phi_1620173_ = fp_shape_sphere_t9_(_e520, _e336);
+                phi_1060744_ = fp_shape_sphere_t9_(_e520, _e336);
             } else {
-                phi_1620173_ = fp_shape_sphere_t9_(_e477, _e480);
+                phi_1060744_ = fp_shape_sphere_t9_(_e477, _e480);
             }
-            let _e603 = phi_1620173_;
+            let _e603 = phi_1060744_;
             let _e606 = (_e597.member_1 - _e603.member_1);
             let _e615 = (_e597.member + (_e603.member * bitcast<f32>((bitcast<u32>((127i - select(_e606, 60i, (_e606 > 60i)))) << bitcast<u32>(23i)))));
             let _e628 = select(_e558, _e519, (_e519 > _e558));
@@ -2405,17 +2405,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e715 = select(((_e228 + _e372) + (_e705 - 127i)), -32768i, (_e699 == 0f));
             let _e716 = (_e688 >= _e715);
             if _e716 {
-                phi_1621393_ = fp_shape_sphere_t9_(_e685, _e688);
+                phi_1061964_ = fp_shape_sphere_t9_(_e685, _e688);
             } else {
-                phi_1621393_ = fp_shape_sphere_t9_(_e712, _e715);
+                phi_1061964_ = fp_shape_sphere_t9_(_e712, _e715);
             }
-            let _e720 = phi_1621393_;
+            let _e720 = phi_1061964_;
             if _e716 {
-                phi_1621401_ = fp_shape_sphere_t9_(_e712, _e715);
+                phi_1061972_ = fp_shape_sphere_t9_(_e712, _e715);
             } else {
-                phi_1621401_ = fp_shape_sphere_t9_(_e685, _e688);
+                phi_1061972_ = fp_shape_sphere_t9_(_e685, _e688);
             }
-            let _e726 = phi_1621401_;
+            let _e726 = phi_1061972_;
             let _e729 = (_e720.member_1 - _e726.member_1);
             let _e738 = (_e720.member + (_e726.member * bitcast<f32>((bitcast<u32>((127i - select(_e729, 60i, (_e729 > 60i)))) << bitcast<u32>(23i)))));
             let _e743 = bitcast<i32>(((bitcast<u32>(_e738) >> bitcast<u32>(23i)) & 255u));
@@ -2431,17 +2431,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e784 = select(((_e264 + _e444) + (_e774 - 127i)), -32768i, (_e768 == 0f));
             let _e785 = (_e753 >= _e784);
             if _e785 {
-                phi_1621477_ = fp_shape_sphere_t9_(_e750, _e753);
+                phi_1062048_ = fp_shape_sphere_t9_(_e750, _e753);
             } else {
-                phi_1621477_ = fp_shape_sphere_t9_(_e781, _e784);
+                phi_1062048_ = fp_shape_sphere_t9_(_e781, _e784);
             }
-            let _e789 = phi_1621477_;
+            let _e789 = phi_1062048_;
             if _e785 {
-                phi_1621485_ = fp_shape_sphere_t9_(_e781, _e784);
+                phi_1062056_ = fp_shape_sphere_t9_(_e781, _e784);
             } else {
-                phi_1621485_ = fp_shape_sphere_t9_(_e750, _e753);
+                phi_1062056_ = fp_shape_sphere_t9_(_e750, _e753);
             }
-            let _e795 = phi_1621485_;
+            let _e795 = phi_1062056_;
             let _e798 = (_e789.member_1 - _e795.member_1);
             let _e807 = (_e789.member + (_e795.member * bitcast<f32>((bitcast<u32>((127i - select(_e798, 60i, (_e798 > 60i)))) << bitcast<u32>(23i)))));
             let _e812 = bitcast<i32>(((bitcast<u32>(_e807) >> bitcast<u32>(23i)) & 255u));
@@ -2460,17 +2460,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e876 = select(((_e228 + _e408) + (_e866 - 127i)), -32768i, (_e860 == 0f));
             let _e877 = (_e849 >= _e876);
             if _e877 {
-                phi_1621610_ = fp_shape_sphere_t9_(_e846, _e849);
+                phi_1062181_ = fp_shape_sphere_t9_(_e846, _e849);
             } else {
-                phi_1621610_ = fp_shape_sphere_t9_(_e873, _e876);
+                phi_1062181_ = fp_shape_sphere_t9_(_e873, _e876);
             }
-            let _e881 = phi_1621610_;
+            let _e881 = phi_1062181_;
             if _e877 {
-                phi_1621618_ = fp_shape_sphere_t9_(_e873, _e876);
+                phi_1062189_ = fp_shape_sphere_t9_(_e873, _e876);
             } else {
-                phi_1621618_ = fp_shape_sphere_t9_(_e846, _e849);
+                phi_1062189_ = fp_shape_sphere_t9_(_e846, _e849);
             }
-            let _e887 = phi_1621618_;
+            let _e887 = phi_1062189_;
             let _e890 = (_e881.member_1 - _e887.member_1);
             let _e899 = (_e881.member + (_e887.member * bitcast<f32>((bitcast<u32>((127i - select(_e890, 60i, (_e890 > 60i)))) << bitcast<u32>(23i)))));
             let _e904 = bitcast<i32>(((bitcast<u32>(_e899) >> bitcast<u32>(23i)) & 255u));
@@ -2484,17 +2484,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e941 = select(((_e264 + _e480) + (_e931 - 127i)), -32768i, (_e925 == 0f));
             let _e942 = (_e914 >= _e941);
             if _e942 {
-                phi_1621694_ = fp_shape_sphere_t9_(_e911, _e914);
+                phi_1062265_ = fp_shape_sphere_t9_(_e911, _e914);
             } else {
-                phi_1621694_ = fp_shape_sphere_t9_(_e938, _e941);
+                phi_1062265_ = fp_shape_sphere_t9_(_e938, _e941);
             }
-            let _e946 = phi_1621694_;
+            let _e946 = phi_1062265_;
             if _e942 {
-                phi_1621702_ = fp_shape_sphere_t9_(_e938, _e941);
+                phi_1062273_ = fp_shape_sphere_t9_(_e938, _e941);
             } else {
-                phi_1621702_ = fp_shape_sphere_t9_(_e911, _e914);
+                phi_1062273_ = fp_shape_sphere_t9_(_e911, _e914);
             }
-            let _e952 = phi_1621702_;
+            let _e952 = phi_1062273_;
             let _e955 = (_e946.member_1 - _e952.member_1);
             let _e964 = (_e946.member + (_e952.member * bitcast<f32>((bitcast<u32>((127i - select(_e955, 60i, (_e955 > 60i)))) << bitcast<u32>(23i)))));
             let _e969 = bitcast<i32>(((bitcast<u32>(_e964) >> bitcast<u32>(23i)) & 255u));
@@ -2502,17 +2502,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e980 = -((_e807 * bitcast<f32>((bitcast<u32>((254i - _e812)) << bitcast<u32>(23i)))));
             let _e981 = (_e300 >= _e822);
             if _e981 {
-                phi_1621750_ = fp_shape_sphere_t9_(_e297, _e300);
+                phi_1062321_ = fp_shape_sphere_t9_(_e297, _e300);
             } else {
-                phi_1621750_ = fp_shape_sphere_t9_(_e980, _e822);
+                phi_1062321_ = fp_shape_sphere_t9_(_e980, _e822);
             }
-            let _e985 = phi_1621750_;
+            let _e985 = phi_1062321_;
             if _e981 {
-                phi_1621758_ = fp_shape_sphere_t9_(_e980, _e822);
+                phi_1062329_ = fp_shape_sphere_t9_(_e980, _e822);
             } else {
-                phi_1621758_ = fp_shape_sphere_t9_(_e297, _e300);
+                phi_1062329_ = fp_shape_sphere_t9_(_e297, _e300);
             }
-            let _e991 = phi_1621758_;
+            let _e991 = phi_1062329_;
             let _e994 = (_e985.member_1 - _e991.member_1);
             let _e1003 = (_e985.member + (_e991.member * bitcast<f32>((bitcast<u32>((127i - select(_e994, 60i, (_e994 > 60i)))) << bitcast<u32>(23i)))));
             let _e1008 = bitcast<i32>(((bitcast<u32>(_e1003) >> bitcast<u32>(23i)) & 255u));
@@ -2521,17 +2521,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e1019 = -((_e964 * bitcast<f32>((bitcast<u32>((254i - _e969)) << bitcast<u32>(23i)))));
             let _e1020 = (_e336 >= _e979);
             if _e1020 {
-                phi_1621802_ = fp_shape_sphere_t9_(_e333, _e336);
+                phi_1062373_ = fp_shape_sphere_t9_(_e333, _e336);
             } else {
-                phi_1621802_ = fp_shape_sphere_t9_(_e1019, _e979);
+                phi_1062373_ = fp_shape_sphere_t9_(_e1019, _e979);
             }
-            let _e1024 = phi_1621802_;
+            let _e1024 = phi_1062373_;
             if _e1020 {
-                phi_1621810_ = fp_shape_sphere_t9_(_e1019, _e979);
+                phi_1062381_ = fp_shape_sphere_t9_(_e1019, _e979);
             } else {
-                phi_1621810_ = fp_shape_sphere_t9_(_e333, _e336);
+                phi_1062381_ = fp_shape_sphere_t9_(_e333, _e336);
             }
-            let _e1030 = phi_1621810_;
+            let _e1030 = phi_1062381_;
             let _e1033 = (_e1024.member_1 - _e1030.member_1);
             let _e1042 = (_e1024.member + (_e1030.member * bitcast<f32>((bitcast<u32>((127i - select(_e1033, 60i, (_e1033 > 60i)))) << bitcast<u32>(23i)))));
             let _e1047 = bitcast<i32>(((bitcast<u32>(_e1042) >> bitcast<u32>(23i)) & 255u));
@@ -2539,17 +2539,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e1057 = select((_e1024.member_1 + (_e1047 - 127i)), -32768i, (_e1042 == 0f));
             let _e1058 = (_e372 >= _e822);
             if _e1058 {
-                phi_1621858_ = fp_shape_sphere_t9_(_e369, _e372);
+                phi_1062429_ = fp_shape_sphere_t9_(_e369, _e372);
             } else {
-                phi_1621858_ = fp_shape_sphere_t9_(_e980, _e822);
+                phi_1062429_ = fp_shape_sphere_t9_(_e980, _e822);
             }
-            let _e1062 = phi_1621858_;
+            let _e1062 = phi_1062429_;
             if _e1058 {
-                phi_1621866_ = fp_shape_sphere_t9_(_e980, _e822);
+                phi_1062437_ = fp_shape_sphere_t9_(_e980, _e822);
             } else {
-                phi_1621866_ = fp_shape_sphere_t9_(_e369, _e372);
+                phi_1062437_ = fp_shape_sphere_t9_(_e369, _e372);
             }
-            let _e1068 = phi_1621866_;
+            let _e1068 = phi_1062437_;
             let _e1071 = (_e1062.member_1 - _e1068.member_1);
             let _e1080 = (_e1062.member + (_e1068.member * bitcast<f32>((bitcast<u32>((127i - select(_e1071, 60i, (_e1071 > 60i)))) << bitcast<u32>(23i)))));
             let _e1085 = bitcast<i32>(((bitcast<u32>(_e1080) >> bitcast<u32>(23i)) & 255u));
@@ -2557,17 +2557,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e1095 = select((_e1062.member_1 + (_e1085 - 127i)), -32768i, (_e1080 == 0f));
             let _e1096 = (_e408 >= _e979);
             if _e1096 {
-                phi_1621910_ = fp_shape_sphere_t9_(_e405, _e408);
+                phi_1062481_ = fp_shape_sphere_t9_(_e405, _e408);
             } else {
-                phi_1621910_ = fp_shape_sphere_t9_(_e1019, _e979);
+                phi_1062481_ = fp_shape_sphere_t9_(_e1019, _e979);
             }
-            let _e1100 = phi_1621910_;
+            let _e1100 = phi_1062481_;
             if _e1096 {
-                phi_1621918_ = fp_shape_sphere_t9_(_e1019, _e979);
+                phi_1062489_ = fp_shape_sphere_t9_(_e1019, _e979);
             } else {
-                phi_1621918_ = fp_shape_sphere_t9_(_e405, _e408);
+                phi_1062489_ = fp_shape_sphere_t9_(_e405, _e408);
             }
-            let _e1106 = phi_1621918_;
+            let _e1106 = phi_1062489_;
             let _e1109 = (_e1100.member_1 - _e1106.member_1);
             let _e1118 = (_e1100.member + (_e1106.member * bitcast<f32>((bitcast<u32>((127i - select(_e1109, 60i, (_e1109 > 60i)))) << bitcast<u32>(23i)))));
             let _e1123 = bitcast<i32>(((bitcast<u32>(_e1118) >> bitcast<u32>(23i)) & 255u));
@@ -2575,17 +2575,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e1133 = select((_e1100.member_1 + (_e1123 - 127i)), -32768i, (_e1118 == 0f));
             let _e1134 = (_e444 >= _e822);
             if _e1134 {
-                phi_1621966_ = fp_shape_sphere_t9_(_e441, _e444);
+                phi_1062537_ = fp_shape_sphere_t9_(_e441, _e444);
             } else {
-                phi_1621966_ = fp_shape_sphere_t9_(_e980, _e822);
+                phi_1062537_ = fp_shape_sphere_t9_(_e980, _e822);
             }
-            let _e1138 = phi_1621966_;
+            let _e1138 = phi_1062537_;
             if _e1134 {
-                phi_1621974_ = fp_shape_sphere_t9_(_e980, _e822);
+                phi_1062545_ = fp_shape_sphere_t9_(_e980, _e822);
             } else {
-                phi_1621974_ = fp_shape_sphere_t9_(_e441, _e444);
+                phi_1062545_ = fp_shape_sphere_t9_(_e441, _e444);
             }
-            let _e1144 = phi_1621974_;
+            let _e1144 = phi_1062545_;
             let _e1147 = (_e1138.member_1 - _e1144.member_1);
             let _e1156 = (_e1138.member + (_e1144.member * bitcast<f32>((bitcast<u32>((127i - select(_e1147, 60i, (_e1147 > 60i)))) << bitcast<u32>(23i)))));
             let _e1161 = bitcast<i32>(((bitcast<u32>(_e1156) >> bitcast<u32>(23i)) & 255u));
@@ -2593,17 +2593,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e1171 = select((_e1138.member_1 + (_e1161 - 127i)), -32768i, (_e1156 == 0f));
             let _e1172 = (_e480 >= _e979);
             if _e1172 {
-                phi_1622018_ = fp_shape_sphere_t9_(_e477, _e480);
+                phi_1062589_ = fp_shape_sphere_t9_(_e477, _e480);
             } else {
-                phi_1622018_ = fp_shape_sphere_t9_(_e1019, _e979);
+                phi_1062589_ = fp_shape_sphere_t9_(_e1019, _e979);
             }
-            let _e1176 = phi_1622018_;
+            let _e1176 = phi_1062589_;
             if _e1172 {
-                phi_1622026_ = fp_shape_sphere_t9_(_e1019, _e979);
+                phi_1062597_ = fp_shape_sphere_t9_(_e1019, _e979);
             } else {
-                phi_1622026_ = fp_shape_sphere_t9_(_e477, _e480);
+                phi_1062597_ = fp_shape_sphere_t9_(_e477, _e480);
             }
-            let _e1182 = phi_1622026_;
+            let _e1182 = phi_1062597_;
             let _e1185 = (_e1176.member_1 - _e1182.member_1);
             let _e1194 = (_e1176.member + (_e1182.member * bitcast<f32>((bitcast<u32>((127i - select(_e1185, 60i, (_e1185 > 60i)))) << bitcast<u32>(23i)))));
             let _e1199 = bitcast<i32>(((bitcast<u32>(_e1194) >> bitcast<u32>(23i)) & 255u));
@@ -2623,17 +2623,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e1261 = select(((_e1057 + _e1057) + (_e1251 - 127i)), -32768i, (_e1245 == 0f));
             let _e1262 = (_e1235 >= _e1261);
             if _e1262 {
-                phi_1622144_ = fp_shape_sphere_t9_(_e1232, _e1235);
+                phi_1062715_ = fp_shape_sphere_t9_(_e1232, _e1235);
             } else {
-                phi_1622144_ = fp_shape_sphere_t9_(_e1258, _e1261);
+                phi_1062715_ = fp_shape_sphere_t9_(_e1258, _e1261);
             }
-            let _e1266 = phi_1622144_;
+            let _e1266 = phi_1062715_;
             if _e1262 {
-                phi_1622152_ = fp_shape_sphere_t9_(_e1258, _e1261);
+                phi_1062723_ = fp_shape_sphere_t9_(_e1258, _e1261);
             } else {
-                phi_1622152_ = fp_shape_sphere_t9_(_e1232, _e1235);
+                phi_1062723_ = fp_shape_sphere_t9_(_e1232, _e1235);
             }
-            let _e1272 = phi_1622152_;
+            let _e1272 = phi_1062723_;
             let _e1275 = (_e1266.member_1 - _e1272.member_1);
             let _e1284 = (_e1266.member + (_e1272.member * bitcast<f32>((bitcast<u32>((127i - select(_e1275, 60i, (_e1275 > 60i)))) << bitcast<u32>(23i)))));
             let _e1289 = bitcast<i32>(((bitcast<u32>(_e1284) >> bitcast<u32>(23i)) & 255u));
@@ -2652,17 +2652,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e1351 = select(((_e1133 + _e1133) + (_e1341 - 127i)), -32768i, (_e1335 == 0f));
             let _e1352 = (_e1325 >= _e1351);
             if _e1352 {
-                phi_1622265_ = fp_shape_sphere_t9_(_e1322, _e1325);
+                phi_1062836_ = fp_shape_sphere_t9_(_e1322, _e1325);
             } else {
-                phi_1622265_ = fp_shape_sphere_t9_(_e1348, _e1351);
+                phi_1062836_ = fp_shape_sphere_t9_(_e1348, _e1351);
             }
-            let _e1356 = phi_1622265_;
+            let _e1356 = phi_1062836_;
             if _e1352 {
-                phi_1622273_ = fp_shape_sphere_t9_(_e1348, _e1351);
+                phi_1062844_ = fp_shape_sphere_t9_(_e1348, _e1351);
             } else {
-                phi_1622273_ = fp_shape_sphere_t9_(_e1322, _e1325);
+                phi_1062844_ = fp_shape_sphere_t9_(_e1322, _e1325);
             }
-            let _e1362 = phi_1622273_;
+            let _e1362 = phi_1062844_;
             let _e1365 = (_e1356.member_1 - _e1362.member_1);
             let _e1374 = (_e1356.member + (_e1362.member * bitcast<f32>((bitcast<u32>((127i - select(_e1365, 60i, (_e1365 > 60i)))) << bitcast<u32>(23i)))));
             let _e1379 = bitcast<i32>(((bitcast<u32>(_e1374) >> bitcast<u32>(23i)) & 255u));
@@ -2681,17 +2681,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e1441 = select(((_e1209 + _e1209) + (_e1431 - 127i)), -32768i, (_e1425 == 0f));
             let _e1442 = (_e1415 >= _e1441);
             if _e1442 {
-                phi_1622386_ = fp_shape_sphere_t9_(_e1412, _e1415);
+                phi_1062957_ = fp_shape_sphere_t9_(_e1412, _e1415);
             } else {
-                phi_1622386_ = fp_shape_sphere_t9_(_e1438, _e1441);
+                phi_1062957_ = fp_shape_sphere_t9_(_e1438, _e1441);
             }
-            let _e1446 = phi_1622386_;
+            let _e1446 = phi_1062957_;
             if _e1442 {
-                phi_1622394_ = fp_shape_sphere_t9_(_e1438, _e1441);
+                phi_1062965_ = fp_shape_sphere_t9_(_e1438, _e1441);
             } else {
-                phi_1622394_ = fp_shape_sphere_t9_(_e1412, _e1415);
+                phi_1062965_ = fp_shape_sphere_t9_(_e1412, _e1415);
             }
-            let _e1452 = phi_1622394_;
+            let _e1452 = phi_1062965_;
             let _e1455 = (_e1446.member_1 - _e1452.member_1);
             let _e1464 = (_e1446.member + (_e1452.member * bitcast<f32>((bitcast<u32>((127i - select(_e1455, 60i, (_e1455 > 60i)))) << bitcast<u32>(23i)))));
             let _e1469 = bitcast<i32>(((bitcast<u32>(_e1464) >> bitcast<u32>(23i)) & 255u));
@@ -2710,17 +2710,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e1533 = select(((_e228 + select((_e1356.member_1 + (_e1379 - 127i)), -32768i, (_e1374 == 0f))) + (_e1523 - 127i)), -32768i, (_e1517 == 0f));
             let _e1534 = (_e1506 >= _e1533);
             if _e1534 {
-                phi_1622513_ = fp_shape_sphere_t9_(_e1503, _e1506);
+                phi_1063084_ = fp_shape_sphere_t9_(_e1503, _e1506);
             } else {
-                phi_1622513_ = fp_shape_sphere_t9_(_e1530, _e1533);
+                phi_1063084_ = fp_shape_sphere_t9_(_e1530, _e1533);
             }
-            let _e1538 = phi_1622513_;
+            let _e1538 = phi_1063084_;
             if _e1534 {
-                phi_1622521_ = fp_shape_sphere_t9_(_e1530, _e1533);
+                phi_1063092_ = fp_shape_sphere_t9_(_e1530, _e1533);
             } else {
-                phi_1622521_ = fp_shape_sphere_t9_(_e1503, _e1506);
+                phi_1063092_ = fp_shape_sphere_t9_(_e1503, _e1506);
             }
-            let _e1544 = phi_1622521_;
+            let _e1544 = phi_1063092_;
             let _e1547 = (_e1538.member_1 - _e1544.member_1);
             let _e1556 = (_e1538.member + (_e1544.member * bitcast<f32>((bitcast<u32>((127i - select(_e1547, 60i, (_e1547 > 60i)))) << bitcast<u32>(23i)))));
             let _e1561 = bitcast<i32>(((bitcast<u32>(_e1556) >> bitcast<u32>(23i)) & 255u));
@@ -2734,17 +2734,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e1598 = select(((_e264 + select((_e1446.member_1 + (_e1469 - 127i)), -32768i, (_e1464 == 0f))) + (_e1588 - 127i)), -32768i, (_e1582 == 0f));
             let _e1599 = (_e1571 >= _e1598);
             if _e1599 {
-                phi_1622597_ = fp_shape_sphere_t9_(_e1568, _e1571);
+                phi_1063168_ = fp_shape_sphere_t9_(_e1568, _e1571);
             } else {
-                phi_1622597_ = fp_shape_sphere_t9_(_e1595, _e1598);
+                phi_1063168_ = fp_shape_sphere_t9_(_e1595, _e1598);
             }
-            let _e1603 = phi_1622597_;
+            let _e1603 = phi_1063168_;
             if _e1599 {
-                phi_1622605_ = fp_shape_sphere_t9_(_e1595, _e1598);
+                phi_1063176_ = fp_shape_sphere_t9_(_e1595, _e1598);
             } else {
-                phi_1622605_ = fp_shape_sphere_t9_(_e1568, _e1571);
+                phi_1063176_ = fp_shape_sphere_t9_(_e1568, _e1571);
             }
-            let _e1609 = phi_1622605_;
+            let _e1609 = phi_1063176_;
             let _e1612 = (_e1603.member_1 - _e1609.member_1);
             let _e1621 = (_e1603.member + (_e1609.member * bitcast<f32>((bitcast<u32>((127i - select(_e1612, 60i, (_e1612 > 60i)))) << bitcast<u32>(23i)))));
             let _e1626 = bitcast<i32>(((bitcast<u32>(_e1621) >> bitcast<u32>(23i)) & 255u));
@@ -2752,17 +2752,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e1636 = select((_e1603.member_1 + (_e1626 - 127i)), -32768i, (_e1621 == 0f));
             let _e1637 = (_e1636 >= 0i);
             if _e1637 {
-                phi_1622692_ = fp_shape_sphere_t9_(_e1633, _e1636);
+                phi_1063263_ = fp_shape_sphere_t9_(_e1633, _e1636);
             } else {
-                phi_1622692_ = fp_shape_sphere_t9_(-1f, 0i);
+                phi_1063263_ = fp_shape_sphere_t9_(-1f, 0i);
             }
-            let _e1640 = phi_1622692_;
+            let _e1640 = phi_1063263_;
             if _e1637 {
-                phi_1622700_ = fp_shape_sphere_t9_(-1f, 0i);
+                phi_1063271_ = fp_shape_sphere_t9_(-1f, 0i);
             } else {
-                phi_1622700_ = fp_shape_sphere_t9_(_e1633, _e1636);
+                phi_1063271_ = fp_shape_sphere_t9_(_e1633, _e1636);
             }
-            let _e1645 = phi_1622700_;
+            let _e1645 = phi_1063271_;
             let _e1648 = (_e1640.member_1 - _e1645.member_1);
             let _e1657 = (_e1640.member + (_e1645.member * bitcast<f32>((bitcast<u32>((127i - select(_e1648, 60i, (_e1648 > 60i)))) << bitcast<u32>(23i)))));
             let _e1662 = bitcast<i32>(((bitcast<u32>(_e1657) >> bitcast<u32>(23i)) & 255u));
@@ -2815,17 +2815,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e1941 = fma(_e1929, _e1846, -((_e1931 * _e1808)));
             let _e1947 = (_e192 >= _e228);
             if _e1947 {
-                phi_1623868_ = fp_shape_sphere_t9_(_e189, _e192);
+                phi_1064439_ = fp_shape_sphere_t9_(_e189, _e192);
             } else {
-                phi_1623868_ = fp_shape_sphere_t9_(_e225, _e228);
+                phi_1064439_ = fp_shape_sphere_t9_(_e225, _e228);
             }
-            let _e1951 = phi_1623868_;
+            let _e1951 = phi_1064439_;
             if _e1947 {
-                phi_1623876_ = fp_shape_sphere_t9_(_e225, _e228);
+                phi_1064447_ = fp_shape_sphere_t9_(_e225, _e228);
             } else {
-                phi_1623876_ = fp_shape_sphere_t9_(_e189, _e192);
+                phi_1064447_ = fp_shape_sphere_t9_(_e189, _e192);
             }
-            let _e1957 = phi_1623876_;
+            let _e1957 = phi_1064447_;
             let _e1960 = (_e1951.member_1 - _e1957.member_1);
             let _e1969 = (_e1951.member + (_e1957.member * bitcast<f32>((bitcast<u32>((127i - select(_e1960, 60i, (_e1960 > 60i)))) << bitcast<u32>(23i)))));
             let _e1974 = bitcast<i32>(((bitcast<u32>(_e1969) >> bitcast<u32>(23i)) & 255u));
@@ -2839,73 +2839,73 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
             let _e2018 = sqrt((_e132 * _e2013));
             let _e2020 = (_e2018 * (fma(_e1929, _e1884, (_e1931 * _e1922)) - (fma(_e128, _e1938, (_e124 * _e1933)) / _e2013)));
             let _e2025 = (_e2018 * (fma(_e1929, _e1922, -((_e1931 * _e1884))) - (fma(_e128, _e1941, (_e124 * _e1936)) / _e2013)));
-            phi_1624373_ = fp_shape_sphere_t12_(0i, 64i);
+            phi_1064944_ = fp_shape_sphere_t12_(0i, 64i);
             loop {
-                let _e2027 = phi_1624373_;
+                let _e2027 = phi_1064944_;
                 if (_e2027.member < _e2027.member_1) {
                     let _e2033 = (_e2027.member + 1i);
                     if select(false, true, ((false == (_e2033 > _e2027.member)) != false)) {
-                        phi_1624405_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
+                        phi_1064976_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
                     } else {
-                        phi_1624405_ = fp_shape_sphere_t13_(1u, _e2033);
+                        phi_1064976_ = fp_shape_sphere_t13_(1u, _e2033);
                     }
-                    let _e2042 = phi_1624405_;
+                    let _e2042 = phi_1064976_;
                     if (bitcast<i32>(_e2042.member) != 0i) {
                     } else {
-                        phi_1820096_ = true;
+                        phi_1222655_ = true;
                         break;
                     }
-                    phi_1624374_ = fp_shape_sphere_t12_(_e2042.member_1, _e2027.member_1);
-                    phi_1624419_ = fp_shape_sphere_t13_(1u, _e2027.member);
+                    phi_1064945_ = fp_shape_sphere_t12_(_e2042.member_1, _e2027.member_1);
+                    phi_1064990_ = fp_shape_sphere_t13_(1u, _e2027.member);
                 } else {
-                    phi_1624374_ = _e2027;
-                    phi_1624419_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
+                    phi_1064945_ = _e2027;
+                    phi_1064990_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
                 }
-                let _e2051 = phi_1624374_;
-                let _e2053 = phi_1624419_;
+                let _e2051 = phi_1064945_;
+                let _e2053 = phi_1064990_;
                 continue;
                 continuing {
-                    phi_1624373_ = _e2051;
-                    phi_1820096_ = false;
+                    phi_1064944_ = _e2051;
+                    phi_1222655_ = false;
                     break if !((bitcast<i32>(_e2053.member) != 0i));
                 }
             }
-            let _e2059 = phi_1820096_;
+            let _e2059 = phi_1222655_;
             if _e2059 {
                 break;
             }
-            phi_1625378_ = fp_shape_sphere_t12_(0i, 64i);
+            phi_1065949_ = fp_shape_sphere_t12_(0i, 64i);
             loop {
-                let _e2061 = phi_1625378_;
+                let _e2061 = phi_1065949_;
                 if (_e2061.member < _e2061.member_1) {
                     let _e2067 = (_e2061.member + 1i);
                     if select(false, true, ((false == (_e2067 > _e2061.member)) != false)) {
-                        phi_1625410_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
+                        phi_1065981_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
                     } else {
-                        phi_1625410_ = fp_shape_sphere_t13_(1u, _e2067);
+                        phi_1065981_ = fp_shape_sphere_t13_(1u, _e2067);
                     }
-                    let _e2076 = phi_1625410_;
+                    let _e2076 = phi_1065981_;
                     if (bitcast<i32>(_e2076.member) != 0i) {
                     } else {
-                        phi_1820381_ = true;
+                        phi_1222940_ = true;
                         break;
                     }
-                    phi_1625379_ = fp_shape_sphere_t12_(_e2076.member_1, _e2061.member_1);
-                    phi_1625424_ = fp_shape_sphere_t13_(1u, _e2061.member);
+                    phi_1065950_ = fp_shape_sphere_t12_(_e2076.member_1, _e2061.member_1);
+                    phi_1065995_ = fp_shape_sphere_t13_(1u, _e2061.member);
                 } else {
-                    phi_1625379_ = _e2061;
-                    phi_1625424_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
+                    phi_1065950_ = _e2061;
+                    phi_1065995_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
                 }
-                let _e2085 = phi_1625379_;
-                let _e2087 = phi_1625424_;
+                let _e2085 = phi_1065950_;
+                let _e2087 = phi_1065995_;
                 continue;
                 continuing {
-                    phi_1625378_ = _e2085;
-                    phi_1820381_ = _e2059;
+                    phi_1065949_ = _e2085;
+                    phi_1222940_ = _e2059;
                     break if !((bitcast<i32>(_e2087.member) != 0i));
                 }
             }
-            let _e2093 = phi_1820381_;
+            let _e2093 = phi_1222940_;
             if _e2093 {
                 break;
             }
@@ -2959,111 +2959,111 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e3565 = (_e3536 && (_e3542 >= (15u * _e3525)));
                 let _e3580 = (((((((select(0u, 1u, _e3544) + select(0u, 1u, _e3547)) + select(0u, 1u, _e3550)) + select(0u, 1u, _e3553)) + select(0u, 1u, _e3556)) + select(0u, 1u, _e3559)) + select(0u, 1u, _e3562)) + select(0u, 1u, _e3565));
                 if _e3544 {
-                    phi_1626692_ = fp_shape_sphere_t11_(534100634u, 2888789446u);
+                    phi_1067263_ = fp_shape_sphere_t11_(534100634u, 2888789446u);
                 } else {
-                    phi_1626692_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1067263_ = fp_shape_sphere_t11_(0u, 0u);
                 }
-                let _e3582 = phi_1626692_;
+                let _e3582 = phi_1067263_;
                 if _e3547 {
-                    phi_1626703_ = fp_shape_sphere_t11_(1052175346u, 1493285573u);
+                    phi_1067274_ = fp_shape_sphere_t11_(1052175346u, 1493285573u);
                 } else {
-                    phi_1626703_ = _e3582;
+                    phi_1067274_ = _e3582;
                 }
-                let _e3584 = phi_1626703_;
+                let _e3584 = phi_1067274_;
                 if _e3550 {
-                    phi_1626714_ = fp_shape_sphere_t11_(1540908295u, 2474361402u);
+                    phi_1067285_ = fp_shape_sphere_t11_(1540908295u, 2474361402u);
                 } else {
-                    phi_1626714_ = _e3584;
+                    phi_1067285_ = _e3584;
                 }
-                let _e3586 = phi_1626714_;
+                let _e3586 = phi_1067285_;
                 if _e3553 {
-                    phi_1626725_ = fp_shape_sphere_t11_(1991351317u, 2263694755u);
+                    phi_1067296_ = fp_shape_sphere_t11_(1991351317u, 2263694755u);
                 } else {
-                    phi_1626725_ = _e3586;
+                    phi_1067296_ = _e3586;
                 }
-                let _e3588 = phi_1626725_;
+                let _e3588 = phi_1067296_;
                 if _e3556 {
-                    phi_1626736_ = fp_shape_sphere_t11_(2399165790u, 4160069531u);
+                    phi_1067307_ = fp_shape_sphere_t11_(2399165790u, 4160069531u);
                 } else {
-                    phi_1626736_ = _e3588;
+                    phi_1067307_ = _e3588;
                 }
-                let _e3590 = phi_1626736_;
+                let _e3590 = phi_1067307_;
                 if _e3559 {
-                    phi_1626747_ = fp_shape_sphere_t11_(2763816217u, 888604964u);
+                    phi_1067318_ = fp_shape_sphere_t11_(2763816217u, 888604964u);
                 } else {
-                    phi_1626747_ = _e3590;
+                    phi_1067318_ = _e3590;
                 }
-                let _e3592 = phi_1626747_;
+                let _e3592 = phi_1067318_;
                 if _e3562 {
-                    phi_1626758_ = fp_shape_sphere_t11_(3087351339u, 3258031732u);
+                    phi_1067329_ = fp_shape_sphere_t11_(3087351339u, 3258031732u);
                 } else {
-                    phi_1626758_ = _e3592;
+                    phi_1067329_ = _e3592;
                 }
-                let _e3594 = phi_1626758_;
+                let _e3594 = phi_1067329_;
                 if _e3565 {
-                    phi_1626769_ = fp_shape_sphere_t11_(3373259426u, 560513589u);
+                    phi_1067340_ = fp_shape_sphere_t11_(3373259426u, 560513589u);
                 } else {
-                    phi_1626769_ = _e3594;
+                    phi_1067340_ = _e3594;
                 }
-                let _e3596 = phi_1626769_;
+                let _e3596 = phi_1067340_;
                 let _e3599 = (_e3503 >= _e3525);
                 let _e3607 = (_e3525 << bitcast<u32>(4i));
                 let _e3611 = ((_e3542 << bitcast<u32>(3i)) - (_e3580 * _e3607));
                 let _e3614 = ((_e3611 >> bitcast<u32>(31i)) == 1u);
                 let _e3621 = (_e3580 == 0u);
                 let _e3623 = select(((_e3607 << bitcast<u32>(3i)) + (_e3580 * _e3542)), select(_e3525, (_e3525 << bitcast<u32>(1i)), _e3599), _e3621);
-                phi_1626810_ = fp_shape_sphere_t12_(0i, 64i);
-                phi_1626813_ = fp_shape_sphere_t11_(0u, 0u);
-                phi_1626815_ = select(select(_e3611, (0u - _e3611), _e3614), _e3503, _e3621);
+                phi_1067381_ = fp_shape_sphere_t12_(0i, 64i);
+                phi_1067384_ = fp_shape_sphere_t11_(0u, 0u);
+                phi_1067386_ = select(select(_e3611, (0u - _e3611), _e3614), _e3503, _e3621);
                 loop {
-                    let _e3625 = phi_1626810_;
-                    let _e3627 = phi_1626813_;
-                    let _e3629 = phi_1626815_;
+                    let _e3625 = phi_1067381_;
+                    let _e3627 = phi_1067384_;
+                    let _e3629 = phi_1067386_;
                     local_4 = _e3627;
                     local_5 = _e3627;
                     if (_e3625.member < _e3625.member_1) {
                         let _e3635 = (_e3625.member + 1i);
                         if select(false, true, ((false == (_e3635 > _e3625.member)) != false)) {
-                            phi_1626842_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
+                            phi_1067413_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
                         } else {
-                            phi_1626842_ = fp_shape_sphere_t13_(1u, _e3635);
+                            phi_1067413_ = fp_shape_sphere_t13_(1u, _e3635);
                         }
-                        let _e3644 = phi_1626842_;
+                        let _e3644 = phi_1067413_;
                         if (bitcast<i32>(_e3644.member) != 0i) {
                         } else {
-                            phi_1820733_ = true;
+                            phi_1223292_ = true;
                             break;
                         }
-                        phi_1626811_ = fp_shape_sphere_t12_(_e3644.member_1, _e3625.member_1);
-                        phi_1626856_ = fp_shape_sphere_t13_(1u, _e3625.member);
+                        phi_1067382_ = fp_shape_sphere_t12_(_e3644.member_1, _e3625.member_1);
+                        phi_1067427_ = fp_shape_sphere_t13_(1u, _e3625.member);
                     } else {
-                        phi_1626811_ = _e3625;
-                        phi_1626856_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
+                        phi_1067382_ = _e3625;
+                        phi_1067427_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
                     }
-                    let _e3653 = phi_1626811_;
-                    let _e3655 = phi_1626856_;
+                    let _e3653 = phi_1067382_;
+                    let _e3655 = phi_1067427_;
                     let _e3658 = (bitcast<i32>(_e3655.member) != 0i);
                     if _e3658 {
                         let _e3663 = (_e3629 << bitcast<u32>(1i));
                         let _e3665 = (((_e3629 >> bitcast<u32>(31i)) == 1u) || (_e3663 >= _e3623));
-                        phi_1626814_ = fp_shape_sphere_t11_(((_e3627.member << bitcast<u32>(1i)) | (_e3627.member_1 >> bitcast<u32>(31i))), ((_e3627.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e3665)));
-                        phi_1626816_ = select(_e3663, (_e3663 - _e3623), _e3665);
+                        phi_1067385_ = fp_shape_sphere_t11_(((_e3627.member << bitcast<u32>(1i)) | (_e3627.member_1 >> bitcast<u32>(31i))), ((_e3627.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e3665)));
+                        phi_1067387_ = select(_e3663, (_e3663 - _e3623), _e3665);
                     } else {
-                        phi_1626814_ = fp_shape_sphere_t11_();
-                        phi_1626816_ = u32();
+                        phi_1067385_ = fp_shape_sphere_t11_();
+                        phi_1067387_ = u32();
                     }
-                    let _e3681 = phi_1626814_;
-                    let _e3683 = phi_1626816_;
+                    let _e3681 = phi_1067385_;
+                    let _e3683 = phi_1067387_;
                     continue;
                     continuing {
-                        phi_1626810_ = _e3653;
-                        phi_1626813_ = _e3681;
-                        phi_1626815_ = _e3683;
-                        phi_1820733_ = _e2093;
+                        phi_1067381_ = _e3653;
+                        phi_1067384_ = _e3681;
+                        phi_1067386_ = _e3683;
+                        phi_1223292_ = _e2093;
                         break if !(_e3658);
                     }
                 }
-                let _e3686 = phi_1820733_;
+                let _e3686 = phi_1223292_;
                 if _e3686 {
                     break;
                 }
@@ -3077,17 +3077,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e3719 = (_e3711 & 31u);
                 let _e3724 = (_e3691.member_1 << bitcast<u32>(_e3719));
                 if (_e3707 >= 32u) {
-                    phi_1626946_ = fp_shape_sphere_t11_(_e3724, 0u);
+                    phi_1067517_ = fp_shape_sphere_t11_(_e3724, 0u);
                 } else {
-                    phi_1626946_ = fp_shape_sphere_t11_(((_e3688.member << bitcast<u32>(_e3719)) | select((_e3691.member_1 >> bitcast<u32>((((32u - _e3711) & 31u) & 31u))), 0u, (_e3711 == 0u))), _e3724);
+                    phi_1067517_ = fp_shape_sphere_t11_(((_e3688.member << bitcast<u32>(_e3719)) | select((_e3691.member_1 >> bitcast<u32>((((32u - _e3711) & 31u) & 31u))), 0u, (_e3711 == 0u))), _e3724);
                 }
-                let _e3730 = phi_1626946_;
+                let _e3730 = phi_1067517_;
                 if (_e3707 >= 64u) {
-                    phi_1626954_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1067525_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1626954_ = _e3730;
+                    phi_1067525_ = _e3730;
                 }
-                let _e3732 = phi_1626954_;
+                let _e3732 = phi_1067525_;
                 let _e3736 = (_e3732.member >> bitcast<u32>(16i));
                 let _e3737 = (_e3732.member & 65535u);
                 let _e3739 = (_e3737 * _e3736);
@@ -3134,87 +3134,87 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e3903 = ((((_e3736 * _e3883) + (_e3886 >> bitcast<u32>(16i))) + (_e3887 >> bitcast<u32>(16i))) + (_e3894 >> bitcast<u32>(16i)));
                 let _e3916 = (_e3903 >> bitcast<u32>(_e3761));
                 if _e3759 {
-                    phi_1627136_ = fp_shape_sphere_t11_(0u, _e3916);
+                    phi_1067707_ = fp_shape_sphere_t11_(0u, _e3916);
                 } else {
-                    phi_1627136_ = fp_shape_sphere_t11_(_e3916, ((((_e3885 & 65535u) | (_e3894 << bitcast<u32>(16i))) >> bitcast<u32>(_e3761)) | select((_e3903 << bitcast<u32>((((32u - _e3760) & 31u) & 31u))), 0u, (_e3760 == 0u))));
+                    phi_1067707_ = fp_shape_sphere_t11_(_e3916, ((((_e3885 & 65535u) | (_e3894 << bitcast<u32>(16i))) >> bitcast<u32>(_e3761)) | select((_e3903 << bitcast<u32>((((32u - _e3760) & 31u) & 31u))), 0u, (_e3760 == 0u))));
                 }
-                let _e3924 = phi_1627136_;
+                let _e3924 = phi_1067707_;
                 if (_e3758 >= 64u) {
-                    phi_1627144_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1067715_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1627144_ = _e3924;
+                    phi_1067715_ = _e3924;
                 }
-                let _e3926 = phi_1627144_;
+                let _e3926 = phi_1067715_;
                 if _e3532 {
-                    phi_1627160_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1067731_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1627160_ = fp_shape_sphere_t11_(((_e3732.member - _e3926.member) - select(0u, 1u, (_e3732.member_1 < _e3926.member_1))), (_e3732.member_1 - _e3926.member_1));
+                    phi_1067731_ = fp_shape_sphere_t11_(((_e3732.member - _e3926.member) - select(0u, 1u, (_e3732.member_1 < _e3926.member_1))), (_e3732.member_1 - _e3926.member_1));
                 }
-                let _e3936 = phi_1627160_;
+                let _e3936 = phi_1067731_;
                 let _e3940 = bitcast<u32>(-(_e3710));
                 let _e3941 = (_e3940 & 31u);
                 let _e3949 = (_e3941 & 31u);
                 let _e3951 = (_e3936.member >> bitcast<u32>(_e3949));
                 if (_e3940 >= 32u) {
-                    phi_1627189_ = fp_shape_sphere_t11_(0u, _e3951);
+                    phi_1067760_ = fp_shape_sphere_t11_(0u, _e3951);
                 } else {
-                    phi_1627189_ = fp_shape_sphere_t11_(_e3951, ((_e3936.member_1 >> bitcast<u32>(_e3949)) | select((_e3936.member << bitcast<u32>((((32u - _e3941) & 31u) & 31u))), 0u, (_e3941 == 0u))));
+                    phi_1067760_ = fp_shape_sphere_t11_(_e3951, ((_e3936.member_1 >> bitcast<u32>(_e3949)) | select((_e3936.member << bitcast<u32>((((32u - _e3941) & 31u) & 31u))), 0u, (_e3941 == 0u))));
                 }
-                let _e3960 = phi_1627189_;
+                let _e3960 = phi_1067760_;
                 if (_e3940 >= 64u) {
-                    phi_1627197_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1067768_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1627197_ = _e3960;
+                    phi_1067768_ = _e3960;
                 }
-                let _e3962 = phi_1627197_;
+                let _e3962 = phi_1067768_;
                 let _e3970 = (_e3596.member_1 + _e3962.member_1);
                 if _e3614 {
-                    phi_1627221_ = fp_shape_sphere_t11_(((_e3596.member - _e3962.member) - select(0u, 1u, (_e3596.member_1 < _e3962.member_1))), (_e3596.member_1 - _e3962.member_1));
+                    phi_1067792_ = fp_shape_sphere_t11_(((_e3596.member - _e3962.member) - select(0u, 1u, (_e3596.member_1 < _e3962.member_1))), (_e3596.member_1 - _e3962.member_1));
                 } else {
-                    phi_1627221_ = fp_shape_sphere_t11_(((_e3596.member + _e3962.member) + select(0u, 1u, (_e3970 < _e3596.member_1))), _e3970);
+                    phi_1067792_ = fp_shape_sphere_t11_(((_e3596.member + _e3962.member) + select(0u, 1u, (_e3970 < _e3596.member_1))), _e3970);
                 }
-                let _e3978 = phi_1627221_;
+                let _e3978 = phi_1067792_;
                 let _e3982 = bitcast<u32>((2i - _e3710));
                 let _e3983 = (_e3982 & 31u);
                 let _e3991 = (_e3983 & 31u);
                 let _e3993 = (_e3936.member >> bitcast<u32>(_e3991));
                 if (_e3982 >= 32u) {
-                    phi_1627250_ = fp_shape_sphere_t11_(0u, _e3993);
+                    phi_1067821_ = fp_shape_sphere_t11_(0u, _e3993);
                 } else {
-                    phi_1627250_ = fp_shape_sphere_t11_(_e3993, ((_e3936.member_1 >> bitcast<u32>(_e3991)) | select((_e3936.member << bitcast<u32>((((32u - _e3983) & 31u) & 31u))), 0u, (_e3983 == 0u))));
+                    phi_1067821_ = fp_shape_sphere_t11_(_e3993, ((_e3936.member_1 >> bitcast<u32>(_e3991)) | select((_e3936.member << bitcast<u32>((((32u - _e3983) & 31u) & 31u))), 0u, (_e3983 == 0u))));
                 }
-                let _e4002 = phi_1627250_;
+                let _e4002 = phi_1067821_;
                 if (_e3982 >= 64u) {
-                    phi_1627258_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1067829_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1627258_ = _e4002;
+                    phi_1067829_ = _e4002;
                 }
-                let _e4004 = phi_1627258_;
+                let _e4004 = phi_1067829_;
                 if _e3621 {
-                    phi_1627301_ = _e4004;
+                    phi_1067872_ = _e4004;
                 } else {
-                    phi_1627301_ = fp_shape_sphere_t11_((_e3978.member >> bitcast<u32>(2u)), ((_e3978.member_1 >> bitcast<u32>(2u)) | (_e3978.member << bitcast<u32>(30u))));
+                    phi_1067872_ = fp_shape_sphere_t11_((_e3978.member >> bitcast<u32>(2u)), ((_e3978.member_1 >> bitcast<u32>(2u)) | (_e3978.member << bitcast<u32>(30u))));
                 }
-                let _e4014 = phi_1627301_;
+                let _e4014 = phi_1067872_;
                 if _e3481 {
-                    phi_1627319_ = fp_shape_sphere_t11_(((1686629713u - _e4014.member) - select(0u, 1u, (280256794u < _e4014.member_1))), (280256794u - _e4014.member_1));
+                    phi_1067890_ = fp_shape_sphere_t11_(((1686629713u - _e4014.member) - select(0u, 1u, (280256794u < _e4014.member_1))), (280256794u - _e4014.member_1));
                 } else {
-                    phi_1627319_ = _e4014;
+                    phi_1067890_ = _e4014;
                 }
-                let _e4024 = phi_1627319_;
+                let _e4024 = phi_1067890_;
                 let _e4029 = ((_e3475 >> bitcast<u32>(31i)) == 1u);
                 if _e4029 {
-                    phi_1627339_ = fp_shape_sphere_t11_(((3373259426u - _e4024.member) - select(0u, 1u, (560513589u < _e4024.member_1))), (560513589u - _e4024.member_1));
+                    phi_1067910_ = fp_shape_sphere_t11_(((3373259426u - _e4024.member) - select(0u, 1u, (560513589u < _e4024.member_1))), (560513589u - _e4024.member_1));
                 } else {
-                    phi_1627339_ = _e4024;
+                    phi_1067910_ = _e4024;
                 }
-                let _e4037 = phi_1627339_;
+                let _e4037 = phi_1067910_;
                 if ((_e3621 && !(_e3481)) && !(_e4029)) {
-                    phi_1627355_ = fp_shape_sphere_t14_(_e3936, _e3710);
+                    phi_1067926_ = fp_shape_sphere_t14_(_e3936, _e3710);
                 } else {
-                    phi_1627355_ = fp_shape_sphere_t14_(_e4037, 2i);
+                    phi_1067926_ = fp_shape_sphere_t14_(_e4037, 2i);
                 }
-                let _e4045 = phi_1627355_;
+                let _e4045 = phi_1067926_;
                 let _e4051 = (_e4045.member.member == 0u);
                 let _e4052 = (_e4045.member.member_1 == 0u);
                 let _e4064 = select(select(select((bitcast<u32>(31i) - firstLeadingBit(_e4045.member.member)), 32u, _e4051), 32u, _e4051), (32u + select(select((bitcast<u32>(31i) - firstLeadingBit(_e4045.member.member_1)), 32u, _e4052), 32u, _e4052)), _e4051);
@@ -3222,17 +3222,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e4075 = (_e4067 & 31u);
                 let _e4080 = (_e4045.member.member_1 << bitcast<u32>(_e4075));
                 if (_e4064 >= 32u) {
-                    phi_1627409_ = fp_shape_sphere_t11_(_e4080, 0u);
+                    phi_1067980_ = fp_shape_sphere_t11_(_e4080, 0u);
                 } else {
-                    phi_1627409_ = fp_shape_sphere_t11_(((_e4045.member.member << bitcast<u32>(_e4075)) | select((_e4045.member.member_1 >> bitcast<u32>((((32u - _e4067) & 31u) & 31u))), 0u, (_e4067 == 0u))), _e4080);
+                    phi_1067980_ = fp_shape_sphere_t11_(((_e4045.member.member << bitcast<u32>(_e4075)) | select((_e4045.member.member_1 >> bitcast<u32>((((32u - _e4067) & 31u) & 31u))), 0u, (_e4067 == 0u))), _e4080);
                 }
-                let _e4086 = phi_1627409_;
+                let _e4086 = phi_1067980_;
                 if (_e4064 >= 64u) {
-                    phi_1627417_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1067988_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1627417_ = _e4086;
+                    phi_1067988_ = _e4086;
                 }
-                let _e4088 = phi_1627417_;
+                let _e4088 = phi_1067988_;
                 let _e4092 = (_e4045.member_1 - bitcast<i32>(_e4064));
                 let _e4093 = (_e4092 + 126i);
                 let _e4094 = (_e4093 >= 1i);
@@ -3246,7 +3246,7 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e4142 = (_e4141 * _e3465);
                 let _e4143 = (_e4141 * _e3466);
                 let _e4144 = (_e4141 * _e3467);
-                phi_1629528_ = fp_shape_sphere_t10_((((fma(_e4144, _e105.z, fma(_e4143, _e105.y, (_e4142 * _e105.x))) / _e120) + 1f) * 0.5f), (((fma(_e4144, _e112.z, fma(_e4143, _e112.y, (_e4142 * _e112.x))) / _e120) + 1f) * 0.5f));
+                phi_1070099_ = fp_shape_sphere_t10_((((fma(_e4144, _e105.z, fma(_e4143, _e105.y, (_e4142 * _e105.x))) / _e120) + 1f) * 0.5f), (((fma(_e4144, _e112.z, fma(_e4143, _e112.y, (_e4142 * _e112.x))) / _e120) + 1f) * 0.5f));
             } else {
                 let _e2114 = select(_e2110, 0f, (_e2110 == 0f));
                 let _e2118 = bitcast<u32>(_e2114);
@@ -3284,111 +3284,111 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e2209 = (_e2180 && (_e2186 >= (15u * _e2169)));
                 let _e2224 = (((((((select(0u, 1u, _e2188) + select(0u, 1u, _e2191)) + select(0u, 1u, _e2194)) + select(0u, 1u, _e2197)) + select(0u, 1u, _e2200)) + select(0u, 1u, _e2203)) + select(0u, 1u, _e2206)) + select(0u, 1u, _e2209));
                 if _e2188 {
-                    phi_1627716_ = fp_shape_sphere_t11_(534100634u, 2888789446u);
+                    phi_1068287_ = fp_shape_sphere_t11_(534100634u, 2888789446u);
                 } else {
-                    phi_1627716_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1068287_ = fp_shape_sphere_t11_(0u, 0u);
                 }
-                let _e2226 = phi_1627716_;
+                let _e2226 = phi_1068287_;
                 if _e2191 {
-                    phi_1627727_ = fp_shape_sphere_t11_(1052175346u, 1493285573u);
+                    phi_1068298_ = fp_shape_sphere_t11_(1052175346u, 1493285573u);
                 } else {
-                    phi_1627727_ = _e2226;
+                    phi_1068298_ = _e2226;
                 }
-                let _e2228 = phi_1627727_;
+                let _e2228 = phi_1068298_;
                 if _e2194 {
-                    phi_1627738_ = fp_shape_sphere_t11_(1540908295u, 2474361402u);
+                    phi_1068309_ = fp_shape_sphere_t11_(1540908295u, 2474361402u);
                 } else {
-                    phi_1627738_ = _e2228;
+                    phi_1068309_ = _e2228;
                 }
-                let _e2230 = phi_1627738_;
+                let _e2230 = phi_1068309_;
                 if _e2197 {
-                    phi_1627749_ = fp_shape_sphere_t11_(1991351317u, 2263694755u);
+                    phi_1068320_ = fp_shape_sphere_t11_(1991351317u, 2263694755u);
                 } else {
-                    phi_1627749_ = _e2230;
+                    phi_1068320_ = _e2230;
                 }
-                let _e2232 = phi_1627749_;
+                let _e2232 = phi_1068320_;
                 if _e2200 {
-                    phi_1627760_ = fp_shape_sphere_t11_(2399165790u, 4160069531u);
+                    phi_1068331_ = fp_shape_sphere_t11_(2399165790u, 4160069531u);
                 } else {
-                    phi_1627760_ = _e2232;
+                    phi_1068331_ = _e2232;
                 }
-                let _e2234 = phi_1627760_;
+                let _e2234 = phi_1068331_;
                 if _e2203 {
-                    phi_1627771_ = fp_shape_sphere_t11_(2763816217u, 888604964u);
+                    phi_1068342_ = fp_shape_sphere_t11_(2763816217u, 888604964u);
                 } else {
-                    phi_1627771_ = _e2234;
+                    phi_1068342_ = _e2234;
                 }
-                let _e2236 = phi_1627771_;
+                let _e2236 = phi_1068342_;
                 if _e2206 {
-                    phi_1627782_ = fp_shape_sphere_t11_(3087351339u, 3258031732u);
+                    phi_1068353_ = fp_shape_sphere_t11_(3087351339u, 3258031732u);
                 } else {
-                    phi_1627782_ = _e2236;
+                    phi_1068353_ = _e2236;
                 }
-                let _e2238 = phi_1627782_;
+                let _e2238 = phi_1068353_;
                 if _e2209 {
-                    phi_1627793_ = fp_shape_sphere_t11_(3373259426u, 560513589u);
+                    phi_1068364_ = fp_shape_sphere_t11_(3373259426u, 560513589u);
                 } else {
-                    phi_1627793_ = _e2238;
+                    phi_1068364_ = _e2238;
                 }
-                let _e2240 = phi_1627793_;
+                let _e2240 = phi_1068364_;
                 let _e2243 = (_e2147 >= _e2169);
                 let _e2251 = (_e2169 << bitcast<u32>(4i));
                 let _e2255 = ((_e2186 << bitcast<u32>(3i)) - (_e2224 * _e2251));
                 let _e2258 = ((_e2255 >> bitcast<u32>(31i)) == 1u);
                 let _e2265 = (_e2224 == 0u);
                 let _e2267 = select(((_e2251 << bitcast<u32>(3i)) + (_e2224 * _e2186)), select(_e2169, (_e2169 << bitcast<u32>(1i)), _e2243), _e2265);
-                phi_1627834_ = fp_shape_sphere_t12_(0i, 64i);
-                phi_1627837_ = fp_shape_sphere_t11_(0u, 0u);
-                phi_1627839_ = select(select(_e2255, (0u - _e2255), _e2258), _e2147, _e2265);
+                phi_1068405_ = fp_shape_sphere_t12_(0i, 64i);
+                phi_1068408_ = fp_shape_sphere_t11_(0u, 0u);
+                phi_1068410_ = select(select(_e2255, (0u - _e2255), _e2258), _e2147, _e2265);
                 loop {
-                    let _e2269 = phi_1627834_;
-                    let _e2271 = phi_1627837_;
-                    let _e2273 = phi_1627839_;
+                    let _e2269 = phi_1068405_;
+                    let _e2271 = phi_1068408_;
+                    let _e2273 = phi_1068410_;
                     local = _e2271;
                     local_1 = _e2271;
                     if (_e2269.member < _e2269.member_1) {
                         let _e2279 = (_e2269.member + 1i);
                         if select(false, true, ((false == (_e2279 > _e2269.member)) != false)) {
-                            phi_1627866_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
+                            phi_1068437_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
                         } else {
-                            phi_1627866_ = fp_shape_sphere_t13_(1u, _e2279);
+                            phi_1068437_ = fp_shape_sphere_t13_(1u, _e2279);
                         }
-                        let _e2288 = phi_1627866_;
+                        let _e2288 = phi_1068437_;
                         if (bitcast<i32>(_e2288.member) != 0i) {
                         } else {
-                            phi_1820470_ = true;
+                            phi_1223029_ = true;
                             break;
                         }
-                        phi_1627835_ = fp_shape_sphere_t12_(_e2288.member_1, _e2269.member_1);
-                        phi_1627880_ = fp_shape_sphere_t13_(1u, _e2269.member);
+                        phi_1068406_ = fp_shape_sphere_t12_(_e2288.member_1, _e2269.member_1);
+                        phi_1068451_ = fp_shape_sphere_t13_(1u, _e2269.member);
                     } else {
-                        phi_1627835_ = _e2269;
-                        phi_1627880_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
+                        phi_1068406_ = _e2269;
+                        phi_1068451_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
                     }
-                    let _e2297 = phi_1627835_;
-                    let _e2299 = phi_1627880_;
+                    let _e2297 = phi_1068406_;
+                    let _e2299 = phi_1068451_;
                     let _e2302 = (bitcast<i32>(_e2299.member) != 0i);
                     if _e2302 {
                         let _e2307 = (_e2273 << bitcast<u32>(1i));
                         let _e2309 = (((_e2273 >> bitcast<u32>(31i)) == 1u) || (_e2307 >= _e2267));
-                        phi_1627838_ = fp_shape_sphere_t11_(((_e2271.member << bitcast<u32>(1i)) | (_e2271.member_1 >> bitcast<u32>(31i))), ((_e2271.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e2309)));
-                        phi_1627840_ = select(_e2307, (_e2307 - _e2267), _e2309);
+                        phi_1068409_ = fp_shape_sphere_t11_(((_e2271.member << bitcast<u32>(1i)) | (_e2271.member_1 >> bitcast<u32>(31i))), ((_e2271.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e2309)));
+                        phi_1068411_ = select(_e2307, (_e2307 - _e2267), _e2309);
                     } else {
-                        phi_1627838_ = fp_shape_sphere_t11_();
-                        phi_1627840_ = u32();
+                        phi_1068409_ = fp_shape_sphere_t11_();
+                        phi_1068411_ = u32();
                     }
-                    let _e2325 = phi_1627838_;
-                    let _e2327 = phi_1627840_;
+                    let _e2325 = phi_1068409_;
+                    let _e2327 = phi_1068411_;
                     continue;
                     continuing {
-                        phi_1627834_ = _e2297;
-                        phi_1627837_ = _e2325;
-                        phi_1627839_ = _e2327;
-                        phi_1820470_ = _e2093;
+                        phi_1068405_ = _e2297;
+                        phi_1068408_ = _e2325;
+                        phi_1068410_ = _e2327;
+                        phi_1223029_ = _e2093;
                         break if !(_e2302);
                     }
                 }
-                let _e2330 = phi_1820470_;
+                let _e2330 = phi_1223029_;
                 if _e2330 {
                     break;
                 }
@@ -3402,17 +3402,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e2363 = (_e2355 & 31u);
                 let _e2368 = (_e2335.member_1 << bitcast<u32>(_e2363));
                 if (_e2351 >= 32u) {
-                    phi_1627970_ = fp_shape_sphere_t11_(_e2368, 0u);
+                    phi_1068541_ = fp_shape_sphere_t11_(_e2368, 0u);
                 } else {
-                    phi_1627970_ = fp_shape_sphere_t11_(((_e2332.member << bitcast<u32>(_e2363)) | select((_e2335.member_1 >> bitcast<u32>((((32u - _e2355) & 31u) & 31u))), 0u, (_e2355 == 0u))), _e2368);
+                    phi_1068541_ = fp_shape_sphere_t11_(((_e2332.member << bitcast<u32>(_e2363)) | select((_e2335.member_1 >> bitcast<u32>((((32u - _e2355) & 31u) & 31u))), 0u, (_e2355 == 0u))), _e2368);
                 }
-                let _e2374 = phi_1627970_;
+                let _e2374 = phi_1068541_;
                 if (_e2351 >= 64u) {
-                    phi_1627978_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1068549_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1627978_ = _e2374;
+                    phi_1068549_ = _e2374;
                 }
-                let _e2376 = phi_1627978_;
+                let _e2376 = phi_1068549_;
                 let _e2380 = (_e2376.member >> bitcast<u32>(16i));
                 let _e2381 = (_e2376.member & 65535u);
                 let _e2383 = (_e2381 * _e2380);
@@ -3459,87 +3459,87 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e2547 = ((((_e2380 * _e2527) + (_e2530 >> bitcast<u32>(16i))) + (_e2531 >> bitcast<u32>(16i))) + (_e2538 >> bitcast<u32>(16i)));
                 let _e2560 = (_e2547 >> bitcast<u32>(_e2405));
                 if _e2403 {
-                    phi_1628160_ = fp_shape_sphere_t11_(0u, _e2560);
+                    phi_1068731_ = fp_shape_sphere_t11_(0u, _e2560);
                 } else {
-                    phi_1628160_ = fp_shape_sphere_t11_(_e2560, ((((_e2529 & 65535u) | (_e2538 << bitcast<u32>(16i))) >> bitcast<u32>(_e2405)) | select((_e2547 << bitcast<u32>((((32u - _e2404) & 31u) & 31u))), 0u, (_e2404 == 0u))));
+                    phi_1068731_ = fp_shape_sphere_t11_(_e2560, ((((_e2529 & 65535u) | (_e2538 << bitcast<u32>(16i))) >> bitcast<u32>(_e2405)) | select((_e2547 << bitcast<u32>((((32u - _e2404) & 31u) & 31u))), 0u, (_e2404 == 0u))));
                 }
-                let _e2568 = phi_1628160_;
+                let _e2568 = phi_1068731_;
                 if (_e2402 >= 64u) {
-                    phi_1628168_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1068739_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1628168_ = _e2568;
+                    phi_1068739_ = _e2568;
                 }
-                let _e2570 = phi_1628168_;
+                let _e2570 = phi_1068739_;
                 if _e2176 {
-                    phi_1628184_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1068755_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1628184_ = fp_shape_sphere_t11_(((_e2376.member - _e2570.member) - select(0u, 1u, (_e2376.member_1 < _e2570.member_1))), (_e2376.member_1 - _e2570.member_1));
+                    phi_1068755_ = fp_shape_sphere_t11_(((_e2376.member - _e2570.member) - select(0u, 1u, (_e2376.member_1 < _e2570.member_1))), (_e2376.member_1 - _e2570.member_1));
                 }
-                let _e2580 = phi_1628184_;
+                let _e2580 = phi_1068755_;
                 let _e2584 = bitcast<u32>(-(_e2354));
                 let _e2585 = (_e2584 & 31u);
                 let _e2593 = (_e2585 & 31u);
                 let _e2595 = (_e2580.member >> bitcast<u32>(_e2593));
                 if (_e2584 >= 32u) {
-                    phi_1628213_ = fp_shape_sphere_t11_(0u, _e2595);
+                    phi_1068784_ = fp_shape_sphere_t11_(0u, _e2595);
                 } else {
-                    phi_1628213_ = fp_shape_sphere_t11_(_e2595, ((_e2580.member_1 >> bitcast<u32>(_e2593)) | select((_e2580.member << bitcast<u32>((((32u - _e2585) & 31u) & 31u))), 0u, (_e2585 == 0u))));
+                    phi_1068784_ = fp_shape_sphere_t11_(_e2595, ((_e2580.member_1 >> bitcast<u32>(_e2593)) | select((_e2580.member << bitcast<u32>((((32u - _e2585) & 31u) & 31u))), 0u, (_e2585 == 0u))));
                 }
-                let _e2604 = phi_1628213_;
+                let _e2604 = phi_1068784_;
                 if (_e2584 >= 64u) {
-                    phi_1628221_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1068792_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1628221_ = _e2604;
+                    phi_1068792_ = _e2604;
                 }
-                let _e2606 = phi_1628221_;
+                let _e2606 = phi_1068792_;
                 let _e2614 = (_e2240.member_1 + _e2606.member_1);
                 if _e2258 {
-                    phi_1628245_ = fp_shape_sphere_t11_(((_e2240.member - _e2606.member) - select(0u, 1u, (_e2240.member_1 < _e2606.member_1))), (_e2240.member_1 - _e2606.member_1));
+                    phi_1068816_ = fp_shape_sphere_t11_(((_e2240.member - _e2606.member) - select(0u, 1u, (_e2240.member_1 < _e2606.member_1))), (_e2240.member_1 - _e2606.member_1));
                 } else {
-                    phi_1628245_ = fp_shape_sphere_t11_(((_e2240.member + _e2606.member) + select(0u, 1u, (_e2614 < _e2240.member_1))), _e2614);
+                    phi_1068816_ = fp_shape_sphere_t11_(((_e2240.member + _e2606.member) + select(0u, 1u, (_e2614 < _e2240.member_1))), _e2614);
                 }
-                let _e2622 = phi_1628245_;
+                let _e2622 = phi_1068816_;
                 let _e2626 = bitcast<u32>((2i - _e2354));
                 let _e2627 = (_e2626 & 31u);
                 let _e2635 = (_e2627 & 31u);
                 let _e2637 = (_e2580.member >> bitcast<u32>(_e2635));
                 if (_e2626 >= 32u) {
-                    phi_1628274_ = fp_shape_sphere_t11_(0u, _e2637);
+                    phi_1068845_ = fp_shape_sphere_t11_(0u, _e2637);
                 } else {
-                    phi_1628274_ = fp_shape_sphere_t11_(_e2637, ((_e2580.member_1 >> bitcast<u32>(_e2635)) | select((_e2580.member << bitcast<u32>((((32u - _e2627) & 31u) & 31u))), 0u, (_e2627 == 0u))));
+                    phi_1068845_ = fp_shape_sphere_t11_(_e2637, ((_e2580.member_1 >> bitcast<u32>(_e2635)) | select((_e2580.member << bitcast<u32>((((32u - _e2627) & 31u) & 31u))), 0u, (_e2627 == 0u))));
                 }
-                let _e2646 = phi_1628274_;
+                let _e2646 = phi_1068845_;
                 if (_e2626 >= 64u) {
-                    phi_1628282_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1068853_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1628282_ = _e2646;
+                    phi_1068853_ = _e2646;
                 }
-                let _e2648 = phi_1628282_;
+                let _e2648 = phi_1068853_;
                 if _e2265 {
-                    phi_1628325_ = _e2648;
+                    phi_1068896_ = _e2648;
                 } else {
-                    phi_1628325_ = fp_shape_sphere_t11_((_e2622.member >> bitcast<u32>(2u)), ((_e2622.member_1 >> bitcast<u32>(2u)) | (_e2622.member << bitcast<u32>(30u))));
+                    phi_1068896_ = fp_shape_sphere_t11_((_e2622.member >> bitcast<u32>(2u)), ((_e2622.member_1 >> bitcast<u32>(2u)) | (_e2622.member << bitcast<u32>(30u))));
                 }
-                let _e2658 = phi_1628325_;
+                let _e2658 = phi_1068896_;
                 if _e2125 {
-                    phi_1628343_ = fp_shape_sphere_t11_(((1686629713u - _e2658.member) - select(0u, 1u, (280256794u < _e2658.member_1))), (280256794u - _e2658.member_1));
+                    phi_1068914_ = fp_shape_sphere_t11_(((1686629713u - _e2658.member) - select(0u, 1u, (280256794u < _e2658.member_1))), (280256794u - _e2658.member_1));
                 } else {
-                    phi_1628343_ = _e2658;
+                    phi_1068914_ = _e2658;
                 }
-                let _e2668 = phi_1628343_;
+                let _e2668 = phi_1068914_;
                 let _e2673 = ((_e2119 >> bitcast<u32>(31i)) == 1u);
                 if _e2673 {
-                    phi_1628363_ = fp_shape_sphere_t11_(((3373259426u - _e2668.member) - select(0u, 1u, (560513589u < _e2668.member_1))), (560513589u - _e2668.member_1));
+                    phi_1068934_ = fp_shape_sphere_t11_(((3373259426u - _e2668.member) - select(0u, 1u, (560513589u < _e2668.member_1))), (560513589u - _e2668.member_1));
                 } else {
-                    phi_1628363_ = _e2668;
+                    phi_1068934_ = _e2668;
                 }
-                let _e2681 = phi_1628363_;
+                let _e2681 = phi_1068934_;
                 if ((_e2265 && !(_e2125)) && !(_e2673)) {
-                    phi_1628379_ = fp_shape_sphere_t14_(_e2580, _e2354);
+                    phi_1068950_ = fp_shape_sphere_t14_(_e2580, _e2354);
                 } else {
-                    phi_1628379_ = fp_shape_sphere_t14_(_e2681, 2i);
+                    phi_1068950_ = fp_shape_sphere_t14_(_e2681, 2i);
                 }
-                let _e2689 = phi_1628379_;
+                let _e2689 = phi_1068950_;
                 let _e2695 = (_e2689.member.member == 0u);
                 let _e2696 = (_e2689.member.member_1 == 0u);
                 let _e2708 = select(select(select((bitcast<u32>(31i) - firstLeadingBit(_e2689.member.member)), 32u, _e2695), 32u, _e2695), (32u + select(select((bitcast<u32>(31i) - firstLeadingBit(_e2689.member.member_1)), 32u, _e2696), 32u, _e2696)), _e2695);
@@ -3547,17 +3547,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e2719 = (_e2711 & 31u);
                 let _e2724 = (_e2689.member.member_1 << bitcast<u32>(_e2719));
                 if (_e2708 >= 32u) {
-                    phi_1628433_ = fp_shape_sphere_t11_(_e2724, 0u);
+                    phi_1069004_ = fp_shape_sphere_t11_(_e2724, 0u);
                 } else {
-                    phi_1628433_ = fp_shape_sphere_t11_(((_e2689.member.member << bitcast<u32>(_e2719)) | select((_e2689.member.member_1 >> bitcast<u32>((((32u - _e2711) & 31u) & 31u))), 0u, (_e2711 == 0u))), _e2724);
+                    phi_1069004_ = fp_shape_sphere_t11_(((_e2689.member.member << bitcast<u32>(_e2719)) | select((_e2689.member.member_1 >> bitcast<u32>((((32u - _e2711) & 31u) & 31u))), 0u, (_e2711 == 0u))), _e2724);
                 }
-                let _e2730 = phi_1628433_;
+                let _e2730 = phi_1069004_;
                 if (_e2708 >= 64u) {
-                    phi_1628441_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1069012_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1628441_ = _e2730;
+                    phi_1069012_ = _e2730;
                 }
-                let _e2732 = phi_1628441_;
+                let _e2732 = phi_1069012_;
                 let _e2736 = (_e2689.member_1 - bitcast<i32>(_e2708));
                 let _e2737 = (_e2736 + 126i);
                 let _e2738 = (_e2737 >= 1i);
@@ -3603,111 +3603,111 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e2882 = (_e2853 && (_e2859 >= (15u * _e2842)));
                 let _e2897 = (((((((select(0u, 1u, _e2861) + select(0u, 1u, _e2864)) + select(0u, 1u, _e2867)) + select(0u, 1u, _e2870)) + select(0u, 1u, _e2873)) + select(0u, 1u, _e2876)) + select(0u, 1u, _e2879)) + select(0u, 1u, _e2882));
                 if _e2861 {
-                    phi_1628721_ = fp_shape_sphere_t11_(534100634u, 2888789446u);
+                    phi_1069292_ = fp_shape_sphere_t11_(534100634u, 2888789446u);
                 } else {
-                    phi_1628721_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1069292_ = fp_shape_sphere_t11_(0u, 0u);
                 }
-                let _e2899 = phi_1628721_;
+                let _e2899 = phi_1069292_;
                 if _e2864 {
-                    phi_1628732_ = fp_shape_sphere_t11_(1052175346u, 1493285573u);
+                    phi_1069303_ = fp_shape_sphere_t11_(1052175346u, 1493285573u);
                 } else {
-                    phi_1628732_ = _e2899;
+                    phi_1069303_ = _e2899;
                 }
-                let _e2901 = phi_1628732_;
+                let _e2901 = phi_1069303_;
                 if _e2867 {
-                    phi_1628743_ = fp_shape_sphere_t11_(1540908295u, 2474361402u);
+                    phi_1069314_ = fp_shape_sphere_t11_(1540908295u, 2474361402u);
                 } else {
-                    phi_1628743_ = _e2901;
+                    phi_1069314_ = _e2901;
                 }
-                let _e2903 = phi_1628743_;
+                let _e2903 = phi_1069314_;
                 if _e2870 {
-                    phi_1628754_ = fp_shape_sphere_t11_(1991351317u, 2263694755u);
+                    phi_1069325_ = fp_shape_sphere_t11_(1991351317u, 2263694755u);
                 } else {
-                    phi_1628754_ = _e2903;
+                    phi_1069325_ = _e2903;
                 }
-                let _e2905 = phi_1628754_;
+                let _e2905 = phi_1069325_;
                 if _e2873 {
-                    phi_1628765_ = fp_shape_sphere_t11_(2399165790u, 4160069531u);
+                    phi_1069336_ = fp_shape_sphere_t11_(2399165790u, 4160069531u);
                 } else {
-                    phi_1628765_ = _e2905;
+                    phi_1069336_ = _e2905;
                 }
-                let _e2907 = phi_1628765_;
+                let _e2907 = phi_1069336_;
                 if _e2876 {
-                    phi_1628776_ = fp_shape_sphere_t11_(2763816217u, 888604964u);
+                    phi_1069347_ = fp_shape_sphere_t11_(2763816217u, 888604964u);
                 } else {
-                    phi_1628776_ = _e2907;
+                    phi_1069347_ = _e2907;
                 }
-                let _e2909 = phi_1628776_;
+                let _e2909 = phi_1069347_;
                 if _e2879 {
-                    phi_1628787_ = fp_shape_sphere_t11_(3087351339u, 3258031732u);
+                    phi_1069358_ = fp_shape_sphere_t11_(3087351339u, 3258031732u);
                 } else {
-                    phi_1628787_ = _e2909;
+                    phi_1069358_ = _e2909;
                 }
-                let _e2911 = phi_1628787_;
+                let _e2911 = phi_1069358_;
                 if _e2882 {
-                    phi_1628798_ = fp_shape_sphere_t11_(3373259426u, 560513589u);
+                    phi_1069369_ = fp_shape_sphere_t11_(3373259426u, 560513589u);
                 } else {
-                    phi_1628798_ = _e2911;
+                    phi_1069369_ = _e2911;
                 }
-                let _e2913 = phi_1628798_;
+                let _e2913 = phi_1069369_;
                 let _e2916 = (_e2820 >= _e2842);
                 let _e2924 = (_e2842 << bitcast<u32>(4i));
                 let _e2928 = ((_e2859 << bitcast<u32>(3i)) - (_e2897 * _e2924));
                 let _e2931 = ((_e2928 >> bitcast<u32>(31i)) == 1u);
                 let _e2938 = (_e2897 == 0u);
                 let _e2940 = select(((_e2924 << bitcast<u32>(3i)) + (_e2897 * _e2859)), select(_e2842, (_e2842 << bitcast<u32>(1i)), _e2916), _e2938);
-                phi_1628839_ = fp_shape_sphere_t12_(0i, 64i);
-                phi_1628842_ = fp_shape_sphere_t11_(0u, 0u);
-                phi_1628844_ = select(select(_e2928, (0u - _e2928), _e2931), _e2820, _e2938);
+                phi_1069410_ = fp_shape_sphere_t12_(0i, 64i);
+                phi_1069413_ = fp_shape_sphere_t11_(0u, 0u);
+                phi_1069415_ = select(select(_e2928, (0u - _e2928), _e2931), _e2820, _e2938);
                 loop {
-                    let _e2942 = phi_1628839_;
-                    let _e2944 = phi_1628842_;
-                    let _e2946 = phi_1628844_;
+                    let _e2942 = phi_1069410_;
+                    let _e2944 = phi_1069413_;
+                    let _e2946 = phi_1069415_;
                     local_2 = _e2944;
                     local_3 = _e2944;
                     if (_e2942.member < _e2942.member_1) {
                         let _e2952 = (_e2942.member + 1i);
                         if select(false, true, ((false == (_e2952 > _e2942.member)) != false)) {
-                            phi_1628871_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
+                            phi_1069442_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
                         } else {
-                            phi_1628871_ = fp_shape_sphere_t13_(1u, _e2952);
+                            phi_1069442_ = fp_shape_sphere_t13_(1u, _e2952);
                         }
-                        let _e2961 = phi_1628871_;
+                        let _e2961 = phi_1069442_;
                         if (bitcast<i32>(_e2961.member) != 0i) {
                         } else {
-                            phi_1820644_ = true;
+                            phi_1223203_ = true;
                             break;
                         }
-                        phi_1628840_ = fp_shape_sphere_t12_(_e2961.member_1, _e2942.member_1);
-                        phi_1628885_ = fp_shape_sphere_t13_(1u, _e2942.member);
+                        phi_1069411_ = fp_shape_sphere_t12_(_e2961.member_1, _e2942.member_1);
+                        phi_1069456_ = fp_shape_sphere_t13_(1u, _e2942.member);
                     } else {
-                        phi_1628840_ = _e2942;
-                        phi_1628885_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
+                        phi_1069411_ = _e2942;
+                        phi_1069456_ = fp_shape_sphere_t13_(0u, fp_shape_sphere_t13_().member_1);
                     }
-                    let _e2970 = phi_1628840_;
-                    let _e2972 = phi_1628885_;
+                    let _e2970 = phi_1069411_;
+                    let _e2972 = phi_1069456_;
                     let _e2975 = (bitcast<i32>(_e2972.member) != 0i);
                     if _e2975 {
                         let _e2980 = (_e2946 << bitcast<u32>(1i));
                         let _e2982 = (((_e2946 >> bitcast<u32>(31i)) == 1u) || (_e2980 >= _e2940));
-                        phi_1628843_ = fp_shape_sphere_t11_(((_e2944.member << bitcast<u32>(1i)) | (_e2944.member_1 >> bitcast<u32>(31i))), ((_e2944.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e2982)));
-                        phi_1628845_ = select(_e2980, (_e2980 - _e2940), _e2982);
+                        phi_1069414_ = fp_shape_sphere_t11_(((_e2944.member << bitcast<u32>(1i)) | (_e2944.member_1 >> bitcast<u32>(31i))), ((_e2944.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e2982)));
+                        phi_1069416_ = select(_e2980, (_e2980 - _e2940), _e2982);
                     } else {
-                        phi_1628843_ = fp_shape_sphere_t11_();
-                        phi_1628845_ = u32();
+                        phi_1069414_ = fp_shape_sphere_t11_();
+                        phi_1069416_ = u32();
                     }
-                    let _e2998 = phi_1628843_;
-                    let _e3000 = phi_1628845_;
+                    let _e2998 = phi_1069414_;
+                    let _e3000 = phi_1069416_;
                     continue;
                     continuing {
-                        phi_1628839_ = _e2970;
-                        phi_1628842_ = _e2998;
-                        phi_1628844_ = _e3000;
-                        phi_1820644_ = _e2330;
+                        phi_1069410_ = _e2970;
+                        phi_1069413_ = _e2998;
+                        phi_1069415_ = _e3000;
+                        phi_1223203_ = _e2330;
                         break if !(_e2975);
                     }
                 }
-                let _e3003 = phi_1820644_;
+                let _e3003 = phi_1223203_;
                 if _e3003 {
                     break;
                 }
@@ -3721,17 +3721,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e3036 = (_e3028 & 31u);
                 let _e3041 = (_e3008.member_1 << bitcast<u32>(_e3036));
                 if (_e3024 >= 32u) {
-                    phi_1628975_ = fp_shape_sphere_t11_(_e3041, 0u);
+                    phi_1069546_ = fp_shape_sphere_t11_(_e3041, 0u);
                 } else {
-                    phi_1628975_ = fp_shape_sphere_t11_(((_e3005.member << bitcast<u32>(_e3036)) | select((_e3008.member_1 >> bitcast<u32>((((32u - _e3028) & 31u) & 31u))), 0u, (_e3028 == 0u))), _e3041);
+                    phi_1069546_ = fp_shape_sphere_t11_(((_e3005.member << bitcast<u32>(_e3036)) | select((_e3008.member_1 >> bitcast<u32>((((32u - _e3028) & 31u) & 31u))), 0u, (_e3028 == 0u))), _e3041);
                 }
-                let _e3047 = phi_1628975_;
+                let _e3047 = phi_1069546_;
                 if (_e3024 >= 64u) {
-                    phi_1628983_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1069554_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1628983_ = _e3047;
+                    phi_1069554_ = _e3047;
                 }
-                let _e3049 = phi_1628983_;
+                let _e3049 = phi_1069554_;
                 let _e3053 = (_e3049.member >> bitcast<u32>(16i));
                 let _e3054 = (_e3049.member & 65535u);
                 let _e3056 = (_e3054 * _e3053);
@@ -3778,87 +3778,87 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e3220 = ((((_e3053 * _e3200) + (_e3203 >> bitcast<u32>(16i))) + (_e3204 >> bitcast<u32>(16i))) + (_e3211 >> bitcast<u32>(16i)));
                 let _e3233 = (_e3220 >> bitcast<u32>(_e3078));
                 if _e3076 {
-                    phi_1629165_ = fp_shape_sphere_t11_(0u, _e3233);
+                    phi_1069736_ = fp_shape_sphere_t11_(0u, _e3233);
                 } else {
-                    phi_1629165_ = fp_shape_sphere_t11_(_e3233, ((((_e3202 & 65535u) | (_e3211 << bitcast<u32>(16i))) >> bitcast<u32>(_e3078)) | select((_e3220 << bitcast<u32>((((32u - _e3077) & 31u) & 31u))), 0u, (_e3077 == 0u))));
+                    phi_1069736_ = fp_shape_sphere_t11_(_e3233, ((((_e3202 & 65535u) | (_e3211 << bitcast<u32>(16i))) >> bitcast<u32>(_e3078)) | select((_e3220 << bitcast<u32>((((32u - _e3077) & 31u) & 31u))), 0u, (_e3077 == 0u))));
                 }
-                let _e3241 = phi_1629165_;
+                let _e3241 = phi_1069736_;
                 if (_e3075 >= 64u) {
-                    phi_1629173_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1069744_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1629173_ = _e3241;
+                    phi_1069744_ = _e3241;
                 }
-                let _e3243 = phi_1629173_;
+                let _e3243 = phi_1069744_;
                 if _e2849 {
-                    phi_1629189_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1069760_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1629189_ = fp_shape_sphere_t11_(((_e3049.member - _e3243.member) - select(0u, 1u, (_e3049.member_1 < _e3243.member_1))), (_e3049.member_1 - _e3243.member_1));
+                    phi_1069760_ = fp_shape_sphere_t11_(((_e3049.member - _e3243.member) - select(0u, 1u, (_e3049.member_1 < _e3243.member_1))), (_e3049.member_1 - _e3243.member_1));
                 }
-                let _e3253 = phi_1629189_;
+                let _e3253 = phi_1069760_;
                 let _e3257 = bitcast<u32>(-(_e3027));
                 let _e3258 = (_e3257 & 31u);
                 let _e3266 = (_e3258 & 31u);
                 let _e3268 = (_e3253.member >> bitcast<u32>(_e3266));
                 if (_e3257 >= 32u) {
-                    phi_1629218_ = fp_shape_sphere_t11_(0u, _e3268);
+                    phi_1069789_ = fp_shape_sphere_t11_(0u, _e3268);
                 } else {
-                    phi_1629218_ = fp_shape_sphere_t11_(_e3268, ((_e3253.member_1 >> bitcast<u32>(_e3266)) | select((_e3253.member << bitcast<u32>((((32u - _e3258) & 31u) & 31u))), 0u, (_e3258 == 0u))));
+                    phi_1069789_ = fp_shape_sphere_t11_(_e3268, ((_e3253.member_1 >> bitcast<u32>(_e3266)) | select((_e3253.member << bitcast<u32>((((32u - _e3258) & 31u) & 31u))), 0u, (_e3258 == 0u))));
                 }
-                let _e3277 = phi_1629218_;
+                let _e3277 = phi_1069789_;
                 if (_e3257 >= 64u) {
-                    phi_1629226_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1069797_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1629226_ = _e3277;
+                    phi_1069797_ = _e3277;
                 }
-                let _e3279 = phi_1629226_;
+                let _e3279 = phi_1069797_;
                 let _e3287 = (_e2913.member_1 + _e3279.member_1);
                 if _e2931 {
-                    phi_1629250_ = fp_shape_sphere_t11_(((_e2913.member - _e3279.member) - select(0u, 1u, (_e2913.member_1 < _e3279.member_1))), (_e2913.member_1 - _e3279.member_1));
+                    phi_1069821_ = fp_shape_sphere_t11_(((_e2913.member - _e3279.member) - select(0u, 1u, (_e2913.member_1 < _e3279.member_1))), (_e2913.member_1 - _e3279.member_1));
                 } else {
-                    phi_1629250_ = fp_shape_sphere_t11_(((_e2913.member + _e3279.member) + select(0u, 1u, (_e3287 < _e2913.member_1))), _e3287);
+                    phi_1069821_ = fp_shape_sphere_t11_(((_e2913.member + _e3279.member) + select(0u, 1u, (_e3287 < _e2913.member_1))), _e3287);
                 }
-                let _e3295 = phi_1629250_;
+                let _e3295 = phi_1069821_;
                 let _e3299 = bitcast<u32>((2i - _e3027));
                 let _e3300 = (_e3299 & 31u);
                 let _e3308 = (_e3300 & 31u);
                 let _e3310 = (_e3253.member >> bitcast<u32>(_e3308));
                 if (_e3299 >= 32u) {
-                    phi_1629279_ = fp_shape_sphere_t11_(0u, _e3310);
+                    phi_1069850_ = fp_shape_sphere_t11_(0u, _e3310);
                 } else {
-                    phi_1629279_ = fp_shape_sphere_t11_(_e3310, ((_e3253.member_1 >> bitcast<u32>(_e3308)) | select((_e3253.member << bitcast<u32>((((32u - _e3300) & 31u) & 31u))), 0u, (_e3300 == 0u))));
+                    phi_1069850_ = fp_shape_sphere_t11_(_e3310, ((_e3253.member_1 >> bitcast<u32>(_e3308)) | select((_e3253.member << bitcast<u32>((((32u - _e3300) & 31u) & 31u))), 0u, (_e3300 == 0u))));
                 }
-                let _e3319 = phi_1629279_;
+                let _e3319 = phi_1069850_;
                 if (_e3299 >= 64u) {
-                    phi_1629287_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1069858_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1629287_ = _e3319;
+                    phi_1069858_ = _e3319;
                 }
-                let _e3321 = phi_1629287_;
+                let _e3321 = phi_1069858_;
                 if _e2938 {
-                    phi_1629330_ = _e3321;
+                    phi_1069901_ = _e3321;
                 } else {
-                    phi_1629330_ = fp_shape_sphere_t11_((_e3295.member >> bitcast<u32>(2u)), ((_e3295.member_1 >> bitcast<u32>(2u)) | (_e3295.member << bitcast<u32>(30u))));
+                    phi_1069901_ = fp_shape_sphere_t11_((_e3295.member >> bitcast<u32>(2u)), ((_e3295.member_1 >> bitcast<u32>(2u)) | (_e3295.member << bitcast<u32>(30u))));
                 }
-                let _e3331 = phi_1629330_;
+                let _e3331 = phi_1069901_;
                 if _e2798 {
-                    phi_1629348_ = fp_shape_sphere_t11_(((1686629713u - _e3331.member) - select(0u, 1u, (280256794u < _e3331.member_1))), (280256794u - _e3331.member_1));
+                    phi_1069919_ = fp_shape_sphere_t11_(((1686629713u - _e3331.member) - select(0u, 1u, (280256794u < _e3331.member_1))), (280256794u - _e3331.member_1));
                 } else {
-                    phi_1629348_ = _e3331;
+                    phi_1069919_ = _e3331;
                 }
-                let _e3341 = phi_1629348_;
+                let _e3341 = phi_1069919_;
                 let _e3346 = ((_e2792 >> bitcast<u32>(31i)) == 1u);
                 if _e3346 {
-                    phi_1629368_ = fp_shape_sphere_t11_(((3373259426u - _e3341.member) - select(0u, 1u, (560513589u < _e3341.member_1))), (560513589u - _e3341.member_1));
+                    phi_1069939_ = fp_shape_sphere_t11_(((3373259426u - _e3341.member) - select(0u, 1u, (560513589u < _e3341.member_1))), (560513589u - _e3341.member_1));
                 } else {
-                    phi_1629368_ = _e3341;
+                    phi_1069939_ = _e3341;
                 }
-                let _e3354 = phi_1629368_;
+                let _e3354 = phi_1069939_;
                 if ((_e2938 && !(_e2798)) && !(_e3346)) {
-                    phi_1629384_ = fp_shape_sphere_t14_(_e3253, _e3027);
+                    phi_1069955_ = fp_shape_sphere_t14_(_e3253, _e3027);
                 } else {
-                    phi_1629384_ = fp_shape_sphere_t14_(_e3354, 2i);
+                    phi_1069955_ = fp_shape_sphere_t14_(_e3354, 2i);
                 }
-                let _e3362 = phi_1629384_;
+                let _e3362 = phi_1069955_;
                 let _e3368 = (_e3362.member.member == 0u);
                 let _e3369 = (_e3362.member.member_1 == 0u);
                 let _e3381 = select(select(select((bitcast<u32>(31i) - firstLeadingBit(_e3362.member.member)), 32u, _e3368), 32u, _e3368), (32u + select(select((bitcast<u32>(31i) - firstLeadingBit(_e3362.member.member_1)), 32u, _e3369), 32u, _e3369)), _e3368);
@@ -3866,17 +3866,17 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e3392 = (_e3384 & 31u);
                 let _e3397 = (_e3362.member.member_1 << bitcast<u32>(_e3392));
                 if (_e3381 >= 32u) {
-                    phi_1629438_ = fp_shape_sphere_t11_(_e3397, 0u);
+                    phi_1070009_ = fp_shape_sphere_t11_(_e3397, 0u);
                 } else {
-                    phi_1629438_ = fp_shape_sphere_t11_(((_e3362.member.member << bitcast<u32>(_e3392)) | select((_e3362.member.member_1 >> bitcast<u32>((((32u - _e3384) & 31u) & 31u))), 0u, (_e3384 == 0u))), _e3397);
+                    phi_1070009_ = fp_shape_sphere_t11_(((_e3362.member.member << bitcast<u32>(_e3392)) | select((_e3362.member.member_1 >> bitcast<u32>((((32u - _e3384) & 31u) & 31u))), 0u, (_e3384 == 0u))), _e3397);
                 }
-                let _e3403 = phi_1629438_;
+                let _e3403 = phi_1070009_;
                 if (_e3381 >= 64u) {
-                    phi_1629446_ = fp_shape_sphere_t11_(0u, 0u);
+                    phi_1070017_ = fp_shape_sphere_t11_(0u, 0u);
                 } else {
-                    phi_1629446_ = _e3403;
+                    phi_1070017_ = _e3403;
                 }
-                let _e3405 = phi_1629446_;
+                let _e3405 = phi_1070017_;
                 let _e3409 = (_e3362.member_1 - bitcast<i32>(_e3381));
                 let _e3410 = (_e3409 + 126i);
                 let _e3411 = (_e3410 >= 1i);
@@ -3886,9 +3886,9 @@ fn fp_shape_sphere_body(words_in: fp_shape_sphere_words) -> fp_shape_sphere_word
                 let _e3424 = (7u + _e3416);
                 let _e3425 = (_e3424 >= 32u);
                 let _e3427 = ((_e3424 & 31u) & 31u);
-                phi_1629528_ = fp_shape_sphere_t10_((select(_e2784, (_e2784 + 6.2831855f), (_e2114 < 0f)) * 0.15915494f), (1f - (bitcast<f32>(select((select((((select(0u, bitcast<u32>((_e3409 + 125i)), _e3411) << bitcast<u32>(23i)) + _e3423) + select(0u, 1u, ((select(((_e3405.member >> bitcast<u32>(_e3427)) & 1u), 0u, _e3425) == 1u) && ((((_e3405.member & select(((1u << bitcast<u32>(_e3427)) - 1u), 4294967295u, _e3425)) | _e3405.member_1) != 0u) || ((_e3423 & 1u) == 1u))))), 0u, ((_e3362.member.member | _e3362.member.member_1) == 0u)) | (_e2791 & 2147483648u)), 2143289344u, ((_e2793 > 2139095040u) || (_e2794 > 2139095040u)))) * 0.31830987f)));
+                phi_1070099_ = fp_shape_sphere_t10_((select(_e2784, (_e2784 + 6.2831855f), (_e2114 < 0f)) * 0.15915494f), (1f - (bitcast<f32>(select((select((((select(0u, bitcast<u32>((_e3409 + 125i)), _e3411) << bitcast<u32>(23i)) + _e3423) + select(0u, 1u, ((select(((_e3405.member >> bitcast<u32>(_e3427)) & 1u), 0u, _e3425) == 1u) && ((((_e3405.member & select(((1u << bitcast<u32>(_e3427)) - 1u), 4294967295u, _e3425)) | _e3405.member_1) != 0u) || ((_e3423 & 1u) == 1u))))), 0u, ((_e3362.member.member | _e3362.member.member_1) == 0u)) | (_e2791 & 2147483648u)), 2143289344u, ((_e2793 > 2139095040u) || (_e2794 > 2139095040u)))) * 0.31830987f)));
             }
-            let _e4159 = phi_1629528_;
+            let _e4159 = phi_1070099_;
             let _e4170 = select(false, !(((bitcast<u32>(_e4159.member_1) & 2139095040u) == 2139095040u)), !(((bitcast<u32>(_e4159.member) & 2139095040u) == 2139095040u)));
             words.w[15u] = bitcast<u32>(select(0f, _e4159.member, _e4170));
             words.w[16u] = bitcast<u32>(select(0f, _e4159.member_1, _e4170));
@@ -3961,56 +3961,56 @@ struct fp_invariant_le_words {
 var<uniform> fp_invariant_le_uniforms: fp_invariant_le_t8_;
 
 fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_words {
-    var phi_1596546_: fp_invariant_le_t9_;
-    var phi_1596554_: fp_invariant_le_t9_;
-    var phi_1596598_: fp_invariant_le_t9_;
-    var phi_1596606_: fp_invariant_le_t9_;
-    var phi_1596654_: fp_invariant_le_t9_;
-    var phi_1596662_: fp_invariant_le_t9_;
-    var phi_1596706_: fp_invariant_le_t9_;
-    var phi_1596714_: fp_invariant_le_t9_;
-    var phi_1597934_: fp_invariant_le_t9_;
-    var phi_1597942_: fp_invariant_le_t9_;
-    var phi_1598018_: fp_invariant_le_t9_;
-    var phi_1598026_: fp_invariant_le_t9_;
-    var phi_1598151_: fp_invariant_le_t9_;
-    var phi_1598159_: fp_invariant_le_t9_;
-    var phi_1598235_: fp_invariant_le_t9_;
-    var phi_1598243_: fp_invariant_le_t9_;
-    var phi_1598291_: fp_invariant_le_t9_;
-    var phi_1598299_: fp_invariant_le_t9_;
-    var phi_1598343_: fp_invariant_le_t9_;
-    var phi_1598351_: fp_invariant_le_t9_;
-    var phi_1598399_: fp_invariant_le_t9_;
-    var phi_1598407_: fp_invariant_le_t9_;
-    var phi_1598451_: fp_invariant_le_t9_;
-    var phi_1598459_: fp_invariant_le_t9_;
-    var phi_1598507_: fp_invariant_le_t9_;
-    var phi_1598515_: fp_invariant_le_t9_;
-    var phi_1598559_: fp_invariant_le_t9_;
-    var phi_1598567_: fp_invariant_le_t9_;
-    var phi_1598685_: fp_invariant_le_t9_;
-    var phi_1598693_: fp_invariant_le_t9_;
-    var phi_1598806_: fp_invariant_le_t9_;
-    var phi_1598814_: fp_invariant_le_t9_;
-    var phi_1598927_: fp_invariant_le_t9_;
-    var phi_1598935_: fp_invariant_le_t9_;
-    var phi_1599054_: fp_invariant_le_t9_;
-    var phi_1599062_: fp_invariant_le_t9_;
-    var phi_1599138_: fp_invariant_le_t9_;
-    var phi_1599146_: fp_invariant_le_t9_;
-    var phi_1599233_: fp_invariant_le_t9_;
-    var phi_1599241_: fp_invariant_le_t9_;
-    var phi_1600914_: fp_invariant_le_t10_;
-    var phi_1600946_: fp_invariant_le_t11_;
-    var phi_1600915_: fp_invariant_le_t10_;
-    var phi_1600960_: fp_invariant_le_t11_;
-    var phi_1818977_: bool;
-    var phi_1601919_: fp_invariant_le_t10_;
-    var phi_1601951_: fp_invariant_le_t11_;
-    var phi_1601920_: fp_invariant_le_t10_;
-    var phi_1601965_: fp_invariant_le_t11_;
-    var phi_1819261_: bool;
+    var phi_1037117_: fp_invariant_le_t9_;
+    var phi_1037125_: fp_invariant_le_t9_;
+    var phi_1037169_: fp_invariant_le_t9_;
+    var phi_1037177_: fp_invariant_le_t9_;
+    var phi_1037225_: fp_invariant_le_t9_;
+    var phi_1037233_: fp_invariant_le_t9_;
+    var phi_1037277_: fp_invariant_le_t9_;
+    var phi_1037285_: fp_invariant_le_t9_;
+    var phi_1038505_: fp_invariant_le_t9_;
+    var phi_1038513_: fp_invariant_le_t9_;
+    var phi_1038589_: fp_invariant_le_t9_;
+    var phi_1038597_: fp_invariant_le_t9_;
+    var phi_1038722_: fp_invariant_le_t9_;
+    var phi_1038730_: fp_invariant_le_t9_;
+    var phi_1038806_: fp_invariant_le_t9_;
+    var phi_1038814_: fp_invariant_le_t9_;
+    var phi_1038862_: fp_invariant_le_t9_;
+    var phi_1038870_: fp_invariant_le_t9_;
+    var phi_1038914_: fp_invariant_le_t9_;
+    var phi_1038922_: fp_invariant_le_t9_;
+    var phi_1038970_: fp_invariant_le_t9_;
+    var phi_1038978_: fp_invariant_le_t9_;
+    var phi_1039022_: fp_invariant_le_t9_;
+    var phi_1039030_: fp_invariant_le_t9_;
+    var phi_1039078_: fp_invariant_le_t9_;
+    var phi_1039086_: fp_invariant_le_t9_;
+    var phi_1039130_: fp_invariant_le_t9_;
+    var phi_1039138_: fp_invariant_le_t9_;
+    var phi_1039256_: fp_invariant_le_t9_;
+    var phi_1039264_: fp_invariant_le_t9_;
+    var phi_1039377_: fp_invariant_le_t9_;
+    var phi_1039385_: fp_invariant_le_t9_;
+    var phi_1039498_: fp_invariant_le_t9_;
+    var phi_1039506_: fp_invariant_le_t9_;
+    var phi_1039625_: fp_invariant_le_t9_;
+    var phi_1039633_: fp_invariant_le_t9_;
+    var phi_1039709_: fp_invariant_le_t9_;
+    var phi_1039717_: fp_invariant_le_t9_;
+    var phi_1039804_: fp_invariant_le_t9_;
+    var phi_1039812_: fp_invariant_le_t9_;
+    var phi_1041485_: fp_invariant_le_t10_;
+    var phi_1041517_: fp_invariant_le_t11_;
+    var phi_1041486_: fp_invariant_le_t10_;
+    var phi_1041531_: fp_invariant_le_t11_;
+    var phi_1221536_: bool;
+    var phi_1042490_: fp_invariant_le_t10_;
+    var phi_1042522_: fp_invariant_le_t11_;
+    var phi_1042491_: fp_invariant_le_t10_;
+    var phi_1042536_: fp_invariant_le_t11_;
+    var phi_1221820_: bool;
     var words: fp_invariant_le_words;
 
     words = words_in;
@@ -4090,17 +4090,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e447 = -(_e263);
             let _e448 = (_e338 >= _e266);
             if _e448 {
-                phi_1596546_ = fp_invariant_le_t9_(_e335, _e338);
+                phi_1037117_ = fp_invariant_le_t9_(_e335, _e338);
             } else {
-                phi_1596546_ = fp_invariant_le_t9_(_e447, _e266);
+                phi_1037117_ = fp_invariant_le_t9_(_e447, _e266);
             }
-            let _e452 = phi_1596546_;
+            let _e452 = phi_1037117_;
             if _e448 {
-                phi_1596554_ = fp_invariant_le_t9_(_e447, _e266);
+                phi_1037125_ = fp_invariant_le_t9_(_e447, _e266);
             } else {
-                phi_1596554_ = fp_invariant_le_t9_(_e335, _e338);
+                phi_1037125_ = fp_invariant_le_t9_(_e335, _e338);
             }
-            let _e458 = phi_1596554_;
+            let _e458 = phi_1037125_;
             let _e461 = (_e452.member_1 - _e458.member_1);
             let _e470 = (_e452.member + (_e458.member * bitcast<f32>((bitcast<u32>((127i - select(_e461, 60i, (_e461 > 60i)))) << bitcast<u32>(23i)))));
             let _e475 = bitcast<i32>(((bitcast<u32>(_e470) >> bitcast<u32>(23i)) & 255u));
@@ -4109,17 +4109,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e486 = -(_e299);
             let _e487 = (_e374 >= _e302);
             if _e487 {
-                phi_1596598_ = fp_invariant_le_t9_(_e371, _e374);
+                phi_1037169_ = fp_invariant_le_t9_(_e371, _e374);
             } else {
-                phi_1596598_ = fp_invariant_le_t9_(_e486, _e302);
+                phi_1037169_ = fp_invariant_le_t9_(_e486, _e302);
             }
-            let _e491 = phi_1596598_;
+            let _e491 = phi_1037169_;
             if _e487 {
-                phi_1596606_ = fp_invariant_le_t9_(_e486, _e302);
+                phi_1037177_ = fp_invariant_le_t9_(_e486, _e302);
             } else {
-                phi_1596606_ = fp_invariant_le_t9_(_e371, _e374);
+                phi_1037177_ = fp_invariant_le_t9_(_e371, _e374);
             }
-            let _e497 = phi_1596606_;
+            let _e497 = phi_1037177_;
             let _e500 = (_e491.member_1 - _e497.member_1);
             let _e509 = (_e491.member + (_e497.member * bitcast<f32>((bitcast<u32>((127i - select(_e500, 60i, (_e500 > 60i)))) << bitcast<u32>(23i)))));
             let _e514 = bitcast<i32>(((bitcast<u32>(_e509) >> bitcast<u32>(23i)) & 255u));
@@ -4127,32 +4127,32 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e524 = select((_e491.member_1 + (_e514 - 127i)), -32768i, (_e509 == 0f));
             let _e525 = (_e410 >= _e266);
             if _e525 {
-                phi_1596654_ = fp_invariant_le_t9_(_e407, _e410);
+                phi_1037225_ = fp_invariant_le_t9_(_e407, _e410);
             } else {
-                phi_1596654_ = fp_invariant_le_t9_(_e447, _e266);
+                phi_1037225_ = fp_invariant_le_t9_(_e447, _e266);
             }
-            let _e529 = phi_1596654_;
+            let _e529 = phi_1037225_;
             if _e525 {
-                phi_1596662_ = fp_invariant_le_t9_(_e447, _e266);
+                phi_1037233_ = fp_invariant_le_t9_(_e447, _e266);
             } else {
-                phi_1596662_ = fp_invariant_le_t9_(_e407, _e410);
+                phi_1037233_ = fp_invariant_le_t9_(_e407, _e410);
             }
-            let _e535 = phi_1596662_;
+            let _e535 = phi_1037233_;
             let _e538 = (_e529.member_1 - _e535.member_1);
             let _e547 = (_e529.member + (_e535.member * bitcast<f32>((bitcast<u32>((127i - select(_e538, 60i, (_e538 > 60i)))) << bitcast<u32>(23i)))));
             let _e559 = (_e446 >= _e302);
             if _e559 {
-                phi_1596706_ = fp_invariant_le_t9_(_e443, _e446);
+                phi_1037277_ = fp_invariant_le_t9_(_e443, _e446);
             } else {
-                phi_1596706_ = fp_invariant_le_t9_(_e486, _e302);
+                phi_1037277_ = fp_invariant_le_t9_(_e486, _e302);
             }
-            let _e563 = phi_1596706_;
+            let _e563 = phi_1037277_;
             if _e559 {
-                phi_1596714_ = fp_invariant_le_t9_(_e486, _e302);
+                phi_1037285_ = fp_invariant_le_t9_(_e486, _e302);
             } else {
-                phi_1596714_ = fp_invariant_le_t9_(_e443, _e446);
+                phi_1037285_ = fp_invariant_le_t9_(_e443, _e446);
             }
-            let _e569 = phi_1596714_;
+            let _e569 = phi_1037285_;
             let _e572 = (_e563.member_1 - _e569.member_1);
             let _e581 = (_e563.member + (_e569.member * bitcast<f32>((bitcast<u32>((127i - select(_e572, 60i, (_e572 > 60i)))) << bitcast<u32>(23i)))));
             let _e594 = select(_e524, _e485, (_e485 > _e524));
@@ -4180,17 +4180,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e681 = select(((_e194 + _e338) + (_e671 - 127i)), -32768i, (_e665 == 0f));
             let _e682 = (_e654 >= _e681);
             if _e682 {
-                phi_1597934_ = fp_invariant_le_t9_(_e651, _e654);
+                phi_1038505_ = fp_invariant_le_t9_(_e651, _e654);
             } else {
-                phi_1597934_ = fp_invariant_le_t9_(_e678, _e681);
+                phi_1038505_ = fp_invariant_le_t9_(_e678, _e681);
             }
-            let _e686 = phi_1597934_;
+            let _e686 = phi_1038505_;
             if _e682 {
-                phi_1597942_ = fp_invariant_le_t9_(_e678, _e681);
+                phi_1038513_ = fp_invariant_le_t9_(_e678, _e681);
             } else {
-                phi_1597942_ = fp_invariant_le_t9_(_e651, _e654);
+                phi_1038513_ = fp_invariant_le_t9_(_e651, _e654);
             }
-            let _e692 = phi_1597942_;
+            let _e692 = phi_1038513_;
             let _e695 = (_e686.member_1 - _e692.member_1);
             let _e704 = (_e686.member + (_e692.member * bitcast<f32>((bitcast<u32>((127i - select(_e695, 60i, (_e695 > 60i)))) << bitcast<u32>(23i)))));
             let _e709 = bitcast<i32>(((bitcast<u32>(_e704) >> bitcast<u32>(23i)) & 255u));
@@ -4206,17 +4206,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e750 = select(((_e230 + _e410) + (_e740 - 127i)), -32768i, (_e734 == 0f));
             let _e751 = (_e719 >= _e750);
             if _e751 {
-                phi_1598018_ = fp_invariant_le_t9_(_e716, _e719);
+                phi_1038589_ = fp_invariant_le_t9_(_e716, _e719);
             } else {
-                phi_1598018_ = fp_invariant_le_t9_(_e747, _e750);
+                phi_1038589_ = fp_invariant_le_t9_(_e747, _e750);
             }
-            let _e755 = phi_1598018_;
+            let _e755 = phi_1038589_;
             if _e751 {
-                phi_1598026_ = fp_invariant_le_t9_(_e747, _e750);
+                phi_1038597_ = fp_invariant_le_t9_(_e747, _e750);
             } else {
-                phi_1598026_ = fp_invariant_le_t9_(_e716, _e719);
+                phi_1038597_ = fp_invariant_le_t9_(_e716, _e719);
             }
-            let _e761 = phi_1598026_;
+            let _e761 = phi_1038597_;
             let _e764 = (_e755.member_1 - _e761.member_1);
             let _e773 = (_e755.member + (_e761.member * bitcast<f32>((bitcast<u32>((127i - select(_e764, 60i, (_e764 > 60i)))) << bitcast<u32>(23i)))));
             let _e778 = bitcast<i32>(((bitcast<u32>(_e773) >> bitcast<u32>(23i)) & 255u));
@@ -4235,17 +4235,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e842 = select(((_e194 + _e374) + (_e832 - 127i)), -32768i, (_e826 == 0f));
             let _e843 = (_e815 >= _e842);
             if _e843 {
-                phi_1598151_ = fp_invariant_le_t9_(_e812, _e815);
+                phi_1038722_ = fp_invariant_le_t9_(_e812, _e815);
             } else {
-                phi_1598151_ = fp_invariant_le_t9_(_e839, _e842);
+                phi_1038722_ = fp_invariant_le_t9_(_e839, _e842);
             }
-            let _e847 = phi_1598151_;
+            let _e847 = phi_1038722_;
             if _e843 {
-                phi_1598159_ = fp_invariant_le_t9_(_e839, _e842);
+                phi_1038730_ = fp_invariant_le_t9_(_e839, _e842);
             } else {
-                phi_1598159_ = fp_invariant_le_t9_(_e812, _e815);
+                phi_1038730_ = fp_invariant_le_t9_(_e812, _e815);
             }
-            let _e853 = phi_1598159_;
+            let _e853 = phi_1038730_;
             let _e856 = (_e847.member_1 - _e853.member_1);
             let _e865 = (_e847.member + (_e853.member * bitcast<f32>((bitcast<u32>((127i - select(_e856, 60i, (_e856 > 60i)))) << bitcast<u32>(23i)))));
             let _e870 = bitcast<i32>(((bitcast<u32>(_e865) >> bitcast<u32>(23i)) & 255u));
@@ -4259,17 +4259,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e907 = select(((_e230 + _e446) + (_e897 - 127i)), -32768i, (_e891 == 0f));
             let _e908 = (_e880 >= _e907);
             if _e908 {
-                phi_1598235_ = fp_invariant_le_t9_(_e877, _e880);
+                phi_1038806_ = fp_invariant_le_t9_(_e877, _e880);
             } else {
-                phi_1598235_ = fp_invariant_le_t9_(_e904, _e907);
+                phi_1038806_ = fp_invariant_le_t9_(_e904, _e907);
             }
-            let _e912 = phi_1598235_;
+            let _e912 = phi_1038806_;
             if _e908 {
-                phi_1598243_ = fp_invariant_le_t9_(_e904, _e907);
+                phi_1038814_ = fp_invariant_le_t9_(_e904, _e907);
             } else {
-                phi_1598243_ = fp_invariant_le_t9_(_e877, _e880);
+                phi_1038814_ = fp_invariant_le_t9_(_e877, _e880);
             }
-            let _e918 = phi_1598243_;
+            let _e918 = phi_1038814_;
             let _e921 = (_e912.member_1 - _e918.member_1);
             let _e930 = (_e912.member + (_e918.member * bitcast<f32>((bitcast<u32>((127i - select(_e921, 60i, (_e921 > 60i)))) << bitcast<u32>(23i)))));
             let _e935 = bitcast<i32>(((bitcast<u32>(_e930) >> bitcast<u32>(23i)) & 255u));
@@ -4277,17 +4277,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e946 = -((_e773 * bitcast<f32>((bitcast<u32>((254i - _e778)) << bitcast<u32>(23i)))));
             let _e947 = (_e266 >= _e788);
             if _e947 {
-                phi_1598291_ = fp_invariant_le_t9_(_e263, _e266);
+                phi_1038862_ = fp_invariant_le_t9_(_e263, _e266);
             } else {
-                phi_1598291_ = fp_invariant_le_t9_(_e946, _e788);
+                phi_1038862_ = fp_invariant_le_t9_(_e946, _e788);
             }
-            let _e951 = phi_1598291_;
+            let _e951 = phi_1038862_;
             if _e947 {
-                phi_1598299_ = fp_invariant_le_t9_(_e946, _e788);
+                phi_1038870_ = fp_invariant_le_t9_(_e946, _e788);
             } else {
-                phi_1598299_ = fp_invariant_le_t9_(_e263, _e266);
+                phi_1038870_ = fp_invariant_le_t9_(_e263, _e266);
             }
-            let _e957 = phi_1598299_;
+            let _e957 = phi_1038870_;
             let _e960 = (_e951.member_1 - _e957.member_1);
             let _e969 = (_e951.member + (_e957.member * bitcast<f32>((bitcast<u32>((127i - select(_e960, 60i, (_e960 > 60i)))) << bitcast<u32>(23i)))));
             let _e974 = bitcast<i32>(((bitcast<u32>(_e969) >> bitcast<u32>(23i)) & 255u));
@@ -4296,17 +4296,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e985 = -((_e930 * bitcast<f32>((bitcast<u32>((254i - _e935)) << bitcast<u32>(23i)))));
             let _e986 = (_e302 >= _e945);
             if _e986 {
-                phi_1598343_ = fp_invariant_le_t9_(_e299, _e302);
+                phi_1038914_ = fp_invariant_le_t9_(_e299, _e302);
             } else {
-                phi_1598343_ = fp_invariant_le_t9_(_e985, _e945);
+                phi_1038914_ = fp_invariant_le_t9_(_e985, _e945);
             }
-            let _e990 = phi_1598343_;
+            let _e990 = phi_1038914_;
             if _e986 {
-                phi_1598351_ = fp_invariant_le_t9_(_e985, _e945);
+                phi_1038922_ = fp_invariant_le_t9_(_e985, _e945);
             } else {
-                phi_1598351_ = fp_invariant_le_t9_(_e299, _e302);
+                phi_1038922_ = fp_invariant_le_t9_(_e299, _e302);
             }
-            let _e996 = phi_1598351_;
+            let _e996 = phi_1038922_;
             let _e999 = (_e990.member_1 - _e996.member_1);
             let _e1008 = (_e990.member + (_e996.member * bitcast<f32>((bitcast<u32>((127i - select(_e999, 60i, (_e999 > 60i)))) << bitcast<u32>(23i)))));
             let _e1013 = bitcast<i32>(((bitcast<u32>(_e1008) >> bitcast<u32>(23i)) & 255u));
@@ -4314,17 +4314,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e1023 = select((_e990.member_1 + (_e1013 - 127i)), -32768i, (_e1008 == 0f));
             let _e1024 = (_e338 >= _e788);
             if _e1024 {
-                phi_1598399_ = fp_invariant_le_t9_(_e335, _e338);
+                phi_1038970_ = fp_invariant_le_t9_(_e335, _e338);
             } else {
-                phi_1598399_ = fp_invariant_le_t9_(_e946, _e788);
+                phi_1038970_ = fp_invariant_le_t9_(_e946, _e788);
             }
-            let _e1028 = phi_1598399_;
+            let _e1028 = phi_1038970_;
             if _e1024 {
-                phi_1598407_ = fp_invariant_le_t9_(_e946, _e788);
+                phi_1038978_ = fp_invariant_le_t9_(_e946, _e788);
             } else {
-                phi_1598407_ = fp_invariant_le_t9_(_e335, _e338);
+                phi_1038978_ = fp_invariant_le_t9_(_e335, _e338);
             }
-            let _e1034 = phi_1598407_;
+            let _e1034 = phi_1038978_;
             let _e1037 = (_e1028.member_1 - _e1034.member_1);
             let _e1046 = (_e1028.member + (_e1034.member * bitcast<f32>((bitcast<u32>((127i - select(_e1037, 60i, (_e1037 > 60i)))) << bitcast<u32>(23i)))));
             let _e1051 = bitcast<i32>(((bitcast<u32>(_e1046) >> bitcast<u32>(23i)) & 255u));
@@ -4332,17 +4332,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e1061 = select((_e1028.member_1 + (_e1051 - 127i)), -32768i, (_e1046 == 0f));
             let _e1062 = (_e374 >= _e945);
             if _e1062 {
-                phi_1598451_ = fp_invariant_le_t9_(_e371, _e374);
+                phi_1039022_ = fp_invariant_le_t9_(_e371, _e374);
             } else {
-                phi_1598451_ = fp_invariant_le_t9_(_e985, _e945);
+                phi_1039022_ = fp_invariant_le_t9_(_e985, _e945);
             }
-            let _e1066 = phi_1598451_;
+            let _e1066 = phi_1039022_;
             if _e1062 {
-                phi_1598459_ = fp_invariant_le_t9_(_e985, _e945);
+                phi_1039030_ = fp_invariant_le_t9_(_e985, _e945);
             } else {
-                phi_1598459_ = fp_invariant_le_t9_(_e371, _e374);
+                phi_1039030_ = fp_invariant_le_t9_(_e371, _e374);
             }
-            let _e1072 = phi_1598459_;
+            let _e1072 = phi_1039030_;
             let _e1075 = (_e1066.member_1 - _e1072.member_1);
             let _e1084 = (_e1066.member + (_e1072.member * bitcast<f32>((bitcast<u32>((127i - select(_e1075, 60i, (_e1075 > 60i)))) << bitcast<u32>(23i)))));
             let _e1089 = bitcast<i32>(((bitcast<u32>(_e1084) >> bitcast<u32>(23i)) & 255u));
@@ -4350,17 +4350,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e1099 = select((_e1066.member_1 + (_e1089 - 127i)), -32768i, (_e1084 == 0f));
             let _e1100 = (_e410 >= _e788);
             if _e1100 {
-                phi_1598507_ = fp_invariant_le_t9_(_e407, _e410);
+                phi_1039078_ = fp_invariant_le_t9_(_e407, _e410);
             } else {
-                phi_1598507_ = fp_invariant_le_t9_(_e946, _e788);
+                phi_1039078_ = fp_invariant_le_t9_(_e946, _e788);
             }
-            let _e1104 = phi_1598507_;
+            let _e1104 = phi_1039078_;
             if _e1100 {
-                phi_1598515_ = fp_invariant_le_t9_(_e946, _e788);
+                phi_1039086_ = fp_invariant_le_t9_(_e946, _e788);
             } else {
-                phi_1598515_ = fp_invariant_le_t9_(_e407, _e410);
+                phi_1039086_ = fp_invariant_le_t9_(_e407, _e410);
             }
-            let _e1110 = phi_1598515_;
+            let _e1110 = phi_1039086_;
             let _e1113 = (_e1104.member_1 - _e1110.member_1);
             let _e1122 = (_e1104.member + (_e1110.member * bitcast<f32>((bitcast<u32>((127i - select(_e1113, 60i, (_e1113 > 60i)))) << bitcast<u32>(23i)))));
             let _e1127 = bitcast<i32>(((bitcast<u32>(_e1122) >> bitcast<u32>(23i)) & 255u));
@@ -4368,17 +4368,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e1137 = select((_e1104.member_1 + (_e1127 - 127i)), -32768i, (_e1122 == 0f));
             let _e1138 = (_e446 >= _e945);
             if _e1138 {
-                phi_1598559_ = fp_invariant_le_t9_(_e443, _e446);
+                phi_1039130_ = fp_invariant_le_t9_(_e443, _e446);
             } else {
-                phi_1598559_ = fp_invariant_le_t9_(_e985, _e945);
+                phi_1039130_ = fp_invariant_le_t9_(_e985, _e945);
             }
-            let _e1142 = phi_1598559_;
+            let _e1142 = phi_1039130_;
             if _e1138 {
-                phi_1598567_ = fp_invariant_le_t9_(_e985, _e945);
+                phi_1039138_ = fp_invariant_le_t9_(_e985, _e945);
             } else {
-                phi_1598567_ = fp_invariant_le_t9_(_e443, _e446);
+                phi_1039138_ = fp_invariant_le_t9_(_e443, _e446);
             }
-            let _e1148 = phi_1598567_;
+            let _e1148 = phi_1039138_;
             let _e1151 = (_e1142.member_1 - _e1148.member_1);
             let _e1160 = (_e1142.member + (_e1148.member * bitcast<f32>((bitcast<u32>((127i - select(_e1151, 60i, (_e1151 > 60i)))) << bitcast<u32>(23i)))));
             let _e1165 = bitcast<i32>(((bitcast<u32>(_e1160) >> bitcast<u32>(23i)) & 255u));
@@ -4398,17 +4398,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e1227 = select(((_e1023 + _e1023) + (_e1217 - 127i)), -32768i, (_e1211 == 0f));
             let _e1228 = (_e1201 >= _e1227);
             if _e1228 {
-                phi_1598685_ = fp_invariant_le_t9_(_e1198, _e1201);
+                phi_1039256_ = fp_invariant_le_t9_(_e1198, _e1201);
             } else {
-                phi_1598685_ = fp_invariant_le_t9_(_e1224, _e1227);
+                phi_1039256_ = fp_invariant_le_t9_(_e1224, _e1227);
             }
-            let _e1232 = phi_1598685_;
+            let _e1232 = phi_1039256_;
             if _e1228 {
-                phi_1598693_ = fp_invariant_le_t9_(_e1224, _e1227);
+                phi_1039264_ = fp_invariant_le_t9_(_e1224, _e1227);
             } else {
-                phi_1598693_ = fp_invariant_le_t9_(_e1198, _e1201);
+                phi_1039264_ = fp_invariant_le_t9_(_e1198, _e1201);
             }
-            let _e1238 = phi_1598693_;
+            let _e1238 = phi_1039264_;
             let _e1241 = (_e1232.member_1 - _e1238.member_1);
             let _e1250 = (_e1232.member + (_e1238.member * bitcast<f32>((bitcast<u32>((127i - select(_e1241, 60i, (_e1241 > 60i)))) << bitcast<u32>(23i)))));
             let _e1255 = bitcast<i32>(((bitcast<u32>(_e1250) >> bitcast<u32>(23i)) & 255u));
@@ -4427,17 +4427,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e1317 = select(((_e1099 + _e1099) + (_e1307 - 127i)), -32768i, (_e1301 == 0f));
             let _e1318 = (_e1291 >= _e1317);
             if _e1318 {
-                phi_1598806_ = fp_invariant_le_t9_(_e1288, _e1291);
+                phi_1039377_ = fp_invariant_le_t9_(_e1288, _e1291);
             } else {
-                phi_1598806_ = fp_invariant_le_t9_(_e1314, _e1317);
+                phi_1039377_ = fp_invariant_le_t9_(_e1314, _e1317);
             }
-            let _e1322 = phi_1598806_;
+            let _e1322 = phi_1039377_;
             if _e1318 {
-                phi_1598814_ = fp_invariant_le_t9_(_e1314, _e1317);
+                phi_1039385_ = fp_invariant_le_t9_(_e1314, _e1317);
             } else {
-                phi_1598814_ = fp_invariant_le_t9_(_e1288, _e1291);
+                phi_1039385_ = fp_invariant_le_t9_(_e1288, _e1291);
             }
-            let _e1328 = phi_1598814_;
+            let _e1328 = phi_1039385_;
             let _e1331 = (_e1322.member_1 - _e1328.member_1);
             let _e1340 = (_e1322.member + (_e1328.member * bitcast<f32>((bitcast<u32>((127i - select(_e1331, 60i, (_e1331 > 60i)))) << bitcast<u32>(23i)))));
             let _e1345 = bitcast<i32>(((bitcast<u32>(_e1340) >> bitcast<u32>(23i)) & 255u));
@@ -4456,17 +4456,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e1407 = select(((_e1175 + _e1175) + (_e1397 - 127i)), -32768i, (_e1391 == 0f));
             let _e1408 = (_e1381 >= _e1407);
             if _e1408 {
-                phi_1598927_ = fp_invariant_le_t9_(_e1378, _e1381);
+                phi_1039498_ = fp_invariant_le_t9_(_e1378, _e1381);
             } else {
-                phi_1598927_ = fp_invariant_le_t9_(_e1404, _e1407);
+                phi_1039498_ = fp_invariant_le_t9_(_e1404, _e1407);
             }
-            let _e1412 = phi_1598927_;
+            let _e1412 = phi_1039498_;
             if _e1408 {
-                phi_1598935_ = fp_invariant_le_t9_(_e1404, _e1407);
+                phi_1039506_ = fp_invariant_le_t9_(_e1404, _e1407);
             } else {
-                phi_1598935_ = fp_invariant_le_t9_(_e1378, _e1381);
+                phi_1039506_ = fp_invariant_le_t9_(_e1378, _e1381);
             }
-            let _e1418 = phi_1598935_;
+            let _e1418 = phi_1039506_;
             let _e1421 = (_e1412.member_1 - _e1418.member_1);
             let _e1430 = (_e1412.member + (_e1418.member * bitcast<f32>((bitcast<u32>((127i - select(_e1421, 60i, (_e1421 > 60i)))) << bitcast<u32>(23i)))));
             let _e1435 = bitcast<i32>(((bitcast<u32>(_e1430) >> bitcast<u32>(23i)) & 255u));
@@ -4485,17 +4485,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e1499 = select(((_e194 + select((_e1322.member_1 + (_e1345 - 127i)), -32768i, (_e1340 == 0f))) + (_e1489 - 127i)), -32768i, (_e1483 == 0f));
             let _e1500 = (_e1472 >= _e1499);
             if _e1500 {
-                phi_1599054_ = fp_invariant_le_t9_(_e1469, _e1472);
+                phi_1039625_ = fp_invariant_le_t9_(_e1469, _e1472);
             } else {
-                phi_1599054_ = fp_invariant_le_t9_(_e1496, _e1499);
+                phi_1039625_ = fp_invariant_le_t9_(_e1496, _e1499);
             }
-            let _e1504 = phi_1599054_;
+            let _e1504 = phi_1039625_;
             if _e1500 {
-                phi_1599062_ = fp_invariant_le_t9_(_e1496, _e1499);
+                phi_1039633_ = fp_invariant_le_t9_(_e1496, _e1499);
             } else {
-                phi_1599062_ = fp_invariant_le_t9_(_e1469, _e1472);
+                phi_1039633_ = fp_invariant_le_t9_(_e1469, _e1472);
             }
-            let _e1510 = phi_1599062_;
+            let _e1510 = phi_1039633_;
             let _e1513 = (_e1504.member_1 - _e1510.member_1);
             let _e1522 = (_e1504.member + (_e1510.member * bitcast<f32>((bitcast<u32>((127i - select(_e1513, 60i, (_e1513 > 60i)))) << bitcast<u32>(23i)))));
             let _e1527 = bitcast<i32>(((bitcast<u32>(_e1522) >> bitcast<u32>(23i)) & 255u));
@@ -4509,17 +4509,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e1564 = select(((_e230 + select((_e1412.member_1 + (_e1435 - 127i)), -32768i, (_e1430 == 0f))) + (_e1554 - 127i)), -32768i, (_e1548 == 0f));
             let _e1565 = (_e1537 >= _e1564);
             if _e1565 {
-                phi_1599138_ = fp_invariant_le_t9_(_e1534, _e1537);
+                phi_1039709_ = fp_invariant_le_t9_(_e1534, _e1537);
             } else {
-                phi_1599138_ = fp_invariant_le_t9_(_e1561, _e1564);
+                phi_1039709_ = fp_invariant_le_t9_(_e1561, _e1564);
             }
-            let _e1569 = phi_1599138_;
+            let _e1569 = phi_1039709_;
             if _e1565 {
-                phi_1599146_ = fp_invariant_le_t9_(_e1561, _e1564);
+                phi_1039717_ = fp_invariant_le_t9_(_e1561, _e1564);
             } else {
-                phi_1599146_ = fp_invariant_le_t9_(_e1534, _e1537);
+                phi_1039717_ = fp_invariant_le_t9_(_e1534, _e1537);
             }
-            let _e1575 = phi_1599146_;
+            let _e1575 = phi_1039717_;
             let _e1578 = (_e1569.member_1 - _e1575.member_1);
             let _e1587 = (_e1569.member + (_e1575.member * bitcast<f32>((bitcast<u32>((127i - select(_e1578, 60i, (_e1578 > 60i)))) << bitcast<u32>(23i)))));
             let _e1592 = bitcast<i32>(((bitcast<u32>(_e1587) >> bitcast<u32>(23i)) & 255u));
@@ -4527,17 +4527,17 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e1602 = select((_e1569.member_1 + (_e1592 - 127i)), -32768i, (_e1587 == 0f));
             let _e1603 = (_e1602 >= 0i);
             if _e1603 {
-                phi_1599233_ = fp_invariant_le_t9_(_e1599, _e1602);
+                phi_1039804_ = fp_invariant_le_t9_(_e1599, _e1602);
             } else {
-                phi_1599233_ = fp_invariant_le_t9_(-1f, 0i);
+                phi_1039804_ = fp_invariant_le_t9_(-1f, 0i);
             }
-            let _e1606 = phi_1599233_;
+            let _e1606 = phi_1039804_;
             if _e1603 {
-                phi_1599241_ = fp_invariant_le_t9_(-1f, 0i);
+                phi_1039812_ = fp_invariant_le_t9_(-1f, 0i);
             } else {
-                phi_1599241_ = fp_invariant_le_t9_(_e1599, _e1602);
+                phi_1039812_ = fp_invariant_le_t9_(_e1599, _e1602);
             }
-            let _e1611 = phi_1599241_;
+            let _e1611 = phi_1039812_;
             let _e1614 = (_e1606.member_1 - _e1611.member_1);
             let _e1623 = (_e1606.member + (_e1611.member * bitcast<f32>((bitcast<u32>((127i - select(_e1614, 60i, (_e1614 > 60i)))) << bitcast<u32>(23i)))));
             let _e1628 = bitcast<i32>(((bitcast<u32>(_e1623) >> bitcast<u32>(23i)) & 255u));
@@ -4613,73 +4613,73 @@ fn fp_invariant_le_body(words_in: fp_invariant_le_words) -> fp_invariant_le_word
             let _e1979 = fma(_e1952, _e1942, -((_e1954 * _e1941)));
             let _e1981 = fma(_e1952, _e1944, (_e1954 * _e1945));
             let _e1984 = fma(_e1952, _e1945, -((_e1954 * _e1944)));
-            phi_1600914_ = fp_invariant_le_t10_(0i, 64i);
+            phi_1041485_ = fp_invariant_le_t10_(0i, 64i);
             loop {
-                let _e1986 = phi_1600914_;
+                let _e1986 = phi_1041485_;
                 if (_e1986.member < _e1986.member_1) {
                     let _e1992 = (_e1986.member + 1i);
                     if select(false, true, ((false == (_e1992 > _e1986.member)) != false)) {
-                        phi_1600946_ = fp_invariant_le_t11_(0u, fp_invariant_le_t11_().member_1);
+                        phi_1041517_ = fp_invariant_le_t11_(0u, fp_invariant_le_t11_().member_1);
                     } else {
-                        phi_1600946_ = fp_invariant_le_t11_(1u, _e1992);
+                        phi_1041517_ = fp_invariant_le_t11_(1u, _e1992);
                     }
-                    let _e2001 = phi_1600946_;
+                    let _e2001 = phi_1041517_;
                     if (bitcast<i32>(_e2001.member) != 0i) {
                     } else {
-                        phi_1818977_ = true;
+                        phi_1221536_ = true;
                         break;
                     }
-                    phi_1600915_ = fp_invariant_le_t10_(_e2001.member_1, _e1986.member_1);
-                    phi_1600960_ = fp_invariant_le_t11_(1u, _e1986.member);
+                    phi_1041486_ = fp_invariant_le_t10_(_e2001.member_1, _e1986.member_1);
+                    phi_1041531_ = fp_invariant_le_t11_(1u, _e1986.member);
                 } else {
-                    phi_1600915_ = _e1986;
-                    phi_1600960_ = fp_invariant_le_t11_(0u, fp_invariant_le_t11_().member_1);
+                    phi_1041486_ = _e1986;
+                    phi_1041531_ = fp_invariant_le_t11_(0u, fp_invariant_le_t11_().member_1);
                 }
-                let _e2010 = phi_1600915_;
-                let _e2012 = phi_1600960_;
+                let _e2010 = phi_1041486_;
+                let _e2012 = phi_1041531_;
                 continue;
                 continuing {
-                    phi_1600914_ = _e2010;
-                    phi_1818977_ = false;
+                    phi_1041485_ = _e2010;
+                    phi_1221536_ = false;
                     break if !((bitcast<i32>(_e2012.member) != 0i));
                 }
             }
-            let _e2018 = phi_1818977_;
+            let _e2018 = phi_1221536_;
             if _e2018 {
                 break;
             }
-            phi_1601919_ = fp_invariant_le_t10_(0i, 64i);
+            phi_1042490_ = fp_invariant_le_t10_(0i, 64i);
             loop {
-                let _e2020 = phi_1601919_;
+                let _e2020 = phi_1042490_;
                 if (_e2020.member < _e2020.member_1) {
                     let _e2026 = (_e2020.member + 1i);
                     if select(false, true, ((false == (_e2026 > _e2020.member)) != false)) {
-                        phi_1601951_ = fp_invariant_le_t11_(0u, fp_invariant_le_t11_().member_1);
+                        phi_1042522_ = fp_invariant_le_t11_(0u, fp_invariant_le_t11_().member_1);
                     } else {
-                        phi_1601951_ = fp_invariant_le_t11_(1u, _e2026);
+                        phi_1042522_ = fp_invariant_le_t11_(1u, _e2026);
                     }
-                    let _e2035 = phi_1601951_;
+                    let _e2035 = phi_1042522_;
                     if (bitcast<i32>(_e2035.member) != 0i) {
                     } else {
-                        phi_1819261_ = true;
+                        phi_1221820_ = true;
                         break;
                     }
-                    phi_1601920_ = fp_invariant_le_t10_(_e2035.member_1, _e2020.member_1);
-                    phi_1601965_ = fp_invariant_le_t11_(1u, _e2020.member);
+                    phi_1042491_ = fp_invariant_le_t10_(_e2035.member_1, _e2020.member_1);
+                    phi_1042536_ = fp_invariant_le_t11_(1u, _e2020.member);
                 } else {
-                    phi_1601920_ = _e2020;
-                    phi_1601965_ = fp_invariant_le_t11_(0u, fp_invariant_le_t11_().member_1);
+                    phi_1042491_ = _e2020;
+                    phi_1042536_ = fp_invariant_le_t11_(0u, fp_invariant_le_t11_().member_1);
                 }
-                let _e2044 = phi_1601920_;
-                let _e2046 = phi_1601965_;
+                let _e2044 = phi_1042491_;
+                let _e2046 = phi_1042536_;
                 continue;
                 continuing {
-                    phi_1601919_ = _e2044;
-                    phi_1819261_ = _e2018;
+                    phi_1042490_ = _e2044;
+                    phi_1221820_ = _e2018;
                     break if !((bitcast<i32>(_e2046.member) != 0i));
                 }
             }
-            let _e2052 = phi_1819261_;
+            let _e2052 = phi_1221820_;
             if _e2052 {
                 break;
             }
@@ -4837,56 +4837,56 @@ struct fp_invariant_lk_words {
 var<uniform> fp_invariant_lk_uniforms: fp_invariant_lk_t8_;
 
 fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_words {
-    var phi_1604674_: fp_invariant_lk_t9_;
-    var phi_1604682_: fp_invariant_lk_t9_;
-    var phi_1604726_: fp_invariant_lk_t9_;
-    var phi_1604734_: fp_invariant_lk_t9_;
-    var phi_1604782_: fp_invariant_lk_t9_;
-    var phi_1604790_: fp_invariant_lk_t9_;
-    var phi_1604834_: fp_invariant_lk_t9_;
-    var phi_1604842_: fp_invariant_lk_t9_;
-    var phi_1606062_: fp_invariant_lk_t9_;
-    var phi_1606070_: fp_invariant_lk_t9_;
-    var phi_1606146_: fp_invariant_lk_t9_;
-    var phi_1606154_: fp_invariant_lk_t9_;
-    var phi_1606279_: fp_invariant_lk_t9_;
-    var phi_1606287_: fp_invariant_lk_t9_;
-    var phi_1606363_: fp_invariant_lk_t9_;
-    var phi_1606371_: fp_invariant_lk_t9_;
-    var phi_1606419_: fp_invariant_lk_t9_;
-    var phi_1606427_: fp_invariant_lk_t9_;
-    var phi_1606471_: fp_invariant_lk_t9_;
-    var phi_1606479_: fp_invariant_lk_t9_;
-    var phi_1606527_: fp_invariant_lk_t9_;
-    var phi_1606535_: fp_invariant_lk_t9_;
-    var phi_1606579_: fp_invariant_lk_t9_;
-    var phi_1606587_: fp_invariant_lk_t9_;
-    var phi_1606635_: fp_invariant_lk_t9_;
-    var phi_1606643_: fp_invariant_lk_t9_;
-    var phi_1606687_: fp_invariant_lk_t9_;
-    var phi_1606695_: fp_invariant_lk_t9_;
-    var phi_1606813_: fp_invariant_lk_t9_;
-    var phi_1606821_: fp_invariant_lk_t9_;
-    var phi_1606934_: fp_invariant_lk_t9_;
-    var phi_1606942_: fp_invariant_lk_t9_;
-    var phi_1607055_: fp_invariant_lk_t9_;
-    var phi_1607063_: fp_invariant_lk_t9_;
-    var phi_1607182_: fp_invariant_lk_t9_;
-    var phi_1607190_: fp_invariant_lk_t9_;
-    var phi_1607266_: fp_invariant_lk_t9_;
-    var phi_1607274_: fp_invariant_lk_t9_;
-    var phi_1607361_: fp_invariant_lk_t9_;
-    var phi_1607369_: fp_invariant_lk_t9_;
-    var phi_1609042_: fp_invariant_lk_t10_;
-    var phi_1609074_: fp_invariant_lk_t11_;
-    var phi_1609043_: fp_invariant_lk_t10_;
-    var phi_1609088_: fp_invariant_lk_t11_;
-    var phi_1819350_: bool;
-    var phi_1610047_: fp_invariant_lk_t10_;
-    var phi_1610079_: fp_invariant_lk_t11_;
-    var phi_1610048_: fp_invariant_lk_t10_;
-    var phi_1610093_: fp_invariant_lk_t11_;
-    var phi_1819634_: bool;
+    var phi_1045245_: fp_invariant_lk_t9_;
+    var phi_1045253_: fp_invariant_lk_t9_;
+    var phi_1045297_: fp_invariant_lk_t9_;
+    var phi_1045305_: fp_invariant_lk_t9_;
+    var phi_1045353_: fp_invariant_lk_t9_;
+    var phi_1045361_: fp_invariant_lk_t9_;
+    var phi_1045405_: fp_invariant_lk_t9_;
+    var phi_1045413_: fp_invariant_lk_t9_;
+    var phi_1046633_: fp_invariant_lk_t9_;
+    var phi_1046641_: fp_invariant_lk_t9_;
+    var phi_1046717_: fp_invariant_lk_t9_;
+    var phi_1046725_: fp_invariant_lk_t9_;
+    var phi_1046850_: fp_invariant_lk_t9_;
+    var phi_1046858_: fp_invariant_lk_t9_;
+    var phi_1046934_: fp_invariant_lk_t9_;
+    var phi_1046942_: fp_invariant_lk_t9_;
+    var phi_1046990_: fp_invariant_lk_t9_;
+    var phi_1046998_: fp_invariant_lk_t9_;
+    var phi_1047042_: fp_invariant_lk_t9_;
+    var phi_1047050_: fp_invariant_lk_t9_;
+    var phi_1047098_: fp_invariant_lk_t9_;
+    var phi_1047106_: fp_invariant_lk_t9_;
+    var phi_1047150_: fp_invariant_lk_t9_;
+    var phi_1047158_: fp_invariant_lk_t9_;
+    var phi_1047206_: fp_invariant_lk_t9_;
+    var phi_1047214_: fp_invariant_lk_t9_;
+    var phi_1047258_: fp_invariant_lk_t9_;
+    var phi_1047266_: fp_invariant_lk_t9_;
+    var phi_1047384_: fp_invariant_lk_t9_;
+    var phi_1047392_: fp_invariant_lk_t9_;
+    var phi_1047505_: fp_invariant_lk_t9_;
+    var phi_1047513_: fp_invariant_lk_t9_;
+    var phi_1047626_: fp_invariant_lk_t9_;
+    var phi_1047634_: fp_invariant_lk_t9_;
+    var phi_1047753_: fp_invariant_lk_t9_;
+    var phi_1047761_: fp_invariant_lk_t9_;
+    var phi_1047837_: fp_invariant_lk_t9_;
+    var phi_1047845_: fp_invariant_lk_t9_;
+    var phi_1047932_: fp_invariant_lk_t9_;
+    var phi_1047940_: fp_invariant_lk_t9_;
+    var phi_1049613_: fp_invariant_lk_t10_;
+    var phi_1049645_: fp_invariant_lk_t11_;
+    var phi_1049614_: fp_invariant_lk_t10_;
+    var phi_1049659_: fp_invariant_lk_t11_;
+    var phi_1221909_: bool;
+    var phi_1050618_: fp_invariant_lk_t10_;
+    var phi_1050650_: fp_invariant_lk_t11_;
+    var phi_1050619_: fp_invariant_lk_t10_;
+    var phi_1050664_: fp_invariant_lk_t11_;
+    var phi_1222193_: bool;
     var words: fp_invariant_lk_words;
 
     words = words_in;
@@ -4966,17 +4966,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e447 = -(_e263);
             let _e448 = (_e338 >= _e266);
             if _e448 {
-                phi_1604674_ = fp_invariant_lk_t9_(_e335, _e338);
+                phi_1045245_ = fp_invariant_lk_t9_(_e335, _e338);
             } else {
-                phi_1604674_ = fp_invariant_lk_t9_(_e447, _e266);
+                phi_1045245_ = fp_invariant_lk_t9_(_e447, _e266);
             }
-            let _e452 = phi_1604674_;
+            let _e452 = phi_1045245_;
             if _e448 {
-                phi_1604682_ = fp_invariant_lk_t9_(_e447, _e266);
+                phi_1045253_ = fp_invariant_lk_t9_(_e447, _e266);
             } else {
-                phi_1604682_ = fp_invariant_lk_t9_(_e335, _e338);
+                phi_1045253_ = fp_invariant_lk_t9_(_e335, _e338);
             }
-            let _e458 = phi_1604682_;
+            let _e458 = phi_1045253_;
             let _e461 = (_e452.member_1 - _e458.member_1);
             let _e470 = (_e452.member + (_e458.member * bitcast<f32>((bitcast<u32>((127i - select(_e461, 60i, (_e461 > 60i)))) << bitcast<u32>(23i)))));
             let _e475 = bitcast<i32>(((bitcast<u32>(_e470) >> bitcast<u32>(23i)) & 255u));
@@ -4985,17 +4985,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e486 = -(_e299);
             let _e487 = (_e374 >= _e302);
             if _e487 {
-                phi_1604726_ = fp_invariant_lk_t9_(_e371, _e374);
+                phi_1045297_ = fp_invariant_lk_t9_(_e371, _e374);
             } else {
-                phi_1604726_ = fp_invariant_lk_t9_(_e486, _e302);
+                phi_1045297_ = fp_invariant_lk_t9_(_e486, _e302);
             }
-            let _e491 = phi_1604726_;
+            let _e491 = phi_1045297_;
             if _e487 {
-                phi_1604734_ = fp_invariant_lk_t9_(_e486, _e302);
+                phi_1045305_ = fp_invariant_lk_t9_(_e486, _e302);
             } else {
-                phi_1604734_ = fp_invariant_lk_t9_(_e371, _e374);
+                phi_1045305_ = fp_invariant_lk_t9_(_e371, _e374);
             }
-            let _e497 = phi_1604734_;
+            let _e497 = phi_1045305_;
             let _e500 = (_e491.member_1 - _e497.member_1);
             let _e509 = (_e491.member + (_e497.member * bitcast<f32>((bitcast<u32>((127i - select(_e500, 60i, (_e500 > 60i)))) << bitcast<u32>(23i)))));
             let _e514 = bitcast<i32>(((bitcast<u32>(_e509) >> bitcast<u32>(23i)) & 255u));
@@ -5003,32 +5003,32 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e524 = select((_e491.member_1 + (_e514 - 127i)), -32768i, (_e509 == 0f));
             let _e525 = (_e410 >= _e266);
             if _e525 {
-                phi_1604782_ = fp_invariant_lk_t9_(_e407, _e410);
+                phi_1045353_ = fp_invariant_lk_t9_(_e407, _e410);
             } else {
-                phi_1604782_ = fp_invariant_lk_t9_(_e447, _e266);
+                phi_1045353_ = fp_invariant_lk_t9_(_e447, _e266);
             }
-            let _e529 = phi_1604782_;
+            let _e529 = phi_1045353_;
             if _e525 {
-                phi_1604790_ = fp_invariant_lk_t9_(_e447, _e266);
+                phi_1045361_ = fp_invariant_lk_t9_(_e447, _e266);
             } else {
-                phi_1604790_ = fp_invariant_lk_t9_(_e407, _e410);
+                phi_1045361_ = fp_invariant_lk_t9_(_e407, _e410);
             }
-            let _e535 = phi_1604790_;
+            let _e535 = phi_1045361_;
             let _e538 = (_e529.member_1 - _e535.member_1);
             let _e547 = (_e529.member + (_e535.member * bitcast<f32>((bitcast<u32>((127i - select(_e538, 60i, (_e538 > 60i)))) << bitcast<u32>(23i)))));
             let _e559 = (_e446 >= _e302);
             if _e559 {
-                phi_1604834_ = fp_invariant_lk_t9_(_e443, _e446);
+                phi_1045405_ = fp_invariant_lk_t9_(_e443, _e446);
             } else {
-                phi_1604834_ = fp_invariant_lk_t9_(_e486, _e302);
+                phi_1045405_ = fp_invariant_lk_t9_(_e486, _e302);
             }
-            let _e563 = phi_1604834_;
+            let _e563 = phi_1045405_;
             if _e559 {
-                phi_1604842_ = fp_invariant_lk_t9_(_e486, _e302);
+                phi_1045413_ = fp_invariant_lk_t9_(_e486, _e302);
             } else {
-                phi_1604842_ = fp_invariant_lk_t9_(_e443, _e446);
+                phi_1045413_ = fp_invariant_lk_t9_(_e443, _e446);
             }
-            let _e569 = phi_1604842_;
+            let _e569 = phi_1045413_;
             let _e572 = (_e563.member_1 - _e569.member_1);
             let _e581 = (_e563.member + (_e569.member * bitcast<f32>((bitcast<u32>((127i - select(_e572, 60i, (_e572 > 60i)))) << bitcast<u32>(23i)))));
             let _e594 = select(_e524, _e485, (_e485 > _e524));
@@ -5056,17 +5056,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e681 = select(((_e194 + _e338) + (_e671 - 127i)), -32768i, (_e665 == 0f));
             let _e682 = (_e654 >= _e681);
             if _e682 {
-                phi_1606062_ = fp_invariant_lk_t9_(_e651, _e654);
+                phi_1046633_ = fp_invariant_lk_t9_(_e651, _e654);
             } else {
-                phi_1606062_ = fp_invariant_lk_t9_(_e678, _e681);
+                phi_1046633_ = fp_invariant_lk_t9_(_e678, _e681);
             }
-            let _e686 = phi_1606062_;
+            let _e686 = phi_1046633_;
             if _e682 {
-                phi_1606070_ = fp_invariant_lk_t9_(_e678, _e681);
+                phi_1046641_ = fp_invariant_lk_t9_(_e678, _e681);
             } else {
-                phi_1606070_ = fp_invariant_lk_t9_(_e651, _e654);
+                phi_1046641_ = fp_invariant_lk_t9_(_e651, _e654);
             }
-            let _e692 = phi_1606070_;
+            let _e692 = phi_1046641_;
             let _e695 = (_e686.member_1 - _e692.member_1);
             let _e704 = (_e686.member + (_e692.member * bitcast<f32>((bitcast<u32>((127i - select(_e695, 60i, (_e695 > 60i)))) << bitcast<u32>(23i)))));
             let _e709 = bitcast<i32>(((bitcast<u32>(_e704) >> bitcast<u32>(23i)) & 255u));
@@ -5082,17 +5082,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e750 = select(((_e230 + _e410) + (_e740 - 127i)), -32768i, (_e734 == 0f));
             let _e751 = (_e719 >= _e750);
             if _e751 {
-                phi_1606146_ = fp_invariant_lk_t9_(_e716, _e719);
+                phi_1046717_ = fp_invariant_lk_t9_(_e716, _e719);
             } else {
-                phi_1606146_ = fp_invariant_lk_t9_(_e747, _e750);
+                phi_1046717_ = fp_invariant_lk_t9_(_e747, _e750);
             }
-            let _e755 = phi_1606146_;
+            let _e755 = phi_1046717_;
             if _e751 {
-                phi_1606154_ = fp_invariant_lk_t9_(_e747, _e750);
+                phi_1046725_ = fp_invariant_lk_t9_(_e747, _e750);
             } else {
-                phi_1606154_ = fp_invariant_lk_t9_(_e716, _e719);
+                phi_1046725_ = fp_invariant_lk_t9_(_e716, _e719);
             }
-            let _e761 = phi_1606154_;
+            let _e761 = phi_1046725_;
             let _e764 = (_e755.member_1 - _e761.member_1);
             let _e773 = (_e755.member + (_e761.member * bitcast<f32>((bitcast<u32>((127i - select(_e764, 60i, (_e764 > 60i)))) << bitcast<u32>(23i)))));
             let _e778 = bitcast<i32>(((bitcast<u32>(_e773) >> bitcast<u32>(23i)) & 255u));
@@ -5111,17 +5111,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e842 = select(((_e194 + _e374) + (_e832 - 127i)), -32768i, (_e826 == 0f));
             let _e843 = (_e815 >= _e842);
             if _e843 {
-                phi_1606279_ = fp_invariant_lk_t9_(_e812, _e815);
+                phi_1046850_ = fp_invariant_lk_t9_(_e812, _e815);
             } else {
-                phi_1606279_ = fp_invariant_lk_t9_(_e839, _e842);
+                phi_1046850_ = fp_invariant_lk_t9_(_e839, _e842);
             }
-            let _e847 = phi_1606279_;
+            let _e847 = phi_1046850_;
             if _e843 {
-                phi_1606287_ = fp_invariant_lk_t9_(_e839, _e842);
+                phi_1046858_ = fp_invariant_lk_t9_(_e839, _e842);
             } else {
-                phi_1606287_ = fp_invariant_lk_t9_(_e812, _e815);
+                phi_1046858_ = fp_invariant_lk_t9_(_e812, _e815);
             }
-            let _e853 = phi_1606287_;
+            let _e853 = phi_1046858_;
             let _e856 = (_e847.member_1 - _e853.member_1);
             let _e865 = (_e847.member + (_e853.member * bitcast<f32>((bitcast<u32>((127i - select(_e856, 60i, (_e856 > 60i)))) << bitcast<u32>(23i)))));
             let _e870 = bitcast<i32>(((bitcast<u32>(_e865) >> bitcast<u32>(23i)) & 255u));
@@ -5135,17 +5135,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e907 = select(((_e230 + _e446) + (_e897 - 127i)), -32768i, (_e891 == 0f));
             let _e908 = (_e880 >= _e907);
             if _e908 {
-                phi_1606363_ = fp_invariant_lk_t9_(_e877, _e880);
+                phi_1046934_ = fp_invariant_lk_t9_(_e877, _e880);
             } else {
-                phi_1606363_ = fp_invariant_lk_t9_(_e904, _e907);
+                phi_1046934_ = fp_invariant_lk_t9_(_e904, _e907);
             }
-            let _e912 = phi_1606363_;
+            let _e912 = phi_1046934_;
             if _e908 {
-                phi_1606371_ = fp_invariant_lk_t9_(_e904, _e907);
+                phi_1046942_ = fp_invariant_lk_t9_(_e904, _e907);
             } else {
-                phi_1606371_ = fp_invariant_lk_t9_(_e877, _e880);
+                phi_1046942_ = fp_invariant_lk_t9_(_e877, _e880);
             }
-            let _e918 = phi_1606371_;
+            let _e918 = phi_1046942_;
             let _e921 = (_e912.member_1 - _e918.member_1);
             let _e930 = (_e912.member + (_e918.member * bitcast<f32>((bitcast<u32>((127i - select(_e921, 60i, (_e921 > 60i)))) << bitcast<u32>(23i)))));
             let _e935 = bitcast<i32>(((bitcast<u32>(_e930) >> bitcast<u32>(23i)) & 255u));
@@ -5153,17 +5153,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e946 = -((_e773 * bitcast<f32>((bitcast<u32>((254i - _e778)) << bitcast<u32>(23i)))));
             let _e947 = (_e266 >= _e788);
             if _e947 {
-                phi_1606419_ = fp_invariant_lk_t9_(_e263, _e266);
+                phi_1046990_ = fp_invariant_lk_t9_(_e263, _e266);
             } else {
-                phi_1606419_ = fp_invariant_lk_t9_(_e946, _e788);
+                phi_1046990_ = fp_invariant_lk_t9_(_e946, _e788);
             }
-            let _e951 = phi_1606419_;
+            let _e951 = phi_1046990_;
             if _e947 {
-                phi_1606427_ = fp_invariant_lk_t9_(_e946, _e788);
+                phi_1046998_ = fp_invariant_lk_t9_(_e946, _e788);
             } else {
-                phi_1606427_ = fp_invariant_lk_t9_(_e263, _e266);
+                phi_1046998_ = fp_invariant_lk_t9_(_e263, _e266);
             }
-            let _e957 = phi_1606427_;
+            let _e957 = phi_1046998_;
             let _e960 = (_e951.member_1 - _e957.member_1);
             let _e969 = (_e951.member + (_e957.member * bitcast<f32>((bitcast<u32>((127i - select(_e960, 60i, (_e960 > 60i)))) << bitcast<u32>(23i)))));
             let _e974 = bitcast<i32>(((bitcast<u32>(_e969) >> bitcast<u32>(23i)) & 255u));
@@ -5172,17 +5172,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e985 = -((_e930 * bitcast<f32>((bitcast<u32>((254i - _e935)) << bitcast<u32>(23i)))));
             let _e986 = (_e302 >= _e945);
             if _e986 {
-                phi_1606471_ = fp_invariant_lk_t9_(_e299, _e302);
+                phi_1047042_ = fp_invariant_lk_t9_(_e299, _e302);
             } else {
-                phi_1606471_ = fp_invariant_lk_t9_(_e985, _e945);
+                phi_1047042_ = fp_invariant_lk_t9_(_e985, _e945);
             }
-            let _e990 = phi_1606471_;
+            let _e990 = phi_1047042_;
             if _e986 {
-                phi_1606479_ = fp_invariant_lk_t9_(_e985, _e945);
+                phi_1047050_ = fp_invariant_lk_t9_(_e985, _e945);
             } else {
-                phi_1606479_ = fp_invariant_lk_t9_(_e299, _e302);
+                phi_1047050_ = fp_invariant_lk_t9_(_e299, _e302);
             }
-            let _e996 = phi_1606479_;
+            let _e996 = phi_1047050_;
             let _e999 = (_e990.member_1 - _e996.member_1);
             let _e1008 = (_e990.member + (_e996.member * bitcast<f32>((bitcast<u32>((127i - select(_e999, 60i, (_e999 > 60i)))) << bitcast<u32>(23i)))));
             let _e1013 = bitcast<i32>(((bitcast<u32>(_e1008) >> bitcast<u32>(23i)) & 255u));
@@ -5190,17 +5190,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e1023 = select((_e990.member_1 + (_e1013 - 127i)), -32768i, (_e1008 == 0f));
             let _e1024 = (_e338 >= _e788);
             if _e1024 {
-                phi_1606527_ = fp_invariant_lk_t9_(_e335, _e338);
+                phi_1047098_ = fp_invariant_lk_t9_(_e335, _e338);
             } else {
-                phi_1606527_ = fp_invariant_lk_t9_(_e946, _e788);
+                phi_1047098_ = fp_invariant_lk_t9_(_e946, _e788);
             }
-            let _e1028 = phi_1606527_;
+            let _e1028 = phi_1047098_;
             if _e1024 {
-                phi_1606535_ = fp_invariant_lk_t9_(_e946, _e788);
+                phi_1047106_ = fp_invariant_lk_t9_(_e946, _e788);
             } else {
-                phi_1606535_ = fp_invariant_lk_t9_(_e335, _e338);
+                phi_1047106_ = fp_invariant_lk_t9_(_e335, _e338);
             }
-            let _e1034 = phi_1606535_;
+            let _e1034 = phi_1047106_;
             let _e1037 = (_e1028.member_1 - _e1034.member_1);
             let _e1046 = (_e1028.member + (_e1034.member * bitcast<f32>((bitcast<u32>((127i - select(_e1037, 60i, (_e1037 > 60i)))) << bitcast<u32>(23i)))));
             let _e1051 = bitcast<i32>(((bitcast<u32>(_e1046) >> bitcast<u32>(23i)) & 255u));
@@ -5208,17 +5208,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e1061 = select((_e1028.member_1 + (_e1051 - 127i)), -32768i, (_e1046 == 0f));
             let _e1062 = (_e374 >= _e945);
             if _e1062 {
-                phi_1606579_ = fp_invariant_lk_t9_(_e371, _e374);
+                phi_1047150_ = fp_invariant_lk_t9_(_e371, _e374);
             } else {
-                phi_1606579_ = fp_invariant_lk_t9_(_e985, _e945);
+                phi_1047150_ = fp_invariant_lk_t9_(_e985, _e945);
             }
-            let _e1066 = phi_1606579_;
+            let _e1066 = phi_1047150_;
             if _e1062 {
-                phi_1606587_ = fp_invariant_lk_t9_(_e985, _e945);
+                phi_1047158_ = fp_invariant_lk_t9_(_e985, _e945);
             } else {
-                phi_1606587_ = fp_invariant_lk_t9_(_e371, _e374);
+                phi_1047158_ = fp_invariant_lk_t9_(_e371, _e374);
             }
-            let _e1072 = phi_1606587_;
+            let _e1072 = phi_1047158_;
             let _e1075 = (_e1066.member_1 - _e1072.member_1);
             let _e1084 = (_e1066.member + (_e1072.member * bitcast<f32>((bitcast<u32>((127i - select(_e1075, 60i, (_e1075 > 60i)))) << bitcast<u32>(23i)))));
             let _e1089 = bitcast<i32>(((bitcast<u32>(_e1084) >> bitcast<u32>(23i)) & 255u));
@@ -5226,17 +5226,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e1099 = select((_e1066.member_1 + (_e1089 - 127i)), -32768i, (_e1084 == 0f));
             let _e1100 = (_e410 >= _e788);
             if _e1100 {
-                phi_1606635_ = fp_invariant_lk_t9_(_e407, _e410);
+                phi_1047206_ = fp_invariant_lk_t9_(_e407, _e410);
             } else {
-                phi_1606635_ = fp_invariant_lk_t9_(_e946, _e788);
+                phi_1047206_ = fp_invariant_lk_t9_(_e946, _e788);
             }
-            let _e1104 = phi_1606635_;
+            let _e1104 = phi_1047206_;
             if _e1100 {
-                phi_1606643_ = fp_invariant_lk_t9_(_e946, _e788);
+                phi_1047214_ = fp_invariant_lk_t9_(_e946, _e788);
             } else {
-                phi_1606643_ = fp_invariant_lk_t9_(_e407, _e410);
+                phi_1047214_ = fp_invariant_lk_t9_(_e407, _e410);
             }
-            let _e1110 = phi_1606643_;
+            let _e1110 = phi_1047214_;
             let _e1113 = (_e1104.member_1 - _e1110.member_1);
             let _e1122 = (_e1104.member + (_e1110.member * bitcast<f32>((bitcast<u32>((127i - select(_e1113, 60i, (_e1113 > 60i)))) << bitcast<u32>(23i)))));
             let _e1127 = bitcast<i32>(((bitcast<u32>(_e1122) >> bitcast<u32>(23i)) & 255u));
@@ -5244,17 +5244,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e1137 = select((_e1104.member_1 + (_e1127 - 127i)), -32768i, (_e1122 == 0f));
             let _e1138 = (_e446 >= _e945);
             if _e1138 {
-                phi_1606687_ = fp_invariant_lk_t9_(_e443, _e446);
+                phi_1047258_ = fp_invariant_lk_t9_(_e443, _e446);
             } else {
-                phi_1606687_ = fp_invariant_lk_t9_(_e985, _e945);
+                phi_1047258_ = fp_invariant_lk_t9_(_e985, _e945);
             }
-            let _e1142 = phi_1606687_;
+            let _e1142 = phi_1047258_;
             if _e1138 {
-                phi_1606695_ = fp_invariant_lk_t9_(_e985, _e945);
+                phi_1047266_ = fp_invariant_lk_t9_(_e985, _e945);
             } else {
-                phi_1606695_ = fp_invariant_lk_t9_(_e443, _e446);
+                phi_1047266_ = fp_invariant_lk_t9_(_e443, _e446);
             }
-            let _e1148 = phi_1606695_;
+            let _e1148 = phi_1047266_;
             let _e1151 = (_e1142.member_1 - _e1148.member_1);
             let _e1160 = (_e1142.member + (_e1148.member * bitcast<f32>((bitcast<u32>((127i - select(_e1151, 60i, (_e1151 > 60i)))) << bitcast<u32>(23i)))));
             let _e1165 = bitcast<i32>(((bitcast<u32>(_e1160) >> bitcast<u32>(23i)) & 255u));
@@ -5274,17 +5274,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e1227 = select(((_e1023 + _e1023) + (_e1217 - 127i)), -32768i, (_e1211 == 0f));
             let _e1228 = (_e1201 >= _e1227);
             if _e1228 {
-                phi_1606813_ = fp_invariant_lk_t9_(_e1198, _e1201);
+                phi_1047384_ = fp_invariant_lk_t9_(_e1198, _e1201);
             } else {
-                phi_1606813_ = fp_invariant_lk_t9_(_e1224, _e1227);
+                phi_1047384_ = fp_invariant_lk_t9_(_e1224, _e1227);
             }
-            let _e1232 = phi_1606813_;
+            let _e1232 = phi_1047384_;
             if _e1228 {
-                phi_1606821_ = fp_invariant_lk_t9_(_e1224, _e1227);
+                phi_1047392_ = fp_invariant_lk_t9_(_e1224, _e1227);
             } else {
-                phi_1606821_ = fp_invariant_lk_t9_(_e1198, _e1201);
+                phi_1047392_ = fp_invariant_lk_t9_(_e1198, _e1201);
             }
-            let _e1238 = phi_1606821_;
+            let _e1238 = phi_1047392_;
             let _e1241 = (_e1232.member_1 - _e1238.member_1);
             let _e1250 = (_e1232.member + (_e1238.member * bitcast<f32>((bitcast<u32>((127i - select(_e1241, 60i, (_e1241 > 60i)))) << bitcast<u32>(23i)))));
             let _e1255 = bitcast<i32>(((bitcast<u32>(_e1250) >> bitcast<u32>(23i)) & 255u));
@@ -5303,17 +5303,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e1317 = select(((_e1099 + _e1099) + (_e1307 - 127i)), -32768i, (_e1301 == 0f));
             let _e1318 = (_e1291 >= _e1317);
             if _e1318 {
-                phi_1606934_ = fp_invariant_lk_t9_(_e1288, _e1291);
+                phi_1047505_ = fp_invariant_lk_t9_(_e1288, _e1291);
             } else {
-                phi_1606934_ = fp_invariant_lk_t9_(_e1314, _e1317);
+                phi_1047505_ = fp_invariant_lk_t9_(_e1314, _e1317);
             }
-            let _e1322 = phi_1606934_;
+            let _e1322 = phi_1047505_;
             if _e1318 {
-                phi_1606942_ = fp_invariant_lk_t9_(_e1314, _e1317);
+                phi_1047513_ = fp_invariant_lk_t9_(_e1314, _e1317);
             } else {
-                phi_1606942_ = fp_invariant_lk_t9_(_e1288, _e1291);
+                phi_1047513_ = fp_invariant_lk_t9_(_e1288, _e1291);
             }
-            let _e1328 = phi_1606942_;
+            let _e1328 = phi_1047513_;
             let _e1331 = (_e1322.member_1 - _e1328.member_1);
             let _e1340 = (_e1322.member + (_e1328.member * bitcast<f32>((bitcast<u32>((127i - select(_e1331, 60i, (_e1331 > 60i)))) << bitcast<u32>(23i)))));
             let _e1345 = bitcast<i32>(((bitcast<u32>(_e1340) >> bitcast<u32>(23i)) & 255u));
@@ -5332,17 +5332,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e1407 = select(((_e1175 + _e1175) + (_e1397 - 127i)), -32768i, (_e1391 == 0f));
             let _e1408 = (_e1381 >= _e1407);
             if _e1408 {
-                phi_1607055_ = fp_invariant_lk_t9_(_e1378, _e1381);
+                phi_1047626_ = fp_invariant_lk_t9_(_e1378, _e1381);
             } else {
-                phi_1607055_ = fp_invariant_lk_t9_(_e1404, _e1407);
+                phi_1047626_ = fp_invariant_lk_t9_(_e1404, _e1407);
             }
-            let _e1412 = phi_1607055_;
+            let _e1412 = phi_1047626_;
             if _e1408 {
-                phi_1607063_ = fp_invariant_lk_t9_(_e1404, _e1407);
+                phi_1047634_ = fp_invariant_lk_t9_(_e1404, _e1407);
             } else {
-                phi_1607063_ = fp_invariant_lk_t9_(_e1378, _e1381);
+                phi_1047634_ = fp_invariant_lk_t9_(_e1378, _e1381);
             }
-            let _e1418 = phi_1607063_;
+            let _e1418 = phi_1047634_;
             let _e1421 = (_e1412.member_1 - _e1418.member_1);
             let _e1430 = (_e1412.member + (_e1418.member * bitcast<f32>((bitcast<u32>((127i - select(_e1421, 60i, (_e1421 > 60i)))) << bitcast<u32>(23i)))));
             let _e1435 = bitcast<i32>(((bitcast<u32>(_e1430) >> bitcast<u32>(23i)) & 255u));
@@ -5361,17 +5361,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e1499 = select(((_e194 + select((_e1322.member_1 + (_e1345 - 127i)), -32768i, (_e1340 == 0f))) + (_e1489 - 127i)), -32768i, (_e1483 == 0f));
             let _e1500 = (_e1472 >= _e1499);
             if _e1500 {
-                phi_1607182_ = fp_invariant_lk_t9_(_e1469, _e1472);
+                phi_1047753_ = fp_invariant_lk_t9_(_e1469, _e1472);
             } else {
-                phi_1607182_ = fp_invariant_lk_t9_(_e1496, _e1499);
+                phi_1047753_ = fp_invariant_lk_t9_(_e1496, _e1499);
             }
-            let _e1504 = phi_1607182_;
+            let _e1504 = phi_1047753_;
             if _e1500 {
-                phi_1607190_ = fp_invariant_lk_t9_(_e1496, _e1499);
+                phi_1047761_ = fp_invariant_lk_t9_(_e1496, _e1499);
             } else {
-                phi_1607190_ = fp_invariant_lk_t9_(_e1469, _e1472);
+                phi_1047761_ = fp_invariant_lk_t9_(_e1469, _e1472);
             }
-            let _e1510 = phi_1607190_;
+            let _e1510 = phi_1047761_;
             let _e1513 = (_e1504.member_1 - _e1510.member_1);
             let _e1522 = (_e1504.member + (_e1510.member * bitcast<f32>((bitcast<u32>((127i - select(_e1513, 60i, (_e1513 > 60i)))) << bitcast<u32>(23i)))));
             let _e1527 = bitcast<i32>(((bitcast<u32>(_e1522) >> bitcast<u32>(23i)) & 255u));
@@ -5385,17 +5385,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e1564 = select(((_e230 + select((_e1412.member_1 + (_e1435 - 127i)), -32768i, (_e1430 == 0f))) + (_e1554 - 127i)), -32768i, (_e1548 == 0f));
             let _e1565 = (_e1537 >= _e1564);
             if _e1565 {
-                phi_1607266_ = fp_invariant_lk_t9_(_e1534, _e1537);
+                phi_1047837_ = fp_invariant_lk_t9_(_e1534, _e1537);
             } else {
-                phi_1607266_ = fp_invariant_lk_t9_(_e1561, _e1564);
+                phi_1047837_ = fp_invariant_lk_t9_(_e1561, _e1564);
             }
-            let _e1569 = phi_1607266_;
+            let _e1569 = phi_1047837_;
             if _e1565 {
-                phi_1607274_ = fp_invariant_lk_t9_(_e1561, _e1564);
+                phi_1047845_ = fp_invariant_lk_t9_(_e1561, _e1564);
             } else {
-                phi_1607274_ = fp_invariant_lk_t9_(_e1534, _e1537);
+                phi_1047845_ = fp_invariant_lk_t9_(_e1534, _e1537);
             }
-            let _e1575 = phi_1607274_;
+            let _e1575 = phi_1047845_;
             let _e1578 = (_e1569.member_1 - _e1575.member_1);
             let _e1587 = (_e1569.member + (_e1575.member * bitcast<f32>((bitcast<u32>((127i - select(_e1578, 60i, (_e1578 > 60i)))) << bitcast<u32>(23i)))));
             let _e1592 = bitcast<i32>(((bitcast<u32>(_e1587) >> bitcast<u32>(23i)) & 255u));
@@ -5403,17 +5403,17 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e1602 = select((_e1569.member_1 + (_e1592 - 127i)), -32768i, (_e1587 == 0f));
             let _e1603 = (_e1602 >= 0i);
             if _e1603 {
-                phi_1607361_ = fp_invariant_lk_t9_(_e1599, _e1602);
+                phi_1047932_ = fp_invariant_lk_t9_(_e1599, _e1602);
             } else {
-                phi_1607361_ = fp_invariant_lk_t9_(-1f, 0i);
+                phi_1047932_ = fp_invariant_lk_t9_(-1f, 0i);
             }
-            let _e1606 = phi_1607361_;
+            let _e1606 = phi_1047932_;
             if _e1603 {
-                phi_1607369_ = fp_invariant_lk_t9_(-1f, 0i);
+                phi_1047940_ = fp_invariant_lk_t9_(-1f, 0i);
             } else {
-                phi_1607369_ = fp_invariant_lk_t9_(_e1599, _e1602);
+                phi_1047940_ = fp_invariant_lk_t9_(_e1599, _e1602);
             }
-            let _e1611 = phi_1607369_;
+            let _e1611 = phi_1047940_;
             let _e1614 = (_e1606.member_1 - _e1611.member_1);
             let _e1623 = (_e1606.member + (_e1611.member * bitcast<f32>((bitcast<u32>((127i - select(_e1614, 60i, (_e1614 > 60i)))) << bitcast<u32>(23i)))));
             let _e1628 = bitcast<i32>(((bitcast<u32>(_e1623) >> bitcast<u32>(23i)) & 255u));
@@ -5489,73 +5489,73 @@ fn fp_invariant_lk_body(words_in: fp_invariant_lk_words) -> fp_invariant_lk_word
             let _e1979 = fma(_e1952, _e1942, -((_e1954 * _e1941)));
             let _e1981 = fma(_e1952, _e1944, (_e1954 * _e1945));
             let _e1984 = fma(_e1952, _e1945, -((_e1954 * _e1944)));
-            phi_1609042_ = fp_invariant_lk_t10_(0i, 64i);
+            phi_1049613_ = fp_invariant_lk_t10_(0i, 64i);
             loop {
-                let _e1986 = phi_1609042_;
+                let _e1986 = phi_1049613_;
                 if (_e1986.member < _e1986.member_1) {
                     let _e1992 = (_e1986.member + 1i);
                     if select(false, true, ((false == (_e1992 > _e1986.member)) != false)) {
-                        phi_1609074_ = fp_invariant_lk_t11_(0u, fp_invariant_lk_t11_().member_1);
+                        phi_1049645_ = fp_invariant_lk_t11_(0u, fp_invariant_lk_t11_().member_1);
                     } else {
-                        phi_1609074_ = fp_invariant_lk_t11_(1u, _e1992);
+                        phi_1049645_ = fp_invariant_lk_t11_(1u, _e1992);
                     }
-                    let _e2001 = phi_1609074_;
+                    let _e2001 = phi_1049645_;
                     if (bitcast<i32>(_e2001.member) != 0i) {
                     } else {
-                        phi_1819350_ = true;
+                        phi_1221909_ = true;
                         break;
                     }
-                    phi_1609043_ = fp_invariant_lk_t10_(_e2001.member_1, _e1986.member_1);
-                    phi_1609088_ = fp_invariant_lk_t11_(1u, _e1986.member);
+                    phi_1049614_ = fp_invariant_lk_t10_(_e2001.member_1, _e1986.member_1);
+                    phi_1049659_ = fp_invariant_lk_t11_(1u, _e1986.member);
                 } else {
-                    phi_1609043_ = _e1986;
-                    phi_1609088_ = fp_invariant_lk_t11_(0u, fp_invariant_lk_t11_().member_1);
+                    phi_1049614_ = _e1986;
+                    phi_1049659_ = fp_invariant_lk_t11_(0u, fp_invariant_lk_t11_().member_1);
                 }
-                let _e2010 = phi_1609043_;
-                let _e2012 = phi_1609088_;
+                let _e2010 = phi_1049614_;
+                let _e2012 = phi_1049659_;
                 continue;
                 continuing {
-                    phi_1609042_ = _e2010;
-                    phi_1819350_ = false;
+                    phi_1049613_ = _e2010;
+                    phi_1221909_ = false;
                     break if !((bitcast<i32>(_e2012.member) != 0i));
                 }
             }
-            let _e2018 = phi_1819350_;
+            let _e2018 = phi_1221909_;
             if _e2018 {
                 break;
             }
-            phi_1610047_ = fp_invariant_lk_t10_(0i, 64i);
+            phi_1050618_ = fp_invariant_lk_t10_(0i, 64i);
             loop {
-                let _e2020 = phi_1610047_;
+                let _e2020 = phi_1050618_;
                 if (_e2020.member < _e2020.member_1) {
                     let _e2026 = (_e2020.member + 1i);
                     if select(false, true, ((false == (_e2026 > _e2020.member)) != false)) {
-                        phi_1610079_ = fp_invariant_lk_t11_(0u, fp_invariant_lk_t11_().member_1);
+                        phi_1050650_ = fp_invariant_lk_t11_(0u, fp_invariant_lk_t11_().member_1);
                     } else {
-                        phi_1610079_ = fp_invariant_lk_t11_(1u, _e2026);
+                        phi_1050650_ = fp_invariant_lk_t11_(1u, _e2026);
                     }
-                    let _e2035 = phi_1610079_;
+                    let _e2035 = phi_1050650_;
                     if (bitcast<i32>(_e2035.member) != 0i) {
                     } else {
-                        phi_1819634_ = true;
+                        phi_1222193_ = true;
                         break;
                     }
-                    phi_1610048_ = fp_invariant_lk_t10_(_e2035.member_1, _e2020.member_1);
-                    phi_1610093_ = fp_invariant_lk_t11_(1u, _e2020.member);
+                    phi_1050619_ = fp_invariant_lk_t10_(_e2035.member_1, _e2020.member_1);
+                    phi_1050664_ = fp_invariant_lk_t11_(1u, _e2020.member);
                 } else {
-                    phi_1610048_ = _e2020;
-                    phi_1610093_ = fp_invariant_lk_t11_(0u, fp_invariant_lk_t11_().member_1);
+                    phi_1050619_ = _e2020;
+                    phi_1050664_ = fp_invariant_lk_t11_(0u, fp_invariant_lk_t11_().member_1);
                 }
-                let _e2044 = phi_1610048_;
-                let _e2046 = phi_1610093_;
+                let _e2044 = phi_1050619_;
+                let _e2046 = phi_1050664_;
                 continue;
                 continuing {
-                    phi_1610047_ = _e2044;
-                    phi_1819634_ = _e2018;
+                    phi_1050618_ = _e2044;
+                    phi_1222193_ = _e2018;
                     break if !((bitcast<i32>(_e2046.member) != 0i));
                 }
             }
-            let _e2052 = phi_1819634_;
+            let _e2052 = phi_1222193_;
             if _e2052 {
                 break;
             }
@@ -5723,137 +5723,137 @@ struct fp_mass_simplex_words {
 var<uniform> fp_mass_simplex_uniforms: fp_mass_simplex_t8_;
 
 fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_words {
-    var phi_1612769_: fp_mass_simplex_t9_;
-    var phi_1612777_: fp_mass_simplex_t9_;
-    var phi_1612821_: fp_mass_simplex_t9_;
-    var phi_1612829_: fp_mass_simplex_t9_;
-    var phi_1612877_: fp_mass_simplex_t9_;
-    var phi_1612885_: fp_mass_simplex_t9_;
-    var phi_1612929_: fp_mass_simplex_t9_;
-    var phi_1612937_: fp_mass_simplex_t9_;
-    var phi_1612985_: fp_mass_simplex_t9_;
-    var phi_1612993_: fp_mass_simplex_t9_;
-    var phi_1613037_: fp_mass_simplex_t9_;
-    var phi_1613045_: fp_mass_simplex_t9_;
-    var phi_1613246_: fp_mass_simplex_t9_;
-    var phi_1613256_: fp_mass_simplex_t9_;
-    var phi_1613361_: fp_mass_simplex_t9_;
-    var phi_1613369_: fp_mass_simplex_t9_;
-    var phi_1613533_: fp_mass_simplex_t9_;
-    var phi_1613541_: fp_mass_simplex_t9_;
-    var phi_1613614_: fp_mass_simplex_t9_;
-    var phi_1613622_: fp_mass_simplex_t9_;
-    var phi_1613753_: fp_mass_simplex_t9_;
-    var phi_1613761_: fp_mass_simplex_t9_;
-    var phi_1613925_: fp_mass_simplex_t9_;
-    var phi_1613933_: fp_mass_simplex_t9_;
-    var phi_1614005_: fp_mass_simplex_t9_;
-    var phi_1614013_: fp_mass_simplex_t9_;
-    var phi_1614157_: fp_mass_simplex_t9_;
-    var phi_1614165_: fp_mass_simplex_t9_;
-    var phi_1614241_: fp_mass_simplex_t9_;
-    var phi_1614249_: fp_mass_simplex_t9_;
-    var phi_1614374_: fp_mass_simplex_t9_;
-    var phi_1614382_: fp_mass_simplex_t9_;
-    var phi_1614458_: fp_mass_simplex_t9_;
-    var phi_1614466_: fp_mass_simplex_t9_;
-    var phi_1614514_: fp_mass_simplex_t9_;
-    var phi_1614522_: fp_mass_simplex_t9_;
-    var phi_1614566_: fp_mass_simplex_t9_;
-    var phi_1614574_: fp_mass_simplex_t9_;
-    var phi_1614622_: fp_mass_simplex_t9_;
-    var phi_1614630_: fp_mass_simplex_t9_;
-    var phi_1614674_: fp_mass_simplex_t9_;
-    var phi_1614682_: fp_mass_simplex_t9_;
-    var phi_1614730_: fp_mass_simplex_t9_;
-    var phi_1614738_: fp_mass_simplex_t9_;
-    var phi_1614782_: fp_mass_simplex_t9_;
-    var phi_1614790_: fp_mass_simplex_t9_;
-    var phi_1614908_: fp_mass_simplex_t9_;
-    var phi_1614916_: fp_mass_simplex_t9_;
-    var phi_1615029_: fp_mass_simplex_t9_;
-    var phi_1615037_: fp_mass_simplex_t9_;
-    var phi_1615150_: fp_mass_simplex_t9_;
-    var phi_1615158_: fp_mass_simplex_t9_;
-    var phi_1615277_: fp_mass_simplex_t9_;
-    var phi_1615285_: fp_mass_simplex_t9_;
-    var phi_1615361_: fp_mass_simplex_t9_;
-    var phi_1615369_: fp_mass_simplex_t9_;
-    var phi_1615456_: fp_mass_simplex_t9_;
-    var phi_1615464_: fp_mass_simplex_t9_;
-    var phi_1616632_: fp_mass_simplex_t9_;
-    var phi_1616640_: fp_mass_simplex_t9_;
-    var phi_1617019_: fp_mass_simplex_t10_;
-    var phi_1617030_: fp_mass_simplex_t10_;
-    var phi_1617041_: fp_mass_simplex_t10_;
-    var phi_1617052_: fp_mass_simplex_t10_;
-    var phi_1617063_: fp_mass_simplex_t10_;
-    var phi_1617074_: fp_mass_simplex_t10_;
-    var phi_1617085_: fp_mass_simplex_t10_;
-    var phi_1617096_: fp_mass_simplex_t10_;
-    var phi_1617137_: fp_mass_simplex_t11_;
-    var phi_1617140_: fp_mass_simplex_t10_;
-    var phi_1617142_: u32;
-    var phi_1617169_: fp_mass_simplex_t12_;
-    var phi_1617138_: fp_mass_simplex_t11_;
-    var phi_1617183_: fp_mass_simplex_t12_;
-    var phi_1617141_: fp_mass_simplex_t10_;
-    var phi_1617143_: u32;
-    var phi_1819723_: bool;
+    var phi_1053340_: fp_mass_simplex_t9_;
+    var phi_1053348_: fp_mass_simplex_t9_;
+    var phi_1053392_: fp_mass_simplex_t9_;
+    var phi_1053400_: fp_mass_simplex_t9_;
+    var phi_1053448_: fp_mass_simplex_t9_;
+    var phi_1053456_: fp_mass_simplex_t9_;
+    var phi_1053500_: fp_mass_simplex_t9_;
+    var phi_1053508_: fp_mass_simplex_t9_;
+    var phi_1053556_: fp_mass_simplex_t9_;
+    var phi_1053564_: fp_mass_simplex_t9_;
+    var phi_1053608_: fp_mass_simplex_t9_;
+    var phi_1053616_: fp_mass_simplex_t9_;
+    var phi_1053817_: fp_mass_simplex_t9_;
+    var phi_1053827_: fp_mass_simplex_t9_;
+    var phi_1053932_: fp_mass_simplex_t9_;
+    var phi_1053940_: fp_mass_simplex_t9_;
+    var phi_1054104_: fp_mass_simplex_t9_;
+    var phi_1054112_: fp_mass_simplex_t9_;
+    var phi_1054185_: fp_mass_simplex_t9_;
+    var phi_1054193_: fp_mass_simplex_t9_;
+    var phi_1054324_: fp_mass_simplex_t9_;
+    var phi_1054332_: fp_mass_simplex_t9_;
+    var phi_1054496_: fp_mass_simplex_t9_;
+    var phi_1054504_: fp_mass_simplex_t9_;
+    var phi_1054576_: fp_mass_simplex_t9_;
+    var phi_1054584_: fp_mass_simplex_t9_;
+    var phi_1054728_: fp_mass_simplex_t9_;
+    var phi_1054736_: fp_mass_simplex_t9_;
+    var phi_1054812_: fp_mass_simplex_t9_;
+    var phi_1054820_: fp_mass_simplex_t9_;
+    var phi_1054945_: fp_mass_simplex_t9_;
+    var phi_1054953_: fp_mass_simplex_t9_;
+    var phi_1055029_: fp_mass_simplex_t9_;
+    var phi_1055037_: fp_mass_simplex_t9_;
+    var phi_1055085_: fp_mass_simplex_t9_;
+    var phi_1055093_: fp_mass_simplex_t9_;
+    var phi_1055137_: fp_mass_simplex_t9_;
+    var phi_1055145_: fp_mass_simplex_t9_;
+    var phi_1055193_: fp_mass_simplex_t9_;
+    var phi_1055201_: fp_mass_simplex_t9_;
+    var phi_1055245_: fp_mass_simplex_t9_;
+    var phi_1055253_: fp_mass_simplex_t9_;
+    var phi_1055301_: fp_mass_simplex_t9_;
+    var phi_1055309_: fp_mass_simplex_t9_;
+    var phi_1055353_: fp_mass_simplex_t9_;
+    var phi_1055361_: fp_mass_simplex_t9_;
+    var phi_1055479_: fp_mass_simplex_t9_;
+    var phi_1055487_: fp_mass_simplex_t9_;
+    var phi_1055600_: fp_mass_simplex_t9_;
+    var phi_1055608_: fp_mass_simplex_t9_;
+    var phi_1055721_: fp_mass_simplex_t9_;
+    var phi_1055729_: fp_mass_simplex_t9_;
+    var phi_1055848_: fp_mass_simplex_t9_;
+    var phi_1055856_: fp_mass_simplex_t9_;
+    var phi_1055932_: fp_mass_simplex_t9_;
+    var phi_1055940_: fp_mass_simplex_t9_;
+    var phi_1056027_: fp_mass_simplex_t9_;
+    var phi_1056035_: fp_mass_simplex_t9_;
+    var phi_1057203_: fp_mass_simplex_t9_;
+    var phi_1057211_: fp_mass_simplex_t9_;
+    var phi_1057590_: fp_mass_simplex_t10_;
+    var phi_1057601_: fp_mass_simplex_t10_;
+    var phi_1057612_: fp_mass_simplex_t10_;
+    var phi_1057623_: fp_mass_simplex_t10_;
+    var phi_1057634_: fp_mass_simplex_t10_;
+    var phi_1057645_: fp_mass_simplex_t10_;
+    var phi_1057656_: fp_mass_simplex_t10_;
+    var phi_1057667_: fp_mass_simplex_t10_;
+    var phi_1057708_: fp_mass_simplex_t11_;
+    var phi_1057711_: fp_mass_simplex_t10_;
+    var phi_1057713_: u32;
+    var phi_1057740_: fp_mass_simplex_t12_;
+    var phi_1057709_: fp_mass_simplex_t11_;
+    var phi_1057754_: fp_mass_simplex_t12_;
+    var phi_1057712_: fp_mass_simplex_t10_;
+    var phi_1057714_: u32;
+    var phi_1222282_: bool;
     var local: fp_mass_simplex_t10_;
     var local_1: fp_mass_simplex_t10_;
-    var phi_1617273_: fp_mass_simplex_t10_;
-    var phi_1617281_: fp_mass_simplex_t10_;
-    var phi_1617463_: fp_mass_simplex_t10_;
-    var phi_1617471_: fp_mass_simplex_t10_;
-    var phi_1617487_: fp_mass_simplex_t10_;
-    var phi_1617516_: fp_mass_simplex_t10_;
-    var phi_1617524_: fp_mass_simplex_t10_;
-    var phi_1617548_: fp_mass_simplex_t10_;
-    var phi_1617577_: fp_mass_simplex_t10_;
-    var phi_1617585_: fp_mass_simplex_t10_;
-    var phi_1617628_: fp_mass_simplex_t10_;
-    var phi_1617646_: fp_mass_simplex_t10_;
-    var phi_1617666_: fp_mass_simplex_t10_;
-    var phi_1617682_: fp_mass_simplex_t13_;
-    var phi_1617736_: fp_mass_simplex_t10_;
-    var phi_1617744_: fp_mass_simplex_t10_;
-    var phi_1618024_: fp_mass_simplex_t10_;
-    var phi_1618035_: fp_mass_simplex_t10_;
-    var phi_1618046_: fp_mass_simplex_t10_;
-    var phi_1618057_: fp_mass_simplex_t10_;
-    var phi_1618068_: fp_mass_simplex_t10_;
-    var phi_1618079_: fp_mass_simplex_t10_;
-    var phi_1618090_: fp_mass_simplex_t10_;
-    var phi_1618101_: fp_mass_simplex_t10_;
-    var phi_1618142_: fp_mass_simplex_t11_;
-    var phi_1618145_: fp_mass_simplex_t10_;
-    var phi_1618147_: u32;
-    var phi_1618174_: fp_mass_simplex_t12_;
-    var phi_1618143_: fp_mass_simplex_t11_;
-    var phi_1618188_: fp_mass_simplex_t12_;
-    var phi_1618146_: fp_mass_simplex_t10_;
-    var phi_1618148_: u32;
-    var phi_1820007_: bool;
+    var phi_1057844_: fp_mass_simplex_t10_;
+    var phi_1057852_: fp_mass_simplex_t10_;
+    var phi_1058034_: fp_mass_simplex_t10_;
+    var phi_1058042_: fp_mass_simplex_t10_;
+    var phi_1058058_: fp_mass_simplex_t10_;
+    var phi_1058087_: fp_mass_simplex_t10_;
+    var phi_1058095_: fp_mass_simplex_t10_;
+    var phi_1058119_: fp_mass_simplex_t10_;
+    var phi_1058148_: fp_mass_simplex_t10_;
+    var phi_1058156_: fp_mass_simplex_t10_;
+    var phi_1058199_: fp_mass_simplex_t10_;
+    var phi_1058217_: fp_mass_simplex_t10_;
+    var phi_1058237_: fp_mass_simplex_t10_;
+    var phi_1058253_: fp_mass_simplex_t13_;
+    var phi_1058307_: fp_mass_simplex_t10_;
+    var phi_1058315_: fp_mass_simplex_t10_;
+    var phi_1058595_: fp_mass_simplex_t10_;
+    var phi_1058606_: fp_mass_simplex_t10_;
+    var phi_1058617_: fp_mass_simplex_t10_;
+    var phi_1058628_: fp_mass_simplex_t10_;
+    var phi_1058639_: fp_mass_simplex_t10_;
+    var phi_1058650_: fp_mass_simplex_t10_;
+    var phi_1058661_: fp_mass_simplex_t10_;
+    var phi_1058672_: fp_mass_simplex_t10_;
+    var phi_1058713_: fp_mass_simplex_t11_;
+    var phi_1058716_: fp_mass_simplex_t10_;
+    var phi_1058718_: u32;
+    var phi_1058745_: fp_mass_simplex_t12_;
+    var phi_1058714_: fp_mass_simplex_t11_;
+    var phi_1058759_: fp_mass_simplex_t12_;
+    var phi_1058717_: fp_mass_simplex_t10_;
+    var phi_1058719_: u32;
+    var phi_1222566_: bool;
     var local_2: fp_mass_simplex_t10_;
     var local_3: fp_mass_simplex_t10_;
-    var phi_1618278_: fp_mass_simplex_t10_;
-    var phi_1618286_: fp_mass_simplex_t10_;
-    var phi_1618468_: fp_mass_simplex_t10_;
-    var phi_1618476_: fp_mass_simplex_t10_;
-    var phi_1618492_: fp_mass_simplex_t10_;
-    var phi_1618521_: fp_mass_simplex_t10_;
-    var phi_1618529_: fp_mass_simplex_t10_;
-    var phi_1618553_: fp_mass_simplex_t10_;
-    var phi_1618582_: fp_mass_simplex_t10_;
-    var phi_1618590_: fp_mass_simplex_t10_;
-    var phi_1618633_: fp_mass_simplex_t10_;
-    var phi_1618651_: fp_mass_simplex_t10_;
-    var phi_1618671_: fp_mass_simplex_t10_;
-    var phi_1618687_: fp_mass_simplex_t13_;
-    var phi_1618741_: fp_mass_simplex_t10_;
-    var phi_1618749_: fp_mass_simplex_t10_;
-    var phi_1619359_: bool;
+    var phi_1058849_: fp_mass_simplex_t10_;
+    var phi_1058857_: fp_mass_simplex_t10_;
+    var phi_1059039_: fp_mass_simplex_t10_;
+    var phi_1059047_: fp_mass_simplex_t10_;
+    var phi_1059063_: fp_mass_simplex_t10_;
+    var phi_1059092_: fp_mass_simplex_t10_;
+    var phi_1059100_: fp_mass_simplex_t10_;
+    var phi_1059124_: fp_mass_simplex_t10_;
+    var phi_1059153_: fp_mass_simplex_t10_;
+    var phi_1059161_: fp_mass_simplex_t10_;
+    var phi_1059204_: fp_mass_simplex_t10_;
+    var phi_1059222_: fp_mass_simplex_t10_;
+    var phi_1059242_: fp_mass_simplex_t10_;
+    var phi_1059258_: fp_mass_simplex_t13_;
+    var phi_1059312_: fp_mass_simplex_t10_;
+    var phi_1059320_: fp_mass_simplex_t10_;
+    var phi_1059930_: bool;
     var words: fp_mass_simplex_words;
 
     words = words_in;
@@ -5932,17 +5932,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e488 = -(_e304);
             let _e489 = (_e379 >= _e307);
             if _e489 {
-                phi_1612769_ = fp_mass_simplex_t9_(_e376, _e379);
+                phi_1053340_ = fp_mass_simplex_t9_(_e376, _e379);
             } else {
-                phi_1612769_ = fp_mass_simplex_t9_(_e488, _e307);
+                phi_1053340_ = fp_mass_simplex_t9_(_e488, _e307);
             }
-            let _e493 = phi_1612769_;
+            let _e493 = phi_1053340_;
             if _e489 {
-                phi_1612777_ = fp_mass_simplex_t9_(_e488, _e307);
+                phi_1053348_ = fp_mass_simplex_t9_(_e488, _e307);
             } else {
-                phi_1612777_ = fp_mass_simplex_t9_(_e376, _e379);
+                phi_1053348_ = fp_mass_simplex_t9_(_e376, _e379);
             }
-            let _e499 = phi_1612777_;
+            let _e499 = phi_1053348_;
             let _e502 = (_e493.member_1 - _e499.member_1);
             let _e511 = (_e493.member + (_e499.member * bitcast<f32>((bitcast<u32>((127i - select(_e502, 60i, (_e502 > 60i)))) << bitcast<u32>(23i)))));
             let _e516 = bitcast<i32>(((bitcast<u32>(_e511) >> bitcast<u32>(23i)) & 255u));
@@ -5951,17 +5951,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e527 = -(_e340);
             let _e528 = (_e415 >= _e343);
             if _e528 {
-                phi_1612821_ = fp_mass_simplex_t9_(_e412, _e415);
+                phi_1053392_ = fp_mass_simplex_t9_(_e412, _e415);
             } else {
-                phi_1612821_ = fp_mass_simplex_t9_(_e527, _e343);
+                phi_1053392_ = fp_mass_simplex_t9_(_e527, _e343);
             }
-            let _e532 = phi_1612821_;
+            let _e532 = phi_1053392_;
             if _e528 {
-                phi_1612829_ = fp_mass_simplex_t9_(_e527, _e343);
+                phi_1053400_ = fp_mass_simplex_t9_(_e527, _e343);
             } else {
-                phi_1612829_ = fp_mass_simplex_t9_(_e412, _e415);
+                phi_1053400_ = fp_mass_simplex_t9_(_e412, _e415);
             }
-            let _e538 = phi_1612829_;
+            let _e538 = phi_1053400_;
             let _e541 = (_e532.member_1 - _e538.member_1);
             let _e550 = (_e532.member + (_e538.member * bitcast<f32>((bitcast<u32>((127i - select(_e541, 60i, (_e541 > 60i)))) << bitcast<u32>(23i)))));
             let _e555 = bitcast<i32>(((bitcast<u32>(_e550) >> bitcast<u32>(23i)) & 255u));
@@ -5969,34 +5969,34 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e565 = select((_e532.member_1 + (_e555 - 127i)), -32768i, (_e550 == 0f));
             let _e566 = (_e451 >= _e307);
             if _e566 {
-                phi_1612877_ = fp_mass_simplex_t9_(_e448, _e451);
+                phi_1053448_ = fp_mass_simplex_t9_(_e448, _e451);
             } else {
-                phi_1612877_ = fp_mass_simplex_t9_(_e488, _e307);
+                phi_1053448_ = fp_mass_simplex_t9_(_e488, _e307);
             }
-            let _e570 = phi_1612877_;
+            let _e570 = phi_1053448_;
             if _e566 {
-                phi_1612885_ = fp_mass_simplex_t9_(_e488, _e307);
+                phi_1053456_ = fp_mass_simplex_t9_(_e488, _e307);
             } else {
-                phi_1612885_ = fp_mass_simplex_t9_(_e448, _e451);
+                phi_1053456_ = fp_mass_simplex_t9_(_e448, _e451);
             }
-            let _e576 = phi_1612885_;
+            let _e576 = phi_1053456_;
             let _e579 = (_e570.member_1 - _e576.member_1);
             let _e588 = (_e570.member + (_e576.member * bitcast<f32>((bitcast<u32>((127i - select(_e579, 60i, (_e579 > 60i)))) << bitcast<u32>(23i)))));
             let _e593 = bitcast<i32>(((bitcast<u32>(_e588) >> bitcast<u32>(23i)) & 255u));
             let _e600 = (_e588 * bitcast<f32>((bitcast<u32>((254i - _e593)) << bitcast<u32>(23i))));
             let _e604 = (_e487 >= _e343);
             if _e604 {
-                phi_1612929_ = fp_mass_simplex_t9_(_e484, _e487);
+                phi_1053500_ = fp_mass_simplex_t9_(_e484, _e487);
             } else {
-                phi_1612929_ = fp_mass_simplex_t9_(_e527, _e343);
+                phi_1053500_ = fp_mass_simplex_t9_(_e527, _e343);
             }
-            let _e608 = phi_1612929_;
+            let _e608 = phi_1053500_;
             if _e604 {
-                phi_1612937_ = fp_mass_simplex_t9_(_e527, _e343);
+                phi_1053508_ = fp_mass_simplex_t9_(_e527, _e343);
             } else {
-                phi_1612937_ = fp_mass_simplex_t9_(_e484, _e487);
+                phi_1053508_ = fp_mass_simplex_t9_(_e484, _e487);
             }
-            let _e614 = phi_1612937_;
+            let _e614 = phi_1053508_;
             let _e617 = (_e608.member_1 - _e614.member_1);
             let _e626 = (_e608.member + (_e614.member * bitcast<f32>((bitcast<u32>((127i - select(_e617, 60i, (_e617 > 60i)))) << bitcast<u32>(23i)))));
             let _e631 = bitcast<i32>(((bitcast<u32>(_e626) >> bitcast<u32>(23i)) & 255u));
@@ -6004,17 +6004,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e642 = -(_e376);
             let _e643 = (_e451 >= _e379);
             if _e643 {
-                phi_1612985_ = fp_mass_simplex_t9_(_e448, _e451);
+                phi_1053556_ = fp_mass_simplex_t9_(_e448, _e451);
             } else {
-                phi_1612985_ = fp_mass_simplex_t9_(_e642, _e379);
+                phi_1053556_ = fp_mass_simplex_t9_(_e642, _e379);
             }
-            let _e647 = phi_1612985_;
+            let _e647 = phi_1053556_;
             if _e643 {
-                phi_1612993_ = fp_mass_simplex_t9_(_e642, _e379);
+                phi_1053564_ = fp_mass_simplex_t9_(_e642, _e379);
             } else {
-                phi_1612993_ = fp_mass_simplex_t9_(_e448, _e451);
+                phi_1053564_ = fp_mass_simplex_t9_(_e448, _e451);
             }
-            let _e653 = phi_1612993_;
+            let _e653 = phi_1053564_;
             let _e656 = (_e647.member_1 - _e653.member_1);
             let _e665 = (_e647.member + (_e653.member * bitcast<f32>((bitcast<u32>((127i - select(_e656, 60i, (_e656 > 60i)))) << bitcast<u32>(23i)))));
             let _e670 = bitcast<i32>(((bitcast<u32>(_e665) >> bitcast<u32>(23i)) & 255u));
@@ -6022,17 +6022,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e681 = -(_e412);
             let _e682 = (_e487 >= _e415);
             if _e682 {
-                phi_1613037_ = fp_mass_simplex_t9_(_e484, _e487);
+                phi_1053608_ = fp_mass_simplex_t9_(_e484, _e487);
             } else {
-                phi_1613037_ = fp_mass_simplex_t9_(_e681, _e415);
+                phi_1053608_ = fp_mass_simplex_t9_(_e681, _e415);
             }
-            let _e686 = phi_1613037_;
+            let _e686 = phi_1053608_;
             if _e682 {
-                phi_1613045_ = fp_mass_simplex_t9_(_e681, _e415);
+                phi_1053616_ = fp_mass_simplex_t9_(_e681, _e415);
             } else {
-                phi_1613045_ = fp_mass_simplex_t9_(_e484, _e487);
+                phi_1053616_ = fp_mass_simplex_t9_(_e484, _e487);
             }
-            let _e692 = phi_1613045_;
+            let _e692 = phi_1053616_;
             let _e695 = (_e686.member_1 - _e692.member_1);
             let _e704 = (_e686.member + (_e692.member * bitcast<f32>((bitcast<u32>((127i - select(_e695, 60i, (_e695 > 60i)))) << bitcast<u32>(23i)))));
             let _e709 = bitcast<i32>(((bitcast<u32>(_e704) >> bitcast<u32>(23i)) & 255u));
@@ -6044,17 +6044,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e739 = (_e562 * bitcast<f32>((bitcast<u32>((127i - select(_e731, 60i, (_e731 > 60i)))) << bitcast<u32>(23i))));
             let _e742 = ((_e523 == 0f) && (_e562 == 0f));
             if _e742 {
-                phi_1613246_ = fp_mass_simplex_t9_(1f, 0i);
+                phi_1053817_ = fp_mass_simplex_t9_(1f, 0i);
             } else {
-                phi_1613246_ = fp_mass_simplex_t9_(_e523, _e526);
+                phi_1053817_ = fp_mass_simplex_t9_(_e523, _e526);
             }
-            let _e745 = phi_1613246_;
+            let _e745 = phi_1053817_;
             if _e742 {
-                phi_1613256_ = fp_mass_simplex_t9_(0f, -32768i);
+                phi_1053827_ = fp_mass_simplex_t9_(0f, -32768i);
             } else {
-                phi_1613256_ = fp_mass_simplex_t9_(_e562, _e565);
+                phi_1053827_ = fp_mass_simplex_t9_(_e562, _e565);
             }
-            let _e750 = phi_1613256_;
+            let _e750 = phi_1053827_;
             let _e755 = bitcast<f32>((bitcast<u32>(_e196) & 4294963200u));
             let _e758 = bitcast<f32>((bitcast<u32>(_e638) & 4294963200u));
             let _e759 = (_e196 - _e755);
@@ -6073,17 +6073,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e814 = select(((_e235 + select((_e686.member_1 + (_e709 - 127i)), -32768i, (_e704 == 0f))) + (_e804 - 127i)), -32768i, (_e798 == 0f));
             let _e815 = (_e783 >= _e814);
             if _e815 {
-                phi_1613361_ = fp_mass_simplex_t9_(_e780, _e783);
+                phi_1053932_ = fp_mass_simplex_t9_(_e780, _e783);
             } else {
-                phi_1613361_ = fp_mass_simplex_t9_(_e811, _e814);
+                phi_1053932_ = fp_mass_simplex_t9_(_e811, _e814);
             }
-            let _e819 = phi_1613361_;
+            let _e819 = phi_1053932_;
             if _e815 {
-                phi_1613369_ = fp_mass_simplex_t9_(_e811, _e814);
+                phi_1053940_ = fp_mass_simplex_t9_(_e811, _e814);
             } else {
-                phi_1613369_ = fp_mass_simplex_t9_(_e780, _e783);
+                phi_1053940_ = fp_mass_simplex_t9_(_e780, _e783);
             }
-            let _e825 = phi_1613369_;
+            let _e825 = phi_1053940_;
             let _e828 = (_e819.member_1 - _e825.member_1);
             let _e837 = (_e819.member + (_e825.member * bitcast<f32>((bitcast<u32>((127i - select(_e828, 60i, (_e828 > 60i)))) << bitcast<u32>(23i)))));
             let _e842 = bitcast<i32>(((bitcast<u32>(_e837) >> bitcast<u32>(23i)) & 255u));
@@ -6110,17 +6110,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e937 = select(((_e235 + select((_e647.member_1 + (_e670 - 127i)), -32768i, (_e665 == 0f))) + (_e927 - 127i)), -32768i, (_e921 == 0f));
             let _e938 = (_e910 >= _e937);
             if _e938 {
-                phi_1613533_ = fp_mass_simplex_t9_(_e907, _e910);
+                phi_1054104_ = fp_mass_simplex_t9_(_e907, _e910);
             } else {
-                phi_1613533_ = fp_mass_simplex_t9_(_e934, _e937);
+                phi_1054104_ = fp_mass_simplex_t9_(_e934, _e937);
             }
-            let _e942 = phi_1613533_;
+            let _e942 = phi_1054104_;
             if _e938 {
-                phi_1613541_ = fp_mass_simplex_t9_(_e934, _e937);
+                phi_1054112_ = fp_mass_simplex_t9_(_e934, _e937);
             } else {
-                phi_1613541_ = fp_mass_simplex_t9_(_e907, _e910);
+                phi_1054112_ = fp_mass_simplex_t9_(_e907, _e910);
             }
-            let _e948 = phi_1613541_;
+            let _e948 = phi_1054112_;
             let _e951 = (_e942.member_1 - _e948.member_1);
             let _e960 = (_e942.member + (_e948.member * bitcast<f32>((bitcast<u32>((127i - select(_e951, 60i, (_e951 > 60i)))) << bitcast<u32>(23i)))));
             let _e965 = bitcast<i32>(((bitcast<u32>(_e960) >> bitcast<u32>(23i)) & 255u));
@@ -6135,32 +6135,32 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1007 = -((_e990 * bitcast<f32>((bitcast<u32>((254i - _e996)) << bitcast<u32>(23i)))));
             let _e1008 = (_e883 >= _e1006);
             if _e1008 {
-                phi_1613614_ = fp_mass_simplex_t9_(_e880, _e883);
+                phi_1054185_ = fp_mass_simplex_t9_(_e880, _e883);
             } else {
-                phi_1613614_ = fp_mass_simplex_t9_(_e1007, _e1006);
+                phi_1054185_ = fp_mass_simplex_t9_(_e1007, _e1006);
             }
-            let _e1012 = phi_1613614_;
+            let _e1012 = phi_1054185_;
             if _e1008 {
-                phi_1613622_ = fp_mass_simplex_t9_(_e1007, _e1006);
+                phi_1054193_ = fp_mass_simplex_t9_(_e1007, _e1006);
             } else {
-                phi_1613622_ = fp_mass_simplex_t9_(_e880, _e883);
+                phi_1054193_ = fp_mass_simplex_t9_(_e880, _e883);
             }
-            let _e1018 = phi_1613622_;
+            let _e1018 = phi_1054193_;
             let _e1021 = (_e1012.member_1 - _e1018.member_1);
             let _e1030 = (_e1012.member + (_e1018.member * bitcast<f32>((bitcast<u32>((127i - select(_e1021, 60i, (_e1021 > 60i)))) << bitcast<u32>(23i)))));
             let _e1041 = (_e1030 * bitcast<f32>((bitcast<u32>((254i - bitcast<i32>(((bitcast<u32>(_e1030) >> bitcast<u32>(23i)) & 255u)))) << bitcast<u32>(23i))));
             if _e938 {
-                phi_1613753_ = fp_mass_simplex_t9_(_e907, _e910);
+                phi_1054324_ = fp_mass_simplex_t9_(_e907, _e910);
             } else {
-                phi_1613753_ = fp_mass_simplex_t9_(_e934, _e937);
+                phi_1054324_ = fp_mass_simplex_t9_(_e934, _e937);
             }
-            let _e1045 = phi_1613753_;
+            let _e1045 = phi_1054324_;
             if _e938 {
-                phi_1613761_ = fp_mass_simplex_t9_(_e934, _e937);
+                phi_1054332_ = fp_mass_simplex_t9_(_e934, _e937);
             } else {
-                phi_1613761_ = fp_mass_simplex_t9_(_e907, _e910);
+                phi_1054332_ = fp_mass_simplex_t9_(_e907, _e910);
             }
-            let _e1051 = phi_1613761_;
+            let _e1051 = phi_1054332_;
             let _e1054 = (_e1045.member_1 - _e1051.member_1);
             let _e1063 = (_e1045.member + (_e1051.member * bitcast<f32>((bitcast<u32>((127i - select(_e1054, 60i, (_e1054 > 60i)))) << bitcast<u32>(23i)))));
             let _e1068 = bitcast<i32>(((bitcast<u32>(_e1063) >> bitcast<u32>(23i)) & 255u));
@@ -6172,17 +6172,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1102 = (_e1089 * bitcast<f32>((bitcast<u32>((254i - _e1095)) << bitcast<u32>(23i))));
             let _e1105 = select(((_e745.member_1 + select((_e1045.member_1 + (_e1068 - 127i)), -32768i, (_e1063 == 0f))) + (_e1095 - 127i)), -32768i, (_e1089 == 0f));
             if _e815 {
-                phi_1613925_ = fp_mass_simplex_t9_(_e780, _e783);
+                phi_1054496_ = fp_mass_simplex_t9_(_e780, _e783);
             } else {
-                phi_1613925_ = fp_mass_simplex_t9_(_e811, _e814);
+                phi_1054496_ = fp_mass_simplex_t9_(_e811, _e814);
             }
-            let _e1109 = phi_1613925_;
+            let _e1109 = phi_1054496_;
             if _e815 {
-                phi_1613933_ = fp_mass_simplex_t9_(_e811, _e814);
+                phi_1054504_ = fp_mass_simplex_t9_(_e811, _e814);
             } else {
-                phi_1613933_ = fp_mass_simplex_t9_(_e780, _e783);
+                phi_1054504_ = fp_mass_simplex_t9_(_e780, _e783);
             }
-            let _e1115 = phi_1613933_;
+            let _e1115 = phi_1054504_;
             let _e1118 = (_e1109.member_1 - _e1115.member_1);
             let _e1127 = (_e1109.member + (_e1115.member * bitcast<f32>((bitcast<u32>((127i - select(_e1118, 60i, (_e1118 > 60i)))) << bitcast<u32>(23i)))));
             let _e1132 = bitcast<i32>(((bitcast<u32>(_e1127) >> bitcast<u32>(23i)) & 255u));
@@ -6195,17 +6195,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1169 = select(((_e750.member_1 + select((_e1109.member_1 + (_e1132 - 127i)), -32768i, (_e1127 == 0f))) + (_e1159 - 127i)), -32768i, (_e1153 == 0f));
             let _e1170 = (_e1105 >= _e1169);
             if _e1170 {
-                phi_1614005_ = fp_mass_simplex_t9_(_e1102, _e1105);
+                phi_1054576_ = fp_mass_simplex_t9_(_e1102, _e1105);
             } else {
-                phi_1614005_ = fp_mass_simplex_t9_(_e1166, _e1169);
+                phi_1054576_ = fp_mass_simplex_t9_(_e1166, _e1169);
             }
-            let _e1174 = phi_1614005_;
+            let _e1174 = phi_1054576_;
             if _e1170 {
-                phi_1614013_ = fp_mass_simplex_t9_(_e1166, _e1169);
+                phi_1054584_ = fp_mass_simplex_t9_(_e1166, _e1169);
             } else {
-                phi_1614013_ = fp_mass_simplex_t9_(_e1102, _e1105);
+                phi_1054584_ = fp_mass_simplex_t9_(_e1102, _e1105);
             }
-            let _e1180 = phi_1614013_;
+            let _e1180 = phi_1054584_;
             let _e1183 = (_e1174.member_1 - _e1180.member_1);
             let _e1192 = (_e1174.member + (_e1180.member * bitcast<f32>((bitcast<u32>((127i - select(_e1183, 60i, (_e1183 > 60i)))) << bitcast<u32>(23i)))));
             let _e1203 = (_e1192 * bitcast<f32>((bitcast<u32>((254i - bitcast<i32>(((bitcast<u32>(_e1192) >> bitcast<u32>(23i)) & 255u)))) << bitcast<u32>(23i))));
@@ -6225,17 +6225,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1265 = select(((_e235 + _e379) + (_e1255 - 127i)), -32768i, (_e1249 == 0f));
             let _e1266 = (_e1238 >= _e1265);
             if _e1266 {
-                phi_1614157_ = fp_mass_simplex_t9_(_e1235, _e1238);
+                phi_1054728_ = fp_mass_simplex_t9_(_e1235, _e1238);
             } else {
-                phi_1614157_ = fp_mass_simplex_t9_(_e1262, _e1265);
+                phi_1054728_ = fp_mass_simplex_t9_(_e1262, _e1265);
             }
-            let _e1270 = phi_1614157_;
+            let _e1270 = phi_1054728_;
             if _e1266 {
-                phi_1614165_ = fp_mass_simplex_t9_(_e1262, _e1265);
+                phi_1054736_ = fp_mass_simplex_t9_(_e1262, _e1265);
             } else {
-                phi_1614165_ = fp_mass_simplex_t9_(_e1235, _e1238);
+                phi_1054736_ = fp_mass_simplex_t9_(_e1235, _e1238);
             }
-            let _e1276 = phi_1614165_;
+            let _e1276 = phi_1054736_;
             let _e1279 = (_e1270.member_1 - _e1276.member_1);
             let _e1288 = (_e1270.member + (_e1276.member * bitcast<f32>((bitcast<u32>((127i - select(_e1279, 60i, (_e1279 > 60i)))) << bitcast<u32>(23i)))));
             let _e1293 = bitcast<i32>(((bitcast<u32>(_e1288) >> bitcast<u32>(23i)) & 255u));
@@ -6251,17 +6251,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1334 = select(((_e271 + _e451) + (_e1324 - 127i)), -32768i, (_e1318 == 0f));
             let _e1335 = (_e1303 >= _e1334);
             if _e1335 {
-                phi_1614241_ = fp_mass_simplex_t9_(_e1300, _e1303);
+                phi_1054812_ = fp_mass_simplex_t9_(_e1300, _e1303);
             } else {
-                phi_1614241_ = fp_mass_simplex_t9_(_e1331, _e1334);
+                phi_1054812_ = fp_mass_simplex_t9_(_e1331, _e1334);
             }
-            let _e1339 = phi_1614241_;
+            let _e1339 = phi_1054812_;
             if _e1335 {
-                phi_1614249_ = fp_mass_simplex_t9_(_e1331, _e1334);
+                phi_1054820_ = fp_mass_simplex_t9_(_e1331, _e1334);
             } else {
-                phi_1614249_ = fp_mass_simplex_t9_(_e1300, _e1303);
+                phi_1054820_ = fp_mass_simplex_t9_(_e1300, _e1303);
             }
-            let _e1345 = phi_1614249_;
+            let _e1345 = phi_1054820_;
             let _e1348 = (_e1339.member_1 - _e1345.member_1);
             let _e1357 = (_e1339.member + (_e1345.member * bitcast<f32>((bitcast<u32>((127i - select(_e1348, 60i, (_e1348 > 60i)))) << bitcast<u32>(23i)))));
             let _e1362 = bitcast<i32>(((bitcast<u32>(_e1357) >> bitcast<u32>(23i)) & 255u));
@@ -6280,17 +6280,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1426 = select(((_e235 + _e415) + (_e1416 - 127i)), -32768i, (_e1410 == 0f));
             let _e1427 = (_e1399 >= _e1426);
             if _e1427 {
-                phi_1614374_ = fp_mass_simplex_t9_(_e1396, _e1399);
+                phi_1054945_ = fp_mass_simplex_t9_(_e1396, _e1399);
             } else {
-                phi_1614374_ = fp_mass_simplex_t9_(_e1423, _e1426);
+                phi_1054945_ = fp_mass_simplex_t9_(_e1423, _e1426);
             }
-            let _e1431 = phi_1614374_;
+            let _e1431 = phi_1054945_;
             if _e1427 {
-                phi_1614382_ = fp_mass_simplex_t9_(_e1423, _e1426);
+                phi_1054953_ = fp_mass_simplex_t9_(_e1423, _e1426);
             } else {
-                phi_1614382_ = fp_mass_simplex_t9_(_e1396, _e1399);
+                phi_1054953_ = fp_mass_simplex_t9_(_e1396, _e1399);
             }
-            let _e1437 = phi_1614382_;
+            let _e1437 = phi_1054953_;
             let _e1440 = (_e1431.member_1 - _e1437.member_1);
             let _e1449 = (_e1431.member + (_e1437.member * bitcast<f32>((bitcast<u32>((127i - select(_e1440, 60i, (_e1440 > 60i)))) << bitcast<u32>(23i)))));
             let _e1454 = bitcast<i32>(((bitcast<u32>(_e1449) >> bitcast<u32>(23i)) & 255u));
@@ -6304,17 +6304,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1491 = select(((_e271 + _e487) + (_e1481 - 127i)), -32768i, (_e1475 == 0f));
             let _e1492 = (_e1464 >= _e1491);
             if _e1492 {
-                phi_1614458_ = fp_mass_simplex_t9_(_e1461, _e1464);
+                phi_1055029_ = fp_mass_simplex_t9_(_e1461, _e1464);
             } else {
-                phi_1614458_ = fp_mass_simplex_t9_(_e1488, _e1491);
+                phi_1055029_ = fp_mass_simplex_t9_(_e1488, _e1491);
             }
-            let _e1496 = phi_1614458_;
+            let _e1496 = phi_1055029_;
             if _e1492 {
-                phi_1614466_ = fp_mass_simplex_t9_(_e1488, _e1491);
+                phi_1055037_ = fp_mass_simplex_t9_(_e1488, _e1491);
             } else {
-                phi_1614466_ = fp_mass_simplex_t9_(_e1461, _e1464);
+                phi_1055037_ = fp_mass_simplex_t9_(_e1461, _e1464);
             }
-            let _e1502 = phi_1614466_;
+            let _e1502 = phi_1055037_;
             let _e1505 = (_e1496.member_1 - _e1502.member_1);
             let _e1514 = (_e1496.member + (_e1502.member * bitcast<f32>((bitcast<u32>((127i - select(_e1505, 60i, (_e1505 > 60i)))) << bitcast<u32>(23i)))));
             let _e1519 = bitcast<i32>(((bitcast<u32>(_e1514) >> bitcast<u32>(23i)) & 255u));
@@ -6322,17 +6322,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1530 = -((_e1357 * bitcast<f32>((bitcast<u32>((254i - _e1362)) << bitcast<u32>(23i)))));
             let _e1531 = (_e307 >= _e1372);
             if _e1531 {
-                phi_1614514_ = fp_mass_simplex_t9_(_e304, _e307);
+                phi_1055085_ = fp_mass_simplex_t9_(_e304, _e307);
             } else {
-                phi_1614514_ = fp_mass_simplex_t9_(_e1530, _e1372);
+                phi_1055085_ = fp_mass_simplex_t9_(_e1530, _e1372);
             }
-            let _e1535 = phi_1614514_;
+            let _e1535 = phi_1055085_;
             if _e1531 {
-                phi_1614522_ = fp_mass_simplex_t9_(_e1530, _e1372);
+                phi_1055093_ = fp_mass_simplex_t9_(_e1530, _e1372);
             } else {
-                phi_1614522_ = fp_mass_simplex_t9_(_e304, _e307);
+                phi_1055093_ = fp_mass_simplex_t9_(_e304, _e307);
             }
-            let _e1541 = phi_1614522_;
+            let _e1541 = phi_1055093_;
             let _e1544 = (_e1535.member_1 - _e1541.member_1);
             let _e1553 = (_e1535.member + (_e1541.member * bitcast<f32>((bitcast<u32>((127i - select(_e1544, 60i, (_e1544 > 60i)))) << bitcast<u32>(23i)))));
             let _e1558 = bitcast<i32>(((bitcast<u32>(_e1553) >> bitcast<u32>(23i)) & 255u));
@@ -6341,17 +6341,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1569 = -((_e1514 * bitcast<f32>((bitcast<u32>((254i - _e1519)) << bitcast<u32>(23i)))));
             let _e1570 = (_e343 >= _e1529);
             if _e1570 {
-                phi_1614566_ = fp_mass_simplex_t9_(_e340, _e343);
+                phi_1055137_ = fp_mass_simplex_t9_(_e340, _e343);
             } else {
-                phi_1614566_ = fp_mass_simplex_t9_(_e1569, _e1529);
+                phi_1055137_ = fp_mass_simplex_t9_(_e1569, _e1529);
             }
-            let _e1574 = phi_1614566_;
+            let _e1574 = phi_1055137_;
             if _e1570 {
-                phi_1614574_ = fp_mass_simplex_t9_(_e1569, _e1529);
+                phi_1055145_ = fp_mass_simplex_t9_(_e1569, _e1529);
             } else {
-                phi_1614574_ = fp_mass_simplex_t9_(_e340, _e343);
+                phi_1055145_ = fp_mass_simplex_t9_(_e340, _e343);
             }
-            let _e1580 = phi_1614574_;
+            let _e1580 = phi_1055145_;
             let _e1583 = (_e1574.member_1 - _e1580.member_1);
             let _e1592 = (_e1574.member + (_e1580.member * bitcast<f32>((bitcast<u32>((127i - select(_e1583, 60i, (_e1583 > 60i)))) << bitcast<u32>(23i)))));
             let _e1597 = bitcast<i32>(((bitcast<u32>(_e1592) >> bitcast<u32>(23i)) & 255u));
@@ -6359,17 +6359,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1607 = select((_e1574.member_1 + (_e1597 - 127i)), -32768i, (_e1592 == 0f));
             let _e1608 = (_e379 >= _e1372);
             if _e1608 {
-                phi_1614622_ = fp_mass_simplex_t9_(_e376, _e379);
+                phi_1055193_ = fp_mass_simplex_t9_(_e376, _e379);
             } else {
-                phi_1614622_ = fp_mass_simplex_t9_(_e1530, _e1372);
+                phi_1055193_ = fp_mass_simplex_t9_(_e1530, _e1372);
             }
-            let _e1612 = phi_1614622_;
+            let _e1612 = phi_1055193_;
             if _e1608 {
-                phi_1614630_ = fp_mass_simplex_t9_(_e1530, _e1372);
+                phi_1055201_ = fp_mass_simplex_t9_(_e1530, _e1372);
             } else {
-                phi_1614630_ = fp_mass_simplex_t9_(_e376, _e379);
+                phi_1055201_ = fp_mass_simplex_t9_(_e376, _e379);
             }
-            let _e1618 = phi_1614630_;
+            let _e1618 = phi_1055201_;
             let _e1621 = (_e1612.member_1 - _e1618.member_1);
             let _e1630 = (_e1612.member + (_e1618.member * bitcast<f32>((bitcast<u32>((127i - select(_e1621, 60i, (_e1621 > 60i)))) << bitcast<u32>(23i)))));
             let _e1635 = bitcast<i32>(((bitcast<u32>(_e1630) >> bitcast<u32>(23i)) & 255u));
@@ -6377,17 +6377,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1645 = select((_e1612.member_1 + (_e1635 - 127i)), -32768i, (_e1630 == 0f));
             let _e1646 = (_e415 >= _e1529);
             if _e1646 {
-                phi_1614674_ = fp_mass_simplex_t9_(_e412, _e415);
+                phi_1055245_ = fp_mass_simplex_t9_(_e412, _e415);
             } else {
-                phi_1614674_ = fp_mass_simplex_t9_(_e1569, _e1529);
+                phi_1055245_ = fp_mass_simplex_t9_(_e1569, _e1529);
             }
-            let _e1650 = phi_1614674_;
+            let _e1650 = phi_1055245_;
             if _e1646 {
-                phi_1614682_ = fp_mass_simplex_t9_(_e1569, _e1529);
+                phi_1055253_ = fp_mass_simplex_t9_(_e1569, _e1529);
             } else {
-                phi_1614682_ = fp_mass_simplex_t9_(_e412, _e415);
+                phi_1055253_ = fp_mass_simplex_t9_(_e412, _e415);
             }
-            let _e1656 = phi_1614682_;
+            let _e1656 = phi_1055253_;
             let _e1659 = (_e1650.member_1 - _e1656.member_1);
             let _e1668 = (_e1650.member + (_e1656.member * bitcast<f32>((bitcast<u32>((127i - select(_e1659, 60i, (_e1659 > 60i)))) << bitcast<u32>(23i)))));
             let _e1673 = bitcast<i32>(((bitcast<u32>(_e1668) >> bitcast<u32>(23i)) & 255u));
@@ -6395,17 +6395,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1683 = select((_e1650.member_1 + (_e1673 - 127i)), -32768i, (_e1668 == 0f));
             let _e1684 = (_e451 >= _e1372);
             if _e1684 {
-                phi_1614730_ = fp_mass_simplex_t9_(_e448, _e451);
+                phi_1055301_ = fp_mass_simplex_t9_(_e448, _e451);
             } else {
-                phi_1614730_ = fp_mass_simplex_t9_(_e1530, _e1372);
+                phi_1055301_ = fp_mass_simplex_t9_(_e1530, _e1372);
             }
-            let _e1688 = phi_1614730_;
+            let _e1688 = phi_1055301_;
             if _e1684 {
-                phi_1614738_ = fp_mass_simplex_t9_(_e1530, _e1372);
+                phi_1055309_ = fp_mass_simplex_t9_(_e1530, _e1372);
             } else {
-                phi_1614738_ = fp_mass_simplex_t9_(_e448, _e451);
+                phi_1055309_ = fp_mass_simplex_t9_(_e448, _e451);
             }
-            let _e1694 = phi_1614738_;
+            let _e1694 = phi_1055309_;
             let _e1697 = (_e1688.member_1 - _e1694.member_1);
             let _e1706 = (_e1688.member + (_e1694.member * bitcast<f32>((bitcast<u32>((127i - select(_e1697, 60i, (_e1697 > 60i)))) << bitcast<u32>(23i)))));
             let _e1711 = bitcast<i32>(((bitcast<u32>(_e1706) >> bitcast<u32>(23i)) & 255u));
@@ -6413,17 +6413,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1721 = select((_e1688.member_1 + (_e1711 - 127i)), -32768i, (_e1706 == 0f));
             let _e1722 = (_e487 >= _e1529);
             if _e1722 {
-                phi_1614782_ = fp_mass_simplex_t9_(_e484, _e487);
+                phi_1055353_ = fp_mass_simplex_t9_(_e484, _e487);
             } else {
-                phi_1614782_ = fp_mass_simplex_t9_(_e1569, _e1529);
+                phi_1055353_ = fp_mass_simplex_t9_(_e1569, _e1529);
             }
-            let _e1726 = phi_1614782_;
+            let _e1726 = phi_1055353_;
             if _e1722 {
-                phi_1614790_ = fp_mass_simplex_t9_(_e1569, _e1529);
+                phi_1055361_ = fp_mass_simplex_t9_(_e1569, _e1529);
             } else {
-                phi_1614790_ = fp_mass_simplex_t9_(_e484, _e487);
+                phi_1055361_ = fp_mass_simplex_t9_(_e484, _e487);
             }
-            let _e1732 = phi_1614790_;
+            let _e1732 = phi_1055361_;
             let _e1735 = (_e1726.member_1 - _e1732.member_1);
             let _e1744 = (_e1726.member + (_e1732.member * bitcast<f32>((bitcast<u32>((127i - select(_e1735, 60i, (_e1735 > 60i)))) << bitcast<u32>(23i)))));
             let _e1749 = bitcast<i32>(((bitcast<u32>(_e1744) >> bitcast<u32>(23i)) & 255u));
@@ -6443,17 +6443,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1811 = select(((_e1607 + _e1607) + (_e1801 - 127i)), -32768i, (_e1795 == 0f));
             let _e1812 = (_e1785 >= _e1811);
             if _e1812 {
-                phi_1614908_ = fp_mass_simplex_t9_(_e1782, _e1785);
+                phi_1055479_ = fp_mass_simplex_t9_(_e1782, _e1785);
             } else {
-                phi_1614908_ = fp_mass_simplex_t9_(_e1808, _e1811);
+                phi_1055479_ = fp_mass_simplex_t9_(_e1808, _e1811);
             }
-            let _e1816 = phi_1614908_;
+            let _e1816 = phi_1055479_;
             if _e1812 {
-                phi_1614916_ = fp_mass_simplex_t9_(_e1808, _e1811);
+                phi_1055487_ = fp_mass_simplex_t9_(_e1808, _e1811);
             } else {
-                phi_1614916_ = fp_mass_simplex_t9_(_e1782, _e1785);
+                phi_1055487_ = fp_mass_simplex_t9_(_e1782, _e1785);
             }
-            let _e1822 = phi_1614916_;
+            let _e1822 = phi_1055487_;
             let _e1825 = (_e1816.member_1 - _e1822.member_1);
             let _e1834 = (_e1816.member + (_e1822.member * bitcast<f32>((bitcast<u32>((127i - select(_e1825, 60i, (_e1825 > 60i)))) << bitcast<u32>(23i)))));
             let _e1839 = bitcast<i32>(((bitcast<u32>(_e1834) >> bitcast<u32>(23i)) & 255u));
@@ -6472,17 +6472,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1901 = select(((_e1683 + _e1683) + (_e1891 - 127i)), -32768i, (_e1885 == 0f));
             let _e1902 = (_e1875 >= _e1901);
             if _e1902 {
-                phi_1615029_ = fp_mass_simplex_t9_(_e1872, _e1875);
+                phi_1055600_ = fp_mass_simplex_t9_(_e1872, _e1875);
             } else {
-                phi_1615029_ = fp_mass_simplex_t9_(_e1898, _e1901);
+                phi_1055600_ = fp_mass_simplex_t9_(_e1898, _e1901);
             }
-            let _e1906 = phi_1615029_;
+            let _e1906 = phi_1055600_;
             if _e1902 {
-                phi_1615037_ = fp_mass_simplex_t9_(_e1898, _e1901);
+                phi_1055608_ = fp_mass_simplex_t9_(_e1898, _e1901);
             } else {
-                phi_1615037_ = fp_mass_simplex_t9_(_e1872, _e1875);
+                phi_1055608_ = fp_mass_simplex_t9_(_e1872, _e1875);
             }
-            let _e1912 = phi_1615037_;
+            let _e1912 = phi_1055608_;
             let _e1915 = (_e1906.member_1 - _e1912.member_1);
             let _e1924 = (_e1906.member + (_e1912.member * bitcast<f32>((bitcast<u32>((127i - select(_e1915, 60i, (_e1915 > 60i)))) << bitcast<u32>(23i)))));
             let _e1929 = bitcast<i32>(((bitcast<u32>(_e1924) >> bitcast<u32>(23i)) & 255u));
@@ -6501,17 +6501,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e1991 = select(((_e1759 + _e1759) + (_e1981 - 127i)), -32768i, (_e1975 == 0f));
             let _e1992 = (_e1965 >= _e1991);
             if _e1992 {
-                phi_1615150_ = fp_mass_simplex_t9_(_e1962, _e1965);
+                phi_1055721_ = fp_mass_simplex_t9_(_e1962, _e1965);
             } else {
-                phi_1615150_ = fp_mass_simplex_t9_(_e1988, _e1991);
+                phi_1055721_ = fp_mass_simplex_t9_(_e1988, _e1991);
             }
-            let _e1996 = phi_1615150_;
+            let _e1996 = phi_1055721_;
             if _e1992 {
-                phi_1615158_ = fp_mass_simplex_t9_(_e1988, _e1991);
+                phi_1055729_ = fp_mass_simplex_t9_(_e1988, _e1991);
             } else {
-                phi_1615158_ = fp_mass_simplex_t9_(_e1962, _e1965);
+                phi_1055729_ = fp_mass_simplex_t9_(_e1962, _e1965);
             }
-            let _e2002 = phi_1615158_;
+            let _e2002 = phi_1055729_;
             let _e2005 = (_e1996.member_1 - _e2002.member_1);
             let _e2014 = (_e1996.member + (_e2002.member * bitcast<f32>((bitcast<u32>((127i - select(_e2005, 60i, (_e2005 > 60i)))) << bitcast<u32>(23i)))));
             let _e2019 = bitcast<i32>(((bitcast<u32>(_e2014) >> bitcast<u32>(23i)) & 255u));
@@ -6530,17 +6530,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e2083 = select(((_e235 + select((_e1906.member_1 + (_e1929 - 127i)), -32768i, (_e1924 == 0f))) + (_e2073 - 127i)), -32768i, (_e2067 == 0f));
             let _e2084 = (_e2056 >= _e2083);
             if _e2084 {
-                phi_1615277_ = fp_mass_simplex_t9_(_e2053, _e2056);
+                phi_1055848_ = fp_mass_simplex_t9_(_e2053, _e2056);
             } else {
-                phi_1615277_ = fp_mass_simplex_t9_(_e2080, _e2083);
+                phi_1055848_ = fp_mass_simplex_t9_(_e2080, _e2083);
             }
-            let _e2088 = phi_1615277_;
+            let _e2088 = phi_1055848_;
             if _e2084 {
-                phi_1615285_ = fp_mass_simplex_t9_(_e2080, _e2083);
+                phi_1055856_ = fp_mass_simplex_t9_(_e2080, _e2083);
             } else {
-                phi_1615285_ = fp_mass_simplex_t9_(_e2053, _e2056);
+                phi_1055856_ = fp_mass_simplex_t9_(_e2053, _e2056);
             }
-            let _e2094 = phi_1615285_;
+            let _e2094 = phi_1055856_;
             let _e2097 = (_e2088.member_1 - _e2094.member_1);
             let _e2106 = (_e2088.member + (_e2094.member * bitcast<f32>((bitcast<u32>((127i - select(_e2097, 60i, (_e2097 > 60i)))) << bitcast<u32>(23i)))));
             let _e2111 = bitcast<i32>(((bitcast<u32>(_e2106) >> bitcast<u32>(23i)) & 255u));
@@ -6554,17 +6554,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e2148 = select(((_e271 + select((_e1996.member_1 + (_e2019 - 127i)), -32768i, (_e2014 == 0f))) + (_e2138 - 127i)), -32768i, (_e2132 == 0f));
             let _e2149 = (_e2121 >= _e2148);
             if _e2149 {
-                phi_1615361_ = fp_mass_simplex_t9_(_e2118, _e2121);
+                phi_1055932_ = fp_mass_simplex_t9_(_e2118, _e2121);
             } else {
-                phi_1615361_ = fp_mass_simplex_t9_(_e2145, _e2148);
+                phi_1055932_ = fp_mass_simplex_t9_(_e2145, _e2148);
             }
-            let _e2153 = phi_1615361_;
+            let _e2153 = phi_1055932_;
             if _e2149 {
-                phi_1615369_ = fp_mass_simplex_t9_(_e2145, _e2148);
+                phi_1055940_ = fp_mass_simplex_t9_(_e2145, _e2148);
             } else {
-                phi_1615369_ = fp_mass_simplex_t9_(_e2118, _e2121);
+                phi_1055940_ = fp_mass_simplex_t9_(_e2118, _e2121);
             }
-            let _e2159 = phi_1615369_;
+            let _e2159 = phi_1055940_;
             let _e2162 = (_e2153.member_1 - _e2159.member_1);
             let _e2171 = (_e2153.member + (_e2159.member * bitcast<f32>((bitcast<u32>((127i - select(_e2162, 60i, (_e2162 > 60i)))) << bitcast<u32>(23i)))));
             let _e2176 = bitcast<i32>(((bitcast<u32>(_e2171) >> bitcast<u32>(23i)) & 255u));
@@ -6572,17 +6572,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e2186 = select((_e2153.member_1 + (_e2176 - 127i)), -32768i, (_e2171 == 0f));
             let _e2187 = (_e2186 >= 0i);
             if _e2187 {
-                phi_1615456_ = fp_mass_simplex_t9_(_e2183, _e2186);
+                phi_1056027_ = fp_mass_simplex_t9_(_e2183, _e2186);
             } else {
-                phi_1615456_ = fp_mass_simplex_t9_(-1f, 0i);
+                phi_1056027_ = fp_mass_simplex_t9_(-1f, 0i);
             }
-            let _e2190 = phi_1615456_;
+            let _e2190 = phi_1056027_;
             if _e2187 {
-                phi_1615464_ = fp_mass_simplex_t9_(-1f, 0i);
+                phi_1056035_ = fp_mass_simplex_t9_(-1f, 0i);
             } else {
-                phi_1615464_ = fp_mass_simplex_t9_(_e2183, _e2186);
+                phi_1056035_ = fp_mass_simplex_t9_(_e2183, _e2186);
             }
-            let _e2195 = phi_1615464_;
+            let _e2195 = phi_1056035_;
             let _e2198 = (_e2190.member_1 - _e2195.member_1);
             let _e2207 = (_e2190.member + (_e2195.member * bitcast<f32>((bitcast<u32>((127i - select(_e2198, 60i, (_e2198 > 60i)))) << bitcast<u32>(23i)))));
             let _e2212 = bitcast<i32>(((bitcast<u32>(_e2207) >> bitcast<u32>(23i)) & 255u));
@@ -6655,17 +6655,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e2560 = fma(_e2533, _e2526, -((_e2535 * _e2525)));
             let _e2561 = (_e199 >= _e235);
             if _e2561 {
-                phi_1616632_ = fp_mass_simplex_t9_(_e196, _e199);
+                phi_1057203_ = fp_mass_simplex_t9_(_e196, _e199);
             } else {
-                phi_1616632_ = fp_mass_simplex_t9_(_e232, _e235);
+                phi_1057203_ = fp_mass_simplex_t9_(_e232, _e235);
             }
-            let _e2565 = phi_1616632_;
+            let _e2565 = phi_1057203_;
             if _e2561 {
-                phi_1616640_ = fp_mass_simplex_t9_(_e232, _e235);
+                phi_1057211_ = fp_mass_simplex_t9_(_e232, _e235);
             } else {
-                phi_1616640_ = fp_mass_simplex_t9_(_e196, _e199);
+                phi_1057211_ = fp_mass_simplex_t9_(_e196, _e199);
             }
-            let _e2571 = phi_1616640_;
+            let _e2571 = phi_1057211_;
             let _e2574 = (_e2565.member_1 - _e2571.member_1);
             let _e2583 = (_e2565.member + (_e2571.member * bitcast<f32>((bitcast<u32>((127i - select(_e2574, 60i, (_e2574 > 60i)))) << bitcast<u32>(23i)))));
             let _e2588 = bitcast<i32>(((bitcast<u32>(_e2583) >> bitcast<u32>(23i)) & 255u));
@@ -6718,111 +6718,111 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e2742 = (_e2713 && (_e2719 >= (15u * _e2702)));
             let _e2757 = (((((((select(0u, 1u, _e2721) + select(0u, 1u, _e2724)) + select(0u, 1u, _e2727)) + select(0u, 1u, _e2730)) + select(0u, 1u, _e2733)) + select(0u, 1u, _e2736)) + select(0u, 1u, _e2739)) + select(0u, 1u, _e2742));
             if _e2721 {
-                phi_1617019_ = fp_mass_simplex_t10_(534100634u, 2888789446u);
+                phi_1057590_ = fp_mass_simplex_t10_(534100634u, 2888789446u);
             } else {
-                phi_1617019_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1057590_ = fp_mass_simplex_t10_(0u, 0u);
             }
-            let _e2759 = phi_1617019_;
+            let _e2759 = phi_1057590_;
             if _e2724 {
-                phi_1617030_ = fp_mass_simplex_t10_(1052175346u, 1493285573u);
+                phi_1057601_ = fp_mass_simplex_t10_(1052175346u, 1493285573u);
             } else {
-                phi_1617030_ = _e2759;
+                phi_1057601_ = _e2759;
             }
-            let _e2761 = phi_1617030_;
+            let _e2761 = phi_1057601_;
             if _e2727 {
-                phi_1617041_ = fp_mass_simplex_t10_(1540908295u, 2474361402u);
+                phi_1057612_ = fp_mass_simplex_t10_(1540908295u, 2474361402u);
             } else {
-                phi_1617041_ = _e2761;
+                phi_1057612_ = _e2761;
             }
-            let _e2763 = phi_1617041_;
+            let _e2763 = phi_1057612_;
             if _e2730 {
-                phi_1617052_ = fp_mass_simplex_t10_(1991351317u, 2263694755u);
+                phi_1057623_ = fp_mass_simplex_t10_(1991351317u, 2263694755u);
             } else {
-                phi_1617052_ = _e2763;
+                phi_1057623_ = _e2763;
             }
-            let _e2765 = phi_1617052_;
+            let _e2765 = phi_1057623_;
             if _e2733 {
-                phi_1617063_ = fp_mass_simplex_t10_(2399165790u, 4160069531u);
+                phi_1057634_ = fp_mass_simplex_t10_(2399165790u, 4160069531u);
             } else {
-                phi_1617063_ = _e2765;
+                phi_1057634_ = _e2765;
             }
-            let _e2767 = phi_1617063_;
+            let _e2767 = phi_1057634_;
             if _e2736 {
-                phi_1617074_ = fp_mass_simplex_t10_(2763816217u, 888604964u);
+                phi_1057645_ = fp_mass_simplex_t10_(2763816217u, 888604964u);
             } else {
-                phi_1617074_ = _e2767;
+                phi_1057645_ = _e2767;
             }
-            let _e2769 = phi_1617074_;
+            let _e2769 = phi_1057645_;
             if _e2739 {
-                phi_1617085_ = fp_mass_simplex_t10_(3087351339u, 3258031732u);
+                phi_1057656_ = fp_mass_simplex_t10_(3087351339u, 3258031732u);
             } else {
-                phi_1617085_ = _e2769;
+                phi_1057656_ = _e2769;
             }
-            let _e2771 = phi_1617085_;
+            let _e2771 = phi_1057656_;
             if _e2742 {
-                phi_1617096_ = fp_mass_simplex_t10_(3373259426u, 560513589u);
+                phi_1057667_ = fp_mass_simplex_t10_(3373259426u, 560513589u);
             } else {
-                phi_1617096_ = _e2771;
+                phi_1057667_ = _e2771;
             }
-            let _e2773 = phi_1617096_;
+            let _e2773 = phi_1057667_;
             let _e2776 = (_e2680 >= _e2702);
             let _e2784 = (_e2702 << bitcast<u32>(4i));
             let _e2788 = ((_e2719 << bitcast<u32>(3i)) - (_e2757 * _e2784));
             let _e2791 = ((_e2788 >> bitcast<u32>(31i)) == 1u);
             let _e2798 = (_e2757 == 0u);
             let _e2800 = select(((_e2784 << bitcast<u32>(3i)) + (_e2757 * _e2719)), select(_e2702, (_e2702 << bitcast<u32>(1i)), _e2776), _e2798);
-            phi_1617137_ = fp_mass_simplex_t11_(0i, 64i);
-            phi_1617140_ = fp_mass_simplex_t10_(0u, 0u);
-            phi_1617142_ = select(select(_e2788, (0u - _e2788), _e2791), _e2680, _e2798);
+            phi_1057708_ = fp_mass_simplex_t11_(0i, 64i);
+            phi_1057711_ = fp_mass_simplex_t10_(0u, 0u);
+            phi_1057713_ = select(select(_e2788, (0u - _e2788), _e2791), _e2680, _e2798);
             loop {
-                let _e2802 = phi_1617137_;
-                let _e2804 = phi_1617140_;
-                let _e2806 = phi_1617142_;
+                let _e2802 = phi_1057708_;
+                let _e2804 = phi_1057711_;
+                let _e2806 = phi_1057713_;
                 local = _e2804;
                 local_1 = _e2804;
                 if (_e2802.member < _e2802.member_1) {
                     let _e2812 = (_e2802.member + 1i);
                     if select(false, true, ((false == (_e2812 > _e2802.member)) != false)) {
-                        phi_1617169_ = fp_mass_simplex_t12_(0u, fp_mass_simplex_t12_().member_1);
+                        phi_1057740_ = fp_mass_simplex_t12_(0u, fp_mass_simplex_t12_().member_1);
                     } else {
-                        phi_1617169_ = fp_mass_simplex_t12_(1u, _e2812);
+                        phi_1057740_ = fp_mass_simplex_t12_(1u, _e2812);
                     }
-                    let _e2821 = phi_1617169_;
+                    let _e2821 = phi_1057740_;
                     if (bitcast<i32>(_e2821.member) != 0i) {
                     } else {
-                        phi_1819723_ = true;
+                        phi_1222282_ = true;
                         break;
                     }
-                    phi_1617138_ = fp_mass_simplex_t11_(_e2821.member_1, _e2802.member_1);
-                    phi_1617183_ = fp_mass_simplex_t12_(1u, _e2802.member);
+                    phi_1057709_ = fp_mass_simplex_t11_(_e2821.member_1, _e2802.member_1);
+                    phi_1057754_ = fp_mass_simplex_t12_(1u, _e2802.member);
                 } else {
-                    phi_1617138_ = _e2802;
-                    phi_1617183_ = fp_mass_simplex_t12_(0u, fp_mass_simplex_t12_().member_1);
+                    phi_1057709_ = _e2802;
+                    phi_1057754_ = fp_mass_simplex_t12_(0u, fp_mass_simplex_t12_().member_1);
                 }
-                let _e2830 = phi_1617138_;
-                let _e2832 = phi_1617183_;
+                let _e2830 = phi_1057709_;
+                let _e2832 = phi_1057754_;
                 let _e2835 = (bitcast<i32>(_e2832.member) != 0i);
                 if _e2835 {
                     let _e2840 = (_e2806 << bitcast<u32>(1i));
                     let _e2842 = (((_e2806 >> bitcast<u32>(31i)) == 1u) || (_e2840 >= _e2800));
-                    phi_1617141_ = fp_mass_simplex_t10_(((_e2804.member << bitcast<u32>(1i)) | (_e2804.member_1 >> bitcast<u32>(31i))), ((_e2804.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e2842)));
-                    phi_1617143_ = select(_e2840, (_e2840 - _e2800), _e2842);
+                    phi_1057712_ = fp_mass_simplex_t10_(((_e2804.member << bitcast<u32>(1i)) | (_e2804.member_1 >> bitcast<u32>(31i))), ((_e2804.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e2842)));
+                    phi_1057714_ = select(_e2840, (_e2840 - _e2800), _e2842);
                 } else {
-                    phi_1617141_ = fp_mass_simplex_t10_();
-                    phi_1617143_ = u32();
+                    phi_1057712_ = fp_mass_simplex_t10_();
+                    phi_1057714_ = u32();
                 }
-                let _e2858 = phi_1617141_;
-                let _e2860 = phi_1617143_;
+                let _e2858 = phi_1057712_;
+                let _e2860 = phi_1057714_;
                 continue;
                 continuing {
-                    phi_1617137_ = _e2830;
-                    phi_1617140_ = _e2858;
-                    phi_1617142_ = _e2860;
-                    phi_1819723_ = false;
+                    phi_1057708_ = _e2830;
+                    phi_1057711_ = _e2858;
+                    phi_1057713_ = _e2860;
+                    phi_1222282_ = false;
                     break if !(_e2835);
                 }
             }
-            let _e2863 = phi_1819723_;
+            let _e2863 = phi_1222282_;
             if _e2863 {
                 break;
             }
@@ -6836,17 +6836,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e2896 = (_e2888 & 31u);
             let _e2901 = (_e2868.member_1 << bitcast<u32>(_e2896));
             if (_e2884 >= 32u) {
-                phi_1617273_ = fp_mass_simplex_t10_(_e2901, 0u);
+                phi_1057844_ = fp_mass_simplex_t10_(_e2901, 0u);
             } else {
-                phi_1617273_ = fp_mass_simplex_t10_(((_e2865.member << bitcast<u32>(_e2896)) | select((_e2868.member_1 >> bitcast<u32>((((32u - _e2888) & 31u) & 31u))), 0u, (_e2888 == 0u))), _e2901);
+                phi_1057844_ = fp_mass_simplex_t10_(((_e2865.member << bitcast<u32>(_e2896)) | select((_e2868.member_1 >> bitcast<u32>((((32u - _e2888) & 31u) & 31u))), 0u, (_e2888 == 0u))), _e2901);
             }
-            let _e2907 = phi_1617273_;
+            let _e2907 = phi_1057844_;
             if (_e2884 >= 64u) {
-                phi_1617281_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1057852_ = fp_mass_simplex_t10_(0u, 0u);
             } else {
-                phi_1617281_ = _e2907;
+                phi_1057852_ = _e2907;
             }
-            let _e2909 = phi_1617281_;
+            let _e2909 = phi_1057852_;
             let _e2913 = (_e2909.member >> bitcast<u32>(16i));
             let _e2914 = (_e2909.member & 65535u);
             let _e2916 = (_e2914 * _e2913);
@@ -6893,87 +6893,87 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e3080 = ((((_e2913 * _e3060) + (_e3063 >> bitcast<u32>(16i))) + (_e3064 >> bitcast<u32>(16i))) + (_e3071 >> bitcast<u32>(16i)));
             let _e3093 = (_e3080 >> bitcast<u32>(_e2938));
             if _e2936 {
-                phi_1617463_ = fp_mass_simplex_t10_(0u, _e3093);
+                phi_1058034_ = fp_mass_simplex_t10_(0u, _e3093);
             } else {
-                phi_1617463_ = fp_mass_simplex_t10_(_e3093, ((((_e3062 & 65535u) | (_e3071 << bitcast<u32>(16i))) >> bitcast<u32>(_e2938)) | select((_e3080 << bitcast<u32>((((32u - _e2937) & 31u) & 31u))), 0u, (_e2937 == 0u))));
+                phi_1058034_ = fp_mass_simplex_t10_(_e3093, ((((_e3062 & 65535u) | (_e3071 << bitcast<u32>(16i))) >> bitcast<u32>(_e2938)) | select((_e3080 << bitcast<u32>((((32u - _e2937) & 31u) & 31u))), 0u, (_e2937 == 0u))));
             }
-            let _e3101 = phi_1617463_;
+            let _e3101 = phi_1058034_;
             if (_e2935 >= 64u) {
-                phi_1617471_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1058042_ = fp_mass_simplex_t10_(0u, 0u);
             } else {
-                phi_1617471_ = _e3101;
+                phi_1058042_ = _e3101;
             }
-            let _e3103 = phi_1617471_;
+            let _e3103 = phi_1058042_;
             if _e2709 {
-                phi_1617487_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1058058_ = fp_mass_simplex_t10_(0u, 0u);
             } else {
-                phi_1617487_ = fp_mass_simplex_t10_(((_e2909.member - _e3103.member) - select(0u, 1u, (_e2909.member_1 < _e3103.member_1))), (_e2909.member_1 - _e3103.member_1));
+                phi_1058058_ = fp_mass_simplex_t10_(((_e2909.member - _e3103.member) - select(0u, 1u, (_e2909.member_1 < _e3103.member_1))), (_e2909.member_1 - _e3103.member_1));
             }
-            let _e3113 = phi_1617487_;
+            let _e3113 = phi_1058058_;
             let _e3117 = bitcast<u32>(-(_e2887));
             let _e3118 = (_e3117 & 31u);
             let _e3126 = (_e3118 & 31u);
             let _e3128 = (_e3113.member >> bitcast<u32>(_e3126));
             if (_e3117 >= 32u) {
-                phi_1617516_ = fp_mass_simplex_t10_(0u, _e3128);
+                phi_1058087_ = fp_mass_simplex_t10_(0u, _e3128);
             } else {
-                phi_1617516_ = fp_mass_simplex_t10_(_e3128, ((_e3113.member_1 >> bitcast<u32>(_e3126)) | select((_e3113.member << bitcast<u32>((((32u - _e3118) & 31u) & 31u))), 0u, (_e3118 == 0u))));
+                phi_1058087_ = fp_mass_simplex_t10_(_e3128, ((_e3113.member_1 >> bitcast<u32>(_e3126)) | select((_e3113.member << bitcast<u32>((((32u - _e3118) & 31u) & 31u))), 0u, (_e3118 == 0u))));
             }
-            let _e3137 = phi_1617516_;
+            let _e3137 = phi_1058087_;
             if (_e3117 >= 64u) {
-                phi_1617524_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1058095_ = fp_mass_simplex_t10_(0u, 0u);
             } else {
-                phi_1617524_ = _e3137;
+                phi_1058095_ = _e3137;
             }
-            let _e3139 = phi_1617524_;
+            let _e3139 = phi_1058095_;
             let _e3147 = (_e2773.member_1 + _e3139.member_1);
             if _e2791 {
-                phi_1617548_ = fp_mass_simplex_t10_(((_e2773.member - _e3139.member) - select(0u, 1u, (_e2773.member_1 < _e3139.member_1))), (_e2773.member_1 - _e3139.member_1));
+                phi_1058119_ = fp_mass_simplex_t10_(((_e2773.member - _e3139.member) - select(0u, 1u, (_e2773.member_1 < _e3139.member_1))), (_e2773.member_1 - _e3139.member_1));
             } else {
-                phi_1617548_ = fp_mass_simplex_t10_(((_e2773.member + _e3139.member) + select(0u, 1u, (_e3147 < _e2773.member_1))), _e3147);
+                phi_1058119_ = fp_mass_simplex_t10_(((_e2773.member + _e3139.member) + select(0u, 1u, (_e3147 < _e2773.member_1))), _e3147);
             }
-            let _e3155 = phi_1617548_;
+            let _e3155 = phi_1058119_;
             let _e3159 = bitcast<u32>((2i - _e2887));
             let _e3160 = (_e3159 & 31u);
             let _e3168 = (_e3160 & 31u);
             let _e3170 = (_e3113.member >> bitcast<u32>(_e3168));
             if (_e3159 >= 32u) {
-                phi_1617577_ = fp_mass_simplex_t10_(0u, _e3170);
+                phi_1058148_ = fp_mass_simplex_t10_(0u, _e3170);
             } else {
-                phi_1617577_ = fp_mass_simplex_t10_(_e3170, ((_e3113.member_1 >> bitcast<u32>(_e3168)) | select((_e3113.member << bitcast<u32>((((32u - _e3160) & 31u) & 31u))), 0u, (_e3160 == 0u))));
+                phi_1058148_ = fp_mass_simplex_t10_(_e3170, ((_e3113.member_1 >> bitcast<u32>(_e3168)) | select((_e3113.member << bitcast<u32>((((32u - _e3160) & 31u) & 31u))), 0u, (_e3160 == 0u))));
             }
-            let _e3179 = phi_1617577_;
+            let _e3179 = phi_1058148_;
             if (_e3159 >= 64u) {
-                phi_1617585_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1058156_ = fp_mass_simplex_t10_(0u, 0u);
             } else {
-                phi_1617585_ = _e3179;
+                phi_1058156_ = _e3179;
             }
-            let _e3181 = phi_1617585_;
+            let _e3181 = phi_1058156_;
             if _e2798 {
-                phi_1617628_ = _e3181;
+                phi_1058199_ = _e3181;
             } else {
-                phi_1617628_ = fp_mass_simplex_t10_((_e3155.member >> bitcast<u32>(2u)), ((_e3155.member_1 >> bitcast<u32>(2u)) | (_e3155.member << bitcast<u32>(30u))));
+                phi_1058199_ = fp_mass_simplex_t10_((_e3155.member >> bitcast<u32>(2u)), ((_e3155.member_1 >> bitcast<u32>(2u)) | (_e3155.member << bitcast<u32>(30u))));
             }
-            let _e3191 = phi_1617628_;
+            let _e3191 = phi_1058199_;
             if _e2658 {
-                phi_1617646_ = fp_mass_simplex_t10_(((1686629713u - _e3191.member) - select(0u, 1u, (280256794u < _e3191.member_1))), (280256794u - _e3191.member_1));
+                phi_1058217_ = fp_mass_simplex_t10_(((1686629713u - _e3191.member) - select(0u, 1u, (280256794u < _e3191.member_1))), (280256794u - _e3191.member_1));
             } else {
-                phi_1617646_ = _e3191;
+                phi_1058217_ = _e3191;
             }
-            let _e3201 = phi_1617646_;
+            let _e3201 = phi_1058217_;
             let _e3206 = ((_e2652 >> bitcast<u32>(31i)) == 1u);
             if _e3206 {
-                phi_1617666_ = fp_mass_simplex_t10_(((3373259426u - _e3201.member) - select(0u, 1u, (560513589u < _e3201.member_1))), (560513589u - _e3201.member_1));
+                phi_1058237_ = fp_mass_simplex_t10_(((3373259426u - _e3201.member) - select(0u, 1u, (560513589u < _e3201.member_1))), (560513589u - _e3201.member_1));
             } else {
-                phi_1617666_ = _e3201;
+                phi_1058237_ = _e3201;
             }
-            let _e3214 = phi_1617666_;
+            let _e3214 = phi_1058237_;
             if ((_e2798 && !(_e2658)) && !(_e3206)) {
-                phi_1617682_ = fp_mass_simplex_t13_(_e3113, _e2887);
+                phi_1058253_ = fp_mass_simplex_t13_(_e3113, _e2887);
             } else {
-                phi_1617682_ = fp_mass_simplex_t13_(_e3214, 2i);
+                phi_1058253_ = fp_mass_simplex_t13_(_e3214, 2i);
             }
-            let _e3222 = phi_1617682_;
+            let _e3222 = phi_1058253_;
             let _e3228 = (_e3222.member.member == 0u);
             let _e3229 = (_e3222.member.member_1 == 0u);
             let _e3241 = select(select(select((bitcast<u32>(31i) - firstLeadingBit(_e3222.member.member)), 32u, _e3228), 32u, _e3228), (32u + select(select((bitcast<u32>(31i) - firstLeadingBit(_e3222.member.member_1)), 32u, _e3229), 32u, _e3229)), _e3228);
@@ -6981,17 +6981,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e3252 = (_e3244 & 31u);
             let _e3257 = (_e3222.member.member_1 << bitcast<u32>(_e3252));
             if (_e3241 >= 32u) {
-                phi_1617736_ = fp_mass_simplex_t10_(_e3257, 0u);
+                phi_1058307_ = fp_mass_simplex_t10_(_e3257, 0u);
             } else {
-                phi_1617736_ = fp_mass_simplex_t10_(((_e3222.member.member << bitcast<u32>(_e3252)) | select((_e3222.member.member_1 >> bitcast<u32>((((32u - _e3244) & 31u) & 31u))), 0u, (_e3244 == 0u))), _e3257);
+                phi_1058307_ = fp_mass_simplex_t10_(((_e3222.member.member << bitcast<u32>(_e3252)) | select((_e3222.member.member_1 >> bitcast<u32>((((32u - _e3244) & 31u) & 31u))), 0u, (_e3244 == 0u))), _e3257);
             }
-            let _e3263 = phi_1617736_;
+            let _e3263 = phi_1058307_;
             if (_e3241 >= 64u) {
-                phi_1617744_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1058315_ = fp_mass_simplex_t10_(0u, 0u);
             } else {
-                phi_1617744_ = _e3263;
+                phi_1058315_ = _e3263;
             }
-            let _e3265 = phi_1617744_;
+            let _e3265 = phi_1058315_;
             let _e3269 = (_e3222.member_1 - bitcast<i32>(_e3241));
             let _e3270 = (_e3269 + 126i);
             let _e3271 = (_e3270 >= 1i);
@@ -7038,111 +7038,111 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e3415 = (_e3386 && (_e3392 >= (15u * _e3375)));
             let _e3430 = (((((((select(0u, 1u, _e3394) + select(0u, 1u, _e3397)) + select(0u, 1u, _e3400)) + select(0u, 1u, _e3403)) + select(0u, 1u, _e3406)) + select(0u, 1u, _e3409)) + select(0u, 1u, _e3412)) + select(0u, 1u, _e3415));
             if _e3394 {
-                phi_1618024_ = fp_mass_simplex_t10_(534100634u, 2888789446u);
+                phi_1058595_ = fp_mass_simplex_t10_(534100634u, 2888789446u);
             } else {
-                phi_1618024_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1058595_ = fp_mass_simplex_t10_(0u, 0u);
             }
-            let _e3432 = phi_1618024_;
+            let _e3432 = phi_1058595_;
             if _e3397 {
-                phi_1618035_ = fp_mass_simplex_t10_(1052175346u, 1493285573u);
+                phi_1058606_ = fp_mass_simplex_t10_(1052175346u, 1493285573u);
             } else {
-                phi_1618035_ = _e3432;
+                phi_1058606_ = _e3432;
             }
-            let _e3434 = phi_1618035_;
+            let _e3434 = phi_1058606_;
             if _e3400 {
-                phi_1618046_ = fp_mass_simplex_t10_(1540908295u, 2474361402u);
+                phi_1058617_ = fp_mass_simplex_t10_(1540908295u, 2474361402u);
             } else {
-                phi_1618046_ = _e3434;
+                phi_1058617_ = _e3434;
             }
-            let _e3436 = phi_1618046_;
+            let _e3436 = phi_1058617_;
             if _e3403 {
-                phi_1618057_ = fp_mass_simplex_t10_(1991351317u, 2263694755u);
+                phi_1058628_ = fp_mass_simplex_t10_(1991351317u, 2263694755u);
             } else {
-                phi_1618057_ = _e3436;
+                phi_1058628_ = _e3436;
             }
-            let _e3438 = phi_1618057_;
+            let _e3438 = phi_1058628_;
             if _e3406 {
-                phi_1618068_ = fp_mass_simplex_t10_(2399165790u, 4160069531u);
+                phi_1058639_ = fp_mass_simplex_t10_(2399165790u, 4160069531u);
             } else {
-                phi_1618068_ = _e3438;
+                phi_1058639_ = _e3438;
             }
-            let _e3440 = phi_1618068_;
+            let _e3440 = phi_1058639_;
             if _e3409 {
-                phi_1618079_ = fp_mass_simplex_t10_(2763816217u, 888604964u);
+                phi_1058650_ = fp_mass_simplex_t10_(2763816217u, 888604964u);
             } else {
-                phi_1618079_ = _e3440;
+                phi_1058650_ = _e3440;
             }
-            let _e3442 = phi_1618079_;
+            let _e3442 = phi_1058650_;
             if _e3412 {
-                phi_1618090_ = fp_mass_simplex_t10_(3087351339u, 3258031732u);
+                phi_1058661_ = fp_mass_simplex_t10_(3087351339u, 3258031732u);
             } else {
-                phi_1618090_ = _e3442;
+                phi_1058661_ = _e3442;
             }
-            let _e3444 = phi_1618090_;
+            let _e3444 = phi_1058661_;
             if _e3415 {
-                phi_1618101_ = fp_mass_simplex_t10_(3373259426u, 560513589u);
+                phi_1058672_ = fp_mass_simplex_t10_(3373259426u, 560513589u);
             } else {
-                phi_1618101_ = _e3444;
+                phi_1058672_ = _e3444;
             }
-            let _e3446 = phi_1618101_;
+            let _e3446 = phi_1058672_;
             let _e3449 = (_e3353 >= _e3375);
             let _e3457 = (_e3375 << bitcast<u32>(4i));
             let _e3461 = ((_e3392 << bitcast<u32>(3i)) - (_e3430 * _e3457));
             let _e3464 = ((_e3461 >> bitcast<u32>(31i)) == 1u);
             let _e3471 = (_e3430 == 0u);
             let _e3473 = select(((_e3457 << bitcast<u32>(3i)) + (_e3430 * _e3392)), select(_e3375, (_e3375 << bitcast<u32>(1i)), _e3449), _e3471);
-            phi_1618142_ = fp_mass_simplex_t11_(0i, 64i);
-            phi_1618145_ = fp_mass_simplex_t10_(0u, 0u);
-            phi_1618147_ = select(select(_e3461, (0u - _e3461), _e3464), _e3353, _e3471);
+            phi_1058713_ = fp_mass_simplex_t11_(0i, 64i);
+            phi_1058716_ = fp_mass_simplex_t10_(0u, 0u);
+            phi_1058718_ = select(select(_e3461, (0u - _e3461), _e3464), _e3353, _e3471);
             loop {
-                let _e3475 = phi_1618142_;
-                let _e3477 = phi_1618145_;
-                let _e3479 = phi_1618147_;
+                let _e3475 = phi_1058713_;
+                let _e3477 = phi_1058716_;
+                let _e3479 = phi_1058718_;
                 local_2 = _e3477;
                 local_3 = _e3477;
                 if (_e3475.member < _e3475.member_1) {
                     let _e3485 = (_e3475.member + 1i);
                     if select(false, true, ((false == (_e3485 > _e3475.member)) != false)) {
-                        phi_1618174_ = fp_mass_simplex_t12_(0u, fp_mass_simplex_t12_().member_1);
+                        phi_1058745_ = fp_mass_simplex_t12_(0u, fp_mass_simplex_t12_().member_1);
                     } else {
-                        phi_1618174_ = fp_mass_simplex_t12_(1u, _e3485);
+                        phi_1058745_ = fp_mass_simplex_t12_(1u, _e3485);
                     }
-                    let _e3494 = phi_1618174_;
+                    let _e3494 = phi_1058745_;
                     if (bitcast<i32>(_e3494.member) != 0i) {
                     } else {
-                        phi_1820007_ = true;
+                        phi_1222566_ = true;
                         break;
                     }
-                    phi_1618143_ = fp_mass_simplex_t11_(_e3494.member_1, _e3475.member_1);
-                    phi_1618188_ = fp_mass_simplex_t12_(1u, _e3475.member);
+                    phi_1058714_ = fp_mass_simplex_t11_(_e3494.member_1, _e3475.member_1);
+                    phi_1058759_ = fp_mass_simplex_t12_(1u, _e3475.member);
                 } else {
-                    phi_1618143_ = _e3475;
-                    phi_1618188_ = fp_mass_simplex_t12_(0u, fp_mass_simplex_t12_().member_1);
+                    phi_1058714_ = _e3475;
+                    phi_1058759_ = fp_mass_simplex_t12_(0u, fp_mass_simplex_t12_().member_1);
                 }
-                let _e3503 = phi_1618143_;
-                let _e3505 = phi_1618188_;
+                let _e3503 = phi_1058714_;
+                let _e3505 = phi_1058759_;
                 let _e3508 = (bitcast<i32>(_e3505.member) != 0i);
                 if _e3508 {
                     let _e3513 = (_e3479 << bitcast<u32>(1i));
                     let _e3515 = (((_e3479 >> bitcast<u32>(31i)) == 1u) || (_e3513 >= _e3473));
-                    phi_1618146_ = fp_mass_simplex_t10_(((_e3477.member << bitcast<u32>(1i)) | (_e3477.member_1 >> bitcast<u32>(31i))), ((_e3477.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e3515)));
-                    phi_1618148_ = select(_e3513, (_e3513 - _e3473), _e3515);
+                    phi_1058717_ = fp_mass_simplex_t10_(((_e3477.member << bitcast<u32>(1i)) | (_e3477.member_1 >> bitcast<u32>(31i))), ((_e3477.member_1 << bitcast<u32>(1i)) | select(0u, 1u, _e3515)));
+                    phi_1058719_ = select(_e3513, (_e3513 - _e3473), _e3515);
                 } else {
-                    phi_1618146_ = fp_mass_simplex_t10_();
-                    phi_1618148_ = u32();
+                    phi_1058717_ = fp_mass_simplex_t10_();
+                    phi_1058719_ = u32();
                 }
-                let _e3531 = phi_1618146_;
-                let _e3533 = phi_1618148_;
+                let _e3531 = phi_1058717_;
+                let _e3533 = phi_1058719_;
                 continue;
                 continuing {
-                    phi_1618142_ = _e3503;
-                    phi_1618145_ = _e3531;
-                    phi_1618147_ = _e3533;
-                    phi_1820007_ = _e2863;
+                    phi_1058713_ = _e3503;
+                    phi_1058716_ = _e3531;
+                    phi_1058718_ = _e3533;
+                    phi_1222566_ = _e2863;
                     break if !(_e3508);
                 }
             }
-            let _e3536 = phi_1820007_;
+            let _e3536 = phi_1222566_;
             if _e3536 {
                 break;
             }
@@ -7156,17 +7156,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e3569 = (_e3561 & 31u);
             let _e3574 = (_e3541.member_1 << bitcast<u32>(_e3569));
             if (_e3557 >= 32u) {
-                phi_1618278_ = fp_mass_simplex_t10_(_e3574, 0u);
+                phi_1058849_ = fp_mass_simplex_t10_(_e3574, 0u);
             } else {
-                phi_1618278_ = fp_mass_simplex_t10_(((_e3538.member << bitcast<u32>(_e3569)) | select((_e3541.member_1 >> bitcast<u32>((((32u - _e3561) & 31u) & 31u))), 0u, (_e3561 == 0u))), _e3574);
+                phi_1058849_ = fp_mass_simplex_t10_(((_e3538.member << bitcast<u32>(_e3569)) | select((_e3541.member_1 >> bitcast<u32>((((32u - _e3561) & 31u) & 31u))), 0u, (_e3561 == 0u))), _e3574);
             }
-            let _e3580 = phi_1618278_;
+            let _e3580 = phi_1058849_;
             if (_e3557 >= 64u) {
-                phi_1618286_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1058857_ = fp_mass_simplex_t10_(0u, 0u);
             } else {
-                phi_1618286_ = _e3580;
+                phi_1058857_ = _e3580;
             }
-            let _e3582 = phi_1618286_;
+            let _e3582 = phi_1058857_;
             let _e3586 = (_e3582.member >> bitcast<u32>(16i));
             let _e3587 = (_e3582.member & 65535u);
             let _e3589 = (_e3587 * _e3586);
@@ -7213,87 +7213,87 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e3753 = ((((_e3586 * _e3733) + (_e3736 >> bitcast<u32>(16i))) + (_e3737 >> bitcast<u32>(16i))) + (_e3744 >> bitcast<u32>(16i)));
             let _e3766 = (_e3753 >> bitcast<u32>(_e3611));
             if _e3609 {
-                phi_1618468_ = fp_mass_simplex_t10_(0u, _e3766);
+                phi_1059039_ = fp_mass_simplex_t10_(0u, _e3766);
             } else {
-                phi_1618468_ = fp_mass_simplex_t10_(_e3766, ((((_e3735 & 65535u) | (_e3744 << bitcast<u32>(16i))) >> bitcast<u32>(_e3611)) | select((_e3753 << bitcast<u32>((((32u - _e3610) & 31u) & 31u))), 0u, (_e3610 == 0u))));
+                phi_1059039_ = fp_mass_simplex_t10_(_e3766, ((((_e3735 & 65535u) | (_e3744 << bitcast<u32>(16i))) >> bitcast<u32>(_e3611)) | select((_e3753 << bitcast<u32>((((32u - _e3610) & 31u) & 31u))), 0u, (_e3610 == 0u))));
             }
-            let _e3774 = phi_1618468_;
+            let _e3774 = phi_1059039_;
             if (_e3608 >= 64u) {
-                phi_1618476_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1059047_ = fp_mass_simplex_t10_(0u, 0u);
             } else {
-                phi_1618476_ = _e3774;
+                phi_1059047_ = _e3774;
             }
-            let _e3776 = phi_1618476_;
+            let _e3776 = phi_1059047_;
             if _e3382 {
-                phi_1618492_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1059063_ = fp_mass_simplex_t10_(0u, 0u);
             } else {
-                phi_1618492_ = fp_mass_simplex_t10_(((_e3582.member - _e3776.member) - select(0u, 1u, (_e3582.member_1 < _e3776.member_1))), (_e3582.member_1 - _e3776.member_1));
+                phi_1059063_ = fp_mass_simplex_t10_(((_e3582.member - _e3776.member) - select(0u, 1u, (_e3582.member_1 < _e3776.member_1))), (_e3582.member_1 - _e3776.member_1));
             }
-            let _e3786 = phi_1618492_;
+            let _e3786 = phi_1059063_;
             let _e3790 = bitcast<u32>(-(_e3560));
             let _e3791 = (_e3790 & 31u);
             let _e3799 = (_e3791 & 31u);
             let _e3801 = (_e3786.member >> bitcast<u32>(_e3799));
             if (_e3790 >= 32u) {
-                phi_1618521_ = fp_mass_simplex_t10_(0u, _e3801);
+                phi_1059092_ = fp_mass_simplex_t10_(0u, _e3801);
             } else {
-                phi_1618521_ = fp_mass_simplex_t10_(_e3801, ((_e3786.member_1 >> bitcast<u32>(_e3799)) | select((_e3786.member << bitcast<u32>((((32u - _e3791) & 31u) & 31u))), 0u, (_e3791 == 0u))));
+                phi_1059092_ = fp_mass_simplex_t10_(_e3801, ((_e3786.member_1 >> bitcast<u32>(_e3799)) | select((_e3786.member << bitcast<u32>((((32u - _e3791) & 31u) & 31u))), 0u, (_e3791 == 0u))));
             }
-            let _e3810 = phi_1618521_;
+            let _e3810 = phi_1059092_;
             if (_e3790 >= 64u) {
-                phi_1618529_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1059100_ = fp_mass_simplex_t10_(0u, 0u);
             } else {
-                phi_1618529_ = _e3810;
+                phi_1059100_ = _e3810;
             }
-            let _e3812 = phi_1618529_;
+            let _e3812 = phi_1059100_;
             let _e3820 = (_e3446.member_1 + _e3812.member_1);
             if _e3464 {
-                phi_1618553_ = fp_mass_simplex_t10_(((_e3446.member - _e3812.member) - select(0u, 1u, (_e3446.member_1 < _e3812.member_1))), (_e3446.member_1 - _e3812.member_1));
+                phi_1059124_ = fp_mass_simplex_t10_(((_e3446.member - _e3812.member) - select(0u, 1u, (_e3446.member_1 < _e3812.member_1))), (_e3446.member_1 - _e3812.member_1));
             } else {
-                phi_1618553_ = fp_mass_simplex_t10_(((_e3446.member + _e3812.member) + select(0u, 1u, (_e3820 < _e3446.member_1))), _e3820);
+                phi_1059124_ = fp_mass_simplex_t10_(((_e3446.member + _e3812.member) + select(0u, 1u, (_e3820 < _e3446.member_1))), _e3820);
             }
-            let _e3828 = phi_1618553_;
+            let _e3828 = phi_1059124_;
             let _e3832 = bitcast<u32>((2i - _e3560));
             let _e3833 = (_e3832 & 31u);
             let _e3841 = (_e3833 & 31u);
             let _e3843 = (_e3786.member >> bitcast<u32>(_e3841));
             if (_e3832 >= 32u) {
-                phi_1618582_ = fp_mass_simplex_t10_(0u, _e3843);
+                phi_1059153_ = fp_mass_simplex_t10_(0u, _e3843);
             } else {
-                phi_1618582_ = fp_mass_simplex_t10_(_e3843, ((_e3786.member_1 >> bitcast<u32>(_e3841)) | select((_e3786.member << bitcast<u32>((((32u - _e3833) & 31u) & 31u))), 0u, (_e3833 == 0u))));
+                phi_1059153_ = fp_mass_simplex_t10_(_e3843, ((_e3786.member_1 >> bitcast<u32>(_e3841)) | select((_e3786.member << bitcast<u32>((((32u - _e3833) & 31u) & 31u))), 0u, (_e3833 == 0u))));
             }
-            let _e3852 = phi_1618582_;
+            let _e3852 = phi_1059153_;
             if (_e3832 >= 64u) {
-                phi_1618590_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1059161_ = fp_mass_simplex_t10_(0u, 0u);
             } else {
-                phi_1618590_ = _e3852;
+                phi_1059161_ = _e3852;
             }
-            let _e3854 = phi_1618590_;
+            let _e3854 = phi_1059161_;
             if _e3471 {
-                phi_1618633_ = _e3854;
+                phi_1059204_ = _e3854;
             } else {
-                phi_1618633_ = fp_mass_simplex_t10_((_e3828.member >> bitcast<u32>(2u)), ((_e3828.member_1 >> bitcast<u32>(2u)) | (_e3828.member << bitcast<u32>(30u))));
+                phi_1059204_ = fp_mass_simplex_t10_((_e3828.member >> bitcast<u32>(2u)), ((_e3828.member_1 >> bitcast<u32>(2u)) | (_e3828.member << bitcast<u32>(30u))));
             }
-            let _e3864 = phi_1618633_;
+            let _e3864 = phi_1059204_;
             if _e3331 {
-                phi_1618651_ = fp_mass_simplex_t10_(((1686629713u - _e3864.member) - select(0u, 1u, (280256794u < _e3864.member_1))), (280256794u - _e3864.member_1));
+                phi_1059222_ = fp_mass_simplex_t10_(((1686629713u - _e3864.member) - select(0u, 1u, (280256794u < _e3864.member_1))), (280256794u - _e3864.member_1));
             } else {
-                phi_1618651_ = _e3864;
+                phi_1059222_ = _e3864;
             }
-            let _e3874 = phi_1618651_;
+            let _e3874 = phi_1059222_;
             let _e3879 = ((_e3325 >> bitcast<u32>(31i)) == 1u);
             if _e3879 {
-                phi_1618671_ = fp_mass_simplex_t10_(((3373259426u - _e3874.member) - select(0u, 1u, (560513589u < _e3874.member_1))), (560513589u - _e3874.member_1));
+                phi_1059242_ = fp_mass_simplex_t10_(((3373259426u - _e3874.member) - select(0u, 1u, (560513589u < _e3874.member_1))), (560513589u - _e3874.member_1));
             } else {
-                phi_1618671_ = _e3874;
+                phi_1059242_ = _e3874;
             }
-            let _e3887 = phi_1618671_;
+            let _e3887 = phi_1059242_;
             if ((_e3471 && !(_e3331)) && !(_e3879)) {
-                phi_1618687_ = fp_mass_simplex_t13_(_e3786, _e3560);
+                phi_1059258_ = fp_mass_simplex_t13_(_e3786, _e3560);
             } else {
-                phi_1618687_ = fp_mass_simplex_t13_(_e3887, 2i);
+                phi_1059258_ = fp_mass_simplex_t13_(_e3887, 2i);
             }
-            let _e3895 = phi_1618687_;
+            let _e3895 = phi_1059258_;
             let _e3901 = (_e3895.member.member == 0u);
             let _e3902 = (_e3895.member.member_1 == 0u);
             let _e3914 = select(select(select((bitcast<u32>(31i) - firstLeadingBit(_e3895.member.member)), 32u, _e3901), 32u, _e3901), (32u + select(select((bitcast<u32>(31i) - firstLeadingBit(_e3895.member.member_1)), 32u, _e3902), 32u, _e3902)), _e3901);
@@ -7301,17 +7301,17 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e3925 = (_e3917 & 31u);
             let _e3930 = (_e3895.member.member_1 << bitcast<u32>(_e3925));
             if (_e3914 >= 32u) {
-                phi_1618741_ = fp_mass_simplex_t10_(_e3930, 0u);
+                phi_1059312_ = fp_mass_simplex_t10_(_e3930, 0u);
             } else {
-                phi_1618741_ = fp_mass_simplex_t10_(((_e3895.member.member << bitcast<u32>(_e3925)) | select((_e3895.member.member_1 >> bitcast<u32>((((32u - _e3917) & 31u) & 31u))), 0u, (_e3917 == 0u))), _e3930);
+                phi_1059312_ = fp_mass_simplex_t10_(((_e3895.member.member << bitcast<u32>(_e3925)) | select((_e3895.member.member_1 >> bitcast<u32>((((32u - _e3917) & 31u) & 31u))), 0u, (_e3917 == 0u))), _e3930);
             }
-            let _e3936 = phi_1618741_;
+            let _e3936 = phi_1059312_;
             if (_e3914 >= 64u) {
-                phi_1618749_ = fp_mass_simplex_t10_(0u, 0u);
+                phi_1059320_ = fp_mass_simplex_t10_(0u, 0u);
             } else {
-                phi_1618749_ = _e3936;
+                phi_1059320_ = _e3936;
             }
-            let _e3938 = phi_1618749_;
+            let _e3938 = phi_1059320_;
             let _e3942 = (_e3895.member_1 - bitcast<i32>(_e3914));
             let _e3943 = (_e3942 + 126i);
             let _e3944 = (_e3943 >= 1i);
@@ -7335,11 +7335,11 @@ fn fp_mass_simplex_body(words_in: fp_mass_simplex_words) -> fp_mass_simplex_word
             let _e4076 = select(((_e115 - _e103) / select(_e4071, 1f, _e4072)), 0f, _e4072);
             let _e4085 = select(false, !(((bitcast<u32>(_e4076) & 2139095040u) == 2139095040u)), !(((bitcast<u32>(_e4070) & 2139095040u) == 2139095040u)));
             if ((((((((select(0u, 1u, !(((_e3316 >= 0.0000015707959f) && (_e3316 <= 1.5707946f)))) | select(0u, 2u, !(((_e4006 >= 0f) && (_e4006 <= 6.283185f))))) | select(0u, 4u, !(((_e2642 >= -1.999996f) && (_e2642 <= 1.9999957f))))) | select(0u, 8u, !(((_e2644 >= -1.999996f) && (_e2644 <= 1.9999957f))))) | select(0u, 16u, !(((_e2557 >= -1.999996f) && (_e2557 <= 1.9999957f))))) | select(0u, 32u, !(((_e2560 >= -1.999996f) && (_e2560 <= 1.9999957f))))) | ((select(0u, 1u, !(((_e4014 >= -4.9999948f) && (_e4014 <= 4.9999948f)))) | select(0u, 2u, !(((_e4016 >= -4.9999948f) && (_e4016 <= 4.9999948f))))) << bitcast<u32>(6i))) & 192u) != 0u) {
-                phi_1619359_ = true;
+                phi_1059930_ = true;
             } else {
-                phi_1619359_ = !(_e4085);
+                phi_1059930_ = !(_e4085);
             }
-            let _e4092 = phi_1619359_;
+            let _e4092 = phi_1059930_;
             words.w[15u] = bitcast<u32>(select(0f, _e4070, _e4085));
             words.w[16u] = bitcast<u32>(select(0f, _e4076, _e4085));
             words.w[17u] = select(0u, 1u, _e4092);
