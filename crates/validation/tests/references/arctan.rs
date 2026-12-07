@@ -343,7 +343,7 @@ mod encode_wgsl {
     use validation::negative_control;
 
     /// The fragment encode the ROUNDTRIP preset runs, as checked in.
-    const ENCODE_WGSL: &str = include_str!("../../render/wgsl/encode.wgsl");
+    const ENCODE_WGSL: &str = include_str!("../../../render/wgsl/encode.wgsl");
 
     /// The accuracy `kernel::arctan`'s contract states: at most this many ULP of the f32 nearest the exact value.
     const STATED_ULP: f64 = 0.50002;

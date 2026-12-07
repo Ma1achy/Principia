@@ -11,8 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
-#[path = "support/own_target.rs"]
-mod own_target;
+use crate::support_own_target as own_target;
 use own_target::{fixture_files, Lease, FIXTURES};
 
 /// How long the first lease is held after the second is asked for.
@@ -153,7 +152,7 @@ validation::negative_control!(
 
 /// A lease returns to the directory holding its copy; a warm run builds each fixture where it was built.
 mod lease_directory {
-    use crate::own_target;
+    use crate::support_own_target as own_target;
     use std::path::Path;
 
     use validation::negative_control;
@@ -263,7 +262,7 @@ mod lease_directory {
 /// A fixture type's copies share one build directory, held by one process at a time.
 #[cfg(unix)]
 mod type_directory {
-    use crate::own_target;
+    use crate::support_own_target as own_target;
     use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::sync::mpsc;

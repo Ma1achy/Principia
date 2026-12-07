@@ -14,7 +14,7 @@ experimental = ["wrapper-scripts"]
 # build alone outlasted the 600 s timer on its child (R-214; gate.yml run 38598243202, 699 s). Applied per R-369.
 [[profile.default.overrides]]
 filter = """
-    (binary_id(=validation::expected_message) & test(/^workspace_doctests::/))
+    (binary_id(=validation::expected_message) & test(/^expected_message::workspace_doctests::/))
     | (binary_id(xtask::controls) & test(/^controls_on_this_workspace_skips_gui/))
     | (binary_id(xtask::deps) & test(=graph::cargo_xtask_alias_runs_deps))
     | (binary_id(xtask::screenshot) & test(/^screenshot_gui_surface/))
@@ -62,8 +62,7 @@ threads-required = "num-test-threads"
 [[profile.default.overrides]]
 filter = """
     (binary_id(=render::cpu) & test(/^roundtrip_preset::/))
-    | binary_id(=validation::roundtrip_preset)
-    | binary_id(=validation::roundtrip_preset_golden)
+    | (binary_id(=validation::gpu_scenes) & test(/^roundtrip_preset(_golden)?::/))
     | binary_id(=xtask::fragment_wgsl)
 """
 priority = 50
@@ -96,14 +95,14 @@ priority = 100
 # 6 Nov 2026, outside the rulings report.
 [[profile.default.overrides]]
 filter = """
-    test(/^([a-z0-9_]+::)?projection_parity_/)
-    | test(/^([a-z0-9_]+::)?drift_/)
-    | test(/^([a-z0-9_]+::)?golden_scene_/)
+    test(/^([a-z0-9_]+::)*projection_parity_/)
+    | test(/^([a-z0-9_]+::)*drift_/)
+    | test(/^([a-z0-9_]+::)*golden_scene_/)
     | test(/^look_colour::/)
-    | test(/^([a-z0-9_]+::)?com_projection_/)
-    | test(/^([a-z0-9_]+::)?close_encounter_drift_/)
-    | test(/^([a-z0-9_]+::)?invariant_monitor_/)
-    | test(/^([a-z0-9_]+::)?fixtures_/)
+    | test(/^([a-z0-9_]+::)*com_projection_/)
+    | test(/^([a-z0-9_]+::)*close_encounter_drift_/)
+    | test(/^([a-z0-9_]+::)*invariant_monitor_/)
+    | test(/^([a-z0-9_]+::)*fixtures_/)
     | test(/^stored_values_no_nan/)
 """
 priority = 75
@@ -115,8 +114,7 @@ priority = 75
 # survivor still runs every one. Applied per R-369.
 [[profile.default.overrides]]
 filter = """
-    binary_id(=validation::cross_backend_inputs)
-    | binary_id(=validation::cross_backend)
+    (binary_id(=validation::cross_backend_cpu) & test(/^cross_backend(_inputs)?::/))
     | (binary_id(=kernel::cpu) & test(/^branch_read::/))
 """
 priority = 80
@@ -176,23 +174,12 @@ xtask-cargo = { max-threads = 1 }
 [profile.ci]
 default-filter = """
     not (
-        binary_id(=validation::toolchain)
-        | binary_id(=validation::codegen_selftest)
-        | binary_id(=validation::bringup)
+        binary_id(=validation::gpu_kernel)
         | binary_id(=engine::gpu_kernel)
-        | binary_id(=validation::loop_shape)
-        | binary_id(=validation::cross_backend_gpu)
-        | binary_id(=validation::decode_f32_eps_gpu)
-        | binary_id(=validation::invariant_gradient_gpu)
-        | binary_id(=validation::agreement_preset_gpu)
-        | binary_id(=validation::one_projection_agreement_gpu)
-        | binary_id(=validation::parity_harness_gpu)
-        | binary_id(=validation::tier_n_gpu)
-        | binary_id(=validation::tier_l_gpu)
         | binary_id(=xtask::build_kernel)
         | binary_id(=xtask::fragment_wgsl)
         | binary_id(=xtask::hold_gated)
-        | (binary_id(=validation::expected_message) & test(/^workspace_doctests::/))
+        | (binary_id(=validation::expected_message) & test(/^expected_message::workspace_doctests::/))
         | (binary_id(=xtask::controls) & test(/^controls_on_this_workspace_skips_gui/))
         | (binary_id(=xtask::deps) & test(=graph::cargo_xtask_alias_runs_deps))
         | (binary_id(=xtask::golden) & test(=list::ci_list_lists_golden_cases_without_a_device))
@@ -222,7 +209,7 @@ success-output = "immediate"
 [profile.ci-workspace]
 fail-fast = false
 default-filter = """
-    (binary_id(=validation::expected_message) & test(/^workspace_doctests::/))
+    (binary_id(=validation::expected_message) & test(/^expected_message::workspace_doctests::/))
     | (binary_id(=xtask::controls) & test(/^controls_on_this_workspace_skips_gui/))
     | (binary_id(=xtask::deps) & test(=graph::cargo_xtask_alias_runs_deps))
     | (binary_id(=xtask::golden) & test(=list::ci_list_lists_golden_cases_without_a_device))
@@ -232,18 +219,8 @@ default-filter = """
 [profile.gpu-kernel]
 fail-fast = false
 default-filter = """
-    binary_id(=validation::toolchain)
-    | binary_id(=validation::codegen_selftest)
-    | binary_id(=validation::bringup)
+    binary_id(=validation::gpu_kernel)
     | binary_id(=engine::gpu_kernel)
-    | binary_id(=validation::loop_shape)
-    | binary_id(=validation::cross_backend_gpu)
-    | binary_id(=validation::decode_f32_eps_gpu)
-    | binary_id(=validation::invariant_gradient_gpu)
-    | binary_id(=validation::agreement_preset_gpu)
-    | binary_id(=validation::parity_harness_gpu)
-    | binary_id(=validation::tier_n_gpu)
-    | binary_id(=validation::tier_l_gpu)
     | binary_id(=xtask::build_kernel)
     | binary_id(=xtask::fragment_wgsl)
     | binary_id(=xtask::hold_gated)
@@ -252,7 +229,7 @@ default-filter = """
 # Tier N's measured spreads: `tier_n_gpu` prints each class's spread and the rows of the tolerance file for
 # the adapter it ran on, which the gpu-kernel job shows on success.
 [[profile.gpu-kernel.overrides]]
-filter = "binary_id(=validation::tier_n_gpu)"
+filter = "binary_id(=validation::gpu_kernel) & test(/^tier_n_gpu::/)"
 success-output = "immediate"
 
 # Decoder test 12's measurements on lavapipe (TASK-M2-24, physics review F3): `decode_cross_backend_continuous` prints
@@ -303,7 +280,7 @@ success-output = "immediate"
 # The parity harness's differences between the GPU, the CPU at f32 and the CPU at f64, which its tests print and never
 # assert on, shown on success so each backend's numbers stay in its log.
 [[profile.gpu-kernel.overrides]]
-filter = "binary_id(=validation::parity_harness_gpu) | binary_id(=validation::tier_l_gpu)"
+filter = "binary_id(=validation::gpu_kernel) & test(/^(parity_harness_gpu|tier_l_gpu)::/)"
 success-output = "immediate"
 
 # The Windows runner's `win-vulkan` (`.github/workflows/win-gpu.yml`, TASK-M0-88). Twelve tests are reported there, not
@@ -324,12 +301,12 @@ default-filter = """
         test(=build_kernel_runs_in_ci)
         | test(=gpu::tests::compute_fast_math_off_is_correctly_rounded)
         | test(=gpu::tests::compute_fast_math_switch_acts)
-        | test(=compute_fast_math_default_off)
-        | test(=compute_fast_math_header_is_the_dispatch)
-        | test(=compute_fast_math_off_fuzzed_exact)
-        | test(=compute_fast_math_off_halfway_exact)
-        | test(=compute_fast_math_off_halfway_exact::negative_control)
-        | test(=compute_fast_math_switch_per_backend)
+        | test(=compute_fast_math::compute_fast_math_default_off)
+        | test(=compute_fast_math::compute_fast_math_header_is_the_dispatch)
+        | test(=compute_fast_math::compute_fast_math_off_fuzzed_exact)
+        | test(=compute_fast_math::compute_fast_math_off_halfway_exact)
+        | test(=compute_fast_math::compute_fast_math_off_halfway_exact::negative_control)
+        | test(=compute_fast_math::compute_fast_math_switch_per_backend)
         | test(=golden_halfway_automatic_matches_backend_reference)
         | test(=golden_halfway_quantised_matches_backend_reference)
         | test(=golden_halfway_quantised_matches_backend_reference::negative_control)
@@ -342,12 +319,12 @@ default-filter = """
     test(=build_kernel_runs_in_ci)
     | test(=gpu::tests::compute_fast_math_off_is_correctly_rounded)
     | test(=gpu::tests::compute_fast_math_switch_acts)
-    | test(=compute_fast_math_default_off)
-    | test(=compute_fast_math_header_is_the_dispatch)
-    | test(=compute_fast_math_off_fuzzed_exact)
-    | test(=compute_fast_math_off_halfway_exact)
-    | test(=compute_fast_math_off_halfway_exact::negative_control)
-    | test(=compute_fast_math_switch_per_backend)
+    | test(=compute_fast_math::compute_fast_math_default_off)
+    | test(=compute_fast_math::compute_fast_math_header_is_the_dispatch)
+    | test(=compute_fast_math::compute_fast_math_off_fuzzed_exact)
+    | test(=compute_fast_math::compute_fast_math_off_halfway_exact)
+    | test(=compute_fast_math::compute_fast_math_off_halfway_exact::negative_control)
+    | test(=compute_fast_math::compute_fast_math_switch_per_backend)
     | test(=golden_halfway_automatic_matches_backend_reference)
     | test(=golden_halfway_quantised_matches_backend_reference)
     | test(=golden_halfway_quantised_matches_backend_reference::negative_control)
@@ -360,18 +337,18 @@ default-filter = """
 [profile.win-gpu-kernel]
 fail-fast = false
 default-filter = """
-    binary_id(=validation::toolchain)
-    | binary_id(=validation::codegen_selftest)
-    | binary_id(=validation::bringup)
+    (binary_id(=validation::gpu_kernel) & test(/^toolchain::/))
+    | (binary_id(=validation::gpu_kernel) & test(/^codegen_selftest::/))
+    | (binary_id(=validation::gpu_kernel) & test(/^bringup::/))
+    | (binary_id(=validation::gpu_kernel) & test(/^loop_shape::/))
+    | (binary_id(=validation::gpu_kernel) & test(/^cross_backend_gpu::/))
+    | (binary_id(=validation::gpu_kernel) & test(/^decode_f32_eps_gpu::/))
+    | (binary_id(=validation::gpu_kernel) & test(/^invariant_gradient_gpu::/))
+    | (binary_id(=validation::gpu_kernel) & test(/^agreement_preset_gpu::/))
+    | (binary_id(=validation::gpu_kernel) & test(/^parity_harness_gpu::/))
+    | (binary_id(=validation::gpu_kernel) & test(/^tier_l_gpu::/))
     | binary_id(=engine::gpu_kernel)
     | binary_id(=engine::builtin_trig_gpu)
-    | binary_id(=validation::loop_shape)
-    | binary_id(=validation::cross_backend_gpu)
-    | binary_id(=validation::decode_f32_eps_gpu)
-    | binary_id(=validation::invariant_gradient_gpu)
-    | binary_id(=validation::agreement_preset_gpu)
-    | binary_id(=validation::parity_harness_gpu)
-    | binary_id(=validation::tier_l_gpu)
     | (binary_id(=xtask::build_kernel) & test(/^spirv_module::/))
     | binary_id(=xtask::fragment_wgsl)
     | binary_id(=xtask::hold_gated)
@@ -402,7 +379,7 @@ filter = "binary_id(=engine::builtin_trig_gpu)"
 success-output = "immediate"
 
 [[profile.win-gpu-kernel.overrides]]
-filter = "binary_id(=validation::parity_harness_gpu)"
+filter = "binary_id(=validation::gpu_kernel) & test(/^parity_harness_gpu::/)"
 success-output = "immediate"
 
 [[profile.win-gpu-kernel.overrides]]
@@ -448,9 +425,9 @@ success-output = "immediate"
 # here, and the pull request's path keeps them blocking. Applied per R-369/R-812.
 [profile.gpu-smoke]
 default-filter = """
-    (binary_id(=validation::toolchain) & test(=toolchain_trivial_kernel))
-    | (binary_id(=validation::bringup) & test(=bringup_pattern_spirv))
-    | (binary_id(=validation::codegen_selftest) & test(=codegen_selftest_pack_unpack_wgsl_gpu))
+    (binary_id(=validation::gpu_kernel) & test(=toolchain::toolchain_trivial_kernel))
+    | (binary_id(=validation::gpu_kernel) & test(=bringup::bringup_pattern_spirv))
+    | (binary_id(=validation::gpu_kernel) & test(=codegen_selftest::codegen_selftest_pack_unpack_wgsl_gpu))
     | (binary_id(=engine::gpu_kernel) & test(=decode_stage_gpu::decode_stage_tanh_range))
     | (binary_id(=engine::gpu_kernel) & test(=canon_gpu::canonicaliser_seam_sweep))
     | (binary_id(=engine::gpu_kernel) & test(=encode_gpu::encode_beta_signed_zero))
@@ -458,9 +435,9 @@ default-filter = """
     | (binary_id(=engine::gpu_kernel) & test(=per_pixel_mass_gpu::per_pixel_mass_garbage_uniform))
     | (binary_id(=engine::gpu_kernel) & test(=lock_gpu::lock_kernel_uniform_identical_gpu))
     | (binary_id(=engine::gpu_kernel) & test(=arctan_gpu::arctan_gpu_is_cpu))
-    | (binary_id(=validation::agreement_preset_gpu) & test(=agreement_preset_twin))
+    | (binary_id(=validation::gpu_kernel) & test(=agreement_preset_gpu::agreement_preset_twin))
     | (binary_id(=engine::gpu_kernel) & test(=decode_cross_backend::decode_parity_m01_crossings))
-    | (binary_id(=validation::parity_harness_gpu) & test(=three_pairs_hamiltonian))
+    | (binary_id(=validation::gpu_kernel) & test(=parity_harness_gpu::three_pairs_hamiltonian))
     | (binary_id(=xtask::build_kernel) & not test(=build_kernel_runs_in_ci) & not test(=build_kernel_listed_in_ci))
     | binary_id(=xtask::fragment_wgsl)
     | (binary_id(=validation) & test(/^gpu::tests::(metal_hosted_probe|compute_fast_math_|gpu_harness_)/))

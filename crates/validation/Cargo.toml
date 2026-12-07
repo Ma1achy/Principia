@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+# The integration tests are twelve binaries: one `tests/<group>/main.rs` per group, a module per file, so the crate links
+# a dozen test executables rather than one per file. `process`, `expected_message` and `gpu_kernel` stay apart
+# for the reasons in their `main.rs`; the three long or recorded suites are one binary each.
+autotests = false
+
 [dependencies]
 ledger = { path = "../ledger" }
 kernel = { path = "../kernel" }
@@ -40,6 +45,56 @@ controls = []
 # builds on Windows only; with it, `PRIN_GPU_BACKEND=dx12` selects DX12 in `GpuHarness`, and without it `dx12` is
 # refused. No required or hosted CI job builds it.
 dx12 = ["wgpu/dx12", "engine/dx12"]
+
+[[test]]
+name = "gpu_kernel"
+path = "tests/gpu_kernel/main.rs"
+
+[[test]]
+name = "expected_message"
+path = "tests/expected_message/main.rs"
+
+[[test]]
+name = "process"
+path = "tests/process/main.rs"
+
+[[test]]
+name = "gpu_scenes"
+path = "tests/gpu_scenes/main.rs"
+
+[[test]]
+name = "cross_backend_cpu"
+path = "tests/cross_backend_cpu/main.rs"
+
+[[test]]
+name = "gate_runner"
+path = "tests/gate_runner/main.rs"
+
+[[test]]
+name = "gates_integrator"
+path = "tests/gates_integrator/main.rs"
+
+[[test]]
+name = "gates_charts"
+path = "tests/gates_charts/main.rs"
+
+[[test]]
+name = "references"
+path = "tests/references/main.rs"
+
+# The long runs (`-- --ignored` in release): their commands are written down by name, so each is its own binary.
+[[test]]
+name = "heggie_image_closure"
+path = "tests/heggie_image_closure.rs"
+
+[[test]]
+name = "escape_view_truth"
+path = "tests/escape_view_truth.rs"
+
+# Its recorded goldens name the command that wrote them (`--test mirror_step_baseline`).
+[[test]]
+name = "mirror_step_baseline"
+path = "tests/mirror_step_baseline.rs"
 
 # The subprocess bodies the tests spawn, out of libtest.
 [[bin]]

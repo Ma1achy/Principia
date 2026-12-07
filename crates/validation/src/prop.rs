@@ -97,7 +97,7 @@ pub fn run<S: Strategy>(strategy: &S, test: impl Fn(S::Value) -> Result<(), Test
     }
 }
 
-/// The checks of `prop::tests`, which `tests/controls.rs` calls so that each control runs its test's own check, not a
+/// The checks of `prop::tests`, which `tests/expected_message/controls.rs` calls so that each control runs its test's own check, not a
 /// copy of it (REQ-VAL-158; R-215).
 #[cfg(any(test, feature = "controls"))]
 pub mod checks {

@@ -1,5 +1,5 @@
 //! The bring-up check and its f64 narrowing, on the kernel's native writer (colour_composition Appendix A;
-//! REQ-TOOL-015; R-973's `coll_floor_bits`, which the pattern leaves zero). The GPU readback (`tests/bringup.rs`) needs
+//! `coll_floor_bits`, which the pattern leaves zero). The GPU readback (`tests/gpu_kernel/bringup.rs`) needs
 //! the built kernel; this runs `validation::bringup::check` and `narrow` on the CPU, so a fault in either fails here
 //! without a GPU.
 

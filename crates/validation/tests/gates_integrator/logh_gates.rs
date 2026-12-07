@@ -1,6 +1,6 @@
 //! logH's arms of `hamiltonian-fd` and `separation-floor` (`validation::logh`): their verdicts at and past their
 //! thresholds, their draws, their controls and their refusals, beside Heggie's and Aarseth–Zare's
-//! (`tests/heggie_gates.rs`, which also runs the gates' fixtures, logH's among them). Each criterion was written
+//! (`tests/gates_integrator/heggie_gates.rs`, which also runs the gates' fixtures, logH's among them). Each criterion was written
 //! before its first run.
 
 use std::path::{Path, PathBuf};

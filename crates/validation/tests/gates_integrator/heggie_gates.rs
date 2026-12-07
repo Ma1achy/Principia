@@ -965,7 +965,7 @@ negative_control!(
 /// the draw's first three values.
 fn check_draws(swap: bool) {
     for occupant in FdOccupant::ALL {
-        // logH's draws, on their own ranges, are `logh_fd_draws`' (`tests/logh_gates.rs`).
+        // logH's draws, on their own ranges, are `logh_fd_draws`' (`tests/gates_integrator/logh_gates.rs`).
         if matches!(occupant, FdOccupant::LogH | FdOccupant::LogHTtl) {
             continue;
         }

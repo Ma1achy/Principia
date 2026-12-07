@@ -35,7 +35,11 @@ fn files() -> Vec<PathBuf> {
         }
     }
     out.push(root().join("crates/validation/src/gate/tier_n.rs"));
-    for t in ["tier_b.rs", "tier_n.rs", "tier_n_gpu.rs"] {
+    for t in [
+        "gpu_scenes/tier_b.rs",
+        "cross_backend_cpu/tier_n.rs",
+        "gpu_kernel/tier_n_gpu.rs",
+    ] {
         out.push(root().join("crates/validation/tests").join(t));
     }
     out

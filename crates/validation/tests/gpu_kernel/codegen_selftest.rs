@@ -21,7 +21,7 @@ use validation::gpu::{first_mismatch, GpuHarness, Prepared};
 use validation::{negative_control, prop};
 
 /// The generated fragment unpack layer, and the self-test entry point appended to it.
-const GENERATED: &str = include_str!("../../render/frag/generated/payload_unpack.wgsl");
+const GENERATED: &str = include_str!("../../../render/frag/generated/payload_unpack.wgsl");
 const ENTRY_WGSL: &str = include_str!("codegen_selftest.wgsl");
 const ENTRY: &str = "codegen_selftest_unpack";
 /// The WGSL entry point naga names for `kernel::toolchain::pack_unpack`.
@@ -839,7 +839,7 @@ mod generated_code_edges {
     use validation::gpu::GpuHarness;
     use validation::{negative_control, prop};
 
-    const GENERATED: &str = include_str!("../../render/frag/generated/payload_unpack.wgsl");
+    const GENERATED: &str = include_str!("../../../render/frag/generated/payload_unpack.wgsl");
 
     /// This file's entry point: `out[i]` is the accessor `sel[i]` names applied to `word[i]`, `arg[i]` the
     /// `horizon_steps` of the fractions. f32 results as their bits; a bool as 0/1.

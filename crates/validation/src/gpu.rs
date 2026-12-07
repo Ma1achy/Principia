@@ -820,7 +820,7 @@ pub fn first_mismatch(expected: &[u32], got: &[u32]) -> Option<usize> {
     expected.iter().zip(got).position(|(a, b)| a != b)
 }
 
-/// The checks of `gpu::tests`, and the inputs they share with their controls, which `tests/controls.rs` calls so that
+/// The checks of `gpu::tests`, and the inputs they share with their controls, which `tests/expected_message/controls.rs` calls so that
 /// each control runs its test's own check, not a copy of it (REQ-VAL-158, REQ-VAL-159; R-215, R-218).
 #[cfg(any(test, feature = "controls"))]
 pub mod checks {

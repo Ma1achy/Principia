@@ -13,7 +13,7 @@
 //! **The tolerance** is the register's `literature_import_tol` (REQ-VAL-120, proposed by this task, provisional until
 //! the M2 gate), `k` in `k·ε` relative at f64.
 
-#[path = "support/scratch.rs"]
+#[path = "../support/scratch.rs"]
 mod scratch;
 
 use std::path::Path;
@@ -928,7 +928,7 @@ negative_control!(
 
 /// The import's rows, conserved quantities and region D, rederived independently of the import.
 mod independent_rederivation {
-    use crate::scratch;
+    use crate::literature_import::scratch;
     use std::path::{Path, PathBuf};
 
     use kernel::decode::Ic;

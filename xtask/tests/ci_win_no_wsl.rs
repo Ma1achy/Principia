@@ -976,7 +976,7 @@ fn check_reach(workflow: &str, nextest: &str, tree: &Tree) {
     for want in [
         "xtask/tests/runner_security.rs",
         "crates/engine/tests/canon_gpu.rs",
-        "crates/validation/tests/codegen_selftest.rs",
+        "crates/validation/tests/gpu_kernel/codegen_selftest.rs",
         "xtask/tests/build_kernel.rs",
     ] {
         assert!(
