@@ -17,8 +17,8 @@
 //! - Each has a control that writes only the chart's id: the chart read back is not the one written and the states
 //!   differ.
 
-mod path_shim;
-mod path_support;
+use crate::path_shim;
+use crate::path_support;
 
 use engine::chart_authoring::composed::{Charts, Composed};
 use engine::chart_authoring::registry::{

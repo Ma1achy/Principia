@@ -47,7 +47,7 @@ use kernel::generated::links::Defaults;
 use validation::first_slice::{Preset, GRIDS, SIDE};
 use validation::negative_control;
 
-mod path_shim;
+use crate::path_shim;
 use path_shim::sim_of;
 
 const SCAN: usize = 16;

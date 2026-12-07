@@ -27,7 +27,7 @@
 //! stand-in the first measurement ran on before the default occupant was built, labelled so in the report. Both at
 //! the cap dispatch admits, `T = 200` (`T_HORIZON_MAX`), the longest a march may run to end in another class, on every
 //! 16th sample across and up (a 16 × 16 sub-lattice of each quad), in a release build: the report's run, `cargo test
-//! --release -p engine --test first_slice -- --nocapture first_slice_measure`. The debug suite leaves them out, within
+//! --release -p engine --test measurements -- --nocapture first_slice_measure`. The debug suite leaves them out, within
 //! its per-test limits, and proves the arm can fire instead (`first_slice_arm_can_fire`). Each march reads the key's
 //! collision threshold, Part 3's default `r_coll = 1e-3` (`first_slice_march_collides`), and the wrapper's cadence
 //! labels escape (`first_slice_march_escapes`), so a march may end in collision, escape or bounded at the horizon (a
@@ -46,8 +46,7 @@
 //!
 //! **Domain** (pitfalls §10): each decode at its fixed chart and window; each march from its record alone.
 
-#[path = "first_slice/measure.rs"]
-mod measure;
+use crate::measure;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -1091,7 +1090,7 @@ fn full_stride() -> usize {
 
 /// The measurement with the integrated arms on every sample of every grid (or every `FIRST_SLICE_ARM_STRIDE`th), all
 /// three charts. At stride 1 it is some 65 536 marches per occupant per grid, hours of CPU: `cargo test --release -p
-/// engine --test first_slice -- --ignored --nocapture first_slice_measure_full_grid`.
+/// engine --test measurements -- --ignored --nocapture first_slice_measure_full_grid`.
 #[test]
 #[ignore = "full grid: run on the Mac"]
 fn first_slice_measure_full_grid() {

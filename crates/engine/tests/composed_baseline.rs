@@ -15,7 +15,7 @@
 //!
 //! **Control**: one mantissa bit of one decoded momentum flipped before the operations. It must fail.
 
-mod path_support;
+use crate::path_support;
 
 use std::collections::BTreeMap;
 
@@ -116,7 +116,7 @@ fn check(flip: fn(&mut Ic<f64>), plain: bool) {
     if std::env::var_os("PRINCIPIA_BLESS_INVERSES_BASELINE").is_some() && plain {
         let value = serde_json::json!({
             "what": "Each chart's encode, exact and partial lookup and ingest at fixed inputs, FNV-1a 64 of the results' Debug text (crates/engine/tests/composed_baseline.rs), recorded from the per-chart calls before the composition.",
-            "command": "PRINCIPIA_BLESS_INVERSES_BASELINE=1 cargo test -p engine --test composed_baseline",
+            "command": "PRINCIPIA_BLESS_INVERSES_BASELINE=1 cargo test -p engine --test goldens composed_baseline::",
             "words": actual,
         });
         let text = serde_json::to_string_pretty(&value).expect("JSON") + "\n";

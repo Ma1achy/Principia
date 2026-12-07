@@ -47,7 +47,7 @@ use kernel::physics::energy::energy;
 use kernel::physics::pairs::PairGeom;
 use validation::negative_control;
 
-mod path_shim;
+use crate::path_shim;
 use path_shim::sim_of;
 
 type Latent = LatentLeaves<Defaults>;

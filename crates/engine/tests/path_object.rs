@@ -20,7 +20,7 @@
 //!
 //! The criteria are written before the first run: every comparison is of the views' bytes, exactly.
 
-mod path_shim;
+use crate::path_shim;
 
 use engine::contract::sim_config::Plane;
 use engine::nav::directions::hidden;

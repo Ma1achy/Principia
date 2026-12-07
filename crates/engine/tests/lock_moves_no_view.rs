@@ -26,8 +26,8 @@
 //! **Controls**: a lock that re-centres (the centre-on-pin setting on) fails the first; a tilt about the centre with an
 //! off-centre pin (the latent tilt without its re-solve; the curved tilt about the window's centre) fails the second.
 
-mod path_shim;
-mod path_support;
+use crate::path_shim;
+use crate::path_support;
 
 use engine::contract::sim_config::{Latent, Plane, Window};
 use engine::lock::point;

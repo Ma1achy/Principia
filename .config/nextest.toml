@@ -179,23 +179,8 @@ default-filter = """
         binary_id(=validation::toolchain)
         | binary_id(=validation::codegen_selftest)
         | binary_id(=validation::bringup)
-        | binary_id(=engine::decode_stage_gpu)
-        | binary_id(=engine::canon_gpu)
-        | binary_id(=engine::invariant_gpu)
-        | binary_id(=engine::encode_gpu)
-        | binary_id(=engine::per_pixel_mass_gpu)
-        | binary_id(=engine::decode_cross_backend)
-        | binary_id(=engine::lock_gpu)
-        | binary_id(=engine::arctan_gpu)
-        | binary_id(=engine::cos_half_pi_gpu)
-        | binary_id(=engine::branch_read_gpu)
-        | binary_id(=engine::first_slice_gpu)
-        | binary_id(=engine::flat_grid)
-        | binary_id(=engine::flat_grid_gpu)
-        | binary_id(=engine::chunked_march_gpu)
+        | binary_id(=engine::gpu_kernel)
         | binary_id(=validation::loop_shape)
-        | binary_id(=engine::baked_cap_gpu)
-        | binary_id(=engine::region_d_variant_gpu)
         | binary_id(=validation::cross_backend_gpu)
         | binary_id(=validation::decode_f32_eps_gpu)
         | binary_id(=validation::invariant_gradient_gpu)
@@ -250,23 +235,8 @@ default-filter = """
     binary_id(=validation::toolchain)
     | binary_id(=validation::codegen_selftest)
     | binary_id(=validation::bringup)
-    | binary_id(=engine::decode_stage_gpu)
-    | binary_id(=engine::canon_gpu)
-    | binary_id(=engine::invariant_gpu)
-    | binary_id(=engine::encode_gpu)
-    | binary_id(=engine::per_pixel_mass_gpu)
-    | binary_id(=engine::decode_cross_backend)
-    | binary_id(=engine::lock_gpu)
-    | binary_id(=engine::arctan_gpu)
-    | binary_id(=engine::cos_half_pi_gpu)
-    | binary_id(=engine::branch_read_gpu)
-    | binary_id(=engine::first_slice_gpu)
-    | binary_id(=engine::flat_grid)
-    | binary_id(=engine::flat_grid_gpu)
-    | binary_id(=engine::chunked_march_gpu)
+    | binary_id(=engine::gpu_kernel)
     | binary_id(=validation::loop_shape)
-    | binary_id(=engine::baked_cap_gpu)
-    | binary_id(=engine::region_d_variant_gpu)
     | binary_id(=validation::cross_backend_gpu)
     | binary_id(=validation::decode_f32_eps_gpu)
     | binary_id(=validation::invariant_gradient_gpu)
@@ -290,44 +260,44 @@ success-output = "immediate"
 # success, so REQ-DEC-043's proposal record (`validation::decode_f32_eps`) can cite the backend's numbers. Applied per
 # R-369.
 [[profile.gpu-kernel.overrides]]
-filter = "binary_id(=engine::decode_cross_backend) & test(=decode_cross_backend_continuous)"
+filter = "binary_id(=engine::gpu_kernel) & test(=decode_cross_backend::decode_cross_backend_continuous)"
 success-output = "immediate"
 
 # The same for `cross_backend_charts::gpu_canon_turn` (`engine/tests/decode_cross_backend.rs`), which prints `C`'s worst against f64
 # on the job's backend: REQ-DEC-043's record cites lavapipe's value for that domain too (physics review 5599301723 F1).
 # It changes only what is shown; the test and its filter are as before. Applied per R-369.
 [[profile.gpu-kernel.overrides]]
-filter = "binary_id(=engine::decode_cross_backend) & test(=cross_backend_charts::gpu_canon_turn)"
+filter = "binary_id(=engine::gpu_kernel) & test(=decode_cross_backend::cross_backend_charts::gpu_canon_turn)"
 success-output = "immediate"
 
 # The flat grid's CPU/GPU agreement and frame times on the job's backend: the survey's tests print them, and the job
 # shows them on success, so the PR can cite lavapipe's numbers.
 [[profile.gpu-kernel.overrides]]
-filter = "binary_id(=engine::flat_grid_gpu)"
+filter = "binary_id(=engine::gpu_kernel) & test(/^flat_grid_gpu::/)"
 success-output = "immediate"
 
 # The kernel's own f32 `atan2` on the job's backend (RQ-628): `arctan_gpu_is_cpu` prints the GPU's accuracy against f64
 # `atan2` on each sweep, shown on success, so lavapipe's run records it. It changes only what is shown. Applied per
 # R-369.
 [[profile.gpu-kernel.overrides]]
-filter = "binary_id(=engine::arctan_gpu) & test(=arctan_gpu_is_cpu)"
+filter = "binary_id(=engine::gpu_kernel) & test(=arctan_gpu::arctan_gpu_is_cpu)"
 success-output = "immediate"
 
 # The decode's own `cos` near `π/2` on the job's backend: `gpu_cos_near_half_pi` prints the worst relative error per
 # band, shown on success.
 [[profile.gpu-kernel.overrides]]
-filter = "binary_id(=engine::cos_half_pi_gpu) & test(=gpu_cos_near_half_pi)"
+filter = "binary_id(=engine::gpu_kernel) & test(=cos_half_pi_gpu::gpu_cos_near_half_pi)"
 success-output = "immediate"
 
 # V1's decode time, a warped axis's against the linear arm, printed and never asserted, shown on success so each
 # backend's reading stays in its log.
 [[profile.gpu-kernel.overrides]]
-filter = "binary_id(=engine::baked_cap_gpu) & test(=baked_cap_v1_decode_time)"
+filter = "binary_id(=engine::gpu_kernel) & test(=baked_cap_gpu::baked_cap_v1_decode_time)"
 success-output = "immediate"
 
 # Region D's baked entry against the CPU at f32: the worst eps per quantity and the bitwise count, printed on success.
 [[profile.gpu-kernel.overrides]]
-filter = "binary_id(=engine::region_d_variant_gpu) & test(=region_d_variant_gpu)"
+filter = "binary_id(=engine::gpu_kernel) & test(=region_d_variant_gpu::region_d_variant_gpu)"
 success-output = "immediate"
 
 # The parity harness's differences between the GPU, the CPU at f32 and the CPU at f64, which its tests print and never
@@ -393,24 +363,9 @@ default-filter = """
     binary_id(=validation::toolchain)
     | binary_id(=validation::codegen_selftest)
     | binary_id(=validation::bringup)
-    | binary_id(=engine::decode_stage_gpu)
-    | binary_id(=engine::canon_gpu)
-    | binary_id(=engine::invariant_gpu)
-    | binary_id(=engine::encode_gpu)
-    | binary_id(=engine::per_pixel_mass_gpu)
-    | binary_id(=engine::decode_cross_backend)
-    | binary_id(=engine::lock_gpu)
-    | binary_id(=engine::arctan_gpu)
-    | binary_id(=engine::cos_half_pi_gpu)
+    | binary_id(=engine::gpu_kernel)
     | binary_id(=engine::builtin_trig_gpu)
-    | binary_id(=engine::branch_read_gpu)
-    | binary_id(=engine::first_slice_gpu)
-    | binary_id(=engine::flat_grid)
-    | binary_id(=engine::flat_grid_gpu)
-    | binary_id(=engine::chunked_march_gpu)
     | binary_id(=validation::loop_shape)
-    | binary_id(=engine::baked_cap_gpu)
-    | binary_id(=engine::region_d_variant_gpu)
     | binary_id(=validation::cross_backend_gpu)
     | binary_id(=validation::decode_f32_eps_gpu)
     | binary_id(=validation::invariant_gradient_gpu)
@@ -420,26 +375,26 @@ default-filter = """
     | (binary_id(=xtask::build_kernel) & test(/^spirv_module::/))
     | binary_id(=xtask::fragment_wgsl)
     | binary_id(=xtask::hold_gated)
-    | binary_id(=engine::path_bitwise)
+    | (binary_id(=engine::goldens) & test(/^path_bitwise::/))
 """
 # Beyond gpu-kernel's list, `engine::path_bitwise`, no GPU test: the chart path's digests bit for bit against the
 # baseline recorded on Linux, so the same bits are checked on Windows too; the `ci` profile runs it on Linux.
 
 # The measurements gpu-kernel shows on success, shown here too, so the card's numbers stay in its log.
 [[profile.win-gpu-kernel.overrides]]
-filter = "binary_id(=engine::decode_cross_backend) & test(=decode_cross_backend_continuous)"
+filter = "binary_id(=engine::gpu_kernel) & test(=decode_cross_backend::decode_cross_backend_continuous)"
 success-output = "immediate"
 
 [[profile.win-gpu-kernel.overrides]]
-filter = "binary_id(=engine::decode_cross_backend) & test(=cross_backend_charts::gpu_canon_turn)"
+filter = "binary_id(=engine::gpu_kernel) & test(=decode_cross_backend::cross_backend_charts::gpu_canon_turn)"
 success-output = "immediate"
 
 [[profile.win-gpu-kernel.overrides]]
-filter = "binary_id(=engine::arctan_gpu) & test(=arctan_gpu_is_cpu)"
+filter = "binary_id(=engine::gpu_kernel) & test(=arctan_gpu::arctan_gpu_is_cpu)"
 success-output = "immediate"
 
 [[profile.win-gpu-kernel.overrides]]
-filter = "binary_id(=engine::cos_half_pi_gpu) & test(=gpu_cos_near_half_pi)"
+filter = "binary_id(=engine::gpu_kernel) & test(=cos_half_pi_gpu::gpu_cos_near_half_pi)"
 success-output = "immediate"
 
 [[profile.win-gpu-kernel.overrides]]
@@ -451,11 +406,11 @@ filter = "binary_id(=validation::parity_harness_gpu)"
 success-output = "immediate"
 
 [[profile.win-gpu-kernel.overrides]]
-filter = "binary_id(=engine::baked_cap_gpu) & test(=baked_cap_v1_decode_time)"
+filter = "binary_id(=engine::gpu_kernel) & test(=baked_cap_gpu::baked_cap_v1_decode_time)"
 success-output = "immediate"
 
 [[profile.win-gpu-kernel.overrides]]
-filter = "binary_id(=engine::region_d_variant_gpu) & test(=region_d_variant_gpu)"
+filter = "binary_id(=engine::gpu_kernel) & test(=region_d_variant_gpu::region_d_variant_gpu)"
 success-output = "immediate"
 
 # The GPU smoke set (R-909, the owner's CI model, item 1: "lavapipe GPU smoke set; Metal smoke set on
@@ -496,15 +451,15 @@ default-filter = """
     (binary_id(=validation::toolchain) & test(=toolchain_trivial_kernel))
     | (binary_id(=validation::bringup) & test(=bringup_pattern_spirv))
     | (binary_id(=validation::codegen_selftest) & test(=codegen_selftest_pack_unpack_wgsl_gpu))
-    | (binary_id(=engine::decode_stage_gpu) & test(=decode_stage_tanh_range))
-    | (binary_id(=engine::canon_gpu) & test(=canonicaliser_seam_sweep))
-    | (binary_id(=engine::encode_gpu) & test(=encode_beta_signed_zero))
-    | (binary_id(=engine::invariant_gpu) & test(=invariant_seed_parity))
-    | (binary_id(=engine::per_pixel_mass_gpu) & test(=per_pixel_mass_garbage_uniform))
-    | (binary_id(=engine::lock_gpu) & test(=lock_kernel_uniform_identical_gpu))
-    | (binary_id(=engine::arctan_gpu) & test(=arctan_gpu_is_cpu))
+    | (binary_id(=engine::gpu_kernel) & test(=decode_stage_gpu::decode_stage_tanh_range))
+    | (binary_id(=engine::gpu_kernel) & test(=canon_gpu::canonicaliser_seam_sweep))
+    | (binary_id(=engine::gpu_kernel) & test(=encode_gpu::encode_beta_signed_zero))
+    | (binary_id(=engine::gpu_kernel) & test(=invariant_gpu::invariant_seed_parity))
+    | (binary_id(=engine::gpu_kernel) & test(=per_pixel_mass_gpu::per_pixel_mass_garbage_uniform))
+    | (binary_id(=engine::gpu_kernel) & test(=lock_gpu::lock_kernel_uniform_identical_gpu))
+    | (binary_id(=engine::gpu_kernel) & test(=arctan_gpu::arctan_gpu_is_cpu))
     | (binary_id(=validation::agreement_preset_gpu) & test(=agreement_preset_twin))
-    | (binary_id(=engine::decode_cross_backend) & test(=decode_parity_m01_crossings))
+    | (binary_id(=engine::gpu_kernel) & test(=decode_cross_backend::decode_parity_m01_crossings))
     | (binary_id(=validation::parity_harness_gpu) & test(=three_pairs_hamiltonian))
     | (binary_id(=xtask::build_kernel) & not test(=build_kernel_runs_in_ci) & not test(=build_kernel_listed_in_ci))
     | binary_id(=xtask::fragment_wgsl)

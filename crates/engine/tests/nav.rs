@@ -12,7 +12,7 @@
 //! - `oblique_slice_record` (REQ-CHART-016): the export of an oblique slice carries `q₁, q₂`; two raw tilts give the
 //!   second, not the composition.
 
-mod path_shim;
+use crate::path_shim;
 
 use engine::contract::canonical;
 use engine::contract::interface::EngineInterface;

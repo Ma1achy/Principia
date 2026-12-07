@@ -32,7 +32,7 @@
 //! the stored one.
 //!
 //! **To regenerate the golden on purpose** (the field's physics or its colours were meant to change):
-//! `PRINCIPIA_BLESS_GOLDEN_FRAME=1 cargo test -p engine --test golden_frame`, then look at the image's diff and commit
+//! `PRINCIPIA_BLESS_GOLDEN_FRAME=1 cargo test -p engine --test goldens golden_frame::`, then look at the image's diff and commit
 //! both files. Nothing rewrites them otherwise.
 
 use std::fmt::Write as _;

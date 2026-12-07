@@ -35,7 +35,7 @@ use kernel::generated::links::{Defaults, LinkParams};
 use validation::first_slice::{Preset, GRIDS};
 use validation::negative_control;
 
-mod path_shim;
+use crate::path_shim;
 use path_shim::sim_of;
 
 const TOLERANCE: f64 = 128.0 * f64::EPSILON;

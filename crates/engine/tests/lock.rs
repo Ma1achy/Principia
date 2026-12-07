@@ -23,7 +23,7 @@
 //!   chart group, and the lock's command, `z₀`, the lock group and the re-centred window sent under one history key, is
 //!   one history entry: one undo restores all three, and one redo sets them again.
 
-mod path_shim;
+use crate::path_shim;
 
 use engine::chart_authoring::charts::{nu_embed, NU_CURVE};
 use engine::chart_authoring::CurvePoint;

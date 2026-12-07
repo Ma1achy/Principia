@@ -2,7 +2,7 @@
   "centred": {
     "lock/set/skew/1": "7adbe901cee3fd25"
   },
-  "command": "PRINCIPIA_RECORD_ESCAPE_LIVE=1 cargo test -p engine --test path_bitwise path_live_images_only_where_an_image_is",
+  "command": "PRINCIPIA_RECORD_ESCAPE_LIVE=1 cargo test -p engine --test goldens path_bitwise::path_live_images_only_where_an_image_is",
   "images": {
     "lock/set/skew/1": "1602c297cbe85279",
     "pan/skew/2": "1444b9ee5910c544",

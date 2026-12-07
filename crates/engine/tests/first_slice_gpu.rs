@@ -12,8 +12,7 @@
 //!
 //! **Domain** (pitfalls §10): the decode alone, its inputs held fixed, on this machine's GPU backend.
 
-#[path = "first_slice/measure.rs"]
-mod measure;
+use crate::measure;
 
 use std::path::{Path, PathBuf};
 

@@ -2,6 +2,8 @@
 name = "engine"
 version.workspace = true
 edition.workspace = true
+# The integration tests are the binaries named below; `tests/cpu.rs` fails on a file none of them reaches.
+autotests = false
 publish.workspace = true
 
 [dependencies]
@@ -43,6 +45,35 @@ validation = { path = "../validation" }
 proptest = "1.11"
 # The golden frame's stored image (TASK-C1-02) is a PNG, read and written with the png crate render already brings in.
 png = "0.18"
+
+[[test]]
+name = "cpu"
+path = "tests/cpu.rs"
+
+# Needs the GPU kernel build; CI runs it only in the `gpu-kernel` profile, on the job that builds the kernel.
+[[test]]
+name = "gpu_kernel"
+path = "tests/gpu_kernel.rs"
+
+# Runs on every pull request's GPU without the kernel build, and its numbers are printed on success (nextest.toml).
+[[test]]
+name = "builtin_trig_gpu"
+path = "tests/builtin_trig_gpu.rs"
+
+# The bless commands name this binary, so a bless run rewrites only the committed baselines and images.
+[[test]]
+name = "goldens"
+path = "tests/goldens.rs"
+
+# Long and `#[ignore]`d runs, each with its own command.
+[[test]]
+name = "measurements"
+path = "tests/measurements.rs"
+
+# Runs cargo on a forged fixture tree.
+[[test]]
+name = "validated_chart"
+path = "tests/validated_chart.rs"
 
 # Under `controls`, each `negative_control!` in engine's tests compiles as a test (R-176).
 [features]

@@ -1,5 +1,5 @@
 {
-  "command": "PRINCIPIA_BLESS_INVERSES_BASELINE=1 cargo test -p engine --test composed_baseline",
+  "command": "PRINCIPIA_BLESS_INVERSES_BASELINE=1 cargo test -p engine --test goldens composed_baseline::",
   "what": "Each chart's encode, exact and partial lookup and ingest at fixed inputs, FNV-1a 64 of the results' Debug text (crates/engine/tests/composed_baseline.rs), recorded from the per-chart calls before the composition.",
   "words": {
     "Burrau/encode": "3578d5b748c238ea",
