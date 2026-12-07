@@ -25,8 +25,7 @@ use render::present::{self, Rgb};
 use validation::gpu::{BindingKind, GpuHarness};
 use validation::negative_control;
 
-#[path = "support/palettes.rs"]
-mod palettes;
+use super::palettes;
 use palettes::hex;
 
 /// The test entry appended to the prelude and the presentation layer.

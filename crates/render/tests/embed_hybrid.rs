@@ -882,7 +882,7 @@ fn bit_error(original: &Image, back: &Image) -> f64 {
 /// rotation back by the nearest whole degree, at 512²; rotation by `k` at 512² and 256², the canvas expanded and the
 /// corners cut; the half-degree residuals at 512² and 1024²; and the angle search's time. It asserts what the
 /// proposal rests on: `k = 25` recovers after every half-degree residual. Release only, ignored by default:
-/// `cargo test -p render --release --test embed_hybrid -- --ignored --nocapture embed_hybrid_default_k_evidence`.
+/// `cargo test -p render --release --test cpu -- --ignored --nocapture embed_hybrid_default_k_evidence`.
 #[test]
 #[ignore = "the R-71 evidence harness, minutes in release: run it with --ignored"]
 fn embed_hybrid_default_k_evidence() {

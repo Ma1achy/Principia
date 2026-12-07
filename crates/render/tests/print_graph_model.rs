@@ -16,9 +16,7 @@ use render::print::{NODES, PRESETS, WGSL};
 use validation::negative_control;
 
 // This file reads the fixture presets, not the fixture registry.
-#[allow(dead_code)]
-#[path = "support/print_fixtures.rs"]
-mod support;
+use super::print_fixtures as support;
 
 /// The design doc §4.1's graph, as the doc writes it.
 const LINOCUT: &str = r##"{
@@ -682,7 +680,7 @@ negative_control!(
 );
 
 mod print_graph_checks {
-    use crate::support;
+    use super::support;
     use std::collections::BTreeMap;
 
     use naga::valid::{Capabilities, ValidationFlags, Validator};

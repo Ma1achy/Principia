@@ -9,8 +9,7 @@ use render::print::ports::{validate, Feed, InputDefault, PortError, PortType, Wi
 use render::print::registry::Registry;
 use validation::negative_control;
 
-#[path = "support/print_fixtures.rs"]
-mod support;
+use super::print_fixtures as support;
 
 type Validator = fn(&Expanded, &Registry) -> Result<Wiring, PortError>;
 

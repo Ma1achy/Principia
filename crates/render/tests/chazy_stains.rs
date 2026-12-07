@@ -36,9 +36,7 @@ use render::present::{self, Rgb};
 use validation::gpu::{BindingKind, GpuHarness};
 use validation::negative_control;
 
-#[path = "support/palettes.rs"]
-#[allow(dead_code)] // the shared list; this suite reads its Chazy tables and `hex`
-mod palettes;
+use super::palettes;
 
 fn gpu() -> GpuHarness {
     GpuHarness::new().expect("a GPU device")

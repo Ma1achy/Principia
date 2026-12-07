@@ -9,9 +9,7 @@ use render::print::{shipped, NODES, PRESETS, WGSL};
 use validation::negative_control;
 
 // This file reads the fixture files, not the fixture registry or presets.
-#[allow(dead_code)]
-#[path = "support/print_fixtures.rs"]
-mod support;
+use super::print_fixtures as support;
 
 use support::{fixture, FIXTURE_NODES, FIXTURE_WGSL};
 

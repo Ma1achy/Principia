@@ -22,8 +22,7 @@ use validation::gpu::{BindingKind, GpuHarness};
 use validation::negative_control;
 
 // REQ-COL-055's palette list, the one its collision check in `tests/prelude.rs` measures (R-386).
-#[path = "support/palettes.rs"]
-mod palettes;
+use super::palettes;
 use palettes::hex;
 
 // ── the goldens ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -948,7 +947,7 @@ negative_control!(
 );
 
 mod cvd_simulation {
-    use crate::palettes;
+    use super::palettes;
     use std::path::Path;
 
     use render::display::cvd::{self, CvdMode, CvdPass};

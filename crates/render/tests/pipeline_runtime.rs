@@ -266,14 +266,12 @@ fn read_texture(h: &GpuHarness, texture: &wgpu::Texture) -> Vec<[u8; 4]> {
     out
 }
 
-/// A fresh path in the tests' scratch directory: `stem`, the process id and a count, so tests run in parallel never
+/// A fresh path in a scratch folder of its own, named for `stem`, so tests run in parallel never
 /// share a file.
 fn scratch(stem: &str) -> std::path::PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = validation::kept_path!("pipeline_runtime");
+    let dir = validation::scratch_path!(format!("pipeline_runtime_{stem}"));
     std::fs::create_dir_all(&dir).expect("scratch");
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    dir.join(format!("{stem}_{}_{n}.wgsl", std::process::id()))
+    dir.join(format!("{stem}.wgsl"))
 }
 
 /// The 8-bit sRGB encoding of linear `v`.

@@ -37,8 +37,7 @@ use validation::gpu::GpuHarness;
 use validation::negative_control;
 use validation::synthetic::Synthetic;
 
-#[path = "support/outcome_modes.rs"]
-mod modes;
+use super::outcome_modes as modes;
 use modes::{event, greyscale, hue, stain, Mode, K};
 
 /// Each sample's tile, in pixels.
@@ -62,8 +61,7 @@ const TOL: f64 = 1e-5;
 
 // ── The chart points REQ-COL-102's field is classified from ──────────────────────────────────────────────────────
 
-#[path = "support/decoder_cases.rs"]
-mod decoder_cases;
+use super::decoder_cases;
 use decoder_cases::{case_chart, pinned, raised, Case, CASES};
 
 /// A test chart that rejects past `from` along `u`, as `result`, and is the latent chart pinned at `z0` otherwise: the

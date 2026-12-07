@@ -61,7 +61,7 @@ threads-required = "num-test-threads"
 # themselves take under a minute. Applied per R-369.
 [[profile.default.overrides]]
 filter = """
-    binary_id(=render::roundtrip_preset)
+    (binary_id(=render::cpu) & test(/^roundtrip_preset::/))
     | binary_id(=validation::roundtrip_preset)
     | binary_id(=validation::roundtrip_preset_golden)
     | binary_id(=xtask::fragment_wgsl)
