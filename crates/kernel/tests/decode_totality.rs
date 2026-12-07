@@ -1140,3 +1140,1166 @@ negative_control!(
     expected = "Σp = ",
     check_identities(true)
 );
+
+/// The decode's failure tags, written from the spec, not from the implementation:
+/// - The cause set (dd_decoder §2, "The `DEGENERATE` cause set"; payload §2, "`detail` failure enum"): the
+///   closed set is exactly the five reasons dd_decoder §2 names, each recorded as `decode_failed` (state 5) with the
+///   table's detail code, none writing 0 (the non-finite output); each tag word the stage writes round-trips and every
+///   other word is refused (`cause_set_is_the_tables`).
+/// - Every pixel labelled (chart_reference §0.7, "No pixel is ever rejected"): on every chart of the registry, fuzzed
+///   `(u, v)` on `[0,1]²`, at f32 and f64, `η_E` off and toward real targets (`Some(0)` among them): every pixel's
+///   decode is kept, its `(m, r, p)` finite and its descriptor free of NaN; a tagged pixel's label is `decode_failed`
+///   with its reason's code, and the `η_E` tags fire exactly where dd_decoder §3.7's ordered cases call for them, read
+///   from the decode with `η_E` off (`every_pixel_labelled`).
+/// - The identities (dd_decoder §5 test 1, "every decode"; chart_reference §5.2): `Σmᵢ = 1`, CoM `= 0`, `Σpᵢ = 0` and
+///   `I = 1` on every chart, at both precisions, including the decodes `η_E` rescales, whose momenta are not the
+///   momentum block's (`identities_every_decode`). Tolerances: the proposed ones,
+///   as `kernel/tests/decode_blocks.rs` and `decode_join.rs` state them (4 eps for `Σm`, CoM and `Σp`; 8 eps for `I`).
+/// - dd_decoder §3.7, "It must be disabled" on the invariant-momentum charts, and the switch's rule (`None` is off,
+///   `Some(0)` a real target): the decode stage, `sample_with`, leaves a forbidding chart's decode untouched, bit for
+///   bit, under every `Some(E*)`, and the energy uniform row carries `Some(0)` as on and `None` as off
+///   (`eta_switch`).
+///
+/// **Domain** (pitfalls §10): the decode alone, its inputs held fixed; no trajectory.
+///
+/// Each test has a registered negative control.
+mod failure_tags {
+    use std::collections::BTreeSet;
+
+    use kernel::chart::burrau::{Burrau, EuclidPlane};
+    use kernel::chart::invariant::Invariant;
+    use kernel::chart::mixed::{Alpha, PRhoX, ZMu1};
+    use kernel::chart::{
+        BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, InvariantLE, InvariantLK, Latent,
+        MassSimplex, Mixed, ShapeMap, ShapeSphere, REGISTRY,
+    };
+    use kernel::decode::degenerate::{Degenerate, ALL};
+    use kernel::decode::energy_norm::decode_chart;
+    use kernel::decode::Decoded;
+    use kernel::generated::links::{Defaults, LinkReal};
+    use kernel::payload::PayloadReal;
+    use kernel::stage::decode::{energy, sample, sample_with, tag, target, untag, UniformChart};
+    use validation::{
+        negative_control, BURRAU_THETA_LZ_FRACTION, BURRAU_THETA_LZ_K, BURRAU_THETA_MAX,
+        BURRAU_THETA_MIN, EUCLID_M_MAX, EUCLID_M_MIN, EUCLID_NU_MAX, EUCLID_NU_MIN, GAMMA_K, K_MAX,
+        MASS_SIMPLEX_EPS_M,
+    };
+
+    // ── A deterministic draw ────────────────────────────────────────────────────────────────────────────────────────
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> f64 {
+            // splitmix64
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            (z >> 11) as f64 / (1u64 << 53) as f64
+        }
+
+        fn uniform(&mut self, lo: f32, hi: f32) -> f32 {
+            lo + (hi - lo) * self.next() as f32
+        }
+    }
+
+    // ── The cause set: the table ────────────────────────────────────────────────────────────────────────────────────
+
+    /// payload §2's `state` for a decode failure.
+    const DECODE_FAILED: u32 = 5;
+
+    /// dd_decoder §2's cause set, transcribed from the doc's table: reason, `decode_failed` `detail`.
+    const TABLE: [(&str, u32); 5] = [
+        ("M01_TINY", 2),
+        ("NO_QUALIFYING_SEED", 1),
+        ("INVARIANT_INFEASIBLE", 3),
+        ("ENERGY_INFEASIBLE", 3),
+        ("ENERGY_UNSCALABLE", 3),
+    ];
+
+    fn check_cause_set(table: &[(&str, u32)]) {
+        let names: BTreeSet<&str> = ALL.iter().map(|d| d.name()).collect();
+        let want: BTreeSet<&str> = table.iter().map(|(n, _)| *n).collect();
+        assert_eq!(ALL.len(), table.len(), "the closed set's size");
+        assert_eq!(names, want, "the closed set is not dd_decoder §2's");
+        for d in ALL {
+            let code = table
+                .iter()
+                .find(|(n, _)| *n == d.name())
+                .map(|(_, c)| *c)
+                .expect("a reason in the table");
+            assert_eq!(d.detail(), code, "{}'s detail code", d.name());
+            assert_eq!(d.label(), (DECODE_FAILED, code), "{}'s label", d.name());
+            assert_ne!(
+                d.detail(),
+                0,
+                "{} writes detail 0, the non-finite output",
+                d.name()
+            );
+            assert!(
+                d.detail() <= 3,
+                "{}'s code is outside payload §2's four",
+                d.name()
+            );
+        }
+        // The stage's tag words: one for none, one per reason, all distinct, each round-trips, every other word refused.
+        let mut words = vec![tag(None)];
+        words.extend(ALL.iter().map(|&d| tag(Some(d))));
+        let distinct: BTreeSet<u32> = words.iter().copied().collect();
+        assert_eq!(
+            distinct.len(),
+            words.len(),
+            "two outcomes share a tag word: {words:?}"
+        );
+        assert_eq!(untag(tag(None)), Ok(None), "the untagged word");
+        for d in ALL {
+            assert_eq!(untag(tag(Some(d))), Ok(Some(d)), "{}'s tag word", d.name());
+        }
+        for w in (0..=u32::from(u16::MAX)).chain(u32::MAX - 64..=u32::MAX) {
+            if !distinct.contains(&w) {
+                assert_eq!(
+                    untag(w),
+                    Err(w),
+                    "word {w} decodes though no outcome writes it"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cause_set_is_the_tables() {
+        check_cause_set(&TABLE);
+    }
+
+    negative_control!(
+        cause_set_is_the_tables,
+        "a table that records NO_QUALIFYING_SEED as an invalid mass construction must fail",
+        expected = "NO_QUALIFYING_SEED's detail code",
+        check_cause_set(&[
+            ("M01_TINY", 2),
+            ("NO_QUALIFYING_SEED", 2),
+            ("INVARIANT_INFEASIBLE", 3),
+            ("ENERGY_INFEASIBLE", 3),
+            ("ENERGY_UNSCALABLE", 3),
+        ])
+    );
+
+    // ── Every chart ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    trait P: LinkReal + PayloadReal + From<f32> + Into<f64> + core::fmt::Debug {
+        const EPS: f64;
+        const LABEL: &'static str;
+    }
+    impl P for f32 {
+        const EPS: f64 = f32::EPSILON as f64;
+        const LABEL: &'static str = "f32";
+    }
+    impl P for f64 {
+        const EPS: f64 = f64::EPSILON;
+        const LABEL: &'static str = "f64";
+    }
+
+    fn w<R: P>(x: R) -> f64 {
+        x.into()
+    }
+
+    /// A check over one chart.
+    trait Each {
+        fn on<C: Chart<Param = f32>>(&mut self, chart: &C);
+    }
+
+    fn theta() -> [f32; 2] {
+        [
+            BURRAU_THETA_MIN.number() as f32,
+            BURRAU_THETA_MAX.number() as f32,
+        ]
+    }
+
+    fn frozen(rng: &mut Rng) -> Invariant<f32> {
+        Invariant {
+            z_cfg: [rng.uniform(-2.0, 2.0), rng.uniform(-2.0, 2.0)],
+            z_mass: [rng.uniform(-2.0, 2.0), rng.uniform(-2.0, 2.0)],
+            k_max: K_MAX.number() as f32,
+            gamma_k: GAMMA_K.number() as f32,
+        }
+    }
+
+    /// One instance (or more) of every chart the registry names, with parameters drawn from `seed`.
+    fn every_chart(e: &mut impl Each, seed: u64) {
+        let mut rng = Rng(seed);
+        let draw =
+            |rng: &mut Rng, h: f32| -> [f32; 8] { core::array::from_fn(|_| rng.uniform(-h, h)) };
+        for _ in 0..3 {
+            let c = Latent {
+                z0: draw(&mut rng, 1.5),
+                q1: draw(&mut rng, 0.7),
+                q2: draw(&mut rng, 0.7),
+            };
+            e.on(&c);
+        }
+        for map in [ShapeMap::Spherical, ShapeMap::Exponential] {
+            let c = ShapeSphere {
+                map,
+                n0: [0.0, 0.0, 1.0],
+                e1: [1.0, 0.0, 0.0],
+                e2: [0.0, 1.0, 0.0],
+                scale: 1.0,
+                inertia: 1.0,
+                phase: rng.uniform(-1.0, 1.0),
+                z_mass: [rng.uniform(-1.5, 1.5), rng.uniform(-1.5, 1.5)],
+                z_mom: core::array::from_fn(|_| rng.uniform(-1.5, 1.5)),
+            };
+            e.on(&c);
+        }
+        e.on(&Burrau {
+            nu_range: [0.1, 0.9],
+            k_max: K_MAX.number() as f32,
+            gamma_k: GAMMA_K.number() as f32,
+        });
+        e.on(&EuclidPlane {
+            m_range: [EUCLID_M_MIN.number() as f32, EUCLID_M_MAX.number() as f32],
+            nu_range: [EUCLID_NU_MIN.number() as f32, EUCLID_NU_MAX.number() as f32],
+        });
+        e.on(&BurrauThetaK {
+            theta_range: theta(),
+            k_max: K_MAX.number() as f32,
+            gamma_k: GAMMA_K.number() as f32,
+        });
+        e.on(&BurrauThetaLz {
+            theta_range: theta(),
+            k: BURRAU_THETA_LZ_K.number() as f32,
+            lz_fraction: BURRAU_THETA_LZ_FRACTION.number() as f32,
+        });
+        e.on(&BurrauThetaDeltaM {
+            theta_range: theta(),
+            m_target: [0.5, 0.25, 0.25],
+        });
+        e.on(&InvariantLE(frozen(&mut rng)));
+        e.on(&InvariantLK(frozen(&mut rng)));
+        e.on(&MassSimplex {
+            nu0: 0.4,
+            eps_m: MASS_SIMPLEX_EPS_M.number() as f32,
+        });
+        let f = draw(&mut rng, 1.5);
+        e.on(&Mixed::<ZMu1, Alpha, f32>::new(f, [-2.0, 2.0], [0.1, 1.4]));
+        let f = draw(&mut rng, 1.5);
+        e.on(&Mixed::<Alpha, PRhoX, f32>::new(f, [0.2, 1.3], [-1.0, 1.0]));
+    }
+
+    /// `n` points on `[0,1]²`, then its corners and edge midpoints.
+    fn points(rng: &mut Rng, n: usize) -> Vec<[f32; 2]> {
+        let mut out: Vec<[f32; 2]> = (0..n)
+            .map(|_| [rng.uniform(0.0, 1.0), rng.uniform(0.0, 1.0)])
+            .collect();
+        for u in [0.0, 0.5, 1.0] {
+            for v in [0.0, 0.5, 1.0] {
+                out.push([u, v]);
+            }
+        }
+        out
+    }
+
+    /// The energy targets: off, a real zero, bound, deeply bound, unbound.
+    const TARGETS: [Option<f32>; 5] = [None, Some(0.0), Some(-0.5), Some(-30.0), Some(2.0)];
+
+    fn dec<C: Chart<Param = f32>, R: P>(c: &C, uv: [f32; 2], e: Option<f32>) -> Decoded<R> {
+        let e = e.map(<R as From<f32>>::from);
+        decode_chart::<Defaults, R, C>(
+            c,
+            <R as From<f32>>::from(uv[0]),
+            <R as From<f32>>::from(uv[1]),
+            e,
+        )
+        .0
+    }
+
+    // ── Every pixel labelled ────────────────────────────────────────────────────────────────────────────────────────
+
+    struct Labelled {
+        names: BTreeSet<String>,
+        seen: BTreeSet<&'static str>,
+        pixels: usize,
+        /// A control's defect: a decode whose `η_E` tag is dropped.
+        drop_energy: bool,
+    }
+
+    impl Labelled {
+        fn pixel<C: Chart<Param = f32>, R: P>(&mut self, c: &C, uv: [f32; 2], e: Option<f32>) {
+            let at = format!("{} {} {uv:?} E* {e:?}", c.name(), R::LABEL);
+            let off: Decoded<R> = dec(c, uv, None);
+            let mut d: Decoded<R> = dec(c, uv, e);
+            if self.drop_energy
+                && matches!(
+                    d.degenerate,
+                    Some(Degenerate::EnergyInfeasible | Degenerate::EnergyUnscalable)
+                )
+            {
+                d.degenerate = None;
+            }
+            let ic = &d.ic;
+            assert!(
+                ic.m.iter()
+                    .chain(ic.r.iter().flatten())
+                    .chain(ic.p.iter().flatten())
+                    .all(|&x| w(x).is_finite()),
+                "pixel dropped to a non-finite (m, r, p) at {at}"
+            );
+            let x = &d.descriptor;
+            for (name, v) in [
+                ("m0", x.m0),
+                ("m1", x.m1),
+                ("m2", x.m2),
+                ("q_mass", x.q_mass),
+                ("rho_mag", x.rho_mag),
+                ("lambda_mag", x.lambda_mag),
+                ("rho_ratio", x.rho_ratio),
+                ("rho_angle", x.rho_angle),
+                ("K_0", x.K_0),
+                ("V_0", x.V_0),
+                ("virial_ratio", x.virial_ratio),
+                ("r_min_pair_0", x.r_min_pair_0),
+            ] {
+                assert!(!w(v).is_nan(), "descriptor {name} is NaN at {at}");
+            }
+            // The η_E part of the label, dd_decoder §3.7's cases in order, read from the decode with η_E off; an earlier
+            // block's tag (the decode with η_E off carries it) is kept.
+            let allowed = !c.forbids_energy_normalisation();
+            let want = match (off.degenerate, e.filter(|_| allowed)) {
+                (Some(earlier), _) => Some(earlier),
+                (None, None) => None,
+                (None, Some(es)) => {
+                    let es = w(<R as From<f32>>::from(es));
+                    let u = w(off.descriptor.V_0);
+                    let rest = off.ic.p.iter().flatten().all(|&p| w(p) == 0.0);
+                    if w(off.descriptor.r_min_pair_0) == 0.0 {
+                        Some(Degenerate::EnergyUnscalable)
+                    } else if es < u {
+                        Some(Degenerate::EnergyInfeasible)
+                    } else if rest && es > u {
+                        Some(Degenerate::EnergyUnscalable)
+                    } else {
+                        None
+                    }
+                }
+            };
+            assert_eq!(d.degenerate, want, "the label at {at}");
+            if let Some(r) = d.degenerate {
+                assert_eq!(
+                    r.label().0,
+                    DECODE_FAILED,
+                    "{} is not a decode_failed label at {at}",
+                    r.name()
+                );
+                self.seen.insert(r.name());
+            }
+            self.pixels += 1;
+        }
+    }
+
+    impl Each for Labelled {
+        fn on<C: Chart<Param = f32>>(&mut self, c: &C) {
+            self.names.insert(c.name().to_owned());
+            let mut rng = Rng(0xA5A5 ^ self.pixels as u64);
+            for uv in points(&mut rng, 96) {
+                for e in TARGETS {
+                    self.pixel::<C, f32>(c, uv, e);
+                    self.pixel::<C, f64>(c, uv, e);
+                }
+            }
+        }
+    }
+
+    fn check_labelled(drop_energy: bool) {
+        let mut l = Labelled {
+            names: BTreeSet::new(),
+            seen: BTreeSet::new(),
+            pixels: 0,
+            drop_energy,
+        };
+        every_chart(&mut l, 2024);
+        let registry: BTreeSet<String> = REGISTRY.iter().map(|s| s.to_string()).collect();
+        assert_eq!(
+            l.names, registry,
+            "the charts visited are not the registry's"
+        );
+        eprintln!(
+            "every_pixel_labelled: {} pixels; reasons met {:?}",
+            l.pixels, l.seen
+        );
+        for r in ["ENERGY_INFEASIBLE", "ENERGY_UNSCALABLE"] {
+            assert!(l.seen.contains(r), "the fuzz never met {r}");
+        }
+    }
+
+    #[test]
+    fn every_pixel_labelled() {
+        check_labelled(false);
+    }
+
+    negative_control!(
+        every_pixel_labelled,
+        "a decode that drops η_E's tag must fail",
+        expected = "the label at",
+        check_labelled(true)
+    );
+
+    // ── The identities on every decode ──────────────────────────────────────────────────────────────────────────────
+
+    /// The proposed tolerances for Σm, CoM, I and Σp, in eps.
+    const TOL: [f64; 4] = [4.0, 4.0, 4.0, 8.0];
+    const NAMES: [&str; 4] = ["Σm − 1", "CoM", "Σp", "I − 1"];
+
+    struct Identities {
+        worst: [(f64, String); 4],
+        names: BTreeSet<String>,
+        /// A control's defect: body 0's momentum doubled, the momentum's transcription broken.
+        broken: bool,
+    }
+
+    impl Identities {
+        fn one<C: Chart<Param = f32>, R: P>(&mut self, c: &C, uv: [f32; 2], e: Option<f32>) {
+            let d: Decoded<R> = dec(c, uv, e);
+            let at = format!("{} {} {uv:?} E* {e:?}", c.name(), R::LABEL);
+            let m = d.ic.m.map(w);
+            let r = d.ic.r.map(|x| x.map(w));
+            let mut p = d.ic.p.map(|x| x.map(w));
+            if self.broken {
+                p[0] = [2.0 * p[0][0], 2.0 * p[0][1]];
+            }
+            let eps = R::EPS;
+            let sum_m = (m[0] + m[1] + m[2] - 1.0).abs() / eps;
+            let com = [0, 1].map(|k| (0..3).map(|i| m[i] * r[i][k]).sum::<f64>());
+            let size: f64 = (0..3).map(|i| m[i] * r[i][0].hypot(r[i][1])).sum();
+            let com = com[0].hypot(com[1]) / (size * eps);
+            let scale: f64 = p.iter().map(|x| x[0].hypot(x[1])).sum();
+            let sum_p = [0, 1]
+                .map(|k| (p[0][k] + p[1][k] + p[2][k]).abs())
+                .into_iter()
+                .fold(0.0f64, f64::max);
+            let sum_p = if scale == 0.0 {
+                sum_p
+            } else {
+                sum_p / (scale * eps)
+            };
+            let inertia: f64 = (0..3)
+                .map(|i| m[i] * (r[i][0] * r[i][0] + r[i][1] * r[i][1]))
+                .sum();
+            let inertia = (inertia - 1.0).abs() / eps;
+            for (k, v) in [sum_m, com, sum_p, inertia].into_iter().enumerate() {
+                if v > self.worst[k].0 || v.is_nan() {
+                    self.worst[k] = (v, at.clone());
+                }
+            }
+        }
+    }
+
+    impl Each for Identities {
+        fn on<C: Chart<Param = f32>>(&mut self, c: &C) {
+            self.names.insert(c.name().to_owned());
+            let mut rng = Rng(0x5EED ^ c.name().len() as u64);
+            for uv in points(&mut rng, 128) {
+                for e in TARGETS {
+                    self.one::<C, f32>(c, uv, e);
+                    self.one::<C, f64>(c, uv, e);
+                }
+            }
+        }
+    }
+
+    fn check_identities(broken: bool) {
+        let mut ids = Identities {
+            worst: Default::default(),
+            names: BTreeSet::new(),
+            broken,
+        };
+        every_chart(&mut ids, 77);
+        let registry: BTreeSet<String> = REGISTRY.iter().map(|s| s.to_string()).collect();
+        assert_eq!(
+            ids.names, registry,
+            "the charts visited are not the registry's"
+        );
+        for k in 0..4 {
+            let (v, at) = &ids.worst[k];
+            eprintln!(
+                "identities_every_decode: {} worst {v:.3} eps at {at}",
+                NAMES[k]
+            );
+            assert!(
+                *v <= TOL[k],
+                "{} = {v} eps at {at}, over {}",
+                NAMES[k],
+                TOL[k]
+            );
+        }
+    }
+
+    #[test]
+    fn identities_every_decode() {
+        check_identities(false);
+    }
+
+    negative_control!(
+        identities_every_decode,
+        "a decode whose body-0 momentum is doubled must fail Σp = 0",
+        expected = "Σp = ",
+        check_identities(true)
+    );
+
+    // ── dd_decoder §3.7: the switch in the stage ────────────────────────────────────────────────────────────────────
+
+    /// `chart`, through the decode stage's source at f32 and f64, under each `Some(E*)`, decodes bit for bit as with `η_E`
+    /// off.
+    fn ignores_target<C>(chart: &C, uv: &[[f32; 2]])
+    where
+        C: kernel::chart::ChartDecode + UniformChart + Chart<Param = f32>,
+    {
+        for &p in uv {
+            let off32 = sample::<C, Defaults, f32>(chart, p[0], p[1]);
+            let off64 = sample::<C, Defaults, f64>(chart, f64::from(p[0]), f64::from(p[1]));
+            for e in [0.0f32, -0.5, 2.0, -30.0] {
+                let on32 = sample_with::<C, Defaults, f32>(chart, p[0], p[1], Some(e));
+                let on64 = sample_with::<C, Defaults, f64>(
+                    chart,
+                    f64::from(p[0]),
+                    f64::from(p[1]),
+                    Some(f64::from(e)),
+                );
+                assert_eq!(
+                    format!("{:?}", (on32.ic, on32.descriptor, on32.degenerate)),
+                    format!("{:?}", (off32.ic, off32.descriptor, off32.degenerate)),
+                    "{} at {p:?}: the stage did not ignore E* = {e} (f32)",
+                    chart.name()
+                );
+                assert_eq!(
+                    format!("{:?}", (on64.ic, on64.descriptor, on64.degenerate)),
+                    format!("{:?}", (off64.ic, off64.descriptor, off64.degenerate)),
+                    "{} at {p:?}: the stage did not ignore E* = {e} (f64)",
+                    chart.name()
+                );
+            }
+        }
+    }
+
+    fn check_switch(latent_too: bool) {
+        // The energy row: None off, Some(E*) on with E*'s bits, Some(0) on (a real target), -0 kept as given.
+        assert_eq!(target(energy(None)), None, "None is not off");
+        for e in [0.0f32, -0.0, -0.5, 2.0, f32::MIN_POSITIVE] {
+            assert_eq!(
+                target(energy(Some(e))).map(f32::to_bits),
+                Some(e.to_bits()),
+                "Some({e}) is not on"
+            );
+        }
+        let mut rng = Rng(9);
+        let uv = points(&mut rng, 24);
+        let le = InvariantLE(frozen(&mut rng));
+        let lk = InvariantLK(frozen(&mut rng));
+        let b = Burrau {
+            nu_range: [0.1, 0.9],
+            k_max: K_MAX.number() as f32,
+            gamma_k: GAMMA_K.number() as f32,
+        };
+        assert!(
+            le.forbids_energy_normalisation()
+                && lk.forbids_energy_normalisation()
+                && b.forbids_energy_normalisation()
+        );
+        ignores_target(&le, &uv);
+        ignores_target(&lk, &uv);
+        ignores_target(&b, &uv);
+        // Some(0) is a real target on a chart that allows η_E: a moving latent plane's momenta change.
+        let mut draw = |h: f32| -> [f32; 8] { core::array::from_fn(|_| rng.uniform(-h, h)) };
+        let lat = Latent {
+            z0: draw(1.0),
+            q1: draw(0.5),
+            q2: draw(0.5),
+        };
+        let moved = uv.iter().any(|p| {
+            let off = sample::<Latent<f32>, Defaults, f64>(&lat, f64::from(p[0]), f64::from(p[1]));
+            let on = sample_with::<Latent<f32>, Defaults, f64>(
+                &lat,
+                f64::from(p[0]),
+                f64::from(p[1]),
+                Some(0.0),
+            );
+            off.degenerate.is_none() && on.degenerate.is_none() && on.ic.p != off.ic.p
+        });
+        assert!(
+            moved,
+            "Some(0) left every latent decode as off: it is read as off"
+        );
+        if latent_too {
+            ignores_target(&lat, &uv);
+        }
+    }
+
+    #[test]
+    fn eta_switch() {
+        check_switch(false);
+    }
+
+    negative_control!(
+        eta_switch,
+        "the latent chart, which allows η_E, must not ignore the target",
+        expected = "the stage did not ignore",
+        check_switch(true)
+    );
+}
+
+/// No pixel of a chart is infeasible, written from the spec (chart_reference §2.1 "no pixel is infeasible
+/// by construction"; chart_decoder_contract Part 5; inverse_encode_contract § "Chart-aware validation"), not from the
+/// implementation. They add three angles to the implementer's grid sweep:
+/// - `stage_entry_sweep`: the 257 × 257 grid on `[0,1]²`, edges and corners included, through the kernel's own
+///   entry path at f32: each chart the decode stage is built for, at the task's parameter sets, read back from its f32
+///   uniform (`UniformChart::from_uniform(uniform())`, as the kernel reads it) and decoded by `stage::decode::sample`,
+///   the function the GPU kernel monomorphises: 0 forbidden (`validate` on the uniform-read chart), 0 non-finite
+///   `(m, r, p)`, and on the warp charts 0 `INVARIANT_INFEASIBLE`.
+/// - `warp_off_grid`: the warp's claim is for every point of `[0,1]²`, not only the grid's: on `(L_z, E)`,
+///   `(L_z, K)`, `(ν, K)`, `Φ_θ,K` and `Φ_θ,L_z` at each warp set (`γ_K` the register's and the edge `γ_K = 1`), at f64
+///   and f32, the floats next to each edge and to the centre line and seeded uniform points give 0 `INVARIANT_INFEASIBLE`,
+///   0 forbidden, 0 non-finite.
+/// - `mixed_closed_edges`: each derived mixed-axis quantity at its link's closed codomain edge (the task's
+///   edge set: `α = π/2`, `|p| = q_max`, and every other edge), where the link inverse can make `z` non-finite: at the
+///   exact edges and the floats next to them, the decoder controls `Mixed::controls`, the decoded `(m, r, p)` are
+///   finite and `validate` is `Valid`, at f64 and f32.
+///
+/// **Thresholds**: none; every assertion is a count of 0 or a set equality. Parameter sets are the register's
+/// (`validation`'s re-export of `ledger::constants`) and the values named here.
+///
+/// **Domain** (pitfalls §10): the stateless decode, inputs fixed; no trajectory. Bounded: fixed point counts.
+///
+/// Each test has a registered negative control naming the panic it expects.
+mod feasible_pixels {
+    use kernel::chart::burrau as nu_axis;
+    use kernel::chart::burrau_acute::{decode_theta_k, decode_theta_lz};
+    use kernel::chart::invariant::{self, Invariant, InvariantBlocks, WarpReal};
+    use kernel::chart::mixed::{
+        Alpha, Beta, PLambdaX, PLambdaY, PRhoX, PRhoY, Quantity, ZMu1, ZMu2, ZQ0,
+    };
+    use kernel::chart::{
+        Burrau, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane, InvariantLE, InvariantLK, Latent,
+        MassSimplex, Mixed, ValidationResult,
+    };
+    use kernel::decode::invariant::Outcome;
+    use kernel::decode::{self, Decoded};
+    use kernel::generated::links::{Defaults, LinkReal};
+    use kernel::payload::PayloadReal;
+    use kernel::stage::decode::{sample, UniformChart};
+    use validation::{
+        negative_control, BURRAU_THETA_LZ_FRACTION, BURRAU_THETA_LZ_K, BURRAU_THETA_MAX,
+        BURRAU_THETA_MIN, EUCLID_M_MAX, EUCLID_M_MIN, EUCLID_NU_MAX, EUCLID_NU_MIN, GAMMA_K, K_MAX,
+        MASS_SIMPLEX_EPS_M,
+    };
+
+    /// Grid divisions per axis: 257 points `k/256`.
+    const N: u32 = 256;
+
+    /// Seeded uniform points per chart in the off-grid test.
+    const RANDOM_POINTS: usize = 2048;
+
+    trait Q: LinkReal + PayloadReal + WarpReal + Send + Sync + 'static {
+        const LABEL: &'static str;
+        fn of(x: f64) -> Self;
+        fn f(self) -> f64;
+        fn up(self) -> Self;
+        fn down(self) -> Self;
+    }
+
+    impl Q for f64 {
+        const LABEL: &'static str = "f64";
+        fn of(x: f64) -> Self {
+            x
+        }
+        fn f(self) -> f64 {
+            self
+        }
+        fn up(self) -> Self {
+            self.next_up()
+        }
+        fn down(self) -> Self {
+            self.next_down()
+        }
+    }
+
+    impl Q for f32 {
+        const LABEL: &'static str = "f32";
+        fn of(x: f64) -> Self {
+            x as f32
+        }
+        fn f(self) -> f64 {
+            self as f64
+        }
+        fn up(self) -> Self {
+            self.next_up()
+        }
+        fn down(self) -> Self {
+            self.next_down()
+        }
+    }
+
+    /// SplitMix64, uniform on `[0, 1)`.
+    struct Rng(u64);
+
+    impl Rng {
+        fn unit(&mut self) -> f64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut x = self.0;
+            x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            x ^= x >> 31;
+            (x >> 11) as f64 / (1u64 << 53) as f64
+        }
+    }
+
+    fn state_finite<R: Q>(d: &Decoded<R>) -> bool {
+        let ic = d.ic;
+        ic.m.iter()
+            .chain(ic.r.iter().flatten())
+            .chain(ic.p.iter().flatten())
+            .all(|x| x.is_finite())
+    }
+
+    /// The warp sets: `K_max`, `γ_K` the register's (proposed, not yet calibrated: the values the charts ship with), and
+    /// the edge set `γ_K = 1` (chart_reference §2.1, `γ_K ≥ 1`).
+    fn warp_sets() -> [(f64, f64); 2] {
+        [(K_MAX.number(), GAMMA_K.number()), (K_MAX.number(), 1.0)]
+    }
+
+    /// The task's two invariant-chart slices: the configuration and mass controls at 0, and a fixed draw on `[−1, 1]⁴`.
+    fn invariant_slices() -> [[f64; 4]; 2] {
+        [[0.0; 4], [0.37, -0.81, 0.52, -0.14]]
+    }
+
+    // ── 1. The kernel's entry path on the grid, at f32 ─────────────────────────────────────────────────────────────────
+
+    /// What the stage sweep found on one chart.
+    #[derive(Debug, Default)]
+    struct Found {
+        forbidden: u32,
+        nonfinite: u32,
+        infeasible: u32,
+    }
+
+    /// Sweeps `chart`, read back from its own uniform, over the grid through `stage::decode::sample` at f32; `outcome`
+    /// is the construction's outcome on the uniform-read chart, where it has one.
+    fn stage_sweep<C: UniformChart>(
+        chart: &C,
+        outcome: Option<fn(&C, f32, f32) -> Outcome>,
+    ) -> Found {
+        let read = C::from_uniform(&chart.uniform());
+        let mut found = Found::default();
+        for j in 0..=N {
+            for i in 0..=N {
+                let (u, v) = (i as f32 / N as f32, j as f32 / N as f32);
+                if read.validate(u as f64, v as f64) != ValidationResult::Valid {
+                    found.forbidden += 1;
+                }
+                let out = sample::<C, Defaults, f32>(&read, u, v);
+                let finite = out
+                    .ic
+                    .m
+                    .iter()
+                    .chain(out.ic.r.iter().flatten())
+                    .chain(out.ic.p.iter().flatten())
+                    .all(|x| x.is_finite());
+                if !finite {
+                    found.nonfinite += 1;
+                }
+                if let Some(o) = outcome {
+                    if o(&read, u, v) == Outcome::Infeasible {
+                        found.infeasible += 1;
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    fn assert_clean(name: &str, found: Found) {
+        println!("stage sweep {name}: {found:?}");
+        assert_eq!(found.forbidden, 0, "{name}: forbidden pixels");
+        assert_eq!(found.nonfinite, 0, "{name}: non-finite (m, r, p)");
+        assert_eq!(found.infeasible, 0, "{name}: INVARIANT_INFEASIBLE pixels");
+    }
+
+    fn le_outcome(c: &InvariantLE<f32>, u: f32, v: f32) -> Outcome {
+        invariant::decode::<Defaults, f32, _>(c, u, v).1
+    }
+
+    fn lk_outcome(c: &InvariantLK<f32>, u: f32, v: f32) -> Outcome {
+        invariant::decode::<Defaults, f32, _>(c, u, v).1
+    }
+
+    fn nu_k_outcome(c: &Burrau<f32>, u: f32, v: f32) -> Outcome {
+        nu_axis::decode(c, u, v).1
+    }
+
+    fn stage_entry_sweep(latent_z0: [f32; 8]) {
+        let e = |k: usize| -> [f32; 8] { std::array::from_fn(|i| if i == k { 1.0 } else { 0.0 }) };
+        assert_clean(
+            "Latent (z₀ given, q₁ = ê_0, q₂ = ê_5)",
+            stage_sweep(
+                &Latent {
+                    z0: latent_z0,
+                    q1: e(0),
+                    q2: e(5),
+                },
+                None,
+            ),
+        );
+        for (k_max, gamma_k) in warp_sets() {
+            for h in invariant_slices() {
+                let inv = Invariant {
+                    z_cfg: [h[0] as f32, h[1] as f32],
+                    z_mass: [h[2] as f32, h[3] as f32],
+                    k_max: k_max as f32,
+                    gamma_k: gamma_k as f32,
+                };
+                let set = format!("γ_K = {gamma_k}, slice {h:?}");
+                assert_clean(
+                    &format!("(L_z, E) {set}"),
+                    stage_sweep(&InvariantLE(inv), Some(le_outcome)),
+                );
+                assert_clean(
+                    &format!("(L_z, K) {set}"),
+                    stage_sweep(&InvariantLK(inv), Some(lk_outcome)),
+                );
+            }
+            let nu_k = Burrau {
+                nu_range: [EUCLID_NU_MIN.number() as f32, EUCLID_NU_MAX.number() as f32],
+                k_max: k_max as f32,
+                gamma_k: gamma_k as f32,
+            };
+            assert_clean(
+                &format!("(ν, K) γ_K = {gamma_k}"),
+                stage_sweep(&nu_k, Some(nu_k_outcome)),
+            );
+        }
+        assert_clean(
+            "mass simplex",
+            stage_sweep(
+                &MassSimplex {
+                    nu0: 0.5f32,
+                    eps_m: MASS_SIMPLEX_EPS_M.number() as f32,
+                },
+                None,
+            ),
+        );
+        assert_clean(
+            "Euclid plane",
+            stage_sweep(
+                &EuclidPlane {
+                    m_range: [EUCLID_M_MIN.number() as f32, EUCLID_M_MAX.number() as f32],
+                    nu_range: [EUCLID_NU_MIN.number() as f32, EUCLID_NU_MAX.number() as f32],
+                },
+                None,
+            ),
+        );
+        let [lo, hi] = Alpha::DOMAIN;
+        let alpha_edge = inward::<f32>(Alpha::DOMAIN);
+        for (name, v_range) in [
+            (
+                "inside",
+                [(lo + (hi - lo) / 4.0) as f32, (hi - (hi - lo) / 4.0) as f32],
+            ),
+            ("closed edge", alpha_edge),
+        ] {
+            assert_clean(
+                &format!("mixed (z_μ1, α), α range {name}"),
+                stage_sweep(
+                    &Mixed::<ZMu1, Alpha, f32>::new([0.0; 8], [-1.0, 1.0], v_range),
+                    None,
+                ),
+            );
+        }
+    }
+
+    #[test]
+    fn stage_entry_sweep_test() {
+        stage_entry_sweep([0.0; 8]);
+    }
+
+    negative_control!(
+    stage_entry_sweep_test,
+    "a latent chart whose z₀ holds a NaN decodes to a non-finite (m, r, p), which the stage sweep must catch",
+    expected = "non-finite (m, r, p)",
+    {
+        let mut z0 = [0.0f32; 8];
+        z0[0] = f32::NAN;
+        stage_entry_sweep(z0);
+    }
+);
+
+    // ── 2. The warp's claim off the grid ───────────────────────────────────────────────────────────────────────────────
+
+    /// The off-grid points: every pair of the edge-adjacent values (0, the least positive float, `next_up(0)`'s
+    /// neighbour, ½ and its neighbours, `next_down(1)`, 1) and seeded uniform points.
+    fn off_grid<R: Q>(seed: u64) -> Vec<(R, R)> {
+        let z = R::of(0.0);
+        let h = R::of(0.5);
+        let one = R::of(1.0);
+        let edge = [z, z.up(), z.up().up(), h.down(), h, h.up(), one.down(), one];
+        let mut pts: Vec<(R, R)> = edge
+            .iter()
+            .flat_map(|&u| edge.iter().map(move |&v| (u, v)))
+            .collect();
+        let mut rng = Rng(seed);
+        for _ in 0..RANDOM_POINTS {
+            pts.push((R::of(rng.unit()), R::of(rng.unit())));
+        }
+        pts
+    }
+
+    /// One warp chart's decode with its outcome.
+    type WarpDecode<C, R> = fn(&C, R, R) -> (Decoded<R>, Outcome);
+
+    fn check_warp<R: Q, C: Chart<Param = R>>(name: &str, chart: &C, decode: WarpDecode<C, R>) {
+        let mut bad = Vec::new();
+        for (u, v) in off_grid::<R>(0x0A35_0001) {
+            let (d, o) = decode(chart, u, v);
+            if o == Outcome::Infeasible {
+                bad.push(format!("INVARIANT_INFEASIBLE at ({u:?}, {v:?})"));
+            }
+            if chart.validate(u.f(), v.f()) != ValidationResult::Valid {
+                bad.push(format!("forbidden at ({u:?}, {v:?})"));
+            }
+            if !state_finite(&d) {
+                bad.push(format!("non-finite (m, r, p) at ({u:?}, {v:?})"));
+            }
+        }
+        assert!(
+            bad.is_empty(),
+            "{name} at {}: {} faults, first: {}",
+            R::LABEL,
+            bad.len(),
+            bad[0]
+        );
+    }
+
+    fn le<R: Q>(c: &InvariantLE<R>, u: R, v: R) -> (Decoded<R>, Outcome) {
+        invariant::decode::<Defaults, R, _>(c, u, v)
+    }
+
+    fn lk<R: Q>(c: &InvariantLK<R>, u: R, v: R) -> (Decoded<R>, Outcome) {
+        invariant::decode::<Defaults, R, _>(c, u, v)
+    }
+
+    fn nu_k<R: Q>(c: &Burrau<R>, u: R, v: R) -> (Decoded<R>, Outcome) {
+        nu_axis::decode(c, u, v)
+    }
+
+    fn theta_k<R: Q>(c: &BurrauThetaK<R>, u: R, v: R) -> (Decoded<R>, Outcome) {
+        decode_theta_k(c, u, v)
+    }
+
+    fn theta_lz<R: Q>(c: &BurrauThetaLz<R>, u: R, v: R) -> (Decoded<R>, Outcome) {
+        decode_theta_lz(c, u, v)
+    }
+
+    /// `(L_z, E)` with `L_max` raised one ulp, the warp of the task's control (`raise`), through the shared blocks.
+    fn le_raised<R: Q>(c: &InvariantLE<R>, u: R, v: R) -> (Decoded<R>, Outcome) {
+        let t = c.0.targets(u, v);
+        let lz = (u + u - R::one()) * t.l_max.up();
+        let mut blocks = InvariantBlocks::<Defaults, R>::new(lz, t.k);
+        let d = decode::decode_with(&mut blocks, &c.map(u, v).z);
+        (d, blocks.outcome())
+    }
+
+    fn warp_off_grid<R: Q>(le_decode: WarpDecode<InvariantLE<R>, R>)
+    where
+        f64: From<R>,
+    {
+        for (k_max, gamma_k) in warp_sets() {
+            for h in invariant_slices() {
+                let inv = Invariant {
+                    z_cfg: [R::of(h[0]), R::of(h[1])],
+                    z_mass: [R::of(h[2]), R::of(h[3])],
+                    k_max: R::of(k_max),
+                    gamma_k: R::of(gamma_k),
+                };
+                check_warp(
+                    &format!("(L_z, E) γ_K = {gamma_k} {h:?}"),
+                    &InvariantLE(inv),
+                    le_decode,
+                );
+                check_warp(
+                    &format!("(L_z, K) γ_K = {gamma_k} {h:?}"),
+                    &InvariantLK(inv),
+                    lk,
+                );
+            }
+            let nu = [R::of(EUCLID_NU_MIN.number()), R::of(EUCLID_NU_MAX.number())];
+            check_warp(
+                &format!("(ν, K) γ_K = {gamma_k}"),
+                &Burrau {
+                    nu_range: nu,
+                    k_max: R::of(k_max),
+                    gamma_k: R::of(gamma_k),
+                },
+                nu_k,
+            );
+            check_warp(
+                &format!("Φ_θ,K γ_K = {gamma_k}"),
+                &BurrauThetaK {
+                    theta_range: [
+                        R::of(BURRAU_THETA_MIN.number()),
+                        R::of(BURRAU_THETA_MAX.number()),
+                    ],
+                    k_max: R::of(k_max),
+                    gamma_k: R::of(gamma_k),
+                },
+                theta_k,
+            );
+        }
+        check_warp(
+            "Φ_θ,L_z (K, λ_L the register's; λ_L = 1 the edge)",
+            &BurrauThetaLz {
+                theta_range: [
+                    R::of(BURRAU_THETA_MIN.number()),
+                    R::of(BURRAU_THETA_MAX.number()),
+                ],
+                k: R::of(BURRAU_THETA_LZ_K.number()),
+                lz_fraction: R::of(BURRAU_THETA_LZ_FRACTION.number()),
+            },
+            theta_lz,
+        );
+    }
+
+    /// The check's own reach (pitfalls §9): the one-ulp warp fires at every off-grid point on the `u = 0` edge, so the
+    /// count of 0 above is one the check can leave.
+    fn raised_fires<R: Q>() {
+        let chart = InvariantLE(Invariant {
+            z_cfg: [R::zero(); 2],
+            z_mass: [R::zero(); 2],
+            k_max: R::of(K_MAX.number()),
+            gamma_k: R::of(GAMMA_K.number()),
+        });
+        for (u, v) in off_grid::<R>(0x0A35_0001) {
+            if u == R::zero() {
+                assert_eq!(
+                    le_raised(&chart, u, v).1,
+                    Outcome::Infeasible,
+                    "at {}: the one-ulp warp does not fire at (0, {v:?})",
+                    R::LABEL
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn warp_off_grid_test() {
+        raised_fires::<f64>();
+        raised_fires::<f32>();
+        warp_off_grid::<f64>(le);
+        warp_off_grid::<f32>(le);
+    }
+
+    negative_control!(
+    warp_off_grid_test,
+    "a warp with L_max one ulp too large fires INVARIANT_INFEASIBLE at the u = 0 edge, which the check must catch",
+    expected = "INVARIANT_INFEASIBLE at",
+    warp_off_grid::<f64>(le_raised)
+);
+
+    // ── 3. The mixed-axis charts at their links' closed codomain edges ─────────────────────────────────────────────────
+
+    /// `[lo, hi]` at `R`, each end rounded toward the inside.
+    fn inward<R: Q>([lo, hi]: [f64; 2]) -> [R; 2] {
+        let mut a = R::of(lo);
+        if a.f() < lo {
+            a = a.up();
+        }
+        let mut b = R::of(hi);
+        if b.f() > hi {
+            b = b.down();
+        }
+        [a, b]
+    }
+
+    /// The derived axis `V` at its closed codomain `[LO, HI]` (rounded inward at f32, then widened by `widen` ulps at each
+    /// end), the horizontal axis `H` a latent or derived coordinate inside its own range: at `v ∈ {0, 1}` and their
+    /// neighbours, the decoder controls and the decoded `(m, r, p)` are finite and `validate` is `Valid`.
+    fn closed_edge<H: Quantity, V: Quantity, R: Q>(widen: u32) -> Vec<String>
+    where
+        f64: From<R>,
+    {
+        let h_range = if H::DERIVED {
+            let [lo, hi] = H::DOMAIN;
+            inward::<R>([lo + (hi - lo) / 4.0, hi - (hi - lo) / 4.0])
+        } else {
+            [R::of(-1.0), R::of(1.0)]
+        };
+        let mut v_range = inward::<R>(V::DOMAIN);
+        for _ in 0..widen {
+            v_range = [v_range[0].down(), v_range[1].up()];
+        }
+        let chart = Mixed::<H, V, R>::new([R::zero(); 8], h_range, v_range);
+        let z = R::of(0.0);
+        let one = R::of(1.0);
+        let mut bad = Vec::new();
+        for u in [z, R::of(0.5), one] {
+            for v in [z, z.up(), one.down(), one] {
+                let at = format!(
+                    "({}, {}) at {} (u, v) = ({u:?}, {v:?})",
+                    H::NAME,
+                    V::NAME,
+                    R::LABEL
+                );
+                if !chart
+                    .controls::<Defaults, R>(u, v)
+                    .iter()
+                    .all(|x| x.is_finite())
+                {
+                    bad.push(format!("non-finite decoder controls, {at}"));
+                }
+                if !state_finite(&Chart::decode::<Defaults, R>(&chart, u, v)) {
+                    bad.push(format!("non-finite (m, r, p), {at}"));
+                }
+                if chart.validate(u.f(), v.f()) != ValidationResult::Valid {
+                    bad.push(format!("forbidden, {at}"));
+                }
+            }
+        }
+        bad
+    }
+
+    fn mixed_closed_edges<R: Q>(widen: u32) -> Vec<String>
+    where
+        f64: From<R>,
+    {
+        let mut bad = Vec::new();
+        bad.extend(closed_edge::<ZMu1, Alpha, R>(widen));
+        bad.extend(closed_edge::<ZMu2, Beta, R>(widen));
+        bad.extend(closed_edge::<Alpha, PRhoX, R>(widen));
+        bad.extend(closed_edge::<Beta, PRhoY, R>(widen));
+        bad.extend(closed_edge::<ZQ0, PLambdaX, R>(widen));
+        bad.extend(closed_edge::<PRhoX, PLambdaY, R>(widen));
+        bad.extend(closed_edge::<PRhoY, Alpha, R>(widen));
+        bad.extend(closed_edge::<PLambdaX, Beta, R>(widen));
+        bad
+    }
+
+    fn check_mixed(bad: Vec<String>) {
+        assert!(
+            bad.is_empty(),
+            "{} faults at the closed codomain edges:\n{}",
+            bad.len(),
+            bad.join("\n")
+        );
+    }
+
+    #[test]
+    fn mixed_closed_edges_test() {
+        check_mixed(mixed_closed_edges::<f64>(0));
+        check_mixed(mixed_closed_edges::<f32>(0));
+    }
+
+    negative_control!(
+    mixed_closed_edges_test,
+    "a derived axis whose range reaches one ulp past its link's closed codomain is forbidden at v ∈ {0, 1}, which the check must catch",
+    expected = "forbidden, (",
+    check_mixed(mixed_closed_edges::<f64>(1))
+);
+}

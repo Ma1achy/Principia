@@ -1,4 +1,4 @@
-//! QA tests of the payload's WGSL unpack layer, run on the GPU: the checked-in generated WGSL (`payload_unpack.wgsl`)
+//! Tests of the payload's WGSL unpack layer, run on the GPU: the checked-in generated WGSL (`payload_unpack.wgsl`)
 //! reads synthetic, hand-filled buffers with known values (debug_tooling_plan "Principle") and is compared with the
 //! stored Rust layout and with the corpus's numbers, not with the implementation's.
 //! - The stored layout (payload §1): the bytes of a Rust `SimStateFTLE`, `SimStateBase` and `ICDescriptor` (the
@@ -185,12 +185,12 @@ fn check_ftle(generated: &str) {
 }
 
 #[test]
-fn qa_gpu_simstate_ftle_reads_the_rust_layout() {
+fn gpu_simstate_ftle_reads_the_rust_layout() {
     check_ftle(&wgsl());
 }
 
 negative_control!(
-    qa_gpu_simstate_ftle_reads_the_rust_layout,
+    gpu_simstate_ftle_reads_the_rust_layout,
     "packed_a and packed_b exchanged in SimStateFTLE read the wrong bytes",
     expected = "the WGSL SimStateFTLE does not read the Rust bytes member by member",
     check_ftle(&wgsl().replacen(
@@ -255,12 +255,12 @@ fn check_base(generated: &str) {
 }
 
 #[test]
-fn qa_gpu_simstate_base_reads_the_rust_layout() {
+fn gpu_simstate_base_reads_the_rust_layout() {
     check_base(&wgsl());
 }
 
 negative_control!(
-    qa_gpu_simstate_base_reads_the_rust_layout,
+    gpu_simstate_base_reads_the_rust_layout,
     "a SimStateBase whose closure_step_reserved precedes closure_min reads byte 88 for it",
     expected = "the WGSL SimStateBase does not read the Rust bytes member by member",
     {
@@ -360,12 +360,12 @@ fn t_ic(@builtin(global_invocation_id) id: vec3<u32>) {{
 }
 
 #[test]
-fn qa_gpu_icdescriptor_reads_the_rust_layout() {
+fn gpu_icdescriptor_reads_the_rust_layout() {
     check_ic(&wgsl());
 }
 
 negative_control!(
-    qa_gpu_icdescriptor_reads_the_rust_layout,
+    gpu_icdescriptor_reads_the_rust_layout,
     "an ICDescriptor with 3 words of padding has a 60 B stride and reads the second element wrong",
     expected = "the WGSL ICDescriptor does not read the Rust bytes member by member",
     check_ic(&wgsl().replacen("_pad: array<u32, 4>,", "_pad: array<u32, 3>,", 1))
@@ -399,12 +399,12 @@ fn t_cs(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 #[test]
-fn qa_gpu_closure_step_is_the_low_16_bits() {
+fn gpu_closure_step_is_the_low_16_bits() {
     check_closure_step(&wgsl());
 }
 
 negative_control!(
-    qa_gpu_closure_step_is_the_low_16_bits,
+    gpu_closure_step_is_the_low_16_bits,
     "a closure_step reading the high half must fail",
     expected = "not its low 16 bits",
     check_closure_step(&wgsl().replace(
@@ -516,12 +516,12 @@ fn t_acc_{i}(@builtin(global_invocation_id) id: vec3<u32>) {{
 }
 
 #[test]
-fn qa_gpu_accessors_zero_extend_at_payload_bit_positions() {
+fn gpu_accessors_zero_extend_at_payload_bit_positions() {
     check_accessors(&wgsl());
 }
 
 negative_control!(
-    qa_gpu_accessors_zero_extend_at_payload_bit_positions,
+    gpu_accessors_zero_extend_at_payload_bit_positions,
     "tm_t_dmin_step on the i32 overload sign-extends bit 31 and must fail",
     expected = "WGSL `tm_t_dmin_step(x)` at x = 0xfffffffe is 0xffffffff, not 0xffff",
     check_accessors(&wgsl().replace(
@@ -564,12 +564,12 @@ fn t_unset(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 #[test]
-fn qa_gpu_pa_d_min_is_unset_agrees_with_the_rust_writer() {
+fn gpu_pa_d_min_is_unset_agrees_with_the_rust_writer() {
     check_unset_vs_writer(&wgsl());
 }
 
 negative_control!(
-    qa_gpu_pa_d_min_is_unset_agrees_with_the_rust_writer,
+    gpu_pa_d_min_is_unset_agrees_with_the_rust_writer,
     "an unset test that ignores the sign bit reads f16 -inf as unset",
     expected = "is 1, not 0",
     check_unset_vs_writer(&wgsl().replace(
@@ -614,11 +614,7 @@ fn t_consts(@builtin(global_invocation_id) id: vec3<u32>) {
         &rust,
         "the WGSL binding constants are not the Rust ones"
     );
-    assert_eq!(
-        &got[2..6],
-        &[1, 0, 1, 1],
-        "the binding constants are not R-343's"
-    );
+    assert_eq!(&got[2..6], &[1, 0, 1, 1], "the binding constants are not's");
     assert_eq!(
         got[6],
         payload::PA_D_MIN_UNSET,
@@ -627,12 +623,12 @@ fn t_consts(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 #[test]
-fn qa_gpu_schema_version_and_binding_constants() {
+fn gpu_schema_version_and_binding_constants() {
     check_constants(&wgsl());
 }
 
 negative_control!(
-    qa_gpu_schema_version_and_binding_constants,
+    gpu_schema_version_and_binding_constants,
     "the version's halves exchanged must fail",
     expected = "PAYLOAD_SCHEMA_VERSION is not (.x low, .y high) of the Rust u64",
     {
@@ -709,12 +705,12 @@ fn t_tab(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 #[test]
-fn qa_gpu_continuation_tables_are_payload_section_3() {
+fn gpu_continuation_tables_are_payload_section_3() {
     check_tables(&wgsl());
 }
 
 negative_control!(
-    qa_gpu_continuation_tables_are_payload_section_3,
+    gpu_continuation_tables_are_payload_section_3,
     "a digit wrapped mod 3, not clamped to 2, reads digit 0's row at 3",
     expected = "WGSL tables at (0, 3)",
     check_tables(&wgsl().replace(
@@ -786,12 +782,12 @@ fn t_{call}(@builtin(global_invocation_id) id: vec3<u32>) {{
 }
 
 #[test]
-fn qa_gpu_f16_pairs_read_through_unpack2x16float() {
+fn gpu_f16_pairs_read_through_unpack2x16float() {
     check_f16_pairs(&wgsl());
 }
 
 negative_control!(
-    qa_gpu_f16_pairs_read_through_unpack2x16float,
+    gpu_f16_pairs_read_through_unpack2x16float,
     "pb_dE_max reading the high half must fail",
     expected = "WGSL pb_dE_max(",
     check_f16_pairs(&wgsl().replace(

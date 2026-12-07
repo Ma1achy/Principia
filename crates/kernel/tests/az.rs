@@ -3044,3 +3044,1815 @@ negative_control!(
         run_by::<Shorting<AzRk4>, f64, DoneAfter>,
     )
 );
+
+/// The Aarseth–Zare occupant, written from integrator contract Part 2b
+/// § "Aarseth–Zare: the equations, the reference body, the Levi-Civita inverse and the step control (transcribed)",
+/// not from the implementation. Every expected value comes from a model written here from the contract's text:
+/// - `lc_inverse_any_orientation`, `unstable_form_loses`: the conditioned inverse's
+///   round trip `R → u → L(u)u` within a few unit round-offs at every orientation, at f32 and f64, `u₀ ≥ 0`; and the
+///   unstable form at 179.9° within a decade of the reference's own table (`2.2e-2` at f32, `4.0e-12` at f64).
+/// - Part 2b's reference-body rule (`reference_body`): the body not in the longest of `(0,1), (0,2), (1,2)`,
+///   the first maximum winning a tie, on integer triangles whose distances tie exactly.
+/// - Part 2b's registration (`registration`): the pairs `(a,b)`, `(a,c)` with `b < c`, the mass factors, `E`
+///   the Cartesian energy, `Γ = A·B·(H − E) = 0` on the registered state, and the return to the centre-of-mass state.
+/// - Part 2b's equations of motion (`equations_of_motion`): the rates against central differences of `Γ` as
+///   the contract writes it, and `dt/dτ = A·B`.
+/// - Part 2b steps 2–4 (`step_control`): the entry size, the least usable constraint, the predictive limit
+///   on the relative **momenta** `P = K·V`, not the velocities, the entry-cap hit, the floor signal, and the
+///   landing clamp `dτ_eff = min(dτ, max(dt_left − t_s, 0)/(A·B))`.
+/// - The finiteness arm (`doubly_degenerate`): an f32 state with both `A` and `B` below `TINY` at
+///   entry (subnormal separations) ends at the explicit finiteness test, its state finite; degenerate only
+///   mid-interval, its step is finite, a counted cap hit.
+/// - The step budget on a fixed τ-schedule (`tau_schedule_bound`): over fuzzed ICs, the steps actually taken
+///   (counted by a stepper wrapper written here, not by the occupant's own counter) are at every boundary `t_k` at most
+///   `max(N_min, rate·t_k)`, a cumulative budget read at each boundary with no cap per interval; a spent copy is never
+///   stepped again; the budget can fire.
+/// - The sync grid (`boundary_by_products`, `advance_lands_on_the_grid`): the boundary at or before `t`
+///   by the products `k·Δ_sync`; `ADVANCE` ends at exactly `k·Δ_sync`, and to a target between boundaries at the one
+///   before it.
+/// - The slot's profile (`slot_profile`): AZ + RK4's profile is Part 2a's row (order 4, 4 evaluations, not
+///   symplectic, not step- or run-reversible, owns its time mapping), and the slot accepts a stepper type that is not a
+///   Cartesian `Stepper` (the Mikkola–Tanikawa leapfrog's place), with its own row.
+///
+/// - Part 2b's landing with the clamp off (`clamp_off_reads_no_tolerance`): the run without the landing fix
+///   lands only at `dt_left`: every kept clock before the landing is short of `dt_left` and the landing's is at or past
+///   it, the time read the boundary; the landing takes no tolerance, so there is none to vary; and
+///   `Count::whole` (`whole_is_clamped`), which forms the boundary index, against a model written from
+///   gpu_determinism_note § "The discipline", rule 3: clamped into range in the float type before the cast, so a NaN
+///   and a negative give `0`, a value at or above `2³²` gives `u32::MAX`, and one in range its truncation, swept over
+///   f32 bit patterns and fuzzed f64s.
+///
+/// Each check takes the code under test as a function, so its negative control runs the same check on a faulty one.
+mod occupant_spec {
+    use std::cell::Cell;
+
+    use kernel::driver::advance::{Cadence, Count};
+    use kernel::occupant::rk4::Rk4;
+    #[cfg(feature = "controls")]
+    use kernel::occupant::Stepper;
+    use kernel::occupant::{CapabilityProfile, Geom, State};
+    use kernel::regularisation::az::{
+        boundary_at_or_before, entry_size, lc, lc_inverse, lc_inverse_unstable, march,
+        reference_body, register, step_size, AarsethZare, AzAdvanced, AzConfig, AzCount, AzP,
+        AzParams, AzQ, AzReal, AzStepper, AzSystem, End, ExplicitTest, StepSize, Watch,
+    };
+    use kernel::regularisation::form::{Flow, Form};
+    use kernel::regularisation::Regularisation;
+    use proptest::prelude::*;
+    use validation::{negative_control, prop};
+
+    type V2 = [f64; 2];
+
+    /// A cadence that keeps nothing and never ends the march.
+    struct Quiet;
+
+    impl<R> Cadence<R> for Quiet {
+        fn after_step(&mut self, _state: &mut State<R>, _geom: &mut Geom<R>) {}
+        fn done(&self) -> bool {
+            false
+        }
+    }
+
+    /// Step-control values for these tests at f64 (test inputs, not the calibrations): `η`, `Δ_sync = 1/8`, the
+    /// reference's `TINY` (`1e-300`), the predictive limit's `f = 0.02`, a budget that does not bind, and the landing's
+    /// retakes (the secant's 4, the bisection's 64, Part 2b). The `|R₃|` floor is `TINY` and the landing takes no
+    /// tolerance.
+    fn params64(eta: f64) -> AzParams<f64> {
+        AzParams {
+            eta,
+            delta_sync: 0.125,
+            tiny: 1e-300,
+            predictive_f: 0.02,
+            step_budget_rate: 1e9,
+            n_min: u32::MAX / 2,
+            clamp: true,
+            secant_tries: 4,
+            bisect_tries: 64,
+        }
+    }
+
+    fn state64(m: [f64; 3], r: [V2; 3], v: [V2; 3]) -> State<f64> {
+        State {
+            m,
+            r,
+            p: [0, 1, 2].map(|i| [m[i] * v[i][0], m[i] * v[i][1]]),
+        }
+    }
+
+    /// Burrau-like masses 3, 4, 5 (unequal, so momenta and velocities differ), a scalene triangle, generic velocities with
+    /// a non-zero centre-of-mass motion.
+    fn generic() -> State<f64> {
+        state64(
+            [3.0, 4.0, 5.0],
+            [[1.0, 3.0], [-2.0, -1.0], [1.3, -0.7]],
+            [[0.3, -0.2], [-0.1, 0.45], [0.05, 0.12]],
+        )
+    }
+
+    fn norm(a: V2) -> f64 {
+        a[0].hypot(a[1])
+    }
+
+    fn sub(a: V2, b: V2) -> V2 {
+        [a[0] - b[0], a[1] - b[1]]
+    }
+
+    /// `L(u)w`.
+    fn lmul(u: V2, w: V2) -> V2 {
+        [u[0] * w[0] - u[1] * w[1], u[1] * w[0] + u[0] * w[1]]
+    }
+
+    /// The Cartesian energy `Σ|pᵢ|²/(2mᵢ) − Σ mᵢmⱼ/|rᵢ − rⱼ|`.
+    fn cartesian_energy(s: &State<f64>) -> f64 {
+        let kin: f64 = (0..3)
+            .map(|i| (s.p[i][0].powi(2) + s.p[i][1].powi(2)) / (2.0 * s.m[i]))
+            .sum();
+        let pot: f64 = [(0, 1), (0, 2), (1, 2)]
+            .iter()
+            .map(|&(i, j)| s.m[i] * s.m[j] / norm(sub(s.r[i], s.r[j])))
+            .sum();
+        kin - pot
+    }
+
+    /// The other two bodies, `b < c`.
+    fn others(a: u32) -> (usize, usize) {
+        match a {
+            0 => (1, 2),
+            1 => (0, 2),
+            _ => (0, 1),
+        }
+    }
+
+    /// The relative momenta `P₁ = K₁₁V₁ + K₁₂V₂`, `P₂ = K₁₂V₁ + K₂₂V₂` from the Cartesian state, about body `a`
+    /// (Part 2b, "Coordinates and mass factors").
+    fn momenta(s: &State<f64>, a: u32) -> (V2, V2) {
+        let (b, c) = others(a);
+        let a = a as usize;
+        let v = |i: usize| [s.p[i][0] / s.m[i], s.p[i][1] / s.m[i]];
+        let (ma, mb, mc) = (s.m[a], s.m[b], s.m[c]);
+        let total = ma + mb + mc;
+        let (k11, k22, k12) = (
+            mb * (ma + mc) / total,
+            mc * (ma + mb) / total,
+            -mb * mc / total,
+        );
+        let v1 = sub(v(b), v(a));
+        let v2 = sub(v(c), v(a));
+        (
+            [k11 * v1[0] + k12 * v2[0], k11 * v1[1] + k12 * v2[1]],
+            [k12 * v1[0] + k22 * v2[0], k12 * v1[1] + k22 * v2[1]],
+        )
+    }
+
+    #[cfg(feature = "controls")]
+    /// The relative velocities `V₁ = v_b − v_a`, `V₂ = v_c − v_a`: what the predictive limit does **not** read.
+    fn velocities(s: &State<f64>, a: u32) -> (V2, V2) {
+        let (b, c) = others(a);
+        let a = a as usize;
+        let v = |i: usize| [s.p[i][0] / s.m[i], s.p[i][1] / s.m[i]];
+        (sub(v(b), v(a)), sub(v(c), v(a)))
+    }
+
+    // ── lc_inverse_any_orientation ───────────────────────────────────────────────────────────────────────────
+
+    /// The round trip's relative error `|L(u)u − R|/|R|` at `R`'s width, `R` the vector of length `scale` at `deg`
+    /// degrees rounded to the width, the error taken in f64; and `u₀`.
+    fn trip<R: AzReal + Into<f64>>(
+        inverse: fn([R; 2], R) -> [R; 2],
+        deg: f64,
+        scale: f64,
+        tiny: R,
+    ) -> (f64, f64) {
+        let th = deg.to_radians();
+        let r: [R; 2] = [
+            R::at_width((scale * th.cos()) as f32, scale * th.cos()),
+            R::at_width((scale * th.sin()) as f32, scale * th.sin()),
+        ];
+        let u = inverse(r, tiny);
+        let back = lc(u);
+        let (x, y): (f64, f64) = (r[0].into(), r[1].into());
+        let (bx, by): (f64, f64) = (back[0].into(), back[1].into());
+        ((bx - x).hypot(by - y) / x.hypot(y), u[0].into())
+    }
+
+    /// The conditioned inverse at every orientation (0° to 360° in 0.1° steps, and 179.9°, 179.99°, 180°) and over scales
+    /// `2^-30 .. 2^30`: relative round-trip error at most 4 unit round-offs everywhere, at most 2 at 179.9°
+    /// (dd_predictability_horizon §7.3's "≈ 5.96e-8 at f32, ≈ 1e-16 at f64"), and `u₀ ≥ 0` (Part 2b, the sign choice). The
+    /// bounds were fixed before the first run.
+    fn check_any_orientation(
+        i32_: fn([f32; 2], f32) -> [f32; 2],
+        i64_: fn([f64; 2], f64) -> [f64; 2],
+    ) {
+        let u32_ = f64::from(f32::EPSILON) / 2.0;
+        let u64_ = f64::EPSILON / 2.0;
+        let mut angles: Vec<f64> = (0..3600).map(|i| f64::from(i) * 0.1).collect();
+        angles.extend([179.9, 179.99, 180.0, -179.9, 359.9]);
+        for &deg in &angles {
+            for e in [-30, -7, 0, 5, 30] {
+                let scale = 2f64.powi(e);
+                let (e32, u0_32) = trip::<f32>(i32_, deg, scale, 1e-37);
+                let (e64, u0_64) = trip::<f64>(i64_, deg, scale, 1e-300);
+                assert!(
+                e32 <= 4.0 * u32_ && e64 <= 4.0 * u64_,
+                "orientation-dependent accuracy at {deg}° (scale 2^{e}): f32 {e32:.3e}, f64 {e64:.3e}"
+            );
+                assert!(u0_32 >= 0.0 && u0_64 >= 0.0, "u₀ < 0 at {deg}°");
+            }
+        }
+        let (e32, _) = trip::<f32>(i32_, 179.9, 1.0, 1e-37);
+        let (e64, _) = trip::<f64>(i64_, 179.9, 1.0, 1e-300);
+        println!("conditioned at 179.9°: f32 {e32:.3e}, f64 {e64:.3e}");
+        assert!(
+            e32 <= 2.0 * u32_ && e64 <= 2.0 * u64_,
+            "orientation-dependent accuracy at 179.9°: f32 {e32:.3e}, f64 {e64:.3e}"
+        );
+    }
+
+    #[test]
+    fn lc_inverse_any_orientation() {
+        check_any_orientation(lc_inverse::<f32>, lc_inverse::<f64>);
+    }
+
+    negative_control!(
+        lc_inverse_any_orientation,
+        "the unstable form's accuracy depends on orientation",
+        expected = "orientation-dependent accuracy",
+        check_any_orientation(lc_inverse_unstable::<f32>, lc_inverse_unstable::<f64>)
+    );
+
+    // ── unstable_form_loses ──────────────────────────────────────────────────────────────────────────────────
+
+    /// The unstable form at 179.9° loses as the reference's table has it, `2.2e-2` at f32 and `4.0e-12` at f64
+    /// (`tb_lc.py`'s figures for 179.9°, not its `3.5e-9` for 179.99°); read as "within a decade", fixed before the first
+    /// run. The measurement can fire.
+    fn check_unstable_loses(
+        i32_: fn([f32; 2], f32) -> [f32; 2],
+        i64_: fn([f64; 2], f64) -> [f64; 2],
+    ) {
+        let (e32, _) = trip::<f32>(i32_, 179.9, 1.0, 1e-37);
+        let (e64, _) = trip::<f64>(i64_, 179.9, 1.0, 1e-300);
+        println!("unstable at 179.9°: f32 {e32:.3e} (table 2.2e-2), f64 {e64:.3e} (table 4.0e-12)");
+        let within = |e: f64, table: f64| e >= table / 10.0 && e <= table * 10.0;
+        assert!(
+            within(e32, 2.2e-2) && within(e64, 4.0e-12),
+            "the unstable form does not lose as tabulated: f32 {e32:.3e}, f64 {e64:.3e}"
+        );
+    }
+
+    #[test]
+    fn unstable_form_loses() {
+        check_unstable_loses(lc_inverse_unstable::<f32>, lc_inverse_unstable::<f64>);
+    }
+
+    negative_control!(
+        unstable_form_loses,
+        "the conditioned form does not lose there, so the measurement can tell them apart",
+        expected = "does not lose as tabulated",
+        check_unstable_loses(lc_inverse::<f32>, lc_inverse::<f64>)
+    );
+
+    // ── reference_body ───────────────────────────────────────────────────────────────────────────────────────
+
+    /// Part 2b: `a = [2, 1, 0][argmax]` over `(0,1), (0,2), (1,2)`, the first maximum winning a tie. Integer triangles,
+    /// so the ties are exact: 3-4-5 and 2-4-√20 triangles.
+    fn check_reference(at64: fn(&[V2; 3]) -> u32, at32: fn(&[[f32; 2]; 3]) -> u32) {
+        let cases: [([V2; 3], u32, &str); 6] = [
+            ([[0.0, 0.0], [4.0, 0.0], [2.0, 1.0]], 2, "longest (0,1)"),
+            ([[0.0, 0.0], [1.0, 1.0], [4.0, 0.0]], 1, "longest (0,2)"),
+            ([[2.0, 1.0], [0.0, 0.0], [4.0, 0.0]], 0, "longest (1,2)"),
+            (
+                [[0.0, 0.0], [5.0, 0.0], [3.0, 4.0]],
+                2,
+                "tie (0,1) and (0,2)",
+            ),
+            (
+                [[0.0, 0.0], [5.0, 0.0], [2.0, 4.0]],
+                2,
+                "tie (0,1) and (1,2)",
+            ),
+            (
+                [[5.0, 0.0], [3.0, 4.0], [0.0, 0.0]],
+                1,
+                "tie (0,2) and (1,2)",
+            ),
+        ];
+        for (r, want, what) in cases {
+            for shift in [[0.0, 0.0], [0.5, -0.25], [-64.0, 32.0]] {
+                let r = r.map(|p| [p[0] + shift[0], p[1] + shift[1]]);
+                let r32 = r.map(|p| p.map(|c| c as f32));
+                assert_eq!(at64(&r), want, "wrong reference body, f64, {what}");
+                assert_eq!(at32(&r32), want, "wrong reference body, f32, {what}");
+            }
+        }
+    }
+
+    #[cfg(feature = "controls")]
+    /// The last maximum: the tie-break the contract rules out.
+    fn last_maximum<R: AzReal>(r: &[[R; 2]; 3]) -> u32 {
+        let d2 = |i: usize, j: usize| {
+            let dx = r[i][0] - r[j][0];
+            let dy = r[i][1] - r[j][1];
+            dx * dx + dy * dy
+        };
+        let d = [d2(0, 1), d2(0, 2), d2(1, 2)];
+        let mut k = 0;
+        for i in 1..3 {
+            if d[i] >= d[k] {
+                k = i;
+            }
+        }
+        [2, 1, 0][k]
+    }
+
+    #[test]
+    fn reference_body_test() {
+        check_reference(reference_body::<f64>, reference_body::<f32>);
+    }
+
+    negative_control!(
+        reference_body_test,
+        "the last maximum wins a tie",
+        expected = "wrong reference body",
+        check_reference(last_maximum::<f64>, last_maximum::<f32>)
+    );
+
+    // ── registration ─────────────────────────────────────────────────────────────────────────────────────────
+
+    /// `Γ` as Part 2b writes it, at the system's masses (its reference body `a`) and energy `e`.
+    fn gamma(m: [f64; 3], a: u32, e: f64, u1: V2, p1: V2, u2: V2, p2: V2) -> f64 {
+        let (b, c) = others(a);
+        let (ma, mb, mc) = (m[a as usize], m[b], m[c]);
+        let mu1 = ma * mb / (ma + mb);
+        let mu2 = ma * mc / (ma + mc);
+        let aa = u1[0] * u1[0] + u1[1] * u1[1];
+        let bb = u2[0] * u2[0] + u2[1] * u2[1];
+        let l1p1 = lmul(u1, p1);
+        let l2p2 = lmul(u2, p2);
+        let r3 = sub(lmul(u2, u2), lmul(u1, u1));
+        bb * (p1[0] * p1[0] + p1[1] * p1[1]) / (8.0 * mu1)
+            + aa * (p2[0] * p2[0] + p2[1] * p2[1]) / (8.0 * mu2)
+            + (l1p1[0] * l2p2[0] + l1p1[1] * l2p2[1]) / (4.0 * ma)
+            - ma * mb * bb
+            - ma * mc * aa
+            - aa * bb * mb * mc / norm(r3)
+            - e * aa * bb
+    }
+
+    /// The state shifted to its centre of mass, positions and velocities.
+    fn centred(s: &State<f64>) -> State<f64> {
+        let total: f64 = s.m.iter().sum();
+        let rc = [0, 1].map(|k| (0..3).map(|i| s.m[i] * s.r[i][k]).sum::<f64>() / total);
+        let vc = [0, 1].map(|k| (0..3).map(|i| s.p[i][k]).sum::<f64>() / total);
+        State {
+            m: s.m,
+            r: s.r.map(|p| sub(p, rc)),
+            p: [0, 1, 2].map(|i| {
+                [
+                    s.m[i] * (s.p[i][0] / s.m[i] - vc[0]),
+                    s.m[i] * (s.p[i][1] / s.m[i] - vc[1]),
+                ]
+            }),
+        }
+    }
+
+    /// A map from the registered `(q, p)` back to Cartesian.
+    type Back = fn(&AzSystem<f64>, &AzQ<f64>, &AzP<f64>) -> State<f64>;
+
+    /// Part 2b, "Registration and return": the pairs, the mass factors, `E`, `Γ = 0` on the registered state, and the
+    /// return to the centre-of-mass state. `back` maps the registered `(q, p)` to Cartesian.
+    fn check_registration(back: Back) {
+        for s in [
+            generic(),
+            state64(
+                [1.0, 1.0, 1.0],
+                [[-0.97, 0.24], [0.97, -0.24], [0.0, 0.0]],
+                [[0.466, 0.432], [0.466, 0.432], [-0.932, -0.865]],
+            ),
+            state64(
+                [0.2, 0.7, 0.1],
+                [[0.0, 0.0], [-3.0, 0.5], [0.05, 0.02]],
+                [[0.0, 0.1], [0.02, -0.03], [1.5, -2.0]],
+            ),
+        ] {
+            let (sys, q, p) = register(&s, 1e-300);
+            let a = sys.a;
+            assert_eq!(a, reference_body(&s.r), "registered about another body");
+            let (b, c) = others(a);
+            let ai = a as usize;
+            let close = |x: V2, y: V2, what: &str| {
+                assert!(
+                    norm(sub(x, y)) <= 1e-13 * (1.0 + norm(y)),
+                    "registration: {what}: {x:?} against {y:?}"
+                );
+            };
+            close(lc(q.u1), sub(s.r[b], s.r[ai]), "R₁ = r_b − r_a");
+            close(lc(q.u2), sub(s.r[c], s.r[ai]), "R₂ = r_c − r_a");
+            assert_eq!(q.t, 0.0, "the interval clock starts at 0");
+            // E is the energy of the relative motion: the Cartesian energy in the centre-of-mass frame.
+            let h = cartesian_energy(&centred(&s));
+            assert!(
+                (sys.e - h).abs() <= 1e-13 * h.abs(),
+                "registration: E {} against the Cartesian energy {h}",
+                sys.e
+            );
+            let g = gamma(s.m, a, h, q.u1, p.p1, q.u2, p.p2);
+            let ab = (q.u1[0].powi(2) + q.u1[1].powi(2)) * (q.u2[0].powi(2) + q.u2[1].powi(2));
+            assert!(
+                g.abs() <= 1e-12 * (1.0 + ab * h.abs()),
+                "registration: Γ = A·B·(H − E) is {g:.3e}, not 0"
+            );
+            // P₁ = L₁p₁/(2A), P₂ = L₂p₂/(2B) are the momenta K·V.
+            let (pp1, pp2) = momenta(&s, a);
+            let [_, _, got1, got2] = sys.phys(&q, &p);
+            close(got1, pp1, "P₁ = K·V");
+            close(got2, pp2, "P₂ = K·V");
+            let want = centred(&s);
+            let got = back(&sys, &q, &p);
+            for i in 0..3 {
+                close(got.r[i], want.r[i], "the return's positions");
+                close(got.p[i], want.p[i], "the return's momenta");
+            }
+        }
+    }
+
+    #[cfg(feature = "controls")]
+    fn swapped_back(sys: &AzSystem<f64>, q: &AzQ<f64>, p: &AzP<f64>) -> State<f64> {
+        let q = AzQ {
+            u1: q.u2,
+            u2: q.u1,
+            t: q.t,
+        };
+        let p = AzP { p1: p.p2, p2: p.p1 };
+        sys.image(&q, &p)
+    }
+
+    #[test]
+    fn registration() {
+        check_registration(|sys, q, p| sys.image(q, p));
+    }
+
+    negative_control!(
+        registration,
+        "the two pairs exchanged on the way back",
+        expected = "the return's",
+        check_registration(swapped_back)
+    );
+
+    // ── equations_of_motion ──────────────────────────────────────────────────────────────────────────────────
+
+    /// Part 2b's equations of motion: `(du₁, du₂)/dτ = ∂Γ/∂(p₁, p₂)`, `(dp₁, dp₂)/dτ = −∂Γ/∂(u₁, u₂)`, `dt/dτ = A·B`,
+    /// against central differences of `Γ` (step `1e-6`: truncation about `1e-12`, rounding about `1e-10`; a wrong term is
+    /// of order one, so `1e-6` relative separates them). `g` is `Γ` with the system's masses, body and energy.
+    fn check_rates(g: fn(&AzSystem<f64>, V2, V2, V2, V2) -> f64) {
+        let base = generic();
+        let (sys, q0, p0) = register(&base, 1e-300);
+        // Away from registration too: perturbed `(u, p)` with the same system.
+        for (du, dp) in [(0.0, 0.0), (0.03, -0.02), (-0.05, 0.07)] {
+            let q = AzQ {
+                u1: [q0.u1[0] + du, q0.u1[1] - du],
+                u2: [q0.u2[0] - 0.5 * du, q0.u2[1] + du],
+                t: 0.0,
+            };
+            let p = AzP {
+                p1: [p0.p1[0] + dp, p0.p1[1]],
+                p2: [p0.p2[0], p0.p2[1] - dp],
+            };
+            let d = 1e-6;
+            let at = |k: usize, sign: f64| {
+                let mut x = [q.u1, p.p1, q.u2, p.p2];
+                x[k / 2][k % 2] += sign * d;
+                g(&sys, x[0], x[1], x[2], x[3])
+            };
+            let grad: Vec<f64> = (0..8)
+                .map(|k| (at(k, 1.0) - at(k, -1.0)) / (2.0 * d))
+                .collect();
+            let dq = sys.q_rate(&q, &p);
+            let dpr = sys.p_rate(&q, &p);
+            // Order of `grad`: u1x u1y p1x p1y u2x u2y p2x p2y.
+            let pairs = [
+                (dq.u1[0], grad[2], "du₁/dτ = ∂Γ/∂p₁"),
+                (dq.u1[1], grad[3], "du₁/dτ = ∂Γ/∂p₁"),
+                (dq.u2[0], grad[6], "du₂/dτ = ∂Γ/∂p₂"),
+                (dq.u2[1], grad[7], "du₂/dτ = ∂Γ/∂p₂"),
+                (dpr.p1[0], -grad[0], "dp₁/dτ = −∂Γ/∂u₁"),
+                (dpr.p1[1], -grad[1], "dp₁/dτ = −∂Γ/∂u₁"),
+                (dpr.p2[0], -grad[4], "dp₂/dτ = −∂Γ/∂u₂"),
+                (dpr.p2[1], -grad[5], "dp₂/dτ = −∂Γ/∂u₂"),
+            ];
+            for (got, want, what) in pairs {
+                assert!(
+                    (got - want).abs() <= 1e-6 * (1.0 + want.abs()),
+                    "equations of motion: {what}: {got} against {want}"
+                );
+            }
+            let (aa, bb) = AzSystem::ab(&q);
+            assert_eq!(dq.t, aa * bb, "dt/dτ is not A·B");
+        }
+    }
+
+    fn gamma_of(sys: &AzSystem<f64>, u1: V2, p1: V2, u2: V2, p2: V2) -> f64 {
+        gamma(sys.m, sys.a, sys.e, u1, p1, u2, p2)
+    }
+
+    #[cfg(feature = "controls")]
+    /// `Γ` with the cross term's sign flipped: not the contract's `Γ`.
+    fn gamma_flipped(sys: &AzSystem<f64>, u1: V2, p1: V2, u2: V2, p2: V2) -> f64 {
+        let ma = sys.m[sys.a as usize];
+        let l1p1 = lmul(u1, p1);
+        let l2p2 = lmul(u2, p2);
+        gamma_of(sys, u1, p1, u2, p2) - 2.0 * (l1p1[0] * l2p2[0] + l1p1[1] * l2p2[1]) / (4.0 * ma)
+    }
+
+    #[test]
+    fn equations_of_motion() {
+        check_rates(gamma_of);
+    }
+
+    negative_control!(
+        equations_of_motion,
+        "a Γ whose cross term has the wrong sign",
+        expected = "equations of motion",
+        check_rates(gamma_flipped)
+    );
+
+    // ── step_control ─────────────────────────────────────────────────────────────────────────────────────────
+
+    /// The relative vectors' limit Part 2b step 4 reads, from the Cartesian state: the momenta `(P₁, P₂)`, or, for the
+    /// control, the velocities.
+    type Limit = fn(&State<f64>, u32) -> (V2, V2);
+
+    /// Part 2b steps 2–4, from the formulas, on a registered state at unequal masses.
+    fn check_step_control(limit: Limit) {
+        let s = generic();
+        let (sys, q, p) = register(&s, 1e-300);
+        let (aa, bb) = AzSystem::ab(&q);
+        let ab = aa * bb;
+        let dt = 0.125;
+        let rel = |x: f64, y: f64| (x - y).abs() <= 1e-12 * y.abs();
+
+        // Step 2: the entry size.
+        let pr = params64(0.01);
+        let entry = entry_size(&q, &pr);
+        assert!(
+            rel(entry, 0.01 * dt / ab),
+            "entry size {entry} is not η·dt_left/(A·B)"
+        );
+
+        // Step 4: the predictive limit binds where η is large: c₂ = f·d_min/(P_max·A·B).
+        let (v1, v2) = limit(&s, sys.a);
+        let (r1, r2) = (lc(q.u1), lc(q.u2));
+        let d_min = norm(r1).min(norm(r2)).min(norm(sub(r2, r1)));
+        let p_max = norm(v1).max(norm(v2)).max(norm(sub(v2, v1)));
+        let c2 = 0.02 * d_min / (p_max * ab);
+        let big = params64(1e6);
+        let e_big = entry_size(&q, &big);
+        let sz: StepSize<f64> = step_size(&sys, &q, &p, e_big, &big);
+        let (m1, m2) = momenta(&s, sys.a);
+        let binding = 0.02 * d_min / (norm(m1).max(norm(m2)).max(norm(sub(m2, m1))) * ab);
+        assert!(
+            binding < dt / ab,
+            "fixture: the limit does not bind below the clamp"
+        );
+        assert!(
+            sz.by_limit && rel(sz.h, c2),
+            "predictive limit: step {} (by the limit: {}) against f·d_min/(P_max·A·B) = {c2}",
+            sz.h,
+            sz.by_limit
+        );
+
+        // Step 3: the least usable constraint, with the limit off (f = 0): c₀ = c₁ at entry.
+        let mut off = params64(0.01);
+        off.predictive_f = 0.0;
+        let sz = step_size(&sys, &q, &p, entry, &off);
+        assert!(rel(sz.h, 0.01 * dt / ab) && !sz.by_limit && !sz.cap_hit && !sz.floored);
+        // The entry-cap hit: c₀ > c₁ takes c₁, counted.
+        let sz = step_size(&sys, &q, &p, entry / 2.0, &off);
+        assert!(
+            sz.cap_hit && sz.h == entry / 2.0,
+            "the entry cap does not bind"
+        );
+        // The floor signal and the floored product: TINY above A.
+        let mut fl = off;
+        fl.tiny = 2.0 * aa.max(bb);
+        let sz = step_size(&sys, &q, &p, entry, &fl);
+        assert!(sz.floored, "A, B < TINY not signalled");
+        assert!(
+            rel(sz.h, (0.01 * dt / (fl.tiny * fl.tiny)).min(entry)),
+            "the floored product is not max(A, TINY)·max(B, TINY)"
+        );
+
+        // The landing clamp: dτ_eff = min(dτ, max(dt_left − t_s, 0)/(A·B)).
+        for t_s in [dt - 1e-6, dt - 1e-9, 0.5 * dt] {
+            let qt = AzQ { t: t_s, ..q };
+            let sz = step_size(&sys, &qt, &p, entry, &off);
+            let want = (0.01 * dt / ab).min((dt - t_s) / ab);
+            assert!(
+                rel(sz.h, want),
+                "landing clamp at t_s = {t_s}: {} against {want}",
+                sz.h
+            );
+        }
+        for t_s in [dt, dt + 1e-3] {
+            let qt = AzQ { t: t_s, ..q };
+            assert_eq!(
+                step_size(&sys, &qt, &p, entry, &off).h,
+                0.0,
+                "the clamp past the boundary is not 0"
+            );
+        }
+        let mut free = off;
+        free.clamp = false;
+        let qt = AzQ { t: dt - 1e-6, ..q };
+        assert!(
+            rel(step_size(&sys, &qt, &p, entry, &free).h, 0.01 * dt / ab),
+            "the clamp acts while off"
+        );
+    }
+
+    #[test]
+    fn step_control() {
+        check_step_control(momenta);
+    }
+
+    negative_control!(
+        step_control,
+        "a predictive limit on the velocities, not the momenta",
+        expected = "predictive limit",
+        check_step_control(velocities)
+    );
+
+    // ── doubly_degenerate ────────────────────────────────────────────────────────────────────────────────────
+
+    #[cfg(feature = "controls")]
+    /// A watch that never finds a state non-finite: the march without the explicit test.
+    struct Blind;
+
+    #[cfg(feature = "controls")]
+    impl Watch<f32> for Blind {
+        fn finite(&mut self, _q: &AzQ<f32>, _p: &AzP<f32>) -> bool {
+            true
+        }
+    }
+
+    fn params32() -> AzParams<f32> {
+        AzParams {
+            eta: 0.01,
+            delta_sync: 0.125,
+            tiny: 1e-37,
+            predictive_f: 0.02,
+            step_budget_rate: 1e6,
+            n_min: 10_000,
+            clamp: true,
+            secant_tries: 4,
+            bisect_tries: 64,
+        }
+    }
+
+    /// Three bodies within `1e-40` (subnormal at f32) of one another: `A` and `B` both below `TINY = 1e-37`, `TINY·TINY`
+    /// underflows to `0`, the entry size is infinite.
+    fn degenerate32() -> State<f32> {
+        State {
+            m: [1.0, 1.0, 1.0],
+            r: [[0.0, 0.0], [1e-40, 0.0], [-1e-40, 0.0]],
+            p: [[0.0, 0.0], [0.5, 0.25], [-0.5, -0.25]],
+        }
+    }
+
+    /// The finiteness arm: the march ends at the explicit test, no non-finite state carried past it.
+    fn check_degenerate<X: Watch<f32>>(mut watch: X) {
+        let s = degenerate32();
+        let (_, q, _) = register(&s, 1e-37);
+        let (aa, bb) = AzSystem::ab(&q);
+        assert!(
+            aa < 1e-37 && bb < 1e-37,
+            "fixture: A = {aa:e}, B = {bb:e} not both below TINY"
+        );
+        assert!(
+            !entry_size(&q, &params32()).is_finite(),
+            "fixture: the entry size is finite"
+        );
+        let out: AzAdvanced<f32> = march::<Rk4, f32, Quiet, X>(
+            &s,
+            0,
+            4,
+            AzCount::new(),
+            &params32(),
+            &mut Quiet,
+            &mut watch,
+        );
+        let all = out
+            .state
+            .r
+            .iter()
+            .chain(out.state.p.iter())
+            .flatten()
+            .all(|x| x.is_finite());
+        assert!(
+            all,
+            "a non-finite state carried past the test: {:?}",
+            out.state
+        );
+        assert_eq!(
+            out.count.end,
+            End::NonFinite,
+            "the march did not end at the finiteness test"
+        );
+        assert_eq!(out.boundary, 0, "a degenerate copy reached a boundary");
+        assert!(
+            out.count.non_finite_entries >= 1,
+            "the non-finite entry is not counted"
+        );
+    }
+
+    #[test]
+    fn doubly_degenerate() {
+        check_degenerate(ExplicitTest);
+        // Degenerate only mid-interval: a finite entry size; the per-step rule skips the non-finite c₀ and the step is
+        // finite, a counted cap hit (Part 2b, step 3; driver.rs:640).
+        let s = degenerate32();
+        let (sys, q, p) = register(&s, 1e-37);
+        let entry = 1e-3_f32;
+        let sz = step_size(&sys, &q, &p, entry, &params32());
+        assert!(
+            sz.h.is_finite() && sz.h > 0.0,
+            "mid-interval step {} not finite",
+            sz.h
+        );
+        assert_eq!(sz.h, entry, "mid-interval step is not the entry size");
+        assert!(
+            sz.cap_hit && sz.floored,
+            "mid-interval: cap hit {} floored {}",
+            sz.cap_hit,
+            sz.floored
+        );
+    }
+
+    negative_control!(
+        doubly_degenerate,
+        "the march without the explicit finiteness test",
+        expected = "non-finite state carried past",
+        check_degenerate(Blind)
+    );
+
+    // ── tau_schedule_bound ───────────────────────────────────────────────────────────────────────────────────
+
+    thread_local! {
+        static TAKEN: Cell<u64> = const { Cell::new(0) };
+    }
+
+    /// RK4 in the slot, each step tallied here, independently of the occupant's counter.
+    struct Tally;
+
+    impl AzStepper for Tally {
+        fn pair_profile() -> CapabilityProfile {
+            <Rk4 as AzStepper>::pair_profile()
+        }
+        fn regularised_step<R: AzReal>(
+            system: &AzSystem<R>,
+            q: &AzQ<R>,
+            p: &AzP<R>,
+            h: R,
+        ) -> (AzQ<R>, AzP<R>) {
+            TAKEN.with(|c| c.set(c.get() + 1));
+            <Rk4 as AzStepper>::regularised_step(system, q, p, h)
+        }
+    }
+
+    /// One boundary's march from `(s, k, count)`.
+    type Interval = fn(&State<f64>, u32, AzCount<f64>, &AzParams<f64>) -> AzAdvanced<f64>;
+
+    fn carried(s: &State<f64>, k: u32, c: AzCount<f64>, pr: &AzParams<f64>) -> AzAdvanced<f64> {
+        march::<Tally, f64, Quiet, ExplicitTest>(s, k, k + 1, c, pr, &mut Quiet, &mut ExplicitTest)
+    }
+
+    #[cfg(feature = "controls")]
+    /// The control: the running total reset at each boundary (a cap per interval read as the budget), the rest of the
+    /// copy's record carried.
+    fn reset(s: &State<f64>, k: u32, c: AzCount<f64>, pr: &AzParams<f64>) -> AzAdvanced<f64> {
+        march::<Tally, f64, Quiet, ExplicitTest>(
+            s,
+            k,
+            k + 1,
+            AzCount { steps: 0, ..c },
+            pr,
+            &mut Quiet,
+            &mut ExplicitTest,
+        )
+    }
+
+    /// The budget: `N_min = 150` and 600 steps per unit time, against about 100 steps per interval of `1/8` at `η = 0.01`
+    /// (about 800 per unit time): one or two boundaries are reached and the bound read there, and then the cumulative
+    /// total outruns `rate·t` and the budget fires, while no single interval's count reaches `N_min`.
+    fn budget() -> AzParams<f64> {
+        let mut p = params64(0.01);
+        p.n_min = 150;
+        p.step_budget_rate = 600.0;
+        p
+    }
+
+    /// The step budget on one IC: returns whether the budget fired, and the most steps taken in one interval.
+    fn schedule(s: &State<f64>, step: Interval) -> Result<(bool, u64), TestCaseError> {
+        let pr = budget();
+        TAKEN.with(|c| c.set(0));
+        let mut s = *s;
+        let mut count = AzCount::new();
+        let mut k = 0;
+        let mut largest = 0;
+        let mut fired = false;
+        for _ in 0..16 {
+            let before = TAKEN.with(Cell::get);
+            let out = step(&s, k, count, &pr);
+            let taken = TAKEN.with(Cell::get);
+            largest = largest.max(taken - before);
+            if out.count.end == End::Marching {
+                prop_assert_eq!(out.boundary, k + 1);
+                let t_k = f64::from(out.boundary) * pr.delta_sync;
+                let bound = f64::from(pr.n_min).max(pr.step_budget_rate * t_k);
+                prop_assert!(
+                    taken as f64 <= bound,
+                    "the running total {} at boundary t_k = {} exceeds max(N_min, rate·t_k) = {}",
+                    taken,
+                    t_k,
+                    bound
+                );
+            } else if out.count.end == End::Exhausted {
+                fired = true;
+                // Never run on: a later call takes no step and leaves the state.
+                let again = step(&out.state, out.boundary, out.count, &pr);
+                prop_assert_eq!(
+                    TAKEN.with(Cell::get),
+                    taken,
+                    "a spent copy was stepped again"
+                );
+                prop_assert_eq!(again.state.r, out.state.r);
+                prop_assert_eq!(again.count.end, End::Exhausted);
+                break;
+            } else {
+                break;
+            }
+            s = out.state;
+            count = out.count;
+            k = out.boundary;
+        }
+        Ok((fired, largest))
+    }
+
+    fn ic() -> impl Strategy<Value = State<f64>> {
+        let m = 0.3f64..2.0;
+        let x = -1.0f64..1.0;
+        let v = -0.5f64..0.5;
+        (
+            [m.clone(), m.clone(), m],
+            [x.clone(), x.clone(), x.clone(), x.clone()],
+            [v.clone(), v.clone(), v.clone(), v.clone(), v.clone(), v],
+        )
+            .prop_filter("separated", |(_, x, _)| {
+                let r = [[0.0, 0.0], [x[0], x[1]], [x[2], x[3]]];
+                [(0, 1), (0, 2), (1, 2)]
+                    .iter()
+                    .all(|&(i, j)| norm(sub(r[i], r[j])) > 0.3)
+            })
+            .prop_map(|(m, x, v)| {
+                state64(
+                    m,
+                    [[0.0, 0.0], [x[0], x[1]], [x[2], x[3]]],
+                    [[v[0], v[1]], [v[2], v[3]], [v[4], v[5]]],
+                )
+            })
+    }
+
+    fn check_schedule(step: Interval) {
+        // The budget can fire: a fixed IC that spends it.
+        let (fired, largest) = schedule(&generic(), step).expect("the fixed IC");
+        println!(
+        "fixed IC: budget fired {fired}; largest count in one interval {largest} (for the record)"
+    );
+        assert!(
+            fired,
+            "the running total exceeded the boundary bound without the budget firing"
+        );
+        prop::run(&ic(), |s| {
+            let (_, largest) = schedule(&s, step)?;
+            println!("largest count in one interval: {largest} (for the record)");
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn tau_schedule_bound() {
+        check_schedule(carried);
+    }
+
+    negative_control!(
+        tau_schedule_bound,
+        "a counter reset at each boundary misses the cumulative total",
+        expected = "the running total",
+        check_schedule(reset)
+    );
+
+    // ── boundary_by_products ─────────────────────────────────────────────────────────────────────────────────
+
+    /// The latest boundary `k` at or before `t`, by the products the grid's times are: `k·Δ ≤ t < (k + 1)·Δ`, at
+    /// `t` on, just below and just above a boundary's product, at f64 and f32 (`k < 2²⁰`).
+    fn check_products(b64: fn(f64, f64) -> u32, b32: fn(f32, f32) -> u32) {
+        let s = (1u32..1 << 20, 1e-3f64..2.0, 0u8..3);
+        prop::run(&s, |(k, delta, nudge)| {
+            let on = f64::from(k) * delta;
+            let t = match nudge {
+                0 => on,
+                1 => f64::from_bits(on.to_bits() - 1),
+                _ => f64::from_bits(on.to_bits() + 1),
+            };
+            let got = b64(t, delta);
+            prop_assert!(
+                f64::from(got) * delta <= t && f64::from(got + 1) * delta > t,
+                "boundary {} is not the one at or before {} (Δ = {})",
+                got,
+                t,
+                delta
+            );
+            let d32 = delta as f32;
+            let on32 = (k as f32) * d32;
+            let t32 = match nudge {
+                0 => on32,
+                1 => f32::from_bits(on32.to_bits() - 1),
+                _ => f32::from_bits(on32.to_bits() + 1),
+            };
+            let got = b32(t32, d32);
+            prop_assert!(
+                (got as f32) * d32 <= t32 && ((got + 1) as f32) * d32 > t32,
+                "boundary {} is not the one at or before {} (Δ = {}, f32)",
+                got,
+                t32,
+                d32
+            );
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn boundary_by_products() {
+        check_products(boundary_at_or_before::<f64>, boundary_at_or_before::<f32>);
+    }
+
+    negative_control!(
+        boundary_by_products,
+        "the truncated quotient t/Δ is not the boundary by products",
+        expected = "is not the one at or before",
+        check_products(|t, d| (t / d) as u32, |t, d| (t / d) as u32)
+    );
+
+    // ── advance_lands_on_the_grid ────────────────────────────────────────────────────────────────────────────
+
+    struct Cfg;
+
+    impl AzConfig for Cfg {
+        fn params<R: AzReal>() -> AzParams<R> {
+            AzParams {
+                eta: R::at_width(0.01, 0.01),
+                delta_sync: R::at_width(0.125, 0.125),
+                tiny: R::at_width(1e-37, 1e-300),
+                predictive_f: R::at_width(0.02, 0.02),
+                step_budget_rate: R::at_width(1e7, 1e7),
+                n_min: 1_000_000,
+                clamp: true,
+                secant_tries: 4,
+                bisect_tries: 64,
+            }
+        }
+    }
+
+    /// `ADVANCE` to a physical target from `t = 0`.
+    type Reach = fn(&State<f64>, f64) -> AzAdvanced<f64>;
+
+    /// `ADVANCE` to a boundary ends at exactly its time; to a target between boundaries, at the boundary before it,
+    /// the same state bit for bit.
+    fn check_grid(reach: Reach) {
+        let s = generic();
+        let delta = 0.125;
+        for k in [1u32, 3, 6] {
+            let on = reach(&s, f64::from(k) * delta);
+            assert_eq!(on.count.end, End::Marching);
+            assert_eq!(
+                on.t,
+                f64::from(k) * delta,
+                "ADVANCE to boundary {k} ends at {}",
+                on.t
+            );
+            for frac in [0.25, 0.5, 0.999] {
+                let between = reach(&s, (f64::from(k) + frac) * delta);
+                assert_eq!(
+                    between.t,
+                    f64::from(k) * delta,
+                    "ADVANCE between boundaries does not stop at the boundary before it"
+                );
+                assert_eq!(
+                    (between.state.r, between.state.p),
+                    (on.state.r, on.state.p),
+                    "ADVANCE between boundaries does not stop at the boundary before it (state)"
+                );
+            }
+        }
+    }
+
+    fn reach(s: &State<f64>, t: f64) -> AzAdvanced<f64> {
+        AarsethZare::<Cfg>::advance_to::<Rk4, f64, Quiet>(s, 0.0, t, AzCount::new(), &mut Quiet)
+    }
+
+    #[cfg(feature = "controls")]
+    /// The control: the boundary after an off-grid target.
+    fn reach_after(s: &State<f64>, t: f64) -> AzAdvanced<f64> {
+        reach(s, (t / 0.125).ceil() * 0.125)
+    }
+
+    #[test]
+    fn advance_lands_on_the_grid() {
+        check_grid(reach);
+    }
+
+    negative_control!(
+        advance_lands_on_the_grid,
+        "an ADVANCE that runs on to the boundary after the target",
+        expected = "does not stop at the boundary before it",
+        check_grid(reach_after)
+    );
+
+    // ── slot_profile ─────────────────────────────────────────────────────────────────────────────────────────
+
+    /// A stepper type that is not a Cartesian `Stepper`, filling the slot as the Mikkola–Tanikawa leapfrog would, with
+    /// Part 2a's row for the pair; its step is a placeholder (the leapfrog's equations are not in the corpus).
+    struct MtSlot;
+
+    impl AzStepper for MtSlot {
+        fn pair_profile() -> CapabilityProfile {
+            CapabilityProfile {
+                order: 2,
+                force_evals: 1,
+                symplectic: true,
+                step_reversible: true,
+                run_reversible: false,
+                owns_time_mapping: true,
+            }
+        }
+        fn regularised_step<R: AzReal>(
+            system: &AzSystem<R>,
+            q: &AzQ<R>,
+            p: &AzP<R>,
+            h: R,
+        ) -> (AzQ<R>, AzP<R>) {
+            Form::Rk4.step(system, q, p, h)
+        }
+    }
+
+    /// AZ + RK4 is Part 2a's row: order 4, 4 evaluations, not symplectic, not step- or run-reversible, owning
+    /// its time mapping.
+    fn check_profile(p: CapabilityProfile) {
+        let row = CapabilityProfile {
+            order: 4,
+            force_evals: 4,
+            symplectic: false,
+            step_reversible: false,
+            run_reversible: false,
+            owns_time_mapping: true,
+        };
+        assert_eq!(p, row, "AZ + RK4's profile is not Part 2a's row");
+    }
+
+    #[test]
+    fn slot_profile() {
+        check_profile(<AarsethZare<Cfg> as Regularisation>::profile::<Rk4>());
+        check_profile(<Rk4 as AzStepper>::pair_profile());
+        // The slot takes a type of its own, and the march runs it to the boundary.
+        let out = AarsethZare::<Cfg>::advance_to::<MtSlot, f64, Quiet>(
+            &generic(),
+            0.0,
+            0.25,
+            AzCount::new(),
+            &mut Quiet,
+        );
+        assert_eq!(out.t, 0.25);
+        assert!(<MtSlot as AzStepper>::pair_profile().symplectic);
+    }
+
+    negative_control!(
+        slot_profile,
+        "the stepper's own row reported for the pair",
+        expected = "not Part 2a's row",
+        check_profile(Rk4::profile())
+    );
+
+    // ── clamp_off_reads_no_tolerance ─────────────────────────────────────────────────────────────────────────
+
+    /// One interval of the march at `η = 0.01` from the generic state, the clamp as given: the result and every clock the
+    /// march kept (read by its watch).
+    type Landing = fn(bool) -> (AzAdvanced<f64>, Vec<f64>);
+
+    /// The occupant's own finiteness test, recording each kept state's interval clock.
+    #[derive(Default)]
+    struct Clocks(Vec<f64>);
+
+    impl Watch<f64> for Clocks {
+        fn finite(&mut self, q: &AzQ<f64>, p: &AzP<f64>) -> bool {
+            let ok = ExplicitTest.finite(q, p);
+            if ok {
+                self.0.push(q.t);
+            }
+            ok
+        }
+    }
+
+    fn one_interval(clamp: bool) -> (AzAdvanced<f64>, Vec<f64>) {
+        let mut p = params64(0.01);
+        p.clamp = clamp;
+        let mut clocks = Clocks::default();
+        let out = march::<Rk4, f64, Quiet, Clocks>(
+            &generic(),
+            0,
+            1,
+            AzCount::new(),
+            &p,
+            &mut Quiet,
+            &mut clocks,
+        );
+        (out, clocks.0)
+    }
+
+    /// Part 2b's run without the landing fix lands only at `dt_left`, with no tolerance: every clock the march kept
+    /// before its last is short of `dt_left = 1/8`, its last is at or past it, and the march ends on the boundary at
+    /// exactly `Δ_sync`.
+    fn check_clamp_off(run: Landing) {
+        let (out, clocks) = run(false);
+        assert_eq!(
+            out.count.end,
+            End::Marching,
+            "the run without the fix does not land"
+        );
+        assert_eq!(
+            (out.boundary, out.t),
+            (1, 0.125),
+            "the run without the fix ends off the boundary"
+        );
+        let (last, before) = clocks.split_last().expect("the march kept a state");
+        assert!(
+            *last >= 0.125,
+            "the run without the fix landed short of the boundary: its landing clock {last:e}"
+        );
+        assert!(
+        before.iter().all(|&t| t < 0.125),
+        "the run without the fix kept a clock at or past the boundary before its landing: {before:?}"
+    );
+    }
+
+    #[test]
+    fn clamp_off_reads_no_tolerance() {
+        check_clamp_off(one_interval);
+    }
+
+    #[cfg(feature = "controls")]
+    /// The control: a landing that reads a tolerance of `0.3`, as a march to `0.7·Δ_sync` whose time is then set to the
+    /// boundary.
+    fn reads_tolerance(clamp: bool) -> (AzAdvanced<f64>, Vec<f64>) {
+        let mut p = params64(0.01);
+        p.clamp = clamp;
+        p.delta_sync = 0.125 * 0.7;
+        let mut clocks = Clocks::default();
+        let mut out = march::<Rk4, f64, Quiet, Clocks>(
+            &generic(),
+            0,
+            1,
+            AzCount::new(),
+            &p,
+            &mut Quiet,
+            &mut clocks,
+        );
+        out.t = 0.125;
+        (out, clocks.0)
+    }
+
+    negative_control!(
+        clamp_off_reads_no_tolerance,
+        "a landing that reads a tolerance with the clamp off",
+        expected = "the run without the fix landed short of the boundary",
+        check_clamp_off(reads_tolerance)
+    );
+
+    // ── whole_is_clamped ─────────────────────────────────────────────────────────────────────────────────────
+
+    /// gpu_determinism_note § "The discipline", rule 3, written here as a model at f64 (which holds every f32 exactly):
+    /// a NaN is `0`, a value below `1` (negatives, `−∞`, `±0`) is `0`, one at or above `2³²` (`+∞`) is `u32::MAX`, and one
+    /// in range its truncation toward zero.
+    fn model_whole(x: f64) -> u32 {
+        if x.is_nan() || x < 1.0 {
+            0
+        } else if x >= 4_294_967_296.0 {
+            u32::MAX
+        } else {
+            // In range: the truncation is exact and fits, by the tests above.
+            x.trunc() as u32
+        }
+    }
+
+    /// `whole` at f32 and at f64, the rules under test.
+    type Wholes = (fn(f32) -> u32, fn(f64) -> u32);
+
+    /// Every f32 bit pattern on a stride of 4093 through the whole space (NaNs of both signs, subnormals, the range
+    /// edges among them), the named edges, and fuzzed f64s over every exponent, each against the model.
+    fn check_whole((w32, w64): Wholes) {
+        let edges32 = [
+            0.0f32,
+            -0.0,
+            0.5,
+            1.0,
+            1.5,
+            16_777_217.0,
+            4_294_967_040.0,
+            4_294_967_296.0,
+            f32::MAX,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+            -f32::NAN,
+            f32::MIN_POSITIVE,
+            -1.0,
+        ];
+        let strided = (0..=u32::MAX / 4093).map(|i| f32::from_bits(i * 4093));
+        for x in edges32.into_iter().chain(strided) {
+            assert_eq!(
+                w32(x),
+                model_whole(f64::from(x)),
+                "whole at f32 is not rule 3's clamp-then-cast at {x:e} ({:#x})",
+                x.to_bits()
+            );
+        }
+        let edges64 = [
+            0.0f64,
+            -0.0,
+            4_294_967_294.5,
+            4_294_967_295.0,
+            4_294_967_295.5,
+            4_294_967_295.999_999,
+            4_294_967_296.0,
+            f64::MAX,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+            -f64::NAN,
+        ];
+        for x in edges64 {
+            assert_eq!(
+                w64(x),
+                model_whole(x),
+                "whole at f64 is not rule 3's clamp-then-cast at {x:e}"
+            );
+        }
+        prop::run(&any::<u64>().prop_map(f64::from_bits), |x| {
+            prop_assert_eq!(
+                w64(x),
+                model_whole(x),
+                "whole at f64 is not rule 3's clamp-then-cast at {:e}",
+                x
+            );
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn whole_is_clamped() {
+        check_whole((Count::whole, Count::whole));
+    }
+
+    #[cfg(feature = "controls")]
+    /// The control: a count that wraps above range (through `i64`) in place of clamping, as an unclamped GPU conversion
+    /// may.
+    fn wraps(x: f32) -> u32 {
+        (x as i64) as u32
+    }
+
+    negative_control!(
+        whole_is_clamped,
+        "a count that wraps above range in place of clamping",
+        expected = "whole at f32 is not rule 3's clamp-then-cast",
+        check_whole((wraps, Count::whole))
+    );
+}
+
+/// Tests, written from the landing and `|R₃|`-floor requirements and their sources (the landing rule's words, and
+/// integrator contract Part 2b § "Aarseth–Zare: the equations, the reference body, the Levi-Civita inverse
+/// and the step control (transcribed)"), not from the implementation:
+///
+/// - The landing (`az_landing_state_with_clock_fuzzed`): over fuzzed three-body states, three step factors and
+///   three sync quanta, at f32 and f64, Aarseth–Zare + RK4 marched over three sync intervals lands on every boundary
+///   with "the state landing on the boundary together with the clock": in every interval the last kept regularised
+///   state's own clock is `Δ_sync`, bitwise, and no kept state's clock is past it (the clock "never set to the boundary
+///   while the stored state's own clock differs from it", the landing rule's words, with no tolerance in which a clock
+///   short of or past `Δ_sync` could land); the march's time is `k·Δ_sync` exactly; and its Cartesian state is, bit for
+///   bit, the image of that last kept state under the last interval's registration. A stepper spy counts the steps
+///   that ended the clock past the boundary, so the fixtures are shown to exercise the landing (an overshooting step),
+///   at each precision.
+/// - The landing (`az_landing_state_with_clock_truth`): ground truth from outside the occupant, a Cartesian RK4
+///   integration of the same three bodies in physical time at a step 1/20000 of the sync quantum: after four landed
+///   intervals the occupant's state is nearer the truth than the clock-only landing's (the clamp kept, no retakes, the
+///   clock set to the boundary over the overshot state, what the landing rule forbids), whose run is shown to keep a
+///   clock past the boundary.
+/// - The `|R₃|` floor (`az_r3_floor_tiny`): the equations of motion's `|R₃|` reads `max(|R₃|, TINY)`, `TINY` the
+///   working precision's (`1e-37` at f32, `1e-300` at f64, the reference's values): on states built with `|R₃|`
+///   exactly `0` and with `0 < |R₃| < TINY` it reads `TINY`; above `TINY` it reads `|R₂ − R₁|` from a Levi-Civita map
+///   written here.
+///
+/// Negative controls: the clock-only landing (the secant's and the bisection's caps both 0, the contract's
+/// measurement setting) fails the fuzzed check and the truth check; a floor of 0 at f32 fails the floor check on the
+/// state with `|R₃|` below `TINY`.
+mod landing_and_floor {
+    use std::cell::Cell;
+
+    use kernel::driver::advance::Cadence;
+    use kernel::occupant::rk4::Rk4;
+    use kernel::occupant::{CapabilityProfile, Geom, State};
+    use kernel::regularisation::az::{
+        march, register, AzAdvanced, AzCount, AzP, AzParams, AzQ, AzReal, AzStepper, AzSystem, End,
+        ExplicitTest, Watch,
+    };
+    use validation::negative_control;
+
+    /// A precision the tests run at.
+    trait P: AzReal + Into<f64> {
+        fn of(x: f64) -> Self;
+    }
+
+    impl P for f32 {
+        fn of(x: f64) -> f32 {
+            x as f32
+        }
+    }
+
+    impl P for f64 {
+        fn of(x: f64) -> f64 {
+            x
+        }
+    }
+
+    /// Test step-control values (inputs, not the calibrations): `η` and `Δ_sync` as given, the reference's `TINY`
+    /// (`1e-37` / `1e-300`), the predictive step limit's `f = 0.02`, a budget that a stalled landing would spend, the
+    /// clamp on and the landing's two integer caps as Part 2b writes them (the secant's 4, the bisection's 64).
+    fn params<R: P>(eta: f64, delta: f64) -> AzParams<R> {
+        AzParams {
+            eta: R::of(eta),
+            delta_sync: R::of(delta),
+            tiny: R::at_width(1e-37, 1e-300),
+            predictive_f: R::of(0.02),
+            step_budget_rate: R::of(1e7),
+            n_min: 1_000_000,
+            clamp: true,
+            secant_tries: 4,
+            bisect_tries: 64,
+        }
+    }
+
+    /// The landing's retakes as the occupant has them (the settings under test).
+    fn retakes_on<R>(_p: &mut AzParams<R>) {}
+
+    /// The clock-only landing: the clamp kept, the secant's and the bisection's caps both 0, so a step past the boundary
+    /// is kept and the clock set to the boundary alone (the contract's measurement setting; what the landing rule
+    /// forbids).
+    #[cfg(feature = "controls")]
+    fn clock_only<R>(p: &mut AzParams<R>) {
+        p.secant_tries = 0;
+        p.bisect_tries = 0;
+    }
+
+    /// A cadence that keeps nothing and never ends the march.
+    struct Quiet;
+
+    impl<R> Cadence<R> for Quiet {
+        fn after_step(&mut self, _state: &mut State<R>, _geom: &mut Geom<R>) {}
+        fn done(&self) -> bool {
+            false
+        }
+    }
+
+    /// The occupant's own finiteness test, recording every kept state and every registration, in order.
+    struct Record<R> {
+        /// Per interval (opened by its registration), the kept states.
+        intervals: Vec<Vec<(AzQ<R>, AzP<R>)>>,
+    }
+
+    impl<R> Record<R> {
+        fn new() -> Self {
+            Record {
+                intervals: Vec::new(),
+            }
+        }
+    }
+
+    impl<R: AzReal> Watch<R> for Record<R> {
+        fn finite(&mut self, q: &AzQ<R>, p: &AzP<R>) -> bool {
+            let ok = ExplicitTest.finite(q, p);
+            if ok {
+                if let Some(last) = self.intervals.last_mut() {
+                    last.push((*q, *p));
+                }
+            }
+            ok
+        }
+
+        fn registered(&mut self, _q: &AzQ<R>) {
+            self.intervals.push(Vec::new());
+        }
+    }
+
+    thread_local! {
+        /// The boundary the spy compares each step's clock with, `(f32, f64)`.
+        static SPY_DELTA: Cell<(f32, f64)> = const { Cell::new((0.0, 0.0)) };
+        /// The steps whose clock ended past the boundary.
+        static SPY_PAST: Cell<u32> = const { Cell::new(0) };
+    }
+
+    /// RK4 in the slot, counting the steps whose clock ends past `SPY_DELTA`.
+    struct Spy;
+
+    impl AzStepper for Spy {
+        fn pair_profile() -> CapabilityProfile {
+            <Rk4 as AzStepper>::pair_profile()
+        }
+
+        fn regularised_step<R: AzReal>(
+            system: &AzSystem<R>,
+            q: &AzQ<R>,
+            p: &AzP<R>,
+            h: R,
+        ) -> (AzQ<R>, AzP<R>) {
+            let out = <Rk4 as AzStepper>::regularised_step(system, q, p, h);
+            let (d32, d64) = SPY_DELTA.with(Cell::get);
+            if out.0.t > R::at_width(d32, d64) {
+                SPY_PAST.with(|c| c.set(c.get() + 1));
+            }
+            out
+        }
+    }
+
+    /// A deterministic generator of fixture values (64-bit LCG, Knuth's constants), uniform in `[lo, hi)`.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next(&mut self, lo: f64, hi: f64) -> f64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let u = (self.0 >> 11) as f64 / (1u64 << 53) as f64;
+            lo + (hi - lo) * u
+        }
+    }
+
+    /// Fuzzed three-body states at f64: masses in `[0.5, 1.5]`, positions in `[−1, 1]²` at least `0.4` apart, velocities
+    /// in `[−0.5, 0.5]²`, the total momentum removed.
+    fn fuzzed(n: usize) -> Vec<State<f64>> {
+        let mut g = Lcg(0x005e_ed76);
+        let mut out = Vec::new();
+        while out.len() < n {
+            let m = [0, 1, 2].map(|_| g.next(0.5, 1.5));
+            let r = [0, 1, 2].map(|_| [g.next(-1.0, 1.0), g.next(-1.0, 1.0)]);
+            let far = (0..3)
+                .all(|i| (i + 1..3).all(|j| (r[i][0] - r[j][0]).hypot(r[i][1] - r[j][1]) >= 0.4));
+            if !far {
+                continue;
+            }
+            let mut p = [0, 1, 2].map(|i| [m[i] * g.next(-0.5, 0.5), m[i] * g.next(-0.5, 0.5)]);
+            let total = [0, 1].map(|c| p.iter().map(|x| x[c]).sum::<f64>() / 3.0);
+            for x in &mut p {
+                x[0] -= total[0];
+                x[1] -= total[1];
+            }
+            out.push(State { m, r, p });
+        }
+        out
+    }
+
+    fn at<R: P>(s: &State<f64>) -> State<R> {
+        State {
+            m: s.m.map(R::of),
+            r: s.r.map(|x| x.map(R::of)),
+            p: s.p.map(|x| x.map(R::of)),
+        }
+    }
+
+    fn bits<R: P>(s: &State<R>) -> Vec<u64> {
+        s.r.iter()
+            .chain(s.p.iter())
+            .flatten()
+            .map(|&x| Into::<f64>::into(x).to_bits())
+            .collect()
+    }
+
+    /// The march from boundary 0 to `k` with the spy in the slot and the record as its watch.
+    fn spied<R: P>(s: &State<R>, k: u32, prm: &AzParams<R>) -> (AzAdvanced<R>, Record<R>) {
+        let mut rec = Record::new();
+        let out =
+            march::<Spy, R, Quiet, Record<R>>(s, 0, k, AzCount::new(), prm, &mut Quiet, &mut rec);
+        (out, rec)
+    }
+
+    // ── az_landing_state_with_clock_fuzzed ────────────────────────────────────────────────────────────────────────
+
+    /// The boundaries each fuzzed march lands on.
+    const K: u32 = 3;
+
+    /// The landing check over the fuzzed states at `R`, with `landing` setting the landing's retakes: see the module's
+    /// note. Returns the steps that ended the clock past a boundary.
+    fn check_fuzzed<R: P>(landing: fn(&mut AzParams<R>)) -> u32 {
+        let mut past = 0;
+        for (i, s64) in fuzzed(16).iter().enumerate() {
+            let s = at::<R>(s64);
+            for eta in [0.3, 0.05, 0.01] {
+                for delta in [0.125, 0.1, 0.3] {
+                    let mut prm = params::<R>(eta, delta);
+                    landing(&mut prm);
+                    let d = prm.delta_sync;
+                    SPY_DELTA.with(|c| c.set((delta as f32, delta)));
+                    SPY_PAST.with(|c| c.set(0));
+                    let (out, rec) = spied(&s, K, &prm);
+                    past += SPY_PAST.with(Cell::get);
+                    let at_ = format!("state {i}, η {eta}, Δ_sync {delta}");
+                    assert_eq!(
+                        (out.count.end, out.boundary),
+                        (End::Marching, K),
+                        "the march lands on every boundary ({at_}): {:?}",
+                        out.count
+                    );
+                    assert_eq!(
+                        rec.intervals.len(),
+                        K as usize,
+                        "one registration per interval ({at_})"
+                    );
+                    for (j, kept) in rec.intervals.iter().enumerate() {
+                        let clocks: Vec<f64> = kept.iter().map(|(q, _)| q.t.into()).collect();
+                        let (last, _) = kept
+                            .last()
+                            .expect("an interval keeps its registration's state");
+                        assert!(
+                        last.t == d && kept.iter().all(|(q, _)| q.t <= d),
+                        "the stored state's own clock is the boundary, never past it ({at_}, interval {j}): {clocks:?}"
+                    );
+                    }
+                    assert!(
+                        out.t == R::count(K) * d,
+                        "the march's time is the boundary's, k·Δ_sync, exactly ({at_}): {}",
+                        Into::<f64>::into(out.t)
+                    );
+                    // The last interval's registration: the state the march stored at boundary K − 1.
+                    let (before, _) = spied(&s, K - 1, &prm);
+                    let (sys, _, _) = register(&before.state, prm.tiny);
+                    let (q, p) = rec.intervals[K as usize - 1].last().copied().expect("kept");
+                    assert_eq!(
+                    bits(&out.state),
+                    bits(&sys.image(&q, &p)),
+                    "the stored state is the image of the state whose clock is the boundary ({at_})"
+                );
+                }
+            }
+        }
+        past
+    }
+
+    #[test]
+    fn az_landing_state_with_clock_fuzzed() {
+        let past64 = check_fuzzed::<f64>(retakes_on);
+        let past32 = check_fuzzed::<f32>(retakes_on);
+        eprintln!("az_landing_state_with_clock_fuzzed: steps past the boundary, f64 {past64}, f32 {past32}");
+        assert!(
+            past64 > 0,
+            "the f64 fixtures exercise the landing: some step overshoots"
+        );
+        assert!(
+            past32 > 0,
+            "the f32 fixtures exercise the landing: some step overshoots"
+        );
+    }
+
+    negative_control!(
+        az_landing_state_with_clock_fuzzed,
+        "the clock-only landing: the clock set to the boundary over the overshot state",
+        expected = "the stored state's own clock is the boundary",
+        {
+            check_fuzzed::<f64>(clock_only);
+        }
+    );
+
+    // ── az_landing_state_with_clock_truth ─────────────────────────────────────────────────────────────────────────
+
+    /// The Newtonian rates `(ṙ, ṗ)` of three bodies (`G = 1`, `p` the momenta), written here.
+    fn newton(
+        m: &[f64; 3],
+        r: &[[f64; 2]; 3],
+        p: &[[f64; 2]; 3],
+    ) -> ([[f64; 2]; 3], [[f64; 2]; 3]) {
+        let mut f = [[0.0; 2]; 3];
+        for i in 0..3 {
+            for j in i + 1..3 {
+                let d = [r[j][0] - r[i][0], r[j][1] - r[i][1]];
+                let n = d[0].hypot(d[1]);
+                let k = m[i] * m[j] / (n * n * n);
+                for c in 0..2 {
+                    f[i][c] += k * d[c];
+                    f[j][c] -= k * d[c];
+                }
+            }
+        }
+        let v = [0, 1, 2].map(|i| [p[i][0] / m[i], p[i][1] / m[i]]);
+        (v, f)
+    }
+
+    /// The least pairwise separation of three positions.
+    fn closest(r: &[[f64; 2]; 3]) -> f64 {
+        let d = |i: usize, j: usize| (r[i][0] - r[j][0]).hypot(r[i][1] - r[j][1]);
+        d(0, 1).min(d(0, 2)).min(d(1, 2))
+    }
+
+    /// The truth: Cartesian RK4 in physical time from `s` to `t` in `n` steps, and the least separation it passed through.
+    fn truth(s: &State<f64>, t: f64, n: u32) -> (State<f64>, f64) {
+        let h = t / f64::from(n);
+        let (mut r, mut p) = (s.r, s.p);
+        let mut least = closest(&r);
+        let add = |a: [[f64; 2]; 3], b: [[f64; 2]; 3], k: f64| {
+            [0, 1, 2].map(|i| [a[i][0] + k * b[i][0], a[i][1] + k * b[i][1]])
+        };
+        for _ in 0..n {
+            let (k1r, k1p) = newton(&s.m, &r, &p);
+            let (k2r, k2p) = newton(&s.m, &add(r, k1r, h / 2.0), &add(p, k1p, h / 2.0));
+            let (k3r, k3p) = newton(&s.m, &add(r, k2r, h / 2.0), &add(p, k2p, h / 2.0));
+            let (k4r, k4p) = newton(&s.m, &add(r, k3r, h), &add(p, k3p, h));
+            r = add(
+                add(add(add(r, k1r, h / 6.0), k2r, h / 3.0), k3r, h / 3.0),
+                k4r,
+                h / 6.0,
+            );
+            p = add(
+                add(add(add(p, k1p, h / 6.0), k2p, h / 3.0), k3p, h / 3.0),
+                k4p,
+                h / 6.0,
+            );
+            least = least.min(closest(&r));
+        }
+        (State { m: s.m, r, p }, least)
+    }
+
+    /// A state's positions about its centre of mass (the regularised image is centred; the truth keeps the frame it starts
+    /// in, its total momentum 0, so the centre stays put).
+    fn centred(s: &State<f64>) -> [[f64; 2]; 3] {
+        let m: f64 = s.m.iter().sum();
+        let c = [0, 1].map(|k| (0..3).map(|i| s.m[i] * s.r[i][k]).sum::<f64>() / m);
+        s.r.map(|x| [x[0] - c[0], x[1] - c[1]])
+    }
+
+    /// The distance between two states' positions (about their centres of mass) and momenta.
+    fn gap(a: &State<f64>, b: &State<f64>) -> f64 {
+        let (ra, rb) = (centred(a), centred(b));
+        ra.iter()
+            .chain(a.p.iter())
+            .flatten()
+            .zip(rb.iter().chain(b.p.iter()).flatten())
+            .map(|(x, y)| (x - y) * (x - y))
+            .sum::<f64>()
+            .sqrt()
+    }
+
+    /// After four intervals of `Δ_sync = 1/8` at `η = 0.05`, at f64, on each of 128 fuzzed states whose truth keeps the
+    /// fuzzer's separation (`≥ 0.4`, no close encounter) and on which the clock-only landing keeps a clock past the boundary (at least one such state, so the comparison bites), the landing
+    /// under test (`landing`) leaves the state nearer the Cartesian truth than the clock-only landing does.
+    fn check_truth(landing: fn(&mut AzParams<f64>)) {
+        let delta = 0.125;
+        let mut compared = 0;
+        for (i, s) in fuzzed(128).iter().enumerate() {
+            let mut prm = params::<f64>(0.05, delta);
+            landing(&mut prm);
+            SPY_DELTA.with(|c| c.set((delta as f32, delta)));
+            let (out, _) = spied(s, 4, &prm);
+            let mut bad = params::<f64>(0.05, delta);
+            bad.secant_tries = 0;
+            bad.bisect_tries = 0;
+            let (forbidden, rec) = spied(s, 4, &bad);
+            if !rec.intervals.iter().flatten().any(|(q, _)| q.t > delta) {
+                // The clock-only arm never kept an overshoot here: its state is not the forbidden one.
+                continue;
+            }
+            let (want, least) = truth(s, 4.0 * delta, 80_000);
+            if least < 0.4 {
+                // A close encounter: the fuzzer's own separation bound (0.4) is left, η = 0.05's truncation there is not
+                // the landing's, and a pointwise comparison through it is not one the parity contract allows.
+                continue;
+            }
+            compared += 1;
+            assert_eq!(
+                (out.boundary, forbidden.boundary),
+                (4, 4),
+                "both arms land (state {i})"
+            );
+            let (landed, overshot) = (gap(&out.state, &want), gap(&forbidden.state, &want));
+            eprintln!(
+            "az_landing_state_with_clock_truth: state {i}: landed {landed:e}, clock-only {overshot:e} from the truth"
+        );
+            assert!(
+            landed < overshot,
+            "the landed state is nearer the state at the boundary than the clock-only one (state {i}): {landed:e} vs {overshot:e}"
+        );
+        }
+        assert!(
+        compared > 0,
+        "the clock-only arm keeps a clock past the boundary on some state, so the comparison bites"
+    );
+    }
+
+    #[test]
+    fn az_landing_state_with_clock_truth() {
+        check_truth(retakes_on);
+    }
+
+    negative_control!(
+        az_landing_state_with_clock_truth,
+        "the clock-only landing compared with itself",
+        expected = "the landed state is nearer the state at the boundary",
+        check_truth(clock_only)
+    );
+
+    // ── az_r3_floor_tiny ──────────────────────────────────────────────────────────────────────────────────────────
+
+    /// The Levi-Civita map `L(u)u = (u₀² − u₁², 2u₀u₁)`, written here at f64.
+    fn lc64(u: [f64; 2]) -> [f64; 2] {
+        [u[0] * u[0] - u[1] * u[1], 2.0 * u[0] * u[1]]
+    }
+
+    /// A registered system at `R` with `TINY = tiny` (any regular state; the floor is the system's).
+    fn system<R: P>(tiny: R) -> (AzSystem<R>, AzQ<R>) {
+        let s = at::<R>(&fuzzed(1)[0]);
+        let (sys, q, _) = register(&s, tiny);
+        (sys, q)
+    }
+
+    /// The `|R₃|` floor check at `R`, the system registered with `tiny` and the precision's `TINY` being `want`: `|R₃| = 0`
+    /// and `|R₃| = x²` (with `u₁ = (x, 0)`, `u₂ = 0`, `x² < TINY`) read `want`; the registered state's `|R₃|`, above
+    /// `TINY`, reads `|L(u₂)u₂ − L(u₁)u₁|`.
+    fn check_floor<R: P>(tiny: R, want: f64, x: f64) {
+        let (sys, q) = system::<R>(tiny);
+        let what = core::any::type_name::<R>();
+        let zero = AzQ { u2: q.u1, ..q };
+        let below = AzQ {
+            u1: [R::of(x), R::of(0.0)],
+            u2: [R::of(0.0), R::of(0.0)],
+            ..q
+        };
+        let exact: f64 = {
+            let (a, b) = (
+                lc64(below.u1.map(Into::<f64>::into)),
+                lc64(below.u2.map(Into::<f64>::into)),
+            );
+            (b[0] - a[0]).hypot(b[1] - a[1])
+        };
+        assert!(
+            exact > 0.0 && exact < want,
+            "the fixture's |R₃| ({exact:e}) is above 0 and below TINY ({want:e}) at {what}"
+        );
+        for (name, q) in [("0", zero), ("below TINY", below)] {
+            let got: f64 = sys.r3(&q).into();
+            assert_eq!(
+                got.to_bits(),
+                Into::<f64>::into(R::of(want)).to_bits(),
+                "at {what} an |R₃| of {name} reads TINY, {want:e}, not {got:e}"
+            );
+        }
+        let model: f64 = {
+            let (a, b) = (
+                lc64(q.u1.map(Into::<f64>::into)),
+                lc64(q.u2.map(Into::<f64>::into)),
+            );
+            (b[0] - a[0]).hypot(b[1] - a[1])
+        };
+        let got: f64 = sys.r3(&q).into();
+        let ulps = if core::mem::size_of::<R>() == 4 {
+            f64::from(f32::EPSILON)
+        } else {
+            f64::EPSILON
+        };
+        assert!(
+            (got - model).abs() <= 8.0 * ulps * model,
+            "at {what} an |R₃| above TINY reads itself: {got:e} against {model:e}"
+        );
+    }
+
+    /// The floor at both precisions: f32's registered with `tiny32`.
+    fn check_floors(tiny32: f32) {
+        check_floor::<f32>(tiny32, 1e-37_f32.into(), 2e-19);
+        check_floor::<f64>(1e-300, 1e-300, 1e-151);
+    }
+
+    #[test]
+    fn az_r3_floor_tiny() {
+        check_floors(params::<f32>(0.01, 0.125).tiny);
+    }
+
+    negative_control!(
+        az_r3_floor_tiny,
+        "a floor of 0 at f32",
+        expected = "at f32 an |R₃| of",
+        check_floors(0.0)
+    );
+}
