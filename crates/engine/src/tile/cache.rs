@@ -70,6 +70,13 @@ fn body_bytes(body: &Body) -> usize {
     samples.saturating_mul(per)
 }
 
+/// The bytes a whole `n × n` tile with records holds in the cache: what [`TileCache::budget`] is divided by to say how many
+/// tiles fit.
+pub fn tile_bytes(n: usize) -> usize {
+    n.saturating_mul(n)
+        .saturating_mul(size_of::<Outcome>() + size_of::<Record>())
+}
+
 /// Whether `body` is a whole tile of `n × n` samples, with a record for each where it has records.
 fn is_whole(body: &Body, n: usize) -> bool {
     let field = match body {
@@ -181,6 +188,20 @@ impl TileCache {
     #[cfg(not(feature = "controls"))]
     fn touch_fault(&self) -> bool {
         false
+    }
+
+    /// The body of the tile `key` names, with no change of its recency; `None` where it is not held.
+    pub fn peek(&self, key: &TileKey) -> Option<&Body> {
+        self.position(key).map(|at| &self.entries[at].body)
+    }
+
+    /// Drops the tile `key` names: whether it was held.
+    pub fn remove(&mut self, key: &TileKey) -> bool {
+        let Some(at) = self.position(key) else {
+            return false;
+        };
+        self.bytes -= self.entries.remove(at).bytes;
+        true
     }
 
     /// Whether the tile `key` names is held, with no change of its recency.

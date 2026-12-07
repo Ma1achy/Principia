@@ -166,18 +166,28 @@ fn real_stepped_a_side_follows_the_key_through_it() {
     let sim = side.engine().snapshot().sim;
     let tile = Tile::root(N);
     assert_eq!(canvas.drawn_field(), one_shot(&tile.sim(&sim), tile.size()));
-    // A pan within the plane moves the tile on the figure and computes nothing.
+    // A zoom in moves the tile on the figure and computes nothing; a pan then shows the neighbour, which computes alone.
     let plane = sim.plane.clone();
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Basis {
+            q1: plane.q1.map(|x| 0.5 * x),
+            q2: plane.q2.map(|x| 0.5 * x),
+        }),
+        no_history: false,
+    });
+    side.show_span([0.0, 0.0, 1.0, 1.0]);
+    assert!(!side.computing(), "a zoom in started a job");
     let mut z0 = plane.z0;
     for (z, q) in z0.iter_mut().zip(plane.q1) {
-        *z += 0.5 * q;
+        *z += 2.0 * q;
     }
     side.engine().set_field(SetField {
         edit: Edit::Sim(SimField::Z0(z0)),
         no_history: false,
     });
     side.show_span([0.0, 0.0, 1.0, 1.0]);
-    assert!(!side.computing(), "a pan started a job");
+    assert!(side.computing(), "a pan to the next tile started no job");
+    settle(&mut side);
     // The horizon is the sim key's: the job starts.
     side.engine().set_field(SetField {
         edit: Edit::Sim(SimField::Horizon(Horizon { t: 5.0 })),

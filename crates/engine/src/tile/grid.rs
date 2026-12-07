@@ -1,0 +1,246 @@
+//! A fixed grid of tiles: the cells of one level that cover the visible part of the slice plane, each its own quad
+//! address and rectangle, and the one picture their texels make.
+//!
+//! **The grid** ([`Grid`]) is a block of the level's lattice, whose cells tile the plane edge to edge: cell `(i, j)` is
+//! `[i·s, (i+1)·s] × [j·s, (j+1)·s]` with `s = 2^-level`, every edge shared bit for bit with its neighbour's (the
+//! side is a power of two, so the corners are exact). It covers the view's rectangle with the fewest cells, and
+//! at most `max_tiles` of them: past that it is the block around the view's centre, and the view's outer part is
+//! uncovered. A view edge within rounding of a seam is on the seam (an edge `1e-9` of a cell past it pulls in no
+//! further cell), so a pan and back never reaches for a row nothing shows.
+//!
+//! **The order.** Tiles compute nearest the view's centre first ([`Grid::centre_first`]), the nearest by the distance
+//! of the cell's centre.
+//!
+//! **The picture.** Each tile samples its cell at the centres of an `N × N` lattice, so neighbours' texel centres are
+//! one `s/N` apart across a seam and the blocks of tiles make one lattice of `nx·N × ny·N` texels over the grid's
+//! rectangle ([`assemble`]): the picture a canvas draws, with a blank texel where a tile is not yet computed.
+//! Don't give a tile a window of its own that is not its cell's: the seams would shift a texel.
+
+use super::cache::{TileCache, TileKey};
+use super::{QuadAddress, Tile};
+use crate::contract::sim_config::SimConfig;
+use crate::field::{Field, Outcome, Record, Stored};
+use crate::field_service::Body;
+
+/// A block of cells of one level: `across[0]` columns from `first[0]` and `across[1]` rows from `first[1]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Grid {
+    /// The level of every cell.
+    pub level: u32,
+    /// The column and row of the lower left cell.
+    pub first: [i32; 2],
+    /// The columns and rows, at least one each.
+    pub across: [u32; 2],
+}
+
+impl Grid {
+    /// The side of a cell, in the root's units.
+    fn side(level: u32) -> f64 {
+        1.0 / (1u64 << level) as f64
+    }
+
+    /// The grid that covers `rect`, `[u₀, v₀, u₁, v₁]` in plane coordinates, at `level`: whole cells, at most
+    /// `max_tiles` of them (at least one), the block around the rectangle's centre where it is more.
+    pub fn covering(rect: [f64; 4], level: u32, max_tiles: usize) -> Self {
+        let side = Self::side(level);
+        // A fraction of a cell: finer than a view edge is ever set, coarser than the rounding of a pan and back.
+        let tol = 1e-9;
+        let max = u32::try_from(max_tiles.max(1)).unwrap_or(u32::MAX);
+        let run = |lo: f64, hi: f64| {
+            let (a, b) = (lo / side, hi / side);
+            // Cells are `i32`s: a view that far out is clamped, never wrapped.
+            let reach = f64::from(i32::MAX / 2);
+            let first = (a + tol).floor().clamp(-reach, reach);
+            let end = (b - tol).ceil().clamp(first + 1.0, reach + 1.0);
+            let centre = (0.5 * (a + b)).floor().clamp(first, end - 1.0);
+            (first, (end - first) as u32, centre)
+        };
+        let mut axes =
+            [run(rect[0], rect[2]), run(rect[1], rect[3])].map(|(first, count, centre)| {
+                let (first, count) = keep(first as i32, count, centre as i32, count.min(max));
+                (first, count, centre as i32)
+            });
+        while u64::from(axes[0].1) * u64::from(axes[1].1) > u64::from(max) {
+            let k = usize::from(axes[1].1 > axes[0].1);
+            let (first, count, centre) = axes[k];
+            let (first, count) = keep(first, count, centre, count - 1);
+            axes[k] = (first, count, centre);
+        }
+        Self {
+            level,
+            first: axes.map(|a| a.0),
+            across: axes.map(|a| a.1),
+        }
+    }
+
+    /// How many cells.
+    pub fn len(&self) -> usize {
+        self.across[0] as usize * self.across[1] as usize
+    }
+
+    /// Whether there are no cells: never, a grid has at least one.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The cell at column `x` and row `y` of the block, from its lower left.
+    pub fn cell(&self, x: u32, y: u32) -> QuadAddress {
+        QuadAddress {
+            level: self.level,
+            i: self.first[0] + x as i32,
+            j: self.first[1] + y as i32,
+        }
+    }
+
+    /// The cells, row by row from the bottom left: the order [`assemble`] takes its bodies in.
+    pub fn cells(&self) -> Vec<QuadAddress> {
+        (0..self.across[1])
+            .flat_map(|y| (0..self.across[0]).map(move |x| self.cell(x, y)))
+            .collect()
+    }
+
+    /// The position of `address` among [`Grid::cells`], `None` for a cell outside the grid.
+    pub fn position(&self, address: QuadAddress) -> Option<usize> {
+        let at = |k: usize, c: i32| {
+            let d = i64::from(c) - i64::from(self.first[k]);
+            (0..i64::from(self.across[k]))
+                .contains(&d)
+                .then_some(d as usize)
+        };
+        (address.level == self.level)
+            .then(|| Some(at(1, address.j)? * self.across[0] as usize + at(0, address.i)?))
+            .flatten()
+    }
+
+    /// The union of the cells' rectangles, `[u₀, v₀, u₁, v₁]`.
+    pub fn rect(&self) -> [f64; 4] {
+        let (a, b) = (
+            self.cell(0, 0).rect(),
+            self.cell(self.across[0] - 1, self.across[1] - 1).rect(),
+        );
+        [a[0], a[1], b[2], b[3]]
+    }
+
+    /// The cells nearest `centre` (a plane point) first: by the squared distance of the cell's centre, then row, then
+    /// column, so the order is the same for the same grid and centre.
+    pub fn centre_first(&self, centre: [f64; 2]) -> Vec<QuadAddress> {
+        let mut cells = self.cells();
+        let distance = |a: &QuadAddress| {
+            let r = a.rect();
+            (0..2)
+                .map(|k| (0.5 * (r[k] + r[k + 2]) - centre[k]).powi(2))
+                .sum::<f64>()
+        };
+        cells.sort_by(|a, b| {
+            distance(a)
+                .total_cmp(&distance(b))
+                .then(a.j.cmp(&b.j))
+                .then(a.i.cmp(&b.i))
+        });
+        cells
+    }
+}
+
+/// The run of `keep` cells inside the run `count` cells from `first`, as centred on the cell `centre` as the run's ends
+/// allow.
+fn keep(first: i32, count: u32, centre: i32, keep: u32) -> (i32, u32) {
+    let lo = i64::from(centre) - i64::from((keep - 1) / 2);
+    let lo = lo.clamp(i64::from(first), i64::from(first) + i64::from(count - keep));
+    (lo as i32, keep)
+}
+
+/// The cells of `order` whose tile `cache` does not hold, in order, each with its tile and the key it is cached under:
+/// what is left to compute. Looking tiles up changes no tile's recency.
+pub fn missing(
+    order: &[QuadAddress],
+    anchor: &SimConfig,
+    n: usize,
+    cache: &TileCache,
+) -> Vec<(Tile, TileKey)> {
+    order
+        .iter()
+        .map(|&address| {
+            let tile = Tile { address, n };
+            (tile, TileKey::new(anchor, &tile))
+        })
+        .filter(|(_, key)| !cache.contains(key))
+        .collect()
+}
+
+/// The picture of the grid's tiles: `bodies` are the tiles' bodies, [`Grid::cells`]'s order, `None` where a tile is not
+/// held. The result is `nx·N × ny·N` samples with each tile's block where it belongs and a blank sample (the default
+/// outcome, a zero record that has the masses of one present) in the others. `None` where no tile is present.
+///
+/// All stored where every body present is: one picture of records, read at the first one's values (a tile whose values
+/// differ is left blank, never read at another's). Otherwise outcomes alone.
+pub fn assemble(grid: &Grid, n: usize, bodies: &[Option<&Body>]) -> Option<Body> {
+    assert_eq!(bodies.len(), grid.len(), "a body for each cell, or none");
+    fn outcomes_of(b: &Body) -> &Field {
+        match b {
+            Body::Stored(s) => &s.field,
+            Body::Outcomes { field, .. } => field,
+        }
+    }
+    let first = bodies.iter().flatten().next()?;
+    let stored = bodies
+        .iter()
+        .flatten()
+        .all(|b| matches!(b, Body::Stored(_)));
+    let read = match first {
+        Body::Stored(s) => Some(s.read),
+        Body::Outcomes { .. } => None,
+    };
+    let bodies: Vec<Option<&Body>> = bodies
+        .iter()
+        .map(|b| {
+            b.filter(|b| match (b, read) {
+                (Body::Stored(s), Some(r)) if stored => s.read == r,
+                _ => true,
+            })
+        })
+        .collect();
+    let [nx, ny] = grid.across.map(|a| a as usize);
+    let width = nx * n;
+    let mut field = Field {
+        size: [width, ny * n],
+        outcomes: vec![Outcome::default(); width * ny * n],
+    };
+    let mut records = Vec::new();
+    if stored {
+        let donor = bodies.iter().flatten().find_map(|b| match b {
+            Body::Stored(s) => s.records.first().copied(),
+            Body::Outcomes { .. } => None,
+        });
+        // The read side takes the masses from the first record: a blank one there must carry them.
+        let mut blank = Record::default();
+        if let Some(d) = donor {
+            (blank.ic.m0, blank.ic.m1, blank.ic.m2) = (d.ic.m0, d.ic.m1, d.ic.m2);
+        }
+        records = vec![blank; width * ny * n];
+    }
+    for (c, body) in bodies.iter().enumerate() {
+        let Some(body) = body else { continue };
+        let (cx, cy) = (c % nx, c / nx);
+        let from = outcomes_of(body);
+        for y in 0..n {
+            let (dst, src) = ((cy * n + y) * width + cx * n, y * n);
+            field.outcomes[dst..dst + n].copy_from_slice(&from.outcomes[src..src + n]);
+            if let Body::Stored(s) = body {
+                records[dst..dst + n].copy_from_slice(&s.records[src..src + n]);
+            }
+        }
+    }
+    if stored {
+        let Body::Stored(s) = first else { return None };
+        return Some(Body::Stored(Stored {
+            field,
+            records,
+            read: s.read,
+        }));
+    }
+    let why = bodies.iter().flatten().find_map(|b| match b {
+        Body::Outcomes { why, .. } => Some(why.clone()),
+        Body::Stored(_) => None,
+    })?;
+    Some(Body::Outcomes { field, why })
+}
