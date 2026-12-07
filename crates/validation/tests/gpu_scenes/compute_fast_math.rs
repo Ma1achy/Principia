@@ -7,9 +7,9 @@
 //!
 //! The probe is stateless (pitfalls §10): it certifies single divisions given identical inputs, not a trajectory.
 
-#[path = "support/harness_checks.rs"]
+#[path = "../support/harness_checks.rs"]
 mod harness_checks;
-#[path = "support/printout_checks.rs"]
+#[path = "../support/printout_checks.rs"]
 mod printout_checks;
 
 use engine::contract::fast_math::{CompiledModes, FastMath, StageMode};
@@ -738,7 +738,7 @@ mod gpu_backend_default {
 
 /// The GPU harness's readbacks and backend variable, and the shared property config's seed and case count.
 mod gpu_harness_and_prop {
-    use crate::harness_checks;
+    use crate::compute_fast_math::harness_checks;
     use harness_checks::*;
     use validation::gpu::BACKEND_VAR;
     use validation::prop;
@@ -1118,8 +1118,8 @@ mod gpu_harness_and_prop {
 
 #[cfg(feature = "controls")]
 mod gpu_harness_and_prop_controls {
-    use crate::harness_checks;
-    use crate::printout_checks;
+    use crate::compute_fast_math::harness_checks;
+    use crate::compute_fast_math::printout_checks;
     use harness_checks::*;
     use printout_checks::*;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -1255,7 +1255,7 @@ mod gpu_harness_and_prop_controls {
 
 /// The adapter printout names the backend, and a `PROPTEST_CASES` variable does not replace the shared case count.
 mod adapter_printout_and_cases {
-    use crate::printout_checks;
+    use crate::compute_fast_math::printout_checks;
     use printout_checks::*;
     use validation::gpu::{AdapterInfo, GpuHarness};
 

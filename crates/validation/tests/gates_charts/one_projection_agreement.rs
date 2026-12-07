@@ -26,6 +26,7 @@
 //! an answer with `leaves` inverted fails 2; an answer with its point moved for the near-clamp states only fails the
 //! near-clamp bound.
 
+#[path = "../projection/mod.rs"]
 mod projection;
 
 use projection::*;

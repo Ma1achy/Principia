@@ -1035,7 +1035,7 @@ mod generated_links {
         check_non_default::<f64>();
         check_ulp::<f32>();
         check_ulp::<f64>();
-        let text = include_str!("../../kernel/src/generated/links.rs");
+        let text = include_str!("../../../kernel/src/generated/links.rs");
         for name in ["R::MU_MAX", "R::Q_MAX"] {
             assert!(
                 !text.contains(name),

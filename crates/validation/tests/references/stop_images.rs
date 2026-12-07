@@ -271,7 +271,7 @@ fn check_control(n: usize, rule: Rule) {
 }
 
 #[test]
-#[ignore = "64 x 64 to T = 50 three ways: about 45 s in release, far longer in debug: cargo test --release -p validation --test stop_images -- --ignored stop_images_control_fires --nocapture"]
+#[ignore = "64 x 64 to T = 50 three ways: about 45 s in release, far longer in debug: cargo test --release -p validation --test references -- --ignored stop_images_control_fires --nocapture"]
 fn stop_images_control_fires() {
     check_control(64, Rule::EnergyFloor);
 }

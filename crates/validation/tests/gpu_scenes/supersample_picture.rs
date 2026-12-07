@@ -7,7 +7,7 @@
 //!   (`Field::rgba8`, what the GUI's field uploads). Control: copy 0 jittered (copy 1 of
 //!   E = 1 drawn as the only copy).
 //! - **E = 15 is closer to the reference than E = 0** (a measurement, run by hand in release: `cargo test --release -p
-//!   validation --test supersample_picture -- --ignored --nocapture`): the zero view at 64 × 64 (`z_α × z_β`, no tilt,
+//!   validation --test gpu_scenes -- --ignored supersample_picture --nocapture`): the zero view at 64 × 64 (`z_α × z_β`, no tilt,
 //!   no offset, horizon 50). The reference is each pixel's 16 × 16 regular grid of samples inside its footprint, at
 //!   `((i + ½)/16 − ½, (j + ½)/16 − ½)` footprints from its centre, each drawn through the same stain and box-averaged
 //!   in linear RGB by the same resolve. A pixel's error is the RMS over its three channels of the difference of the

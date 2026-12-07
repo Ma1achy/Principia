@@ -5,9 +5,6 @@
 
 #![cfg(unix)]
 
-#[path = "support/fixture_tree.rs"]
-mod fixture_tree;
-
 use std::process::Command;
 use std::sync::{mpsc, Mutex, PoisonError};
 use std::thread;
@@ -15,9 +12,7 @@ use std::time::Duration;
 
 use validation::spawn::{while_no_spawn, write_executable, Spawn, SPAWN_TIMEOUT};
 
-#[path = "support/scratch.rs"]
-mod scratch;
-use scratch::Scratch;
+use crate::scratch::Scratch;
 
 /// How long a spawn started during a write is watched: it must not finish while the write lasts. A `true` spawned
 /// with nothing held finishes far within it.
@@ -95,7 +90,7 @@ validation::negative_control!(
 
 /// A child past the timeout is killed, named and gone; output is complete when it is in time.
 mod spawn_timeout {
-    use crate::fixture_tree;
+    use crate::support_own_target::fixture_tree;
     use std::io::ErrorKind;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Output};
@@ -962,7 +957,7 @@ mod spawn_group_kill {
 /// The spawn helper's grace and timeout are injectable; fixtures are written only when they change.
 #[cfg(unix)]
 mod spawn_injected_grace {
-    use crate::fixture_tree;
+    use crate::support_own_target::fixture_tree;
     use std::io::{self, ErrorKind};
     use std::path::{Path, PathBuf};
     use std::process::{Command, Output};

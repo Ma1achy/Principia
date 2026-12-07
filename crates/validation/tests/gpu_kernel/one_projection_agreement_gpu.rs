@@ -6,6 +6,7 @@
 //! The snippet is the translation's and is emitted by `cargo xtask build-kernel --bless`; this test fails, never skips,
 //! where it is missing. Control: the latent chart's answer taken from the shape sphere's section fails.
 
+#[path = "../projection/mod.rs"]
 mod projection;
 
 use std::path::Path;

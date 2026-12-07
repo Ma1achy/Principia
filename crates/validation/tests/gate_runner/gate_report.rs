@@ -2,7 +2,7 @@
 //! negative-results section is refused; a conclusion from fewer regions than the gate declares is flagged, and so is
 //! one from an unrecorded count. And `gate.json`'s threshold is refused unless it names a requirement (R-71).
 
-#[path = "support/scratch.rs"]
+#[path = "../support/scratch.rs"]
 mod scratch;
 
 use validation::gate::{
@@ -1022,7 +1022,7 @@ mod gate_verdicts {
 
 /// The benchmark runner and the harness's side of the session header.
 mod bench_runner {
-    use crate::scratch;
+    use crate::gate_report::scratch;
 
     use std::path::{Path, PathBuf};
     use std::process::Command;

@@ -36,7 +36,7 @@ use validation::gpu::GpuHarness;
 use validation::harness::band::{both, fixtures, pair, Pair, U32};
 use validation::negative_control;
 
-const GENERATED: &str = include_str!("../../render/frag/generated/payload_unpack.wgsl");
+const GENERATED: &str = include_str!("../../../render/frag/generated/payload_unpack.wgsl");
 const ENTRY: &str = "tier_b_entry";
 const WGSL: &str = r#"
 @group(0) @binding(0) var<storage, read> tb_op: array<u32>;

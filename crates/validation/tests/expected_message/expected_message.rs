@@ -3,11 +3,11 @@
 //! expected message reaches the check passes. Runs `cargo test --features controls` on a copy of xtask's
 //! `wrong_message` fixture, which holds one control of each kind.
 
-#[path = "support/controls_binary_checks.rs"]
+#[path = "../support/controls_binary_checks.rs"]
 mod controls_binary_checks;
-#[path = "support/controls_checks.rs"]
+#[path = "../support/controls_checks.rs"]
 mod controls_checks;
-#[path = "support/controls_fixture.rs"]
+#[path = "../support/controls_fixture.rs"]
 mod controls_fixture;
 
 use std::path::{Path, PathBuf};
@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 use validation::paths::escaped;
 use validation::spawn::Spawn;
 
-#[path = "support/own_target.rs"]
+#[path = "../support/own_target.rs"]
 mod own_target;
 use own_target::{fixture_files, Lease, FIXTURES};
 
@@ -91,8 +91,8 @@ validation::negative_control!(
 
 /// `xtask controls` pairing, run on fixture crates.
 mod controls_pairing {
-    use crate::controls_checks;
-    use crate::controls_fixture;
+    use crate::expected_message::controls_checks;
+    use crate::expected_message::controls_fixture;
     use controls_checks::*;
     use controls_fixture::*;
 
@@ -228,8 +228,8 @@ mod controls_pairing {
 
 /// A binary-only crate is checked and passes.
 mod controls_binary_only_crate {
-    use crate::controls_binary_checks;
-    use crate::controls_fixture;
+    use crate::expected_message::controls_binary_checks;
+    use crate::expected_message::controls_fixture;
     use controls_binary_checks::*;
     use controls_fixture::*;
 
@@ -262,9 +262,9 @@ mod controls_binary_only_crate {
 
 #[cfg(feature = "controls")]
 mod controls_pairing_controls {
-    use crate::controls_binary_checks;
-    use crate::controls_checks;
-    use crate::controls_fixture;
+    use crate::expected_message::controls_binary_checks;
+    use crate::expected_message::controls_checks;
+    use crate::expected_message::controls_fixture;
     use controls_binary_checks::*;
     use controls_checks::*;
     use controls_fixture::*;
@@ -335,7 +335,7 @@ mod controls_pairing_controls {
 
 /// Every registered control, listed over the workspace; no doctests; a text block is not a doctest.
 mod workspace_doctests {
-    use crate::own_target::fixture_tree;
+    use crate::expected_message::own_target::fixture_tree;
     use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::sync::{Mutex, PoisonError};
@@ -676,10 +676,10 @@ mod shared_checks_in_controls {
         format!("{}\n{}", read("src/gpu.rs"), read("src/prop.rs"))
     }
 
-    /// `tests/controls.rs` holds no copy of a `gpu` or `prop` unit-test check.
+    /// `tests/expected_message/controls.rs` holds no copy of a `gpu` or `prop` unit-test check.
     #[test]
     fn controls_target_copies_no_check() {
-        check_no_check_copied_into(&read("tests/controls.rs"));
+        check_no_check_copied_into(&read("tests/expected_message/controls.rs"));
     }
 
     negative_control!(
@@ -689,15 +689,18 @@ mod shared_checks_in_controls {
     check_no_check_copied_into(&format!(
         "{}\nnegative_control!(\n    gpu_backend_env_selects_backend,\n    \"d\",\n    expected = \"e\",\n    \
          assert_eq!(backend_from(Some(\"metal\")), Ok(wgpu::Backends::VULKAN), \"control: copied\")\n);\n",
-        read("tests/controls.rs")
+        read("tests/expected_message/controls.rs")
     ))
 );
 
-    /// Every control in `tests/controls.rs` calls a check from `gpu::checks` or `prop::checks` that the unit
+    /// Every control in `tests/expected_message/controls.rs` calls a check from `gpu::checks` or `prop::checks` that the unit
     /// test it names calls too.
     #[test]
     fn each_control_calls_its_tests_shared_check() {
-        check_controls_call_their_tests_checks(&unit_tests_src(), &read("tests/controls.rs"));
+        check_controls_call_their_tests_checks(
+            &unit_tests_src(),
+            &read("tests/expected_message/controls.rs"),
+        );
     }
 
     negative_control!(
@@ -712,7 +715,7 @@ mod shared_checks_in_controls {
 );
 
     /// The controls target: it holds no shader text of its own.
-    const SHADER_USERS: &[&str] = &["tests/controls.rs"];
+    const SHADER_USERS: &[&str] = &["tests/expected_message/controls.rs"];
 
     /// No file in `files` (name, text) holds WGSL; it takes its shader text from the shared module.
     fn check_no_shader_text_in(files: &[(&str, String)]) {
@@ -744,7 +747,7 @@ mod shared_checks_in_controls {
     negative_control!(
         no_shader_text_outside_the_shared_module,
         "the controls target with a copy of the faulty kernels",
-        expected = "tests/controls.rs holds shader text outside the shared module",
+        expected = "tests/expected_message/controls.rs holds shader text outside the shared module",
         {
             let mut files = shader_users();
             files[0].1.push_str(

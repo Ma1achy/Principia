@@ -1,9 +1,8 @@
 //! The scratch guard (REQ-VAL-178, R-342) in validation's tests: its tests, shared with the other crates'.
 
-#[path = "support/scratch.rs"]
-mod scratch;
+use crate::scratch;
 
-#[path = "support/scratch_guard.rs"]
+#[path = "../support/scratch_guard.rs"]
 mod checks;
 
 /// A failing test's scratch path is in its failure output; a control's scratch is kept unless its message matches.
@@ -460,8 +459,11 @@ mod scratch_paths_are_unique {
     /// checkout and whose folders differ by their own tag.
     const ALLOWED: [(&str, &str); 9] = [
         ("validation/src/scratch_path.rs", ""),
-        ("validation/tests/scratch_guard.rs", ""),
-        ("validation/tests/own_target.rs", "CARGO_TARGET_TMPDIR"),
+        ("validation/tests/process/scratch_guard.rs", ""),
+        (
+            "validation/tests/process/own_target.rs",
+            "CARGO_TARGET_TMPDIR",
+        ),
         (
             "validation/tests/support/own_target.rs",
             "CARGO_TARGET_TMPDIR",
