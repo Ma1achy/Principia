@@ -44,8 +44,8 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 
 use kernel::chart::invariant::WarpReal;
-use kernel::decode::descriptor::{describe, energy};
-use kernel::decode::{self, Ic};
+use kernel::decode::descriptor::describe;
+use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::driver::advance::{Advance, Cadence};
 use kernel::driver::benettin::{integrate_ftle, s_failed, BenettinParams};
@@ -57,7 +57,7 @@ use kernel::driver::substep::Quantise;
 use kernel::driver::wrapper::{
     integrate_detecting, integrate_with, integrate_word, monitored, WrapperReal, WrapperUniforms,
 };
-use kernel::generated::links::{Defaults, LinkReal};
+use kernel::generated::links::LinkReal;
 use kernel::occupant::euler::Euler;
 use kernel::occupant::rk4::Rk4;
 use kernel::occupant::yoshida4::Yoshida4;
@@ -75,6 +75,7 @@ use kernel::regularisation::Composed;
 use ledger::schema::{Bound, Entry, FieldType, Location, Provenance, Range, Scale};
 use validation::drift::{self, sim_key, AsR};
 use validation::measure::benettin as orbits;
+use validation::measure::e0_agreement::{self as e0, survey};
 use validation::negative_control;
 
 // ── Precisions ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1610,63 +1611,15 @@ negative_control!(
 
 // ── The energy agreement (debug_tooling_plan §G; REQ-VAL-117, REQ-VAL-027) ──────────────────────────────────────
 
-/// The survey's latent slice: `z = z₀ + u·q₁ + v·q₂` over a 24 × 24 grid of `(u, v)` in `[−1, 1]²`, `wrapper.rs`'s
-/// `Latent` chart's vectors.
-fn survey<R: P>() -> Vec<(Ic<R>, ICDescriptorOf<R>, Option<decode::Degenerate>)>
-where
-    f64: AsR<R>,
-{
-    let z0 = [0.3, -0.2, 0.1, 0.4, -0.3, 0.2, 0.5, -0.1];
-    let q1 = [0.5, 0.0, 0.2, 0.0, 0.0, 0.1, 0.0, 0.3];
-    let q2 = [0.0, 0.5, 0.0, -0.2, 0.1, 0.0, 0.2, 0.0];
-    let n = 24;
-    let mut out = Vec::new();
-    for i in 0..n {
-        for j in 0..n {
-            let (u, v) = (
-                -1.0 + 2.0 * i as f64 / (n - 1) as f64,
-                -1.0 + 2.0 * j as f64 / (n - 1) as f64,
-            );
-            let z: [R; 8] = core::array::from_fn(|k| (z0[k] + u * q1[k] + v * q2[k]).to_r());
-            let d = decode::decode::<Defaults, R>(&decode::Latent::new(z));
-            out.push((d.ic, d.descriptor, d.degenerate));
-        }
-    }
-    out
-}
-
-/// The stored `E_0` of `ic` at `R`: the producer at a one-step horizon (`E_0` is written before the loop).
-fn stored_e0<R: P>(ic: &Ic<R>, degenerate: Option<decode::Degenerate>) -> (u32, R)
-where
-    f64: AsR<R>,
-{
-    let key = with_steps(&sim_key::<R>(1.0), 1);
-    let mut words = [FreeGroupWord::default()];
-    let s = produce::<Yoshida4, R, [FreeGroupWord]>(
-        ic,
-        degenerate,
-        &key,
-        CollisionRadius::none(),
-        benettin::<R>(),
-        0,
-        &mut words[..],
-        false,
-    );
-    (sd_state(s.packed_a), s.E_0)
-}
-
-/// `|E_0 − (K_0 + V_0)| ≤ 24u(K_0 + |V_0|)` on every sample of the synthetic fixtures and the decoded survey at `R`,
-/// `u` the precision's unit roundoff, with every sample whose `E_0`, `K_0` or `V_0` is non-finite on its bits, and
-/// every `decode_failed` one, excluded and counted (R-436). Derivation: `E_0` is the monitor's `H` of the march's IC
-/// and `K_0 + V_0` the descriptor's, the same sum of the same three kinetic and three pair terms in `R`, each formed
-/// with at most about 11 roundings relative to `K + |V|` (each kinetic term 4, each pair term 6, the sums 5): their
-/// difference is at most twice that, 22u, taken as 24u. `kick` scales the IC's momenta for the stored `E_0` only (the
-/// control: an `E_0` of a state other than the descriptor's). Returns the worst `|ΔE|/(K_0 + |V_0|)` in units of `u`.
+/// The synthetic fixtures' and the decoded survey's `E_0` against `K_0 + V_0` at `R`, within
+/// [`e0::BOUND_U`] units of `u·(K_0 + |V_0|)`, `u` the precision's unit roundoff; the gate `e0-agreement` runs the same
+/// measurement on its own fixtures. `kick` scales the IC's momenta for the stored `E_0` only (the control: an `E_0` of
+/// a state other than the descriptor's). Returns the worst error in units of `u`.
 fn check_e0<R: P>(kick: f64) -> f64
 where
     f64: AsR<R>,
 {
-    let mut synthetic: Vec<(Ic<R>, ICDescriptorOf<R>, Option<decode::Degenerate>)> = fixtures()
+    let mut synthetic: Vec<e0::Sample<R>> = fixtures()
         .iter()
         .map(|f| {
             let ic = at::<R>(&f.ic);
@@ -1675,39 +1628,18 @@ where
         .collect();
     synthetic.retain(|(ic, _, _)| ic.r.iter().flatten().all(|x| !x.non_finite_bits()));
     let mut worst = 0.0f64;
-    for (label, samples) in [("synthetic", synthetic), ("survey", survey::<R>())] {
-        let (mut checked, mut excluded, mut failed) = (0, 0, 0);
-        let mut worst_here = 0.0f64;
-        for (ic, d, degenerate) in samples {
-            let kicked = Ic {
-                p: ic.p.map(|v| v.map(|x| x * kick.to_r())),
-                ..ic
-            };
-            let (state, e_0) = stored_e0(&kicked, degenerate);
-            if state == STATE_DECODE_FAILED {
-                failed += 1;
-                continue;
-            }
-            if e_0.non_finite_bits() || d.K_0.non_finite_bits() || d.V_0.non_finite_bits() {
-                excluded += 1;
-                continue;
-            }
-            let (e_0, k_0, v_0): (f64, f64, f64) = (e_0.into(), d.K_0.into(), d.V_0.into());
-            let sum: f64 = energy(&d).into();
-            let err = (e_0 - sum).abs() / ((k_0 + v_0.abs()) * R::U);
-            worst_here = worst_here.max(err);
-            checked += 1;
-            assert!(
-                err <= 24.0,
-                "{label} at {}: |E_0 − (K_0 + V_0)| is {err:.1}u of K_0 + |V_0|, above 24u: E_0 {e_0:e}, K_0 + V_0 {sum:e}",
-                R::LABEL
-            );
-        }
-        println!(
-            "e0_agreement {label} at {}: {checked} checked, worst {worst_here:.2}u; {excluded} non-finite excluded, {failed} decode_failed",
-            R::LABEL
+    for (set, samples) in [("synthetic", synthetic), ("survey", survey::<R>())] {
+        let a = e0::measure::<R>(set, R::LABEL, R::U, samples, kick);
+        println!("e0_agreement {}", a.line());
+        assert!(
+            a.holds(),
+            "{set} at {}: |E_0 − (K_0 + V_0)| is {:.1}u of K_0 + |V_0|, above {}u: {}",
+            R::LABEL,
+            a.worst_u,
+            e0::BOUND_U,
+            a.worst_at
         );
-        worst = worst.max(worst_here);
+        worst = worst.max(a.worst_u);
     }
     worst
 }

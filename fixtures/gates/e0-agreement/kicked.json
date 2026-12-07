@@ -1,0 +1,5 @@
+{
+  "description": "An E_0 of the IC with its momenta scaled by 1.001: a state other than the descriptor's, so the control must fail.",
+  "kick": 1.001,
+  "expected": "fail"
+}

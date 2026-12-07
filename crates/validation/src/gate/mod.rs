@@ -165,6 +165,7 @@ pub const MEASUREMENTS: &[&dyn MeasurementGate] = &[
     &SeparationFloorGate,
     &ShadowFormGate,
     &DeltaDepGate,
+    &crate::measure::e0_agreement::E0AgreementGate,
     &PairTableGate,
     &ablation::StepLimitAblationGate,
     &reregistration::HeggieVsAzGate,

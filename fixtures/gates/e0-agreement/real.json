@@ -1,0 +1,5 @@
+{
+  "description": "The stored E_0 of the real march's IC, on the synthetic fixtures and the decoded survey at f32 and f64: within the bound everywhere.",
+  "kick": 1.0,
+  "expected": "pass"
+}
