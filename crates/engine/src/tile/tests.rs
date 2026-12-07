@@ -17,6 +17,32 @@
 //! - A child tile's field is the matching block of the root's at twice the resolution, bit for bit (outcomes): the
 //!   tile's samples are the engine's. Control: the neighbouring block.
 //!
+//! The grid (`grid`), criteria fixed before the runs:
+//!
+//! - The grid tiles the view: for views at levels 0 to 3 (an exact one, one a rounding past a seam, one a hair
+//!   past, one off the root into negative cells, a wide one) the cells' rectangles are pairwise disjoint (each shared
+//!   edge equal bit for bit, the areas sum to the union's exactly), the union holds the view to within `1e-9` of a cell,
+//!   and every cell overlaps the view by more than `1e-9` of a cell: no gap, no overlap, no tile nothing shows. An edge
+//!   `1e-12` past a seam adds no cell and one `1e-6` past adds one. Controls: a cover that drops its last column (a
+//!   gap), a list with one cell twice (an overlap), a cover that rounds up a view's edge on a seam (a tile nothing
+//!   shows).
+//! - A view wider than the cap is the block of at most `max` cells around its centre: at most `max` cells, the centre's
+//!   cell among them, the block's rectangle inside the view's cells. Control: a cover that ignores the cap.
+//! - Texel centres of neighbouring tiles are one lattice: for a 3 × 2 block at level 1 from a negative column, with `N` of
+//!   4 and 5, tile texel `(x, y)` of cell `(cx, cy)` is the point `origin + (cx·N + x + ½)·side/N`, within 1e-12, so the
+//!   step across a seam is the step inside a tile; and the picture of the tiles' real fields is, outcome for outcome,
+//!   the one field of the grid's rectangle at `nx·N × ny·N` samples. Controls: texels at the tile's corners; a
+//!   picture with its rows of tiles swapped.
+//! - A pan by one tile width of a 3 × 3 view reuses the six overlapping tiles: the backend is entered for the three new
+//!   ones alone and the six held bodies are the ones first computed, bit for bit. Control: a lister that ignores
+//!   the cache.
+//! - Tiles are listed nearest the view's centre first: each tile's centre is no nearer the view's than the one before,
+//!   the first is the cell holding the centre, and what is computed after a pan is in that order. Control: row-major
+//!   order.
+//! - The picture of a block with tiles missing has each present tile's block in place and a blank (the default
+//!   outcome, the masses of a present record) elsewhere, none where nothing is present. Control: blank records with
+//!   no masses.
+//!
 //! The tile cache (`cache`):
 //!
 //! - A hit returns the stored body it was given, bit for bit (outcomes, records, and the three payload buffers' bytes),
@@ -514,7 +540,7 @@ fn key_of(address: QuadAddress, n: usize) -> TileKey {
     TileKey::new(&sim(2.0), &Tile { address, n })
 }
 
-fn cell(i: u32) -> QuadAddress {
+fn cell(i: i32) -> QuadAddress {
     QuadAddress { level: 2, i, j: 0 }
 }
 
@@ -814,4 +840,488 @@ validation::negative_control!(
     "a cache that keeps a partial body",
     expected = "a partial body was kept",
     check_partial(&|| TileCache::faulty(1 << 20, crate::tile::cache::Fault::StorePartial))
+);
+
+// ---- The grid. -----------------------------------------------------------------------------------------------------
+
+use super::grid::{assemble, missing, Grid};
+
+/// The rectangle of the cells' union and the cells' own, as a list of addresses gives them.
+fn check_tiles_the_view(cells_of: &dyn Fn([f64; 4], u32) -> Vec<QuadAddress>) {
+    let tol = 1e-9;
+    let views: [[f64; 4]; 7] = [
+        [0.0, 0.0, 1.0, 1.0],
+        [-1e-12, 0.0, 1.0 + 1e-12, 1.0],
+        [-1e-6, 0.0, 1.0, 1.0],
+        [-2.3, 0.4, -0.2, 1.9],
+        [0.25, 0.25, 0.75, 0.75],
+        [-0.5, 0.0, 3.5, 0.5],
+        [0.1, -3.2, 1.0, 2.0],
+    ];
+    for level in 0..=3 {
+        let side = 1.0 / f64::from(1u32 << level);
+        for view in views {
+            let cells = cells_of(view, level);
+            let rects: Vec<[f64; 4]> = cells.iter().map(QuadAddress::rect).collect();
+            // Pairwise disjoint: no two cells share an address.
+            for (a, ra) in rects.iter().enumerate() {
+                for (b, rb) in rects.iter().enumerate().skip(a + 1) {
+                    let overlap = (ra[2].min(rb[2]) - ra[0].max(rb[0])).max(0.0)
+                        * (ra[3].min(rb[3]) - ra[1].max(rb[1])).max(0.0);
+                    assert!(
+                        overlap == 0.0,
+                        "overlap: cells {} and {} share area {overlap} at level {level} for {view:?}",
+                        cells[a],
+                        cells[b]
+                    );
+                }
+            }
+            // The union is a rectangle: the areas sum to the bounding box's, exactly.
+            let lo = rects
+                .iter()
+                .fold([f64::MAX; 2], |m, r| [m[0].min(r[0]), m[1].min(r[1])]);
+            let hi = rects
+                .iter()
+                .fold([f64::MIN; 2], |m, r| [m[0].max(r[2]), m[1].max(r[3])]);
+            let area: f64 = rects.iter().map(|r| (r[2] - r[0]) * (r[3] - r[1])).sum();
+            assert_eq!(
+                area,
+                (hi[0] - lo[0]) * (hi[1] - lo[1]),
+                "gap: the cells' areas are not their bounding box's at level {level} for {view:?}"
+            );
+            // The union holds the view, to a thousand-millionth of a cell.
+            for k in 0..2 {
+                assert!(
+                    lo[k] <= view[k] + tol * side && hi[k] >= view[k + 2] - tol * side,
+                    "gap: the cells {lo:?}..{hi:?} do not hold the view {view:?} at level {level}"
+                );
+            }
+            // Every cell shows some of the view.
+            for (cell, r) in cells.iter().zip(&rects) {
+                let shown =
+                    (0..2).all(|k| r[k + 2].min(view[k + 2]) - r[k].max(view[k]) > tol * side);
+                assert!(shown, "extra: the cell {cell} shows nothing of {view:?}");
+            }
+        }
+    }
+    let count = |view| cells_of(view, 0).len();
+    assert_eq!(
+        count([-1e-12, 0.0, 1.0 + 1e-12, 1.0]),
+        1,
+        "a rounding past a seam"
+    );
+    assert_eq!(count([-1e-6, 0.0, 1.0, 1.0]), 2, "a hair past a seam");
+}
+
+/// Asserts that `check` panics: the check is shown to reject `what`.
+fn rejects(what: &str, check: impl FnOnce()) {
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(check));
+    assert!(outcome.is_err(), "the check passed on {what}");
+}
+
+#[test]
+fn the_grid_tiles_the_view_with_no_gap_or_overlap() {
+    check_tiles_the_view(&|view, level| Grid::covering(view, level, usize::MAX).cells());
+    rejects("a cell twice", || {
+        check_tiles_the_view(&|view, level| {
+            let mut cells = Grid::covering(view, level, usize::MAX).cells();
+            cells.push(cells[0]);
+            cells
+        })
+    });
+    rejects("a tile nothing shows", || {
+        check_tiles_the_view(&|view, level| {
+            let wide = [view[0] - 1e-6, view[1], view[2] + 1e-6, view[3]];
+            Grid::covering(wide, level, usize::MAX).cells()
+        })
+    });
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_grid_tiles_the_view_with_no_gap_or_overlap,
+    "a cover that drops its last column leaves a gap",
+    expected = "gap",
+    check_tiles_the_view(&|view, level| {
+        let g = Grid::covering(view, level, usize::MAX);
+        let last = g.first[0] + g.across[0] as i32 - 1;
+        g.cells()
+            .into_iter()
+            .filter(|c| g.across[0] < 2 || c.i != last)
+            .collect()
+    })
+);
+
+// ---- The cap. ------------------------------------------------------------------------------------------------------
+
+fn check_cap(cover: &dyn Fn([f64; 4], u32, usize) -> Grid) {
+    let view = [-3.2, -4.9, 6.7, 5.1];
+    let centre = [0.5 * (view[0] + view[2]), 0.5 * (view[1] + view[3])];
+    for max in [1, 4, 9, 25] {
+        let grid = cover(view, 0, max);
+        assert!(
+            grid.len() <= max,
+            "more than the cap: {} cells over {max}",
+            grid.len()
+        );
+        assert!(!grid.is_empty(), "a grid with no cell");
+        let held = grid.position(QuadAddress {
+            level: 0,
+            i: centre[0].floor() as i32,
+            j: centre[1].floor() as i32,
+        });
+        assert!(
+            held.is_some(),
+            "the centre's cell is not in the grid of {max}"
+        );
+        let r = grid.rect();
+        assert!(
+            r[0] >= view[0].floor()
+                && r[1] >= view[1].floor()
+                && r[2] <= view[2].ceil()
+                && r[3] <= view[3].ceil(),
+            "the block {r:?} is not inside the view's cells"
+        );
+    }
+    // Under the cap the view is covered whole.
+    assert_eq!(
+        cover([0.2, 0.2, 2.8, 1.8], 0, 25).len(),
+        6,
+        "a view under the cap"
+    );
+}
+
+#[test]
+fn a_view_past_the_cap_is_the_block_around_its_centre() {
+    check_cap(&Grid::covering);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_view_past_the_cap_is_the_block_around_its_centre,
+    "a cover that ignores the cap",
+    expected = "more than the cap",
+    check_cap(&|view, level, _| Grid::covering(view, level, usize::MAX))
+);
+
+// ---- One lattice across the seams. ---------------------------------------------------------------------------------
+
+type SampleOf = dyn Fn(&Tile, usize, usize) -> [f64; 2];
+
+fn check_one_lattice(sample_of: &SampleOf) {
+    let grid = Grid {
+        level: 1,
+        first: [-2, 0],
+        across: [3, 2],
+    };
+    let side = 0.5;
+    let origin = [grid.rect()[0], grid.rect()[1]];
+    for n in [4, 5] {
+        let pitch = side / n as f64;
+        for (c, address) in grid.cells().into_iter().enumerate() {
+            let tile = Tile { address, n };
+            let (cx, cy) = (c % 3, c / 3);
+            for y in 0..n {
+                for x in 0..n {
+                    let at = sample_of(&tile, x, y);
+                    let want = [
+                        origin[0] + ((cx * n + x) as f64 + 0.5) * pitch,
+                        origin[1] + ((cy * n + y) as f64 + 0.5) * pitch,
+                    ];
+                    same(
+                        at,
+                        want,
+                        1e-12,
+                        &format!("lattice: tile {address} texel ({x}, {y}) at N {n}"),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The picture of the grid's tiles' real fields, against the one field of the grid's rectangle.
+fn check_picture_is_one_field(swap_rows: bool) {
+    let n = 4;
+    let anchor = sim(2.0);
+    let grid = Grid {
+        level: 1,
+        first: [0, 0],
+        across: [2, 2],
+    };
+    let bodies: Vec<Body> = grid
+        .cells()
+        .into_iter()
+        .map(|address| {
+            let tile = Tile { address, n };
+            Body::Stored(Cpu.stored(&tile.sim(&anchor), tile.size()).expect("a tile"))
+        })
+        .collect();
+    let mut held: Vec<Option<&Body>> = bodies.iter().map(Some).collect();
+    if swap_rows {
+        held.swap(0, 2);
+        held.swap(1, 3);
+    }
+    let Some(Body::Stored(picture)) = assemble(&grid, n, &held) else {
+        panic!("no picture of four tiles");
+    };
+    let r = grid.rect();
+    let mut one = anchor.clone();
+    one.chart.window = Window {
+        centre: [0.5 * (r[0] + r[2]), 0.5 * (r[1] + r[3])],
+        half: [0.5 * (r[2] - r[0]), 0.5 * (r[3] - r[1])],
+    };
+    let want = Cpu
+        .field(&one, [2 * n; 2])
+        .expect("the grid's rectangle as one field");
+    assert_eq!(picture.field.size, [2 * n; 2], "the picture's size");
+    assert_eq!(
+        picture.field.outcomes, want.outcomes,
+        "picture: the tiles' fields are not the grid's one field"
+    );
+    assert_eq!(picture.records.len(), 4 * n * n, "a record for each texel");
+}
+
+#[test]
+fn neighbouring_tiles_texel_centres_are_one_lattice() {
+    check_one_lattice(&|t, x, y| t.sample(x, y));
+    check_picture_is_one_field(false);
+    rejects("rows of tiles swapped", || check_picture_is_one_field(true));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    neighbouring_tiles_texel_centres_are_one_lattice,
+    "texels at the tile's corners step differently across a seam",
+    expected = "lattice",
+    check_one_lattice(&|t, x, y| t.uv_to_plane([x, y].map(|k| k as f64 / t.n as f64)))
+);
+
+// ---- A pan reuses the tiles it still shows; centre first. ----------------------------------------------------------
+
+type Lister = dyn Fn(&[QuadAddress], &SimConfig, usize, &TileCache) -> Vec<(Tile, TileKey)>;
+
+fn centre_distance(a: QuadAddress, centre: [f64; 2]) -> f64 {
+    let r = a.rect();
+    (0..2)
+        .map(|k| (0.5 * (r[k] + r[k + 2]) - centre[k]).powi(2))
+        .sum()
+}
+
+/// Computes what `lister` says is missing for `view`, into `cache`: the addresses computed, in order.
+fn fill(
+    lister: &Lister,
+    order_of: &dyn Fn(&Grid, [f64; 2]) -> Vec<QuadAddress>,
+    backend: &Counting,
+    cache: &mut TileCache,
+    view: [f64; 4],
+) -> (Vec<QuadAddress>, [f64; 2]) {
+    let (n, anchor) = (4, sim(2.0));
+    let grid = Grid::covering(view, 0, usize::MAX);
+    let centre = [0.5 * (view[0] + view[2]), 0.5 * (view[1] + view[3])];
+    let order = order_of(&grid, centre);
+    let mut computed = Vec::new();
+    for (tile, key) in lister(&order, &anchor, n, cache) {
+        let stored = backend
+            .stored(&tile.sim(&anchor), tile.size())
+            .expect("a pass");
+        cache.insert(key, Body::Stored(stored));
+        computed.push(tile.address);
+    }
+    (computed, centre)
+}
+
+fn check_pan_reuses(lister: &Lister) {
+    let backend = Counting(Default::default());
+    let mut cache = TileCache::default();
+    let order = |g: &Grid, c| g.centre_first(c);
+    let entered = || backend.0.load(std::sync::atomic::Ordering::SeqCst);
+    let first = fill(lister, &order, &backend, &mut cache, [0.0, 0.0, 3.0, 3.0]).0;
+    assert_eq!(first.len(), 9, "the 3 × 3 view's tiles");
+    assert_eq!(entered(), 9, "a pass for each of nine tiles");
+    let before = cache.keys().cloned().collect::<Vec<_>>();
+    let held = |cache: &mut TileCache| -> Vec<(QuadAddress, Vec<u8>)> {
+        before
+            .iter()
+            .filter(|k| k.address.i >= 1)
+            .map(|k| (k.address, words(cache.get(k).expect("held"))))
+            .collect()
+    };
+    let words_before = held(&mut cache);
+    // Panned by one tile width along the columns: six tiles overlap, three are new.
+    let (second, _) = fill(lister, &order, &backend, &mut cache, [1.0, 0.0, 4.0, 3.0]);
+    assert_eq!(
+        entered(),
+        9 + 3,
+        "recompute: the backend was entered for {} tiles after a pan, not the three new ones",
+        entered() - 9
+    );
+    assert!(
+        second.iter().all(|a| a.i == 3),
+        "the new tiles are the new column: {second:?}"
+    );
+    assert_eq!(
+        held(&mut cache),
+        words_before,
+        "a reused tile is not the one first computed"
+    );
+}
+
+#[test]
+fn a_pan_by_a_tile_reuses_the_overlapping_tiles() {
+    check_pan_reuses(&missing);
+    rejects("a lister that ignores the cache", || {
+        check_pan_reuses(&|order, anchor, n, _| missing(order, anchor, n, &TileCache::default()))
+    });
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_pan_by_a_tile_reuses_the_overlapping_tiles,
+    "a lister that ignores the cache computes the overlapping tiles again",
+    expected = "recompute",
+    check_pan_reuses(&|order, anchor, n, _| missing(order, anchor, n, &TileCache::default()))
+);
+
+fn check_centre_first(order_of: &dyn Fn(&Grid, [f64; 2]) -> Vec<QuadAddress>) {
+    let backend = Counting(Default::default());
+    for (view, held) in [
+        (
+            [0.0, 0.0, 3.0, 3.0],
+            QuadAddress {
+                level: 0,
+                i: 1,
+                j: 1,
+            },
+        ),
+        (
+            [0.2, 0.1, 3.4, 2.6],
+            QuadAddress {
+                level: 0,
+                i: 1,
+                j: 1,
+            },
+        ),
+        (
+            [-2.7, 1.2, 0.3, 4.4],
+            QuadAddress {
+                level: 0,
+                i: -2,
+                j: 2,
+            },
+        ),
+    ] {
+        let mut cache = TileCache::default();
+        let (computed, centre) = fill(&missing, order_of, &backend, &mut cache, view);
+        assert_eq!(
+            computed[0], held,
+            "nearest: the first tile computed is not the one holding the centre"
+        );
+        for pair in computed.windows(2) {
+            assert!(
+                centre_distance(pair[0], centre) <= centre_distance(pair[1], centre),
+                "nearest: {} was computed before {}, which is nearer the centre {centre:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+    }
+}
+
+#[test]
+fn tiles_compute_nearest_the_view_centre_first() {
+    check_centre_first(&|g, c| g.centre_first(c));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    tiles_compute_nearest_the_view_centre_first,
+    "row-major order computes a corner before the centre",
+    expected = "nearest",
+    check_centre_first(&|g, _| g.cells())
+);
+
+// ---- The picture of a block with tiles missing. --------------------------------------------------------------------
+
+fn check_blank_where_missing(blank_masses: bool) {
+    let (n, anchor) = (4, sim(2.0));
+    let grid = Grid {
+        level: 0,
+        first: [0, 0],
+        across: [2, 2],
+    };
+    let body = |address| {
+        let tile = Tile { address, n };
+        Body::Stored(Cpu.stored(&tile.sim(&anchor), tile.size()).expect("a tile"))
+    };
+    let (a, b) = (body(grid.cell(1, 0)), body(grid.cell(0, 1)));
+    let held = [None, Some(&a), Some(&b), None];
+    let Some(Body::Stored(picture)) = assemble(&grid, n, &held) else {
+        panic!("no picture of two tiles");
+    };
+    let Body::Stored(sa) = &a else { unreachable!() };
+    let width = 2 * n;
+    let masses = [
+        sa.records[0].ic.m0,
+        sa.records[0].ic.m1,
+        sa.records[0].ic.m2,
+    ];
+    for y in 0..2 * n {
+        for x in 0..width {
+            let (cx, cy) = (x / n, y / n);
+            let at = y * width + x;
+            let from = match (cx, cy) {
+                (1, 0) => Some((&sa.field, &sa.records, (y % n) * n + x % n)),
+                (0, 1) => match &b {
+                    Body::Stored(sb) => Some((&sb.field, &sb.records, (y % n) * n + x % n)),
+                    Body::Outcomes { .. } => None,
+                },
+                _ => None,
+            };
+            match from {
+                Some((field, records, i)) => {
+                    assert_eq!(
+                        picture.field.outcomes[at], field.outcomes[i],
+                        "place: texel ({x}, {y})"
+                    );
+                    assert_eq!(picture.records[at], records[i], "place: record ({x}, {y})");
+                }
+                None => {
+                    assert_eq!(
+                        picture.field.outcomes[at],
+                        Outcome::default(),
+                        "blank: texel ({x}, {y})"
+                    );
+                    let ic = if blank_masses {
+                        Default::default()
+                    } else {
+                        picture.records[at].ic
+                    };
+                    let got = if blank_masses {
+                        [0.0; 3]
+                    } else {
+                        [ic.m0, ic.m1, ic.m2]
+                    };
+                    assert_eq!(got, masses, "masses: the blank record ({x}, {y}) has other masses than the present ones");
+                }
+            }
+        }
+    }
+    assert!(
+        assemble(&grid, n, &[None; 4]).is_none(),
+        "a picture of no tile"
+    );
+}
+
+#[test]
+fn a_picture_with_tiles_missing_is_blank_there_and_in_place_elsewhere() {
+    check_blank_where_missing(false);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_picture_with_tiles_missing_is_blank_there_and_in_place_elsewhere,
+    "blank records with no masses",
+    expected = "masses",
+    check_blank_where_missing(true)
 );

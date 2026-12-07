@@ -146,8 +146,13 @@ fn inputs(read: &[f32; 2], counts: [u32; 2], ic: &[u8]) -> FrameInputs {
 impl Payload {
     /// What the field service delivered, as the canvas draws it.
     pub fn of_frame(frame: engine::field_service::Frame) -> Result<Self, String> {
+        Self::of_body(frame.body)
+    }
+
+    /// What a body of samples is as the canvas draws it.
+    pub fn of_body(body: engine::field_service::Body) -> Result<Self, String> {
         use engine::field_service::Body;
-        match frame.body {
+        match body {
             Body::Stored(stored) => Ok(Self::stored(stored)),
             Body::Outcomes { field, why } => {
                 let mut p = Self::outcomes(field)?;

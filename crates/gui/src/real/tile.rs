@@ -56,10 +56,16 @@ pub fn texel_to_pixel(
 }
 
 /// The placement that draws the tile's field (its `[0, 1]²` of texels) into the tile's rectangle of the figure whose
-/// shown rect is at `figure`: the figure's placement composed with the view's map of the plane. A tile the view has
-/// panned off the figure is placed off it, and a zoom scales it about the view's centre.
+/// shown rect is at `figure`: [`rect_placement`] of the tile's rectangle.
 pub fn tile_placement(figure: Placement, map: &ViewMap, tile: &Tile) -> Placement {
-    let [s0, t0, s1, t1] = map.rect_in_view(tile.rect());
+    rect_placement(figure, map, tile.rect())
+}
+
+/// The placement that draws a field that covers the plane rectangle `rect` (`[u₀, v₀, u₁, v₁]`) into its place on the
+/// figure whose shown rect is at `figure`: the figure's placement composed with the view's map of the plane. A field
+/// the view has panned off the figure is placed off it, and a zoom scales it about the view's centre.
+pub fn rect_placement(figure: Placement, map: &ViewMap, rect: [f64; 4]) -> Placement {
+    let [s0, t0, s1, t1] = map.rect_in_view(rect);
     let place = |lo: f64, hi: f64, k: usize| {
         let (centre, half) = (f64::from(figure.centre[k]), f64::from(figure.half[k]));
         (
@@ -73,4 +79,23 @@ pub fn tile_placement(figure: Placement, map: &ViewMap, tile: &Tile) -> Placemen
         centre: [cx, cy],
         half: [hx, hy],
     }
+}
+
+/// How many tiles the grid holds at most: five across a square view. Each is a pass of its own, so a view zoomed out past
+/// it shows the block of tiles around its centre and leaves the rest of the figure blank, and the cache's budget and
+/// the canvas's buffers bound it further ([`max_tiles`]).
+pub const MAX_TILES: usize = 25;
+
+/// The level of the grid's cells: the root's own, so the start view is one tile.
+pub const GRID_LEVEL: u32 = 0;
+
+/// How many tiles the grid of `n × n` texel tiles may hold: [`MAX_TILES`], or fewer where the cache's byte budget (a tile
+/// the view shows must not be evicted by another it shows, or each frame computes again) or the canvas's `max_samples`
+/// (one picture of all of them) would be passed. At least one.
+pub fn max_tiles(n: usize, budget: usize, max_samples: usize) -> usize {
+    let per = engine::tile::cache::tile_bytes(n).max(1);
+    MAX_TILES
+        .min(budget / per)
+        .min(max_samples / n.saturating_mul(n).max(1))
+        .max(1)
 }

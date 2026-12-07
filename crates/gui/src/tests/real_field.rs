@@ -470,20 +470,28 @@ mod tile_screen {
 
     /// The overlay's geometry. Pass criteria, written before the run: the tile's rectangle for view `[0, 0, 1, 1]` in a
     /// 200 × 100 window at `FIGURE` is x 75 to 175, y 31.25 to 81.25; a 320-point square of 32 texels at one pixel per
-    /// point has 31 lines each way, one of 256 texels (1.25 px) has none; the label names the address and N, and whether the tile is from the cache or computed.
+    /// point has 31 lines each way, one of 256 texels (1.25 px) has none; a tile's label names its address and its state
+    /// (computed, from cache, computing, queued, failed), each state a name of its own; the summary names the tile
+    /// count, the texels of a tile and the cache.
     #[test]
     fn the_tile_overlay_is_where_the_tile_is() {
-        use crate::explore::tile_overlay::{grid_lines, label, screen_rect};
-        use crate::side::TileOverlay;
+        use crate::explore::tile_overlay::{
+            grid_lines, screen_rect, state_name, summary, tile_label,
+        };
+        use crate::side::{OverlayTile, TileOverlay, TileState};
         use eframe::egui::{pos2, Rect};
-        let overlay = |n| TileOverlay {
-            rect: [0.0, 0.0, 1.0, 1.0],
-            tile: Tile::root(n),
-            from_cache: false,
+        use engine::tile::QuadAddress;
+        let overlay = |n, state| TileOverlay {
+            tiles: vec![OverlayTile {
+                rect: [0.0, 0.0, 1.0, 1.0],
+                address: QuadAddress::root(),
+                state,
+            }],
+            n,
             cache: Default::default(),
         };
         let window = Rect::from_min_max(pos2(0.0, 0.0), pos2(200.0, 100.0));
-        let r = screen_rect(&overlay(32), window, FIGURE);
+        let r = screen_rect([0.0, 0.0, 1.0, 1.0], window, FIGURE);
         assert_eq!(
             [r.min.x, r.min.y, r.max.x, r.max.y],
             [75.0, 31.25, 175.0, 81.25],
@@ -496,15 +504,29 @@ mod tile_screen {
         };
         assert_eq!(lines(32), (31, 31), "the grid of 32 texels");
         assert_eq!(lines(256), (0, 0), "no grid under six pixels a texel");
-        assert!(label(&overlay(32), square, 1.0).starts_with("quad 0/0/0 · 32×32 texels"));
-        let cached = TileOverlay {
-            from_cache: true,
-            ..overlay(32)
-        };
-        assert!(label(&cached, square, 1.0).contains("from cache"));
-        assert!(label(&overlay(32), square, 1.0).contains("computed"));
+        let states = [
+            TileState::Computed,
+            TileState::FromCache,
+            TileState::Computing,
+            TileState::Queued,
+            TileState::Failed,
+        ];
+        let names: std::collections::HashSet<_> = states.map(state_name).into_iter().collect();
+        assert_eq!(names.len(), states.len(), "two states share a name");
+        assert_eq!(
+            tile_label(QuadAddress::root(), TileState::FromCache),
+            "0/0/0 · from cache"
+        );
+        assert!(summary(&overlay(32, TileState::Computed), 10.0, 1.0)
+            .starts_with("1 tiles of 32×32 texels · 10.0 px/texel"));
         rejects("a grid at 1.25 px a texel", || {
             assert_eq!(lines(256), (255, 255), "the grid of 256 texels")
+        });
+        rejects("a label of the wrong state", || {
+            assert_eq!(
+                tile_label(QuadAddress::root(), TileState::Computed),
+                "0/0/0 · from cache"
+            )
         });
     }
 }
