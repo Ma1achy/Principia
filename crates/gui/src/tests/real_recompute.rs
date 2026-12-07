@@ -17,6 +17,14 @@
 //!   hand: the backend is entered again after Recompute, and sees its flag after Cancel. Control: neither pressed.
 //! - A render-side edit (the debug view) swaps in no picture. Control: the horizon, a sim edit, does.
 //!
+//! - The device check maps adapter facts to the tier: no adapter, a software renderer, and an adapter whose storage binding
+//!   holds fewer samples than the largest tile are the CPU tier (a prompt); an adapter that holds that tile is the GPU tier
+//!   (none). The boundary is the exact sample count of the largest tile. Control: a check that calls everything capable.
+//! - The window's start (`cli::real::open_with`, the one the binary's window and these tests use) shows the device prompt
+//!   on the CPU tier and not on the GPU tier, and the backend is entered no time before the prompt's OK and at least
+//!   once after it; on the GPU tier it is entered with no OK asked. Control: a start whose side is not held enters the
+//!   backend while the prompt is up.
+//!
 //! The service's own properties (the trigger, the cancel) are `engine`'s `field_service` tests.
 
 use std::sync::Arc;
@@ -533,4 +541,161 @@ fn check_cancel(press: bool) {
 fn cancel_stops_the_job_in_hand() {
     check_cancel(true);
     rejects("a Cancel never pressed", || check_cancel(false));
+}
+
+/// The adapter facts of a `kind` with a storage binding of `storage_binding` bytes.
+fn facts(kind: wgpu::DeviceType, storage_binding: u64) -> crate::device::AdapterFacts {
+    crate::device::AdapterFacts {
+        name: "adapter".to_owned(),
+        kind,
+        storage_binding,
+    }
+}
+
+/// The smallest storage binding that holds the largest tile's samples, found from the one rule the canvas draws by.
+fn smallest_binding_holding_the_largest_tile() -> u64 {
+    let largest = *crate::real::TILE_RESOLUTIONS
+        .last()
+        .expect("a tile resolution");
+    let need = largest * largest;
+    let (mut lo, mut hi) = (0u64, u64::MAX);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if crate::real::samples_held(mid) >= need {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    lo
+}
+
+/// Asserts that `check` maps each fact to its tier, and the boundary to either side of it.
+fn check_maps_facts_to_tiers(
+    check: impl Fn(Option<&crate::device::AdapterFacts>) -> crate::device::Check,
+) {
+    use crate::device::{Found, Weakness};
+    use engine::contract::quality::DeviceTier::{Cpu as CpuTier, Gpu as GpuTier};
+    use wgpu::DeviceType::{Cpu as Software, DiscreteGpu, IntegratedGpu};
+    let edge = smallest_binding_holding_the_largest_tile();
+    let tier = |c: &crate::device::Check| (c.found, c.settings.tier, c.prompts());
+    assert_eq!(
+        tier(&check(None)),
+        (Found::NoGpu, CpuTier, true),
+        "no adapter"
+    );
+    let soft = check(Some(&facts(Software, u64::MAX)));
+    assert_eq!(
+        tier(&soft),
+        (Found::Weak(Weakness::Software), CpuTier, true),
+        "a software renderer"
+    );
+    let below = check(Some(&facts(DiscreteGpu, edge - 1)));
+    assert!(
+        matches!(below.found, Found::Weak(Weakness::SmallBuffers { .. })) && below.prompts(),
+        "a binding one byte short of the largest tile: {:?}",
+        below.found
+    );
+    for kind in [DiscreteGpu, IntegratedGpu] {
+        let at = check(Some(&facts(kind, edge)));
+        assert_eq!(
+            tier(&at),
+            (Found::Capable, GpuTier, false),
+            "{kind:?} at the edge"
+        );
+    }
+}
+
+#[test]
+fn the_device_check_maps_adapter_facts_to_tiers() {
+    check_maps_facts_to_tiers(crate::device::check);
+    rejects("a check that calls everything capable", || {
+        check_maps_facts_to_tiers(|facts| {
+            let mut c = crate::device::check(facts);
+            c.found = crate::device::Found::Capable;
+            c.settings.tier = engine::contract::quality::DeviceTier::Gpu;
+            c
+        })
+    });
+}
+
+/// The window's start as `value` forces the check, its backend `probe`, and the app on it as the window builds it.
+fn device_app(value: &str, probe: &Arc<Probe>) -> (App<RealSide>, crate::headless::Headless) {
+    let (side, _canvas, check) =
+        crate::cli::real::open_with(probe.clone(), Some(value)).expect("a GPU adapter");
+    let mut app = App::new(side, FORMAT).with_device_check(&check);
+    let mut h = headless();
+    let _ = h.frame(&mut app, Vec::new());
+    (app, h)
+}
+
+/// Clicks the prompt's OK button, found by its accessible name.
+fn click_ok(app: &mut App<RealSide>, h: &mut crate::headless::Headless) {
+    let output = h.frame(app, Vec::new());
+    let ok = h
+        .names(&output)
+        .into_iter()
+        .find(|n| n.name == "OK")
+        .and_then(|n| n.rect)
+        .expect("an OK button on the prompt");
+    let centre = eframe::egui::pos2(
+        ((ok[0] + ok[2]) / 2.0) as f32 / PIXELS_PER_POINT,
+        ((ok[1] + ok[3]) / 2.0) as f32 / PIXELS_PER_POINT,
+    );
+    for events in crate::capture::click(centre) {
+        let _ = h.frame(app, events);
+    }
+}
+
+/// Whether the device check's prompt is up for the check `value` forces, and the backend's entries after a second of
+/// frames before any OK.
+fn prompt_and_entries(value: &str) -> (bool, usize) {
+    let probe = Arc::new(Probe::default());
+    let (mut app, mut h) = device_app(value, &probe);
+    frames_until(&mut app, &mut h, || false, Duration::from_secs(1));
+    (app.device_prompt_up(), entered(&probe))
+}
+
+fn check_prompt_and_gate() {
+    for value in ["none", "weak"] {
+        let (up, before) = prompt_and_entries(value);
+        assert!(up, "{value}: no prompt");
+        assert_eq!(before, 0, "{value}: the backend was entered before the OK");
+    }
+    let (up, entries) = prompt_and_entries("capable");
+    assert!(!up, "a capable device is asked nothing");
+    assert!(entries >= 1, "a capable device computed nothing");
+    // The OK releases the computing, once, and the prompt goes.
+    let probe = Arc::new(Probe::default());
+    let (mut app, mut h) = device_app("weak", &probe);
+    app.side().recompute();
+    frames_until(&mut app, &mut h, || false, Duration::from_millis(500));
+    assert_eq!(
+        entered(&probe),
+        0,
+        "a Recompute started a job under the prompt"
+    );
+    click_ok(&mut app, &mut h);
+    assert!(!app.device_prompt_up(), "the OK left the prompt up");
+    assert!(
+        frames_until(
+            &mut app,
+            &mut h,
+            || entered(&probe) >= 1,
+            Duration::from_secs(60)
+        ),
+        "nothing was computed after the OK"
+    );
+}
+
+#[test]
+fn the_prompt_shows_on_the_cpu_tier_and_nothing_computes_before_its_ok() {
+    check_prompt_and_gate();
+    rejects("a side that is not held under the prompt", || {
+        let probe = Arc::new(Probe::default());
+        let (mut app, mut h) = device_app("weak", &probe);
+        app.side().hold_compute(false);
+        frames_until(&mut app, &mut h, || false, Duration::from_secs(1));
+        assert_eq!(entered(&probe), 0, "the backend was entered before the OK");
+    });
 }

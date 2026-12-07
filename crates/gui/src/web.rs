@@ -130,9 +130,9 @@ pub async fn start_main(
     let session = session(environment)?;
     let context = crate::mock::canvas::open_browser().await.map_err(fail)?;
     reached(&step, "device");
-    let start = Start::new().map_err(fail)?;
+    let check = crate::device::check(Some(&crate::device::AdapterFacts::of(&context.adapter)));
+    let (side, _canvas) = Start::opening().open(context.clone());
     reached(&step, "field");
-    let (side, _canvas) = start.open(context.clone());
     let mut options = WebOptions::default();
     options.wgpu_options.wgpu_setup = WgpuSetup::Existing(WgpuSetupExisting {
         instance: context.instance,
@@ -152,7 +152,7 @@ pub async fn start_main(
                     .as_ref()
                     .ok_or("eframe opened no wgpu renderer")?
                     .target_format;
-                let app = App::new(side, format);
+                let app = App::new(side, format).with_device_check(&check);
                 reached(&step, "window");
                 Ok(Box::new(Announced {
                     app: Measured::new(app, session, sink(report)),

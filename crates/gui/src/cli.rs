@@ -61,8 +61,9 @@ pub mod real {
 
     use crate::app::{window_title, App};
     use crate::capture;
+    use crate::device::{AdapterFacts, Check};
     use crate::layout::LEAST_WINDOW;
-    use crate::real::{capture_view, payload, start, RealCanvas, FIELD_SIZE, TILE_RESOLUTIONS};
+    use crate::real::{capture_view, payload, start, RealCanvas, FIELD_SIZE};
     use crate::settings::Store;
     use crate::shaders::Shaders;
     use crate::side::{EngineSide, RealSide};
@@ -90,26 +91,59 @@ pub mod real {
                     return Err("capture: the real engine takes no steps yet".to_owned());
                 }
                 let size = args.tile.map_or(FIELD_SIZE, |n| [n; 2]);
-                let (side, canvas) = open_capture(&Cpu, size)?;
+                // With the device check's override set the shot is of the window's own start: the blank canvas
+                // under the prompt the check asks for.
+                let forced = std::env::var(crate::device::CHECK_VAR).ok();
+                let (side, canvas, check) = match forced.as_deref() {
+                    Some(value) => {
+                        let (side, canvas, check) = open_with(Arc::new(Cpu), Some(value))?;
+                        (side, canvas, Some(check))
+                    }
+                    None => {
+                        let (side, canvas) = open_capture(&Cpu, size)?;
+                        (side, canvas, None)
+                    }
+                };
                 let shaders = args.shaders.as_deref().map(Shaders::at);
                 let shaders = shaders.unwrap_or_default();
                 let overlay = args.tile.is_some();
-                let shot =
-                    capture::shoot_real(side, canvas.as_ref(), &args.screen, shaders, overlay);
+                let shot = capture::shoot_real(
+                    side,
+                    canvas.as_ref(),
+                    &args.screen,
+                    shaders,
+                    overlay,
+                    check.as_ref(),
+                    args.light,
+                );
                 capture::write(&shot, &args.out)
             }
             Some(other) => Err(unknown(other)),
         }
     }
 
-    /// The real side at its start state ([`start`]), its smallest tile computed on the CPU, blocking, for the canvas to
-    /// open on, and following the tile through the field service on the CPU backend: what the app's window opens on.
-    /// The service's tile at the chosen resolution replaces the opening one on the first frame.
-    pub fn open() -> Result<(RealSide, Arc<RealCanvas>), String> {
-        let small = TILE_RESOLUTIONS[0];
-        let (side, canvas) = open_at(start(), &Cpu, [small; 2])?;
-        let service = FieldService::new(Arc::new(Cpu));
-        Ok((side.following(service), canvas))
+    /// The real side at its start state ([`start`]) over a blank canvas, following the tile through the field service
+    /// on the CPU backend, and the device check's answer: what the app's window opens on. Nothing is computed here;
+    /// the app's first frames compute the tile at the chosen resolution, after the device prompt's OK where there is
+    /// one. [`crate::device::CHECK_VAR`] replaces the adapter's facts, for tests and screenshots.
+    pub fn open() -> Result<(RealSide, Arc<RealCanvas>, Check), String> {
+        let value = std::env::var(crate::device::CHECK_VAR).ok();
+        open_with(Arc::new(Cpu), value.as_deref())
+    }
+
+    /// [`open`] with the field computed on `backend` and the facts' override `value`.
+    pub fn open_with(
+        backend: Arc<dyn FieldBackend>,
+        value: Option<&str>,
+    ) -> Result<(RealSide, Arc<RealCanvas>, Check), String> {
+        let context = crate::device::open("gui real canvas")?;
+        let real = AdapterFacts::of(&context.adapter);
+        let check = crate::device::check(crate::device::facts_for(value, real)?.as_ref());
+        let (sim, render) = start();
+        let canvas = Arc::new(RealCanvas::on(context, crate::real::blank()));
+        let side = RealSide::with_canvas(sim, render, canvas.clone())
+            .following(FieldService::new(backend));
+        Ok((side, canvas, check))
     }
 
     /// The real side the capture shoots: at the capture's view ([`capture_view`]), not the start state, its field of
@@ -145,7 +179,7 @@ pub mod real {
     fn window(
         runner: impl FnOnce(&str, eframe::NativeOptions, eframe::AppCreator<'static>) -> eframe::Result,
     ) -> Result<(), String> {
-        let (side, canvas) = open()?;
+        let (side, canvas, check) = open()?;
         let title = window_title(side.is_mock());
         runner(
             title,
@@ -157,7 +191,8 @@ pub mod real {
                     .as_ref()
                     .ok_or("eframe opened no wgpu renderer")?
                     .target_format;
-                let app = App::with_settings(side, format, Store::platform());
+                let app =
+                    App::with_settings(side, format, Store::platform()).with_device_check(&check);
                 Ok(Box::new(
                     app.with_shaders(Shaders::platform())
                         .with_stains(crate::stain::your_stains::Stains::platform()),

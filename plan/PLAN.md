@@ -270,7 +270,13 @@ only integrates the starting systems the CPU hands it.
 Quads, the scheduler and the cache: pan and zoom reuse computed squares, each square travelling with its forward
 table.
 
-- Quality tiers and the one settings struct (TASK-M5-02)
+- Quality tiers and the one settings struct (TASK-M5-02). The device check and the CPU tier are built: `gui::device::check`
+  maps adapter facts (none, a software renderer, a storage binding too small for the largest tile, or capable) to
+  `engine::contract::quality::DeviceTier`, and on the CPU tier the app shows one prompt (what was found, that it computes
+  on the CPU, OK) before its first compute, native and in the browser alike. The field is computed on the CPU in every
+  tier until the GPU backend is wired in; there the tier decides the default of a manual CPU/GPU switch, which warns that
+  the CPU may be slower and recomputes from the initial conditions. Not built: the six named tiers, their presets and
+  the rest of `QualitySettings`
 - Quad addresses in the slice plane's frame (the per-slice quadtree) (TASK-M5-03). The root address, its rectangle
   and its texel mappings are built (the vertical slice); children, parent and viewport → addresses are not
 - QuadRequest: flags, per-quad uniforms and quad-local sample positions (TASK-M5-04). The sample positions are built

@@ -120,6 +120,10 @@ pub struct App<S: EngineSide> {
     clock: Clock,
     /// Whether the egui layer is shown (F3).
     pub shown: bool,
+    /// The quality settings: the device tier the check chose.
+    pub quality: engine::contract::quality::QualitySettings,
+    /// The device prompt's labels and values while it is up: nothing computes until its OK.
+    device_prompt: Option<Vec<(&'static str, String)>>,
     /// Whether the console is open.
     pub console_open: bool,
     /// Whether the About window is open.
@@ -231,6 +235,8 @@ impl<S: EngineSide> App<S> {
             view: initial_view(),
             clock: Clock::new(),
             shown: true,
+            quality: Default::default(),
+            device_prompt: None,
             console_open: errored,
             about_open: false,
             windows: windows::State::default(),
@@ -283,6 +289,49 @@ impl<S: EngineSide> App<S> {
             app.log_warning(line);
         }
         app
+    }
+
+    /// The app on the tier `check` chose. On the CPU tier (no GPU, or a weak one) the prompt is up first and nothing
+    /// computes until its OK; on the GPU tier nothing is asked. The field is computed on the CPU in both until the GPU
+    /// backend is wired in.
+    pub fn with_device_check(mut self, check: &crate::device::Check) -> Self {
+        self.quality = check.settings;
+        if check.prompts() {
+            self.device_prompt = Some(check.rows());
+            self.side.hold_compute(true);
+        }
+        self
+    }
+
+    /// Whether the device prompt is up.
+    pub fn device_prompt_up(&self) -> bool {
+        self.device_prompt.is_some()
+    }
+
+    /// The device prompt: modal, drawn over the frame; its OK releases the computing.
+    fn device_prompt_ui(&mut self, ctx: &egui::Context) {
+        let Some(rows) = &self.device_prompt else {
+            return;
+        };
+        let mut ok = false;
+        egui::Modal::new(egui::Id::new("device_prompt")).show(ctx, |ui| {
+            ui.heading("Device check");
+            egui::Grid::new("device_prompt_rows")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    for (label, value) in rows {
+                        ui.label(*label);
+                        ui.label(value);
+                        ui.end_row();
+                    }
+                });
+            ui.label(crate::device::PROMPT_NOTE);
+            ok = ui.button("OK").clicked();
+        });
+        if ok {
+            self.device_prompt = None;
+            self.side.hold_compute(false);
+        }
     }
 
     /// The app with your shaders in `shaders`.
@@ -578,6 +627,7 @@ impl<S: EngineSide> App<S> {
             self.hold = Some(self.fresh_key());
         }
         self.frame(ui);
+        self.device_prompt_ui(&ctx);
         if !down {
             if let Some(key) = self.hold.take() {
                 self.manifold.charts.ended(key);

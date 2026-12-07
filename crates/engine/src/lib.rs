@@ -29,6 +29,7 @@ pub mod contract {
     pub mod links;
     pub mod log;
     pub mod profile;
+    pub mod quality;
     pub mod render_state;
     pub mod sample;
     pub mod set_field;

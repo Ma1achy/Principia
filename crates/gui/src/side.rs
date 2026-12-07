@@ -117,6 +117,11 @@ pub trait EngineSide {
     /// its next share here. Nothing by default.
     fn work(&mut self) {}
 
+    /// Holds (`true`) or releases (`false`) the field's computing: while held nothing is started or stepped, and a
+    /// Recompute asked for meanwhile runs on release. The device prompt holds it until its OK. Nothing by default: the
+    /// mock integrates nothing.
+    fn hold_compute(&mut self, _held: bool) {}
+
     /// `computeIC` (trajectory_viewing §1, §6): the sample of the IC `ic`, given at the figure point `at`, integrated
     /// under the sim key as it stands and read at the playhead, as the hover's sample is: what the Trajectory panel's
     /// pin re-integrates (R-453 D1, D5). `None` when the engine side has none.
@@ -212,6 +217,8 @@ pub struct RealSide {
     drawn: Option<Drawn>,
     /// Recompute was pressed: the next request restarts the job for a key the same as the last's.
     restart: bool,
+    /// The device prompt is up: no job starts or steps ([`EngineSide::hold_compute`]).
+    held: bool,
     /// Why the field of the current key was not computed: the message the app shows where the figure would be. Gone
     /// where a new job starts or a frame of the key is drawn: a failure of an older key is never shown.
     failure: Option<String>,
@@ -230,6 +237,7 @@ impl RealSide {
             anchor: None,
             drawn: None,
             restart: false,
+            held: false,
             failure: None,
         }
     }
@@ -255,6 +263,7 @@ impl RealSide {
             anchor: None,
             drawn: Some(drawn),
             restart: false,
+            held: false,
             failure: None,
         }
     }
@@ -308,6 +317,9 @@ impl RealSide {
     /// Hands the backend, the service or the browser's stepped one, the tile's sim key and resolution, then draws what
     /// it has delivered. One trigger for both: only the backend differs.
     fn follow(&mut self) {
+        if self.held {
+            return;
+        }
         let restart = std::mem::take(&mut self.restart);
         let view = self.store.sim().clone();
         let tile = self.tile();
@@ -515,6 +527,10 @@ impl EngineSide for RealSide {
         self.restart = true;
     }
 
+    fn hold_compute(&mut self, held: bool) {
+        self.held = held;
+    }
+
     fn cancel_compute(&mut self) {
         if let Some(service) = &self.service {
             service.cancel();
@@ -584,6 +600,9 @@ impl EngineSide for RealSide {
     /// The next share of the field where the backend is the browser's, and a picture of it on the canvas where a pass
     /// has finished.
     fn work(&mut self) {
+        if self.held {
+            return;
+        }
         if let Some(stepped) = &mut self.stepped {
             stepped.step(crate::real::progress::FRAME_BUDGET);
             self.deliver();
