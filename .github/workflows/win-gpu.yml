@@ -447,11 +447,11 @@ jobs:
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run invariant cargo nextest run -p engine --features controls invariant_ --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
-      - name: cargo nextest run -p engine --features controls qa_m206_
+      - name: cargo nextest run -p engine --features controls decode_stage_checks
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 5
         run: |
-          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run qa_m206 cargo nextest run -p engine --features controls qa_m206_ --no-capture --no-fail-fast --retries 0
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run decode_stage_checks cargo nextest run -p engine --features controls decode_stage_checks --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
       - name: cargo nextest run -p engine --features controls canonicaliser_
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
@@ -751,11 +751,11 @@ jobs:
         run: |
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run invariant cargo nextest run -p engine --features controls,dx12,validation/dx12 invariant_ --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
-      - name: cargo nextest run -p engine --features controls,dx12 qa_m206_
+      - name: cargo nextest run -p engine --features controls,dx12 decode_stage_checks
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
         timeout-minutes: 5
         run: |
-          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run qa_m206 cargo nextest run -p engine --features controls,dx12,validation/dx12 qa_m206_ --no-capture --no-fail-fast --retries 0
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .github\scripts\win_measure.ps1 run decode_stage_checks cargo nextest run -p engine --features controls,dx12,validation/dx12 decode_stage_checks --no-capture --no-fail-fast --retries 0
           exit $LASTEXITCODE
       - name: cargo nextest run -p engine --features controls,dx12 canonicaliser_
         if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}

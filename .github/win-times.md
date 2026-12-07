@@ -42,7 +42,7 @@ Read on 13 Nov 2026 from `gh api repos/Ma1achy/Principia/actions/runs/<run>/atte
 | win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls compute_entry | run 43316207795, job 131524774857, 57 s; run 43288884452, job 131429514850, 57 s; run 43243728779, job 131270707151, 61 s; run 43230901521, job 131225617401, 306 s; run 43224843606, job 131205264773, 69 s | 306 | 8 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls decode_ | run 43316207795, job 131524774857, 854 s; run 43288884452, job 131429514850, 862 s; run 43243728779, job 131270707151, 863 s; run 43230901521, job 131225617401, 872 s; run 43224843606, job 131205264773, 871 s | 872 | 22 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls invariant_ | run 43316207795, job 131524774857, 46 s; run 43288884452, job 131429514850, 42 s; run 43243728779, job 131270707151, 42 s; run 43230901521, job 131225617401, 42 s; run 43224843606, job 131205264773, 42 s | 46 | 2 |
-| win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls qa_m206_ | run 43316207795, job 131524774857, 195 s; run 43288884452, job 131429514850, 197 s; run 43243728779, job 131270707151, 198 s; run 43230901521, job 131225617401, 198 s; run 43224843606, job 131205264773, 198 s | 198 | 5 |
+| win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls decode_stage_checks | run 43316207795, job 131524774857, 195 s; run 43288884452, job 131429514850, 197 s; run 43243728779, job 131270707151, 198 s; run 43230901521, job 131225617401, 198 s; run 43224843606, job 131205264773, 198 s | 198 | 5 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls canonicaliser_ | run 43316207795, job 131524774857, 515 s; run 43288884452, job 131429514850, 521 s; run 43243728779, job 131270707151, 517 s; run 43230901521, job 131225617401, 516 s; run 43224843606, job 131205264773, 517 s | 521 | 14 |
 | win-gpu.yml | win-vulkan | cargo nextest run -p engine --features controls encode_ | run 43316207795, job 131524774857, 124 s; run 43288884452, job 131429514850, 121 s; run 43243728779, job 131270707151, 119 s; run 43230901521, job 131225617401, 119 s; run 43224843606, job 131205264773, 120 s | 124 | 4 |
 | win-gpu.yml | win-vulkan | cargo xtask gate decode-agreement | run 43316207795, job 131524774857, 1001 s; run 43288884452, job 131429514850, 1019 s; run 43243728779, job 131270707151, 1006 s; run 43230901521, job 131225617401, 1001 s; run 43224843606, job 131205264773, 1003 s | 1019 | 26 |
@@ -73,7 +73,7 @@ Read on 13 Nov 2026 from `gh api repos/Ma1achy/Principia/actions/runs/<run>/atte
 | win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 compute_entry | none | — | 8 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 decode_ | none | — | 22 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 invariant_ | none | — | 2 |
-| win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 qa_m206_ | none | — | 5 |
+| win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 decode_stage_checks | none | — | 5 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 canonicaliser_ | none | — | 14 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p engine --features controls,dx12 encode_ | none | — | 4 |
 | win-gpu.yml | win-dx12 | cargo nextest run -p validation --features controls,dx12 codegen_selftest | none | — | 2 |
