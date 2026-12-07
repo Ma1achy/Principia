@@ -143,6 +143,13 @@ impl Stepped {
         self.job.is_some()
     }
 
+    /// The samples done and the samples the job in hand marches, `(done, total)`.
+    pub fn progress(&self) -> Option<(u64, u64)> {
+        let job = self.job.as_ref()?;
+        let total = (job.key.size[0] * job.key.size[1]) as u64;
+        Some((job.progress.computed() as u64, total))
+    }
+
     /// Why the last job failed, taken.
     pub fn take_failure(&mut self) -> Option<Failure> {
         let failure = self.failure.take()?;

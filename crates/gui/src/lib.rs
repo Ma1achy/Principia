@@ -19,6 +19,7 @@ pub mod explore;
 pub mod headless;
 pub mod keyboard;
 pub mod layout;
+pub mod loading;
 pub mod measure;
 pub mod real;
 pub mod settings;
@@ -66,6 +67,7 @@ mod tests {
     mod frame_window_stats;
     mod labels_and_values;
     mod layout_least_window;
+    mod loading_indicator;
     mod lock_moves_no_view;
     mod manifold_view_basis;
     mod mark_clamped_saturated;

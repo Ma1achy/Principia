@@ -186,3 +186,38 @@ fn real_stepped_a_side_follows_the_key_through_it() {
     side.show_span([0.0, 0.0, 1.0, 1.0]);
     assert!(side.computing(), "the edit started a job");
 }
+
+/// The progress seen after every share of a run, ending with the one after the last.
+fn progress_of_run(stepped: &mut Stepped) -> Vec<(u64, u64)> {
+    let mut seen = Vec::new();
+    while stepped.busy() {
+        stepped.step(Duration::from_millis(1));
+        stepped.drain();
+        seen.extend(stepped.progress());
+    }
+    seen
+}
+
+fn check_progress(total_of: u64) {
+    let mut stepped = Stepped::new();
+    assert_eq!(stepped.progress(), None, "an idle backend reports progress");
+    stepped.request(&sim_at(4.0), FULL);
+    assert_eq!(
+        stepped.progress(),
+        Some((0, total_of)),
+        "a job not started has not the whole job's samples to march"
+    );
+    let seen = progress_of_run(&mut stepped);
+    assert!(
+        seen.windows(2).all(|w| w[0].0 <= w[1].0),
+        "done went backwards: {seen:?}"
+    );
+    assert!(seen.iter().any(|&(d, t)| 0 < d && d < t), "never between");
+}
+
+#[test]
+fn real_stepped_progress_runs_from_nothing_to_the_whole_job() {
+    // The 8 x 6 target's 48 samples.
+    check_progress(48);
+    rejects("a total of another size", || check_progress(16));
+}
