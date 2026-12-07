@@ -16,6 +16,12 @@
 //! - The Run window's Recompute computes the field again for the key as it stands, and its Cancel stops the job in
 //!   hand: the backend is entered again after Recompute, and sees its flag after Cancel. Control: neither pressed.
 //! - A render-side edit (the debug view) swaps in no picture. Control: the horizon, a sim edit, does.
+//! - Going back to a key already computed (the horizon edited and edited back, `N` switched and switched back) draws its
+//!   tile on the first frame with no pass: the backend is entered no more, the field is the one first computed, and the
+//!   overlay says it came from the cache. A key never seen computes, and the overlay says so. Control: a new key claimed
+//!   to be cached.
+//! - A pass cancelled by a newer key leaves nothing in the cache: going back to its key computes it, and the overlay
+//!   says it did. Control: that return claimed to be cached.
 //!
 //! - The device check maps adapter facts to the tier: no adapter, a software renderer, and an adapter whose storage binding
 //!   holds fewer samples than the largest tile are the CPU tier (a prompt); an adapter that holds that tile is the GPU tier
@@ -543,6 +549,140 @@ fn cancel_stops_the_job_in_hand() {
     rejects("a Cancel never pressed", || check_cancel(false));
 }
 
+/// A backend that computes the whole tile at its size, counts the passes it begins, and holds a pass until its flag is
+/// set while `hold` is.
+#[derive(Default)]
+struct Whole {
+    entered: std::sync::atomic::AtomicUsize,
+    hold: std::sync::atomic::AtomicBool,
+}
+
+impl FieldBackend for Whole {
+    fn field(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        size: [usize; 2],
+    ) -> Result<Field, engine::field::FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        size: [usize; 2],
+    ) -> Result<Stored, engine::field::FieldError> {
+        Cpu.stored(sim, size)
+    }
+
+    fn stored_until(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, engine::field::FieldError> {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.entered.fetch_add(1, SeqCst);
+        while self.hold.load(SeqCst) {
+            if cancel.is_set() {
+                return Ok(None);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.stored(sim, size).map(Some)
+    }
+}
+
+/// The side following `backend`, as `side` follows the CPU one.
+fn side_on(backend: &Arc<Whole>) -> (RealSide, Arc<RealCanvas>) {
+    let (side, canvas) = self::side(false);
+    let mut side = side.following(FieldService::new(backend.clone()));
+    side.set_tile_resolution(N);
+    resize(&mut side, VIEWPORT);
+    (side, canvas)
+}
+
+fn entered_by(backend: &Whole) -> usize {
+    backend.entered.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// What the overlay says of the tile drawn: from the cache or not, and how many tiles the cache holds.
+fn overlay_of(side: &RealSide) -> (bool, usize) {
+    let overlay = side.tile_overlay().expect("a tile drawn");
+    (overlay.from_cache, overlay.cache.tiles)
+}
+
+/// One frame of the key as it stands: a cached tile is drawn by it, with no job.
+fn frame(side: &mut RealSide) {
+    side.show_span([0.0, 0.0, 1.0, 1.0]);
+}
+
+fn check_back_to_a_cached_key(claim_new_key_cached: bool) {
+    let backend = Arc::new(Whole::default());
+    let (mut side, canvas) = side_on(&backend);
+    settle(&mut side);
+    let first = side.engine().snapshot().sim;
+    assert_eq!(entered_by(&backend), 1, "the first key's pass");
+    assert_eq!(overlay_of(&side), (false, 1), "the first key is computed");
+
+    set_horizon(&mut side, 5.0);
+    settle(&mut side);
+    assert_eq!(entered_by(&backend), 2, "the second key's pass");
+    let second = side.engine().snapshot().sim;
+    check_shows_the_tile(&canvas, &second, N);
+    assert_eq!(overlay_of(&side), (false, 2), "the second key is computed");
+
+    // The horizon edited back: the first tile on the first frame, no job.
+    set_horizon(&mut side, 4.0);
+    frame(&mut side);
+    check_shows_the_tile(&canvas, &first, N);
+    assert_eq!(
+        overlay_of(&side),
+        (true, 2),
+        "the first key came from the cache"
+    );
+    assert!(!side.computing(), "a cached tile started a job");
+    settle(&mut side);
+    assert_eq!(entered_by(&backend), 2, "going back computed");
+
+    // And on to the second, cached too, then a resolution switched away and back.
+    set_horizon(&mut side, 5.0);
+    frame(&mut side);
+    check_shows_the_tile(&canvas, &second, N);
+    assert_eq!(
+        overlay_of(&side),
+        (true, 2),
+        "the second key came from the cache"
+    );
+    side.set_tile_resolution(2 * N);
+    settle(&mut side);
+    assert_eq!(entered_by(&backend), 3, "the other resolution's pass");
+    assert_eq!(
+        overlay_of(&side),
+        (false, 3),
+        "the other resolution is computed"
+    );
+    side.set_tile_resolution(N);
+    frame(&mut side);
+    check_shows_the_tile(&canvas, &second, N);
+    assert_eq!(
+        overlay_of(&side),
+        (true, 3),
+        "the first resolution came from the cache"
+    );
+    settle(&mut side);
+    assert_eq!(entered_by(&backend), 3, "switching back computed");
+
+    // A key never seen is a pass.
+    set_horizon(&mut side, 6.0);
+    settle(&mut side);
+    assert_eq!(entered_by(&backend), 4, "a new key is a pass");
+    assert_eq!(
+        overlay_of(&side).0,
+        claim_new_key_cached,
+        "a key never seen is said to be from the cache"
+    );
+}
+
 /// The adapter facts of a `kind` with a storage binding of `storage_binding` bytes.
 fn facts(kind: wgpu::DeviceType, storage_binding: u64) -> crate::device::AdapterFacts {
     crate::device::AdapterFacts {
@@ -697,5 +837,57 @@ fn the_prompt_shows_on_the_cpu_tier_and_nothing_computes_before_its_ok() {
         app.side().hold_compute(false);
         frames_until(&mut app, &mut h, || false, Duration::from_secs(1));
         assert_eq!(entered(&probe), 0, "the backend was entered before the OK");
+    });
+}
+
+#[test]
+fn going_back_to_an_earlier_key_shows_its_tile_with_no_pass() {
+    check_back_to_a_cached_key(false);
+    rejects("a new key claimed to be cached", || {
+        check_back_to_a_cached_key(true)
+    });
+}
+
+fn check_cancelled_pass_is_not_kept(claim_cached: bool) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let backend = Arc::new(Whole::default());
+    backend.hold.store(true, SeqCst);
+    let (mut side, canvas) = side_on(&backend);
+    frame(&mut side);
+    let end = Instant::now() + Duration::from_secs(60);
+    while entered_by(&backend) == 0 {
+        assert!(Instant::now() < end, "the first pass never began");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // A newer key cancels it; the new pass is let run.
+    set_horizon(&mut side, 5.0);
+    backend.hold.store(false, SeqCst);
+    settle(&mut side);
+    assert_eq!(entered_by(&backend), 2, "the passes begun");
+    assert_eq!(
+        overlay_of(&side),
+        (false, 1),
+        "only the finished tile is kept"
+    );
+    // Back to the cancelled key: a pass, not the cache.
+    set_horizon(&mut side, 4.0);
+    frame(&mut side);
+    assert!(side.computing(), "the cancelled key was not computed again");
+    settle(&mut side);
+    assert_eq!(entered_by(&backend), 3, "the cancelled key's pass again");
+    let first = side.engine().snapshot().sim;
+    check_shows_the_tile(&canvas, &first, N);
+    assert_eq!(
+        overlay_of(&side).0,
+        claim_cached,
+        "a cancelled pass is said to be from the cache"
+    );
+}
+
+#[test]
+fn a_cancelled_pass_leaves_nothing_in_the_cache() {
+    check_cancelled_pass_is_not_kept(false);
+    rejects("a cancelled key claimed to be cached", || {
+        check_cancelled_pass_is_not_kept(true)
     });
 }

@@ -824,6 +824,38 @@ validation::negative_control!(
     }
 );
 
+fn check_settle(use_cancel: bool) {
+    let _one = serial();
+    let (a, b) = (view(4.0), view(5.0));
+    let service = FieldService::new(Arc::new(Cpu));
+    assert!(service.request(&a, SMALL));
+    if use_cancel {
+        service.cancel();
+    } else {
+        service.settle(&b, SMALL);
+    }
+    assert!(service.wait_idle(WAIT), "the older job never stopped");
+    assert!(service.drain().is_empty(), "a frame of the older key");
+    assert!(!service.request(&b, SMALL), "the settled key starts a job");
+    assert!(
+        service.request(&a, SMALL),
+        "the key it left does not compute"
+    );
+    assert!(service.wait_idle(WAIT));
+}
+
+#[test]
+fn settle_holds_the_key_with_no_job_and_drops_the_older_one() {
+    check_settle(false);
+}
+
+validation::negative_control!(
+    settle_holds_the_key_with_no_job_and_drops_the_older_one,
+    "cancel in place of settle leaves the older key the last, so the settled key starts a job",
+    expected = "the settled key starts a job",
+    check_settle(true)
+);
+
 // ---- Progress: the samples done over the samples to march. ------------------------------------------------------
 
 fn check_progress_while_held(expected_total: u64) {

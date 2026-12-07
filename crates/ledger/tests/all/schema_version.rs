@@ -688,10 +688,12 @@ const COUNT_CAST: [&str; 1] = ["u32_range_end"];
 
 /// The forward table's chunk (TASK-M2-89; R-926 item 6): the samples one thread fills at a time when the CPU builds a
 /// quad's table, which changes no bit the table holds, so it is not hashed; and the survey's quad side, which lane marches
-/// a sample, which changes no bit either; and the dispatch chunk's substep bound, which splits a march and changes no bit.
-const SCHEDULING: [&str; 3] = [
+/// a sample, which changes no bit either; the dispatch chunk's substep bound, which splits a march and changes no bit; and
+/// the tile cache's byte budget, which decides which tiles stay resident and no bit one holds.
+const SCHEDULING: [&str; 4] = [
     "forward_table_chunk",
     "survey_quad_side",
+    "tile_cache_bytes",
     "dispatch_chunk_substeps",
 ];
 

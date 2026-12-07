@@ -16,6 +16,26 @@
 //!   a tile re-anchored on the view, whose samples follow it.
 //! - A child tile's field is the matching block of the root's at twice the resolution, bit for bit (outcomes): the
 //!   tile's samples are the engine's. Control: the neighbouring block.
+//!
+//! The tile cache (`cache`):
+//!
+//! - A hit returns the stored body it was given, bit for bit (outcomes, records, and the three payload buffers' bytes),
+//!   and the pass that made it is not run again: a lookup computes nothing. Control: a lookup that flips one bit of one
+//!   word.
+//! - A key differing in any one field misses and leaves the entry it differs from held: each sim-key field that can
+//!   differ (chart mapping, plane, slice, lock, links, integrator, kernel variant, horizon, escape), the address and
+//!   `N`; two anchors differing only in their window share one entry (the window is the address's). Controls: a cache
+//!   that ignores the sim key, the address or `N`.
+//! - Eviction under a budget of exactly three tiles: after a, b, c are held and a is looked up, inserting d evicts b
+//!   (then c), the bytes held never pass the budget, a tile larger than the budget is not kept. Controls: a lookup that
+//!   does not renew a tile; an eviction that takes the newest.
+//! - A body that is not `N × N` samples is never kept, and a pass cancelled before it finished delivers no body, so
+//!   it leaves no entry. Control: a cache that keeps a partial body.
+
+use super::cache::{TileCache, TileKey};
+use crate::contract::sim_config::{KernelVariant, Mapping, Stepper};
+use crate::field::{Cancel, FieldError};
+use crate::field_service::Body;
 
 use super::{QuadAddress, Tile, ViewMap};
 use crate::contract::sim_config::{Horizon, Plane, SimConfig, Window};
@@ -475,4 +495,323 @@ validation::negative_control!(
         i: 0,
         j: 0
     })
+);
+
+// ---- The cache. ----------------------------------------------------------------------------------------------------
+
+/// A whole tile of `n × n` outcomes, no records: the cheapest body the cache holds, `n² · 8` bytes.
+fn outcomes_body(n: usize) -> Body {
+    Body::Outcomes {
+        field: Field {
+            size: [n; 2],
+            outcomes: vec![Outcome::default(); n * n],
+        },
+        why: FieldError::NoRecords,
+    }
+}
+
+fn key_of(address: QuadAddress, n: usize) -> TileKey {
+    TileKey::new(&sim(2.0), &Tile { address, n })
+}
+
+fn cell(i: u32) -> QuadAddress {
+    QuadAddress { level: 2, i, j: 0 }
+}
+
+/// The body as the payload's buffers hold it, bit for bit.
+fn words(body: &Body) -> Vec<u8> {
+    match body {
+        Body::Stored(s) => {
+            let b = s.bytes();
+            [b.simstate, b.word, b.ic].concat()
+        }
+        Body::Outcomes { .. } => Vec::new(),
+    }
+}
+
+/// A counting backend: `computes` is how many passes it was entered for.
+struct Counting(std::sync::atomic::AtomicUsize);
+
+impl FieldBackend for Counting {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, crate::field::FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+    ) -> Result<crate::field::Stored, crate::field::FieldError> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Cpu.stored(sim, size)
+    }
+}
+
+/// Keeps a tile the counting backend computed, then looks it up through `fetch` three times: each gives the body kept,
+/// and the backend is not entered again.
+fn check_hit(fetch: &dyn Fn(&mut TileCache, &TileKey) -> Option<Body>) {
+    let n = 4;
+    let backend = Counting(Default::default());
+    let tile = Tile::root(n);
+    let anchor = sim(2.0);
+    let key = TileKey::new(&anchor, &tile);
+    let mut cache = TileCache::default();
+    let computes = || backend.0.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(fetch(&mut cache, &key).is_none(), "an empty cache hit");
+    let stored = backend
+        .stored(&tile.sim(&anchor), tile.size())
+        .expect("the tile's pass");
+    let made = Body::Stored(stored);
+    assert!(cache.insert(key.clone(), made.clone()), "a whole tile kept");
+    let before = computes();
+    for _ in 0..3 {
+        let hit = fetch(&mut cache, &key).expect("a hit on the tile just kept");
+        assert_eq!(
+            words(&hit),
+            words(&made),
+            "the stored words of a hit are not the ones kept"
+        );
+        assert_eq!(
+            format!("{hit:?}"),
+            format!("{made:?}"),
+            "the outcomes and records of a hit are not the ones kept"
+        );
+    }
+    assert_eq!(computes(), before, "a hit computed");
+    assert_eq!(before, 1, "the one pass that made the tile");
+}
+
+#[test]
+fn a_hit_returns_the_stored_words_and_computes_nothing() {
+    check_hit(&|cache, key| cache.get(key).cloned());
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_hit_returns_the_stored_words_and_computes_nothing,
+    "a lookup that flips one bit of one stored word",
+    expected = "the stored words of a hit are not the ones kept",
+    check_hit(&|cache, key| {
+        let mut body = cache.get(key).cloned()?;
+        if let Body::Stored(s) = &mut body {
+            s.records[0].word[0] ^= 1;
+        }
+        Some(body)
+    })
+);
+
+/// The sim key with each field that can differ changed in turn, and the field's name.
+fn sim_variants() -> Vec<(&'static str, SimConfig)> {
+    let base = sim(2.0);
+    let mut out = Vec::new();
+    let mut with = |name, edit: &dyn Fn(&mut SimConfig)| {
+        let mut s = base.clone();
+        edit(&mut s);
+        assert_ne!(s, base, "the edit of {name} changed nothing");
+        out.push((name, s));
+    };
+    with("chart.mapping", &|s| s.chart.mapping[0] = Mapping::Linear);
+    with("plane", &|s| s.plane.z0[2] += 0.25);
+    with("slice", &|s| s.slice.frame.tau1 += 0.5);
+    with("lock", &|s| s.lock.locked = !s.lock.locked);
+    with("links", &|s| {
+        s.links.mass.params.insert("probe".into(), 3.0);
+    });
+    with("integrator", &|s| s.integrator.stepper = Stepper::Yoshida4);
+    with("kernel_variant", &|s| {
+        s.kernel_variant = KernelVariant::BringUp
+    });
+    with("horizon", &|s| s.horizon.t += 1.0);
+    with("escape", &|s| {
+        s.escape.stop_on_escape = !s.escape.stop_on_escape
+    });
+    out
+}
+
+fn check_key_fields(make: &dyn Fn() -> TileCache) {
+    let tile = Tile {
+        address: cell(1),
+        n: 8,
+    };
+    let held = TileKey::new(&sim(2.0), &tile);
+    let mut cache = make();
+    assert!(cache.insert(held.clone(), outcomes_body(8)), "kept");
+    assert!(cache.get(&held).is_some(), "the key it was kept under");
+    let mut others: Vec<(String, TileKey)> = sim_variants()
+        .into_iter()
+        .map(|(name, s)| (format!("the sim key's {name}"), TileKey::new(&s, &tile)))
+        .collect();
+    others.push(("the address".into(), key_of(cell(2), 8)));
+    others.push((
+        "the address's level".into(),
+        key_of(
+            QuadAddress {
+                level: 3,
+                i: 1,
+                j: 0,
+            },
+            8,
+        ),
+    ));
+    others.push(("N".into(), TileKey::new(&sim(2.0), &Tile { n: 16, ..tile })));
+    for (what, other) in &others {
+        assert!(cache.get(other).is_none(), "a key differing in {what} hits");
+        assert!(cache.contains(&held), "the entry went when {what} missed");
+    }
+    // The window is the address's, so an anchor's own window is no part of the key.
+    let mut moved = sim(2.0);
+    moved.chart.window = Window {
+        centre: [0.3, 0.6],
+        half: [0.1, 0.2],
+    };
+    assert!(
+        cache.get(&TileKey::new(&moved, &tile)).is_some(),
+        "an anchor differing only in its window misses"
+    );
+}
+
+#[test]
+fn a_key_differing_in_any_one_field_misses() {
+    check_key_fields(&TileCache::default);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_key_differing_in_any_one_field_misses,
+    "a cache that ignores the sim key",
+    expected = "a key differing in the sim key's",
+    check_key_fields(&|| TileCache::faulty(1 << 20, crate::tile::cache::Fault::IgnoreSim))
+);
+
+#[cfg(feature = "controls")]
+mod key_controls {
+    use super::super::cache::Fault;
+    use super::*;
+
+    validation::negative_control!(
+        a_key_differing_in_any_one_field_misses_address,
+        "a cache that ignores the address",
+        expected = "a key differing in the address",
+        check_key_fields(&|| TileCache::faulty(1 << 20, Fault::IgnoreAddress))
+    );
+
+    validation::negative_control!(
+        a_key_differing_in_any_one_field_misses_n,
+        "a cache that ignores N",
+        expected = "a key differing in N hits",
+        check_key_fields(&|| TileCache::faulty(1 << 20, Fault::IgnoreN))
+    );
+}
+
+/// Three tiles of 4 × 4 outcomes fill the budget exactly.
+fn check_eviction(make: &dyn Fn(usize) -> TileCache) {
+    let n = 4;
+    let tile_bytes = n * n * size_of::<Outcome>();
+    let mut cache = make(3 * tile_bytes);
+    let key = |i| key_of(cell(i), n);
+    let held =
+        |cache: &TileCache| -> Vec<QuadAddress> { cache.keys().map(|k| k.address).collect() };
+    for i in 0..3 {
+        assert!(cache.insert(key(i), outcomes_body(n)), "tile {i} kept");
+    }
+    assert_eq!(cache.bytes(), 3 * tile_bytes, "three tiles fill the budget");
+    assert!(cache.get(&key(0)).is_some(), "tile 0 held");
+    assert!(cache.insert(key(3), outcomes_body(n)), "tile 3 kept");
+    assert_eq!(
+        held(&cache),
+        [cell(2), cell(0), cell(3)],
+        "the least recently used tile (1) goes first, the one looked up stays"
+    );
+    assert!(cache.get(&key(1)).is_none(), "the evicted tile hit");
+    assert!(cache.insert(key(4), outcomes_body(n)), "tile 4 kept");
+    assert_eq!(
+        held(&cache),
+        [cell(0), cell(3), cell(4)],
+        "the least recently used tile (2) goes next"
+    );
+    assert!(
+        cache.bytes() <= cache.budget(),
+        "the bytes held are past the budget"
+    );
+    let mut small = make(tile_bytes - 1);
+    assert!(
+        !small.insert(key(0), outcomes_body(n)) && small.is_empty(),
+        "a tile larger than the budget is kept"
+    );
+}
+
+#[test]
+fn eviction_takes_the_least_recently_used_under_the_budget() {
+    check_eviction(&TileCache::with_budget);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    eviction_takes_the_least_recently_used_under_the_budget,
+    "a lookup that does not renew the tile",
+    expected = "the least recently used tile (1) goes first",
+    check_eviction(&|b| TileCache::faulty(b, crate::tile::cache::Fault::NoTouch))
+);
+
+#[cfg(feature = "controls")]
+mod eviction_controls {
+    use super::super::cache::Fault;
+    use super::*;
+
+    validation::negative_control!(
+        eviction_takes_the_least_recently_used_under_the_budget_newest,
+        "an eviction that takes the newest tile",
+        expected = "the least recently used tile (1) goes first",
+        check_eviction(&|b| TileCache::faulty(b, Fault::EvictNewest))
+    );
+}
+
+/// A pass cut short, and one cancelled, never become a tile a lookup draws.
+fn check_partial(make: &dyn Fn() -> TileCache) {
+    let n = 4;
+    let tile = Tile::root(n);
+    let anchor = sim(2.0);
+    let key = TileKey::new(&anchor, &tile);
+    let mut cache = make();
+    // Samples of a pass that stopped part way.
+    let short = Body::Outcomes {
+        field: Field {
+            size: [n; 2],
+            outcomes: vec![Outcome::default(); n * n - 3],
+        },
+        why: FieldError::NoRecords,
+    };
+    assert!(!cache.insert(key.clone(), short), "a partial body was kept");
+    assert!(cache.get(&key).is_none(), "a partial body was served");
+    // A pass cancelled before it began finishes with no body: nothing to keep.
+    let cancel = Cancel::new();
+    cancel.set();
+    let cancelled = Cpu
+        .stored_until(&tile.sim(&anchor), tile.size(), &cancel)
+        .expect("a cancelled pass is no error");
+    assert!(cancelled.is_none(), "a cancelled pass delivered a body");
+    if let Some(stored) = cancelled {
+        cache.insert(key.clone(), Body::Stored(stored));
+    }
+    assert!(cache.is_empty(), "a cancelled pass left an entry");
+    // The same key, passed to the end, is kept and served.
+    let stored = Cpu
+        .stored_until(&tile.sim(&anchor), tile.size(), &Cancel::new())
+        .expect("the pass")
+        .expect("a pass not cancelled finishes");
+    assert!(cache.insert(key.clone(), Body::Stored(stored)), "kept");
+    assert!(cache.get(&key).is_some(), "the finished tile is served");
+}
+
+#[test]
+fn a_cancelled_or_partial_pass_is_never_served_as_complete() {
+    check_partial(&TileCache::default);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_cancelled_or_partial_pass_is_never_served_as_complete,
+    "a cache that keeps a partial body",
+    expected = "a partial body was kept",
+    check_partial(&|| TileCache::faulty(1 << 20, crate::tile::cache::Fault::StorePartial))
 );

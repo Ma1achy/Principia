@@ -80,6 +80,14 @@ impl Stepped {
         true
     }
 
+    /// [`FieldService::settle`]: `sim` at `size` is the key as it stands with no job, the work in hand dropped.
+    ///
+    /// [`FieldService::settle`]: engine::field_service::FieldService::settle
+    pub fn settle(&mut self, sim: &SimConfig, size: [usize; 2]) {
+        self.trigger.settle(sim, size);
+        self.drop_work();
+    }
+
     /// Drops the job and the frames not taken; the key stays the last one's, as [`FieldService::cancel`] keeps it.
     ///
     /// [`FieldService::cancel`]: engine::field_service::FieldService::cancel

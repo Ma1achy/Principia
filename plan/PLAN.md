@@ -51,10 +51,17 @@ a pan or zoom moves the tile on the figure and recomputes nothing, while any oth
 a chart choice) or Recompute anchors a new tile; a resize of the figure changes no texel. `engine::tile` holds the
 address, the rectangle, the texel mappings and the view's map of the plane, `gui::real::tile` the screen's pixel ↔ view
 pair and the tile's placement; the "tile bounds" overlay draws the border, the texel grid where texels are at least six
-pixels wide, and the address. The browser build runs the same tile through its stepped backend. Next slice steps, in
-order: a cache of computed tiles keyed by sim key, quad address and `N`; a fixed grid of tiles with no quadtree, so a
-pan shows neighbours and not an empty figure; the stain graph colouring the real tile (its records, not the outcome
-palette alone).
+pixels wide, and the address. The browser build runs the same tile through its stepped backend. **The tile cache** (`engine::tile::cache`) keeps each
+computed tile under `(sim key, quad address, N)`, the sim key with the anchor's window reset since the address is the
+rectangle; `RealSide` looks the tile up when the key changes, draws a hit on that frame with no pass (the field service
+and the stepped backend are told the key stands, `settle`) and keeps each finished pass. A least-recently-used byte
+budget (`TILE_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts; only whole `N × N` tiles are kept, and
+a cancelled pass delivers nothing, so it leaves no entry. It is in memory, the same code native and in the browser; the
+tile bounds overlay says whether the tile came from the cache and how full it is. Of the full cache (the sim key and
+signature, the current-state cache, eviction) this is the identity half and a plain LRU: resume points, preview versus
+refined, pinned covers and the cost weighting wait for the quadtree and the scheduler. Next slice steps, in order: a
+fixed grid of tiles with no quadtree, so a pan shows neighbours and not an empty figure; the stain graph colouring the
+real tile (its records, not the outcome palette alone).
 
 ## C2 — The chart system
 

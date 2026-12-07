@@ -470,7 +470,7 @@ mod tile_screen {
 
     /// The overlay's geometry. Pass criteria, written before the run: the tile's rectangle for view `[0, 0, 1, 1]` in a
     /// 200 × 100 window at `FIGURE` is x 75 to 175, y 31.25 to 81.25; a 320-point square of 32 texels at one pixel per
-    /// point has 31 lines each way, one of 256 texels (1.25 px) has none; the label names the address and N.
+    /// point has 31 lines each way, one of 256 texels (1.25 px) has none; the label names the address and N, and whether the tile is from the cache or computed.
     #[test]
     fn the_tile_overlay_is_where_the_tile_is() {
         use crate::explore::tile_overlay::{grid_lines, label, screen_rect};
@@ -479,6 +479,8 @@ mod tile_screen {
         let overlay = |n| TileOverlay {
             rect: [0.0, 0.0, 1.0, 1.0],
             tile: Tile::root(n),
+            from_cache: false,
+            cache: Default::default(),
         };
         let window = Rect::from_min_max(pos2(0.0, 0.0), pos2(200.0, 100.0));
         let r = screen_rect(&overlay(32), window, FIGURE);
@@ -495,6 +497,12 @@ mod tile_screen {
         assert_eq!(lines(32), (31, 31), "the grid of 32 texels");
         assert_eq!(lines(256), (0, 0), "no grid under six pixels a texel");
         assert!(label(&overlay(32), square, 1.0).starts_with("quad 0/0/0 · 32×32 texels"));
+        let cached = TileOverlay {
+            from_cache: true,
+            ..overlay(32)
+        };
+        assert!(label(&cached, square, 1.0).contains("from cache"));
+        assert!(label(&overlay(32), square, 1.0).contains("computed"));
         rejects("a grid at 1.25 px a texel", || {
             assert_eq!(lines(256), (255, 255), "the grid of 256 texels")
         });

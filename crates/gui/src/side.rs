@@ -16,7 +16,8 @@ use engine::contract::render_state::RenderState;
 use engine::contract::sample::Sample;
 use engine::contract::sim_config::{Latent, Plane, SimConfig};
 use engine::contract::store::StateStore;
-use engine::field_service::FieldService;
+use engine::field_service::{FieldKey, FieldService, Frame};
+use engine::tile::cache::{TileCache, TileKey};
 use engine::tile::{Tile, ViewMap};
 
 use crate::clock::TimeSource;
@@ -136,6 +137,21 @@ pub struct TileOverlay {
     pub rect: [f64; 4],
     /// The tile's address and texel resolution.
     pub tile: Tile,
+    /// Whether the tile drawn came from the cache, not a pass.
+    pub from_cache: bool,
+    /// The tiles the cache holds and their bytes.
+    pub cache: CacheUse,
+}
+
+/// How full the tile cache is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CacheUse {
+    /// The tiles held.
+    pub tiles: usize,
+    /// Their bytes.
+    pub bytes: usize,
+    /// The budget in bytes.
+    pub budget: usize,
 }
 
 /// The figure as the app draws it (R-406; R-467 D2): its viewport's size in physical pixels, the shown rect's placement
@@ -194,6 +210,8 @@ impl FigureView {
 struct Drawn {
     plane: Plane,
     tile: Tile,
+    /// Whether the cache gave it, with no pass.
+    from_cache: bool,
 }
 
 /// The real engine's data contract and, when one is open, its canvas, which shows the field `engine::field` computes
@@ -215,6 +233,12 @@ pub struct RealSide {
     anchor: Option<SimConfig>,
     /// The tile the canvas draws and the plane it was computed against.
     drawn: Option<Drawn>,
+    /// The computed tiles kept for a key to come back to, by sim key, address and resolution.
+    cache: TileCache,
+    /// The tile last followed: a frame asks for nothing again while it is the same.
+    followed: Option<TileKey>,
+    /// The tile the job in hand computes, and the key the job answers: a frame of that key is that tile's.
+    pending: Option<(TileKey, engine::field_service::FieldKey)>,
     /// Recompute was pressed: the next request restarts the job for a key the same as the last's.
     restart: bool,
     /// The device prompt is up: no job starts or steps ([`EngineSide::hold_compute`]).
@@ -236,6 +260,9 @@ impl RealSide {
             tile_n: crate::real::TILE_N,
             anchor: None,
             drawn: None,
+            cache: TileCache::default(),
+            followed: None,
+            pending: None,
             restart: false,
             held: false,
             failure: None,
@@ -252,6 +279,7 @@ impl RealSide {
         let drawn = Drawn {
             plane: sim.plane.clone(),
             tile: Tile::root(canvas.shown().0[0]),
+            from_cache: false,
         };
         Self {
             store: StateStore::new(sim, render),
@@ -262,6 +290,9 @@ impl RealSide {
             tile_n: crate::real::TILE_N,
             anchor: None,
             drawn: Some(drawn),
+            cache: TileCache::default(),
+            followed: None,
+            pending: None,
             restart: false,
             held: false,
             failure: None,
@@ -323,8 +354,24 @@ impl RealSide {
         let restart = std::mem::take(&mut self.restart);
         let view = self.store.sim().clone();
         let tile = self.tile();
-        let sim = tile.sim(&self.anchored(&view, restart));
+        let anchor = self.anchored(&view, restart);
+        let key = TileKey::new(&anchor, &tile);
+        let sim = tile.sim(&anchor);
         let size = tile.size();
+        if restart || self.followed.as_ref() != Some(&key) {
+            self.followed = Some(key.clone());
+            // Recompute passes over the cache: it asks for a fresh pass, whose tile replaces the held one.
+            if !restart && self.show_cached(&key, tile, &sim) {
+                return;
+            }
+            self.pending = Some((
+                key,
+                FieldKey {
+                    sim: sim.clone(),
+                    size,
+                },
+            ));
+        }
         let mut started = restart;
         if let Some(service) = &self.service {
             if restart {
@@ -345,6 +392,57 @@ impl RealSide {
             self.failure = None;
         }
         self.deliver();
+    }
+
+    /// Draws the cached tile `key` names, if the cache holds it, and makes its key the one the backends stand at with
+    /// no pass: whether it did. The job in hand for an older key is dropped, and that key asked again computes.
+    fn show_cached(&mut self, key: &TileKey, tile: Tile, sim: &SimConfig) -> bool {
+        let Some(canvas) = self.canvas.clone() else {
+            return false;
+        };
+        let Some(body) = self.cache.get(key).cloned() else {
+            return false;
+        };
+        let size = tile.size();
+        if let Some(service) = &self.service {
+            service.settle(sim, size);
+        }
+        if let Some(stepped) = &mut self.stepped {
+            stepped.settle(sim, size);
+        }
+        self.pending = None;
+        self.failure = None;
+        let frame = Frame {
+            key: FieldKey {
+                sim: sim.clone(),
+                size,
+            },
+            epoch: 0,
+            size,
+            body,
+        };
+        self.draw(&canvas, frame, true);
+        true
+    }
+
+    /// Sets `frame` on the canvas and what it shows as the tile drawn; logs where the canvas cannot hold it.
+    fn draw(&mut self, canvas: &crate::real::RealCanvas, frame: Frame, from_cache: bool) {
+        let drawn = Drawn {
+            plane: frame.key.sim.plane.clone(),
+            tile: Tile::root(frame.size[0]),
+            from_cache,
+        };
+        match crate::real::Payload::of_frame(frame) {
+            Ok(payload) => {
+                canvas.set_payload(payload);
+                self.drawn = Some(drawn);
+            }
+            Err(why) => self.note(
+                Severity::Error,
+                Source::Integrator,
+                format!("the field: {why}"),
+            ),
+        }
     }
 
     /// The view's map of the drawn tile's plane, the identity where the view is no pan and zoom of it: the last
@@ -380,21 +478,14 @@ impl RealSide {
         let (Some(frame), Some(canvas)) = (frame, &self.canvas) else {
             return;
         };
-        let drawn = Drawn {
-            plane: frame.key.sim.plane.clone(),
-            tile: Tile::root(frame.size[0]),
-        };
-        match crate::real::Payload::of_frame(frame) {
-            Ok(payload) => {
-                canvas.set_payload(payload);
-                self.drawn = Some(drawn);
+        // Only a finished pass reaches here (a cancelled one delivers nothing), so what is kept is a whole tile.
+        if let Some((key, field)) = &self.pending {
+            if frame.key == *field {
+                self.cache.insert(key.clone(), frame.body.clone());
             }
-            Err(why) => self.note(
-                Severity::Error,
-                Source::Integrator,
-                format!("the field: {why}"),
-            ),
         }
+        let canvas = Arc::clone(canvas);
+        self.draw(&canvas, frame, false);
     }
 
     /// How many times the stain has been assembled.
@@ -520,6 +611,12 @@ impl EngineSide for RealSide {
         Some(TileOverlay {
             rect,
             tile: drawn.tile,
+            from_cache: drawn.from_cache,
+            cache: CacheUse {
+                tiles: self.cache.len(),
+                bytes: self.cache.bytes(),
+                budget: self.cache.budget(),
+            },
         })
     }
 

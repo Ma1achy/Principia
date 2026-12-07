@@ -191,6 +191,14 @@ impl Trigger {
         true
     }
 
+    /// Makes the request for `sim` at `size` the last one without starting a job: its field is already in hand.
+    pub fn settle(&mut self, sim: &SimConfig, size: [usize; 2]) {
+        self.last = Some(FieldKey {
+            sim: sim.clone(),
+            size,
+        });
+    }
+
     /// Whether `key` is the last one requested.
     pub fn is_last(&self, key: &FieldKey) -> bool {
         self.last.as_ref() == Some(key)
@@ -325,6 +333,18 @@ impl FieldService {
         drop(st);
         self.shared.changed.notify_all();
         true
+    }
+
+    /// Makes `sim` at `size` the key as it stands with no job: the front end has its field already (a cached tile), so
+    /// the job in hand for an older key is cancelled and its frames dropped, and the same key asked again starts
+    /// nothing while the older key asked again starts a job. Don't use [`FieldService::cancel`] for this: it leaves the
+    /// older key the last one, which then never recomputes.
+    pub fn settle(&self, sim: &SimConfig, size: [usize; 2]) {
+        let mut st = self.shared.lock();
+        st.trigger.settle(sim, size);
+        self.supersede(&mut st);
+        drop(st);
+        self.shared.changed.notify_all();
     }
 
     /// Stops the work in hand and drops the frames not taken. The key stays the last one's: the same key asked again,
