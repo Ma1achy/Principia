@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use validation::negative_control;
-use xtask::kernel_cache::{self, FINGERPRINT, FINGERPRINTS, INPUTS, OUTPUTS, PARTIAL};
+use xtask::kernel_cache::{
+    self, outputs as all_outputs, FINGERPRINT, FINGERPRINTS, INPUTS, PARTIAL,
+};
 
 fn scratch(name: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -177,8 +179,8 @@ negative_control!(
 );
 
 fn outputs(root: &Path, tag: &str) {
-    for output in OUTPUTS {
-        write(&root.join(output), &format!("{output} {tag}\n"));
+    for output in all_outputs() {
+        write(&root.join(&output), &format!("{output} {tag}\n"));
     }
 }
 
@@ -198,10 +200,10 @@ fn check_round_trip(spoil: impl Fn(&Path)) {
         kernel_cache::restore(&cache, "h1", &to).expect("a lookup"),
         "no hit after a store"
     );
-    for output in OUTPUTS {
+    for output in all_outputs() {
         assert_eq!(
-            fs::read(from.join(output)).expect("built"),
-            fs::read(to.join(output)).expect("restored"),
+            fs::read(from.join(&output)).expect("built"),
+            fs::read(to.join(&output)).expect("restored"),
             "{output} restored differs"
         );
     }
@@ -410,7 +412,7 @@ fn check_mark_names(line: &str) {
         .last()
         .and_then(|l| l.split_once(' '))
         .expect("a fingerprint line");
-    let body: Vec<&str> = text.lines().take(OUTPUTS.len()).collect();
+    let body: Vec<&str> = text.lines().take(all_outputs().len()).collect();
     fs::write(&mark, format!("{}\n{line} {sha}\n", body.join("\n"))).expect("rewritten");
     assert!(
         !kernel_cache::restore(&cache, "h1", &to).expect("a lookup"),
@@ -477,7 +479,7 @@ fn check_trim(keep: &str, kernels: usize, want_targets: &[&str], want_kernels: u
         kernel_cache::store(&root.join("kernel"), &format!("k{k}"), &from).expect("stored");
         let p = root.join("kernel").join(format!("k{k}"));
         let when = SystemTime::now() - Duration::from_secs((10 - k) * 3600);
-        for f in names(&p) {
+        for f in names(&p).into_iter().filter(|f| p.join(f).is_file()) {
             fs::File::options()
                 .write(true)
                 .open(p.join(f))
@@ -631,7 +633,7 @@ mod hit_checks_fragments {
 
     use validation::negative_control;
     use xtask::build_kernel::run_cached;
-    use xtask::kernel_cache::{self, INPUTS, OUTPUTS};
+    use xtask::kernel_cache::{self, outputs as all_outputs, INPUTS};
 
     fn scratch(name: &str) -> PathBuf {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -673,9 +675,9 @@ mod hit_checks_fragments {
         let root = workspace();
         let cache = scratch("cache");
         let built = scratch("built");
-        for output in OUTPUTS {
+        for output in all_outputs() {
             write(
-                &built.join(output),
+                &built.join(&output),
                 format!("not a kernel: {output}\n").as_bytes(),
             );
         }
@@ -686,10 +688,10 @@ mod hit_checks_fragments {
             err.contains("naga could not read the SPIR-V"),
             "the cached build's fragment check didn't run on the cached SPIR-V: {err}"
         );
-        for output in OUTPUTS {
+        for output in all_outputs() {
             assert_eq!(
-                fs::read(root.join(output)).expect("restored"),
-                fs::read(built.join(output)).expect("built"),
+                fs::read(root.join(&output)).expect("restored"),
+                fs::read(built.join(&output)).expect("built"),
                 "{output} not restored from the cache"
             );
         }

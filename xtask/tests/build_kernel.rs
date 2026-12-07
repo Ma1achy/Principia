@@ -23,7 +23,7 @@ use xtask::build_kernel::{
     READ_WGSL, SPV, SURVEY_ENTRIES, SURVEY_WGSL, TARGET, WGSL,
 };
 use xtask::fragment_wgsl::{DECODE_FILE, ENCODE_FILE, PROJECT_FILE, SHAPE_FILE};
-use xtask::kernel_cache::{self, FINGERPRINT, OUTPUTS};
+use xtask::kernel_cache::{self, outputs as all_outputs, FINGERPRINT};
 
 #[path = "support/stand_in.rs"]
 mod stand_in;
@@ -406,10 +406,10 @@ negative_control!(
     }
 );
 
-/// The survey's entries, 16 of them (`survey`, `survey_word`, `survey_chunk`, `resolve`, and the twelve baked variants:
-/// the four `none` steppers and the four logH steppers shadow-off, the four `none` steppers again shadow-on), are in
-/// `survey` alone: the production module holds none.
-const SURVEY_ENTRY_COUNT: usize = 16;
+/// The survey's entries in the base module, 4 of them (`survey`, `survey_word`, `survey_chunk`, `resolve`), are in `survey`
+/// alone: the production module holds none, and no variant's entry is in the base module (each has a module of its own,
+/// `build_kernel_variant_modules_hold_one_entry_each`).
+const SURVEY_ENTRY_COUNT: usize = 4;
 
 fn check_survey_parted(production: &str, survey: &str) {
     let entry = format!("fn {SURVEY_ENTRIES}");
@@ -952,10 +952,10 @@ fn check_hit_restores_fingerprints(fingerprints: bool) {
         fs::copy(root().join(file), &to).expect("a fragment file copied");
     }
     let built = cache_scratch("built");
-    for output in OUTPUTS {
-        let to = built.join(output);
+    for output in all_outputs() {
+        let to = built.join(&output);
         fs::create_dir_all(to.parent().expect("a parent")).expect("a folder");
-        fs::copy(root().join(output), &to)
+        fs::copy(root().join(&output), &to)
             .unwrap_or_else(|e| panic!("{output}: {e}; run `cargo xtask build-kernel` first"));
     }
     let from = cache_scratch("from");
@@ -1234,3 +1234,90 @@ mod spirv_module {
         }
     );
 }
+
+/// Panics unless `wgsl` holds exactly the entry `entry` and no other.
+fn check_one_entry(wgsl: &str, entry: &str) {
+    assert_eq!(
+        wgsl.matches("@compute").count(),
+        1,
+        "{entry}: the module holds another entry"
+    );
+    assert!(
+        wgsl.contains(&format!("fn {entry}(")),
+        "{entry}: the module does not hold its entry"
+    );
+}
+
+/// Every variant module's WGSL is the translation of its SPIR-V and holds its entry alone; the sizes are printed.
+#[test]
+fn build_kernel_variant_modules_hold_one_entry_each() {
+    let (mut spv_total, mut wgsl_total) = (0, 0);
+    for build in engine::variants::module_builds() {
+        let spv = fs::read(root().join(&build.spv))
+            .unwrap_or_else(|e| panic!("{}: {e}; run `cargo xtask build-kernel` first", build.spv));
+        let wgsl = to_survey_wgsl(&spv).unwrap();
+        check_one_entry(&wgsl, build.entry);
+        let on_disk = fs::read_to_string(root().join(&build.wgsl)).expect("the module's WGSL");
+        assert!(on_disk == wgsl, "{} is not the translation", build.wgsl);
+        eprintln!(
+            "{}: {} B SPIR-V, {} B WGSL",
+            build.feature,
+            spv.len(),
+            wgsl.len()
+        );
+        spv_total += spv.len();
+        wgsl_total += wgsl.len();
+    }
+    eprintln!("variant modules in total: {spv_total} B SPIR-V, {wgsl_total} B WGSL");
+}
+
+negative_control!(
+    build_kernel_variant_modules_hold_one_entry_each,
+    "the base survey module taken for a variant's",
+    expected = "the module holds another entry",
+    {
+        let spv = fs::read(root().join(SPV)).expect("target/spirv/kernel.spv");
+        let build = &engine::variants::module_builds()[0];
+        check_one_entry(&to_survey_wgsl(&spv).unwrap(), build.entry)
+    }
+);
+
+/// The table `build-kernel` builds from: every module has a distinct feature and folder, every feature is one of the
+/// kernel's, and every feature of the kernel's but `base` and `controls` is built.
+fn check_module_table(builds: &[engine::variants::ModuleBuild]) {
+    let manifest = fs::read_to_string(root().join("crates/kernel/Cargo.toml")).expect("manifest");
+    let doc: toml_edit::DocumentMut = manifest.parse().expect("toml");
+    let features: Vec<String> = doc["features"]
+        .as_table()
+        .expect("features")
+        .iter()
+        .map(|(k, _)| k.to_owned())
+        .filter(|k| k.starts_with("variant_"))
+        .collect();
+    let mut built: Vec<&str> = builds.iter().map(|b| b.feature).collect();
+    built.sort_unstable();
+    let mut declared: Vec<&str> = features.iter().map(String::as_str).collect();
+    declared.sort_unstable();
+    assert_eq!(built, declared, "the built features are not the kernel's");
+    let mut paths: Vec<&String> = builds.iter().flat_map(|b| [&b.spv, &b.wgsl]).collect();
+    paths.sort();
+    paths.dedup();
+    assert_eq!(paths.len(), 2 * builds.len(), "two modules share a file");
+}
+
+#[test]
+fn build_kernel_builds_every_variant_feature_of_the_kernel() {
+    check_module_table(&engine::variants::module_builds());
+    assert_eq!(engine::variants::module_builds().len(), 19);
+}
+
+negative_control!(
+    build_kernel_builds_every_variant_feature_of_the_kernel,
+    "a variant left out of the build",
+    expected = "the built features are not the kernel's",
+    {
+        let mut builds = engine::variants::module_builds();
+        builds.pop();
+        check_module_table(&builds)
+    }
+);

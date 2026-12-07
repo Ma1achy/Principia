@@ -241,6 +241,7 @@ pub fn write_words(i: u32, out: &mut [u32]) {
 /// The bring-up mode's compute entry point, one invocation per sample, at the workgroup size of the GPU harness (64):
 /// sample `i` writes its pattern into `simstate`, the f32 `SimState` buffer as words. Invocations past the buffer's
 /// last sample write nothing.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn write_pattern(
     #[spirv(global_invocation_id)] id: UVec3,

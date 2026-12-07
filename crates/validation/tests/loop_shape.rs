@@ -26,6 +26,12 @@ use validation::negative_control;
 
 const STEPS: u32 = 100;
 
+fn modules() -> engine::variants::ModuleLoader {
+    engine::variants::ModuleLoader::from_dir(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/spirv"),
+    )
+}
+
 fn wgsl() -> String {
     std::fs::read_to_string(root().join("target/spirv/survey.wgsl"))
         .expect("target/spirv/survey.wgsl: run `cargo xtask build-kernel` first")
@@ -73,7 +79,7 @@ fn fixtures() -> [(&'static str, Ic<f32>); 2] {
 /// The CPU's stop, `STEPS` for the check.
 fn check(cpu_stop: u32) {
     let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-    let p = SurveyPipelines::new(h.device(), &wgsl(), FastMath::default())
+    let p = SurveyPipelines::new(h.device(), &wgsl(), modules(), FastMath::default())
         .unwrap_or_else(|e| panic!("{e}"));
     let k = key();
     let g = FlatGrid::new(0);

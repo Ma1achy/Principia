@@ -44,6 +44,7 @@ pub fn pack_unpack_word(i: u32, w: u32) -> u32 {
 
 /// The compute entry point, one invocation per word, at the workgroup size of `validation`'s harness (64):
 /// `output[i] = pack_unpack_word(i, input[i])`.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn pack_unpack(
     #[spirv(global_invocation_id)] id: UVec3,

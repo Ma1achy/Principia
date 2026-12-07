@@ -9,6 +9,14 @@
 //! `stage_survey_*` entries, the march, alone: it is most of the kernel's code, and only the survey's pipelines need
 //! it. A pipeline's cost follows its module's size, so each stays out of the modules that don't run it.
 //!
+//! **One module per survey variant.** Every pair but the default has its own SPIR-V and WGSL under
+//! `target/spirv/variants/<regularisation>/<stepper>/` (`survey[_ftle].spv` and `.wgsl`), built from `crates/kernel` with
+//! `--no-default-features` and that variant's one feature (`engine::variants::module_builds`), so a module holds one
+//! entry and its march. The builds are independent, each in a target folder of its own (cargo locks a target folder), and
+//! run in parallel ([`jobs`]); the base module is the default's and every non-survey entry, and [`SURVEY_WGSL`] is its
+//! survey part alone. The engine loads a variant's WGSL only when that pair is first marched, and the browser build
+//! takes the same WGSL files.
+//!
 //! In `cargo xtask ci` it runs as a process of its own, through the cargo that runs xtask ([`run_in_ci`]), as the gate
 //! runner does.
 //!
@@ -29,7 +37,10 @@ use std::process::{Command, ExitStatus};
 
 use cargo_gpu_install::install::Install;
 use cargo_gpu_install::spirv_builder::cargo_cmd::CargoCmd;
+use cargo_gpu_install::spirv_builder::SpirvBuilder;
 use cargo_gpu_install::spirv_source::{CrateMetadata, SpirvSource};
+
+use engine::variants::ModuleBuild;
 
 use crate::deps::cargo;
 
@@ -334,13 +345,116 @@ pub fn run_with(manifest: &Path, bless: bool) -> Result<(), String> {
         backend.rustc_codegen_spirv_location.display(),
         backend.toolchain_channel
     );
-    let built = backend
-        .to_spirv_builder(&kernel, TARGET)
+    let builder = || backend.to_spirv_builder(&kernel, TARGET);
+    let variants = engine::variants::module_builds();
+    let mut work: Vec<Job> = vec![(None, builder())];
+    for build in &variants {
+        work.push((
+            Some(build),
+            builder()
+                .shader_crate_default_features(false)
+                .shader_crate_features([build.feature.to_owned()])
+                .target_dir_path(format!("{VARIANTS_TARGET}/{}", build.feature)),
+        ));
+    }
+    println!(
+        "build-kernel: building {} modules, {} at a time",
+        work.len(),
+        jobs()
+    );
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results: std::sync::Mutex<Vec<(usize, Result<(), String>)>> = Default::default();
+    let queue: Vec<std::sync::Mutex<Option<Job>>> = work
+        .into_iter()
+        .map(|w| std::sync::Mutex::new(Some(w)))
+        .collect();
+    std::thread::scope(|scope| -> Result<(), String> {
+        for n in 0..jobs() {
+            std::thread::Builder::new()
+                .name(format!("build-kernel module {n}"))
+                .stack_size(POST_BUILD_STACK)
+                .spawn_scoped(scope, || loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let Some(slot) = queue.get(i) else { break };
+                    let taken = slot.lock().unwrap_or_else(|p| p.into_inner()).take();
+                    let Some((build, builder)) = taken else {
+                        continue;
+                    };
+                    let done = build_module(&builder).and_then(|spv| match build {
+                        None => emit(root, &spv, bless),
+                        Some(build) => emit_variant(root, build, &spv),
+                    });
+                    results
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .push((i, done));
+                })
+                .map_err(|e| format!("build-kernel: starting a build thread: {e}"))?;
+        }
+        Ok(())
+    })?;
+    let mut results = results.into_inner().unwrap_or_else(|p| p.into_inner());
+    results.sort_by_key(|(i, _)| *i);
+    results.into_iter().try_for_each(|(_, r)| r)
+}
+
+/// One module to build: the variant (none for the base module) and its configured builder.
+type Job<'a> = (Option<&'a ModuleBuild>, SpirvBuilder);
+
+/// The target folder of each variant build, under the workspace's target directory: one per module, because cargo
+/// holds a lock on the whole folder for the length of a build.
+pub const VARIANTS_TARGET: &str = "spirv-builder-variants";
+
+/// How many modules build at once: `PRIN_KERNEL_JOBS`, else the machine's cores up to four. A module's build is rustc and
+/// rust-gpu's linker, a few GB apiece; a hosted runner has 16 GB.
+pub fn jobs() -> usize {
+    std::env::var("PRIN_KERNEL_JOBS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map_or(1, std::num::NonZeroUsize::get)
+                .min(4)
+        })
+}
+
+/// The SPIR-V `builder` builds.
+fn build_module(builder: &SpirvBuilder) -> Result<Vec<u8>, String> {
+    let built = builder
         .build()
         .map_err(|e| format!("build-kernel: rust-gpu: {e}"))?;
     let module: PathBuf = built.module.unwrap_single().to_path_buf();
-    let spv = std::fs::read(&module).map_err(|e| format!("{}: {e}", module.display()))?;
-    on_big_stack(|| emit(root, &spv, bless))?
+    std::fs::read(&module).map_err(|e| format!("{}: {e}", module.display()))
+}
+
+/// Writes `bytes` at `path` under `root`, its folders made.
+fn write_output(root: &Path, path: &str, bytes: &[u8]) -> Result<(), String> {
+    let out = root.join(path);
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("build-kernel: wrote {path} ({} B)", bytes.len());
+    Ok(())
+}
+
+/// A variant module's `spv`: its WGSL translation checked to hold the one entry of the variant and no other, then both
+/// written.
+fn emit_variant(root: &Path, build: &ModuleBuild, spv: &[u8]) -> Result<(), String> {
+    let wgsl = to_survey_wgsl(spv)?;
+    let entries = wgsl.matches("@compute").count();
+    if entries != 1 || !wgsl.contains(&format!("fn {}(", build.entry)) {
+        return Err(format!(
+            "build-kernel: {} holds {entries} entries, not the one entry {} of feature {}: an entry outside the \
+             variant features' gates has leaked into the module",
+            build.spv,
+            build.entry,
+            build.feature
+        ));
+    }
+    write_output(root, &build.spv, spv)?;
+    write_output(root, &build.wgsl, wgsl.as_bytes())
 }
 
 /// The stack the post-build work runs on: far more than the 1 MB Windows gives a main thread.
@@ -375,12 +489,7 @@ fn emit(root: &Path, spv: &[u8], bless: bool) -> Result<(), String> {
         (PARITY_WGSL, parity.as_bytes()),
         (SURVEY_WGSL, survey.as_bytes()),
     ] {
-        let out = root.join(path);
-        if let Some(dir) = out.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        }
-        std::fs::write(&out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
-        println!("build-kernel: wrote {path} ({} B)", bytes.len());
+        write_output(root, path, bytes)?;
     }
     check_fragments(root, spv, bless)
 }

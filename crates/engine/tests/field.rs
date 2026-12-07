@@ -385,11 +385,10 @@ negative_control!(
     check_horizon_refused_under_every_pair(100.0)
 );
 
-/// Panics unless the GPU's refusal of the pair `integrator` is a `FieldError::Occupant` that shows as its pair and why,
+/// Panics unless the refusal of the pair `integrator` is a `FieldError::Occupant` that shows as its pair and why,
 /// "Aarseth–Zare × RK4 · no GPU variant", and is not read as a backend with no records.
 fn check_occupant_refusal(integrator: engine::contract::sim_config::Integrator) {
-    let refused =
-        engine::field::occupant::check_gpu(integrator).expect_err("the GPU refused no pair");
+    let refused = engine::field::occupant::OccupantRefused::NoGpuVariant { integrator };
     let err = FieldError::from(refused);
     assert_eq!(err, FieldError::Occupant(refused));
     assert_eq!(err.to_string(), "Aarseth–Zare × RK4 · no GPU variant");
@@ -403,8 +402,8 @@ fn a_refused_occupant_is_a_field_error_shown_by_its_pair() {
 
 negative_control!(
     a_refused_occupant_is_a_field_error_shown_by_its_pair,
-    "the default pair, which the GPU bakes, is not refused",
-    expected = "the GPU refused no pair",
+    "the default pair shown where Aarseth–Zare × RK4 is expected",
+    expected = "Aarseth–Zare × RK4 · no GPU variant",
     check_occupant_refusal(pairs()[2])
 );
 

@@ -1157,7 +1157,7 @@ mod occupant_ftle_baked {
         let distinct: BTreeSet<&&str> = entries.iter().collect();
         assert_eq!(
             distinct.len(),
-            13,
+            20,
             "two variants share an entry: {entries:?}"
         );
         for e in entries.iter().filter(|e| e.contains("_variants_")) {
@@ -1777,15 +1777,16 @@ mod regularised_variants {
     //! the kernel's lane at the entry's own type.
     //!
     //! **The criteria, fixed before the first run.**
-    //! - the table: every pair the pair table did not measure bad names a shadow-off entry and the GPU's check passes
-    //!   it, and a measured-bad pair names none and is refused; a regularised pair with the shadow is refused, a typed `NoVariant`, as only the `none` pairs have a joint shadow march;
+    //! - the table: every pair, the measured-bad ones too, names a shadow-off entry and the GPU's check passes it; a
+    //!   regularised pair with the shadow is refused, a typed `NoVariant`, as only the `none` pairs have a joint shadow
+    //!   march;
     //! - the types: in the kernel's source each entry's row is `Composed<S, G>` of its own pair's stepper and
     //!   regularisation, so a row cannot name another pair's type;
     //! - the lanes: the default's lane is `survey_lane`'s, word for word; a `none` pair's is the bare stepper's, word for
     //!   word; and any two pairs' lanes differ in at least one word of a sample marched three macro-steps, so no entry is
     //!   another pair's march under its name.
     //!
-    //! **Controls.** A table that refuses a baked pair on the GPU; a row swapped with another pair's; the lane of
+    //! **Controls.** A table that refuses a measured-bad pair on the GPU; a row swapped with another pair's; the lane of
     //! another stepper compared with the bare one; one pair's lane compared with itself as if it were another's.
 
     use std::path::Path;
@@ -1815,31 +1816,23 @@ mod regularised_variants {
             .collect()
     }
 
-    /// The pairs the survey bakes an entry of: every pair the pair table did not measure bad.
+    /// The pairs the survey bakes an entry of: every pair, the measured-bad ones too (they run with their warning).
     fn baked() -> Vec<Integrator> {
         pairs()
-            .into_iter()
-            .filter(|&i| warning(i).is_none())
-            .collect()
     }
 
-    fn check_table(refuse_regularised: bool) {
+    fn check_table(refuse_measured_bad: bool) {
         for i in pairs() {
-            let baked = warning(i).is_none();
-            assert_eq!(
+            assert!(
                 SurveyVariant::new(i, false).is_ok(),
-                baked,
-                "{i:?}: its entry is not the pair table's"
+                "{i:?}: the survey has no entry of it"
             );
-            if baked {
-                assert_eq!(
-                    SurveyVariant::new(i, false).map(|v| Some(v.entry())),
-                    Ok(plain_entry(i))
-                );
-            }
-            let gpu = check_gpu(i).is_ok()
-                && !(refuse_regularised && i.regularisation == Regularisation::LogH);
-            assert_eq!(gpu, baked, "{i:?}: the GPU's answer is not its entry's");
+            assert_eq!(
+                SurveyVariant::new(i, false).map(|v| Some(v.entry())),
+                Ok(plain_entry(i))
+            );
+            let gpu = check_gpu(i).is_ok() && !(refuse_measured_bad && warning(i).is_some());
+            assert!(gpu, "{i:?}: the GPU refuses a pair that has an entry");
             if i.regularisation != Regularisation::None {
                 assert!(
                     SurveyVariant::new(i, true).is_err(),
@@ -1847,7 +1840,7 @@ mod regularised_variants {
                 );
             }
         }
-        assert_eq!(SurveyVariant::all().len(), 13);
+        assert_eq!(SurveyVariant::all().len(), 20);
     }
 
     #[test]
@@ -1857,8 +1850,8 @@ mod regularised_variants {
 
     negative_control!(
         regularised_variants_table,
-        "a table that refuses the logH pairs on the GPU",
-        expected = "the GPU's answer is not its entry's",
+        "a table that refuses the measured-bad pairs on the GPU",
+        expected = "the GPU refuses a pair that has an entry",
         check_table(true)
     );
 
@@ -1879,9 +1872,8 @@ mod regularised_variants {
         let g = match i.regularisation {
             Regularisation::None => "NoRegularisation",
             Regularisation::LogH => "LogH<FieldLogH>",
-            Regularisation::AarsethZare | Regularisation::Heggie => {
-                unreachable!("{i:?} has no entry row")
-            }
+            Regularisation::AarsethZare => "AarsethZare<FieldAz>",
+            Regularisation::Heggie => "Heggie<FieldValues>",
         };
         format!("Composed<{s}, {g}>")
     }

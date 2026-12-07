@@ -59,6 +59,7 @@ pub fn read_canonical(words: &[u32], i: usize) -> Canonical<f32> {
 
 /// `C` on given states: invocation `i` reads sample `i` of `ic` and writes its [`Canonical`] at sample `i` of `out`;
 /// an invocation past the last sample writes nothing.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn canonicalise(
     #[spirv(global_invocation_id)] id: UVec3,

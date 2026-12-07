@@ -9,7 +9,7 @@
 //! size or path outside the workspace enters it, so a checkout of the same commit gives the same hash on every machine.
 //!
 //! [`INPUTS`] is everything the build reads: the kernel crate, the ledger's data, source and WGSL (more than the build
-//! reads), the workspace's manifest, lockfile, toolchain pin and cargo config, rust-gpu's backend lockfile, and the xtask code that builds and translates the kernel and hashes it. A file outside them can't change
+//! reads), the engine's table of variant modules (`engine::variants::module_builds`, the modules `build-kernel` builds), the workspace's manifest, lockfile, toolchain pin and cargo config, rust-gpu's backend lockfile, and the xtask code that builds and translates the kernel and hashes it. A file outside them can't change
 //! [`crate::build_kernel::SPV`], [`crate::build_kernel::WGSL`], [`crate::build_kernel::READ_WGSL`],
 //! [`crate::build_kernel::PARITY_WGSL`] or [`crate::build_kernel::SURVEY_WGSL`]; the fragment snippets `build-kernel` checks are not outputs, and are checked against the cached SPIR-V on every hit
 //! ([`crate::build_kernel::run_cached`]).
@@ -41,7 +41,7 @@ use crate::build_kernel::{PARITY_WGSL, READ_WGSL, SPV, SURVEY_WGSL, WGSL};
 pub const VERSION: &str = "principia kernel sources 1";
 
 /// What the kernel's build reads, relative to the workspace's root: a directory means every file under it.
-pub const INPUTS: [&str; 14] = [
+pub const INPUTS: [&str; 15] = [
     ".cargo/config.toml",
     "Cargo.lock",
     "Cargo.toml",
@@ -52,6 +52,7 @@ pub const INPUTS: [&str; 14] = [
     "crates/ledger/data",
     "crates/ledger/src",
     "crates/ledger/wgsl",
+    "crates/engine/src/variants.rs",
     "rust-toolchain.toml",
     "xtask/rust-gpu-backend.lock",
     "xtask/src/build_kernel.rs",
@@ -64,8 +65,18 @@ pub const MARK: &str = "complete";
 /// The prefix of an entry still being written.
 pub const PARTIAL: &str = ".partial-";
 
-/// The outputs an entry holds, as paths relative to the workspace's root.
-pub const OUTPUTS: [&str; 5] = [SPV, WGSL, READ_WGSL, PARITY_WGSL, SURVEY_WGSL];
+/// The outputs an entry holds, as paths relative to the workspace's root: the base module's five files, then each variant
+/// module's SPIR-V and WGSL (`engine::variants::module_builds`).
+pub fn outputs() -> Vec<String> {
+    let mut out: Vec<String> = [SPV, WGSL, READ_WGSL, PARITY_WGSL, SURVEY_WGSL]
+        .map(str::to_owned)
+        .to_vec();
+    for build in engine::variants::module_builds() {
+        out.push(build.spv);
+        out.push(build.wgsl);
+    }
+    out
+}
 
 /// The folder of an entry that holds the kernel's SPIR-V build fingerprints, one `<folder>/`[`FINGERPRINT`] each.
 pub const FINGERPRINTS: &str = "fingerprints";
@@ -141,14 +152,14 @@ pub fn source_hash(root: &Path) -> Result<String, String> {
     Ok(sha256_hex(manifest(root)?.as_bytes()))
 }
 
-/// The file name an output has in an entry.
+/// The path an output has in an entry: its path under `target/spirv`.
 fn entry_name(output: &str) -> &str {
-    output.rsplit('/').next().unwrap_or(output)
+    output.strip_prefix("target/spirv/").unwrap_or(output)
 }
 
 /// The outputs (output, bytes) and the fingerprints (folder, bytes) of an entry.
 struct Entry {
-    outputs: Vec<(&'static str, Vec<u8>)>,
+    outputs: Vec<(String, Vec<u8>)>,
     fingerprints: Vec<(String, Vec<u8>)>,
 }
 
@@ -165,7 +176,7 @@ fn fingerprint_name(folder: &str) -> String {
 }
 
 /// The mark of an entry: a line for each output, `<name> <SHA-256>`, then one for each fingerprint, in the order given.
-fn mark_text(outputs: &[(&str, Vec<u8>)], fingerprints: &[(String, Vec<u8>)]) -> String {
+fn mark_text(outputs: &[(String, Vec<u8>)], fingerprints: &[(String, Vec<u8>)]) -> String {
     let outputs = outputs
         .iter()
         .map(|(output, bytes)| format!("{} {}\n", entry_name(output), sha256_hex(bytes)));
@@ -179,12 +190,16 @@ fn mark_text(outputs: &[(&str, Vec<u8>)], fingerprints: &[(String, Vec<u8>)]) ->
 /// and every fingerprint its mark lists there and matching it, the mark listing nothing else.
 fn read_entry(entry: &Path) -> Option<Entry> {
     let mark = fs::read_to_string(entry.join(MARK)).ok()?;
-    let mut outputs = Vec::new();
-    for output in OUTPUTS {
-        outputs.push((output, fs::read(entry.join(entry_name(output))).ok()?));
+    let wanted = outputs();
+    let mut read = Vec::new();
+    for output in &wanted {
+        read.push((
+            output.clone(),
+            fs::read(entry.join(entry_name(output))).ok()?,
+        ));
     }
     let mut fingerprints = Vec::new();
-    for line in mark.lines().skip(OUTPUTS.len()) {
+    for line in mark.lines().skip(wanted.len()) {
         let (name, _) = line.split_once(' ')?;
         let folder = name
             .strip_prefix(FINGERPRINTS)?
@@ -197,8 +212,8 @@ fn read_entry(entry: &Path) -> Option<Entry> {
         let bytes = fs::read(entry.join(FINGERPRINTS).join(folder).join(FINGERPRINT)).ok()?;
         fingerprints.push((folder.to_owned(), bytes));
     }
-    (mark == mark_text(&outputs, &fingerprints)).then_some(Entry {
-        outputs,
+    (mark == mark_text(&read, &fingerprints)).then_some(Entry {
+        outputs: read,
         fingerprints,
     })
 }
@@ -219,7 +234,7 @@ pub fn fingerprints_in(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     Ok(out)
 }
 
-/// Copies the entry for `hash` from `cache` into the workspace at `root`, at [`OUTPUTS`]' paths: `Ok(true)` on a hit,
+/// Copies the entry for `hash` from `cache` into the workspace at `root`, at [`outputs`]' paths: `Ok(true)` on a hit,
 /// `Ok(false)` if there is no whole entry. An entry there but not whole is removed, so the store after the build can
 /// put a whole one in its place.
 pub fn restore(cache: &Path, hash: &str, root: &Path) -> Result<bool, String> {
@@ -231,7 +246,7 @@ pub fn restore(cache: &Path, hash: &str, root: &Path) -> Result<bool, String> {
         return Ok(false);
     };
     for (output, bytes) in outputs {
-        let to = root.join(output);
+        let to = root.join(&output);
         if let Some(dir) = to.parent() {
             fs::create_dir_all(dir).map_err(|e| at(dir, e))?;
         }
@@ -290,9 +305,10 @@ fn store_entry(
     fingerprints: Vec<(String, Vec<u8>)>,
 ) -> Result<(), String> {
     let mut files = Vec::new();
-    for output in OUTPUTS {
-        let from = root.join(output);
-        files.push((output, fs::read(&from).map_err(|e| at(&from, e))?));
+    for output in outputs() {
+        let from = root.join(&output);
+        let bytes = fs::read(&from).map_err(|e| at(&from, e))?;
+        files.push((output, bytes));
     }
     let partial = cache.join(format!("{PARTIAL}{hash}-{}", std::process::id()));
     if partial.exists() {
@@ -301,6 +317,9 @@ fn store_entry(
     fs::create_dir_all(&partial).map_err(|e| at(&partial, e))?;
     for (output, bytes) in &files {
         let to = partial.join(entry_name(output));
+        if let Some(dir) = to.parent() {
+            fs::create_dir_all(dir).map_err(|e| at(dir, e))?;
+        }
         fs::write(&to, bytes).map_err(|e| at(&to, e))?;
     }
     for (folder, bytes) in &fingerprints {

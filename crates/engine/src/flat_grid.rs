@@ -40,11 +40,10 @@ use crate::contract::fast_math::FastMath;
 use crate::contract::sim_config::{Integrator, Regularisation, SimConfig, Stepper, Window};
 use crate::decode_dispatch::decode_only_with;
 use crate::dispatch::validate::check_total_substeps;
-use crate::field::occupant::OccupantRefused;
 use crate::field::FieldError;
 use crate::first_slice::{narrow, MarchKey};
 use crate::quad::QUAD_REDUCTION_SIZE;
-use crate::variants::plain_entry;
+use crate::variants::{plain_entry, ModuleLoader, SurveyVariant};
 
 /// The quad side `N`, the register's `survey_quad_side`.
 pub const QUAD_SIDE: u32 = SURVEY_QUAD_SIDE.number() as u32;
@@ -138,8 +137,7 @@ impl FlatGrid {
 
     /// The records of copy 0 and their first slots on the latent chart `chart` over `window` under the sim key `sim`
     /// (its kernel variant), each sample decoded at f64 at its window point and narrowed once, its stop index
-    /// `k_stop`. Refused where the survey bakes no variant of `sim`'s occupant
-    /// (`crate::field::occupant::check_gpu`).
+    /// `k_stop`.
     pub fn latent_records(
         &self,
         chart: &Latent<f32>,
@@ -148,7 +146,6 @@ impl FlatGrid {
         radius: CollisionRadius,
         k_stop: u32,
     ) -> Result<Slots, ComputeError> {
-        crate::field::occupant::check_gpu(sim.integrator).map_err(FieldError::from)?;
         let mut out = Slots::with_capacity(self.samples());
         for i in 0..self.samples() {
             let [s, t] = self.point(i);
@@ -326,9 +323,11 @@ impl Which {
             Which::Word => SURVEY_WORD_ENTRY,
             Which::Chunk => SURVEY_CHUNK_ENTRY,
             Which::Pair(integrator) => plain_entry(integrator).ok_or_else(|| {
-                ComputeError(
-                    FieldError::from(OccupantRefused::NoGpuVariant { integrator }).to_string(),
-                )
+                ComputeError(format!(
+                    "the survey has no entry of {} × {}",
+                    integrator.regularisation.label(),
+                    integrator.stepper.label()
+                ))
             })?,
         })
     }
@@ -363,6 +362,7 @@ struct Slot {
 pub struct SurveyPipelines {
     device: wgpu::Device,
     wgsl: String,
+    modules: ModuleLoader,
     setting: FastMath,
     slots: [Slot; 4],
     /// The baked entry of each pair other than the default, in [`pair_index`]'s order.
@@ -372,12 +372,19 @@ pub struct SurveyPipelines {
 }
 
 impl SurveyPipelines {
-    /// The pipelines from the survey's module `wgsl` (`target/spirv/survey.wgsl`) under the fast-math `setting`; none is
-    /// created yet.
-    pub fn new(device: &wgpu::Device, wgsl: &str, setting: FastMath) -> Result<Self, ComputeError> {
+    /// The pipelines from the base survey module `wgsl` (`target/spirv/survey.wgsl`: the default pair's entries, the
+    /// resolve, the word buffer's and the chunked entry) and `modules`, which gives each other pair's own module when
+    /// that pair is first marched, under the fast-math `setting`; none is created yet and no pair's module is read.
+    pub fn new(
+        device: &wgpu::Device,
+        wgsl: &str,
+        modules: ModuleLoader,
+        setting: FastMath,
+    ) -> Result<Self, ComputeError> {
         Ok(SurveyPipelines {
             device: device.clone(),
             wgsl: wgsl.to_owned(),
+            modules,
             setting,
             slots: Default::default(),
             pairs: std::array::from_fn(|_| Slot::default()),
@@ -421,7 +428,21 @@ impl SurveyPipelines {
         if let Some(kernel) = slot.kernel.get() {
             return Ok(kernel);
         }
-        let kernel = make_entry(&self.device, &self.wgsl, self.setting, which.entry()?)?;
+        let entry = which.entry()?;
+        let kernel = match which {
+            Which::Pair(integrator) => {
+                let variant = SurveyVariant::new(integrator, false).map_err(|e| {
+                    ComputeError(format!("no survey variant of {:?}", e.integrator))
+                })?;
+                make_entry(
+                    &self.device,
+                    &self.modules.load(variant)?,
+                    self.setting,
+                    entry,
+                )?
+            }
+            _ => make_entry(&self.device, &self.wgsl, self.setting, entry)?,
+        };
         Ok(slot.kernel.get_or_init(|| kernel))
     }
 
@@ -744,13 +765,48 @@ impl Survey {
             .transpose()
     }
 
-    /// The frame marched by the pair `integrator`: [`SurveyPipelines`] dispatches that pair's baked entry. Refused where the
-    /// survey bakes none of it ([`crate::field::occupant::check_gpu`]). The word buffer and the chunked march are the
-    /// default pair's alone ([`Survey::run_steps`], [`Survey::run_chunked`]).
-    pub fn marching(mut self, integrator: Integrator) -> Result<Self, ComputeError> {
-        crate::field::occupant::check_gpu(integrator).map_err(FieldError::from)?;
+    /// The frame marched by the pair `integrator`: [`SurveyPipelines`] dispatches that pair's baked entry. The word buffer
+    /// and the chunked march are the default pair's alone ([`Survey::run_steps`], [`Survey::run_chunked`]).
+    pub fn marching(mut self, integrator: Integrator) -> Self {
         self.integrator = integrator;
-        Ok(self)
+        self
+    }
+
+    /// Changes the pair the frame marches to `integrator`, restarting the march from the initial conditions: every slot is
+    /// rewritten from `slots` (the frame's own, as [`Survey::new`] was given them) and the carried and reduced state
+    /// cleared, so the next [`Survey::run`] is a fresh run of the new pair from `t = 0`. Don't change the pair with
+    /// [`Survey::marching`] after a run: a slot the old pair finished is skipped by every later dispatch
+    /// (`kernel::stage::survey::slot_finished`), so the new pair would return the old one's result. The same pair is not a
+    /// change: the march is left where it is.
+    pub fn restart_as(
+        &mut self,
+        queue: &wgpu::Queue,
+        integrator: Integrator,
+        slots: &Slots,
+    ) -> Result<(), ComputeError> {
+        if integrator == self.integrator {
+            return Ok(());
+        }
+        let bytes =
+            |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
+        if slots.states.len() as u64 * 4 != self.states.size() {
+            return Err(ComputeError(format!(
+                "{} state words for a frame of {} bytes",
+                slots.states.len(),
+                self.states.size()
+            )));
+        }
+        queue.write_buffer(&self.states, 0, &bytes(&slots.states));
+        if let Some(c) = &self.chunking {
+            queue.write_buffer(&c.carried, 0, &vec![0u8; c.carried.size() as usize]);
+        }
+        queue.write_buffer(
+            &self.reductions,
+            0,
+            &bytes(&vec![u32::MAX; self.reductions.size() as usize / 4]),
+        );
+        self.integrator = integrator;
+        Ok(())
     }
 
     /// The pair the frame marches.

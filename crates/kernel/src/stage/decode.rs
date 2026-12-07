@@ -979,6 +979,7 @@ pub fn entry<V: DecodeVariant>(
 /// The kernel's own f32 sine and cosine on given arguments ([`crate::trig::sin_cos_f32`], which the decode's `cos α`
 /// and every other f32 `sin` and `cos` call): invocation `i` reads `x` at word `i` of `x` and writes `sin x`, `cos x` at
 /// words `2i`, `2i + 1` of `out`; an invocation past the last argument writes nothing.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn sine_cosine(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -995,6 +996,7 @@ pub fn sine_cosine(
 
 /// The decode stage's compute entry point for [`LatentDefaults`], one invocation per sample, at the workgroup size of the
 /// GPU harness (64).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn latent_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1008,6 +1010,7 @@ pub fn latent_defaults(
 }
 
 /// The decode stage's compute entry point for [`LatentStickBreaking`], as [`latent_defaults`] is for the defaults.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn latent_stick_breaking(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1021,6 +1024,7 @@ pub fn latent_stick_breaking(
 }
 
 /// The decode stage's compute entry point for [`InvariantLEDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn invariant_le_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1034,6 +1038,7 @@ pub fn invariant_le_defaults(
 }
 
 /// The decode stage's compute entry point for [`InvariantLKDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn invariant_lk_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1047,6 +1052,7 @@ pub fn invariant_lk_defaults(
 }
 
 /// The decode stage's compute entry point for [`MassSimplexDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn mass_simplex_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1060,6 +1066,7 @@ pub fn mass_simplex_defaults(
 }
 
 /// The decode stage's compute entry point for [`BurrauDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn burrau_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1073,6 +1080,7 @@ pub fn burrau_defaults(
 }
 
 /// The decode stage's compute entry point for [`EuclidPlaneDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn euclid_plane_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1086,6 +1094,7 @@ pub fn euclid_plane_defaults(
 }
 
 /// The decode stage's compute entry point for [`MixedMu1AlphaDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn mixed_mu1_alpha_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1100,6 +1109,7 @@ pub fn mixed_mu1_alpha_defaults(
 
 /// The decode stage's compute entry point for [`MixedAlphaVirialDefaults`], as [`latent_defaults`] is for the latent
 /// chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn mixed_alpha_virial_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1113,6 +1123,7 @@ pub fn mixed_alpha_virial_defaults(
 }
 
 /// The decode stage's compute entry point for [`BurrauThetaKDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn burrau_theta_k_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1126,6 +1137,7 @@ pub fn burrau_theta_k_defaults(
 }
 
 /// The decode stage's compute entry point for [`BurrauThetaLzDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn burrau_theta_lz_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1139,6 +1151,7 @@ pub fn burrau_theta_lz_defaults(
 }
 
 /// The decode stage's compute entry point for [`BurrauThetaDeltaMDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn burrau_theta_delta_m_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1152,6 +1165,7 @@ pub fn burrau_theta_delta_m_defaults(
 }
 
 /// The decode stage's compute entry point for [`ShapeSphereDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn shape_sphere_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1165,6 +1179,7 @@ pub fn shape_sphere_defaults(
 }
 
 /// The decode stage's compute entry point for [`ThirdBodyDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn third_body_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1178,6 +1193,7 @@ pub fn third_body_defaults(
 }
 
 /// The decode stage's compute entry point for [`BurrauLatticeDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn burrau_lattice_defaults(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1198,6 +1214,7 @@ pub fn burrau_lattice_defaults(
 /// A pair separation of exactly 0 is one: dd_decoder §3.6 measured the collision pole at f64, where `cos α` at the image
 /// of π/2 falls under the rounding of `r₀₁`; at f32, a sweep of the defaults at saturated `α` (`z_α` from 17 to 200,
 /// `z_β` on `[−12, 12]`, both mass controls on `[−3, 3]`) found no pair separation of 0.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn describe(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -1214,6 +1231,7 @@ pub fn describe(
 /// operator at the f32 `input[i]`, and an invocation past the input writes nothing. It is not a decode: it lets a test
 /// read the operator as the GPU evaluates it, its range included, at arguments the decode reaches only through the
 /// links that use it.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn link_tanh(
     #[spirv(global_invocation_id)] id: UVec3,
