@@ -1402,3 +1402,2000 @@ validation::negative_control!(
     expected = "the playhead after three edits under a default key",
     check_default_keys(|_, _, _| {})
 );
+
+/// The five surfaces are declared in the contract and carry no default.
+mod surfaces_have_no_default {
+    use std::marker::PhantomData;
+
+    use crate::contract::render_state::RenderState;
+    use crate::contract::set_field::SetField;
+    use crate::contract::sim_config::SimConfig;
+    use crate::contract::snapshot::Snapshot;
+    use crate::contract::view_ui::ViewUI;
+
+    struct Probe<T>(PhantomData<T>);
+
+    /// Chosen first, by `&Probe<T>`, when `T: Default`.
+    trait HasDefault {
+        fn has_default(&self) -> bool {
+            true
+        }
+    }
+    impl<T: Default> HasDefault for Probe<T> {}
+
+    /// Chosen by auto-ref when `T` has no default.
+    trait NoDefault {
+        fn has_default(&self) -> bool {
+            false
+        }
+    }
+    impl<T> NoDefault for &Probe<T> {}
+
+    macro_rules! has_default {
+        ($t:ty) => {
+            (&Probe::<$t>(PhantomData)).has_default()
+        };
+    }
+
+    fn check_no_default(surfaces: &[(&str, bool)]) {
+        for (name, has) in surfaces {
+            assert!(!has, "the surface `{name}` has a default");
+        }
+    }
+
+    fn surfaces() -> [(&'static str, bool); 5] {
+        [
+            ("SimConfig", has_default!(SimConfig)),
+            ("RenderState", has_default!(RenderState)),
+            ("ViewUI", has_default!(ViewUI)),
+            ("SetField", has_default!(SetField)),
+            ("Snapshot", has_default!(Snapshot)),
+        ]
+    }
+
+    #[derive(Default)]
+    struct Defaulted;
+
+    #[test]
+    fn the_five_surfaces_have_no_default() {
+        // The probe must see a default where there is one, or its "no default" says nothing.
+        assert!(
+            has_default!(Defaulted),
+            "the probe does not see a type's default"
+        );
+        check_no_default(&surfaces());
+    }
+
+    validation::negative_control!(
+        the_five_surfaces_have_no_default,
+        "a type with a default must trip the check",
+        expected = "has a default",
+        check_no_default(&[("Defaulted", has_default!(Defaulted))])
+    );
+}
+
+/// The conformance suite's cases and the log entry.
+/// - "One contract conformance suite, defined once beside the contract in the engine crate, must run every
+///   one of its cases against both the mock engine and the real engine's implementation of the contract, none skipped
+///   for either, and both must pass it"; verify: "a deliberately non-conforming double fails it, naming the case".
+///   The task's four cases: a `SetField` shows in the next snapshot; undo and redo restore and reapply it; a
+///   no-history edit leaves the history unchanged; each applied `SetField` logs one `info` entry from `contract`, seen
+///   in the next snapshot.
+/// - the log entry `{ severity: error | warn | info, at, source: stain | integrator | quadtree | contract |
+///   app, message }`, carried in the snapshot as the entries accumulated since the previous snapshot; "each applied
+///   SetField logged by both engines as an info entry from contract". gui_state_contract §2 gives the message's form,
+///   "SetField Playhead.t 0 → 1.5", with "(no history)" added for an edit so marked, and `at` as milliseconds since
+///   the Unix epoch.
+/// - the real engine's frame summary is absent until wires its frame loop.
+/// - one undo history; an edit marked "no history" never enters it.
+///
+/// The suite's strength is tested by breaking one rule at a time in a double around the real engine's store: each
+/// broken rule must fail the suite, and the failure must name exactly the cases that fail. Each test's control
+/// feeds the same check an input differing in the one respect the requirement turns on.
+mod conformance_cases {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use crate::contract::conformance::{self, CASES};
+    use crate::contract::interface::EngineInterface;
+    use crate::contract::legend::Legend;
+    use crate::contract::log::{LogEntry, Severity, Source};
+    use crate::contract::render_state::{
+        Hover, NodeKind, Occupant, Overlays, Palette, Playhead, RenderState, StainGraph,
+    };
+    use crate::contract::set_field::{Edit, HistoryKey, RenderField, SetField, SimField};
+    use crate::contract::sim_config::{
+        Chart, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane, Quality,
+        SimConfig, Slice,
+    };
+    use crate::contract::snapshot::{FrameSummary, History, Precision, Snapshot, Tier};
+    use crate::contract::store::StateStore;
+    use validation::negative_control;
+
+    fn sim() -> SimConfig {
+        SimConfig {
+            chart: Chart {
+                window: crate::contract::sim_config::Window::SQUARE,
+                mapping: Default::default(),
+            },
+            plane: Plane {
+                z0: [0.0; 8],
+                q1: [0.0; 8],
+                q2: [0.0; 8],
+            },
+            slice: Slice {
+                // The slice frame, at its defaults: the normal and both targets z_q3.
+                frame: crate::contract::sim_config::SliceFrame::along(
+                    crate::contract::sim_config::Z_Q3,
+                ),
+            },
+            lock: Lock {
+                locked: false,
+                z_locked: [0.0; 8],
+            },
+            links: Links::defaults(),
+            integrator: Integrator::default(),
+            kernel_variant: KernelVariant::Physics,
+            horizon: Horizon { t: 0.0 },
+            collision: Collision::default(),
+            escape: Default::default(),
+            quality: Quality {},
+        }
+    }
+
+    fn render(t: f64) -> RenderState {
+        RenderState {
+            stain_graph: StainGraph::new(),
+            overlays: Overlays::default(),
+            hover: Hover::default(),
+            palette: Palette {},
+            playhead: Playhead { t },
+            debug_view: false,
+        }
+    }
+
+    fn store(t: f64) -> StateStore {
+        StateStore::new(sim(), render(t))
+    }
+
+    fn edit(t: f64, no_history: bool) -> SetField {
+        SetField {
+            edit: Edit::Render(RenderField::Playhead(Playhead { t })),
+            no_history,
+        }
+    }
+
+    fn t_of(s: &Snapshot) -> f64 {
+        s.render.playhead.t
+    }
+
+    fn depths(s: &Snapshot) -> (u32, u32) {
+        (s.history.undo_depth, s.history.redo_depth)
+    }
+
+    // --- the real engine passes every case, none skipped -------------------------------------------------
+
+    /// The suite, run on the real engine's store from initial playhead `t0`, passes, and reports every case of the one
+    /// case list as run.
+    fn check_real_engine_passes<E: EngineInterface>(make: impl FnMut() -> E) {
+        let ran = conformance::run(make)
+            .unwrap_or_else(|e| panic!("the real engine fails the suite: {e}"));
+        let listed: Vec<&str> = CASES.iter().map(|c| c.name).collect();
+        assert_eq!(
+            ran, listed,
+            "the run skipped or reordered a case of the suite's list"
+        );
+        assert!(
+            CASES.len() >= 4,
+            "the suite lists {} cases; the contract names four state-semantics cases",
+            CASES.len()
+        );
+        let mut names = listed.clone();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(
+            names.len(),
+            listed.len(),
+            "two cases share a name, so a failure cannot name its case"
+        );
+    }
+
+    #[test]
+    fn conformance_real_engine_passes_every_case() {
+        // From several initial states: the cases hold whatever state the engine starts from.
+        for t0 in [0.0, 7.25, -3.5] {
+            check_real_engine_passes(move || store(t0));
+        }
+    }
+
+    negative_control!(
+        conformance_real_engine_passes_every_case,
+        "a store whose history takes no-history edits must fail the suite",
+        expected = "the real engine fails the suite",
+        check_real_engine_passes(|| Broken::new(Rule::NoHistoryEntersHistory))
+    );
+
+    // --- a non-conforming double fails, naming the case ----------------------------------------------------
+
+    /// The one rule a double breaks.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Rule {
+        /// None: the double conforms.
+        None,
+        /// A `SetField` is dropped.
+        DropsSetField,
+        /// Undo does nothing.
+        UndoIgnored,
+        /// Redo does nothing.
+        RedoIgnored,
+        /// An edit marked "no history" enters the history.
+        NoHistoryEntersHistory,
+        /// An edit marked "no history" clears the redo history.
+        NoHistoryClearsRedo,
+        /// The snapshot carries no log entries.
+        NoLog,
+        /// The snapshot carries every entry again, not only those since the previous snapshot.
+        LogRepeated,
+        /// Each applied edit logs a `warn`, not an `info`.
+        LogWarnNotInfo,
+        /// Each applied edit logs from `app`, not `contract`.
+        LogFromApp,
+        /// Only an edit with history is logged.
+        LogsOnlyHistoryEdits,
+        /// Each applied edit is logged twice.
+        LogsTwice,
+    }
+
+    /// A double of the interface, written here from the rules, breaking `rule`.
+    /// It holds the playhead and, since the navigation paths, the plane and the lock, and, since its overlay set and
+    /// hover, those two, and, since its Run window's horizon, the horizon, and, since its Stain editor
+    /// , the stain graph, and, since `SimConfig`'s chart group holds a nonlinear chart's window, the
+    /// window, and, since the Tilt section's targets, the slice frame; each history entry is the edit
+    /// restoring the value before and the edit itself, and, since a drag coalesces into one entry (gui_state_contract §2,
+    /// ), the edits sent under one history key one after another, its before each field's value
+    /// at the first and its after the last, logged once, one line per field, when the entry closes (the key's end, an edit
+    /// under another key or none, an undo or a redo).
+    struct Broken {
+        rule: Rule,
+        t: f64,
+        plane: Plane,
+        lock: Lock,
+        overlays: Overlays,
+        hover: Hover,
+        horizon: Horizon,
+        links: Links,
+        escape: crate::contract::sim_config::Escape,
+        integrator: Integrator,
+        stain_graph: StainGraph,
+        debug_view: bool,
+        window: crate::contract::sim_config::Window,
+        frame: crate::contract::sim_config::SliceFrame,
+        undo: Vec<Vec<(Edit, Edit)>>,
+        redo: Vec<Vec<(Edit, Edit)>>,
+        /// The key of the latest entry while it is still open to edits under it.
+        open: Option<HistoryKey>,
+        log: Vec<LogEntry>,
+        /// Every entry ever logged, for [`Rule::LogRepeated`].
+        all: Vec<LogEntry>,
+    }
+
+    impl Broken {
+        fn new(rule: Rule) -> Self {
+            Self {
+                rule,
+                t: 0.0,
+                plane: sim().plane,
+                lock: sim().lock,
+                overlays: Overlays::default(),
+                hover: Hover::default(),
+                horizon: sim().horizon,
+                links: sim().links,
+                escape: sim().escape,
+                integrator: sim().integrator,
+                stain_graph: StainGraph::new(),
+                debug_view: false,
+                window: sim().chart.window,
+                frame: sim().slice.frame,
+                undo: Vec::new(),
+                redo: Vec::new(),
+                open: None,
+                log: Vec::new(),
+                all: Vec::new(),
+            }
+        }
+
+        /// Writes `edit` and returns the edit restoring the value it replaced.
+        fn apply(&mut self, edit: &Edit) -> Edit {
+            match edit {
+                Edit::Render(RenderField::Playhead(p)) => {
+                    let before = std::mem::replace(&mut self.t, p.t);
+                    Edit::Render(RenderField::Playhead(Playhead { t: before }))
+                }
+                Edit::Sim(SimField::Z0(z0)) => {
+                    Edit::Sim(SimField::Z0(std::mem::replace(&mut self.plane.z0, *z0)))
+                }
+                Edit::Sim(SimField::Basis { q1, q2 }) => Edit::Sim(SimField::Basis {
+                    q1: std::mem::replace(&mut self.plane.q1, *q1),
+                    q2: std::mem::replace(&mut self.plane.q2, *q2),
+                }),
+                Edit::Sim(SimField::Lock(lock)) => Edit::Sim(SimField::Lock(std::mem::replace(
+                    &mut self.lock,
+                    lock.clone(),
+                ))),
+                Edit::Sim(SimField::Window(w)) => {
+                    Edit::Sim(SimField::Window(std::mem::replace(&mut self.window, *w)))
+                }
+                Edit::Render(RenderField::Overlays(o)) => Edit::Render(RenderField::Overlays(
+                    std::mem::replace(&mut self.overlays, o.clone()),
+                )),
+                Edit::Render(RenderField::Hover(h)) => Edit::Render(RenderField::Hover(
+                    std::mem::replace(&mut self.hover, h.clone()),
+                )),
+                Edit::Sim(SimField::Horizon(h)) => Edit::Sim(SimField::Horizon(std::mem::replace(
+                    &mut self.horizon,
+                    h.clone(),
+                ))),
+                Edit::Sim(SimField::Escape(e)) => Edit::Sim(SimField::Escape(std::mem::replace(
+                    &mut self.escape,
+                    e.clone(),
+                ))),
+                Edit::Sim(SimField::Integrator(i)) => Edit::Sim(SimField::Integrator(
+                    std::mem::replace(&mut self.integrator, *i),
+                )),
+                Edit::Sim(SimField::Links(l)) => Edit::Sim(SimField::Links(std::mem::replace(
+                    &mut self.links,
+                    l.clone(),
+                ))),
+                Edit::Render(RenderField::StainGraph(g)) => Edit::Render(RenderField::StainGraph(
+                    std::mem::replace(&mut self.stain_graph, g.clone()),
+                )),
+                Edit::Render(RenderField::DebugView(on)) => Edit::Render(RenderField::DebugView(
+                    std::mem::replace(&mut self.debug_view, *on),
+                )),
+                // gui_state_contract §2: the slice frame, with the basis where the same pick changes it, one edit.
+                Edit::Sim(SimField::SliceFrame { frame, basis }) => {
+                    Edit::Sim(SimField::SliceFrame {
+                        frame: std::mem::replace(&mut self.frame, *frame),
+                        basis: basis.map(|(q1, q2)| {
+                            (
+                                std::mem::replace(&mut self.plane.q1, q1),
+                                std::mem::replace(&mut self.plane.q2, q2),
+                            )
+                        }),
+                    })
+                }
+            }
+        }
+
+        fn entry(&self, before: &Edit, after: &Edit, no_history: bool) -> LogEntry {
+            let marker = if no_history { " (no history)" } else { "" };
+            LogEntry {
+                severity: if self.rule == Rule::LogWarnNotInfo {
+                    Severity::Warn
+                } else {
+                    Severity::Info
+                },
+                at: now_ms(),
+                source: if self.rule == Rule::LogFromApp {
+                    Source::App
+                } else {
+                    Source::Contract
+                },
+                message: match (before, after) {
+                    (
+                        Edit::Render(RenderField::Playhead(b)),
+                        Edit::Render(RenderField::Playhead(a)),
+                    ) => format!("SetField Playhead.t {} → {}{marker}", b.t, a.t),
+                    // gui_state_contract §2: "logged as \"SetField Horizon.t before → after\"".
+                    (Edit::Sim(SimField::Horizon(b)), Edit::Sim(SimField::Horizon(a))) => {
+                        format!("SetField Horizon.t {} → {}{marker}", b.t, a.t)
+                    }
+                    // gui_state_contract §2 gives the links' line its path and each block's id and values, not a wording;
+                    // the double words it unlike the store.
+                    (Edit::Sim(SimField::Links(b)), Edit::Sim(SimField::Links(a))) => format!(
+                        "SetField Links: was {} {}, now {} {}{marker}",
+                        b.mass.id, b.momenta.id, a.mass.id, a.momenta.id
+                    ),
+                    // gui_state_contract §2: "logged as \"SetField StainGraph [before] → [after]\"".
+                    (
+                        Edit::Render(RenderField::StainGraph(b)),
+                        Edit::Render(RenderField::StainGraph(a)),
+                    ) => format!(
+                        "SetField StainGraph {} → {}{marker}",
+                        graph_text(b),
+                        graph_text(a)
+                    ),
+                    // The slice frame's line. gui_state_contract §2 says only that the line names the path and the values
+                    // before and after, and gives no wording; the double words it unlike the store, so the suite's case
+                    // must accept any wording that names Slice.frame and both frames' indices.
+                    (
+                        Edit::Sim(SimField::SliceFrame {
+                            frame: b,
+                            basis: None,
+                        }),
+                        Edit::Sim(SimField::SliceFrame {
+                            frame: a,
+                            basis: None,
+                        }),
+                    ) => {
+                        let text = |f: &crate::contract::sim_config::SliceFrame| {
+                            format!("[{} {} {}]", f.normal, f.tilt_x, f.tilt_y)
+                        };
+                        format!(
+                            "SetField Slice.frame: was {}, now {}{marker}",
+                            text(b),
+                            text(a)
+                        )
+                    }
+                    (b, a) => format!("SetField {b:?} → {a:?}{marker}"),
+                },
+            }
+        }
+    }
+
+    impl Broken {
+        /// Logs the line of one field's change, `before` → `after`, as many times as the rule logs an applied edit.
+        fn log_line(&mut self, before: &Edit, after: &Edit, no_history: bool) {
+            let logged = match self.rule {
+                Rule::NoLog => 0,
+                Rule::LogsOnlyHistoryEdits if no_history => 0,
+                Rule::LogsTwice => 2,
+                _ => 1,
+            };
+            for _ in 0..logged {
+                let entry = self.entry(before, after, no_history);
+                self.log.push(entry);
+            }
+        }
+
+        /// Closes the open entry, if any, logging one line per field it set, the field's value before its first edit and
+        /// after its last, in the order first set (gui_state_contract §2: the console logs a drag once, when it ends).
+        fn close_open(&mut self) {
+            if self.open.take().is_none() {
+                return;
+            }
+            let Some(entry) = self.undo.last().cloned() else {
+                return;
+            };
+            let mut fields: Vec<(Edit, Edit)> = Vec::new();
+            for (before, after) in entry {
+                match fields.iter_mut().find(|(_, a)| same_field(a, &after)) {
+                    Some(field) => field.1 = after,
+                    None => fields.push((before, after)),
+                }
+            }
+            for (before, after) in fields {
+                self.log_line(&before, &after, false);
+            }
+        }
+
+        /// Applies `e` under `key`: no history, logged at once; under no key, an entry of its own, logged at once, after
+        /// closing the open entry; under the open entry's key, joining it; under another, closing it and opening its own.
+        fn record(&mut self, e: SetField, key: Option<HistoryKey>) {
+            if self.rule == Rule::DropsSetField {
+                return;
+            }
+            let after = e.edit.clone();
+            let before = self.apply(&after);
+            if e.no_history && self.rule != Rule::NoHistoryEntersHistory {
+                self.log_line(&before, &after, true);
+                if self.rule == Rule::NoHistoryClearsRedo {
+                    self.redo.clear();
+                }
+                return;
+            }
+            self.redo.clear();
+            let joins = key.is_some() && key == self.open;
+            if !joins {
+                self.close_open();
+            }
+            if key.is_none() {
+                self.log_line(&before, &after, e.no_history);
+            }
+            match self.undo.last_mut() {
+                Some(entry) if joins => entry.push((before, after)),
+                _ => self.undo.push(vec![(before, after)]),
+            }
+            self.open = key;
+        }
+    }
+
+    /// Whether two edits set the same field.
+    fn same_field(a: &Edit, b: &Edit) -> bool {
+        match (a, b) {
+            (Edit::Sim(a), Edit::Sim(b)) => std::mem::discriminant(a) == std::mem::discriminant(b),
+            (Edit::Render(a), Edit::Render(b)) => {
+                std::mem::discriminant(a) == std::mem::discriminant(b)
+            }
+            _ => false,
+        }
+    }
+
+    impl EngineInterface for Broken {
+        fn set_field(&mut self, e: SetField) {
+            self.record(e, None);
+        }
+
+        fn set_field_under(&mut self, e: SetField, key: HistoryKey) {
+            self.record(e, Some(key));
+        }
+
+        fn end_key(&mut self, key: HistoryKey) {
+            if self.open == Some(key) {
+                self.close_open();
+            }
+        }
+
+        fn snapshot(&mut self) -> Snapshot {
+            let log = if self.rule == Rule::LogRepeated {
+                self.all.append(&mut self.log);
+                self.all.clone()
+            } else {
+                std::mem::take(&mut self.log)
+            };
+            Snapshot {
+                sim: SimConfig {
+                    plane: self.plane.clone(),
+                    lock: self.lock.clone(),
+                    horizon: self.horizon.clone(),
+                    links: self.links.clone(),
+                    escape: self.escape.clone(),
+                    integrator: self.integrator,
+                    chart: Chart {
+                        window: self.window,
+                        mapping: Default::default(),
+                    },
+                    slice: Slice { frame: self.frame },
+                    ..sim()
+                },
+                render: RenderState {
+                    overlays: self.overlays.clone(),
+                    hover: self.hover.clone(),
+                    stain_graph: self.stain_graph.clone(),
+                    debug_view: self.debug_view,
+                    ..render(self.t)
+                },
+                tier: Tier {},
+                history: History {
+                    undo_depth: self.undo.len() as u32,
+                    redo_depth: self.redo.len() as u32,
+                },
+                precision: Precision {
+                    decode_switchover: false,
+                    at_f32_floor: false,
+                },
+                frame: FrameSummary {
+                    frame_ms: None,
+                    fps: None,
+                    quad_count: None,
+                    live_memory: None,
+                },
+                log,
+                legend: Legend::default(),
+                sample: None,
+            }
+        }
+
+        fn undo(&mut self) {
+            if self.rule == Rule::UndoIgnored {
+                return;
+            }
+            self.close_open();
+            if let Some(entry) = self.undo.pop() {
+                for (before, _) in entry.iter().rev() {
+                    self.apply(before);
+                }
+                self.redo.push(entry);
+            }
+        }
+
+        fn redo(&mut self) {
+            if self.rule == Rule::RedoIgnored {
+                return;
+            }
+            self.close_open();
+            if let Some(entry) = self.redo.pop() {
+                for (_, after) in &entry {
+                    self.apply(after);
+                }
+                self.undo.push(entry);
+            }
+        }
+    }
+
+    /// A stain graph as gui_state_contract §2 has the log write it, written here from its words: "each graph as its nodes
+    /// in id order, `id kind occupant` (a custom occupant written `custom`) with its params, if any, as `{name=value, …}`,
+    /// then its wires, each `from→to.port`", in brackets. The suite's own graphs carry no params of several components,
+    /// which §2 does not spell, so each value here is one number.
+    fn graph_text(g: &StainGraph) -> String {
+        let nodes: Vec<String> = g
+            .nodes()
+            .map(|n| {
+                let kind = match n.kind {
+                    NodeKind::Source => "source",
+                    NodeKind::Colour => "colour",
+                    NodeKind::Brightness => "brightness",
+                    NodeKind::Combiner => "combiner",
+                    NodeKind::Post => "post",
+                    NodeKind::Out => "out",
+                };
+                let occupant = match &n.occupant {
+                    Occupant::None => "none".to_owned(),
+                    Occupant::Field(f) => f.clone(),
+                    Occupant::Named(id) => id.clone(),
+                    Occupant::Custom(_) => "custom".to_owned(),
+                    Occupant::Pinned(p) => p.id.clone(),
+                };
+                let mut text = format!("{} {kind} {occupant}", n.id.0);
+                if !n.params.is_empty() {
+                    let ps: Vec<String> = n
+                        .params
+                        .iter()
+                        .map(|(k, v)| format!("{k}={}", v[0]))
+                        .collect();
+                    text += &format!(" {{{}}}", ps.join(", "));
+                }
+                text
+            })
+            .collect();
+        let wires: Vec<String> = g
+            .wires()
+            .iter()
+            .map(|w| format!("{}→{}.{}", w.from.0, w.to.0, w.port))
+            .collect();
+        format!("[{}; {}]", nodes.join(", "), wires.join(", "))
+    }
+
+    /// The cases that fail on a fresh double breaking `rule`, each run alone.
+    fn failing_cases(rule: Rule) -> Vec<&'static str> {
+        CASES
+            .iter()
+            .filter(|case| (case.check)(&mut Broken::new(rule)).is_err())
+            .map(|case| case.name)
+            .collect()
+    }
+
+    /// The suite fails on a double breaking `rule`, and its message names exactly the cases that fail.
+    fn check_fails_naming(rule: Rule) {
+        let failing = failing_cases(rule);
+        assert!(
+            !failing.is_empty(),
+            "no case of the suite catches a double that breaks {rule:?}"
+        );
+        let err = match conformance::run(|| Broken::new(rule)) {
+            Ok(ran) => panic!("the suite passed a double that breaks {rule:?}: {ran:?}"),
+            Err(e) => e,
+        };
+        for case in CASES {
+            let named = err.contains(case.name);
+            assert_eq!(
+                named,
+                failing.contains(&case.name),
+                "breaking {rule:?}: the failure {} case `{}`: {err}",
+                if named {
+                    "names the passing"
+                } else {
+                    "does not name the failing"
+                },
+                case.name
+            );
+        }
+    }
+
+    const BROKEN: [Rule; 11] = [
+        Rule::DropsSetField,
+        Rule::UndoIgnored,
+        Rule::RedoIgnored,
+        Rule::NoHistoryEntersHistory,
+        Rule::NoHistoryClearsRedo,
+        Rule::NoLog,
+        Rule::LogRepeated,
+        Rule::LogWarnNotInfo,
+        Rule::LogFromApp,
+        Rule::LogsOnlyHistoryEdits,
+        Rule::LogsTwice,
+    ];
+
+    #[test]
+    fn conformance_each_broken_rule_fails_naming_its_cases() {
+        // The double breaking nothing, written from the rules alone, passes: the suite asks nothing the rules don't.
+        if let Err(e) = conformance::run(|| Broken::new(Rule::None)) {
+            panic!("a double keeping every rule fails the suite: {e}");
+        }
+        for rule in BROKEN {
+            check_fails_naming(rule);
+        }
+    }
+
+    negative_control!(
+        conformance_each_broken_rule_fails_naming_its_cases,
+        "a double that breaks nothing must not be reported as failing",
+        expected = "no case of the suite catches a double that breaks None",
+        check_fails_naming(Rule::None)
+    );
+
+    // --- the real engine's history -------------------------------------------------------------------
+
+    /// Two edits, two undos, two redos; undo and redo past the ends do nothing; a new undoable edit clears redo; a
+    /// no-history edit leaves both depths as they were.
+    fn check_history(engine: &mut dyn EngineInterface) {
+        let t0 = t_of(&engine.snapshot());
+        engine.set_field(edit(1.0, false));
+        engine.set_field(edit(2.0, false));
+        let s = engine.snapshot();
+        assert_eq!((t_of(&s), depths(&s)), (2.0, (2, 0)), "after two edits");
+        engine.undo();
+        let s = engine.snapshot();
+        assert_eq!((t_of(&s), depths(&s)), (1.0, (1, 1)), "after one undo");
+        engine.undo();
+        engine.undo(); // past the end: nothing
+        let s = engine.snapshot();
+        assert_eq!(
+            (t_of(&s), depths(&s)),
+            (t0, (0, 2)),
+            "after undoing past the start"
+        );
+        engine.redo();
+        engine.redo();
+        engine.redo(); // past the end: nothing
+        let s = engine.snapshot();
+        assert_eq!(
+            (t_of(&s), depths(&s)),
+            (2.0, (2, 0)),
+            "after redoing past the end"
+        );
+        engine.undo();
+        engine.set_field(edit(5.0, true));
+        let s = engine.snapshot();
+        assert_eq!(
+            (t_of(&s), depths(&s)),
+            (5.0, (1, 1)),
+            "after a no-history edit"
+        );
+        engine.set_field(edit(9.0, false));
+        let s = engine.snapshot();
+        assert_eq!(
+            (t_of(&s), depths(&s)),
+            (9.0, (2, 0)),
+            "a new undoable edit did not clear redo"
+        );
+        engine.undo();
+        assert_eq!(
+            t_of(&engine.snapshot()),
+            5.0,
+            "undo did not return to the no-history edit's value"
+        );
+    }
+
+    #[test]
+    fn store_history() {
+        check_history(&mut store(0.0));
+        check_history(&mut store(-4.0));
+    }
+
+    negative_control!(
+        store_history,
+        "a store whose history takes no-history edits must fail the history check",
+        expected = "after a no-history edit",
+        check_history(&mut Broken::new(Rule::NoHistoryEntersHistory))
+    );
+
+    // --- the real engine's frame summary is absent ------------------------------------------------
+
+    fn check_frame_absent(s: &Snapshot) {
+        let f = &s.frame;
+        assert!(
+            f.frame_ms.is_none()
+                && f.fps.is_none()
+                && f.quad_count.is_none()
+                && f.live_memory.is_none(),
+            "the real engine serves a frame summary before it has a frame loop: {f:?}"
+        );
+    }
+
+    #[test]
+    fn store_frame_summary_absent() {
+        let mut s = store(0.0);
+        check_frame_absent(&s.snapshot());
+        s.set_field(edit(3.0, false));
+        check_frame_absent(&s.snapshot());
+    }
+
+    negative_control!(
+        store_frame_summary_absent,
+        "a snapshot carrying a frame time must fail",
+        expected = "serves a frame summary before it has a frame loop",
+        {
+            let mut snap = store(0.0).snapshot();
+            snap.frame.frame_ms = Some(4.1);
+            check_frame_absent(&snap)
+        }
+    );
+
+    // --- the log entry -------------------------------------------------------------------------------------
+
+    fn now_ms() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("after the epoch")
+            .as_millis() as u64
+    }
+
+    /// Each applied `SetField`, with history or not, logs one `info` entry from `contract`, oldest first, in the next
+    /// snapshot only; its message names the path and the values before and after, "(no history)" added when so marked;
+    /// its `at` is the wall-clock time it was applied.
+    fn check_log(engine: &mut dyn EngineInterface) {
+        let _ = engine.snapshot();
+        let start = now_ms();
+        engine.set_field(edit(1.5, false));
+        engine.set_field(edit(2.5, true));
+        let end = now_ms();
+        let s = engine.snapshot();
+        let contract: Vec<&LogEntry> = s
+            .log
+            .iter()
+            .filter(|e| e.source == Source::Contract)
+            .collect();
+        assert_eq!(
+            contract.len(),
+            2,
+            "two applied SetFields gave {} contract entries: {:?}",
+            contract.len(),
+            s.log
+        );
+        for e in &contract {
+            assert_eq!(
+                e.severity,
+                Severity::Info,
+                "a SetField's entry is not info: {e:?}"
+            );
+            assert!(
+            (start..=end).contains(&e.at),
+            "a SetField's entry is at {}, outside the wall-clock interval [{start}, {end}] ms it was applied in",
+            e.at
+        );
+        }
+        assert_eq!(
+            contract[0].message, "SetField Playhead.t 0 → 1.5",
+            "the first entry's message"
+        );
+        assert_eq!(
+            contract[1].message, "SetField Playhead.t 1.5 → 2.5 (no history)",
+            "the second entry's message"
+        );
+        assert!(
+            engine.snapshot().log.is_empty(),
+            "an entry rode in a second snapshot"
+        );
+    }
+
+    #[test]
+    fn store_logs_each_set_field() {
+        check_log(&mut store(0.0));
+    }
+
+    negative_control!(
+        store_logs_each_set_field,
+        "a store that logs only edits with history must fail",
+        expected = "two applied SetFields gave 1 contract entries",
+        check_log(&mut Broken::new(Rule::LogsOnlyHistoryEdits))
+    );
+
+    /// The console's names: gui_state_contract §2's lists, in their lowercase spelling.
+    fn check_names(severity: fn(Severity) -> &'static str, source: fn(Source) -> &'static str) {
+        let severities = [Severity::Error, Severity::Warn, Severity::Info].map(severity);
+        assert_eq!(
+            severities,
+            ["error", "warn", "info"],
+            "the severities' names"
+        );
+        let sources = [
+            Source::Stain,
+            Source::Integrator,
+            Source::Quadtree,
+            Source::Contract,
+            Source::App,
+        ]
+        .map(source);
+        assert_eq!(
+            sources,
+            ["stain", "integrator", "quadtree", "contract", "app"],
+            "the sources' names"
+        );
+    }
+
+    #[test]
+    fn log_names() {
+        check_names(Severity::name, Source::name);
+    }
+
+    negative_control!(
+        log_names,
+        "a severity named `warning`, not `warn`, must fail",
+        expected = "the severities' names",
+        check_names(
+            |s| match s {
+                Severity::Warn => "warning",
+                other => other.name(),
+            },
+            Source::name
+        )
+    );
+}
+
+/// The horizon field's path and its log entry.
+/// - gui_state_contract §2, "Time, the overlay set, the hover…": `SimConfig`'s horizon is `Horizon { t: f64 }`; "Its
+///   `SetField` path is `SimField::Horizon`, the whole `Horizon` in one edit, a sim key and undoable … logged
+///   as \"SetField Horizon.t before → after\"; the Run window's `T_horizon` sends it (\"Contract fields\")".
+/// - gui_state_contract §2, "The log entry": every engine logs each `SetField` it applies as one `info` entry from
+///   `contract`, "(no history)" added for an edit so marked; one undo history, and an edit marked
+///   "no history" never enters it.
+/// - the conformance suite, defined once beside the contract, holds a case for each path (
+///   "Contract fields"), and a double that drops the horizon's edits fails it, naming that case.
+///
+/// Each check is run on the real engine's `StateStore`, and its control runs the same check on a store that
+/// drops the horizon's edits, or on an input that differs in the one respect the contract turns on.
+mod horizon_conformance {
+    use crate::contract::conformance;
+    use crate::contract::interface::EngineInterface;
+    use crate::contract::log::{Severity, Source};
+    use crate::contract::render_state::{
+        Hover, Overlays, Palette, Playhead, RenderState, StainGraph,
+    };
+    use crate::contract::set_field::{Edit, HistoryKey, SetField, SimField};
+    use crate::contract::sim_config::{
+        Chart, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane, Quality,
+        SimConfig, Slice,
+    };
+    use crate::contract::snapshot::Snapshot;
+    use crate::contract::store::StateStore;
+    use validation::negative_control;
+
+    /// A `SimConfig` at the default horizon, `T = 50` (render_gui_spec §G5), with every other field set off its
+    /// zero so an edit that touches another field shows.
+    fn sim() -> SimConfig {
+        SimConfig {
+            chart: Chart {
+                window: crate::contract::sim_config::Window::SQUARE,
+                mapping: Default::default(),
+            },
+            plane: Plane {
+                z0: [0.25; 8],
+                q1: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                q2: [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            },
+            slice: Slice {
+                // The slice frame, at its defaults: the normal and both targets z_q3.
+                frame: crate::contract::sim_config::SliceFrame::along(
+                    crate::contract::sim_config::Z_Q3,
+                ),
+            },
+            lock: Lock {
+                locked: true,
+                z_locked: [0.5; 8],
+            },
+            links: Links::defaults(),
+            integrator: Integrator::default(),
+            kernel_variant: KernelVariant::Physics,
+            horizon: Horizon { t: 50.0 },
+            collision: Collision::default(),
+            escape: Default::default(),
+            quality: Quality {},
+        }
+    }
+
+    fn render() -> RenderState {
+        RenderState {
+            stain_graph: StainGraph::new(),
+            overlays: Overlays::default(),
+            hover: Hover::default(),
+            palette: Palette {},
+            playhead: Playhead { t: 3.5 },
+            debug_view: false,
+        }
+    }
+
+    fn store() -> StateStore {
+        StateStore::new(sim(), render())
+    }
+
+    fn horizon(t: f64, no_history: bool) -> SetField {
+        SetField {
+            edit: Edit::Sim(SimField::Horizon(Horizon { t })),
+            no_history,
+        }
+    }
+
+    /// The real store, dropping every horizon edit: the controls' engine.
+    struct DropsHorizon(StateStore);
+
+    impl EngineInterface for DropsHorizon {
+        fn set_field(&mut self, edit: SetField) {
+            if !matches!(edit.edit, Edit::Sim(SimField::Horizon(_))) {
+                self.0.set_field(edit);
+            }
+        }
+        // The history key's methods, forwarded as `set_field` is, so the suite's key cases run on the store.
+        fn set_field_under(&mut self, edit: SetField, key: HistoryKey) {
+            if !matches!(edit.edit, Edit::Sim(SimField::Horizon(_))) {
+                self.0.set_field_under(edit, key);
+            }
+        }
+        fn end_key(&mut self, key: HistoryKey) {
+            self.0.end_key(key);
+        }
+        fn snapshot(&mut self) -> Snapshot {
+            self.0.snapshot()
+        }
+        fn undo(&mut self) {
+            self.0.undo();
+        }
+        fn redo(&mut self) {
+            self.0.redo();
+        }
+    }
+
+    /// The contract messages of `s`'s log: `info` from `contract`, each checked to be so.
+    fn contract_messages(s: &Snapshot) -> Vec<String> {
+        s.log
+            .iter()
+            .filter(|e| e.source == Source::Contract)
+            .inspect(|e| assert_eq!(e.severity, Severity::Info, "a SetField's entry: {e:?}"))
+            .map(|e| e.message.clone())
+            .collect()
+    }
+
+    /// The horizon's path on `engine`, starting at `sim`'s `T = 50`: an edit to 120 shows in the next snapshot,
+    /// touching nothing else of `SimConfig` or `RenderState`; it enters the history and is logged with its before and
+    /// after; undo restores 50 and redo reapplies 120.
+    fn check_horizon_path(engine: &mut dyn EngineInterface) {
+        let first = engine.snapshot();
+        assert_eq!(first.sim.horizon, Horizon { t: 50.0 }, "the start");
+        let depth = first.history.undo_depth;
+        engine.set_field(horizon(120.0, false));
+        let s = engine.snapshot();
+        assert_eq!(
+            s.sim.horizon,
+            Horizon { t: 120.0 },
+            "the horizon after its SetField"
+        );
+        assert_eq!(
+            (&s.sim.plane, &s.sim.lock, s.sim.kernel_variant),
+            (&first.sim.plane, &first.sim.lock, first.sim.kernel_variant),
+            "a horizon SetField moved another SimConfig field"
+        );
+        assert_eq!(
+            s.render.playhead, first.render.playhead,
+            "a horizon SetField moved the playhead"
+        );
+        assert_eq!(
+            (s.history.undo_depth, s.history.redo_depth),
+            (depth + 1, 0),
+            "a horizon SetField is undoable"
+        );
+        assert_eq!(
+            contract_messages(&s),
+            ["SetField Horizon.t 50 → 120"],
+            "the horizon SetField's log line"
+        );
+        engine.undo();
+        let s = engine.snapshot();
+        assert_eq!(s.sim.horizon, Horizon { t: 50.0 }, "the horizon after undo");
+        engine.redo();
+        assert_eq!(
+            engine.snapshot().sim.horizon,
+            Horizon { t: 120.0 },
+            "the horizon after redo"
+        );
+    }
+
+    #[test]
+    fn horizon_set_field_shows_logs_and_undoes() {
+        check_horizon_path(&mut store());
+    }
+
+    negative_control!(
+        horizon_set_field_shows_logs_and_undoes,
+        "a store that drops the horizon's SetField must fail",
+        expected = "the horizon after its SetField",
+        check_horizon_path(&mut DropsHorizon(store()))
+    );
+
+    /// A horizon edit marked "no history" is applied and logged with "(no history)", and leaves both depths as they were;
+    /// undo then goes past it to the edit before.
+    fn check_no_history(engine: &mut dyn EngineInterface) {
+        engine.set_field(horizon(80.0, false));
+        let _ = engine.snapshot();
+        engine.set_field(horizon(150.0, true));
+        let s = engine.snapshot();
+        assert_eq!(s.sim.horizon.t, 150.0, "the no-history horizon edit");
+        assert_eq!(
+            (s.history.undo_depth, s.history.redo_depth),
+            (1, 0),
+            "a no-history horizon edit entered the history"
+        );
+        assert_eq!(
+            contract_messages(&s),
+            ["SetField Horizon.t 80 → 150 (no history)"],
+            "the no-history horizon edit's log line"
+        );
+        engine.undo();
+        assert_eq!(
+            engine.snapshot().sim.horizon.t,
+            50.0,
+            "undo after a no-history horizon edit"
+        );
+    }
+
+    #[test]
+    fn horizon_no_history_edit_stays_out_of_the_history() {
+        check_no_history(&mut store());
+    }
+
+    negative_control!(
+        horizon_no_history_edit_stays_out_of_the_history,
+        "a store that drops the horizon's SetField must fail",
+        expected = "the no-history horizon edit",
+        check_no_history(&mut DropsHorizon(store()))
+    );
+
+    /// The conformance suite, run on `make`, fails, and its failure names the horizon's case and no other.
+    fn check_suite_names_the_horizon<E: EngineInterface>(make: impl FnMut() -> E) {
+        let err = match conformance::run(make) {
+            Ok(ran) => panic!("the suite passed: {ran:?}"),
+            Err(e) => e,
+        };
+        let horizon_cases: Vec<&str> = conformance::CASES
+            .iter()
+            .map(|c| c.name)
+            .filter(|n| n.contains("horizon"))
+            .collect();
+        assert_eq!(
+            horizon_cases.len(),
+            1,
+            "the suite holds one horizon case: {horizon_cases:?}"
+        );
+        for case in conformance::CASES {
+            assert_eq!(
+                err.contains(case.name),
+                case.name == horizon_cases[0],
+                "case `{}` named or not named wrongly: {err}",
+                case.name
+            );
+        }
+    }
+
+    #[test]
+    fn conformance_a_store_dropping_the_horizon_fails_the_horizon_case_alone() {
+        // The real store passes it, from the mock's horizon or another (the case must move the horizon from any start).
+        for t in [50.0, 120.0, 150.0, 200.0] {
+            let r = conformance::run(|| {
+                let mut s = store();
+                s.set_field(horizon(t, true));
+                let _ = s.snapshot();
+                s
+            });
+            assert!(
+                r.is_ok(),
+                "the real store fails the suite from T = {t}: {r:?}"
+            );
+        }
+        for t in [50.0, 120.0, 150.0] {
+            check_suite_names_the_horizon(move || {
+                let mut s = store();
+                s.set_field(horizon(t, true));
+                let _ = s.snapshot();
+                DropsHorizon(s)
+            });
+        }
+    }
+
+    negative_control!(
+        conformance_a_store_dropping_the_horizon_fails_the_horizon_case_alone,
+        "the real store, which keeps the horizon's edits, must pass the suite",
+        expected = "the suite passed",
+        check_suite_names_the_horizon(store)
+    );
+}
+
+/// The stain graph as a render field, its log entry and its history.
+/// - gui_state_contract §2, "The stain graph": `RenderState`'s stain graph is §5's graph object, its nodes each
+///   `{ id, kind, occupant, params }` and its wires each `{ from, to, port }`, `port` a u32; "It serialises
+///   with `RenderState` as `{ nodes, wires }`, in id order; the default is the backbone alone, the combiner wired to
+///   `OUT`". "Its `SetField` path is `RenderField::StainGraph`, the whole graph in one edit, undoable", "logged
+///   as \"SetField StainGraph [before] → [after]\", each graph as its nodes in id order, `id kind occupant` (a custom
+///   occupant written `custom`) with its params, if any, as `{name=value, …}`, then its wires, each `from→to.port`".
+///   "A node's place on the editor's canvas, the canvas's pan and zoom, and which nodes are selected are the editor's
+///   own, not the graph's": the serialised graph carries none of them.
+/// - gui_state_contract §5: node ids, wires and per-node params are the stain's data, and they serialise with
+///   `RenderState`.
+/// - re-run: the one conformance suite has a case for the new path ("Contract fields"), and a
+///   double that drops the stain graph's edits fails it, naming that case.
+///
+/// Each check runs on the real engine's `StateStore`; its control runs the same check on an input that differs
+/// in the one respect the contract turns on.
+mod stain_graph_conformance {
+    use crate::contract::conformance;
+    use crate::contract::interface::EngineInterface;
+    use crate::contract::log::{Severity, Source};
+    use crate::contract::render_state::{
+        Hover, NodeId, NodeKind, Occupant, Overlays, Palette, Playhead, RenderState, StainGraph,
+        Wire,
+    };
+    use crate::contract::set_field::{Edit, HistoryKey, RenderField, SetField};
+    use crate::contract::sim_config::{
+        Chart, Collision, Horizon, Integrator, KernelVariant, Latent, Links, Lock, Plane, Quality,
+        SimConfig, Slice,
+    };
+    use crate::contract::snapshot::Snapshot;
+    use crate::contract::store::StateStore;
+    use serde_json::Value;
+    use validation::negative_control;
+
+    const ZERO: Latent = [0.0; 8];
+
+    fn sim() -> SimConfig {
+        SimConfig {
+            chart: Chart {
+                window: crate::contract::sim_config::Window::SQUARE,
+                mapping: Default::default(),
+            },
+            plane: Plane {
+                z0: ZERO,
+                q1: ZERO,
+                q2: ZERO,
+            },
+            slice: Slice {
+                // The slice frame, at its defaults: the normal and both targets z_q3.
+                frame: crate::contract::sim_config::SliceFrame::along(
+                    crate::contract::sim_config::Z_Q3,
+                ),
+            },
+            lock: Lock {
+                locked: false,
+                z_locked: ZERO,
+            },
+            links: Links::defaults(),
+            integrator: Integrator::default(),
+            kernel_variant: KernelVariant::Physics,
+            horizon: Horizon { t: 0.0 },
+            collision: Collision::default(),
+            escape: Default::default(),
+            quality: Quality {},
+        }
+    }
+
+    fn render(graph: StainGraph) -> RenderState {
+        RenderState {
+            stain_graph: graph,
+            overlays: Overlays::default(),
+            hover: Hover::default(),
+            palette: Palette {},
+            playhead: Playhead { t: 0.0 },
+            debug_view: false,
+        }
+    }
+
+    fn store() -> StateStore {
+        StateStore::new(sim(), render(StainGraph::new()))
+    }
+
+    /// A custom brightness occupant declaring one scalar uniform, `fade`, in `[0, 1]` (the lowering contract's
+    /// `@uniform` line).
+    const FADE_WGSL: &str = "// @input t [0, 50]
+// @uniform fade: f32 = 0.25 [0, 1]
+fn brightness(ctx: Ctx) -> f32 {
+    return mix(1.0, fade, clamp(ctx.inputs[0].x / 50.0, 0.0, 1.0));
+}
+";
+
+    /// A graph past the backbone: a source feeding a built-in colour into the combiner's colour port, and a second
+    /// source feeding a custom brightness, its `fade` set, into the brightness port.
+    fn stained() -> (StainGraph, [NodeId; 4]) {
+        let mut g = StainGraph::new();
+        let combiner = NodeId(0);
+        let s1 = g
+            .add(NodeKind::Source, Occupant::Field("ftle".into()))
+            .unwrap();
+        let colour = g
+            .add(NodeKind::Colour, Occupant::Named("outcome_state".into()))
+            .unwrap();
+        let s2 = g
+            .add(NodeKind::Source, Occupant::Field("t_end_step".into()))
+            .unwrap();
+        let fade = g
+            .add(NodeKind::Brightness, Occupant::Custom(FADE_WGSL.into()))
+            .unwrap();
+        g.connect(s1, colour, 0).unwrap();
+        g.connect(colour, combiner, 0).unwrap();
+        g.connect(s2, fade, 0).unwrap();
+        g.connect(fade, combiner, 1).unwrap();
+        g.set_param(fade, "fade", vec![0.5]).unwrap();
+        (g, [s1, colour, s2, fade])
+    }
+
+    // --- §2: the graph's serialised shape -------------------------------------------------------------------------------
+
+    /// The graph's JSON, as it serialises inside `RenderState`.
+    fn graph_json(r: &RenderState) -> Value {
+        let v = serde_json::to_value(r).expect("RenderState serialises");
+        v.get("stain_graph")
+            .cloned()
+            .expect("RenderState carries `stain_graph`")
+    }
+
+    fn keys(v: &Value) -> Vec<String> {
+        let mut k: Vec<String> = v.as_object().expect("an object").keys().cloned().collect();
+        k.sort();
+        k
+    }
+
+    /// §2's shape: `{ nodes, wires }`; each node exactly `{ id, kind, occupant, params }` (no place on the canvas, no
+    /// selection), in id order; each wire exactly `{ from, to, port }`, `port` a non-negative integer within u32.
+    fn check_shape(g: &Value) {
+        assert_eq!(
+            keys(g),
+            ["nodes", "wires"],
+            "the graph is not {{ nodes, wires }}: {g}"
+        );
+        let nodes = g["nodes"].as_array().expect("nodes is a list");
+        let ids: Vec<u64> = nodes
+            .iter()
+            .map(|n| {
+                // `fields` is a field source's field, by name, beside its params.
+                let own: Vec<String> = keys(n).into_iter().filter(|k| k != "fields").collect();
+                assert_eq!(
+                    own,
+                    ["id", "kind", "occupant", "params"],
+                    "a node is not {{ id, kind, occupant, params }}: {n}"
+                );
+                n["id"].as_u64().expect("a node id is a number")
+            })
+            .collect();
+        let mut sorted = ids.clone();
+        sorted.sort_unstable();
+        assert_eq!(ids, sorted, "the nodes are not in id order: {ids:?}");
+        for w in g["wires"].as_array().expect("wires is a list") {
+            assert_eq!(
+                keys(w),
+                ["from", "port", "to"],
+                "a wire is not {{ from, to, port }}: {w}"
+            );
+            let port = w["port"]
+                .as_u64()
+                .expect("a wire's port is a non-negative integer");
+            assert!(
+                port <= u64::from(u32::MAX),
+                "a wire's port is past u32: {w}"
+            );
+        }
+    }
+
+    #[test]
+    fn stain_graph_serialises_as_nodes_and_wires_in_id_order() {
+        let (g, _) = stained();
+        let v = graph_json(&render(g.clone()));
+        check_shape(&v);
+        let kinds: Vec<&str> = v["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["kind"].as_str().expect("a kind is a name"))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                "combiner",
+                "out",
+                "source",
+                "colour",
+                "source",
+                "brightness"
+            ],
+            "the nodes' kinds by id"
+        );
+        // The per-node params serialise with the graph (§5): the fade's value, one number per component.
+        assert_eq!(v["nodes"][5]["params"]["fade"], serde_json::json!([0.5]));
+        // It reads back as the same graph, with RenderState.
+        let text = serde_json::to_string(&render(g.clone())).unwrap();
+        let back: RenderState = serde_json::from_str(&text).expect("RenderState reads back");
+        assert_eq!(back.stain_graph, g, "the graph did not round-trip");
+        // the in-port's position is a u32 in the type itself.
+        let w: Wire = g.wires()[0];
+        let _: u32 = w.port;
+    }
+
+    negative_control!(
+        stain_graph_serialises_as_nodes_and_wires_in_id_order,
+        "a node carrying its canvas place must fail the graph's shape",
+        expected = "a node is not",
+        {
+            let mut v = graph_json(&render(StainGraph::new()));
+            v["nodes"][0]["pos"] = serde_json::json!([24.0, 64.0]);
+            check_shape(&v)
+        }
+    );
+
+    /// The default graph is the backbone alone: the combiner wired into `OUT`, nothing else.
+    fn check_backbone(v: &Value) {
+        check_shape(v);
+        let nodes = v["nodes"].as_array().unwrap();
+        let kinds: Vec<&str> = nodes.iter().map(|n| n["kind"].as_str().unwrap()).collect();
+        assert_eq!(
+            kinds,
+            ["combiner", "out"],
+            "the default graph is not the backbone alone"
+        );
+        let (combiner, out) = (&nodes[0]["id"], &nodes[1]["id"]);
+        let wires = v["wires"].as_array().unwrap();
+        assert_eq!(wires.len(), 1, "the backbone has one wire: {v}");
+        assert_eq!(
+            (&wires[0]["from"], &wires[0]["to"]),
+            (combiner, out),
+            "the backbone's wire is not combiner → OUT: {v}"
+        );
+    }
+
+    #[test]
+    fn stain_graph_default_is_the_backbone_alone() {
+        check_backbone(&graph_json(&render(StainGraph::new())));
+        let mut s = store();
+        check_backbone(&graph_json(&s.snapshot().render));
+    }
+
+    negative_control!(
+        stain_graph_default_is_the_backbone_alone,
+        "a graph past the backbone must not pass as the default",
+        expected = "the default graph is not the backbone alone",
+        check_backbone(&graph_json(&render(stained().0)))
+    );
+
+    // --- §2: the SetField path, undoable, and its log line ----------------------------------------------------------------
+
+    fn graph_edit(g: StainGraph, no_history: bool) -> SetField {
+        SetField {
+            edit: Edit::Render(RenderField::StainGraph(g)),
+            no_history,
+        }
+    }
+
+    /// A graph as §2 has the log write it, from its words: in brackets, its nodes in id order, `id kind occupant`, a
+    /// custom occupant `custom`, its params, if any, `{name=value, …}`; then `; ` and its wires, each `from→to.port`. The
+    /// graphs here carry only one-number params, whose writing §2 spells.
+    fn logged(g: &StainGraph) -> String {
+        let nodes: Vec<String> = g
+            .nodes()
+            .map(|n| {
+                let kind = serde_json::to_value(n.kind).unwrap();
+                let occupant = match &n.occupant {
+                    Occupant::None => "none".to_owned(),
+                    Occupant::Field(f) => f.clone(),
+                    Occupant::Named(b) => b.clone(),
+                    Occupant::Custom(_) => "custom".to_owned(),
+                    Occupant::Pinned(p) => p.id.clone(),
+                };
+                let mut s = format!("{} {} {occupant}", n.id.0, kind.as_str().unwrap());
+                if !n.params.is_empty() {
+                    let ps: Vec<String> = n
+                        .params
+                        .iter()
+                        .map(|(k, v)| format!("{k}={}", v[0]))
+                        .collect();
+                    s += &format!(" {{{}}}", ps.join(", "));
+                }
+                s
+            })
+            .collect();
+        let wires: Vec<String> = g
+            .wires()
+            .iter()
+            .map(|w| format!("{}→{}.{}", w.from.0, w.to.0, w.port))
+            .collect();
+        format!("[{}; {}]", nodes.join(", "), wires.join(", "))
+    }
+
+    fn graph_of(s: &Snapshot) -> &StainGraph {
+        &s.render.stain_graph
+    }
+
+    /// The edit shows in the next snapshot, is one undo step, undo restores the graph before and redo the edit; the
+    /// entry logged is one `info` from `contract` reading §2's line; nothing else of `RenderState` moves.
+    fn check_path(engine: &mut dyn EngineInterface) {
+        let first = engine.snapshot();
+        let before = graph_of(&first).clone();
+        let depth = first.history.undo_depth;
+        let (after, _) = stained();
+        assert_ne!(before, after, "the test's edit must change the graph");
+        engine.set_field(graph_edit(after.clone(), false));
+        let s = engine.snapshot();
+        assert_eq!(graph_of(&s), &after, "the graph after its SetField");
+        assert_eq!(
+            s.render.overlays, first.render.overlays,
+            "the overlays moved"
+        );
+        assert_eq!(
+            s.render.playhead, first.render.playhead,
+            "the playhead moved"
+        );
+        assert_eq!(
+            s.history.undo_depth,
+            depth + 1,
+            "the edit is not one undo step"
+        );
+        let line = format!(
+            "SetField StainGraph {} → {}",
+            logged(&before),
+            logged(&after)
+        );
+        let entries: Vec<_> = s
+            .log
+            .iter()
+            .filter(|e| e.message.starts_with("SetField StainGraph"))
+            .collect();
+        assert_eq!(entries.len(), 1, "one entry per edit: {:?}", s.log);
+        assert_eq!(entries[0].message, line, "the log line is not §2's");
+        assert_eq!(
+            (entries[0].severity, entries[0].source),
+            (Severity::Info, Source::Contract),
+            "the entry is not an info from contract"
+        );
+        engine.undo();
+        assert_eq!(
+            graph_of(&engine.snapshot()),
+            &before,
+            "undo did not restore the graph"
+        );
+        engine.redo();
+        assert_eq!(
+            graph_of(&engine.snapshot()),
+            &after,
+            "redo did not reapply the graph"
+        );
+    }
+
+    #[test]
+    fn stain_graph_set_field_shows_undoes_and_logs() {
+        check_path(&mut store());
+        // After an earlier graph edit too.
+        let mut s = store();
+        s.set_field(graph_edit(StainGraph::new(), false));
+        let _ = s.snapshot();
+        check_path(&mut s);
+    }
+
+    /// The store, but each stain graph edit is dropped.
+    struct DropsGraph(StateStore);
+
+    impl EngineInterface for DropsGraph {
+        fn set_field(&mut self, e: SetField) {
+            if !matches!(e.edit, Edit::Render(RenderField::StainGraph(_))) {
+                self.0.set_field(e);
+            }
+        }
+        // The history key's methods, forwarded as `set_field` is, so the suite's key cases run on the store.
+        fn set_field_under(&mut self, e: SetField, key: HistoryKey) {
+            if !matches!(e.edit, Edit::Render(RenderField::StainGraph(_))) {
+                self.0.set_field_under(e, key);
+            }
+        }
+        fn end_key(&mut self, key: HistoryKey) {
+            self.0.end_key(key);
+        }
+        fn snapshot(&mut self) -> Snapshot {
+            self.0.snapshot()
+        }
+        fn undo(&mut self) {
+            self.0.undo()
+        }
+        fn redo(&mut self) {
+            self.0.redo()
+        }
+    }
+
+    negative_control!(
+        stain_graph_set_field_shows_undoes_and_logs,
+        "a store dropping the graph's edits must fail the path's check",
+        expected = "the graph after its SetField",
+        check_path(&mut DropsGraph(store()))
+    );
+
+    /// The log writes a custom occupant `custom`, never its WGSL, and a param as `{name=value}`.
+    fn check_custom_written(message: &str) {
+        assert!(
+            message.contains("5 brightness custom {fade=0.5}"),
+            "the custom brightness is not written `5 brightness custom {{fade=0.5}}`: {message}"
+        );
+        assert!(
+            !message.contains("fn brightness"),
+            "the log carries the custom occupant's WGSL: {message}"
+        );
+        assert!(
+            message.contains("5→0.1") && message.contains("3→0.0"),
+            "the wires into the combiner: {message}"
+        );
+    }
+
+    #[test]
+    fn stain_graph_log_writes_custom_and_params() {
+        let mut s = store();
+        s.set_field(graph_edit(stained().0, false));
+        let snap = s.snapshot();
+        let entry = snap
+            .log
+            .iter()
+            .find(|e| e.message.starts_with("SetField StainGraph"))
+            .expect("the edit is logged");
+        check_custom_written(&entry.message);
+    }
+
+    negative_control!(
+        stain_graph_log_writes_custom_and_params,
+        "a line carrying the WGSL must fail",
+        expected = "the custom brightness is not written",
+        check_custom_written(&format!("SetField StainGraph [5 brightness {FADE_WGSL}]"))
+    );
+
+    // --- the suite's case for the path ---------------------------------------------------------------------
+
+    fn check_suite_catches<E: EngineInterface>(make: impl FnMut() -> E) {
+        let err = match conformance::run(make) {
+            Ok(ran) => {
+                panic!("the suite passed a double that drops the stain graph's edits: {ran:?}")
+            }
+            Err(e) => e,
+        };
+        let named: Vec<&str> = conformance::CASES
+            .iter()
+            .map(|c| c.name)
+            .filter(|n| err.contains(n))
+            .collect();
+        assert!(!named.is_empty(), "the failure names no case: {err}");
+        assert!(
+            named.iter().all(|n| n.contains("stain")),
+            "dropping only the graph's edits fails cases not about the graph: {named:?}"
+        );
+    }
+
+    #[test]
+    fn conformance_has_a_stain_graph_case() {
+        conformance::run(store).unwrap_or_else(|e| panic!("the real engine fails the suite: {e}"));
+        check_suite_catches(|| DropsGraph(store()));
+    }
+
+    negative_control!(
+        conformance_has_a_stain_graph_case,
+        "the conforming store, run through the same check, must be reported as passing",
+        expected = "the suite passed a double that drops",
+        check_suite_catches(store)
+    );
+}
+
+/// A drag's one history entry and one log line.
+/// - gui_state_contract §2, "A drag coalesces into one history entry, its edits applied live": a drag
+///   "sends its edit every frame the value changes, at most one per frame, each marked with the drag's key; the history
+///   keeps one entry per key, its before the value at the drag's start and its after the last value sent, and the
+///   console logs it once, when the drag ends. An edit with a new key, or none, closes the entry."
+/// - "The console logs a drag once, at its end, as one \"SetField … before → after\" line, not a line per
+///   frame"; playback's "no history" edits never enter the history.
+/// - re-run: the one conformance suite holds the key's cases, so an engine that keeps no history keys (the
+///   interface's default, each keyed edit an entry of its own) fails it, naming those cases and no other.
+///
+/// Each check runs on the real engine's `StateStore`; its control runs the same check on a store that ignores
+/// the keys, or on the trace such a store would leave.
+mod drag_conformance {
+    use crate::contract::conformance;
+    use crate::contract::interface::EngineInterface;
+    use crate::contract::log::{Severity, Source};
+    use crate::contract::render_state::{
+        Hover, Overlays, Palette, Playhead, RenderState, StainGraph,
+    };
+    use crate::contract::set_field::{Edit, HistoryKey, RenderField, SetField, SimField};
+    use crate::contract::sim_config::{
+        Chart, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane, Quality,
+        SimConfig, Slice,
+    };
+    use crate::contract::snapshot::Snapshot;
+    use crate::contract::store::StateStore;
+    use validation::negative_control;
+
+    fn sim() -> SimConfig {
+        SimConfig {
+            chart: Chart {
+                window: crate::contract::sim_config::Window::SQUARE,
+                mapping: Default::default(),
+            },
+            plane: Plane {
+                z0: [0.0; 8],
+                q1: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                q2: [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            },
+            slice: Slice {
+                frame: crate::contract::sim_config::SliceFrame::along(
+                    crate::contract::sim_config::Z_Q3,
+                ),
+            },
+            lock: Lock {
+                locked: false,
+                z_locked: [0.0; 8],
+            },
+            links: Links::defaults(),
+            integrator: Integrator::default(),
+            kernel_variant: KernelVariant::Physics,
+            horizon: Horizon { t: 50.0 },
+            collision: Collision::default(),
+            escape: Default::default(),
+            quality: Quality {},
+        }
+    }
+
+    fn render() -> RenderState {
+        RenderState {
+            stain_graph: StainGraph::new(),
+            overlays: Overlays::default(),
+            hover: Hover::default(),
+            palette: Palette {},
+            playhead: Playhead { t: 0.0 },
+            debug_view: false,
+        }
+    }
+
+    fn store() -> StateStore {
+        StateStore::new(sim(), render())
+    }
+
+    fn playhead(t: f64, no_history: bool) -> SetField {
+        SetField {
+            edit: Edit::Render(RenderField::Playhead(Playhead { t })),
+            no_history,
+        }
+    }
+
+    fn horizon(t: f64) -> SetField {
+        SetField {
+            edit: Edit::Sim(SimField::Horizon(Horizon { t })),
+            no_history: false,
+        }
+    }
+
+    /// The contract's lines in a snapshot's log, each checked to be an `info` entry (gui_state_contract §2).
+    fn lines(s: &Snapshot) -> Vec<String> {
+        s.log
+            .iter()
+            .filter(|e| e.source == Source::Contract)
+            .inspect(|e| assert_eq!(e.severity, Severity::Info, "a SetField's entry: {e:?}"))
+            .map(|e| e.message.clone())
+            .collect()
+    }
+
+    /// The real store, ignoring every history key: each keyed edit an entry of its own, logged at once, as the
+    /// interface's default does. The controls' engine.
+    struct IgnoresKeys(StateStore);
+
+    impl EngineInterface for IgnoresKeys {
+        fn set_field(&mut self, edit: SetField) {
+            self.0.set_field(edit);
+        }
+        fn snapshot(&mut self) -> Snapshot {
+            self.0.snapshot()
+        }
+        fn undo(&mut self) {
+            self.0.undo();
+        }
+        fn redo(&mut self) {
+            self.0.redo();
+        }
+    }
+
+    /// What a ten-frame drag of the playhead under one key left: the lines and the depth after each frame, the lines and
+    /// the depth at its end, the playhead after one undo and after one redo.
+    #[derive(Debug, Clone)]
+    struct Drag {
+        during: Vec<(Vec<String>, u32)>,
+        end_lines: Vec<String>,
+        end_depth: u32,
+        undone: f64,
+        redone: f64,
+    }
+
+    /// The drag `0 → 1 → … → 10` of the playhead under `key`, one edit a frame, a no-history clock tick at frame 5.
+    fn drag(engine: &mut dyn EngineInterface, key: HistoryKey) -> Drag {
+        let _ = engine.snapshot();
+        let mut during = Vec::new();
+        for k in 1..=10 {
+            engine.set_field_under(playhead(f64::from(k), false), key);
+            let s = engine.snapshot();
+            let mut l = lines(&s);
+            if k == 5 {
+                // The clock's advance during the drag: logged at once, marked, and out of the history.
+                engine.set_field(playhead(5.5, true));
+                let s = engine.snapshot();
+                l.extend(lines(&s));
+                engine.set_field_under(playhead(5.0, false), key);
+                l.extend(lines(&engine.snapshot()));
+            }
+            during.push((l, s.history.undo_depth));
+        }
+        engine.end_key(key);
+        let end = engine.snapshot();
+        engine.undo();
+        let undone = engine.snapshot().render.playhead.t;
+        engine.redo();
+        let redone = engine.snapshot().render.playhead.t;
+        Drag {
+            during,
+            end_lines: lines(&end),
+            end_depth: end.history.undo_depth,
+            undone,
+            redone,
+        }
+    }
+
+    /// One entry from the drag's first frame; no line while it runs but the clock's own, marked; one line at its end, the
+    /// value at its start to the last sent; one undo restores the start, one redo the last value.
+    fn check_drag(d: &Drag) {
+        for (k, (l, depth)) in d.during.iter().enumerate() {
+            assert_eq!(*depth, 1, "frame {}: the drag is one entry", k + 1);
+            let want: Vec<String> = if k == 4 {
+                vec!["SetField Playhead.t 5 → 5.5 (no history)".to_owned()]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(
+                l,
+                &want,
+                "frame {}: the lines logged during the drag",
+                k + 1
+            );
+        }
+        assert_eq!(
+            d.end_lines,
+            vec!["SetField Playhead.t 0 → 10".to_owned()],
+            "the drag's one line, at its end"
+        );
+        assert_eq!(d.end_depth, 1, "the drag is one undo entry");
+        assert_eq!(
+            d.undone, 0.0,
+            "one undo restores the value at the drag's start"
+        );
+        assert_eq!(d.redone, 10.0, "one redo reapplies the last value sent");
+    }
+
+    #[test]
+    fn history_key_a_drag_is_one_entry_and_one_line_at_its_end() {
+        check_drag(&drag(&mut store(), HistoryKey(7)));
+    }
+
+    negative_control!(
+        history_key_a_drag_is_one_entry_and_one_line_at_its_end,
+        "a store ignoring history keys pushes an entry and logs a line each frame",
+        expected = "frame 1: the lines logged during the drag",
+        check_drag(&drag(&mut IgnoresKeys(store()), HistoryKey(7)))
+    );
+
+    /// A command of two fields under one key, the horizon then the playhead: one entry; when the next key's edit closes
+    /// it, one line for each field it set; one undo restores both.
+    fn check_command(engine: &mut dyn EngineInterface) {
+        let _ = engine.snapshot();
+        let (cmd, next) = (HistoryKey(1), HistoryKey(2));
+        engine.set_field_under(horizon(80.0), cmd);
+        engine.set_field_under(playhead(1.0, false), cmd);
+        engine.set_field_under(horizon(90.0), cmd);
+        let s = engine.snapshot();
+        assert_eq!(s.history.undo_depth, 1, "the command is one entry");
+        assert!(lines(&s).is_empty(), "the command logged before it closed");
+        engine.set_field_under(playhead(2.0, false), next);
+        let s = engine.snapshot();
+        let mut got = lines(&s);
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                "SetField Horizon.t 50 → 90".to_owned(),
+                "SetField Playhead.t 0 → 1".to_owned()
+            ],
+            "the command's lines when the next key closes it"
+        );
+        assert_eq!(s.history.undo_depth, 2, "the next key opened its own entry");
+        engine.end_key(cmd); // not the open key: nothing
+        assert!(
+            lines(&engine.snapshot()).is_empty(),
+            "an end of a closed key logged"
+        );
+        engine.end_key(next);
+        assert_eq!(
+            lines(&engine.snapshot()),
+            vec!["SetField Playhead.t 1 → 2".to_owned()]
+        );
+        engine.undo();
+        engine.undo();
+        let s = engine.snapshot();
+        assert_eq!(
+            (s.sim.horizon.t, s.render.playhead.t, s.history.undo_depth),
+            (50.0, 0.0, 0),
+            "two undos restore both fields of the command and the next drag"
+        );
+    }
+
+    #[test]
+    fn history_key_a_command_of_two_fields_is_one_entry() {
+        check_command(&mut store());
+    }
+
+    negative_control!(
+        history_key_a_command_of_two_fields_is_one_entry,
+        "a store ignoring history keys makes the command three entries",
+        expected = "the command is one entry",
+        check_command(&mut IgnoresKeys(store()))
+    );
+
+    /// An edit under no key closes an open drag: the drag's line first, then the edit's own, each its own entry.
+    fn check_closed_by_unkeyed(engine: &mut dyn EngineInterface) {
+        let _ = engine.snapshot();
+        let key = HistoryKey(3);
+        engine.set_field_under(playhead(1.0, false), key);
+        engine.set_field_under(playhead(2.0, false), key);
+        engine.set_field(playhead(3.0, false));
+        let s = engine.snapshot();
+        assert_eq!(
+            lines(&s),
+            vec![
+                "SetField Playhead.t 0 → 2".to_owned(),
+                "SetField Playhead.t 2 → 3".to_owned()
+            ],
+            "an unkeyed edit closing a drag"
+        );
+        assert_eq!(s.history.undo_depth, 2);
+        // The same key again after the close starts a new entry; it does not reopen the closed one.
+        engine.set_field_under(playhead(4.0, false), key);
+        engine.end_key(key);
+        let s = engine.snapshot();
+        assert_eq!(s.history.undo_depth, 3, "a closed key reopened");
+        assert_eq!(lines(&s), vec!["SetField Playhead.t 3 → 4".to_owned()]);
+    }
+
+    #[test]
+    fn history_key_an_unkeyed_edit_closes_the_drag() {
+        check_closed_by_unkeyed(&mut store());
+    }
+
+    negative_control!(
+        history_key_an_unkeyed_edit_closes_the_drag,
+        "a store ignoring history keys logs each frame of the drag",
+        expected = "an unkeyed edit closing a drag",
+        check_closed_by_unkeyed(&mut IgnoresKeys(store()))
+    );
+
+    /// The conformance suite fails on `make`, naming every key case and no other.
+    fn check_suite_names_the_key_cases<E: EngineInterface>(make: impl FnMut() -> E) {
+        let err = match conformance::run(make) {
+            Ok(ran) => panic!("the suite passed an engine that keeps no history keys: {ran:?}"),
+            Err(e) => e,
+        };
+        let key_cases: Vec<&str> = conformance::CASES
+            .iter()
+            .map(|c| c.name)
+            .filter(|n| n.contains("key"))
+            .collect();
+        assert!(!key_cases.is_empty(), "the suite holds no history key case");
+        for case in conformance::CASES {
+            assert_eq!(
+                err.contains(case.name),
+                key_cases.contains(&case.name),
+                "case `{}` named or not named wrongly: {err}",
+                case.name
+            );
+        }
+    }
+
+    #[test]
+    fn conformance_an_engine_keeping_no_keys_fails_the_key_cases_alone() {
+        conformance::run(store).unwrap_or_else(|e| panic!("the real engine fails the suite: {e}"));
+        check_suite_names_the_key_cases(|| IgnoresKeys(store()));
+    }
+
+    negative_control!(
+        conformance_an_engine_keeping_no_keys_fails_the_key_cases_alone,
+        "the real engine, which keeps the keys, must not be reported as failing the suite",
+        expected = "the suite passed an engine that keeps no history keys",
+        check_suite_names_the_key_cases(store)
+    );
+}

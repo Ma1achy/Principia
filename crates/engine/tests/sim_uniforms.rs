@@ -939,7 +939,7 @@ negative_control!(
 );
 
 /// `check` refuses every `epsilon` other than 0, positive, negative, NaN and ±∞, each as [`DispatchError::Softening`]
-/// with its reason: no force law takes `epsilon` (RQ-627), so a run with one would come back Newtonian under the
+/// with its reason: no force law takes `epsilon`, so a run with one would come back Newtonian under the
 /// `softened` tag. `epsilon = 0` is accepted.
 fn check_epsilon_refused(check: &Check) {
     let neg_least = -f64::from_bits(1);
@@ -1489,3 +1489,2069 @@ negative_control!(
         }
     })
 );
+
+/// Dispatch's defaults and limits on the sim uniforms.
+/// - the default `SimUniforms` is integrator_contract Part 3's table, value by value as the statement
+///   lists it, and `dt_macro = max(10⁻³, T/65535)`, `T/65535` above `T = 65.535`.
+/// - dispatch refuses `⌈T/dt_macro⌉ = 65536` (and more), accepts 65535, launches nothing it refuses,
+///   asserts `horizon_steps × N_max ≤ 2³² − 1` at its exact edge, and `t_end_step` of a sample run to the horizon is
+///   the latched step count, 65535 included.
+/// - `t_end_step` in bits 0–15 and `t_dmin_step` in bits 16–31, each bit in its own place, exact, and the
+///   display fraction read through the dispatched `horizon_steps` uniform.
+/// - `r_coll` nonzero and `epsilon` 0 by default; one fixed number each, no co-moving option; a run with
+///   `epsilon` other than 0 never reads as an unsoftened one, in its tag or its sim key; and, until softened gravity
+///   is defined and built, dispatch refuses every `epsilon > 0` with its reason and launches nothing.
+/// - The physics review of PR #348: a NaN, infinite or negative `r_coll`, `tau` or `r_close`, or a non-finite
+///   `eps_E` or `eps_L`, is refused through `dispatch` and launches nothing.
+/// - `T_horizon ∈ [0.4, 200]` is accepted everywhere, swept densely and at its edges, with
+///   `⌈T/dt_macro⌉ ≤ 65535`; below 0.4 is refused with the reason; above 200 is refused.
+/// - The binding half of the table a changed-law `SimUniforms` carries realises that law's
+///   `N_sub = clamp(⌈(r_sub/r_min)^γ_sub⌉, 1, N_max)`, and `N_max = L_max + 1` is refused, launching nothing.
+mod dispatch_limits {
+    use std::cell::Cell;
+
+    use engine::contract::sim_uniforms::{dt_macro_for, SimUniforms, Softening};
+    use engine::dispatch::validate::{check_total_substeps, dispatch, validate, DispatchError};
+    use kernel::decode::{self, Latent};
+    use kernel::driver::nsub_table::NsubTableError;
+    use kernel::driver::substep::{n_sub, NsubThresholds};
+    use kernel::driver::wrapper::{integrate_with, WrapperUniforms};
+    use kernel::generated::links::Defaults;
+    use kernel::generated::nsub_thresholds::NSUB_TABLE_MAX;
+    use kernel::occupant::kdk::Kdk;
+    use kernel::payload::{
+        pack_times, sd_state, set_t_dmin_step, set_t_end_step, tm_t_dmin_fraction, tm_t_dmin_step,
+        tm_t_end_fraction, tm_t_end_step, STATE_BOUNDED,
+    };
+    use validation::negative_control;
+
+    /// A dispatch rule under test: the accepted `horizon_steps`, or the refusal.
+    type Rule = dyn Fn(&SimUniforms) -> Result<u32, DispatchError>;
+
+    /// Dispatch's own rule.
+    fn real(u: &SimUniforms) -> Result<u32, DispatchError> {
+        validate(u).map(|v| v.horizon_steps())
+    }
+
+    /// The default sim key at the horizon `t`, as the settings would set it.
+    fn at(t: f64) -> SimUniforms {
+        SimUniforms::default().with_horizon(t)
+    }
+
+    /// A small deterministic generator (xorshift64*), so every sweep is the same on every run.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        /// Uniform in `[lo, hi]`.
+        fn uniform(&mut self, lo: f64, hi: f64) -> f64 {
+            lo + (hi - lo) * ((self.next() >> 11) as f64 / (1u64 << 53) as f64)
+        }
+    }
+
+    // ── Part 3's defaults ──────────────────────────────────────────────────────────────────────────────
+
+    /// `u` holds the statement's values: `T_horizon` 50, `dt_macro` 10⁻³, `N_max` 64, `r_sub` 0.05, `gamma_sub` 1.5,
+    /// `r_coll` set (nonzero), `tau` set, the 0.4 escape window, `r_close` 0.01, `eps_E` = `eps_L` = 10⁻⁶,
+    /// `G` = `M_total` = 1, `epsilon` 0.
+    fn check_part3_defaults(u: &SimUniforms) {
+        let exact = [
+            ("T_horizon", u.t_horizon, 50.0),
+            ("dt_macro", u.dt_macro, 1e-3),
+            ("r_sub", u.r_sub, 0.05),
+            ("gamma_sub", u.gamma_sub, 1.5),
+            ("escape window", u.escape_window, 0.4),
+            ("r_close", u.r_close, 0.01),
+            ("eps_E", u.eps_e, 1e-6),
+            ("eps_L", u.eps_l, 1e-6),
+            ("G", u.g, 1.0),
+            ("M_total", u.m_total, 1.0),
+            ("epsilon", u.epsilon, 0.0),
+        ];
+        for (name, got, want) in exact {
+            let want: f64 = want;
+            assert_eq!(
+                got.to_bits(),
+                want.to_bits(),
+                "default {name} is {got}, Part 3 says {want}"
+            );
+        }
+        assert_eq!(u.n_max, 64, "default N_max is {}, Part 3 says 64", u.n_max);
+        assert!(
+            u.r_coll.is_finite() && u.r_coll > 0.0,
+            "default r_coll is {}, Part 3 says nonzero",
+            u.r_coll
+        );
+        assert!(
+            u.tau.is_finite() && u.tau > 0.0,
+            "default tau is {}, not a settling threshold",
+            u.tau
+        );
+        assert_eq!(
+            real(u),
+            Ok(50_000),
+            "the default sim key is not dispatched at 50000 macro-steps"
+        );
+    }
+
+    #[test]
+    fn sim_uniforms_defaults_part3() {
+        check_part3_defaults(&SimUniforms::default());
+    }
+
+    negative_control!(
+        sim_uniforms_defaults_part3,
+        "a default whose r_close is r_sub's 0.05 is not Part 3's",
+        expected = "default r_close is 0.05",
+        check_part3_defaults(&SimUniforms {
+            r_close: 0.05,
+            ..SimUniforms::default()
+        })
+    );
+
+    /// `dt_of` gives `dt_macro` for `T` as 's `max(10⁻³, T/65535)`: exactly 10⁻³ at T = 0.4, 0.5, 10 and 50, exactly
+    /// `200/65535` at T = 200, and `T/65535` above `T = 65.535`. Where the quotient is taken in f64 the macro-step may sit
+    /// one ulp above the rounded quotient, no more, which is the least that keeps `⌈T/dt⌉ ≤ 65535` evaluable in f64
+    /// ; never below it, which would give 65536 steps.
+    fn check_dt_macro(dt_of: &dyn Fn(f64) -> f64) {
+        for t in [0.4, 0.5, 10.0, 50.0, 65.0] {
+            assert_eq!(dt_of(t), 1e-3, "dt_macro at T = {t} is not 10⁻³");
+        }
+        assert_eq!(
+            dt_of(200.0),
+            200.0 / 65535.0,
+            "dt_macro at T = 200 is not 200/65535"
+        );
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        for _ in 0..20_000 {
+            let t = rng.uniform(65.6, 200.0);
+            let q = t / 65535.0;
+            let dt = dt_of(t);
+            assert!(
+                dt == q || dt == q.next_up(),
+                "dt_macro at T = {t} is {dt}, not T/65535 = {q} (or its next f64 up)"
+            );
+        }
+    }
+
+    #[test]
+    fn sim_uniforms_defaults_dt_macro() {
+        check_dt_macro(&dt_macro_for);
+        check_dt_macro(&|t| at(t).dt_macro);
+    }
+
+    negative_control!(
+        sim_uniforms_defaults_dt_macro,
+        "a macro-step without the 10⁻³ floor is T/65535 at every T",
+        expected = "is not 10⁻³",
+        check_dt_macro(&|t| t / 65535.0)
+    );
+
+    // ── the u16 limit and the latched t_end_step ───────────────────────────────────────────────────────
+
+    /// `rule` refuses every `(T, dt_macro)` whose `⌈T/dt_macro⌉` is 65536 or more, with the typed horizon-steps refusal,
+    /// and accepts 65535: binary-exact pairs (no rounding in the quotient) and a decimal `dt_macro`, each with `T` in the
+    /// range, so only the step limit can refuse them.
+    fn check_u16_limit(rule: &Rule) {
+        let base = SimUniforms::default();
+        let over = [
+            (64.0, 1.0 / 1024.0),                    // 65536 exactly
+            (16.0, 1.0 / 4096.0),                    // 65536 exactly
+            (128.0, 1.0 / 1024.0),                   // 131072
+            (65.5355, 1e-3),                         // ⌈65535.5⌉ = 65536
+            (200.0, 1e-3),                           // 200000
+            (65535.0 / 1024.0 + 1e-9, 1.0 / 1024.0), // a hair past 65535
+        ];
+        for (t, dt) in over {
+            let u = SimUniforms {
+                t_horizon: t,
+                dt_macro: dt,
+                ..base
+            };
+            assert!(
+                matches!(rule(&u), Err(DispatchError::HorizonSteps { .. })),
+                "(T, dt_macro) = ({t}, {dt}), ⌈T/dt⌉ = {}, is not refused at dispatch: {:?}",
+                (t / dt).ceil(),
+                rule(&u)
+            );
+        }
+        let at_limit = [
+            (65535.0 / 1024.0, 1.0 / 1024.0),
+            (65535.0 / 4096.0, 1.0 / 4096.0),
+        ];
+        for (t, dt) in at_limit {
+            let u = SimUniforms {
+                t_horizon: t,
+                dt_macro: dt,
+                ..base
+            };
+            assert_eq!(
+                rule(&u),
+                Ok(65535),
+                "65535 steps at ({t}, {dt}) are not accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn horizon_refusal_u16_limit() {
+        check_u16_limit(&real);
+    }
+
+    negative_control!(
+        horizon_refusal_u16_limit,
+        "a dispatch that truncates the step count to u16 accepts 65536 steps as 0",
+        expected = "is not refused at dispatch",
+        check_u16_limit(&|u: &SimUniforms| Ok(((u.t_horizon / u.dt_macro).ceil() as u32) & 0xFFFF))
+    );
+
+    /// A refused sim key launches nothing; an accepted one launches once with its `horizon_steps`.
+    fn check_refused_launches_nothing(rule_dispatch: &dyn Fn(&SimUniforms, &Cell<u32>) -> bool) {
+        let launched = Cell::new(0);
+        let over = SimUniforms {
+            t_horizon: 64.0,
+            dt_macro: 1.0 / 1024.0,
+            ..SimUniforms::default()
+        };
+        let accepted = rule_dispatch(&over, &launched);
+        assert!(
+            !accepted && launched.get() == 0,
+            "65536 steps launched {} time(s)",
+            launched.get()
+        );
+        assert!(
+            rule_dispatch(&SimUniforms::default(), &launched) && launched.get() == 1,
+            "the default sim key did not launch once"
+        );
+    }
+
+    #[test]
+    fn horizon_refusal_launches_nothing() {
+        check_refused_launches_nothing(&|u, launched| {
+            dispatch(u, |_| launched.set(launched.get() + 1)).is_ok()
+        });
+    }
+
+    negative_control!(
+        horizon_refusal_launches_nothing,
+        "a dispatch that launches before it validates launches a refused sim key",
+        expected = "65536 steps launched 1 time(s)",
+        check_refused_launches_nothing(&|u, launched| {
+            launched.set(launched.get() + 1);
+            validate(u).is_ok()
+        })
+    );
+
+    /// `bound` holds `horizon_steps × N_max ≤ 2³² − 1` at its exact edge: `65535 × 65537 = 2³² − 1` passes, one more
+    /// `N_max` and `65536 × 65536 = 2³²` (which wraps to 0 in u32) are refused, and the largest steps at `N_max = L_max`
+    /// pass.
+    fn check_joint_bound(bound: &dyn Fn(u32, u32) -> Result<(), DispatchError>) {
+        assert_eq!(
+            bound(65535, 65537),
+            Ok(()),
+            "65535 × 65537 = 2^32 − 1 is refused"
+        );
+        assert_eq!(
+            bound(65535, NSUB_TABLE_MAX as u32),
+            Ok(()),
+            "65535 × L_max is refused"
+        );
+        for (h, n) in [(65535, 65538), (65536, 65536), (u32::MAX, 2), (2, u32::MAX)] {
+            assert!(
+                matches!(bound(h, n), Err(DispatchError::TotalSubsteps { .. })),
+                "{h} × {n} > 2^32 − 1 is not refused: {:?}",
+                bound(h, n)
+            );
+        }
+    }
+
+    #[test]
+    fn horizon_refusal_joint_bound() {
+        check_joint_bound(&check_total_substeps);
+    }
+
+    negative_control!(
+        horizon_refusal_joint_bound,
+        "a bound multiplied in wrapping u32 lets 65536 × 65536 through as 0",
+        expected = "65536 × 65536 > 2^32 − 1 is not refused",
+        check_joint_bound(&|h: u32, n: u32| {
+            if h.wrapping_mul(n) == 0 && h != 0 && n != 0 {
+                Ok(())
+            } else {
+                check_total_substeps(h, n)
+            }
+        })
+    );
+
+    /// `uniforms_of` gives the wrapper's loop values for `T`; the sample integrated to the horizon is `bounded` with
+    /// `t_end_step` the latched `⌈T/dt_macro⌉`, and its `t_end_step / horizon_steps` reads 1, at T = 200 (65535, the top
+    /// of the u16), T = 3.2105 (⌈3210.5⌉ = 3211) and the floor, T = 0.4 (400).
+    /// A cadence that does nothing and never ends the march.
+    struct NoTerminal;
+
+    impl kernel::driver::advance::Cadence<f64> for NoTerminal {
+        fn after_step(
+            &mut self,
+            _state: &mut kernel::occupant::State<f64>,
+            _geom: &mut kernel::occupant::Geom<f64>,
+        ) {
+        }
+
+        fn done(&self) -> bool {
+            false
+        }
+    }
+
+    fn check_latched(uniforms_of: &dyn Fn(f64) -> (u32, WrapperUniforms<f64>)) {
+        let ic = decode::decode::<Defaults, f64>(&Latent::new([0.0; 8])).ic;
+        for (t, want) in [(200.0, 65535u32), (3.2105, 3211), (0.4, 400)] {
+            let (horizon_steps, wu) = uniforms_of(t);
+            assert_eq!(horizon_steps, want, "horizon_steps at T = {t}");
+            // A cadence with no terminal: the count alone ends the run. Under the wrapper's own, the escape detector ends
+            // the T = 200 march first (the equal-mass start at rest falls to its centre, and KDK throws the bodies out).
+            let s = integrate_with::<Kdk, f64, _>(&ic, &wu, &mut NoTerminal);
+            assert_eq!(sd_state(s.packed_a), STATE_BOUNDED, "T = {t}: not bounded");
+            assert_eq!(
+                tm_t_end_step(s.times),
+                want,
+                "T = {t}: t_end_step is not the latched step count"
+            );
+            assert_eq!(
+                tm_t_end_fraction(s.times, horizon_steps),
+                1.0,
+                "T = {t}: a sample at the horizon does not read 1 of the horizon"
+            );
+        }
+    }
+
+    #[test]
+    fn horizon_refusal_t_end_latched() {
+        check_latched(&|t| {
+            let v = validate(&at(t)).expect("an in-range horizon is accepted");
+            (v.horizon_steps(), v.wrapper_uniforms_f64())
+        });
+    }
+
+    negative_control!(
+    horizon_refusal_t_end_latched,
+    "a host that skipped the refusal at (64, 2⁻¹⁰) hands the kernel 65536 steps, which the u16 cannot latch",
+    expected = "t_end_step is not the latched step count",
+    check_latched(&|t| {
+        let v = validate(&at(t)).expect("an in-range horizon is accepted");
+        if t == 200.0 {
+            let wu = WrapperUniforms {
+                dt_macro: 1.0 / 1024.0,
+                horizon_steps: 65536,
+                ..v.wrapper_uniforms_f64()
+            };
+            (65535, wu)
+        } else {
+            (v.horizon_steps(), v.wrapper_uniforms_f64())
+        }
+    })
+);
+
+    // ── times as exact u16 step indices ────────────────────────────────────────────────────────────────
+
+    /// `pack` puts each bit of `t_end_step` at bits 0–15 and of `t_dmin_step` at 16–31, nothing else, and the accessors and
+    /// setters read and write each half without touching the other; the display fractions are the index over the
+    /// `horizon_steps` uniform.
+    fn check_times(pack: &dyn Fn(u32, u32) -> u32) {
+        for i in 0..16 {
+            let b = 1u32 << i;
+            assert_eq!(pack(b, 0), b, "t_end_step bit {i} is not at bit {i}");
+            assert_eq!(
+                pack(0, b),
+                b << 16,
+                "t_dmin_step bit {i} is not at bit {}",
+                16 + i
+            );
+        }
+        let mut rng = Rng(0xD1B5_4A32_D192_ED03);
+        for _ in 0..100_000 {
+            let r = rng.next();
+            let (end, dmin) = ((r & 0xFFFF) as u32, ((r >> 16) & 0xFFFF) as u32);
+            let w = pack(end, dmin);
+            assert_eq!(
+                (tm_t_end_step(w), tm_t_dmin_step(w)),
+                (end, dmin),
+                "times {w:#010X} does not round-trip ({end}, {dmin})"
+            );
+            let other = ((r >> 32) & 0xFFFF) as u32;
+            assert_eq!(
+                tm_t_end_step(set_t_dmin_step(w, other)),
+                end,
+                "setting t_dmin_step moved t_end_step"
+            );
+            assert_eq!(
+                tm_t_dmin_step(set_t_end_step(w, other)),
+                dmin,
+                "setting t_end_step moved t_dmin_step"
+            );
+            let h = 1 + ((r >> 48) as u32 % 65535);
+            assert_eq!(
+                (tm_t_end_fraction(w, h), tm_t_dmin_fraction(w, h)),
+                (end as f32 / h as f32, dmin as f32 / h as f32),
+                "times {w:#010X}: the display fractions are not the indices over horizon_steps {h}"
+            );
+        }
+    }
+
+    #[test]
+    fn times_roundtrip() {
+        check_times(&pack_times);
+    }
+
+    negative_control!(
+        times_roundtrip,
+        "a pack that swaps the halves puts t_end_step in the high bits",
+        expected = "t_end_step bit 0 is not at bit 0",
+        check_times(&|end: u32, dmin: u32| pack_times(dmin, end))
+    );
+
+    // ── collision and softening ────────────────────────────────────────────────────────────────────────
+
+    /// Every field of `SimUniforms`, named, with no `..`: a co-moving switch or a time-dependent softening added to the
+    /// struct stops this compiling. `epsilon` and `r_coll` are each one `f64`, fixed for the dispatch.
+    fn every_field(epsilon: f64, r_coll: f64) -> SimUniforms {
+        let d = SimUniforms::default();
+        SimUniforms {
+            t_horizon: d.t_horizon,
+            dt_macro: d.dt_macro,
+            n_max: d.n_max,
+            r_sub: d.r_sub,
+            gamma_sub: d.gamma_sub,
+            r_coll,
+            tau: d.tau,
+            escape_window: d.escape_window,
+            delta_sync: d.delta_sync,
+            r_close: d.r_close,
+            eps_e: d.eps_e,
+            eps_l: d.eps_l,
+            g: d.g,
+            m_total: d.m_total,
+            epsilon,
+            n_renorm: d.n_renorm,
+            delta0: d.delta0,
+            thresholds: d.thresholds,
+            stop_on_escape: d.stop_on_escape,
+        }
+    }
+
+    /// `debug` (a `SimUniforms`' fields, as `Debug` names them) has no co-moving option.
+    fn check_no_comoving(debug: &str) {
+        let lower = debug.to_lowercase();
+        for word in ["comoving", "co_moving", "co-moving"] {
+            assert!(!lower.contains(word), "a co-moving option exists: {debug}");
+        }
+    }
+
+    /// `r_coll` nonzero and `epsilon` 0 by default and unsoftened, untagged; every `epsilon > 0` (down to the least
+    /// subnormal) is tagged in provenance, and its sim key differs from the unsoftened key and from another `epsilon`'s.
+    /// Whether dispatch accepts such a key is `check_positive_epsilon_refused`'s: it refuses it.
+    fn check_softening_tag(of: &dyn Fn(f64) -> SimUniforms) {
+        let d = of(0.0);
+        assert!(d.r_coll > 0.0, "r_coll is not nonzero by default");
+        assert_eq!(d.epsilon, 0.0, "epsilon is not 0 by default");
+        assert_eq!(
+            d.softening(),
+            Softening::Unsoftened,
+            "the default run is softened"
+        );
+        assert_eq!(
+            d.softening().tag(),
+            None,
+            "the default run carries a softening tag"
+        );
+        let base_key = d.sim_key_bytes();
+        let mut keys = vec![base_key.clone()];
+        for eps in [f64::from_bits(1), 1e-12, 1e-3, 0.05, 1.0] {
+            let u = of(eps);
+            assert_eq!(
+                u.softening(),
+                Softening::Softened,
+                "epsilon = {eps:e} is not tagged softened"
+            );
+            assert!(
+                u.softening().tag().is_some(),
+                "epsilon = {eps:e} carries no provenance tag"
+            );
+            let key = u.sim_key_bytes();
+            assert!(
+                !keys.contains(&key),
+                "epsilon = {eps:e} shares a sim key with another run"
+            );
+            keys.push(key);
+        }
+    }
+
+    #[test]
+    fn collision_softening_defaults() {
+        check_no_comoving(&format!("{:?}", SimUniforms::default()));
+        check_softening_tag(&|eps| every_field(eps, SimUniforms::default().r_coll));
+    }
+
+    negative_control!(
+        collision_softening_defaults,
+        "a tag that only fires at epsilon ≥ 10⁻⁶ pools the least softening with unsoftened runs",
+        expected = "is not tagged softened",
+        check_softening_tag(&|eps| every_field(if eps < 1e-6 { 0.0 } else { eps }, 1e-3))
+    );
+
+    #[test]
+    fn collision_softening_no_comoving_control_input() {
+        check_no_comoving("SimUniforms { t_horizon: 50.0, epsilon: 0.0 }");
+    }
+
+    negative_control!(
+        collision_softening_no_comoving_control_input,
+        "a SimUniforms with a co-moving switch is caught",
+        expected = "a co-moving option exists",
+        check_no_comoving("SimUniforms { epsilon: 0.0, epsilon_comoving: false }")
+    );
+
+    /// A softening length other than 0 that dispatch accepts is never tagged unsoftened: softened gravity is a different
+    /// force law at any `epsilon` (dd_generation_root §3.7, "Open"), and a negative or non-number length is either not a
+    /// length, to be refused, or a softening, to be tagged, but never an unsoftened run.
+    fn check_nonzero_epsilon_never_unsoftened(judge: &Judge) {
+        for eps in [-1e-3, -1.0, f64::NAN, f64::NEG_INFINITY] {
+            let (accepted, tag) = judge(&every_field(eps, 1e-3));
+            assert!(
+            !accepted || tag == Softening::Softened,
+            "epsilon = {eps} is dispatched tagged {tag:?}, pooled by its tag with epsilon = 0 runs"
+        );
+        }
+    }
+
+    /// A sim key's fate: whether dispatch accepts it, and its softening tag.
+    type Judge = dyn Fn(&SimUniforms) -> (bool, Softening);
+
+    #[test]
+    fn collision_softening_nonzero_epsilon_never_unsoftened() {
+        check_nonzero_epsilon_never_unsoftened(&|u| (validate(u).is_ok(), u.softening()));
+    }
+
+    negative_control!(
+    collision_softening_nonzero_epsilon_never_unsoftened,
+    "a dispatch that accepts every epsilon and tags only epsilon > 0 pools a negative one with epsilon = 0",
+    expected = "pooled by its tag with epsilon = 0 runs",
+    check_nonzero_epsilon_never_unsoftened(&|u| {
+        let tag = if u.epsilon > 0.0 {
+            Softening::Softened
+        } else {
+            Softening::Unsoftened
+        };
+        (true, tag)
+    })
+);
+
+    /// The physics review of PR #348: no force law takes `epsilon` and the corpus defines no softened
+    /// gravity, so `dispatch` refuses every `epsilon > 0` (down to the least subnormal) as a softening refusal carrying
+    /// that `epsilon`, whose reason names `epsilon` and, and launches nothing; `epsilon = 0` launches once. A run
+    /// dispatched with `epsilon > 0` would come back Newtonian under the `softened` tag.
+    fn check_positive_epsilon_refused(rule_dispatch: &CountedDispatch) {
+        let r_coll = SimUniforms::default().r_coll;
+        for eps in [
+            f64::from_bits(1),
+            f64::MIN_POSITIVE,
+            1e-12,
+            1e-3,
+            0.05,
+            1.0,
+            f64::MAX,
+        ] {
+            let launched = Cell::new(0);
+            let got = rule_dispatch(&every_field(eps, r_coll), &launched);
+            assert_eq!(
+                launched.get(),
+                0,
+                "epsilon = {eps:e} is dispatched: {got:?}"
+            );
+            match got {
+                Err(DispatchError::Softening { epsilon }) => {
+                    assert_eq!(
+                        epsilon.to_bits(),
+                        eps.to_bits(),
+                        "epsilon = {eps:e}'s refusal carries {epsilon:e}"
+                    );
+                    let reason = DispatchError::Softening { epsilon }.to_string();
+                    assert!(
+                        reason.contains("epsilon") && reason.contains("softened gravity"),
+                        "epsilon = {eps:e}'s refusal gives no reason: {reason}"
+                    );
+                }
+                other => panic!("epsilon = {eps:e} is not refused as a softening: {other:?}"),
+            }
+        }
+        let launched = Cell::new(0);
+        let got = rule_dispatch(&every_field(0.0, r_coll), &launched);
+        assert!(
+            got.is_ok() && launched.get() == 1,
+            "epsilon = 0 did not launch once: {got:?}"
+        );
+    }
+
+    /// A dispatch under test, counting its launches in the cell: `Ok` where it launched, or its refusal.
+    type CountedDispatch = dyn Fn(&SimUniforms, &Cell<u32>) -> Result<(), DispatchError>;
+
+    /// `dispatch`, counting its launches.
+    fn counted(u: &SimUniforms, launched: &Cell<u32>) -> Result<(), DispatchError> {
+        dispatch(u, |_| launched.set(launched.get() + 1))
+    }
+
+    #[test]
+    fn collision_softening_positive_epsilon_refused() {
+        check_positive_epsilon_refused(&counted);
+    }
+
+    negative_control!(
+        collision_softening_positive_epsilon_refused,
+        "a dispatch blind to epsilon launches a softened-tagged run with Newtonian gravity",
+        expected = "is dispatched",
+        check_positive_epsilon_refused(&|u, launched| counted(
+            &SimUniforms { epsilon: 0.0, ..*u },
+            launched
+        ))
+    );
+
+    /// The physics review of PR #348: a carried length or threshold whose branch would silently read as "never"
+    /// (`r_coll`, `tau`, `r_close` NaN, ±∞ or negative; `eps_E`, `eps_L` NaN or ±∞) is refused through `dispatch` itself,
+    /// which launches nothing, at the default horizon and at the longest accepted one alike; the same keys with the value
+    /// restored launch once.
+    fn check_carried_refused_launches_nothing(rule_dispatch: &CountedDispatch) {
+        type Set = fn(SimUniforms, f64) -> SimUniforms;
+        let lengths: [(&str, Set); 3] = [
+            ("r_coll", |u, x| SimUniforms { r_coll: x, ..u }),
+            ("tau", |u, x| SimUniforms { tau: x, ..u }),
+            ("r_close", |u, x| SimUniforms { r_close: x, ..u }),
+        ];
+        let floors: [(&str, Set); 2] = [
+            ("eps_E", |u, x| SimUniforms { eps_e: x, ..u }),
+            ("eps_L", |u, x| SimUniforms { eps_l: x, ..u }),
+        ];
+        let non_finite = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+        let negative = [-f64::from_bits(1), -1e-3, -1.0];
+        for base in [SimUniforms::default(), at(200.0)] {
+            assert!(
+                validate(&base).is_ok(),
+                "the base sim key at T = {} is refused",
+                base.t_horizon
+            );
+            let cases = lengths
+                .iter()
+                .flat_map(|&(n, s)| non_finite.iter().chain(&negative).map(move |&x| (n, s, x)))
+                .chain(
+                    floors
+                        .iter()
+                        .flat_map(|&(n, s)| non_finite.iter().map(move |&x| (n, s, x))),
+                );
+            for (name, set, x) in cases {
+                let launched = Cell::new(0);
+                let got = rule_dispatch(&set(base, x), &launched);
+                assert!(
+                    got.is_err() && launched.get() == 0,
+                    "{name} = {x} at T = {} is dispatched {} time(s): {got:?}",
+                    base.t_horizon,
+                    launched.get()
+                );
+                let reason = got.unwrap_err().to_string();
+                assert!(
+                    reason.contains(name),
+                    "{name} = {x}'s refusal does not name it: {reason}"
+                );
+            }
+            let launched = Cell::new(0);
+            assert!(
+                rule_dispatch(&base, &launched).is_ok() && launched.get() == 1,
+                "the base sim key at T = {} did not launch once",
+                base.t_horizon
+            );
+        }
+    }
+
+    #[test]
+    fn carried_refused_launches_nothing() {
+        check_carried_refused_launches_nothing(&counted);
+    }
+
+    negative_control!(
+    carried_refused_launches_nothing,
+    "a dispatch that checks only the horizon and the table launches a NaN r_coll, collisions silently off",
+    expected = "is dispatched 1 time(s)",
+    check_carried_refused_launches_nothing(&|u, launched| {
+        let d = SimUniforms::default();
+        counted(
+            &SimUniforms {
+                r_coll: d.r_coll,
+                tau: d.tau,
+                r_close: d.r_close,
+                eps_e: d.eps_e,
+                eps_l: d.eps_l,
+                ..*u
+            },
+            launched,
+        )
+    })
+);
+
+    // ── the horizon's range ─────────────────────────────────────────────────────────────────────────────
+
+    /// The reason gives for a horizon below the floor.
+    const BELOW_FLOOR: &str = "below one closure window (0.4) the escape arm cannot fire";
+
+    /// `rule`, at the default sim key with the horizon `T` set by the settings, accepts every `T` in `[0.4, 200]`: the
+    /// edges and their neighbours, the verify's values, the `T/65535` crossover's neighbourhood ulp by ulp, and a dense
+    /// sweep; each accepted with `⌈T/dt_macro⌉ ≤ 65535` and equal to the f64 ceiling of the carried pair.
+    fn check_range_accepted(rule: &Rule) {
+        let mut ts = vec![
+            0.4,
+            0.4f64.next_up(),
+            0.5,
+            1.0,
+            10.0,
+            50.0,
+            65.535,
+            100.0,
+            200.0f64.next_down(),
+            200.0,
+        ];
+        let mut x = 65.535f64;
+        for _ in 0..2000 {
+            x = x.next_down();
+        }
+        for _ in 0..4000 {
+            ts.push(x);
+            x = x.next_up();
+        }
+        let mut x = 200.0f64;
+        for _ in 0..2000 {
+            ts.push(x);
+            x = x.next_down();
+        }
+        let mut rng = Rng(0x2545_F491_4F6C_DD1D);
+        for _ in 0..20_000 {
+            ts.push(rng.uniform(0.4, 200.0));
+        }
+        for t in ts {
+            let u = at(t);
+            match rule(&u) {
+                Ok(steps) => {
+                    assert!(steps <= 65535, "T = {t} dispatched at {steps} steps");
+                    assert_eq!(
+                        steps as f64,
+                        (t / u.dt_macro).ceil(),
+                        "T = {t}: horizon_steps is not ⌈T/dt_macro⌉"
+                    );
+                }
+                Err(e) => panic!("T = {t} in [0.4, 200] is refused at dispatch: {e}"),
+            }
+        }
+        assert_eq!(rule(&at(200.0)), Ok(65535), "T = 200 is not 65535 steps");
+        for t in [0.4, 0.5, 10.0] {
+            assert_eq!(at(t).dt_macro, 1e-3, "dt_macro at T = {t} is not 10⁻³");
+        }
+    }
+
+    #[test]
+    fn horizon_default_range_accepted() {
+        assert_eq!(
+            SimUniforms::default().t_horizon,
+            50.0,
+            "default T_horizon is not 50"
+        );
+        check_range_accepted(&real);
+    }
+
+    negative_control!(
+        horizon_default_range_accepted,
+        "the range before the floor moved, floored at 50, refuses T = 10",
+        expected = "in [0.4, 200] is refused at dispatch",
+        check_range_accepted(&|u: &SimUniforms| {
+            if u.t_horizon < 50.0 {
+                Err(DispatchError::HorizonBelowWindow {
+                    t_horizon: u.t_horizon,
+                    escape_window: 50.0,
+                })
+            } else {
+                real(u)
+            }
+        })
+    );
+
+    /// `rule` refuses `T` below the floor, 0.39, 0, −1, the f64 just below 0.4 and the least positive, each with 's
+    /// reason; and `T` above the cap, the f64 just above 200 and 1000, and `T` not a number or infinite.
+    fn check_range_refused(rule: &Rule) {
+        for t in [0.39, 0.0, -1.0, 0.4f64.next_down(), f64::from_bits(1), -0.0] {
+            match rule(&at(t)) {
+                Ok(steps) => panic!("T = {t}, below 0.4, is accepted at {steps} steps"),
+                Err(e) => {
+                    let reason = e.to_string();
+                    assert!(
+                        reason.contains(BELOW_FLOOR),
+                        "T = {t} is refused, but not with the floor's reason: {reason}"
+                    );
+                }
+            }
+        }
+        for t in [
+            200.0f64.next_up(),
+            1000.0,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ] {
+            assert!(
+                rule(&at(t)).is_err(),
+                "T = {t}, outside [0.4, 200], is accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn horizon_default_below_floor_refused() {
+        check_range_refused(&real);
+    }
+
+    negative_control!(
+        horizon_default_below_floor_refused,
+        "the interim range (0, 200] accepts 0.39",
+        expected = "T = 0.39, below 0.4, is accepted",
+        check_range_refused(&|u: &SimUniforms| {
+            if u.t_horizon > 0.0 && u.t_horizon < 0.4 {
+                Ok((u.t_horizon / u.dt_macro).ceil() as u32)
+            } else {
+                real(u)
+            }
+        })
+    );
+
+    // ── the table SimUniforms carries realises its law ───────────────────────────────────────────────────────
+
+    /// `table` for `(r_sub, gamma_sub, n_max)` gives `N_sub = clamp(⌈(r_sub/r_min)^γ⌉, 1, N_max)` ('s
+    /// specification) at every sampled `r_min` whose `(r_sub/r_min)^γ` is not within `4γ` f32 ulps (relative) of a whole
+    /// number: there the f32 rounding of the threshold and of `d²` (each half an ulp of `d²`, `γ/2` ulps of the power) may
+    /// decide either side.
+    fn check_table_realises_law(table: &NsubThresholds, r_sub: f64, gamma: f64, n_max: u32) {
+        let mut rng = Rng(0x0123_4567_89AB_CDEF);
+        let mut checked = 0;
+        for _ in 0..50_000 {
+            let r_min = r_sub * 10f64.powf(rng.uniform(-2.5, 0.5));
+            let x = (r_sub / r_min).powf(gamma);
+            if (x - x.round()).abs() < 4.0 * gamma * f64::from(f32::EPSILON) * x {
+                continue;
+            }
+            let want = (x.ceil() as u64).clamp(1, u64::from(n_max)) as u32;
+            let d2 = (r_min * r_min) as f32;
+            let got = n_sub(d2, table, n_max);
+            assert_eq!(
+            got, want,
+            "r_min = {r_min} under (r_sub, gamma_sub, N_max) = ({r_sub}, {gamma}, {n_max}): N_sub {got}, the law {want}"
+        );
+            checked += 1;
+        }
+        assert!(checked > 49_000, "only {checked} samples away from edges");
+    }
+
+    #[test]
+    fn sim_uniforms_nsub_table_realises_law() {
+        let (r_sub, gamma, n_max) = (0.08, 2.0, 37);
+        let u = SimUniforms::default()
+            .with_substep_law(r_sub, gamma, n_max)
+            .expect("a changed law within L_max is generated");
+        assert!(validate(&u).is_ok(), "the changed law's sim key is refused");
+        check_table_realises_law(&u.thresholds, r_sub, gamma, n_max);
+        check_table_realises_law(&SimUniforms::default().thresholds, 0.05, 1.5, 64);
+    }
+
+    negative_control!(
+        sim_uniforms_nsub_table_realises_law,
+        "the default table under the changed law is not that law",
+        expected = "N_sub",
+        check_table_realises_law(
+            &kernel::driver::nsub_table::pack(
+                &kernel::generated::nsub_thresholds::DEFAULT_THRESHOLD_BITS
+            ),
+            0.08,
+            2.0,
+            37
+        )
+    );
+
+    /// `build` makes the sim key with `N_max = n`; `L_max + 1` is the generator's typed refusal and launches nothing,
+    /// `L_max` dispatches.
+    fn check_n_max_refused(build: &dyn Fn(u32) -> SimUniforms) {
+        let launched = Cell::new(0);
+        let over = NSUB_TABLE_MAX as u32 + 1;
+        let r = dispatch(&build(over), |_| launched.set(launched.get() + 1));
+        assert!(
+        matches!(
+            r,
+            Err(DispatchError::Nsub(NsubTableError::NMaxAboveTable { n_max })) if n_max == over
+        ) && launched.get() == 0,
+        "N_max = L_max + 1 = {over} is not the generator's refusal, or launched: {r:?}, {} launch(es)",
+        launched.get()
+    );
+        let max = NSUB_TABLE_MAX as u32;
+        assert!(
+            dispatch(&build(max), |_| ()).is_ok(),
+            "N_max = L_max = {max} is refused"
+        );
+    }
+
+    #[test]
+    fn sim_uniforms_nsub_table_n_max_refused() {
+        check_n_max_refused(&|n| {
+            let d = SimUniforms::default();
+            match d.with_substep_law(d.r_sub, d.gamma_sub, n) {
+                Ok(u) => u,
+                Err(_) => SimUniforms { n_max: n, ..d },
+            }
+        });
+    }
+
+    negative_control!(
+        sim_uniforms_nsub_table_n_max_refused,
+        "an N_max clamped to L_max on the host is dispatched, not refused",
+        expected = "is not the generator's refusal",
+        check_n_max_refused(&|n| {
+            let d = SimUniforms::default();
+            d.with_substep_law(d.r_sub, d.gamma_sub, n.min(NSUB_TABLE_MAX as u32))
+                .expect("clamped")
+        })
+    );
+}
+
+/// The macro step's refusals at the kernel's f32.
+/// The small edge is the substep's: the kernel steps by `dt_macro / N_sub`, smallest at `N_max`, and that value at f32
+/// must be a normal f32, since a backend that flushes subnormal results reads a subnormal substep as 0 where the CPU
+/// keeps it (the refusal stands by decision under, recorded on the PR). So the floor moves with `N_max`:
+/// `2⁻¹²⁶ · N_max`, `2⁻¹²⁰` at the default 64.
+///
+/// The horizon and window are chosen so the step count is 1 and neither is what refuses: the default ones for a
+/// large step, the step's own size for a small one.
+mod dt_macro_at_f32 {
+    use engine::contract::sim_uniforms::SimUniforms;
+    use engine::dispatch::validate::{validate, DispatchError};
+    use validation::negative_control;
+
+    /// A dispatch under test: what it hands the f32 kernel, or its refusal.
+    type Rule = dyn Fn(&SimUniforms) -> Result<f32, DispatchError>;
+
+    /// The real dispatch.
+    fn real(u: &SimUniforms) -> Result<f32, DispatchError> {
+        validate(u).map(|v| v.wrapper_uniforms_f32().dt_macro)
+    }
+
+    /// The default sim key at step `dt`, with one macro-step to the horizon.
+    fn one_step(dt: f64) -> SimUniforms {
+        one_step_at(SimUniforms::default().n_max, dt)
+    }
+
+    /// [`one_step`] under `n_max`, with the table the host generator produces for it.
+    fn one_step_at(n_max: u32, dt: f64) -> SimUniforms {
+        let d = SimUniforms::default();
+        let d = d
+            .with_substep_law(d.r_sub, d.gamma_sub, n_max)
+            .expect("n_max is within the table");
+        if dt >= d.t_horizon {
+            SimUniforms { dt_macro: dt, ..d }
+        } else {
+            SimUniforms {
+                dt_macro: dt,
+                t_horizon: dt,
+                escape_window: dt,
+                ..d
+            }
+        }
+    }
+
+    /// The largest f64 below `x`, for `x` finite and positive.
+    fn below(x: f64) -> f64 {
+        f64::from_bits(x.to_bits() - 1)
+    }
+
+    /// The smallest f64 above `x`, for `x` finite and positive.
+    fn above(x: f64) -> f64 {
+        f64::from_bits(x.to_bits() + 1)
+    }
+
+    /// `dt` is refused as a `dt_macro`.
+    fn assert_refused(rule: &Rule, dt: f64, side: &str) {
+        let got = rule(&one_step(dt));
+        assert!(
+            matches!(got, Err(DispatchError::DtMacro { .. })),
+            "{side}: dt_macro {dt:e} is not refused: {got:?}"
+        );
+    }
+
+    /// `dt` is accepted, and the kernel is handed `want`.
+    fn assert_handed(rule: &Rule, dt: f64, want: f32) {
+        let got = rule(&one_step(dt));
+        assert_eq!(got, Ok(want), "dt_macro {dt:e}");
+    }
+
+    /// The large edge: past `f32::MAX + ½ulp` the kernel's step is infinite.
+    fn check_large_edge(rule: &Rule) {
+        let tie = f64::from(f32::MAX) + 2f64.powi(103);
+        assert_handed(rule, f64::from(f32::MAX), f32::MAX);
+        assert_handed(rule, below(tie), f32::MAX);
+        assert_refused(rule, tie, "large");
+        assert_refused(rule, above(tie), "large");
+        assert_refused(rule, 2f64.powi(128), "large");
+        assert_refused(rule, f64::MAX, "large");
+    }
+
+    /// The small edge at the default `N_max = 64`. The smallest value whose exact `dt / 64` is normal is `2⁻¹²⁰`, and it
+    /// is handed on, as are the values rounding up to it, `2⁻¹²⁰ − 2⁻¹⁴⁵` (a tie, going to the even mantissa) among them.
+    /// `2⁻¹²⁰ − 2⁻¹⁴³`, two f32 ulps down, has an exact and subnormal quotient, and is refused, and so is everything under
+    /// it down to the former edges: `2⁻¹⁴⁹`, the least subnormal, and `2⁻¹⁵⁰`, which rounds to 0.
+    ///
+    /// `2⁻¹²⁰ − 2⁻¹⁴⁴`, the one f32 between, is pinned neither way: its exact quotient is subnormal, and round-to-nearest
+    /// carries it up to `2⁻¹²⁶`. Which side it belongs on is reported to the orchestrator, not settled here.
+    fn check_small_edge(rule: &Rule) {
+        let floor = 2f64.powi(-120);
+        let tie = floor - 2f64.powi(-145);
+        assert_handed(rule, floor, 2f32.powi(-120));
+        assert_handed(rule, above(floor), 2f32.powi(-120));
+        assert_handed(rule, tie, 2f32.powi(-120));
+        assert_handed(rule, above(tie), 2f32.powi(-120));
+        assert_refused(rule, floor - 2f64.powi(-143), "small");
+        assert_refused(rule, 2f64.powi(-121), "small");
+        assert_refused(rule, 2f64.powi(-126), "small");
+        assert_refused(rule, 2f64.powi(-149), "small");
+        assert_refused(rule, above(2f64.powi(-150)), "small");
+        assert_refused(rule, 2f64.powi(-150), "small");
+        assert_refused(rule, below(2f64.powi(-150)), "small");
+        assert_refused(rule, 1e-300, "small");
+        assert_refused(rule, f64::from_bits(1), "small");
+    }
+
+    /// The floor follows `N_max`, not a fixed count: `2⁻¹²⁶ · N_max` is handed on and a lower f32 refused, at `N_max` 1
+    /// (the substep is the macro-step), 63 (no power of two, so the quotient is a real division) and 256 (the table's
+    /// length), where `2⁻¹¹⁹`, admitted at 64, is under the floor. The large edge does not move with it.
+    fn check_substep_rule(rule: &Rule) {
+        let least_normal = 2f64.powi(-126);
+        let handed = |n: u32, dt: f64| {
+            assert_eq!(
+                rule(&one_step_at(n, dt)),
+                Ok(dt as f32),
+                "N_max {n}: dt_macro {dt:e} is not handed on"
+            );
+        };
+        let refused = |n: u32, dt: f64| {
+            let got = rule(&one_step_at(n, dt));
+            assert!(
+                matches!(got, Err(DispatchError::DtMacro { .. })),
+                "N_max {n}: dt_macro {dt:e} is not refused: {got:?}"
+            );
+        };
+        handed(1, least_normal);
+        refused(1, least_normal - 2f64.powi(-149));
+        refused(1, 2f64.powi(-149));
+        handed(63, 63.0 * least_normal);
+        handed(63, 64.0 * least_normal);
+        refused(63, 62.0 * least_normal);
+        handed(256, 256.0 * least_normal);
+        refused(256, 255.0 * least_normal);
+        refused(256, 2f64.powi(-119));
+        handed(256, f64::from(f32::MAX));
+    }
+
+    /// Over every binary exponent of f64, subnormals included, and three mantissas each: dispatch accepts exactly the
+    /// values that stay finite at f32 with a normal smallest substep, and what it hands the kernel is that value rounded
+    /// once. None of these values is the f32 [`check_small_edge`] leaves unpinned.
+    fn check_every_exponent(rule: &Rule) {
+        let mut accepted = 0u32;
+        let mut refused = 0u32;
+        let values = (0..=2046u64)
+            .flat_map(|exp| [0u64, 1, (1 << 52) - 1].map(move |m| f64::from_bits((exp << 52) | m)));
+        let n_max = SimUniforms::default().n_max as f32;
+        for dt in values.filter(|&dt| dt > 0.0) {
+            let rounded = dt as f32;
+            if rounded.is_finite() && (rounded / n_max).is_normal() {
+                assert_handed(rule, dt, rounded);
+                accepted += 1;
+            } else {
+                assert_refused(rule, dt, "sweep");
+                refused += 1;
+            }
+        }
+        // The sweep reaches both sides of the rounding, so neither arm is vacuous.
+        assert!(
+            accepted > 500 && refused > 3000,
+            "the sweep is thin: {accepted} accepted, {refused} refused"
+        );
+    }
+
+    #[test]
+    fn dt_macro_f32_edges() {
+        check_large_edge(&real);
+        check_small_edge(&real);
+    }
+
+    /// A rule refusing only what fails at f64, then handing on the rounding: the controls' rule.
+    #[cfg(feature = "controls")]
+    fn f64_only(u: &SimUniforms) -> Result<f32, DispatchError> {
+        if !(u.dt_macro.is_finite() && u.dt_macro > 0.0) {
+            return Err(DispatchError::DtMacro {
+                dt_macro: u.dt_macro,
+            });
+        }
+        Ok(u.dt_macro as f32)
+    }
+
+    negative_control!(
+        dt_macro_f32_edges,
+        "a dispatch checking dt_macro at f64 only hands the kernel an infinite step past the tie",
+        expected = "large: dt_macro",
+        check_large_edge(&f64_only)
+    );
+
+    mod refuses_at_the_written_limit {
+        use super::*;
+        negative_control!(
+        dt_macro_f32_edges,
+        "a dispatch refusing above f32::MAX itself refuses values that round to f32::MAX, a step the kernel can take",
+        expected = "dt_macro",
+        check_large_edge(&|u: &SimUniforms| {
+            if u.dt_macro > f64::from(f32::MAX) {
+                return Err(DispatchError::DtMacro {
+                    dt_macro: u.dt_macro,
+                });
+            }
+            f64_only(u)
+        })
+    );
+    }
+
+    mod only_the_large_edge {
+        use super::*;
+        negative_control!(
+            dt_macro_f32_edges,
+            "a dispatch guarding infinity alone hands the kernel a step of 0, where no time passes",
+            expected = "small: dt_macro",
+            check_small_edge(&|u: &SimUniforms| {
+                if (u.dt_macro as f32).is_infinite() {
+                    return Err(DispatchError::DtMacro {
+                        dt_macro: u.dt_macro,
+                    });
+                }
+                f64_only(u)
+            })
+        );
+    }
+
+    mod only_a_nonzero_step {
+        use super::*;
+        negative_control!(
+        dt_macro_f32_edges,
+        "a dispatch refusing only a step of 0 at f32 hands the kernel a substep a flushing backend reads as 0",
+        expected = "small: dt_macro",
+        check_small_edge(&|u: &SimUniforms| {
+            if u.dt_macro as f32 == 0.0 {
+                return Err(DispatchError::DtMacro {
+                    dt_macro: u.dt_macro,
+                });
+            }
+            f64_only(u)
+        })
+    );
+    }
+
+    mod quotient_at_f64 {
+        use super::*;
+        negative_control!(
+        dt_macro_f32_edges,
+        "a dispatch taking the quotient before the rounding refuses values the kernel receives as the floor",
+        expected = "dt_macro",
+        check_small_edge(&|u: &SimUniforms| {
+            if u.dt_macro / f64::from(u.n_max) < f64::from(f32::MIN_POSITIVE) {
+                return Err(DispatchError::DtMacro {
+                    dt_macro: u.dt_macro,
+                });
+            }
+            f64_only(u)
+        })
+    );
+    }
+
+    #[test]
+    fn dt_macro_f32_smallest_substep_follows_n_max() {
+        check_substep_rule(&real);
+    }
+
+    negative_control!(
+    dt_macro_f32_smallest_substep_follows_n_max,
+    "a dispatch with its floor fixed at the default N_max refuses a normal substep at N_max = 1",
+    expected = "N_max 1: dt_macro",
+    check_substep_rule(&|u: &SimUniforms| {
+        if ((u.dt_macro as f32) / 64.0).is_normal() {
+            return f64_only(u);
+        }
+        Err(DispatchError::DtMacro {
+            dt_macro: u.dt_macro,
+        })
+    })
+);
+
+    mod macro_step_alone {
+        use super::*;
+        negative_control!(
+            dt_macro_f32_smallest_substep_follows_n_max,
+            "a dispatch asking only that dt_macro be normal hands N_max = 63 a subnormal substep",
+            expected = "N_max 63: dt_macro",
+            check_substep_rule(&|u: &SimUniforms| {
+                if (u.dt_macro as f32).is_normal() {
+                    return f64_only(u);
+                }
+                Err(DispatchError::DtMacro {
+                    dt_macro: u.dt_macro,
+                })
+            })
+        );
+    }
+
+    #[test]
+    fn dt_macro_f32_every_exponent() {
+        check_every_exponent(&real);
+    }
+
+    negative_control!(
+    dt_macro_f32_every_exponent,
+    "a dispatch checking dt_macro at f64 only accepts the first value the kernel cannot step by",
+    expected = "sweep: dt_macro",
+    check_every_exponent(&f64_only)
+);
+
+    /// An ordinary key's step is not disturbed by the check: the default's `10⁻³`, and `T/65535` at the cap.
+    fn check_ordinary(rule: &Rule) {
+        let d = SimUniforms::default();
+        assert_eq!(rule(&d), Ok(1e-3f64 as f32), "the default key");
+        let cap = d.with_horizon(200.0);
+        assert_eq!(rule(&cap), Ok((200.0f64 / 65535.0) as f32), "T = 200");
+    }
+
+    #[test]
+    fn dt_macro_f32_ordinary_keys_unchanged() {
+        check_ordinary(&real);
+    }
+
+    negative_control!(
+    dt_macro_f32_ordinary_keys_unchanged,
+    "a dispatch refusing every step below f32's normal range's top would refuse the default key",
+    expected = "the default key",
+    check_ordinary(&|u: &SimUniforms| Err(DispatchError::DtMacro {
+        dt_macro: u.dt_macro
+    }))
+);
+}
+
+/// Thresholds that must be positive.
+/// Each of `+0`, `-0` and a negative value (the least subnormal included) is refused through `dispatch` itself, which
+/// launches nothing and names the value, at the default horizon and the longest accepted one; the least positive
+/// value is accepted and launches once. `r_coll = 0` and `r_close = 0` stay accepted (Part 7's "refuses to
+/// regularise"; a length, not a threshold): the new refusal does not spill onto them.
+mod positive_thresholds {
+    use std::cell::Cell;
+
+    use engine::contract::sim_uniforms::SimUniforms;
+    use engine::dispatch::validate::{dispatch, DispatchError};
+    use validation::negative_control;
+
+    /// A dispatch under test, counting its launches.
+    type CountedDispatch = dyn Fn(&SimUniforms, &Cell<u32>) -> Result<(), DispatchError>;
+
+    /// `dispatch`, counting its launches.
+    fn counted(u: &SimUniforms, launched: &Cell<u32>) -> Result<(), DispatchError> {
+        dispatch(u, |_| launched.set(launched.get() + 1))
+    }
+
+    /// The default sim key at the horizon `t`.
+    fn at(t: f64) -> SimUniforms {
+        SimUniforms::default().with_horizon(t)
+    }
+
+    type Set = fn(SimUniforms, f64) -> SimUniforms;
+
+    /// The settling threshold and the two drift floors, each with its name as a refusal gives it.
+    const POSITIVE: [(&str, Set); 3] = [
+        ("tau", |u, x| SimUniforms { tau: x, ..u }),
+        ("eps_E", |u, x| SimUniforms { eps_e: x, ..u }),
+        ("eps_L", |u, x| SimUniforms { eps_l: x, ..u }),
+    ];
+
+    /// `u` dispatched: refused, nothing launched, the reason naming `name`.
+    fn assert_refused(rule: &CountedDispatch, u: &SimUniforms, name: &str, x: f64) {
+        let launched = Cell::new(0);
+        let got = rule(u, &launched);
+        assert!(
+            got.is_err() && launched.get() == 0,
+            "{name} = {x:?} at T = {} is dispatched {} time(s): {got:?}",
+            u.t_horizon,
+            launched.get()
+        );
+        let reason = got.unwrap_err().to_string();
+        assert!(
+            reason.contains(name),
+            "{name} = {x:?}'s refusal does not name it: {reason}"
+        );
+    }
+
+    /// `u` dispatched: accepted and launched exactly once.
+    fn assert_launches_once(rule: &CountedDispatch, u: &SimUniforms, what: &str) {
+        let launched = Cell::new(0);
+        let got = rule(u, &launched);
+        assert!(
+            got.is_ok() && launched.get() == 1,
+            "{what} at T = {} is not launched once ({} launch(es)): {got:?}",
+            u.t_horizon,
+            launched.get()
+        );
+    }
+
+    /// `tau`, `eps_E` and `eps_L` at `+0`, `-0` and negative values are refused and launch nothing; the least positive
+    /// value and a large one are accepted.
+    fn check_zero_and_negative_refused(rule: &CountedDispatch) {
+        let refused = [0.0, -0.0, -f64::from_bits(1), -1e-6, -1.0];
+        let accepted = [f64::from_bits(1), f64::MIN_POSITIVE, 1e-6, 1.0];
+        for base in [SimUniforms::default(), at(200.0)] {
+            for (name, set) in POSITIVE {
+                for x in refused {
+                    assert_refused(rule, &set(base, x), name, x);
+                }
+                for x in accepted {
+                    assert_launches_once(rule, &set(base, x), &format!("{name} = {x:?}"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn positive_thresholds_zero_and_negative_refused() {
+        check_zero_and_negative_refused(&counted);
+    }
+
+    negative_control!(
+    positive_thresholds_zero_and_negative_refused,
+    "a dispatch that refuses only non-finite tau, eps_E and eps_L launches tau = 0, escape silently off",
+    expected = "tau = 0.0 at T = 50 is dispatched 1 time(s)",
+    check_zero_and_negative_refused(&|u, launched| {
+        let d = SimUniforms::default();
+        // The rule before F3 and F4: a finite value, however small or signed, passes.
+        let fix = |x: f64, def: f64| if x.is_finite() { def } else { x };
+        counted(
+            &SimUniforms {
+                tau: fix(u.tau, d.tau),
+                eps_e: fix(u.eps_e, d.eps_e),
+                eps_l: fix(u.eps_l, d.eps_l),
+                ..*u
+            },
+            launched,
+        )
+    })
+);
+
+    negative_control!(
+        positive_thresholds_signed_zero_floor,
+        "a dispatch that refuses eps_E = -0 but launches eps_E = +0, a 0/0 drift at E0 = 0",
+        expected = "eps_E = 0.0 at T = 50 is dispatched 1 time(s)",
+        check_zero_and_negative_refused(&|u, launched| {
+            let d = SimUniforms::default();
+            let eps_e = if u.eps_e.to_bits() == 0 {
+                d.eps_e
+            } else {
+                u.eps_e
+            };
+            counted(&SimUniforms { eps_e, ..*u }, launched)
+        })
+    );
+
+    /// `r_coll = 0` and `r_close = 0` (±0) stay accepted and launch once: the positivity rule is the threshold's and the
+    /// floors', not the lengths'.
+    fn check_lengths_zero_accepted(rule: &CountedDispatch) {
+        let lengths: [(&str, Set); 2] = [
+            ("r_coll", |u, x| SimUniforms { r_coll: x, ..u }),
+            ("r_close", |u, x| SimUniforms { r_close: x, ..u }),
+        ];
+        for base in [SimUniforms::default(), at(200.0)] {
+            for (name, set) in lengths {
+                for x in [0.0, -0.0] {
+                    assert_launches_once(rule, &set(base, x), &format!("{name} = {x:?}"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lengths_zero_still_accepted() {
+        check_lengths_zero_accepted(&counted);
+    }
+
+    negative_control!(
+        lengths_zero_still_accepted,
+        "a dispatch that applies the positivity rule to r_coll refuses Part 7's r_coll = 0",
+        expected = "r_coll = 0.0 at T = 50 is not launched once",
+        check_lengths_zero_accepted(&|u, launched| {
+            if u.r_coll == 0.0 {
+                counted(&SimUniforms { tau: 0.0, ..*u }, launched)
+            } else {
+                counted(u, launched)
+            }
+        })
+    );
+}
+
+/// Dispatch refuses a gravitational constant or total mass other than 1.
+/// Every name starts `units_refusal` so that the acceptance command runs it. What these add to the task's own tests:
+/// - the two values next to 1 are refused at f64, where a check at the kernel's f32 reads both as 1;
+/// - any NaN and either ∞, its bits carried unchanged, where a check on finite values passes them;
+/// - the reason parses: the field's name as a word and the value at full precision, `m_total`'s reason not naming `g`;
+/// - `G·M = 1` with neither 1 is refused, where the one number import divides by, `√(GM)`, would read it as a unit;
+/// - the refusal holds at the ends of the horizon's range and of the `N_max` range, not at the default sim key alone;
+/// - the module note's order against every earlier refusal, not two of them;
+/// - the boundary itself: what dispatch refuses, `validation::import` converts or refuses (dd_validation_orbits §2).
+mod units_refusals {
+    use std::cell::Cell;
+
+    use engine::contract::sim_uniforms::SimUniforms;
+    use engine::dispatch::validate::{dispatch, validate, DispatchError};
+    use kernel::decode::Ic;
+    use validation::import::{import, unit_state, Start};
+    use validation::negative_control;
+
+    /// A dispatch under test, counting its launches.
+    type Rule = dyn Fn(&SimUniforms, &Cell<u32>) -> Result<(), DispatchError>;
+
+    /// `dispatch`, counting its launches.
+    fn counted(u: &SimUniforms, launched: &Cell<u32>) -> Result<(), DispatchError> {
+        dispatch(u, |_| launched.set(launched.get() + 1))
+    }
+
+    /// A dispatch that reads as 1 every `g` and `m_total` that `reads_as_one` says it does.
+    #[cfg(feature = "controls")]
+    fn reading(
+        u: &SimUniforms,
+        launched: &Cell<u32>,
+        reads_as_one: fn(f64) -> bool,
+    ) -> Result<(), DispatchError> {
+        let one = |x: f64| if reads_as_one(x) { 1.0 } else { x };
+        let read = SimUniforms {
+            g: one(u.g),
+            m_total: one(u.m_total),
+            ..*u
+        };
+        counted(&read, launched)
+    }
+
+    /// The two carried units, as the requirement names them.
+    #[derive(Clone, Copy, Debug)]
+    enum Field {
+        G,
+        MTotal,
+    }
+
+    /// Both carried units.
+    const FIELDS: [Field; 2] = [Field::G, Field::MTotal];
+
+    impl Field {
+        /// The field's name in a reason.
+        fn name(self) -> &'static str {
+            match self {
+                Field::G => "g",
+                Field::MTotal => "m_total",
+            }
+        }
+
+        /// The other field's name.
+        fn other_name(self) -> &'static str {
+            match self {
+                Field::G => "m_total",
+                Field::MTotal => "g",
+            }
+        }
+
+        /// The default sim key with this field at `x`.
+        fn at(self, x: f64) -> SimUniforms {
+            self.on(SimUniforms::default(), x)
+        }
+
+        /// `u` with this field at `x`.
+        fn on(self, u: SimUniforms, x: f64) -> SimUniforms {
+            match self {
+                Field::G => SimUniforms { g: x, ..u },
+                Field::MTotal => SimUniforms { m_total: x, ..u },
+            }
+        }
+
+        /// The value `e` carries, if `e` is this field's own refusal.
+        fn own(self, e: &DispatchError) -> Option<f64> {
+            match (self, *e) {
+                (Field::G, DispatchError::GravitationalConstant { g }) => Some(g),
+                (Field::MTotal, DispatchError::TotalMass { m_total }) => Some(m_total),
+                _ => None,
+            }
+        }
+    }
+
+    /// `rule` refuses `field` at each of `values`: nothing launched, and this field's own refusal, its value bit for bit.
+    fn check_refused(rule: &Rule, field: Field, values: &[f64]) {
+        let name = field.name();
+        for &x in values {
+            let launched = Cell::new(0);
+            let got = rule(&field.at(x), &launched);
+            assert!(
+                got.is_err() && launched.get() == 0,
+                "{name} = {x:?} is dispatched {} time(s): {got:?}",
+                launched.get()
+            );
+            assert_eq!(
+                got.as_ref()
+                    .err()
+                    .and_then(|e| field.own(e))
+                    .map(f64::to_bits),
+                Some(x.to_bits()),
+                "{name} = {x:?} is not refused as {name}: {got:?}"
+            );
+        }
+    }
+
+    /// The list the requirement names: 2, 0, −1, the nearest f64 on either side of 1, NaN and ±∞; and −0, the other 0.
+    fn listed() -> [f64; 9] {
+        let one = 1.0_f64;
+        [
+            2.0,
+            0.0,
+            -0.0,
+            -1.0,
+            one.next_down(),
+            one.next_up(),
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ]
+    }
+
+    #[test]
+    fn units_refusal_listed_g() {
+        check_refused(&counted, Field::G, &listed());
+    }
+
+    negative_control!(
+        units_refusal_listed_g,
+        "a check_carried that skips g",
+        expected = "is dispatched",
+        check_refused(
+            &|u: &SimUniforms, l: &Cell<u32>| counted(&SimUniforms { g: 1.0, ..*u }, l),
+            Field::G,
+            &listed()
+        )
+    );
+
+    #[test]
+    fn units_refusal_listed_m_total() {
+        check_refused(&counted, Field::MTotal, &listed());
+    }
+
+    negative_control!(
+        units_refusal_listed_m_total,
+        "a check_carried that skips m_total",
+        expected = "is dispatched",
+        check_refused(
+            &|u: &SimUniforms, l: &Cell<u32>| counted(&SimUniforms { m_total: 1.0, ..*u }, l),
+            Field::MTotal,
+            &listed()
+        )
+    );
+
+    /// The values within an f32 rounding of 1, none of them 1 at f64.
+    fn beside_one() -> [f64; 4] {
+        let one = 1.0_f64;
+        [
+            one.next_down(),
+            one.next_up(),
+            one.next_down().next_down(),
+            one.next_up().next_up(),
+        ]
+    }
+
+    /// The f32 kernel reads every one of these as 1, so a refusal has to be made at f64.
+    #[test]
+    fn units_refusal_beside_one() {
+        for field in FIELDS {
+            check_refused(&counted, field, &beside_one());
+        }
+    }
+
+    negative_control!(
+        units_refusal_beside_one,
+        "units compared after rounding to the kernel's f32",
+        expected = "is dispatched",
+        for field in FIELDS {
+            check_refused(
+                &|u: &SimUniforms, l: &Cell<u32>| reading(u, l, |x| x as f32 == 1.0),
+                field,
+                &beside_one(),
+            );
+        }
+    );
+
+    /// Every NaN and both infinities: a quiet NaN of either sign, a signalling one, ±∞.
+    fn not_finite() -> [f64; 5] {
+        [
+            f64::NAN,
+            f64::from_bits(0xFFF8_0000_0000_0001),
+            f64::from_bits(0x7FF0_0000_0000_0001),
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ]
+    }
+
+    #[test]
+    fn units_refusal_not_finite() {
+        for field in FIELDS {
+            check_refused(&counted, field, &not_finite());
+        }
+    }
+
+    negative_control!(
+        units_refusal_not_finite,
+        "a check that reads only finite values",
+        expected = "is dispatched",
+        for field in FIELDS {
+            check_refused(
+                &|u: &SimUniforms, l: &Cell<u32>| reading(u, l, |x| !x.is_finite()),
+                field,
+                &not_finite(),
+            );
+        }
+    );
+
+    /// Each field's refusal is its own: `g` is never reported as `m_total`, nor the reverse.
+    #[test]
+    fn units_refusal_typed_by_field() {
+        for field in FIELDS {
+            check_refused(&counted, field, &[2.0]);
+        }
+    }
+
+    negative_control!(
+        units_refusal_typed_by_field,
+        "one refusal for both fields, reporting g as m_total",
+        expected = "is not refused as g",
+        check_refused(
+            &|u: &SimUniforms, l: &Cell<u32>| counted(u, l).map_err(|e| match e {
+                DispatchError::GravitationalConstant { g } =>
+                    DispatchError::TotalMass { m_total: g },
+                other => other,
+            }),
+            Field::G,
+            &[2.0]
+        )
+    );
+
+    /// The words of a reason.
+    fn words(reason: &str) -> Vec<&str> {
+        reason
+            .split(|c: char| c.is_whitespace() || ",:;()=".contains(c))
+            .filter(|w| !w.is_empty())
+            .collect()
+    }
+
+    /// `read` gives a reason for each listed value that names the field as a word, not the other field, and gives the
+    /// value in digits that parse back to it exactly (the two beside 1 need all of theirs).
+    fn check_reason(read: &dyn Fn(&DispatchError) -> String) {
+        for field in FIELDS {
+            for x in listed() {
+                let e = validate(&field.at(x)).unwrap_err();
+                let reason = read(&e);
+                let said = words(&reason);
+                let name = field.name();
+                assert!(
+                    said.contains(&name),
+                    "{name}'s refusal does not name it: {reason}"
+                );
+                assert!(
+                    !said.contains(&field.other_name()),
+                    "{name}'s refusal names the other field: {reason}"
+                );
+                let gives_value = said.iter().any(|w| {
+                    w.parse::<f64>()
+                        .is_ok_and(|v| v.to_bits() == x.to_bits() || (v.is_nan() && x.is_nan()))
+                });
+                assert!(
+                    gives_value,
+                    "{name}'s refusal does not give the value {x:?}: {reason}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn units_refusal_reason_names_field_and_value() {
+        check_reason(&|e: &DispatchError| e.to_string());
+    }
+
+    negative_control!(
+        units_refusal_reason_names_field_and_value,
+        "a reason that rounds the value it was given",
+        expected = "does not give the value",
+        check_reason(&|e: &DispatchError| match *e {
+            DispatchError::GravitationalConstant { g } => format!("g {g:.3} is refused"),
+            DispatchError::TotalMass { m_total } => format!("m_total {m_total:.3} is refused"),
+            other => other.to_string(),
+        })
+    );
+
+    /// `G·M = 1` with neither 1 is still another unit system, though `√(GM)`, what import divides velocities by, is 1.
+    fn check_product_one(rule: &Rule) {
+        for (g, m_total) in [(2.0, 0.5), (0.5, 2.0), (4.0, 0.25), (-1.0, -1.0)] {
+            let u = SimUniforms {
+                g,
+                m_total,
+                ..SimUniforms::default()
+            };
+            let launched = Cell::new(0);
+            let got = rule(&u, &launched);
+            assert!(
+                got.is_err() && launched.get() == 0,
+                "g = {g}, m_total = {m_total} is dispatched: {got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn units_refusal_product_of_one() {
+        check_product_one(&counted);
+    }
+
+    negative_control!(
+        units_refusal_product_of_one,
+        "a check of the product G·M alone",
+        expected = "is dispatched",
+        check_product_one(&|u: &SimUniforms, l: &Cell<u32>| {
+            let read = if u.g * u.m_total == 1.0 {
+                SimUniforms {
+                    g: 1.0,
+                    m_total: 1.0,
+                    ..*u
+                }
+            } else {
+                *u
+            };
+            counted(&read, l)
+        })
+    );
+
+    /// At the ends of `T ∈ [0.4, 200]` and at both sides of `T = 65.535`, where `dt_macro` changes form, at `N_max` 1 and
+    /// 64: each sim key dispatches at `g = m_total = 1`, so the refusal is the units' and nothing else's.
+    fn check_every_horizon(rule: &Rule) {
+        let d = SimUniforms::default();
+        for n_max in [1, 64] {
+            for t in [0.4, 50.0, 65.535, 65.538, 200.0] {
+                let u = d
+                    .with_substep_law(d.r_sub, d.gamma_sub, n_max)
+                    .unwrap()
+                    .with_horizon(t);
+                let launched = Cell::new(0);
+                assert_eq!(rule(&u, &launched), Ok(()), "T = {t}, N_max = {n_max}");
+                assert_eq!(launched.get(), 1);
+                for field in FIELDS {
+                    let refused = rule(&field.on(u, 2.0), &launched);
+                    assert!(
+                        refused.is_err() && launched.get() == 1,
+                        "{} = 2 is dispatched at T = {t}, N_max = {n_max}",
+                        field.name()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn units_refusal_every_horizon() {
+        check_every_horizon(&counted);
+    }
+
+    negative_control!(
+        units_refusal_every_horizon,
+        "a refusal made at the default horizon alone",
+        expected = "is dispatched at T",
+        check_every_horizon(&|u: &SimUniforms, l: &Cell<u32>| {
+            if u.t_horizon == SimUniforms::default().t_horizon {
+                counted(u, l)
+            } else {
+                counted(
+                    &SimUniforms {
+                        g: 1.0,
+                        m_total: 1.0,
+                        ..*u
+                    },
+                    l,
+                )
+            }
+        })
+    );
+
+    /// A sim key refused for each reason the module's note lists ahead of the units.
+    fn earlier_refusals() -> Vec<(&'static str, SimUniforms)> {
+        let d = SimUniforms::default();
+        vec![
+            (
+                "escape_window",
+                SimUniforms {
+                    escape_window: 0.0,
+                    ..d
+                },
+            ),
+            ("t_horizon", d.with_horizon(1000.0)),
+            ("dt_macro", SimUniforms { dt_macro: 0.0, ..d }),
+            (
+                "thresholds",
+                SimUniforms {
+                    r_sub: d.r_sub * 2.0,
+                    ..d
+                },
+            ),
+            ("r_coll", SimUniforms { r_coll: -1.0, ..d }),
+            ("tau", SimUniforms { tau: 0.0, ..d }),
+            ("r_close", SimUniforms { r_close: -1.0, ..d }),
+            ("eps_e", SimUniforms { eps_e: 0.0, ..d }),
+            ("eps_l", SimUniforms { eps_l: 0.0, ..d }),
+            ("epsilon", SimUniforms { epsilon: 1e-3, ..d }),
+        ]
+    }
+
+    /// The module note's order: every earlier refusal stands with both units wrong too, and `g` comes before `m_total`.
+    fn check_note_order(rule: &Rule) {
+        let wrong = |u: SimUniforms| SimUniforms {
+            g: 2.0,
+            m_total: 3.0,
+            ..u
+        };
+        let launched = Cell::new(0);
+        for (name, u) in earlier_refusals() {
+            let alone = rule(&u, &launched);
+            assert!(alone.is_err(), "the {name} sim key is not refused");
+            assert_eq!(
+                rule(&wrong(u), &launched),
+                alone,
+                "the units are refused ahead of {name}"
+            );
+        }
+        assert_eq!(
+            rule(&wrong(SimUniforms::default()), &launched),
+            Err(DispatchError::GravitationalConstant { g: 2.0 }),
+            "m_total is refused ahead of g"
+        );
+        assert_eq!(launched.get(), 0);
+    }
+
+    #[test]
+    fn units_refusal_note_order() {
+        check_note_order(&counted);
+    }
+
+    negative_control!(
+        units_refusal_note_order,
+        "units checked first, ahead of the rest of the note",
+        expected = "the units are refused ahead of",
+        check_note_order(&|u: &SimUniforms, l: &Cell<u32>| {
+            if u.g == 1.0 {
+                counted(u, l)
+            } else {
+                Err(DispatchError::GravitationalConstant { g: u.g })
+            }
+        })
+    );
+
+    /// `g = m_total = 1`, written as the literal the requirement gives, dispatches once and is the sim key accepted.
+    fn check_one_dispatches(rule: &Rule) {
+        let d = SimUniforms::default();
+        assert_eq!((d.g, d.m_total), (1.0, 1.0), "the default units are not 1");
+        let u = SimUniforms {
+            g: 1.0,
+            m_total: 1.0,
+            ..d
+        };
+        let launched = Cell::new(0);
+        assert_eq!(
+            rule(&u, &launched),
+            Ok(()),
+            "g = m_total = 1 does not dispatch"
+        );
+        assert_eq!(
+            launched.get(),
+            1,
+            "g = m_total = 1 launched other than once"
+        );
+    }
+
+    #[test]
+    fn units_refusal_one_dispatches_once() {
+        check_one_dispatches(&counted);
+        let accepted = validate(&SimUniforms::default()).unwrap();
+        assert_eq!(accepted.uniforms().g.to_bits(), 1.0_f64.to_bits());
+        assert_eq!(accepted.uniforms().m_total.to_bits(), 1.0_f64.to_bits());
+    }
+
+    negative_control!(
+        units_refusal_one_dispatches_once,
+        "a dispatch that refuses the unit it runs at",
+        expected = "g = m_total = 1 does not dispatch",
+        check_one_dispatches(&|u: &SimUniforms, _: &Cell<u32>| Err(
+            DispatchError::GravitationalConstant { g: u.g }
+        ))
+    );
+
+    /// A sim key is a key whether or not it dispatches: `g = 2` and `m_total = 2` still move it, and neither dispatches.
+    fn check_keyed_not_dispatched(key_of: &dyn Fn(&SimUniforms) -> Vec<u8>) {
+        let base = key_of(&SimUniforms::default());
+        let keys = FIELDS.map(|field| {
+            let u = field.at(2.0);
+            let key = key_of(&u);
+            assert_ne!(key, base, "{} = 2 does not move the sim key", field.name());
+            assert!(validate(&u).is_err(), "{} = 2 dispatches", field.name());
+            key
+        });
+        assert_ne!(keys[0], keys[1], "g and m_total share a sim-key byte");
+    }
+
+    #[test]
+    fn units_refusal_keyed_not_dispatched() {
+        check_keyed_not_dispatched(&SimUniforms::sim_key_bytes);
+    }
+
+    negative_control!(
+        units_refusal_keyed_not_dispatched,
+        "a sim key dropped along with the refusal",
+        expected = "does not move the sim key",
+        check_keyed_not_dispatched(&|u: &SimUniforms| SimUniforms {
+            g: 1.0,
+            m_total: 1.0,
+            ..*u
+        }
+        .sim_key_bytes())
+    );
+
+    // ── The import boundary: what dispatch refuses, import converts or refuses ───────────────────────────────
+
+    /// A generic start with its total mass `m_total`, its constant `g`, and its velocities multiplied by `speed`.
+    fn start(g: f64, m_total: f64, speed: f64) -> Start {
+        Start {
+            name: "test".into(),
+            citation: "none: a generic triangle".into(),
+            g,
+            m: [0.25, 0.25, 0.5].map(|m| m * m_total),
+            r: [[1.0, 0.0], [-0.5, 0.75], [-0.25, -0.375]],
+            v: [[0.0, 0.25], [0.125, -0.125], [-0.0625, -0.0625]].map(|v| v.map(|c| c * speed)),
+        }
+    }
+
+    /// A state's bits.
+    fn bits(x: &Ic<f64>) -> Vec<u64> {
+        x.m.iter()
+            .copied()
+            .chain(x.r.iter().flatten().copied())
+            .chain(x.p.iter().flatten().copied())
+            .map(f64::to_bits)
+            .collect()
+    }
+
+    /// A conversion to `G = 1`, `M = 1`.
+    type Convert = dyn Fn(&Start) -> Result<Ic<f64>, String>;
+
+    /// The recorded rescale's time rescaling (dd_validation_orbits §2, velocities `vᵢ/√(GM)`): a source at `G·M = 4` whose
+    /// velocities are twice a unit source's is that unit source, bit for bit; the factors are powers of 2, so nothing
+    /// rounds and no tolerance enters.
+    fn check_converted(convert: &Convert) {
+        let unit = bits(&convert(&start(1.0, 1.0, 1.0)).unwrap());
+        for (what, s) in [
+            ("another G", start(4.0, 1.0, 2.0)),
+            ("another total mass", start(1.0, 4.0, 2.0)),
+        ] {
+            assert_eq!(
+                bits(&convert(&s).unwrap()),
+                unit,
+                "a source in {what} is not converted to G = 1, M = 1"
+            );
+        }
+    }
+
+    #[test]
+    fn units_refusal_import_converts() {
+        check_converted(&unit_state);
+    }
+
+    negative_control!(
+        units_refusal_import_converts,
+        "an import that carries the source's velocities through unconverted",
+        expected = "is not converted",
+        check_converted(&|s: &Start| unit_state(&Start {
+            g: 1.0,
+            m: s.m.map(|m| m / (s.m[0] + s.m[1] + s.m[2])),
+            ..s.clone()
+        }))
+    );
+
+    /// A `g` next to 1, or 2, is one import converts, and the same number carried to dispatch is refused; the rescale
+    /// records it, so the source's own units reach `back` and never a `SimUniforms`.
+    #[test]
+    fn units_refusal_import_takes_what_dispatch_refuses() {
+        let one = 1.0_f64;
+        for g in [2.0, one.next_down(), one.next_up()] {
+            let imported = import(&start(g, 1.0, 1.0)).unwrap();
+            assert_eq!(imported.rescale.g.to_bits(), g.to_bits());
+            check_refused(&counted, Field::G, &[imported.rescale.g]);
+        }
+        let imported = import(&start(1.0, 2.0, 1.0)).unwrap();
+        assert_eq!(imported.rescale.mass, 2.0);
+        check_refused(&counted, Field::MTotal, &[imported.rescale.mass]);
+    }
+
+    negative_control!(
+        units_refusal_import_takes_what_dispatch_refuses,
+        "a dispatch that runs the source's g as carried",
+        expected = "is dispatched",
+        check_refused(
+            &|u: &SimUniforms, l: &Cell<u32>| counted(&SimUniforms { g: 1.0, ..*u }, l),
+            Field::G,
+            &[import(&start(2.0, 1.0, 1.0)).unwrap().rescale.g]
+        )
+    );
+
+    /// A source that cannot be converted is refused at import, for `G` and for the mass, so neither reaches dispatch: `G`
+    /// and `M` not finite and positive have no `√(GM)`.
+    fn check_unconvertible(convert: &Convert) {
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(
+                convert(&start(bad, 1.0, 1.0)).is_err(),
+                "G = {bad} is not refused at import"
+            );
+            assert!(
+                convert(&start(1.0, bad, 1.0)).is_err(),
+                "M = {bad} is not refused at import"
+            );
+        }
+    }
+
+    #[test]
+    fn units_refusal_import_refuses_unconvertible() {
+        check_unconvertible(&unit_state);
+    }
+
+    negative_control!(
+        units_refusal_import_refuses_unconvertible,
+        "an import that reads a bad G as 1",
+        expected = "is not refused at import",
+        check_unconvertible(&|s: &Start| unit_state(&Start {
+            g: 1.0,
+            ..s.clone()
+        }))
+    );
+}

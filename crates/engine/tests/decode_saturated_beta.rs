@@ -1,5 +1,5 @@
-//! The decode's `β` at the saturated controls, natively at f32: the samples of `qa_TASK-M2-06_gpu`'s
-//! `qa_m206_gpu_saturated_controls` (`saturated/mod.rs`), both compiled variants, on the CPU.
+//! The decode's `β` at the saturated controls, natively at f32: the samples of `decode_stage_gpu`'s
+//! `gpu_saturated_controls` (`saturated/mod.rs`), both compiled variants, on the CPU.
 //!
 //! **What failed.** On lavapipe and on Metal, sample 410 of the defaults (every latent component `+10³⁰`, the centre)
 //! decoded with `I − 1 = 8388607.9999999525` f32 eps: `I ≈ 5.7·10⁻¹⁵`, `‖ρ̃‖²` alone, so the GPU's `λ̃ = sin α·(cos β,
@@ -31,7 +31,7 @@ use saturated::saturated;
 
 const EPS: f64 = f32::EPSILON as f64;
 
-/// The GPU test's bound on `I − 1`, in f32 eps (`qa_TASK-M2-06_gpu`'s `INERTIA_EPS`, REQ-DEC-044's proposal).
+/// The GPU test's bound on `I − 1`, in f32 eps (`decode_stage_gpu`'s `INERTIA_EPS`).
 const INERTIA_EPS: f64 = 8.0;
 
 /// Sample 410: the defaults' first latent at `10³⁰` (82 samples per magnitude, the sixth magnitude), at the centre.

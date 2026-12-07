@@ -149,13 +149,13 @@ xtask-cargo = { max-threads = 1 }
 # The CI split (R-325, REQ-SYS-076): the tests that need the built kernel, `target/spirv/kernel.spv` and `kernel.wgsl`,
 # which `cargo xtask build-kernel` writes, run in CI's `gpu-kernel` job under the `gpu-kernel` profile, the codegen
 # self-test (TASK-M0-15), the bring-up mode's GPU readback (TASK-M1-11, RQ-222) and the decode stage's and its gate's
-# GPU tests (`engine`'s `decode_stage_gpu` and `qa_TASK-M2-06_gpu`, validation's `decode_f32_eps_gpu`, TASK-M2-06),
-# canonicalisation's (`engine`'s `canon_gpu`, `qa_TASK-M2-07_gpu` and `qa_TASK-M2-47_gpu`, TASK-M2-07 and
+# GPU tests (`engine`'s `decode_stage_gpu`, validation's `decode_f32_eps_gpu`, TASK-M2-06),
+# canonicalisation's (`engine`'s `canon_gpu`, TASK-M2-07 and
 # TASK-M2-47), the invariant-momentum construction's
 # (`engine`'s `invariant_gpu`, TASK-M2-09), the invariant charts' gradient gate's (validation's
-# `invariant_gradient_gpu`, TASK-M2-12) and encode's (`engine`'s `encode_gpu` and `qa_TASK-M2-15_gpu`, TASK-M2-15) among
+# `invariant_gradient_gpu`, TASK-M2-12) and encode's (`engine`'s `encode_gpu`, TASK-M2-15) among
 # them, the per-pixel mass decode's (`engine`'s `per_pixel_mass_gpu`, TASK-M2-13) and decoder test 12 across backends
-# (`engine`'s `decode_cross_backend` and `qa_TASK-M2-24_gpu`, TASK-M2-24), the lock's locked-against-free render
+# (`engine`'s `decode_cross_backend`, TASK-M2-24), the lock's locked-against-free render
 # (`engine`'s `lock_gpu`, TASK-M2-23), the kernel's own f32 `atan2` as the backend compiles it (`engine`'s `arctan_gpu`,
 # RQ-628), the read-back's dispatchers and the cross-backend record (`engine`'s `branch_read_gpu`, validation's
 # `cross_backend_gpu`), the first slice's GPU arm (`engine`'s `first_slice_gpu`), and the
@@ -180,16 +180,11 @@ default-filter = """
         | binary_id(=validation::codegen_selftest)
         | binary_id(=validation::bringup)
         | binary_id(=engine::decode_stage_gpu)
-        | binary_id(=engine::qa_TASK-M2-06_gpu)
         | binary_id(=engine::canon_gpu)
-        | binary_id(=engine::qa_TASK-M2-07_gpu)
-        | binary_id(=engine::qa_TASK-M2-47_gpu)
         | binary_id(=engine::invariant_gpu)
         | binary_id(=engine::encode_gpu)
-        | binary_id(=engine::qa_TASK-M2-15_gpu)
         | binary_id(=engine::per_pixel_mass_gpu)
         | binary_id(=engine::decode_cross_backend)
-        | binary_id(=engine::qa_TASK-M2-24_gpu)
         | binary_id(=engine::lock_gpu)
         | binary_id(=engine::arctan_gpu)
         | binary_id(=engine::cos_half_pi_gpu)
@@ -256,16 +251,11 @@ default-filter = """
     | binary_id(=validation::codegen_selftest)
     | binary_id(=validation::bringup)
     | binary_id(=engine::decode_stage_gpu)
-    | binary_id(=engine::qa_TASK-M2-06_gpu)
     | binary_id(=engine::canon_gpu)
-    | binary_id(=engine::qa_TASK-M2-07_gpu)
-    | binary_id(=engine::qa_TASK-M2-47_gpu)
     | binary_id(=engine::invariant_gpu)
     | binary_id(=engine::encode_gpu)
-    | binary_id(=engine::qa_TASK-M2-15_gpu)
     | binary_id(=engine::per_pixel_mass_gpu)
     | binary_id(=engine::decode_cross_backend)
-    | binary_id(=engine::qa_TASK-M2-24_gpu)
     | binary_id(=engine::lock_gpu)
     | binary_id(=engine::arctan_gpu)
     | binary_id(=engine::cos_half_pi_gpu)
@@ -303,11 +293,11 @@ success-output = "immediate"
 filter = "binary_id(=engine::decode_cross_backend) & test(=decode_cross_backend_continuous)"
 success-output = "immediate"
 
-# The same for qa's `qa_m224_gpu_canon_turn` (`engine/tests/qa_TASK-M2-24_gpu.rs`), which prints `C`'s worst against f64
+# The same for `cross_backend_charts::gpu_canon_turn` (`engine/tests/decode_cross_backend.rs`), which prints `C`'s worst against f64
 # on the job's backend: REQ-DEC-043's record cites lavapipe's value for that domain too (physics review 5599301723 F1).
 # It changes only what is shown; the test and its filter are as before. Applied per R-369.
 [[profile.gpu-kernel.overrides]]
-filter = "binary_id(=engine::qa_TASK-M2-24_gpu) & test(=qa_m224_gpu_canon_turn)"
+filter = "binary_id(=engine::decode_cross_backend) & test(=cross_backend_charts::gpu_canon_turn)"
 success-output = "immediate"
 
 # The flat grid's CPU/GPU agreement and frame times on the job's backend: the survey's tests print them, and the job
@@ -404,16 +394,11 @@ default-filter = """
     | binary_id(=validation::codegen_selftest)
     | binary_id(=validation::bringup)
     | binary_id(=engine::decode_stage_gpu)
-    | binary_id(=engine::qa_TASK-M2-06_gpu)
     | binary_id(=engine::canon_gpu)
-    | binary_id(=engine::qa_TASK-M2-07_gpu)
-    | binary_id(=engine::qa_TASK-M2-47_gpu)
     | binary_id(=engine::invariant_gpu)
     | binary_id(=engine::encode_gpu)
-    | binary_id(=engine::qa_TASK-M2-15_gpu)
     | binary_id(=engine::per_pixel_mass_gpu)
     | binary_id(=engine::decode_cross_backend)
-    | binary_id(=engine::qa_TASK-M2-24_gpu)
     | binary_id(=engine::lock_gpu)
     | binary_id(=engine::arctan_gpu)
     | binary_id(=engine::cos_half_pi_gpu)
@@ -446,7 +431,7 @@ filter = "binary_id(=engine::decode_cross_backend) & test(=decode_cross_backend_
 success-output = "immediate"
 
 [[profile.win-gpu-kernel.overrides]]
-filter = "binary_id(=engine::qa_TASK-M2-24_gpu) & test(=qa_m224_gpu_canon_turn)"
+filter = "binary_id(=engine::decode_cross_backend) & test(=cross_backend_charts::gpu_canon_turn)"
 success-output = "immediate"
 
 [[profile.win-gpu-kernel.overrides]]

@@ -1,4 +1,4 @@
-//! The saturated controls of `qa_TASK-M2-06_gpu`'s `qa_m206_gpu_saturated_controls`, in one place, so the GPU test and
+//! The saturated controls of `decode_stage_gpu`'s `gpu_saturated_controls`, in one place, so the GPU test and
 //! its CPU counterpart (`decode_saturated_beta`) read the same samples in the same order: sample 410 is the defaults'
 //! first latent at 10³⁰, every component `+10³⁰`, at the chart's centre.
 

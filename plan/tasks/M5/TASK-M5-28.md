@@ -63,8 +63,8 @@ readback.
 ## Notes
 - `substep_histogram` is this task's: it is the frame record's task and shares the `d_min` counters' readback.
 - A frame without `substep_histogram` is telemetry §5's stated exception, so qa's hand-written v1 frames stay valid and no qa file changes:
-  `crates/engine/tests/qa_TASK-M0-17.rs` (:40-80, `check_bases_accepted`), `qa_TASK-M0-51.rs:44`,
-  `qa_TASK-M0-47_stream.rs:52`, `crates/prin/tests/qa_TASK-M0-18.rs:578`, `crates/prin/tests/qa_TASK-M0-51.rs:86`.
+  `crates/engine/src/contract/tests/profile_v1.rs` (`check_bases_accepted`, in its `profile_spec_traces` and `profile_cut_off_tail` modules),
+  its `profile_stream` module, `crates/prin/tests/qa_TASK-M0-18.rs:578`, `crates/prin/tests/qa_TASK-M0-51.rs:86`.
 - The deep_zoom_03 scenario and its 600-frame run are closed here; M0 runs a synthetic scenario (TASK-M0-18).
 - The size-bound scheme and its N are a calibration; the human confirms it at the M5 gate.
 - The GPU binding and readback of the `d_min` counters are this task's. The march that packs `d_min` is TASK-M4-05's, reached through TASK-M5-21. On the CPU, the packer's caller

@@ -68,14 +68,14 @@ pub const MEASURED: &[MeasuredDriver] = &[
     MeasuredDriver {
         api: Api::Metal,
         adapter_prefix: "Apple",
-        run: "the Mac's job queue (`orch/`): validation gpu::tests::compute_fast_math_* and qa_compute_fast_math_*, \
+        run: "the Mac's job queue (`orch/`): validation's compute_fast_math_* tests, \
               PRIN_GPU_BACKEND=metal",
     },
     MeasuredDriver {
         api: Api::Vulkan,
         adapter_prefix: "llvmpipe",
-        run: "CI's gpu-shard jobs on Mesa lavapipe: validation gpu::tests::compute_fast_math_* and \
-              qa_compute_fast_math_*, PRIN_GPU_BACKEND=vulkan",
+        run: "CI's gpu-shard jobs on Mesa lavapipe: validation's compute_fast_math_* tests, \
+              PRIN_GPU_BACKEND=vulkan",
     },
 ];
 
