@@ -45,7 +45,7 @@ fn files_in(dir: &str) -> Vec<(String, String)> {
 /// occupant under `slot/` of the occupant directory; and that occupant's path.
 fn workspace(slot: &str) -> (PathBuf, String) {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+    let root = validation::scratch_path!(format!(
         "lint_wgsl_context_occupant_{}_{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)

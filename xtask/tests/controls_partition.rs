@@ -9,7 +9,6 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Mutex;
 
@@ -49,7 +48,7 @@ fn run_shard(case: &str, slice: &str) -> (bool, String, Vec<String>) {
 
 /// [`run_shard`] with the stand-in listing `listed`.
 fn run_shard_on(case: &str, slice: &str, listed: &str) -> (bool, String, Vec<String>) {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("controls_partition_{case}"));
+    let dir = validation::kept_path!(format!("controls_partition_{case}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let cargo = stand_in::stand_in_cargo(

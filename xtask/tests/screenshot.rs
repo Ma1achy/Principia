@@ -25,7 +25,7 @@ fn fixture() -> PathBuf {
 
 /// A root holding a copy of the selftest suite, its surface's controls filtered by `keep` (by label).
 fn root(name: &str, keep: impl Fn(&str) -> bool) -> PathBuf {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let root = validation::kept_path!(name);
     let _ = fs::remove_dir_all(&root);
     let dir = root.join(screenshot::SUITES).join(SUITE);
     fs::create_dir_all(&dir).expect("suite dir created");
@@ -209,7 +209,7 @@ fn check_all_with_no_suite_fails(root: &Path) {
 
 #[test]
 fn screenshot_all_with_no_suite_fails() {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shot_all_empty");
+    let root = validation::kept_path!("shot_all_empty");
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join(screenshot::SUITES)).expect("empty suites dir created");
     check_all_with_no_suite_fails(&root);
@@ -301,7 +301,7 @@ negative_control!(
 /// `Clip target` (R-275). The panel lays its controls out top-down, so a control after the first sits below the
 /// surface.
 fn clip_root(name: &str, labels: &[&str]) -> PathBuf {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let root = validation::kept_path!(name);
     let _ = fs::remove_dir_all(&root);
     let dir = root.join(screenshot::SUITES).join(SUITE);
     fs::create_dir_all(&dir).expect("suite dir created");
@@ -374,7 +374,7 @@ negative_control!(
 /// A root holding the suite `gui` of `cases`, with 01_main.png at its artboard path, for `gui` surfaces (R-274;
 /// RQ-253). Its captures land in that root's `target/`.
 fn gui_root(name: &str, cases: serde_json::Value) -> PathBuf {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let root = validation::kept_path!(name);
     let _ = fs::remove_dir_all(&root);
     let dir = root.join(screenshot::SUITES).join("gui");
     fs::create_dir_all(&dir).expect("suite dir created");

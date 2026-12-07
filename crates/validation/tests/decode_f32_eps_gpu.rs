@@ -235,7 +235,7 @@ negative_control!(
 
 /// The runner on `root`'s `fixtures/gates/decode-f32-eps/` gives every input its expected outcome.
 fn check_fixtures(root: &Path) {
-    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("decode_f32_eps_gate");
+    let out = validation::kept_path!("decode_f32_eps_gate");
     let result = gate::run(root, NAME, &out);
     assert!(
         result.is_ok(),
@@ -253,7 +253,7 @@ negative_control!(
     "the perturbed fixture expected to pass must fail the run",
     expected = "do not give their expected outcomes",
     {
-        let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("decode_f32_eps_copy");
+        let copy = validation::kept_path!("decode_f32_eps_copy");
         let dir = copy.join("fixtures/gates").join(NAME);
         std::fs::create_dir_all(&dir).unwrap();
         for entry in std::fs::read_dir(root().join("fixtures/gates").join(NAME)).unwrap() {

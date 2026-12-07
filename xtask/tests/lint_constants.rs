@@ -26,7 +26,7 @@ fn lint_constants_passes_on_the_tree() {
 
 /// A tree whose `crates/kernel/src/lib.rs` is `source`.
 fn tree(name: &str, source: &str) -> PathBuf {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let root = validation::kept_path!(name);
     let src = root.join("crates/kernel/src");
     fs::create_dir_all(&src).expect("tree created");
     fs::write(src.join("lib.rs"), source).expect("lib.rs written");
@@ -190,7 +190,7 @@ mod register {
 
     /// A fresh tree under the target's temp dir holding `files` (path relative to the root, contents).
     fn tree(name: &str, files: &[(&str, &str)]) -> PathBuf {
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lint_constants_{name}"));
+        let root = validation::kept_path!(format!("lint_constants_{name}"));
         let _ = fs::remove_dir_all(&root);
         for (path, text) in files {
             let path = root.join(path);
@@ -344,15 +344,14 @@ mod kernel_entry {
     //! are exempt, "their numbers are emitted from the ledger". Each test has a registered negative control.
 
     use std::fs;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     use validation::negative_control;
 
     /// A fresh workspace under the target's temp dir: a `Cargo.toml` plus `files` (path relative to the root, contents).
     /// Returns the manifest path, which is what `run` takes.
     fn workspace(name: &str, files: &[(&str, &str)]) -> PathBuf {
-        let root =
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lint_constants_kernel_{name}"));
+        let root = validation::kept_path!(format!("lint_constants_kernel_{name}"));
         let _ = fs::remove_dir_all(&root);
         let manifest = root.join("Cargo.toml");
         fs::create_dir_all(&root).expect("root created");
@@ -512,7 +511,7 @@ pub const SHIP_LAST: f64 = 2.5;
     /// `#[cfg(test)]`. `src/tests.rs` is the crate root's module `tests`, declared without `cfg(test)`, so it ships;
     /// `src/a/tests.rs` is `a`'s test module.
     fn tree(name: &str) -> PathBuf {
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let root = validation::kept_path!(name);
         let src = root.join("crates/kernel/src");
         fs::create_dir_all(src.join("a")).expect("tree created");
         for (file, text) in [

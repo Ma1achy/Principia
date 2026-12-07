@@ -1808,7 +1808,7 @@ negative_control!(
 
 /// The runner on `root`'s fixtures gives every input of both gates its expected outcome.
 fn check_fixtures(root: &Path) {
-    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("inspector_gates");
+    let out = validation::kept_path!("inspector_gates");
     for name in [HANDLES, ROUNDTRIP] {
         let result = gate::run(root, name, &out);
         assert!(
@@ -1828,7 +1828,7 @@ negative_control!(
     "a leak's fixture expected to pass must fail the run",
     expected = "fixtures do not give their expected outcomes",
     {
-        let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("inspector_copy");
+        let copy = validation::kept_path!("inspector_copy");
         for name in [HANDLES, ROUNDTRIP] {
             let dir = copy.join("fixtures/gates").join(name);
             std::fs::create_dir_all(&dir).unwrap();
@@ -3069,7 +3069,7 @@ mod handles_through_the_runner {
     /// Runs `inspector-handles` on a scratch root named `tag`: the committed `gate.json` with `randomise_bound.value` set
     /// to `bound`, and one input with the Randomise arm, expecting `expected`. Returns the runner's result.
     fn run_with(tag: &str, bound: Value, expected: &str) -> Result<(), String> {
-        let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("qa_m2_50_fix_{tag}"));
+        let copy = validation::kept_path!(format!("qa_m2_50_fix_{tag}"));
         let _ = std::fs::remove_dir_all(&copy);
         let dir = copy.join("fixtures/gates/inspector-handles");
         std::fs::create_dir_all(&dir).unwrap();

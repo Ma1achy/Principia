@@ -28,7 +28,7 @@ fn root() -> PathBuf {
 
 /// A scratch directory for reports.
 fn out(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("az-gates-{name}-{}", std::process::id()));
+    let dir = validation::scratch_path::kept(None, format!("az-gates-{name}"));
     std::fs::create_dir_all(&dir).expect("a scratch directory");
     dir
 }

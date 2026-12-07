@@ -6,7 +6,6 @@
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A fresh scratch path, settled when the guard drops; see the [module docs](self).
 pub struct Scratch {
@@ -16,14 +15,10 @@ pub struct Scratch {
 }
 
 impl Scratch {
-    /// A fresh path named for `tag`, the process id and a per-process count, which no later run reuses. Nothing is
+    /// A fresh path named for `tag`, the test, the process id and a process-wide count (`validation::scratch_path`). Nothing is
     /// made there; a folder or file left there by an earlier process of the same id is removed.
     pub fn new(tag: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let root =
-            option_env!("CARGO_TARGET_TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = root.join(format!("{tag}-{}-{n}", std::process::id()));
+        let path = validation::scratch_path!(tag);
         remove(&path);
         Scratch { path, settle }
     }

@@ -26,7 +26,7 @@ fn root() -> PathBuf {
 
 /// A fresh scratch directory under the test's target directory.
 fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let dir = validation::kept_path!(name);
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir

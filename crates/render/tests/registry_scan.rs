@@ -22,7 +22,7 @@ use validation::negative_control;
 /// A fresh scratch directory named after `case`.
 fn scratch(case: &str) -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+    let root = validation::scratch_path!(format!(
         "registry_scan_{case}_{}_{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
@@ -869,7 +869,7 @@ mod registry_scan_findings {
 
     fn scratch(case: &str) -> PathBuf {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        let root = validation::scratch_path!(format!(
             "qa_m7_13_{case}_{}_{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

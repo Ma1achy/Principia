@@ -530,7 +530,7 @@ negative_control!(
 /// The runner on `root`'s `fixtures/gates/shape-roundtrip/` gives every input its expected outcome: `random.json`
 /// passes and `negative_cross.json` fails.
 fn check_fixtures(root: &Path) {
-    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("shape_roundtrip_gate");
+    let out = validation::kept_path!("shape_roundtrip_gate");
     let result = gate::run(root, shape_roundtrip::NAME, &out);
     assert!(
         result.is_ok(),
@@ -554,7 +554,7 @@ negative_control!(
     "the superseded inverse's fixture expected to pass must fail the run",
     expected = "do not give their expected outcomes",
     {
-        let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("shape_roundtrip_copy");
+        let copy = validation::kept_path!("shape_roundtrip_copy");
         let dir = copy.join("fixtures/gates").join(shape_roundtrip::NAME);
         std::fs::create_dir_all(&dir).unwrap();
         for entry in

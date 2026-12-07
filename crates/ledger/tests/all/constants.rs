@@ -328,7 +328,7 @@ negative_control!(
 /// `gen::run_with_register` with `register` over the empty ledger, under a fresh root named `case`: it refuses,
 /// naming each of `names`, and writes nothing.
 fn check_driver_refuses(case: &str, register: &[ConstantBuilder], names: &[&str]) {
-    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(case);
+    let root = validation::kept_path!(case);
     let _ = std::fs::remove_dir_all(&root);
     let stub = |_: &[ledger::schema::Word], _: &[ledger::schema::Entry]| {
         vec![ledger::gen::Generated {

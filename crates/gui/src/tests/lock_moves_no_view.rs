@@ -531,8 +531,10 @@ fn lock_moves_no_view_a_held_pin_goes_stale() {
 
 #[test]
 fn lock_moves_no_view_the_setting_s_checkbox() {
-    let dir =
-        std::env::temp_dir().join(format!("principia-gui-{}-lock-setting", std::process::id()));
+    let dir = crate::tests::scratch_path::unique(
+        None,
+        format!("principia-gui-{}-lock-setting", std::process::id()),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a scratch directory");
     let path = dir.join(crate::settings::FILE);

@@ -77,7 +77,8 @@ fn cli_refuses_an_unknown_command() {
 
 #[test]
 fn cli_capture_writes_the_capture_and_names() {
-    let out = std::env::temp_dir().join(format!("gui-cli-capture-{}", std::process::id()));
+    let out =
+        crate::tests::scratch_path::kept(None, format!("gui-cli-capture-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
     let out_arg = out.to_string_lossy().into_owned();
     let (outcome, seen) = dispatch_seen(

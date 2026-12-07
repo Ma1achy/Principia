@@ -22,7 +22,7 @@ fn coords_dir() -> PathBuf {
 
 /// A scratch directory of this test binary's own, emptied.
 fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("golden_coords_{name}"));
+    let dir = validation::kept_path!(format!("golden_coords_{name}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch directory created");
     dir

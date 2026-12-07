@@ -935,8 +935,7 @@ fn check_unprivileged_signal(script: &Path, tag: &str) {
 
 /// Where the stand-in `unshare` of the test tagged `tag` notes its pid: beside the scratch folder, which is made after.
 fn dir_note(tag: &str) -> String {
-    std::env::temp_dir()
-        .join(format!("{tag}-{}.ns", std::process::id()))
+    validation::scratch_path::kept(None, format!("{tag}-{}.ns", std::process::id()))
         .display()
         .to_string()
 }

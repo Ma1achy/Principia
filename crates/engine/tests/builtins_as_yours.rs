@@ -146,7 +146,7 @@ fn folder_entries(dir: &Path, leave_out: &[&str]) -> Vec<Entry> {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("principia-m7-88-{tag}-{}", std::process::id()));
+    let dir = validation::scratch_path::kept(None, format!("principia-m7-88-{tag}"));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

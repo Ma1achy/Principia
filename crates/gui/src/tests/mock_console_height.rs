@@ -44,10 +44,10 @@ const INTERACT: KeyMode = KeyMode::Interaction;
 
 /// A directory of its own for test `name`, empty.
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "principia-gui-console-{}-{name}",
-        std::process::id()
-    ));
+    let dir = crate::tests::scratch_path::unique(
+        None,
+        format!("principia-gui-console-{}-{name}", std::process::id()),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a scratch directory");
     dir
@@ -1318,7 +1318,10 @@ mod console_height {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("qa-m6-44-{}-{name}", std::process::id()));
+        let dir = crate::tests::scratch_path::unique(
+            None,
+            format!("qa-m6-44-{}-{name}", std::process::id()),
+        );
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         dir.join("gui_settings.json")

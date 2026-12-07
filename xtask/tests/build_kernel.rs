@@ -170,8 +170,7 @@ fn backend_library() -> String {
 
 /// A scratch directory standing for cargo-gpu's backend crate, with a backend library and `lock` as its `Cargo.lock`.
 fn backend_dir(case: &str, lock: &str) -> PathBuf {
-    let dir =
-        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("build_kernel_backend_{case}"));
+    let dir = validation::kept_path!(format!("build_kernel_backend_{case}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join(backend_library()), "a stand-in library").unwrap();
@@ -251,7 +250,7 @@ negative_control!(
 
 /// A workspace under the test's temporary directory holding only `files`, and its `Cargo.toml`'s path.
 fn workspace(case: &str, files: &[(&str, &str)]) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("build_kernel_ws_{case}"));
+    let dir = validation::kept_path!(format!("build_kernel_ws_{case}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     for (name, text) in files {
@@ -453,7 +452,7 @@ negative_control!(
 /// build-kernel` with exit status `build`, and answers any other run, each of bare `ci`'s other steps among them, as that
 /// control tripping: whether xtask passed, its output, and each argument list the stand-in was called with.
 fn with_stand_in(case: &str, args: &[&str], build: u8) -> (bool, String, Vec<String>) {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("build_kernel_{case}"));
+    let dir = validation::kept_path!(format!("build_kernel_{case}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let cargo = stand_in::stand_in_cargo(
@@ -579,8 +578,7 @@ negative_control!(
 
 /// A scratch directory standing for cargo-gpu's backend crate, holding nothing.
 fn empty_backend_dir(case: &str) -> PathBuf {
-    let dir =
-        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("build_kernel_backend_{case}"));
+    let dir = validation::kept_path!(format!("build_kernel_backend_{case}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -629,7 +627,7 @@ negative_control!(
 /// writes a library at `target/release/<backend library>` in its working directory, and exits with `status`. Its path
 /// and the log's.
 fn stand_in_cargo(case: &str, status: u8) -> (PathBuf, PathBuf) {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("build_kernel_cargo_{case}"));
+    let dir = validation::kept_path!(format!("build_kernel_cargo_{case}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let log = dir.join("calls.log");
@@ -930,7 +928,7 @@ negative_control!(
 /// A scratch folder under this test binary's own.
 fn cache_scratch(name: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+    let dir = validation::scratch_path!(format!(
         "build_kernel_cache_{name}_{}_{}",
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)

@@ -190,7 +190,9 @@ fn check_levels(floats: &[[f32; 4]], levels: &[u8]) {
 #[test]
 fn golden_harness_renders_through_the_binary() {
     let renderer = Renderer::new().unwrap_or_else(|e| panic!("{e}"));
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let dir = validation::kept_path!("golden_harness_binary");
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let dir = dir.as_path();
     let c = config(json!({ "harness": "length_ramp", "width": 64, "height": 8 }))
         .unwrap_or_else(|e| panic!("{e}"));
     let floats = renderer
@@ -364,7 +366,7 @@ impl StandIn {
             "{SUITE} has {} harness cases, too few to show anything",
             cases.len()
         );
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let dir = validation::kept_path!(name);
         let _ = std::fs::remove_dir_all(&dir);
         for sub in ["scenes", "delays", "fail", "running"] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();

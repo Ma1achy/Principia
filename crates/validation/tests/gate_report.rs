@@ -5,8 +5,6 @@
 #[path = "support/scratch.rs"]
 mod scratch;
 
-use std::path::PathBuf;
-
 use validation::gate::{
     GateConfig, GateReport, Minimum, RegionCount, Regions, Status, Threshold, Verdict,
 };
@@ -60,7 +58,7 @@ fn without(section: &str) -> GateReport {
 
 /// `report` is refused, by the check and by each writer, naming `section`, and a refused write leaves no files.
 fn check_refused(report: &GateReport, section: &str) {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("gate_report_refused");
+    let dir = validation::kept_path!("gate_report_refused");
     let _ = std::fs::remove_dir_all(&dir);
     for (what, result) in [
         ("check", report.check().map(|_| ())),
@@ -374,9 +372,7 @@ mod gate_verdicts {
     /// A sandbox copy of the workspace's convergence gate under `CARGO_TARGET_TMPDIR`,
     /// named `case`; `edit` may rewrite each fixture file (by file name) before it is written.
     fn sandbox(case: &str, edit: impl Fn(&str, &mut Value)) -> PathBuf {
-        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join("qa_m0_05")
-            .join(case);
+        let root = validation::kept_path!("qa_m0_05").join(case);
         let _ = fs::remove_dir_all(&root);
         let to = root.join("fixtures/gates/convergence");
         fs::create_dir_all(&to).unwrap();
@@ -415,9 +411,7 @@ mod gate_verdicts {
 
     /// A fresh output directory for `case`.
     fn out_dir(case: &str) -> PathBuf {
-        let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join("qa_m0_05_out")
-            .join(case);
+        let out = validation::kept_path!("qa_m0_05_out").join(case);
         let _ = fs::remove_dir_all(&out);
         out
     }

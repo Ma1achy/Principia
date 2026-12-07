@@ -20,7 +20,7 @@ fn stub(_: &[Word], _: &[Entry]) -> Vec<Generated> {
 
 /// `run` with `emitters` under a fresh root named `case` writes `gen/stub.txt`, with the stub's contents.
 fn check_run_writes_the_stub(case: &str, emitters: &[Emitter]) {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(case);
+    let root = validation::kept_path!(case);
     let _ = std::fs::remove_dir_all(&root);
     let outcome = gen::run(&Ledger::default(), emitters, &root).expect("run failed");
     assert_eq!(
@@ -53,7 +53,7 @@ const PAST: Duration = Duration::from_secs(1_000_000_000);
 /// runs again, and asserts the file is `rewritten` or not: its report, its modification time, and that it then holds
 /// the stub's contents.
 fn check_second_run(case: &str, on_disk: &str, rewritten: bool) {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(case);
+    let root = validation::kept_path!(case);
     let _ = std::fs::remove_dir_all(&root);
     gen::run(&Ledger::default(), &[stub], &root).expect("first run failed");
     let file = root.join("gen/stub.txt");
@@ -148,7 +148,7 @@ fn moved(path: &Path) -> bool {
 /// `written` exactly when `rewritten`, its mtime must move exactly then, and it must hold the generated content; the
 /// other file must be reported unchanged, keep its mtime and its content.
 fn check_driver(case: &str, on_disk: Option<&[u8]>, rewritten: bool) {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(case);
+    let root = validation::kept_path!(case);
     let _ = std::fs::remove_dir_all(&root);
     let target = root.join(TARGET);
     let other = root.join(OTHER);

@@ -738,7 +738,10 @@ fn check_mode_not_saved(text: &str) {
 fn f3_fill_modes_extend_at_each_launch() {
     let check = |fill: F3Fill| assert_eq!(fill, F3Fill::Extend);
     assert_eq!(crate::app::initial_view().f3_fill, F3Fill::Extend);
-    let dir = std::env::temp_dir().join(format!("principia-gui-f3-fill-{}", std::process::id()));
+    let dir = crate::tests::scratch_path::unique(
+        None,
+        format!("principia-gui-f3-fill-{}", std::process::id()),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a scratch directory");
     let launch = |path: &std::path::Path| {

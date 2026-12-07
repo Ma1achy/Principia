@@ -1254,8 +1254,7 @@ fn check_run_refuses_without(name: Option<&str>) {
     if let Some(name) = name {
         ledger.entries.retain(|e| e.name != Some(name));
     }
-    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("codegen_run_{}", name.unwrap_or("none")));
+    let root = validation::kept_path!(format!("codegen_run_{}", name.unwrap_or("none")));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("create the scratch root");
     let result = gen::run(&ledger, gen::EMITTERS, &root);

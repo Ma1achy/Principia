@@ -16,9 +16,7 @@ const PAST: Duration = Duration::from_secs(1_000_000_000);
 
 /// A fresh, empty root under the test target's scratch directory.
 fn fresh_root(case: &str) -> PathBuf {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("codegen")
-        .join(case);
+    let root = validation::kept_path!("codegen").join(case);
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("create the root");
     root
@@ -273,7 +271,7 @@ mod mtimes {
 
     /// A fresh workspace root holding only a `Cargo.toml`; returns (root, manifest).
     fn workspace(case: &str) -> (PathBuf, PathBuf) {
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("codegen_mtime_{case}"));
+        let root = validation::kept_path!(format!("codegen_mtime_{case}"));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("root created");
         let manifest = root.join("Cargo.toml");

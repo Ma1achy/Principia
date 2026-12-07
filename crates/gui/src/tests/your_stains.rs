@@ -20,7 +20,10 @@ use crate::stain::your_stains::{from_text, slug, Stains, NEW_NAME};
 
 /// A folder of this test's own, empty.
 fn folder(test: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("principia_stains_{}_{test}", std::process::id()));
+    let dir = crate::tests::scratch_path::unique(
+        None,
+        format!("principia_stains_{}_{test}", std::process::id()),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

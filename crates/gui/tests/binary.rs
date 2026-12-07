@@ -10,6 +10,10 @@ use gui::capture::{self, Step};
 use gui::cli::mock::dispatch;
 use gui::mock::canvas::MockCanvas;
 
+/// The one scratch-path chooser, shared with `validation` (the GUI can't depend on it).
+#[path = "../../validation/src/scratch_path.rs"]
+mod scratch_path;
+
 #[test]
 fn binary_fails_on_a_command_it_does_not_run() {
     let out = Command::new(env!("CARGO_BIN_EXE_gui"))
@@ -36,7 +40,10 @@ fn rejects(what: &str, check: impl FnOnce()) {
 }
 
 fn out_dir(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("mock_invalid_at_launch/{name}"));
+    let dir = scratch_path::unique(
+        option_env!("CARGO_TARGET_TMPDIR"),
+        format!("mock_invalid_at_launch/{name}"),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("the output directory");
     dir

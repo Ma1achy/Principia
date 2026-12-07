@@ -708,7 +708,7 @@ negative_control!(
 
 #[test]
 fn nsub_bucket_gate_runner() {
-    let out = std::env::temp_dir().join(format!("nsub-bucket-gate-{}", std::process::id()));
+    let out = validation::scratch_path::kept(None, "nsub-bucket-gate");
     let result = gate::run(&root(), NAME, &out);
     let _ = std::fs::remove_dir_all(&out);
     result.expect("every input gives its expected outcome");
@@ -719,7 +719,7 @@ negative_control!(
     "an unknown gate",
     expected = "no gate `nsub-buckets`",
     {
-        let out = std::env::temp_dir().join("nsub-bucket-gate-control");
+        let out = validation::scratch_path::kept(None, "nsub-bucket-gate-control");
         gate::run(&root(), "nsub-buckets", &out).unwrap();
     }
 );

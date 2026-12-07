@@ -1458,7 +1458,7 @@ mod chart_pictures {
             return;
         }
 
-        let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("chart_pictures");
+        let out = validation::kept_path!("chart_pictures");
         write(name, field, &out);
         let mut report = format!("{name}: the picture is not the stored one.\n");
         if histogram_matches {

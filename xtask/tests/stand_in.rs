@@ -17,7 +17,7 @@ mod plain;
 /// The stand-in configured by `config`, in a directory of its own named `case`, called with `args`: its stdout, its
 /// exit code, and its directory.
 fn call(case: &str, config: Value, args: &[&str]) -> (String, i32, PathBuf) {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("stand_in_{case}"));
+    let dir = validation::kept_path!(format!("stand_in_{case}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let cargo = stand_in::stand_in_cargo(&dir, config);
@@ -260,7 +260,7 @@ mod stand_in_binary {
 
     /// A fresh directory of this file's own under the target's scratch directory.
     fn scratch(case: &str) -> PathBuf {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("stand_in_{case}"));
+        let dir = validation::kept_path!(format!("stand_in_{case}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

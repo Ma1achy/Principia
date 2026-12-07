@@ -270,7 +270,7 @@ fn read_texture(h: &GpuHarness, texture: &wgpu::Texture) -> Vec<[u8; 4]> {
 /// share a file.
 fn scratch(stem: &str) -> std::path::PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("pipeline_runtime");
+    let dir = validation::kept_path!("pipeline_runtime");
     std::fs::create_dir_all(&dir).expect("scratch");
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     dir.join(format!("{stem}_{}_{n}.wgsl", std::process::id()))

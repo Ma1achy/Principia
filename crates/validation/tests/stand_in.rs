@@ -124,7 +124,7 @@ mod spawn_timeout {
     /// A fresh scratch directory under the target's tmp dir.
     fn scratch(tag: &str) -> PathBuf {
         static N: AtomicUsize = AtomicUsize::new(0);
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        let dir = validation::scratch_path!(format!(
             "qa_m0_26-{tag}-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
@@ -370,8 +370,7 @@ mod spawn_timeout {
             );
         }
         // The copy is kept across runs and written only where it changed, so a warm run rebuilds nothing.
-        let copy =
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("qa_m0_26-old_form-{own}-src"));
+        let copy = validation::kept_path!(format!("qa_m0_26-old_form-{own}-src"));
         fixture_tree::write_tree(
             &copy,
             &[
@@ -389,7 +388,7 @@ mod spawn_timeout {
         let o = cargo()
             .env(
                 "CARGO_TARGET_DIR",
-                Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("qa_m0_26-old_form-{own}")),
+                validation::kept_path!(format!("qa_m0_26-old_form-{own}")),
             )
             .args([
                 "test",
@@ -590,7 +589,7 @@ mod spawn_group_kill {
     /// A fresh scratch directory under the target's tmp dir.
     fn scratch(tag: &str) -> PathBuf {
         static N: AtomicUsize = AtomicUsize::new(0);
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        let dir = validation::scratch_path!(format!(
             "qa_r217-{tag}-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
@@ -978,9 +977,7 @@ mod spawn_injected_grace {
 
     /// A directory of this file's own under the target's tmp dir, emptied.
     fn scratch(tag: &str) -> PathBuf {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("qa_m0_33")
-            .join(tag);
+        let dir = validation::kept_path!("qa_m0_33").join(tag);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1218,9 +1215,7 @@ mod spawn_injected_grace {
     /// A one-file crate at a stable path under the tmp dir, written by `write_tree` and built into its own target
     /// directory, then written again by `rewrite` with the same content and built again: the warm build compiles nothing.
     fn check_warm_build(tag: &str, rewrite: fn(&Path, &[(&str, String)])) {
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("qa_m0_33")
-            .join(tag);
+        let root = validation::kept_path!("qa_m0_33").join(tag);
         let files = [
         (
             "Cargo.toml",

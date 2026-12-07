@@ -32,7 +32,7 @@ const OK: Answers = Answers {
 /// A scratch workspace `case` with a stand-in `cargo` answering as `answers` says, logging each call's arguments. A
 /// bench run writes a profiler schema v1 header line to the file after `--out`. Returns (workspace root, stand-in).
 fn stand_in(case: &str, answers: Answers) -> (PathBuf, PathBuf) {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bench_{case}"));
+    let root = validation::kept_path!(format!("bench_{case}"));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("scratch workspace made");
     let cargo = root.join("cargo");
@@ -330,7 +330,7 @@ negative_control!(
 /// kernel build fails, it reaches the example (the real `cargo` then fails on the scratch workspace's missing
 /// manifest, saying the bench failed, not the toolchain).
 fn check_no_kernel(case: &str, which: Which<'_>) {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bench_{case}"));
+    let root = validation::kept_path!(format!("bench_{case}"));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("scratch workspace made");
     let result = run(&root.join("Cargo.toml"), which, false);
@@ -357,7 +357,7 @@ negative_control!(
 /// `bench dispatch-chunk` through `run` builds the kernel first, which it dispatches: on a workspace with no
 /// `rust-toolchain.toml` the kernel build fails and says so.
 fn check_chunk_builds_kernel(case: &str, which: Which<'_>) {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bench_{case}"));
+    let root = validation::kept_path!(format!("bench_{case}"));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("scratch workspace made");
     let result = run(&root.join("Cargo.toml"), which, false);

@@ -262,7 +262,7 @@ negative_control!(
 /// A copy of the gate's fixtures under a scratch root `name`, with `fuzz.json` cut to 1024
 /// points per chart and 2¹⁴ latents for a debug build; `edit` then edits the copy's gate directory.
 fn fixture_copy(name: &str, edit: fn(&Path)) -> PathBuf {
-    let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let copy = validation::kept_path!(name);
     let dir = copy.join("fixtures/gates").join(NAME);
     std::fs::create_dir_all(&dir).unwrap();
     for file in ["gate.json", "fuzz.json", "shifted.json"] {
@@ -285,7 +285,7 @@ fn fixture_copy(name: &str, edit: fn(&Path)) -> PathBuf {
 /// The runner on `root`'s fixtures gives every input its expected outcome, and the gate refuses a fixture that is no
 /// input, naming the gate.
 fn check_fixtures(root: &Path) {
-    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(NAME);
+    let out = validation::kept_path!(NAME);
     let result = gate::run(root, NAME, &out);
     assert!(
         result.is_ok(),

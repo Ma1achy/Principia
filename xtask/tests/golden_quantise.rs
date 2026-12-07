@@ -33,7 +33,7 @@ fn load(case: &str) -> Case {
 
 /// A scratch directory of this test binary's own, emptied.
 fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("golden_quantise_{name}"));
+    let dir = validation::kept_path!(format!("golden_quantise_{name}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch directory created");
     dir
@@ -464,7 +464,7 @@ mod fragment_quantise {
 
     /// A scratch directory of this test's own, emptied.
     fn scratch(name: &str) -> PathBuf {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("quantise_{name}"));
+        let dir = validation::kept_path!(format!("quantise_{name}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("scratch directory created");
         dir
