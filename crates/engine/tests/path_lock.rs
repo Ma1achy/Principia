@@ -19,7 +19,7 @@ use engine::contract::sim_config::{Latent, Plane, SimConfig, Window};
 use engine::lookup::Tolerances;
 use engine::path::anchor::{self, Anchor, LockedEnd, LOCK_TOLERANCE};
 use engine::path::blend::{Blend, Blocks, LatentLeaves, Leaves, Pixel};
-use engine::path::{BlendPath, FrameRecord, Map, PathError, Pin, Segment, View};
+use engine::path::{BlendPath, FrameRecord, Map, PathError, Pin, Segment, View, RECORD_VERSION};
 use kernel::chart::mixed::{Alpha, ZMu1};
 use kernel::chart::Mixed;
 use kernel::decode::{Decoded, Ic};
@@ -1641,8 +1641,12 @@ negative_control!(
 // ── record_form_refused ────────────────────────────────────────────────────────────────────────────────────────────
 //
 // Pass: a locked record written by `to_bytes` reads back and writes again bit for bit, with the lock's record or, for a
-// lock not yet recorded, without; a record carrying a key the format does not define (a `"version"` among them) is
+// lock not yet recorded, without; a record carrying a key the format does not define is
 // refused. The controls read the same text with the offence left in or out.
+//
+// `record_version_refused` — Pass: a record of the current version, `RECORD_VERSION`, reads back bit for bit and its
+// text leads with that version; a record of version `path-record-0`, `path-record-2` or the empty tag, or one with no version, is refused, each with the reason
+// named. Control: an unknown version read as if accepted fails.
 
 fn locked_record() -> FrameRecord {
     let free = View::latent(sim_of(&plane_a()));
@@ -1681,7 +1685,7 @@ negative_control!(
     expected = "a written record reads",
     {
         let text = String::from_utf8(locked_record().to_bytes()).expect("utf-8");
-        let bytes = text.replacen('{', "{\"version\":2,", 1);
+        let bytes = text.replacen('{', "{\"revision\":2,", 1);
         FrameRecord::read(bytes.as_bytes()).expect("a written record reads");
     }
 );
@@ -1703,7 +1707,7 @@ fn check_unknown_key(key: Option<&str>) {
 
 #[test]
 fn record_unknown_key_refused() {
-    check_unknown_key(Some("version"));
+    check_unknown_key(Some("revision"));
 }
 
 negative_control!(
@@ -1711,6 +1715,52 @@ negative_control!(
     "a record with no extra key is read",
     expected = "is accepted",
     check_unknown_key(None)
+);
+
+/// The record text with its version replaced by `version` (`None`: the key removed).
+fn with_version(version: Option<&str>) -> String {
+    let text = String::from_utf8(locked_record().to_bytes()).expect("utf-8");
+    let lead = format!("\"version\":\"{RECORD_VERSION}\"");
+    assert!(
+        text.starts_with(&format!("{{{lead},")),
+        "the record's text does not lead with its version: {text}"
+    );
+    match version {
+        Some(v) => text.replacen(&lead, &format!("\"version\":\"{v}\""), 1),
+        None => text.replacen(&format!("{lead},"), "", 1),
+    }
+}
+
+/// Reading `text` is refused with `why` in the reason.
+fn check_version_refused(text: &str, why: &str) {
+    let e =
+        FrameRecord::read(text.as_bytes()).expect_err("a record of another version is accepted");
+    assert!(
+        format!("{e:?}").contains(why),
+        "refused for another reason: {e:?}"
+    );
+}
+
+#[test]
+fn record_version_refused() {
+    let bytes = locked_record().to_bytes();
+    let back = FrameRecord::read(&bytes).expect("a record of the current version reads");
+    assert_eq!(
+        back.to_bytes(),
+        bytes,
+        "the current version does not read back bit for bit"
+    );
+    for v in ["path-record-0", "path-record-2", ""] {
+        check_version_refused(&with_version(Some(v)), "is not version");
+    }
+    check_version_refused(&with_version(None), "missing field `version`");
+}
+
+negative_control!(
+    record_version_refused,
+    "a record of an unknown version read as if accepted",
+    expected = "a record of another version is accepted",
+    check_version_refused(&with_version(Some(RECORD_VERSION)), "is not version")
 );
 
 // ── curved_pivot_chart_switch ──────────────────────────────────────────────────────────────────────────────────────
