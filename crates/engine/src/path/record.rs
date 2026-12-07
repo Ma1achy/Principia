@@ -3,9 +3,12 @@
 //! retime table's hash and, under a lock, the anchor's words. Absent, the bytes are stage 1's. The easing is not in it:
 //! timing changes no frame's content (Theorem 5).
 //!
-//! **The serialisation.** The plan is unclear here; chose JSON with every float written exactly (serde_json's
-//! `float_roundtrip`) and the saved chart's words and `s` as IEEE bits in hex, not the canonical JCS text (R-309),
-//! because JCS writes `−0` as `0` and a record must give back the bits the end rule compares.
+//! **The serialisation.** JSON with every float written exactly (serde_json's `float_roundtrip`) and the saved chart's
+//! words and `s` as IEEE bits in hex, not the canonical JCS text: JCS writes `−0` as `0`, and a record must give back
+//! the bits the end rule compares.
+//!
+//! **The version.** Every record leads with its format's version, [`RECORD_VERSION`]. A reader accepts that version
+//! only: a record of another version, or none, is refused whole rather than read with a guess at its keys.
 
 use serde::{Deserialize, Serialize};
 
@@ -186,10 +189,14 @@ pub(super) fn view_bytes(v: &View) -> Vec<u8> {
     serde_json::to_vec(&view_text(v)).expect("a view serialises")
 }
 
+/// The record format's version. Change it with any change to the record's keys or their meaning.
+pub const RECORD_VERSION: &str = "path-record-1";
+
 /// The record as text.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RecordText {
+    version: String,
     a: ViewText,
     b: ViewText,
     family: Family,
@@ -225,6 +232,7 @@ impl FrameRecord {
     /// The record's bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
         let text = RecordText {
+            version: RECORD_VERSION.to_string(),
             a: view_text(&self.a),
             b: view_text(&self.b),
             family: self.family.clone(),
@@ -238,11 +246,18 @@ impl FrameRecord {
         serde_json::to_vec(&text).expect("a record serialises")
     }
 
-    /// The record `bytes` hold. A key the record does not define is refused. A locked view without its lock's record
+    /// The record `bytes` hold. A key the record does not define, and a version other than [`RECORD_VERSION`], are
+    /// refused. A locked view without its lock's record
     /// is a lock not yet recorded, and reads as that.
     pub fn read(bytes: &[u8]) -> Result<Self, PathError> {
         let t: RecordText =
             serde_json::from_slice(bytes).map_err(|e| PathError::Record(e.to_string()))?;
+        if t.version != RECORD_VERSION {
+            return Err(PathError::Record(format!(
+                "record version {:?} is not version {RECORD_VERSION:?}",
+                t.version
+            )));
+        }
         let bits =
             |s: &str| u64::from_str_radix(s, 16).map_err(|e| PathError::Record(e.to_string()));
         let anchor_words = match t.anchor_words {
