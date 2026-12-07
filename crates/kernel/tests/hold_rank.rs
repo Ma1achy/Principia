@@ -9,10 +9,7 @@
 //! any hold, for one through a rigid rotation under hold `E` alone, and for one through rest under hold `L_z` alone.
 //! The design document's ratios are `≤ 10⁻⁹` where rank is lost and `≥ 0.45` where it is kept; the draws here, normalised by the Jacobian's Frobenius norm, are at most `10⁻⁹` and at least `10⁻²`.
 
-mod decode_support;
-mod hold_support;
-
-use hold_support::*;
+use crate::hold_support::*;
 use kernel::chart::SystemImage;
 use kernel::decode::energy_norm::normalise;
 use kernel::decode::hold::{hold, plane_image};

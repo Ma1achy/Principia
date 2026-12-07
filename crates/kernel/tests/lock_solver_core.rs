@@ -41,9 +41,7 @@
 //! frames, in chart coordinates, over 64, 128 and 256 frames, `L₁₂₈ ≤ 0.6·L₆₄` and `L₂₅₆ ≤ 0.6·L₁₂₈`. Every continued
 //! frame must converge (no failure, no `Ended`) on both morphs.
 
-mod decode_support;
-
-use decode_support::P;
+use crate::decode_support::P;
 use kernel::chart::lock_solve::{
     distance, follow, restart, solve, Branch, Continuity, Criterion, Damping, Failure, Family, Map,
     Report, Spec, Status, Target,

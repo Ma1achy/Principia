@@ -117,7 +117,7 @@ priority = 75
 filter = """
     binary_id(=validation::cross_backend_inputs)
     | binary_id(=validation::cross_backend)
-    | binary_id(=kernel::branch_read)
+    | (binary_id(=kernel::cpu) & test(/^branch_read::/))
 """
 priority = 80
 

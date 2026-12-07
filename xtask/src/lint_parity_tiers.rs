@@ -6,19 +6,12 @@
 use std::path::Path;
 use std::process::Command;
 
-/// Runs the kernel's `parity_tiers` test in the workspace whose `Cargo.toml` is `manifest`.
+/// Runs the kernel's `parity_tiers` tests (module `parity_tiers` of the `cpu` test binary) in the workspace whose `Cargo.toml` is `manifest`.
 pub fn run(manifest: &Path) -> Result<(), String> {
     let status = Command::new(crate::deps::cargo())
-        .args([
-            "test",
-            "-p",
-            "kernel",
-            "--test",
-            "parity_tiers",
-            "--manifest-path",
-        ])
+        .args(["test", "-p", "kernel", "--test", "cpu", "--manifest-path"])
         .arg(manifest)
-        .args(["--", "--nocapture"])
+        .args(["--", "parity_tiers::", "--nocapture"])
         .status()
         .map_err(|e| format!("lint parity-tiers: cargo: {e}"))?;
     if status.success() {

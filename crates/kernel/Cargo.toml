@@ -3,6 +3,8 @@ name = "kernel"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+# The integration tests are the binaries named below; `tests/cpu.rs` fails on a file none of them reaches.
+autotests = false
 
 # The rust-gpu standard library: the `#[spirv]` attributes and glam's vector types, for both builds (canonical_spec §1
 # item 2).
@@ -75,3 +77,11 @@ ignored = ["proc-macro2"]
 # `allow(unexpected_cfgs)` at any scope.
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_arch, values("spirv"))'] }
+
+[[test]]
+name = "cpu"
+path = "tests/cpu.rs"
+
+[[test]]
+name = "gpu"
+path = "tests/gpu.rs"

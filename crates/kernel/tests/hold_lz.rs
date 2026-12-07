@@ -13,11 +13,8 @@
 //! roundings, so `|L_z − L*|`, `|E − E*|` and `|Σp|` are at most `40·eps·scale`, `scale = max(1, |L*|, √(2K*))`. The
 //! near-rigid bound is the review's worst, `1.8e-7` of `a` at f32, with a margin of 5.
 
-mod decode_support;
-mod hold_support;
-
-use decode_support::P;
-use hold_support::*;
+use crate::decode_support::P;
+use crate::hold_support::*;
 use kernel::chart::invariant::WarpReal;
 use kernel::chart::{Chart, ChartDecode, Latent, LzHold};
 use kernel::decode::energy_norm::Outcome;

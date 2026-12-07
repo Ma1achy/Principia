@@ -16,9 +16,7 @@
 //!
 //! **Domain** (pitfalls §10): the decode alone, its inputs held fixed; no trajectory.
 
-mod decode_support;
-
-use decode_support::*;
+use crate::decode_support::*;
 use kernel::burrau::System;
 use kernel::chart::burrau::{embed, RestBlocks};
 use kernel::chart::invariant::{Invariant, WarpReal};

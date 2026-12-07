@@ -17,9 +17,7 @@
 //! - `latent_allows_energy_normalisation`: the latent chart does not forbid energy normalisation (chart_reference
 //!   §0.6).
 
-mod decode_support;
-
-use decode_support::*;
+use crate::decode_support::*;
 use kernel::chart::{self, Chart, ChartOut, Latent, ValidationResult};
 use kernel::decode::{config, mass, momentum, Decoded, Ic};
 use kernel::generated::links::*;

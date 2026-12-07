@@ -33,9 +33,7 @@
 //!
 //! **Domain** (pitfalls §10): the construction alone, its inputs held fixed; no trajectory.
 
-mod decode_support;
-
-use decode_support::*;
+use crate::decode_support::*;
 use kernel::decode::config::Config;
 use kernel::decode::invariant::{
     self, construct_expansion, infeasible, infeasible_label, Binade, Construction, ExactSign,

@@ -22,12 +22,10 @@
 //! measured worst, tighter than the decoder guarantees, and it also trips on a loss of the decoder's accuracy at `z = 0`.
 //! The test prints each worst value.
 
-mod decode_support;
-
 use std::cell::Cell;
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
-use decode_support::*;
+use crate::decode_support::*;
 use kernel::decode;
 use kernel::generated::links::Defaults;
 use kernel::payload::PAYLOAD_LAYOUTS;

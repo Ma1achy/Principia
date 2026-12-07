@@ -9,13 +9,11 @@
 //!
 //! Every criterion here is the rule written before the run: an exact value, or a bitwise match with a reference run.
 
-mod failure_support;
-
 use std::cell::Cell;
 
 #[cfg(feature = "controls")]
-use failure_support::Scan;
-use failure_support::{count, nans};
+use crate::failure_support::Scan;
+use crate::failure_support::{count, nans};
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::driver::advance::{Advance, AdvanceParams, AdvanceReal, Advanced, Cadence};

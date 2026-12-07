@@ -16,13 +16,10 @@
 //!
 //! The control scales `L*` by `1 + 2⁻²⁰` in the step under test alone, which must make the outputs differ.
 
-mod decode_support;
-mod hold_support;
-
 use std::collections::BTreeSet;
 
-use decode_support::P;
-use hold_support::*;
+use crate::decode_support::P;
+use crate::hold_support::*;
 use kernel::chart::invariant::WarpReal;
 use kernel::chart::{ChartDecode, Latent, LzHold};
 use kernel::decode::descriptor::describe_decoded;

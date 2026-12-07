@@ -20,9 +20,7 @@
 //!
 //! **Domain** (pitfalls §10): the decode alone, its inputs held fixed; no trajectory.
 
-mod decode_support;
-
-use decode_support::*;
+use crate::decode_support::*;
 use kernel::chart::invariant::{self, warp, Invariant, Targets, WarpReal};
 use kernel::chart::{
     write_dump_header, Chart, ChartDecode, Constraint, InvariantLE, InvariantLK, ValidationResult,
