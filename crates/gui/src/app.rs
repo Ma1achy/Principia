@@ -1803,6 +1803,8 @@ impl<S: EngineSide> App<S> {
             crate::side::FigureView::of_drawn(layout, &drawn, ctx.pixels_per_point(), [r, g, b]);
         self.side.figure_view(view);
         if let Some(why) = self.side.failure() {
+            // A job that failed is over: the next one's delay starts afresh.
+            crate::loading::finished(ctx, "figure");
             // The message stands where the picture would, and the settings around it stay live: no canvas, and an area
             // that takes no input.
             egui::Area::new(Id::new("figure failure"))
@@ -1814,6 +1816,18 @@ impl<S: EngineSide> App<S> {
                     ui.colored_label(ctx.global_style().visuals.error_fg_color, why);
                 });
             return;
+        }
+        // The job in hand, on the figure it computes: the mark, and the bar where the job knows how far it is.
+        if self.side.computing() || self.side.compiling() {
+            let fraction = crate::loading::fraction(self.side.progress());
+            let label = if self.side.computing() {
+                "Field"
+            } else {
+                "Stain"
+            };
+            crate::loading::show(ctx, drawn.clip, "figure", label, fraction);
+        } else {
+            crate::loading::finished(ctx, "figure");
         }
         let Some(canvas) = self.side.figure(drawn.placement) else {
             return;

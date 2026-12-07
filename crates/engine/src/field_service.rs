@@ -315,10 +315,12 @@ impl FieldService {
             size,
         };
         self.supersede(&mut st);
+        let cancel = Cancel::new();
+        cancel.expect((size[0] * size[1]) as u64);
         st.waiting = Some(Job {
             key,
             epoch: st.epoch,
-            cancel: Cancel::new(),
+            cancel,
         });
         drop(st);
         self.shared.changed.notify_all();
@@ -404,6 +406,16 @@ impl FieldService {
                 .0;
         }
         true
+    }
+
+    /// The samples done and the samples to march, `(done, total)`, of the job running or waiting; none where there is
+    /// none. A backend that ticks its samples ([`Cancel::tick`]) moves it sample by sample, else it jumps to the end.
+    pub fn progress(&self) -> Option<(u64, u64)> {
+        let st = self.shared.lock();
+        st.running
+            .as_ref()
+            .or(st.waiting.as_ref().map(|job| &job.cancel))
+            .map(Cancel::progress)
     }
 
     /// How long the last cancelled job took to stop, from the request that cancelled it to the worker having dropped
@@ -521,6 +533,8 @@ fn run(shared: &Shared, backend: &dyn FieldBackend, job: &Job, faults: Faults) {
         size: job.key.size,
         body,
     });
+    job.cancel
+        .finished((job.key.size[0] * job.key.size[1]) as u64);
     drop(st);
     shared.changed.notify_all();
 }

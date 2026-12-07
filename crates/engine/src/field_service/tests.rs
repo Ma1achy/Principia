@@ -823,3 +823,110 @@ validation::negative_control!(
         check_stale_failure_dropped(service, &gated);
     }
 );
+
+// ---- Progress: the samples done over the samples to march. ------------------------------------------------------
+
+fn check_progress_while_held(expected_total: u64) {
+    let gated = Gated::new(true);
+    let service = FieldService::new(gated.clone());
+    assert_eq!(service.progress(), None, "an idle service reports progress");
+    service.request(&view(4.0), FULL);
+    gated.wait_entered(1);
+    assert_eq!(
+        service.progress(),
+        Some((0, expected_total)),
+        "a job held before its first sample has not the whole job's samples to march"
+    );
+    gated.release();
+    frames_until_idle(&service);
+    assert_eq!(service.progress(), None, "a finished job still reports");
+}
+
+#[test]
+fn progress_is_the_jobs_samples_and_none_when_idle() {
+    let _one = serial();
+    // The job's samples: the 12 x 8 target's 96.
+    check_progress_while_held(96);
+}
+
+validation::negative_control!(
+    progress_is_the_jobs_samples_and_none_when_idle,
+    "a total of another size is not the job's samples",
+    expected = "has not the whole job's samples to march",
+    {
+        let _one = serial();
+        check_progress_while_held(16);
+    }
+);
+
+fn check_cpu_ticks(backend: &dyn FieldBackend) {
+    let cancel = Cancel::default();
+    cancel.expect(96);
+    backend
+        .stored_until(&view(4.0), FULL, &cancel)
+        .expect("the march runs");
+    assert_eq!(
+        cancel.progress(),
+        (96, 96),
+        "the march did not count its samples"
+    );
+}
+
+#[test]
+fn the_cpu_march_counts_every_sample_it_marches() {
+    let _one = serial();
+    check_cpu_ticks(&Cpu);
+}
+
+/// A backend that marches without telling its flag, as the default `stored_until` does.
+#[cfg(feature = "controls")]
+struct Silent;
+
+#[cfg(feature = "controls")]
+impl FieldBackend for Silent {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        Cpu.stored(sim, size)
+    }
+}
+
+validation::negative_control!(
+    the_cpu_march_counts_every_sample_it_marches,
+    "a backend that never ticks leaves the count at nothing",
+    expected = "the march did not count its samples",
+    {
+        let _one = serial();
+        check_cpu_ticks(&Silent);
+    }
+);
+
+/// `ticked` samples counted past the total read as `over`.
+fn check_counting(over: u64) {
+    let cancel = Cancel::default();
+    cancel.expect(10);
+    for _ in 0..3 {
+        cancel.tick();
+    }
+    assert_eq!(cancel.progress(), (3, 10));
+    cancel.finished(4);
+    assert_eq!(cancel.progress(), (4, 10), "a delivered job counts whole");
+    for _ in 0..20 {
+        cancel.tick();
+    }
+    assert_eq!(cancel.progress().0, over, "done is not held to the total");
+}
+
+#[test]
+fn a_delivered_job_is_counted_whole_and_never_above_the_total() {
+    check_counting(10);
+}
+
+validation::negative_control!(
+    a_delivered_job_is_counted_whole_and_never_above_the_total,
+    "a count that runs past the total",
+    expected = "done is not held to the total",
+    check_counting(24)
+);

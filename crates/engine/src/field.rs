@@ -171,24 +171,62 @@ pub trait FieldBackend: Send + Sync {
     }
 }
 
-/// A flag a job in flight reads to know it is no longer wanted. Clones share the flag.
+/// A flag a job in flight reads to know it is no longer wanted, and the count of its samples done over the samples it
+/// will march, which whoever shows the job reads. Clones share both.
 #[derive(Clone, Debug, Default)]
-pub struct Cancel(std::sync::Arc<std::sync::atomic::AtomicBool>);
+pub struct Cancel(std::sync::Arc<Shared>);
+
+#[derive(Debug, Default)]
+struct Shared {
+    set: std::sync::atomic::AtomicBool,
+    /// The samples the job marches, once it knows them.
+    total: std::sync::atomic::AtomicU64,
+    /// The samples marched, as a backend that counts them ticks them, or all of them once the job is delivered.
+    done: std::sync::atomic::AtomicU64,
+}
 
 impl Cancel {
-    /// A flag not set.
+    /// A flag not set, with no samples counted.
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Sets the flag.
     pub fn set(&self) {
-        self.0.store(true, std::sync::atomic::Ordering::Release);
+        self.0.set.store(true, std::sync::atomic::Ordering::Release);
     }
 
     /// Whether the flag is set.
     pub fn is_set(&self) -> bool {
-        self.0.load(std::sync::atomic::Ordering::Acquire)
+        self.0.set.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// States how many samples the job marches.
+    pub fn expect(&self, samples: u64) {
+        self.0
+            .total
+            .store(samples, std::sync::atomic::Ordering::Release);
+    }
+
+    /// One sample marched. A backend that cannot say so leaves the count at nothing until [`Cancel::finished`].
+    pub fn tick(&self) {
+        self.0
+            .done
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The job is delivered: its `samples` count whole, whether or not they were ticked.
+    pub fn finished(&self, samples: u64) {
+        self.0
+            .done
+            .store(samples, std::sync::atomic::Ordering::Release);
+    }
+
+    /// The samples done and the samples to march, `(done, total)`, done never above total.
+    pub fn progress(&self) -> (u64, u64) {
+        use std::sync::atomic::Ordering::Acquire;
+        let total = self.0.total.load(Acquire);
+        (self.0.done.load(Acquire).min(total), total)
     }
 }
 
@@ -423,7 +461,11 @@ impl Cpu {
                 if cancel.is_some_and(Cancel::is_set) {
                     return Ok(None);
                 }
-                marcher.copy(j % n, (j / n) as u32).map(Some)
+                let sample = marcher.copy(j % n, (j / n) as u32).map(Some);
+                if let Some(cancel) = cancel {
+                    cancel.tick();
+                }
+                sample
             })?
             .into_iter()
             .collect::<Option<Vec<_>>>()

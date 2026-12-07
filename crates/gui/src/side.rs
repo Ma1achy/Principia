@@ -107,6 +107,12 @@ pub trait EngineSide {
         false
     }
 
+    /// The samples of the field's job done and the samples it marches, `(done, total)`; none where there is no job or
+    /// the engine side cannot say how far it is (the indicator then shows no bar).
+    fn progress(&self) -> Option<(u64, u64)> {
+        None
+    }
+
     /// The engine side's own work for this frame, before the frame draws: a field computed a little at a time takes
     /// its next share here. Nothing by default.
     fn work(&mut self) {}
@@ -526,6 +532,17 @@ impl EngineSide for RealSide {
     fn computing(&self) -> bool {
         self.service.as_ref().is_some_and(FieldService::busy)
             || self.stepped.as_ref().is_some_and(|s| s.busy())
+    }
+
+    fn progress(&self) -> Option<(u64, u64)> {
+        self.service
+            .as_ref()
+            .and_then(FieldService::progress)
+            .or_else(|| {
+                self.stepped
+                    .as_ref()
+                    .and_then(crate::real::stepped::Stepped::progress)
+            })
     }
 
     fn time_source(&mut self) -> Option<&mut dyn TimeSource> {
