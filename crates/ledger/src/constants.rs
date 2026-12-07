@@ -424,6 +424,21 @@ pub const SURVEY_QUAD_SIDE: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The tile cache's byte budget, 128 MiB: the computed tiles `engine::tile::cache` keeps for a view to come back to,
+/// least recently used out first once their stored words and outcomes exceed it. A memory bound, no physical value:
+/// which tiles are resident changes no bit a tile holds. Admissible as expressed in canonical units: a byte count.
+pub const TILE_CACHE_BYTES: ConstantBuilder = ConstantBuilder {
+    name: "tile_cache_bytes",
+    value: Some(Value::Exact(134_217_728.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_telemetry_and_tiers.md",
+        section: "6.2a Budgeting before allocating",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The substeps one thread takes in one survey dispatch before it stops at the next macro-step boundary, 16384: the bound
 /// that keeps a dispatch under a driver's watchdog (`engine::chunking`). It counts the substeps taken, so it holds
 /// whatever the occupant's steps per macro-step; a thread's work in one dispatch is under the bound plus one
@@ -1971,6 +1986,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     U32_RANGE_END,
     FORWARD_TABLE_CHUNK,
     SURVEY_QUAD_SIDE,
+    TILE_CACHE_BYTES,
     DISPATCH_CHUNK_SUBSTEPS,
     BLEND_HOLD_STEPS,
     FOLD_AREA_FLOOR,

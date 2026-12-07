@@ -51,13 +51,24 @@ pub fn grid_lines(rect: Rect, n: usize, clip: Rect, pixels_per_point: f32) -> (V
     )
 }
 
-/// The label: the tile's address, its resolution and how large a texel is on screen.
+/// The label: the tile's address, its resolution, how large a texel is on screen, whether the tile came from the cache
+/// or a pass, and how full the cache is.
 pub fn label(overlay: &TileOverlay, rect: Rect, pixels_per_point: f32) -> String {
     let n = overlay.tile.n;
     let texel = rect.width() / n as f32 * pixels_per_point;
+    let source = if overlay.from_cache {
+        "from cache"
+    } else {
+        "computed"
+    };
+    let mib = |bytes: usize| bytes as f64 / (1 << 20) as f64;
+    let cache = overlay.cache;
     format!(
-        "quad {} · {n}×{n} texels · {texel:.1} px/texel",
-        overlay.tile.address
+        "quad {} · {n}×{n} texels · {texel:.1} px/texel · {source} · cache {} tiles {:.1} of {:.0} MiB",
+        overlay.tile.address,
+        cache.tiles,
+        mib(cache.bytes),
+        mib(cache.budget),
     )
 }
 

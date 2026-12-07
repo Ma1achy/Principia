@@ -187,6 +187,24 @@ fn real_stepped_a_side_follows_the_key_through_it() {
     assert!(side.computing(), "the edit started a job");
 }
 
+#[test]
+fn real_stepped_settle_holds_the_key_with_no_job() {
+    let (a, b) = (sim_at(4.0), sim_at(5.0));
+    let mut stepped = Stepped::new();
+    stepped.request(&a, FULL);
+    stepped.step(Duration::from_millis(1));
+    stepped.settle(&b, FULL);
+    assert!(!stepped.busy(), "settle left a job");
+    assert!(!stepped.request(&b, FULL), "the settled key starts nothing");
+    assert!(stepped.request(&a, FULL), "the key it left computes");
+    rejects("cancel in place of settle", || {
+        let mut stepped = Stepped::new();
+        stepped.request(&a, FULL);
+        stepped.cancel();
+        assert!(stepped.request(&b, FULL) && !stepped.request(&a, FULL));
+    });
+}
+
 /// The progress seen after every share of a run, ending with the one after the last.
 fn progress_of_run(stepped: &mut Stepped) -> Vec<(u64, u64)> {
     let mut seen = Vec::new();
