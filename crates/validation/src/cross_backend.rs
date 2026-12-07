@@ -236,10 +236,8 @@ const fn other_row(name: &'static str, at: usize, form: &'static str, stage: Emi
 
 /// The list: every branch a record holds, its kind read from its written form at `crates/kernel/src/canon.rs`,
 /// `decode/mass.rs` and `decode/invariant.rs`, and, for the poles and `η_E`, at what their inputs are reached through.
-/// The seed is no branch: the seed in force, the expansion `w = r/√I`, is one seed with no choice (R-934;
-/// `principia_dd_decoder.md` §2), so the decode reads no seed and its slots are never present; R-82's two seed reads,
-/// `seed_z_alpha` and `seed_nu`, left the list with it (earlier records, `comparison.md` at 4c32b1b among them, keep
-/// their rows).
+/// The seed is no branch: the expansion `w = r/√I` is one seed with no choice (`principia_dd_decoder.md` §2), so the
+/// decode reads no seed.
 pub const LIST: [Listed; 17] = [
     canon_row(
         "skip",

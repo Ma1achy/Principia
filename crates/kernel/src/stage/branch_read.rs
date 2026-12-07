@@ -9,8 +9,7 @@
 //! **No parity-only physics.** Each branch's input and decision is a function its production site calls too
 //! (`crate::canon`'s [`skip_input`](canon::skip_input) and [`signs_input`](canon::signs_input), `mass::m01_input`,
 //! `invariant::feasibility_input` and `invariant::doubling_input`, decided by `invariant::construction_short` as
-//! `no_construction` decides them, the descriptor's poles; `invariant::alpha_sign` and `burrau::seed_input` are the
-//! legacy largest-norm rule's, which no production decode takes, so their slots are never present). The CPU's
+//! `no_construction` decides them, the descriptor's poles). The CPU's
 //! f32 record calls these same `write_*` functions, and the arbiter evaluates a branch input through them, at f32, at
 //! given operands, so there is no second copy of any form.
 //!
@@ -34,7 +33,6 @@ use spirv_std::spirv;
 use core::mem::offset_of;
 
 use crate::canon::{self, Wide};
-use crate::chart::burrau::{seed_input, seed_of_sum};
 use crate::chart::invariant::InvariantChart;
 use crate::chart::mixed::{Alpha, ZMu1};
 use crate::chart::shape_sphere::{inverse_pole, inverse_pq};
@@ -42,10 +40,7 @@ use crate::chart::{
     Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, EuclidPlane,
     InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, ShapeSphere,
 };
-use crate::decode::invariant::{
-    alpha_sign, construction_short, doubling_input, feasibility_input, seed_of_sign, seed_word,
-    ExactSign,
-};
+use crate::decode::invariant::{construction_short, doubling_input, feasibility_input, ExactSign};
 use crate::decode::{descriptor, energy_norm, mass, Ic};
 use crate::stage::decode::ic_words;
 use crate::stage::decode::{
@@ -80,10 +75,6 @@ type FeasibilityOperands = [u32; 2];
 /// `INVARIANT_INFEASIBLE`'s input: the sign flags as one word's bits (`flat` 1, `negative` 2, `moving` 4), `E` and the
 /// columns' sum; then the no-finite-`2K*` comparison's two sides, `K*`'s binade `e` and the doubling limit.
 type FeasibilityBits = [u32; 5];
-/// One operand.
-type OneOperand = [u32; 1];
-/// A seed's input: `z_α`'s two sign reads, or `3ν`'s `s` and `e`.
-type SeedBits = [u32; 2];
 /// `rho_angle`'s operands: `ρ̃`, then `λ̃`, each `x` then `y`.
 type AngleOperands = [u32; 4];
 /// `rho_angle`'s input to one test: the cross or the dot.
@@ -146,12 +137,6 @@ pub struct DecodeRead {
     pub m01: DecodeSlot<M01Operands, M01Bits>,
     /// `INVARIANT_INFEASIBLE`'s slot.
     pub feasibility: DecodeSlot<FeasibilityOperands, FeasibilityBits>,
-    /// The seed on `z_α`'s slot, the legacy largest-norm rule's; its outcome is the seed's word. Never present since
-    /// the seed in force, the expansion, has no seed branch: kept so the words' layout, and records made before, read
-    /// alike.
-    pub alpha_seed: DecodeSlot<OneOperand, SeedBits>,
-    /// The seed on `ν`'s slot, the legacy rule's; its outcome is the seed's word. Never present, as `alpha_seed`.
-    pub nu_seed: DecodeSlot<OneOperand, SeedBits>,
     /// `ENERGY_INFEASIBLE`'s slot.
     pub energy_infeasible: OtherSlot,
     /// `ENERGY_UNSCALABLE`'s slot.
@@ -223,14 +208,6 @@ pub const FEASIBILITY_AT: usize = word_of!(DecodeRead, feasibility);
 /// `INVARIANT_INFEASIBLE`'s operand words, then its input words.
 pub const FEASIBILITY_SHAPE: (usize, usize) =
     (words::<FeasibilityOperands>(), words::<FeasibilityBits>());
-/// [`DecodeRead::alpha_seed`].
-pub const ALPHA_SEED_AT: usize = word_of!(DecodeRead, alpha_seed);
-/// The seed on `z_α`'s operand words, then its input words.
-pub const ALPHA_SEED_SHAPE: (usize, usize) = (words::<OneOperand>(), words::<SeedBits>());
-/// [`DecodeRead::nu_seed`].
-pub const NU_SEED_AT: usize = word_of!(DecodeRead, nu_seed);
-/// The seed on `ν`'s operand words, then its input words.
-pub const NU_SEED_SHAPE: (usize, usize) = (words::<OneOperand>(), words::<SeedBits>());
 /// [`DecodeRead::energy_infeasible`].
 pub const ENERGY_INFEASIBLE_AT: usize = word_of!(DecodeRead, energy_infeasible);
 /// [`DecodeRead::energy_unscalable`].
@@ -347,28 +324,6 @@ pub fn write_feasibility(out: &mut [u32], at: usize, k: f32, lz: f32) {
     out[at + 8] = <f32 as ExactSign>::doubling_limit() as u32;
 }
 
-/// Writes the slot of the legacy rule's seed on `z_α` from word `at` of `out` (no production decode takes it).
-#[inline]
-pub fn write_alpha_seed(out: &mut [u32], at: usize, z_alpha: f32) {
-    let (negative, zero) = alpha_sign(z_alpha);
-    out[at] = 1;
-    out[at + 1] = seed_word(Some(seed_of_sign(negative, zero)));
-    out[at + 2] = z_alpha.to_bits();
-    out[at + 3] = word(negative);
-    out[at + 4] = word(zero);
-}
-
-/// Writes the slot of the legacy rule's seed on `ν` from word `at` of `out` (no production decode takes it).
-#[inline]
-pub fn write_nu_seed(out: &mut [u32], at: usize, nu: f32) {
-    let (s, e) = seed_input(nu);
-    out[at] = 1;
-    out[at + 1] = seed_word(Some(seed_of_sum(s, e)));
-    out[at + 2] = nu.to_bits();
-    out[at + 3] = s.to_bits();
-    out[at + 4] = e.to_bits();
-}
-
 /// Writes one of `rho_angle`'s slots from word `at` of `out`: its outcome `c` on `input`, at `ρ̃`, `λ̃`.
 #[inline]
 fn write_angle_slot(
@@ -410,7 +365,7 @@ fn write_other(out: &mut [u32], at: usize, c: bool) {
 
 /// What a chart's decode reads beyond the shared blocks, at f32: its construction's targets, and the shape sphere
 /// inverse's `p`, `q`; each flag is false on a chart with no such thing. The values are those its production decode
-/// forms. The construction has no seed input: it runs under the seed in force, the expansion, one seed with no choice.
+/// forms.
 #[derive(Clone, Copy)]
 pub struct ChartReads {
     /// The chart runs the invariant-momentum construction.

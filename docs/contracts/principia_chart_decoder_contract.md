@@ -659,8 +659,7 @@ unavailable at that centre rather than returning a vector.
   `K = K_min + e²ˢ·(K − K_min)` increases: the steepest ascent of `K`, and of `E = U + K` at the centre's fixed
   configuration and masses, on the `L_z` level set in the kinetic metric. Where `‖δv‖²_m ≤ ε_w·‖v‖²_m` (`ε_w = 10⁻¹⁰`,
   §2.2's), at rest and on the rigid rotation `K = K_min`, where every direction on the level set raises `K` alike at
-  second order, `δv` is §2.2 (ii)'s unit direction `w`, the seed in force, the expansion `w = r/√I` (R-934; *was:* "its
-  seed decided on `z_α` (R-82)", now the named legacy option's): the direction the `(L_z, K)` construction adds energy
+  second order, `δv` is §2.2 (ii)'s unit direction `w`, the expansion `w = r/√I`: the direction the `(L_z, K)` construction adds energy
   along, so on that construction's image `d_E` is its `K` axis's tangent. `δpᵢ = mᵢ·δvᵢ` in
   Jacobi form is `δq = (δp_ρ, δp_λ)`, `δp_ρ = (m₀·δp₁ − m₁·δp₀)/M₀₁`, `δp_λ = δp₂`; it is pulled back through the
   selected momentum links, `δz_qk = δq_k / f_k′(z_qk)`, `f_k′ = exp(log_det_k)` (each registered momentum link

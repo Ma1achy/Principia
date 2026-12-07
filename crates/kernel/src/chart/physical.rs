@@ -4,7 +4,7 @@
 //! frozen. Each is a mixed-axis chart, named `Mixed` as [`super::Mixed`] is.
 //!
 //! **An energy-type axis alone** ([`MixedEnergy`]). The axis takes its own line of chart_reference §2.1's
-//! warp and solves into the momentum block by §2.2's construction, under the seed in force, the masses and
+//! warp and solves into the momentum block by §2.2's construction, under the expansion seed, the masses and
 //! configuration read as fixed (kind 3: the other axis sits upstream, in the mass or configuration block):
 //! - `K` and `KE` ([`AxisK`], [`AxisKE`]): `K* = L_z²/2I + K_max·t^γ_K`, at the chart's held `L_z`.
 //! - `E` ([`AxisE`]): `E = U + K*`, that `K*`, `U` the pixel's own potential.

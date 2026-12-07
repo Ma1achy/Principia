@@ -7,7 +7,7 @@
 //! - `invariant_warp_formula`: `K(t) = K_max·t^γ_K`, `L_max(t)` the largest float with `L_max² ≤ 2K` within the steps
 //!   it takes from the rounded root, `L_z(s, t) = (2s − 1)·L_max(t)`; `E(t) = U + K(t)` on `(L_z, E)`.
 //! - `invariant_chart_decode_targets`: the chart's decode is the shared decoder with the construction on the decoded
-//!   masses and configuration, under the seed in force, the expansion `w = r/√I`, bit for bit, and its
+//!   masses and configuration, under the expansion seed `w = r/√I`, bit for bit, and its
 //!   descriptor the decoded IC's; it meets
 //!   `Σpᵢ = 0`, `L_z(p) = L_z` and `K(p) = K*` within the proposed tolerances below over random `(u, v)`, near
 //!   `K* → K_min` included; the two charts decode alike (chart_reference §5.2).
@@ -327,7 +327,7 @@ fn check_decode_point<R: Q>(decode: ChartDecodeFn<R>, z: [f64; 4], u: R, v: R, w
     assert_eq!(
         (got.ic.p, outcome),
         (want.p, want.outcome),
-        "the chart's decode is not the construction under the seed in force {ctx}"
+        "the chart's decode is not the construction under the expansion seed {ctx}"
     );
     assert_eq!(
         (got.masses, got.config, got.ic.m, got.ic.r),
@@ -402,20 +402,27 @@ fn invariant_chart_decode_targets() {
     worst.print("invariant_chart_decode_targets");
 }
 
-/// A decode whose construction runs under the legacy largest-norm seed rule, decided on `z_α`: not the seed in force.
+/// A decode whose construction runs on the second sheet: not the chart's own construction.
 #[cfg(feature = "controls")]
-fn legacy_seed<R: Q>(c: &InvariantLE<R>, u: R, v: R) -> (Decoded<R>, Outcome) {
+fn other_sheet<R: Q>(c: &InvariantLE<R>, u: R, v: R) -> (Decoded<R>, Outcome) {
     let (mut d, outcome) = kernel_decode(c, u, v);
     let t = c.0.targets(u, v);
-    d.ic.p = kernel::decode::invariant::construct(&d.masses, &d.config, c.0.z_cfg[0], t.lz, t.k).p;
+    d.ic.p = kernel::decode::invariant::construct_expansion_on(
+        &d.masses,
+        &d.config,
+        t.lz,
+        t.k,
+        kernel::decode::invariant::Sheet::Two,
+    )
+    .p;
     (d, outcome)
 }
 
 negative_control!(
     invariant_chart_decode_targets,
-    "a decode under R-82's legacy rule is not the construction under the seed in force",
-    expected = "is not the construction under the seed in force",
-    check_decode::<f64>(legacy_seed::<f64>, &Worst::default())
+    "a decode on the second sheet is not the chart's construction",
+    expected = "is not the construction under the expansion seed",
+    check_decode::<f64>(other_sheet::<f64>, &Worst::default())
 );
 
 // ── invariant_chart_validate ─────────────────────────────────────────────────────────────────────────────────────

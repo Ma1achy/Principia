@@ -458,42 +458,21 @@ velocities `vᵢ = pᵢ/mᵢ`; let `J(x,y) = (−y, x)` and `⟨a,b⟩_m = Σ m�
 ω = Lz / I              vᵢ^(L) = ω·J rᵢ              K_min = Lz²/(2I)
 ```
 
-**(ii) A direction field that adds energy without changing `Lz`.** Deterministic seed family, in
-this order (the tie-break order):
-
-```
-primary:    (ρ̇, λ̇) = (ρ, 0)
-fallbacks:  (0, λ) ; (Jρ, 0) ; (0, Jλ)
-```
-
-Convert each to particle velocities:
-
-```
-v0 = −(m2/M)·λ̇ − (m1/M01)·ρ̇
-v1 = −(m2/M)·λ̇ + (m0/M01)·ρ̇
-v2 =  (M01/M)·λ̇
-```
+**(ii) A direction field that adds energy without changing `Lz`.** The seed is the uniform expansion `vᵢ = rᵢ`, on every chart that uses this construction, Burrau's included.
+There is one seed and no choice, so there is no seed branch and no seam.
 
 Then project out COM drift and angular momentum:
 
 ```
-w⁽⁰⁾ = v
+w⁽⁰⁾ = r
 c = Σ mᵢ w⁽⁰⁾ᵢ                    w⁽¹⁾ᵢ = w⁽⁰⁾ᵢ − c/M
 β_L = L(w⁽¹⁾)/I                   w⁽²⁾ᵢ = w⁽¹⁾ᵢ − β_L·J rᵢ        where L(w) = Σ mᵢ(rᵢ × wᵢ)_z
 wᵢ = w⁽²⁾ᵢ / √(‖w⁽²⁾‖²_m)
 ```
 
-**Seed selection (R-82):** among the seeds with `‖w⁽²⁾‖²_m > ε_w` (default `1e−10`), **take the
-largest `‖w⁽²⁾‖_m`**, for conditioning; break ties by seed order. Emit `DEGENERATE` only if no seed
-qualifies.
-
-**On the canonical-frame decode the rule is decided on `z_α`** (TASK-M2-09). There `I = 1`, and the four norms are
-exactly `cos²α`, `sin²α`, `cos²α·sin²α` and `cos²α·sin²α`: the largest is `(ρ, 0)` where `α ≤ π/4` (a tie keeps it)
-and `(0, λ)` elsewhere, and it is at least ½, so no decoded configuration is `DEGENERATE` by the seed rule. Every
-registered α link maps `z_α = 0` to `π/4` and increases, so `α ≤ π/4` exactly where `z_α ≤ 0`, and the decoder reads
-that sign from the control's bits: one input takes one seed at every precision and on every backend
-(`principia_dd_decoder.md` §2, §5 test 12). Comparing the computed norms would fork near `α = π/4`, where the two seeds
-are orthogonal and the momenta would differ at O(1).
+The configuration's CoM is at the origin and `rᵢ × rᵢ = 0`, so `r` has no CoM drift and no `L_z`, and `‖r‖²_m = I`:
+`w = r/√I` as it stands, the projections removing only rounding. `DEGENERATE` is only at `I = 0`, never on a decoded
+configuration (`principia_dd_decoder.md` §2, §3.4).
 
 **(iii) Mix to the target kinetic energy:**
 
@@ -506,14 +485,7 @@ vᵢ = vᵢ^(L) + a·wᵢ                pᵢ = mᵢ·vᵢ
 
 On the `(Lz, E)` chart at `ε ≠ 0`, this `U` is §2.1's Newtonian `U` (R-791).
 
-*10 Nov 2026 (R-934, R-937, the owner's answers on RQ-764 and RQ-771):* two changes are ruled here and built by the
-chart plans' N10 and N13; until they land the construction is as this section gives it. The seed: the expansion seed `w
-= r/√I` is the seed on every chart that uses this construction, Burrau's included, in place of (ii)'s largest-norm rule
-(R-82), which stays as a named option with its seam declared; every image it changes is a recorded conversion, updated
-under R-931. The second sheet and the clamps of the chart's edges are defined below, (iv) to (vi) (TASK-M2-95,
-REQ-CHART-195; *was:* "The second sheet: `vᵢ = vᵢ^(L) − a·wᵢ`, the same expression with `a` negated, sheet 1 bitwise the
-construction above; sheet 2 at `L_z` is the time reversal (`p → −p`) of sheet 1 at `−L_z`, and with the seed `w = r/√I`
-it is the whole system contracting, `I` decreasing.").
+The second sheet and the clamps of the chart's edges are defined below, (iv) to (vi).
 
 **(iv) The second sheet** (defined per R-72, REQ-CHART-195; R-937 (i), its meaning read from R-934's seed). The
 construction takes a sheet word `σ ∈ {1, 2}` beside `(L_z, K*)`:
@@ -530,8 +502,7 @@ not depend on `L_z`, **sheet 2 at `L_z` is exactly the time reversal of sheet 1 
 These are real systems, distinct from sheet 1's (their forward fates are sheet 1's pasts). With R-934's seed `w = r/√I`,
 the uniform dilation, `dI/dt = 2Σmᵢ rᵢ·vᵢ = ±2a·√I` (the rotation adds nothing, `rᵢ·J rᵢ = 0`): sheet 1 is the whole
 system expanding, `I` increasing, and sheet 2 the whole system contracting, `I` decreasing, on both sides of `z_α = 0`.
-Under R-82's legacy rule, kept as a named option (R-934), "contracting" names the inner pair's dilation where `z_α ≤ 0`
-and the third body's elsewhere. The two sheets meet where `a = 0` (`K* = K_min`): that is the **fold**, where the unfold
+The two sheets meet where `a = 0` (`K* = K_min`): that is the **fold**, where the unfold
 turns. Wherever `a = 0` is selected (the infeasible arm below; the clamp below the floor, (v)), the sheet word is not
 read and the momenta are bitwise the same whichever sheet is asked for (R-937, C1). The sheet word joins the pixel's
 record and the decode's inputs (R-937); inside `[0,1]²` every pixel is sheet 1, so nothing inside the square changes.
@@ -600,10 +571,6 @@ the rigid rotation at `±L_max` with `a = 0`; where `K* < 0` and `L_z = 0`, the 
 below `t = 0`, `t` projected to 0, the rest start at the pixel's own configuration (`L_max(0) = 0`, so no class changes,
 the contract's own sentence). On the warp's `s` edges at `t > 0` the projection is `s` clamped to `[0, 1]` at the
 pixel's own `t`. These are the clamps of §5.4's table wherever they project; (v) is the clamp where REQ-ENC-030 rejects.
-
-*14 Nov 2026 (R-934; TASK-M2-93):* the seed has landed. The construction takes the expansion seed `w = r/√I` on every
-chart that uses it, Burrau's included; the seed selection paragraph and its `z_α` paragraph above are R-82's named
-legacy option, its seam declared (`principia_dd_decoder.md` §2, §3.4). The second sheet waits for N13.
 
 **The infeasible pixel's label** (defined per R-72). A pixel with `K* < K_min` is tagged
 `DEGENERATE(INVARIANT_INFEASIBLE)`, one of `DEGENERATE`'s enumerated causes (§0.7; `principia_dd_decoder.md` §2, "From

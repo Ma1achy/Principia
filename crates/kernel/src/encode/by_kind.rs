@@ -82,13 +82,11 @@
 //! ([`InvariantAxis`]), as its `validate` names it. Layer 1, the hypercube, is the momentum links' clamp
 //! (`lookup_clamped`, [`Lookup::Encoded`]'s `clamped`).
 //!
-//! **The seed and DEGENERATE** (Part 5 kind 3). The fibre's construction takes the pixel's seed: the seed
-//! in force, the expansion `w = r/√I` ([`SeedRule::Expansion`], the decoder's `construct_expansion`), on every
-//! configuration, so an entered pair lands where the clicked pixel does. Where no seed qualifies, the fibre returns
-//! [`Lookup::Degenerate`], the construction's `Outcome::Degenerate`, the label the pixel path gives: under the expansion
-//! only at `I = 0`, which no configuration of the canonical-frame decode has. The largest-norm rule stays a named
-//! legacy option ([`SeedRule::Decoded`], decided on `z_α`; [`SeedRule::ByNorms`], the rule on the computed norms, the
-//! decoder's `construct_by_norms`, which can degenerate on a configuration from elsewhere).
+//! **The seed and DEGENERATE** (Part 5 kind 3). The fibre's construction takes the pixel's seed: the expansion
+//! `w = r/√I` (the decoder's `construct_expansion`), on every configuration, so an entered pair lands where the clicked
+//! pixel does. Where no seed qualifies, the fibre returns [`Lookup::Degenerate`], the construction's
+//! `Outcome::Degenerate`, the label the pixel path gives: only at `I = 0`, which no configuration of the canonical-frame
+//! decode has.
 //!
 //! **The active values** (chart_reference §0.1; chart_decoder_contract § "Tunable parameters": the encode's clamps and
 //! its layer-1 range check read the active value). Every path here has a form at the tunable
@@ -109,9 +107,7 @@ use crate::chart::{
 use crate::decode::config::{self, Config};
 use crate::decode::descriptor::pi_image;
 use crate::decode::hold::{hold_ic, Targets};
-use crate::decode::invariant::{
-    construct, construct_by_norms, construct_expansion, infeasible, ExactSign, Outcome,
-};
+use crate::decode::invariant::{construct_expansion, infeasible, ExactSign, Outcome};
 use crate::decode::mass::{self, Masses};
 use crate::decode::{descriptor, Ic};
 use crate::generated::links::{Link, LinkParams, LinkReal, Selection};
@@ -924,19 +920,6 @@ pub fn feasibility<R: WarpReal>(lz: R, k: R, low: Constraint, wide: Constraint) 
     }
 }
 
-/// How the fibre's construction takes its seed (`crate::decode::invariant`'s note).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SeedRule<R> {
-    /// The seed in force, the pixel's: the expansion `w = r/√I` on any configuration, `DEGENERATE` only at `I = 0`.
-    Expansion,
-    /// The legacy largest-norm rule on a configuration of the canonical-frame decode: the seed decided on its control
-    /// `z_α`.
-    Decoded { z_alpha: R },
-    /// The legacy largest-norm rule on a configuration from elsewhere: the rule on the computed norms, `DEGENERATE`
-    /// where none qualifies.
-    ByNorms,
-}
-
 /// An entered invariant pair, encoded (Part 5, kind 3 (b)).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Lookup<R> {
@@ -953,20 +936,19 @@ pub enum Lookup<R> {
         /// `lookup_clamped`'s bits: bit `k` set iff `z[k]`'s momentum link clamped (`k = 2 … 5`).
         clamped: u32,
     },
-    /// No seed qualifies: the pixel path's `DEGENERATE` (under the expansion only at `I = 0`).
+    /// No seed qualifies: the pixel path's `DEGENERATE` (only at `I = 0`).
     Degenerate,
     /// Refused, naming the failed constraint.
     Rejected { failed: Constraint },
 }
 
 /// The fibre point of `(lz, k)`, `K* = k`, at `masses` and `config`, under `S` (the module's note): feasibility first,
-/// with `low` and `wide` the constraints named; then the construction, its seed by `rule`; then the free-momentum
+/// with `low` and `wide` the constraints named; then the construction under the expansion seed; then the free-momentum
 /// inverse of its `p`, in `z[2:6]`. [`fibre_at_params`] at the defaults.
 #[inline]
 pub fn fibre_at<S, R>(
     masses: &Masses<R>,
     config: &Config<R>,
-    rule: SeedRule<R>,
     targets: (R, R),
     constraints: (Constraint, Constraint),
 ) -> Lookup<R>
@@ -975,14 +957,7 @@ where
     S::MassLink: SimplexClamp,
     R: LinkReal + PayloadReal,
 {
-    fibre_at_params::<S, R>(
-        masses,
-        config,
-        rule,
-        targets,
-        constraints,
-        &LinkParams::DEFAULT,
-    )
+    fibre_at_params::<S, R>(masses, config, targets, constraints, &LinkParams::DEFAULT)
 }
 
 /// [`fibre_at`] at the tunable parameters `params`: the free-momentum inverse and its clamp bits, layer 1, at the active
@@ -991,7 +966,6 @@ where
 pub fn fibre_at_params<S, R>(
     masses: &Masses<R>,
     config: &Config<R>,
-    rule: SeedRule<R>,
     (lz, k): (R, R),
     (low, wide): (Constraint, Constraint),
     params: &LinkParams<R>,
@@ -1006,11 +980,7 @@ where
         Feasibility::Projected { lz, k, failed } => (lz, k, Some(failed)),
         Feasibility::Rejected { failed } => return Lookup::Rejected { failed },
     };
-    let c = match rule {
-        SeedRule::Expansion => construct_expansion(masses, config, lz, k),
-        SeedRule::Decoded { z_alpha } => construct(masses, config, z_alpha, lz, k),
-        SeedRule::ByNorms => construct_by_norms(masses, config, lz, k),
-    };
+    let c = construct_expansion(masses, config, lz, k);
     match c.outcome {
         Outcome::Feasible => {
             let ic = Ic {
@@ -1042,7 +1012,7 @@ where
 
 /// An entered `(L_z, y)` on the invariant chart `chart`, `y` its vertical value (`E` or `K`), under `S`: the chart's
 /// frozen masses and configuration decoded as the pixel's are, `K*` from `y` at their potential, then [`fibre_at`] with
-/// the pixel's seed, the seed in force ([`SeedRule::Expansion`]); the frozen controls fill the rest of `z`.
+/// the pixel's expansion seed; the frozen controls fill the rest of `z`.
 /// [`fibre_params`] at the defaults.
 #[inline]
 pub fn fibre<S, R, C>(chart: &C, lz: R, y: R) -> Lookup<R>
@@ -1075,8 +1045,7 @@ where
         p: [[R::zero(); 2]; 3],
     };
     let k = C::kinetic(y, descriptor::potential(&at_rest));
-    let rule = SeedRule::Expansion;
-    match fibre_at_params::<S, R>(&masses, &config, rule, (lz, k), (C::LOW, C::WIDE), p) {
+    match fibre_at_params::<S, R>(&masses, &config, (lz, k), (C::LOW, C::WIDE), p) {
         Lookup::Encoded {
             z,
             lz,

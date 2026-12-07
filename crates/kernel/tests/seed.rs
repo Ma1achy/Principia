@@ -1,26 +1,20 @@
-//! The momentum seed: the expansion `w = r/√I` in force, the largest-norm rule kept as a named legacy option
-//! (chart_reference §2.2, dd_decoder §2, §3.4).
+//! The momentum seed: the expansion `w = r/√I` (chart_reference §2.2, dd_decoder §2, §3.4).
 //!
-//! **`seed_selection`**: under the seed in force the construction takes the expansion `w = r/√I`
-//! ([`construct_expansion`]) on every configuration, and `NO_QUALIFYING_SEED` is unreachable for `I > 0`, at every
-//! scale a float holds, subnormal positions included; under the largest-norm rule, the named legacy option, a fixture
-//! where several seeds qualify takes the largest, not the first, an exact tie the earlier, `ρ = 0` a fallback, not
-//! `DEGENERATE`, and `DEGENERATE` fires only where no seed has `‖w⁽²⁾‖²_m > ε_w`.
+//! **`seed_selection`**: the construction takes the expansion `w = r/√I` ([`construct_expansion`]) on every
+//! configuration, and `NO_QUALIFYING_SEED` is unreachable for `I > 0`, at every scale a float holds, subnormal positions
+//! included; it is reached at `I = 0` about the CoM, where every emitted field is finite, the norm an exact 0, and the
+//! momenta the rigid rotation.
 //!
 //! **`seed_conversion`**: every chart image that runs the construction, the invariant charts, their linear option, the
 //! lone energy axes beside `α` and the Burrau family's `K` and `L_z` charts, starts every pixel from a homographic
 //! state `vᵢ = (ω·J + λ)·rᵢ`, `λ = a/√I ≥ 0`, which is `w = r/√I` read off the decoded `(m, r, p)` with no knowledge of
-//! the chart: the conversion each golden of these charts records. The seam measurement, on the kernel's `(L_z, E)`
-//! chart tilted toward `z_α` so the line `z_α = 0` crosses the window, is judged by the explanation identity, written
-//! before any run: every neighbouring pair of pixels, the pair across the line included, differs in decoded velocity by
-//! `‖Δv‖_m = √(2K*)·2 sin(|Δα|/2)`, the configuration's own motion, to a relative 10⁻⁹. The control is the same
-//! measurement under the legacy largest-norm rule, which must fail the identity at the pair across the line on every
-//! row (else the result is void); its jump there is predicted to be `2√(K* − K_min)` (printed beside it, no threshold
-//! reading it). The criterion first written, no pair across the line differing by more than the largest neighbouring
-//! difference within 8 pixels of it on either side, is still printed and judges nothing: it does not hold though there
-//! is no seam, an explained divergence, the step across the line being `1 + h²/4` times its neighbours at `h = 1/64`
-//! from the `α` link's own warp. And at the invariant charts' default pin, the equal-mass Lagrange triangle (`z = 0`),
-//! every pixel starts a homographic orbit, whose break-up is set by rounding: labelled so.
+//! the chart. The seam measurement, on the kernel's `(L_z, E)` chart tilted toward `z_α` so the line `z_α = 0` crosses
+//! the window, is judged by the explanation identity, written before any run: every neighbouring pair of pixels, the
+//! pair across the line included, differs in decoded velocity by `‖Δv‖_m = √(2K*)·2 sin(|Δα|/2)`, the configuration's
+//! own motion, to a relative 10⁻⁹. The control injects a seed-style jump (the momenta negated from the line on), which
+//! must fail the identity at the pair across the line on every row (else the result is void). And at the invariant
+//! charts' default pin, the equal-mass Lagrange triangle (`z = 0`), every pixel starts a homographic orbit, whose
+//! break-up is set by rounding: labelled so.
 //!
 //! **Domain** (pitfalls §10): the decode alone, its inputs held fixed; no trajectory. Every loop is over a fixed grid.
 //!
@@ -28,7 +22,7 @@
 
 use std::f64::consts::FRAC_PI_4;
 
-use kernel::chart::hidden::{shift_controls, Shift, Tiltable};
+use kernel::chart::hidden::{Shift, Tiltable};
 use kernel::chart::invariant::{self, Invariant};
 use kernel::chart::mixed::Alpha;
 use kernel::chart::physical::{AxisE, AxisK};
@@ -37,13 +31,10 @@ use kernel::chart::{
     MixedEnergy,
 };
 use kernel::decode::config::{self, Config};
-use kernel::decode::invariant::{
-    choose, construct_by_norms, construct_expansion, Construction, ExactSign, Outcome, Seed,
-    Seeding,
-};
+use kernel::decode::degenerate::Degenerate;
+use kernel::decode::invariant::{construct_expansion, Construction, ExactSign, Outcome, Seed};
 use kernel::decode::mass::{self, Masses};
-use kernel::decode::{Decoded, Ic, Latent};
-use kernel::generated::constants::ChartConstants;
+use kernel::decode::{Decoded, Ic};
 use kernel::generated::links::{Defaults, LinkParams, LinkReal};
 use kernel::payload::PayloadReal;
 use kernel::real::IeeeBits;
@@ -133,9 +124,12 @@ fn in_force<R: Q>(m: &Masses<R>, c: &Config<R>, _za: R, lz: R, k: R) -> Construc
     construct_expansion(m, c, lz, k)
 }
 
+/// The expansion's `w` turned a quarter: a seed that is not `r/√I`.
 #[cfg(feature = "controls")]
-fn legacy<R: Q>(m: &Masses<R>, c: &Config<R>, za: R, lz: R, k: R) -> Construction<R> {
-    kernel::decode::invariant::construct(m, c, za, lz, k)
+fn turned<R: Q>(m: &Masses<R>, c: &Config<R>, _za: R, lz: R, k: R) -> Construction<R> {
+    let mut out = construct_expansion(m, c, lz, k);
+    out.w = out.w.map(|v| [-v[1], v[0]]);
+    out
 }
 
 // ── seed_selection_expansion ────────────────────────────────────────────────────────────────────────────────────
@@ -191,9 +185,9 @@ fn seed_selection_expansion() {
 
 negative_control!(
     seed_selection_expansion,
-    "R-82's legacy rule, decided on z_α, takes (ρ, 0) or (0, λ), not r/√I, and must fail",
+    "a seed turned a quarter from r/√I must fail",
     expected = "w is not r/√I",
-    check_expansion::<f64>(legacy::<f64>)
+    check_expansion::<f64>(turned::<f64>)
 );
 
 // ── seed_selection_unreachable ──────────────────────────────────────────────────────────────────────────────────
@@ -290,16 +284,27 @@ fn seed_selection_unreachable() {
     check_unreachable::<f32>(construct_expansion::<f32>);
 }
 
+/// The expansion degenerating where the unscaled `‖r‖²_m` is at most 1e-10: reads the scale, not the shape.
+#[cfg(feature = "controls")]
+fn thresholded(m: &Masses<f64>, c: &Config<f64>, lz: f64, k: f64) -> Construction<f64> {
+    let mut out = construct_expansion(m, c, lz, k);
+    if kernel::decode::invariant::mass_norm2(m.m, &c.r) <= 1e-10 {
+        out.outcome = Outcome::Degenerate;
+        out.seed = None;
+    }
+    out
+}
+
 negative_control!(
     seed_selection_unreachable,
-    "R-82's legacy rule on computed norms reads ε_w, not the scale, and must degenerate at a small I > 0",
+    "a threshold on the unscaled norm degenerates a small I > 0, and must fail",
     expected = "DEGENERATE at I > 0",
-    check_unreachable::<f64>(construct_by_norms::<f64>)
+    check_unreachable::<f64>(thresholded)
 );
 
 // ── seed_selection_zero_norm ────────────────────────────────────────────────────────────────────────────────────
 
-/// At `I = 0` the decision reads a finite 0: `build`'s expansion norm, [`Construction::norms`]`[0]`, is exactly 0 where
+/// At `I = 0` the decision reads a finite 0: `build`'s expansion norm, [`Construction::norm2`], is exactly 0 where
 /// every position is 0 and where every body sits at one point off the origin (`I` about the CoM 0), not NaN, and the
 /// outcome is `DEGENERATE`.
 fn check_zero_norm<R: Q>(build: fn(&Masses<R>, &Config<R>, R, R) -> Construction<R>) {
@@ -322,9 +327,9 @@ fn check_zero_norm<R: Q>(build: fn(&Masses<R>, &Config<R>, R, R) -> Construction
     ] {
         let k = build(m, c, R::of(0.25), R::of(1.0));
         assert!(
-            k.norms[0].f() == 0.0,
+            k.norm2.f() == 0.0,
             "the expansion's norm is not a finite 0 at I = 0, {at}: {:e}",
-            k.norms[0].f()
+            k.norm2.f()
         );
         assert_eq!(k.outcome, Outcome::Degenerate, "the outcome at I = 0, {at}");
     }
@@ -353,7 +358,7 @@ fn unguarded(m: &Masses<f64>, c: &Config<f64>, lz: f64, k: f64) -> Construction<
         .map(|i| [w1[i][0] + beta * s[i][1], w1[i][1] - beta * s[i][0]])
         .collect();
     let mut out = construct_expansion(m, c, lz, k);
-    out.norms[0] = mass_norm2(w, &[w2[0], w2[1], w2[2]]);
+    out.norm2 = mass_norm2(w, &[w2[0], w2[1], w2[2]]);
     out
 }
 
@@ -378,7 +383,7 @@ const MASS_AT: [[f64; 4]; 3] = [
 ];
 
 /// Every body at one point, `I` about the CoM 0, with unequal decoded masses: `build`'s expansion norm,
-/// [`Construction::norms`]`[0]`, is exactly 0 and the outcome `DEGENERATE`, at every point in [`POINTS`]. The fixture
+/// [`Construction::norm2`], is exactly 0 and the outcome `DEGENERATE`, at every point in [`POINTS`]. The fixture
 /// is shown to reach the case: at some point the CoM `c = Σ mᵢrᵢ` at the scaled positions does not round back to the
 /// point, so `rᵢ − c` is a residue, not 0.
 fn check_coincident<R: Q>(build: fn(&Masses<R>, &Config<R>, R, R) -> Construction<R>) {
@@ -402,11 +407,11 @@ fn check_coincident<R: Q>(build: fn(&Masses<R>, &Config<R>, R, R) -> Constructio
             }
             let k = build(&masses, &point, R::of(0.25), R::of(1.0));
             assert!(
-                k.norms[0].f() == 0.0,
+                k.norm2.f() == 0.0,
                 "the expansion's norm is not an exact 0 with every body at one point ({}, masses at {z:?}, \
                  point {p:?}): {:e}",
                 std::any::type_name::<R>(),
-                k.norms[0].f()
+                k.norm2.f()
             );
             assert_eq!(
                 k.outcome,
@@ -447,7 +452,7 @@ fn residual(m: &Masses<f64>, c: &Config<f64>, lz: f64, k: f64) -> Construction<f
         .map(|i| [w1[i][0] + beta * s[i][1], w1[i][1] - beta * s[i][0]])
         .collect();
     let mut out = construct_expansion(m, c, lz, k);
-    out.norms[0] = mass_norm2(w, &[w2[0], w2[1], w2[2]]);
+    out.norm2 = mass_norm2(w, &[w2[0], w2[1], w2[2]]);
     out
 }
 
@@ -457,182 +462,6 @@ negative_control!(
     expected = "is not an exact 0 with every body at one point",
     check_coincident::<f64>(residual)
 );
-
-// ── seed_selection_legacy ───────────────────────────────────────────────────────────────────────────────────────
-
-/// The legacy largest-norm rule, the named option: `rule` on the seeds' norms. Several qualify: a decoded
-/// configuration at `α > π/4` (`z_α = 1`), where every norm is above `ε_w` and `(0, λ)` is the largest, takes it, not
-/// the first; an exact tie keeps the earlier seed; `ρ = 0` takes a fallback, not `DEGENERATE`; and over scales down
-/// to all-zero positions, `DEGENERATE` fires exactly where no norm is above `ε_w`.
-fn check_legacy(rule: fn([f64; 4]) -> Option<Seed>) {
-    let eps = <f64 as ChartConstants>::EPS_W;
-    let by_rule = |m: &Masses<f64>, c: &Config<f64>| {
-        let out = construct_by_norms(m, c, 0.0, 0.5);
-        let seed = rule(out.norms);
-        let o = if seed.is_some() {
-            Outcome::Feasible
-        } else {
-            Outcome::Degenerate
-        };
-        (out, seed, o)
-    };
-    let (masses, config) = decoded::<f64>([1.0, 0.4, 0.2, 0.1]);
-    let (out, seed, _) = by_rule(&masses, &config);
-    assert!(
-        out.norms.iter().all(|n| *n > eps),
-        "every seed qualifies: {:?}",
-        out.norms
-    );
-    assert!(
-        out.norms[1] > out.norms[0],
-        "(0, λ) the largest: {:?}",
-        out.norms
-    );
-    assert_eq!(seed, Some(Seed::Lambda), "several qualify: not the largest");
-    assert_eq!(out.seed, seed, "construct_by_norms takes the rule's seed");
-
-    assert_eq!(
-        rule([0.5, 0.5, 0.25, 0.25]),
-        Some(Seed::Rho),
-        "a tie at the first: not the earlier"
-    );
-    assert_eq!(
-        rule([0.1, 0.5, 0.5, 0.2]),
-        Some(Seed::Lambda),
-        "a tie at the second: not the earlier"
-    );
-    assert_eq!(
-        rule([0.1, 0.2, 0.3, 0.3]),
-        Some(Seed::JRho),
-        "a tie at the third: not the earlier"
-    );
-
-    let equal = mass::decode::<Defaults, f64>([0.0, 0.0]);
-    let (rho, lambda, r) = config::reconstruct(&equal, [0.0, 0.0], [0.0, 1.0]);
-    let flat = Config {
-        rho,
-        lambda,
-        r,
-        ..config::decode::<Defaults, f64>([0.0, 0.0], &equal)
-    };
-    let (out, seed, o) = by_rule(&equal, &flat);
-    assert!(
-        out.norms[0] <= eps,
-        "ρ = 0: the primary degenerates: {:?}",
-        out.norms
-    );
-    assert_ne!(o, Outcome::Degenerate, "ρ = 0: DEGENERATE, not a fallback");
-    assert_eq!(seed, Some(Seed::Lambda), "ρ = 0: the fallback");
-
-    let (masses, config) = decoded::<f64>([0.3, -0.5, 0.2, 0.1]);
-    let mut fired = [0, 0];
-    for e in (-30..=0).chain([-600]) {
-        let s = 2f64.powi(e);
-        let c = scale(&config, s);
-        let (out, _, o) = by_rule(&masses, &c);
-        let none = out.norms.iter().all(|n| *n <= eps);
-        assert_eq!(
-            o == Outcome::Degenerate,
-            none,
-            "DEGENERATE fires only where no seed is above ε_w: {o:?} at scale {s:e}, norms {:?}",
-            out.norms
-        );
-        fired[usize::from(none)] += 1;
-    }
-    let (out, _, o) = by_rule(&masses, &scale(&config, 0.0));
-    assert_eq!(
-        o,
-        Outcome::Degenerate,
-        "all positions 0: DEGENERATE fires {:?}",
-        out.norms
-    );
-    assert!(
-        fired[0] > 0 && fired[1] > 0,
-        "both sides of ε_w reached: {fired:?}"
-    );
-}
-
-#[test]
-fn seed_selection_legacy() {
-    check_legacy(choose::<f64>);
-}
-
-/// The first seed above `ε_w`, in seed order: not the largest-norm rule.
-#[cfg(feature = "controls")]
-fn first(norms: [f64; 4]) -> Option<Seed> {
-    let seeds = [Seed::Rho, Seed::Lambda, Seed::JRho, Seed::JLambda];
-    (0..4)
-        .find(|&i| norms[i] > <f64 as ChartConstants>::EPS_W)
-        .map(|i| seeds[i])
-}
-
-negative_control!(
-    seed_selection_legacy,
-    "the first qualifying seed, not the largest, must fail",
-    expected = "not the largest",
-    check_legacy(first)
-);
-
-#[cfg(feature = "controls")]
-mod legacy_tie {
-    use super::*;
-
-    /// The largest, an exact tie taking the later seed: not the legacy rule, which keeps the earlier.
-    fn later(norms: [f64; 4]) -> Option<Seed> {
-        let seeds = [Seed::Rho, Seed::Lambda, Seed::JRho, Seed::JLambda];
-        let eps = <f64 as ChartConstants>::EPS_W;
-        let mut best = None;
-        for i in 0..4 {
-            if norms[i] > eps && best.is_none_or(|b: usize| norms[i] >= norms[b]) {
-                best = Some(i);
-            }
-        }
-        best.map(|i| seeds[i])
-    }
-
-    negative_control!(
-        seed_selection_legacy,
-        "an exact tie broken toward the later seed must fail",
-        expected = "not the earlier",
-        check_legacy(later)
-    );
-}
-
-#[cfg(feature = "controls")]
-mod legacy_fallback {
-    use super::*;
-
-    /// The primary seed or none: not the largest-norm rule.
-    fn primary(norms: [f64; 4]) -> Option<Seed> {
-        let largest = choose(norms);
-        (norms[0] > <f64 as ChartConstants>::EPS_W).then_some(largest?)
-    }
-
-    negative_control!(
-        seed_selection_legacy,
-        "a rule degenerating where the primary seed does must fail at ρ = 0",
-        expected = "DEGENERATE, not a fallback",
-        check_legacy(primary)
-    );
-}
-
-#[cfg(feature = "controls")]
-mod legacy_threshold {
-    use super::*;
-
-    /// The rule at a threshold of 0 in place of `ε_w`: not the largest-norm rule.
-    fn any(norms: [f64; 4]) -> Option<Seed> {
-        let shifted = norms.map(|n| n + <f64 as ChartConstants>::EPS_W);
-        choose(shifted).filter(|_| norms.iter().any(|n| *n > 0.0))
-    }
-
-    negative_control!(
-        seed_selection_legacy,
-        "a rule that qualifies any non-zero norm must fail where every norm is at most ε_w",
-        expected = "DEGENERATE fires only where",
-        check_legacy(any)
-    );
-}
 
 // ── seed_selection_scaled ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -816,7 +645,7 @@ mod centred_point {
     /// The construction taking the expansion wherever its norm is not negative, `I = 0` included.
     fn at_zero(m: &Masses<f64>, c: &Config<f64>, _za: f64, lz: f64, k: f64) -> Construction<f64> {
         let mut out = construct_expansion(m, c, lz, k);
-        if out.norms[0] >= 0.0 && out.seed.is_none() {
+        if out.norm2 >= 0.0 && out.seed.is_none() {
             out.seed = Some(Seed::Expansion);
             out.outcome = Outcome::Feasible;
         }
@@ -902,115 +731,6 @@ negative_control!(
     "the expansion with no rotation term keeps L(w⁽¹⁾) and must fail",
     expected = "the rotation term does not remove",
     check_rotation(unrotated)
-);
-
-// ── seed_selection_legacy_seeds ─────────────────────────────────────────────────────────────────────────────────
-
-/// A construction with its seed named: masses, configuration, seed, `L_z`, `K*`.
-type Named = fn(&Masses<f64>, &Config<f64>, Seed, f64, f64) -> Construction<f64>;
-
-/// The legacy largest-norm option, each seed named: `build` at each of the four takes that seed, feasible, and the four
-/// `w` differ pairwise, on a decoded configuration where all four qualify.
-fn check_legacy_seeds(build: Named) {
-    let (masses, config) = decoded::<f64>([0.3, -0.5, 0.2, 0.1]);
-    let seeds = [Seed::Rho, Seed::Lambda, Seed::JRho, Seed::JLambda];
-    let out: Vec<Construction<f64>> = seeds
-        .iter()
-        .map(|s| build(&masses, &config, *s, 0.25, 1.0))
-        .collect();
-    for a in 0..4 {
-        for b in a + 1..4 {
-            let gap = (0..3)
-                .flat_map(|i| (0..2).map(move |x| (i, x)))
-                .map(|(i, x)| (out[a].w[i][x] - out[b].w[i][x]).abs())
-                .fold(0.0, f64::max);
-            assert!(
-                gap > 1e-3,
-                "the seeds {:?} and {:?} give one w",
-                seeds[a],
-                seeds[b]
-            );
-        }
-    }
-    for (s, c) in seeds.iter().zip(&out) {
-        assert_eq!(c.seed, Some(*s), "the seed taken");
-        assert_eq!(c.outcome, Outcome::Feasible, "the outcome at {s:?}");
-    }
-}
-
-#[test]
-fn seed_selection_legacy_seeds() {
-    check_legacy_seeds(kernel::decode::invariant::construct_seeded::<f64>);
-}
-
-/// `(Jρ, 0)` taken as `(ρ, 0)`: a seed's field not its own.
-#[cfg(feature = "controls")]
-fn rho_for_jrho(m: &Masses<f64>, c: &Config<f64>, s: Seed, lz: f64, k: f64) -> Construction<f64> {
-    let s = if s == Seed::JRho { Seed::Rho } else { s };
-    kernel::decode::invariant::construct_seeded(m, c, s, lz, k)
-}
-
-negative_control!(
-    seed_selection_legacy_seeds,
-    "(Jρ, 0) built from (ρ, 0)'s field must fail",
-    expected = "give one w",
-    check_legacy_seeds(rho_for_jrho)
-);
-
-// ── seed_selection_legacy_chart ─────────────────────────────────────────────────────────────────────────────────
-
-/// The `(L_z, E)` chart's decode under `seeding` at the decode preset's pin is the legacy largest-norm construction,
-/// decided on the pin's `z_α`, on a grid where `K* > K_min`.
-fn check_legacy_chart(seeding: Seeding) {
-    let le = InvariantLE(invariant_at::<f64>(PINS[1]));
-    let mut counted = 0;
-    for i in 1..8 {
-        for j in 1..8 {
-            let (u, v) = (f64::from(i) / 8.0, f64::from(j) / 8.0);
-            let z = le.map::<f64>(u, v).z;
-            let (d, outcome) = invariant::decode_seeded::<Defaults, f64, _>(
-                &le,
-                u,
-                v,
-                &z,
-                &LinkParams::DEFAULT,
-                seeding,
-            );
-            if outcome != Outcome::Feasible {
-                continue;
-            }
-            let t = le.0.targets::<f64>(u, v);
-            let want =
-                kernel::decode::invariant::construct(&d.masses, &d.config, PINS[1][0], t.lz, t.k);
-            if want.a <= 1e-3 {
-                continue;
-            }
-            counted += 1;
-            for b in 0..3 {
-                for x in 0..2 {
-                    assert!(
-                        (d.ic.p[b][x] - want.p[b][x]).abs() <= 1e-12,
-                        "the decode at ({u}, {v}) is not R-82's legacy construction: p[{b}][{x}] = {:e}, want {:e}",
-                        d.ic.p[b][x],
-                        want.p[b][x]
-                    );
-                }
-            }
-        }
-    }
-    assert!(counted > 10, "{counted} pixels with K* > K_min");
-}
-
-#[test]
-fn seed_selection_legacy_chart() {
-    check_legacy_chart(Seeding::LargestNorm);
-}
-
-negative_control!(
-    seed_selection_legacy_chart,
-    "the decode under the seed in force is not R-82's legacy construction and must fail",
-    expected = "is not R-82's legacy construction",
-    check_legacy_chart(Seeding::Expansion)
 );
 
 // ── seed_conversion_charts ──────────────────────────────────────────────────────────────────────────────────────
@@ -1106,7 +826,7 @@ fn invariant_at<R: Q>(pin: [f64; 4]) -> Invariant<R> {
     }
 }
 
-/// The images under the seed in force: every chart that runs the construction.
+/// The images: every chart that runs the construction.
 fn images() -> Vec<Image> {
     let mut out: Vec<Image> = Vec::new();
     for pin in PINS {
@@ -1193,71 +913,29 @@ fn seed_conversion_charts() {
     check_homographic(&images());
 }
 
+/// `images` with body 0's momentum nudged off the homographic field.
 #[cfg(feature = "controls")]
-/// The images under the legacy largest-norm rule, the named option: the `(L_z, E)` chart at the decode preset's pin and
-/// the `(ν, K)` chart across `ν = 1/3`.
-fn legacy_images() -> Vec<Image> {
-    let le = InvariantLE(invariant_at::<f64>(PINS[1]));
-    let nu_k = Burrau {
-        nu_range: [1.0 / 32.0, 31.0 / 32.0],
-        k_max: 1.0,
-        gamma_k: 2.0,
-    };
-    vec![
-        (
-            "(L_z, E), R-82's legacy rule".into(),
-            1e-12,
-            Box::new(move |u, v| {
-                let z = le.map::<f64>(u, v).z;
-                let (d, _) = invariant::decode_seeded::<Defaults, f64, _>(
-                    &le,
-                    u,
-                    v,
-                    &z,
-                    &LinkParams::DEFAULT,
-                    Seeding::LargestNorm,
-                );
-                state(&d)
-            }),
-        ),
-        (
-            "(ν, K), R-82's legacy rule".into(),
-            1e-12,
-            Box::new(move |u, v| {
-                let k = nu_k.kinetic(v);
-                state(
-                    &kernel::chart::burrau::decode_lz_seeded(
-                        &nu_k,
-                        u,
-                        0.0,
-                        k,
-                        Seeding::LargestNorm,
-                    )
-                    .0,
-                )
-            }),
-        ),
-    ]
+fn skewed(images: Vec<Image>) -> Vec<Image> {
+    images
+        .into_iter()
+        .map(|(name, tol, decode)| {
+            let nudged: Box<dyn Fn(f64, f64) -> Option<Ic<f64>>> = Box::new(move |u, v| {
+                decode(u, v).map(|mut ic| {
+                    ic.p[0][0] += 0.1;
+                    ic
+                })
+            });
+            (name, tol, nudged)
+        })
+        .collect()
 }
 
 negative_control!(
     seed_conversion_charts,
-    "the invariant chart under R-82's legacy rule is not homographic where K* > K_min, and must fail",
+    "a momentum nudged off the homographic field is not homographic where K* > K_min, and must fail",
     expected = "is not homographic",
-    check_homographic(&legacy_images()[..1])
+    check_homographic(&skewed(images()))
 );
-
-#[cfg(feature = "controls")]
-mod conversion_burrau {
-    use super::*;
-
-    negative_control!(
-        seed_conversion_charts,
-        "the (ν, K) chart under R-82's legacy rule is not homographic, and must fail",
-        expected = "is not homographic",
-        check_homographic(&legacy_images()[1..])
-    );
-}
 
 // ── seed_conversion_seam ────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1265,8 +943,6 @@ mod conversion_burrau {
 const COLUMNS: usize = 64;
 /// The neighbouring pair across the line: columns 31 and 32.
 const LINE: usize = COLUMNS / 2 - 1;
-/// The neighbouring pairs read on either side of the line (the first criterion's 8 pixels).
-const SIDE: usize = 8;
 
 /// The seam image's rows: chart points `(u, v)` of the `(L_z, E)` chart, `K* > K_min` at each.
 const ROWS: [(f64, f64); 6] = [
@@ -1278,19 +954,15 @@ const ROWS: [(f64, f64); 6] = [
     (0.65, 0.3),
 ];
 
-/// One row's measurement: the jump across the line, the largest neighbouring difference within [`SIDE`] pixels of it on
-/// either side, and `2√(K* − K_min)`, the legacy rule's predicted jump; and each neighbouring pair's `‖Δv‖_m` beside
-/// `√(2K*)·2 sin(|Δα|/2)`, the difference the configuration's own motion gives a homographic start.
+/// One row's neighbouring pairs: each pair's `‖Δv‖_m` beside `√(2K*)·2 sin(|Δα|/2)`, the difference the configuration's
+/// own motion gives a homographic start.
 #[derive(Debug)]
 struct Seam {
-    across: f64,
-    beside: f64,
-    predicted: f64,
     pairs: Vec<(f64, f64)>,
 }
 
-/// The decode at `(u, v)` of `chart` tilted toward `z_α` by `dz`, under `seeding`: the state and the decoded `α`.
-fn tilted(chart: &InvariantLE<f64>, u: f64, v: f64, dz: f64, seeding: Seeding) -> (Ic<f64>, f64) {
+/// The decode at `(u, v)` of `chart` tilted toward `z_α` by `dz`: the state and the decoded `α`.
+fn tilted(chart: &InvariantLE<f64>, u: f64, v: f64, dz: f64) -> (Ic<f64>, f64) {
     let shift = Shift {
         x: 0,
         dx: dz,
@@ -1298,29 +970,14 @@ fn tilted(chart: &InvariantLE<f64>, u: f64, v: f64, dz: f64, seeding: Seeding) -
         dy: 0.0,
         two: false,
     };
-    let z = Latent::new(shift_controls(chart.0.controls::<f64>(), &shift));
-    let d = match seeding {
-        Seeding::Expansion => {
-            chart.decode_shifted::<Defaults, f64>(u, v, &shift, &LinkParams::DEFAULT)
-        }
-        Seeding::LargestNorm => {
-            invariant::decode_seeded::<Defaults, f64, _>(
-                chart,
-                u,
-                v,
-                &z,
-                &LinkParams::DEFAULT,
-                seeding,
-            )
-            .0
-        }
-    };
+    let d = chart.decode_shifted::<Defaults, f64>(u, v, &shift, &LinkParams::DEFAULT);
     (state(&d).expect("a system"), d.config.alpha)
 }
 
-/// The seam measurement on every row under `seeding` (the module's note): the `(L_z, E)` chart at the decode preset's
-/// `z_β` and masses, `z_α = 0` its pin, tilted toward `z_α` across the window.
-fn measure(seeding: Seeding) -> Vec<Seam> {
+/// The seam measurement on every row (the module's note): the `(L_z, E)` chart at the decode preset's `z_β` and
+/// masses, `z_α = 0` its pin, tilted toward `z_α` across the window. With `injected`, the momenta from the line on are
+/// negated, a jump where a seed choice would flip.
+fn measure(injected: bool) -> Vec<Seam> {
     let chart = InvariantLE(Invariant {
         z_cfg: [0.0, PINS[1][1]],
         z_mass: [PINS[1][2], PINS[1][3]],
@@ -1330,7 +987,13 @@ fn measure(seeding: Seeding) -> Vec<Seam> {
     ROWS.iter()
         .map(|&(u, v)| {
             let row: Vec<(Ic<f64>, f64)> = (0..COLUMNS)
-                .map(|j| tilted(&chart, u, v, (j as f64 - 31.5) / 64.0, seeding))
+                .map(|j| {
+                    let (mut ic, alpha) = tilted(&chart, u, v, (j as f64 - 31.5) / 64.0);
+                    if injected && j > LINE {
+                        ic.p = ic.p.map(|p| [-p[0], -p[1]]);
+                    }
+                    (ic, alpha)
+                })
                 .collect();
             let gap = |a: &Ic<f64>, b: &Ic<f64>| {
                 (0..3)
@@ -1352,16 +1015,7 @@ fn measure(seeding: Seeding) -> Vec<Seam> {
                     (gap(&w[0].0, &w[1].0), (2.0 * t.k).sqrt() * chord)
                 })
                 .collect();
-            let beside = (LINE - SIDE..=LINE + SIDE)
-                .filter(|&j| j != LINE)
-                .map(|j| pairs[j].0)
-                .fold(0.0, f64::max);
-            Seam {
-                across: pairs[LINE].0,
-                beside,
-                predicted: 2.0 * (t.k - t.lz * t.lz / 2.0).max(0.0).sqrt(),
-                pairs,
-            }
+            Seam { pairs }
         })
         .collect()
 }
@@ -1385,40 +1039,10 @@ impl Seam {
     }
 }
 
-/// Prints the first criterion's numbers on each row of `seams`, and returns whether it holds (no row's jump across the
-/// line exceeds its largest neighbouring difference within [`SIDE`] pixels). It judges nothing: a report only.
-fn first_criterion(seams: &[Seam], what: &str) -> bool {
-    for (s, (u, v)) in seams.iter().zip(ROWS) {
-        println!(
-            "{what}, row (u, v) = ({u}, {v}): across {:.9e}, largest beside {:.9e}, ratio {:.6}, \
-             legacy prediction 2√(K* − K_min) = {:.6}",
-            s.across,
-            s.beside,
-            s.across / s.beside,
-            s.predicted
-        );
-    }
-    seams.iter().all(|s| s.across <= s.beside)
-}
-
-/// Prints the identity's residuals on each row of `seams`: the pair across the line and the largest of the other 62.
-fn report_explained(seams: &[Seam], what: &str) {
-    for (s, (u, v)) in seams.iter().zip(ROWS) {
-        println!(
-            "{what}, row (u, v) = ({u}, {v}): the identity's relative residual across the line {:.3e}, the largest \
-             of the other {} pairs {:.3e} (criterion: each ≤ {EXPLAINED:e})",
-            s.residual(LINE),
-            s.pairs.len() - 1,
-            s.worst_away()
-        );
-    }
-}
-
-/// The criterion. Every neighbouring pair of every row, the pair across the line included, differs in decoded velocity
-/// by exactly what the configuration's own motion gives a homographic start, `‖Δv‖_m = √(2K*)·2 sin(|Δα|/2)`
-/// (`v = (ω·J + λ)·r` at fixed `ω`, `λ`, `ω² + λ² = 2K*` at `I = 1`, and `‖Δr‖_m` the chord of `Δα` on the unit
-/// hypersphere at fixed `β` and masses), to a relative 10⁻⁹: no seed term, so no seam. Read on the pairs `pairs` of
-/// each row.
+/// The criterion. Every neighbouring pair of every row in `pairs`, the pair across the line included, differs in
+/// decoded velocity by exactly what the configuration's own motion gives a homographic start,
+/// `‖Δv‖_m = √(2K*)·2 sin(|Δα|/2)` (`v = (ω·J + λ)·r` at fixed `ω`, `λ`, `ω² + λ² = 2K*` at `I = 1`, and `‖Δr‖_m` the
+/// chord of `Δα` on the unit hypersphere at fixed `β` and masses), to a relative 10⁻⁹: no seed term, so no seam.
 fn check_explained(seams: &[Seam], pairs: std::ops::Range<usize>, what: &str) {
     for (s, (u, v)) in seams.iter().zip(ROWS) {
         for j in pairs.clone() {
@@ -1432,15 +1056,10 @@ fn check_explained(seams: &[Seam], pairs: std::ops::Range<usize>, what: &str) {
     }
 }
 
-/// The control's reading: under the legacy rule the pair across the line fails the identity on every row, and by more
-/// than any other pair of its row. A row where either fails means the identity cannot see the seam there, and the
-/// result is void.
-///
-/// The plan is unclear here; chose to require the line's residual to exceed every other pair's on the row, not only the
-/// tolerance, because the legacy rule misses the identity away from the line too, on every row: its seed is one fixed
-/// vector on each side and does not turn with `α`, so each pair there is short by a relative `1 − |L_z|/√(2K*)`, at
-/// most 1. Failing the identity at the line would then hold with no jump across it; the jump is what makes the line's
-/// residual the row's largest. No threshold is added.
+/// The control's reading: with a jump injected, the pair across the line fails the identity on every row, and by more
+/// than any other pair of its row. A row where either fails means the identity cannot see a seam there, and the result
+/// is void.
+#[cfg(feature = "controls")]
 fn check_seam_seen(control: &[Seam]) {
     for (s, (u, v)) in control.iter().zip(ROWS) {
         assert!(
@@ -1460,51 +1079,39 @@ fn check_seam_seen(control: &[Seam]) {
 
 #[test]
 fn seed_conversion_seam() {
-    let now = measure(Seeding::Expansion);
-    let before = measure(Seeding::LargestNorm);
-    let held = first_criterion(&now, "the seed in force");
-    let held_before = first_criterion(&before, "R-82's legacy rule");
-    println!(
-        "seed_conversion_seam: the first criterion (across ≤ largest beside), judging nothing: under the seed in force \
-         it {} (an explained divergence where it does not: the α link's warp, 1 + h²/4 at h = 1/64, no seam); under \
-         R-82's legacy rule it {}",
-        if held { "holds" } else { "does not hold" },
-        if held_before {
-            "holds"
-        } else {
-            "does not hold"
-        }
-    );
-    report_explained(&now, "the seed in force");
-    report_explained(&before, "R-82's legacy rule (the control)");
-    check_seam_seen(&before);
-    check_explained(&now, 0..COLUMNS - 1, "the seed in force");
-    println!(
-        "seed_conversion_seam: PASS: every neighbouring difference under the seed in force, the pair across the line \
-         included, is the configuration's own motion to a relative {EXPLAINED:e}, no seed term; the control fails the \
-         identity across the line on every row"
-    );
+    let now = measure(false);
+    for (s, (u, v)) in now.iter().zip(ROWS) {
+        println!(
+            "row (u, v) = ({u}, {v}): the identity's relative residual across the line {:.3e}, the largest of the \
+             other {} pairs {:.3e} (criterion: each ≤ {EXPLAINED:e})",
+            s.residual(LINE),
+            s.pairs.len() - 1,
+            s.worst_away()
+        );
+    }
+    check_explained(&now, 0..COLUMNS - 1, "the expansion");
 }
 
-// The control arm: the criterion under the legacy rule, read at the pair across the line on every row. It panics with
-// the criterion's own message only when every row fails there; a row that passes panics as void instead, which is not
-// the message the control expects.
+// The control arm: the identity on a measurement with a jump injected at the line. It panics with the criterion's own
+// message only when every row fails there; a row that passes panics as void instead, which is not the message the
+// control expects.
 negative_control!(
     seed_conversion_seam,
-    "the pair across z_α = 0 under R-82's legacy rule carries the seed's jump, not the configuration's motion, on \
+    "the pair across z_α = 0 with a seed-style jump injected carries the jump, not the configuration's motion, on \
      every row",
-    expected = "R-82's legacy rule, across the line: the row (u, v) = (0.5, 0.4), pair 31: ‖Δv‖_m",
+    expected = "an injected jump, across the line: the row (u, v) = (0.5, 0.4), pair 31: ‖Δv‖_m",
     {
-        let before = measure(Seeding::LargestNorm);
-        check_seam_seen(&before);
-        check_explained(&before, LINE..LINE + 1, "R-82's legacy rule, across the line");
+        let injected = measure(true);
+        check_seam_seen(&injected);
+        check_explained(&injected, LINE..LINE + 1, "an injected jump, across the line");
     }
 );
 
 // ── seed_conversion_lagrange ────────────────────────────────────────────────────────────────────────────────────
 
 /// At the invariant charts' default pin, `z = 0`: the masses equal and the configuration the equilateral triangle, and
-/// every pixel of `images` homographic, so each starts a homographic orbit, whose break-up is set by rounding.
+/// every pixel of `images` homographic, so each starts a homographic orbit: its Newtonian accelerations (`G = 1`) are
+/// `−κ·rᵢ`, one `κ` for all bodies, so the motion stays homographic in exact arithmetic and only rounding breaks it.
 fn check_lagrange(images: &[Image]) {
     let (masses, config) = decoded::<f64>([0.0; 4]);
     for m in masses.m {
@@ -1525,61 +1132,202 @@ fn check_lagrange(images: &[Image]) {
         );
     }
     check_homographic(images);
+    for (name, _, decode) in images {
+        for i in 0..=16 {
+            for j in 0..=16 {
+                let (u, v) = (f64::from(i) / 16.0, f64::from(j) / 16.0);
+                let Some(ic) = decode(u, v) else { continue };
+                let acc: [[f64; 2]; 3] = std::array::from_fn(|a| {
+                    let mut s = [0.0; 2];
+                    for b in (0..3).filter(|&b| b != a) {
+                        let dx = [ic.r[b][0] - ic.r[a][0], ic.r[b][1] - ic.r[a][1]];
+                        let q = (dx[0] * dx[0] + dx[1] * dx[1]).powf(1.5);
+                        s[0] += ic.m[b] * dx[0] / q;
+                        s[1] += ic.m[b] * dx[1] / q;
+                    }
+                    s
+                });
+                let kappa = -(acc[0][0] * ic.r[0][0] + acc[0][1] * ic.r[0][1])
+                    / (ic.r[0][0] * ic.r[0][0] + ic.r[0][1] * ic.r[0][1]);
+                for (a, (acc_a, r_a)) in acc.iter().zip(ic.r).enumerate() {
+                    for (ax, rx) in acc_a.iter().zip(r_a) {
+                        assert!(
+                            (ax + kappa * rx).abs() <= 1e-12 * kappa.abs(),
+                            "{name}: at ({u}, {v}) body {a}'s acceleration is not −κ·r: no homographic orbit"
+                        );
+                    }
+                }
+            }
+        }
+    }
     println!(
         "the invariant charts' default pin, the equal-mass Lagrange triangle: every pixel starts a homographic orbit, \
-         its break-up set by rounding (R-934)"
+         its break-up set by rounding"
     );
 }
 
-fn lagrange_images(seeding: Seeding) -> Vec<Image> {
+fn lagrange_images() -> Vec<Image> {
     let le = InvariantLE(invariant_at::<f64>(PINS[0]));
     let lk = InvariantLK(invariant_at::<f64>(PINS[0]));
     vec![
         (
             "(L_z, E) at the default pin".into(),
             1e-12,
-            Box::new(move |u, v| {
-                state(
-                    &invariant::decode_seeded::<Defaults, f64, _>(
-                        &le,
-                        u,
-                        v,
-                        &le.map::<f64>(u, v).z,
-                        &LinkParams::DEFAULT,
-                        seeding,
-                    )
-                    .0,
-                )
-            }),
+            Box::new(move |u, v| state(&le.decode::<Defaults, f64>(u, v))),
         ),
         (
             "(L_z, K) at the default pin".into(),
             1e-12,
-            Box::new(move |u, v| {
-                state(
-                    &invariant::decode_seeded::<Defaults, f64, _>(
-                        &lk,
-                        u,
-                        v,
-                        &lk.map::<f64>(u, v).z,
-                        &LinkParams::DEFAULT,
-                        seeding,
-                    )
-                    .0,
-                )
-            }),
+            Box::new(move |u, v| state(&lk.decode::<Defaults, f64>(u, v))),
         ),
     ]
 }
 
 #[test]
 fn seed_conversion_lagrange() {
-    check_lagrange(&lagrange_images(Seeding::Expansion));
+    check_lagrange(&lagrange_images());
 }
 
 negative_control!(
     seed_conversion_lagrange,
-    "R-82's legacy rule at the Lagrange triangle takes (ρ, 0), not homographic, and must fail",
+    "a momentum nudged off the homographic field at the Lagrange triangle is not homographic, and must fail",
     expected = "is not homographic",
-    check_lagrange(&lagrange_images(Seeding::LargestNorm))
+    check_lagrange(&skewed(lagrange_images()))
+);
+
+// ── seed_selection_zero_inertia ─────────────────────────────────────────────────────────────────────────────────
+
+/// A power of two whose product with any decoded position (`|r| < 2`) rounds to 0.
+trait Under: Q {
+    const LABEL: &'static str;
+    const UNDER: Self;
+    fn eps() -> f64;
+}
+
+impl Under for f64 {
+    const LABEL: &'static str = "f64";
+    const UNDER: f64 = f64::MIN_POSITIVE * f64::EPSILON * 0.125;
+    fn eps() -> f64 {
+        f64::EPSILON
+    }
+}
+
+impl Under for f32 {
+    const LABEL: &'static str = "f32";
+    const UNDER: f32 = f32::MIN_POSITIVE * f32::EPSILON * 0.125;
+    fn eps() -> f64 {
+        f64::from(f32::EPSILON)
+    }
+}
+
+/// The `I = 0` fixtures at precision `R`: masses, configuration, and a label.
+fn zero_fixtures<R: Under>() -> Vec<(Masses<R>, Config<R>, String)> {
+    let mut out = Vec::new();
+    for z in [[0.7, -0.4, 0.3, -0.6], [-2.1, 1.3, -1.2, 0.9], [0.0; 4]] {
+        let (masses, config) = decoded::<R>(z);
+        let zero = scale(&config, R::zero());
+        let under = scale(&config, R::UNDER);
+        assert!(
+            under.r.iter().flatten().all(|x| x.f() == 0.0),
+            "fixture: the scaling did not underflow every position ({})",
+            R::LABEL
+        );
+        out.push((masses, zero, format!("z = {z:?} scaled by 0")));
+        out.push((
+            masses,
+            under,
+            format!("z = {z:?} scaled below the smallest subnormal"),
+        ));
+        let point = Config {
+            r: [[R::of(1.25), R::of(-0.75)]; 3],
+            ..config
+        };
+        out.push((
+            masses,
+            point,
+            format!("z = {z:?}'s masses, every body at (1.25, -0.75)"),
+        ));
+    }
+    out
+}
+
+/// At `I = 0` about the CoM: `DEGENERATE` with `NO_QUALIFYING_SEED`, no seed, `a = 0`, every emitted field finite, the
+/// expansion norm an exact 0, and the momenta the rigid rotation `mᵢ·L_z·J rᵢ`.
+fn check_zero_inertia<R: Under>(build: fn(&Masses<R>, &Config<R>, R, R) -> Construction<R>) {
+    for (masses, config, at) in zero_fixtures::<R>() {
+        for (lz, k) in [(0.0, 0.5), (0.25, 1.0), (-0.5, 0.125)] {
+            let c = build(&masses, &config, R::of(lz), R::of(k));
+            let tag = format!("{at}, L_z = {lz}, K* = {k} ({})", R::LABEL);
+            let fields =
+                c.p.iter()
+                    .chain(c.w.iter())
+                    .flatten()
+                    .chain(std::iter::once(&c.norm2))
+                    .chain(std::iter::once(&c.a));
+            assert!(
+                fields.copied().all(|x| x.f().is_finite()),
+                "{tag}: a field of the construction is not finite at I = 0: {c:?}"
+            );
+            assert!(
+                c.norm2.f() == 0.0,
+                "{tag}: the expansion norm is not an exact 0 at I = 0: {:e}",
+                c.norm2.f()
+            );
+            assert_eq!(
+                c.outcome,
+                Outcome::Degenerate,
+                "{tag}: the outcome at I = 0"
+            );
+            assert_eq!(
+                c.outcome.tag(),
+                Some(Degenerate::NoQualifyingSeed),
+                "{tag}: the reason at I = 0"
+            );
+            assert!(
+                c.seed.is_none(),
+                "{tag}: a seed taken at I = 0: {:?}",
+                c.seed
+            );
+            assert!(c.a.f() == 0.0, "{tag}: a = {:e} at I = 0", c.a.f());
+            for i in 0..3 {
+                let m = masses.m[i].f();
+                let r = config.r[i].map(Q::f);
+                let want = [-m * lz * r[1], m * lz * r[0]];
+                let got = c.p[i].map(Q::f);
+                for x in 0..2 {
+                    assert!(
+                        (got[x] - want[x]).abs() <= 8.0 * R::eps() * want[x].abs(),
+                        "{tag}: p[{i}] = {got:?} is not the rigid rotation {want:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn seed_selection_zero_inertia() {
+    check_zero_inertia::<f64>(construct_expansion::<f64>);
+    check_zero_inertia::<f32>(construct_expansion::<f32>);
+}
+
+/// `w = r/√I` at the stored positions' `I`, unguarded: 0/0 at `I = 0`.
+#[cfg(feature = "controls")]
+fn literal(m: &Masses<f64>, c: &Config<f64>, lz: f64, k: f64) -> Construction<f64> {
+    let mm = m.m;
+    let i_ = inertia(mm, c.r);
+    let w = c.r.map(|v| v.map(|x| x / i_.sqrt()));
+    let mut out = construct_expansion(m, c, lz, k);
+    out.w = w;
+    out.norm2 = (0..3)
+        .map(|b| mm[b] * (w[b][0] * w[b][0] + w[b][1] * w[b][1]))
+        .sum::<f64>();
+    out
+}
+
+negative_control!(
+    seed_selection_zero_inertia,
+    "w = r/√I taken literally is 0/0 at I = 0, a NaN direction and norm, and must fail",
+    expected = "is not finite at I = 0",
+    check_zero_inertia::<f64>(literal)
 );

@@ -906,15 +906,11 @@ negative_control!(
 );
 
 /// The pull-back, through the default momentum links, of the `(L_z, K)` construction's momenta at `(lz, k)`, minus
-/// `z0`'s momentum controls, normalised: the construction's latent chord from `z0`, under the seed in force, the
-/// expansion `w = r/√I` (R-934), or under R-82's named legacy option, decided on `z_α`, where `legacy`.
-fn construction_chord(z0: &Latent, lz: f64, k: f64, legacy: bool) -> Latent {
+/// `z0`'s momentum controls, normalised: the construction's latent chord from `z0`, under the expansion seed
+/// `w = r/√I`.
+fn construction_chord(z0: &Latent, lz: f64, k: f64) -> Latent {
     let d = decode::<Defaults, f64>(&Controls::new(*z0));
-    let c = if legacy {
-        invariant::construct(&d.masses, &d.config, z0[0], lz, k)
-    } else {
-        invariant::construct_expansion(&d.masses, &d.config, lz, k)
-    };
+    let c = invariant::construct_expansion(&d.masses, &d.config, lz, k);
     let (m, p) = (d.masses.m, c.p);
     let q = [
         (m[0] * p[1][0] - m[1] * p[0][0]) / d.masses.m01,
@@ -944,21 +940,22 @@ fn named_directions_energy_at_rest_is_the_construction_seed() {
         z[0] = z_alpha;
         z[2..6].fill(0.0);
         let d = energy_at_fixed_lz::<Defaults>(&z).expect("d_E at rest");
-        check_seed_direction(&d, &construction_chord(&z, 0.0, 1e-12, false));
+        check_seed_direction(&d, &construction_chord(&z, 0.0, 1e-12));
     }
 }
 
 negative_control!(
     named_directions_energy_at_rest_is_the_construction_seed,
-    "R-82's legacy seed's direction is not the one taken",
+    "the seed of another configuration is not the one taken",
     expected = "is not the construction's seed direction",
     {
         let mut z = burrau_centre();
         z[0] = -0.4;
         z[2..6].fill(0.0);
         let d = energy_at_fixed_lz::<Defaults>(&z).expect("d_E at rest");
-        // R-82's legacy option at z_α = −0.4 takes (ρ, 0), not the expansion r/√I.
-        check_seed_direction(&d, &construction_chord(&z, 0.0, 1e-12, true));
+        let mut other = z;
+        other[0] = 0.6;
+        check_seed_direction(&d, &construction_chord(&other, 0.0, 1e-12));
     }
 );
 
@@ -988,18 +985,19 @@ fn named_directions_energy_on_the_rigid_rotation_is_the_construction_seed() {
     for z_alpha in [-0.3, 0.3] {
         let z = rigid_rotation(z_alpha, 0.2);
         let d = energy_at_fixed_lz::<Defaults>(&z).expect("d_E on the rotation");
-        check_seed_direction(&d, &construction_chord(&z, 0.2, 0.02 + 1e-12, false));
+        check_seed_direction(&d, &construction_chord(&z, 0.2, 0.02 + 1e-12));
     }
 }
 
 negative_control!(
     named_directions_energy_on_the_rigid_rotation_is_the_construction_seed,
-    "R-82's legacy seed's direction is not the one taken on the rotation",
+    "the seed of another configuration is not the one taken on the rotation",
     expected = "is not the construction's seed direction",
     {
         let z = rigid_rotation(-0.3, 0.2);
         let d = energy_at_fixed_lz::<Defaults>(&z).expect("d_E on the rotation");
-        check_seed_direction(&d, &construction_chord(&z, 0.2, 0.02 + 1e-12, true));
+        let other = rigid_rotation(0.3, 0.2);
+        check_seed_direction(&d, &construction_chord(&other, 0.2, 0.02 + 1e-12));
     }
 );
 
@@ -1080,14 +1078,14 @@ negative_control!(
     }
 );
 
-/// The centre at the configuration control `z_alpha` whose momenta are the `(L_z, K)` construction's with `seed`, and
-/// the latent chord from the same construction at `K_min` to it, normalised: its momentum direction off the rotation.
-fn seeded_centre(z_alpha: f64, seed: invariant::Seed, lz: f64, k: f64) -> (Latent, Latent) {
+/// The centre at the configuration control `z_alpha` whose momenta are the `(L_z, K)` construction's, and the latent
+/// chord from the same construction at `K_min` to it, normalised: its momentum direction off the rotation.
+fn seeded_centre(z_alpha: f64, lz: f64, k: f64) -> (Latent, Latent) {
     let mut z = burrau_centre();
     z[0] = z_alpha;
     let d = decode::<Defaults, f64>(&Controls::new(z));
     let controls = |kk: f64| {
-        let c = invariant::construct_seeded(&d.masses, &d.config, seed, lz, kk);
+        let c = invariant::construct_expansion(&d.masses, &d.config, lz, kk);
         let m = d.masses.m;
         let q = [
             (m[0] * c.p[1][0] - m[1] * c.p[0][0]) / d.masses.m01,
@@ -1108,23 +1106,23 @@ fn seeded_centre(z_alpha: f64, seed: invariant::Seed, lz: f64, k: f64) -> (Laten
 
 #[test]
 fn named_directions_energy_near_the_rotation_is_the_velocity_off_it() {
-    // (K − K_min)/K = 10⁻⁹ > ε_w, so the field is δv, here along the seed (0, λ), not the decoded seed (ρ, 0).
+    // (K − K_min)/K = 10⁻⁹ > ε_w, so the field is δv, along the expansion seed.
     let (lz, k_min) = (0.05, 0.05 * 0.05 / 2.0);
-    let (z, off) = seeded_centre(-0.4, invariant::Seed::Lambda, lz, k_min * (1.0 + 1e-9));
+    let (z, off) = seeded_centre(-0.4, lz, k_min * (1.0 + 1e-9));
     let d = energy_at_fixed_lz::<Defaults>(&z).expect("d_E");
     check_seed_direction(&d, &off);
 }
 
 negative_control!(
     named_directions_energy_near_the_rotation_is_the_velocity_off_it,
-    "the decoded seed's direction is not δv there",
+    "the seed of another configuration is not δv there",
     expected = "is not the construction's seed direction",
     {
         let (lz, k_min) = (0.05, 0.05 * 0.05 / 2.0);
-        let (z, _) = seeded_centre(-0.4, invariant::Seed::Lambda, lz, k_min * (1.0 + 1e-9));
-        let (_, rho) = seeded_centre(-0.4, invariant::Seed::Rho, lz, k_min * (1.0 + 1e-9));
+        let (z, _) = seeded_centre(-0.4, lz, k_min * (1.0 + 1e-9));
+        let (_, other) = seeded_centre(0.6, lz, k_min * (1.0 + 1e-9));
         let d = energy_at_fixed_lz::<Defaults>(&z).expect("d_E");
-        check_seed_direction(&d, &rho);
+        check_seed_direction(&d, &other);
     }
 );
 
