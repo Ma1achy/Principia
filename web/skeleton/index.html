@@ -3,7 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:,">
+<link rel="icon" href="favicon.ico" sizes="any" media="(prefers-color-scheme: light)">
+<link rel="icon" href="favicon-dark.ico" sizes="any" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-dark-32.png" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="apple-touch-icon-dark.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#efe9dc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0c0b" media="(prefers-color-scheme: dark)">
 <title>Principia</title>
 <!-- Self-hosted, same origin, no CDN (caching_contract Part 6a): it supplies COOP and COEP, which GitHub Pages cannot. -->
 <!-- Before it, which reads `window.coi` as it runs. Left to itself it asks for `COEP: credentialless` once a page is
@@ -12,14 +19,37 @@
 <script>window.coi = { coepCredentialless: () => false };</script>
 <script src="coi-serviceworker.js"></script>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0a0a; color: #ddd; font: 14px system-ui; }
+  :root { --paper: #efe9dc; --ink: #1d1b19; --track: rgba(29, 27, 25, 0.16); color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper: #0d0c0b; --ink: #efe9dc; --track: rgba(239, 233, 220, 0.18); color-scheme: dark; }
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink); font: 14px system-ui; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
   #ime { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; }
   #failed { padding: 1em; }
+  #loading { position: fixed; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 28px; background: var(--paper); }
+  #loading-mark { line-height: 0; }
+  #loading-bar { width: min(320px, 60vw); display: flex; flex-direction: column; gap: 8px; }
+  #loading-track { height: 2px; background: var(--track); }
+  #loading-fill { height: 100%; background: var(--ink); transform: scaleX(0); transform-origin: left; }
+  #loading-text { display: flex; justify-content: space-between; font-size: 11px; letter-spacing: 0.08em;
+    text-transform: uppercase; font-variant-numeric: tabular-nums; opacity: 0.7; }
 </style>
 </head>
 <body>
 <canvas id="app" tabindex="0"></canvas>
+<div id="loading" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+  <div id="loading-mark"></div>
+  <div id="loading-bar">
+    <div id="loading-track"><div id="loading-fill"></div></div>
+    <div id="loading-text"><span id="loading-label">Loading</span><span id="loading-value">0%</span></div>
+  </div>
+</div>
+<script src="principia-icon-light.js"></script>
+<script src="principia-icon-dark.js"></script>
+<script src="loading.js"></script>
+<script src="favicon-animated.js" defer></script>
 <script type="module" src="loader.js"></script>
 </body>
 </html>

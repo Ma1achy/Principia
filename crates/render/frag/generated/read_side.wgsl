@@ -15,8 +15,12 @@ const S_FAILED_BITS: u32 = 0x7f7fffffu;
 // validity predicate reads it as invalid (lowering Part 3a; R-72).
 const FGW_UNBOUND: vec4<u32> = vec4<u32>(0u, 0u, 0u, 0xfe000000u);
 
-// The canonical quiet NaN, written from its bits, never computed (lowering Part 3a).
-fn canonical_nan() -> f32 { return bitcast<f32>(CANONICAL_QNAN_BITS); }
+// The canonical quiet NaN, written from its bits, never computed (lowering Part 3a). Don't write
+// `bitcast<f32>(CANONICAL_QNAN_BITS)`: a browser's compiler folds a bitcast of a constant while it compiles and rejects a
+// NaN result (value nan cannot be represented as 'f32'), so no pipeline holding it is made. A private variable's
+// value is read at run time.
+var<private> canonical_nan_bits: u32 = CANONICAL_QNAN_BITS;
+fn canonical_nan() -> f32 { return bitcast<f32>(canonical_nan_bits); }
 
 // The sim-key values the read side derives from (lowering Part 3; payload §4, §5).
 struct ReadParams {

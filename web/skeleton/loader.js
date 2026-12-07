@@ -9,6 +9,9 @@
 // is undone when the worker layout is given up, or its hidden input would keep the keyboard from the app that replaces it.
 //
 // The panel's fields are published as `window.__principiaMeasure`, for the runner's scripts.
+//
+// The loading screen's bar (loading.js) is set from real progress only: the module's bytes fetched over its size, then
+// the start-up's steps, then the first frame. `window.__principiaLoading` records the last, for the runner's scripts.
 import init, { start_main, title } from "./gui.js";
 
 const WORKER_START_TIMEOUT_MS = 30000;
@@ -23,8 +26,38 @@ function publish(fields) {
   window.__principiaMeasure = fields;
 }
 
+// The bar's share of each stage: the module's download, its compile, then the start-up's steps; the first frame ends it.
+const STAGES = { download: 0.6, compiled: 0.7, device: 0.78, field: 0.9, window: 0.96, ready: 1 };
+
+function progress(stage, text) {
+  window.__principiaLoading = stage;
+  window.Loading?.set(STAGES[stage], text);
+}
+
+// The module, fetched here so the bar can follow its bytes. The total is the size the build recorded beside it: the
+// bytes a stream yields are the decoded ones, and a host that compresses reports the encoded size as the length.
+async function fetchModule() {
+  const url = new URL("gui_bg.wasm", import.meta.url);
+  const [response, sizeText] = await Promise.all([
+    fetch(url),
+    fetch(new URL("gui_bg.wasm.size", import.meta.url)).then((r) => (r.ok ? r.text() : "")).catch(() => ""),
+  ]);
+  if (!response.ok) throw new Error(`the module did not load: ${response.status}`);
+  const total = Number(sizeText) || Number(response.headers.get("Content-Length")) || 0;
+  let received = 0;
+  const counted = response.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      received += chunk.byteLength;
+      if (total) window.Loading?.set(STAGES.download * Math.min(1, received / total));
+      controller.enqueue(chunk);
+    },
+  }));
+  return new Response(counted, { headers: { "Content-Type": "application/wasm" } });
+}
+
 // The page's one line where WebGPU is missing: no stand-in is drawn.
 function needsWebGpu(environment) {
+  window.Loading?.done();
   publish({ status: "failed", reason: "WebGPU needed", ...environment });
   const note = document.createElement("p");
   note.id = "failed";
@@ -32,8 +65,12 @@ function needsWebGpu(environment) {
   document.getElementById("app").replaceWith(note);
 }
 
+// A panic in the app, which the wasm entry reports here: the page says so instead of freezing on its last frame.
+window.__principiaPanic = (reason) => fatal(reason, {});
+
 function fatal(reason, environment) {
   console.error(reason);
+  window.Loading?.done();
   publish({ status: "failed", reason: String(reason), ...environment });
   const note = document.createElement("p");
   note.id = "failed";
@@ -115,10 +152,27 @@ function freshCanvas() {
   return canvas;
 }
 
+// Two animation frames after the app's first frame has run, which is when its pixels are on screen.
+function firstFramePresented() {
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}
+
 async function startMain(env, fallbackReason) {
   document.title = title();
   const canvas = document.getElementById("app");
-  await start_main(canvas, encode(env, "main", fallbackReason), (json) => publish(JSON.parse(json)));
+  const first = new Promise((resolve, reject) => {
+    start_main(
+      canvas,
+      encode(env, "main", fallbackReason),
+      (json) => publish(JSON.parse(json)),
+      (name) => progress(name),
+      resolve,
+    ).catch(reject);
+  });
+  await first;
+  await firstFramePresented();
+  progress("ready");
+  window.Loading?.done();
   // eframe reads keys only while its canvas or its text agent has the focus.
   canvas.focus();
 }
@@ -304,7 +358,10 @@ async function main() {
     needsWebGpu({ ...env, layout: asked });
     return;
   }
-  await init();
+  window.__principiaLoading = "download";
+  window.Loading?.set(0, "Loading");
+  await init({ module_or_path: await fetchModule() });
+  progress("compiled");
   if (asked === "main") {
     await startMain(env, null);
     return;

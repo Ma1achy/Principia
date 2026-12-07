@@ -1748,7 +1748,7 @@ fn shade_functions(walk: &str, debug: bool) -> String {
          // bits (`ctx_quad_absent`, `ctx_tile_absent`), and no chart classification reaches it\n\
          // (`ctx_validity_unclassified`).\n\
          fn shade_sample(i: u32, frag_xy: vec2<f32>, ensemble_spread: f32, masses: vec3<f32>, params: ReadParams) -> vec3<f32> {\n    \
-         let absent = vec2<f32>(bitcast<f32>(0x7fc00000u));\n    \
+         let absent = vec2<f32>(canonical_nan());\n    \
          return shade_at(i, frag_xy, CtxScreen(absent), ctx_quad_absent(), ctx_tile_absent(), ctx_validity_unclassified(), ensemble_spread, masses, params);\n}\n",
     );
     out

@@ -57,13 +57,14 @@ fn ctx_validity_unclassified() -> CtxValidity {
 }
 
 // The absence NaN's bits, the canonical quiet NaN (lowering Part 3a), which an absent lane's u32 member holds: its
-// `bitcast<f32>` is the absence NaN, which `is_absent_nan` tests (TASK-M1-13; applied per R-369).
+// `canonical_nan()` is the absence NaN, which `is_absent_nan` tests. Don't bitcast the constant: a browser's compiler
+// rejects a NaN it folds.
 const CTX_ABSENT_BITS: u32 = 0x7fc00000u;
 
 // The quad lane where no raster places the sample in a quad (`shade_sample`): every f32 member the absence NaN, every
 // u32 member its bits (TASK-M1-13).
 fn ctx_quad_absent() -> CtxQuad {
-    let a = bitcast<f32>(CTX_ABSENT_BITS);
+    let a = canonical_nan();
     let v = vec2<f32>(a);
     let b = CTX_ABSENT_BITS;
     return CtxQuad(b, v, v, v, v, b, b, b, a, a, a, a, b, a, b, b);
@@ -71,7 +72,7 @@ fn ctx_quad_absent() -> CtxQuad {
 
 // The tile lane where no raster places the sample in a tile (`shade_sample`): the absence NaN.
 fn ctx_tile_absent() -> CtxTile {
-    return CtxTile(vec2<f32>(bitcast<f32>(CTX_ABSENT_BITS)));
+    return CtxTile(vec2<f32>(canonical_nan()));
 }
 
 // What every node reads (render contract Part 1): the sample's read-side `SimState`, its `ICDescriptor` (`ic`, only

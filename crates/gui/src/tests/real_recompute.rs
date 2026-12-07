@@ -431,6 +431,25 @@ fn frames_until(
     false
 }
 
+/// Frames until the Run window's buttons have held still for ten frames. The window grows into its clip over the first
+/// frames and the buttons move up with it: a click at the place of the first frames lands below the window, whenever
+/// the job settles fast, so a test clicks only after this.
+fn window_holds_still(app: &mut App<RealSide>, h: &mut crate::headless::Headless) {
+    let (mut still, mut at) = (0, None);
+    let end = Instant::now() + Duration::from_secs(10);
+    while still < 10 && Instant::now() < end {
+        let _ = h.frame(app, Vec::new());
+        let now = app.keyboard.place_of(run::RECOMPUTE).map(|p| p.rect);
+        still = if now.is_some() && now == at {
+            still + 1
+        } else {
+            0
+        };
+        at = now;
+    }
+    assert!(still >= 10, "the Run window never held still");
+}
+
 /// The opening key has been through the backend and none is in it.
 fn settled(probe: &Probe) -> bool {
     use std::sync::atomic::Ordering::SeqCst;
@@ -451,6 +470,7 @@ fn check_recompute(press: bool) {
         Duration::from_secs(60)
     ));
     let opened = entered(&probe);
+    window_holds_still(&mut app, &mut h);
     if press {
         click_scope(&mut h, &mut app, run::RECOMPUTE);
     }
@@ -479,6 +499,7 @@ fn check_cancel(press: bool) {
         || settled(&probe),
         Duration::from_secs(60)
     ));
+    window_holds_still(&mut app, &mut h);
     // Recompute, its job held; then Cancel.
     let held = entered(&probe);
     probe.hold.store(true, SeqCst);
