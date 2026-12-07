@@ -26,7 +26,7 @@ use kernel::stage::decode::{sample, DecodeVariant, LatentDefaults, LatentStickBr
 use kernel::Real;
 use validation::negative_control;
 
-mod saturated;
+use crate::saturated;
 use saturated::saturated;
 
 const EPS: f64 = f32::EPSILON as f64;

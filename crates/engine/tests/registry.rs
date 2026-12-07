@@ -41,7 +41,7 @@
 //!   unchanged, and `E` against its own drift is tautological: `L_z` is the check that can fail); the test-local approximate row shows `approximate`; a functional is refused as an
 //!   axis by name. Controls: a state row (`K`) declared conserved; a functional accepted.
 
-mod path_support;
+use crate::path_support;
 
 use std::collections::BTreeMap;
 

@@ -11,7 +11,7 @@
 //!   and the round trip's `(sin α, cos α)` for every 1021st `α ∈ [0, π/2]`, the decode's f32 `sin` and `cos` the CPU's.
 //! - `arctan_gpu_exhaustive`, ignored: every f32 `t ∈ [0, 1]` and every round trip, in dispatches of 65535 × 64
 //!   pairs, minutes on Metal (applied per R-369: too slow for CI; run locally with `cargo test -p engine --test
-//!   arctan_gpu -- --ignored`).
+//!   gpu_kernel -- --ignored arctan_gpu::`).
 
 use std::path::{Path, PathBuf};
 

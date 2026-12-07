@@ -6,7 +6,7 @@
 //!   `engine::lock::kernel_chart`, render bitwise identically through the decode stage; with an excursion the same
 //!   holds of the plane the excursion gives.
 
-mod path_shim;
+use crate::path_shim;
 
 use std::path::Path;
 

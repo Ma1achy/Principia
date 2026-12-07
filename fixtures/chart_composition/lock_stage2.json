@@ -47,6 +47,6 @@
     "lock/unlock/deep": "edits=lock[false|0000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000] key=5d71d96c1fb0d61f ic=7d9e213cc43dbd94",
     "lock/unlock/skew": "edits=lock[false|0000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000,0000000000000000] key=83adef484f15461c ic=23c3cfc86f3dc8ef"
   },
-  "command": "PRINCIPIA_RECORD_LOCK_STAGE2=1 cargo test -p engine --test path_bitwise path_lock_rerecorded_only_where_the_lock_changes",
+  "command": "PRINCIPIA_RECORD_LOCK_STAGE2=1 cargo test -p engine --test goldens path_bitwise::path_lock_rerecorded_only_where_the_lock_changes",
   "what": "The chart-path baseline's lock cases re-recorded for stage 2 (TASK-M2-62): locking does not move the view. Each overlays its case in digest.json; path_bitwise.rs's RERECORDED says why each prefix changes."
 }

@@ -51,7 +51,7 @@ use std::time::Instant;
 use validation::first_slice::{Preset, GRIDS};
 use validation::negative_control;
 
-mod path_shim;
+use crate::path_shim;
 use path_shim::sim_of;
 
 const SEED: u64 = 0x2100_5EED_0000_0001;

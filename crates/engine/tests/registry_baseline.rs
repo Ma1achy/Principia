@@ -14,7 +14,7 @@
 //!
 //! **Control**: one mantissa bit of one decoded momentum flipped before it is hashed. It must fail.
 
-mod path_support;
+use crate::path_support;
 
 use std::collections::BTreeMap;
 
@@ -98,7 +98,7 @@ fn check(flip: fn(&mut Ic<f64>), plain: bool) {
     if std::env::var_os("PRINCIPIA_BLESS_REGISTRY_BASELINE").is_some() && plain {
         let value = serde_json::json!({
             "what": "The kernel charts digest.json holds no case of, recorded from today's code before the primitive registry (TASK-M2-66): each chart's decoded states at path_support's 3 x 3 probe of the unit square, FNV-1a 64 (crates/engine/tests/registry_baseline.rs).",
-            "command": "PRINCIPIA_BLESS_REGISTRY_BASELINE=1 cargo test -p engine --test registry_baseline",
+            "command": "PRINCIPIA_BLESS_REGISTRY_BASELINE=1 cargo test -p engine --test goldens registry_baseline::",
             "charts": actual,
         });
         let text = serde_json::to_string_pretty(&value).expect("JSON") + "\n";

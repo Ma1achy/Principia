@@ -40,8 +40,8 @@
 //! - `curved_tilt_frames`: the curved tilt family's interior frames, its record round trip, and a non-finite angle
 //!   refused (its criterion beside it).
 
-mod path_shim;
-mod path_support;
+use crate::path_shim;
+use crate::path_support;
 
 use engine::contract::sim_config::Window;
 use engine::path::saved::Saved;

@@ -22,8 +22,8 @@
 //! pure-software libm's, as the kernel's are, never the platform's own, so the digests are the same bits on Linux, macOS
 //! and Windows; the Windows runner runs this file too (`.config/nextest.toml`'s `win-gpu-kernel`).
 
-mod path_shim;
-mod path_support;
+use crate::path_shim;
+use crate::path_support;
 
 use std::collections::BTreeMap;
 
@@ -813,7 +813,7 @@ fn path_lock_rerecorded_only_where_the_lock_changes() {
 }
 
 /// Set, the test above first re-records the lock's cases: `PRINCIPIA_RECORD_LOCK_STAGE2=1 cargo test -p engine --test
-/// path_bitwise path_lock_rerecorded_only_where_the_lock_changes`, by hand, when the lock's behaviour is meant to change.
+/// goldens path_bitwise::path_lock_rerecorded_only_where_the_lock_changes`, by hand, when the lock's behaviour is meant to change.
 const RECORD: &str = "PRINCIPIA_RECORD_LOCK_STAGE2";
 
 /// The re-recorded cases `new` are exactly the ones the lock changes, each changed.
@@ -877,7 +877,7 @@ fn record_lock_stage2() {
         .collect();
     let text = serde_json::json!({
         "what": "The chart-path baseline's lock cases re-recorded for stage 2 (TASK-M2-62): locking does not move the view. Each overlays its case in digest.json; path_bitwise.rs's RERECORDED says why each prefix changes.",
-        "command": "PRINCIPIA_RECORD_LOCK_STAGE2=1 cargo test -p engine --test path_bitwise path_lock_rerecorded_only_where_the_lock_changes",
+        "command": "PRINCIPIA_RECORD_LOCK_STAGE2=1 cargo test -p engine --test goldens path_bitwise::path_lock_rerecorded_only_where_the_lock_changes",
         "cases": cases,
     });
     std::fs::write(
@@ -901,7 +901,7 @@ fn record_lock_stage2() {
 const LIVE_IMAGES: &str = "fixtures/chart_composition/escape_live.json";
 
 /// Set, `path_live_images_only_where_an_image_is` first re-records the images: `PRINCIPIA_RECORD_ESCAPE_LIVE=1 cargo test
-/// -p engine --test path_bitwise path_live_images_only_where_an_image_is`, by hand, when the field's physics is meant to
+/// -p engine --test goldens path_bitwise::path_live_images_only_where_an_image_is`, by hand, when the field's physics is meant to
 /// change.
 const RECORD_LIVE: &str = "PRINCIPIA_RECORD_ESCAPE_LIVE";
 
@@ -1012,7 +1012,7 @@ fn record_live_images() {
     );
     let text = serde_json::json!({
         "what": "The chart-path baseline's images re-recorded for escape-live-label: the escape label live by default and the default rule Fewbody change the 8 × 8 field at horizon 3 of these cases; every other word of every case is the baseline's.",
-        "command": "PRINCIPIA_RECORD_ESCAPE_LIVE=1 cargo test -p engine --test path_bitwise path_live_images_only_where_an_image_is",
+        "command": "PRINCIPIA_RECORD_ESCAPE_LIVE=1 cargo test -p engine --test goldens path_bitwise::path_live_images_only_where_an_image_is",
         "images": images,
         "centred": centred,
     });
@@ -1284,7 +1284,7 @@ mod chart_pictures {
     //! `target/tmp/chart_pictures/` to be looked at beside the stored one.
     //!
     //! **To regenerate on purpose** (a chart's physics or colours were meant to change):
-    //! `PRINCIPIA_BLESS_CHART_PICTURES=1 cargo test -p engine --test path_bitwise chart_pictures`, then look at the images' diff and
+    //! `PRINCIPIA_BLESS_CHART_PICTURES=1 cargo test -p engine --test goldens path_bitwise::chart_pictures`, then look at the images' diff and
     //! commit the files. Nothing rewrites them otherwise.
 
     use std::fmt::Write as _;

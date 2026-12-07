@@ -12,7 +12,7 @@
 //! - on the spherical map `s + 1` decodes bitwise to `s` and is a repeat, not counted; control: blank fails;
 //! - a chart not registered with edges, and a spec under a hold, give `None`.
 
-mod path_support;
+use crate::path_support;
 
 use engine::chart_authoring::composed::{Charts, Composed};
 use engine::chart_authoring::registry::Registry;

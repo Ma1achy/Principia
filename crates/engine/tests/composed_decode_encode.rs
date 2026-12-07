@@ -16,8 +16,8 @@
 //! `composed_unresolved`: a spec that lowers to the CPU batch does not compose, and a registered pair whose chart the table
 //! does not hold names it. Control: the CPU spec expected to compose.
 
-mod path_shim;
-mod path_support;
+use crate::path_shim;
+use crate::path_support;
 
 use std::collections::BTreeMap;
 

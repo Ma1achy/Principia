@@ -944,7 +944,7 @@ negative_control!(
     }
 );
 
-mod saturated;
+use crate::saturated;
 
 /// The decode stage on the GPU against the CPU.
 /// Tier N (parity_contract §2): each comparison feeds both pipelines the same f32 inputs, widened for f64, and compares

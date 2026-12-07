@@ -27,8 +27,8 @@ use kernel::generated::links::Defaults;
 use validation::negative_control;
 use validation::roundtrip::phys;
 
-mod path_shim;
-mod path_support;
+use crate::path_shim;
+use crate::path_support;
 use path_shim::sim_of;
 
 // ── Fixtures ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -3349,12 +3349,12 @@ fn check_tolerance(
 }
 
 // Pass: the criterion above, on the 16 × 16 grid, every pair. About 6 minutes in a debug build, so ignored in CI's
-// shards; run it with `CARGO_PROFILE_TEST_DEBUG=0 cargo test -p engine --test path_lock -- path_lock_tolerance_window
+// shards; run it with `CARGO_PROFILE_TEST_DEBUG=0 cargo test -p engine --test measurements -- path_lock::path_lock_tolerance_window
 // --exact --include-ignored --nocapture` (about 2 minutes with `--release`, the same bits). Its siblings below run in CI
 // on the window's corners. It passes since the solver's polish is judged on `‖P r‖` (PR #79): no refusal (main: 124 on
 // mixed to Burrau, failed follows), and the worst reading 34.244 ε, the sphere's re-held slice frames.
 #[test]
-#[ignore = "about 6 minutes: cargo test -p engine --test path_lock -- path_lock_tolerance_window --exact --include-ignored --nocapture"]
+#[ignore = "about 6 minutes: cargo test -p engine --test measurements -- path_lock::path_lock_tolerance_window --exact --include-ignored --nocapture"]
 fn path_lock_tolerance_window() {
     check_tolerance_window(SWEEP_SIDE, &[0, 1, 2, 3, 4, 5], SWEEP_FRAMES, &|x| x);
 }
@@ -3379,7 +3379,7 @@ negative_control!(
 // every reading within the tolerance in force), and the rule's output there is the 16-frame sweep's (C4's `T`, 128).
 
 #[test]
-#[ignore = "about a minute: cargo test -p engine --test path_lock -- path_lock_tolerance_window_fine --exact --include-ignored --nocapture"]
+#[ignore = "about a minute: cargo test -p engine --test measurements -- path_lock::path_lock_tolerance_window_fine --exact --include-ignored --nocapture"]
 fn path_lock_tolerance_window_fine() {
     check_tolerance_window(SWEEP_SIDE, &[1, 2], 64, &|x| x);
 }
@@ -3603,7 +3603,7 @@ fn check_solve_floor(pins: &[[f64; 2]], floor: bool) {
 
 #[cfg(feature = "controls")]
 #[test]
-#[ignore = "about 20 seconds: cargo test -p engine --features controls --test path_lock -- path_lock_solve_floor --exact --include-ignored --nocapture"]
+#[ignore = "about 20 seconds: cargo test -p engine --features controls --test measurements -- path_lock::path_lock_solve_floor --exact --include-ignored --nocapture"]
 fn path_lock_solve_floor() {
     check_solve_floor(&sweep_pins(SWEEP_SIDE), true);
 }
@@ -3678,7 +3678,7 @@ type BurrauEnd = (kernel::chart::lock_solve::Status, f64, f64, f64, f64);
 
 #[cfg(feature = "controls")]
 #[test]
-#[ignore = "about a minute: cargo test -p engine --features controls --test path_lock -- path_lock_burrau_ends --exact --include-ignored --nocapture"]
+#[ignore = "about a minute: cargo test -p engine --features controls --test measurements -- path_lock::path_lock_burrau_ends --exact --include-ignored --nocapture"]
 fn path_lock_burrau_ends() {
     let eps = f64::EPSILON;
     let mut verdicts: Vec<(&str, usize)> = Vec::new();
@@ -4222,7 +4222,7 @@ fn check_reproduces(at: [f64; 2], switches: engine::path::anchor::probe::Switche
 // which goes through there.
 #[cfg(feature = "controls")]
 #[test]
-#[ignore = "about 30 seconds in release, much longer in debug: cargo test --release -p engine --features controls --test path_lock -- path_lock_slide_stall --exact --include-ignored --nocapture"]
+#[ignore = "about 30 seconds in release, much longer in debug: cargo test --release -p engine --features controls --test measurements -- path_lock::path_lock_slide_stall --exact --include-ignored --nocapture"]
 fn path_lock_slide_stall() {
     use engine::path::anchor::probe::Switches;
     let main = main_slide();
@@ -4611,7 +4611,7 @@ fn check_rehold_slide_stall(pins: &[[f64; 2]], logged: bool) {
 
 #[cfg(feature = "controls")]
 #[test]
-#[ignore = "about 2 minutes in release: cargo test --release -p engine --features controls --test path_lock -- path_lock_rehold_slide_stall --exact --include-ignored --nocapture"]
+#[ignore = "about 2 minutes in release: cargo test --release -p engine --features controls --test measurements -- path_lock::path_lock_rehold_slide_stall --exact --include-ignored --nocapture"]
 fn path_lock_rehold_slide_stall() {
     check_rehold_slide_stall(&sweep_pins(SWEEP_SIDE), true);
 }
@@ -4672,7 +4672,7 @@ fn show_outcome(o: &Option<SlideOutcome>) -> String {
 
 #[cfg(feature = "controls")]
 #[test]
-#[ignore = "about 4 minutes in release, hours in debug: cargo test --release -p engine --features controls --test path_lock -- path_lock_slide_follows_sweep --exact --include-ignored --nocapture"]
+#[ignore = "about 4 minutes in release, hours in debug: cargo test --release -p engine --features controls --test measurements -- path_lock::path_lock_slide_follows_sweep --exact --include-ignored --nocapture"]
 fn path_lock_slide_follows_sweep() {
     check_slide_follows(&sweep_pins(SWEEP_SIDE));
 }
@@ -4682,7 +4682,7 @@ fn path_lock_slide_follows_sweep() {
 // a mirror tie (`path_lock_slide_first_choice`); the polish alone, the fix as it is, passes every criterion.
 #[cfg(feature = "controls")]
 #[test]
-#[ignore = "a measurement that fails F4 by design (the three changes not taken), about 5 minutes in release: cargo test --release -p engine --features controls --test path_lock -- path_lock_slide_follows_sweep_three --exact --include-ignored --nocapture"]
+#[ignore = "a measurement that fails F4 by design (the three changes not taken), about 5 minutes in release: cargo test --release -p engine --features controls --test measurements -- path_lock::path_lock_slide_follows_sweep_three --exact --include-ignored --nocapture"]
 fn path_lock_slide_follows_sweep_three() {
     use engine::path::anchor::probe;
     probe::with(three_changes(), || {
@@ -5057,7 +5057,7 @@ const MARGIN_CASES: [([f64; 2], usize); 6] = [
 
 #[cfg(feature = "controls")]
 #[test]
-#[ignore = "under a second in release: cargo test --release -p engine --features controls --test path_lock -- path_lock_slide_margins --exact --include-ignored --nocapture"]
+#[ignore = "under a second in release: cargo test --release -p engine --features controls --test measurements -- path_lock::path_lock_slide_margins --exact --include-ignored --nocapture"]
 fn path_lock_slide_margins() {
     measure_margins(&MARGIN_CASES, true);
 }
@@ -5281,7 +5281,7 @@ fn check_first_choice(pins: &[[f64; 2]], other: f64) {
 
 #[cfg(feature = "controls")]
 #[test]
-#[ignore = "seconds in release: cargo test --release -p engine --features controls --test path_lock -- path_lock_slide_first_choice --exact --include-ignored --nocapture"]
+#[ignore = "seconds in release: cargo test --release -p engine --features controls --test measurements -- path_lock::path_lock_slide_first_choice --exact --include-ignored --nocapture"]
 fn path_lock_slide_first_choice() {
     let pins: Vec<[f64; 2]> = [
         (9, 0),
@@ -5401,7 +5401,7 @@ fn check_edge_reading(failed_is_end: bool, pins: &[[f64; 2]]) {
 
 #[cfg(feature = "controls")]
 #[test]
-#[ignore = "about a minute in release: cargo test --release -p engine --features controls --test path_lock -- path_lock_edge_reading --exact --include-ignored --nocapture"]
+#[ignore = "about a minute in release: cargo test --release -p engine --features controls --test measurements -- path_lock::path_lock_edge_reading --exact --include-ignored --nocapture"]
 fn path_lock_edge_reading() {
     check_edge_reading(false, &sweep_pins(SWEEP_SIDE));
 }

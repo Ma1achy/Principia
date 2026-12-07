@@ -801,7 +801,7 @@ fn check_held_words(stored: &Stored) {
 
 /// The zero view's records (16 × 16 at `T = 50`, the default occupant, Heggie × RK4) are the held words, every bit: a
 /// change to how the field marches its default occupant moves at least one. To hold new words on purpose:
-/// `PRINCIPIA_BLESS_FIELD_WORDS=1 cargo test -p engine --test field_record held`.
+/// `PRINCIPIA_BLESS_FIELD_WORDS=1 cargo test -p engine --test goldens field_record::held`.
 #[test]
 fn the_zero_views_records_are_the_held_words() {
     check_held_words(stored());

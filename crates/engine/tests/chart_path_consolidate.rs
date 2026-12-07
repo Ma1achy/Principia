@@ -45,7 +45,7 @@
 // Not on Windows: the tilt's old route here is std's `sin_cos`, the platform's libm.
 #![cfg(not(windows))]
 
-mod path_support;
+use crate::path_support;
 
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{Latent, Lock, Mapping, Plane, SimConfig, Window};
