@@ -42,7 +42,7 @@ use kernel::decode::Ic;
 use serde::{Deserialize, Serialize};
 
 pub use crate::contract::sim_config::TiltMap;
-pub use curved::{held_k, CurvedTilt, Pivot, SliderSpan, LATENT_SPAN, NU0_SPAN};
+pub use curved::{centre_u0, held_k, CurvedTilt, Pivot, SliderSpan, LATENT_SPAN, NU0_SPAN};
 pub use family::{oblique, tilt_tangent, tilt_vector, Constructor};
 pub use lock::{hold_plane, hold_window, ChartLock, Held, Pivoted, Placed};
 pub use record::{Align, FrameRecord};
@@ -228,7 +228,7 @@ pub struct View {
     pub pin: Option<Pin>,
     /// A curved view's own tilt ([`Family::CurvedTilt`]); on a saved curved chart the new tilt `R′`. `None` untilted.
     pub tilt: Option<CurvedTilt>,
-    /// R-899's pivot record, set by a lock on a tilted curved view; `None` elsewhere.
+    /// The pivot record, set by a lock on a tilted curved view and kept through unlock; `None` elsewhere.
     pub pivot: Option<Pivot>,
     /// The lock's anchor, the pinned state stored by value ([`anchor::record`]); `None` while free and on a lock not
     /// yet recorded.
@@ -376,7 +376,7 @@ fn slide_end(b: &View) -> &View {
 fn keeps_anchor(family: &Family) -> bool {
     match family {
         Family::Slice { .. } | Family::Control { .. } => false,
-        Family::Cut { label } => matches!(label, CutLabel::CentreOnPin),
+        Family::Cut { label } => matches!(label, CutLabel::CentreOnPin | CutLabel::Untilt),
         Family::Stopped { requested, .. } => keeps_anchor(requested),
         _ => true,
     }
@@ -450,6 +450,9 @@ pub enum CutLabel {
     SnapBack,
     /// Unlock: the lock group cleared, the view unchanged.
     Unlock,
+    /// The untilt of a view pivoted off its own point: the pivot's hidden offsets folded into the slice centre and the
+    /// window re-centred so the pinned pixel stays on its state ([`Segment::untilt`]).
+    Untilt,
     /// An edit that jumps the view while locked (Home, the resets, presets, steers, capture, a chart switch): not
     /// conformant with R-849 (no jump under a lock) until stage 2's sliding anchor.
     JumpUnderLock,
@@ -1318,8 +1321,8 @@ impl Segment {
     /// The lock at the pixel `(s, t)` of `A`'s window on the nonlinear `chart`, under the link selection `S`, `norm` and
     /// `tol` lookup's (the contract's definition): the lock group alone, the pin at `(s, t)`, the window not re-centred,
     /// so the pinned pixel decodes the clicked state bit for bit. A cut labelled `Lock`, and what the lock found. On a
-    /// tilted curved view the lock is placed at the centre only, where the tilt is anchor-preserving, and the view gains
-    /// R-899's pivot record there ([`Pivot`]); off the centre it is the untilt's (R-899 (a1)), not built.
+    /// tilted curved view the view gains the pivot record ([`Pivot`]) where the lock is placed; a pixel the tilt moves off its
+    /// own point is [`Segment::lock_on_tilted`]'s.
     pub fn lock_on_chart(
         a: &View,
         chart: &ComposedChart,
@@ -1331,10 +1334,154 @@ impl Segment {
         }
         let hidden = chart.hidden().ok_or(PathError::WrongMap)?;
         let pivot = pivot_at(a, (s, t))?;
+        if let Some(record) = pivot {
+            // The chart decodes the window's own point with no hidden offset: it is the clicked state only where the tilt
+            // leaves the pixel there. Anywhere else the state is the tilted chart's ([`Segment::lock_on_tilted`]).
+            let own = a.sim.chart.window.at(s, t);
+            let moved = record.point.map(f64::to_bits) != own.map(f64::to_bits)
+                || record.d0.iter().any(|d| *d != 0.0);
+            if moved {
+                return Err(PathError::Refused(
+                    "the tilt places this pixel off its own point: lock it through the tilted chart (lock_on_tilted)",
+                ));
+            }
+        }
         let (e, found) = lock::set_on_chart(chart, hidden, &a.sim.chart.window, s, t, tol)?;
         let mut seg = Self::of(a, cut(CutLabel::Lock), vec![e]).pinned(Some(Pin::at(a, s, t)));
         seg.b.pivot = pivot;
         Ok((seg, found))
+    }
+
+    /// The lock at the pixel `(s, t)` of the tilted curved view `a`, through its tilted chart `tilted` (`chart` is the same
+    /// chart composed, for lookup's ladder): the clicked state is the state the view draws there, the chart decoded at
+    /// the point the view's placement gives that pixel with the placement's hidden offsets, and the view gains a pivot
+    /// record holding that point and those offsets. Neither the window nor the tilt moves. A cut labelled `Lock`.
+    /// [`PathError::WrongMap`] on an untilted view, whose lock is [`Segment::lock_on_chart`]'s.
+    pub fn lock_on_tilted<C>(
+        a: &View,
+        tilted: &C,
+        chart: &ComposedChart,
+        (s, t): (f64, f64),
+        tol: &Tolerances,
+    ) -> Result<(Self, ChartLock), PathError>
+    where
+        C: kernel::chart::hidden::Tiltable<Param = f64>,
+    {
+        if a.map != Map::Kernel(KernelMap::of(tilted)?)
+            || a.map != Map::Kernel(KernelMap::named(&chart.name())?)
+        {
+            return Err(PathError::WrongMap);
+        }
+        let hidden = chart.hidden().ok_or(PathError::WrongMap)?;
+        let pivot = pivot_at(a, (s, t))?.ok_or(PathError::WrongMap)?;
+        let ([x, y], two) = a.placement()?.targets();
+        let shift = kernel::chart::hidden::Shift {
+            x,
+            dx: pivot.d0[0],
+            y,
+            dy: pivot.d0[1],
+            two,
+        };
+        let placed = Placed {
+            point: pivot.point,
+            offsets: pivot.d0,
+        };
+        let (e, found) = lock::set_on_placed(
+            chart,
+            hidden,
+            tilted,
+            &a.sim.chart.window,
+            &placed,
+            &shift,
+            tol,
+        )?;
+        let mut seg = Self::of(a, cut(CutLabel::Lock), vec![e]).pinned(Some(Pin::at(a, s, t)));
+        seg.b.pivot = Some(pivot);
+        Ok((seg, found))
+    }
+
+    /// The untilt of the curved view `a` of `chart`: its tilt set to zero. A view whose tilt turns about its own point
+    /// with no hidden offset is [`Segment::curved_tilt`] to zero angles. A view pivoted elsewhere (a pivot record whose
+    /// point is not its pixel's own, or whose offsets are not zero) is a cut labelled `Untilt` that keeps every pixel's
+    /// state where the pivot is: the offsets fold into the slice centre (`value` reads each target's value there, and
+    /// the folded chart is returned beside the segment), the window is re-centred so the pinned pixel decodes the
+    /// pinned state ([`hold_window`], whose per-axis [`Held`] flags the untilt returns: where an axis is not held no float
+    /// centre reaches the pinned point, the centre's ulp being coarser than the point's, and the pinned pixel is one ulp
+    /// of the window's centre off it), and the record is left with offsets `[−0, −0]` at its pixel's own point. The pin
+    /// is kept. A second untilt folds nothing. Don't fold the offsets into `d0`'s successor tilt instead: the next tilt
+    /// would start from the old offset, shifting the pinned pixel twice.
+    ///
+    /// A target the folded chart cannot be sliced at, one `value` cannot read, and the held `K`, whose offset is in its
+    /// warp coordinate and not its value, are refused.
+    pub fn untilt<C>(
+        a: &View,
+        chart: &C,
+        value: impl Fn(u32) -> Option<f64>,
+    ) -> Result<(Self, C, Held<2>), PathError>
+    where
+        C: SliderSpan + kernel::chart::hidden::Hidden<Param = f64> + Clone,
+    {
+        let tilt = a.tilt.ok_or(PathError::Refused("the view holds no tilt"))?;
+        let zero = tilt.at([0.0, 0.0]);
+        let ViewWindow::Chart(window) = a.window() else {
+            return Err(PathError::WrongMap);
+        };
+        let canonical = match a.pivot {
+            None => true,
+            Some(p) => {
+                p.point.map(f64::to_bits) == window.at(p.address[0], p.address[1]).map(f64::to_bits)
+                    && p.d0.iter().all(|d| *d == 0.0)
+            }
+        };
+        if canonical {
+            let seg = Self::curved_tilt(a, chart, &zero.spec())?;
+            return Ok((seg, chart.clone(), [true; 2]));
+        }
+        let pivot = a.pivot.ok_or(PathError::WrongMap)?;
+        let window = *window;
+        let targets = [(tilt.x, pivot.d0[0]), (tilt.y, pivot.d0[1])];
+        let count = 1 + usize::from(tilt.spec().two_targets());
+        let mut folded = chart.clone();
+        let mut z0 = a.sim.plane.z0;
+        for (k, d) in targets.into_iter().take(count) {
+            if k == kernel::chart::construction::HELD_K {
+                return Err(PathError::Refused(
+                    "the held K's offset is in its warp coordinate: its fold is not built",
+                ));
+            }
+            let at = value(k).ok_or(PathError::Refused(TARGET_REFUSED))?;
+            folded = folded
+                .sliced(k, at + d)
+                .ok_or(PathError::Refused(TARGET_REFUSED))?;
+            // A physical target (past the latent vector) has no z0 slot: the sliced chart carries it.
+            if let Some(z) = z0.get_mut(k as usize) {
+                *z = at + d;
+            }
+        }
+        let (centre, held) = hold_window(&window, pivot.address, &pivot.point);
+        let moved = Window {
+            centre,
+            half: window.half,
+        };
+        let edits = vec![
+            family::edit(SimField::Z0(z0)),
+            family::edit(SimField::Window(moved)),
+        ];
+        let mut seg = Self::of(a, cut(CutLabel::Untilt), edits);
+        let own = moved.at(pivot.address[0], pivot.address[1]);
+        seg.b.tilt = Some(zero);
+        seg.b.pivot = Some(Pivot {
+            point: own,
+            d0: [-0.0, -0.0],
+            ..pivot
+        });
+        if let Some(Pin::At { address, .. }) = a.pin {
+            seg.b.pin = Some(Pin::At {
+                address,
+                point: PinPoint::Chart(own),
+            });
+        }
+        Ok((seg, folded, held))
     }
 
     /// The lock on the nonlinear `chart` with the centre-on-pin setting on: the lock and centre on pin in one command,
@@ -1394,9 +1541,8 @@ impl Segment {
             return Err(blend_refused());
         }
         let e = lock::unlock(&a.sim)?;
-        let mut seg = Self::of(a, cut(CutLabel::Unlock), vec![e]).pinned(None);
-        seg.b.pivot = None;
-        Ok(seg)
+        // The pivot record stays: the tilt keeps turning about the released pin, and the next lock inherits its offsets.
+        Ok(Self::of(a, cut(CutLabel::Unlock), vec![e]).pinned(None))
     }
 
     /// A cut from `a` to the view `b` labelled `label`: no interior, `B` stored.
@@ -1511,7 +1657,7 @@ impl Segment {
     /// about, the window's centre, or the pivot record's point where its pixel is placed there with no hidden offset;
     /// the saved chart places the pixel at window point `u` at `s + R·(u − s)`, the view's own placement, so reopened at
     /// zero tilt it decodes the view bit for bit. A view pivoted elsewhere (a pivot record with an offset) is the
-    /// untilt's (R-899 (a1)): not built.
+    /// offset is untilted first ([`Segment::untilt`]).
     pub fn save_view_curved<C>(a: &View, parent: &C) -> Result<Self, PathError>
     where
         C: Chart + ParentParams,
@@ -1524,7 +1670,7 @@ impl Segment {
         let about_own_point = at.map(f64::to_bits) == point.map(f64::to_bits);
         if !about_own_point || d0.iter().any(|d| *d != 0.0) {
             return Err(PathError::NotBuilt(
-                "Save view as chart of a view pivoted off its own point: the untilt (R-899 (a1))",
+                "Save view as chart of a view pivoted off its own point: untilt it first",
             ));
         }
         Self::save_curved(a, parent, tilt.spec(), at, tilt.span)
@@ -1740,18 +1886,14 @@ impl Segment {
     }
 }
 
-/// R-899's pivot record of a lock at the address `(s, t)` of `a`: on a tilted curved view, the pin's screen position and
+/// The pivot record of a lock at the address `(s, t)` of `a`: on a tilted curved view, the pin's screen position and
 /// the pinned state as the view places it there, its chart point and hidden offsets; `None` on any other view, whose
-/// bytes stay stage 2's. A lock off the centre of a tilted curved view is the untilt's (R-899 (a1)): not built.
+/// bytes stay the untilted view's. The placement is the view's own, so a view whose tilt already turns about a kept
+/// record (a released lock's) places the new pin through that record, and the new record's offsets start from it.
 fn pivot_at(a: &View, (s, t): (f64, f64)) -> Result<Option<Pivot>, PathError> {
     match a.tilt {
         Some(tilt) if !tilt.spec().untilted() => {}
         _ => return Ok(None),
-    }
-    if (s, t) != (0.5, 0.5) {
-        return Err(PathError::NotBuilt(
-            "a lock off the centre of a tilted curved view: the untilt (R-899 (a1))",
-        ));
     }
     let [u, v] = a.sim.chart.window.at(s, t);
     let Placed { point, offsets } = a.placement()?.place(u, v);

@@ -37,6 +37,21 @@
 //!   charts' `γ_K = 2` put in its place.
 //!   `held_span_tilt_spans`: R-920's table, value by value, a mixed chart's frozen control's 2 among them; control:
 //!   every span read as a latent slider's 2.
+//! - `curved_pivot_off_centre`: an `(L_z, E)`-family invariant view tilted 25° into a mass logit and zoomed, locked at the
+//!   off-centre pixel `(0.3, 0.7)` through [`Segment::lock_on_tilted`]. Criteria, written before the first run, all bitwise:
+//!   (1) the clicked state equals the state the view drew there before the lock, the chart decoded at the placed point
+//!   with the placed offsets, and the record's `d0` is not zero (the tilt moves this pixel); [`Segment::lock_on_chart`]
+//!   refuses the same lock. (2) After each of a chain of five tilts and zooms about the pin the pinned pixel decodes the
+//!   clicked state. (3) The untilt of that view ([`Segment::untilt`]): the tilt is zero, the record's `d0` is `[−0, −0]`
+//!   (both words), its address and the pin's address are the lock's, the pinned pixel decodes the clicked state through the
+//!   folded chart, and the slice centre's `U₀` differs from before by the fold; a second untilt returns the same window and
+//!   the same `U₀`. (4) After unlock the record is kept; a centred lock on that released view records `d0` equal to the
+//!   offsets the view places the centre pixel at, which are not zero, and its untilt keeps the centre pixel on its state.
+//!   (5) A tilt about the folded view's pivot decodes the pinned pixel on the clicked state. Controls: a tilt about the
+//!   window's centre with the off-centre pin (the record dropped) fails (2); an untilt that only sets the angles to zero
+//!   (the offsets left in the record) fails (3)'s `d0`; an untilt that folds the slice and leaves the window moves the
+//!   pinned pixel (3); a record cleared by unlock gives the centred lock no offset (4); a later pinned tilt that starts
+//!   from the old `d0`, after it was folded, moves the pinned pixel (5).
 //! - `curved_tilt_frames`: the curved tilt family's interior frames, its record round trip, and a non-finite angle
 //!   refused (its criterion beside it).
 
@@ -936,3 +951,318 @@ negative_control!(
     expected = "is not the tilt at 40·s",
     check_frames(Between::AsCut)
 );
+
+// ── curved_pivot_off_centre ───────────────────────────────────────────────────────────────────────────────────────
+
+/// The off-centre pixel the lock is placed at.
+const OFF: [f64; 2] = [0.3, 0.7];
+
+/// What the off-centre checks break.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum OffCentre {
+    Object,
+    /// The record dropped: every tilt turns about the window's centre.
+    #[cfg(feature = "controls")]
+    AboutCentre,
+    /// The untilt sets the angles to zero and folds nothing.
+    #[cfg(feature = "controls")]
+    NoFold,
+    /// The untilt folds the slice and leaves the window.
+    #[cfg(feature = "controls")]
+    NoWindow,
+    /// The record released by unlock is cleared.
+    #[cfg(feature = "controls")]
+    ClearedOnUnlock,
+    /// The old offsets kept in the record after the fold.
+    #[cfg(feature = "controls")]
+    StaleOffsets,
+}
+
+fn at_window(v: &View, [s, t]: [f64; 2]) -> [f64; 2] {
+    v.sim.chart.window.at(s, t)
+}
+
+fn bits2(d: [f64; 2]) -> [u64; 2] {
+    d.map(f64::to_bits)
+}
+
+/// The folded view's pinned pixel against the clicked state. Written before the run: where the window's re-centring
+/// reaches the pinned point on both axes (`held`) the state is the clicked one bit for bit; where it cannot (the centre's
+/// ulp is coarser than the point's) the pixel is one ulp of the point off, and every component of the state is within
+/// `1e-12` relative to `max(1, |x|)` of the clicked one: the round-trip gate's `1e-13` order with margin, a bound the
+/// one-ulp point shift must stay inside (measured on this fixture and printed: 2.8e-17).
+fn assert_pinned(got: &Ic<f64>, want: &Ic<f64>, held: [bool; 2], what: &str) {
+    if held == [true; 2] {
+        assert_eq!(ic_bits(got), ic_bits(want), "{what}");
+        return;
+    }
+    let (g, w) = (ic_words(got), ic_words(want));
+    let worst = g
+        .iter()
+        .zip(&w)
+        .map(|(a, b)| (a - b).abs() / b.abs().max(1.0))
+        .fold(0.0f64, f64::max);
+    println!("assert_pinned: held {held:?}, worst component difference {worst:e} (bound 1e-12)");
+    assert!(worst <= 1e-12, "{what}: worst difference {worst:e}");
+}
+
+fn ic_words(ic: &Ic<f64>) -> Vec<f64> {
+    ic.m.iter()
+        .chain(ic.r.iter().flatten())
+        .chain(ic.p.iter().flatten())
+        .copied()
+        .collect()
+}
+
+fn check_off_centre(variant: OffCentre) {
+    use engine::lock::FrozenControls;
+    use engine::path::centre_u0;
+    let chart = invariant_le();
+    let tol = engine::lookup::Tolerances::register(128.0 * f64::EPSILON);
+    let lockable = path_shim::lockable(&chart);
+    let a = free(&chart, window([0.45, 0.55], 0.25));
+    let a = tilt(&a, &chart, sheet(25.0, 0.0, MASS));
+    let a = Segment::zoom(&a, 0.5).expect("a zoom").b().clone();
+    let [u, v] = at_window(&a, OFF);
+    let drawn = shown::decode(&a, &chart, u, v).ic;
+
+    // (1) The clicked state is the drawn one, off its own point.
+    assert!(
+        Segment::lock_on_chart(&a, &lockable, (OFF[0], OFF[1]), &tol).is_err(),
+        "the untilted chart's lock took a pixel the tilt moves"
+    );
+    let (seg, found) = Segment::lock_on_tilted(&a, &chart, &lockable, (OFF[0], OFF[1]), &tol)
+        .expect("a lock off the centre");
+    assert_eq!(
+        ic_bits(&found.ic),
+        ic_bits(&drawn),
+        "the clicked state is not the state the view drew"
+    );
+    let mut view = seg.b().clone();
+    let pivot = view.pivot.expect("a pivot record");
+    assert!(
+        pivot.d0.iter().any(|d| *d != 0.0),
+        "the tilt left the pixel its own offsets"
+    );
+    assert_eq!(bits2(pivot.address), bits2(OFF), "the record's address");
+    #[cfg(feature = "controls")]
+    if variant == OffCentre::AboutCentre {
+        view.pivot = None;
+        view.pin = None;
+    }
+
+    // (2) The pin holds through tilts and zooms about it.
+    let pinned = |v: &View| {
+        let [u, w] = at_window(v, OFF);
+        shown::decode(v, &chart, u, w).ic
+    };
+    type Step<'a> = &'a dyn Fn(&View) -> View;
+    let steps: [Step; 5] = [
+        &|v| tilt(v, &chart, sheet(-30.0, 15.0, MASS)),
+        &|v| Segment::zoom(v, 1.25).expect("a zoom").b().clone(),
+        &|v| {
+            tilt(
+                v,
+                &chart,
+                TiltSpec {
+                    tau1: 10.0,
+                    tau2: -20.0,
+                    map: TiltMap::Lean,
+                    x: MASS,
+                    y: 0,
+                },
+            )
+        },
+        &|v| Segment::zoom(v, -0.6).expect("a zoom").b().clone(),
+        &|v| tilt(v, &chart, sheet(60.0, 0.0, MASS)),
+    ];
+    for (i, step) in steps.iter().enumerate() {
+        view = step(&view);
+        assert_eq!(
+            ic_bits(&pinned(&view)),
+            ic_bits(&found.ic),
+            "the pinned pixel moved after step {i}"
+        );
+    }
+
+    // (3) The untilt.
+    let before_u0 = centre_u0(&chart);
+    let read = |k: u32| chart.frozen().get(k as usize).copied();
+    let zero = sheet(0.0, 0.0, MASS);
+    let (seg, folded, held) = match variant {
+        #[cfg(feature = "controls")]
+        OffCentre::NoFold => (
+            Segment::curved_tilt(&view, &chart, &zero).expect("a tilt to zero"),
+            chart,
+            [true; 2],
+        ),
+        _ => Segment::untilt(&view, &chart, read).expect("an untilt"),
+    };
+    #[cfg_attr(not(feature = "controls"), allow(unused_mut))]
+    let mut un = seg.b().clone();
+    #[cfg(feature = "controls")]
+    if variant == OffCentre::NoWindow {
+        un.sim.chart.window = view.sim.chart.window;
+    }
+    assert!(un.tilt.expect("a tilt").spec().untilted(), "not untilted");
+    let kept = un.pivot.expect("the record is kept");
+    assert_eq!(
+        bits2(kept.d0),
+        bits2([-0.0, -0.0]),
+        "d0 is not [-0, -0] after the untilt"
+    );
+    assert_eq!(
+        bits2(kept.address),
+        bits2(OFF),
+        "the record's address moved"
+    );
+    let [u, w] = at_window(&un, OFF);
+    assert_pinned(
+        &shown::decode(&un, &folded, u, w).ic,
+        &found.ic,
+        held,
+        "the pinned pixel moved after the untilt",
+    );
+    assert_ne!(
+        centre_u0(&folded).to_bits(),
+        before_u0.to_bits(),
+        "the fold left U0 where it was"
+    );
+    let (again, folded2, _) =
+        Segment::untilt(&un, &folded, |k| folded.frozen().get(k as usize).copied())
+            .expect("a second untilt");
+    assert_eq!(
+        (
+            bits2(again.b().sim.chart.window.centre),
+            centre_u0(&folded2).to_bits()
+        ),
+        (
+            bits2(un.sim.chart.window.centre),
+            centre_u0(&folded).to_bits()
+        ),
+        "a second untilt folded again"
+    );
+
+    // (5) A later tilt about the folded view's pivot keeps the pin.
+    #[cfg_attr(not(feature = "controls"), allow(unused_mut))]
+    let mut later = un.clone();
+    #[cfg(feature = "controls")]
+    if variant == OffCentre::StaleOffsets {
+        later.pivot = Some(engine::path::Pivot {
+            d0: pivot.d0,
+            ..kept
+        });
+    }
+    let later = tilt(&later, &folded, sheet(20.0, 0.0, MASS));
+    let [u, w] = at_window(&later, OFF);
+    assert_pinned(
+        &shown::decode(&later, &folded, u, w).ic,
+        &found.ic,
+        held,
+        "the pinned pixel moved after a tilt",
+    );
+    let _ = zero;
+}
+
+#[test]
+fn curved_pivot_off_centre() {
+    check_off_centre(OffCentre::Object);
+}
+
+negative_control!(
+    curved_pivot_off_centre,
+    "a tilt about the window's centre with the off-centre pin",
+    expected = "the pinned pixel moved after step",
+    check_off_centre(OffCentre::AboutCentre)
+);
+
+#[test]
+fn curved_pivot_off_centre_folds_offsets() {
+    check_off_centre(OffCentre::Object);
+}
+
+negative_control!(
+    curved_pivot_off_centre_folds_offsets,
+    "an untilt that only zeroes the angles",
+    expected = "d0 is not [-0, -0] after the untilt",
+    check_off_centre(OffCentre::NoFold)
+);
+
+#[test]
+fn curved_pivot_off_centre_recentres() {
+    check_off_centre(OffCentre::Object);
+}
+
+negative_control!(
+    curved_pivot_off_centre_recentres,
+    "an untilt that folds the slice and leaves the window",
+    expected = "the pinned pixel moved after the untilt",
+    check_off_centre(OffCentre::NoWindow)
+);
+
+#[test]
+fn curved_pivot_off_centre_later_tilt() {
+    check_off_centre(OffCentre::Object);
+}
+
+negative_control!(
+    curved_pivot_off_centre_later_tilt,
+    "a later tilt that starts from the old d0",
+    expected = "the pinned pixel moved after a tilt",
+    check_off_centre(OffCentre::StaleOffsets)
+);
+
+#[test]
+fn curved_pivot_off_centre_released() {
+    check_released(OffCentre::Object);
+}
+
+negative_control!(
+    curved_pivot_off_centre_released,
+    "a record cleared by unlock",
+    expected = "the centred lock inherits no offset",
+    check_released(OffCentre::ClearedOnUnlock)
+);
+
+/// An off-centre lock placed and released, then a centred lock: the record outlives the unlock, the centred lock's offsets
+/// are the ones the view places the centre pixel at, and its untilt keeps the centre pixel on its state.
+fn check_released(variant: OffCentre) {
+    use engine::lock::FrozenControls;
+    let chart = invariant_le();
+    let tol = engine::lookup::Tolerances::register(128.0 * f64::EPSILON);
+    let lockable = path_shim::lockable(&chart);
+    let a = free(&chart, window([0.45, 0.55], 0.25));
+    let a = tilt(&a, &chart, sheet(25.0, 0.0, MASS));
+    let (locked, _) = Segment::lock_on_tilted(&a, &chart, &lockable, (OFF[0], OFF[1]), &tol)
+        .expect("a lock off the centre");
+    // A later tilt about the pin: the centre pixel no longer sits at the offsets the first tilt gave it.
+    let turned = tilt(locked.b(), &chart, sheet(-40.0, 10.0, MASS));
+    #[cfg_attr(not(feature = "controls"), allow(unused_mut))]
+    let mut released = Segment::unlock(&turned).expect("an unlock").b().clone();
+    assert_eq!(released.pivot, turned.pivot, "unlock changed the record");
+    #[cfg(feature = "controls")]
+    if variant == OffCentre::ClearedOnUnlock {
+        released.pivot = None;
+    }
+    let _ = variant;
+    let [u, v] = at_window(&released, [0.5, 0.5]);
+    let (_, shift) = shown::at(&released, u, v).expect("a tilted view places the pixel");
+    let (seg, found) = Segment::lock_on_tilted(&released, &chart, &lockable, (0.5, 0.5), &tol)
+        .expect("a centred lock");
+    let inherited = seg.b().pivot.expect("a record").d0;
+    assert_ne!(inherited, [0.0, 0.0], "the centred lock inherits no offset");
+    assert_eq!(
+        bits2(inherited),
+        bits2([shift.dx, shift.dy]),
+        "the centred lock's offsets are not the placed ones"
+    );
+    let read = |k: u32| chart.frozen().get(k as usize).copied();
+    let (un, folded, held) = Segment::untilt(seg.b(), &chart, read).expect("an untilt");
+    let [u, w] = at_window(un.b(), [0.5, 0.5]);
+    assert_pinned(
+        &shown::decode(un.b(), &folded, u, w).ic,
+        &found.ic,
+        held,
+        "the centre pixel moved after the untilt",
+    );
+}

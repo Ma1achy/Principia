@@ -119,6 +119,16 @@ pub struct Pivot {
     pub d0: [f64; 2],
 }
 
+/// The slice centre's potential `U₀` of `chart`: what a linear energy axis reads its range from, `E ∈ [U₀, U₀ + K_max]`.
+/// An untilt that folds hidden offsets into the slice centre changes it once, and the readout shows the change
+/// (`before → after`); a second untilt folds nothing and changes nothing.
+pub fn centre_u0<C: crate::lock::FrozenControls>(chart: &C) -> f64 {
+    kernel::chart::energy::centre_potential::<kernel::generated::links::Defaults, f64>(
+        &chart.frozen(),
+        &kernel::generated::links::LinkParams::DEFAULT,
+    )
+}
+
 /// R-920's slider span of a chart's hidden coordinate: a length, fixed per chart from its home window, that R-507 U1
 /// divides a tilt's hidden offset by. Never read from a view.
 pub trait SliderSpan: Hidden {
