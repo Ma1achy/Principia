@@ -22,8 +22,7 @@ use render::present::{self, Rgb};
 use validation::gpu::GpuHarness;
 use validation::negative_control;
 
-#[path = "support/palettes.rs"]
-mod palettes;
+use super::palettes;
 
 /// The bound on the OKLab distance between a 4 × 4 block's mean colour, averaged in linear light, and `DBG_NOT_YET`: a
 /// quarter of each block is the lighter dot, which lifts the mean 0.079 in OKLab lightness with R-434's `#909090` dots

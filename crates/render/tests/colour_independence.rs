@@ -30,8 +30,7 @@ use validation::gpu::GpuHarness;
 use validation::negative_control;
 use validation::synthetic::Synthetic;
 
-#[path = "support/outcome_modes.rs"]
-mod modes;
+use super::outcome_modes as modes;
 use modes::{event, greyscale, hue, hue_colour, stain, Mode, K};
 
 /// The slice's side in samples, and each tile's side in pixels.

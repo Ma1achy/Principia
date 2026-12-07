@@ -2,6 +2,8 @@
 name = "render"
 version.workspace = true
 edition.workspace = true
+# The integration tests are the binaries named below; `tests/cpu.rs` fails on a file none of them reaches.
+autotests = false
 publish.workspace = true
 
 [dependencies]
@@ -60,6 +62,24 @@ jsonschema = { version = "0.58", default-features = false }
 # The shared proptest configuration's runner (validation::prop), for the embedding's survives suite
 # (principia_dd_image_embedding.md §7), whose PNG round trip uses the png crate of [dependencies].
 proptest = "1.11"
+
+[[test]]
+name = "cpu"
+path = "tests/cpu.rs"
+
+[[test]]
+name = "gpu"
+path = "tests/gpu.rs"
+
+# Re-runs its own binary and kills the children by signal, so it cannot share a process with other tests.
+[[test]]
+name = "pipeline_teardown"
+path = "tests/pipeline_teardown.rs"
+
+# The allowance gate is process-wide state, and a test destroys its device.
+[[test]]
+name = "other_peoples_shaders"
+path = "tests/other_peoples_shaders.rs"
 
 # Under `controls`, each `negative_control!` in render's tests compiles as a test (R-176).
 [features]

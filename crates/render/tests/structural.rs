@@ -26,8 +26,7 @@ use validation::gpu::{BindingKind, GpuHarness};
 use validation::negative_control;
 use validation::synthetic::simstate_words;
 
-#[path = "support/palettes.rs"]
-mod palettes;
+use super::palettes;
 
 const CONTEXT: &str = include_str!("../shaders/wgsl/stain/context.wgsl");
 const EDGE_LINE: &str = include_str!("../shaders/wgsl/frag/post/edge_line.wgsl");

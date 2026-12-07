@@ -36,12 +36,10 @@ use validation::golden_scene::{
 use validation::gpu::GpuHarness;
 use validation::negative_control;
 
-#[path = "support/outcome_modes.rs"]
-mod modes;
+use super::outcome_modes as modes;
 use modes::{event, greyscale, hue, Mode, K};
 
-#[path = "support/decoder_cases.rs"]
-mod decoder_cases;
+use super::decoder_cases;
 use decoder_cases::{case_chart, raised, CASES};
 
 /// The canvas background the renders take, linear RGB: a value of this file's own, exact in f32 and no palette's.

@@ -22,8 +22,7 @@ use render::print::registry::{Category, CostClass, MotionPolicy, Registry, Unit,
 use render::print::{shipped, NODES};
 use validation::negative_control;
 
-#[path = "support/print_fixtures.rs"]
-mod support;
+use super::print_fixtures as support;
 
 // ----- every field -----
 

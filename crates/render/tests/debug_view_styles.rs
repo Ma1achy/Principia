@@ -37,8 +37,7 @@ use validation::golden_scene::{
 use validation::gpu::GpuHarness;
 use validation::negative_control;
 
-#[path = "support/palettes.rs"]
-mod palettes;
+use super::palettes;
 
 /// The canvas background the renders take, linear RGB, a value of this file's own.
 const BG: [f32; 3] = [0.25, 0.125, 0.0625];
