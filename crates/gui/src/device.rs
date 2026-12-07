@@ -62,3 +62,133 @@ pub fn default_background() -> [u8; 3] {
     let [r, g, b, _] = crate::app::clear_colour(&eframe::egui::Visuals::dark()).to_array();
     [r, g, b]
 }
+
+/// What the device check reads of an adapter: the facts, so the check is a function of them and runs without a device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdapterFacts {
+    /// The adapter's name as the driver gives it.
+    pub name: String,
+    /// What kind of adapter it is: a software renderer is [`wgpu::DeviceType::Cpu`].
+    pub kind: wgpu::DeviceType,
+    /// The adapter's `max_storage_buffer_binding_size`, in bytes.
+    pub storage_binding: u64,
+}
+
+impl AdapterFacts {
+    /// The facts of `adapter`: on the web, what WebGPU reports of it, which is what the page's check uses.
+    pub fn of(adapter: &wgpu::Adapter) -> Self {
+        let info = adapter.get_info();
+        Self {
+            name: info.name,
+            kind: info.device_type,
+            storage_binding: adapter.limits().max_storage_buffer_binding_size,
+        }
+    }
+}
+
+/// Why an adapter is weak.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weakness {
+    /// A software renderer: it runs on the CPU whatever the app asks of it.
+    Software,
+    /// Its storage binding cannot hold the largest tile the app offers; it holds `held` samples.
+    SmallBuffers { held: usize },
+}
+
+/// What the check found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+    /// No adapter.
+    NoGpu,
+    /// An adapter the app should not compute on.
+    Weak(Weakness),
+    /// An adapter fit for the compute path.
+    Capable,
+}
+
+/// The device check's answer: what was found and the tier it puts the app on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Check {
+    pub found: Found,
+    /// The adapter's name, where there is one.
+    pub adapter: Option<String>,
+    pub settings: engine::contract::quality::QualitySettings,
+}
+
+/// The device check, one function of the adapter's facts (none: no adapter). No adapter and a weak one are the CPU
+/// tier, a capable one the GPU tier. An adapter is weak if it is a software renderer, or if its storage binding cannot
+/// hold the largest tile the app offers (`crate::real::TILE_RESOLUTIONS`' last, squared): the tile would be computed
+/// and not drawn. Don't add a speed measure here: a number from a device probe is not a fact of the adapter, and the
+/// check must not vary between runs.
+pub fn check(facts: Option<&AdapterFacts>) -> Check {
+    use engine::contract::quality::{DeviceTier, QualitySettings};
+    let found = match facts {
+        None => Found::NoGpu,
+        Some(f) if f.kind == wgpu::DeviceType::Cpu => Found::Weak(Weakness::Software),
+        Some(f) => {
+            let held = crate::real::samples_held(f.storage_binding);
+            let largest = crate::real::TILE_RESOLUTIONS.last().copied().unwrap_or(1);
+            if held < largest * largest {
+                Found::Weak(Weakness::SmallBuffers { held })
+            } else {
+                Found::Capable
+            }
+        }
+    };
+    let tier = match found {
+        Found::Capable => DeviceTier::Gpu,
+        Found::NoGpu | Found::Weak(_) => DeviceTier::Cpu,
+    };
+    Check {
+        found,
+        adapter: facts.map(|f| f.name.clone()),
+        settings: QualitySettings { tier },
+    }
+}
+
+impl Check {
+    /// Whether the app asks before it computes: on the CPU tier, which is no GPU and a weak one.
+    pub fn prompts(&self) -> bool {
+        self.settings.tier == engine::contract::quality::DeviceTier::Cpu
+    }
+
+    /// The prompt's labels and values.
+    pub fn rows(&self) -> Vec<(&'static str, String)> {
+        let found = self.adapter.clone().unwrap_or_else(|| "No GPU".to_owned());
+        let mut rows = vec![("Found", found)];
+        match self.found {
+            Found::Weak(Weakness::Software) => rows.push(("Type", "Software renderer".to_owned())),
+            Found::Weak(Weakness::SmallBuffers { held }) => {
+                rows.push(("Largest field", format!("{held} samples")))
+            }
+            Found::NoGpu | Found::Capable => {}
+        }
+        rows.push(("Computes on", "CPU".to_owned()));
+        rows
+    }
+}
+
+/// The prompt's one note.
+pub const PROMPT_NOTE: &str = "Computing on the CPU can be slow.";
+
+/// The environment variable that replaces the adapter's facts at the window's start, for tests and screenshots only:
+/// `none`, `weak` or `capable`.
+pub const CHECK_VAR: &str = "PRIN_DEVICE_CHECK";
+
+/// The facts the check reads at start: `value` (of [`CHECK_VAR`]) replaces the adapter's `real` facts, unset keeps them.
+pub fn facts_for(value: Option<&str>, real: AdapterFacts) -> Result<Option<AdapterFacts>, String> {
+    let named = |kind, storage_binding| AdapterFacts {
+        name: "Test adapter".to_owned(),
+        kind,
+        storage_binding,
+    };
+    match value {
+        None => Ok(Some(real)),
+        Some("none") => Ok(None),
+        Some("weak") => Ok(Some(named(wgpu::DeviceType::Cpu, real.storage_binding))),
+        Some("capable") => Ok(Some(named(wgpu::DeviceType::DiscreteGpu, u64::MAX))),
+        Some(other) => Err(format!(
+            "{CHECK_VAR}={other:?} is not a device check; set it to none, weak or capable"
+        )),
+    }
+}

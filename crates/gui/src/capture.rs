@@ -531,8 +531,13 @@ pub fn shoot_real(
     screen: &str,
     shaders: crate::shaders::Shaders,
     tile_overlay: bool,
+    check: Option<&crate::device::Check>,
+    light: bool,
 ) -> Shot {
     let mut app = crate::app::App::new(side, FORMAT).with_shaders(shaders);
+    if let Some(check) = check {
+        app = app.with_device_check(check);
+    }
     if tile_overlay {
         let overlays = engine::contract::render_state::Overlays {
             tile_bounds: true,
@@ -549,6 +554,9 @@ pub fn shoot_real(
         app.view.mode = engine::contract::view_ui::Mode::Stain;
     }
     let mut headless = Headless::new(SIZE, PIXELS_PER_POINT);
+    if light {
+        headless.ctx.set_theme(egui::Theme::Light);
+    }
     for _ in 0..2 {
         let _ = headless.frame(&mut app, Vec::new());
         app.shaders.wait();
@@ -726,7 +734,7 @@ pub fn write(shot: &Shot, out: &Path) -> Result<(), String> {
 }
 
 /// The capture command's arguments, after `capture`: `--screen <screen> --steps <steps> --out <dir>`, and
-/// `--shaders <dir>`, and on the real engine `--tile <N>`.
+/// `--shaders <dir>`, and on the real engine `--tile <N>` and `--theme light|dark`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Args {
     /// The screen.
@@ -739,13 +747,15 @@ pub struct Args {
     pub shaders: Option<std::path::PathBuf>,
     /// The real engine's tile resolution `N` to shoot with its debug overlay on; none shoots the opening tile.
     pub tile: Option<usize>,
+    /// The real engine's screenshot in the light theme (`--theme light`), for the screenshots; the app is dark.
+    pub light: bool,
 }
 
 impl Args {
     /// Parses `args`; `--steps` may be empty or left out, and each flag is given once.
     pub fn parse(args: &[String]) -> Result<Self, String> {
-        let (mut screen, mut steps, mut out, mut shaders, mut tile) =
-            (None, None, None, None, None);
+        let (mut screen, mut steps, mut out, mut shaders, mut tile, mut theme) =
+            (None, None, None, None, None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let slot = match flag.as_str() {
@@ -754,6 +764,7 @@ impl Args {
                 "--out" => &mut out,
                 "--shaders" => &mut shaders,
                 "--tile" => &mut tile,
+                "--theme" => &mut theme,
                 other => return Err(format!("capture: unknown argument `{other}`")),
             };
             let value = it
@@ -775,6 +786,13 @@ impl Args {
             steps: Step::parse_list(steps.as_deref().unwrap_or(""))?,
             out: out.ok_or("capture: --out is required")?.into(),
             shaders: shaders.map(Into::into),
+            light: match theme.as_deref() {
+                None | Some("dark") => false,
+                Some("light") => true,
+                Some(other) => {
+                    return Err(format!("capture: --theme is light or dark, not `{other}`"))
+                }
+            },
             tile: tile
                 .map(|n| {
                     n.parse::<usize>()

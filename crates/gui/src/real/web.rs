@@ -49,6 +49,17 @@ impl Start {
         Ok(Self { sim, render, first })
     }
 
+    /// The page's start with nothing computed: the capture view over a blank first picture, so that no march starts
+    /// before the device prompt's OK. The tile's pass is marched by the frames that follow it.
+    pub fn opening() -> Self {
+        let (sim, render) = capture_view();
+        Self {
+            sim,
+            render,
+            first: super::blank(),
+        }
+    }
+
     /// The first picture's field: what the page draws until a later pass replaces it.
     pub fn first(&self) -> &Payload {
         &self.first

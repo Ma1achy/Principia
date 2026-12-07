@@ -82,6 +82,15 @@ Each leg covers the others' blind spot. **Limits gate (anti-crash), probe measur
 
 *12 Nov 2026 (R-926 items 5 and 6; the chart audit's F16):* the probe gains a CPU-evaluator leg, samples per second per core on the slice charts, and the cost model a CPU term; its values come from measurement (M-A, TASK-M2-89). The steps above stand as written for the GPU leg.
 
+### The CPU tier and the weak-device rule
+
+The lowest tier is the CPU backend. Two outcomes of the check put the app on it: no adapter, and a weak one. An adapter
+is weak if it is a software renderer (adapter type CPU), or if its `max_storage_buffer_binding_size` holds fewer
+samples than the largest tile the app offers (a tile the device cannot bind would be computed and not drawn). The rule
+reads adapter facts only, so the check is one function of them and runs without a device; on the web the facts are what
+WebGPU reports, and no adapter counts as no GPU. On either outcome the app shows one prompt (what was found, that it
+computes on the CPU, OK) before its first compute. Until the GPU backend is wired in, every tier computes on the CPU.
+
 ### The five ways the probe can lie (guard each)
 1. **Cost is wildly non-uniform** across the manifold (smooth interior vs Burrau close-encounter = 1–2 orders of magnitude). A random quad is not representative → profile a **spread** (cheap + expensive), calibrate to a **high percentile**, size for the worst.
 2. **Under-counting co-computations** — probe must run the **real trajectory count** (`2(E+1)`, shadows + ensemble), or probe base × known factor.

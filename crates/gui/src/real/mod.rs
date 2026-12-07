@@ -69,6 +69,26 @@ pub fn tile_resolution(n: usize, max: usize) -> usize {
         .unwrap_or(TILE_RESOLUTIONS[0])
 }
 
+/// How many samples of a field the widest of its record buffers holds within `binding` bytes, the device's
+/// `max_storage_buffer_binding_size`.
+pub fn samples_held(binding: u64) -> usize {
+    let widest = Records::strides(stain::TIER)
+        .map(|s| s.into_iter().max().unwrap_or(1))
+        .unwrap_or(1);
+    usize::try_from(binding).unwrap_or(usize::MAX) / widest
+}
+
+/// What a canvas opens on where nothing has been computed: the smallest tile's samples all at the default outcome. The
+/// first frame after the device prompt's OK replaces it; computing it instead would start the compute before the OK.
+pub fn blank() -> Payload {
+    let n = TILE_RESOLUTIONS[0];
+    let field = Field {
+        size: [n; 2],
+        outcomes: vec![Default::default(); n * n],
+    };
+    Payload::outcomes(field).expect("a blank field of the smallest tile is a valid payload")
+}
+
 /// The field of `sim`'s chart over its window, `size` samples, through `backend`: the one call the GUI makes for it.
 pub fn compute(
     backend: &dyn FieldBackend,
@@ -497,11 +517,7 @@ impl RealCanvas {
 
     /// How many samples a field may have to be drawn: the most one of its record buffers can bind on this device.
     pub fn max_samples(&self) -> usize {
-        let tier = stain::TIER;
-        let widest = Records::strides(tier)
-            .map(|s| s.into_iter().max().unwrap_or(1))
-            .unwrap_or(1);
-        self.context.device.limits().max_storage_buffer_binding_size as usize / widest
+        samples_held(self.context.device.limits().max_storage_buffer_binding_size)
     }
 
     /// The next draws show `payload`, a newer pass of the field: swapped in whole, never drawn half way.
