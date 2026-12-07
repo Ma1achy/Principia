@@ -12,6 +12,7 @@ use engine::contract::canvas::Canvas;
 use engine::contract::interface::EngineInterface;
 use engine::contract::log::{Severity, Source};
 use engine::contract::profile::Trace;
+use engine::contract::quality::DeviceTier;
 use engine::contract::render_state::RenderState;
 use engine::contract::sample::Sample;
 use engine::contract::sim_config::{Latent, Plane, SimConfig};
@@ -61,6 +62,20 @@ pub trait EngineSide {
     /// The tile's texel resolution `N`, told each frame before [`EngineSide::show_span`]. Nothing by default: the mock
     /// has no tile.
     fn set_tile_resolution(&mut self, _n: usize) {}
+
+    /// Whether a GPU backend can be switched to. None by default: the mock has no backend.
+    fn has_gpu(&self) -> bool {
+        false
+    }
+
+    /// Where the field is computed now.
+    fn backend(&self) -> DeviceTier {
+        DeviceTier::Cpu
+    }
+
+    /// Switches the field to `tier`, recomputing it from `t = 0` where that is a change; the GPU's is refused where
+    /// there is none. Nothing by default.
+    fn set_backend(&mut self, _tier: DeviceTier) {}
 
     /// Where the tile drawn is on the figure and what it is, for the debug overlay; `None` where there is none.
     fn tile_overlay(&self) -> Option<TileOverlay> {
@@ -228,6 +243,8 @@ pub struct RealSide {
     stepped: Option<crate::real::stepped::Stepped>,
     /// The tile's texel resolution `N`, as the control last set it.
     tile_n: usize,
+    /// Where the field is computed: the service's tier, kept here for the cache's key.
+    tier: DeviceTier,
     /// The sim key the tile is computed under: the key as it stood when the tile was last anchored. A pan or a zoom of
     /// the view leaves it, and so the tile's samples, as they are; any other edit anchors a new tile on the view.
     anchor: Option<SimConfig>,
@@ -258,6 +275,7 @@ impl RealSide {
             service: None,
             stepped: None,
             tile_n: crate::real::TILE_N,
+            tier: DeviceTier::Cpu,
             anchor: None,
             drawn: None,
             cache: TileCache::default(),
@@ -288,6 +306,7 @@ impl RealSide {
             service: None,
             stepped: None,
             tile_n: crate::real::TILE_N,
+            tier: DeviceTier::Cpu,
             anchor: None,
             drawn: Some(drawn),
             cache: TileCache::default(),
@@ -355,7 +374,7 @@ impl RealSide {
         let view = self.store.sim().clone();
         let tile = self.tile();
         let anchor = self.anchored(&view, restart);
-        let key = TileKey::new(&anchor, &tile);
+        let key = TileKey::new(&anchor, &tile).on(self.tier);
         let sim = tile.sim(&anchor);
         let size = tile.size();
         if restart || self.followed.as_ref() != Some(&key) {
@@ -364,13 +383,7 @@ impl RealSide {
             if !restart && self.show_cached(&key, tile, &sim) {
                 return;
             }
-            self.pending = Some((
-                key,
-                FieldKey {
-                    sim: sim.clone(),
-                    size,
-                },
-            ));
+            self.pending = Some((key, FieldKey::new(&sim, size, self.tier)));
         }
         let mut started = restart;
         if let Some(service) = &self.service {
@@ -413,10 +426,7 @@ impl RealSide {
         self.pending = None;
         self.failure = None;
         let frame = Frame {
-            key: FieldKey {
-                sim: sim.clone(),
-                size,
-            },
+            key: FieldKey::new(sim, size, self.tier),
             epoch: 0,
             size,
             body,
@@ -460,6 +470,16 @@ impl RealSide {
             (None, None) => return,
         };
         if let Some(failure) = failure {
+            if self.tier == DeviceTier::Gpu {
+                // The CPU is the tier below: a GPU that cannot compute the field hands it over, saying why.
+                self.note(
+                    Severity::Warn,
+                    Source::Integrator,
+                    format!("the GPU field: {failure} · computing on the CPU"),
+                );
+                self.set_backend(DeviceTier::Cpu);
+                return;
+            }
             self.failure = Some(failure.to_string());
             self.note(
                 Severity::Error,
@@ -621,6 +641,28 @@ impl EngineSide for RealSide {
     }
 
     fn recompute(&mut self) {
+        self.restart = true;
+    }
+
+    fn has_gpu(&self) -> bool {
+        self.service.as_ref().is_some_and(FieldService::has_gpu)
+    }
+
+    fn backend(&self) -> DeviceTier {
+        self.tier
+    }
+
+    /// A change of backend is a new key: the service's tier moves, the cache's key follows it, and the next frame
+    /// restarts the job over the cache, so the field is computed again from the initial conditions on the new backend
+    /// and kept under its own entry. Don't show a cached tile of the other backend: the switch asks for this one's.
+    fn set_backend(&mut self, tier: DeviceTier) {
+        let Some(service) = &self.service else {
+            return;
+        };
+        if tier == self.tier || !service.set_tier(tier) {
+            return;
+        }
+        self.tier = tier;
         self.restart = true;
     }
 

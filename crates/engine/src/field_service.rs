@@ -32,6 +32,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::contract::quality::DeviceTier;
 use crate::contract::sim_config::SimConfig;
 use crate::field::{Cancel, Field, FieldBackend, FieldError, Stored};
 
@@ -161,29 +162,41 @@ impl Faults {
     }
 }
 
-/// The key a job is for: the sim key and the target size, and nothing a render-side edit reaches.
+/// The key a job is for: the sim key, the target size and the backend that computes it, and nothing a render-side edit
+/// reaches. The backend is in the key because a CPU field and a GPU field of one sim key are different fields (f32 on
+/// two arithmetics): a switch is a new key, which starts a job, and a frame says which backend made it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldKey {
     /// The sim key.
     pub sim: SimConfig,
     /// The target size, `[w, h]` samples.
     pub size: [usize; 2],
+    /// Where it is computed.
+    pub tier: DeviceTier,
+}
+
+impl FieldKey {
+    /// The key of `sim` at `size` samples on `tier`.
+    pub fn new(sim: &SimConfig, size: [usize; 2], tier: DeviceTier) -> Self {
+        Self {
+            sim: sim.clone(),
+            size,
+            tier,
+        }
+    }
 }
 
 /// The one view-changed trigger, shared by every backend's driver (this service's worker thread, and the browser's
-/// per-frame march): a job starts where the sim key or the target size differs from the last request's, or on a restart.
+/// per-frame march): a job starts where the sim key, the target size or the backend differs from the last request's, or
+/// on a restart.
 #[derive(Default)]
 pub struct Trigger {
     last: Option<FieldKey>,
 }
 
 impl Trigger {
-    /// Whether a request for `sim` at `size` starts a job; the request becomes the last one where it does.
-    pub fn fires(&mut self, sim: &SimConfig, size: [usize; 2], restart: bool) -> bool {
-        let key = FieldKey {
-            sim: sim.clone(),
-            size,
-        };
+    /// Whether a request for `key` starts a job; the request becomes the last one where it does.
+    pub fn fires(&mut self, key: FieldKey, restart: bool) -> bool {
         if self.last.as_ref() == Some(&key) && !restart {
             return false;
         }
@@ -191,12 +204,9 @@ impl Trigger {
         true
     }
 
-    /// Makes the request for `sim` at `size` the last one without starting a job: its field is already in hand.
-    pub fn settle(&mut self, sim: &SimConfig, size: [usize; 2]) {
-        self.last = Some(FieldKey {
-            sim: sim.clone(),
-            size,
-        });
+    /// Makes the request for `key` the last one without starting a job: its field is already in hand.
+    pub fn settle(&mut self, key: FieldKey) {
+        self.last = Some(key);
     }
 
     /// Whether `key` is the last one requested.
@@ -218,6 +228,9 @@ struct Job {
 
 #[derive(Default)]
 struct State {
+    /// The backend new requests ask for, [`FieldService::set_tier`]: read when a request is made and kept in its key,
+    /// never when the worker starts it, so a job runs on the backend it was asked for whatever has been set since.
+    tier: DeviceTier,
     /// The key last requested.
     trigger: Trigger,
     /// The count of requests started and cancels: a result of an older epoch is never delivered.
@@ -260,27 +273,66 @@ impl Shared {
     }
 }
 
+/// The backends of a service: the CPU's, always, and the GPU's where the device can run one.
+struct Backends {
+    cpu: Arc<dyn FieldBackend>,
+    gpu: Option<Arc<dyn FieldBackend>>,
+}
+
+impl Backends {
+    /// The backend of `tier`; none where the GPU's was not given.
+    fn of(&self, tier: DeviceTier) -> Option<&dyn FieldBackend> {
+        match tier {
+            DeviceTier::Cpu => Some(self.cpu.as_ref()),
+            DeviceTier::Gpu => self.gpu.as_deref(),
+        }
+    }
+}
+
 /// The field service ([the module](self)).
 pub struct FieldService {
     shared: Arc<Shared>,
     worker: Option<std::thread::JoinHandle<()>>,
     faults: Faults,
+    has_gpu: bool,
 }
 
 impl FieldService {
-    /// A service computing through `backend`.
+    /// A service computing through `backend`, on the CPU tier.
     pub fn new(backend: Arc<dyn FieldBackend>) -> Self {
-        Self::start(backend, Faults::default())
+        Self::start(backend, None, Faults::default())
+    }
+
+    /// A service with the CPU's `cpu` and, where the device can run one, the GPU's `gpu`: [`FieldService::set_tier`]
+    /// picks the one new requests ask for.
+    pub fn with_gpu(cpu: Arc<dyn FieldBackend>, gpu: Arc<dyn FieldBackend>) -> Self {
+        Self::start(cpu, Some(gpu), Faults::default())
     }
 
     /// A service with `fault` in it: a control's.
     #[cfg(feature = "controls")]
     pub fn faulty(backend: Arc<dyn FieldBackend>, fault: Fault) -> Self {
         let faults = Faults { fault: Some(fault) };
-        Self::start(backend, faults)
+        Self::start(backend, None, faults)
     }
 
-    fn start(backend: Arc<dyn FieldBackend>, faults: Faults) -> Self {
+    /// [`FieldService::with_gpu`] with `fault` in it: a control's.
+    #[cfg(feature = "controls")]
+    pub fn faulty_with_gpu(
+        cpu: Arc<dyn FieldBackend>,
+        gpu: Arc<dyn FieldBackend>,
+        fault: Fault,
+    ) -> Self {
+        Self::start(cpu, Some(gpu), Faults { fault: Some(fault) })
+    }
+
+    fn start(
+        cpu: Arc<dyn FieldBackend>,
+        gpu: Option<Arc<dyn FieldBackend>>,
+        faults: Faults,
+    ) -> Self {
+        let has_gpu = gpu.is_some();
+        let backends = Backends { cpu, gpu };
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             changed: Condvar::new(),
@@ -289,14 +341,36 @@ impl FieldService {
             let shared = Arc::clone(&shared);
             std::thread::Builder::new()
                 .name("principia-field".into())
-                .spawn(move || work(&shared, backend.as_ref(), faults))
+                .spawn(move || work(&shared, &backends, faults))
                 .expect("the field service's worker thread")
         };
         Self {
             shared,
             worker: Some(worker),
             faults,
+            has_gpu,
         }
+    }
+
+    /// Whether the service has a GPU backend to ask.
+    pub fn has_gpu(&self) -> bool {
+        self.has_gpu
+    }
+
+    /// The backend new requests ask for.
+    pub fn tier(&self) -> DeviceTier {
+        self.shared.lock().tier
+    }
+
+    /// Makes `tier` the backend new requests ask for. Nothing starts here: the next request carries the new key, and a
+    /// key that differs by its backend starts a job like any other. Refused (`false`, nothing changed) for the GPU's
+    /// where the service has none.
+    pub fn set_tier(&self, tier: DeviceTier) -> bool {
+        if tier == DeviceTier::Gpu && !self.has_gpu {
+            return false;
+        }
+        self.shared.lock().tier = tier;
+        true
     }
 
     /// Asks for the field of `sim` at `size` samples: a job starts, the older one cancelled, where the key differs
@@ -315,13 +389,10 @@ impl FieldService {
         if self.faults.no_trigger() && st.trigger.started() {
             return false;
         }
-        if !st.trigger.fires(sim, size, restart) {
+        let key = FieldKey::new(sim, size, st.tier);
+        if !st.trigger.fires(key.clone(), restart) {
             return false;
         }
-        let key = FieldKey {
-            sim: sim.clone(),
-            size,
-        };
         self.supersede(&mut st);
         let cancel = Cancel::new();
         cancel.expect((size[0] * size[1]) as u64);
@@ -341,7 +412,8 @@ impl FieldService {
     /// older key the last one, which then never recomputes.
     pub fn settle(&self, sim: &SimConfig, size: [usize; 2]) {
         let mut st = self.shared.lock();
-        st.trigger.settle(sim, size);
+        let key = FieldKey::new(sim, size, st.tier);
+        st.trigger.settle(key);
         self.supersede(&mut st);
         drop(st);
         self.shared.changed.notify_all();
@@ -469,7 +541,7 @@ impl Drop for FieldService {
 }
 
 /// The worker: takes the waiting job and runs it, until the service is dropped.
-fn work(shared: &Shared, backend: &dyn FieldBackend, faults: Faults) {
+fn work(shared: &Shared, backends: &Backends, faults: Faults) {
     loop {
         let job = {
             let mut st = shared.lock();
@@ -484,7 +556,7 @@ fn work(shared: &Shared, backend: &dyn FieldBackend, faults: Faults) {
                 st = shared.changed.wait(st).expect("the field service's lock");
             }
         };
-        run(shared, backend, &job, faults);
+        run(shared, backends, &job, faults);
         let mut st = shared.lock();
         st.running = None;
         st.cancelled_at = None;
@@ -524,8 +596,15 @@ fn job_body(
 }
 
 /// `job` through `backend`, its result delivered if its key and epoch are still the current ones.
-fn run(shared: &Shared, backend: &dyn FieldBackend, job: &Job, faults: Faults) {
-    let body = match job_body(backend, &job.key, &job.cancel) {
+fn run(shared: &Shared, backends: &Backends, job: &Job, faults: Faults) {
+    let body = match backends.of(job.key.tier).map_or_else(
+        || {
+            Err(JobError::Refused(FieldError::Pipeline(
+                "no GPU backend on this device".to_owned(),
+            )))
+        },
+        |backend| job_body(backend, &job.key, &job.cancel),
+    ) {
         Ok(Some(body)) => body,
         Ok(None) => return stopped(shared),
         Err(error) => {

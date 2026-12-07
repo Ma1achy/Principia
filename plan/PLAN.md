@@ -51,8 +51,16 @@ a pan or zoom moves the tile on the figure and recomputes nothing, while any oth
 a chart choice) or Recompute anchors a new tile; a resize of the figure changes no texel. `engine::tile` holds the
 address, the rectangle, the texel mappings and the view's map of the plane, `gui::real::tile` the screen's pixel ↔ view
 pair and the tile's placement; the "tile bounds" overlay draws the border, the texel grid where texels are at least six
-pixels wide, and the address. The browser build runs the same tile through its stepped backend. **The tile cache** (`engine::tile::cache`) keeps each
-computed tile under `(sim key, quad address, N)`, the sim key with the anchor's window reset since the address is the
+pixels wide, and the address. The browser build runs the same tile through its stepped backend. **The backend**: a tile is computed on the CPU or on
+the GPU. The device tier picks the first, and the Run window's "Computes on" choice switches it; switching to the CPU warns that it may be slower, and either way
+the tile recomputes from `t = 0`, the backend being part of the job's key and of the tile cache's. The GPU backend
+(`engine::field::gpu`) marches the tile through the flat grid on the sim key's own integrator pair, one row of quads a submission so the
+cancel flag and the progress count move per row, and a GPU that fails hands the field to the CPU with a note. The
+modules it reads are SPIR-V's WGSL translations, one a variant, loaded when that variant is first marched: a release archive carries
+them in `spirv` beside the binary (built once, on a hosted runner), and the Pages site ships each in its own `spirv`
+folder, fetched only when selected; the browser's GPU field waits on an async march (the browser tile is computed on its
+stepped CPU backend until then). **The tile cache** (`engine::tile::cache`) keeps each
+computed tile under `(sim key, quad address, N, backend)`, the sim key with the anchor's window reset since the address is the
 rectangle; `RealSide` looks the tile up when the key changes, draws a hit on that frame with no pass (the field service
 and the stepped backend are told the key stands, `settle`) and keeps each finished pass. A least-recently-used byte
 budget (`TILE_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts; only whole `N × N` tiles are kept, and
@@ -250,7 +258,7 @@ only integrates the starting systems the CPU hands it.
 - The precompile rule and the bounded monomorphisation set (TASK-M4-07)
 - The sim key, the render key and resolve() (TASK-M4-08)
 - Bounded dispatch: chunked marches that return before a watchdog (TASK-M4-09)
-- The fixed-timestep frame loop over the flat grid (TASK-M4-10)
+- The GPU field in the app (the CPU/GPU switch, the shipped modules) and the fixed-timestep frame loop over the flat grid (TASK-M4-10)
 - Checkerboard march: a per-pixel phase mask over whole sample bundles (TASK-M4-11)
 - Checkerboard self-erasing: catch-up at rest, the three-state control and export force-off (TASK-M4-12)
 - FTLE on the GPU: the f32 shadow form and the horizon map (TASK-M4-13)

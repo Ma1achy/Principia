@@ -40,6 +40,9 @@ Commands:
                                   entry is whole (the fragment snippets still checked against its SPIR-V), and
                                   storing them there after a build; plain build-kernel does the same with
                                   PRIN_KERNEL_CACHE=<dir> set, as CI sets it (TASK-M0-77)
+  ship-modules --from <dir> --to <dir>
+                                  copy the GPU modules a release ships (each variant's WGSL, from the kernel build's
+                                  target/spirv) into <dir>; an error naming each module the build did not write
   kernel-src-hash                 print the kernel's source hash, the key of the compiled kernel's cache in CI and on
                                   the Windows runner (TASK-M0-77)
   ci-cache-trim --root <dir> --target-cap-gb <n> --keep-kernels <n> [--keep <dir>]
@@ -156,6 +159,7 @@ fn main() -> ExitCode {
         ["build-kernel", "--cache-dir", cache] => {
             xtask::build_kernel::run_cached(&workspace_manifest(), Path::new(cache))
         }
+        ["ship-modules", rest @ ..] => xtask::ship_modules::cli(rest),
         ["kernel-src-hash"] => {
             xtask::kernel_cache::source_hash(&workspace_root()).map(|hash| println!("{hash}"))
         }

@@ -373,6 +373,25 @@ jobs:
       - name: Golden renders
         if: ${{ !cancelled() && matrix.golden == true }}
         run: cargo xtask golden --all
+      - name: The field on the GPU and on the CPU, through the app's capture
+        if: ${{ !cancelled() && matrix.golden == true }}
+        timeout-minutes: 30
+        run: |
+          mkdir -p field-capture
+          for backend in cpu gpu; do
+            cargo run --quiet --release -p gui -- capture --screen 01_main --tile 64 --backend "$backend" \
+              --out "field-capture/$backend"
+          done
+          python3 .github/scripts/png_diff.py field-capture/cpu/capture.png field-capture/gpu/capture.png \
+            | tee field-capture/difference.json
+          { echo '### The field on the GPU against the CPU (64 x 64 tile, lavapipe)'; echo '```json'; \
+            cat field-capture/difference.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() && matrix.golden == true }}
+        with:
+          name: field-capture-${{ github.run_id }}
+          path: field-capture
+          retention-days: 30
 
   gpu-kernel:
     # Passes only when every shard gpu-touch asked for did: all of them when the kernel changed. Skipped only when

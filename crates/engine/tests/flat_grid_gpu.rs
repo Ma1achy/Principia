@@ -21,6 +21,14 @@
 //!   `_nhat_lag_0`, held to [`n0_bound`]: the shape point's first component is a chain of four divisions and sums of
 //!   products, which WGSL bounds at 2.5 ulp where the CPU's are correctly rounded and which a backend may fuse.
 //!
+//! **The field service's tile** (`gpu_tile_*`), the GPU backend on this machine's device against the CPU backend, one
+//! 16 × 16 tile of this plane at `T = 1`, criteria fixed before the first run:
+//! - the descriptor of every texel exactly the CPU's, so the quads' texels land where the CPU's do;
+//! - each texel's `E_0` and `Lz_0` within `1e-6·max(1, |x|)` of the CPU's (Tier N, as above);
+//! - the labels are Tier S: reported, with how many differ, which labels they flipped between and the worst final
+//!   `(r, p)` difference of the texels that agree; never asserted, as the survey's labels are above. Each arm has its own
+//!   control: the descriptors, `E_0` and `Lz_0`, and the labels read at the wrong texel.
+//!
 //! **Domain** (pitfalls §10): one frame of one plane at `T = 1`, on this machine's GPU backend.
 
 use std::path::{Path, PathBuf};
@@ -1713,4 +1721,167 @@ mod survey_variants_gpu {
             );
         }
     );
+}
+
+mod gpu_tile {
+    //! The field service's GPU backend (`engine::field::gpu`) on the harness's device and shared pipelines, against the
+    //! CPU backend, for one tile; the criteria are the module's, above.
+
+    use std::sync::Arc;
+
+    use engine::field::gpu::{Device, Gpu};
+    use engine::field::{Cpu, FieldBackend, Stored};
+
+    use super::*;
+
+    /// The tile's side, two quads of 8.
+    const N: usize = 16;
+
+    /// The shared pipelines as an `Arc` over the process's one set.
+    fn shared() -> Arc<SurveyPipelines> {
+        static SHARED: OnceLock<Arc<SurveyPipelines>> = OnceLock::new();
+        SHARED
+            .get_or_init(|| {
+                let h = harness();
+                let p = SurveyPipelines::new(h.device(), &wgsl(), modules(), FastMath::default())
+                    .unwrap_or_else(|e| panic!("{e}"));
+                Arc::new(p)
+            })
+            .clone()
+    }
+
+    fn tiles() -> (Stored, Stored) {
+        let sim = sim();
+        let h = harness();
+        let gpu = Gpu::new(Device::with_pipelines(
+            h.device().clone(),
+            h.queue().clone(),
+            shared(),
+        ));
+        let cpu = Cpu.stored(&sim, [N, N]).unwrap_or_else(|e| panic!("{e}"));
+        let gpu = gpu.stored(&sim, [N, N]).unwrap_or_else(|e| panic!("{e}"));
+        (cpu, gpu)
+    }
+
+    /// How the GPU tile is read in a control: straight, or with one part of it broken.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Read {
+        Straight,
+        /// Texel rows and columns swapped, records and labels alike.
+        Transposed,
+        /// Only the labels read at the swapped texel.
+        LabelsTransposed,
+        /// Each GPU `E_0` moved by 3e-6·max(1, |E_0|), above the tolerance.
+        EnergyShifted,
+    }
+
+    /// Panics unless the GPU tile meets the criteria, read as `how`; reports how many labels differ and which.
+    fn check(cpu: &Stored, gpu: &Stored, how: Read) {
+        let (mut agree, mut worst) = (0usize, 0.0f64);
+        let mut flips = std::collections::BTreeMap::new();
+        for y in 0..N {
+            for x in 0..N {
+                let (rx, ry) = if how == Read::Transposed {
+                    (y, x)
+                } else {
+                    (x, y)
+                };
+                let (lx, ly) = if matches!(how, Read::Transposed | Read::LabelsTransposed) {
+                    (y, x)
+                } else {
+                    (x, y)
+                };
+                let (c, g) = (cpu.record(x, y), gpu.record(rx, ry));
+                assert_eq!(
+                    c.ic, g.ic,
+                    "texel ({x}, {y}): the descriptor is not the CPU's"
+                );
+                let shift = if how == Read::EnergyShifted {
+                    3e-6 * g.sim.E_0.abs().max(1.0)
+                } else {
+                    0.0
+                };
+                assert!(
+                    close(c.sim.E_0, g.sim.E_0 + shift, 1e-6) && close(c.sim.Lz_0, g.sim.Lz_0, 1e-6),
+                    "texel ({x}, {y}): the energy or angular momentum is off the CPU's: {} {} against {} {}",
+                    c.sim.E_0,
+                    c.sim.Lz_0,
+                    g.sim.E_0,
+                    g.sim.Lz_0
+                );
+                let (cl, gl) = (cpu.field.at(x, y), gpu.field.at(lx, ly));
+                if cl == gl {
+                    agree += 1;
+                    for (a, b) in c
+                        .sim
+                        .r
+                        .iter()
+                        .chain(&c.sim.p)
+                        .flatten()
+                        .zip(g.sim.r.iter().chain(&g.sim.p).flatten())
+                    {
+                        worst = worst.max(f64::from((a - b).abs()) / f64::from(a.abs().max(1.0)));
+                    }
+                } else {
+                    *flips.entry(format!("{cl:?} -> {gl:?}")).or_insert(0usize) += 1;
+                }
+            }
+        }
+        eprintln!(
+            "gpu tile: {agree}/{} labels agree; worst final (r, p) difference of those {worst:e}; the rest: {flips:?}",
+            N * N
+        );
+        // Labels are Tier S, reported; a mapping error shows in the descriptors and the invariants above, and a
+        // label read at the wrong texel here is caught by the label arm below.
+        assert!(
+            how != Read::LabelsTransposed || agree == N * N,
+            "the labels are read at the wrong texels: {agree} of {} agree",
+            N * N
+        );
+    }
+
+    #[test]
+    fn gpu_tile_agrees_with_the_cpu_tile() {
+        let (cpu, gpu) = tiles();
+        check(&cpu, &gpu, Read::Straight);
+    }
+
+    mod transposed {
+        use super::*;
+        negative_control!(
+            gpu_tile_agrees_with_the_cpu_tile,
+            "the GPU tile read with its texel rows and columns swapped",
+            expected = "the descriptor is not the CPU's",
+            {
+                let (cpu, gpu) = tiles();
+                check(&cpu, &gpu, Read::Transposed);
+            }
+        );
+    }
+
+    mod energy {
+        use super::*;
+        negative_control!(
+            gpu_tile_agrees_with_the_cpu_tile,
+            "the GPU's E_0 off by 3e-6, three times the tolerance",
+            expected = "the energy or angular momentum is off the CPU's",
+            {
+                let (cpu, gpu) = tiles();
+                check(&cpu, &gpu, Read::EnergyShifted);
+            }
+        );
+    }
+
+    mod labels {
+        use super::*;
+        negative_control!(
+            gpu_tile_agrees_with_the_cpu_tile,
+            "the labels read at the swapped texel, the records straight",
+            expected = "the labels are read at the wrong texels",
+            {
+                let (cpu, gpu) = tiles();
+                check(&cpu, &gpu, Read::LabelsTransposed);
+            }
+        );
+    }
 }

@@ -184,6 +184,39 @@ pub fn module_path(integrator: Integrator, ftle: bool, extension: &str) -> Strin
     )
 }
 
+/// The directory of a release archive that holds the GPU modules, beside the binary.
+pub const SHIPPED_DIR: &str = "spirv";
+
+/// The files a release ships, relative to [`SHIPPED_DIR`]: the WGSL translation of every variant's module
+/// ([`SurveyVariant::wgsl_path`]), in a fixed order. The one list the archive's packer, the app's finder and the layout
+/// test read: the app reads WGSL (`compute::pipeline` takes it) and nothing reads the SPIR-V beside it, so no `.spv` is
+/// shipped.
+pub fn shipped_files() -> Vec<String> {
+    let mut files: Vec<String> = SurveyVariant::all()
+        .into_iter()
+        .map(SurveyVariant::wgsl_path)
+        .collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// The directory the app reads its GPU modules from: [`SHIPPED_DIR`] beside the binary (a release archive's layout),
+/// else `target/spirv` of the working directory (where `cargo xtask build-kernel` writes them); the first that holds
+/// the default pair's module. `None` where neither does: the app then has no GPU backend.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn find_modules() -> Option<std::path::PathBuf> {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(SHIPPED_DIR)));
+    let built = std::path::PathBuf::from("target").join("spirv");
+    let default = module_path(Integrator::default(), false, "wgsl");
+    beside
+        .into_iter()
+        .chain([built])
+        .find(|dir| dir.join(&default).is_file())
+}
+
 /// One module to build: its pair, the shadow, the `kernel` feature that bakes it, and its files under `target/spirv`.
 /// What `cargo xtask build-kernel` builds the variant modules from.
 #[derive(Clone, Debug, PartialEq, Eq)]

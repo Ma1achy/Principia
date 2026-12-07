@@ -462,3 +462,263 @@ negative_control!(
         Window::SQUARE
     )
 );
+
+/// The GPU backend's tile, marched by the host's lanes (`engine::field::gpu`): the mapping, records, cancel and
+/// progress around the dispatch, which need no device. The device's agreement is `flat_grid_gpu`'s.
+mod gpu_backend {
+    use std::sync::{Arc, Mutex};
+
+    use engine::contract::sim_config::{Integrator, Regularisation, SimConfig, Stepper};
+    use engine::field::gpu::{Batch, Gpu, Lanes, Marching};
+    use engine::field::{Cancel, Stored};
+
+    use super::*;
+
+    /// The tile's side, two quads of 8.
+    const N: usize = 16;
+
+    /// The start view at horizon 1, short enough that the host lanes march a tile in seconds.
+    fn sim() -> SimConfig {
+        sim_at(1.0)
+    }
+
+    /// The marching `inner` seen by `see`, once a batch.
+    struct Spy<M> {
+        inner: M,
+        see: Box<dyn Fn(&Batch<'_>) + Send + Sync>,
+    }
+
+    impl<M: Marching> Marching for Spy<M> {
+        fn march(&self, batch: &Batch<'_>) -> Result<Vec<u32>, FieldError> {
+            (self.see)(batch);
+            self.inner.march(batch)
+        }
+    }
+
+    /// The records of both backends at `(x, y)` of the CPU tile, the GPU's at `(gx, gy)`: panics unless the starting
+    /// state, the march's end `(r, p)`, `E_0`, `Lz_0`, the outcome, the substep count and the descriptor are the CPU's
+    /// bit for bit. The host lanes are the CPU's arithmetic, so any difference is the mapping's or the record's.
+    fn check_same_records(cpu: &Stored, gpu: &Stored, transpose: bool) {
+        for y in 0..N {
+            for x in 0..N {
+                let (gx, gy) = if transpose { (y, x) } else { (x, y) };
+                let (c, g) = (cpu.record(x, y), gpu.record(gx, gy));
+                assert_eq!(
+                    cpu.field.at(x, y),
+                    gpu.field.at(gx, gy),
+                    "texel ({x}, {y}): the outcome is not the CPU tile's"
+                );
+                assert_eq!(
+                    c.sim.r, g.sim.r,
+                    "texel ({x}, {y}): r is not the CPU tile's"
+                );
+                assert_eq!(
+                    c.sim.p, g.sim.p,
+                    "texel ({x}, {y}): p is not the CPU tile's"
+                );
+                assert_eq!(
+                    (c.sim.E_0, c.sim.Lz_0, c.sim.total_substeps),
+                    (g.sim.E_0, g.sim.Lz_0, g.sim.total_substeps),
+                    "texel ({x}, {y}): an invariant or the substep count is not the CPU tile's"
+                );
+                assert_eq!(
+                    c.ic, g.ic,
+                    "texel ({x}, {y}): the descriptor is not the CPU tile's"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_gpu_tile_is_the_cpu_tile_on_the_host_lanes() {
+        let sim = sim();
+        let cpu = Cpu.stored(&sim, [N, N]).expect("the CPU tile");
+        let gpu = Gpu::new(Lanes).stored(&sim, [N, N]).expect("the GPU tile");
+        check_same_records(&cpu, &gpu, false);
+        // The records are on the survey's macro-step grid: the same physical horizon as the CPU's sync grid.
+        let t = f64::from(gpu.read.dt_macro) * f64::from(gpu.read.horizon_steps);
+        assert!(
+            (t - 1.0).abs() < 1e-3,
+            "the survey's grid ends at {t}, not the horizon 1"
+        );
+    }
+
+    negative_control!(
+        the_gpu_tile_is_the_cpu_tile_on_the_host_lanes,
+        "the GPU tile read with its texel rows and columns swapped",
+        expected = "is not the CPU tile's",
+        {
+            let sim = sim();
+            let cpu = Cpu.stored(&sim, [N, N]).expect("the CPU tile");
+            let gpu = Gpu::new(Lanes).stored(&sim, [N, N]).expect("the GPU tile");
+            check_same_records(&cpu, &gpu, true);
+        }
+    );
+
+    /// A size that is not a flat grid of quads is refused as a shape, never marched short.
+    fn check_refused_shapes(sizes: &[[usize; 2]]) {
+        for &size in sizes {
+            let got = Gpu::new(Lanes).stored(&sim(), size);
+            assert!(
+                matches!(got, Err(FieldError::Shape(_))),
+                "{size:?} is refused as a shape"
+            );
+        }
+    }
+
+    #[test]
+    fn a_size_that_is_not_a_flat_grid_is_refused() {
+        check_refused_shapes(&[[12, 12], [16, 8], [24, 24], [4, 4], [0, 0]]);
+    }
+
+    negative_control!(
+        a_size_that_is_not_a_flat_grid_is_refused,
+        "a size that is one",
+        expected = "is refused as a shape",
+        check_refused_shapes(&[[N, N]])
+    );
+
+    /// Whether the GPU backend refuses `rule` for a tile.
+    fn refuses_rule(rule: engine::contract::sim_config::EscapeRule) -> bool {
+        let mut sim = sim();
+        sim.escape.rule = rule;
+        matches!(
+            Gpu::new(Lanes).stored(&sim, [N, N]),
+            Err(FieldError::Pipeline(_))
+        )
+    }
+
+    #[test]
+    fn an_escape_rule_the_survey_does_not_run_is_refused() {
+        use engine::contract::sim_config::EscapeRule;
+        for rule in [
+            EscapeRule::Closure,
+            EscapeRule::EnergyFloor,
+            EscapeRule::DistanceFloor,
+            EscapeRule::Chazy,
+        ] {
+            assert!(refuses_rule(rule), "{rule:?} is refused on the GPU");
+        }
+    }
+
+    negative_control!(
+        an_escape_rule_the_survey_does_not_run_is_refused,
+        "the default rule, which the GPU runs",
+        expected = "is refused on the GPU",
+        assert!(
+            refuses_rule(engine::contract::sim_config::EscapeRule::default()),
+            "the default rule is refused on the GPU"
+        )
+    );
+
+    /// A marching that sets `cancel` after `rows` batches, and records the progress each batch began at.
+    fn cancelling(
+        cancel: &Cancel,
+        rows: Option<usize>,
+        began: &Arc<Mutex<Vec<u64>>>,
+    ) -> Spy<Lanes> {
+        let (cancel, began) = (cancel.clone(), Arc::clone(began));
+        Spy {
+            inner: Lanes,
+            see: Box::new(move |_| {
+                let mut began = began.lock().unwrap();
+                began.push(cancel.progress().0);
+                if Some(began.len()) == rows {
+                    cancel.set();
+                }
+            }),
+        }
+    }
+
+    /// A tile whose flag is set after `rows` rows (never, for `None`): whether it was delivered, the progress each row
+    /// began at, and the progress at the end.
+    fn run_cancelled(rows: Option<usize>) -> (bool, Vec<u64>, (u64, u64)) {
+        let cancel = Cancel::new();
+        cancel.expect((N * N) as u64);
+        let began = Arc::new(Mutex::new(Vec::new()));
+        let gpu = Gpu::new(cancelling(&cancel, rows, &began));
+        let tile = gpu.stored_until(&sim(), [N, N], &cancel).expect("a result");
+        let began = began.lock().unwrap().clone();
+        (tile.is_some(), began, cancel.progress())
+    }
+
+    fn check_cancel_and_progress(cancel_after: Option<usize>) {
+        let (delivered, began, progress) = run_cancelled(cancel_after);
+        let per_row = (N * N / 2) as u64;
+        match cancel_after {
+            Some(rows) => {
+                assert!(!delivered, "a cancelled job delivered a tile");
+                assert_eq!(began.len(), rows, "the job went on marching after the flag");
+                // The row in hand finishes (a submission cannot be interrupted) and is counted; the next never starts.
+                assert_eq!(
+                    progress.0,
+                    per_row * rows as u64,
+                    "progress counts the finished rows"
+                );
+            }
+            None => {
+                assert!(delivered, "a job nobody cancelled delivered no tile");
+                assert_eq!(began, [0, per_row], "the progress each row began at");
+                assert_eq!(
+                    progress,
+                    ((N * N) as u64, (N * N) as u64),
+                    "the tile's progress at its end"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_cancelled_tile_delivers_nothing_and_progress_follows_the_rows() {
+        check_cancel_and_progress(Some(1));
+        check_cancel_and_progress(None);
+    }
+
+    negative_control!(
+        a_cancelled_tile_delivers_nothing_and_progress_follows_the_rows,
+        "a flag that is set after the first row, checked as if it never was",
+        expected = "a job nobody cancelled delivered no tile",
+        {
+            // The first row's batch sets the flag: the same run, held to the criterion of an uncancelled one.
+            let (delivered, ..) = run_cancelled(Some(1));
+            assert!(delivered, "a job nobody cancelled delivered no tile");
+        }
+    );
+
+    /// The pair `asked` marched for a sim key holding `held`: every batch the marching saw is `asked`.
+    fn check_pair(held: Integrator, asked: Integrator) {
+        let mut sim = sim();
+        sim.integrator = held;
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let spy = {
+            let seen = Arc::clone(&seen);
+            Spy {
+                inner: Lanes,
+                see: Box::new(move |b: &Batch<'_>| seen.lock().unwrap().push(b.integrator)),
+            }
+        };
+        Gpu::new(spy).stored(&sim, [N, N]).expect("a tile");
+        let seen = seen.lock().unwrap();
+        assert!(
+            !seen.is_empty() && seen.iter().all(|i| *i == asked),
+            "the pair marched is not the sim key's: {seen:?}"
+        );
+    }
+
+    const NONE_RK4: Integrator = Integrator {
+        regularisation: Regularisation::None,
+        stepper: Stepper::Rk4,
+    };
+
+    #[test]
+    fn the_sim_keys_pair_is_the_one_marched() {
+        check_pair(NONE_RK4, NONE_RK4);
+    }
+
+    negative_control!(
+        the_sim_keys_pair_is_the_one_marched,
+        "a key held at none × RK4, asked for the default pair",
+        expected = "the pair marched is not the sim key's",
+        check_pair(NONE_RK4, Integrator::default())
+    );
+}

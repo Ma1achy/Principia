@@ -1,6 +1,6 @@
 //! The `wgpu` device the app draws on, opened by `engine::gpu` like every other device in the workspace: on
 //! `PRIN_GPU_BACKEND`'s backend, or the platform's when it is unset. The app needs nothing of the backend beyond
-//! drawing, so it asks for no features.
+//! drawing and, on Metal and DX12, the passthrough shaders the field's compute modules need.
 
 use engine::contract::canvas::CanvasContext;
 
@@ -23,7 +23,7 @@ pub fn open(who: &str) -> Result<CanvasContext, String> {
         adapter,
         device,
         queue,
-    } = engine::gpu::open(who, engine::gpu::no_features)?;
+    } = engine::gpu::open(who, engine::compute::required_features)?;
     Ok(CanvasContext {
         instance,
         adapter,

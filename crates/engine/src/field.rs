@@ -58,6 +58,7 @@ use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 
 pub mod ensemble;
 pub mod error;
+pub mod gpu;
 pub mod measured;
 pub mod occupant;
 pub mod record;
@@ -206,6 +207,13 @@ impl Cancel {
         self.0
             .total
             .store(samples, std::sync::atomic::Ordering::Release);
+    }
+
+    /// `samples` marched at once: a backend that marches in batches ticks each as it comes back.
+    pub fn tick_by(&self, samples: u64) {
+        self.0
+            .done
+            .fetch_add(samples, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// One sample marched. A backend that cannot say so leaves the count at nothing until [`Cancel::finished`].

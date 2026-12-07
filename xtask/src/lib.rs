@@ -21,6 +21,7 @@ pub mod lint_no_alloc;
 pub mod lint_parity_tiers;
 pub mod lint_wgsl;
 pub mod screenshot;
+pub mod ship_modules;
 pub mod web_skeleton;
 
 use std::path::{Path, PathBuf};

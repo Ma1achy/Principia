@@ -1,4 +1,4 @@
-# TASK-M4-10 — The fixed-timestep frame loop over the flat grid
+# TASK-M4-10 — The GPU field in the app (the CPU/GPU switch, the shipped modules) and the fixed-timestep frame loop over the flat grid
 
 - **Milestone:** M4
 - **Depends on:** TASK-M4-08, TASK-M4-09
@@ -7,6 +7,8 @@
 - **Size:** ~400 lines
 
 ## Goal
+The app computes its tile on the GPU where the device tier says so, and the Run window switches between the GPU and the CPU (a CPU choice warns it may be slower; either way the tile recomputes from `t = 0`, and the two backends' tiles are separate cache entries). `engine::field::gpu` marches the tile through the flat grid on the sim key's pair; the release archive carries the per-variant modules beside the binary and the Pages site one WGSL a variant, fetched when selected. Then the frame loop:
+
 Time is a live clock. A global playhead advances by a fixed `dt` per sim-step; sim-steps are decoupled from render frames (accumulate wall-clock, take fixed steps), so playback speed is a dt-per-second setting and never the device's frame rate. Every visible sample's `SimState` marches with the playhead under a barrier over the live set (at layer 0, the whole flat grid), and the fragment stage colours the current state. Default playback reaches `t_end` in one minute at 1× via `steps_per_frame = ⌈T / (60 × fps × dt_macro)⌉` with a 0.1×–10× multiplier; which fps the formula reads is defined in the temporal note. The loop has the progressive (interactive) and blocking (export) barrier policies.
 
 ## References

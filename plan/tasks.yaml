@@ -859,7 +859,7 @@
   - TASK-M3-41
 - id: TASK-M4-10
   milestone: C4
-  title: The fixed-timestep frame loop over the flat grid
+  title: The GPU field in the app (the CPU/GPU switch, the shipped modules) and the fixed-timestep frame loop over the flat grid
   depends_on:
   - TASK-M4-08
   - TASK-M4-09

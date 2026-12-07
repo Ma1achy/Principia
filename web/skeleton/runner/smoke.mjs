@@ -1,9 +1,11 @@
-// The browser smoke test: `node smoke.mjs <site directory> [--control] [--shots <prefix>]`.
+// The browser smoke test: `node smoke.mjs <site directory> [--control | --control-prefetch] [--shots <prefix>]`.
 //
 // Serves the built site as Pages does (no isolation headers: coi-serviceworker supplies them), opens it in headless
 // Chromium on its software WebGPU, and holds the page to what it must do:
 //   - no console error, uncaught error or WebGPU validation message (a shader the browser refuses is one);
 //   - the loading screen is gone, which only the app's first frame does;
+//   - no request for a GPU module (`spirv/`): the page fetches a variant's module only when that variant is selected,
+//     and this run selects none;
 //   - the figure holds the field: the pixels in the figure rectangle take at least MIN_COLOURS distinct colours (a
 //     black or flat figure takes one), read back from the app's own frames.
 // `--control` makes the stain's NaN a bitcast of a constant, which the browser's compiler refuses, and passes only if
@@ -18,13 +20,15 @@ const MIN_COLOURS = 4;
 const TIMEOUT_MS = 120_000;
 // The figure's rectangle at the 1280 × 800 window of this test, clear of the panels around it.
 const FIGURE = { x: 340, y: 50, w: 600, h: 530 };
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".wgsl": "text/plain", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
 
 const args = process.argv.slice(2);
 const site = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--shots");
-const control = args.includes("--control");
+const prefetch = args.includes("--control-prefetch");
+const shaderControl = args.includes("--control");
+const control = shaderControl || prefetch;
 const shots = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
-if (!site) throw new Error("usage: node smoke.mjs <site directory> [--control] [--shots <prefix>]");
+if (!site) throw new Error("usage: node smoke.mjs <site directory> [--control | --control-prefetch] [--shots <prefix>]");
 
 const { chromium } = await import("@playwright/test").catch(() => createRequire(import.meta.url)("playwright"));
 
@@ -52,7 +56,7 @@ const browser = await chromium.launch({
 });
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "dark" });
 await context.addInitScript({ path: fileURLToPath(new URL("present-shim.js", import.meta.url)) });
-if (control) {
+if (shaderControl) {
   await context.addInitScript(() => {
     const create = GPUDevice.prototype.createShaderModule;
     GPUDevice.prototype.createShaderModule = function (descriptor) {
@@ -64,8 +68,14 @@ const page = await context.newPage();
 page.on("console", (message) => {
   if (["error", "warning"].includes(message.type()) && !/Failed to load resource/.test(message.text())) problems.push(message.text().slice(0, 300));
 });
+const modules = [];
+page.on("request", (request) => {
+  if (new URL(request.url()).pathname.startsWith("/spirv/")) modules.push(request.url());
+});
 page.on("pageerror", (error) => problems.push(String(error).slice(0, 300)));
 await page.goto(url);
+// The control's page fetches a module nobody selected.
+if (prefetch) await page.evaluate(() => fetch("/spirv/survey.wgsl").catch(() => null));
 
 let result = { colours: 0, loading: true };
 const deadline = Date.now() + TIMEOUT_MS;
@@ -96,12 +106,13 @@ await browser.close();
 server.close();
 
 const failures = [];
+if (modules.length) failures.push(`the page fetched a GPU module before one was selected: ${modules[0]}`);
 if (problems.length) failures.push(`the page logged: ${problems[0]}`);
 if (result.loading) failures.push("the loading screen never went: no first frame");
 if (result.colours < MIN_COLOURS) failures.push(`the figure holds ${result.colours} colours, fewer than ${MIN_COLOURS}`);
 console.log(`colours in the figure: ${result.colours} (need ${MIN_COLOURS}); loading screen gone: ${!result.loading}; logged: ${problems.length}`);
 if (control) {
-  if (failures.length === 0) {
+  if (failures.length === 0 || (prefetch && modules.length === 0)) {
     console.error("the control passed: the smoke test cannot fail");
     process.exit(1);
   }

@@ -7,9 +7,9 @@
 # any branch but main is always a dry run. Hosted runners only; the token is `contents: read` except in `release`;
 # no secrets; nothing runs code from a pull request or a fork.
 #
-# The plan is unclear here; chose to build no GPU kernel because the real engine computes on the CPU and `render`
-# embeds the checked-in WGSL (`include_str!`), so no file from `cargo xtask build-kernel` is read at run time and the
-# archive needs none. When the app loads the kernel's output, build it as ci.yml's `gpu-shard` does and ship it.
+# The GPU kernel is built once, in the `kernel` job (`cargo xtask build-kernel` on a hosted Linux runner), and each
+# archive carries its modules in a `spirv` folder beside the binary: the app computes the field on the GPU from them
+# and loads a pair's module when that pair is first marched.
 name: indev
 
 on:
@@ -106,8 +106,28 @@ jobs:
           path: ${{ runner.temp }}/THIRD-PARTY-NOTICES
           retention-days: 14
 
+  kernel:
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
+    name: GPU modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - uses: ./.github/actions/build-kernel
+        with:
+          modules-dir: ${{ runner.temp }}/modules
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kernel-modules
+          path: ${{ runner.temp }}/modules
+          retention-days: 14
+          if-no-files-found: error
+
   build-macos-arm64:
-    needs: [gate, notices]
+    needs: [gate, notices, kernel]
     runs-on: macos-14
     timeout-minutes: 120
     steps:
@@ -125,7 +145,7 @@ jobs:
           repo: ${{ github.repository }}
 
   build-linux-x86_64:
-    needs: [gate, notices]
+    needs: [gate, notices, kernel]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -143,7 +163,7 @@ jobs:
           repo: ${{ github.repository }}
 
   build-windows-x86_64:
-    needs: [gate, notices]
+    needs: [gate, notices, kernel]
     runs-on: windows-2022
     timeout-minutes: 120
     steps:

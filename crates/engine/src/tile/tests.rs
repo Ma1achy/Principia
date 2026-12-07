@@ -654,6 +654,10 @@ fn check_key_fields(make: &dyn Fn() -> TileCache) {
         ),
     ));
     others.push(("N".into(), TileKey::new(&sim(2.0), &Tile { n: 16, ..tile })));
+    others.push((
+        "the backend".into(),
+        held.clone().on(crate::contract::quality::DeviceTier::Gpu),
+    ));
     for (what, other) in &others {
         assert!(cache.get(other).is_none(), "a key differing in {what} hits");
         assert!(cache.contains(&held), "the entry went when {what} missed");
@@ -700,6 +704,13 @@ mod key_controls {
         "a cache that ignores N",
         expected = "a key differing in N hits",
         check_key_fields(&|| TileCache::faulty(1 << 20, Fault::IgnoreN))
+    );
+
+    validation::negative_control!(
+        a_key_differing_in_any_one_field_misses_backend,
+        "a cache that ignores the backend",
+        expected = "a key differing in the backend hits",
+        check_key_fields(&|| TileCache::faulty(1 << 20, Fault::IgnoreBackend))
     );
 }
 
