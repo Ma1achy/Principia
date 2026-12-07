@@ -19,8 +19,10 @@
 //! - **A curved chart's tilt turns about the pin** ([`Pivoted`]): the pixel at window point `(u, v)` is placed at
 //!   `point + R·(u − at)`, its hidden offsets `d0 + R_d·(u − at)`, so the pin, at `at`, is placed at `point + R·0`.
 
+use kernel::chart::hidden::{Shift, Tiltable};
 use kernel::chart::ValidationResult;
 use kernel::decode::Ic;
+use kernel::generated::links::{Defaults, LinkParams};
 
 use super::family::edit;
 use super::tilt::TiltSpec;
@@ -52,7 +54,7 @@ pub(crate) fn set(plane: &Plane, s: f64, t: f64) -> Result<SetField, LockError> 
 pub struct ChartLock {
     /// The window the pin is read through: the view's own, unchanged by the lock.
     pub window: Window,
-    /// The pinned pixel's chart point, `window.at(s, t)`.
+    /// The pinned pixel's chart point: `window.at(s, t)`, or where a tilt placed it.
     pub point: [f64; 2],
     /// The clicked pixel's state, `D ∘ Φ` replayed on the CPU at [`ChartLock::point`].
     pub ic: Ic<f64>,
@@ -94,6 +96,61 @@ pub(crate) fn set_on_chart(
         ChartLock {
             window: *window,
             point: [u, v],
+            ic,
+            notices: locked.notices,
+        },
+    ))
+}
+
+/// The lock at a pixel of a tilted curved view, through the tilted chart `tilted`: the state it clicked is the chart's
+/// decode at the point the view placed the pixel, `placed`, with the hidden offsets `shift` added, the same decode the
+/// view draws. `chart` is the composed form of the same chart, for lookup's ladder. `z_locked` is the controls the chart's
+/// axes set from lookup, every other control the chart's frozen one with the offset added where it is a hidden control, as
+/// the shifted decode adds it. The edit is the lock group's alone: neither the window nor the tilt moves.
+pub(crate) fn set_on_placed<C>(
+    chart: &Composed,
+    hidden: &Hidden,
+    tilted: &C,
+    window: &Window,
+    placed: &Placed,
+    shift: &Shift<f64>,
+    tol: &Tolerances,
+) -> Result<(SetField, ChartLock), LockError>
+where
+    C: Tiltable<Param = f64>,
+{
+    let [a, b] = placed.point;
+    finite(&[a, b, shift.dx, shift.dy])?;
+    let params = LinkParams::DEFAULT;
+    match tilted.validate_shifted(a, b, shift, &params) {
+        ValidationResult::Valid => {}
+        refused => return Err(LockError::NotASystem(refused)),
+    }
+    let ic = tilted
+        .decode_shifted::<Defaults, f64>(a, b, shift, &params)
+        .ic;
+    let locked = chart
+        .lookup(&Exact::Physical(ic), tol)
+        .map_err(LockError::Refused)?;
+    let z_locked: Latent = std::array::from_fn(|k| match hidden.set_by_axes[k] {
+        true => locked.z[k],
+        false => {
+            let k32 = k as u32;
+            let mut z = hidden.frozen[k];
+            if k32 == shift.x {
+                z += shift.dx;
+            }
+            if shift.two && k32 == shift.y {
+                z += shift.dy;
+            }
+            z
+        }
+    });
+    Ok((
+        lock_group(z_locked),
+        ChartLock {
+            window: *window,
+            point: placed.point,
             ic,
             notices: locked.notices,
         },
@@ -266,8 +323,8 @@ pub fn hold_window(window: &Window, [s, t]: [f64; 2], target: &[f64; 2]) -> ([f6
 /// offset scaled by its target's slider span. The pin, at `at`, is placed at `point + R·0`: its own chart point and
 /// hidden offsets, bit for bit wherever adding a zero is exact (every value but `−0`). With `d0 = [−0, −0]` the
 /// offsets are the tilt's own about `at` (`x + (−0) = x` for every `x`). `d0` is the pivot record's hidden offset
-/// ([`super::Pivot`]): zero by value at a centred pin, the only lock on a tilted curved view built; a lock off its
-/// centre and the untilt need a non-zero one.
+/// ([`super::Pivot`]): zero by value at a pin the tilt leaves on its own point, non-zero where it moves the pixel; the
+/// untilt folds it into the slice centre.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pivoted {
     /// `R·e_a` and `R·e_b` in `(a, b, d_X, d_Y)` ([`TiltSpec::columns`]).

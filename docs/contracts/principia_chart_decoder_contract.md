@@ -771,8 +771,16 @@ The centre pixel has one special property: `z(½,½) = z₀` **regardless of the
     held chart point: the pin is placed at `point + R·0`, its held point and zero hidden offset, so it decodes the
     pinned state bit for bit whatever the window's zoom. At `at = point = c` and `d0 = [−0, −0]` this is the tilt about
     the window's centre bit for bit (`x + (−0) = x`). It is built on the CPU as a placement of the kernel's tilt
-    (`engine::path::Pivoted`); its GPU lowering, the record's persistence through unlock and the untilt's re-base are
-    not built yet.
+    (`engine::path::Pivoted`); its GPU lowering is not built yet. The record is the pinned pixel as the view places it, its
+    chart point and hidden offsets `d0`, set by a lock at any pixel of a tilted curved view (`Segment::lock_on_tilted`,
+    whose clicked state is the tilted chart's decode there); it outlives unlock, so the tilt keeps turning about the
+    released pin and the next lock's offsets start from the view's own placement. *The untilt* (`Segment::untilt`), of a view
+    whose record has a point other than its pixel's own or a non-zero `d0`, folds `d0` into the slice centre (each
+    target's value plus its offset; the held `K`, whose offset is in its warp coordinate, is refused), re-centres the
+    window so the pinned pixel decodes the pinned state (`hold_window`: bit for bit where it reports the axis held,
+    else one ulp of the centre off), and leaves the record at its pixel's own point with `d0 = [−0, −0]`, the pin
+    kept. The slice centre's `U₀` changes once (`centre_u0` before and after, which a linear energy axis reads its range
+    from); a second untilt folds nothing.
   - *Snap-back* on the affine chart re-solves `z₀` for the basis as above so that the pinned pixel's `Φ` is `z_locked`,
     the pin where it is on screen, the hidden excursion cleared. With `H` the plane's orthonormal hidden directions, the
     centre's hidden excursion `Hᵀ(z₀ − z_locked)` is the rounding of the re-solve, a few ulps of
