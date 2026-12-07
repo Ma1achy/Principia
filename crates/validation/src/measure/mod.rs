@@ -3,3 +3,4 @@
 
 pub mod benettin;
 pub mod delta_dep;
+pub mod e0_agreement;

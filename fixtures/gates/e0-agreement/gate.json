@@ -1,0 +1,8 @@
+{
+  "gate": "e0-agreement",
+  "inputs": ["real.json", "kicked.json"],
+  "measurement": {
+    "requirement": "the stored E_0 of a produced sample equals the descriptor's K_0 + V_0 to the derived 24u bound",
+    "ruling": "the bound is derived in validation::measure::e0_agreement, not calibrated"
+  }
+}
