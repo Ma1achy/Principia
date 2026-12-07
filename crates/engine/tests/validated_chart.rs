@@ -32,8 +32,7 @@ fn check_fixture(own: &str, body: &str) -> Output {
     let manifest = read("Cargo.toml").replace("../../crates", &escaped(&crates));
     let lib = read("src/lib.rs");
     assert!(lib.contains(FORGED), "the fixture changed");
-    let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let copy = tmp.join(format!("validated_chart-{own}-src"));
+    let copy = validation::kept_path!(format!("validated_chart-{own}-src"));
     fixture_tree::write_tree(
         &copy,
         &[
@@ -49,7 +48,7 @@ fn check_fixture(own: &str, body: &str) -> Output {
         .current_dir(root())
         .env(
             "CARGO_TARGET_DIR",
-            tmp.join(format!("validated_chart-{own}")),
+            validation::kept_path!(format!("validated_chart-{own}")),
         )
         .args([
             "check",

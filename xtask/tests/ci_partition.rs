@@ -30,7 +30,9 @@ fn listing() -> String {
 /// control as two processes at once, and each rewrites the stand-in and its `ran.log` here, which [`SERIAL`] keeps
 /// apart only within one process.
 fn dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ci_partition-{}", std::process::id()))
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| validation::scratch_path!("ci_partition"))
+        .clone()
 }
 
 /// Writes the stand-in `cargo` once and points `CARGO` at it, for every check in this binary.

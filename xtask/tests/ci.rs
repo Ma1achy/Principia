@@ -5,7 +5,6 @@
 
 use std::cell::RefCell;
 use std::fs;
-use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Mutex;
 
@@ -207,7 +206,7 @@ validation::negative_control!(
 /// lists one test with its control, and answers any other call, each of bare `ci`'s steps among them, as a run of that
 /// control which made its test fail, exiting 0.
 fn run_with_stand_in_cargo(case: &str, args: &[&str]) -> (bool, Vec<String>) {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ci_{case}"));
+    let dir = validation::kept_path!(format!("ci_{case}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let cargo = stand_in::stand_in_cargo(
@@ -391,7 +390,7 @@ mod controls_step {
     //! call, so nothing is built and these tests stay cheap. Each case has its own directory under the target's tmp.
 
     use std::fs;
-    use std::path::PathBuf;
+
     use std::process::Command;
 
     use validation::spawn::Spawn;
@@ -424,7 +423,7 @@ mod controls_step {
     /// Runs `xtask <args>` with `CARGO` set to a stand-in that prints `listed` for `--list` and `run` for any other
     /// cargo call, each of bare `ci`'s other steps among them, in a directory of its own named `case`.
     fn run_with_fake_cargo(case: &str, args: &[&str], listed: &str, run: &str) -> Outcome {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ci_{case}"));
+        let dir = validation::kept_path!(format!("ci_{case}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let log = dir.join("calls.log");
@@ -647,7 +646,7 @@ mod git_guard_split {
 
     fn scratch(name: &str) -> PathBuf {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        let dir = validation::scratch_path!(format!(
             "qa_git_guard_split_{name}_{}_{}",
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -959,7 +958,7 @@ mod golden_in_ci {
     /// Runs the xtask binary with `args` and `CARGO_TARGET_DIR` set to a scratch directory: it must pass, and the self-test
     /// gradient's summary must be written under `<target>/golden/selftest/gradient/`.
     fn check_binary_renders_selftest(name: &str, args: &[&str]) {
-        let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("golden_bin_{name}"));
+        let target = validation::kept_path!(format!("golden_bin_{name}"));
         let _ = fs::remove_dir_all(&target);
         fs::create_dir_all(&target).expect("scratch created");
         let output = Command::new(env!("CARGO_BIN_EXE_xtask"))

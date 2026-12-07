@@ -237,10 +237,7 @@ fn without_cargo(command: &str) -> Verdict {
         .unwrap_or_else(PoisonError::into_inner);
     let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .arg(command)
-        .env(
-            "CARGO",
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-such-cargo"),
-        )
+        .env("CARGO", validation::kept_path!("no-such-cargo"))
         .timed_output()
         .expect("run xtask");
     drop(spawning);

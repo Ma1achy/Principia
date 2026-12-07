@@ -20,7 +20,7 @@ use xtask::kernel_cache::{self, FINGERPRINT, FINGERPRINTS, INPUTS, OUTPUTS, PART
 
 fn scratch(name: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+    let dir = validation::scratch_path!(format!(
         "kernel_cache_{name}_{}_{}",
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -635,7 +635,7 @@ mod hit_checks_fragments {
 
     fn scratch(name: &str) -> PathBuf {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        let dir = validation::scratch_path!(format!(
             "kernel_cache_{name}_{}_{}",
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)

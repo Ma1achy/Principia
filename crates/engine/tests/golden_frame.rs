@@ -194,7 +194,7 @@ fn check_stored(field: &Field, name: &str, files: [&str; 2]) {
         return;
     }
 
-    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("golden_frame");
+    let out = validation::kept_path!("golden_frame");
     write(
         field,
         &out,

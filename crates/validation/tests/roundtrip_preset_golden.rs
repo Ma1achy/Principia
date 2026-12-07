@@ -105,8 +105,7 @@ fn check_reference(case: DecodeChart, chart: DecodeChart) {
     assert_eq!(config["tolerance"], "REQ-VAL-138");
     let got = read_png(&dir.join("reference.png"));
     if got.as_ref().ok() != Some(&(width, height, want.clone())) {
-        let candidate = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join(GOLDEN_SUITE)
+        let candidate = validation::kept_path!(GOLDEN_SUITE)
             .join(chart.section())
             .join("reference.png");
         write_png(&candidate, width, height, &want);

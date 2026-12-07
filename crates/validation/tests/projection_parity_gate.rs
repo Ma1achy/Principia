@@ -32,7 +32,7 @@ fn input(control: Control, states: u32) -> Input {
 
 #[test]
 fn projection_parity_runs_its_fixtures() {
-    let out = std::env::temp_dir().join(format!("projection-parity-{}", std::process::id()));
+    let out = validation::scratch_path::kept(None, "projection-parity");
     let result = gate::run(&root(), NAME, &out);
     let _ = std::fs::remove_dir_all(&out);
     result.expect("each input gives its expected outcome");
@@ -43,7 +43,7 @@ negative_control!(
     "a fixture root whose Jacobi control expects a pass, which it does not give",
     expected = "control_jacobi.json",
     {
-        let dir = std::env::temp_dir().join(format!("parity-control-{}", std::process::id()));
+        let dir = validation::scratch_path::kept(None, "parity-control");
         let gates = dir.join("fixtures/gates").join(NAME);
         std::fs::create_dir_all(&gates).expect("a temporary fixture root");
         let source = root().join("fixtures/gates").join(NAME);

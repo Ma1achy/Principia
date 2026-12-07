@@ -960,7 +960,10 @@ fn mock_compass_cube_record_and_write() {
     assert_eq!(contact["grid"], 0);
     assert_eq!(contact["pin"], serde_json::Value::Null);
     // Written beside the capture, and refused where the directory cannot be made.
-    let out = std::env::temp_dir().join(format!("gui-compass-record-{}", std::process::id()));
+    let out = crate::tests::scratch_path::unique(
+        None,
+        format!("gui-compass-record-{}", std::process::id()),
+    );
     let _ = std::fs::remove_dir_all(&out);
     capture::write_compass(&rec, &out).expect("written");
     let back: serde_json::Value =

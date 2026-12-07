@@ -126,7 +126,7 @@ fn butterfly_periods_scored() {
     for (k, m) in measured() {
         check_control(m, k.period);
     }
-    let out = std::env::temp_dir().join(format!("bg4-{}", std::process::id()));
+    let out = validation::scratch_path::kept(None, "bg4");
     // The command errs where the scoring errs or the target's control did not fire.
     let text = command(&[&BG4], &root(), &out, &["--target", ID]).expect("the command reports");
     println!("{text}");

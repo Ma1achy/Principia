@@ -545,7 +545,7 @@ fn check_scaled(
     pixel: [u8; 3],
     at: [u32; 2],
 ) -> Result<(), String> {
-    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let out = validation::kept_path!(name);
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).expect("the out dir");
     let mut ours: serde_json::Value = serde_json::from_str(
@@ -840,7 +840,7 @@ negative_control!(
 /// The selftest suite, under a root of its own, with `compass` naming a spec on each of its cases when `with` is set:
 /// its results.
 fn selftest(name: &str, with: bool) -> Vec<CaseResult> {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let root = validation::kept_path!(name);
     let _ = fs::remove_dir_all(&root);
     let from = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")

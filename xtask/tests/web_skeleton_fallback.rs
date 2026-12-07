@@ -12,7 +12,7 @@ static RUNS: AtomicU32 = AtomicU32::new(0);
 fn run(scenario: &str, edits: &[(&str, &str, &str)]) {
     let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     let skeleton = tests.join("../../web/skeleton");
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+    let dir = validation::scratch_path!(format!(
         "web-fallback-{}-{}",
         std::process::id(),
         RUNS.fetch_add(1, Ordering::Relaxed)

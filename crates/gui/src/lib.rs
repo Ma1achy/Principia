@@ -37,6 +37,10 @@ pub mod web;
 
 #[cfg(test)]
 mod tests {
+    /// The tests' one scratch-path chooser, shared with `validation` (the GUI can't depend on it).
+    #[path = "../../../validation/src/scratch_path.rs"]
+    mod scratch_path;
+
     mod about;
     mod builtins_as_yours;
     mod canvas_gestures_mock;

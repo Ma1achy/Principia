@@ -20,7 +20,7 @@ fn repo_root() -> PathBuf {
 
 /// A scratch directory of this test binary's own, emptied.
 fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("golden_{name}"));
+    let dir = validation::kept_path!(format!("golden_{name}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch directory created");
     dir
@@ -571,7 +571,7 @@ mod runner {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("golden_runner_{name}"));
+        let dir = validation::kept_path!(format!("golden_runner_{name}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("scratch created");
         dir
@@ -1027,7 +1027,7 @@ mod list {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("golden_list_{name}"));
+        let dir = validation::kept_path!(format!("golden_list_{name}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("scratch created");
         dir
@@ -1213,7 +1213,7 @@ mod reference_png {
     use xtask::golden::Image;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("golden_png_{name}"));
+        let dir = validation::kept_path!(format!("golden_png_{name}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -1462,7 +1462,7 @@ mod route_column {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("qa_audit20_{name}"));
+        let dir = validation::kept_path!(format!("qa_audit20_{name}"));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("scratch created");
         dir

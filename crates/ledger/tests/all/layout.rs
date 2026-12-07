@@ -278,14 +278,17 @@ struct Scratch(PathBuf);
 impl Scratch {
     /// A copy of every `.rs` file under `from`, at the same relative paths.
     fn copy_of(from: &Path) -> Scratch {
-        let to = std::env::temp_dir().join(format!(
-            "ledger-layout-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("after the epoch")
-                .as_nanos()
-        ));
+        let to = validation::scratch_path::unique(
+            None,
+            format!(
+                "ledger-layout-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .expect("after the epoch")
+                    .as_nanos()
+            ),
+        );
         let mut files = BTreeSet::new();
         sources(from, &mut files);
         for f in files {

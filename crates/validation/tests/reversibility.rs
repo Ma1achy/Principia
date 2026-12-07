@@ -263,10 +263,10 @@ negative_control!(
 fn out(name: &str) -> PathBuf {
     static CALLS: AtomicUsize = AtomicUsize::new(0);
     let call = CALLS.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "reversibility-{name}-{}-{call}",
-        std::process::id()
-    ));
+    let dir = validation::scratch_path::unique(
+        None,
+        format!("reversibility-{name}-{}-{call}", std::process::id()),
+    );
     std::fs::create_dir_all(&dir).expect("a scratch directory");
     dir
 }

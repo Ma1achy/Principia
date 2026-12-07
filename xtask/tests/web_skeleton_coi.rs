@@ -26,7 +26,7 @@ const WASM_UNDER_A_CAP: &str = "--disable-wasm-trap-handler";
 fn run(browser: &str, edit: impl Fn(&str) -> String) {
     let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     let skeleton = tests.join("../../web/skeleton");
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+    let dir = validation::scratch_path!(format!(
         "web-coi-{}-{}",
         std::process::id(),
         RUNS.fetch_add(1, Ordering::Relaxed)

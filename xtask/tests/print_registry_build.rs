@@ -147,7 +147,7 @@ fn workspace_copy(dir: &Path, arm: &str, preset: Option<&str>, with_check: bool)
 fn build(arm: &str, preset: Option<&str>, with_check: bool) -> (bool, String) {
     let dir = Scratch::new(&format!("print_registry_build-{arm}"));
     workspace_copy(&dir, arm, preset, with_check);
-    let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("print_registry_build-target");
+    let target = validation::kept_path!("print_registry_build-target");
     let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned()))
         .args([
             "check",

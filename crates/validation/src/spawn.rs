@@ -332,10 +332,7 @@ mod tests {
 
     /// A fresh scratch directory; one per call, as a test and its control may run at once.
     fn scratch() -> std::path::PathBuf {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static CALLS: AtomicUsize = AtomicUsize::new(0);
-        let call = CALLS.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("spawn-{}-{call}", std::process::id()));
+        let dir = crate::scratch_path::unique(None, "spawn");
         std::fs::create_dir_all(&dir).expect("scratch dir");
         dir
     }

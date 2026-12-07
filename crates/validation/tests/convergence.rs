@@ -133,7 +133,7 @@ fn root() -> PathBuf {
 /// A copy of this workspace's convergence gate under a directory of its own named `case`, with the pitfall input
 /// expected to give `pitfall_expected`; returns the copy's root.
 fn copy_gate(case: &str, pitfall_expected: &str) -> PathBuf {
-    let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("convergence_{case}"));
+    let copy = validation::kept_path!(format!("convergence_{case}"));
     let _ = fs::remove_dir_all(&copy);
     let from = root().join("fixtures/gates/convergence");
     let to = copy.join("fixtures/gates/convergence");

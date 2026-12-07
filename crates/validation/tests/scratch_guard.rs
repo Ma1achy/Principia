@@ -380,3 +380,177 @@ mod scratch_in_failure_output {
     check_run_settles(Some(""))
 );
 }
+
+/// No two tests, and no test and its control, are handed the same scratch path; and no test chooses a path of its own.
+mod scratch_paths_are_unique {
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+
+    use validation::scratch_path::unique_for;
+
+    /// How a test asks for a path: its full name, which a control's ends with `::negative_control`.
+    type Choose = fn(&str) -> PathBuf;
+
+    /// Every test and control name of one binary asks for a scratch path with the same tag, twice, and eight threads
+    /// named as one test ask at once, as a helper called from two places in a test and its control do: all paths
+    /// differ.
+    fn check_every_path_differs(choose: Choose) {
+        let names = [
+            "build_kernel::cached_build_checks_the_fragments_on_a_hit",
+            "build_kernel::cached_build_checks_the_fragments_on_a_hit::negative_control",
+            "kernel_cache::kernel_cache_mark_names_only_kernel_fingerprints",
+            "kernel_cache::kernel_cache_mark_names_only_kernel_fingerprints::negative_control",
+        ];
+        let mut paths: Vec<PathBuf> = names
+            .iter()
+            .flat_map(|name| [choose(name), choose(name)])
+            .collect();
+        let racing: Vec<_> = (0..8)
+            .map(|_| std::thread::spawn(move || choose(names[1])))
+            .collect();
+        paths.extend(
+            racing
+                .into_iter()
+                .map(|t| t.join().expect("a thread asked")),
+        );
+        let distinct: BTreeSet<_> = paths.iter().collect();
+        assert_eq!(
+            distinct.len(),
+            paths.len(),
+            "two scratch paths are the same: {paths:?}"
+        );
+    }
+
+    #[test]
+    fn scratch_paths_differ_per_test_control_and_call() {
+        check_every_path_differs(|test| unique_for(Some("/scratch"), "ws", test));
+    }
+
+    validation::negative_control!(
+        scratch_paths_differ_per_test_control_and_call,
+        "a chooser that names the folder by its tag alone hands every test the same one",
+        expected = "two scratch paths are the same",
+        check_every_path_differs(|_| Path::new("/scratch").join("ws"))
+    );
+
+    /// Two guards asked for with one tag, in one test, are two folders: a test writes a base and a new file under one name.
+    fn check_a_guard_per_call(make: fn(&str) -> PathBuf) {
+        assert_ne!(
+            make("same_tag"),
+            make("same_tag"),
+            "two guards with one tag share a folder"
+        );
+    }
+
+    #[test]
+    fn scratch_guards_with_one_tag_are_two_folders() {
+        check_a_guard_per_call(|tag| crate::scratch::Scratch::new(tag).to_path_buf());
+    }
+
+    validation::negative_control!(
+        scratch_guards_with_one_tag_are_two_folders,
+        "a guard whose path is stable per test and tag is the same folder twice",
+        expected = "two guards with one tag share a folder",
+        check_a_guard_per_call(|tag| validation::scratch_path::kept(None, tag))
+    );
+
+    /// Where a test or its source file may build a path from the shared roots by hand: a build cache kept across runs
+    /// on purpose, a report's dump folder, a read of the target directory, the folder-name pattern of the sweep, the
+    /// GUI's test (which passes the root to the shared chooser itself), and a reproducer that must lie outside the
+    /// checkout and whose folders differ by their own tag.
+    const ALLOWED: [(&str, &str); 9] = [
+        ("validation/src/scratch_path.rs", ""),
+        ("validation/tests/scratch_guard.rs", ""),
+        ("validation/tests/own_target.rs", "CARGO_TARGET_TMPDIR"),
+        (
+            "validation/tests/support/own_target.rs",
+            "CARGO_TARGET_TMPDIR",
+        ),
+        ("gui/src/tests/mock_lattice.rs", "temp_dir()"),
+        ("xtask/tests/jobq.rs", "CARGO_TARGET_TMPDIR"),
+        ("xtask/tests/build_kernel.rs", "CARGO_TARGET_TMPDIR"),
+        ("gui/tests/binary.rs", "CARGO_TARGET_TMPDIR"),
+        ("kernel/tests/qa_TASK-M2-49.rs", "temp_dir()"),
+    ];
+
+    /// The `(file, line number)` of each line, in the given sources, that reaches a shared scratch root by hand.
+    fn raw_uses(sources: &[(String, String)]) -> Vec<(String, usize)> {
+        let mut found = Vec::new();
+        for (path, text) in sources {
+            let allowed = ALLOWED.iter().any(|(file, what)| {
+                path.replace('\\', "/").ends_with(file) && (what.is_empty() || text.contains(what))
+            });
+            if allowed {
+                continue;
+            }
+            for (n, line) in text.lines().enumerate() {
+                if !line.trim_start().starts_with("//")
+                    && (line.contains("CARGO_TARGET_TMPDIR") || line.contains("temp_dir()"))
+                {
+                    found.push((path.clone(), n + 1));
+                }
+            }
+        }
+        found
+    }
+
+    fn assert_no_raw_uses(sources: &[(String, String)]) {
+        let found = raw_uses(sources);
+        assert!(
+            found.is_empty(),
+            "a test picks its own scratch path (use `validation::scratch_path!`): {found:?}"
+        );
+    }
+
+    /// Every `.rs` file under `dir`.
+    fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("a folder read").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                rust_files(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// The test sources of every crate and xtask: their `tests` folders, and the GUI's `src/tests`.
+    fn workspace_test_sources() -> Vec<(String, String)> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut folders = vec![root.join("xtask/tests"), root.join("crates/gui/src/tests")];
+        for entry in std::fs::read_dir(root.join("crates"))
+            .expect("crates/")
+            .flatten()
+        {
+            folders.push(entry.path().join("tests"));
+        }
+        let mut files = Vec::new();
+        for folder in folders.iter().filter(|f| f.is_dir()) {
+            rust_files(folder, &mut files);
+        }
+        files.push(root.join("crates/validation/src/spawn.rs"));
+        assert!(files.len() > 100, "the test sources were found");
+        files
+            .into_iter()
+            .map(|f| {
+                let text = std::fs::read_to_string(&f).expect("a source read");
+                (f.display().to_string(), text)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn no_test_picks_its_own_scratch_path() {
+        assert_no_raw_uses(&workspace_test_sources());
+    }
+
+    validation::negative_control!(
+        no_test_picks_its_own_scratch_path,
+        "a test that joins a fixed name to the target's temp folder is found",
+        expected = "a test picks its own scratch path",
+        assert_no_raw_uses(&[(
+            "xtask/tests/example.rs".to_owned(),
+            "let dir = Path::new(env!(\"CARGO_TARGET_TMPDIR\")).join(\"ws\");".to_owned()
+        )])
+    );
+}

@@ -1335,7 +1335,10 @@ struct Temp(PathBuf);
 
 impl Temp {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("principia-{name}-{}", std::process::id()));
+        let dir = crate::tests::scratch_path::unique(
+            None,
+            format!("principia-{name}-{}", std::process::id()),
+        );
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a directory");
         Self(dir)

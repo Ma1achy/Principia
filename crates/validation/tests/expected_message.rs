@@ -482,8 +482,7 @@ mod workspace_doctests {
     /// holds `fence` around a statement. One per fence, kept across runs with its own target directory, and written only
     /// where it changed.
     fn crate_with_fence(fence: &str) -> PathBuf {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join("qa_m0_24")
+        let dir = validation::kept_path!("qa_m0_24")
             .join(fence.replace(|c: char| !c.is_alphanumeric(), "_"));
         fixture_tree::write_tree(
         &dir,

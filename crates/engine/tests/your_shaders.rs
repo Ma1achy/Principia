@@ -147,10 +147,10 @@ fn picture(g: &StainGraph) -> (String, u64, u64, Vec<Vec<u64>>) {
 fn temp(name: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let k = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "principia-your-shaders-{name}-{}-{k}",
-        std::process::id()
-    ));
+    let dir = validation::scratch_path::unique(
+        None,
+        format!("principia-your-shaders-{name}-{}-{k}", std::process::id()),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a temp folder");
     dir

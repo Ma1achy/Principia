@@ -69,11 +69,14 @@ fn folder_entries(dir: &PathBuf, leave_out: &[&str]) -> Vec<Entry> {
 }
 
 fn check_same(leave_out: &[&str]) {
-    let dir = std::env::temp_dir().join(format!(
-        "principia-m7-88-gui-{}-{}",
-        leave_out.len(),
-        std::process::id()
-    ));
+    let dir = crate::tests::scratch_path::unique(
+        None,
+        format!(
+            "principia-m7-88-gui-{}-{}",
+            leave_out.len(),
+            std::process::id()
+        ),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     let shipped = observed(&build());
     assert!(

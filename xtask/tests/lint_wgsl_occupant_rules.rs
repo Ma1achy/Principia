@@ -49,7 +49,7 @@ fn repo() -> PathBuf {
 /// `occupant` at `rel`.
 fn workspace(rel: &str, occupant: &str) -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+    let root = validation::scratch_path!(format!(
         "lint_wgsl_occupant_rules_{}_{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
@@ -694,7 +694,7 @@ mod guarded {
     /// Each file's findings as `(line, rule)`, for the repository's trees with `probes` written in, by `lint`.
     fn lint_with(probes: &[Probe]) -> BTreeMap<String, BTreeSet<(u32, String)>> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        let root = validation::scratch_path!(format!(
             "occupant_{}_{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

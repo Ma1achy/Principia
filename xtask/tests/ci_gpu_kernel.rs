@@ -5,7 +5,7 @@
 //! packages it names, and refuses a name it can't run.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 use serde_json::json;
@@ -29,7 +29,7 @@ const TOUCH: &str = include_str!("../../.github/scripts/gpu_touch.sh");
 
 /// An empty directory of this test's own.
 fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ci_gpu_kernel_{name}"));
+    let dir = validation::kept_path!(format!("ci_gpu_kernel_{name}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("a scratch directory");
     dir

@@ -1684,7 +1684,7 @@ mod cache_key {
     /// Runs a step's `run:` in bash as GitHub runs it (`bash --noprofile --norc -eo pipefail`), at the repository's root,
     /// and returns what it wrote to `$GITHUB_OUTPUT`.
     fn run_step_outputs(script: &str) -> BTreeMap<String, String> {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        let dir = validation::scratch_path!(format!(
             "wsl_cache_{}_{}",
             std::process::id(),
             RUN_NO.fetch_add(1, Ordering::SeqCst)
@@ -5141,7 +5141,7 @@ mod download_retry {
             .lines()
             .find(|l| l.contains("rootfs.bytes") && !l.trim_start().starts_with('#'))
             .expect("build-image.sh writes no rootfs.bytes");
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        let dir = validation::kept_path!(format!(
             "qa-win-download-retry-{}-{:?}",
             std::process::id(),
             std::thread::current().id()

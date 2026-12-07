@@ -378,11 +378,10 @@ fn check_folds_build(extra: bool) {
         if extra { ", Unmapped" } else { "" },
         folds_source()
     );
-    let dir = std::env::temp_dir().join(format!(
-        "chazy_folds_{}_{}",
-        std::process::id(),
-        u8::from(extra)
-    ));
+    let dir = validation::scratch_path::unique(
+        None,
+        format!("chazy_folds_{}_{}", std::process::id(), u8::from(extra)),
+    );
     std::fs::create_dir_all(&dir).expect("the scratch directory");
     let file = dir.join("folds.rs");
     std::fs::write(&file, source).expect("the folds' scratch source");

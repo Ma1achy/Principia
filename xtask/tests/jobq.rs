@@ -2782,7 +2782,7 @@ fn sweep_case(tag: &str, name: &str, owner_dead: bool) {
     } else {
         std::process::id() as i32
     };
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}_{tag}-{owner}-0"));
+    let dir = validation::scratch_path_owned!(format!("{name}_{tag}"), owner);
     std::fs::create_dir_all(&dir).expect("folder made");
     check_ended(
         "the sweep left a dead test's job running",

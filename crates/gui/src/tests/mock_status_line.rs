@@ -1357,7 +1357,10 @@ mod mock_engine_contract {
 
     #[test]
     fn capture_command_writes_png_and_names() {
-        let root = std::env::temp_dir().join(format!("capture_command-{}", std::process::id()));
+        let root = crate::tests::scratch_path::unique(
+            None,
+            format!("capture_command-{}", std::process::id()),
+        );
         let out = root.join("shell");
         run_capture("", &out).expect("the capture command ran");
         check_capture_files(&out);

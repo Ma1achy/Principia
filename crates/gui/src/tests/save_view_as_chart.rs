@@ -127,10 +127,10 @@ pub(super) fn tilt_view(h: &mut Headless, app: &mut App<MockSide>, map: TiltMap)
 
 /// A directory of its own for test `name`, empty.
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "principia-gui-saved-charts-{}-{name}",
-        std::process::id()
-    ));
+    let dir = crate::tests::scratch_path::unique(
+        None,
+        format!("principia-gui-saved-charts-{}-{name}", std::process::id()),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a scratch directory");
     dir

@@ -1723,8 +1723,7 @@ fn gvn_repro(opt_level: u8, host_flags: bool) -> String {
 
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/gvn_repro");
     let tag = if host_flags { "host" } else { "none" };
-    let target =
-        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("gvn_repro/{tag}-o{opt_level}"));
+    let target = validation::kept_path!(format!("gvn_repro/{tag}-o{opt_level}"));
     let mut cargo = Command::new(env!("CARGO"));
     cargo
         .current_dir(&dir)

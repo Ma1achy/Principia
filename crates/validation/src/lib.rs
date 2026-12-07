@@ -46,6 +46,7 @@ pub mod reference;
 pub mod reversibility;
 pub mod roundtrip;
 pub mod roundtrip_preset;
+pub mod scratch_path;
 pub mod shape_roundtrip;
 pub mod shape_scene;
 pub mod spawn;

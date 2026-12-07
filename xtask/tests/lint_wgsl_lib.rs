@@ -34,7 +34,7 @@ fn read(path: &Path) -> String {
 /// the root and its source).
 fn workspace(files: &[(&str, &str)]) -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+    let root = validation::scratch_path!(format!(
         "lint_wgsl_lib_{}_{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)

@@ -611,7 +611,7 @@ negative_control!(
 /// the runner's test runs in a debug build (`cargo xtask gate encode-eps-phys` runs the full input). `edit` then edits
 /// the copy's gate directory.
 fn fixture_copy(name: &str, edit: fn(&Path)) -> PathBuf {
-    let copy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let copy = validation::kept_path!(name);
     let dir = copy.join("fixtures/gates").join(NAME);
     std::fs::create_dir_all(&dir).unwrap();
     for file in ["gate.json", "interior.json", "mismatched.json"] {
@@ -634,7 +634,7 @@ fn fixture_copy(name: &str, edit: fn(&Path)) -> PathBuf {
 /// The runner on `root`'s `fixtures/gates/encode-eps-phys/` gives every input its expected outcome: `interior.json`
 /// passes and `mismatched.json` fails.
 fn check_fixtures(root: &Path) {
-    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("eps_phys_gate");
+    let out = validation::kept_path!("eps_phys_gate");
     let result = gate::run(root, NAME, &out);
     assert!(
         result.is_ok(),

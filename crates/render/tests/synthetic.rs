@@ -1580,7 +1580,7 @@ mod synthetic_fields {
     fn scratch(case: &str) -> PathBuf {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let p = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        let p = validation::scratch_path!(format!(
             "qa_m1_08_{case}_{}_{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

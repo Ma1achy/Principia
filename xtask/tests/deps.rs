@@ -284,9 +284,7 @@ fn deps_a_fixture_skips_the_compile_check_and_says_so() {
 /// Metadata for kernel, ledger and validation under `root`, each with its library target at `lib` (relative to the
 /// crate; none if `None`). For the target check, which reads the metadata only.
 fn target_metadata(case: &str, lib: Option<&str>) -> Metadata {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join("deps_targets")
-        .join(case);
+    let root = validation::kept_path!("deps_targets").join(case);
     // Escaped for the JSON strings it is spliced into: a Windows path's `\` is an escape there.
     let ws = escaped(&root);
     let package = |name: &str| {
@@ -335,9 +333,7 @@ fn deps_missing_targets_are_an_error_for_a_workspace() {
 /// last, over the defaults. Only files whose content changed are written, and `<root>/target` is kept across runs, so a
 /// warm run rebuilds nothing of the workspace's own.
 fn cargo_workspace(case: &str, dev: &[&str], files: &[(&str, &str)]) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join("deps_r191")
-        .join(case);
+    let root = validation::kept_path!("deps_r191").join(case);
     let package = |name: &str, extra: &str| {
         let dev_dep = if dev.contains(&name) {
             "\n[dev-dependencies]\nvalidation = { path = \"../validation\" }\n"
@@ -827,7 +823,7 @@ fn deps_a_unit_test_of_a_binary_with_test_false_fails() {
 /// environment sets it outside the repository, keeps its own build there, and passes.
 #[test]
 fn deps_the_compile_check_passes_with_cargo_target_dir_outside_the_workspace() {
-    let outside = std::env::temp_dir().join(format!("xtask-deps-target-{}", std::process::id()));
+    let outside = validation::scratch_path::kept(None, "xtask-deps-target");
     let _ = std::fs::remove_dir_all(&outside);
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let root = cargo_workspace("outside_target", &["kernel"], &[]);
@@ -869,8 +865,8 @@ fn make_old(dir: &std::path::Path) {
 /// shared directory (so there is a build to reuse), and B fails alone in a fresh one (so it is B's failure).
 #[test]
 fn deps_a_workspace_does_not_reuse_another_workspaces_check_build() {
-    let shared = std::env::temp_dir().join(format!("xtask-deps-shared-{}", std::process::id()));
-    let fresh = std::env::temp_dir().join(format!("xtask-deps-fresh-{}", std::process::id()));
+    let shared = validation::scratch_path::kept(None, "xtask-deps-shared");
+    let fresh = validation::scratch_path::kept(None, "xtask-deps-fresh");
     let _ = std::fs::remove_dir_all(&shared);
     let _ = std::fs::remove_dir_all(&fresh);
     let lib = "crates/kernel/src/lib.rs";
@@ -961,7 +957,7 @@ impl Case {
     /// A target directory outside the workspace and the repository, `<case>-<pid>` in the system's temporary
     /// directory, which other checkouts share.
     fn outside(&self) -> PathBuf {
-        std::env::temp_dir().join(format!("{}-{}", self.0, std::process::id()))
+        validation::scratch_path::kept(None, &self.0)
     }
 
     fn root(&self, dev: &[&str], files: &[(&str, &str)]) -> PathBuf {
@@ -1504,7 +1500,7 @@ mod graph_support {
     }
 
     pub fn tmpdir() -> PathBuf {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("deps_graph");
+        let dir = validation::kept_path!("deps_graph");
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -1794,7 +1790,7 @@ mod graph_support {
     #[allow(dead_code)]
     pub fn run_cargo_in_the_workspace(args: &[&str]) -> Output {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-        let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("deps_alias_target");
+        let target = validation::kept_path!("deps_alias_target");
         Command::new(&cargo)
             .args(args)
             .current_dir(workspace_root())
@@ -2304,7 +2300,7 @@ mod live_support {
     }
 
     pub fn tmpdir() -> PathBuf {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("deps_live");
+        let dir = validation::kept_path!("deps_live");
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -3003,9 +2999,7 @@ mod r191_support {
     /// Writes the workspace for `case`; `files` (paths relative to the root) are written last, over the defaults, which
     /// give kernel and ledger no dev-dependency.
     pub fn workspace(case: &str, files: &[(&str, &str)]) -> PathBuf {
-        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join("deps_unit_test_use")
-            .join(case);
+        let root = validation::kept_path!("deps_unit_test_use").join(case);
         let mut all: Vec<(String, String)> = vec![
         (
             "Cargo.toml".into(),
@@ -3779,9 +3773,7 @@ mod unit_test_use_helpers {
 
     /// A scratch directory of this file's own, emptied.
     fn scratch(name: &str) -> PathBuf {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join("deps_unit_test_use_helpers")
-            .join(name);
+        let dir = validation::kept_path!("deps_unit_test_use_helpers").join(name);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -4061,9 +4053,7 @@ mod r193_support {
     /// Writes a cargo workspace (ledger; kernel; validation, depending on both) for `case`,
     /// with `files` written over the defaults.
     pub fn workspace(case: &str, files: &[(String, String)]) -> PathBuf {
-        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join("deps_gated_unit_test")
-            .join(case);
+        let root = validation::kept_path!("deps_gated_unit_test").join(case);
         let mut all: Vec<(String, String)> = vec![
         (
             "Cargo.toml".into(),
@@ -4511,9 +4501,7 @@ mod r194_support {
     /// Writes a cargo workspace (ledger; kernel; validation, depending on both) for `case`,
     /// with `files` written over the defaults.
     pub fn workspace(case: &str, files: &[(String, String)]) -> PathBuf {
-        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join("deps_feature_matrix")
-            .join(case);
+        let root = validation::kept_path!("deps_feature_matrix").join(case);
         let mut all: Vec<(String, String)> = vec![
         (
             "Cargo.toml".into(),

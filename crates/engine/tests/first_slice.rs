@@ -874,7 +874,7 @@ fn measure_grid<C: Reads>(grid: Grid, alter: fn(C) -> C, stride: usize) -> Measu
 
 /// Writes every differing record of `diff`, with its size, to a file of its own, and returns its path.
 fn list<C: SliceChart>(chart: &str, grid: Grid, q: &Quad<C>, diff: &Diff) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("first_slice");
+    let dir = validation::kept_path!("first_slice");
     std::fs::create_dir_all(&dir).expect("the listing's directory");
     let path = dir.join(format!("{chart}-{:?}-{}.tsv", grid.centre, grid.zoom).to_lowercase());
     let mut text = String::from("x\ty\tu\tv\tlargest_ulps\tcomponent\n");
