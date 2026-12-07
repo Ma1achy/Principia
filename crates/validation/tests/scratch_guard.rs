@@ -470,7 +470,7 @@ mod scratch_paths_are_unique {
         ("xtask/tests/jobq.rs", "CARGO_TARGET_TMPDIR"),
         ("xtask/tests/build_kernel.rs", "CARGO_TARGET_TMPDIR"),
         ("gui/tests/binary.rs", "CARGO_TARGET_TMPDIR"),
-        ("kernel/tests/qa_TASK-M2-49.rs", "temp_dir()"),
+        ("kernel/tests/toolchain_native.rs", "temp_dir()"),
     ];
 
     /// The `(file, line number)` of each line, in the given sources, that reaches a shared scratch root by hand.

@@ -28,14 +28,13 @@ use std::collections::BTreeMap;
 use validation::negative_control;
 
 /// The integrator suite's files, under `crates/kernel/tests/` (the module's note).
-const SUITE: [&str; 7] = [
+const SUITE: [&str; 6] = [
     "nsub.rs",
     "collision.rs",
     "escape.rs",
     "terminal.rs",
     "occupant.rs",
     "monitor.rs",
-    "qa_TASK-M3-05.rs",
 ];
 
 /// The tiers a tag may name (parity_contract §2).
