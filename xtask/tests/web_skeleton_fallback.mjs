@@ -27,7 +27,7 @@ writeFileSync(join(dir, "gui.js"), `
 const gui = globalThis.__gui;
 export default async function init() {}
 export function title() { return "stub"; }
-export async function start_main(canvas) { gui.mainCanvases.push(canvas); }
+export async function start_main(canvas, env, report, step, ready) { gui.mainCanvases.push(canvas); ready(); }
 export class WorkerApp {
   static async start() {
     if (gui.startRejects) throw new Error("forced start failure");
@@ -129,7 +129,9 @@ async function startLoader() {
   define("devicePixelRatio", 1);
   define("crossOriginIsolated", true);
   define("OffscreenCanvas", class {});
-  define("requestAnimationFrame", () => {});
+  define("requestAnimationFrame", (frame) => queueMicrotask(frame));
+  // The module the loader streams for its bar: a few bytes, and no size file beside it.
+  define("fetch", async (url) => (String(url).endsWith(".size") ? new Response("", { status: 404 }) : new Response(new Uint8Array(4))));
   define("addEventListener", page.window.addEventListener.bind(page.window));
   define("setTimeout", (callback) => page.timers.push(callback));
   define("clearTimeout", () => { page.timers.length = 0; });

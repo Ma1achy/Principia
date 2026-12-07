@@ -1,5 +1,6 @@
 # The GitHub Pages site is the app: the browser build (`cargo xtask web-skeleton`: the gui crate as wasm, the
-# wasm-bindgen glue and web/skeleton's files, coi-serviceworker.js among them) deployed as the site's root.
+# wasm-bindgen glue, web/skeleton's files with coi-serviceworker.js among them, and the brand's icons and animated mark)
+# deployed as the site's root, once a browser has drawn its field.
 # Pages must be set to the "GitHub Actions" source in the repository's settings.
 name: pages
 
@@ -41,9 +42,18 @@ jobs:
       - run: cargo xtask web-skeleton --out "$RUNNER_TEMP/site"
       - name: The site holds the page, the glue, the module and the service worker
         run: |
-          for f in index.html loader.js worker.js coi-serviceworker.js gui.js gui_bg.wasm; do
+          for f in index.html loader.js loading.js worker.js coi-serviceworker.js gui.js gui_bg.wasm gui_bg.wasm.size favicon.ico; do
             test -s "$RUNNER_TEMP/site/$f"
           done
+      # The page in headless Chromium on its software WebGPU: no console error or validation message, the loading
+      # screen gone, the field drawn. The control leaves the browser a shader it refuses and must fail.
+      - name: The page draws the field in a browser
+        working-directory: web/skeleton/runner
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          node smoke.mjs "$RUNNER_TEMP/site" --shots "$RUNNER_TEMP/smoke"
+          node smoke.mjs "$RUNNER_TEMP/site" --control
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: ${{ runner.temp }}/site

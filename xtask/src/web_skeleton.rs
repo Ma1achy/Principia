@@ -12,13 +12,38 @@ use std::process::Command;
 pub const WASM_BINDGEN_VERSION: &str = "0.2.129";
 
 /// The files of `web/skeleton` the site is made of. The runner stays out: it drives the site.
-pub const SITE_FILES: [&str; 5] = [
+pub const SITE_FILES: [&str; 6] = [
     "index.html",
     "coi-serviceworker.js",
     "loader.js",
+    "loading.js",
     "worker.js",
     "probe-worker.js",
 ];
+
+/// The brand's files the page uses, as (directory under `brand/`, file): the animated mark in both themes, the animated
+/// favicon, and the static icons, manifest and touch icon of `brand/icons/web/head-snippet.html`.
+pub const BRAND_FILES: [(&str, &str); 15] = [
+    ("code/web", "principia-icon-light.js"),
+    ("code/web", "principia-icon-dark.js"),
+    ("code/web", "favicon-animated.js"),
+    ("icons/web", "favicon.ico"),
+    ("icons/web", "favicon-dark.ico"),
+    ("icons/web", "favicon-32.png"),
+    ("icons/web", "favicon-dark-32.png"),
+    ("icons/web", "apple-touch-icon-dark.png"),
+    ("icons/web", "apple-touch-icon.png"),
+    ("icons/web", "icon-192.png"),
+    ("icons/web", "icon-512.png"),
+    ("icons/web", "icon-maskable-512.png"),
+    ("icons/web", "icon-dark-192.png"),
+    ("icons/web", "icon-dark-512.png"),
+    ("icons/web", "site.webmanifest"),
+];
+
+/// The file holding the module's size in bytes, which the loading bar's total is read from: the bytes a streamed
+/// download delivers are the decoded ones, and a host that compresses reports the encoded size as the length.
+pub const WASM_SIZE_FILE: &str = "gui_bg.wasm.size";
 
 /// The wasm target.
 pub const TARGET: &str = "wasm32-unknown-unknown";
@@ -106,6 +131,15 @@ pub fn build(cli: &str, out: &Path) -> Result<(), String> {
         std::fs::copy(root.join("web/skeleton").join(file), out.join(file))
             .map_err(|e| format!("{file}: {e}"))?;
     }
+    for (dir, file) in BRAND_FILES {
+        std::fs::copy(root.join("brand").join(dir).join(file), out.join(file))
+            .map_err(|e| format!("{file}: {e}"))?;
+    }
+    let wasm_bytes = std::fs::metadata(out.join("gui_bg.wasm"))
+        .map_err(|e| format!("gui_bg.wasm: {e}"))?
+        .len();
+    std::fs::write(out.join(WASM_SIZE_FILE), wasm_bytes.to_string())
+        .map_err(|e| format!("{WASM_SIZE_FILE}: {e}"))?;
     println!("the site is in {}", out.display());
     Ok(())
 }

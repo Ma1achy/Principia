@@ -339,6 +339,77 @@ fn full_graph() -> (Vec<Node>, [usize; 5]) {
     (g, [0, 1, 2, 4, 5])
 }
 
+/// A browser's WGSL compiler folds a constant expression while it compiles and refuses one that is not a finite
+/// f32 ("value nan cannot be represented as 'f32'"), so the stain's pipeline is invalid and its field is never drawn.
+/// naga keeps a bitcast unfolded, so this folds the one way a source makes a NaN: a bitcast to f32 of a u32 constant.
+///
+/// Pass criterion, written before the run: the assembled full-fill stain holds no bitcast to f32 of a u32 constant whose
+/// bits are not a finite f32; the control (the NaN written as a bitcast of its constant) holds at least one.
+fn check_no_constant_nan(source: &str) {
+    use naga::{Expression, Literal, ScalarKind};
+    let module = naga::front::wgsl::parse_str(source)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+    // The u32 an expression of `arena` is, where it is a literal or a constant that is one.
+    let bits = |arena: &naga::Arena<Expression>, mut at: naga::Handle<Expression>| {
+        let mut global = false;
+        loop {
+            let expression = if global {
+                &module.global_expressions[at]
+            } else {
+                &arena[at]
+            };
+            match expression {
+                Expression::Literal(Literal::U32(b)) => return Some(*b),
+                Expression::Constant(c) => {
+                    at = module.constants[*c].init;
+                    global = true;
+                }
+                _ => return None,
+            }
+        }
+    };
+    let count = |arena: &naga::Arena<Expression>| {
+        arena
+            .iter()
+            .filter(|(_, e)| {
+                matches!(e, Expression::As { expr, kind: ScalarKind::Float, convert: None }
+                    if bits(arena, *expr).is_some_and(|b| !f32::from_bits(b).is_finite()))
+            })
+            .count()
+    };
+    let folded = module
+        .functions
+        .iter()
+        .map(|(_, f)| count(&f.expressions))
+        .chain(
+            module
+                .entry_points
+                .iter()
+                .map(|e| count(&e.function.expressions)),
+        )
+        .chain([count(&module.global_expressions)])
+        .sum::<usize>();
+    assert!(
+        folded == 0,
+        "the assembled stain folds to a non-finite constant {folded} times"
+    );
+}
+
+#[test]
+fn assembled_stain_holds_no_constant_nan() {
+    check_no_constant_nan(&assembled(&full_graph().0, Tier::FULL));
+}
+
+negative_control!(
+    assembled_stain_holds_no_constant_nan,
+    "the canonical NaN as a bitcast of its constant folds to a NaN",
+    expected = "folds to a non-finite constant",
+    check_no_constant_nan(&assembled(&full_graph().0, Tier::FULL).replace(
+        "bitcast<f32>(canonical_nan_bits)",
+        "bitcast<f32>(CANONICAL_QNAN_BITS)"
+    ))
+);
+
 /// `shade()`'s calls, in the order they are made: each node function's name.
 fn shade_calls(source: &str) -> Vec<String> {
     let body = source

@@ -26,15 +26,15 @@ use validation::negative_control;
 
 const FIXTURES: [&str; 4] = ["outcome", "debug_view", "mixed", "field_ramp"];
 
-/// The FNV-1a digest, comments dropped, of the code each old fixture assembled to before the field sources became one
-/// shipped file (measured on the commit before it).
+/// The FNV-1a digest, comments dropped, of the code each old fixture assembles to: the shipped sources as one file, the
+/// absent lane read through `canonical_nan()`. A change to what a saved stain draws moves it.
 const DREW: [(&str, &str); 4] = [
-    ("outcome", "ec323f892ad15b9d"),
-    ("debug_view", "0693b23155375b3a"),
-    ("mixed", "f1fbabdfd2c59c8f"),
+    ("outcome", "d003c15751736223"),
+    ("debug_view", "60a8b2bd6f6b4b0c"),
+    ("mixed", "58701f1a96cd0125"),
     // A colour, a lightness and its post as the per-field ramp generator wrote them, held as custom text: the form every
     // saved ramp has, which still opens as it is. Measured on the commit before the one-node change.
-    ("field_ramp", "fb639f9daca45119"),
+    ("field_ramp", "ffa53810f84c82a7"),
 ];
 
 fn dir() -> PathBuf {

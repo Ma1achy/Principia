@@ -114,3 +114,58 @@ negative_control!(
     expected = "navigation 2: COEP credentialless",
     run("chrome", |page| page.replace("=> false", "=> true"))
 );
+
+/// Every local file the page names, in a `src` or `href`: not a URL, not inline data.
+fn page_files(page: &str) -> Vec<String> {
+    let mut files = Vec::new();
+    for attribute in ["src=\"", "href=\""] {
+        for part in page.split(attribute).skip(1) {
+            let name = part.split('"').next().unwrap_or("");
+            if !name.contains(':') && !name.is_empty() {
+                files.push(name.to_string());
+            }
+        }
+    }
+    files
+}
+
+/// The page names only files the build puts in the site: its own, the brand's, and the module and glue.
+fn check_page_files(page: &str) {
+    let shipped: Vec<&str> = xtask::web_skeleton::SITE_FILES
+        .into_iter()
+        .chain(xtask::web_skeleton::BRAND_FILES.into_iter().map(|(_, f)| f))
+        .chain(["gui.js", "gui_bg.wasm"])
+        .collect();
+    let named = page_files(page);
+    assert!(
+        named.len() >= 10,
+        "the page names only {} files",
+        named.len()
+    );
+    for name in named {
+        assert!(
+            shipped.contains(&name.as_str()),
+            "`{name}` is not in the site the build makes"
+        );
+    }
+}
+
+fn the_page() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/skeleton/index.html");
+    std::fs::read_to_string(path).expect("the page")
+}
+
+#[test]
+fn page_names_only_files_the_site_holds() {
+    check_page_files(&the_page());
+}
+
+negative_control!(
+    page_names_only_files_the_site_holds,
+    "a script the build does not ship",
+    expected = "is not in the site the build makes",
+    check_page_files(&the_page().replace(
+        "<script src=\"loading.js\"></script>",
+        "<script src=\"unshipped.js\"></script>"
+    ))
+);

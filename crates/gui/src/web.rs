@@ -47,11 +47,56 @@ fn fail(message: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&message.to_string())
 }
 
-/// Panics reach the console, and, thrown on as a trap, the loader.
+/// Panics reach the console and the loader's `__principiaPanic`, which says so on the page: a panic after the first
+/// frame leaves no error to await, and a canvas that silently stops looks like a black one.
 fn hook_panics() {
     std::panic::set_hook(Box::new(|info| {
-        web_sys::console::error_1(&JsValue::from_str(&info.to_string()));
+        let text = info.to_string();
+        web_sys::console::error_1(&JsValue::from_str(&text));
+        let handler =
+            js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("__principiaPanic"))
+                .ok()
+                .and_then(|f| f.dyn_into::<Function>().ok());
+        if let Some(handler) = handler {
+            let _ = handler.call1(&JsValue::NULL, &JsValue::from_str(&text));
+        }
     }));
+}
+
+/// An app that tells the loader when its first frame has run, which is when the loading screen goes.
+struct Announced<A> {
+    app: A,
+    ready: Option<Function>,
+}
+
+impl<A: eframe::App> eframe::App for Announced<A> {
+    fn ui(&mut self, ui: &mut eframe::egui::Ui, frame: &mut eframe::Frame) {
+        self.app.ui(ui, frame);
+        if let Some(ready) = self.ready.take() {
+            if let Err(e) = ready.call0(&JsValue::NULL) {
+                web_sys::console::error_1(&e);
+            }
+        }
+    }
+
+    fn raw_input_hook(
+        &mut self,
+        ctx: &eframe::egui::Context,
+        raw_input: &mut eframe::egui::RawInput,
+    ) {
+        self.app.raw_input_hook(ctx, raw_input);
+    }
+
+    fn clear_color(&self, visuals: &eframe::egui::Visuals) -> [f32; 4] {
+        self.app.clear_color(visuals)
+    }
+}
+
+/// Tells the loader's `step` that the start-up has reached `name`.
+fn reached(step: &Function, name: &str) {
+    if let Err(e) = step.call1(&JsValue::NULL, &JsValue::from_str(name)) {
+        web_sys::console::error_1(&e);
+    }
 }
 
 /// The session `environment` asks for: the loader's JSON, or none without `?measure`.
@@ -70,17 +115,24 @@ fn sink(report: Function) -> Box<dyn FnMut(String)> {
     })
 }
 
-/// Starts the app on the main thread on `canvas`, in eframe's web runner.
+/// Starts the app on the main thread on `canvas`, in eframe's web runner. `step` is told `"device"`, `"field"` and
+/// `"window"` as the start-up reaches each (the WebGPU device, the field's first pass, the app's window), and `ready`
+/// once the first frame has run.
 #[wasm_bindgen]
 pub async fn start_main(
     canvas: HtmlCanvasElement,
     environment: Option<String>,
     report: Function,
+    step: Function,
+    ready: Function,
 ) -> Result<(), JsValue> {
     hook_panics();
     let session = session(environment)?;
     let context = crate::mock::canvas::open_browser().await.map_err(fail)?;
-    let (side, _canvas) = Start::new().map_err(fail)?.open(context.clone());
+    reached(&step, "device");
+    let start = Start::new().map_err(fail)?;
+    reached(&step, "field");
+    let (side, _canvas) = start.open(context.clone());
     let mut options = WebOptions::default();
     options.wgpu_options.wgpu_setup = WgpuSetup::Existing(WgpuSetupExisting {
         instance: context.instance,
@@ -101,7 +153,11 @@ pub async fn start_main(
                     .ok_or("eframe opened no wgpu renderer")?
                     .target_format;
                 let app = App::new(side, format);
-                Ok(Box::new(Measured::new(app, session, sink(report))))
+                reached(&step, "window");
+                Ok(Box::new(Announced {
+                    app: Measured::new(app, session, sink(report)),
+                    ready: Some(ready),
+                }))
             }),
         )
         .await?;

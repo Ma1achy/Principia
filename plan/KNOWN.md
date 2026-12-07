@@ -3,6 +3,11 @@
 Carried over from the old repository's review follow-ups and open threads. Fix one when you're in that code;
 delete its line when it's done.
 
+- **Two stains can still hand a browser a NaN constant.** Chrome's WGSL compiler folds `bitcast<f32>(<u32 constant>)` and
+  rejects a NaN result; naga accepts it, so native never shows it. `crates/render/wgsl/table_route.wgsl:176` still writes
+  `bitcast<f32>(0x7fc00000u)`, and `crates/render/tests/stain_graph.rs:793` hands the assembler a user stain with the
+  same spelling, so a user-authored stain with that constant fails to compile in the browser. Read `canonical_nan()`
+  instead.
 - **Escape from a binary fires late.** The shape point of a hierarchy keeps turning with the inner binary's
   phase, so the chord over the 0.4 window falls only as `1/d`, `d` the third body's distance. Measured on
   `fixtures/escape/hyperbolic_ejection.toml` (masses 1, 1, 1, a circular binary of separation 1; not the kernel's
