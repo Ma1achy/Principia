@@ -55,7 +55,7 @@ pub const DIR: &str = "crates/render/frag/debug/generated";
 
 /// Where the views' tests are written, relative to the workspace root: a test of the crate that holds the accessors'
 /// Rust twins, the kernel (the render crate depends on the ledger alone, systems_architecture §7.1). The file is the
-/// `generated` module of the kernel's `catalogue_views` test target (`tests/catalogue_views/main.rs`), so the
+/// `generated` module of the kernel's `catalogue_views` test target (`tests/catalogue_views/mod.rs`, a module of `cpu.rs`), so the
 /// exclusion of every file named `generated.rs` from mutation covers it (R-196).
 pub const TESTS_PATH: &str = "crates/kernel/tests/catalogue_views/generated.rs";
 

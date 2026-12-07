@@ -1340,7 +1340,7 @@ negative_control!(
 
 /// A source tree with one file at `path` (relative to its `src`) writing μ_max as `5.0`, scanned.
 fn scan_fixture(name: &str, path: &str) -> Vec<(String, String)> {
-    let src = validation::kept_path!("chart_constants_scan")
+    let src = validation::scratch_path!("chart_constants_scan")
         .join(name)
         .join("src");
     let _ = std::fs::remove_dir_all(&src);

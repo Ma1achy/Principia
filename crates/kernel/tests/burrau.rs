@@ -20,11 +20,9 @@
 //!
 //! **Domain** (pitfalls §10): the decode alone, its inputs held fixed; no trajectory.
 
-mod decode_support;
-
 use std::path::Path;
 
-use decode_support::*;
+use crate::decode_support::*;
 use kernel::burrau::{
     euclid, from_literature, gcd, literature_pair_id, pair_id, primitive, Convention, System,
     Triple, CONVENTION, CONVENTION_STATEMENT,

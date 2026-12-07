@@ -33,9 +33,7 @@
 //!
 //! Re-measured by `cargo test -p kernel --test ic_descriptor -- ic_descriptor_golden --nocapture`.
 
-mod decode_support;
-
-use decode_support::*;
+use crate::decode_support::*;
 use kernel::decode::descriptor;
 use kernel::decode::{self, Decoded};
 use kernel::generated::links::*;

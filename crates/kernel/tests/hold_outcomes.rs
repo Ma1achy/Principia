@@ -18,11 +18,8 @@
 //! from `s = 0` and `K̂ = 0` differs between f32 and f64 on exactly rigid draws (16.5 % of 6,000 in the design
 //! document's measurement); a plain float evaluation of the wedge is not `rigid`.
 
-mod decode_support;
-mod hold_support;
-
-use decode_support::P;
-use hold_support::*;
+use crate::decode_support::P;
+use crate::hold_support::*;
 use kernel::chart::invariant::WarpReal;
 use kernel::decode::energy_norm::Outcome;
 use kernel::decode::hold::{floor_order, hold, rigid, Held};

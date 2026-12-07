@@ -29,9 +29,7 @@
 //! Re-measured by `for s in $(seq 1 200); do PROPTEST_RNG_SEED=$s cargo test -p kernel --test decode_join --
 //! decode_momentum --nocapture; done`.
 
-mod decode_support;
-
-use decode_support::*;
+use crate::decode_support::*;
 use kernel::decode::config::Config;
 use kernel::decode::mass::Masses;
 use kernel::decode::momentum::{self, Momentum};

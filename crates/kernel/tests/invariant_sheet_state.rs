@@ -17,9 +17,7 @@
 //!
 //! **Domain** (pitfalls §10): the construction and the decode alone, inputs held fixed; no trajectory.
 
-mod decode_support;
-
-use decode_support::*;
+use crate::decode_support::*;
 use kernel::chart::invariant::{decode_on_sheet, Invariant, WarpReal};
 use kernel::chart::{InvariantLE, InvariantLK};
 use kernel::decode::config::Config;

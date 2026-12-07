@@ -27,9 +27,7 @@
 //! relative to the largest. The worst seen of each is printed: over runs, under 2 eps for the energy and under 1 for
 //! the one factor, at f64 and f32.
 
-mod decode_support;
-
-use decode_support::*;
+use crate::decode_support::*;
 use kernel::chart::{self, Chart, ChartOut, ValidationResult};
 use kernel::decode::degenerate::Degenerate;
 use kernel::decode::descriptor;

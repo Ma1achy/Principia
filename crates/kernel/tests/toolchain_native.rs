@@ -132,13 +132,16 @@ mod mir_gvn_workaround {
     /// is removed, so the build's rustflags are the config's alone, and the crate's build script fails the build unless
     /// they are exactly `rustflags`. The rustc is the one beside the cargo that built these tests, the pin's.
     fn repro_built(tag: &str, config: &str, rustflags: &[&str], opt_level: u8) -> f32 {
+        // The system's temporary folder, not `scratch_path!`'s `CARGO_TARGET_TMPDIR`: that is inside the checkout, whose
+        // discovered `.cargo/config.toml` would add its rustflags to the config this build passes.
         let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let dir =
+            validation::scratch_path::unique(tmp.to_str(), format!("repro-{tag}-o{opt_level}"));
         assert!(
-            !tmp.starts_with(workspace().canonicalize().unwrap()),
-            "the temporary directory {} is inside the checkout",
-            tmp.display()
+            !dir.starts_with(workspace().canonicalize().unwrap()),
+            "the scratch directory {} is inside the checkout",
+            dir.display()
         );
-        let dir = tmp.join(format!("repro-{}-{tag}-o{opt_level}", std::process::id()));
         fs::create_dir_all(dir.join("src")).unwrap();
         fs::write(
         dir.join("Cargo.toml"),

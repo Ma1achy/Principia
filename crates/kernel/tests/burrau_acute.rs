@@ -10,11 +10,9 @@
 //!
 //! **Domain** (pitfalls §10): the decode alone, its inputs held fixed; no trajectory.
 
-mod decode_support;
-
 use std::f64::consts::FRAC_PI_4;
 
-use decode_support::*;
+use crate::decode_support::*;
 use kernel::chart::burrau::{acute_angle, decode_plane, embed, isosceles_nu, nu_image};
 use kernel::chart::burrau_acute::{
     decode_delta_m, decode_theta_k, decode_theta_lz, jacobi, nu_of, theta_of,
