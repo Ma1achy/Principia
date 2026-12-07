@@ -554,6 +554,7 @@ fn entry<V: BranchVariant>(i: u32, uniforms: &DecodeUniforms, uv: &[f32], out: &
 
 /// Canon's read-back: invocation `i` reads sample `i` of `ic` in the decode stage's word layout and writes its
 /// [`CANON_WORDS`] words at sample `i` of `out`; past the last sample it writes nothing.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn canon(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -575,6 +576,7 @@ macro_rules! entries {
         }
 
         /// The read-back's compute entry point for one decode variant.
+        #[cfg(any(not(target_arch = "spirv"), feature = "base"))]
         #[spirv(compute(threads(64)))]
         pub fn $entry(
             #[spirv(global_invocation_id)] id: UVec3,

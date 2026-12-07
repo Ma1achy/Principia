@@ -26,6 +26,12 @@ use validation::negative_control;
 /// fires.
 const WORKS: [u32; 3] = [100, 400, 1_000_000_000];
 
+fn modules() -> engine::variants::ModuleLoader {
+    engine::variants::ModuleLoader::from_dir(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/spirv"),
+    )
+}
+
 fn wgsl() -> String {
     std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -117,7 +123,7 @@ fn harness() -> &'static GpuHarness {
 fn shared() -> &'static SurveyPipelines {
     static PIPELINES: OnceLock<SurveyPipelines> = OnceLock::new();
     PIPELINES.get_or_init(|| {
-        SurveyPipelines::new(harness().device(), &wgsl(), FastMath::default())
+        SurveyPipelines::new(harness().device(), &wgsl(), modules(), FastMath::default())
             .unwrap_or_else(|e| panic!("{e}"))
     })
 }
@@ -170,7 +176,7 @@ negative_control!(
 /// other tests have created is not counted.
 fn check_lazy_pipelines(eager: usize) {
     let h = harness();
-    let p = SurveyPipelines::new(h.device(), &wgsl(), FastMath::default())
+    let p = SurveyPipelines::new(h.device(), &wgsl(), modules(), FastMath::default())
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
         p.created(),
@@ -209,7 +215,7 @@ negative_control!(
 /// compile is attempted, so the module's text is not parsed at all. `module` is the control's: a module that has it.
 fn check_missing_entry(module: &str) {
     let h = harness();
-    let p = SurveyPipelines::new(h.device(), module, FastMath::default())
+    let p = SurveyPipelines::new(h.device(), module, modules(), FastMath::default())
         .unwrap_or_else(|e| panic!("{e}"));
     let k = key();
     let (g, slots) = slots(&k);

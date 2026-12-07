@@ -38,9 +38,33 @@ syn = { version = "2", features = ["full", "visit"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
 
-# Under `controls`, each `negative_control!` in kernel's tests compiles as a test (R-176).
+# `base` is every entry of the kernel but the survey's baked variants: the default build holds it. `cargo xtask build-kernel`
+# builds the base module with it, and each variant module with `--no-default-features` and that variant's one feature, so
+# a module holds one entry. The host build ignores them: its entries are all compiled (`kernel::stage::survey_variants`).
 [features]
+default = ["base"]
+base = []
+# Under `controls`, each `negative_control!` in kernel's tests compiles as a test.
 controls = []
+variant_none_kdk_plain = []
+variant_none_kdk_ftle = []
+variant_none_yoshida4_plain = []
+variant_none_yoshida4_ftle = []
+variant_none_yoshida6_plain = []
+variant_none_yoshida6_ftle = []
+variant_none_rk4_plain = []
+variant_none_rk4_ftle = []
+variant_az_kdk_plain = []
+variant_az_yoshida4_plain = []
+variant_az_yoshida6_plain = []
+variant_az_rk4_plain = []
+variant_heggie_kdk_plain = []
+variant_heggie_yoshida4_plain = []
+variant_heggie_yoshida6_plain = []
+variant_logh_kdk_plain = []
+variant_logh_yoshida4_plain = []
+variant_logh_yoshida6_plain = []
+variant_logh_rk4_plain = []
 
 # proc-macro2 is the compile-discipline lint's for its `span-locations` feature alone, which no source names.
 [package.metadata.cargo-machete]

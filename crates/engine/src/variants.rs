@@ -10,7 +10,7 @@ use crate::contract::fast_math::FastMath;
 
 use kernel::occupant::table::{default_occupant, Tier};
 use kernel::occupant::Occupant;
-use kernel::stage::survey_variants::shadow_words;
+use kernel::stage::survey_variants::{shadow_words, VariantModule, FTLE_MODULES, PLAIN_MODULES};
 
 use crate::contract::sim_config::{Integrator, Regularisation, SimConfig, Stepper};
 use crate::field::ensemble::offset;
@@ -26,42 +26,30 @@ pub fn stepper_of(o: Occupant) -> Stepper {
     }
 }
 
+/// The module of `integrator` with the shadow `ftle`, from the kernel's table of them; `None` for the default pair (its
+/// entry is in the base module) and for a pair the kernel bakes no such module of.
+fn module(integrator: Integrator, ftle: bool) -> Option<&'static VariantModule> {
+    let (regularisation, stepper) = (integrator.regularisation.id(), integrator.stepper.id());
+    let table = if ftle { FTLE_MODULES } else { PLAIN_MODULES };
+    table
+        .iter()
+        .find(|m| m.regularisation == regularisation && m.stepper == stepper)
+}
+
 /// The entry of `integrator` with the shadow off, as naga writes its name (`stage_survey_variants_` and the kernel's
-/// function), or `None` where the kernel bakes no entry. The one table the variants, the GPU's refusal and the pipeline
-/// choice all read: a pair that fails to lower is one arm here, and `None` is its typed refusal.
+/// function), or `None` where the kernel bakes no entry. The default pair's is in the base module, every other pair's in a
+/// module of its own ([`SurveyVariant::wgsl_path`]).
 pub fn plain_entry(integrator: Integrator) -> Option<&'static str> {
-    use Regularisation as G;
-    use Stepper as S;
-    Some(match (integrator.regularisation, integrator.stepper) {
-        (G::Heggie, S::Rk4) => crate::flat_grid::SURVEY_ENTRY,
-        (G::None, S::Kdk) => "stage_survey_variants_survey_none_kdk_plain",
-        (G::None, S::Yoshida4) => "stage_survey_variants_survey_none_yoshida4_plain",
-        (G::None, S::Yoshida6) => "stage_survey_variants_survey_none_yoshida6_plain",
-        (G::None, S::Rk4) => "stage_survey_variants_survey_none_rk4_plain",
-        // The pairs the pair table measured bad. Don't bake them to fill the table: each entry copies the whole march, and
-        // the module then outgrows what a hosted runner builds and loads.
-        (G::AarsethZare, _) | (G::Heggie, S::Kdk | S::Yoshida4 | S::Yoshida6) => return None,
-        (G::LogH, S::Kdk) => "stage_survey_variants_survey_logh_kdk_plain",
-        (G::LogH, S::Yoshida4) => "stage_survey_variants_survey_logh_yoshida4_plain",
-        (G::LogH, S::Yoshida6) => "stage_survey_variants_survey_logh_yoshida6_plain",
-        (G::LogH, S::Rk4) => "stage_survey_variants_survey_logh_rk4_plain",
-    })
+    if integrator == Integrator::default() {
+        return Some(crate::flat_grid::SURVEY_ENTRY);
+    }
+    module(integrator, false).map(|m| m.entry)
 }
 
 /// The entry of `integrator` with the shadow on: only the `none` pairs have one, a regularised pair's joint shadow march
 /// not being built (`kernel::driver::producer`).
 pub fn ftle_entry(integrator: Integrator) -> Option<&'static str> {
-    match (integrator.regularisation, integrator.stepper) {
-        (Regularisation::None, Stepper::Kdk) => Some("stage_survey_variants_survey_none_kdk_ftle"),
-        (Regularisation::None, Stepper::Yoshida4) => {
-            Some("stage_survey_variants_survey_none_yoshida4_ftle")
-        }
-        (Regularisation::None, Stepper::Yoshida6) => {
-            Some("stage_survey_variants_survey_none_yoshida6_ftle")
-        }
-        (Regularisation::None, Stepper::Rk4) => Some("stage_survey_variants_survey_none_rk4_ftle"),
-        _ => None,
-    }
+    module(integrator, true).map(|m| m.entry)
 }
 
 /// The host lane of `integrator`'s shadow-off entry, the CPU arm of the GPU's: the kernel's lane at the entry's own type
@@ -152,6 +140,12 @@ impl SurveyVariant {
         self.entry
     }
 
+    /// The path of the variant's WGSL under `target/spirv` (and of its SPIR-V beside it, `.spv`): the base module's
+    /// `survey.wgsl` for the default pair, else `variants/<regularisation>/<stepper>/survey[_ftle].wgsl`.
+    pub fn wgsl_path(self) -> String {
+        module_path(self.integrator, self.ftle, "wgsl")
+    }
+
     /// Whether the pair owns its time mapping, so no shadow is marched beside it (`kernel::driver::producer`).
     pub fn owns_time_mapping(self) -> bool {
         self.integrator.pair().owns_time_mapping()
@@ -175,6 +169,64 @@ impl SurveyVariant {
             4
         }
     }
+}
+
+/// The file of a module under `target/spirv`, with `extension` (`spv` or `wgsl`).
+pub fn module_path(integrator: Integrator, ftle: bool, extension: &str) -> String {
+    if !ftle && integrator == Integrator::default() {
+        return format!("survey.{extension}");
+    }
+    let stem = if ftle { "survey_ftle" } else { "survey" };
+    format!(
+        "variants/{}/{}/{stem}.{extension}",
+        integrator.regularisation.id(),
+        integrator.stepper.id()
+    )
+}
+
+/// One module to build: its pair, the shadow, the `kernel` feature that bakes it, and its files under `target/spirv`.
+/// What `cargo xtask build-kernel` builds the variant modules from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleBuild {
+    /// The feature of `kernel` that bakes the module's entry.
+    pub feature: &'static str,
+    /// The entry's name as naga writes it: the one entry the module holds.
+    pub entry: &'static str,
+    /// The module's SPIR-V, relative to the workspace root.
+    pub spv: String,
+    /// The module's WGSL translation, relative to the workspace root.
+    pub wgsl: String,
+}
+
+/// Every variant module the kernel builds beyond the base module, in a fixed order.
+pub fn module_builds() -> Vec<ModuleBuild> {
+    let all = || {
+        Regularisation::ALL.iter().flat_map(|&regularisation| {
+            Stepper::ALL.iter().flat_map(move |&stepper| {
+                [false, true].map(move |ftle| {
+                    (
+                        Integrator {
+                            regularisation,
+                            stepper,
+                        },
+                        ftle,
+                    )
+                })
+            })
+        })
+    };
+    all()
+        .filter(|&(i, ftle)| module(i, ftle).is_some())
+        .map(|(i, ftle)| {
+            let path = |ext| format!("target/spirv/{}", module_path(i, ftle, ext));
+            ModuleBuild {
+                feature: module(i, ftle).map_or("", |m| m.feature),
+                entry: module(i, ftle).map_or("", |m| m.entry),
+                spv: path("spv"),
+                wgsl: path("wgsl"),
+            }
+        })
+        .collect()
 }
 
 /// The trajectories one render pixel integrates: `E + 1` samples, each with its shadow where the FTLE variant is
@@ -252,16 +304,16 @@ impl<P> Default for VariantTable<P> {
 }
 
 impl<P> VariantTable<P> {
-    /// The pipeline of `variant`, made by `create` from its entry the first time.
+    /// The pipeline of `variant`, made by `create` the first time.
     pub fn get<E>(
         &mut self,
         variant: SurveyVariant,
-        create: impl FnOnce(&'static str) -> Result<P, E>,
+        create: impl FnOnce(SurveyVariant) -> Result<P, E>,
     ) -> Result<&P, E> {
         use std::collections::btree_map::Entry;
         Ok(match self.made.entry(variant) {
             Entry::Occupied(e) => e.into_mut(),
-            Entry::Vacant(e) => e.insert(create(variant.entry())?),
+            Entry::Vacant(e) => e.insert(create(variant)?),
         })
     }
 
@@ -276,7 +328,7 @@ impl<P> VariantTable<P> {
     pub fn prepare<E: Send>(
         &mut self,
         wanted: &[SurveyVariant],
-        create: impl Fn(&'static str) -> Result<P, E> + Sync,
+        create: impl Fn(SurveyVariant) -> Result<P, E> + Sync,
     ) -> Result<(), E>
     where
         P: Send,
@@ -292,7 +344,7 @@ impl<P> VariantTable<P> {
         let results: Vec<(SurveyVariant, Result<P, E>)> = std::thread::scope(|s| {
             let handles: Vec<_> = missing
                 .iter()
-                .map(|&v| s.spawn(move || (v, create(v.entry()))))
+                .map(|&v| s.spawn(move || (v, create(v))))
                 .collect();
             handles
                 .into_iter()
@@ -314,19 +366,51 @@ impl<P> VariantTable<P> {
     }
 }
 
-/// The survey variants' compute pipelines from the survey's module `wgsl`, each created through [`pipeline`] under the
-/// fast-math `setting` on first use.
+/// Where a variant's WGSL comes from: read when the variant is first made, never before.
+pub struct ModuleLoader(Box<dyn Fn(SurveyVariant) -> Result<String, ComputeError> + Send + Sync>);
+
+impl ModuleLoader {
+    /// A loader that calls `load`.
+    pub fn new(
+        load: impl Fn(SurveyVariant) -> Result<String, ComputeError> + Send + Sync + 'static,
+    ) -> Self {
+        Self(Box::new(load))
+    }
+
+    /// A loader that reads each variant's file ([`SurveyVariant::wgsl_path`]) under `dir`, `target/spirv` as
+    /// `cargo xtask build-kernel` writes it.
+    pub fn from_dir(dir: impl Into<std::path::PathBuf>) -> Self {
+        let dir = dir.into();
+        Self::new(move |v| {
+            let path = dir.join(v.wgsl_path());
+            std::fs::read_to_string(&path).map_err(|e| {
+                ComputeError(format!(
+                    "{}: {e}; run `cargo xtask build-kernel` first",
+                    path.display()
+                ))
+            })
+        })
+    }
+
+    /// The WGSL of `variant`'s module.
+    pub fn load(&self, variant: SurveyVariant) -> Result<String, ComputeError> {
+        (self.0)(variant)
+    }
+}
+
+/// The survey variants' compute pipelines, each made on first use from its own module ([`ModuleLoader`]) through
+/// [`pipeline`] under the fast-math `setting`.
 pub struct SurveyVariantPipelines {
-    wgsl: String,
+    modules: ModuleLoader,
     setting: FastMath,
     table: VariantTable<ComputeKernel>,
 }
 
 impl SurveyVariantPipelines {
-    /// Pipelines from `wgsl` (`target/spirv/survey.wgsl`); none is created yet.
-    pub fn new(wgsl: String, setting: FastMath) -> Self {
+    /// Pipelines from `modules`; no module is read and no pipeline created yet.
+    pub fn new(modules: ModuleLoader, setting: FastMath) -> Self {
         Self {
-            wgsl,
+            modules,
             setting,
             table: VariantTable::default(),
         }
@@ -338,18 +422,9 @@ impl SurveyVariantPipelines {
         device: &wgpu::Device,
         variant: SurveyVariant,
     ) -> Result<&ComputeKernel, ComputeError> {
-        let (wgsl, setting) = (&self.wgsl, self.setting);
-        self.table.get(variant, |entry| {
-            pipeline(
-                device,
-                &ComputeShader {
-                    label: entry,
-                    wgsl,
-                    entry,
-                },
-                setting,
-            )
-        })
+        let (modules, setting) = (&self.modules, self.setting);
+        self.table
+            .get(variant, |v| make(device, modules, setting, v))
     }
 
     /// Creates the pipelines of `variants` not yet made, concurrently (see [`VariantTable::prepare`]).
@@ -358,24 +433,34 @@ impl SurveyVariantPipelines {
         device: &wgpu::Device,
         variants: &[SurveyVariant],
     ) -> Result<(), ComputeError> {
-        let (wgsl, setting) = (&self.wgsl, self.setting);
-        self.table.prepare(variants, |entry| {
-            pipeline(
-                device,
-                &ComputeShader {
-                    label: entry,
-                    wgsl,
-                    entry,
-                },
-                setting,
-            )
-        })
+        let (modules, setting) = (&self.modules, self.setting);
+        self.table
+            .prepare(variants, |v| make(device, modules, setting, v))
     }
 
     /// The variants created so far.
     pub fn made(&self) -> impl Iterator<Item = SurveyVariant> + '_ {
         self.table.made()
     }
+}
+
+/// `variant`'s pipeline: its module's WGSL read, then compiled.
+fn make(
+    device: &wgpu::Device,
+    modules: &ModuleLoader,
+    setting: FastMath,
+    variant: SurveyVariant,
+) -> Result<ComputeKernel, ComputeError> {
+    let wgsl = modules.load(variant)?;
+    pipeline(
+        device,
+        &ComputeShader {
+            label: variant.entry(),
+            wgsl: &wgsl,
+            entry: variant.entry(),
+        },
+        setting,
+    )
 }
 
 impl FlatGrid {

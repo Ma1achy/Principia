@@ -147,7 +147,7 @@ fn build_kernel() -> Result<(), String> {
 /// build-kernel's listing-only form: the five files it writes, built by none.
 fn build_kernel_list() -> Result<(), String> {
     println!(
-        "build-kernel: would write {} and {}, {}, {} and {}",
+        "build-kernel: would write {} and {}, {}, {} and {}, and each variant's module under target/spirv/variants",
         crate::build_kernel::SPV,
         crate::build_kernel::WGSL,
         crate::build_kernel::READ_WGSL,

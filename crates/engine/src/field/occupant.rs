@@ -9,10 +9,10 @@
 //! measured not to work carries the cell's warning ([`warning`]): Aarseth–Zare × every stepper, and Heggie × KDK, ×
 //! Yoshida-4 and × Yoshida-6.
 //!
-//! **On the GPU** ([`check_gpu`]): the survey bakes an entry for the default, every `none` pair and every logH pair
-//! (`kernel::stage::survey_variants`, `crate::variants::plain_entry`), each the same `Composed<S, G>` as the CPU's march
-//! at the same values; the measured-bad pairs have no entry (each would copy the whole march into the module) and are
-//! refused there.
+//! **On the GPU** ([`check_gpu`]): every pair has a baked entry (`kernel::stage::survey_variants`,
+//! `crate::variants::plain_entry`), the same `Composed<S, G>` as the CPU's march at the same values, each in a module of
+//! its own that is compiled when the pair is first marched. A measured-bad pair runs there with the same warning as on the
+//! CPU, never a block.
 //!
 //! **The regularisations' values** ([`FieldAz`], [`FieldLogH`]): Aarseth–Zare's and logH's step-control values are
 //! Heggie's ([`FieldValues`], the CPU field's), field for field, logH in its logH mode. They are calibrations with no
@@ -41,7 +41,7 @@ pub use kernel::stage::survey::{FieldAz, FieldLogH, FieldValues};
 /// Why a backend does not march a pair: a value a front end can match and show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OccupantRefused {
-    /// The GPU survey has no baked variant of the pair.
+    /// The GPU survey has no baked variant of the pair: none today, a pair added to the selectors without its module.
     NoGpuVariant {
         /// The pair.
         integrator: Integrator,
@@ -92,7 +92,8 @@ pub fn warning(integrator: Integrator) -> Option<&'static str> {
     integrator.pair().warning(&PairTable::part_2b())
 }
 
-/// Whether the GPU survey marches `integrator`: where the survey bakes an entry of it ([`crate::variants::plain_entry`]).
+/// Whether the GPU survey marches `integrator`: where the survey bakes an entry of it ([`crate::variants::plain_entry`]),
+/// which is every pair.
 pub fn check_gpu(integrator: Integrator) -> Result<(), OccupantRefused> {
     check_cpu(integrator)?;
     match crate::variants::plain_entry(integrator) {
@@ -193,14 +194,13 @@ mod tests {
                 "{i:?}: the CPU refuses it"
             );
             assert_eq!(warning(i).is_some(), measured_bad(i), "{i:?}: its warning");
-            assert_eq!(gpu(i).is_ok(), !measured_bad(i), "{i:?} on the GPU");
+            assert!(gpu(i).is_ok(), "{i:?} on the GPU");
         }
     }
 
-    /// Every pair runs on the CPU, a measured-bad one with its cell's warning; the GPU runs every pair but the
-    /// measured-bad ones, which it refuses as unbaked.
+    /// Every pair runs on the CPU and on the GPU, a measured-bad one with its cell's warning on both.
     #[test]
-    fn every_pair_runs_on_the_cpu_and_the_baked_ones_on_the_gpu() {
+    fn every_pair_runs_on_the_cpu_and_on_the_gpu() {
         check_policy(check_gpu);
         let az = Integrator {
             regularisation: Regularisation::AarsethZare,
@@ -210,17 +210,17 @@ mod tests {
             warning(az),
             Some(kernel::regularisation::pairs::AARSETH_ZARE_RK4_WARNING)
         );
-        assert_eq!(
-            check_gpu(az).map_err(|e| e.to_string()),
-            Err("Aarseth–Zare × RK4 · no GPU variant".to_owned())
-        );
     }
 
     validation::negative_control!(
-        every_pair_runs_on_the_cpu_and_the_baked_ones_on_the_gpu,
-        "a GPU check that refuses nothing, every pair passed as if baked",
+        every_pair_runs_on_the_cpu_and_on_the_gpu,
+        "a GPU check that refuses the measured-bad pairs, as a module without them would",
         expected = "on the GPU",
-        check_policy(|_| Ok(()))
+        check_policy(|i| if measured_bad(i) {
+            Err(OccupantRefused::NoGpuVariant { integrator: i })
+        } else {
+            Ok(())
+        })
     );
 
     /// Every pair bound by `bind` samples as its regularisation does: `none` on the wrapper's grid, every regularisation

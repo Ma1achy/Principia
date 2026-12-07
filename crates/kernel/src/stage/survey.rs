@@ -533,6 +533,7 @@ pub fn survey_chunk_lane(
 /// The chunked survey entry: [`survey`] taking at most about `chunk.x` substeps a thread per dispatch ([`march_chunk`]),
 /// the slot and the carried buffer holding the march between dispatches. The host dispatches it until every slot is
 /// settled ([`slot_settled`]); a slot finished or at its stop is not touched.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn survey_chunk(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -644,6 +645,7 @@ pub fn survey_word_lane(
 
 /// The survey entry, symbolic features off: one workgroup per quad, one lane per texel, so the invocation's global
 /// `x`, `64·quad + lane`, is the copy's sample; no word buffer bound.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn survey(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -656,6 +658,7 @@ pub fn survey(
 }
 
 /// The survey entry, symbolic features on: [`survey`] with the word buffer bound as its own binding.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn survey_word(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -695,6 +698,7 @@ pub fn resolve_quad(quad: u32, quads: u32, reductions: &mut [u32]) {
 }
 
 /// The resolve entry: one lane per quad.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn resolve(
     #[spirv(global_invocation_id)] id: UVec3,

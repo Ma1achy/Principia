@@ -28,7 +28,9 @@ Commands:
                                   translate it to WGSL with naga (target/spirv/kernel.wgsl, and the read-back's
                                   entries apart in target/spirv/branch_read.wgsl, the parity
                                   harness's in target/spirv/parity.wgsl, the survey's in
-                                  target/spirv/survey.wgsl); refuses when
+                                  target/spirv/survey.wgsl; and each other pair's own module, built in parallel,
+                                  as target/spirv/variants/<regularisation>/<stepper>/survey[_ftle].{spv,wgsl},
+                                  PRIN_KERNEL_JOBS of them at a time); refuses when
                                   rust-gpu's backend needs another nightly than rust-toolchain.toml pins
                                   (canonical_spec §1 item 2); fails when a fragment snippet lifted from the
                                   translation (crates/render/wgsl/decode.wgsl, encode.wgsl, project.wgsl,

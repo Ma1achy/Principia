@@ -479,6 +479,7 @@ pub fn write_registered(out: &mut [u32], i: usize, o: &HgRegistered<f32>, input:
 // ── The entries ────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// [`decode_free`] on given decode inputs; an invocation past the last sample writes nothing, as in every entry here.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn decode_free_states(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -492,6 +493,7 @@ pub fn decode_free_states(
 }
 
 /// [`decode_invariant`] on given decode inputs.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn decode_invariant_states(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -505,6 +507,7 @@ pub fn decode_invariant_states(
 }
 
 /// [`energy_of`] on given `(m, r, p)`.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn hamiltonian(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -536,6 +539,7 @@ fn plain<S: Stepper>(
 }
 
 /// [`step_plain`] of KDK on given states, the thresholds bound as a dispatch binds them.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn kdk_step(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -548,6 +552,7 @@ pub fn kdk_step(
 }
 
 /// [`step_plain`] of RK4 on given states.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn rk4_step(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -560,6 +565,7 @@ pub fn rk4_step(
 }
 
 /// [`step_heggie`] of RK4, the pair the app's field marches, on given regularised states.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn heggie_rk4_step(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -575,6 +581,7 @@ pub fn heggie_rk4_step(
 }
 
 /// [`register_heggie`] on given `(m, r, p)`.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn heggie_register(
     #[spirv(global_invocation_id)] id: UVec3,

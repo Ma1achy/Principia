@@ -29,8 +29,13 @@ fn main() -> Result<(), String> {
     })?;
     let h = GpuHarness::new().map_err(|e| e.to_string())?;
     eprintln!("{}", h.adapter_info());
-    let pipelines =
-        SurveyPipelines::new(h.device(), &wgsl, FastMath::default()).map_err(|e| e.to_string())?;
+    let pipelines = SurveyPipelines::new(
+        h.device(),
+        &wgsl,
+        engine::variants::ModuleLoader::from_dir(root.join("target/spirv")),
+        FastMath::default(),
+    )
+    .map_err(|e| e.to_string())?;
     if !pipelines.chunked() {
         return Err("the kernel's survey module has no chunked entry".into());
     }

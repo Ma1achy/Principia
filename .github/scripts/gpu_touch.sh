@@ -16,6 +16,7 @@ paths=(
   crates/ledger/data
   crates/ledger/src
   crates/ledger/wgsl
+  crates/engine/src/variants.rs
   crates/render/wgsl
   rust-toolchain.toml
   xtask/rust-gpu-backend.lock

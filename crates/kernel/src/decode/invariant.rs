@@ -593,6 +593,7 @@ fn word(words: &[u32], at: usize) -> f32 {
 /// [`infeasible`] at f32 on given inputs, so a test reads the GPU's branch: invocation `n` reads `I`, `K*` and `L_z`,
 /// the bits at words `3n … 3n + 2` of `input`, and writes 1 at `output[n]` where the pixel is infeasible, else 0; an
 /// invocation past the last triple writes nothing.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn feasibility(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -624,6 +625,7 @@ pub fn construct_out_words() -> usize {
 /// `n` reads sample `n`'s [`construct_in_words`] words of `input` (f32 bits), decodes the masses and configuration from
 /// them, constructs ([`construct_expansion`]), and writes [`construct_out_words`] words at sample `n`
 /// of `output`; an invocation past the last sample writes nothing.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn construct_defaults(
     #[spirv(global_invocation_id)] id: UVec3,

@@ -1,7 +1,13 @@
 //! The survey's baked variants: the regularisation, the stepper and the FTLE shadow, one `#[spirv]` entry per pair.
-//! The entry [`super::survey`] is the default pair (Heggie × RK4) with no shadow; the `none` and logH pairs are
-//! entries here, the stepper `S` under the regularisation `G` as `Composed<S, G>`, the one type [`variant_lane`] is
-//! generic over. Only the `none` pairs also have the shadow on. The pairs the pair table measured bad have no entry.
+//! The entry [`super::survey`] is the default pair (Heggie × RK4) with no shadow, in the base module; every other pair is
+//! an entry here, the stepper `S` under the regularisation `G` as `Composed<S, G>`, the one type [`variant_lane`] is
+//! generic over. Only the `none` pairs also have the shadow on.
+//!
+//! **One module per variant.** Each entry is behind its own cargo feature (`variant_<regularisation>_<stepper>_<plain|ftle>`)
+//! and `cargo xtask build-kernel` builds each with `--no-default-features` and that feature alone, so a SPIR-V module holds
+//! the one entry, its march and nothing else; the modules compile in parallel, and the engine loads and compiles a pair's
+//! module only when the pair is first marched. The host build holds every entry, so each host lane is at its entry's type
+//! ([`PLAIN_LANES`]) and [`PLAIN_MODULES`] and [`FTLE_MODULES`] name every module.
 //!
 //! **Baked, never branched.** The occupant is a type parameter of [`variant_lane`] and [`ftle_lane`] and the shadow is
 //! the choice of function, so no uniform holds an occupant or an FTLE flag: [`SurveyUniforms`] is the shared
@@ -42,9 +48,11 @@ use crate::occupant::yoshida6::Yoshida6;
 use crate::payload::{
     sd_state, set_state, SimStateBase, SimStateFTLE, STATE_BOUNDED, STATE_RUNNING,
 };
+use crate::regularisation::az::AarsethZare;
+use crate::regularisation::heggie::Heggie;
 use crate::regularisation::logh::LogH;
 use crate::regularisation::{Composed, NoRegularisation};
-use crate::stage::survey::FieldLogH;
+use crate::stage::survey::{FieldAz, FieldLogH, FieldValues};
 
 /// The words of one shadow slot: `r_sh` (6), `p_sh` (6) and the sum `S` (1), padded to 16 so a slot is four
 /// 16-byte rows. A structural size of the layout below, not a register constant.
@@ -198,16 +206,37 @@ pub fn ftle_lane<A: Advance>(
     }
 }
 
+/// One compiled module of the survey's variants: the pair, the shadow, the cargo feature of `kernel` that bakes its entry
+/// (and nothing else of the survey), and the entry's name as naga writes it. The one table `xtask build-kernel` builds
+/// from and the engine loads from.
+#[cfg(not(target_arch = "spirv"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VariantModule {
+    /// The regularisation's id (`engine::contract::sim_config::Regularisation::id`): the module's outer folder.
+    pub regularisation: &'static str,
+    /// The stepper's id: the module's inner folder.
+    pub stepper: &'static str,
+    /// Whether the Benettin shadow is marched beside each sample.
+    pub ftle: bool,
+    /// The `kernel` feature that bakes this module's entry.
+    pub feature: &'static str,
+    /// The entry's name as naga writes it: `stage_survey_variants_` and the kernel function's name.
+    pub entry: &'static str,
+}
+
 /// One host lane of an entry: [`variant_lane`] at the entry's type, the CPU arm of the entry.
 #[cfg(not(target_arch = "spirv"))]
 pub type PlainLane = fn(u32, &SurveyUniforms, &NsubThresholds, &[u32], &mut [u32]);
 
-/// One pair's entry with the shadow off, and with it the host lane at the same type: [`PLAIN_LANES`] is written by
-/// the macro that writes the entries, so a lane cannot name another type than its entry's.
+/// Each pair's entry with the shadow off, one module apiece. An entry exists in the SPIR-V only when its feature is
+/// built (`kernel` with `--no-default-features`): the host build holds them all, so each host lane is at its entry's type.
+/// [`PLAIN_LANES`] and [`PLAIN_MODULES`] are written by the macro that writes the entries, so a lane or a module cannot
+/// name another type than its entry's.
 macro_rules! entries {
-    ($($occupant:ty, $off:ident;)*) => {
+    ($($feature:literal, $reg:literal, $stepper:literal, $occupant:ty, $off:ident;)*) => {
         $(
             /// The entry of the pair with the shadow off.
+            #[cfg(any(not(target_arch = "spirv"), feature = $feature))]
             #[spirv(compute(threads(64)))]
             pub fn $off(
                 #[spirv(global_invocation_id)] id: UVec3,
@@ -224,46 +253,76 @@ macro_rules! entries {
         #[cfg(not(target_arch = "spirv"))]
         pub const PLAIN_LANES: &[(&str, PlainLane)] =
             &[$((stringify!($off), variant_lane::<$occupant> as PlainLane)),*];
+
+        /// The module of each shadow-off entry.
+        #[cfg(not(target_arch = "spirv"))]
+        pub const PLAIN_MODULES: &[VariantModule] = &[$(VariantModule {
+            regularisation: $reg,
+            stepper: $stepper,
+            ftle: false,
+            feature: $feature,
+            entry: concat!("stage_survey_variants_", stringify!($off)),
+        }),*];
     };
 }
 
-/// One pair's entry with the shadow on.
+/// Each pair's entry with the shadow on.
 macro_rules! ftle_entries {
-    ($($occupant:ty, $on:ident;)*) => {$(
-        /// The entry of the pair with the shadow on.
-        #[spirv(compute(threads(64)))]
-        pub fn $on(
-            #[spirv(global_invocation_id)] id: UVec3,
-            #[spirv(uniform, descriptor_set = 0, binding = 0)] u: &SurveyUniforms,
-            #[spirv(uniform, descriptor_set = 0, binding = 1)] thresholds: &NsubThresholds,
-            #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] records: &[u32],
-            #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] states: &mut [u32],
-            #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] shadows: &mut [u32],
-            #[spirv(uniform, descriptor_set = 0, binding = 5)] f: &FtleUniforms,
-        ) {
-            ftle_lane::<$occupant>(id.x, u, thresholds, f, records, states, shadows);
-        }
-    )*};
+    ($($feature:literal, $reg:literal, $stepper:literal, $occupant:ty, $on:ident;)*) => {
+        $(
+            /// The entry of the pair with the shadow on.
+            #[cfg(any(not(target_arch = "spirv"), feature = $feature))]
+            #[spirv(compute(threads(64)))]
+            pub fn $on(
+                #[spirv(global_invocation_id)] id: UVec3,
+                #[spirv(uniform, descriptor_set = 0, binding = 0)] u: &SurveyUniforms,
+                #[spirv(uniform, descriptor_set = 0, binding = 1)] thresholds: &NsubThresholds,
+                #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] records: &[u32],
+                #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] states: &mut [u32],
+                #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] shadows: &mut [u32],
+                #[spirv(uniform, descriptor_set = 0, binding = 5)] f: &FtleUniforms,
+            ) {
+                ftle_lane::<$occupant>(id.x, u, thresholds, f, records, states, shadows);
+            }
+        )*
+
+        /// The module of each shadow-on entry.
+        #[cfg(not(target_arch = "spirv"))]
+        pub const FTLE_MODULES: &[VariantModule] = &[$(VariantModule {
+            regularisation: $reg,
+            stepper: $stepper,
+            ftle: true,
+            feature: $feature,
+            entry: concat!("stage_survey_variants_", stringify!($on)),
+        }),*];
+    };
 }
 
-// Every pair the survey bakes but the default (Heggie × RK4, `super::survey`): `none` and logH with each stepper. Don't
-// add Aarseth–Zare or Heggie × a leapfrog: each entry copies the whole march, and the module is then too big for a hosted
-// runner to build and the GPU tests to load. Those pairs run on the CPU and are a refusal on the GPU.
+// Every pair but the default (Heggie × RK4, `super::survey`, in the base module): each in a module of its own, so a pair
+// costs only the build and the pipeline of its own entry. Don't gather entries back into one module: the march is copied
+// into every entry and the module then outgrows what a hosted runner builds and loads.
 entries! {
-    Composed<Kdk, NoRegularisation>, survey_none_kdk_plain;
-    Composed<Yoshida4, NoRegularisation>, survey_none_yoshida4_plain;
-    Composed<Yoshida6, NoRegularisation>, survey_none_yoshida6_plain;
-    Composed<Rk4, NoRegularisation>, survey_none_rk4_plain;
-    Composed<Kdk, LogH<FieldLogH>>, survey_logh_kdk_plain;
-    Composed<Yoshida4, LogH<FieldLogH>>, survey_logh_yoshida4_plain;
-    Composed<Yoshida6, LogH<FieldLogH>>, survey_logh_yoshida6_plain;
-    Composed<Rk4, LogH<FieldLogH>>, survey_logh_rk4_plain;
+    "variant_none_kdk_plain", "none", "kdk", Composed<Kdk, NoRegularisation>, survey_none_kdk_plain;
+    "variant_none_yoshida4_plain", "none", "yoshida4", Composed<Yoshida4, NoRegularisation>, survey_none_yoshida4_plain;
+    "variant_none_yoshida6_plain", "none", "yoshida6", Composed<Yoshida6, NoRegularisation>, survey_none_yoshida6_plain;
+    "variant_none_rk4_plain", "none", "rk4", Composed<Rk4, NoRegularisation>, survey_none_rk4_plain;
+    "variant_az_kdk_plain", "aarseth_zare", "kdk", Composed<Kdk, AarsethZare<FieldAz>>, survey_az_kdk_plain;
+    "variant_az_yoshida4_plain", "aarseth_zare", "yoshida4", Composed<Yoshida4, AarsethZare<FieldAz>>, survey_az_yoshida4_plain;
+    "variant_az_yoshida6_plain", "aarseth_zare", "yoshida6", Composed<Yoshida6, AarsethZare<FieldAz>>, survey_az_yoshida6_plain;
+    "variant_az_rk4_plain", "aarseth_zare", "rk4", Composed<Rk4, AarsethZare<FieldAz>>, survey_az_rk4_plain;
+    "variant_heggie_kdk_plain", "heggie", "kdk", Composed<Kdk, Heggie<FieldValues>>, survey_heggie_kdk_plain;
+    "variant_heggie_yoshida4_plain", "heggie", "yoshida4", Composed<Yoshida4, Heggie<FieldValues>>, survey_heggie_yoshida4_plain;
+    "variant_heggie_yoshida6_plain", "heggie", "yoshida6", Composed<Yoshida6, Heggie<FieldValues>>, survey_heggie_yoshida6_plain;
+    "variant_logh_kdk_plain", "logh", "kdk", Composed<Kdk, LogH<FieldLogH>>, survey_logh_kdk_plain;
+    "variant_logh_yoshida4_plain", "logh", "yoshida4", Composed<Yoshida4, LogH<FieldLogH>>, survey_logh_yoshida4_plain;
+    "variant_logh_yoshida6_plain", "logh", "yoshida6", Composed<Yoshida6, LogH<FieldLogH>>, survey_logh_yoshida6_plain;
+    "variant_logh_rk4_plain", "logh", "rk4", Composed<Rk4, LogH<FieldLogH>>, survey_logh_rk4_plain;
 }
 
 // The shadow is marched beside `none` pairs only (the module's note).
 ftle_entries! {
-    Composed<Kdk, NoRegularisation>, survey_none_kdk_ftle;
-    Composed<Yoshida4, NoRegularisation>, survey_none_yoshida4_ftle;
-    Composed<Yoshida6, NoRegularisation>, survey_none_yoshida6_ftle;
-    Composed<Rk4, NoRegularisation>, survey_none_rk4_ftle;
+    "variant_none_kdk_ftle", "none", "kdk", Composed<Kdk, NoRegularisation>, survey_none_kdk_ftle;
+    "variant_none_yoshida4_ftle", "none", "yoshida4", Composed<Yoshida4, NoRegularisation>, survey_none_yoshida4_ftle;
+    "variant_none_yoshida6_ftle", "none", "yoshida6", Composed<Yoshida6, NoRegularisation>, survey_none_yoshida6_ftle;
+    "variant_none_rk4_ftle", "none", "rk4", Composed<Rk4, NoRegularisation>, survey_none_rk4_ftle;
 }

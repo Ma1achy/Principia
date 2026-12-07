@@ -110,6 +110,7 @@ pub fn read_encoded(words: &[u32], i: usize) -> EncodeOut {
 
 /// `E` on given states under the default links: invocation `i` reads sample `i` of `ic` and writes its encode at sample
 /// `i` of `out`; an invocation past the last sample writes nothing.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn encode(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -124,6 +125,7 @@ pub fn encode(
 
 /// `β` on given operands: invocation `i` reads `λ̃ = (λ̃_x, λ̃_y)` at words `2i`, `2i + 1` of `lambda_t` and writes
 /// `blocks::beta` at word `i` of `out`; an invocation past the last pair writes nothing.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn beta(
     #[spirv(global_invocation_id)] id: UVec3,
@@ -141,6 +143,7 @@ pub fn beta(
 /// The kernel's own f32 `atan2` on given operands (`crate::arctan`): invocation `i` reads `(y, x)` at words
 /// `2i`, `2i + 1` of `yx` and writes `atan2_f32(y, x)` at word `i` of `out`; an invocation past the last pair writes
 /// nothing.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(64)))]
 pub fn arctangent(
     #[spirv(global_invocation_id)] id: UVec3,

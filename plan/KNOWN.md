@@ -120,11 +120,7 @@ delete its line when it's done.
 - **The GPU edge walk has nothing to label.** The stage decode never refuses a pixel the f64 chart accepts: on the GPU
   job's lavapipe, 148 470 pixels gave no refusal and no band refusal. A GPU arm of the f32 band label needs a refusal in
   the shader first; the CPU arm (`kernel/tests/f32_band_label.rs`) stands.
-- **The GPU marches the default, the `none` pairs and the logH pairs, not every pair.** The survey bakes an entry of each
-  (`engine::variants::plain_entry`); Aarseth–Zare × every stepper and Heggie × KDK, × Yoshida-4 and × Yoshida-6, the
-  pairs the pair table measured bad, have none and are a typed `NoGpuVariant` refusal (`check_gpu`), because each entry
-  copies the whole march: with all of them, `survey.wgsl` was 2.09 times main's and the hosted GPU jobs ran out of
-  memory and time. The chunked entry (`survey_chunk`) and the word buffer's (`survey_word`) are Heggie × RK4's alone, so
+- **Every pair runs on the GPU, each in a module of its own** (`engine::variants::plain_entry`; `cargo xtask build-kernel` writes `target/spirv/variants/<regularisation>/<stepper>/survey[_ftle].{spv,wgsl}`), the pair table's measured-bad ones too, with the CPU's warning. The chunked entry (`survey_chunk`) and the word buffer's (`survey_word`) are Heggie × RK4's alone, so
   another pair's march is one dispatch with no chunk bound (`Survey::run_chunked` refuses it), and a regularised pair
   has no FTLE entry (its joint shadow march is not built). The trajectory interface (`engine::trajectory::Integrated`)
   marches Heggie × RK4 whatever the sim key names.

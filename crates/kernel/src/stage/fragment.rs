@@ -201,6 +201,7 @@ pub fn decode_at<C: FragmentChart, S: Selection>(
 }
 
 /// The fragment's decode of the latent chart under the default links ([`decode_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn decode_latent_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -210,6 +211,7 @@ pub fn decode_latent_defaults(
 }
 
 /// The fragment's decode of the shape sphere under the default links ([`decode_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn decode_shape_sphere_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -219,6 +221,7 @@ pub fn decode_shape_sphere_defaults(
 }
 
 /// The fragment's decode of the `(L_z, E)` chart under the default links ([`decode_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn decode_invariant_le_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -228,6 +231,7 @@ pub fn decode_invariant_le_defaults(
 }
 
 /// The fragment's decode of the `(L_z, K)` chart under the default links ([`decode_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn decode_invariant_lk_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -237,6 +241,7 @@ pub fn decode_invariant_lk_defaults(
 }
 
 /// The fragment's decode of the ternary mass plot ([`decode_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn decode_mass_simplex_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -246,6 +251,7 @@ pub fn decode_mass_simplex_defaults(
 }
 
 /// The fragment's decode of the Euclid ν plane ([`decode_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn decode_euclid_plane_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -255,6 +261,7 @@ pub fn decode_euclid_plane_defaults(
 }
 
 /// The fragment's decode of the `θ × K` strip ([`decode_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn decode_burrau_theta_k_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -264,6 +271,7 @@ pub fn decode_burrau_theta_k_defaults(
 }
 
 /// The fragment's decode of the third-body plane, region D's pair ([`decode_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn decode_third_body_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -273,6 +281,7 @@ pub fn decode_third_body_defaults(
 }
 
 /// The fragment's decode of the Burrau integer lattice ([`decode_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn decode_burrau_lattice_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -300,6 +309,7 @@ where
 }
 
 /// The fragment's projection onto the latent chart under the default links ([`project_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn project_latent_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -309,6 +319,7 @@ pub fn project_latent_defaults(
 }
 
 /// The fragment's projection onto the shape sphere chart under the default links ([`project_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn project_shape_sphere_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -318,6 +329,7 @@ pub fn project_shape_sphere_defaults(
 }
 
 /// The fragment's projection onto the invariant le chart under the default links ([`project_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn project_invariant_le_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -327,6 +339,7 @@ pub fn project_invariant_le_defaults(
 }
 
 /// The fragment's projection onto the invariant lk chart under the default links ([`project_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn project_invariant_lk_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -336,6 +349,7 @@ pub fn project_invariant_lk_defaults(
 }
 
 /// The fragment's projection onto the mass simplex chart under the default links ([`project_at`]).
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn project_mass_simplex_defaults(
     #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
@@ -347,6 +361,7 @@ pub fn project_mass_simplex_defaults(
 /// The descriptor alone, [`descriptor::describe`] at f32 on the `(m, r, p)` its words hold: the producers' pole
 /// selects, as the fragment decode forms them. With no configuration block, its `rho_angle` is read from the positions;
 /// the fragment decode reads it from the configuration block's `(ρ̃, λ̃)`.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn describe(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 0)] words: &mut [u32; DESCRIBE_WORDS],
@@ -357,6 +372,7 @@ pub fn describe(
 
 /// The encode under the default links on the `(m, r, p)` its words hold, written in `crate::stage::encode`'s order, and
 /// `C`'s canonical state after it.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn encode(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 0)] words: &mut [u32; ENCODE_WORDS],
@@ -380,6 +396,7 @@ pub fn encode(
 
 /// The free decode under the default links, [`crate::decode::decode`] at f32 on the latent `z` its words hold: the
 /// canonical `(m, r, p)` and the tag word, as the decode stage writes them.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn decode_free(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 0)] words: &mut [u32; FREE_WORDS],
@@ -400,6 +417,7 @@ pub fn decode_free(
 }
 
 /// The shape map, `crate::shape::shape` at f32, on the `r` and `m` its words hold.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
 #[spirv(compute(threads(1)))]
 pub fn shape(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 0)] words: &mut [u32; SHAPE_WORDS],
