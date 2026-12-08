@@ -85,10 +85,13 @@ full in its PR. The bound of the aggregate-agreement gate is not yet verified.
    the Run window switch, the footer readout, `cli.rs`/`capture.rs` flags, `app.rs` device wiring, `ship_modules`,
    module packaging and the CI build-kernel, capture-diff and smoke changes unchanged, and its CPU/GPU agreement tests
    rewritten as section 5's gates. `FieldService` and the browser's `Stepped` each hold one `Dispatch` chosen by tier;
-   a tier change swaps it and recomputes. The GPU now takes every rule, pair, word and copy, and any grid shape.
+   a tier change swaps it and recomputes. The GPU now takes every rule, pair, word, copy and FTLE shadow, and any grid
+   shape; copies and their merge, the record layout, the payload upload and the collision t=0 pass move into `Field`
+   (section 3.1 lists each row).
 3. **Live march and one scheduler.** `step`/`snapshot`; `FieldService` drives it natively, the browser calls the same
    `step` per frame; `Stepped`, `Progress`'s cursor and the `stepped`/`service` pairs in `side.rs` deleted.
-   App: the picture refines live, native and browser.
+   App: the picture refines live, native and browser; progressive copies, per-pixel ensemble spread and agreement,
+   quad reductions, quad-tree levels and the dispatch-keyed cache land here (section 3.1).
 4. **WebGPU.** The browser builds `Device` with the `Poll::Pending` path; smoke in `web/skeleton/runner`.
 5. **Rewrites of the dependent tasks** (section 7), each as its feature lands on `Field`.
 
@@ -97,6 +100,94 @@ backend field's tier meaning, the automatic fallback (`side.rs:665`), the refusa
 `FGW_UNBOUND` word, the square `8·2ⁿ` requirement, `check_default_only` for the device, the tests that assert
 those refusals or the fallback, and its `plan/` edits (rewritten per section 7). **Behind `Dispatch`:** everything
 that touches `wgpu`. **Unchanged:** the build, packaging and capture plumbing.
+
+## 3.1 Parity table (every feature, both backends, one path)
+
+Rule: every feature works on the CPU exactly as on the GPU, through the same code. A feature lives in `Field`
+(decode, slots, copies, reductions, payload, cache, schedule) or in the kernel entry; the only per-backend code is
+`Dispatch::advance`. Single-sample paths (hover, trajectory) always run `Field<Lanes>` on one sample, so they are
+the same code by construction. No row may stay one-sided, and none is built twice.
+
+Read of the checkout (`706ad76`): the only production `FieldBackend` is `Cpu` (`field.rs:361`). The GPU
+survey (`flat_grid.rs`, `kernel/src/stage/survey*.rs`) is called by tests only: no decode, no cancel, no
+`ICDescriptor`, no path to render `Records`. "GPU today" below means kernel and engine code that exists and is
+GPU-tested, not pixels in the app. "Closed in" is PR 2 (Device), 3 (live march, one scheduler), 4 (WebGPU).
+"-" in a CPU/GPU column means absent; PR 1 (`Dispatch`, `Lanes`, the resumable step) is built and not a closer.
+
+Shared test form: each row's test runs on `Field<Lanes>` (the CPU path), and its control is a deliberately broken
+input that must fail it. PR 2 adds the same test on `Device` within section 5's tolerances.
+
+### Supersampling and ensemble
+
+| Feature | CPU today | GPU today | One shared path | Closed in | CPU-path test and control |
+|---|---|---|---|---|---|
+| Copy count by tier (0/1/3/7/15) | `field/ensemble.rs:23` | `variants.rs:273`, `trajectories_per_pixel` :234 | `ensemble::copies`; copies are slots of one `Field` (copy-major planes, `ensemble.rs:103`) | 2 | `supersample.rs::copies_by_tier`; control: Low gets one copy |
+| Halton(2,3) offsets | `ensemble.rs:47,57,66` | `variants.rs:470` `copy_point` reuses `ensemble::offset` | `offset(k)` in `Field` decode, host side, both | 2 | `halton_offsets_are_the_hand_computed_points`; control: base 3 for both axes |
+| Copy k is a march at its offset; copies a fixed prefix | `field.rs:437,479` (one job per copy×sample) | `flat_grid.rs:263` one dispatch per copy, `Slots::repeated` :215 tiles unjittered copies | copies are extra slots in `SlotBuffers` with a copy index; `Dispatch::advance` marches all | 2 | `copy_k_is_a_direct_march_at_its_offset`, `copies_are_a_fixed_prefix`; control: copy k marched at offset k+1 |
+| Progressive refinement (coarse-first strides, then more copies) | GUI strides only (`gui/src/real/progress.rs`); no copy refinement exists | none | one order of slots entering `Field::step`: strides first, then copies 1..E in prefix order; E raised without redoing the prefix | 3 | prefix test run mid-refinement: snapshot after copies 1..j equals a direct j-copy march; control: copy order permuted |
+| Cancel and progress count copies | `field.rs:181-230`; `expect` is w×h but `tick` counts every copy slot (`supersampled_on` passes no `Cancel`, `field.rs:486`), so progress is wrong at E>0 | none (`run_chunked` `flat_grid.rs:692` only) | `Field::step` checks `Cancel` between calls; `expect` is slots×(E+1) | 3 | `marcher.rs::a_cancelled_batch_goes_on_where_it_stopped` at E=3 reaches exactly 1.0; control: `expect` w×h reads >1 |
+| Merge of copies into a pixel | `render/src/resolve.rs:37` (linear-light mean of finished 8-bit colours); nothing in the GUI feeds it | none | the same render function over `Field`'s copy planes, for both | 2 | `render/tests/resolve.rs` fed from `Field<Lanes>` copies; control: sRGB-space mean differs on a bright/dark pair |
+| Ensemble spread, agreement, confidence per pixel | none: `ensemble_spread` is one NaN f32 per frame (`bind.rs:127`, `gui/src/real/mod.rs:136`, `record.rs:28`) | none | one kernel `resolve` function (class agreement fraction, impurity, spread of a chosen field) run by `Dispatch` over the copy slots; written to a per-pixel plane that stains read | 3 | copies built to disagree (two classes, 3:1) give agreement 0.75 and impurity from the known mix; control: one copy dropped changes both |
+| Per-quad `QuadReduction` (spread, impurity, coherence, suspect fraction) and the `s_*` views | accessors only (`quad/generated.rs:36`); `QuadMeta` is CPU metadata (`quad/meta.rs`) | `resolve_quad` writes zeros (`survey.rs:688`) | the same `resolve` function as the row above (CPU and device both run it); `QuadMeta` stays host metadata computed once in `Field` | 3 | a quad of known classes reads known impurity/coherence; control: zeros writer fails it |
+| `has_ensemble`, spread view, `Needs::lacks` gate | `bind.rs:160`, `assemble/matters.rs:1260` | same render code | `has_ensemble` is E≥1 of the `Field`, not the backend | 2 | `render/tests/node_needs.rs` with a `Field<Lanes>` E=0 and E=3; control: flag forced true at E=0 |
+
+### FTLE, the word, escape rules, collisions
+
+| Feature | CPU today | GPU today | One shared path | Closed in | CPU-path test and control |
+|---|---|---|---|---|---|
+| FTLE shadow march | none in the field (stores the failed shadow, `record.rs:26`); `ftle::lambda_at` (`engine/src/ftle.rs:26`) is test-only | `survey_variants.rs:143,190`, `none`×{kdk,y4,y6,rk4} only; default pair and every regularised pair have no entry (`variants.rs:51`; joint march unbuilt, `wrapper.rs:519`) | the shadow is a slot layout option on `SlotBuffers`; the one kernel entry (`ftle_lane`) is run by `Lanes` and `Device`; `lambda_at` is deleted | 2 | `ftle_chart_independent` on `Field<Lanes>` stored shadow: λ equals `lambda_at`'s current value; control: shadow of the wrong pair |
+| FTLE for regularised and default pairs | none | none | the joint march (`regularisation/heggie_joint.rs`, unit-tested only) and the other joint forms, in the kernel, so the shadow exists for all 16 pairs on both; until a pair has one, both backends read "no shadow" for it (`ftle_valid` false) | 2 (largest item; physics review; may split into 2a/2b) | per pair: shadow-on records equal shadow-off records bit-for-bit (the shadow changes nothing, `survey_variants_gpu_shadow_changes_nothing`) and λ is chart independent; control: shadow fed back into the primary |
+| `has_ftle` and FTLE views | GUI sets false (`gui/src/real/mod.rs:179,214`) | render tier flag, `field_ramp.rs:148` | tier flag comes from the slot layout, not the backend | 2 | `runtime_wgsl_ftle_ramp_guards_with_has_ftle` fed by a layout with and without the shadow; control: flag true without a shadow |
+| Word (free-group, `last_symbol`, length) | `record.rs:626,650,703`; any pair | `survey.rs:573,621,663`; default pair only (`check_default_only`, `flat_grid.rs:901`) | word on/off is a slot layout option; one `WordCadence` in the march entry for every pair | 2 | `field_record.rs::the_zero_views_records_are_the_held_words`, all 16 pairs; control: word off reads `FGW_UNBOUND` |
+| `FGW_UNBOUND` | stored when the word is off (`record.rs:739`) | never written; read side substitutes it when `has_word` is false (`read_side.rs:433`) | the substitution at the read side is the only place; the record never stores it | 2 | records with word off equal the layout without a word buffer; control: stored UNBOUND bytes differ |
+| Escape rules (Fewbody, Closure, EnergyFloor, DistanceFloor, Chazy) | all five (`record.rs:602`; `sim_config.rs:603`) | Fewbody only (`survey.rs:346`; `cadence.rs:150`) | the rule is a parameter of the one march entry (`escape_rule.rs`), `Lanes` and `Device` | 2 | `escape_record.rs::the_rule_reaches_the_march` and `marcher.rs::marcher_samples_are_the_cpus` over every rule; control: rule silently defaulted |
+| Stop on escape | `MarchKey.stop_on_escape` (`field.rs:299`) | uniform `key.w` (`survey.rs:139`) | one key field | 2 | `escape_record.rs::the_stop_reaches_the_march`; control: stop ignored |
+| Collision at t=0 | decided before the march in `begin` (`record.rs:741,756`) | left to the march (`flat_grid.rs:189`, `survey.rs:328`) | `Field` decodes and decides t=0 on the host for both; a settled slot is marked finished and never marched | 2 | `field_record.rs::a_sample_settled_at_dispatch_stores_its_label`; control: a start just outside `r_coll` is not settled |
+| Pairs (16) | `occupant.rs`, all | `variants.rs`, all 16 | the same | done | `every_pair_runs_on_the_cpu_and_on_the_gpu` |
+| Step-count bound | `check_horizon_steps` 65535 boundaries (`error.rs:120`) | horizon×`N_max` ≤ 2³²−1 (`flat_grid.rs:228`) | one `check_steps` in `Field` | 2 | `the_stored_step_count_limit_is_one_check`; control: the 65536th boundary |
+
+### Records, reads, views
+
+| Feature | CPU today | GPU today | One shared path | Closed in | CPU-path test and control |
+|---|---|---|---|---|---|
+| Stored record (`SimStateFTLE`, word, `ICDescriptor`) | `record.rs:70,102,135` | `SimStateBase` 32 words, shadow in a separate buffer, no descriptor (`survey.rs:216`, `survey_variants.rs:60`) | `SlotBuffers` is the record: one layout (state, optional shadow, optional word, descriptor), one payload function of the slots | 2 | `field_record.rs::every_record_holds_its_marchs_own_values`; control: descriptor of the neighbour pixel |
+| Masses for energy drift | each record's own descriptor (`record.rs:82`) | first record's masses, frame uniform (`gui/src/real/mod.rs:127`) | the slot's descriptor | 2 | a window with two mass ratios reads each pixel's own drift; control: first record's masses used |
+| Live read-back | `Stored::bytes` (`record.rs:135`) | `Survey::states/words/reductions` blocking (`flat_grid.rs:912-933`) | `Field::snapshot` (`Poll::Done`, or `Pending` in the browser) | 2 (blocking), 3 (live), 4 (`Pending`) | section 6's live-snapshot test; control: reader sees an unfinished round |
+| Payload reads for stains and colour (all field ramps, outcome palette, Chazy) | `Record::read`, render `sample_read` (`bind.rs:543`) | same render code; no upload path from GPU slots | one upload of `Field`'s slots to render `Records` for both; `ensemble: 0` and NaN hard-codes in `gui/src/real/mod.rs:136` removed | 2 | `render/tests/stain.rs` and `field_ramp_node.rs` driven from `Field<Lanes>` slots; control: a stale slot plane |
+| Debug views (`frag/debug/*`, derived, accumulators, word, generated) | render only | render only | backend-neutral once the payload row lands; views whose input a layout lacks are refused by `Needs::lacks` | 2 | `debug_views_cover_the_registry` with each layout; control: view with absent input is not drawn |
+| `Stored::measured` ranges | `measured.rs:217` | none | host function over slot bytes | 2 | `measured_range.rs::the_range_is_the_views_own_measurement`; control: range from a stale snapshot |
+| Welford `mean_y`/`C_ty`, readout `theta`/closure, `t_end_step`, `total_substeps`, budget flag, monitored fields, `dE`/`dLz` | `record.rs:803,879,1004,1007` | same kernel (`wrapper.rs:203`) | the one march entry (PR 1) | done | `every_record_holds_its_marchs_own_values`, `every_records_theta_is_the_wrappers` |
+| Energy and Lz drift, `diffusion_slope`, `ftle` | read side, derived at read time (`read_side.rs:146,219,225`) | same generated function (WGSL) | the generated read side | done | `measured_range.rs` name table |
+| Boundary cells, area and box-counting statistics | `measure.rs`, `statistic.rs` over outcome classes | none | host functions over `Field` outcomes, both | 2 (wire to `Field` outcomes) | `measure/tests.rs` on `Field<Lanes>` outcomes; control: shuffled classes |
+| Branch reads (`kernel/stage/branch_read.rs`) | not in `field/` | GPU test only (`branch_read_gpu.rs`) | to be checked in PR 2 first; if it is per-pixel, it becomes a slot layout option read through `Field` | 2 | decided by the check; control written with it |
+| Quad-tree level, tiles | level fixed at 0 | none | `Field` tiles; level is part of `TileKey`; slots are the tile body | 3 | tile reuse test on `Field<Lanes>` (with #280); control: a level-1 tile served for level 0 |
+| Cache and reuse key | `tile/cache.rs`, key lacks dispatch, E | none | `TileKey` carries dispatch id and E | 3 | a switch of dispatch recomputes; control: same key across dispatches serves stale |
+| Hover and trace inputs | `Marcher::traced`/`decoded` (`field.rs:607-624`); needs a cached readable tile | none | the same `Marcher` on `Lanes`; the f32 line on a device tile reads `Field::snapshot` | 2 (hover on `Marcher`), 3 (live tile read) | `hover/tests.rs::the_trace_ends_as_the_field_does`; control: tap changes the march |
+| Hover f64 line uses the sim's escape rule | uses the default rule (`hover/path.rs:104`) | none | the rule parameter of the one march entry | 2 | a non-default-rule window: the f64 line ends as the field does; control: default rule |
+| Trajectory (`Integrated`) | `trajectory.rs:465` via `Marcher::carrying` | none | `Marcher` on `Lanes`, always | done by construction | `trajectory_interface_integrator_*`; control: wrong rule |
+| Bounded work, resume | `Journey`, `advance_work` (PR 1) | `survey_chunk`, default pair only (`survey.rs:538`) | `advance_work` as the device entry | 2 | PR 1's partition-invariance test on `Device` at section 5's tolerance; control: carried buffer dropped |
+
+### Derived per-pixel quantities from several samples or from history (sweep)
+
+From several samples: copy merge, spread, agreement, impurity, coherence, suspect fraction (see Supersampling,
+three rows); boundary cells, area and box-counting statistics (host, outcome-based, above); edge lines and pending
+hatch (`frag/post/edge_line.wgsl`, geometric only, no payload, backend-neutral). No neighbour-gradient, fold or
+Laplacian view exists in render or engine (grep: none), so there is nothing to port.
+From march history: Welford, readout, `d_min`/`dmin_pair`/`t_dmin_step`, `I_max`, `dE_max`/`dLz_max`, `dE_reg`,
+floor and cap hits, `coll_floor`, budget latch, `t_end_step`, `total_substeps`, word crossings: one kernel path,
+both backends (table above). Not stored, so not per-pixel: `dt_max` (regulariser internal, `dt_max.rs`).
+Shadow-derived: `ftle`, `ftle_valid`, `S`, `r_sh`, `p_sh`, the FTLE running view: need the shadow (FTLE rows).
+
+### Where the table does not fit PRs 2-4 cleanly
+
+- FTLE for regularised and default pairs needs a joint march that is not in the kernel. It is assigned to PR 2 but
+  is the one item that can slip; until then both backends read "no shadow" for those pairs, which is parity but not
+  the feature.
+- "Progressive refinement through the Halton copies" does not exist today on either backend (no refine loop;
+  copies are one batch by tier and nothing in the GUI consumes them). It is built once, in PR 3.
+- Ensemble spread, agreement and confidence, and the per-quad reductions do not exist on either backend. They are
+  built once, in PR 3, over the copies PR 2 puts in `Field`.
+- Branch reads were not traced; PR 2 starts by checking whether they are a per-pixel quantity.
 
 ## 4. Open PRs
 
@@ -138,7 +229,10 @@ figure-eight and Burrau anchors. Reference words are recorded from main before P
 - **Bounded dispatch (TASK-M4-09):** text becomes "the chunk is `Field::step`'s unit on every dispatch".
 - **Frame loop over the flat grid (TASK-M4-10):** rewrite as the live loop over `Field::step`; delete "GPU only".
 - **Checkerboard (TASK-M4-11, M4-12):** the phase mask is a slot mask in `step`, both dispatches.
-- **FTLE (TASK-M4-13):** the shadow is a slot layout option on `SlotBuffers`; the CPU gains it by the same entry.
+- **FTLE (TASK-M4-13):** the shadow is a slot layout option on `SlotBuffers`; the CPU gains it by the same entry;
+  `engine::ftle::lambda_at` is deleted (section 3.1).
+- **Supersampling, ensemble spread, agreement and quad reductions:** built once over `Field`'s copy slots
+  (section 3.1); no GPU-only or CPU-only version.
 - **Inspector engine side and divergence overlay (TASK-M4-16, TASK-M8-17):** f64 trace on `Lanes`, f32 trace
   on `Device`, overlay compares them; the honest comparison is section 5.
 - **Quality tiers (TASK-M5-02):** tier sets the default `Dispatch`; delete the automatic-fallback clause.
