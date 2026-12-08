@@ -108,6 +108,8 @@ pub enum Window {
     Console,
     /// The Inspector: one IC, its trajectory, one timeline (§G8); the lock badge's open in Inspector requests it (§G4).
     Inspector,
+    /// Measure: the box-counting dimension of a region dragged on the figure (§G10).
+    Measure,
 }
 
 /// Linked views for side by side (gui_state_contract §2; v2, R-106).
