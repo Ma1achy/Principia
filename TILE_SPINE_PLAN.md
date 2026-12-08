@@ -12,7 +12,8 @@ Rule: one implementation of quadtree, scheduler, cache and compositor, native an
 | Anchor, want, schedule, settle, show_tiles, deliver | `gui/src/side.rs:401,463,515,590,601,643` | All spine logic lives inside `RealSide`. One job in flight (`pending`, :281), one tile at a time. |
 | Cancel, epoch, trigger | `engine/field_service.rs` (`Trigger`, `cancel`, `is_current`) | Per field key; no job ids. |
 | Browser path | `real/stepped.rs:30-120`, `progress.rs:21-119` | `Stepped::ask` hard-codes `Progress`/`Marcher`: nothing behind `FieldBackend` reaches the browser. `side.rs` branches on `stepped`/`service` in each of `schedule`, `settle`, `deliver`. |
-| Overlay | `explore/tile_overlay.rs`, `side.rs:155-205` | Border by state, address, texel grid, cache use. |
+| Overlay | `explore/tile_overlay.rs`, `side.rs:155-205`; menu toggle `ov_tile_bounds` (`overlays_menu.rs:26`) | Border by state, address, texel grid, cache use, drawn with egui, not the overlay pass. |
+| Boundary lines | stain Post node (`EDGE_LINE`, `render/registry.rs`) | A stain node today; to become an Overlays-menu toggle. |
 | Canvas | `real/mod.rs:448-700` | One payload on one lattice, up to two views kept by size. |
 
 Open PRs: #275 (`TileKey::on(tier)`): the spine depends on nothing from it; its tier is the march plan's dispatch id. #279 (square field): makes the level choice one number.
@@ -54,6 +55,8 @@ Selection: a Run window switch and `--stand-in` on capture. Until the march land
 4. **Motion** (TASK-M5-25). Camera velocity, prefetch along the pan and zoom direction, coarse cover while moving, refine after a debounce, zoom toward the cursor (the new edit), stale backdrop with blur. Screenshots: a pan with prefetched tiles marked.
 5. **The real march** (March PR 3). `Field<D>` becomes the `TileSource`; the stand-in default and adapters go (TASK-M5-21's live set and promotion belong to that plan).
 
+6. **Overlays on the overlay pass** (after the line engine, #269, merges). Tile debug views (bounds, texel grid, address, level, queue rank, in-flight, cancelled, cache state) are Overlays-menu toggles drawn by the overlay pass from the planner's `Plan` and `DrawList`, never stain nodes; the egui `tile_overlay.rs` drawing goes. One PR also removes the "Boundary lines" Post node (`EDGE_LINE` and `edge_line.wgsl`) from the stain graph, its menu toggle taking its place. PRs 1 to 4 keep the egui overlay until then.
+
 Spine first, so the march plan's `side.rs` rewrite lands on the seam and does not rewrite the same lines twice.
 
 ## 5. Tests (in `engine/src/tile/tests.rs`; each with a `negative_control!`; criteria fixed before any run)
@@ -89,5 +92,6 @@ Constants (margin, K, budget, debounce, hysteresis band, texel target) go throug
 2. **Zoom about the cursor** needs a new edit class; check `Class::Zoom` before PR 4.
 3. **Deep zoom.** `i32` cells stop at level about 30; deeper is the deep-zoom plan's.
 4. **Coarse levels and repeats**, above.
-5. **Stand-in drift.** Its timing may flatter the scheduler; PR 5 reruns the tests with the real source.
-6. The commit trailer follows the session's attribution line.
+5. **Overlay pass not yet merged** (#269): PR 6 waits on it; the egui overlay carries PRs 1 to 4.
+6. **Stand-in drift.** Its timing may flatter the scheduler; PR 5 reruns the tests with the real source.
+7. The commit trailer follows the session's attribution line.
