@@ -318,6 +318,7 @@ pub fn build(
             line: Polyline::rect([x0, y0, x1, y1]),
             style: frame,
             label: None,
+            text: None,
         });
     }
     let (Some(major_style), minor) = (
@@ -372,6 +373,7 @@ pub fn build(
                     line: tick(v, m.length_px, axes.major.direction),
                     style: style.clone(),
                     label: None,
+                    text: None,
                 });
             }
         }
@@ -380,6 +382,7 @@ pub fn build(
                 line: tick(v, axes.major.length_px, axes.major.direction),
                 style: major_style.clone(),
                 label: None,
+                text: None,
             });
         }
         if axes.labels.on[k] {

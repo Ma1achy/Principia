@@ -1,7 +1,7 @@
 //! A fixed grid of tiles: the cells of one level that cover the visible part of the slice plane, each its own quad
 //! address and rectangle, and the one picture their texels make.
 //!
-//! **The grid** ([`Grid`]) is a block of the level's lattice, whose cells tile the plane edge to edge: cell `(i, j)` is
+//! **The grid** ([`Grid`], the cover of a view at a level) is a block of the level's lattice, whose cells tile the plane edge to edge: cell `(i, j)` is
 //! `[i·s, (i+1)·s] × [j·s, (j+1)·s]` with `s = 2^-level`, every edge shared bit for bit with its neighbour's (the
 //! side is a power of two, so the corners are exact). It covers the view's rectangle with the fewest cells, and
 //! at most `max_tiles` of them: past that it is the block around the view's centre, and the view's outer part is
@@ -26,7 +26,7 @@ use crate::field_service::Body;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Grid {
     /// The level of every cell.
-    pub level: u32,
+    pub level: i32,
     /// The column and row of the lower left cell.
     pub first: [i32; 2],
     /// The columns and rows, at least one each.
@@ -35,13 +35,13 @@ pub struct Grid {
 
 impl Grid {
     /// The side of a cell, in the root's units.
-    fn side(level: u32) -> f64 {
-        1.0 / (1u64 << level) as f64
+    fn side(level: i32) -> f64 {
+        super::pow2(-level)
     }
 
     /// The grid that covers `rect`, `[u₀, v₀, u₁, v₁]` in plane coordinates, at `level`: whole cells, at most
     /// `max_tiles` of them (at least one), the block around the rectangle's centre where it is more.
-    pub fn covering(rect: [f64; 4], level: u32, max_tiles: usize) -> Self {
+    pub fn covering(rect: [f64; 4], level: i32, max_tiles: usize) -> Self {
         let side = Self::side(level);
         // A fraction of a cell: finer than a view edge is ever set, coarser than the rounding of a pan and back.
         let tol = 1e-9;

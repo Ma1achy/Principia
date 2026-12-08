@@ -43,6 +43,22 @@
 //!   outcome, the masses of a present record) elsewhere, none where nothing is present. Control: blank records with
 //!   no masses.
 //!
+//! The quadtree and the level choice, criteria fixed before the runs:
+//!
+//! - Parent and children: for cells at levels -4 to 24 (columns and rows negative, zero, large), `parent` of each of
+//!   `children` is the cell, the four rectangles are pairwise disjoint and their union is the cell's rectangle bit for
+//!   bit, and `ancestor_at` over k levels is `parent` k times. At the finest level there are no children and at the
+//!   coarsest no parent. Control: a list whose second child is the first again.
+//! - The frame at signed levels: level -2's cell (0, 0) is `[0, 0, 4, 4]` and holds the root; level -1's cell (-1, 0) is
+//!   `[-2, 0, 0, 2]`; at levels -30 and 30 every window is finite and `plane_to_uv` and `uv_to_plane` invert each other
+//!   to within 1e-12. Control: a window that treats a negative level as its magnitude.
+//! - The level from the screen, band `[512, 1280)` points: a zoom of 16 octaves in steps of 1/16 octave, each from the
+//!   level before, keeps the tile's size in the band at every step, never lowers the level, and changes it between 15
+//!   and 17 times; a root of 1000 points with no level before it is level 0, 400 points is level -1, 5000 is level 2; a
+//!   root with no size keeps the level. A zoom jittering by ±10 % about a tile of 1280 points (the band's top edge) changes
+//!   the level 0 times, over 2000 steps of a fixed pseudo-random sequence. Controls: a band of exactly one octave changes the level under that jitter; a rule that
+//!   re-derives the level from scratch each step does too; a band narrower than an octave is refused.
+//!
 //! The tile cache (`cache`):
 //!
 //! - A hit returns the stored body it was given, bit for bit (outcomes, records, and the three payload buffers' bytes),
@@ -847,7 +863,7 @@ validation::negative_control!(
 use super::grid::{assemble, missing, Grid};
 
 /// The rectangle of the cells' union and the cells' own, as a list of addresses gives them.
-fn check_tiles_the_view(cells_of: &dyn Fn([f64; 4], u32) -> Vec<QuadAddress>) {
+fn check_tiles_the_view(cells_of: &dyn Fn([f64; 4], i32) -> Vec<QuadAddress>) {
     let tol = 1e-9;
     let views: [[f64; 4]; 7] = [
         [0.0, 0.0, 1.0, 1.0],
@@ -858,8 +874,8 @@ fn check_tiles_the_view(cells_of: &dyn Fn([f64; 4], u32) -> Vec<QuadAddress>) {
         [-0.5, 0.0, 3.5, 0.5],
         [0.1, -3.2, 1.0, 2.0],
     ];
-    for level in 0..=3 {
-        let side = 1.0 / f64::from(1u32 << level);
+    for level in -3..=3 {
+        let side = super::pow2(-level);
         for view in views {
             let cells = cells_of(view, level);
             let rects: Vec<[f64; 4]> = cells.iter().map(QuadAddress::rect).collect();
@@ -954,7 +970,7 @@ validation::negative_control!(
 
 // ---- The cap. ------------------------------------------------------------------------------------------------------
 
-fn check_cap(cover: &dyn Fn([f64; 4], u32, usize) -> Grid) {
+fn check_cap(cover: &dyn Fn([f64; 4], i32, usize) -> Grid) {
     let view = [-3.2, -4.9, 6.7, 5.1];
     let centre = [0.5 * (view[0] + view[2]), 0.5 * (view[1] + view[3])];
     for max in [1, 4, 9, 25] {
@@ -1324,4 +1340,268 @@ validation::negative_control!(
     "blank records with no masses",
     expected = "masses",
     check_blank_where_missing(true)
+);
+
+// ---- Parents, children and signed levels. --------------------------------------------------------------------------
+
+use super::{level_for, pow2, TileBand};
+
+const BAND: TileBand = TileBand {
+    lo: 512.0,
+    hi: 1280.0,
+};
+
+fn check_children(children_of: &dyn Fn(&QuadAddress) -> [QuadAddress; 4]) {
+    for level in -4..=24 {
+        for i in [-5, -1, 0, 1, 3, 1000] {
+            for j in [-2, 0, 1, 7] {
+                let cell = QuadAddress { level, i, j };
+                let kids = children_of(&cell);
+                for kid in kids {
+                    assert_eq!(
+                        kid.parent(),
+                        Some(cell),
+                        "the parent of {kid} is not {cell}"
+                    );
+                    assert_eq!(
+                        kid.ancestor_at(level),
+                        Some(cell),
+                        "{kid}'s ancestor at {level}"
+                    );
+                }
+                let r = cell.rect();
+                let rects = kids.map(|k| k.rect());
+                for (a, ra) in rects.iter().enumerate() {
+                    for rb in rects.iter().skip(a + 1) {
+                        let overlap = (ra[2].min(rb[2]) - ra[0].max(rb[0])).max(0.0)
+                            * (ra[3].min(rb[3]) - ra[1].max(rb[1])).max(0.0);
+                        assert_eq!(overlap, 0.0, "the children of {cell} overlap");
+                    }
+                }
+                let union = [
+                    rects.iter().map(|k| k[0]).fold(f64::INFINITY, f64::min),
+                    rects.iter().map(|k| k[1]).fold(f64::INFINITY, f64::min),
+                    rects.iter().map(|k| k[2]).fold(f64::NEG_INFINITY, f64::max),
+                    rects.iter().map(|k| k[3]).fold(f64::NEG_INFINITY, f64::max),
+                ];
+                assert_eq!(union, r, "the children of {cell} do not tile it");
+                let area: f64 = rects.iter().map(|k| (k[2] - k[0]) * (k[3] - k[1])).sum();
+                assert_eq!(
+                    area,
+                    (r[2] - r[0]) * (r[3] - r[1]),
+                    "the children of {cell} do not tile it"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn children_tile_their_parent_and_name_it() {
+    check_children(&|c| c.children().expect("a cell with children"));
+    let deepest = QuadAddress::deepest();
+    let finest = QuadAddress {
+        level: deepest,
+        i: 3,
+        j: 3,
+    };
+    let coarsest = QuadAddress {
+        level: -deepest,
+        i: 0,
+        j: 0,
+    };
+    assert_eq!(finest.children(), None, "the finest level has no children");
+    assert_eq!(coarsest.parent(), None, "the coarsest level has no parent");
+    let wide = QuadAddress {
+        level: 5,
+        i: i32::MAX / 2 + 1,
+        j: 0,
+    };
+    assert_eq!(wide.children(), None, "a column past i32 has no children");
+    let cell = QuadAddress {
+        level: 3,
+        i: -3,
+        j: 5,
+    };
+    let twice = cell.parent().and_then(|p| p.parent());
+    assert_eq!(
+        cell.ancestor_at(1),
+        twice,
+        "ancestor_at is parent, repeated"
+    );
+    assert_eq!(cell.ancestor_at(4), None, "no ancestor finer than the cell");
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    children_tile_their_parent_and_name_it,
+    "a list whose second child is the first again overlaps",
+    expected = "overlap",
+    check_children(&|c| {
+        let mut kids = c.children().expect("a cell with children");
+        kids[1] = kids[0];
+        kids
+    })
+);
+
+fn check_signed_frame(window_of: &dyn Fn(&QuadAddress) -> [f64; 4]) {
+    let at = |level, i, j| QuadAddress { level, i, j };
+    assert_eq!(
+        window_of(&at(-2, 0, 0)),
+        [0.0, 0.0, 4.0, 4.0],
+        "level -2's cell (0, 0)"
+    );
+    assert_eq!(
+        window_of(&at(-1, -1, 0)),
+        [-2.0, 0.0, 0.0, 2.0],
+        "level -1's cell (-1, 0)"
+    );
+    let root = at(0, 0, 0).rect();
+    let held = window_of(&at(-2, 0, 0));
+    assert!(
+        held[0] <= root[0] && held[1] <= root[1] && held[2] >= root[2] && held[3] >= root[3],
+        "level -2's cell (0, 0) holds the root"
+    );
+    for level in [-30, -3, 3, 30] {
+        let address = at(level, 1, 1);
+        let tile = Tile { address, n: 8 };
+        assert!(
+            window_of(&address).iter().all(|c| c.is_finite()),
+            "{address}'s window is not finite"
+        );
+        for uv in [[0.0, 0.0], [0.25, 0.75], [1.0, 1.0]] {
+            let back = tile.plane_to_uv(tile.uv_to_plane(uv));
+            same(back, uv, 1e-12, &format!("{address} uv {uv:?}"));
+        }
+    }
+    assert!(
+        !at(-1, 0, 0).is_valid(),
+        "a coarse cell is not inside the root"
+    );
+}
+
+#[test]
+fn signed_levels_are_coarser_cells_of_the_same_frame() {
+    check_signed_frame(&|a| a.rect());
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    signed_levels_are_coarser_cells_of_the_same_frame,
+    "a window that reads a negative level as its magnitude is a finer cell",
+    expected = "level -2's cell (0, 0)",
+    check_signed_frame(&|a| {
+        let mirrored = QuadAddress {
+            level: a.level.abs(),
+            ..*a
+        };
+        mirrored.rect()
+    })
+);
+
+/// The level after each zoom step of `roots`, each from the one before; `rule` takes the root's size and the previous
+/// level.
+fn levels_through(roots: &[f64], rule: &dyn Fn(f64, Option<i32>) -> i32) -> Vec<i32> {
+    let mut levels = Vec::new();
+    let mut previous = None;
+    for &root in roots {
+        let level = rule(root, previous);
+        levels.push(level);
+        previous = Some(level);
+    }
+    levels
+}
+
+fn check_zoom_sweep(rule: &dyn Fn(f64, Option<i32>) -> i32) {
+    // 16 octaves in 256 steps of 1/16 octave: each step is the sixteenth root of two, 2^(1/16) = 1.0442737824274138
+    // (a literal: no power function).
+    let step = 1.044_273_782_427_413_8_f64;
+    let mut roots = vec![100.0];
+    for _ in 0..256 {
+        roots.push(roots.last().copied().unwrap() * step);
+    }
+    let levels = levels_through(&roots, rule);
+    for (k, (&root, &level)) in roots.iter().zip(&levels).enumerate() {
+        let tile = root * pow2(-level);
+        assert!(
+            (BAND.lo..BAND.hi).contains(&tile),
+            "step {k}: a tile of {tile} points at level {level} is outside the band"
+        );
+    }
+    assert!(
+        levels.windows(2).all(|w| w[0] <= w[1]),
+        "the level fell while zooming in"
+    );
+    let changes = levels.windows(2).filter(|w| w[0] != w[1]).count();
+    assert!(
+        (15..=17).contains(&changes),
+        "{changes} level changes over 16 octaves"
+    );
+}
+
+#[test]
+fn the_level_follows_the_zoom_with_the_tile_in_the_band() {
+    check_zoom_sweep(&|root, previous| level_for(root, BAND, previous));
+    assert_eq!(level_for(1000.0, BAND, None), 0);
+    assert_eq!(level_for(400.0, BAND, None), -1);
+    assert_eq!(level_for(5000.0, BAND, None), 2);
+    for none in [0.0, -3.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            level_for(none, BAND, Some(4)),
+            4,
+            "a root of {none} keeps the level"
+        );
+    }
+    assert_eq!(TileBand::new(512.0, 1000.0), None, "a band under an octave");
+    assert_eq!(TileBand::new(0.0, 1000.0), None, "a band from nothing");
+    assert_eq!(TileBand::new(512.0, 1280.0), Some(BAND));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_level_follows_the_zoom_with_the_tile_in_the_band,
+    "a level that never goes finer leaves the tile out of the band",
+    expected = "outside the band",
+    check_zoom_sweep(&|root, previous| level_for(root, BAND, previous).min(previous.unwrap_or(0)))
+);
+
+fn check_no_flap(rule: &dyn Fn(f64, Option<i32>) -> i32) {
+    // A fixed pseudo-random zoom jitter of ±10 %: the factor is 1 + d/20 for d in -2..=2.
+    let mut state = 0x9E37_79B9_u32;
+    let roots: Vec<f64> = (0..2000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            1280.0 * (1.0 + f64::from((state % 5) as i32 - 2) / 20.0)
+        })
+        .collect();
+    let levels = levels_through(&roots, rule);
+    let changes = levels.windows(2).filter(|w| w[0] != w[1]).count();
+    assert_eq!(
+        changes, 0,
+        "the level changed {changes} times under a jittering zoom"
+    );
+}
+
+#[test]
+fn the_level_does_not_flap_under_a_jittering_zoom() {
+    check_no_flap(&|root, previous| level_for(root, BAND, previous));
+    rejects("a level with no memory", || {
+        check_no_flap(&|root, _| level_for(root, BAND, None))
+    });
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_level_does_not_flap_under_a_jittering_zoom,
+    "a band of exactly one octave flaps at its edge",
+    expected = "level changed",
+    check_no_flap(&|root, previous| {
+        let one_octave = TileBand {
+            lo: 640.0,
+            hi: 1280.0,
+        };
+        level_for(root, one_octave, previous)
+    })
 );

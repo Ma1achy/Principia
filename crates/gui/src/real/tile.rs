@@ -86,8 +86,43 @@ pub fn rect_placement(figure: Placement, map: &ViewMap, rect: [f64; 4]) -> Place
 /// the canvas's buffers bound it further ([`max_tiles`]).
 pub const MAX_TILES: usize = 25;
 
-/// The level of the grid's cells: the root's own, so the start view is one tile.
-pub const GRID_LEVEL: u32 = 0;
+/// The level of the grid's cells before the view has chosen one: the root's own, so the start view is one tile.
+pub const START_LEVEL: i32 = 0;
+
+/// The on-screen size a tile is kept between, as multiples of the figure's larger side: finer than `TILE_FIGURES_HI`
+/// figures across the level goes one finer, under `TILE_FIGURES_LO` one coarser. The start view, one tile the size of
+/// the figure, is in the band at any figure size, and a tile is the size the screen wants, never a fixed texel size, so
+/// the Run window's resolution control still sets the texels in it.
+pub const TILE_FIGURES_LO: f64 = 0.5;
+pub const TILE_FIGURES_HI: f64 = 2.5;
+
+/// The band the level is chosen in for a figure `figure_px` physical pixels across and up; a figure with no size is a
+/// 1000 px one.
+pub fn tile_band(figure_px: [f64; 2]) -> engine::tile::TileBand {
+    let side = figure_px[0].max(figure_px[1]);
+    let side = if side.is_finite() && side > 0.0 {
+        side
+    } else {
+        1000.0
+    };
+    engine::tile::TileBand::new(TILE_FIGURES_LO * side, TILE_FIGURES_HI * side)
+        .expect("the band is over an octave wide")
+}
+
+/// How many physical pixels the root square would be across if the view shows `rect` (the plane's `[x₀, y₀, x₁, y₁]`)
+/// over a figure `figure_px` across and up: the larger of the two axes' scales, so the tile is sized by the axis that
+/// shows it larger. A view with no extent or a figure with no size gives 0, which keeps the level.
+pub fn root_px(rect: [f64; 4], figure_px: [f64; 2]) -> f64 {
+    let across = |lo: f64, hi: f64, px: f64| {
+        let extent = hi - lo;
+        if extent > 0.0 && extent.is_finite() && px > 0.0 {
+            px / extent
+        } else {
+            0.0
+        }
+    };
+    across(rect[0], rect[2], figure_px[0]).max(across(rect[1], rect[3], figure_px[1]))
+}
 
 /// How many tiles the grid of `n × n` texel tiles may hold: [`MAX_TILES`], or fewer where the cache's byte budget (a tile
 /// the view shows must not be evicted by another it shows, or each frame computes again) or the canvas's `max_samples`
