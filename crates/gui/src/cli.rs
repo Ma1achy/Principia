@@ -87,9 +87,11 @@ pub mod real {
             None => window(runner),
             Some("capture") => {
                 let args = capture::Args::parse(&args[1..])?;
-                if !args.steps.is_empty() {
-                    return Err("capture: the real engine takes no steps yet".to_owned());
+                // The one step the real engine takes: the pointer on the figure, tracing the pixel under it.
+                if args.steps.iter().any(|s| *s != capture::Step::Hover) {
+                    return Err("capture: the real engine takes the hover step only".to_owned());
                 }
+                let hover = !args.steps.is_empty();
                 let size = args.tile.map_or(FIELD_SIZE, |n| [n; 2]);
                 // With the device check's override set the shot is of the window's own start: the blank canvas
                 // under the prompt the check asks for.
@@ -115,6 +117,7 @@ pub mod real {
                     overlay,
                     check.as_ref(),
                     args.light,
+                    hover,
                 );
                 capture::write(&shot, &args.out)
             }
@@ -171,8 +174,11 @@ pub mod real {
             begun.elapsed().as_secs_f64(),
             payload.field.histogram()
         );
+        let field = payload.field.clone();
         let canvas = Arc::new(RealCanvas::of(payload)?);
-        Ok((RealSide::with_canvas(sim, render, canvas.clone()), canvas))
+        let tile = engine::tile::Tile::root(size[0]).sim(&sim);
+        let side = RealSide::with_canvas(sim, render, canvas.clone()).drawing(tile, field);
+        Ok((side, canvas))
     }
 
     /// Opens the app's window on the real engine through `runner`.

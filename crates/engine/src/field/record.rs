@@ -376,13 +376,14 @@ pub fn sample(
     stop_on_escape: bool,
     word: bool,
 ) -> Sampled {
-    sample_with::<_, DefaultRule<f32>>(
+    sample_with::<_, DefaultRule<f32>, NoTap>(
         &Direct { k_target, params },
         ic,
         degenerate,
         radius,
         stop_on_escape,
         word,
+        &mut NoTap,
     )
 }
 
@@ -398,25 +399,78 @@ pub fn sample_under<A: Advance>(
     stop_on_escape: bool,
     word: bool,
 ) -> Sampled<Carried<f32>> {
+    sample_watched::<A, NoTap>(
+        rule,
+        grid,
+        ic,
+        degenerate,
+        radius,
+        stop_on_escape,
+        word,
+        &mut NoTap,
+    )
+}
+
+/// [`sample_under`] with `tap` watching the march: told the state at every sync boundary, and able to end the march
+/// short ([`Tap`]). The sample's outcome and stored values are [`sample_under`]'s bit for bit wherever the tap does not
+/// stop it. `tap` is a trait object so the bound occupant's traced march ([`super::occupant::Bound`]) is one function
+/// pointer whichever occupant it is; the field's own march ([`sample_under`]) pays no dispatch.
+#[allow(clippy::too_many_arguments)]
+pub fn sample_tapped<A: Advance>(
+    rule: EscapeRule,
+    grid: &Grid,
+    ic: &Ic<f32>,
+    degenerate: Option<Degenerate>,
+    radius: CollisionRadius,
+    stop_on_escape: bool,
+    word: bool,
+    mut tap: &mut dyn Tap,
+) -> Sampled<Carried<f32>> {
+    sample_watched::<A, &mut dyn Tap>(
+        rule,
+        grid,
+        ic,
+        degenerate,
+        radius,
+        stop_on_escape,
+        word,
+        &mut tap,
+    )
+}
+
+/// The march of [`sample_under`] and [`sample_tapped`]: the escape rule's type is the cadence's, picked here once per
+/// sample.
+#[allow(clippy::too_many_arguments)]
+fn sample_watched<A: Advance, T: Tap>(
+    rule: EscapeRule,
+    grid: &Grid,
+    ic: &Ic<f32>,
+    degenerate: Option<Degenerate>,
+    radius: CollisionRadius,
+    stop_on_escape: bool,
+    word: bool,
+    tap: &mut T,
+) -> Sampled<Carried<f32>> {
     use kernel::detect::escape_rule as r;
     let seam = Seam::<A>::on(grid);
     let go = match rule {
-        EscapeRule::Fewbody => sample_with::<_, r::Fewbody<f32>>,
-        EscapeRule::Closure => sample_with::<_, r::Closure<f32>>,
-        EscapeRule::EnergyFloor => sample_with::<_, r::EnergyFloor<f32>>,
-        EscapeRule::DistanceFloor => sample_with::<_, r::DistanceFloor<f32>>,
-        EscapeRule::Chazy => sample_with::<_, r::Chazy<f32>>,
+        EscapeRule::Fewbody => sample_with::<_, r::Fewbody<f32>, T>,
+        EscapeRule::Closure => sample_with::<_, r::Closure<f32>, T>,
+        EscapeRule::EnergyFloor => sample_with::<_, r::EnergyFloor<f32>, T>,
+        EscapeRule::DistanceFloor => sample_with::<_, r::DistanceFloor<f32>, T>,
+        EscapeRule::Chazy => sample_with::<_, r::Chazy<f32>, T>,
     };
-    go(&seam, ic, degenerate, radius, stop_on_escape, word)
+    go(&seam, ic, degenerate, radius, stop_on_escape, word, tap)
 }
 
-fn sample_with<M: March, E: kernel::detect::escape_rule::EscapeRule<f32>>(
+fn sample_with<M: March, E: kernel::detect::escape_rule::EscapeRule<f32>, T: Tap>(
     march: &M,
     ic: &Ic<f32>,
     degenerate: Option<Degenerate>,
     radius: CollisionRadius,
     stop_on_escape: bool,
     word: bool,
+    tap: &mut T,
 ) -> Sampled<M::End> {
     let empty = if word {
         fgw_pack([0; 4], 0)
@@ -467,10 +521,16 @@ fn sample_with<M: March, E: kernel::detect::escape_rule::EscapeRule<f32>>(
     };
     let ((ran, end), last_symbol) = if word {
         let mut word_cadence = WordCadence::new(Lent(&mut cadence), &ic.r, 0, Lent(&mut words[..]));
-        let out = march.run(&state, &mut boundaries.around(&mut word_cadence));
+        let out = march.run(
+            &state,
+            &mut boundaries.around_tapped(&mut word_cadence, tap),
+        );
         (out, word_cadence.mirror_last_symbol(0))
     } else {
-        (march.run(&state, &mut boundaries.around(&mut cadence)), 0)
+        (
+            march.run(&state, &mut boundaries.around_tapped(&mut cadence, tap)),
+            0,
+        )
     };
     let (code, detail) = match ran.reached {
         Reached::NonFinite => (STATE_SIM_FAILED, super::failed_detail(&ran.state)),
@@ -533,7 +593,24 @@ impl Boundaries {
 
     /// A cadence that passes every call on to `inner`, and on each sync boundary takes the samples ([`Sampling`]).
     pub fn around<'a, C>(&'a mut self, inner: &'a mut C) -> Sampling<'a, C> {
-        Sampling { at: self, inner }
+        Sampling {
+            at: self,
+            inner,
+            tap: None,
+        }
+    }
+
+    /// [`Boundaries::around`] with `tap` told each boundary's state and asked whether to stop.
+    pub fn around_tapped<'a, C, T: Tap>(
+        &'a mut self,
+        inner: &'a mut C,
+        tap: &'a mut T,
+    ) -> Sampling<'a, C, T> {
+        Sampling {
+            at: self,
+            inner,
+            tap: Some(tap),
+        }
     }
 
     /// The boundaries completed.
@@ -553,13 +630,50 @@ impl Boundaries {
     }
 }
 
-/// [`Boundaries::around`]'s cadence: `inner` with the boundary samples taken.
-pub struct Sampling<'a, C> {
-    at: &'a mut Boundaries,
-    inner: &'a mut C,
+/// What a caller watching a march sees of it: the state at each sync boundary, and a stop it can ask for. The tap only
+/// reads: the march and its outcome are the same bit for bit with one or without.
+pub trait Tap {
+    /// The state the march stands on at boundary `index` of a grid of `quantum`, the cadence's own (projected) state.
+    fn boundary(&mut self, state: &State<f32>, index: u32, quantum: f32);
+
+    /// Whether the march should stop now; the march then ends short, undecided.
+    fn stop(&self) -> bool;
 }
 
-impl<C: Cadence<f32>> Cadence<f32> for Sampling<'_, C> {
+impl<T: Tap + ?Sized> Tap for &mut T {
+    #[inline]
+    fn boundary(&mut self, state: &State<f32>, index: u32, quantum: f32) {
+        (**self).boundary(state, index, quantum);
+    }
+
+    #[inline]
+    fn stop(&self) -> bool {
+        (**self).stop()
+    }
+}
+
+/// A tap that sees nothing and never stops.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoTap;
+
+impl Tap for NoTap {
+    #[inline]
+    fn boundary(&mut self, _: &State<f32>, _: u32, _: f32) {}
+
+    #[inline]
+    fn stop(&self) -> bool {
+        false
+    }
+}
+
+/// [`Boundaries::around`]'s cadence: `inner` with the boundary samples taken.
+pub struct Sampling<'a, C, T = NoTap> {
+    at: &'a mut Boundaries,
+    inner: &'a mut C,
+    tap: Option<&'a mut T>,
+}
+
+impl<C: Cadence<f32>, T: Tap> Cadence<f32> for Sampling<'_, C, T> {
     #[inline]
     fn after_step(&mut self, state: &mut State<f32>, geom: &mut Geom<f32>) {
         self.at.image = state.r;
@@ -568,7 +682,7 @@ impl<C: Cadence<f32>> Cadence<f32> for Sampling<'_, C> {
 
     #[inline]
     fn done(&self) -> bool {
-        self.inner.done()
+        self.inner.done() || self.tap.as_deref().is_some_and(Tap::stop)
     }
 
     /// A sync boundary landed on, `index`: `inner`'s sample; then, unless the run has failed, the boundary completed
@@ -587,6 +701,9 @@ impl<C: Cadence<f32>> Cadence<f32> for Sampling<'_, C> {
             at.readout.after_macro(at.image, at.m, index);
         }
         self.inner.clock(self.at.completed);
+        if let Some(tap) = self.tap.as_deref_mut() {
+            tap.boundary(state, index, quantum);
+        }
     }
 
     #[inline]

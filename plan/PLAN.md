@@ -203,10 +203,24 @@ The non-visual validation runs alongside C2, never instead of it.
 - The CPU worker pool and the hover-trajectory benchmark (TASK-M3-20)
 - After M2: the trajectory interface on the real integrator, and the outcome-class arms of the conversions
   (TASK-M3-67)
-- The hover integration: computeIC in the inspector worker, step budget, and the projection onto (q₁, q₂)
-  (TASK-M8-09)
-- The hover trace and label on the figure (TASK-M8-10)
-- The Trajectory panel: summary, real space, the turning shape sphere, kept orbits (TASK-M8-11)
+- The hover integration: the pixel under the cursor marched twice from one decode (`engine::hover`). The field's own
+  f32 march, tapped on its sync boundaries, gives the outcome the pixel is coloured by; `computeIC`'s f64 march gives
+  the line, every integrator step projected onto (q₁, q₂) by the kernel's one projection and read off the cubic
+  Hermite where two steps are more than 2 px apart on the figure. A worker off the UI thread, cancelled when the cursor
+  moves on, cut to a boundary budget while it moves and run whole once it rests (TASK-M8-09). The browser build marches
+  on the page's thread under the same budget.
+- The hover trace on the figure (`explore::trace_draw`): the smooth stroke over its dark outline, faded off the slice,
+  time ticks with labels, direction arrows (four shapes and a dot; spaced by path length, time or count), colour along
+  time in the proof of concept's seven ramps, the head, its tail and the faint rest while the Trajectory panel plays,
+  the start star, the icon of how the run ended, rings where the line leaves and re-enters the chart, at the proof of
+  concept's looks and defaults, pinned by a per-pixel golden test against its own drawing code
+  (`crates/gui/golden/poc_trace.js`); the outcome label beside the cursor (TASK-M8-10). Next: the controls for all of
+  it in the Trace window, Overlays ▾ and the Trajectory panel, the other icon sets and the syzygies, seams, window
+  edges and join jumps, the own clock and once / loop / back and forth, kept orbits' palette, the custom ramp.
+- The Trajectory panel on the real engine: the hovered trajectory in real space, the centre-of-mass frame and the
+  shape sphere or unwrapped view, with its time slider, and "Kept orbits" keeping one (TASK-M8-11, first part). Not
+  yet: pinning an IC and re-integrating it, the FTLE and the F₂ word (the hover does not compute them), the Trace
+  window, the time dock and Listen.
 - Payload purity and the parity-tier tags (TASK-M3-21)
 - Seam 5: the producer writes every ledger field, and the scalar and shape views (TASK-M3-22)
 - The occupant-comparison harness (TASK-M3-23)

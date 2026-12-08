@@ -113,12 +113,32 @@ pub type SampleFn = fn(
     bool,
 ) -> Sampled<kernel::driver::carried::Carried<f32>>;
 
+/// [`SampleFn`] with a tap watching the march ([`super::record::sample_tapped`]).
+pub type TracedFn = fn(
+    EscapeRule,
+    &Grid,
+    &kernel::decode::Ic<f32>,
+    Option<kernel::decode::Degenerate>,
+    CollisionRadius,
+    bool,
+    bool,
+    &mut dyn super::record::Tap,
+) -> Sampled<kernel::driver::carried::Carried<f32>>;
+
 /// An occupant bound to its type: its march, and whether it samples on its own sync grid (`Advance::OWN_SAMPLING`),
 /// which decides the grid the march counts on ([`Grid::of`]).
 #[derive(Clone, Copy)]
 pub struct Bound {
     /// The march.
     pub march: SampleFn,
+    /// The same march with a tap watching it: the hover trace's.
+    pub traced: TracedFn,
+    /// The f64 march of the bound type, `computeIC`'s, watched: the hover line's.
+    pub march64: fn(
+        &kernel::decode::Ic<f64>,
+        &crate::precision::MarchKey64,
+        &mut dyn crate::hover::path::Walk,
+    ),
     /// `Advance::OWN_SAMPLING` of the bound type.
     pub own_sampling: bool,
 }
@@ -135,6 +155,8 @@ impl fmt::Debug for Bound {
 pub fn bound<A: Advance>() -> Bound {
     Bound {
         march: super::record::sample_under::<A>,
+        traced: super::record::sample_tapped::<A>,
+        march64: crate::hover::path::march64::<A>,
         own_sampling: A::OWN_SAMPLING,
     }
 }

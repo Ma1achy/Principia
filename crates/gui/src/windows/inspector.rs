@@ -490,7 +490,14 @@ pub fn readouts(s: &Sample) -> Vec<(&'static str, String)> {
             "outcome",
             s.fate.clone().unwrap_or_else(|| "undecided".into()),
         ),
-        ("F₂ word", s.f2_word.clone()),
+        (
+            "F₂ word",
+            if s.f2_word.is_empty() {
+                "—".to_owned()
+            } else {
+                s.f2_word.clone()
+            },
+        ),
         ("round trip", format!("{round_trip:.1e}")),
         ("gauge", format!("{:.1e}", 0.0)),
         ("|ΔE/E|", format!("{:.1e}", s.energy_drift)),

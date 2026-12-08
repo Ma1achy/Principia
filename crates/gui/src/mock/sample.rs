@@ -120,7 +120,7 @@ pub fn integrate(ic: Latent, at: [f64; 2], t: f64, t_max: f64) -> Sample {
         ic,
         fate: decided.then_some(label),
         t_end: decided.then_some(end),
-        ftle: 0.02 + 0.1 * ic_hash(&ic, 4.0),
+        ftle: Some(0.02 + 0.1 * ic_hash(&ic, 4.0)),
         e0: -0.2 - 0.6 * ic_hash(&ic, 5.0),
         f2_word: f2_word(&ic),
         substeps: 1000 + (ic_hash(&ic, 6.0) * 40_000.0) as u64,

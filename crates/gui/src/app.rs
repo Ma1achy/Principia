@@ -115,6 +115,8 @@ pub struct Counts {
 /// The app.
 pub struct App<S: EngineSide> {
     side: S,
+    /// How the hover trace is drawn.
+    pub trace_style: explore::trace_draw::TraceStyle,
     /// The GUI's own state, which the engine never reads.
     pub view: ViewUI,
     clock: Clock,
@@ -262,6 +264,7 @@ impl<S: EngineSide> App<S> {
             overlay_default: Default::default(),
             hover_sent: None,
             snapshot,
+            trace_style: explore::trace_draw::TraceStyle::default(),
             console,
             latest,
             notices: Vec::new(),
@@ -1231,6 +1234,21 @@ impl<S: EngineSide> App<S> {
             }
             explore::hover_label::show(&ctx, uncovered, cursor, text);
         }
+        // The real engine's hover: the trajectory under the cursor traced on the figure, the pixel's outcome beside it.
+        if let (Some(path), Some(cursor), Some(_)) =
+            (self.side.hover_path(), pointer, self.hover_sent)
+        {
+            let head = self.trajectory_playhead();
+            explore::trace_draw::draw(&ctx, uncovered, field, &path, &self.trace_style, head);
+            if let Some(label) = path.label {
+                explore::hover_label::show(&ctx, uncovered, cursor, label);
+            }
+        }
+    }
+
+    /// The time the trace's head stands at: the Trajectory panel's playhead while it plays, none otherwise.
+    fn trajectory_playhead(&self) -> Option<f64> {
+        self.trajectory.playing.then_some(self.trajectory.orbit_t)
     }
 
     /// This frame's splitter drag, read before anything is drawn, so the layout is drawn where the drag puts it, under
@@ -1517,7 +1535,9 @@ impl<S: EngineSide> App<S> {
     /// Follows the snapshot's sample into the Trajectory panel: the last hovered kept while the pointer is off the
     /// figure, and the pinned IC re-integrated when what its integration read has changed (R-453 D3, D5).
     fn follow_sample(&mut self) {
-        self.trajectory.hovered(self.snapshot.sample.as_ref());
+        let traced = self.side.hover_sample(&self.snapshot);
+        self.trajectory
+            .hovered(self.snapshot.sample.as_ref().or(traced.as_ref()));
         let inputs = explore::trajectory::Inputs::of(&self.snapshot);
         let side = &mut self.side;
         self.trajectory

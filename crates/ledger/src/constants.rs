@@ -1958,6 +1958,38 @@ pub const FLOOR_EXP_MAX: ConstantBuilder = maximum("floor_exp_max", 104.0, COLL_
 /// units: a code offset, no unit.
 pub const FLOOR_CODE_BIAS: ConstantBuilder = chart("floor_code_bias", 41.0, COLL_FLOOR_RECORD);
 
+/// A number of the hover trace, expressed in the plane's canonical units, cited to the lines design's traces section.
+const fn trace(name: &'static str, value: f64) -> ConstantBuilder {
+    ConstantBuilder {
+        name,
+        value: Some(Value::Exact(value)),
+        class: Some(Admissibility::CanonicalUnits),
+        citation: Some(Citation::Corpus {
+            file: "docs/design/principia_lines.md",
+            section: "8. Traces",
+        }),
+        relative_basis: None,
+        provisional: None,
+    }
+}
+
+/// The deepest midpoint halving of one integrator step when the trace is densified.
+pub const TRACE_MAX_DEPTH: ConstantBuilder = trace("trace_max_depth", 14.0);
+/// The most points one trace holds; past it the line is cut and the trace is marked incomplete.
+pub const TRACE_MAX_POINTS: ConstantBuilder = trace("trace_max_points", 200_000.0);
+/// The largest turn, in radians, between a densified piece and its halves before the piece is split again.
+pub const TRACE_TURN: ConstantBuilder = trace("trace_turn", 0.35);
+/// The reciprocal of the shortest piece, as a fraction of the smoothing gap, that is still split for turning.
+pub const TRACE_SHORTEST: ConstantBuilder = trace("trace_shortest", 64.0);
+/// The plane distance below which consecutive interior steps are thinned before densifying.
+pub const TRACE_STEP_GAP: ConstantBuilder = trace("trace_step_gap", 2e-3);
+/// The lowest ink a point off the slice plane fades to.
+pub const TRACE_FADE_FLOOR: ConstantBuilder = trace("trace_fade_floor", 0.18);
+/// The off-plane distance over which ink falls by a factor e.
+pub const TRACE_FADE_SCALE: ConstantBuilder = trace("trace_fade_scale", 1.2);
+/// The plane distance at which the f32 field march and the f64 trace march are said to have parted.
+pub const TRACE_PART: ConstantBuilder = trace("trace_part", 1e-3);
+
 /// The register: the constants the payload ledger uses (TASK-M0-08), the word's per-substep crossing capacity
 /// (TASK-M3-15), the chart constants the link registry reads
 /// (TASK-M2-01; dd_generation_root §3.9), the invariant charts' warp defaults (TASK-M2-12), the Burrau `ν = 1/2`
@@ -2100,4 +2132,12 @@ pub const REGISTER: &[ConstantBuilder] = &[
     FLOOR_EXP_MIN,
     FLOOR_EXP_MAX,
     FLOOR_CODE_BIAS,
+    TRACE_MAX_DEPTH,
+    TRACE_MAX_POINTS,
+    TRACE_TURN,
+    TRACE_SHORTEST,
+    TRACE_STEP_GAP,
+    TRACE_FADE_FLOOR,
+    TRACE_FADE_SCALE,
+    TRACE_PART,
 ];

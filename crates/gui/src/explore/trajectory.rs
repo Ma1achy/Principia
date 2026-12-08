@@ -789,6 +789,9 @@ pub fn orbit_input(
     }
 }
 
+/// What a value the engine did not compute reads as.
+const DASH: &str = "—";
+
 /// The one-line summary: fate, `t_end`, FTLE and `E₀`, "undecided" for the fate while it is not decided. The fate is
 /// the one conversion function's name (R-449; `engine::contract::display::name`), "escape body 1 · t_end 31.2 · …".
 pub fn summary(sample: &Sample) -> String {
@@ -797,7 +800,10 @@ pub fn summary(sample: &Sample) -> String {
         (Some(fate), None) => fate.clone(),
         (None, _) => "undecided".to_owned(),
     };
-    format!("{fate} · FTLE {:.3} · E₀ {:.3}", sample.ftle, sample.e0)
+    let ftle = sample
+        .ftle
+        .map_or_else(|| DASH.to_owned(), |f| format!("{f:.3}"));
+    format!("{fate} · FTLE {ftle} · E₀ {:.3}", sample.e0)
 }
 
 /// A kept orbit's row: "#1 escape body 1 · t 8.9", its fate the one conversion function's name (R-449), its time its
@@ -1228,7 +1234,14 @@ pub fn unwrapped(ui: &Ui, rect: Rect, orbit: &Sample, i: usize, view: &PanZoom) 
 /// The stats in one row below the two views: the F₂ word, substeps, minimum separation and `|ΔE/E|`, each in its cell.
 fn stats(ui: &mut Ui, rect: Rect, orbit: &Sample) {
     for (cell, (name, value)) in stat_cells(rect).into_iter().zip([
-        ("F₂ word", orbit.f2_word.clone()),
+        (
+            "F₂ word",
+            if orbit.f2_word.is_empty() {
+                DASH.to_owned()
+            } else {
+                orbit.f2_word.clone()
+            },
+        ),
         ("substeps", crate::explore::top_bar::grouped(orbit.substeps)),
         ("min sep", format!("{:.1e}", orbit.min_separation)),
         ("|ΔE/E|", format!("{:.1e}", orbit.energy_drift)),

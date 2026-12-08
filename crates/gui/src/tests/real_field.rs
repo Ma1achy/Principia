@@ -7,6 +7,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use eframe::egui;
 use engine::contract::interface::EngineInterface;
 use engine::contract::legend::SWATCHES;
 use engine::contract::sim_config::{SimConfig, Window};
@@ -529,6 +530,550 @@ mod tile_screen {
             )
         });
     }
+}
+
+// --- The hover: the trajectory under the cursor, traced on the figure --------------------------------------------------
+//
+// Pass criteria, written before the runs. The side is the real one over the stored 16 × 16 frame of the start view,
+// the cursor at a figure point (a no-history hover edit), the frames run until the trace is in:
+//
+// - The cursor's texel is the one the engine samples there: the view point (s, t) over texel (⌊16s⌋, ⌊16t⌋), `t` up,
+//   whose trace starts from that texel's chart point (`Quad::uv`) bit for bit. Control: the texel mirrored in `t`.
+// - The trace's end state is the field's outcome for that texel, and the path ends where the outcome says: a
+//   collision's march stops before the horizon, a bounded one's runs to it. Control: the neighbouring texel's outcome.
+// - Moving the cursor to another texel leaves no path of the old one: every path drawn is of the texel under the
+//   cursor. Control: the old texel's path against the new texel.
+// - Off the figure the hover has no path and no label; the label names the outcome the texel is coloured by.
+// - The browser's inline tracer, run on the calling thread, delivers the trace the worker does, bit for bit.
+
+use engine::contract::display;
+use engine::contract::set_field::{Edit, RenderField, SetField};
+use engine::first_slice::Quad;
+use engine::hover::{trace, HoverKey};
+
+use crate::real::hover::{HoverTracer, DWELL_FRAMES};
+use crate::side::HoverPath;
+
+/// The view point at the centre of texel `(x, y)` of the 16 × 16 frame.
+fn centre(x: usize, y: usize) -> [f64; 2] {
+    [(x as f64 + 0.5) / 16.0, (y as f64 + 0.5) / 16.0]
+}
+
+/// The real side drawing the stored frame of the start view, canvas-less: the hover reads the field and the sim key.
+fn hover_side() -> (RealSide, Field, SimConfig) {
+    let (sim, render) = start();
+    let tile = Tile::root(FRAME[0]);
+    let tile_sim = tile.sim(&sim);
+    let field = compute(&Cpu, &tile_sim, tile.size()).expect("the real field");
+    let side = RealSide::new(sim, render).drawing(tile_sim.clone(), field.clone());
+    (side, field, tile_sim)
+}
+
+fn hover_at(side: &mut RealSide, at: Option<[f64; 2]>) {
+    side.engine().set_field(SetField {
+        edit: Edit::Render(RenderField::Hover(engine::contract::render_state::Hover {
+            at,
+        })),
+        no_history: true,
+    });
+}
+
+/// Frames until the side's hover path has `ready`, or panics after a timeout: each frame hands the side the key, as
+/// the app does.
+fn until(side: &mut RealSide, ready: impl Fn(&HoverPath) -> bool) -> HoverPath {
+    let begun = std::time::Instant::now();
+    loop {
+        side.show_span([0.0, 0.0, 1.0, 1.0]);
+        if let Some(path) = side.hover_path().filter(|p| ready(p)) {
+            return path;
+        }
+        assert!(
+            begun.elapsed() < std::time::Duration::from_secs(300),
+            "the hover trace never came in"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// The whole trace of the texel under the cursor.
+fn whole(side: &mut RealSide) -> HoverPath {
+    until(side, |p| p.complete && !p.points.is_empty())
+}
+
+fn delivered_texel(side: &RealSide) -> [usize; 2] {
+    side.hover_trace()
+        .and_then(|d| d.result.as_ref().ok())
+        .map(|t| t.texel)
+        .expect("a trace")
+}
+
+/// The texel under the cursor is the engine's: the trace starts from `Quad::uv` of `want`.
+fn check_texel(side: &RealSide, tile_sim: &SimConfig, want: [usize; 2]) {
+    let d = side.hover_trace().expect("a trace");
+    let t = d.result.as_ref().expect("a trace, not a refusal");
+    let quad = Quad {
+        chart: engine::field::latent(tile_sim),
+        window: tile_sim.chart.window,
+        size: FRAME,
+    };
+    let uv = quad.uv(want[1] * FRAME[0] + want[0]);
+    assert_eq!(t.texel, want, "the cursor is over another texel");
+    assert_eq!(t.uv, uv, "the trace starts at another chart point");
+}
+
+#[test]
+fn real_hover_traces_the_texel_under_the_cursor() {
+    let (mut side, _, tile_sim) = hover_side();
+    // The collision of pair 1 at texel (12, 13): [`STORED_MAP`]'s '1' on its row 2.
+    hover_at(&mut side, Some(centre(12, 13)));
+    let _ = whole(&mut side);
+    check_texel(&side, &tile_sim, [12, 13]);
+    rejects("the texel mirrored in t", || {
+        check_texel(&side, &tile_sim, [12, 2]);
+    });
+}
+
+/// Pass criteria, written before the run. The real side follows the CPU field over a canvas, panned half a tile so the
+/// picture is two tiles; the cursor is at view point (0.9, 0.5), in the right-hand one (the overlay's rectangles say
+/// which). The trace is of that tile's texel: its key is the tile's own sim key (`Tile::sim` of the anchor), its texel
+/// `⌊N·(s − s₀)/(s₁ − s₀)⌋` across and likewise up in that tile's rectangle, its chart point `Quad::uv` of the tile's
+/// window bit for bit, and its first vertex on that chart point to 1e-9. Control: the other tile claimed to hold it.
+fn check_hover_reads_the_tile_under_the_cursor(claim_other_tile: bool) {
+    let (mut sim, render) = start();
+    sim.horizon.t = 4.0;
+    let canvas = Arc::new(
+        RealCanvas::open(&Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        })
+        .expect("a GPU adapter for the real canvas"),
+    );
+    let mut side = RealSide::with_canvas(sim, render, canvas)
+        .following(engine::field_service::FieldService::new(Arc::new(Cpu)));
+    side.set_tile_resolution(16);
+    side.figure_view(crate::side::FigureView {
+        size: [48, 32],
+        placement: crate::layout::Placement {
+            centre: [0.0, 0.0],
+            half: [0.5, 0.5],
+        },
+        clip: [0, 0, 48, 32],
+        background: [0, 0, 0],
+    });
+    let settle = |side: &mut RealSide| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        loop {
+            side.show_span([0.0, 0.0, 1.0, 1.0]);
+            if !side.computing() {
+                break;
+            }
+            assert!(std::time::Instant::now() < end, "the field never came in");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        side.show_span([0.0, 0.0, 1.0, 1.0]);
+    };
+    settle(&mut side);
+    let anchor = side.engine().snapshot().sim;
+    let mut z0 = anchor.plane.z0;
+    for (z, q) in z0.iter_mut().zip(anchor.plane.q1) {
+        *z += 1.0 * q;
+    }
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(engine::contract::set_field::SimField::Z0(z0)),
+        no_history: false,
+    });
+    settle(&mut side);
+    let overlay = side.tile_overlay().expect("the grid's overlay");
+    assert_eq!(overlay.tiles.len(), 2, "two tiles after the half-tile pan");
+    let at = [0.9, 0.5];
+    let holds = |r: &[f64; 4]| r[0] <= at[0] && at[0] < r[2] && r[1] <= at[1] && at[1] < r[3];
+    let (held, other): (Vec<&crate::side::OverlayTile>, Vec<_>) =
+        overlay.tiles.iter().partition(|t| holds(&t.rect));
+    assert_eq!(
+        (held.len(), other.len()),
+        (1, 1),
+        "one tile holds the cursor"
+    );
+    let tile = if claim_other_tile { other[0] } else { held[0] };
+    hover_at(&mut side, Some(at));
+    let _ = whole(&mut side);
+    let d = side.hover_trace().expect("a trace");
+    let t = d.result.as_ref().expect("a trace, not a refusal");
+    let n = 16.0;
+    let [s0, t0, s1, t1] = tile.rect;
+    let texel = [
+        (n * (at[0] - s0) / (s1 - s0)).floor() as usize,
+        (n * (at[1] - t0) / (t1 - t0)).floor() as usize,
+    ];
+    let cell = Tile {
+        address: tile.address,
+        n: 16,
+    };
+    let cell_sim = cell.sim(&anchor);
+    assert!(d.key.sim == cell_sim, "the trace is of another tile");
+    assert_eq!(t.texel, texel, "the cursor is over another texel");
+    let quad = Quad {
+        chart: engine::field::latent(&cell_sim),
+        window: cell_sim.chart.window,
+        size: [16, 16],
+    };
+    let uv = quad.uv(texel[1] * 16 + texel[0]);
+    assert_eq!(t.uv, uv, "the trace starts at another chart point");
+    let first = t.points[0].expect("a first vertex");
+    assert!(
+        (first[0] - uv[0]).abs() < 1e-9 && (first[1] - uv[1]).abs() < 1e-9,
+        "the line starts off the hovered pixel: {first:?} against {uv:?}"
+    );
+}
+
+#[test]
+fn real_hover_reads_the_texel_from_the_grid_tile_that_holds_it() {
+    check_hover_reads_the_tile_under_the_cursor(false);
+    rejects("the other tile as the one holding the cursor", || {
+        check_hover_reads_the_tile_under_the_cursor(true);
+    });
+}
+
+/// The hover's path ends as the field says: its outcome the field's, a collision before the horizon, a bounded sample at it.
+fn check_end(side: &RealSide, field: &Field, horizon: f64, texel: [usize; 2], collides: bool) {
+    let t = side
+        .hover_trace()
+        .and_then(|d| d.result.as_ref().ok())
+        .expect("a trace");
+    let o = field.at(texel[0], texel[1]);
+    assert_eq!(
+        t.outcome.map(|o| (o.state, o.detail)),
+        Some((o.state, o.detail)),
+        "the trace ends in another outcome than the field's"
+    );
+    let end = *t.times.last().expect("a state");
+    if collides {
+        assert!(end < horizon, "the collision's path runs to the horizon");
+    } else {
+        assert!(end >= horizon - 0.25, "the bounded path stops short");
+    }
+}
+
+#[test]
+fn real_hover_trace_ends_as_the_field_says() {
+    let (mut side, field, _) = hover_side();
+    let horizon = side.engine().snapshot().sim.horizon.t;
+    hover_at(&mut side, Some(centre(12, 13)));
+    let _ = whole(&mut side);
+    check_end(&side, &field, horizon, [12, 13], true);
+    rejects("the neighbouring texel's outcome", || {
+        check_end(&side, &field, horizon, [11, 13], true);
+    });
+    // A bounded sample (row 0, column 10): its path runs to the horizon.
+    hover_at(&mut side, Some(centre(10, 15)));
+    let _ = whole(&mut side);
+    check_end(&side, &field, horizon, [10, 15], false);
+    rejects("a bounded sample read as a collision", || {
+        check_end(&side, &field, horizon, [10, 15], true);
+    });
+}
+
+#[test]
+fn real_hover_moving_on_leaves_no_path_of_the_old_texel() {
+    let (mut side, _, _) = hover_side();
+    hover_at(&mut side, Some(centre(12, 13)));
+    let _ = whole(&mut side);
+    assert_eq!(delivered_texel(&side), [12, 13]);
+    hover_at(&mut side, Some(centre(3, 4)));
+    // Every frame until the new trace is whole draws a path of the texel under the cursor, or none.
+    let begun = std::time::Instant::now();
+    loop {
+        side.show_span([0.0, 0.0, 1.0, 1.0]);
+        let path = side.hover_path().expect("a hover path");
+        if !path.points.is_empty() {
+            assert_eq!(
+                delivered_texel(&side),
+                [3, 4],
+                "the old texel's path is drawn"
+            );
+            if path.complete {
+                break;
+            }
+        }
+        assert!(begun.elapsed() < std::time::Duration::from_secs(300));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    rejects("the old texel's path", || {
+        assert_eq!(
+            delivered_texel(&side),
+            [12, 13],
+            "the old texel's path is drawn"
+        );
+    });
+}
+
+#[test]
+fn real_hover_off_the_figure_has_no_path_and_the_label_is_the_outcome() {
+    let (mut side, field, _) = hover_side();
+    hover_at(&mut side, Some(centre(12, 13)));
+    let path = whole(&mut side);
+    let o = field.at(12, 13);
+    assert_eq!(
+        path.label.as_deref(),
+        display::name_of(o.state, o.detail),
+        "the label is not the pixel's outcome"
+    );
+    assert_eq!(path.label.as_deref(), Some("collision 1–3"));
+    rejects("a label of another outcome", || {
+        let other = field.at(0, 0);
+        assert_eq!(
+            path.label.as_deref(),
+            display::name_of(other.state, other.detail)
+        );
+    });
+    hover_at(&mut side, None);
+    side.show_span([0.0, 0.0, 1.0, 1.0]);
+    assert!(side.hover_path().is_none(), "a path off the figure");
+    rejects("a cursor still on the figure", || {
+        hover_at(&mut side, Some(centre(12, 13)));
+        side.show_span([0.0, 0.0, 1.0, 1.0]);
+        assert!(side.hover_path().is_none(), "a path off the figure");
+    });
+}
+
+#[test]
+fn real_hover_inline_tracer_is_the_workers() {
+    // A bounded texel (row 0, column 10): its march runs the whole horizon, so the moving budget cuts it.
+    let (_, _, tile_sim) = hover_side();
+    let key = HoverKey {
+        gap: 0.002,
+        view: [-0.5, -0.5, 1.5, 1.5],
+        sim: tile_sim,
+        size: FRAME,
+        texel: [10, 15],
+        budget: None,
+    };
+    let want = trace(&key, &|| false).expect("a trace");
+    let mut inline = HoverTracer::new(true);
+    for _ in 0..=DWELL_FRAMES {
+        inline.follow(Some(key.clone()));
+    }
+    let got = inline.trace().and_then(|d| d.result.as_ref().ok());
+    assert_eq!(got, Some(&want), "the inline trace is not the worker's");
+    // The moving budget alone is a prefix, flagged incomplete.
+    let mut moving = HoverTracer::new(true);
+    moving.follow(Some(key.clone()));
+    let cut = moving
+        .trace()
+        .and_then(|d| d.result.as_ref().ok())
+        .expect("a cut trace");
+    assert!(!cut.complete && cut.times.len() < want.times.len());
+    rejects("a cut trace read as the whole one", || {
+        assert_eq!(
+            Some(cut),
+            Some(&want),
+            "the inline trace is not the worker's"
+        );
+    });
+}
+
+// The app draws the path: with the pointer over a texel's centre in the figure, the frames that bring the whole trace
+// in paint a polyline with a point for each state of the path's longest unbroken run, and, beside the cursor, the
+// outcome's name; with the pointer off the figure they paint neither. Control: the pointer off the figure.
+
+/// The points of the longest unbroken run of `points`.
+fn longest_run(points: &[Option<[f64; 2]>]) -> usize {
+    points
+        .split(|p| p.is_none())
+        .map(<[_]>::len)
+        .max()
+        .unwrap_or(0)
+}
+
+/// The stroked lines among `shapes` with more than `points` points: the trace's line, which is cut into stretches of one
+/// opacity, is one or more of them.
+fn painted_lines(shapes: &[egui::Shape], points: usize) -> usize {
+    shapes
+        .iter()
+        .filter(|s| matches!(s, egui::Shape::Path(p) if p.points.len() > points))
+        .count()
+}
+
+fn check_drawn(over_figure: bool) {
+    let (side, _, _) = hover_side();
+    let mut app = App::new(side, FORMAT);
+    let mut headless = Headless::new(SIZE, PIXELS_PER_POINT);
+    let _ = headless.frame(&mut app, Vec::new());
+    let layout = crate::layout::Layout::new(headless.screen(), PIXELS_PER_POINT);
+    let [s, t] = centre(12, 13);
+    let at = if over_figure {
+        crate::explore::hover_label::figure_pos(layout.field, s, t)
+    } else {
+        egui::pos2(1.0, 1.0)
+    };
+    let _ = headless.frame(&mut app, vec![egui::Event::PointerMoved(at)]);
+    let begun = std::time::Instant::now();
+    while over_figure
+        && !app
+            .side()
+            .hover_path()
+            .is_some_and(|p| p.complete && !p.points.is_empty())
+    {
+        assert!(
+            begun.elapsed() < std::time::Duration::from_secs(300),
+            "no trace"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let _ = headless.frame(&mut app, Vec::new());
+    }
+    let shapes = super::support::shapes(&mut headless, &mut app);
+    let texts = super::support::painted(&mut headless, &mut app);
+    let run = longest_run(&app.side().hover_path().expect("a hover path").points);
+    assert!(run > 1, "the path has no line to draw");
+    assert!(painted_lines(&shapes, 50) > 0, "no path is drawn");
+    assert!(
+        texts.iter().any(|t| t == "collision 1–3"),
+        "no label is drawn"
+    );
+}
+
+#[test]
+fn real_hover_the_app_draws_the_path_and_the_label() {
+    check_drawn(true);
+    rejects("the pointer off the figure", || check_drawn(false));
+}
+
+/// The app with the cursor over texel (12, 13), its trace in; or off the figure.
+fn hovered_app(over_figure: bool) -> (App<RealSide>, Headless) {
+    let (side, _, _) = hover_side();
+    let mut app = App::new(side, FORMAT);
+    let mut headless = Headless::new(SIZE, PIXELS_PER_POINT);
+    let _ = headless.frame(&mut app, Vec::new());
+    let layout = crate::layout::Layout::new(headless.screen(), PIXELS_PER_POINT);
+    let [s, t] = centre(12, 13);
+    let at = if over_figure {
+        crate::explore::hover_label::figure_pos(layout.field, s, t)
+    } else {
+        egui::pos2(1.0, 1.0)
+    };
+    let _ = headless.frame(&mut app, vec![egui::Event::PointerMoved(at)]);
+    let begun = std::time::Instant::now();
+    while over_figure
+        && !app
+            .side()
+            .hover_path()
+            .is_some_and(|p| p.complete && !p.points.is_empty())
+    {
+        assert!(
+            begun.elapsed() < std::time::Duration::from_secs(300),
+            "no trace"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let _ = headless.frame(&mut app, Vec::new());
+    }
+    for _ in 0..3 {
+        let _ = headless.frame(&mut app, Vec::new());
+    }
+    (app, headless)
+}
+
+fn check_panel(over_figure: bool) {
+    let (mut app, _) = hovered_app(over_figure);
+    let sample = app
+        .trajectory
+        .first()
+        .cloned()
+        .expect("the Trajectory panel shows no orbit under the cursor");
+    // The orbit is the traced one: three bodies' paths and the shape sphere's, one point to a sync boundary.
+    assert!(sample.bodies.iter().all(|b| b.len() >= 3), "no body path");
+    assert_eq!(sample.shape.len(), sample.bodies[0].len());
+    let trace = app
+        .side()
+        .hover_trace()
+        .and_then(|d| d.result.as_ref().ok())
+        .expect("a trace");
+    assert_eq!(
+        sample.bodies[0][0], trace.ic64.r[0],
+        "the orbit starts at the IC marched"
+    );
+    assert_eq!(sample.bodies[0].len(), trace.states.len());
+    // Read at the horizon, its fate is the field's outcome for the pixel.
+    let mut snapshot = app.snapshot().clone();
+    snapshot.render.playhead.t = snapshot.sim.horizon.t;
+    let decided = app
+        .side()
+        .hover_sample(&snapshot)
+        .expect("a sample at the horizon");
+    assert_eq!(decided.fate.as_deref(), Some("collision 1–3"));
+    // "Kept orbits" keeps it.
+    crate::explore::trajectory::keep_first(&mut app.view.kept_orbits, &mut app.trajectory);
+    assert_eq!(
+        app.view.kept_orbits.orbits,
+        vec![sample],
+        "nothing was kept"
+    );
+}
+
+#[test]
+fn real_hover_the_trajectory_panel_shows_the_hovered_orbit_and_keeps_it() {
+    check_panel(true);
+    rejects("the pointer off the figure", || check_panel(false));
+}
+
+/// The trace's settings as the proof of concept starts them (`docs/gui/reference/trace/trace_markers.html`: the `value`
+/// and `checked` of its controls and the constants of `drawTrace`), written out here, not read from the app's own.
+fn poc_defaults() -> crate::explore::trace_draw::TraceStyle {
+    crate::explore::trace_draw::TraceStyle {
+        // `<input type="color" id="colv" value="#fff27a">`
+        colour: [0xff, 0xf2, 0x7a],
+        // `<input id="tw" value="2.2">`, and the outline `lineWidth = w + 2.2`
+        width: 2.2,
+        outline: 2.2,
+        // `<input id="fade" checked>`, `Math.max(0.18, Math.exp(-d / 1.2))`
+        fade: true,
+        fade_floor: 0.18,
+        // `<option value="2" selected>Every 2</option>`, `<input id="tickl" checked>`
+        tick_every: Some(2.0),
+        tick_labels: true,
+        // `<option value="filled" selected>`, `<input id="asz" value="8">`, `<option value="dt" selected>`, `aval` 10 / 10
+        arrow_shape: crate::explore::trace_draw::ArrowShape::Filled,
+        arrow_size: 8.0,
+        arrow_spacing: crate::explore::trace_draw::ArrowSpacing::Time,
+        arrow_value: 10.0,
+        // Not the proof of concept's: a fast stretch of the orbit crosses the figure between two time steps.
+        arrow_fill: true,
+        // `<select id="col">` starts on a fixed colour, `<select id="ramp">` on Sunset, `rrev` unchecked
+        colouring: crate::explore::trace_draw::Colouring::Fixed,
+        ramp: crate::explore::trace_draw::Ramp::Sunset,
+        ramp_reverse: false,
+        // `<option value="playhead" selected>`, `<input id="head" checked>`, `tail` and `ghost` unchecked, `tdt` 3
+        animation: crate::explore::trace_draw::Animation::Playhead,
+        head_marker: true,
+        tail: false,
+        tail_dt: 3.0,
+        ghost: false,
+        // `<input id="isz" value="1.4">`, `m_end checked`, `m_pin checked`
+        icon_size: 1.4,
+        end_icon: true,
+        pin_icons: true,
+    }
+}
+
+fn check_defaults(app_default: crate::explore::trace_draw::TraceStyle) {
+    assert_eq!(
+        app_default,
+        poc_defaults(),
+        "the trace starts off the proof of concept's settings"
+    );
+    // The fade's floor and its scale live where the ink is made, in the engine: the proof of concept's too.
+    assert_eq!(engine::hover::path::FADE_FLOOR, 0.18);
+    assert_eq!(engine::hover::path::FADE_SCALE, 1.2);
+}
+
+#[test]
+fn the_trace_starts_at_the_proof_of_concepts_settings() {
+    check_defaults(crate::explore::trace_draw::TraceStyle::default());
+    rejects("a width of 2.3", || {
+        check_defaults(crate::explore::trace_draw::TraceStyle {
+            width: 2.3,
+            ..Default::default()
+        })
+    });
 }
 
 // ---- Measure on the real engine. -----------------------------------------------------------------------------------

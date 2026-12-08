@@ -99,3 +99,12 @@ pub fn crosshair(ctx: &egui::Context, figure: Rect, cursor: Pos2) {
         painter.line_segment(line, stroke);
     }
 }
+
+/// The screen position of the figure point `(s, t)` in `field`, where the field's `[0, 1]²` is: the inverse of
+/// [`crate::explore::manifold_view::navigate::figure_coords`], `t` Y-up.
+pub fn figure_pos(field: Rect, s: f64, t: f64) -> Pos2 {
+    pos2(
+        field.min.x + (s as f32) * field.width(),
+        field.max.y - (t as f32) * field.height(),
+    )
+}
