@@ -26,6 +26,7 @@
 pub mod align;
 pub mod anchor;
 pub mod blend;
+pub mod chain;
 pub mod curved;
 pub mod family;
 pub mod flags;
@@ -348,6 +349,7 @@ impl View {
         match &self.map {
             Map::Latent => Ok(&self.sim.plane),
             Map::Kernel(_) => Err(PathError::WrongMap),
+            Map::Saved(_) if saved_curved(&self.map) => Err(PathError::WrongMap),
             Map::Saved(_) => Err(saved_refused()),
             Map::Blend(_) => Err(blend_refused()),
         }
@@ -413,12 +415,20 @@ fn edits_without_frame(edits: &[SetField]) -> Vec<SetField> {
         .collect()
 }
 
-/// An edit of a saved chart's view. The plan is unclear here; chose to refuse it in stage 1, because a saved chart holds
-/// its definition by value (an oblique one its `z₀`, `q₁`, `q₂`) beside the window in `SimConfig`, so an edit of the
-/// window would leave the two disagreeing. A saved curved chart's new tilt is built ([`Segment::curved_tilt`], composed
-/// in the kernel's `Composed`); editing its window and saving it again are TASK-M2-55's.
+/// An edit of what a saved chart's definition holds: an oblique chart's `z₀`, `q₁`, `q₂` are its view's plane, so an
+/// edit of that plane would leave the two disagreeing; a curved chart's parent, hidden values and tilt are its
+/// definition's too. A saved curved chart's window is its own coordinates, not part of its definition, so its pan and
+/// zoom are edits like a kernel chart's; it is tilted again ([`Segment::curved_tilt`]) and saved again
+/// ([`Segment::save_view_again`]) rather than edited.
 fn saved_refused() -> PathError {
-    PathError::NotBuilt("an edit of a saved chart's view (TASK-M2-55)")
+    PathError::Refused(
+        "a saved chart's definition is not edited: tilt it again, or save it again from a view",
+    )
+}
+
+/// Whether `map` is a saved curved chart, whose window edits freely.
+fn saved_curved(map: &Map) -> bool {
+    matches!(map, Map::Saved(saved) if matches!(**saved, Saved::Curved(_)))
 }
 
 /// An edit of a blend view other than the pan, zoom and turn that reach both ends: a slice, a slider, a tilt and the
@@ -1481,13 +1491,7 @@ impl Segment {
         let hidden = chart.hidden().ok_or(PathError::WrongMap)?;
         let pivot = pivot_at(a, (s, t))?.ok_or(PathError::WrongMap)?;
         let ([x, y], two) = a.placement()?.targets();
-        let shift = kernel::chart::hidden::Shift {
-            x,
-            dx: pivot.d0[0],
-            y,
-            dy: pivot.d0[1],
-            two,
-        };
+        let shift = kernel::chart::hidden::Shift::pair(x, pivot.d0[0], y, pivot.d0[1], two);
         let placed = Placed {
             point: pivot.point,
             offsets: pivot.d0,
@@ -2053,7 +2057,7 @@ fn pan_edit(a: &View, ds: f64, dt: f64) -> Result<SetField, PathError> {
         ));
     }
     match (&a.map, a.window()) {
-        (Map::Saved(_), _) => Err(saved_refused()),
+        (map @ Map::Saved(_), _) if !saved_curved(map) => Err(saved_refused()),
         (Map::Blend(_), _) => Err(blend_refused()),
         (_, ViewWindow::Plane(plane)) => Ok(family::pan(plane, ds, dt)?),
         (_, ViewWindow::Chart(window)) => Ok(family::edit(SimField::Window(family::pan_window(
@@ -2180,7 +2184,7 @@ fn about_pin(a: &View, change: SetField) -> Vec<SetField> {
 /// off it.
 fn zoomed(a: &View, k: f64) -> Result<Vec<SetField>, PathError> {
     match (&a.map, a.window()) {
-        (Map::Saved(_), _) => Err(saved_refused()),
+        (map @ Map::Saved(_), _) if !saved_curved(map) => Err(saved_refused()),
         (Map::Blend(_), _) => Err(blend_refused()),
         (_, ViewWindow::Plane(plane)) => Ok(about_pin(a, family::zoom_by(plane, k)?)),
         (_, ViewWindow::Chart(window)) => {

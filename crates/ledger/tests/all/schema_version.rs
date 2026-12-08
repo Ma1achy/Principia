@@ -676,10 +676,12 @@ const HIDDEN: [&str; 3] = ["hidden_nu0", "hidden_held_lz", "hidden_held_k"];
 
 /// A saved chart's word counts (TASK-M2-40; R-475 L4, L5, R-483 H3): a curved chart's header and parent, and an oblique
 /// chart, which lay out a saved chart's definition, never what a payload's stored bit means, so they are not hashed.
-const SAVED: [&str; 3] = [
+const SAVED: [&str; 5] = [
     "saved_header_words",
     "saved_parent_words",
     "saved_oblique_words",
+    "saved_again_levels",
+    "saved_level_words",
 ];
 
 /// The end of `u32`'s range (TASK-M3-68; gpu_determinism_note § "The discipline", rule 3): the bound a float holding a

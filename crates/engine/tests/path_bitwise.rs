@@ -797,12 +797,123 @@ fn stage2() -> BTreeMap<String, String> {
     serde_json::from_value(value["cases"].clone()).expect("the cases")
 }
 
-/// The baseline with the re-recorded cases in place of their stage-1 digests.
+/// The baseline with the re-recorded cases in place of their stage-1 digests, and the saved charts' words re-recorded.
 fn expected() -> BTreeMap<String, String> {
     let mut cases = stored();
     cases.extend(stage2());
+    let words = saved_words();
     cases
+        .into_iter()
+        .map(|(name, digest)| match words.get(&name) {
+            Some(new) => (name, replace_word(&digest, "words=", new)),
+            None => (name, digest),
+        })
+        .collect()
 }
+
+// ── The saved charts' re-recorded words ──────────────────────────────────────────────────────────────────────────
+//
+// A saved chart's definition now holds room for the charts it is tilted again by, so every saved chart's word buffer is
+// longer and its `words=` digest changes; nothing it decodes does. The new digests are in `saved_words.json`, which
+// replaces the `words=` word of its cases and nothing else. **The criterion**, written before it was recorded: the
+// overlay names only `save/` cases that carry words, each differs from the one it replaces, and every `ic=` word, and
+// every other case, is still bit for bit the baseline's (the tests above).
+
+/// The re-recorded words' file, relative to the workspace root.
+const SAVED_WORDS: &str = "fixtures/chart_composition/saved_words.json";
+
+/// Set, `path_saved_words_only_where_the_layout_grew` first re-records them: `PRINCIPIA_RECORD_SAVED_WORDS=1 cargo test
+/// -p engine --test goldens path_bitwise::path_saved_words_only_where_the_layout_grew`, by hand, when a saved chart's layout
+/// is meant to change.
+const RECORD_SAVED_WORDS: &str = "PRINCIPIA_RECORD_SAVED_WORDS";
+
+/// The re-recorded words, case name to its `words=` word's value.
+fn saved_words() -> BTreeMap<String, String> {
+    let text = std::fs::read_to_string(root().join(SAVED_WORDS)).expect("the re-recorded words");
+    let value: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    serde_json::from_value(value["words"].clone()).expect("the words")
+}
+
+/// The value of `digest`'s `key` word, if it has one.
+fn word_of<'a>(digest: &'a str, key: &str) -> Option<&'a str> {
+    digest.split(' ').find_map(|w| w.strip_prefix(key))
+}
+
+/// `digest` with its `key` word's value replaced.
+fn replace_word(digest: &str, key: &str, value: &str) -> String {
+    digest
+        .split(' ')
+        .map(|w| {
+            if w.starts_with(key) {
+                format!("{key}{value}")
+            } else {
+                w.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The re-recorded words `new` replace the `words=` of saved charts in `base`, each a changed one.
+fn check_saved_words(new: &BTreeMap<String, String>, base: &BTreeMap<String, String>) {
+    let wrong: Vec<&String> = new
+        .iter()
+        .filter(|(name, w)| {
+            !name.starts_with("save/")
+                || base
+                    .get(*name)
+                    .and_then(|d| word_of(d, "words="))
+                    .is_none_or(|old| old == w.as_str())
+        })
+        .map(|(name, _)| name)
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "re-recorded but not a saved chart with words, or unchanged: {wrong:?}"
+    );
+    assert!(!new.is_empty(), "no saved chart's words re-recorded");
+}
+
+#[test]
+fn path_saved_words_only_where_the_layout_grew() {
+    if std::env::var_os(RECORD_SAVED_WORDS).is_some() {
+        let base = stored();
+        let changed: BTreeMap<String, String> = record(Variant::Object)
+            .into_iter()
+            .filter_map(|(name, digest)| {
+                let new = word_of(&digest, "words=")?.to_owned();
+                let old = word_of(base.get(&name)?, "words=")?;
+                (old != new).then_some((name, new))
+            })
+            .collect();
+        let text = serde_json::json!({
+            "what": "A saved chart's words re-recorded for the room it now holds for being tilted again: each replaces the `words=` word of its case in digest.json and nothing else.",
+            "command": "PRINCIPIA_RECORD_SAVED_WORDS=1 cargo test -p engine --test goldens path_bitwise::path_saved_words_only_where_the_layout_grew",
+            "words": changed,
+        });
+        std::fs::write(
+            root().join(SAVED_WORDS),
+            serde_json::to_string_pretty(&text).expect("JSON") + "\n",
+        )
+        .expect("written");
+    }
+    check_saved_words(&saved_words(), &stored());
+}
+
+/// The re-recorded words with a pan's case, which carries none, among them.
+#[cfg(feature = "controls")]
+fn with_a_pan_case() -> BTreeMap<String, String> {
+    let mut words = saved_words();
+    words.insert("pan/axis/0".into(), "0000000000000000".into());
+    words
+}
+
+negative_control!(
+    path_saved_words_only_where_the_layout_grew,
+    "a pan's case among the re-recorded words",
+    expected = "re-recorded but not a saved chart with words",
+    check_saved_words(&with_a_pan_case(), &stored())
+);
 
 #[test]
 fn path_lock_rerecorded_only_where_the_lock_changes() {

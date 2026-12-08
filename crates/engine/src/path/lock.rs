@@ -120,7 +120,7 @@ where
     C: Tiltable<Param = f64>,
 {
     let [a, b] = placed.point;
-    finite(&[a, b, shift.dx, shift.dy])?;
+    finite(&[a, b, shift.d[0], shift.d[1], shift.d[2], shift.d[3]])?;
     let params = LinkParams::DEFAULT;
     match tilted.validate_shifted(a, b, shift, &params) {
         ValidationResult::Valid => {}
@@ -137,11 +137,10 @@ where
         false => {
             let k32 = k as u32;
             let mut z = hidden.frozen[k];
-            if k32 == shift.x {
-                z += shift.dx;
-            }
-            if shift.two && k32 == shift.y {
-                z += shift.dy;
+            for (id, d) in shift.ids.iter().zip(&shift.d) {
+                if *id == k32 {
+                    z += *d;
+                }
             }
             z
         }
