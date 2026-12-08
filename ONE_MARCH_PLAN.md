@@ -40,19 +40,27 @@ struct Device { wgpu }     // native and WebGPU in the browser
 struct Field<D: Dispatch>  // decode, slots, schedule, cancel, progress, records, supersample copies, trace
 ```
 
-- **One kernel step.** A resumable `march_slot(slot, substeps)` in `kernel` replaces both loops: generic over
-  occupant `A: Advance` and escape rule, on the **sync-boundary grid** (the CPU's, because the hover re-march, the
-  goldens and the regularised counts are on it), carrying the word and the carried buffer, stopping at the first sync
-  boundary after `substeps`. `sample_under` becomes a loop of it; the survey entry becomes its dispatch wrapper.
-  Survey variants extend to every (pair, rule, word) the CPU has.
+- **One kernel step: a fixed work count per call.** `march_slot(slot, n)` advances a slot by exactly `n` counted
+  steps and returns, wherever that leaves it: never "until the next boundary", which gives lanes variable trip
+  counts and costs the device its occupancy. Where the next step would pass a boundary `t_k = k·Δ_sync`, the step
+  that lands on it is the one the CPU takes today (the regularised occupants' clamp and landing solve, which
+  already end the clock on `t_k` exactly); nothing new is shortened, because a new shortening changes bits. At
+  landing the slot writes its boundary record (state at `t_k`, Welford and readout samples, escape sample, word) and
+  carries on inside the same `n`. Slots therefore sit at different physical times between calls; every recorded
+  state is on the shared grid. The unit is a counted `regularised_step` (a landing's retakes are counted steps);
+  `none` pairs count one stepper step of `dt_macro/N_sub`, with `N_sub` fixed at macro-step entry. The CPU takes
+  exactly this step; `sample_under` becomes `march_slot` to the end. Survey variants extend to every (pair, rule,
+  word) the CPU has.
 - **`SlotBuffers`** (SimState words, word, carried, descriptor) are the one record store and the cache body. The
   trait signature gains `Poll` instead of the proposed `bool`: a browser readback cannot block, so `Device` returns
   `Pending` and is polled next frame. Lanes never returns `Pending`.
 - **Grid shape.** `Device` pads any `w×h` to whole quads internally; callers never see the square limit.
-- **Live loop.** `Field::step(budget)` advances every unsettled slot by `substeps` in place; each frame reads
-  `snapshot()`. Budget: GPU a substep count per frame; CPU `FRAME_BUDGET` converted to substeps from the last
-  measured rate; `Cancel` is checked between calls. A cancelled field keeps its slots and
-  resumes from them. Coarse-first `STRIDES` becomes the order slots enter `step`, not a second loop.
+- **Live loop.** `Field::step(budget)` advances every unsettled slot by `n` counted steps in place; each frame
+  reads `snapshot()`: each pixel shows its slot's **latest recorded boundary**, so a close encounter does not hold
+  the picture back; the readout reports the **common boundary** (the least over the slots in view) as the playhead.
+  Budget: GPU `n` per frame; CPU `FRAME_BUDGET` converted to `n` from the last measured rate; `Cancel` is checked
+  between calls. A cancelled field keeps its slots and resumes from them. Coarse-first `STRIDES` becomes the order
+  slots enter `step`, not a second loop.
 - **One scheduler.** `FieldService` is the only driver: native runs `step` on a worker thread, the browser calls the
   same `step` once per frame. `Stepped`, `Progress`'s duplicate cursor and the `stepped`/`service` pairs in `side.rs`
   are deleted. The backend choice is a `Dispatch` value; there is no `Backends`, no fallback branch (a failing device
@@ -106,7 +114,7 @@ Fixture set: the 16 pairs × every escape rule × word on/off over a frozen 24×
 figure-eight and Burrau anchors. Reference words are recorded from main before PR 1.
 
 - **PR 1, 2 (kernel step vs old CPU):** every record word and outcome **bit-identical**, no tolerance. Also
-  bit-identical: any partition of substeps (1, a prime, whole) against one run; 1 against N threads; cancel at k then
+  bit-identical, at every boundary: any partition of counted steps (1, a prime, whole) against one run; 1 against N threads; cancel at k then
   resume against uninterrupted.
 - **Device vs Lanes (PR 2):** same code, different transcendentals and fused multiply-add. Outcome class equal except
   a flip fraction at most the existing aggregate-agreement bound (the CPU↔GPU survey gate, the permanent parity
@@ -118,7 +126,7 @@ figure-eight and Burrau anchors. Reference words are recorded from main before P
 | Step | Test | Control that must fail |
 |---|---|---|
 | 1 | step equals old march, all pairs/rules/word | step drops the carried buffer between chunks |
-| 1 | chunk invariance | chunk ends mid-sync-boundary |
+| 1 | partition invariance (1, a prime, whole): every boundary record bit-identical | resume restarts the interval clock |
 | 1 | `Field<Lanes>` equals frozen `Stored`; hover trace unchanged | wrong rule bound |
 | 3 | live snapshot at each frame equals march-to-that-step; never a half-written round | reader sees unfinished round |
 | 3 | one scheduler: stale frame dropped, cancel latency within a chunk | no epoch check shows old tile |
@@ -139,8 +147,14 @@ figure-eight and Burrau anchors. Reference words are recorded from main before P
 
 ## 8. Risks and open questions
 
-1. **Sync grid on the device.** The sync-boundary grid has a variable substep count per boundary; divergence inside a
-   workgroup may cost speed. Measure in PR 2; the grid choice is not revisited on speed alone.
+1. **Fixed work per call, and what it cannot do.** (a) A landing is an iterative solve (up to 4 secant retakes and 64
+   bisections); pausing inside it needs its bracket saved (`lo`, `hi`, `cur`, the retake state), about 30 more words
+   a slot; if it is made atomic instead, the one lane that lands runs at most 68 counted steps while its neighbours
+   wait. Decided in PR 1 by measurement. (b) The interval's entry size, its `kept` state and its flags are loop
+   locals today and become slot state. (c) Aarseth–Zare re-registers at each boundary and logH and Heggie register
+   once; each resumes mid-interval from state saved at the last step, never rebuilt from Cartesian, or bits change.
+   All three need physics review. PR 2 measures lane occupancy and time per counted step, fixed-`n` against the
+   old until-boundary loop, on the device before the old loop is deleted; the criterion is written first.
 2. **Cache key by dispatch** (default) means a switch recomputes; alternative is one shared key with a tolerance
    badge. Pick the key; revisit if switching feels slow.
 3. **CPU live budget** needs a floor of one chunk, or a slow browser frame never advances.
