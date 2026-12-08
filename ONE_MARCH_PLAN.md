@@ -94,10 +94,16 @@ full in its PR. The bound of the aggregate-agreement gate is not yet verified.
    `step` per frame; `Stepped`, `Progress`'s cursor and the `stepped`/`service` pairs in `side.rs` deleted.
    App: the picture refines live, native and browser; progressive copies, per-pixel ensemble spread and agreement,
    quad reductions, quad-tree levels and the dispatch-keyed cache land here (section 3.1).
-4. **WebGPU.** The browser builds `Device` with the `Poll::Pending` path; smoke in `web/skeleton/runner`. WebGPU only,
-   no WebGL2 fallback: without WebGPU the page says "needs WebGPU" and the Pages smoke treats that as a deliberate
-   refusal (coordinated with #293).
-5. **Rewrites of the dependent tasks** (section 7), each as its feature lands on `Field`.
+4. **WebGPU.** The browser builds `Device` with the `Poll::Pending` path; smoke in `web/skeleton/runner`. WebGPU only
+   until PR 5: without WebGPU the page says "needs WebGPU" and the Pages smoke treats that as a deliberate refusal
+   (coordinated with #293). That message stands until PR 5 lands.
+5. **WebGL2 fallback.** For browsers without WebGPU: physics on the CPU march (wasm, `Lanes`) only; colouring is the
+   same stain WGSL through wgpu's GL backend (naga translates WGSL to GLSL ES). The records are packed into data
+   textures, and the stain library's one record accessor is swapped for a texture read in the WebGL2 build, so there
+   is still one stain implementation and no CPU stain interpreter. The device check gains the WebGL2 case: CPU
+   compute tier, WebGL2 draw adapter. The "needs WebGPU" message is then shown only where neither WebGPU nor WebGL2
+   exists.
+6. **Rewrites of the dependent tasks** (section 7), each as its feature lands on `Field`.
 
 **Deleted from #275:** `Backends` and `set_tier`'s `has_gpu` logic (`field_service.rs:277`), `TileKey::on` and the
 backend field's tier meaning, the automatic fallback (`side.rs:665`), the refusal of non-default rules and pairs, the
@@ -184,7 +190,10 @@ it; Macs always have Metal; requested with `force_fallback_adapter` or the platf
 | Colour a field with no hardware GPU | the CPU tier has no canvas: `check` maps no adapter and a software adapter to the CPU tier and the app does not draw (`gui/src/device.rs:131`, `Found::NoGpu`, `Weakness::Software`) | stain WGSL on the hardware device | the stain WGSL on whichever adapter draws; the compute tier no longer decides the canvas | 2 | on lavapipe in CI, a `Field<Lanes>` field coloured on the software adapter equals the GPU-tier picture for the same records (bit-equal where the shader is deterministic, else the tolerance written before the first run); control: a different stain parameter fails it |
 | Device check: compute tier and draw adapter | one answer, `Check.settings.tier` | same | `check` returns the compute tier and the draw adapter (`Hardware`, `Software`, `None`) as two fields; `RealCanvas::open` (`real/mod.rs:480`) succeeds on a software adapter; only no adapter at all refuses, with a short message | 2 | unit test: no hardware adapter plus a software adapter gives CPU compute tier and software draw adapter; control: the old mapping (no canvas) fails it. Also: hardware present gives hardware draw; neither refuses |
 | CPU tier keeps the FTLE shadow | `real/mod.rs:175` ("the CPU march keeps no shadow"), `has_ftle: false` at :179,:214 | shadow for unregularised pairs only | the shadow slot layout (FTLE rows above); the tier flag comes from the slots, so the CPU tier is `has_ftle` like the GPU tier | 2 | `Field<Lanes>` stored with a shadow reads `has_ftle`; the FTLE ramp draws on the software adapter; control: layout without a shadow reads `has_ftle` false and hatches |
-| Web without WebGPU | CPU tier in the browser draws through WebGPU only (`device.rs` `open_browser`, `NEEDS_WEBGPU`) | same | WebGPU only; no WebGL2 path (it cannot read the stain's storage buffers); no WebGPU shows the short "needs WebGPU" message and the Pages smoke counts that as a deliberate refusal (with #293's WebKit smoke) | 4 | the smoke: a browser without WebGPU shows the message and passes; control: a page that draws a blank canvas fails it |
+| Web without WebGPU | CPU tier in the browser draws through WebGPU only (`device.rs` `open_browser`, `NEEDS_WEBGPU`) | same | WebGPU only until PR 5 (WebGL2 cannot read the stain's storage buffers, so it needs the texture accessor); no WebGPU shows the short "needs WebGPU" message and the Pages smoke counts that as a deliberate refusal (with #293's WebKit smoke) | 4 | the smoke: a browser without WebGPU shows the message and passes; control: a page that draws a blank canvas fails it |
+| Colour in a browser without WebGPU | none | none | the same stain WGSL; records packed into data textures (one texel run per record, a fixed stride), and the stain library's single record accessor is a storage read or a texture read by build; physics on `Lanes` (wasm) | 5 | CPU-side pack then unpack: the texture accessor yields the same records as the storage accessor for a `Field<Lanes>` window; control: a wrong stride fails it |
+| Device check, WebGL2 case | no such case | none | `check` returns CPU compute tier and a `WebGl2` draw adapter when WebGPU is absent and WebGL2 present; no adapter of any kind still refuses | 5 | unit test: no WebGPU plus WebGL2 gives CPU compute and WebGL2 draw; control: the PR 4 mapping (refusal) fails it |
+| Pages smoke without WebGPU | smoke accepts the refusal message (PR 4) | none | the smoke runs a browser with WebGPU switched off and must find the field coloured | 5 | non-blank, square, no console errors; control: the smoke fails on a blank canvas |
 
 ### Derived per-pixel quantities from several samples or from history (sweep)
 
@@ -245,6 +254,9 @@ figure-eight and Burrau anchors. Reference words are recorded from main before P
 | 2 | device check: no hardware plus a software adapter is CPU compute and software draw | the old mapping (no canvas) |
 | 4 | `Pending` then `Done` equals blocking result | result read before ready |
 | 4 | no WebGPU: the page shows the refusal and the smoke passes | a blank canvas |
+| 5 | texture record accessor equals the storage accessor (CPU-side packing round trip) | a wrong stride |
+| 5 | Pages smoke with WebGPU off colours the field: non-blank, square, no console errors | the smoke fails on a blank canvas |
+| 5 | device check: no WebGPU plus WebGL2 is CPU compute, WebGL2 draw | the refusal mapping |
 
 ## 7. Plan tasks absorbed or rewritten
 
@@ -263,6 +275,10 @@ figure-eight and Burrau anchors. Reference words are recorded from main before P
 
 ## 8. Risks and open questions
 
+0. **WebGL2 (PR 5).** naga's GLSL ES output has no storage buffers, and texture size limits cap a tile's records per
+   texture; the packing must fit the smallest limit the smoke browsers report. Whether naga translates every stain
+   shader unchanged is unverified here; PR 5 starts by translating the whole stain library and failing on any shader
+   that does not, before any packing code.
 0. **Software adapter in CI.** The colouring test needs lavapipe on the Linux runner; the Windows WARP and browser
    SwiftShader paths are checked by the capture smoke, not by a bit comparison. Shader determinism across adapters is
    unmeasured: the tolerance is written before the first run, and the per-pixel difference map is read, not only the max.
