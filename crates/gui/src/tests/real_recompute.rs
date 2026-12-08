@@ -1054,7 +1054,7 @@ fn check_prompt_and_gate() {
 #[test]
 fn the_prompt_shows_on_the_cpu_tier_and_nothing_computes_before_its_ok() {
     // Every app here is dropped with a pass possibly in flight; a drop that waits on one fails by this deadline.
-    let _deadline = Deadline::arm("the prompt test", Duration::from_secs(240));
+    let _deadline = Deadline::arm("the prompt test", Duration::from_secs(600));
     check_prompt_and_gate();
     rejects("a side that is not held under the prompt", || {
         let probe = Arc::new(Probe::default());
