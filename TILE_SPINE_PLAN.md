@@ -49,10 +49,10 @@ Selection: a Run window switch and `--stand-in` on capture. Until the march land
 
 ## 4. Order of PRs (the app visibly better after each; screenshots of the real app)
 
-1. **Addresses and level choice** (TASK-M5-03, M5-04, M8-56 roots). `children`/`parent`, `Cover`, level from screen texel density with hysteresis; the overlay shows levels. Zoom now refines on the real field. Overlay screenshots at three zooms.
-2. **Seam, stand-in and planner** (TASK-M5-14, M6-11, M6-12, M5-24). `TileSource`, `StandIn`, `Planner` with visible-plus-margin, pointer-distance priority, in-flight limit, cancel by job, per-frame budget. `schedule`/`settle`/`deliver`/`pending` replaced. Overlay shows queue rank, in-flight and cancelled tiles. Screenshots with the stand-in on a slow delay.
-3. **Cache and compositor** (TASK-M5-09, M5-15, M5-26). Pins (baseline cover, ancestor chain, backdrop), ancestor fallback, cost-weighted eviction, `DrawList`. Ancestors are drawn as their own layers through `rect_placement`, clipped to the missing children, never copied into the child's records. The canvas keeps a bounded pool of views, one upload per body. Screenshots: zoom with parents sharp-edged under the arriving children.
-4. **Motion** (TASK-M5-25). Camera velocity, prefetch along the pan and zoom direction, coarse cover while moving, refine after a debounce, zoom toward the cursor (the new edit), stale backdrop with blur. Screenshots: a pan with prefetched tiles marked.
+1. **Addresses and level choice** (TASK-M5-03, M5-04, M8-56 roots). `children`/`parent`, `Cover`, level from screen texel density with hysteresis; the overlay shows levels. Zoom now refines on the real field.
+2. **Seam, stand-in and planner** (TASK-M5-14, M6-11, M6-12, M5-24). `TileSource`, `StandIn`, `Planner` with visible-plus-margin, pointer-distance priority, in-flight limit, cancel by job, per-frame budget. `schedule`/`settle`/`deliver`/`pending` replaced. Overlay shows queue rank, in-flight and cancelled tiles.
+3. **Cache and compositor** (TASK-M5-09, M5-15, M5-26). Pins (baseline cover, ancestor chain, backdrop), ancestor fallback, cost-weighted eviction, `DrawList`. Ancestors are drawn as their own layers through `rect_placement`, clipped to the missing children, never copied into the child's records. The canvas keeps a bounded pool of views, one upload per body. Screenshots: zoom with parents under arriving children.
+4. **Motion** (TASK-M5-25). Camera velocity, prefetch along the pan and zoom direction, coarse cover while moving, refine after a debounce, zoom toward the cursor (the new edit), stale backdrop with blur.
 5. **The real march** (March PR 3). `Field<D>` becomes the `TileSource`; the stand-in default and adapters go (TASK-M5-21's live set and promotion belong to that plan).
 
 6. **Overlays on the overlay pass** (after the line engine, #269, merges). Tile debug views (bounds, texel grid, address, level, queue rank, in-flight, cancelled, cache state) are Overlays-menu toggles drawn by the overlay pass from the planner's `Plan` and `DrawList`, never stain nodes; the egui `tile_overlay.rs` drawing goes. One PR also removes the "Boundary lines" Post node (`EDGE_LINE` and `edge_line.wgsl`) from the stain graph, its menu toggle taking its place. PRs 1 to 4 keep the egui overlay until then.
@@ -84,7 +84,7 @@ Constants (margin, K, budget, debounce, hysteresis band, texel target) go throug
 
 - `PLAN.md` vertical-slice paragraph: drop "level 0", `MAX_TILES`, "blank until the quadtree" and "Not built"; the plain-LRU line gains pins and ancestors.
 - Task text: TASK-M5-03/04 (signed levels, level from pixels), M5-09, M5-14 (job ids, poll seam), M5-15, M5-26 (draw list), M5-25, M6-11/12 (planner inputs); M5-13 marked built; M8-56 splits (reuse: canonical map; spine: roots and neighbours).
-- `ONE_MARCH_PLAN.md` §2 "one scheduler": name the seam, say the spine goes first. `REUSE_PLAN.md` step 4 pins: use the spine's.
+- `ONE_MARCH_PLAN.md` §2: name the seam, spine first. `REUSE_PLAN.md` step 4: use the spine's pins.
 
 ## 7. Risks and open questions
 
