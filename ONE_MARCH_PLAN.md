@@ -85,14 +85,18 @@ full in its PR. The bound of the aggregate-agreement gate is not yet verified.
    the Run window switch, the footer readout, `cli.rs`/`capture.rs` flags, `app.rs` device wiring, `ship_modules`,
    module packaging and the CI build-kernel, capture-diff and smoke changes unchanged, and its CPU/GPU agreement tests
    rewritten as section 5's gates. `FieldService` and the browser's `Stepped` each hold one `Dispatch` chosen by tier;
-   a tier change swaps it and recomputes. The GPU now takes every rule, pair, word, copy and FTLE shadow, and any grid
+   a tier change swaps it and recomputes. The device check separates the compute dispatch from the draw adapter
+   (hardware, else software via `force_fallback_adapter`), so no GPU still gets a canvas; the CPU tier carries the
+   FTLE shadow. The GPU now takes every rule, pair, word, copy and FTLE shadow, and any grid
    shape; copies and their merge, the record layout, the payload upload and the collision t=0 pass move into `Field`
    (section 3.1 lists each row).
 3. **Live march and one scheduler.** `step`/`snapshot`; `FieldService` drives it natively, the browser calls the same
    `step` per frame; `Stepped`, `Progress`'s cursor and the `stepped`/`service` pairs in `side.rs` deleted.
    App: the picture refines live, native and browser; progressive copies, per-pixel ensemble spread and agreement,
    quad reductions, quad-tree levels and the dispatch-keyed cache land here (section 3.1).
-4. **WebGPU.** The browser builds `Device` with the `Poll::Pending` path; smoke in `web/skeleton/runner`.
+4. **WebGPU.** The browser builds `Device` with the `Poll::Pending` path; smoke in `web/skeleton/runner`. WebGPU only,
+   no WebGL2 fallback: without WebGPU the page says "needs WebGPU" and the Pages smoke treats that as a deliberate
+   refusal (coordinated with #293).
 5. **Rewrites of the dependent tasks** (section 7), each as its feature lands on `Field`.
 
 **Deleted from #275:** `Backends` and `set_tier`'s `has_gpu` logic (`field_service.rs:277`), `TileKey::on` and the
@@ -167,6 +171,21 @@ input that must fail it. PR 2 adds the same test on `Device` within section 5's 
 | Trajectory (`Integrated`) | `trajectory.rs:465` via `Marcher::carrying` | none | `Marcher` on `Lanes`, always | done by construction | `trajectory_interface_integrator_*`; control: wrong rule |
 | Bounded work, resume | `Journey`, `advance_work` (PR 1) | `survey_chunk`, default pair only (`survey.rs:538`) | `advance_work` as the device entry | 2 | PR 1's partition-invariance test on `Device` at section 5's tolerance; control: carried buffer dropped |
 
+### Colouring and the draw adapter
+
+Colouring has one implementation: the stain graph's WGSL. It always runs on a device; there is no CPU interpreter
+of stain nodes, and the CPU colour twins (`render/src/colour/*`, `debug_view.rs`) stay test-only. The app therefore
+opens two things, chosen separately: the compute dispatch (`Lanes` or `Device`, by tier) and the draw adapter
+(hardware if any, else software: WARP on Windows, lavapipe/llvmpipe on Linux, SwiftShader where the browser offers
+it; Macs always have Metal; requested with `force_fallback_adapter` or the platform's software backend).
+
+| Feature | CPU today | GPU today | One shared path | Closed in | CPU-path test and control |
+|---|---|---|---|---|---|
+| Colour a field with no hardware GPU | the CPU tier has no canvas: `check` maps no adapter and a software adapter to the CPU tier and the app does not draw (`gui/src/device.rs:131`, `Found::NoGpu`, `Weakness::Software`) | stain WGSL on the hardware device | the stain WGSL on whichever adapter draws; the compute tier no longer decides the canvas | 2 | on lavapipe in CI, a `Field<Lanes>` field coloured on the software adapter equals the GPU-tier picture for the same records (bit-equal where the shader is deterministic, else the tolerance written before the first run); control: a different stain parameter fails it |
+| Device check: compute tier and draw adapter | one answer, `Check.settings.tier` | same | `check` returns the compute tier and the draw adapter (`Hardware`, `Software`, `None`) as two fields; `RealCanvas::open` (`real/mod.rs:480`) succeeds on a software adapter; only no adapter at all refuses, with a short message | 2 | unit test: no hardware adapter plus a software adapter gives CPU compute tier and software draw adapter; control: the old mapping (no canvas) fails it. Also: hardware present gives hardware draw; neither refuses |
+| CPU tier keeps the FTLE shadow | `real/mod.rs:175` ("the CPU march keeps no shadow"), `has_ftle: false` at :179,:214 | shadow for unregularised pairs only | the shadow slot layout (FTLE rows above); the tier flag comes from the slots, so the CPU tier is `has_ftle` like the GPU tier | 2 | `Field<Lanes>` stored with a shadow reads `has_ftle`; the FTLE ramp draws on the software adapter; control: layout without a shadow reads `has_ftle` false and hatches |
+| Web without WebGPU | CPU tier in the browser draws through WebGPU only (`device.rs` `open_browser`, `NEEDS_WEBGPU`) | same | WebGPU only; no WebGL2 path (it cannot read the stain's storage buffers); no WebGPU shows the short "needs WebGPU" message and the Pages smoke counts that as a deliberate refusal (with #293's WebKit smoke) | 4 | the smoke: a browser without WebGPU shows the message and passes; control: a page that draws a blank canvas fails it |
+
 ### Derived per-pixel quantities from several samples or from history (sweep)
 
 From several samples: copy merge, spread, agreement, impurity, coherence, suspect fraction (see Supersampling,
@@ -222,7 +241,10 @@ figure-eight and Burrau anchors. Reference words are recorded from main before P
 | 3 | live snapshot at each frame equals march-to-that-step; never a half-written round | reader sees unfinished round |
 | 3 | one scheduler: stale frame dropped, cancel latency within a chunk | no epoch check shows old tile |
 | 2 | Device vs Lanes (section 5), one per pair; rules and word on the device | rule silently defaulted |
+| 2 | software-adapter colouring equals the GPU-tier picture for the same records (lavapipe in CI) | a different stain parameter |
+| 2 | device check: no hardware plus a software adapter is CPU compute and software draw | the old mapping (no canvas) |
 | 4 | `Pending` then `Done` equals blocking result | result read before ready |
+| 4 | no WebGPU: the page shows the refusal and the smoke passes | a blank canvas |
 
 ## 7. Plan tasks absorbed or rewritten
 
@@ -240,6 +262,10 @@ figure-eight and Burrau anchors. Reference words are recorded from main before P
 - **Frame loop and live set (TASK-M5-21):** driven by `Field::step`, same on both.
 
 ## 8. Risks and open questions
+
+0. **Software adapter in CI.** The colouring test needs lavapipe on the Linux runner; the Windows WARP and browser
+   SwiftShader paths are checked by the capture smoke, not by a bit comparison. Shader determinism across adapters is
+   unmeasured: the tolerance is written before the first run, and the per-pixel difference map is read, not only the max.
 
 1. **Fixed work per call, and what it cannot do.** (a) A landing is an iterative solve (up to 4 secant retakes and 64
    bisections); pausing inside it needs its bracket saved (`lo`, `hi`, `cur`, the retake state), about 30 more words
