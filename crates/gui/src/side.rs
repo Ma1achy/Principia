@@ -16,8 +16,11 @@ use engine::contract::profile::Trace;
 use engine::contract::render_state::RenderState;
 use engine::contract::sample::Sample;
 use engine::contract::sim_config::{Latent, Plane, SimConfig};
+use engine::contract::snapshot::Snapshot;
 use engine::contract::store::StateStore;
+use engine::field::Field;
 use engine::field_service::{FieldKey, FieldService};
+use engine::hover::HoverKey;
 use engine::tile::cache::{TileCache, TileKey};
 use engine::tile::grid::{self, Grid};
 use engine::tile::{QuadAddress, Tile, ViewMap};
@@ -131,10 +134,73 @@ pub trait EngineSide {
     /// mock integrates nothing.
     fn hold_compute(&mut self, _held: bool) {}
 
+    /// The trajectory of the pixel under the cursor, traced on the figure, with that pixel's outcome label; `None`
+    /// where the cursor is on no pixel of the field or the engine side traces nothing.
+    fn hover_path(&self) -> Option<HoverPath> {
+        None
+    }
+
+    /// The sample of the trajectory under the cursor, for the Trajectory panel: what the real engine's hover traces,
+    /// read at the snapshot's playhead. `None` where there is none, which is every frame of the mock, whose snapshot
+    /// carries its own.
+    fn hover_sample(&self, _snapshot: &Snapshot) -> Option<Sample> {
+        None
+    }
+
     /// `computeIC` (trajectory_viewing §1, §6): the sample of the IC `ic`, given at the figure point `at`, integrated
     /// under the sim key as it stands and read at the playhead, as the hover's sample is: what the Trajectory panel's
     /// pin re-integrates (R-453 D1, D5). `None` when the engine side has none.
     fn compute_ic(&mut self, ic: &Latent, at: [f64; 2]) -> Option<Sample>;
+}
+
+/// The hover trace as the figure draws it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HoverPath {
+    /// The path on the figure, each state's `(s, t)`; `None` where the state has no value on the plane, which breaks
+    /// the line. Empty while the march is not in.
+    pub points: Vec<Option<[f64; 2]>>,
+    /// Whether the march ran to its end, or was cut short (under its budget, while the cursor moves).
+    pub complete: bool,
+    /// The pixel's outcome, as the field colours it.
+    pub label: Option<String>,
+    /// The ink of each point: 1 on the slice, falling off it.
+    pub ink: Vec<f32>,
+    /// Each sync boundary's time and its index into `points`: where the time ticks and the arrows sit.
+    pub marks: Vec<(f64, usize)>,
+    /// How the run ended, for the end icon; none before the march is in.
+    pub ending: Option<Ending>,
+}
+
+/// How a traced run ended, as the end icon shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// One body escaped: its index, 0 to 2.
+    Escape(u8),
+    /// All three unbound.
+    Ejection,
+    /// A pair collided: 0 for 1–2, 1 for 1–3, 2 for 2–3.
+    Collision(u8),
+    /// Two or more pairs collided at once.
+    Triple,
+    /// Nothing happened by the horizon.
+    Horizon,
+    /// The march was cut short.
+    Incomplete,
+}
+
+impl Ending {
+    /// The ending of a run whose outcome is `state` and `detail` (the payload's codes: state 0 escape, 1 bounded, 2
+    /// collision; detail the body or pair, 3 for all of them), or of a cut march.
+    pub fn of(outcome: Option<(u32, u32)>) -> Option<Self> {
+        Some(match outcome? {
+            (0, 3) => Self::Ejection,
+            (0, body) => Self::Escape(body as u8),
+            (2, 3) => Self::Triple,
+            (2, pair) => Self::Collision(pair as u8),
+            (1, _) => Self::Horizon,
+            _ => return None,
+        })
+    }
 }
 
 /// A region of the figure to measure, as the side resolves it: the sim key it is computed under and where it is.
@@ -250,10 +316,33 @@ impl FigureView {
     }
 }
 
+/// The farthest apart two points of the hover line may be on the figure, in pixels.
+pub const SMOOTH_PX: f64 = 2.0;
+
+/// `x` rounded down to a power of two.
+fn pow2_floor(x: f64) -> f64 {
+    if x.is_finite() && x > 0.0 {
+        f64::from_bits(x.to_bits() & (0xfff << 52))
+    } else {
+        x
+    }
+}
+
 /// The picture on the canvas: the grid of tiles it is made of and the plane of the key they were computed under.
 struct Drawn {
     plane: Plane,
     grid: Grid,
+    /// The key the grid's tiles are anchored under and their texels across: with a cell's address it names the tile
+    /// the hover reads from the cache.
+    anchored: Option<(SimConfig, usize)>,
+    /// A field computed ahead and drawn as it is (the capture's): the hover reads it as one tile.
+    opened: Option<Sampled>,
+}
+
+/// The sim key a field was computed under, and the field: what the hover traces.
+struct Sampled {
+    sim: SimConfig,
+    field: Field,
 }
 
 /// The tiles the view needs: the grid, and the cache keys of its cells under the anchor.
@@ -312,6 +401,11 @@ pub struct RealSide {
     /// Why the field of the current key was not computed: the message the app shows where the figure would be. Gone
     /// where a new job starts or a frame of the key is drawn: a failure of an older key is never shown.
     failure: Option<String>,
+    /// The trajectory of the pixel under the cursor.
+    hover: crate::real::hover::HoverTracer,
+    /// The span of the view the figure shows and its size in pixels, as last told: what the line is smoothed to.
+    span: [f64; 4],
+    figure_px: [f64; 2],
 }
 
 impl RealSide {
@@ -338,6 +432,9 @@ impl RealSide {
             restart: false,
             held: false,
             failure: None,
+            hover: crate::real::hover::HoverTracer::new(false),
+            span: [0.0, 0.0, 1.0, 1.0],
+            figure_px: [1000.0, 1000.0],
         }
     }
 
@@ -351,6 +448,8 @@ impl RealSide {
         let drawn = Drawn {
             plane: sim.plane.clone(),
             grid: Grid::covering([0.0, 0.0, 1.0, 1.0], crate::real::tile::GRID_LEVEL, 1),
+            anchored: None,
+            opened: None,
         };
         Self {
             store: StateStore::new(sim, render),
@@ -373,7 +472,24 @@ impl RealSide {
             restart: false,
             held: false,
             failure: None,
+            hover: crate::real::hover::HoverTracer::new(false),
+            span: [0.0, 0.0, 1.0, 1.0],
+            figure_px: [1000.0, 1000.0],
         }
+    }
+
+    /// The side as drawing `field`, computed under `sim` (a tile's sim key): what a side opened on a field computed
+    /// ahead, as the capture's, traces the hover from.
+    pub fn drawing(mut self, sim: SimConfig, field: Field) -> Self {
+        let plane = sim.plane.clone();
+        let drawn = self.drawn.get_or_insert(Drawn {
+            plane,
+            grid: Grid::covering([0.0, 0.0, 1.0, 1.0], crate::real::tile::GRID_LEVEL, 1),
+            anchored: None,
+            opened: None,
+        });
+        drawn.opened = Some(Sampled { sim, field });
+        self
     }
 
     /// The side following the sim key through `service`: each frame it hands the service the key and the figure's
@@ -387,6 +503,7 @@ impl RealSide {
     /// [`RealSide::following`], marched on this thread a share a frame ([`EngineSide::work`]).
     pub fn following_stepped(mut self, stepped: crate::real::stepped::Stepped) -> Self {
         self.stepped = Some(stepped);
+        self.hover = crate::real::hover::HoverTracer::new(true);
         self
     }
 
@@ -457,6 +574,7 @@ impl RealSide {
         self.deliver();
         self.schedule(&anchor, restart);
         self.show_tiles(&anchor);
+        self.follow_hover();
     }
 
     /// The tiles the view needs: rebuilt where the anchor, the grid or `N` changed, the order only where the centre moved.
@@ -586,6 +704,92 @@ impl RealSide {
         }
     }
 
+    /// The trace of the texel under the cursor as the worker last delivered it, for the tests.
+    pub fn hover_trace(&self) -> Option<&engine::hover::Delivered> {
+        self.hover.trace()
+    }
+
+    /// The texel under the cursor, found in whichever tile of the drawn grid holds it: the tile's sim key, its size,
+    /// the texel in it and the tile's field. None where the cursor is on no texel, or the tile that holds it has left
+    /// the cache (a trace needs its field's outcome).
+    fn hover_site(&self) -> Option<([usize; 2], HoverKey, &Field)> {
+        let at = self.store.render().hover.at?;
+        let drawn = self.drawn.as_ref()?;
+        let plane = self.view_map(drawn).view_to_plane(at);
+        let (sim, tile, texel, field) = if let Some(opened) = &drawn.opened {
+            let tile = Tile::root(opened.field.size[0]);
+            let texel = tile.texel_at(plane)?;
+            (opened.sim.clone(), tile, texel, &opened.field)
+        } else {
+            let (anchor, n) = drawn.anchored.as_ref()?;
+            // The cells tile the plane, so a point is in one of them (on a shared edge, the first).
+            let (tile, texel) = drawn.grid.cells().into_iter().find_map(|address| {
+                let tile = Tile { address, n: *n };
+                tile.texel_at(plane).map(|texel| (tile, texel))
+            })?;
+            let body = self.cache.peek(&TileKey::new(anchor, &tile))?;
+            (tile.sim(anchor), tile, texel, body.field())
+        };
+        let (gap, view) = self.smoothing(drawn);
+        let key = HoverKey {
+            sim,
+            size: tile.size(),
+            texel,
+            budget: None,
+            gap,
+            view,
+        };
+        Some((texel, key, field))
+    }
+
+    /// The tile's texel under the cursor, as the key of its trace.
+    fn hover_key(&self) -> Option<HoverKey> {
+        self.hover_site().map(|(_, key, _)| key)
+    }
+
+    /// The delivered trace if it is of the texel `key` names: the same tile (its sim key and size) and texel, since a
+    /// texel's index alone is the same in every tile of the grid.
+    fn hover_trace_of(&self, key: &HoverKey) -> Option<&engine::hover::Trace> {
+        let d = self.hover.trace()?;
+        let t = d.result.as_ref().ok()?;
+        (d.key.sim == key.sim && d.key.size == key.size && t.texel == key.texel).then_some(t)
+    }
+
+    /// How finely the line is drawn and where: [`SMOOTH_PX`] on the figure as the plane distance between two points,
+    /// and the plane rectangle the figure shows, grown by a quarter. Both are held to powers of two, so a zoom or a pan
+    /// asks for a new line only when it has changed the scale or the place by a factor, not at every frame.
+    fn smoothing(&self, drawn: &Drawn) -> (f64, [f64; 4]) {
+        let map = self.view_map(drawn);
+        let [s0, t0, s1, t1] = self.span;
+        let (a, b) = (map.view_to_plane([s0, t0]), map.view_to_plane([s1, t1]));
+        let (u0, u1) = (a[0].min(b[0]), a[0].max(b[0]));
+        let (v0, v1) = (a[1].min(b[1]), a[1].max(b[1]));
+        let across = (u1 - u0).max(f64::MIN_POSITIVE);
+        let gap = pow2_floor(SMOOTH_PX * across / self.figure_px[0].max(1.0));
+        let step = pow2_floor(across / 4.0);
+        let grow = across / 4.0;
+        let snap = |x: f64, up: bool| {
+            let k = x / step;
+            (if up { k.ceil() } else { k.floor() }) * step
+        };
+        (
+            gap.max(1e-9),
+            [
+                snap(u0 - grow, false),
+                snap(v0 - grow, false),
+                snap(u1 + grow, true),
+                snap(v1 + grow, true),
+            ],
+        )
+    }
+
+    /// Hands the hover's tracer the texel under the cursor, and takes in what it has finished.
+    fn follow_hover(&mut self) {
+        self.hover.poll();
+        let key = self.hover_key();
+        self.hover.follow(key);
+    }
+
     /// Makes `sim` at `size` the key the backends stand at with no pass.
     fn settle(&mut self, sim: &SimConfig, size: [usize; 2]) {
         if let Some(service) = &self.service {
@@ -613,13 +817,15 @@ impl RealSide {
         let Some(body) = grid::assemble(&w.grid, w.n, &bodies) else {
             return;
         };
-        let (grid_now, plane) = (w.grid, anchor.plane.clone());
+        let (grid_now, plane, n) = (w.grid, anchor.plane.clone(), w.n);
         match crate::real::Payload::of_body(body) {
             Ok(payload) => {
                 canvas.set_payload(payload);
                 self.drawn = Some(Drawn {
                     plane,
                     grid: grid_now,
+                    anchored: Some((anchor.clone(), n)),
+                    opened: None,
                 });
                 // A failure stays while a tile of the view has failed; one of an older key goes with its picture.
                 self.failure = self.failure.take().filter(|_| !self.failed.is_empty());
@@ -797,11 +1003,17 @@ impl EngineSide for RealSide {
         if let Some(canvas) = &self.canvas {
             canvas.set_background(view.background);
         }
+        let [x0, y0, x1, y1] = view.clip;
+        self.figure_px = [
+            f64::from(x1.saturating_sub(x0)),
+            f64::from(y1.saturating_sub(y0)),
+        ];
     }
 
     /// The service handed the tile's sim key as it stands, which recomputes where the key or the resolution changed;
     /// the span of the field shown is re-framed by the canvas, never a reason to compute.
-    fn show_span(&mut self, _span: [f64; 4]) {
+    fn show_span(&mut self, span: [f64; 4]) {
+        self.span = span;
         self.follow();
     }
 
@@ -879,6 +1091,7 @@ impl EngineSide for RealSide {
     fn computing(&self) -> bool {
         self.service.as_ref().is_some_and(FieldService::busy)
             || self.stepped.as_ref().is_some_and(|s| s.busy())
+            || self.hover.pending()
             || (self.queued > 0 && !self.halted && !self.held)
     }
 
@@ -970,7 +1183,47 @@ impl EngineSide for RealSide {
         }
     }
 
-    /// None: the real engine's `computeIC` and its Trajectory panel are TASK-M8-10's and TASK-M8-11's.
+    /// The trace of the texel under the cursor, on the figure at the view's map of the drawn plane, so a pan or a zoom
+    /// moves it and recomputes nothing; the label is the field's outcome for that texel.
+    fn hover_path(&self) -> Option<HoverPath> {
+        let (texel, key, field) = self.hover_site()?;
+        let map = self.view_map(self.drawn.as_ref()?);
+        let o = field.at(texel[0], texel[1]);
+        let label = engine::contract::display::name_of(o.state, o.detail).map(str::to_owned);
+        let trace = self.hover_trace_of(&key);
+        Some(HoverPath {
+            points: trace.map_or_else(Vec::new, |t| {
+                t.points
+                    .iter()
+                    .map(|p| p.map(|p| map.plane_to_view(p)))
+                    .collect()
+            }),
+            complete: trace.is_some_and(|t| t.complete),
+            label,
+            ink: trace.map_or_else(Vec::new, |t| t.ink.clone()),
+            marks: trace.map_or_else(Vec::new, |t| t.marks.clone()),
+            ending: trace.and_then(|t| match (&t.outcome, t.complete) {
+                (Some(o), _) => Ending::of(Some((o.state, o.detail))),
+                (None, false) => Some(Ending::Incomplete),
+                (None, true) => None,
+            }),
+        })
+    }
+
+    /// The sample of the trace under the cursor, once the march is in.
+    fn hover_sample(&self, snapshot: &Snapshot) -> Option<Sample> {
+        let at = snapshot.render.hover.at?;
+        let key = self.hover_key()?;
+        let trace = self.hover_trace_of(&key)?;
+        Some(engine::hover::sample::of(
+            trace,
+            at,
+            snapshot.render.playhead.t,
+            snapshot.sim.horizon.t,
+        ))
+    }
+
+    /// None: pinning an IC re-integrates it through the real `computeIC`, which the panel's pin has not been wired to.
     fn compute_ic(&mut self, _ic: &Latent, _at: [f64; 2]) -> Option<Sample> {
         None
     }

@@ -223,8 +223,8 @@ fn check_pin(plane: &Plane, pin: &Pin) {
         s.t_end
     );
     assert!(
-        near(s.ftle, ftle, K_FTLE) && near(s.e0, e0, K_E0),
-        "FTLE {} E₀ {} at {at:?}",
+        near(s.ftle.unwrap_or(f64::NAN), ftle, K_FTLE) && near(s.e0, e0, K_E0),
+        "FTLE {:?} E₀ {} at {at:?}",
         s.ftle,
         s.e0
     );

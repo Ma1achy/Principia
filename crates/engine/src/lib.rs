@@ -253,6 +253,8 @@ pub mod field;
 
 /// The field service: the sim key in, frames out, stale work cancelled.
 pub mod field_service;
+/// The hover trace: a texel marched as the field marches it, its path on the plane, on a worker.
+pub mod hover;
 pub mod measure;
 
 /// The tile: one quad of the slice plane's frame at a texel resolution, and the mappings between the view, the plane, the

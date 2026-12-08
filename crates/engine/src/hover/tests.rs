@@ -1,0 +1,649 @@
+//! The hover trace: the pixel under the cursor marched as the field marches it, its path on the plane, on a worker.
+//! Pass criteria, written before the runs:
+//!
+//! - **The IC is the engine's sample.** For every texel of a tile, the trace's start is, bit for bit, the f32 the field
+//!   narrows its decode of that texel to (the decode built here from `Quad::uv` and the field's decode key, not the
+//!   trace's own), widened, and its chart point is `Quad::uv`'s. Control: the same comparison against the texel
+//!   mirrored in `y`, the flip a pointer mapping gets wrong.
+//! - **The trace ends where the field says.** For every texel of a 16 × 16 tile, and of an 8 × 8 tile under another
+//!   occupant, the complete trace's outcome is the field's outcome for that texel, equal as `(state, detail)`. Control:
+//!   the field of a shorter horizon, whose outcomes differ at some texel.
+//! - **The path starts at the texel.** The first projected point is the texel's chart point within `START_TOL`,
+//!   `10⁻⁴`: the IC is the decode's f32 rounding, which the encode returns to a few f32 ulps. Control: the point
+//!   against the chart point mirrored in `v`.
+//! - **A budget cuts the march.** A budget of `b` boundaries gives a trace of `b + 1` states (the IC and the `b`
+//!   boundaries), incomplete, with no outcome; the same texel without it is complete, longer than `b + 1` states and
+//!   has the field's outcome. Control: the budget ignored.
+//! - **The stop ends the march at its next step.** A stop that trips after `K` polls gives an incomplete trace with no
+//!   outcome, shorter than the whole march. Control: a stop that never trips.
+//! - **The tap changes nothing.** The field's `Marcher::sample` outcome and the traced march's are equal bit for bit
+//!   at every texel (the same as the second criterion, but through the one march the field itself runs).
+//! - **The line is smooth.** On a fixed fixture (the anchor view's texel (8, 8) of a 16 × 16 tile, horizon 12), at a figure
+//!   of 1000 px per plane unit, no two consecutive points are more than `GAP` (2 px) apart where the line is in the
+//!   view, and the line turns by at most `TURN_BOUND`, 0.6 rad, between two consecutive segments. Control: the same
+//!   line cut to its sync boundaries, which turns by far more and runs farther between points.
+//! - **The first point is the hovered pixel.** The line's first point is the texel's chart point within `1e-9`: the
+//!   f64 decode projected back. Control: the point mirrored in `v`.
+//! - **The dense output is the orbit.** The Hermite midstate between two states of the exact homothetic-free Lagrange
+//!   orbit, `STEP` apart, is within `1e-6` of the orbit at the midpoint, in every position. Control: the linear
+//!   midpoint, whose error is far larger.
+//! - **A new cursor position cancels the old run.** The service's worker runs a job that spins until its stop reads
+//!   true; a second request makes it read true, the job returns having seen it, and only the second's trace is
+//!   delivered. Control: the second request is the first's key, which starts nothing, so the first job never sees a
+//!   stop and the test finds it still waiting.
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use kernel::chart::Latent;
+use kernel::generated::links::Defaults;
+use validation::negative_control;
+
+use super::*;
+use crate::contract::sim_config::{Horizon, Integrator, Regularisation, Stepper, Window};
+use crate::decode_dispatch::decode_only_with;
+use crate::field::{Cpu, FieldBackend};
+use crate::first_slice::{narrow, Quad};
+use crate::tile::Tile;
+
+/// The start view's eight values (01_main.png's `z₀`), `q₁ = z_α`, `q₂ = z_β`.
+fn anchor(horizon: f64) -> SimConfig {
+    let unit = |k: usize| core::array::from_fn(|i| if i == k { 1.0f32 } else { 0.0 });
+    let quad = Quad {
+        chart: Latent {
+            z0: [0.18, 0.317_576_94, 0.0, -0.227, 0.0, 0.312, 0.333, 0.333],
+            q1: unit(0),
+            q2: unit(1),
+        },
+        window: Window::SQUARE,
+        size: [1, 1],
+    };
+    SimConfig {
+        horizon: Horizon { t: horizon },
+        ..quad.sim_key()
+    }
+}
+
+/// The farthest two points of a line may be apart: 2 px of a 1000 px figure over a unit window.
+const GAP: f64 = 0.002;
+
+/// The key of the root tile of `n × n` texels of `sim`, texel `texel`.
+fn key(sim: &SimConfig, n: usize, texel: [usize; 2], budget: Option<u32>) -> HoverKey {
+    let tile = Tile::root(n);
+    HoverKey {
+        sim: tile.sim(sim),
+        size: tile.size(),
+        texel,
+        budget,
+        gap: GAP,
+        view: [-0.5, -0.5, 1.5, 1.5],
+    }
+}
+
+/// `key` with no smoothing of the line: the tests of the march read none.
+fn coarse(key: HoverKey) -> HoverKey {
+    HoverKey { gap: 1e9, ..key }
+}
+
+fn never() -> bool {
+    false
+}
+
+/// The texel's chart point and its IC as the field decodes and narrows them, built from the quad, not from the trace.
+fn field_sample(key: &HoverKey, texel: [usize; 2]) -> ([f64; 2], kernel::decode::Ic<f64>) {
+    let quad = Quad {
+        chart: crate::field::latent(&key.sim),
+        window: key.sim.chart.window,
+        size: key.size,
+    };
+    let i = texel[1] * key.size[0] + texel[0];
+    let uv = quad.uv(i);
+    let decode_key = SimConfig {
+        kernel_variant: key.sim.kernel_variant,
+        ..quad.sim_key()
+    };
+    let out = decode_only_with::<Latent<f32>, Defaults>(&quad.chart, uv, &decode_key, None)
+        .expect("a decode");
+    (uv, widen_ic(&narrow(&out.ic)))
+}
+
+fn widen_ic(ic: &kernel::decode::Ic<f32>) -> kernel::decode::Ic<f64> {
+    kernel::decode::Ic {
+        m: ic.m.map(f64::from),
+        r: ic.r.map(|v| v.map(f64::from)),
+        p: ic.p.map(|v| v.map(f64::from)),
+    }
+}
+
+fn bits(ic: &kernel::decode::Ic<f64>) -> Vec<u64> {
+    ic.m.iter()
+        .chain(ic.r.iter().flatten())
+        .chain(ic.p.iter().flatten())
+        .map(|v| v.to_bits())
+        .collect()
+}
+
+/// Every texel of an 8 × 8 tile: the trace's start and chart point are the sample's at `sample_at(texel)`.
+fn check_ic(sample_at: impl Fn([usize; 2], usize) -> [usize; 2]) {
+    let sim = anchor(2.0);
+    let n = 8;
+    for y in 0..n {
+        for x in 0..n {
+            let k = key(&sim, n, [x, y], Some(1));
+            let trace = trace(&k, &never).expect("a trace");
+            let (uv, ic) = field_sample(&k, sample_at([x, y], n));
+            assert_eq!(
+                trace.uv, uv,
+                "texel {x},{y}: the chart point is not the field's"
+            );
+            assert_eq!(
+                bits(&trace.ic),
+                bits(&ic),
+                "texel {x},{y}: the IC is not the field's sample"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_hover_ic_is_the_engines_sample() {
+    check_ic(|t, _| t);
+}
+
+negative_control!(
+    the_hover_ic_is_the_engines_sample,
+    "the sample of the texel mirrored in y, as a flipped pointer mapping reads",
+    expected = "the chart point is not the field's",
+    check_ic(|t, n| [t[0], n - 1 - t[1]])
+);
+
+/// Every complete trace of an `n × n` tile of `sim` ends as `field` says.
+fn check_outcomes(sim: &SimConfig, n: usize, field_of: &SimConfig) {
+    let tile = Tile::root(n);
+    let field = Cpu
+        .field(&tile.sim(field_of), tile.size())
+        .expect("a field");
+    for y in 0..n {
+        for x in 0..n {
+            let t = trace(&coarse(key(sim, n, [x, y], None)), &never).expect("a trace");
+            assert!(t.complete, "texel {x},{y}: not run to its end");
+            let o = field.at(x, y);
+            assert_eq!(
+                t.outcome.map(|o| (o.state, o.detail)),
+                Some((o.state, o.detail)),
+                "texel {x},{y}: the trace ends differently from the field"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_trace_ends_as_the_field_does() {
+    let sim = anchor(10.0);
+    check_outcomes(&sim, 16, &sim);
+    let other = SimConfig {
+        integrator: Integrator {
+            regularisation: Regularisation::LogH,
+            stepper: Stepper::Yoshida4,
+        },
+        ..sim
+    };
+    check_outcomes(&other, 8, &other);
+}
+
+negative_control!(
+    the_trace_ends_as_the_field_does,
+    "the trace of one horizon against the field of a shorter one",
+    expected = "the trace ends differently from the field",
+    {
+        let sim = anchor(10.0);
+        check_outcomes(&sim, 16, &anchor(0.5));
+    }
+);
+
+/// The tap reads and changes nothing: the field's own march and the traced one end as the same `(outcome)`.
+#[test]
+fn the_tap_changes_nothing() {
+    let sim = anchor(10.0);
+    let k = key(&sim, 8, [0, 0], None);
+    let marcher = Marcher::new(&k.sim, k.size, false).expect("a marcher");
+    for i in 0..marcher.len() {
+        let (plain, _) = marcher.sample(i).expect("a sample");
+        let (x, y) = (i % k.size[0], i / k.size[0]);
+        let t = trace(
+            &HoverKey {
+                texel: [x, y],
+                ..k.clone()
+            },
+            &never,
+        )
+        .expect("a trace");
+        assert_eq!(
+            t.outcome,
+            Some(plain),
+            "sample {i}: the tap moved the march"
+        );
+    }
+}
+
+negative_control!(
+    the_tap_changes_nothing,
+    "a tap that stops the march at its first boundary",
+    expected = "the tap moved the march",
+    {
+        let sim = anchor(10.0);
+        let k = key(&sim, 8, [0, 0], Some(1));
+        let marcher = Marcher::new(&k.sim, k.size, false).expect("a marcher");
+        for i in 0..marcher.len() {
+            let (plain, _) = marcher.sample(i).expect("a sample");
+            let (x, y) = (i % k.size[0], i / k.size[0]);
+            let t = trace(
+                &HoverKey {
+                    texel: [x, y],
+                    ..k.clone()
+                },
+                &never,
+            )
+            .expect("a trace");
+            assert_eq!(
+                t.outcome,
+                Some(plain),
+                "sample {i}: the tap moved the march"
+            );
+        }
+    }
+);
+
+/// The bound of the start: the first projected point against the texel's chart point.
+const START_TOL: f64 = 1e-4;
+
+fn check_start(mirror: bool) {
+    let sim = anchor(2.0);
+    let n = 8;
+    let mut placed = 0;
+    for y in 0..n {
+        for x in 0..n {
+            let t = trace(&key(&sim, n, [x, y], Some(1)), &never).expect("a trace");
+            let Some(Some(p)) = t.points.first().copied() else {
+                continue;
+            };
+            placed += 1;
+            let want = if mirror {
+                [t.uv[0], 1.0 - t.uv[1]]
+            } else {
+                t.uv
+            };
+            let off = (p[0] - want[0]).abs().max((p[1] - want[1]).abs());
+            assert!(
+                off <= START_TOL,
+                "texel {x},{y}: the path starts {off:e} from the texel"
+            );
+        }
+    }
+    assert!(placed > n * n / 2, "{placed} of the texels placed");
+}
+
+#[test]
+fn the_path_starts_at_the_texel() {
+    check_start(false);
+}
+
+negative_control!(
+    the_path_starts_at_the_texel,
+    "the start compared to the texel mirrored in v",
+    expected = "the path starts",
+    check_start(true)
+);
+
+/// A texel whose march runs past `at` boundaries: found by trying the tile's texels.
+fn long_texel(sim: &SimConfig, at: usize) -> [usize; 2] {
+    let n = 8;
+    for y in 0..n {
+        for x in 0..n {
+            let t = trace(&coarse(key(sim, n, [x, y], None)), &never).expect("a trace");
+            if t.times.len() > at + 1 && t.complete {
+                return [x, y];
+            }
+        }
+    }
+    panic!("no texel marches past {at} boundaries");
+}
+
+fn check_budget(budget: Option<u32>) {
+    let sim = anchor(10.0);
+    let texel = long_texel(&sim, 5);
+    let cut = trace(&key(&sim, 8, texel, budget), &never).expect("a trace");
+    assert!(!cut.complete, "the budget did not cut the march");
+    assert_eq!(
+        cut.times.len(),
+        4,
+        "the cut trace has the IC and 3 boundaries"
+    );
+    assert_eq!(cut.outcome, None, "a cut march decided nothing");
+}
+
+#[test]
+fn a_budget_cuts_the_march_and_the_dwell_finishes_it() {
+    check_budget(Some(3));
+    let sim = anchor(10.0);
+    let texel = long_texel(&sim, 5);
+    let full = trace(&key(&sim, 8, texel, None), &never).expect("a trace");
+    let cut = trace(&key(&sim, 8, texel, Some(3)), &never).expect("a trace");
+    assert!(full.complete && full.outcome.is_some() && full.times.len() > 4);
+    // The cut trace is the full one's prefix, bit for bit.
+    assert_eq!(cut.times[..], full.times[..4]);
+    assert_eq!(cut.points[..], full.points[..cut.points.len()]);
+}
+
+negative_control!(
+    a_budget_cuts_the_march_and_the_dwell_finishes_it,
+    "a march with no budget",
+    expected = "the budget did not cut the march",
+    check_budget(None)
+);
+
+fn check_stop(trips_after: usize) {
+    let sim = anchor(10.0);
+    let texel = long_texel(&sim, 5);
+    let polls = AtomicUsize::new(0);
+    let stop = || polls.fetch_add(1, Ordering::Relaxed) >= trips_after;
+    let t = trace(&key(&sim, 8, texel, None), &stop).expect("a trace");
+    assert!(!t.complete, "the stop did not end the march");
+    assert_eq!(t.outcome, None);
+}
+
+#[test]
+fn a_stop_ends_the_march_at_its_next_step() {
+    check_stop(20);
+}
+
+negative_control!(
+    a_stop_ends_the_march_at_its_next_step,
+    "a stop that trips after more polls than the march makes",
+    expected = "the stop did not end the march",
+    check_stop(usize::MAX)
+);
+
+/// A runner that returns a bare trace for `key`, after running `spin` while its stop reads false.
+fn stub(key: &HoverKey) -> Trace {
+    Trace {
+        texel: key.texel,
+        uv: [0.0; 2],
+        ic: widen_ic(&kernel::decode::Ic {
+            m: [0.0; 3],
+            r: [[0.0; 2]; 3],
+            p: [[0.0; 2]; 3],
+        }),
+        ic64: widen_ic(&kernel::decode::Ic {
+            m: [0.0; 3],
+            r: [[0.0; 2]; 3],
+            p: [[0.0; 2]; 3],
+        }),
+        times: vec![0.0],
+        states: Vec::new(),
+        points: vec![None],
+        ink: vec![1.0],
+        marks: Vec::new(),
+        outcome: None,
+        complete: true,
+        parts_at: None,
+        seams: 0,
+        steps: 0,
+        closest: f64::INFINITY,
+    }
+}
+
+fn check_cancel(second: [usize; 2]) {
+    let sim = anchor(10.0);
+    let first = key(&sim, 8, [1, 1], None);
+    let started = Arc::new(AtomicBool::new(false));
+    let saw_stop = Arc::new(AtomicBool::new(false));
+    let runner: Arc<Runner> = {
+        let (started, saw_stop) = (Arc::clone(&started), Arc::clone(&saw_stop));
+        Arc::new(move |k: &HoverKey, stop: &dyn Fn() -> bool| {
+            if k.texel == [1, 1] {
+                started.store(true, Ordering::Release);
+                let end = Instant::now() + Duration::from_secs(2);
+                while Instant::now() < end {
+                    if stop() {
+                        saw_stop.store(true, Ordering::Release);
+                        break;
+                    }
+                    std::thread::yield_now();
+                }
+            }
+            Ok(stub(k))
+        })
+    };
+    let service = HoverService::with_runner(runner);
+    assert!(service.request(&first));
+    while !started.load(Ordering::Acquire) {
+        std::thread::yield_now();
+    }
+    service.request(&key(&sim, 8, second, None));
+    assert!(service.wait_idle(Duration::from_secs(30)), "never idle");
+    assert!(
+        saw_stop.load(Ordering::Acquire),
+        "the old run was not cancelled"
+    );
+    let delivered = service.take().expect("the newest trace");
+    assert_eq!(delivered.key.texel, second, "an older trace was delivered");
+}
+
+#[test]
+fn moving_the_cursor_cancels_the_old_run() {
+    check_cancel([2, 3]);
+}
+
+negative_control!(
+    moving_the_cursor_cancels_the_old_run,
+    "the second request is the first's key, so nothing is cancelled",
+    expected = "the old run was not cancelled",
+    check_cancel([1, 1])
+);
+
+/// A request for a key already asked starts nothing; one for the texel the cursor left and came back to does.
+#[test]
+fn clearing_forgets_the_key() {
+    let sim = anchor(10.0);
+    let k = key(&sim, 8, [1, 1], None);
+    let service =
+        HoverService::with_runner(Arc::new(|k: &HoverKey, _: &dyn Fn() -> bool| Ok(stub(k))));
+    assert!(service.request(&k));
+    assert!(!service.request(&k), "the same key started a job");
+    service.clear();
+    assert!(service.request(&k), "a key after a clear started no job");
+    assert!(service.wait_idle(Duration::from_secs(30)));
+}
+
+negative_control!(
+    clearing_forgets_the_key,
+    "a request repeated without a clear in between",
+    expected = "a key after a clear started no job",
+    {
+        let sim = anchor(10.0);
+        let k = key(&sim, 8, [1, 1], None);
+        let service =
+            HoverService::with_runner(Arc::new(|k: &HoverKey, _: &dyn Fn() -> bool| Ok(stub(k))));
+        assert!(service.request(&k));
+        assert!(service.request(&k), "a key after a clear started no job");
+    }
+);
+
+/// The most the line may turn between two consecutive segments, in radians.
+const TURN_BOUND: f64 = 0.6;
+
+/// Pixels per plane unit of the fixture's figure.
+const PX: f64 = 1000.0;
+
+fn smooth_fixture() -> Trace {
+    let sim = anchor(12.0);
+    trace(&key(&sim, 16, [8, 8], None), &never).expect("a trace")
+}
+
+/// The farthest two consecutive points are apart and the most the line turns, over the stretches of `points` in the
+/// view (`[-0.5, 1.5]²`), a point of `None` ending a stretch.
+fn roughness(points: &[Option<[f64; 2]>]) -> (f64, f64) {
+    let inside = |p: &[f64; 2]| p.iter().all(|c| (-0.5..=1.5).contains(c));
+    let (mut far, mut turn) = (0.0f64, 0.0f64);
+    for w in points.windows(3) {
+        if let [Some(a), Some(b), Some(c)] = [w[0], w[1], w[2]] {
+            if inside(&a) && inside(&b) && inside(&c) {
+                far = far
+                    .max(((b[0] - a[0]).hypot(b[1] - a[1])).max((c[0] - b[0]).hypot(c[1] - b[1])));
+                turn = turn.max(path::turning(a, b, c));
+            }
+        }
+    }
+    (far, turn)
+}
+
+fn check_smooth(boundaries_only: bool) {
+    let t = smooth_fixture();
+    let points: Vec<Option<[f64; 2]>> = if boundaries_only {
+        t.marks.iter().map(|&(_, at)| t.points[at]).collect()
+    } else {
+        t.points.clone()
+    };
+    let (far, turn) = roughness(&points);
+    assert!(
+        far * PX <= GAP * PX * (1.0 + 1e-9),
+        "two points {:.1} px apart",
+        far * PX
+    );
+    assert!(turn <= TURN_BOUND, "the line turns by {turn:.2} rad");
+}
+
+#[test]
+fn the_line_is_smooth_where_it_is_seen() {
+    check_smooth(false);
+}
+
+negative_control!(
+    the_line_is_smooth_where_it_is_seen,
+    "the line cut to its sync boundaries",
+    expected = "px apart",
+    check_smooth(true)
+);
+
+fn check_first_point(mirror: bool) {
+    let sim = anchor(4.0);
+    for texel in [[0, 0], [3, 12], [8, 8], [15, 15]] {
+        let t = trace(&coarse(key(&sim, 16, texel, Some(2))), &never).expect("a trace");
+        let Some(Some(p)) = t.points.first().copied() else {
+            panic!("texel {texel:?}: no first point");
+        };
+        let at = if mirror {
+            [t.uv[0], 1.0 - t.uv[1]]
+        } else {
+            t.uv
+        };
+        assert!(
+            (p[0] - at[0]).abs() < 1e-9 && (p[1] - at[1]).abs() < 1e-9,
+            "texel {texel:?}: the line starts at {p:?}, not at the hovered point {at:?}"
+        );
+    }
+}
+
+#[test]
+fn the_first_point_is_the_hovered_pixel() {
+    check_first_point(false);
+}
+
+negative_control!(
+    the_first_point_is_the_hovered_pixel,
+    "the point mirrored in v",
+    expected = "not at the hovered point",
+    check_first_point(true)
+);
+
+fn check_dense_output(linear: bool) {
+    use crate::trajectory::{Lagrange, Member};
+    let l = Lagrange::new([0.5, 0.3, 0.2], Member::Circular, 8.0);
+    let (t0, h) = (0.3, 0.125);
+    let state = |t: f64| {
+        let ic = l.at(t);
+        kernel::occupant::State {
+            m: ic.m,
+            r: ic.r,
+            p: ic.p,
+        }
+    };
+    let (a, b, exact) = (state(t0), state(t0 + h), state(t0 + h / 2.0));
+    let mid = if linear {
+        let mut s = a;
+        for i in 0..3 {
+            for k in 0..2 {
+                s.r[i][k] = 0.5 * (a.r[i][k] + b.r[i][k]);
+            }
+        }
+        s
+    } else {
+        path::midstate(&a.m, &a, &b, h)
+    };
+    let worst = (0..3)
+        .flat_map(|i| (0..2).map(move |k| (i, k)))
+        .map(|(i, k)| (mid.r[i][k] - exact.r[i][k]).abs())
+        .fold(0.0, f64::max);
+    assert!(worst < 1e-6, "the midstate is {worst:.1e} off the orbit");
+}
+
+#[test]
+fn the_dense_output_is_the_orbit() {
+    check_dense_output(false);
+}
+
+negative_control!(
+    the_dense_output_is_the_orbit,
+    "the linear midpoint",
+    expected = "off the orbit",
+    check_dense_output(true)
+);
+
+fn check_tail_times(held: bool) {
+    use crate::trajectory::{Lagrange, Member};
+    let l = Lagrange::new([0.5, 0.3, 0.2], Member::Circular, 8.0);
+    let at = |t: f64, boundary: bool| {
+        let ic = l.at(t);
+        path::Vertex {
+            t: boundary.then_some(t),
+            state: kernel::occupant::State {
+                m: ic.m,
+                r: ic.r,
+                p: ic.p,
+            },
+        }
+    };
+    // Two boundaries, then three steps of the next interval the march was cut inside of.
+    let truth = [0.0, 0.125, 0.15, 0.2, 0.24];
+    let vertices: Vec<_> = truth
+        .iter()
+        .enumerate()
+        .map(|(k, &t)| at(t, k < 2))
+        .collect();
+    let mut got = path::times(&vertices);
+    if held {
+        for n in 2..got.len() {
+            got[n] = got[1];
+        }
+    }
+    let worst = truth
+        .iter()
+        .zip(&got)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
+    assert!(worst < 1e-3, "the tail's times are {worst:.1e} off");
+}
+
+#[test]
+fn the_states_after_the_last_boundary_have_times() {
+    check_tail_times(false);
+}
+
+negative_control!(
+    the_states_after_the_last_boundary_have_times,
+    "the tail held at the last boundary's time",
+    expected = "the tail's times are",
+    check_tail_times(true)
+);

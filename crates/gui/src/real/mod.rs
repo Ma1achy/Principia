@@ -7,6 +7,7 @@
 //! nothing does when the stain changes: an edit of the graph draws the same records another way. `field.wgsl` draws
 //! the outcome palette's image of a field with no stain, what the tests hold the outcome stain's picture to.
 
+pub mod hover;
 pub mod progress;
 pub mod stain;
 pub mod stepped;

@@ -1,0 +1,478 @@
+//! The hover trace's path: the f64 march's own states, and the smooth line drawn through them.
+//!
+//! **The states** are the full f64 state at every step the march takes ([`Walker`] wraps the wrapper's own cadence, as
+//! the Inspector's recorder does, and changes nothing): each completed step the cadence reports, thinned to those a
+//! small distance apart so a close encounter's thousands of substeps stay a few, and every sync boundary, which alone
+//! has a physical time (`index · quantum`). Under an occupant that owns its time mapping the steps between two
+//! boundaries are in its own time, so they are given times by their share of the interval's path length, which is all
+//! the dense output below needs.
+//!
+//! **The line** is the cubic Hermite through consecutive states (positions and velocities `p/m`) projected, split
+//! where two consecutive points are farther apart on the plane than `gap`, or the midpoint is farther than a quarter of
+//! it off their chord, down to [`MAX_DEPTH`] halvings. A piece still too far apart there is a discontinuity, not a
+//! fast path (a seam, a chart's edge), and breaks the line: don't join it, and don't raise [`MAX_DEPTH`] to hide one.
+//! The march's own steps are never shortened to draw the line: a state in between is read off the Hermite curve,
+//! which is the integrator's own to within its tolerance.
+
+use kernel::chart::Latent;
+use kernel::decode::Ic;
+use kernel::driver::advance::{Advance, Cadence};
+use kernel::driver::cadence::WrapperCadence;
+use kernel::driver::wrapper::integrate_with;
+use kernel::occupant::{Geom, State};
+use kernel::payload::SimStateBaseOf;
+
+use crate::precision::MarchKey64;
+
+/// The most halvings of a piece of the path.
+pub const MAX_DEPTH: u32 = ledger::constants::TRACE_MAX_DEPTH.number() as u32;
+
+/// The most points a path may have: past it the rest of the line is cut, not thinned.
+pub const MAX_POINTS: usize = ledger::constants::TRACE_MAX_POINTS.number() as usize;
+
+/// The most the line may turn between two consecutive segments before a piece is halved, in radians, unless the piece is
+/// already shorter than `gap / SHORTEST`.
+pub const TURN: f64 = ledger::constants::TRACE_TURN.number();
+
+/// How many times shorter than `gap` a piece may get on account of its turning alone.
+pub const SHORTEST: f64 = ledger::constants::TRACE_SHORTEST.number();
+
+/// The least distance, in the scale gauge's positions, between two states kept between boundaries.
+pub const STEP_GAP: f64 = ledger::constants::TRACE_STEP_GAP.number();
+
+/// What watches the f64 march.
+pub trait Walk {
+    /// A completed step landed on `state`; the boundary `index` of `quantum` where it is one.
+    fn at(&mut self, state: &State<f64>, boundary: Option<(u32, f64)>);
+
+    /// Whether the march should stop.
+    fn stop(&self) -> bool;
+}
+
+/// The wrapper's cadence, every call forwarded, the states handed to `walk`.
+struct Walker<'a> {
+    inner: WrapperCadence<f64>,
+    walk: &'a mut dyn Walk,
+}
+
+impl Cadence<f64> for Walker<'_> {
+    fn after_step(&mut self, state: &mut State<f64>, geom: &mut Geom<f64>) {
+        self.inner.after_step(state, geom);
+        self.walk.at(state, None);
+    }
+
+    fn done(&self) -> bool {
+        self.inner.done() || self.walk.stop()
+    }
+
+    fn sample(&mut self, state: &State<f64>, index: u32, quantum: f64) {
+        self.inner.sample(state, index, quantum);
+        self.walk.at(state, Some((index, quantum)));
+    }
+
+    fn bucket_d2(&self, r: &[[f64; 2]; 3]) -> f32 {
+        self.inner.bucket_d2(r)
+    }
+
+    fn signals(&mut self, floored: bool, cap_hit: bool) {
+        self.inner.signals(floored, cap_hit);
+    }
+
+    fn regularised_drift(&mut self, drift: f64) {
+        self.inner.regularised_drift(drift);
+    }
+
+    fn clock(&mut self, completed: u32) {
+        self.inner.clock(completed);
+    }
+
+    fn resume(&mut self, stored: &SimStateBaseOf<f64>) {
+        self.inner.resume(stored);
+    }
+
+    fn latched(&mut self) {
+        self.inner.latched();
+    }
+
+    fn finish(&self, out: SimStateBaseOf<f64>) -> SimStateBaseOf<f64> {
+        self.inner.finish(out)
+    }
+}
+
+/// The f64 march of `ic` under the occupant `A`, `walk` told each step. One occupant's, bound in
+/// `field::occupant::bind` beside the f32 march's.
+pub fn march64<A: Advance>(ic: &Ic<f64>, key: &MarchKey64, walk: &mut dyn Walk) {
+    let mut walker = Walker {
+        inner: WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, key.radius)
+            .stopping_on_escape(key.stop_on_escape),
+        walk,
+    };
+    let _ = integrate_with::<A, f64, _>(ic, &key.loop_values, &mut walker);
+}
+
+/// A state of the march: its time where it is a sync boundary.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vertex {
+    /// The physical time, at a sync boundary.
+    pub t: Option<f64>,
+    /// The state.
+    pub state: State<f64>,
+}
+
+/// Collects the march's states, thinned between boundaries, up to `budget` boundaries and while `stop` says no.
+pub struct Collect<'a> {
+    /// The states so far, the IC first.
+    pub vertices: Vec<Vertex>,
+    /// The most boundaries, or none.
+    pub budget: Option<u32>,
+    /// The boundaries reached.
+    pub boundaries: u32,
+    /// The steps the march took, all of them, kept or thinned.
+    pub steps: u64,
+    /// The least distance between two bodies over every step.
+    pub closest: f64,
+    /// Set once the march was stopped by the budget or `stop`.
+    pub cut: std::cell::Cell<bool>,
+    /// The outside stop.
+    pub stop: &'a dyn Fn() -> bool,
+}
+
+impl Walk for Collect<'_> {
+    fn at(&mut self, state: &State<f64>, boundary: Option<(u32, f64)>) {
+        if boundary.is_none() {
+            self.steps += 1;
+        }
+        for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+            let d = libm::hypot(state.r[i][0] - state.r[j][0], state.r[i][1] - state.r[j][1]);
+            self.closest = self.closest.min(d);
+        }
+        match boundary {
+            Some((index, quantum)) => {
+                let t = f64::from(index) * quantum;
+                self.boundaries += 1;
+                // The step that landed on the boundary reported its state just before: the boundary is that state.
+                match self.vertices.last_mut() {
+                    Some(last) if last.t.is_none() && last.state == *state => last.t = Some(t),
+                    _ => self.vertices.push(Vertex {
+                        t: Some(t),
+                        state: *state,
+                    }),
+                }
+            }
+            None => {
+                let far = self.vertices.last().is_none_or(|last| {
+                    (0..3).any(|i| {
+                        (0..2).any(|k| (state.r[i][k] - last.state.r[i][k]).abs() > STEP_GAP)
+                    })
+                });
+                if far {
+                    self.vertices.push(Vertex {
+                        t: None,
+                        state: *state,
+                    });
+                }
+            }
+        }
+    }
+
+    fn stop(&self) -> bool {
+        let spent = self.budget.is_some_and(|b| self.boundaries >= b);
+        let stopped = spent || (self.stop)();
+        if stopped {
+            self.cut.set(true);
+        }
+        stopped
+    }
+}
+
+/// One point of the line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point {
+    /// The plane point, or none where the line is broken.
+    pub at: Option<[f64; 2]>,
+    /// The opacity, `1` on the slice down to `FADE_FLOOR` off it.
+    pub ink: f32,
+}
+
+/// The line's opacity off the slice never falls below this.
+pub const FADE_FLOOR: f32 = ledger::constants::TRACE_FADE_FLOOR.number() as f32;
+
+/// The distance off the slice over which the ink falls by a factor of `e`, in the latent controls' own units.
+pub const FADE_SCALE: f64 = ledger::constants::TRACE_FADE_SCALE.number();
+
+/// The distance of the controls `z` from the chart's slice plane: the part of `z − z₀` the plane's directions `q₁`, `q₂`
+/// do not span.
+pub fn off_slice(chart: &Latent<f32>, z: &[f64; 8]) -> f64 {
+    let d: [f64; 8] = core::array::from_fn(|k| z[k] - f64::from(chart.z0[k]));
+    let q1: [f64; 8] = chart.q1.map(f64::from);
+    let q2: [f64; 8] = chart.q2.map(f64::from);
+    let dot = |a: &[f64; 8], b: &[f64; 8]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+    let n1 = dot(&q1, &q1);
+    let a = if n1 > 0.0 { dot(&d, &q1) / n1 } else { 0.0 };
+    let mut rest: [f64; 8] = core::array::from_fn(|k| d[k] - a * q1[k]);
+    // `q₂` less its part along `q₁`, so the two need not be orthogonal.
+    let c = if n1 > 0.0 { dot(&q2, &q1) / n1 } else { 0.0 };
+    let q2o: [f64; 8] = core::array::from_fn(|k| q2[k] - c * q1[k]);
+    let n2 = dot(&q2o, &q2o);
+    let b = if n2 > 0.0 { dot(&rest, &q2o) / n2 } else { 0.0 };
+    for k in 0..8 {
+        rest[k] -= b * q2o[k];
+    }
+    dot(&rest, &rest).sqrt()
+}
+
+/// The ink at `distance` off the slice: `e^(-distance / FADE_SCALE)`, down to [`FADE_FLOOR`].
+pub fn ink(distance: f64) -> f32 {
+    if !distance.is_finite() {
+        return FADE_FLOOR;
+    }
+    (libm::exp(-distance / FADE_SCALE) as f32).max(FADE_FLOOR)
+}
+
+/// A state of the line: the plane point and the ink, from the state's encode.
+fn place(chart: &Latent<f32>, ic: &Ic<f64>) -> Point {
+    use kernel::encode::encode;
+    use kernel::encode::project::project;
+    use kernel::generated::links::Defaults;
+    let e = encode::<Defaults, f64>(ic);
+    let p = project::<Defaults, f64, _>(chart, &e, 0.0);
+    Point {
+        at: p.placed.then_some(p.point),
+        ink: ink(off_slice(chart, &e.z.z)),
+    }
+}
+
+fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+}
+
+/// Whether the piece from `p` to `q` may pass the `view`: its box, grown by its own length, meets it.
+fn near(view: [f64; 4], p: [f64; 2], q: [f64; 2]) -> bool {
+    let grow = distance(p, q);
+    p[0].min(q[0]) - grow <= view[2]
+        && p[0].max(q[0]) + grow >= view[0]
+        && p[1].min(q[1]) - grow <= view[3]
+        && p[1].max(q[1]) + grow >= view[1]
+}
+
+/// The angle the path turns by at `m` between `p` and `q`.
+pub fn turning(p: [f64; 2], m: [f64; 2], q: [f64; 2]) -> f64 {
+    let (a, b) = ((m[0] - p[0], m[1] - p[1]), (q[0] - m[0], q[1] - m[1]));
+    libm::atan2(a.0 * b.1 - a.1 * b.0, a.0 * b.0 + a.1 * b.1).abs()
+}
+
+/// How far `m` is off the chord `a`–`b`.
+fn off_chord(a: [f64; 2], m: [f64; 2], b: [f64; 2]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len = libm::hypot(dx, dy);
+    if len == 0.0 {
+        return distance(a, m);
+    }
+    ((m[0] - a[0]) * dy - (m[1] - a[1]) * dx).abs() / len
+}
+
+/// The Hermite midpoint of two states `h` apart in time.
+pub fn midstate(m: &[f64; 3], a: &State<f64>, b: &State<f64>, h: f64) -> State<f64> {
+    let mut r = a.r;
+    let mut p = a.p;
+    for i in 0..3 {
+        for k in 0..2 {
+            let (va, vb) = (a.p[i][k] / m[i], b.p[i][k] / m[i]);
+            let (ra, rb) = (a.r[i][k], b.r[i][k]);
+            r[i][k] = 0.5 * (ra + rb) + h * (va - vb) / 8.0;
+            let v = 1.5 * (rb - ra) / h - 0.25 * (va + vb);
+            p[i][k] = m[i] * v;
+        }
+    }
+    State { m: a.m, r, p }
+}
+
+/// The state read as an `Ic`.
+pub fn ic_of(s: &State<f64>) -> Ic<f64> {
+    Ic {
+        m: s.m,
+        r: s.r,
+        p: s.p,
+    }
+}
+
+/// The line through `vertices`, and where each sync boundary falls on it.
+pub struct Line {
+    /// The points.
+    pub points: Vec<Point>,
+    /// Each sync boundary's index into `points`, with its time.
+    pub marks: Vec<(f64, usize)>,
+    /// The pieces still `gap` apart after [`MAX_DEPTH`] halvings: breaks.
+    pub seams: usize,
+    /// The most halvings any piece took.
+    pub depth: u32,
+    /// Whether the path ran past [`MAX_POINTS`].
+    pub truncated: bool,
+}
+
+/// The times of the states of `vertices`, the interior ones by their share of the path between boundaries.
+pub(crate) fn times(vertices: &[Vertex]) -> Vec<f64> {
+    let mut t: Vec<f64> = vertices.iter().map(|v| v.t.unwrap_or(f64::NAN)).collect();
+    let mut i = 0;
+    while i < vertices.len() {
+        if !t[i].is_nan() {
+            i += 1;
+            continue;
+        }
+        let from = i - 1;
+        let mut to = i;
+        while to < vertices.len() && t[to].is_nan() {
+            to += 1;
+        }
+        // The march was cut inside an interval: the states after the last boundary have none after them, so `pace`
+        // (the last whole interval's time per path length) stands in.
+        let seg = |a: usize, b: usize| -> f64 {
+            let (a, b) = (&vertices[a].state, &vertices[b].state);
+            let mut s = 0.0;
+            for k in 0..3 {
+                s += libm::hypot(b.r[k][0] - a.r[k][0], b.r[k][1] - a.r[k][1]);
+            }
+            s.max(1e-300)
+        };
+        if to < vertices.len() {
+            let span: Vec<f64> = (from..to).map(|k| seg(k, k + 1)).collect();
+            let total: f64 = span.iter().sum();
+            let dt = t[to] - t[from];
+            let mut acc = 0.0;
+            for (n, s) in span.iter().enumerate().take(to - from - 1) {
+                acc += s;
+                t[from + 1 + n] = t[from] + dt * acc / total;
+            }
+        } else if from >= 1 {
+            let pace = (t[from] - t[from - 1]) / seg(from - 1, from);
+            for n in from + 1..to {
+                t[n] = t[n - 1] + seg(n - 1, n) * pace;
+            }
+        } else {
+            for n in from + 1..to {
+                t[n] = t[from];
+            }
+        }
+        i = to;
+    }
+    t
+}
+
+/// The line through `vertices` under `chart`, no two points more than `gap` apart on the plane where it passes the
+/// `view` (`[u₀, v₀, u₁, v₁]`); a piece wholly clear of it, by its own length, is left a chord, since it is never seen.
+pub fn line(chart: &Latent<f32>, vertices: &[Vertex], gap: f64, view: [f64; 4]) -> Line {
+    let mut out = Line {
+        points: Vec::new(),
+        marks: Vec::new(),
+        seams: 0,
+        depth: 0,
+        truncated: false,
+    };
+    let Some(first) = vertices.first() else {
+        return out;
+    };
+    let t = times(vertices);
+    let m = first.state.m;
+    let mut previous = place(chart, &ic_of(&first.state));
+    out.points.push(previous);
+    if let Some(t0) = first.t {
+        out.marks.push((t0, 0));
+    }
+    for (w, pair) in vertices.windows(2).enumerate() {
+        let (a, b) = (&pair[0].state, &pair[1].state);
+        let next = place(chart, &ic_of(b));
+        let h = t[w + 1] - t[w];
+        if h > 0.0 && h.is_finite() {
+            refine(
+                chart,
+                &m,
+                (a, previous),
+                (b, next),
+                h,
+                gap,
+                view,
+                0,
+                &mut out,
+            );
+        }
+        out.points.push(next);
+        if let Some(tb) = pair[1].t {
+            out.marks.push((tb, out.points.len() - 1));
+        }
+        previous = next;
+        if out.points.len() > MAX_POINTS {
+            out.truncated = true;
+            break;
+        }
+    }
+    out
+}
+
+/// The points strictly between the states `a` and `b` (already placed), `h` apart in time, pushed into `out`: the
+/// piece is halved at its Hermite midpoint while it is `gap` long or bows more than `gap / 4` off its chord.
+#[allow(clippy::too_many_arguments)]
+fn refine(
+    chart: &Latent<f32>,
+    m: &[f64; 3],
+    (a, pa): (&State<f64>, Point),
+    (b, pb): (&State<f64>, Point),
+    h: f64,
+    gap: f64,
+    view: [f64; 4],
+    depth: u32,
+    out: &mut Line,
+) {
+    let (Some(p), Some(q)) = (pa.at, pb.at) else {
+        // An end with no value breaks the line by itself.
+        return;
+    };
+    if !near(view, p, q) {
+        return;
+    }
+    let mid = midstate(m, a, b, h);
+    let pm = place(chart, &ic_of(&mid));
+    let Some(mp) = pm.at else {
+        // The path leaves the plane's reach and returns inside the piece.
+        out.points.push(Point { at: None, ink: 0.0 });
+        return;
+    };
+    let long = distance(p, q);
+    let wide = long > gap
+        || off_chord(p, mp, q) > gap / 4.0
+        || (turning(p, mp, q) > TURN && long > gap / SHORTEST);
+    if !wide || out.points.len() > MAX_POINTS {
+        return;
+    }
+    out.depth = out.depth.max(depth + 1);
+    if depth >= MAX_DEPTH {
+        // A piece this fine and still `gap` long is a discontinuity.
+        if distance(p, q) > gap {
+            out.points.push(Point { at: None, ink: 0.0 });
+            out.seams += 1;
+        }
+        return;
+    }
+    refine(
+        chart,
+        m,
+        (a, pa),
+        (&mid, pm),
+        h / 2.0,
+        gap,
+        view,
+        depth + 1,
+        out,
+    );
+    out.points.push(pm);
+    refine(
+        chart,
+        m,
+        (&mid, pm),
+        (b, pb),
+        h / 2.0,
+        gap,
+        view,
+        depth + 1,
+        out,
+    );
+}

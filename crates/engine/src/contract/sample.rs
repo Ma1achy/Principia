@@ -19,8 +19,8 @@ pub struct Sample {
     pub fate: Option<String>,
     /// The time its fate was decided, `t_end`; `None` while it is still interacting.
     pub t_end: Option<f64>,
-    /// Its finite-time Lyapunov exponent, FTLE.
-    pub ftle: f64,
+    /// Its finite-time Lyapunov exponent, FTLE; none where the engine did not compute it (the real hover does not).
+    pub ftle: Option<f64>,
     /// Its energy `E₀`.
     pub e0: f64,
     /// Its F₂ word, as the symbolic-dynamics contract writes it.

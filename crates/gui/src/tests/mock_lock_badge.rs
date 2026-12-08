@@ -1040,7 +1040,7 @@ mod window_links {
             ic: [0.0; 8],
             fate: None,
             t_end: None,
-            ftle: 0.0,
+            ftle: Some(0.0),
             e0: -1.0,
             f2_word: String::new(),
             substeps: 0,

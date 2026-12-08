@@ -373,7 +373,7 @@ fn mock_hover_space_keeps_and_l_listens_in_the_figure() {
 /// A sample marked by `n`, for the kept list.
 fn marked(n: f64) -> Sample {
     let mut s = sample(&plane(), [0.4, 0.4], 0.0, MOCK_T_MAX);
-    s.ftle = n;
+    s.ftle = Some(n);
     s
 }
 
@@ -385,25 +385,31 @@ fn mock_hover_kept_orbits_and_their_tabs() {
         keep(&marked(n as f64), &mut kept, &mut scratch);
     }
     assert_eq!(kept.orbits.len(), MAX_KEPT, "not yet full");
-    assert_eq!(kept.orbits[0].ftle, 0.0, "none dropped yet");
+    assert_eq!(kept.orbits[0].ftle, Some(0.0), "none dropped yet");
     // Keeping one more drops the oldest, and the tab stays on the orbit it showed.
     scratch.tab = Tab::Kept(4);
     keep(&marked(MAX_KEPT as f64), &mut kept, &mut scratch);
     assert_eq!(kept.orbits.len(), MAX_KEPT, "the oldest dropped");
-    assert_eq!(kept.orbits[0].ftle, 1.0);
+    assert_eq!(kept.orbits[0].ftle, Some(1.0));
     assert_eq!(scratch.tab, Tab::Kept(3));
-    assert_eq!(shown(scratch.tab, None, &kept).map(|s| s.ftle), Some(4.0));
+    assert_eq!(
+        shown(scratch.tab, None, &kept).map(|s| s.ftle),
+        Some(Some(4.0))
+    );
     rejects("a list past its most", || {
         assert_eq!(kept.orbits.len(), MAX_KEPT + 1)
     });
     rejects("a tab left where the orbits moved under it", || {
-        assert_eq!(shown(Tab::Kept(4), None, &kept).map(|s| s.ftle), Some(4.0))
+        assert_eq!(
+            shown(Tab::Kept(4), None, &kept).map(|s| s.ftle),
+            Some(Some(4.0))
+        )
     });
     // A tab on the dropped orbit goes back to under cursor.
     scratch.tab = Tab::Kept(0);
     keep(&marked(99.0), &mut kept, &mut scratch);
     assert_eq!(scratch.tab, Tab::UnderCursor);
-    assert_eq!(kept.orbits[0].ftle, 2.0);
+    assert_eq!(kept.orbits[0].ftle, Some(2.0));
     // Remove: the tab on it goes back to under cursor, one after it moves up one, one before it stays.
     scratch.tab = Tab::Kept(3);
     remove(3, &mut kept, &mut scratch);
@@ -845,4 +851,333 @@ fn mock_hover_inspector_bodies_read_1_2_3() {
     rejects("bodies labelled 0-based", || {
         check(&["0".to_owned(), "1".to_owned(), "2".to_owned()])
     });
+}
+
+// --- The hover trace's screen mapping ------------------------------------------------------------------------------
+//
+// A figure point drawn at `figure_pos` is read back by `figure_coords` as the same point, `t` up; a state with no value
+// on the plane breaks the line in two and is never joined across. Each also runs on an input it must reject.
+
+#[test]
+fn hover_trace_points_land_where_the_pointer_reads_them() {
+    let field = Rect::from_min_size(pos2(10.0, 20.0), vec2(400.0, 300.0));
+    let check = |flip: bool| {
+        for (s, t) in [(0.0, 0.0), (0.25, 0.75), (1.0, 1.0), (0.57, 0.55)] {
+            let t = if flip { 1.0 - t } else { t };
+            let (rs, rt) = crate::explore::manifold_view::navigate::figure_coords(
+                field,
+                hover_label::figure_pos(field, s, t),
+            );
+            assert!(
+                (rs - s).abs() < 1e-6 && (rt - t).abs() < 1e-6,
+                "({s}, {t}) reads back as ({rs}, {rt})"
+            );
+        }
+    };
+    check(false);
+    // A drawn point compared against the mirrored one in t is not it.
+    rejects("a point mirrored in t", || {
+        let (s, t) = (0.25, 0.75);
+        let (_, rt) = crate::explore::manifold_view::navigate::figure_coords(
+            field,
+            hover_label::figure_pos(field, s, 1.0 - t),
+        );
+        assert!((rt - t).abs() < 1e-6, "read back mirrored");
+    });
+}
+
+#[test]
+fn hover_trace_breaks_the_line_where_a_state_has_no_value() {
+    let field = Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 100.0));
+    let points = [
+        Some([0.1, 0.1]),
+        Some([0.2, 0.2]),
+        None,
+        Some([0.3, 0.3]),
+        Some([0.4, 0.4]),
+        Some([0.5, 0.5]),
+    ];
+    let screen = |points: &[Option<[f64; 2]>]| -> Vec<Option<egui::Pos2>> {
+        points
+            .iter()
+            .map(|p| p.map(|[s, t]| hover_label::figure_pos(field, s, t)))
+            .collect()
+    };
+    let runs = crate::explore::trace_draw::runs(&screen(&points));
+    assert_eq!(runs.iter().map(|r| r.len()).collect::<Vec<_>>(), [2, 3]);
+    rejects("a path with no gap read as one line", || {
+        let joined: Vec<Option<[f64; 2]>> =
+            points.iter().map(|p| p.or(Some([0.25, 0.25]))).collect();
+        let runs = crate::explore::trace_draw::runs(&screen(&joined));
+        assert_eq!(runs.iter().map(|r| r.len()).collect::<Vec<_>>(), [2, 3]);
+    });
+}
+
+#[test]
+fn hover_trace_arrows_fill_a_long_stretch_that_has_none() {
+    use crate::explore::trace_draw::{fill_arrows, runs, ARROW_FILL};
+    let figure = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 100.0));
+    let line: Vec<Option<egui::Pos2>> = (0..=100)
+        .map(|k| Some(pos2(k as f32 * 10.0, 50.0)))
+        .collect();
+    let spans = runs(&line);
+    let added = fill_arrows(&line, &spans, figure, &[], ARROW_FILL);
+    // 1000 points of line, one arrow per 160: six, none closer than the reach.
+    assert_eq!(added.len(), 6);
+    assert!(added
+        .windows(2)
+        .all(|w| (w[1] - w[0]) as f32 * 10.0 >= ARROW_FILL));
+    // A time-placed arrow resets the count.
+    let near = fill_arrows(
+        &line,
+        &spans,
+        figure,
+        &[10, 20, 30, 40, 50, 60, 70, 80, 90],
+        ARROW_FILL,
+    );
+    assert!(
+        near.is_empty(),
+        "arrows every 100 points of line need no more"
+    );
+    rejects("a fill that ignores the arrows already placed", || {
+        let again = fill_arrows(&line, &spans, figure, &[], ARROW_FILL);
+        assert!(again.is_empty());
+    });
+    rejects("a line off the figure", || {
+        let off = Rect::from_min_size(pos2(0.0, 500.0), vec2(1000.0, 100.0));
+        assert_eq!(fill_arrows(&line, &spans, off, &[], ARROW_FILL).len(), 6);
+    });
+}
+
+// The trace drawn as the proof of concept draws it. `golden/poc_trace.js` runs the proof of concept's own `drawTrace`
+// (docs/gui/reference/trace/trace_markers.html) headless on the fixed spiral of `golden/trace_fixture.json`, at the
+// display scale 1.5 the app's captures use, and writes `golden/poc_<case>.png`; the app's trace drawing renders the
+// same trajectory through the app's own renderer, and the two are compared per pixel. Written before the first run:
+// antialiasing alone may differ, so a pixel is *off* when any channel is more than 128 of 255 apart, the images pass
+// when at most 0.5 % of the pixels are off and the mean channel difference is at most 0.8 of 255. Added after the
+// first run, when an outline a point wider still passed: a fixed-colour case must also have at most 0.6 % of its pixels
+// more than 24 apart (measured: 0.29 and 0.39 % as drawn, 0.84 and 0.89 % with the outline a point wider). Ticks are drawn
+// unlabelled (the two draw their numerals in different fonts) and the end icon and the arrow fill are off: the
+// proof of concept has neither of those two settings as the app does.
+
+const GOLDEN_FIXTURE: &str = include_str!("../../golden/trace_fixture.json");
+const GOLDEN_SIZE: usize = 600;
+
+fn golden_poc(name: &str) -> Vec<u8> {
+    let bytes: &[u8] = match name {
+        "filled_fixed" => include_bytes!("../../golden/poc_filled_fixed.png"),
+        "chevron_ramp" => include_bytes!("../../golden/poc_chevron_ramp.png"),
+        "notched_count" => include_bytes!("../../golden/poc_notched_count.png"),
+        "barb_dot" => include_bytes!("../../golden/poc_barb_dot.png"),
+        other => panic!("no golden image for {other}"),
+    };
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    assert_eq!(
+        (info.width as usize, info.height as usize),
+        (GOLDEN_SIZE, GOLDEN_SIZE)
+    );
+    assert_eq!(info.color_type, png::ColorType::Rgba);
+    buf
+}
+
+fn golden_style(case: &serde_json::Value) -> crate::explore::trace_draw::TraceStyle {
+    use crate::explore::trace_draw::{ArrowShape, ArrowSpacing, Colouring, Ramp, TraceStyle};
+    let app = &case["app"];
+    let mut style = TraceStyle {
+        tick_labels: false,
+        end_icon: false,
+        arrow_fill: false,
+        ..TraceStyle::default()
+    };
+    style.arrow_shape = match app["arrow_shape"].as_str().unwrap() {
+        "filled" => ArrowShape::Filled,
+        "chevron" => ArrowShape::Chevron,
+        "barb" => ArrowShape::Barb,
+        "notched" => ArrowShape::Notched,
+        other => panic!("arrow shape {other}"),
+    };
+    style.arrow_spacing = match app["arrow_spacing"].as_str().unwrap() {
+        "time" => ArrowSpacing::Time,
+        "path" => ArrowSpacing::Path,
+        "count" => ArrowSpacing::Count,
+        other => panic!("arrow spacing {other}"),
+    };
+    style.arrow_value = app["arrow_value"].as_f64().unwrap() as f32;
+    if let Some(size) = app["arrow_size"].as_f64() {
+        style.arrow_size = size as f32;
+    }
+    if let Some(every) = app["tick_every"].as_f64() {
+        style.tick_every = (every > 0.0).then_some(every);
+    }
+    style.colouring = match app["colouring"].as_str().unwrap() {
+        "fixed" => Colouring::Fixed,
+        _ => Colouring::Time,
+    };
+    style.ramp = Ramp::ALL
+        .into_iter()
+        .find(|r| r.name().to_lowercase() == app["ramp"].as_str().unwrap())
+        .unwrap();
+    style
+}
+
+/// The fixture's trajectory as the app's hover path, the field being the whole figure of 400 × 400 points.
+fn golden_path(fixture: &serde_json::Value) -> crate::side::HoverPath {
+    let size = fixture["size"].as_f64().unwrap();
+    let pts = fixture["points"].as_array().unwrap();
+    let get = |p: &serde_json::Value, k: &str| p[k].as_f64().unwrap();
+    crate::side::HoverPath {
+        points: pts
+            .iter()
+            .map(|p| Some([get(p, "x") / size, 1.0 - get(p, "y") / size]))
+            .collect(),
+        complete: true,
+        label: None,
+        ink: pts
+            .iter()
+            .map(|p| (-get(p, "d") / 1.2).exp() as f32)
+            .collect(),
+        marks: pts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (get(p, "t"), i))
+            .collect(),
+        ending: None,
+    }
+}
+
+/// The path rendered by the app's own renderer, the background first: RGBA, `GOLDEN_SIZE` square.
+fn golden_app(
+    fixture: &serde_json::Value,
+    style: &crate::explore::trace_draw::TraceStyle,
+) -> Vec<u8> {
+    golden_app_at(fixture, style, None)
+}
+
+/// [`golden_app`] with the head at `playhead`.
+fn golden_app_at(
+    fixture: &serde_json::Value,
+    style: &crate::explore::trace_draw::TraceStyle,
+    playhead: Option<f64>,
+) -> Vec<u8> {
+    let points = (GOLDEN_SIZE as f32 / PIXELS_PER_POINT).round();
+    let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(points, points));
+    let ctx = egui::Context::default();
+    ctx.set_pixels_per_point(PIXELS_PER_POINT);
+    let path = golden_path(fixture);
+    let mut out = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(rect),
+            ..Default::default()
+        },
+        |ui| crate::explore::trace_draw::draw(ui.ctx(), rect, rect, &path, style, playhead),
+    );
+    let primitives = ctx.tessellate(std::mem::take(&mut out.shapes), PIXELS_PER_POINT);
+    let hex = fixture["background"].as_str().unwrap();
+    let c = |k: usize| u8::from_str_radix(&hex[1 + 2 * k..3 + 2 * k], 16).unwrap();
+    let canvas = std::sync::Arc::new(
+        crate::mock::canvas::MockCanvas::new().expect("a GPU adapter for the canvas"),
+    );
+    let rgba = crate::capture::render_at(
+        &*canvas,
+        &out.textures_delta,
+        &primitives,
+        egui::Color32::from_rgb(c(0), c(1), c(2)),
+        [GOLDEN_SIZE as u32; 2],
+    );
+    out.textures_delta.clear();
+    rgba
+}
+
+/// The share of pixels more than 128 apart in some channel, the mean channel difference, and the share of pixels more
+/// than 24 apart.
+fn golden_difference(a: &[u8], b: &[u8]) -> (f64, f64, f64) {
+    let (mut off, mut sum, mut near) = (0usize, 0u64, 0usize);
+    for (p, q) in a.chunks(4).zip(b.chunks(4)) {
+        let d: Vec<u8> = (0..3).map(|k| p[k].abs_diff(q[k])).collect();
+        sum += d.iter().map(|&x| u64::from(x)).sum::<u64>();
+        if d.iter().any(|&x| x > 128) {
+            off += 1;
+        }
+        if d.iter().any(|&x| x > 24) {
+            near += 1;
+        }
+    }
+    let n = (a.len() / 4) as f64;
+    (off as f64 / n, sum as f64 / (3.0 * n), near as f64 / n)
+}
+
+fn check_golden(mutate: impl Fn(&mut crate::explore::trace_draw::TraceStyle)) {
+    let fixture: serde_json::Value = serde_json::from_str(GOLDEN_FIXTURE).unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let mut style = golden_style(case);
+        mutate(&mut style);
+        let (off, mean, near) = golden_difference(&golden_app(&fixture, &style), &golden_poc(name));
+        // A fixed colour is one stroke here and there; a ramp is a stroke per colour step, which the proof of concept
+        // draws with round caps overlapping at their joins in translucent ink, and the app's lines do not, so a ramp's
+        // line differs by more than antialiasing and only the loose bound applies to it.
+        let fixed = case["app"]["colouring"] == "fixed";
+        assert!(
+            off <= 0.005 && mean <= 0.8 && (!fixed || near <= 0.006),
+            "{name}: {:.3} % of the pixels off, mean difference {mean:.2}, {:.3} % over 24",
+            off * 100.0,
+            near * 100.0
+        );
+    }
+}
+
+#[test]
+fn hover_trace_drawn_as_the_proof_of_concept_draws_it() {
+    check_golden(|_| {});
+    rejects("an outline a point wider", || {
+        check_golden(|s| s.outline += 1.0);
+    });
+    rejects("arrows a size larger", || {
+        check_golden(|s| s.arrow_size += 3.0);
+    });
+    rejects("a line a point thinner", || {
+        check_golden(|s| s.width -= 1.0);
+    });
+    rejects("another ramp", || {
+        check_golden(|s| {
+            s.ramp = crate::explore::trace_draw::Ramp::Ice;
+            s.colour = [0x30, 0xc8, 0xdc];
+        });
+    });
+}
+
+fn check_head(marker: bool, playhead: Option<f64>) {
+    let fixture: serde_json::Value = serde_json::from_str(GOLDEN_FIXTURE).unwrap();
+    let mut style = golden_style(&fixture["cases"][0]);
+    style.head_marker = marker;
+    let rgba = golden_app_at(&fixture, &style, playhead);
+    // The point at t = 10 is the 150th of 300, at (x, y) of the fixture.
+    let p = &fixture["points"][150];
+    let (x, y) = (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap());
+    let at = |dx: i32| {
+        let i = (y.round() as usize * GOLDEN_SIZE + (x.round() as i32 + dx) as usize) * 4;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    assert_eq!(at(0), [255, 255, 255], "no head marker at t = 10");
+    // Past the head there is no line: the end of the trace (t = 20) is bare.
+    let q = &fixture["points"][300];
+    let j = (q["y"].as_f64().unwrap().round() as usize * GOLDEN_SIZE
+        + q["x"].as_f64().unwrap().round() as usize)
+        * 4;
+    assert_eq!(
+        [rgba[j], rgba[j + 1], rgba[j + 2]],
+        [0x34, 0x62, 0xe0],
+        "the line runs past the head"
+    );
+}
+
+#[test]
+fn hover_trace_head_marks_the_playhead_and_the_line_stops_there() {
+    check_head(true, Some(10.0));
+    rejects("a head marker turned off", || check_head(false, Some(10.0)));
+    rejects("no playhead", || check_head(true, None));
 }

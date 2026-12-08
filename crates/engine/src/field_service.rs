@@ -65,7 +65,14 @@ pub struct Frame {
 impl Frame {
     /// The frame's field.
     pub fn field(&self) -> &Field {
-        match &self.body {
+        self.body.field()
+    }
+}
+
+impl Body {
+    /// The samples' field, whichever the backend kept.
+    pub fn field(&self) -> &Field {
+        match self {
             Body::Stored(s) => &s.field,
             Body::Outcomes { field, .. } => field,
         }

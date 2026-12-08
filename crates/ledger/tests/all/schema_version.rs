@@ -711,6 +711,19 @@ const CHAZY: [&str; 4] = [
     "chazy_delta",
 ];
 
+/// The hover trace's sampling and fade numbers: they decide how a line is drawn and when it stops, never a stored bit,
+/// so they are not hashed.
+const TRACE: [&str; 8] = [
+    "trace_max_depth",
+    "trace_max_points",
+    "trace_turn",
+    "trace_shortest",
+    "trace_step_gap",
+    "trace_fade_floor",
+    "trace_fade_scale",
+    "trace_part",
+];
+
 #[test]
 fn schema_version_hashes_the_registers_stored_bits_entries() {
     for name in STORED_BITS {
@@ -753,7 +766,8 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || COUNT_CAST.contains(&k.name)
                 || SCHEDULING.contains(&k.name)
                 || BLEND.contains(&k.name)
-                || CHAZY.contains(&k.name),
+                || CHAZY.contains(&k.name)
+                || TRACE.contains(&k.name),
             "`{}` is neither a stored-bits entry nor a chart constant, so it is not hashed",
             k.name
         );
@@ -864,6 +878,12 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
         assert!(
             REGISTER.iter().any(|k| k.name == name) && !STORED_BITS.contains(&name),
             "the Chazy parameter `{name}` is not an unhashed register entry"
+        );
+    }
+    for name in TRACE {
+        assert!(
+            REGISTER.iter().any(|k| k.name == name) && !STORED_BITS.contains(&name),
+            "the trace number `{name}` is not an unhashed register entry"
         );
     }
 }

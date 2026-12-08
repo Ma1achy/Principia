@@ -12,6 +12,8 @@ use eframe::egui_wgpu;
 use engine::contract::canvas::Canvas;
 
 use crate::headless::{Headless, Name};
+use crate::layout::Layout;
+use crate::side::EngineSide;
 
 /// The file the capture is written to, in the output directory.
 pub const CAPTURE: &str = "capture.png";
@@ -525,6 +527,7 @@ pub fn shoot_case(
 /// (`crate::cli::real::open_capture`). The real side takes no steps yet: its engine has no
 /// warning to raise and no plane edit applies to its field, which is computed once. Your shaders are `shaders`, read by
 /// the time it is rendered.
+#[allow(clippy::too_many_arguments)]
 pub fn shoot_real(
     side: crate::side::RealSide,
     canvas: &dyn Canvas,
@@ -533,6 +536,7 @@ pub fn shoot_real(
     tile_overlay: bool,
     check: Option<&crate::device::Check>,
     light: bool,
+    hover: bool,
 ) -> Shot {
     let mut app = crate::app::App::new(side, FORMAT).with_shaders(shaders);
     if let Some(check) = check {
@@ -560,6 +564,24 @@ pub fn shoot_real(
     for _ in 0..2 {
         let _ = headless.frame(&mut app, Vec::new());
         app.shaders.wait();
+    }
+    if hover {
+        // The pointer on the figure at the `hover` step's point; the frames run until the worker has marched the
+        // pixel to its end, and the shot is of the whole path.
+        let layout = Layout::new(headless.screen(), PIXELS_PER_POINT);
+        let at = hover_point(layout.figure);
+        let _ = headless.frame(&mut app, vec![Event::PointerMoved(at)]);
+        let mut waited = 0;
+        while !app
+            .side()
+            .hover_path()
+            .is_some_and(|p| p.complete && !p.points.is_empty())
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let _ = headless.frame(&mut app, Vec::new());
+            waited += 1;
+            assert!(waited < 3000, "the hover trace never completed");
+        }
     }
     if screen == "10_measure" {
         measure_region(&mut app, &mut headless);

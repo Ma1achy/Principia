@@ -50,6 +50,7 @@ use kernel::generated::links::Defaults;
 use kernel::occupant::State;
 use kernel::regularisation::heggie::{HgAdvanced, HgParams, DEFAULT_TIME};
 use kernel::regularisation::sync::{boundary_at_or_before, delta_sync};
+use kernel::stage::decode::DecodeOut;
 use render::colour::outcome::{shown, Shown, Swatch, K, SWATCHES};
 
 use crate::contract::sim_config::SimConfig;
@@ -563,13 +564,7 @@ impl Marcher {
         i: usize,
         copy: u32,
     ) -> Result<(Outcome, Record, Option<Carried<f32>>), FieldError> {
-        let out = decode_only_with::<Latent<f32>, Defaults>(
-            &self.quad.chart,
-            ensemble::point(&self.quad, i, copy),
-            &self.decode_key,
-            None,
-        )
-        .map_err(|e| FieldError::Decode(e.0))?;
+        let out = self.decoded_copy(i, copy)?;
         let s = (self.occupant.march)(
             self.rule,
             &self.grid,
@@ -585,6 +580,55 @@ impl Marcher {
             ic: record::narrow_descriptor(&out.descriptor),
         };
         Ok((s.outcome, record, s.end))
+    }
+
+    /// Copy `copy` of sample `i`'s decode at f64, the IC the field narrows and marches.
+    fn decoded_copy(&self, i: usize, copy: u32) -> Result<DecodeOut<f64>, FieldError> {
+        decode_only_with::<Latent<f32>, Defaults>(
+            &self.quad.chart,
+            ensemble::point(&self.quad, i, copy),
+            &self.decode_key,
+            None,
+        )
+        .map_err(|e| FieldError::Decode(e.0))
+    }
+
+    /// Sample `i`'s decode at f64: the IC the field marches, widened from the f32 it narrows to.
+    pub fn decoded(&self, i: usize) -> Result<DecodeOut<f64>, FieldError> {
+        self.decoded_copy(i, 0)
+    }
+
+    /// The chart point (plane coordinates) the field decodes sample `i` at.
+    pub fn uv(&self, i: usize) -> [f64; 2] {
+        ensemble::point(&self.quad, i, 0)
+    }
+
+    /// The latent chart the field decodes, at f32.
+    pub fn chart(&self) -> &Latent<f32> {
+        &self.quad.chart
+    }
+
+    /// Sample `i` marched as the field marches it, `tap` watching: its outcome, which is the field's bit for bit where
+    /// `tap` does not stop the march, and the IC narrowed from the decode. The march ends short, undecided, where `tap`
+    /// stops it.
+    pub fn traced(
+        &self,
+        i: usize,
+        tap: &mut dyn record::Tap,
+    ) -> Result<(Outcome, Ic<f32>), FieldError> {
+        let out = self.decoded_copy(i, 0)?;
+        let ic = narrow(&out.ic);
+        let s = (self.occupant.traced)(
+            self.rule,
+            &self.grid,
+            &ic,
+            out.degenerate,
+            self.key.radius,
+            self.key.stop_on_escape,
+            self.word,
+            tap,
+        );
+        Ok((s.outcome, ic))
     }
 
     /// Sample `i`: [`Marcher::copy`] 0.
