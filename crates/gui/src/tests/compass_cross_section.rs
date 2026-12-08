@@ -136,7 +136,7 @@ fn compass_cross_section_sweep() {
 }
 
 #[test]
-fn compass_cross_section_untilted_is_the_rectangle_at_the_depth() {
+fn compass_cross_section_untilted_cut_is_exactly_the_rectangle_at_the_depth() {
     for d in [-0.75, 0.0, 0.25, 1.0] {
         let c = cut_at(0.0, 0.0, 0.0, 1.0, [0.3, -0.4, d]).expect("a plane");
         assert!(near3(c.normal, [0.0, 0.0, 1.0], 0.0) && c.offset == d);

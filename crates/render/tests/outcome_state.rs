@@ -1373,6 +1373,7 @@ mod outcome_state_colours {
         }
     }
 
+    /// The legend switches per state and labels 1-based bodies; neither a body 0 nor a pair id appears in a label.
     #[test]
     fn detail_legend_switches_per_state() {
         check_legend(&ledger::gen::catalogue::detail_segments());
@@ -1389,39 +1390,39 @@ mod outcome_state_colours {
         }
     );
 
-    /// The same check, on the 0-based labels the requirement forbids.
-    #[test]
-    fn detail_legend_is_1_based() {
-        check_legend(&ledger::gen::catalogue::detail_segments());
+    #[cfg(feature = "controls")]
+    mod detail_legend_labels {
+        use super::*;
+
+        negative_control!(
+            detail_legend_switches_per_state,
+            "an escape legend that names body 0 fails, though it also names the shown body",
+            expected =
+                "state escape's detail 0 label `escape body 1 (body 0)` shows an internal id",
+            {
+                let mut segments = ledger::gen::catalogue::detail_segments();
+                segments[0].classes[0].label = "escape body 1 (body 0)".to_owned();
+                check_legend(&segments);
+            }
+        );
     }
 
-    negative_control!(
-        detail_legend_is_1_based,
-        "an escape legend that names body 0 fails, though it also names the shown body",
-        expected = "state escape's detail 0 label `escape body 1 (body 0)` shows an internal id",
-        {
-            let mut segments = ledger::gen::catalogue::detail_segments();
-            segments[0].classes[0].label = "escape body 1 (body 0)".to_owned();
-            check_legend(&segments);
-        }
-    );
+    #[cfg(feature = "controls")]
+    mod detail_legend_pair_id {
+        use super::*;
 
-    /// A pair named by its id fails too.
-    #[test]
-    fn detail_legend_names_no_pair_id() {
-        check_legend(&ledger::gen::catalogue::detail_segments());
+        negative_control!(
+            detail_legend_switches_per_state,
+            "a collision legend that also gives the pair id fails",
+            expected =
+                "state collision's detail 2 label `collision 1–2 (pair 2)` shows an internal id",
+            {
+                let mut segments = ledger::gen::catalogue::detail_segments();
+                segments[1].classes[2].label = "collision 1–2 (pair 2)".to_owned();
+                check_legend(&segments);
+            }
+        );
     }
-
-    negative_control!(
-        detail_legend_names_no_pair_id,
-        "a collision legend that also gives the pair id fails",
-        expected = "state collision's detail 2 label `collision 1–2 (pair 2)` shows an internal id",
-        {
-            let mut segments = ledger::gen::catalogue::detail_segments();
-            segments[1].classes[2].label = "collision 1–2 (pair 2)".to_owned();
-            check_legend(&segments);
-        }
-    );
 
     // ── `state` round-trips 0–5; the raw view's six colours ───────────────────────────────────────────────
 

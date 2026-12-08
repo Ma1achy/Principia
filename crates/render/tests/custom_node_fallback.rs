@@ -180,38 +180,38 @@ fn assembled_line(report: &str) -> Option<usize> {
         .ok()
 }
 
-#[test]
-fn custom_node_fallback_isolates_the_failing_node() {
-    check_fallback(None);
+#[cfg(feature = "controls")]
+mod custom_node_fallback_no_last_valid {
+    use super::*;
+
+    negative_control!(
+        custom_node_fallback_isolates_reverts_and_names_the_authors_line,
+        "no last valid occupant kept",
+        expected = "the stain must still render",
+        check_fallback(Some(Fault::NoLastValid)),
+    );
 }
 
-negative_control!(
-    custom_node_fallback_isolates_the_failing_node,
-    "no last valid occupant kept",
-    expected = "the stain must still render",
-    check_fallback(Some(Fault::NoLastValid)),
-);
+#[cfg(feature = "controls")]
+mod custom_node_fallback_reverts_everything {
+    use super::*;
 
-#[test]
-fn custom_node_fallback_reverts_only_the_failing_node() {
-    check_fallback(None);
+    negative_control!(
+        custom_node_fallback_isolates_reverts_and_names_the_authors_line,
+        "settle reverts the valid edit too",
+        expected = "`A` at its last valid source, `B` at its new one",
+        check_fallback_through(None, &reverting_everything, &|p| p.line),
+    );
 }
 
-negative_control!(
-    custom_node_fallback_reverts_only_the_failing_node,
-    "settle reverts the valid edit too",
-    expected = "`A` at its last valid source, `B` at its new one",
-    check_fallback_through(None, &reverting_everything, &|p| p.line),
-);
-
 #[test]
-fn custom_node_fallback_names_the_authors_line() {
+fn custom_node_fallback_isolates_reverts_and_names_the_authors_line() {
     check_fallback(None);
     check_line(line_in);
 }
 
 negative_control!(
-    custom_node_fallback_names_the_authors_line,
+    custom_node_fallback_isolates_reverts_and_names_the_authors_line,
     "problem_of reports the assembled module's line",
     expected = "at the author's own line",
     check_fallback_through(None, &settle, &|p| assembled_line(&p.message)),
@@ -647,26 +647,26 @@ fn check_templates(make: fn(Kind, &str, &str) -> Option<String>) {
 }
 
 #[test]
-fn custom_node_fallback_every_template_is_a_node() {
+fn custom_node_fallback_every_template_is_a_node_that_compiles() {
     check_templates(template);
 }
 
 negative_control!(
-    custom_node_fallback_every_template_is_a_node,
+    custom_node_fallback_every_template_is_a_node_that_compiles,
     "a template that is the colour slot's for every kind",
     expected = "defines its slot's function",
     check_templates(|kind, id, name| template(Kind::Colour, id, name).filter(|_| kind != Kind::Out)),
 );
 
-#[test]
-fn custom_node_fallback_every_template_compiles() {
-    check_templates(template);
-}
+#[cfg(feature = "controls")]
+mod custom_node_fallback_template_does_not_compile {
+    use super::*;
 
-negative_control!(
-    custom_node_fallback_every_template_compiles,
-    "a template whose body reads a uniform it does not declare",
-    expected = "a template assembles into a stain",
-    check_templates(|kind, id, name| template(kind, id, name)
-        .map(|t| t.replace("uniforms.scale", "uniforms.missing"))),
-);
+    negative_control!(
+        custom_node_fallback_every_template_is_a_node_that_compiles,
+        "a template whose body reads a uniform it does not declare",
+        expected = "a template assembles into a stain",
+        check_templates(|kind, id, name| template(kind, id, name)
+            .map(|t| t.replace("uniforms.scale", "uniforms.missing"))),
+    );
+}

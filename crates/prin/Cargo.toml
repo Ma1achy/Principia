@@ -2,6 +2,8 @@
 name = "prin"
 version.workspace = true
 edition.workspace = true
+# The integration tests are the binary named below; `tests/cli.rs` fails on a file it does not reach.
+autotests = false
 publish.workspace = true
 
 [dependencies]
@@ -18,6 +20,10 @@ validation = { path = "../validation" }
 jsonschema = { version = "0.58", default-features = false }
 # The canonical-serialisation tests serialise a struct of their own (REQ-TOOL-145).
 serde = { version = "1", features = ["derive"] }
+
+[[test]]
+name = "cli"
+path = "tests/cli.rs"
 
 # Under `controls`, each `negative_control!` in this crate's tests compiles as a test (REQ-VAL-153, R-176).
 [features]

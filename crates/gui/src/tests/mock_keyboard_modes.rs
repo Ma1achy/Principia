@@ -328,7 +328,8 @@ fn figure_shortcuts(mode: KeyMode) -> (bool, bool, bool) {
 }
 
 #[test]
-fn mock_keyboard_modes_the_figure_shortcuts_act_in_either_mode_and_its_arrows_need_enter() {
+fn mock_keyboard_modes_the_figure_shortcuts_act_in_either_mode_and_its_arrows_need_enter_with_a_pan_of_a_twentieth(
+) {
     let both = (figure_shortcuts(NAV), figure_shortcuts(INTERACT));
     let check = |(nav, interact): ((bool, bool, bool), (bool, bool, bool))| {
         assert_eq!(nav, (true, true, true), "+, − and K in navigation mode");
@@ -1415,7 +1416,7 @@ mod compass_modes {
     }
 
     #[test]
-    fn mock_compass_modes_a_slice_drag_anywhere_moves_along_the_normal() {
+    fn mock_compass_modes_a_slice_drag_moves_along_the_normal_tilted_and_untilted() {
         let frame = compass_frame();
         let tilt_drag = {
             // A tilt-mode drag on the same tilted plane, for the control.

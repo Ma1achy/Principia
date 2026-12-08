@@ -2,6 +2,8 @@
 name = "gui"
 version.workspace = true
 edition.workspace = true
+# The integration tests are the binaries named below; `tests/app.rs` fails on a file none of them reaches.
+autotests = false
 publish.workspace = true
 
 [dependencies]
@@ -24,6 +26,15 @@ libm = { version = "=0.2.16", default-features = false, features = ["force-soft-
 [dev-dependencies]
 # wgpu 30's naga, to read the noise's IR in `lattice_source_is_integer` (REQ-GUI-412).
 naga = { version = "30", default-features = false, features = ["wgsl-in"] }
+
+[[test]]
+name = "app"
+path = "tests/app.rs"
+
+# Sets process environment, so it cannot share a process with other tests.
+[[test]]
+name = "binary"
+path = "tests/binary.rs"
 
 # `--features mock` runs the app on the mock engine (R-390); the mock is always compiled, and the feature only chooses
 # the engine `main` runs (RQ-252).

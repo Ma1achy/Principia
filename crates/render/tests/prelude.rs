@@ -2534,12 +2534,12 @@ mod prelude_ramps_and_helpers {
     }
 
     #[test]
-    fn dbg_helpers_hatch_pattern() {
+    fn dbg_helpers_hatch_pattern_on_the_gpu() {
         check_hatch(&gpu(), SPEC);
     }
 
     negative_control!(
-        dbg_helpers_hatch_pattern,
+        dbg_helpers_hatch_pattern_on_the_gpu,
         "stripes 2 px wide must fail",
         expected = "debug_invalid at",
         check_hatch(
@@ -2795,7 +2795,7 @@ mod prelude_ramps_and_helpers {
     }
 
     #[test]
-    fn dbg_helpers_hatch_collides_with_no_palette_entry() {
+    fn dbg_helpers_hatch_collides_with_no_palette_entry_on_the_gpu() {
         let gpu = gpu();
         let drawn = eval_rgb(
             &gpu,
@@ -2808,7 +2808,7 @@ mod prelude_ramps_and_helpers {
     }
 
     negative_control!(
-        dbg_helpers_hatch_collides_with_no_palette_entry,
+        dbg_helpers_hatch_collides_with_no_palette_entry_on_the_gpu,
         "the flat magenta the requirement kept must collide",
         expected = "collides with outcome #E034C6",
         check_no_collision([hex(0xFF00FF), hex(0x48FFFF)], &palette(&gpu()))

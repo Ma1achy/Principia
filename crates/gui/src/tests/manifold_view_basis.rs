@@ -877,7 +877,7 @@ fn check_halved(edits: &[SetField], basis: (Latent, Latent)) {
 }
 
 #[test]
-fn manifold_view_basis_the_keyboards_zoom_keeps_the_plane() {
+fn manifold_view_basis_the_keyboards_zoom_by_four_steps_halves_the_basis() {
     for basis in typed() {
         let (app, _) = typed_app(basis);
         let (mut scratch, mut out) = (Scratch::default(), Out::default());

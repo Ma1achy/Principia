@@ -381,25 +381,25 @@ fn check_lost_gpu(fault: Fault) {
 }
 
 #[test]
-fn other_peoples_shaders_a_lost_gpu_comes_back_with_the_node_off() {
+fn other_peoples_shaders_a_lost_gpu_comes_back_with_the_node_off_and_reuses_nothing() {
     check_lost_gpu(Fault::None);
 }
 
 negative_control!(
-    other_peoples_shaders_a_lost_gpu_comes_back_with_the_node_off,
+    other_peoples_shaders_a_lost_gpu_comes_back_with_the_node_off_and_reuses_nothing,
     "a recovery that leaves the node running",
     expected = "the node is held",
     check_lost_gpu(Fault::LeavesNodeOn),
 );
 
-#[test]
-fn other_peoples_shaders_a_lost_gpu_reuses_nothing_of_the_dead_device() {
-    check_lost_gpu(Fault::None);
-}
+#[cfg(feature = "controls")]
+mod other_peoples_shaders_dead_pipelines_kept {
+    use super::*;
 
-negative_control!(
-    other_peoples_shaders_a_lost_gpu_reuses_nothing_of_the_dead_device,
-    "a recovery that keeps the dead device's pipelines",
-    expected = "a pipeline made again on the new device",
-    check_lost_gpu(Fault::KeepsPipelines),
-);
+    negative_control!(
+        other_peoples_shaders_a_lost_gpu_comes_back_with_the_node_off_and_reuses_nothing,
+        "a recovery that keeps the dead device's pipelines",
+        expected = "a pipeline made again on the new device",
+        check_lost_gpu(Fault::KeepsPipelines),
+    );
+}

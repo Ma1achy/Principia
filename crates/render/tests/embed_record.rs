@@ -1211,7 +1211,7 @@ mod record_fields {
     }
 
     #[test]
-    fn embed_tile_side_measured_382_b_record() {
+    fn embed_tile_side_measured_382_b_record_by_the_documents_formula() {
         // §7: 382 B config payload → record 402 B = 3216 bits → ceil(3216/3) = 1072 → ceil(sqrt(1072)) = 33.
         assert_eq!(doc_side(3216, 3), 33);
         check_side(382, 33);
@@ -1221,7 +1221,7 @@ mod record_fields {
     }
 
     negative_control!(
-        embed_tile_side_measured_382_b_record,
+        embed_tile_side_measured_382_b_record_by_the_documents_formula,
         "a side of 32 (floor, not ceil, of the root) must fail",
         expected = "is not 32",
         check_side(382, 32)
@@ -1266,7 +1266,7 @@ mod record_fields {
     }
 
     #[test]
-    fn embed_tile_side_reproduces_section_7_table() {
+    fn embed_tile_side_reproduces_section_7_table_by_the_documents_formula() {
         check_counts(
             382,
             &[
@@ -1293,7 +1293,7 @@ mod record_fields {
     }
 
     negative_control!(
-        embed_tile_side_reproduces_section_7_table,
+        embed_tile_side_reproduces_section_7_table_by_the_documents_formula,
         "a wrong tile count at 1024² must fail",
         expected = "not §7's",
         check_counts(382, &[(1024, Some(1000))])

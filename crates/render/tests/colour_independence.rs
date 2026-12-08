@@ -572,8 +572,8 @@ mod colour_independence_ranked {
     ";
 
     /// Greyscale's post before the requirement: `running` in the "not yet" style and `sim_failed` and the reserved codes in the
-    /// invalid pattern, which the requirement takes out of the outcome class: the control of
-    /// `independence_modes_rank_failures_zero`.
+    /// invalid pattern, which the requirement takes out of the outcome class: a control of
+    /// `independence_modes_are_section_4_1_and_rank_failures_zero`.
     #[cfg(feature = "controls")]
     const STYLES_POST: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
         let s = ctx.sample.state;
@@ -931,8 +931,10 @@ mod colour_independence_ranked {
         }
     }
 
+    /// Every mode draws each class as §4.1 defines it. `running`, `sim_failed` and the reserved codes are the bounded
+    /// class, rank 0, in every mode and take no style; `decode_failed` is the canvas background.
     #[test]
-    fn independence_modes_are_section_4_1() {
+    fn independence_modes_are_section_4_1_and_rank_failures_zero() {
         let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
         let s = slice();
         for m in [event(), greyscale(), hue()] {
@@ -941,7 +943,7 @@ mod colour_independence_ranked {
     }
 
     negative_control!(
-        independence_modes_are_section_4_1,
+        independence_modes_are_section_4_1_and_rank_failures_zero,
         "a hue mode at t = r/(K − 1), whose last class wraps onto the first",
         expected = "not the defined",
         {
@@ -951,31 +953,24 @@ mod colour_independence_ranked {
         }
     );
 
-    #[test]
-    fn independence_modes_rank_failures_zero() {
-        // running, sim_failed and the reserved codes are the bounded / nothing yet class, rank 0, in every mode; no
-        // style. the requirement: decode_failed is the canvas background.
-        let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-        let s = slice();
-        for m in [event(), greyscale(), hue()] {
-            check_mode(m.name, &s, &render_rgb(&h, &s, &m), K);
-        }
+    #[cfg(feature = "controls")]
+    mod independence_styled_failures {
+        use super::*;
+        negative_control!(
+            independence_modes_are_section_4_1_and_rank_failures_zero,
+            "greyscale with the styles' post of before the requirement: running and failed samples drawn as styles",
+            expected = "not the defined",
+            {
+                let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+                let s = slice();
+                let styled = Mode {
+                    post: Some(STYLES_POST.to_owned()),
+                    ..greyscale()
+                };
+                check_mode("greyscale", &s, &render_rgb(&h, &s, &styled), K);
+            }
+        );
     }
-
-    negative_control!(
-        independence_modes_rank_failures_zero,
-        "greyscale with the styles' post of before the requirement: running and failed samples drawn as styles",
-        expected = "not the defined",
-        {
-            let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-            let s = slice();
-            let styled = Mode {
-                post: Some(STYLES_POST.to_owned()),
-                ..greyscale()
-            };
-            check_mode("greyscale", &s, &render_rgb(&h, &s, &styled), K);
-        }
-    );
 
     /// the requirement's controls: a greyscale or hue mode with no blank post, `decode_failed` at rank 0 as before the requirement, fails; and
     /// so does the edge-map check, `decode_failed` then sharing bounded's appearance in two modes but not in event (added
@@ -983,7 +978,7 @@ mod colour_independence_ranked {
     mod independence_decode_failed_ranked {
         use super::*;
         negative_control!(
-            independence_modes_rank_failures_zero,
+            independence_modes_are_section_4_1_and_rank_failures_zero,
             "greyscale drawing decode_failed at rank 0, as before the requirement, fails",
             expected = "DecodeFailed, is",
             {

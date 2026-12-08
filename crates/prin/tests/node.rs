@@ -11,7 +11,7 @@ use validation::negative_control;
 // The CLI's own module, so the tests and the binary run one report and one guide.
 #[allow(dead_code)]
 #[path = "../src/node.rs"]
-mod node;
+mod checker;
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -29,7 +29,7 @@ fn text_of(path: &Path) -> String {
 fn every_built_in_is_accepted(sources: &[(String, Kind, String)]) {
     let mut refused = Vec::new();
     for (id, kind, text) in sources {
-        let (lines, ok) = node::report(id, text, Some(*kind));
+        let (lines, ok) = checker::report(id, text, Some(*kind));
         if !ok {
             refused.push(lines.join(" "));
         }
@@ -78,14 +78,14 @@ const MALFORMED: [(&str, Option<usize>, &str); 6] = [
     ("unknown_name.wgsl", Some(3), "not_a_function"),
 ];
 
-/// [`node::report`]'s signature.
+/// [`checker::report`]'s signature.
 type Report = fn(&str, &str, Option<Kind>) -> (Vec<String>, bool);
 
-/// [`node::report`] as a checker that put a compiler problem at the assembled module's line, not the author's, would
+/// [`checker::report`] as a checker that put a compiler problem at the assembled module's line, not the author's, would
 /// write it.
 #[cfg(feature = "controls")]
 fn report_at_assembled_line(name: &str, text: &str, kind: Option<Kind>) -> (Vec<String>, bool) {
-    let (mut lines, ok) = node::report(name, text, kind);
+    let (mut lines, ok) = checker::report(name, text, kind);
     if let Err(p) = engine::render::custom::check_source(text, kind) {
         let assembled = p
             .message
@@ -124,14 +124,14 @@ fn malformed_are_refused_at_their_line(report: Report, read: fn(&str, String) ->
 
 #[test]
 fn node_check_refuses_each_malformed_fixture_at_its_line() {
-    malformed_are_refused_at_their_line(node::report, |_, text| text);
+    malformed_are_refused_at_their_line(checker::report, |_, text| text);
 }
 
 negative_control!(
     node_check_refuses_each_malformed_fixture_at_its_line,
     "an unknown word the parser would not refuse: the fixture's word is one it knows",
     expected = "unknown_word.wgsl was accepted",
-    malformed_are_refused_at_their_line(node::report, |file, text| {
+    malformed_are_refused_at_their_line(checker::report, |file, text| {
         if file == "unknown_word.wgsl" {
             text.replace("// @colour red", "// @about red")
         } else {
@@ -204,7 +204,7 @@ fn committed_guide() -> String {
 
 /// Pass criterion: `guide` made from `tables` is the committed file byte for byte.
 fn guide_is_current(tables: &[Table]) {
-    let made = node::guide_with(&grammar::reference_of(tables));
+    let made = checker::guide_with(&grammar::reference_of(tables));
     assert!(
         made == committed_guide(),
         "the guide is stale: regenerate it with `cargo run -p prin -- node guide > docs/design/principia_node_guide.md`"
@@ -244,7 +244,7 @@ fn guide_holds_every_row_and_the_example(guide: &str) {
         }
     }
     assert!(
-        guide.contains(node::EXAMPLE.trim_end()),
+        guide.contains(checker::EXAMPLE.trim_end()),
         "the example is not in the guide"
     );
 }

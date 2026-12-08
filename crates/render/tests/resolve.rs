@@ -176,6 +176,7 @@ const FORMATS: [wgpu::TextureFormat; 2] = [
     wgpu::TextureFormat::Rgba8Unorm,
 ];
 
+/// A three-to-one pixel resolves to the 75/25 blend of its two colours: the copies are coloured, then averaged.
 #[test]
 fn a_three_to_one_pixel_resolves_to_the_75_25_blend() {
     for format in FORMATS {
@@ -199,25 +200,22 @@ negative_control!(
     }
 );
 
-/// The same criterion, guarding that the records are coloured before they are averaged.
-#[test]
-fn the_copies_are_coloured_before_they_are_averaged() {
-    for format in FORMATS {
-        check_blend(&resolved(format));
-    }
-}
+#[cfg(feature = "controls")]
+mod records_averaged_before_colouring {
+    use super::*;
 
-negative_control!(
-    the_copies_are_coloured_before_they_are_averaged,
-    "the records averaged before colouring draw another class's colour",
-    expected = "not the 75/25 blend",
-    {
-        let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
-        let averaged = field(mean_states());
-        let mut v = view(&h, &averaged, wgpu::TextureFormat::Rgba8UnormSrgb);
-        check_blend(&v.render(W, H).unwrap_or_else(|e| panic!("{e}")).bytes)
-    }
-);
+    negative_control!(
+        a_three_to_one_pixel_resolves_to_the_75_25_blend,
+        "the records averaged before colouring draw another class's colour",
+        expected = "not the 75/25 blend",
+        {
+            let h = GpuHarness::new().unwrap_or_else(|e| panic!("{e}"));
+            let averaged = field(mean_states());
+            let mut v = view(&h, &averaged, wgpu::TextureFormat::Rgba8UnormSrgb);
+            check_blend(&v.render(W, H).unwrap_or_else(|e| panic!("{e}")).bytes)
+        }
+    );
+}
 
 // --- one copy is the stain's picture -------------------------------------------------------------------------------
 
