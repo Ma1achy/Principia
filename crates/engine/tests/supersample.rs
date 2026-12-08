@@ -129,21 +129,21 @@ negative_control!(
 );
 
 /// The same criterion, guarding where the sequence starts.
-#[test]
-fn halton_offsets_start_at_point_1() {
-    check_offsets(offset);
-}
+#[cfg(feature = "controls")]
+mod halton_offsets_start_at_point_1 {
+    use super::*;
 
-negative_control!(
-    halton_offsets_start_at_point_1,
-    "the sequence started at index 0 gives other offsets",
-    expected = "is not the hand-computed",
-    check_offsets(|k| if k == 0 {
-        [0.0, 0.0]
-    } else {
-        engine::field::ensemble::halton(k - 1).map(|c| c - 0.5)
-    })
-);
+    negative_control!(
+        halton_offsets_are_the_hand_computed_points,
+        "the sequence started at index 0 gives other offsets",
+        expected = "is not the hand-computed",
+        check_offsets(|k| if k == 0 {
+            [0.0, 0.0]
+        } else {
+            engine::field::ensemble::halton(k - 1).map(|c| c - 0.5)
+        })
+    );
+}
 
 fn check_copies_by_tier(copies: impl Fn(Tier) -> u32) {
     let got: Vec<u32> = Tier::ALL.iter().map(|&t| copies(t)).collect();
@@ -368,20 +368,20 @@ negative_control!(
 );
 
 /// The same criterion, guarding that the copies jitter the initial condition only, never the time.
-#[test]
-fn copies_march_to_the_fields_horizon() {
-    check_copies_are_direct_marches(RIGHT);
-}
+#[cfg(feature = "controls")]
+mod copies_march_to_the_fields_horizon {
+    use super::*;
 
-negative_control!(
-    copies_march_to_the_fields_horizon,
-    "copies marched to a jittered time are not the field's copies",
-    expected = "is not the direct march at its offset",
-    check_copies_are_direct_marches(Direct {
-        boundaries: |k_target, _| k_target - 1,
-        ..RIGHT
-    })
-);
+    negative_control!(
+        copy_k_is_a_direct_march_at_its_offset,
+        "copies marched to a jittered time are not the field's copies",
+        expected = "is not the direct march at its offset",
+        check_copies_are_direct_marches(Direct {
+            boundaries: |k_target, _| k_target - 1,
+            ..RIGHT
+        })
+    );
+}
 
 // --- the fixed prefix and the workers ------------------------------------------------------------------------------
 

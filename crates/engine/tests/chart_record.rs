@@ -523,13 +523,13 @@ negative_control!(
 ///   a record whose link id is unknown (a removed `β` link's among them), on the wrong block's codomain, missing, or whose
 ///   parameters are missing, extra or renamed, or whose block is missing, is refused; none is read back under a
 ///   default.
-/// - `links_filled`: the canonical text's `links` object, parsed, has exactly the four blocks, each
+/// - `links_filled_from_the_slot_defaults`: the canonical text's `links` object, parsed, has exactly the four blocks, each
 ///   exactly `{id, params}`, the ids the registry slots' defaults and the parameters each entry's tunables at their
 ///   register defaults (`ledger::links`), and a non-default link or parameter serialises differently. The grep half: no
 ///   struct field in the crates' sources outside `Links` holds a link id or a link parameter value.
-/// - `links_written_in_full`: at the defaults every block's id and every tunable parameter is written;
+/// - `links_written_in_full_every_removal_refused`: at the defaults every block's id and every tunable parameter is written;
 ///   no serde attribute in `sim_config.rs` skips or defaults a field; removing any one parameter or id is refused.
-/// - `lock_window_undo` ('s `lock_window_undo` clause): a lock on a nonlinear chart sent as
+/// - `lock_window_undo_under_key` ('s `lock_window_undo` clause): a lock on a nonlinear chart sent as
 ///   one command under one history key is one history entry: one undo restores `z₀`, the lock group and the window
 ///   bitwise, one redo sets all three again, and a second lock under a fresh key is a second entry.
 /// - `history_key_drag` (gui_state_contract §2, "A drag coalesces into one history entry"): a drag's entry has its
@@ -981,7 +981,7 @@ mod view_state_roundtrip {
         })
     );
 
-    // ---- links_filled ----
+    // ---- links_filled_from_the_slot_defaults ----
 
     /// The `links` object of `sim`'s canonical text, checked block by block against `links`: exactly four blocks, each
     /// exactly `{id, params}`, with `links`' ids and parameter values bitwise.
@@ -1031,7 +1031,7 @@ mod view_state_roundtrip {
     }
 
     #[test]
-    fn links_filled() {
+    fn links_filled_from_the_slot_defaults() {
         let d = Links::defaults();
         for ((name, slot_name), c) in BLOCKS.iter().zip([&d.mass, &d.alpha, &d.beta, &d.momenta]) {
             let s = slot(slot_name);
@@ -1069,7 +1069,7 @@ mod view_state_roundtrip {
     }
 
     negative_control!(
-        links_filled,
+        links_filled_from_the_slot_defaults,
         "a view off the defaults must not carry the default links",
         expected = "the text does not carry links.",
         check_filled(&tilted(), &Links::defaults())
@@ -1182,7 +1182,7 @@ mod view_state_roundtrip {
         }
     );
 
-    // ---- links_written_in_full ----
+    // ---- links_written_in_full_every_removal_refused ----
 
     fn check_full(text: &str) {
         let v: Value = serde_json::from_str(text).unwrap();
@@ -1227,7 +1227,7 @@ mod view_state_roundtrip {
     }
 
     #[test]
-    fn links_written_in_full() {
+    fn links_written_in_full_every_removal_refused() {
         let mut view = tilted();
         view.links = Links::defaults();
         let text = export(&view).unwrap();
@@ -1279,7 +1279,7 @@ mod view_state_roundtrip {
     }
 
     negative_control!(
-        links_written_in_full,
+        links_written_in_full_every_removal_refused,
         "a text with mu_max removed is not written in full",
         expected = "the links are not written in full",
         {
@@ -1294,7 +1294,7 @@ mod view_state_roundtrip {
         }
     );
 
-    // ---- lock_window_undo ----
+    // ---- lock_window_undo_under_key ----
 
     fn lk() -> InvariantLK<f64> {
         InvariantLK(Invariant {
@@ -1380,12 +1380,12 @@ mod view_state_roundtrip {
     }
 
     #[test]
-    fn lock_window_undo() {
+    fn lock_window_undo_under_key() {
         check_lock_undo(under_key);
     }
 
     negative_control!(
-    lock_window_undo,
+    lock_window_undo_under_key,
     "a lock sent edit by edit with no key is three entries, so one undo leaves z₀ and the lock group set",
     expected = "is not one history entry",
     check_lock_undo(|st, edits, _| {

@@ -13,14 +13,13 @@
 //! The f32 SPIR-V build's GPU readback is `validation`'s `bringup_pattern_spirv`, in CI's `gpu-kernel` job.
 
 use engine::bringup::{gpu, native, samples, ENTRY};
-use engine::contract::canonical;
 use engine::contract::fast_math::FastMath;
 use engine::contract::sim_config::{
     Chart, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane, Quality, SimConfig,
     Slice, SliceFrame, Window, Z_Q3,
 };
 use engine::synthetic::{simstate_from_words, simstate_words, Synthetic};
-use kernel::bringup::{max_samples, pattern, words_per_sample, BringUp, Variant};
+use kernel::bringup::{max_samples, pattern, words_per_sample};
 use kernel::payload::SimStateFTLEOf;
 use render::raster::Grid;
 use validation::bringup::{check, check_f64, narrow};
@@ -94,44 +93,6 @@ negative_control!(
         out.swap(5, 6);
         check_native(&out)
     }
-);
-
-/// The bring-up mode's canonical sim key differs from the physics one's, and carries the mode by the kernel's name for
-/// it.
-fn check_sim_key(physics: &SimConfig, bring_up: &SimConfig) {
-    let (a, b) = (
-        canonical::to_string(physics).expect("canonical"),
-        canonical::to_string(bring_up).expect("canonical"),
-    );
-    assert_ne!(a, b, "enabling the bring-up mode leaves the sim key {a}");
-    assert!(
-        b.contains(&format!("\"kernel_variant\":\"{}\"", BringUp::NAME)),
-        "the sim key {b} does not name the bring-up mode as the kernel does"
-    );
-    let back: SimConfig = serde_json::from_str(&b).expect("the sim key reads back");
-    assert_eq!(
-        back.kernel_variant,
-        KernelVariant::BringUp,
-        "the sim key reads back another variant"
-    );
-}
-
-#[test]
-fn bringup_pattern_changes_the_sim_key() {
-    check_sim_key(
-        &config(KernelVariant::Physics),
-        &config(KernelVariant::BringUp),
-    );
-}
-
-negative_control!(
-    bringup_pattern_changes_the_sim_key,
-    "a bring-up config that leaves the kernel variant at physics must fail",
-    expected = "enabling the bring-up mode leaves the sim key",
-    check_sim_key(
-        &config(KernelVariant::Physics),
-        &config(KernelVariant::Physics)
-    )
 );
 
 /// A grid of exactly `n` samples: one quad of one tile, `n − 1` ensemble copies.
@@ -599,13 +560,20 @@ mod bringup_pattern {
         }
     }
 
-    /// The sim key's canonical text with the bring-up mode differs from the physics one's, each reads back to its own
-    /// variant, and a key naming any other variant, or none, is refused: UV, DECODE and ROUNDTRIP are not kernel
-    /// variants.
+    /// The sim key's canonical text with the bring-up mode differs from the physics one's and names the mode as the
+    /// kernel does, each reads back to its own variant, and a key naming any other variant, or none, is refused: UV,
+    /// DECODE and ROUNDTRIP are not kernel variants.
     fn check_sim_key(physics: &str, bring_up: &str) {
         assert!(
             physics != bring_up,
             "enabling the bring-up mode leaves the sim key unchanged: {physics}"
+        );
+        assert!(
+            bring_up.contains(&format!(
+                "\"kernel_variant\":\"{}\"",
+                <kernel::bringup::BringUp as kernel::bringup::Variant>::NAME
+            )),
+            "the sim key {bring_up} does not name the bring-up mode as the kernel does"
         );
         for (text, v) in [
             (physics, KernelVariant::Physics),

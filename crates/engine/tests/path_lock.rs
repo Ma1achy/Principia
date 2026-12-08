@@ -924,20 +924,20 @@ negative_control!(
     })
 );
 
-#[test]
-fn path_lock_centre_slide_no_snap() {
-    check_slide(&own);
-}
+#[cfg(feature = "controls")]
+mod path_lock_centre_slide_no_snap {
+    use super::*;
 
-negative_control!(
-    path_lock_centre_slide_no_snap,
-    "an unlabelled snap to B's nearest point at one mid-path frame",
-    expected = "the slide jumps",
-    check_slide(&|seg, s| match s == 0.5 {
-        true => seg.b().clone(),
-        false => own(seg, s),
-    })
-);
+    negative_control!(
+        path_lock_centre_slide,
+        "an unlabelled snap to B's nearest point at one mid-path frame",
+        expected = "the slide jumps",
+        check_slide(&|seg, s| match s == 0.5 {
+            true => seg.b().clone(),
+            false => own(seg, s),
+        })
+    );
+}
 
 // ── path_lock_centre_slide_cut_locus ───────────────────────────────────────────────────────────────────────────────
 //
@@ -2106,39 +2106,35 @@ negative_control!(
     )
 );
 
-#[test]
-fn saved_blend_tilt_slice_refuses_nothing() {
-    check_saved_blend(&|g, v, locked| tilt_and_slice(g, v, locked), &|g, b| {
-        (g.tilt_b)(b)
-    });
+#[cfg(feature = "controls")]
+mod saved_blend_tilt_slice_refuses_nothing {
+    use super::*;
+
+    negative_control!(
+        saved_blend_tilt_slice,
+        "the reopened frame refusing the tilt, as a blend view did before its ends were reached",
+        expected = "refuses the tilt",
+        check_saved_blend(
+            &|_, v, _| Segment::slice(v, &e(4, 1.0), 0.1).map(|s| s.b().clone()),
+            &|g, b| (g.tilt_b)(b)
+        )
+    );
 }
 
-negative_control!(
-    saved_blend_tilt_slice_refuses_nothing,
-    "the reopened frame refusing the tilt, as a blend view did before its ends were reached",
-    expected = "refuses the tilt",
-    check_saved_blend(
-        &|_, v, _| Segment::slice(v, &e(4, 1.0), 0.1).map(|s| s.b().clone()),
-        &|g, b| (g.tilt_b)(b)
-    )
-);
+#[cfg(feature = "controls")]
+mod saved_blend_tilt_slice_own_centres {
+    use super::*;
 
-#[test]
-fn saved_blend_tilt_slice_own_centres() {
-    check_saved_blend(&|g, v, locked| tilt_and_slice(g, v, locked), &|g, b| {
-        (g.tilt_b)(b)
-    });
+    negative_control!(
+        saved_blend_tilt_slice,
+        "without a lock, both ends turned about one shared point: B's tilt about A's centre pixel's address",
+        expected = "has not turned about its own centre",
+        check_saved_blend(&|g, v, locked| tilt_and_slice(g, v, locked), &|g, b| {
+            let shared = View { pin: Some(Pin::at(b, 0.3, 0.65)), ..b.clone() };
+            (g.tilt_b)(&shared)
+        })
+    );
 }
-
-negative_control!(
-    saved_blend_tilt_slice_own_centres,
-    "without a lock, both ends turned about one shared point: B's tilt about A's centre pixel's address",
-    expected = "has not turned about its own centre",
-    check_saved_blend(&|g, v, locked| tilt_and_slice(g, v, locked), &|g, b| {
-        let shared = View { pin: Some(Pin::at(b, 0.3, 0.65)), ..b.clone() };
-        (g.tilt_b)(&shared)
-    })
-);
 
 // ── path_lock_round_trip_slides ────────────────────────────────────────────────────────────────────────────────────
 //
@@ -2567,31 +2563,31 @@ negative_control!(
     ))
 );
 
-// ── path_lock_centre_slide_nearest ─────────────────────────────────────────────────────────────────────────────────
+// ── path_lock_centre_slide ─────────────────────────────────────────────────────────────────────────────────
 //
 // `path_lock_centre_slide`'s check again, to host the control of its `s = 1` assert: the end placed at another chart
 // point than B's nearest, which must fail it.
 
-#[test]
-fn path_lock_centre_slide_nearest() {
-    check_slide(&own);
-}
+#[cfg(feature = "controls")]
+mod path_lock_centre_slide_nearest {
+    use super::*;
 
-negative_control!(
-    path_lock_centre_slide_nearest,
-    "s = 1 placed at another chart point of B, 0.1 of the window from its nearest point",
-    expected = "is not B's nearest point",
-    check_slide(&|seg, s| match s == 1.0 {
-        true => {
-            let b = seg.b();
-            let at = pin(b);
-            let x = b.sim.chart.window.at(at[0], at[1]);
-            let h = b.sim.chart.window.half;
-            anchor::place(b, at, [x[0] + 0.1 * h[0], x[1] + 0.1 * h[1]])
-        }
-        false => own(seg, s),
-    })
-);
+    negative_control!(
+        path_lock_centre_slide,
+        "s = 1 placed at another chart point of B, 0.1 of the window from its nearest point",
+        expected = "is not B's nearest point",
+        check_slide(&|seg, s| match s == 1.0 {
+            true => {
+                let b = seg.b();
+                let at = pin(b);
+                let x = b.sim.chart.window.at(at[0], at[1]);
+                let h = b.sim.chart.window.half;
+                anchor::place(b, at, [x[0] + 0.1 * h[0], x[1] + 0.1 * h[1]])
+            }
+            false => own(seg, s),
+        })
+    );
+}
 
 // ── path_lock_centre_latent_hold_checked ───────────────────────────────────────────────────────────────────────────
 //
@@ -2704,36 +2700,37 @@ negative_control!(
     check_share_from_slice(&|b, s| b.at_keeping_cache(s).expect("a share"))
 );
 
-// ── path_lock_round_trip_slides_slice_continuous ───────────────────────────────────────────────────────────────────
+// ── path_lock_round_trip_slides_slice ───────────────────────────────────────────────────────────────────
 //
 // `path_lock_round_trip_slides_slice`'s check again, to host a control that reaches its continuity assert alone: one mid
 // frame of the slice with B snapped elsewhere (0.2 of the window from its nearest point), unlabelled as holding. (A snap
 // to the nearest point itself measured no jump here: at the share 0.4 it is near the slide's own placement.)
 
-#[test]
-fn path_lock_round_trip_slides_slice_continuous() {
-    check_slide_through_slice(&|v, _| v);
-}
+#[cfg(feature = "controls")]
+mod path_lock_round_trip_slides_slice_continuous {
+    use super::*;
 
-negative_control!(
-    path_lock_round_trip_slides_slice_continuous,
-    "an unlabelled snap of B at one mid frame of the slice, no hold",
-    expected = "the slide jumps across the slice",
-    check_slide_through_slice(&|v, u| {
-        if u != 0.5 {
-            return v;
-        }
-        let b = blend_of(&v);
-        let (a_end, b_end) = (b.a.clone(), b.b.clone());
-        let at = pin(&a_end);
-        let shown = state(anchor::state_at(&a_end, &rest_leaves(), at).expect("a pixel")).ic;
-        let near = anchor::nearest(&b_end, &rest_leaves(), at, &Anchor::of(&shown, false))
-            .expect("a nearest point");
-        let h = b_end.sim.chart.window.half;
-        let snapped = anchor::placed(&b_end, at, [near.x[0] + 0.2 * h[0], near.x[1] + 0.2 * h[1]]);
-        View::blend(b.with_ends(a_end, snapped).reholding(false))
-    })
-);
+    negative_control!(
+        path_lock_round_trip_slides_slice,
+        "an unlabelled snap of B at one mid frame of the slice, no hold",
+        expected = "the slide jumps across the slice",
+        check_slide_through_slice(&|v, u| {
+            if u != 0.5 {
+                return v;
+            }
+            let b = blend_of(&v);
+            let (a_end, b_end) = (b.a.clone(), b.b.clone());
+            let at = pin(&a_end);
+            let shown = state(anchor::state_at(&a_end, &rest_leaves(), at).expect("a pixel")).ic;
+            let near = anchor::nearest(&b_end, &rest_leaves(), at, &Anchor::of(&shown, false))
+                .expect("a nearest point");
+            let h = b_end.sim.chart.window.half;
+            let snapped =
+                anchor::placed(&b_end, at, [near.x[0] + 0.2 * h[0], near.x[1] + 0.2 * h[1]]);
+            View::blend(b.with_ends(a_end, snapped).reholding(false))
+        })
+    );
+}
 
 // ── path_lock_tolerance_window: the lock's tolerance over the whole window on the gate's pairs ────────────────────────
 //
@@ -3500,26 +3497,26 @@ negative_control!(
     check_rule(&|w| proposal(2.0 * w))
 );
 
-// ── path_lock_tolerance_window_finite ──────────────────────────────────────────────────────────────────────────────
+// ── path_lock_tolerance_window_refusals ──────────────────────────────────────────────────────────────────────────────
 //
 // The sweep's non-finite readings on their own, to host a control that reaches them: the window's four corners on the
 // three hold pairs, 4 frames per segment. Pass: every reading finite, no refusal. Control: every stored state read with a
 // NaN first mass, whose drift `phys` returns as NaN; it must be counted as a refusal, not dropped by the reductions.
 
-#[test]
-fn path_lock_tolerance_window_finite() {
-    check_tolerance_window(2, &[0, 1, 2], 4, &|x| x);
-}
+#[cfg(feature = "controls")]
+mod path_lock_tolerance_window_finite {
+    use super::*;
 
-negative_control!(
-    path_lock_tolerance_window_finite,
-    "every stored state read with a NaN first mass",
-    expected = "a non-finite drift",
-    check_tolerance_window(2, &[0, 1, 2], 4, &|mut x| {
-        x.m[0] = f64::NAN;
-        x
-    })
-);
+    negative_control!(
+        path_lock_tolerance_window_refusals,
+        "every stored state read with a NaN first mass",
+        expected = "a non-finite drift",
+        check_tolerance_window(2, &[0, 1, 2], 4, &|mut x| {
+            x.m[0] = f64::NAN;
+            x
+        })
+    );
+}
 
 // ── path_lock_solve_floor: criterion C1's measurement ──────────────────────────────────────────────────────────────
 //

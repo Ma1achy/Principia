@@ -2811,7 +2811,7 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
     }
 
     #[test]
-    fn stain_renderstate_roundtrip() {
+    fn stain_renderstate_roundtrip_full_graph() {
         let g = full();
         // The graph is not the default: it carries ids past the backbone, wires and a param.
         assert!(g.nodes().count() >= 6 && g.wires().len() >= 6);
@@ -2820,7 +2820,7 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
     }
 
     negative_control!(
-        stain_renderstate_roundtrip,
+        stain_renderstate_roundtrip_full_graph,
         "a param changed in the text fails the round trip",
         expected = "did not round-trip",
         check_round_trip(full(), true)

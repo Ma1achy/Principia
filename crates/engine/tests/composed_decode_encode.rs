@@ -298,65 +298,65 @@ negative_control!(
     check(Mode::DecodeDirect)
 );
 
-#[test]
-fn composed_decode_encode_inverse_route() {
-    check(Mode::Plain);
+#[cfg(feature = "controls")]
+mod composed_decode_encode_inverse_route {
+    use super::*;
+
+    negative_control!(
+        composed_decode_encode,
+        "an inverse called directly beside the composed chart",
+        expected = "not every call through the composition",
+        check(Mode::LookupDirect)
+    );
 }
 
-negative_control!(
-    composed_decode_encode_inverse_route,
-    "an inverse called directly beside the composed chart",
-    expected = "not every call through the composition",
-    check(Mode::LookupDirect)
-);
+#[cfg(feature = "controls")]
+mod composed_decode_encode_encode_route {
+    use super::*;
 
-#[test]
-fn composed_decode_encode_encode_route() {
-    check(Mode::Plain);
+    negative_control!(
+        composed_decode_encode,
+        "an encode called directly beside the composed chart",
+        expected = "not every call through the composition",
+        check(Mode::EncodeDirect)
+    );
 }
 
-negative_control!(
-    composed_decode_encode_encode_route,
-    "an encode called directly beside the composed chart",
-    expected = "not every call through the composition",
-    check(Mode::EncodeDirect)
-);
+#[cfg(feature = "controls")]
+mod composed_decode_encode_partial_route {
+    use super::*;
 
-#[test]
-fn composed_decode_encode_partial_route() {
-    check(Mode::Plain);
+    negative_control!(
+        composed_decode_encode,
+        "a partial lookup called directly beside the composed chart",
+        expected = "not every call through the composition",
+        check(Mode::PartialDirect)
+    );
 }
 
-negative_control!(
-    composed_decode_encode_partial_route,
-    "a partial lookup called directly beside the composed chart",
-    expected = "not every call through the composition",
-    check(Mode::PartialDirect)
-);
+#[cfg(feature = "controls")]
+mod composed_decode_encode_ingest_route {
+    use super::*;
 
-#[test]
-fn composed_decode_encode_ingest_route() {
-    check(Mode::Plain);
+    negative_control!(
+        composed_decode_encode,
+        "an ingest called directly beside the composed chart",
+        expected = "not every call through the composition",
+        check(Mode::IngestDirect)
+    );
 }
 
-negative_control!(
-    composed_decode_encode_ingest_route,
-    "an ingest called directly beside the composed chart",
-    expected = "not every call through the composition",
-    check(Mode::IngestDirect)
-);
+#[cfg(feature = "controls")]
+mod composed_decode_encode_digest {
+    use super::*;
 
-#[test]
-fn composed_decode_encode_digest() {
-    check(Mode::Plain);
+    negative_control!(
+        composed_decode_encode,
+        "one mantissa bit of a stored word flipped",
+        expected = "not every call through the composition",
+        check(Mode::FlippedWord)
+    );
 }
-
-negative_control!(
-    composed_decode_encode_digest,
-    "one mantissa bit of a stored word flipped",
-    expected = "not every call through the composition",
-    check(Mode::FlippedWord)
-);
 
 /// The latent chart's saved planes, through the composition: the stored digest's words.
 #[test]

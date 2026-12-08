@@ -191,34 +191,34 @@ negative_control!(
         ..Rules::BUILT
     })
 );
-#[test]
-fn prim_rejected_alias() {
-    check_rejected(Rules::BUILT);
-}
+#[cfg(feature = "controls")]
+mod prim_rejected_alias {
+    use super::*;
 
-negative_control!(
-    prim_rejected_alias,
-    "(h, K_dil) removed from the table",
-    expected = "refused by the table",
-    check_rejected(Rules {
-        table: without_h_k_dil,
-        ..Rules::BUILT
-    })
-);
-#[test]
-fn prim_rejected_gallery_pair() {
-    check_rejected(Rules::BUILT);
+    negative_control!(
+        prim_rejected,
+        "(h, K_dil) removed from the table",
+        expected = "refused by the table",
+        check_rejected(Rules {
+            table: without_h_k_dil,
+            ..Rules::BUILT
+        })
+    );
 }
+#[cfg(feature = "controls")]
+mod prim_rejected_gallery_pair {
+    use super::*;
 
-negative_control!(
-    prim_rejected_gallery_pair,
-    "(L_z, E) added to the table: the gallery's own chart is refused",
-    expected = "refused by the table",
-    check_rejected(Rules {
-        table: with_l_z_e,
-        ..Rules::BUILT
-    })
-);
+    negative_control!(
+        prim_rejected,
+        "(L_z, E) added to the table: the gallery's own chart is refused",
+        expected = "refused by the table",
+        check_rejected(Rules {
+            table: with_l_z_e,
+            ..Rules::BUILT
+        })
+    );
+}
 
 // ── The under-hold table is complete ──────────────────────────────────────────────────────────────────────────────
 

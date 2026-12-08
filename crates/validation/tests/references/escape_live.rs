@@ -212,17 +212,17 @@ negative_control!(
     check_score(Mode::Live, 15.0)
 );
 
-#[test]
-fn escape_live_path_end() {
-    check_score(Mode::Stop, 15.0);
-}
+#[cfg(feature = "controls")]
+mod escape_live_path_end {
+    use super::*;
 
-negative_control!(
-    escape_live_path_end,
-    "the orbit's path never ending",
-    expected = "path end",
-    check_score(Mode::Stop, f64::INFINITY)
-);
+    negative_control!(
+        escape_live_score,
+        "the orbit's path never ending",
+        expected = "path end",
+        check_score(Mode::Stop, f64::INFINITY)
+    );
+}
 
 fn rule_score(stays: &[f64], never: usize, wrong: usize) -> Score {
     Score {

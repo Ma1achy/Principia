@@ -350,41 +350,41 @@ negative_control!(
     check_round_trip(Break::FactorInInverse)
 );
 
-#[test]
-fn virial_descriptor_round_trip_above_floor() {
-    check_round_trip(Break::None);
+#[cfg(feature = "controls")]
+mod virial_descriptor_round_trip_above_floor {
+    use super::*;
+
+    negative_control!(
+        virial_descriptor_round_trip,
+        "the warped row at Q₀ = 0 and a held L_z ≠ 0 read as the state's own ratio",
+        expected = "forward(inverse(x))",
+        check_round_trip(Break::StateRatioAtZero)
+    );
 }
 
-negative_control!(
-    virial_descriptor_round_trip_above_floor,
-    "the warped row at Q₀ = 0 and a held L_z ≠ 0 read as the state's own ratio",
-    expected = "forward(inverse(x))",
-    check_round_trip(Break::StateRatioAtZero)
-);
+#[cfg(feature = "controls")]
+mod virial_descriptor_round_trip_bottom {
+    use super::*;
 
-#[test]
-fn virial_descriptor_round_trip_bottom() {
-    check_round_trip(Break::None);
+    negative_control!(
+        virial_descriptor_round_trip,
+        "the Q₀ = 0 form on a Q₀ > 0 axis, where Q₀ ≥ Q_min(U)",
+        expected = "forward(inverse(x))",
+        check_round_trip(Break::ZeroFormAtPositive)
+    );
 }
 
-negative_control!(
-    virial_descriptor_round_trip_bottom,
-    "the Q₀ = 0 form on a Q₀ > 0 axis, where Q₀ ≥ Q_min(U)",
-    expected = "forward(inverse(x))",
-    check_round_trip(Break::ZeroFormAtPositive)
-);
+#[cfg(feature = "controls")]
+mod virial_descriptor_round_trip_holds {
+    use super::*;
 
-#[test]
-fn virial_descriptor_round_trip_holds() {
-    check_round_trip(Break::None);
+    negative_control!(
+        virial_descriptor_round_trip,
+        "the row's own inverse, a scale solve, in place of the chart's decode",
+        expected = "not the held",
+        check_round_trip(Break::ScaleSolve)
+    );
 }
-
-negative_control!(
-    virial_descriptor_round_trip_holds,
-    "the row's own inverse, a scale solve, in place of the chart's decode",
-    expected = "not the held",
-    check_round_trip(Break::ScaleSolve)
-);
 
 // ── The descriptor, the refusals, the label, the mark and the readout ────────────────────────────────────────────────
 

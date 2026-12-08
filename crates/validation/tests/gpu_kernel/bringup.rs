@@ -2,7 +2,7 @@
 //! `bringup::write_pattern`, compiled by rust-gpu and translated to WGSL by `cargo xtask build-kernel`, dispatched over
 //! the synthetic flat layout through the engine's bring-up dispatch, writes Appendix A's pattern, read back through the
 //! generated unpack and by its raw words. It needs the built kernel, so it runs in CI's `gpu-kernel` job
-//! (`.config/nextest.toml`; RQ-222). `bringup_check_native` checks the readback check itself on the CPU, against the
+//! (`.config/nextest.toml`; RQ-222). `bringup_check_refuses_a_slot_off` checks the readback check itself on the CPU, against the
 //! kernel's native writer.
 
 use engine::bringup::gpu;
@@ -77,7 +77,7 @@ fn check_native(writer: fn(u32) -> SimStateFTLE) {
 /// The readback check itself, on the CPU: it passes the native writer's pattern and refuses it one slot off, so a
 /// check that passes everything fails here, without the built kernel.
 #[test]
-fn bringup_check_native() {
+fn bringup_check_refuses_a_slot_off() {
     check_native(kernel::bringup::pattern::<f32>);
     for i in [0, 77] {
         assert!(
@@ -88,7 +88,7 @@ fn bringup_check_native() {
 }
 
 negative_control!(
-    bringup_check_native,
+    bringup_check_refuses_a_slot_off,
     "the pattern written one slot off must fail the check (pitfalls §9)",
     expected = "not the bring-up pattern's",
     check_native(one_slot_off)

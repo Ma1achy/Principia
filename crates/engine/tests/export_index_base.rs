@@ -95,6 +95,25 @@ negative_control!(
     }
 );
 
+#[cfg(feature = "controls")]
+mod export_header_states_the_base {
+    use super::*;
+
+    negative_control!(
+        export_index_base_header_states_the_base,
+        "a decoder whose dmin_pair doc drops \"0-based\" fails",
+        expected = "`dmin_pair`'s doc in the decoder's header",
+        {
+            let source = SOURCE.replace(
+                "/// Index base: pair id, 0-based; pair k is the side opposite body k; 3 unset.",
+                "/// Index base: the pair; 3 unset.",
+            );
+            assert_ne!(source, SOURCE, "the control's edit did not apply");
+            check_header(&INDEX_BASES, &source);
+        }
+    );
+}
+
 /// The pair id of the collision of bodies `a` and `b`, by the ledger's pair map: the side opposite the third body.
 fn pair_of(a: u32, b: u32) -> u32 {
     let pairs = ledger::payload::pair_bodies();
@@ -229,7 +248,7 @@ negative_control!(
 ///
 /// Each test has its negative control.
 mod index_base_checks {
-    use engine::export::{decode, Decoded, INDEX_BASES};
+    use engine::export::{decode, Decoded};
     use kernel::payload::*;
     use ledger::gen::{export, generate, GenError};
     use ledger::schema::{EntryBuilder, IndexBase, Indexed, Ledger, Location};
@@ -336,59 +355,6 @@ mod index_base_checks {
         ("r_sh", &[BODY]),
         ("p_sh", &[BODY]),
     ];
-
-    /// Checks the schema and the source: each indexed field's schema text holds its bases, and the doc block just above
-    /// its member in `source` holds them too.
-    fn check_header(schema: &[(&str, &str)], source: &str) {
-        let lines: Vec<&str> = source.lines().collect();
-        for (field, bases) in INDEXED {
-            let text = schema
-                .iter()
-                .find(|(f, _)| *f == field)
-                .map(|&(_, t)| t)
-                .unwrap_or_else(|| panic!("the decoder's schema states no base for `{field}`"));
-            let at = lines
-                .iter()
-                .position(|l| l.trim().starts_with(&format!("pub {field}:")))
-                .unwrap_or_else(|| panic!("the decoder has no member `{field}`"));
-            let doc: String = lines[..at]
-                .iter()
-                .rev()
-                .take_while(|l| l.trim_start().starts_with("///"))
-                .copied()
-                .collect::<Vec<_>>()
-                .join(" ");
-            for base in bases {
-                assert!(
-                    text.contains(base),
-                    "`{field}`'s schema text `{text}` does not state \"{base}\""
-                );
-                assert!(
-                    doc.contains(base),
-                    "`{field}`'s doc `{doc}` does not state \"{base}\""
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn export_header_states_the_base() {
-        check_header(&INDEX_BASES, SOURCE);
-    }
-
-    negative_control!(
-        export_header_states_the_base,
-        "a decoder whose dmin_pair doc drops \"0-based\" fails",
-        expected = "`dmin_pair`'s doc",
-        {
-            let source = SOURCE.replace(
-                "/// Index base: pair id, 0-based; pair k is the side opposite body k; 3 unset.",
-                "/// Index base: the pair; 3 unset.",
-            );
-            assert_ne!(source, SOURCE, "the control's edit did not apply");
-            check_header(&INDEX_BASES, &source);
-        }
-    );
 
     // ── Generated, not hand-written ─────────────────────────────────────────────────────────────────────────────────────
 

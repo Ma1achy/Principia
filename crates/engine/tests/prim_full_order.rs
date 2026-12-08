@@ -183,17 +183,17 @@ negative_control!(
     check_l_com(Build::Centroid, true)
 );
 
-#[test]
-fn prim_tm_l_com_weighted() {
-    check_l_com(Build::Rows, true);
-}
+#[cfg(feature = "controls")]
+mod prim_tm_l_com_weighted {
+    use super::*;
 
-negative_control!(
-    prim_tm_l_com_weighted,
-    "an unweighted sum of R × V: not zero for the true family",
-    expected = "L_com not zero",
-    check_l_com(Build::Rows, false)
-);
+    negative_control!(
+        prim_tm_l_com,
+        "an unweighted sum of R × V: not zero for the true family",
+        expected = "L_com not zero",
+        check_l_com(Build::Rows, false)
+    );
+}
 
 // ── Overlays ─────────────────────────────────────────────────────────────────────────────────────────────────────
 

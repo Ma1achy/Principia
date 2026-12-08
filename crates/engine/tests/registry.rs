@@ -408,41 +408,41 @@ negative_control!(
 );
 
 /// The other controls, each its own test so each has its own control.
-#[test]
-fn combination_class_binary_phase() {
-    check_combination_class(Break::None);
+#[cfg(feature = "controls")]
+mod combination_class_binary_phase {
+    use super::*;
+
+    negative_control!(
+        combination_class,
+        "a row with an inverse naming a binary phase refused",
+        expected = "a row with an inverse naming it registers",
+        check_combination_class(Break::BinaryPhaseRefused)
+    );
 }
 
-negative_control!(
-    combination_class_binary_phase,
-    "a row with an inverse naming a binary phase refused",
-    expected = "a row with an inverse naming it registers",
-    check_combination_class(Break::BinaryPhaseRefused)
-);
+#[cfg(feature = "controls")]
+mod combination_class_general_solve {
+    use super::*;
 
-#[test]
-fn combination_class_general_solve() {
-    check_combination_class(Break::None);
+    negative_control!(
+        combination_class,
+        "the general solve reported as a registered numerical inverse",
+        expected = "not the general numerical solve",
+        check_combination_class(Break::GeneralAsNumerical)
+    );
 }
 
-negative_control!(
-    combination_class_general_solve,
-    "the general solve reported as a registered numerical inverse",
-    expected = "not the general numerical solve",
-    check_combination_class(Break::GeneralAsNumerical)
-);
+#[cfg(feature = "controls")]
+mod combination_class_size_only {
+    use super::*;
 
-#[test]
-fn combination_class_size_only() {
-    check_combination_class(Break::None);
+    negative_control!(
+        combination_class,
+        "a size-only typed combination accepted",
+        expected = "a size-only typed combination is refused SizeOnly",
+        check_combination_class(Break::SizeOnlyAccepted)
+    );
 }
-
-negative_control!(
-    combination_class_size_only,
-    "a size-only typed combination accepted",
-    expected = "a size-only typed combination is refused SizeOnly",
-    check_combination_class(Break::SizeOnlyAccepted)
-);
 
 // ── pair_table_complete ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -582,17 +582,17 @@ fn with_e_lz(a: &str, b: &str) -> bool {
     same_quantity(a, b) || matches!((a, b), ("E", "L_z") | ("L_z", "E"))
 }
 
-#[test]
-fn pair_table_complete_rank_two() {
-    check_pair_table(same_quantity);
-}
+#[cfg(feature = "controls")]
+mod pair_table_complete_rank_two {
+    use super::*;
 
-negative_control!(
-    pair_table_complete_rank_two,
-    "a rank-2 pair, (E, L_z), added to the table",
-    expected = "the pair table disagrees with the rank",
-    check_pair_table(with_e_lz)
-);
+    negative_control!(
+        pair_table_complete,
+        "a rank-2 pair, (E, L_z), added to the table",
+        expected = "the pair table disagrees with the rank",
+        check_pair_table(with_e_lz)
+    );
+}
 
 #[test]
 fn pair_table_refuses() {
@@ -1355,33 +1355,33 @@ negative_control!(
     }
 );
 
-#[test]
-fn round_trip_complete_added() {
-    check_round_trips(&Registry::standard(), &CASES, false);
+#[cfg(feature = "controls")]
+mod round_trip_complete_added {
+    use super::*;
+
+    negative_control!(
+        round_trip_complete,
+        "an inverse added with no case",
+        expected = "rows with an inverse and no case",
+        check_round_trips(
+            &Registry::with([fixed_k()]).expect("the row"),
+            &CASES,
+            false
+        )
+    );
 }
 
-negative_control!(
-    round_trip_complete_added,
-    "an inverse added with no case",
-    expected = "rows with an inverse and no case",
-    check_round_trips(
-        &Registry::with([fixed_k()]).expect("the row"),
-        &CASES,
-        false
-    )
-);
+#[cfg(feature = "controls")]
+mod round_trip_complete_direction {
+    use super::*;
 
-#[test]
-fn round_trip_complete_direction() {
-    check_round_trips(&Registry::standard(), &CASES, false);
+    negative_control!(
+        round_trip_complete,
+        "a K case with its momentum direction wrong",
+        expected = "K: its Holds read back off",
+        check_round_trips(&Registry::standard(), &CASES, true)
+    );
 }
-
-negative_control!(
-    round_trip_complete_direction,
-    "a K case with its momentum direction wrong",
-    expected = "K: its Holds read back off",
-    check_round_trips(&Registry::standard(), &CASES, true)
-);
 
 // ── primitive_class ───────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1480,18 +1480,18 @@ negative_control!(
     check_classes(&changed("K", |r| r.class = Class::Conserved(Exactness::Exact)))
 );
 
-#[test]
-fn primitive_class_functional() {
-    check_classes(&Registry::standard());
-}
+#[cfg(feature = "controls")]
+mod primitive_class_functional {
+    use super::*;
 
-negative_control!(
-    primitive_class_functional,
-    "a functional accepted: the minimum separation declared a state row",
-    expected = "a functional refused as an axis",
-    check_classes(&changed("minimum separation over the run", |r| r.class =
-        Class::State))
-);
+    negative_control!(
+        primitive_class,
+        "a functional accepted: the minimum separation declared a state row",
+        expected = "a functional refused as an axis",
+        check_classes(&changed("minimum separation over the run", |r| r.class =
+            Class::State))
+    );
+}
 
 // ── combination_class_forward ────────────────────────────────────────────────────────────────────────────────────
 

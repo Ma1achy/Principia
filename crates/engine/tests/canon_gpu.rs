@@ -2020,7 +2020,7 @@ mod canonicaliser_families {
     }
 
     #[test]
-    fn canonicaliser_branches_agree() {
+    fn canonicaliser_mirror_branches_agree() {
         let h = GpuHarness::new().expect("a GPU device");
         let mut failures = Vec::new();
         for (name, states) in families() {
@@ -2030,7 +2030,7 @@ mod canonicaliser_families {
             let lower = cpu.iter().filter(|c| below(c)).count();
             let clamped = cpu.iter().filter(|c| c.clamped).count();
             eprintln!(
-            "canonicaliser_branches_agree {name}: {} states, CPU-f32 below ρ̃ {lower}, clamped {clamped}",
+            "canonicaliser_mirror_branches_agree {name}: {} states, CPU-f32 below ρ̃ {lower}, clamped {clamped}",
             states.len()
         );
             if name == "coincident" {
@@ -2055,7 +2055,7 @@ mod canonicaliser_families {
     }
 
     negative_control!(
-    canonicaliser_branches_agree,
+    canonicaliser_mirror_branches_agree,
     "a GPU output with the old mirror step left in, which reflects the generic states below ρ̃, must fail",
     expected = "the branches differ on identical inputs",
     {
@@ -2531,7 +2531,7 @@ mod canonicaliser_edge_families {
     }
 
     #[test]
-    fn canonicaliser_branches_agree() {
+    fn canonicaliser_skip_and_guard_branches_agree() {
         let h = GpuHarness::new().expect("a GPU device");
         let mut failures = Vec::new();
         let mut summary = Vec::new();
@@ -2552,14 +2552,14 @@ mod canonicaliser_edge_families {
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
         println!(
-            "canonicaliser_branches_agree on {}: the same skip and guard; {}",
+            "canonicaliser_skip_and_guard_branches_agree on {}: the same skip and guard; {}",
             h.adapter_info().name,
             summary.join("; ")
         );
     }
 
     negative_control!(
-    canonicaliser_branches_agree,
+    canonicaliser_skip_and_guard_branches_agree,
     "the CPU's result for the state at 1 + τ_I read against the GPU's for the state just above it differs in the \
      skip, so the comparison must fail",
     expected = "differ on",

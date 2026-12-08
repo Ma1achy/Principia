@@ -2399,7 +2399,7 @@ mod navigation_checks {
     }
 
     #[test]
-    fn oblique_slice_record_raw_tilts_replace() {
+    fn oblique_slice_record_raw_tilts_replace_every_plane() {
         for p in planes() {
             let six = hidden(&p).unwrap();
             let (d1, d2) = (six[0].direction, six[2].direction);
@@ -2429,7 +2429,7 @@ mod navigation_checks {
     }
 
     negative_control!(
-        oblique_slice_record_raw_tilts_replace,
+        oblique_slice_record_raw_tilts_replace_every_plane,
         "a constructor committed to the first tilt composes",
         expected = "two raw tilts composed",
         {

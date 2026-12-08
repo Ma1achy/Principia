@@ -35,39 +35,39 @@ negative_control!(
     }
 );
 
-#[test]
-fn chazy_burrau_the_last_label_is_he() {
-    check(&burrau());
+#[cfg(feature = "controls")]
+mod chazy_burrau_the_last_label_is_he {
+    use super::*;
+
+    negative_control!(
+        chazy_burrau_ends_he_with_no_dispersal_label,
+        "a run cut before its escape settles (its last step excursion) fails",
+        expected = "not HE",
+        {
+            let mut r = burrau();
+            let last = r.labels.len() - 1;
+            r.labels[last].0 = kernel::chazy::Motion::Excursion;
+            check(&r)
+        }
+    );
 }
 
-negative_control!(
-    chazy_burrau_the_last_label_is_he,
-    "a run cut before its escape settles (its last step excursion) fails",
-    expected = "not HE",
-    {
-        let mut r = burrau();
-        let last = r.labels.len() - 1;
-        r.labels[last].0 = kernel::chazy::Motion::Excursion;
-        check(&r)
-    }
-);
+#[cfg(feature = "controls")]
+mod chazy_burrau_the_escaper_is_the_lightest_body {
+    use super::*;
 
-#[test]
-fn chazy_burrau_the_escaper_is_the_lightest_body() {
-    check(&burrau());
+    negative_control!(
+        chazy_burrau_ends_he_with_no_dispersal_label,
+        "an escaper that is not the lightest body fails",
+        expected = "not the lightest",
+        {
+            let mut r = burrau();
+            let last = r.labels.len() - 1;
+            r.labels[last].1 = (r.lightest as u32 + 1) % 3;
+            check(&r)
+        }
+    );
 }
-
-negative_control!(
-    chazy_burrau_the_escaper_is_the_lightest_body,
-    "an escaper that is not the lightest body fails",
-    expected = "not the lightest",
-    {
-        let mut r = burrau();
-        let last = r.labels.len() - 1;
-        r.labels[last].1 = (r.lightest as u32 + 1) % 3;
-        check(&r)
-    }
-);
 
 #[test]
 fn chazy_burrau_a_collision_fails() {

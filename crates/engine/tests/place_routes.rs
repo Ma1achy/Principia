@@ -304,17 +304,17 @@ negative_control!(
     run(Fault::Unrefined)
 );
 
-#[test]
-fn place_routes_one_pixel_off() {
-    run(Fault::None);
-}
+#[cfg(feature = "controls")]
+mod place_routes_one_pixel_off {
+    use super::*;
 
-negative_control!(
-    place_routes_one_pixel_off,
-    "an answer one pixel off must fail the gate",
-    expected = "one pixel off",
-    run(Fault::OnePixelOff)
-);
+    negative_control!(
+        place_routes,
+        "an answer one pixel off must fail the gate",
+        expected = "one pixel off",
+        run(Fault::OnePixelOff)
+    );
+}
 
 // ── The ends ───────────────────────────────────────────────────────────────────────────────────────────────────────
 

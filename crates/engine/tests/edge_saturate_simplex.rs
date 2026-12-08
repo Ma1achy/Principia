@@ -133,23 +133,23 @@ validation::negative_control!(
     }
 );
 
-#[test]
-fn edge_saturate_simplex_masses_positive() {
-    check_past(&resolver(None));
-}
+#[cfg(feature = "controls")]
+mod edge_saturate_simplex_masses_positive {
+    use super::*;
 
-validation::negative_control!(
-    edge_saturate_simplex_masses_positive,
-    "the unmodified formula, whose masses leave the simplex",
-    expected = "past: a mass is not positive",
-    {
-        let c = chart();
-        check_past(&|at| {
-            let (_, r) = c.resolve_decode(at, &Control::default());
-            (c.decode::<Defaults, f64>(at[0], at[1]), r)
-        });
-    }
-);
+    validation::negative_control!(
+        edge_saturate_simplex_past_the_edges,
+        "the unmodified formula, whose masses leave the simplex",
+        expected = "past: a mass is not positive",
+        {
+            let c = chart();
+            check_past(&|at| {
+                let (_, r) = c.resolve_decode(at, &Control::default());
+                (c.decode::<Defaults, f64>(at[0], at[1]), r)
+            });
+        }
+    );
+}
 
 fn check_corner(resolve: Resolve) {
     for at in [

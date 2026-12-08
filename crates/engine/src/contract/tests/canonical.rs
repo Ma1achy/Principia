@@ -1103,12 +1103,12 @@ mod canonical_spec_vectors {
     }
 
     #[test]
-    fn canonical_jcs_rfc8785_vectors() {
+    fn canonical_jcs_rfc8785_section_examples() {
         check_rfc8785_vectors(|v| canonical::json_to_string(v).unwrap());
     }
 
     validation::negative_control!(
-    canonical_jcs_rfc8785_vectors,
+    canonical_jcs_rfc8785_section_examples,
     "serde_json's compact writer (UTF-8 byte key order, its own number format) must fail the vector check",
     expected = "not its published output",
     check_rfc8785_vectors(|v| serde_json::to_string(v).unwrap())

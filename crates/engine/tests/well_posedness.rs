@@ -2206,14 +2206,14 @@ mod chart_descriptors {
     }
 
     #[test]
-    fn well_posedness_double_written_refused() {
+    fn well_posedness_double_written_refused_on_hand_built_charts() {
         for (what, c) in double_written_fixtures() {
             check_double_written(what, c);
         }
     }
 
     negative_control!(
-        well_posedness_double_written_refused,
+        well_posedness_double_written_refused_on_hand_built_charts,
         "the well-posed 2 + 6 fixture is not double-written",
         expected = "not refused",
         check_double_written("2 + 6", two_six(ZAlpha, Z_Q0))
@@ -2240,7 +2240,7 @@ mod chart_descriptors {
     }
 
     #[test]
-    fn well_posedness_under_determined_refused() {
+    fn well_posedness_under_determined_refused_on_hand_built_charts() {
         check_under_determined(
             "a mass coordinate left free",
             hand(
@@ -2302,7 +2302,7 @@ mod chart_descriptors {
     }
 
     negative_control!(
-        well_posedness_under_determined_refused,
+        well_posedness_under_determined_refused_on_hand_built_charts,
         "the well-posed 2 + 6 fixture is not under-determined",
         expected = "not refused",
         check_under_determined("2 + 6", two_six(ZAlpha, Z_Q0), Block::Mass)
@@ -2339,7 +2339,7 @@ mod chart_descriptors {
     }
 
     #[test]
-    fn well_posedness_flags_refused() {
+    fn well_posedness_flags_refused_on_hand_built_charts() {
         let mut c = one_invariant();
         c.d.has_feasibility_boundary = false;
         check_flag_refused("an invariant chart without its feasibility boundary", c);
@@ -2365,7 +2365,7 @@ mod chart_descriptors {
     }
 
     negative_control!(
-        well_posedness_flags_refused,
+        well_posedness_flags_refused_on_hand_built_charts,
         "an invariant chart declaring its boundary is well-declared",
         expected = "a misdeclared flag is not refused",
         check_flag_refused("well-declared", one_invariant())
@@ -2413,7 +2413,7 @@ mod chart_descriptors {
     }
 
     #[test]
-    fn validator_invariant_downstream_refused() {
+    fn validator_invariant_downstream_refused_by_block_sets() {
         // The decoder factorises mass × config × momentum (design axiom 2); the invariants solve into the momenta, the
         // configuration and the masses read as fixed (§ "The four axis kinds", kind 3).
         check_downstream(Block::Momentum, config_mass(), true);
@@ -2431,7 +2431,7 @@ mod chart_descriptors {
     }
 
     negative_control!(
-        validator_invariant_downstream_refused,
+        validator_invariant_downstream_refused_by_block_sets,
         "E into the momenta reading the momenta is not downstream",
         expected = "refused though downstream",
         check_downstream(Block::Momentum, touch(false, true, false), true)
@@ -2461,7 +2461,7 @@ mod chart_descriptors {
     }
 
     #[test]
-    fn validator_invariant_downstream_joint_solve() {
+    fn validator_invariant_downstream_joint_solve_on_hand_built_charts() {
         check_joint(InvariantLE(invariant_params()), true);
         check_joint(InvariantLK(invariant_params()), true);
         // A hand (L_z, E): both into the momenta, the configuration and masses frozen, the seed's 2 DOF.
@@ -2489,7 +2489,7 @@ mod chart_descriptors {
     }
 
     negative_control!(
-        validator_invariant_downstream_joint_solve,
+        validator_invariant_downstream_joint_solve_on_hand_built_charts,
         "a single invariant is not a joint solve",
         expected = "joint solve",
         check_joint(one_invariant(), true)
@@ -2722,12 +2722,12 @@ mod chart_descriptors {
     }
 
     #[test]
-    fn chart_descriptors_conserved_along_flow() {
+    fn chart_descriptors_conserved_along_flow_for_every_invariant_axis() {
         check_conserved(&invariant_axes(), part5);
     }
 
     negative_control!(
-        chart_descriptors_conserved_along_flow,
+        chart_descriptors_conserved_along_flow_for_every_invariant_axis,
         "K read as conserved along the flow",
         expected = "conserved_along_flow",
         check_conserved(&invariant_axes(), |q| match q {
@@ -2831,7 +2831,7 @@ mod chart_descriptors {
     }
 
     #[test]
-    fn chart_descriptors_axis_fields() {
+    fn chart_descriptors_axis_fields_of_every_registered_axis() {
         let axes = all_registered_axes();
         let kinds: Vec<_> = axes.iter().map(|a| a.kind()).collect();
         for k in [
@@ -2849,7 +2849,7 @@ mod chart_descriptors {
     }
 
     negative_control!(
-        chart_descriptors_axis_fields,
+        chart_descriptors_axis_fields_of_every_registered_axis,
         "a reading where a derived-in-block axis carries no residual convention",
         expected = "residual convention",
         for a in &all_registered_axes() {
@@ -2958,7 +2958,7 @@ mod chart_descriptors {
     }
 
     #[test]
-    fn physical_axis_nonlinear() {
+    fn physical_axis_nonlinear_on_hand_built_charts() {
         // A derived quantity (a mass ratio) in place of z_μ2, z_μ1 still held.
         check_nonlinear(
             shipped,
@@ -2986,7 +2986,7 @@ mod chart_descriptors {
     }
 
     negative_control!(
-        physical_axis_nonlinear,
+        physical_axis_nonlinear_on_hand_built_charts,
         "a decode path that always takes the affine slice",
         expected = "did not call Φ",
         check_nonlinear(
@@ -3022,7 +3022,7 @@ mod chart_descriptors {
     }
 
     #[test]
-    fn validate_before_resolve() {
+    fn validate_before_resolve_on_hand_built_charts() {
         // Ill-posed charts of each kind.
         let mut bad: Vec<Hand> = double_written_fixtures()
             .into_iter()
@@ -3108,7 +3108,7 @@ mod chart_descriptors {
     }
 
     negative_control!(
-        validate_before_resolve,
+        validate_before_resolve_on_hand_built_charts,
         "a validation pass that drops the energy target lets (L_z, E) under Some(0) through",
         expected = "an invalid chart reached resolve",
         check_unreachable(no_energy, InvariantLE(invariant_params()), Some(0.0))
