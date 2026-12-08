@@ -806,16 +806,14 @@ pub fn summary_with(sample: &Sample, confirmed_by: Option<&str>) -> String {
         (Some(fate), None) => fate.clone(),
         (None, _) => "undecided".to_owned(),
     };
-    let ftle = sample
-        .ftle
-        .map_or_else(
-            || DASH.to_owned(),
-            |f| {
-                let mark = engine::render::ftle_provisional::statement(confirmed_by)
-                    .map_or("", |_| " (provisional)");
-                format!("{f:.3}{mark}")
-            },
-        );
+    let ftle = sample.ftle.map_or_else(
+        || DASH.to_owned(),
+        |f| {
+            let mark = engine::render::ftle_provisional::statement(confirmed_by)
+                .map_or("", |_| " (provisional)");
+            format!("{f:.3}{mark}")
+        },
+    );
     format!("{fate} · FTLE {ftle} · E₀ {:.3}", sample.e0)
 }
 

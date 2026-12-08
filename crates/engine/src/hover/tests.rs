@@ -765,13 +765,19 @@ fn check_pin(mirror: bool) {
         let z = sample::of(&from, [0.0; 2], 12.0, 12.0).ic;
         let pinned = trace_ic(&k.sim, z, &never).expect("a pinned trace");
         let d = far(&pinned.ic64, &hovered.ic64);
-        assert!(d <= PIN_TOL, "texel {texel:?}: the pinned start is {d:e} off");
+        assert!(
+            d <= PIN_TOL,
+            "texel {texel:?}: the pinned start is {d:e} off"
+        );
         assert_eq!(
             pinned.outcome.map(|o| (o.state, o.detail)),
             hovered.outcome.map(|o| (o.state, o.detail)),
             "texel {texel:?}: the pinned outcome is not the hovered one"
         );
-        assert_eq!(pinned.word, hovered.word, "texel {texel:?}: the pinned word");
+        assert_eq!(
+            pinned.word, hovered.word,
+            "texel {texel:?}: the pinned word"
+        );
     }
 }
 
@@ -809,7 +815,11 @@ fn check_signed(fold: bool) {
         .collect();
     let half = core::f64::consts::FRAC_PI_2;
     assert!(phis[0] < half - 0.1, "φ before the syzygy: {}", phis[0]);
-    assert!((phis[1] - half).abs() < 1e-12, "φ at the syzygy: {}", phis[1]);
+    assert!(
+        (phis[1] - half).abs() < 1e-12,
+        "φ at the syzygy: {}",
+        phis[1]
+    );
     assert!(
         phis[2] > half + 0.1,
         "the path does not cross the equator: φ after the syzygy is {}",

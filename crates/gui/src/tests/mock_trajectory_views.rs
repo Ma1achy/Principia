@@ -805,7 +805,10 @@ fn check_unwrap_agrees(path: &[[f64; 2]]) {
     let before = path.to_vec();
     for p in path {
         let n = on_sphere(*p);
-        let back = [n[1].atan2(n[0]).rem_euclid(std::f64::consts::TAU), n[2].acos()];
+        let back = [
+            n[1].atan2(n[0]).rem_euclid(std::f64::consts::TAU),
+            n[2].acos(),
+        ];
         let (a, b) = (unwrapped_point(rect, *p), unwrapped_point(rect, back));
         assert!(
             (a.x - b.x).abs() < 1e-3 && (a.y - b.y).abs() < 1e-3,
@@ -816,7 +819,10 @@ fn check_unwrap_agrees(path: &[[f64; 2]]) {
     }
     assert_eq!(path, before, "orbiting changed the stored path");
     let half = std::f64::consts::FRAC_PI_2;
-    let heights: Vec<f64> = path.iter().map(|p| unwrapped_point(rect, *p).y as f64).collect();
+    let heights: Vec<f64> = path
+        .iter()
+        .map(|p| unwrapped_point(rect, *p).y as f64)
+        .collect();
     assert!(
         path[0][1] < half - 0.05
             && (path[1][1] - half).abs() < 1e-9
