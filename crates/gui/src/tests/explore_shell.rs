@@ -106,6 +106,7 @@ fn bar_on(
         f3_fill: F3Fill::Extend,
         home_dimmed: None,
         refused,
+        lines: &crate::explore::lines::LinesState::default(),
     };
     let mut output = None;
     for _ in 0..2 {
@@ -266,8 +267,9 @@ fn explore_shell_every_breadcrumb_is_clear_of_the_mode_switch() {
 #[test]
 fn explore_shell_a_cut_breadcrumbs_accessible_name_is_whole() {
     let mut app = mock_app();
-    // 1350 points wide, where the path is cut to its last crumb; at the capture's 1440 it is whole.
-    let mut h = Headless::new(crate::capture::SIZE, 1.6);
+    // The least window is narrow enough to cut the path to its last crumb; at the capture's 1440 points it is whole.
+    let least = crate::layout::LEAST_WINDOW.map(|side| (side * 1.5).ceil() as u32);
+    let mut h = Headless::new(least, 1.5);
     let _ = h.frame(&mut app, Vec::new());
     for key in [Key::Tab, Key::Enter, Key::ArrowRight, Key::ArrowRight]
         .into_iter()
@@ -278,7 +280,13 @@ fn explore_shell_a_cut_breadcrumbs_accessible_name_is_whole() {
     }
     let whole = "Top bar › Overlays ▾ › Burrau lattice (primitive triples)";
     let output = h.frame(&mut app, Vec::new());
-    let cut = "… › Burrau lattice (primitive triples)";
+    // The bar's room cuts the path from the left: the drawn text starts with the cut mark and ends at the last crumb.
+    let drawn_cut = painted(&output)
+        .iter()
+        .map(|(p, ..)| p.clone())
+        .find(|p| p.starts_with("… › ") && p.ends_with("Burrau lattice (primitive triples)"))
+        .expect("a cut breadcrumb drawn");
+    let cut = drawn_cut.as_str();
     let drawn = |t: &str| assert!(painted(&output).iter().any(|(p, ..)| p == t), "no `{t}`");
     drawn(cut);
     rejects("the whole breadcrumb drawn", || drawn(whole));

@@ -525,7 +525,7 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
   simplex's background and hatch at the same pixels, and F3's Fit mode (TASK-M8-46)
 - Traces on the line system: the hover, pinned and kept traces drawn by §8, shared with the orbit viewer
   (TASK-M8-49)
-- Lines ▾, its editors, the axes and presets, Grid, t_end and class edges out of Overlays, and lines in the
+- Overlays ▾'s lines groups, its editors, the axes and presets, Grid, t_end and class edges out of Overlays, and lines in the
   exported view state (TASK-M8-50)
 - The line system's open questions as R-509 rules them: the stain's expression syntax and the ledger's fields, the
   trace fade's proxy, trace labels winning, Screen contour the default (TASK-M8-51)

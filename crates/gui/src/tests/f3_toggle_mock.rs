@@ -47,8 +47,8 @@ fn f3_toggle_mock_figure_identical_underneath() {
     let rect = figure_px();
     assert_eq!(
         rect,
-        [564, 73, 1596, 996],
-        "the figure's rect is 01_main.png's figure box, less its axis strips (16 points each) and its header strip (20 \
+        [594, 73, 1596, 978],
+        "the figure's rect is 01_main.png's figure box, less its vertical axis strip (36 points), horizontal one (28) and its header strip (20 \
          points), at 1.5 pixels a point"
     );
     check_same_figure(&on, &off, rect);

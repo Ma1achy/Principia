@@ -14,8 +14,10 @@ pub mod clamped_marks;
 pub mod compass;
 pub mod direction_label;
 pub mod footer;
+
 pub mod hover_label;
 pub mod legend;
+pub mod lines;
 pub mod lock;
 pub mod manifold_view;
 pub mod overlays_menu;

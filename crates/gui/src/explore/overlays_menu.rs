@@ -13,8 +13,10 @@
 
 use eframe::egui::{self, Key, Modifiers, RichText, Ui};
 use engine::contract::render_state::Overlays;
+use engine::render::lines::axes::Preset;
 
 use crate::app::Actions;
+use crate::explore::lines::{Act, LinesState};
 use crate::keyboard::scopes::{Scope, ScopeId, ScopeTree};
 use crate::keyboard::Keyboard;
 
@@ -40,13 +42,42 @@ pub const TOGGLES: [(ScopeId, &str); 15] = [
     ("ov_t_end_contours", "t_end contours"),
 ];
 
-/// The groups, each a heading and how many toggles of [`TOGGLES`] it holds, in order (five, four, four, two).
-pub const GROUPS: [(&str, usize); 4] = [
-    ("QUADTREE", 5),
-    ("INTEGRATION", 4),
-    ("CHART", 4),
-    ("STAIN", 2),
+/// The grid's place among [`TOGGLES`].
+pub const GRID_INDEX: usize = 10;
+
+/// The groups, each a heading and how many toggles of [`TOGGLES`] it holds, in order (nine, four, two). The first is
+/// every diagnostic of the quadtree and the integrator; the chart's grid is the one the line system draws.
+pub const GROUPS: [(&str, usize); 3] = [("DEBUG", 9), ("CHART", 4), ("STAIN", 2)];
+
+/// Show or hide every line.
+pub const ALL_LINES: (ScopeId, &str) = ("lines_all", "all lines");
+
+/// The most contour sets the menu has entries for.
+pub const SET_IDS: [ScopeId; 4] = ["lines_set_0", "lines_set_1", "lines_set_2", "lines_set_3"];
+
+/// Each axes setting's scope and the label the variants board gives it, in its order.
+pub const AXES: [(ScopeId, &str, Preset); 8] = [
+    ("lines_axes_sparse", "Sparse", Preset::Sparse),
+    ("lines_axes_default", "Default", Preset::Screen),
+    ("lines_axes_dense", "Dense minor", Preset::DenseMinor),
+    (
+        "lines_axes_stride",
+        "Count, label every other",
+        Preset::CountStride,
+    ),
+    ("lines_axes_four", "Four sides, framed", Preset::FourFramed),
+    ("lines_axes_across", "Top and right, across", Preset::Across),
+    ("lines_axes_inside", "Inside the figure", Preset::Inside),
+    ("lines_axes_ends", "Ends only", Preset::EndsOnly),
 ];
+
+/// The line system's entries in the order the menu draws them, below the toggles.
+pub fn line_entries() -> Vec<ScopeId> {
+    let mut ids = vec![ALL_LINES.0];
+    ids.extend(SET_IDS);
+    ids.extend(AXES.iter().map(|(id, _, _)| *id));
+    ids
+}
 
 /// The menu's width, in points (a look choice, R-390).
 pub const MENU_W: f32 = 320.0;
@@ -86,9 +117,17 @@ pub fn shortcut_label(i: usize) -> String {
     }
 }
 
-/// Joins the menu's entries to `tree`, under the top bar's Overlays ▾: the toggles, then all off and save as default.
+/// Joins the menu's entries to `tree`, under the top bar's Overlays ▾: the toggles, the line system's entries, then
+/// all off and save as default.
 pub fn register(tree: &mut ScopeTree) {
     for (id, label) in TOGGLES {
+        tree.register(Some(MENU), Scope::control(id, label));
+    }
+    tree.register(Some(MENU), Scope::control(ALL_LINES.0, ALL_LINES.1));
+    for id in SET_IDS {
+        tree.register(Some(MENU), Scope::control(id, "contour set"));
+    }
+    for (id, label, _) in AXES {
         tree.register(Some(MENU), Scope::control(id, label));
     }
     tree.register(Some(MENU), Scope::control(ALL_OFF.0, ALL_OFF.1));
@@ -164,7 +203,8 @@ pub fn shortcut_of(key: Key, modifiers: Modifiers) -> Option<usize> {
 }
 
 /// Enter on the menu's entry `id`, as its click: a toggle flips its overlay, all off clears them, save as default
-/// keeps the set as the default.
+/// keeps the set as the default, and a line entry is an [`Act`] on the app's line settings (display only, never the
+/// engine).
 pub fn activate(id: &str, overlays: &Overlays, actions: &mut Actions) {
     if let Some(i) = TOGGLES.iter().position(|(t, _)| *t == id) {
         actions.overlays = Some(toggled(overlays, i));
@@ -172,12 +212,24 @@ pub fn activate(id: &str, overlays: &Overlays, actions: &mut Actions) {
         actions.overlays = Some(Overlays::default());
     } else if id == SAVE_DEFAULT.0 {
         actions.save_overlays = true;
+    } else if id == ALL_LINES.0 {
+        actions.lines.push(Act::All);
+    } else if let Some(i) = SET_IDS.iter().position(|s| *s == id) {
+        actions.lines.push(Act::Set(i));
+    } else if let Some((_, _, preset)) = AXES.iter().find(|(s, _, _)| *s == id) {
+        actions.lines.push(Act::Axes(*preset));
     }
 }
 
-/// The menu's content, in its popup `ui`: the groups' headings and toggles, each with its shortcut, then all off and
-/// save as default.
-pub fn show(ui: &mut Ui, overlays: &Overlays, keyboard: &mut Keyboard, actions: &mut Actions) {
+/// The menu's content, in its popup `ui`: the groups' headings and toggles, each with its shortcut, the line system's
+/// contour sets and axes settings, then all off and save as default.
+pub fn show(
+    ui: &mut Ui,
+    overlays: &Overlays,
+    lines: &LinesState,
+    keyboard: &mut Keyboard,
+    actions: &mut Actions,
+) {
     ui.set_min_width(MENU_W);
     ui.set_max_width(MENU_W);
     let mut i = 0;
@@ -200,6 +252,7 @@ pub fn show(ui: &mut Ui, overlays: &Overlays, keyboard: &mut Keyboard, actions: 
             i += 1;
         }
     }
+    show_lines(ui, lines, overlays.grid, keyboard, actions);
     ui.separator();
     ui.horizontal(|row| {
         for (id, label) in [ALL_OFF, SAVE_DEFAULT] {
@@ -210,4 +263,40 @@ pub fn show(ui: &mut Ui, overlays: &Overlays, keyboard: &mut Keyboard, actions: 
             }
         }
     });
+}
+
+/// The line system's part of the menu: the switch for every line (its count is the sets shown, the grid and the axes),
+/// the contour sets and the axes settings. The grid is CHART's toggle, not repeated here.
+fn show_lines(
+    ui: &mut Ui,
+    state: &LinesState,
+    grid: bool,
+    keyboard: &mut Keyboard,
+    actions: &mut Actions,
+) {
+    ui.separator();
+    let mut all = state.visible;
+    let label = format!("{} ({})", ALL_LINES.1, state.count(grid));
+    let check = ui.checkbox(&mut all, label);
+    keyboard.place_widget(ALL_LINES.0, &check);
+    if check.changed() {
+        actions.lines.push(Act::All);
+    }
+    ui.label(RichText::new("CONTOURS").weak().small());
+    for (i, set) in state.sets.iter().enumerate().take(SET_IDS.len()) {
+        let mut on = set.visible;
+        let check = ui.checkbox(&mut on, &set.name);
+        keyboard.place_widget(SET_IDS[i], &check);
+        if check.changed() {
+            actions.lines.push(Act::Set(i));
+        }
+    }
+    ui.label(RichText::new("AXES").weak().small());
+    for (id, label, preset) in AXES {
+        let response = ui.radio(state.preset == preset, label);
+        keyboard.place_widget(id, &response);
+        if response.clicked() {
+            actions.lines.push(Act::Axes(preset));
+        }
+    }
 }

@@ -1844,6 +1844,7 @@ fn mock_keyboard_activate_acts_as_the_click() {
         .iter()
         .map(|(id, _)| *id)
         .collect();
+    entries.extend(crate::explore::overlays_menu::line_entries());
     entries.extend(["ov_all_off", "ov_save_default"]);
     assert_eq!(tree.children(Some("overlays")), entries);
     let quit = acts(QUIT.0);

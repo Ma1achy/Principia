@@ -2,7 +2,7 @@
 //! SimState → stain → Print graph → display scale → gamut clamp → colour-vision simulation → screen, shown as a chain;
 //! the Print toggle in the style's old place (the Print panel's slots are a later window), the display scale, the gamut
 //! clamp, the colour-vision simulation (off, deuteranopia, protanopia, tritanopia, achromatopsia) and the one display
-//! overlay, the cursor crosshair. Grid, class edges and `t_end` contours are Lines ▾ presets and Overlays ▾'s.
+//! overlay, the cursor crosshair. Grid, class edges and `t_end` contours are in Overlays ▾.
 //!
 //! Every choice here is the GUI's own, the viewer's setting: none is a `SetField`.
 

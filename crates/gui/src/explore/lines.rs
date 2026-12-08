@@ -1,0 +1,629 @@
+//! The lines over the figure (principia_lines.md): the chart grid, the contour sets and the axes, all drawn by the line
+//! engine from its style library. The grid is the contours of the chart's own axes at round values, in the Grid style;
+//! a contour set is marching squares on its expression over the field's samples, in the style it names; the axes are
+//! ticks and labels round the figure ([`render::lines::axes`]).
+//!
+//! The ink reads the figure under a line from the tile's outcome colours, the one picture the CPU holds; a stain graph
+//! that colours the figure further is not read, so on one the ink follows the outcome palette. Nothing here touches
+//! the sim key: a line setting is display only.
+
+use std::cell::RefCell;
+
+use eframe::egui::{self, Color32, FontId, Mesh, Pos2, Rect, Vec2};
+use engine::render::colour::space::linear_to_srgb;
+use engine::render::lines::axes::{
+    build as build_axes, major_values, AxesDrawing, Preset, TickText,
+};
+use engine::render::lines::contour::{extract, levels, Grid};
+use engine::render::lines::draw::{build, Drawing, Request};
+use engine::render::lines::expr::Expr;
+use engine::render::lines::ink::{to_linear, Func, Linear};
+use engine::render::lines::model::{
+    Axes, ContourSet, Levels, Library, LineRef, ReadAt, DASHED_SECONDARY, GRID, SCREEN_CONTOUR,
+};
+use engine::render::lines::polyline::{Polyline, Pt};
+
+use crate::explore::axis_labels::Axis;
+use crate::side::{FigureGround, FigureScalars};
+
+/// The Grid preset's step, in the axis's own units: the mock-up's.
+pub const GRID_STEP: f64 = 0.1;
+
+/// The least spacing of two grid lines, points: a grid finer than this steps up to the next round value, so a zoomed
+/// out view is not a solid wash.
+pub const GRID_MIN_PX: f64 = 12.0;
+
+/// The most grid lines either way: a guard against a degenerate window.
+const MAX_LINES: usize = 200;
+
+/// The line system's settings as the app holds them: display only, and none of the sim key.
+#[derive(Debug)]
+pub struct LinesState {
+    /// Every line, the axes included, shown or hidden.
+    pub visible: bool,
+    pub library: Library,
+    pub sets: Vec<ContourSet>,
+    pub preset: Preset,
+    pub axes: Axes,
+    cache: RefCell<Option<Cached>>,
+}
+
+/// The contours of every set, as last extracted.
+#[derive(Debug)]
+struct Cached {
+    id: u64,
+    key: String,
+    sets: Vec<Vec<Contour>>,
+}
+
+/// One contour line: its level and its points in the field's sample units.
+#[derive(Clone, Debug)]
+pub(crate) struct Contour {
+    pub(crate) level: f64,
+    pub(crate) points: Vec<Pt>,
+    pub(crate) closed: bool,
+}
+
+/// What the Overlays ▾ menu asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// Show or hide every line.
+    All,
+    /// Show or hide contour set `i`.
+    Set(usize),
+    /// The axes' setting.
+    Axes(Preset),
+}
+
+/// The contour sets a new view has: the energy of the starting state, labelled, and the starting closest-pair distance, dashed (the mock-up's second set is the triangle area, which the records do not hold).
+pub fn default_sets() -> Vec<ContourSet> {
+    let mut energy = LineRef::named(SCREEN_CONTOUR);
+    let mut label = Library::default().styles[SCREEN_CONTOUR].label.clone();
+    label.prefix = "E ".to_owned();
+    energy.overrides.label = Some(label);
+    vec![
+        ContourSet {
+            name: "Energy E".to_owned(),
+            visible: true,
+            expr: "E".to_owned(),
+            read_at: ReadAt::StartingState,
+            levels: Levels::List(vec![-0.235, -0.225, -0.215, -0.205, -0.198]),
+            log_spacing: false,
+            follow_view: false,
+            line: energy,
+        },
+        ContourSet {
+            name: "Closest pair".to_owned(),
+            visible: true,
+            expr: "r_min".to_owned(),
+            read_at: ReadAt::StartingState,
+            levels: Levels::Count(4),
+            log_spacing: false,
+            follow_view: false,
+            line: LineRef::named(DASHED_SECONDARY),
+        },
+    ]
+}
+
+/// The energy set as one of the mock-up's ink and label boards draws it: `plain` (white, no outline, no halo),
+/// `outline` (outline and halo), `smart` (the outline and halo in smart ink), with its labels `on` the line or
+/// `above` it. The names are the board images'.
+pub fn energy_variant(name: &str) -> Option<ContourSet> {
+    use engine::render::lines::model::{Ink, OutlineChoice, Position, SmartMode};
+    let mut set = default_sets().remove(0);
+    let mut label = set.line.overrides.label.take()?;
+    label.position = Position::OnLine;
+    label.gap_under_label = false;
+    match name {
+        "outline" => {}
+        "smart" => {
+            set.line.overrides.ink = Some(Ink::Smart {
+                radius: 6.0,
+                hysteresis: 0.25,
+                mode: SmartMode::LightDark,
+            });
+        }
+        "plain" | "lab-on" | "lab-above" => {
+            set.line.overrides.outline = Some(OutlineChoice::Off);
+            label.halo = None;
+            if name == "lab-above" {
+                label.position = Position::Above;
+                label.offset_px = 11.0;
+            }
+        }
+        _ => return None,
+    }
+    set.line.overrides.label = Some(label);
+    Some(set)
+}
+
+impl LinesState {
+    /// The state a capture asks for: `lines` is `none`, or one of [`energy_variant`]'s names for the energy set
+    /// alone; `axes` is `off` or a [`Preset`]'s name. Nothing given is the app's own start.
+    pub fn from_flags(lines: Option<&str>, axes: Option<&str>) -> Result<Self, String> {
+        let mut state = Self::default();
+        match lines {
+            None => {}
+            Some("none") => state.sets.clear(),
+            Some(name) => {
+                state.sets = vec![energy_variant(name).ok_or_else(|| {
+                    format!(
+                        "--lines is none, plain, outline, smart, lab-on or lab-above, not `{name}`"
+                    )
+                })?];
+            }
+        }
+        match axes {
+            None => {}
+            Some("off") => {
+                state.axes.bottom = engine::render::lines::model::Side::Off;
+                state.axes.left = engine::render::lines::model::Side::Off;
+                state.axes.labels.on = [false; 4];
+                state.axes.ends_only = false;
+                state.axes.frame = None;
+            }
+            Some(name) => {
+                let preset = Preset::parse(name).ok_or_else(|| {
+                    format!("--axes is off or one of sparse, default, dense, stride, four, across, inside, ends, not `{name}`")
+                })?;
+                state.set_axes(preset);
+            }
+        }
+        Ok(state)
+    }
+}
+
+impl Default for LinesState {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            library: Library::default(),
+            sets: default_sets(),
+            preset: Preset::Screen,
+            axes: Axes::preset(Preset::Screen),
+            cache: RefCell::new(None),
+        }
+    }
+}
+
+impl LinesState {
+    /// The state with the axes at `preset`.
+    pub fn with_axes(mut self, preset: Preset) -> Self {
+        self.set_axes(preset);
+        self
+    }
+
+    pub fn set_axes(&mut self, preset: Preset) {
+        self.preset = preset;
+        self.axes = Axes::preset(preset);
+    }
+
+    /// Applies what the menu asked for.
+    pub fn apply(&mut self, act: &Act) {
+        match act {
+            Act::All => self.visible = !self.visible,
+            Act::Set(i) => {
+                if let Some(s) = self.sets.get_mut(*i) {
+                    s.visible = !s.visible;
+                }
+            }
+            Act::Axes(p) => self.set_axes(*p),
+        }
+    }
+
+    /// The all-lines count: the contour sets shown, the grid if on, and the axes if they draw ticks.
+    pub fn count(&self, grid: bool) -> usize {
+        if !self.visible {
+            return 0;
+        }
+        self.sets.iter().filter(|s| s.visible).count()
+            + usize::from(grid)
+            + usize::from(!self.axes.ends_only)
+    }
+}
+
+/// The multiples of `step` within `[low, high]`, ascending.
+fn grid_values(low: f64, high: f64, step: f64) -> Vec<f64> {
+    let (lo, hi) = (low.min(high), low.max(high));
+    let first = libm::ceil(lo / step - 1e-9) as i64;
+    let last = libm::floor(hi / step + 1e-9) as i64;
+    (first..=last)
+        .take(MAX_LINES)
+        .map(|k| k as f64 * step)
+        .collect()
+}
+
+/// The lines of the grid over `clip`: one per multiple of the step on each axis, the horizontal axis's first, a
+/// vertical line drawn bottom to top and a horizontal one left to right. The step is [`GRID_STEP`], stepped up to a
+/// round value where it would be closer than [`GRID_MIN_PX`].
+pub fn grid_requests(library: &Library, axes: &[Axis; 2], clip: Rect) -> Vec<Request> {
+    let Some(style) = library.resolve(&LineRef::named(GRID)) else {
+        return Vec::new();
+    };
+    let sizes = [f64::from(clip.width()), f64::from(clip.height())];
+    let mut out = Vec::new();
+    for (k, axis) in axes.iter().enumerate() {
+        let span = axis.high - axis.low;
+        if !span.is_finite() || span == 0.0 || sizes[k] <= 0.0 {
+            continue;
+        }
+        let step = GRID_STEP.max(engine::render::lines::axes::nice_step(
+            span.abs() * GRID_MIN_PX / sizes[k],
+        ));
+        for v in grid_values(axis.low, axis.high, step) {
+            let f = (v - axis.low) / span;
+            let points: Vec<Pt> = if k == 0 {
+                let x = f64::from(clip.min.x) + f * sizes[0];
+                vec![[x, f64::from(clip.max.y)], [x, f64::from(clip.min.y)]]
+            } else {
+                let y = f64::from(clip.max.y) - f * sizes[1];
+                vec![[f64::from(clip.min.x), y], [f64::from(clip.max.x), y]]
+            };
+            out.push(Request {
+                line: Polyline::open(points),
+                style: style.clone(),
+                label: None,
+            });
+        }
+    }
+    out
+}
+
+/// The contours of every set over `scalars`: one list of lines per set, a hidden or unreadable set's empty.
+pub(crate) fn extract_sets(sets: &[ContourSet], scalars: &FigureScalars) -> Vec<Vec<Contour>> {
+    let names: Vec<&str> = scalars.names.clone();
+    let [w, h] = scalars.size;
+    sets.iter()
+        .map(|set| {
+            if !set.visible || set.read_at != ReadAt::StartingState {
+                return Vec::new();
+            }
+            let Ok(expr) = Expr::parse(&set.expr, &names) else {
+                return Vec::new();
+            };
+            let mut vars = vec![0.0; names.len()];
+            let values = (0..w * h)
+                .map(|i| {
+                    for (v, column) in vars.iter_mut().zip(&scalars.columns) {
+                        *v = column[i];
+                    }
+                    expr.eval(&vars)
+                })
+                .collect();
+            let grid = Grid {
+                size: [w, h],
+                values,
+            };
+            let Some(range) = grid.range() else {
+                return Vec::new();
+            };
+            levels(&set.levels, set.log_spacing, range)
+                .into_iter()
+                .flat_map(|level| {
+                    extract(&grid, level)
+                        .into_iter()
+                        .map(move |(points, closed)| Contour {
+                            level,
+                            points,
+                            closed,
+                        })
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The screen point of the field's sample position `p` (sample units, row 0 the bottom): the tile's rectangle in the
+/// figure's `(s, t)`, then the figure's span over `clip`.
+pub(crate) fn to_screen(p: Pt, scalars: &FigureScalars, clip: Rect, span: [f64; 4]) -> Pt {
+    let [s0, t0, s1, t1] = scalars.rect;
+    let [w, h] = scalars.size;
+    let s = s0 + (p[0] + 0.5) / w as f64 * (s1 - s0);
+    let t = t0 + (p[1] + 0.5) / h as f64 * (t1 - t0);
+    let fx = (s - span[0]) / (span[2] - span[0]);
+    let fy = (t - span[1]) / (span[3] - span[1]);
+    [
+        f64::from(clip.min.x) + fx * f64::from(clip.width()),
+        f64::from(clip.max.y) - fy * f64::from(clip.height()),
+    ]
+}
+
+/// The linear colour of the figure at the screen point `p`: the tile's outcome colour where the tile is, the canvas
+/// background elsewhere. `span` is the field shown, `[s₀, t₀, s₁, t₁]`, over `clip`.
+pub fn ground_at(ground: &FigureGround, clip: Rect, span: [f64; 4], p: Pt) -> Linear {
+    let fx = (p[0] - f64::from(clip.min.x)) / f64::from(clip.width());
+    let fy = (p[1] - f64::from(clip.min.y)) / f64::from(clip.height());
+    let view = [
+        span[0] + fx * (span[2] - span[0]),
+        span[1] + (1.0 - fy) * (span[3] - span[1]),
+    ];
+    to_linear(ground.at(view))
+}
+
+fn srgb8(linear: Linear) -> [u8; 3] {
+    linear.map(|v| (linear_to_srgb(v.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8)
+}
+
+fn colour(linear: Linear, opacity: f64) -> Color32 {
+    let [r, g, b] = srgb8(linear);
+    Color32::from_rgba_unmultiplied(r, g, b, (opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
+}
+
+/// The drawing's meshes as egui's, in draw order.
+pub fn meshes(drawing: &Drawing) -> Vec<Mesh> {
+    drawing
+        .items
+        .iter()
+        .map(|item| {
+            let c = colour(item.colour, item.opacity);
+            let mut mesh = Mesh::default();
+            for v in &item.mesh.vertices {
+                mesh.colored_vertex(Pos2::new(v[0] as f32, v[1] as f32), c);
+            }
+            for t in &item.mesh.triangles {
+                mesh.add_triangle(t[0], t[1], t[2]);
+            }
+            mesh
+        })
+        .collect()
+}
+
+/// Text at `at` in `colour`, turned by `angle` about its box's centre `centre`, over a halo of `halo`'s width where
+/// there is one: the halo is the text drawn eight times round the point.
+fn paint_text(
+    painter: &egui::Painter,
+    text: &str,
+    font: FontId,
+    centre: Pos2,
+    angle: f32,
+    colour_of: (Color32, Option<(Color32, f32)>),
+) {
+    let galley_of = |c: Color32| painter.layout_no_wrap(text.to_owned(), font.clone(), c);
+    let size = galley_of(Color32::WHITE).size();
+    let (cos, sin) = (
+        libm::cos(f64::from(angle)) as f32,
+        libm::sin(f64::from(angle)) as f32,
+    );
+    // The text turns about its top left corner: put that corner where the box's rotated corner is.
+    let half = size / 2.0;
+    let corner = Pos2::new(
+        centre.x - (half.x * cos - half.y * sin),
+        centre.y - (half.x * sin + half.y * cos),
+    );
+    let draw = |at: Pos2, c: Color32| {
+        painter.add(
+            egui::epaint::TextShape::new(at, galley_of(c), c)
+                .with_angle(angle)
+                .with_override_text_color(c),
+        );
+    };
+    if let Some((halo, width)) = colour_of.1 {
+        for k in 0..8 {
+            let a = f64::from(k) * core::f64::consts::TAU / 8.0;
+            draw(
+                corner + Vec2::new(width * libm::cos(a) as f32, width * libm::sin(a) as f32),
+                halo,
+            );
+        }
+    }
+    draw(corner, colour_of.0);
+}
+
+/// Draws `drawing`'s meshes and then its placed labels with `painter`.
+fn paint_drawing(painter: &egui::Painter, drawing: &Drawing) {
+    for mesh in meshes(drawing) {
+        painter.add(mesh);
+    }
+    for text in &drawing.labels {
+        let p = &text.placed;
+        paint_text(
+            painter,
+            &p.text,
+            FontId::proportional(text.size as f32),
+            Pos2::new(p.centre[0] as f32, p.centre[1] as f32),
+            p.angle as f32,
+            (
+                colour(text.colour, 1.0),
+                text.halo.map(|(c, w)| (colour(c, 1.0), w as f32)),
+            ),
+        );
+    }
+}
+
+/// The text size and font the labels are measured in.
+fn measure_with(painter: &egui::Painter) -> impl Fn(&str, f64) -> [f64; 2] + '_ {
+    move |text, size| {
+        let s = painter
+            .layout_no_wrap(
+                text.to_owned(),
+                FontId::proportional(size as f32),
+                Color32::WHITE,
+            )
+            .size();
+        [f64::from(s.x), f64::from(s.y)]
+    }
+}
+
+/// The grid and the contour sets over the figure `clip`, which shows `span` of the field: over `ground`, from
+/// `scalars`'s quantities. `grid` says whether the grid is on.
+pub fn paint_figure(
+    state: &LinesState,
+    painter: &egui::Painter,
+    clip: Rect,
+    span: [f64; 4],
+    axes: &[Axis; 2],
+    grid: bool,
+    (ground, scalars): (&FigureGround, Option<&FigureScalars>),
+) {
+    if !state.visible {
+        return;
+    }
+    let painter = painter.with_clip_rect(clip);
+    let mut requests = Vec::new();
+    if grid {
+        requests.extend(grid_requests(&state.library, axes, clip));
+    }
+    if let Some(scalars) = scalars {
+        let key = serde_json::to_string(&state.sets).unwrap_or_default();
+        let mut cache = state.cache.borrow_mut();
+        if cache
+            .as_ref()
+            .is_none_or(|c| c.id != scalars.id || c.key != key)
+        {
+            *cache = Some(Cached {
+                id: scalars.id,
+                key,
+                sets: extract_sets(&state.sets, scalars),
+            });
+        }
+        let cached = cache.as_ref().expect("the cache was just filled");
+        for (set, contours) in state.sets.iter().zip(&cached.sets) {
+            let Some(style) = state.library.resolve(&set.line) else {
+                continue;
+            };
+            for c in contours {
+                requests.push(Request {
+                    line: Polyline {
+                        points: c
+                            .points
+                            .iter()
+                            .map(|p| to_screen(*p, scalars, clip, span))
+                            .collect(),
+                        closed: c.closed,
+                    },
+                    style: style.clone(),
+                    label: Some(c.level),
+                });
+            }
+        }
+    }
+    let drawing = build(
+        &requests,
+        &Func(|p| ground_at(ground, clip, span, p)),
+        &measure_with(&painter),
+    );
+    paint_drawing(&painter, &drawing);
+}
+
+/// The axes' lines and labels for the figure at `figure` (points, y down) whose axes read `ranges`.
+pub fn axes_drawing(state: &LinesState, figure: Rect, axes: &[Axis; 2]) -> AxesDrawing {
+    build_axes(
+        &state.axes,
+        [[axes[0].low, axes[0].high], [axes[1].low, axes[1].high]],
+        [
+            f64::from(figure.min.x),
+            f64::from(figure.min.y),
+            f64::from(figure.max.x),
+            f64::from(figure.max.y),
+        ],
+        &|l| state.library.resolve(l),
+    )
+}
+
+/// Draws the axes round `figure`: ticks and the frame as lines, the labels in the mono face.
+pub fn paint_axes(state: &LinesState, painter: &egui::Painter, figure: Rect, axes: &[Axis; 2]) {
+    if !state.visible || state.axes.ends_only {
+        return;
+    }
+    let drawing = axes_drawing(state, figure, axes);
+    let lines = build(
+        &drawing.requests,
+        &Func(|_| [0.0; 3]),
+        &measure_with(painter),
+    );
+    for mesh in meshes(&lines) {
+        painter.add(mesh);
+    }
+    let within = Rect::from_min_max(
+        figure.min - egui::vec2(crate::layout::AXIS_Y_W, 0.0),
+        figure.max + egui::vec2(0.0, crate::layout::AXIS_X_H),
+    );
+    for t in &drawing.texts {
+        paint_tick_text(painter, t, within);
+    }
+}
+
+/// Draws one tick label, or none where it would overhang `within` (the figure and its strips): a label is dropped
+/// rather than drawn cut or over the next panel.
+fn paint_tick_text(painter: &egui::Painter, t: &TickText, within: Rect) {
+    let font = FontId::monospace(t.size as f32);
+    let size = painter
+        .layout_no_wrap(t.text.clone(), font.clone(), Color32::WHITE)
+        .size();
+    let centre = Pos2::new(
+        t.at[0] as f32 + (0.5 - t.anchor[0] as f32) * size.x,
+        t.at[1] as f32 + (0.5 - t.anchor[1] as f32) * size.y,
+    );
+    if !within.contains_rect(Rect::from_center_size(centre, size)) {
+        return;
+    }
+    let c = |rgb: [u8; 3]| Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+    paint_text(
+        painter,
+        &t.text,
+        font,
+        centre,
+        0.0,
+        (
+            c(t.colour),
+            t.halo.as_ref().map(|h| (c(h.colour), h.width as f32)),
+        ),
+    );
+}
+
+/// The major tick values the axes would label on the horizontal axis over `figure`, for the tests and the readout.
+pub fn horizontal_ticks(state: &LinesState, figure: Rect, axes: &[Axis; 2]) -> Vec<f64> {
+    major_values(
+        &state.axes.major.which,
+        axes[0].low,
+        axes[0].high,
+        f64::from(figure.width()),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The app starts where the PoC's boards do: the energy set (list levels, Screen contour, label "E {:.3f}"), the
+    /// dashed second set, the Screen axes, the grid's 0.1 step, and the lines shown.
+    fn defaults_hold(state: &LinesState, step: f64) {
+        use engine::render::lines::model::{Levels, ReadAt};
+        assert!(state.visible);
+        assert_eq!(state.preset, Preset::Screen);
+        assert_eq!(state.sets.len(), 2);
+        let energy = &state.sets[0];
+        assert_eq!(energy.name, "Energy E");
+        assert_eq!(energy.expr, "E");
+        assert_eq!(energy.read_at, ReadAt::StartingState);
+        assert_eq!(
+            energy.levels,
+            Levels::List(vec![-0.235, -0.225, -0.215, -0.205, -0.198])
+        );
+        assert!(!energy.log_spacing && !energy.follow_view);
+        assert_eq!(energy.line.style, SCREEN_CONTOUR);
+        let label = energy.line.overrides.label.as_ref().expect("label");
+        assert_eq!((label.prefix.as_str(), label.precision), ("E ", 3));
+        assert_eq!(state.sets[1].line.style, DASHED_SECONDARY);
+        assert!(!state.axes.ends_only && state.axes.frame.is_none());
+        assert_eq!(step, 0.1);
+    }
+
+    #[test]
+    fn the_defaults_start_where_the_mock_ups_do() {
+        defaults_hold(&LinesState::default(), GRID_STEP);
+    }
+
+    #[test]
+    fn the_defaults_check_fails_on_a_changed_default() {
+        let fails = |check: &(dyn Fn() + std::panic::RefUnwindSafe)| {
+            std::panic::catch_unwind(check).is_err()
+        };
+        assert!(fails(&|| {
+            let mut state = LinesState::default();
+            state.sets[0].levels = Levels::List(vec![-0.3]);
+            defaults_hold(&state, GRID_STEP);
+        }));
+        assert!(fails(&|| defaults_hold(&LinesState::default(), 0.2)));
+    }
+}

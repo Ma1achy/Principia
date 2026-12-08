@@ -1370,7 +1370,7 @@ mod splitter_drags {
             match case.reset {
                 B::ManifoldCanvas => {
                     at_default.manifold.max.x = d;
-                    at_default.figure.min.x = d + 16.0;
+                    at_default.figure.min.x = d + crate::layout::AXIS_Y_W;
                 }
                 B::CanvasTrajectory => {
                     at_default.trajectory.min.x = d;

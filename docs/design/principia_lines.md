@@ -58,9 +58,9 @@ stain  →  display chain  →  [ LINES ]  →  egui layer (chrome, hover label,
 - Lines belong to the **figure**, not the chrome: they stay visible with F3 and present mode, and they are in exports.
 - With F3 Extend, lines continue over the extension wherever the field exists. Where a pixel is not a system (past a
   chart's edge), no contour passes through it and a trace breaks.
-- One menu: **Lines ▾** beside Overlays ▾, with a count, `Alt+L` to show or hide all. The traces are not in it: they
+- One menu: the lines groups live in **Overlays ▾**, whose all-lines row carries the count and shows or hides all. The traces are not in it: they
   are in Overlays ▾ › Trace, the Trajectory panel and the `Trace…` window (R-541; render_gui_spec §G2, §G5), and
-  Lines ▾ holds the contour sets, the axes, the grids and the presets (R-556, RQ-448 (a)).
+  Overlays ▾ holds the contour sets, the axes, the grid and the presets.
 
 **Over the Print graph, or through it (R-487; `principia_print_graph.md` §2).** Lines are drawn **over** the Print
 graph by default, so they stay crisp and readable on any medium. A line set whose style has `through_medium` (§3; a

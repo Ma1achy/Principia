@@ -546,6 +546,45 @@ impl RealCanvas {
         (payload.field.size, n)
     }
 
+    /// The field's samples as 8-bit sRGB RGBA, rows from the top, with their size: what the lines over the figure read.
+    pub fn ground(&self) -> ([usize; 2], Vec<u8>) {
+        let payload = self.current().1;
+        (payload.field.size, payload.field.rgba8())
+    }
+
+    /// The starting-state quantities of the field's samples, read from the records' descriptors: which payload they
+    /// are of, the field's size, the names and each name's samples (rows from the bottom), the rectangle unset. `None` where the records
+    /// hold outcomes alone.
+    pub fn scalars(&self) -> Option<crate::side::FigureScalars> {
+        let (id, payload) = self.current();
+        let stored = payload.stored.as_ref()?;
+        let at = |f: fn(&engine::field::Record) -> f64| -> Vec<f64> {
+            stored.records.iter().map(f).collect()
+        };
+        let columns = vec![
+            at(|r| f64::from(r.ic.K_0) + f64::from(r.ic.V_0)),
+            at(|r| f64::from(r.ic.K_0)),
+            at(|r| f64::from(r.ic.V_0)),
+            at(|r| f64::from(r.ic.virial_ratio)),
+            at(|r| f64::from(r.ic.m0)),
+            at(|r| f64::from(r.ic.m1)),
+            at(|r| f64::from(r.ic.m2)),
+            at(|r| f64::from(r.ic.rho_mag)),
+            at(|r| f64::from(r.ic.lambda_mag)),
+            at(|r| f64::from(r.ic.r_min_pair_0)),
+        ];
+        Some(crate::side::FigureScalars {
+            id,
+            // Where the tile is on the figure is the side's to say.
+            rect: [0.0; 4],
+            size: payload.field.size,
+            names: vec![
+                "E", "K", "U", "virial", "m1", "m2", "m3", "rho", "lambda", "r_min",
+            ],
+            columns,
+        })
+    }
+
     /// The field the draws show: the tests'.
     #[cfg(test)]
     pub(crate) fn drawn_field(&self) -> Field {

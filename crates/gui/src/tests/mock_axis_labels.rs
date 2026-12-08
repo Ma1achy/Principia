@@ -6,7 +6,15 @@
 use eframe::egui::{self, Event, Modifiers, PointerButton};
 use engine::contract::sim_config::Plane;
 
-use super::support::{headless, mock_app, names, rejects};
+use super::support::{headless, names, rejects};
+
+/// The mock app with the axes at Ends only: the range at each end and the name, which these tests read.
+fn mock_app() -> App<MockSide> {
+    let mut app = super::support::mock_app();
+    app.lines
+        .set_axes(engine::render::lines::axes::Preset::EndsOnly);
+    app
+}
 use crate::app::App;
 use crate::capture::PIXELS_PER_POINT;
 use crate::explore::axis_labels::{end_text, texts, Axis};
