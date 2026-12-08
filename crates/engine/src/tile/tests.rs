@@ -1111,6 +1111,9 @@ validation::negative_control!(
 
 // ---- A pan reuses the tiles it still shows; centre first. ----------------------------------------------------------
 
+type BackendLister =
+    dyn Fn(&[QuadAddress], &SimConfig, usize, DeviceTier, &TileCache) -> Vec<(Tile, TileKey)>;
+
 type Lister = dyn Fn(&[QuadAddress], &SimConfig, usize, &TileCache) -> Vec<(Tile, TileKey)>;
 
 fn centre_distance(a: QuadAddress, centre: [f64; 2]) -> f64 {
@@ -1206,15 +1209,7 @@ validation::negative_control!(
 // ---- A tile is held per backend. -----------------------------------------------------------------------------------
 
 /// Nine tiles computed on the CPU are all still to compute on the GPU: `lister` is asked for the GPU's.
-fn check_backend_tiles_are_distinct(
-    lister: &dyn Fn(
-        &[QuadAddress],
-        &SimConfig,
-        usize,
-        DeviceTier,
-        &TileCache,
-    ) -> Vec<(Tile, TileKey)>,
-) {
+fn check_backend_tiles_are_distinct(lister: &BackendLister) {
     let backend = Counting(Default::default());
     let mut cache = TileCache::default();
     let (n, anchor) = (4, sim(2.0));

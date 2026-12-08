@@ -1084,6 +1084,25 @@ fn cached_tiles(app: &mut App<RealSide>) -> usize {
     app.side().tile_overlay().map_or(0, |o| o.cache.tiles)
 }
 
+/// Frames until the cache holds `want` tiles or `within` is up: how many it holds. A pass entered is not yet a tile held:
+/// the frame after it is delivered inserts it.
+fn tiles_reach(
+    app: &mut App<RealSide>,
+    h: &mut crate::headless::Headless,
+    want: usize,
+    within: Duration,
+) -> usize {
+    let end = Instant::now() + within;
+    loop {
+        let _ = h.frame(app, Vec::new());
+        let held = app.side().tile_overlay().map_or(0, |o| o.cache.tiles);
+        if held >= want || Instant::now() >= end {
+            return held;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 /// The switch to `to` as `switch` makes it, then the pass the new backend runs; panics unless the passes and the cache are
 /// as the module's note says.
 fn check_switch(
@@ -1136,7 +1155,7 @@ fn check_switch(
         "the switch to the CPU did not compute the whole grid"
     );
     assert_eq!(
-        cached_tiles(&mut app),
+        tiles_reach(&mut app, &mut h, 2 * grid, wait),
         2 * grid,
         "the CPU's tiles are not entries of their own"
     );
@@ -1161,11 +1180,13 @@ fn check_switch(
         on_gpu + grid,
         "the GPU did not recompute each tile of the grid exactly once"
     );
+    // Beside the CPU's, not more: the recomputed tiles replace the first GPU entries.
     assert_eq!(
-        cached_tiles(&mut app),
+        tiles_reach(&mut app, &mut h, 2 * grid, wait),
         2 * grid,
         "the recomputed GPU tiles are entries beside the first ones, not new ones"
     );
+    assert_eq!(cached_tiles(&mut app), 2 * grid, "a tile was cached twice");
 }
 
 /// The footer names the backend the field is computed on and, on the GPU, the adapter: `expected` is what it must show now.

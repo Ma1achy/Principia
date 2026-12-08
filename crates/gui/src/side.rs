@@ -75,6 +75,14 @@ pub trait EngineSide {
         DeviceTier::Cpu
     }
 
+    /// The name of the GPU adapter the device check found, for the footer's backend readout; none by default.
+    fn adapter(&self) -> Option<String> {
+        None
+    }
+
+    /// Tells the side the adapter's name. Nothing by default.
+    fn set_adapter(&mut self, _adapter: Option<String>) {}
+
     /// Switches the field to `tier`, recomputing it from `t = 0` where that is a change; the GPU's is refused where
     /// there is none. Nothing by default.
     fn set_backend(&mut self, _tier: DeviceTier) {}
@@ -282,6 +290,8 @@ pub struct RealSide {
     tile_n: usize,
     /// Where the field is computed: the service's tier, kept here for the cache's key.
     tier: DeviceTier,
+    /// The adapter's name, for the footer.
+    adapter: Option<String>,
     /// The sim key the tile is computed under: the key as it stood when the tile was last anchored. A pan or a zoom of
     /// the view leaves it, and so the tile's samples, as they are; any other edit anchors a new tile on the view.
     anchor: Option<SimConfig>,
@@ -325,6 +335,7 @@ impl RealSide {
             stepped: None,
             tile_n: crate::real::TILE_N,
             tier: DeviceTier::Cpu,
+            adapter: None,
             anchor: None,
             anchors: 0,
             drawn: None,
@@ -361,6 +372,7 @@ impl RealSide {
             stepped: None,
             tile_n: crate::real::TILE_N,
             tier: DeviceTier::Cpu,
+            adapter: None,
             anchor: None,
             anchors: 0,
             drawn: Some(drawn),
@@ -385,10 +397,11 @@ impl RealSide {
         self
     }
 
-    /// The side marked as showing a field computed on `tier`: for a side that follows nothing and shows a field computed
-    /// before it opened, which the footer names.
-    pub fn computed_on(mut self, tier: DeviceTier) -> Self {
+    /// The side marked as showing a field computed on `tier` on the adapter `adapter`: for a side that follows nothing
+    /// and shows a field computed before it opened, which the footer names.
+    pub fn computed_on(mut self, tier: DeviceTier, adapter: Option<String>) -> Self {
         self.tier = tier;
+        self.adapter = adapter;
         self
     }
 
@@ -881,6 +894,14 @@ impl EngineSide for RealSide {
 
     fn backend(&self) -> DeviceTier {
         self.tier
+    }
+
+    fn adapter(&self) -> Option<String> {
+        self.adapter.clone()
+    }
+
+    fn set_adapter(&mut self, adapter: Option<String>) {
+        self.adapter = adapter;
     }
 
     /// A change of backend is a new key: the service's tier moves, the cache's key follows it, and the next frame

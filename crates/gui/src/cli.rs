@@ -120,7 +120,7 @@ pub mod real {
                         (side, canvas, None)
                     }
                 };
-                let side = side.computed_on(args.backend);
+                let side = side.computed_on(args.backend, adapter);
                 let shaders = args.shaders.as_deref().map(Shaders::at);
                 let shaders = shaders.unwrap_or_default();
                 let overlay = args.tile.is_some();
@@ -131,7 +131,6 @@ pub mod real {
                     shaders,
                     overlay,
                     check.as_ref(),
-                    adapter,
                     args.light,
                 );
                 capture::write(&shot, &args.out)

@@ -191,8 +191,6 @@ pub struct App<S: EngineSide> {
     stepped: bool,
     /// The backend the Run window's switch showed last frame: a difference from it is the user's switch.
     backend_seen: DeviceTier,
-    /// The adapter's name the device check found, for the footer's backend readout.
-    adapter: Option<String>,
     format: wgpu::TextureFormat,
 }
 
@@ -275,7 +273,6 @@ impl<S: EngineSide> App<S> {
             recompile_at_release: false,
             stepped: false,
             backend_seen: DeviceTier::Cpu,
-            adapter: None,
             format,
         }
     }
@@ -303,7 +300,7 @@ impl<S: EngineSide> App<S> {
     /// a GPU backend to compute on. The Run window's switch changes either afterwards.
     pub fn with_device_check(mut self, check: &crate::device::Check) -> Self {
         self.quality = check.settings;
-        self.adapter = check.adapter.clone();
+        self.side.set_adapter(check.adapter.clone());
         if check.prompts() {
             self.device_prompt = Some(check.rows());
             self.side.hold_compute(true);
@@ -326,12 +323,6 @@ impl<S: EngineSide> App<S> {
         }
         self.windows.run.backend = self.side.backend();
         self.backend_seen = self.windows.run.backend;
-    }
-
-    /// The app told which adapter computes the field, for the footer's readout where no device check ran.
-    pub fn with_adapter(mut self, adapter: Option<String>) -> Self {
-        self.adapter = adapter.or(self.adapter);
-        self
     }
 
     /// Whether the device prompt is up.
@@ -954,7 +945,7 @@ impl<S: EngineSide> App<S> {
                 memory: self.snapshot.frame.live_memory,
                 backend: explore::footer::backend_readout(
                     self.side.backend(),
-                    self.adapter.as_deref(),
+                    self.side.adapter().as_deref(),
                 ),
                 is_mock: self.side.is_mock(),
                 console_open: self.console_open,

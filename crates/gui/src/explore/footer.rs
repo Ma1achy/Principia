@@ -59,7 +59,8 @@ pub fn memory_readout(memory: Option<LiveMemory>) -> String {
     format!("GPU {gpu} · heap {heap}")
 }
 
-/// Where the field is computed: "GPU · <adapter>" on the GPU (the adapter's name where it is known), "CPU" otherwise.
+/// Where the field is computed: "computing on GPU · <adapter>" on the GPU (the adapter's name where it is known),
+/// "computing on CPU" otherwise.
 pub fn backend_readout(tier: DeviceTier, adapter: Option<&str>) -> String {
     match (tier, adapter) {
         (DeviceTier::Gpu, Some(name)) => format!("computing on GPU · {name}"),
