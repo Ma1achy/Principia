@@ -353,7 +353,7 @@ pub fn masses_of(mu: [f64; 2]) -> Masses<f64> {
 /// pair passes within a couple; a bound so the loop is finite, not a tolerance.
 const HOLD_STEPS: u32 = ledger::constants::BLEND_HOLD_STEPS.number() as u32;
 
-/// R-975's smooth hold (the module's note): `masses` where the guard passes; else the light pair lifted to the allowed
+/// The smooth hold (the module's note): `masses` where the guard passes; else the light pair lifted to the allowed
 /// minimum with its ratio `m₁ : m₀` kept, `m₂ = 1 − M₀₁`, `M₀₁` stepped up from `ε_M01` an ulp at a time until
 /// [`mass::from_masses`] raises no tag. The bool says whether it held.
 pub fn hold_m01(masses: Masses<f64>, ratio: f64) -> (Masses<f64>, bool) {
@@ -363,7 +363,8 @@ pub fn hold_m01(masses: Masses<f64>, ratio: f64) -> (Masses<f64>, bool) {
     let mut pair = mass::m01_epsilon::<f64>();
     for _ in 0..HOLD_STEPS {
         let m0 = pair / (1.0 + ratio);
-        let m1 = pair - m0;
+        // Not `pair - m0`: with `m₁ ≪ m₀` the difference cancels and the kept ratio loses its digits; `1/ratio` stays finite or infinite without a NaN.
+        let m1 = pair / (1.0 + 1.0 / ratio);
         let held = mass::from_masses([m0, m1, 1.0 - pair]);
         if held.degenerate.is_none() {
             return (held, true);

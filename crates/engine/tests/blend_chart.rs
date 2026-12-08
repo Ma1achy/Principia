@@ -14,6 +14,8 @@
 //!   Control: the disc blanked.
 //! - `blend_chart_m01_arm1`, `blend_chart_m01_arm2`: a path whose `M₀₁` dips below `ε_M01` between two valid ends
 //!   holds the masses (R-975), with the controls the task names. Control: the blend without the hold.
+//! - `blend_saturated_ends`: both ends the evaluator's saturated pixels of the mass simplex, over every pair of them: the hold
+//!   applies exactly where the plain blend dips below `ε_M01`. Control: the blend without the hold.
 //! - `blend_chart_fold_indicator`: § 17.11's signed fold indicator reads the fold of a blend toward its mirror image
 //!   and none on an unfolded blend. Control: the unsigned indicator.
 //! - `blend_chart_round_trip`: an end's state rebuilt from its blocks, non-zero momenta, and the blend just off `s = 0`
@@ -1097,12 +1099,12 @@ fn direct_ends() -> (View, View) {
 }
 
 /// The pixel at `s`, as the blend shows it.
-fn held(blend: &Blend, leaves: &Direct, s: f64) -> Pixel {
+fn held<L: Leaves>(blend: &Blend, leaves: &L, s: f64) -> Pixel {
     blend.at(s).unwrap().decode(leaves, [0.5, 0.5]).unwrap()
 }
 
 /// The plain blend's masses at `s`: no hold.
-fn plain(blend: &Blend, leaves: &Direct, s: f64) -> (Blocks, Masses<f64>) {
+fn plain<L: Leaves>(blend: &Blend, leaves: &L, s: f64) -> (Blocks, Masses<f64>) {
     let Forward::Point { blocks, .. } = blend.at(s).unwrap().forward(leaves, [0.5, 0.5]).unwrap()
     else {
         panic!("a blank")
@@ -1112,7 +1114,7 @@ fn plain(blend: &Blend, leaves: &Direct, s: f64) -> (Blocks, Masses<f64>) {
 
 /// The pixel at `s` with the plain blend's masses, as a blend without the hold would show it.
 #[cfg(feature = "controls")]
-fn unheld(blend: &Blend, leaves: &Direct, s: f64) -> Pixel {
+fn unheld<L: Leaves>(blend: &Blend, leaves: &L, s: f64) -> Pixel {
     let (blocks, masses) = plain(blend, leaves, s);
     let config = place(blocks.n, 1.0, 0.0, &masses);
     let p = kernel::decode::momentum::to_particles(&masses, blocks.p_rho, blocks.p_lambda);
@@ -1140,7 +1142,7 @@ fn unheld(blend: &Blend, leaves: &Direct, s: f64) -> Pixel {
     }
 }
 
-type Show = fn(&Blend, &Direct, f64) -> Pixel;
+type Show<L = Direct> = fn(&Blend, &L, f64) -> Pixel;
 
 fn check_ends_valid(blend: &Blend, leaves: &Direct) {
     for (s, m) in [(0.0, leaves.a), (1.0, leaves.b)] {
@@ -1525,3 +1527,321 @@ fn measure_lifted_jump(b: f64) {
         jumps[jumps.len() / 2]
     );
 }
+
+// ── blend_saturated_ends ───────────────────────────────────────────────────────────────────────────────────────────
+//
+// Arm (3): both ends are the evaluator's own saturated pixels of the mass simplex (the chart that sets its masses, its
+// edge-reaching link), at every ordered pair of a set of them and at two buffers `ε_m` (10⁻⁴ and 10⁻⁵). Criteria:
+// - each end is valid and untagged, counted `Saturated`, and the blend's ends are the ends' own decodes bit for bit;
+// - along `s = k/64` every pixel is a state, untagged, finite; it is flagged held exactly where the plain blend's
+//   `M₀₁` is below `ε_M01`; held, its `M₀₁` is `ε_M01` to four ulps, its `m₁/m₀` the blend's to `1e-12` and its shape
+//   and momenta the plain blend's to `1e-12`; not held, its masses are the plain blend's;
+// - `ln M₀₁` moves per step by at most `2·max|Δμ|/64`, the bound of its logistic form `(1 + e^μ₁)/(1 + e^μ₁ + e^μ₂)`
+//   along the block line (so the hold is continuous and equals the plain blend where the dip begins and ends);
+// - the dip is met (the arm is not vacuous): at least one pair is held at some `s`;
+//   the widest range of `s` held (a saturated end sits inside the edge by a margin, so the dip must first pass it) and
+//   the number of pairs that dip are reported;
+// - at `s = 0` and `s = 1` only the end rule is checked (the bitwise end), the block line there missing the end by rounding.
+// Controls, each must fail: the blend without the hold (a pair's interior pixel is tagged); the ends decoded past the
+// square by the unmodified formula; the saturate arm swapped for blank.
+
+#[derive(Clone, Copy)]
+enum Ends {
+    Saturate,
+    #[cfg(feature = "controls")]
+    Unmodified,
+    #[cfg(feature = "controls")]
+    Blank,
+}
+
+struct Sat {
+    eps_m: f64,
+    ends: Ends,
+    a: [f64; 2],
+    b: [f64; 2],
+}
+
+impl Leaves for Sat {
+    fn decode(&self, view: &View, _: [f64; 2]) -> Result<Decoded<f64>, PathError> {
+        use engine::edge::resolve::{Control, EdgeResolve};
+        #[cfg(feature = "controls")]
+        use kernel::chart::Chart;
+        use kernel::chart::MassSimplex;
+        let c = MassSimplex {
+            nu0: 0.5,
+            eps_m: self.eps_m,
+        };
+        let at = match view.sim.plane.z0[0] {
+            0.0 => self.a,
+            1.0 => self.b,
+            _ => return Err(PathError::WrongMap),
+        };
+        Ok(match self.ends {
+            Ends::Saturate => c.resolve_decode(at, &Control::default()).0,
+            #[cfg(feature = "controls")]
+            Ends::Blank => {
+                let control = Control {
+                    over: [[Some(engine::edge::Kind::Blank); 2]; 2],
+                    ..Control::default()
+                };
+                c.resolve_decode(at, &control).0
+            }
+            #[cfg(feature = "controls")]
+            Ends::Unmodified => c.decode::<Defaults, f64>(at[0], at[1]),
+        })
+    }
+}
+
+/// The pixels on every edge and corner, well past the square, that the evaluator counts saturated (a corner whose held
+/// coordinate is at the vertex shows the vertex system and is counted as itself, so it is not one).
+fn saturated_points() -> Vec<[f64; 2]> {
+    use engine::edge::resolve::{Control, EdgeResolve};
+    let chart = |eps_m| kernel::chart::MassSimplex { nu0: 0.5, eps_m };
+    let far = [-1e6, -50.0, -3.0, 3.0, 50.0, 1e6];
+    let inside = [0.2, 0.8];
+    let mut v = Vec::new();
+    for &f in &far {
+        for &o in &inside {
+            v.push([f, o]);
+            v.push([o, f]);
+        }
+        for &g in &far {
+            v.push([f, g]);
+        }
+    }
+    v.retain(|&at| {
+        [1e-4, 1e-5].into_iter().all(|e| {
+            chart(e).resolve_decode(at, &Control::default()).1.count
+                == engine::edge::Count::Saturated
+        })
+    });
+    v
+}
+
+/// One pair's checks; the number of the 65 shares held.
+fn check_saturated_pair(leaves: &Sat, show: Show<Sat>) -> usize {
+    use engine::edge::resolve::{Control, EdgeResolve};
+    let (va, vb) = direct_ends();
+    let blend = Blend::new(va.clone(), vb.clone(), BlendPath::BlockLine, 0.5).unwrap();
+    let chart = kernel::chart::MassSimplex {
+        nu0: 0.5,
+        eps_m: leaves.eps_m,
+    };
+    let eps = mass::m01_epsilon::<f64>();
+    for (at, view) in [(leaves.a, &va), (leaves.b, &vb)] {
+        let own = leaves.decode(view, [0.5, 0.5]).unwrap();
+        assert!(
+            own.degenerate.is_none()
+                && own.masses.m.iter().all(|x| x.is_finite() && *x > 0.0)
+                && own.masses.m01 >= eps,
+            "an end is not valid at {at:?}: {:?}",
+            own.masses
+        );
+        let r = chart.resolve_decode(at, &Control::default()).1;
+        assert_eq!(
+            r.count,
+            engine::edge::Count::Saturated,
+            "an end is not a saturated pixel at {at:?}"
+        );
+    }
+    for (s, view) in [(0.0, &va), (1.0, &vb)] {
+        let shown = held(&blend, leaves, s);
+        assert_eq!(
+            words(state(&shown).0),
+            words(&leaves.decode(view, [0.5, 0.5]).unwrap()),
+            "the blend's end at s = {s} is not the end's own"
+        );
+    }
+    let (mu0, mu1) = (
+        plain(&blend, leaves, 0.0).0.mu,
+        plain(&blend, leaves, 1.0).0.mu,
+    );
+    let bound = 2.0 * (mu1[0] - mu0[0]).abs().max((mu1[1] - mu0[1]).abs()) / 64.0 + 1e-9;
+    let ulp = eps.next_up() - eps;
+    let mut last: Option<f64> = None;
+    let mut held_shares = 0;
+    for k in 0..=64 {
+        let s = f64::from(k) / 64.0;
+        let (blocks, plain_masses) = plain(&blend, leaves, s);
+        let pixel = show(&blend, leaves, s);
+        let (d, f) = state(&pixel);
+        let ctx = format!(
+            "s = {s}, ends {:?} {:?}, buffer {:e}, plain M₀₁ {:e}",
+            leaves.a, leaves.b, leaves.eps_m, plain_masses.m01
+        );
+        assert!(
+            d.degenerate.is_none() && d.masses.degenerate.is_none(),
+            "the pixel is tagged at {ctx}"
+        );
+        if k == 0 || k == 64 {
+            // The end rule shows the end's own decode, checked bit for bit above; the block line misses it by rounding.
+            continue;
+        }
+        assert_eq!(
+            f.m01_held,
+            plain_masses.m01 < eps,
+            "the pixel is held where it should not be, or not held where it should, at {ctx}"
+        );
+        if f.m01_held {
+            held_shares += 1;
+            assert!(
+                (d.masses.m01 - eps).abs() <= 4.0 * ulp,
+                "the held M₀₁ {:e} is not at the guard at {ctx}",
+                d.masses.m01
+            );
+            let ratio = libm::exp(blocks.mu[0]);
+            assert!(
+                ((d.masses.m[1] / d.masses.m[0]) - ratio).abs() <= 1e-12 * ratio,
+                "the held m₁/m₀ {:e} is not the blend's {ratio:e} at {ctx}",
+                d.masses.m[1] / d.masses.m[0]
+            );
+            let got = Blocks::of(&d.ic);
+            for (x, y) in got
+                .n
+                .iter()
+                .chain(&got.p_rho)
+                .chain(&got.p_lambda)
+                .zip(blocks.n.iter().chain(&blocks.p_rho).chain(&blocks.p_lambda))
+            {
+                assert!(
+                    (x - y).abs() <= 1e-12,
+                    "the hold moved the shape or momenta at {ctx}"
+                );
+            }
+        } else {
+            assert!(
+                (d.masses.m01 - plain_masses.m01).abs() <= 4.0 * f64::EPSILON * plain_masses.m01,
+                "the pixel is not the plain blend's at {ctx}"
+            );
+        }
+        if let Some(l) = last {
+            assert!(
+                (libm::log(d.masses.m01) - libm::log(l)).abs() <= bound,
+                "M₀₁ jumps from {l:e} to {:e}, bound {bound:e} in its logarithm, at {ctx}",
+                d.masses.m01
+            );
+        }
+        last = Some(d.masses.m01);
+    }
+    held_shares
+}
+
+fn check_saturated_ends(ends: Ends, show: Show<Sat>) {
+    let points = saturated_points();
+    let (mut pairs, mut dipping, mut widest) = (0, 0, (0, [0.0; 2], [0.0; 2], 0.0));
+    for eps_m in [1e-4, 1e-5] {
+        for &a in &points {
+            for &b in &points {
+                if a == b {
+                    continue;
+                }
+                pairs += 1;
+                let held = check_saturated_pair(&Sat { eps_m, ends, a, b }, show);
+                dipping += usize::from(held > 0);
+                if held > widest.0 {
+                    widest = (held, a, b, eps_m);
+                }
+            }
+        }
+    }
+    println!(
+        "saturated ends: {} saturated pixels, {pairs} pairs, {dipping} dip below ε_M01 and are held; the widest hold is {} of 65 shares, ends {:?} {:?} at ε_m {:e}",
+        points.len(),
+        widest.0,
+        widest.1,
+        widest.2,
+        widest.3
+    );
+    assert!(
+        dipping > 0,
+        "no pair of saturated ends dips: the arm is vacuous"
+    );
+}
+
+#[test]
+fn blend_saturated_ends() {
+    check_saturated_ends(Ends::Saturate, held);
+}
+
+negative_control!(
+    blend_saturated_ends,
+    "the blend without the hold",
+    expected = "the pixel is tagged",
+    check_saturated_ends(Ends::Saturate, unheld)
+);
+
+/// One pair, for the controls on the ends: a pair that dips (so the hold applies) and one that does not.
+fn one_pair(ends: Ends, dips: bool) {
+    let (eps_m, a, b) = if dips {
+        (1e-5, [-1e6, 0.2], [-50.0, 1e6])
+    } else {
+        (1e-4, [-3.0, 1.2], [-3.0, 50.0])
+    };
+    let held_shares = check_saturated_pair(&Sat { eps_m, ends, a, b }, held);
+    assert_eq!(held_shares > 0, dips, "the pair's hold is not as expected");
+}
+
+#[test]
+fn blend_saturated_ends_saturated() {
+    one_pair(Ends::Saturate, false);
+}
+
+negative_control!(
+    blend_saturated_ends_saturated,
+    "the saturate arm swapped for blank",
+    expected = "an end is not valid",
+    one_pair(Ends::Blank, false)
+);
+
+#[test]
+fn blend_saturated_ends_inside_simplex() {
+    one_pair(Ends::Saturate, true);
+}
+
+negative_control!(
+    blend_saturated_ends_inside_simplex,
+    "the ends decoded past the square by the unmodified formula",
+    expected = "an end is not valid",
+    one_pair(Ends::Unmodified, true)
+);
+
+// ── blend_saturated_ends_ratio ─────────────────────────────────────────────────────────────────────────────────────
+//
+// Pass: the hold keeps `m₁/m₀` to `1e-12` relative where `m₁ ≪ m₀`, ratios `2·10⁻⁷` and `10⁻¹⁰`. Control: the light
+// pair formed as `M₀₁ − m₀`, which cancels, misses it.
+
+fn check_ratio(light: fn(f64, f64) -> f64) {
+    for ratio in [2.2123470514788504e-7, 1e-10] {
+        let eps = mass::m01_epsilon::<f64>();
+        let m0 = eps / (1.0 + ratio);
+        let m1 = light(eps, ratio);
+        let got = m1 / m0;
+        assert!(
+            (got - ratio).abs() <= 1e-12 * ratio,
+            "the kept ratio {got:e} is not {ratio:e}"
+        );
+    }
+    // The shipped hold on a dipping state keeps it.
+    let masses = masses_of([libm::log(2.2123470514788504e-7), 12.0]);
+    assert!(masses.degenerate.is_some(), "the fixture does not dip");
+    let (held, flag) = engine::path::blend::hold_m01(masses, 2.2123470514788504e-7);
+    assert!(flag, "the hold did not hold");
+    let want = 2.2123470514788504e-7;
+    assert!(
+        (held.m[1] / held.m[0] - want).abs() <= 1e-12 * want,
+        "the held ratio {:e} is not {want:e}",
+        held.m[1] / held.m[0]
+    );
+}
+
+#[test]
+fn blend_saturated_ends_ratio() {
+    check_ratio(|pair, ratio| pair / (1.0 + 1.0 / ratio));
+}
+
+negative_control!(
+    blend_saturated_ends_ratio,
+    "the light pair formed as a difference",
+    expected = "the kept ratio",
+    check_ratio(|pair, ratio| pair - pair / (1.0 + ratio))
+);
