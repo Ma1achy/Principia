@@ -476,3 +476,144 @@ negative_control!(
     expected = "the block function differs",
     blocks_source(true)
 );
+
+// ── The symmetry filter on a blend ─────────────────────────────────────────────────────────────────────────────────
+
+/// Two shape spheres as one resolver: the view whose plane's first control is 1 is the second. The registry names a chart
+/// by its kind alone, so two spheres of different parameters need the view to say which.
+struct TwoSpheres {
+    a: ShapeSphere<f32>,
+    b: ShapeSphere<f32>,
+}
+
+impl Leaves for TwoSpheres {
+    fn decode(
+        &self,
+        view: &View,
+        [s, t]: [f64; 2],
+    ) -> Result<kernel::decode::Decoded<f64>, engine::path::PathError> {
+        let [u, v] = view.sim.chart.window.at(s, t);
+        let chart = if view.sim.plane.z0[0] == 1.0 {
+            &self.b
+        } else {
+            &self.a
+        };
+        Ok(chart.decode::<Defaults, f64>(u, v))
+    }
+}
+
+/// **Criteria, written before the first run.** A blend at `s = 0.5` of two shape spheres (the exponential map, 24 × 24
+/// pixels), the mirror declared by both ends so the frame declares it:
+/// - the ends at rest, one at unequal masses: the mirror holds on the blend, so the filter blanks at least one pixel, and
+///   each blanked pixel's partner is in the frame's domain with the decode there within the lock's tolerance of the
+///   pixel's mirror image through signed `C`;
+/// - the ends one at rest and one with a fixed velocity that is not its own mirror image: the blend breaks the mirror, and
+///   the filter blanks nothing.
+fn blend_symmetry(skew: bool, expect_blanks: bool) {
+    use engine::chart_authoring::symmetry::{
+        mask, Declaration, Element, Pixel as Verdict, Symmetry, View as Pixels,
+    };
+    let a = <ShapeSphere<f32> as Preset>::quad(GRIDS[0], [SIDE, SIDE]);
+    // The spherical map: its image is the whole sphere, so the mirror's partner is on the chart; the exponential map's
+    // image is a cap about its centre, which the mirror leaves.
+    let mut a = a;
+    a.chart.map = kernel::chart::ShapeMap::Spherical;
+    a.chart.z_mom = [0.0; 4];
+    let mut b = a;
+    if skew {
+        b.chart.z_mom = [0.7, 0.7, 0.0, 0.0];
+    } else {
+        b.chart.z_mass = [0.5, -0.3];
+    }
+    let plane = plane_of(&<Latent<f32> as Preset>::quad(GRIDS[0], [SIDE, SIDE]).chart);
+    let mut from = sim_of(&plane);
+    from.chart.window = a.window;
+    let mut to = sim_of(&plane);
+    to.chart.window = b.window;
+    to.plane.z0[0] = 1.0;
+    let blend = Blend::new(
+        View::kernel(&a.chart, from).expect("a registry chart"),
+        View::kernel(&b.chart, to).expect("a registry chart"),
+        BlendPath::BlockLine,
+        0.5,
+    )
+    .expect("a blend");
+    let leaves = TwoSpheres {
+        a: a.chart,
+        b: b.chart,
+    };
+    let frame = engine::chart_authoring::symmetry::BlendFrame {
+        blend: &blend,
+        leaves: &leaves,
+        ends: (&a.chart, &b.chart),
+        step: STEP,
+    };
+    let declared = Declaration::new(&[Symmetry::Mirror])
+        .expect("the mirror")
+        .union(&Declaration::new(&[Symmetry::Mirror]).expect("the mirror"));
+    let view = Pixels::unit(24, 24);
+    let m = mask(
+        &frame,
+        &declared,
+        &view,
+        &engine::chart_authoring::symmetry::settings(),
+    );
+    if !expect_blanks {
+        assert_eq!(
+            m.blanked(),
+            0,
+            "a blend that breaks the mirror still blanked a pixel"
+        );
+        return;
+    }
+    assert!(m.blanked() > 0, "the blend blanked no pair");
+    let mirror = Element::of(Symmetry::Mirror);
+    for j in 0..24 {
+        for i in 0..24 {
+            if let Verdict::Blanked { partner, .. } = m.at(i, j) {
+                let ic = pixel_state(&blend, &leaves, view.centre(i, j)).expect("a state");
+                let there =
+                    pixel_state(&blend, &leaves, partner).expect("the partner is in the domain");
+                let want = blocks(&kernel::canon::canonicalise(&mirror.apply(&ic)).ic);
+                let got = blocks(&there);
+                let miss = (0..9)
+                    .map(|k| (want[k] - got[k]).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                assert!(
+                    miss <= TOLERANCE,
+                    "a blanked pixel's partner is {miss:e} from its mirror image, past the tolerance"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn symmetry_blend_mask() {
+    blend_symmetry(false, true);
+    blend_symmetry(true, false);
+}
+
+mod symmetry_blend_mask_controls {
+    use super::*;
+
+    negative_control!(
+        symmetry_blend_mask,
+        "a blend that breaks the mirror read as one that keeps it blanks no pair",
+        expected = "the blend blanked no pair",
+        blend_symmetry(true, true)
+    );
+}
+
+#[cfg(feature = "controls")]
+mod symmetry_blend_mask_still_blanks {
+    use super::*;
+
+    negative_control!(
+        symmetry_blend_mask,
+        "a blend that keeps the mirror read as one that breaks it blanks a pixel",
+        expected = "a blend that breaks the mirror still blanked a pixel",
+        blend_symmetry(false, false)
+    );
+}

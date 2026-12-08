@@ -24,6 +24,7 @@ use engine::chart_authoring::composed::{Charts, Composed};
 use engine::chart_authoring::registry::{
     AxisSpec, ChartSpec, Constraints, Expr, Extension, PairMap, Primitive, Registry, Warp,
 };
+use engine::chart_authoring::symmetry::{Declaration, Symmetry};
 use engine::chart_authoring::validate::validate_spec;
 use engine::chart_record::{Chart, ChartRecord};
 use engine::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState, StainGraph};
@@ -406,6 +407,8 @@ fn computed_spec() -> ChartSpec {
             hold_lz: None,
         },
         slice: [0.1, -0.0, 0.3, 0.0, 0.0, 0.0, 0.0, 0.7],
+        symmetries: Declaration::new(&[Symmetry::Mirror, Symmetry::Swap(0, 2)])
+            .expect("a valid declaration"),
     }
 }
 
@@ -444,6 +447,30 @@ negative_control!(
         check_spec_same(&written, &id_only)
     }
 );
+
+#[cfg(feature = "controls")]
+mod computed_axis_symmetries {
+    use super::*;
+
+    negative_control!(
+        computed_axis_roundtrips,
+        "a chart read back without its declared symmetries must fail to read back as written",
+        expected = "the computed axis does not read back as written",
+        {
+            let written = ChartRecord {
+                chart: Chart::Builder(Box::new(computed_spec())),
+                edges: EdgeKinds::default(),
+            };
+            let mut bare = computed_spec();
+            bare.symmetries = Declaration::none();
+            let stripped = ChartRecord {
+                chart: Chart::Builder(Box::new(bare)),
+                edges: EdgeKinds::default(),
+            };
+            check_spec_same(&written, &stripped)
+        }
+    );
+}
 
 /// `record` is refused, and the message names `old` and `new`.
 fn check_refused_by_name(refusal: Result<(), String>, old: &str, new: &str) {

@@ -152,14 +152,7 @@ struct SpecText {
     pair_map: PairText,
     constraints: ConstraintsText,
     slice: Vec<String>,
-    symmetries: Vec<SymmetryText>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum SymmetryText {
-    Mirror,
-    Swap(usize, usize),
+    symmetries: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -334,10 +327,23 @@ fn spec_text(s: &ChartSpec) -> SpecText {
             .list()
             .iter()
             .map(|&x| match x {
-                Symmetry::Mirror => SymmetryText::Mirror,
-                Symmetry::Swap(a, b) => SymmetryText::Swap(a, b),
+                Symmetry::Mirror => "mirror".to_owned(),
+                Symmetry::Swap(a, b) => format!("swap {a} {b}"),
             })
             .collect(),
+    }
+}
+
+fn symmetry_of(text: &str) -> Result<Symmetry, PathError> {
+    let bad = || PathError::Record(format!("an unknown symmetry, `{text}`"));
+    let words: Vec<&str> = text.split(' ').collect();
+    match words.as_slice() {
+        ["mirror"] => Ok(Symmetry::Mirror),
+        ["swap", a, b] => Ok(Symmetry::Swap(
+            a.parse().map_err(|_| bad())?,
+            b.parse().map_err(|_| bad())?,
+        )),
+        _ => Err(bad()),
     }
 }
 
@@ -358,11 +364,8 @@ fn spec_of(t: &SpecText) -> Result<ChartSpec, PathError> {
         symmetries: Declaration::new(
             &t.symmetries
                 .iter()
-                .map(|x| match *x {
-                    SymmetryText::Mirror => Symmetry::Mirror,
-                    SymmetryText::Swap(a, b) => Symmetry::Swap(a, b),
-                })
-                .collect::<Vec<_>>(),
+                .map(|x| symmetry_of(x))
+                .collect::<Result<Vec<_>, _>>()?,
         )
         .map_err(|e| PathError::Record(e.to_string()))?,
     })

@@ -37,13 +37,20 @@ use kernel::chart::lock_solve::{Damping, Spec};
 use kernel::chart::{Chart, ValidationResult};
 use kernel::decode::Ic;
 use kernel::dual::Dual;
-use kernel::encode::place::{ChartMap, Nearest, Place, Placement, Reading, Settings, Status};
+use kernel::encode::place::{
+    blocks, ChartMap, Nearest, Place, Placement, Reading, Settings, Status,
+};
 use kernel::generated::links::{Defaults, LinkParams};
 
+use crate::blend_place::place_blend;
 use crate::path::anchor::{LOCK_TOLERANCE, SOLVE_TOLERANCE};
+use crate::path::blend::{Blend, Leaves, Pixel as BlendPixel};
 
-/// How many starting points a partner's solve is run from.
-pub const SEEDS: usize = 10;
+/// The starting points a partner's solve is run from: the pixel itself and a 3 × 3 lattice of the unit square.
+pub type Seeds = [[f64; 2]; 10];
+
+/// What `place` answers for [`Seeds`].
+pub type Placed = Placement<10>;
 
 /// One declared symmetry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,17 +72,19 @@ pub struct Element {
 
 impl Element {
     /// The identity.
-    pub const IDENTITY: Element = Element {
-        perm: [0, 1, 2],
-        mirror: false,
-    };
+    pub fn identity() -> Element {
+        Element {
+            perm: [0, 1, 2],
+            mirror: false,
+        }
+    }
 
     /// The element a declared symmetry is.
     pub fn of(s: Symmetry) -> Element {
         match s {
             Symmetry::Mirror => Element {
                 mirror: true,
-                ..Element::IDENTITY
+                ..Element::identity()
             },
             Symmetry::Swap(a, b) => {
                 let mut perm = [0, 1, 2];
@@ -173,8 +182,8 @@ impl Declaration {
     /// Every non-identity element of the group the entries generate.
     pub fn elements(&self) -> Vec<Element> {
         let generators: Vec<Element> = self.0.iter().map(|&s| Element::of(s)).collect();
-        let mut seen = BTreeSet::from([Element::IDENTITY]);
-        let mut frontier = vec![Element::IDENTITY];
+        let mut seen = BTreeSet::from([Element::identity()]);
+        let mut frontier = vec![Element::identity()];
         while let Some(e) = frontier.pop() {
             for &g in &generators {
                 let n = e.then(g);
@@ -183,7 +192,7 @@ impl Declaration {
                 }
             }
         }
-        seen.remove(&Element::IDENTITY);
+        seen.remove(&Element::identity());
         seen.into_iter().collect()
     }
 
@@ -221,12 +230,7 @@ pub trait Frame {
     /// is an extension of the chart (a wrap, an unfold), not a start the chart owns, so it is never a partner.
     fn in_domain(&self, at: [f64; 2]) -> bool;
     /// `place(state, frame)` from `seeds`.
-    fn place(
-        &self,
-        state: &Ic<f64>,
-        seeds: &[[f64; 2]; SEEDS],
-        settings: &Settings,
-    ) -> Placement<SEEDS>;
+    fn place(&self, state: &Ic<f64>, seeds: &Seeds, settings: &Settings) -> Placed;
 }
 
 /// A kernel chart as a frame, placed by the nearest-point route on its own forward map.
@@ -277,14 +281,53 @@ where
             && self.domain.as_ref().is_none_or(|inside| inside(at))
     }
 
-    fn place(
-        &self,
-        state: &Ic<f64>,
-        seeds: &[[f64; 2]; SEEDS],
-        settings: &Settings,
-    ) -> Placement<SEEDS> {
+    fn place(&self, state: &Ic<f64>, seeds: &Seeds, settings: &Settings) -> Placed {
         Nearest(ChartMap::<Defaults, C>::new(&self.chart))
-            .place::<Defaults, SEEDS>(state, seeds, settings)
+            .place::<Defaults, 10>(state, seeds, settings)
+    }
+}
+
+/// A blend frame as a frame: the pixel's state is the blend's decode, and its partners are found by the blend's `place`
+/// (the end's own answer at `s = 0` and `s = 1`). The frame declares the symmetries either end declares
+/// ([`Declaration::union`]); a pixel is blanked only where the partner check passes on the blend, so a symmetry the blend
+/// breaks blanks nothing.
+pub struct BlendFrame<'a, L, A, B> {
+    /// The frame.
+    pub blend: &'a Blend,
+    /// The resolver of its leaves.
+    pub leaves: &'a L,
+    /// The two ends' charts, for the exact answer at `s = 0` and `s = 1`.
+    pub ends: (&'a A, &'a B),
+    /// The step of the blend's central-difference slopes.
+    pub step: f64,
+}
+
+impl<L: Leaves, A: Place, B: Place> Frame for BlendFrame<'_, L, A, B> {
+    fn state(&self, at: [f64; 2]) -> Option<Ic<f64>> {
+        match self.blend.decode(self.leaves, at) {
+            Ok(BlendPixel::State { decoded, .. })
+                if blocks(&decoded.ic).iter().all(|c| c.is_finite()) =>
+            {
+                Some(decoded.ic)
+            }
+            _ => None,
+        }
+    }
+
+    fn in_domain(&self, at: [f64; 2]) -> bool {
+        at.iter().all(|c| (0.0..=1.0).contains(c)) && self.state(at).is_some()
+    }
+
+    fn place(&self, state: &Ic<f64>, seeds: &Seeds, settings: &Settings) -> Placed {
+        place_blend::<Defaults, _, _, _, 10>(
+            self.blend,
+            self.leaves,
+            self.ends,
+            self.step,
+            state,
+            seeds,
+            settings,
+        )
     }
 }
 
@@ -314,9 +357,9 @@ pub fn settings() -> Settings {
 
 /// The starting points of a partner's solve: the pixel itself and a 3 × 3 lattice of the unit square, so a swap's
 /// partner, which lies far from the pixel, is within reach of some seed.
-fn seeds_for(at: [f64; 2]) -> [[f64; 2]; SEEDS] {
+fn seeds_for(at: [f64; 2]) -> Seeds {
     let lattice = [0.2, 0.5, 0.8];
-    let mut seeds = [at; SEEDS];
+    let mut seeds: Seeds = [at; 10];
     for (k, seed) in seeds[1..].iter_mut().enumerate() {
         *seed = [lattice[k % 3], lattice[k / 3]];
     }
@@ -345,11 +388,24 @@ pub fn partners<F: Frame>(
         .collect()
 }
 
+/// The Euclidean distance of two chart points (`sqrt`, which IEEE 754 rounds correctly on every platform).
+fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+}
+
 /// Whether chart point `partner` strictly precedes `at` in the canonical order: row (`v`) first, then column (`u`). A
-/// point within `distinct` of `at` is `at` itself, and precedes nothing.
+/// point within `distinct` of `at` is `at` itself, and precedes nothing; rows within `distinct` of each other are one row.
 pub fn precedes(partner: [f64; 2], at: [f64; 2], distinct: f64) -> bool {
-    let near = (partner[0] - at[0]).hypot(partner[1] - at[1]) <= distinct;
-    !near && (partner[1], partner[0]) < (at[1], at[0])
+    if distance(partner, at) <= distinct {
+        return false;
+    }
+    // Rows within `distinct` are one row: a swap's image shares its row with the pixel up to rounding, and comparing the
+    // bare `v` values would let that rounding, not the column, decide.
+    if (partner[1] - at[1]).abs() <= distinct {
+        partner[0] < at[0]
+    } else {
+        partner[1] < at[1]
+    }
 }
 
 /// The pixels of a view: `width × height` centres over the chart-coordinate rectangle `origin + size`, row by row.
@@ -393,7 +449,7 @@ impl View {
         }
         let (i, j) = (i as usize, j as usize);
         let c = self.centre(i, j);
-        ((c[0] - at[0]).hypot(c[1] - at[1]) <= tolerance).then_some((i, j))
+        (distance(c, at) <= tolerance).then_some((i, j))
     }
 }
 
@@ -485,6 +541,28 @@ pub fn mask<F: Frame>(
     }
 }
 
+/// The filter's verdict on the chart point `at`, a function of the point alone: not of the view, its size or the pixel's
+/// index.
+pub fn verdict<F: Frame>(
+    frame: &F,
+    elements: &[Element],
+    at: [f64; 2],
+    settings: &Settings,
+) -> Pixel {
+    let Some(state) = frame.state(at) else {
+        return Pixel::None;
+    };
+    elements
+        .iter()
+        .find_map(|&g| {
+            partners(frame, &state, g, at, settings)
+                .into_iter()
+                .find(|&p| precedes(p, at, settings.distinct))
+                .map(|partner| Pixel::Blanked { by: g, partner })
+        })
+        .unwrap_or(Pixel::Kept)
+}
+
 /// Whether, in `mask`, every blanked pixel's partner is kept: no pair has both members blanked and none has both kept
 /// where the first was blanked. Returns the first pixel that breaks it.
 pub fn one_kept_per_pair(mask: &Mask, tolerance: f64) -> Result<(), (usize, usize)> {
@@ -555,7 +633,6 @@ mod tests {
     use kernel::canon;
     use kernel::chart::{ShapeMap, ShapeSphere};
     use kernel::decode::momentum::controls_at;
-    use kernel::encode::place::blocks;
     use validation::negative_control;
 
     /// The spherical shape sphere with masses `z_mass` and the held momentum block `z_mom`.
@@ -605,10 +682,6 @@ mod tests {
             }
         }
         out
-    }
-
-    fn computed(mask: &Mask) -> usize {
-        mask.pixels.iter().filter(|p| **p != Pixel::None).count()
     }
 
     #[derive(Clone, Copy, PartialEq)]
@@ -890,5 +963,351 @@ mod tests {
         "the statement missing from the sidecar",
         expected = "the sidecar does not state the statistic",
         mirror_pairs(Fault::NoStatement)
+    );
+
+    // ── The mask on a synthetic payload ───────────────────────────────────────────────────────────────────────────
+
+    /// A synthetic record of a start: an outcome class, a body-indexed field and a signed field.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct Rec {
+        class: u8,
+        escaper: usize,
+        signed: f64,
+    }
+
+    impl Rec {
+        /// The record of `g·state` given the record of the state: the class equal, a body index permuted, a signed field
+        /// flipped under the mirror.
+        fn under(&self, g: Element, flip: bool) -> Rec {
+            Rec {
+                class: self.class,
+                escaper: g.inverse().perm[self.escaper],
+                signed: if g.mirror && flip {
+                    -self.signed
+                } else {
+                    self.signed
+                },
+            }
+        }
+
+        fn bits(&self) -> (u8, usize, u64) {
+            (self.class, self.escaper, self.signed.to_bits())
+        }
+    }
+
+    /// The full chart's payload at pixel `(i, j)` of a 9 × 11 view: mirror-symmetric about row 5 by construction, the
+    /// signed field odd about it exactly.
+    fn full(i: usize, j: usize) -> Rec {
+        let d = j.abs_diff(5);
+        Rec {
+            class: ((i * 7 + d * 3) % 5) as u8,
+            escaper: (i + d) % 3,
+            signed: (j as f64 - 5.0) * (i as f64 + 1.0),
+        }
+    }
+
+    /// The full chart rebuilt from the filtered one and its mirror: a blanked pixel takes its partner's record under the
+    /// symmetry. `Err` names a pixel with no kept partner.
+    fn restore(m: &Mask, flip: bool) -> Result<Vec<Rec>, (usize, usize)> {
+        let mut out = Vec::new();
+        for j in 0..m.view.height {
+            for i in 0..m.view.width {
+                out.push(match m.at(i, j) {
+                    Pixel::Kept => full(i, j),
+                    Pixel::Blanked { by, partner } => {
+                        let (pi, pj) = m.view.pixel_at(partner, 1e-9).ok_or((i, j))?;
+                        if !matches!(m.at(pi, pj), Pixel::Kept) {
+                            return Err((i, j));
+                        }
+                        full(pi, pj).under(by.inverse(), flip)
+                    }
+                    Pixel::None => return Err((i, j)),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// **Criteria, written before the first run.** The third-body plane at exact rest, equal masses, the mirror declared
+    /// alone, 9 × 11 pixels, a synthetic payload whose pairs carry mirrored fields: the filtered payload plus its mirror
+    /// is the full payload bitwise (class and body index equal, the signed field flipped); the 45 pixels below the line (5 rows) are
+    /// blanked and the line's 9 kept, one copy of every pair; no pair has both members blanked.
+    fn synthetic(fault: Fault) {
+        let frame = ChartFrame::new(RegionD::equal(Velocities::Rest).chart());
+        let view = View::unit(9, 11);
+        let mut m = mask(&frame, &mirror(), &view, &settings());
+        assert_eq!(
+            m.blanked(),
+            5 * 9,
+            "the mirror blanks one copy of every pair"
+        );
+        if fault == Fault::RowOff {
+            // The canonical side one row off: rows 5 to 9 blanked, row 10 kept.
+            for (j, to) in [
+                (5, Some(5)),
+                (6, Some(4)),
+                (7, Some(3)),
+                (8, Some(2)),
+                (9, Some(1)),
+                (10, None),
+            ] {
+                for i in 0..9 {
+                    m.pixels[j * 9 + i] = match to {
+                        Some(row) => Pixel::Blanked {
+                            by: Element::of(Symmetry::Mirror),
+                            partner: view.centre(i, row),
+                        },
+                        None => Pixel::Kept,
+                    };
+                }
+            }
+        }
+        if fault == Fault::BothBlanked {
+            let (i, j) = (2, 8);
+            if let Pixel::Blanked { partner, .. } = m.at(i, j) {
+                let (pi, pj) = view.pixel_at(partner, 1e-9).unwrap();
+                m.pixels[pj * 9 + pi] = Pixel::Blanked {
+                    by: Element::of(Symmetry::Mirror),
+                    partner: view.centre(i, j),
+                };
+            }
+        }
+        one_kept_per_pair(&m, 1e-9).expect("a pair has both members blanked");
+        let rebuilt =
+            restore(&m, fault != Fault::NotFlipped).expect("a blanked pixel has no kept partner");
+        let want: Vec<_> = (0..11)
+            .flat_map(|j| (0..9).map(move |i| full(i, j)))
+            .collect();
+        for (k, (a, b)) in rebuilt.iter().zip(&want).enumerate() {
+            assert_eq!(
+                a.bits(),
+                b.bits(),
+                "the restored chart differs at pixel {k}"
+            );
+        }
+    }
+
+    #[test]
+    fn symmetry_mask_synthetic() {
+        synthetic(Fault::None);
+    }
+
+    mod synthetic_not_flipped {
+        use super::*;
+        negative_control!(
+            symmetry_mask_synthetic,
+            "a signed field not flipped fails the bitwise restore",
+            expected = "the restored chart differs at pixel",
+            synthetic(Fault::NotFlipped)
+        );
+    }
+
+    mod synthetic_row_off {
+        use super::*;
+        negative_control!(
+            symmetry_mask_synthetic,
+            "the canonical side off by one row (the line blanked too) fails",
+            expected = "a pair has both members blanked",
+            synthetic(Fault::RowOff)
+        );
+    }
+
+    mod synthetic_both_blanked {
+        use super::*;
+        negative_control!(
+            symmetry_mask_synthetic,
+            "a pair with both members blanked fails the partner relation's check",
+            expected = "a pair has both members blanked",
+            synthetic(Fault::BothBlanked)
+        );
+    }
+
+    // ── The canonical order is of the point ───────────────────────────────────────────────────────────────────────
+
+    /// **Criteria, written before the first run.** On the third-body plane at rest with the mirror, the verdict at the 30
+    /// chart points of a 6 × 5 sub-view (the lower rows, whose partners are out of it) is the verdict of the same points in the 12 × 11 view: the same kind and the same
+    /// element, and a partner within 1e-12 of the other's (the two views compute a pixel's centre by different roundings,
+    /// so the points are equal to 1e-16, not bit for bit): the order is on the chart point, so it is unchanged by pan,
+    /// zoom and the picture's size. A pixel-index order, which a sub-view
+    /// renumbers, does not satisfy it.
+    fn order_of_the_point(fault: Fault) {
+        let frame = ChartFrame::new(RegionD::equal(Velocities::Rest).chart());
+        let big = View::unit(12, 11);
+        let small = View {
+            origin: [3.0 / 12.0, 6.0 / 11.0],
+            size: [6.0 / 12.0, 5.0 / 11.0],
+            width: 6,
+            height: 5,
+        };
+        let a = mask(&frame, &mirror(), &big, &settings());
+        let mut b = mask(&frame, &mirror(), &small, &settings());
+        if fault == Fault::RowOff {
+            // The order read as an index into the picture's own pixels: a partner outside the sub-view is not seen.
+            for (k, p) in b.pixels.iter_mut().enumerate() {
+                if let Pixel::Blanked { partner, .. } = *p {
+                    let own = small.pixel_at(partner, 1e-9);
+                    let (i, j) = (k % 6, k / 6);
+                    if own.is_none_or(|(pi, pj)| (pj, pi) >= (j, i)) {
+                        *p = Pixel::Kept;
+                    }
+                }
+            }
+        }
+        let same = |x: Pixel, y: Pixel| match (x, y) {
+            (
+                Pixel::Blanked { by, partner },
+                Pixel::Blanked {
+                    by: by2,
+                    partner: p2,
+                },
+            ) => by == by2 && (partner[0] - p2[0]).abs().max((partner[1] - p2[1]).abs()) < 1e-12,
+            (x, y) => x == y,
+        };
+        for j in 0..5 {
+            for i in 0..6 {
+                assert!(
+                    same(b.at(i, j), a.at(i + 3, j + 6)),
+                    "the verdict at a chart point differs between views"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn symmetry_canonical_order() {
+        order_of_the_point(Fault::None);
+    }
+
+    negative_control!(
+        symmetry_canonical_order,
+        "an order read on the picture's own pixel index changes with the view",
+        expected = "the verdict at a chart point differs between views",
+        order_of_the_point(Fault::RowOff)
+    );
+
+    // ── The group ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// **Criteria, written before the first run.** The mirror and the three swaps generate a group of 12 (11 non-identity
+    /// elements), the mirror alone 1, a swap alone 1; every element's inverse is an element and undoes it on a state; a
+    /// swap of a body with itself or past body 2 is refused.
+    fn group(fault: Fault) {
+        let all = Declaration::new(&[
+            Symmetry::Mirror,
+            Symmetry::Swap(0, 1),
+            Symmetry::Swap(0, 2),
+            Symmetry::Swap(1, 2),
+        ])
+        .unwrap();
+        let elements = all.elements();
+        let want = if fault == Fault::SwapUndeclared {
+            3
+        } else {
+            11
+        };
+        assert_eq!(
+            elements.len(),
+            want,
+            "the generated group has the wrong order"
+        );
+        let state = Ic {
+            m: [0.2, 0.3, 0.5],
+            r: [[0.1, 0.2], [0.3, -0.4], [-0.5, 0.6]],
+            p: [[1.0, 2.0], [3.0, 4.0], [-5.0, 6.0]],
+        };
+        for e in &elements {
+            assert!(
+                elements.contains(&e.inverse()),
+                "an inverse is not an element"
+            );
+            assert_eq!(
+                e.inverse().apply(&e.apply(&state)),
+                state,
+                "an inverse does not undo"
+            );
+        }
+        assert!(
+            Declaration::new(&[Symmetry::Swap(1, 1)]).is_err()
+                && Declaration::new(&[Symmetry::Swap(0, 3)]).is_err()
+        );
+    }
+
+    #[test]
+    fn symmetry_group_algebra() {
+        group(Fault::None);
+    }
+
+    negative_control!(
+        symmetry_group_algebra,
+        "a declaration missing its swaps generates a smaller group",
+        expected = "the generated group has the wrong order",
+        group(Fault::SwapUndeclared)
+    );
+
+    // ── Region D's area ───────────────────────────────────────────────────────────────────────────────────────────
+
+    /// **Criteria, written before the first run.** Region D's preset (the third-body plane at exact rest, equal masses, the
+    /// window `ξ ∈ [−½, ½]`, `η ∈ [−√3/2, √3/2]`) with the lens as the chart's domain and the mirror and all three swaps
+    /// declared, on 48 × 83 pixels: the area of the kept pixels inside the lens is within `P·h + 4h²` of `π/6 − √3/8`
+    /// (0.30709), where `P = ½ + √3/2 + π/3` is the perimeter of D, `h` the larger pixel side (the bound: only the pixels
+    /// the boundary cuts can be wrong, at most `P/h + 4` of them, each by at most `h²`). Declaring the mirror alone, the
+    /// 1↔2 swap undeclared, leaves twice the area.
+    fn region_d_area(swap: bool) -> (f64, f64) {
+        let preset = RegionD::equal(Velocities::Rest);
+        let frame = ChartFrame::new(preset.chart()).within(|p| {
+            // The chart point's plane point, ξ = u − ½ and η = (2v − 1)·√3/2.
+            in_lens(p[0] - 0.5, (2.0 * p[1] - 1.0) * 3f64.sqrt() / 2.0)
+        });
+        let declared = if swap {
+            Declaration::new(&[
+                Symmetry::Mirror,
+                Symmetry::Swap(0, 1),
+                Symmetry::Swap(0, 2),
+                Symmetry::Swap(1, 2),
+            ])
+        } else {
+            Declaration::new(&[Symmetry::Mirror])
+        }
+        .unwrap();
+        let view = View::unit(48, 83);
+        let m = mask(&frame, &declared, &view, &settings());
+        let (hu, hv) = (1.0_f64 / 48.0, 3f64.sqrt() / 83.0);
+        let mut kept = 0;
+        for j in 0..83 {
+            for i in 0..48 {
+                let c = view.centre(i, j);
+                let inside = in_lens(c[0] - 0.5, (2.0 * c[1] - 1.0) * 3f64.sqrt() / 2.0);
+                if inside && matches!(m.at(i, j), Pixel::Kept) {
+                    kept += 1;
+                }
+            }
+        }
+        let h = hu.max(hv);
+        let perimeter = 0.5 + 3f64.sqrt() / 2.0 + std::f64::consts::PI / 3.0;
+        (kept as f64 * hu * hv, perimeter * h + 4.0 * h * h)
+    }
+
+    #[test]
+    fn symmetry_region_d_area() {
+        let exact = std::f64::consts::PI / 6.0 - 3f64.sqrt() / 8.0;
+        let (area, bound) = region_d_area(true);
+        println!("region D: area {area:.5} against {exact:.5}, bound {bound:.5}");
+        assert!(
+            (area - exact).abs() <= bound,
+            "the filtered area {area} is not region D's {exact} within {bound}"
+        );
+    }
+
+    negative_control!(
+        symmetry_region_d_area,
+        "the mask with the 1↔2 swap undeclared keeps twice region D's area",
+        expected = "is not region D's",
+        {
+            let exact = std::f64::consts::PI / 6.0 - 3f64.sqrt() / 8.0;
+            let (area, bound) = region_d_area(false);
+            assert!(
+                (area - exact).abs() <= bound,
+                "the filtered area {area} is not region D's {exact} within {bound}"
+            );
+        }
     );
 }
