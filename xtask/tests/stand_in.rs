@@ -8,8 +8,7 @@ use std::process::Command;
 use serde_json::{json, Value};
 use validation::spawn::Spawn;
 
-#[path = "support/stand_in.rs"]
-mod stand_in;
+use crate::stand_in_support as stand_in;
 
 #[path = "../src/bin/stand_in/plain.rs"]
 mod plain;

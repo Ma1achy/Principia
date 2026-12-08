@@ -19,8 +19,7 @@ use xtask::kernel_cache::INPUTS;
 use yaml_rust2::{Yaml, YamlLoader};
 
 #[allow(dead_code)] // its one-package `metadata`
-#[path = "support/stand_in.rs"]
-mod stand_in;
+use crate::stand_in_support as stand_in;
 
 #[cfg(unix)]
 const CI: &str = include_str!("../../.github/workflows/ci.yml");

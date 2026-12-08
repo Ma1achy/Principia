@@ -10,8 +10,7 @@ use std::process::Command;
 use validation::negative_control;
 use xtask::lint_compute::{check, run, scan, Finding, ENTRY_POINT};
 
-#[path = "../../crates/validation/tests/support/scratch.rs"]
-mod scratch;
+use crate::scratch;
 use scratch::Scratch;
 
 /// The lint finds nothing under `root`.
@@ -233,10 +232,12 @@ fn lint_compute_pipelines_ci_runner_runs_the_lint() {
         (runner.run)().expect("the lint passes on this workspace");
         return;
     }
+    // The module path from the test binary's root names the test to the child: libtest filters on it.
+    let test = module_path!().split_once("::").map_or("", |(_, m)| m);
     let out = Command::new(std::env::current_exe().expect("the test binary"))
         .args([
             "--exact",
-            "lint_compute_pipelines_ci_runner_runs_the_lint",
+            &format!("{test}::lint_compute_pipelines_ci_runner_runs_the_lint"),
             "--nocapture",
             "--test-threads=1",
         ])

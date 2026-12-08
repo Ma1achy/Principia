@@ -6,8 +6,7 @@
 //! each shard and in `mutants-fixture`, with a real `kill -9 -1` inside each.
 #![cfg(unix)]
 
-#[path = "../../crates/validation/tests/support/scratch.rs"]
-mod scratch;
+use crate::scratch;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

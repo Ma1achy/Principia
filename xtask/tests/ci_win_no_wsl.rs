@@ -31,8 +31,7 @@
 //! reason; and give the check a command it can't read.
 
 #[cfg(unix)]
-#[path = "../../crates/validation/tests/support/scratch.rs"]
-mod scratch;
+use crate::scratch;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
