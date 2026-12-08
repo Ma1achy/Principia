@@ -1,0 +1,140 @@
+# One march for the CPU and the GPU (plan only, no code)
+
+Rule: the two backends have the same features; the only difference is where the physics kernel runs. One
+implementation of every system above the kernel dispatch.
+
+## 1. What exists (checked against main `7f7e58e` and #275's branch)
+
+All six audit claims hold. Corrections are marked.
+
+- **CPU march, sync-boundary grid.** `Marcher` (`engine/src/field.rs:503`, `new` :514, `carrying` :~566) decodes one
+  sample and calls `occupant::bind` (`field/occupant.rs:143`: 16 pairs, `check_cpu`), which calls `sample_under`
+  (`field/record.rs:~370`) over `Grid` (`record.rs:263`). Any escape rule, the word, and supersampling copies
+  (`Cpu::copies_on`). A sample runs to the horizon in one call; the pool maps samples (`Cpu::field_on`, `stored_until`
+  checks `Cancel` between samples only).
+- **GPU march, macro-step grid.** On #275, `field/gpu.rs`: `Marching` trait, `Lanes` and `Device`. It refuses any rule
+  but the default (:132) and any pair without a survey variant (`NoGpuVariant`), writes the word `FGW_UNBOUND`, counts
+  steps on the macro grid, and requires a square `QUAD_SIDE·2ⁿ` grid (:96). It marches a row of quads per
+  submission, which is the only cancel point. The kernel entry is `kernel/src/stage/survey.rs:349`
+  (`march_ordinary::<A>`); the copy index is a uniform, one dispatch per copy.
+- **Correction: a CPU chunked march already exists.** `engine/src/chunking.rs` `Marching` (`round(pool, work)`,
+  `settled`, `states`, `carried`) runs `survey_chunk_lane` on the host, tested by `tests/chunked_march.rs`. Only
+  `Survey::run_chunked` (`flat_grid.rs:692`) and that CPU twin exist, both default pair only (`check_default_only`),
+  both used by tests and an example. Nothing in the app calls either.
+- **Schedulers.** `FieldService` (native, threads) and `Stepped` (`gui/src/real/stepped.rs`, one sample at a time
+  inside `FRAME_BUDGET`) with `progress.rs` `STRIDES [8,4,2,1]`; `side.rs` `schedule` :515, `settle` :590, `deliver`
+  :643 branch on `stepped` or `service` in each. The browser is CPU only.
+- **#275's tier branches.** `Backends{cpu,gpu}` (`field_service.rs:277`), `TileKey::on(tier)` (`tile/cache.rs:58`),
+  automatic fallback (`side.rs:665`). `gui/src/real/mod.rs:179-233` builds the `Payload` from CPU `Stored` fields
+  (`has_ftle:false, has_word:true`) or from outcomes alone (`has_word:false`); the GPU's `FGW_UNBOUND` word fits neither.
+- **Hover.** #270 `hover.rs:191` uses `Marcher::new(..)` then `traced`/`decoded`; `trajectory.rs:556` calls
+  `field::marched` directly (the same march, not the `Marcher` type).
+
+## 2. Target shape
+
+```
+trait Dispatch { fn advance(&self, batch: &Batch, slots: &mut SlotBuffers, substeps: u32)
+                  -> Result<Poll, FieldError>; }       // Poll::{Done, More, Pending}
+struct Lanes { pool }      // host lanes of the kernel entry, on the engine pool
+struct Device { wgpu }     // native and WebGPU in the browser
+struct Field<D: Dispatch>  // decode, slots, schedule, cancel, progress, records, supersample copies, trace
+```
+
+- **One kernel step.** A resumable `march_slot(slot, substeps)` in `kernel` replaces both loops: generic over
+  occupant `A: Advance` and escape rule, on the **sync-boundary grid** (the CPU's, because the hover re-march, the
+  goldens and the regularised counts are on it), carrying the word and the carried buffer, stopping at the first sync
+  boundary after `substeps`. `sample_under` becomes a loop of it; the survey entry becomes its dispatch wrapper.
+  Survey variants extend to every (pair, rule, word) the CPU has.
+- **`SlotBuffers`** (SimState words, word, carried, descriptor) are the one record store and the cache body. The
+  trait signature gains `Poll` instead of the proposed `bool`: a browser readback cannot block, so `Device` returns
+  `Pending` and is polled next frame. Lanes never returns `Pending`.
+- **Grid shape.** `Device` pads any `w×h` to whole quads internally; callers never see the square limit.
+- **Live loop.** `Field::step(budget)` advances every unsettled slot by `substeps` in place; each frame reads
+  `snapshot()`. Budget: GPU a substep count per frame; CPU `FRAME_BUDGET` converted to substeps from the last
+  measured rate; `Cancel` is checked between calls. A cancelled field keeps its slots and
+  resumes from them. Coarse-first `STRIDES` becomes the order slots enter `step`, not a second loop.
+- **One scheduler.** `FieldService` is the only driver: native runs `step` on a worker thread, the browser calls the
+  same `step` once per frame. `Stepped`, `Progress`'s duplicate cursor and the `stepped`/`service` pairs in `side.rs`
+  are deleted. The backend choice is a `Dispatch` value; there is no `Backends`, no fallback branch (a failing device
+  reports and the user switches), and the payload layout is one function of the slots.
+- **Cache.** `TileKey` carries the dispatch id as plain data: Device and Lanes agree within tolerance only, and a
+  switch recomputes from the initial conditions. Cache bodies are the live slots, so reuse and resume read one store.
+
+## 3. Order of PRs (each leaves the app working, loses nothing)
+
+1. **Kernel step.** `march_slot` and extended survey variants. App unchanged. Gate: bitwise equal to today's
+   `sample_under` (section 5).
+2. **`Field<Lanes>`.** `Cpu`, `Marcher`, `stored_until`, `supersampled`, `trace` are reimplemented on it; their
+   public methods stay so hover and trajectory compile unchanged. App unchanged. `chunking.rs` is deleted, its
+   test merged into `field`.
+3. **Live march and one scheduler.** `step`/`snapshot`, `FieldService` drives it, `Stepped` and the `side.rs`
+   duplicates deleted. App: the picture refines live while marching, native and browser. Screenshots real app.
+4. **`Device`.** From main, not from #275's branch: its `Device`, wgpu plumbing, run-window switch and module
+   shipping are copied in; `Backends`, `TileKey::on`, fallback and `FGW_UNBOUND` are not. GPU gets every rule, pair,
+   word and copy. App: the CPU/GPU switch.
+5. **WebGPU.** The browser builds `Device` with the `Poll::Pending` path. Smoke in `web/skeleton/runner`.
+6. **Rewrites of the dependent tasks** (section 7), each as its feature lands on `Field`.
+
+## 4. Open PRs
+
+- **#275: reshape, do not merge then fold.** Merge-then-fold ships the GPU now but puts `Backends`, `TileKey::on`,
+  the fallback and the refused rules and pairs into main, then PR 3 rewrites the same `side.rs`/`field_service`
+  lines again. Reshaping delays the GPU by PRs 1-3, each a visible CPU gain (live march). Pick: reshape; close #275
+  when PR 4 lands. If the GPU is wanted sooner, merge #275 behind its switch and accept the double rewrite.
+- **#270 (hover):** merge first or after, unchanged; PR 2 keeps `Marcher::new/traced/decoded/carrying`, and hover's
+  own tests are the control that PR 2 broke nothing.
+- **#271 (listen):** consumes only the trajectory; untouched.
+- **#280 (axis repeat, reuse):** merge before PR 3. Its `REUSE_PLAN.md` proposes a `TileMarcher` trait and a
+  `LiveTile`; they are this plan's `Dispatch` and slots. It should not build `TileMarcher`; its pool entry becomes the
+  live `SlotBuffers`, and its live-alias tests run on `Field<Lanes>`.
+
+## 5. Criteria between the dispatchers (fixed before any run)
+
+Fixture set: the 16 pairs × every escape rule × word on/off over a frozen 24×24 window of the default chart plus the
+figure-eight and Burrau anchors. Reference words are recorded from main before PR 1.
+
+- **PR 1, 2 (kernel step vs old CPU):** every record word and outcome **bit-identical**, no tolerance. Also
+  bit-identical: any partition of substeps (1, a prime, whole) against one run; 1 against N threads; cancel at k then
+  resume against uninterrupted.
+- **Device vs Lanes (PR 4):** same code, different transcendentals and fused multiply-add. Outcome class equal except
+  a flip fraction at most the existing aggregate-agreement bound (the CPU↔GPU survey gate, the permanent parity
+  suite); `E_0`, `Lz_0`, `(r, p)` within that suite's f32 tolerances. Reported; per-pixel flip maps are read, not
+  only the fraction. Any new number is written in the test before its first run.
+
+## 6. Tests with control arms (each `negative_control!`)
+
+| Step | Test | Control that must fail |
+|---|---|---|
+| 1 | step equals old march, all pairs/rules/word | step drops the carried buffer between chunks |
+| 1 | chunk invariance | chunk ends mid-sync-boundary |
+| 2 | `Field<Lanes>` equals frozen `Stored`; hover trace unchanged | wrong rule bound |
+| 3 | live snapshot at each frame equals march-to-that-step; never a half-written round | reader sees unfinished round |
+| 3 | one scheduler: stale frame dropped, cancel latency within a chunk | no epoch check shows old tile |
+| 4 | Device vs Lanes (section 5), one per pair; rules and word on the device | rule silently defaulted |
+| 5 | `Pending` then `Done` equals blocking result | result read before ready |
+
+## 7. Plan tasks absorbed or rewritten
+
+- **Bounded dispatch (TASK-M4-09):** text becomes "the chunk is `Field::step`'s unit on every dispatch".
+- **Frame loop over the flat grid (TASK-M4-10):** rewrite as the live loop over `Field::step`; delete "GPU only".
+- **Checkerboard (TASK-M4-11, M4-12):** the phase mask is a slot mask in `step`, both dispatches.
+- **FTLE (TASK-M4-13):** the shadow is a slot layout option on `SlotBuffers`; the CPU gains it by the same entry.
+- **Inspector engine side and divergence overlay (TASK-M4-16, TASK-M8-17):** f64 trace on `Lanes`, f32 trace
+  on `Device`, overlay compares them; the honest comparison is section 5.
+- **Quality tiers (TASK-M5-02):** tier sets the default `Dispatch`; delete the automatic-fallback clause.
+- **Payload store, state cache (TASK-M5-07, M5-08):** the store is `SlotBuffers`; resume points are the slots.
+- **Frame loop and live set (TASK-M5-21):** driven by `Field::step`, same on both.
+
+## 8. Risks and open questions
+
+1. **Sync grid on the device.** The sync-boundary grid has a variable substep count per boundary; divergence inside a
+   workgroup may cost speed. Measure before PR 4; the grid choice is not revisited on speed alone.
+2. **Cache key by dispatch** (default) means a switch recomputes; alternative is one shared key with a tolerance
+   badge. Pick the key; revisit if switching feels slow.
+3. **CPU live budget** needs a floor of one chunk, or a slow browser frame never advances.
+4. **`kernel-wgsl` goes red** from PR 1 and stays red until the Mac re-emits.
+5. **Memory:** live slots outweigh a finished `Stored`; count them in the cache budget.
+6. **Wasm readback** and `wgpu` WebGPU support in the pinned version are unverified here; PR 5 starts with a
+   smoke test, not code.
+
+Not verified: the aggregate-agreement gate's bound value.
