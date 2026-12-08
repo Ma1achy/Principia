@@ -1049,7 +1049,7 @@ mod shown_names {
             no_history: false,
         });
         let layout = Layout::new(h.screen(), PIXELS_PER_POINT);
-        let at = hover_point(layout.figure);
+        let at = hover_point(layout.field);
         for _ in 0..4 {
             let _ = h.frame(&mut app, vec![Event::PointerMoved(at)]);
         }

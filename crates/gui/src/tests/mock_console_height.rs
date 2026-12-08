@@ -2927,7 +2927,8 @@ mod console_label_strip {
             // The cursor at the strip's top and just clear of the console's handle, at the figure's left, middle and right, clear
             // of the panels' splitters.
             let ys = [fig.min.y + 2.0, top - HANDLE / 2.0 - 2.0];
-            let xs = [fig.min.x + HANDLE, fig.center().x, fig.max.x - HANDLE];
+            let field = Layout::with_splits(h.screen(), PIXELS_PER_POINT, &app.splits).field;
+            let xs = [field.min.x + 2.0, field.center().x, field.max.x - 2.0];
             for (x, y) in xs.iter().flat_map(|x| ys.iter().map(move |y| (*x, *y))) {
                 let _ = h.frame(&mut app, vec![Event::PointerMoved(pos2(x, y))]);
                 settle(&mut h, &mut app);

@@ -106,18 +106,38 @@ fn check_quads_kept(a: &Seen, b: &Seen) {
     }
 }
 
+/// The span of the default layout's figure: its field's square `[0, 1]²` whole, the shorter way exactly, and the figure's
+/// extra room, centred, on the longer.
+fn check_default_span(span: [f64; 4]) {
+    // Criterion: centred within 5e-3 of the field's side, the field's corner being snapped to a physical pixel.
+    let near = |a: f64, b: f64| (a - b).abs() < 5e-3;
+    let [s0, t0, s1, t1] = span;
+    assert!(
+        s0 <= 1e-5 && t0 <= 1e-5 && s1 >= 1.0 - 1e-5 && t1 >= 1.0 - 1e-5,
+        "{span:?}"
+    );
+    assert!(
+        near(s0 + s1, 1.0) && near(t0 + t1, 1.0),
+        "centred: {span:?}"
+    );
+    assert!(
+        (near(s0, 0.0) && near(s1, 1.0)) || (near(t0, 0.0) && near(t1, 1.0)),
+        "one way exact: {span:?}"
+    );
+}
+
 #[test]
 fn mock_layout_reframe_a_wider_canvas_shows_more_of_the_field_at_the_same_scale() {
     // Each splitter that can widen the canvas. The Manifold view's 16 points and the bottom row's 30 expose strips
-    // that the quads straddling the old edge already cover, so they integrate none; the Trajectory panel's 60 do.
-    for (splitter, by, adds) in [
-        (Splitter::FigureTrajectory, 60.0, true),
-        (Splitter::ManifoldFigure, -16.0, false),
-        (Splitter::TopBottom, 30.0, false),
+    // that the quads straddling the old edge may already cover; the exposed quads are counted exactly below.
+    for (splitter, by) in [
+        (Splitter::FigureTrajectory, 60.0),
+        (Splitter::ManifoldFigure, -16.0),
+        (Splitter::TopBottom, 30.0),
     ] {
         let (mut app, mut h) = settled();
         let a = seen(&mut h, &mut app);
-        assert_eq!(a.layout.span(true), [0.0, 0.0, 1.0, 1.0]);
+        check_default_span(a.layout.span(true));
         assert!(
             !a.quads.is_empty(),
             "the mock integrated the shown figure's quads"
@@ -152,11 +172,6 @@ fn mock_layout_reframe_a_wider_canvas_shows_more_of_the_field_at_the_same_scale(
         );
         check_same_point(&a, &b, b.layout.field, exposed);
         check_quads_kept(&a, &b);
-        assert_eq!(
-            b.quads.len() > a.quads.len(),
-            adds,
-            "{splitter:?}: the exposed area's quads"
-        );
         // Exactly the quads over the new span that the old one did not reach.
         let plane = &b.snapshot.sim.plane;
         let old = quads::view_of(plane, a.layout.span(true)).expect("the old span");
@@ -261,7 +276,10 @@ fn mock_layout_reframe_the_mock_integrates_only_what_it_does_not_hold() {
 #[test]
 fn mock_layout_reframe_the_span_shown_follows_the_canvas_and_the_layer() {
     let l = Layout::new(headless().screen(), crate::capture::PIXELS_PER_POINT);
-    assert_eq!(l.span(true), [0.0, 0.0, 1.0, 1.0]);
+    check_default_span(l.span(true));
+    rejects("a span that stops short of the field", || {
+        check_default_span([0.1, 0.0, 0.9, 1.0])
+    });
     assert_eq!(l.span(false), crate::layout::span_of(l.window, l.field));
     // The hidden layer's span is the window's span of the field at its placement, as the canvas draws it.
     for (a, b) in l.span(false).iter().zip(l.placement().span()) {
@@ -293,4 +311,114 @@ fn mock_layout_reframe_the_axis_labels_read_the_canvas_ends() {
     rejects("the default figure's ends on a wider canvas", || {
         near(h.low, axes(&plane)[0].low)
     });
+}
+
+/// The window shapes the figure must stay square in: 16:9, 21:9, 4:3 and 9:16, in points.
+const SHAPES: [(&str, [f32; 2]); 4] = [
+    ("16:9", [1600.0, 900.0]),
+    ("21:9", [2100.0, 900.0]),
+    ("4:3", [1200.0, 900.0]),
+    ("9:16", [900.0, 1600.0]),
+];
+
+/// Pass criterion, written before the run: the images of the plane's unit square's two edges, read through `screen`
+/// (a plane point to a screen position, in points), are as long across as up within 0.5 physical pixel and each at
+/// least 20 physical pixels, so a flat or empty figure passes nothing.
+fn check_unit_square(
+    plane: &engine::contract::sim_config::Plane,
+    screen: &dyn Fn(&engine::contract::sim_config::Latent) -> Pos2,
+    ppp: f32,
+    what: &str,
+) {
+    use crate::explore::manifold_view::{add, dot};
+    let unit = |q: &engine::contract::sim_config::Latent| {
+        let n = dot(q, q).sqrt();
+        core::array::from_fn(|k| q[k] / n)
+    };
+    let (e1, e2) = (unit(&plane.q1), unit(&plane.q2));
+    // The edge is half of the shorter half-extent, a unit of the plane the figure shows whole.
+    let edge = 0.5
+        * dot(&plane.q1, &plane.q1)
+            .sqrt()
+            .min(dot(&plane.q2, &plane.q2).sqrt());
+    let o = screen(&plane.z0);
+    let across = screen(&add(&plane.z0, edge, &e1)) - o;
+    let up = screen(&add(&plane.z0, edge, &e2)) - o;
+    let px = |v: f32| v * ppp;
+    assert!(
+        px(across.x.abs()) >= 20.0 && px(up.y.abs()) >= 20.0,
+        "{what}: the unit square's edges {across:?}, {up:?} are too short to say"
+    );
+    assert!(
+        px(across.y).abs() <= 0.5 && px(up.x).abs() <= 0.5,
+        "{what}: the unit square is turned: {across:?}, {up:?}"
+    );
+    let gap = px(across.x.abs() - up.y.abs()).abs();
+    assert!(
+        gap <= 0.5,
+        "{what}: the unit square is {} × {} px, off square by {gap} px",
+        px(across.x.abs()),
+        px(up.y.abs())
+    );
+}
+
+#[test]
+fn mock_layout_reframe_a_plane_unit_is_as_long_across_as_up_in_every_window_shape() {
+    use crate::explore::manifold_view::chart_coords;
+    let ppp = crate::capture::PIXELS_PER_POINT;
+    let plane = crate::mock::MockEngine::new().plane().clone();
+    // The premise: the plane's two axes have one scale.
+    let norm =
+        |q: &engine::contract::sim_config::Latent| crate::explore::manifold_view::dot(q, q).sqrt();
+    assert!(
+        (norm(&plane.q1) - norm(&plane.q2)).abs() <= 1e-12 * norm(&plane.q1),
+        "the default plane's axes differ in length"
+    );
+    for (name, size) in SHAPES {
+        let screen =
+            eframe::egui::Rect::from_min_size(pos2(0.0, 0.0), eframe::egui::vec2(size[0], size[1]));
+        let layout = Layout::new(screen, ppp);
+        // Gestures, marks and the hover read: a plane point in the field.
+        let plane = &plane;
+        let in_field = |field: eframe::egui::Rect| {
+            move |z: &engine::contract::sim_config::Latent| {
+                let (s, t) = chart_coords(plane, z).expect("a plane");
+                pos2(
+                    field.min.x + field.width() * s as f32,
+                    field.max.y - field.height() * t as f32,
+                )
+            }
+        };
+        check_unit_square(
+            plane,
+            &in_field(layout.field),
+            ppp,
+            &format!("{name}, the field"),
+        );
+        // The tile grid and its overlays read the placement in the window's viewport.
+        let placement = layout.placement();
+        let viewport = [
+            f64::from(layout.window.width()),
+            f64::from(layout.window.height()),
+        ];
+        let in_placement = |z: &engine::contract::sim_config::Latent| {
+            let (s, t) = chart_coords(plane, z).expect("a plane");
+            let p = crate::real::tile::view_to_pixel([s, t], viewport, placement);
+            pos2(p[0] as f32, p[1] as f32)
+        };
+        check_unit_square(plane, &in_placement, ppp, &format!("{name}, the placement"));
+        // Control: the field stretched over the default figure, the shape of the fault, is not square where the window
+        // is not the artboard's shape.
+        if name == "21:9" || name == "9:16" {
+            let stretched = Layout::new(screen, ppp).figure;
+            rejects(
+                &format!("{name}: a field stretched over the figure"),
+                || check_unit_square(plane, &in_field(stretched), ppp, name),
+            );
+        }
+        assert!(
+            (layout.field.width() - layout.field.height()).abs() < 1e-3,
+            "{name}: the field is a square"
+        );
+    }
 }

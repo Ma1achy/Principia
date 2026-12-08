@@ -33,7 +33,7 @@ fn hovering(angle: f64) -> (App<MockSide>, Headless, Layout) {
     let _ = h.frame(&mut app, Vec::new());
     let _ = h.frame(
         &mut app,
-        vec![egui::Event::PointerMoved(hover_point(layout.figure))],
+        vec![egui::Event::PointerMoved(hover_point(layout.field))],
     );
     for _ in 0..2 {
         let _ = h.frame(&mut app, Vec::new());
@@ -283,7 +283,7 @@ fn mock_hover_drawn_label() {
     let words = texts(&drawn);
     let (_, text_rect) = words.iter().find(|(t, _)| *t == want).expect("the label");
     let size = text_rect.size() + vec2(2.0 * PADDING, 2.0 * PADDING);
-    let cursor = hover_point(layout.figure);
+    let cursor = hover_point(layout.field);
     let rect = placed(layout.figure, cursor, size);
     assert!(
         near(text_rect.min, rect.min + vec2(PADDING, PADDING)),

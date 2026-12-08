@@ -41,7 +41,7 @@ fn shown() -> (App<MockSide>, Headless, Layout) {
     let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());
     let layout = Layout::new(h.screen(), PIXELS_PER_POINT);
-    let hover = crate::capture::hover_point(layout.figure);
+    let hover = crate::capture::hover_point(layout.field);
     let _ = h.frame(&mut app, vec![Event::PointerMoved(hover)]);
     let _ = h.frame(&mut app, Vec::new());
     let _ = h.frame(

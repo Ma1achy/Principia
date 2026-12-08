@@ -289,8 +289,9 @@ pub struct Layout {
     pub header: Rect,
     /// The figure's rect: its canvas, where it is drawn with the layer shown and its gestures land.
     pub figure: Rect,
-    /// Where the field's `[0, 1]²` is: the default layout's figure rect (R-406; R-462 J4). The figure's points, its
-    /// gestures' and its marks', are read in it, so no splitter moves or scales the field.
+    /// Where the field's `[0, 1]²` is: the largest square centred in the default layout's figure rect. The figure's
+    /// points, its gestures' and its marks', are read in it, so no splitter moves or scales the field and the plane's
+    /// scale is the same across and up.
     pub field: Rect,
     /// The horizontal axis labels' strip, under the figure and the vertical strip.
     pub axis_x: Rect,
@@ -341,7 +342,10 @@ impl Layout {
             manifold_view: rect(x0, e.top, e.left, e.bottom),
             header: rect(e.left, e.top, e.right, plot_top),
             figure: rect(inner_left, plot_top, e.right, inner_bottom),
-            field: rect(d.left + axis_w, field_top, d.right, d.bottom - axis_h),
+            field: square_in(
+                rect(d.left + axis_w, field_top, d.right, d.bottom - axis_h),
+                pixels_per_point,
+            ),
             axis_x: rect(e.left, inner_bottom, e.right, e.bottom),
             axis_y: rect(e.left, plot_top, inner_left, inner_bottom),
             trajectory: rect(e.right, e.top, x1, e.bottom),
@@ -528,6 +532,16 @@ impl Layout {
             .into_iter()
             .find(|s| self.handle(*s).contains(point))
     }
+}
+
+/// The largest square centred in `room`, its corner on a whole physical pixel: the field's `[0, 1]²`. A plane unit is
+/// as long across as up whatever the window's shape, the free space left bare. Don't stretch the field over `room`:
+/// every map between screen and plane reads it, so a stretch bends the figure, the tiles and the overlays alike.
+fn square_in(room: Rect, pixels_per_point: f32) -> Rect {
+    let side = room.width().min(room.height());
+    let inset = |free: f32| (free / 2.0 * pixels_per_point).round() / pixels_per_point;
+    let min = room.min + vec2(inset(room.width() - side), inset(room.height() - side));
+    Rect::from_min_size(min, vec2(side, side))
 }
 
 /// The span of `rect` in `field`'s `[0, 1]²`, `[s₀, t₀, s₁, t₁]`, `t` Y-up, in `f64`: `[0, 0, 1, 1]` exactly for the

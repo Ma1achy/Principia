@@ -1,18 +1,18 @@
-//! REQ-GUI-219 and REQ-GUI-220 (R-466): Home is the three resets in one command, from the house in the canvas's
-//! top-right corner, the Home key in both keyboard modes and View › Home, and leaves everything else alone. Each check
+//! Home is the three resets in one command, from the Home key in both keyboard modes and View › Home, and leaves
+//! everything else alone; no control floats over the figure, and Navigate's reset in the side panel resets the view. Each check
 //! is shown failing on what a GUI with the fault would leave (R-176, through `rejects`; `support`'s note).
 
 use eframe::egui::{vec2, Event, Key, Modifiers};
-use engine::contract::sim_config::{Latent, Lock, Plane};
+use engine::contract::sim_config::{Latent, Lock};
 use engine::contract::view_ui::{KeyMode, Mode, Window};
 
 use super::mock_layout_splitters::drag_splitter;
 use super::mock_manifold_resets::{
     at_preset, check_home, move_all, move_navigate, step, Rig, Values, MU1, SCRIPT_PRESETS,
 };
-use super::mock_windows_move_resize::{drag_title, drawn, open};
+use super::mock_windows_move_resize::{drag_title, open};
 use super::support::{click_scope, keys_on, names, press, rejects, texts};
-use crate::explore::manifold_view::reset::{self, home_rect, HOME_INSET, HOME_NAME, HOME_SIDE};
+use crate::explore::manifold_view::reset::{self, HOME_NAME};
 use crate::explore::manifold_view::{self as mv, View, PRESET_HOMES};
 use crate::explore::top_bar::{self, HOME};
 use crate::explore::{time, FIGURE};
@@ -31,12 +31,10 @@ fn canvas(rig: &Rig) -> eframe::egui::Rect {
     .figure
 }
 
-/// A click on the Home button's place.
+/// The Home key on the Figure: the way to the home view with the figure in front.
 fn click_button(rig: &mut Rig) {
-    let at = home_rect(canvas(rig)).center();
-    for events in crate::capture::click(at) {
-        let _ = rig.1.frame(&mut rig.0, events);
-    }
+    focus_on(rig, FIGURE);
+    home_key(rig, NONE);
 }
 
 /// The focus at `id`, keyboard navigation on.
@@ -58,7 +56,6 @@ type Way = (&'static str, fn(&mut Rig));
 /// Each way to Home, on the rig it has moved.
 fn ways() -> Vec<Way> {
     vec![
-        ("the button", click_button),
         ("the key on the Figure", |rig| {
             focus_on(rig, FIGURE);
             home_key(rig, NONE);
@@ -152,202 +149,76 @@ fn mock_home_key_leaves_the_focus_and_the_mode() {
     rejects("a Home that moved the focus", || same(&rig));
 }
 
-#[test]
-fn mock_home_button_is_in_the_corner() {
-    let rig = at_preset(0);
-    let shown = canvas(&rig);
-    let in_corner = |rect: eframe::egui::Rect| {
-        assert_eq!(rect.width(), HOME_SIDE);
-        assert_eq!(rect.height(), HOME_SIDE);
-        assert!((shown.max.x - rect.max.x - HOME_INSET).abs() < 1e-3);
-        assert!((rect.min.y - shown.min.y - HOME_INSET).abs() < 1e-3);
-    };
-    let rect = home_rect(shown);
-    in_corner(rect);
-    rejects("a button of another size", || in_corner(rect.expand(1.0)));
-    rejects("an inset off to the left", || {
-        in_corner(rect.translate(vec2(-1.0, 0.0)))
-    });
-    rejects("an inset off downward", || {
-        in_corner(rect.translate(vec2(0.0, 1.0)))
-    });
-}
-
-/// A house of strokes, no glyph: each stroke inside its button.
-#[test]
-fn mock_home_button_is_painted_in_strokes() {
-    let mut rig = at_preset(0);
-    let rect = home_rect(canvas(&rig));
-    let _ = rig.1.frame(&mut rig.0, Vec::new());
-    let colour = eframe::egui::Color32::WHITE;
-    let inside = |shapes: [eframe::egui::Shape; 2]| {
-        for shape in shapes {
-            assert!(
-                rect.contains_rect(shape.visual_bounding_rect()),
-                "{shape:?}"
-            );
-        }
-    };
-    inside(reset::house(rect, colour));
-    rejects("a house drawn off the button", || {
-        inside(reset::house(rect.translate(rect.size() / 2.0), colour))
-    });
-    // A roof over a square: the roof's peak above the middle, the walls' foot below it.
-    let points = |shape: &eframe::egui::Shape| match shape {
-        eframe::egui::Shape::Path(path) => path.points.clone(),
-        other => panic!("a stroke, not {other:?}"),
-    };
-    let [roof, walls] = reset::house(rect, colour);
-    let peak = |shape: &eframe::egui::Shape| {
-        assert!(points(shape)[1].y < rect.center().y - 5.0, "the peak")
-    };
-    let foot = |shape: &eframe::egui::Shape| {
-        assert!(points(shape)[1].y > rect.center().y + 5.0, "the foot")
-    };
-    peak(&roof);
-    foot(&walls);
-    rejects("the house upside down", || peak(&walls));
-    rejects("the roof at the foot", || foot(&roof));
-    rejects("a shape of no stroke", || {
-        points(&eframe::egui::Shape::Noop);
-    });
-    let two_strokes = |shapes: &[eframe::egui::Shape]| {
-        let strokes = shapes
-            .iter()
-            .filter(|s| matches!(s, eframe::egui::Shape::Path(_)))
-            .filter(|s| rect.contains_rect(s.visual_bounding_rect()))
-            .count();
-        assert_eq!(strokes, 2, "the two strokes");
-    };
-    two_strokes(&super::support::shapes(&mut rig.1, &mut rig.0));
-    // Control: the same count on a real frame with the button hidden.
-    press(&mut rig.1, &mut rig.0, Key::F3, NONE);
-    let hidden = super::support::shapes(&mut rig.1, &mut rig.0);
-    rejects("a frame without the house", || two_strokes(&hidden));
-}
-
-/// The state a click on the figure would change.
-fn figure_state(rig: &Rig) -> (Plane, bool) {
-    (
-        rig.0.snapshot().sim.plane.clone(),
-        rig.0.trajectory.pin.is_some(),
-    )
-}
-
-#[test]
-fn mock_home_button_click_pins_nothing_and_pans_nothing() {
-    // Dimmed, at home, and live: neither is a click on the figure.
-    for moved in [false, true] {
-        let mut rig = at_preset(0);
-        if moved {
-            move_navigate(&mut rig);
-        }
-        click_button(&mut rig);
-        let (plane, pinned) = figure_state(&rig);
-        assert!(!pinned, "moved {moved}: no sample pinned");
-        assert_eq!(plane.z0, PRESET_HOMES[0].base, "moved {moved}: no pan");
-        // Control: the same click on the figure beside the button does pin.
-        let beside = home_rect(canvas(&rig)).center() - eframe::egui::vec2(60.0, 0.0);
-        for events in crate::capture::click(beside) {
-            let _ = rig.1.frame(&mut rig.0, events);
-        }
-        rejects("a button click that pins", || {
-            assert!(!figure_state(&rig).1)
-        });
-    }
-    // A drag from it is no pan either.
-    let mut rig = at_preset(0);
-    let from = home_rect(canvas(&rig)).center();
-    super::mock_layout_splitters::drag(
-        &mut rig.1,
-        &mut rig.0,
-        from,
-        from - eframe::egui::vec2(80.0, -40.0),
-    );
-    assert_eq!(rig.0.snapshot().sim.plane.z0, PRESET_HOMES[0].base);
-}
-
-/// Whether the Home button is in the frame's names.
+/// Whether a control named Home is in the frame's names.
 fn button_drawn(rig: &mut Rig) -> bool {
     let (app, h) = (&mut rig.0, &mut rig.1);
     texts(&names(h, app)).iter().any(|t| t == HOME_NAME)
 }
 
+/// No Home button floats over the figure, in any window state; the one named Home is View's entry, drawn with View
+/// open. A click where the button was is a click on the figure.
 #[test]
-fn mock_home_button_hides_with_the_layer() {
+fn mock_home_has_no_button_over_the_figure() {
     let mut rig = at_preset(0);
-    assert!(button_drawn(&mut rig), "shown");
     move_navigate(&mut rig);
+    assert!(
+        !button_drawn(&mut rig),
+        "nothing named Home over the figure"
+    );
     press(&mut rig.1, &mut rig.0, Key::F3, NONE);
-    assert!(!rig.0.shown, "F3 hid the layer");
-    assert!(!button_drawn(&mut rig), "F3 hides it");
+    assert!(!button_drawn(&mut rig), "none with the layer hidden");
+    press(&mut rig.1, &mut rig.0, Key::F3, NONE);
+    for window in [Window::Run, Window::Display] {
+        open(&mut rig.1, &mut rig.0, window);
+        assert!(!button_drawn(&mut rig), "{window:?} open");
+    }
+    // The old button's corner: a click there pins a sample like any other point of the figure and runs no Home.
+    let corner = canvas(&rig).right_top() + vec2(-20.0, 20.0);
     let before = rig.0.snapshot().sim.plane.clone();
-    click_button(&mut rig);
+    for events in crate::capture::click(corner) {
+        let _ = rig.1.frame(&mut rig.0, events);
+    }
     assert_eq!(
         rig.0.snapshot().sim.plane,
         before,
-        "no Home on a hidden button"
+        "no Home from the corner"
     );
-    // Control: the check sees it when it is there.
-    press(&mut rig.1, &mut rig.0, Key::F3, NONE);
-    rejects("a button that stays with the layer hidden", || {
-        assert!(!button_drawn(&mut rig))
+    // Control: the check sees a control where one is drawn.
+    let drawn = |rig: &mut Rig, name: &str| {
+        texts(&names(&mut rig.1, &mut rig.0))
+            .iter()
+            .any(|t| t == name)
+    };
+    rejects("a drawn reset counted as absent", || {
+        assert!(!drawn(&mut rig, reset::RESET))
     });
-    rig.0.present = true;
-    assert!(!button_drawn(&mut rig), "present mode hides it");
 }
 
+/// Navigate's reset, the one in the side panel, returns the view (the slice centre on the plane and the zoom) to the
+/// chart preset's, and only Navigate's values.
 #[test]
-fn mock_home_button_goes_under_a_console_reaching_it() {
-    let mut rig = at_preset(0);
-    rig.0.console_open = true;
-    assert!(button_drawn(&mut rig), "a docked console leaves the corner");
-    rig.0.windows.console.maximised = true;
-    let _ = rig.1.frame(&mut rig.0, Vec::new());
-    assert!(!button_drawn(&mut rig), "a maximised one covers it");
-}
-
-/// Every movable window: on the button's rect it is not drawn and a click there is the window's; a window two points
-/// short of it, or gone, leaves it working (R-461).
-#[test]
-fn mock_home_button_goes_under_a_window_reaching_it() {
-    for window in [
-        Window::Run,
-        Window::ChartBuilder,
-        Window::Export,
-        Window::Display,
-        Window::Profiler,
-        Window::Inspector,
-    ] {
-        let mut rig = at_preset(0);
-        move_navigate(&mut rig);
-        open(&mut rig.1, &mut rig.0, window);
-        assert!(button_drawn(&mut rig), "{window:?} opens beside the figure");
-        let button = home_rect(canvas(&rig));
-        let r = drawn(&rig.0, window);
-        // Its left edge two points right of the button, then two points over it.
-        let up = button.min.y - r.min.y;
-        drag_title(
-            &mut rig.1,
-            &mut rig.0,
-            window,
-            vec2(button.max.x + 2.0 - r.min.x, up),
+fn mock_home_navigate_reset_resets_the_view() {
+    for p in SCRIPT_PRESETS {
+        let mut rig = at_preset(p);
+        move_all(&mut rig);
+        let moved = Values::read(&rig.0, p);
+        assert_ne!(
+            moved.of_section(reset::Section::Navigate),
+            Values::home(p).of_section(reset::Section::Navigate),
+            "preset {p}: the view moved"
         );
-        let _ = rig.1.frame(&mut rig.0, Vec::new());
-        assert!(button_drawn(&mut rig), "{window:?} short of it");
-        drag_title(&mut rig.1, &mut rig.0, window, vec2(-4.0, 0.0));
-        let _ = rig.1.frame(&mut rig.0, Vec::new());
-        assert!(!button_drawn(&mut rig), "{window:?} on it");
-        click_button(&mut rig);
-        rejects("a click on the window that ran Home", || {
-            check_home(&Values::read(&rig.0, 0), 0)
+        click_scope(&mut rig.1, &mut rig.0, reset::Section::Navigate.scope());
+        let now = Values::read(&rig.0, p);
+        let home = Values::home(p);
+        let navigate = |v: &Values| v.of_section(reset::Section::Navigate);
+        assert_eq!(
+            navigate(&now),
+            navigate(&home),
+            "preset {p}: Navigate at home"
+        );
+        rejects("a Navigate reset that left the view", || {
+            assert_eq!(navigate(&moved), navigate(&home))
         });
-        // Control: the same click, the window gone, is Home.
-        rig.0.close_window(&rig.1.ctx, window);
-        let _ = rig.1.frame(&mut rig.0, Vec::new());
-        assert!(button_drawn(&mut rig), "{window:?} gone");
-        click_button(&mut rig);
-        check_home(&Values::read(&rig.0, 0), 0);
     }
 }
 
@@ -829,8 +700,7 @@ mod home_resets {
     use crate::capture::{self, PIXELS_PER_POINT, SIZE};
     use crate::explore::manifold_view::chart::preset_edit;
     use crate::explore::manifold_view::reset::{
-        self, command, enabled, home, home_enabled, home_rect, Section, ALREADY_HOME, HOME_TOOLTIP,
-        NO_PRESET, SECTIONS,
+        self, command, enabled, home, home_enabled, Section, NO_PRESET, SECTIONS,
     };
     use crate::explore::manifold_view::{
         self as mv, basis_edit, lock_edit, slice_axis, target_choices, z0_edit, View, PRESETS,
@@ -841,9 +711,9 @@ mod home_resets {
     use crate::layout::Layout;
     use crate::mock::MockEngine;
     use crate::side::MockSide;
-    use crate::windows::{console, entry, run};
-    use eframe::egui::{accesskit::Role, pos2, vec2, Event, Key, Modifiers, PointerButton, Pos2};
-    use eframe::egui::{Rect, Shape};
+    use crate::windows::{console, run};
+    use eframe::egui::Rect;
+    use eframe::egui::{accesskit::Role, pos2, Event, Key, Modifiers, Pos2};
     use engine::contract::set_field::{Edit, SetField, SimField};
     use engine::contract::sim_config::{
         Latent, Lock, Plane, SimConfig, SliceFrame, TiltMap, LATENT_DIM,
@@ -1251,42 +1121,9 @@ mod home_resets {
             Layout::with_splits(self.h.screen(), PIXELS_PER_POINT, &self.app.splits).figure
         }
 
-        fn button(&self) -> Rect {
-            home_rect(self.canvas())
-        }
-
         fn open(&mut self, window: Window) {
             self.idle(1);
             self.app.open_window(&self.h.ctx, window, None);
-            self.idle(4);
-        }
-
-        fn drawn(&self, window: Window) -> Rect {
-            self.app
-                .keyboard
-                .place_of(entry(window).scope)
-                .unwrap_or_else(|| panic!("{window:?} drawn"))
-                .rect
-        }
-
-        /// A pointer drag from `from` to `to`, released, then frames to settle.
-        fn drag(&mut self, from: Pos2, to: Pos2) {
-            let button = |pos, pressed| Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed,
-                modifiers: NONE,
-            };
-            let mut frames = vec![vec![Event::PointerMoved(from)], vec![button(from, true)]];
-            for k in 1..=4 {
-                frames.push(vec![Event::PointerMoved(
-                    from + (to - from) * (k as f32 / 4.0),
-                )]);
-            }
-            frames.push(vec![button(to, false)]);
-            for events in frames {
-                let _ = self.h.frame(&mut self.app, events);
-            }
             self.idle(4);
         }
 
@@ -1301,30 +1138,6 @@ mod home_resets {
             );
             assert!(near(&plane.q1, &e(a, w)), "{what}: q₁ {plane:?}");
             assert!(near(&plane.q2, &e(b, w)), "{what}: q₂ {plane:?}");
-        }
-
-        /// The tooltips showing after the pointer rests at `at`.
-        fn tooltip(&mut self, at: Pos2) -> String {
-            let _ = self.h.frame(&mut self.app, vec![Event::PointerMoved(at)]);
-            let mut texts = String::new();
-            for _ in 0..80 {
-                let out = self.h.frame(&mut self.app, Vec::new());
-                for clipped in &out.shapes {
-                    flatten(&clipped.shape, &mut texts);
-                }
-            }
-            texts
-        }
-    }
-
-    fn flatten(shape: &Shape, out: &mut String) {
-        match shape {
-            Shape::Vec(shapes) => shapes.iter().for_each(|s| flatten(s, out)),
-            Shape::Text(text) => {
-                out.push_str(text.galley.text());
-                out.push('\n');
-            }
-            _ => {}
         }
     }
 
@@ -1699,7 +1512,7 @@ mod home_resets {
             |rig: &Rig| assert!(rig.app.keyboard.navigating(), "the key shows the ring (K1)");
         rig.key(UNBOUND, NONE);
         rejects("the ring on before the click", || hidden(&rig));
-        let beside = rig.button().center() - vec2(90.0, -40.0);
+        let beside = rig.canvas().center();
         rig.click(beside);
         hidden(&rig);
         rejects("the ring off after the click", || shown(&rig));
@@ -1784,94 +1597,6 @@ mod home_resets {
     }
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // K7: the button.
-
-    #[test]
-    fn home_button_tooltips() {
-        let mut rig = Rig::new(0);
-        let at = rig.button().center();
-        let texts = rig.tooltip(at);
-        assert!(texts.contains(ALREADY_HOME), "dimmed at home: {texts}");
-        rejects("a dimmed button read as live", || {
-            assert!(texts.contains(HOME_TOOLTIP))
-        });
-        // No preset: the tooltip says so.
-        let q1: Latent = std::array::from_fn(|i| 0.1 + 0.01 * i as f64);
-        let q2: Latent = std::array::from_fn(|i| 0.3 - 0.02 * i as f64);
-        let mut rig = Rig::new(0);
-        rig.app.set_field(basis_edit((q1, q2)));
-        rig.idle(3);
-        let texts = rig.tooltip(at);
-        assert!(texts.contains(NO_PRESET), "no preset: {texts}");
-        rejects("no preset read as at home", || {
-            assert!(texts.contains(ALREADY_HOME))
-        });
-        // Live.
-        let mut rig = Rig::new(0);
-        rig.moved();
-        let texts = rig.tooltip(at);
-        assert!(texts.contains(HOME_TOOLTIP), "live: {texts}");
-        rejects("a live button read as dimmed", || {
-            assert!(texts.contains(ALREADY_HOME))
-        });
-        rejects("a live button read as no preset", || {
-            assert!(texts.contains(NO_PRESET))
-        });
-    }
-
-    /// A window lying over the button's corner, which is not the figure: the click is the window's.
-    #[test]
-    fn home_button_does_not_take_a_click_on_a_window_over_it() {
-        let mut rig = Rig::new(0);
-        rig.moved();
-        rig.open(Window::Run);
-        let corner = rig.button().center();
-        // The window is dragged so that its title, a label that takes no command, lies over the corner: found where it is
-        // drawn, so the click tests the window's cover and not one of its controls. The title, not a row below it, as the
-        // corner sits near the screen's top, where the window cannot rise further.
-        let title = |rig: &mut Rig| {
-            let output = rig.h.frame(&mut rig.app, Vec::new());
-            let scale = rig.h.pixels_per_point();
-            let window = rig.drawn(Window::Run);
-            rig.h
-                .names(&output)
-                .into_iter()
-                .filter(|n| n.name == run::TITLE)
-                .filter_map(|n| n.rect)
-                .map(|r| {
-                    Rect::from_min_max(
-                        pos2(r[0] as f32 / scale, r[1] as f32 / scale),
-                        pos2(r[2] as f32 / scale, r[3] as f32 / scale),
-                    )
-                })
-                .find(|r| window.contains(r.center()))
-                .expect("Run's title drawn in its window")
-        };
-        let at = title(&mut rig).center();
-        rig.drag(at, corner);
-        let r = rig.drawn(Window::Run);
-        assert!(r.expand(-4.0).contains(corner), "{r:?} covers {corner:?}");
-        let l = title(&mut rig);
-        assert!(
-            l.expand(1.0).contains(corner),
-            "the title {l:?} over {corner:?}"
-        );
-        let (plane, depth) = (rig.sim().plane.clone(), rig.depth());
-        let unmoved = |rig: &Rig| assert_eq!(rig.sim().plane, plane, "the click was the window's");
-        let no_command = |rig: &Rig| assert_eq!(rig.depth(), depth, "no command");
-        rig.click(corner);
-        unmoved(&rig);
-        no_command(&rig);
-        // Control: with the window closed, the same click is Home, which the same two checks refuse.
-        rig.app.close_window(&rig.h.ctx, Window::Run);
-        rig.idle(3);
-        rig.click(corner);
-        rig.at_home(0, "the button uncovered");
-        rejects("a click that moved the view", || unmoved(&rig));
-        rejects("a click that ran a command", || no_command(&rig));
-    }
-
-    // ---------------------------------------------------------------------------------------------------------------------
     // One entry, every way, locked and free.
 
     type Way = (&'static str, fn(&mut Rig));
@@ -1884,10 +1609,6 @@ mod home_resets {
             ("Tilt's reset", |rig| rig.click_scope(Section::Tilt.scope())),
             ("Navigate's reset", |rig| {
                 rig.click_scope(Section::Navigate.scope())
-            }),
-            ("the Home button", |rig| {
-                let at = rig.button().center();
-                rig.click(at);
             }),
             ("the Home key", |rig| rig.key(Key::Home, NONE)),
             ("View › Home", |rig| {

@@ -1,7 +1,7 @@
 //! The resets and Home (render_gui_spec §G2, R-466): each of Slice centre, Tilt and Navigate has a "reset" at the right
 //! of its heading, the last element of its sub-scope, returning that section, and only it, to the active chart preset's
-//! own values ([`PRESET_HOMES`], REQ-GUI-224), never literal zero; Home does all three in one command, from the house
-//! over the figure's top-right corner ([`home_button`]), the Home key and View › Home.
+//! own values ([`PRESET_HOMES`]), never literal zero; Home does all three in one command, from the Home key and
+//! View › Home.
 //!
 //! Each section's values are read in the preset's coordinates, its axes `e_a`, `e_b` and the six dimensions off them,
 //! tilted or not (K2): Slice centre's are `z₀`'s six coordinates off the axes; Navigate's are `z₀`'s two on them and the
@@ -16,7 +16,6 @@
 //! On an active saved chart ([`Charted`]) the values are the saved view's: Slice centre's `z₀` off the saved plane,
 //! Navigate's `z₀` in it and the scale, Tilt's the saved pair, so Home returns to the saved view bit for bit.
 
-use eframe::egui::{self, pos2, vec2, Area, Button, Color32, Id, Order, Rect, Shape, Stroke, Ui};
 use engine::contract::set_field::SetField;
 use engine::contract::sim_config::{SimConfig, LATENT_DIM};
 
@@ -36,14 +35,9 @@ pub const RESET: &str = "reset";
 pub const ALREADY_HOME: &str = "already at the chart preset's values";
 /// The tooltip of a reset or Home with no active preset (K3).
 pub const NO_PRESET: &str = "no chart preset";
-/// The Home button's name (K7).
+
+/// The View menu's Home entry's name.
 pub const HOME_NAME: &str = "Home";
-/// The Home button's tooltip (K7).
-pub const HOME_TOOLTIP: &str = "Home: reset Slice centre, Tilt and Navigate (Home)";
-/// The Home button's side, in points (K7).
-pub const HOME_SIDE: f32 = 24.0;
-/// The Home button's inset from the canvas's corner, in points (K7).
-pub const HOME_INSET: f32 = 8.0;
 
 /// A section with a reset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -326,66 +320,4 @@ pub fn home<'a>(at: impl Into<Charted<'a>>) -> Vec<SetField> {
         }
         None => Vec::new(),
     }
-}
-
-/// Where the Home button goes on `shown`, the canvas as it shows: its top-right corner, inset (K7; §G2).
-pub fn home_rect(shown: Rect) -> Rect {
-    Rect::from_min_size(
-        pos2(
-            shown.max.x - HOME_INSET - HOME_SIDE,
-            shown.min.y + HOME_INSET,
-        ),
-        vec2(HOME_SIDE, HOME_SIDE),
-    )
-}
-
-/// The house in `rect`: a roof over a square, in egui's strokes, no font glyph (K7).
-pub fn house(rect: Rect, colour: Color32) -> [Shape; 2] {
-    let c = rect.center();
-    let stroke = Stroke::new(1.5, colour);
-    let at = |x: f32, y: f32| c + vec2(x, y);
-    [
-        Shape::line(vec![at(-7.0, 0.0), at(0.0, -7.0), at(7.0, 0.0)], stroke),
-        Shape::line(
-            vec![at(-5.0, -1.0), at(-5.0, 6.0), at(5.0, 6.0), at(5.0, -1.0)],
-            stroke,
-        ),
-    ]
-}
-
-/// Draws the Home button over the figure, on `shown`, what shows of the canvas: on a layer above the figure's, which
-/// takes the pointer, so a click on it, dimmed or not, is none on the figure (K7). That layer is above the windows' and
-/// the console's too, so the app draws it only where none reaches it (R-463 K2, R-461; applied per R-369). Returns
-/// whether it was clicked.
-pub fn home_button<'a>(ctx: &egui::Context, shown: Rect, at: impl Into<Charted<'a>>) -> bool {
-    let at = at.into();
-    let rect = home_rect(shown);
-    if !shown.contains_rect(rect) {
-        return false;
-    }
-    let live = home_enabled(at);
-    Area::new(Id::new("home button"))
-        .order(Order::Foreground)
-        .fixed_pos(rect.min)
-        .constrain(false)
-        .fade_in(false)
-        .show(ctx, |ui: &mut Ui| {
-            // Takes the press a dimmed button leaves, so it never reaches the figure under it.
-            let _ = ui.interact(rect, Id::new("home button cover"), egui::Sense::click());
-            ui.add_enabled_ui(live, |ui| {
-                ui.spacing_mut().button_padding = vec2(0.0, 0.0);
-                let button = ui
-                    .add(Button::new("").min_size(rect.size()))
-                    .on_hover_text(HOME_TOOLTIP)
-                    .on_disabled_hover_text(dimmed_because(at));
-                button.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, live, HOME_NAME)
-                });
-                let colour = ui.style().interact(&button).text_color();
-                ui.painter().extend(house(button.rect, colour));
-                button.clicked()
-            })
-            .inner
-        })
-        .inner
 }

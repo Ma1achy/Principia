@@ -1830,7 +1830,7 @@ mod time_and_tiles {
 
     #[test]
     fn hover_label_path_and_under_cursor_follow_the_sample() {
-        let figure = layout().figure;
+        let figure = layout().field;
         let mut rig = frozen();
         rig.pointer_gone();
         let base_texts: Vec<String> = figure_texts(&mut rig).into_iter().map(|(t, _)| t).collect();
@@ -2164,7 +2164,7 @@ mod time_and_tiles {
         );
         // Capture mode's frozen clock holds it, so a capture is the same every run.
         let mut rig = frozen();
-        rig.pointer_to(figure_pos(layout().figure, 0.4, 0.4));
+        rig.pointer_to(figure_pos(layout().field, 0.4, 0.4));
         assert!(rig.snap().sample.is_some(), "no orbit under the cursor");
         let a3 = rig.app.trajectory.angle;
         rig.idle(30);
@@ -2191,7 +2191,7 @@ mod time_and_tiles {
         let mut rig = running();
         rig.h.set_frame_step(step);
         let _ = rig.frame(vec![Event::PointerMoved(figure_pos(
-            layout().figure,
+            layout().field,
             0.4,
             0.4,
         ))]);
@@ -2256,7 +2256,7 @@ mod time_and_tiles {
     #[test]
     fn kept_orbit_tabs_stay_on_their_orbit_when_another_is_kept() {
         use crate::explore::trajectory::{KEEP, KEPT_IDS, MAX_KEPT};
-        let figure = layout().figure;
+        let figure = layout().field;
         let mut rig = frozen();
         // Keep more orbits than the list holds, each from its own point, the panel's tab on one of them meanwhile.
         for i in 0..MAX_KEPT + 3 {

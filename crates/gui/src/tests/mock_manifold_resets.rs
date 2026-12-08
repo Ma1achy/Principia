@@ -164,7 +164,7 @@ impl Values {
     }
 
     /// `section`'s values.
-    fn of_section(&self, section: Section) -> Vec<f64> {
+    pub(super) fn of_section(&self, section: Section) -> Vec<f64> {
         match section {
             Section::SliceCentre => self.slice.to_vec(),
             Section::Tilt => self.tilt.to_vec(),
@@ -743,25 +743,21 @@ fn disabled(output: &egui::FullOutput, rect: egui::Rect) -> bool {
         .expect("a button there")
 }
 
-/// The dimming each control is drawn with: the three resets', in [`SECTIONS`]' order, and the Home button's.
-fn drawn_dimmed(rig: &mut Rig) -> ([bool; 3], bool) {
+/// The dimming each control is drawn with: the three resets', in [`SECTIONS`]' order.
+fn drawn_dimmed(rig: &mut Rig) -> [bool; 3] {
     let output = rig.1.frame(&mut rig.0, Vec::new());
     let of = |section: Section| {
         let place = rig.0.keyboard.place_of(section.scope()).expect("placed");
         disabled(&output, place.rect)
     };
-    let resets = SECTIONS.map(of);
-    let layout = crate::layout::Layout::new(rig.1.screen(), crate::capture::PIXELS_PER_POINT);
-    (resets, disabled(&output, reset::home_rect(layout.figure)))
+    SECTIONS.map(of)
 }
 
 /// Asserts the controls' dimming: `off` the sections off home.
-fn check_dimming(drawn: ([bool; 3], bool), off: &[Section]) {
-    let (resets, home) = drawn;
+fn check_dimming(resets: [bool; 3], off: &[Section]) {
     for (i, section) in SECTIONS.into_iter().enumerate() {
         assert_eq!(resets[i], !off.contains(&section), "{section:?}'s reset");
     }
-    assert_eq!(home, off.is_empty(), "Home");
 }
 
 #[test]

@@ -42,7 +42,8 @@ Open the app and see a real three-body field. The smallest piece, and nothing el
 - **TASK-C1-03 The real app's picture follows the view (the field service).** `engine::field_service` takes the sim key and a size and
   delivers one pass on a worker, cancelling older work when the key changes; `RealSide` hands it the tile's key each
   frame and the real canvas swaps in the field. The tiled refinement of C5 to C6 replaces the one tile behind the same
-  trigger.
+  trigger. The figure keeps a square plane-to-screen scale in every window shape: the field's `[0, 1]²` is the largest
+  square centred in the default figure rect, the free space left bare, and no button floats over the figure.
 
 **Vertical slice (a grid of tiles).** The app shows the tiles of the slice plane that cover the view: at the start the root quad alone, `N × N` texels with `N`
 chosen in the Run window's Tile section (16 to 256), each texel one simulation at its centre, drawn nearest-sampled into

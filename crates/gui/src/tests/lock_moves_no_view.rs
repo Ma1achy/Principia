@@ -188,7 +188,7 @@ impl Rig {
 
     /// K with the pointer at the `lock` step's point, off the centre.
     fn press_k(&mut self) -> egui::Pos2 {
-        let at = lock_point(self.layout.figure);
+        let at = lock_point(self.layout.field);
         let _ = self.h.frame(&mut self.app, vec![Event::PointerMoved(at)]);
         for events in crate::capture::key(Key::K, Modifiers::NONE) {
             let _ = self.h.frame(&mut self.app, events);

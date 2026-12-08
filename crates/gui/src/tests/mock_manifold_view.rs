@@ -2037,7 +2037,6 @@ mod view_values {
 
     use crate::app::App;
     use crate::capture::{render_frame, Shot, FORMAT, PIXELS_PER_POINT, SIZE};
-    use crate::explore::manifold_view::reset::home_rect;
     use crate::explore::manifold_view::RESET_SLICE_CENTRE;
     use crate::headless::Headless;
     use crate::keyboard::scopes::Arrows;
@@ -2475,7 +2474,7 @@ mod view_values {
     fn locked_rig() -> (Rig<MockSide>, Snapshot) {
         let mut rig = mock();
         let before = rig.snap();
-        rig.lock_at(lock_point(layout().figure));
+        rig.lock_at(lock_point(layout().field));
         (rig, before)
     }
 
@@ -2504,7 +2503,7 @@ mod view_values {
 
     #[test]
     fn mock_lock_badge_k_locks_at_the_point_and_leaves_the_view() {
-        let figure = layout().figure;
+        let figure = layout().field;
         let (mut rig, before) = locked_rig();
         let after = rig.snap();
         check_lock(&before, &after, figure, lock_point(figure));
@@ -2539,7 +2538,7 @@ mod view_values {
     fn check_marks(shapes: &[egui::Shape], layout: &Layout, locked: bool) {
         let circles = gold_circles(shapes);
         // Locking does not move the view (render_gui_spec §G4): the reticle stays at the point locked.
-        let centre = lock_point(layout.figure);
+        let centre = lock_point(layout.field);
         let reticle = circles.iter().any(|c| (*c - centre).length() < 1.0);
         let pin = circles.iter().any(|c| layout.compass.contains(*c));
         assert_eq!(
@@ -2768,7 +2767,7 @@ mod view_values {
 
     #[test]
     fn mock_figure_navigation_a_pan_is_one_set_field_on_z0() {
-        let figure = layout().figure;
+        let figure = layout().field;
         let from = figure.center() + egui::vec2(-30.0, 40.0);
         let to = from + egui::vec2(-50.0, -25.0);
         let mut rig = mock();
@@ -2938,15 +2937,6 @@ mod view_values {
         let [x0, y0, x1, y1] =
             [figure.min.x, figure.min.y, figure.max.x, figure.max.y].map(|v| f64::from(v) * p);
         let (w, h) = (x1 - x0, y1 - y0);
-        // The Home button is no part of the stand-in, which is redrawn under it: neither a pixel on it nor a source on it has anything to match.
-        let button = home_rect(figure).expand(2.0);
-        let (bx0, by0, bx1, by1) = (
-            f64::from(button.min.x) * p,
-            f64::from(button.min.y) * p,
-            f64::from(button.max.x) * p,
-            f64::from(button.max.y) * p,
-        );
-        let on_button = |x: f64, y: f64| x >= bx0 && x < bx1 && y >= by0 && y < by1;
         let (mut checked, mut strays) = (0, Vec::new());
         let mut y = y0.ceil() as i64 + 2;
         while (y as f64) < y1 - 2.0 {
@@ -2965,14 +2955,7 @@ mod view_values {
                 let (bx, by) = (x0 + sb * w - 0.5, y1 - tb * h - 0.5);
                 // Only a source on a pixel centre has a pixel to match; one between pixels has none of its colour.
                 let on_grid = (bx - bx.round()).abs() < 0.01 && (by - by.round()).abs() < 0.01;
-                let clear = !on_button(x as f64, y as f64) && !on_button(bx, by);
-                if clear
-                    && on_grid
-                    && bx >= x0 + 2.0
-                    && bx < x1 - 3.0
-                    && by >= y0 + 2.0
-                    && by < y1 - 3.0
-                {
+                if on_grid && bx >= x0 + 2.0 && bx < x1 - 3.0 && by >= y0 + 2.0 && by < y1 - 3.0 {
                     checked += 1;
                     let want = px(after, x, y);
                     let (cx, cy) = (bx.round() as i64, by.round() as i64);
@@ -3006,7 +2989,7 @@ mod view_values {
 
     #[test]
     fn mock_figure_navigation_the_stand_in_is_redrawn_shifted_and_scaled() {
-        let figure = layout().figure;
+        let figure = layout().field;
         let mut g = gpu();
         let s0 = g.shot();
         let p0 = g.rig.snap().sim.plane;
@@ -3066,7 +3049,8 @@ mod view_values {
             "the axis's short name z_α is not under the figure: {all:?}"
         );
         // The chart "z_α × z_β": z_α runs from z(0, ½) to z(1, ½) across the figure.
-        let (lo, hi) = (point(plane, 0.0, 0.5)[0], point(plane, 1.0, 0.5)[0]);
+        let [s0, _, s1, _] = lay.span(true);
+        let (lo, hi) = (point(plane, s0, 0.5)[0], point(plane, s1, 0.5)[0]);
         for (text, want) in [(&low, lo), (&high, hi)] {
             let got = number(text).unwrap();
             assert!(

@@ -62,7 +62,7 @@ impl Rig {
     }
 
     fn lock(&mut self) {
-        let at = lock_point(self.layout.figure);
+        let at = lock_point(self.layout.field);
         self.press_k_at(at);
     }
 
@@ -135,7 +135,7 @@ fn mock_lock_badge_k_over_a_point_locks_there_and_leaves_the_view() {
 #[test]
 fn mock_lock_badge_the_reticle_sits_at_the_pin() {
     let mut rig = new_rig(true);
-    let figure = rig.layout.figure;
+    let figure = rig.layout.field;
     let pin = lock_point(figure);
     let unlocked = rig.shot();
     rig.lock();
@@ -294,7 +294,7 @@ fn mock_lock_badge_open_in_inspector_requests_the_inspector() {
 fn mock_lock_badge_the_reticle_is_a_ring_with_four_ticks() {
     let mut rig = new_rig(false);
     rig.lock();
-    let at = lock_point(rig.layout.figure);
+    let at = lock_point(rig.layout.field);
     let shapes = super::support::shapes(&mut rig.headless, &mut rig.app);
     let check = |shapes: &[egui::Shape], at: egui::Pos2| {
         let close = |a: egui::Pos2, b: egui::Pos2| (a - b).length() < 1e-3;
@@ -975,7 +975,7 @@ mod window_links {
     /// The texts drawn in the Inspector, opened by IC Inspector… with the orbit under the pointer shown.
     fn inspector_on_an_orbit() -> (App<MockSide>, Headless, Vec<String>) {
         let (mut app, mut h) = fresh();
-        let at = crate::capture::hover_point(layout().figure);
+        let at = crate::capture::hover_point(layout().field);
         for _ in 0..4 {
             let _ = h.frame(&mut app, vec![Event::PointerMoved(at)]);
         }
