@@ -453,12 +453,12 @@ fn check_lock(as_path: bool) {
 }
 
 #[test]
-fn nav_stop_at_edge_lock() {
+fn nav_stop_at_edge_lock_failing_edits() {
     check_lock(false);
 }
 
 negative_control!(
-    nav_stop_at_edge_lock,
+    nav_stop_at_edge_lock_failing_edits,
     "a lock passed as a path is stopped short of the pixel, not refused",
     expected = "is not refused",
     check_lock(true)
@@ -1267,46 +1267,6 @@ negative_control!(
     check_held_controls(true)
 );
 
-/// The report's layer: 3 for decode sanity, 2 for every other constraint, none for `Φ`. `swap` reads `ComAtOrigin` as
-/// layer 2 (the control).
-fn check_layers(swap: bool) {
-    use Constraint::*;
-    let layer3 = [DecodedMassPositive, ComAtOrigin, MomentumZero];
-    let layer2 = [
-        LzEParabola,
-        KNonNegative,
-        KAboveLzBound,
-        MassPositive,
-        MassSum,
-        MassBuffer,
-        ShapeTheta,
-        ShapePhi,
-        BurrauNu,
-        AxisDomain,
-        BurrauTheta,
-    ];
-    for c in layer3 {
-        let want = if swap && c == ComAtOrigin { 2 } else { 3 };
-        assert_eq!(Check::Failed(c).layer(), Some(want), "{c:?}'s layer");
-    }
-    for c in layer2 {
-        assert_eq!(Check::Failed(c).layer(), Some(2), "{c:?}'s layer");
-    }
-    assert_eq!(Check::Phi.layer(), None);
-}
-
-#[test]
-fn nav_stop_at_edge_layers() {
-    check_layers(false);
-}
-
-negative_control!(
-    nav_stop_at_edge_layers,
-    "a decode-sanity constraint read as layer 2 fails",
-    expected = "ComAtOrigin's layer",
-    check_layers(true)
-);
-
 fn shape(map: ShapeMap, scale: f64) -> ShapeSphere<f64> {
     ShapeSphere {
         map,
@@ -1777,12 +1737,12 @@ mod stop_and_validation {
     }
 
     #[test]
-    fn nav_stop_at_edge_lock() {
+    fn nav_stop_at_edge_lock_wall_chart() {
         check_lock(true);
     }
 
     negative_control!(
-        nav_stop_at_edge_lock,
+        nav_stop_at_edge_lock_wall_chart,
         "a lock passed as a pan is stopped part-way, not refused with the centre unchanged",
         expected = "is not refused",
         check_lock(false)

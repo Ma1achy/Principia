@@ -9,8 +9,9 @@
 //!   below f32's least normal raised to it, so coincident bodies collide under every positive `r_coll`.
 //! - `collision_shared_separation`: the bucket reads the detector's `d²` of the step, the same bits as the substep law's
 //!   own form, so one computation serves both.
-//! - `collision_t0_lookup`: a decoded IC with a pair inside `r_coll` is `COLLISION_T0` with the opposite-side pair id
-//!   and `t_event = 0`, and the same IC entered via lookup is not rejected and gets the same label.
+//! - `collision_t0_lookup_each_pair`: for each pair, a decoded IC with only that pair inside `r_coll` is `COLLISION_T0`
+//!   with the opposite-side pair id and `t_event = 0`, and the same IC entered via lookup is not rejected and gets the
+//!   same label.
 //! - `lookup_t0_collision_dispatch`: a lookup fixture with bodies within the default `r_coll`, entered off the canonical
 //!   gauge, reaches dispatch and is labelled `collision`, `t_end_step = 0`.
 //! - `dmin_pair_latch*`: on a fly-by, `dmin_pair` is the pair of least separation over the run, neither the IC's nor
@@ -683,78 +684,6 @@ negative_control!(
     check_shared(|_, r| d2_quantised(r))
 );
 
-// ── collision_t0_lookup ──────────────────────────────────────────────────────────────────────────────────────────
-
-/// A state with bodies 1 and 2 `0.004` apart, about `0.0056` once rescaled to `I = 1`, body 0 far: pair 0 under
-/// `r_coll = 0.01`.
-fn close_pair_state() -> Ic<f64> {
-    ic(
-        [[-1.0, 0.1], [0.5, -0.048], [0.5, -0.052]],
-        [[0.0, 0.2], [0.1, -0.1], [-0.1, -0.1]],
-    )
-}
-
-/// The label of the IC decoded from a state's `z` and of the same IC entered via lookup, by `label`: both
-/// `COLLISION_T0` with pair 0, the side opposite body 0, at `t_event = 0`; lookup does not reject it.
-fn check_lookup(label: fn(&Ic<f64>, Option<Degenerate>, &CollisionRadius) -> T0) {
-    let r_coll = 0.01;
-    let radius = CollisionRadius::from_r_coll(r_coll);
-    let z = encode::<Defaults, f64>(&close_pair_state()).z;
-    let decoded = decode::<Defaults, f64>(&z);
-    let d = distances(&decoded.ic.r);
-    assert!(
-        d[0] < r_coll && d[1] > r_coll && d[2] > r_coll,
-        "the decoded IC's pairs are not pair 0 alone inside r_coll: {d:?}"
-    );
-    let a = label(&decoded.ic, decoded.degenerate, &radius);
-    assert_eq!(
-        (a.state, a.detail),
-        (STATE_COLLISION, 0),
-        "the decoded IC is not COLLISION_T0 with pair 0"
-    );
-    let run = integrate_detecting::<Kdk, f64>(&decoded.ic, &uniforms(10), radius);
-    assert_eq!(
-        (
-            sd_state(run.packed_a),
-            sd_detail(run.packed_a),
-            tm_t_end_step(run.times)
-        ),
-        (STATE_COLLISION, 0, 0),
-        "the decoded IC's run is not a collision of pair 0 at t_event = 0"
-    );
-
-    let entered = encode::<Defaults, f64>(&decoded.ic);
-    assert!(
-        !entered.report.lookup_clamped(),
-        "lookup clamped bodies within r_coll"
-    );
-    let looked_up = decode::<Defaults, f64>(&entered.z);
-    let b = label(&looked_up.ic, looked_up.degenerate, &radius);
-    assert_eq!(b, a, "the IC entered via lookup is labelled otherwise");
-}
-
-#[test]
-fn collision_t0_lookup() {
-    check_lookup(t0);
-}
-
-negative_control!(
-    collision_t0_lookup,
-    "a t = 0 pass that names the pair by the lower of its bodies",
-    expected = "is not COLLISION_T0 with pair 0",
-    check_lookup(|x, tag, radius| {
-        let got = t0(x, tag, radius);
-        if got.state == STATE_COLLISION && got.detail == 0 {
-            T0 {
-                state: STATE_COLLISION,
-                detail: 1,
-            }
-        } else {
-            got
-        }
-    })
-);
-
 // ── lookup_t0_collision_dispatch ─────────────────────────────────────────────────────────────────────────────────
 
 /// A lookup fixture: bodies 0 and 1 `6·10⁻⁴` apart, `8.5·10⁻⁴` at `I = 1`, inside the default `r_coll`, entered off
@@ -825,7 +754,7 @@ negative_control!(
     check_dispatch(|x| integrate::<Kdk, f64>(x, &uniforms(100)))
 );
 
-// ── dmin_pair_latch ──────────────────────────────────────────────────────────────────────────────────────────────
+// ── dmin_pair_latch_fly_by_1500 ──────────────────────────────────────────────────────────────────────────────────────────────
 
 /// A fly-by: body 2 leaves body 1, `0.3` away, fast, and passes body 0 about `0.03` off. The closest pair at the start
 /// is pair 0, bodies 1 and 2; at the pass pair 1, bodies 2 and 0; and at the end, body 2 far off, pair 2.
@@ -914,12 +843,12 @@ fn check_latch(pair_of: fn(&Run) -> u32) {
 }
 
 #[test]
-fn dmin_pair_latch() {
+fn dmin_pair_latch_fly_by_1500() {
     check_latch(|run| sd_dmin_pair(run.out.packed_a));
 }
 
 negative_control!(
-    dmin_pair_latch,
+    dmin_pair_latch_fly_by_1500,
     "a dmin_pair read off the last state instead of latched",
     expected = "dmin_pair is not the pair of minimum separation",
     check_latch(|run| Separations::of(run.states.last().expect("stepped"))
@@ -1067,7 +996,7 @@ negative_control!(
 /// - `COLLISION_T0` through decode and lookup (`collision_t0_lookup_each_pair`): for each pair, a decoded IC with
 ///   only that pair inside `r_coll` is `COLLISION_T0` with the opposite-side id and `t_event = 0`; the same IC entered
 ///   via lookup is not rejected and has the same label.
-/// - The `dmin_pair` latch (`dmin_pair_latch`, `dmin_pair_initial`): over a fly-by whose closest pair at the IC,
+/// - The `dmin_pair` latch (`dmin_pair_latch_clear_encounter`, `dmin_pair_initial`): over a fly-by whose closest pair at the IC,
 ///   at the encounter and at the end are three different pairs, `dmin_pair` is the encounter's; a run whose cadence
 ///   latches nothing keeps the initial value 3.
 ///
@@ -1813,12 +1742,12 @@ mod terminals {
     }
 
     #[test]
-    fn dmin_pair_latch() {
+    fn dmin_pair_latch_clear_encounter() {
         check_latch(|out, _| sd_dmin_pair(out.packed_a));
     }
 
     negative_control!(
-        dmin_pair_latch,
+        dmin_pair_latch_clear_encounter,
         "a dmin_pair read off the last state, not latched",
         expected = "dmin_pair is not the pair of minimum separation",
         check_latch(|_, r| closest(r) as u32)

@@ -1,4 +1,5 @@
-//! Fixture: a unit test in `src/` whose control is registered in the crate's `tests/`, paired by name (R-201).
+//! Fixture: a unit test in `src/` whose control is registered in the crate's `tests/`, under the same last segment but
+//! another module path, so it is not the unit test's control.
 
 pub fn triple(x: u32) -> u32 {
     x * 3

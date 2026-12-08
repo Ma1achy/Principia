@@ -2060,7 +2060,7 @@ mod independent {
     }
 
     #[test]
-    fn encode_axis_kinds_unaligned() {
+    fn encode_axis_kinds_unaligned_decodes() {
         let mut rng = SplitMix::new(1020);
         let le = InvariantLE(frozen());
         let lk = InvariantLK(frozen());
@@ -2082,7 +2082,7 @@ mod independent {
     }
 
     negative_control!(
-        encode_axis_kinds_unaligned,
+        encode_axis_kinds_unaligned_decodes,
         "a state on the chart must fail the off-chart check",
         expected = "a state off the chart lands on it",
         {
@@ -2127,12 +2127,12 @@ mod independent {
     }
 
     #[test]
-    fn encode_invariant_reuses_decode() {
+    fn encode_invariant_reentry_clicked_pixel() {
         check_reuse(0.0);
     }
 
     negative_control!(
-        encode_invariant_reuses_decode,
+        encode_invariant_reentry_clicked_pixel,
         "a different entered L_z must give a different z",
         expected = "differs from the pixel",
         check_reuse(1e-6)
@@ -2508,13 +2508,13 @@ mod independent {
     }
 
     #[test]
-    fn encode_residual_convention() {
+    fn encode_residual_convention_masses() {
         check_conventions([0.2, 0.5, 0.3], false);
         check_conventions([0.5, 0.1, 0.4], false);
     }
 
     negative_control!(
-        encode_residual_convention,
+        encode_residual_convention_masses,
         "swapped conventions must be caught",
         expected = "hold-ratio masses",
         check_conventions([0.2, 0.5, 0.3], true)

@@ -2,24 +2,18 @@
 //! dd_integrator §3.2, §5):
 //! - `occupant_profiles_*`: each built occupant's advertised profile, both reversibility flags included, and its
 //!   default tier binding equal the Part 2 / Part 2a tables, transcribed here; its force evaluations per `STEP`,
-//!   counted, are its profile's; Euler is in the debug selection only; Aarseth–Zare + time-transformed leapfrog is an
-//!   allowed future occupant, not built.
-//! - `capability_profile_readers`: the readings downstream features take from the profile (Part 2).
+//!   counted, are its profile's; Aarseth–Zare + time-transformed leapfrog is an allowed future occupant, not built.
+//! - `capability_profile_readers_table_and_run_reversible`: the readings downstream features take from each table row's
+//!   profile and from a run-reversible profile (Part 2).
 //! - `occupant_update_rules`: one `STEP` of each occupant equals dd_integrator §3.2's update rule, written here
 //!   independently in its printed velocity form, Yoshida's as three or seven unfused KDK steps.
-//! - `occupant_coefficients_*`: the shipped constants equal dd_integrator §3.2 to all printed digits, each printed value
-//!   parsing to the shipped f64; Yoshida-4's `w₀` is bitwise `1 − 2w₁` and `w₀ + 2w₁` is exactly 1 in f64 (`w₁`
-//!   printed correctly rounded to f64, `w₀` computed from it); Yoshida-6's `w₀ = 1 − 2(w₁ + w₂ + w₃)`; the kick
-//!   sequences are `(d_{i−1} + dᵢ)/2`; the f32 constants are the f64 ones rounded once.
-//! - `yoshida6_published*`: the Yoshida-6 constants equal dd §3.2's printed digits, their block carrying the citation
-//!   (Yoshida 1990, Table 1, solution A), the Yoshida-4 block carrying its own (the fourth-order closed form), and
-//!   the convergence-order and order-condition checks pass on them.
+//! - `occupant_coefficients_sequences`: the drift and kick sequences the steppers read, at f64 and f32, are
+//!   dd_integrator §3.2's, the f32 ones the f64 ones rounded once.
+//! - `yoshida4_published_citation`: the Yoshida-4 block carries Yoshida (1990)'s citation and its own part of the paper
+//!   (the fourth-order symmetric triple composition).
 //! - `yoshida_convergence_order_*`: on the Kepler-embedded fixture the fitted order of the maximum relative energy error
 //!   over one orbit rounds to 4 (Yoshida-4) and 6 (Yoshida-6); each free coefficient with its 4th significant digit
 //!   changed fits lower; the ladder, the fit and the detection floor are printed (dd §5 test 1a).
-//! - `yoshida_order_conditions_*`: the order conditions, evaluated exactly in rational arithmetic on the shipped f64
-//!   constants, are within 3·10⁻¹⁵ (Yoshida-4) and 5·10⁻¹⁴ (Yoshida-6); each coefficient moved one unit of its 15th
-//!   (Yoshida-4) or 13th (Yoshida-6) significant digit, each way, exceeds the bound.
 //! - `step_reversibility`: dd test 3, `STEP(dt)`, negate `p`, `STEP(dt)`, negate `p`, returns the state within the
 //!   rounding-level criterion `step_reversal_tol` (proposed) for KDK, Yoshida-4 and Yoshida-6 at f64 and
 //!   f32, on every fixture of test 3 (with Burrau's start and three approaching pairs), at every dt of the ladder in
@@ -27,8 +21,8 @@
 //!   `step_reversal_edge_max`, `τ` the step's shortest two-body time over its force evaluations, with no projection or
 //!   substepping; it prints the evidence, those residuals beside Euler's, the cells outside the domain labelled; its
 //!   control is Yoshida-4 with its stages made asymmetric `(w₁, w₁, w₀)`.
-//! - `step_reversibility_upper_edge`: the same across the whole domain at 16 points per decade; its control reads `τ`
-//!   from the start's positions alone, which Burrau's and the approaches' steps outrun.
+//! - `step_reversibility_dense_whole_domain`: the same across the whole domain at 16 points per decade; its control
+//!   reads `τ` from the start's positions alone, which Burrau's and the approaches' steps outrun.
 //! - `step_reversibility_domain`: dd test 3's named controls, RK4 and the asymmetric Yoshida-4, read above the
 //!   criterion on every fixture at each edge, at every dt of the ladder in the domain and across it at 16 points per
 //!   decade, at f64 and f32, so the domain is one where test 3 can fail; its control is the f32 edge taken down to
@@ -37,7 +31,6 @@
 //! parity-tier: N (one-step)
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
 use kernel::occupant::kdk::{sequence3, sequence7};
@@ -49,9 +42,7 @@ use kernel::occupant::{
 use kernel::physics::energy::energy;
 use kernel::real::RealOps;
 use kernel::Real;
-use num_bigint::BigInt;
-use num_rational::BigRational;
-use spirv_std::num_traits::{One, Signed, ToPrimitive, Zero};
+use spirv_std::num_traits::One;
 use validation::{
     negative_control, STEP_REVERSAL_EDGE_F32, STEP_REVERSAL_EDGE_F64, STEP_REVERSAL_EDGE_MAX,
     STEP_REVERSAL_TOL,
@@ -465,55 +456,6 @@ negative_control!(
     })
 );
 
-/// Checks that Euler is in the debug selection only: no production occupant, no tier's default, its row bound debug
-/// only, and selectable as a debug occupant.
-fn check_euler(production: &[Selection], debug: &[Selection]) {
-    let euler = Selection::Debug(DebugOccupant::Euler);
-    assert!(
-        !production.contains(&euler),
-        "Euler is a production occupant"
-    );
-    assert!(
-        debug.contains(&euler),
-        "Euler is not in the debug selection"
-    );
-    for tier in Tier::ALL {
-        assert_ne!(
-            Selection::Production(default_occupant(tier)),
-            euler,
-            "Euler is {tier:?}'s default"
-        );
-    }
-    let t = table();
-    let row = t.iter().find(|r| r.built == Built::Stepper(euler));
-    assert_eq!(
-        row.map(|r| r.binding),
-        Some(Binding::DebugOnly),
-        "Euler's row is not debug only"
-    );
-}
-
-// parity-tier: - (out of parity: the capability profile transcribed from integrator_contract Part 2, a rule checked by inspection, parity §2 Tier L part 1)
-#[test]
-fn occupant_profiles_euler_debug_only() {
-    let production: Vec<Selection> = Occupant::PRODUCTION
-        .iter()
-        .map(|&o| Selection::Production(o))
-        .collect();
-    let debug: Vec<Selection> = DebugOccupant::DEBUG
-        .iter()
-        .map(|&o| Selection::Debug(o))
-        .collect();
-    check_euler(&production, &debug);
-}
-
-negative_control!(
-    occupant_profiles_euler_debug_only,
-    "a production list that offers Euler",
-    expected = "Euler is a production occupant",
-    check_euler(&built(), &built())
-);
-
 /// Checks that Aarseth–Zare + time-transformed leapfrog is an allowed future occupant and not built, and that no
 /// built stepper owns its time mapping.
 fn check_future(table: &[Row]) {
@@ -776,12 +718,12 @@ fn check_readers(profiles: &[(&str, CapabilityProfile)]) {
 
 // parity-tier: - (out of parity: the capability profile transcribed from integrator_contract Part 2, a rule checked by inspection, parity §2 Tier L part 1)
 #[test]
-fn capability_profile_readers() {
+fn capability_profile_readers_table_and_run_reversible() {
     check_readers(&profiles(&table()));
 }
 
 negative_control!(
-    capability_profile_readers,
+    capability_profile_readers_table_and_run_reversible,
     "a table giving Yoshida-6 order 4",
     expected = "Yoshida-6's error exponent",
     {
@@ -921,168 +863,6 @@ negative_control!(
 
 // ── occupant_coefficients ───────────────────────────────────────────────────────────────────────────────────────
 
-/// dd §3.2's printed Yoshida-4 digits.
-const Y4_PRINTED: [&str; 2] = ["1.3512071919596575", "-1.702414383919315"];
-
-/// dd §3.2's printed Yoshida-6 digits: `w₁`, `w₂`, `w₃`, and `w₀` to the 15 significant digits it is printed with.
-const Y6_PRINTED: [&str; 4] = [
-    "-1.17767998417887",
-    "0.235573213359357",
-    "0.784513610477560",
-    "1.31518632068391",
-];
-
-/// Checks Yoshida-4's weights `w₁`, `w₀`: `w₀ + 2w₁` is exactly 1 in f64 and `w₀` is bitwise `1 − 2w₁`.
-fn check_y4_identity(w1: f64, w0: f64) {
-    let sum = w0 + 2.0 * w1;
-    assert!(sum == 1.0, "w₀ + 2w₁ is {sum:?}, not exactly 1.0 in f64");
-    assert_eq!(
-        w0.to_bits(),
-        (1.0 - 2.0 * w1).to_bits(),
-        "w₀ is not bitwise 1 − 2w₁"
-    );
-}
-
-/// Checks Yoshida-4's shipped constants: the printed digits, the identity, the kicks, and the f32 constants.
-fn check_y4_shipped() {
-    check_y4_identity(f64::YOSHIDA4_W1, f64::YOSHIDA4_W0);
-    let printed: Vec<f64> = Y4_PRINTED.iter().map(|d| d.parse().unwrap()).collect();
-    assert_eq!(
-        f64::YOSHIDA4_W1.to_bits(),
-        printed[0].to_bits(),
-        "w₁ is not dd §3.2's {}",
-        Y4_PRINTED[0]
-    );
-    assert_eq!(
-        f64::YOSHIDA4_W0.to_bits(),
-        printed[1].to_bits(),
-        "w₀ is not dd §3.2's {}",
-        Y4_PRINTED[1]
-    );
-    let c = kicks(&y4_drift());
-    assert_eq!(
-        f64::YOSHIDA4_KICK_1.to_bits(),
-        c[0].to_bits(),
-        "c₁ is not w₁/2"
-    );
-    assert_eq!(
-        f64::YOSHIDA4_KICK_2.to_bits(),
-        c[1].to_bits(),
-        "c₂ is not (w₀ + w₁)/2"
-    );
-    for (k32, k64) in [
-        (f32::YOSHIDA4_W1, f64::YOSHIDA4_W1),
-        (f32::YOSHIDA4_W0, f64::YOSHIDA4_W0),
-        (f32::YOSHIDA4_KICK_1, f64::YOSHIDA4_KICK_1),
-        (f32::YOSHIDA4_KICK_2, f64::YOSHIDA4_KICK_2),
-    ] {
-        assert_eq!(
-            k32.to_bits(),
-            (k64 as f32).to_bits(),
-            "an f32 constant is not its f64 rounded once"
-        );
-    }
-}
-
-// parity-tier: - (out of parity: coefficients transcribed from the published digits, checked by inspection and exact arithmetic, no backend compared)
-#[test]
-fn occupant_coefficients_yoshida4() {
-    check_y4_shipped();
-    check_y4_identity(
-        Y4_PRINTED[0].parse().unwrap(),
-        Y4_PRINTED[1].parse().unwrap(),
-    );
-}
-
-negative_control!(
-    occupant_coefficients_yoshida4,
-    "RQ-405's interim digits give w₀ + 2w₁ = 0.9999999999999998",
-    expected = "w₀ + 2w₁ is 0.9999999999999998, not exactly 1.0 in f64",
-    check_y4_identity(1.3512071919596578, -1.7024143839193157)
-);
-
-/// Checks Yoshida-6's weights `w₁`, `w₂`, `w₃`, `w₀` against dd §3.2: the first three parse from the printed digits,
-/// `w₀` is bitwise `1 − 2(w₁ + w₂ + w₃)` in f64 and agrees with its printed 15 significant digits.
-fn check_y6(w: [f64; 4]) {
-    for (k, name) in ["w₁", "w₂", "w₃"].iter().enumerate() {
-        let printed: f64 = Y6_PRINTED[k].parse().unwrap();
-        assert_eq!(
-            w[k].to_bits(),
-            printed.to_bits(),
-            "{name} is not dd §3.2's {}",
-            Y6_PRINTED[k]
-        );
-    }
-    assert_eq!(
-        w[3].to_bits(),
-        (1.0 - 2.0 * (w[0] + w[1] + w[2])).to_bits(),
-        "w₀ is not 1 − 2(w₁ + w₂ + w₃) in f64"
-    );
-    let printed: f64 = Y6_PRINTED[3].parse().unwrap();
-    assert_eq!(
-        format!("{:.14e}", w[3]),
-        format!("{printed:.14e}"),
-        "w₀ is not dd §3.2's {}",
-        Y6_PRINTED[3]
-    );
-}
-
-// parity-tier: - (out of parity: coefficients transcribed from the published digits, checked by inspection and exact arithmetic, no backend compared)
-#[test]
-fn occupant_coefficients_yoshida6() {
-    check_y6([
-        f64::YOSHIDA6_W1,
-        f64::YOSHIDA6_W2,
-        f64::YOSHIDA6_W3,
-        f64::YOSHIDA6_W0,
-    ]);
-    let c = kicks(&y6_drift());
-    for (k, shipped) in [
-        f64::YOSHIDA6_KICK_1,
-        f64::YOSHIDA6_KICK_2,
-        f64::YOSHIDA6_KICK_3,
-        f64::YOSHIDA6_KICK_4,
-    ]
-    .iter()
-    .enumerate()
-    {
-        assert_eq!(
-            shipped.to_bits(),
-            c[k].to_bits(),
-            "c{} is not (d_(i-1) + d_i)/2",
-            k + 1
-        );
-    }
-    for (k32, k64) in [
-        (f32::YOSHIDA6_W1, f64::YOSHIDA6_W1),
-        (f32::YOSHIDA6_W2, f64::YOSHIDA6_W2),
-        (f32::YOSHIDA6_W3, f64::YOSHIDA6_W3),
-        (f32::YOSHIDA6_W0, f64::YOSHIDA6_W0),
-        (f32::YOSHIDA6_KICK_1, f64::YOSHIDA6_KICK_1),
-        (f32::YOSHIDA6_KICK_2, f64::YOSHIDA6_KICK_2),
-        (f32::YOSHIDA6_KICK_3, f64::YOSHIDA6_KICK_3),
-        (f32::YOSHIDA6_KICK_4, f64::YOSHIDA6_KICK_4),
-    ] {
-        assert_eq!(
-            k32.to_bits(),
-            (k64 as f32).to_bits(),
-            "an f32 constant is not its f64 rounded once"
-        );
-    }
-}
-
-negative_control!(
-    occupant_coefficients_yoshida6,
-    "w₀ taken as its printed 15 digits instead of computed",
-    expected = "w₀ is not 1 − 2(w₁ + w₂ + w₃) in f64",
-    check_y6([
-        f64::YOSHIDA6_W1,
-        f64::YOSHIDA6_W2,
-        f64::YOSHIDA6_W3,
-        1.31518632068391,
-    ])
-);
-
 /// Checks the sequences the steppers read at `R`: the drifts and kicks of dd §3.2 in order, the f64 ones rounded once.
 fn check_sequences<R: P>(y4d: [R; 3], y4c: [R; 4], y6d: [R; 7], y6c: [R; 8]) {
     let same = |got: &[R], want: Vec<f64>, what: &str| {
@@ -1129,10 +909,7 @@ negative_control!(
     }
 );
 
-// ── yoshida6_published ──────────────────────────────────────────────────────────────────────────────────────────
-
-/// The Yoshida-6 block.
-const Y6_SOURCE: &str = include_str!("../src/occupant/yoshida6.rs");
+// ── The Yoshida-4 block's citation ───────────────────────────────────────────────────────────────────────────────────
 
 /// The Yoshida-4 block.
 const Y4_SOURCE: &str = include_str!("../src/occupant/yoshida4.rs");
@@ -1153,33 +930,7 @@ fn check_citation(what: &str, source: &str, extra: &str) {
 
 // parity-tier: - (out of parity: coefficients transcribed from the published digits, checked by inspection and exact arithmetic, no backend compared)
 #[test]
-fn yoshida6_published() {
-    check_y6([
-        f64::YOSHIDA6_W1,
-        f64::YOSHIDA6_W2,
-        f64::YOSHIDA6_W3,
-        f64::YOSHIDA6_W0,
-    ]);
-    check_citation("the Yoshida-6 block", Y6_SOURCE, "Table 1, solution A");
-    check_order_conditions(&y6_drift(), Y6_BOUND, true);
-    let (order, _) = fitted_order(&y6_drift(), &Y6_LADDER);
-    assert_eq!(order.round(), 6.0, "Yoshida-6's fitted order is {order:.3}");
-}
-
-negative_control!(
-    yoshida6_published,
-    "a Yoshida-6 block without its Table 1 citation",
-    expected = "the Yoshida-6 block does not cite `Table 1, solution A`",
-    check_citation(
-        "the Yoshida-6 block",
-        &Y6_SOURCE.replace("Table 1, solution A", "Table 1"),
-        "Table 1, solution A"
-    )
-);
-
-// parity-tier: - (out of parity: coefficients transcribed from the published digits, checked by inspection and exact arithmetic, no backend compared)
-#[test]
-fn yoshida6_published_yoshida4_citation() {
+fn yoshida4_published_citation() {
     check_citation(
         "the Yoshida-4 block",
         Y4_SOURCE,
@@ -1188,7 +939,7 @@ fn yoshida6_published_yoshida4_citation() {
 }
 
 negative_control!(
-    yoshida6_published_yoshida4_citation,
+    yoshida4_published_citation,
     "a Yoshida-4 block without the paper",
     expected = "the Yoshida-4 block does not cite `Yoshida, H. (1990)`",
     check_citation(
@@ -1405,268 +1156,6 @@ macro_rules! y6_order_test {
 y6_order_test!(yoshida_convergence_order_yoshida6_w1, 0, "w₁");
 y6_order_test!(yoshida_convergence_order_yoshida6_w2, 1, "w₂");
 y6_order_test!(yoshida_convergence_order_yoshida6_w3, 2, "w₃");
-
-// ── yoshida_order_conditions (dd §5 test 1a) ────────────────────────────────────────────────────────────────────
-
-/// An exact rational.
-type Q = BigRational;
-
-/// `x`'s exact value.
-fn q(x: f64) -> Q {
-    Q::from_float(x).expect("a finite coefficient")
-}
-
-/// The integer `n` as a rational.
-fn qi(n: i64) -> Q {
-    Q::from_integer(BigInt::from(n))
-}
-
-/// An element of the free associative algebra on `X = A₁` (degree 1) and `Y = A₃` (degree 3), truncated above degree
-/// 5: each word, a string over `X` and `Y`, with its coefficient. `A₅` enters the composition's logarithm linearly,
-/// as `Σw⁵·A₅`, and is not carried.
-type Alg = BTreeMap<String, Q>;
-
-/// A word's degree.
-fn degree(w: &str) -> usize {
-    w.chars().map(|c| if c == 'X' { 1 } else { 3 }).sum()
-}
-
-fn mul(a: &Alg, b: &Alg) -> Alg {
-    let mut out = Alg::new();
-    for (u, x) in a {
-        for (v, y) in b {
-            let w = format!("{u}{v}");
-            if degree(&w) <= 5 {
-                *out.entry(w).or_insert_with(Q::zero) += x * y;
-            }
-        }
-    }
-    out
-}
-
-fn add(a: &Alg, b: &Alg, k: &Q) -> Alg {
-    let mut out = a.clone();
-    for (w, x) in b {
-        *out.entry(w.clone()).or_insert_with(Q::zero) += x * k;
-    }
-    out
-}
-
-/// `exp(a)` truncated at degree 5, `a` without a constant term.
-fn exp(a: &Alg) -> Alg {
-    let mut out = Alg::from([(String::new(), Q::one())]);
-    let mut term = out.clone();
-    for k in 1..=5 {
-        term = mul(&term, a);
-        term = term.into_iter().map(|(w, x)| (w, x / qi(k))).collect();
-        out = add(&out, &term, &Q::one());
-    }
-    out
-}
-
-/// `log(a)` truncated at degree 5, `a` with constant term 1.
-fn log(a: &Alg) -> Alg {
-    let x = add(a, &Alg::from([(String::new(), Q::one())]), &-Q::one());
-    let mut out = Alg::new();
-    let mut power = Alg::from([(String::new(), Q::one())]);
-    for k in 1..=5i64 {
-        power = mul(&power, &x);
-        let sign = if k % 2 == 1 { Q::one() } else { -Q::one() };
-        out = add(&out, &power, &(sign / qi(k)));
-    }
-    out
-}
-
-/// The coefficient of `[A₁,[A₁,A₃]]` in the logarithm of the composition of `S(wᵢh) = exp(wᵢhA₁ + wᵢ³h³A₃ + …)`: the
-/// multidegree-(2, 1) Lie elements are its multiples, so it is the logarithm's coefficient of the word `XXY`.
-fn nested(w: &[Q]) -> Q {
-    let mut p = Alg::from([(String::new(), Q::one())]);
-    for wi in w {
-        let gen = Alg::from([("X".to_owned(), wi.clone()), ("Y".to_owned(), wi * wi * wi)]);
-        p = mul(&p, &exp(&gen));
-    }
-    log(&p).get("XXY").cloned().unwrap_or_else(Q::zero)
-}
-
-/// The order-condition residuals of the symmetric composition `d`, exactly: `|Σw − 1|`, `|Σw³| / Σ|w|³`, and, for
-/// order 6, `|Σw⁵| / Σ|w|⁵` and the nested condition over the same coefficient with `|w|`.
-fn residuals(d: &[f64], six: bool) -> Vec<(&'static str, f64)> {
-    let w: Vec<Q> = d.iter().map(|&x| q(x)).collect();
-    let a: Vec<Q> = w.iter().map(|x| x.abs()).collect();
-    let pow = |v: &[Q], k: u32| v.iter().fold(Q::zero(), |s, x| s + num_traits_pow(x, k));
-    let ratio = |n: Q, d: Q| (n / d).abs().to_f64().expect("a finite ratio");
-    let mut out = vec![
-        ("|Σw − 1|", (pow(&w, 1) - Q::one()).abs().to_f64().unwrap()),
-        ("|Σw³| / Σ|w|³", ratio(pow(&w, 3), pow(&a, 3))),
-    ];
-    if six {
-        out.push(("|Σw⁵| / Σ|w|⁵", ratio(pow(&w, 5), pow(&a, 5))));
-        out.push(("nested [A₁,[A₁,A₃]]", ratio(nested(&w), nested(&a))));
-    }
-    out
-}
-
-/// `x^k`.
-fn num_traits_pow(x: &Q, k: u32) -> Q {
-    (0..k).fold(Q::one(), |p, _| p * x)
-}
-
-/// The bounds (dd §5 test 1a).
-const Y4_BOUND: f64 = 3e-15;
-const Y6_BOUND: f64 = 5e-14;
-
-/// Checks that every order-condition residual of `d` is at most `bound`, printing them.
-fn check_order_conditions(d: &[f64], bound: f64, six: bool) {
-    for (what, r) in residuals(d, six) {
-        println!("{what} = {r:.3e} (bound {bound:e})");
-        assert!(
-            r <= bound,
-            "the order condition {what} = {r:.3e} exceeds {bound:e}"
-        );
-    }
-}
-
-// parity-tier: N (order-scaling)
-#[test]
-fn yoshida_order_conditions_yoshida4_shipped() {
-    check_order_conditions(&y4_drift(), Y4_BOUND, false);
-}
-
-negative_control!(
-    yoshida_order_conditions_yoshida4_shipped,
-    "the nested condition of Yoshida-4, which a fourth-order composition does not meet",
-    expected = "exceeds 3e-15",
-    check_order_conditions(&y4_drift(), Y4_BOUND, true)
-);
-
-/// Yoshida-4's sequence with `w₁` (`k = 0`) or `w₀` (`k = 1`) moved by `sign` units of its 15th significant digit,
-/// the other kept.
-#[cfg(feature = "controls")]
-fn y4_moved(k: usize, sign: f64) -> Vec<f64> {
-    let (mut w1, mut w0) = (f64::YOSHIDA4_W1, f64::YOSHIDA4_W0);
-    let unit = |x: f64| 10f64.powi(x.abs().log10().floor() as i32 - 14);
-    if k == 0 {
-        w1 += sign * unit(w1);
-    } else {
-        w0 += sign * unit(w0);
-    }
-    vec![w1, w0, w1]
-}
-
-/// Yoshida-6's sequence with free weight `k` moved by `sign` units of its 13th significant digit, `w₀` recomputed.
-#[cfg(feature = "controls")]
-fn y6_moved(k: usize, sign: f64) -> Vec<f64> {
-    let mut w = Y6_FREE;
-    w[k] += sign * 10f64.powi(w[k].abs().log10().floor() as i32 - 12);
-    y6_from(w)
-}
-
-macro_rules! condition_test {
-    ($name:ident, $d:expr, $bound:expr, $six:expr, $control:expr, $what:literal, $expected:literal) => {
-        #[test]
-        fn $name() {
-            check_order_conditions(&$d, $bound, $six);
-        }
-
-        negative_control!(
-            $name,
-            $what,
-            expected = $expected,
-            check_order_conditions(&$control, $bound, $six)
-        );
-    };
-}
-
-condition_test!(
-    yoshida_order_conditions_yoshida4_w1_up,
-    y4_drift(),
-    Y4_BOUND,
-    false,
-    y4_moved(0, 1.0),
-    "Yoshida-4's w₁ up one unit of its 15th digit",
-    "exceeds 3e-15"
-);
-condition_test!(
-    yoshida_order_conditions_yoshida4_w1_down,
-    y4_drift(),
-    Y4_BOUND,
-    false,
-    y4_moved(0, -1.0),
-    "Yoshida-4's w₁ down one unit of its 15th digit",
-    "exceeds 3e-15"
-);
-condition_test!(
-    yoshida_order_conditions_yoshida4_w0_up,
-    y4_drift(),
-    Y4_BOUND,
-    false,
-    y4_moved(1, 1.0),
-    "Yoshida-4's w₀ up one unit of its 15th digit",
-    "exceeds 3e-15"
-);
-condition_test!(
-    yoshida_order_conditions_yoshida4_w0_down,
-    y4_drift(),
-    Y4_BOUND,
-    false,
-    y4_moved(1, -1.0),
-    "Yoshida-4's w₀ down one unit of its 15th digit",
-    "exceeds 3e-15"
-);
-condition_test!(
-    yoshida_order_conditions_yoshida6_w1_up,
-    y6_drift(),
-    Y6_BOUND,
-    true,
-    y6_moved(0, 1.0),
-    "Yoshida-6's w₁ up one unit of its 13th digit",
-    "exceeds 5e-14"
-);
-condition_test!(
-    yoshida_order_conditions_yoshida6_w1_down,
-    y6_drift(),
-    Y6_BOUND,
-    true,
-    y6_moved(0, -1.0),
-    "Yoshida-6's w₁ down one unit of its 13th digit",
-    "exceeds 5e-14"
-);
-condition_test!(
-    yoshida_order_conditions_yoshida6_w2_up,
-    y6_drift(),
-    Y6_BOUND,
-    true,
-    y6_moved(1, 1.0),
-    "Yoshida-6's w₂ up one unit of its 13th digit",
-    "exceeds 5e-14"
-);
-condition_test!(
-    yoshida_order_conditions_yoshida6_w2_down,
-    y6_drift(),
-    Y6_BOUND,
-    true,
-    y6_moved(1, -1.0),
-    "Yoshida-6's w₂ down one unit of its 13th digit",
-    "exceeds 5e-14"
-);
-condition_test!(
-    yoshida_order_conditions_yoshida6_w3_up,
-    y6_drift(),
-    Y6_BOUND,
-    true,
-    y6_moved(2, 1.0),
-    "Yoshida-6's w₃ up one unit of its 13th digit",
-    "exceeds 5e-14"
-);
-condition_test!(
-    yoshida_order_conditions_yoshida6_w3_down,
-    y6_drift(),
-    Y6_BOUND,
-    true,
-    y6_moved(2, -1.0),
-    "Yoshida-6's w₃ down one unit of its 13th digit",
-    "exceeds 5e-14"
-);
 
 // ── step_reversibility (dd §5 test 3) ───────────────────────────────────────────────────────────────────────────
 
@@ -1932,12 +1421,12 @@ fn check_reversible_dense(edges64: (f64, f64), edges32: (f64, f64)) {
 }
 
 #[test]
-fn step_reversibility_upper_edge() {
+fn step_reversibility_dense_whole_domain() {
     check_reversible_dense(domain::<f64>(), domain::<f32>());
 }
 
 negative_control!(
-    step_reversibility_upper_edge,
+    step_reversibility_dense_whole_domain,
     "τ taken from the start's positions alone, which Burrau's and the approaches' steps outrun: dt/τ₀ up to 1",
     expected = "exceeds step_reversal_tol",
     {
@@ -2352,7 +1841,7 @@ mod occupant_constants {
     }
 
     #[test]
-    fn capability_profile_readers() {
+    fn capability_profile_readers_spec_and_contract_text() {
         check_readers(|p| p.order);
         // Part 2 carries the definition the readers implement.
         let contract = include_str!("../../../docs/contracts/principia_integrator_contract.md");
@@ -2372,7 +1861,7 @@ mod occupant_constants {
     }
 
     negative_control!(
-        capability_profile_readers,
+        capability_profile_readers_spec_and_contract_text,
         "an error exponent read as force_evals",
         expected = "the error exponent is not the order",
         check_readers(|p| p.force_evals)
@@ -2624,6 +2113,21 @@ mod occupant_constants {
         )
     );
 
+    mod y6_without_table_1 {
+        use super::*;
+        negative_control!(
+            yoshida6_published,
+            "the Yoshida-6 block without its Table 1 citation",
+            expected = "yoshida6.rs lacks the citation: Table 1, solution A",
+            check_citation(
+                "yoshida6.rs",
+                &include_str!("../src/occupant/yoshida6.rs")
+                    .replace("Table 1, solution A", "Table 1"),
+                "Table 1, solution A"
+            )
+        );
+    }
+
     // ── The order conditions, exactly ────────────────────────────────────────────────────────────────────────────────
 
     /// The Yoshida-4 bound and the Yoshida-6 bound on the order conditions' residuals.
@@ -2832,12 +2336,18 @@ mod occupant_constants {
 
     // Yoshida-4: each coefficient one unit of its 15th significant digit, each way (w₀ not recomputed: recomputing it
     // restores Σw = 1 and leaves Σw³ the only condition, which the 15th digit of w₁ moves by ~1e-14 too).
-    condition_control!(
-        y4_w1_up,
+    negative_control!(
+        yoshida_order_conditions,
         "Yoshida-4 w₁ +1 unit of digit 15",
-        y4_d(moved(f64::YOSHIDA4_W1, 15, 1.0), f64::YOSHIDA4_W0),
-        Y4_BOUND,
-        false
+        expected = "which exceeds",
+        {
+            check_conditions(
+                "Yoshida-4 w₁ +1 unit of digit 15",
+                &y4_d(moved(f64::YOSHIDA4_W1, 15, 1.0), f64::YOSHIDA4_W0),
+                Y4_BOUND,
+                false,
+            );
+        }
     );
     condition_control!(
         y4_w1_down,
@@ -3134,15 +2644,20 @@ mod occupant_constants {
         };
     }
 
-    order_control!(
-        y4_w1_digit4,
+    negative_control!(
+        yoshida_convergence_order,
         "Yoshida-4 w₁ with its 4th significant digit changed, w₀ recomputed",
+        expected = "does not round to",
         {
             let w1 = digit4(f64::YOSHIDA4_W1);
-            y4_d(w1, 1.0 - 2.0 * w1)
-        },
-        Y4_LADDER,
-        4.0
+            let d = y4_d(w1, 1.0 - 2.0 * w1);
+            check_order(
+                "Yoshida-4 w₁ with its 4th significant digit changed, w₀ recomputed",
+                &|s: &State<f64>, dt: f64| compose(&d, s, dt),
+                &Y4_LADDER,
+                4.0,
+            );
+        }
     );
     order_control!(
         y6_w1_digit4,

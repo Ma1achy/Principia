@@ -1149,13 +1149,13 @@ negative_control!(
 ///   fails the `L_z` check, and a mirror map reflecting the positions only fails the determinant's.
 /// - `ρ = 0` (`t3_rho_zero`): the coincident inner pair at every sign of the zeros: `φ = 0`, the
 ///   rotation the identity, `lookup_clamped`, at both precisions.
-/// - Golden pairs (`encode_golden_z0`, `encode_burrau_345`): the golden pairs built from
+/// - Golden pairs (`encode_golden_z0`, `encode_burrau_345_golden_z`): the golden pairs built from
 ///   the text: `z = 0`'s equilateral triangle on the unit circle, and Burrau's physical (3, 4, 5) at rest, its `z` by
 ///   Part 3's closed forms; the scale step at 2× (`λ = ½`, `E_canon = 2·E_in`, dd_encode §5 test 4).
 /// - No per-body cap (`t2_qmax_no_cap`): decode applies no per-body cap (a body's `|p|` above `q_max` is
 ///   kept, the Jacobi map of `q` alone); `|qₖ| ≤ q_max` at any `z`; clamp-adjacent momentum controls set their
 ///   `lookup_clamped` bit and interior ones hold T2 within `ε_phys`. Control: the rejected cap fails the check.
-/// - Conditioning (`conditioning_physical_space`): `z_q0` near its clamp, `d logit/ds ~ 10⁵`: the physical residual
+/// - Conditioning (`conditioning_clamp_sweep`): `z_q0` near its clamp, `d logit/ds ~ 10⁵`: the physical residual
 ///   passes `ε_phys`, a naive `z` residual exceeds it.
 ///
 /// **Tolerances.** `ε_phys` alone (calibrated: `validation::roundtrip::eps_phys`, the register's `k`
@@ -1785,7 +1785,7 @@ mod encode_round_trip {
     }
 
     #[test]
-    fn encode_burrau_345() {
+    fn encode_burrau_345_golden_z() {
         let z = closed_form_z(&burrau_345());
         for scale in [1.0, 2.0] {
             burrau_pair::<f64>(scale, z);
@@ -1823,7 +1823,7 @@ mod encode_round_trip {
     }
 
     negative_control!(
-        encode_burrau_345,
+        encode_burrau_345_golden_z,
         "Part 3's z with z_μ1 moved by 10⁻⁶ is not E(x)",
         expected = "from D(z) of Part 3's z",
         {
@@ -2018,13 +2018,13 @@ mod encode_round_trip {
     }
 
     #[test]
-    fn conditioning_physical_space() {
+    fn conditioning_clamp_sweep() {
         conditioning::<f64>(false);
         conditioning::<f32>(false);
     }
 
     negative_control!(
-        conditioning_physical_space,
+        conditioning_clamp_sweep,
         "an encode error of 10⁻⁶ in z_β must fail the physical tolerance",
         expected = "the physical residual",
         conditioning::<f64>(true)

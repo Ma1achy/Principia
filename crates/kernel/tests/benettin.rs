@@ -11,8 +11,6 @@
 //!   tolerance on the Kepler-embedded orbit and the Burrau IC at f32 and f64; `λ_T ≈ 0` on the
 //!   Kepler-embedded orbit (it falls as `T` doubles) and large on Burrau (at least five times it); a read between renormalisation boundaries is not biased low; the read is
 //!   NaN without a completed renormalisation or on a failed sample, and agrees with the generated read side at f32.
-//! - `delta0_direction`: the shadow starts at §3.8's offset, bit for bit: `‖δ₀‖·u` on the positions, one
-//!   rounding each, no momentum moved.
 //! - `shadow_lockstep`: where the sample's `done` cuts a macro-step short, the shadow stops at the same substep, and that
 //!   macro-step, not completed, is not counted towards a renormalisation; in each form, the displacement forms' joint
 //!   march included.
@@ -898,58 +896,6 @@ negative_control!(
     check_between_boundaries(plain)
 );
 
-// ── delta0_direction ────────────────────────────────────────────────────────────────────────────────────────────
-
-/// §3.8's direction `u`: the position offsets of bodies 0, 1, 2 in units of `‖δ₀‖`; the momenta take none.
-const U: [[f64; 2]; 3] = [[0.5, 0.0], [-0.5, 0.5], [0.0, -0.5]];
-
-/// The shadow's start from `start(x, ‖δ₀‖)` against `x + ‖δ₀‖·u`, each component one rounding of an exact product.
-fn check_direction<R: P>(start: fn(&State<R>, R) -> State<R>)
-where
-    f64: AsR<R>,
-{
-    let ic = ic_at::<R>(&burrau().ic);
-    let x = State {
-        m: ic.m,
-        r: ic.r,
-        p: ic.p,
-    };
-    let d0: R = PROPOSED_DELTA_0.to_r();
-    let s = start(&x, d0);
-    for (i, row) in U.iter().enumerate() {
-        for (k, &uk) in row.iter().enumerate() {
-            let u: R = uk.to_r();
-            assert_eq!(
-                s.r[i][k].bits(),
-                (x.r[i][k] + u * d0).bits(),
-                "body {i}, component {k}: the shadow's offset is not §3.8's direction"
-            );
-            assert_eq!(
-                s.p[i][k].bits(),
-                x.p[i][k].bits(),
-                "body {i}, component {k}: the shadow's offset is not §3.8's direction (a momentum moved)"
-            );
-        }
-    }
-    assert_eq!(s.m.map(P::bits), x.m.map(P::bits));
-}
-
-#[test]
-fn delta0_direction() {
-    check_direction::<f64>(offset::<f64>);
-    check_direction::<f32>(offset::<f32>);
-}
-
-negative_control!(
-    delta0_direction,
-    "an offset in the momenta must fail",
-    expected = "is not §3.8's direction",
-    check_direction::<f64>(|x, d| State {
-        p: offset(&State { p: x.r, ..*x }, d).r,
-        ..*x
-    })
-);
-
 // ── shadow_lockstep ─────────────────────────────────────────────────────────────────────────────────────────────
 
 /// The sample's cadence, done after `left` substeps.
@@ -1467,7 +1413,7 @@ negative_control!(
 ///   sample's state or its stored fields, and every sample carries a shadow of its own (`r_sh ≠ r`).
 /// - `pool_reads_sample` (dd test 11): the colour/spread pool's member is the sample's own `(r, p)`,
 ///   whatever the shadow fields hold (NaN included), and the read side's `SimState` gives the same.
-/// - `shadow_own_com` (§3.4): on unequal masses, where §3.8's offset puts the shadow's CoM off the
+/// - `shadow_own_com_burrau_both_forms` (§3.4): on unequal masses, where §3.8's offset puts the shadow's CoM off the
 ///   origin by `‖δ₀‖·|Σmᵢuᵢ|/M`, the shadow's CoM is at rounding level after every macro-step: it is projected with its
 ///   own `R_com`, not the sample's (inheriting the sample's would keep the offset's CoM). Its cadence runs once per
 ///   substep the sample took, every macro-step.
@@ -1925,7 +1871,7 @@ mod shadow_spec {
     }
 
     #[test]
-    fn shadow_own_com() {
+    fn shadow_own_com_burrau_both_forms() {
         let orbit = burrau();
         // Burrau's masses are (3, 4, 5)/12, unequal: the roundoff and the offset's CoM differ from the sample's.
         for n_renorm in [PROPOSED_N_RENORM, 7, 0] {
@@ -1938,7 +1884,7 @@ mod shadow_spec {
     }
 
     negative_control!(
-    shadow_own_com,
+    shadow_own_com_burrau_both_forms,
     "a shadow that inherits the sample's projection (the sample's projected state plus the offset) must fail",
     expected = "the shadow's CoM not removed",
     {

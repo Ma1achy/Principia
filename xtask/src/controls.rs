@@ -23,7 +23,7 @@ pub const FEATURE: &str = "controls";
 
 /// The last path segment of the test `negative_control!` generates, under a module named for its test. The name is
 /// reserved in a crate that declares the feature: a listing carries no mark of the macro, so a hand-written test
-/// whose path ends in `::negative_control` is read as a control of its parent module's name.
+/// whose path ends in `::negative_control` is read as a control of the test at its parent module's path.
 pub const CONTROL_FN: &str = "negative_control";
 
 /// A test the command fails on, by the test's full name as libtest lists it.
@@ -43,16 +43,13 @@ pub enum Finding {
     },
     /// A doctest, which `negative_control!` cannot name, so it has no control (applied per R-204).
     Doctest(String),
-    /// Tests sharing the last path segment `name` are listed more times across the crate's targets than controls
-    /// named `name` are: each test needs its own control (applied per R-204).
+    /// A test listed in more targets than its control is: each listing of a test needs a listing of its own control.
     Collision {
-        /// The shared name, as `negative_control!` names it.
-        name: String,
-        /// The distinct full names of the tests that share it.
-        tests: Vec<String>,
-        /// How many times tests of that name are listed, counting each target's listing.
+        /// The test's full name.
+        test: String,
+        /// How many times the test is listed, counting each target's listing.
         listings: usize,
-        /// How many controls named `name` are listed.
+        /// How many times its control is listed.
         controls: usize,
     },
 }
@@ -90,24 +87,96 @@ impl fmt::Display for Finding {
                 "doctest `{test}` has no control: `negative_control!` cannot name a doctest (REQ-VAL-147)"
             ),
             Finding::Collision {
-                name,
-                tests,
+                test,
                 listings,
                 controls,
             } => write!(
                 f,
-                "tests `{}` share the name `{name}`: listed {listings} time(s), but {controls} control(s) name \
-                 `{name}`, and each test needs its own (REQ-VAL-147)",
-                tests.join("`, `")
+                "test `{test}` is listed {listings} time(s), but its control is listed {controls} time(s), and each \
+                 listing needs its own"
             ),
         }
     }
 }
 
-/// The test a listed name is the control of, when it is one: `<path>::<test>::negative_control` gives `<test>`.
+/// The module path a listed name is the control of, when it is one: `<path>::<test>::negative_control` gives
+/// `<path>::<test>`. A test pairs with the control at its own path, or at a path below its module: a control may sit in
+/// a module nested in the test's own, but never in another module.
 pub fn control_of(name: &str) -> Option<&str> {
-    let module = name.strip_suffix(CONTROL_FN)?.strip_suffix("::")?;
-    module.rsplit("::").next()
+    name.strip_suffix(CONTROL_FN)?.strip_suffix("::")
+}
+
+/// The test's module path and its own name.
+fn split_test(test: &str) -> (&str, &str) {
+    test.rsplit_once("::").unwrap_or(("", test))
+}
+
+/// Whether the control at `control_path` (see [`control_of`]) can be `test`'s: it carries the test's name and sits in
+/// the test's module or a module below it.
+fn can_control(test: &str, control_path: &str) -> bool {
+    let (module, name) = split_test(test);
+    let (control_module, control_name) = split_test(control_path);
+    control_name == name
+        && (module.is_empty()
+            || control_module == module
+            || control_module
+                .strip_prefix(module)
+                .is_some_and(|rest| rest.starts_with("::")))
+}
+
+/// Whether the control at `control_path` may be the one a message about `test` should show: [`can_control`], or a
+/// control of another target that carries the test's name.
+fn names_control(test: &str, control_path: &str) -> bool {
+    split_test(control_path).1 == split_test(test).1
+}
+
+/// The test each listed control belongs to: the deepest listed test it can be the control of. A control of `a::sub::t`
+/// belongs to the test `a::sub::t` when there is one, and to `a::t` only when there is no test at `a::sub::t`; so two
+/// tests that share a name never share a control.
+///
+/// A control that no test owns by path may belong to a unit test of another target (`tests::t` in `src/`, its control in
+/// `tests/`), a listing that carries no target. It does so only when exactly one test of its name has no control yet:
+/// with two candidates it belongs to neither.
+///
+/// Don't pair by the last path segment alone: tests in different modules that share a name would then share their
+/// controls, and a test whose control was deleted would pass as long as another test of its name kept one.
+fn owners(listed: &[String]) -> BTreeMap<&str, &str> {
+    let mut by_name: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for test in listed.iter().filter(|name| control_of(name).is_none()) {
+        by_name.entry(split_test(test).1).or_default().insert(test);
+    }
+    let mut found = BTreeMap::new();
+    let mut unowned: Vec<&str> = Vec::new();
+    for control in listed.iter().filter(|name| control_of(name).is_some()) {
+        let path = control_of(control).unwrap_or_default();
+        let owner = by_name
+            .get(split_test(path).1)
+            .into_iter()
+            .flatten()
+            .filter(|test| can_control(test, path))
+            .max_by_key(|test| test.len());
+        match owner {
+            Some(owner) => {
+                found.insert(control.as_str(), *owner);
+            }
+            None => unowned.push(control),
+        }
+    }
+    let controlled: BTreeSet<&str> = found.values().copied().collect();
+    for control in unowned {
+        let path = control_of(control).unwrap_or_default();
+        let bare: Vec<&str> = by_name
+            .get(split_test(path).1)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|test| !controlled.contains(test))
+            .collect();
+        if let [only] = bare[..] {
+            found.insert(control, only);
+        }
+    }
+    found
 }
 
 /// The test names in the output of libtest's `--list`, across every target (`<name>: test` lines).
@@ -175,11 +244,9 @@ pub fn name_wrong_panics(found: Vec<Finding>, wrong: &BTreeMap<String, String>) 
             let Finding::ControlPasses(test) = finding else {
                 return finding;
             };
-            let short = test.rsplit("::").next().unwrap_or(&test);
-            match wrong
-                .iter()
-                .find(|(control, _)| control_of(control) == Some(short))
-            {
+            match wrong.iter().find(|(control, _)| {
+                control_of(control).is_some_and(|path| names_control(&test, path))
+            }) {
                 Some((_, note)) => Finding::WrongPanic {
                     test,
                     note: note.clone(),
@@ -280,10 +347,12 @@ pub fn describe(finding: &Finding, outputs: &BTreeMap<String, Vec<String>>) -> S
     let (Finding::ControlPasses(test) | Finding::WrongPanic { test, .. }) = finding else {
         return finding.to_string();
     };
-    let short = test.rsplit("::").next().unwrap_or(test);
     let mut message = finding.to_string();
     let mut shown = false;
-    for (control, runs) in outputs.iter().filter(|(c, _)| control_of(c) == Some(short)) {
+    for (control, runs) in outputs
+        .iter()
+        .filter(|(c, _)| control_of(c).is_some_and(|path| names_control(test, path)))
+    {
         for output in runs {
             message.push_str(&format!("\n--- output of control `{control}`:\n{output}"));
             shown = true;
@@ -295,70 +364,57 @@ pub fn describe(finding: &Finding, outputs: &BTreeMap<String, Vec<String>>) -> S
     message
 }
 
-/// Pairs each listed test with the controls named for it, by the test's last path segment (R-199, R-201), and
-/// returns the tests with no control, with a control that `results` shows passing, or sharing their name with more
-/// tests than there are controls of it (each listing of a test needs a listing of its own control). Every run of
-/// every paired control is judged on its own: one leaky control fails its test, whatever a control of the same name
-/// in another target does. A name listed in several targets is reported once. `Err` when a paired control has fewer
-/// results than it was listed.
+/// Pairs each listed test with the controls registered for it ([`owners`]) and returns the tests with no control,
+/// with a control that `results` shows passing, or listed in more targets than their controls are (each listing of a
+/// test needs a listing of its own control). Every run of every paired control is judged on its own: one leaky control
+/// fails its test, whatever a control of the same path in another target does. A test listed in several targets is
+/// reported once. `Err` when a paired control has fewer results than it was listed.
 pub fn findings(
     listed: &[String],
     results: &BTreeMap<String, Vec<bool>>,
 ) -> Result<Vec<Finding>, String> {
-    let mut controls: Vec<(&str, &String, usize)> = Vec::new();
+    let owner = owners(listed);
+    // Each control's listings, grouped by its test.
+    let mut controls: BTreeMap<&str, BTreeMap<&str, usize>> = BTreeMap::new();
     for name in listed {
-        let Some(of) = control_of(name) else { continue };
-        match controls.iter_mut().find(|(_, control, _)| *control == name) {
-            Some((_, _, count)) => *count += 1,
-            None => controls.push((of, name, 1)),
+        if let Some(test) = owner.get(name.as_str()) {
+            *controls.entry(test).or_default().entry(name).or_default() += 1;
         }
     }
-    // The tests by last path segment, in the order first listed: the distinct full names, and the listings.
-    let mut groups: Vec<(&str, Vec<&String>, usize)> = Vec::new();
+    // Each test's listings, in the order first listed.
+    let mut tests: Vec<(&str, usize)> = Vec::new();
     for name in listed.iter().filter(|name| control_of(name).is_none()) {
-        let short = name.rsplit("::").next().unwrap_or(name);
-        match groups.iter_mut().find(|(of, _, _)| *of == short) {
-            Some((_, names, listings)) => {
-                *listings += 1;
-                if !names.contains(&name) {
-                    names.push(name);
-                }
-            }
-            None => groups.push((short, vec![name], 1)),
+        match tests.iter_mut().find(|(test, _)| test == name) {
+            Some((_, listings)) => *listings += 1,
+            None => tests.push((name, 1)),
         }
     }
     let mut found = Vec::new();
-    for (short, names, listings) in groups {
-        let paired: Vec<_> = controls.iter().filter(|(of, _, _)| *of == short).collect();
-        let registered: usize = paired.iter().map(|(_, _, count)| count).sum();
-        if registered == 0 {
-            found.extend(names.iter().map(|name| Finding::NoControl((*name).clone())));
-        } else if listings > registered {
+    for (test, listings) in tests {
+        let Some(paired) = controls.get(test) else {
+            found.push(Finding::NoControl(test.to_owned()));
+            continue;
+        };
+        let registered: usize = paired.values().sum();
+        if listings > registered {
             found.push(Finding::Collision {
-                name: short.to_owned(),
-                tests: names.iter().map(|name| (*name).clone()).collect(),
+                test: test.to_owned(),
                 listings,
                 controls: registered,
             });
         }
         let mut leaks = false;
-        for (_, control, count) in paired {
+        for (control, count) in paired {
             let runs = results.get(*control).map_or(&[][..], Vec::as_slice);
             if runs.len() < *count {
-                let tests = names.iter().map(|name| name.as_str()).collect::<Vec<_>>();
                 return Err(format!(
-                    "the control `{control}` of test `{}` did not run",
-                    tests.join("`, `")
+                    "the control `{control}` of test `{test}` did not run"
                 ));
             }
             leaks |= runs.iter().any(|passed| !passed);
         }
         if leaks {
-            found.extend(
-                names
-                    .iter()
-                    .map(|name| Finding::ControlPasses((*name).clone())),
-            );
+            found.push(Finding::ControlPasses(test.to_owned()));
         }
     }
     Ok(found)
@@ -387,20 +443,16 @@ pub enum Mode {
     /// Runs every control and judges its run.
     Run,
     /// Lists each test with the controls named for it, and fails only on what the listing shows (a test with no
-    /// control, a shared name, a doctest); runs no control (`--list`, R-226).
+    /// control, a test listed more often than its control, a doctest); runs no control (`--list`).
     List,
 }
 
-/// Each listed test with each control named for it (R-199, R-201), once per pair, sorted.
+/// Each listed test with each control registered for it ([`owners`]), once per pair, sorted.
 pub fn pairs(listed: &[String]) -> BTreeSet<(&str, &str)> {
-    let mut found = BTreeSet::new();
-    for test in listed.iter().filter(|name| control_of(name).is_none()) {
-        let short = test.rsplit("::").next().unwrap_or(test);
-        for control in listed.iter().filter(|name| control_of(name) == Some(short)) {
-            found.insert((test.as_str(), control.as_str()));
-        }
-    }
-    found
+    owners(listed)
+        .into_iter()
+        .map(|(control, test)| (test, control))
+        .collect()
 }
 
 /// Results in which every listed control made its test fail on each listing, so that [`findings`] reports only what
@@ -492,7 +544,7 @@ pub fn run(manifest: &Path, mode: Mode) -> Result<(), String> {
 
 /// [`run`] on the controls in `partition` (R-360). Every shard lists every test, and runs, or in `--list` lists, only
 /// its own slice's controls, less those `ci-workspace` runs ([`Partition::runs`]). Each finding is reported by one shard: a control's run by the shard that ran it, and what
-/// the listing shows (a test with no control, a shared name, a doctest) by shard 1, which also runs `cargo xtask ci`'s
+/// the listing shows (a test with no control, a test listed more often than its control, a doctest) by shard 1, which also runs `cargo xtask ci`'s
 /// other runners.
 pub fn run_partition(manifest: &Path, mode: Mode, partition: Partition) -> Result<(), String> {
     run_packages(manifest, mode, partition, None)

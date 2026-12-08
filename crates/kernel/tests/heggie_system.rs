@@ -10,10 +10,9 @@
 //!   `Γ*·S^{−3/2}`) over random states, `dt/dτ` against `−∂/∂h`; control: a momentum rate's sign flipped.
 //! - `heggie_system_dt_dtau`, `heggie_system_floors`: `dt/dτ` under each time transformation and the floors at `TINY`
 //!   of `S`, `|qᵢ|` and `Rᵢ`; controls: Eq. 20's `dt/dτ` read for Eq. 22's, and an unfloored `Rᵢ`.
-//! - `heggie_system_reversed`, `heggie_system_flow`, `heggie_system_default`: the time-reversal map an involution
-//!   negating `P` and `t`, the flow's sums, and the default time transformation Eq. 22; controls: a map keeping
-//!   `t`, a sum dropping the clock, and a default of Eq. 20.
-//! - `az_energy_reported`: Aarseth–Zare's march reports the `E` of its first registration and the regularised energy
+//! - `heggie_system_reversed`, `heggie_system_flow`: the time-reversal map an involution negating `P` and `t`, and
+//!   the flow's sums; controls: a map keeping `t` and a sum dropping the clock.
+//! - `az_energy_reported_triple`: Aarseth–Zare's march reports the `E` of its first registration and the regularised energy
 //!   where it ended; control: the last registration's `E` read for the first's.
 
 use kernel::driver::advance::Cadence;
@@ -465,27 +464,6 @@ negative_control!(
     })
 );
 
-/// Heggie's default time transformation is Eq. 22 at n = 3/2.
-fn check_default(time: HeggieTime) {
-    assert_eq!(
-        time,
-        HeggieTime::Eq22,
-        "the default time transformation is not Eq. 22"
-    );
-}
-
-#[test]
-fn heggie_system_default() {
-    check_default(DEFAULT_TIME);
-}
-
-negative_control!(
-    heggie_system_default,
-    "a default of Eq. 20",
-    expected = "the default time transformation is not Eq. 22",
-    check_default(HeggieTime::Eq20)
-);
-
 // ── Aarseth–Zare's reported energies ───────────────────────────────────────────────────────────────────────────
 
 /// A cadence that keeps nothing and never ends the march.
@@ -552,12 +530,12 @@ fn check_az_energy(first: impl Fn(&State<f64>, &State<f64>) -> State<f64>) {
 }
 
 #[test]
-fn az_energy_reported() {
+fn az_energy_reported_triple() {
     check_az_energy(|s0, _| *s0);
 }
 
 negative_control!(
-    az_energy_reported,
+    az_energy_reported_triple,
     "the last registration read as the first",
     expected = "registered is not the first registration's E",
     check_az_energy(|_, last| *last)
@@ -580,7 +558,7 @@ negative_control!(
 /// - `rates_fd`: the rates under Eq. 20 and Eq. 22 against a central difference, step `1e-6`, within `1e-8`, of
 ///   the Hamiltonian transcribed here from Part 2b (`Γ*`, `Γ** = Γ*·S^{−3/2}`), and `dt/dτ = −∂/∂h`; controls: a momentum
 ///   rate's sign flipped, and Eq. 22's rates read against `Γ*` (the control term dropped).
-/// - `dt_dtau`: `dt/dτ` under each transformation, unfloored itself, and `S` floored at `TINY`; control: Eq. 20's
+/// - `dt_dtau_known_values`: `dt/dτ` under each transformation, unfloored itself, and `S` floored at `TINY`; control: Eq. 20's
 ///   `dt/dτ` read for Eq. 22's.
 /// - `floors`: the return and energy finite at `Rᵢ = 0`, `|qᵢ| = 0`; control: `TINY = 0`.
 /// - `reversal`: the time-reversal map is an involution, keeps `Q`, negates `P` and `t`, and reverses the
@@ -588,7 +566,7 @@ negative_control!(
 /// - `flow_sums`: the flow's sums on known values, the clock included; and `rates` equals `(q_rate, p_rate)`;
 ///   control: a weighted sum with the weights `1, 1, 1, 1`.
 /// - `default_eq22`: the default time transformation is Eq. 22; control: Eq. 20 as the default.
-/// - `az_energy_reported`: Aarseth–Zare's march reports its first registration's `E` bitwise and the
+/// - `az_energy_reported_random_states`: Aarseth–Zare's march reports its first registration's `E` bitwise and the
 ///   regularised energy where it ended, against the Cartesian energy of the end state computed here; `0`, `0` where no
 ///   interval was marched; control: the end state's registration read for the first.
 ///
@@ -1102,12 +1080,12 @@ mod regularised_system {
     }
 
     #[test]
-    fn dt_dtau_test() {
+    fn dt_dtau_known_values() {
         check_dt_dtau(HeggieTime::Eq22);
     }
 
     negative_control!(
-        dt_dtau_test,
+        dt_dtau_known_values,
         "Eq. 20's dt/dτ read for Eq. 22's",
         expected = "Eq. 22's dt/dτ",
         check_dt_dtau(HeggieTime::Eq20)
@@ -1488,12 +1466,12 @@ mod regularised_system {
     }
 
     #[test]
-    fn az_energy_reported() {
+    fn az_energy_reported_random_states() {
         check_az(AzRead::Honest);
     }
 
     negative_control!(
-        az_energy_reported,
+        az_energy_reported_random_states,
         "the end state's registration read as the first",
         expected = "is not the first registration's E",
         check_az(AzRead::EndAsFirst)
@@ -1503,7 +1481,7 @@ mod regularised_system {
     mod az_energy_reported_regularised {
         use super::*;
         negative_control!(
-            az_energy_reported,
+            az_energy_reported_random_states,
             "the registered energy read for the regularised one",
             expected = "is not the end state's energy",
             check_az(AzRead::RegisteredAsRegularised)

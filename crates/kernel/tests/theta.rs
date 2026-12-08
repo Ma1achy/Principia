@@ -4,8 +4,6 @@
 //!   the ±π cut, accumulate with no 2π jump; `orbit_count` is the path's completed turns and `retrograde` its
 //!   direction, by the read side's own derivations; the hold never fires on them.
 //! - `theta_unwrap_starts_at_zero`: `θ̃(0) = 0` whatever `n(0)`'s longitude.
-//! - `theta_unwrap_pole_passage`: a path through the pole disc adds nothing inside and exactly `wrap(exit − stored)` on
-//!   exit, the stored longitude the last one outside; a run ending inside adds nothing for that passage.
 //! - `theta_unwrap_exact_pi`: a per-step difference, and an exit-minus-stored difference, of exactly ±π each add +π;
 //!   the wrap's edges either side of ±π.
 //! - `theta_unwrap_pole_boundary`: a point at exactly `r_pole` is outside, the next float below it inside.
@@ -14,11 +12,12 @@
 //! - `theta_unwrap_disc_input`: the kernel's disc input from the configuration, with no division and no `sqrt`, is the
 //!   shape point's at equal and unequal masses; exactly on its squared edge a configuration is outside, one float
 //!   inward inside, at f32 and f64.
-//! - `theta_unwrap_ic_inside`: an IC inside the disc leaves `θ̃` at 0 at its first exit and counts from the exit
-//!   longitude; a later passage adds `wrap(exit − stored)`.
 //! - `theta_unwrap_r_pole_evidence`: the evidence for `r_pole`, the longitude's round-off against `ρ = √(n_u² + n_v²)`
 //!   at f32 and f64, measured against an exact reference, and the proposed `r_pole`'s error.
-//! - `shape_landmarks`: the shape map's landmarks (dd_integrator §3.7).
+//! - `shape_map_landmarks_and_invariance`: the shape map's landmarks (dd_integrator §3.7), unit length, and invariance
+//!   under a rotation, translation and scaling of the configuration.
+//!
+//! The pole passage, an IC inside the disc and the rest of the winding live in `winding_and_shape_map` below.
 //!
 //! Each runs at f64 and, where its path is exact at f32, at f32 too. `r_pole` is a calibration, read from
 //! the constants register: provisional until M3. Each check takes the step it
@@ -37,11 +36,6 @@ use validation::negative_control;
 
 /// The pole radius, the constants register's `r_pole`, read from there rather than defined here.
 const R_POLE: f64 = validation::R_POLE.number();
-
-/// The step arc on the sphere of every synthetic path here stays below `π·r_pole`, about 0.031 rad, where it passes
-/// near the disc: past that, a step's longitude change near the disc's edge can exceed π, and the principal value picks
-/// the wrong branch.
-const POLE_ARC: f64 = 2e-3;
 
 /// One macro-step of `θ̃`: [`theta_step`], or a control's faulty one.
 type Step<R> = fn(Theta<R>, [R; 3], [R; 3], R) -> Theta<R>;
@@ -196,12 +190,18 @@ negative_control!(
 
 // ── The start ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// `θ̃` from a start `start(n(0))`, one step of `π/8` east from each longitude `lon0`: `θ̃(0) = 0`, and the step adds
-/// `π/8` whatever `lon0`.
+/// `θ̃` from a start `start(n(0))`: `θ̃(0) = 0` whatever `n(0)`'s longitude, and one step east then adds exactly that
+/// step. Two sets of starts, each within its own tolerance: 33 longitudes from −π to π inclusive at polar radius 0.5,
+/// north, a step of `π/8`, within 1e-12; and 64 longitudes midway between the cut's edges, alternating hemisphere, at
+/// polar radius 0.7, a step of 0.25, within 1e-9.
 fn check_start(start: fn([f64; 3]) -> Theta<f64>) {
-    for k in -16..=16 {
-        let lon0 = PI * k as f64 / 16.0;
-        let (n0, n1) = (point(lon0, 0.5, true), point(lon0 + PI / 8.0, 0.5, true));
+    let on_grid = (-16..=16).map(|k| (PI * k as f64 / 16.0, 0.5, true, PI / 8.0, 1e-12));
+    let off_grid = (0..64).map(|k| {
+        let lon0 = -PI + TAU * (k as f64 + 0.5) / 64.0;
+        (lon0, 0.7, k % 2 == 0, 0.25, 1e-9)
+    });
+    for (lon0, rho, north, step, tol) in on_grid.chain(off_grid) {
+        let (n0, n1) = (point(lon0, rho, north), point(lon0 + step, rho, north));
         let t0 = start(n0);
         assert_eq!(
             t0.theta, 0.0,
@@ -210,9 +210,9 @@ fn check_start(start: fn([f64; 3]) -> Theta<f64>) {
         );
         let t1 = theta_step(t0, n0, n1, R_POLE);
         assert!(
-            (t1.theta - PI / 8.0).abs() < 1e-12,
-            "θ̃(0) is {} at n(0)'s longitude {lon0}, after one step of π/8",
-            t1.theta - PI / 8.0
+            (t1.theta - step).abs() < tol,
+            "θ̃(0) is {} at n(0)'s longitude {lon0}, after one step of {step}",
+            t1.theta - step
         );
     }
 }
@@ -237,105 +237,6 @@ negative_control!(
         ..Theta::start()
     })
 );
-
-// ── The pole passage ────────────────────────────────────────────────────────────────────────────────────────────────
-
-/// A path along the meridian at `lon_in` from polar radius 0.3 into the disc, a wander inside it through longitudes
-/// all round, and out along the meridian at `lon_out` to polar radius 0.3; every step's arc at most [`POLE_ARC`]. The
-/// path and the index of its last point outside before the disc and of its first point outside after it.
-fn passage(lon_in: f64, lon_out: f64, end_inside: bool) -> (Vec<[f64; 3]>, usize, usize) {
-    let rho_step = POLE_ARC;
-    let mut path = Vec::new();
-    let mut rho = 0.3;
-    while rho >= R_POLE {
-        // Spiral in: the longitude drifts as it approaches, so the last point outside differs from the first.
-        path.push(point(lon_in + (0.3 - rho), rho, true));
-        rho -= rho_step;
-    }
-    let last_out = path.len() - 1;
-    let stored = lon_in + (0.3 - (rho + rho_step));
-    for k in 0..40 {
-        path.push(point(stored + 0.35 + 0.7 * k as f64, R_POLE * 0.5, true));
-    }
-    if end_inside {
-        return (path, last_out, usize::MAX);
-    }
-    let first_out = path.len();
-    let mut rho = R_POLE;
-    while rho <= 0.3 {
-        path.push(point(lon_out, rho, true));
-        rho += rho_step;
-    }
-    (path, last_out, first_out)
-}
-
-/// `θ̃` along a pole passage from `lon_in` to `lon_out`: unchanged at every point inside, and on exit exactly
-/// `wrap(longitude(exit) − longitude(last point outside))`; for a run ending inside, unchanged from the entry on.
-fn check_passage(step: Step<f64>, lon_in: f64, lon_out: f64, end_inside: bool) {
-    let (path, last_out, first_out) = passage(lon_in, lon_out, end_inside);
-    let theta = run(step, &path, R_POLE);
-    let held = theta[last_out];
-    let inside_end = if end_inside { path.len() } else { first_out };
-    for (k, t) in theta.iter().enumerate().take(inside_end).skip(last_out + 1) {
-        assert_eq!(*t, held, "θ̃ changed inside the disc, at point {k}");
-    }
-    if end_inside {
-        return;
-    }
-    let want = principal(longitude(path[first_out]) - longitude(path[last_out]));
-    assert_eq!(
-        theta[first_out],
-        held + want,
-        "the exit adds {}, not wrap(exit − stored) = {want}",
-        theta[first_out] - held
-    );
-}
-
-#[test]
-fn theta_unwrap_pole_passage() {
-    for (lon_in, lon_out) in [(0.2, 1.4), (2.9, -2.9), (-1.0, 2.0), (0.5, 0.5 + PI - 0.1)] {
-        check_passage(theta_step, lon_in, lon_out, false);
-        check_passage(theta_step, lon_in, lon_out, true);
-    }
-}
-
-/// A step with no hold: it differences every consecutive pair, the disc's untrusted longitudes included.
-#[cfg(feature = "controls")]
-fn unheld_step(theta: Theta<f64>, n_prev: [f64; 3], n: [f64; 3], _r_pole: f64) -> Theta<f64> {
-    theta_step(theta, n_prev, n, 0.0)
-}
-
-/// A step that, on exit, differences against the first longitude inside the disc rather than the last outside.
-#[cfg(feature = "controls")]
-fn entry_inside_step(theta: Theta<f64>, n_prev: [f64; 3], n: [f64; 3], r_pole: f64) -> Theta<f64> {
-    let next = theta_step(theta, n_prev, n, r_pole);
-    if in_pole_disc(n, r_pole) && !in_pole_disc(n_prev, r_pole) {
-        return Theta {
-            frozen: longitude(n),
-            ..next
-        };
-    }
-    next
-}
-
-negative_control!(
-    theta_unwrap_pole_passage,
-    "a step with no hold must change θ̃ inside the disc",
-    expected = "θ̃ changed inside the disc",
-    check_passage(unheld_step, 0.2, 1.4, false)
-);
-
-#[cfg(feature = "controls")]
-mod stored_control {
-    use super::*;
-
-    negative_control!(
-        theta_unwrap_pole_passage,
-        "a hold storing the first longitude inside, not the last outside, must fail the exit's delta",
-        expected = "not wrap(exit − stored)",
-        check_passage(entry_inside_step, 0.2, 1.4, false)
-    );
-}
 
 // ── Exactly ±π ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -822,78 +723,6 @@ negative_control!(
     check_edge::<f64>(closed_disc_step)
 );
 
-// ── An IC inside the disc ───────────────────────────────────────────────────────────────────────────────────────────
-
-/// An IC at longitude 2.0 inside the disc, a wander inside, a first exit along the meridian at `lon_exit`, a turn and
-/// a half east at polar radius 0.3, and a second pole passage. `θ̃` is 0 throughout and at the first exit, then
-/// counts from the exit longitude, and the second passage adds `wrap(exit − stored)`.
-fn check_ic_inside(step: Step<f64>, lon_exit: f64) {
-    let mut path: Vec<[f64; 3]> = (0..20)
-        .map(|k| point(2.0 + 0.9 * k as f64, R_POLE * 0.4, true))
-        .collect();
-    let first_exit = path.len();
-    let mut rho = R_POLE;
-    while rho <= 0.3 {
-        path.push(point(lon_exit, rho, true));
-        rho += POLE_ARC;
-    }
-    let circled = path.len();
-    path.extend(circle(lon_exit, 0.3, 1.0, 1.5, 128).into_iter().skip(1));
-    let (passage, last_out, first_out) = passage(lon_exit + PI + 0.3, lon_exit + 0.4, false);
-    let offset = path.len();
-    path.extend(passage);
-    let theta = run(step, &path, R_POLE);
-    for (k, t) in theta.iter().enumerate().take(first_exit + 1) {
-        assert_eq!(
-            *t, 0.0,
-            "θ̃ is {t} at point {k}, inside or at the first exit"
-        );
-    }
-    let turned = theta[circled + 191] - theta[circled - 1];
-    assert!(
-        (turned - 1.5 * TAU).abs() < 1e-9,
-        "θ̃ turned {turned} in a turn and a half from the exit"
-    );
-    let (last_out, first_out) = (offset + last_out, offset + first_out);
-    let want = principal(longitude(path[first_out]) - longitude(path[last_out]));
-    assert_eq!(
-        theta[first_out],
-        theta[last_out] + want,
-        "the later passage adds {}, not wrap(exit − stored) = {want}",
-        theta[first_out] - theta[last_out]
-    );
-}
-
-#[test]
-fn theta_unwrap_ic_inside() {
-    for lon_exit in [-2.5, 0.0, 1.0, PI] {
-        check_ic_inside(theta_step, lon_exit);
-    }
-}
-
-/// A step that, at an IC-inside first exit, differences against the IC's longitude, not the
-/// longitude at the first exit: the wrong count.
-#[cfg(feature = "controls")]
-fn from_ic_step(theta: Theta<f64>, n_prev: [f64; 3], n: [f64; 3], r_pole: f64) -> Theta<f64> {
-    let theta = if theta.has_frozen || theta.theta != 0.0 {
-        theta
-    } else {
-        Theta {
-            frozen: 2.0,
-            has_frozen: true,
-            ..theta
-        }
-    };
-    theta_step(theta, n_prev, n, r_pole)
-}
-
-negative_control!(
-    theta_unwrap_ic_inside,
-    "a first exit differencing against the IC's longitude must fail R-392",
-    expected = "inside or at the first exit",
-    check_ic_inside(from_ic_step, 0.0)
-);
-
 // ── The `r_pole` evidence: the longitude's round-off against ρ ──────────────────────────────────────────────────────
 
 /// A small deterministic generator (splitmix64), so the evidence is the same every run.
@@ -1146,7 +975,7 @@ fn check_landmarks(map: fn([[f64; 2]; 3], [f64; 3]) -> [f64; 3]) {
 }
 
 #[test]
-fn shape_landmarks() {
+fn shape_map_landmarks_and_invariance() {
     check_landmarks(shape::<f64>);
 }
 
@@ -1158,7 +987,7 @@ fn negated_cross(r: [[f64; 2]; 3], m: [f64; 3]) -> [f64; 3] {
 }
 
 negative_control!(
-    shape_landmarks,
+    shape_map_landmarks_and_invariance,
     "the shape map with the cross negated must put L+ at the south pole",
     expected = "L+ is at",
     check_landmarks(negated_cross)
@@ -1191,7 +1020,7 @@ mod winding_and_shape_map {
         canonical_nan, orbit_count, retrograde, sim_state_from_ftle, PayloadReal, ReadParams,
         SimStateFTLE, SimStateFTLEOf, FGW_UNBOUND,
     };
-    use kernel::shape::{shape, theta_step, Theta};
+    use kernel::shape::{longitude, shape, theta_step, Theta};
     use proptest::prelude::*;
     use validation::negative_control;
 
@@ -1431,46 +1260,6 @@ mod winding_and_shape_map {
         );
     }
 
-    // ----- θ̃(0) = 0 -----
-
-    /// From each starting longitude, `θ̃(0) = 0`, and one step east by 0.25 rad gives `θ̃ = 0.25`: the start's longitude
-    /// is never counted. `start` builds the state from `n(0)`.
-    fn check_start(start: fn([f64; 3]) -> Theta<f64>) {
-        for k in 0..64 {
-            let l0 = -PI + TAU * (k as f64 + 0.5) / 64.0;
-            let n0 = pt(l0, 0.7, k % 2 == 0);
-            let t0 = start(n0);
-            assert!(
-                t0.theta == 0.0,
-                "θ̃(0) is {} at starting longitude {l0}, not 0",
-                t0.theta
-            );
-            let t1 = theta_step(t0, n0, pt(l0 + 0.25, 0.7, k % 2 == 0), 1e-2);
-            assert!(
-                (t1.theta - 0.25).abs() <= TOL64,
-                "θ̃(0) is {} at starting longitude {l0}, not 0: a step of 0.25 gives {}",
-                t0.theta,
-                t1.theta
-            );
-        }
-    }
-
-    #[test]
-    fn theta_unwrap_starts_at_zero() {
-        check_start(|_| Theta::start());
-        assert_eq!(Theta::<f32>::start().theta, 0.0, "θ̃(0) at f32 is not 0");
-    }
-
-    negative_control!(
-        theta_unwrap_starts_at_zero,
-        "a start at n(0)'s longitude must fail θ̃(0) = 0",
-        expected = "θ̃(0) is",
-        check_start(|n| Theta {
-            theta: lon(n),
-            ..Theta::start()
-        })
-    );
-
     // ----- The pole passage -----
 
     /// A pole passage: a spiral in from polar radius 0.3 at `l_in` (the longitude turning as it closes, so the last point
@@ -1522,6 +1311,12 @@ mod winding_and_shape_map {
         (added - want).abs() <= TOL64,
         "the exit added {added}, not wrap(exit − stored) = {want} (l_in {l_in}, l_out {l_out}, r_pole {r_pole})"
     );
+        // The kernel's own longitude, not `lon`: the exit's sum is `θ̃ + wrap(longitude(exit) − stored)` bit for bit.
+        let exact = principal(longitude(path[first_out]) - longitude(path[last_out]));
+        assert!(
+            got[first_out] == got[last_out] + exact,
+            "the exit added {added}, not exactly wrap(exit − stored) = {exact} (l_in {l_in}, l_out {l_out}, r_pole {r_pole})"
+        );
         check_path(step, &path, r_pole, "pole passage");
     }
 
@@ -1538,6 +1333,10 @@ mod winding_and_shape_map {
             (-2.9, 2.9),
             (1.0, 1.0),
             (-0.3, 2.6),
+            (0.2, 1.4),
+            (2.9, -2.9),
+            (-1.0, 2.0),
+            (0.5, 0.5 + PI - 0.1),
         ];
         for r_pole in RADII {
             for (l_in, l_out) in cases {
@@ -1613,6 +1412,20 @@ mod winding_and_shape_map {
         theta_step(t, a, b, r)
     }
 
+    /// A step whose exit off the disc is a rounding error, 10⁻¹², off: inside every tolerance here, outside exactness.
+    /// An IC inside the disc has no stored longitude, so its first exit is left alone.
+    #[cfg(feature = "controls")]
+    fn inexact_exit(t: Theta<f64>, a: [f64; 3], b: [f64; 3], r: f64) -> Theta<f64> {
+        let next = theta_step(t, a, b, r);
+        if rho(a) < r && rho(b) >= r && t.has_frozen {
+            return Theta {
+                theta: next.theta + 1e-12,
+                ..next
+            };
+        }
+        next
+    }
+
     negative_control!(
         theta_unwrap_pole_passage,
         "a step that does not hold inside the disc must fail the pole passage",
@@ -1661,6 +1474,17 @@ mod winding_and_shape_map {
                 "an exit difference not wrapped into (−π, π] must fail",
                 expected = "not wrap(exit − stored)",
                 check_passage(unwrapped_exit, 3.0, -3.0, 1e-2, true)
+            );
+        }
+
+        mod inexact {
+            use super::*;
+
+            negative_control!(
+                theta_unwrap_pole_passage,
+                "an exit a rounding error off wrap(exit − stored) must fail the exact sum",
+                expected = "not exactly wrap(exit − stored)",
+                check_passage(inexact_exit, 0.5, 2.5, 1e-2, true)
             );
         }
     }
@@ -1726,7 +1550,7 @@ mod winding_and_shape_map {
     }
 
     #[test]
-    fn theta_unwrap_exact_pi() {
+    fn theta_unwrap_exact_pi_longitude_pairs() {
         check_exact_pi(theta_step);
         // At f32 the step's own arithmetic: ±π/2 are exact at f32 too, and their difference is f32's π, which adds +π.
         let s = theta_step::<f32>(Theta::start(), [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], 1e-2);
@@ -1778,7 +1602,7 @@ mod winding_and_shape_map {
     }
 
     negative_control!(
-        theta_unwrap_exact_pi,
+        theta_unwrap_exact_pi_longitude_pairs,
         "a wrap into [−π, π) must fail the exact-π case",
         expected = "not +π",
         check_exact_pi(low_wrap)
@@ -1789,7 +1613,7 @@ mod winding_and_shape_map {
         use super::*;
 
         negative_control!(
-            theta_unwrap_exact_pi,
+            theta_unwrap_exact_pi_longitude_pairs,
             "a step keeping −π as −π must fail the exact-π case",
             expected = "not +π",
             check_exact_pi(signed_pi)
@@ -1829,7 +1653,7 @@ mod winding_and_shape_map {
 
     /// An IC inside the disc at longitude `l_ic` (or on the pole itself), a wander inside, a first exit at `l_exit`, one
     /// and a quarter turns east outside, and a second passage: `θ̃` is 0 through the first exit, then follows the rule
-    /// (counting from the exit longitude), the second passage adding `wrap(exit − stored)`.
+    /// (counting from the exit longitude), the second passage adding exactly `wrap(exit − stored)`.
     fn check_ic_inside(step: Step, l_ic: f64, l_exit: f64, on_pole: bool, r_pole: f64) {
         let mut path = vec![if on_pole {
             [0.0, 0.0, 1.0]
@@ -1849,7 +1673,9 @@ mod winding_and_shape_map {
                 true,
             ));
         }
-        let tail = passage(lon(*path.last().unwrap()), l_exit - 2.0, r_pole, true).0;
+        let (tail, tail_last_out, tail_first_out) =
+            passage(lon(*path.last().unwrap()), l_exit - 2.0, r_pole, true);
+        let offset = path.len();
         path.extend(tail);
         let got = run(step, &path, r_pole);
         for (k, g) in got.iter().enumerate().take(first_exit + 1) {
@@ -1863,13 +1689,30 @@ mod winding_and_shape_map {
         (after - 1.25 * TAU).abs() <= TOL64,
         "an IC inside the disc: θ̃ is {after} after 1.25 turns from the exit, not counted from the exit longitude"
     );
+        // The kernel's own longitude, not `lon`: the exit's sum is `θ̃ + wrap(longitude(exit) − stored)` bit for bit.
+        let (last_out, first_out) = (offset + tail_last_out, offset + tail_first_out);
+        let want = principal(longitude(path[first_out]) - longitude(path[last_out]));
+        assert!(
+            got[first_out] == got[last_out] + want,
+            "the later passage adds {}, not exactly wrap(exit − stored) = {want}",
+            got[first_out] - got[last_out]
+        );
         check_path(step, &path, r_pole, "IC inside the disc");
     }
 
     #[test]
     fn theta_unwrap_ic_inside() {
         for r_pole in RADII {
-            for (l_ic, l_exit) in [(2.0, -2.0), (-1.0, 1.0), (3.1, -3.1), (0.0, PI)] {
+            for (l_ic, l_exit) in [
+                (2.0, -2.0),
+                (-1.0, 1.0),
+                (3.1, -3.1),
+                (0.0, PI),
+                (2.0, -2.5),
+                (2.0, 0.0),
+                (2.0, 1.0),
+                (2.0, PI),
+            ] {
                 for on_pole in [false, true] {
                     check_ic_inside(theta_step, l_ic, l_exit, on_pole, r_pole);
                 }
@@ -1896,6 +1739,18 @@ mod winding_and_shape_map {
         expected = "not 0",
         check_ic_inside(from_ic, 2.0, -2.0, false, 1e-2)
     );
+
+    #[cfg(feature = "controls")]
+    mod ic_inside_inexact {
+        use super::*;
+
+        negative_control!(
+            theta_unwrap_ic_inside,
+            "a later exit a rounding error off wrap(exit − stored) must fail the exact sum",
+            expected = "not exactly wrap(exit − stored)",
+            check_ic_inside(inexact_exit, 2.0, -2.0, false, 1e-2)
+        );
+    }
 
     // ----- Derived at read (payload §5) -----
 

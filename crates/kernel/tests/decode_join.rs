@@ -8,7 +8,7 @@
 //! - `decode_no_mass_unweighting`: an unequal-mass fixture matches dd_decoder §3.4's formula, with no unweighting.
 //! - `decode_block_independence`: decoder test 2, each block's controls perturbed alone.
 //! - `decode_ranges`: decoder test 3, the closed ranges at f32 and f64, every registered link.
-//! - `golden_ic`: `z = 0` decodes to the golden IC, every value against `fixtures/golden_ic/z0.json` (the
+//! - `golden_ic_fixture_values`: `z = 0` decodes to the golden IC, every value against `fixtures/golden_ic/z0.json` (the
 //!   offset link `β = z_β + c` keeps the golden IC at `z = 0`).
 //! - `chart_landmarks_lagrange_euler`: Lagrange's equilateral triangle at `z = 0`, Euler's collinear states at
 //!   `z_β = −π/2` (`β = 0`, body 2 on the `+x` side) and `z_β = π/2` (`β = π̂`, on the `−x` side), interior points of
@@ -832,7 +832,7 @@ negative_control!(
     )
 );
 
-// ── golden_ic ───────────────────────────────────────────────────────────────────────────────────────────────────
+// ── golden_ic_fixture_values ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// The golden IC's non-descriptor values' tolerance, in `eps` relative to `max(1, |v|)`, the decoder's unit scale
 /// (`I = 1`): a tolerance of the same kind as dd_decoder test 1's identities, the few roundings of the blocks from
@@ -929,11 +929,11 @@ fn check_golden<R: P>(run: Entry<R>, worst: &Worst) {
 }
 
 #[test]
-fn golden_ic() {
+fn golden_ic_fixture_values() {
     let worst = Worst::default();
     check_golden(decode::decode::<Defaults, f64>, &worst);
     check_golden(decode::decode::<Defaults, f32>, &worst);
-    worst.print("golden_ic");
+    worst.print("golden_ic_fixture_values");
 }
 
 /// `softmax(0, μ₁, μ₂)` with the reference's logit 1, not 0: `z = 0` no longer gives equal masses.
@@ -962,7 +962,7 @@ impl Link<2, 3> for ReferenceOne {
 }
 
 negative_control!(
-    golden_ic,
+    golden_ic_fixture_values,
     "a mass link whose reference logit is 1 is not the golden IC",
     expected = "the golden IC's m0",
     check_golden(
