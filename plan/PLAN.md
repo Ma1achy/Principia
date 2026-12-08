@@ -44,7 +44,7 @@ Open the app and see a real three-body field. The smallest piece, and nothing el
   frame and the real canvas swaps in the field. The tiled refinement of C5 to C6 replaces the one tile behind the same
   trigger.
 
-**Vertical slice (one tile).** The app shows one tile of the slice plane: the root quad, `N × N` texels with `N`
+**Vertical slice (a grid of tiles).** The app shows the tiles of the slice plane that cover the view: at the start the root quad alone, `N × N` texels with `N`
 chosen in the Run window's Tile section (16 to 256), each texel one simulation at its centre, drawn nearest-sampled into
 the tile's rectangle of the figure. The tile is anchored on the sim key at the last edit that was not a pan or a zoom, so
 a pan or zoom moves the tile on the figure and recomputes nothing, while any other edit of the key (the horizon, a tilt,
@@ -65,11 +65,27 @@ rectangle; `RealSide` looks the tile up when the key changes, draws a hit on tha
 and the stepped backend are told the key stands, `settle`) and keeps each finished pass. A least-recently-used byte
 budget (`TILE_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts; only whole `N × N` tiles are kept, and
 a cancelled pass delivers nothing, so it leaves no entry. It is in memory, the same code native and in the browser; the
-tile bounds overlay says whether the tile came from the cache and how full it is. Of the full cache (the sim key and
+tile bounds overlay says whether each tile came from the cache and how full it is. Of the full cache (the sim key and
 signature, the current-state cache, eviction) this is the identity half and a plain LRU: resume points, preview versus
-refined, pinned covers and the cost weighting wait for the quadtree and the scheduler. Next slice steps, in order: a
-fixed grid of tiles with no quadtree, so a pan shows neighbours and not an empty figure; the stain graph colouring the
-real tile (its records, not the outcome palette alone).
+refined, pinned covers and the cost weighting wait for the quadtree and the scheduler.
+
+**The fixed grid** (`engine::tile::grid`): one level (the root's, `GRID_LEVEL`), so the start view is exactly one tile.
+`QuadAddress` columns and rows are signed, since the level's lattice goes on past the root and a pan reaches the cells
+beside it. `Grid::covering` takes the view's rectangle of the anchor's plane and gives the fewest whole cells that hold it
+(an edge within a thousand-millionth of a cell of a seam is on it), at most `MAX_TILES` of them, 25 (five across a square
+view): each tile is a pass and the cache holds `128 MiB / (N² × record size)` of them, which the cap also keeps under (a
+view that needs more than the cache would evict its own tiles and compute them again each frame), and the canvas's
+`max_samples` bounds the one picture. Past the cap the grid is the block around the view's centre and the rest of the
+figure is blank until the quadtree gives coarser levels. `RealSide` asks the field service for one missing tile at a
+time, nearest the view's centre first; a pass in hand finishes while the view still shows its tile and is cancelled when
+it does not; a tile already in the cache is drawn on the frame it enters the grid, with no pass, and a pan by a tile
+width computes only the new column. The canvas draws one picture, `grid::assemble`: each held tile's block of
+texels where it belongs on the one lattice `s/N` apart across seams, a blank texel for a tile not yet computed. Cancel
+halts the queue until the grid moves; a tile whose pass failed is not asked for again until the view's key changes. The
+overlay draws every tile's border (by state: computed, from cache, computing, queued, failed), its address and the cache
+use. The browser build's stepped backend runs the same queue. Not built: levels other than the root's, a request
+that picks the level by the screen's pixels (TASK-M5-04), the quadtree's parents and children. Next slice step: the stain
+graph colouring the real tiles (their records, not the outcome palette alone).
 
 ## C2 — The chart system
 
@@ -292,8 +308,9 @@ table.
   tier until the GPU backend is wired in; there the tier decides the default of a manual CPU/GPU switch, which warns that
   the CPU may be slower and recomputes from the initial conditions. Not built: the six named tiers, their presets and
   the rest of `QualitySettings`
-- Quad addresses in the slice plane's frame (the per-slice quadtree) (TASK-M5-03). The root address, its rectangle
-  and its texel mappings are built (the vertical slice); children, parent and viewport → addresses are not
+- Quad addresses in the slice plane's frame (the per-slice quadtree) (TASK-M5-03). The address, its rectangle, its
+  texel mappings and the fixed grid of cells covering a view at one level are built (the vertical slice); children,
+  parent and the choice of level from the viewport are not
 - QuadRequest: flags, per-quad uniforms and quad-local sample positions (TASK-M5-04). The sample positions are built
   for the CPU backend (the tile's window; texel centres); the request struct, flags and uniforms are not
 - Chart-domain quad skip and the label of skipped pixels (TASK-M5-05)

@@ -8,6 +8,7 @@ use eframe::egui::{
     self, Align, Button, Color32, Layout as EguiLayout, Rect, RichText, Sense, Ui, UiBuilder,
 };
 use engine::contract::log::{LogEntry, Severity, Source};
+use engine::contract::quality::DeviceTier;
 use engine::contract::snapshot::LiveMemory;
 
 use crate::app::{Actions, Counts};
@@ -37,6 +38,8 @@ pub struct Footer<'a> {
     pub latest: Option<&'a LogEntry>,
     /// The snapshot's memory, if any.
     pub memory: Option<LiveMemory>,
+    /// Where the field is computed ([`backend_readout`]).
+    pub backend: String,
     /// Whether the engine is the mock.
     pub is_mock: bool,
     /// Whether the console is open.
@@ -54,6 +57,15 @@ pub fn memory_readout(memory: Option<LiveMemory>) -> String {
         (megabytes(m.gpu_bytes), megabytes(m.heap_bytes))
     });
     format!("GPU {gpu} · heap {heap}")
+}
+
+/// Where the field is computed: "GPU · <adapter>" on the GPU (the adapter's name where it is known), "CPU" otherwise.
+pub fn backend_readout(tier: DeviceTier, adapter: Option<&str>) -> String {
+    match (tier, adapter) {
+        (DeviceTier::Gpu, Some(name)) => format!("computing on GPU · {name}"),
+        (DeviceTier::Gpu, None) => "computing on GPU".to_owned(),
+        (DeviceTier::Cpu, _) => "computing on CPU".to_owned(),
+    }
 }
 
 /// The counts and the console's toggle: "⚠ 1 · × 0 · console ▴", "▾" while it is open.
@@ -120,6 +132,7 @@ pub fn show(
     );
     right.label(RichText::new(KEYS_HINT).monospace());
     right.label(RichText::new(memory_readout(footer.memory)).monospace());
+    right.label(RichText::new(&footer.backend).monospace());
     if footer.is_mock {
         right.label(RichText::new(MOCK_TAG).weak());
     }

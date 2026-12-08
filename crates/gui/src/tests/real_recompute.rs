@@ -39,7 +39,7 @@
 //!
 //! The service's own properties (the trigger, the cancel) are `engine`'s `field_service` tests.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use engine::contract::interface::EngineInterface;
@@ -49,7 +49,7 @@ use engine::field::{Cancel, Cpu, Field, FieldBackend, Outcome, Stored};
 use engine::field_service::FieldService;
 use engine::tile::Tile;
 
-use super::support::{click_scope, headless, rejects};
+use super::support::{click_scope, headless, painted, rejects};
 use crate::app::App;
 use crate::capture::{render_frame_on, FORMAT, PIXELS_PER_POINT, SIZE};
 use crate::headless::Headless;
@@ -201,18 +201,88 @@ fn view_edit(edit: impl Fn(&mut RealSide)) -> (u64, Placement, Placement) {
 }
 
 #[test]
-fn a_pan_or_zoom_moves_the_tile_and_computes_nothing() {
-    for (name, edit) in [("pan", pan as fn(&mut RealSide)), ("zoom", zoom)] {
-        let (swapped, before, after) = view_edit(edit);
-        assert_eq!(swapped, 0, "a {name} swapped in a picture");
-        assert_ne!(
-            before, after,
-            "a {name} did not move the tile on the figure"
-        );
+fn a_zoom_in_moves_the_tile_and_computes_nothing() {
+    let (swapped, before, after) = view_edit(zoom);
+    assert_eq!(swapped, 0, "a zoom swapped in a picture");
+    assert_ne!(before, after, "a zoom did not move the tile on the figure");
+    for (name, edit) in [
+        ("a pan", pan as fn(&mut RealSide)),
+        ("a horizon edit", |s: &mut RealSide| set_horizon(s, 5.0)),
+    ] {
+        rejects(name, || {
+            let (swapped, _, _) = view_edit(edit);
+            assert_eq!(swapped, 0, "{name} swapped in a picture");
+        });
     }
-    rejects("a horizon edit", || {
-        let (swapped, _, _) = view_edit(|s| set_horizon(s, 5.0));
-        assert_eq!(swapped, 0, "a horizon edit swapped in a picture");
+}
+
+/// A pan of the start view by a quarter of the plane's side shows the tile beside it as well: the picture is the
+/// start tile and the neighbour side by side, `2N × N` texels, the backend is entered for the neighbour alone, and
+/// panning back shows the start tile again with no pass. `panned` is the edit that moves the view.
+fn check_pan_shows_the_neighbour(panned: fn(&mut RealSide)) {
+    let backend = Arc::new(Whole::default());
+    let (mut side, canvas) = side_on(&backend);
+    settle(&mut side);
+    let first = side.engine().snapshot().sim;
+    assert_eq!(entered_by(&backend), 1, "the start tile's pass");
+    panned(&mut side);
+    settle(&mut side);
+    assert_eq!(entered_by(&backend), 2, "the neighbour alone is computed");
+    let drawn = canvas.drawn_field();
+    assert_eq!(
+        drawn.size,
+        [2 * N, N],
+        "the picture is the start tile and its neighbour"
+    );
+    let beside = |address| {
+        let tile = Tile { address, n: N };
+        Cpu.field(&tile.sim(&first), tile.size()).expect("a field")
+    };
+    let (left, right) = (
+        beside(engine::tile::QuadAddress::root()),
+        beside(engine::tile::QuadAddress {
+            level: 0,
+            i: 1,
+            j: 0,
+        }),
+    );
+    for y in 0..N {
+        for x in 0..N {
+            assert_eq!(
+                drawn.at(x, y),
+                left.at(x, y),
+                "the start tile's texel ({x}, {y})"
+            );
+            assert_eq!(
+                drawn.at(N + x, y),
+                right.at(x, y),
+                "the neighbour's texel ({x}, {y})"
+            );
+        }
+    }
+    let plane = side.engine().snapshot().sim.plane;
+    let mut z0 = plane.z0;
+    for (z, q) in z0.iter_mut().zip(plane.q1) {
+        *z -= 0.5 * q;
+    }
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Z0(z0)),
+        no_history: false,
+    });
+    frame(&mut side);
+    assert_eq!(entered_by(&backend), 2, "panning back computed a held tile");
+    assert_eq!(
+        canvas.drawn_field().size,
+        [N; 2],
+        "back to the start tile alone"
+    );
+}
+
+#[test]
+fn a_pan_shows_the_neighbour_and_computes_only_it() {
+    check_pan_shows_the_neighbour(pan);
+    rejects("a zoom, which shows no neighbour", || {
+        check_pan_shows_the_neighbour(zoom)
     });
 }
 
@@ -355,8 +425,8 @@ fn a_pass_set_on_the_canvas_is_what_the_next_frame_draws() {
     });
 }
 
-/// A backend that answers every size with a 2 × 2 field, counts how often it is entered, and holds a job until its flag
-/// is set while `hold` is: a figure-sized field would take minutes, and the wiring is what these tests are about.
+/// A backend that computes the tile at its size, counts how often it is entered, and holds a job until its flag is set
+/// while `hold` is: a tile of `N` is what the cache keeps, and the wiring is what these tests are about.
 #[derive(Default)]
 struct Probe {
     entered: std::sync::atomic::AtomicUsize,
@@ -370,17 +440,17 @@ impl FieldBackend for Probe {
     fn field(
         &self,
         sim: &engine::contract::sim_config::SimConfig,
-        _size: [usize; 2],
+        size: [usize; 2],
     ) -> Result<Field, engine::field::FieldError> {
-        Cpu.field(sim, [2, 2])
+        Cpu.field(sim, size)
     }
 
     fn stored(
         &self,
         sim: &engine::contract::sim_config::SimConfig,
-        _size: [usize; 2],
+        size: [usize; 2],
     ) -> Result<Stored, engine::field::FieldError> {
-        Cpu.stored(sim, [2, 2])
+        Cpu.stored(sim, size)
     }
 
     fn stored_until(
@@ -407,8 +477,8 @@ impl FieldBackend for Probe {
     }
 }
 
-/// The app on the real side following `probe`, its Run window open on Recompute.
-fn run_window(probe: &Arc<Probe>) -> (App<RealSide>, crate::headless::Headless) {
+/// The app on the real side following `probe` at `N` texels a tile, and the canvas it draws on.
+fn app_on(probe: &Arc<Probe>) -> (App<RealSide>, crate::headless::Headless, Arc<RealCanvas>) {
     let (mut sim, render) = start();
     sim.horizon.t = 4.0;
     let canvas = Arc::new(
@@ -419,10 +489,17 @@ fn run_window(probe: &Arc<Probe>) -> (App<RealSide>, crate::headless::Headless) 
         .expect("a GPU adapter for the real canvas"),
     );
     let service = FieldService::new(probe.clone());
-    let side = RealSide::with_canvas(sim, render, canvas).following(service);
+    let side = RealSide::with_canvas(sim, render, canvas.clone()).following(service);
     let mut app = App::new(side, FORMAT);
+    app.windows.run.tile_n = N;
     let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());
+    (app, h, canvas)
+}
+
+/// The app on the real side following `probe`, its Run window open on Recompute.
+fn run_window(probe: &Arc<Probe>) -> (App<RealSide>, crate::headless::Headless) {
+    let (mut app, h, _) = app_on(probe);
     let ctx = h.ctx.clone();
     app.open_window(&ctx, engine::contract::view_ui::Window::Run, None);
     app.view.focus.path = vec![
@@ -561,6 +638,10 @@ fn cancel_stops_the_job_in_hand() {
 struct Whole {
     entered: std::sync::atomic::AtomicUsize,
     hold: std::sync::atomic::AtomicBool,
+    /// How many held passes were stopped by a cancel.
+    stopped: std::sync::atomic::AtomicUsize,
+    /// The centre of each pass's window, in the order the passes began.
+    seen: Mutex<Vec<[f64; 2]>>,
 }
 
 impl FieldBackend for Whole {
@@ -588,8 +669,13 @@ impl FieldBackend for Whole {
     ) -> Result<Option<Stored>, engine::field::FieldError> {
         use std::sync::atomic::Ordering::SeqCst;
         self.entered.fetch_add(1, SeqCst);
+        self.seen
+            .lock()
+            .expect("the seen lock")
+            .push(sim.chart.window.centre);
         while self.hold.load(SeqCst) {
             if cancel.is_set() {
+                self.stopped.fetch_add(1, SeqCst);
                 return Ok(None);
             }
             std::thread::sleep(Duration::from_millis(1));
@@ -614,7 +700,11 @@ fn entered_by(backend: &Whole) -> usize {
 /// What the overlay says of the tile drawn: from the cache or not, and how many tiles the cache holds.
 fn overlay_of(side: &RealSide) -> (bool, usize) {
     let overlay = side.tile_overlay().expect("a tile drawn");
-    (overlay.from_cache, overlay.cache.tiles)
+    assert_eq!(overlay.tiles.len(), 1, "one tile of the start view");
+    (
+        overlay.tiles[0].state == crate::side::TileState::FromCache,
+        overlay.cache.tiles,
+    )
 }
 
 /// One frame of the key as it stands: a cached tile is drawn by it, with no job.
@@ -1021,7 +1111,10 @@ fn check_switch(
         engine::contract::quality::DeviceTier::Gpu
     );
     window_holds_still_on(&mut app, &mut h, run::BACKENDS[0].0);
-    assert_eq!(cached_tiles(&mut app), 1, "the GPU's tile is one entry");
+    // The grid's tiles, every one of them computed on the GPU and one entry each.
+    let grid = cached_tiles(&mut app);
+    assert!(grid >= 1, "the GPU's grid holds no tile");
+    assert_eq!(gpu.passes(), grid, "the GPU's grid is not one pass a tile");
     assert!(
         !note_up(&mut app, &mut h),
         "the CPU's note is up on the GPU"
@@ -1038,10 +1131,19 @@ fn check_switch(
         on_gpu,
         "the switch to the CPU entered the GPU's backend"
     );
+    assert!(
+        frames_until(&mut app, &mut h, || cpu.passes() >= grid, wait),
+        "the switch to the CPU did not compute the whole grid"
+    );
     assert_eq!(
         cached_tiles(&mut app),
-        2,
-        "the CPU's tile is not an entry of its own"
+        2 * grid,
+        "the CPU's tiles are not entries of their own"
+    );
+    assert_eq!(
+        cpu.passes(),
+        grid,
+        "the CPU computed a tile twice or one too few"
     );
     assert!(
         note_up(&mut app, &mut h),
@@ -1051,14 +1153,54 @@ fn check_switch(
     // Back to the GPU: its tile is in the cache and is computed again regardless, from t = 0.
     switch(&mut app, &mut h, run::BACKENDS[1].0);
     assert!(
-        frames_until(&mut app, &mut h, || gpu.passes() > on_gpu, wait),
-        "the switch back to the GPU drew its cached tile with no pass"
+        frames_until(&mut app, &mut h, || gpu.passes() >= on_gpu + grid, wait),
+        "the switch back to the GPU drew cached tiles with no pass over the whole grid"
+    );
+    assert_eq!(
+        gpu.passes(),
+        on_gpu + grid,
+        "the GPU did not recompute each tile of the grid exactly once"
     );
     assert_eq!(
         cached_tiles(&mut app),
-        2,
-        "the recomputed GPU tile is a third entry"
+        2 * grid,
+        "the recomputed GPU tiles are entries beside the first ones, not new ones"
     );
+}
+
+/// The footer names the backend the field is computed on and, on the GPU, the adapter: `expected` is what it must show now.
+fn check_footer_names(app: &mut App<RealSide>, h: &mut Headless, expected: &str) {
+    let shown = painted(h, app);
+    assert!(
+        shown.iter().any(|t| t == expected),
+        "the footer does not read `{expected}`: {:?}",
+        shown
+            .iter()
+            .filter(|t| t.contains("computing on"))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn the_footer_names_the_backend_and_the_adapter() {
+    let (cpu, gpu) = (Counting::new(1, false), Counting::new(2, false));
+    let (mut app, mut h) = switch_app(&cpu, &gpu);
+    let wait = Duration::from_secs(60);
+    assert!(
+        frames_until(&mut app, &mut h, || gpu.passes() >= 1, wait),
+        "a capable device did not compute on the GPU"
+    );
+    check_footer_names(&mut app, &mut h, "computing on GPU · adapter");
+    rejects("a footer naming the CPU on the GPU", || {
+        check_footer_names(&mut app, &mut h, "computing on CPU")
+    });
+    app.side()
+        .set_backend(engine::contract::quality::DeviceTier::Cpu);
+    let _ = h.frame(&mut app, Vec::new());
+    check_footer_names(&mut app, &mut h, "computing on CPU");
+    rejects("a footer naming the adapter on the CPU", || {
+        check_footer_names(&mut app, &mut h, "computing on GPU · adapter")
+    });
 }
 
 /// Whether the CPU's note is on the frame.
@@ -1138,5 +1280,222 @@ fn a_gpu_that_cannot_compute_hands_the_field_to_the_cpu() {
     check_gpu_failure_hands_over(true);
     rejects("a GPU that computes", || {
         check_gpu_failure_hands_over(false)
+    });
+}
+
+/// The real app zoomed out to a 3 × 3 grid of tiles, panned a tile to the right and back, with the tile bounds overlay
+/// `on`, rendered: the screenshot of the grid after a pan. `PRIN_SHOT_DIR` names a directory to write it into.
+fn overlay_shot(on: bool) -> crate::capture::Shot {
+    use engine::contract::render_state::Overlays;
+    use engine::contract::set_field::RenderField;
+    let probe = Arc::new(Probe::default());
+    let (mut app, mut h, canvas) = app_on(&probe);
+    let edit = |app: &mut App<RealSide>, edit| {
+        app.set_field(SetField {
+            edit,
+            no_history: false,
+        })
+    };
+    if on {
+        edit(
+            &mut app,
+            Edit::Render(RenderField::Overlays(Overlays {
+                tile_bounds: true,
+                ..Default::default()
+            })),
+        );
+    }
+    let anchor = app.snapshot().sim.plane.clone();
+    // Zoomed out to twice the plane's side: the cells -1 to 1 of both axes.
+    let double = |v: [f64; 8]| v.map(|x| 2.0 * x);
+    edit(
+        &mut app,
+        Edit::Sim(SimField::Basis {
+            q1: double(anchor.q1),
+            q2: double(anchor.q2),
+        }),
+    );
+    let at = |app: &mut App<RealSide>, shift: f64| {
+        let mut z0 = anchor.z0;
+        for (z, q) in z0.iter_mut().zip(anchor.q1) {
+            *z += 2.0 * shift * q;
+        }
+        edit(app, Edit::Sim(SimField::Z0(z0)));
+    };
+    let settled_at = |app: &mut App<RealSide>, h: &mut crate::headless::Headless, passes| {
+        let done = || {
+            entered(&probe) >= passes && probe.active.load(std::sync::atomic::Ordering::SeqCst) == 0
+        };
+        assert!(
+            frames_until(app, h, done, Duration::from_secs(300)),
+            "the {passes}th pass never finished"
+        );
+        for _ in 0..20 {
+            let _ = h.frame(app, Vec::new());
+        }
+        assert_eq!(
+            entered(&probe),
+            passes,
+            "more passes than the tiles asked for"
+        );
+    };
+    settled_at(&mut app, &mut h, 9);
+    at(&mut app, 1.0);
+    settled_at(&mut app, &mut h, 12);
+    at(&mut app, 0.0);
+    // Back where it was: every tile is held, none computes.
+    settled_at(&mut app, &mut h, 12);
+    let shot = render_frame_on(canvas.as_ref(), &mut app, &mut h);
+    if let Some(dir) = std::env::var_os("PRIN_SHOT_DIR") {
+        let name = if on {
+            "grid_overlay"
+        } else {
+            "grid_no_overlay"
+        };
+        crate::capture::write(&shot, &std::path::Path::new(&dir).join(name)).expect("written");
+    }
+    shot
+}
+
+/// How many pixels of `shot` are within 12 of `rgb` on every channel.
+fn pixels_near(shot: &crate::capture::Shot, rgb: [u8; 3]) -> usize {
+    shot.rgba
+        .chunks_exact(4)
+        .filter(|p| (0..3).all(|k| p[k].abs_diff(rgb[k]) <= 12))
+        .count()
+}
+
+/// Pass criteria, written before the run: on the grid of nine tiles zoomed out, then panned a tile right (three new
+/// tiles computed, twelve passes in all) and back (no pass: all nine held), the overlay's border colours for a tile
+/// computed and one drawn from the cache are each on at least 200 pixels of the frame; with the overlay off neither
+/// is on 20. The tile bounds overlay is what the owner checks the grid by, so a frame that has neither colour is no grid
+/// drawn.
+#[test]
+fn the_grid_overlay_is_drawn_on_the_real_app_after_a_pan() {
+    let computed = [255, 200, 40];
+    let cached = [60, 200, 255];
+    let shot = overlay_shot(true);
+    assert!(
+        pixels_near(&shot, computed) >= 200,
+        "no computed tile's border"
+    );
+    assert!(pixels_near(&shot, cached) >= 200, "no cached tile's border");
+    let bare = overlay_shot(false);
+    rejects("a frame with the overlay off", || {
+        assert!(
+            pixels_near(&bare, computed) >= 200,
+            "no computed tile's border"
+        );
+    });
+}
+
+/// Edits the view to the plane's basis scaled by `scale`, about its centre: a zoom out to `scale` times the plane's side.
+fn zoom_to(side: &mut RealSide, scale: f64) {
+    let plane = side.engine().snapshot().sim.plane;
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Basis {
+            q1: plane.q1.map(|x| scale * x),
+            q2: plane.q2.map(|x| scale * x),
+        }),
+        no_history: false,
+    });
+}
+
+/// Pans the view by `tiles` tile widths along its first axis, from where it was anchored.
+fn pan_tiles(side: &mut RealSide, anchor: &engine::contract::sim_config::Plane, tiles: f64) {
+    let mut z0 = anchor.z0;
+    for (z, q) in z0.iter_mut().zip(anchor.q1) {
+        *z += 2.0 * tiles * q;
+    }
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Z0(z0)),
+        no_history: false,
+    });
+}
+
+/// Pass criteria, written before the run: on the grid of nine tiles (the plane zoomed out to twice its side, the cells
+/// -1 to 1), the passes begin nearest the view's centre first: the first pass is the cell holding the centre and each
+/// later pass's window is no nearer the centre than the one before. Control: the cells in row-major order.
+fn check_passes_begin_at_the_centre(row_major: bool) {
+    let backend = Arc::new(Whole::default());
+    let (mut side, _canvas) = side_on(&backend);
+    // The first frame anchors the view; the zoom then shows its neighbours.
+    frame(&mut side);
+    let anchor = side.engine().snapshot().sim.plane;
+    zoom_to(&mut side, 2.0);
+    settle(&mut side);
+    assert_eq!(entered_by(&backend), 9, "a pass for each of nine tiles");
+    let mut seen = backend.seen.lock().expect("the seen lock").clone();
+    assert_eq!(
+        anchor.q1.map(|x| x * 2.0),
+        side.engine().snapshot().sim.plane.q1,
+        "the zoom"
+    );
+    if row_major {
+        seen.sort_by(|a, b| a[1].total_cmp(&b[1]).then(a[0].total_cmp(&b[0])));
+    }
+    let centre = [0.5, 0.5];
+    let d = |c: &[f64; 2]| (c[0] - centre[0]).powi(2) + (c[1] - centre[1]).powi(2);
+    assert_eq!(
+        seen[0], centre,
+        "nearest: the first pass is not the cell holding the centre"
+    );
+    for pair in seen.windows(2) {
+        assert!(
+            d(&pair[0]) <= d(&pair[1]),
+            "nearest: the pass at {:?} began before the nearer one at {:?}",
+            pair[0],
+            pair[1]
+        );
+    }
+}
+
+#[test]
+fn passes_begin_at_the_view_centre_and_work_outwards() {
+    check_passes_begin_at_the_centre(false);
+    rejects("row-major order", || check_passes_begin_at_the_centre(true));
+}
+
+/// Pass criteria: with the centre tile's pass held, a pan that takes its tile off the view (a hundred tiles) cancels
+/// that pass; a pan that keeps it in view (a quarter tile) cancels nothing within two seconds. Control: the quarter pan
+/// claimed to cancel.
+fn leaving_cancels(tiles: f64, within: Duration) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    let backend = Arc::new(Whole::default());
+    backend.hold.store(true, SeqCst);
+    let (mut side, _canvas) = side_on(&backend);
+    frame(&mut side);
+    let anchor = side.engine().snapshot().sim.plane;
+    zoom_to(&mut side, 2.0);
+    let end = Instant::now() + Duration::from_secs(60);
+    while entered_by(&backend) < 1 {
+        frame(&mut side);
+        assert!(Instant::now() < end, "the centre tile's pass never began");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    pan_tiles(&mut side, &anchor, tiles);
+    let end = Instant::now() + within;
+    while Instant::now() < end && backend.stopped.load(SeqCst) == 0 {
+        frame(&mut side);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let stopped = backend.stopped.load(SeqCst) > 0;
+    backend.hold.store(false, SeqCst);
+    side.cancel_compute();
+    stopped
+}
+
+#[test]
+fn a_tile_that_leaves_the_view_cancels_its_pass() {
+    assert!(
+        leaving_cancels(100.0, Duration::from_secs(60)),
+        "a tile off the view kept its pass"
+    );
+    assert!(
+        !leaving_cancels(0.25, Duration::from_secs(2)),
+        "a tile still in view had its pass cancelled"
+    );
+    rejects("a tile still in view", || {
+        assert!(leaving_cancels(0.25, Duration::from_secs(2)), "kept");
     });
 }

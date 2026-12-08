@@ -532,9 +532,12 @@ pub fn shoot_real(
     shaders: crate::shaders::Shaders,
     tile_overlay: bool,
     check: Option<&crate::device::Check>,
+    adapter: Option<String>,
     light: bool,
 ) -> Shot {
-    let mut app = crate::app::App::new(side, FORMAT).with_shaders(shaders);
+    let mut app = crate::app::App::new(side, FORMAT)
+        .with_shaders(shaders)
+        .with_adapter(adapter);
     if let Some(check) = check {
         app = app.with_device_check(check);
     }

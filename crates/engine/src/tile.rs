@@ -24,17 +24,20 @@
 use crate::contract::sim_config::{Plane, SimConfig, Window};
 
 pub mod cache;
+pub mod grid;
 
 /// A quad's address in the slice plane's frame: `i` columns right and `j` rows up of the origin at `level`, whose
-/// cells have side `2^-level` of the root's.
+/// cells have side `2^-level` of the root's. The lattice of a level goes on past the root, so `i` and `j` are signed:
+/// a view panned off the root needs the cells beside it. The quadtree's own cells are the ones [`QuadAddress::is_valid`]
+/// accepts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct QuadAddress {
     /// The depth: 0 is the root, the anchor's own square.
     pub level: u32,
-    /// The column, `0 ≤ i < 2^level`.
-    pub i: u32,
-    /// The row, up from the bottom, `0 ≤ j < 2^level`.
-    pub j: u32,
+    /// The column; `0 ≤ i < 2^level` within the root.
+    pub i: i32,
+    /// The row, up from the bottom; `0 ≤ j < 2^level` within the root.
+    pub j: i32,
 }
 
 impl QuadAddress {
@@ -47,9 +50,15 @@ impl QuadAddress {
         }
     }
 
-    /// Whether the address names a cell of its level; a level is at most 31, so that a column and a row are `u32`s.
+    /// Whether the address names a cell of the root: a level is at most 30, so that a column and a row are `i32`s.
     pub fn is_valid(&self) -> bool {
-        self.level < u32::BITS && self.i < 1 << self.level && self.j < 1 << self.level
+        let inside = |c: i32| (0..1i64 << self.level).contains(&i64::from(c));
+        self.is_cell() && inside(self.i) && inside(self.j)
+    }
+
+    /// Whether the address names a cell of its level's lattice, in the root or beside it.
+    pub fn is_cell(&self) -> bool {
+        self.level < i32::BITS - 1
     }
 
     /// The quad's window on the anchor plane's coordinates: the root's [`Window::SQUARE`], narrowed to the cell. The
@@ -58,13 +67,14 @@ impl QuadAddress {
     ///
     /// # Panics
     ///
-    /// Where the address is not [valid](QuadAddress::is_valid).
+    /// Where the address is not a [cell](QuadAddress::is_cell) of its level.
     pub fn window(&self) -> Window {
-        assert!(self.is_valid(), "the quad address {self:?} names no cell");
+        assert!(self.is_cell(), "the quad address {self:?} names no cell");
         let root = Window::SQUARE;
         let cells = (1u64 << self.level) as f64;
         let half = root.half.map(|h| h / cells);
-        let at = |k: usize, n: u32| root.centre[k] - root.half[k] + f64::from(2 * n + 1) * half[k];
+        let at =
+            |k: usize, n: i32| root.centre[k] - root.half[k] + (2.0 * f64::from(n) + 1.0) * half[k];
         Window {
             centre: [at(0, self.i), at(1, self.j)],
             half,

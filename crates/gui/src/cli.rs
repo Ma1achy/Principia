@@ -96,10 +96,12 @@ pub mod real {
                     return Err("capture: the real engine takes no steps yet".to_owned());
                 }
                 let size = args.tile.map_or(FIELD_SIZE, |n| [n; 2]);
+                let mut adapter = None;
                 let backend: Arc<dyn FieldBackend> = match args.backend {
                     DeviceTier::Cpu => Arc::new(Cpu),
                     DeviceTier::Gpu => {
                         let context = crate::device::open("gui gpu field")?;
+                        adapter = Some(AdapterFacts::of(&context.adapter).name);
                         device_backend(&context).ok_or(
                             "capture: --backend gpu needs the kernel modules (`cargo xtask build-kernel`)",
                         )?
@@ -118,6 +120,7 @@ pub mod real {
                         (side, canvas, None)
                     }
                 };
+                let side = side.computed_on(args.backend);
                 let shaders = args.shaders.as_deref().map(Shaders::at);
                 let shaders = shaders.unwrap_or_default();
                 let overlay = args.tile.is_some();
@@ -128,6 +131,7 @@ pub mod real {
                     shaders,
                     overlay,
                     check.as_ref(),
+                    adapter,
                     args.light,
                 );
                 capture::write(&shot, &args.out)
