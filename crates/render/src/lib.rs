@@ -77,6 +77,7 @@ pub mod graph_text;
 pub mod headless;
 pub mod hot_reload;
 pub(crate) mod lex;
+pub mod lines;
 pub mod loops;
 pub mod pipeline_cache;
 pub mod present;

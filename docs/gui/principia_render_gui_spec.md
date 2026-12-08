@@ -137,7 +137,7 @@ data. The two words name one object. The **figure** is the rendered slice.
 **Open result…** (R-572, § "Result…"; gui review G5 of PR #283, applied per R-369); View holds, in order, **Home**, its first entry, R-466, a separator,
 **F3 hide**, **F3 fills by: Extend / Fit**, one row of two radio options, R-468, **Debug view**, a check entry, R-467,
 **Save view as chart**, R-475, and **reset layout**, R-462); the mode switch **Explore / Stain**; **Overlays ▾**, with a count of how
-many are on; **Lines ▾** beside it, with a count, `Alt+L` showing or hiding all lines (R-476); **Run…**, **Profiler…**, **Export…**; the keyboard breadcrumb (§G3); status: `t`, fps, frame ms, quad count,
+many are on; its lines groups (contour sets, axes) below the toggles, the all-lines row carrying the count; **Run…**, **Profiler…**, **Export…**; the keyboard breadcrumb (§G3); status: `t`, fps, frame ms, quad count,
 `budget-bound` when the frame budget binds, undo / redo depth, and, while the bound occupant is a pair
 measured not to work, that pair's warning, the integrator contract's measured text (R-615, closing RQ-525: "the
 Problems panel" of R-561 is the status line and the Run window).
@@ -206,11 +206,9 @@ slice plane under the pulled-back mass metric `g = Jᵀ W J` (R-596, closing RQ-
 TASK-M8-54), and until that lands does not fade and its settings say so (*was:* "(the general distance waits on
 RQ-522, its metric on `z`, which RQ-341's ruling, R-550, leaves open; *was:* "waits on RQ-341")"); a trace's tick labels win
 over contour labels; class edges are a Lines preset; a new contour set takes Screen contour, smart ink opt-in.
-*Was:* "Its six open questions are RQ-377." In the keyboard tree Lines ▾ follows Overlays ▾ in the top bar's scope
-and opens as it does; the contour-set editor and the style library are windows (§G5), their sections reached with
-Tab (R-476, M13). `Alt+L` is a global key (§G3). On the mock (R-390), which has no line system, Lines ▾ is shown
-dimmed, its count 0, its tooltip saying the line system draws on the real engine, and `Alt+L` does nothing (R-476,
-M6). *Was (before R-541):* "The menu lists the contour sets, traces and axes with their visibility".
+In the keyboard tree the lines entries are Overlays ▾'s own, after its toggles; the contour-set editor and the style library are windows (§G5), their sections reached with
+Tab. On the mock, which has no line system, the lines groups of Overlays ▾ are shown
+dimmed, their count 0, the tooltip saying the line system draws on the real engine.
 
 **Trace settings (R-538).** The **`Trace…`** window (§G5) holds every trace setting, the Trajectory panel's Trace
 section the everyday ones and Overlays ▾ › Trace the view's toggles (R-541 G1, G2, G4), in this order, with their defaults
@@ -868,7 +866,6 @@ button over the figure is not an element; the Home key does its work.
 | held keys | delay, then repeat (the DAS / ARR model) |
 | Ctrl+Z | undo, from the contract's history (R-52), in either mode, except while a text field is being typed in, when it undoes the text edit (R-409) |
 | Ctrl+C · Ctrl+V | in the Inspector, copy the IC's record (`principia.ic/1`) and paste one, opening it in Create & locate (R-586, §G8), in either mode, except while a text field is being typed in, when they copy and paste its text (R-409; applied per R-369, fix round 1 of PR #287, gui review 5638052211, G2) |
-| Alt+L | show or hide all lines (Lines ▾, R-476), wherever the focus is, in either mode; it is not the Figure's L and never starts listening; while a text field is being typed in it types what the platform types (on macOS "¬"), as every key does there; on the mock it does nothing (R-476, M6 and M9) |
 | ? | shortcuts, over everything, in either mode, except while a text field is being typed in, when it types a character (R-409) |
 | Home | Home: Slice centre, Tilt and Navigate reset to the chart preset's values, one undoable command, wherever the focus is, in either mode, except on the console's log in interaction mode (its first entry, R-450) and while a text field is being typed in (the caret to the line's start); Shift and Alt change nothing, Ctrl and Cmd make it no Home; it does not repeat (R-466) |
 

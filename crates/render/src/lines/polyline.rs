@@ -1,0 +1,441 @@
+//! Polylines in screen space: arc length, dashes by arc length, and the tessellation of a stroke into triangles.
+//!
+//! The dash pattern is laid along the whole line's arc length and only then cut into pieces. Don't restart it per
+//! segment: a polyline of many short segments then draws solid, because every segment ends inside its first dash.
+
+use super::model::{Cap, Join};
+
+/// A point in base px.
+pub type Pt = [f64; 2];
+
+/// A polyline: a list of vertices, closed when its last segment joins the last vertex to the first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Polyline {
+    pub points: Vec<Pt>,
+    pub closed: bool,
+}
+
+/// A polyline's vertices and their arc lengths, built once so many points and slices cost a search each, not a rebuild.
+struct Arc {
+    v: Vec<Pt>,
+    c: Vec<f64>,
+}
+
+impl Arc {
+    fn new(line: &Polyline) -> Self {
+        Self {
+            v: line.vertices(),
+            c: line.cumulative(),
+        }
+    }
+
+    fn at(&self, s: f64) -> (Pt, Pt) {
+        let (v, c) = (&self.v, &self.c);
+        if v.len() < 2 {
+            return (v.first().copied().unwrap_or([0.0; 2]), [1.0, 0.0]);
+        }
+        let s = s.clamp(0.0, *c.last().unwrap());
+        let i = c.partition_point(|&x| x <= s).clamp(1, v.len() - 1);
+        let (a, b) = (v[i - 1], v[i]);
+        let seg = sub(b, a);
+        let l = len(seg);
+        if l == 0.0 {
+            return (a, [1.0, 0.0]);
+        }
+        let t = (s - c[i - 1]) / l;
+        (
+            [a[0] + seg[0] * t, a[1] + seg[1] * t],
+            [seg[0] / l, seg[1] / l],
+        )
+    }
+
+    fn slice(&self, from: f64, to: f64) -> Vec<Pt> {
+        let mut out = vec![self.at(from).0];
+        let first = self.c.partition_point(|&s| s <= from);
+        let last = self.c.partition_point(|&s| s < to);
+        if first < last {
+            out.extend_from_slice(&self.v[first..last]);
+        }
+        out.push(self.at(to).0);
+        out
+    }
+}
+
+/// An interval of arc length, `[from, to]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Span {
+    pub from: f64,
+    pub to: f64,
+}
+
+/// Triangles: vertices and index triples.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mesh {
+    pub vertices: Vec<Pt>,
+    pub triangles: Vec<[u32; 3]>,
+}
+
+fn sub(a: Pt, b: Pt) -> Pt {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+fn len(a: Pt) -> f64 {
+    libm::hypot(a[0], a[1])
+}
+
+impl Polyline {
+    /// An open polyline through `points`.
+    pub fn open(points: Vec<Pt>) -> Self {
+        Self {
+            points,
+            closed: false,
+        }
+    }
+
+    /// The polyline round the rectangle `[x0, y0, x1, y1]`, from its lower left.
+    pub fn rect(r: [f64; 4]) -> Self {
+        Self {
+            points: vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]],
+            closed: true,
+        }
+    }
+
+    /// The vertices with the closing one repeated, so every segment is `v[i]..v[i + 1]`.
+    pub fn vertices(&self) -> Vec<Pt> {
+        let mut v = self.points.clone();
+        if self.closed && v.len() > 1 {
+            v.push(v[0]);
+        }
+        v
+    }
+
+    /// The arc length at each of [`Polyline::vertices`].
+    pub fn cumulative(&self) -> Vec<f64> {
+        let v = self.vertices();
+        let mut out = Vec::with_capacity(v.len());
+        let mut s = 0.0;
+        for (i, p) in v.iter().enumerate() {
+            if i > 0 {
+                s += len(sub(*p, v[i - 1]));
+            }
+            out.push(s);
+        }
+        out
+    }
+
+    /// The whole arc length.
+    pub fn length(&self) -> f64 {
+        self.cumulative().last().copied().unwrap_or(0.0)
+    }
+
+    /// The point at arc length `s` and the unit tangent there; `s` is clamped to the line.
+    pub fn at(&self, s: f64) -> (Pt, Pt) {
+        Arc::new(self).at(s)
+    }
+
+    /// The vertices from arc length `from` to `to`, the ends interpolated.
+    pub fn slice(&self, from: f64, to: f64) -> Vec<Pt> {
+        Arc::new(self).slice(from, to)
+    }
+
+    /// The polyline with extra vertices so no segment is longer than `step`: where smart ink is read, a border of four
+    /// vertices would otherwise get one ink per corner.
+    pub fn resampled(&self, step: f64) -> Polyline {
+        let v = self.vertices();
+        let mut points = Vec::new();
+        for w in v.windows(2) {
+            let n = (len(sub(w[1], w[0])) / step).ceil().max(1.0) as usize;
+            for k in 0..n {
+                let t = k as f64 / n as f64;
+                points.push([
+                    w[0][0] + (w[1][0] - w[0][0]) * t,
+                    w[0][1] + (w[1][1] - w[0][1]) * t,
+                ]);
+            }
+        }
+        if !self.closed {
+            if let Some(last) = v.last() {
+                points.push(*last);
+            }
+        }
+        Polyline {
+            points,
+            closed: self.closed,
+        }
+    }
+}
+
+/// The spans of arc length `[0, length]` the pattern `on, off, on, off, …` draws, starting `phase` into the pattern.
+/// An empty pattern is one solid span; a zero-length `on` is a zero-length span (a dot, drawn with round caps).
+pub fn dash_spans(length: f64, pattern: &[f64], phase: f64) -> Vec<Span> {
+    let period: f64 = pattern.iter().sum();
+    if pattern.is_empty() || period <= 0.0 {
+        return vec![Span {
+            from: 0.0,
+            to: length,
+        }];
+    }
+    let mut spans = Vec::new();
+    // Start in the pattern at `phase`, then walk the pattern's pieces across the whole line.
+    let mut offset = phase.rem_euclid(period);
+    let mut index = 0;
+    while offset > 0.0 && offset >= pattern[index] {
+        offset -= pattern[index];
+        index = (index + 1) % pattern.len();
+    }
+    let mut s = -offset;
+    let mut guard = 0usize;
+    while s < length && guard < 1_000_000 {
+        let piece = pattern[index];
+        if index % 2 == 0 {
+            let (from, to) = (s.max(0.0), (s + piece).min(length));
+            if to >= from && s + piece >= 0.0 {
+                spans.push(Span { from, to });
+            }
+        }
+        s += piece;
+        index = (index + 1) % pattern.len();
+        guard += 1;
+    }
+    spans
+}
+
+impl Mesh {
+    fn vertex(&mut self, p: Pt) -> u32 {
+        self.vertices.push(p);
+        (self.vertices.len() - 1) as u32
+    }
+
+    fn tri(&mut self, a: Pt, b: Pt, c: Pt) {
+        let (a, b, c) = (self.vertex(a), self.vertex(b), self.vertex(c));
+        self.triangles.push([a, b, c]);
+    }
+
+    fn disc(&mut self, c: Pt, r: f64) {
+        let n = 16;
+        for k in 0..n {
+            let (a0, a1) = (
+                core::f64::consts::TAU * k as f64 / n as f64,
+                core::f64::consts::TAU * (k + 1) as f64 / n as f64,
+            );
+            self.tri(
+                c,
+                [c[0] + r * libm::cos(a0), c[1] + r * libm::sin(a0)],
+                [c[0] + r * libm::cos(a1), c[1] + r * libm::sin(a1)],
+            );
+        }
+    }
+
+    fn quad(&mut self, a: Pt, b: Pt, c: Pt, d: Pt) {
+        self.tri(a, b, c);
+        self.tri(a, c, d);
+    }
+
+    /// Adds `other`'s triangles.
+    pub fn append(&mut self, other: &Mesh) {
+        let base = self.vertices.len() as u32;
+        self.vertices.extend(&other.vertices);
+        self.triangles.extend(
+            other
+                .triangles
+                .iter()
+                .map(|t| [t[0] + base, t[1] + base, t[2] + base]),
+        );
+    }
+}
+
+/// The triangles of the stroke `width` wide along the open path `points`.
+pub fn stroke_path(points: &[Pt], width: f64, cap: Cap, join: Join) -> Mesh {
+    let mut mesh = Mesh::default();
+    let h = width / 2.0;
+    let mut p: Vec<Pt> = Vec::new();
+    for q in points {
+        if p.last().is_none_or(|l| len(sub(*q, *l)) > 1e-9) {
+            p.push(*q);
+        }
+    }
+    if p.len() < 2 {
+        // A zero-length dash: a dot with round caps, a square with square caps, nothing with butt.
+        if let Some(c) = p.first().or(points.first()) {
+            match cap {
+                Cap::Round => mesh.disc(*c, h),
+                Cap::Square => mesh.quad(
+                    [c[0] - h, c[1] - h],
+                    [c[0] + h, c[1] - h],
+                    [c[0] + h, c[1] + h],
+                    [c[0] - h, c[1] + h],
+                ),
+                Cap::Butt => {}
+            }
+        }
+        return mesh;
+    }
+    let dirs: Vec<Pt> = p
+        .windows(2)
+        .map(|w| {
+            let d = sub(w[1], w[0]);
+            let l = len(d);
+            [d[0] / l, d[1] / l]
+        })
+        .collect();
+    for (i, w) in p.windows(2).enumerate() {
+        let d = dirs[i];
+        let n = [-d[1] * h, d[0] * h];
+        let (mut a, mut b) = (w[0], w[1]);
+        if i == 0 && cap == Cap::Square {
+            a = [a[0] - d[0] * h, a[1] - d[1] * h];
+        }
+        if i == dirs.len() - 1 && cap == Cap::Square {
+            b = [b[0] + d[0] * h, b[1] + d[1] * h];
+        }
+        mesh.quad(
+            [a[0] + n[0], a[1] + n[1]],
+            [b[0] + n[0], b[1] + n[1]],
+            [b[0] - n[0], b[1] - n[1]],
+            [a[0] - n[0], a[1] - n[1]],
+        );
+    }
+    if cap == Cap::Round {
+        mesh.disc(p[0], h);
+        mesh.disc(*p.last().unwrap(), h);
+    }
+    for i in 1..p.len() - 1 {
+        let (d0, d1) = (dirs[i - 1], dirs[i]);
+        let cross = d0[0] * d1[1] - d0[1] * d1[0];
+        if cross.abs() < 1e-12 {
+            continue;
+        }
+        match join {
+            Join::Round => mesh.disc(p[i], h),
+            Join::Bevel | Join::Miter => {
+                // The outer side of the turn: the side the path turns away from.
+                let s = if cross > 0.0 { -1.0 } else { 1.0 };
+                let n0 = [-d0[1] * h * s, d0[0] * h * s];
+                let n1 = [-d1[1] * h * s, d1[0] * h * s];
+                let c = p[i];
+                let (a, b) = ([c[0] + n0[0], c[1] + n0[1]], [c[0] + n1[0], c[1] + n1[1]]);
+                mesh.tri(c, a, b);
+                if join == Join::Miter {
+                    let m = [n0[0] + n1[0], n0[1] + n1[1]];
+                    let ml2 = m[0] * m[0] + m[1] * m[1];
+                    // The miter tip is at distance h²·2/|m| from the vertex; beyond four widths, stay bevelled.
+                    if ml2 > 1e-12 {
+                        let k = 2.0 * h * h / ml2;
+                        let tip = [c[0] + m[0] * k, c[1] + m[1] * k];
+                        if len(sub(tip, c)) <= 2.0 * width {
+                            mesh.tri(a, tip, b);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    mesh
+}
+
+/// The stroke of `line` over the arc-length `spans`, each span its own sub-path: the dashes of a whole line, cut after
+/// the pattern was laid along it.
+pub fn stroke_spans(line: &Polyline, spans: &[Span], width: f64, cap: Cap, join: Join) -> Mesh {
+    let mut mesh = Mesh::default();
+    let arc = Arc::new(line);
+    for s in spans {
+        mesh.append(&stroke_path(&arc.slice(s.from, s.to), width, cap, join));
+    }
+    mesh
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use validation::negative_control;
+
+    /// A long dashed contour, a circle of 5000 short segments, cut either by arc length or, in the broken variant, per
+    /// segment. Every dash is measured along the line (the span lengths) and must equal the pattern's on length to 0.5
+    /// px; the outline and the stroke, cut from the same spans, align exactly.
+    fn dashes_continuous(per_segment: bool) {
+        const ON: f64 = 8.0;
+        const OFF: f64 = 5.0;
+        let n = 5000;
+        let r = 400.0;
+        let points: Vec<Pt> = (0..n)
+            .map(|k| {
+                let a = core::f64::consts::TAU * k as f64 / n as f64;
+                [r * libm::cos(a), r * libm::sin(a)]
+            })
+            .collect();
+        let line = Polyline {
+            points,
+            closed: true,
+        };
+        let pattern = [ON, OFF];
+        let spans: Vec<Span> = if per_segment {
+            // The renderer that restarts the pattern at each segment.
+            let c = line.cumulative();
+            c.windows(2)
+                .flat_map(|w| {
+                    dash_spans(w[1] - w[0], &pattern, 0.0)
+                        .into_iter()
+                        .map(move |s| Span {
+                            from: w[0] + s.from,
+                            to: w[0] + s.to,
+                        })
+                })
+                .collect()
+        } else {
+            dash_spans(line.length(), &pattern, 0.0)
+        };
+        // Measure each dash by the arc length its drawn polyline covers.
+        let mut worst: f64 = 0.0;
+        let total = line.length();
+        for s in &spans {
+            if s.to >= total - 1e-9 {
+                continue;
+            }
+            let drawn: f64 = line
+                .slice(s.from, s.to)
+                .windows(2)
+                .map(|w| len(sub(w[1], w[0])))
+                .sum();
+            worst = worst.max((drawn - ON).abs());
+        }
+        assert!(
+            worst <= 0.5,
+            "a dash's length strays {worst} px from {ON}: the pattern restarts"
+        );
+        // The outline's dashes are the stroke's: one set of spans cut at two widths has the same centreline.
+        let stroke = stroke_spans(&line, &spans[..4], 1.5, Cap::Butt, Join::Round);
+        let outline = stroke_spans(&line, &spans[..4], 3.5, Cap::Butt, Join::Round);
+        assert!(!stroke.triangles.is_empty() && !outline.triangles.is_empty());
+        // A dash carries over a vertex, and the phase shifts every dash.
+        let bent = Polyline::open(vec![[0.0, 0.0], [10.0, 0.0], [10.0, 30.0]]);
+        let bent_spans = dash_spans(bent.length(), &[8.0, 5.0], 0.0);
+        assert_eq!(
+            bent_spans[1],
+            Span {
+                from: 13.0,
+                to: 21.0
+            }
+        );
+        let shifted = dash_spans(bent.length(), &[8.0, 5.0], 3.0);
+        assert_eq!(shifted[0], Span { from: 0.0, to: 5.0 });
+        assert_eq!(
+            shifted[1],
+            Span {
+                from: 10.0,
+                to: 18.0
+            }
+        );
+    }
+
+    #[test]
+    fn dash_continuity() {
+        dashes_continuous(false);
+    }
+
+    negative_control!(
+        dash_continuity,
+        "the per-segment renderer restarts the pattern at every segment",
+        expected = "the pattern restarts",
+        dashes_continuous(true)
+    );
+}

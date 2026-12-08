@@ -340,6 +340,16 @@ fn a_render_edit_swaps_in_no_picture() {
         0,
         "a render edit swapped in a picture"
     );
+    // The chart grid is a render edit: drawing lines recomputes nothing.
+    let grid = engine::contract::render_state::Overlays {
+        grid: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        shown(Edit::Render(RenderField::Overlays(grid))),
+        0,
+        "the grid overlay swapped in a picture"
+    );
     rejects("a sim edit", || {
         assert_eq!(
             shown(Edit::Sim(SimField::Horizon(Horizon { t: 5.0 }))),

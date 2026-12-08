@@ -7,7 +7,7 @@
 - **Size:** gui; screenshots
 
 ## Goal
-The figure's axes are TASK-M2-98's computed axes, drawn by the line system: it changes TASK-M8-06 (the figure's axis labels) and TASK-M8-50 (Lines ▾, the axes and presets) rather than adding a parallel axis path. In a blend a dual ruler, one axis line with the starting chart's real ticks on one side and the target chart's on the other, each fading with its share; on a tilt or rotation within one chart, one number in window units; never a summed number, every true value on hover. The computed axis is the primary scale on every chart and frame, and the no-ticks rule mid-morph is withdrawn.
+The figure's axes are TASK-M2-98's computed axes, drawn by the line system: it changes TASK-M8-06 (the figure's axis labels) and TASK-M8-50 (Overlays ▾'s lines groups, the axes and presets) rather than adding a parallel axis path. In a blend a dual ruler, one axis line with the starting chart's real ticks on one side and the target chart's on the other, each fading with its share; on a tilt or rotation within one chart, one number in window units; never a summed number, every true value on hover. The computed axis is the primary scale on every chart and frame, and the no-ticks rule mid-morph is withdrawn.
 
 ## References
 - `docs/design/principia_lines.md` § "8b. Axes"

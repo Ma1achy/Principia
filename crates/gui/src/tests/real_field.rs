@@ -532,6 +532,234 @@ mod tile_screen {
     }
 }
 
+/// The chart grid's geometry and ground. Pass criteria, written before the run: axes `−0.25 … 0.25` over a 500 × 300
+/// point figure get the mock-up's step of 0.1, so five lines each way at x = 50, 150, 250, 350, 450 and y = 270, 210,
+/// 150, 90, 30 (the vertical axis grows upward), none labelled (values are on the axes); a window ten units wide steps
+/// up to 0.5 so the lines stay at least 12 points apart; the ground under a point is the tile's sample in the tile
+/// (rows from the top, `t` up), a transparent sample or a point past the tile the background.
+mod grid {
+    use super::rejects;
+    use crate::explore::axis_labels::Axis;
+    use crate::explore::lines::grid_requests;
+    use crate::side::FigureGround;
+    use eframe::egui::{pos2, Rect};
+    use engine::render::lines::draw::Request;
+    use engine::render::lines::model::Library;
+
+    fn axes(low: f64, high: f64) -> [Axis; 2] {
+        let axis = |name: &str| Axis {
+            name: name.to_owned(),
+            low,
+            high,
+        };
+        [axis("h"), axis("v")]
+    }
+
+    fn check_lines(lines: &dyn Fn(&[Axis; 2], Rect) -> Vec<Request>) {
+        let clip = Rect::from_min_max(pos2(0.0, 0.0), pos2(500.0, 300.0));
+        let got = lines(&axes(-0.25, 0.25), clip);
+        assert_eq!(got.len(), 10, "five lines each way");
+        let at: Vec<[f64; 2]> = got.iter().map(|r| r.line.points[0]).collect();
+        let xs: Vec<f64> = at[..5].iter().map(|p| p[0]).collect();
+        let ys: Vec<f64> = at[5..].iter().map(|p| p[1]).collect();
+        // The map from axis value to pixel is a division and a product: equal to a hundredth of a pixel-millionth.
+        let close = |got: &[f64], want: [f64; 5], what: &str| {
+            assert!(
+                got.len() == 5 && got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-9),
+                "{what}: {got:?}"
+            );
+        };
+        close(
+            &xs,
+            [50.0, 150.0, 250.0, 350.0, 450.0],
+            "the vertical lines' x",
+        );
+        close(
+            &ys,
+            [270.0, 210.0, 150.0, 90.0, 30.0],
+            "the horizontal lines' y",
+        );
+        assert!(
+            got.iter().all(|r| r.label.is_none()),
+            "a grid line is labelled"
+        );
+    }
+
+    #[test]
+    fn the_grid_is_at_round_axis_values() {
+        let library = Library::default();
+        check_lines(&|axes, clip| grid_requests(&library, axes, clip));
+        rejects("a grid with the axes reversed", || {
+            check_lines(&|[h, v], clip| {
+                let flip = |a: &Axis| Axis {
+                    low: a.high,
+                    high: a.low,
+                    ..a.clone()
+                };
+                grid_requests(&library, &[flip(h), flip(v)], clip)
+            })
+        });
+    }
+
+    fn check_thinning(lines: &dyn Fn(&[Axis; 2], Rect) -> Vec<Request>) {
+        let clip = Rect::from_min_max(pos2(0.0, 0.0), pos2(450.0, 300.0));
+        let got = lines(&axes(-5.0, 5.0), clip);
+        let xs: Vec<f64> = got
+            .iter()
+            .filter(|r| r.line.points[0][0] == r.line.points[1][0])
+            .map(|r| r.line.points[0][0])
+            .collect();
+        let least = xs
+            .windows(2)
+            .map(|w| w[1] - w[0])
+            .fold(f64::INFINITY, f64::min);
+        assert!(least >= 12.0, "two grid lines {least} points apart");
+    }
+
+    #[test]
+    fn a_wide_window_steps_the_grid_up() {
+        let library = Library::default();
+        check_thinning(&|axes, clip| grid_requests(&library, axes, clip));
+        rejects("a grid that keeps the mock-up's step at any width", || {
+            check_thinning(&|axes, clip| {
+                // The same lines at 0.1 whatever the window: a hundred of them across ten units.
+                let one = grid_requests(&library, &super::grid::axes(-0.25, 0.25), clip);
+                let step = f64::from(clip.width()) / (axes[0].high - axes[0].low) * 0.1;
+                (0..100)
+                    .map(|k| Request {
+                        line: engine::render::lines::polyline::Polyline::open(vec![
+                            [k as f64 * step, 0.0],
+                            [k as f64 * step, 300.0],
+                        ]),
+                        ..one[0].clone()
+                    })
+                    .collect()
+            })
+        });
+    }
+
+    fn ground() -> FigureGround {
+        // 2 × 2 samples, rows from the top: red, green / blue, a transparent one.
+        FigureGround {
+            rect: [0.25, 0.25, 0.75, 0.75],
+            size: [2, 2],
+            rgba: vec![
+                255, 0, 0, 255, 0, 255, 0, 255, //
+                0, 0, 255, 255, 9, 9, 9, 0,
+            ],
+            background: [1, 2, 3],
+        }
+    }
+
+    fn check_ground(at: &dyn Fn(&FigureGround, [f64; 2]) -> [u8; 3]) {
+        let g = ground();
+        assert_eq!(at(&g, [0.3, 0.7]), [255, 0, 0], "top left");
+        assert_eq!(at(&g, [0.7, 0.7]), [0, 255, 0], "top right");
+        assert_eq!(at(&g, [0.3, 0.3]), [0, 0, 255], "bottom left");
+        assert_eq!(at(&g, [0.7, 0.3]), [1, 2, 3], "a transparent sample");
+        assert_eq!(at(&g, [0.1, 0.1]), [1, 2, 3], "past the tile");
+    }
+
+    #[test]
+    fn the_ground_is_the_tiles_sample_where_the_tile_is() {
+        check_ground(&|g, v| g.at(v));
+        rejects("a lookup with rows from the bottom", || {
+            check_ground(&|g, v| g.at([v[0], 1.0 - v[1]]))
+        });
+    }
+}
+
+/// The contour sets over the field. Pass criteria, written before the run: on a 5 × 4 field whose `E` is the sample's
+/// column, the level 1.5 is one vertical line at sample position x = 1.5, which a 500 × 400 point figure showing the
+/// tile's whole rectangle draws at x = 200 (the samples are cells: the centre of column 0 is a tenth of the width in)
+/// and, from the bottom row, at y = 350; a hidden set and a set whose expression names nothing draw no line; the
+/// all-lines entry shows or hides every line, and its count is the sets shown, the grid and the axes.
+mod contours {
+    use crate::explore::lines::{extract_sets, to_screen, Act, LinesState};
+    use crate::side::FigureScalars;
+    use crate::tests::support::rejects;
+    use eframe::egui::{pos2, Rect};
+
+    fn scalars() -> FigureScalars {
+        let (w, h) = (5, 4);
+        FigureScalars {
+            id: 1,
+            rect: [0.0, 0.0, 1.0, 1.0],
+            size: [w, h],
+            names: vec!["E", "virial"],
+            columns: vec![
+                (0..w * h).map(|i| (i % w) as f64).collect(),
+                vec![1.0; w * h],
+            ],
+        }
+    }
+
+    fn check_mapping(to_screen: &dyn Fn([f64; 2]) -> [f64; 2]) {
+        let sets = {
+            let mut state = LinesState::default();
+            state.sets.truncate(1);
+            state.sets[0].levels = engine::render::lines::model::Levels::List(vec![1.5]);
+            state.sets
+        };
+        let contours = extract_sets(&sets, &scalars());
+        assert_eq!(contours[0].len(), 1, "one line at the level");
+        let at = to_screen([1.5, 0.0]);
+        assert_eq!(at, [200.0, 350.0], "the line's screen point");
+    }
+
+    #[test]
+    fn a_contour_is_drawn_where_its_level_is() {
+        let clip = Rect::from_min_max(pos2(0.0, 0.0), pos2(500.0, 400.0));
+        let span = [0.0, 0.0, 1.0, 1.0];
+        check_mapping(&|p| to_screen(p, &scalars(), clip, span));
+        rejects("samples taken as points, not cells", || {
+            check_mapping(&|p| to_screen([p[0] - 0.5, p[1] - 0.5], &scalars(), clip, span))
+        });
+    }
+
+    /// The two sets over the field, the first hidden or not; `ignore` is the control: visibility not read.
+    fn check_sets(hide: bool, ignore: bool) {
+        let mut state = LinesState::default();
+        state.sets[0].levels = engine::render::lines::model::Levels::List(vec![1.5]);
+        state.sets[0].visible = !hide || ignore;
+        let drawn = extract_sets(&state.sets, &scalars());
+        assert_eq!(drawn[0].is_empty(), hide, "a hidden set drew");
+        state.sets[1].expr = "nothing".to_owned();
+        assert!(
+            extract_sets(&state.sets, &scalars())[1].is_empty(),
+            "an unknown name drew"
+        );
+    }
+
+    #[test]
+    fn hidden_and_unreadable_sets_draw_nothing() {
+        check_sets(false, false);
+        check_sets(true, false);
+        rejects("a set drawn though hidden", || check_sets(true, true));
+    }
+
+    #[test]
+    fn all_lines_show_and_hide_together() {
+        let mut state = LinesState::default();
+        assert_eq!(
+            state.count(true),
+            2 + 1 + 1,
+            "two sets, the grid and the axes"
+        );
+        assert_eq!(state.count(false), 3);
+        state.apply(&Act::Set(0));
+        assert_eq!(state.count(false), 2);
+        state.apply(&Act::All);
+        assert!(!state.visible);
+        assert_eq!(state.count(true), 0, "hidden, nothing counts");
+        state.apply(&Act::All);
+        assert!(state.visible);
+        rejects("a count that ignores the axes", || {
+            assert_eq!(LinesState::default().count(false), 2);
+        });
+    }
+}
+
 // --- The hover: the trajectory under the cursor, traced on the figure --------------------------------------------------
 //
 // Pass criteria, written before the runs. The side is the real one over the stored 16 × 16 frame of the start view,

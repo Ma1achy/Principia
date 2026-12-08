@@ -206,6 +206,8 @@ pub struct TopBar<'a> {
     pub home_dimmed: Option<&'static str>,
     /// Why the last gesture was refused, which the status line then says alone.
     pub refused: Option<&'static str>,
+    /// The line system's settings, which Overlays ▾ shows.
+    pub lines: &'a crate::explore::lines::LinesState,
 }
 
 /// Draws the top bar in `rect`, recording what its controls ask for in `actions` and where they are in `keyboard`.
@@ -309,7 +311,7 @@ pub fn show(
     let (overlays, _) = MenuButton::from_button(Button::new(overlays))
         .config(config)
         .ui(&mut bar, |ui| {
-            crate::explore::overlays_menu::show(ui, set, keyboard, actions)
+            crate::explore::overlays_menu::show(ui, set, bar_state.lines, keyboard, actions)
         });
     keyboard.place_widget("overlays", &overlays);
     for (id, name) in [

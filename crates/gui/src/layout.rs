@@ -30,9 +30,9 @@ const COMPASS_RIGHT: f32 = 531.0;
 const LEGEND_LEFT: f32 = 1463.0;
 
 /// The height of the horizontal axis labels' strip under the figure, in points (a look choice, R-390).
-pub const AXIS_X_H: f32 = 16.0;
+pub const AXIS_X_H: f32 = 28.0;
 /// The width of the vertical axis labels' strip left of the figure, in points (a look choice, R-390).
-pub const AXIS_Y_W: f32 = 16.0;
+pub const AXIS_Y_W: f32 = 36.0;
 /// The height of the figure's header strip, the chrome above the plot that holds its badges, in points: one line of
 /// the body font with its padding (a look choice).
 pub const HEADER_H: f32 = 20.0;

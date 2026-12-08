@@ -533,7 +533,7 @@ pub fn shoot_real(
     canvas: &dyn Canvas,
     screen: &str,
     shaders: crate::shaders::Shaders,
-    tile_overlay: bool,
+    (tile_overlay, grid, lines): (bool, bool, crate::explore::lines::LinesState),
     check: Option<&crate::device::Check>,
     light: bool,
     hover: bool,
@@ -542,9 +542,11 @@ pub fn shoot_real(
     if let Some(check) = check {
         app = app.with_device_check(check);
     }
-    if tile_overlay {
+    app.lines = lines;
+    if tile_overlay || grid {
         let overlays = engine::contract::render_state::Overlays {
-            tile_bounds: true,
+            tile_bounds: tile_overlay,
+            grid,
             ..Default::default()
         };
         app.set_field(engine::contract::set_field::SetField {
@@ -801,6 +803,10 @@ pub struct Args {
     pub shaders: Option<std::path::PathBuf>,
     /// The real engine's tile resolution `N` to shoot with its debug overlay on; none shoots the opening tile.
     pub tile: Option<usize>,
+    /// The real engine's screenshot with the chart grid on (`--grid on`).
+    pub grid: bool,
+    /// The line system's state for the real engine's screenshot: the contour sets (`--lines`) and the axes (`--axes`).
+    pub lines: (Option<String>, Option<String>),
     /// The real engine's screenshot in the light theme (`--theme light`), for the screenshots; the app is dark.
     pub light: bool,
 }
@@ -808,8 +814,9 @@ pub struct Args {
 impl Args {
     /// Parses `args`; `--steps` may be empty or left out, and each flag is given once.
     pub fn parse(args: &[String]) -> Result<Self, String> {
-        let (mut screen, mut steps, mut out, mut shaders, mut tile, mut theme) =
-            (None, None, None, None, None, None);
+        let (mut screen, mut steps, mut out, mut shaders, mut tile, mut theme, mut grid) =
+            (None, None, None, None, None, None, None);
+        let (mut lines, mut axes) = (None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let slot = match flag.as_str() {
@@ -819,6 +826,9 @@ impl Args {
                 "--shaders" => &mut shaders,
                 "--tile" => &mut tile,
                 "--theme" => &mut theme,
+                "--grid" => &mut grid,
+                "--lines" => &mut lines,
+                "--axes" => &mut axes,
                 other => return Err(format!("capture: unknown argument `{other}`")),
             };
             let value = it
@@ -840,6 +850,12 @@ impl Args {
             steps: Step::parse_list(steps.as_deref().unwrap_or(""))?,
             out: out.ok_or("capture: --out is required")?.into(),
             shaders: shaders.map(Into::into),
+            grid: match grid.as_deref() {
+                None | Some("off") => false,
+                Some("on") => true,
+                Some(other) => return Err(format!("capture: --grid is on or off, not `{other}`")),
+            },
+            lines: (lines, axes),
             light: match theme.as_deref() {
                 None | Some("dark") => false,
                 Some("light") => true,

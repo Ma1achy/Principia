@@ -2098,7 +2098,11 @@ mod view_values {
     }
 
     fn mock() -> Rig<MockSide> {
-        Rig::new(App::new(MockSide::new(MockEngine::frozen(), None), FORMAT))
+        let mut app = App::new(MockSide::new(MockEngine::frozen(), None), FORMAT);
+        // The tests that read the axis labels read the Ends only setting's.
+        app.lines
+            .set_axes(engine::render::lines::axes::Preset::EndsOnly);
+        Rig::new(app)
     }
 
     impl<S: EngineSide> Rig<S> {

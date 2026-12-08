@@ -14,9 +14,10 @@ use engine::contract::sim_config::Plane;
 use super::support::{click, frame_texts, headless, keys_on, mock_app, press, rejects, shapes};
 use crate::app::{Actions, App};
 use crate::capture::{render_frame, Shot, FORMAT};
+use crate::explore::lines::Act;
 use crate::explore::overlays_menu::{
     self, activate, count_on, flag, shortcut_label, shortcut_of, shortcut_presses, toggled,
-    ALL_OFF, GROUPS, SAVE_DEFAULT, SHORTCUT_KEYS, TOGGLES,
+    ALL_LINES, ALL_OFF, AXES, GROUPS, SAVE_DEFAULT, SET_IDS, SHORTCUT_KEYS, TOGGLES,
 };
 use crate::headless::Headless;
 use crate::layout::Layout;
@@ -151,7 +152,7 @@ fn mock_tile_bounds_menu_entries_act() {
         *flag(&mut o, TOGGLES.len()) = true;
     });
     assert!(past.is_err(), "flag 15 exists");
-    // The groups hold the fifteen, five, four, three and two.
+    // The groups hold the fifteen: nine, four and two.
     assert_eq!(GROUPS.iter().map(|(_, n)| n).sum::<usize>(), TOGGLES.len());
     // Save as default keeps the set, and all off through the menu clears it in one SetField.
     let (mut app, mut h) = fresh();
@@ -193,12 +194,52 @@ fn mock_tile_bounds_menu_is_reached_by_the_keys() {
     );
     let tree = app.keyboard.tree(engine::contract::view_ui::Mode::Explore);
     let mut want: Vec<&str> = TOGGLES.iter().map(|(id, _)| *id).collect();
+    want.extend(overlays_menu::line_entries());
     want.extend([ALL_OFF.0, SAVE_DEFAULT.0]);
     assert_eq!(tree.children(Some(overlays_menu::MENU)), want);
     rejects("the menu's entries in another order", || {
         let mut other = want.clone();
         other.swap(0, 1);
         assert_eq!(tree.children(Some(overlays_menu::MENU)), other)
+    });
+}
+
+/// The line system's entries in Overlays ▾. Pass criteria, written before the run: Enter on `lines_all` is `Act::All`,
+/// on `lines_set_i` is `Act::Set(i)`, on each `lines_axes_*` entry is `Act::Axes` of the preset its row names, and the
+/// menu's all-lines row carries `LinesState::count` for the grid as it stands.
+#[test]
+fn the_lines_entries_in_overlays_act_as_their_rows_say() {
+    fn check(act: &dyn Fn(&str) -> Vec<Act>) {
+        assert_eq!(act(ALL_LINES.0), vec![Act::All]);
+        for (i, id) in SET_IDS.into_iter().enumerate() {
+            assert_eq!(act(id), vec![Act::Set(i)], "{id}");
+        }
+        for (id, _, preset) in AXES {
+            assert_eq!(act(id), vec![Act::Axes(preset)], "{id}");
+        }
+    }
+    let run = |id: &str| {
+        let mut actions = Actions::default();
+        activate(id, &Overlays::default(), &mut actions);
+        actions.lines
+    };
+    check(&run);
+    rejects("two axes entries swapped", || {
+        check(&|id| match id {
+            "lines_axes_sparse" => run("lines_axes_dense"),
+            "lines_axes_dense" => run("lines_axes_sparse"),
+            other => run(other),
+        })
+    });
+
+    let (mut app, mut h) = fresh();
+    click(&mut h, &mut app, "Overlays ▾ 0");
+    let texts = frame_texts(&mut h, &mut app);
+    let row = format!("{} ({})", ALL_LINES.1, app.lines.count(false));
+    let has = |want: &str| assert!(texts.iter().any(|t| t == want), "no `{want}` in {texts:?}");
+    has(&row);
+    rejects("a count that is not the lines' own", || {
+        has(&format!("{} ({})", ALL_LINES.1, app.lines.count(false) + 1))
     });
 }
 
@@ -1386,15 +1427,13 @@ mod time_and_tiles {
     // --- Overlays ▾ --------------------------------------------------------------------------------------
 
     /// §G2's toggles, by group, as words each entry must carry.
-    const G2_GROUPS: [&[&str]; 4] = [
+    const G2_GROUPS: [&[&str]; 3] = [
         &[
             "tile bounds",
             "depth colouring",
             "priority heatmap",
             "refine_flagged",
             "split / merge",
-        ],
-        &[
             "substep density",
             "substep-cap hits",
             "NaN / invalid",
@@ -1415,7 +1454,7 @@ mod time_and_tiles {
         norm(a).contains(&norm(b))
     }
 
-    /// The menu's texts, top to bottom, hold §G2's fourteen toggles in order and in their four groups (a heading before
+    /// The menu's texts, top to bottom, hold §G2's fourteen toggles in order and in their three groups (a heading before
     /// each group), then all off and save as default.
     fn check_menu(texts: &[String]) {
         let mut pos = 0;

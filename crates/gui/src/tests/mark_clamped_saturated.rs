@@ -70,9 +70,9 @@ fn mark_clamped_saturated_is_off_by_default_and_flips_alone() {
         .iter()
         .position(|(id, _)| *id == ID)
         .expect("the toggle");
-    let chart: usize = GROUPS[..2].iter().map(|(_, n)| n).sum();
+    let chart: usize = GROUPS[..1].iter().map(|(_, n)| n).sum();
     assert!(
-        (chart..chart + GROUPS[2].1).contains(&i),
+        (chart..chart + GROUPS[1].1).contains(&i),
         "in the Chart group"
     );
     let flipped = toggled(&Overlays::default(), i);

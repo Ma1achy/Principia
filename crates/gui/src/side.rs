@@ -67,6 +67,17 @@ pub trait EngineSide {
     /// has no tile.
     fn set_tile_resolution(&mut self, _n: usize) {}
 
+    /// The colours under the figure's lines (`explore::lines`): the tile's outcome colours over `background`;
+    /// `None` where there is no field to read.
+    fn figure_ground(&self, _background: [u8; 3]) -> Option<FigureGround> {
+        None
+    }
+
+    /// The starting-state quantities of the tile's samples for the contour sets; `None` where the records hold none.
+    fn figure_scalars(&self) -> Option<FigureScalars> {
+        None
+    }
+
     /// Where the tile drawn is on the figure and what it is, for the debug overlay; `None` where there is none.
     fn tile_overlay(&self) -> Option<TileOverlay> {
         None
@@ -262,6 +273,53 @@ pub struct CacheUse {
     pub bytes: usize,
     /// The budget in bytes.
     pub budget: usize,
+}
+
+/// The figure's colours as the lines over it read them: the tile's field as 8-bit sRGB over a background.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FigureGround {
+    /// The tile's rectangle in the figure's `(s, t)`, `[s₀, t₀, s₁, t₁]`.
+    pub rect: [f64; 4],
+    /// The tile's samples across and up.
+    pub size: [usize; 2],
+    /// The samples as RGBA8, rows from the top; alpha 0 is a sample the canvas background shows through.
+    pub rgba: Vec<u8>,
+    /// The canvas background.
+    pub background: [u8; 3],
+}
+
+impl FigureGround {
+    /// The sRGB colour at the figure point `view`: the nearest sample's inside the tile, the background elsewhere.
+    pub fn at(&self, view: [f64; 2]) -> [u8; 3] {
+        let [s0, t0, s1, t1] = self.rect;
+        let (fx, fy) = ((view[0] - s0) / (s1 - s0), (view[1] - t0) / (t1 - t0));
+        if !(0.0..1.0).contains(&fx) || !(0.0..1.0).contains(&fy) {
+            return self.background;
+        }
+        let x = ((fx * self.size[0] as f64) as usize).min(self.size[0] - 1);
+        // The samples are rows from the top; `t` is up.
+        let row = self.size[1] - 1 - ((fy * self.size[1] as f64) as usize).min(self.size[1] - 1);
+        let k = 4 * (row * self.size[0] + x);
+        match self.rgba.get(k..k + 4) {
+            Some(&[r, g, b, a]) if a != 0 => [r, g, b],
+            _ => self.background,
+        }
+    }
+}
+
+/// The starting-state quantities the contours read, one value per field sample: the descriptor each record holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FigureScalars {
+    /// Which payload the samples are of: a contour set is evaluated again when it changes.
+    pub id: u64,
+    /// The tile's rectangle in the figure's `(s, t)`, `[s₀, t₀, s₁, t₁]`.
+    pub rect: [f64; 4],
+    /// The tile's samples across and up.
+    pub size: [usize; 2],
+    /// The quantities' names, as an expression writes them.
+    pub names: Vec<&'static str>,
+    /// Each quantity's samples, rows from the bottom (`t` up); NaN where a record has no value.
+    pub columns: Vec<Vec<f64>>,
 }
 
 /// The figure as the app draws it (R-406; R-467 D2): its viewport's size in physical pixels, the shown rect's placement
@@ -1061,6 +1119,26 @@ impl EngineSide for RealSide {
                 budget: self.cache.budget(),
             },
         })
+    }
+
+    fn figure_ground(&self, background: [u8; 3]) -> Option<FigureGround> {
+        let drawn = self.drawn.as_ref()?;
+        let canvas = self.canvas.as_ref()?;
+        let (size, rgba) = canvas.ground();
+        Some(FigureGround {
+            rect: self.view_map(drawn).rect_in_view(drawn.grid.rect()),
+            size,
+            rgba,
+            background,
+        })
+    }
+
+    fn figure_scalars(&self) -> Option<FigureScalars> {
+        let drawn = self.drawn.as_ref()?;
+        let canvas = self.canvas.as_ref()?;
+        let mut scalars = canvas.scalars()?;
+        scalars.rect = self.view_map(drawn).rect_in_view(drawn.grid.rect());
+        Some(scalars)
     }
 
     fn recompute(&mut self) {

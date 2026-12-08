@@ -656,9 +656,11 @@ fn check_badge(
     figure: egui::Rect,
     others: &[egui::Rect],
 ) {
+    // The Manifold view's preset box reads the same text, so the badge is the topmost of them.
     let (_, badge) = rects
         .iter()
-        .find(|(t, _)| t == text)
+        .filter(|(t, _)| t == text)
+        .min_by(|a, b| a.1.min.y.total_cmp(&b.1.min.y))
         .unwrap_or_else(|| panic!("no badge {text:?}"));
     assert!(
         badge.max.y <= figure.min.y + 0.5,

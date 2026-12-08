@@ -1,0 +1,384 @@
+//! Contour extraction (principia_lines.md §4.3, §4.4): the levels of a set, and marching squares on a grid of values
+//! with linear interpolation along the cell edges. A saddle cell is resolved by the cell-centre value, a cell with a
+//! non-finite corner yields no segment, and the segments are joined into polylines so dashes and labels run along
+//! the whole line.
+//!
+//! Points come out in grid units: sample `(i, j)` is at `[i, j]`. Joining is by the identity of the cell edge a
+//! point is on, never by comparing coordinates, so two segments that share an edge always join.
+
+use std::collections::HashMap;
+
+use super::model::Levels;
+use super::polyline::Pt;
+
+/// Values on a regular grid, `size[0]` columns by `size[1]` rows, row-major; `None` where the quantity has no value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grid {
+    pub size: [usize; 2],
+    pub values: Vec<Option<f64>>,
+}
+
+impl Grid {
+    fn at(&self, i: usize, j: usize) -> Option<f64> {
+        self.values[j * self.size[0] + i]
+    }
+
+    /// The least and greatest value on the grid; `None` where it has none.
+    pub fn range(&self) -> Option<[f64; 2]> {
+        self.values
+            .iter()
+            .flatten()
+            .fold(None, |r: Option<[f64; 2]>, &v| {
+                Some(r.map_or([v, v], |[lo, hi]| [lo.min(v), hi.max(v)]))
+            })
+    }
+}
+
+/// The levels of a set over the values in view `[low, high]`: `Count(n)` spreads `n` evenly with both ends included
+/// (a single level sits in the middle), `Step` takes the multiples of its step from its start that fall in range, and
+/// `List` is as given. `log` spaces a count geometrically; it needs a positive range and falls back to linear.
+pub fn levels(spec: &Levels, log: bool, range: [f64; 2]) -> Vec<f64> {
+    let [low, high] = range;
+    match spec {
+        Levels::List(v) => v.clone(),
+        Levels::Count(n) => {
+            let n = *n as usize;
+            let t = |k: usize| {
+                if n == 1 {
+                    0.5
+                } else {
+                    k as f64 / (n - 1) as f64
+                }
+            };
+            if log && low > 0.0 && high > 0.0 {
+                let (a, b) = (libm::log(low), libm::log(high));
+                (0..n).map(|k| libm::exp(a + t(k) * (b - a))).collect()
+            } else {
+                (0..n).map(|k| low + t(k) * (high - low)).collect()
+            }
+        }
+        Levels::Step { start, step } => {
+            if step.is_nan() || *step <= 0.0 || !low.is_finite() || !high.is_finite() {
+                return Vec::new();
+            }
+            let first = libm::ceil((low - start) / step - 1e-9) as i64;
+            let last = libm::floor((high - start) / step + 1e-9) as i64;
+            (first..=last)
+                .take(10_000)
+                .map(|k| start + k as f64 * step)
+                .collect()
+        }
+    }
+}
+
+/// A cell edge: horizontal `(0, i, j)` between samples `(i, j)` and `(i + 1, j)`, vertical `(1, i, j)` between `(i, j)`
+/// and `(i, j + 1)`.
+type Edge = (u8, usize, usize);
+
+fn point(grid: &Grid, level: f64, e: Edge) -> Pt {
+    let (kind, i, j) = e;
+    let (a, b) = if kind == 0 {
+        ((i, j), (i + 1, j))
+    } else {
+        ((i, j), (i, j + 1))
+    };
+    let (va, vb) = (
+        grid.at(a.0, a.1).unwrap_or(level),
+        grid.at(b.0, b.1).unwrap_or(level),
+    );
+    let t = if vb == va {
+        0.5
+    } else {
+        (level - va) / (vb - va)
+    };
+    [
+        a.0 as f64 + t * (b.0 - a.0) as f64,
+        a.1 as f64 + t * (b.1 - a.1) as f64,
+    ]
+}
+
+/// The segments of the cell with lower-left sample `(i, j)`, as pairs of edges.
+fn cell(grid: &Grid, level: f64, i: usize, j: usize) -> Vec<(Edge, Edge)> {
+    let corners = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+    let mut v = [0.0; 4];
+    for (k, (x, y)) in corners.iter().enumerate() {
+        match grid.at(*x, *y) {
+            Some(value) => v[k] = value,
+            None => return Vec::new(),
+        }
+    }
+    let high = v.map(|x| x >= level);
+    let bottom: Edge = (0, i, j);
+    let right: Edge = (1, i + 1, j);
+    let top: Edge = (0, i, j + 1);
+    let left: Edge = (1, i, j);
+    let index = high
+        .iter()
+        .enumerate()
+        .fold(0, |acc, (k, h)| acc | (usize::from(*h) << k));
+    match index {
+        0 | 15 => Vec::new(),
+        1 | 14 => vec![(left, bottom)],
+        2 | 13 => vec![(bottom, right)],
+        3 | 12 => vec![(left, right)],
+        4 | 11 => vec![(right, top)],
+        6 | 9 => vec![(bottom, top)],
+        7 | 8 => vec![(left, top)],
+        // The saddles: corners 0 and 2 high (5), or 1 and 3 high (10). The centre value decides whether the high
+        // corners are joined across the cell or kept apart.
+        5 | 10 => {
+            let centre = v.iter().sum::<f64>() / 4.0 >= level;
+            let joined = centre == (index == 5);
+            if joined {
+                vec![(left, top), (bottom, right)]
+            } else {
+                vec![(left, bottom), (right, top)]
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The contour polylines of `grid` at `level`, in grid units. A closed contour is returned closed.
+pub fn extract(grid: &Grid, level: f64) -> Vec<(Vec<Pt>, bool)> {
+    let [w, h] = grid.size;
+    let mut segments: Vec<(Edge, Edge)> = Vec::new();
+    for j in 0..h.saturating_sub(1) {
+        for i in 0..w.saturating_sub(1) {
+            segments.extend(cell(grid, level, i, j));
+        }
+    }
+    // Each edge is shared by at most two segments, the cell either side of it.
+    let mut at_edge: HashMap<Edge, Vec<usize>> = HashMap::new();
+    for (k, (a, b)) in segments.iter().enumerate() {
+        at_edge.entry(*a).or_default().push(k);
+        at_edge.entry(*b).or_default().push(k);
+    }
+    let mut used = vec![false; segments.len()];
+    let mut out = Vec::new();
+    let other = |k: usize, e: Edge| {
+        let (a, b) = segments[k];
+        if a == e {
+            b
+        } else {
+            a
+        }
+    };
+    let next = |used: &[bool], e: Edge| {
+        at_edge
+            .get(&e)
+            .and_then(|ks| ks.iter().copied().find(|k| !used[*k]))
+    };
+    // Open chains start at an edge with one segment; whatever is left afterwards is a closed loop.
+    let mut order: Vec<usize> = (0..segments.len()).collect();
+    order.sort_by_key(|k| {
+        let (a, b) = segments[*k];
+        let ends = at_edge[&a].len().min(at_edge[&b].len());
+        usize::from(ends > 1)
+    });
+    for start in order {
+        if used[start] {
+            continue;
+        }
+        used[start] = true;
+        let (a, b) = segments[start];
+        let (mut head, mut tail) = (vec![a], b);
+        let mut chain = vec![];
+        let mut closed = false;
+        loop {
+            chain.push(tail);
+            match next(&used, tail) {
+                Some(k) => {
+                    used[k] = true;
+                    tail = other(k, tail);
+                }
+                None => break,
+            }
+            if tail == a && chain.len() > 1 {
+                chain.push(tail);
+                closed = true;
+                break;
+            }
+        }
+        if !closed {
+            // Extend backwards from the first edge too.
+            let mut front = a;
+            while let Some(k) = next(&used, front) {
+                used[k] = true;
+                front = other(k, front);
+                head.push(front);
+            }
+            head.reverse();
+        }
+        let edges: Vec<Edge> = head.into_iter().chain(chain).collect();
+        let mut points: Vec<Pt> = edges.iter().map(|e| point(grid, level, *e)).collect();
+        if closed {
+            points.pop();
+        }
+        out.push((points, closed));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lines::expr::Expr;
+    use validation::negative_control;
+
+    /// A grid of `expr` over `x` in `[-1, 1]` and `y` in `[-1, 1]`, `n` samples each way, with the chart's `h` and
+    /// `v` as the variables.
+    fn field(src: &str, n: usize) -> Grid {
+        let e = Expr::parse(src, &["h", "v"]).unwrap();
+        let at = |k: usize| -1.0 + 2.0 * k as f64 / (n - 1) as f64;
+        let values = (0..n * n)
+            .map(|k| e.eval(&[at(k % n), at(k / n)]))
+            .collect();
+        Grid {
+            size: [n, n],
+            values,
+        }
+    }
+
+    /// A contour of `h` at `level` lies on the axis: every vertex is at the grid column where `h = level`. The
+    /// expression is `src`, so a contour of `h + 0.001` is checked against the axis of `h`.
+    fn exact(src: &str) {
+        let n = 21;
+        let g = field(src, n);
+        let level = 0.5;
+        let lines = extract(&g, level);
+        assert_eq!(lines.len(), 1, "one vertical line");
+        // `h = 0.5` is at grid x = (0.5 + 1) / 2 · (n − 1) = 15.
+        let want = (level + 1.0) / 2.0 * (n - 1) as f64;
+        for p in &lines[0].0 {
+            assert!(
+                (p[0] - want).abs() < 1e-9,
+                "the contour is {} samples off the tick",
+                (p[0] - want).abs()
+            );
+        }
+    }
+
+    #[test]
+    fn contour_exactness() {
+        exact("h");
+    }
+
+    negative_control!(
+        contour_exactness,
+        "a contour of h + 0.001 is off the tick",
+        expected = "samples off the tick",
+        exact("h + 0.001")
+    );
+
+    /// With a NaN in the middle of the field, no vertex is within a cell of it; without it the contour runs through.
+    fn gap(inject: bool) {
+        let n = 21;
+        let mut g = field("h", n);
+        let hole = (15, 10);
+        if inject {
+            g.values[hole.1 * n + hole.0] = None;
+        }
+        let lines = extract(&g, 0.5);
+        let near =
+            |p: &Pt| (p[0] - hole.0 as f64).abs() < 1.0 && (p[1] - hole.1 as f64).abs() < 1.0;
+        let touching = lines.iter().flat_map(|l| &l.0).filter(|p| near(p)).count();
+        assert_eq!(touching, 0, "the contour runs through the missing sample");
+        // A gap splits the line in two rather than shortening it.
+        assert_eq!(lines.len(), 2, "two pieces either side of the gap");
+    }
+
+    #[test]
+    fn contour_totality() {
+        gap(true);
+    }
+
+    negative_control!(
+        contour_totality,
+        "no NaN injected: the contour runs through the sample",
+        expected = "runs through the missing sample",
+        gap(false)
+    );
+
+    /// A circle is one closed polyline, and the saddle of `h·v` is resolved by its centre value.
+    type Loops = Vec<(Vec<Pt>, bool)>;
+    type LevelsFn<'a> = &'a dyn Fn(&Levels, bool, [f64; 2]) -> Vec<f64>;
+
+    fn joined(cut: &dyn Fn(Loops) -> Loops) {
+        let g = field("h^2 + v^2", 41);
+        let lines = cut(extract(&g, 0.25));
+        assert_eq!(lines.len(), 1, "one loop");
+        assert!(lines[0].1, "the loop is closed");
+        // Every vertex is on the circle of radius 0.5 within the interpolation's error.
+        for p in &lines[0].0 {
+            let (x, y) = (p[0] / 40.0 * 2.0 - 1.0, p[1] / 40.0 * 2.0 - 1.0);
+            assert!((libm::hypot(x, y) - 0.5).abs() < 2e-3);
+        }
+    }
+
+    #[test]
+    fn contour_joins() {
+        joined(&|lines| lines);
+        // The saddle `h·v` at level 0 has two lines crossing at the origin, a cross, not four pieces.
+        let g = field("h * v + 0.0001", 21);
+        let lines = extract(&g, 0.0);
+        assert_eq!(lines.len(), 2, "the two branches of the saddle");
+    }
+
+    negative_control!(
+        contour_joins,
+        "the edges left as separate two-point pieces, as when no edge is joined to the next",
+        expected = "one loop",
+        joined(&|lines| {
+            lines
+                .into_iter()
+                .flat_map(|(pts, _)| {
+                    pts.windows(2)
+                        .map(|w| (w.to_vec(), false))
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        })
+    );
+
+    fn check_levels(levels: LevelsFn) {
+        assert_eq!(
+            levels(&Levels::Count(5), false, [0.0, 1.0]),
+            [0.0, 0.25, 0.5, 0.75, 1.0],
+            "levels by count"
+        );
+        assert_eq!(levels(&Levels::Count(1), false, [0.0, 2.0]), [1.0]);
+        let step = Levels::Step {
+            start: 0.0,
+            step: 0.5,
+        };
+        assert_eq!(
+            levels(&step, false, [0.2, 1.6]),
+            [0.5, 1.0, 1.5],
+            "levels by step"
+        );
+        assert_eq!(
+            levels(&Levels::List(vec![3.0, 1.0]), false, [0.0, 1.0]),
+            [3.0, 1.0]
+        );
+        let l = levels(&Levels::Count(3), true, [1.0, 100.0]);
+        assert!((l[1] - 10.0).abs() < 1e-9, "log levels");
+    }
+
+    #[test]
+    fn contour_levels() {
+        check_levels(&levels);
+    }
+
+    negative_control!(
+        contour_levels,
+        "a count spaced over n intervals, so the top level falls short of the range's end",
+        expected = "levels by count",
+        check_levels(&|spec, log, range| match spec {
+            Levels::Count(n) if !log => (0..*n)
+                .map(|k| range[0] + (range[1] - range[0]) * f64::from(k) / f64::from(*n))
+                .collect(),
+            _ => levels(spec, log, range),
+        })
+    );
+}

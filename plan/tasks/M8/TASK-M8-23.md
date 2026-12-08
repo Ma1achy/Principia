@@ -7,7 +7,7 @@
 - **Size:** ~250 lines
 
 ## Goal
-The Display window holds the fixed last stages (the Print graph in style's place; display scale, gamut clamp, colour-vision simulation) and the overlay cursor crosshair (the grid, t_end contours and class edges are Lines ▾ presets, TASK-M8-50). There is no global display bar on Explore or Stain: these controls are reachable only from the Display window and the Overlays menu.
+The Display window holds the fixed last stages (the Print graph in style's place; display scale, gamut clamp, colour-vision simulation) and the overlay cursor crosshair (the grid, t_end contours and class edges are Overlays ▾'s lines groups presets, TASK-M8-50). There is no global display bar on Explore or Stain: these controls are reachable only from the Display window and the Overlays menu.
 
 ## References
 - `docs/gui/design/GUI_DESIGN_NOTES.md` § "04 Windows"
@@ -27,7 +27,7 @@ The Display window holds the fixed last stages (the Print graph in style's place
 
 ## Notes
 - TASK-M6-28 builds the Display window's frame on the mock engine; this task depends on it.
-- The requirement reads "The Display window must offer the overlay cursor crosshair; the grid, the t_end contours and the class edges are Lines ▾ presets", so the Display window's one overlay is the cursor crosshair.
+- The requirement reads "The Display window must offer the overlay cursor crosshair; the grid, the t_end contours and the class edges are Overlays ▾'s lines groups presets", so the Display window's one overlay is the cursor crosshair.
 - The Print panel itself is TASK-M8-68's; the Display window's last stages read Print graph in style's place, then display scale, gamut clamp and colour-vision simulation.
 - This task is built on the mock engine, on spare agent slots, never holding up the physics chain, and merges once its reviews pass and CI is green without waiting for the gates of M3 to M6. A control that needs a contract field adds it as the corpus names it, with the conformance suite re-run on both engines. TASK-M8-94 wires it to the real engine, re-running every acceptance line here on the real engine with the conformance suite on both. The PR description has a "What to try" section: the clicks and keys that show what changed, on `cargo run -p gui --features mock`.
 - This task builds on the track's Display window frame (TASK-M6-28) on the mock; TASK-M8-08 moves to TASK-M8-94.

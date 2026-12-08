@@ -39,4 +39,4 @@ Overlays ▾ holds §G2's grouped toggles (Quadtree, Debug, Chart, Trace) with A
 - Definitions written here: the Tier-3 record in §12.1, and the stores of the overlay default set and the saved views in §G2 and §G9. Each doc change carries the porting rule's "Removed lines" note and the physics reviewer's approval.
 - TASK-M6-27 builds Overlays ▾ on the mock engine, with the tile-bounds overlay on the mock's fake quads; this task depends on it and wires every overlay to its tier on the real engine, keeping every requirement it closes.
 - Forbidden region stays, off by default, hatching exactly the not-a-system pixels and the `decode_failed` samples; NaN / invalid pixels draws only while a debug view is the figure, dimmed otherwise.
-- The Chart group has no grid and the Stain group no t_end contours or class edges: these are Lines ▾ presets (TASK-M8-50).
+- The Chart group has no grid and the Stain group no t_end contours or class edges: these are Overlays ▾'s lines groups presets (TASK-M8-50).

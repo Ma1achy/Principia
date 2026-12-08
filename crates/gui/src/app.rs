@@ -122,6 +122,8 @@ pub struct App<S: EngineSide> {
     clock: Clock,
     /// Whether the egui layer is shown (F3).
     pub shown: bool,
+    /// The line system's settings: the contour sets, the axes and whether the lines show.
+    pub lines: explore::lines::LinesState,
     /// The quality settings: the device tier the check chose.
     pub quality: engine::contract::quality::QualitySettings,
     /// The device prompt's labels and values while it is up: nothing computes until its OK.
@@ -224,6 +226,8 @@ pub struct Actions {
     pub home: bool,
     /// The fill View's row chose (R-468 E4): `ViewUI`'s, so no `SetField`.
     pub f3_fill: Option<engine::contract::view_ui::F3Fill>,
+    /// What Overlays ▾ asked for: display settings the app holds, never the engine.
+    pub lines: Vec<explore::lines::Act>,
 }
 
 impl<S: EngineSide> App<S> {
@@ -239,6 +243,7 @@ impl<S: EngineSide> App<S> {
             view: initial_view(),
             clock: Clock::new(),
             shown: true,
+            lines: Default::default(),
             quality: Default::default(),
             device_prompt: None,
             console_open: errored,
@@ -889,6 +894,7 @@ impl<S: EngineSide> App<S> {
                 home_dimmed: (!explore::manifold_view::reset::home_enabled(at))
                     .then(|| explore::manifold_view::reset::dimmed_because(at)),
                 refused: None,
+                lines: &self.lines,
             },
             &mut self.keyboard,
             &mut actions,
@@ -1180,12 +1186,22 @@ impl<S: EngineSide> App<S> {
         );
         let span = layout.span(true);
         let sim = &self.snapshot.sim;
-        explore::axis_labels::show(ui, layout.axis_x, layout.axis_y, canvas, &sim.plane, span);
+        let ticks = self.lines.visible && !self.lines.axes.ends_only;
+        if !ticks {
+            explore::axis_labels::show(ui, layout.axis_x, layout.axis_y, canvas, &sim.plane, span);
+        }
         let chart = explore::manifold_view::View::read(sim).name();
         let off = !engine::contract::links::off_default(&sim.links).is_empty();
         let text = explore::badge::text(&chart, &sim.links);
         let tooltip = explore::badge::tooltip(&sim.links);
         explore::badge::show(ui, layout.header, &text, off, tooltip);
+        if ticks {
+            // The strips' share of the ticks; the figure's layer draws the share over the figure.
+            let axes = explore::axis_labels::axes_over(&sim.plane, span);
+            for strip in [layout.axis_x, layout.axis_y] {
+                explore::lines::paint_axes(&self.lines, &ui.painter_at(strip), canvas, &axes);
+            }
+        }
         // The splitters' handles, after the panels, so they take the pointer at the boundaries; a double-click resets
         // one, and the layout is saved (R-462 J3, J5).
         let resets = crate::layout::splitters(ui, layout);
@@ -1859,6 +1875,9 @@ impl<S: EngineSide> App<S> {
         if let Some(fill) = actions.f3_fill {
             self.view.f3_fill = fill;
         }
+        for act in &actions.lines {
+            self.lines.apply(act);
+        }
         if actions.shortcuts {
             self.keyboard.shortcuts_open = true;
         }
@@ -1939,6 +1958,26 @@ impl<S: EngineSide> App<S> {
             .layer_painter(LayerId::new(Order::Middle, Id::new("figure")))
             .with_clip_rect(clip);
         painter.add(callback);
+        let grid = self.snapshot.render.overlays.grid;
+        if let Some(ground) = self.side.figure_ground([r, g, b]) {
+            let axes = explore::axis_labels::axes_over(&self.snapshot.sim.plane, drawn.span);
+            let scalars = self.side.figure_scalars();
+            explore::lines::paint_figure(
+                &self.lines,
+                &painter,
+                clip,
+                drawn.span,
+                &axes,
+                grid,
+                (&ground, scalars.as_ref()),
+            );
+        }
+        // The part of the ticks that lies over the figure (inside, across and framed ticks and inside labels) goes on
+        // the figure's layer, above its lines; the rest, in the strips beside it, is the panel's (see `show`).
+        if shown && self.lines.visible && !self.lines.axes.ends_only {
+            let axes = explore::axis_labels::axes_over(&self.snapshot.sim.plane, drawn.span);
+            explore::lines::paint_axes(&self.lines, &painter, layout.figure, &axes);
+        }
         if self.is_open(Window::Measure) {
             self.dimension.paint(&painter, layout.field);
         }
