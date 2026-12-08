@@ -136,18 +136,20 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - The fixed-k chart: rigid rotation at a chosen virial coefficient over D₁₁ ∪ D₁₂, a chart and builder axes
   (TASK-M2-78)
 - The binary-plus-single scattering chart, with f_col and Heggie & Sweatman 1991 alongside (TASK-M2-79)
-- The Mikkola–Hietarinta (R, θ) free-fall chaos chart (MH89-1): its definition, their eq. 7, read from the held
-  paper on the page, then a registry row with a closed inverse where one exists, and a preset; with no readable
+- The Mikkola–Hietarinta collinear (R, θ) chart (MH89-1), the one-dimensional problem at a fixed energy: its
+  definition, their eq. 7, read from the held paper on the page, then a registry row with a closed inverse where one exists, and a preset; with no readable
   definition in a held source, the task stops and reports what is missing (TASK-M2-110)
 - The collinear-perpendicular Jacobi plane (a, c; L) behind the Three Body Orbits atlas's BHH orbits: its
   definition read from a held source, Janković, Dmitrašinović & Šuvakov 2020 first (its 99 L ≠ 0 orbits printed as
   (a, c)), then a registry row and a preset, never a value from atlas-params.json; with no readable definition in
   a held source, the task stops and reports what is missing (TASK-M2-111)
-- Isosceles families with matched velocities, which the fixed-k chart does not define: the definition read from a
-  held source, then a registry row and a preset; with no readable definition in a held source, the task stops and
-  reports what is missing (TASK-M2-112)
+- Isosceles families with matched velocities, which the fixed-k chart does not define: the planar isosceles
+  problem (two equal masses mirrored across an axis, the third on it, velocities mirrored), from Zare & Chesley
+  1998 eq. 11 if that is what it defines, then a registry row and a preset; otherwise the task stops and reports
+  what eq. 11 is (TASK-M2-112)
 - The Šuvakov-plane chart, at equal masses and at the eight values of m₃, defined and built, with GPU parity as
-  the one baked pair (TASK-M9-40)
+  the one baked pair; unequal m₃ by zero total momentum (v₃ = −2v/m₃) if that is all it takes, else from Li, Li &
+  Liao 2018 if held, never from an unattributed table; otherwise the unequal part stops (TASK-M9-40)
 - Named L ≠ 0 outcome presets: one on the (L_z, E) chart and one on the latent or mass-simplex chart at a fixed
   L ≠ 0, each showing outcome, escaper and t_end per pixel, with the escape criterion in its provenance
   (TASK-M2-113)
