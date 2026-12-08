@@ -72,6 +72,12 @@ pub trait EngineSide {
     /// The time source the app's clock reads; `None` holds the clock.
     fn time_source(&mut self) -> Option<&mut dyn TimeSource>;
 
+    /// The region of the figure `view = [s₀, t₀, s₁, t₁]` as the engine measures it: clipped to the tile the figure
+    /// draws; none where the side draws no tile, or the view leaves nothing of it.
+    fn measure_region(&self, _view: [f64; 4]) -> Option<RegionKey> {
+        None
+    }
+
     /// The profiler trace, schema v1 (R-56), the Profiler window shows; `None` when the engine side has none.
     fn trace(&self) -> Option<&Trace>;
 
@@ -129,6 +135,19 @@ pub trait EngineSide {
     /// under the sim key as it stands and read at the playhead, as the hover's sample is: what the Trajectory panel's
     /// pin re-integrates (R-453 D1, D5). `None` when the engine side has none.
     fn compute_ic(&mut self, ic: &Latent, at: [f64; 2]) -> Option<Sample>;
+}
+
+/// A region of the figure to measure, as the side resolves it: the sim key it is computed under and where it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RegionKey {
+    /// The key the tile the region is read from was computed under.
+    pub sim: SimConfig,
+    /// The region in the plane's own coordinates, `[u₀, v₀, u₁, v₁]`, clipped to the tile.
+    pub plane: [f64; 4],
+    /// The same region on the figure's `(s, t)` coordinates, `[s₀, t₀, s₁, t₁]`.
+    pub view: [f64; 4],
+    /// Whether the region is marched on worker threads.
+    pub parallel: bool,
 }
 
 /// What the tile debug overlay draws: each tile of the grid, where it is on the figure and what state it is in.
@@ -872,6 +891,34 @@ impl EngineSide for RealSide {
                     .as_ref()
                     .and_then(crate::real::stepped::Stepped::progress)
             })
+    }
+
+    fn measure_region(&self, view: [f64; 4]) -> Option<RegionKey> {
+        // The region is clipped to the drawn grid; with no canvas yet the figure is the key's own plane, unmoved: the root tile.
+        let (map, tile) = match &self.drawn {
+            Some(drawn) => (self.view_map(drawn), drawn.grid.rect()),
+            None => (ViewMap::identity(), Tile::root(1).rect()),
+        };
+        let a = map.view_to_plane([view[0], view[1]]);
+        let b = map.view_to_plane([view[2], view[3]]);
+        let plane = [
+            a[0].min(b[0]).max(tile[0]),
+            a[1].min(b[1]).max(tile[1]),
+            a[0].max(b[0]).min(tile[2]),
+            a[1].max(b[1]).min(tile[3]),
+        ];
+        if plane[2] <= plane[0] || plane[3] <= plane[1] {
+            return None;
+        }
+        Some(RegionKey {
+            sim: self
+                .anchor
+                .clone()
+                .unwrap_or_else(|| self.store.sim().clone()),
+            plane,
+            view: map.rect_in_view(plane),
+            parallel: cfg!(not(target_arch = "wasm32")),
+        })
     }
 
     fn time_source(&mut self) -> Option<&mut dyn TimeSource> {

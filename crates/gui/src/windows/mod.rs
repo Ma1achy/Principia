@@ -1,6 +1,6 @@
 //! The dev GUI's windows (render_gui_spec §G5, §G7, §G8, §G12; GUI_DESIGN_NOTES § "03 Chart builder", § "04 Windows",
 //! § "05 Inspector", § "12 Console"; R-390, ORDER item 5): Run, Chart builder, Export & share, Display, Profiler,
-//! Console, the Decoder and the Inspector's frame, one registry of eight that the Windows menu lists and every opener reads.
+//! Console, the Decoder and the Inspector's frame, one registry of nine that the Windows menu lists and every opener reads.
 //!
 //! **The window rule** (render_gui_spec §G3; R-405, R-409): an open window is a scope outside the big scopes' Tab
 //! order that takes the focus when it opens, on its first section's first element, in navigation mode; Tab and
@@ -28,6 +28,7 @@ pub mod decoder;
 pub mod display;
 pub mod export;
 pub mod inspector;
+pub mod measure;
 pub mod place;
 pub mod profiler;
 pub mod quality;
@@ -58,9 +59,9 @@ pub struct Entry {
     pub close: ScopeId,
 }
 
-/// The eight windows, in the Windows menu's order: Run, Profiler, Export & share, Display and Console, then the Chart
+/// The nine windows, in the Windows menu's order: Run, Profiler, Export & share, Display and Console, then the Chart
 /// builder, the Decoder and the Inspector.
-pub const REGISTRY: [Entry; 8] = [
+pub const REGISTRY: [Entry; 9] = [
     Entry {
         window: Window::Run,
         scope: run::WINDOW,
@@ -125,6 +126,14 @@ pub const REGISTRY: [Entry; 8] = [
         menu_entry: "windows_inspector",
         close: "inspector_close",
     },
+    Entry {
+        window: Window::Measure,
+        scope: measure::WINDOW,
+        name: "Measure",
+        title: measure::TITLE,
+        menu_entry: "windows_measure",
+        close: "measure_close",
+    },
 ];
 
 /// The registry's entry for `window`.
@@ -171,6 +180,7 @@ pub fn register(tree: &mut ScopeTree) {
     chart_builder::register(tree);
     decoder::register(tree);
     inspector::register(tree);
+    measure::register(tree);
     for e in REGISTRY.iter().filter(|e| e.window != Window::Console) {
         tree.register(Some(e.scope), Scope::control(e.close, CLOSE_LABEL));
     }
@@ -191,9 +201,12 @@ pub fn rect(window: Window, layout: &Layout) -> Rect {
     match window {
         Window::Profiler | Window::ChartBuilder => layout.manifold_view,
         // Over the Trajectory panel, so the Chart section's Links row and the figure's badge stay in view.
-        Window::Run | Window::Export | Window::Display | Window::Inspector | Window::Decoder => {
-            layout.trajectory
-        }
+        Window::Run
+        | Window::Export
+        | Window::Display
+        | Window::Inspector
+        | Window::Decoder
+        | Window::Measure => layout.trajectory,
         Window::Console => layout.console,
     }
 }

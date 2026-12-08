@@ -156,6 +156,8 @@ pub struct App<S: EngineSide> {
     pub trajectory: explore::trajectory::Scratch,
     /// The Stain editor's own state.
     pub stain: stain::Scratch,
+    /// The Measure tool: its region and count.
+    pub dimension: crate::dimension::Tool,
     /// What the engine says of the selected node's controls.
     pub standings: stain::standing::Standings,
     /// Your shaders' folder; none unless given ([`App::with_shaders`]).
@@ -253,6 +255,7 @@ impl<S: EngineSide> App<S> {
             manifold: Default::default(),
             trajectory: Default::default(),
             stain: Default::default(),
+            dimension: Default::default(),
             standings: Default::default(),
             shaders: Shaders::default(),
             on_stain: false,
@@ -622,6 +625,14 @@ impl<S: EngineSide> App<S> {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.side.work();
+        if self.is_open(Window::Measure) {
+            self.dimension.follow(&self.snapshot.sim);
+            if self.dimension.run() {
+                ctx.request_repaint();
+            }
+        } else {
+            self.dimension.clear();
+        }
         let down = ctx.input(|i| i.pointer.any_down());
         if self.hold.is_none() && down {
             self.hold = Some(self.fresh_key());
@@ -1100,15 +1111,22 @@ impl<S: EngineSide> App<S> {
             .path
             .last()
             .is_some_and(|f| f == explore::FIGURE);
-        let pin = explore::manifold_view::navigate::figure(
-            ui,
-            canvas,
-            field,
-            focused_figure,
-            &self.snapshot,
-            &mut self.manifold,
-            out,
-        );
+        // The Measure tool owns the figure's drag while its window is open: no pan or zoom under it.
+        let pin = if self.is_open(Window::Measure) {
+            self.dimension
+                .gesture(ui, canvas, field, &self.side, &self.snapshot.sim);
+            None
+        } else {
+            explore::manifold_view::navigate::figure(
+                ui,
+                canvas,
+                field,
+                focused_figure,
+                &self.snapshot,
+                &mut self.manifold,
+                out,
+            )
+        };
         if let Some(at) = pin {
             self.pin_at(at);
         }
@@ -1685,6 +1703,7 @@ impl<S: EngineSide> App<S> {
                 held = true;
             }
             let w = &mut self.windows;
+            let dimension = &mut self.dimension;
             let snapshot = &self.snapshot;
             let still = windows::frame(
                 ctx,
@@ -1710,6 +1729,7 @@ impl<S: EngineSide> App<S> {
                         }
                     }
                     Window::Display => windows::display::show(ui, keys, &mut w.display),
+                    Window::Measure => windows::measure::show(ui, keys, dimension),
                     Window::ChartBuilder => {
                         let view = windows::chart_builder::View {
                             plane: &snapshot.sim.plane,
@@ -1899,6 +1919,9 @@ impl<S: EngineSide> App<S> {
             .layer_painter(LayerId::new(Order::Middle, Id::new("figure")))
             .with_clip_rect(clip);
         painter.add(callback);
+        if self.is_open(Window::Measure) {
+            self.dimension.paint(&painter, layout.field);
+        }
         if self.snapshot.render.overlays.tile_bounds {
             if let Some(tile) = self.side.tile_overlay() {
                 explore::tile_overlay::paint(&painter, &tile, layout.window, drawn.placement, clip);

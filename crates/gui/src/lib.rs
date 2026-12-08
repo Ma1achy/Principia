@@ -13,6 +13,7 @@ pub mod cli;
 pub mod clock;
 pub mod defaults;
 pub mod device;
+pub mod dimension;
 pub mod dispatch;
 pub mod explore;
 #[cfg(not(target_arch = "wasm32"))]

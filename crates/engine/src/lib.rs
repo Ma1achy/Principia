@@ -253,6 +253,7 @@ pub mod field;
 
 /// The field service: the sim key in, frames out, stale work cancelled.
 pub mod field_service;
+pub mod measure;
 
 /// The tile: one quad of the slice plane's frame at a texel resolution, and the mappings between the view, the plane, the
 /// quad's UV and its texels.

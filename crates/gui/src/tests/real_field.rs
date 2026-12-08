@@ -530,3 +530,143 @@ mod tile_screen {
         });
     }
 }
+
+// ---- Measure on the real engine. -----------------------------------------------------------------------------------
+//
+// Pass criteria, written before the runs:
+// - With the Measure window closed a drag on the figure places no region; open, the same drag places one, the sim key
+//   unmoved. Control: the closed drag judged as having placed a region.
+// - The count the app runs over the dragged region ends with a fit equal, bit for bit, to `engine::measure`'s own
+//   count of the region the side resolved, at the same levels; the window writes `D = … ± …`. Control: a fit whose
+//   dimension is 0.1 off.
+// - Closing the window drops the region. Control: a window left open keeps it.
+
+mod measure_tool {
+    use eframe::egui::{Event, Modifiers, PointerButton, Pos2};
+    use engine::contract::view_ui::Window;
+    use engine::measure::{BoxCounter, Region, Settings};
+
+    use crate::app::App;
+    use crate::headless::Headless;
+    use crate::layout::Layout;
+    use crate::side::{EngineSide, RealSide};
+    use crate::tests::support::{frame_texts, headless, rejects};
+
+    const LEVELS: u32 = 2;
+    const HORIZON: f64 = 6.0;
+
+    fn drag(h: &mut Headless, app: &mut App<RealSide>, from: Pos2, to: Pos2) {
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let _ = h.frame(app, vec![Event::PointerMoved(from)]);
+        let _ = h.frame(app, vec![button(from, true)]);
+        for k in 1..=4 {
+            let at = from + (to - from) * (k as f32 / 4.0);
+            let _ = h.frame(app, vec![Event::PointerMoved(at)]);
+        }
+        let _ = h.frame(app, vec![button(to, false)]);
+    }
+
+    fn settle(h: &mut Headless, app: &mut App<RealSide>) {
+        for frame in 0..100_000 {
+            let _ = h.frame(app, Vec::new());
+            if !app.dimension.running() {
+                return;
+            }
+            assert!(frame < 99_999, "the count never finished");
+        }
+    }
+
+    fn square(h: &Headless) -> (Pos2, Pos2) {
+        let figure = Layout::new(h.screen(), h.pixels_per_point()).field;
+        let side = figure.width().min(figure.height()) * 0.9;
+        let from = figure.center() - eframe::egui::vec2(side, side) / 2.0;
+        (from, from + eframe::egui::vec2(side, side))
+    }
+
+    fn check_placed(app: &App<RealSide>, placed: bool) {
+        assert_eq!(app.dimension.has_region(), placed, "a region placed");
+    }
+
+    #[test]
+    fn measure_runs_on_the_real_engine_over_a_dragged_region() {
+        let (mut sim, render) = crate::real::start();
+        sim.horizon.t = HORIZON;
+        let mut app = App::new(RealSide::new(sim, render), crate::capture::FORMAT);
+        let mut h = headless();
+        let _ = h.frame(&mut app, Vec::new());
+        let (from, to) = square(&h);
+        // Closed: the drag is the figure's pan.
+        drag(&mut h, &mut app, from, to);
+        check_placed(&app, false);
+        rejects("a region placed with the window closed", || {
+            check_placed(&app, true)
+        });
+        // Open: the same drag places a region and moves nothing.
+        let ctx = h.ctx.clone();
+        app.open_window(&ctx, Window::Measure, None);
+        app.dimension.levels = LEVELS;
+        let _ = h.frame(&mut app, Vec::new());
+        let sim = app.snapshot().sim.clone();
+        drag(&mut h, &mut app, from, to);
+        check_placed(&app, true);
+        assert_eq!(app.snapshot().sim.clone(), sim, "the drag moved the view");
+        settle(&mut h, &mut app);
+        // A finished count asks for no further frame: an open window must not hold the app at a continuous repaint.
+        let again = app.dimension.run();
+        assert!(!again, "a finished count still asks for a repaint");
+        // Control: what a finished count answered when it kept asking.
+        let kept_asking = true;
+        rejects("a finished count asking for a repaint", || {
+            assert!(!kept_asking, "a finished count still asks for a repaint");
+        });
+        let reading = app.dimension.reading();
+        eprintln!(
+            "points {:?} samples {} failure {:?}",
+            reading.points, reading.samples, reading.failure
+        );
+        let fit = reading.fit.expect("a fit over the dragged region");
+        let plane = reading.plane.expect("the region");
+        let key = app
+            .side()
+            .measure_region([0.0, 0.0, 1.0, 1.0])
+            .expect("a key");
+        let direct = |plane: [f64; 4]| {
+            let settings = Settings {
+                levels: LEVELS,
+                ..Settings::default()
+            };
+            let mut counter = BoxCounter::new(settings);
+            let mut region = Region::new(&key.sim, plane, counter.settings().base, true);
+            loop {
+                if let Some(done) = counter.step(&mut region, 4096).expect("a count") {
+                    return done.fit.expect("a fit");
+                }
+            }
+        };
+        assert_eq!(fit, direct(plane), "the app's count is the engine's");
+        rejects("another dimension", || {
+            let mut other = fit;
+            other.dimension += 0.1;
+            assert_eq!(other, direct(plane), "the app's count is the engine's");
+        });
+        let texts = frame_texts(&mut h, &mut app);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with("D = ") && t.contains(" ± ")),
+            "no `D = … ± …` in {texts:?}"
+        );
+        // Closing the window leaves the tool.
+        app.close_window(&ctx, Window::Measure);
+        let _ = h.frame(&mut app, Vec::new());
+        check_placed(&app, false);
+        rejects("a region kept after the window closed", || {
+            check_placed(&app, true)
+        });
+    }
+}

@@ -545,7 +545,10 @@ sequences, measurement and research tools, the browser build and the release che
 - Export & share window: image with pxpack, state snapshot and share link, present mode (04_windows.png)
   (TASK-M8-32)
 - Import picture, saved views, and record a time sweep (09_importrecord.png) (TASK-M8-33)
-- Measure: boundary dimension on a dragged region (10_measure.png) (TASK-M8-34)
+- Measure: the box-counting dimension of the outcome boundaries in a square dragged on the figure, shown with its
+  fit and its standard error in the Measure window (10_measure.png), on the real engine natively and, where the platform allows, in the browser (the browser build is not yet run);
+  the uncertainty-exponent method, the threshold sweep, the matched N / 2N pair, Export CSV and Keep region follow
+  (TASK-M8-34)
 - Research (v2): periodic-orbit seeding, Newton refinement, catalogue comparison (11_research.png) (TASK-M8-35)
 - Research (v2): continuation, Poincaré return map, side by side with linked views (11_research.png) (TASK-M8-36)
 - Browser build (v1 web): the wasm engine in a Web Worker on an OffscreenCanvas, the main-thread shell, coi-

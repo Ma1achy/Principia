@@ -1828,6 +1828,17 @@ tool. The side panel shows:
 - Export CSV, Keep region, and **Make a result…** of the kept region (R-572; gui review 5627122883 of PR #283, G5,
   applied per R-369). *Was:* "Export CSV, Keep region."
 
+**What is built: the box count.** The square is limited to the tile the figure draws. Level 0 is a `32 × 32` grid of
+the region, each cell one simulation at its centre; each finer level halves the cells and is sampled only in the
+children of the boundary cells above it and of their 8 neighbours (`engine::measure`). A cell is a boundary cell where
+its outcome class differs from a neighbour's. `D` is the slope of `ln N` on `ln (1/ε)` over the levels, with the fit's
+uncertainty, the larger of the points' scatter about the line (with Student's `t`) and the slope's movement when the
+coarsest or the finest point is dropped, shown as `—` below five points: measured, a three-point fit of a real region
+read 1.673 ± 0.010 and its five-point fit 1.735. Four levels below level 0 (five points) is the default. The default
+classifier is the outcome class. The validation fixture is the edges of the holes of the Sierpiński carpet, whose
+dimension is `ln 8 / ln 3 ≈ 1.8928`, and a straight boundary, whose dimension is 1. The count runs a share of each
+frame, the same stepped count in the native and the browser build.
+
 **The measurement path owns `FULL_RETENTION`** (scheduler_contract Part 5, bit 4): a uniform grid with every sample kept
 (R-39).
 

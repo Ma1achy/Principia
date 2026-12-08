@@ -18,7 +18,7 @@ pub const CAPTURE: &str = "capture.png";
 /// The file the names are written to, in the output directory.
 pub const NAMES: &str = "names.json";
 /// The screens the capture mode renders.
-pub const SCREENS: &[&str] = &["01_main", "02_stain"];
+pub const SCREENS: &[&str] = &["01_main", "02_stain", "10_measure"];
 /// The capture's size: 01_main.png's, in pixels.
 pub const SIZE: [u32; 2] = [2160, 1350];
 /// The capture's pixels per point, set to match the artboard's text (the gui reviewer's, recorded in the PR).
@@ -561,7 +561,39 @@ pub fn shoot_real(
         let _ = headless.frame(&mut app, Vec::new());
         app.shaders.wait();
     }
+    if screen == "10_measure" {
+        measure_region(&mut app, &mut headless);
+    }
     render_frame_on(canvas, &mut app, &mut headless)
+}
+
+/// The Measure screen: the window open, a square dragged over the middle of the figure, the count run to its end.
+fn measure_region(app: &mut crate::app::App<crate::side::RealSide>, headless: &mut Headless) {
+    let ctx = headless.ctx.clone();
+    app.open_window(&ctx, engine::contract::view_ui::Window::Measure, None);
+    app.dimension.levels = 4;
+    let _ = headless.frame(app, Vec::new());
+    let field = crate::layout::Layout::new(headless.screen(), PIXELS_PER_POINT).field;
+    let side = field.width().min(field.height()) * 0.4;
+    let from = field.center() - egui::vec2(side, side) / 2.0;
+    let to = from + egui::vec2(side, side);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let _ = headless.frame(app, vec![egui::Event::PointerMoved(from)]);
+    let _ = headless.frame(app, vec![button(from, true)]);
+    for k in 1..=4 {
+        let at = from + (to - from) * (k as f32 / 4.0);
+        let _ = headless.frame(app, vec![egui::Event::PointerMoved(at)]);
+    }
+    let _ = headless.frame(app, vec![button(to, false)]);
+    while app.dimension.running() {
+        let _ = headless.frame(app, Vec::new());
+    }
+    let _ = headless.frame(app, Vec::new());
 }
 
 /// Runs one more frame of `app` on `headless` (at [`SIZE`] and [`PIXELS_PER_POINT`]) with no input and renders it

@@ -49,6 +49,7 @@ pub fn min_size(window: Window) -> Vec2 {
         Window::Display => vec2(260.0, 200.0),
         Window::Profiler => vec2(280.0, 240.0),
         Window::Inspector => vec2(376.0, 240.0),
+        Window::Measure => vec2(280.0, 240.0),
         Window::Console => Vec2::ZERO,
     }
 }
