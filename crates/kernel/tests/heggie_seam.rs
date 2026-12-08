@@ -37,7 +37,7 @@ use kernel::decode::Ic;
 #[cfg(feature = "controls")]
 use kernel::driver::advance::AdvanceReal;
 use kernel::driver::advance::{Advance, AdvanceParams, Advanced, Cadence, Reached};
-use kernel::driver::carried::Carried;
+use kernel::driver::carried::{Carried, Resume};
 use kernel::driver::substep::NsubThresholds;
 use kernel::driver::wrapper::{
     integrate_carrying, integrate_resumed_carrying, integrate_with, WrapperReal, WrapperUniforms,
@@ -1471,4 +1471,127 @@ negative_control!(
         let refused = s == Selection::Production(Occupant::Kdk) && matches!(c, Choice::Heggie(_));
         (!refused).then(|| Pair::select(s, c))
     })
+);
+
+// ── bounded_calls_are_one_call ─────────────────────────────────────────────────────────────────────────────────
+
+/// logH × RK4.
+type LogHRk4 = Composed<Rk4, LogH<LhValues<false>>>;
+
+/// The steps a bounded call takes: small enough that every sync interval of [`bounded_calls_are_one_call`] pauses
+/// several times, and prime, so a pause does not fall on a boundary of the march's own.
+const BOUND: u32 = 7;
+
+/// `A`'s call through the seam in bounded pieces: [`Advance::advance_work`] again with the same `Resume` until it is
+/// not paused, `damage` run on the `Resume` between pieces. The concatenated pieces are the one call.
+fn pieces<A: Advance, R: P>(
+    state: &State<R>,
+    i: u32,
+    params: &AdvanceParams<R>,
+    cadence: &mut Counting,
+    carried: &mut Carried<R>,
+    damage: fn(&mut Resume<R>),
+) -> (Advanced<R>, Reached) {
+    let mut resume = Resume::<R>::idle();
+    loop {
+        let (out, reached, paused) = A::advance_work(
+            state,
+            &Geom::new(&state.m, &state.r),
+            i,
+            i + 1,
+            params,
+            cadence,
+            carried,
+            BOUND,
+            &mut resume,
+        );
+        if !paused {
+            return (out, reached);
+        }
+        damage(&mut resume);
+    }
+}
+
+fn whole_pieces<A: Advance, R: P>(
+    state: &State<R>,
+    i: u32,
+    params: &AdvanceParams<R>,
+    cadence: &mut Counting,
+    carried: &mut Carried<R>,
+) -> (Advanced<R>, Reached) {
+    pieces::<A, R>(state, i, params, cadence, carried, |_| {})
+}
+
+/// A pause that loses the interval's current state: the next piece reads another slot's number there (a control's).
+#[cfg(feature = "controls")]
+fn losing_state<A: Advance, R: P>(
+    state: &State<R>,
+    i: u32,
+    params: &AdvanceParams<R>,
+    cadence: &mut Counting,
+    carried: &mut Carried<R>,
+) -> (Advanced<R>, Reached) {
+    pieces::<A, R>(state, i, params, cadence, carried, |r| {
+        r.cur[0] = r.cur[1];
+    })
+}
+
+/// A pause that loses the interval's entry size (a control's).
+#[cfg(feature = "controls")]
+fn losing_entry<A: Advance, R: P>(
+    state: &State<R>,
+    i: u32,
+    params: &AdvanceParams<R>,
+    cadence: &mut Counting,
+    carried: &mut Carried<R>,
+) -> (Advanced<R>, Reached) {
+    pieces::<A, R>(state, i, params, cadence, carried, |r| {
+        r.entry = R::default();
+    })
+}
+
+fn check_pieces<A: Advance, R: P>(call: SeamCall<R>) {
+    // 1/16 is half a sync interval: a call never spans two boundaries, which `advance_work` requires.
+    let want = seamed::<R>(seam::<A, R>, 1.0 / 16.0, 16);
+    let got = seamed::<R>(call, 1.0 / 16.0, 16);
+    assert_eq!(
+        (
+            bits(&got.state),
+            got.carried.steps,
+            got.carried.x.map(b::<R>)
+        ),
+        (
+            bits(&want.state),
+            want.carried.steps,
+            want.carried.x.map(b::<R>)
+        ),
+        "bounded calls differ from the one call"
+    );
+}
+
+/// The criterion, written before the run: Heggie, Aarseth–Zare and logH, each × RK4, at f64 and f32, sixteen calls of Burrau at
+/// `dt_macro` 1/16, each call taken in pieces of [`BOUND`] steps, equal the one call in the state's bits, the running
+/// step total and the carried buffer. No tolerance.
+#[test]
+fn bounded_calls_are_one_call() {
+    check_pieces::<HgRk4, f64>(whole_pieces::<HgRk4, f64>);
+    check_pieces::<HgRk4, f32>(whole_pieces::<HgRk4, f32>);
+    check_pieces::<AzRk4, f64>(whole_pieces::<AzRk4, f64>);
+    check_pieces::<AzRk4, f32>(whole_pieces::<AzRk4, f32>);
+    check_pieces::<LogHRk4, f64>(whole_pieces::<LogHRk4, f64>);
+    check_pieces::<LogHRk4, f32>(whole_pieces::<LogHRk4, f32>);
+}
+
+negative_control!(
+    bounded_calls_are_one_call,
+    "a pause that loses the interval's current state",
+    expected = "bounded calls differ from the one call",
+    check_pieces::<HgRk4, f64>(losing_state::<HgRk4, f64>)
+);
+
+negative_control!(
+    bounded_calls_are_one_call_entry,
+    "a pause that loses the interval's entry size",
+    expected = "bounded calls differ from the one call",
+    check_pieces::<AzRk4, f64>(losing_entry::<AzRk4, f64>)
 );

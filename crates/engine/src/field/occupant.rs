@@ -32,7 +32,7 @@ use kernel::regularisation::logh::LogH;
 use kernel::regularisation::pairs::PairTable;
 use kernel::regularisation::{Composed, NoRegularisation};
 
-use super::record::{Grid, Sampled};
+use super::record::Grid;
 use super::FieldError;
 use crate::contract::sim_config::{EscapeRule, Integrator, Regularisation, Stepper};
 use crate::first_slice::HeggieRk4;
@@ -102,8 +102,8 @@ pub fn check_gpu(integrator: Integrator) -> Result<(), OccupantRefused> {
     }
 }
 
-/// One sample's march under a bound occupant: [`super::record::sample_under`] at its type.
-pub type SampleFn = fn(
+/// One sample begun, not marched: a [`super::record::Slot`], the unit every dispatch advances.
+pub type StartFn = fn(
     EscapeRule,
     &Grid,
     &kernel::decode::Ic<f32>,
@@ -111,28 +111,14 @@ pub type SampleFn = fn(
     CollisionRadius,
     bool,
     bool,
-) -> Sampled<kernel::driver::carried::Carried<f32>>;
-
-/// [`SampleFn`] with a tap watching the march ([`super::record::sample_tapped`]).
-pub type TracedFn = fn(
-    EscapeRule,
-    &Grid,
-    &kernel::decode::Ic<f32>,
-    Option<kernel::decode::Degenerate>,
-    CollisionRadius,
-    bool,
-    bool,
-    &mut dyn super::record::Tap,
-) -> Sampled<kernel::driver::carried::Carried<f32>>;
+) -> super::record::Slot;
 
 /// An occupant bound to its type: its march, and whether it samples on its own sync grid (`Advance::OWN_SAMPLING`),
 /// which decides the grid the march counts on ([`Grid::of`]).
 #[derive(Clone, Copy)]
 pub struct Bound {
-    /// The march.
-    pub march: SampleFn,
-    /// The same march with a tap watching it: the hover trace's.
-    pub traced: TracedFn,
+    /// The sample begun as a resumable slot ([`super::record::start`]): the march every dispatch advances.
+    pub start: StartFn,
     /// The f64 march of the bound type, `computeIC`'s, watched: the hover line's.
     pub march64: fn(
         &kernel::decode::Ic<f64>,
@@ -152,10 +138,9 @@ impl fmt::Debug for Bound {
 }
 
 /// The occupant `A` bound.
-pub fn bound<A: Advance>() -> Bound {
+pub fn bound<A: Advance + 'static>() -> Bound {
     Bound {
-        march: super::record::sample_under::<A>,
-        traced: super::record::sample_tapped::<A>,
+        start: super::record::start::<A>,
         march64: crate::hover::path::march64::<A>,
         own_sampling: A::OWN_SAMPLING,
     }

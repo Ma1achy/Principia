@@ -136,6 +136,28 @@ pub trait Regularisation {
     ) -> (Advanced<R>, Reached) {
         Self::advance_reaching::<S, R, C>(state, geom, t_now, t_target, params, cadence)
     }
+
+    /// The pair's bounded `ADVANCE` ([`Advance::advance_work`]). This default runs the whole call: a regularisation
+    /// whose interval can be paused overrides it.
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    fn advance_work<S: Stepper, R: AdvanceReal, C: Cadence<R>>(
+        state: &State<R>,
+        geom: &Geom<R>,
+        t_now: u32,
+        t_target: u32,
+        params: &AdvanceParams<R>,
+        cadence: &mut C,
+        carried: &mut crate::driver::carried::Carried<R>,
+        work: u32,
+        resume: &mut crate::driver::carried::Resume<R>,
+    ) -> (Advanced<R>, Reached, bool) {
+        let _ = (work, resume);
+        let (out, reached) = Self::advance_carrying::<S, R, C>(
+            state, geom, t_now, t_target, params, cadence, carried,
+        );
+        (out, reached, false)
+    }
 }
 
 /// `none`: no regularisation. The pair with a stepper is the stepper itself (Part 2b: "The `none` pairs are separable,
@@ -161,6 +183,23 @@ impl Regularisation for NoRegularisation {
         cadence: &mut C,
     ) -> Advanced<R> {
         <S as Advance>::advance(state, geom, t_now, t_target, params, cadence)
+    }
+
+    #[inline]
+    fn advance_work<S: Stepper, R: AdvanceReal, C: Cadence<R>>(
+        state: &State<R>,
+        geom: &Geom<R>,
+        t_now: u32,
+        t_target: u32,
+        params: &AdvanceParams<R>,
+        cadence: &mut C,
+        carried: &mut crate::driver::carried::Carried<R>,
+        work: u32,
+        resume: &mut crate::driver::carried::Resume<R>,
+    ) -> (Advanced<R>, Reached, bool) {
+        <S as Advance>::advance_work(
+            state, geom, t_now, t_target, params, cadence, carried, work, resume,
+        )
     }
 }
 
@@ -219,5 +258,22 @@ impl<S: Stepper, G: Regularisation> Advance for Composed<S, G> {
         carried: &mut crate::driver::carried::Carried<R>,
     ) -> (Advanced<R>, Reached) {
         G::advance_carrying::<S, R, C>(state, geom, t_now, t_target, params, cadence, carried)
+    }
+
+    #[inline]
+    fn advance_work<R: AdvanceReal, C: Cadence<R>>(
+        state: &State<R>,
+        geom: &Geom<R>,
+        t_now: u32,
+        t_target: u32,
+        params: &AdvanceParams<R>,
+        cadence: &mut C,
+        carried: &mut crate::driver::carried::Carried<R>,
+        work: u32,
+        resume: &mut crate::driver::carried::Resume<R>,
+    ) -> (Advanced<R>, Reached, bool) {
+        G::advance_work::<S, R, C>(
+            state, geom, t_now, t_target, params, cadence, carried, work, resume,
+        )
     }
 }
