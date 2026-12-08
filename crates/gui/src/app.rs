@@ -193,6 +193,8 @@ pub struct App<S: EngineSide> {
     /// Whether an undo or a redo was requested since the snapshot was last read.
     stepped: bool,
     format: wgpu::TextureFormat,
+    /// Listen: the hovered IC's run heard, and its window.
+    pub(crate) listen: crate::listen::Listen,
 }
 
 /// The app's actions from one frame's controls.
@@ -276,6 +278,7 @@ impl<S: EngineSide> App<S> {
             recompile_at_release: false,
             stepped: false,
             format,
+            listen: crate::listen::Listen::new(),
         }
     }
 
@@ -1233,6 +1236,28 @@ impl<S: EngineSide> App<S> {
                 explore::hover_label::crosshair(&ctx, uncovered, cursor);
             }
             explore::hover_label::show(&ctx, uncovered, cursor, text);
+        }
+        // Listen: the toggle, the cursor's IC and, while the trace plays, its head; the window beside the Trajectory panel.
+        let head = self
+            .view
+            .transport
+            .playing
+            .then_some(self.snapshot.render.playhead.t);
+        self.listen.update(
+            self.trajectory.listen,
+            self.hover_sent,
+            &self.snapshot.sim,
+            head,
+        );
+        if self.trajectory.listen {
+            // Below the listen row, so the toggle that opened the window stays reachable.
+            let mut rect = layout.trajectory;
+            rect.min.y =
+                (self.trajectory.listen_bottom + 4.0).clamp(rect.min.y, rect.max.y - 120.0);
+            crate::listen_view::window(&mut self.listen, &ctx, rect, head);
+        }
+        if self.listen.busy() {
+            ctx.request_repaint();
         }
         // The real engine's hover: the trajectory under the cursor traced on the figure, the pixel's outcome beside it.
         if let (Some(path), Some(cursor), Some(_)) =

@@ -221,10 +221,9 @@ rotating triangle, **4.9e-8**; and **`L₆₀`, the maximum shape rms of Lagrang
 integrator**: §12's Lagrange rotating, integrated by prin-rs's `computeIC` at the defaults, the largest rms above over
 every follow-mode frame's window and the whole-run chord within `[0, 60]`. TASK-M8-12 measures `L₆₀` and records it
 here with its method; REQ-GUI-316's test re-runs it. The demo's `10⁻⁷` is its own. S13's Lagrange (angles only) test is
-pinned at `t ≤ 60`, with a failing arm: a perturbed Lagrange (§12's, body 1's `v_x` × 1.01) must sound (§13).
+pinned at `t ≤ 60`, with a failing arm: a perturbed Lagrange (§12's, body 2's `v_x` × 1.01: body 1's `v_x` is 0 in that orientation) must sound (§13).
 
-*Measured (TASK-M8-12, recorded here when measured):* `L₆₀` = —; `RMS_FLOOR` = —. *Was (the value):* "10⁻⁷, RQ-442";
-"the value waits on RQ-442".
+*Measured:* `L₆₀` = 5.89e-7 (Lagrange rotating, *Angles only*, `computeIC`'s RK4 march at the default step, every follow-mode frame and the whole run over `t ≤ 60`); `RMS_FLOOR` = 5.89e-6. The perturbed Lagrange's shape rms is 0.72, far above it.
 
 ## 8. Instruments
 
@@ -455,7 +454,7 @@ ended at t = … by …").
 | Wrap | the `θ` signal's spectrum has no lines at multiples of the winding rate that are absent from `e^{iθ}`'s | `θ` used instead of `e^{iθ}` | REQ-GUI-309 |
 | Figure-eight | lines in exact 2:1 / 3:2 / 4:3 ratios to ±5 cents | a windowing or peak-refinement error | REQ-GUI-311 |
 | Lagrange (default signal) | one line, level above the min clamp | the rotation channel dropped | REQ-GUI-309 |
-| Lagrange (angles only) | over `t ≤ 60`, level 0, because the shape rms is below the floor; a perturbed Lagrange (§12's, body 1's `v_x` × 1.01) sounds | the floor removed, or set so high that the perturbed Lagrange is silent (R-555, RQ-442; *was:* "level 0, because the shape rms is below the floor" and "the floor removed, or set above prin-rs's drift (RQ-442)") | REQ-GUI-316 |
+| Lagrange (angles only) | over `t ≤ 60`, level 0, because the shape rms is below the floor; a perturbed Lagrange (§12's, body 2's `v_x` × 1.01: body 1's `v_x` is 0 in that orientation) sounds | the floor removed, or set so high that the perturbed Lagrange is silent | the Lagrange case |
 | No silent run | every run with `t_end > 0` that moves has at least one voiced line (fallback included) | the fallback missing | REQ-GUI-312 |
 | Struck floor | a struck voice 10 s after its strike is at `sus × level`, not 0, and was struck exactly once without a beat | a timer re-strike, or decay to zero | REQ-GUI-317 |
 | Silence after the end | follow mode past `t_end` voices nothing | a held chord | REQ-GUI-314 |

@@ -5,7 +5,7 @@
 //! side by side, as GUI_DESIGN_NOTES and render_gui_spec §G2 say over 01_main.png's stacked views (applied per R-369);
 //! the sphere turns slowly with visible x, y, z axes and switches to an unwrapped (equirectangular) view, its "turn"
 //! checkbox stopping it; below them the F₂ word, substeps, minimum separation and `|ΔE/E|`; a playhead for
-//! this orbit; **listen** (its sound is TASK-M8-12's, so here it is a state only) and "follow cursor"; **Open full
+//! this orbit; **listen** (on: the Listen window and the sound of the cursor's run, `crate::listen`) and "follow cursor"; **Open full
 //! viewer…** and **IC Inspector…**, both of which open the Inspector window on the orbit shown (§G2, §G8; TASK-M6-28); and the kept orbits below, each with its fate and time, removable.
 //!
 //! **The turn rate (REQ-GUI-157, proposed, R-71; used provisionally until the human confirms it at the M8 gate,
@@ -455,8 +455,10 @@ pub struct Scratch {
     pub angle: f64,
     /// The time source's seconds at the last frame.
     pub last_seconds: Option<f64>,
-    /// listen: on or off (its sound is TASK-M8-12's).
+    /// listen: on or off; on opens the Listen window and sounds the run under the cursor.
     pub listen: bool,
+    /// The bottom edge of the listen row last frame: the Listen window starts below it, so the toggle stays clickable.
+    pub listen_bottom: f32,
     /// Whether listen follows the cursor.
     pub follow: bool,
     /// The orbit's playhead, in `t`.
@@ -483,6 +485,7 @@ impl Default for Scratch {
             angle: 0.0,
             last_seconds: None,
             listen: false,
+            listen_bottom: 0.0,
             follow: true,
             orbit_t: 0.0,
             playing: false,
@@ -1314,6 +1317,7 @@ fn rows(ui: &mut Ui, rect: Rect, orbit: Option<&Sample>, panel: &mut Panel<'_>) 
             .add(Button::selectable(scratch.listen, "listen"))
             .on_hover_text(LISTEN_MAPPING);
         keyboard.place_widget(LISTEN, &listen);
+        scratch.listen_bottom = listen.rect.bottom();
         if listen.clicked() {
             scratch.listen = !scratch.listen;
         }

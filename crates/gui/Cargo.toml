@@ -23,6 +23,13 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 # are the same on every platform; the view edits take the engine's correctly rounded `engine::exact`.
 libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }
 
+# Audio out for Listen: cpal (CoreAudio on macOS, WASAPI on Windows, ALSA on Linux under the default `audio` feature,
+# which needs ALSA's development files, libasound2-dev; `--no-default-features` builds Linux without it).
+cpal = { version = "0.18", optional = true }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+cpal = "0.18"
+
 [dev-dependencies]
 # wgpu 30's naga, to read the noise's IR in `lattice_source_is_integer` (REQ-GUI-412).
 naga = { version = "30", default-features = false, features = ["wgsl-in"] }
@@ -39,7 +46,10 @@ path = "tests/binary.rs"
 # `--features mock` runs the app on the mock engine (R-390); the mock is always compiled, and the feature only chooses
 # the engine `main` runs (RQ-252).
 [features]
+default = ["audio"]
 mock = []
+# Listen's audio out through cpal on Linux (ALSA); macOS and Windows have it always.
+audio = ["dep:cpal"]
 # DX12, opt-in and off by default: local testing only, untested in CI. It adds wgpu's DX12 backend, which
 # builds on Windows only; with it, `PRIN_GPU_BACKEND=dx12` selects DX12 for the mock's canvas, and without it `dx12`
 # is refused. No required or hosted CI job builds it.
@@ -53,6 +63,8 @@ web = ["dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys", "dep:web-sy
 # the wasm entry to the page and the worker; eframe re-exports only the features of web-sys it uses itself.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1"
+# Listen's browser audio: cpal's WebAudio backend.
+cpal = { version = "0.18", features = ["wasm-bindgen"] }
 wasm-bindgen = { version = "=0.2.129", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 js-sys = { version = "0.3", optional = true }

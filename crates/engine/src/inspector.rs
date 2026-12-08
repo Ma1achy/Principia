@@ -21,6 +21,8 @@
 //!
 //! **Domain** (pitfalls §10): one IC, the chart, the sim key, the occupant and the reference's tolerances held fixed.
 
+pub mod sonify;
+
 use kernel::chart::ChartDecode;
 use kernel::decode::{Degenerate, Ic};
 use kernel::detect::t0::t0;
