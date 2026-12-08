@@ -5,7 +5,7 @@
 // alternate violet and cyan over the whole pixel, so a pending quad never reads as NaN (PIT-8, R-136). Every other
 // state, and a lane the raster did not place, pass unchanged.
 // @name Pending hatch
-// @group Post
+// @group Recolour
 // @about Hatches a pending quad in blue, the colour beneath showing through.
 // @maps the quad's state
 // @glyph name
@@ -15,7 +15,7 @@ const PENDING_SRGB8: vec3<f32> = vec3<f32>(0.0, 0.0, 255.0);
 const PENDING_PERIOD: i32 = 8;
 const PENDING_LINE: i32 = 2;
 
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     if ctx.quad.state != 1u {
         return rgb;
     }

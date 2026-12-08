@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::assemble::{
     assemble, in_ports, AssembleError, Declaration, Fragment, Kind, Node, Occupant, PortType,
-    Stain, Tier, Uniform, UniformType,
+    Shape, Stain, Tier, Uniform, UniformType,
 };
 use crate::pipeline_cache::{CompileError, NodeKey};
 
@@ -203,34 +203,33 @@ fn quoted_line(report_line: &str) -> Option<&str> {
 /// What [`check_source`] found a source to be.
 #[derive(Clone, Debug)]
 pub struct Checked {
-    /// The slot it occupies.
+    /// The kind of node it is, and its shape.
     pub kind: Kind,
+    pub shape: Shape,
     pub declaration: Declaration,
 }
 
 /// The kinds that have code, in the order a stain lists them.
 pub const CODED: [Kind; 5] = [
     Kind::Source,
-    Kind::Colour,
-    Kind::Brightness,
+    Kind::Map,
     Kind::Combiner,
-    Kind::Post,
+    Kind::Constant,
+    Kind::Math,
 ];
 
-/// The slot a source's functions say it occupies, or why they do not.
-pub fn slot_of(text: &str) -> Result<Kind, AssembleError> {
+/// The shape a source's functions say it has, or why they do not.
+pub fn slot_of(text: &str) -> Result<Shape, AssembleError> {
     let defined = crate::assemble::defined_functions(text)?;
-    let found: Vec<Kind> = CODED
+    let found: Vec<Shape> = Shape::ALL
         .into_iter()
-        .filter(|k| defined.iter().any(|d| Some(d.as_str()) == k.slot()))
+        .filter(|s| defined.iter().any(|d| d == s.function()))
         .collect();
     match found[..] {
-        [kind] => Ok(kind),
+        [shape] => Ok(shape),
         [] => Err(AssembleError::Slot(format!(
             "the source defines none of {}: a node is one of them",
-            CODED
-                .map(|k| format!("`{}`", k.slot().unwrap_or_default()))
-                .join(", ")
+            Shape::ALL.map(|s| format!("`{}`", s.function())).join(", ")
         ))),
         _ => Err(AssembleError::Slot(
             "the source defines more than one slot's function: name its slot".into(),
@@ -239,64 +238,143 @@ pub fn slot_of(text: &str) -> Result<Kind, AssembleError> {
 }
 
 /// `text` as a node of `kind` (found from its functions where `None`), through the parser and the compiler the app
-/// runs: the declarations first, then the assembled module with this node in its slot, as the editor's Problems list
-/// reports them, at the author's own line. The other slots are filled with plain nodes, so only this source can fail.
+/// runs: the declarations first, then the assembled module with this node among plain ones, as the editor's Problems
+/// list reports them, at the author's own line. The other nodes are plain, so only this source can fail.
 pub fn check_source(text: &str, kind: Option<Kind>) -> Result<Checked, Problem> {
     let fail = |e: AssembleError| problem_of(None, text, &e);
-    let kind = match kind {
-        Some(k) => k,
-        None => slot_of(text).map_err(fail)?,
-    };
+    let shape = slot_of(text).map_err(fail)?;
+    if kind.is_some_and(|k| k != shape.kind()) {
+        return Err(fail(AssembleError::Slot(format!(
+            "the source defines `fn {}`, which is not a {} node's",
+            shape.function(),
+            kind.map_or("", Kind::name)
+        ))));
+    }
+    let kind = shape.kind();
     let declaration =
         crate::assemble::declaration(kind, &Occupant::Custom(text.to_owned())).map_err(fail)?;
-    let mine =
-        |k: Kind, plain: &str| Occupant::Custom(if k == kind { text } else { plain }.to_owned());
-    // Only the node under test declares field inputs; each is wired to the source.
-    let fields = |k: Kind| {
-        let own = in_ports(k, &declaration)
-            .iter()
-            .filter(|p| **p == PortType::Field)
-            .count();
-        vec![
-            Some(0);
-            if k == kind {
-                own
-            } else {
-                usize::from(k != Kind::Post)
-            }
-        ]
-    };
-    let node = |k: Kind, plain: &str, inputs: Vec<Option<usize>>| Node {
-        kind: k,
-        occupant: mine(k, plain),
+    let own = in_ports(kind, Some(shape), &declaration, 2);
+    let plain = |source: &str| Occupant::Custom(source.to_owned());
+    let node = |kind: Kind, occupant: Occupant, inputs: Vec<Option<usize>>| Node {
+        kind,
+        occupant,
         inputs,
     };
-    let nodes = vec![
-        node(Kind::Source, SOURCE, Vec::new()),
-        node(Kind::Colour, COLOUR, fields(Kind::Colour)),
-        node(Kind::Brightness, BRIGHTNESS, fields(Kind::Brightness)),
-        node(Kind::Combiner, COMBINER, vec![Some(1), Some(2)]),
+    // A plain source (0), colour map (1) and value map (2) feed the node under test, which feeds `OUT`; a source under
+    // test replaces node 0 and feeds the plain colour map instead.
+    let mut nodes = vec![
         node(
-            Kind::Post,
-            POST,
-            [vec![Some(3)], fields(Kind::Post)].concat(),
+            Kind::Source,
+            if shape == Shape::Source {
+                plain(text)
+            } else {
+                plain(SOURCE)
+            },
+            Vec::new(),
         ),
-        Node {
-            kind: Kind::Out,
-            occupant: Occupant::None,
-            inputs: vec![Some(4)],
-        },
+        node(Kind::Map, plain(COLOUR), vec![Some(0)]),
+        node(Kind::Map, plain(VALUE), vec![Some(0)]),
     ];
+    let fed: Vec<Option<usize>> = own
+        .iter()
+        .map(|p| match p {
+            PortType::Field => Some(0),
+            PortType::Vec3 => Some(1),
+            PortType::F32 => Some(2),
+        })
+        .collect();
+    let out_from = if shape == Shape::Source {
+        1
+    } else {
+        nodes.push(node(kind, plain(text), fed));
+        nodes.len() - 1
+    };
+    nodes.push(node(Kind::Out, Occupant::None, vec![Some(out_from)]));
     let stain = Stain::new(nodes).map_err(fail)?;
     assemble(&stain, Tier::FULL).map_err(fail)?;
-    Ok(Checked { kind, declaration })
+    Ok(Checked {
+        kind,
+        shape,
+        declaration,
+    })
 }
 
 const SOURCE: &str = "fn source(ctx: Ctx) -> Field { return Field(1.0, 0.0, 0.0, 0.0); }";
 const COLOUR: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5); }";
-const BRIGHTNESS: &str = "fn brightness(ctx: Ctx) -> f32 { return 0.5; }";
-const COMBINER: &str = "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb * b; }";
-const POST: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }";
+const VALUE: &str = "fn value(ctx: Ctx) -> f32 { return 0.5; }";
+
+/// A new shader for a node of the shape `shape`: a source that declares itself, with the slot's function and one
+/// parameter, to start from.
+pub fn template(shape: Shape, id: &str, name: &str) -> String {
+    let (group, about, maps, code) = match shape {
+        Shape::Source => (
+            "Source",
+            "A field of your own.",
+            "nothing",
+            "fn source(ctx: Ctx) -> Field { return Field(node_scale, 0.0, 0.0, 0.0); }",
+        ),
+        Shape::Colour => (
+            "Map",
+            "A colour of your own.",
+            "its input",
+            "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(node_scale); }",
+        ),
+        Shape::Value => (
+            "Map",
+            "A value of your own.",
+            "its input",
+            "fn value(ctx: Ctx) -> f32 { return node_scale; }",
+        ),
+        Shape::Recolour => (
+            "Map",
+            "A recolouring of your own.",
+            "the colour",
+            "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * node_scale; }",
+        ),
+        Shape::Measure => (
+            "Map",
+            "A measure of a colour of your own.",
+            "the colour",
+            "fn measure(ctx: Ctx, rgb: vec3<f32>) -> f32 { return rgb.x * node_scale; }",
+        ),
+        Shape::Combine => (
+            "Combiner",
+            "A combiner of your own.",
+            "its colours and values",
+            "fn combine(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz * node_scale; }",
+        ),
+        Shape::Number => (
+            "Constant",
+            "A number of your own.",
+            "nothing",
+            "fn number(ctx: Ctx) -> f32 { return node_scale; }",
+        ),
+        Shape::Swatch => (
+            "Constant",
+            "A colour of your own.",
+            "nothing",
+            "fn swatch(ctx: Ctx) -> vec3<f32> { return vec3<f32>(node_scale); }",
+        ),
+        Shape::Math => (
+            "Math",
+            "A function of values of your own.",
+            "its values",
+            "fn math(ctx: Ctx) -> f32 { return ctx.inputs[0].x * node_scale; }",
+        ),
+        Shape::Compose => (
+            "Math",
+            "Values composed into a colour of your own.",
+            "its values",
+            "fn compose(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x * node_scale); }",
+        ),
+    };
+    // The parameter is a uniform: it is read as `uniforms.scale`, which the assembler gives its block.
+    let code = code.replace("node_scale", "uniforms.scale");
+    format!(
+        "// @id {id}\n// @name {name}\n// @group {group}\n// @about {about}\n// @maps {maps}\n// @glyph name\n\
+         // @uniform scale: f32 = 1 [0, 1]\n// @control scale slider \"Scale\"\n{code}\n"
+    )
+}
 
 // ── Status and last valid description ─────────────────────────────────────────────────────────────────────────────
 
@@ -571,50 +649,4 @@ fn clamped(u: &Uniform, value: &[f64]) -> Option<Vec<f64>> {
     }
     let now = vec![v.clamp(lo, hi)];
     u.admits(&now).then_some(now)
-}
-
-// ── New from template ─────────────────────────────────────────────────────────────────────────────────────────────
-
-/// A new shader for a node of `kind`: a source that declares itself, with the slot's function and one parameter, to
-/// start from. `None` for `Out`, which has no code.
-pub fn template(kind: Kind, id: &str, name: &str) -> Option<String> {
-    let (group, about, maps, code) = match kind {
-        Kind::Source => (
-            "Source",
-            "A field of your own.",
-            "nothing",
-            "fn source(ctx: Ctx) -> Field { return Field(node_scale, 0.0, 0.0, 0.0); }",
-        ),
-        Kind::Colour => (
-            "Colour",
-            "A colour of your own.",
-            "its input",
-            "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(node_scale); }",
-        ),
-        Kind::Brightness => (
-            "Brightness",
-            "A lightness of your own.",
-            "its input",
-            "fn brightness(ctx: Ctx) -> f32 { return node_scale; }",
-        ),
-        Kind::Combiner => (
-            "Combiner",
-            "A combiner of your own.",
-            "colour · brightness",
-            "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb * b * node_scale; }",
-        ),
-        Kind::Post => (
-            "Post",
-            "A post-process of your own.",
-            "the colour",
-            "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * node_scale; }",
-        ),
-        Kind::Out => return None,
-    };
-    // The parameter is a uniform: it is read as `uniforms.scale`, which the assembler gives its block.
-    let code = code.replace("node_scale", "uniforms.scale");
-    Some(format!(
-        "// @id {id}\n// @name {name}\n// @group {group}\n// @about {about}\n// @maps {maps}\n// @glyph name\n\
-         // @uniform scale: f32 = 1 [0, 1]\n// @control scale slider \"Scale\"\n{code}\n"
-    ))
 }

@@ -4,7 +4,7 @@
 //! `pipeline_runtime`'s `fragment_cache_shipped_and_pasted_compile_once`). The control writes the shipped source's
 //! name into the key, as a key by id would.
 
-use render::assemble::{self, Kind, Node, Occupant, Stain};
+use render::assemble::{self, Kind, Node, Occupant, PortType, Shape, Stain};
 use render::registry::{self, ZERO};
 use validation::negative_control;
 
@@ -16,62 +16,77 @@ fn node(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
     }
 }
 
-/// A node of `kind` and `occupant`, every field input fed by node 0, the zero source; a post's colour by `colour`.
-fn fed(kind: Kind, occupant: Occupant, colour: Option<usize>) -> Node {
-    let d = assemble::declaration(kind, &occupant).unwrap_or_else(|e| panic!("{e}"));
-    let mut inputs: Vec<Option<usize>> = vec![Some(0); d.inputs.len()];
-    if kind == Kind::Post {
-        inputs.insert(0, colour);
-    }
+/// What feeds a node's in-ports, by the type each takes.
+struct Feeds {
+    field: Option<usize>,
+    colour: Option<usize>,
+    value: Option<usize>,
+}
+
+/// A node of `kind` and `occupant`, each in-port fed by `feeds`; a variadic node is given two inputs.
+fn fed(kind: Kind, occupant: Occupant, feeds: &Feeds) -> Node {
+    // A text that does not declare (a hostile row's) is given the one field input a map takes: the stain refuses it.
+    let ports = match (
+        assemble::declaration(kind, &occupant),
+        assemble::occupant_shape(kind, &occupant),
+    ) {
+        (Ok(d), Ok(shape)) => assemble::in_ports(kind, shape, &d, 2),
+        _ => vec![PortType::Field],
+    };
+    let inputs: Vec<Option<usize>> = ports
+        .iter()
+        .map(|p| match p {
+            PortType::Field => feeds.field,
+            PortType::Vec3 => feeds.colour,
+            PortType::F32 => feeds.value,
+        })
+        .collect();
     node(kind, occupant, &inputs)
 }
 
 const SHOW: &str =
     "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(ctx.inputs[0].x); }";
 
-fn pass_through() -> Occupant {
-    Occupant::Named("pass_through".into())
+fn zero() -> Node {
+    node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[])
 }
 
-/// The graph that shows `occupant` in a node of `kind`, with the zero source, the pass-through combiner and `OUT`.
-fn showing(kind: Kind, occupant: Occupant) -> Vec<Node> {
-    let zero = node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[]);
-    let show = || fed(Kind::Colour, Occupant::Custom(SHOW.into()), None);
-    let out = |from| node(Kind::Out, Occupant::None, &[Some(from)]);
-    match kind {
-        Kind::Source => vec![
+/// The graph that shows `occupant`, of the shape `shape`: the zero source, or the shipped number where the node reads
+/// values, into the node, with a colour ahead of it where it reads one, into OUT.
+fn showing(shape: Shape, occupant: Occupant) -> Vec<Node> {
+    let on_zero = Feeds {
+        field: Some(0),
+        colour: None,
+        value: None,
+    };
+    let show = || fed(Kind::Map, Occupant::Custom(SHOW.into()), &on_zero);
+    let number = || node(Kind::Constant, Occupant::Named("number".into()), &[]);
+    let after_show = Feeds {
+        field: Some(0),
+        colour: Some(1),
+        value: None,
+    };
+    let on_number = Feeds {
+        field: None,
+        colour: None,
+        value: Some(0),
+    };
+    let nodes = match shape {
+        Shape::Source => vec![
             node(Kind::Source, occupant, &[]),
-            show(),
-            node(Kind::Combiner, pass_through(), &[Some(1), None]),
-            out(2),
+            fed(Kind::Map, Occupant::Custom(SHOW.into()), &on_zero),
         ],
-        Kind::Colour => vec![
-            zero,
-            fed(Kind::Colour, occupant, None),
-            node(Kind::Combiner, pass_through(), &[Some(1), None]),
-            out(2),
-        ],
-        Kind::Brightness => vec![
-            zero,
-            fed(Kind::Brightness, occupant, None),
-            node(Kind::Combiner, pass_through(), &[None, Some(1)]),
-            out(2),
-        ],
-        Kind::Combiner => vec![
-            zero,
-            show(),
-            node(Kind::Combiner, occupant, &[Some(1), None]),
-            out(2),
-        ],
-        Kind::Post => vec![
-            zero,
-            show(),
-            node(Kind::Combiner, pass_through(), &[Some(1), None]),
-            fed(Kind::Post, occupant, Some(2)),
-            out(3),
-        ],
-        Kind::Out => unreachable!("OUT has no occupant"),
-    }
+        Shape::Colour | Shape::Value => vec![zero(), fed(shape.kind(), occupant, &on_zero)],
+        Shape::Recolour | Shape::Measure | Shape::Combine => {
+            vec![zero(), show(), fed(shape.kind(), occupant, &after_show)]
+        }
+        Shape::Number | Shape::Swatch => vec![node(Kind::Constant, occupant, &[])],
+        Shape::Math | Shape::Compose => vec![number(), fed(shape.kind(), occupant, &on_number)],
+    };
+    let last = nodes.len() - 1;
+    let mut g = nodes;
+    g.push(node(Kind::Out, Occupant::None, &[Some(last)]));
+    g
 }
 
 fn key(g: Vec<Node>) -> u64 {
@@ -82,7 +97,7 @@ fn key(g: Vec<Node>) -> u64 {
 }
 
 /// Each shipped source and each field's source, by its name, in a node of its slot, with the text it runs.
-fn shipped() -> Vec<(String, Kind, Occupant, String)> {
+fn shipped() -> Vec<(String, Shape, Occupant, String)> {
     let mut out = Vec::new();
     for e in registry::registry().unwrap_or_else(|e| panic!("{e}")) {
         let occupant = Occupant::Named(e.name().to_owned());
@@ -93,7 +108,7 @@ fn shipped() -> Vec<(String, Kind, Occupant, String)> {
         let text = assemble::occupant_source(Kind::Source, &occupant)
             .unwrap_or_else(|e| panic!("{e}"))
             .expect("a field's source");
-        out.push((format!("ctx.{f}"), Kind::Source, occupant, text));
+        out.push((format!("ctx.{f}"), Shape::Source, occupant, text));
     }
     out
 }
@@ -102,9 +117,9 @@ fn shipped() -> Vec<(String, Kind, Occupant, String)> {
 fn check_one_key(paste: fn(String) -> String) {
     let all = shipped();
     assert!(all.len() > 87, "{} shipped sources and fields", all.len());
-    for (name, kind, occupant, text) in &all {
-        let shipped = key(showing(*kind, occupant.clone()));
-        let pasted = key(showing(*kind, Occupant::Custom(paste(text.clone()))));
+    for (name, shape, occupant, text) in &all {
+        let shipped = key(showing(*shape, occupant.clone()));
+        let pasted = key(showing(*shape, Occupant::Custom(paste(text.clone()))));
         assert!(
             shipped == pasted,
             "{name}: the shipped source and its pasted copy have two keys ({shipped:016x}, {pasted:016x})"
@@ -129,14 +144,19 @@ negative_control!(
 fn check_other_code_other_key(edit: &dyn Fn(&str) -> String) {
     let shipped = registry::named(Kind::Combiner, "pass_through").unwrap_or_else(|e| panic!("{e}"));
     let edited = edit(&shipped.source);
-    let a = key(showing(Kind::Combiner, pass_through()));
-    let b = key(showing(Kind::Combiner, Occupant::Custom(edited)));
+    let a = key(showing(
+        Shape::Combine,
+        Occupant::Named("pass_through".into()),
+    ));
+    let b = key(showing(Shape::Combine, Occupant::Custom(edited)));
     assert!(a != b, "other code keys as the shipped source");
 }
 
 #[test]
 fn other_code_is_another_key() {
-    check_other_code_other_key(&|s| s.replace("return rgb", "return 0.5 * rgb"));
+    check_other_code_other_key(&|s| {
+        s.replace("return ctx.inputs[0].xyz", "return 0.5 * ctx.inputs[0].xyz")
+    });
 }
 
 negative_control!(

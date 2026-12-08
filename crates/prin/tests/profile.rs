@@ -90,7 +90,7 @@ fn fixture() -> String {
 
 /// The skeleton `SimConfig` and `RenderState` a scenario leaves: the plane all zero, the lock unlocked, the horizon and
 /// the playhead at 0, the empty groups empty, the rest as their constructors give them, and the stain graph the
-/// backbone alone (gui_state_contract §2).
+/// OUT alone (gui_state_contract §2).
 fn skeleton() -> (SimConfig, RenderState) {
     (
         SimConfig {
@@ -224,22 +224,6 @@ fn check_provenance(header_line: &str, frames: u32, commit: &str) {
     );
 }
 
-/// `text` with the backbone's combiner as a stain saves it, by value: the shipped pass-through's id, hash and source,
-/// `version` null, its keys sorted (JCS).
-fn saved_backbone(text: &str) -> String {
-    use engine::contract::stain::assembled::node_source;
-    use engine::contract::stain::graph::{NodeKind, Occupant};
-    let source = node_source(NodeKind::Combiner, &Occupant::Named("pass_through".into()))
-        .expect("the pass-through combiner")
-        .expect("its source");
-    let saved = format!(
-        r#"{{"shader":{{"hash":"{}","id":"combiner/pass_through","source":{},"version":null}}}}"#,
-        engine::contract::stain::saved::hash(&source),
-        serde_json::to_string(&source).expect("a string")
-    );
-    text.replace(r#"{"builtin":"pass_through"}"#, &saved)
-}
-
 #[test]
 fn profile_file_header_holds_build_hash_and_config() {
     let (_file, text) = synthetic(4);
@@ -259,13 +243,13 @@ validation::negative_control!(
                 .unwrap(),
             )
             .unwrap();
-        let render = r#""render":{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"combiner","occupant":{"builtin":"pass_through"},"params":{}},{"id":1,"kind":"out","occupant":"none","params":{}}],"wires":[{"from":0,"port":0,"to":1}]}}"#;
-        let canonical_order = saved_backbone(&format!(
+        let render = r#""render":{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#;
+        let canonical_order = format!(
             r#""config":{{"decoder":{decoder},"frames":4,{render},"scenario":"synthetic_frames","#
-        ));
-        let declaration_order = saved_backbone(&format!(
+        );
+        let declaration_order = format!(
             r#""config":{{"scenario":"synthetic_frames","decoder":{decoder},"frames":4,{render},"#
-        ));
+        );
         let header = lines_of(&synthetic(4).1)[0].to_owned();
         assert!(
             header.contains(&canonical_order),
@@ -329,9 +313,7 @@ fn profile_file_canonical_same_bytes_twice() {
     check_same_text(
         &canonical::to_string(&render).unwrap(),
         &canonical::to_string(&render2).unwrap(),
-        &saved_backbone(
-            r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"combiner","occupant":{"builtin":"pass_through"},"params":{}},{"id":1,"kind":"out","occupant":"none","params":{}}],"wires":[{"from":0,"port":0,"to":1}]}}"#,
-        ),
+        r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#,
     );
     // Keys sort by their UTF-16 code units at every depth, whatever order the struct declares or the map iterates.
     check_same_text(
@@ -1944,25 +1926,9 @@ mod cli {
     /// every object's members sorted (for these ASCII keys UTF-16 order is byte order: `frames`, `render`, `scenario`,
     /// `sim`, as telemetry §5 lists them), no whitespace, the frame count a number. The groups are gui_state_contract
     /// §2's as a scenario leaves them: the plane all zero, the lock unlocked, the horizon and the playhead at 0, the stain
-    /// graph the backbone alone, the debug view off, and the slice frame's tilt map Tip as sheet, its two angles 0.
-    /// `text` with the backbone's combiner as a stain saves it, by value: the shipped pass-through's id, hash and source,
-    /// `version` null, its keys sorted (JCS).
-    fn saved_backbone(text: &str) -> String {
-        use engine::contract::stain::assembled::node_source;
-        use engine::contract::stain::graph::{NodeKind, Occupant};
-        let source = node_source(NodeKind::Combiner, &Occupant::Named("pass_through".into()))
-            .expect("the pass-through combiner")
-            .expect("its source");
-        let saved = format!(
-            r#"{{"shader":{{"hash":"{}","id":"combiner/pass_through","source":{},"version":null}}}}"#,
-            engine::contract::stain::saved::hash(&source),
-            serde_json::to_string(&source).expect("a string")
-        );
-        text.replace(r#"{"builtin":"pass_through"}"#, &saved)
-    }
-
+    /// graph OUT alone, the debug view off, and the slice frame's tilt map Tip as sheet, its two angles 0.
     fn expected_config_text(frames: u64) -> String {
-        saved_backbone(&format!(
+        format!(
         concat!(
             "{{\"decoder\":{},\"frames\":{},",
             "\"render\":{{\"debug_view\":false,\"hover\":{{\"at\":null}},",
@@ -1971,13 +1937,10 @@ mod cli {
             "\"priority_heatmap\":false,\"refine_flagged\":false,\"split_merge_activity\":false,",
             "\"substep_cap_hits\":false,\"substep_density\":false,\"t_end_contours\":false,\"tile_bounds\":false}},",
             "\"palette\":{{}},\"playhead\":{{\"t\":0}},",
-            // The stain graph's default, gui_state_contract §2: the backbone alone, the combiner (its occupant the
-            // built-in pass-through) wired to OUT's port 0, as `{ nodes, wires }` in id order, each member sorted
-            // (JCS).
+            // The stain graph's default: OUT alone, as `{ nodes, wires }` in id order, each member sorted (JCS).
             "\"stain_graph\":{{\"nodes\":[",
-            "{{\"id\":0,\"kind\":\"combiner\",\"occupant\":{{\"builtin\":\"pass_through\"}},\"params\":{{}}}},",
-            "{{\"id\":1,\"kind\":\"out\",\"occupant\":\"none\",\"params\":{{}}}}],",
-            "\"wires\":[{{\"from\":0,\"port\":0,\"to\":1}}]}}}},",
+            "{{\"id\":0,\"kind\":\"out\",\"occupant\":\"none\",\"params\":{{}}}}],",
+            "\"wires\":[]}}}},",
             "\"scenario\":\"synthetic_frames\",",
             "\"sim\":{{\"chart\":{{\"mapping\":[\"warped\",\"warped\"],\"window\":{{\"centre\":[0.5,0.5],\"half\":[0.5,0.5]}}}},\"collision\":{{}},\"escape\":{{\"params\":{{}},\"rule\":\"fewbody\",\"stop_on_escape\":false}},\"horizon\":{{\"t\":0}},\"integrator\":{{\"regularisation\":\"heggie\",\"stepper\":\"rk4\"}},",
             "\"kernel_variant\":\"physics\",\"links\":{{\"alpha\":{{\"id\":\"sigmoid_alpha\",\"params\":{{}}}},\"beta\":{{\"id\":\"periodic_beta\",\"params\":{{}}}},\"mass\":{{\"id\":\"softmax_tanh\",\"params\":{{\"mu_max\":5}}}},\"momenta\":{{\"id\":\"sigmoid_q\",\"params\":{{\"q_max\":2}}}}}},",
@@ -1987,7 +1950,7 @@ mod cli {
         ),
         decoder_text(),
         frames
-    ))
+    )
     }
 
     /// The header's `decoder` object for the default links: the build hash, schema version and one entry hash per block.

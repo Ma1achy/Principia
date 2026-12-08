@@ -197,9 +197,9 @@ fn mock_keyboard_stain_canvas_walks_toggles_then_nodes() {
         "stain_node_3",
         "stain_node_4",
         "stain_node_5",
+        "stain_node_1",
         "stain_node_0",
-        "stain_node_1",
-        "stain_node_1",
+        "stain_node_0",
     ];
     assert_eq!(seen, want, "by column, then down it; stopping at the last");
     rejects("the nodes in id order", || {
@@ -219,7 +219,7 @@ fn mock_keyboard_stain_enter_on_a_node_selects_it() {
     assert!(
         texts
             .iter()
-            .any(|t| t == "Graph canvas › colour · Outcome palette"),
+            .any(|t| t == "Graph canvas › map · Outcome palette"),
         "{texts:?}"
     );
     // The ring is drawn once on the node, its selection outline apart from it.
@@ -273,6 +273,17 @@ fn mock_keyboard_stain_focus_reveals_a_node() {
 
 // --- The inspector ---------------------------------------------------------------------------------------------------
 
+/// → until the focus is on `element` of the inspector.
+fn reach(h: &mut Headless, app: &mut App<MockSide>, element: &str) {
+    for _ in 0..1000 {
+        if focus(app).get(1) == Some(&element) {
+            return;
+        }
+        press(h, app, Key::ArrowRight, NONE);
+    }
+    panic!("{element} was not reached: {:?}", focus(app));
+}
+
 /// The fade's value, as the graph holds it.
 fn fade(app: &App<MockSide>) -> f64 {
     let n = graph(app).node(LATE_FADE).unwrap();
@@ -285,10 +296,9 @@ fn on_the_fade() -> (App<MockSide>, Headless) {
     walk(&mut h, &mut app, 3, 6);
     press(&mut h, &mut app, Key::Enter, NONE);
     assert_eq!(app.stain.selected(), Some(LATE_FADE));
-    // Past the node's shader choice, which a brightness slot has now that a shipped brightness source exists, and its
-    // section's heading.
-    let into = [Key::Tab, Key::Enter, Key::ArrowRight, Key::ArrowRight].map(|k| (k, NONE));
-    keys(&mut h, &mut app, &into);
+    // Past the node's shader choices, one for each shader a map can hold, and its section's heading.
+    keys(&mut h, &mut app, &[(Key::Tab, NONE), (Key::Enter, NONE)]);
+    reach(&mut h, &mut app, "stain_insp_param_0");
     assert_eq!(
         at(&app),
         (
@@ -375,21 +385,21 @@ fn mock_keyboard_stain_choice_and_edit_wgsl() {
     walk(&mut h, &mut app, 3, 7);
     press(&mut h, &mut app, Key::Enter, NONE);
     assert_eq!(app.stain.selected(), Some(COMBINER));
-    walk(&mut h, &mut app, 1, 2);
-    assert_eq!(focus(&app), ["stain_inspector", "stain_insp_choice_2"]);
+    let replace_l = Occupant::Named("replace_l".into());
+    let content = crate::mock::stain::content(graph(&app));
+    let place = crate::stain::choices(graph(&app).node(COMBINER).unwrap(), &content)
+        .iter()
+        .position(|c| c.occupant == replace_l)
+        .expect("Replace-L is a combiner choice");
+    walk(&mut h, &mut app, 1, 0);
+    reach(&mut h, &mut app, &format!("stain_insp_choice_{place}"));
     let d = depth(&app);
     press(&mut h, &mut app, Key::Enter, NONE);
     let _ = h.frame(&mut app, Vec::new());
     assert_eq!(depth(&app), d + 1);
-    assert_eq!(
-        graph(&app).node(COMBINER).unwrap().occupant,
-        Occupant::Named("replace_l".into())
-    );
+    assert_eq!(graph(&app).node(COMBINER).unwrap().occupant, replace_l);
     // Past the choices and Replace-L's controls: Edit this node's WGSL, then Duplicate and Revert, both disabled.
-    for _ in 0..4 {
-        press(&mut h, &mut app, Key::ArrowRight, NONE);
-    }
-    assert_eq!(focus(&app), ["stain_inspector", "stain_insp_edit_wgsl"]);
+    reach(&mut h, &mut app, "stain_insp_edit_wgsl");
     press(&mut h, &mut app, Key::Enter, NONE);
     assert_eq!(app.stain.view, View::Node);
     press(&mut h, &mut app, Key::ArrowRight, NONE);
@@ -454,11 +464,11 @@ fn mock_keyboard_stain_param_step_is_a_share_of_its_range() {
         LATE_FADE,
         Occupant::Custom(
             "// @input t_end [0, 50]\n// @uniform gain: f32 = 3.0 [2, 6]\n\
-             fn brightness(ctx: Ctx) -> f32 { return gain * ctx.inputs[0].x; }\n"
+             fn value(ctx: Ctx) -> f32 { return gain * ctx.inputs[0].x; }\n"
                 .into(),
         ),
     )
-    .expect("a brightness with a gain");
+    .expect("a value map with a gain");
     let mut s = crate::stain::Scratch::default();
     s.canvas.selection = [LATE_FADE].into();
     let content = crate::mock::stain::content(&g);

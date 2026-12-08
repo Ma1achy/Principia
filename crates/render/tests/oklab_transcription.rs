@@ -1913,3 +1913,119 @@ mod oklab_terms {
         check_gpu(("0.4122214708", "0.4123214708"))
     );
 }
+
+// ── stain_lib.wgsl's lightness and OKLCH maps ────────────────────────────────────────────────────────────────────
+
+mod stain_lib_colour {
+    use crate::compaction_ramps::stain_lib::eval;
+    #[cfg(feature = "controls")]
+    use crate::compaction_ramps::stain_lib::mutated;
+    use render::colour::stain_lib::{self as twin, WGSL as LIB};
+    use validation::gpu::GpuHarness;
+    use validation::negative_control;
+
+    const BODY: &str = r"
+    let c = v3(i, 1u);
+    switch u32(arg(i, 0u)) {
+        case 0u: { out = vec4<f32>(lightness(c), 0.0, 0.0, 0.0); }
+        case 1u: { out = vec4<f32>(with_lightness(c, arg(i, 4u)), 0.0); }
+        default: { out = vec4<f32>(oklch_to_srgb(c.x, c.y, c.z), 0.0); }
+    }
+";
+
+    fn colours() -> Vec<[f32; 3]> {
+        let mut v = Vec::new();
+        for r in [0.3f32, 0.5, 0.7] {
+            for g in [0.35f32, 0.55, 0.65] {
+                for b in [0.3f32, 0.5, 0.75] {
+                    v.push([r, g, b]);
+                }
+            }
+        }
+        v
+    }
+
+    /// Pass criterion, written before the run: on the GPU, `lightness`, `with_lightness` and `oklch_to_srgb` are each
+    /// within 2e-4 of their f64 twin (the f32 sRGB transfer and the cube and cube root of OKLab); `with_lightness`
+    /// at the colour's own lightness gives the colour back within 4e-4; and a colour set to a lightness 0.03 away,
+    /// well inside the gamut, has that lightness within 2e-4.
+    fn check(lib: &str) {
+        let hues = [-7.0f32, -3.0, -0.5, 0.0, 1.0, 3.1, 4.5, 6.2, 9.0, 13.0];
+        let mut cases = Vec::new();
+        for c in colours() {
+            cases.push(vec![0.0, c[0], c[1], c[2], 0.0]);
+            let own = twin::lightness(c.map(f64::from)) as f32;
+            cases.push(vec![1.0, c[0], c[1], c[2], own]);
+            cases.push(vec![1.0, c[0], c[1], c[2], own + 0.03]);
+        }
+        for h in hues {
+            for (l, ch) in [(0.4f32, 0.05f32), (0.6, 0.1), (0.75, 0.08)] {
+                cases.push(vec![2.0, l, ch, h, 0.0]);
+            }
+        }
+        let got = eval(&GpuHarness::new().expect("a GPU device"), lib, BODY, &cases);
+        for (c, g) in cases.iter().zip(&got) {
+            let col = [c[1], c[2], c[3]].map(f64::from);
+            let (want, n): (Vec<f64>, usize) = match c[0] as u32 {
+                0 => (vec![twin::lightness(col)], 1),
+                1 => (twin::with_lightness(col, f64::from(c[4])).to_vec(), 3),
+                _ => (twin::oklch_to_srgb(col[0], col[1], col[2]).to_vec(), 3),
+            };
+            let name = ["lightness", "with_lightness", "oklch_to_srgb"][c[0] as usize];
+            for k in 0..n {
+                assert!(
+                    (f64::from(g[k]) - want[k]).abs() <= 2e-4,
+                    "{name} of {:?}: the GPU's {:?} is not the twin's {want:?}",
+                    &c[1..],
+                    &g[..n]
+                );
+            }
+            if c[0] == 1.0 {
+                let out = [g[0], g[1], g[2]].map(f64::from);
+                let target = f64::from(c[4]);
+                let own = twin::lightness(col);
+                if (target - own).abs() < 1e-6 {
+                    for k in 0..3 {
+                        assert!(
+                            (out[k] - col[k]).abs() <= 4e-4,
+                            "with_lightness at its own lightness: {out:?} is not the colour {col:?}"
+                        );
+                    }
+                } else {
+                    assert!(
+                        (twin::lightness(out) - target).abs() <= 2e-4,
+                        "with_lightness of {col:?} to {target}: the colour {out:?} has lightness {}",
+                        twin::lightness(out)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stain_lightness_and_oklch_maps_match_the_twins() {
+        check(LIB);
+    }
+
+    negative_control!(
+        stain_lightness_and_oklch_maps_match_the_twins,
+        "a lightness edit that also scales the chroma is not the twin's",
+        expected = "with_lightness of",
+        check(&mutated(
+            LIB,
+            "oklab_to_linear(vec3<f32>(l, lab.y, lab.z))",
+            "oklab_to_linear(vec3<f32>(l, lab.y * 1.1, lab.z))"
+        ))
+    );
+
+    mod hue {
+        use super::*;
+
+        negative_control!(
+            stain_lightness_and_oklch_maps_match_the_twins,
+            "an OKLCH hue read in the wrong unit is not the twin's",
+            expected = "oklch_to_srgb of",
+            check(&mutated(LIB, "h / 6.2831855", "h / 6.0"))
+        );
+    }
+}

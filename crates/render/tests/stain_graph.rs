@@ -1,33 +1,34 @@
-//! The stain graph to the fragment shader (TASK-M7-12; render_gui_spec Part II §2, §4, §5, §7, §13;
+//! The stain graph to the fragment shader (render_gui_spec Part II §2, §4, §5, §7, §13;
 //! colour_composition §4.1, §4.2), each stain written as a node list (render never depends on engine,
 //! systems_architecture §7.1) and drawn through the assembled `shade()` on the GPU:
-//! - REQ-RENDER-071: graphs with each of colour and brightness absent and with 0, 1 and 3 posts assemble to a
+//! - graphs with each of colour and value absent and with 0, 1 and 3 recolours assemble to a
 //!   fragment whose `shade()` follows the wiring, statement by statement, and draws what the wiring gives
 //!   (`stain_codegen_wiring_*`);
-//! - REQ-GUI-027: deleting the colour node of a two-slot graph leaves the combiner's in-port dangling, which renders as
-//!   None, the greyscale of the brightness; so do a deleted source and a deleted mid-chain post render by identity
+//! - deleting the colour node of a two-input graph leaves the combiner's in-port dangling, which it reads
+//!   as absent, so the value alone is drawn as grey; a deleted source leaves the mid-grey; a deleted mid-chain
+//!   recolour leaves what it fed absent, and a reroute in its place passes the chain through
 //!   (`stain_delete_mid_node_*`);
-//! - REQ-GUI-024: picking a vector field sets the source's subtype to vector; one source wired to a colour and a
+//! - picking a vector field sets the source's subtype to vector; one source wired to a colour and a
 //!   brightness node renders both; the margin node has two field in-ports, both reaching its colour, blanks a pixel
-//!   that is not a system and draws a failed or non-finite sample `#141418` (`stain_fanout_*`; R-813; R-467, R-470,
-//!   R-511). The margin's colour map is R-962's, the grey ramp of `top1 − top2` clamped to [0, 1], held over its
-//!   whole range by one test (`stain_fanout_margin_map_is_the_grey_ramp`; REQ-GUI-436);
-//! - REQ-COL-025: a 9th post in the chain is refused, the chain composes in declaration order, and reordering two
-//!   posts or inserting one changes the output accordingly (`post_chain_order_*`);
-//! - REQ-RENDER-072, REQ-RENDER-081: a node list that is no graph renders the defined fallback, never an error, and
+//!   that is not a system and draws a failed or non-finite sample `#141418` (`stain_fanout_*`).
+//!   The margin's colour map is the grey ramp of `top1 − top2` clamped to [0, 1], held over its
+//!   whole range by one test (`stain_fanout_margin_map_is_the_grey_ramp`);
+//! - a chain of recolours has no bound, composes in wire order, and reordering two recolours or
+//!   inserting one changes the output accordingly (`recolour_chain_order_*`);
+//! - a node list that is no graph renders the defined fallback, never an error, and
 //!   the fallback's proposed colour is distinguishable from the both-None mid-grey, the invalid hatch and `#141418`
-//!   by its OKLab distance to each (`stain_fallback_*`; R-814). The engine's edit-sequence property is
+//!   by its OKLab distance to each (`stain_fallback_*`). The engine's edit-sequence property is
 //!   `crates/engine/tests/stain_always_renderable.rs`.
 //!
 //! The draws read no buffer: the test's entry fills the context's sample itself, `n = (0.25, 0.5, 0.75)`,
-//! `ftle = 0.5` and `diffusion = 0.125`, values exact in binary, as are the posts' constants, so every draw but one
+//! `ftle = 0.5` and `diffusion = 0.125`, values exact in binary, as are the recolours' constants, so every draw but one
 //! through OKLab is compared bit for bit with its mirror here. Every check takes its subject as an argument, and its
-//! negative control runs it on a wrong one (R-176).
+//! negative control runs it on a wrong one.
 
 use ledger::gen::prelude;
 use render::assemble::{
-    self, AssembleError, Fragment, Kind, Node, Occupant, PortType, Rendered, Stain, Subtype, Tier,
-    View,
+    self, AssembleError, Fragment, Kind, Node, Occupant, PortType, Rendered, Shape, Stain, Subtype,
+    Tier, View,
 };
 use render::codegen::fallback;
 use render::colour::combine::MID_GREY_L;
@@ -163,41 +164,40 @@ fn field(name: &str) -> Occupant {
 /// A colour of its field's three lanes, and a brightness of its field's first.
 const COLOUR: &str =
     "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return ctx.inputs[0].xyz; }";
-const BRIGHTNESS: &str =
-    "fn brightness(ctx: Ctx) -> f32 { handles_validity(); return ctx.inputs[0].x; }";
+const VALUE: &str = "fn value(ctx: Ctx) -> f32 { handles_validity(); return ctx.inputs[0].x; }";
 
-/// Three posts no two of which commute.
+/// Three recolours no two of which commute.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Post {
+enum Recolour {
     Halve,
     Lift,
     Rotate,
 }
 
-impl Post {
+impl Recolour {
     fn occupant(self) -> Occupant {
         custom(match self {
-            Post::Halve => "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 0.5; }",
-            Post::Lift => {
-                "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb + vec3<f32>(0.125); }"
+            Recolour::Halve => "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 0.5; }",
+            Recolour::Lift => {
+                "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb + vec3<f32>(0.125); }"
             }
-            Post::Rotate => "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb.yzx; }",
+            Recolour::Rotate => "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb.yzx; }",
         })
     }
 
     /// The post's mirror, in f32.
     fn apply(self, [r, g, b]: [f32; 3]) -> [f32; 3] {
         match self {
-            Post::Halve => [r * 0.5, g * 0.5, b * 0.5],
-            Post::Lift => [r + 0.125, g + 0.125, b + 0.125],
-            Post::Rotate => [g, b, r],
+            Recolour::Halve => [r * 0.5, g * 0.5, b * 0.5],
+            Recolour::Lift => [r + 0.125, g + 0.125, b + 0.125],
+            Recolour::Rotate => [g, b, r],
         }
     }
 }
 
-/// `posts` applied to `rgb` in order.
-fn chained(rgb: [f32; 3], posts: &[Post]) -> [f32; 3] {
-    posts.iter().fold(rgb, |c, p| p.apply(c))
+/// `recolours` applied to `rgb` in order.
+fn chained(rgb: [f32; 3], recolours: &[Recolour]) -> [f32; 3] {
+    recolours.iter().fold(rgb, |c, p| p.apply(c))
 }
 
 /// The flat mid-grey, both slots None (colour_composition §4.1), linear, in f32.
@@ -205,19 +205,19 @@ fn mid_grey() -> [f32; 3] {
     present::ramp_grey(MID_GREY_L).map(|c| c as f32)
 }
 
-// ── REQ-RENDER-071: shade() follows the wiring ───────────────────────────────────────────────────────────────────
+// ── shade() follows the wiring ───────────────────────────────────────────────────────────────────
 
 /// One wiring: whether a colour and a brightness feed the combiner, and the post chain.
 #[derive(Clone, Debug)]
 struct Wiring {
     colour: bool,
     brightness: bool,
-    posts: Vec<Post>,
+    recolours: Vec<Recolour>,
 }
 
 /// The wiring as a node list: one source of `n`, the colour and the brightness it feeds where the wiring has them, the
-/// Multiply combiner, the posts each fed by the node before it, and `OUT`. With `posts` in place of the wiring's.
-fn wiring_nodes(w: &Wiring, posts: &[Post]) -> Vec<Node> {
+/// Multiply combiner, the recolours each fed by the node before it, and `OUT`. With `recolours` in place of the wiring's.
+fn wiring_nodes(w: &Wiring, recolours: &[Recolour]) -> Vec<Node> {
     let mut g = vec![node(Kind::Source, field("n"), &[])];
     let slot = |g: &mut Vec<Node>, live: bool, kind: Kind, text: &str| {
         live.then(|| {
@@ -225,12 +225,12 @@ fn wiring_nodes(w: &Wiring, posts: &[Post]) -> Vec<Node> {
             g.len() - 1
         })
     };
-    let c = slot(&mut g, w.colour, Kind::Colour, COLOUR);
-    let b = slot(&mut g, w.brightness, Kind::Brightness, BRIGHTNESS);
+    let c = slot(&mut g, w.colour, Kind::Map, COLOUR);
+    let b = slot(&mut g, w.brightness, Kind::Map, VALUE);
     g.push(node(Kind::Combiner, builtin("multiply"), &[c, b]));
-    for p in posts {
+    for p in recolours {
         let before = g.len() - 1;
-        g.push(node(Kind::Post, p.occupant(), &[Some(before)]));
+        g.push(node(Kind::Map, p.occupant(), &[Some(before), Some(0)]));
     }
     let before = g.len() - 1;
     g.push(node(Kind::Out, Occupant::None, &[Some(before)]));
@@ -238,71 +238,100 @@ fn wiring_nodes(w: &Wiring, posts: &[Post]) -> Vec<Node> {
 }
 
 /// The statements `shade()` holds for the wiring, in the canonical numbering: the source where a live node reads it,
-/// the colour, the brightness, the combiner by the truth table's row, each post in chain order, and `OUT`'s return.
+/// the colour, the value, the combiner with the inputs that are there, each recolour in chain order, and `OUT`'s
+/// return. Where neither feeds the combiner nothing is drawn, and nothing downstream of it: `OUT` reads the flat
+/// mid-grey.
 fn wiring_statements(w: &Wiring) -> Vec<String> {
-    /// Node `next`'s context, with its one field input wired to the source where `wired`; the node's number.
-    fn context(out: &mut Vec<String>, next: &mut usize, wired: bool) -> usize {
+    if !w.colour && !w.brightness {
+        return vec![
+            "let out = ramp_grey(0.6);".to_owned(),
+            "return out;".to_owned(),
+        ];
+    }
+    /// Node `next`'s context, with its one field input wired to the source; the node's number.
+    fn read_source(out: &mut Vec<String>, next: &mut usize) -> usize {
         let i = *next;
         *next += 1;
         out.push(format!("var c{i} = ctx;"));
-        if wired {
-            out.push(format!("c{i}.inputs[0] = f0;"));
-        }
+        out.push(format!("c{i}.inputs[0] = v0;"));
         i
     }
-    let mut out = Vec::new();
-    let mut next = 0;
-    if w.colour || w.brightness {
-        out.push("let f0 = n0_source(ctx);".to_owned());
-        next = 1;
-    }
-    if w.colour {
-        let i = context(&mut out, &mut next, true);
-        out.push(format!("let rgb = n{i}_colour(c{i});"));
-    }
-    if w.brightness {
-        let i = context(&mut out, &mut next, true);
-        out.push(format!("let b = n{i}_brightness(c{i});"));
-    }
+    let mut out = vec![
+        "var c0 = ctx;".to_owned(),
+        "let v0 = n0_source(c0);".to_owned(),
+    ];
+    let mut next = 1;
+    let colour = w.colour.then(|| {
+        let i = read_source(&mut out, &mut next);
+        out.push(format!("let v{i} = n{i}_colour(c{i});"));
+        i
+    });
+    let value = w.brightness.then(|| {
+        let i = read_source(&mut out, &mut next);
+        out.push(format!("let v{i} = n{i}_value(c{i});"));
+        i
+    });
     let combiner = next;
     next += 1;
-    out.push(match (w.colour, w.brightness) {
-        (true, true) => format!("var out = n{combiner}_combine(rgb, b);"),
-        (true, false) => "var out = rgb;".to_owned(),
-        (false, true) => format!("var out = n{combiner}_combine(vec3<f32>(1.0), b);"),
-        (false, false) => "var out = ramp_grey(0.6);".to_owned(),
-    });
-    for _ in &w.posts {
-        let i = context(&mut out, &mut next, false);
-        out.push(format!("out = n{i}_post(c{i}, out);"));
+    out.push(format!("var c{combiner} = ctx;"));
+    let mut given = 0;
+    if let Some(i) = colour {
+        out.push(format!(
+            "c{combiner}.inputs[{given}] = vec4<f32>(v{i}, 0.0);"
+        ));
+        given += 1;
     }
+    if let Some(i) = value {
+        out.push(format!(
+            "c{combiner}.inputs[{given}] = vec4<f32>(v{i}, v{i}, v{i}, 0.0);"
+        ));
+        given += 1;
+    }
+    out.push(format!("c{combiner}.input_count = {given}u;"));
+    out.push(format!(
+        "let v{combiner} = n{combiner}_combine(c{combiner});"
+    ));
+    let mut last = combiner;
+    for _ in &w.recolours {
+        let i = next;
+        next += 1;
+        out.push(format!("var c{i} = ctx;"));
+        out.push(format!("let v{i} = n{i}_recolour(c{i}, v{last});"));
+        last = i;
+    }
+    out.push(format!("let out = v{last};"));
     out.push("return out;".to_owned());
     out
 }
 
-/// What the wiring draws: the truth table's row under Multiply, on the entry's sample, then the posts in order.
+/// What the wiring draws: the truth table's row under Multiply, on the entry's sample, then the recolours in order;
+/// with neither, the mid-grey, which a recolour of an absent colour leaves absent.
 fn wiring_colour(w: &Wiring) -> [f32; 3] {
     let combined = match (w.colour, w.brightness) {
         (true, true) => N.map(|c| c * N[0]),
         (true, false) => N,
         (false, true) => [N[0]; 3],
-        (false, false) => mid_grey(),
+        (false, false) => return mid_grey(),
     };
-    chained(combined, &w.posts)
+    chained(combined, &w.recolours)
 }
 
-/// Each of colour and brightness present and absent, with 0, 1 and 3 posts, built by `nodes`: the assembled `shade()`
+/// Each of colour and brightness present and absent, with 0, 1 and 3 recolours, built by `nodes`: the assembled `shade()`
 /// holds the wiring's statements and no other, and draws the wiring's colour, bit for bit, or within an f32 ε or two
 /// of it where the combiner's output is the mid-grey, a constant the shader compiler may fold in another order.
 fn check_wiring(nodes: fn(&Wiring) -> Vec<Node>) {
     let gpu = GpuHarness::new().expect("a GPU device");
-    let chains: [&[Post]; 3] = [&[], &[Post::Lift], &[Post::Halve, Post::Lift, Post::Rotate]];
+    let chains: [&[Recolour]; 3] = [
+        &[],
+        &[Recolour::Lift],
+        &[Recolour::Halve, Recolour::Lift, Recolour::Rotate],
+    ];
     for (colour, brightness) in [(true, true), (true, false), (false, true), (false, false)] {
-        for posts in chains {
+        for recolours in chains {
             let w = Wiring {
                 colour,
                 brightness,
-                posts: posts.to_vec(),
+                recolours: recolours.to_vec(),
             };
             let fragment = assembled(&nodes(&w));
             assert_eq!(
@@ -326,14 +355,14 @@ fn check_wiring(nodes: fn(&Wiring) -> Vec<Node>) {
 
 #[test]
 fn stain_codegen_wiring_shade_follows_the_graph() {
-    check_wiring(|w| wiring_nodes(w, &w.posts));
+    check_wiring(|w| wiring_nodes(w, &w.recolours));
 }
 
 negative_control!(
     stain_codegen_wiring_shade_follows_the_graph,
     "a graph whose chain lacks its last post is not the wiring's",
     expected = "shade() does not follow the wiring",
-    check_wiring(|w| wiring_nodes(w, &w.posts[..w.posts.len().saturating_sub(1)]))
+    check_wiring(|w| wiring_nodes(w, &w.recolours[..w.recolours.len().saturating_sub(1)]))
 );
 
 /// The wiring's draw alone, on `wiring_colour`'s mirror given as `colour_of`: a control's hook for the draw.
@@ -342,9 +371,9 @@ fn check_wiring_draw(colour_of: fn(&Wiring) -> [f32; 3]) {
     let w = Wiring {
         colour: true,
         brightness: true,
-        posts: vec![Post::Halve, Post::Lift, Post::Rotate],
+        recolours: vec![Recolour::Halve, Recolour::Lift, Recolour::Rotate],
     };
-    let got = draw(&gpu, &assembled(&wiring_nodes(&w, &w.posts)));
+    let got = draw(&gpu, &assembled(&wiring_nodes(&w, &w.recolours)));
     assert_eq!(
         got.map(f32::to_bits),
         colour_of(&w).map(f32::to_bits),
@@ -363,19 +392,19 @@ negative_control!(
     expected = "not the mirror's colour",
     check_wiring_draw(|w| {
         let mut reversed = w.clone();
-        reversed.posts.reverse();
+        reversed.recolours.reverse();
         wiring_colour(&reversed)
     })
 );
 
-// ── REQ-GUI-027: a deleted mid-graph node's consumers read None ──────────────────────────────────────────────────
+// ── a deleted mid-graph node's consumers read None ──────────────────────────────────────────────────
 
 /// A two-slot graph: a source of `n` (0) into a colour (1) and a brightness (2), Replace-L (3), `OUT` (4).
 fn two_slot() -> Vec<Node> {
     vec![
         node(Kind::Source, field("n"), &[]),
-        node(Kind::Colour, custom(COLOUR), &[Some(0)]),
-        node(Kind::Brightness, custom(BRIGHTNESS), &[Some(0)]),
+        node(Kind::Map, custom(COLOUR), &[Some(0)]),
+        node(Kind::Map, custom(VALUE), &[Some(0)]),
         node(Kind::Combiner, builtin("replace_l"), &[Some(1), Some(2)]),
         node(Kind::Out, Occupant::None, &[Some(3)]),
     ]
@@ -406,8 +435,9 @@ fn ghosted(nodes: &[Node], i: usize) -> Vec<Node> {
     out
 }
 
-/// The colour node of the two-slot graph removed by `remove`: the graph still assembles, to the very source of the
-/// graph that never had a colour, and draws the greyscale of the brightness, `OKLab(L = B, 0, 0)` with `B = n.x`.
+/// The colour node of the two-input graph removed by `remove`: the graph still assembles, to the very source of the
+/// graph that never had a colour, and draws the greyscale of the value, grey `B` in each linear channel with
+/// `B = n.x`, which Replace-L returns as it is when it is given one input.
 fn check_delete_colour(remove: fn(&[Node], usize) -> Vec<Node>) {
     let gpu = GpuHarness::new().expect("a GPU device");
     let before = draw(&gpu, &assembled(&two_slot()));
@@ -417,15 +447,15 @@ fn check_delete_colour(remove: fn(&[Node], usize) -> Vec<Node>) {
     );
     let fragment = assembled(&remove(&two_slot(), 1));
     let got = draw(&gpu, &fragment);
-    assert!(
-        is_oklab(got, [f64::from(N[0]), 0.0, 0.0]),
-        "the colour deleted: shade() draws OKLab {:?}, not the greyscale of the brightness ({}, 0, 0)",
-        space::linear_to_oklab(wide(got)),
+    assert_eq!(
+        got.map(f32::to_bits),
+        [N[0]; 3].map(f32::to_bits),
+        "the colour deleted: shade() draws {got:?}, not the greyscale of the value ({0}, {0}, {0})",
         N[0]
     );
     let never = vec![
         node(Kind::Source, field("n"), &[]),
-        node(Kind::Brightness, custom(BRIGHTNESS), &[Some(0)]),
+        node(Kind::Map, custom(VALUE), &[Some(0)]),
         node(Kind::Combiner, builtin("replace_l"), &[None, Some(1)]),
         node(Kind::Out, Occupant::None, &[Some(2)]),
     ];
@@ -445,39 +475,25 @@ fn stain_delete_mid_node_the_colour_gives_the_greyscale_of_the_brightness() {
 negative_control!(
     stain_delete_mid_node_the_colour_gives_the_greyscale_of_the_brightness,
     "deleting the brightness instead keeps the colour as it is, which is no greyscale",
-    expected = "not the greyscale of the brightness",
+    expected = "not the greyscale of the value",
     check_delete_colour(|g, _| deleted(g, 2))
 );
 
-/// Other mid-graph deletions, each by `remove`, each still drawn by identity (render_gui_spec §13): the source, so the
-/// colour's and the brightness's in-ports dangle and both are None, the flat mid-grey; the brightness, the colour as
-/// it is; and the middle post of three, whose successor's colour in-port dangles and reads the combiner, the chain
-/// before it empty.
+/// Other mid-graph deletions, each by `remove`, each still drawn (render_gui_spec §13): the source, so the colour's and
+/// the value's in-ports dangle and both are absent, the flat mid-grey; and the value, the colour as it is.
 fn check_delete_others(remove: fn(&[Node], usize) -> Vec<Node>) {
     let gpu = GpuHarness::new().expect("a GPU device");
     let got = draw(&gpu, &assembled(&remove(&two_slot(), 0)));
     assert!(
         is_oklab(got, [MID_GREY_L, 0.0, 0.0]),
-        "the source deleted: shade() draws OKLab {:?}, not the mid-grey of both None",
+        "the source deleted: shade() draws OKLab {:?}, not the mid-grey of both absent",
         space::linear_to_oklab(wide(got))
     );
     let got = draw(&gpu, &assembled(&remove(&two_slot(), 2)));
     assert_eq!(
         got.map(f32::to_bits),
         N.map(f32::to_bits),
-        "the brightness deleted: shade() draws {got:?}, not the colour as it is"
-    );
-    let w = Wiring {
-        colour: true,
-        brightness: false,
-        posts: vec![Post::Halve, Post::Lift, Post::Rotate],
-    };
-    // The source 0, the colour 1, the combiner 2, the posts 3, 4 and 5.
-    let got = draw(&gpu, &assembled(&remove(&wiring_nodes(&w, &w.posts), 4)));
-    assert_eq!(
-        got.map(f32::to_bits),
-        Post::Rotate.apply(N).map(f32::to_bits),
-        "the middle post deleted: shade() draws {got:?}, not the last post on the combiner's colour"
+        "the value deleted: shade() draws {got:?}, not the colour as it is"
     );
 }
 
@@ -493,7 +509,73 @@ negative_control!(
     check_delete_others(|g, _| g.to_vec())
 );
 
-// ── REQ-GUI-024: sources, fan-out and multi-source ───────────────────────────────────────────────────────────────
+/// The three-recolour chain on a colour, `n` through Multiply: the source 0, the colour 1, the combiner 2, the
+/// recolours 3, 4 and 5.
+fn three_recolours() -> Vec<Node> {
+    let w = Wiring {
+        colour: true,
+        brightness: false,
+        recolours: vec![Recolour::Halve, Recolour::Lift, Recolour::Rotate],
+    };
+    wiring_nodes(&w, &w.recolours)
+}
+
+/// The middle recolour of three deleted by `remove`: the last one's colour in-port dangles, so it is absent and the
+/// whole draws the mid-grey, however long the chain before it.
+fn check_delete_recolour(remove: fn(&[Node], usize) -> Vec<Node>) {
+    let gpu = GpuHarness::new().expect("a GPU device");
+    let got = draw(&gpu, &assembled(&remove(&three_recolours(), 4)));
+    assert!(
+        is_oklab(got, [MID_GREY_L, 0.0, 0.0]),
+        "the middle recolour deleted: shade() draws OKLab {:?}, not the mid-grey of an absent colour",
+        space::linear_to_oklab(wide(got))
+    );
+}
+
+#[test]
+fn stain_delete_mid_node_a_deleted_recolour_leaves_what_it_fed_absent() {
+    check_delete_recolour(deleted);
+}
+
+negative_control!(
+    stain_delete_mid_node_a_deleted_recolour_leaves_what_it_fed_absent,
+    "a deletion that removes nothing still draws the whole chain",
+    expected = "the middle recolour deleted",
+    check_delete_recolour(|g, _| g.to_vec())
+);
+
+/// `nodes` with node `i` made a reroute of the node it read first: a stand-in that passes its input on.
+fn rerouted(nodes: &[Node], i: usize) -> Vec<Node> {
+    let mut out = nodes.to_vec();
+    out[i] = node(Kind::Reroute, Occupant::None, &[nodes[i].inputs[0]]);
+    out
+}
+
+/// A reroute in the middle recolour's place, built by `stand_in`, passes the chain through: the first and last
+/// recolours draw as if the middle one were not there.
+fn check_reroute_passes_through(stand_in: fn(&[Node], usize) -> Vec<Node>) {
+    let gpu = GpuHarness::new().expect("a GPU device");
+    let got = draw(&gpu, &assembled(&stand_in(&three_recolours(), 4)));
+    assert_eq!(
+        got.map(f32::to_bits),
+        chained(N, &[Recolour::Halve, Recolour::Rotate]).map(f32::to_bits),
+        "the middle recolour stood in for: shade() draws {got:?}, not the chain without it"
+    );
+}
+
+#[test]
+fn stain_delete_mid_node_a_reroute_passes_the_chain_through() {
+    check_reroute_passes_through(rerouted);
+}
+
+negative_control!(
+    stain_delete_mid_node_a_reroute_passes_the_chain_through,
+    "deleting the middle recolour in place of a reroute does not pass the chain through",
+    expected = "not the chain without it",
+    check_reroute_passes_through(deleted)
+);
+
+// ── sources, fan-out and multi-source ───────────────────────────────────────────────────────────────
 
 /// Picking a field sets the source's out-port subtype (render_gui_spec §5), `cases` each a field and its subtype; and
 /// a source of the vector field carries its three lanes, which a colour reads and draws.
@@ -514,7 +596,7 @@ fn check_subtypes(cases: &[(&str, Subtype)]) {
     let w = Wiring {
         colour: true,
         brightness: false,
-        posts: Vec::new(),
+        recolours: Vec::new(),
     };
     let got = draw(&gpu, &assembled(&wiring_nodes(&w, &[])));
     assert_eq!(
@@ -549,22 +631,21 @@ fn check_fanout(nodes: Vec<Node>) {
         .filter(|&i| form[i].kind == Kind::Source)
         .collect();
     assert_eq!(sources.len(), 1, "one source: {form:?}");
-    for kind in [Kind::Colour, Kind::Brightness] {
+    for (what, text) in [("colour", COLOUR), ("value", VALUE)] {
         let fed = form
             .iter()
-            .find(|n| n.kind == kind)
+            .find(|n| n.occupant == custom(text))
             .map(|n| n.inputs.clone());
         assert_eq!(
             fed,
             Some(vec![Some(sources[0])]),
-            "the one source does not feed the {}",
-            kind.name()
+            "the one source does not feed the {what}"
         );
     }
     let fragment = assemble::assemble(&stain(&nodes), Tier::FULL).unwrap_or_else(|e| panic!("{e}"));
     let calls = shade_body(&fragment.source)
         .iter()
-        .filter(|l| l.contains("_source(ctx)"))
+        .filter(|l| l.contains("_source("))
         .count();
     assert_eq!(calls, 1, "shade() reads the one source once");
     let gpu = GpuHarness::new().expect("a GPU device");
@@ -590,8 +671,8 @@ fn stain_fanout_one_source_feeds_a_colour_and_a_brightness() {
 
 negative_control!(
     stain_fanout_one_source_feeds_a_colour_and_a_brightness,
-    "a source wired to the colour alone leaves the brightness dangling",
-    expected = "the one source does not feed the brightness",
+    "a source wired to the colour alone leaves the value dangling",
+    expected = "the one source does not feed the value",
     check_fanout({
         let mut g = fanned();
         g[2].inputs = vec![None];
@@ -600,27 +681,25 @@ negative_control!(
 );
 
 /// A margin graph: sources of `ftle` (0) and `diffusion` (1) into `occupant`'s in-ports `top1` and `top2`, a colour
-/// (2), the pass-through combiner (3) and `OUT` (4).
+/// (2) and `OUT` (3).
 fn margin_graph(occupant: &Occupant, top1: Option<usize>, top2: Option<usize>) -> Vec<Node> {
     vec![
         node(Kind::Source, field("ftle"), &[]),
         node(Kind::Source, field("diffusion"), &[]),
-        node(Kind::Colour, occupant.clone(), &[top1, top2]),
-        node(Kind::Combiner, builtin("pass_through"), &[Some(2), None]),
-        node(Kind::Out, Occupant::None, &[Some(3)]),
+        node(Kind::Map, occupant.clone(), &[top1, top2]),
+        node(Kind::Out, Occupant::None, &[Some(2)]),
     ]
 }
 
-/// The margin node `occupant`, a colour (R-813), in what the corpus settles: it declares two field inputs, `top1` and
+/// The margin node `occupant`, a colour, in what the corpus settles: it declares two field inputs, `top1` and
 /// `top2`, so its node has two `field` in-ports and no third; each takes its own wire; both inputs reach the colour,
 /// which the margin `top1 − top2` = 0.375 draws apart from the margin 0 of one source wired to both ports, whichever
 /// of the two ports the second wire replaces; with one in-port dangling the node is None (render_gui_spec §13). A
-/// source keeps no input. Which map draws the margin is not pinned here: R-962 rules it, and [`check_margin_map`]
-/// holds it.
+/// source keeps no input. Which map draws the margin is not pinned here; [`check_margin_map`] holds it.
 fn check_margin(occupant: &Occupant) {
-    let d = assemble::declaration(Kind::Colour, occupant).unwrap_or_else(|e| panic!("{e}"));
+    let d = assemble::declaration(Kind::Map, occupant).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
-        assemble::in_ports(Kind::Colour, &d),
+        assemble::in_ports(Kind::Map, Some(Shape::Colour), &d, 0),
         [PortType::Field, PortType::Field],
         "a margin node has two field in-ports"
     );
@@ -671,7 +750,7 @@ fn check_margin(occupant: &Occupant) {
             .stain()
             .nodes()
             .iter()
-            .all(|n| n.kind != Kind::Colour),
+            .all(|n| n.kind != Kind::Map),
         "a margin with one in-port dangling is None"
     );
 }
@@ -688,8 +767,7 @@ negative_control!(
     check_margin(&custom(COLOUR))
 );
 
-/// The built-in margin `occupant` on its map, R-962's (colour_composition §1.2, "Default ramps by field role";
-/// REQ-GUI-436): the greyscale ramp of the margin `top1 − top2` clamped to [0, 1], OKLab `L` equal to the
+/// The built-in margin `occupant` on its map (colour_composition §1.2, "Default ramps by field role"): the greyscale ramp of the margin `top1 − top2` clamped to [0, 1], OKLab `L` equal to the
 /// margin, white where `top1` is far above `top2`. The margin 0.375 draws OKLab (0.375, 0, 0); the wires swapped,
 /// −0.375, the ramp's black; a margin above 1, 1.875, its white; and the margins 0 (one source in both ports) and 1
 /// exactly draw OKLab (0, 0, 0) and (1, 0, 0).
@@ -808,7 +886,7 @@ fn margin_wirings(occupant: &Occupant) -> [(&'static str, Fragment); 2] {
 }
 
 /// The margin `occupant` over a pixel that is not a system (render contract "Presentation layer"; render_gui_spec §G1,
-/// §13; R-467, R-470, R-511): a sample the chart classifies as forbidden and a `decode_failed` sample draw the canvas
+/// §13): a sample the chart classifies as forbidden and a `decode_failed` sample draw the canvas
 /// background, the caller's, its bits, never a place on the map, whatever the two inputs hold; and a sample that is
 /// neither draws something else.
 fn check_margin_blank(occupant: &Occupant) {
@@ -854,7 +932,7 @@ fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return ramp_grey(ctx.inpu
     ))
 );
 
-/// The margin `occupant` over a sample with no value (render contract "Presentation layer"; R-467, R-511): a
+/// The margin `occupant` over a sample with no value (render contract "Presentation layer"): a
 /// `sim_failed` sample and a reserved `state` code (6, 7), whatever the inputs hold, and a margin that is not finite
 /// (an input `+∞` or NaN) draw the presentation views' `#141418`, its bits, never the hatch and never a place on the
 /// map; `running`, the code under `sim_failed`, is a sample like any other and draws what a valid sample does.
@@ -917,125 +995,130 @@ fn colour(ctx: Ctx) -> vec3<f32> { handles_validity();
     ))
 );
 
-// ── REQ-COL-025: the post chain ──────────────────────────────────────────────────────────────────────────────────
+// ── the recolour chain ──────────────────────────────────────────────────────────────────────────────
 
-/// A colour of `n` through the pass-through combiner and the chain `posts`, each post `occupant_of` it.
-fn chain_nodes(posts: &[Post], occupant_of: fn(usize, Post) -> Occupant) -> Vec<Node> {
+/// A colour of `n` and the chain `recolours`, each recolour `occupant_of` it, the first reading the colour.
+fn chain_nodes(recolours: &[Recolour], occupant_of: fn(usize, Recolour) -> Occupant) -> Vec<Node> {
     let mut g = vec![
         node(Kind::Source, field("n"), &[]),
-        node(Kind::Colour, custom(COLOUR), &[Some(0)]),
-        node(Kind::Combiner, builtin("pass_through"), &[Some(1), None]),
+        node(Kind::Map, custom(COLOUR), &[Some(0)]),
     ];
-    for (k, &p) in posts.iter().enumerate() {
+    for (k, &p) in recolours.iter().enumerate() {
         let before = g.len() - 1;
-        g.push(node(Kind::Post, occupant_of(k, p), &[Some(before)]));
+        let occupant = occupant_of(k, p);
+        // The identity has the one field in-port; a recolour its colour then the field.
+        let wires: &[Option<usize>] = if occupant == Occupant::None {
+            &[Some(0)]
+        } else {
+            &[Some(before), Some(0)]
+        };
+        g.push(node(Kind::Map, occupant, wires));
     }
     let before = g.len() - 1;
     g.push(node(Kind::Out, Occupant::None, &[Some(before)]));
     g
 }
 
-/// Chains of 0 to 9 posts, the post at each place `occupant_of` it: up to the bound, 8 (colour_composition §4.2), the
-/// chain is a stain, and the 8-post chain draws its posts in declaration order; a 9th post is refused as the chain's
-/// bound.
-fn check_bound(occupant_of: fn(usize, Post) -> Occupant) {
-    assert_eq!(assemble::MAX_POSTS, 8);
-    let posts: Vec<Post> = [Post::Halve, Post::Lift, Post::Rotate]
+/// Chains of 0 to 20 recolours, the recolour at each place `occupant_of` it: a chain has no bound, so every length is
+/// a stain and the longest draws its recolours in wire order.
+fn check_unbounded(occupant_of: fn(usize, Recolour) -> Occupant) {
+    let recolours: Vec<Recolour> = [Recolour::Halve, Recolour::Lift, Recolour::Rotate]
         .into_iter()
         .cycle()
-        .take(9)
+        .take(20)
         .collect();
-    for len in 0..=8 {
-        let made = Stain::new(chain_nodes(&posts[..len], occupant_of));
-        assert!(made.is_ok(), "a chain of {len} posts is refused: {made:?}");
+    for len in 0..=20 {
+        let made = Stain::new(chain_nodes(&recolours[..len], occupant_of));
+        assert!(
+            made.is_ok(),
+            "a chain of {len} recolours is refused: {made:?}"
+        );
     }
     let gpu = GpuHarness::new().expect("a GPU device");
-    let got = draw(&gpu, &assembled(&chain_nodes(&posts[..8], occupant_of)));
+    let got = draw(&gpu, &assembled(&chain_nodes(&recolours, occupant_of)));
     assert_eq!(
         got.map(f32::to_bits),
-        chained(N, &posts[..8]).map(f32::to_bits),
-        "the 8-post chain draws {got:?}, not its posts in declaration order"
-    );
-    let ninth = Stain::new(chain_nodes(&posts, occupant_of));
-    assert!(
-        matches!(ninth, Err(AssembleError::PostChain(_))),
-        "a 9th post was not refused as the chain's bound: {ninth:?}"
+        chained(N, &recolours).map(f32::to_bits),
+        "the 20-recolour chain draws {got:?}, not its recolours in wire order"
     );
 }
 
 #[test]
-fn post_chain_order_a_ninth_post_is_refused() {
-    check_bound(|_, p| p.occupant());
+fn recolour_chain_order_a_long_chain_has_no_bound() {
+    check_unbounded(|_, p| p.occupant());
 }
 
 negative_control!(
-    post_chain_order_a_ninth_post_is_refused,
-    "a 9th post that is None is no post of the live chain, and is taken",
-    expected = "a 9th post was not refused",
-    check_bound(|k, p| if k == 8 { Occupant::None } else { p.occupant() })
+    recolour_chain_order_a_long_chain_has_no_bound,
+    "a ninth recolour that is the identity breaks the chain, which then draws the mid-grey",
+    expected = "not its recolours in wire order",
+    check_unbounded(|k, p| if k == 8 { Occupant::None } else { p.occupant() })
 );
 
-/// The chain's posts in `shade()`'s body, by the order of their calls: each call's node, in canonical numbering.
-fn post_calls(fragment: &Fragment) -> Vec<String> {
+/// The chain's recolours in `shade()`'s body, by the order of their calls: each call's node, in canonical numbering.
+fn recolour_calls(fragment: &Fragment) -> Vec<String> {
     shade_body(&fragment.source)
         .into_iter()
-        .filter(|l| l.contains("_post("))
+        .filter(|l| l.contains("_recolour("))
         .collect()
 }
 
-/// Two posts, then the two reordered, then a third inserted between them, each chain built by `nodes`: every chain
-/// draws its posts in its own order, so the reorder and the insert each change the output to the mirror's.
-fn check_order(nodes: fn(&[Post]) -> Vec<Node>) {
+/// Two recolours, then the two reordered, then a third inserted between them, each chain built by `nodes`: every
+/// chain draws its recolours in its own order, so the reorder and the insert each change the output to the mirror's.
+fn check_order(nodes: fn(&[Recolour]) -> Vec<Node>) {
     let gpu = GpuHarness::new().expect("a GPU device");
-    let chains: [&[Post]; 3] = [
-        &[Post::Halve, Post::Lift],
-        &[Post::Lift, Post::Halve],
-        &[Post::Halve, Post::Rotate, Post::Lift],
+    let chains: [&[Recolour]; 3] = [
+        &[Recolour::Halve, Recolour::Lift],
+        &[Recolour::Lift, Recolour::Halve],
+        &[Recolour::Halve, Recolour::Rotate, Recolour::Lift],
     ];
     let mut drawn = Vec::new();
-    for posts in chains {
-        let fragment = assembled(&nodes(posts));
+    for recolours in chains {
+        let fragment = assembled(&nodes(recolours));
         assert_eq!(
-            post_calls(&fragment).len(),
-            posts.len(),
-            "{posts:?}: shade() does not call each post once"
+            recolour_calls(&fragment).len(),
+            recolours.len(),
+            "{recolours:?}: shade() does not call each recolour once"
         );
         let got = draw(&gpu, &fragment);
         assert_eq!(
             got.map(f32::to_bits),
-            chained(N, posts).map(f32::to_bits),
-            "{posts:?}: the chain draws {got:?}, not its posts in declaration order"
+            chained(N, recolours).map(f32::to_bits),
+            "{recolours:?}: the chain draws {got:?}, not its recolours in wire order"
         );
         drawn.push(got);
     }
-    assert_ne!(drawn[0], drawn[1], "reordering two posts changed nothing");
-    assert_ne!(drawn[0], drawn[2], "inserting a post changed nothing");
+    assert_ne!(
+        drawn[0], drawn[1],
+        "reordering two recolours changed nothing"
+    );
+    assert_ne!(drawn[0], drawn[2], "inserting a recolour changed nothing");
 }
 
 #[test]
-fn post_chain_order_reorder_and_insert_change_the_output() {
-    check_order(|posts| chain_nodes(posts, |_, p| p.occupant()));
+fn recolour_chain_order_reorder_and_insert_change_the_output() {
+    check_order(|recolours| chain_nodes(recolours, |_, p| p.occupant()));
 }
 
 negative_control!(
-    post_chain_order_reorder_and_insert_change_the_output,
-    "a chain wired in one fixed order whatever its declaration is not the reordered chain",
-    expected = "not its posts in declaration order",
-    check_order(|posts| {
-        let mut sorted = posts.to_vec();
+    recolour_chain_order_reorder_and_insert_change_the_output,
+    "a chain wired in one fixed order whatever its wires are is not the reordered chain",
+    expected = "not its recolours in wire order",
+    check_order(|recolours| {
+        let mut sorted = recolours.to_vec();
         sorted.sort();
         chain_nodes(&sorted, |_, p| p.occupant())
     })
 );
 
-// ── REQ-RENDER-072, REQ-RENDER-081: the fallback ─────────────────────────────────────────────────────────────────
+// ── the fallback ─────────────────────────────────────────────────────────────────
 
 /// Whether a refusal is the one a case expects.
 type Refusal = fn(&AssembleError) -> bool;
 
 /// Node lists that are no graph, each with the refusal [`Stain::new`] gives it.
 fn invalid_graphs() -> Vec<(&'static str, Vec<Node>, Refusal)> {
-    let post = |from: usize| node(Kind::Post, Post::Halve.occupant(), &[Some(from)]);
+    let recolour = |from: usize| node(Kind::Map, Recolour::Halve.occupant(), &[Some(from), None]);
     let combiner = || node(Kind::Combiner, builtin("multiply"), &[None, None]);
     let out = |from: usize| node(Kind::Out, Occupant::None, &[Some(from)]);
     vec![
@@ -1045,43 +1128,44 @@ fn invalid_graphs() -> Vec<(&'static str, Vec<Node>, Refusal)> {
         ("no OUT", vec![combiner()], |e| {
             matches!(e, AssembleError::Singleton(_))
         }),
-        ("two combiners", vec![combiner(), combiner(), out(1)], |e| {
+        ("two OUTs", vec![combiner(), out(0), out(0)], |e| {
             matches!(e, AssembleError::Singleton(_))
         }),
-        ("no combiner", vec![out(0)], |e| {
-            matches!(e, AssembleError::Cycle(_))
-        }),
         (
-            "a cycle between two posts",
-            vec![combiner(), post(2), post(1), out(2)],
+            "a cycle between two recolours",
+            vec![recolour(1), recolour(0), out(1)],
             |e| matches!(e, AssembleError::Cycle(_)),
         ),
         (
-            "a brightness wired to OUT",
+            "a wire from a node the list does not hold",
+            vec![combiner(), out(7)],
+            |e| matches!(e, AssembleError::Cycle(_)),
+        ),
+        (
+            "an OUT with two in-ports",
             vec![
-                node(Kind::Brightness, Occupant::None, &[None]),
                 combiner(),
-                out(0),
+                node(Kind::Out, Occupant::None, &[Some(0), None]),
             ],
             |e| matches!(e, AssembleError::Wire(_)),
         ),
         (
-            "a colour wired past the combiner",
+            "a recolour with no field in-port",
             vec![
-                node(Kind::Colour, Occupant::None, &[None]),
                 combiner(),
-                out(0),
+                node(Kind::Map, Recolour::Halve.occupant(), &[Some(0)]),
+                out(1),
             ],
-            |e| matches!(e, AssembleError::Backbone(_)),
+            |e| matches!(e, AssembleError::Wire(_)),
         ),
         (
-            "nine posts",
-            chain_nodes(&[Post::Halve; 9], |_, p| p.occupant()),
-            |e| matches!(e, AssembleError::PostChain(_)),
+            "a source taking an input",
+            vec![node(Kind::Source, field("n"), &[None]), out(0)],
+            |e| matches!(e, AssembleError::Wire(_)),
         ),
         (
-            "the combiner None",
-            vec![node(Kind::Combiner, Occupant::None, &[None, None]), out(0)],
+            "an OUT holding an occupant",
+            vec![combiner(), node(Kind::Out, custom(COLOUR), &[Some(0)])],
             |e| matches!(e, AssembleError::Occupant(_)),
         ),
     ]
@@ -1171,11 +1255,11 @@ negative_control!(
     })
 );
 
-/// The least OKLab distance proposed between the fallback and each colour it must be told from (R-71; REQ-RENDER-081:
+/// The least OKLab distance proposed between the fallback and each colour it must be told from
 /// the human confirms the fallback, and with it this floor, at the M7 gate).
 const MIN_DISTANCE: f64 = 0.2;
 
-/// The fallback colour `srgb8` against what it must be distinguishable from (render_gui_spec §13; R-467; R-814): the
+/// The fallback colour `srgb8` against what it must be distinguishable from (render_gui_spec §13): the
 /// both-None mid-grey `OKLab(0.6, 0, 0)`, the invalid hatch's two colours and the presentation view's `#141418`, each
 /// by its Euclidean distance in OKLab, at least [`MIN_DISTANCE`]. Run with `--nocapture` for the distances.
 fn check_distances(srgb8: [u8; 3]) {
@@ -1227,7 +1311,8 @@ mod stain_graph_draws {
 
     use ledger::gen::prelude;
     use render::assemble::{
-        self, AssembleError, Fragment, Kind, Node, Occupant, PortType, Rendered, Stain, Tier, View,
+        self, AssembleError, Fragment, Kind, Node, Occupant, PortType, Rendered, Shape, Stain,
+        Tier, View,
     };
     use render::pipeline_cache::{block_layout, encode};
     use validation::gpu::{BindingKind, GpuHarness};
@@ -1340,37 +1425,37 @@ mod stain_graph_draws {
         Occupant::Field(name.to_owned())
     }
 
-    /// A colour of its field's three lanes, and a brightness of its field's first.
+    /// A colour of its field's three lanes, and a value of its field's first.
     const COLOUR: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz; }";
-    const BRIGHTNESS: &str = "fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x; }";
+    const VALUE: &str = "fn value(ctx: Ctx) -> f32 { return ctx.inputs[0].x; }";
 
-    /// Three posts, each exact in f32: a rotation of the channels and two scalings by a power of two. The rotation
+    /// Three recolours, each exact in f32: a rotation of the channels and two scalings by a power of two. The rotation
     /// commutes with neither scaling.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum Post {
+    enum Recolour {
         Rotate,
         QuarterG,
         HalveR,
     }
 
-    impl Post {
+    impl Recolour {
         fn occupant(self) -> Occupant {
             custom(match self {
-                Post::Rotate => "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb.yzx; }",
-                Post::QuarterG => {
-                    "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * vec3<f32>(1.0, 0.25, 1.0); }"
+                Recolour::Rotate => "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb.yzx; }",
+                Recolour::QuarterG => {
+                    "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * vec3<f32>(1.0, 0.25, 1.0); }"
                 }
-                Post::HalveR => {
-                    "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * vec3<f32>(0.5, 1.0, 1.0); }"
+                Recolour::HalveR => {
+                    "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * vec3<f32>(0.5, 1.0, 1.0); }"
                 }
             })
         }
 
         fn apply(self, [r, g, b]: [f32; 3]) -> [f32; 3] {
             match self {
-                Post::Rotate => [g, b, r],
-                Post::QuarterG => [r, g * 0.25, b],
-                Post::HalveR => [r * 0.5, g, b],
+                Recolour::Rotate => [g, b, r],
+                Recolour::QuarterG => [r, g * 0.25, b],
+                Recolour::HalveR => [r * 0.5, g, b],
             }
         }
     }
@@ -1379,11 +1464,11 @@ mod stain_graph_draws {
 
     /// The pipeline of render_gui_spec §2 as a node list: a source of `n` (0) and a source of `ftle` (1); the colour, fed
     /// by `n`, where `colour`; the brightness, fed by source `brightness_from`, where `brightness`; the Multiply combiner;
-    /// `posts`, each fed by the node before it; and `OUT`.
+    /// `recolours`, each fed by the node before it; and `OUT`.
     fn pipeline(
         colour: bool,
         brightness: bool,
-        posts: &[Post],
+        recolours: &[Recolour],
         brightness_from: usize,
     ) -> Vec<Node> {
         let mut g = vec![
@@ -1391,32 +1476,28 @@ mod stain_graph_draws {
             node(Kind::Source, field("ftle"), &[]),
         ];
         let c = colour.then(|| {
-            g.push(node(Kind::Colour, custom(COLOUR), &[Some(0)]));
+            g.push(node(Kind::Map, custom(COLOUR), &[Some(0)]));
             g.len() - 1
         });
         let b = brightness.then(|| {
-            g.push(node(
-                Kind::Brightness,
-                custom(BRIGHTNESS),
-                &[Some(brightness_from)],
-            ));
+            g.push(node(Kind::Map, custom(VALUE), &[Some(brightness_from)]));
             g.len() - 1
         });
         g.push(node(Kind::Combiner, builtin("multiply"), &[c, b]));
-        for p in posts {
+        for p in recolours {
             let before = g.len() - 1;
-            g.push(node(Kind::Post, p.occupant(), &[Some(before)]));
+            g.push(node(Kind::Map, p.occupant(), &[Some(before), Some(0)]));
         }
         let before = g.len() - 1;
         g.push(node(Kind::Out, Occupant::None, &[Some(before)]));
         g
     }
 
-    /// Each of colour and brightness present and absent, with 0, 1 and 3 posts, the pipeline built by `build`: with no
+    /// Each of colour and value present and absent, with 0, 1 and 3 recolours, the pipeline built by `build`: with no
     /// post the draw is colour_composition §4.1's Multiply row (`C · B`; `C · 1`; `white · B`; the flat mid-grey
-    /// `OKLab(0.6, 0, 0)`), `C` the field `n` and `B` the field `ftle`; with posts, the draw is the posts applied, in
+    /// `OKLab(0.6, 0, 0)`), `C` the field `n` and `B` the field `ftle`; with recolours, the draw is the recolours applied, in
     /// their order, to the draw without them.
-    fn check_pipeline(build: fn(bool, bool, &[Post]) -> Vec<Node>) {
+    fn check_pipeline(build: fn(bool, bool, &[Recolour]) -> Vec<Node>) {
         let gpu = GpuHarness::new().expect("a GPU device");
         let tol = tolerance();
         let (c, b) = (SAMPLE.n, SAMPLE.ftle);
@@ -1442,17 +1523,25 @@ mod stain_graph_draws {
                     );
                 }
             }
-            let chains: [&[Post]; 2] = [
-                &[Post::QuarterG],
-                &[Post::QuarterG, Post::Rotate, Post::HalveR],
+            let chains: [&[Recolour]; 2] = [
+                &[Recolour::QuarterG],
+                &[Recolour::QuarterG, Recolour::Rotate, Recolour::HalveR],
             ];
-            for posts in chains {
-                let got = draw(&gpu, &assembled(&build(colour, brightness, posts)), SAMPLE);
-                let want = posts.iter().fold(base, |x, p| p.apply(x));
+            for recolours in chains {
+                let got = draw(
+                    &gpu,
+                    &assembled(&build(colour, brightness, recolours)),
+                    SAMPLE,
+                );
+                // A recolour of an absent colour is absent: with neither slot the chain changes nothing.
+                let want = match row {
+                    Some(_) => recolours.iter().fold(base, |x, p| p.apply(x)),
+                    None => base,
+                };
                 assert_eq!(
                     bits(got),
                     bits(want),
-                    "colour {colour}, brightness {brightness}, posts {posts:?}: shade() draws {got:?}, not the chain \
+                    "colour {colour}, brightness {brightness}, recolours {recolours:?}: shade() draws {got:?}, not the chain \
                      in order on the combiner's colour, {want:?}"
                 );
             }
@@ -1461,12 +1550,12 @@ mod stain_graph_draws {
 
     #[test]
     fn wiring_each_slot_absent_and_each_chain_length_draws_the_pipeline() {
-        check_pipeline(|colour, brightness, posts| pipeline(colour, brightness, posts, 1));
-        // The chain's order is seen: the three posts in another order draw another colour.
-        let forward = [Post::QuarterG, Post::Rotate, Post::HalveR]
+        check_pipeline(|colour, brightness, recolours| pipeline(colour, brightness, recolours, 1));
+        // The chain's order is seen: the three recolours in another order draw another colour.
+        let forward = [Recolour::QuarterG, Recolour::Rotate, Recolour::HalveR]
             .iter()
             .fold(SAMPLE.n, |x, p| p.apply(x));
-        let backward = [Post::HalveR, Post::Rotate, Post::QuarterG]
+        let backward = [Recolour::HalveR, Recolour::Rotate, Recolour::QuarterG]
             .iter()
             .fold(SAMPLE.n, |x, p| p.apply(x));
         assert_ne!(forward, backward);
@@ -1476,7 +1565,7 @@ mod stain_graph_draws {
         wiring_each_slot_absent_and_each_chain_length_draws_the_pipeline,
         "a brightness wired to the colour's source is not the pipeline's: B is then n.x, not ftle",
         expected = "not the truth table's",
-        check_pipeline(|colour, brightness, posts| pipeline(colour, brightness, posts, 0))
+        check_pipeline(|colour, brightness, recolours| pipeline(colour, brightness, recolours, 0))
     );
 
     // ── fan-out to any number of consumers ──────────────────────────────────────────────────────────────
@@ -1486,19 +1575,19 @@ mod stain_graph_draws {
         "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x, 1.0, 0.25); }";
     /// A post with a field in after its colour: the colour times the field.
     const MASK: &str = "// @input mask
-    fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * ctx.inputs[0].x; }";
+    fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * ctx.inputs[0].x; }";
 
     /// One source of `ftle` (0) wired to five consumers: a colour (1), a brightness (2) and, after the Multiply combiner
-    /// (3), three masking posts (4, 5, 6), the last one's field in wired where `last`; then `OUT`.
+    /// (3), three masking recolours (4, 5, 6), the last one's field in wired where `last`; then `OUT`.
     fn fanned(last: bool) -> Vec<Node> {
         vec![
             node(Kind::Source, field("ftle"), &[]),
-            node(Kind::Colour, custom(TINT), &[Some(0)]),
-            node(Kind::Brightness, custom(BRIGHTNESS), &[Some(0)]),
+            node(Kind::Map, custom(TINT), &[Some(0)]),
+            node(Kind::Map, custom(VALUE), &[Some(0)]),
             node(Kind::Combiner, builtin("multiply"), &[Some(1), Some(2)]),
-            node(Kind::Post, custom(MASK), &[Some(3), Some(0)]),
-            node(Kind::Post, custom(MASK), &[Some(4), Some(0)]),
-            node(Kind::Post, custom(MASK), &[Some(5), last.then_some(0)]),
+            node(Kind::Map, custom(MASK), &[Some(3), Some(0)]),
+            node(Kind::Map, custom(MASK), &[Some(4), Some(0)]),
+            node(Kind::Map, custom(MASK), &[Some(5), last.then_some(0)]),
             node(Kind::Out, Occupant::None, &[Some(6)]),
         ]
     }
@@ -1534,14 +1623,13 @@ mod stain_graph_draws {
     // ── a margin node has two field ins ──────────────────────────────────────────────────────────
 
     /// A margin graph: sources of `ftle` (0) and `diffusion` (1), the colour `occupant` (2) with `top1` and `top2` its
-    /// two in-ports' wires, the pass-through combiner (3) and `OUT` (4).
+    /// two in-ports' wires, and `OUT` (3).
     fn margin_graph(occupant: &Occupant, top1: usize, top2: usize) -> Vec<Node> {
         vec![
             node(Kind::Source, field("ftle"), &[]),
             node(Kind::Source, field("diffusion"), &[]),
-            node(Kind::Colour, occupant.clone(), &[Some(top1), Some(top2)]),
-            node(Kind::Combiner, builtin("pass_through"), &[Some(2), None]),
-            node(Kind::Out, Occupant::None, &[Some(3)]),
+            node(Kind::Map, occupant.clone(), &[Some(top1), Some(top2)]),
+            node(Kind::Out, Occupant::None, &[Some(2)]),
         ]
     }
 
@@ -1550,16 +1638,16 @@ mod stain_graph_draws {
     /// samples of one margin, 0.375, draw one colour, and the margins 0.375, 0 (both ports wired from the one source, §5:
     /// fan-out is free) and −0.375 (the wires swapped) do not all draw the same.
     fn check_margin(occupant: &Occupant) {
-        let d = assemble::declaration(Kind::Colour, occupant).unwrap_or_else(|e| panic!("{e}"));
+        let d = assemble::declaration(Kind::Map, occupant).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(
-            assemble::in_ports(Kind::Colour, &d),
+            assemble::in_ports(Kind::Map, Some(Shape::Colour), &d, 0),
             [PortType::Field, PortType::Field],
             "a margin node has two field in-ports"
         );
         let source =
             assemble::declaration(Kind::Source, &field("ftle")).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(
-            assemble::in_ports(Kind::Source, &source),
+            assemble::in_ports(Kind::Source, Some(Shape::Source), &source, 0),
             [],
             "a source keeps no input"
         );
@@ -1591,12 +1679,12 @@ mod stain_graph_draws {
         check_margin(&builtin("margin"));
         // "a `colour` (or `post`) occupant declaring two `// @input`s". A post's two field ins follow its colour.
         let post = custom(
-            "// @input top1\n// @input top2\nfn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * (ctx.inputs[0].x \
+            "// @input top1\n// @input top2\nfn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * (ctx.inputs[0].x \
              - ctx.inputs[1].x); }",
         );
-        let d = assemble::declaration(Kind::Post, &post).unwrap_or_else(|e| panic!("{e}"));
+        let d = assemble::declaration(Kind::Map, &post).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(
-            assemble::in_ports(Kind::Post, &d),
+            assemble::in_ports(Kind::Map, Some(Shape::Recolour), &d, 0),
             [PortType::Vec3, PortType::Field, PortType::Field]
         );
         let gpu = GpuHarness::new().expect("a GPU device");
@@ -1604,10 +1692,9 @@ mod stain_graph_draws {
             node(Kind::Source, field("ftle"), &[]),
             node(Kind::Source, field("diffusion"), &[]),
             node(Kind::Source, field("n"), &[]),
-            node(Kind::Colour, custom(COLOUR), &[Some(2)]),
-            node(Kind::Combiner, builtin("pass_through"), &[Some(3), None]),
-            node(Kind::Post, post, &[Some(4), Some(0), Some(1)]),
-            node(Kind::Out, Occupant::None, &[Some(5)]),
+            node(Kind::Map, custom(COLOUR), &[Some(2)]),
+            node(Kind::Map, post, &[Some(3), Some(0), Some(1)]),
+            node(Kind::Out, Occupant::None, &[Some(4)]),
         ];
         let got = draw(&gpu, &assembled(&nodes), SAMPLE);
         let margin = SAMPLE.ftle - SAMPLE.diffusion;
@@ -1638,41 +1725,34 @@ mod stain_graph_draws {
         ]
     }
 
-    /// Node lists that are no graph by render_gui_spec §4 and §6: the fixed singletons broken, a wire of the wrong type,
-    /// a wire to no node, a cycle, and in-ports a node does not have.
+    /// Node lists that are no graph by render_gui_spec §4 and §6: the out node broken, a wire to no node, a cycle, and
+    /// in-ports a node does not have.
     fn invalid_lists() -> Vec<(&'static str, Vec<Node>)> {
         let combiner = |inputs: &[Option<usize>]| node(Kind::Combiner, builtin("multiply"), inputs);
         let out = |from: usize| node(Kind::Out, Occupant::None, &[Some(from)]);
-        let post = |from: usize| node(Kind::Post, Post::Rotate.occupant(), &[Some(from)]);
+        let recolour =
+            |from: usize| node(Kind::Map, Recolour::Rotate.occupant(), &[Some(from), None]);
         vec![
             (
                 "a wire from a node the list does not hold",
                 vec![combiner(&[None, None]), out(7)],
             ),
             (
-                "a source wired straight into OUT",
+                "a colour reading a colour after it",
                 vec![
-                    node(Kind::Source, field("n"), &[]),
-                    combiner(&[None, None]),
-                    out(0),
-                ],
-            ),
-            (
-                "a colour reading a colour",
-                vec![
-                    node(Kind::Colour, custom(COLOUR), &[Some(1)]),
-                    node(Kind::Colour, custom(COLOUR), &[None]),
+                    node(Kind::Map, custom(COLOUR), &[Some(1)]),
+                    node(Kind::Map, custom(COLOUR), &[None]),
                     combiner(&[Some(0), None]),
                     out(2),
                 ],
             ),
             (
-                "a post reading itself",
-                vec![combiner(&[None, None]), post(1), out(1)],
+                "a recolour reading itself",
+                vec![combiner(&[None, None]), recolour(1), out(1)],
             ),
             (
-                "a combiner of three in-ports",
-                vec![combiner(&[None, None, None]), out(0)],
+                "a source taking an input",
+                vec![node(Kind::Source, field("n"), &[None]), out(0)],
             ),
             (
                 "an OUT with no in-port",
@@ -1682,16 +1762,12 @@ mod stain_graph_draws {
                 ],
             ),
             ("two OUTs", vec![combiner(&[None, None]), out(0), out(0)]),
+            ("no OUT", vec![combiner(&[None, None])]),
             (
-                "an OUT alone",
-                vec![node(Kind::Out, Occupant::None, &[None])],
-            ),
-            (
-                "a brightness in the colour's place",
+                "an OUT holding an occupant",
                 vec![
-                    node(Kind::Brightness, custom(BRIGHTNESS), &[None]),
-                    combiner(&[Some(0), None]),
-                    out(1),
+                    combiner(&[None, None]),
+                    node(Kind::Out, custom(COLOUR), &[Some(0)]),
                 ],
             ),
         ]
@@ -1886,18 +1962,13 @@ mod margin_node {
     }
 
     /// The margin graph: sources of `ftle` (0, `top1`) and `diffusion` (1, `top2`), the colour `occupant` (2) wired
-    /// `top1` then `top2`, the pass-through combiner (3) and `OUT` (4).
+    /// `top1` then `top2`, and `OUT` (3).
     fn margin_fragment(occupant: &Occupant) -> Fragment {
         let nodes = vec![
             node(Kind::Source, Occupant::Field("ftle".into()), &[]),
             node(Kind::Source, Occupant::Field("diffusion".into()), &[]),
-            node(Kind::Colour, occupant.clone(), &[Some(0), Some(1)]),
-            node(
-                Kind::Combiner,
-                Occupant::Named("pass_through".into()),
-                &[Some(2), None],
-            ),
-            node(Kind::Out, Occupant::None, &[Some(3)]),
+            node(Kind::Map, occupant.clone(), &[Some(0), Some(1)]),
+            node(Kind::Out, Occupant::None, &[Some(2)]),
         ];
         let stain = Stain::new(nodes).unwrap_or_else(|e| panic!("no graph: {e}"));
         assemble::assemble(&stain, Tier::FULL).unwrap_or_else(|e| panic!("no fragment: {e}"))

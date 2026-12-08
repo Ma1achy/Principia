@@ -51,7 +51,7 @@ fn sources() -> Vec<(NodeKind, Occupant)> {
     let mut ramps: Vec<_> = std::fs::read_dir(dir)
         .expect("the ramps")
         .map(|f| std::fs::read_to_string(f.expect("a ramp").path()).expect("its text"))
-        .map(|text| (NodeKind::Colour, Occupant::Custom(text)))
+        .map(|text| (NodeKind::Map, Occupant::Custom(text)))
         .collect();
     ramps.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
     let mut all = shipped();
@@ -384,7 +384,7 @@ fn every_shipped_control_that_cannot_matter_is_dimmed_with_its_setting() {
 fn a_dimmed_control_is_exactly_one_the_engine_says_cannot_matter() {
     let mut bench = tall();
     let palette = engine::contract::legend::outcome_palette().to_owned();
-    let (g, id) = holding(NodeKind::Colour, Occupant::Named(palette));
+    let (g, id) = holding(NodeKind::Map, Occupant::Named(palette));
     let engine = judged(&g, id);
     let c = listed(&mut Standings::default(), &g, id);
     let d = c.described[&id].clone();
@@ -463,7 +463,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 #[test]
 fn a_group_says_a_shared_reason_once_and_every_dimmed_control_carries_the_words() {
     let (mut bench, mut all) = (tall(), Standings::default());
-    let (g, id) = holding(NodeKind::Colour, Occupant::Custom(GROUPS.to_owned()));
+    let (g, id) = holding(NodeKind::Map, Occupant::Custom(GROUPS.to_owned()));
     check_everywhere(&mut bench, &mut all, &g, id);
     let c = listed(&mut all, &g, id);
     let d = c.described[&id].clone();
@@ -492,7 +492,7 @@ fn a_group_says_a_shared_reason_once_and_every_dimmed_control_carries_the_words(
     }
     // The palette's group of nine says it once.
     let palette = engine::contract::legend::outcome_palette().to_owned();
-    let (g, id) = holding(NodeKind::Colour, Occupant::Named(palette));
+    let (g, id) = holding(NodeKind::Map, Occupant::Named(palette));
     let c = listed(&mut all, &g, id);
     let mut check_once = |c: &Content| {
         let drawing = bench.draw(&g, c, id, &[]);
@@ -514,7 +514,7 @@ fn a_group_says_a_shared_reason_once_and_every_dimmed_control_carries_the_words(
 #[test]
 fn what_no_setting_lets_matter_says_so_and_what_cannot_be_judged_is_drawn_as_ever() {
     let (mut bench, mut all) = (tall(), Standings::default());
-    let (g, id) = holding(NodeKind::Colour, Occupant::Custom(FIXTURE.to_owned()));
+    let (g, id) = holding(NodeKind::Map, Occupant::Custom(FIXTURE.to_owned()));
     let dimmed = check_everywhere(&mut bench, &mut all, &g, id);
     assert!(dimmed > 10, "{dimmed}");
     let c = listed(&mut all, &g, id);
@@ -538,14 +538,14 @@ fn what_no_setting_lets_matter_says_so_and_what_cannot_be_judged_is_drawn_as_eve
     assert_eq!(lines("warm"), [""; 0]);
     // A relabelled choice is said by its new label.
     let relabelled = FIXTURE.replace("\"Mode\"", "\"Look\"");
-    let (g, id) = holding(NodeKind::Colour, Occupant::Custom(relabelled));
+    let (g, id) = holding(NodeKind::Map, Occupant::Custom(relabelled));
     let c = listed(&mut all, &g, id);
     let got = drawn(&mut bench, &g, &c, id);
     let cool = got.iter().find(|d| d.uniform == "cool").expect("it");
     assert_eq!(cool.lines, ["no effect now · matters when “Look” is cool"]);
     // Code that does not compile cannot be judged.
     let check_plain = |bench: &mut Bench, text: String| {
-        let (g, id) = holding(NodeKind::Colour, Occupant::Custom(text));
+        let (g, id) = holding(NodeKind::Map, Occupant::Custom(text));
         let c = listed(&mut Standings::default(), &g, id);
         let plain = drawn(bench, &g, &silent(&c), id);
         assert!(plain.len() > 5);
@@ -586,7 +586,7 @@ fn the_answer_follows_from_the_shader_and_its_choices_and_toggles() {
         moved
     }
     let held = |c: &Control| matches!(c, Control::Choice(_) | Control::Toggle);
-    let custom = |text: &str| (NodeKind::Colour, Occupant::Custom(text.to_owned()));
+    let custom = |text: &str| (NodeKind::Map, Occupant::Custom(text.to_owned()));
     let mut all = sources();
     all.extend([custom(FIXTURE), custom(EXAMPLE)]);
     let moved = check(&all, &|c| !held(c));

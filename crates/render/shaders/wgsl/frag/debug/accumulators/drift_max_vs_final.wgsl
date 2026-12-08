@@ -12,7 +12,7 @@
 // @control u_quantity choice("energy", "L_z") "Quantity"
 
 // The value the view shows: the ratio, NaN where the maximum is not positive.
-fn value(ctx: Ctx) -> f32 {
+fn view_value(ctx: Ctx) -> f32 {
     let energy = uniforms.u_quantity == 0u;
     let last = abs(select(ctx.sample.Lz_drift, ctx.sample.energy_drift, energy));
     let top = select(ctx.sample.dLz_max, ctx.sample.dE_max, energy);
@@ -21,7 +21,7 @@ fn value(ctx: Ctx) -> f32 {
 
 fn colour(ctx: Ctx) -> vec3<f32> {
     handles_validity();
-    let v = value(ctx);
+    let v = view_value(ctx);
     if (is_absent_nan(v)) {
         return debug_invalid(ctx.frag_xy);
     }

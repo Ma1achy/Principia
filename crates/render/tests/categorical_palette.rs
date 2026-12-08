@@ -126,7 +126,7 @@ fn check_resolution(resolve: fn(&str) -> Result<Palette, String>) {
         assert!(resolve(field).is_err(), "`{field}` resolves to a palette");
     }
     assert_eq!(
-        render::registry::named(render::assemble::Kind::Colour, outcome::name())
+        render::registry::named(render::assemble::Kind::Map, outcome::name())
             .ok()
             .map(|e| e.source.as_str()),
         Some(outcome::source()),
@@ -582,8 +582,8 @@ fn event(colour: Occupant) -> Stain {
             Occupant::Custom(ZERO_SOURCE.to_owned()),
             vec![],
         ),
-        node(Kind::Colour, colour, vec![Some(0)]),
-        node(Kind::Brightness, Occupant::None, vec![Some(0)]),
+        node(Kind::Map, colour, vec![Some(0)]),
+        node(Kind::Map, Occupant::None, vec![Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("replace_l".to_owned()),
@@ -1346,8 +1346,8 @@ mod categorical_generators {
                 Occupant::Custom(ZERO_SOURCE.to_owned()),
                 vec![],
             ),
-            node(Kind::Colour, colour, vec![Some(0)]),
-            node(Kind::Brightness, Occupant::None, vec![Some(0)]),
+            node(Kind::Map, colour, vec![Some(0)]),
+            node(Kind::Map, Occupant::None, vec![Some(0)]),
             node(
                 Kind::Combiner,
                 Occupant::Named("replace_l".to_owned()),

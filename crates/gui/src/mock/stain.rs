@@ -21,32 +21,34 @@ pub const FATE_FIELD: &str = "t_end_step";
 pub const FADE: &str = "fade";
 /// The late fade: full brightness for an early fate, fading to `fade` at the horizon.
 pub const LATE_FADE: &str = "// @name Late fade
-// @group Brightness
+// @group Value
 // @about Full brightness for an early fate, fading towards the horizon.
 // @maps t_end [lin, 0 to 50]
 // @glyph ramp
 // @input t_end [0, 50]
 // @uniform fade: f32 = 0.12 [0, 1]
 // @control fade slider \"Fade\"
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     return mix(1.0, uniforms.fade, clamp(ctx.inputs[0].x / 50.0, 0.0, 1.0));
 }
 ";
 
-/// The combiner and `OUT`: the backbone's ids.
-pub const COMBINER: NodeId = NodeId(0);
-/// See [`COMBINER`].
-pub const OUT: NodeId = NodeId(1);
+/// `OUT`'s id: a new graph holds it alone.
+pub const OUT: NodeId = NodeId(0);
+/// The combiner's id: the mock's first node after `OUT`.
+pub const COMBINER: NodeId = NodeId(1);
 
 /// The mock's graph: 02_stain.png's six nodes, wired as it draws them.
 pub fn default_graph() -> StainGraph {
     let mut g = StainGraph::new();
     let checked = "the mock's graph is a stain graph";
-    g.set_occupant(
-        COMBINER,
-        Occupant::Named(engine::render::registry::MULTIPLY.into()),
-    )
-    .expect(checked);
+    let combiner = g
+        .add(
+            NodeKind::Combiner,
+            Occupant::Named(engine::render::registry::MULTIPLY.into()),
+        )
+        .expect(checked);
+    debug_assert_eq!(combiner, COMBINER);
     let outcome = g
         .add(NodeKind::Source, Occupant::Field(OUTCOME_FIELD.into()))
         .expect(checked);
@@ -55,18 +57,19 @@ pub fn default_graph() -> StainGraph {
         .expect(checked);
     let palette = g
         .add(
-            NodeKind::Colour,
+            NodeKind::Map,
             Occupant::Named(engine::contract::legend::outcome_palette().into()),
         )
         .expect(checked);
     let fade = g
-        .add(NodeKind::Brightness, Occupant::Custom(LATE_FADE.into()))
+        .add(NodeKind::Map, Occupant::Custom(LATE_FADE.into()))
         .expect(checked);
     for (from, to, port) in [
         (outcome, palette, 0),
         (fate, fade, 0),
         (palette, COMBINER, 0),
         (fade, COMBINER, 1),
+        (COMBINER, OUT, 0),
     ] {
         g.connect(from, to, port).expect(checked);
     }
@@ -248,7 +251,7 @@ pub fn notes(g: &StainGraph) -> Vec<String> {
         .into_iter()
         .find(|w| w.to == COMBINER && w.port == 1)
         .and_then(|w| g.node(w.from))
-        .is_some_and(|n| n.kind == NodeKind::Brightness && n.occupant != Occupant::None);
+        .is_some_and(|n| n.kind == NodeKind::Map && n.occupant != Occupant::None);
     live.then(|| NOTE.to_owned()).into_iter().collect()
 }
 

@@ -45,17 +45,15 @@ fn oracle(f: &str) -> String {
 
 const COLOUR: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz; }";
 
-/// A source `occupant` into a colour, the pass-through combiner and `OUT`; the source's id.
+/// A source `occupant` into a colour map and `OUT`; the source's id.
 fn graph(occupant: Occupant) -> (StainGraph, NodeId) {
     let mut g = StainGraph::new();
-    let (combiner, out) = (NodeId(0), NodeId(1));
-    g.set_occupant(combiner, Occupant::Named("pass_through".into()))
-        .expect("combiner");
+    let out = NodeId(0);
     let s = g.add(NodeKind::Source, occupant).expect("source");
     let c = g
-        .add(NodeKind::Colour, Occupant::Custom(COLOUR.into()))
+        .add(NodeKind::Map, Occupant::Custom(COLOUR.into()))
         .expect("colour");
-    for (from, to) in [(s, c), (c, combiner), (combiner, out)] {
+    for (from, to) in [(s, c), (c, out)] {
         g.connect(from, to, 0).expect("a wire");
     }
     (g, s)

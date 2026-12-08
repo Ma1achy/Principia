@@ -23,7 +23,7 @@ use crate::stain::canvas::{
 };
 use crate::stain::Regions;
 
-/// The mock's nodes: its two sources, its colour and its brightness.
+/// The mock's nodes: its two sources, its palette map and its fade map.
 const OUTCOME: NodeId = NodeId(2);
 const FATE: NodeId = NodeId(3);
 const PALETTE: NodeId = NodeId(4);
@@ -493,7 +493,7 @@ fn canvas_gestures_mock_through_the_app() {
     check_selected(&app.stain.canvas, &[PALETTE]);
     let texts = frame_texts(&mut h, &mut app);
     assert!(
-        texts.iter().any(|t| t == "Colour · Outcome palette"),
+        texts.iter().any(|t| t == "map · Outcome palette"),
         "{texts:?}"
     );
     // Drag it: it moves.
@@ -714,6 +714,7 @@ mod stain_surfaces {
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
+    use super::{FADE, PALETTE};
     use crate::app::App;
     use crate::capture::{render_frame, Shot, PIXELS_PER_POINT, SIZE};
     use crate::headless::{Headless, Name};
@@ -1239,7 +1240,7 @@ mod stain_surfaces {
         rig.app.view.focus.path.clear();
         let g = rig.graph();
         let rects = node_rects(&mut rig);
-        let colour = find(&g, NodeKind::Colour)[0];
+        let colour = PALETTE;
         let occupant = describe_node(g.node(colour).unwrap())
             .expect("a description")
             .name;
@@ -1388,7 +1389,7 @@ mod stain_surfaces {
         let g = rig.graph();
         let rects = node_rects(&mut rig);
         let wires = wire_ends(&mut rig);
-        let colour = find(&g, NodeKind::Colour)[0];
+        let colour = PALETTE;
         let r = rect_of(&rects, colour);
         let delta = vec2(60.0, 40.0);
         let from = title_point(r);
@@ -1530,7 +1531,7 @@ mod stain_surfaces {
         let g = rig.graph();
         let rects = node_rects(&mut rig);
         // Started on a node: a middle drag pans the whole canvas, it does not move the node or select it.
-        let colour = find(&g, NodeKind::Colour)[0];
+        let colour = PALETTE;
         let from = title_point(rect_of(&rects, colour));
         let delta = vec2(-70.0, 45.0);
         rig.drag(from, from + delta, PointerButton::Middle, 8);
@@ -1556,7 +1557,7 @@ mod stain_surfaces {
         rig.app.view.focus.path.clear();
         let g = rig.graph();
         let rects = node_rects(&mut rig);
-        let colour = find(&g, NodeKind::Colour)[0];
+        let colour = PALETTE;
         let from = title_point(rect_of(&rects, colour));
         let delta = vec2(40.0, 55.0);
         // Space held through a primary drag that starts on a node.
@@ -1943,7 +1944,7 @@ mod stain_surfaces {
             "the walk reaches {walk:?}, not the graph's {nodes} nodes"
         );
         // The inspector: a node's field, its param, once a node holding one is selected.
-        let brightness = find(&g, NodeKind::Brightness)[0];
+        let brightness = FADE;
         let param = g.uniforms(brightness).expect("the brightness's schema")[0]
             .name
             .clone();
@@ -1967,7 +1968,7 @@ mod stain_surfaces {
     fn mock_keyboard_stain_enter_on_a_node_selects_it_in_navigation_mode() {
         let mut rig = Rig::stain(None);
         let g = rig.graph();
-        let colour = find(&g, NodeKind::Colour)[0];
+        let colour = PALETTE;
         let occupant = describe_node(g.node(colour).unwrap())
             .expect("a description")
             .name;
@@ -2023,7 +2024,7 @@ mod stain_surfaces {
     fn mock_keyboard_stain_a_param_steps_by_its_base_step_in_interaction_mode() {
         let mut rig = Rig::stain(None);
         let g = rig.graph();
-        let brightness = find(&g, NodeKind::Brightness)[0];
+        let brightness = FADE;
         let u = g
             .uniforms(brightness)
             .unwrap()
@@ -2160,7 +2161,7 @@ mod stain_surfaces {
         let blue = rig.h.ctx.global_style().visuals.hyperlink_color;
         // On a node, selected by Enter: one ring, orange; the selection's outline is not a second ring.
         let g = rig.graph();
-        let colour = find(&g, NodeKind::Colour)[0];
+        let colour = PALETTE;
         let occupant = describe_node(g.node(colour).unwrap())
             .expect("a description")
             .name;
@@ -2175,7 +2176,7 @@ mod stain_surfaces {
         );
         check_orange(on_node[0]);
         // On a param in interaction mode: one ring, blue.
-        let brightness = find(&g, NodeKind::Brightness)[0];
+        let brightness = FADE;
         let name = g.uniforms(brightness).unwrap()[0].name.clone();
         let rects = node_rects(&mut rig);
         rig.click(

@@ -10,11 +10,11 @@
 // @glyph name
 
 // The value the view shows: the floor of the total's base-2 logarithm.
-fn value(ctx: Ctx) -> f32 {
+fn view_value(ctx: Ctx) -> f32 {
     return f32(ctx.sample.total_substeps_log2);
 }
 
 fn colour(ctx: Ctx) -> vec3<f32> {
     handles_validity();
-    return dbg_lin(value(ctx), 0.0, 31.0);
+    return dbg_lin(view_value(ctx), 0.0, 31.0);
 }

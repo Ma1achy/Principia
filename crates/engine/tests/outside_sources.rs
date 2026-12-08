@@ -1,5 +1,5 @@
 //! A stain from outside: its sources wait until the owner allows each. Pass criteria, written before the run:
-//! after `mark`, the node holding a custom colour is the one `waiting` names, and no other (the shipped combiner is
+//! after `mark`, the node holding a custom colour is the one `waiting` names, and no other (OUT is
 //! not); after `allow` on it, `waiting` is empty; a second stain carrying the same text is not waiting either; a
 //! stain never marked has nothing waiting. The control marks nothing: the node is then not waiting, so the check
 //! that it is fails.
@@ -11,7 +11,7 @@ use validation::negative_control;
 fn carrying(text: &str) -> (StainGraph, NodeId) {
     let mut g = StainGraph::new();
     let id = g
-        .add(NodeKind::Colour, Occupant::Custom(text.to_owned()))
+        .add(NodeKind::Map, Occupant::Custom(text.to_owned()))
         .unwrap_or_else(|e| panic!("{e}"));
     (g, id)
 }

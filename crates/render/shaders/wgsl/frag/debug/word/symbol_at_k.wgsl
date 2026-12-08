@@ -12,7 +12,7 @@
 // @control u_k stepper "Slot k"
 
 // The value the view shows: the symbol's code, NaN where there is none or the word is truncated.
-fn value(ctx: Ctx) -> f32 {
+fn view_value(ctx: Ctx) -> f32 {
     let w = ctx.sample.word;
     let s = fgw_symbol(w, uniforms.u_k);
     return select(canonical_nan(), f32(s), fgw_reduced_length_valid(w) && s != FGW_NO_SYMBOL);

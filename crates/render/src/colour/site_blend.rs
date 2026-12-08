@@ -230,8 +230,8 @@ impl Preset {
     /// The text of the shipped node made as this setting: its kernel and space written into the code, and each
     /// parameter's value its default.
     pub fn node_text(&self) -> Result<String, String> {
-        let shipped = crate::registry::named(crate::assemble::Kind::Colour, NODE)
-            .map_err(|e| e.to_string())?;
+        let shipped =
+            crate::registry::named(crate::assemble::Kind::Map, NODE).map_err(|e| e.to_string())?;
         let params = self.params()?;
         let d = crate::assemble::Declaration::parse(&shipped.source).map_err(|e| e.to_string())?;
         let baked: Vec<&crate::assemble::Uniform> =

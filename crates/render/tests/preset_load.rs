@@ -194,16 +194,16 @@ negative_control!(
     }
 );
 
-/// The text of the WGSL function a preset file holds in its colour node.
+/// The text of the WGSL function a preset file holds in its map node.
 fn colour_text(id: &str) -> String {
     let f = file::file(Section::Debug, id).expect("the preset");
     f.graph["nodes"]
         .as_array()
         .expect("nodes")
         .iter()
-        .find(|n| n["kind"] == "colour")
+        .find(|n| n["kind"] == "map")
         .and_then(|n| n["occupant"]["custom"].as_str())
-        .expect("a custom colour node")
+        .expect("a custom map node")
         .to_owned()
 }
 

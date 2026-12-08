@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use render::assemble::Kind;
+use render::assemble::Shape;
 use render::debug_bake::DebugViews;
 use render::ftle_provisional::{
     entry_legend_line, entry_legend_line_with, shows_ftle, statement, CONFIRMED_BY, R976_QUOTE,
@@ -43,7 +43,7 @@ fn views() -> Vec<(Entry, Vec<String>)> {
     registry::registry()
         .unwrap_or_else(|e| panic!("{e}"))
         .into_iter()
-        .filter(|e| e.category == Category::Debug && e.slot == Kind::Colour)
+        .filter(|e| e.category == Category::Debug && e.slot == Shape::Colour)
         .map(|e| {
             let stain = render::assemble::Stain::new(registry::view_nodes(&e.source))
                 .unwrap_or_else(|err| panic!("`{}`: {err}", e.id));
@@ -153,17 +153,17 @@ fn ftle_views_state_provisional() {
         "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.sample.ftle); }\n".to_owned(),
     )
     .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!((slot.category, slot.slot), (Category::Slot, Kind::Colour));
+    assert_eq!((slot.category, slot.slot), (Category::Slot, Shape::Colour));
     assert_eq!(real(&slot, None), None, "a slot colour is no field view");
     let combiner = Entry::new(
         "debug/combine_ftle".to_owned(),
         "debug/combine_ftle.wgsl".into(),
-        "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb; }\n".to_owned(),
+        "fn combine(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz; }\n".to_owned(),
     )
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
         (combiner.category, combiner.slot),
-        (Category::Debug, Kind::Combiner)
+        (Category::Debug, Shape::Combine)
     );
     assert_eq!(
         real(&combiner, None),

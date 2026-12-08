@@ -26,7 +26,7 @@
 // @control EPS_E fields "ε_E"
 
 // The value the view shows: the current energy drift.
-fn value(ctx: Ctx) -> f32 {
+fn view_value(ctx: Ctx) -> f32 {
     let masses = vec3<f32>(ctx.ic.m0, ctx.ic.m1, ctx.ic.m2);
     return hamiltonian(ctx.sample.r, ctx.sample.p, masses) - ctx.sample.E_0;
 }
@@ -35,7 +35,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     handles_validity();
     if (sd_is_failed(ctx.sample.state)) { return debug_invalid(ctx.frag_xy); }
     if (dbg_drift_non_finite(ctx.sample.E_0)) { return debug_invalid(ctx.frag_xy); }
-    let x = value(ctx);
+    let x = view_value(ctx);
     if (dbg_drift_non_finite(x)) { return debug_invalid(ctx.frag_xy); }
     let band = dbg_drift_band_energy(ctx.sample.r, ctx.sample.p, vec3<f32>(ctx.ic.m0, ctx.ic.m1, ctx.ic.m2));
     let shown = dbg_drift_shown(x, uniforms.COMPACTION, band);

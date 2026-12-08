@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use engine::contract::render_state::{NodeKind, Occupant, StainGraph};
 use engine::contract::stain::assembled::{library, node_source, source_fields, Entry};
-use engine::contract::stain::describe::from_source;
+use engine::contract::stain::describe::{from_source, UniformType};
 use engine::contract::stain::folder::Folder;
 use engine::contract::stain::preset::{self, group_of, DebugGroup, Section};
 use engine::contract::stain::saved::FIELD_SOURCE;
@@ -123,7 +123,27 @@ fn sources(g: &StainGraph) -> Option<Sources> {
         .into_iter()
         .map(|n| {
             let read_as = super::needs::read_as(n.kind, &n.occupant, &n.params);
-            Some((n.kind, node_source(n.kind, &read_as).ok()?, n.inputs))
+            let mut source = node_source(n.kind, &read_as).ok()?;
+            // A field a map's `field` parameter picks is a setting of its occupant, which its code does not show: two
+            // maps of one shader reading different fields are different rows.
+            if let (Some(text), Ok(uniforms)) = (
+                source.as_mut(),
+                engine::render::assemble::declaration(n.kind.into(), &(&n.occupant).into())
+                    .map(|d| d.uniforms),
+            ) {
+                for u in uniforms.iter().filter(|u| u.ty == UniformType::Field) {
+                    let at = n.params.get(&u.name).map_or(&u.default, |v| v);
+                    let field = at
+                        .first()
+                        .and_then(|i| super::controls::field_names().get(*i as usize));
+                    text.push_str(&format!(
+                        "\n// {} = {}",
+                        u.name,
+                        field.map_or("?", String::as_str)
+                    ));
+                }
+            }
+            Some((n.kind, source, n.inputs))
         })
         .collect()
 }

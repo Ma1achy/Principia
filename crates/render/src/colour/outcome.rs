@@ -48,7 +48,7 @@ use ledger::display::Detail::{self, D0, D1, D2, D3};
 use ledger::display::State::{self, Bounded, Collision, Escape};
 use ledger::gen::catalogue;
 
-use crate::assemble::{Control, Declaration, Glyph, Kind, UniformType};
+use crate::assemble::{Control, Declaration, Glyph, UniformType};
 use crate::present::{self, Rgb};
 use crate::registry::{self, Entry};
 
@@ -204,7 +204,10 @@ fn intern(s: &str) -> &'static str {
 /// The palettes the colour sources of `entries` declare: each source whose `@maps` line starts [`MAPS`].
 pub fn declared(entries: &[Entry]) -> Result<Vec<Palette>, String> {
     let mut out = Vec::new();
-    for e in entries.iter().filter(|e| e.slot == Kind::Colour) {
+    for e in entries
+        .iter()
+        .filter(|e| e.slot == crate::assemble::Shape::Colour)
+    {
         let d = Declaration::parse(&e.source).map_err(|why| format!("{}: {why}", e.id))?;
         if d.described
             .maps

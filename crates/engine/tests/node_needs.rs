@@ -21,7 +21,7 @@ const NO_FTLE: Tier = Tier {
 };
 
 fn lacks(text: &str, tier: Tier, ensemble: bool) -> Vec<Lack> {
-    needs(NodeKind::Colour, &Occupant::Custom(text.into()))
+    needs(NodeKind::Map, &Occupant::Custom(text.into()))
         .unwrap_or_else(|e| panic!("{e}"))
         .lacks(tier, ensemble)
 }
@@ -47,7 +47,7 @@ fn check(ftle_branch: &str) {
         "a node that reads nothing lacks nothing"
     );
     let shipped = needs(
-        NodeKind::Colour,
+        NodeKind::Map,
         &Occupant::Named("debug/generated/ftle".into()),
     )
     .unwrap_or_else(|e| panic!("{e}"));
@@ -57,7 +57,7 @@ fn check(ftle_branch: &str) {
         "what the shipped FTLE view lacks"
     );
     assert!(
-        needs(NodeKind::Colour, &Occupant::None)
+        needs(NodeKind::Map, &Occupant::None)
             .unwrap_or_else(|e| panic!("{e}"))
             .pure_in_n,
         "the identity is pure"

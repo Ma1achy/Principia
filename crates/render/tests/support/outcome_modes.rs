@@ -10,7 +10,7 @@
 //! chart, never from the payload (R-467; REQ-COL-108); a `decode_failed` sample has none either and draws it too
 //! (R-511). Each mode is a presentation view and draws no hatch.
 
-use render::assemble::{Kind, Node, Occupant, Stain};
+use render::assemble::{self, Kind, Node, Occupant, Stain};
 use render::registry::ZERO_SOURCE;
 
 /// The outcome class count (R-444, R-448).
@@ -38,14 +38,14 @@ pub const RANK: &str = "fn outcome_rank(ctx: Ctx) -> i32 {
 /// Greyscale mode's brightness: `B = (r + ½)/K`.
 pub fn grey_brightness() -> String {
     format!(
-        "{RANK}fn brightness(ctx: Ctx) -> f32 {{ handles_validity(); return (f32(max(outcome_rank(ctx), 0)) + 0.5) / {K}.0; }}\n"
+        "{RANK}fn value(ctx: Ctx) -> f32 {{ handles_validity(); return (f32(max(outcome_rank(ctx), 0)) + 0.5) / {K}.0; }}\n"
     )
 }
 
 /// Greyscale mode's closing post: a sample with no rank in the canvas background, every other colour passed on.
 pub fn grey_post() -> String {
     format!(
-        "{RANK}fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {{
+        "{RANK}fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {{
     if (outcome_rank(ctx) == -1) {{ return canvas_background(); }}
     return rgb;
 }}
@@ -87,11 +87,15 @@ pub fn event() -> Mode {
     }
 }
 
-/// Greyscale mode: the colour None, the rank's lightness in the brightness slot, the background drawn by a post.
+/// A white colour: the combiner takes its lightness from the value and nothing else.
+pub const WHITE: &str =
+    "fn colour(ctx: Ctx) -> vec3<f32> {\n    handles_validity();\n    return vec3<f32>(1.0);\n}\n";
+
+/// Greyscale mode: a white colour, the rank's lightness in the brightness slot, the background drawn by a post.
 pub fn greyscale() -> Mode {
     Mode {
         name: "greyscale",
-        colour: Occupant::None,
+        colour: Occupant::Custom(WHITE.to_owned()),
         brightness: Occupant::Custom(grey_brightness()),
         combiner: "replace_l",
         post: Some(grey_post()),
@@ -122,8 +126,8 @@ pub fn stain(mode: &Mode) -> Stain {
             Occupant::Custom(ZERO_SOURCE.to_owned()),
             vec![],
         ),
-        node(Kind::Colour, mode.colour.clone(), vec![Some(0)]),
-        node(Kind::Brightness, mode.brightness.clone(), vec![Some(0)]),
+        node(Kind::Map, mode.colour.clone(), vec![Some(0)]),
+        node(Kind::Map, mode.brightness.clone(), vec![Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named(mode.combiner.to_owned()),
@@ -132,11 +136,15 @@ pub fn stain(mode: &Mode) -> Stain {
     ];
     let last = match &mode.post {
         Some(post) => {
-            nodes.push(node(
-                Kind::Post,
-                Occupant::Custom(post.clone()),
-                vec![Some(3)],
-            ));
+            // The recolour's colour, then the zero source at each field in-port it declares.
+            let occupant = Occupant::Custom(post.clone());
+            let declared = assemble::declaration(Kind::Map, &occupant)
+                .unwrap_or_else(|e| panic!("{}: {e}", mode.name))
+                .inputs
+                .len();
+            let mut wires = vec![Some(3)];
+            wires.extend(vec![Some(0); declared]);
+            nodes.push(node(Kind::Map, occupant, wires));
             4
         }
         None => 3,

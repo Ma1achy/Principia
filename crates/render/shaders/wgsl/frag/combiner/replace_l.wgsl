@@ -1,12 +1,12 @@
-// Replace-L, Principia's default combiner, a built-in occupant of the `combiner` slot (dd_colouring §3.5; R-77): the
-// base colour, linear sRGB, to OKLab; L ← L_min + (L_max − L_min)·b; (a, b_ab) untouched; back to linear sRGB. A bound
-// brightness owns L and the colour contributes hue and chroma only (render contract Part 4, L-ownership). The defaults
-// L_min = 0, L_max = 1 make it L = b (R-77). The result is not clamped: the gamut clamp is the display stage's.
-// The CPU mirror is `crates/render/src/colour/combine.rs`.
+// Replace-L, Principia's default combiner (dd_colouring §3.5): the first input, linear sRGB, to OKLab; L ← L_min +
+// (L_max − L_min)·b, `b` the second input's value; (a, b_ab) untouched; back to linear sRGB. A bound lightness owns L and
+// the colour contributes hue and chroma only. The defaults L_min = 0, L_max = 1 make it L = b. The result is not
+// clamped: the gamut clamp is the display stage's. With no second input the colour is returned as it is. The CPU mirror
+// is `crates/render/src/colour/combine.rs`.
 // @name Replace-L
 // @group Combiner
-// @about The brightness sets OKLab L from L min to L max; the colour keeps its hue and chroma.
-// @maps colour · brightness
+// @about The lightness sets OKLab L from L min to L max; the colour keeps its hue and chroma.
+// @maps colour · lightness
 // @glyph dropdown
 // @uniform l_min: f32 = 0.0
 // @control l_min fields "L min" order 0
@@ -20,4 +20,8 @@ fn replace_l_lab(lab: vec3<f32>, b: f32) -> vec3<f32> {
     return vec3<f32>(uniforms.l_min * (1.0 - b) + uniforms.l_max * b, lab.y, lab.z);
 }
 
-fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return oklab_to_linear(replace_l_lab(linear_to_oklab(rgb), b)); }
+fn combine(ctx: Ctx) -> vec3<f32> {
+    let rgb = ctx.inputs[0].xyz;
+    if (ctx.input_count < 2u) { return rgb; }
+    return oklab_to_linear(replace_l_lab(linear_to_oklab(rgb), ctx.inputs[1].x));
+}

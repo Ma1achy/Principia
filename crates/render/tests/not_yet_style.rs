@@ -1240,7 +1240,7 @@ mod not_yet_provisional {
         let from = match id {
             ENERGY => "let x = ctx.sample.energy_drift;",
             LZ => "let x = ctx.sample.Lz_drift;",
-            _ => "let x = value(ctx);",
+            _ => "let x = view_value(ctx);",
         };
         assert!(src.contains(from), "`{id}` has no `{from}`");
         src.replace(from, &format!("let x = {bits};"))

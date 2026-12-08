@@ -5,7 +5,7 @@
 // R-71). A flat tint, no pattern, so the data beneath still reads. A quad drawn from its own payload, and a lane the
 // raster did not place, pass unchanged.
 // @name Fallback tint
-// @group Post
+// @group Recolour
 // @about Tints pink a quad drawn from an ancestor's payload.
 // @maps the quad's ancestor gap
 // @glyph name
@@ -14,7 +14,7 @@
 const FALLBACK_TINT_SRGB8: vec3<f32> = vec3<f32>(255.0, 105.0, 255.0);
 const FALLBACK_OPACITY: f32 = 0.4;
 
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     let gap = ctx.quad.ancestor_gap;
     if gap == 0u || gap == CTX_ABSENT_BITS {
         return rgb;

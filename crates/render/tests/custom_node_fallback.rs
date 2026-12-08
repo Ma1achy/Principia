@@ -1,7 +1,7 @@
 //! A custom node that goes wrong falls back alone, says so at the author's line, and a generated node ejected and
 //! reverted is as generated, byte for byte. Pass criteria, written before the first run:
 //!
-//! 1. Colour node `A` holds a valid source, post node `B` holds one, and both are last valid. Then `A` is edited to
+//! 1. Colour node `A` holds a valid source, recolour node `B` holds one, and both are last valid. Then `A` is edited to
 //!    WGSL naga refuses and `B` to another valid source, in one request. Settled: exactly `A` failed; the stain that
 //!    renders has `A` at its last valid source and `B` at its new one, and assembles to the text of that stain
 //!    exactly; Problems holds one entry, against `A`, `Code`, at the line of the broken statement in `A`'s own
@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use render::assemble::{self, Kind, Node, Occupant, Stain, Tier, Uniform, UniformType};
+use render::assemble::{self, Kind, Node, Occupant, Shape, Stain, Tier, Uniform, UniformType};
 use render::codegen::eject::{Drift, Ejected};
 use render::codegen::{generate, Arg, Call, Node as Tree, Param, Slot, ValueType};
 use render::custom::{
@@ -33,8 +33,8 @@ const B_KEY: NodeKey = 11;
 const A_V1: &str = "fn colour(ctx: Ctx) -> vec3<f32> {\n    return vec3<f32>(0.25);\n}\n";
 const A_BROKEN: &str =
     "fn colour(ctx: Ctx) -> vec3<f32> {\n    let k = 0.5;\n    return vec3<f32>(k 0.5, 0.5);\n}\n";
-const B_V1: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 0.5; }";
-const B_V2: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 0.75; }";
+const B_V1: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 0.5; }";
+const B_V2: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 0.75; }";
 
 fn node(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
     Node {
@@ -44,22 +44,17 @@ fn node(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
     }
 }
 
-/// zero source → colour `A` → pass-through combiner → post `B` → OUT.
+/// zero source → colour `A` → recolour `B` → OUT.
 fn graph(a: &str, b: &str) -> Vec<Node> {
     vec![
         node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[]),
-        node(Kind::Colour, Occupant::Custom(a.to_owned()), &[Some(0)]),
-        node(
-            Kind::Combiner,
-            Occupant::Named("pass_through".into()),
-            &[Some(1), None],
-        ),
-        node(Kind::Post, Occupant::Custom(b.to_owned()), &[Some(2)]),
-        node(Kind::Out, Occupant::None, &[Some(3)]),
+        node(Kind::Map, Occupant::Custom(a.to_owned()), &[Some(0)]),
+        node(Kind::Map, Occupant::Custom(b.to_owned()), &[Some(1), None]),
+        node(Kind::Out, Occupant::None, &[Some(2)]),
     ]
 }
 
-const KEYS: [NodeKey; 5] = [1, A_KEY, 2, B_KEY, 3];
+const KEYS: [NodeKey; 4] = [1, A_KEY, B_KEY, 3];
 
 fn stain(g: Vec<Node>) -> Stain {
     Stain::new(g).unwrap_or_else(|e| panic!("{e}"))
@@ -128,8 +123,8 @@ fn check_fallback_through(
         })
         .collect();
     let mut custom = CustomNodes::new();
-    custom.offer(A_KEY, Kind::Colour, A_BROKEN);
-    custom.offer(B_KEY, Kind::Post, B_V2);
+    custom.offer(A_KEY, Kind::Map, A_BROKEN);
+    custom.offer(B_KEY, Kind::Map, B_V2);
     custom.answered(asked.nodes(), &KEYS, &errors);
     let problems = custom.problems(&errors);
     assert_eq!(problems.0.len(), 1, "one problem: {problems:?}");
@@ -249,13 +244,13 @@ fn check_declaration_edit(keep: bool) {
     let good = "// @name Mine\n// @uniform k: f32 = 1 [0, 2]\n// @control k slider \"K\"\nfn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(uniforms.k); }\n";
     let half = "// @name Mine\n// @uniform k: f32 = 1 [0, 2]\n// @control k slidr \"K\"\nfn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(uniforms.k); }\n";
     let mut custom = CustomNodes::new();
-    custom.offer(A_KEY, Kind::Colour, good);
+    custom.offer(A_KEY, Kind::Map, good);
     if keep {
-        custom.offer(A_KEY, Kind::Colour, half);
+        custom.offer(A_KEY, Kind::Map, half);
     } else {
         // The broken half-state replaces the description, as a node that keeps nothing would.
         custom.forget(A_KEY);
-        custom.offer(A_KEY, Kind::Colour, half);
+        custom.offer(A_KEY, Kind::Map, half);
     }
     let d = custom
         .description(A_KEY)
@@ -594,56 +589,72 @@ negative_control!(
 // ── New from template ─────────────────────────────────────────────────────────────────────────────────────────────
 
 const FIELD: &str = "fn source(ctx: Ctx) -> Field { return Field(1.0, 0.0, 0.0, 0.0); }";
-const SHOW: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5); }";
-const BRIGHT: &str = "fn brightness(ctx: Ctx) -> f32 { return 0.5; }";
-const COMBINE: &str = "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb * b; }";
-const POST: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }";
+const COLOUR: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5); }";
+const VALUE: &str = "fn value(ctx: Ctx) -> f32 { return 0.5; }";
+const RECOLOUR: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }";
+const MEASURE: &str = "fn measure(ctx: Ctx, rgb: vec3<f32>) -> f32 { return rgb.x; }";
+const NUMBER: &str = "fn number(ctx: Ctx) -> f32 { return 0.5; }";
+const SWATCH: &str = "fn swatch(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5); }";
+const MATH: &str = "fn math(ctx: Ctx) -> f32 { return ctx.inputs[0].x; }";
+const COMPOSE: &str = "fn compose(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x); }";
+const COMBINE: &str = "fn combine(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz; }";
 
-/// Every kind of node wired into one stain, `kind`'s occupant being `text`.
-fn stain_with(kind: Kind, text: &str) -> Stain {
-    let mine = |k: Kind, fallback: &str| {
-        Occupant::Custom(if k == kind { text } else { fallback }.to_owned())
+/// A node of every shape wired into one live stain, `shape`'s occupant being `text`: a source (0) into a colour (1)
+/// and a value (2); a recolour (3) of the colour, a measure (4) of that; a number (5) and a swatch (6); a maths node
+/// (7) of the measure and the number, a compose (8) of it three times; a combiner (9) of the recolour, the value, the
+/// swatch and the compose; OUT (10).
+fn stain_with(shape: Shape, text: &str) -> Stain {
+    let mine = |s: Shape, fallback: &str| {
+        Occupant::Custom(if s == shape { text } else { fallback }.to_owned())
     };
     Stain::new(vec![
-        node(Kind::Source, mine(Kind::Source, FIELD), &[]),
-        node(Kind::Colour, mine(Kind::Colour, SHOW), &[Some(0)]),
-        node(Kind::Brightness, mine(Kind::Brightness, BRIGHT), &[Some(0)]),
+        node(Kind::Source, mine(Shape::Source, FIELD), &[]),
+        node(Kind::Map, mine(Shape::Colour, COLOUR), &[Some(0)]),
+        node(Kind::Map, mine(Shape::Value, VALUE), &[Some(0)]),
+        node(Kind::Map, mine(Shape::Recolour, RECOLOUR), &[Some(1), None]),
+        node(Kind::Map, mine(Shape::Measure, MEASURE), &[Some(3), None]),
+        node(Kind::Constant, mine(Shape::Number, NUMBER), &[]),
+        node(Kind::Constant, mine(Shape::Swatch, SWATCH), &[]),
+        node(Kind::Math, mine(Shape::Math, MATH), &[Some(4), Some(5)]),
+        node(
+            Kind::Math,
+            mine(Shape::Compose, COMPOSE),
+            &[Some(7), Some(7), Some(7)],
+        ),
         node(
             Kind::Combiner,
-            mine(Kind::Combiner, COMBINE),
-            &[Some(1), Some(2)],
+            mine(Shape::Combine, COMBINE),
+            &[Some(3), Some(2), Some(6), Some(8)],
         ),
-        node(Kind::Post, mine(Kind::Post, POST), &[Some(3)]),
-        node(Kind::Out, Occupant::None, &[Some(4)]),
+        node(Kind::Out, Occupant::None, &[Some(9)]),
     ])
-    .unwrap_or_else(|e| panic!("{kind:?}: {e}"))
+    .unwrap_or_else(|e| panic!("{shape:?}: {e}"))
 }
 
-fn check_templates(make: fn(Kind, &str, &str) -> Option<String>) {
-    for kind in [
-        Kind::Source,
-        Kind::Colour,
-        Kind::Brightness,
-        Kind::Combiner,
-        Kind::Post,
-    ] {
-        let text = make(kind, "mine/new", "New").expect("a template");
-        let d = assemble::declaration(kind, &Occupant::Custom(text.clone()))
-            .unwrap_or_else(|e| panic!("{kind:?}: {e}"));
-        assert_eq!(d.described.id.as_deref(), Some("mine/new"), "{kind:?}");
-        assert_eq!(d.uniforms.len(), 1, "{kind:?}");
+fn check_templates(make: fn(Shape, &str, &str) -> String) {
+    for shape in Shape::ALL {
+        let kind = shape.kind();
+        let text = make(shape, "mine/new", "New");
         // The slot's function is there, in the node's own slot, so a stain takes the node.
         let defined = assemble::defined_functions(&text).unwrap_or_else(|e| panic!("{e}"));
         assert!(
-            defined.iter().any(|f| Some(f.as_str()) == kind.slot()),
-            "{kind:?}: a template defines its slot's function"
+            defined.iter().any(|f| f == shape.function()),
+            "{shape:?}: a template defines its slot's function"
+        );
+        let d = assemble::declaration(kind, &Occupant::Custom(text.clone()))
+            .unwrap_or_else(|e| panic!("{shape:?}: {e}"));
+        assert_eq!(d.described.id.as_deref(), Some("mine/new"), "{shape:?}");
+        assert_eq!(d.uniforms.len(), 1, "{shape:?}");
+        assert_eq!(
+            assemble::shape_of(kind, &text).ok(),
+            Some(shape),
+            "{shape:?}: a template is of its shape"
         );
         // And the body compiles: the stain holding it assembles.
-        if let Err(e) = assemble::assemble(&stain_with(kind, &text), Tier::FULL) {
-            panic!("{kind:?}: a template assembles into a stain: {e}");
+        if let Err(e) = assemble::assemble(&stain_with(shape, &text), Tier::FULL) {
+            panic!("{shape:?}: a template assembles into a stain: {e}");
         }
     }
-    assert!(make(Kind::Out, "mine/new", "New").is_none());
 }
 
 #[test]
@@ -653,9 +664,9 @@ fn custom_node_fallback_every_template_is_a_node_that_compiles() {
 
 negative_control!(
     custom_node_fallback_every_template_is_a_node_that_compiles,
-    "a template that is the colour slot's for every kind",
+    "a template that is the colour slot's for every shape",
     expected = "defines its slot's function",
-    check_templates(|kind, id, name| template(Kind::Colour, id, name).filter(|_| kind != Kind::Out)),
+    check_templates(|_, id, name| template(Shape::Colour, id, name)),
 );
 
 #[cfg(feature = "controls")]
@@ -666,7 +677,8 @@ mod custom_node_fallback_template_does_not_compile {
         custom_node_fallback_every_template_is_a_node_that_compiles,
         "a template whose body reads a uniform it does not declare",
         expected = "a template assembles into a stain",
-        check_templates(|kind, id, name| template(kind, id, name)
-            .map(|t| t.replace("uniforms.scale", "uniforms.missing"))),
+        check_templates(|shape, id, name| {
+            template(shape, id, name).replace("uniforms.scale", "uniforms.missing")
+        }),
     );
 }

@@ -29,9 +29,9 @@ use validation::synthetic::simstate_words;
 use super::palettes;
 
 const CONTEXT: &str = include_str!("../shaders/wgsl/stain/context.wgsl");
-const EDGE_LINE: &str = include_str!("../shaders/wgsl/frag/post/edge_line.wgsl");
-const TINT: &str = include_str!("../shaders/wgsl/frag/post/fallback_tint.wgsl");
-const PENDING: &str = include_str!("../shaders/wgsl/frag/post/pending_hatch.wgsl");
+const EDGE_LINE: &str = include_str!("../shaders/wgsl/frag/recolour/edge_line.wgsl");
+const TINT: &str = include_str!("../shaders/wgsl/frag/recolour/fallback_tint.wgsl");
+const PENDING: &str = include_str!("../shaders/wgsl/frag/recolour/pending_hatch.wgsl");
 const S_STATE: &str = include_str!("../shaders/wgsl/frag/debug/s_state.wgsl");
 
 // ── The stain's quad and tile lanes (RQ-238) ────────────────────────────────────────────────────────────────────────
@@ -152,7 +152,8 @@ fn all_absent() -> String {
 /// The zero source.
 const ZERO: &str = "fn source(ctx: Ctx) -> Field { return Field(0.0, 0.0, 0.0, 0.0); }";
 
-/// `colour` fed the zero source, into the pass-through combiner, then each built-in post of `posts`, then OUT.
+/// `colour` fed the zero source, then each built-in recolour of `posts`, each fed the colour before it and the zero
+/// source at its field in-ports, then OUT.
 fn stain(colour: &str, posts: &[&str]) -> Stain {
     let n = |kind, occupant, inputs: &[Option<usize>]| Node {
         kind,
@@ -161,20 +162,15 @@ fn stain(colour: &str, posts: &[&str]) -> Stain {
     };
     let mut nodes = vec![
         n(Kind::Source, Occupant::Custom(ZERO.to_owned()), &[]),
-        n(
-            Kind::Colour,
-            Occupant::Custom(colour.to_owned()),
-            &[Some(0)],
-        ),
-        n(
-            Kind::Combiner,
-            Occupant::Named("pass_through".into()),
-            &[Some(1), None],
-        ),
+        n(Kind::Map, Occupant::Custom(colour.to_owned()), &[Some(0)]),
     ];
     for p in posts {
         let at = nodes.len();
-        nodes.push(n(Kind::Post, Occupant::Named((*p).into()), &[Some(at - 1)]));
+        let occupant = Occupant::Named((*p).into());
+        let d = assemble::declaration(Kind::Map, &occupant).unwrap_or_else(|e| panic!("{e}"));
+        let mut inputs = vec![Some(at - 1)];
+        inputs.extend(vec![Some(0); d.inputs.len()]);
+        nodes.push(n(Kind::Map, occupant, &inputs));
     }
     let at = nodes.len();
     nodes.push(n(Kind::Out, Occupant::None, &[Some(at - 1)]));
@@ -431,7 +427,7 @@ fn t_edge(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
 
 /// The coverages at pixels 0 to 3 of [`EDGE_ENTRY`]'s line, built over `edge`'s functions: `(this, §12.1's)`.
 fn edge_coverages(h: &GpuHarness, edge: &str) -> Vec<(f32, f32)> {
-    let functions = &edge[..edge.find("fn post(").expect("the post")];
+    let functions = &edge[..edge.find("fn recolour(").expect("the recolour")];
     let source = format!("{functions}{EDGE_ENTRY}");
     let kernel = h
         .fragment(&source, "t_edge", &[], 4, 1)

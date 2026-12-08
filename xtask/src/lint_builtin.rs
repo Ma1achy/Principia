@@ -26,16 +26,19 @@ const FRAG: &str = "crates/render/shaders/wgsl/frag";
 /// with one is a shipped id.
 pub const GENERATED: [&str; 2] = ["debug/generated/", "debug/reductions/"];
 
-/// The files and directories that may name a shipped node: the registry, which is the one list of them, and the reader
-/// of a saved stain's old forms.
-pub const ALLOWED: [&str; 3] = [
+/// The files and directories that may name a shipped node: the registry, which is the one list of them, the reader of
+/// a saved stain's forms, and the structural presets, which are built from shipped nodes by name.
+pub const ALLOWED: [&str; 4] = [
     "crates/render/src/registry",
     "crates/render/src/registry.rs",
     "crates/engine/src/contract/stain/saved.rs",
+    "crates/engine/src/structural.rs",
 ];
 
 /// Names that are also everyday words: the id is checked, the bare name is not.
-const EVERYDAY: [&str; 1] = ["field"];
+const EVERYDAY: [&str; 8] = [
+    "field", "colour", "number", "step", "clamp", "power", "screen", "mask",
+];
 
 /// Read-side fields a shipped source is named after. A stain draws a field and its source is called by the same word
 /// (`chazy_final` is both): as a literal the word names the field, as the Chazy table's `name` does; a spelling of the

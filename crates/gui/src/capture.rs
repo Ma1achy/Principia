@@ -332,7 +332,7 @@ pub fn lock_point(figure: egui::Rect) -> egui::Pos2 {
 pub fn node_point(layout: &crate::layout::Layout, pixels_per_point: f32) -> egui::Pos2 {
     use crate::stain::canvas::{default_position, TITLE_H};
     let canvas = crate::stain::Regions::new(layout, pixels_per_point, false).canvas;
-    let at = default_position(engine::contract::render_state::NodeKind::Colour, 0);
+    let at = default_position(engine::contract::render_state::NodeKind::Map, 0);
     canvas.min + at.to_vec2() + egui::vec2(40.0, TITLE_H / 2.0)
 }
 
@@ -340,14 +340,18 @@ pub fn node_point(layout: &crate::layout::Layout, pixels_per_point: f32) -> egui
 /// shares its column with the colour node, below it.
 pub fn brightness_point(layout: &crate::layout::Layout, pixels_per_point: f32) -> egui::Pos2 {
     use crate::stain::canvas::{Canvas, TITLE_H};
-    use engine::contract::render_state::NodeKind;
     let canvas = crate::stain::Regions::new(layout, pixels_per_point, false).canvas;
     let g = crate::mock::stain::default_graph();
     let mut placed = Canvas::default();
     placed.place(&g);
     let at = g
         .nodes()
-        .find(|n| n.kind == NodeKind::Brightness)
+        .find(|n| {
+            n.occupant
+                == engine::contract::render_state::Occupant::Custom(
+                    crate::mock::stain::LATE_FADE.into(),
+                )
+        })
         .and_then(|n| placed.positions.get(&n.id))
         .copied()
         .unwrap_or(canvas.min);
@@ -357,14 +361,21 @@ pub fn brightness_point(layout: &crate::layout::Layout, pixels_per_point: f32) -
 /// The point the `select_wire` step clicks: the middle of the wire from the mock's colour node to the combiner.
 pub fn wire_point(layout: &crate::layout::Layout, pixels_per_point: f32) -> egui::Pos2 {
     use crate::stain::canvas::{wire, Canvas};
-    use engine::contract::render_state::NodeKind;
     let canvas = crate::stain::Regions::new(layout, pixels_per_point, false).canvas;
     let g = crate::mock::stain::default_graph();
     let mut placed = Canvas::default();
     placed.place(&g);
     let drawn = placed.drawn(&g, canvas.min);
     let find = |id| drawn.iter().find(|d| d.id == id);
-    let colour = g.nodes().find(|n| n.kind == NodeKind::Colour).map(|n| n.id);
+    let colour = g
+        .nodes()
+        .find(|n| {
+            n.occupant
+                == engine::contract::render_state::Occupant::Named(
+                    engine::contract::legend::outcome_palette().into(),
+                )
+        })
+        .map(|n| n.id);
     let (Some(from), Some(to)) = (colour.and_then(find), find(crate::mock::stain::COMBINER)) else {
         return canvas.min;
     };

@@ -1330,7 +1330,7 @@ mod float_rules {
         );
         let lower = text.to_lowercase();
         assert!(
-            lower.contains("bit pattern") && text.contains("R-343"),
+            lower.contains("bit pattern"),
             "the finding does not name a bit-pattern test as the fix: {text}"
         );
     }

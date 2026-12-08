@@ -30,7 +30,7 @@ use naga::{
 };
 
 use super::{
-    code_text, compile, head, key_text, prefixed, AssembleError, Control, Declaration, Kind,
+    code_text, compile, head, key_text, prefixed, AssembleError, Control, Declaration, Kind, Shape,
     Uniform, UniformType,
 };
 use ledger::gen::read::{self, Tier};
@@ -1129,7 +1129,7 @@ pub fn changes(module: &Module, info: &ModuleInfo, syntactic: BTreeSet<String>) 
 /// can do to its result, whatever the graph around it does with that result.
 pub struct Shader {
     compiled: Arc<Compiled>,
-    kind: Kind,
+    shape: Shape,
     declaration: Declaration,
     /// Whether the text reads each declared uniform, by declaration order: a `field` is read as the field in the code, so
     /// it has no member to follow, and a read of it is counted as reaching the result.
@@ -1293,7 +1293,7 @@ pub struct Setting {
 impl Shader {
     /// The node's slot function, its uniforms' global and its declarations' uniforms.
     fn slot(&self) -> String {
-        format!("n0_{}", self.kind.slot().unwrap_or_default())
+        format!("n0_{}", self.shape.function())
     }
 
     fn global(&self) -> Option<Handle<GlobalVariable>> {
@@ -1374,19 +1374,13 @@ impl Shader {
             })
             .collect();
         let ctx = Ctx::of(&self.compiled.module);
-        let (values, context) = match self.kind {
-            Kind::Combiner => (
-                vec![
-                    !proof.argument(&slot, 0).is_nothing(),
-                    !proof.argument(&slot, 1).is_nothing(),
-                ],
-                Demand::Nothing,
-            ),
-            Kind::Post => (
+        let (values, context) = if self.shape.takes_colour() {
+            (
                 vec![!proof.argument(&slot, 1).is_nothing()],
                 proof.argument(&slot, 0),
-            ),
-            _ => (Vec::new(), proof.argument(&slot, 0)),
+            )
+        } else {
+            (Vec::new(), proof.argument(&slot, 0))
         };
         let inputs_at = ctx.member("inputs");
         let inputs = (0..self.declaration.inputs.len())
@@ -1526,6 +1520,7 @@ const KEPT_MOST: usize = 256;
 /// field filled. The module is kept under its kind and code, so a label edit compiles nothing; the declarations are
 /// read from `text` each time, since the code key leaves the descriptive lines out.
 pub fn shader(kind: Kind, text: &str) -> Result<Shader, AssembleError> {
+    let shape = super::shape_of(kind, text)?;
     static KEPT: OnceLock<Mutex<Kept>> = OnceLock::new();
     // The declaration of the text made at its defaults: a line a `//? when` hid declares nothing, and has no member.
     let template = declaration_text(kind, text)?;
@@ -1566,7 +1561,7 @@ pub fn shader(kind: Kind, text: &str) -> Result<Shader, AssembleError> {
                     .push_str("}\n@group(0) @binding(1) var<uniform> n0_uniforms: n0_Uniforms;\n");
                 extra.push("uniforms");
             }
-            source.push_str(&prefixed(&code, "n0_", kind, &extra)?);
+            source.push_str(&prefixed(&code, "n0_", shape, &extra)?);
             source.push_str("\nfn note_non_finite() {}\n");
             let (module, info) = compile(&source)?;
             let c = Arc::new(Compiled { module, info });
@@ -1590,7 +1585,7 @@ pub fn shader(kind: Kind, text: &str) -> Result<Shader, AssembleError> {
         .collect();
     Ok(Shader {
         compiled,
-        kind,
+        shape,
         declaration,
         read,
     })
@@ -1628,7 +1623,7 @@ pub fn never_matters(kind: Kind, text: &str) -> Result<Vec<String>, AssembleErro
 /// The declarations of a node of `kind` with the text `text`, as [`super::declaration`] reads them.
 fn declaration_text(kind: Kind, text: &str) -> Result<Declaration, AssembleError> {
     let mut d = Declaration::parse(text)?;
-    if matches!(kind, Kind::Colour | Kind::Brightness) && d.inputs.is_empty() {
+    if kind == Kind::Map && d.inputs.is_empty() {
         d.inputs.push(super::default_input());
     }
     Ok(d)
@@ -1652,18 +1647,10 @@ pub(super) fn dropped(
     }
     let canonical = stain.canonical();
     let stain = canonical.stain();
-    let (colour, brightness) = stain.slots();
-    let chain = stain.chain();
-    let sources = stain.sources();
-    let combiner = stain.position(Kind::Combiner);
-    let called: Vec<usize> = sources
-        .iter()
-        .copied()
-        .chain(colour)
-        .chain(brightness)
-        .chain(chain.iter().copied())
+    let called: Vec<usize> = (0..stain.nodes.len())
+        .filter(|&i| stain.nodes[i].kind != Kind::Out)
         .collect();
-    let slot = |i: usize| format!("n{i}_{}", stain.nodes[i].kind.slot().unwrap_or_default());
+    let slot = |i: usize| format!("n{i}_{}", stain.shapes[i].map_or("", Shape::function));
     for &i in &called {
         let f = slot(i);
         if proof.result(&f).is_nothing() && !proof.has_effects(&f) {
@@ -1693,7 +1680,7 @@ pub(super) fn dropped(
                         .all(|(k, j)| j != Some(s) || out.inputs.contains(&(i, k)))
             })
     });
-    for i in called.into_iter().chain([combiner]) {
+    for i in called {
         let uniforms = &stain.declarations[i].uniforms;
         if uniforms.is_empty() {
             continue;

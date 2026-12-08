@@ -1,4 +1,4 @@
-//! Duplicate on any node copies its real source. Pass criteria, written before the run: for a shipped post node and a
+//! Duplicate on any node copies its real source. Pass criteria, written before the run: for a shipped recolour node and a
 //! field's source, the copy holds `Custom` text equal to the original's source, the original is untouched, and the
 //! copy holds the original's params; a custom occupant carrying `// @id` is copied with its text intact; `OUT`, which holds no code, is refused as that (not as a missing node), leaving the graph as it was. The control copies the node's
 //! occupant as it is (a shipped name), which is no text to edit.
@@ -15,7 +15,7 @@ fn graph(kind: NodeKind, occupant: Occupant) -> (StainGraph, NodeId) {
 
 fn check(as_custom: bool) {
     let cases = [
-        (NodeKind::Post, Occupant::Named("edge_line".into())),
+        (NodeKind::Map, Occupant::Named("edge_line".into())),
         (NodeKind::Source, Occupant::Field("state".into())),
     ];
     for (kind, occupant) in cases {
@@ -46,8 +46,8 @@ fn check(as_custom: bool) {
         );
     }
     // A custom occupant carrying `// @id` is copied as it is, `@id` included.
-    let text = "// @id mine/x\n// @name X\nfn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }\n";
-    let (mut g, id) = graph(NodeKind::Post, Occupant::Custom(text.into()));
+    let text = "// @id mine/x\n// @name X\nfn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }\n";
+    let (mut g, id) = graph(NodeKind::Map, Occupant::Custom(text.into()));
     let copy = if as_custom {
         g.duplicate_as_custom(id)
     } else {
@@ -66,9 +66,9 @@ fn check_out(id: NodeId) {
     let mut g = StainGraph::new();
     let before = g.clone();
     assert_eq!(
-        g.node(NodeId(1)).map(|n| n.kind),
+        g.node(NodeId(0)).map(|n| n.kind),
         Some(NodeKind::Out),
-        "the backbone's node 1 is OUT"
+        "node 0 is OUT"
     );
     let e = g.duplicate_as_custom(id).expect_err("OUT holds no code");
     assert!(
@@ -80,7 +80,7 @@ fn check_out(id: NodeId) {
 
 #[test]
 fn custom_duplicate_refuses_out() {
-    check_out(NodeId(1));
+    check_out(NodeId(0));
 }
 
 negative_control!(

@@ -3,20 +3,12 @@
     "nodes": [
       {
         "id": 0,
-        "kind": "combiner",
-        "occupant": {
-          "builtin": "replace_l"
-        },
-        "params": {}
-      },
-      {
-        "id": 1,
         "kind": "out",
         "occupant": "none",
         "params": {}
       },
       {
-        "id": 2,
+        "id": 1,
         "kind": "source",
         "occupant": {
           "field": "state"
@@ -24,15 +16,15 @@
         "params": {}
       },
       {
-        "id": 3,
-        "kind": "colour",
+        "id": 2,
+        "kind": "map",
         "occupant": {
           "builtin": "outcome_state"
         },
         "params": {}
       },
       {
-        "id": 4,
+        "id": 3,
         "kind": "source",
         "occupant": {
           "builtin": "zero"
@@ -40,50 +32,91 @@
         "params": {}
       },
       {
-        "id": 5,
-        "kind": "brightness",
+        "fields": {
+          "field": "ftle"
+        },
+        "id": 4,
+        "kind": "map",
         "occupant": {
-          "custom": "// A field ramp of `ftle` as a lightness (colour_composition §1.2, §4.1; render::colour::field_ramp): the `lin`\n// compaction, polarity high. A blank, unset or invalid sample returns 0: its style is drawn by the ramp's post.\n// @name ftle lightness\n// @group Brightness\n// @about ftle as a lightness; its post draws its styles.\n// @maps ftle [lin, polarity high]\n// @glyph ramp\n// @uniform u_range: vec2<f32> = (0.0, 1.0)\n// @control u_range hidden \"Measured range\"\nfn brightness(ctx: Ctx) -> f32 {\n    let v = ctx.sample.ftle;\n    if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }\n    if (ctx.sample.state == STATE_SIM_FAILED || ctx.sample.state > STATE_DECODE_FAILED) { return 0.0; }\n    if (!(has_ftle && ctx.sample.ftle_valid && (bitcast<u32>(v) & 0x7f800000u) != 0x7f800000u)) {\n        if ((has_ftle && ctx.sample.ftle_valid) && (bitcast<u32>(v) & 0x7f800000u) == 0x7f800000u) { note_non_finite(); }\n        return 0.0;\n    }\n    return range_norm(v, uniforms.u_range.x, uniforms.u_range.y, false, vec2<f32>(0.0, 0.0));\n}\n"
+          "builtin": "value_ramp"
+        },
+        "params": {
+          "curve": [
+            0.0
+          ],
+          "high_end": [
+            1.0
+          ],
+          "low_end": [
+            1.0
+          ],
+          "polarity": [
+            0.0
+          ],
+          "range": [
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0
+          ],
+          "symmetric": [
+            0.0
+          ]
+        }
+      },
+      {
+        "id": 5,
+        "kind": "combiner",
+        "occupant": {
+          "builtin": "replace_l"
         },
         "params": {}
       },
       {
-        "id": 6,
-        "kind": "post",
-        "occupant": {
-          "custom": "// The styles of the field ramp of `ftle` (colour_composition §4.1; render::colour::field_ramp): the background, \"not yet\"\n// and the invalid lane over the combiner's output, #141418 unless INVALID_OVERRIDE is 1; every other colour as it is.\n// @name ftle styles\n// @group Post\n// @about The background, not-yet and invalid styles of the ftle lightness, over the combiner's colour.\n// @maps ftle [lin, polarity high]\n// @glyph name\n// @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]\n// @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)\n// @control INVALID_OVERRIDE toggle \"Override the invalid colour\" in \"Invalid\"\n// @control INVALID_COLOUR colour \"Invalid colour\" in \"Invalid\"\nfn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {\n    let v = ctx.sample.ftle;\n    if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }\n    if (ctx.sample.state == STATE_SIM_FAILED || ctx.sample.state > STATE_DECODE_FAILED) { return select(PRESENT_INVALID, uniforms.INVALID_COLOUR, uniforms.INVALID_OVERRIDE != 0u); }\n    if (!(has_ftle && ctx.sample.ftle_valid && (bitcast<u32>(v) & 0x7f800000u) != 0x7f800000u)) {\n        if ((has_ftle && ctx.sample.ftle_valid) && (bitcast<u32>(v) & 0x7f800000u) == 0x7f800000u) { note_non_finite(); }\n        return select(PRESENT_INVALID, uniforms.INVALID_COLOUR, uniforms.INVALID_OVERRIDE != 0u);\n    }\n    return rgb;\n}\n"
+        "fields": {
+          "field": "ftle"
         },
-        "params": {}
+        "id": 6,
+        "kind": "map",
+        "occupant": {
+          "builtin": "field_styles"
+        },
+        "params": {
+          "curve": [
+            0.0
+          ]
+        }
       }
     ],
     "wires": [
       {
-        "from": 3,
-        "port": 0,
-        "to": 0
-      },
-      {
-        "from": 5,
-        "port": 1,
-        "to": 0
-      },
-      {
         "from": 6,
         "port": 0,
-        "to": 1
+        "to": 0
+      },
+      {
+        "from": 1,
+        "port": 0,
+        "to": 2
+      },
+      {
+        "from": 3,
+        "port": 0,
+        "to": 4
       },
       {
         "from": 2,
         "port": 0,
-        "to": 3
-      },
-      {
-        "from": 4,
-        "port": 0,
         "to": 5
       },
       {
-        "from": 0,
+        "from": 4,
+        "port": 1,
+        "to": 5
+      },
+      {
+        "from": 5,
         "port": 0,
         "to": 6
       }

@@ -59,7 +59,7 @@ fn node(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
 fn graph(colour: Occupant) -> Vec<Node> {
     vec![
         node(Kind::Source, Occupant::Field("ftle".into()), &[]),
-        node(Kind::Colour, colour, &[Some(0)]),
+        node(Kind::Map, colour, &[Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("pass_through".into()),
@@ -108,7 +108,7 @@ fn check_not_compiled_before_allowed(open: bool) {
         "the waiting source was compiled before it was allowed"
     );
     assert_eq!(cache.held().len(), 1, "one node held");
-    assert_eq!(cache.held()[0].kind, Kind::Colour);
+    assert_eq!(cache.held()[0].kind, Kind::Map);
     assert_eq!(cache.held()[0].standing, Standing::Waiting);
     assert_eq!(cache.held()[0].note(), "not allowed yet");
     let refused = assemble::assemble(&asked, Tier::FULL)

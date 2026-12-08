@@ -44,7 +44,7 @@ fn stain() -> Stain {
     let colour = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5, 0.25, 0.125); }";
     Stain::new(vec![
         node(Kind::Source, Occupant::Field("ftle".into()), &[]),
-        node(Kind::Colour, Occupant::Custom(colour.into()), &[Some(0)]),
+        node(Kind::Map, Occupant::Custom(colour.into()), &[Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("pass_through".into()),
@@ -254,7 +254,7 @@ mod teardown_by_status {
             format!("fn colour(ctx: Ctx) -> vec3<f32> {{ return vec3<f32>({r:?}, 0.25, 0.125); }}");
         Stain::new(vec![
             node(Kind::Source, Occupant::Field("ftle".into()), &[]),
-            node(Kind::Colour, Occupant::Custom(colour), &[Some(0)]),
+            node(Kind::Map, Occupant::Custom(colour), &[Some(0)]),
             node(
                 Kind::Combiner,
                 Occupant::Named("pass_through".into()),

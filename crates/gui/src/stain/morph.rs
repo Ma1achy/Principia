@@ -60,7 +60,7 @@ pub fn holds(editor: Editor, control: &Control) -> bool {
 /// The morph of node `id` of `g`, described by `d`: none where it is not a colour node or no subtype arrives on its
 /// field in-port, which leaves the editor the node's own shader draws.
 pub fn of(g: &StainGraph, id: NodeId, d: &Description) -> Option<Morph> {
-    let n = g.node(id).filter(|n| n.kind == NodeKind::Colour)?;
+    let n = g.node(id).filter(|n| n.kind == NodeKind::Map)?;
     let subtype = g.ports_of(n.id).ok()?.inputs.first()?.subtype?;
     let editor = editor(subtype);
     let unmappable = d

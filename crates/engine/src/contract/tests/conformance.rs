@@ -572,7 +572,7 @@ validation::negative_control!(
 /// The stain graph's case.
 const STAIN_GRAPH: &str = "stain_graph_edit_shows_and_undoes";
 
-/// A store whose graph is more than the backbone: a source and a colour node wired into the combiner.
+/// A store whose graph is more than `OUT` alone: a source and a colour map wired into it.
 fn stained_store() -> StateStore {
     let mut store = store(0.0);
     let mut g = StainGraph::new();
@@ -580,10 +580,10 @@ fn stained_store() -> StateStore {
         .add(NodeKind::Source, Occupant::Field("ftle".into()))
         .expect("a source");
     let colour = g
-        .add(NodeKind::Colour, Occupant::Named("outcome_state".into()))
+        .add(NodeKind::Map, Occupant::Named("outcome_state".into()))
         .expect("a colour");
     g.connect(source, colour, 0).expect("source → colour");
-    g.connect(colour, NodeId(0), 0).expect("colour → combiner");
+    g.connect(colour, NodeId(0), 0).expect("colour → OUT");
     store.set_field(SetField {
         edit: Edit::Render(RenderField::StainGraph(g)),
         no_history: true,
@@ -592,7 +592,7 @@ fn stained_store() -> StateStore {
     store
 }
 
-/// The stain graph case holds from a graph past the backbone, and a double dropping graph edits fails it there too.
+/// The stain graph case holds from a graph past `OUT` alone, and a double dropping graph edits fails it there too.
 #[test]
 fn conformance_stain_graph_case_holds_from_any_graph() {
     check_conforms(stained_store);
@@ -629,8 +629,7 @@ fn store_logs_a_stain_graph_edit() {
     let log = store.snapshot().log;
     assert_eq!(
         log[0].message,
-        "SetField StainGraph [0 combiner pass_through, 1 out none; 0→1.0] → \
-         [0 combiner pass_through, 1 out none, 2 source ftle; 0→1.0]"
+        "SetField StainGraph [0 out none; ] → [0 out none, 1 source ftle; ]"
     );
 }
 
@@ -640,7 +639,7 @@ validation::negative_control!(
     expected = "assertion `left == right` failed",
     assert_eq!(
         crate::contract::store::stain_graph(&StainGraph::new()),
-        "[0 combiner pass_through, 1 out none, 2 source ftle; 0→1.0]"
+        "[0 out none, 1 source ftle; ]"
     )
 );
 
@@ -2012,10 +2011,11 @@ mod conformance_cases {
             .map(|n| {
                 let kind = match n.kind {
                     NodeKind::Source => "source",
-                    NodeKind::Colour => "colour",
-                    NodeKind::Brightness => "brightness",
+                    NodeKind::Map => "map",
                     NodeKind::Combiner => "combiner",
-                    NodeKind::Post => "post",
+                    NodeKind::Constant => "constant",
+                    NodeKind::Math => "math",
+                    NodeKind::Reroute => "reroute",
                     NodeKind::Out => "out",
                 };
                 let occupant = match &n.occupant {
@@ -2600,8 +2600,7 @@ mod horizon_conformance {
 /// The stain graph as a render field, its log entry and its history.
 /// - gui_state_contract §2, "The stain graph": `RenderState`'s stain graph is §5's graph object, its nodes each
 ///   `{ id, kind, occupant, params }` and its wires each `{ from, to, port }`, `port` a u32; "It serialises
-///   with `RenderState` as `{ nodes, wires }`, in id order; the default is the backbone alone, the combiner wired to
-///   `OUT`". "Its `SetField` path is `RenderField::StainGraph`, the whole graph in one edit, undoable", "logged
+///   with `RenderState` as `{ nodes, wires }`, in id order"; the default here is `OUT` alone. "Its `SetField` path is `RenderField::StainGraph`, the whole graph in one edit, undoable", "logged
 ///   as \"SetField StainGraph [before] → [after]\", each graph as its nodes in id order, `id kind occupant` (a custom
 ///   occupant written `custom`) with its params, if any, as `{name=value, …}`, then its wires, each `from→to.port`".
 ///   "A node's place on the editor's canvas, the canvas's pan and zoom, and which nodes are selected are the editor's
@@ -2679,38 +2678,40 @@ mod stain_graph_conformance {
         StateStore::new(sim(), render(StainGraph::new()))
     }
 
-    /// A custom brightness occupant declaring one scalar uniform, `fade`, in `[0, 1]` (the lowering contract's
+    /// A custom value occupant declaring one scalar uniform, `fade`, in `[0, 1]` (the lowering contract's
     /// `@uniform` line).
     const FADE_WGSL: &str = "// @input t [0, 50]
 // @uniform fade: f32 = 0.25 [0, 1]
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     return mix(1.0, fade, clamp(ctx.inputs[0].x / 50.0, 0.0, 1.0));
 }
 ";
 
-    /// A graph past the backbone: a source feeding a built-in colour into the combiner's colour port, and a second
-    /// source feeding a custom brightness, its `fade` set, into the brightness port.
-    fn stained() -> (StainGraph, [NodeId; 4]) {
+    /// A graph past `OUT` alone: a source feeding a built-in colour map into a combiner's first port, and a second
+    /// source feeding a custom value map, its `fade` set, into the combiner's second, the combiner into `OUT`.
+    fn stained() -> (StainGraph, [NodeId; 5]) {
         let mut g = StainGraph::new();
-        let combiner = NodeId(0);
+        let out = NodeId(0);
         let s1 = g
             .add(NodeKind::Source, Occupant::Field("ftle".into()))
             .unwrap();
         let colour = g
-            .add(NodeKind::Colour, Occupant::Named("outcome_state".into()))
+            .add(NodeKind::Map, Occupant::Named("outcome_state".into()))
             .unwrap();
         let s2 = g
             .add(NodeKind::Source, Occupant::Field("t_end_step".into()))
             .unwrap();
         let fade = g
-            .add(NodeKind::Brightness, Occupant::Custom(FADE_WGSL.into()))
+            .add(NodeKind::Map, Occupant::Custom(FADE_WGSL.into()))
             .unwrap();
+        let combiner = g.add(NodeKind::Combiner, Occupant::None).unwrap();
         g.connect(s1, colour, 0).unwrap();
         g.connect(colour, combiner, 0).unwrap();
         g.connect(s2, fade, 0).unwrap();
         g.connect(fade, combiner, 1).unwrap();
+        g.connect(combiner, out, 0).unwrap();
         g.set_param(fade, "fade", vec![0.5]).unwrap();
-        (g, [s1, colour, s2, fade])
+        (g, [s1, colour, s2, fade, combiner])
     }
 
     // --- §2: the graph's serialised shape -------------------------------------------------------------------------------
@@ -2783,18 +2784,11 @@ fn brightness(ctx: Ctx) -> f32 {
             .collect();
         assert_eq!(
             kinds,
-            [
-                "combiner",
-                "out",
-                "source",
-                "colour",
-                "source",
-                "brightness"
-            ],
+            ["out", "source", "map", "source", "map", "combiner"],
             "the nodes' kinds by id"
         );
         // The per-node params serialise with the graph (§5): the fade's value, one number per component.
-        assert_eq!(v["nodes"][5]["params"]["fade"], serde_json::json!([0.5]));
+        assert_eq!(v["nodes"][4]["params"]["fade"], serde_json::json!([0.5]));
         // It reads back as the same graph, with RenderState.
         let text = serde_json::to_string(&render(g.clone())).unwrap();
         let back: RenderState = serde_json::from_str(&text).expect("RenderState reads back");
@@ -2815,38 +2809,28 @@ fn brightness(ctx: Ctx) -> f32 {
         }
     );
 
-    /// The default graph is the backbone alone: the combiner wired into `OUT`, nothing else.
-    fn check_backbone(v: &Value) {
+    /// The default graph is `OUT` alone, nothing wired.
+    fn check_out_alone(v: &Value) {
         check_shape(v);
         let nodes = v["nodes"].as_array().unwrap();
         let kinds: Vec<&str> = nodes.iter().map(|n| n["kind"].as_str().unwrap()).collect();
-        assert_eq!(
-            kinds,
-            ["combiner", "out"],
-            "the default graph is not the backbone alone"
-        );
-        let (combiner, out) = (&nodes[0]["id"], &nodes[1]["id"]);
+        assert_eq!(kinds, ["out"], "the default graph is not OUT alone");
         let wires = v["wires"].as_array().unwrap();
-        assert_eq!(wires.len(), 1, "the backbone has one wire: {v}");
-        assert_eq!(
-            (&wires[0]["from"], &wires[0]["to"]),
-            (combiner, out),
-            "the backbone's wire is not combiner → OUT: {v}"
-        );
+        assert!(wires.is_empty(), "OUT alone has no wire: {v}");
     }
 
     #[test]
-    fn stain_graph_default_is_the_backbone_alone() {
-        check_backbone(&graph_json(&render(StainGraph::new())));
+    fn stain_graph_default_is_out_alone() {
+        check_out_alone(&graph_json(&render(StainGraph::new())));
         let mut s = store();
-        check_backbone(&graph_json(&s.snapshot().render));
+        check_out_alone(&graph_json(&s.snapshot().render));
     }
 
     negative_control!(
-        stain_graph_default_is_the_backbone_alone,
-        "a graph past the backbone must not pass as the default",
-        expected = "the default graph is not the backbone alone",
-        check_backbone(&graph_json(&render(stained().0)))
+        stain_graph_default_is_out_alone,
+        "a graph past OUT alone must not pass as the default",
+        expected = "the default graph is not OUT alone",
+        check_out_alone(&graph_json(&render(stained().0)))
     );
 
     // --- §2: the SetField path, undoable, and its log line ----------------------------------------------------------------
@@ -3001,15 +2985,15 @@ fn brightness(ctx: Ctx) -> f32 {
     /// The log writes a custom occupant `custom`, never its WGSL, and a param as `{name=value}`.
     fn check_custom_written(message: &str) {
         assert!(
-            message.contains("5 brightness custom {fade=0.5}"),
-            "the custom brightness is not written `5 brightness custom {{fade=0.5}}`: {message}"
+            message.contains("4 map custom {fade=0.5}"),
+            "the custom value map is not written `4 map custom {{fade=0.5}}`: {message}"
         );
         assert!(
-            !message.contains("fn brightness"),
+            !message.contains("fn value"),
             "the log carries the custom occupant's WGSL: {message}"
         );
         assert!(
-            message.contains("5→0.1") && message.contains("3→0.0"),
+            message.contains("4→5.1") && message.contains("2→5.0"),
             "the wires into the combiner: {message}"
         );
     }
@@ -3030,8 +3014,8 @@ fn brightness(ctx: Ctx) -> f32 {
     negative_control!(
         stain_graph_log_writes_custom_and_params,
         "a line carrying the WGSL must fail",
-        expected = "the custom brightness is not written",
-        check_custom_written(&format!("SetField StainGraph [5 brightness {FADE_WGSL}]"))
+        expected = "the custom value map is not written",
+        check_custom_written(&format!("SetField StainGraph [4 map {FADE_WGSL}]"))
     );
 
     // --- the suite's case for the path ---------------------------------------------------------------------

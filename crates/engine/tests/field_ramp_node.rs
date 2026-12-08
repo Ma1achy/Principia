@@ -1,7 +1,7 @@
 //! A field ramp in a stain is the shipped `field_ramp` node with its parameters set. Pass criteria, written before the
 //! runs:
 //!
-//! - For every scalar field and each slot (the colour ramp; the brightness ramp with its post), the stain whose ramp
+//! - For every scalar field and each shape (the colour ramp; the value ramp with its recolour), the stain whose ramp
 //!   is the shipped node with the field's default parameters assembles, in the presentation and the debug view, to the
 //!   code, and reads the fields, of the stain holding the ramp's own generated text as it was
 //!   (`render/tests/data/field_ramps_before.txt`). Code equal is picture equal: the ramp is the
@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use engine::contract::stain::assembled::{self, library};
 use engine::contract::stain::describe;
 use engine::contract::stain::graph::{NodeId, NodeKind, Occupant, StainGraph};
-use render::assemble::{self, View};
+use render::assemble::{self, Shape, View};
 use render::codegen::Slot;
 use render::colour::defaults::{self, Resolve};
 use render::colour::field_ramp::FieldRamp;
@@ -29,7 +29,7 @@ fn sim_key(name: &str) -> Option<f64> {
     matches!(name, "eps_E" | "eps_L").then_some(1.0 / 1_048_576.0)
 }
 
-/// The generated text of each `<field> <slot>`, as it was, comments dropped.
+/// The generated text of each `<field> <slot>`, as it was, in the function names and groups of today's shapes.
 fn before() -> BTreeMap<String, String> {
     let mut out: BTreeMap<String, String> = BTreeMap::new();
     let mut name = String::new();
@@ -38,7 +38,13 @@ fn before() -> BTreeMap<String, String> {
             Some(n) => name = n.to_owned(),
             None => {
                 let t = out.entry(name.clone()).or_default();
-                t.push_str(line);
+                t.push_str(
+                    &line
+                        .replace("fn brightness(", "fn value(")
+                        .replace("fn post(", "fn recolour(")
+                        .replace("@group Brightness", "@group Value")
+                        .replace("@group Post", "@group Recolour"),
+                );
                 t.push('\n');
             }
         }
@@ -55,12 +61,18 @@ fn code(source: &str) -> String {
         .collect()
 }
 
-/// The default ramp of `ramp`'s field as the shipped node of `kind`, with its parameters set as the window sets them.
-fn node(g: &mut StainGraph, kind: NodeKind, ramp: &FieldRamp) -> NodeId {
+/// The default ramp of `ramp`'s field as the shipped map node of `shape`, with its parameters set as the window sets
+/// them.
+fn node(g: &mut StainGraph, shape: Shape, ramp: &FieldRamp) -> NodeId {
+    let name = match shape {
+        Shape::Colour => "field_ramp",
+        Shape::Value => "value_ramp",
+        _ => "field_styles",
+    };
     let id = g
-        .add(kind, Occupant::Named("field_ramp".into()))
+        .add(NodeKind::Map, Occupant::Named(name.into()))
         .unwrap_or_else(|e| panic!("{e}"));
-    let params = assembled::field_ramp_params(kind, ramp.field.field, &sim_key)
+    let params = assembled::field_ramp_params(shape, ramp.field.field, &sim_key)
         .unwrap_or_else(|e| panic!("{e}"));
     for (name, value) in params {
         g.set_param(id, &name, value)
@@ -69,36 +81,28 @@ fn node(g: &mut StainGraph, kind: NodeKind, ramp: &FieldRamp) -> NodeId {
     id
 }
 
-/// A stain of the field `field` read by a source, into `ramp` in its slot, the combiner and `OUT`; a brightness's post
-/// is its style post. `ramp` is the occupant of the slot, as the node with parameters or as text.
+/// A stain of the field `field` read by a source, into `ramp` in its slot and `OUT`; a value ramp goes through its
+/// recolour (the styles), which reads the value as a grey. `ramp` is the occupant of the slot, as the node with
+/// parameters or as text.
 fn stain(
     field: &str,
     slot: Slot,
-    ramp: &dyn Fn(&mut StainGraph, NodeKind) -> NodeId,
+    ramp: &dyn Fn(&mut StainGraph, Shape) -> NodeId,
     post: &dyn Fn(&mut StainGraph) -> NodeId,
 ) -> StainGraph {
     let mut g = StainGraph::new();
-    let (combiner, out) = (NodeId(0), NodeId(1));
-    g.set_occupant(combiner, Occupant::Named("pass_through".into()))
-        .unwrap_or_else(|e| panic!("{e}"));
+    let out = NodeId(0);
     let s = g
         .add(NodeKind::Source, Occupant::Field(field.to_owned()))
         .unwrap_or_else(|e| panic!("{e}"));
-    let kind = match slot {
-        Slot::Colour => NodeKind::Colour,
-        Slot::Brightness => NodeKind::Brightness,
-    };
-    let r = ramp(&mut g, kind);
+    let r = ramp(&mut g, slot.shape());
     g.connect(s, r, 0).unwrap_or_else(|e| panic!("{e}"));
-    g.connect(r, combiner, usize::from(slot == Slot::Brightness))
-        .unwrap_or_else(|e| panic!("{e}"));
     if slot == Slot::Brightness {
         let p = post(&mut g);
-        g.connect(combiner, p, 0).unwrap_or_else(|e| panic!("{e}"));
+        g.connect(r, p, 0).unwrap_or_else(|e| panic!("{e}"));
         g.connect(p, out, 0).unwrap_or_else(|e| panic!("{e}"));
     } else {
-        g.connect(combiner, out, 0)
-            .unwrap_or_else(|e| panic!("{e}"));
+        g.connect(r, out, 0).unwrap_or_else(|e| panic!("{e}"));
     }
     g
 }
@@ -126,16 +130,22 @@ fn check(made: &dyn Fn(&str, Slot, &FieldRamp) -> StainGraph) {
             let Ok(ramp) = defaults::field_ramp(&e, slot, &resolve) else {
                 continue;
             };
-            let slot_name = slot.kind().name();
+            let slot_name = match slot {
+                Slot::Colour => "colour",
+                Slot::Brightness => "brightness",
+            };
             let text = |what: &str| Occupant::Custom(old[&format!("{} {what}", e.name)].clone());
             // The ramp reads its own field; the source beside it is the same in both stains.
             let field = "state";
             let was = stain(
                 field,
                 slot,
-                &|g, k| g.add(k, text(slot_name)).unwrap_or_else(|e| panic!("{e}")),
+                &|g, _| {
+                    g.add(NodeKind::Map, text(slot_name))
+                        .unwrap_or_else(|e| panic!("{e}"))
+                },
                 &|g| {
-                    g.add(NodeKind::Post, text("post"))
+                    g.add(NodeKind::Map, text("post"))
                         .unwrap_or_else(|e| panic!("{e}"))
                 },
             );
@@ -154,7 +164,7 @@ fn check(made: &dyn Fn(&str, Slot, &FieldRamp) -> StainGraph) {
 
 fn with_node(field: &str, slot: Slot, ramp: &FieldRamp) -> StainGraph {
     stain(field, slot, &|g, k| node(g, k, ramp), &|g| {
-        node(g, NodeKind::Post, ramp)
+        node(g, Shape::Recolour, ramp)
     })
 }
 
@@ -193,15 +203,13 @@ negative_control!(
 /// An old stain: the field's source and `ramp` as custom text, with its code by value.
 fn saved_before(field: &str, ramp_text: &str) -> String {
     let mut g = StainGraph::new();
-    g.set_occupant(NodeId(0), Occupant::Named("pass_through".into()))
-        .unwrap_or_else(|e| panic!("{e}"));
     let s = g
         .add(NodeKind::Source, Occupant::Field(field.to_owned()))
         .unwrap_or_else(|e| panic!("{e}"));
     let r = g
-        .add(NodeKind::Colour, Occupant::Custom(ramp_text.to_owned()))
+        .add(NodeKind::Map, Occupant::Custom(ramp_text.to_owned()))
         .unwrap_or_else(|e| panic!("{e}"));
-    for (from, to) in [(s, r), (r, NodeId(0)), (NodeId(0), NodeId(1))] {
+    for (from, to) in [(s, r), (r, NodeId(0))] {
         g.connect(from, to, 0).unwrap_or_else(|e| panic!("{e}"));
     }
     serde_json::to_string_pretty(&g).unwrap_or_else(|e| panic!("{e}"))
@@ -226,8 +234,8 @@ fn check_old_opens(field: &str, against: &str) {
     let opened: StainGraph = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{e}"));
     let held = opened
         .nodes()
-        .find(|n| n.kind == NodeKind::Colour)
-        .unwrap_or_else(|| panic!("no colour node"));
+        .find(|n| n.kind == NodeKind::Map)
+        .unwrap_or_else(|| panic!("no map node"));
     assert_eq!(
         held.occupant,
         Occupant::Custom(old_text.clone()),
@@ -239,10 +247,10 @@ fn check_old_opens(field: &str, against: &str) {
     let fresh = stain(
         field,
         Slot::Colour,
-        &|g, k| {
+        &|g, shape| {
             node(
                 g,
-                k,
+                shape,
                 &if against == field {
                     ramp.clone()
                 } else {
@@ -250,7 +258,7 @@ fn check_old_opens(field: &str, against: &str) {
                 },
             )
         },
-        &|g| node(g, NodeKind::Post, &ramp),
+        &|g| node(g, Shape::Recolour, &ramp),
     );
     assert_eq!(
         drawn(&opened),
@@ -321,16 +329,16 @@ negative_control!(
 
 fn check_library(drop: Option<&str>) {
     let entries = library().unwrap_or_else(|e| panic!("{e}"));
-    for (kind, name) in [
-        (NodeKind::Colour, "field_ramp"),
-        (NodeKind::Brightness, "field_ramp"),
-        (NodeKind::Post, "field_ramp"),
+    for (shape, name) in [
+        (Shape::Colour, "field_ramp"),
+        (Shape::Value, "value_ramp"),
+        (Shape::Recolour, "field_styles"),
     ] {
         let found = entries
             .iter()
-            .find(|e| e.slot == kind && e.name == name && drop != Some(&e.id));
-        let entry = found.unwrap_or_else(|| panic!("the library has no {kind:?} `{name}`"));
-        let d = describe::describe(kind, &Occupant::Named(name.into()), &BTreeMap::new())
+            .find(|e| e.shape == shape && e.name == name && drop != Some(&e.id));
+        let entry = found.unwrap_or_else(|| panic!("the library has no {shape:?} `{name}`"));
+        let d = describe::describe(entry.slot, &Occupant::Named(name.into()), &BTreeMap::new())
             .unwrap_or_else(|e| panic!("{e}"));
         let titles: Vec<&str> = d.controls.iter().map(|c| c.label.as_str()).collect();
         assert!(
@@ -365,15 +373,15 @@ fn needs_of(
     Option<describe::MeasuredRange>,
 ) {
     let mut g = StainGraph::new();
-    let id = node(&mut g, NodeKind::Colour, &ramp_of(field));
+    let id = node(&mut g, Shape::Colour, &ramp_of(field));
     let occupant = if made {
         g.made(id).unwrap_or_else(|e| panic!("{e}"))
     } else {
         Occupant::Named("field_ramp".into())
     };
     (
-        describe::needs(NodeKind::Colour, &occupant).unwrap_or_else(|e| panic!("{e}")),
-        describe::measured_range(NodeKind::Colour, &occupant).unwrap_or_else(|e| panic!("{e}")),
+        describe::needs(NodeKind::Map, &occupant).unwrap_or_else(|e| panic!("{e}")),
+        describe::measured_range(NodeKind::Map, &occupant).unwrap_or_else(|e| panic!("{e}")),
     )
 }
 
@@ -409,7 +417,7 @@ negative_control!(
 fn check_block(made: bool) {
     for (field, range) in [("ftle", true), ("d_min", false)] {
         let mut g = StainGraph::new();
-        let id = node(&mut g, NodeKind::Colour, &ramp_of(field));
+        let id = node(&mut g, Shape::Colour, &ramp_of(field));
         let names: Vec<String> = if made {
             g.block(id)
                 .unwrap_or_else(|e| panic!("{e}"))

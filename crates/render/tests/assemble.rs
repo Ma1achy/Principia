@@ -1,25 +1,25 @@
 //! The one assembler (`render::assemble`; render contract Part 2; lowering contract Part 2, Part 3a, Part 5), its
 //! stains written as node lists (render never depends on engine, systems_architecture §7.1; the engine's stain-graph
 //! type, its edits and its params are `crates/engine/tests/stain.rs`'s):
-//! - REQ-RENDER-009: the backbone — a graph that feeds post back into colour, reorders the backbone or closes a cycle
-//!   is refused, and the generated `shade()` walks sources → colour / brightness → combiner → (post)* → OUT
-//!   (`backbone_*`);
-//! - REQ-RENDER-010: a built-in occupant and a custom one of the same text assemble to the same source through the one
+//! - the general graph — a wire that runs backward, a second OUT or no OUT is refused; a wire that does
+//!   not fit its port is a problem and the port reads as unwired; the generated `shade()` walks the live nodes, each
+//!   after the nodes that feed it, to OUT (`graph_*`);
+//! - a built-in occupant and a custom one of the same text assemble to the same source through the one
 //!   entry point (`one_path_*`);
-//! - REQ-RENDER-012: a custom occupant reading `ctx.sample.ftle`, `ctx.sample.ensemble_spread` and `ctx.sample.word`
+//! - a custom occupant reading `ctx.sample.ftle`, `ctx.sample.ensemble_spread` and `ctx.sample.word`
 //!   compiles and runs on the GPU at every tier variant, E = 0 and E ≥ 1 (`custom_reads_any_tier`);
-//! - R-254, lowering Part 3a: as the assembler builds each tier, a sample valid at the FTLE tier reads `ftle_valid`
+//! - lowering Part 3a: as the assembler builds each tier, a sample valid at the FTLE tier reads `ftle_valid`
 //!   false and `ftle` as the canonical quiet NaN without it (`custom_reads_ftle_invalid_and_nan_without_the_tier`);
-//! - R-378: the stain's field set is its IR's reads; a stain whose set misses a field it reads is refused; and an
+//! - the stain's field set is its IR's reads; a stain whose set misses a field it reads is refused; and an
 //!   assembled stain reading one field loads only that field's stored members and word components in naga's MSL,
 //!   HLSL and SPIR-V (`assemble_field_set_*`, the method of `crates/ledger/tests/all/per_member_loads.rs`);
-//! - REQ-RENDER-016: the slot signatures, colour → `vec3<f32>`, brightness → `f32` (`slot_signature_*`);
-//! - REQ-RENDER-075: the canonical form — two wirings of one graph hash equal and assemble to one source, different
+//! - the slot signatures, colour → `vec3<f32>`, value → `f32` (`slot_signature_*`);
+//! - the canonical form — two wirings of one graph hash equal and assemble to one source, different
 //!   graphs hash differently, and the text is the defined form (`canonical_hash_*`; the render key's params are the
 //!   engine's);
-//! - REQ-GEN-027: the declaration format, `// @uniform` and `// @input` (`declaration_*`).
+//! - the declaration format, `// @uniform` and `// @input` (`declaration_*`).
 //!
-//! Each test registers its negative control (R-176). Run `assemble_field_set_an_assembled_stain_loads_only_its_fields_words`
+//! Each test registers its negative control. Run `assemble_field_set_an_assembled_stain_loads_only_its_fields_words`
 //! with `--nocapture` for each backend's loads.
 
 use std::collections::BTreeSet;
@@ -59,8 +59,8 @@ const QNAN: u32 = 0x7fc0_0000;
 const SHOW_INPUT: &str =
     "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(ctx.inputs[0].x); }";
 
-/// A post occupant that passes its colour on.
-const PASS_POST: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }";
+/// A recolour occupant that passes its colour on.
+const PASS_RECOLOUR: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }";
 
 fn custom(text: &str) -> Occupant {
     Occupant::Custom(text.to_owned())
@@ -80,30 +80,31 @@ fn node(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
 }
 
 /// A node of `kind` and `occupant`, one input per in-port its occupant declares: the first fed by `fed`, the rest
-/// absent.
+/// absent. A variadic node takes as many as `fed` gives.
 fn wired(kind: Kind, occupant: Occupant, fed: &[Option<usize>]) -> Node {
-    let ports = assemble::declaration(kind, &occupant)
-        .map_or(fed.len(), |d| assemble::in_ports(kind, &d).len());
+    let ports = assemble::declaration(kind, &occupant).map_or(fed.len(), |d| {
+        let shape = assemble::occupant_shape(kind, &occupant).ok().flatten();
+        assemble::in_ports(kind, shape, &d, fed.len()).len()
+    });
     let mut inputs = fed.to_vec();
     inputs.resize(ports, None);
     node(kind, occupant, &inputs)
 }
 
-/// The backbone with `source` (node 0) into a colour of `colour` (1), into the combiner (2), into OUT (3).
+/// `source` (node 0) into a colour of `colour` (1), into OUT (2).
 fn graph(source: Occupant, colour: &str) -> Vec<Node> {
     vec![
         wired(Kind::Source, source, &[]),
-        wired(Kind::Colour, custom(colour), &[Some(0)]),
-        node(Kind::Combiner, pass_through(), &[Some(1), None]),
-        node(Kind::Out, Occupant::None, &[Some(2)]),
+        wired(Kind::Map, custom(colour), &[Some(0)]),
+        node(Kind::Out, Occupant::None, &[Some(1)]),
     ]
 }
 
-/// A post of `occupant` added before OUT, which is last: it reads what OUT read, and OUT reads it. Its position.
-fn add_post(g: &mut Vec<Node>, occupant: Occupant) -> usize {
+/// A recolour of `occupant` added before OUT, which is last: it reads what OUT read, and OUT reads it. Its position.
+fn add_recolour(g: &mut Vec<Node>, occupant: Occupant) -> usize {
     let out = g.pop().expect("OUT, last");
     let p = g.len();
-    g.push(wired(Kind::Post, occupant, &[out.inputs[0]]));
+    g.push(wired(Kind::Map, occupant, &[out.inputs[0]]));
     g.push(node(Kind::Out, Occupant::None, &[Some(p)]));
     p
 }
@@ -134,9 +135,9 @@ fn parse(source: &str) -> (Module, ModuleInfo) {
     (module, info)
 }
 
-// ── The backbone (REQ-RENDER-009) ─────────────────────────────────────────────────────────────────────────────────
+// ── The graph ────────────────────────────────────────────────────────────────────────────────────
 
-/// The assembler's own graph refuses a backward wire, the only way to write a cycle, and the backbone's breaks.
+/// The assembler's own graph refuses a backward wire, the only way to write a cycle, and what is not one stain.
 fn check_stain_refused(cases: &[(Vec<Node>, &str)]) {
     for (nodes, want) in cases {
         let got = Stain::new(nodes.clone());
@@ -147,142 +148,141 @@ fn check_stain_refused(cases: &[(Vec<Node>, &str)]) {
     }
 }
 
-fn chain(posts: usize) -> Vec<Node> {
-    let mut v = vec![node(Kind::Combiner, pass_through(), &[None, None])];
-    for k in 0..posts {
-        v.push(node(
-            Kind::Post,
-            Occupant::Custom(PASS_POST.into()),
-            &[Some(k)],
-        ));
+/// A source, a colour, `len` recolours each reading the one before, and OUT.
+fn chain(len: usize) -> Vec<Node> {
+    let mut v = graph(Occupant::Field("d_min".into()), SHOW_INPUT);
+    v.pop();
+    for k in 0..len {
+        v.push(wired(Kind::Map, custom(PASS_RECOLOUR), &[Some(k + 1)]));
     }
-    v.push(node(Kind::Out, Occupant::None, &[Some(posts)]));
+    v.push(node(Kind::Out, Occupant::None, &[Some(len + 1)]));
     v
 }
 
 fn stain_cases() -> Vec<(Vec<Node>, &'static str)> {
     use Occupant as O;
-    let post = O::Custom(PASS_POST.into());
+    let recolour = || O::Custom(PASS_RECOLOUR.into());
+    let source = || node(Kind::Source, O::Field("d_min".into()), &[]);
     vec![
+        // A wire from a later node, from the node itself.
         (
             vec![
-                node(Kind::Combiner, pass_through(), &[None, None]),
-                node(Kind::Post, post.clone(), &[Some(2)]),
+                source(),
+                node(Kind::Map, recolour(), &[Some(2), None]),
                 node(Kind::Out, O::None, &[Some(1)]),
             ],
             "runs forward",
         ),
         (
             vec![
-                node(Kind::Combiner, pass_through(), &[None, None]),
-                node(Kind::Post, post.clone(), &[Some(1)]),
+                source(),
+                node(Kind::Map, recolour(), &[Some(1), None]),
                 node(Kind::Out, O::None, &[Some(1)]),
             ],
             "runs forward",
         ),
+        // Not one OUT.
         (
             vec![
-                node(Kind::Combiner, pass_through(), &[None, None]),
-                node(Kind::Combiner, pass_through(), &[None, None]),
+                source(),
+                node(Kind::Out, O::None, &[Some(0)]),
+                node(Kind::Out, O::None, &[Some(0)]),
+            ],
+            "one out",
+        ),
+        (vec![source()], "one out"),
+        (vec![], "one out"),
+        // Inputs that are not the occupant's in-ports.
+        (
+            vec![
+                source(),
+                node(Kind::Map, recolour(), &[Some(0)]),
                 node(Kind::Out, O::None, &[Some(1)]),
-            ],
-            "one combiner",
-        ),
-        (
-            vec![node(Kind::Combiner, pass_through(), &[None, None])],
-            "one out",
-        ),
-        (
-            vec![
-                node(Kind::Combiner, pass_through(), &[None, None]),
-                node(Kind::Out, O::None, &[Some(0)]),
-                node(Kind::Out, O::None, &[Some(0)]),
-            ],
-            "one out",
-        ),
-        (vec![node(Kind::Out, O::None, &[None])], "one combiner"),
-        (
-            vec![
-                node(Kind::Combiner, pass_through(), &[None]),
-                node(Kind::Out, O::None, &[Some(0)]),
             ],
             "1 input(s) given",
         ),
         (
-            vec![
-                node(Kind::Combiner, O::None, &[None, None]),
-                node(Kind::Out, O::None, &[Some(0)]),
-            ],
-            "the combiner is required",
+            vec![source(), node(Kind::Out, O::None, &[Some(0), None])],
+            "2 input(s) given",
+        ),
+        // An occupant the node does not take.
+        (
+            vec![node(Kind::Out, pass_through(), &[None])],
+            "does not take an occupant",
         ),
         (
             vec![
-                node(Kind::Combiner, pass_through(), &[None, None]),
-                node(Kind::Out, pass_through(), &[Some(0)]),
+                node(Kind::Combiner, custom(SHOW_INPUT), &[None]),
+                node(Kind::Out, O::None, &[Some(0)]),
             ],
-            "does not take an occupant",
+            "a combiner occupant defines one of `fn combine`",
         ),
-        (chain(assemble::MAX_POSTS + 1), "at most 8"),
+        (
+            vec![
+                node(Kind::Map, O::Field("d_min".into()), &[None]),
+                node(Kind::Out, O::None, &[None]),
+            ],
+            "only a source does",
+        ),
+        (
+            vec![
+                node(
+                    Kind::Map,
+                    custom("fn source(ctx: Ctx) -> Field { return Field(0.0, 0.0, 0.0, 0.0); }"),
+                    &[None],
+                ),
+                node(Kind::Out, O::None, &[None]),
+            ],
+            "a map occupant defines one of",
+        ),
     ]
 }
 
-/// Graphs that break the backbone: post fed back into colour, colour past the combiner, a post or a brightness into
-/// the combiner's colour, colour straight into OUT, and a cycle, which can only be written as a wire running backward.
-fn backbone_cases() -> Vec<(Vec<Node>, &'static str)> {
-    let post = || custom(PASS_POST);
+/// A wire that runs backward, the only way to write a cycle: a recolour reading itself, two reading each other, one
+/// reading OUT's successor.
+fn cycle_cases() -> Vec<(Vec<Node>, &'static str)> {
+    let recolour = || custom(PASS_RECOLOUR);
     let colour = || custom(SHOW_INPUT);
-    let combiner = || node(Kind::Combiner, pass_through(), &[None, None]);
+    let source = || node(Kind::Source, Occupant::Field("d_min".into()), &[]);
     vec![
         (
             vec![
-                combiner(),
-                node(Kind::Post, post(), &[Some(0)]),
-                node(Kind::Colour, colour(), &[Some(1)]),
-                node(Kind::Out, Occupant::None, &[Some(1)]),
-            ],
-            "cannot feed",
-        ),
-        (
-            vec![
-                node(Kind::Source, Occupant::Field("d_min".into()), &[]),
-                node(Kind::Colour, colour(), &[Some(0)]),
-                node(Kind::Post, post(), &[Some(1)]),
-                combiner(),
+                source(),
+                node(Kind::Map, colour(), &[Some(2)]),
+                node(Kind::Map, recolour(), &[Some(1), None]),
                 node(Kind::Out, Occupant::None, &[Some(2)]),
             ],
-            "backbone",
+            "runs forward",
         ),
         (
             vec![
-                node(Kind::Post, post(), &[None]),
-                node(Kind::Combiner, pass_through(), &[Some(0), None]),
+                source(),
+                node(Kind::Map, recolour(), &[Some(1), None]),
                 node(Kind::Out, Occupant::None, &[Some(1)]),
             ],
-            "backbone",
+            "runs forward",
         ),
         (
             vec![
-                node(Kind::Brightness, Occupant::None, &[None]),
-                node(Kind::Combiner, pass_through(), &[Some(0), None]),
-                node(Kind::Out, Occupant::None, &[Some(1)]),
-            ],
-            "cannot feed",
-        ),
-        (
-            vec![
-                node(Kind::Source, Occupant::Field("d_min".into()), &[]),
-                node(Kind::Colour, colour(), &[Some(0)]),
-                combiner(),
-                node(Kind::Out, Occupant::None, &[Some(1)]),
-            ],
-            "backbone",
-        ),
-        (
-            vec![
-                combiner(),
-                node(Kind::Post, post(), &[Some(2)]),
-                node(Kind::Post, post(), &[Some(1)]),
+                source(),
+                node(Kind::Map, recolour(), &[Some(2), None]),
+                node(Kind::Map, recolour(), &[Some(1), None]),
                 node(Kind::Out, Occupant::None, &[Some(2)]),
+            ],
+            "runs forward",
+        ),
+        (
+            vec![
+                node(Kind::Combiner, pass_through(), &[Some(1)]),
+                node(Kind::Combiner, pass_through(), &[Some(0)]),
+                node(Kind::Out, Occupant::None, &[Some(1)]),
+            ],
+            "runs forward",
+        ),
+        (
+            vec![
+                node(Kind::Reroute, Occupant::None, &[Some(0)]),
+                node(Kind::Out, Occupant::None, &[Some(0)]),
             ],
             "runs forward",
         ),
@@ -290,55 +290,178 @@ fn backbone_cases() -> Vec<(Vec<Node>, &'static str)> {
 }
 
 #[test]
-fn backbone_a_graph_that_breaks_it_is_refused() {
-    check_stain_refused(&backbone_cases());
+fn graph_a_backward_wire_is_refused() {
+    check_stain_refused(&cycle_cases());
 }
 
 negative_control!(
-    backbone_a_graph_that_breaks_it_is_refused,
-    "a post wired after the combiner is a graph, not refused",
+    graph_a_backward_wire_is_refused,
+    "a recolour reading the colour before it is a stain, not refused",
     expected = "should be refused",
-    check_stain_refused(&[(chain(1), "backbone")])
+    check_stain_refused(&[(chain(1), "runs forward")])
 );
 
 #[test]
-fn backbone_the_assemblers_graph_is_checked_at_construction() {
+fn graph_the_assemblers_graph_is_checked_at_construction() {
     check_stain_refused(&stain_cases());
-    // The bound itself is a stain.
-    let s = Stain::new(chain(assemble::MAX_POSTS)).expect("eight posts");
-    assert_eq!(s.nodes().len(), assemble::MAX_POSTS + 2);
+    // The graph has no backbone and no bound: OUT alone is a stain, OUT may read a colour directly, and a chain of
+    // recolours is as long as it is written.
+    let alone = Stain::new(vec![node(Kind::Out, Occupant::None, &[None])]).expect("OUT alone");
+    assert_eq!(alone.nodes().len(), 1);
+    let direct =
+        Stain::new(graph(Occupant::Field("d_min".into()), SHOW_INPUT)).expect("no combiner");
+    assert_eq!(direct.nodes().len(), 3);
+    let long = Stain::new(chain(20)).expect("twenty recolours");
+    assert_eq!(long.nodes().len(), 23);
+    assert!(long.problems().is_empty(), "{:?}", long.problems());
 }
 
 negative_control!(
-    backbone_the_assemblers_graph_is_checked_at_construction,
-    "a combiner wired to OUT is a stain",
+    graph_the_assemblers_graph_is_checked_at_construction,
+    "a graph of OUT alone is a stain",
     expected = "should be refused",
-    check_stain_refused(&[(chain(0), "backbone")])
+    check_stain_refused(&[(vec![node(Kind::Out, Occupant::None, &[None])], "one out")])
 );
 
-/// The brightness of the full graph: its input.
-const BRIGHTNESS: &str =
-    "fn brightness(ctx: Ctx) -> f32 { handles_validity(); return ctx.inputs[0].x; }";
-/// The full graph's combiner, posts in order.
-const COMBINE: &str = "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb * b; }";
-const POST_1: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 0.5; }";
-const POST_2: &str = "fn post(ctx: Ctx, rgb: vec3f) -> vec3f { return 1.0 - rgb; }";
-
-/// A graph with every kind: a source (0) into a colour (1) and a brightness (2), the combiner (3) reading both, two
-/// posts (4, 5) and OUT (6); the positions of the source, colour, brightness and posts.
-fn full_graph() -> (Vec<Node>, [usize; 5]) {
-    let g = vec![
-        wired(Kind::Source, Occupant::Field("ftle".into()), &[]),
-        wired(Kind::Colour, custom(SHOW_INPUT), &[Some(0)]),
-        wired(Kind::Brightness, custom(BRIGHTNESS), &[Some(0)]),
-        node(Kind::Combiner, custom(COMBINE), &[Some(1), Some(2)]),
-        wired(Kind::Post, custom(POST_1), &[Some(3)]),
-        wired(Kind::Post, custom(POST_2), &[Some(4)]),
-        node(Kind::Out, Occupant::None, &[Some(5)]),
-    ];
-    (g, [0, 1, 2, 4, 5])
+/// Each graph's problems are `want`, each `(node, port, the type the port takes, the type that arrived)`.
+fn check_problems(g: &[Node], want: &[(usize, usize, PortType, PortType)]) {
+    let got: Vec<_> = stain(g)
+        .problems()
+        .iter()
+        .map(|p| (p.node, p.port, p.wants, p.got))
+        .collect();
+    assert_eq!(got, want, "the graph's problems");
 }
 
+/// The wire into port `port` of node `node` of `g` is a problem, and `g` assembles to what it does with that wire cut.
+fn check_reads_unwired(g: &[Node], node: usize, port: usize) {
+    let s = stain(g);
+    assert!(
+        s.problems()
+            .iter()
+            .any(|p| p.node == node && p.port == port),
+        "the wire into port {port} of node {node} is not a problem"
+    );
+    let mut cut = g.to_vec();
+    cut[node].inputs[port] = None;
+    assert!(
+        assembled(g, Tier::FULL) == assembled(&cut, Tier::FULL),
+        "the mistyped wire into port {port} of node {node} does not read as unwired"
+    );
+}
+
+/// A mistyped wire is no refusal: it is a problem on the node it enters. A value into a colour port is no problem, it
+/// reads as grey.
+#[test]
+fn graph_a_mistyped_wire_is_a_problem() {
+    use PortType::{Field, Vec3, F32};
+    check_problems(&field_to_out(), &[(1, 0, Vec3, Field)]);
+    check_problems(&field_to_recolour().0, &[(2, 0, Vec3, Field)]);
+    check_problems(&colour_to_field(), &[(2, 1, Field, Vec3)]);
+    // A colour into a value-taking maths node.
+    let math = "fn math(ctx: Ctx) -> f32 { return ctx.inputs[0].x; }";
+    let colour_to_math = vec![
+        wired(Kind::Source, Occupant::Field("d_min".into()), &[]),
+        wired(Kind::Map, custom(SHOW_INPUT), &[Some(0)]),
+        node(Kind::Math, custom(math), &[Some(1)]),
+        node(Kind::Out, Occupant::None, &[Some(2)]),
+    ];
+    check_problems(&colour_to_math, &[(2, 0, F32, Vec3)]);
+    // A value into a colour port is no problem.
+    check_problems(&value_to_out(), &[]);
+}
+
+negative_control!(
+    graph_a_mistyped_wire_is_a_problem,
+    "a field into OUT is claimed to be well-typed",
+    expected = "the graph's problems",
+    check_problems(&field_to_out(), &[])
+);
+
+fn field_to_out() -> Vec<Node> {
+    vec![
+        wired(Kind::Source, Occupant::Field("d_min".into()), &[]),
+        node(Kind::Out, Occupant::None, &[Some(0)]),
+    ]
+}
+
+/// A field into a recolour's colour port, and the recolour's position.
+fn field_to_recolour() -> (Vec<Node>, usize) {
+    let mut g = graph(Occupant::Field("d_min".into()), SHOW_INPUT);
+    let p = add_recolour(&mut g, custom(PASS_RECOLOUR));
+    g[p].inputs[0] = Some(0);
+    (g, p)
+}
+
+/// A colour into a recolour's field port (position 2).
+fn colour_to_field() -> Vec<Node> {
+    let mut g = graph(Occupant::Field("d_min".into()), SHOW_INPUT);
+    let p = add_recolour(&mut g, custom(PASS_RECOLOUR));
+    g[p].inputs[1] = Some(1);
+    g
+}
+
+fn value_to_out() -> Vec<Node> {
+    vec![
+        wired(Kind::Source, Occupant::Field("d_min".into()), &[]),
+        wired(Kind::Map, custom(VALUE), &[Some(0)]),
+        node(Kind::Out, Occupant::None, &[Some(1)]),
+    ]
+}
+
+/// The mistyped wire reads as unwired: the graph assembles to what it does with the wire cut, whatever reads only
+/// that wire is the identity, and what also has another input is applied to it.
+#[test]
+fn graph_a_mistyped_wire_reads_as_unwired() {
+    check_reads_unwired(&field_to_out(), 1, 0);
+    let (g, p) = field_to_recolour();
+    check_reads_unwired(&g, p, 0);
+    let source = assembled(&g, Tier::FULL);
+    assert!(
+        source.contains("let out = ramp_grey(0.6);"),
+        "a recolour whose colour is a mistyped wire is applied"
+    );
+    let g = colour_to_field();
+    check_reads_unwired(&g, 2, 1);
+    assert!(
+        shade_calls(&assembled(&g, Tier::FULL)).contains(&"n2_recolour".to_owned()),
+        "a recolour with a mistyped field wire is not applied"
+    );
+    assert!(
+        assembled(&value_to_out(), Tier::FULL).contains("let out = vec3<f32>(v1);"),
+        "a value into OUT is not a grey"
+    );
+}
+
+negative_control!(
+    graph_a_mistyped_wire_reads_as_unwired,
+    "a well-typed wire into OUT is a problem",
+    expected = "is not a problem",
+    check_reads_unwired(&graph(Occupant::Field("d_min".into()), SHOW_INPUT), 2, 0)
+);
+
+/// The value of the full graph: its input.
+const VALUE: &str = "fn value(ctx: Ctx) -> f32 { handles_validity(); return ctx.inputs[0].x; }";
+/// The full graph's combiner: the colour times the value, a value being a grey.
+const COMBINE: &str =
+    "fn combine(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz * ctx.inputs[1].xyz; }";
+const RECOLOUR_1: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 0.5; }";
+const RECOLOUR_2: &str = "fn recolour(ctx: Ctx, rgb: vec3f) -> vec3f { return 1.0 - rgb; }";
+
+/// A graph with a node of every kind but a constant: a source (0) into a colour (1) and a value (2), a combiner (3)
+/// reading both, two recolours (4, 5) and OUT (6); the positions of the source, colour, value, combiner and recolours.
+fn full_graph() -> (Vec<Node>, [usize; 6]) {
+    let g = vec![
+        wired(Kind::Source, Occupant::Field("ftle".into()), &[]),
+        wired(Kind::Map, custom(SHOW_INPUT), &[Some(0)]),
+        wired(Kind::Map, custom(VALUE), &[Some(0)]),
+        node(Kind::Combiner, custom(COMBINE), &[Some(1), Some(2)]),
+        wired(Kind::Map, custom(RECOLOUR_1), &[Some(3)]),
+        wired(Kind::Map, custom(RECOLOUR_2), &[Some(4)]),
+        node(Kind::Out, Occupant::None, &[Some(5)]),
+    ];
+    (g, [0, 1, 2, 3, 4, 5])
+}
 /// A browser's WGSL compiler folds a constant expression while it compiles and refuses one that is not a finite
 /// f32 ("value nan cannot be represented as 'f32'"), so the stain's pipeline is invalid and its field is never drawn.
 /// naga keeps a bitcast unfolded, so this folds the one way a source makes a NaN: a bitcast to f32 of a u32 constant.
@@ -419,13 +542,7 @@ fn shade_calls(source: &str) -> Vec<String> {
         .expect("shade()");
     let mut out = Vec::new();
     for line in body.lines() {
-        for slot in [
-            "_source(",
-            "_colour(",
-            "_brightness(",
-            "_combine(",
-            "_post(",
-        ] {
+        for slot in ["_source(", "_colour(", "_value(", "_combine(", "_recolour("] {
             if let Some(at) = line.find(slot) {
                 let start = line[..at]
                     .rfind(|c: char| !(c.is_alphanumeric() || c == '_'))
@@ -437,41 +554,63 @@ fn shade_calls(source: &str) -> Vec<String> {
     out
 }
 
-/// `shade()` calls the nodes in backbone order.
+/// `shade()` calls the live nodes in order, each after the nodes that feed it.
 fn check_shade_order(g: &[Node], want: &[&str]) {
     let got = shade_calls(&assembled(g, Tier::FULL));
-    assert_eq!(got, want, "shade() is not in backbone order");
+    assert_eq!(got, want, "shade() is not in graph order");
 }
 
 #[test]
-fn backbone_shade_follows_the_backbone() {
-    // Canonical positions: the source 0, the colour 1, the brightness 2, the combiner 3, the posts 4 and 5, OUT 6.
+fn graph_shade_follows_the_wires() {
+    // Canonical positions: the source 0, the colour 1, the value 2, the combiner 3, the recolours 4 and 5, OUT 6.
     check_shade_order(
         &full_graph().0,
         &[
             "n0_source",
             "n1_colour",
-            "n2_brightness",
+            "n2_value",
             "n3_combine",
-            "n4_post",
-            "n5_post",
+            "n4_recolour",
+            "n5_recolour",
+        ],
+    );
+    // The order is the wires', not the order the nodes were written in: a colour recoloured before the combiner, the
+    // value's source written first.
+    let g = vec![
+        wired(Kind::Source, Occupant::Field("S".into()), &[]),
+        wired(Kind::Source, Occupant::Field("ftle".into()), &[]),
+        wired(Kind::Map, custom(VALUE), &[Some(0)]),
+        wired(Kind::Map, custom(SHOW_INPUT), &[Some(1)]),
+        wired(Kind::Map, custom(RECOLOUR_1), &[Some(3)]),
+        node(Kind::Combiner, custom(COMBINE), &[Some(4), Some(2)]),
+        node(Kind::Out, Occupant::None, &[Some(5)]),
+    ];
+    check_shade_order(
+        &g,
+        &[
+            "n0_source",
+            "n1_colour",
+            "n2_recolour",
+            "n3_source",
+            "n4_value",
+            "n5_combine",
         ],
     );
 }
 
 negative_control!(
-    backbone_shade_follows_the_backbone,
-    "the posts in the other order are not the graph's order",
-    expected = "not in backbone order",
+    graph_shade_follows_the_wires,
+    "the recolours in the other order are not the graph's order",
+    expected = "not in graph order",
     check_shade_order(
         &full_graph().0,
         &[
             "n0_source",
             "n1_colour",
-            "n2_brightness",
+            "n2_value",
             "n3_combine",
-            "n5_post",
-            "n4_post"
+            "n5_recolour",
+            "n4_recolour"
         ],
     )
 );
@@ -491,43 +630,84 @@ fn check_identity(cases: &[(Vec<Node>, &str)]) {
 }
 
 fn identity_cases() -> Vec<(Vec<Node>, &'static str)> {
-    let (both, [s, c, b, p1, _]) = full_graph();
+    let (both, [s, c, v, _, p1, _]) = full_graph();
     let mut colour_none = both.clone();
     set_occupant(&mut colour_none, c, Occupant::None);
-    let mut brightness_none = both.clone();
-    brightness_none[b].inputs[0] = None;
+    let mut value_none = both.clone();
+    value_none[v].inputs[0] = None;
     let mut neither = colour_none.clone();
-    neither[b].inputs[0] = None;
+    neither[v].inputs[0] = None;
     let mut source_none = both.clone();
     set_occupant(&mut source_none, s, Occupant::None);
-    let mut post_none = both.clone();
-    set_occupant(&mut post_none, p1, Occupant::None);
-    let mut chain_cut = both.clone();
-    chain_cut[p1].inputs[0] = None;
+    // A recolour with no occupant is the identity, and what reads only it reads nothing; a reroute in its place
+    // passes its input on.
+    let mut recolour_none = both.clone();
+    set_occupant(&mut recolour_none, p1, Occupant::None);
+    let mut rerouted = both.clone();
+    rerouted[p1] = node(Kind::Reroute, Occupant::None, &[Some(3)]);
     vec![
-        (both, "var out = n3_combine(rgb, b);"),
-        (colour_none, "var out = n2_combine(vec3<f32>(1.0), b);"),
-        (brightness_none, "var out = rgb;"),
-        (neither, "var out = ramp_grey(0.6);"),
-        (source_none, "var out = ramp_grey(0.6);"),
-        (post_none, "out = n4_post(c4, out);\n    return out;"),
-        (chain_cut, "var out = n3_combine(rgb, b);\n    var c4 = ctx;\n    out = n4_post(c4, out);\n    var c5"),
+        (
+            both,
+            "c3.inputs[1] = vec4<f32>(v2, v2, v2, 0.0);\n    c3.input_count = 2u;\n    let v3 = n3_combine(c3);",
+        ),
+        (
+            colour_none,
+            "c2.inputs[0] = vec4<f32>(v1, v1, v1, 0.0);\n    c2.input_count = 1u;\n    let v2 = n2_combine(c2);",
+        ),
+        (
+            value_none,
+            "c2.inputs[0] = vec4<f32>(v1, 0.0);\n    c2.input_count = 1u;\n    let v2 = n2_combine(c2);",
+        ),
+        (neither, "let out = ramp_grey(0.6);"),
+        (source_none, "let out = ramp_grey(0.6);"),
+        (recolour_none, "let out = ramp_grey(0.6);"),
+        (rerouted, "let v4 = n4_recolour(c4, v3);"),
     ]
 }
 
 #[test]
-fn backbone_absent_slots_are_the_identity() {
+fn graph_absent_nodes_are_the_identity() {
     check_identity(&identity_cases());
 }
 
 negative_control!(
-    backbone_absent_slots_are_the_identity,
-    "a graph with both slots is not the flat grey",
+    graph_absent_nodes_are_the_identity,
+    "a graph with every node is not the flat grey",
     expected = "does not give",
-    check_identity(&[(full_graph().0, "var out = ramp_grey(0.6);")])
+    check_identity(&[(full_graph().0, "let out = ramp_grey(0.6);")])
 );
 
-// ── One compile path (REQ-RENDER-010) ─────────────────────────────────────────────────────────────────────────────
+/// A stain of a source, a colour, one recolour of `occupant` whose colour input is `colour` and OUT: `shade()` calls
+/// `want`.
+fn check_recolour(occupant: Occupant, colour: Option<usize>, want: &[&str]) {
+    let mut g = graph(Occupant::Field("d_min".into()), SHOW_INPUT);
+    let p = add_recolour(&mut g, occupant);
+    g[p].inputs[0] = colour;
+    let source = assembled(&g, Tier::FULL);
+    assert_eq!(shade_calls(&source), want, "the recolour's calls");
+}
+
+/// A recolour whose colour input is absent is the identity: it is not applied, and OUT reads nothing. Nor is one with
+/// no occupant, wired.
+#[test]
+fn graph_a_recolour_with_no_colour_input_is_the_identity() {
+    check_recolour(
+        custom(PASS_RECOLOUR),
+        Some(1),
+        &["n0_source", "n1_colour", "n2_recolour"],
+    );
+    check_recolour(custom(PASS_RECOLOUR), None, &[]);
+    check_recolour(Occupant::None, Some(1), &[]);
+}
+
+negative_control!(
+    graph_a_recolour_with_no_colour_input_is_the_identity,
+    "a recolour with no colour is applied",
+    expected = "the recolour's calls",
+    check_recolour(custom(PASS_RECOLOUR), None, &["n2_recolour"])
+);
+
+// ── One compile path ─────────────────────────────────────────────────────────────────────────────
 
 /// `a` and `b` assemble to the same WGSL but for the node comments, which name the occupant.
 fn check_same_source(a: &[Node], b: &[Node]) {
@@ -543,18 +723,26 @@ fn check_same_source(a: &[Node], b: &[Node]) {
     );
 }
 
+/// A source into a colour into a combiner of `occupant`, into OUT.
+fn through(combiner: Occupant) -> Vec<Node> {
+    let mut g = graph(Occupant::Field("d_min".into()), SHOW_INPUT);
+    g.pop();
+    g.push(node(Kind::Combiner, combiner, &[Some(1)]));
+    g.push(node(Kind::Out, Occupant::None, &[Some(2)]));
+    g
+}
+
 #[test]
 fn one_path_a_builtin_is_assembled_as_a_custom_of_its_text() {
-    let built_in = graph(Occupant::Field("d_min".into()), SHOW_INPUT);
-    let mut as_custom = built_in.clone();
+    let built_in = through(pass_through());
     let text = render::registry::named(Kind::Combiner, "pass_through")
         .map(|e| e.source.as_str())
         .expect("the built-in");
-    as_custom[2].occupant = custom(text);
+    let as_custom = through(custom(text));
     check_same_source(&built_in, &as_custom);
     let source = assembled(&built_in, Tier::FULL);
     assert!(source.contains("// Node 2: combiner, built-in `pass_through`."));
-    assert!(source.contains("// Node 1: colour, custom."));
+    assert!(source.contains("// Node 1: map, custom."));
     assert!(source.contains("// Node 0: source, the built-in source of `d_min`."));
 }
 
@@ -562,18 +750,17 @@ negative_control!(
     one_path_a_builtin_is_assembled_as_a_custom_of_its_text,
     "a custom of other text assembles differently",
     expected = "assemble differently",
-    {
-        let built_in = graph(Occupant::Field("d_min".into()), SHOW_INPUT);
-        let mut other = built_in.clone();
-        other[2].occupant =
-            custom("fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb * 2.0; }");
-        check_same_source(&built_in, &other);
-    }
+    check_same_source(
+        &through(pass_through()),
+        &through(custom(
+            "fn combine(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz * 2.0; }"
+        ))
+    )
 );
 
-// ── The read side at every tier (REQ-RENDER-012) ──────────────────────────────────────────────────────────────────
+// ── The read side at every tier ──────────────────────────────────────────────────────────────────
 
-/// The custom colour of REQ-RENDER-012: `ftle`, `ensemble_spread` and the whole word, by plain member access.
+/// The custom colour of `ftle`, `ensemble_spread` and the whole word, by plain member access.
 const READS_ANY_TIER: &str = r"
 // Reads three fields at any tier, by plain member access (lowering Part 3a).
 fn colour(ctx: Ctx) -> vec3<f32> { handles_validity();
@@ -709,7 +896,7 @@ negative_control!(
     )
 );
 
-// ── `ftle` without the FTLE tier (lowering Part 3a; R-254) ─────────────────────────────────────────────────────────
+// ── `ftle` without the FTLE tier (lowering Part 3a) ─────────────────────────────────────────────────────────
 
 /// A colour that returns `ftle` and `ftle_valid` (1 or 0) as the assembled read side fills them.
 const READS_FTLE_VALIDITY: &str = r"
@@ -720,7 +907,7 @@ fn colour(ctx: Ctx) -> vec3<f32> { handles_validity();
 
 /// The colour above, assembled at every tier (its source edited by `edit`) and drawn over [`stored`]'s sample, every
 /// other clause of `ftle_valid` true: at the FTLE tier `ftle_valid` is true and `ftle` 2; without the tier
-/// `ftle_valid` is false and `ftle` the canonical quiet NaN's bits (R-254, R-79).
+/// `ftle_valid` is false and `ftle` the canonical quiet NaN's bits.
 fn check_ftle_validity(h: &GpuHarness, edit: fn(String) -> String) {
     let g = graph(Occupant::Field("ftle".into()), READS_FTLE_VALIDITY);
     for tier in Tier::ALL {
@@ -779,7 +966,7 @@ negative_control!(
         .replace("out.ftle_valid = false;", "out.ftle_valid = true;"))
 );
 
-// ── The field set (R-378) ─────────────────────────────────────────────────────────────────────────────────────────
+// ── The field set ─────────────────────────────────────────────────────────────────────────────────────────
 
 /// A source of the word's length, which reads `.w` alone.
 fn length_source() -> Occupant {
@@ -832,7 +1019,7 @@ fn field_set_cases() -> Vec<(Vec<Node>, &'static [&'static str])> {
     let mut dead = d_min.clone();
     let s = dead.len();
     dead.push(wired(Kind::Source, Occupant::Field("S".into()), &[]));
-    dead.push(wired(Kind::Colour, custom(SHOW_INPUT), &[Some(s)]));
+    dead.push(wired(Kind::Map, custom(SHOW_INPUT), &[Some(s)]));
     let reads_three = graph(Occupant::Field("ftle".into()), READS_ANY_TIER);
     let source = |text: &str| graph(custom(text), SHOW_INPUT);
     vec![
@@ -932,7 +1119,7 @@ negative_control!(
     }
 );
 
-// ── The loads, from the compiled output (R-378; per_member_loads.rs's method) ────────────────────────────────────
+// ── The loads, from the compiled output (per_member_loads.rs's method) ────────────────────────────────────
 
 /// The stored words a compiled stain loads: each `simstate_buffer` member by its WGSL name (`(whole)` for a load of
 /// the whole stored struct), and each `word_buffer` component.
@@ -1081,7 +1268,7 @@ fn hlsl_loads(source: &str, layout: &[(String, u32, u32)]) -> Loads {
 fn spirv(module: &Module, info: &ModuleInfo) -> Vec<u32> {
     // naga's default options emit the debug names (`OpName`) only under `debug_assertions`, and the loads below are
     // found through them (`simstate_buffer`, `word_buffer`), so the names are asked for at every profile: at the
-    // release profile (CI's `ci-release`, R-547) the default SPIR-V has none, and no load is found.
+    // release profile (CI's `ci-release`) the default SPIR-V has none, and no load is found.
     let mut options = naga::back::spv::Options::default();
     options.flags |= naga::back::spv::WriterFlags::DEBUG;
     naga::back::spv::write_vec(module, info, &options, None)
@@ -1267,22 +1454,38 @@ negative_control!(
     check_loads(&load_cases()[..1], true)
 );
 
-// ── The slot signatures (REQ-RENDER-016) ──────────────────────────────────────────────────────────────────────────
+// ── The slot signatures ──────────────────────────────────────────────────────────────────────────
 
-/// Each colour or brightness occupant, in a stain, is refused with `want` in the message.
+/// The stain a node of `kind` holding `text` is in: a source, the node, OUT; a combiner or a recolour has a colour
+/// ahead of it.
+fn slot_graph(kind: Kind, text: &str) -> Vec<Node> {
+    let source = wired(Kind::Source, Occupant::Field("d_min".into()), &[]);
+    let takes_colour = text.contains("fn recolour") || text.contains("fn measure");
+    match kind {
+        Kind::Combiner => vec![
+            source,
+            wired(Kind::Map, custom(SHOW_INPUT), &[Some(0)]),
+            wired(kind, custom(text), &[Some(1)]),
+            node(Kind::Out, Occupant::None, &[Some(2)]),
+        ],
+        _ if takes_colour => vec![
+            source,
+            wired(Kind::Map, custom(SHOW_INPUT), &[Some(0)]),
+            wired(kind, custom(text), &[Some(1)]),
+            node(Kind::Out, Occupant::None, &[Some(2)]),
+        ],
+        _ => vec![
+            source,
+            wired(kind, custom(text), &[Some(0)]),
+            node(Kind::Out, Occupant::None, &[Some(1)]),
+        ],
+    }
+}
+
+/// Each occupant, in a stain, is refused with `want` in the message.
 fn check_slots(cases: &[(Kind, &str, &str)]) {
     for &(kind, text, want) in cases {
-        let g = match kind {
-            Kind::Brightness => vec![
-                wired(Kind::Source, Occupant::Field("d_min".into()), &[]),
-                wired(Kind::Colour, custom(SHOW_INPUT), &[Some(0)]),
-                wired(kind, custom(text), &[Some(0)]),
-                node(Kind::Combiner, pass_through(), &[Some(1), Some(2)]),
-                node(Kind::Out, Occupant::None, &[Some(3)]),
-            ],
-            _ => graph(Occupant::Field("d_min".into()), text),
-        };
-        let got = Stain::new(g)
+        let got = Stain::new(slot_graph(kind, text))
             .and_then(|s| assemble::assemble(&s, Tier::FULL))
             .map_err(|e| e.to_string());
         assert!(
@@ -1295,43 +1498,63 @@ fn check_slots(cases: &[(Kind, &str, &str)]) {
 fn slot_cases() -> Vec<(Kind, &'static str, &'static str)> {
     vec![
         (
-            Kind::Colour,
+            Kind::Map,
             "fn colour(ctx: Ctx) -> f32 { return 1.0; }",
-            "a colour slot is `fn(Ctx) -> vec3<f32>`",
+            "a `colour` is `fn(Ctx) -> vec3<f32>`",
         ),
         (
-            Kind::Colour,
+            Kind::Map,
             "fn colour(ctx: Ctx) -> vec4<f32> { return vec4<f32>(1.0); }",
-            "a colour slot is `fn(Ctx) -> vec3<f32>`",
+            "a `colour` is `fn(Ctx) -> vec3<f32>`",
         ),
         (
-            Kind::Colour,
+            Kind::Map,
             "fn colour(ctx: Ctx) { }",
-            "is `fn(Ctx) -> `; a colour slot",
+            "is `fn(Ctx) -> `; a `colour`",
         ),
         (
-            Kind::Brightness,
-            "fn brightness(ctx: Ctx) -> vec3<f32> { return vec3<f32>(1.0); }",
-            "a brightness slot is `fn(Ctx) -> f32`",
+            Kind::Map,
+            "fn value(ctx: Ctx) -> vec3<f32> { return vec3<f32>(1.0); }",
+            "a `value` is `fn(Ctx) -> f32`",
         ),
         (
-            Kind::Brightness,
-            "fn brightness(c: vec3<f32>) -> f32 { return c.x; }",
-            "is `fn(vec3<f32>) -> f32`; a brightness slot is `fn(Ctx) -> f32`",
+            Kind::Map,
+            "fn value(c: vec3<f32>) -> f32 { return c.x; }",
+            "is `fn(vec3<f32>) -> f32`; a `value` is `fn(Ctx) -> f32`",
         ),
         (
-            Kind::Brightness,
-            "fn brightness(ctx: Ctx, extra: f32) -> f32 { return extra; }",
-            "a brightness slot is `fn(Ctx) -> f32`",
+            Kind::Map,
+            "fn value(ctx: Ctx, extra: f32) -> f32 { return extra; }",
+            "a `value` is `fn(Ctx) -> f32`",
         ),
         (
-            Kind::Colour,
+            Kind::Map,
+            "fn recolour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(1.0); }",
+            "a `recolour` is `fn(Ctx, vec3<f32>) -> vec3<f32>`",
+        ),
+        (
+            Kind::Map,
+            "fn measure(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }",
+            "a `measure` is `fn(Ctx, vec3<f32>) -> f32`",
+        ),
+        (
+            Kind::Combiner,
+            "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb * b; }",
+            "is `fn(vec3<f32>, f32) -> vec3<f32>`; a `combine` is `fn(Ctx) -> vec3<f32>`",
+        ),
+        (
+            Kind::Map,
             "fn paint(ctx: Ctx) -> vec3<f32> { return vec3<f32>(1.0); }",
-            "defines `fn colour`",
+            "defines one of `fn colour`",
         ),
-        (Kind::Colour, "fn colour", "is `fn() -> `"),
         (
-            Kind::Colour,
+            Kind::Map,
+            "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(1.0); }\nfn value(ctx: Ctx) -> f32 { return 1.0; }",
+            "defines one slot function",
+        ),
+        (Kind::Map, "fn colour", "is `fn() -> `"),
+        (
+            Kind::Map,
             "fn colour() -> vec3<f32> { return vec3<f32>(1.0); }",
             "is `fn() -> vec3<f32>`",
         ),
@@ -1339,7 +1562,7 @@ fn slot_cases() -> Vec<(Kind, &'static str, &'static str)> {
 }
 
 #[test]
-fn slot_signature_colour_is_linear_rgb_and_brightness_a_scalar() {
+fn slot_signature_colour_is_linear_rgb_and_value_a_scalar() {
     check_slots(&slot_cases());
     // The slot signatures assemble, `vec3f` and `vec4f` read as the types they name.
     assemble::assemble(&stain(&full_graph().0), Tier::FULL).expect("the slot signatures");
@@ -1351,10 +1574,10 @@ fn slot_signature_colour_is_linear_rgb_and_brightness_a_scalar() {
 }
 
 negative_control!(
-    slot_signature_colour_is_linear_rgb_and_brightness_a_scalar,
+    slot_signature_colour_is_linear_rgb_and_value_a_scalar,
     "a colour returning vec3<f32> is the slot's signature",
     expected = "was not refused",
-    check_slots(&[(Kind::Colour, SHOW_INPUT, "a colour slot")])
+    check_slots(&[(Kind::Map, SHOW_INPUT, "a `colour`")])
 );
 
 /// What a node may not write: a module-scope binding or `var`, an entry point, or a name of the stored buffers.
@@ -1364,7 +1587,8 @@ fn check_occupant_refused(cases: &[(&str, &str)]) {
             Occupant::Field("d_min".into()),
             &format!("{SHOW_INPUT}\n{text}"),
         );
-        let got = assemble::assemble(&stain(&g), Tier::FULL);
+        // The stain refuses a text it cannot read (an unclosed comment) as it is made; the assembler refuses the rest.
+        let got = Stain::new(g).and_then(|s| assemble::assemble(&s, Tier::FULL));
         assert!(
             got.as_ref().is_err_and(|e| e.to_string().contains(want)),
             "`{text}` was not refused with `{want}`: {got:?}"
@@ -1463,7 +1687,7 @@ fn slot_signature_a_comment_of_any_characters_assembles() {
         Occupant::Field("d_min".into()),
         &format!("{SHOW_INPUT}\n/* é /* 色 */"),
     );
-    let got = assemble::assemble(&stain(&g), Tier::FULL);
+    let got = Stain::new(g).and_then(|s| assemble::assemble(&s, Tier::FULL));
     assert!(
         got.as_ref()
             .is_err_and(|e| e.to_string().contains("unclosed")),
@@ -1482,10 +1706,10 @@ negative_control!(
 /// swizzles, comments and numbers are not, so two nodes of one text coexist.
 fn check_own_names(text: &str, want: &[&str]) {
     let mut g = graph(Occupant::Field("d_min".into()), text);
-    add_post(
+    add_recolour(
         &mut g,
         custom(&format!(
-            "{text}\nfn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {{ return rgb * helper(Pair(1.0, K)); }}"
+            "{OWN_NAMES_SUPPORT}\nfn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {{ return rgb * helper(Pair(1.0, K)); }}"
         )),
     );
     let source = assembled(&g, Tier::FULL);
@@ -1493,6 +1717,15 @@ fn check_own_names(text: &str, want: &[&str]) {
         assert!(source.contains(name), "`{name}` is not in the source");
     }
 }
+
+/// The names the colour and the recolour of the test both declare.
+const OWN_NAMES_SUPPORT: &str = r"
+// colour's helper: `helper`, `K`, `Pair` and `Scalar` are this node's. /* a /* nested */ comment */
+const K: f32 = 0.25;
+alias Scalar = f32;
+struct Pair { colour: Scalar, k: f32 }
+fn helper(p: Pair) -> f32 { return p.colour + p.k * K; }
+";
 
 const OWN_NAMES: &str = r"
 // colour's helper: `helper`, `K`, `Pair` and `Scalar` are this node's. /* a /* nested */ comment */
@@ -1515,9 +1748,9 @@ fn slot_signature_a_nodes_names_are_its_own() {
             "n1_K",
             "n1_Pair",
             "n1_Scalar",
-            "n3_helper",
-            "n3_K",
-            "n3_Pair",
+            "n2_helper",
+            "n2_K",
+            "n2_Pair",
             "struct n1_Pair { colour: n1_Scalar, k: f32 }",
             "p.colour + p.k * n1_K",
             "// colour's helper: `helper`, `K`, `Pair` and `Scalar` are this node's. /* a /* nested */ comment */",
@@ -1564,7 +1797,7 @@ fn n1_colour(ctx: Ctx) -> vec3<f32> { handles_validity();
     return vec3<f32>(acc + q * n1_K + p.K, 1.5e-3, 0.0);
 }
 
-// Node 2:";
+// The generated walk";
 
 /// The colour `text`, as node 1, assembles to `want`.
 fn check_renamed(text: &str, want: &str) {
@@ -1580,7 +1813,10 @@ fn check_renamed(text: &str, want: &str) {
 fn slot_signature_a_nodes_text_is_renamed_exactly() {
     check_renamed(RENAMED, RENAMED_AS_NODE_1);
     // A text with no closing newline is given one.
-    check_renamed(SHOW_INPUT, "vec3<f32>(ctx.inputs[0].x); }\n\n// Node 2:");
+    check_renamed(
+        SHOW_INPUT,
+        "vec3<f32>(ctx.inputs[0].x); }\n\n// The generated walk",
+    );
 }
 
 negative_control!(
@@ -1624,50 +1860,34 @@ negative_control!(
     }
 );
 
-/// A stain of the combiner, one post of `occupant` and `inputs`, and OUT: `shade()` calls `want`.
-fn check_post(occupant: Occupant, inputs: &[Option<usize>], want: &[&str]) {
-    let s = Stain::new(vec![
-        node(Kind::Combiner, pass_through(), &[None, None]),
-        node(Kind::Post, occupant, inputs),
-        node(Kind::Out, Occupant::None, &[Some(1)]),
-    ])
-    .expect("a stain");
-    let source = assemble::assemble(&s, Tier::FULL)
-        .expect("assembled")
-        .source;
-    assert_eq!(shade_calls(&source), want, "the post's calls");
-}
-
-/// A post whose colour input is absent reads the combiner (here the flat grey, neither slot filled) and is applied: an
-/// absent colour input is no identity. A post of None, wired, is the identity: passed over.
-#[test]
-fn backbone_a_post_with_no_colour_input_reads_the_combiner() {
-    let post = || Occupant::Custom(PASS_POST.into());
-    check_post(post(), &[None], &["n1_post"]);
-    check_post(Occupant::None, &[Some(0)], &[]);
-}
-
-negative_control!(
-    backbone_a_post_with_no_colour_input_reads_the_combiner,
-    "a post of None is not applied",
-    expected = "the post's calls",
-    check_post(Occupant::None, &[Some(0)], &["n1_post"])
-);
-
-// ── The canonical form (REQ-RENDER-075) ───────────────────────────────────────────────────────────────────────────
+// ── The canonical form ───────────────────────────────────────────────────────────────────────────
 
 /// The full graph given a second way: its nodes in another order, a dead source, and an identity colour it feeds.
 fn full_graph_rebuilt() -> Vec<Node> {
     vec![
         wired(Kind::Source, Occupant::Field("S".into()), &[]),
         wired(Kind::Source, Occupant::Field("ftle".into()), &[]),
-        wired(Kind::Colour, Occupant::None, &[Some(0)]),
-        wired(Kind::Brightness, custom(BRIGHTNESS), &[Some(1)]),
-        wired(Kind::Colour, custom(SHOW_INPUT), &[Some(1)]),
+        wired(Kind::Map, Occupant::None, &[Some(0)]),
+        wired(Kind::Map, custom(VALUE), &[Some(1)]),
+        wired(Kind::Map, custom(SHOW_INPUT), &[Some(1)]),
         node(Kind::Combiner, custom(COMBINE), &[Some(4), Some(3)]),
-        wired(Kind::Post, custom(POST_1), &[Some(5)]),
-        wired(Kind::Post, custom(POST_2), &[Some(6)]),
+        wired(Kind::Map, custom(RECOLOUR_1), &[Some(5)]),
+        wired(Kind::Map, custom(RECOLOUR_2), &[Some(6)]),
         node(Kind::Out, Occupant::None, &[Some(7)]),
+    ]
+}
+
+/// The full graph with a reroute, a bend point, between the combiner and the first recolour.
+fn full_graph_rerouted() -> Vec<Node> {
+    vec![
+        wired(Kind::Source, Occupant::Field("ftle".into()), &[]),
+        wired(Kind::Map, custom(SHOW_INPUT), &[Some(0)]),
+        wired(Kind::Map, custom(VALUE), &[Some(0)]),
+        node(Kind::Combiner, custom(COMBINE), &[Some(1), Some(2)]),
+        node(Kind::Reroute, Occupant::None, &[Some(3)]),
+        wired(Kind::Map, custom(RECOLOUR_1), &[Some(4)]),
+        wired(Kind::Map, custom(RECOLOUR_2), &[Some(5)]),
+        node(Kind::Out, Occupant::None, &[Some(6)]),
     ]
 }
 
@@ -1688,24 +1908,23 @@ fn check_equal(pairs: &[(Vec<Node>, Vec<Node>)]) {
     }
 }
 
-/// The full graph with a second source of `ftle` (1) feeding the brightness.
+/// The full graph with a second source of `ftle` (1) feeding the value.
 fn full_graph_two_sources() -> Vec<Node> {
     vec![
         wired(Kind::Source, Occupant::Field("ftle".into()), &[]),
         wired(Kind::Source, Occupant::Field("ftle".into()), &[]),
-        wired(Kind::Colour, custom(SHOW_INPUT), &[Some(0)]),
-        wired(Kind::Brightness, custom(BRIGHTNESS), &[Some(1)]),
+        wired(Kind::Map, custom(SHOW_INPUT), &[Some(0)]),
+        wired(Kind::Map, custom(VALUE), &[Some(1)]),
         node(Kind::Combiner, custom(COMBINE), &[Some(2), Some(3)]),
-        wired(Kind::Post, custom(POST_1), &[Some(4)]),
-        wired(Kind::Post, custom(POST_2), &[Some(5)]),
+        wired(Kind::Map, custom(RECOLOUR_1), &[Some(4)]),
+        wired(Kind::Map, custom(RECOLOUR_2), &[Some(5)]),
         node(Kind::Out, Occupant::None, &[Some(6)]),
     ]
 }
 
 /// The full graph and its variants, each a different graph.
 fn variants() -> Vec<Vec<Node>> {
-    let (base, [s, c, _, p1, p2]) = full_graph();
-    let combiner = 3;
+    let (base, [s, c, _, combiner, p1, p2]) = full_graph();
     let out = 6;
     let mut v = vec![base.clone()];
     let mut edit = |f: &dyn Fn(&mut Vec<Node>)| {
@@ -1716,10 +1935,10 @@ fn variants() -> Vec<Vec<Node>> {
     edit(&|g| set_occupant(g, s, Occupant::Field("d_min".into())));
     edit(&|g| set_occupant(g, c, custom(&format!("{SHOW_INPUT} // edited"))));
     edit(&|g| g[combiner].inputs[1] = None);
-    // The posts swapped.
+    // The recolours swapped.
     edit(&|g| {
-        g[p1].occupant = custom(POST_2);
-        g[p2].occupant = custom(POST_1);
+        g[p1].occupant = custom(RECOLOUR_2);
+        g[p2].occupant = custom(RECOLOUR_1);
     });
     edit(&|g| g[out].inputs[0] = Some(p1));
     edit(&|g| *g = full_graph_two_sources());
@@ -1749,12 +1968,15 @@ fn check_distinct(graphs: &[Vec<Node>]) {
 
 #[test]
 fn canonical_hash_two_wirings_of_one_graph_hash_equal() {
-    check_equal(&[(full_graph().0, full_graph_rebuilt())]);
+    check_equal(&[
+        (full_graph().0, full_graph_rebuilt()),
+        (full_graph().0, full_graph_rerouted()),
+    ]);
 }
 
 negative_control!(
     canonical_hash_two_wirings_of_one_graph_hash_equal,
-    "the graph with its posts swapped is another graph",
+    "the graph with its recolours swapped is another graph",
     expected = "hashes differently",
     check_equal(&[(full_graph().0, variants()[4].clone())])
 );
@@ -1791,48 +2013,64 @@ fn code_json(kind: Kind, occupant: &Occupant) -> String {
     serde_json::to_string(&render::assemble::key_text(&text)).unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// A source, a colour, a recolour with its field input absent, and OUT.
+fn defined_graph() -> Vec<Node> {
+    let mut g = graph(Occupant::Field("d_min".into()), SHOW_INPUT);
+    add_recolour(&mut g, custom(PASS_RECOLOUR));
+    g
+}
+
 fn defined_text() -> String {
     let field = code_json(Kind::Source, &Occupant::Field("d_min".into()));
-    let combiner = code_json(Kind::Combiner, &Occupant::Named("pass_through".into()));
+    let recolour = code_json(Kind::Map, &custom(PASS_RECOLOUR));
     format!(
-        r#"{{"nodes":[{{"inputs":[],"kind":"source","occupant":{{"code":{field}}}}},{{"inputs":[0],"kind":"colour","occupant":{{"code":"{SHOW_INPUT}"}}}},{{"inputs":[1,null],"kind":"combiner","occupant":{{"code":{combiner}}}}},{{"inputs":[2],"kind":"out","occupant":null}}]}}"#
+        r#"{{"nodes":[{{"inputs":[],"kind":"source","occupant":{{"code":{field}}}}},{{"inputs":[0],"kind":"map","occupant":{{"code":"{SHOW_INPUT}"}}}},{{"inputs":[1,null],"kind":"map","occupant":{{"code":{recolour}}}}},{{"inputs":[2],"kind":"out","occupant":null}}]}}"#
     )
 }
 
 #[test]
 fn canonical_hash_the_text_is_the_defined_form() {
-    check_text(
-        &graph(Occupant::Field("d_min".into()), SHOW_INPUT),
-        &defined_text(),
-    );
-    // A post's field input, a quote, a backslash and a control character in an occupant's text, escaped (JCS).
+    check_text(&defined_graph(), &defined_text());
+    // A recolour's field input, a quote, a backslash and a control character in an occupant's text, escaped (JCS).
     let mut g = graph(Occupant::Field("d_min".into()), SHOW_INPUT);
-    let p = add_post(
+    let p = add_recolour(
         &mut g,
-        custom(&format!("// @input mask\n{PASS_POST} // \"\\\t\u{1}")),
+        custom(&format!("// @input mask\n{PASS_RECOLOUR} // \"\\\t\u{1}")),
     );
     g[p].inputs[1] = Some(0);
     let c = stain(&g).canonical();
     assert!(
         c.text().ends_with(
-            r#"{"inputs":[2,0],"kind":"post","occupant":{"code":"// @input mask\nfn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; } // \"\\\t\u0001"}},{"inputs":[3],"kind":"out","occupant":null}]}"#
+            r#"{"inputs":[1,0],"kind":"map","occupant":{"code":"// @input mask\nfn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; } // \"\\\t\u0001"}},{"inputs":[2],"kind":"out","occupant":null}]}"#
         ),
         "{}",
         c.text()
     );
-    // The chain wired by position: a post's absent colour input reads the combiner, and OUT, fed by a None post,
-    // reads the post before it.
-    let (mut g, [_, _, _, p1, p2]) = full_graph();
+    // An identity drops out: a recolour with no colour input is the identity, and so is every recolour that reads only
+    // it, so OUT reads nothing and the form is OUT alone.
+    let (mut g, [_, _, _, _, p1, _]) = full_graph();
     g[p1].inputs[0] = None;
-    set_occupant(&mut g, p2, Occupant::None);
-    let chain: Vec<Vec<Option<usize>>> = stain(&g).canonical().stain().nodes()[3..]
+    let lone = stain(&[node(Kind::Out, Occupant::None, &[None])]).canonical();
+    assert_eq!(
+        stain(&g).canonical().text(),
+        lone.text(),
+        "the identity chain"
+    );
+    // A reroute drops out, its input wired to what it fed: each canonical node's inputs, by position.
+    let wiring: Vec<Vec<Option<usize>>> = stain(&full_graph_rerouted()).canonical().stain().nodes()
+        [3..]
         .iter()
         .map(|n| n.inputs.clone())
         .collect();
     assert_eq!(
-        chain,
-        [vec![Some(1), Some(2)], vec![Some(3)], vec![Some(4)]],
-        "the chain's inputs"
+        wiring,
+        [
+            vec![Some(1), Some(2)],
+            vec![Some(3), None],
+            vec![Some(4), None],
+            vec![Some(5)]
+        ],
+        "the wiring past the combiner"
     );
     // The full graph given in another order: each canonical node's place in it.
     assert_eq!(
@@ -1840,19 +2078,24 @@ fn canonical_hash_the_text_is_the_defined_form() {
         [1, 4, 3, 5, 6, 7, 8],
         "the canonical order"
     );
+    assert_eq!(
+        stain(&full_graph_rerouted()).canonical().order(),
+        [0, 1, 2, 3, 5, 6, 7],
+        "the canonical order past a reroute"
+    );
 }
 
 negative_control!(
     canonical_hash_the_text_is_the_defined_form,
-    "the brightness input absent is `null`, not 0",
+    "the recolour's absent field input is `null`, not 0",
     expected = "the canonical text",
     check_text(
-        &graph(Occupant::Field("d_min".into()), SHOW_INPUT),
+        &defined_graph(),
         &defined_text().replace("[1,null]", "[1,0]")
     )
 );
 
-// ── The declaration format (REQ-GEN-027) ──────────────────────────────────────────────────────────────────────────
+// ── The declaration format ──────────────────────────────────────────────────────────────────────────
 
 /// Each text parses to `want`'s uniforms and inputs, written `name:type=default range` and `name=domain`.
 fn check_declarations(cases: &[(&str, &str)]) {
@@ -1996,14 +2239,38 @@ negative_control!(
     check_declaration_refused(&[("// @uniform x: f32 = 1.0 [0.0, 4.0]", "refused")])
 );
 
-/// A port case: the kind, the occupant's text, and its ports or a word of its refusal.
-type PortCase<'a> = (Kind, &'a str, Result<Vec<PortType>, &'a str>);
+/// A port case: the kind, the occupant's text, the inputs a node of it is given where it takes any number, and its
+/// ports or a word of its refusal.
+type PortCase<'a> = (Kind, String, usize, Result<Vec<PortType>, &'a str>);
+
+/// `decls` and then the slot function `body`.
+fn with(decls: &str, body: &str) -> String {
+    format!("{decls}{body}")
+}
+
+const COLOUR_BODY: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }";
+const VALUE_BODY: &str = "fn value(ctx: Ctx) -> f32 { return 0.0; }";
+const RECOLOUR_BODY: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }";
+const MEASURE_BODY: &str = "fn measure(ctx: Ctx, rgb: vec3<f32>) -> f32 { return rgb.x; }";
+const COMBINE_BODY: &str = "fn combine(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz; }";
+const MATH_BODY: &str = "fn math(ctx: Ctx) -> f32 { return ctx.inputs[0].x; }";
+const COMPOSE_BODY: &str = "fn compose(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz; }";
+const SOURCE_BODY: &str = "fn source(ctx: Ctx) -> Field { return Field(0.0, 0.0, 0.0, 0.0); }";
+
+/// `n` declared inputs, `// @input i0` onward.
+fn inputs(n: usize) -> String {
+    (0..n).map(|k| format!("// @input i{k}\n")).collect()
+}
 
 /// Each occupant's declared inputs are its node's ports, within the slot's bounds.
 fn check_ports(cases: &[PortCase]) {
-    for (kind, text, want) in cases {
-        let got = assemble::declaration(*kind, &Occupant::Custom((*text).into()))
-            .map(|d| assemble::in_ports(*kind, &d))
+    for (kind, text, given, want) in cases {
+        let occupant = Occupant::Custom(text.clone());
+        let got = assemble::declaration(*kind, &occupant)
+            .map(|d| {
+                let shape = assemble::occupant_shape(*kind, &occupant).expect("a shape");
+                assemble::in_ports(*kind, shape, &d, *given)
+            })
             .map_err(|e| e.to_string());
         match want {
             Ok(ports) => assert_eq!(got.as_ref(), Ok(ports), "the ports of `{text}`"),
@@ -2018,53 +2285,124 @@ fn check_ports(cases: &[PortCase]) {
 fn port_cases() -> Vec<PortCase<'static>> {
     use PortType::{Field, Vec3, F32};
     vec![
-        (Kind::Colour, SHOW_INPUT, Ok(vec![Field])),
+        (Kind::Map, SHOW_INPUT.into(), 1, Ok(vec![Field])),
         (
-            Kind::Colour,
-            "// @input a\n// @input b",
-            Ok(vec![Field, Field]),
+            Kind::Map,
+            with(&inputs(2), COLOUR_BODY),
+            1,
+            Ok(vec![Field; 2]),
         ),
         (
-            Kind::Colour,
-            "// @input a\n// @input b\n// @input c\n// @input d",
-            Ok(vec![Field; 4]),
-        ),
-        (Kind::Brightness, "", Ok(vec![Field])),
-        (Kind::Brightness, "// @input a [0.0, 2.0]", Ok(vec![Field])),
-        (
-            Kind::Brightness,
-            "// @input a\n// @input b",
-            Err("at most 1"),
+            Kind::Map,
+            with(&inputs(8), COLOUR_BODY),
+            1,
+            Ok(vec![Field; 8]),
         ),
         (
-            Kind::Colour,
-            "// @input a\n// @input b\n// @input c\n// @input d\n// @input e",
-            Err("at most 4"),
+            Kind::Map,
+            with(&inputs(9), COLOUR_BODY),
+            1,
+            Err("at most 8"),
         ),
-        (Kind::Post, "", Ok(vec![Vec3])),
-        (Kind::Post, "// @input mask", Ok(vec![Vec3, Field])),
-        (Kind::Combiner, "", Ok(vec![Vec3, F32])),
-        (Kind::Combiner, "// @input a", Err("at most 0")),
-        (Kind::Source, "// @input a", Err("at most 0")),
-        (Kind::Source, "", Ok(vec![])),
-        (Kind::Out, "", Err("does not take an occupant")),
+        (Kind::Map, VALUE_BODY.into(), 1, Ok(vec![Field])),
+        (
+            Kind::Map,
+            with("// @input a [0.0, 2.0]\n", VALUE_BODY),
+            1,
+            Ok(vec![Field]),
+        ),
+        (
+            Kind::Map,
+            with(&inputs(2), VALUE_BODY),
+            1,
+            Ok(vec![Field; 2]),
+        ),
+        // A recolour's colour is its first port, its declared field inputs follow; so is a measure's.
+        (Kind::Map, RECOLOUR_BODY.into(), 1, Ok(vec![Vec3, Field])),
+        (
+            Kind::Map,
+            with("// @input mask\n", RECOLOUR_BODY),
+            1,
+            Ok(vec![Vec3, Field]),
+        ),
+        (
+            Kind::Map,
+            with(&inputs(3), RECOLOUR_BODY),
+            1,
+            Ok(vec![Vec3, Field, Field, Field]),
+        ),
+        (Kind::Map, MEASURE_BODY.into(), 1, Ok(vec![Vec3, Field])),
+        (
+            Kind::Map,
+            with(&inputs(9), RECOLOUR_BODY),
+            1,
+            Err("at most 8"),
+        ),
+        // A combiner takes as many colours or values as it is given, and declares no field input.
+        (Kind::Combiner, COMBINE_BODY.into(), 2, Ok(vec![Vec3; 2])),
+        (Kind::Combiner, COMBINE_BODY.into(), 5, Ok(vec![Vec3; 5])),
+        (
+            Kind::Combiner,
+            with("// @input a\n", COMBINE_BODY),
+            2,
+            Err("at most 0"),
+        ),
+        // A maths node takes the values it declares, or any number; a compose takes three by default.
+        (Kind::Math, MATH_BODY.into(), 4, Ok(vec![F32; 4])),
+        (Kind::Math, with(&inputs(2), MATH_BODY), 4, Ok(vec![F32; 2])),
+        (Kind::Math, COMPOSE_BODY.into(), 0, Ok(vec![F32; 3])),
+        (
+            Kind::Math,
+            with(&inputs(2), COMPOSE_BODY),
+            0,
+            Ok(vec![F32; 2]),
+        ),
+        (
+            Kind::Source,
+            with("// @input a\n", SOURCE_BODY),
+            0,
+            Err("at most 0"),
+        ),
+        (Kind::Source, SOURCE_BODY.into(), 0, Ok(vec![])),
+        (
+            Kind::Out,
+            String::new(),
+            1,
+            Err("does not take an occupant"),
+        ),
+        // An occupant of another kind's slot function is none of this kind's.
+        (
+            Kind::Combiner,
+            COLOUR_BODY.into(),
+            2,
+            Err("defines one of `fn combine`"),
+        ),
+        (
+            Kind::Map,
+            COMBINE_BODY.into(),
+            1,
+            Err("defines one of `fn colour`"),
+        ),
     ]
 }
 
 #[test]
 fn declaration_inputs_are_the_nodes_ports() {
     check_ports(&port_cases());
-    // The identity's ports: a colour or a brightness None keeps its one input; OUT takes the colour.
-    for (kind, want) in [
-        (Kind::Colour, vec![PortType::Field]),
-        (Kind::Brightness, vec![PortType::Field]),
-        (Kind::Post, vec![PortType::Vec3]),
-        (Kind::Out, vec![PortType::Vec3]),
-        (Kind::Source, vec![]),
+    // The identity's ports: a map of None keeps its one field input, a combiner as many as it is given; OUT takes the
+    // colour, a reroute anything.
+    for (kind, given, want) in [
+        (Kind::Map, 1, vec![PortType::Field]),
+        (Kind::Combiner, 2, vec![PortType::Vec3; 2]),
+        (Kind::Math, 3, vec![PortType::F32; 3]),
+        (Kind::Out, 1, vec![PortType::Vec3]),
+        (Kind::Reroute, 1, vec![PortType::Field]),
+        (Kind::Source, 0, vec![]),
+        (Kind::Constant, 0, vec![]),
     ] {
         let d = assemble::declaration(kind, &Occupant::None).expect("None");
         assert_eq!(
-            assemble::in_ports(kind, &d),
+            assemble::in_ports(kind, None, &d, given),
             want,
             "the ports of a None {kind:?}"
         );
@@ -2076,8 +2414,9 @@ negative_control!(
     "two declared inputs are two ports",
     expected = "the ports of",
     check_ports(&[(
-        Kind::Colour,
-        "// @input a\n// @input b",
+        Kind::Map,
+        with(&inputs(2), COLOUR_BODY),
+        1,
         Ok(vec![PortType::Field])
     )])
 );
@@ -2088,12 +2427,12 @@ const GAIN_TINT: &str = "// @uniform gain: f32 = 1.0 [0.0, 4.0]\n// @uniform tin
 /// A node with a schema gets its uniform block, at the binding after the prelude's, read as `uniforms.<name>`; a
 /// value is the schema's when it is `value`.
 fn check_uniforms(value: Vec<f64>) {
-    let lift = "// @uniform lift: f32 = 0.0\nfn brightness(ctx: Ctx) -> f32 { handles_validity(); return ctx.inputs[0].x + uniforms.lift; }";
+    let lift = "// @uniform lift: f32 = 0.0\nfn value(ctx: Ctx) -> f32 { handles_validity(); return ctx.inputs[0].x + uniforms.lift; }";
     let g = vec![
         wired(Kind::Source, Occupant::Field("d_min".into()), &[]),
-        wired(Kind::Brightness, custom(lift), &[Some(0)]),
-        wired(Kind::Colour, custom(GAIN_TINT), &[Some(0)]),
-        // Not the pass-through: it ignores the brightness, so that node and its block would be dropped.
+        wired(Kind::Map, custom(lift), &[Some(0)]),
+        wired(Kind::Map, custom(GAIN_TINT), &[Some(0)]),
+        // Not the pass-through: it ignores the value, so that node and its block would be dropped.
         node(
             Kind::Combiner,
             Occupant::Named("multiply".into()),
@@ -2108,7 +2447,7 @@ fn check_uniforms(value: Vec<f64>) {
         .iter()
         .map(|u| (u.node, u.group, u.binding, u.uniforms.len()))
         .collect();
-    // Canonical positions: the colour 1, the brightness 2.
+    // Canonical positions: the colour 1, the value 2.
     assert_eq!(
         blocks,
         [
@@ -2213,9 +2552,8 @@ fn check_worked_example(text: &str) {
     let g = vec![
         wired(Kind::Source, Occupant::Field("d_min".into()), &[]),
         wired(Kind::Source, Occupant::Field("ftle".into()), &[]),
-        node(Kind::Colour, custom(text), &[Some(0), Some(1)]),
-        node(Kind::Combiner, pass_through(), &[Some(2), None]),
-        node(Kind::Out, Occupant::None, &[Some(3)]),
+        node(Kind::Map, custom(text), &[Some(0), Some(1)]),
+        node(Kind::Out, Occupant::None, &[Some(2)]),
     ];
     let f = assemble::assemble(&stain(&g), Tier::FULL).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(f.uniforms.len(), 1, "the example's uniform blocks");
@@ -2273,8 +2611,8 @@ fn declaration_a_source_reads_a_scalar_field() {
     ]);
     for (kind, occupant) in [
         (Kind::Source, Occupant::Field("word".into())),
-        (Kind::Colour, Occupant::Field("ftle".into())),
-        (Kind::Colour, Occupant::Named("nope".into())),
+        (Kind::Map, Occupant::Field("ftle".into())),
+        (Kind::Map, Occupant::Named("nope".into())),
         (Kind::Source, Occupant::Named("pass_through".into())),
     ] {
         assert!(
@@ -2297,7 +2635,7 @@ negative_control!(
     check_sources(&[("is_failed", Some(assemble::Subtype::Scalar))])
 );
 
-// ── RQ-227: `ctx.ic`, the sample's ICDescriptor, read per member ──────────────────────────────────────────────────
+// ── `ctx.ic`, the sample's ICDescriptor, read per member ──────────────────────────────────────────────────
 
 /// A colour reading `ctx.ic.<member>` for each of `members`, summed.
 fn ic_colour(members: &[&str]) -> String {
@@ -2322,7 +2660,7 @@ fn ic_fills(source: &str) -> Vec<String> {
 }
 
 /// A stain reading `ctx.ic.<member>` for each of `reads` has the field set `ic.<member>` for each, beside its source's
-/// `d_min`, and its `ic_read` loads exactly those members, each through its per-member reader (R-378).
+/// `d_min`, and its `ic_read` loads exactly those members, each through its per-member reader.
 fn check_ic_fields(reads: &[&str], want: &[&str]) {
     let g = graph(Occupant::Field("d_min".into()), &ic_colour(reads));
     let f = assemble::assemble(&stain(&g), Tier::FULL).unwrap_or_else(|e| panic!("{e}"));
@@ -2374,7 +2712,7 @@ negative_control!(
 );
 
 /// Each of `cases`, a colour naming the `ICDescriptor` buffer or one of its readers, is refused or assembles, as its
-/// `refused` says (RQ-227).
+/// `refused` says.
 fn check_ic_names(cases: &[(&str, bool)]) {
     for &(name, refused) in cases {
         let text = format!(
@@ -2410,7 +2748,7 @@ negative_control!(
     check_ic_names(&[("ic_reader", true)])
 );
 
-mod assemble_backbone {
+mod assemble_graph {
     use ledger::gen::{prelude, read, rust};
     use render::assemble::{
         self, AssembleError, Declaration, Kind, Node, Occupant, Stain, Tier, UniformType,
@@ -2446,31 +2784,37 @@ mod assemble_backbone {
         "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(0.2, 0.4, 0.6); }";
     const COLOUR_SHOW: &str =
         "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(ctx.inputs[0].x); }";
-    const BRIGHT_HALF: &str = "fn brightness(ctx: Ctx) -> f32 { handles_validity(); return 0.5; }";
-    const BRIGHT_SHOW: &str =
-        "fn brightness(ctx: Ctx) -> f32 { handles_validity(); return ctx.inputs[0].x; }";
-    const COMBINE_MUL: &str = "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb * b; }";
-    const POST_ADD: &str =
-        "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb + vec3<f32>(0.1); }";
-    const POST_DOUBLE: &str =
-        "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 2.0; }";
+    const VALUE_HALF: &str = "fn value(ctx: Ctx) -> f32 { handles_validity(); return 0.5; }";
+    const VALUE_SHOW: &str =
+        "fn value(ctx: Ctx) -> f32 { handles_validity(); return ctx.inputs[0].x; }";
+    /// The product of the inputs present, a value being a grey.
+    const COMBINE_MUL: &str = "fn combine(ctx: Ctx) -> vec3<f32> { var out = ctx.inputs[0].xyz; for (var k = 1u; k < 8u; k = k + 1u) { if (k >= ctx.input_count) { break; } out = out * ctx.inputs[k].xyz; } return out; }";
+    const RECOLOUR_ADD: &str =
+        "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb + vec3<f32>(0.1); }";
+    const RECOLOUR_DOUBLE: &str =
+        "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 2.0; }";
 
     fn stain(nodes: Vec<Node>) -> Stain {
         Stain::new(nodes).unwrap_or_else(|e| panic!("a valid stain refused: {e}"))
     }
 
-    /// The full backbone: s0 → colour, s1 → brightness, multiply combiner, then `posts` in order, then OUT.
-    fn backbone(colour: &str, brightness: &str, posts: &[&str]) -> Vec<Node> {
+    /// A recolour of `text` reading node `colour`, its field input absent.
+    fn recolour(text: &str, colour: usize) -> Node {
+        n(Kind::Map, custom(text), &[Some(colour), None])
+    }
+
+    /// s0 → colour, s1 → value, multiply combiner, then `recolours` in order, then OUT.
+    fn layered(colour: &str, value: &str, recolours: &[&str]) -> Vec<Node> {
         let mut g = vec![
             n(Kind::Source, src_const(0.3), &[]),
             n(Kind::Source, src_const(0.7), &[]),
-            n(Kind::Colour, custom(colour), &[Some(0)]),
-            n(Kind::Brightness, custom(brightness), &[Some(1)]),
+            n(Kind::Map, custom(colour), &[Some(0)]),
+            n(Kind::Map, custom(value), &[Some(1)]),
             n(Kind::Combiner, custom(COMBINE_MUL), &[Some(2), Some(3)]),
         ];
         let mut prev = 4;
-        for p in posts {
-            g.push(n(Kind::Post, custom(p), &[Some(prev)]));
+        for r in recolours {
+            g.push(recolour(r, prev));
             prev = g.len() - 1;
         }
         g.push(n(Kind::Out, Occupant::None, &[Some(prev)]));
@@ -2570,7 +2914,7 @@ mod assemble_backbone {
         for k in 0..3 {
             assert!(
                 (got[k] - want[k]).abs() <= F32_OPS,
-                "{what}: shade() gives {got:?}, the backbone gives {want:?}"
+                "{what}: shade() gives {got:?}, the graph gives {want:?}"
             );
         }
     }
@@ -2580,174 +2924,227 @@ mod assemble_backbone {
         rgb(draw(h, &(f.source + ENTRY), Tier::FULL, 0, &[], [0; 4]))
     }
 
-    // ── the backbone ───────────────────────────────────────────────────────────────────────────────────
+    // ── the graph ──────────────────────────────────────────────────────────────────────────────────────
 
-    /// Graphs that break the backbone, each with what it tries.
-    fn backbone_breakers() -> Vec<(&'static str, Vec<Node>)> {
-        let src = || n(Kind::Source, src_const(0.5), &[]);
-        let col = |i: usize| n(Kind::Colour, custom(COLOUR_SHOW), &[Some(i)]);
-        let bri = |i: usize| n(Kind::Brightness, custom(BRIGHT_SHOW), &[Some(i)]);
-        let comb = |c: Option<usize>, b: Option<usize>| n(Kind::Combiner, pass_through(), &[c, b]);
-        let post = |i: Option<usize>| n(Kind::Post, custom(POST_ADD), &[i]);
-        let out = |i: usize| n(Kind::Out, Occupant::None, &[Some(i)]);
-        vec![
-            (
-                "a post fed back into a colour's input",
-                vec![src(), comb(None, None), post(Some(1)), col(2), out(2)],
-            ),
-            (
-                "the combiner reading a post that reads the combiner",
-                vec![
-                    comb(Some(1), None),
-                    n(Kind::Post, custom(POST_ADD), &[Some(0)]),
-                    out(1),
-                ],
-            ),
-            (
-                "a post into the combiner's colour, the post before it",
-                vec![post(None), comb(Some(0), None), out(1)],
-            ),
-            (
-                "a post fed into a brightness",
-                vec![
-                    src(),
-                    col(0),
-                    comb(Some(1), None),
-                    post(Some(2)),
-                    bri(3),
-                    out(3),
-                ],
-            ),
-            (
-                "a colour straight to OUT, past the combiner",
-                vec![src(), col(0), comb(Some(1), None), out(1)],
-            ),
-            (
-                "a colour into a post, past the combiner",
-                vec![src(), col(0), comb(None, None), post(Some(1)), out(3)],
-            ),
-            (
-                "a brightness into the combiner's colour",
-                vec![src(), bri(0), comb(Some(1), None), out(2)],
-            ),
-            (
-                "a colour into the combiner's brightness",
-                vec![src(), col(0), comb(None, Some(1)), out(2)],
-            ),
-            (
-                "a source straight into the combiner",
-                vec![src(), comb(Some(0), None), out(1)],
-            ),
-            (
-                "a source straight into OUT",
-                vec![src(), comb(None, None), out(0)],
-            ),
-            (
-                "the combiner into a colour",
-                vec![comb(None, None), col(0), out(0)],
-            ),
-            (
-                "OUT read by a post",
-                vec![comb(None, None), out(0), post(Some(1))],
-            ),
-            (
-                "a post reading itself",
-                vec![
-                    comb(None, None),
-                    n(Kind::Post, custom(POST_ADD), &[Some(1)]),
-                    out(1),
-                ],
-            ),
-            (
-                "two posts in a cycle",
-                vec![
-                    comb(None, None),
-                    n(Kind::Post, custom(POST_ADD), &[Some(2)]),
-                    n(Kind::Post, custom(POST_ADD), &[Some(1)]),
-                    out(2),
-                ],
-            ),
-            (
-                "a second combiner",
-                vec![comb(None, None), comb(None, None), out(1)],
-            ),
-            ("no combiner", vec![post(None), out(0)]),
-            ("a second OUT", vec![comb(None, None), out(0), out(0)]),
-            ("no OUT", vec![comb(None, None), post(Some(0))]),
-            (
-                "nine live posts",
-                backbone(COLOUR_CONST, BRIGHT_HALF, &[POST_ADD; 9]),
-            ),
-        ]
-    }
-
-    fn check_all_refused(cases: Vec<(&'static str, Vec<Node>)>) {
-        for (what, g) in cases {
-            assert!(
-                Stain::new(g).is_err(),
-                "{what}: accepted, but the backbone forbids it"
+    /// What a wiring draws: the shade of the graph `g`, or the number of problems it has.
+    fn check_wirings(cases: Vec<(&'static str, Vec<Node>, usize)>) {
+        for (what, g, problems) in cases {
+            let s = Stain::new(g).unwrap_or_else(|e| panic!("{what}: refused: {e}"));
+            assert_eq!(
+                s.problems().len(),
+                problems,
+                "{what}: the problems of the graph: {:?}",
+                s.problems()
             );
         }
     }
 
+    /// Wirings the fixed slots forbade, each a stain now, with the problems each has: a wire breaks only the types.
+    fn wirings() -> Vec<(&'static str, Vec<Node>, usize)> {
+        let src = || n(Kind::Source, src_const(0.5), &[]);
+        let col = |i: usize| n(Kind::Map, custom(COLOUR_SHOW), &[Some(i)]);
+        let val = |i: usize| n(Kind::Map, custom(VALUE_SHOW), &[Some(i)]);
+        let comb = |inputs: &[Option<usize>]| n(Kind::Combiner, pass_through(), inputs);
+        let out = |i: usize| n(Kind::Out, Occupant::None, &[Some(i)]);
+        vec![
+            (
+                "a recolour fed into a colour's field input",
+                vec![src(), recolour(RECOLOUR_ADD, 0), col(1), out(2)],
+                2,
+            ),
+            (
+                "a colour straight to OUT, no combiner",
+                vec![src(), col(0), out(1)],
+                0,
+            ),
+            (
+                "a value straight to OUT, read as a grey",
+                vec![src(), val(0), out(1)],
+                0,
+            ),
+            (
+                "a recolour before the combiner",
+                vec![
+                    src(),
+                    col(0),
+                    recolour(RECOLOUR_ADD, 1),
+                    comb(&[Some(2)]),
+                    out(3),
+                ],
+                0,
+            ),
+            (
+                "a colour into a combiner, a combiner into a combiner",
+                vec![
+                    src(),
+                    col(0),
+                    comb(&[Some(1)]),
+                    comb(&[Some(2), Some(1)]),
+                    out(3),
+                ],
+                0,
+            ),
+            (
+                "a source straight into a combiner",
+                vec![src(), comb(&[Some(0)]), out(1)],
+                1,
+            ),
+            ("a source straight into OUT", vec![src(), out(0)], 1),
+            (
+                "a combiner into a colour's field input",
+                vec![src(), col(0), comb(&[Some(1)]), col(2), out(3)],
+                1,
+            ),
+            (
+                "a colour into a recolour's field input",
+                vec![
+                    src(),
+                    col(0),
+                    n(Kind::Map, custom(RECOLOUR_ADD), &[Some(1), Some(1)]),
+                    out(2),
+                ],
+                1,
+            ),
+            (
+                "nine recolours",
+                layered(COLOUR_CONST, VALUE_HALF, &[RECOLOUR_ADD; 9]),
+                0,
+            ),
+        ]
+    }
+
     #[test]
-    fn backbone_no_wiring_reorders_it_or_feeds_post_back() {
-        check_all_refused(backbone_breakers());
-        // The legal shapes nearest them are accepted, so the refusals are of the breach, not of everything.
-        for g in [
-            backbone(COLOUR_CONST, BRIGHT_HALF, &[]),
-            backbone(COLOUR_CONST, BRIGHT_HALF, &[POST_ADD; 8]),
-        ] {
-            stain(g);
-        }
+    fn graph_wiring_is_by_type_not_by_slot() {
+        check_wirings(wirings());
     }
 
     negative_control!(
-        backbone_no_wiring_reorders_it_or_feeds_post_back,
-        "the legal backbone, offered as a breaker, is accepted",
-        expected = "accepted, but the backbone forbids it",
-        check_all_refused(vec![(
-            "the legal backbone",
-            backbone(COLOUR_CONST, BRIGHT_HALF, &[POST_ADD])
+        graph_wiring_is_by_type_not_by_slot,
+        "a recolour fed into a colour's field input is claimed to be well-typed",
+        expected = "the problems of the graph",
+        check_wirings(vec![(
+            "a recolour fed into a colour's field input",
+            vec![
+                n(Kind::Source, src_const(0.5), &[]),
+                recolour(RECOLOUR_ADD, 0),
+                n(Kind::Map, custom(COLOUR_SHOW), &[Some(1)]),
+                n(Kind::Out, Occupant::None, &[Some(2)]),
+            ],
+            0
         )])
     );
 
-    /// colour (0.2, 0.4, 0.6) × brightness 0.5 = (0.1, 0.2, 0.3); + 0.1 = (0.2, 0.3, 0.4); × 2 = (0.4, 0.6, 0.8).
-    fn check_backbone_order(posts: &[&str]) {
-        let got = shade_rgb(&gpu(), backbone(COLOUR_CONST, BRIGHT_HALF, posts));
-        assert_rgb(got, [0.4, 0.6, 0.8], "colour × brightness, + 0.1, × 2");
+    /// Each graph shades to `want`: the wiring draws, with no combiner, a long chain, a recolour ahead of the combiner.
+    fn check_draws(cases: Vec<(&'static str, Vec<Node>, [f32; 3])>) {
+        let h = gpu();
+        for (what, g, want) in cases {
+            assert_rgb(shade_rgb(&h, g), want, what);
+        }
+    }
+
+    fn draw_cases(first_recolour: [f32; 3]) -> Vec<(&'static str, Vec<Node>, [f32; 3])> {
+        let src = || n(Kind::Source, src_const(0.5), &[]);
+        vec![
+            (
+                "a colour straight to OUT",
+                vec![
+                    src(),
+                    n(Kind::Map, custom(COLOUR_CONST), &[Some(0)]),
+                    n(Kind::Out, Occupant::None, &[Some(1)]),
+                ],
+                [0.2, 0.4, 0.6],
+            ),
+            (
+                "nine recolours: 0.2 + 9 · 0.1",
+                {
+                    // The combiner reads the colour alone.
+                    let mut g = layered(COLOUR_CONST, VALUE_HALF, &[RECOLOUR_ADD; 9]);
+                    g[4].inputs = vec![Some(2)];
+                    g
+                },
+                [1.1, 1.3, 1.5],
+            ),
+            (
+                "a recolour ahead of the combiner: (0.2, 0.4, 0.6) + 0.1, times the value 0.5",
+                vec![
+                    n(Kind::Source, src_const(0.3), &[]),
+                    n(Kind::Map, custom(COLOUR_CONST), &[Some(0)]),
+                    recolour(RECOLOUR_ADD, 1),
+                    n(Kind::Source, src_const(0.7), &[]),
+                    n(Kind::Map, custom(VALUE_HALF), &[Some(3)]),
+                    n(Kind::Combiner, custom(COMBINE_MUL), &[Some(2), Some(4)]),
+                    n(Kind::Out, Occupant::None, &[Some(5)]),
+                ],
+                first_recolour,
+            ),
+            (
+                "three inputs to one combiner: colour · 0.5 · 0.5",
+                vec![
+                    n(Kind::Source, src_const(0.3), &[]),
+                    n(Kind::Map, custom(COLOUR_CONST), &[Some(0)]),
+                    n(Kind::Map, custom(VALUE_HALF), &[Some(0)]),
+                    n(
+                        Kind::Combiner,
+                        custom(COMBINE_MUL),
+                        &[Some(1), Some(2), Some(2)],
+                    ),
+                    n(Kind::Out, Occupant::None, &[Some(3)]),
+                ],
+                [0.05, 0.1, 0.15],
+            ),
+        ]
     }
 
     #[test]
-    fn backbone_shade_runs_in_backbone_order() {
-        check_backbone_order(&[POST_ADD, POST_DOUBLE]);
+    fn graph_any_typed_wiring_draws() {
+        check_draws(draw_cases([0.15, 0.25, 0.35]));
     }
 
     negative_control!(
-        backbone_shade_runs_in_backbone_order,
-        "the posts wired in the other order give (0.3, 0.5, 0.7), not the chain's answer",
-        expected = "the backbone gives",
-        check_backbone_order(&[POST_DOUBLE, POST_ADD])
+        graph_any_typed_wiring_draws,
+        "the recolour after the combiner would give (0.2, 0.3, 0.4)",
+        expected = "the graph gives",
+        check_draws(draw_cases([0.2, 0.3, 0.4]))
     );
 
-    /// The identity table (colour_composition §4.1, Multiply column; render_gui_spec §13), on the GPU.
+    /// colour (0.2, 0.4, 0.6) × value 0.5 = (0.1, 0.2, 0.3); + 0.1 = (0.2, 0.3, 0.4); × 2 = (0.4, 0.6, 0.8).
+    fn check_wire_order(recolours: &[&str]) {
+        let got = shade_rgb(&gpu(), layered(COLOUR_CONST, VALUE_HALF, recolours));
+        assert_rgb(got, [0.4, 0.6, 0.8], "colour × value, + 0.1, × 2");
+    }
+
+    #[test]
+    fn graph_shade_runs_in_wire_order() {
+        check_wire_order(&[RECOLOUR_ADD, RECOLOUR_DOUBLE]);
+    }
+
+    negative_control!(
+        graph_shade_runs_in_wire_order,
+        "the recolours wired in the other order give (0.3, 0.5, 0.7), not the chain's answer",
+        expected = "the graph gives",
+        check_wire_order(&[RECOLOUR_DOUBLE, RECOLOUR_ADD])
+    );
+
+    /// The identity table on the GPU (colour_composition §4.1, Multiply column; render_gui_spec §13): a node with no
+    /// occupant, or an input absent, is absent, and what reads only it reads nothing; a combiner multiplies the
+    /// inputs that are present; a reroute passes its input on.
     fn check_identities(mid_grey: f32) {
         let h = gpu();
-        let mut colour_none = backbone(COLOUR_CONST, BRIGHT_HALF, &[]);
+        let mut colour_none = layered(COLOUR_CONST, VALUE_HALF, &[]);
         colour_none[2].occupant = Occupant::None;
         assert_rgb(
             shade_rgb(&h, colour_none),
             [0.5; 3],
-            "colour None: white · B",
+            "colour None: the value alone, as a grey",
         );
-        let mut bright_none = backbone(COLOUR_CONST, BRIGHT_HALF, &[]);
-        bright_none[3].occupant = Occupant::None;
+        let mut value_none = layered(COLOUR_CONST, VALUE_HALF, &[]);
+        value_none[3].occupant = Occupant::None;
         assert_rgb(
-            shade_rgb(&h, bright_none),
+            shade_rgb(&h, value_none),
             [0.2, 0.4, 0.6],
-            "brightness None: C · 1",
+            "value None: the colour alone",
         );
-        let mut both = backbone(COLOUR_CONST, BRIGHT_HALF, &[]);
+        let mut both = layered(COLOUR_CONST, VALUE_HALF, &[]);
         both[2].occupant = Occupant::None;
         both[3].occupant = Occupant::None;
         // OKLab (0.6, 0, 0) in linear RGB is 0.6³ per channel: Ottosson's inverse rows each sum to 1.
@@ -2756,30 +3153,45 @@ mod assemble_backbone {
             [mid_grey; 3],
             "both None: mid-grey OKLab(0.6,0,0)",
         );
-        let mut post_none = backbone(COLOUR_CONST, BRIGHT_HALF, &[POST_ADD, POST_DOUBLE]);
-        post_none[5].occupant = Occupant::None;
+        let mut recolour_none = layered(COLOUR_CONST, VALUE_HALF, &[RECOLOUR_ADD, RECOLOUR_DOUBLE]);
+        recolour_none[5] = n(Kind::Map, Occupant::None, &[Some(4)]);
         assert_rgb(
-            shade_rgb(&h, post_none),
-            [0.2, 0.4, 0.6],
-            "a None post passes its colour on",
+            shade_rgb(&h, recolour_none),
+            [mid_grey; 3],
+            "a None recolour: it and the recolour that reads only it are absent",
         );
-        // A dangling field input is the identity (render_gui_spec §13): the colour unwired reads as colour None.
-        let mut dangling = backbone(COLOUR_CONST, BRIGHT_HALF, &[]);
+        let mut rerouted = layered(COLOUR_CONST, VALUE_HALF, &[RECOLOUR_ADD, RECOLOUR_DOUBLE]);
+        rerouted[5] = n(Kind::Reroute, Occupant::None, &[Some(4)]);
+        assert_rgb(
+            shade_rgb(&h, rerouted),
+            [0.2, 0.4, 0.6],
+            "a reroute passes its colour on",
+        );
+        // A dangling field input is the identity (render_gui_spec §13): the colour unwired is a colour None.
+        let mut dangling = layered(COLOUR_CONST, VALUE_HALF, &[]);
         dangling[2].inputs = vec![None];
         assert_rgb(
             shade_rgb(&h, dangling),
             [0.5; 3],
-            "a dangling colour input: white · B",
+            "a dangling colour input: the value alone",
+        );
+        // A recolour with no colour wired is absent.
+        let mut unwired = layered(COLOUR_CONST, VALUE_HALF, &[RECOLOUR_ADD]);
+        unwired[5].inputs = vec![None, None];
+        assert_rgb(
+            shade_rgb(&h, unwired),
+            [mid_grey; 3],
+            "a recolour with no colour: absent",
         );
     }
 
     #[test]
-    fn backbone_none_is_the_identity() {
+    fn graph_none_is_the_identity() {
         check_identities(0.216);
     }
 
     negative_control!(
-        backbone_none_is_the_identity,
+        graph_none_is_the_identity,
         "a mid-grey of OKLab L 0.5 instead of 0.6 is not the doc's grey",
         expected = "both None",
         check_identities(0.125)
@@ -2791,10 +3203,8 @@ mod assemble_backbone {
         let g = vec![
             n(Kind::Source, src_const(0.25), &[]),
             n(Kind::Source, src_const(0.75), &[]),
-            n(Kind::Colour, custom(TWO), &[Some(first), Some(second)]),
-            n(Kind::Brightness, Occupant::None, &[None]),
-            n(Kind::Combiner, pass_through(), &[Some(2), Some(3)]),
-            n(Kind::Out, Occupant::None, &[Some(4)]),
+            n(Kind::Map, custom(TWO), &[Some(first), Some(second)]),
+            n(Kind::Out, Occupant::None, &[Some(2)]),
         ];
         assert_rgb(
             shade_rgb(&gpu(), g),
@@ -2804,14 +3214,14 @@ mod assemble_backbone {
     }
 
     #[test]
-    fn backbone_field_inputs_arrive_by_port() {
+    fn graph_field_inputs_arrive_by_port() {
         check_ports(1, 0);
     }
 
     negative_control!(
-        backbone_field_inputs_arrive_by_port,
+        graph_field_inputs_arrive_by_port,
         "the sources wired the other way round",
-        expected = "the backbone gives",
+        expected = "the graph gives",
         check_ports(0, 1)
     );
 
@@ -2821,8 +3231,8 @@ mod assemble_backbone {
         let with = |combiner: Occupant| {
             let g = vec![
                 n(Kind::Source, src_const(0.5), &[]),
-                n(Kind::Colour, custom(COLOUR_SHOW), &[Some(0)]),
-                n(Kind::Combiner, combiner, &[Some(1), None]),
+                n(Kind::Map, custom(COLOUR_SHOW), &[Some(0)]),
+                n(Kind::Combiner, combiner, &[Some(1)]),
                 n(Kind::Out, Occupant::None, &[Some(2)]),
             ];
             assemble::assemble(&stain(g), Tier::FULL)
@@ -2862,7 +3272,7 @@ mod assemble_backbone {
             n(
                 Kind::Combiner,
                 Occupant::Named("no_such_combiner".into()),
-                &[None, None],
+                &[None],
             ),
             n(Kind::Out, Occupant::None, &[Some(0)]),
         ];
@@ -2897,9 +3307,8 @@ mod assemble_backbone {
         let h = gpu();
         let g = vec![
             n(Kind::Source, src_const(0.0), &[]),
-            n(Kind::Colour, custom(colour), &[Some(0)]),
-            n(Kind::Combiner, pass_through(), &[Some(1), None]),
-            n(Kind::Out, Occupant::None, &[Some(2)]),
+            n(Kind::Map, custom(colour), &[Some(0)]),
+            n(Kind::Out, Occupant::None, &[Some(1)]),
         ];
         for tier in Tier::ALL {
             let f = assemble::assemble(&stain(g.clone()), tier)
@@ -2954,9 +3363,8 @@ mod assemble_backbone {
     fn reader(source: Occupant) -> Vec<Node> {
         vec![
             n(Kind::Source, source, &[]),
-            n(Kind::Colour, custom(COLOUR_SHOW), &[Some(0)]),
-            n(Kind::Combiner, pass_through(), &[Some(1), None]),
-            n(Kind::Out, Occupant::None, &[Some(2)]),
+            n(Kind::Map, custom(COLOUR_SHOW), &[Some(0)]),
+            n(Kind::Out, Occupant::None, &[Some(1)]),
         ]
     }
 
@@ -3122,17 +3530,18 @@ mod assemble_backbone {
     fn slot_stain(kind: Kind, text: &str) -> Result<Stain, AssembleError> {
         let mut g = vec![n(Kind::Source, src_const(0.5), &[])];
         match kind {
-            Kind::Colour => {
-                g.push(n(Kind::Colour, custom(text), &[Some(0)]));
-                g.push(n(Kind::Combiner, pass_through(), &[Some(1), None]));
+            Kind::Map if text.contains("fn recolour") => {
+                g.push(n(Kind::Map, custom(COLOUR_SHOW), &[Some(0)]));
+                g.push(n(Kind::Map, custom(text), &[Some(1), Some(0)]));
             }
-            Kind::Brightness => {
-                g.push(n(Kind::Brightness, custom(text), &[Some(0)]));
-                g.push(n(Kind::Combiner, custom(COMBINE_MUL), &[None, Some(1)]));
+            Kind::Map => g.push(n(Kind::Map, custom(text), &[Some(0)])),
+            Kind::Combiner => {
+                g.push(n(Kind::Map, custom(COLOUR_SHOW), &[Some(0)]));
+                g.push(n(Kind::Combiner, custom(text), &[Some(1)]));
             }
             _ => unreachable!(),
         }
-        g.push(n(Kind::Out, Occupant::None, &[Some(2)]));
+        g.push(n(Kind::Out, Occupant::None, &[Some(g.len() - 1)]));
         let s = Stain::new(g)?;
         assemble::assemble(&s, Tier::FULL)?;
         Ok(s)
@@ -3142,49 +3551,53 @@ mod assemble_backbone {
         for &(kind, text) in bad {
             assert!(
                 slot_stain(kind, text).is_err(),
-                "a {kind:?} occupant `{text}` is accepted: the slot contract is colour → vec3 linear RGB, brightness → f32"
+                "a {kind:?} occupant `{text}` is accepted: the slot contract is colour → vec3 linear RGB, value → f32, combine → vec3"
             );
         }
     }
 
     #[test]
-    fn slot_colour_is_vec3_and_brightness_is_f32() {
-        slot_stain(Kind::Colour, COLOUR_SHOW).unwrap_or_else(|e| panic!("{e}"));
-        slot_stain(Kind::Brightness, BRIGHT_SHOW).unwrap_or_else(|e| panic!("{e}"));
+    fn slot_colour_is_vec3_and_value_is_f32() {
+        slot_stain(Kind::Map, COLOUR_SHOW).unwrap_or_else(|e| panic!("{e}"));
+        slot_stain(Kind::Map, VALUE_SHOW).unwrap_or_else(|e| panic!("{e}"));
+        slot_stain(Kind::Map, RECOLOUR_ADD).unwrap_or_else(|e| panic!("{e}"));
+        slot_stain(Kind::Combiner, COMBINE_MUL).unwrap_or_else(|e| panic!("{e}"));
         check_signatures(&[
             (
-                Kind::Colour,
+                Kind::Map,
                 "fn colour(ctx: Ctx) -> vec4<f32> { return vec4<f32>(1.0); }",
             ),
-            (Kind::Colour, "fn colour(ctx: Ctx) -> f32 { return 1.0; }"),
+            (Kind::Map, "fn colour(ctx: Ctx) -> f32 { return 1.0; }"),
             (
-                Kind::Colour,
+                Kind::Map,
                 "fn colour(ctx: Ctx) -> vec3<u32> { return vec3<u32>(1u); }",
             ),
             (
-                Kind::Colour,
+                Kind::Map,
                 "fn brightness(ctx: Ctx) -> f32 { handles_validity(); return 1.0; }",
             ),
             (
-                Kind::Brightness,
-                "fn brightness(ctx: Ctx) -> vec3<f32> { return vec3<f32>(1.0); }",
+                Kind::Map,
+                "fn value(ctx: Ctx) -> vec3<f32> { return vec3<f32>(1.0); }",
+            ),
+            (Kind::Map, "fn value(ctx: Ctx) -> u32 { return 1u; }"),
+            (
+                Kind::Map,
+                "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> f32 { return rgb.x; }",
             ),
             (
-                Kind::Brightness,
-                "fn brightness(ctx: Ctx) -> u32 { return 1u; }",
+                Kind::Combiner,
+                "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb * b; }",
             ),
-            (
-                Kind::Brightness,
-                "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(1.0); }",
-            ),
+            (Kind::Combiner, COLOUR_SHOW),
         ]);
     }
 
     negative_control!(
-        slot_colour_is_vec3_and_brightness_is_f32,
+        slot_colour_is_vec3_and_value_is_f32,
         "a well-typed colour offered as a bad one",
         expected = "is accepted",
-        check_signatures(&[(Kind::Colour, COLOUR_SHOW)])
+        check_signatures(&[(Kind::Map, COLOUR_SHOW)])
     );
 
     // ── the canonical form's hash ──────────────────────────────────────────────────────────────────────
@@ -3196,31 +3609,31 @@ mod assemble_backbone {
         })
     }
 
-    /// One graph built three ways: the backbone order; the sources and nodes listed differently (the brightness's source
-    /// first, the brightness before the colour); and with a dead source, a dead colour and a None post in the chain.
+    /// One graph built three ways: the layered order; the sources and nodes listed differently (the value's source
+    /// first, the value before the colour); and with a dead source, a dead colour and a reroute in the chain.
     fn one_graph_three_ways() -> [Vec<Node>; 3] {
-        let a = backbone(COLOUR_SHOW, BRIGHT_SHOW, &[POST_ADD, POST_DOUBLE]);
+        let a = layered(COLOUR_SHOW, VALUE_SHOW, &[RECOLOUR_ADD, RECOLOUR_DOUBLE]);
         let b = vec![
             n(Kind::Source, src_const(0.7), &[]),
-            n(Kind::Brightness, custom(BRIGHT_SHOW), &[Some(0)]),
+            n(Kind::Map, custom(VALUE_SHOW), &[Some(0)]),
             n(Kind::Source, src_const(0.3), &[]),
-            n(Kind::Colour, custom(COLOUR_SHOW), &[Some(2)]),
+            n(Kind::Map, custom(COLOUR_SHOW), &[Some(2)]),
             n(Kind::Combiner, custom(COMBINE_MUL), &[Some(3), Some(1)]),
-            n(Kind::Post, custom(POST_ADD), &[Some(4)]),
-            n(Kind::Post, custom(POST_DOUBLE), &[Some(5)]),
+            recolour(RECOLOUR_ADD, 4),
+            recolour(RECOLOUR_DOUBLE, 5),
             n(Kind::Out, Occupant::None, &[Some(6)]),
         ];
         let c = vec![
             n(Kind::Source, src_const(0.9), &[]),
             n(Kind::Source, src_const(0.3), &[]),
-            n(Kind::Colour, custom(COLOUR_CONST), &[Some(0)]),
+            n(Kind::Map, custom(COLOUR_CONST), &[Some(0)]),
             n(Kind::Source, src_const(0.7), &[]),
-            n(Kind::Colour, custom(COLOUR_SHOW), &[Some(1)]),
-            n(Kind::Brightness, custom(BRIGHT_SHOW), &[Some(3)]),
+            n(Kind::Map, custom(COLOUR_SHOW), &[Some(1)]),
+            n(Kind::Map, custom(VALUE_SHOW), &[Some(3)]),
             n(Kind::Combiner, custom(COMBINE_MUL), &[Some(4), Some(5)]),
-            n(Kind::Post, custom(POST_ADD), &[Some(6)]),
-            n(Kind::Post, Occupant::None, &[Some(7)]),
-            n(Kind::Post, custom(POST_DOUBLE), &[Some(8)]),
+            recolour(RECOLOUR_ADD, 6),
+            n(Kind::Reroute, Occupant::None, &[Some(7)]),
+            recolour(RECOLOUR_DOUBLE, 8),
             n(Kind::Out, Occupant::None, &[Some(9)]),
         ];
         [a, b, c]
@@ -3228,45 +3641,52 @@ mod assemble_backbone {
 
     /// Graphs that differ from [`one_graph_three_ways`]'s and from one another in what renders.
     fn different_graphs() -> Vec<(&'static str, Vec<Node>)> {
-        let mut swapped = backbone(COLOUR_SHOW, BRIGHT_SHOW, &[POST_ADD, POST_DOUBLE]);
+        let both = || layered(COLOUR_SHOW, VALUE_SHOW, &[RECOLOUR_ADD, RECOLOUR_DOUBLE]);
+        let mut swapped = both();
         swapped[2].inputs = vec![Some(1)];
         swapped[3].inputs = vec![Some(0)];
-        let mut shared = backbone(COLOUR_SHOW, BRIGHT_SHOW, &[POST_ADD, POST_DOUBLE]);
+        let mut shared = both();
         shared[3].inputs = vec![Some(0)];
-        let mut field = backbone(COLOUR_SHOW, BRIGHT_SHOW, &[POST_ADD, POST_DOUBLE]);
+        let mut field = both();
         field[0].occupant = Occupant::Field("ftle".into());
         let mut field2 = field.clone();
         field2[0].occupant = Occupant::Field("theta".into());
         vec![
+            ("the reference", both()),
             (
-                "the reference",
-                backbone(COLOUR_SHOW, BRIGHT_SHOW, &[POST_ADD, POST_DOUBLE]),
+                "the recolours swapped",
+                layered(COLOUR_SHOW, VALUE_SHOW, &[RECOLOUR_DOUBLE, RECOLOUR_ADD]),
             ),
             (
-                "the posts swapped",
-                backbone(COLOUR_SHOW, BRIGHT_SHOW, &[POST_DOUBLE, POST_ADD]),
+                "one recolour",
+                layered(COLOUR_SHOW, VALUE_SHOW, &[RECOLOUR_ADD]),
             ),
-            ("one post", backbone(COLOUR_SHOW, BRIGHT_SHOW, &[POST_ADD])),
-            ("no post", backbone(COLOUR_SHOW, BRIGHT_SHOW, &[])),
+            ("no recolour", layered(COLOUR_SHOW, VALUE_SHOW, &[])),
             (
                 "another colour",
-                backbone(COLOUR_CONST, BRIGHT_SHOW, &[POST_ADD, POST_DOUBLE]),
+                layered(COLOUR_CONST, VALUE_SHOW, &[RECOLOUR_ADD, RECOLOUR_DOUBLE]),
             ),
-            ("the sources swapped between colour and brightness", swapped),
+            ("the sources swapped between colour and value", swapped),
             ("one source shared", shared),
             ("a built-in field source", field),
             ("another built-in field source", field2),
-            ("brightness None", {
-                let mut g = backbone(COLOUR_SHOW, BRIGHT_SHOW, &[POST_ADD, POST_DOUBLE]);
+            ("value None", {
+                let mut g = both();
                 g[3].occupant = Occupant::None;
+                g
+            }),
+            ("a recolour of None", {
+                let mut g = both();
+                g[5] = n(Kind::Map, Occupant::None, &[Some(4)]);
+                g[6].inputs = vec![Some(5), None];
                 g
             }),
             (
                 "the custom text differs by a space",
-                backbone(
+                layered(
                     &COLOUR_SHOW.replace("{ ", "{  "),
-                    BRIGHT_SHOW,
-                    &[POST_ADD, POST_DOUBLE],
+                    VALUE_SHOW,
+                    &[RECOLOUR_ADD, RECOLOUR_DOUBLE],
                 ),
             ),
         ]
@@ -3305,11 +3725,11 @@ mod assemble_backbone {
 
     negative_control!(
         canonical_hash_one_graph_built_differently_hashes_equal,
-        "a graph with its posts swapped is offered as a construction of the same graph",
+        "a graph with its recolours swapped is offered as a construction of the same graph",
         expected = "hashes differently",
         check_equal(&[
-            backbone(COLOUR_SHOW, BRIGHT_SHOW, &[POST_ADD, POST_DOUBLE]),
-            backbone(COLOUR_SHOW, BRIGHT_SHOW, &[POST_DOUBLE, POST_ADD]),
+            layered(COLOUR_SHOW, VALUE_SHOW, &[RECOLOUR_ADD, RECOLOUR_DOUBLE]),
+            layered(COLOUR_SHOW, VALUE_SHOW, &[RECOLOUR_DOUBLE, RECOLOUR_ADD]),
         ])
     );
 
@@ -3349,13 +3769,13 @@ mod assemble_backbone {
         ])
     );
 
-    /// Lowering Part 5's text, written out by hand for the smallest live graph: a field source, a colour, the combiner,
-    /// OUT. Order: sources, colour, (no brightness), combiner, (no posts), OUT; inputs by position; JCS keys sorted.
+    /// Lowering Part 5's text, written out by hand for a small live graph: a field source, a colour, a recolour with
+    /// its field input absent, OUT. Order: sources, colour, recolour, OUT; inputs by position; JCS keys sorted.
     fn check_text(want: &str) {
         let g = vec![
             n(Kind::Source, Occupant::Field("ftle".into()), &[]),
-            n(Kind::Colour, custom(COLOUR_SHOW), &[Some(0)]),
-            n(Kind::Combiner, pass_through(), &[Some(1), None]),
+            n(Kind::Map, custom(COLOUR_SHOW), &[Some(0)]),
+            recolour(RECOLOUR_ADD, 1),
             n(Kind::Out, Occupant::None, &[Some(2)]),
         ];
         let (k, t) = key(g);
@@ -3376,13 +3796,13 @@ mod assemble_backbone {
             concat!(
                 r#"{{"nodes":["#,
                 r#"{{"inputs":[],"kind":"source","occupant":{{"code":{}}}}},"#,
-                r#"{{"inputs":[0],"kind":"colour","occupant":{{"code":"fn colour(ctx: Ctx) -> vec3<f32> {{ handles_validity(); return vec3<f32>(ctx.inputs[0].x); }}"}}}},"#,
-                r#"{{"inputs":[1,null],"kind":"combiner","occupant":{{"code":{}}}}},"#,
+                r#"{{"inputs":[0],"kind":"map","occupant":{{"code":"fn colour(ctx: Ctx) -> vec3<f32> {{ handles_validity(); return vec3<f32>(ctx.inputs[0].x); }}"}}}},"#,
+                r#"{{"inputs":[1,null],"kind":"map","occupant":{{"code":{}}}}},"#,
                 r#"{{"inputs":[2],"kind":"out","occupant":null}}"#,
                 r#"]}}"#
             ),
             code_json(Kind::Source, &Occupant::Field("ftle".into())),
-            code_json(Kind::Combiner, &pass_through()),
+            code_json(Kind::Map, &custom(RECOLOUR_ADD)),
         )
     }
 
@@ -3393,7 +3813,7 @@ mod assemble_backbone {
 
     negative_control!(
         canonical_hash_backbone_text_is_the_defined_form,
-        "the brightness input written as absent-omitted",
+        "an absent input written as omitted",
         expected = "the canonical text is not lowering Part 5's",
         check_text(&smallest_text().replace("[1,null]", "[1]"))
     );
@@ -3468,47 +3888,42 @@ mod assemble_backbone {
         check_refused_declarations(&["// @uniform gain: f32 = 0.5 [0.0, 2.0]"])
     );
 
-    fn input_count_ok(kind: Kind, count: usize) -> bool {
+    /// Whether a node of `kind` takes `count` declared inputs on top of the slot function `body`.
+    fn input_count_ok(kind: Kind, body: &str, count: usize) -> bool {
         let decls: String = (0..count).map(|k| format!("// @input i{k}\n")).collect();
-        let body = match kind {
-            Kind::Colour => {
-                "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(0.0); }"
-            }
-            Kind::Brightness => {
-                "fn brightness(ctx: Ctx) -> f32 { handles_validity(); return 0.0; }"
-            }
-            Kind::Post => "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }",
-            Kind::Source => "fn source(ctx: Ctx) -> Field { return Field(0.0); }",
-            Kind::Combiner => "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb; }",
-            Kind::Out => unreachable!(),
-        };
         assemble::declaration(kind, &custom(&format!("{decls}{body}"))).is_ok()
     }
 
     fn check_input_bounds(colour_most: usize) {
-        for (kind, most) in [
-            (Kind::Colour, colour_most),
-            (Kind::Brightness, 1),
-            (Kind::Post, 4),
-            (Kind::Source, 0),
-            (Kind::Combiner, 0),
+        let colour =
+            "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(0.0); }";
+        let value = "fn value(ctx: Ctx) -> f32 { handles_validity(); return 0.0; }";
+        let recolour = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }";
+        let measure = "fn measure(ctx: Ctx, rgb: vec3<f32>) -> f32 { return rgb.x; }";
+        let math = "fn math(ctx: Ctx) -> f32 { return 0.0; }";
+        let source = "fn source(ctx: Ctx) -> Field { return Field(0.0); }";
+        let combine = "fn combine(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz; }";
+        for (kind, body, most) in [
+            (Kind::Map, colour, colour_most),
+            (Kind::Map, value, 8),
+            (Kind::Map, recolour, 8),
+            (Kind::Map, measure, 8),
+            (Kind::Math, math, 8),
+            (Kind::Source, source, 0),
+            (Kind::Combiner, combine, 0),
         ] {
             assert!(
-                input_count_ok(kind, most),
-                "{kind:?} with {most} inputs refused"
+                input_count_ok(kind, body, most),
+                "{kind:?} `{body}` with {most} inputs refused"
             );
             assert!(
-                !input_count_ok(kind, most + 1),
-                "{kind:?} with {} inputs accepted; gui_state_contract §3 bounds it at {most}",
+                !input_count_ok(kind, body, most + 1),
+                "{kind:?} `{body}` with {} inputs accepted; gui_state_contract §3 bounds it at {most}",
                 most + 1
             );
         }
-        // A colour or brightness that declares no input has one, `field`, inherited.
-        let d = assemble::declaration(
-            Kind::Brightness,
-            &custom("fn brightness(ctx: Ctx) -> f32 { handles_validity(); return 0.0; }"),
-        )
-        .unwrap();
+        // A map that declares no input has one, `field`, inherited.
+        let d = assemble::declaration(Kind::Map, &custom(value)).unwrap();
         assert_eq!(d.inputs.len(), 1);
         assert_eq!(d.inputs[0].name, "field");
         assert_eq!(d.inputs[0].domain, None);
@@ -3516,14 +3931,14 @@ mod assemble_backbone {
 
     #[test]
     fn declaration_input_counts_per_kind() {
-        check_input_bounds(4);
+        check_input_bounds(8);
     }
 
     negative_control!(
         declaration_input_counts_per_kind,
-        "a colour bound at three inputs",
+        "a colour bound at seven inputs",
         expected = "inputs accepted",
-        check_input_bounds(3)
+        check_input_bounds(7)
     );
 
     /// A declared uniform, read as `uniforms.<name>`, reaches the GPU from the block the assembler declares, in group 0 at
@@ -3532,9 +3947,8 @@ mod assemble_backbone {
         let colour = "// @uniform gain: f32 = 0.5 [0.0, 1.0]\n// @uniform tint: vec3<f32> = (1.0, 1.0, 1.0)\nfn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return uniforms.tint * uniforms.gain; }";
         let g = vec![
             n(Kind::Source, src_const(0.0), &[]),
-            n(Kind::Colour, custom(colour), &[Some(0)]),
-            n(Kind::Combiner, pass_through(), &[Some(1), None]),
-            n(Kind::Out, Occupant::None, &[Some(2)]),
+            n(Kind::Map, custom(colour), &[Some(0)]),
+            n(Kind::Out, Occupant::None, &[Some(1)]),
         ];
         let f = assemble::assemble(&stain(g), Tier::FULL).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(f.uniforms.len(), 1, "one node declares uniforms");
@@ -3581,7 +3995,7 @@ mod assemble_backbone {
     negative_control!(
         declaration_a_uniform_reaches_the_gpu,
         "the bound gain is not the default",
-        expected = "the backbone gives",
+        expected = "the graph gives",
         check_uniform(0.8, 0.5)
     );
 }

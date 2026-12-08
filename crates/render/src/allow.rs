@@ -152,7 +152,14 @@ pub fn held(stain: &Stain) -> Result<(Stain, Vec<Held>), AssembleError> {
             continue;
         }
         n.occupant = default_of(n.kind);
-        let ports = in_ports(n.kind, &declaration(n.kind, &n.occupant)?).len();
+        let shape = crate::assemble::occupant_shape(n.kind, &n.occupant)?;
+        let ports = in_ports(
+            n.kind,
+            shape,
+            &declaration(n.kind, &n.occupant)?,
+            n.inputs.len(),
+        )
+        .len();
         n.inputs.resize(ports, None);
         out.push(Held {
             node: i,

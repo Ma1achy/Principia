@@ -1,15 +1,14 @@
-//! The stain graph (gui_state_contract §5; render_gui_spec Part II §3, §4, §6, §13; R-64): a free, typed node graph on
-//! a fixed backbone. Nodes, their typed ports ([`ports`](super::ports)), the wires and the per-node params, a `colour`
+//! The stain graph: a free, typed general graph with exactly one `OUT`. Nodes, their typed ports ([`ports`](super::ports)), the wires and the per-node params, a `colour`
 //! node's custom-stop ramp among them ([`Ramp`]), are the stain's data, and serialise with `RenderState` as one value;
 //! the canonical form ([`Canonical`]) is what the fragment key and the render key hash (lowering contract Part 5;
 //! render contract Part 3; REQ-RENDER-075).
 //!
-//! Every construction is checked, an edit and a deserialised graph alike ([`StainGraph::check`]): `combiner` and
-//! `OUT` are singletons, made by [`StainGraph::new`] and never added or deleted; each wire's out-port type is its
-//! in-port's and it keeps the backbone (`render::assemble::check_wire`); an in-port takes one wire, a new one
-//! replacing the old (§6); the graph is acyclic; each param is a value of its occupant's `uniformSchema`, and only a
-//! `colour` node has a ramp; and the graph lowers ([`StainGraph::lower`]), so the live post chain keeps its bound. A
-//! refused edit leaves the graph as it was. The editor's edits, typed and each with its refusal's reason, are
+//! Every construction is checked, an edit and a deserialised graph alike ([`StainGraph::check`]): `OUT` is the
+//! one singleton, made by [`StainGraph::new`] and never added or deleted; an in-port takes one wire, a new one
+//! replacing the old; the graph is acyclic; each param is a value of its occupant's `uniformSchema`, and only a
+//! `map` node has a ramp; and the graph lowers ([`StainGraph::lower`]). A wire whose type does not fit its port is
+//! no refusal: it is a problem on the node it enters ([`StainGraph::problems`]), and the assembler reads that port as
+//! unwired. A refused edit leaves the graph as it was. The editor's edits, typed and each with its refusal's reason, are
 //! [`edit`](super::edit)'s.
 //!
 //! The port rules, the occupants' declarations and the lowering are the render crate's, the fragment side's
@@ -33,22 +32,27 @@ pub use crate::contract::stain::saved::Pinned;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct NodeId(pub u32);
 
-/// A node kind (render_gui_spec Part II §3.1).
+/// A node kind: what its occupant may be and which ports it has (`render::assemble::Kind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeKind {
     Source,
-    Colour,
-    Brightness,
+    Map,
     Combiner,
-    Post,
+    Constant,
+    Math,
+    Reroute,
     Out,
 }
 
 impl NodeKind {
-    /// The type on the kind's out-port (render_gui_spec Part II §3.1); `OUT` has none.
+    /// The type on the kind's out-port where the kind fixes one: a source's field; `OUT` has none, and the other kinds
+    /// take theirs from their occupant ([`StainGraph::ports_of`]).
     pub fn output(self) -> Option<PortType> {
-        Kind::from(self).output()
+        match self {
+            NodeKind::Source => Some(PortType::Field),
+            _ => None,
+        }
     }
 }
 
@@ -56,10 +60,11 @@ impl From<NodeKind> for Kind {
     fn from(k: NodeKind) -> Kind {
         match k {
             NodeKind::Source => Kind::Source,
-            NodeKind::Colour => Kind::Colour,
-            NodeKind::Brightness => Kind::Brightness,
+            NodeKind::Map => Kind::Map,
             NodeKind::Combiner => Kind::Combiner,
-            NodeKind::Post => Kind::Post,
+            NodeKind::Constant => Kind::Constant,
+            NodeKind::Math => Kind::Math,
+            NodeKind::Reroute => Kind::Reroute,
             NodeKind::Out => Kind::Out,
         }
     }
@@ -69,10 +74,11 @@ impl From<Kind> for NodeKind {
     fn from(k: Kind) -> NodeKind {
         match k {
             Kind::Source => NodeKind::Source,
-            Kind::Colour => NodeKind::Colour,
-            Kind::Brightness => NodeKind::Brightness,
+            Kind::Map => NodeKind::Map,
             Kind::Combiner => NodeKind::Combiner,
-            Kind::Post => NodeKind::Post,
+            Kind::Constant => NodeKind::Constant,
+            Kind::Math => NodeKind::Math,
+            Kind::Reroute => NodeKind::Reroute,
             Kind::Out => NodeKind::Out,
         }
     }
@@ -205,30 +211,22 @@ impl Default for StainGraph {
 }
 
 impl StainGraph {
-    /// The backbone alone: the combiner (id 0), the built-in pass-through (M1's), wired to `OUT` (id 1).
+    /// The graph with `OUT` alone (id 0): any number of sources and nodes are added to it.
     pub fn new() -> StainGraph {
-        let node = |id, kind, occupant| Node {
-            id,
-            kind,
-            occupant,
-            params: BTreeMap::new(),
-            ramp: None,
-            lost_fields: BTreeMap::new(),
-        };
-        let (combiner, out) = (NodeId(0), NodeId(1));
+        let out = NodeId(0);
         StainGraph {
-            nodes: BTreeMap::from([
-                (
-                    combiner,
-                    node(
-                        combiner,
-                        NodeKind::Combiner,
-                        Occupant::Named(render::registry::PASS_THROUGH.into()),
-                    ),
-                ),
-                (out, node(out, NodeKind::Out, Occupant::None)),
-            ]),
-            wires: BTreeMap::from([((out, 0), combiner)]),
+            nodes: BTreeMap::from([(
+                out,
+                Node {
+                    id: out,
+                    kind: NodeKind::Out,
+                    occupant: Occupant::None,
+                    params: BTreeMap::new(),
+                    ramp: None,
+                    lost_fields: BTreeMap::new(),
+                },
+            )]),
+            wires: BTreeMap::new(),
         }
     }
 
@@ -275,13 +273,12 @@ impl StainGraph {
         Ok(assemble::declaration(n.kind.into(), &(&n.occupant).into())?.uniforms)
     }
 
-    /// Adds a node of `kind` with `occupant`, its id one past the largest in the graph; a combiner or an `OUT` is
-    /// refused.
+    /// Adds a node of `kind` with `occupant`, its id one past the largest in the graph; a second `OUT` is refused.
     pub fn add(&mut self, kind: NodeKind, occupant: Occupant) -> Result<NodeId, GraphError> {
-        if matches!(kind, NodeKind::Combiner | NodeKind::Out) {
-            return Err(GraphError(format!(
-                "the {kind:?} is a fixed singleton: it is never added"
-            )));
+        if kind == NodeKind::Out {
+            return Err(GraphError(
+                "the graph has one OUT: it is never added".into(),
+            ));
         }
         let id = self.next_id();
         self.edit(|g| {
@@ -302,14 +299,13 @@ impl StainGraph {
     }
 
     /// Adds a copy of node `id`, its kind, occupant, params and ramp, without its wires, its id one past the largest
-    /// in the graph; a combiner or an `OUT` is refused.
+    /// in the graph; `OUT` is refused.
     pub fn duplicate(&mut self, id: NodeId) -> Result<NodeId, GraphError> {
         let n = self.nodes.get(&id).ok_or_else(|| no_node(id))?;
-        if matches!(n.kind, NodeKind::Combiner | NodeKind::Out) {
-            return Err(GraphError(format!(
-                "the {:?} is a fixed singleton: it is never duplicated",
-                n.kind
-            )));
+        if n.kind == NodeKind::Out {
+            return Err(GraphError(
+                "the graph has one OUT: it is never duplicated".into(),
+            ));
         }
         let copy = self.next_id();
         let mut node = n.clone();
@@ -343,16 +339,10 @@ impl StainGraph {
         NodeId(self.nodes.keys().last().map_or(0, |n| n.0 + 1))
     }
 
-    /// Removes node `id` and its wires; the combiner and `OUT` are refused.
+    /// Removes node `id` and its wires; `OUT` is refused.
     pub fn remove(&mut self, id: NodeId) -> Result<(), GraphError> {
-        if self
-            .nodes
-            .get(&id)
-            .is_some_and(|n| matches!(n.kind, NodeKind::Combiner | NodeKind::Out))
-        {
-            return Err(GraphError(
-                "the combiner and OUT are fixed singletons: never deleted".into(),
-            ));
+        if self.nodes.get(&id).is_some_and(|n| n.kind == NodeKind::Out) {
+            return Err(GraphError("OUT is the one singleton: never deleted".into()));
         }
         self.edit(|g| {
             g.nodes.remove(&id).ok_or_else(|| no_node(id))?;
@@ -382,13 +372,11 @@ impl StainGraph {
     pub fn set_occupant(&mut self, id: NodeId, occupant: Occupant) -> Result<(), GraphError> {
         self.edit(|g| {
             let n = g.nodes.get_mut(&id).ok_or_else(|| no_node(id))?;
-            let d = assemble::declaration(n.kind.into(), &(&occupant).into())?;
-            let ports = assemble::in_ports(n.kind.into(), &d).len();
             n.occupant = occupant;
+            let d = assemble::declaration(n.kind.into(), &(&n.occupant).into())?;
             n.params
                 .retain(|name, _| d.uniforms.iter().any(|u| &u.name == name));
-            g.wires.retain(|&(to, port), _| to != id || port < ports);
-            Ok(())
+            g.drop_stale_wires(id)
         })
     }
 
@@ -403,13 +391,17 @@ impl StainGraph {
         // One edit, not set_occupant then the values: a value the new declaration no longer admits fails its check.
         self.edit(|g| {
             let n = g.nodes.get_mut(&id).ok_or_else(|| no_node(id))?;
-            let d = assemble::declaration(n.kind.into(), &(&occupant).into())?;
-            let ports = assemble::in_ports(n.kind.into(), &d).len();
             n.occupant = occupant;
             n.params = values.clone();
-            g.wires.retain(|&(to, port), _| to != id || port < ports);
-            Ok(())
+            g.drop_stale_wires(id)
         })
+    }
+
+    /// Removes the wires into in-ports node `id` no longer has.
+    fn drop_stale_wires(&mut self, id: NodeId) -> Result<(), GraphError> {
+        let ports = self.ports(&self.nodes[&id])?.len();
+        self.wires.retain(|&(to, port), _| to != id || port < ports);
+        Ok(())
     }
 
     /// Sets node `id`'s uniform `name` to `value`.
@@ -428,7 +420,7 @@ impl StainGraph {
         }
     }
 
-    /// Sets node `id`'s custom-stop ramp, or removes it with `None`; a ramp on any node but a `colour` is refused.
+    /// Sets node `id`'s custom-stop ramp, or removes it with `None`; a ramp on any node but a `map` is refused.
     ///
     /// A node whose code declares a `gradient` parameter holds its ramp as that parameter's value, so it is edited,
     /// reset, saved and read by the shader as any parameter is; a node that declares none keeps it beside its params.
@@ -474,7 +466,10 @@ impl StainGraph {
         for &(to, port) in self.wires.keys() {
             let n = &self.nodes[&to];
             let d = assemble::declaration(n.kind.into(), &(&n.occupant).into())?;
-            let skip = usize::from(n.kind == NodeKind::Post);
+            let skip = usize::from(
+                assemble::occupant_shape(n.kind.into(), &(&n.occupant).into())?
+                    .is_some_and(assemble::Shape::takes_colour),
+            );
             let Some(input) = port.checked_sub(skip).and_then(|k| d.inputs.get(k)) else {
                 continue;
             };
@@ -501,64 +496,6 @@ impl StainGraph {
             }
         }
         Ok(out)
-    }
-
-    /// The live post chain (render_gui_spec Part II §4, `… → combiner → (post)* → OUT`): the posts `OUT` reads
-    /// through, each feeding the next by its colour in-port, the one nearest the combiner first.
-    pub fn chain(&self) -> Vec<NodeId> {
-        let mut chain = Vec::new();
-        let mut at = self.wires.get(&(self.out(), 0)).copied();
-        while let Some(id) = at.filter(|id| self.nodes[id].kind == NodeKind::Post) {
-            chain.push(id);
-            at = self.wires.get(&(id, 0)).copied();
-        }
-        chain.reverse();
-        chain
-    }
-
-    /// Moves post `post` to `position` in the live post chain ([`StainGraph::chain`]), 0 nearest the combiner, and
-    /// rewires the chain in its new order: each post fed by the one before it, the first by what fed the chain before,
-    /// and `OUT` by the last. One edit, checked as a whole; refused where `post` is not in the chain or `position` is
-    /// past its end.
-    pub fn reorder(&mut self, post: NodeId, position: usize) -> Result<(), GraphError> {
-        let mut chain = self.chain();
-        let at = chain
-            .iter()
-            .position(|&p| p == post)
-            .ok_or_else(|| GraphError(format!("node {} is not in the live post chain", post.0)))?;
-        if position >= chain.len() {
-            return Err(GraphError(format!(
-                "the live post chain holds {} post(s); no position {position}",
-                chain.len()
-            )));
-        }
-        let head = self.wires.get(&(chain[0], 0)).copied();
-        chain.remove(at);
-        chain.insert(position, post);
-        let out = self.out();
-        self.edit(|g| {
-            let mut from = head;
-            for &p in &chain {
-                match from {
-                    Some(f) => g.wires.insert((p, 0), f),
-                    None => g.wires.remove(&(p, 0)),
-                };
-                from = Some(p);
-            }
-            if let Some(last) = from {
-                g.wires.insert((out, 0), last);
-            }
-            Ok(())
-        })
-    }
-
-    /// The `OUT` node's id: a checked graph holds one `OUT`, and no edit removes it.
-    fn out(&self) -> NodeId {
-        self.nodes
-            .values()
-            .find(|n| n.kind == NodeKind::Out)
-            .map(|n| n.id)
-            .expect("a checked graph holds one OUT")
     }
 
     /// Whether node `from` feeds node `to`, through one wire or several: so a wire from `to` into `from` would close a
@@ -597,9 +534,9 @@ impl StainGraph {
                     .and_then(|f| self.source_subtype(&self.nodes[f])),
             })
             .collect();
-        let outputs = n
-            .kind
-            .output()
+        let shape = assemble::occupant_shape(n.kind.into(), &(&n.occupant).into())?;
+        let outputs = self
+            .out_type(n, shape)
             .map(|ty| Port {
                 direction: Direction::Out,
                 ty,
@@ -646,9 +583,9 @@ impl StainGraph {
     /// one `OUT` and the post chain within its bound ([`Stain::new`]).
     pub fn check(&self) -> Result<(), GraphError> {
         for n in self.nodes.values() {
-            if n.ramp.is_some() && n.kind != NodeKind::Colour {
+            if n.ramp.is_some() && n.kind != NodeKind::Map {
                 return Err(GraphError(format!(
-                    "node {} is a {:?}: only a colour node has a ramp",
+                    "node {} is a {:?}: only a map node has a ramp",
                     n.id.0, n.kind
                 )));
             }
@@ -705,15 +642,48 @@ impl StainGraph {
                     ports.len()
                 )));
             };
-            assemble::check_wire(f.kind.into(), t.kind.into(), ty)?;
+            let _ = (f, ty);
         }
         self.lower()?;
         Ok(())
     }
 
+    /// Node `n`'s in-ports. A node that takes any number of inputs (a combiner, a maths node) has one more than its
+    /// highest wired port, and at least two, so the next wire has a port to land on.
     fn ports(&self, n: &Node) -> Result<Vec<PortType>, GraphError> {
-        let d = assemble::declaration(n.kind.into(), &(&n.occupant).into())?;
-        Ok(assemble::in_ports(n.kind.into(), &d))
+        let occupant: assemble::Occupant = (&n.occupant).into();
+        let d = assemble::declaration(n.kind.into(), &occupant)?;
+        let shape = assemble::occupant_shape(n.kind.into(), &occupant)?;
+        let wired = self
+            .wires
+            .range((n.id, 0)..=(n.id, usize::MAX))
+            .next_back()
+            .map_or(0, |(&(_, port), _)| port + 1);
+        Ok(assemble::in_ports(
+            n.kind.into(),
+            shape,
+            &d,
+            (wired + 1).max(2),
+        ))
+    }
+
+    /// The type on node `n`'s out-port: its occupant's, a reroute's the type that arrives at it.
+    fn out_type(&self, n: &Node, shape: Option<assemble::Shape>) -> Option<PortType> {
+        if n.kind == NodeKind::Reroute {
+            let from = self.wires.get(&(n.id, 0))?;
+            let f = &self.nodes[from];
+            let shape = assemble::occupant_shape(f.kind.into(), &(&f.occupant).into()).ok()?;
+            return self.out_type(f, shape);
+        }
+        assemble::out_type(n.kind.into(), shape)
+    }
+
+    /// The wires that do not fit their ports: each a problem on the node it enters, which the assembler reads as
+    /// unwired. Never a refusal.
+    pub fn problems(&self) -> Result<Vec<assemble::Problem>, GraphError> {
+        let (order, stain) = self.lowered()?;
+        let _ = order;
+        Ok(stain.problems().to_vec())
     }
 
     /// The node ids in an order every wire runs forward in, each node after the nodes feeding it, ties in id order;
@@ -811,7 +781,7 @@ impl StainGraph {
             let n = &self.nodes[&id];
             let inputs = (0..self.ports(n)?.len())
                 .map(|k| self.wires.get(&(id, k)).and_then(|&f| position(f)))
-                .collect();
+                .collect::<Vec<_>>();
             nodes.push(assemble::Node {
                 kind: n.kind.into(),
                 occupant: self.read_fields(n)?,

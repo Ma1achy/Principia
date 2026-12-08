@@ -60,7 +60,7 @@ fn the_pipeline_and_node_wgsl_scenarios_show_the_generated_code() {
     assert!(pipeline.contains("fn shade("), "{pipeline}");
     let colour = g
         .nodes()
-        .find(|n| n.kind == engine::contract::render_state::NodeKind::Colour)
+        .find(|n| n.kind == engine::contract::render_state::NodeKind::Map)
         .expect("a colour node");
     let own = node_source(colour.kind, &colour.occupant)
         .expect("its source")

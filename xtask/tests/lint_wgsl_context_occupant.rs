@@ -1,8 +1,8 @@
 //! `cargo xtask lint wgsl` over a built-in occupant of a slot that reads the stain's context (`xtask::lint_wgsl::
-//! CONTEXT_SLOTS`; TASK-M1-10): the outcome palette, `colour/outcome_state.wgsl`, reads `ctx.sample`, so it is linted
+//! CONTEXT_SLOTS`): the outcome palette, `colour/outcome_state.wgsl`, reads `ctx.sample`, so it is linted
 //! as the assembler presents it, after the prelude, the library, the unpack layer, the read side and the stain's
-//! context, then its `// @uniform` block, as a generated debug view is. A combiner reads no context, so the same file
-//! under `combiner/` does not lint. Each test has a registered negative control (R-176).
+//! context, then its `// @uniform` block, as a generated debug view is. The same file under a directory that is no slot
+//! does not lint. Each test has a registered negative control.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -88,7 +88,10 @@ fn check_lints_clean(slot: &str) {
 
 #[test]
 fn lint_wgsl_context_occupant_lints_after_the_stain_context() {
-    assert_eq!(CONTEXT_SLOTS, ["colour", "brightness", "post", "source"]);
+    assert_eq!(
+        CONTEXT_SLOTS,
+        ["colour", "value", "recolour", "source", "combiner", "constant", "math"]
+    );
     for slot in CONTEXT_SLOTS {
         check_lints_clean(slot);
     }
@@ -96,7 +99,7 @@ fn lint_wgsl_context_occupant_lints_after_the_stain_context() {
 
 negative_control!(
     lint_wgsl_context_occupant_lints_after_the_stain_context,
-    "under `combiner/` the occupant is linted without the stain's context, where `Ctx` is not in scope",
-    expected = "the occupant under `combiner/` did not lint",
-    check_lints_clean("combiner")
+    "under `unlisted/` the occupant is linted without the stain's context, where `Ctx` is not in scope",
+    expected = "the occupant under `unlisted/` did not lint",
+    check_lints_clean("unlisted")
 );

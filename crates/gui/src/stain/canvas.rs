@@ -253,8 +253,8 @@ pub enum PortAt {
 fn column(kind: NodeKind) -> (usize, f32) {
     match kind {
         NodeKind::Source => (0, 64.0),
-        NodeKind::Colour | NodeKind::Brightness => (1, 64.0),
-        NodeKind::Combiner | NodeKind::Post => (2, 128.0),
+        NodeKind::Map | NodeKind::Constant | NodeKind::Math | NodeKind::Reroute => (1, 64.0),
+        NodeKind::Combiner => (2, 128.0),
         NodeKind::Out => (3, 280.0),
     }
 }
@@ -270,14 +270,14 @@ pub fn default_position(kind: NodeKind, k: usize) -> Pos2 {
     pos2(COLUMNS[c], top + k as f32 * ROW_SPACING)
 }
 
-/// The in-ports' labels of a node of `kind` with `ports`: the combiner's colour and brightness, else each type.
+/// The in-ports' labels of a node of `kind` with `ports`: the combiner's colour and value, else each type.
 pub fn port_labels(kind: NodeKind, ports: &[PortType]) -> Vec<&'static str> {
     ports
         .iter()
         .enumerate()
         .map(|(i, &t)| match (kind, i) {
             (NodeKind::Combiner, 0) => "colour",
-            (NodeKind::Combiner, _) => "brightness",
+            (NodeKind::Combiner, _) => "value",
             _ => type_name(t),
         })
         .collect()
@@ -299,7 +299,8 @@ fn has_glyph(kind: NodeKind) -> bool {
 
 /// A node's size at zoom 1: its title, its glyph, a row per in-port and one for its out-port.
 pub fn size(kind: NodeKind, in_ports: usize) -> Vec2 {
-    let rows = in_ports + usize::from(kind.output().is_some());
+    // The out-port's row is there for every kind but `OUT`, whether or not its occupant gives it a type yet.
+    let rows = in_ports + usize::from(kind != NodeKind::Out);
     let glyph = if has_glyph(kind) { GLYPH_H } else { 0.0 };
     let w = if kind == NodeKind::Out { OUT_W } else { NODE_W };
     vec2(w, TITLE_H + glyph + rows as f32 * ROW_H + PAD)
@@ -324,6 +325,9 @@ pub struct Drawn {
     pub ins: Vec<PortType>,
     /// The node feeding each in-port, in order; none where it is unwired.
     pub sources: Vec<Option<NodeId>>,
+    /// The type on its out-port: its kind's where it fixes one, else its occupant's; none for `OUT` and for a node
+    /// whose occupant gives none.
+    pub out: Option<PortType>,
 }
 
 impl Drawn {
@@ -387,6 +391,11 @@ impl Canvas {
                             .map(|w| w.from)
                     })
                     .collect();
+                let out = g
+                    .ports_of(n.id)
+                    .ok()
+                    .and_then(|p| p.outputs.first().map(|o| o.ty))
+                    .or(n.kind.output());
                 let size = size(n.kind, ins.len()) * self.view.zoom;
                 let min = origin + self.view.pan + at.to_vec2() * self.view.zoom;
                 Some(Drawn {
@@ -395,6 +404,7 @@ impl Canvas {
                     rect: Rect::from_min_size(min, size),
                     ins,
                     sources,
+                    out,
                 })
             })
             .collect()
@@ -553,10 +563,7 @@ impl Canvas {
         let reach = PORT_HIT * zoom.max(0.5);
         let mut best: Option<(f32, PortAt)> = None;
         for d in nodes.iter().rev() {
-            let outs = d
-                .kind
-                .output()
-                .map(|t| (d.out_port(zoom), PortAt::Out(d.id, t)));
+            let outs = d.out.map(|t| (d.out_port(zoom), PortAt::Out(d.id, t)));
             let ins = (0..d.ins.len()).filter_map(|i| {
                 Some((d.in_port(i, zoom), PortAt::In(d.id, u32::try_from(i).ok()?)))
             });
@@ -658,16 +665,8 @@ fn step(g: &StainGraph, edit: &StainEdit) -> Result<StainGraph, String> {
 /// Why an edit was refused, in a few words, for the canvas's foot.
 fn short(why: &Refusal) -> String {
     match why {
-        Refusal::FixedSingleton { kind, .. } => match kind {
-            NodeKind::Out => "OUT stays".to_owned(),
-            _ => "the combiner stays".to_owned(),
-        },
-        Refusal::TypeMismatch { from, to } => match from {
-            Some(from) => format!("{} → {}: types differ", type_name(*from), type_name(*to)),
-            None => "no out-port".to_owned(),
-        },
+        Refusal::FixedSingleton { .. } => "OUT stays".to_owned(),
         Refusal::Cycle { .. } => "would loop".to_owned(),
-        Refusal::Backbone(_) => "breaks the backbone".to_owned(),
         Refusal::NoNode(_) | Refusal::NoPort { .. } => "no such port".to_owned(),
         other => other.to_string(),
     }
@@ -675,7 +674,7 @@ fn short(why: &Refusal) -> String {
 
 /// Whether node `n` is drawn ghosted: a colour or brightness node holding None (colour_composition §4.1).
 pub fn ghosted(n: &Node) -> bool {
-    matches!(n.kind, NodeKind::Colour | NodeKind::Brightness) && palette::holds_none(n)
+    n.kind == NodeKind::Map && palette::holds_none(n)
 }
 
 /// Whether ghosted node `n` can be restored: the canvas holds what it held, of its kind.
@@ -772,9 +771,7 @@ pub fn resolve(ask: Ask, g: &StainGraph, canvas: &mut Canvas) -> Option<SetField
                 // The plan is unclear here (§7 deletes a node; colour_composition §4.1 sets a removed colour or
                 // brightness to None); chose None first and removal on a second Delete, so a free graph never collects
                 // ghosts it cannot clear.
-                let done = if matches!(n.kind, NodeKind::Colour | NodeKind::Brightness)
-                    && !palette::holds_none(&n)
-                {
+                let done = if n.kind == NodeKind::Map && !palette::holds_none(&n) {
                     let ins: Vec<Wire> = next.wires().into_iter().filter(|w| w.to == id).collect();
                     let unramped = match n.ramp {
                         Some(_) => step(
@@ -894,12 +891,8 @@ fn restore(g: &StainGraph, r: &Removed) -> Result<StainGraph, String> {
 /// A kind as a node's title reads it.
 fn kind_name(kind: NodeKind) -> &'static str {
     match kind {
-        NodeKind::Source => "source",
-        NodeKind::Colour => "colour",
-        NodeKind::Brightness => "brightness",
-        NodeKind::Combiner => "combiner",
-        NodeKind::Post => "post",
         NodeKind::Out => "OUT",
+        other => engine::render::assemble::Kind::from(other).name(),
     }
 }
 
@@ -1293,7 +1286,7 @@ fn hint(painter: &egui::Painter, visuals: &egui::Visuals, rect: Rect, note: Opti
     for (name, t) in [
         ("field", PortType::Field),
         ("colour", PortType::Vec3),
-        ("brightness", PortType::F32),
+        ("value", PortType::F32),
     ] {
         let r = painter.text(
             pos2(x, y),
@@ -1446,7 +1439,7 @@ fn node(
             fade(visuals.weak_text_color()),
         );
     }
-    if let Some(t) = n.kind.output() {
+    if let Some(t) = d.out {
         let p = d.out_port(zoom);
         painter.circle_filled(p, PORT_R * zoom, fade(type_colour(t)));
         painter.text(

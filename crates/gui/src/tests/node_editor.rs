@@ -42,19 +42,10 @@ use crate::windows::Keys;
 /// A node using every control (`crates/render/tests/node_declarations.rs` holds it to that).
 pub(super) const EXAMPLE: &str = include_str!("../../../render/tests/data/every_control.wgsl");
 
-/// The node the tests look at, in a graph [`holding`] one.
-const COMBINER: NodeId = NodeId(0);
-
-/// A graph of the backbone and one node of `kind` with `occupant`, and that node.
+/// A graph of `OUT` and one node of `kind` with `occupant`, and that node.
 pub(super) fn holding(kind: NodeKind, occupant: Occupant) -> (StainGraph, NodeId) {
     let mut g = StainGraph::new();
-    let id = match kind {
-        NodeKind::Combiner => {
-            g.set_occupant(COMBINER, occupant).expect("a combiner");
-            COMBINER
-        }
-        kind => g.add(kind, occupant).expect("a node"),
-    };
+    let id = g.add(kind, occupant).expect("a node");
     (g, id)
 }
 
@@ -348,7 +339,7 @@ fn check_many(g: &StainGraph, c: &Content, id: NodeId) {
 
 #[test]
 fn a_node_of_forty_parameters_shows_all_forty() {
-    let (g, id) = holding(NodeKind::Colour, Occupant::Custom(many()));
+    let (g, id) = holding(NodeKind::Map, Occupant::Custom(many()));
     let c = content(&g);
     assert_eq!(c.described[&id].controls.len(), MANY);
     check_many(&g, &c, id);
@@ -368,7 +359,7 @@ fn on_example() -> (App<MockSide>, Headless, NodeId) {
 
 /// The mock app on the Stain page with a colour of `text` selected.
 pub(super) fn on_colour(text: &str) -> (App<MockSide>, Headless, NodeId) {
-    let (g, id) = holding(NodeKind::Colour, Occupant::Custom(text.to_owned()));
+    let (g, id) = holding(NodeKind::Map, Occupant::Custom(text.to_owned()));
     let mut app = mock_app();
     app.set_field(SetField {
         edit: Edit::Render(RenderField::StainGraph(g)),
@@ -555,7 +546,7 @@ fn check_no_shader_made(before: &StainGraph, after: &StainGraph) {
 #[test]
 fn a_setting_on_a_shipped_shader_makes_no_shader() {
     let palette = Occupant::Named(engine::contract::legend::outcome_palette().to_owned());
-    let (g, id) = holding(NodeKind::Colour, palette);
+    let (g, id) = holding(NodeKind::Map, palette);
     let mut app = mock_app();
     app.set_field(SetField {
         edit: Edit::Render(RenderField::StainGraph(g.clone())),
@@ -583,7 +574,7 @@ fn a_setting_on_a_shipped_shader_makes_no_shader() {
         }
         let _ = h.frame(&mut app, Vec::new());
         check_no_shader_made(&before, graph(&app));
-        let text = node_source(NodeKind::Colour, &node(&app, id).occupant);
+        let text = node_source(NodeKind::Map, &node(&app, id).occupant);
         let mut made = graph(&app).clone();
         made.set_occupant(id, Occupant::Custom(text.expect("a source").expect("text")))
             .expect("its text");
@@ -663,7 +654,7 @@ fn chips(d: &Drawing, n: usize) -> Vec<Vec<egui::Color32>> {
 #[test]
 fn the_swatches_are_the_nodes_own_and_of_the_set_it_shows() {
     let palette = Occupant::Named(engine::contract::legend::outcome_palette().to_owned());
-    let (g, id) = holding(NodeKind::Colour, palette);
+    let (g, id) = holding(NodeKind::Map, palette);
     let mut bench = Bench::new();
     let mut drawn = |g: &StainGraph| {
         let rows = chips(&bench.draw(g, &content(g), id, &[]), 9);
@@ -717,7 +708,7 @@ fn every_glyph_of_the_set_is_drawn() {
         ),
     ] {
         let text = EXAMPLE.replace("// @glyph swatches \"Tints\"", line);
-        let (g, id) = holding(NodeKind::Colour, Occupant::Custom(text));
+        let (g, id) = holding(NodeKind::Map, Occupant::Custom(text));
         let c = content(&g);
         assert_eq!(c.described[&id].glyph, want);
         let d = bench.draw(&g, &c, id, &[]);
@@ -804,9 +795,10 @@ fn check_code(code: &[(&str, String)]) {
     let ids: Vec<String> = library()
         .expect("the library")
         .into_iter()
-        // `field` is also the name of a port's type, which the canvas writes as a string; the source's whole id stays.
+        // `field` and `colour` are also the names of a port's type, which the canvas writes as a string; the
+        // shipped source's and constant's whole ids stay.
         .flat_map(|e| [e.id, e.name])
-        .filter(|id| id != "field")
+        .filter(|id| id != "field" && id != "colour")
         .collect();
     for (file, text) in code {
         let lines = text.lines().filter(|l| !l.trim_start().starts_with("//"));

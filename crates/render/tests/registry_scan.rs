@@ -1,21 +1,21 @@
-//! The fragment registry (TASK-M7-13; gui_state_contract §3), on a temporary `frag/` tree and on the crate's own:
-//! - REQ-GEN-020: a `.wgsl` file dropped into `frag/colour/` is listed by the rebuilt registry, in the build's table
+//! The fragment registry (gui_state_contract §3), on a temporary `frag/` tree and on the crate's own:
+//! - a `.wgsl` file dropped into `frag/colour/` is listed by the rebuilt registry, in the build's table
 //!   and in the scan, with no code edited; a custom registered at run time appears the same way; the compositor's
-//!   fixed passes are not scanned; the crate's registry is the build's embedded scan and reads no file (R-815, RQ-677
+//!   fixed passes are not scanned; the crate's registry is the build's embedded scan and reads no file
 //!   (e));
-//! - REQ-GEN-021: an occupant is valid only in its slot, a colour occupant refused in the brightness slot, and every
+//! - an occupant is valid only in its slot, a colour occupant refused in the combiner slot, and every
 //!   entry carries all six fields;
-//! - REQ-GEN-019: every entry has `inputDomains`, an untransformed input recording "inherits"; resolved on a wire, its
-//!   domain is the manifest `[lo, hi]` of the wired field and `(0, 1)` for an unbounded field (R-815); for a field
-//!   with one finite end no domain is defined yet, and none is given (RQ-786).
+//! - every entry has `inputDomains`, an untransformed input recording "inherits"; resolved on a wire, its
+//!   domain is the manifest `[lo, hi]` of the wired field and `(0, 1)` for an unbounded field; for a field
+//!   with one finite end no domain is defined yet, and none is given.
 //!
-//! Each test has a registered negative control (R-176).
+//! Each test has a registered negative control.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ledger::schema::{Bound, Range};
-use render::assemble::{Declaration, Kind, Occupant, MAX_INPUTS};
+use render::assemble::{Declaration, Kind, Occupant, Shape, MAX_INPUTS};
 use render::registry::{self, Category, Entry, RegistryError, Unruled};
 use validation::negative_control;
 
@@ -45,9 +45,9 @@ const COLOUR: &str =
 fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x * uniforms.gain); }\n";
 const PLAIN_COLOUR: &str =
     "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x); }\n";
-const BRIGHTNESS: &str = "fn brightness(ctx: Ctx) -> f32 { return 0.5; }\n";
-const COMBINER: &str = "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb; }\n";
-const POST: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }\n";
+const VALUE: &str = "fn value(ctx: Ctx) -> f32 { return 0.5; }\n";
+const COMBINER: &str = "fn combine(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz; }\n";
+const RECOLOUR: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }\n";
 
 /// A render crate's tree before anything is dropped into it: one combiner, one generated view, one generated
 /// reduction, and the fixed passes and the library beside `frag/`.
@@ -55,8 +55,8 @@ const TREE: [(&str, &str); 6] = [
     ("shaders/wgsl/frag/combiner/multiply.wgsl", COMBINER),
     ("frag/debug/generated/state.wgsl", PLAIN_COLOUR),
     ("frag/debug/reductions/rho_dircos.wgsl", PLAIN_COLOUR),
-    ("shaders/wgsl/compositor/blur.wgsl", POST),
-    ("shaders/wgsl/lib/oklab.wgsl", POST),
+    ("shaders/wgsl/compositor/blur.wgsl", RECOLOUR),
+    ("shaders/wgsl/lib/oklab.wgsl", RECOLOUR),
     ("shaders/wgsl/frag/colour/notes.txt", PLAIN_COLOUR),
 ];
 
@@ -71,12 +71,12 @@ fn ids(entries: &[Entry]) -> Vec<&str> {
     entries.iter().map(|e| e.id.as_str()).collect()
 }
 
-// ── REQ-GEN-020: adding a file registers it ──────────────────────────────────────────────────────────────────────
+// ── adding a file registers it ──────────────────────────────────────────────────────────────────────
 
 /// Drops the file `dropped` into [`TREE`] and asserts the rebuilt registry lists it as `id`, an occupant of `slot`:
 /// in the files the build's scan finds, in the table the build embeds, and in the scan's entries; and that none of
 /// them listed it before.
-fn check_dropped(dropped: (&str, &str), id: &str, slot: Kind) {
+fn check_dropped(dropped: (&str, &str), id: &str, slot: Shape) {
     let root = scratch("dropped");
     write(&root, &TREE);
     let before = registry::scan(&root).expect("the scan before");
@@ -144,22 +144,27 @@ fn registry_scan_lists_a_dropped_file() {
     check_dropped(
         ("shaders/wgsl/frag/colour/new.wgsl", COLOUR),
         "colour/new",
-        Kind::Colour,
+        Shape::Colour,
     );
     check_dropped(
-        ("shaders/wgsl/frag/brightness/deep/lit.wgsl", BRIGHTNESS),
-        "brightness/deep/lit",
-        Kind::Brightness,
+        ("shaders/wgsl/frag/value/deep/lit.wgsl", VALUE),
+        "value/deep/lit",
+        Shape::Value,
+    );
+    check_dropped(
+        ("shaders/wgsl/frag/recolour/new.wgsl", RECOLOUR),
+        "recolour/new",
+        Shape::Recolour,
     );
     check_dropped(
         ("frag/debug/generated/d_min.wgsl", PLAIN_COLOUR),
         "debug/generated/d_min",
-        Kind::Colour,
+        Shape::Colour,
     );
     check_dropped(
         ("frag/debug/reductions/lambda_dircos.wgsl", PLAIN_COLOUR),
         "debug/reductions/lambda_dircos",
-        Kind::Colour,
+        Shape::Colour,
     );
 }
 
@@ -170,7 +175,7 @@ negative_control!(
     check_dropped(
         ("shaders/wgsl/compositor/new.wgsl", COLOUR),
         "colour/new",
-        Kind::Colour
+        Shape::Colour
     )
 );
 
@@ -248,8 +253,8 @@ fn check_custom(id: &str, source: &str) {
 fn registry_scan_registers_a_runtime_custom() {
     // Before, between and after the tree's ids.
     check_custom("colour/custom", COLOUR);
-    check_custom("brightness/custom", BRIGHTNESS);
-    check_custom("post/custom", POST);
+    check_custom("value/custom", VALUE);
+    check_custom("recolour/custom", RECOLOUR);
 
     // Registering at an id again replaces the entry and returns the one it replaced.
     let mut entries = Vec::new();
@@ -272,9 +277,23 @@ fn registry_scan_registers_a_runtime_custom() {
         Err(RegistryError::NoSlot(PathBuf::from("custom.wgsl")))
     );
     assert!(matches!(
-        registry::register(&mut entries, "colour/bad", "// @unifrom x: f32 = 1.0\n"),
+        registry::register(
+            &mut entries,
+            "colour/bad",
+            "// @unifrom x: f32 = 1.0\nfn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\n"
+        ),
         Err(RegistryError::Occupant(path, _)) if path == Path::new("colour/bad.wgsl")
     ));
+    // A file that defines no slot function, or two, is no occupant.
+    for text in [
+        "// @uniform x: f32 = 1.0\n",
+        "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\nfn value(ctx: Ctx) -> f32 { return 0.0; }\n",
+    ] {
+        assert_eq!(
+            registry::register(&mut entries, "colour/none", text),
+            Err(RegistryError::NoSlot(PathBuf::from("colour/none.wgsl")))
+        );
+    }
     assert_eq!(entries, before);
 }
 
@@ -286,7 +305,7 @@ negative_control!(
         let root = scratch("custom_control");
         write(&root, &TREE);
         let mut registered = registry::scan(&root).expect("the scan");
-        registry::register(&mut registered, "post/custom", COLOUR).expect("registers");
+        registry::register(&mut registered, "value/custom", COLOUR).expect("registers");
         write(&root, &[("shaders/wgsl/frag/colour/custom.wgsl", COLOUR)]);
         let dropped = registry::scan(&root).expect("the scan");
         let _ = std::fs::remove_dir_all(&root);
@@ -356,19 +375,20 @@ negative_control!(
     )
 );
 
-// ── REQ-GEN-021: six fields, and an occupant valid only in its slot ──────────────────────────────────────────────
+// ── six fields, and an occupant valid only in its slot ──────────────────────────────────────────────
 
-const KINDS: [Kind; 6] = [
+const KINDS: [Kind; 7] = [
     Kind::Source,
-    Kind::Colour,
-    Kind::Brightness,
+    Kind::Map,
     Kind::Combiner,
-    Kind::Post,
+    Kind::Constant,
+    Kind::Math,
+    Kind::Reroute,
     Kind::Out,
 ];
 
-/// Each of `entries` gives its occupant, its WGSL, in each slot of `own(entry)` and is refused in every other, the
-/// refusal naming the entry, its slot and the slot asked.
+/// Each of `entries` gives its occupant, its WGSL, in the node kind `own(entry)` and is refused in every other, the
+/// refusal naming the entry, its slot and the kind asked.
 fn check_slots(entries: &[Entry], own: impl Fn(&Entry) -> Kind) {
     for e in entries {
         for kind in KINDS {
@@ -399,10 +419,10 @@ fn one_of_each() -> Vec<Entry> {
     let mut entries = Vec::new();
     for (id, source) in [
         ("colour/c", COLOUR),
-        ("brightness/b", BRIGHTNESS),
+        ("value/b", VALUE),
         ("combiner/k", COMBINER),
-        ("post/p", POST),
-        ("debug/b", BRIGHTNESS),
+        ("recolour/p", RECOLOUR),
+        ("debug/b", VALUE),
     ] {
         registry::register(&mut entries, id, source).expect("registers");
     }
@@ -412,50 +432,50 @@ fn one_of_each() -> Vec<Entry> {
 #[test]
 fn registry_slots_refuse_another_slot() {
     let entries = one_of_each();
-    let slots: Vec<Kind> = entries.iter().map(|e| e.slot).collect();
+    let slots: Vec<Shape> = entries.iter().map(|e| e.slot).collect();
     assert_eq!(
         slots,
         [
-            Kind::Brightness,
-            Kind::Colour,
-            Kind::Combiner,
-            Kind::Brightness,
-            Kind::Post
+            Shape::Colour,
+            Shape::Combine,
+            Shape::Value,
+            Shape::Recolour,
+            Shape::Value
         ],
-        "each directory's slot"
+        "each file's slot function"
     );
-    check_slots(&entries, |e| e.slot);
+    check_slots(&entries, |e| e.slot.kind());
     check_slots(&registry::registry().expect("the crate's registry"), |e| {
-        e.slot
+        e.slot.kind()
     });
 
-    // A colour occupant in the brightness slot.
+    // A colour occupant in a combiner.
     let colour = entries
         .iter()
         .find(|e| e.id == "colour/c")
         .expect("the colour");
-    let refused = colour.occupant(Kind::Brightness).expect_err("refused");
+    let refused = colour.occupant(Kind::Combiner).expect_err("refused");
     assert_eq!(
         refused,
-        RegistryError::WrongSlot("colour/c".into(), Kind::Colour, Kind::Brightness)
+        RegistryError::WrongSlot("colour/c".into(), Shape::Colour, Kind::Combiner)
     );
     assert_eq!(
         refused.to_string(),
-        "`colour/c` is a colour occupant, valid only in its slot: the brightness slot does not take it"
+        "`colour/c` is a map occupant, valid only in its slot: the combiner slot does not take it"
     );
 }
 
 negative_control!(
     registry_slots_refuse_another_slot,
-    "a colour occupant is not taken by the brightness slot",
-    expected = "was not refused in the colour slot",
+    "a colour occupant is not taken by a map node",
+    expected = "was not refused in the map slot",
     check_slots(&one_of_each(), |e| match e.slot {
-        Kind::Colour => Kind::Brightness,
-        slot => slot,
+        Shape::Colour => Kind::Combiner,
+        slot => slot.kind(),
     })
 );
 
-/// Every one of `entries` carries all six fields: an id, unique, that names its directory; one of the four slots; its
+/// Every one of `entries` carries all six fields: an id, unique, that names its directory; one of the slot functions; its
 /// source, defining its slot's function; its category, debug under a `debug/` directory and slot elsewhere; and the
 /// `uniformSchema` and `inputDomains` its source declares.
 fn check_six_fields(entries: &[Entry]) {
@@ -476,27 +496,22 @@ fn check_six_fields(entries: &[Entry]) {
             "`{}`'s category",
             e.id
         );
-        let by_directory = match dirs.split('/').next() {
-            Some("source") => Some(Kind::Source),
-            Some("colour") => Some(Kind::Colour),
-            Some("brightness") => Some(Kind::Brightness),
-            Some("combiner") => Some(Kind::Combiner),
-            Some("post") => Some(Kind::Post),
+        let by_directory: Option<&[Shape]> = match dirs.split('/').next() {
+            Some("source") => Some(&[Shape::Source]),
+            Some("colour") => Some(&[Shape::Colour]),
+            Some("value") => Some(&[Shape::Value]),
+            Some("recolour") => Some(&[Shape::Recolour, Shape::Measure]),
+            Some("combiner") => Some(&[Shape::Combine]),
+            Some("constant") => Some(&[Shape::Number, Shape::Swatch]),
+            Some("math") => Some(&[Shape::Math, Shape::Compose]),
             _ => None,
         };
         assert!(
-            debug || by_directory == Some(e.slot),
+            debug || by_directory.is_some_and(|shapes| shapes.contains(&e.slot)),
             "`{}`'s slot is not its directory's",
             e.id
         );
-        assert!(
-            matches!(
-                e.slot,
-                Kind::Source | Kind::Colour | Kind::Brightness | Kind::Combiner | Kind::Post
-            ),
-            "`{}`'s slot is no slot",
-            e.id
-        );
+        assert!(Shape::ALL.contains(&e.slot), "`{}`'s slot is no slot", e.id);
         assert!(
             registry::slot_functions(&e.source).is_ok_and(|f| f.contains(&e.slot)),
             "`{}`'s source does not define its slot's function",
@@ -523,11 +538,12 @@ fn check_six_fields(entries: &[Entry]) {
 fn registry_slots_every_entry_has_six_fields() {
     let entries = registry::registry().expect("the crate's registry");
     check_six_fields(&entries);
-    for slot in [Kind::Colour, Kind::Combiner, Kind::Post] {
+    // No measure is shipped.
+    for slot in Shape::ALL.into_iter().filter(|s| *s != Shape::Measure) {
         assert!(
             entries.iter().any(|e| e.slot == slot),
-            "the crate has no {} occupant",
-            slot.name()
+            "the crate has no `{}` occupant",
+            slot.function()
         );
     }
     assert!(entries.iter().any(|e| e.category == Category::Debug));
@@ -547,22 +563,26 @@ negative_control!(
     }
 );
 
-// ── REQ-GEN-019: inputDomains ────────────────────────────────────────────────────────────────────────────────────
+// ── inputDomains ────────────────────────────────────────────────────────────────────────────────────
 
-/// Every one of `entries` has its `inputDomains`: a source none, a colour one to [`MAX_INPUTS`] inputs, a brightness
-/// one, a combiner none and a post up to [`MAX_INPUTS`]; each input named, its domain the bracket its `// @input` line declares and,
+/// Every one of `entries` has its `inputDomains`: a source, a combiner and a constant none, a map one to [`MAX_INPUTS`]
+/// inputs, a maths node up to [`MAX_INPUTS`]; each input named, its domain the bracket its `// @input` line declares and,
 /// with no bracket, "inherits".
 fn check_input_domains(entries: &[Entry]) {
     for e in entries {
         let n = e.input_domains.len();
-        let counted = match e.slot {
-            Kind::Colour => (1..=MAX_INPUTS).contains(&n),
-            Kind::Brightness => n == 1,
-            Kind::Source | Kind::Combiner => n == 0,
-            Kind::Post => n <= MAX_INPUTS,
-            Kind::Out => false,
+        let counted = match e.slot.kind() {
+            Kind::Map => (1..=MAX_INPUTS).contains(&n),
+            Kind::Source | Kind::Combiner | Kind::Constant => n == 0,
+            Kind::Math => n <= MAX_INPUTS,
+            Kind::Reroute | Kind::Out => false,
         };
-        assert!(counted, "`{}`, a {}, has {n} inputs", e.id, e.slot.name());
+        assert!(
+            counted,
+            "`{}`, a `{}`, has {n} inputs",
+            e.id,
+            e.slot.function()
+        );
         let lines: Vec<&str> = e
             .source
             .lines()
@@ -643,7 +663,7 @@ type Resolved = Result<(f64, f64), Unruled>;
 
 /// The entry `node`, wired to each of the manifest's fields in turn, `resolved(node, input, range)` its domain there:
 /// its untransformed input `inherits` has the field's manifest `[lo, hi]`, `(0, 1)` where the field is unbounded, and
-/// no domain, [`Unruled`] naming the range, where the field has one finite end (RQ-786); its input `declares` keeps
+/// no domain, [`Unruled`] naming the range, where the field has one finite end; its input `declares` keeps
 /// the domain `own` whatever is wired. [`Entry::domain`] gives the same, `None` for no domain. The manifest has fields
 /// of each kind.
 fn check_wired(
@@ -765,7 +785,7 @@ negative_control!(
 );
 
 /// Each range with exactly one finite end, an end at `±∞` counted as none: `resolved(range)`, an untransformed
-/// input's domain on a wire to it, is no domain, [`Unruled`] naming the range (RQ-786, open: nothing is chosen, so
+/// input's domain on a wire to it, is no domain, [`Unruled`] naming the range (nothing is chosen, so
 /// neither `(0, 1)` nor the finite end stands in).
 fn check_one_finite_end(resolved: impl Fn(Range) -> Resolved) {
     let range = |lo, hi| Range { lo, hi };
@@ -817,7 +837,7 @@ mod registry_scan_findings {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use ledger::schema::{Bound, Range};
-    use render::assemble::Kind;
+    use render::assemble::{Kind, Shape};
     use render::registry::{self, Category, Entry};
     use validation::negative_control;
 
@@ -828,9 +848,9 @@ mod registry_scan_findings {
     fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x * uniforms.gain); }\n";
     const PLAIN_COLOUR: &str =
         "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x); }\n";
-    const BRIGHTNESS: &str = "fn brightness(ctx: Ctx) -> f32 { return 0.5; }\n";
-    const COMBINER: &str = "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb; }\n";
-    const POST: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }\n";
+    const VALUE: &str = "fn value(ctx: Ctx) -> f32 { return 0.5; }\n";
+    const COMBINER: &str = "fn combine(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz; }\n";
+    const RECOLOUR: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }\n";
 
     /// The scanned root and the compositor's, relative to a render crate (gui_state_contract §3's tree).
     const FRAG: &str = "shaders/wgsl/frag";
@@ -839,31 +859,27 @@ mod registry_scan_findings {
     /// A tree before anything is added: one combiner, and a fixed pass and a library file beside `frag/`.
     const BASE: [(&str, &str); 3] = [
         ("shaders/wgsl/frag/combiner/base.wgsl", COMBINER),
-        ("shaders/wgsl/compositor/blur.wgsl", POST),
-        ("shaders/wgsl/lib/oklab.wgsl", POST),
+        ("shaders/wgsl/compositor/blur.wgsl", RECOLOUR),
+        ("shaders/wgsl/lib/oklab.wgsl", RECOLOUR),
     ];
 
-    /// One occupant in each of the five scanned directories: its file under `frag/`, its text, and the slot and the
-    /// category its directory gives it (the debug one a colour occupant, tagged debug).
-    const FIVE: [(&str, &str, Kind, Category); 5] = [
-        ("colour/qa_c", COLOUR, Kind::Colour, Category::Slot),
-        (
-            "brightness/qa_b",
-            BRIGHTNESS,
-            Kind::Brightness,
-            Category::Slot,
-        ),
-        ("combiner/qa_m", COMBINER, Kind::Combiner, Category::Slot),
-        ("post/qa_p", POST, Kind::Post, Category::Slot),
-        ("debug/qa_d", PLAIN_COLOUR, Kind::Colour, Category::Debug),
+    /// One occupant in each of five scanned directories: its file under `frag/`, its text, and the slot function and
+    /// the category it gives it (the debug one a colour occupant, tagged debug).
+    const FIVE: [(&str, &str, Shape, Category); 5] = [
+        ("colour/qa_c", COLOUR, Shape::Colour, Category::Slot),
+        ("value/qa_b", VALUE, Shape::Value, Category::Slot),
+        ("combiner/qa_m", COMBINER, Shape::Combine, Category::Slot),
+        ("recolour/qa_p", RECOLOUR, Shape::Recolour, Category::Slot),
+        ("debug/qa_d", PLAIN_COLOUR, Shape::Colour, Category::Debug),
     ];
 
-    const KINDS: [Kind; 6] = [
+    const KINDS: [Kind; 7] = [
         Kind::Source,
-        Kind::Colour,
-        Kind::Brightness,
+        Kind::Map,
         Kind::Combiner,
-        Kind::Post,
+        Kind::Constant,
+        Kind::Math,
+        Kind::Reroute,
         Kind::Out,
     ];
 
@@ -955,10 +971,10 @@ mod registry_scan_findings {
     }
 
     /// The inputs an entry of `slot` whose text is `source` has (gui_state_contract §3): the ones it declares, and for a
-    /// colour or a brightness that declares none, the one input `field`, its domain inherited.
-    fn expected_inputs(slot: Kind, source: &str) -> Vec<(String, Option<(f64, f64)>)> {
+    /// map that declares none, the one input `field`, its domain inherited.
+    fn expected_inputs(slot: Shape, source: &str) -> Vec<(String, Option<(f64, f64)>)> {
         let (_, mut inputs) = declared(source);
-        if inputs.is_empty() && matches!(slot, Kind::Colour | Kind::Brightness) {
+        if inputs.is_empty() && slot.kind() == Kind::Map {
             inputs.push(("field".to_owned(), None));
         }
         inputs
@@ -976,7 +992,7 @@ mod registry_scan_findings {
 
     /// Adds the file `rel` to [`BASE`] and asserts the scan lists it as `id`, an occupant of `slot` tagged `category`,
     /// that it was not listed before, and that nothing else joined or left.
-    fn check_added(rel: &str, text: &str, id: &str, slot: Kind, category: Category) {
+    fn check_added(rel: &str, text: &str, id: &str, slot: Shape, category: Category) {
         let root = base("added");
         let before = registry::scan(&root);
         write(&root, rel, text);
@@ -1019,9 +1035,9 @@ mod registry_scan_findings {
         expected = "is not listed after",
         check_added(
             "shaders/wgsl/compositor/qa_p.wgsl",
-            POST,
+            RECOLOUR,
             "compositor/qa_p",
-            Kind::Post,
+            Shape::Recolour,
             Category::Slot
         )
     );
@@ -1171,7 +1187,7 @@ mod registry_scan_findings {
             let mut passes = Vec::new();
             wgsl_under(&render.join(COMPOSITOR), &mut passes);
             let mut stray = entries[0].clone();
-            stray.id = "post/qa_stray".to_owned();
+            stray.id = "recolour/qa_stray".to_owned();
             stray.source = std::fs::read_to_string(&passes[0]).expect("the pass");
             entries.push(stray);
             check_compositor_absent(&render, &entries, "the tampered registry")
@@ -1180,20 +1196,28 @@ mod registry_scan_findings {
 
     // ── keyed by directory, valid only in its slot ──────────────────────────────────────────────────────
 
-    /// The slot a slot directory holds (gui_state_contract §3's tree); `None` for `debug/`, whose occupants are colour
-    /// or brightness ones.
-    fn directory_slot(id: &str) -> Option<Kind> {
+    /// The slot functions a slot directory holds (gui_state_contract §3's tree); `None` for `debug/`, whose occupants
+    /// are of any.
+    fn directory_slots(id: &str) -> Option<&'static [Shape]> {
         match id.split('/').next() {
-            Some("colour") => Some(Kind::Colour),
-            Some("brightness") => Some(Kind::Brightness),
-            Some("combiner") => Some(Kind::Combiner),
-            Some("post") => Some(Kind::Post),
+            Some("source") => Some(&[Shape::Source]),
+            Some("colour") => Some(&[Shape::Colour]),
+            Some("value") => Some(&[Shape::Value]),
+            Some("recolour") => Some(&[Shape::Recolour, Shape::Measure]),
+            Some("combiner") => Some(&[Shape::Combine]),
+            Some("constant") => Some(&[Shape::Number, Shape::Swatch]),
+            Some("math") => Some(&[Shape::Math, Shape::Compose]),
             _ => None,
         }
     }
 
-    /// Each entry gives its occupant in exactly one slot and is refused in every other; an entry under a slot directory
-    /// in that directory's slot, a colour occupant so refused in the brightness slot.
+    /// The kind of node a slot directory's occupants go in.
+    fn directory_kind(id: &str) -> Option<Kind> {
+        directory_slots(id).map(|s| s[0].kind())
+    }
+
+    /// Each entry gives its occupant in exactly one kind of node and is refused in every other; an entry under a slot
+    /// directory in that directory's kind, a colour occupant so refused in a combiner.
     fn check_slots(entries: &[Entry]) {
         assert!(!entries.is_empty(), "no entry to check");
         for e in entries {
@@ -1201,7 +1225,7 @@ mod registry_scan_findings {
                 .into_iter()
                 .filter(|&k| e.occupant(k).is_ok())
                 .collect();
-            match directory_slot(&e.id) {
+            match directory_kind(&e.id) {
                 Some(own) => assert_eq!(
                     taken,
                     vec![own],
@@ -1216,11 +1240,11 @@ mod registry_scan_findings {
                     e.id
                 ),
             }
-            if directory_slot(&e.id) == Some(Kind::Colour) {
-                let refused = e.occupant(Kind::Brightness);
+            if e.id.starts_with("colour/") {
+                let refused = e.occupant(Kind::Combiner);
                 assert!(
                     refused.is_err(),
-                    "the colour occupant `{}` is taken by the brightness slot",
+                    "the colour occupant `{}` is taken by the combiner slot",
                     e.id
                 );
             }
@@ -1242,15 +1266,15 @@ mod registry_scan_findings {
 
     negative_control!(
         registry_slots_an_occupant_is_valid_only_in_its_slot,
-        "a colour occupant that the brightness slot takes must fail the check",
-        expected = "is valid only in the colour slot",
+        "a colour occupant that the combiner slot takes must fail the check",
+        expected = "is valid only in the map slot",
         {
             let mut entries = five();
             let colour = entries
                 .iter_mut()
                 .find(|e| e.id == "colour/qa_c")
                 .expect("the colour");
-            colour.slot = Kind::Brightness;
+            colour.slot = Shape::Combine;
             check_slots(&entries)
         }
     );
@@ -1278,8 +1302,8 @@ mod registry_scan_findings {
             assert!(!id.is_empty() && !id.ends_with(".wgsl"), "the id `{id}`");
             let text = text_of(id).unwrap_or_else(|| panic!("`{id}` has no file"));
             assert_eq!(e.source, text, "`{id}`'s source");
-            if let Some(own) = directory_slot(id) {
-                assert_eq!(e.slot, own, "`{id}`'s slot is its directory's");
+            if let Some(own) = directory_slots(id) {
+                assert!(own.contains(&e.slot), "`{id}`'s slot is its directory's");
             }
             let debug = id.split('/').next() == Some("debug");
             let category = if debug {
@@ -1353,12 +1377,12 @@ mod registry_scan_findings {
     // ── inputDomains ────────────────────────────────────────────────────────────────────────────────────
 
     /// Every entry has its inputDomains: one per input its file declares, a declared domain recorded as declared and an
-    /// untransformed input recording "inherits"; a colour or a brightness has at least one input.
+    /// untransformed input recording "inherits"; a map has at least one input.
     fn check_input_domains(entries: &[Entry]) {
         assert!(!entries.is_empty(), "no entry to check");
         for e in entries {
             let expected = expected_inputs(e.slot, &e.source);
-            if matches!(e.slot, Kind::Colour | Kind::Brightness) {
+            if e.slot.kind() == Kind::Map {
                 assert!(
                     !e.input_domains.is_empty(),
                     "`{}` has no inputDomains",
@@ -1389,22 +1413,20 @@ mod registry_scan_findings {
             vec![("a".to_owned(), Some((2.0, 5.0))), ("b".to_owned(), None)],
             "a declared domain, and an untransformed input recording inherits"
         );
-        let brightness = ours
+        let value = ours
             .iter()
-            .find(|e| e.id == "brightness/qa_b")
-            .expect("the brightness");
+            .find(|e| e.id == "value/qa_b")
+            .expect("the value");
         assert_eq!(
-            inputs_of(brightness),
+            inputs_of(value),
             vec![("field".to_owned(), None)],
             "an occupant declaring no input has `field`, inherited"
         );
         let shipped = registry::registry().expect("the crate's registry");
         check_input_domains(&shipped);
         assert!(
-            shipped
-                .iter()
-                .any(|e| matches!(e.slot, Kind::Colour | Kind::Brightness)),
-            "the crate's registry has a colour or a brightness to check"
+            shipped.iter().any(|e| e.slot.kind() == Kind::Map),
+            "the crate's registry has a map to check"
         );
     }
 

@@ -153,7 +153,7 @@ pub fn wgsl(r: &FieldRamp) -> String {
             ramp_wgsl(ramp, &b)
         ),
         Map::Lightness => format!(
-            "{}{}fn brightness(ctx: Ctx) -> f32 {{\n{}    return {b};\n}}\n",
+            "{}{}fn value(ctx: Ctx) -> f32 {{\n{}    return {b};\n}}\n",
             header(r, "lightness"),
             r.compaction.uniforms(),
             guards(r, "return 0.0;", "return 0.0;", "return 0.0;"),
@@ -164,7 +164,7 @@ pub fn wgsl(r: &FieldRamp) -> String {
 /// The post that draws the ramp's styles over the combiner's output.
 pub fn style_post(r: &FieldRamp) -> String {
     format!(
-        "{}{}fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {{\n{}    return rgb;\n}}\n",
+        "{}{}fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {{\n{}    return rgb;\n}}\n",
         header(r, "styles"),
         invalid_uniforms(),
         guards(

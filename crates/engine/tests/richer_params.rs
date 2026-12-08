@@ -18,7 +18,7 @@ use engine::contract::stain::ramp::{Ramp, Stop};
 use render::assemble::{self, params, Subtype as FieldSubtype};
 use validation::negative_control;
 
-const COMBINER: NodeId = NodeId(0);
+const OUT: NodeId = NodeId(0);
 
 /// A colour node reading its input as the lut's argument through a gradient, with a list, a field and an image.
 const EVERY_TYPE: &str =
@@ -55,7 +55,7 @@ fn field_index(name: &str) -> f64 {
         .expect("a field") as f64
 }
 
-/// A source, then a colour of `text` fed by it, wired to the combiner.
+/// A source, then a colour map of `text` fed by it, wired to `OUT`.
 fn graph(text: &str) -> (StainGraph, NodeId) {
     let mut g = StainGraph::new();
     let s = g
@@ -65,10 +65,10 @@ fn graph(text: &str) -> (StainGraph, NodeId) {
         )
         .expect("a source");
     let c = g
-        .add(NodeKind::Colour, Occupant::Custom(text.to_owned()))
+        .add(NodeKind::Map, Occupant::Custom(text.to_owned()))
         .expect("a colour");
     g.connect(s, c, 0).expect("source to colour");
-    g.connect(c, COMBINER, 0).expect("colour to combiner");
+    g.connect(c, OUT, 0).expect("colour to OUT");
     (g, c)
 }
 
@@ -123,7 +123,7 @@ fn check_round_trip(damage: bool) {
     let params = &form
         .nodes
         .iter()
-        .find(|n| n.occupant != Occupant::None && n.kind == NodeKind::Colour)
+        .find(|n| n.occupant != Occupant::None && n.kind == NodeKind::Map)
         .expect("the colour")
         .params;
     assert_eq!(
@@ -441,7 +441,7 @@ fn check_note(accepts: &str) {
         )
         .expect("a source");
     let c = g
-        .add(NodeKind::Colour, Occupant::Custom(noting(accepts)))
+        .add(NodeKind::Map, Occupant::Custom(noting(accepts)))
         .expect("a colour");
     g.connect(sc, c, 0).expect("scalar");
     assert!(
@@ -480,12 +480,8 @@ fn check_description(port_unit: &str) {
              // @control g gradient \"G\"\n// @glyph gradient\nfn colour"
         )
     );
-    let d = describe(
-        NodeKind::Colour,
-        &Occupant::Custom(text),
-        &Default::default(),
-    )
-    .expect("described");
+    let d =
+        describe(NodeKind::Map, &Occupant::Custom(text), &Default::default()).expect("described");
     let lo = d.controls.iter().find(|c| c.uniform == "lo").expect("lo");
     assert_eq!(lo.pair.as_deref(), Some("hi"));
     assert_eq!(lo.soft, Some((0.0, 5.0)));
@@ -534,12 +530,8 @@ fn check_standing(read_spare: bool) {
     } else {
         DEAD_SPARE.to_owned()
     };
-    let s = standing(
-        NodeKind::Colour,
-        &Occupant::Custom(text),
-        &Default::default(),
-    )
-    .expect("standing");
+    let s =
+        standing(NodeKind::Map, &Occupant::Custom(text), &Default::default()).expect("standing");
     assert_eq!(s[0].matters, Matters::Now, "the ramp matters");
     assert_eq!(
         s[1].matters,
@@ -587,7 +579,7 @@ fn check_field_standing(reads_gain: bool) {
     // Pass criterion: the editor's standing of a node whose field is declared before its slider is no error, and says
     // the slider matters where the code reads it.
     let s = standing(
-        NodeKind::Colour,
+        NodeKind::Map,
         &Occupant::Custom(field_then_slider(reads_gain)),
         &Default::default(),
     )

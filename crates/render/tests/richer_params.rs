@@ -38,7 +38,7 @@ fn showing(text: &str) -> Vec<Node> {
             Occupant::Named(render::registry::ZERO.to_owned()),
             &[],
         ),
-        node(Kind::Colour, Occupant::Custom(text.to_owned()), &[Some(0)]),
+        node(Kind::Map, Occupant::Custom(text.to_owned()), &[Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("pass_through".into()),
@@ -660,7 +660,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 ";
 
 fn live(text: &str) -> Vec<bool> {
-    matters::shader(Kind::Colour, text)
+    matters::shader(Kind::Map, text)
         .unwrap_or_else(|e| panic!("{e}"))
         .never()
         .uniforms
@@ -912,7 +912,10 @@ fn check_no_new_words(extra: Option<&str>) {
             );
             continue;
         }
-        if id.ends_with("/field_ramp") {
+        if id.ends_with("/field_ramp")
+            || id.ends_with("/value_ramp")
+            || id.ends_with("/field_styles")
+        {
             assert!(
                 d.described.ports.is_empty()
                     && d.uniforms.iter().all(|u| !matches!(
@@ -1164,7 +1167,7 @@ fn check_whole_read_refused(with_field: bool) {
         "{field}// @uniform gain: f32 = 0.5 [0, 1]\n\
          fn colour(ctx: Ctx) -> vec3<f32> {{ let u = uniforms; return vec3<f32>(u.gain); }}\n"
     );
-    let refused = assemble::declaration(Kind::Colour, &Occupant::Custom(text)).is_err();
+    let refused = assemble::declaration(Kind::Map, &Occupant::Custom(text)).is_err();
     assert!(refused, "the whole read was not refused");
 }
 

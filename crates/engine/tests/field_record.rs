@@ -2145,19 +2145,14 @@ mod tile_and_lane_rendering {
         let stain = Stain::new(vec![
         node(Kind::Source, Occupant::Field("d_min".into()), &[]),
         node(
-            Kind::Colour,
+            Kind::Map,
             Occupant::Custom(
                 "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x, 0.0, 0.0); }"
                     .into(),
             ),
             &[Some(0)],
         ),
-        node(
-            Kind::Combiner,
-            Occupant::Named("pass_through".into()),
-            &[Some(1), None],
-        ),
-        node(Kind::Out, Occupant::None, &[Some(2)]),
+        node(Kind::Out, Occupant::None, &[Some(1)]),
     ])
         .unwrap_or_else(|e| panic!("{e}"));
         let fragment = assemble(&stain, Tier::FULL).unwrap_or_else(|e| panic!("{e}"));

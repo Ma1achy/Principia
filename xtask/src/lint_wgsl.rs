@@ -1,21 +1,20 @@
 //! `cargo xtask lint wgsl` — the WGSL traps of the fragment stage (render contract Part 5, "Unpack layer"; payload
-//! §6; REQ-RENDER-001, REQ-RENDER-083), checked over naga's IR. It parses and validates every WGSL file under
-//! `crates/render/frag/` ([`FRAG_DIR`]), generated or written by hand (R-351), and every WGSL file of the shared
+//! §6), checked over naga's IR. It parses and validates every WGSL file under
+//! `crates/render/frag/` ([`FRAG_DIR`]), generated or written by hand, and every WGSL file of the shared
 //! library under `crates/render/shaders/` ([`LIB_DIR`]): the generated prelude ([`PRELUDE`]) alone, and every other
 //! file there, which follows the prelude at assembly (render_gui_spec §10.1), as its continuation
-//! ([`check_fragment_after`]). The library's files are fragment-stage WGSL too, so the float rules hold there as well
-//! (applied per R-369, TASK-M1-03). A built-in occupant, a file under [`OCCUPANT_DIR`], is linted as the assembler
+//! ([`check_fragment_after`]). The library's files are fragment-stage WGSL too, so the float rules hold there as well.
+//! A built-in occupant, a file under [`OCCUPANT_DIR`], is linted as the assembler
 //! presents it: after the prelude, the other files of [`LIB_FILES`] and its `// @uniform` block declared as the
-//! struct `uniforms` ([`occupant_context`]; applied per R-369, TASK-M7-04); one of a slot that reads the stain's
-//! context ([`CONTEXT_SLOTS`]), after [`view_context`] and its `// @uniform` block, as a generated debug view is
-//! (applied per R-369, TASK-M1-10). The stain's context, a file under
+//! struct `uniforms` ([`occupant_context`]); one of a slot that reads the stain's
+//! context ([`CONTEXT_SLOTS`]), after [`view_context`] and its `// @uniform` block, as a generated debug view is.
+//! The stain's context, a file under
 //! [`STAIN_DIR`], is linted after the prelude, the other files of [`LIB_FILES`], the unpack layer and the read side,
 //! whose `SimState` it holds; a debug view, a file under [`DEBUG_VIEWS`], [`REDUCTION_VIEWS`] or [`DEBUG_OCCUPANTS`],
 //! generated or written by hand, after all of those and the stain's context, whose `Ctx` it reads, and its
-//! `// @uniform` block, as the assembler presents it ([`view_context`], [`uniform_block`]; applied per R-369,
-//! TASK-M1-08, TASK-M1-09, TASK-M1-12).
+//! `// @uniform` block, as the assembler presents it ([`view_context`], [`uniform_block`]).
 //!
-//! The occupant rules (render contract Part 4, "The occupant rules `cargo xtask lint wgsl` checks"; R-72; TASK-M1-15)
+//! The occupant rules (render contract Part 4, "The occupant rules `cargo xtask lint wgsl` checks")
 //! are the `occupant` module's: the shadow rule in every file; in a colour occupant ([`occupancy`]), a file under
 //! [`OCCUPANT_DIR`], a debug view's directory or [`RUNTIME_DIR`], the accessor-only rule, the chart, integrator and
 //! scheduler deny-list and the FTLE and ensemble guard, which a debug view and a source are held to for every sample
@@ -26,8 +25,8 @@
 //! an occupant that uses one where only a constant may stand has its guarded reads reported unchecked
 //! ([`check_occupant_after`]).
 //!
-//! In every one of those files it fails, naming the file, the line and the rule, and naming a bit-pattern test (R-343)
-//! as the fix, on the float checks fast-math (R-297) may optimise away, fold or break (R-351, R-352):
+//! In every one of those files it fails, naming the file, the line and the rule, and naming a bit-pattern test
+//! as the fix, on the float checks fast-math may optimise away, fold or break:
 //! - any use of `isinf` or `isnan`: naga's `IsInf` and `IsNan`, or a call to a function of either name
 //!   ([`Rule::IsInfNan`]);
 //! - a float comparison one of whose operands is an inf or NaN constant, a constant expression that evaluates to one
@@ -52,22 +51,22 @@
 //!   binding no other global shares, read only at a per-sample index (a function argument), as the `SimState` buffer
 //!   is; and no stored `SimState*` struct may hold a `vec4<u32>`, the read-side `SimState` (lowering Part 3a) holding
 //!   the word it read ([`Rule::WordBinding`]);
-//! - a buffer off R-343's bindings, the numbers of the ledger's one table ([`ledger::payload::bindings`]):
+//! - a buffer off the bindings, the numbers of the ledger's one table ([`ledger::payload::bindings`]):
 //!   `simstate_buffer: array<SimStateFTLE>` at `@group(1) @binding(0)` and `word_buffer: array<vec4<u32>>` at
 //!   `@group(1) @binding(1)`, each attribute equal to the generated `<PREFIX>_GROUP` and `<PREFIX>_BINDING` constants,
 //!   and no binding in group 0, the assembler's per-frame uniforms ([`Rule::Bindings`]);
 //! - a use of either buffer in any function but its one reader, the read side's generated `sample_read`
-//!   ([`Rule::SampleOnly`], R-343 as R-378 amends it);
+//!   ([`Rule::SampleOnly`]);
 //! - a load of a whole stored struct, `simstate_buffer[i]` loaded as one value rather than one member at a time
 //!   (`simstate_buffer[i].packed_a`), or the two buffers read at different arguments of one function, not the same
-//!   sample index ([`Rule::PerMember`], R-378). A word may be loaded whole, by a field that needs all four of its
+//!   sample index ([`Rule::PerMember`]). A word may be loaded whole, by a field that needs all four of its
 //!   components, or one component at a time; which components a field needs is the read side's own
 //!   (`ledger/tests/all/per_member_loads.rs` checks them on the compiled output).
 //!
 //! naga folds a call whose arguments are all constant before the IR is built, so the `extractBits` rule sees only
 //! calls on a runtime value, which every generated accessor's is (a parameter). The `enable` directive is not kept in
 //! the IR, so that rule reads the source's directives, comments stripped. A hand-written file is held to the float
-//! rules only: R-317's ban on `enable f16` covers the generated WGSL, so a hand-written file may use f16, and the
+//! rules only: the ban on `enable f16` covers the generated WGSL, so a hand-written file may use f16, and the
 //! validator is built with every capability, `SHADER_FLOAT16` among them. naga does not fold a `bitcast`, nor
 //! any constant expression over one (arithmetic, a math call, a component), so the float rules evaluate an operand's
 //! constant expression themselves, in f32 for f32 ([`constant_floats`]).
@@ -91,7 +90,7 @@ pub const GENERATED: &str = "crates/render/frag/generated/payload_unpack.wgsl";
 /// and reads its accessors and stored layouts, so it is linted as that file's continuation ([`check_read_side`]).
 pub const READ_SIDE_FILE: &str = "crates/render/frag/generated/read_side.wgsl";
 
-/// The fragment stage's WGSL: every `.wgsl` file under this directory, relative to the workspace root (R-351).
+/// The fragment stage's WGSL: every `.wgsl` file under this directory, relative to the workspace root.
 pub const FRAG_DIR: &str = "crates/render/frag";
 
 /// The fragment stage's shared library (render_gui_spec §10.1; gui_state_contract §3's `shaders/wgsl/lib/`): every
@@ -115,19 +114,19 @@ pub const LIB_FILES: &str = "crates/render/shaders/wgsl/lib";
 /// directory follows the read side at assembly and precedes the node functions.
 pub const STAIN_DIR: &str = "crates/render/shaders/wgsl/stain";
 
-/// The debug catalogue's generated views (`ledger::gen::catalogue::DIR`, RQ-219), relative to the workspace root:
+/// The debug catalogue's generated views (`ledger::gen::catalogue::DIR`), relative to the workspace root:
 /// each a colour occupant reading the stain's context.
 pub const DEBUG_VIEWS: &str = "crates/render/frag/debug/generated";
 
 /// The debug catalogue's generated reductions (`ledger::gen::catalogue::REDUCTIONS_DIR`): each vector field's direction
-/// cosines and the ternary masses, colour occupants that read `ctx` as the generated views do (TASK-M1-12).
+/// cosines and the ternary masses, colour occupants that read `ctx` as the generated views do.
 pub const REDUCTION_VIEWS: &str = "crates/render/frag/debug/reductions";
 
-/// The hand-written debug views, under the occupant directory's `debug/` (TASK-M1-12): colour occupants that read
+/// The hand-written debug views, under the occupant directory's `debug/`: colour occupants that read
 /// `ctx`, linted as the generated views are.
 pub const DEBUG_OCCUPANTS: &str = "crates/render/shaders/wgsl/frag/debug";
 
-/// The WGSL written at runtime, checked in (TASK-M1-15): colour occupants, the field ramps
+/// The WGSL written at runtime, checked in: colour occupants, the field ramps
 /// (`render::colour::field_ramp`) and the presets' occupants (`engine::presets`), kept equal to their writers by
 /// `crates/render/tests/runtime_wgsl.rs`, each read in the stain's context ([`view_context`]).
 pub const RUNTIME_DIR: &str = "crates/render/frag/runtime";
@@ -204,11 +203,11 @@ pub const EXCEPTIONS: [(&str, Rule); 13] = [
         Rule::SchedulerState,
     ),
     (
-        "crates/render/shaders/wgsl/frag/post/fallback_tint.wgsl",
+        "crates/render/shaders/wgsl/frag/recolour/fallback_tint.wgsl",
         Rule::SchedulerState,
     ),
     (
-        "crates/render/shaders/wgsl/frag/post/pending_hatch.wgsl",
+        "crates/render/shaders/wgsl/frag/recolour/pending_hatch.wgsl",
         Rule::SchedulerState,
     ),
     (
@@ -244,9 +243,9 @@ pub fn excepted(rel: &str, rule: Rule) -> bool {
         .any(|&(prefix, r)| r == rule && rel.starts_with(prefix))
 }
 
-/// The fix every float-rule finding names (R-343).
+/// The fix every float-rule finding names.
 pub const BIT_PATTERN_FIX: &str =
-    "fix: test the bit pattern instead (R-343), as `pa_d_min_is_unset` does: \
+    "fix: test the bit pattern instead, as `pa_d_min_is_unset` does: \
      `extractBits(w, 16u, 16u) == PA_D_MIN_UNSET`";
 
 /// The word buffer's global, and the `SimState` buffer's.
@@ -258,7 +257,7 @@ const SIMSTATE: &str = "SimState";
 /// The read-side `SimState` (lowering Part 3a): not stored, so the word may be one of its members.
 const READ_SIDE: &str = "SimState";
 
-/// The members that are vec2-grouped (R-86), and those every `SimState*` layout has.
+/// The members that are vec2-grouped, and those every `SimState*` layout has.
 const VEC2_GROUPED: [&str; 4] = ["r", "p", "r_sh", "p_sh"];
 const ALWAYS: [&str; 2] = ["r", "p"];
 
@@ -453,7 +452,7 @@ fn joined(parts: &[&str]) -> String {
     out
 }
 
-/// What precedes the stain's context at assembly (render contract Part 2; TASK-M1-04): the prelude, the other files of
+/// What precedes the stain's context at assembly (render contract Part 2): the prelude, the other files of
 /// [`LIB_FILES`] in sorted order, the unpack layer ([`GENERATED`]) and the read side ([`READ_SIDE_FILE`]).
 fn read_side_context(root: &Path) -> Result<String, String> {
     let mut parts = vec![read(root, PRELUDE)?];
@@ -555,7 +554,7 @@ fn lint_lib(root: &Path, accessors: &BTreeSet<String>) -> Result<Vec<FileReport>
                 .and_then(|context| check_occupant_after(&context, &source, occupancy, accessors))
         } else if let Some(k) = members.iter().position(|m| *m == path) {
             // A library file follows the prelude and the library's other files at assembly, so it may call theirs
-            // (TASK-M7-08: `palette.wgsl` reads `present.wgsl`'s Okabe–Ito table and `colour_space.wgsl`'s OKLab).
+            // (`palette.wgsl` reads `present.wgsl`'s Okabe–Ito table and `colour_space.wgsl`'s OKLab).
             let mut context = prelude.clone();
             for (j, file) in library.iter().enumerate() {
                 if j != k {
@@ -580,10 +579,13 @@ fn lint_lib(root: &Path, accessors: &BTreeSet<String>) -> Result<Vec<FileReport>
 
 /// The slots whose occupants read the stain's context, `ctx` (render contract Part 1): a built-in occupant under one
 /// of these directories of [`OCCUPANT_DIR`] is linted as a generated debug view is, after [`view_context`] and its
-/// `// @uniform` block (applied per R-369, TASK-M1-10: `colour/outcome_state.wgsl` reads `ctx.sample`; and per
-/// R-369, TASK-M1-15: a source, `fn source(ctx: Ctx) -> Field`, reads it too). A combiner reads no context, and is
-/// linted after [`occupant_context`].
-pub const CONTEXT_SLOTS: [&str; 4] = ["colour", "brightness", "post", "source"];
+/// `// @uniform` block (`colour/outcome_state.wgsl` reads `ctx.sample`, and a source,
+/// `fn source(ctx: Ctx) -> Field`, reads it too). Every shipped slot function takes a
+/// `Ctx` (a combiner or a maths node reads `ctx.inputs`), so every directory is listed; a file under any other
+/// directory is linted after [`occupant_context`], where `Ctx` is not in scope.
+pub const CONTEXT_SLOTS: [&str; 7] = [
+    "colour", "value", "recolour", "source", "combiner", "constant", "math",
+];
 
 /// What precedes a built-in occupant's `source` when it is linted, as the assembler presents a node (render contract
 /// Part 2; gui_state_contract §3): the prelude, the `library` files after it, then the occupant's `// @uniform` block,
@@ -1231,7 +1233,7 @@ fn constant(module: &Module, name: &str) -> Option<u32> {
     }
 }
 
-/// R-343's bindings, from the ledger's table: each buffer a storage global of its type at its group and binding, each
+/// The bindings, from the ledger's table: each buffer a storage global of its type at its group and binding, each
 /// number equal to the generated constant, and no global bound in group 0.
 fn bindings(module: &Module) -> Vec<Finding> {
     let mut found = Vec::new();
@@ -1298,7 +1300,7 @@ fn bindings(module: &Module) -> Vec<Finding> {
     found
 }
 
-/// Each function or entry point but a buffer's one reader that uses the buffer (R-343, R-378: both buffers are read
+/// Each function or entry point but a buffer's one reader that uses the buffer (both buffers are read
 /// only by the read side's generated `sample_read(i)`).
 fn sample_only(module: &Module) -> Vec<Finding> {
     let table = ledger::payload::unpack_bindings();
@@ -1348,7 +1350,7 @@ fn buffer<'m>(module: &'m Module, function: &Function, e: Handle<Expression>) ->
         .filter(|n| *n == SIMSTATE_BUFFER || *n == WORD_BUFFER)
 }
 
-/// R-378's per-member reads: no load of a whole element of `simstate_buffer`, a stored struct, where the read side
+/// The per-member reads: no load of a whole element of `simstate_buffer`, a stored struct, where the read side
 /// loads one member at a time; and in each function, both buffers indexed by the same argument, the sample index.
 fn per_member(module: &Module) -> Vec<Finding> {
     let mut found = Vec::new();
@@ -1398,9 +1400,9 @@ fn per_member(module: &Module) -> Vec<Finding> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The float rules (R-351, R-352): isinf/isnan, inf or NaN constants, self-comparisons and finite-max stand-ins.
+// The float rules: isinf/isnan, inf or NaN constants, self-comparisons and finite-max stand-ins.
 
-/// binary16's largest finite value (dd_generation_root §3.8's `f16_finite_max`), a stand-in for +inf (R-352).
+/// binary16's largest finite value (dd_generation_root §3.8's `f16_finite_max`), a stand-in for +inf.
 const F16_FINITE_MAX: f64 = 65504.0;
 
 /// A float rule's finding at `span`'s line in `source`.
@@ -2744,7 +2746,7 @@ fn shared(space: AddressSpace) -> bool {
     }
 }
 
-/// The variables `statement`, in a function over `arena`, may write (R-352's "store"): a store's or an atomic's
+/// The variables `statement`, in a function over `arena`, may write (a "store"): a store's or an atomic's
 /// pointer; each pointer a call is given that its callee may write through, and every global its callee may write,
 /// before it returns (`summaries`, by function, from [`summaries`]); and, for a statement that waits on or hands
 /// control to other invocations (a barrier, `workgroupUniformLoad`, a ray-pipeline call), every global another
@@ -3072,7 +3074,7 @@ impl Timeline {
 }
 
 /// Whether `a` and `b` are the same value: the same expression, or structurally equal expressions over the same
-/// leaves, each pair of loads reading the same place with no store to its variable between them (R-352), as the
+/// leaves, each pair of loads reading the same place with no store to its variable between them, as the
 /// expression `at` uses them.
 fn same(
     arena: &Arena<Expression>,

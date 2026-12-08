@@ -1,20 +1,22 @@
 //! The stain canvas's edits, driven with egui's pointer and key events through the app on the mock, read back from the
 //! contract's stain graph (render_gui_spec Part II §4, §6, §7; colour_composition §4.1):
 //!
-//! - `stain_canvas_typed_wiring`: a wire dragged from an out-port attaches where the in-port's type is its own and is
-//!   refused where it is not, the graph and its history as they were (§6); while it is dragged, the in-ports of its type
-//!   are highlighted and the rest dimmed; released on empty canvas, it opens a menu of only the nodes with an in-port of
-//!   its type, and a pick adds that node there, wired, as one undoable edit.
-//! - `stain_remove_undo`: Delete on the brightness node sets it to None and draws it ghosted where it was; its Restore
-//!   puts back the graph as it was; undo and redo step over both, one `SetField` each; Delete on the combiner is
-//!   refused; a second Delete removes the ghost.
+//! - `stain_canvas_typed_wiring`: a wire dragged from an out-port attaches wherever the graph's rules take it (not into
+//!   its own node or one upstream of it, which would loop), whatever its type: a wire that does not fit its port is a
+//!   problem of the graph, the port reading as unwired, never a refusal; while it is dragged, the in-ports that take it
+//!   are highlighted and the rest dimmed; released on empty canvas, it opens a menu of only the nodes with an in-port
+//!   of its type, and a pick adds that node there, wired, as one undoable edit.
+//! - `stain_remove_undo`: Delete on a map node sets it to None and draws it ghosted where it was; its Restore puts back
+//!   the graph as it was; undo and redo step over both, one `SetField` each; Delete on `OUT` is refused; a second
+//!   Delete removes the ghost.
 //!
-//! - `wire_drag_filter`, `wire_remove`, `node_palette`, `subtype_morph`: a vec3 wire dragged off a pin dims the f32
-//!   and field in-ports and opens a menu of posts only; both gestures that remove a wire; the right-click palette; and
-//!   a categorical field wired into a gradient colour node, which morphs its editor and flags what it cannot hold.
+//! - `wire_drag_filter`, `wire_remove`, `node_palette`, `subtype_morph`: a wire dragged off a pin dims the in-ports the
+//!   graph refuses and opens a menu of the nodes with an in-port of its type; both gestures that remove a wire; the
+//!   right-click palette; and a categorical field wired into a gradient colour node, which morphs its editor and flags
+//!   what it cannot hold.
 //!
-//! The expected outcomes come from §6's table (a wire attaches iff the out-port's type is the in-port's), not from the
-//! graph's own rules. gui takes no dependency on validation, so each check's control runs in its test through
+//! The expected outcomes come from the graph's rule for a wire (no loop) and the palette's rule for its menu (an
+//! in-port of the wire's type), restated here, not read from the graph's own code. gui takes no dependency on validation, so each check's control runs in its test through
 //! [`rejects`]: the same check, on the outcome a GUI with the fault would leave, must fail. Nothing here needs a GPU: the
 //! mock runs with no canvas.
 
@@ -27,13 +29,13 @@ use gui::app::App;
 use gui::capture::{FORMAT, PIXELS_PER_POINT, SIZE};
 use gui::headless::{Headless, Name};
 use gui::layout::Layout;
-use gui::mock::stain::{default_graph, COMBINER};
+use gui::mock::stain::{default_graph, COMBINER, OUT};
 use gui::mock::MockEngine;
 use gui::side::{EngineSide, MockSide};
 use gui::stain::canvas::{Drawn, TITLE_H};
 use gui::stain::{palette, Regions};
 
-/// The mock's nodes (`gui::mock::stain::default_graph`): its two sources, its colour and its brightness.
+/// The mock's nodes (`gui::mock::stain::default_graph`): its two sources, its palette map and its fade map.
 const OUTCOME: NodeId = NodeId(2);
 const FATE: NodeId = NodeId(3);
 const PALETTE: NodeId = NodeId(4);
@@ -211,25 +213,45 @@ fn feeding(g: &StainGraph, to: NodeId, port: u32) -> Option<NodeId> {
         .map(|w| w.from)
 }
 
-/// §6's rule, the oracle: a wire of type `from` attaches to an in-port of type `to` iff the two are one type.
+/// The menu's rule, the oracle: a wire of type `from` is offered the nodes with an in-port of its own type.
 fn attaches(from: PortType, to: PortType) -> bool {
     from == to
 }
 
-/// While a wire of type `ty` is dragged on `rig`, every in-port of the mock's graph is highlighted iff §6 says the
-/// wire attaches there. The mock's graph has no wire a cycle or the backbone would refuse among these, so §6 alone
-/// decides.
-fn check_highlights(rig: &Rig, ty: PortType) {
+/// The nodes upstream of `id` in `g`: those that feed it, directly or through others.
+fn upstream(g: &StainGraph, id: NodeId) -> std::collections::BTreeSet<NodeId> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut stack = vec![id];
+    while let Some(at) = stack.pop() {
+        for w in g.wires().into_iter().filter(|w| w.to == at) {
+            if seen.insert(w.from) {
+                stack.push(w.from);
+            }
+        }
+    }
+    seen
+}
+
+/// While a wire is dragged from `from` on `rig`, every in-port of the mock's graph is highlighted iff the graph takes
+/// the wire there: a wire into its own node or one upstream of it would close a loop, and every other in-port takes it,
+/// whatever the types.
+fn check_highlights(rig: &Rig, from: NodeId) {
     let g = rig.graph();
+    let refused = {
+        let mut r = upstream(&g, from);
+        r.insert(from);
+        r
+    };
     let mut seen = 0;
     for n in g.nodes() {
-        for (port, &t) in g.in_ports(n.id).expect("ports").iter().enumerate() {
+        for port in 0..g.in_ports(n.id).expect("ports").len() {
             let takes = rig.app.stain.canvas.takes(n.id, port as u32);
             assert_eq!(
                 takes,
-                Some(attaches(ty, t)),
-                "in-port {port} of node {} ({t:?}) under a {ty:?} wire",
-                n.id.0
+                Some(!refused.contains(&n.id)),
+                "in-port {port} of node {} under a wire from node {}",
+                n.id.0,
+                from.0
             );
             seen += 1;
         }
@@ -249,26 +271,22 @@ fn check_wired(before: &StainGraph, after: &StainGraph, from: NodeId, to: NodeId
     assert_eq!(rest(before), rest(after), "no other wire moved");
 }
 
-fn check_unchanged(before: &StainGraph, after: &StainGraph) {
-    assert_eq!(before, after, "a refused wire leaves the graph as it was");
-}
-
 #[test]
 fn stain_canvas_typed_wiring() {
     let mut rig = Rig::new();
     let g0 = rig.graph();
 
-    // A field wire, from the outcome source onto the brightness's field in-port, which the fate source feeds now: the
-    // same type, so it attaches, replacing the wire there (§6, last write wins).
+    // A field wire, from the outcome source onto the fade's field in-port, which the fate source feeds now: it attaches,
+    // replacing the wire there (last write wins).
     let (from, to) = (rig.out_port(OUTCOME), rig.in_port(FADE, 0));
     rig.hold(from, to);
     assert!(
         rig.app.stain.canvas.wiring().is_some(),
         "the press on an out-port drags a wire"
     );
-    check_highlights(&rig, PortType::Field);
-    rejects("a field wire's highlights read as an f32 wire's", || {
-        check_highlights(&rig, PortType::F32)
+    check_highlights(&rig, OUTCOME);
+    rejects("the highlights of a wire from the combiner", || {
+        check_highlights(&rig, COMBINER)
     });
     rig.release(to);
     let g1 = rig.graph();
@@ -277,27 +295,57 @@ fn stain_canvas_typed_wiring() {
         check_wired(&g0, &g0, OUTCOME, FADE, 0)
     });
 
-    // An f32 wire, from the brightness onto the combiner's colour in-port, a vec3: refused, the wire snapping back.
+    // An f32 wire, from the fade onto the combiner's colour in-port, a vec3: it attaches, a value read as a grey, and
+    // the graph has no problem with it.
     let (from, to) = (rig.out_port(FADE), rig.in_port(COMBINER, 0));
     rig.hold(from, to);
-    check_highlights(&rig, PortType::F32);
+    check_highlights(&rig, FADE);
     rig.release(to);
     let g2 = rig.graph();
-    check_unchanged(&g1, &g2);
-    rejects("the accepted wire's graph", || check_unchanged(&g0, &g1));
-    let note = rig.app.stain.canvas.note.clone().unwrap_or_default();
-    assert!(
-        note == "f32 → vec3: types differ",
-        "the refusal says why: {note:?}"
+    check_wired(&g1, &g2, FADE, COMBINER, 0);
+    assert_eq!(
+        g2.problems().expect("the graph lowers"),
+        [],
+        "a value is a grey"
+    );
+    assert_eq!(
+        rig.app.stain.canvas.note, None,
+        "nothing is refused: no reason is given"
     );
     assert!(
         rig.app.stain.canvas.wiring().is_none(),
-        "the wire snapped back"
+        "the wire was dropped"
     );
 
-    // The refused wire made no history: one undo goes back past the accepted wire to the start.
+    // A vec3 wire, from the palette onto the fade's field in-port: it attaches too, and the graph says the wire does not
+    // fit its port, which reads as unwired.
+    let (from, to) = (rig.out_port(PALETTE), rig.in_port(FADE, 0));
+    rig.hold(from, to);
+    check_highlights(&rig, PALETTE);
+    rig.release(to);
+    let g3 = rig.graph();
+    check_wired(&g2, &g3, PALETTE, FADE, 0);
+    let problems = g3.problems().expect("the graph lowers");
+    assert_eq!(
+        problems.len(),
+        1,
+        "the wire that does not fit: {problems:?}"
+    );
+    assert_eq!(
+        (problems[0].wants, problems[0].got),
+        (PortType::Field, PortType::Vec3)
+    );
+    rejects("the graph before the mismatch", || {
+        assert_eq!(g2.problems().expect("the graph lowers").len(), 1)
+    });
+
+    // Each accepted wire is one step of history.
     rig.undo();
-    assert_eq!(rig.graph(), g0, "one undo undoes the one accepted wire");
+    assert_eq!(rig.graph(), g2, "one undo undoes the mismatched wire");
+    rig.undo();
+    assert_eq!(rig.graph(), g1, "one undo undoes the grey wire");
+    rig.undo();
+    assert_eq!(rig.graph(), g0, "one undo undoes the field wire");
     rig.redo();
     assert_eq!(rig.graph(), g1, "redo puts it back");
 
@@ -354,8 +402,7 @@ fn stain_canvas_typed_wiring() {
     let pick = offered
         .iter()
         .find(|(e, _)| {
-            e.kind == NodeKind::Brightness
-                && offered.iter().filter(|(o, _)| o.name == e.name).count() == 1
+            e.kind == NodeKind::Map && offered.iter().filter(|(o, _)| o.name == e.name).count() == 1
         })
         .map(|(e, port)| (e.clone(), *port))
         .expect("a brightness node takes a field");
@@ -392,11 +439,11 @@ fn stain_canvas_typed_wiring() {
     );
 }
 
-/// Node `id` is in `g`, a brightness node holding None, the fate source still wired into it: removed to None, its
+/// Node `id` is in `g`, a map node holding None, the fate source still wired into it: removed to None, its
 /// topology kept (colour_composition §4.1: "occupants are switched off, never structurally deleted").
 fn check_none(g: &StainGraph, id: NodeId) {
     let n = g.node(id).expect("the removed node is still in the graph");
-    assert_eq!(n.kind, NodeKind::Brightness);
+    assert_eq!(n.kind, NodeKind::Map);
     assert_eq!(n.occupant, Occupant::None, "removing it sets None");
     assert_eq!(feeding(g, id, 0), Some(FATE), "the wire into it is kept");
 }
@@ -404,7 +451,7 @@ fn check_none(g: &StainGraph, id: NodeId) {
 /// The frame's names show node `id` ghosted: its title reads None, its Restore drawn.
 fn check_ghost_drawn(names: &[Name]) {
     assert!(
-        names.iter().any(|n| n.name == "brightness · None"),
+        names.iter().any(|n| n.name == "map · None"),
         "the ghost's title reads None"
     );
     assert!(
@@ -463,15 +510,12 @@ fn stain_remove_undo() {
     rig.redo();
     assert_eq!(rig.graph(), g1, "redo removes again");
 
-    // Delete on the combiner is refused, with why; the graph and its history as they were.
-    rig.click(rig.title(COMBINER));
+    // Delete on OUT is refused, with why; the graph and its history as they were.
+    rig.click(rig.title(OUT));
     rig.key(Key::Delete);
-    assert_eq!(rig.graph(), g1, "the combiner refuses");
+    assert_eq!(rig.graph(), g1, "OUT refuses");
     let note = rig.app.stain.canvas.note.clone().unwrap_or_default();
-    assert!(
-        note.contains("the combiner stays"),
-        "the refusal says why: {note:?}"
-    );
+    assert!(note.contains("OUT stays"), "the refusal says why: {note:?}");
 
     // A second Delete on the ghost removes it: its consumer's in-port reads None.
     rig.click(rig.title(FADE));
@@ -481,7 +525,7 @@ fn stain_remove_undo() {
     assert_eq!(
         feeding(&g3, COMBINER, 1),
         None,
-        "the combiner's brightness reads None"
+        "the combiner's second input reads None"
     );
     rig.undo();
     assert_eq!(rig.graph(), g1, "undo brings the ghost back");
@@ -499,8 +543,8 @@ fn stain_remove_undo() {
     assert_eq!(n.occupant, Occupant::None, "the colour is None");
 }
 
-/// A Delete of several nodes at once is one edit: the colour or brightness among them set to None, the source removed,
-/// the combiner refused with why, the rest still made.
+/// A Delete of several nodes at once is one edit: the map among them set to None, the source removed, `OUT` refused
+/// with why, the rest still made.
 #[test]
 fn stain_remove_undo_a_selection_is_one_edit() {
     use gui::stain::canvas::{resolve, Ask, Canvas};
@@ -514,14 +558,14 @@ fn stain_remove_undo_a_selection_is_one_edit() {
             "the brightness is None"
         );
         assert!(g.node(OUTCOME).is_none(), "the source is removed");
-        assert!(g.node(COMBINER).is_some(), "the combiner stays");
+        assert!(g.node(OUT).is_some(), "OUT stays");
         assert_eq!(
             feeding(g, PALETTE, 0),
             None,
             "the removed source's consumer reads None"
         );
     };
-    let ask = Ask::Delete([COMBINER, OUTCOME, FADE].into_iter().collect());
+    let ask = Ask::Delete([OUT, OUTCOME, FADE].into_iter().collect());
     let edit = resolve(ask, &g0, &mut c).expect("the rest are made");
     let Edit::Render(RenderField::StainGraph(g1)) = edit.edit else {
         unreachable!("a stain edit writes the graph");
@@ -530,10 +574,7 @@ fn stain_remove_undo_a_selection_is_one_edit() {
     check(&g1);
     rejects("the graph before", || check(&g0));
     let note = c.note.clone().unwrap_or_default();
-    assert!(
-        note.contains("the combiner stays"),
-        "the refusal is said: {note:?}"
-    );
+    assert!(note.contains("OUT stays"), "the refusal is said: {note:?}");
     assert!(
         c.removed.contains_key(&FADE),
         "what the brightness held is kept for its Restore"
@@ -543,10 +584,10 @@ fn stain_remove_undo_a_selection_is_one_edit() {
         "a removed node keeps nothing"
     );
 
-    // The combiner alone: refused, no edit.
+    // OUT alone: refused, no edit.
     let mut c = Canvas::default();
     c.place(&g0);
-    let refused = resolve(Ask::Delete([COMBINER].into_iter().collect()), &g0, &mut c);
+    let refused = resolve(Ask::Delete([OUT].into_iter().collect()), &g0, &mut c);
     assert!(refused.is_none(), "no edit");
     assert!(c.note.is_some(), "with why");
 }
@@ -688,12 +729,12 @@ fn port_radius(shapes: &[egui::Shape], at: Pos2) -> Option<f32> {
         .reduce(f32::max)
 }
 
-/// While an f32 wire is dragged, the combiner's brightness in-port, which takes it, is drawn larger than its colour
-/// in-port, which does not; with no wire dragged they are drawn alike.
+/// While a wire is dragged from the fade, the combiner's second in-port, which takes it, is drawn larger than the fade's
+/// own in-port, which the graph refuses (it would loop); with no wire dragged they are drawn alike.
 #[test]
 fn stain_canvas_typed_wiring_highlights_are_drawn() {
     let mut rig = Rig::new();
-    let (colour, brightness) = (rig.in_port(COMBINER, 0), rig.in_port(COMBINER, 1));
+    let (colour, brightness) = (rig.in_port(FADE, 0), rig.in_port(COMBINER, 1));
     let shapes_now = |rig: &mut Rig, at: Pos2| {
         let out = rig.frame(vec![Event::PointerMoved(at)]);
         let mut all = Vec::new();
@@ -705,8 +746,8 @@ fn stain_canvas_typed_wiring_highlights_are_drawn() {
     let check = |shapes: &[egui::Shape]| {
         let (c, b) = (port_radius(shapes, colour), port_radius(shapes, brightness));
         let (c, b) = (
-            c.expect("the colour port drawn"),
-            b.expect("the brightness port drawn"),
+            c.expect("the refused port drawn"),
+            b.expect("the accepting port drawn"),
         );
         assert!(
             b > c * 1.2,
@@ -772,7 +813,7 @@ fn stain_remove_undo_the_inspector_of_none() {
     let after = rig.names();
     let has = |names: &[Name], text: &str| names.iter().any(|n| n.name == text);
     let check = |names: &[Name]| {
-        assert!(has(names, "Brightness · None"), "the title reads None");
+        assert!(has(names, "Map · None"), "the title reads None");
         assert!(
             has(names, "Restore Late fade"),
             "Restore names what it brings back"
@@ -816,58 +857,37 @@ fn empty_point(rig: &Rig) -> Pos2 {
     at
 }
 
-/// Pass criterion, from §6 and §7: while a vec3 wire is dragged, no f32 or field in-port takes it, and the combiner's
-/// colour in-port, the one vec3 in-port it can reach, does.
-fn check_vec3_targets(rig: &Rig) {
-    let g = rig.graph();
-    let mut dimmed = 0;
-    for n in g.nodes() {
-        for (port, &t) in g.in_ports(n.id).expect("ports").iter().enumerate() {
-            let takes = rig.app.stain.canvas.takes(n.id, port as u32);
-            if t != PortType::Vec3 {
-                assert_eq!(
-                    takes,
-                    Some(false),
-                    "in-port {port} of node {} ({t:?})",
-                    n.id.0
-                );
-                dimmed += 1;
-            }
-        }
-    }
-    assert!(
-        dimmed >= 3,
-        "the f32 and field in-ports were read ({dimmed})"
-    );
-    assert_eq!(
-        rig.app.stain.canvas.takes(COMBINER, 0),
-        Some(true),
-        "the combiner's colour in-port takes a vec3"
-    );
-}
-
-/// Pass criterion: every entry offered is a post node with a vec3 in-port at the port given, and none is a source, a
-/// colour or a brightness node, which take a field.
+/// Pass criterion: every entry offered has a vec3 in-port at the port given, and none is a source, which has no in-port.
 fn check_vec3_menu(offered: &[(palette::Entry, u32)]) {
     assert!(!offered.is_empty(), "the menu offers something");
     for (e, port) in offered {
-        assert_eq!(e.kind, NodeKind::Post, "{} is not a post node", e.name);
+        assert_ne!(e.kind, NodeKind::Source, "{} takes no wire", e.name);
         assert_eq!(e.ins.get(*port as usize).copied(), Some(PortType::Vec3));
     }
 }
 
 #[test]
-fn wire_drag_filter_a_vec3_wire_dims_the_rest_and_offers_posts() {
+fn wire_drag_filter_a_wire_dims_what_the_graph_refuses_and_offers_what_takes_its_type() {
     let mut rig = Rig::new();
     let empty = empty_point(&rig);
     rig.hold(rig.out_port(PALETTE), empty);
     assert!(rig.app.stain.canvas.wiring().is_some());
-    check_vec3_targets(&rig);
-    // The control: the targets of a field wire, whose f32 in-ports it dims but whose field in-ports it takes.
-    let mut field = Rig::new();
-    field.hold(field.out_port(OUTCOME), empty);
-    rejects("a field wire's targets read as a vec3 wire's", || {
-        check_vec3_targets(&field)
+    check_highlights(&rig, PALETTE);
+    assert_eq!(
+        rig.app.stain.canvas.takes(PALETTE, 0),
+        Some(false),
+        "the palette's own in-port would loop"
+    );
+    assert_eq!(
+        rig.app.stain.canvas.takes(COMBINER, 0),
+        Some(true),
+        "the combiner's in-port takes a vec3"
+    );
+    // The control: the targets of a wire from the combiner, which refuses its upstream's in-ports as well.
+    let mut other = Rig::new();
+    other.hold(other.out_port(COMBINER), empty);
+    rejects("a combiner wire's targets read as a palette wire's", || {
+        check_highlights(&other, PALETTE)
     });
     rig.release(empty);
     let menu = rig.app.stain.canvas.menu.clone().expect("the menu opened");
@@ -876,14 +896,19 @@ fn wire_drag_filter_a_vec3_wire_dims_the_rest_and_offers_posts() {
     let all = palette::entries(&content);
     let offered = palette::accepting(all.clone(), PortType::Vec3);
     check_vec3_menu(&offered);
-    let posts = all
+    let takers = all
         .iter()
-        .filter(|e| e.kind == NodeKind::Post && e.ins.contains(&PortType::Vec3))
+        .filter(|e| e.kind != NodeKind::Source && e.ins.contains(&PortType::Vec3))
         .count();
     assert_eq!(
         offered.len(),
-        posts,
-        "every post with a vec3 in-port is offered"
+        takers,
+        "every node with a vec3 in-port is offered"
+    );
+    assert!(
+        offered.iter().any(|(e, _)| e.kind == NodeKind::Combiner)
+            && offered.iter().any(|(e, _)| e.kind == NodeKind::Map),
+        "the menu holds combiners and maps"
     );
     let fields = palette::accepting(all, PortType::Field);
     rejects("the menu of a field wire", || check_vec3_menu(&fields));
@@ -1012,7 +1037,7 @@ fn wire_remove_a_click_on_a_head_keeps_the_wire_and_a_redirect_is_one_edit() {
 }
 
 /// Pass criterion: the right-click palette lists, under their headings, every source field by the picker's groups,
-/// then the colour, brightness and post shaders in the inspector's order; no entry is a combiner, OUT or a whole graph.
+/// then the map, combiner, constant and maths shaders in the inspector's order; no entry is OUT or a whole graph.
 fn check_palette(entries: &[palette::Entry], content: &gui::stain::Content) {
     use gui::stain::controls::{field_groups, field_label};
     let fields = engine::contract::stain::assembled::source_fields().expect("fields");
@@ -1034,7 +1059,12 @@ fn check_palette(entries: &[palette::Entry], content: &gui::stain::Content) {
         sources, want,
         "every ctx field, by group, in the picker's order"
     );
-    for kind in [NodeKind::Colour, NodeKind::Brightness, NodeKind::Post] {
+    for kind in [
+        NodeKind::Map,
+        NodeKind::Combiner,
+        NodeKind::Constant,
+        NodeKind::Math,
+    ] {
         let names: Vec<&str> = entries
             .iter()
             .filter(|e| e.kind == kind)
@@ -1052,10 +1082,8 @@ fn check_palette(entries: &[palette::Entry], content: &gui::stain::Content) {
         );
     }
     assert!(
-        entries
-            .iter()
-            .all(|e| !matches!(e.kind, NodeKind::Combiner | NodeKind::Out)),
-        "the fixed nodes are not offered"
+        entries.iter().all(|e| e.kind != NodeKind::Out),
+        "OUT is not offered"
     );
     let first_other = entries
         .iter()
@@ -1085,7 +1113,7 @@ fn node_palette_lists_the_sources_by_group_and_the_library_loads_whole_graphs() 
     rejects("a palette in the wrong order", || {
         check_palette(&shuffled, &content)
     });
-    // The library is not a node source: each row loads a whole graph, with its combiner and OUT.
+    // The library is not a node source: each row loads a whole graph, with OUT.
     let graphs: Vec<&StainGraph> = content.graphs.iter().flatten().collect();
     assert!(!graphs.is_empty(), "the library holds graphs");
     for g in graphs {
@@ -1113,7 +1141,7 @@ fn node_palette_right_click_opens_it_and_a_pick_adds_an_unwired_node() {
     rig.click(empty + vec2(250.0, 0.0));
     assert_eq!(rig.app.stain.canvas.add_menu, None);
     rig.right_click(empty);
-    let titles = ["Colour", "Brightness", "Post", "Source · Time"];
+    let titles = ["Map", "Combiner", "Constant", "Maths", "Source · Time"];
     for t in titles {
         assert!(rig.shows(t), "the heading {t} is listed");
     }
@@ -1159,15 +1187,15 @@ fn node_palette_right_click_opens_it_and_a_pick_adds_an_unwired_node() {
     assert_eq!(rig.graph(), before, "one undo removes the node");
 }
 
-/// The first colour shader whose controls hold a gradient.
+/// The first map shader whose controls hold a gradient.
 fn gradient_colour(content: &gui::stain::Content) -> Occupant {
     use engine::contract::stain::describe::{describe, Control};
     content
         .choices
         .iter()
-        .filter(|c| c.slot == NodeKind::Colour)
+        .filter(|c| c.slot == NodeKind::Map)
         .find(|c| {
-            describe(NodeKind::Colour, &c.occupant, &Default::default()).is_ok_and(|d| {
+            describe(NodeKind::Map, &c.occupant, &Default::default()).is_ok_and(|d| {
                 d.controls
                     .iter()
                     .any(|k| matches!(k.control, Control::Gradient(_)))
@@ -1207,7 +1235,7 @@ fn subtype_morph_a_categorical_field_on_a_gradient_node() {
     let content = rig.app.side().stain_content().expect("content");
     let mut g = rig.graph();
     let node = g
-        .add(NodeKind::Colour, gradient_colour(&content))
+        .add(NodeKind::Map, gradient_colour(&content))
         .expect("added");
     g.connect(FATE, node, 0).expect("a scalar field");
     rig.app.set_field(engine::contract::set_field::SetField {

@@ -322,7 +322,7 @@ fn check_declared(swatches: &[outcome::Swatch], variant: &[outcome::Swatch]) {
 fn outcome_palette_swatches_are_the_occupants_params() {
     check_declared(&*SWATCHES, &*outcome::OKLAB_UNIFORM);
     assert_eq!(
-        render::registry::named(render::assemble::Kind::Colour, outcome::name())
+        render::registry::named(render::assemble::Kind::Map, outcome::name())
             .ok()
             .map(|e| e.source.as_str()),
         Some(outcome::source()),

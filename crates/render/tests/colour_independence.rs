@@ -420,7 +420,7 @@ mod colour_independence_ranked {
 
     /// The closing post of greyscale and hue mode as the requirement has it: a `decode_failed` sample draws the canvas
     /// background, every other colour passed on.
-    const BLANK_POST: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+    const BLANK_POST: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
         if (ctx.sample.state == 5u) { return canvas_background(); }
         return rgb;
     }
@@ -575,7 +575,7 @@ mod colour_independence_ranked {
     /// invalid pattern, which the requirement takes out of the outcome class: a control of
     /// `independence_modes_are_section_4_1_and_rank_failures_zero`.
     #[cfg(feature = "controls")]
-    const STYLES_POST: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+    const STYLES_POST: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
         let s = ctx.sample.state;
         if (s == 5u) { return canvas_background(); }
         if (s == 3u) { return debug_not_yet(ctx.frag_xy); }
@@ -607,9 +607,9 @@ mod colour_independence_ranked {
     fn greyscale_with(leak: f32) -> Mode {
         Mode {
             name: "greyscale",
-            colour: Occupant::None,
+            colour: Occupant::Custom(super::modes::WHITE.to_owned()),
             brightness: Occupant::Custom(format!(
-                "{RANK}fn brightness(ctx: Ctx) -> f32 {{ handles_validity();
+                "{RANK}fn value(ctx: Ctx) -> f32 {{ handles_validity();
         return (f32(qa_rank(ctx)) + 0.5) / {K}.0 + {leak:?} * f32(ctx.sample.t_end_step % 2u);
     }}
     "
@@ -654,8 +654,8 @@ mod colour_independence_ranked {
                 Occupant::Custom(ZERO_SOURCE.to_owned()),
                 vec![],
             ),
-            node(Kind::Colour, mode.colour.clone(), vec![Some(0)]),
-            node(Kind::Brightness, mode.brightness.clone(), vec![Some(0)]),
+            node(Kind::Map, mode.colour.clone(), vec![Some(0)]),
+            node(Kind::Map, mode.brightness.clone(), vec![Some(0)]),
             node(
                 Kind::Combiner,
                 Occupant::Named("replace_l".to_owned()),
@@ -665,9 +665,9 @@ mod colour_independence_ranked {
         let mut last = 3;
         if let Some(post) = &mode.post {
             nodes.push(node(
-                Kind::Post,
+                Kind::Map,
                 Occupant::Custom(post.clone()),
-                vec![Some(3)],
+                vec![Some(3), Some(0)],
             ));
             last = 4;
         }

@@ -9,12 +9,12 @@
 // @glyph name
 
 // The value the view shows: `S/(step_count · dt_macro)`, NaN at `step_count = 0`.
-fn value(ctx: Ctx) -> f32 {
+fn view_value(ctx: Ctx) -> f32 {
     let n = ctx.sample.t_end_step;
     return select(canonical_nan(), ctx.sample.S / (f32(n) * ctx.params.dt_macro), n > 0u);
 }
 
 fn colour(ctx: Ctx) -> vec3<f32> {
     handles_validity();
-    return dbg_sentinel(value(ctx), ctx.frag_xy);
+    return dbg_sentinel(view_value(ctx), ctx.frag_xy);
 }

@@ -8,11 +8,11 @@
 // @glyph name
 
 // The value the view shows: the completed revolutions.
-fn value(ctx: Ctx) -> f32 {
+fn view_value(ctx: Ctx) -> f32 {
     return f32(orbit_count(ctx.sample.theta));
 }
 
 fn colour(ctx: Ctx) -> vec3<f32> {
     handles_validity();
-    return dbg_sentinel(value(ctx), ctx.frag_xy);
+    return dbg_sentinel(view_value(ctx), ctx.frag_xy);
 }

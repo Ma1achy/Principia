@@ -21,8 +21,7 @@ use crate::side::{EngineSide, RealSide};
 use crate::stain::catalogue::{grouped, told_apart, FIELD, PRESETS};
 use crate::stain::{library as drawer, Content, CHOICE_IDS, GROUP_IDS, ROW_IDS};
 
-/// The start graph's nodes: the combiner, the source of `state` and the outcome palette.
-const COMBINER: NodeId = NodeId(0);
+/// The start graph's nodes: the source of `state` and the outcome palette, into `OUT`.
 const SOURCE: NodeId = NodeId(2);
 const PALETTE: NodeId = NodeId(3);
 
@@ -101,9 +100,10 @@ fn the_content_is_the_assemblers_and_the_registrys() {
     let entries = library().expect("the library");
     for kind in [
         NodeKind::Source,
-        NodeKind::Colour,
+        NodeKind::Map,
         NodeKind::Combiner,
-        NodeKind::Post,
+        NodeKind::Constant,
+        NodeKind::Math,
     ] {
         let mut want: Vec<(Occupant, String)> = Vec::new();
         if kind == NodeKind::Source {
@@ -261,7 +261,7 @@ fn the_library_is_the_registry_and_none_of_it_is_dropped() {
 #[test]
 fn every_graph_the_library_loads_assembles() {
     for e in library().expect("the library") {
-        let view = e.id == "colour/outcome_state" || (e.debug && e.slot == NodeKind::Colour);
+        let view = e.id == "colour/outcome_state" || (e.debug && e.slot == NodeKind::Map);
         assert_eq!(e.graph.is_some(), view, "{}", e.id);
         if let Some(Err(why)) = e.graph.as_ref().map(|g| assemble(g, TIER)) {
             panic!("{}: {why}", e.id);
@@ -282,19 +282,19 @@ fn every_graph_the_library_loads_assembles() {
 #[test]
 fn a_choice_is_one_undoable_set_field_that_reaches_the_code() {
     let (mut app, mut h) = real_stain();
-    select(&mut app, &mut h, COMBINER);
+    select(&mut app, &mut h, PALETTE);
     let (g0, d0, rows) = (graph(&app).clone(), depth(&app), app.console().len());
     let c0 = content(&mut app);
-    click(&mut h, &mut app, "Replace-L");
+    click(&mut h, &mut app, "Chazy status");
     let _ = h.frame(&mut app, Vec::new());
     let replaced = |g: &StainGraph| {
-        g.node(COMBINER).map(|n| &n.occupant) == Some(&Occupant::Named("replace_l".into()))
+        g.node(PALETTE).map(|n| &n.occupant) == Some(&Occupant::Named("chazy_status_map".into()))
     };
     check_one_edit((&g0, d0, rows), &app, replaced);
     let g1 = graph(&app).clone();
     let c1 = content(&mut app);
     check_content(Some(c1.clone()), &g1);
-    assert!(c1.code.contains("replace_l_lab("), "{}", c1.code);
+    assert!(c1.code.contains("chazy_status_code("), "{}", c1.code);
     rejects("an edit that does not reach the code", || {
         check_content(Some(c0), &g1)
     });
@@ -369,8 +369,8 @@ fn with_auto_recompile_off_an_edit_waits_for_recompile() {
     let (mut app, mut h) = real_stain();
     let g0 = graph(&app).clone();
     click(&mut h, &mut app, "auto-recompile");
-    select(&mut app, &mut h, COMBINER);
-    click(&mut h, &mut app, "Replace-L");
+    select(&mut app, &mut h, PALETTE);
+    click(&mut h, &mut app, "Chazy status");
     let _ = h.frame(&mut app, Vec::new());
     let g1 = graph(&app).clone();
     assert_ne!(g1, g0);
@@ -489,17 +489,20 @@ fn a_param_edit_assembles_nothing_and_an_occupant_swap_does() {
     });
 }
 
-/// The start state's stain is the outcome stain, its one colour the outcome palette.
+/// The start state's stain is the outcome stain, its one map the outcome palette, drawn straight into `OUT`.
 #[test]
 fn the_real_app_opens_on_the_outcome_stain() {
     let check = |g: &StainGraph| {
         let colours: Vec<&Occupant> = g
             .nodes()
-            .filter(|n| n.kind == NodeKind::Colour)
+            .filter(|n| n.kind == NodeKind::Map)
             .map(|n| &n.occupant)
             .collect();
         assert_eq!(colours, [&Occupant::Named("outcome_state".into())]);
-        assert!(!g.nodes().any(|n| n.kind == NodeKind::Brightness));
+        assert!(
+            !g.nodes().any(|n| n.kind == NodeKind::Combiner),
+            "the palette goes straight to OUT"
+        );
     };
     check(&start().1.stain_graph);
     rejects("the mock's stain", || {
