@@ -55,7 +55,7 @@ Selection: a Run window switch and `--stand-in` on capture. Until the march land
 4. **Motion** (TASK-M5-25). Camera velocity, prefetch along the pan and zoom direction, coarse cover while moving, refine after a debounce, zoom toward the cursor (the new edit), stale backdrop with blur.
 5. **The real march** (March PR 3). `Field<D>` becomes the `TileSource`; the stand-in default and adapters go (TASK-M5-21's live set and promotion belong to that plan).
 
-6. **Overlays on the overlay pass** (after the line engine, #269, merges). Tile debug views (bounds, texel grid, address, level, queue rank, in-flight, cancelled, cache state) are Overlays-menu toggles drawn by the overlay pass from the planner's `Plan` and `DrawList`, never stain nodes; the egui `tile_overlay.rs` drawing goes. One PR also removes the "Boundary lines" Post node (`EDGE_LINE` and `edge_line.wgsl`) from the stain graph, its menu toggle taking its place. PRs 1 to 4 keep the egui overlay until then.
+6. **Overlays on the overlay pass** (after the line engine, #269, merges). Tile debug views (bounds, texel grid, address, level, queue rank, in-flight, cancelled, cache state) are toggles in a Debug group of the one Overlays menu (no separate Lines menu), drawn by the overlay pass from the planner's `Plan` and `DrawList`, never stain nodes; the egui `tile_overlay.rs` drawing goes. One PR also removes the "Boundary lines" Post node (`EDGE_LINE` and `edge_line.wgsl`) from the stain graph, its toggle taking its place in the same menu. PRs 1 to 4 keep the egui overlay until then.
 
 Spine first, so the march plan's `side.rs` rewrite lands on the seam and does not rewrite the same lines twice.
 
