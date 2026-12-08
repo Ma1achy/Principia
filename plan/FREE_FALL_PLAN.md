@@ -204,8 +204,9 @@ formula, at equal and 3:4:5 masses) and against `shape.rs` and `config.rs`. All 
 
 Each part leaves the tests green and is pushed on its own.
 
-**Part A — the field can decode a non-latent chart (the big one).**
-`Marcher` and `Cpu` decode through a small trait (`decode(sample) → DecodeOut`) instead of `Quad<Latent<f32>>`; `SliceChart` for
+**Part A — the chart side of the one-march decode seam (builds on one-march PR 1, #291, once it is on main).**
+PR 1 adds `Dispatch`/`Lanes`/`Slot` and leaves the decode latent-only; Part A is the chart half of that seam, not a second rewrite of
+`Marcher`: a decode trait (`decode(sample) → DecodeOut`) that the march calls above the dispatch, replacing `Quad<Latent<f32>>`; `SliceChart` for
 `ThirdBody<f32>` (the `UniformChart` and `ThirdBodyDefaults` already exist); the sim key names the chart (`Chart` gains an id and the
 masses; the contract's canonical record, its conformance test and the golden JSON change with it, no old files kept). Latent stays
 bit-identical (its picture goldens do not move: criterion, not hope). Size: a large part; touches `field.rs`, `first_slice.rs`,
@@ -219,14 +220,13 @@ trace places on either chart; at ρ = 0 `plane_at` is not finite → unplaced �
 preset (masses → `ThirdBody` chart over the 1.5 window; window constant), `landmarks(m) → Vec<Landmark { kind, name, at, n }>`
 (collision points and L± from `kernel::shape::landmarks`, Euler by the quintic). GUI: picker entry named "free-fall plane" next to the
 six latent pairs, three mass fields, a Home that returns to the 1.5 window; a sixteenth Overlays toggle "landmarks (free-fall
-plane)" in the Chart group (`Overlays`, `store.rs`, `TOGGLES`, `GROUPS`, `SHORTCUT_KEYS`, `flag`), drawn by the GUI as small marks and
-labels like `clamped_marks.rs`, and greyed out on a chart with no landmarks. Wired to the real front end (`gui/src/real`); the mock's
+plane)" in the Chart group (`Overlays`, `store.rs`, `TOGGLES`, `GROUPS`, `SHORTCUT_KEYS`, `flag`), drawn through the line-engine overlay pass (section 15), not painted by the GUI,
+and greyed out on a chart with no landmarks. Wired to the real front end (`gui/src/real`); the mock's
 picker gets the same entry only because its tests read the same menu.
 **Part E — the render and the PR's screenshots** (section 8).
 
-Not built: the "Chart position" stain node; Save view as chart on a curved free-fall view (refused with the existing "refuses this
-parent" path until the parent has `ParentParams`); eq. 3 velocities in the picker (the Region D preset keeps them); GPU live field for
-this chart (the CPU field is the one rendered).
+Not built: the "Chart position" stain node as a colour node (the state-map placement it needs, section 16, is built); eq. 3 velocities
+in the picker (the Region D preset keeps them). The GPU live field **is** in scope (section 14).
 
 ## 6. Tests
 
@@ -285,8 +285,8 @@ libm or `kernel::Real`.
   address alone). The spine's removal of `MAX_TILES` helps zooming out to the whole sphere; today's cap shows the block around the
   centre and blanks the rest. No conflict in code with our PR (we touch neither `tile/grid.rs` nor `tile/cache.rs`).
 - **One march:** `Field<D: Dispatch>` keeps decode above the dispatch seam, so our decode trait in Part A is that seam's chart half.
-  Our `Marcher` change and one-march PR 1 both rewrite the `Marcher` struct: whichever merges second resolves it. **Pick: ours first**,
-  because it is smaller and the one-march PR 1 is described as a rewrite; I will merge main in and re-run.
+  **Decided: build on #291.** The build starts from main once PR 1 has merged, so Part A is the chart side of its seam and there is no
+  second rewrite of `Marcher`.
 - **PR #280:** only the `rows` arm in `edge/table.rs`; nothing built on its types.
 
 ## 8. Edges, infinity, and a trace that reaches ρ → 0
@@ -344,3 +344,102 @@ libm or `kernel::Real`.
 The chart's decode, WGSL decode, encode read-back, authoring descriptor, pair registration, region-D preset, lens window, eight
 paper frames, the stereographic identity test (random masses), edge-corner tests, I = 1 test, the signed-half test, round-trip tests,
 the t = 0 collision pass and its tests, the outcome palette, the Overlays plumbing, the line engine, the lifetime map example.
+
+## 12. Owner rulings (decoder, identity test, ring)
+
+- **Pixel = body 3's position at any masses.** Decoder note: w = λ/ρ = (u − δ) + iv with δ = (m₂ − m₁)/(2(m₁ + m₂)) (the owner's
+  1-based masses; the code's `offset(m)` is the same number 0-based). At equal masses δ = 0 and the pixel is the offset itself.
+- **Stereographic identity test (owner's test 1):** ζ = √(μ_λ/μ_ρ)·((u − δ) + iv), compared with tanα·e^{iβ} of the decoded shape.
+  Control arm: the same test with δ dropped. It must **fail at 3:4:5 masses and pass at m₁ = m₂** (both asserted, in the same test
+  function; the passing half proves the control only bites through δ). This replaces the "factor 1" control for this purpose; the
+  n₂/n₃ swap control stays. Home: `kernel/tests/region_d_plane.rs` next to `check_stereographic`.
+- **The ring.** Past the radius where bodies 1 and 2 start within `r_coll`, every pixel is a 1–2 collision at t = 0, reported by the
+  ordinary t = 0 collision pass like any other, and a trace breaks there. Test (engine, `field.rs` or `field_record.rs`): a pixel just
+  outside the ring (radius measured, not assumed: r₁₂ = √6/√(1+|ζ|²) at equal masses, so |w| ≈ 2×10³ at the default `r_coll`) has outcome
+  collision-at-t = 0 with the 1–2 pair id; control arm: a pixel just inside the ring must **not** be a t = 0 collision. The
+  radius is solved from the shared constant, and the pass criterion is written before the run.
+
+## 13. Edges and extension: an unbounded affine plane with one point at infinity
+
+- Axes: both u and v are Affine to ±∞ (`edge/table.rs` row: Affine, Clamp offered; no Wrap, Repeat, PoleCrossing, Unfold or Saturate).
+  The extension past any finite window is the same formula, so there is nothing to declare beyond Affine. `validate` is Valid everywhere.
+- The one missing point is ∞ (the 1–2 collision). It is not a pixel at any finite zoom; the pixels with |w| past the ring (section 12)
+  are the neighbourhood of it and are one flat t = 0 collision colour. Nothing is Blank: the guard is the collision outcome, not a mask.
+- **Zooming out to cover the whole sphere:** the sphere is the plane plus ∞, so a window of half-width H shows the sphere minus a cap
+  of radius ≈ 1/H about ∞; the ring is only reached at H ≈ 10³. It needs **no new edge kind and no second chart**: only the f32
+  tile coordinates must stay exact (the spine's signed lattice is exact at any level) and the window must allow half-width to ~10⁴
+  (checked in the zoom-limit constant, not changed unless the measurement says so). The far field is dominated by the ring colour; the
+  picture of "the whole sphere" is the shape-sphere chart's job (the latent chart reaches ζ = 0 and ∞ only as z_α → ∓∞).
+  Open measurement, reported not blocked on: a render at H = 10³ to show the ring is where the section 12 test says.
+
+## 14. GPU live field (in scope)
+
+The WGSL decode of `ThirdBody` exists, so the GPU path is the same decode trait as Part A on the GPU side of one-march's seam. It lands
+with one-march PR 2 if that has merged, or in this build's second PR (section 17) if not. The pass criterion is CPU/GPU agreement
+within the stated tolerance of the existing field-agreement test (a new `ThirdBody` row in the existing GPU test file, with its control:
+the same test with the GPU masses perturbed must fail). `kernel-wgsl` should stay green (no kernel decode change); if kernel-translated
+code does change, it is left red and said in the PR body.
+
+## 15. Landmarks and the equator through the line-engine overlay pass
+
+- Drawn by the line engine, toggled from the Overlays menu (`explore/overlays_menu.rs` → `Overlays` in `render_state.rs` → `app.rs:1969`
+  → `lines.rs:449`); the GUI paints nothing itself.
+- The line engine has only CPU polylines: no point marker. Needed primitive: a `Marker` model type (position in chart units, glyph
+  kind, size in points, optional label), a glyph tessellation in `render/src/lines/draw.rs` (ring, cross and disc, drawn like a stroke
+  so it shares the pass's ordering and clipping), free-text label placement (today a label is always a numeric value), and a style in
+  `Library`. Test: marker lands at the pixel the chart's own forward map gives (control: offset by one marker radius must fail).
+- The equator v = 0 is an ordinary polyline; collision points, Lagrange and Euler points are markers. At unequal masses the landmarks
+  move (Euler by the quintic); the equator stays v = 0.
+
+## 16. State map end to end
+
+1. A pixel (u, v) → `ThirdBody::decode` (w = (u − δ) + iv, canonical, I = 1, at rest) → a state. 2. The march → a later state.
+3. Placement: `place()` with a new `Leaving for ThirdBody` (in `project.rs`; shown mask 0, since ThirdBody's ρ→0 is the only exit),
+   through `ByKind for ThirdBody` (`by_kind.rs:774`, unclamped signed `plane_at`). ρ = 0 is non-finite → unplaced → the trace breaks and
+   the existing ring marks the exit. Before `Leaving` exists, `ThirdBody` can only use the nearest-point route (`Nearest`).
+4. Hover (`hover/path.rs:233`) takes the chart generically so a trace places on either chart; the four results of a projection (on the
+   chart, left the chart, past a bounded edge — none here, undetermined) all have a defined reading.
+5. **Chart position node** (`principia_state_map.md`, SM11): not built for any chart; the build does not add the stain node. What it
+   would need from this chart is exactly steps 3–4, which are built, so the node is purely a colour-pipeline job, not a chart job.
+Test: encode then decode round trip within f64 tolerance at 4 ε (existing `region_d_native.rs` pattern), control: a different mass.
+
+## 17. Registry, repetition, morphing, saving, and build split
+
+**Repetition (#280, planned as if merged).** `Repetition::none()` on u and v (not repeating; no mirror, no pole). The chart has a
+symmetry group (S₃ × reflection at equal masses; only the reflection v → −v at unequal masses) but #280's `Repetition` is per axis and 1D,
+so a 2D symmetry is **not declarable** and none is declared; mirrors are not used for reuse yet, so v → −v is not exploited either.
+A reuse type for 2D symmetry is a separate future piece (out of scope, noted for the owner).
+
+**Registry row.** `ThirdBody` becomes the last entry of `kernel::chart::REGISTRY` (a digest row, an `edge/table.rs` row, a saved-chart
+parent index, and the pair rows in `chart_authoring/registry.rs`).
+
+**Morphing and the homotopy system.**
+- A chart takes part in a morph through the single `Leaves::decode` returning a signed state (`blend.rs:73-77`); the blend is per block:
+  μ_k = ln(m_k/m₀) linear, n̂ on the great circle, momenta linear, ends exact, `M01_TINY` guard. So a path between the free-fall plane
+  and the latent chart (or another saved chart) exists with **no new code in `path/`**, once it has `ChartLeaves`.
+  `ChartLeaves` needs `KernelMap::of(&ThirdBody)` (the registry row) and refuses a tilted curved view (`blend.rs:144`), unchanged here.
+- **ζ = tanα·e^{iβ} as a based homotopy with a closed-form frame family: not claimed.** No closed-form based homotopy exists between any two
+  charts in the repo; the only based path is the numerical offset-form locked blend (`anchor.rs`). The latent chart reaches α only through the
+  sigmoid, with ζ = 0 and ∞ at z_α → ∓∞, so a based morph anchored at the Euler point ζ = 0 is **impossible** (Theorem 7: both ends must
+  contain the anchor). The anchor must be a regular point (or use the sliding anchor, Theorem 8, with the retraction onto the latent
+  chart's image). Delivered: the numerical locked blend, with tests in `path_lock.rs` (the existing `RegionDLeaves` workaround there is
+  replaced by the registered chart).
+- **Lock and anchor across a switch.** `Segment::locked_switch` needs `a.anchor` (15 words) and the target's leaves; with `ThirdBody`
+  registered, `anchor::nearest` works for it as a kernel chart end. The GUI's switch under a lock still takes `chart_switch`'s labelled
+  jump (`plan/KNOWN.md`: leaves are missing in the gui adapter); wiring that adapter for both directions is part of Part D.
+- **Save view as chart.** `ParentParams for ThirdBody` (words: m[3], q[4], centre[2], half[2] = 11 ≤ `SAVED_PARENT_WORDS` = 20), so a
+  saved curved chart may have this chart as parent instead of being refused; `SliderSpan` and the tilt target spans are added for it, and
+  hidden coordinates 2..8 (q̄ components and the two mass offsets) are checked against the saved-tilt chain limit. Test: save, load,
+  equal state words; control: change one parent word and the equality fails.
+- **Masses in a morph.** Masses blend in μ = ln(m_k/m₀) like any other chart: two free-fall planes of different masses morph through
+  the intermediate masses (the pixel stays body 3's position at the morph's masses); the chart's masses are parameters of each end, not
+  blended parameters.
+
+**"Adding a chart" checklist** (goes into `docs/design/principia_chart_composition.md` in the build PR): every chart declares its edges
+(`edge/table.rs`), its repetition (`Repetition` per axis, or none), a registry row, how it takes part in a morph (`Leaves`/`KernelMap`,
+and `ParentParams` if it can be a saved parent), its state map (`ByKind` + `Leaving`), its overlays (landmarks, equator), its picker
+entry, CPU and GPU decode with an agreement test, and the tests with controls.
+
+**Build split (ordered PRs, one at a time).** PR 1: Parts A, B (the chart in the march on the CPU, registry, edges, sim key), with tests
+1, 2 and the ring test. PR 2: Part C and the GPU field (or in one-march PR 2), tests 3–5. PR 3: Part D (picker, marker primitive,
+overlays, morph/save wiring) and Part E (the render and screenshots). The plan file rides with PR 1; PR #294 is closed when PR 1 opens.
