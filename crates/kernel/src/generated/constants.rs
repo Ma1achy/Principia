@@ -142,6 +142,12 @@ pub const SAVED_PARENT_WORDS: usize = 20;
 /// The register's `saved_oblique_words`: a saved oblique chart, in doubles (R-475 L4).
 pub const SAVED_OBLIQUE_WORDS: usize = 25;
 
+/// The register's `saved_again_levels`: how many later levels a saved curved chart carries.
+pub const SAVED_AGAIN_LEVELS: usize = 2;
+
+/// The register's `saved_level_words`: one later level, in doubles.
+pub const SAVED_LEVEL_WORDS: usize = 10;
+
 /// The register's `sinc_cut` = 0.25 squared: at `r² <` this the shape sphere's f32 sinc takes its series (R-696).
 pub const SINC_CUT2_F32: f32 = 0.0625;
 

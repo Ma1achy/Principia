@@ -20,19 +20,15 @@ use crate::decode::Decoded;
 use crate::generated::links::{LinkParams, LinkReal, Selection};
 use crate::payload::PayloadReal;
 
-/// The hidden offsets of one pixel: `dx` added to the hidden coordinate `x`, and with two targets `dy` to `y`.
+/// The hidden offsets of one pixel: up to four, each `d[i]` added to the hidden coordinate `ids[i]`. An unused slot
+/// names no coordinate (`u32::MAX`) with offset zero. Two slots naming one coordinate add: a chain of saved tilts
+/// whose levels share a target is one sum there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shift<R> {
-    /// `τ₁`'s target.
-    pub x: u32,
-    /// Its offset, in its own units.
-    pub dx: R,
-    /// `τ₂`'s target.
-    pub y: u32,
-    /// Its offset, added only with two targets.
-    pub dy: R,
-    /// Whether `y` is a second target.
-    pub two: bool,
+    /// The hidden coordinates the offsets go to.
+    pub ids: [u32; 4],
+    /// Each offset, in its coordinate's own units.
+    pub d: [R; 4],
 }
 
 /// `x` at the float `F`, rounded, `±∞` past its range, NaN kept: a cast between floats takes every value.
@@ -42,38 +38,64 @@ pub(super) fn narrow<R: Float, F: Float>(x: R) -> F {
 }
 
 impl<R: Float> Shift<R> {
+    /// The offsets `d` on the coordinates `ids`.
+    #[inline]
+    pub fn new(ids: [u32; 4], d: [R; 4]) -> Self {
+        Shift { ids, d }
+    }
+
+    /// One offset `dx` on `x`.
+    #[inline]
+    pub fn one(x: u32, dx: R) -> Self {
+        Shift {
+            ids: [x, u32::MAX, u32::MAX, u32::MAX],
+            d: [dx, R::zero(), R::zero(), R::zero()],
+        }
+    }
+
+    /// A tilt's two offsets: `dx` on `x`, and where `two` also `dy` on `y`; with one target `y` is ignored.
+    #[inline]
+    pub fn pair(x: u32, dx: R, y: u32, dy: R, two: bool) -> Self {
+        Shift {
+            ids: [x, if two { y } else { u32::MAX }, u32::MAX, u32::MAX],
+            d: [dx, if two { dy } else { R::zero() }, R::zero(), R::zero()],
+        }
+    }
+
     /// The same offsets at the float `F`, rounded, as a chart's own precision reads them; `±∞` past `F`'s range.
     #[inline]
     pub(super) fn at_precision<F: Float>(&self) -> Shift<F> {
         Shift {
-            x: self.x,
-            dx: narrow(self.dx),
-            y: self.y,
-            dy: narrow(self.dy),
-            two: self.two,
+            ids: self.ids,
+            d: [
+                narrow(self.d[0]),
+                narrow(self.d[1]),
+                narrow(self.d[2]),
+                narrow(self.d[3]),
+            ],
         }
     }
 
-    /// No offset: its targets name no coordinate (`u32::MAX`), so [`shift_controls`] and a chart's own physical
+    /// No offset: its slots name no coordinate (`u32::MAX`), so [`shift_controls`] and a chart's own physical
     /// coordinates take it with no arithmetic.
     #[inline]
     pub fn none() -> Self {
         Shift {
-            x: u32::MAX,
-            dx: R::zero(),
-            y: u32::MAX,
-            dy: R::zero(),
-            two: false,
+            ids: [u32::MAX; 4],
+            d: [R::zero(); 4],
         }
     }
 }
 
-/// One hidden coordinate's value `z`, index `k`, with `shift`'s offsets added where it is a target.
+/// One hidden coordinate's value `z`, index `k`, with `shift`'s offsets added where it is a target, in slot order,
+/// each slot read by a literal index (gpu_determinism_note rule 5).
 #[inline]
 pub(super) fn shifted<R: Float>(z: R, k: u32, shift: &Shift<R>) -> R {
-    let z = if shift.x == k { z + shift.dx } else { z };
-    if shift.two && shift.y == k {
-        z + shift.dy
+    let z = if shift.ids[0] == k { z + shift.d[0] } else { z };
+    let z = if shift.ids[1] == k { z + shift.d[1] } else { z };
+    let z = if shift.ids[2] == k { z + shift.d[2] } else { z };
+    if shift.ids[3] == k {
+        z + shift.d[3]
     } else {
         z
     }

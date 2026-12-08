@@ -52,6 +52,27 @@
 //!   (the offsets left in the record) fails (3)'s `d0`; an untilt that folds the slice and leaves the window moves the
 //!   pinned pixel (3); a record cleared by unlock gives the centred lock no offset (4); a later pinned tilt that starts
 //!   from the old `d0`, after it was folded, moves the pinned pixel (5).
+//! - `saved_chart_wide_*` (a chain of tilts, `R·R′·R″`), criteria written before the first run, none moved after:
+//!   (1) *Four hidden coordinates*: two Lean each axis levels with two targets each, on distinct coordinates, about
+//!   off-centre pivots, place every pixel of a 9 × 9 grid where the test's own trig composes them
+//!   (`sin`/`cos` of the stored angles, nothing from `TiltSpec`), the chart point and each offset within `1e-14`.
+//!   Control: the levels composed in the other order. (2) *A shared target*: two single tilts into one coordinate about
+//!   one pivot place every pixel as the one tilt by the sum of the angles does (`Pivoted`), within `1e-14`: the later
+//!   offset goes through the earlier tilt. Control: the later offset added beside the earlier one's. (3) *Area weight and
+//!   flag*: one level is `TiltSpec`'s own, bit for bit, in weight, `normal_zero`, strip and image; two orthonormal levels
+//!   on distinct targets weigh 1 within `1e-14`; a chain whose levels share a target, one of them Lean with one
+//!   target, weighs what the placement's own columns give (`|m_u × m_v|` from placed differences) within `1e-12`;
+//!   a chain whose last level is at Lean's corner weighs exactly 0 and is `ray-degenerate`; a near-corner chain
+//!   (`90°` and `89.9°`) is neither. Refused in words: a fifth hidden coordinate; two spans on one coordinate; a later
+//!   tilt into the target of a corner level or of a skewed Lean level. Control: the near-corner chain claimed degenerate.
+//!   (4) *Repeats*: a chain that turns `a` into a hidden coordinate and leaves `b` in the plane has `normal_zero` `[false,
+//!   true]`, its strip along `t`; over the spherical map the counted total of a 10 × 10 window is the number of pixels
+//!   the test's own placement keeps inside `[0,1]²` (40), the rest repeats; an untilted chain's exponential-map total is
+//!   the chart's own. Control: every pixel counted. (5) *Saved again*: a sphere view tilted, saved, tilted again and saved
+//!   again reads back from its words equal, and reopened at zero tilt places every grid pixel bit for bit as the tilted
+//!   saved view does; a third save works and a fourth is refused. Control: a save that drops the later level.
+//!   (6) *Edits*: a saved curved chart pans and zooms, its definition's words unchanged; a saved oblique chart's pan is
+//!   refused in words. Control: a pan that moves the saved centre changes the words.
 //! - `curved_tilt_frames`: the curved tilt family's interior frames, its record round trip, and a non-finite angle
 //!   refused (its criterion beside it).
 
@@ -59,8 +80,12 @@ use crate::path_shim;
 use crate::path_support;
 
 use engine::contract::sim_config::Window;
+use engine::path::chain::{Chain, Link, Pixel};
+use engine::path::saved::Level;
 use engine::path::saved::Saved;
-use engine::path::{held_k, CurvedTilt, Map, Segment, SliderSpan, View, NU0_SPAN};
+use engine::path::{
+    held_k, CurvedTilt, Map, PathError, Pivoted, Segment, SliderSpan, View, LATENT_SPAN, NU0_SPAN,
+};
 use engine::path::{TiltMap, TiltSpec};
 use kernel::chart::construction::{HELD_K, HELD_LZ, NU0};
 use kernel::chart::hidden::{Shift, Tiltable};
@@ -239,13 +264,7 @@ fn check_pivot(record: Record) {
         .decode_shifted::<Defaults, f64>(
             pivot.point[0],
             pivot.point[1],
-            &Shift {
-                x: MASS,
-                dx: pivot.d0[0],
-                y: MASS,
-                dy: pivot.d0[1],
-                two: false,
-            },
+            &Shift::pair(MASS, pivot.d0[0], MASS, pivot.d0[1], false),
             &LinkParams::DEFAULT,
         )
         .ic;
@@ -1253,7 +1272,7 @@ fn check_released(variant: OffCentre) {
     assert_ne!(inherited, [0.0, 0.0], "the centred lock inherits no offset");
     assert_eq!(
         bits2(inherited),
-        bits2([shift.dx, shift.dy]),
+        bits2([shift.d[0], shift.d[1]]),
         "the centred lock's offsets are not the placed ones"
     );
     let read = |k: u32| chart.frozen().get(k as usize).copied();
@@ -1266,3 +1285,539 @@ fn check_released(variant: OffCentre) {
         "the centre pixel moved after the untilt",
     );
 }
+
+// ── saved_chart_wide ──────────────────────────────────────────────────────────────────────────────────────────────
+
+fn lean2(tau1: f64, tau2: f64, x: u32, y: u32) -> TiltSpec {
+    TiltSpec {
+        tau1,
+        tau2,
+        map: TiltMap::Lean,
+        x,
+        y,
+    }
+}
+
+fn lean1(tau1: f64, tau2: f64, x: u32) -> TiltSpec {
+    TiltSpec {
+        tau1,
+        tau2,
+        map: TiltMap::Lean,
+        x,
+        y: x,
+    }
+}
+
+/// A saved level of `spec` about `centre`, at the latent controls' slider span.
+fn level(spec: TiltSpec, centre: [f64; 2]) -> Link {
+    Link::saved(&Level {
+        tilt: spec,
+        centre,
+        span: [LATENT_SPAN, LATENT_SPAN],
+    })
+}
+
+/// The window points of a 9 × 9 grid.
+fn points() -> Vec<[f64; 2]> {
+    (0..9)
+        .flat_map(|j| (0..9).map(move |i| [0.05 + 0.1 * f64::from(i), 0.05 + 0.1 * f64::from(j)]))
+        .collect()
+}
+
+/// The offset a placement gives the hidden coordinate `k`, zero where it names none.
+fn offset(shift: &Shift<f64>, k: u32) -> f64 {
+    shift
+        .ids
+        .iter()
+        .zip(&shift.d)
+        .filter(|(id, _)| **id == k)
+        .map(|(_, d)| *d)
+        .sum()
+}
+
+/// One Lean two-target level by the test's own trig: the window point `w` about `c` goes to
+/// `c + (cos τ₁ Δu, cos τ₂ Δv)` with offsets `span·(sin τ₁ Δu, sin τ₂ Δv)`.
+fn lean2_by_hand(tau: [f64; 2], c: [f64; 2], w: [f64; 2]) -> ([f64; 2], [f64; 2]) {
+    let (t1, t2) = (tau[0].to_radians(), tau[1].to_radians());
+    let (du, dv) = (w[0] - c[0], w[1] - c[1]);
+    (
+        [c[0] + t1.cos() * du, c[1] + t2.cos() * dv],
+        [LATENT_SPAN * t1.sin() * du, LATENT_SPAN * t2.sin() * dv],
+    )
+}
+
+fn check_four(swapped: bool) {
+    let (spec1, c1) = (lean2(20.0, -35.0, 6, 7), [0.4, 0.6]);
+    let (spec2, c2) = (lean2(15.0, 25.0, 2, 3), [0.3, 0.7]);
+    let chain = Chain::new(&[level(spec1, c1), level(spec2, c2)]).expect("four coordinates");
+    assert_eq!(chain.len(), 2);
+    for w in points() {
+        let (p, shift) = chain.place(w[0], w[1]);
+        let (inner, off2) = lean2_by_hand([15.0, 25.0], c2, w);
+        let (want, off1) = match swapped {
+            false => lean2_by_hand([20.0, -35.0], c1, inner),
+            true => lean2_by_hand([20.0, -35.0], c2, inner),
+        };
+        for (got, want) in p.iter().zip(&want) {
+            assert!(
+                (got - want).abs() < 1e-14,
+                "the composed chart point is {got}, not {want}, at {w:?}"
+            );
+        }
+        let wants = [(6, off1[0]), (7, off1[1]), (2, off2[0]), (3, off2[1])];
+        for (k, want) in wants {
+            let got = offset(&shift, k);
+            assert!(
+                (got - want).abs() < 1e-14,
+                "the composed offset on {k} is {got}, not {want}, at {w:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn saved_chart_wide_four_coordinates() {
+    check_four(false);
+}
+
+negative_control!(
+    saved_chart_wide_four_coordinates,
+    "the levels about the wrong centre must not place as the composition does",
+    expected = "the composed chart point is",
+    check_four(true)
+);
+
+fn check_shared(beside: bool) {
+    let (a, b) = (30.0, 25.0);
+    let c = [0.35, 0.6];
+    let chain = Chain::new(&[level(sheet(a, 0.0, 6), c), level(sheet(b, 0.0, 6), c)])
+        .expect("two tilts into one coordinate");
+    let one = Pivoted::new(&sheet(a + b, 0.0, 6), c, c, [-0.0, -0.0], [LATENT_SPAN; 2]);
+    for w in points() {
+        let (p, shift) = chain.place(w[0], w[1]);
+        let want = one.place(w[0], w[1]);
+        let mut got_offset = offset(&shift, 6);
+        if beside {
+            // The later tilt's offset added beside the earlier one's, not through it.
+            let du = w[0] - c[0];
+            let inner = c[0] + b.to_radians().cos() * du;
+            got_offset =
+                LATENT_SPAN * (a.to_radians().sin() * (inner - c[0]) + b.to_radians().sin() * du);
+        }
+        for (g, x) in p.iter().zip(&want.point) {
+            assert!((g - x).abs() < 1e-14, "the chart point is {g}, not {x}");
+        }
+        assert!(
+            (got_offset - want.offsets[0]).abs() < 1e-14,
+            "the offset is {got_offset}, not the one tilt by the sum of the angles' {}",
+            want.offsets[0]
+        );
+    }
+}
+
+#[test]
+fn saved_chart_wide_shared_target() {
+    check_shared(false);
+}
+
+negative_control!(
+    saved_chart_wide_shared_target,
+    "a later offset added beside the earlier one's must not equal the one tilt by the sum of the angles",
+    expected = "the offset is",
+    check_shared(true)
+);
+
+/// A Lean level, then a Lean level into the same coordinate, against the test's own trig. The window goes through the
+/// later level first: `u₁ = c + cos β·du`, offset `span·sin β·du`. The earlier level then takes `u₁`, and the later
+/// offset enters it as `R·e_X = (−sin α, 0, cos α)`: the point moves by `−sin α·sin β·du` and the offset on the shared
+/// coordinate is `span·(sin α·(u₁ − c) + cos α·sin β·du)`. `outer` is the earlier level's angle the chain is built with.
+fn check_lean_then_tilt(outer: f64) {
+    let (alpha, beta) = (35.0_f64, 20.0_f64);
+    let c = [0.35, 0.6];
+    let chain = Chain::new(&[
+        level(lean1(outer, 0.0, 6), c),
+        level(lean1(beta, 0.0, 6), c),
+    ])
+    .expect("two Lean levels into one coordinate");
+    let (sa, ca) = (alpha.to_radians().sin(), alpha.to_radians().cos());
+    let (sb, cb) = (beta.to_radians().sin(), beta.to_radians().cos());
+    for w in points() {
+        let (p, shift) = chain.place(w[0], w[1]);
+        let du = w[0] - c[0];
+        let u1 = cb * du;
+        let want_u = c[0] + ca * u1 - sa * sb * du;
+        let want_off = LATENT_SPAN * (sa * u1 + ca * sb * du);
+        assert!(
+            (p[0] - want_u).abs() < 1e-14,
+            "the chart point is {}, not {want_u}, at {w:?}",
+            p[0]
+        );
+        assert!(
+            (p[1] - w[1]).abs() < 1e-14,
+            "the second axis moved at {w:?}"
+        );
+        let got = offset(&shift, 6);
+        assert!(
+            (got - want_off).abs() < 1e-14,
+            "the offset is {got}, not the hand trig's {want_off}, at {w:?}"
+        );
+    }
+}
+
+#[test]
+fn saved_chart_wide_lean_then_tilt() {
+    check_lean_then_tilt(35.0);
+}
+
+negative_control!(
+    saved_chart_wide_lean_then_tilt,
+    "an earlier level at another angle than the hand trig's must not place as it does",
+    expected = "the chart point is",
+    check_lean_then_tilt(40.0)
+);
+
+/// The weight the placement itself gives: `|m_u × m_v|` of the placed differences, the hidden rows in slider units.
+fn placed_weight(chain: &Chain) -> f64 {
+    let at = |u: f64, v: f64| {
+        let (p, shift) = chain.place(u, v);
+        let mut row = vec![p[0], p[1]];
+        row.extend(shift.ids.iter().zip(&shift.d).map(|(id, d)| {
+            if *id == u32::MAX {
+                0.0
+            } else {
+                d / LATENT_SPAN
+            }
+        }));
+        row
+    };
+    let (o, du, dv) = (at(0.5, 0.5), at(1.5, 0.5), at(0.5, 1.5));
+    let mu: Vec<f64> = du.iter().zip(&o).map(|(a, b)| a - b).collect();
+    let mv: Vec<f64> = dv.iter().zip(&o).map(|(a, b)| a - b).collect();
+    let dot = |x: &[f64], y: &[f64]| x.iter().zip(y).map(|(a, b)| a * b).sum::<f64>();
+    (dot(&mu, &mu) * dot(&mv, &mv) - dot(&mu, &mv).powi(2)).sqrt()
+}
+
+fn check_weight(near_corner: bool) {
+    let c = [0.5, 0.5];
+    for spec in [
+        lean1(30.0, -40.0, 6),
+        sheet(30.0, -40.0, 6),
+        lean2(30.0, -40.0, 6, 7),
+        lean1(90.0, 90.0, 6),
+        lean1(90.0, 0.0, 6),
+        lean1(30.0, 180.0, 6),
+    ] {
+        let chain = Chain::new(&[level(spec, c)]).expect("one level");
+        assert_eq!(
+            chain.area_weight().to_bits(),
+            spec.area_weight().to_bits(),
+            "{spec:?}: one level's weight is not the tilt's own"
+        );
+        assert_eq!(chain.normal_zero(), spec.normal_zero(), "{spec:?}: repeats");
+        assert_eq!(chain.strip(), spec.strip(), "{spec:?}: strip");
+        assert_eq!(
+            chain.system_image(kernel::chart::SystemImage::Bijective),
+            spec.system_image(kernel::chart::SystemImage::Bijective),
+            "{spec:?}: image"
+        );
+    }
+    let two = Chain::new(&[
+        level(lean2(20.0, -35.0, 6, 7), c),
+        level(lean2(15.0, 25.0, 2, 3), c),
+    ])
+    .expect("distinct targets");
+    assert!(
+        (two.area_weight() - 1.0).abs() < 1e-14,
+        "orthonormal levels on distinct targets weigh {}",
+        two.area_weight()
+    );
+    let shared = Chain::new(&[
+        level(lean1(30.0, -40.0, 6), c),
+        level(sheet(20.0, 0.0, 7), c),
+    ])
+    .expect("a Lean level then another target");
+    let want = placed_weight(&shared);
+    assert!(
+        (shared.area_weight() - want).abs() < 1e-12,
+        "the weight is {}, the placement's own columns give {want}",
+        shared.area_weight()
+    );
+    let overlap = Chain::new(&[
+        level(sheet(30.0, 0.0, 6), c),
+        level(sheet(25.0, 10.0, 6), c),
+    ])
+    .expect("one coordinate twice");
+    let want = placed_weight(&overlap);
+    assert!(
+        (overlap.area_weight() - want).abs() < 1e-12,
+        "the shared-target weight is {}, the placement's own columns give {want}",
+        overlap.area_weight()
+    );
+    let last = if near_corner { 89.9 } else { 90.0 };
+    let corner = Chain::new(&[
+        level(sheet(20.0, 0.0, 6), c),
+        level(lean1(90.0, last, 7), c),
+    ])
+    .expect("a corner last");
+    assert!(
+        corner.ray_degenerate(),
+        "the corner chain is not ray-degenerate"
+    );
+    assert_eq!(corner.area_weight(), 0.0, "the corner chain weighs");
+    assert_eq!(
+        corner.system_image(kernel::chart::SystemImage::Bijective),
+        kernel::chart::SystemImage::RayDegenerate
+    );
+}
+
+#[test]
+fn saved_chart_wide_weight_and_flag() {
+    check_weight(false);
+}
+
+negative_control!(
+    saved_chart_wide_weight_and_flag,
+    "a chain a tenth of a degree off Lean's corner must not be ray-degenerate",
+    expected = "is not ray-degenerate",
+    check_weight(true)
+);
+
+fn refused(links: &[Link]) -> Option<&'static str> {
+    match Chain::new(links) {
+        Err(PathError::Refused(why)) => Some(why),
+        _ => None,
+    }
+}
+
+fn check_refusals(widen: bool) {
+    let c = [0.5, 0.5];
+    let five = [
+        level(lean2(10.0, 10.0, 2, 3), c),
+        level(lean2(10.0, 10.0, 4, 5), c),
+        level(sheet(10.0, 0.0, if widen { 6 } else { 2 }), c),
+    ];
+    let why = refused(&five).expect("a fifth coordinate refused");
+    assert!(why.contains("more than four"), "{why}");
+    let clash = Link {
+        span: [3.0, 3.0],
+        ..level(sheet(10.0, 0.0, 6), c)
+    };
+    let why = refused(&[level(sheet(10.0, 0.0, 6), c), clash]).expect("two spans refused");
+    assert!(why.contains("slider spans"), "{why}");
+    let why = refused(&[
+        level(lean1(90.0, 90.0, 6), c),
+        level(sheet(10.0, 0.0, 6), c),
+    ])
+    .expect("a corner level has no frame");
+    assert!(why.contains("rank-losing corner"), "{why}");
+    let why = refused(&[
+        level(lean1(30.0, -40.0, 6), c),
+        level(sheet(10.0, 0.0, 6), c),
+    ])
+    .expect("a skewed level has no frame");
+    assert!(why.contains("skewed pair"), "{why}");
+    Chain::new(&[
+        level(lean1(30.0, -40.0, 6), c),
+        level(sheet(10.0, 0.0, 7), c),
+    ])
+    .expect("another coordinate needs no frame");
+    let same = Chain::new(&[
+        level(sheet(10.0, 0.0, 6), c),
+        level(sheet(20.0, 0.0, 6), c),
+        level(sheet(30.0, 0.0, 6), c),
+    ])
+    .expect("three tilts into one coordinate");
+    assert_eq!(same.len(), 3);
+}
+
+#[test]
+fn saved_chart_wide_refusals() {
+    check_refusals(true);
+}
+
+negative_control!(
+    saved_chart_wide_refusals,
+    "a third level on a coordinate already reached is no fifth coordinate",
+    expected = "a fifth coordinate refused",
+    check_refusals(false)
+);
+
+fn check_repeats(turned_first: bool) {
+    let c_a = [0.8, 0.2];
+    let first_tau2 = if turned_first { 170.0 } else { 180.0 };
+    let chain = Chain::new(&[
+        level(lean2(30.0, first_tau2, 2, 3), c_a),
+        level(lean2(25.0, 0.0, 4, 5), c_a),
+    ])
+    .expect("two levels");
+    assert_eq!(chain.normal_zero(), [false, true], "the chain's repeats");
+    let strip = chain.strip().expect("a strip along t");
+    assert_eq!(strip.dir, [0.0, 1.0]);
+    let turned = Chain::new(&[
+        level(lean2(30.0, 40.0, 2, 3), c_a),
+        level(lean2(25.0, 35.0, 4, 5), c_a),
+    ])
+    .expect("two tilted levels");
+    assert_eq!(turned.normal_zero(), [false, false], "a fully turned chain");
+    assert_eq!(turned.strip(), None);
+    // The test's own placement: a is `c_a + cos 30 cos 25 (u − c_a)`, b is `2 c_b − v`, the second level's `τ₂ = 0`
+    // and the first's `τ₂ = 180°`.
+    let mut kept = 0u64;
+    for j in 0..10 {
+        let v = (f64::from(j) + 0.5) / 10.0;
+        if 2.0 * c_a[1] - v >= 0.0 {
+            kept += 10;
+        }
+    }
+    assert_eq!(kept, 40, "the test's own count");
+    let sphere = sphere();
+    let total = chain.counted_total(&sphere, 10, 10);
+    assert_eq!(total, kept, "the counted total");
+    assert_eq!(chain.pixel(&sphere, 0.5, 0.05), Pixel::System);
+    assert_eq!(chain.pixel(&sphere, 0.5, 0.95), Pixel::Repeat);
+    let exp = ShapeSphere {
+        map: kernel::chart::ShapeMap::Exponential,
+        scale: 1.2,
+        ..sphere
+    };
+    assert_eq!(
+        Chain::new(&[])
+            .expect("no levels")
+            .counted_total(&exp, 17, 13),
+        exp.exp_counted_total(17, 13),
+        "an untilted chain counts as the chart does"
+    );
+    assert_eq!(
+        chain.system_image(kernel::chart::SystemImage::Bijective),
+        kernel::chart::SystemImage::Bijective
+    );
+}
+
+#[test]
+fn saved_chart_wide_repeats() {
+    check_repeats(false);
+}
+
+negative_control!(
+    saved_chart_wide_repeats,
+    "a first level turned off the half turn is no repeat, so the chain must not count as one",
+    expected = "the chain's repeats",
+    check_repeats(true)
+);
+
+/// A saved sphere view tilted by `spec`, a Saved view of it still to tilt.
+fn saved_view(spec: TiltSpec) -> View {
+    saved_sphere_at(Save::Object, spec).1
+}
+
+fn check_again(drop_later: bool) {
+    let first = sheet(25.0, -40.0, MASS);
+    let s1 = saved_view(first);
+    let second = lean2(20.0, 10.0, 7, 2);
+    let tilted = tilt(&s1, &sphere(), second);
+    let seg = Segment::save_view_again(&tilted).expect("save again");
+    let words = match &seg.b().map {
+        Map::Saved(saved) => saved.to_words(),
+        _ => panic!("no saved chart"),
+    };
+    let read = Saved::from_words(&words).expect("the words read back");
+    let Saved::Curved(mut curved) = read else {
+        panic!("a curved chart")
+    };
+    assert_eq!(
+        Map::Saved(Box::new(read)),
+        seg.b().map,
+        "the definition does not read back equal"
+    );
+    if drop_later {
+        curved.again = [None; 2];
+    }
+    let reopened = View {
+        map: Map::Saved(Box::new(Saved::Curved(curved))),
+        ..seg.b().clone()
+    };
+    let (want, got) = (
+        Chain::of_view(&tilted).expect("the tilted saved view"),
+        Chain::of_view(&reopened).expect("the reopened chart"),
+    );
+    assert_eq!(want.len(), 2);
+    for w in points() {
+        let (a, b) = (want.place(w[0], w[1]), got.place(w[0], w[1]));
+        assert_eq!(
+            format!("{a:?}"),
+            format!("{b:?}"),
+            "the chart saved again does not reopen bitwise at {w:?}"
+        );
+    }
+    // Then a third level fits and a fourth does not.
+    let third = tilt(&reopened, &sphere(), sheet(15.0, 0.0, 3));
+    let again = Segment::save_view_again(&third).expect("a third level");
+    let full = tilt(again.b(), &sphere(), sheet(5.0, 0.0, 4));
+    assert!(
+        matches!(Segment::save_view_again(&full), Err(PathError::Refused(_))),
+        "a chain past its levels is saved"
+    );
+}
+
+#[test]
+fn saved_chart_wide_saved_again() {
+    check_again(false);
+}
+
+negative_control!(
+    saved_chart_wide_saved_again,
+    "a save that drops the later level must not reopen bitwise",
+    expected = "does not reopen bitwise",
+    check_again(true)
+);
+
+fn check_edit(moves_definition: bool) {
+    let s1 = saved_view(sheet(25.0, -40.0, MASS));
+    let words = |v: &View| match &v.map {
+        Map::Saved(saved) => saved.to_words().map(f64::to_bits),
+        _ => panic!("a saved chart"),
+    };
+    let panned = Segment::pan(&s1, 0.1, -0.05).expect("a saved curved chart pans");
+    assert_ne!(
+        key(&panned.b().sim),
+        key(&s1.sim),
+        "the pan moved no window"
+    );
+    let zoomed = Segment::zoom(panned.b(), 0.5).expect("a saved curved chart zooms");
+    let mut after = zoomed.b().clone();
+    if moves_definition {
+        let Map::Saved(saved) = &mut after.map else {
+            unreachable!()
+        };
+        let Saved::Curved(c) = **saved else {
+            unreachable!()
+        };
+        **saved = Saved::Curved(engine::path::saved::Curved {
+            centre: [c.centre[0] + 0.1, c.centre[1] - 0.05],
+            ..c
+        });
+    }
+    assert_eq!(words(&after), words(&s1), "the edit moved the definition");
+    let latent = View::latent(sim(engine::contract::sim_config::Plane {
+        z0: [0.0; 8],
+        q1: std::array::from_fn(|i| f64::from(u8::from(i == 0))),
+        q2: std::array::from_fn(|i| f64::from(u8::from(i == 1))),
+    }));
+    let oblique = Segment::save_view(&latent).expect("save").b().clone();
+    match Segment::pan(&oblique, 0.1, 0.0) {
+        Err(PathError::Refused(why)) => assert!(why.contains("definition"), "{why}"),
+        other => panic!("a saved oblique chart's pan is {:?}", other.map(|_| ())),
+    }
+}
+
+#[test]
+fn saved_chart_wide_edit() {
+    check_edit(false);
+}
+
+negative_control!(
+    saved_chart_wide_edit,
+    "a pan that moves the saved centre must change the definition",
+    expected = "the edit moved the definition",
+    check_edit(true)
+);

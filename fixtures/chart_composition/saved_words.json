@@ -1,0 +1,24 @@
+{
+  "command": "PRINCIPIA_RECORD_SAVED_WORDS=1 cargo test -p engine --test goldens path_bitwise::path_saved_words_only_where_the_layout_grew",
+  "what": "A saved chart's words re-recorded for the room it now holds for being tilted again: each replaces the `words=` word of its case in digest.json and nothing else.",
+  "words": {
+    "save/curved/0": "42f8a9b7a505bd31",
+    "save/curved/1": "6496323e22494d66",
+    "save/curved/2": "d80dd0b97b5b23c9",
+    "save/curved_le/0": "3744454217168513",
+    "save/curved_le/1": "a42c9003ceed675c",
+    "save/curved_le/2": "461dee7c2dd85333",
+    "save/curved_lk/0": "bbc2db144f0d436d",
+    "save/curved_lk/1": "a2392d8de03de29a",
+    "save/curved_lk/2": "2ca991c5837fda75",
+    "save/curved_mixed/0": "6940c2e320929c62",
+    "save/curved_mixed/1": "287b9af54f19164d",
+    "save/curved_mixed/2": "b4eac7dddb6860c2",
+    "save/latent/axis": "2840298fddd1d365",
+    "save/latent/deep": "d6cce60f88fd39d1",
+    "save/latent/skew": "5d11407945938aa2",
+    "save/latent_tilted/axis": "14a1553017f138e9",
+    "save/latent_tilted/deep": "d61268ac519cf8fa",
+    "save/latent_tilted/skew": "7524d8d04801c064"
+  }
+}

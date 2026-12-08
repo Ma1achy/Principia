@@ -1274,13 +1274,7 @@ negative_control!(
 /// past a linear one the construction's exact test decides; a non-finite coordinate names the axis it is on.
 fn check_shifted(want: &[([Mapping; 2], [f64; 2], Option<Constraint>)]) {
     let lk = |m| Mapped::<_, Defaults>::new(InvariantLK(invariant()), m);
-    let shift = Shift {
-        x: 6,
-        dx: 0.1,
-        y: 0,
-        dy: 0.0,
-        two: false,
-    };
+    let shift = Shift::one(6, 0.1);
     for &(mapping, [a, b], failed) in want {
         let got = lk(mapping).validate_shifted(a, b, &shift, &LinkParams::DEFAULT);
         let want = failed.map_or(ValidationResult::Valid, |failed| ValidationResult::Reject {
@@ -1856,13 +1850,7 @@ negative_control!(
 /// `U` and masses move, the floor, at `I = 1`, does not.
 fn check_held_tilted(mapping: Mapping) {
     let chart = lone::<AxisE>(0.3, mapping);
-    let shift = Shift {
-        x: 6,
-        dx: 0.4,
-        y: 1,
-        dy: 0.3,
-        two: true,
-    };
+    let shift = Shift::pair(6, 0.4, 1, 0.3, true);
     for [u, t] in grid(0.0, 1.0) {
         let valid = chart.validate_shifted(u, t, &shift, &LinkParams::DEFAULT);
         assert!(
@@ -5405,3 +5393,73 @@ mod single_axis_floor {
         check_edge(true)
     );
 }
+
+// ── saved_chart_wide: a shift on three or four hidden coordinates ─────────────────────────────────────────────────
+
+/// The shape sphere the wide shift is read on: its four momentum controls and two mass logits are all hidden.
+fn wide_sphere() -> kernel::chart::ShapeSphere<f64> {
+    kernel::chart::ShapeSphere {
+        map: kernel::chart::ShapeMap::Spherical,
+        n0: [1.0, 0.0, 0.0],
+        e1: [0.0, 1.0, 0.0],
+        e2: [0.0, 0.0, 1.0],
+        scale: 1.0,
+        inertia: 1.0,
+        phase: 0.0,
+        z_mass: [0.3, -0.4],
+        z_mom: [0.2, -0.1, 0.15, 0.05],
+    }
+}
+
+/// A shift of `used` offsets (3 or 4, or 4 with two on one coordinate) decodes as the chart sliced at each target's
+/// value plus its offset, bit for bit, at every pixel of a grid: the shift is the slice, the offsets added in slot
+/// order. `dropped` leaves the last offset out of the shift only, the broken sum a fourth slot not read gives.
+fn check_wide(ids: [u32; 4], d: [f64; 4], dropped: bool) {
+    let chart = wide_sphere();
+    let mut at = d;
+    if dropped {
+        at[3] = 0.0;
+    }
+    let shift = Shift::new(ids, at);
+    let mut sliced = chart;
+    for (k, dk) in ids.into_iter().zip(d) {
+        if k != u32::MAX {
+            let z = control(&sliced, k);
+            sliced = sliced.sliced(k, z + dk).expect("a hidden control");
+        }
+    }
+    for i in 0..9 {
+        for j in 0..9 {
+            let (u, v) = (0.05 + 0.1 * f64::from(i), 0.05 + 0.1 * f64::from(j));
+            let got = chart.decode_shifted::<Defaults, f64>(u, v, &shift, &LinkParams::DEFAULT);
+            let want = sliced.decode::<Defaults, f64>(u, v);
+            assert_eq!(
+                got.ic, want.ic,
+                "the shift decodes differently at ({u}, {v})"
+            );
+        }
+    }
+}
+
+/// The control `k`'s value on `chart` now: a second offset on one coordinate adds to the first's.
+fn control(chart: &kernel::chart::ShapeSphere<f64>, k: u32) -> f64 {
+    match k {
+        2..=5 => chart.z_mom[(k - 2) as usize],
+        _ => chart.z_mass[(k - 6) as usize],
+    }
+}
+
+#[test]
+fn saved_chart_wide_shift() {
+    let m = u32::MAX;
+    check_wide([2, 3, 6, 7], [0.11, -0.07, 0.23, 0.05], false);
+    check_wide([4, 6, 7, m], [0.3, -0.2, 0.1, 0.0], false);
+    check_wide([5, 5, 6, 3], [0.1, 0.2, -0.3, 0.4], false);
+}
+
+negative_control!(
+    saved_chart_wide_shift,
+    "a shift that does not read its fourth offset must fail the slice's decode",
+    expected = "the shift decodes differently",
+    check_wide([2, 3, 6, 7], [0.11, -0.07, 0.23, 0.05], true)
+);

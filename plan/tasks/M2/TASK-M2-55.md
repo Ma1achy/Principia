@@ -13,14 +13,20 @@ TASK-M2-40 builds the saved chart and its composition up to two hidden offsets a
 - `docs/contracts/principia_chart_decoder_contract.md` § "Tilt (basis edit)"
 
 ## Deliverables
-- `crates/kernel/src/chart/saved.rs` and `crates/kernel/src/chart/tilt.rs`: a shift carrying up to four hidden offsets (or another carrier the four fit), `Composed::new` admitting every such route; the saved definition of a saved chart, its serialisation and reopening; `weight` and the shape sphere's repeat counting on `Tilted<C, P, Composed<P>>`.
-- Test `saved_chart_wide`.
+- `crates/kernel/src/chart/hidden.rs`: a `Shift` carrying up to four hidden offsets, on distinct or shared coordinates.
+- `crates/engine/src/path/chain.rs`: the chain of tilts `R·R′·R″` (placement, area weight, the `ray-degenerate` flag, repeat
+  counting and the shape sphere's `pixel` and `counted_total`), and `Segment::save_view_again`.
+- `crates/engine/src/path/saved.rs`: a saved curved chart's later levels, in its words (the register's `saved_again_levels`
+  and `saved_level_words`); the edit of a saved curved chart's window (pan and zoom), which `path/mod.rs` no longer refuses.
+- Tests `saved_chart_wide_*` in `engine/tests/curved_view.rs` and `saved_chart_wide_shift` in `kernel/tests/energy_axes.rs`.
 
 ## Acceptance tests
-- `cargo test -p kernel saved_chart_wide` — a composition onto three or four hidden coordinates, a saved chart saved again, and the composed chart's weight and repeat counting all pass.
+- `cargo test -p kernel saved_chart_wide` and `cargo test -p engine saved_chart_wide`.
 
 ## Notes
-- **⚑ Physics review is required:** it builds the composition of tilts.
-- TASK-M2-40 refuses (a) (`Composed::new` returns `None`) and (b) (`Saved::curved` takes no tilted chart), and gives the composed chart no weight or repeat counting,, meanwhile.
-- Widening `Shift` changes the qa files of earlier tasks that build one by its fields; such an `M` on a qa file is an exception this widening forces, named in the PR.
-- The case of (a saved Lean each axis tilt with one target and both angles set, tilted again into its target) is TASK-M2-56's, not this task's.
+- **Physics review is required:** it builds the composition of tilts.
+- A later level's offset on a coordinate an earlier level turned goes through that level (`R·e_X`), never beside it.
+- A level at Lean's rank-losing corner, or a Lean each axis level with one target and both angles set, is refused as the
+  base of a tilt into its own target; the second is TASK-M2-56's.
+- A chain folds a repeat along one axis only; a slanted lattice of a chain is left unfolded and counted.
+- The GUI's Save view as chart has no curved view to save yet, so the chain has no GUI control.

@@ -642,7 +642,7 @@ pub mod shown {
             offsets: [dx, dy],
         } = pivot.place(u, v);
         let ([x, y], two) = pivot.targets();
-        (point, Shift { x, dx, y, dy, two })
+        (point, Shift::pair(x, dx, y, dy, two))
     }
 
     /// The chart's decode where `pivot` places `(u, v)`.

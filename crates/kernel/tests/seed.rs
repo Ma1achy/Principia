@@ -963,13 +963,7 @@ struct Seam {
 
 /// The decode at `(u, v)` of `chart` tilted toward `z_α` by `dz`: the state and the decoded `α`.
 fn tilted(chart: &InvariantLE<f64>, u: f64, v: f64, dz: f64) -> (Ic<f64>, f64) {
-    let shift = Shift {
-        x: 0,
-        dx: dz,
-        y: 0,
-        dy: 0.0,
-        two: false,
-    };
+    let shift = Shift::one(0, dz);
     let d = chart.decode_shifted::<Defaults, f64>(u, v, &shift, &LinkParams::DEFAULT);
     (state(&d).expect("a system"), d.config.alpha)
 }

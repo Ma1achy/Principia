@@ -1927,6 +1927,15 @@ pub const SAVED_HEADER_WORDS: ConstantBuilder = chart("saved_header_words", 11.0
 /// expressed in canonical units: a word count, no unit.
 pub const SAVED_PARENT_WORDS: ConstantBuilder = chart("saved_parent_words", 20.0, SAVED_BY_VALUE);
 
+/// A saved curved chart saved again carries its later levels `R′`, `R″` after the parent's params: 2 of them
+/// (`engine::path::saved`). Admissible as expressed in canonical units: a count, no unit.
+pub const SAVED_AGAIN_LEVELS: ConstantBuilder = chart("saved_again_levels", 2.0, SAVED_BY_VALUE);
+
+/// One later level of a saved chart, 10 words: whether it is present, the stored angles `τ₁`, `τ₂`, the map, the
+/// targets `X`, `Y`, the two spans and the centre's two (`engine::path::saved`). Admissible as expressed in canonical
+/// units: a word count, no unit.
+pub const SAVED_LEVEL_WORDS: ConstantBuilder = chart("saved_level_words", 10.0, SAVED_BY_VALUE);
+
 /// A saved oblique chart, 25 words: the kind, then `z₀`, `q₁`, `q₂`, eight each (`engine::path::saved`).
 /// Admissible as expressed in canonical units: a word count, no unit.
 pub const SAVED_OBLIQUE_WORDS: ConstantBuilder = chart("saved_oblique_words", 25.0, SAVED_BY_VALUE);
@@ -2128,6 +2137,8 @@ pub const REGISTER: &[ConstantBuilder] = &[
     SAVED_HEADER_WORDS,
     SAVED_PARENT_WORDS,
     SAVED_OBLIQUE_WORDS,
+    SAVED_AGAIN_LEVELS,
+    SAVED_LEVEL_WORDS,
     ARCTAN_SUM_BITS,
     FLOOR_EXP_MIN,
     FLOOR_EXP_MAX,

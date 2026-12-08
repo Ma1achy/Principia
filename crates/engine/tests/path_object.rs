@@ -826,7 +826,7 @@ fn check_saved(edited: AsEdited) {
     ];
     for (name, refused) in refusals {
         assert!(
-            matches!(refused, Some(PathError::NotBuilt(_))),
+            matches!(refused, Some(PathError::Refused(_))),
             "{name} of a saved chart's view is not refused: {refused:?}"
         );
     }

@@ -321,7 +321,10 @@ fn hidden_indices() -> String {
 /// which `engine::path::saved` lays its serialisation out by, written as the hidden indices
 /// are. They are not chart constants, so not [`links::CHART_CONSTANTS`] members, and not hashed.
 fn saved_words() -> String {
-    use crate::constants::{SAVED_HEADER_WORDS, SAVED_OBLIQUE_WORDS, SAVED_PARENT_WORDS};
+    use crate::constants::{
+        SAVED_AGAIN_LEVELS, SAVED_HEADER_WORDS, SAVED_LEVEL_WORDS, SAVED_OBLIQUE_WORDS,
+        SAVED_PARENT_WORDS,
+    };
     format!(
         "\n/// The register's `saved_header_words`: a saved curved chart's header, in doubles (R-475 L5).\n\
          pub const SAVED_HEADER_WORDS: usize = {header};\n\n\
@@ -329,10 +332,16 @@ fn saved_words() -> String {
          /// (R-475 L5).\n\
          pub const SAVED_PARENT_WORDS: usize = {parent};\n\n\
          /// The register's `saved_oblique_words`: a saved oblique chart, in doubles (R-475 L4).\n\
-         pub const SAVED_OBLIQUE_WORDS: usize = {oblique};\n",
+         pub const SAVED_OBLIQUE_WORDS: usize = {oblique};\n\n\
+         /// The register's `saved_again_levels`: how many later levels a saved curved chart carries.\n\
+         pub const SAVED_AGAIN_LEVELS: usize = {again};\n\n\
+         /// The register's `saved_level_words`: one later level, in doubles.\n\
+         pub const SAVED_LEVEL_WORDS: usize = {level};\n",
         header = SAVED_HEADER_WORDS.number() as usize,
         parent = SAVED_PARENT_WORDS.number() as usize,
         oblique = SAVED_OBLIQUE_WORDS.number() as usize,
+        again = SAVED_AGAIN_LEVELS.number() as usize,
+        level = SAVED_LEVEL_WORDS.number() as usize,
     )
 }
 
