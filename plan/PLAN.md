@@ -118,19 +118,41 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - Wrap in the CPU evaluator: periodic and pole-crossing edges (TASK-M2-104)
 - The edge kinds' count, navigation stop and sim key: `energy::count`, the view state's override, blank's controls
   (TASK-M2-105)
-- Region D on the CPU: the third-body pair, its preset, its velocities and the closed round trips (TASK-M2-68)
+- Region D on the CPU: the third-body pair, its preset, its velocities and the closed round trips; and the same
+  (ξ, η) chart in the app as the free-fall plane: registered with its edges, the live field decoding it on CPU and
+  GPU, any masses m₁ : m₂ : m₃, the window ±1.5, the landmarks and the equator as overlays, the hover trace
+  breaking at the 1–2 collision, and an event-class render (TASK-M2-68)
 - Hold L_z on any chart, on the CPU (TASK-M2-69)
 - The virial pair: its axis kind, descriptor and entry (TASK-M2-70)
 - Warps as options, polar and log-polar pair maps, and a statistic's measure (TASK-M2-71)
 - Curved slices off the shape sphere: the momentum and mass spheres (TASK-M2-72)
 - Numerical inverses and the general numerical solve, on the CPU (TASK-M2-73)
 - The primitives of 6 Nov: axes and overlays (TASK-M2-74)
-- Region D's exact map and every target's native coordinates (TASK-M2-75)
+- Region D's exact map and every target's native coordinates; on the free-fall plane, the stereographic identity
+  with the offset δ = (m₂ − m₁)/(2(m₁ + m₂)), its landmarks, its mirror and swap symmetries, its agreement with
+  the shape chart and the ring past which every start is a 1–2 collision at t = 0 (TASK-M2-75)
 - The primitives of the full order (TASK-M2-76)
 - Paper frames as presets (TASK-M2-77)
 - The fixed-k chart: rigid rotation at a chosen virial coefficient over D₁₁ ∪ D₁₂, a chart and builder axes
   (TASK-M2-78)
 - The binary-plus-single scattering chart, with f_col and Heggie & Sweatman 1991 alongside (TASK-M2-79)
+- The Mikkola–Hietarinta (R, θ) free-fall chaos chart (MH89-1): its definition, their eq. 7, read from the held
+  paper on the page, then a registry row with a closed inverse where one exists, and a preset; with no readable
+  definition in a held source, the task stops and reports what is missing (TASK-M2-110)
+- The collinear-perpendicular Jacobi plane (a, c; L) behind the Three Body Orbits atlas's BHH orbits: its
+  definition read from a held source, then a registry row and a preset, never a value from atlas-params.json;
+  with no readable definition in a held source, the task stops and reports what is missing (TASK-M2-111)
+- Isosceles families with matched velocities, which the fixed-k chart does not define: the definition read from a
+  held source, then a registry row and a preset; with no readable definition in a held source, the task stops and
+  reports what is missing (TASK-M2-112)
+- The Šuvakov-plane chart, at equal masses and at the eight values of m₃, defined and built, with GPU parity as
+  the one baked pair (TASK-M9-40)
+- Named L ≠ 0 outcome presets: one on the (L_z, E) chart and one on the latent or mass-simplex chart at a fixed
+  L ≠ 0, each showing outcome, escaper and t_end per pixel, with the escape criterion in its provenance
+  (TASK-M2-113)
+- The prin-rs and principia-ii charts as named presets in the switcher: config_stability, config_basin, shape,
+  prho, plambda and shape_pl, their constants from principia-ii's frag.glsl (MU_MAX = 5, Q_MAX = 2) and their
+  windows from prin-rs's Chart::default_half (TASK-M2-114)
 - Points of interest's maths: the signed point, the nearest chart point, the off-slice distance and the near-match
   (TASK-M2-80)
 - Path re-timing, alignment and flags (TASK-M2-81)
@@ -185,11 +207,11 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - The figure draws the computed axes: the dual ruler, the edge marks, mixed names (TASK-M8-130)
 - Marking clamped and saturated areas: a toggle, off by default (TASK-M8-131)
 - Last, after every chart task above has merged, and never per chart during C2: the chart comparison pass, for the
-  owner's eye. One row of images per preset: ours, prin-rs's (Ma1achy/prin-rs, the physics reference, at its
-  production config) and the original app's (Ma1achy/principia-ii) where it has the preset, over the same window.
-  The owner looks for the same structure and no obvious warp; the pairs that clearly differ are listed first. No
-  new tests or gates, and nothing fixed without the owner's say. Collision regions only until escape detection
-  (TASK-M3-12) lands, then re-run (TASK-C2-01)
+  owner's eye. One row of images per preset, the prin-rs and principia-ii presets (TASK-M2-114) included: ours,
+  prin-rs's (Ma1achy/prin-rs, the physics reference, at its production config) and the original app's
+  (Ma1achy/principia-ii) where it has the preset, over the same window. The owner looks for the same structure and
+  no obvious warp; the pairs that clearly differ are listed first. No new tests or gates, and nothing fixed without
+  the owner's say. Collision regions only until escape detection (TASK-M3-12) lands, then re-run (TASK-C2-01)
 
 ## C3 — Physics you can trust
 
@@ -675,26 +697,28 @@ explained divergence or unexplained.
 - Parischewsky et al.'s equilateral-triangle experiment around Lagrange (PA-1) (TASK-M9-24)
 - Hierarchical stability limits, prograde and retrograde (V-11) (TASK-M9-25)
 - Lehto's lifetime map at full resolution, and the shield's mirror symmetry (L-1, V-8 (a)) (TASK-M9-26)
-- Hudomal's return-proximity map over the Šuvakov plane and the butterfly III zoom (HU-1, HU-2) (TASK-M9-27)
+- Hudomal's return-proximity map over the Šuvakov plane and the butterfly III zoom (HU-1, HU-2), after the
+  Šuvakov-plane chart (TASK-M9-40) (TASK-M9-27)
 - Symbol-sequence maps: Tanikawa & Mikkola's free-fall and non-zero-L maps, and Valtonen et al.'s L/M/A/H
   partition (TS-1, TS-2, V-1/V-3/V-7) (TASK-M9-28)
+- The L ≠ 0 outcome presets (TASK-M2-113) against Standish 1972, Valtonen 1975, Anosova et al. 1984 and DS-1:
+  outcome fractions per cell, never per pixel (TASK-M9-46)
 - Li, Li & Liao's mass-plane contours for one periodic family (LLL-1) (TASK-M9-29)
 - The raised-cap run: the targets recorded as "not evaluated within cap", evaluated at a calibrated raised horizon
   (TASK-M9-30)
 - Deep zooms of the shield: Lehto's 3.125×10⁻⁶ zoom and Valtonen et al.'s three windows (L-2, V-8 (b)) (TASK-M9-31)
 - The prototype's Chazy-classifier numbers against Fewbody, reproduced or explained (D-3) (TASK-M9-32)
-- Stability as structure: atlas orbits off the Šuvakov plane against their published stability (OC-4, AT-D5)
-  (TASK-M9-33)
+- Stability as structure: atlas orbits off the Šuvakov plane against their published stability (OC-4, AT-D5),
+  after the Šuvakov-plane chart (TASK-M9-40) (TASK-M9-33)
 - The atlas's free-fall orbits marked on the closure field, one plane per mass set (AT-D2) (TASK-M9-34)
 - The Šuvakov plane rendered, at equal masses and at the eight values of m₃, and OC-4 there (AT-D1, AT-D3, OC-4 on
-  the Šuvakov plane) (TASK-M9-35)
+  the Šuvakov plane), after the Šuvakov-plane chart (TASK-M9-40) (TASK-M9-35)
 - The ruled external targets scored: FF-H, the figure-eight's published shape-sphere curve and SP-1 against
   Szebehely & Peters (TASK-M9-36)
 - M9's report: every external target with its tier, outcome and like-for-like checks (TASK-M9-37)
 - The GPU-path tightening defined: what agreeing better means, while staying interactive (TASK-M9-38)
 - The softened force law: Plummer softening, built after the core build, and the refusal of ε ≠ 0 lifted
   (TASK-M9-39)
-- The Šuvakov-plane chart, at equal masses and at fixed m₃, defined and built (TASK-M9-40)
 - Candidate original results: per-point FTLE maps over the batch-152 planes and a time-weighted shape-sphere
   occupancy accumulator (TASK-M9-41)
 - GG-1: the eight neighbours of (3, 43), a peek (TASK-M9-42)
