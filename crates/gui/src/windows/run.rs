@@ -19,6 +19,7 @@
 
 use eframe::egui::{Button, Checkbox, ProgressBar, RichText, Slider, SliderClamping, TextEdit, Ui};
 
+use engine::contract::quality::DeviceTier;
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{Escape, Horizon};
 use engine::contract::sim_uniforms::{dt_macro_for, SimUniforms};
@@ -41,6 +42,8 @@ pub const ESCAPE: ScopeId = "run_escape";
 pub const REFINEMENT: ScopeId = "run_refinement";
 /// The Tile section: the texel resolution of the one tile.
 pub const TILE: ScopeId = "run_tile";
+/// The Backend section: where the field is computed.
+pub const BACKEND: ScopeId = "run_backend";
 /// Recompute and Cancel.
 pub const ACTIONS: ScopeId = "run_actions";
 
@@ -76,6 +79,12 @@ pub const TILE_SIZES: [(ScopeId, usize, &str); 5] = [
     ("run_tile_64", 64, "64"),
     ("run_tile_128", 128, "128"),
     ("run_tile_256", 256, "256"),
+];
+
+/// The backends the Backend section offers.
+pub const BACKENDS: [(ScopeId, DeviceTier, &str); 2] = [
+    ("run_backend_cpu", DeviceTier::Cpu, "CPU"),
+    ("run_backend_gpu", DeviceTier::Gpu, "GPU"),
 ];
 
 /// `T_horizon`'s cap (Part 3): 200 until long horizons are measured for cost. Its floor is the escape window.
@@ -328,6 +337,10 @@ pub struct Draft {
     pub quality: Quality,
     /// The tile's texel resolution `N`, across and up.
     pub tile_n: usize,
+    /// Where the field is computed: the device check's tier at the start, then the switch's.
+    pub backend: DeviceTier,
+    /// Whether the app has a GPU backend to switch to.
+    pub gpu_available: bool,
     /// The recompute's progress, from 0 to 1, once Recompute is pressed; `None` before, or after Cancel.
     pub progress: Option<f32>,
     /// Recompute was pressed since the app last took it: the engine side computes the field again.
@@ -355,6 +368,8 @@ impl Default for Draft {
             fast_math: false,
             quality: Quality::default(),
             tile_n: crate::real::TILE_N,
+            backend: DeviceTier::Cpu,
+            gpu_available: false,
             progress: None,
             recompute: false,
             cancel: false,
@@ -377,6 +392,7 @@ pub fn register(tree: &mut ScopeTree) {
         (ESCAPE, "Escape"),
         (REFINEMENT, "Refinement"),
         (TILE, "Tile"),
+        (BACKEND, "Computes on"),
         (ACTIONS, "Recompute"),
     ] {
         tree.register(Some(WINDOW), Scope::group(id, label));
@@ -419,6 +435,9 @@ pub fn register(tree: &mut ScopeTree) {
     add(REFINEMENT, Scope::control(FTLE, "FTLE"));
     for (id, _, label) in TILE_SIZES {
         add(TILE, Scope::control(id, label));
+    }
+    for (id, _, label) in BACKENDS {
+        add(BACKEND, Scope::control(id, label));
     }
     add(ACTIONS, Scope::control(RECOMPUTE, "Recompute"));
     add(ACTIONS, Scope::control(CANCEL, "Cancel"));
@@ -557,6 +576,8 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
         draft.quality.select(*m);
     } else if let Some((_, n, _)) = TILE_SIZES.iter().find(|(i, _, _)| *i == id) {
         draft.tile_n = *n;
+    } else if let Some((_, tier, _)) = BACKENDS.iter().find(|(i, _, _)| *i == id) {
+        choose_backend(draft, *tier);
     } else {
         match id {
             FAST_MATH => draft.fast_math = !draft.fast_math,
@@ -662,6 +683,15 @@ fn field_row(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft, i: usize) {
     });
 }
 
+/// Switches the field's backend to `tier`; the GPU's is refused where the app has none. The engine side recomputes from
+/// `t = 0` where the backend it computes on changes ([`crate::side::EngineSide::set_backend`]).
+pub fn choose_backend(draft: &mut Draft, tier: DeviceTier) {
+    if tier == DeviceTier::Gpu && !draft.gpu_available {
+        return;
+    }
+    draft.backend = tier;
+}
+
 /// A selector row of selectable buttons; the clicked one is returned.
 fn selector<T: Copy + PartialEq>(
     ui: &mut Ui,
@@ -749,6 +779,22 @@ pub fn show(
     section(ui, keys, TILE, "Tile", |ui, keys| {
         if let Some(n) = selector(ui, keys, "N", &TILE_SIZES, draft.tile_n) {
             draft.tile_n = n;
+        }
+    });
+    section(ui, keys, BACKEND, "Computes on", |ui, keys| {
+        ui.horizontal(|ui| {
+            for (id, tier, text) in BACKENDS {
+                let off = tier == DeviceTier::Gpu && !draft.gpu_available;
+                let button = ui.add_enabled(!off, Button::selectable(draft.backend == tier, text));
+                if button.clicked() {
+                    choose_backend(draft, tier);
+                }
+                keys.place(id, &button);
+            }
+        });
+        // Said where the CPU is chosen on a device that has a GPU to use: the one note.
+        if draft.backend == DeviceTier::Cpu && draft.gpu_available {
+            ui.label(crate::device::PROMPT_NOTE);
         }
     });
     section(ui, keys, ACTIONS, "Recompute", |ui, keys| {

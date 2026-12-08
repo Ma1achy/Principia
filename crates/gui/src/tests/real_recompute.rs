@@ -30,6 +30,12 @@
 //!   on the CPU tier and not on the GPU tier, and the backend is entered no time before the prompt's OK and at least
 //!   once after it; on the GPU tier it is entered with no OK asked. Control: a start whose side is not held enters the
 //!   backend while the prompt is up.
+//! - The Run window's CPU / GPU switch: a capable device opens on the GPU backend (the CPU's is entered no time); the
+//!   switch to the CPU recomputes the key from `t = 0` on the CPU backend, and the switch back recomputes it on the GPU's
+//!   again though its tile is in the cache; the two tiles are two cache entries; and the CPU's note is up where the CPU
+//!   is chosen on a device with a GPU. Control: a switch that changes nothing.
+//! - A GPU that cannot compute the field hands it to the CPU: the backend the window shows is the CPU's and the field is
+//!   computed. Control: a GPU that computes.
 //!
 //! The service's own properties (the trigger, the cancel) are `engine`'s `field_service` tests.
 
@@ -43,7 +49,7 @@ use engine::field::{Cancel, Cpu, Field, FieldBackend, Outcome, Stored};
 use engine::field_service::FieldService;
 use engine::tile::Tile;
 
-use super::support::{click_scope, headless, rejects};
+use super::support::{click_scope, headless, painted, rejects};
 use crate::app::App;
 use crate::capture::{render_frame_on, FORMAT, PIXELS_PER_POINT, SIZE};
 use crate::headless::Headless;
@@ -1173,6 +1179,322 @@ fn a_cancelled_pass_leaves_nothing_in_the_cache() {
     rejects("a cancelled key claimed to be cached", || {
         check_cancelled_pass_is_not_kept(true)
     });
+}
+
+/// A backend that computes a whole tile of `state` at any size, cheaply, and counts the passes it begins: a CPU and a GPU
+/// stand-in the switch tests tell apart.
+struct Counting {
+    state: u32,
+    entered: std::sync::atomic::AtomicUsize,
+    /// Fails every pass, as a GPU without its modules does.
+    broken: bool,
+}
+
+impl Counting {
+    fn new(state: u32, broken: bool) -> Arc<Self> {
+        Arc::new(Self {
+            state,
+            entered: Default::default(),
+            broken,
+        })
+    }
+
+    fn passes(&self) -> usize {
+        self.entered.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl FieldBackend for Counting {
+    fn field(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        size: [usize; 2],
+    ) -> Result<Field, engine::field::FieldError> {
+        Ok(self.stored(sim, size)?.field)
+    }
+
+    fn stored(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        size: [usize; 2],
+    ) -> Result<Stored, engine::field::FieldError> {
+        self.entered
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if self.broken {
+            return Err(engine::field::FieldError::Pipeline(
+                "no GPU modules".to_owned(),
+            ));
+        }
+        let n = size[0] * size[1];
+        let mut stored = Cpu.stored(sim, [1, 1])?;
+        let outcome = Outcome {
+            state: self.state,
+            detail: 0,
+        };
+        stored.field = Field {
+            size,
+            outcomes: vec![outcome; n],
+        };
+        stored.records = vec![stored.records[0]; n];
+        Ok(stored)
+    }
+}
+
+/// The app on a capable device, the CPU stand-in `cpu` and the GPU's `gpu`, its Run window open.
+fn switch_app(
+    cpu: &Arc<Counting>,
+    gpu: &Arc<Counting>,
+) -> (App<RealSide>, crate::headless::Headless) {
+    let (mut sim, render) = start();
+    sim.horizon.t = 4.0;
+    let canvas = Arc::new(
+        RealCanvas::open(&Field {
+            size: [2, 2],
+            outcomes: vec![Default::default(); 4],
+        })
+        .expect("a GPU adapter for the real canvas"),
+    );
+    let service = FieldService::with_gpu(cpu.clone(), gpu.clone());
+    let side = RealSide::with_canvas(sim, render, canvas).following(service);
+    let check = crate::device::check_of(Some(&facts(wgpu::DeviceType::DiscreteGpu, u64::MAX)));
+    let mut app = App::new(side, FORMAT).with_device_check(&check);
+    let mut h = headless();
+    let _ = h.frame(&mut app, Vec::new());
+    let ctx = h.ctx.clone();
+    app.open_window(&ctx, engine::contract::view_ui::Window::Run, None);
+    (app, h)
+}
+
+/// The tiles in the cache, as the overlay reports them, once the frames in hand are drawn.
+fn cached_tiles(app: &mut App<RealSide>) -> usize {
+    let mut h = headless();
+    let end = Instant::now() + Duration::from_secs(30);
+    while app.side().computing() && Instant::now() < end {
+        let _ = h.frame(app, Vec::new());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let _ = h.frame(app, Vec::new());
+    app.side().tile_overlay().map_or(0, |o| o.cache.tiles)
+}
+
+/// Frames until the cache holds `want` tiles or `within` is up: how many it holds. A pass entered is not yet a tile held:
+/// the frame after it is delivered inserts it.
+fn tiles_reach(
+    app: &mut App<RealSide>,
+    h: &mut crate::headless::Headless,
+    want: usize,
+    within: Duration,
+) -> usize {
+    let end = Instant::now() + within;
+    loop {
+        let _ = h.frame(app, Vec::new());
+        let held = app.side().tile_overlay().map_or(0, |o| o.cache.tiles);
+        if held >= want || Instant::now() >= end {
+            return held;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// The switch to `to` as `switch` makes it, then the pass the new backend runs; panics unless the passes and the cache are
+/// as the module's note says.
+fn check_switch(
+    switch: impl Fn(&mut App<RealSide>, &mut crate::headless::Headless, &str),
+    wait: Duration,
+) {
+    let (cpu, gpu) = (Counting::new(1, false), Counting::new(2, false));
+    let (mut app, mut h) = switch_app(&cpu, &gpu);
+    assert!(
+        frames_until(
+            &mut app,
+            &mut h,
+            || gpu.passes() >= 1,
+            Duration::from_secs(60)
+        ),
+        "a capable device did not compute on the GPU"
+    );
+    assert_eq!(
+        cpu.passes(),
+        0,
+        "a capable device entered the CPU's backend"
+    );
+    assert_eq!(
+        app.side().backend(),
+        engine::contract::quality::DeviceTier::Gpu
+    );
+    window_holds_still_on(&mut app, &mut h, run::BACKENDS[0].0);
+    // The grid's tiles, every one of them computed on the GPU and one entry each.
+    let grid = cached_tiles(&mut app);
+    assert!(grid >= 1, "the GPU's grid holds no tile");
+    assert_eq!(gpu.passes(), grid, "the GPU's grid is not one pass a tile");
+    assert!(
+        !note_up(&mut app, &mut h),
+        "the CPU's note is up on the GPU"
+    );
+
+    let on_gpu = gpu.passes();
+    switch(&mut app, &mut h, run::BACKENDS[0].0);
+    assert!(
+        frames_until(&mut app, &mut h, || cpu.passes() >= 1, wait),
+        "the switch to the CPU computed nothing on the CPU"
+    );
+    assert_eq!(
+        gpu.passes(),
+        on_gpu,
+        "the switch to the CPU entered the GPU's backend"
+    );
+    assert!(
+        frames_until(&mut app, &mut h, || cpu.passes() >= grid, wait),
+        "the switch to the CPU did not compute the whole grid"
+    );
+    assert_eq!(
+        tiles_reach(&mut app, &mut h, 2 * grid, wait),
+        2 * grid,
+        "the CPU's tiles are not entries of their own"
+    );
+    assert_eq!(
+        cpu.passes(),
+        grid,
+        "the CPU computed a tile twice or one too few"
+    );
+    assert!(
+        note_up(&mut app, &mut h),
+        "the CPU is chosen and its note is not up"
+    );
+
+    // Back to the GPU: its tile is in the cache and is computed again regardless, from t = 0.
+    switch(&mut app, &mut h, run::BACKENDS[1].0);
+    assert!(
+        frames_until(&mut app, &mut h, || gpu.passes() >= on_gpu + grid, wait),
+        "the switch back to the GPU drew cached tiles with no pass over the whole grid"
+    );
+    assert_eq!(
+        gpu.passes(),
+        on_gpu + grid,
+        "the GPU did not recompute each tile of the grid exactly once"
+    );
+    // Beside the CPU's, not more: the recomputed tiles replace the first GPU entries.
+    assert_eq!(
+        tiles_reach(&mut app, &mut h, 2 * grid, wait),
+        2 * grid,
+        "the recomputed GPU tiles are entries beside the first ones, not new ones"
+    );
+    assert_eq!(cached_tiles(&mut app), 2 * grid, "a tile was cached twice");
+}
+
+/// The footer names the backend the field is computed on and, on the GPU, the adapter: `expected` is what it must show now.
+fn check_footer_names(app: &mut App<RealSide>, h: &mut Headless, expected: &str) {
+    let shown = painted(h, app);
+    assert!(
+        shown.iter().any(|t| t == expected),
+        "the footer does not read `{expected}`: {:?}",
+        shown
+            .iter()
+            .filter(|t| t.contains("computing on"))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn the_footer_names_the_backend_and_the_adapter() {
+    let (cpu, gpu) = (Counting::new(1, false), Counting::new(2, false));
+    let (mut app, mut h) = switch_app(&cpu, &gpu);
+    let wait = Duration::from_secs(60);
+    assert!(
+        frames_until(&mut app, &mut h, || gpu.passes() >= 1, wait),
+        "a capable device did not compute on the GPU"
+    );
+    check_footer_names(&mut app, &mut h, "computing on GPU · adapter");
+    rejects("a footer naming the CPU on the GPU", || {
+        check_footer_names(&mut app, &mut h, "computing on CPU")
+    });
+    app.side()
+        .set_backend(engine::contract::quality::DeviceTier::Cpu);
+    let _ = h.frame(&mut app, Vec::new());
+    check_footer_names(&mut app, &mut h, "computing on CPU");
+    rejects("a footer naming the adapter on the CPU", || {
+        check_footer_names(&mut app, &mut h, "computing on GPU · adapter")
+    });
+}
+
+/// Whether the CPU's note is on the frame.
+fn note_up(app: &mut App<RealSide>, h: &mut crate::headless::Headless) -> bool {
+    let output = h.frame(app, Vec::new());
+    h.names(&output)
+        .iter()
+        .any(|n| n.name == crate::device::PROMPT_NOTE)
+}
+
+/// Frames until the Run window's control `id` is placed and has held still for ten frames.
+fn window_holds_still_on(app: &mut App<RealSide>, h: &mut crate::headless::Headless, id: &str) {
+    let (mut still, mut at) = (0, None);
+    let end = Instant::now() + Duration::from_secs(10);
+    while still < 10 && Instant::now() < end {
+        let _ = h.frame(app, Vec::new());
+        let now = app.keyboard.place_of(id).map(|p| p.rect);
+        still = if now.is_some() && now == at {
+            still + 1
+        } else {
+            0
+        };
+        at = now;
+    }
+    assert!(still >= 10, "the Run window's `{id}` never held still");
+}
+
+#[test]
+fn the_switch_recomputes_from_t0_and_keys_its_own_cache_entry() {
+    // Focus on the control scrolls it into the window before it is clicked, as `run_window` does for Recompute.
+    check_switch(
+        |app, h, id| {
+            app.view.focus.path = vec![
+                run::WINDOW.to_owned(),
+                run::BACKEND.to_owned(),
+                id.to_owned(),
+            ];
+            window_holds_still_on(app, h, id);
+            click_scope(h, app, id)
+        },
+        Duration::from_secs(60),
+    );
+    rejects("a switch that changes nothing", || {
+        check_switch(|_, _, _| {}, Duration::from_secs(3))
+    });
+}
+
+/// A capable device whose GPU backend is `broken` or not: what the app does with a failing GPU pass. It reports the
+/// failure and stays on the GPU; it never hands the field to the CPU on its own.
+fn check_gpu_failure_stays(broken: bool) {
+    let (cpu, gpu) = (Counting::new(1, false), Counting::new(2, broken));
+    let (mut app, mut h) = switch_app(&cpu, &gpu);
+    let wait = Duration::from_secs(60);
+    assert!(
+        frames_until(&mut app, &mut h, || gpu.passes() >= 1, wait),
+        "the GPU was never asked"
+    );
+    // Frames after the pass carry its outcome to the side.
+    let _ = frames_until(&mut app, &mut h, || false, Duration::from_secs(3));
+    assert_eq!(
+        app.side().failure().is_some(),
+        broken,
+        "a failing GPU pass must report its failure, and a working one none"
+    );
+    assert_eq!(
+        app.side().backend(),
+        engine::contract::quality::DeviceTier::Gpu,
+        "a failing GPU pass changed the backend"
+    );
+    assert_eq!(
+        cpu.passes(),
+        0,
+        "the CPU computed a field nobody asked it for"
+    );
+}
+
+#[test]
+fn a_gpu_that_cannot_compute_reports_and_stays() {
+    check_gpu_failure_stays(true);
+    rejects("a GPU that computes", || check_gpu_failure_stays(false));
 }
 
 /// The real app zoomed out to a 3 × 3 grid of tiles, panned a tile to the right and back, with the tile bounds overlay

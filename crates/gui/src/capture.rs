@@ -840,6 +840,8 @@ pub struct Args {
     pub lines: (Option<String>, Option<String>),
     /// The real engine's screenshot in the light theme (`--theme light`), for the screenshots; the app is dark.
     pub light: bool,
+    /// The backend the real engine's field is computed on (`--backend cpu|gpu`); the CPU by default.
+    pub backend: engine::contract::quality::DeviceTier,
 }
 
 impl Args {
@@ -847,7 +849,7 @@ impl Args {
     pub fn parse(args: &[String]) -> Result<Self, String> {
         let (mut screen, mut steps, mut out, mut shaders, mut tile, mut theme, mut grid) =
             (None, None, None, None, None, None, None);
-        let (mut lines, mut axes) = (None, None);
+        let (mut lines, mut axes, mut backend) = (None, None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let slot = match flag.as_str() {
@@ -860,6 +862,7 @@ impl Args {
                 "--grid" => &mut grid,
                 "--lines" => &mut lines,
                 "--axes" => &mut axes,
+                "--backend" => &mut backend,
                 other => return Err(format!("capture: unknown argument `{other}`")),
             };
             let value = it
@@ -887,6 +890,13 @@ impl Args {
                 Some(other) => return Err(format!("capture: --grid is on or off, not `{other}`")),
             },
             lines: (lines, axes),
+            backend: match backend.as_deref() {
+                None | Some("cpu") => engine::contract::quality::DeviceTier::Cpu,
+                Some("gpu") => engine::contract::quality::DeviceTier::Gpu,
+                Some(other) => {
+                    return Err(format!("capture: --backend is cpu or gpu, not `{other}`"))
+                }
+            },
             light: match theme.as_deref() {
                 None | Some("dark") => false,
                 Some("light") => true,

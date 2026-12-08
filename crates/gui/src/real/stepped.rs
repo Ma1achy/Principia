@@ -7,6 +7,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use engine::contract::quality::DeviceTier;
 use engine::contract::sim_config::SimConfig;
 use engine::field_service::{Body, Failure, FieldKey, Frame, JobError, Trigger};
 
@@ -53,29 +54,20 @@ impl Stepped {
     }
 
     fn ask(&mut self, sim: &SimConfig, size: [usize; 2], restart: bool) -> bool {
-        if !self.trigger.fires(sim, size, restart) {
+        let key = FieldKey::new(sim, size, DeviceTier::Cpu);
+        if !self.trigger.fires(key.clone(), restart) {
             return false;
         }
         self.drop_work();
         match Progress::new(sim, size) {
             Ok(progress) => {
                 self.job = Some(Job {
-                    key: FieldKey {
-                        sim: sim.clone(),
-                        size,
-                    },
+                    key,
                     epoch: self.epoch,
                     progress,
                 });
             }
-            Err(why) => self.fail(
-                &FieldKey {
-                    sim: sim.clone(),
-                    size,
-                },
-                self.epoch,
-                why,
-            ),
+            Err(why) => self.fail(&key, self.epoch, why),
         }
         true
     }
@@ -84,7 +76,8 @@ impl Stepped {
     ///
     /// [`FieldService::settle`]: engine::field_service::FieldService::settle
     pub fn settle(&mut self, sim: &SimConfig, size: [usize; 2]) {
-        self.trigger.settle(sim, size);
+        self.trigger
+            .settle(FieldKey::new(sim, size, DeviceTier::Cpu));
         self.drop_work();
     }
 

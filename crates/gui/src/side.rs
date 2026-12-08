@@ -13,6 +13,7 @@ use engine::contract::canvas::Canvas;
 use engine::contract::interface::EngineInterface;
 use engine::contract::log::{Severity, Source};
 use engine::contract::profile::Trace;
+use engine::contract::quality::DeviceTier;
 use engine::contract::render_state::RenderState;
 use engine::contract::sample::Sample;
 use engine::contract::sim_config::{Latent, Plane, SimConfig};
@@ -77,6 +78,28 @@ pub trait EngineSide {
     fn figure_scalars(&self) -> Option<FigureScalars> {
         None
     }
+
+    /// Whether a GPU backend can be switched to. None by default: the mock has no backend.
+    fn has_gpu(&self) -> bool {
+        false
+    }
+
+    /// Where the field is computed now.
+    fn backend(&self) -> DeviceTier {
+        DeviceTier::Cpu
+    }
+
+    /// The name of the GPU adapter the device check found, for the footer's backend readout; none by default.
+    fn adapter(&self) -> Option<String> {
+        None
+    }
+
+    /// Tells the side the adapter's name. Nothing by default.
+    fn set_adapter(&mut self, _adapter: Option<String>) {}
+
+    /// Switches the field to `tier`, recomputing it from `t = 0` where that is a change; the GPU's is refused where
+    /// there is none. Nothing by default.
+    fn set_backend(&mut self, _tier: DeviceTier) {}
 
     /// Where the tile drawn is on the figure and what it is, for the debug overlay; `None` where there is none.
     fn tile_overlay(&self) -> Option<TileOverlay> {
@@ -410,6 +433,8 @@ struct Wanted {
     grid: Grid,
     /// The texels across and up of each tile.
     n: usize,
+    /// The backend the keys are of: a switch is other tiles.
+    tier: DeviceTier,
     keys: HashMap<QuadAddress, TileKey>,
     /// The cells, nearest the view's centre first.
     order: Vec<QuadAddress>,
@@ -429,6 +454,10 @@ pub struct RealSide {
     stepped: Option<crate::real::stepped::Stepped>,
     /// The tile's texel resolution `N`, as the control last set it.
     tile_n: usize,
+    /// Where the field is computed: the service's tier, kept here for the cache's key.
+    tier: DeviceTier,
+    /// The adapter's name, for the footer.
+    adapter: Option<String>,
     /// The sim key the tile is computed under: the key as it stood when the tile was last anchored. A pan or a zoom of
     /// the view leaves it, and so the tile's samples, as they are; any other edit anchors a new tile on the view.
     anchor: Option<SimConfig>,
@@ -476,6 +505,8 @@ impl RealSide {
             service: None,
             stepped: None,
             tile_n: crate::real::TILE_N,
+            tier: DeviceTier::Cpu,
+            adapter: None,
             anchor: None,
             anchors: 0,
             drawn: None,
@@ -516,6 +547,8 @@ impl RealSide {
             service: None,
             stepped: None,
             tile_n: crate::real::TILE_N,
+            tier: DeviceTier::Cpu,
+            adapter: None,
             anchor: None,
             anchors: 0,
             drawn: Some(drawn),
@@ -554,6 +587,14 @@ impl RealSide {
     /// size, and draws what comes back.
     pub fn following(mut self, service: FieldService) -> Self {
         self.service = Some(service);
+        self
+    }
+
+    /// The side marked as showing a field computed on `tier` on the adapter `adapter`: for a side that follows nothing
+    /// and shows a field computed before it opened, which the footer names.
+    pub fn computed_on(mut self, tier: DeviceTier, adapter: Option<String>) -> Self {
+        self.tier = tier;
+        self.adapter = adapter;
         self
     }
 
@@ -637,21 +678,23 @@ impl RealSide {
 
     /// The tiles the view needs: rebuilt where the anchor, the grid or `N` changed, the order only where the centre moved.
     fn want(&mut self, anchor: &SimConfig, grid: Grid, n: usize, centre: [f64; 2]) {
-        let same = self
-            .wanted
-            .as_ref()
-            .is_some_and(|w| w.anchor == self.anchors && w.grid == grid && w.n == n);
+        let same = self.wanted.as_ref().is_some_and(|w| {
+            w.anchor == self.anchors && w.grid == grid && w.n == n && w.tier == self.tier
+        });
         if !same {
             let keys: HashMap<QuadAddress, TileKey> = grid
                 .cells()
                 .into_iter()
-                .map(|address| (address, TileKey::new(anchor, &Tile { address, n })))
+                .map(|address| {
+                    let key = TileKey::new(anchor, &Tile { address, n }).on(self.tier);
+                    (address, key)
+                })
                 .collect();
-            // A tile that has left forgets whether it was computed here; a new anchor or resolution is other tiles.
+            // A tile that has left forgets whether it was computed here; a new anchor, resolution or backend is other tiles.
             if self
                 .wanted
                 .as_ref()
-                .is_none_or(|w| w.anchor != self.anchors || w.n != n)
+                .is_none_or(|w| w.anchor != self.anchors || w.n != n || w.tier != self.tier)
             {
                 self.failed.clear();
                 self.computed.clear();
@@ -663,6 +706,7 @@ impl RealSide {
                 anchor: self.anchors,
                 grid,
                 n,
+                tier: self.tier,
                 keys,
                 order: Vec::new(),
             });
@@ -695,10 +739,11 @@ impl RealSide {
             return;
         }
         let Some(w) = &self.wanted else { return };
-        let todo: Vec<(Tile, TileKey)> = grid::missing(&w.order, anchor, w.n, &self.cache)
-            .into_iter()
-            .filter(|(tile, _)| !self.failed.contains(&tile.address))
-            .collect();
+        let todo: Vec<(Tile, TileKey)> =
+            grid::missing(&w.order, anchor, w.n, self.tier, &self.cache)
+                .into_iter()
+                .filter(|(tile, _)| !self.failed.contains(&tile.address))
+                .collect();
         self.queued = if self.halted { 0 } else { todo.len() };
         let in_hand = self
             .pending
@@ -729,10 +774,7 @@ impl RealSide {
         };
         let sim = tile.sim(anchor);
         let size = tile.size();
-        let field_key = FieldKey {
-            sim: sim.clone(),
-            size,
-        };
+        let field_key = FieldKey::new(&sim, size, self.tier);
         let mut started = restart;
         if let Some(service) = &self.service {
             if restart {
@@ -1142,6 +1184,36 @@ impl EngineSide for RealSide {
     }
 
     fn recompute(&mut self) {
+        self.restart = true;
+    }
+
+    fn has_gpu(&self) -> bool {
+        self.service.as_ref().is_some_and(FieldService::has_gpu)
+    }
+
+    fn backend(&self) -> DeviceTier {
+        self.tier
+    }
+
+    fn adapter(&self) -> Option<String> {
+        self.adapter.clone()
+    }
+
+    fn set_adapter(&mut self, adapter: Option<String>) {
+        self.adapter = adapter;
+    }
+
+    /// A change of backend is a new key: the service's tier moves, the cache's key follows it, and the next frame
+    /// restarts the job over the cache, so the field is computed again from the initial conditions on the new backend
+    /// and kept under its own entry. Don't show a cached tile of the other backend: the switch asks for this one's.
+    fn set_backend(&mut self, tier: DeviceTier) {
+        let Some(service) = &self.service else {
+            return;
+        };
+        if tier == self.tier || !service.set_tier(tier) {
+            return;
+        }
+        self.tier = tier;
         self.restart = true;
     }
 

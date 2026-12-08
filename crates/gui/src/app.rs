@@ -30,6 +30,7 @@ use eframe::egui_wgpu;
 use engine::contract::canvas::Canvas;
 use engine::contract::interface::EngineInterface;
 use engine::contract::log::{LogEntry, Severity, Source};
+use engine::contract::quality::DeviceTier;
 use engine::contract::set_field::{Edit, HistoryKey, RenderField, SetField};
 use engine::contract::sim_config::SimConfig;
 use engine::contract::snapshot::Snapshot;
@@ -194,6 +195,8 @@ pub struct App<S: EngineSide> {
     recompile_at_release: bool,
     /// Whether an undo or a redo was requested since the snapshot was last read.
     stepped: bool,
+    /// The backend the Run window's switch showed last frame: a difference from it is the user's switch.
+    backend_seen: DeviceTier,
     format: wgpu::TextureFormat,
     /// Listen: the hovered IC's run heard, and its window.
     pub(crate) listen: crate::listen::Listen,
@@ -282,6 +285,7 @@ impl<S: EngineSide> App<S> {
             last_key: 0,
             recompile_at_release: false,
             stepped: false,
+            backend_seen: DeviceTier::Cpu,
             format,
             listen: crate::listen::Listen::new(),
         }
@@ -306,15 +310,33 @@ impl<S: EngineSide> App<S> {
     }
 
     /// The app on the tier `check` chose. On the CPU tier (no GPU, or a weak one) the prompt is up first and nothing
-    /// computes until its OK; on the GPU tier nothing is asked. The field is computed on the CPU in both until the GPU
-    /// backend is wired in.
+    /// computes until its OK; on the GPU tier nothing is asked and the field is computed on the GPU, where the side has
+    /// a GPU backend to compute on. The Run window's switch changes either afterwards.
     pub fn with_device_check(mut self, check: &crate::device::Check) -> Self {
         self.quality = check.settings;
+        self.side.set_adapter(check.adapter.clone());
         if check.prompts() {
             self.device_prompt = Some(check.rows());
             self.side.hold_compute(true);
         }
+        if check.settings.compute_tier() == DeviceTier::Gpu && self.side.has_gpu() {
+            self.side.set_backend(DeviceTier::Gpu);
+            self.windows.run.backend = self.side.backend();
+            self.backend_seen = self.windows.run.backend;
+        }
         self
+    }
+
+    /// Hands the side the backend the Run window's switch names where the switch moved, and takes back the backend the
+    /// side computes on: it goes back to the CPU by itself where the GPU could not compute the field. The window shows
+    /// the GPU only where the side has one.
+    fn sync_backend(&mut self) {
+        self.windows.run.gpu_available = self.side.has_gpu();
+        if self.windows.run.backend != self.backend_seen {
+            self.side.set_backend(self.windows.run.backend);
+        }
+        self.windows.run.backend = self.side.backend();
+        self.backend_seen = self.windows.run.backend;
     }
 
     /// Whether the device prompt is up.
@@ -944,6 +966,10 @@ impl<S: EngineSide> App<S> {
                 counts: self.counts,
                 latest: self.latest.as_ref(),
                 memory: self.snapshot.frame.live_memory,
+                backend: explore::footer::backend_readout(
+                    self.side.backend(),
+                    self.side.adapter().as_deref(),
+                ),
                 is_mock: self.side.is_mock(),
                 console_open: self.console_open,
             },
@@ -1913,6 +1939,7 @@ impl<S: EngineSide> App<S> {
         let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
         self.side.fit(drawn.fit);
         self.side.set_tile_resolution(self.windows.run.tile_n);
+        self.sync_backend();
         self.side.show_span(drawn.span);
         let background = clear_colour(&ctx.global_style().visuals).to_array();
         let [r, g, b, _] = background;

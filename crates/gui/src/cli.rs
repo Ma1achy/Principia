@@ -55,9 +55,13 @@ pub fn options(
 pub mod real {
     use std::sync::Arc;
 
+    use engine::contract::canvas::CanvasContext;
+    use engine::contract::fast_math::FastMath;
+    use engine::contract::quality::DeviceTier;
     use engine::contract::render_state::RenderState;
     use engine::contract::sim_config::SimConfig;
-    use engine::field::{Cpu, FieldBackend};
+    use engine::field::{Cpu, Device, FieldBackend, On, Wgpu};
+    use engine::variants::{find_modules, ModuleLoader};
 
     use crate::app::{window_title, App};
     use crate::capture;
@@ -88,19 +92,31 @@ pub mod real {
             Some("capture") => {
                 let args = capture::Args::parse(&args[1..])?;
                 let size = args.tile.map_or(FIELD_SIZE, |n| [n; 2]);
+                let mut adapter = None;
+                let backend: Arc<dyn FieldBackend> = match args.backend {
+                    DeviceTier::Cpu => Arc::new(Cpu),
+                    DeviceTier::Gpu => {
+                        let context = crate::device::open("gui gpu field")?;
+                        adapter = Some(AdapterFacts::of(&context.adapter).name);
+                        device_backend(&context).ok_or(
+                            "capture: --backend gpu needs the kernel modules (`cargo xtask build-kernel`)",
+                        )?
+                    }
+                };
                 // With the device check's override set the shot is of the window's own start: the blank canvas
                 // under the prompt the check asks for.
                 let forced = std::env::var(crate::device::CHECK_VAR).ok();
                 let (side, canvas, check) = match forced.as_deref() {
                     Some(value) => {
-                        let (side, canvas, check) = open_with(Arc::new(Cpu), Some(value))?;
+                        let (side, canvas, check) = open_with(backend, Some(value))?;
                         (side, canvas, Some(check))
                     }
                     None => {
-                        let (side, canvas) = open_capture(&Cpu, size)?;
+                        let (side, canvas) = open_capture(backend.as_ref(), size)?;
                         (side, canvas, None)
                     }
                 };
+                let side = side.computed_on(args.backend, adapter);
                 let shaders = args.shaders.as_deref().map(Shaders::at);
                 let shaders = shaders.unwrap_or_default();
                 let overlay = args.tile.is_some();
@@ -133,22 +149,52 @@ pub mod real {
     /// one. [`crate::device::CHECK_VAR`] replaces the adapter's facts, for tests and screenshots.
     pub fn open() -> Result<(RealSide, Arc<RealCanvas>, Check), String> {
         let value = std::env::var(crate::device::CHECK_VAR).ok();
-        open_with(Arc::new(Cpu), value.as_deref())
+        open_with_gpu(Arc::new(Cpu), device_backend, value.as_deref())
     }
 
-    /// [`open`] with the field computed on `backend` and the facts' override `value`.
+    /// The GPU backend marching on the canvas's own device, reading the kernel modules beside the binary or under
+    /// `target/spirv`; none where there are none, and the app computes on the CPU.
+    fn device_backend(context: &CanvasContext) -> Option<Arc<dyn FieldBackend>> {
+        let dir = find_modules()?;
+        let marching = Wgpu::new(
+            context.device.clone(),
+            context.queue.clone(),
+            ModuleLoader::from_dir(dir),
+            FastMath::default(),
+        );
+        // A row of quads of the largest tile a submission: the cancel flag is read between rows.
+        let row = crate::real::TILE_RESOLUTIONS
+            .last()
+            .map_or(1, |&n| n / engine::flat_grid::QUAD_SIDE as usize);
+        Some(Arc::new(On(Device::new(marching, row))))
+    }
+
+    /// [`open`] with the field computed on `backend` and the facts' override `value`, and no GPU.
     pub fn open_with(
         backend: Arc<dyn FieldBackend>,
         value: Option<&str>,
     ) -> Result<(RealSide, Arc<RealCanvas>, Check), String> {
+        open_with_gpu(backend, |_| None, value)
+    }
+
+    /// [`open_with`] with a GPU backend made from the canvas's device by `gpu`, which the Run window can switch to.
+    pub fn open_with_gpu(
+        backend: Arc<dyn FieldBackend>,
+        gpu: impl FnOnce(&CanvasContext) -> Option<Arc<dyn FieldBackend>>,
+        value: Option<&str>,
+    ) -> Result<(RealSide, Arc<RealCanvas>, Check), String> {
         let (context, draw) = crate::device::open_drawing("gui real canvas")?;
+        let gpu = gpu(&context);
         let real = AdapterFacts::of(&context.adapter);
         let check =
             crate::device::check(crate::device::facts_for(value, real)?.as_ref(), Some(draw));
         let (sim, render) = start();
         let canvas = Arc::new(RealCanvas::on(context, crate::real::blank()));
-        let side = RealSide::with_canvas(sim, render, canvas.clone())
-            .following(FieldService::new(backend));
+        let service = match gpu {
+            Some(gpu) => FieldService::with_gpu(backend, gpu),
+            None => FieldService::new(backend),
+        };
+        let side = RealSide::with_canvas(sim, render, canvas.clone()).following(service);
         Ok((side, canvas, check))
     }
 
