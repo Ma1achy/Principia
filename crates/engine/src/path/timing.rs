@@ -1,14 +1,15 @@
-//! A segment's timing (R-901; the chart-space model's Theorem 5; export contract Part 3): when its frames are shown,
-//! never what they show. A frame at playback fraction `u` is the segment's frame at `s = ease(u)`, and the family never
-//! sees `u`, so easing cannot move a keyframe or change a frame's content.
+//! A segment's timing (the chart-space model's Theorem 5; export contract Part 3): when its frames are shown, never
+//! what they show. A frame at playback fraction `u` is the segment's frame at `s = ease(u)`, and the family never sees
+//! `u`, so easing cannot move a keyframe or change a frame's content. A blend's re-timing table ([`Retime`]) is one more
+//! monotone map of the same kind, `s = g(ease(u))`, pinned at both ends.
 
 use serde::{Deserialize, Serialize};
 
+use super::retime::Retime;
 use super::PathError;
 
-/// A monotone easing curve with `e(0) = 0` and `e(1) = 1` exactly. Which curves are offered, and the default, are
-/// TASK-M8-31's (REQ-TOOL-197). The plan is unclear here; chose `Linear` and a pinned monotone table, the form any such
-/// curve is sampled into, because Theorem 5's test needs one curve that is not the identity and no curve is chosen yet.
+/// A monotone easing curve with `e(0) = 0` and `e(1) = 1` exactly. `Linear` and a pinned monotone table, the form any
+/// such curve is sampled into.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Easing {
     /// `e(u) = u`.
@@ -43,6 +44,21 @@ impl MonotoneTable {
     pub fn knots(&self) -> &[(f64, f64)] {
         &self.knots
     }
+
+    /// The table's value at `u`, piecewise linear through the knots, exactly 0 at 0 and exactly 1 at 1 (compared
+    /// exactly, never by arithmetic).
+    pub fn eval(&self, u: f64) -> f64 {
+        if u == 0.0 {
+            return 0.0;
+        }
+        if u == 1.0 {
+            return 1.0;
+        }
+        let k = &self.knots;
+        let i = k.partition_point(|(x, _)| *x <= u).clamp(1, k.len() - 1);
+        let ((u0, e0), (u1, e1)) = (k[i - 1], k[i]);
+        e0 + (u - u0) / (u1 - u0) * (e1 - e0)
+    }
 }
 
 impl Easing {
@@ -56,21 +72,17 @@ impl Easing {
         }
         match self {
             Easing::Linear => u,
-            Easing::Table(table) => {
-                let k = &table.knots;
-                let i = k.partition_point(|(x, _)| *x <= u).clamp(1, k.len() - 1);
-                let ((u0, e0), (u1, e1)) = (k[i - 1], k[i]);
-                e0 + (u - u0) / (u1 - u0) * (e1 - e0)
-            }
+            Easing::Table(table) => table.eval(u),
         }
     }
 }
 
-/// A segment's timing: its easing. The retime table (§ 17.9) is stage 4's, typed by its hash and not built.
+/// A segment's timing: its easing, and a blend's re-timing table.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Timing {
     /// The easing.
     pub easing: Easing,
-    /// The retime table's hash: not built (stage 4); a segment carrying one refuses to be shown.
-    pub retime: Option<u64>,
+    /// The re-timing table, `s = g(ease(u))` ([`Segment::retimed`](super::Segment::retimed)): the blend's only; a
+    /// segment of another family carrying one refuses to be shown.
+    pub retime: Option<Retime>,
 }

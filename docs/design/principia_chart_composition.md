@@ -2741,9 +2741,9 @@ its own, concatenated (export contract Part 3, R-576's forward line).
 
 ### 17.10 Without a lock: alignment
 
-An alignment `T` in the window's similarity group, rotation and offset, chosen to minimise `Σ‖Y_A(p) − Y_B(T p)‖²` over the
+An alignment `T` in the window's rigid group, rotation and offset, chosen to minimise `Σ‖Y_A(p) − Y_B(T p)‖²` over the
 probe grid, Procrustes on the grid (V14), pure and recorded; or the user picks matching points: one fixes the offset, two a
-similarity. Under a lock the anchor is the correspondence, so `T` turns about it, or is off. **`T` can't be applied to B
+rotation and offset. Under a lock the anchor is the correspondence, so `T` turns about it, or is off. **`T` can't be applied to B
 outright**, since `s = 1` has to be B: `B` is evaluated at `T_s p`, `T_s` along the group's geodesic from `T` at `s = 0` to the
 identity at `s = 1`, so at `s = 0` it has no weight and at `s = 1` it's gone. Per pixel it's cheap and adds no seam.
 
@@ -2753,8 +2753,9 @@ identity at `s = 1`, so at `s = 0` it has no weight and at `s = 1` it's gone. Pe
   `ray-degenerate` at its zero (R-554, R-474 R7). The general form is `√det(JᵀJ)`, `J = ∂Y/∂(u, v)`, by differences on the
   probe grid per frame. **Flag:** a frame with any probe below `10⁻³` of its median or above `10³` of it (the vortex, § 17.2), values for V15, is
   `degenerate`, and a frame-to-frame jump in the fraction below is `seam`. `Y` needs a metric: it adds a unit `n̂`, gauge-scaled
-  `q` and mass controls, so arc length and the ratio depend on weights. The mass-weighted metric on the `I = 1` state is the
-  natural one, a definition requirement (R-72; REQ-CHART-124, P7). Unsigned: a fold reads as a zero crossing, which a coarse grid
+  `q` and mass controls, so arc length and the ratio depend on weights. The metric is the Euclidean one on the blocks
+  `(μ₁, μ₂, n̂, p_ρ, p_λ)`, which carry no gauge; the canonical state's positions do (its frame turns where `ρ = 0`), so a
+  metric on them would read that turn as area. Unsigned: a fold reads as a zero crossing, which a coarse grid
   can step over, and a generic surface in 8D never drops rank, so the Gram flag sees folds only where a frame stays in a
   two-dimensional subspace, as a pair-map morph does. So it's a flag and not a proof. Charts of different topology, the sphere against a plane, may pass through such frames; no such frame is forced (P5).
 - **The signed fold indicator on a blend chart** (TASK-M2-90; `engine::path::blend::fold_indicator`; for physics

@@ -697,9 +697,19 @@ const SCHEDULING: [&str; 4] = [
     "dispatch_chunk_substeps",
 ];
 
-/// The blend chart's (TASK-M2-90): the mass hold's step bound and the fold indicator's area floor, which decide a mid
+/// The blend chart's and path's: the mass hold's step bound and the fold indicator's area floor, the path probe grid,
+/// the re-timing table's knots, the Gram flags' ratios, the seam's jump and the alignment fit's bound, which decide a mid
 /// frame's state and flag, never what a stored bit means, so they are not hashed.
-const BLEND: [&str; 2] = ["blend_hold_steps", "fold_area_floor"];
+const BLEND: [&str; 8] = [
+    "blend_hold_steps",
+    "fold_area_floor",
+    "path_probe_side",
+    "retime_knots",
+    "gram_low_ratio",
+    "gram_high_ratio",
+    "seam_jump",
+    "align_iterations",
+];
 
 /// The Chazy classifier's parameters (TASK-M7-35; chazy drill-down §3.3): the classifier is derived at read, so they
 /// decide no stored bit's meaning and are not hashed. `I_max`'s levels need no register entry: they are exact powers
