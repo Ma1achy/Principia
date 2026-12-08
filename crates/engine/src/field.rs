@@ -57,11 +57,14 @@ use crate::contract::sim_config::SimConfig;
 use crate::decode_dispatch::decode_only_with;
 use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 
+pub mod dispatch;
 pub mod ensemble;
 pub mod error;
 pub mod measured;
 pub mod occupant;
 pub mod record;
+
+pub use dispatch::{Batch, Dispatch, Lanes, Poll, SlotBuffers, CHUNK_SUBSTEPS};
 
 pub use ensemble::Supersampled;
 pub use error::{check_steps, FieldError};
@@ -457,23 +460,17 @@ impl Cpu {
     ) -> Result<Option<Copies>, FieldError> {
         let marcher = Marcher::new(sim, size, word)?;
         let n = marcher.len();
-        let Some(done) = pool
-            .map(n * (e as usize + 1), |j| {
-                if cancel.is_some_and(Cancel::is_set) {
-                    return Ok(None);
-                }
-                let sample = marcher.copy(j % n, (j / n) as u32).map(Some);
-                if let Some(cancel) = cancel {
-                    cancel.tick();
-                }
-                sample
-            })?
-            .into_iter()
-            .collect::<Option<Vec<_>>>()
-        else {
-            return Ok(None);
+        let slots = SlotBuffers::new(n * (e as usize + 1), n);
+        let batch = Batch {
+            marcher: &marcher,
+            cancel,
         };
-        let (outcomes, records) = done.into_iter().unzip();
+        // One call to the end: the lanes run each sample whole on the pool; the count a call takes is the dispatch's
+        // to split, never the result's.
+        if Lanes::on(pool).advance(&batch, &slots, u32::MAX)? != Poll::Done {
+            return Ok(None);
+        }
+        let (outcomes, records) = slots.into_samples().into_iter().unzip();
         Ok(Some((outcomes, records, marcher.read())))
     }
 
@@ -564,8 +561,26 @@ impl Marcher {
         i: usize,
         copy: u32,
     ) -> Result<(Outcome, Record, Option<Carried<f32>>), FieldError> {
+        let (mut slot, descriptor) = self.begin(i, copy)?;
+        slot.go(u32::MAX, &mut record::NoTap);
+        let s = slot.finish();
+        let record = Record {
+            sim: s.sim,
+            word: s.word,
+            ic: descriptor,
+        };
+        Ok((s.outcome, record, s.end))
+    }
+
+    /// Copy `copy` of sample `i` decoded and begun as a slot, with the descriptor its record stores: the unit a
+    /// [`Dispatch`] advances.
+    pub fn begin(
+        &self,
+        i: usize,
+        copy: u32,
+    ) -> Result<(record::Slot, kernel::payload::ICDescriptor), FieldError> {
         let out = self.decoded_copy(i, copy)?;
-        let s = (self.occupant.march)(
+        let slot = (self.occupant.start)(
             self.rule,
             &self.grid,
             &narrow(&out.ic),
@@ -574,12 +589,7 @@ impl Marcher {
             self.key.stop_on_escape,
             self.word,
         );
-        let record = Record {
-            sim: s.sim,
-            word: s.word,
-            ic: record::narrow_descriptor(&out.descriptor),
-        };
-        Ok((s.outcome, record, s.end))
+        Ok((slot, record::narrow_descriptor(&out.descriptor)))
     }
 
     /// Copy `copy` of sample `i`'s decode at f64, the IC the field narrows and marches.
@@ -618,7 +628,7 @@ impl Marcher {
     ) -> Result<(Outcome, Ic<f32>), FieldError> {
         let out = self.decoded_copy(i, 0)?;
         let ic = narrow(&out.ic);
-        let s = (self.occupant.traced)(
+        let mut slot = (self.occupant.start)(
             self.rule,
             &self.grid,
             &ic,
@@ -626,8 +636,9 @@ impl Marcher {
             self.key.radius,
             self.key.stop_on_escape,
             self.word,
-            tap,
         );
+        slot.go(u32::MAX, tap);
+        let s = slot.finish();
         Ok((s.outcome, ic))
     }
 

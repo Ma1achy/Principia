@@ -67,3 +67,59 @@ impl<R: Copy + Default> Default for Carried<R> {
         Self::unregistered()
     }
 }
+
+/// A march paused inside one `ADVANCE` call, with what the next call needs to go on from the step it stopped after
+/// ([`super::advance::Advance::advance_work`]). It holds an interval's loop locals: for a regularised occupant, the
+/// interval's two regularised states (the current and the last kept), its entry size and its flags; for a stepper,
+/// the steps taken of the call's span. Idle (`live` 0) the call starts at its beginning.
+///
+/// A call that does not pause leaves it idle, so a caller that never bounds the work never sees it. Don't rebuild a
+/// paused interval from the Cartesian state or the [`Carried`] buffer: both stand on the interval's first boundary,
+/// and a march restarted from them retakes steps it already took.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Resume<R> {
+    /// The paused interval's current regularised state, in the occupant's order.
+    pub cur: [R; 16],
+    /// The interval's last kept state, in the same order.
+    pub kept: [R; 16],
+    /// The interval's entry size.
+    pub entry: R,
+    /// 1 while a call is paused, 0 idle.
+    pub live: u32,
+    /// The counted steps the interval has taken (a stepper: the steps of the span taken).
+    pub here: u32,
+    /// 1 where the interval has taken a step.
+    pub stepped: u32,
+    /// 1 where the interval's last kept state is on its boundary.
+    pub landed: u32,
+    /// 1 where the interval has counted its closing.
+    pub closed: u32,
+    /// 1 where the last step's size was finite.
+    pub size_finite: u32,
+}
+
+impl<R: Copy + Default> Resume<R> {
+    /// A march not paused.
+    #[inline]
+    pub fn idle() -> Self {
+        Resume {
+            cur: [R::default(); 16],
+            kept: [R::default(); 16],
+            entry: R::default(),
+            live: 0,
+            here: 0,
+            stepped: 0,
+            landed: 0,
+            closed: 0,
+            size_finite: 0,
+        }
+    }
+}
+
+impl<R: Copy + Default> Default for Resume<R> {
+    #[inline]
+    fn default() -> Self {
+        Self::idle()
+    }
+}

@@ -36,7 +36,7 @@
 //! **Determinism**: the number and size of the steps are a function of the integer span, the
 //! wrapper's `N_sub` and the sim key's `dt_macro` only; nothing reads a clock.
 
-use super::carried::Carried;
+use super::carried::{Carried, Resume};
 use super::substep::{d2_quantised, Quantise};
 use crate::detect::label::Fired;
 use crate::generated::constants::{U32_RANGE_END_F32, U32_TOP_F32, U32_TOP_F64};
@@ -421,6 +421,38 @@ pub trait Advance {
         Self::advance_reaching(state, geom, t_now, t_target, params, cadence)
     }
 
+    /// [`Advance::advance_carrying`] bounded to `work` counted steps: the lane's uniform unit of work. A call that
+    /// has taken `work` steps with its target not reached returns paused (the third value), its numbers in `resume`,
+    /// and the next call, handed the same `resume`, goes on from the step after; the calls concatenated are the one
+    /// unbounded call, bit for bit. A call that reaches its target or ends returns not paused, `resume` idle. The
+    /// state and geometry a paused call returns are the stepper's where it stopped, and a regularised occupant's
+    /// as the call began (its own state is in `resume`); a caller never reads either as a recorded boundary. The
+    /// `substeps` of a call are the steps it took, not the span's total. This default is for an occupant that cannot
+    /// pause: it runs the whole call, which makes its lane's work not uniform; each occupant of the field overrides it.
+    ///
+    /// **The span is at most one sync boundary** (`t_target - t_now ≤ 1` for a regularised occupant): a paused interval
+    /// is resumed at the call's first boundary `k`, so a call that crossed two and paused in the second would resume
+    /// with the wrong boundary index and clock. The field's march asks for one grid step at a time, which is one
+    /// boundary.
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    fn advance_work<R: AdvanceReal, C: Cadence<R>>(
+        state: &State<R>,
+        geom: &Geom<R>,
+        t_now: u32,
+        t_target: u32,
+        params: &AdvanceParams<R>,
+        cadence: &mut C,
+        carried: &mut Carried<R>,
+        work: u32,
+        resume: &mut Resume<R>,
+    ) -> (Advanced<R>, Reached, bool) {
+        let _ = (work, resume);
+        let (out, reached) =
+            Self::advance_carrying(state, geom, t_now, t_target, params, cadence, carried);
+        (out, reached, false)
+    }
+
     /// The joint march of the FTLE shadow's displacement form (the module's note): `state`, whose force
     /// evaluation is `geom`, and the displacement `delta` advanced together from `t_now` to `t_target` with the
     /// force difference `D`, `cadence` after every internal joint step, stopping early once it is done; the sample's
@@ -536,6 +568,58 @@ impl<S: Stepper> Advance for S {
             geom: g,
             substeps: taken,
         }
+    }
+
+    /// [`Advance::advance`] cut after `work` steps: the loop's whole state is the steps taken of the span, kept in
+    /// `resume.here`, so a pause between two steps is no change to a step.
+    #[inline]
+    fn advance_work<R: AdvanceReal, C: Cadence<R>>(
+        state: &State<R>,
+        geom: &Geom<R>,
+        t_now: u32,
+        t_target: u32,
+        params: &AdvanceParams<R>,
+        cadence: &mut C,
+        _carried: &mut Carried<R>,
+        work: u32,
+        resume: &mut Resume<R>,
+    ) -> (Advanced<R>, Reached, bool) {
+        // Written out, as in `advance`, for rust-gpu.
+        #[allow(clippy::implicit_saturating_sub)]
+        let span = if t_target > t_now {
+            t_target - t_now
+        } else {
+            0
+        };
+        let steps = span * params.n_sub;
+        let dt = params.dt_macro / R::count(params.n_sub);
+        let mut s = *state;
+        let mut g = *geom;
+        let mut taken = resume.here;
+        let mut used = 0;
+        while taken < steps && !cadence.done() && used < work {
+            let (next, next_geom) = S::step(&s, dt, &g);
+            s = next;
+            g = next_geom;
+            cadence.after_step(&mut s, &mut g);
+            taken += 1;
+            used += 1;
+        }
+        // The count ran out with the span not taken: paused between two steps, `taken` kept for the call after.
+        let paused = taken < steps && !cadence.done();
+        resume.live = u32::from(paused);
+        resume.here = if paused { taken } else { 0 };
+        let out = Advanced {
+            state: s,
+            geom: g,
+            substeps: used,
+        };
+        let reached = if paused {
+            Reached::Short
+        } else {
+            Reached::by_count(taken, params.n_sub)
+        };
+        (out, reached, paused)
     }
 
     /// The stepper's joint march: [`Advance::advance`]'s loop with [`Stepper::joint_step`] in place of the `STEP`, the

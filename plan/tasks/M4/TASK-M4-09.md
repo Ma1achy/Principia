@@ -18,12 +18,13 @@
 
 ## Deliverables
 - `crates/kernel/src/driver/wrapper.rs`: the body of `integrate_with`'s loop as one function on one carried-state type, owned here and called by that loop, by every chunk and by TASK-M4-28's pass entry, with no change of behaviour. The type holds `(m, r, p)`, the macro index and every register the loop reads between macro-steps: `Geom`, `SubstepState`, the Welford state, `completed`, `n_0`, the cadence's and detectors' registers, the lagged `n̂` wherever it is placed, and a regularised occupant's `budget_word`.
-- `crates/engine/src/chunking.rs`: chunk planner (macro-steps per dispatch) used by the GPU march and the CPU rayon path alike.
+- `crates/engine/src/field/dispatch.rs`: `Dispatch` advances a batch of slots by a count of steps per call; `Lanes` is the host's. The count is the unit of work (`CHUNK_SUBSTEPS` for a device that must return before its watchdog), the same for every lane, never "to the next sync boundary": a lane that would cross a boundary lands on it and goes on inside its count. The GPU's device joins it behind the same trait.
+- `crates/kernel`: `Advance::advance_work`, the occupants' resumable step; a paused regularised interval keeps its loop locals in `Resume`.
 - `crates/validation/tests/loop_shape.rs`: the 100-macro-step single-dispatch parity test.
 - `xtask` bench `dispatch-chunk`: per-chunk duration measurements on the human's own Mac (Metal) via `prin profile`, never on a hosted runner; the proposed bound with its evidence in the PR.
 
 ## Acceptance tests
-- `cargo test -p engine chunked_march` — a long march run as multiple bounded dispatches gives results identical to one long dispatch; the CPU path yields through the same mechanism.
+- `cargo test -p engine --test cpu marcher` — for every pair, rule and word, the field is bit-identical to the CPU path before the march was resumable, whole, by a prime count and one step a call, on one thread and many, and after a cancel and a resume.
 - `cargo test -p kernel discipline_lint` (no `break` in march loops, no `for s in 0..N_sub`) plus `cargo test -p validation hundred_steps_one_dispatch` — a GPU dispatch of 100 macro-steps in one dispatch through SPIR-V → MSL (native `wgpu`) and the same dispatch on lavapipe match the CPU branch words.
 - `cargo xtask bench dispatch-chunk` — the PR records the bound with its evidence: measured per-chunk durations against the target backends' watchdog limits; checked by the perf reviewer and confirmed by the human at the M4 gate.
 

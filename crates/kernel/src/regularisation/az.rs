@@ -54,7 +54,7 @@ use super::dt_max::DtMax;
 use super::form::Flow;
 use super::{Kind, Regularisation};
 use crate::driver::advance::{AdvanceParams, AdvanceReal, Advanced, Cadence, Reached};
-use crate::driver::carried::Carried;
+use crate::driver::carried::{Carried, Resume};
 use crate::driver::failure;
 use crate::occupant::{CapabilityProfile, Geom, State, Stepper};
 use crate::physics::PairGeom;
@@ -984,6 +984,8 @@ struct Interval<R> {
     q: AzQ<R>,
     p: AzP<R>,
     landed: bool,
+    /// The call took its `work` steps with the interval not finished: its locals are in the [`Resume`].
+    paused: bool,
 }
 
 /// Marches one sync interval from the registration's `(q, p)` at boundary `k` (Part 2b, the step control, steps 2 to 8),
@@ -991,30 +993,51 @@ struct Interval<R> {
 /// step ends the clock at or past the boundary, with no tolerance; with the landing's retakes on, a kept step
 /// never ends past it, so the state's own clock is the boundary's.
 #[inline]
+#[allow(clippy::too_many_arguments)]
 fn interval<S: AzStepper, R: AzReal, C: Cadence<R>, X: Watch<R>>(
     system: &AzSystem<R>,
-    (q, p): (AzQ<R>, AzP<R>),
+    (q0, p0): (AzQ<R>, AzP<R>),
     k: u32,
     params: &AzParams<R>,
     count: &mut AzCount<R>,
     cadence: &mut C,
     watch: &mut X,
+    work: u32,
+    resume: &mut Resume<R>,
 ) -> Interval<R> {
     let dt_left = params.delta_sync;
     let t0 = R::count(k) * dt_left;
-    let entry = entry_size(&q, params);
-    if !finite(entry) {
-        count.non_finite_entries += 1;
+    let begin = count.steps;
+    let (entry, mut q, mut p, mut kept_q, mut kept_p);
+    let (mut stepped, mut landed, mut closed, mut here, mut size_finite);
+    if resume.live != 0 {
+        // A paused interval goes on from its saved loop locals, not from `(q, p)`, which stand on its registration.
+        (q, p) = unpack_state(&resume.cur);
+        (kept_q, kept_p) = unpack_state(&resume.kept);
+        entry = resume.entry;
+        stepped = resume.stepped != 0;
+        landed = resume.landed != 0;
+        closed = resume.closed != 0;
+        size_finite = resume.size_finite != 0;
+        here = resume.here;
+        *resume = Resume::idle();
+    } else {
+        entry = entry_size(&q0, params);
+        if !finite(entry) {
+            count.non_finite_entries += 1;
+        }
+        (q, p) = (q0, p0);
+        (kept_q, kept_p) = (q, p);
+        stepped = false;
+        landed = false;
+        closed = false;
+        here = 0u32;
+        // Whether the last step's size was finite; true before the first step, so a state rejected untaken is read
+        // itself.
+        size_finite = true;
     }
-    let (mut q, mut p) = (q, p);
-    let (mut kept_q, mut kept_p) = (q, p);
-    let mut stepped = false;
-    let mut landed = false;
-    let mut closed = false;
+    let mut paused_here = false;
     let mut go = true;
-    let mut here = 0u32;
-    // Whether the last step's size was finite; true before the first step, so a state rejected untaken is read itself.
-    let mut size_finite = true;
     while go {
         if watch.finite(&q, &p) {
             if stepped {
@@ -1089,14 +1112,68 @@ fn interval<S: AzStepper, R: AzReal, C: Cadence<R>, X: Watch<R>>(
             q = q1;
             p = p1;
             stepped = true;
+            // The unit of a lane's work is a counted step; a landing's retakes are one iteration's and are not cut.
+            if count.steps - begin >= work {
+                pack_state(&mut resume.cur, &q, &p);
+                pack_state(&mut resume.kept, &kept_q, &kept_p);
+                resume.entry = entry;
+                resume.stepped = u32::from(stepped);
+                resume.landed = u32::from(landed);
+                resume.closed = u32::from(closed);
+                resume.size_finite = u32::from(size_finite);
+                resume.here = here;
+                resume.live = 1;
+                paused_here = true;
+                go = false;
+            }
         }
+    }
+    // Left after the loop, not from inside it: a march layer has no exit from a loop body.
+    if paused_here {
+        return Interval {
+            q,
+            p,
+            landed: false,
+            paused: true,
+        };
     }
     count.largest_interval = count.largest_interval.max(here);
     Interval {
         q: kept_q,
         p: kept_p,
         landed: landed && (count.end == End::Marching || count.end == End::Done),
+        paused: false,
     }
+}
+
+/// `(q, p)` written into `x` from `at`: `u₁`, `u₂`, the interval clock, `p₁`, `p₂`, 9 numbers.
+#[inline]
+fn pack_state<R: AzReal>(x: &mut [R; 16], q: &AzQ<R>, p: &AzP<R>) {
+    x[0] = q.u1[0];
+    x[1] = q.u1[1];
+    x[2] = q.u2[0];
+    x[3] = q.u2[1];
+    x[4] = q.t;
+    x[5] = p.p1[0];
+    x[6] = p.p1[1];
+    x[7] = p.p2[0];
+    x[8] = p.p2[1];
+}
+
+/// [`pack_state`]'s inverse.
+#[inline]
+fn unpack_state<R: AzReal>(x: &[R; 16]) -> (AzQ<R>, AzP<R>) {
+    (
+        AzQ {
+            u1: [x[0], x[1]],
+            u2: [x[2], x[3]],
+            t: x[4],
+        },
+        AzP {
+            p1: [x[5], x[6]],
+            p2: [x[7], x[8]],
+        },
+    )
 }
 
 /// Aarseth–Zare's march over the sync grid: from the Cartesian `state` at boundary `k_now` to boundary
@@ -1113,46 +1190,97 @@ pub fn march<S: AzStepper, R: AzReal, C: Cadence<R>, X: Watch<R>>(
     cadence: &mut C,
     watch: &mut X,
 ) -> AzAdvanced<R> {
+    march_work::<S, R, C, X>(
+        state,
+        k_now,
+        k_target,
+        count,
+        params,
+        cadence,
+        watch,
+        u32::MAX,
+        &mut Resume::idle(),
+    )
+    .0
+}
+
+/// [`march`] cut after `work` counted steps: where the interval has not landed by then, the second value is true, its
+/// loop locals are in `resume`, and a call with the same `resume` and `state` goes on from the step after, its
+/// registration rebuilt from `state` (the one the interval began from) and not counted again. The state a paused call
+/// returns is its input.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn march_work<S: AzStepper, R: AzReal, C: Cadence<R>, X: Watch<R>>(
+    state: &State<R>,
+    k_now: u32,
+    k_target: u32,
+    count: AzCount<R>,
+    params: &AzParams<R>,
+    cadence: &mut C,
+    watch: &mut X,
+    work: u32,
+    resume: &mut Resume<R>,
+) -> (AzAdvanced<R>, bool) {
     let mut s = *state;
     let mut k = k_now;
     let mut count = count;
     let mut t_s = R::default();
     let mut registered = R::default();
     let mut regularised = R::default();
+    let mut paused = false;
     let first = count.re_registrations;
-    while k < k_target && count.end == End::Marching {
+    while k < k_target && count.end == End::Marching && !paused {
         let (system, q, p) = register(&s, params.tiny);
-        if count.re_registrations == first {
-            registered = system.e;
+        if resume.live == 0 {
+            if count.re_registrations == first {
+                registered = system.e;
+            }
+            if !count.referenced {
+                count.e_ref = system.e;
+                count.referenced = true;
+            }
+            count.re_registrations += 1;
+            if count.reference != 3 && count.reference != system.a {
+                count.switches += 1;
+            }
+            count.reference = system.a;
+            watch.registered(&q);
         }
-        if !count.referenced {
-            count.e_ref = system.e;
-            count.referenced = true;
-        }
-        count.re_registrations += 1;
-        if count.reference != 3 && count.reference != system.a {
-            count.switches += 1;
-        }
-        count.reference = system.a;
-        watch.registered(&q);
-        let out = interval::<S, R, C, X>(&system, (q, p), k, params, &mut count, cadence, watch);
-        regularised = system.energy(&out.q, &out.p);
-        s = system.image(&out.q, &out.p);
-        if out.landed {
-            k += 1;
+        let out = interval::<S, R, C, X>(
+            &system,
+            (q, p),
+            k,
+            params,
+            &mut count,
+            cadence,
+            watch,
+            work,
+            resume,
+        );
+        if out.paused {
+            paused = true;
         } else {
-            t_s = least(out.q.t, params.delta_sync);
+            regularised = system.energy(&out.q, &out.p);
+            s = system.image(&out.q, &out.p);
+            if out.landed {
+                k += 1;
+            } else {
+                t_s = least(out.q.t, params.delta_sync);
+            }
         }
     }
-    AzAdvanced {
-        state: s,
-        geom: Geom::new(&s.m, &s.r),
-        boundary: k,
-        t: R::count(k) * params.delta_sync + t_s,
-        count,
-        registered,
-        regularised,
-    }
+    (
+        AzAdvanced {
+            state: s,
+            geom: Geom::new(&s.m, &s.r),
+            boundary: k,
+            t: R::count(k) * params.delta_sync + t_s,
+            count,
+            registered,
+            regularised,
+        },
+        paused,
+    )
 }
 
 /// The latest sync boundary at or before a physical time: the sync grid's ([`super::sync`]), named here too for the
@@ -1182,8 +1310,31 @@ impl<C: AzConfig> AarsethZare<C> {
         count: AzCount<R>,
         cadence: &mut Cd,
     ) -> AzAdvanced<R> {
+        Self::advance_to_work::<S, R, Cd>(
+            state,
+            t_now,
+            t_target,
+            count,
+            cadence,
+            u32::MAX,
+            &mut Resume::idle(),
+        )
+        .0
+    }
+
+    /// [`AarsethZare::advance_to`] cut after `work` counted steps ([`march_work`]).
+    #[inline]
+    pub fn advance_to_work<S: AzStepper, R: AzReal, Cd: Cadence<R>>(
+        state: &State<R>,
+        t_now: R,
+        t_target: R,
+        count: AzCount<R>,
+        cadence: &mut Cd,
+        work: u32,
+        resume: &mut Resume<R>,
+    ) -> (AzAdvanced<R>, bool) {
         let params = C::params::<R>();
-        march::<S, R, Cd, ExplicitTest>(
+        march_work::<S, R, Cd, ExplicitTest>(
             state,
             boundary_at_or_before(t_now, params.delta_sync),
             boundary_at_or_before(t_target, params.delta_sync),
@@ -1191,6 +1342,8 @@ impl<C: AzConfig> AarsethZare<C> {
             &params,
             cadence,
             &mut ExplicitTest,
+            work,
+            resume,
         )
     }
 }
@@ -1215,7 +1368,17 @@ impl<C: AzConfig> Regularisation for AarsethZare<C> {
         params: &AdvanceParams<R>,
         cadence: &mut Cd,
     ) -> Advanced<R> {
-        advance_seam::<C, S, R, Cd>(state, t_now, t_target, params, cadence, AzCount::new()).0
+        advance_seam::<C, S, R, Cd>(
+            state,
+            t_now,
+            t_target,
+            params,
+            cadence,
+            AzCount::new(),
+            u32::MAX,
+            &mut Resume::idle(),
+        )
+        .0
     }
 
     /// The seam's `ADVANCE` with how the march ended: a landing on the boundary at or before `t_target`
@@ -1230,8 +1393,16 @@ impl<C: AzConfig> Regularisation for AarsethZare<C> {
         params: &AdvanceParams<R>,
         cadence: &mut Cd,
     ) -> (Advanced<R>, Reached) {
-        let (out, reached, _, _) =
-            advance_seam::<C, S, R, Cd>(state, t_now, t_target, params, cadence, AzCount::new());
+        let (out, reached, _, _, _) = advance_seam::<C, S, R, Cd>(
+            state,
+            t_now,
+            t_target,
+            params,
+            cadence,
+            AzCount::new(),
+            u32::MAX,
+            &mut Resume::idle(),
+        );
         (out, reached)
     }
 
@@ -1251,6 +1422,35 @@ impl<C: AzConfig> Regularisation for AarsethZare<C> {
         cadence: &mut Cd,
         carried: &mut Carried<R>,
     ) -> (Advanced<R>, Reached) {
+        let (out, reached, _) = Self::advance_work::<S, R, Cd>(
+            state,
+            _geom,
+            t_now,
+            t_target,
+            params,
+            cadence,
+            carried,
+            u32::MAX,
+            &mut Resume::idle(),
+        );
+        (out, reached)
+    }
+
+    /// [`Regularisation::advance_carrying`] bounded to `work` counted steps ([`march_work`]): a paused call has
+    /// brought the carried step total, `E` and registration count up to date, so the call that goes on from it counts
+    /// nothing twice.
+    #[inline]
+    fn advance_work<S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
+        state: &State<R>,
+        _geom: &Geom<R>,
+        t_now: u32,
+        t_target: u32,
+        params: &AdvanceParams<R>,
+        cadence: &mut Cd,
+        carried: &mut Carried<R>,
+        work: u32,
+        resume: &mut Resume<R>,
+    ) -> (Advanced<R>, Reached, bool) {
         let seed = AzCount {
             steps: carried.steps,
             // The `E` of the first registration, the reference its regularised energy drifts against across calls
@@ -1260,15 +1460,16 @@ impl<C: AzConfig> Regularisation for AarsethZare<C> {
             referenced: carried.registered == 1,
             ..AzCount::new()
         };
-        let (out, reached, later, count) =
-            advance_seam::<C, S, R, Cd>(state, t_now, t_target, params, cadence, seed);
+        let (out, reached, later, count, paused) = advance_seam::<C, S, R, Cd>(
+            state, t_now, t_target, params, cadence, seed, work, resume,
+        );
         carried.re_registrations += later;
         carried.steps = count.steps;
         if count.referenced {
             carried.x[12] = count.e_ref;
             carried.registered = 1;
         }
-        (out, reached)
+        (out, reached, paused)
     }
 }
 
@@ -1298,6 +1499,7 @@ pub(super) fn reached(end: End, boundary: u32, target: u32) -> Reached {
 /// boundary after `t = 0` (the call's registrations, less the one at boundary 0 where the call started there and
 /// registered), and the counts where it stopped.
 #[inline]
+#[allow(clippy::too_many_arguments)]
 fn advance_seam<C: AzConfig, S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
     state: &State<R>,
     t_now: u32,
@@ -1305,7 +1507,9 @@ fn advance_seam<C: AzConfig, S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
     params: &AdvanceParams<R>,
     cadence: &mut Cd,
     seed: AzCount<R>,
-) -> (Advanced<R>, Reached, u32, AzCount<R>) {
+    work: u32,
+    resume: &mut Resume<R>,
+) -> (Advanced<R>, Reached, u32, AzCount<R>, bool) {
     let delta_sync = C::params::<R>().delta_sync;
     let t_now = R::count(t_now) * params.dt_macro;
     let t_target = R::count(t_target) * params.dt_macro;
@@ -1315,7 +1519,9 @@ fn advance_seam<C: AzConfig, S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
         referenced: seed.referenced,
         ..AzCount::new()
     };
-    let out = AarsethZare::<C>::advance_to::<S, R, Cd>(state, t_now, t_target, count, cadence);
+    let (out, paused) = AarsethZare::<C>::advance_to_work::<S, R, Cd>(
+        state, t_now, t_target, count, cadence, work, resume,
+    );
     let target = boundary_at_or_before(t_target, delta_sync);
     let registrations = out.count.re_registrations;
     let later = if registrations > 0 && boundary_at_or_before(t_now, delta_sync) == 0 {
@@ -1329,8 +1535,13 @@ fn advance_seam<C: AzConfig, S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
             geom: out.geom,
             substeps: out.count.accepted,
         },
-        reached(out.count.end, out.boundary, target),
+        if paused {
+            Reached::Short
+        } else {
+            reached(out.count.end, out.boundary, target)
+        },
         later,
         out.count,
+        paused,
     )
 }

@@ -58,7 +58,7 @@ pub const SURVEY_ENTRY: &str = "stage_survey_survey";
 pub const SURVEY_WORD_ENTRY: &str = "stage_survey_survey_word";
 
 /// The chunked survey entry: [`SURVEY_ENTRY`] marching a bounded number of macro-steps per dispatch, with the carried
-/// regularised state in a buffer of its own (`engine::chunking`).
+/// regularised state in a buffer of its own (`engine::field::CHUNK_SUBSTEPS`).
 pub const SURVEY_CHUNK_ENTRY: &str = "stage_survey_survey_chunk";
 
 /// The resolve pass's entry.
@@ -639,7 +639,7 @@ impl Survey {
         device: &wgpu::Device,
         work: u32,
     ) -> Result<(), ComputeError> {
-        crate::chunking::check_work(work)?;
+        crate::field::dispatch::check_work(work)?;
         let rw = wgpu::BufferUsages::STORAGE
             .union(wgpu::BufferUsages::COPY_SRC)
             .union(wgpu::BufferUsages::COPY_DST);
