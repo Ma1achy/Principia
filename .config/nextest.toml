@@ -80,6 +80,13 @@ filter = "binary_id(=xtask::jobq)"
 slow-timeout = { period = "120s", terminate-after = 3 }
 priority = 100
 
+# The gui tests drive a real app on threads of its own, and dropping one joins a worker that may sit in a pass. A hung
+# one is ended after 16 min instead of holding a shard to the job's 60 min limit. Slow but sound tests run up to about
+# 6 min on a loaded shard (the measure tool's, 270 s), so the cut is well past that. The `ci` profile inherits it.
+[[profile.default.overrides]]
+filter = "binary_id(=gui)"
+slow-timeout = { period = "120s", terminate-after = 8 }
+
 # The tests that catch the mutants of TASK-M3-05's source run first, ahead of the slow GPU suites. It is for the mutants
 # gate again (R-302; REQ-VAL-149, R-376): a mutant runs its package's tests in priority and then name order until one
 # fails, and `--max-fail=1:immediate` (`.cargo/mutants.toml`) stops the run there at once. On PR #360 (run 42131013368,
