@@ -400,7 +400,8 @@ fn a_pass_set_on_the_canvas_is_what_the_next_frame_draws() {
     let (a, b, c) = (
         pattern([2, 2], |x, y| x == y),
         pattern([2, 2], |x, y| x != y),
-        pattern([4, 2], |x, y| (x + y) % 2 == 0),
+        // Three columns: no column edge falls on the 2×2 pictures' sample centres at ¼ and ¾, where a read lands on either side.
+        pattern([3, 2], |x, y| (x + y) % 2 == 0),
     );
     let canvas = Arc::new(RealCanvas::open(&a).expect("a GPU adapter for the real canvas"));
     let (sim, render) = start();
