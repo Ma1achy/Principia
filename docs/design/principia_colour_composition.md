@@ -124,8 +124,8 @@ is not uniform:
 - **time-to-event (`t_end`) → white = low / early** (quick-resolving pops; late and bounded darken,
   keeping bounded = black consistent with §1.4).
 - **The built-in margin, `top1 − top2` → the greyscale ramp of the difference clamped to `[0, 1]`, white = `top1` far
-  above `top2`** (*11 Nov 2026, R-962, the owner's answer on RQ-788, its option (a)*). The margin is the `colour` (or
-  `post`) occupant with two `field` inputs (R-813; render_gui_spec § 5), and it draws `ramp_grey(top1 − top2)`: OKLab
+  above `top2`** (*11 Nov 2026, R-962, the owner's answer on RQ-788, its option (a)*). The margin is a map (or
+  maths node) with two `field` inputs, and it draws `ramp_grey(top1 − top2)`: OKLab
   `L` equal to the margin. Range `[0, 1]`: a margin below 0 draws black and one above 1 draws white, so a swapped pair of
   wires draws all black. It is read as `topk_margin`'s non-negative magnitude, `d_1 − d_2` above, and needs no further
   value. A sample with no valid margin draws as any invalid sample does (R-467, R-470). TASK-M7-12 built it so, marked
@@ -574,144 +574,49 @@ RQ-489 (a)). *Was:* "that is RQ-489, and the source waits on it."
 
 ## 4. Pipeline shape
 
-Two-tier mutability, and it is deliberate: **the backbone is a fixed typed topology with switchable
-occupants; the post chain is a variable-length ordered list.** Different mutability because they are
-different kinds of thing.
+The stain is a typed general graph (`docs/gui/design/stain_editor.md` §4): any number of sources, maps, combiners,
+constants and maths, reroutes, and exactly one `OUT`. Wires carry a field, a colour or a value; a value is accepted
+wherever a colour is, as grey, and nothing else converts implicitly. Overlays are not part of it (§4.2).
 
 ```
-            ┌─────────────┐
- colour  →  │             │
-(Option)    │   combine   │ → post[0] → post[1] → … → post[k]  ═╡ display stage ╞═→ canvas
-brightness→ │ (Replace-L/ │      (ordered chain, ≤ 8,           (fixed terminal,
-(Option)    │  Multiply)  │       each vec3→vec3 +ctx)           settings not nodes)
-            └─────────────┘
+sources → maps → combiners / maths → … → OUT  ═╡ display stage ╞═→ canvas
+                                          (fixed terminal, settings not nodes)
 ```
 
-### 4.1 Backbone & `Option` occupants
+### 4.1 Combining, and what an absent input means
 
-`colour` and `brightness` are **`Option<Occupant>`**. Topology is **fixed** — occupants are switched
-off, never structurally deleted. Fork settled: **ship None occupants; node "removal" sets None and
-renders the node ghosted, not vanished** (keeps the topology legible — you can see where to click to
-restore — while offering the gesture of removal). In the Rust state contract this is literally
-`Option<Occupant>`: a free enum variant for typed `SetField`, serialisation, and undo. Structural
-deletion would make topology variable and break the "occupants are data" invariant for zero semantic
-gain.
+The old colour-by-brightness pair is one combiner mode among many: **colour × lightness** takes a colour and darkens
+it by a value, **Replace-L** makes the value the colour's OKLab lightness, **Modulate-L** scales it, and the others
+(multiply, mix, add, screen, lighten, mask, pass-through) are in the requirements' node table. A combiner takes any
+number of inputs. There is no fixed colour or brightness slot, no ghosted "None" node and no `Option` occupant: an
+unused input is simply not wired, and a node is removed by deleting it.
 
-**`None` is the identity element of `combine`.** Truth table (combiner-dependent):
+An input that is not wired is a problem on the node, shown in red and in the console, never a silent identity. The
+graph still renders: a combiner with a missing input draws as though that input were absent, by this table:
 
-| colour | brightness | Replace-L result | Multiply result | meaning |
-|--------|------------|------------------|-----------------|---------|
-| C      | B          | `OKLab(L=B, a=Cₐ, b=C_b)` | `C · B` | normal |
-| C      | **None**   | `C` (colour's own L kept) | `C · 1` | "just the colour map" (default) |
-| **None** | B        | `OKLab(L=B, 0, 0)` | `white · B` | **greyscale of the brightness field** (also the most CVD-robust encoding possible) |
-| **None** | **None** | flat mid-grey `OKLab(0.6,0,0)` | flat mid-grey | well-defined, harmless, instantly visible |
+| colour | value | Replace-L result | Multiply result | meaning |
+|--------|-------|------------------|-----------------|---------|
+| C      | B     | `OKLab(L=B, a=Cₐ, b=C_b)` | `C · B` | normal |
+| C      | none  | `C` (colour's own L kept) | `C · 1` | "just the colour map" |
+| none   | B     | `OKLab(L=B, 0, 0)` | `white · B` | **greyscale of the value** (also the most CVD-robust encoding possible) |
+| none   | none  | flat mid-grey `OKLab(0.6,0,0)` | flat mid-grey | well-defined, harmless, instantly visible |
 
-Replace-L here is `L = B`: the range form `L_min + (L_max − L_min)·B` (`principia_dd_colouring.md` §3.5) at its defaults `L_min = 0`, `L_max = 1` (R-77).
+Replace-L here is `L = B`: the range form `L_min + (L_max − L_min)·B` (`principia_dd_colouring.md` §3.5) at its defaults `L_min = 0`, `L_max = 1`.
 
-This gives, for free, exactly the "use anything as colour, anything as brightness, or neither"
-requirement: any field can occupy either slot (channel is independent of source — the *only*
-constraint is the output signature, `vec3` vs `f32`), and either slot can be empty.
+Any field can drive a colour or a value, or both, as one visible fan-out wire: the channel is independent of the source,
+and the only constraint is the port type.
 
-**The canonical bivariate family — and the honest replacement for "Stability × Hue".** The most
-useful bivariate encodings are `colour = hue-carrier × brightness = magnitude-field`. The archetype
-is **n̂ × ⟨field⟩**: shape-sphere position in the hue, a real dynamical magnitude in the lightness —
-`FTLE × n̂`, `diffusion × n̂`, `ensemble-spread × n̂`, `time-to-event (t_end) × n̂`. Because those
-magnitude fields default to greyscale-white=high (§1.2), the field drops into the brightness slot and
-composes directly under Replace-L: chaotic / high-diffusion regions brighten the position map and
-regular regions sink to black (and for `t_end`, with its inverted polarity, early-event regions
-brighten while late / bounded regions darken). This **replaces the deleted "Stability × Hue"** — and it
-replaces it with several encodings rather than one, because **"stability" is not a single metric**:
-each brightness partner here is a distinct, named, *real* quantity (Lyapunov divergence, phase-space
-diffusion, ensemble dispersion, time to the terminal event). `t_end` is deliberately **time to the
-terminal event** — escape *or* collision *or* any class-ending event — not "escape time"; bounded
-orbits reach no event within the window (sentinel).
-
-Generally, the bivariate space is the **product ⟨hue carriers⟩ × ⟨brightness fields⟩**, not a fixed
-list: categorical hue carriers compose the same way (outcome-state × FTLE), and any scalar can take
-the brightness role. The outcome × `t_end` preset, the outcome class in the colour slot and `t_end` in the brightness
-slot, white = early, is how a stain shows an outcome's timing, which the outcome palette does not carry (R-445). It is therefore a *row-family* of the render-mode catalogue, generated by the
-backbone, not a set of hand-authored modes.
-The Chazy stains with an energy channel are of this family: `chazy_final` or `chazy_structure` as the hue carrier
-and `chazy_q` in the brightness slot under Replace-L's range form (`principia_dd_chazy_final_motion.md` §10.5, R-442).
-So is the body lens with energy: the lens's roles as the hue carrier and `chazy_qk[k]` in the brightness slot
-(`principia_dd_chazy_final_motion.md` §10.11.2, R-443).
-
-**The three modes of pitfalls §1.2 (c): event, greyscale and hue (R-72; REQ-COL-067, REQ-COL-068).** Pitfalls §1.2 (c)
-renders one slice "in event mode, greyscale and hue mode" from one payload, to tell a structure of the physics from one
-of the colour map. Each mode is a stain on the backbone above, its combiner Replace-L, and the three differ only in
-their occupants: the payload, its read path and the field are the same in all three. **Event mode** is the outcome
-palette (§1.4) in the colour slot, the brightness None; its field is the outcome class, read from `state` and the
-`detail` union (§1.4, R-444; `t_end_step` plays no part, R-445). Greyscale and hue mode render a field on the prelude's ramps
-(render GUI spec §10.1), the same field as event mode where they are compared with it.
-
-- **Greyscale mode (REQ-COL-067)** renders a field through the truth table's None-colour row: the colour slot None and
-  the field in the brightness slot, so that under Replace-L each sample is `OKLab(L = B, 0, 0)`, the "greyscale of
-  the brightness field", the prelude's `ramp_grey(B)`. `B` is the field compacted to [0, 1]. A magnitude field takes
-  its §1.2 compaction with its per-field polarity, its salient end bright (FTLE white = high; `t_end` white = low).
-  A categorical field has classes and no magnitude: its class of rank `r` among its `K` classes takes
-  `B = (r + ½)/K`, so each class has its own lightness, `1/K` from the next, and none is pure black or white. The
-  outcome class is ranked bounded first (bounded / nothing yet), so that bounded is the darkest, as §1.2 and §1.4 keep
-  it, then collision 1–2, 1–3 and 2–3, triple collision, escape body 1, 2 and 3, and triple ejection: `K = 9` (R-448;
-  the names as shown, R-449).
-  The Chazy fields' ranks are in `principia_dd_chazy_final_motion.md` §10.9 (R-442).
-- **Hue mode (REQ-COL-068)** renders a hue-carrier field, the colour role of the canonical bivariate family above (a
-  categorical field, or a field of direction or phase), in the colour slot through the prelude's hue wheel,
-  `hue_wheel(t)`: OKLCH at L = 0.75 and C = 0.12, the hue `t` turns, in gamut at every hue (render GUI spec §10.1).
-  The brightness slot is None, so the truth table's "C, None" row keeps the wheel's own lightness: the field is
-  carried by hue alone, at one lightness, which a reading of lightness alone cannot see. A categorical field's class
-  of rank `r`, ranked as in greyscale mode, sits at `t = r/K`: the wheel is periodic in `t`, so `t = 1` would be
-  `t = 0`, and `r/K` for `r < K` gives each class its own hue, `1/K` of a turn from the next. A field of phase sits at
-  its phase in turns. A magnitude field is not a hue carrier: the bivariate family puts it in the brightness slot,
-  and greyscale mode is its reading.
-- **What every mode keeps (R-399; §3).** A sample the field holds no value for keeps its own style in every mode,
-  never a place on the greyscale or the wheel: a `running` sample of a field that holds no value for it, the "not
-  yet" style, `debug_not_yet(frag_xy)`, and a `sim_failed` sample, a reserved `state` code or a NaN `#141418` in a
-  presentation view (R-467) and the invalid pattern, `debug_invalid(frag_xy)`, in the debug views, as they draw them.
-  **The outcome class is the exception (R-446):** it holds a value for every sample but a `decode_failed` one,
-  `running`, `sim_failed` and a reserved code being its bounded / nothing yet class, so in every mode they take that
-  class's place, rank 0, as the outcome palette draws them black (§1.4), and a `decode_failed` sample draws blank in
-  every mode (R-511; *was:* "it holds a value for every sample, `running` and every failure being its bounded / nothing
-  yet class"); a forbidden chart region draws the canvas background in every mode, decided from the chart's
-  validity, not from the payload (§1.4; R-467). *Was (R-446, R-399):* "a `sim_failed` sample, a reserved `state` code or
-  a NaN the invalid pattern, `debug_invalid(frag_xy)`, as the debug views draw them"; "only a forbidden chart region
-  keeps the hatch, in every mode". A field that holds a value for a `running` sample, as FTLE does while the march runs, renders that value in
-  every mode, so a progressive render shows the field as it fills. Hue mode's colour occupant draws the styles
-  itself, as the palette does. Greyscale mode's brightness slot carries a lightness and can draw neither pattern, so
-  the mode ends in one post (§4.2) that draws each style at those samples over the combiner's output and passes every
-  other sample's colour on unchanged.
-  The Chazy fields hold a value for a `running` sample, so they never draw the "not yet" style
-  (`principia_dd_chazy_final_motion.md` §7, R-442).
-
-**Chart position as a colour occupant (R-542; state map SM2, SM6, SM11).** Its 2D and 3D gradients carry position in
-all three OKLab axes, lightness included, which is what makes them one-to-one on the quotient. A brightness node after
-an L-spending base (a 1D gradient, the sphere's 3D gradient or the cylinder's 2D gradient), or under lightness layers,
-raises a Problems warning (render GUI spec Part II §1). The plane's 2D gradient, the sphere's longitude gradient, Site
-blend and the index Palette hold L fixed, so a brightness node can take it. SM2's "the brightness slot is None" means that a
-base spending L on position takes a brightness node only with that Problems warning, Multiply keeping its L, and
-SM15's Replace-L chroma scaling is an option of the Replace-L combiner, "keep in gamut", off by default and set on by
-the Displacement and Mixing presets, so the truth table above stands for every stain at the default (R-558, RQ-496
-(a)). *Was:* "SM2's "the brightness slot is None" meets the combiner choice of render contract Part 4 and SM11, and
-SM15's Replace-L chroma scaling meets the truth table above (RQ-496); meanwhile the truth table stands for every
-stain, Replace-L unscaled." Its statuses keep their own style
-in every mode, as above: a left or past-the-end sample under "none" its grey, `sim_failed` `#141418`, `decode_failed`
-and not a system blank (R-511, R-470); with a brightness node the stain ends in the one post that draws each style over
-the combiner's output, as greyscale mode does (applied per R-369).
-
-**The vMF shape colouring is not one-to-one (R-558, RQ-483 (a)).** It stays the hue carrier it is, and nothing in it
+**The vMF shape colouring is not one-to-one.** It stays the hue carrier it is, and nothing in it
 changes: at a fixed L no continuous colouring of the sphere is one-to-one, and the vMF blend gives the antipodal
 shapes `±(1,1,1)/√3` one grey bin at κ = 1, 3 and 6 (`principia_state_map.md` SM6; `principia_dd_colouring.md`
-§3.2). The one-to-one sphere map is Chart position's 3D gradient, a separate node; it is not offered as a shape
+§3.2). The one-to-one sphere map is Chart position's 3D gradient, a separate map; it is not offered as a shape
 colouring.
 
-### 4.2 Post chain
+### 4.2 Overlays are not in the graph
 
-Replaces the single post slot. An **ordered array of post nodes** (data), each `vec3(+ctx) → vec3`,
-drawn from the combinator set (§1.3) and the post families: `site_overlay` (physics blobs, IC-dependent
-per §2), `bandmask` (contours / quad-boundaries), `mix_const` / `mix_field` (blend-with-map),
-fuzziness (ensemble-spread modulation), invert, tone. Codegen composes them in declaration order; the
-node editor renders them as a linear run you can **insert into and reorder**. Bounded at **≤ 8** to
-keep compile time and per-pixel cost sane. This is what unlocks "overlay *and* fuzziness *and* invert
-simultaneously," which the single slot could not express.
+Quad lines, boundaries, contours, the physics blobs and pins are overlays. They live with the app's one Overlays menu
+(diagnostics under its Debug group) and are drawn above the image by the overlay pass, never as graph nodes; the stain
+editor has no overlay panel. Fuzziness and blend-with-map are combiner modes and maths, not a post stage.
 
 ### 4.3 Display stage (terminal, outside the pipeline)
 
@@ -804,13 +709,13 @@ three data sources. `NORMAL` disappears — it was only ever "the user's pipelin
 **§B–§E payload field views → presets.** A field view *is* `colour = FieldRamp{field, recommended
 ramp}, brightness = None, chain = []`. `f_edrift` = `energy_drift · diverging · symlog`; `f_wordhash`
 = `word-hash · categorical`; `f_state` = `state · categorical palette`. As presets they inherit
-compaction override, palette swap, the post chain, and per-stage shader visibility for free. The
+compaction override, palette swap, and per-node shader visibility for free. The
 "debug mode" dropdown becomes a **section of the preset library**.
 
 **§F structural views → `ctx.quad` presets.** `s_depth` = `ctx.quad.depth → Viridis`; `s_impurity`
 = `ctx.quad.impurity → Magma`; `s_state` = `ctx.quad.state → categorical`. Quad **boundary lines**
-become a **post-chain `bandmask` step** on `distance-to-quad-edge` — strictly better than a mode,
-because you can now overlay quad boundaries on the *normal* render.
+are an overlay (the Overlays menu, §9.8) on `distance-to-quad-edge` — strictly better than a mode,
+because you can overlay quad boundaries on the *normal* render.
 
 **§A kernel modes → mostly presets, via fragment-side recompute (§3).** With `ctx.chart.z` present
 and the decode/encode translated to WGSL from the one Rust source (R-116):
@@ -947,7 +852,7 @@ rows (schematic — full table lives with the preset library):
 | Grid / contours | `bandmask(vmf-base, θφ-grid / iso-hue, band, lineCol)` (a colouring that bands pixels; the stroked grid and contours over the figure are the line system's, R-476, `principia_lines.md`) |
 | Gradient magnitude | `FieldRamp{ gradient_magnitude(vmf-map), lerp }` |
 | Perlin / harmonics / Turing | `FieldRamp{ noise / Yℓm / wave-triple, lerp or diverging }` |
-| Physics overlay | post step `site_overlay(base, SiteBlend{ physics(m), vmf(κ=11 BC / 9 EL), per-site colours }, s)` |
+| Physics overlay | overlay `site_overlay(base, SiteBlend{ physics(m), vmf(κ=11 BC / 9 EL), per-site colours }, s)` |
 | `s_depth`, `f_ftle`, ROUNDTRIP, … | §6 presets over `ctx` |
 
 **Verification obligation.** The **two reference HTML files are the golden oracle**
@@ -1019,8 +924,8 @@ $(\hat{\mathbf n}, \text{params}, \text{palette}) \mapsto [R, G, B]$.
 ## 8. Amendments to other docs
 
 - **`principia_gui_state_contract.md` §4–§5** — "fixed 4-slot pipeline; occupants are data" becomes
-  **"fixed typed *backbone* (`colour`/`brightness` → `combine`) with `Option` occupants · variable-
-  length ordered *post chain* · fixed terminal *display stage* (style → scale → gamut → CVD, settings not
+  **"a typed general graph (sources, maps, combiners, maths, constants, one `OUT`) · overlays drawn above it by the
+  overlay pass · fixed terminal *display stage* (style → scale → gamut → CVD, settings not
   nodes; R-67)."** The occupant model (source+reduction / channel / mapping, channel independent of source)
   is retained and points here for the compositional interior. CVD moves out of the pipeline.
 - **`principia_dd_colouring.md`** — the vMF engine, LUT-sphere, physics overlay (Eq. 11), and
@@ -1046,35 +951,32 @@ passages settle) and RQ-282 (a ramp of custom stops)."
 
 **9.1 Colour source as an axis.** Where a value comes from is one axis, independent of the slot it fills and of the
 mapping that colours it. In the graph a source is a `source` node with one parameter, the ctx field it reads; picking
-the field sets its out-port's subtype, `scalar`, `vector` or `categorical` (render GUI spec §3.1, §5). The fields it
+the field sets its out-port's subtype, `scalar`, `vector` or `categorical` (render GUI spec §3, §4). The fields it
 offers are §1.2's `ScalarField` sources and the shape position `n̂`, all read through `ctx` (§3), each with its
 validity lane. A `vector` source (`n̂`) feeds Family A (§1.1); a `scalar` or `categorical` source feeds Family B (§1.2)
 or a categorical palette (§1.4). Any source may feed either slot, since the channel is independent of the source and the
 only constraint is the output signature, `vec3` or `f32` (§4.1); one source may feed both, as one visible fan-out wire
-(render GUI spec §5). The bivariate space is the product of the two slots' sources, ⟨hue carriers⟩ × ⟨brightness
-fields⟩ (§4.1). The concrete list a node palette shows stays render GUI spec §16's "Node palette contents" item.
+(render GUI spec §4). The bivariate space is the product of the two inputs' sources, ⟨hue carriers⟩ × ⟨values⟩ (§4.1). The add menu lists
+every map mode and every field, searchable (`docs/gui/design/stain_editor.md` §5).
 
-**9.2 Overlays are a post chain over a configured base.** An overlay is a post node, `vec3(+ctx) → vec3` (§4.2), drawn
-from the combinators of §1.3. In the post chain its `base` is the colour arriving at it: the output of `combine` over
-the user's configured occupants, or of the post before it. The order is the render contract's (Part 4, "Composite
-order"): baked base → `combine` → the post chain, the physics overlay and the structural and debug overlays → `OUT`, and
-the display stage after it, outside the graph (§4.3). So grid, contours, the checker (the overlay of §7.1's "Checker +
-VMF"), the physics overlay and the quad boundaries lie over whatever stain is configured, not over a fixed base map, and
-are inserted and reordered as data, at most 8 (§4.2). A combinator may still sit inside an occupant's expression tree (§1), where its
-`base` is the sub-tree wired to it.
+**9.2 Overlays are drawn above the stain.** An overlay is a function of the colour beneath it and of `ctx`, drawn by the
+overlay pass from the Overlays menu (§4.2), not a node of the stain graph. The order is: the stain's `OUT`, the
+overlays, then the display stage (§4.3). So grid, contours, the checker (the overlay of §7.1's "Checker + VMF"), the
+physics overlay and the quad boundaries lie over whatever stain is configured. A combinator may still sit inside a
+map's expression tree (§1), where its `base` is the sub-tree wired to it.
 
 **9.3 Physics is an overlay op.** The physics overlay is `site_overlay(base, SiteBlend{ sites = physics(m), kernel =
 vmf(κ), colours = per-site })` with per-blob strength `s` (§1.3): Family A used as a combinator, not a distinct node.
 Its sites are §2's physics generators, `BC(m)`, `Euler(m)` and `Lagrange(m)`, evaluated per pixel from the decoded
 IC's masses and hoisted to uniforms only when no slice axis or tilt touches a mass dimension (§2). Its preset is the
-post step with κ = 11 for the binary collisions and 9 for the Euler and Lagrange points (§7, §7.1), blended as a
+overlay with κ = 11 for the binary collisions and 9 for the Euler and Lagrange points (§7, §7.1), blended as a
 sequential clamped mix (§1.3, R-122). It is evaluated per fragment, never baked (render contract Part 4, R-121).
 
 **9.4 Gradient magnitude is a ramp over a derived field.** The "Gradient magnitude" map is
 `FieldRamp{ gradient_magnitude(map), lerp }` (§7): `gradient_magnitude` is §1.2's derived operator, the finite
 difference of another colour node from three evaluations at ±ε on the sphere, and the ramp is an ordinary §1.2 ramp,
 so it is a field through a ramp, not a mode of its own. The gradient magnitude of the rendered *map* is a different
-thing: a post occupant, a screen-space finite difference over the colour buffer, distinct from the |∇c| evaluated on
+thing: a map, a screen-space finite difference over the colour buffer, distinct from the |∇c| evaluated on
 the sphere (render contract Part 4). §16's item is this reading alone (R-546, RQ-282 (a)). Render GUI spec §9's
 custom-stop ramp, the gradient editor's "built-in LUT or custom stops, cyclic", is defined separately, here, by
 TASK-M7-11 when its graph model needs it (R-72, REQ-COL-140): its stops, their positions, its interpolation space and
@@ -1150,12 +1052,11 @@ spec §16 names them, each pair read in order as `UV=RG` is, `u` → red and `v`
 `ctx.tile.tile_index` or `ctx.tile.sample_index`), and how it maps to [0, 1] are RQ-280."
 
 **9.8 Boundaries are an overlay.** Quad and tile boundaries are Tier-1 overlays (render GUI spec §12.1): a function of
-the position within the cell, drawn by an ordinary post node from `ctx.quad.uv` or `ctx.tile.uv`, with no data
-source, no buffer, no separate pass and no CPU work. It is §1.3's `bandmask` on the distance to the cell's edge, as
+the position within the cell, drawn by the overlay pass from `ctx.quad.uv` or `ctx.tile.uv`, with no data
+source, no buffer and no CPU work. It is §1.3's `bandmask` on the distance to the cell's edge, as
 §6 says, with that distance taken in pixels, so that a line is the same width at any quad size, depth and zoom and is
-antialiased, as `edge_line` draws it (render GUI spec §12.1, as built by TASK-M1-13). Being a post node it serialises
-with the graph, has editable width, opacity, colour and level, chains in post order, and lies over any stain; it is not
-a display-stage setting (render GUI spec §15, item 11).
+antialiased, as `edge_line` draws it. It has editable width, opacity, colour and level in the Overlays menu, lies over
+any stain, and is neither a graph node nor a display-stage setting.
 
 ---
 

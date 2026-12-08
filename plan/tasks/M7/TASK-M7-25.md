@@ -1,7 +1,7 @@
 # TASK-M7-25 — The Display window: display settings outside the pipeline, CVD on every surface
 
 - **Milestone:** M7
-- **Depends on:** TASK-M7-16, TASK-M7-21, TASK-M7-22, TASK-M6-17, TASK-M6-28
+- **Depends on:** TASK-M7-16, TASK-M7-21, TASK-C7-02, TASK-M6-17, TASK-M6-28
 - **Reviewers:** code, gui
 - **Pitfalls:** none
 - **Size:** ~300 lines

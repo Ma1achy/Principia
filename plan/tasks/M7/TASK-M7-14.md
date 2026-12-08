@@ -26,4 +26,4 @@ A node's occupant can become `custom`: a WGSL source for that node, with schema-
 - `cargo test -p render custom_node_fallback` — invalid WGSL in one node: the previous pipeline keeps rendering, the error appears in Problems against that node, other nodes are unaffected; eject then revert restores the generated function byte-identically.
 
 ## Notes
-- The GUI side of Problems is drawn in TASK-M7-22 and -24. There is no badge.
+- Errors reach the console and the node that has them (TASK-C7-02). There is no badge.

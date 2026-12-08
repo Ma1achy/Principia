@@ -23,7 +23,7 @@ for the M7 gate.
 ## Deliverables
 - The "when it was decided" view, offline only in v1: computed over a recorded run, the first-commit
   time of the current coarse class taken from the trajectory; no second latch is stored in the payload.
-- The previous-class comparison, a render-side previous-class texture written each frame and bound to a post node, with render contract Part 2's sentence on how the post node reads it, and the "what just
+- The previous-class comparison, a render-side previous-class texture written each frame and bound to a node, with render contract Part 2's sentence on how the post node reads it, and the "what just
   changed" view.
 - The calibration proposal for the "when it was decided" lightness by time and the "what just changed" dimming, with
   renders, in the PR.
@@ -36,6 +36,6 @@ for the M7 gate.
 ## Notes
 - The "when it was decided" view is offline only in v1.
 - The previous frame's class lives in a render-side previous-class texture written each frame
-  and bound to a post node; the dimming is a calibration this task proposes.
+  and bound to a node; the dimming is a calibration this task proposes.
 - The dimming and the time-lightness mapping are this task's calibration.
 - Physics reviews this task because its first-commit latch is a second forward-only latch in the march (offline only in v1, so nothing is persisted; physics still reviews the offline latch): payload physics state, as `I_max` is in TASK-M7-35.

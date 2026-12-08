@@ -94,8 +94,8 @@ delete its line when it's done.
   tile-index and sample-index grey presets (`ctx.tile` carries no index; adding one moves every assembled text); the
   debug views generated from the ledger, which keep the catalogue's one wiring rule (`presets::named_view`) rather than
   one file each, and which §9.6's six groups file all as diagnostic; the other bivariate presets (the shape-sphere n̂ ×
-  FTLE, × diffusion, × ensemble spread and × t_end); the `fuzziness` and `map_gradient` post nodes (a post sees one
-  fragment, so the map gradient needs a pass over the colour buffer); the OKLab-uniform swatch set listing.
+  FTLE, × diffusion, × ensemble spread and × t_end); the `fuzziness` and `map_gradient` effects (a node sees one
+  fragment, so the map gradient needs a pass over the colour buffer; neither is a stain node now); the OKLab-uniform swatch set listing.
 - **The GPU's held decode and the CPU's give different tags.** On main and after PR #147, the decode stage's held
   decode on the GPU (Metal) under `E* = 5`, `L* = 0.3` on the latent chart gives a different `DEGENERATE` tag from the
   CPU's f32 `sample_held` at 2,935 of 4,096 points, though the hold's tags are meant to be exact. The 1-ulp GPU/CPU

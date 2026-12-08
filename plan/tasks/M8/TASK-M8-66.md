@@ -1,7 +1,7 @@
 # TASK-M8-66 — The state map in Explore: the legend and its ring, never a gap past the square, copies as the canonical sample and the scheduler's firewall
 
 - **Milestone:** M8
-- **Depends on:** TASK-M7-51, TASK-M8-10, TASK-M8-22, TASK-M8-56
+- **Depends on:** TASK-C7-01, TASK-M8-10, TASK-M8-22, TASK-M8-56
 - **Reviewers:** code, gui
 - **Pitfalls:** none
 - **Size:** ~400 lines, the tests included

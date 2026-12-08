@@ -21,7 +21,7 @@ The prototype was read as source; it was not run in a browser. The trace's "F1" 
 *Amended (21 Oct 2026), the tiling follow-up, the state-map tiling follow-up (2026) (its
 `INSTRUCTION.md` the human's ruling): colour maps that tile the infinite plane. §0 gains the follow-up's words; SM6 and
 SM11 gain the **Torus** gradient, SM8 and SM11 the Picture's **wrap mode** and **Dim past the square**, SM8 the
-**Checkerboard, tileable** picture, SM11's lightness paragraph and SM15's Problems the Torus among the bases that spend
+**Checkerboard, tileable** picture, SM11's lightness paragraph and SM15's notes the Torus among the bases that spend
 L, SM12 six tests and SM15 the Flow preset's new settings; each addition is marked R-543. No line of the file is changed
 or removed: where R-543 replaces a rule the line stays and an *Amended by R-543* line follows it, so the bundle's file
 stays a line-for-line subsequence of this one (REQ-COL-112). The reference prototype
@@ -79,7 +79,7 @@ separates systems a Torus period apart is RQ-507."*
 
 > "Yep" — to: on a flat chart, the colour slot is a base (Gradient · Site blend · Palette · Picture) plus optional layers
 > on top (grid lines, checkerboard, tile edges, stripes, contours, a site overlay), the same composition as the shape
-> sphere's; Shape n̂, the brightness slot, Replace-L and the post chain unchanged; the state map only supplies the point.
+> sphere's; Shape n̂, the value input, Replace-L and the combiner unchanged; the state map only supplies the point.
 
 > "Shape sphere chart can use this mode also btw, just shape n node is different to this node, understood? What are
 > you calling this node? We need a good name for it that is simple and clear"
@@ -190,7 +190,7 @@ than the view's chart needs a second one); and SM11's "a fixed t" needs a state 
 base (RQ-496). Both are ruled by R-558. Chart position has a named seam-6 exception, as ROUNDTRIP and DECODE have,
 listed in render contract Part 4 and in the lint, the target chart's inverse generated to WGSL from the one Rust
 source (R-116); its times are the playhead and `t = 0` only, "a fixed t" struck from SM11 and SM15 (RQ-489 (a)).
-Item 3 means that a base spending L on position takes a brightness node only with the Problems warning, Multiply
+Item 3 means that a base spending L on position takes a brightness node only with a note on the node, Multiply
 keeping its L (RQ-496 (a)). *Was:* "The prototype offers no fixed t; meanwhile Chart position reads the playhead or
 `t = 0` only."
 
@@ -290,7 +290,7 @@ hemisphere, so on a both-hemispheres view SM7's identity holds modulo the mirror
 
 *Transcribed from the prototype (R-542; `smPaint`).* Under "no value" a left pixel draws `rgb(62, 58, 66)` and a
 past-edge pixel `rgb(44, 50, 58)`, each its own grey; an undetermined pixel draws `rgb(20, 20, 24)`, `#141418`, and is
-counted apart. The status line counts left, past a bounded edge, ended and undetermined, as SM15's Problems pane does.
+counted apart. The status line counts left, past a bounded edge, ended and undetermined, as SM15's console report does.
 
 ### SM5a. Left the chart: drawn at the edge it left by
 
@@ -557,8 +557,8 @@ spec Part II §3, §6, where a subtype is no hard gate and the inspector morphs)
 **Two different nodes.** *Shape n̂* is the existing node: the shape of the system, coloured by its own nodes (Site blend,
 Bands, its position map), exactly as now. *Chart position ⟨chart⟩* is the new one: where the system is on a chosen
 chart. On the shape sphere chart the two read the same point, and are still two nodes: Shape n̂ keeps its colouring,
-Chart position takes a base and layers. The backbone is unchanged: one colour slot, one brightness slot, Replace-L or
-Multiply, the post chain.
+Chart position takes a base and layers. The graph is unchanged: a colour, a value, Replace-L or
+Multiply.
 
 **Chart position ⟨chart⟩** — chart (default: the view's own) · at (playhead · t = 0) · when it leaves the
 chart (clamp to the edge · none) · after its run ends (hold · outcome colour). Stores nothing. ("A fixed t" is struck,
@@ -606,12 +606,12 @@ down as keeps cells square on screen. *The squashed square* lays `n × n` over t
 unbounded chart, cells shrinking toward infinity. A system that has left the chart takes the cell at the navigation
 edge it left by (SM5a). On the cylinder every count round θ is a multiple of 6, so every pattern closes across the seam.
 
-**Lightness.** The plane's 2D gradient, the sphere's longitude gradient, Site blend and the index palette hold L fixed, so a brightness node can take L
-without losing position. The 1D ramps, the sphere's 3D gradient and the cylinder's 2D gradient spend L on position, and a brightness node after
-them raises the Problems warning, as it does after Shape n̂'s position map and Bands. Layers are mostly lightness, and
+**Lightness.** The plane's 2D gradient, the sphere's longitude gradient, Site blend and the index palette hold L fixed, so a value can take L
+without losing position. The 1D ramps, the sphere's 3D gradient and the cylinder's 2D gradient spend L on position, and a value after
+them raises the note on the node, as it does after Shape n̂'s position map and Bands. Layers are mostly lightness, and
 under Replace-L their lines fade; that is a second, separate warning. The plane's 2D gradient is grey at the chart
 origin, which on the latent charts is the Lagrange landmark (Q9).
-The Torus gradient (R-543) spends L on position too, so a brightness node after it raises the same "no longer
+The Torus gradient (R-543) spends L on position too, so a value after it raises the same "no longer
 one-to-one" warning.
 
 **Brightness, unchanged in meaning** and outside the colour slot: displacement `|e(t) − e(0)|`, a straight-line distance
@@ -781,7 +781,7 @@ target (RQ-504); and "none" a setting of the node (RQ-505).
 |---|---|
 | `principia_dd_simstate_payload.md` §5 | the derived table gains "chart position at the playhead", from `r, p`, the masses and the target chart; stores nothing |
 | `principia_colour_composition.md` §3, §4.1 | the state map as a full-colour occupant (owns L; brightness None); image mode's texture input |
-| `principia_render_gui_spec.md` | SM15: the `point⟨q⟩` field subtype, the two Where sources, the four colour nodes and two brightness nodes, the Problems entries, the presets, and the 2D legend |
+| `principia_render_gui_spec.md` | SM15: the Chart position vector field, the two Where sources, the four colour nodes and two brightness nodes, the node notes, the presets, and the 2D legend |
 | `principia_dd_colouring.md` §3.2 | Q4's sentence |
 | `principia_colour_composition.md` §1–§2 | Shape n̂'s nodes unchanged. Added (SM11): a flat point as an input beside n̂; its Gradient fields; lattice site sets (square, hex) with flat distance; the Palette (categorical by tile); band patterns for layers (grid, checker, tile edges, stripes, rings, site dots) |
 | none of the contracts' layouts | (SM2) |
@@ -792,52 +792,46 @@ copies of it (SM15).
 
 ## SM15. In the stain graph editor
 
-The state map adds one source and a few occupants to the existing stain graph (render GUI spec §0–§9). It does not add a
-mode, and it does not touch the backbone. Art boards: `boards/` (1 editor, 2 base and layers, 3 inspectors, 4 ports,
-5 presets, 6 Explore).
+The state map adds one source field and a few map modes to the stain graph (`docs/gui/design/stain_editor.md`). It adds
+no editor mode. Art boards: `boards/` (1 editor, 2 base and layers, 3 inspectors, 4 ports, 5 presets, 6 Explore).
 
 ```
-Chart position ⟨chart⟩ at the playhead ─→ colour slot:  base ─→ layer 1 ─→ layer 2 ─→ … ─┐
-Chart position at the playhead, at t = 0 ─→ brightness slot (unchanged) ─────────────────┴→ Replace-L / Multiply → post* → OUT
-Shape n̂ ─→ its own colouring (unchanged), an alternative source in the same colour slot
+Chart position ⟨chart⟩ at the playhead ─→ map (base) ─→ combiner (layer) ─→ combiner (layer) ─→ … ─┐
+Chart position at the playhead, at t = 0 ─→ maths / map to a value ──────────────────────────────────┴→ Replace-L / Multiply → OUT
+Shape n̂ ─→ its own map (Site blend), an alternative source
 ```
 
-**One new field subtype.** `field` gains `point⟨q⟩`, q ∈ sphere · plane · cylinder · simplex: a position on the
-quotient plus the SM5 status (ok, clamped, past edge, undetermined). Port types and wire colours are unchanged. Shape
-n̂ is a `point⟨sphere⟩`, and its nodes accept exactly that, as now.
+**One new field.** Chart position is a vector field: a position on the quotient q (sphere · plane · cylinder · simplex)
+plus the SM5 status (ok, clamped, past edge, undetermined). Ports and wire colours are the stain graph's: it is a field,
+grey. A map mode accepts it when it can read that quotient; Shape n̂ is a position on the sphere and its maps accept
+exactly that, as now.
 
-**The node.** *Chart position ⟨chart⟩* — chart (default: the view's own), at (playhead · t = 0), when it
-leaves the chart (clamp · none), after its run ends (hold · outcome); stores nothing ("a fixed t" struck by R-558,
-RQ-489; *was:* "at (playhead · t = 0 · a fixed t)"). At t = 0 it is the pixel's own IC
-through the projection, with no march. It is one node; a brightness field that compares two times takes two copies of
-it. *Shape n̂* is a separate node and is unchanged; on the shape sphere chart both are offered.
+**The source.** *Chart position ⟨chart⟩* — chart (default: the view's own), at (playhead · t = 0), when it
+leaves the chart (clamp · none), after its run ends (hold · outcome); stores nothing. At t = 0 it is the pixel's own IC
+through the projection, with no march. A value that compares two times takes two sources. *Shape n̂* is a separate
+source and is unchanged; on the shape sphere chart both are offered.
 
-**Colour slot.** From Shape n̂: its own nodes, unchanged. From Chart position, on any chart: a **base** (Gradient · Site blend ·
-Palette · Picture) and an ordered list of **layers** (grid lines, checkerboard, hexagon / triangle / brick edges,
-stripes, rings, site dots; on the sphere its own: lat / lon lines, checkerboard, stripes, Fibonacci cell edges, site
-dots), each with spacing, colour and opacity (SM11). Layers are the existing `bandmask` and
-`site_overlay` combinators with flat band patterns; the inspector shows them as a stack under the base, reorderable,
-each removable.
+**Colour.** From Shape n̂: its own maps, unchanged. From Chart position, on any chart: a **base** map (Gradient · Site
+blend · Palette · Picture) and **layers**, combiner nodes drawing grid lines, checkerboard, hexagon / triangle / brick
+edges, stripes, rings and site dots (on the sphere its own: lat / lon lines, checkerboard, stripes, Fibonacci cell
+edges, site dots), each with spacing, colour and opacity (SM11). Layers are the existing `bandmask` and `site_overlay`
+combinators with flat band patterns, wired one after another; a comment frame or a group holds a base and its layers
+as one unit.
 
-**Brightness slot and combine.** Unchanged: Displacement and Left its starting tile are brightness occupants like any
+**Value and combine.** Displacement and Left its starting tile are maths and map nodes producing a value, like any
 other. Replace-L's option **keep in gamut**, off by default, scales chroma by `min(1, L/0.75, (1 − L)/0.35)` along with
 L, so every level stays in gamut (0 of 99,710 samples out); the Displacement and Mixing presets set it on. Before
-that, the 0.30 level clipped to near-black, the undetermined colour. Replace-L as ruled stays the default, so every
-saved stain renders bitwise as before (R-558, RQ-496 (a)). *Was:* "and Replace-L scales chroma by `min(1, L/0.75,
-(1 − L)/0.35)` along with L, so every level stays in gamut (0 of 99,710 samples out)."
+that, the 0.30 level clipped to near-black, the undetermined colour. Replace-L stays the default.
 
-**Inspector.** The library and the drag-off-a-pin menu offer only what the wired source takes. Swapping the source
-between Shape n̂ and Chart position puts each base's counterpart in its place (Position ↔ Gradient, Site blend ↔ Site
-blend, Bands ↔ Palette); changing Chart position's chart re-offers the bases and layers that exist on the new one. Every
-setting stays on the graph, so switching back restores it exactly. On main Shape n̂ stays `vector` with its one colour
-editor, so Site blend ↔ Site blend is the only swap, and "offer only what the wired source takes" applies to the
-library and the drag-off-a-pin menu only, render GUI spec §6's morphing staying between subtypes (R-558, RQ-497 (a)).
+**Wiring.** The add menu opened from a Chart position wire offers only what that wire takes. Changing Chart position's
+chart re-offers the bases and layers that exist on the new one. Every map mode's settings stay on the node, so
+switching back restores them exactly.
 
-**Problems.** Warning where a brightness node replaces L that the base spends on position (Shape n̂'s position map and
-Bands; a 1D gradient; the sphere's 3D and the cylinder's 2D gradient). Warning where a brightness node replaces L under lightness layers.
-Info per compile: left the chart (clamped), ended (held), past a bounded edge, undetermined, as counts; no SimState,
-payload or descriptor change.
-The first warning holds for the Torus gradient too (R-543), which spends L on position.
+**Notes.** A node carries a problem where a value replaces L that the base spends on position (Shape n̂'s position map
+and Bands; a 1D gradient; the sphere's 3D and the cylinder's 2D gradient), or replaces L under lightness layers. The
+Torus gradient spends L on position too, so the same note applies to it. The status line and the console report, per
+compile, how many samples left the chart (clamped), ended (held), went past a bounded edge or are undetermined, as
+counts; no SimState, payload or descriptor change.
 
 **Presets** (prototype `smPreset`): Classic shape colour (the Shape n̂ node → Site blend, as today); and on Chart
 position, on any chart: Where (Gradient 2D, 3D on the sphere); Graph paper (Gradient + checkerboard + grid lines); Basins
@@ -878,7 +872,7 @@ index, hexagons (Fibonacci cells on the sphere); Displacement — Gradient 2D wi
 the checkerboard; Mixing — Palette, 6 across, by index, square (lat × lon on the sphere), with Left its starting tile.
 Every preset but Classic clears the layers it does not set and takes Chart position as the source. Swapping the
 source maps Gradient ↔ Position, Site blend ↔ Site blend, Palette ↔ Bands; Picture stays; the layers are hidden, not
-cleared, under Shape n̂. The base spends L, and a brightness node raises the warning, under Shape n̂ for Position and
+cleared, under Shape n̂. The base spends L, and a value raises the note, under Shape n̂ for Position and
 Bands, and under Chart position for a Gradient other than the plane's 2D, the sphere's longitude and the cylinder's
 round θ. The prototype's Shape n̂ node offers Position (linear in n̂, SM6's sphere map), Site blend and Bands over n̂ (a
 checkerboard of `2n` cells round θ and `n` down φ in `L` 0.80 / 0.42 with the position map's `(a, b)`); board 4's last
