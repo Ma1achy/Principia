@@ -7,8 +7,8 @@
 //!   (`lint_wgsl_occupant_shadow_*`);
 //! - REQ-COL-005: a colour occupant names no payload buffer, decodes no packed word by hand, and reads no chart,
 //!   integrator or scheduler identifier (`lint_wgsl_occupant_fixtures_*`, `lint_wgsl_occupant_deny_list_*`);
-//! - PIT-3: one fixture with an `isnan`, a `raw != raw`, a raw payload read and an `r_sh` read fails each rule
-//!   (`lint_wgsl_occupant_pit3_*`);
+//! - the `pit3` fixture, with an `isnan`, a `raw != raw`, a raw payload read and an `r_sh` read, fires each as marked
+//!   (`lint_wgsl_occupant_fixtures_*`);
 //! - the exceptions the definitions name are each needed, and each only for its rule (`lint_wgsl_occupant_exceptions_*`);
 //!   that the repository, the checked-in runtime WGSL among it, lints clean is CI's `cargo xtask lint wgsl` step (R-909
 //!   retired the test of it here).
@@ -181,37 +181,6 @@ negative_control!(
     "the fixtures with their marks removed, as a rule that fires nowhere would leave them",
     expected = "does not fire as marked",
     check_all_fixtures(|t| t.replace("// fires ", "// "))
-);
-
-/// The PIT-3 fixture breaks the isnan, self-comparison, payload-buffer and shadow rules, each.
-fn check_pit3(text: &str) {
-    let rules: BTreeSet<String> = findings_at(&placed("pit3"), text)
-        .into_iter()
-        .map(|(_, r)| r)
-        .collect();
-    for rule in [
-        Rule::IsInfNan,
-        Rule::SelfCompare,
-        Rule::PayloadBuffer,
-        Rule::ShadowRead,
-    ] {
-        assert!(
-            rules.contains(&rule.to_string()),
-            "the PIT-3 fixture does not fail {rule}: {rules:?}"
-        );
-    }
-}
-
-#[test]
-fn lint_wgsl_occupant_pit3_fixture_fails_each_rule() {
-    check_pit3(&read(&fixtures().join("pit3.wgsl")));
-}
-
-negative_control!(
-    lint_wgsl_occupant_pit3_fixture_fails_each_rule,
-    "the PIT-3 fixture with its shadow read made a read of r",
-    expected = "does not fail shadow-read",
-    check_pit3(&read(&fixtures().join("pit3.wgsl")).replace("r_sh[0]", "r[0]"))
 );
 
 // ── The deny-list, member by member ───────────────────────────────────────────────────────────────────────────────

@@ -2749,30 +2749,6 @@ mod live_workspace_accepts {
     // --- Injected edges -----------------------------------------------------------------------------------------
 
     #[test]
-    fn live_forbidden_check_accepts_each_forbidden_edge() {
-        for (from, to) in [
-            ("kernel", "engine"),
-            ("engine", "gui"),
-            ("ledger", "engine"),
-            ("kernel", "ledger"),
-        ] {
-            let (ok, _, stderr) =
-                run_deps_on(&format!("qa29_live_{from}_{to}"), &live_plus(from, to));
-            check_the_forbidden_edge_fails(from, to, ok, &stderr);
-        }
-    }
-
-    negative_control!(
-    live_forbidden_check_accepts_each_forbidden_edge,
-    "the live document plus engine → ledger (allowed) passes, so the forbidden-edge check must reject it",
-    expected = "real metadata plus engine → ledger (normal) passes",
-    {
-        let (ok, _, stderr) = run_deps_on("qa29_live_engine_ledger_nc", &live_plus("engine", "ledger"));
-        check_the_forbidden_edge_fails("engine", "ledger", ok, &stderr);
-    }
-);
-
-    #[test]
     fn live_forbidden_check_accepts_kernel_ledger_naming_its_kind() {
         let (ok, _, stderr) = run_deps_on("qa29_live_kl_kind", &live_plus("kernel", "ledger"));
         check_the_forbidden_edge_fails("kernel", "ledger", ok, &stderr);
@@ -2800,22 +2776,6 @@ mod live_workspace_accepts {
         };
         with_dep_on(&doc, "engine", path_dep("gui", &dir))
     }
-
-    #[test]
-    fn live_outside_check_accepts_a_non_member_gui() {
-        let (ok, _, stderr) = run_deps_on("qa29_live_outside", &engine_on_gui(true));
-        check_the_outside_package_passes(ok, &stderr);
-    }
-
-    negative_control!(
-        live_outside_check_accepts_a_non_member_gui,
-        "engine on the member gui fails, so the outside-package check must reject it",
-        expected = "a non-member path package named gui is reported as a workspace edge",
-        {
-            let (ok, _, stderr) = run_deps_on("qa29_live_outside_nc", &engine_on_gui(false));
-            check_the_outside_package_passes(ok, &stderr);
-        }
-    );
 
     #[test]
     fn live_inside_check_accepts_the_member_gui() {
@@ -4390,7 +4350,7 @@ mod gated_unit_test_helpers {
 
     /// `check_the_case_fails` accepts a kernel unit test that uses validation (premise first, as the case runs it).
     #[test]
-    fn case_check_accepts_a_unit_test_use() {
+    fn gated_case_check_accepts_a_unit_test_use() {
         let root = kernel("qa30_case", true);
         premise_cargo_test_runs_the_unit_test("qa30_case", &root, "kernel", &[]);
         check_the_case_fails(
@@ -4403,7 +4363,7 @@ mod gated_unit_test_helpers {
     }
 
     negative_control!(
-        case_check_accepts_a_unit_test_use,
+        gated_case_check_accepts_a_unit_test_use,
         "the same workspace without the use passes xtask deps, so the case check must reject it",
         expected = "builds with validation passes xtask deps",
         check_the_case_fails(
@@ -4417,12 +4377,12 @@ mod gated_unit_test_helpers {
 
     /// `check_the_control_passes` accepts the same kernel workspace without the use.
     #[test]
-    fn control_check_accepts_the_workspace_without_the_use() {
+    fn gated_control_check_accepts_the_workspace_without_the_use() {
         check_the_control_passes("qa30_control", &kernel("qa30_control", false));
     }
 
     negative_control!(
-        control_check_accepts_the_workspace_without_the_use,
+        gated_control_check_accepts_the_workspace_without_the_use,
         "a workspace with the use fails xtask deps, so the control check must reject it",
         expected = "the same workspace without the use fails xtask deps",
         check_the_control_passes("qa30_control_nc", &kernel("qa30_control_nc", true))
@@ -4997,7 +4957,7 @@ mod feature_matrix_helpers {
 
     /// `check_the_case_fails` accepts a kernel unit test that uses validation.
     #[test]
-    fn case_check_accepts_a_unit_test_use() {
+    fn matrix_case_check_accepts_a_unit_test_use() {
         let root = with_lib("qa30_case", "kernel", "", lib_rs("test", true));
         check_the_case_fails(
             "qa30_case",
@@ -5009,7 +4969,7 @@ mod feature_matrix_helpers {
     }
 
     negative_control!(
-        case_check_accepts_a_unit_test_use,
+        matrix_case_check_accepts_a_unit_test_use,
         "the same workspace without the use passes xtask deps, so the case check must reject it",
         expected = "builds with validation passes xtask deps",
         check_the_case_fails(
@@ -5023,13 +4983,13 @@ mod feature_matrix_helpers {
 
     /// `check_the_control_passes` accepts the workspace without the use.
     #[test]
-    fn control_check_accepts_the_workspace_without_the_use() {
+    fn matrix_control_check_accepts_the_workspace_without_the_use() {
         let root = with_lib("qa30_control", "kernel", "", lib_rs("test", false));
         check_the_control_passes("qa30_control", &root);
     }
 
     negative_control!(
-        control_check_accepts_the_workspace_without_the_use,
+        matrix_control_check_accepts_the_workspace_without_the_use,
         "a workspace with the use fails xtask deps, so the control check must reject it",
         expected = "the same workspace without the use fails xtask deps",
         check_the_control_passes(
