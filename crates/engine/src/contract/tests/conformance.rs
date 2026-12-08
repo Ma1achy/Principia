@@ -1600,7 +1600,7 @@ mod conformance_cases {
     }
 
     #[test]
-    fn conformance_real_engine_passes_every_case() {
+    fn conformance_real_engine_passes_every_case_from_each_start() {
         // From several initial states: the cases hold whatever state the engine starts from.
         for t0 in [0.0, 7.25, -3.5] {
             check_real_engine_passes(move || store(t0));
@@ -1608,7 +1608,7 @@ mod conformance_cases {
     }
 
     negative_control!(
-        conformance_real_engine_passes_every_case,
+        conformance_real_engine_passes_every_case_from_each_start,
         "a store whose history takes no-history edits must fail the suite",
         expected = "the real engine fails the suite",
         check_real_engine_passes(|| Broken::new(Rule::NoHistoryEntersHistory))

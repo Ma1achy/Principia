@@ -1258,30 +1258,32 @@ negative_control!(
 );
 
 /// The sim key keeps `g = 2` and `m_total = 2` apart from the default without dispatching them: each still moves it.
-#[test]
-fn units_refusal_sim_key_g() {
-    check_every_value_keyed(&SimUniforms::sim_key_bytes);
+#[cfg(feature = "controls")]
+mod units_refusal_sim_key_g {
+    use super::*;
+
+    negative_control!(
+        collision_softening_defaults_every_value_on_the_sim_key,
+        "a sim key blind to g, once dispatch refuses every other g",
+        expected = "g is off the sim key",
+        check_every_value_keyed(&|u: &SimUniforms| SimUniforms { g: 1.0, ..*u }.sim_key_bytes())
+    );
 }
 
-negative_control!(
-    units_refusal_sim_key_g,
-    "a sim key blind to g, once dispatch refuses every other g",
-    expected = "g is off the sim key",
-    check_every_value_keyed(&|u: &SimUniforms| SimUniforms { g: 1.0, ..*u }.sim_key_bytes())
-);
+/// As the sim-key test above, its control blind to `m_total`.
+#[cfg(feature = "controls")]
+mod units_refusal_sim_key_m_total {
+    use super::*;
 
-/// As `units_refusal_sim_key_g`, its control blind to `m_total`.
-#[test]
-fn units_refusal_sim_key_m_total() {
-    check_every_value_keyed(&SimUniforms::sim_key_bytes);
+    negative_control!(
+        collision_softening_defaults_every_value_on_the_sim_key,
+        "a sim key blind to m_total, once dispatch refuses every other m_total",
+        expected = "m_total is off the sim key",
+        check_every_value_keyed(
+            &|u: &SimUniforms| SimUniforms { m_total: 1.0, ..*u }.sim_key_bytes()
+        )
+    );
 }
-
-negative_control!(
-    units_refusal_sim_key_m_total,
-    "a sim key blind to m_total, once dispatch refuses every other m_total",
-    expected = "m_total is off the sim key",
-    check_every_value_keyed(&|u: &SimUniforms| SimUniforms { m_total: 1.0, ..*u }.sim_key_bytes())
-);
 
 // ── sim_uniforms_nsub_table (REQ-INT-028, in part; R-502) ────────────────────────────────────────────────────────
 
@@ -1641,13 +1643,13 @@ mod dispatch_limits {
     }
 
     #[test]
-    fn sim_uniforms_defaults_dt_macro() {
+    fn sim_uniforms_defaults_dt_macro_floor() {
         check_dt_macro(&dt_macro_for);
         check_dt_macro(&|t| at(t).dt_macro);
     }
 
     negative_control!(
-        sim_uniforms_defaults_dt_macro,
+        sim_uniforms_defaults_dt_macro_floor,
         "a macro-step without the 10⁻³ floor is T/65535 at every T",
         expected = "is not 10⁻³",
         check_dt_macro(&|t| t / 65535.0)
@@ -1992,13 +1994,13 @@ mod dispatch_limits {
     }
 
     #[test]
-    fn collision_softening_defaults() {
+    fn collision_softening_defaults_carry_no_comoving_field_and_the_tag() {
         check_no_comoving(&format!("{:?}", SimUniforms::default()));
         check_softening_tag(&|eps| every_field(eps, SimUniforms::default().r_coll));
     }
 
     negative_control!(
-        collision_softening_defaults,
+        collision_softening_defaults_carry_no_comoving_field_and_the_tag,
         "a tag that only fires at epsilon ≥ 10⁻⁶ pools the least softening with unsoftened runs",
         expected = "is not tagged softened",
         check_softening_tag(&|eps| every_field(if eps < 1e-6 { 0.0 } else { eps }, 1e-3))

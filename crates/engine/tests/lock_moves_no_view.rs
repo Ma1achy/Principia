@@ -478,53 +478,53 @@ negative_control!(
     check_charts(Variant::Recentres)
 );
 
-#[test]
-fn lock_moves_no_view_tilt_about_pin() {
-    check_latent(Variant::Object);
+#[cfg(feature = "controls")]
+mod lock_moves_no_view_tilt_about_pin {
+    use super::*;
+
+    negative_control!(
+        lock_moves_no_view,
+        "a raw tilt about the centre with the pin off it",
+        expected = "the pinned pixel moved: axis at (0.3, 0.8), step 0",
+        check_latent(Variant::TiltAboutCentre)
+    );
 }
 
-negative_control!(
-    lock_moves_no_view_tilt_about_pin,
-    "a raw tilt about the centre with the pin off it",
-    expected = "the pinned pixel moved: axis at (0.3, 0.8), step 0",
-    check_latent(Variant::TiltAboutCentre)
-);
+#[cfg(feature = "controls")]
+mod lock_moves_no_view_zoom_about_pin {
+    use super::*;
 
-#[test]
-fn lock_moves_no_view_zoom_about_pin() {
-    check_latent(Variant::Object);
+    negative_control!(
+        lock_moves_no_view,
+        "a zoom about the centre with the pin off it",
+        expected = "the pinned pixel moved: axis at (0.3, 0.8), step 1",
+        check_latent(Variant::ZoomAboutCentre)
+    );
 }
 
-negative_control!(
-    lock_moves_no_view_zoom_about_pin,
-    "a zoom about the centre with the pin off it",
-    expected = "the pinned pixel moved: axis at (0.3, 0.8), step 1",
-    check_latent(Variant::ZoomAboutCentre)
-);
+#[cfg(feature = "controls")]
+mod lock_moves_no_view_chart_zoom_about_pin {
+    use super::*;
 
-#[test]
-fn lock_moves_no_view_chart_zoom_about_pin() {
-    check_charts(Variant::Object);
+    negative_control!(
+        lock_moves_no_view_on_charts,
+        "a window zoom about the centre with the pin off it",
+        expected = "the pinned pixel moved: mixed at (0.3, 0.8), zoom 0",
+        check_charts(Variant::ZoomAboutCentre)
+    );
 }
 
-negative_control!(
-    lock_moves_no_view_chart_zoom_about_pin,
-    "a window zoom about the centre with the pin off it",
-    expected = "the pinned pixel moved: mixed at (0.3, 0.8), zoom 0",
-    check_charts(Variant::ZoomAboutCentre)
-);
+#[cfg(feature = "controls")]
+mod lock_moves_no_view_curved_tilt_about_pin {
+    use super::*;
 
-#[test]
-fn lock_moves_no_view_curved_tilt_about_pin() {
-    check_charts(Variant::Object);
+    negative_control!(
+        lock_moves_no_view_on_charts,
+        "a curved tilt about the window's centre with the pin off it",
+        expected = "the pinned pixel moved: mixed at (0.3, 0.8), curved tilt 0",
+        check_charts(Variant::CurvedAboutCentre)
+    );
 }
-
-negative_control!(
-    lock_moves_no_view_curved_tilt_about_pin,
-    "a curved tilt about the window's centre with the pin off it",
-    expected = "the pinned pixel moved: mixed at (0.3, 0.8), curved tilt 0",
-    check_charts(Variant::CurvedAboutCentre)
-);
 
 // ── Snap-back and centre on pin ────────────────────────────────────────────────────────────────────────────────────
 

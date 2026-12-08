@@ -435,17 +435,17 @@ negative_control!(
     check_background(with(7, [0x00, 0x3c, 0xc3]))
 );
 
-#[test]
-fn shape_scene_octant_palette_background_cvd() {
-    check_background(octants());
-}
+#[cfg(feature = "controls")]
+mod shape_scene_octant_palette_background_cvd {
+    use super::*;
 
-negative_control!(
-    shape_scene_octant_palette_background_cvd,
-    "octant 4 as #0000F0 passes every other check and is 0.4 from the background under normal vision, but not under tritan simulation, so it must fail",
-    expected = "Tritanopia: octant",
-    check_background(with(4, [0x00, 0x00, 0xf0]))
-);
+    negative_control!(
+        shape_scene_octant_palette_background,
+        "octant 4 as #0000F0 passes every other check and is 0.4 from the background under normal vision, but not under tritan simulation, so it must fail",
+        expected = "Tritanopia: octant",
+        check_background(with(4, [0x00, 0x00, 0xf0]))
+    );
+}
 
 #[test]
 fn shape_scene_octant_palette_stripe() {
@@ -459,17 +459,17 @@ negative_control!(
     check_stripe(octants(), [1.0; 3])
 );
 
-#[test]
-fn shape_scene_octant_palette_stripe_cvd() {
-    check_stripe(octants(), STRIPE);
-}
+#[cfg(feature = "controls")]
+mod shape_scene_octant_palette_stripe_cvd {
+    use super::*;
 
-negative_control!(
-    shape_scene_octant_palette_stripe_cvd,
-    "stripes of #00003C lie 0.4 from every octant under normal vision, but not under tritan simulation, so they must fail",
-    expected = "Tritanopia: octant",
-    check_stripe(octants(), present::srgb8([0x00, 0x00, 0x3c]))
-);
+    negative_control!(
+        shape_scene_octant_palette_stripe,
+        "stripes of #00003C lie 0.4 from every octant under normal vision, but not under tritan simulation, so they must fail",
+        expected = "Tritanopia: octant",
+        check_stripe(octants(), present::srgb8([0x00, 0x00, 0x3c]))
+    );
+}
 
 #[test]
 fn shape_scene_octant_palette_lighter() {

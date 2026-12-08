@@ -2404,6 +2404,9 @@
   depends_on:
   - TASK-M2-69
   - TASK-M4-06
+- id: TASK-M0-74
+  milestone: C8
+  title: Duplicate tests removed from the engine and validation crates, every control arm kept
 - id: TASK-M9-01
   milestone: C9
   title: 'The orbit atlas through encode and decode: E and L per row (OC-2), and every atlas IC in the 8D latent chart (AT-D6)'

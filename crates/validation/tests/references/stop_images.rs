@@ -219,37 +219,37 @@ negative_control!(
 );
 
 /// The one-variable check's second leg: the harness's state, `θ̃` and `t_end` are the live arm's.
-#[test]
-fn stop_images_one_variable_harness() {
-    check_one_variable_on(|_| {});
-}
+#[cfg(feature = "controls")]
+mod stop_images_one_variable_harness {
+    use super::*;
 
-negative_control!(
-    stop_images_one_variable_harness,
-    "a harness pixel whose theta is not the live arm's (an escape pixel, so the first leg does not read it)",
-    expected = "the harness's state, theta or t_end differs",
-    check_one_variable_on(|pixels| {
-        escape_pixel(pixels).harness.theta += 1.0;
-    })
-);
+    negative_control!(
+        stop_images_one_variable,
+        "a harness pixel whose theta is not the live arm's (an escape pixel, so the first leg does not read it)",
+        expected = "the harness's state, theta or t_end differs",
+        check_one_variable_on(|pixels| {
+            escape_pixel(pixels).harness.theta += 1.0;
+        })
+    );
+}
 
 /// The one-variable check's third leg: the stop and live classes differ only where a stop-arm escape is a live
 /// collision.
-#[test]
-fn stop_images_one_variable_class() {
-    check_one_variable_on(|_| {});
-}
+#[cfg(feature = "controls")]
+mod stop_images_one_variable_class {
+    use super::*;
 
-negative_control!(
-    stop_images_one_variable_class,
-    "a stop-arm escape the live arm labels bounded, not a collision (an escape pixel, and only its live state changed, \
-     so neither other leg reads it)",
-    expected = "not an escape taken by a collision",
-    check_one_variable_on(|pixels| {
-        let p = escape_pixel(pixels);
-        p.live.packed_a = kernel::payload::set_state(p.live.packed_a, kernel::payload::STATE_BOUNDED);
-    })
-);
+    negative_control!(
+        stop_images_one_variable,
+        "a stop-arm escape the live arm labels bounded, not a collision (an escape pixel, and only its live state changed, \
+         so neither other leg reads it)",
+        expected = "not an escape taken by a collision",
+        check_one_variable_on(|pixels| {
+            let p = escape_pixel(pixels);
+            p.live.packed_a = kernel::payload::set_state(p.live.packed_a, kernel::payload::STATE_BOUNDED);
+        })
+    );
+}
 
 /// Criterion (#70's physics review, note 1; the tolerance's basis, #74): the stop arm under the energy floor, on the
 /// zero view at `n × n` (`stop_images control --n 64`), fires the seam check, and fails the tolerance in at least one

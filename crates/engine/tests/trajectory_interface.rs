@@ -1361,7 +1361,7 @@ mod trajectory_checks {
     }
 
     #[test]
-    fn trajectory_interface_reads_order_free() {
+    fn trajectory_interface_reads_order_free_steps_and_rebuilt() {
         let c = circular();
         check_order_free(&c, c.start(), 7);
         let e = elliptic();
@@ -1384,7 +1384,7 @@ mod trajectory_checks {
     }
 
     negative_control!(
-        trajectory_interface_reads_order_free,
+        trajectory_interface_reads_order_free_steps_and_rebuilt,
         "a read depending on an earlier read fails",
         expected = "the reads depend on order",
         {

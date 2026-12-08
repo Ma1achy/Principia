@@ -113,7 +113,7 @@ negative_control!(
 ///   either axis to `linear` changes the `SimConfig` and its canonical text, the sim key's serialisation, which names
 ///   the mapping; the ViewState record (`view_state::export`) carries it and restores the same key. Control: a
 ///   "switch" that keeps the mapping keeps the key.
-/// - `pe_axis_refused_by_validator` ("a chart offering PE … is refused by the well-posedness
+/// - `pe_axis_refused_for_its_warp` ("a chart offering PE … is refused by the well-posedness
 ///   validator"; chart_reference §2.1, "The `PE` axis: no chart offers it"): a chart declaring a `PE` axis is refused
 ///   for its warp, wherever its other declarations stand. Control: the same chart with a `K` axis in its place is not
 ///   refused for its warp.
@@ -224,7 +224,7 @@ mod linear_option_sim_key {
     }
 
     #[test]
-    fn energy_axis_linear_option_sim_key() {
+    fn energy_axis_linear_option_keys_and_kernel_mapping() {
         assert_eq!(
             <[Mapping; 2]>::default(),
             [Mapping::Warped; 2],
@@ -245,7 +245,7 @@ mod linear_option_sim_key {
     }
 
     negative_control!(
-        energy_axis_linear_option_sim_key,
+        energy_axis_linear_option_keys_and_kernel_mapping,
         "a switch of the vertical axis's mapping that keeps it keeps the sim key",
         expected = "keeps the sim key",
         check_keys(|[h, _]| [h, Mapping::Warped])
@@ -324,12 +324,12 @@ mod linear_option_sim_key {
     }
 
     #[test]
-    fn pe_axis_refused_by_validator() {
+    fn pe_axis_refused_for_its_warp() {
         check_refused_for_warp(InvariantQuantity::PE);
     }
 
     negative_control!(
-        pe_axis_refused_by_validator,
+        pe_axis_refused_for_its_warp,
         "the same chart with a K axis is not refused for its warp",
         expected = "is not refused for its warp",
         check_refused_for_warp(InvariantQuantity::K)

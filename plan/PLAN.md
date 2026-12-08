@@ -612,6 +612,7 @@ sequences, measurement and research tools, the browser build and the release che
 - The Sequence's morph segment (TASK-M8-108)
 - Time-axis mode in Sequence and export sidecars (TASK-M8-116)
 - Hold L_z on the GPU: the outcome tags across backends and the calibration of τ (TASK-M8-118)
+- Duplicate tests removed from the engine and validation crates, every control arm kept (TASK-M0-74)
 
 ## C9 — Replication (last)
 

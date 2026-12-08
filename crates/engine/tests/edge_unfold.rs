@@ -84,17 +84,17 @@ validation::negative_control!(
     check_sheet2(|p| go(p, Kind::Blank), false)
 );
 
-#[test]
-fn edge_unfold_not_a_mirror() {
-    check_sheet2(|p| go(p, Kind::Unfold), false);
-}
+#[cfg(feature = "controls")]
+mod edge_unfold_not_a_mirror {
+    use super::*;
 
-validation::negative_control!(
-    edge_unfold_not_a_mirror,
-    "sheet 2 built as sheet 1 mirrored in s",
-    expected = "sheet 2: decode",
-    check_sheet2(|p| go(p, Kind::Unfold), true)
-);
+    validation::negative_control!(
+        edge_unfold_second_sheet,
+        "sheet 2 built as sheet 1 mirrored in s",
+        expected = "sheet 2: decode",
+        check_sheet2(|p| go(p, Kind::Unfold), true)
+    );
+}
 
 fn check_reversal(second: KSheet) {
     let c = chart();

@@ -1176,41 +1176,41 @@ negative_control!(
     check_off_centre(OffCentre::AboutCentre)
 );
 
-#[test]
-fn curved_pivot_off_centre_folds_offsets() {
-    check_off_centre(OffCentre::Object);
+#[cfg(feature = "controls")]
+mod curved_pivot_off_centre_folds_offsets {
+    use super::*;
+
+    negative_control!(
+        curved_pivot_off_centre,
+        "an untilt that only zeroes the angles",
+        expected = "d0 is not [-0, -0] after the untilt",
+        check_off_centre(OffCentre::NoFold)
+    );
 }
 
-negative_control!(
-    curved_pivot_off_centre_folds_offsets,
-    "an untilt that only zeroes the angles",
-    expected = "d0 is not [-0, -0] after the untilt",
-    check_off_centre(OffCentre::NoFold)
-);
+#[cfg(feature = "controls")]
+mod curved_pivot_off_centre_recentres {
+    use super::*;
 
-#[test]
-fn curved_pivot_off_centre_recentres() {
-    check_off_centre(OffCentre::Object);
+    negative_control!(
+        curved_pivot_off_centre,
+        "an untilt that folds the slice and leaves the window",
+        expected = "the pinned pixel moved after the untilt",
+        check_off_centre(OffCentre::NoWindow)
+    );
 }
 
-negative_control!(
-    curved_pivot_off_centre_recentres,
-    "an untilt that folds the slice and leaves the window",
-    expected = "the pinned pixel moved after the untilt",
-    check_off_centre(OffCentre::NoWindow)
-);
+#[cfg(feature = "controls")]
+mod curved_pivot_off_centre_later_tilt {
+    use super::*;
 
-#[test]
-fn curved_pivot_off_centre_later_tilt() {
-    check_off_centre(OffCentre::Object);
+    negative_control!(
+        curved_pivot_off_centre,
+        "a later tilt that starts from the old d0",
+        expected = "the pinned pixel moved after a tilt",
+        check_off_centre(OffCentre::StaleOffsets)
+    );
 }
-
-negative_control!(
-    curved_pivot_off_centre_later_tilt,
-    "a later tilt that starts from the old d0",
-    expected = "the pinned pixel moved after a tilt",
-    check_off_centre(OffCentre::StaleOffsets)
-);
 
 #[test]
 fn curved_pivot_off_centre_released() {

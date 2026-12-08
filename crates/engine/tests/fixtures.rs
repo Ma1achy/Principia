@@ -167,17 +167,17 @@ fn check_ramp(set: &mut Synthetic) {
     }
 }
 
-#[test]
-fn fixtures_accessors_energy_drift_is_a_ramp() {
-    check_ramp(&mut filled("energy_drift_ramp"));
-}
+#[cfg(feature = "controls")]
+mod fixtures_accessors_energy_drift_is_a_ramp {
+    use super::*;
 
-negative_control!(
-    fixtures_accessors_energy_drift_is_a_ramp,
-    "the set state's samples, which hold no drift, are no ramp",
-    expected = "does not rise by 0.4",
-    check_ramp(&mut filled("set_state"))
-);
+    negative_control!(
+        fixture_energy_drift_is_a_ramp,
+        "the set state's samples, which hold no drift, are no ramp",
+        expected = "does not rise by 0.4",
+        check_ramp(&mut filled("set_state"))
+    );
+}
 
 /// Checks that the energy-drift fixture's drifts run from negative to positive, so the ramp reads both signs of the
 /// drift.
@@ -989,6 +989,8 @@ mod fixture_values {
     #[test]
     fn fixture_energy_drift_is_a_ramp() {
         check_ramp(&mut filled("energy_drift_ramp"));
+        // The accessors' own reading: even steps of 0.4 from the first.
+        super::check_ramp(&mut filled("energy_drift_ramp"));
     }
 
     negative_control!(
@@ -1483,22 +1485,22 @@ mod fixture_values {
         }
     );
 
-    #[test]
-    fn stored_values_no_nan_negative_inf() {
-        check_stored(&mut filled("forced_failure"), 8);
-    }
+    #[cfg(feature = "controls")]
+    mod stored_values_no_nan_negative_inf_on_a_failed_sample {
+        use super::*;
 
-    negative_control!(
-        stored_values_no_nan_negative_inf,
-        "f16 −inf, 0xFC00, in a failed sample's d_min half",
-        expected = "not +inf 0x7C00",
-        {
-            let mut set = filled("forced_failure");
-            let w = set.simstate(2).packed_a;
-            set.sample(2).packed_a((w & 0xffff) | 0xfc00 << 16);
-            check_stored(&mut set, 8);
-        }
-    );
+        negative_control!(
+            stored_values_no_nan_inf_not_in_descriptor_half,
+            "f16 −inf, 0xFC00, in a failed sample's d_min half",
+            expected = "not +inf 0x7C00",
+            {
+                let mut set = filled("forced_failure");
+                let w = set.simstate(2).packed_a;
+                set.sample(2).packed_a((w & 0xffff) | 0xfc00 << 16);
+                check_stored(&mut set, 8);
+            }
+        );
+    }
 
     #[test]
     fn stored_values_no_nan_unset_before_first_step() {
@@ -1546,21 +1548,21 @@ mod fixture_values {
     }
 );
 
-    #[test]
-    fn stored_values_no_nan_unset_on_valid_outcome() {
-        check_stored(&mut filled("known_escaper"), 8);
-    }
+    #[cfg(feature = "controls")]
+    mod stored_values_no_nan_unset_on_valid_outcome {
+        use super::*;
 
-    negative_control!(
-        stored_values_no_nan_unset_on_valid_outcome,
-        "an escape at step 120 holding the unset +inf",
-        expected = "neither failed nor before its first step",
-        {
-            let mut set = filled("known_escaper");
-            set.sample(0).d_min(f32::INFINITY);
-            check_stored(&mut set, 8);
-        }
-    );
+        negative_control!(
+            stored_values_no_nan_f32_inf,
+            "an escape at step 120 holding the unset +inf",
+            expected = "neither failed nor before its first step",
+            {
+                let mut set = filled("known_escaper");
+                set.sample(0).d_min(f32::INFINITY);
+                check_stored(&mut set, 8);
+            }
+        );
+    }
 
     /// Checks that `d_min` set to `v` through the generated packer stores the bits `want` in bits 16–31 of `packed_a`.
     fn check_unset_bits(v: f32, want: u16) {

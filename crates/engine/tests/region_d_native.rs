@@ -276,36 +276,39 @@ negative_control!(
     expected = "separations differ from the paper's frame",
     check(Fault::DropD)
 );
-#[test]
-fn region_d_native_swap() {
-    check(Fault::None);
+#[cfg(feature = "controls")]
+mod region_d_native_swap {
+    use super::*;
+
+    negative_control!(
+        region_d_native,
+        "bodies 0 and 1 swapped at unequal masses",
+        expected = "masses differ from the paper's body by body",
+        check(Fault::SwapBodies)
+    );
 }
-negative_control!(
-    region_d_native_swap,
-    "bodies 0 and 1 swapped at unequal masses",
-    expected = "masses differ from the paper's body by body",
-    check(Fault::SwapBodies)
-);
-#[test]
-fn region_d_native_mirror() {
-    check(Fault::None);
+#[cfg(feature = "controls")]
+mod region_d_native_mirror {
+    use super::*;
+
+    negative_control!(
+        region_d_native,
+        "η mirrored on both sides",
+        expected = "orientation differs from the paper's",
+        check(Fault::MirrorEta)
+    );
 }
-negative_control!(
-    region_d_native_mirror,
-    "η mirrored on both sides",
-    expected = "orientation differs from the paper's",
-    check(Fault::MirrorEta)
-);
-#[test]
-fn region_d_native_one_side() {
-    check(Fault::None);
+#[cfg(feature = "controls")]
+mod region_d_native_one_side {
+    use super::*;
+
+    negative_control!(
+        region_d_native,
+        "a sign flipped in the read-back on the ξ < 0 side only",
+        expected = "round trip misses",
+        check(Fault::SignOneSide)
+    );
 }
-negative_control!(
-    region_d_native_one_side,
-    "a sign flipped in the read-back on the ξ < 0 side only",
-    expected = "round trip misses",
-    check(Fault::SignOneSide)
-);
 
 #[test]
 fn region_d_native_burrau() {
@@ -377,35 +380,38 @@ negative_control!(
     f32_arm(Fault::SwapBodies)
 );
 
-#[test]
-fn region_d_native_positions() {
-    check(Fault::None);
-}
-negative_control!(
-    region_d_native_positions,
-    "the positions' read perturbed",
-    expected = "positions' read misses",
-    check(Fault::PositionsRead)
-);
+#[cfg(feature = "controls")]
+mod region_d_native_positions {
+    use super::*;
 
-#[test]
-fn region_d_native_energy() {
-    check(Fault::None);
+    negative_control!(
+        region_d_native,
+        "the positions' read perturbed",
+        expected = "positions' read misses",
+        check(Fault::PositionsRead)
+    );
 }
-negative_control!(
-    region_d_native_energy,
-    "the rescale's λ wrong by 10⁻⁹",
-    expected = "eq. 4's energy",
-    check(Fault::EnergyLambda)
-);
 
-#[test]
-fn region_d_native_f32_read() {
-    f32_arm(Fault::None);
+#[cfg(feature = "controls")]
+mod region_d_native_energy {
+    use super::*;
+
+    negative_control!(
+        region_d_native,
+        "the rescale's λ wrong by 10⁻⁹",
+        expected = "eq. 4's energy",
+        check(Fault::EnergyLambda)
+    );
 }
-negative_control!(
-    region_d_native_f32_read,
-    "d dropped in the f32 read only",
-    expected = "the f32 read misses",
-    f32_arm(Fault::DropD)
-);
+
+#[cfg(feature = "controls")]
+mod region_d_native_f32_read {
+    use super::*;
+
+    negative_control!(
+        region_d_native_f32,
+        "d dropped in the f32 read only",
+        expected = "the f32 read misses",
+        f32_arm(Fault::DropD)
+    );
+}

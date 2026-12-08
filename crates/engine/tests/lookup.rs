@@ -1311,17 +1311,17 @@ negative_control!(
     check_band(1.0, ZERO_CLASS.number())
 );
 
-#[test]
-fn lookup_validation_ladder_zero_band_measure_moves() {
-    check_band(ZERO_CLASS.number(), ZERO_CLASS.number());
-}
+#[cfg(feature = "controls")]
+mod lookup_validation_ladder_zero_band_measure_moves {
+    use super::*;
 
-negative_control!(
-    lookup_validation_ladder_zero_band_measure_moves,
-    "a band of one ε does not cover the moves' rounding",
-    expected = "the moves' rounding",
-    check_band(ZERO_CLASS.number(), 1.0)
-);
+    negative_control!(
+        lookup_validation_ladder_zero_band_measure,
+        "a band of one ε does not cover the moves' rounding",
+        expected = "the moves' rounding",
+        check_band(ZERO_CLASS.number(), 1.0)
+    );
+}
 
 /// A collinear state moving along its line, the outer body's momentum `t` against the inner pair's ±1, turned by
 /// `angle` and moved: `L_z = 0` exactly, and `β` at the line, where `periodic_beta` has no clamp.
@@ -1490,40 +1490,40 @@ negative_control!(
     })
 );
 
-#[test]
-fn lookup_validation_ladder_clamp_rule_unmoved() {
-    check_clamp_rule(by_rule);
+#[cfg(feature = "controls")]
+mod lookup_validation_ladder_clamp_rule_unmoved {
+    use super::*;
+
+    negative_control!(
+        lookup_validation_ladder_clamp_rule,
+        "rejecting every clamp on a class-0 state rejects the clamps that leave L_z at 0",
+        expected = "masses at rest",
+        check_clamp_rule(|_: &Ic<f64>, en: &Encoded<f64>| {
+            let c = Classes::of(&en.canonical.ic);
+            (en.blocks.clamped != 0
+                && banded(c.lz, c.lz_scale, tol().zero_class) == Some(std::cmp::Ordering::Equal))
+            .then_some(Class::Rotation)
+        })
+    );
 }
 
-negative_control!(
-    lookup_validation_ladder_clamp_rule_unmoved,
-    "rejecting every clamp on a class-0 state rejects the clamps that leave L_z at 0",
-    expected = "masses at rest",
-    check_clamp_rule(|_: &Ic<f64>, en: &Encoded<f64>| {
-        let c = Classes::of(&en.canonical.ic);
-        (en.blocks.clamped != 0
-            && banded(c.lz, c.lz_scale, tol().zero_class) == Some(std::cmp::Ordering::Equal))
-        .then_some(Class::Rotation)
-    })
-);
+#[cfg(feature = "controls")]
+mod lookup_validation_ladder_clamp_rule_extents {
+    use super::*;
 
-#[test]
-fn lookup_validation_ladder_clamp_rule_extents() {
-    check_clamp_rule(by_rule);
+    negative_control!(
+        lookup_validation_ladder_clamp_rule,
+        "the decoded value read at the canonical state's own scales takes the rounding of C's boost for a class",
+        expected = "masses at rest, boosted",
+        check_clamp_rule(|_: &Ic<f64>, en: &Encoded<f64>| {
+            let (a, b) = (Classes::of(&en.canonical.ic), Classes::of(&d(en.z.z)));
+            let k = tol().zero_class;
+            (banded(a.lz, a.lz_scale, k) != banded(b.lz, b.lz_scale, k)
+                || banded(a.e, a.e_scale, k) != banded(b.e, b.e_scale, k))
+            .then_some(Class::Rotation)
+        })
+    );
 }
-
-negative_control!(
-    lookup_validation_ladder_clamp_rule_extents,
-    "the decoded value read at the canonical state's own scales takes the rounding of C's boost for a class",
-    expected = "masses at rest, boosted",
-    check_clamp_rule(|_: &Ic<f64>, en: &Encoded<f64>| {
-        let (a, b) = (Classes::of(&en.canonical.ic), Classes::of(&d(en.z.z)));
-        let k = tol().zero_class;
-        (banded(a.lz, a.lz_scale, k) != banded(b.lz, b.lz_scale, k)
-            || banded(a.e, a.e_scale, k) != banded(b.e, b.e_scale, k))
-        .then_some(Class::Rotation)
-    })
-);
 
 /// Checks the table end to end at the zero-class band `band`: lookup refuses each row whose clamp changes a class,
 /// naming it and the clamped controls, and locks every other, clamped.
@@ -3026,7 +3026,7 @@ mod lookup_ladder {
     }
 
     #[test]
-    fn lookup_forms_partial_burrau() {
+    fn lookup_forms_partial_burrau_default_and_locked_nu() {
         check_partial_burrau(&[
             (None, 0.5),
             (Some(0.5), 0.5),
@@ -3036,7 +3036,7 @@ mod lookup_ladder {
     }
 
     negative_control!(
-        lookup_forms_partial_burrau,
+        lookup_forms_partial_burrau_default_and_locked_nu,
         "a locked ν = 0.2 is not ν = 1/2's system, so a check expecting the default must fail",
         expected = "ν = 0.5",
         check_partial_burrau(&[(Some(0.2), 0.5)])
@@ -3084,12 +3084,12 @@ mod lookup_ladder {
     }
 
     #[test]
-    fn lookup_validation_ladder_layer1_clamp() {
+    fn lookup_validation_ladder_layer1_clamp_scaled_momenta() {
         check_layer1_clamp(10.0);
     }
 
     negative_control!(
-        lookup_validation_ladder_layer1_clamp,
+        lookup_validation_ladder_layer1_clamp_scaled_momenta,
         "unscaled, every q is inside q_max, so nothing is clamped and the check must fail",
         expected = "beyond q_max is not clamped",
         check_layer1_clamp(1.0)
@@ -3135,7 +3135,7 @@ mod lookup_ladder {
     }
 
     #[test]
-    fn lookup_validation_ladder_layer1_reject() {
+    fn lookup_validation_ladder_layer1_reject_tight_pair() {
         check_layer1_reject(1.01);
         // The same pair bound, E < 0: the clamp keeps the class and stands.
         let x = tight_pair(0.5);
@@ -3148,7 +3148,7 @@ mod lookup_ladder {
     }
 
     negative_control!(
-        lookup_validation_ladder_layer1_reject,
+        lookup_validation_ladder_layer1_reject_tight_pair,
         "at E < 0 the clamp keeps the class, so the check expecting a rejection must fail",
         expected = "fixture: E =",
         check_layer1_reject(0.5)
@@ -3219,12 +3219,12 @@ mod lookup_ladder {
     }
 
     #[test]
-    fn lookup_validation_ladder_sanity() {
+    fn lookup_validation_ladder_sanity_residual_factor() {
         check_sanity(2.0);
     }
 
     negative_control!(
-        lookup_validation_ladder_sanity,
+        lookup_validation_ladder_sanity_residual_factor,
         "a CoM half the tolerance off is within it, so the check expecting it to fail must fail",
         expected = "the tolerance off passes",
         check_sanity(0.5)
@@ -3354,14 +3354,14 @@ mod lookup_ladder {
     }
 
     #[test]
-    fn lookup_coincident_outer_pair_unclamped() {
+    fn lookup_coincident_outer_pair_unclamped_decoded_states() {
         let mut states = outer_states(1, 2);
         states.extend(outer_states(0, 2));
         check_outer_coincident(&states);
     }
 
     negative_control!(
-    lookup_coincident_outer_pair_unclamped,
+    lookup_coincident_outer_pair_unclamped_decoded_states,
     "the inner pair coincident cannot be represented and is clamped, so the outer pair's check must fail on it",
     expected = "a coincident outer pair is clamped",
     check_outer_coincident(&outer_states(0, 1))
@@ -4540,12 +4540,12 @@ mod lookup_ladder {
     }
 
     #[test]
-    fn lookup_validation_ladder_zero_band_measure_moves() {
+    fn lookup_validation_ladder_zero_band_moves_random_images() {
         check_moves_k(ZERO_CLASS.number(), false);
     }
 
     negative_control!(
-    lookup_validation_ladder_zero_band_measure_moves,
+    lookup_validation_ladder_zero_band_moves_random_images,
     "a move as the difference of two rounded values carries their rounding, far above the move's own bound",
     expected = "is not within k",
     check_moves_k(ZERO_CLASS.number(), true)
