@@ -175,7 +175,7 @@ nodes exist.
 `catalogue/node_catalogue.json` in this bundle is the lab's registry exported as data: 78 types, their categories,
 docs, inputs and parameter ranges. It is the porting checklist. The lab's `source` category, which holds the `render`
 node (labelled Render), is named **"Print source"** in the port, as the stage the graph runs in is the **print stage**
-(§8), so neither is read as the stain graph's `source` or `post` (the human's ruling on RQ-497, 21 Oct 2026: "The Print graph's "post" stage and
+(§8), so neither is read as the stain graph's `source` (the human's ruling on RQ-497, 21 Oct 2026: "The Print graph's "post" stage and
 "Source" category are qualified the same way ("print stage", "Print source")"). The catalogue keeps the lab's label,
 "Source", as the lab's record.
 

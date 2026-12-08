@@ -125,7 +125,7 @@ These certify the **CPU brain** — a wrong view here exonerates the GPU and poi
 | cache age / ancestor gap | scalar | LRU + fallback-chain behaviour |
 | **UV passthrough (coordinate convention)** | raw post-flip `(u,v)` as a gradient (`u→red, v→green`), + quad-local `δ` as a second mode: `δ = h·(2t−1)`, deep_zoom §2's quad-local offset `u − c`, each component normalised by its bound `h = 2^−(ℓ+1)` to `[−1, 1]` and mapped to `(x + 1)/2`, `u`'s in red and `v`'s in green, blue 0 (REQ-TOOL-153; R-72, written by TASK-M1-07; in exact arithmetic it draws `t`, as `ctx.quad.uv → RG` does, so the two agree unless the δ path is wrong) | **the Y-flip is correct** — the gradient runs bottom-left-origin Y-up (green increases *upward*); a wrong flip is instantly visible as an inverted gradient. Makes the invisible mirror-bug (coordinate note) visible *before any physics*. Structural, validated at 0b |
 | **picking cross-check** | click/hover a known corner or centre → mark the reported UV/IC | reported coordinate = expected corner (top-left click → `v≈1`, bottom-left → `v≈0`); certifies pointer-event → post-flip-UV path agrees with the render flip (the wrong-subsystem bug: clicking top inspects bottom) |
-| **quadtree boundaries / leaf outlines** | overlay (post slot + `ctx.uv`) | active leaf set correct; pinned chain never evicted |
+| **quadtree boundaries / leaf outlines** | overlay (overlay pass + `ctx.uv`) | active leaf set correct; pinned chain never evicted |
 | fallback ancestor tint / pending hatch | overlay | slippy-map fallback shown, never blank |
 
 **The structural overlays' styling (REQ-TOOL-124; R-72, written by TASK-M1-13; colours, widths and opacity proposed,
@@ -147,7 +147,7 @@ same palettes in OKLab, gives these distances. `#0000FF` is 0.137 from its neare
 and 0.230 and 0.546 from the hatch's violet and cyan. `#FF69FF` is 0.124 from its nearest (the outcome palette's
 `#E034C6`), and 0.235 and 0.390 from violet and cyan. Each is farther than the 0.101 that R-16's flat magenta,
 `#FF00FF`, lies from `#E034C6`. The quad boundaries and leaf outlines are render_gui_spec §12.1's Tier-1 `edge_line`
-post node.
+overlay, drawn by the overlay pass from the Overlays menu's Debug group.
 
 ---
 

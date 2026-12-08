@@ -385,14 +385,14 @@ where it differs from an older task below, it stands.
 - Site-blend: kernels, blend space, swatches, static site sets and the vMF engine (TASK-M7-06)
 - The seamless LUT sphere and analytic Cubehelix (TASK-M7-07)
 - ScalarField sources, derived operators and the physics site generators (TASK-M7-09)
-- Combinators and the physics overlay (blob blend) (TASK-M7-10)
+- Combinators and the physics blobs (blob blend), as combiner and map modes of the graph (TASK-M7-10)
 - A node's own source describes it: name, group, glyph and controls, the same for built-in and custom (TASK-M7-76)
 - One registry of stain nodes: every shipped source named by its id, the second table gone (TASK-M7-83)
 - The stain editor draws every node from its description: titles, glyphs, controls and choices, no special cases
   (TASK-M7-77)
-- Stain keys and saved stains by code: a shipped source cannot change under a saved stain (TASK-M7-84)
+- Stain keys by code: a shipped node's id cannot change under a stain you saved (TASK-M7-84)
 - Your shaders: a folder the app reads, their ids and versions, and update (TASK-M7-80)
-- Custom per-node WGSL: async compile, last-valid fallback, the Problems surface and eject (TASK-M7-14)
+- Custom per-node WGSL: async compile, last-valid fallback, errors in the console and revert to generated (TASK-M7-14)
 - What can change the picture, proved from the shader: dead controls, inputs, fields and nodes dropped (TASK-M7-89)
 - Richer node parameters: gradients, lists, lookup tables, field inputs and how controls relate (TASK-M7-78)
 - What a node needs, read from its source, and the standard treatment of invalid pixels (TASK-M7-79)
@@ -410,12 +410,33 @@ where it differs from an older task below, it stands.
 - The bake tier: the equirect texture for pure-f(n̂) occupants, and the sphere widget (TASK-M7-16)
 - The preset library: presets as whole graphs, debug views as locked presets (TASK-M7-17)
 - The §7.1 map presets and their golden-image suite (TASK-M7-18)
+
+**The stain editor, redesigned.** Requirements: `docs/gui/design/stain_editor.md`; the interactive prototype
+`docs/gui/design/stain_editor_prototype.html` (screenshot `stain_editor.png`) answers wherever the requirements are
+silent. The editor is a typed general graph, not colour × brightness. Five stages, one PR each, each leaving the app
+working and its stain editor on the real engine; each deletes what it replaces and keeps no old editor, format or saved
+stain. Overlays are not in the stain: they are the app's one Overlays menu's (Overlays ▾ task below).
+
+- **The graph model and engine.** A typed general graph (source, map with modes, combiner, constant, maths, reroute, the
+  one OUT) replaces Source, Colour, Brightness, Combiner, Post and Out in `engine::contract::stain::graph` and the
+  assembler; the new WGSL library functions, each with a CPU twin; every shipped shader, preset, palette, ramp and
+  field given a home in the new kinds (`stain_editor.md` §4e is the list). The fixed-slot layout and the backbone rules
+  are deleted; Stain mode keeps working because the existing canvas already draws any node from its description, so it
+  draws the new kinds with the generic node box and inspector until the next stage (TASK-C7-01)
+- **The editor core.** The canvas, nodes with inline editors, the one searchable popup (pictograms, synonyms, typo
+  tolerance, did-you-mean), the add menu, drag off a pin, the inspector, preview on demand, the status line and console
+  in place of the Problems pane, and the Graph | Pipeline WGSL toggle with per-node "Edit WGSL…" in place of the Node
+  WGSL tab (TASK-C7-02)
+- **Structure.** Reroutes, circuit routing and Tidy, comments, collapse, selection with copy and paste, groups,
+  parameters and the Parameters panel, align and snap, the knife, alt-drag, F to connect, and the minimap
+  (TASK-C7-03)
+- **Help.** Quick fixes, Show A by B, suggested next nodes, locked presets that fork, what a node needs, dimmed controls
+  with their reasons, Import and Export, and Your shaders (TASK-C7-04)
+- **Around the image.** The legend (the legend task below, built to the requirements' legend section), colour checks off
+  by default, parameters that follow the playhead, parameter sets, and version history with thumbnails (TASK-C7-05)
 - The seam-free guarantee and the two rotations (TASK-M7-19)
 - The display chain: Print graph → display scale → gamut clamp → colour-vision simulation → screen, the line
   passes either side (TASK-M7-21)
-- The stain editor canvas (egui): library, graph canvas, preview and ghosted None (TASK-M7-22)
-- The node inspector: morphing editors, source availability, the L-conflict flag and the map controls (TASK-M7-23)
-- Code views: Pipeline WGSL, Node WGSL and the Problems pane (TASK-M7-24)
 - The Display window: display settings outside the pipeline, CVD on every surface (TASK-M7-25)
 - The print stage: the Print graph's executor in style's place, Plain the bitwise identity, measurement blind to
   it, debug views bypassing it, goldens under Plain (TASK-M7-26)
@@ -443,12 +464,10 @@ where it differs from an older task below, it stands.
   (TASK-M7-45)
 - Chart position: the source, its projection onto each target's quotient, the four results, the edge clamp, the
   colour frame and the t = 0 identity (TASK-M7-47)
-- Chart position's colour slot: the bases (Gradient, Site blend, Palette), the layers, the brightness occupants
-  and the calibrations (TASK-M7-48)
+- Chart position's colour: the bases as map modes (Gradient, Site blend, Palette), the layers and lightness changes as
+  combiner nodes, and the calibrations (TASK-M7-48)
 - Chart position's Picture base, the fade off the slice and the ensemble's nominal copy (TASK-M7-49)
 - Replace-L's keep in gamut option: chroma scaled by min(1, L/0.75, (1 − L)/0.35), off by default (TASK-M7-50)
-- The stain editor's Chart position: the node, the point⟨q⟩ subtype, the base-and-layers inspector, switching and
-  restoring, Problems, the presets and saved stains unchanged (TASK-M7-51)
 - The one projection: each target chart's projection, the leaving rule on main's clamped encode and a curve axis's
   nearest point, one Rust source for Chart position and the trace (TASK-M7-52)
 - The schema version hashes only the layout and kernel columns; a ledger scale edit re-styles with zero recompute
@@ -482,11 +501,9 @@ where it differs from an older task below, it stands.
 - The fragment table route: the GPU side of the backwards table, for Chart position and the presets (TASK-M7-74)
 - The escape-rule agreement view: how many escape rules agree on each pixel's outcome, and which one disagrees
   (TASK-M7-75)
-- Stain mode layout: library drawer, canvas with Graph | Code, preview, Problems pane (02_stain.png) (TASK-M8-19)
-- Stain canvas: selection, wiring gestures, the node palette, node visuals (TASK-M8-20)
-- Stain node inspector: morphing editors, Advanced ▸ edit shader, Graph | Code, eject (TASK-M8-21)
-- Legend generated by evaluating the stain (06_legend.png) (TASK-M8-22)
-- Display window: the last stages and the display overlays (04_windows.png) (TASK-M8-23)
+- Legend generated by evaluating the stain (06_legend.png); the stain editor shows this one legend under its preview,
+  built to the requirements' legend section, and no second copy is planned (TASK-M8-22)
+- Display window: the last stages (04_windows.png) (TASK-M8-23)
 - The Chazy legends: the playhead in the title, B's label, the status legend's full names, the one-body legends
   and the three-body panels (TASK-M8-45)
 - On the real engine: View › Debug view and its counts, the decoder-bug warning for the gallery charts, the mass
@@ -512,9 +529,7 @@ where it differs from an older task below, it stands.
   frame record (`stage_ms.post`, `post_level`, schema v2) (TASK-M8-72)
 - The print stage's budget: excluded from the Auto rung solve, the post level the arbiter's motion-regime lever
   under Auto only, the budget's definition and the print share (TASK-M8-73)
-- Stain mode's layout on the real engine: the registry, the Code view and the Problems pane (TASK-M8-92)
-- The Stain canvas on the real engine (TASK-M8-93)
-- The Display window on the real engine: the last stages and the display overlays (TASK-M8-94)
+- The Display window on the real engine: the last stages (TASK-M8-94)
 
 ## C8 — The whole app
 
@@ -527,7 +542,9 @@ sequences, measurement and research tools, the browser build and the release che
 - Undo in the contract: the shared SetField history, coalescing, and per-field blast-radius metadata (TASK-M8-03)
 - The gui crate and its firewall: F3 layer, crate-graph wall, and the GUI string lints (TASK-M8-04)
 - Explore shell: top bar, footer, theme, and the figure left uncovered (01_main.png) (TASK-M8-05)
-- Overlays ▾: the grouped toggles, their tiers, the Tier-3 buffer and quad drill-down (TASK-M8-08)
+- Overlays ▾: the one menu for quad lines, boundaries, contours, pins and the diagnostics (its Debug group), all drawn
+  by the overlay pass above the stain's image, never graph nodes; their tiers, the Tier-3 buffer and quad drill-down
+  (TASK-M8-08)
 - Listen, 1: the signal, spectrum, pitch, windows, channels and loudness from the one computeIC integration, with
   the audio out (TASK-M8-12)
 - Keyboard scopes, global and in-scope keys, focus ring and breadcrumb (07_keyboard.png) (TASK-M8-13)

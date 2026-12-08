@@ -25,7 +25,7 @@ Every knob has a blast radius. Consolidated from the render, integrator, and sch
 
 | Change | Blast radius |
 |---|---|
-| Render mode, palette, brightness binding, combiner, post, overlays | **Nothing.** Render key only — recolour existing buffers |
+| The stain graph (its nodes, modes and parameters), overlays | **Nothing.** Render key only — recolour existing buffers |
 | Colour occupant params (κ, C, swatches…) | Re-bake the equirect texture (~ms). Sim buffers intact |
 | In-plane pan, zoom, lock | **Nothing.** Pan and zoom re-address which quads are asked for on the same slice plane; the lock changes neither key (R-92) |
 | Slice out of the plane, tilt, rotate, chart-mode switch | **Nothing invalidated** — but the slice plane (and chart) is on the sim key (R-92), so these request *new identities*, whose quads integrate fresh. Old-identity quads stay cached and valid — navigate back and they're still there |

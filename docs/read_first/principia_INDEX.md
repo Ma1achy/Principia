@@ -118,7 +118,8 @@ and **`Policy::Tolerance`**.
 
 ## GUI
 
-- `docs/gui/principia_render_gui_spec.md` — Dev GUI (egui / F3): the whole developer GUI (Part I) and the stain editor (Part II). **Rewritten from the dev-GUI artboards and design notes in step 6**
+- `docs/gui/principia_render_gui_spec.md` — Dev GUI (egui / F3): the whole developer GUI (Part I) and the stain editor (Part II, built to the requirements and prototype below). **Rewritten from the dev-GUI artboards and design notes in step 6**
+- `docs/gui/design/stain_editor.md` — the stain editor's requirements; `stain_editor_prototype.html` — its interactive prototype; `stain_editor.png` — a screenshot of the prototype. The requirements win over the prototype, the prototype over everything else about the editor
 - `docs/gui/design/` — the twelve dev-GUI artboards and `GUI_DESIGN_NOTES.md` (the notes win over the pictures; rulings win over both)
 - `docs/gui/reference/principia_dev_gui.html` — Render / Colour Dev GUI (interactive reference)
 - `docs/gui/reference/principia_gui_mock.html` — GUI mock

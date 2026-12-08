@@ -41,8 +41,8 @@ A preset is an entire serialised graph that replaces the current graph wholesale
 - `cargo test -p engine preset_locked_fork` — edit a loaded debug preset: a custom copy is created and the preset is unchanged; a production preset loads editable.
 - `cargo test -p render preset_bivariate` — load n̂ × FTLE: combiner colour and brightness inputs are both wired.
 - Review (code, gui): no separate debug render path exists; quad boundaries can be overlaid on a normal preset.
-- Review (code): no class-colour code path references entropy; the fuzziness overlay is a removable post node.
-- Review (code): a post node exists for map gradient magnitude; the sphere gradient-magnitude preset is a FieldRamp over the colour node.
+- Review (code): no class-colour code path references entropy; the fuzziness effect is not a stain node.
+- Review (code): the map-gradient effect is not a stain node; the sphere gradient-magnitude preset is a colour ramp over a map.
 - Review (physics): quantitative presets document their measure; the combiner gives L to a bound brightness.
 - `cargo test -p render debug_groups` — each debug preset sits in the group colour_composition §9.6 names, ROUNDTRIP and the agreement presets in decoded-IC; TL = RB draws G = 0 and centre = BG draws R = 0; controls: a debug preset in another group, and an addressing preset whose third channel carries data, each fail.
 - `cargo test -p render addressing_grey` and Review (physics) — TL = RB draws G = 0 and centre = BG draws R = 0; each of the three grey presets maps its index to grey by §9.7's written rule, in [0, 1]; control: a grey preset reading the wrong index fails; the rule's text is in §9.7, approved before merge.

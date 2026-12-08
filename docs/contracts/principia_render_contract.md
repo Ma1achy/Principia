@@ -1,6 +1,6 @@
 # Principia — render pipeline contract
 
-*Fifth doc. Sits beside the chart & decoder contract; consumes its output. Covers: the render payload, the stain graph (a fixed backbone with a free, typed interior), cache tiers and the recompute rule, semantic rules, the struct-inspection SDK, and the debug catalogue — which is the first thing built.*
+*Fifth doc. Sits beside the chart & decoder contract; consumes its output. Covers: the render payload, the stain graph (a free, typed graph ending at one `OUT`), cache tiers and the recompute rule, semantic rules, the struct-inspection SDK, and the debug catalogue — which is the first thing built.*
 
 ---
 
@@ -23,27 +23,28 @@ Physical structs (the generation-root ledger is the single source of truth):
 
 ## Part 2 — Fixed pipeline, swappable slots
 
-The stain is a **free, typed node graph** (R-64; `principia_render_gui_spec.md` Part II §3–§4, `principia_gui_state_contract.md` §5) over a fixed backbone. `combiner` and `OUT` are fixed singletons; any number of `source`, `colour`, `brightness` and `post` nodes are wired freely, subject only to port types and acyclicity; the tail is a variable-length post chain:
+The stain is a **free, typed node graph** (`principia_render_gui_spec.md` Part II, `docs/gui/design/stain_editor.md`, `principia_gui_state_contract.md` §5). Any number of sources feed any node whose input accepts the type; the only fixed node is `OUT`, and there is exactly one. Ports and wires are typed: **field** (category, scalar or vector), **colour** and **value**. A value is accepted wherever a colour is, as grey; nothing else converts implicitly, so a field reaches a colour or a value only through a map. A wire that breaks the rule is a problem on its node, never a silent cast.
 
-```
-source(s) → colour?     ┐
-                        ├→ combiner → (post)* → OUT
-source(s) → brightness? ┘
-```
-
-| Node kind | Signature | Occupants |
+| Node kind | Signature | Modes |
 |---|---|---|
-| colour | `colour(ctx) → vec3` (linear RGB) | event classification, shape-sphere maps, diagnostic palettes, **debug views**, **custom source** |
-| brightness | `brightness(ctx) → f32` (nominal [0,1]) | fixed, event time, diffusion, FTLE, ensemble spread, BC proximity, debug, custom |
-| combiner | `combine(rgb, b) → vec3` | Principia default (OKLab replace-L), multiply, custom |
-| post | `post(rgb) → vec3` (a chain of zero or more) | invert, structural overlays, custom (colour-vision simulation is not a post node — it is in the display stage, R-67) |
+| source | none → field | one per field the payload has |
+| map | one field, value or colour → colour or value | palette, class as value, colour ramp, curve, bands, hue wheel, site blend, channels, angle as value, length as value, lightness of, lightness range |
+| combiner | any number of colours or values → colour | multiply, Replace-L, Modulate-L, colour × lightness, mix, add, screen, lighten, mask, pass-through |
+| constant | none → value or colour | number, colour |
+| math | values → value (compose colour: three values → colour) | one minus, clamp, remap, power, step, add, multiply, minimum, maximum, mix, compose colour |
+| reroute | any → the same | a bend point; no function |
+| OUT | colour or value | none |
 
-**A post node may read a render-side texture bound to it** (R-548, RQ-320): the Chazy "what just changed" view's
+Each node's WGSL is one function; the generated `shade()` calls them from `OUT` backwards. A map's mode is chosen on the node, and every mode's settings stay on it. Reroutes, comments, groups, collapse and node positions are layout and reuse only: they never change a pixel or the generated WGSL.
+
+Quad lines, boundaries, contours, pins and the other structural and debug overlays are not part of the stain. They belong to the app's Overlays menu and are drawn by the overlay pass above the image (Part 6).
+
+**A node may read a render-side texture bound to it** (R-548, RQ-320): the Chazy "what just changed" view's
 previous-class texture, written each frame, is the one such texture (Chazy drill-down §10.8.2). It is render-side
-state, never a payload field; how the post node reads it beside this frame's coarse class is written here by the task
+state, never a payload field; how the node reads it beside this frame's coarse class is written here by the task
 that builds the view (TASK-M7-40; R-72).
 
-**Custom is not a node kind — it is an occupant.** Swapping a node's shader source is the *only* extension mechanism. Built-in, debug, and custom occupants share one compile path: full fragment source regenerated from the shared prelude + one function per node + the generated `shade()` that walks the graph (render_gui_spec Part II §10.1); schema-driven uniforms; hot reload with per-node failure isolation (a broken custom keeps the last valid source in that node; the other nodes are untouched). **Backbone order is constitutional** — sources feed colour and brightness, they meet only at the combiner, and the post chain runs after it; nobody feeds post back into colour (the graph is acyclic). **The built-in occupants are themselves customs through this path** — they are the proof it works, which is *why* the read-side interface below is identical for both.
+**Custom is not a node kind: it is a node's own WGSL.** Swapping a node's shader source is the *only* extension mechanism; editing keeps the function's signature and the body is the user's. Built-in, debug, and custom occupants share one compile path: full fragment source regenerated from the shared prelude + one function per node + the generated `shade()` that walks the graph (render_gui_spec Part II §10.1); schema-driven uniforms; hot reload with per-node failure isolation (a broken custom keeps the last valid source in that node; the other nodes are untouched). The graph is acyclic and `OUT` is the only sink. **The built-in occupants are themselves customs through this path** — they are the proof it works, which is *why* the read-side interface below is identical for both.
 
 **Reading `SimState` at any tier (the author contract).** The read-side `SimState` type is **fixed across all tiers** — every field is always present, read by plain member access (`sample.ftle`, `sample.ensemble_spread`), never a getter (lowering contract Part 3a). A tier that bakes a feature out does **not** remove the field; it makes the field read **NaN**. So:
 - **You may read any field at any tier.** No guards are required to *compile* or *run* — a custom written against FTLE works at every tier.
@@ -65,7 +66,7 @@ Internally, built-ins may work in OKLab/OKLCH; the public slot contract stays RG
 |---|---|---|---|
 | **Sim buffers** | `SimState[]` (live, at the playhead), `ICDescriptor[]` per quad | **sim key**: chart id+params, the slice plane (z₀'s out-of-plane part, span{q₁, q₂}, the in-plane orientation — in-plane pan and zoom re-address, lock changes neither key, R-92), warps, link ids, integrator config, the kernel variant (physics, or colour_composition Appendix A's bring-up mode, "the only sim-key item" of colour_composition §0; RQ-221), the compute shaders' fast-math setting (off by default, R-297), T, event thresholds, the quality tier's sim-key fields (not depth, not `E` — the nominal's key excludes `E` and copies are cached per `copy_index`, R-89), payload schema version (a content hash of the ledger, R-36) (= the payload compatibility signature). A sim-key change resets the march (state re-boots from `t = 0`) | expensive — integration |
 | **Baked texture** | equirect `GPUTexture` for colour occupants that are pure `f(n̂)` (vMF, LUTs, patterns). The physics overlay is **not** baked: it is a per-fragment occupant (its sites are functions of the decoded masses); hoisting its sites to uniforms when masses are constant over the slice is an allowed optimisation, not a bake tier (R-121; colour_composition §2) | **bake key**: colour-node source + its uniforms | ~ms, JS, debounced (~120 ms); preview canvas *is* the uploaded texture — zero preview/render drift by construction |
-| **Frame** | composited output | **render key**: hash of the stain graph (nodes, their sources, wires, per-node params — the canonical graph form is defined by the task that needs it, R-72) + uniform values + overlay set | per-frame: one `textureSample` (or direct `colour(ctx)`) + L-override + post |
+| **Frame** | composited output | **render key**: hash of the stain graph (nodes, their sources, wires, per-node params — the canonical graph form is defined by the task that needs it, R-72) + uniform values | per-frame: one `textureSample` (or direct `colour(ctx)`) + L-override |
 
 **The render key's graph part (R-72; REQ-RENDER-075; TASK-M1-04).** The canonical graph form is lowering Part 5's: the
 live nodes in canonical order, each its kind, its occupant and its inputs by position, in JCS. The render key hashes
@@ -73,7 +74,7 @@ that form with each live node's per-node params added, as `"params"`: each unifo
 declares (gui_state_contract §3), by name, its value a list of numbers, one per component, the schema's default where
 none is set. The hash is the 64-bit FNV-1a of the text's UTF-8 bytes, as the fragment key's. The fragment key hashes
 the form without the params, which are uniforms, so a param edit recolours without a recompile.
-A `colour` node's custom-stop ramp (colour_composition §9.4; gui_state_contract §2; TASK-M7-11), where it has one, is
+A map's custom-stop ramp (colour_composition §9.4; gui_state_contract §2; TASK-M7-11), where it has one, is
 added beside its params as `"ramp"`, its stops and `cyclic`, so the render key changes with it; the fragment key
 leaves it out, as it leaves out the params.
 
@@ -85,15 +86,15 @@ The bake is an *implementation strategy* for the f(n̂) subset, not a contract c
 
 ## Part 4 — Semantic rules
 
-**L-ownership (reserved lightness).** When a brightness metric is bound, L belongs to brightness; the colour occupant contributes hue/chroma only. Consequence: monotone-L LUTs (Viridis, Cividis, Magma) carry their information *in* L, so Replace-L destroys their primary channel — a semantic conflict, not a bug, resolved by combiner choice (Replace default; Multiply preserves base L). The house pattern is the bivariate family n̂ × ⟨field⟩ (`principia_colour_composition.md` §4.1): hue = shape-sphere position, L = a named dynamical magnitude (FTLE, diffusion, ensemble spread, `t_end`). Stability × Hue is deleted (R-76).
+**L-ownership (reserved lightness).** When a value drives lightness (Replace-L, Modulate-L, colour × lightness, or compose colour's lightness input), L belongs to that value; the colour contributes hue and chroma only. Consequence: monotone-L LUTs (Viridis, Cividis, Magma) carry their information *in* L, so Replace-L destroys their primary channel — a semantic conflict, not a bug, resolved by the combiner chosen (Replace-L, or Multiply, which preserves the base L). The house pattern is the bivariate family n̂ × ⟨field⟩ (`principia_colour_composition.md` §4.1): hue = shape-sphere position, L = a named dynamical magnitude (FTLE, diffusion, ensemble spread, `t_end`). Stability × Hue is deleted (R-76).
 
 **Averaging (SSAA colour resolve).** Samples ≠ pixels; at boundaries several disagreeing samples fall under one pixel. **Each sample is coloured independently through the pipeline; a render-side resolve pass averages the sample *colours* into the pixel colour** — anti-aliasing, not data-averaging (sampling/SSAA note). Category-averaging is therefore **structurally impossible**: classification → colour happens per-sample before any averaging, so a boundary pixel blends the colours of the *actual outcomes present* by area fraction (honest spatial AA), never an invented class. The **ensemble copies are the SSAA sample pool** (same E copies as the spread metric; fixed low-discrepancy Halton (2,3) offsets). Continuous S² occupants may still consume means of *current* shape vectors (averaging unit vectors then mapping is legitimate — `n` is Cartesian). A *point* quantity (class, `n`, `ftle`) anti-aliases; the *footprint* quantity (ensemble spread, **derived at resolve** from the E+1 samples, not stored per-sample) is one value per nominal sample and does not sharp-edge AA (correct — nothing sub-footprint to resolve). **The resolve is display-only and terminal** — it averages colours, is never read back as data; the quad's outcome statistics come from the data-side reduction of the copies' classified outcomes. A `RUNNING` sample colours like any class. *(Deleted: the old majority-class + entropy-desaturation rule — it baked a display choice into a data occupant; uncertainty marking, if wanted, is an optional independent slot binding on the exposed spread/entropy field.)*
 
 **Two rotations, never crossed.** `sph_uv` eats the **config-space** normal (the frame the BC/Euler/Lagrange points are fixed in). View orbit is display-only and never changes which UV a physics point maps to. Pattern auto-rotate is a UV offset *inside* the colour function — changes what colour a point shows, consistently, not which point a pixel represents. The click-to-inspect shape-sphere trajectory view answers the same question the same way.
 
-**Composite order (constitutional):** baked base → combine (L-override) → the post chain: the physics overlay (`site_overlay`, evaluated per fragment, never baked — R-121, colour_composition §4.2) and the structural/debug overlays → `OUT`; then the display stage, outside the graph (R-67): style → **display scale** (when `render_scale ≠ 1`: bilinear upscale below native, box downsample above — the step onto the display-sized swap chain; all prior stages run at render resolution) → gamut clamp → colour-vision simulation → screen. The simulation sees the final in-gamut colours. **The line system** (R-476; `principia_lines.md`: contours, traces,
+**Composite order (constitutional):** the stain graph, evaluated per sample, ends at `OUT`; the overlay pass draws the structural and debug overlays and the physics overlay (`site_overlay`, evaluated per fragment, never baked) above it; then the display stage, outside the graph (R-67): style → **display scale** (when `render_scale ≠ 1`: bilinear upscale below native, box downsample above — the step onto the display-sized swap chain; all prior stages run at render resolution) → gamut clamp → colour-vision simulation → screen. The simulation sees the final in-gamut colours. **The line system** (R-476; `principia_lines.md`: contours, traces,
 axes, grids) draws its own overlay pass, outside the graph and after the gamut clamp, before the colour-vision
-simulation, which sees the lines too; it changes no pixel's colour value and never touches the sim key. Gradient-magnitude-on-the-*map* is a post occupant (screen-space finite difference over the colour buffer) — distinct from the baked |∇c| on the sphere texture.
+simulation, which sees the lines too; it changes no pixel's colour value and never touches the sim key. Gradient-magnitude-on-the-*map* is a screen-space finite difference over the colour buffer, drawn by the overlay pass — distinct from the baked |∇c| on the sphere texture.
 
 **The Print graph stage (R-485 to R-492; `principia_print_graph.md`).** In the display stage, where R-67 had style, the
 Print graph runs on the finished colours: SimState → stain → [the line sets marked `through_medium`] → **Print graph** →
@@ -128,8 +129,8 @@ moves (R-488).
 **The occupant rules `cargo xtask lint wgsl` checks (R-72; REQ-RENDER-015, REQ-RENDER-018, REQ-COL-005; TASK-M1-15).**
 Part 2's validity rules, the shadow rule of `principia_dd_generation_root.md` §3.5 and the colouring's seams 5 and 6
 (`principia_dd_colouring.md` §4) are checked by the WGSL lint (Part 5, "Unpack layer"), in these terms:
-- **A colour occupant** is the occupant of any stain node but `OUT` (Part 2): a source, colour, brightness, combiner or
-  post, built in, generated or written at runtime. That is every file under `crates/render/shaders/wgsl/frag/`, the
+- **A colour occupant** is the occupant of any stain node but `OUT` (Part 2): a source, map, combiner, constant or
+  math node, built in, generated or written at runtime. That is every file under `crates/render/shaders/wgsl/frag/`, the
   debug catalogue's views and reductions under `crates/render/frag/debug/`, and the WGSL the render side and the presets
   write at runtime (a field ramp's, a preset's), whose output is checked in under `crates/render/frag/runtime/` and kept
   equal to its writers by a test. A **debug view** is a colour occupant under a `debug/` directory (Part 6: every debug
@@ -159,7 +160,7 @@ Part 2's validity rules, the shadow rule of `principia_dd_generation_root.md` §
 - **Reading `r_sh` or `p_sh` as a sample** (REQ-RENDER-018) is any read of the `r_sh` or `p_sh` member of a stored or
   read-side `SimState` in fragment-stage WGSL but the generated read side's `sample_read`, which loads the shadow for
   `ftle`'s `benettin_delta` (the shadow as `ftle`'s ingredient, dd_generation_root §3.5) and fills the read side.
-- **Guarded** (REQ-RENDER-015; Part 2; R-255): in a colour, brightness, combiner, post or source occupant, a debug view
+- **Guarded** (REQ-RENDER-015; Part 2; R-255): in a source, map, combiner, constant or math occupant, a debug view
   among them, every use of a read of `ftle` (returning it, storing it, passing it to a function, branching on it, an
   aggregate's accumulation among them) sits where `has_ftle && s.ftle_valid` holds for the sample `s` it was read from:
   in the branch an `if` on that conjunction takes, with any further conjuncts, or after an `if` on its negation whose
@@ -605,7 +606,7 @@ with dd_colouring §3.1's sRGB transfer.
 | Word views: `fgw_reduced_length` (invalid-styled when truncated), symbol-at-k (scrubber), truncated sentinel, **whole-word hash** (`dbg_hash` of the uint4) | `free_group_word` | symbol packing — and the hash view renders **topological basins**: word boundaries are finer than outcome boundaries, so this is the Burrau topological-boundary diagnostic, free at debug level |
 | Ensemble views (tier-gated): outcome agreement, spread — **derived at resolve** from the footprint's E+1 samples (not a stored field), consumed live & aggregated to the quad | the ensemble/SSAA machinery (E Halton-(2,3)-offset copies per nominal sample) |
 | Quad fields — all 9 (depth, state enum, coherence, impurity, spread, suspect fraction, priority, cache age, ancestor gap) + payload/status flags (sim-failed, cache-valid, contains-ensemble, contains-FTLE, schema version) | `ctx.quad` | the **CPU scheduler** and the payload compatibility signature — CPU-written, so a wrong view here exonerates the GPU |
-| Structural overlays (quadtree boundaries, active leaf outlines, fallback tint, pending hatch, visible-set, locked/stale) | post node + quad + `ctx.uv` | the quad/instance render path and cache behaviour |
+| Structural overlays (quadtree boundaries, active leaf outlines, visible-set, locked/stale) | overlay pass + quad + `ctx.uv`; the fallback tint and pending hatch are fixed validity passes in the compositor | the quad/instance render path and cache behaviour |
 | **Uniform echo** — flat swatches of `quality_tier`, `n_renorm` (R-111), thresholds *as currently bound* | `SimUniforms` | the CPU→GPU binding path — catches "slider moved but nothing rebound" |
 
 **The uniform echo row and the Fourier row (R-420).** The uniform echo row is not on the M1 checklist (REQ-TOOL-011):
@@ -693,8 +694,8 @@ is softened and finite at a zero separation, so there is no collision pole, and 
 
 1. **`TileUniforms { cu: f64, … }`** in the render/quadtree design doc (the old name — now the per-QUAD uniforms, lowering Part 5): **WGSL has no f64.** Correct form (already in the deep-zoom note): CPU computes centre/half-width in f64, uploads **f32** uniforms; shader arithmetic is quad-local.
 2. **`ftle` in the payload vs "Lyapunov = separate kernel"** in core design: reconciled — forward-pass co-computations (each sample's own Benettin shadow; the E ensemble copies) are gated by tier flags; "separate kernels" means separate *protocols* (reversibility's forward+reverse). Core-design doc amended.
-3. **"Custom nodes"** phrasing anywhere: custom is not a node kind; it is an occupant of a node (Part 2). The stain graph is free inside a fixed backbone (R-64).
+3. **"Custom nodes"** phrasing anywhere: custom is not a node kind; it is a node's own WGSL (Part 2). The stain graph is a general typed graph with one `OUT`.
 
 ---
 
-*One payload, one typed stain graph on a fixed backbone. Render changes never touch sim buffers. One layout table generates pack, unpack, export, and the catalogue. The debug views are the assertions — built first, against synthetic data, before any physics exists.*
+*One payload, one typed stain graph ending at one `OUT`. Render changes never touch sim buffers. One layout table generates pack, unpack, export, and the catalogue. The debug views are the assertions — built first, against synthetic data, before any physics exists.*

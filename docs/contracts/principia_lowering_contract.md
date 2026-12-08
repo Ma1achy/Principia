@@ -67,8 +67,8 @@ fragment side: a chart with closed-form code takes its generated WGSL, one with 
 **Fragment pipeline — unchanged: hand-WGSL keyed-snippet assembly.** The colour side stays the render doc's flow — the stain graph's keyed WGSL snippets (one function per node) concatenated with the shared prelude and a generated `shade()` that walks the graph (R-64; render_gui_spec Part II §10.1), hashed, compiled async, cached, last-valid-on-failure — because colour has **no f64/f32 parity stakes** (parity contract §6) and *needs* its runtime path: this is what keeps the custom-shader devkit (GUI §3–5, lowering Part 3a) alive, where built-ins dogfood the custom path as one mechanism. The one exception to hand-written WGSL on this side is the decode/encode the fragment recomputes with: it is generated from the one Rust source (rust-gpu → SPIR-V → WGSL translation), never hand-written, and the agreement presets check that translation (R-116).
 ```
 [prelude]            context, colour spaces, vMF, unpack helpers (generated WGSL)
-[node functions]     one per stain-graph node: source / colour / brightness / combiner / post  ← occupants (built-in | debug | custom, runtime-authored)
-[shade()]            GENERATED — walks the graph: sources → colour? / brightness? → combiner → (post)* → OUT
+[node functions]     one per stain-graph node: source / map / combiner / constant / math  ← built-in, debug or custom WGSL, runtime-authored
+[shade()]            GENERATED — walks the graph from OUT backwards, calling each node's function
 ```
 
 So provenance now splits by *side*: the **compute** side is generated + shared-Rust, monomorphised at build time; the **fragment** side is generated + authored + user WGSL, assembled and hot-reloaded at runtime. A compute change recompiles the Rust kernel (re-integrates anyway — sim key); a fragment change re-assembles a WGSL pipeline (render key, imperceptible). Part 3a's uniform read-side interface applies to the fragment side, where custom and built-in occupants read `SimState`; the compute side, being one Rust source, has no read-side-drift hazard to resolve.
@@ -240,24 +240,22 @@ function resolve(vs: ViewState, sk: SimKey, rc: RenderConfig): Lowered {
 **The stain graph's canonical form (R-72; REQ-RENDER-075; TASK-M1-04).** `canonical(rc.stainGraph)` is the graph as
 it lowers, whatever order it was built in: node ids, the order nodes and wires were added in and canvas positions are
 not in it, so two constructions of one graph have one form.
-- **Live nodes.** The form holds the nodes `OUT` depends on. Walking back from `OUT`: its colour input is the chain's
-  last post or the combiner, and each post's colour input the post before it or the combiner; the combiner's two
-  inputs are the colour and the brightness nodes wired to them; a colour, brightness or post node's field inputs are
-  the sources wired to them. A node that is the identity (render_gui_spec §13; colour_composition §4.1), its occupant
-  None or one of its field inputs absent or fed by a None source, is not in the form: the input it would feed reads as
-  absent, and its own inputs are not followed. An identity post drops out of the chain, and a post's or `OUT`'s absent
-  colour input reads the combiner, the chain before it empty. A node nothing live reads cannot change a pixel and is
-  not in the form.
-- **Order.** The sources, each once, in order of first use, reading the field inputs in port order of the colour, the
-  brightness, then each post in chain order; then the colour, the brightness, the combiner, the posts from the
-  combiner to `OUT`, and `OUT`. Every wire runs forward in this order.
-- **Each node** is `{"kind", "occupant", "inputs"}`. `kind` is `source`, `colour`, `brightness`, `combiner`, `post` or
-  `out`. `occupant` is `{"code": <text>}`, the WGSL the node runs with its declaration lines removed, whoever wrote
-  it (a shipped source, a custom, a field's generated source), or `null` for the identity and `OUT`. `inputs` has one entry per in-port
-  in port order (a post's colour first, then its field inputs; the combiner's colour, then its brightness): the
-  feeding node's position in the order, or `null` where the input is absent.
-- **The post chain** is encoded by the posts' positions, in chain order, each post's first input the position of the
-  node before it; it holds at most 8 posts (colour_composition §4.2).
+- **Live nodes.** The form holds the nodes `OUT` depends on, found by walking back from `OUT` along its inputs. A
+  node that is the identity (render_gui_spec Part II; colour_composition §4.1), or whose input is absent or fed by an
+  absent source, is not in the form: the input it would feed reads as absent, and its own inputs are not followed. A
+  node nothing live reads cannot change a pixel and is not in the form. Reroutes are not in it: a wire through one is
+  the wire from its source to its target. Comments, groups, collapse state, parameter names and node positions are
+  not in it either, so the same graph with a group opened or closed has one form and one generated shader.
+- **Order.** The sources, each once, in order of first use, reading `OUT`'s inputs and then each node's inputs in port
+  order, depth first; then the other nodes in the order they are first reached, inputs before the node that reads
+  them; `OUT` last. Every wire runs forward in this order.
+- **Each node** is `{"kind", "mode", "occupant", "inputs"}`. `kind` is `source`, `map`, `combiner`, `constant`, `math`
+  or `out`. `mode` is the map's, combiner's, constant's or maths node's chosen mode, `null` otherwise. `occupant` is
+  `{"code": <text>}`, the WGSL the node runs with its declaration lines removed, whoever wrote it (a shipped node, a
+  custom, a field's generated source), or `null` for `OUT`. `inputs` has one entry per in-port in port order, any
+  number for a combiner or an n-input maths node: the feeding node's position in the order, or `null` where the input
+  is absent. A value wired where a colour is taken is the same wire; the grey conversion is part of the consumer's
+  function.
 - **Text and hash.** The form is the JSON object `{"nodes": [...]}` in the one canonical serialisation, JCS
   (gui_state_contract §2, R-318). `fragmentKey` is the 64-bit FNV-1a hash of its UTF-8 bytes, R-36's hash.
 - **The tier is not in it.** The fragment key identifies the graph; a compiled pipeline is identified by the fragment

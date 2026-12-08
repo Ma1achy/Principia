@@ -1,7 +1,7 @@
 # TASK-M8-69 — The Print graph editor: the Stain's node editor reused on the slots' graph, typed wire refusal, positions in `ViewUI`, unstable nodes marked, and custom WGSL nodes
 
 - **Milestone:** M8
-- **Depends on:** TASK-M8-68, TASK-M8-93, TASK-M8-21
+- **Depends on:** TASK-M8-68, TASK-C7-02
 - **Reviewers:** code, gui, perf
 - **Pitfalls:** none
 - **Size:** ~600 lines, the tests included
@@ -30,4 +30,4 @@ Edit graph… opens the Stain's node editor component on the Print graph: the sa
 ## Notes
 - Reviewers: the gui and perf reviewers for the Print graph; the physics reviewer for the field inputs only.
 - A custom WGSL node's cost class and motion policy are a definition (perf-reviewed), written into print_graph §7.2 by this task.
-- This task runs on the real engine, so where it depended on a task that moves to the mock it depends on that task's real-engine side: TASK-M8-20 by TASK-M8-93.
+- This task runs on the real engine, so where it depended on a task that moves to the mock it depends on that task's real-engine side: TASK-C7-02 by TASK-C7-02.

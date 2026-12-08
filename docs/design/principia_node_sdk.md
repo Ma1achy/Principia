@@ -70,7 +70,7 @@ Each row: what is missing, and what to do. The task that takes it is in brackets
 
 | # | Gap | What to do |
 |---|---|---|
-| 11 | Eject greys the node's controls (colour_composition §5, render_gui_spec Part II §9; M8-21). Under rule 2 that is wrong: an edited node still declares them. | Controls stay live after an edit. One that the edited code provably cannot use is dropped (gap 26), its value kept in case the code uses it again. Revert to generated stays. (M7-14, M7-89, M8-21) |
+| 11 | Eject greys the node's controls (colour_composition §5, render_gui_spec Part II §9). Under rule 2 that is wrong: an edited node still declares them. | Controls stay live after an edit. One that the edited code provably cannot use is dropped (gap 26), its value kept in case the code uses it again. Revert to generated stays. (M7-14, M7-89, M8-21) |
 | 12 | Editing a declaration: what happens to values already set. | Matched by name. A value outside a new range is clamped and said so; a changed type takes the default; a removed one is remembered until the edit is undone or saved. `was <old name>` carries a value over a rename. (M7-14) |
 | 13 | While a declaration is half typed, the node must not lose its controls. | Last valid description as well as last valid pipeline, per node. Declaration errors and WGSL errors go to the same Problems list, with the author's own line numbers. (M7-14) |
 | 14 | No way to start one. | New from template (one per node kind), and Duplicate on any node, which copies its real source. Either makes the shader at once, named, in your shaders, and the node is that shader. (M7-14, M7-80) |
@@ -96,7 +96,7 @@ A node in a stain is a shader and its settings. They are kept apart.
 |---|---|---|
 | 16 | A custom is text inside one stain. It cannot be reused, named or updated. | **Your nodes**: files in a user folder, scanned as the built-in folder is, listed by `@group` beside ours. `@id`, `@author`, `@licence`, `@node_version`. Import, export, show in Finder. (M7-80) |
 | 17 | What a saved stain holds when the node's file later changes. | The source by value, always, with the id and version as a label, so a picture never changes by itself. When a newer file is found the node offers Update. (M7-80) |
-| 18 | The library lists whole stains and is "not a node source" (§7); nothing lists nodes to add. | The right-click palette and the drag-off-a-pin menu list ours and yours by group, with search. The library stays for stains. (M8-20) |
+| 18 | The library lists whole stains and is "not a node source" (§7); nothing lists nodes to add. | The one searchable add menu (from right-click, A, the tool strip or a wire dropped on empty canvas) lists ours and yours, yours under "Your shaders". The library stays for stains. (M8-20) |
 | 19 | Two nodes with one id, or a name of ours. | Ours are under a reserved prefix. Yours may share a name, never an id: the second import is asked to replace or keep both. (M7-80) |
 | 20 | Someone else's stain can carry a shader. WGSL cannot touch files or the network, but it can hang the GPU, and no document covers that. | A source from outside does not run until the owner of the machine allows it; until then the node says so and its slot's default is drawn. Loops are bounded by a check on the parsed module, and a lost device brings the app back with that node off. (M7-81) |
 | 21 | The picture's embedded record drops custom sources first (image embedding, tier 3). | Unchanged. The record keeps the node's id, name and controls' values, so the fallback can say which node is missing and a machine that has it can put it back. (M7-31, M7-80) |
@@ -139,7 +139,7 @@ The graph is a view of a shader where there is one, never the price of running i
 |---|---|---|
 | **Declared functions** | A graph of nodes (gap 27). | Everything. |
 | **One of our function signatures, declaring nothing** | One node. Its controls are its uniforms, with default controls and their own names. | The proof, the standard validity treatment, inputs by wire. |
-| **A whole `shade(ctx)`** that cannot be taken apart | One box feeding `OUT`, code inside. Post nodes may follow it. | The proof, the validity treatment, its uniforms as controls. |
+| **A whole `shade(ctx)`** that cannot be taken apart | One box feeding `OUT`, code inside. | The proof, the validity treatment, its uniforms as controls. |
 | **A foreign fragment shader**: its own entry point, WGSL, or GLSL and SPIR-V through naga's front ends | One box, code inside, run in its own module through an adapter that maps resolution, time, pointer and, where it asks, our fields. | The validity treatment, applied around it. The proof, as far as its module parses. |
 
 | # | Gap | What to do |

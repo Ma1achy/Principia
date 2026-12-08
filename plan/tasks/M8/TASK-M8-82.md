@@ -1,7 +1,7 @@
 # TASK-M8-82 — The uploaded picture: ingest in the app's own code, the SHA-256 `PictureRef` in tier 2, the content-addressed store, the `prPc` chunk, and a visible "Picture missing", never a substitute
 
 - **Milestone:** M8
-- **Depends on:** TASK-M8-33, TASK-M8-53, TASK-M8-74, TASK-M7-49, TASK-M7-51
+- **Depends on:** TASK-M8-33, TASK-M8-53, TASK-M8-74, TASK-M7-49, TASK-C7-02
 - **Reviewers:** code, gui
 - **Pitfalls:** none
 - **Size:** ~650 lines, the tests included
@@ -38,5 +38,5 @@
 - `cargo test -p gui picture_upload_dialog` and `cargo xtask screenshot picture_upload` — with a 600 × 300 fixture the dialog's preview is the ingested 256 × 256 texels, drawn in a square rect with no bars, before anything is applied; no SetField is sent until Apply, and Apply is offered only once the preview is shown; Cancel sends no SetField and leaves RenderState unchanged; an over-limit file is refused in the dialog with the limit named and no SetField sent; from the keyboard the dialog's sections are the preview, Apply (an element only once the preview is shown) and Cancel, Enter on Apply sending the SetField and Esc in navigation mode acting as Cancel, sending none (controls: an Apply or a Cancel the keyboard cannot reach, an Esc that sends a SetField, a preview with bars, a preview that is not the ingested texels, an Apply offered before the preview, and a Cancel that sends a SetField, each fail); picture_upload: the dialog's layout only.
 
 ## Notes
-- TASK-M7-49 builds the Picture base and TASK-M7-51 its "Your image…" control, both depended on here; this task gives the upload its content, its tier and its carriers.
+- TASK-M7-49 builds the Picture base and TASK-C7-02 its image picker control, both depended on here; this task gives the upload its content, its tier and its carriers.
 - SHA-256 is a new dependency beside the FNV-1a, for content only.

@@ -737,7 +737,7 @@ is offline only, and **in v1 it is offline only** (R-545, RQ-310): no second lat
 
 White where the coarse class changed since the previous playhead, the rest dimmed. It needs the previous frame's
 class: a render-side comparison between frames, not a payload field. **A render-side previous-class texture is
-written each frame and bound to a post node** (R-548, RQ-320, option (a); render contract Part 2); the dimming is
+written each frame and bound to a node** (R-548, RQ-320, option (a); render contract Part 2); the dimming is
 REQ-COL-106's calibration, proposed by TASK-M7-40. *Was:* "Where that comparison lives, given that a stain node reads
 the payload at the playhead (render contract Part 2), is RQ-320."
 

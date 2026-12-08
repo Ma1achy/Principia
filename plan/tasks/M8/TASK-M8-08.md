@@ -7,7 +7,7 @@
 - **Size:** ~500 lines
 
 ## Goal
-Overlays ▾ holds §G2's grouped toggles (Quadtree, Integration, Chart, Stain) with Alt+digit shortcuts, all off and save as default, editing RenderState's overlay set. Every overlay is implemented in the tier §12.1's rule assigns it: a post node (Tier 1), a sim shader (Tier 2), or a tile debug shader fed by the per-visible-quad Tier-3 buffer. The Tier-3 record is defined in §12.1 and the buffer fits the ~16 KB budget for the calibrated typical viewport; finer detail goes to the quad drill-down (click a quad → its metadata as text). Where the overlay default set and the saved views are stored is defined in §G2 and §G9.
+Overlays ▾ holds §G2's grouped toggles (Quadtree, Debug, Chart, Trace) with Alt+digit shortcuts, all off and save as default, editing RenderState's overlay set. Every overlay is implemented in the tier §12.1's rule assigns it: the overlay pass (Tier 1), a sim shader (Tier 2), or a tile debug shader fed by the per-visible-quad Tier-3 buffer. The Tier-3 record is defined in §12.1 and the buffer fits the ~16 KB budget for the calibrated typical viewport; finer detail goes to the quad drill-down (click a quad → its metadata as text). Where the overlay default set and the saved views are stored is defined in §G2 and §G9.
 
 ## References
 - `docs/gui/principia_render_gui_spec.md` § "G2. Explore — the everyday view (`01_main.png`)"
@@ -33,7 +33,7 @@ Overlays ▾ holds §G2's grouped toggles (Quadtree, Integration, Chart, Stain) 
 - `cargo test -p render forbidden_overlay` — with Overlays › Chart › forbidden region on, the hatch's pixels equal the lane's not-a-system set together with the `decode_failed` samples exactly over a window reaching past `[0,1]²` on the invariant chart, and every other pixel is bit-identical to the toggle off; NaN / invalid pixels draws nothing in the outcome view and draws in the debug view; controls: an overlay that skips a `decode_failed` pixel the chart does not classify, one that hatches a `sim_failed` pixel, and a NaN toggle that draws over a presentation view, each fail.
 
 ## Notes
-- The Stain group's overlays (class edges, t_end contours) also appear in the Display window (TASK-M8-23); both edit the same RenderState overlay set.
+- Quad lines, boundaries, contours and pins are drawn here, by the overlay pass above the stain's image, and are never nodes of the stain graph; the diagnostics sit under the menu's Debug group. The stain editor has no overlay panel. The shipped post-node shaders (`edge_line`, `fallback_tint`, `pending_hatch`) move to the overlay pass.
 - The debug view is not an overlay. It is the View menu's check entry "Debug view" (`RenderState.debug_view`), not an entry in the Stain group's or the Display window's overlay set, and this task adds no toggle for it; it is built by TASK-M2-34, TASK-M6-46 and TASK-M8-46.
 - Calibration proposed here: the typical-viewport visible-quad count behind the Tier-3 buffer's ~16 KB budget. The human confirms the value at the M8 gate; an unconfirmed one blocks the gate.
 - Definitions written here: the Tier-3 record in §12.1, and the stores of the overlay default set and the saved views in §G2 and §G9. Each doc change carries the porting rule's "Removed lines" note and the physics reviewer's approval.

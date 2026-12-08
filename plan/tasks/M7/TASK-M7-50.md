@@ -16,7 +16,7 @@ SM15's chroma scaling as Replace-L's option **keep in gamut**, off by default, s
 - `docs/design/principia_colour_composition.md` § "4.1 Backbone & `Option` occupants"
 
 ## Deliverables
-- The option, a parameter of the Replace-L combiner, off by default (`crates/render/`); its inspector checkbox is TASK-M7-51's.
+- The option, a parameter of the Replace-L combiner, off by default (`crates/render/`); its inspector checkbox is TASK-C7-02's.
 - Test `replace_l_chroma`.
 
 ## Acceptance tests

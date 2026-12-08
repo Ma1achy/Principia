@@ -94,7 +94,7 @@ The GUI requirement adds **no new state** — it says *expose all of it*. Conseq
 - **The IC's marks (R-586; `principia_ic_save.md`).** `Trace.ic` is an `IcRef = OnChart { chart, uv } | Built(IcRecord)` (`principia_lines.md` §3), so a marked IC, a `Trace` of kind `Marked(id)` in `Lines`, travels with `RenderState`; the kept-orbit list stays `ViewUI`, and a kept orbit's `Trace` is in `Lines` and travels too, its `ic` an `IcRef`, while the Trajectory panel's kept-orbit tabs, `ViewUI`, do not (R-553, R-590, closing RQ-564). *Was:* "(a kept orbit's `Trace` in `Lines`, R-553, is RQ-564's).".
   Mark and Mark all kept are each one `SetField` on `RenderField::Lines`, one undo entry (R-69; fix round 1 of PR #287, gui review 5638052211, G1, applied per R-369).
 - `ViewUI`'s playback transport is `Transport { playing: bool, speed: f64 }`: `speed` scales the GUI clock's time source, so the clock's no-history advance (R-101) is the source's elapsed time, in units of `t`, times `speed`, stopping at `T`. Loop is not yet a field. `ViewUI`'s kept orbits are `KeptOrbits { orbits }`, each a copy of the snapshot's sample when it was kept; like the rest of `ViewUI`, never read by the engine, never undoable (R-69).
-- `RenderState`'s overlay set is `Overlays`, one bool per toggle of Overlays ▾ (`principia_render_gui_spec.md` §G2), in its order: `tile_bounds`, `depth_colouring`, `priority_heatmap`, `refine_flagged`, `split_merge_activity`; `substep_density`, `substep_cap_hits`, `nan_invalid_pixels`, `energy_drift`; `forbidden_region`, `grid`, `burrau_lattice`; `class_edges`, `t_end_contours`. Its `SetField` path is `RenderField::Overlays`, the whole set in one edit, undoable (R-69), logged as "SetField Overlays [before] → [after]" with the names of the toggles on. The engine draws what is on into the figure; the GUI draws nothing over it.
+- `RenderState`'s overlay set is `Overlays`, one bool per toggle of Overlays ▾ (`principia_render_gui_spec.md` §G2): `tile_bounds`, `depth_colouring`, `priority_heatmap`, `refine_flagged`, `split_merge_activity`; `substep_density`, `substep_cap_hits`, `nan_invalid_pixels`, `energy_drift`; `forbidden_region`, `grid`, `burrau_lattice`; `class_edges`, `t_end_contours`. Its `SetField` path is `RenderField::Overlays`, the whole set in one edit, undoable (R-69), logged as "SetField Overlays [before] → [after]" with the names of the toggles on. The engine draws what is on into the figure; the GUI draws nothing over it.
 - `RenderState`'s hover is `Hover { at: Option<(s, t)> }`: the figure point under the cursor, `(s, t)` in `[0, 1]²` with `t` up, or none when the cursor is off the figure or the layer hidden. The engine reads it, to integrate and draw the hover path and to sample the IC under the cursor, so it is `RenderState`'s, not `ViewUI`'s; its `SetField` path is `RenderField::Hover`, always marked "no history" like the playhead's advance (R-101), so a hover never enters undo, and it is logged as "SetField Hover.at before → after (no history)". The GUI sends it only when it changes.
 - The snapshot carries the legend's keys, `Legend { keys }`, evaluated from the stain walking back from OUT, one key per dimension in OUT's order (`principia_render_gui_spec.md` §G6): a categorical key `{ title, entries }`, each entry `{ label, swatch, share }`, its swatch a flat sRGB colour or the "not yet" style (R-399) and its share in percent of the view; or a bar key `{ title, lo, hi, lo_note, hi_note, samples }`, the channel's sRGB samples at equal steps over its declared domain `[lo, hi]`. The GUI draws exactly these keys, in order, and holds none of its own.
 - The snapshot carries the sample under the hover, `Sample`, or none with no hover: its figure point `at`, its IC, its fate (the outcome swatch's label) and `t_end` once decided at the playhead, else none for both; its FTLE, `E₀`, F₂ word, substep count, minimum separation and `|ΔE/E|`; its path's span `path_t`; its shape-sphere path as `(θ, φ)` pairs, `θ` the azimuth and `φ` the polar angle (`principia_chart_reference.md` §3.3); and the three bodies' paths in the centre-of-mass frame. The Trajectory panel's "under cursor" tab and the hover label read it.
@@ -222,13 +222,9 @@ The GUI requirement adds **no new state** — it says *expose all of it*. Conseq
   canvas, its pan and zoom and the selection are the editor's own, never the graph's, so moving a node is no undo entry
   and two equal graphs serialise equal, as the stain graph's are (below).
 
-**The stain graph (R-72; decided per R-369; TASK-M6-29).** `RenderState`'s stain graph is §5's graph object, the one the engine checks and lowers: its nodes, each `{ id, kind, occupant, params }`, `kind` one of `source`, `colour`, `brightness`, `combiner`, `post` and `out`, `occupant` none, a source's field, a built-in's id or a custom occupant's WGSL, and `params` its uniforms' values by name, one number per component; and its wires, each `{ from, to, port }`, `port` the in-port's position, a u32 (R-329). It serialises with `RenderState` as `{ nodes, wires }`, in id order; the default is the backbone alone, the combiner wired to `OUT`. Its `SetField` path is `RenderField::StainGraph`, the whole graph in one edit, undoable (R-69): picking a node's occupant or setting a param is one edit (REQ-GUI-016, which TASK-M7-11 keeps). It is logged as "SetField StainGraph [before] → [after]", each graph as its nodes in id order, `id kind occupant` (a custom occupant written `custom`) with its params, if any, as `{name=value, …}`, then its wires, each `from→to.port`. A node's place on the editor's canvas, the canvas's pan and zoom, and which nodes are selected are the editor's own, not the graph's (R-390, "Contract fields": the corpus names nodes, wires and per-node params only).
+**The stain graph.** `RenderState`'s stain graph is §5's graph object, the one the engine checks and lowers: its nodes, each `{ id, kind, mode, occupant, params }`, `kind` one of `source`, `map`, `combiner`, `constant`, `math`, `reroute` and `out`; `mode` the map's, combiner's or maths node's mode (none for the others); `occupant` generated or the node's own WGSL; and `params` its values by name, one number per component (a map's ramp, curve points, palette colours and sites included). Its wires are each `{ from, to, port }`, `port` the in-port's position, a u32. Comments, groups, parameters and parameter sets, each with the ids of what it holds, are in the graph's data and carry no meaning for the WGSL; a node's place, collapsed flag, the canvas's pan and zoom and the selection are the editor's own, so moving a node is no undo entry and two equal graphs serialise equal. It serialises with `RenderState` as `{ nodes, wires, comments, groups, parameters }`, in id order; the default is `OUT` alone. Its `SetField` path is `RenderField::StainGraph`, the whole graph in one edit, undoable: picking a mode, setting a param or promoting a parameter is one edit, and a gesture such as a drag is one edit. It is logged as "SetField StainGraph [before] → [after]", each graph as its nodes in id order, `id kind mode` (an own-WGSL node written `custom`) with its params, if any, as `{name=value, …}`, then its wires, each `from→to.port`.
 
-**A colour node's ramp (R-72, R-546; REQ-COL-140; TASK-M7-11).** Beside its `params`, a `colour` node may carry `ramp`,
-its custom-stop ramp (colour_composition §9.4): `{ stops, cyclic }`, each stop `{ position, oklab }`, `oklab` the
-stop's `[L, a, b]`. A node without one carries no `ramp` member, and no other kind carries one. A ramp is a per-node
-param, so setting one is one `RenderField::StainGraph` edit, undoable (R-69), and the log writes it after the node's
-params as `ramp[position=(L, a, b), …]`, followed by ` cyclic` where it is cyclic.
+**A map's custom ramp.** A map in colour-ramp mode may carry `ramp`, its custom-stop ramp (colour_composition §9.4): `{ stops, cyclic }`, each stop `{ position, oklab }`, `oklab` the stop's `[L, a, b]`, up to eight stops. No other mode carries one. The log writes it after the node's params as `ramp[position=(L, a, b), …]`, followed by ` cyclic` where it is cyclic.
 
 **A param of several components in the log line (R-72; decided per R-369; TASK-M6-29).** In "SetField StainGraph"'s `{name=value, …}`, a param of one component is written as its number, and a param of several components as its numbers in order, comma-separated, in parentheses: `{tint=(0.2, 0.4, 0.6)}`.
 
@@ -236,7 +232,7 @@ params as `ramp[position=(L, a, b), …]`, followed by ` cyclic` where it is cyc
 
 ## 3. The registry is the scanned filesystem — for the *fragment* side; compute occupants are Rust build variants
 
-**Under the substrate split (lowering Part 2) the two pipelines register differently, because they are different mechanisms.** The **fragment/colour side is the scanned filesystem**: colour/brightness/combiner/post occupants are standalone **WGSL** source files in known directories, and **the registry is not a hand-maintained list — it is generated by scanning those directories** (and runtime-authored customs join the same way — §5). Add a `.wgsl` file to `frag/colour/` → it appears in the GUI, selectable → no code edited. This is what keeps colour occupants *runtime-registerable* and the devkit alive. Same "generate from one source" discipline as the layout table, applied to fragment shaders.
+**Under the substrate split (lowering Part 2) the two pipelines register differently, because they are different mechanisms.** The **fragment/colour side is the scanned filesystem**: the functions of source, map, combiner and math nodes are standalone **WGSL** source files in known directories, and **the registry is not a hand-maintained list — it is generated by scanning those directories** (and runtime-authored customs join the same way — §5). Add a `.wgsl` file to `frag/map/` → it appears in the add menu, selectable → no code edited. This is what keeps colour occupants *runtime-registerable* and the devkit alive. Same "generate from one source" discipline as the layout table, applied to fragment shaders.
 
 The **compute side does not work this way**: the physics kernel is one Rust source monomorphised over chart/occupant (lowering Part 2), so an occupant like KDK/Yoshida/RK4/Euler or a chart's Φ is a **build-time Rust variant selected by a type/enum**, *not* a scanned file and *not* runtime-authored. There is no browser-time compilation of user Rust. So the "scanned filesystem" registry is a **fragment-side** mechanism; the compute-side "registry" is the finite set of compiled variants the Rust build produced.
 
@@ -245,11 +241,11 @@ The **compute side does not work this way**: the physics kernel is one Rust sour
 shaders/wgsl/
   lib/          generated + shared: unpack accessors (from the Rust layout def), vMF, oklab, colour-space, prelude
   frag/
-    colour/     colour(ctx) -> vec3
-    brightness/ brightness(ctx) -> f32
-    combiner/   combine(rgb, b) -> vec3
-    post/       post(rgb) -> vec3
-    debug/      colour/brightness occupants that read raw payload/quad fields (tagged category:debug)
+    source/     field(ctx) -> the field's value
+    map/        map(input) -> colour or value, one file per mode
+    combiner/   combine(inputs) -> colour, one file per mode
+    math/       op(values) -> value (and compose colour -> colour)
+    debug/      maps that read raw payload/quad fields (tagged category:debug)
   compositor/   fixed passes (blur, composite) — NOT occupants, not scanned
 
 # Compute side — Rust, monomorphised at build time, NOT scanned:
@@ -257,14 +253,14 @@ kernel/  (Φ maps · decode · canonicalise · wrapper · occupants KDK/Yoshida/
          — chart & occupant are type parameters; the "registry" is the set of compiled variants
 ```
 
-The scanner produces registry entries `{id, slot, source, category, uniformSchema, inputDomains}` keyed by directory (slot) — an occupant is valid only in its slot (its signature). **`inputDomains` (R-53):** each node declares the domain of each input it maps from; by default it inherits the manifest's per-field domain (the fixed `[lo, hi]` of `range_norm`, render_gui_spec §10.1), and a node that transforms its field declares its own. *7 Nov 2026 (R-815, RQ-677 (b)):* an untransformed input's
+The scanner produces registry entries `{id, slot, source, category, uniformSchema, inputDomains}` keyed by directory (node kind) — a function is valid only for its kind and mode (its signature). **`inputDomains` (R-53):** each node declares the domain of each input it maps from; by default it inherits the manifest's per-field domain (the fixed `[lo, hi]` of `range_norm`, render_gui_spec §10.1), and a node that transforms its field declares its own. *7 Nov 2026 (R-815, RQ-677 (b)):* an untransformed input's
 registry entry records "inherits", and its domain is resolved per wire at assembly from the wired field's manifest
 range; a field whose range is unbounded (`Range::UNBOUNDED`) takes `range_norm`'s `(0, 1)`, as the generator's fallback
 does. *12 Nov 2026 (R-978, the owner's answer on RQ-786, option (b)):* for a field with exactly one finite end the
 domain keeps that end and takes the other as the measured one per draw, resolved from the reduction that fills `u_range`
 (or the frozen range, R-581), so it is no longer fixed at assembly; built with the generated legend (TASK-M8-22,
 REQ-GEN-046). Until then such a wire stays refused, as built (`Err(Unruled)`). *Was:* no domain was stated for such a
-field (RQ-786). The generated legend samples each node over these domains (render_gui_spec §G6). The slot dropdowns read this registry; the assembler splices from it. **A file appearing in `frag/colour/` is the act of registering a shader.**
+field (RQ-786). The generated legend samples each node over these domains (render_gui_spec §G6). The add menu and the mode dropdowns read this registry; the assembler splices from it. **A file appearing in `frag/map/` is the act of registering a shader.**
 
 **The declaration format (R-72; REQ-GEN-027; TASK-M1-04).** An occupant's `.wgsl` file declares its `uniformSchema`
 and `inputDomains` in line comments, so the file stays plain WGSL; the scanner and the assembler read the same lines.
@@ -287,9 +283,9 @@ declaration is an error, never a silent default.
   The occupant reads the field wired to it as `ctx.inputs[k]`, `k` its position, a `vec4<f32>` holding a scalar or a
   category in `.x` and a vector in `.xyz`. The bracket is the input's `inputDomains` entry, the domain the node maps
   from (R-53); without it the input inherits the manifest's per-field domain, the fixed `[lo, hi]` of `range_norm`. A
-  colour occupant declares one to four inputs and a brightness occupant one; one that declares none has one, named
-  `field`, its domain inherited (render_gui_spec Part II §3.1). A post's inputs are its optional field ins, up to
-  four, after its `vec3` in. A source and a combiner declare none. (Four, the length of `ctx.inputs`, is applied per
+  generated map has one input; a node's own WGSL declares one to four, and one that declares none has one, named `field`,
+  its domain inherited (render_gui_spec Part II §3). A source declares none. A combiner's and a maths node's inputs are their wired colours and
+  values, not `// @input` declarations. (Four, the length of `ctx.inputs`, is applied per
   R-369: the corpus gives no bound.)
 - Names are ASCII WGSL identifiers, each declared once among a file's uniforms and once among its inputs: an ASCII
   letter or `_`, then ASCII letters, digits or `_`, and neither `_` alone nor beginning `__`, which WGSL does not take
@@ -307,7 +303,7 @@ declaration is an error, never a silent default.
   compiles nothing. A source that declares none still works: the editor's defaults come from its kind (a custom's
   name from its first function, or "Custom").
 
-**Worked example of the declaration format.** A colour occupant, `frag/colour/banded.wgsl`:
+**Worked example of the declaration format.** A colour occupant, `frag/map/banded.wgsl`:
 
 ```wgsl
 // @uniform gain: f32 = 1.0 [0.0, 4.0]
@@ -330,27 +326,24 @@ starting at (1.0, 0.5, 0.25) with no range; the assembler declares its block hol
 
 ---
 
-## 4. The occupant model — typed by signature, free inside
+## 4. The node model — typed by signature, free inside
 
-> **All that matters is the return type of each pipeline stage. What the shader does inside is entirely its own business.**
+> **All that matters is the type a node takes and gives. What the shader does inside is entirely its own business.**
 
-This corrects a category error in the colouring drill-down. *Data shape* (scalar / vector / categorical) and *visual channel* (colour / brightness) are **independent**. "Vector → colour, scalar → brightness" is a sensible **default**, never a law. Three independent axes; any signature-compatible combination is allowed:
+*Data shape* (category / scalar / vector) and *visual channel* (colour / value) are **independent**. "Vector → colour, scalar → lightness" is a sensible default, never a law. Three independent axes; any type-compatible combination is allowed:
 
-1. **Source + reduction** — the occupant chooses what field it reads and how it reduces it. A vector `n` may be viewed as the vector, its magnitude `‖n‖`, a component `n_z`, an angle — the shape displayed is what the occupant asks for, not a fixed property of the field.
-2. **Channel** — colour or brightness, independent of source shape.
-3. **Mapping** — a scalar → a matplotlib LUT (Viridis/Magma/…), → brightness, → one colour channel's intensity; a vector → vMF, → direction-cosines. Free.
+1. **Source + reduction** — a map chooses how it reduces the field it is given. A vector `n` may be viewed as a hue wheel, its length, its angle, a site blend, or channels.
+2. **Channel** — colour or value, independent of source shape: compose colour takes any three values.
+3. **Mapping** — a scalar → a LUT, → a value, → one colour channel; a vector → a site blend, → channels. Free.
 
-The **only** constraint is the slot's output signature:
+The **only** constraint is a node's signature: a map's mode gives `colour` (`vec3`) or `value` (`f32`); a combiner gives `colour`; maths gives `value` (compose colour gives `colour`). A value is accepted as a colour, as grey; nothing else converts.
 
-- `colour` occupant must return `vec3` — it may read a vector and vMF it, *or* read a vector, take the magnitude, and Viridis it, *or* read a scalar and Viridis it, *or* jam a scalar into one channel and zero the others. All legal.
-- `brightness` occupant must return `f32` — it may read a scalar directly *or* read a vector and emit its magnitude.
-
-**LUTs are therefore available to any scalar quantity**, including a scalar extracted from a vector — which makes the seamless-LUT system far broader than "sphere colouring": any scalar field anywhere can wear any LUT.
+**LUTs are available to any scalar quantity**, including a scalar extracted from a vector (length as value, then a colour ramp): any scalar field anywhere can wear any LUT.
 
 **What survives from the drill-down (kept, because it is real): meaning-preservation, not shape.**
 - **Never interpolate a category.** Averaging outcome-`state` 1 and `state` 3 into "state 2" is a lie. Mixed categorical pixels are resolved by the **per-sample colour-then-SSAA-resolve** blend (each sample classified and coloured independently, then colours averaged — sampling/SSAA note), NOT by averaging `state` *indices* and NOT by the old majority+desaturation rule (vetoed, dd_colouring §3.7). (This is about *meaning*, not channel: you *may* map `state` → brightness levels if you want; you may not *average* the `state` value.)
 - **Never silently claim a measure.** A quantity displayed for quantitative reading still owes its Jacobian (Part 2.5); the display freedom does not suspend measure honesty.
-- **L-ownership** (when a brightness metric is bound it owns L) survives as the *combiner's* concern — unchanged.
+- **L-ownership** (when a value drives lightness it owns L) survives as the *combiner's* concern — unchanged.
 
 Legibility guidance (5 hues usually beat 5 brightness levels for classes) is **advice surfaced in the GUI**, never an enforced constraint.
 
@@ -358,31 +351,20 @@ Legibility guidance (5 hues usually beat 5 brightness levels for classes) is **a
 
 ---
 
-## 5. The stain editor — a free, typed node graph (R-64)
+## 5. The stain editor — a typed general graph
 
-**The stain is a graph object** (`principia_render_gui_spec.md` Part II §3–§4): typed `source` / `colour` / `brightness` /
-`post` nodes wired freely, subject only to port types and acyclicity, over a fixed `combiner` + `OUT` backbone; fan-out
-from one source; multi-input nodes; a variable-length post chain `… → combiner → (post)* → OUT`. Node ids, wires and
-per-node params are the stain's data, and they serialise with `RenderState`. *(Was, before R-64: a four-slot object
-`{colour_id, brightness_id, combiner_id, post_id, uniforms}` edited by a fixed-wiring four-slot inspector. The graph
-supersedes it; a four-slot pipeline is one graph among many.)*
+**The stain is a graph object** (`principia_render_gui_spec.md` Part II §2–§3; `docs/gui/design/stain_editor.md`): typed `source`, `map`, `combiner`, `constant`, `math` and `reroute` nodes wired freely, subject only to port types and acyclicity, into the one `OUT`; fan-out from one source; combiners and maths take any number of inputs. Node ids, wires, modes and per-node params are the stain's data, and they serialise with `RenderState`. Overlays are not in it: they are `RenderState`'s overlay set, drawn by the overlay pass.
 
-The three edit modes are three edit-actions on that one object:
+The edit modes are edit-actions on that one object:
 
-1. **Pick a node.** A node's occupant is chosen from the scanned registry (§3; filtered by slot, debug category
-   shown/hidden per `ViewUI`). Selecting writes an id. One field edit.
-2. **Custom code per node.** The node's occupant becomes `custom`; the editor exposes a WGSL text field for that node's
-   source — the render contract's custom-occupant path verbatim: schema-driven uniforms, async compile,
-   **last-valid-pipeline fallback on error**, per-node failure isolation. The editor adds a compile-status indicator and an
-   error surface (render_gui_spec Part II §9, §10).
-3. **Presets.** A preset is a whole serialised graph — pure data (lowering contract; render_gui_spec Part II §11).
-   Selecting one replaces the stain wholesale; "swap the entire pipeline" is one assignment.
+1. **Pick a node or a mode.** The add menu and a node's mode dropdown read the scanned registry (§3; debug category shown or hidden per `ViewUI`). Selecting writes a kind and a mode. One field edit.
+2. **Own WGSL per node.** A node's function is opened from it ("Edit WGSL…"); editing keeps the node's signature and the body is the user's, with schema-driven uniforms, async compile, **last-valid-pipeline fallback on error** and per-node failure isolation. The editor adds the compile state to the status line and each error to the console. A node saved as one of Your shaders joins the add menu.
+3. **Presets.** A preset is a whole serialised graph (render_gui_spec Part II §11). Selecting one replaces the stain wholesale. Debug presets are locked, and the first edit forks an editable copy.
+4. **Parameters.** A promoted control is a named parameter on the graph; the Parameters panel edits it, a parameter set is a named snapshot of the values, and a parameter may follow the playhead. Each is one edit of the graph.
 
-All three edit the same graph; they differ only in whether a node holds a built-in id or a custom source string, or the
-whole graph is set from a preset. This is *why* custom is "an occupant, not a node kind" — it collapses the three modes into
-one uniform mechanism.
+All of them edit the same graph. This is why own WGSL is "an occupant of a node, not a node kind".
 
-**Custom compute occupants are NOT runtime-authored (substrate change, lowering Part 2).** A user integrator or experimental Φ is a **build-time Rust variant** — you cannot compile user Rust in the browser, so there is no compute-side text-box occupant with compile/fallback rails. This is the accepted loss of the Rust-kernel move (niche — few users write their own symplectic integrator; the parity-critical side is single-sourced in exchange). The colour-side custom path (WGSL text field, §5 mode 2) is the one that stays runtime-authored, because colour has no parity stakes. So the three-mode editor of §5 is a *fragment-side* affordance; the compute side offers a *choice among compiled variants*, not free authoring.
+**Custom compute occupants are NOT runtime-authored (substrate change, lowering Part 2).** A user integrator or experimental Φ is a **build-time Rust variant** — you cannot compile user Rust in the browser, so there is no compute-side text-box occupant with compile/fallback rails. This is the accepted loss of the Rust-kernel move (niche — few users write their own symplectic integrator; the parity-critical side is single-sourced in exchange). The colour-side custom path (a node's own WGSL, §5 mode 2) is the one that stays runtime-authored, because colour has no parity stakes. So the editor of §5 is a *fragment-side* affordance; the compute side offers a *choice among compiled variants*, not free authoring.
 
 ---
 
@@ -416,7 +398,7 @@ A replacement GUI, if there ever is one (v2 web's, R-571; the native app and v1 
 
 - read state via the subscribe interface; emit edits via `setField` — never touch engine internals (§1).
 - treat the scanned registry as its source of selectable occupants; respect the `category` tag for filtering (§3).
-- edit the stain graph object for colour (§5); the three modes are optional UI affordances, not requirements.
+- edit the stain graph object for colour (§5); the editor's affordances are optional UI, not requirements.
 - expose the quality preset selector (auto/named/custom) editing `SimConfig.quality`; the arbiter is engine-side and independent of the GUI (§6), so a replacement GUI inherits adaptive quality for free — it need only offer the preset choice and the custom fields.
 - define its own `ViewUI`; the engine reads none of it (§2).
 - use the contract's undo/redo history (§2, R-52); keep none of its own.

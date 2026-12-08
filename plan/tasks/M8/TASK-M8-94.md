@@ -1,7 +1,7 @@
-# TASK-M8-94 — The Display window on the real engine: the last stages and the display overlays
+# TASK-M8-94 — The Display window on the real engine: the last stages
 
 - **Milestone:** M8
-- **Depends on:** TASK-M8-23, TASK-M8-88, TASK-M8-92, TASK-M8-08, TASK-M7-21, TASK-M6-21, TASK-M6-22
+- **Depends on:** TASK-M8-23, TASK-M8-88, TASK-C7-02, TASK-M8-08, TASK-M7-21, TASK-M6-21, TASK-M6-22
 - **Reviewers:** code, gui
 - **Pitfalls:** none
 - **Size:** ~150 lines

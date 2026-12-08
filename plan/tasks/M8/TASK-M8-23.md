@@ -1,7 +1,7 @@
-# TASK-M8-23 — Display window: the last stages and the display overlays (04_windows.png)
+# TASK-M8-23 — Display window: the last stages (04_windows.png)
 
 - **Milestone:** M8
-- **Depends on:** TASK-M8-05, TASK-M8-19, TASK-M6-28, TASK-M7-20
+- **Depends on:** TASK-M8-05, TASK-C7-02, TASK-M6-28, TASK-M7-20
 - **Reviewers:** code, gui
 - **Pitfalls:** none
 - **Size:** ~250 lines
