@@ -62,27 +62,39 @@ struct Field<D: Dispatch>  // decode, slots, schedule, cancel, progress, records
 
 ## 3. Order of PRs (each leaves the app working, loses nothing)
 
-1. **Kernel step.** `march_slot` and extended survey variants. App unchanged. Gate: bitwise equal to today's
-   `sample_under` (section 5).
-2. **`Field<Lanes>`.** `Cpu`, `Marcher`, `stored_until`, `supersampled`, `trace` are reimplemented on it; their
-   public methods stay so hover and trajectory compile unchanged. App unchanged. `chunking.rs` is deleted, its
-   test merged into `field`.
-3. **Live march and one scheduler.** `step`/`snapshot`, `FieldService` drives it, `Stepped` and the `side.rs`
-   duplicates deleted. App: the picture refines live while marching, native and browser. Screenshots real app.
-4. **`Device`.** From main, not from #275's branch: its `Device`, wgpu plumbing, run-window switch and module
-   shipping are copied in; `Backends`, `TileKey::on`, fallback and `FGW_UNBOUND` are not. GPU gets every rule, pair,
-   word and copy. App: the CPU/GPU switch.
-5. **WebGPU.** The browser builds `Device` with the `Poll::Pending` path. Smoke in `web/skeleton/runner`.
-6. **Rewrites of the dependent tasks** (section 7), each as its feature lands on `Field`.
+#275 is reshaped into PRs 1 and 2 before any of it merges. They are cut from main and take #275's files
+(never its branch); #275 is closed once PR 2 lands. Survivors are read from its diff stat; each file is read in
+full in its PR. The bound of the aggregate-agreement gate is not yet verified.
+
+1. **Kernel step, `Dispatch`, `Field<Lanes>`.** `march_slot` and extended survey variants (section 2). #275's
+   `Batch`/`Marching`/`Lanes` (`field/gpu.rs`) are the seed: renamed `Dispatch`/`Lanes`, over `SlotBuffers`. `Cpu`,
+   `Marcher`, `stored_until`, `supersampled`, `trace` are reimplemented on `Field`; their methods stay, so hover and
+   trajectory compile unchanged. `chunking.rs` is deleted, its test merged into `field`. App unchanged. Also lands
+   from #275, untouched in behaviour: the `variants.rs` additions, the `flat_grid.rs` changes the device needs, and
+   `tile/cache.rs`'s key gaining a plain `dispatch` field (`TileKey::on` is not built).
+2. **`Device` behind `Dispatch`: the GPU in the app.** From #275: the wgpu `Device` (pipelines, readback, the
+   row-at-a-time submission with a cancel check and progress tick between rows, kept as `Device`'s private chunking),
+   the Run window switch, the footer readout, `cli.rs`/`capture.rs` flags, `app.rs` device wiring, `ship_modules`,
+   module packaging and the CI build-kernel, capture-diff and smoke changes unchanged, and its CPU/GPU agreement tests
+   rewritten as section 5's gates. `FieldService` and the browser's `Stepped` each hold one `Dispatch` chosen by tier;
+   a tier change swaps it and recomputes. The GPU now takes every rule, pair, word and copy, and any grid shape.
+3. **Live march and one scheduler.** `step`/`snapshot`; `FieldService` drives it natively, the browser calls the same
+   `step` per frame; `Stepped`, `Progress`'s cursor and the `stepped`/`service` pairs in `side.rs` deleted.
+   App: the picture refines live, native and browser.
+4. **WebGPU.** The browser builds `Device` with the `Poll::Pending` path; smoke in `web/skeleton/runner`.
+5. **Rewrites of the dependent tasks** (section 7), each as its feature lands on `Field`.
+
+**Deleted from #275:** `Backends` and `set_tier`'s `has_gpu` logic (`field_service.rs:277`), `TileKey::on` and the
+backend field's tier meaning, the automatic fallback (`side.rs:665`), the refusal of non-default rules and pairs, the
+`FGW_UNBOUND` word, the square `8·2ⁿ` requirement, `check_default_only` for the device, the tests that assert
+those refusals or the fallback, and its `plan/` edits (rewritten per section 7). **Behind `Dispatch`:** everything
+that touches `wgpu`. **Unchanged:** the build, packaging and capture plumbing.
 
 ## 4. Open PRs
 
-- **#275: reshape, do not merge then fold.** Merge-then-fold ships the GPU now but puts `Backends`, `TileKey::on`,
-  the fallback and the refused rules and pairs into main, then PR 3 rewrites the same `side.rs`/`field_service`
-  lines again. Reshaping delays the GPU by PRs 1-3, each a visible CPU gain (live march). Pick: reshape; close #275
-  when PR 4 lands. If the GPU is wanted sooner, merge #275 behind its switch and accept the double rewrite.
-- **#270 (hover):** merge first or after, unchanged; PR 2 keeps `Marcher::new/traced/decoded/carrying`, and hover's
-  own tests are the control that PR 2 broke nothing.
+- **#275:** reshaped as PRs 1 and 2 (section 3); closed when PR 2 lands.
+- **#270 (hover):** merge first or after, unchanged; PR 1 keeps `Marcher::new/traced/decoded/carrying`, and hover's
+  own tests are the control that PR 1 broke nothing.
 - **#271 (listen):** consumes only the trajectory; untouched.
 - **#280 (axis repeat, reuse):** merge before PR 3. Its `REUSE_PLAN.md` proposes a `TileMarcher` trait and a
   `LiveTile`; they are this plan's `Dispatch` and slots. It should not build `TileMarcher`; its pool entry becomes the
@@ -96,7 +108,7 @@ figure-eight and Burrau anchors. Reference words are recorded from main before P
 - **PR 1, 2 (kernel step vs old CPU):** every record word and outcome **bit-identical**, no tolerance. Also
   bit-identical: any partition of substeps (1, a prime, whole) against one run; 1 against N threads; cancel at k then
   resume against uninterrupted.
-- **Device vs Lanes (PR 4):** same code, different transcendentals and fused multiply-add. Outcome class equal except
+- **Device vs Lanes (PR 2):** same code, different transcendentals and fused multiply-add. Outcome class equal except
   a flip fraction at most the existing aggregate-agreement bound (the CPU↔GPU survey gate, the permanent parity
   suite); `E_0`, `Lz_0`, `(r, p)` within that suite's f32 tolerances. Reported; per-pixel flip maps are read, not
   only the fraction. Any new number is written in the test before its first run.
@@ -107,11 +119,11 @@ figure-eight and Burrau anchors. Reference words are recorded from main before P
 |---|---|---|
 | 1 | step equals old march, all pairs/rules/word | step drops the carried buffer between chunks |
 | 1 | chunk invariance | chunk ends mid-sync-boundary |
-| 2 | `Field<Lanes>` equals frozen `Stored`; hover trace unchanged | wrong rule bound |
+| 1 | `Field<Lanes>` equals frozen `Stored`; hover trace unchanged | wrong rule bound |
 | 3 | live snapshot at each frame equals march-to-that-step; never a half-written round | reader sees unfinished round |
 | 3 | one scheduler: stale frame dropped, cancel latency within a chunk | no epoch check shows old tile |
-| 4 | Device vs Lanes (section 5), one per pair; rules and word on the device | rule silently defaulted |
-| 5 | `Pending` then `Done` equals blocking result | result read before ready |
+| 2 | Device vs Lanes (section 5), one per pair; rules and word on the device | rule silently defaulted |
+| 4 | `Pending` then `Done` equals blocking result | result read before ready |
 
 ## 7. Plan tasks absorbed or rewritten
 
@@ -128,13 +140,10 @@ figure-eight and Burrau anchors. Reference words are recorded from main before P
 ## 8. Risks and open questions
 
 1. **Sync grid on the device.** The sync-boundary grid has a variable substep count per boundary; divergence inside a
-   workgroup may cost speed. Measure before PR 4; the grid choice is not revisited on speed alone.
+   workgroup may cost speed. Measure in PR 2; the grid choice is not revisited on speed alone.
 2. **Cache key by dispatch** (default) means a switch recomputes; alternative is one shared key with a tolerance
    badge. Pick the key; revisit if switching feels slow.
 3. **CPU live budget** needs a floor of one chunk, or a slow browser frame never advances.
 4. **`kernel-wgsl` goes red** from PR 1 and stays red until the Mac re-emits.
-5. **Memory:** live slots outweigh a finished `Stored`; count them in the cache budget.
-6. **Wasm readback** and `wgpu` WebGPU support in the pinned version are unverified here; PR 5 starts with a
+5. **Wasm readback** and `wgpu` WebGPU support in the pinned version are unverified here; PR 4 starts with a
    smoke test, not code.
-
-Not verified: the aggregate-agreement gate's bound value.
