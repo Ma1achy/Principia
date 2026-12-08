@@ -22,9 +22,8 @@ pub struct QualitySettings {
 }
 
 impl QualitySettings {
-    /// The backend the field is computed on under these settings: the CPU's in every tier until the GPU backend is
-    /// wired in. Don't read `tier` for this: a capable GPU still computes on the CPU today.
+    /// The backend the field is computed on at the start under these settings: the tier's own.
     pub fn compute_tier(&self) -> DeviceTier {
-        DeviceTier::Cpu
+        self.tier
     }
 }

@@ -588,3 +588,192 @@ negative_control!(
         assert_eq!(before, slots.settled(), "a cancelled call advanced a slot");
     }
 );
+
+// ---- The device behind `Dispatch` --------------------------------------------------------------------------------
+//
+// **The criterion, written before the run:** on the default pair (Heggie × RK4), the default escape rule, the zero view
+// at 8 × 8 samples and horizon 8, the field marched by `Device<HostLanes>` (the survey's lanes, the device's own
+// arithmetic) has, for every sample, the outcome, the IC record bytes, `(r, p)`, `E_0`, `Lz_0`, `total_substeps` and
+// `packed_a` of the host `Lanes` field, bit for bit, `packed_a`'s `last_symbol` bits (8 and 9) aside: the device marches no
+// word, so they read invalid there (measured: they are the only words that differ, on 54 of the 64 samples). No
+// tolerance. The step counts and the Welford sums are on the survey's grid and are not compared. A batch of one quad a submission gives the same bits as a batch of all; a cancel between submissions leaves
+// the later slots as they were and a second call finishes them, to the same bits.
+//
+// **Controls:** two samples compared at each other's index fail it, naming the sample; a rule the survey has no entry
+// for is refused with the rule's name, not marched as the default.
+
+use engine::field::{Device, HostLanes, Marching, On, SurveyBatch};
+
+fn default_view() -> SimConfig {
+    view(
+        Regularisation::Heggie,
+        Stepper::Rk4,
+        EscapeRule::default(),
+        false,
+    )
+}
+
+fn on_host_lanes() -> Stored {
+    On(Lanes::inline())
+        .stored(&default_view(), SIZE)
+        .expect("the host field")
+}
+
+fn on_device(batch_quads: usize) -> Stored {
+    On(Device::new(HostLanes, batch_quads))
+        .stored(&default_view(), SIZE)
+        .expect("the device field")
+}
+
+/// `packed_a`'s `last_symbol` bits, which a device with no word reads invalid.
+const LAST_SYMBOL: u32 = 0x300;
+
+/// Four quads of samples, so a submission of one quad leaves three.
+const BIG: [usize; 2] = [16, 16];
+
+/// Sample `i` of `got` against sample `at(i)` of `want`.
+fn same_where_measured(got: &Stored, want: &Stored, at: impl Fn(usize) -> usize) {
+    for i in 0..got.records.len() {
+        let j = at(i);
+        let (g, w) = (&got.records[i], &want.records[j]);
+        assert_eq!(
+            got.field.outcomes[i], want.field.outcomes[j],
+            "sample {i}'s outcome differs"
+        );
+        assert_eq!(g.ic, w.ic, "sample {i}'s IC record differs");
+        assert!(
+            g.sim.r == w.sim.r
+                && g.sim.p == w.sim.p
+                && g.sim.E_0 == w.sim.E_0
+                && g.sim.Lz_0 == w.sim.Lz_0
+                && g.sim.total_substeps == w.sim.total_substeps
+                && g.sim.packed_a & !LAST_SYMBOL == w.sim.packed_a & !LAST_SYMBOL,
+            "sample {i}'s measured record words differ"
+        );
+    }
+}
+
+#[test]
+fn the_device_marches_the_host_lanes_samples() {
+    let want = on_host_lanes();
+    same_where_measured(&on_device(1), &want, |i| i);
+    same_where_measured(&on_device(1 << 16), &want, |i| i);
+}
+
+negative_control!(
+    the_device_marches_the_host_lanes_samples,
+    "two samples compared at each other's index",
+    expected = "differs",
+    {
+        let want = on_host_lanes();
+        let got = on_device(1);
+        // The field varies across the window, so a swapped pair differs somewhere.
+        same_where_measured(&got, &want, |i| (i + 9) % want.records.len());
+    }
+);
+
+/// Marches through `HostLanes` and sets `cancel` after the first batch: a cancel between submissions.
+struct CancelsAfterOne<'a> {
+    cancel: &'a Cancel,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+impl Marching for CancelsAfterOne<'_> {
+    fn march(&self, batch: &SurveyBatch<'_>) -> Result<Vec<u32>, engine::field::FieldError> {
+        if self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            self.cancel.set();
+        }
+        HostLanes.march(batch)
+    }
+}
+
+#[test]
+fn a_cancelled_device_call_goes_on_where_it_stopped() {
+    let sim = default_view();
+    let want = On(Lanes::inline())
+        .stored(&sim, BIG)
+        .expect("the host field");
+    let marcher = Marcher::new(&sim, BIG, true).expect("the march");
+    let slots = SlotBuffers::new(marcher.len(), marcher.len());
+    let cancel = Cancel::new();
+    let device = Device::new(
+        CancelsAfterOne {
+            cancel: &cancel,
+            calls: Default::default(),
+        },
+        1,
+    );
+    let stopped = Batch {
+        marcher: &marcher,
+        cancel: Some(&cancel),
+    };
+    assert_eq!(
+        device.advance(&stopped, &slots, u32::MAX).expect("a call"),
+        Poll::More,
+        "a cancelled call is not done"
+    );
+    let reached = slots.settled();
+    assert!(
+        reached > 0 && reached < slots.len(),
+        "the cancel must fall between submissions, with {reached} of {} settled",
+        slots.len()
+    );
+    let live = Batch {
+        marcher: &marcher,
+        cancel: None,
+    };
+    assert_eq!(
+        device.advance(&live, &slots, u32::MAX).expect("a call"),
+        Poll::Done
+    );
+    let (outcomes, records) = slots.into_samples().into_iter().unzip();
+    let resumed = marcher.stored(outcomes, records).expect("the field");
+    same_where_measured(&resumed, &want, |i| i);
+}
+
+negative_control!(
+    a_cancelled_device_call_goes_on_where_it_stopped,
+    "a device call never cancelled settles every slot at once",
+    expected = "the cancel must fall between submissions",
+    {
+        let marcher = Marcher::new(&default_view(), BIG, true).expect("the march");
+        let slots = SlotBuffers::new(marcher.len(), marcher.len());
+        let live = Batch {
+            marcher: &marcher,
+            cancel: None,
+        };
+        Device::new(HostLanes, 1)
+            .advance(&live, &slots, u32::MAX)
+            .expect("a call");
+        let reached = slots.settled();
+        assert!(
+            reached > 0 && reached < slots.len(),
+            "the cancel must fall between submissions, with {reached} of {} settled",
+            slots.len()
+        );
+    }
+);
+
+#[test]
+fn the_device_refuses_the_rule_it_has_no_entry_for() {
+    let mut sim = default_view();
+    sim.escape.rule = EscapeRule::Closure;
+    let err = match On(Device::new(HostLanes, 1)).stored(&sim, SMALL) {
+        Ok(_) => panic!("a rule the survey cannot mark was marched"),
+        Err(e) => e.to_string(),
+    };
+    assert!(err.contains("Closure"), "the refusal names the rule: {err}");
+}
+
+negative_control!(
+    the_device_refuses_the_rule_it_has_no_entry_for,
+    "the default rule is not refused",
+    expected = "the refusal names the rule",
+    {
+        let err = match On(Device::new(HostLanes, 1)).stored(&default_view(), SMALL) {
+            Ok(_) => "no refusal".to_owned(),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("Closure"), "the refusal names the rule: {err}");
+    }
+);

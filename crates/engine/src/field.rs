@@ -57,6 +57,7 @@ use crate::contract::sim_config::SimConfig;
 use crate::decode_dispatch::decode_only_with;
 use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 
+pub mod device;
 pub mod dispatch;
 pub mod ensemble;
 pub mod error;
@@ -64,6 +65,7 @@ pub mod measured;
 pub mod occupant;
 pub mod record;
 
+pub use device::{Device, HostLanes, Marching, SurveyBatch, Wgpu};
 pub use dispatch::{Batch, Dispatch, Lanes, Poll, SlotBuffers, CHUNK_SUBSTEPS};
 
 pub use ensemble::Supersampled;
@@ -217,6 +219,13 @@ impl Cancel {
         self.0
             .done
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// `samples` marched at once: a dispatch that marches in batches ticks each as it comes back.
+    pub fn tick_by(&self, samples: u64) {
+        self.0
+            .done
+            .fetch_add(samples, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The job is delivered: its `samples` count whole, whether or not they were ticked.
@@ -458,20 +467,9 @@ impl Cpu {
         e: u32,
         cancel: Option<&Cancel>,
     ) -> Result<Option<Copies>, FieldError> {
-        let marcher = Marcher::new(sim, size, word)?;
-        let n = marcher.len();
-        let slots = SlotBuffers::new(n * (e as usize + 1), n);
-        let batch = Batch {
-            marcher: &marcher,
-            cancel,
-        };
         // One call to the end: the lanes run each sample whole on the pool; the count a call takes is the dispatch's
         // to split, never the result's.
-        if Lanes::on(pool).advance(&batch, &slots, u32::MAX)? != Poll::Done {
-            return Ok(None);
-        }
-        let (outcomes, records) = slots.into_samples().into_iter().unzip();
-        Ok(Some((outcomes, records, marcher.read())))
+        march_copies(&Lanes::on(pool), sim, size, word, e, cancel)
     }
 
     /// The field of `e + 1` copies per sample ([`Supersampled`]) on the workers of `pool`: copy 0 is
@@ -495,6 +493,93 @@ impl Cpu {
     }
 }
 
+/// Every copy `0..=e` of every sample of `sim`'s field, copy-major, marched by `dispatch` to their ends; `None` where
+/// `cancel` was set first. The one march of a field: [`Cpu`] and [`On`] differ only in the dispatch they give it.
+fn march_copies(
+    dispatch: &dyn Dispatch,
+    sim: &SimConfig,
+    size: [usize; 2],
+    word: bool,
+    e: u32,
+    cancel: Option<&Cancel>,
+) -> Result<Option<Copies>, FieldError> {
+    let marcher = Marcher::new(sim, size, word)?;
+    let n = marcher.len();
+    let slots = SlotBuffers::new(n * (e as usize + 1), n);
+    let batch = Batch {
+        marcher: &marcher,
+        cancel,
+    };
+    loop {
+        match dispatch.advance(&batch, &slots, u32::MAX)? {
+            Poll::Done => break,
+            // A cancelled batch leaves its slots as they were.
+            Poll::More | Poll::Pending if cancel.is_some_and(Cancel::is_set) => return Ok(None),
+            Poll::More => {}
+            Poll::Pending => std::thread::yield_now(),
+        }
+    }
+    let (outcomes, records) = slots.into_samples().into_iter().unzip();
+    Ok(Some((outcomes, records, marcher.read())))
+}
+
+/// The backend of any [`Dispatch`]: the field's decode, records, copies, cancel and step-count check, the dispatch the
+/// only thing that differs. [`Cpu`] is this on the host's lanes.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct On<D>(pub D);
+
+impl<D: Dispatch> FieldBackend for On<D> {
+    fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
+        Ok(self.stored(sim, size)?.field)
+    }
+
+    fn stored(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Stored, FieldError> {
+        self.stored_until(sim, size, &Cancel::new())?
+            .ok_or_else(|| FieldError::Shape("a job with no cancel flag was cancelled".to_owned()))
+    }
+
+    fn stored_until(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        cancel: &Cancel,
+    ) -> Result<Option<Stored>, FieldError> {
+        let Some((outcomes, records, read)) =
+            march_copies(&self.0, sim, size, true, 0, Some(cancel))?
+        else {
+            return Ok(None);
+        };
+        check_steps(sim, &read)?;
+        Ok(Some(Stored {
+            field: Field { size, outcomes },
+            records,
+            read,
+        }))
+    }
+}
+
+impl<D: Dispatch> On<D> {
+    /// The field of `e + 1` copies per sample ([`Supersampled`]) through this dispatch: [`Cpu::supersampled_on`]'s
+    /// layout and refusals.
+    pub fn supersampled(
+        &self,
+        sim: &SimConfig,
+        size: [usize; 2],
+        e: u32,
+    ) -> Result<Supersampled, FieldError> {
+        let (outcomes, records, read) = march_copies(&self.0, sim, size, true, e, None)?
+            .expect("a job with no cancel flag is never cancelled");
+        check_steps(sim, &read)?;
+        Ok(Supersampled {
+            copies: e,
+            size,
+            outcomes,
+            records,
+            read,
+        })
+    }
+}
+
 /// One sample of a field at a time: the CPU march [`Cpu`] runs, with its setup done once, for a caller that computes
 /// the samples in a schedule of its own (the browser's, which has no worker threads and must keep its page
 /// responsive). [`Cpu`]'s records are these, bit for bit, in whatever order they are asked for.
@@ -507,6 +592,19 @@ pub struct Marcher {
     grid: record::Grid,
     word: bool,
     horizon: f64,
+    integrator: crate::contract::sim_config::Integrator,
+}
+
+/// A sample decoded and begun ([`Marcher::begin_with_ic`]).
+pub struct Begun {
+    /// The slot the host's march would run: settled where the dispatch-time label ended the sample.
+    pub slot: record::Slot,
+    /// The IC at f32.
+    pub ic: Ic<f32>,
+    /// The decode's tag.
+    pub degenerate: Option<kernel::decode::Degenerate>,
+    /// What the record stores of the decode.
+    pub descriptor: kernel::payload::ICDescriptor,
 }
 
 impl Marcher {
@@ -535,6 +633,7 @@ impl Marcher {
             grid,
             word,
             horizon: sim.horizon.t,
+            integrator: sim.integrator,
         })
     }
 
@@ -590,6 +689,44 @@ impl Marcher {
             self.word,
         );
         Ok((slot, record::narrow_descriptor(&out.descriptor)))
+    }
+
+    /// [`Marcher::begin`] for a dispatch that marches the slot elsewhere: the slot, which is settled where the
+    /// dispatch-time label ended the sample (a decode failure, a start inside `r_coll`, decided here, once, for every
+    /// dispatch), the descriptor, and the IC and decode tag to march where it is not.
+    pub fn begin_with_ic(&self, i: usize, copy: u32) -> Result<Begun, FieldError> {
+        let out = self.decoded_copy(i, copy)?;
+        let ic = narrow(&out.ic);
+        let slot = (self.occupant.start)(
+            self.rule,
+            &self.grid,
+            &ic,
+            out.degenerate,
+            self.key.radius,
+            self.key.stop_on_escape,
+            self.word,
+        );
+        Ok(Begun {
+            slot,
+            ic,
+            degenerate: out.degenerate,
+            descriptor: record::narrow_descriptor(&out.descriptor),
+        })
+    }
+
+    /// The escape rule the field labels with.
+    pub fn rule(&self) -> crate::contract::sim_config::EscapeRule {
+        self.rule
+    }
+
+    /// The pair the field's occupant marches.
+    pub fn integrator(&self) -> crate::contract::sim_config::Integrator {
+        self.integrator
+    }
+
+    /// The march key's values (loop, collision radius, stop option).
+    pub fn key(&self) -> &MarchKey {
+        &self.key
     }
 
     /// Copy `copy` of sample `i`'s decode at f64, the IC the field narrows and marches.

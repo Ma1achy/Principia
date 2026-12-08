@@ -45,16 +45,16 @@ pub fn check_work(work: u32) -> Result<(), ComputeError> {
     Ok(())
 }
 
-struct Cell {
-    slot: Slot,
-    descriptor: Option<kernel::payload::ICDescriptor>,
+pub(super) struct Cell {
+    pub(super) slot: Slot,
+    pub(super) descriptor: Option<kernel::payload::ICDescriptor>,
 }
 
 /// A batch's slots, one per sample and copy, copy-major: `copy·n + i`.
 pub struct SlotBuffers {
     cells: Vec<Mutex<Cell>>,
     /// Samples per copy.
-    n: usize,
+    pub(super) n: usize,
 }
 
 impl SlotBuffers {
@@ -83,7 +83,7 @@ impl SlotBuffers {
         self.cells.is_empty()
     }
 
-    fn cell(&self, j: usize) -> std::sync::MutexGuard<'_, Cell> {
+    pub(super) fn cell(&self, j: usize) -> std::sync::MutexGuard<'_, Cell> {
         self.cells[j].lock().expect("a slot's lock")
     }
 

@@ -210,6 +210,15 @@ impl Slots {
         store_state(&mut self.states, at, &slot);
     }
 
+    /// The samples `range` of these: a batch of whole quads dispatched on its own.
+    pub fn range(&self, range: std::ops::Range<usize>) -> Slots {
+        let (r, s) = (record_words(), state_words());
+        Slots {
+            records: self.records[range.start * r..range.end * r].to_vec(),
+            states: self.states[range.start * s..range.end * s].to_vec(),
+        }
+    }
+
     /// `copies + 1` copies of these samples, copy-major: what an ensemble with no copy offsets dispatches. The copy
     /// offsets are the baked variants' work; until then every copy starts where copy 0 does.
     pub fn repeated(&self, copies: u32) -> Slots {
@@ -361,14 +370,14 @@ struct Slot {
 /// survey's is the longest the GPU tests wait on), and a frame uses two of the four.
 pub struct SurveyPipelines {
     device: wgpu::Device,
-    wgsl: String,
+    /// The base module's text: given at [`SurveyPipelines::new`], or read from `modules` the first time an entry of
+    /// the base module is made ([`SurveyPipelines::lazy`]).
+    wgsl: OnceLock<String>,
     modules: ModuleLoader,
     setting: FastMath,
     slots: [Slot; 4],
     /// The baked entry of each pair other than the default, in [`pair_index`]'s order.
     pairs: [Slot; PAIRS],
-    /// Whether the module holds the chunked entry ([`SurveyPipelines::chunked`]).
-    has_chunk: bool,
 }
 
 impl SurveyPipelines {
@@ -383,20 +392,44 @@ impl SurveyPipelines {
     ) -> Result<Self, ComputeError> {
         Ok(SurveyPipelines {
             device: device.clone(),
-            wgsl: wgsl.to_owned(),
+            wgsl: OnceLock::from(wgsl.to_owned()),
             modules,
             setting,
             slots: Default::default(),
             pairs: std::array::from_fn(|_| Slot::default()),
-            // A module built before the chunked entry existed has none; the chunked march is then unavailable, not
-            // an error for the unchunked survey.
-            has_chunk: wgsl.contains(&format!("fn {SURVEY_CHUNK_ENTRY}(")),
         })
     }
 
-    /// Whether the module holds the chunked entry.
+    /// Pipelines that read the base module from `modules` too, as the default pair's own module
+    /// ([`SurveyVariant::wgsl_path`]), when an entry of it is first made: nothing is read before a pair is marched, and
+    /// a pair's module is read only for that pair. Don't read the base here: the default pair may never be selected.
+    pub fn lazy(device: &wgpu::Device, modules: ModuleLoader, setting: FastMath) -> Self {
+        SurveyPipelines {
+            device: device.clone(),
+            wgsl: OnceLock::new(),
+            modules,
+            setting,
+            slots: Default::default(),
+            pairs: std::array::from_fn(|_| Slot::default()),
+        }
+    }
+
+    /// The base module's text, read through the loader the first time where it was not given.
+    fn base(&self) -> Result<&str, ComputeError> {
+        if let Some(wgsl) = self.wgsl.get() {
+            return Ok(wgsl);
+        }
+        let default = SurveyVariant::new(Integrator::default(), false)
+            .map_err(|e| ComputeError(format!("no survey variant of {:?}", e.integrator)))?;
+        let text = self.modules.load(default)?;
+        Ok(self.wgsl.get_or_init(|| text))
+    }
+
+    /// Whether the module holds the chunked entry. A module built before the chunked entry existed has none; the
+    /// chunked march is then unavailable, not an error for the unchunked survey.
     pub fn chunked(&self) -> bool {
-        self.has_chunk
+        self.base()
+            .is_ok_and(|wgsl| wgsl.contains(&format!("fn {SURVEY_CHUNK_ENTRY}(")))
     }
 
     /// How many entries have been created.
@@ -441,7 +474,7 @@ impl SurveyPipelines {
                     entry,
                 )?
             }
-            _ => make_entry(&self.device, &self.wgsl, self.setting, entry)?,
+            _ => make_entry(&self.device, self.base()?, self.setting, entry)?,
         };
         Ok(slot.kernel.get_or_init(|| kernel))
     }
@@ -472,7 +505,7 @@ impl SurveyPipelines {
 
     /// The chunked entry's pipeline; `None` where the module has no such entry.
     fn chunk(&self) -> Result<Option<&ComputeKernel>, ComputeError> {
-        if !self.has_chunk {
+        if !self.chunked() {
             return Ok(None);
         }
         self.get(Which::Chunk).map(Some)
