@@ -851,12 +851,59 @@ fn check_maps_facts_to_tiers(
 
 #[test]
 fn the_device_check_maps_adapter_facts_to_tiers() {
-    check_maps_facts_to_tiers(crate::device::check);
+    check_maps_facts_to_tiers(crate::device::check_of);
     rejects("a check that calls everything capable", || {
         check_maps_facts_to_tiers(|facts| {
-            let mut c = crate::device::check(facts);
+            let mut c = crate::device::check_of(facts);
             c.found = crate::device::Found::Capable;
             c.settings.tier = engine::contract::quality::DeviceTier::Gpu;
+            c
+        })
+    });
+}
+
+/// Asserts that `check` chooses the draw adapter apart from the compute tier: a machine with no hardware adapter and a
+/// software one is the CPU tier drawing on the software renderer, and only no adapter at all has nothing to draw on.
+fn check_draws_apart_from_computing(
+    check: impl Fn(
+        Option<&crate::device::AdapterFacts>,
+        Option<crate::device::Draw>,
+    ) -> crate::device::Check,
+) {
+    use crate::device::{Draw, Found};
+    use engine::contract::quality::DeviceTier::{Cpu as CpuTier, Gpu as GpuTier};
+    use wgpu::DeviceType::{Cpu as Software, DiscreteGpu};
+    let edge = smallest_binding_holding_the_largest_tile();
+    let none = check(None, Some(Draw::Software));
+    assert_eq!(
+        (none.found, none.settings.tier, none.draw),
+        (Found::NoGpu, CpuTier, Some(Draw::Software)),
+        "no hardware adapter, a software one"
+    );
+    let soft = check(Some(&facts(Software, u64::MAX)), Some(Draw::Software));
+    assert_eq!(
+        (soft.settings.tier, soft.draw),
+        (CpuTier, Some(Draw::Software)),
+        "a software adapter computes on the CPU and draws on itself"
+    );
+    let hard = check(Some(&facts(DiscreteGpu, edge)), Some(Draw::Hardware));
+    assert_eq!(
+        (hard.settings.tier, hard.draw),
+        (GpuTier, Some(Draw::Hardware)),
+        "a hardware adapter"
+    );
+    assert_eq!(check(None, None).draw, None, "no adapter of either kind");
+}
+
+#[test]
+fn the_device_check_chooses_the_draw_adapter_apart_from_the_compute_tier() {
+    check_draws_apart_from_computing(crate::device::check);
+    rejects("the old mapping, where no GPU is no canvas", || {
+        check_draws_apart_from_computing(|facts, draw| {
+            let mut c = crate::device::check(facts, draw);
+            if c.settings.tier == engine::contract::quality::DeviceTier::Cpu {
+                c.draw = None;
+            }
             c
         })
     });

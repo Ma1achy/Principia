@@ -141,9 +141,10 @@ pub mod real {
         backend: Arc<dyn FieldBackend>,
         value: Option<&str>,
     ) -> Result<(RealSide, Arc<RealCanvas>, Check), String> {
-        let context = crate::device::open("gui real canvas")?;
+        let (context, draw) = crate::device::open_drawing("gui real canvas")?;
         let real = AdapterFacts::of(&context.adapter);
-        let check = crate::device::check(crate::device::facts_for(value, real)?.as_ref());
+        let check =
+            crate::device::check(crate::device::facts_for(value, real)?.as_ref(), Some(draw));
         let (sim, render) = start();
         let canvas = Arc::new(RealCanvas::on(context, crate::real::blank()));
         let side = RealSide::with_canvas(sim, render, canvas.clone())

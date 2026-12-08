@@ -111,6 +111,102 @@ pub fn open(label: &str, required: fn(wgpu::Backend) -> wgpu::Features) -> Resul
     })
 }
 
+/// What a window draws on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Draw {
+    /// A hardware adapter.
+    Hardware,
+    /// A software renderer (WARP, lavapipe, SwiftShader): the same shaders on the CPU, slower.
+    Software,
+}
+
+impl Draw {
+    /// What an adapter of `kind` draws as.
+    pub fn of(kind: wgpu::DeviceType) -> Self {
+        if kind == wgpu::DeviceType::Cpu {
+            Draw::Software
+        } else {
+            Draw::Hardware
+        }
+    }
+}
+
+/// Which adapter draws, of the kinds the platform offers: a hardware adapter if any, else a software one, else none.
+/// Don't make "no hardware" mean "no canvas": colouring has one implementation, the stain's shaders, and runs on
+/// whatever device opens.
+pub fn choose_draw(kinds: &[wgpu::DeviceType]) -> Option<Draw> {
+    if kinds.iter().any(|&k| Draw::of(k) == Draw::Hardware) {
+        Some(Draw::Hardware)
+    } else if kinds.is_empty() {
+        None
+    } else {
+        Some(Draw::Software)
+    }
+}
+
+/// The refusal where there is no adapter of either kind.
+pub const NO_DRAWING: &str = "no graphics adapter, hardware or software, is available to draw on";
+
+/// [`open`] that falls back to a software renderer where no hardware adapter is offered: the hardware adapter if the
+/// backend has one, else the software one the backend offers (`force_fallback_adapter`), else every backend's software
+/// one (WARP is DX12's). The refusal is [`NO_DRAWING`]. The choice is logged.
+pub fn open_drawing(
+    label: &str,
+    required: fn(wgpu::Backend) -> wgpu::Features,
+) -> Result<(Opened, Draw), String> {
+    let (backends, log) = backend_choice(std::env::var(BACKEND_VAR).ok().as_deref())?;
+    eprintln!("{log}");
+    let request = |instance: &wgpu::Instance, fallback: bool| {
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            force_fallback_adapter: fallback,
+            ..Default::default()
+        }))
+        .ok()
+    };
+    let new = |backends| {
+        wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        })
+    };
+    let instance = new(backends);
+    let found = request(&instance, false)
+        .map(|a| (instance.clone(), a))
+        .or_else(|| request(&instance, true).map(|a| (instance.clone(), a)))
+        .or_else(|| {
+            let all = new(wgpu::Backends::all());
+            request(&all, true).map(|a| (all, a))
+        });
+    let (instance, adapter) = found.ok_or_else(|| NO_DRAWING.to_owned())?;
+    let info = adapter.get_info();
+    let draw = Draw::of(info.device_type);
+    eprintln!(
+        "{label}: adapter {} ({:?}), {draw:?}",
+        info.name, info.backend
+    );
+    let required = required(info.backend);
+    if !adapter.features().contains(required) {
+        return Err(format!(
+            "the adapter lacks {required:?}, which {label} needs"
+        ));
+    }
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some(label),
+        required_features: required,
+        ..Default::default()
+    }))
+    .map_err(|e| format!("request_device failed: {e}"))?;
+    Ok((
+        Opened {
+            instance,
+            adapter,
+            device,
+            queue,
+        },
+        draw,
+    ))
+}
+
 /// No optional feature: what a caller that draws or renders, and needs nothing of the backend, asks of [`open`].
 pub fn no_features(_: wgpu::Backend) -> wgpu::Features {
     wgpu::Features::empty()
@@ -182,5 +278,33 @@ mod tests {
         {
             backend_choice_in(Some("vulkan"), false).expect_err("refused");
         }
+    );
+
+    use wgpu::DeviceType::{Cpu, DiscreteGpu, IntegratedGpu, Other};
+
+    /// The rule's answers over the adapters a platform offers.
+    fn check_choice(choose: impl Fn(&[wgpu::DeviceType]) -> Option<Draw>) {
+        assert_eq!(choose(&[]), None, "no adapter of either kind refuses");
+        assert_eq!(choose(&[Cpu]), Some(Draw::Software), "only a software one");
+        assert_eq!(choose(&[DiscreteGpu]), Some(Draw::Hardware));
+        assert_eq!(choose(&[Cpu, IntegratedGpu]), Some(Draw::Hardware));
+        assert_eq!(choose(&[Other, Cpu]), Some(Draw::Hardware));
+    }
+
+    #[test]
+    fn no_hardware_adapter_draws_on_a_software_one() {
+        check_choice(choose_draw);
+    }
+
+    validation::negative_control!(
+        no_hardware_adapter_draws_on_a_software_one,
+        "the old rule, which draws on hardware only",
+        expected = "left == right",
+        check_choice(|kinds| {
+            kinds
+                .iter()
+                .any(|&k| Draw::of(k) == Draw::Hardware)
+                .then_some(Draw::Hardware)
+        })
     );
 }

@@ -130,7 +130,7 @@ pub async fn start_main(
     let session = session(environment)?;
     let context = crate::mock::canvas::open_browser().await.map_err(fail)?;
     reached(&step, "device");
-    let check = crate::device::check(Some(&crate::device::AdapterFacts::of(&context.adapter)));
+    let check = crate::device::check_of(Some(&crate::device::AdapterFacts::of(&context.adapter)));
     let (side, _canvas) = Start::opening().open(context.clone());
     reached(&step, "field");
     let mut options = WebOptions::default();

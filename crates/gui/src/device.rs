@@ -4,7 +4,7 @@
 
 use engine::contract::canvas::CanvasContext;
 
-pub use engine::gpu::{BACKEND_VAR, DX12_FEATURE};
+pub use engine::gpu::{Draw, BACKEND_VAR, DX12_FEATURE, NO_DRAWING};
 
 /// The backend `value` (of [`BACKEND_VAR`]) selects ([`engine::gpu::backend_from`]).
 pub fn backend(value: Option<&str>) -> Result<wgpu::Backends, String> {
@@ -16,20 +16,33 @@ pub fn backend_in(value: Option<&str>, dx12: bool) -> Result<wgpu::Backends, Str
     engine::gpu::backend_choice_in(value, dx12).map(|(backends, _)| backends)
 }
 
-/// Opens a device on [`BACKEND_VAR`]'s backend, `who` naming the canvas: the context a canvas hands the app.
+/// Opens a device on [`BACKEND_VAR`]'s backend, `who` naming the canvas: the context a canvas hands the app. A machine
+/// with no hardware adapter draws on a software one ([`open_drawing`]).
 pub fn open(who: &str) -> Result<CanvasContext, String> {
-    let engine::gpu::Opened {
-        instance,
-        adapter,
-        device,
-        queue,
-    } = engine::gpu::open(who, engine::gpu::no_features)?;
-    Ok(CanvasContext {
-        instance,
-        adapter,
-        device,
-        queue,
-    })
+    open_drawing(who).map(|(context, _)| context)
+}
+
+/// [`open`] and what it draws on: the hardware adapter if there is one, else a software renderer. Only a machine with
+/// neither is refused, with [`NO_DRAWING`]. Don't tie this to the compute tier: that is the check's other answer.
+pub fn open_drawing(who: &str) -> Result<(CanvasContext, Draw), String> {
+    let (
+        engine::gpu::Opened {
+            instance,
+            adapter,
+            device,
+            queue,
+        },
+        draw,
+    ) = engine::gpu::open_drawing(who, engine::gpu::no_features)?;
+    Ok((
+        CanvasContext {
+            instance,
+            adapter,
+            device,
+            queue,
+        },
+        draw,
+    ))
 }
 
 /// Opens a device on the browser's WebGPU, which can only be awaited. The error is [`crate::real::web::NEEDS_WEBGPU`]
@@ -110,17 +123,21 @@ pub enum Found {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Check {
     pub found: Found,
+    /// What the window draws on, chosen apart from the compute tier: a machine with no GPU still has a canvas on a
+    /// software renderer. `None` only where there is no adapter at all, which the window refuses ([`NO_DRAWING`]).
+    pub draw: Option<Draw>,
     /// The adapter's name, where there is one.
     pub adapter: Option<String>,
     pub settings: engine::contract::quality::QualitySettings,
 }
 
-/// The device check, one function of the adapter's facts (none: no adapter). No adapter and a weak one are the CPU
+/// The device check, one function of the compute adapter's facts (none: no GPU) and of what the window draws on. The two
+/// are chosen apart: no GPU and a software renderer is the CPU tier drawing on the software renderer, never no canvas. No adapter and a weak one are the CPU
 /// tier, a capable one the GPU tier. An adapter is weak if it is a software renderer, or if its storage binding cannot
 /// hold the largest tile the app offers (`crate::real::TILE_RESOLUTIONS`' last, squared): the tile would be computed
 /// and not drawn. Don't add a speed measure here: a number from a device probe is not a fact of the adapter, and the
 /// check must not vary between runs.
-pub fn check(facts: Option<&AdapterFacts>) -> Check {
+pub fn check(facts: Option<&AdapterFacts>, draw: Option<Draw>) -> Check {
     use engine::contract::quality::{DeviceTier, QualitySettings};
     let found = match facts {
         None => Found::NoGpu,
@@ -141,9 +158,15 @@ pub fn check(facts: Option<&AdapterFacts>) -> Check {
     };
     Check {
         found,
+        draw,
         adapter: facts.map(|f| f.name.clone()),
         settings: QualitySettings { tier },
     }
+}
+
+/// [`check`] of the one adapter the window draws on: it draws on it, and computes on it where it is capable.
+pub fn check_of(facts: Option<&AdapterFacts>) -> Check {
+    check(facts, facts.map(|f| Draw::of(f.kind)))
 }
 
 impl Check {
