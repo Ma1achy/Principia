@@ -557,7 +557,7 @@ fn mock_layout_splitters_a_pointer_on_or_dragging_a_splitter_hovers_no_figure_po
     assert!(l.figure.contains(on) && l.splitter_at(on).is_some());
     let on_it = hover(&mut h, &mut app, on);
     assert_eq!(on_it, None);
-    let off = on - vec2(10.0, 0.0);
+    let off = l.field.center();
     let figure = hover(&mut h, &mut app, off);
     assert!(figure.is_some());
     rejects("the figure's hover", || assert_eq!(figure, None));

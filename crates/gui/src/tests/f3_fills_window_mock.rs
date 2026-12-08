@@ -42,8 +42,14 @@ pub(super) fn px(r: egui::Rect) -> [usize; 4] {
     [r.min.x, r.min.y, r.max.x, r.max.y].map(|v| (v * PIXELS_PER_POINT).round() as usize)
 }
 
-/// The shown figure's rect in the capture's pixels.
+/// The shown rect, the field `[0, 1]²`, in the capture's pixels.
 pub(super) fn shown_px() -> [usize; 4] {
+    px(layout().field)
+}
+
+/// The figure canvas's rect in the capture's pixels: where the layer shown draws the figure, which is more than the
+/// field's square.
+pub(super) fn figure_px() -> [usize; 4] {
     px(layout().figure)
 }
 
@@ -57,15 +63,10 @@ pub(super) fn clear() -> [u8; 4] {
     clear_colour(&egui::Visuals::dark()).to_array()
 }
 
-/// `a` and `b` are identical over `rect`, but on the Home button, the one control over the figure, which hides with the
-/// layer (R-466 K7).
+/// `a` and `b` are identical over `rect`.
 pub(super) fn check_same_over(a: &[u8], b: &[u8], rect: [usize; 4], what: &str) {
-    let home = px(crate::explore::manifold_view::reset::home_rect(
-        layout().figure,
-    ));
-    let on_home = |x: usize, y: usize| x >= home[0] && x < home[2] && y >= home[1] && y < home[3];
     for y in rect[1]..rect[3] {
-        for x in (rect[0]..rect[2]).filter(|x| !on_home(*x, y)) {
+        for x in rect[0]..rect[2] {
             assert_eq!(
                 pixel(a, x, y),
                 pixel(b, x, y),
@@ -180,7 +181,7 @@ fn f3_fills_window_mock_covers_the_window_at_the_shown_placement() {
 fn f3_fills_window_mock_placement_and_span() {
     let l = layout();
     let p = l.placement();
-    let (w, f) = (l.window, l.figure);
+    let (w, f) = (l.window, l.field);
     let near = |a: f64, b: f64| (a - b).abs() < 1e-5;
     assert!(near(f64::from(p.half[0]), f64::from(f.width() / w.width())));
     assert!(near(
@@ -203,7 +204,7 @@ fn f3_fills_window_mock_placement_and_span() {
     assert_eq!(Placement::IDENTITY.span(), UNIT);
     let own = Placement::of(f, f);
     assert!(own.centre.iter().all(|c| c.abs() < 1e-6) && own.half == [1.0, 1.0]);
-    assert_eq!(l.figure_rect(true), f);
+    assert_eq!(l.figure_rect(true), l.figure);
     assert_eq!(l.figure_rect(false), w);
     rejects("the window's span taken as the unit square", || {
         assert_eq!(l.placement().span(), UNIT)
@@ -866,7 +867,7 @@ fn stand_in_with(canvas: &Arc<MockCanvas>, view: (f64, f64), lines: &Flagged) ->
 #[test]
 fn f3_fills_window_mock_views_identical_over_the_rect() {
     let canvas = canvas();
-    let rect = shown_px();
+    let rect = figure_px();
     let span = layout().placement().span();
     for view in VIEWS {
         let (on, off) = shown_and_hidden(&canvas, view);
@@ -876,7 +877,8 @@ fn f3_fills_window_mock_views_identical_over_the_rect() {
             rect,
             &format!("{view:?}, tile bounds on"),
         );
-        let alone = stand_in_with(&canvas, view, &quads::bounds_over(&plane_at(view), UNIT));
+        // The bounds over the window's span, as the app draws them: a quad ending on the figure's edge is bounded there.
+        let alone = stand_in_with(&canvas, view, &quads::bounds_over(&plane_at(view), span));
         check_same_over(
             &on.rgba,
             &alone,
@@ -916,7 +918,6 @@ mod f3_placement {
 
     use crate::app::{clear_colour, App};
     use crate::capture::{self, render_frame, Shot, Step, FORMAT, PIXELS_PER_POINT, SIZE};
-    use crate::explore::manifold_view::reset::home_rect;
     use crate::headless::Headless;
     use crate::layout::Layout;
     use crate::mock::canvas::MockCanvas;
@@ -956,6 +957,12 @@ mod f3_placement {
 
     /// The shown figure's rect in the capture's whole pixels, `[x0, y0, x1, y1)`.
     fn shown_px() -> [usize; 4] {
+        let r = layout().field;
+        [r.min.x, r.min.y, r.max.x, r.max.y].map(|v| (v * PIXELS_PER_POINT).round() as usize)
+    }
+
+    /// The figure canvas's rect in whole pixels, where the layer shown draws the figure.
+    fn figure_px() -> [usize; 4] {
         let r = layout().figure;
         [r.min.x, r.min.y, r.max.x, r.max.y].map(|v| (v * PIXELS_PER_POINT).round() as usize)
     }
@@ -1108,12 +1115,7 @@ mod f3_placement {
 
     // --- Affine past the shown rect, at the same scale, in every direction ----------------------------------------------
 
-    /// The pixels of the Home button, the one control over the figure, which the layer holds and F3 hides.
-    fn home_button() -> [usize; 4] {
-        whole(home_rect(layout().figure).expand(1.0))
-    }
-
-    /// Over `rect`, off the Home button, `shown` at `(x, y)` against `off` at
+    /// Over `rect`, `shown` at `(x, y)` against `off` at
     /// `(x − dx, y − dy)`: how many pixels differ by more than `TOL` in a channel, how many were compared, and how many of
     /// those lie outside the shown rect in `off`.
     fn shifted_gap(
@@ -1123,13 +1125,9 @@ mod f3_placement {
         d: [i64; 2],
     ) -> (usize, usize, usize) {
         let figure = shown_px();
-        let button = home_button();
         let (mut bad, mut compared, mut past) = (0, 0, 0);
         for y in rect[1]..rect[3] {
             for x in rect[0]..rect[2] {
-                if inside(button, x, y) {
-                    continue;
-                }
                 let (ox, oy) = (x as i64 - d[0], y as i64 - d[1]);
                 if ox < 0 || oy < 0 || ox >= W as i64 || oy >= H as i64 {
                     continue;
@@ -1232,18 +1230,7 @@ mod f3_placement {
                 let shown = render_frame(&canvas, &mut shown_app, &mut sh);
                 let what = format!("zoom {zoom}, {side}");
                 let past = check_shifted(&shown.rgba, &off.rgba, f, d, &what);
-                // The whole strip but what the Home button hides, none of which `shifted_gap` compares.
-                let [x0, y0, x1, y1] = home_button();
-                let hidden = (y0..y1)
-                    .flat_map(|y| (x0..x1).map(move |x| (x, y)))
-                    .filter(|&(x, y)| {
-                        let (ox, oy) = (x as i64 - d[0], y as i64 - d[1]);
-                        (0..W as i64).contains(&ox)
-                            && (0..H as i64).contains(&oy)
-                            && !inside(f, ox as usize, oy as usize)
-                    })
-                    .count();
-                assert_eq!(past + hidden, strip, "{what}: the whole strip compared");
+                assert_eq!(past, strip, "{what}: the whole strip compared");
                 // Control: a pan one pixel short is another picture.
                 let short = [d[0] - d[0].signum(), d[1] - d[1].signum()];
                 rejects(&format!("{what}, a pixel short"), || {
@@ -1612,12 +1599,8 @@ mod f3_placement {
                 );
             }
         }
-        let button = home_button();
         for y in f[1]..f[3] {
             for x in f[0]..f[2] {
-                if inside(button, x, y) {
-                    continue;
-                }
                 assert_eq!(
                     px(&right.rgba, x, y),
                     px(&plain_on.rgba, x, y),
@@ -1705,7 +1688,7 @@ mod f3_placement {
     #[test]
     fn layer_shown_returns_the_figure_to_its_rect_and_edits_nothing() {
         let canvas = canvas();
-        let f = shown_px();
+        let f = figure_px();
         let (mut bare_app, mut bh) = app_on(None);
         let bare = render_frame(&canvas, &mut bare_app, &mut bh);
         let (mut app, mut h) = app_on(Some(canvas.clone()));
@@ -1811,14 +1794,10 @@ mod f3_placement {
         render_frame(canvas, &mut app, &mut h)
     }
 
-    /// `a` and `b` are the same pixel for pixel over `rect`, off the Home button.
+    /// `a` and `b` are the same pixel for pixel over `rect`.
     fn check_same_over(a: &[u8], b: &[u8], rect: [usize; 4], what: &str) {
-        let button = home_button();
         for y in rect[1]..rect[3] {
             for x in rect[0]..rect[2] {
-                if inside(button, x, y) {
-                    continue;
-                }
                 assert_eq!(px(a, x, y), px(b, x, y), "{what} at ({x}, {y})");
             }
         }

@@ -38,7 +38,7 @@ fn hovering() -> (App<MockSide>, Headless, egui::Pos2) {
     let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());
     let layout = Layout::new(h.screen(), PIXELS_PER_POINT);
-    let at = hover_point(layout.figure);
+    let at = hover_point(layout.field);
     let _ = h.frame(&mut app, vec![Event::PointerMoved(at)]);
     for _ in 0..2 {
         let _ = h.frame(&mut app, Vec::new());
@@ -284,28 +284,41 @@ fn mock_hover_under_cursor_shows_the_same_sample_and_leaving_keeps_it_in_the_pan
 #[test]
 fn mock_hover_figure_point_and_label_place() {
     let figure = Rect::from_min_size(pos2(100.0, 50.0), vec2(400.0, 400.0));
-    assert_eq!(figure_point(figure, None, true), None);
+    assert_eq!(figure_point(figure, figure, None, true), None);
     assert_eq!(
-        figure_point(figure, Some(pos2(300.0, 250.0)), false),
+        figure_point(figure, figure, Some(pos2(300.0, 250.0)), false),
         None,
         "another layer over it"
     );
     assert_eq!(
-        figure_point(figure, Some(pos2(99.0, 250.0)), true),
+        figure_point(figure, figure, Some(pos2(99.0, 250.0)), true),
         None,
         "left of it"
     );
     assert_eq!(
-        figure_point(figure, Some(pos2(300.0, 250.0)), true),
+        figure_point(figure, figure, Some(pos2(300.0, 250.0)), true),
         Some([0.5, 0.5])
     );
     assert_eq!(
-        figure_point(figure, Some(pos2(100.0, 450.0)), true),
+        figure_point(figure, figure, Some(pos2(100.0, 450.0)), true),
         Some([0.0, 0.0]),
         "its corner"
     );
+    // A canvas wider than its square field: a point beside the square reads outside [0, 1].
+    let field = Rect::from_min_size(pos2(200.0, 50.0), vec2(200.0, 400.0));
+    assert_eq!(
+        figure_point(figure, field, Some(pos2(150.0, 250.0)), true),
+        Some([-0.25, 0.5]),
+        "beside the field, on the canvas"
+    );
+    rejects("a hover that stops at the field's edge", || {
+        assert_eq!(
+            figure_point(field, field, Some(pos2(150.0, 250.0)), true),
+            Some([-0.25, 0.5])
+        )
+    });
     rejects("a point off the figure", || {
-        assert!(figure_point(figure, Some(pos2(501.0, 250.0)), true).is_some())
+        assert!(figure_point(figure, figure, Some(pos2(501.0, 250.0)), true).is_some())
     });
     // The label: OFFSET from the cursor, kept inside the figure at each edge.
     let size = vec2(120.0, 30.0);
@@ -566,7 +579,7 @@ fn turn_in_one_second(frames: u32) -> f64 {
     let mut h = headless();
     h.set_frame_step(1.0 / f64::from(frames));
     let _ = h.frame(&mut app, Vec::new());
-    let at = hover_point(Layout::new(h.screen(), PIXELS_PER_POINT).figure);
+    let at = hover_point(Layout::new(h.screen(), PIXELS_PER_POINT).field);
     let _ = h.frame(&mut app, vec![Event::PointerMoved(at)]);
     // Frames until the snapshot, read every snapshot interval, carries the sample under the cursor.
     for _ in 0..frames {
@@ -600,7 +613,7 @@ fn mock_hover_sphere_turns_the_same_at_any_frame_rate() {
     );
     let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());
-    let at = hover_point(Layout::new(h.screen(), PIXELS_PER_POINT).figure);
+    let at = hover_point(Layout::new(h.screen(), PIXELS_PER_POINT).field);
     for _ in 0..10 {
         let _ = h.frame(&mut app, vec![Event::PointerMoved(at)]);
     }
@@ -850,6 +863,32 @@ fn mock_hover_inspector_bodies_read_1_2_3() {
     assert_eq!(texts, ["1", "2", "3"]);
     rejects("bodies labelled 0-based", || {
         check(&["0".to_owned(), "1".to_owned(), "2".to_owned()])
+    });
+}
+
+/// Pass criterion, written before the run: a pointer on the canvas beside the square field, where the figure draws more
+/// of the plane, sends a hover whose `s` is outside `[0, 1]` and which the snapshot carries; the same pointer, filtered
+/// by the field as before, sends none.
+#[test]
+fn mock_hover_reads_the_plane_the_figure_draws_beside_the_field() {
+    let mut app = mock_app();
+    let mut h = headless();
+    let _ = h.frame(&mut app, Vec::new());
+    let layout = Layout::new(h.screen(), PIXELS_PER_POINT);
+    assert!(
+        layout.field.min.x > layout.figure.min.x + 10.0,
+        "room beside the field"
+    );
+    let at = pos2(layout.figure.min.x + 5.0, layout.field.center().y);
+    assert!(layout.figure.contains(at) && !layout.field.contains(at));
+    let _ = h.frame(&mut app, vec![Event::PointerMoved(at)]);
+    for _ in 0..2 {
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    let hover = app.snapshot().render.hover.at;
+    assert!(hover.is_some_and(|[s, _]| s < 0.0), "{hover:?}");
+    rejects("a hover that stops at the field", || {
+        assert!(figure_point(layout.field, layout.field, Some(at), true).is_some())
     });
 }
 

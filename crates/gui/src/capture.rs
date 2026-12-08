@@ -464,10 +464,10 @@ pub fn shoot_case(
             Step::ShiftArrowUp => frames.extend(key(Key::ArrowUp, Modifiers::SHIFT)),
             Step::ShiftArrowRight => frames.extend(key(Key::ArrowRight, Modifiers::SHIFT)),
             Step::Lock => {
-                frames.push(vec![Event::PointerMoved(lock_point(layout.figure))]);
+                frames.push(vec![Event::PointerMoved(lock_point(layout.field))]);
                 frames.extend(key(Key::K, Modifiers::NONE));
             }
-            Step::Hover => frames.push(vec![Event::PointerMoved(hover_point(layout.figure))]),
+            Step::Hover => frames.push(vec![Event::PointerMoved(hover_point(layout.field))]),
             Step::Alt1 => frames.extend(key(Key::Num1, Modifiers::ALT)),
             Step::Space => frames.extend(key(Key::Space, Modifiers::NONE)),
             Step::RaiseWarning => app.side().engine().raise_warning(),

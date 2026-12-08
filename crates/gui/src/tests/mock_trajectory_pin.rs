@@ -117,7 +117,7 @@ fn panel_shows(h: &mut Headless, app: &mut App<MockSide>, sample: &Sample, tab: 
 #[test]
 fn mock_trajectory_pin_a_click_pins_and_hover_never_replaces_it() {
     let (mut app, mut h, layout) = app();
-    let f = layout.figure;
+    let f = layout.field;
     let (a, b) = (at(f, 0.57, 0.55), at(f, 0.3, 0.4));
     let plane = app.snapshot().sim.plane.clone();
     point_at(&mut h, &mut app, a);
@@ -173,7 +173,7 @@ fn mock_trajectory_pin_a_click_pins_and_hover_never_replaces_it() {
 #[test]
 fn mock_trajectory_pin_holds_the_ic_through_a_pan_a_zoom_and_a_slice_edit() {
     let (mut app, mut h, layout) = app();
-    let f = layout.figure;
+    let f = layout.field;
     let a = at(f, 0.57, 0.55);
     click_at(&mut h, &mut app, a);
     let want = pinned(&app).expect("pinned");
@@ -216,7 +216,7 @@ fn mock_trajectory_pin_holds_the_ic_through_a_pan_a_zoom_and_a_slice_edit() {
 #[test]
 fn mock_trajectory_pin_another_click_moves_it_and_unpin_follows_the_cursor() {
     let (mut app, mut h, layout) = app();
-    let f = layout.figure;
+    let f = layout.field;
     let plane = app.snapshot().sim.plane.clone();
     let (a, b, c) = (at(f, 0.57, 0.55), at(f, 0.3, 0.4), at(f, 0.7, 0.2));
     click_at(&mut h, &mut app, a);
@@ -257,7 +257,7 @@ fn mock_trajectory_pin_another_click_moves_it_and_unpin_follows_the_cursor() {
 #[test]
 fn mock_trajectory_pin_unpinned_the_panel_keeps_the_last_sample() {
     let (mut app, mut h, layout) = app();
-    let f = layout.figure;
+    let f = layout.field;
     let plane = app.snapshot().sim.plane.clone();
     assert!(frame_texts(&mut h, &mut app).iter().any(|t| t == NO_SAMPLE));
     let a = at(f, 0.57, 0.55);
@@ -284,7 +284,7 @@ fn mock_trajectory_pin_unpinned_the_panel_keeps_the_last_sample() {
 #[test]
 fn mock_trajectory_pin_a_drag_pans_and_does_not_pin() {
     let (mut app, mut h, layout) = app();
-    let a = at(layout.figure, 0.57, 0.55);
+    let a = at(layout.field, 0.57, 0.55);
     let z0 = app.snapshot().sim.plane.z0;
     let button = |pos, pressed| Event::PointerButton {
         pos,
@@ -320,7 +320,7 @@ fn p_in(mode: KeyMode, over: bool) -> Option<Sample> {
     assert_eq!(app.view.focus.path, [FIGURE]);
     assert_eq!(app.view.focus.mode, mode);
     let pos = if over {
-        at(layout.figure, 0.57, 0.55)
+        at(layout.field, 0.57, 0.55)
     } else {
         layout.trajectory.center()
     };
@@ -336,7 +336,7 @@ fn p_in(mode: KeyMode, over: bool) -> Option<Sample> {
 fn mock_trajectory_pin_p_pins_over_the_figure_in_either_mode() {
     let (app, _, layout) = app();
     let plane = app.snapshot().sim.plane.clone();
-    let want = sample_at(&plane, coords(layout.figure, at(layout.figure, 0.57, 0.55)));
+    let want = sample_at(&plane, coords(layout.field, at(layout.field, 0.57, 0.55)));
     let nav = p_in(KeyMode::Navigation, true);
     let interact = p_in(KeyMode::Interaction, true);
     let check = |nav: &Option<Sample>, interact: &Option<Sample>| {
@@ -358,7 +358,7 @@ fn mock_trajectory_pin_p_pins_over_the_figure_in_either_mode() {
 #[test]
 fn mock_trajectory_pin_plus_and_space_keep_the_shown_sample() {
     let (mut app, mut h, layout) = app();
-    let f = layout.figure;
+    let f = layout.field;
     let plane = app.snapshot().sim.plane.clone();
     // Unpinned: + with the mouse keeps the last sample hovered, the pointer having left the figure for it.
     let a = at(f, 0.57, 0.55);
@@ -537,7 +537,7 @@ fn mock_trajectory_pin_kept_tabs_join_the_keys_after_the_first() {
     });
     // In the app: Enter on #1 shows it, as its click; the tab's widget is placed.
     let (mut app, mut h, layout) = app();
-    point_at(&mut h, &mut app, at(layout.figure, 0.57, 0.55));
+    point_at(&mut h, &mut app, at(layout.field, 0.57, 0.55));
     app.view.focus.path = vec![FIGURE.to_owned()];
     press(&mut h, &mut app, Key::Space, NONE);
     let _ = h.frame(&mut app, Vec::new());
@@ -816,13 +816,13 @@ mod trajectory_views {
 
     /// The point of the figure at the chart's `(s, t)`, `t` Y-up (chart_decoder_contract Part 3).
     fn fig([s, t]: [f32; 2]) -> Pos2 {
-        let f = layout().figure;
+        let f = layout().field;
         egui::pos2(f.min.x + f.width() * s, f.max.y - f.height() * t)
     }
 
     /// One figure pixel, in chart units.
     fn pixel() -> f64 {
-        1.0 / f64::from(layout().figure.width() * PIXELS_PER_POINT)
+        1.0 / f64::from(layout().field.width() * PIXELS_PER_POINT)
     }
 
     fn near(at: [f64; 2], want: [f32; 2]) -> bool {
@@ -956,7 +956,7 @@ mod trajectory_views {
         let mut rig = Rig::new();
         rig.click(fig(A));
         let before = rig.pin_sample().expect("the click did not pin");
-        let f = layout().figure;
+        let f = layout().field;
         // A pan: one drag on the figure, which pans (a SetField on z₀) and does not move the pin.
         let z0 = rig.snap().sim.plane.z0;
         rig.drag(fig(B), fig(B) + egui::vec2(60.0, -40.0), 6);

@@ -250,7 +250,7 @@ fn labels_and_values_what_helps_is_a_hover_tip() {
     });
     let badge = centre_of(&mut h, &mut app, crate::explore::lock::UNLOCKED);
     check_tip(&mut h, &mut app, badge, crate::explore::lock::LOCK_TIP);
-    let _ = hovered_texts(&mut h, &mut app, hover_point(layout.figure));
+    let _ = hovered_texts(&mut h, &mut app, hover_point(layout.field));
     let listen = app
         .keyboard
         .place_of(crate::explore::trajectory::LISTEN)

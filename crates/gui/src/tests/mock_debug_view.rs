@@ -496,6 +496,8 @@ mod debug_view_entry {
 
     /// A region past the shown rect, left of it.
     const PAST: [f32; 4] = [-0.5, -0.5, 0.0, 1.5];
+    /// A region left of everything the figure draws: the figure shows the field from `s` ≈ −0.06 at the default window.
+    const PAST_THE_FIGURE: [f32; 4] = [-0.5, -0.5, -0.1, 1.5];
     /// A region inside `[0,1]²`.
     const INSIDE: [f32; 4] = [0.4, 0.4, 0.6, 0.6];
 
@@ -522,7 +524,7 @@ mod debug_view_entry {
 
     /// The shown figure's rect in physical pixels, unrounded: `[x0, y0, x1, y1]`, rows from the top.
     fn shown_f() -> [f64; 4] {
-        let r = layout().figure;
+        let r = layout().field;
         [r.min.x, r.min.y, r.max.x, r.max.y].map(|v| f64::from(v * PIXELS_PER_POINT))
     }
 
@@ -840,7 +842,8 @@ mod debug_view_entry {
 
     /// The legend with the debug view on counts, under "forbidden (chart)", the flagged region's pixels in the window,
     /// which the presentation capture draws as the clear colour (F3 off: the figure is the whole window, and the stand-in
-    /// alone draws no clear pixel); 0 with the layer shown, the region being past the shown rect, and 0 with no region.
+    /// alone draws no clear pixel); 0 with the layer shown, the region being left of everything the figure draws, and 0
+    /// with no region.
     #[test]
     fn legend_counts_the_flagged_pixels() {
         let canvas = canvas();
@@ -859,7 +862,7 @@ mod debug_view_entry {
         settle(&mut h, &mut app);
         check_debug(&app.snapshot().legend, 0, figure);
 
-        canvas.flag_invalid(PAST);
+        canvas.flag_invalid(PAST_THE_FIGURE);
         let (mut app, mut h) = app_on(Some(canvas.clone()));
         press(&mut h, &mut app, Key::F3, Modifiers::NONE);
         let shot = render_frame(&canvas, &mut app, &mut h);

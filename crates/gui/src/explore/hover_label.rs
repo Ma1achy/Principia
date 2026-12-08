@@ -42,11 +42,19 @@ pub fn hover_edit(at: Option<[f64; 2]>) -> SetField {
     }
 }
 
-/// The figure point `(s, t)` of the pointer at `pointer`, if it is over `figure` and no layer above the figure's takes
-/// it: `over_figure` says whether the layer under the pointer is the figure's.
-pub fn figure_point(figure: Rect, pointer: Option<Pos2>, over_figure: bool) -> Option<[f64; 2]> {
-    let pos = pointer.filter(|p| over_figure && figure.contains(*p))?;
-    let (s, t) = crate::explore::manifold_view::navigate::figure_coords(figure, pos);
+/// The field point `(s, t)` of the pointer at `pointer`, if it is over the `canvas` and no layer above the figure's
+/// takes it: `over_figure` says whether the layer under the pointer is the figure's. The canvas can be larger than the
+/// square `field` that holds `[0, 1]²`, and the plane it shows past that square hovers like the rest: `(s, t)` is read
+/// in `field` and may lie outside `[0, 1]`. Don't test `field.contains`: that kills the hover on every drawn pixel
+/// beside the square.
+pub fn figure_point(
+    canvas: Rect,
+    field: Rect,
+    pointer: Option<Pos2>,
+    over_figure: bool,
+) -> Option<[f64; 2]> {
+    let pos = pointer.filter(|p| over_figure && canvas.contains(*p))?;
+    let (s, t) = crate::explore::manifold_view::navigate::figure_coords(field, pos);
     Some([s, t])
 }
 
