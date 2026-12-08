@@ -457,8 +457,10 @@ impl FieldBackend for Probe {
         self.entered.fetch_add(1, SeqCst);
         self.active.fetch_add(1, SeqCst);
         let out = loop {
+            // Don't call `self.stored` here: it ignores `cancel`, and dropping the service joins its worker, so a pass in
+            // flight at the end of a test would block that drop until the whole field was computed.
             if !self.hold.load(SeqCst) {
-                break self.stored(sim, size).map(Some);
+                break Cpu.stored_until(sim, size, cancel);
             }
             if cancel.is_set() {
                 self.stopped.fetch_add(1, SeqCst);
@@ -859,6 +861,137 @@ fn device_app(value: &str, probe: &Arc<Probe>) -> (App<RealSide>, crate::headles
     (app, h)
 }
 
+/// A watchdog for a test's blocking calls that have no deadline of their own, such as dropping a service whose worker
+/// is mid-pass: unless disarmed (dropped) within `limit`, `on_expiry` runs with the message, and the test process's
+/// default is to print it and abort, so a hang fails in seconds with a reason instead of holding a CI shard.
+struct Deadline {
+    disarm: Option<std::sync::mpsc::Sender<()>>,
+    watcher: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Deadline {
+    fn arm(what: &'static str, limit: Duration) -> Self {
+        Self::arm_with(what, limit, |message| {
+            eprintln!("{message}");
+            std::process::abort();
+        })
+    }
+
+    fn arm_with(
+        what: &'static str,
+        limit: Duration,
+        on_expiry: impl FnOnce(String) + Send + 'static,
+    ) -> Self {
+        let (disarm, armed) = std::sync::mpsc::channel::<()>();
+        let watcher = std::thread::spawn(move || {
+            if armed.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                on_expiry(format!("{what}: still blocked after {limit:?}"));
+            }
+        });
+        Self {
+            disarm: Some(disarm),
+            watcher: Some(watcher),
+        }
+    }
+}
+
+impl Drop for Deadline {
+    fn drop(&mut self) {
+        drop(self.disarm.take());
+        if let Some(watcher) = self.watcher.take() {
+            let _ = watcher.join();
+        }
+    }
+}
+
+/// A backend whose pass ignores its cancel until `released`: what a hung pass looks like to the service's drop.
+#[derive(Default)]
+struct Stuck {
+    entered: std::sync::atomic::AtomicBool,
+    released: std::sync::atomic::AtomicBool,
+}
+
+impl FieldBackend for Stuck {
+    fn field(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        size: [usize; 2],
+    ) -> Result<Field, engine::field::FieldError> {
+        Cpu.field(sim, size)
+    }
+
+    fn stored(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        size: [usize; 2],
+    ) -> Result<Stored, engine::field::FieldError> {
+        Cpu.stored(sim, size)
+    }
+
+    fn stored_until(
+        &self,
+        _sim: &engine::contract::sim_config::SimConfig,
+        _size: [usize; 2],
+        _cancel: &Cancel,
+    ) -> Result<Option<Stored>, engine::field::FieldError> {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.entered.store(true, SeqCst);
+        while !self.released.load(SeqCst) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        Ok(None)
+    }
+}
+
+/// Whether the watchdog fires while a service is dropped over a pass that ignores its cancel; a helper frees the pass
+/// after the limit so the drop always returns.
+fn drop_over_stuck_pass_fires(arm: bool) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    let backend = Arc::new(Stuck::default());
+    let service = FieldService::new(backend.clone());
+    let (sim, _) = start();
+    service.restart(&sim, [N, N]);
+    let end = Instant::now() + Duration::from_secs(60);
+    while !backend.entered.load(SeqCst) {
+        assert!(Instant::now() < end, "the pass never began");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = fired.clone();
+    let watch = arm.then(|| {
+        Deadline::arm_with(
+            "the service's drop",
+            Duration::from_millis(300),
+            move |_| {
+                flag.store(true, SeqCst);
+            },
+        )
+    });
+    let freed = backend.clone();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1200));
+        freed.released.store(true, SeqCst);
+    });
+    drop(service);
+    drop(watch);
+    release.join().expect("the release thread");
+    fired.load(SeqCst)
+}
+
+#[test]
+fn a_service_dropped_over_a_pass_that_will_not_stop_trips_the_deadline() {
+    assert!(
+        drop_over_stuck_pass_fires(true),
+        "the deadline did not fire while the drop was blocked"
+    );
+    rejects("no deadline armed", || {
+        assert!(
+            drop_over_stuck_pass_fires(false),
+            "the deadline did not fire while the drop was blocked"
+        )
+    });
+}
+
 /// Clicks the prompt's OK button, found by its accessible name.
 fn click_ok(app: &mut App<RealSide>, h: &mut crate::headless::Headless) {
     let output = h.frame(app, Vec::new());
@@ -920,6 +1053,8 @@ fn check_prompt_and_gate() {
 
 #[test]
 fn the_prompt_shows_on_the_cpu_tier_and_nothing_computes_before_its_ok() {
+    // Every app here is dropped with a pass possibly in flight; a drop that waits on one fails by this deadline.
+    let _deadline = Deadline::arm("the prompt test", Duration::from_secs(240));
     check_prompt_and_gate();
     rejects("a side that is not held under the prompt", || {
         let probe = Arc::new(Probe::default());
