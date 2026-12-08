@@ -38,8 +38,7 @@ use validation::negative_control;
 use validation::spawn::{write_executable, Spawn};
 use yaml_rust2::{Yaml, YamlLoader};
 
-#[path = "../../crates/validation/tests/support/scratch.rs"]
-mod scratch;
+use crate::scratch;
 use scratch::Scratch;
 
 const SCRIPT: &str = ".github/scripts/win_retry.py";

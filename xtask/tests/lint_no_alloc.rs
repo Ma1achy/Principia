@@ -10,8 +10,7 @@ use std::process::Command;
 use validation::negative_control;
 use xtask::lint_no_alloc::{check, run, scan, Finding};
 
-#[path = "../../crates/validation/tests/support/scratch.rs"]
-mod scratch;
+use crate::scratch;
 use scratch::Scratch;
 
 /// The lint finds nothing under `root`.
@@ -266,10 +265,12 @@ fn lint_no_alloc_ci_runner_runs_the_lint() {
         (runner.run)().expect("the lint passes on this workspace");
         return;
     }
+    // The module path from the test binary's root names the test to the child: libtest filters on it.
+    let test = module_path!().split_once("::").map_or("", |(_, m)| m);
     let out = Command::new(std::env::current_exe().expect("the test binary"))
         .args([
             "--exact",
-            "lint_no_alloc_ci_runner_runs_the_lint",
+            &format!("{test}::lint_no_alloc_ci_runner_runs_the_lint"),
             "--nocapture",
             "--test-threads=1",
         ])

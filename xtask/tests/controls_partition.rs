@@ -17,8 +17,7 @@ use validation::spawn::Spawn;
 use xtask::ci::{run_partition, Runner};
 use xtask::controls::{shard_of, Partition, IN_CI_WORKSPACE};
 
-#[path = "support/stand_in.rs"]
-mod stand_in;
+use crate::stand_in_support as stand_in;
 
 /// The canned listing: 40 tests in two targets' modules, each with its control.
 fn listing() -> String {

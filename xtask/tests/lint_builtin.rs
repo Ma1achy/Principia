@@ -10,8 +10,7 @@ use std::path::Path;
 use validation::negative_control;
 use xtask::lint_builtin::{check, Finding};
 
-#[path = "../../crates/validation/tests/support/scratch.rs"]
-mod scratch;
+use crate::scratch;
 use scratch::Scratch;
 
 /// The lint finds nothing under `root`.

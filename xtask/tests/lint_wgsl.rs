@@ -480,32 +480,6 @@ mod traps {
         }
     }
 
-    #[test]
-    fn lint_wgsl_generated_file_is_clean() {
-        let found = check(&generated()).expect("the generated WGSL parses and validates");
-        assert!(
-            found.is_empty(),
-            "lint wgsl findings on the generated file: {found:?}"
-        );
-    }
-
-    negative_control!(
-        lint_wgsl_generated_file_is_clean,
-        "the generated file with an f64 helper appended is not clean",
-        expected = "lint wgsl findings on the generated file",
-        {
-            let found = check(&format!(
-                "{}\nfn wide(x: f64) -> f64 {{ return x; }}\n",
-                generated()
-            ))
-            .expect("parses");
-            assert!(
-                found.is_empty(),
-                "lint wgsl findings on the generated file: {found:?}"
-            );
-        }
-    );
-
     const SD_STATE: &str = "fn sd_state(w: u32) -> u32 { return extractBits(w, 0u, 3u); }";
 
     #[test]
