@@ -18,6 +18,7 @@
 
 use super::cache::{TileCache, TileKey};
 use super::{QuadAddress, Tile};
+use crate::contract::quality::DeviceTier;
 use crate::contract::sim_config::SimConfig;
 use crate::field::{Field, Outcome, Record, Stored};
 use crate::field_service::Body;
@@ -149,19 +150,20 @@ fn keep(first: i32, count: u32, centre: i32, keep: u32) -> (i32, u32) {
     (lo as i32, keep)
 }
 
-/// The cells of `order` whose tile `cache` does not hold, in order, each with its tile and the key it is cached under:
-/// what is left to compute. Looking tiles up changes no tile's recency.
+/// The cells of `order` whose tile `cache` does not hold as computed on `backend`, in order, each with its tile and the
+/// key it is cached under: what is left to compute. Looking tiles up changes no tile's recency.
 pub fn missing(
     order: &[QuadAddress],
     anchor: &SimConfig,
     n: usize,
+    backend: DeviceTier,
     cache: &TileCache,
 ) -> Vec<(Tile, TileKey)> {
     order
         .iter()
         .map(|&address| {
             let tile = Tile { address, n };
-            (tile, TileKey::new(anchor, &tile))
+            (tile, TileKey::new(anchor, &tile).on(backend))
         })
         .filter(|(_, key)| !cache.contains(key))
         .collect()

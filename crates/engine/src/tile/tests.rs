@@ -680,6 +680,10 @@ fn check_key_fields(make: &dyn Fn() -> TileCache) {
         ),
     ));
     others.push(("N".into(), TileKey::new(&sim(2.0), &Tile { n: 16, ..tile })));
+    others.push((
+        "the backend".into(),
+        held.clone().on(crate::contract::quality::DeviceTier::Gpu),
+    ));
     for (what, other) in &others {
         assert!(cache.get(other).is_none(), "a key differing in {what} hits");
         assert!(cache.contains(&held), "the entry went when {what} missed");
@@ -726,6 +730,13 @@ mod key_controls {
         "a cache that ignores N",
         expected = "a key differing in N hits",
         check_key_fields(&|| TileCache::faulty(1 << 20, Fault::IgnoreN))
+    );
+
+    validation::negative_control!(
+        a_key_differing_in_any_one_field_misses_backend,
+        "a cache that ignores the backend",
+        expected = "a key differing in the backend hits",
+        check_key_fields(&|| TileCache::faulty(1 << 20, Fault::IgnoreBackend))
     );
 }
 
@@ -845,6 +856,7 @@ validation::negative_control!(
 // ---- The grid. -----------------------------------------------------------------------------------------------------
 
 use super::grid::{assemble, missing, Grid};
+use crate::contract::quality::DeviceTier;
 
 /// The rectangle of the cells' union and the cells' own, as a list of addresses gives them.
 fn check_tiles_the_view(cells_of: &dyn Fn([f64; 4], u32) -> Vec<QuadAddress>) {
@@ -1099,6 +1111,9 @@ validation::negative_control!(
 
 // ---- A pan reuses the tiles it still shows; centre first. ----------------------------------------------------------
 
+type BackendLister =
+    dyn Fn(&[QuadAddress], &SimConfig, usize, DeviceTier, &TileCache) -> Vec<(Tile, TileKey)>;
+
 type Lister = dyn Fn(&[QuadAddress], &SimConfig, usize, &TileCache) -> Vec<(Tile, TileKey)>;
 
 fn centre_distance(a: QuadAddress, centre: [f64; 2]) -> f64 {
@@ -1169,9 +1184,11 @@ fn check_pan_reuses(lister: &Lister) {
 
 #[test]
 fn a_pan_by_a_tile_reuses_the_overlapping_tiles() {
-    check_pan_reuses(&missing);
+    check_pan_reuses(&|order, anchor, n, cache| missing(order, anchor, n, DeviceTier::Cpu, cache));
     rejects("a lister that ignores the cache", || {
-        check_pan_reuses(&|order, anchor, n, _| missing(order, anchor, n, &TileCache::default()))
+        check_pan_reuses(&|order, anchor, n, _| {
+            missing(order, anchor, n, DeviceTier::Cpu, &TileCache::default())
+        })
     });
 }
 
@@ -1180,7 +1197,59 @@ validation::negative_control!(
     a_pan_by_a_tile_reuses_the_overlapping_tiles,
     "a lister that ignores the cache computes the overlapping tiles again",
     expected = "recompute",
-    check_pan_reuses(&|order, anchor, n, _| missing(order, anchor, n, &TileCache::default()))
+    check_pan_reuses(&|order, anchor, n, _| missing(
+        order,
+        anchor,
+        n,
+        DeviceTier::Cpu,
+        &TileCache::default()
+    ))
+);
+
+// ---- A tile is held per backend. -----------------------------------------------------------------------------------
+
+/// Nine tiles computed on the CPU are all still to compute on the GPU: `lister` is asked for the GPU's.
+fn check_backend_tiles_are_distinct(lister: &BackendLister) {
+    let backend = Counting(Default::default());
+    let mut cache = TileCache::default();
+    let (n, anchor) = (4, sim(2.0));
+    let order = Grid::covering([0.0, 0.0, 3.0, 3.0], 0, usize::MAX).cells();
+    for (tile, key) in lister(&order, &anchor, n, DeviceTier::Cpu, &cache) {
+        let stored = backend
+            .stored(&tile.sim(&anchor), tile.size())
+            .expect("a pass");
+        cache.insert(key, Body::Stored(stored));
+    }
+    assert!(
+        lister(&order, &anchor, n, DeviceTier::Cpu, &cache).is_empty(),
+        "the CPU's tiles are held"
+    );
+    let todo = lister(&order, &anchor, n, DeviceTier::Gpu, &cache);
+    assert_eq!(
+        todo.len(),
+        9,
+        "backend: {} of nine tiles are left to compute on the GPU after the CPU's were held",
+        todo.len()
+    );
+}
+
+#[test]
+fn a_tile_computed_on_one_backend_is_still_to_compute_on_the_other() {
+    check_backend_tiles_are_distinct(&missing);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_tile_computed_on_one_backend_is_still_to_compute_on_the_other,
+    "a lister that asks for the CPU's tiles whatever the backend",
+    expected = "backend",
+    check_backend_tiles_are_distinct(&|order, anchor, n, _, cache| missing(
+        order,
+        anchor,
+        n,
+        DeviceTier::Cpu,
+        cache
+    ))
 );
 
 fn check_centre_first(order_of: &dyn Fn(&Grid, [f64; 2]) -> Vec<QuadAddress>) {
@@ -1212,7 +1281,13 @@ fn check_centre_first(order_of: &dyn Fn(&Grid, [f64; 2]) -> Vec<QuadAddress>) {
         ),
     ] {
         let mut cache = TileCache::default();
-        let (computed, centre) = fill(&missing, order_of, &backend, &mut cache, view);
+        let (computed, centre) = fill(
+            &|o, a, n, c| missing(o, a, n, DeviceTier::Cpu, c),
+            order_of,
+            &backend,
+            &mut cache,
+            view,
+        );
         assert_eq!(
             computed[0], held,
             "nearest: the first tile computed is not the one holding the centre"

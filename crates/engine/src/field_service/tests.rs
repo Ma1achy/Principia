@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 
 use super::{Body, FieldKey, FieldService, Frame, JobError};
 use crate::contract::interface::EngineInterface;
+use crate::contract::quality::DeviceTier;
 use crate::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState};
 use crate::contract::set_field::{Edit, RenderField, SetField};
 use crate::contract::sim_config::{Horizon, SimConfig, Window};
@@ -660,13 +661,7 @@ fn check_taken_frame_goes_stale(service: FieldService) {
     let a = view(4.0);
     service.request(&a, SMALL);
     let frame = service.wait_frame(WAIT).expect("a frame");
-    assert_eq!(
-        frame.key,
-        FieldKey {
-            sim: a,
-            size: SMALL
-        }
-    );
+    assert_eq!(frame.key, FieldKey::new(&a, SMALL, DeviceTier::Cpu));
     assert!(
         service.is_current(&frame),
         "a frame of the key asked is current"
@@ -737,13 +732,7 @@ fn check_refusal_is_typed(refuse: bool) {
         service.drain().is_empty(),
         "a refused key delivered a frame"
     );
-    assert_eq!(
-        failure.key,
-        FieldKey {
-            sim: a,
-            size: SMALL
-        }
-    );
+    assert_eq!(failure.key, FieldKey::new(&a, SMALL, DeviceTier::Cpu));
     assert!(matches!(failure.error, JobError::Refused(_)), "{failure}");
 }
 

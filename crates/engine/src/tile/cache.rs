@@ -19,6 +19,7 @@
 use ledger::constants::TILE_CACHE_BYTES;
 
 use super::{QuadAddress, Tile};
+use crate::contract::quality::DeviceTier;
 use crate::contract::sim_config::{SimConfig, Window};
 use crate::field::{Outcome, Record};
 use crate::field_service::Body;
@@ -35,10 +36,13 @@ pub struct TileKey {
     pub address: QuadAddress,
     /// The texels across and up.
     pub n: usize,
+    /// The dispatch that computed it: a CPU tile and a GPU tile of one key are two entries, each f32 on its own
+    /// arithmetic.
+    pub dispatch: DeviceTier,
 }
 
 impl TileKey {
-    /// The key of `tile` computed under `anchor`.
+    /// The key of `tile` computed under `anchor`, on the CPU.
     pub fn new(anchor: &SimConfig, tile: &Tile) -> Self {
         let mut sim = anchor.clone();
         sim.chart.window = Window::SQUARE;
@@ -46,7 +50,14 @@ impl TileKey {
             sim,
             address: tile.address,
             n: tile.n,
+            dispatch: DeviceTier::Cpu,
         }
+    }
+
+    /// The same tile as computed by `dispatch`.
+    pub fn on(mut self, dispatch: DeviceTier) -> Self {
+        self.dispatch = dispatch;
+        self
     }
 }
 
@@ -101,6 +112,8 @@ pub enum Fault {
     IgnoreAddress,
     /// A lookup ignores `N`.
     IgnoreN,
+    /// A lookup ignores the backend.
+    IgnoreBackend,
     /// A body is stored whole or not.
     StorePartial,
     /// A lookup does not make the tile the most recent.
@@ -158,6 +171,7 @@ impl TileCache {
             (self.fault(Fault::IgnoreSim) || entry.key.sim == key.sim)
                 && (self.fault(Fault::IgnoreAddress) || entry.key.address == key.address)
                 && (self.fault(Fault::IgnoreN) || entry.key.n == key.n)
+                && (self.fault(Fault::IgnoreBackend) || entry.key.dispatch == key.dispatch)
         }
         #[cfg(not(feature = "controls"))]
         {
