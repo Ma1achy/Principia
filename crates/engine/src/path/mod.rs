@@ -18,17 +18,23 @@
 //!   exact, an end itself a blend; its segment ([`Segment::blend`]) runs the share from `A` to `B`, and a pan, zoom
 //!   or turn of a blend view reaches both ends.
 //!
-//! **The fence** (R-863): the families are today's operations, R-474's tilt of a latent view (TASK-M2-64) and the
-//! state blend (TASK-M2-90). The plane rotation, several fields eased together, alignment and retiming are typed and refuse to be shown
-//! ([`PathError::NotBuilt`]) until their stage builds them; no special case is an if-branch outside a family.
+//! **The arms.** The families are today's operations, the tilt of a latent view, the state blend
+//! and, stage 4's, the plane rotation ([`plane`]) and the window ease. A blend's timing and content are
+//! stage 4's: its re-timing table ([`retime`]), its alignment ([`align`]) and its frame flags ([`flags`]); the planner's
+//! row is [`plan`]. No special case is an if-branch outside a family.
 
+pub mod align;
 pub mod anchor;
 pub mod blend;
 pub mod curved;
 pub mod family;
+pub mod flags;
 pub mod leaf;
 pub mod lock;
+pub mod plan;
+mod plane;
 pub(crate) mod record;
+mod retime;
 pub mod saved;
 pub mod saved_tilt;
 pub mod stop;
@@ -45,7 +51,9 @@ pub use crate::contract::sim_config::TiltMap;
 pub use curved::{centre_u0, held_k, CurvedTilt, Pivot, SliderSpan, LATENT_SPAN, NU0_SPAN};
 pub use family::{oblique, tilt_tangent, tilt_vector, Constructor};
 pub use lock::{hold_plane, hold_window, ChartLock, Held, Pivoted, Placed};
+pub use plane::{geodesic, geodesic_with, AngleRule};
 pub use record::{Align, FrameRecord, RECORD_VERSION};
+pub use retime::{chord_lengths, probe_grid, spread, Retime, KNOTS, PROBE_SIDE};
 pub use saved::Saved;
 pub use stop::{Gate, Numbers};
 pub use tilt::{latent_basis, share, LatentFrame, Strip, TiltSpec};
@@ -57,6 +65,9 @@ use crate::contract::sim_config::{Latent, Plane, SimConfig, Window};
 use crate::lock::{point, LockError, Nearest};
 use crate::lookup::Tolerances;
 use crate::nav::{BasisVector, NavError};
+
+/// A re-timing table on a segment that is not the blend's.
+const NOT_THE_BLEND: PathError = PathError::Refused("only the blend takes a re-timing table");
 
 /// Why a path gives no segment or no frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -555,7 +566,9 @@ pub enum Family {
     },
     /// Save view as chart: the same pixels, another map.
     Commit,
-    /// Several fields eased together on one `s` (export contract Part 3): not built.
+    /// Several window fields eased together on one `s` (export contract Part 3): `z₀` componentwise, the zoom
+    /// log-lerped, the basis along the Grassmannian geodesic, a kernel map's window centre componentwise and its
+    /// half-widths log-lerped ([`plane::eased`]); `B` stored. [`Segment::window_ease`].
     WindowEase,
     /// R-474's tilt of a latent view (Tip as sheet or Lean each axis, one target or two): the basis
     /// ``latent_basis`` gives on the frame `(e_a, e_b)` at the scale `σ`, `(τ₁, τ₂, γ)` lerped from
@@ -599,7 +612,8 @@ pub enum Family {
         /// The map, the targets and the spans.
         tilt: CurvedTilt,
     },
-    /// § 17.7's geodesic between two planes: not built.
+    /// § 17.7's geodesic between two latent planes, the in-plane rotation and scale eased on the same `s`, `B` stored
+    /// ([`plane::geodesic`]; [`Segment::plane_rotation`]).
     PlaneRotation,
     /// The state blend, its path named ([`Segment::blend`]): `B` stored, the interior the blend chart at `s`.
     Blend(BlendPath),
@@ -654,6 +668,7 @@ pub struct Segment {
     family: Family,
     edits: Vec<SetField>,
     timing: Timing,
+    align: Option<Align>,
 }
 
 /// `s` canonicalised: `−0` is `+0`, so one frame has one record; NaN and `s` outside `[0, 1]` are refused.
@@ -691,6 +706,7 @@ impl Segment {
             family,
             edits,
             timing: Timing::default(),
+            align: None,
         }
     }
 
@@ -780,14 +796,12 @@ impl Segment {
                 about_pin(a, tilt.basis(at, *lean, *x, *y)?)
             }
             Family::Stopped { .. } => {
-                if self.timing.retime.is_some() {
-                    return Err(PathError::NotBuilt("retiming"));
-                }
                 return Ok(Numbers::of(a).along(Numbers::of(&self.b), s).into(&self.b));
             }
             Family::Cut { .. } | Family::Commit => return Ok(a.clone()),
-            Family::WindowEase => return Err(PathError::NotBuilt("several fields eased together")),
-            Family::PlaneRotation => return Err(PathError::NotBuilt("the plane rotation")),
+            Family::WindowEase | Family::PlaneRotation => {
+                return plane::eased(a, &self.b, s, &self.family)
+            }
             Family::Blend(_) | Family::Turn { .. } | Family::Slide { .. } => {
                 unreachable!("a blend's frame is blend_frame's")
             }
@@ -795,9 +809,6 @@ impl Segment {
                 return Err(PathError::WrongMap)
             }
         };
-        if self.timing.retime.is_some() {
-            return Err(PathError::NotBuilt("retiming"));
-        }
         let view = View {
             map: a.map.clone(),
             sim: apply(&a.sim, &edits),
@@ -818,13 +829,6 @@ impl Segment {
     /// The frame at `0 < s < 1` where the segment is a blend's, `None` elsewhere: the blend chart at `s`
     /// ([`Family::Blend`]), or an edit of a blend view, a pan, zoom or turn at its scaled parameter reaching both ends.
     fn blend_frame(&self, s: f64) -> Result<Option<View>, PathError> {
-        let blended = matches!(
-            self.family,
-            Family::Blend(_) | Family::Turn { .. } | Family::Slide { .. }
-        ) || matches!(self.a.map, Map::Blend(_));
-        if blended && self.timing.retime.is_some() {
-            return Err(PathError::NotBuilt("retiming"));
-        }
         let blend = match (&self.family, &self.a.map) {
             (Family::Slide { path, track }, _) => {
                 let at = s * track.end();
@@ -837,10 +841,11 @@ impl Segment {
                 )?)));
             }
             (Family::Blend(path), _) => {
-                return Ok(Some(View::blend(blend::Blend::new(
-                    self.a.clone(),
-                    self.b.clone(),
+                return Ok(Some(View::blend(align::blend_at(
+                    &self.a,
+                    &self.b,
                     *path,
+                    self.align.as_ref(),
                     s,
                 )?)))
             }
@@ -875,21 +880,89 @@ impl Segment {
         Ok(Some(View::blend(at)))
     }
 
-    /// The frame shown at playback fraction `u`: the frame at `s = ease(u)`. The family never sees `u`.
+    /// The frame shown at playback fraction `u`: the frame at `s = g(ease(u))`, `g` the identity without a re-timing
+    /// table. The family never sees `u`.
     pub fn at(&self, u: f64) -> Result<View, PathError> {
         let u = parameter(u)?;
-        self.frame(self.timing.easing.ease(u))
+        self.at_eased(self.timing.easing.ease(u))
     }
 
-    /// The record of the frame at `s`, by value.
-    pub fn record(&self, s: f64) -> Result<FrameRecord, PathError> {
+    /// The frame at the eased fraction `x`: the frame at the path parameter `g(x)`, `g` the segment's re-timing table.
+    /// Without one it is [`Segment::frame`]. [`PathError::Refused`] where a table is carried by a family that is not
+    /// the blend: only the blend takes `g`.
+    pub fn at_eased(&self, x: f64) -> Result<View, PathError> {
+        let x = parameter(x)?;
+        match &self.timing.retime {
+            None => self.frame(x),
+            Some(table) => {
+                if !matches!(self.family, Family::Blend(_)) {
+                    return Err(NOT_THE_BLEND);
+                }
+                self.frame(table.g(x))
+            }
+        }
+    }
+
+    /// This segment with the re-timing table of its blend (design § 17.9), read through `leaves`: a pure function of
+    /// `(A, B, path)`. [`PathError::Refused`] on a segment that is not [`Family::Blend`].
+    pub fn retimed<L: blend::Leaves>(mut self, leaves: &L) -> Result<Self, PathError> {
+        let Family::Blend(path) = self.family else {
+            return Err(NOT_THE_BLEND);
+        };
+        self.timing.retime = Some(Retime::build(
+            &self.a,
+            &self.b,
+            path,
+            self.align.as_ref(),
+            leaves,
+        )?);
+        Ok(self)
+    }
+
+    /// This segment with the alignment `t` of its blend's end `B` (design § 17.10): a frame between the ends reads `B`
+    /// at `T_s p`, `T_s = T^(1−s)`, the identity at `s = 1`. [`PathError::Refused`] on a segment that is not
+    /// [`Family::Blend`], and where an end can't be moved ([`align::moved`]). It changes the blend's frames, so a
+    /// re-timing table is built after it, never before.
+    pub fn aligned(mut self, t: Align) -> Result<Self, PathError> {
+        if !matches!(self.family, Family::Blend(_)) {
+            return Err(PathError::Refused("only the blend takes an alignment"));
+        }
+        if self.timing.retime.is_some() {
+            return Err(PathError::Refused(
+                "an alignment after the re-timing table it would change",
+            ));
+        }
+        if self.a.pin.is_some() || self.a.anchor.is_some() {
+            return Err(PathError::Refused(
+                "alignment under a lock: the anchor is the correspondence",
+            ));
+        }
+        align::moved(&self.b, &t)?;
+        self.align = Some(t);
+        Ok(self)
+    }
+
+    /// This segment aligned by the fit of `B` to `A` over the probe grid ([`align::fit`]).
+    pub fn aligned_fit<L: blend::Leaves>(self, leaves: &L) -> Result<Self, PathError> {
+        let t = align::fit(&self.a, &self.b, leaves)?;
+        self.aligned(t)
+    }
+
+    /// The alignment, if the segment carries one.
+    pub fn align(&self) -> Option<&Align> {
+        self.align.as_ref()
+    }
+
+    /// The record of the frame at the eased fraction `x`, by value: `x` itself, with the table's hash beside it where
+    /// the segment is re-timed, never `g(x)` in its place.
+    pub fn record(&self, x: f64) -> Result<FrameRecord, PathError> {
         Ok(FrameRecord {
             a: self.a.clone(),
             b: self.b.clone(),
             family: self.family.clone(),
-            s_bits: parameter(s)?.to_bits(),
-            align: None,
-            retime_hash: self.timing.retime,
+            s_bits: parameter(x)?.to_bits(),
+            align: self.align,
+            retime_hash: self.timing.retime.as_ref().map(Retime::hash),
             anchor_words: None,
         })
     }
@@ -951,6 +1024,35 @@ impl Segment {
         ))
     }
 
+    /// The geodesic between the planes of the latent views `a` and `b` (design § 17.7), which differ in their plane
+    /// alone: the frame carried along the Grassmannian geodesic with its in-plane rotation and scale eased on the same
+    /// `s`, `B` stored. [`PathError::WrongMap`] off a latent plane, [`PathError::Refused`] where the ends differ in more
+    /// than the plane or hold a lock.
+    pub fn plane_rotation(a: &View, b: &View) -> Result<Self, PathError> {
+        plane::check_ends(a, b, true)?;
+        Ok(Self::stored(a, b, Family::PlaneRotation))
+    }
+
+    /// Several window fields of `a` eased together to `b`'s on one `s` (export contract Part 3): on a latent plane the
+    /// same frame as [`Segment::plane_rotation`], on a kernel map's window its centre and log-lerped half-widths.
+    /// [`PathError::Refused`] where the ends differ in more than the window or hold a lock.
+    pub fn window_ease(a: &View, b: &View) -> Result<Self, PathError> {
+        plane::check_ends(a, b, false)?;
+        Ok(Self::stored(a, b, Family::WindowEase))
+    }
+
+    /// The segment from `a` to the stored `b` by `family`, the edits the numbers' difference.
+    fn stored(a: &View, b: &View, family: Family) -> Self {
+        Segment {
+            a: a.clone(),
+            b: b.clone(),
+            family,
+            edits: number_edits(a, b),
+            timing: Timing::default(),
+            align: None,
+        }
+    }
+
     /// The state blend from `a` to `b` on `path` (R-926 item 3, R-943): `B` stored; the frame at `0 < s < 1` the blend
     /// chart at `s`, and the ends the stored views, `s` compared exactly (§ 17.4). Either end may itself be a blend.
     pub fn blend(a: &View, b: &View, path: BlendPath) -> Self {
@@ -960,6 +1062,7 @@ impl Segment {
             family: Family::Blend(path),
             edits: Vec::new(),
             timing: Timing::default(),
+            align: None,
         }
     }
 
@@ -1015,6 +1118,7 @@ impl Segment {
                     family: Family::Slide { path, track },
                     edits: Vec::new(),
                     timing: Timing::default(),
+                    align: None,
                 };
                 Ok((seg, label))
             }
@@ -1149,6 +1253,7 @@ impl Segment {
             family,
             edits: Vec::new(),
             timing: Timing::default(),
+            align: None,
         }
     }
 
@@ -1271,6 +1376,7 @@ impl Segment {
             family: cut(label),
             edits,
             timing: Timing::default(),
+            align: None,
         }
     }
 
@@ -1553,6 +1659,7 @@ impl Segment {
             family: Family::Cut { label },
             edits: Vec::new(),
             timing: Timing::default(),
+            align: None,
         }
     }
 
@@ -1607,6 +1714,7 @@ impl Segment {
             family: cut(CutLabel::Rebase),
             edits,
             timing: Timing::default(),
+            align: None,
         })
     }
 
@@ -1770,6 +1878,7 @@ impl Segment {
                 lambda,
             },
             timing: requested.timing.clone(),
+            align: None,
         }
     }
 
@@ -1788,6 +1897,7 @@ impl Segment {
             family: Family::Commit,
             edits: Vec::new(),
             timing: Timing::default(),
+            align: None,
         }
     }
 
@@ -1804,6 +1914,7 @@ impl Segment {
                 family: family.clone(),
                 edits: Vec::new(),
                 timing: Timing::default(),
+                align: None,
             }),
         }
     }
@@ -1878,6 +1989,7 @@ impl Segment {
                     family: family.clone(),
                     edits: Vec::new(),
                     timing: Timing::default(),
+                    align: None,
                 }),
                 None => None,
             },

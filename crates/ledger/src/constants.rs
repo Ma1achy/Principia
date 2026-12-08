@@ -485,6 +485,85 @@ pub const FOLD_AREA_FLOOR: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+const COMPOSITION_RETIME: Citation = Citation::Corpus {
+    file: "docs/design/principia_chart_composition.md",
+    section: "17.9 Path shape and timing",
+};
+
+const COMPOSITION_ALIGNMENT: Citation = Citation::Corpus {
+    file: "docs/design/principia_chart_composition.md",
+    section: "17.10 Without a lock: alignment",
+};
+
+/// The path probe grid's side, 16 (composition § 17.9, "Re-timing for constant visual speed"; § 17.10; § 17.11): the
+/// `16 × 16` grid of pixel centres on which a path's arc length, alignment and Gram flags are read. A sampling count, no
+/// unit; it decides which frames a table and a flag read, never what a stored bit means.
+pub const PATH_PROBE_SIDE: ConstantBuilder = ConstantBuilder {
+    name: "path_probe_side",
+    value: Some(Value::Exact(16.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(COMPOSITION_RETIME),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The re-timing table's knots, 33 (composition § 17.9): the path parameters `j/32` at which the probe grid's chord
+/// length is read. A sampling count, no unit.
+pub const RETIME_KNOTS: ConstantBuilder = ConstantBuilder {
+    name: "retime_knots",
+    value: Some(Value::Exact(33.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(COMPOSITION_RETIME),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The Gram flag's low ratio, `10⁻³` (composition § 17.11, "Seams and degenerate frames"): a frame with a probe whose
+/// area `√det(JᵀJ)` is below this share of the frame's median is `degenerate`. A ratio of areas, no unit.
+pub const GRAM_LOW_RATIO: ConstantBuilder = ConstantBuilder {
+    name: "gram_low_ratio",
+    value: Some(Value::Exact(1e-3)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(COMPOSITION_HONESTY),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The Gram flag's high ratio, `10³` (composition § 17.11, "Seams and degenerate frames"): a probe whose area is above
+/// this multiple of the frame's median makes the frame `degenerate`, the vortex round an antipodal tie. A ratio of
+/// areas, no unit.
+pub const GRAM_HIGH_RATIO: ConstantBuilder = ConstantBuilder {
+    name: "gram_high_ratio",
+    value: Some(Value::Exact(1e3)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(COMPOSITION_HONESTY),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The seam flag's jump, `0.1` (composition § 17.11): between two frames a knot apart, a change of more than this in the
+/// share of probes outside the Gram band is `seam`. A share of the probe grid, no unit. The section gives no value, so
+/// this is a proposed one: a flag's threshold, a bound on nothing stored.
+pub const SEAM_JUMP: ConstantBuilder = ConstantBuilder {
+    name: "seam_jump",
+    value: Some(Value::Exact(0.1)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(COMPOSITION_HONESTY),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The alignment fit's iteration bound, 64 (composition § 17.10): the most re-matchings of the probe grid before the fit
+/// stops where it is. A loop's bound, not a tolerance.
+pub const ALIGN_ITERATIONS: ConstantBuilder = ConstantBuilder {
+    name: "align_iterations",
+    value: Some(Value::Exact(64.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(COMPOSITION_ALIGNMENT),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// A settled number of the chart (dd_decoder §3), admissible as expressed in canonical units (`G = M = I = 1`;
 /// philosophy §4.2), with its citation. The link registry reads it by name (dd_generation_root §3.9).
 const fn chart(name: &'static str, value: f64, citation: Citation) -> ConstantBuilder {
@@ -2022,6 +2101,12 @@ pub const REGISTER: &[ConstantBuilder] = &[
     DISPATCH_CHUNK_SUBSTEPS,
     BLEND_HOLD_STEPS,
     FOLD_AREA_FLOOR,
+    PATH_PROBE_SIDE,
+    RETIME_KNOTS,
+    GRAM_LOW_RATIO,
+    GRAM_HIGH_RATIO,
+    SEAM_JUMP,
+    ALIGN_ITERATIONS,
     MU_MAX,
     Q_MAX,
     ALPHA_MIN,

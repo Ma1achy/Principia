@@ -14,7 +14,6 @@ Every arm of the path type (the type is TASK-M2-61's, the line on blocks TASK-M2
 - `docs/design/principia_chart_composition.md` § "17.3 The constraint: bitwise through the mechanism"
 - `docs/design/principia_chart_composition.md` § "17.4 `s = 0` and `s = 1`"
 - `docs/design/principia_chart_composition.md` § "17.5 A frame: valid, reproducible, recorded"
-- `docs/design/principia_chart_composition.md` § "17.6 Per-axis and pair-map morphs"
 - `docs/design/principia_chart_composition.md` § "17.7 Plane to plane"
 - `docs/design/principia_chart_composition.md` § "17.9 Path shape and timing"
 - `docs/design/principia_chart_composition.md` § "17.10 Without a lock: alignment"
@@ -23,7 +22,7 @@ Every arm of the path type (the type is TASK-M2-61's, the line on blocks TASK-M2
 
 ## Deliverables
 - `crates/engine/src/`: the path type, its arms, the record and the sim key's morph arm.
-- CPU batch's path lowering: blocks, the great circle, alignment, re-timing, control charts.
+- CPU batch's path lowering: blocks, the great circle, alignment, re-timing.
 - The planner's row and flag.
 
 ## Acceptance tests
@@ -37,6 +36,6 @@ Every arm of the path type (the type is TASK-M2-61's, the line on blocks TASK-M2
 ## Notes
 - **Build order:** stage 4: its re-timing and alignment; the path type is TASK-M2-61's and its line on blocks TASK-M2-65's. It depends on every stage-3 task.
 - This task keeps the non-visual path maths, reviewed by code, qa and physics; the export arm is TASK-M8-108's.
-- Its arms are the system blend and window edits. A chart change that changes a link id morphs like any chart change; the rule for link parameters inside one chart stands. A frame carries no "no tilt or slice" flag.
+- Its arms are the system blend and window edits. The per-axis blend, the pair-map bend and the control chart are not arms: they are offered as maps. A chart change that changes a link id morphs like any chart change; the rule for link parameters inside one chart stands. A frame carries no "no tilt or slice" flag.
 - The tag-by-tag blend in `path_blank_ends` is conditional on physics review: not settled until the physics reviewer confirms; until it does, a pixel blank or tagged at either end is blank for `0 < s < 1`, and a disagreement goes to the owner as a queue entry. The state blended is the one the end chart itself draws, never the tagged decode's raw output where they differ; the spatial jump across an end's feasibility boundary survives at weight `(1 − s)` as a declared, drawn seam with a `path_small_step` fixture.
 - Every chart is evaluated on the CPU, so "CPU batch" reads as the CPU evaluator and no view is labelled CPU-only; a route label is the fragment's, "closed form" or "table". The "Export through CPU batch" in the Goal and "CPU batch's path lowering" in the Deliverables stand as written.

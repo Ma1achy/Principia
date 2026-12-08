@@ -15,11 +15,13 @@ use serde::{Deserialize, Serialize};
 use super::saved::{Saved, WORDS};
 
 use super::anchor::Anchor;
-use super::blend::Blend;
-use super::{BlendPath, CurvedTilt, Family, KernelMap, Map, PathError, Pin, Pivot, Segment, View};
+use super::blend::{Blend, Leaves};
+use super::{
+    BlendPath, CurvedTilt, Family, KernelMap, Map, PathError, Pin, Pivot, Retime, Segment, View,
+};
 use crate::contract::sim_config::SimConfig;
 
-/// § 17.10's alignment `T`, in the window's similarity group: content, not timing. Typed, not built (stage 4).
+/// § 17.10's alignment `T`, a rotation about the window's centre and an offset: content, not timing ([`super::align`]).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Align {
     /// The rotation, in radians.
@@ -220,9 +222,9 @@ pub struct FrameRecord {
     pub family: Family,
     /// The path parameter's bits, `−0` canonicalised to `+0`.
     pub s_bits: u64,
-    /// The alignment: not built (stage 4).
+    /// The alignment of `B` to `A` the frame reads `B` through.
     pub align: Option<Align>,
-    /// The retime table's hash: not built (stage 4).
+    /// The re-timing table's hash; `s` is the eased fraction the table is applied to.
     pub retime_hash: Option<u64>,
     /// Under a lock, the anchor's words, `(m, r, p)`: not built (stage 2).
     pub anchor_words: Option<[u64; 15]>,
@@ -283,13 +285,36 @@ impl FrameRecord {
     }
 
     /// The frame the record names: its segment rebuilt from `A` and the family, refused ([`PathError::Rebuilt`]) where
-    /// that does not reach the record's `B`, then its frame at `s`.
+    /// that does not reach the record's `B`, then its frame at `s`. A record that names a re-timing table, an alignment
+    /// or the stored anchor needs the decoder to rebuild them: [`FrameRecord::frame_with`].
     pub fn frame(&self) -> Result<View, PathError> {
         if self.align.is_some() || self.retime_hash.is_some() || self.anchor_words.is_some() {
-            return Err(PathError::NotBuilt(
-                "alignment, retiming and the stored anchor",
+            return Err(PathError::Refused(
+                "a record with a table, an alignment or an anchor is read with the decoder: frame_with",
             ));
         }
         Segment::rebuilt(&self.a, &self.b, &self.family)?.frame(f64::from_bits(self.s_bits))
+    }
+
+    /// The frame the record names, read through `leaves`: the segment rebuilt, aligned by the recorded alignment, its
+    /// re-timing table recomputed from `(A, B, path)` and refused ([`PathError::Rebuilt`]) where its hash is not the
+    /// recorded one, and the frame at the table's `g` of the recorded `s`. The same bits as the frame the segment showed.
+    /// [`PathError::Refused`] for an alignment or a table on a family that is not the blend's, and for the stored anchor.
+    pub fn frame_with<L: Leaves>(&self, leaves: &L) -> Result<View, PathError> {
+        if self.anchor_words.is_some() {
+            return Err(PathError::NotBuilt("the stored anchor"));
+        }
+        let mut segment = Segment::rebuilt(&self.a, &self.b, &self.family)?;
+        if let Some(t) = self.align {
+            segment = segment.aligned(t)?;
+        }
+        if let Some(hash) = self.retime_hash {
+            segment = segment.retimed(leaves)?;
+            let rebuilt = segment.timing.retime.as_ref().map(Retime::hash);
+            if rebuilt != Some(hash) {
+                return Err(PathError::Rebuilt);
+            }
+        }
+        segment.at_eased(f64::from_bits(self.s_bits))
     }
 }

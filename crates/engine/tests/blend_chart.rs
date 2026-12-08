@@ -30,10 +30,12 @@ use engine::path::blend::{
     block_line, fold_indicator, masses_of, state_of, Blend, Blocks, ChartLeaves, End, Flags,
     Forward, LatentLeaves, Leaves, Pixel,
 };
+use engine::path::flags::{gram, Gram};
 use engine::path::{BlendPath, FrameRecord, Map, PathError, Segment, View};
 use kernel::canon;
 use kernel::chart::invariant::{Invariant, InvariantLK};
 use kernel::chart::shape_sphere::{place, ShapeMap, ShapeSphere};
+use kernel::chart::Chart as _;
 use kernel::decode::degenerate::Degenerate;
 use kernel::decode::descriptor;
 use kernel::decode::mass::{self, Masses};
@@ -832,39 +834,1183 @@ negative_control!(
     check_tagged(false)
 );
 
-// ── blend_chart_retime_refused ─────────────────────────────────────────────────────────────────────────────────────
+// ── path_retime ────────────────────────────────────────────────────────────────────────────────────────────────────
 //
-// Pass: a blend segment, and the pan of a blend view, carrying a retime table (not built) refuse their interior frame
-// with `NotBuilt("retiming")`, as every other family does. Control: the segment without the table, which shows a frame.
+// The table `g` (design § 17.9) on the saturated fixture, arm 1's masses at `L = 60` (`Direct`: every probe the same
+// system): the masses blend in `μ`, and where `M₀₁` dips below `ε_M01` the hold lifts the light pair, so the picture
+// moves slower there and faster at the ends of the hold than elsewhere.
+// Criteria, written before the run:
+// - the table is pinned, `g(0) = 0` and `g(1) = 1` exactly, monotone, and the same bytes (hash) twice;
+// - the fixture is saturated: without the table the speed spread, the largest chord over the median of the 32
+//   chords between consecutive shares, is above 1.25;
+// - with the table, read at `s = g(j/32)`, the spread is at most 1.25;
+// - easing and `g` change no frame's content: the re-timed segment's frame at `x` is the plain segment's frame at
+//   `g(x)`, bit for bit; its ends are the stored views;
+// - the record of a re-timed frame holds the eased `x` and the table's hash; it reads back to the same bytes through the
+//   decoder, a changed hash is refused, and without the decoder it is refused;
+// - a segment that is not the blend's, carrying a table, refuses to be shown.
 
-fn check_retime(retime: Option<u64>) {
-    let (a, b) = (latent(&plane_a()), latent(&plane_b()));
-    let timing = engine::path::Timing {
-        retime,
-        ..Default::default()
+const SPREAD: f64 = 1.25;
+
+fn saturated() -> (Direct, Segment) {
+    let leaves = arm1(60.0);
+    let (a, b) = direct_ends();
+    (leaves, Segment::blend(&a, &b, BlendPath::BlockLine))
+}
+
+/// The speed spread of `seg`'s frames at its table's `g(j/32)`, or at `j/32` where it has none.
+fn spread_of(seg: &Segment, leaves: &Direct) -> f64 {
+    let steps = engine::path::KNOTS - 1;
+    let s: Vec<f64> = (0..=steps)
+        .map(|j| {
+            let x = j as f64 / steps as f64;
+            seg.timing().retime.as_ref().map_or(x, |t| t.g(x))
+        })
+        .collect();
+    let chords =
+        engine::path::chord_lengths(seg.a(), seg.b(), BlendPath::BlockLine, None, leaves, &s)
+            .unwrap();
+    engine::path::spread(&chords)
+}
+
+fn check_retime(on: bool) {
+    let (leaves, plain) = saturated();
+    let before = spread_of(&plain, &leaves);
+    println!("path_retime: spread without the table {before:.4}");
+    assert!(
+        before > SPREAD,
+        "the fixture is not saturated: spread {before}"
+    );
+    let seg = match on {
+        true => plain.clone().retimed(&leaves).unwrap(),
+        false => plain.clone(),
     };
-    let blend = Segment::blend(&a, &b, BlendPath::BlockLine).with_timing(timing.clone());
-    let view = View::blend(Blend::new(a, b, BlendPath::BlockLine, 0.5).unwrap());
-    let pan = Segment::pan(&view, 0.1, 0.0).unwrap().with_timing(timing);
-    for (what, seg) in [("the blend", blend), ("the blend view's pan", pan)] {
+    let after = spread_of(&seg, &leaves);
+    println!("path_retime: spread with the table {after:.4}");
+    assert!(
+        after <= SPREAD,
+        "the spread {after} exceeds {SPREAD}: the table is off or does not flatten the speed"
+    );
+    if let Some(table) = &seg.timing().retime {
+        assert_eq!(table.g(0.0), 0.0);
+        assert_eq!(table.g(1.0), 1.0);
+        let mut last = 0.0;
+        for k in 0..=1000 {
+            let g = table.g(k as f64 / 1000.0);
+            assert!(g >= last, "g is not monotone at {k}/1000");
+            last = g;
+        }
+        let again = plain.clone().retimed(&leaves).unwrap();
         assert_eq!(
-            seg.frame(0.5).err(),
-            Some(PathError::NotBuilt("retiming")),
-            "{what} does not refuse a retime table"
+            again.timing().retime.as_ref().map(|t| t.hash()),
+            Some(table.hash()),
+            "the table is not a pure function of the ends"
         );
     }
 }
 
 #[test]
-fn blend_chart_retime_refused() {
-    check_retime(Some(7));
+fn path_retime() {
+    check_retime(true);
+    let (leaves, plain) = saturated();
+    let seg = plain.clone().retimed(&leaves).unwrap();
+    let table = seg.timing().retime.clone().unwrap();
+    for x in [0.0, 0.1, 0.37, 0.5, 0.9, 1.0] {
+        assert_eq!(
+            seg.at_eased(x).unwrap().bytes(),
+            plain.frame(table.g(x)).unwrap().bytes(),
+            "the table changed a frame's content at {x}"
+        );
+    }
+    assert_eq!(seg.at(0.0).unwrap().bytes(), seg.a().bytes());
+    assert_eq!(seg.at(1.0).unwrap().bytes(), seg.b().bytes());
+    let record = seg.record(0.37).unwrap();
+    assert_eq!(record.retime_hash, Some(table.hash()));
+    let read = FrameRecord::read(&record.to_bytes()).unwrap();
+    assert_eq!(
+        read.frame_with(&leaves).unwrap().bytes(),
+        seg.at_eased(0.37).unwrap().bytes(),
+        "the record does not re-render the frame"
+    );
+    assert!(
+        matches!(read.frame(), Err(PathError::Refused(_))),
+        "a re-timed record is read without the decoder"
+    );
+    let mut tampered = read.clone();
+    tampered.retime_hash = Some(table.hash() ^ 1);
+    assert_eq!(tampered.frame_with(&leaves), Err(PathError::Rebuilt));
+    let pan = Segment::pan(&latent(&plane_a()), 0.25, 0.0)
+        .unwrap()
+        .with_timing(engine::path::Timing {
+            retime: Some(table),
+            ..Default::default()
+        });
+    assert!(
+        matches!(pan.at(0.5), Err(PathError::Refused(_))),
+        "a table on a pan is shown"
+    );
+    assert!(matches!(
+        Segment::pan(&latent(&plane_a()), 0.25, 0.0)
+            .unwrap()
+            .retimed(&leaves),
+        Err(PathError::Refused(_))
+    ));
 }
 
 negative_control!(
-    blend_chart_retime_refused,
-    "the segments without the retime table",
-    expected = "the blend does not refuse a retime table",
-    check_retime(None)
+    path_retime,
+    "the table off",
+    expected = "exceeds 1.25",
+    check_retime(false)
+);
+
+// ── path_gram_flags ────────────────────────────────────────────────────────────────────────────────────────────────
+//
+// § 17.11's Gram flag on the probe grid (`engine::path::flags`), `degenerate` where a probe's area is below 10⁻³ of the
+// median or above 10³ of it, and `seam` where the share outside the band jumps between two knots. Criteria, written
+// before the run:
+// - a healthy frame, the block line between the two skewed planes at `s = ½`, is not `degenerate`;
+// - the vortex, the shape sphere's windows `½` and `(1 + π)/2` in `u`, half-width 10⁻³, whose centre pixels are
+//   antipodal, is `degenerate` at `s = ½` by its upper arm: some probe's area above 10³ of the median;
+// - a frame whose map is constant over the window (both planes without a basis) is `degenerate` by its lower arm;
+// - along the vortex path the end knots are not `degenerate`, every interior knot is, and a `seam` stands at the first
+//   interior knot and at the last knot.
+// The vortex's reach is a fixture's parameter, not the flag's: the largest area over the median is 8.0·10² at a
+// half-width of 10⁻³ (inside the band, not flagged), 1.6·10⁴ at 10⁻⁴ and 1.8·10⁸ at 10⁻⁶ (the 16² grid's nearest probe
+// is a fixed share of the window from the tie, so the ratio goes as the inverse half-width).
+// The pair-map rows of § 17.14's line are the retired arms'; a linear pair-map blend and its bend are not built.
+
+fn vortex_ends() -> (View, View) {
+    let half = [1e-4, 1e-4];
+    let a = sphere_view(Window {
+        centre: [0.5, 0.5],
+        half,
+    });
+    let b = sphere_view(Window {
+        centre: [(1.0 + core::f64::consts::PI) / 2.0, 0.5],
+        half,
+    });
+    (a, b)
+}
+
+fn check_gram(degenerate: fn(&Gram) -> bool) {
+    let l = leaves();
+    let healthy = Blend::new(
+        latent(&plane_a()),
+        latent(&plane_b()),
+        BlendPath::BlockLine,
+        0.5,
+    )
+    .unwrap();
+    let g = gram(&healthy, &l).unwrap();
+    println!(
+        "path_gram_flags: healthy median {:.3e}, low {}, high {}",
+        g.median, g.low, g.high
+    );
+    assert!(!degenerate(&g), "a healthy frame is flagged degenerate");
+    let (a, b) = vortex_ends();
+    let vortex = Blend::new(a.clone(), b.clone(), BlendPath::BlockLine, 0.5).unwrap();
+    let g = gram(&vortex, &l).unwrap();
+    println!(
+        "path_gram_flags: vortex median {:.3e}, low {}, high {}, ties {}",
+        g.median, g.low, g.high, g.ties
+    );
+    assert!(
+        degenerate(&g) && g.high > 0,
+        "the vortex frame is not flagged degenerate by its upper arm"
+    );
+    let flat = |plane: Plane| Plane {
+        q1: [0.0; 8],
+        q2: [0.0; 8],
+        ..plane
+    };
+    let collapse = Blend::new(
+        latent(&flat(plane_a())),
+        latent(&flat(plane_b())),
+        BlendPath::BlockLine,
+        0.5,
+    )
+    .unwrap();
+    let g = gram(&collapse, &l).unwrap();
+    assert!(
+        degenerate(&g) && g.low > 0,
+        "the collapsed frame is not flagged degenerate by its lower arm"
+    );
+    let along = engine::path::flags::along(&a, &b, BlendPath::BlockLine, None, &l).unwrap();
+    println!(
+        "path_gram_flags: along the vortex path, outside shares {:?}",
+        along
+            .iter()
+            .map(|f| (f.outside * 1000.0).round() / 1000.0)
+            .collect::<Vec<_>>()
+    );
+    let last = along.len() - 1;
+    assert!(
+        !along[0].degenerate && !along[last].degenerate,
+        "an end is degenerate"
+    );
+    assert!(
+        along[1..last].iter().all(|f| f.degenerate),
+        "an interior knot of the vortex path is not degenerate"
+    );
+    assert!(
+        along[1].seam && along[last].seam && !along[2].seam,
+        "the seams are not at the first interior knot and the last"
+    );
+}
+
+#[test]
+fn path_gram_flags() {
+    check_gram(Gram::degenerate);
+}
+
+negative_control!(
+    path_gram_flags,
+    "the flag removed",
+    expected = "is not flagged degenerate",
+    check_gram(|_| false)
+);
+
+negative_control!(
+    path_gram_flags_healthy,
+    "a flag that is always set",
+    expected = "a healthy frame is flagged degenerate",
+    check_gram(|_| true)
+);
+
+// ── path_hold_table ────────────────────────────────────────────────────────────────────────────────────────────────
+//
+// § 17.11's table of held quantities mid-morph, `engine::path::plan::mid_morph`, and the planner's row. The block line runs
+// no hold on the blend, so on it a frame claims no held value except `I = 1`. Criteria, written before the run:
+// - the same `E*` at both ends and different targets, both on, are `Unclaimed` on the block line (and `Held` and
+//   `Eased` on a path that holds, the table's own rows); a value held by construction at both ends likewise;
+// - on at one end only, and forbidden at either end, are `Off`, labelled `hold off mid-path`, on every path;
+// - `I = 1` at every probe of frames `s = ¼, ½, ¾` to 10⁻¹²;
+// - the planner's row of a block line carries the morph flag, and of a plane rotation and a per-field segment none, and
+//   the hold label appears in the row exactly where the table gives it.
+
+fn check_hold_table(path_holds: bool) {
+    use engine::chart_authoring::registry::Hold;
+    use engine::path::plan::{mid_morph, EndHold::*, MidMorph};
+    let claimed = |m: MidMorph| matches!(m, MidMorph::Held | MidMorph::Eased { .. });
+    let on = |x| On(Hold::E, x);
+    for (a, b, what) in [
+        (on(-0.1), on(-0.1), "the same E* at both ends"),
+        (on(-0.1), on(-0.3), "different targets, both on"),
+        (
+            ByConstruction,
+            ByConstruction,
+            "held by construction at both",
+        ),
+    ] {
+        assert!(
+            !claimed(mid_morph(a, b, path_holds)),
+            "{what}: the block line claims a held value"
+        );
+    }
+    for (a, b, what) in [
+        (on(-0.1), Off, "on at A only"),
+        (Off, on(-0.1), "on at B only"),
+        (Forbidden(Hold::E), on(-0.1), "forbidden at A"),
+        (on(-0.1), Forbidden(Hold::E), "forbidden at B"),
+        (on(-0.1), On(Hold::Lz, 0.2), "two different quantities"),
+        (ByConstruction, Off, "held by construction at one end"),
+    ] {
+        let m = mid_morph(a, b, path_holds);
+        assert_eq!(m, MidMorph::Off, "{what} is not Off");
+        assert_eq!(m.label(), Some("hold off mid-path"), "{what} has no label");
+    }
+    assert_eq!(mid_morph(Off, Off, path_holds), MidMorph::Nothing);
+}
+
+fn check_inertia() {
+    let l = leaves();
+    let blend = Blend::new(
+        latent(&plane_a()),
+        latent(&plane_b()),
+        BlendPath::BlockLine,
+        0.5,
+    )
+    .unwrap();
+    for s in [0.25, 0.5, 0.75] {
+        for p in grid(16) {
+            let pixel = blend.at(s).unwrap().decode(&l, p).unwrap();
+            let ic = &state(&pixel).0.ic;
+            let inertia = kernel::canon::inertia(ic.m, ic.r);
+            assert!(
+                (inertia - 1.0).abs() <= 1e-12,
+                "I = {inertia} at s = {s}, {p:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn path_hold_table() {
+    use engine::chart_authoring::registry::Hold;
+    use engine::path::plan::{self, mid_morph, EndHold, MidMorph, Named};
+    check_hold_table(false);
+    check_inertia();
+    // The table's own rows, on a path that holds.
+    let on = |x| EndHold::On(Hold::E, x);
+    assert_eq!(mid_morph(on(-0.1), on(-0.1), true), MidMorph::Held);
+    assert_eq!(
+        mid_morph(on(-0.1), on(-0.3), true),
+        MidMorph::Eased {
+            from: -0.1,
+            to: -0.3
+        }
+    );
+    assert_eq!(
+        mid_morph(EndHold::ByConstruction, EndHold::ByConstruction, true),
+        MidMorph::Held
+    );
+    // The planner's row.
+    let (a, b) = (latent(&plane_a()), latent(&plane_b()));
+    let moved = Segment::pan(&a, 0.1, 0.0).unwrap().b().clone();
+    let other = sphere_view(Window::SQUARE);
+    for (x, y, arm) in [
+        (&a, &other, Named::BlockLine),
+        (&a, &b, Named::PlaneRotation),
+        (&a, &moved, Named::PlaneRotation),
+    ] {
+        let row = plan::row(x, y, EndHold::Off, EndHold::Off);
+        assert_eq!(row.arm, arm);
+        assert_eq!(
+            row.flags.contains(&plan::MORPH_FLAG),
+            arm == Named::BlockLine,
+            "the morph flag of {arm:?}"
+        );
+        assert!(!row.flags.contains(&plan::HOLD_OFF_MID_PATH));
+    }
+    let row = plan::row(&a, &other, on(-0.1), EndHold::Off);
+    assert!(row.flags.contains(&plan::HOLD_OFF_MID_PATH));
+    let row = plan::row(&a, &other, on(-0.1), on(-0.1));
+    assert!(!row.flags.contains(&plan::HOLD_OFF_MID_PATH));
+}
+
+negative_control!(
+    path_hold_table,
+    "the step before the blend: a held value claimed on the block line",
+    expected = "the block line claims a held value",
+    check_hold_table(true)
+);
+
+// ── path_blank_ends ────────────────────────────────────────────────────────────────────────────────────────────────
+//
+// § 17.11's "blank or forbidden at an end" and "tagged at an end", on the pixel `(½, ½)`. Criteria, written before the
+// run, for every decoder tag on either end and for an end whose decode is not finite:
+// - an end with no state (non-finite, `M01_TINY`, `NO_QUALIFYING_SEED`) leaves the pixel blank at `s = 10⁻⁹`, `½` and
+//   `1 − 10⁻⁹`;
+// - an end tagged `ENERGY_UNSCALABLE`, `ENERGY_INFEASIBLE` or `INVARIANT_INFEASIBLE` with momenta blends, and the frame
+//   at `s → 0` converges on the frame at `s = 0` (and at `1 − s` on `s = 1` for end B): the blocks at `10⁻⁹` of the way
+//   are within 10⁻⁶ of the end's own pixel's, the state the end chart draws.
+// The control blends the tagged decode's raw output (momenta zeroed, as a tag would drop them) where the end chart
+// draws the real state.
+
+/// The latent leaves, with end `end`'s decode tagged `tag`; `raw` zeroes its momenta in the decode the blend reads, not
+/// in the pixel the end draws (`draws`).
+struct TaggedEnd {
+    tag: Option<Degenerate>,
+    end: End,
+    raw: bool,
+    draws: bool,
+    nonfinite: bool,
+}
+
+impl TaggedEnd {
+    fn is_end(&self, view: &View) -> bool {
+        let z0 = match self.end {
+            End::A => plane_a().z0,
+            End::B => plane_b().z0,
+        };
+        view.sim.plane.z0 == z0
+    }
+}
+
+impl Leaves for TaggedEnd {
+    fn decode(&self, view: &View, p: [f64; 2]) -> Result<Decoded<f64>, PathError> {
+        let mut d = Latent::new().decode(view, p)?;
+        if self.is_end(view) {
+            d.degenerate = self.tag;
+            if self.nonfinite {
+                d.ic.r[0][0] = f64::NAN;
+            }
+            if self.raw && !self.draws {
+                d.ic.p = [[0.0; 2]; 3];
+            }
+        }
+        Ok(d)
+    }
+}
+
+fn blocks_of(pixel: &Pixel) -> [f64; 9] {
+    Blocks::of(&state(pixel).0.ic).vector()
+}
+
+fn check_blank_ends(raw: bool) {
+    let p = [0.5, 0.5];
+    let near = 1e-9;
+    let honest = Latent::new();
+    for end in [End::A, End::B] {
+        let (blend, own_of) = (
+            Blend::new(
+                latent(&plane_a()),
+                latent(&plane_b()),
+                BlendPath::BlockLine,
+                0.5,
+            )
+            .unwrap(),
+            |e: End| honest.decode(blend_end(e), p).unwrap(),
+        );
+        let drawn = blocks_of(&Pixel::State {
+            decoded: Box::new(own_of(end)),
+            flags: Flags::default(),
+        });
+        let s_near = match end {
+            End::A => near,
+            End::B => 1.0 - near,
+        };
+        for tag in std::iter::once(None).chain(kernel::decode::degenerate::ALL.map(Some)) {
+            let leaves = TaggedEnd {
+                tag,
+                end,
+                raw,
+                draws: false,
+                nonfinite: false,
+            };
+            let blank = matches!(
+                tag,
+                Some(Degenerate::M01Tiny | Degenerate::NoQualifyingSeed)
+            );
+            let name = tag.map_or("untagged", |t| t.name());
+            for s in [near, 0.5, 1.0 - near] {
+                let pixel = blend.at(s).unwrap().decode(&leaves, p).unwrap();
+                assert_eq!(
+                    matches!(pixel, Pixel::Blank(_)),
+                    blank,
+                    "end {end:?} tagged {name} at s = {s}: {pixel:?}"
+                );
+            }
+            if !blank {
+                let pixel = blend.at(s_near).unwrap().decode(&leaves, p).unwrap();
+                let y = blocks_of(&pixel);
+                let miss = y
+                    .iter()
+                    .zip(&drawn)
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f64::max);
+                assert!(
+                    miss <= 1e-6,
+                    "end {end:?} tagged {name}: the frame at s = {s_near} misses the end's own pixel by {miss:e}"
+                );
+            }
+        }
+        let leaves = TaggedEnd {
+            tag: None,
+            end,
+            raw: false,
+            draws: false,
+            nonfinite: true,
+        };
+        for s in [near, 0.5, 1.0 - near] {
+            let pixel = blend.at(s).unwrap().decode(&leaves, p).unwrap();
+            assert!(
+                matches!(pixel, Pixel::Blank(_)),
+                "end {end:?} not finite at s = {s}: {pixel:?}"
+            );
+        }
+    }
+}
+
+fn blend_end(e: End) -> &'static View {
+    use std::sync::OnceLock;
+    static ENDS: OnceLock<(View, View)> = OnceLock::new();
+    let ends = ENDS.get_or_init(|| (latent(&plane_a()), latent(&plane_b())));
+    match e {
+        End::A => &ends.0,
+        End::B => &ends.1,
+    }
+}
+
+#[test]
+fn path_blank_ends() {
+    check_blank_ends(false);
+}
+
+negative_control!(
+    path_blank_ends,
+    "the tagged decode's raw output blended where the end chart draws another state",
+    expected = "misses the end's own pixel",
+    check_blank_ends(true)
+);
+
+// ── path_small_step ────────────────────────────────────────────────────────────────────────────────────────────────
+//
+// A small step in `s` is a small step in the picture (§ 17.14). The gauge-free `‖ΔY‖` of the decoded blocks between
+// `s` and `s + ds`, `ds = 1/64`, at every probe of the 16² grid, is at most `L·ds`, `L = √(Δμ² + θ² + Δp²)` from the
+// pixel's two ends (`θ = atan2(‖w‖, n̂_A·n̂_B)`, the arm's own speed, a chord never longer than its arc), to a relative
+// 10⁻⁹, away from the declared seams: a probe flagged `antipodal_tie` or `m01_held` at either share. Fixtures,
+// criteria written before the run:
+// - the two skewed planes: no probe exceeds `L·ds`;
+// - a rest end (momenta 0, tagged `ENERGY_UNSCALABLE`): the same, and at `s = 10⁻⁶` the frame is within `2·10⁻⁶·L` of
+//   end A's own pixel (the rest end's momenta blend as `s·p_B`, continuous);
+// - across an end's feasibility boundary, a pair of neighbouring probes whose end-A decodes differ in momenta (the
+//   just-feasible one at `η ≈ 0`, the tagged one keeping them): the jump between the pair at `s` is within 5% of
+//   `(1 − s)` of the end's own jump, for `s = ⅛, ½, ⅞`, a seam the tags declare (the pair's tags differ).
+// The controls: a frame with an undeclared seam (a step in `μ₁` from `s = ½`), a rest end's frame at `10⁻⁶` read as end
+// B's (the other end substituted), and the feasibility pair with its tags dropped so the seam is undeclared.
+
+type Frame = fn(&Blend, &dyn Leaves, f64, [f64; 2]) -> (Pixel, [f64; 9]);
+
+fn shown(blend: &Blend, leaves: &dyn Leaves, s: f64, p: [f64; 2]) -> (Pixel, [f64; 9]) {
+    let pixel = blend.at(s).unwrap().decode(&DynLeaves(leaves), p).unwrap();
+    let y = match &pixel {
+        Pixel::State { decoded, .. } => Blocks::of(&decoded.ic).vector(),
+        Pixel::Blank(b) => panic!("blank at {p:?}: {b:?}"),
+    };
+    (pixel, y)
+}
+
+/// A step in `μ₁` from `s = ½`: a frame with an undeclared seam.
+#[cfg(feature = "controls")]
+fn seamed(blend: &Blend, leaves: &dyn Leaves, s: f64, p: [f64; 2]) -> (Pixel, [f64; 9]) {
+    let (pixel, mut y) = shown(blend, leaves, s, p);
+    if s >= 0.5 {
+        y[0] += 0.3;
+    }
+    (pixel, y)
+}
+
+/// A `&dyn Leaves` as a `Leaves`.
+struct DynLeaves<'a>(&'a dyn Leaves);
+
+impl Leaves for DynLeaves<'_> {
+    fn decode(&self, view: &View, p: [f64; 2]) -> Result<Decoded<f64>, PathError> {
+        self.0.decode(view, p)
+    }
+}
+
+/// The arm's speed at a pixel from its two ends' blocks.
+fn speed(a: &[f64; 9], b: &[f64; 9]) -> f64 {
+    let dot = a[2] * b[2] + a[3] * b[3] + a[4] * b[4];
+    let w: [f64; 3] = std::array::from_fn(|i| b[2 + i] - dot * a[2 + i]);
+    let theta = libm::atan2(w.iter().map(|x| x * x).sum::<f64>().sqrt(), dot);
+    let rest: f64 = [0, 1, 5, 6, 7, 8]
+        .iter()
+        .map(|k| (b[*k] - a[*k]).powi(2))
+        .sum();
+    (rest + theta * theta).sqrt()
+}
+
+fn check_steps(leaves: &dyn Leaves, frame: Frame) {
+    let blend = Blend::new(
+        latent(&plane_a()),
+        latent(&plane_b()),
+        BlendPath::BlockLine,
+        0.5,
+    )
+    .unwrap();
+    let ds = 1.0 / 64.0;
+    let mut worst = 0.0_f64;
+    let mut declared = 0;
+    for p in grid(16) {
+        let ya = blocks_of(
+            &blend
+                .at(0.0)
+                .unwrap()
+                .decode(&DynLeaves(leaves), p)
+                .unwrap(),
+        );
+        let yb = blocks_of(
+            &blend
+                .at(1.0)
+                .unwrap()
+                .decode(&DynLeaves(leaves), p)
+                .unwrap(),
+        );
+        let l = speed(&ya, &yb);
+        for k in 1..63 {
+            let s = k as f64 * ds;
+            let ((p0, y0), (p1, y1)) = (
+                frame(&blend, leaves, s, p),
+                frame(&blend, leaves, s + ds, p),
+            );
+            let flagged = |x: &Pixel| matches!(x, Pixel::State { flags, .. } if flags.antipodal_tie || flags.m01_held);
+            if flagged(&p0) || flagged(&p1) {
+                declared += 1;
+                continue;
+            }
+            let step = y0
+                .iter()
+                .zip(&y1)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            worst = worst.max(step / (l * ds + 1e-15));
+            assert!(
+                step <= l * ds * (1.0 + 1e-9) + 1e-15,
+                "the step {step:e} at s = {s}, {p:?} exceeds L·ds = {:e}",
+                l * ds
+            );
+        }
+    }
+    println!("path_small_step: worst step over L·ds {worst:.6}, {declared} steps declared");
+}
+
+#[test]
+fn path_small_step() {
+    check_steps(&Latent::new(), shown);
+    // A rest end: A's momenta 0, tagged unscalable.
+    let rest = RestEnd { substitute: false };
+    check_steps(&rest, shown);
+    let blend = Blend::new(
+        latent(&plane_a()),
+        latent(&plane_b()),
+        BlendPath::BlockLine,
+        0.5,
+    )
+    .unwrap();
+    for p in grid(4) {
+        let (_, y0) = shown(&blend, &rest, 0.0, p);
+        let (_, y1) = shown(&blend, &rest, 1.0, p);
+        let (_, y) = shown(&blend, &rest, 1e-6, p);
+        let miss = y
+            .iter()
+            .zip(&y0)
+            .map(|(a, b)| (a - b).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        assert!(
+            miss <= 2e-6 * speed(&y0, &y1),
+            "the rest end's frame at 10⁻⁶ is {miss:e} from the end"
+        );
+    }
+    check_feasibility_seam(false);
+}
+
+/// The latent leaves with end A at rest: momenta 0 and tagged `ENERGY_UNSCALABLE`.
+struct RestEnd {
+    substitute: bool,
+}
+
+impl Leaves for RestEnd {
+    fn decode(&self, view: &View, p: [f64; 2]) -> Result<Decoded<f64>, PathError> {
+        let mut d = Latent::new().decode(view, p)?;
+        if view.sim.plane.z0 == plane_a().z0 {
+            d.ic.p = [[0.0; 2]; 3];
+            d.degenerate = Some(Degenerate::EnergyUnscalable);
+            if self.substitute {
+                return Latent::new().decode(&latent(&plane_b()), p);
+            }
+        }
+        Ok(d)
+    }
+}
+
+/// The latent leaves with end A across its feasibility boundary at `x = ½`: left of it the just-feasible pixel at
+/// `η ≈ 0`, momenta 0, untagged; right of it the tagged one, keeping its momenta. `hide` drops the tag.
+struct Boundary {
+    hide: bool,
+}
+
+impl Leaves for Boundary {
+    fn decode(&self, view: &View, p: [f64; 2]) -> Result<Decoded<f64>, PathError> {
+        let mut d = Latent::new().decode(view, p)?;
+        if view.sim.plane.z0 == plane_a().z0 {
+            if p[0] < 0.5 {
+                d.ic.p = [[0.0; 2]; 3];
+            } else if !self.hide {
+                d.degenerate = Some(Degenerate::EnergyInfeasible);
+            }
+        }
+        Ok(d)
+    }
+}
+
+fn check_feasibility_seam(hide: bool) {
+    let leaves = Boundary { hide };
+    let blend = Blend::new(
+        latent(&plane_a()),
+        latent(&plane_b()),
+        BlendPath::BlockLine,
+        0.5,
+    )
+    .unwrap();
+    let (left, right) = ([0.5 - 1e-9, 0.4], [0.5, 0.4]);
+    let jump = |s: f64| -> f64 {
+        let (_, yl) = shown(&blend, &leaves, s, left);
+        let (_, yr) = shown(&blend, &leaves, s, right);
+        yl.iter()
+            .zip(&yr)
+            .map(|(a, b)| (a - b).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    };
+    let end = jump(0.0);
+    assert!(end > 1e-3, "the fixture has no seam at the end: {end:e}");
+    let tag_of = |p: [f64; 2]| leaves.decode(&latent(&plane_a()), p).unwrap().degenerate;
+    let declared = tag_of(left) != tag_of(right);
+    for s in [0.125, 0.5, 0.875] {
+        let jump = jump(s);
+        let want = (1.0 - s) * end;
+        println!("path_small_step: seam at s = {s}: jump {jump:.4e}, (1 − s)·end {want:.4e}");
+        assert!(
+            (jump - want).abs() <= 0.05 * want,
+            "the jump {jump:e} at s = {s} is not (1 − s) of the end's {end:e}"
+        );
+        assert!(
+            declared,
+            "an undeclared seam at s = {s}: the jump {jump:e} has no tag boundary"
+        );
+    }
+}
+
+negative_control!(
+    path_small_step,
+    "a frame with an undeclared seam",
+    expected = "exceeds L·ds",
+    check_steps(&Latent::new(), seamed)
+);
+
+mod path_small_step_rest {
+    use super::*;
+
+    negative_control!(
+        path_small_step,
+        "the rest end's frame read as the other end's",
+        expected = "the rest end's frame at 10⁻⁶",
+        {
+            let blend = Blend::new(
+                latent(&plane_a()),
+                latent(&plane_b()),
+                BlendPath::BlockLine,
+                0.5,
+            )
+            .unwrap();
+            let rest = RestEnd { substitute: true };
+            let p = [0.5, 0.5];
+            let honest = RestEnd { substitute: false };
+            let (_, y0) = shown(&blend, &honest, 0.0, p);
+            let (_, y1) = shown(&blend, &honest, 1.0, p);
+            let (_, y) = shown(&blend, &rest, 1e-6, p);
+            let miss = y
+                .iter()
+                .zip(&y0)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            assert!(
+                miss <= 2e-6 * speed(&y0, &y1),
+                "the rest end's frame at 10⁻⁶ is {miss:e} from the end"
+            );
+        }
+    );
+}
+
+mod path_small_step_seam {
+    use super::*;
+
+    negative_control!(
+        path_small_step,
+        "the feasibility seam with its tags dropped",
+        expected = "an undeclared seam",
+        check_feasibility_seam(true)
+    );
+}
+
+// ── path_lower_half_stays ──────────────────────────────────────────────────────────────────────────────────────────
+//
+// Two views wholly in the open lower hemisphere of the shape sphere (`n₂ < 0`, the signed state), whose ends differ at
+// the chart layer: end A the exponential chart about `n₀ = (−1, 0, 0)` through a window with `u < ½`, end B another map
+// of the registry, resolved here to the chart about `n₀ = (0, −1, 0)`, whose windows lie round its lower pole. Criteria,
+// written before the run:
+// - the arm function, `plan::named`, returns the block line for the pair, asserted first;
+// - `n₂ < 0` at every probe of the 16² grid of every frame `s = k/16` and `s = 10⁻⁶`, `1 − 10⁻⁶`, the ends included,
+//   on the decoded signed state;
+// - the other arm, a per-field ease of one window to another of end A's chart, keeps `n₂ < 0` too, and draws the
+//   chart's own decode at each frame's window (no mirror taken).
+// The control is a literal `z` blend, which reaches `n₂ ≥ 0` only (`β = π·σ(z_β)`).
+
+struct Lower {
+    first: ChartLeaves<ShapeSphere<f64>, Defaults>,
+    second: ShapeSphere<f64>,
+}
+
+fn lower_sphere() -> ShapeSphere<f64> {
+    ShapeSphere {
+        n0: [0.0, -1.0, 0.0],
+        e1: [1.0, 0.0, 0.0],
+        e2: [0.0, 0.0, 1.0],
+        ..sphere()
+    }
+}
+
+fn lower_leaves() -> (Lower, Latent) {
+    (
+        Lower {
+            first: ChartLeaves::new(sphere()).unwrap(),
+            second: lower_sphere(),
+        },
+        Latent::new(),
+    )
+}
+
+impl Leaves for Lower {
+    fn decode(&self, view: &View, [s, t]: [f64; 2]) -> Result<Decoded<f64>, PathError> {
+        match view.map {
+            Map::Kernel(k) if k == engine::path::KernelMap::named("Burrau").unwrap() => {
+                let [u, v] = view.sim.chart.window.at(s, t);
+                Ok(self.second.decode::<Defaults, f64>(u, v))
+            }
+            _ => self.first.decode(view, [s, t]),
+        }
+    }
+}
+
+fn lower_ends() -> (View, View) {
+    let a = sphere_view(Window {
+        centre: [0.3, 0.5],
+        half: [0.05, 0.1],
+    });
+    let mut sim = sim_of(&plane_a());
+    sim.chart.window = Window {
+        centre: [0.5, 0.5],
+        half: [0.3, 0.3],
+    };
+    let b = View {
+        map: Map::Kernel(engine::path::KernelMap::named("Burrau").unwrap()),
+        sim,
+        pin: None,
+        tilt: None,
+        pivot: None,
+        anchor: None,
+    };
+    (a, b)
+}
+
+/// `n₂` of the shape at `p` of the frame at `s`.
+type SecondAt = fn(&(Lower, Latent), &Segment, f64, [f64; 2]) -> f64;
+
+fn blended_n2(l: &(Lower, Latent), seg: &Segment, s: f64, p: [f64; 2]) -> f64 {
+    let view = seg.frame(s).unwrap();
+    match &view.map {
+        Map::Blend(blend) => match blend.decode(&l.0, p).unwrap() {
+            Pixel::State { decoded, .. } => Blocks::of(&decoded.ic).n[1],
+            Pixel::Blank(b) => panic!("blank: {b:?}"),
+        },
+        _ => {
+            let own = l.0.decode(&view, p).unwrap();
+            Blocks::of(&own.ic).n[1]
+        }
+    }
+}
+
+/// The literal `z` blend of the two ends' latent controls, decoded by the latent chart.
+#[cfg(feature = "controls")]
+fn literal_z_n2(l: &(Lower, Latent), seg: &Segment, s: f64, p: [f64; 2]) -> f64 {
+    let (a, b) = (seg.a(), seg.b());
+    let lerp = |x: &[f64; 8], y: &[f64; 8]| -> [f64; 8] {
+        std::array::from_fn(|i| x[i] + s * (y[i] - x[i]))
+    };
+    let plane = Plane {
+        z0: lerp(&a.sim.plane.z0, &b.sim.plane.z0),
+        q1: lerp(&a.sim.plane.q1, &b.sim.plane.q1),
+        q2: lerp(&a.sim.plane.q2, &b.sim.plane.q2),
+    };
+    let d = l.1.decode(&latent(&plane), p).unwrap();
+    Blocks::of(&d.ic).n[1]
+}
+
+fn check_lower_half(n2: SecondAt) {
+    let l = lower_leaves();
+    let (a, b) = lower_ends();
+    assert_eq!(
+        engine::path::plan::named(&a, &b),
+        engine::path::plan::Named::BlockLine,
+        "the arm function does not return the block line"
+    );
+    let seg = engine::path::plan::between(&a, &b).unwrap();
+    let mut shares: Vec<f64> = (0..=16).map(|k| k as f64 / 16.0).collect();
+    shares.extend([1e-6, 1.0 - 1e-6]);
+    let mut highest = f64::NEG_INFINITY;
+    for s in shares {
+        for p in grid(16) {
+            let n = n2(&l, &seg, s, p);
+            highest = highest.max(n);
+            assert!(n < 0.0, "n₂ = {n:e} is not below 0 at s = {s}, {p:?}");
+        }
+    }
+    println!("path_lower_half_stays: the highest n₂ over every frame is {highest:.4}");
+    // The other arm: a per-field ease of end A's window.
+    let mut far = a.clone();
+    far.sim.chart.window = Window {
+        centre: [0.2, 0.6],
+        half: [0.02, 0.04],
+    };
+    let ease = engine::path::plan::between(&a, &far).unwrap();
+    assert_eq!(
+        engine::path::plan::named(&a, &far),
+        engine::path::plan::Named::PerField
+    );
+    for k in 0..=8 {
+        let s = k as f64 / 8.0;
+        let view = ease.frame(s).unwrap();
+        for p in grid(8) {
+            let own = l.0.decode(&view, p).unwrap();
+            let n = Blocks::of(&own.ic).n[1];
+            assert!(n < 0.0, "the per-field frame's n₂ = {n:e} at s = {s}");
+        }
+    }
+}
+
+#[test]
+fn path_lower_half_stays() {
+    check_lower_half(blended_n2);
+}
+
+negative_control!(
+    path_lower_half_stays,
+    "a literal z blend",
+    expected = "is not below 0",
+    check_lower_half(literal_z_n2)
+);
+
+// ── path_align ─────────────────────────────────────────────────────────────────────────────────────────────────────
+//
+// `B` is `A` seen through a known rigid motion of the window (a turn of 0.2 and an offset of (0.03, −0.02)), so a fit
+// exists. Criteria, written before the run: the root mean square over the probe grid of the blocks' distance between
+// `A` and `B` read at the fitted `T p` is below 10⁻⁶; the aligned segment's frame at `s = 0` shows `A`'s blocks to
+// within 10⁻⁶ at every probe, and its frame at `s = 1` is `B` bit for bit; a segment between locked views refuses an
+// alignment; the alignment is in the record, and the record re-renders the frame. Control: no fit (the identity), whose
+// residual is far above the criterion.
+
+fn probe_blocks(v: &View, leaves: &Latent) -> Vec<[f64; 9]> {
+    grid(16)
+        .iter()
+        .map(|p| Blocks::of(&leaves.decode(v, *p).unwrap().ic).vector())
+        .collect()
+}
+
+fn rms_between(x: &[[f64; 9]], y: &[[f64; 9]]) -> f64 {
+    let sum: f64 = x
+        .iter()
+        .zip(y)
+        .map(|(x, y)| x.iter().zip(y).map(|(p, q)| (p - q) * (p - q)).sum::<f64>())
+        .sum();
+    (sum / x.len() as f64).sqrt()
+}
+
+/// The residual of `B` against `A` after the alignment `t` of `B`.
+fn aligned_residual(t: &engine::path::Align) -> f64 {
+    let leaves = Latent::new();
+    let a = latent(&plane_a());
+    let b = engine::path::align::moved(
+        &a,
+        &engine::path::Align {
+            rotation: 0.2,
+            offset: [0.03, -0.02],
+        },
+    )
+    .unwrap();
+    let moved = engine::path::align::moved(&b, t).unwrap();
+    rms_between(&probe_blocks(&a, &leaves), &probe_blocks(&moved, &leaves))
+}
+
+fn fitted() -> engine::path::Align {
+    let leaves = Latent::new();
+    let a = latent(&plane_a());
+    let b = engine::path::align::moved(
+        &a,
+        &engine::path::Align {
+            rotation: 0.2,
+            offset: [0.03, -0.02],
+        },
+    )
+    .unwrap();
+    engine::path::align::fit(&a, &b, &leaves).unwrap()
+}
+
+fn check_align(t: engine::path::Align) {
+    let r = aligned_residual(&t);
+    println!("path_align: rms residual {r:e} at {t:?}");
+    assert!(r < 1e-6, "the aligned residual is {r:e}");
+}
+
+#[test]
+fn path_align() {
+    let t = fitted();
+    check_align(t);
+    let leaves = Latent::new();
+    let a = latent(&plane_a());
+    let b = engine::path::align::moved(
+        &a,
+        &engine::path::Align {
+            rotation: 0.2,
+            offset: [0.03, -0.02],
+        },
+    )
+    .unwrap();
+    let seg = Segment::blend(&a, &b, BlendPath::BlockLine)
+        .aligned_fit(&leaves)
+        .unwrap();
+    assert_eq!(seg.align(), Some(&t), "the segment's fit is the fit");
+    let first = seg.frame(0.0).unwrap();
+    assert_eq!(first.bytes(), a.bytes(), "the end rule holds at s = 0");
+    let near = seg.frame(1e-9).unwrap();
+    let Map::Blend(blend) = &near.map else {
+        panic!("a blend")
+    };
+    let shown: Vec<[f64; 9]> = grid(16)
+        .iter()
+        .map(|p| match blend.decode(&leaves, *p).unwrap() {
+            Pixel::State { decoded, .. } => Blocks::of(&decoded.ic).vector(),
+            Pixel::Blank(b) => panic!("blank {b:?}"),
+        })
+        .collect();
+    let drift = rms_between(&shown, &probe_blocks(&a, &leaves));
+    assert!(drift < 1e-6, "the frame at s → 0 is {drift:e} from A");
+    assert_eq!(seg.frame(1.0).unwrap().bytes(), b.bytes(), "s = 1 is B");
+    let record = seg.record(0.37).unwrap();
+    assert_eq!(record.align, Some(t));
+    let read = FrameRecord::read(&record.to_bytes()).unwrap();
+    assert_eq!(
+        read.frame_with(&leaves).unwrap().bytes(),
+        seg.at_eased(0.37).unwrap().bytes(),
+        "the record does not re-render the aligned frame"
+    );
+    let locked = Segment::lock(&a, 0.3, 0.8).unwrap().b().clone();
+    assert!(
+        matches!(
+            Segment::blend(&locked, &b, BlendPath::BlockLine).aligned(t),
+            Err(PathError::Refused(_))
+        ),
+        "an alignment under a lock is accepted"
+    );
+}
+
+negative_control!(
+    path_align,
+    "no fit: the identity",
+    expected = "the aligned residual is",
+    check_align(engine::path::Align::identity())
+);
+
+// ── path_links_morph ───────────────────────────────────────────────────────────────────────────────────────────────
+//
+// Two latent views whose mass links differ (the default `softmax_tanh` against `stick_breaking`) blend: each end decodes
+// under its own link, and every frame between is the blend of the two decoded states, not a decode under a link in
+// between. Criteria, written before the run: the frames at `s = 0` and `s = 1` are the ends' bit for bit, and their
+// pixels decode under the ends' own links; at `s = 10⁻⁶` and `1 − 10⁻⁶` the blocks are within 10⁻⁴ of the end's at
+// every probe. Control: a frame that interpolates the link function itself, the `z` blend decoded under `A`'s link,
+// whose frame at `s = 1` is not `B`'s.
+
+type Sticks = kernel::generated::links::Select<
+    kernel::generated::links::StickBreaking,
+    kernel::generated::links::SigmoidAlpha,
+    kernel::generated::links::PeriodicBeta,
+    kernel::generated::links::SigmoidQ,
+    kernel::generated::links::SigmoidQ,
+    kernel::generated::links::SigmoidQ,
+    kernel::generated::links::SigmoidQ,
+>;
+
+/// Each end decoded under its own mass link.
+struct Linked {
+    soft: engine::path::blend::LatentLeaves<Defaults>,
+    stick: engine::path::blend::LatentLeaves<Sticks>,
+}
+
+impl Leaves for Linked {
+    fn decode(&self, view: &View, p: [f64; 2]) -> Result<Decoded<f64>, PathError> {
+        match view.sim.links.mass.id.as_str() {
+            "stick_breaking" => self.stick.decode(view, p),
+            _ => self.soft.decode(view, p),
+        }
+    }
+}
+
+fn linked_ends() -> (View, View) {
+    let a = latent(&plane_a());
+    let mut b = latent(&plane_b());
+    b.sim.links = engine::contract::sim_config::Links::of::<Sticks>().unwrap();
+    (a, b)
+}
+
+/// The frame at `s` decoded by the blend, or by the control's literal `z` blend.
+type LinkFrame = fn(&Linked, &View, &View, f64, [f64; 2]) -> Vec<f64>;
+
+fn blended(l: &Linked, a: &View, b: &View, s: f64, p: [f64; 2]) -> Vec<f64> {
+    let seg = Segment::blend(a, b, BlendPath::BlockLine);
+    let view = seg.frame(s).unwrap();
+    match &view.map {
+        Map::Blend(blend) => match blend.decode(l, p).unwrap() {
+            Pixel::State { decoded, .. } => Blocks::of(&decoded.ic).vector().to_vec(),
+            Pixel::Blank(x) => panic!("blank {x:?}"),
+        },
+        _ => Blocks::of(&l.decode(&view, p).unwrap().ic)
+            .vector()
+            .to_vec(),
+    }
+}
+
+#[cfg(feature = "controls")]
+fn interpolated_link(l: &Linked, a: &View, b: &View, s: f64, p: [f64; 2]) -> Vec<f64> {
+    let lerp = |x: &[f64; 8], y: &[f64; 8]| -> [f64; 8] {
+        std::array::from_fn(|i| x[i] + s * (y[i] - x[i]))
+    };
+    let plane = Plane {
+        z0: lerp(&a.sim.plane.z0, &b.sim.plane.z0),
+        q1: lerp(&a.sim.plane.q1, &b.sim.plane.q1),
+        q2: lerp(&a.sim.plane.q2, &b.sim.plane.q2),
+    };
+    Blocks::of(&l.decode(&latent(&plane), p).unwrap().ic)
+        .vector()
+        .to_vec()
+}
+
+fn check_links(frame: LinkFrame) {
+    let l = Linked {
+        soft: engine::path::blend::LatentLeaves::new(),
+        stick: engine::path::blend::LatentLeaves::new(),
+    };
+    let (a, b) = linked_ends();
+    for (s, end) in [(0.0, &a), (1.0, &b), (1e-6, &a), (1.0 - 1e-6, &b)] {
+        let mut worst = 0.0_f64;
+        for p in grid(16) {
+            let shown = frame(&l, &a, &b, s, p);
+            let own = Blocks::of(&l.decode(end, p).unwrap().ic).vector();
+            let d = shown
+                .iter()
+                .zip(own)
+                .map(|(x, y)| (x - y) * (x - y))
+                .sum::<f64>()
+                .sqrt();
+            worst = worst.max(d);
+        }
+        let allowed = if s == 0.0 || s == 1.0 { 0.0 } else { 1e-4 };
+        println!("path_links_morph: s = {s}: worst distance from the end {worst:e}");
+        assert!(
+            worst <= allowed,
+            "the frame at s = {s} is {worst:e} from its end"
+        );
+    }
+}
+
+#[test]
+fn path_links_morph() {
+    check_links(blended);
+    let (a, b) = linked_ends();
+    let seg = Segment::blend(&a, &b, BlendPath::BlockLine);
+    assert_eq!(seg.frame(0.0).unwrap().bytes(), a.bytes());
+    assert_eq!(seg.frame(1.0).unwrap().bytes(), b.bytes());
+}
+
+negative_control!(
+    path_links_morph,
+    "a frame that interpolates the link function itself",
+    expected = "from its end",
+    check_links(interpolated_link)
 );
 
 // ── blend_chart_collision_disc ─────────────────────────────────────────────────────────────────────────────────────

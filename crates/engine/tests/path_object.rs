@@ -25,6 +25,7 @@ use crate::path_shim;
 use engine::contract::sim_config::Plane;
 use engine::nav::directions::hidden;
 use engine::nav::BasisVector;
+
 use engine::path::{
     Constructor, Easing, FrameRecord, MonotoneTable, Path, PathError, Segment, Timing, View,
 };
@@ -741,52 +742,153 @@ negative_control!(
     check_starts(as_raw_tilt)
 );
 
-// ── path_fence_not_built ───────────────────────────────────────────────────────────────────────────────────────────
+// ── path_small_step_planes ─────────────────────────────────────────────────────────────────────────────────────────
 //
-// Stage 1's fence (R-863): a family stage 1 types and does not build refuses every frame between its ends. Read from a
-// record, since no constructor builds one. Control: the blend's frame taken as `A`, as a cut's is.
+// Two planes `δ = 10⁻¹⁰` apart: the geodesic's last frame lies in B's plane. Criteria, written before the run: the
+// distance of B's `q₁` and `q₂` from the span of the geodesic's frame at `s = 1` is below 10⁻¹³ with the principal angle
+// read from `atan2(‖w‖, a·b)`. Control: the angle read from `arccos(a·b)`, whose cosine rounds to 1 at this `δ`, leaves
+// the plane where it was, a miss of order `δ`, and the criterion fails on it.
 
-/// The frame a record names between its ends.
-type Between = fn(&FrameRecord) -> Result<View, PathError>;
+const DELTA: f64 = 1e-10;
 
-fn named(r: &FrameRecord) -> Result<View, PathError> {
-    r.frame()
+/// The plane of the first two axes, and the same turned `DELTA` toward the third.
+fn near_pair() -> (Plane, Plane) {
+    let at = |i: usize, x: f64| {
+        let mut v = [0.0; 8];
+        v[i] = x;
+        v
+    };
+    let a = Plane {
+        z0: [0.0; 8],
+        q1: at(0, 1.0),
+        q2: at(1, 1.0),
+    };
+    let mut b = a.clone();
+    b.q1[2] = DELTA;
+    b.q1[0] = libm::sqrt(1.0 - DELTA * DELTA);
+    (a, b)
 }
 
-fn check_fence(between: Between) {
-    let pan = Segment::pan(&view(), 0.25, -0.125).unwrap();
-    // R-474's latent tilt left the fence with TASK-M2-64, which builds its evaluator (`chart_path_consolidate`), and
-    // the state blend with TASK-M2-90 (`blend_chart`).
-    for family in [
-        engine::path::Family::WindowEase,
-        engine::path::Family::PlaneRotation,
-    ] {
-        let mut record = pan.record(0.5).unwrap();
-        record.family = family.clone();
-        let read = FrameRecord::read(&record.to_bytes()).unwrap();
-        assert!(
-            matches!(between(&read), Err(PathError::NotBuilt(_))),
-            "{family:?} is given behaviour in stage 1"
-        );
-    }
+/// How far `b`'s two vectors lie from the span of `frame`'s.
+fn off_span(frame: &Plane, b: &Plane) -> f64 {
+    let dot = |x: &[f64; 8], y: &[f64; 8]| x.iter().zip(y).map(|(p, q)| p * q).sum::<f64>();
+    let n1 = libm::sqrt(dot(&frame.q1, &frame.q1));
+    let e1: Vec<f64> = frame.q1.iter().map(|x| x / n1).collect();
+    let r2: Vec<f64> = (0..8)
+        .map(|i| frame.q2[i] - e1[i] * (0..8).map(|k| e1[k] * frame.q2[k]).sum::<f64>())
+        .collect();
+    let n2 = libm::sqrt(r2.iter().map(|x| x * x).sum::<f64>());
+    let e2: Vec<f64> = r2.iter().map(|x| x / n2).collect();
+    [&b.q1, &b.q2]
+        .iter()
+        .map(|v| {
+            let (c1, c2) = (
+                (0..8).map(|k| e1[k] * v[k]).sum::<f64>(),
+                (0..8).map(|k| e2[k] * v[k]).sum::<f64>(),
+            );
+            libm::sqrt(
+                (0..8)
+                    .map(|k| (v[k] - c1 * e1[k] - c2 * e2[k]).powi(2))
+                    .sum::<f64>(),
+            )
+        })
+        .fold(0.0, f64::max)
+}
+
+fn check_reach(rule: engine::path::AngleRule) {
+    let (a, b) = near_pair();
+    let end = engine::path::geodesic_with(&a, &b, 1.0, rule).unwrap();
+    let miss = off_span(&end, &b);
+    println!("path_small_step_planes: miss {miss:e} at δ = {DELTA:e}");
+    assert!(miss < 1e-13, "the last frame misses B's plane by {miss:e}");
 }
 
 #[test]
-fn path_fence_not_built() {
-    check_fence(named);
-}
-
-/// The blend's frame taken as `A`, as a cut's is.
-#[cfg(feature = "controls")]
-fn as_cut(r: &FrameRecord) -> Result<View, PathError> {
-    Ok(r.a.clone())
+fn path_small_step_planes() {
+    check_reach(engine::path::AngleRule::Atan2);
 }
 
 negative_control!(
-    path_fence_not_built,
-    "a not-built family's frame taken as a cut's",
-    expected = "is given behaviour in stage 1",
-    check_fence(as_cut)
+    path_small_step_planes,
+    "the principal angle read from arccos",
+    expected = "the last frame misses B's plane",
+    check_reach(engine::path::AngleRule::Arccos)
+);
+
+// ── path_plane_rotation ────────────────────────────────────────────────────────────────────────────────────────────
+//
+// The plane rotation arm between two latent views of the skew plane. Criteria, written before the run: the segment's
+// ends are the views, bit for bit; planes swapped (`q₁ ↔ q₂`, an orthonormal pair) keep the frame's area at `s = ½` above
+// 0.5 of the ends', where the linear blend of the two frames has area 0; the arm is named by the planner.
+// Control: the linear blend of the frames.
+
+fn swapped() -> (Plane, Plane) {
+    let at = |i: usize| {
+        let mut v = [0.0; 8];
+        v[i] = 1.0;
+        v
+    };
+    let a = Plane {
+        z0: [0.0; 8],
+        q1: at(0),
+        q2: at(1),
+    };
+    let b = Plane {
+        z0: [0.0; 8],
+        q1: at(1),
+        q2: at(0),
+    };
+    (a, b)
+}
+
+/// `‖q₁ × q₂‖` of a frame: the area it spans.
+fn area(p: &Plane) -> f64 {
+    let dot = |x: &[f64; 8], y: &[f64; 8]| x.iter().zip(y).map(|(p, q)| p * q).sum::<f64>();
+    libm::sqrt((dot(&p.q1, &p.q1) * dot(&p.q2, &p.q2) - dot(&p.q1, &p.q2).powi(2)).max(0.0))
+}
+
+type Middle = fn(&Plane, &Plane) -> Plane;
+
+fn geodesic_middle(a: &Plane, b: &Plane) -> Plane {
+    engine::path::geodesic(a, b, 0.5).unwrap()
+}
+
+#[cfg(feature = "controls")]
+fn linear_middle(a: &Plane, b: &Plane) -> Plane {
+    let mix =
+        |x: &[f64; 8], y: &[f64; 8]| -> [f64; 8] { std::array::from_fn(|i| 0.5 * (x[i] + y[i])) };
+    Plane {
+        z0: mix(&a.z0, &b.z0),
+        q1: mix(&a.q1, &b.q1),
+        q2: mix(&a.q2, &b.q2),
+    }
+}
+
+fn check_rotation(middle: Middle) {
+    let (a, b) = swapped();
+    let seg =
+        Segment::plane_rotation(&View::latent(sim_of(&a)), &View::latent(sim_of(&b))).unwrap();
+    assert_eq!(seg.frame(0.0).unwrap(), *seg.a(), "the first end moved");
+    assert_eq!(seg.frame(1.0).unwrap(), *seg.b(), "the last end moved");
+    assert_eq!(
+        engine::path::plan::named(seg.a(), seg.b()),
+        engine::path::plan::Named::PlaneRotation
+    );
+    let m = area(&middle(&a, &b));
+    println!("path_plane_rotation: area at s = ½ is {m:.4} of an end's 1");
+    assert!(m > 0.5, "the frame at s = ½ squashes to area {m:e}");
+}
+
+#[test]
+fn path_plane_rotation() {
+    check_rotation(geodesic_middle);
+}
+
+negative_control!(
+    path_plane_rotation,
+    "the linear blend of the two frames",
+    expected = "squashes to area",
+    check_rotation(linear_middle)
 );
 
 // ── path_saved_view_edits_refused ──────────────────────────────────────────────────────────────────────────────────
