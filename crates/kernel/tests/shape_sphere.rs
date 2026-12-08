@@ -315,7 +315,7 @@ fn component(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 /// `map`'s `n` against the inspector's on every fixture IC, within `tol`: on the raw ICs against the canonical
-/// representative, `w` compared in magnitude (the inspector mirrors `λ̃_y < −δ_λ`); on the decoded ones signed.
+/// representative, our `w` folded to `|w|` (the inspector mirrors `λ̃_y < −δ_λ`); on the decoded ones signed.
 /// Returns the worst difference on each set.
 fn check_inspector(map: Map64, tol: f64) -> (f64, f64) {
     let (raw, decoded) = fixture();
@@ -327,7 +327,7 @@ fn check_inspector(map: Map64, tol: f64) -> (f64, f64) {
     let mut worst = (0.0f64, 0.0f64);
     for (k, c) in raw.iter().enumerate() {
         let n = map(c.r, c.m);
-        let d = component([n[0], n[1], n[2].abs()], [c.n[0], c.n[1], c.n[2].abs()]);
+        let d = component([n[0], n[1], n[2].abs()], c.n);
         assert!(
             d <= tol,
             "raw IC {k}: n {n:?} differs from the IC Inspector's {:?} by {d:e}",
@@ -354,7 +354,7 @@ fn shape_vec_inspector() {
     let b = check_inspector(via_jacobi, JS_TOL);
     eprintln!(
         "shape_vec_inspector: worst |Δn| against the IC Inspector, raw / decoded: shape {:.3e} / {:.3e}, shape_vec \
-         {:.3e} / {:.3e}; tolerance {JS_TOL:.3e} (shape_vec_js_tol, REQ-CHART-049, provisional until M2)",
+         {:.3e} / {:.3e}; tolerance {JS_TOL:.3e} (shape_vec_js_tol, provisional until M2)",
         a.0, a.1, b.0, b.1
     );
 }
@@ -2987,11 +2987,11 @@ mod frame_winding_theta {
 /// (`ρ ∧ λ` is twice the signed area of the triangle `r₀ r₁ r₂`); closed forms of the mass-weighted collision points
 /// (a collinear configuration with the pair together, [`analytic_bc`]); §0.2's position reconstruction written here
 /// ([`reconstruct`]); and the IC Inspector's own numbers in `fixtures/ic_inspector/shape_vec.json`.
-/// - The forward map (`shape_vec_l_plus_bc01`, `shape_vec_reference`, `shape_vec_inspector`): `L⁺` (bodies
+/// - The forward map (`shape_vec_l_plus_bc01`, `shape_vec_reference`): `L⁺` (bodies
 ///   0 → 1 → 2 anticlockwise, equilateral, equal masses) is `w = +1` and `L⁻` is `w = −1` under any rotation, translation
 ///   and scale; the collision of bodies 0 and 1 is `(−1, 0, 0)` at any masses; `n` agrees with the statement's map on
-///   random ICs and with the IC Inspector's JS on the fixture's random ICs.
-/// - The chart maps (`shape_sphere_chart_map_spherical`, `shape_sphere_chart_map_exponential`): `(s, 1)` is `L⁺`,
+///   random ICs (the top-level `shape_vec_inspector` checks it against the IC Inspector's JS on the fixture's random ICs).
+/// - The chart maps (`shape_sphere_chart_map_spherical_edges`, `shape_sphere_chart_map_exponential_tangent`): `(s, 1)` is `L⁺`,
 ///   `(s, 0)` is `L⁻`, the polar angle is `π(1 − t)` over the whole `[0, π]` (no cap excised next to either pole) and the
 ///   azimuth `2πs`; the exponential map at `d = 0` is `n₀` exactly and lies at geodesic distance `‖d‖` along `d`.
 /// - The inverse and the round trip (`shape_sphere_roundtrip_chart`, `shape_sphere_roundtrip_closed_form`,
@@ -3318,60 +3318,12 @@ mod shape_spec {
         [0, 1, 2].map(|k| bits(&v[k]))
     }
 
-    fn positions(v: &serde_json::Value) -> Pos {
-        [0, 1, 2].map(|k| [bits(&v[k][0]), bits(&v[k][1])])
-    }
-
     fn fixture() -> serde_json::Value {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../fixtures/ic_inspector/shape_vec.json");
         serde_json::from_str(&std::fs::read_to_string(path).expect("read the fixture"))
             .expect("JSON")
     }
-
-    /// `n_of` against the inspector's `n` on the fixture: on its decoded ICs (in its canonical frame) directly, on its raw
-    /// ICs as the canonical representative, `w` folded to `|w|` (the inspector canonicalises them, which mirrors), each
-    /// within `shape_vec_js_tol`. Returns the worst.
-    fn check_inspector(n_of: NFn) -> f64 {
-        let f = fixture();
-        let mut worst: f64 = 0.0;
-        for (set, fold) in [("decoded", false), ("raw", true)] {
-            let list = f[set].as_array().expect("a list");
-            assert_eq!(list.len(), 500, "the fixture's {set} list");
-            for (k, e) in list.iter().enumerate() {
-                let (r, m, want) = (positions(&e["r"]), three(&e["m"]), three(&e["n"]));
-                let mut got = n_of(r, m);
-                if fold {
-                    got[2] = got[2].abs();
-                }
-                let d = component(got, want);
-                assert!(
-                    d <= TWO_ROUTES,
-                    "the inspector's n on {set} IC {k} is {want:?}, ours {got:?}: {d:e} apart"
-                );
-                worst = worst.max(d);
-            }
-        }
-        worst
-    }
-
-    #[test]
-    fn shape_vec_inspector() {
-        let w = check_inspector(kernel_shape).max(check_inspector(kernel_shape_vec));
-        eprintln!(
-        "shape_vec_inspector: worst {w:.3e} ({:.1} ε) against shape_vec_js_tol {TWO_ROUTES:.3e}",
-        w / EPS
-    );
-    }
-
-    negative_control!(
-    shape_vec_inspector,
-    "the superseded negative-cross map puts the inspector's decoded ICs on the other hemisphere, so it must fail",
-    expected = "the inspector's n on decoded IC",
-    {
-        check_inspector(negative_cross_n);
-    }
-);
 
     /// The fixture is the inspector's, run under the `.nvmrc` Node version, with the seed recorded.
     fn check_provenance(nvmrc: &str) {
@@ -3488,7 +3440,7 @@ mod shape_spec {
     }
 
     #[test]
-    fn shape_sphere_chart_map_spherical() {
+    fn shape_sphere_chart_map_spherical_edges() {
         let a = check_spherical(|s, t| spherical(s, t, PI));
         let b = check_spherical(|s, t| spherical_chart().point(s, t));
         // The f32 kernel: L⁺ at the top exactly, L⁻ at the bottom to its rounding.
@@ -3504,11 +3456,14 @@ mod shape_spec {
                 "f32 (s, 0) is {bottom:?}"
             );
         }
-        eprintln!("shape_sphere_chart_map_spherical: worst {:.3e}", a.max(b));
+        eprintln!(
+            "shape_sphere_chart_map_spherical_edges: worst {:.3e}",
+            a.max(b)
+        );
     }
 
     negative_control!(
-    shape_sphere_chart_map_spherical,
+    shape_sphere_chart_map_spherical_edges,
     "a map with a polar buffer, φ = ε + (π − 2ε)(1 − t), excises a cap and misses the poles, so it must fail",
     expected = "not L⁺",
     {
@@ -3524,7 +3479,7 @@ mod shape_spec {
     mod spherical_cap {
         use super::*;
         negative_control!(
-        shape_sphere_chart_map_spherical,
+        shape_sphere_chart_map_spherical_edges,
         "a map whose φ stops at a cap next to each pole, though it reaches the poles at the edges, must fail",
         expected = "the polar angle at t",
         {
@@ -3600,7 +3555,7 @@ mod shape_spec {
     }
 
     #[test]
-    fn shape_sphere_chart_map_exponential() {
+    fn shape_sphere_chart_map_exponential_tangent() {
         let a = check_exponential(exponential);
         let b = check_exponential(|n0, e1, e2, s, u, v| {
             let chart = ShapeSphere {
@@ -3613,11 +3568,14 @@ mod shape_spec {
             };
             chart.point(u, v)
         });
-        eprintln!("shape_sphere_chart_map_exponential: worst {:.3e}", a.max(b));
+        eprintln!(
+            "shape_sphere_chart_map_exponential_tangent: worst {:.3e}",
+            a.max(b)
+        );
     }
 
     negative_control!(
-        shape_sphere_chart_map_exponential,
+        shape_sphere_chart_map_exponential_tangent,
         "the gnomonic map n = (n₀ + d)/‖n₀ + d‖ is at distance atan r, not r, so it must fail",
         expected = "the exponential map",
         {

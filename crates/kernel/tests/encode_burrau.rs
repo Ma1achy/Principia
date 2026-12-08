@@ -2075,7 +2075,7 @@ mod burrau_encode {
     }
 
     #[test]
-    fn encode_burrau_345() {
+    fn encode_burrau_345_curve_chart() {
         let mut rng = SplitMix::new(0x345);
         for _ in 0..64 {
             check_345::<f64>([3.0, 4.0], 0.5, &mut rng);
@@ -2086,7 +2086,7 @@ mod burrau_encode {
     }
 
     negative_control!(
-        encode_burrau_345,
+        encode_burrau_345_curve_chart,
         "the legs swapped, (4, 3, 5), is another curve point, ν = 1/3, past the fold",
         expected = "is not the expected",
         check_345::<f64>([4.0, 3.0], 0.5, &mut SplitMix::new(0x345))
@@ -2281,7 +2281,7 @@ mod burrau_encode {
     }
 
     #[test]
-    fn encode_curve_projection_fallback() {
+    fn encode_curve_fallback_reported_metric() {
         let mut rng = SplitMix::new(17);
         let mut fell_back = 0;
         for &delta in &[1e-3, 1e-2, 1e-1] {
@@ -2301,7 +2301,7 @@ mod burrau_encode {
     }
 
     negative_control!(
-    encode_curve_projection_fallback,
+    encode_curve_fallback_reported_metric,
     "a projection that ignores the tolerance (run at tol = 1) lands an off-curve state on the curve",
     expected = "not latent z",
     {
@@ -2332,12 +2332,12 @@ mod burrau_encode {
     }
 
     #[test]
-    fn encode_curve_projection_within() {
+    fn encode_curve_projection_few_eps_lands() {
         check_within(tol::<f64>());
     }
 
     negative_control!(
-    encode_curve_projection_within,
+    encode_curve_projection_few_eps_lands,
     "a projection that lands only exact curve points (run at tol = 0) drops a state a few ε off the curve to latent z",
     expected = "falls back",
     check_within(0.0)
@@ -2389,14 +2389,14 @@ mod burrau_encode {
     }
 
     #[test]
-    fn encode_projection_metric_bruteforce() {
+    fn encode_projection_metric_mixed_fixtures() {
         for x in metric_fixtures() {
             check_minimises(&x, 1.0);
         }
     }
 
     negative_control!(
-        encode_projection_metric_bruteforce,
+        encode_projection_metric_mixed_fixtures,
         "under a mass weight of 4, the unit-weight ν* is not the minimiser on the mixed fixture",
         expected = "does not minimise the metric",
         check_minimises(&metric_fixtures()[0], 4.0)
@@ -2534,7 +2534,7 @@ mod burrau_encode {
     }
 
     #[test]
-    fn encode_burrau_fold() {
+    fn encode_fold_nu_family() {
         let mut rng = SplitMix::new(29);
         // The fold's shapes inside the folded chart's θ range [0.2, π/4] (ν ∈ [√2 − 1, ν(0.2) ≈ 0.818]), away from the
         // isosceles end, where only a twin within the tolerance of the edge may be projected.
@@ -2557,7 +2557,7 @@ mod burrau_encode {
     }
 
     negative_control!(
-        encode_burrau_fold,
+        encode_fold_nu_family,
         "a fold shape checked as if it were the twin is not flagged past the fold",
         expected = "is not flagged past_fold",
         check_fold(0.6, false, true, &mut SplitMix::new(29))

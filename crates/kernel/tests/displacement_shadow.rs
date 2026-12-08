@@ -655,7 +655,7 @@ negative_control!(
 ///   at f32 and f64, at ‖δ₀‖ = 3e-3, 1e-5 and 1e-20 (far below half an ulp of the state, where `x'₀ − x₀` would be
 ///   zero), on Burrau, the figure-eight and Lagrange at (0.5, 0.3, 0.2), in both (a1) and (a2). Control: the absolute
 ///   form's `δ⃗₀ = x'₀ − x₀`, which loses the offset at 1e-20 at f32, fails.
-/// - `shadow_own_com` (§3.8 "Its projection", §3.4): after a run in the displacement form at unequal masses,
+/// - `shadow_own_com_lagrange_displacement` (§3.8 "Its projection", §3.4): after a run in the displacement form at unequal masses,
 ///   the shadow `x + δ⃗` has its own centre of mass and total momentum at zero, to rounding: `δ⃗` is projected by the same
 ///   linear map as `x`. `u` puts the shadow's CoM `‖δ₀‖·(m₀ − m₁, m₁ − m₂)/(2M)` off the sample's at the start, so a
 ///   projection of `x` alone leaves it there. Control: the unprojected start, `offset(x₀, ‖δ₀‖)`, fails. A state NaN
@@ -800,7 +800,7 @@ mod displacement_form {
         )
     );
 
-    // ── shadow_own_com (§3.8 "Its projection") ─────────────────────────────────────────────────────────────────
+    // ── shadow_own_com_lagrange_displacement (§3.8 "Its projection") ─────────────────────────────────────────────────────────────────
 
     /// The shadow `x + δ⃗` at the end of a displacement-form run on Lagrange at (0.5, 0.3, 0.2), with the run's sample.
     fn shadow_after_run() -> (State<f64>, State<f64>) {
@@ -860,7 +860,7 @@ mod displacement_form {
     }
 
     #[test]
-    fn shadow_own_com() {
+    fn shadow_own_com_lagrange_displacement() {
         let (shadow, x) = shadow_after_run();
         let (rx, px) = com(&x);
         assert!(
@@ -904,7 +904,7 @@ mod displacement_form {
     );
 
     negative_control!(
-        shadow_own_com,
+        shadow_own_com_lagrange_displacement,
         "a shadow whose δ⃗ is not projected (the unprojected start offset) must fail",
         expected = "not projected by its own R_com",
         {

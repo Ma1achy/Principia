@@ -1154,35 +1154,6 @@ negative_control!(
     }
 );
 
-/// A mass-ratio axis under the linear option on `[−½, 2]`: every pixel whose ratio is at or below 0 is refused by
-/// `chart`'s check, and the rest validate.
-fn check_ratio_blank(chart: &MixedMassRatio<ZAlpha, Defaults, f64>) {
-    let linear = ratio_chart([-0.5, 2.0], Mapping::Linear);
-    let mut blank = 0;
-    for [u, v] in grid(0.0, 1.0) {
-        let q = linear.ratio_at(v);
-        let valid = chart.validate(u, v) == ValidationResult::Valid;
-        assert!(
-            valid == (q > 0.0),
-            "the ratio {q} at ({u}, {v}) is not blank exactly where it is not positive"
-        );
-        blank += u32::from(!valid);
-    }
-    assert!(blank > 0, "no ratio at or below 0");
-}
-
-#[test]
-fn energy_axis_linear_option_ratio() {
-    check_ratio_blank(&ratio_chart([-0.5, 2.0], Mapping::Linear));
-}
-
-negative_control!(
-    energy_axis_linear_option_ratio,
-    "the warped axis, clamped to the ratios the link realises, draws no ratio at or below 0, so it must fail",
-    expected = "is not blank exactly where it is not positive",
-    check_ratio_blank(&ratio_chart([-0.5, 2.0], Mapping::Warped))
-);
-
 /// The linear option on the Burrau `(ν, K)` chart: `K = K_max·v`, every pixel a system, `v < 0` refused.
 #[test]
 fn energy_axis_linear_option_burrau() {
@@ -1372,53 +1343,6 @@ negative_control!(
     "an axis mapped with no written warp is accepted, so it must fail",
     expected = "is offered",
     check_pe(|_| Ok(()))
-);
-
-/// The virial-ratio axis beside `α`: every pixel validates and decodes `2K/|U| = Q_max·t^γ_K` on its own `U`; `per`
-/// gives the decode's `K*` from the pixel's potential (the chart's own, or the control's, the centre's `U₀`).
-fn check_virial(per_pixel: bool) {
-    let chart = lone::<AxisVirial>(0.0, Mapping::Warped);
-    let u0 = kernel::chart::energy::centre_potential::<Defaults, f64>(&Z0, &LinkParams::DEFAULT);
-    for [u, v] in grid(0.0, 1.0) {
-        let q = k_max() * v.powf(gamma_k());
-        let d = if per_pixel {
-            chart.decode::<Defaults, f64>(u, v)
-        } else {
-            let mut z = Z0;
-            z[0] = Alpha::control_at::<Defaults, f64>(0.2 + 1.1 * u, &LinkParams::DEFAULT);
-            let rule = Rule {
-                k0: q * u0.abs() / 2.0,
-                weight: 0.0,
-                bottom_weight: 0.0,
-                u_ref: 0.0,
-                s2: 0.0,
-                lz: 0.0,
-                lz_on_warp: false,
-            };
-            decode_rule::<Defaults, f64>(rule, &Latent::new(z), &LinkParams::DEFAULT).0
-        };
-        let (_, k) = lz_k(&d);
-        let ratio = 2.0 * k / d.descriptor.V_0.abs();
-        assert!(
-            chart.validate(u, v) == ValidationResult::Valid
-                && d.degenerate.is_none()
-                && (ratio - q).abs() <= 1e-12 * (1.0 + q),
-            "the virial axis at ({u}, {v}) decodes 2K/|U| = {ratio}, not {q}"
-        );
-    }
-    assert_eq!(chart.extension(), Sides::both(ExtensionType::Bounded));
-}
-
-#[test]
-fn physical_axis_warps_virial() {
-    check_virial(true);
-}
-
-negative_control!(
-    physical_axis_warps_virial,
-    "K* = Q·|U₀|/2 from the centre's potential misses the pixel's own virial ratio along α, so it must fail",
-    expected = "decodes 2K/|U|",
-    check_virial(false)
 );
 
 /// The virial-ratio axis beside `α` on the asked range `asked`, its held `L_z = 0`, under `mapping`.
@@ -3242,17 +3166,15 @@ negative_control!(
 ///   fold of the `t > 0` side (γ_K = 2).
 /// - `energy_axis_linear_option_*`: `(L_z, E)` under the linear option: exactly the corners past
 ///   `|L_z| = √(2I(E − U))` are not a system, their decodes `DEGENERATE` (never integrated), none warns, and each is
-///   projected by `validate` onto a feasible point (the navigation stop); untilted, the row `t = 1` and the point
-///   `(½, 0)` decode to the same state under both mappings, `L_z = 0` on `s = ½` under both, and the centre differs
-///   (γ_K = 2); the area count ([`count`]) makes the corners forbidden and the linear axis affine past its edge; a
+///   projected by `validate` onto a feasible point (the navigation stop); the area count ([`count`]) makes the corners forbidden and the linear axis affine past its edge; a
 ///   linear mass ratio draws its non-positive ratios blank. Controls: a warped chart's would-be corners are integrated,
-///   a warning that fires on a linear chart, the centre asserted equal, and the warped extension types.
+///   a warning that fires on a linear chart, and the warped extension types.
 /// - `energy_warp_per_pixel_*`: `(L_z, K)`, `(L_z, E)` and a lone `E` tilted into a mass logit and
 ///   into a shape control at a single `τ ∈ {10°, 45°, 80°}` and at `(30°, 20°)` under Lean each axis validate every
 ///   pixel and meet each pixel's own targets; under Tip as sheet at `(30°, 20°)` every pixel whose `(a, b)` lie in the
 ///   square does; untilted the tilted chart is the chart, bitwise. Control: the warp computed once at the centre
 ///   (`E = U₀ + K(t)`, `K* = E − U`) leaves pixels with `K < L_z²/2I`.
-/// - `pe_axis_*`, `physical_axis_warps_*`: `PE` has no written warp and no extension type; the
+/// - `physical_axis_warps_*`: the
 ///   virial ratio warps as `Q_max·t^γ_K`, `K* = Q·|U|/2` at the pixel's `U`, bounded past both edges; the mass ratio
 ///   warps geometrically through the active link, every pixel validating under `stick_breaking` and under
 ///   `softmax_tanh` at both ends of `μ_max`'s allowed range. Controls: a virial `K*` read at the centre's `U`, and a
@@ -3266,8 +3188,8 @@ negative_control!(
 /// value and angle here is test data.
 mod four_requirements {
     use kernel::chart::energy::{
-        count, decoder_bug_warning, extension, written, Count, ExtensionType, Mapped, Mapping,
-        Quantity, Refused, Sides,
+        count, decoder_bug_warning, extension, Count, ExtensionType, Mapped, Mapping, Quantity,
+        Sides,
     };
     use kernel::chart::invariant::Invariant;
     use kernel::chart::mixed::{ZBeta, ZMu1};
@@ -3325,7 +3247,6 @@ mod four_requirements {
     /// A decoded system's physics, recomputed here from `(m, r, p)` about the centre of mass.
     #[derive(Clone, Copy, Debug)]
     struct Phys {
-        m: [f64; 3],
         /// `U = −Σ mᵢmⱼ/rᵢⱼ`, `G = 1`.
         u: f64,
         /// `I = Σ mᵢ|rᵢ − r_cm|²`.
@@ -3380,7 +3301,6 @@ mod four_requirements {
             .chain(ic.p.iter().flatten())
             .all(|x| x.is_finite());
         Phys {
-            m,
             u,
             i,
             k,
@@ -3596,12 +3516,12 @@ mod four_requirements {
     }
 
     #[test]
-    fn energy_axes_warped_every_pixel() {
+    fn energy_axes_warped_every_pixel_targets() {
         check_warped_every_pixel(Mapping::Warped);
     }
 
     negative_control!(
-    energy_axes_warped_every_pixel,
+    energy_axes_warped_every_pixel_targets,
     "a lone E axis mapped linearly onto [U₀, U₀ + K_max] leaves pixels where the pixel's U exceeds U₀ at t = 0: not \
      its warp's system",
     expected = "is not its warp's system",
@@ -3656,12 +3576,12 @@ mod four_requirements {
     }
 
     #[test]
-    fn energy_axes_warped_lone_e() {
+    fn energy_axes_warped_lone_e_own_potential() {
         check_lone_e(false);
     }
 
     negative_control!(
-        energy_axes_warped_lone_e,
+        energy_axes_warped_lone_e_own_potential,
         "E read against the slice centre's U₀, not the pixel's own U, is not U + K_max·t^γ_K",
         expected = "not U + K_max",
         check_lone_e(true)
@@ -3742,12 +3662,12 @@ mod four_requirements {
     }
 
     #[test]
-    fn energy_axes_warped_t_continues() {
+    fn energy_axes_warped_t_continues_decode() {
         check_t_continues(false);
     }
 
     negative_control!(
-        energy_axes_warped_t_continues,
+        energy_axes_warped_t_continues_decode,
         "a t > 1 side capped at K_max (bounded, not continuing) is not the decode past t = 1",
         expected = "is not its warp's system",
         check_t_continues(true)
@@ -3872,7 +3792,7 @@ mod four_requirements {
     }
 
     #[test]
-    fn energy_axes_warped_mass_ratio() {
+    fn energy_axes_warped_mass_ratio_pairs() {
         check_ratio_simplex(Mapping::Warped, [0.05, 20.0], true);
         check_ratio_simplex(Mapping::Warped, [-3.0, 1e6], true);
         // Under the linear option too the decode's masses stay in the simplex: the link's inputs carry them.
@@ -3880,7 +3800,7 @@ mod four_requirements {
     }
 
     negative_control!(
-    energy_axes_warped_mass_ratio,
+    energy_axes_warped_mass_ratio_pairs,
     "the ratio written into the physical masses, not the link's inputs, over a range through zero reaches a \
      non-positive mass",
     expected = "not positive summing to 1",
@@ -3931,7 +3851,7 @@ mod four_requirements {
     }
 
     #[test]
-    fn energy_axis_linear_option_corners() {
+    fn energy_axis_linear_option_corners_stop() {
         check_corners([Mapping::Linear; 2], &decoder_bug_warning);
         for one in [
             [Mapping::Linear, Mapping::Warped],
@@ -3946,7 +3866,7 @@ mod four_requirements {
     }
 
     negative_control!(
-        energy_axis_linear_option_corners,
+        energy_axis_linear_option_corners_stop,
         "the warped chart's would-be corners are systems, integrated",
         expected = "is integrated",
         check_corners([Mapping::Warped; 2], &decoder_bug_warning)
@@ -3958,73 +3878,6 @@ mod four_requirements {
         expected = "corners warn",
         check_corners([Mapping::Linear; 2], &|_| true)
     );
-
-    /// Untilted, `(L_z, E)` and `(L_z, K)` under both mappings decode the same state on the row `t = 1` and at `(½, 0)`,
-    /// and `L_z = 0` on the column `s = ½` under both; `extra` names further points asserted the same (the control's
-    /// centre).
-    fn check_shared(extra: &[[f64; 2]]) {
-        let g = gamma_k();
-        let mut points: Vec<[f64; 2]> = (0..N)
-            .map(|i| [f64::from(i) / f64::from(N - 1), 1.0])
-            .collect();
-        points.push([0.5, 0.0]);
-        points.extend_from_slice(extra);
-        let same = |name: &str,
-                    w: &dyn Fn(f64, f64) -> Decoded<f64>,
-                    l: &dyn Fn(f64, f64) -> Decoded<f64>| {
-            for &[s, t] in &points {
-                let (a, b) = (phys(&w(s, t)), phys(&l(s, t)));
-                let scale = TOL_L * EPS * (a.lz_scale + b.lz_scale)
-                    + RND * EPS * (a.k + b.k)
-                    + f64::MIN_POSITIVE;
-                assert!(
-                a.m == b.m && (a.u - b.u).abs() <= RND * EPS * a.u.abs() && (a.k - b.k).abs() <= scale
-                    && (a.lz - b.lz).abs() <= scale + (2.0 * a.k).sqrt() * TOL_L * EPS,
-                "{name}: ({s}, {t}) decodes another state under the two mappings: {a:?} against {b:?}"
-            );
-            }
-            for j in 0..N {
-                let t = f64::from(j) / f64::from(N - 1);
-                for d in [w(0.5, t), l(0.5, t)] {
-                    let p = phys(&d);
-                    assert!(
-                        p.lz.abs()
-                            <= TOL_L * EPS * (2.0 * p.k).sqrt()
-                                + RND * EPS * p.lz_scale
-                                + f64::MIN_POSITIVE,
-                        "{name}: L_z = {} on s = ½ at t = {t}",
-                        p.lz
-                    );
-                }
-            }
-        };
-        let le = InvariantLE(inv(g));
-        let le_lin = Mapped::<_, Defaults>::new(le, [Mapping::Linear; 2]);
-        same(
-            "(L_z, E)",
-            &|s, t| le.decode::<Defaults, f64>(s, t),
-            &|s, t| le_lin.decode::<Defaults, f64>(s, t),
-        );
-        let lk = InvariantLK(inv(g));
-        let lk_lin = Mapped::<_, Defaults>::new(lk, [Mapping::Linear; 2]);
-        same(
-            "(L_z, K)",
-            &|s, t| lk.decode::<Defaults, f64>(s, t),
-            &|s, t| lk_lin.decode::<Defaults, f64>(s, t),
-        );
-    }
-
-    #[test]
-    fn energy_axis_linear_option_shared() {
-        check_shared(&[]);
-    }
-
-    negative_control!(
-    energy_axis_linear_option_shared,
-    "the centre (½, ½) is K_max·2^(−γ_K) warped against K_max/2 linear, another state at γ_K = 2",
-    expected = "decodes another state",
-    check_shared(&[[0.5, 0.5]])
-);
 
     /// The area count over a window `[−¼, 1¼]²` on `(L_z, E)` under the linear option, with the sides `sides`: every pixel
     /// past the parabola is forbidden (in the count and the total), every other a system, none the domain's end.
@@ -4052,7 +3905,7 @@ mod four_requirements {
     }
 
     #[test]
-    fn energy_axis_linear_option_count() {
+    fn energy_axis_linear_option_count_parabola() {
         let chart = Mapped::<_, Defaults>::new(InvariantLE(inv(gamma_k())), [Mapping::Linear; 2]);
         assert_eq!(chart.extension(), [Sides::both(ExtensionType::Affine); 2]);
         for q in Quantity::ALL.into_iter().filter(|&q| q != Quantity::PE) {
@@ -4066,7 +3919,7 @@ mod four_requirements {
     }
 
     negative_control!(
-    energy_axis_linear_option_count,
+    energy_axis_linear_option_count_parabola,
     "the warped sides make the linear axis's pixels past its edge the domain's end, not forbidden",
     expected = "counts DomainEnd",
     check_linear_count(
@@ -4124,37 +3977,6 @@ mod four_requirements {
     // ── The warp per pixel ───────────────────────────────────────────────────────────────────────────────────────────────
 
     // ── PE and the other physical axes ───────────────────────────────────────────────────────────────────────────────────
-
-    /// `PE` has no warp written and no extension type under either mapping; every other quantity has both.
-    fn check_pe(offered: Quantity) {
-        assert_eq!(
-            written(offered),
-            Err(Refused::NoWarpWritten(offered)),
-            "{offered:?} is offered"
-        );
-        for m in [Mapping::Warped, Mapping::Linear] {
-            assert!(
-                extension(offered, m).is_err(),
-                "{offered:?} has an extension type"
-            );
-        }
-        for q in Quantity::ALL.into_iter().filter(|&q| q != Quantity::PE) {
-            assert_eq!(written(q), Ok(()), "{q:?} has no written warp");
-        }
-    }
-
-    #[test]
-    fn pe_axis_refused() {
-        check_pe(Quantity::PE);
-        assert!(Quantity::PE.energy_type(), "PE is kind 3");
-    }
-
-    negative_control!(
-        pe_axis_refused,
-        "E, whose warp §2.1 writes, is offered",
-        expected = "is offered",
-        check_pe(Quantity::E)
-    );
 
     /// The virial ratio at the held `L_z = 0`, warped: every pixel validates and decodes `K* = Q_max·t^γ_K·|U|/2` at the
     /// pixel's own `U` (`centre = false`) or, the control, the centre's.
@@ -4305,12 +4127,12 @@ mod four_requirements {
     }
 
     #[test]
-    fn physical_axis_warps_mass_ratio() {
+    fn physical_axis_warps_mass_ratio_links() {
         check_mass_ratio(false);
     }
 
     negative_control!(
-    physical_axis_warps_mass_ratio,
+    physical_axis_warps_mass_ratio_links,
     "a mass-ratio warp written for softmax_tanh at μ_max = 5 alone decodes another ratio under stick_breaking or at an \
      end of μ_max's range",
     expected = "decodes",

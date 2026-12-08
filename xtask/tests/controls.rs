@@ -16,7 +16,8 @@ mod own_target;
 use own_target::{fixture_files, Lease, FIXTURES};
 
 use xtask::controls::{
-    control_of, findings, name_wrong_panics, parse_list, parse_results, parse_wrong_panics, Finding,
+    control_of, findings, name_wrong_panics, pairs, parse_list, parse_results, parse_wrong_panics,
+    Finding,
 };
 
 /// The outcome of one `cargo xtask controls` run.
@@ -156,6 +157,7 @@ fn controls_crate_without_feature_is_skipped() {
     );
 }
 
+/// A unit test in `src/` pairs with the root-level control of the same name in `tests/`, which no test owns by path.
 #[test]
 fn controls_unit_test_pairs_with_control_in_tests_dir() {
     let v = run_fixture("cross_target", None);
@@ -272,8 +274,11 @@ fn names(list: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn controls_control_of_reads_the_module_name() {
-    assert_eq!(control_of("a::doubles::negative_control"), Some("doubles"));
+fn controls_control_of_reads_the_module_path() {
+    assert_eq!(
+        control_of("a::doubles::negative_control"),
+        Some("a::doubles")
+    );
     assert_eq!(control_of("doubles::negative_control"), Some("doubles"));
     assert_eq!(control_of("negative_control"), None);
     assert_eq!(control_of("doubles::xnegative_control"), None);
@@ -310,11 +315,11 @@ fn controls_findings_pair_by_name() {
         "halves",
         "leaks",
         "other::negative_control",
-        "doubles::negative_control",
+        "tests::doubles::negative_control",
         "leaks::negative_control",
     ]);
     let results: BTreeMap<String, Vec<bool>> = [
-        ("doubles::negative_control".to_owned(), vec![true]),
+        ("tests::doubles::negative_control".to_owned(), vec![true]),
         ("leaks::negative_control".to_owned(), vec![false]),
         ("other::negative_control".to_owned(), vec![true]),
     ]
@@ -330,7 +335,7 @@ fn controls_findings_pair_by_name() {
     let err = findings(&listed, &BTreeMap::new()).unwrap_err();
     has(
         &err,
-        "`doubles::negative_control` of test `tests::doubles` did not run",
+        "`tests::doubles::negative_control` of test `tests::doubles` did not run",
     );
 }
 
@@ -385,7 +390,7 @@ fn controls_same_named_tests_need_a_control_each() {
     assert!(!v.ok, "two tests `doubles` passed with one control");
     has(
         &v.stderr,
-        "controls_collision: tests `doubles` share the name `doubles`: listed 2 time(s), but 1 control(s)",
+        "controls_collision: test `doubles` is listed 2 time(s), but its control is listed 1 time(s)",
     );
     has(
         &v.stderr,
@@ -393,42 +398,142 @@ fn controls_same_named_tests_need_a_control_each() {
     );
 }
 
-/// The same rule on unit tests in two modules of `src/`: one control named `round_trips` does not cover both
-/// `a::tests::round_trips` and `b::tests::round_trips`.
+/// A unit test listed once per target needs a control listed once per target: with one listing of
+/// `tests::round_trips::negative_control` for two listings of `tests::round_trips`, one is left without.
 #[test]
-fn controls_findings_same_named_unit_tests_collide() {
+fn controls_findings_test_listed_more_often_than_its_control_collides() {
     let listed = names(&[
-        "a::tests::round_trips",
-        "b::tests::round_trips",
-        "round_trips::negative_control",
+        "tests::round_trips",
+        "tests::round_trips",
+        "tests::round_trips::negative_control",
     ]);
-    let results: BTreeMap<String, Vec<bool>> =
-        [("round_trips::negative_control".to_owned(), vec![true])].into();
+    let results: BTreeMap<String, Vec<bool>> = [(
+        "tests::round_trips::negative_control".to_owned(),
+        vec![true],
+    )]
+    .into();
     let found = findings(&listed, &results).unwrap();
     assert_eq!(
         found,
         vec![Finding::Collision {
-            name: "round_trips".to_owned(),
-            tests: names(&["a::tests::round_trips", "b::tests::round_trips"]),
+            test: "tests::round_trips".to_owned(),
             listings: 2,
             controls: 1,
         }]
     );
     assert_eq!(found[0].tests(), 1);
-    // Control: three tests of a name with one control leave two without their own, and are counted as two.
+    // Control: three listings with one control leave two without their own, and are counted as two.
     let three = Finding::Collision {
-        name: "round_trips".to_owned(),
-        tests: names(&["a::round_trips", "b::round_trips", "c::round_trips"]),
+        test: "tests::round_trips".to_owned(),
         listings: 3,
         controls: 1,
     };
     assert_eq!(three.tests(), 2, "control: a collision counted as one test");
-    // Control: a second control of that name, from another target, gives each test its own, and nothing is found.
+    // Control: a second control listing, from another target, gives each listing its own, and nothing is found.
     let mut both = listed.clone();
-    both.push("round_trips::negative_control".to_owned());
-    let twice: BTreeMap<String, Vec<bool>> =
-        [("round_trips::negative_control".to_owned(), vec![true, true])].into();
+    both.push("tests::round_trips::negative_control".to_owned());
+    let twice: BTreeMap<String, Vec<bool>> = [(
+        "tests::round_trips::negative_control".to_owned(),
+        vec![true, true],
+    )]
+    .into();
     assert_eq!(findings(&both, &twice), Ok(vec![]));
+}
+
+/// Tests of one name in two modules are two tests, each with the control in its own module: a control of `a::t`
+/// does not stand for `b::t`, whether `b::t` has none or a leaky one, and a leaky control of `b::t` does not fail
+/// `a::t`.
+#[test]
+fn controls_findings_pair_by_full_path_not_last_segment() {
+    let listed = names(&[
+        "a::t",
+        "b::t",
+        "a::t::negative_control",
+        "c::t",
+        "c::t::negative_control",
+        "d::t",
+    ]);
+    let results: BTreeMap<String, Vec<bool>> = [
+        ("a::t::negative_control".to_owned(), vec![true]),
+        ("c::t::negative_control".to_owned(), vec![false]),
+    ]
+    .into();
+    assert_eq!(
+        findings(&listed, &results),
+        Ok(vec![
+            Finding::NoControl("b::t".to_owned()),
+            Finding::ControlPasses("c::t".to_owned()),
+            Finding::NoControl("d::t".to_owned()),
+        ]),
+        "a control of `a::t` stood for a test of the same last segment"
+    );
+    assert_eq!(
+        pairs_of(&listed),
+        vec![
+            ("a::t", "a::t::negative_control"),
+            ("c::t", "c::t::negative_control"),
+        ]
+    );
+}
+
+/// A control that no test owns pairs with a unit test of its name only when that test is the one candidate:
+/// with two, it is neither's.
+#[test]
+fn controls_findings_root_control_pairs_with_one_candidate_only() {
+    let one = names(&["a::tests::t", "t::negative_control"]);
+    let results: BTreeMap<String, Vec<bool>> =
+        [("t::negative_control".to_owned(), vec![true])].into();
+    assert_eq!(findings(&one, &results), Ok(vec![]));
+    let two = names(&["a::tests::t", "b::tests::t", "t::negative_control"]);
+    assert_eq!(
+        findings(&two, &results),
+        Ok(vec![
+            Finding::NoControl("a::tests::t".to_owned()),
+            Finding::NoControl("b::tests::t".to_owned()),
+        ]),
+        "a root control stood for two tests of its name"
+    );
+    // Control: a root control of a name that a test owns by path is that test's, not a second test's.
+    let owned = names(&["t", "a::tests::t", "t::negative_control"]);
+    assert_eq!(
+        findings(&owned, &results),
+        Ok(vec![Finding::NoControl("a::tests::t".to_owned())]),
+        "control: a root control was shared with a test it does not own"
+    );
+}
+
+/// A control in a module nested in its test's own module pairs with that test; but where a test sits at the nested
+/// path too, the control belongs to that deeper test and not to the shallower one of the same name.
+#[test]
+fn controls_findings_nested_control_pairs_with_the_deepest_test() {
+    let nested = names(&["a::t", "a::sub::t::negative_control"]);
+    let results: BTreeMap<String, Vec<bool>> =
+        [("a::sub::t::negative_control".to_owned(), vec![true])].into();
+    assert_eq!(findings(&nested, &results), Ok(vec![]));
+    assert_eq!(
+        pairs_of(&nested),
+        vec![("a::t", "a::sub::t::negative_control")]
+    );
+    let both = names(&["a::t", "a::sub::t", "a::sub::t::negative_control"]);
+    assert_eq!(
+        findings(&both, &results),
+        Ok(vec![Finding::NoControl("a::t".to_owned())]),
+        "a control of `a::sub::t` stood for the shallower `a::t`"
+    );
+    // Control: a control in a sibling module that two tests of its name could claim is neither's.
+    let sibling = names(&["a::t", "c::t", "b::sub::t::negative_control"]);
+    assert_eq!(
+        findings(&sibling, &BTreeMap::new()),
+        Ok(vec![
+            Finding::NoControl("a::t".to_owned()),
+            Finding::NoControl("c::t".to_owned())
+        ]),
+        "control: a control in a sibling module paired"
+    );
+}
+
+fn pairs_of(listed: &[String]) -> Vec<(&str, &str)> {
+    pairs(listed).into_iter().collect()
 }
 
 /// Applied per R-204: a doctest in a controls crate counts as a test without a control. The `doctest` fixture is
@@ -529,18 +634,18 @@ fn check_wrong_panics(stdout: &str) {
     );
     let found = vec![
         Finding::ControlPasses("a".to_owned()),
-        Finding::ControlPasses("tests::b".to_owned()),
-        Finding::NoControl("b".to_owned()),
+        Finding::ControlPasses("b".to_owned()),
+        Finding::NoControl("c".to_owned()),
     ];
     assert_eq!(
         name_wrong_panics(found, &wrong),
         vec![
             Finding::ControlPasses("a".to_owned()),
             Finding::WrongPanic {
-                test: "tests::b".to_owned(),
+                test: "b".to_owned(),
                 note: note.to_owned(),
             },
-            Finding::NoControl("b".to_owned()),
+            Finding::NoControl("c".to_owned()),
         ]
     );
 }
@@ -661,12 +766,12 @@ validation::negative_control!(
 );
 
 validation::negative_control!(
-    controls_control_of_reads_the_module_name,
+    controls_control_of_reads_the_module_path,
     "a plain test's name, required to name the test it controls",
     expected = "control: a plain test's name names no test",
     assert_eq!(
         control_of("a::doubles"),
-        Some("doubles"),
+        Some("a::doubles"),
         "control: a plain test's name names no test"
     )
 );
@@ -721,20 +826,69 @@ validation::negative_control!(
 );
 
 validation::negative_control!(
-    controls_findings_same_named_unit_tests_collide,
-    "two unit tests `round_trips` with one control, required to have no finding",
-    expected = "control: two unit tests `round_trips` with one control have a finding",
+    controls_findings_test_listed_more_often_than_its_control_collides,
+    "a test listed twice with one control listing, required to have no finding",
+    expected = "control: a test listed twice with one control listing has a finding",
     {
         let listed = names(&[
-            "a::tests::round_trips",
-            "b::tests::round_trips",
-            "round_trips::negative_control",
+            "tests::round_trips",
+            "tests::round_trips",
+            "tests::round_trips::negative_control",
         ]);
-        let results = [("round_trips::negative_control".to_owned(), vec![true])].into();
+        let results = [(
+            "tests::round_trips::negative_control".to_owned(),
+            vec![true],
+        )]
+        .into();
         assert_eq!(
             findings(&listed, &results),
             Ok(vec![]),
-            "control: two unit tests `round_trips` with one control have a finding"
+            "control: a test listed twice with one control listing has a finding"
+        );
+    }
+);
+
+validation::negative_control!(
+    controls_findings_nested_control_pairs_with_the_deepest_test,
+    "a control of a deeper test of the same name, required to leave the shallower test controlled",
+    expected = "control: a deeper test's control stood for the shallower test",
+    {
+        let listed = names(&["a::t", "a::sub::t", "a::sub::t::negative_control"]);
+        let results = [("a::sub::t::negative_control".to_owned(), vec![true])].into();
+        assert_eq!(
+            findings(&listed, &results),
+            Ok(vec![]),
+            "control: a deeper test's control stood for the shallower test"
+        );
+    }
+);
+
+validation::negative_control!(
+    controls_findings_root_control_pairs_with_one_candidate_only,
+    "two unit tests of one name with one root control, required to have no finding",
+    expected = "control: two unit tests of one name have a finding",
+    {
+        let listed = names(&["a::tests::t", "b::tests::t", "t::negative_control"]);
+        let results = [("t::negative_control".to_owned(), vec![true])].into();
+        assert_eq!(
+            findings(&listed, &results),
+            Ok(vec![]),
+            "control: two unit tests of one name have a finding"
+        );
+    }
+);
+
+validation::negative_control!(
+    controls_findings_pair_by_full_path_not_last_segment,
+    "a test whose last segment matches another test's control, required to have no finding",
+    expected = "control: a test of another module's last segment has a finding",
+    {
+        let listed = names(&["a::t", "b::t", "a::t::negative_control"]);
+        let results = [("a::t::negative_control".to_owned(), vec![true])].into();
+        assert_eq!(
+            findings(&listed, &results),
+            Ok(vec![]),
+            "control: a test of another module's last segment has a finding"
         );
     }
 );

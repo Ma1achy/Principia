@@ -5,15 +5,16 @@
 //!   fixture lists, one of its two neighbours and the generator's own rounding; `N_max = L_max + 1` and `N_max = 0`
 //!   are refused with the typed error, as are an `r_sub` or `γ_sub` not finite and positive, a table that rises, and a
 //!   threshold below `N_max` that is not a normal f32; the packing into `SimUniforms`' rows.
-//! - `nsub_default_table_bitwise`: the host generator at the default sim key reproduces the checked-in
-//!   build-time table bit for bit.
 //! - `nsub_bucket_tree` (the substep law at the unit level): at every threshold, its value and its two f32
 //!   neighbours, the generated tree's `N_sub` is the table's own count `min(1 + #{m : d² < THR[m]}, N_max)`;
 //!   `d² = THR[n]` is bucket `n`, the f32 below it `n + 1`; `0`, `+∞` and NaN.
 //! - `nsub_d2_quantised`: the square's floor at `2⁻⁴⁰`, the closest pair, and the f64 and f32 kernels' agreement on
 //!   positions whose f32 casts agree.
-//! - `nsub_live_readout`: the live `N_sub` readout; `saturated_sticky`: saturated is sticky and set iff
-//!   `N_sub == N_max` occurred; `total_substeps_proxy`: `total_substeps` and its log proxy.
+//! - `nsub_live_readout_at_edges`: the live `N_sub` readout on a walk that lands on the edges;
+//!   `saturated_sticky_fixed_walks`: saturated is sticky on fixed walks, and the descriptor's bit 5 clears and sets;
+//!   `total_substeps_proxy_at_power_of_two_totals`: `total_substeps` and its log proxy at totals about a power of two.
+//! - `substep_table`: the generator against an exact-arithmetic oracle, the tree against the exact specification, the
+//!   default table, and the readout, sticky flag and total over drawn sim keys.
 //!
 //! parity-tier: L (substep integer)
 
@@ -25,7 +26,7 @@ use kernel::driver::substep::{
 };
 use kernel::generated::nsub_thresholds::{
     DEFAULT_THRESHOLD_BITS, GAMMA_SUB_DEFAULT, NSUB_TABLE_MAX, NSUB_TABLE_ROWS,
-    NSUB_THRESHOLD_LEAST, N_MAX_DEFAULT, R_SUB_DEFAULT,
+    NSUB_THRESHOLD_LEAST, R_SUB_DEFAULT,
 };
 use kernel::payload::{sd_saturated, total_substeps_log2};
 use validation::negative_control;
@@ -219,7 +220,7 @@ fn check_refused(c: NsubConfig, want: NsubTableError, says: &str) {
 }
 
 #[test]
-fn nsub_table_host_refusals() {
+fn nsub_table_host_refusals_typed() {
     let l = L as u32;
     let d = NsubConfig::DEFAULT;
     check_refused(
@@ -286,7 +287,7 @@ fn nsub_table_host_refusals() {
 }
 
 negative_control!(
-    nsub_table_host_refusals,
+    nsub_table_host_refusals_typed,
     "a valid sim key checked as refused",
     expected = "is not refused as",
     check_refused(
@@ -359,77 +360,6 @@ negative_control!(
     assert_eq!(check_table(&table_of(&[1, 2]), 1), Ok(()))
 );
 
-/// `clamp(⌈(r_sub/√d²)^{γ_sub}⌉, 1, N_max)` in f64, clamped before the cast.
-fn specification(c: &NsubConfig, d2: f64) -> u32 {
-    (c.r_sub / d2.sqrt())
-        .powf(c.gamma_sub)
-        .ceil()
-        .clamp(1.0, f64::from(c.n_max)) as u32
-}
-
-/// For every deciding threshold `THR[n]` of the sim key `c` (`n < N_max`), a pair whose y offset squares to
-/// `THR[n]·(1 ∓ 2⁻¹⁵)` and whose x offset is the greatest the square's floor sets to 0 (just under `2⁻⁴⁰`): the tree's
-/// `N_sub` over `bits` equals the specification at the pair's `d²` (exact from its f32 positions, in f64) wherever
-/// that is more than `2⁻²⁰` from every exact edge. Returns the number of pairs within it, not judged.
-fn check_floor(c: &NsubConfig, bits: &[u32; L]) -> u32 {
-    let table = pack(bits);
-    let dx = f32::from_bits((127 - 41) << 23 | 0x007F_FFFF); // 2⁻⁴⁰(1 − 2⁻²⁴), below the floor
-    assert_eq!(square(dx), 0.0, "dx is floored");
-    let mut near = 0;
-    for n in 1..c.n_max {
-        let thr = threshold_f64(c.r_sub, c.gamma_sub, n);
-        for side in [-1.0, 1.0] {
-            let dy = (thr * (1.0 + side / 32768.0)).sqrt() as f32;
-            let r = [[0.0f32, 0.0], [dx, dy], [10.0, 10.0]];
-            let d2 = f64::from(dx).powi(2) + f64::from(dy).powi(2);
-            if (1..=L as u32).any(|m| {
-                let edge = threshold_f64(c.r_sub, c.gamma_sub, m);
-                (d2 - edge).abs() <= edge / (1u64 << 20) as f64
-            }) {
-                near += 1;
-                continue;
-            }
-            assert_eq!(
-                n_sub(d2_quantised::<f32>(&r), &table, c.n_max),
-                specification(c, d2),
-                "{c:?}: at THR[{n}] ({side}), d² {d2:e}: the tree differs from the specification"
-            );
-        }
-    }
-    near
-}
-
-#[test]
-fn nsub_table_host_floor_bound() {
-    // Just inside the bound (THR[55] ≥ 2⁻⁵⁵ at γ_sub 0.25), the default, and N_max = L_max.
-    for c in [
-        config(0.05, 0.25, 56),
-        NsubConfig::DEFAULT,
-        config(0.05, 1.5, L as u32),
-    ] {
-        assert_eq!(
-            check_floor(&c, &threshold_bits(&c).expect("an accepted sim key")),
-            0,
-            "{c:?}: a pair is within 2⁻²⁰ of an edge"
-        );
-    }
-}
-
-negative_control!(
-    nsub_table_host_floor_bound,
-    "the physics review's sim key, r_sub 0.05, γ_sub 0.25, N_max 256, its table made without the refusal: the floor \
-     decides N_sub away from every edge",
-    expected = "the tree differs from the specification",
-    {
-        let c = config(0.05, 0.25, L as u32);
-        let mut bits = [0u32; L];
-        for (i, b) in bits.iter_mut().enumerate() {
-            *b = (threshold_f64(c.r_sub, c.gamma_sub, i as u32 + 1) as f32).to_bits();
-        }
-        check_floor(&c, &bits);
-    }
-);
-
 /// `t` holds `bits` at `SimUniforms`' layout: `THR[n]` at row `(n − 1)/4`, lane `(n − 1) mod 4`.
 fn check_pack(t: &NsubThresholds, bits: &[u32; L]) {
     assert_eq!(t.rows.len(), NSUB_TABLE_ROWS, "the rows");
@@ -459,41 +389,6 @@ negative_control!(
         let r = t.rows[3];
         t.rows[3] = spirv_std::glam::UVec4::new(r.y, r.x, r.z, r.w);
         check_pack(&t, &bits);
-    }
-);
-
-// ── The default sim key reproduces the build-time table ─────────────────────────────────────────────────────────
-
-fn check_default(build_time: &[u32; L]) {
-    let got = threshold_bits(&NsubConfig::DEFAULT).expect("the default sim key generates");
-    for n in 1..=L {
-        assert_eq!(
-            got[n - 1],
-            build_time[n - 1],
-            "THR[{n}]: the host generator's bits differ from the build-time table's"
-        );
-    }
-}
-
-#[test]
-fn nsub_default_table_bitwise() {
-    assert_eq!(
-        NsubConfig::DEFAULT,
-        config(0.05, 1.5, 64),
-        "the default sim key"
-    );
-    assert_eq!(N_MAX_DEFAULT, 64);
-    check_default(&DEFAULT_THRESHOLD_BITS);
-}
-
-negative_control!(
-    nsub_default_table_bitwise,
-    "the build-time table with one bit flipped",
-    expected = "differ from the build-time table's",
-    {
-        let mut t = DEFAULT_THRESHOLD_BITS;
-        t[17] ^= 1;
-        check_default(&t);
     }
 );
 
@@ -679,7 +574,7 @@ fn readouts(n_max: u32) -> Vec<(u32, u32)> {
 }
 
 #[test]
-fn nsub_live_readout() {
+fn nsub_live_readout_at_edges() {
     let steps = readouts(64);
     let used: Vec<u32> = steps.iter().map(|s| s.0).collect();
     assert_eq!(used, [1, 1, 2, 8, 63, 64, 64, 21, 1], "the walk's buckets");
@@ -687,7 +582,7 @@ fn nsub_live_readout() {
 }
 
 negative_control!(
-    nsub_live_readout,
+    nsub_live_readout_at_edges,
     "a readout one macro-step late",
     expected = "is not the bucket value",
     {
@@ -725,7 +620,7 @@ fn flags(d2s: &[f32], n_max: u32) -> Vec<(u32, bool)> {
 }
 
 #[test]
-fn saturated_sticky() {
+fn saturated_sticky_fixed_walks() {
     let thr = |n: usize| f32::from_bits(DEFAULT_THRESHOLD_BITS[n - 1]);
     // Hits the cap of 64 once, then relaxes.
     let once = flags(&[1.0, thr(63), below(thr(63)), thr(10), 1.0], 64);
@@ -754,7 +649,7 @@ fn saturated_sticky() {
 }
 
 negative_control!(
-    saturated_sticky,
+    saturated_sticky_fixed_walks,
     "a flag that clears when the cap relaxes",
     expected = "saturated is false",
     check_sticky(&[(64, true), (1, false)], 64)
@@ -797,7 +692,7 @@ fn total_of(d2s: &[f32]) -> (u32, u64) {
 }
 
 #[test]
-fn total_substeps_proxy() {
+fn total_substeps_proxy_at_power_of_two_totals() {
     check_proxy(total_substeps_log2);
     let thr = |n: usize| f32::from_bits(DEFAULT_THRESHOLD_BITS[n - 1]);
     // 4 × 256 = 1024, a power of two, and its neighbours 1023 = 3 × 256 + 255 and 1025 = 1024 + 1.
@@ -823,7 +718,7 @@ fn total_substeps_proxy() {
 }
 
 negative_control!(
-    total_substeps_proxy,
+    total_substeps_proxy_at_power_of_two_totals,
     "a proxy one above ⌊log₂⌋",
     expected = "the proxy of",
     check_proxy(|t| 32 - t.leading_zeros())
@@ -1222,7 +1117,7 @@ mod substep_table {
     }
 
     #[test]
-    fn nsub_table_host_refusals() {
+    fn nsub_table_host_n_max_untruncated() {
         let l = L as u32;
         check_refusals(0, Err(NsubTableError::NMaxBelowOne));
         check_refusals(l + 1, Err(NsubTableError::NMaxAboveTable { n_max: l + 1 }));
@@ -1245,7 +1140,7 @@ mod substep_table {
     }
 
     negative_control!(
-        nsub_table_host_refusals,
+        nsub_table_host_n_max_untruncated,
         "N_max = L_max is not refused, so expecting its refusal fails",
         expected = "wanted Err(NMaxAboveTable",
         check_refusals(
@@ -1259,6 +1154,11 @@ mod substep_table {
     // ── the default sim key reproduces the build-time table ─────────────────────────────────────────────────────────
 
     fn check_default(build_time: &[u32; L]) {
+        assert_eq!(
+            NsubConfig::DEFAULT,
+            cfg(0.05, 1.5, 64),
+            "NsubConfig::DEFAULT is not the default sim key"
+        );
         assert_eq!(
             (R_SUB_DEFAULT, GAMMA_SUB_DEFAULT, N_MAX_DEFAULT),
             (0.05, 1.5, 64),

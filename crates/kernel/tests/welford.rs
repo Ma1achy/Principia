@@ -150,7 +150,7 @@ fn check_slope(s: &Series, update32: Update<f32>, update64: Update<f64>) {
 }
 
 #[test]
-fn welford_slope_matches_least_squares() {
+fn welford_slope_matches_least_squares_random_series() {
     // A series that clamps at 0 or 4 throughout, `y` constant: slope 0, which the stream reads exactly.
     check_slope(
         &Series {
@@ -179,7 +179,7 @@ fn post_insertion<R: WrapperReal + From<f32>>(w: Welford<R>, y: R, n: u32, h: R)
 }
 
 negative_control!(
-    welford_slope_matches_least_squares,
+    welford_slope_matches_least_squares_random_series,
     "the post-insertion time deviation t_n − mean_t(n), which payload §4 rules out, misses the least-squares slope",
     expected = "differs from the least-squares slope",
     check_slope(
@@ -255,7 +255,7 @@ fn check_no_shared_state(series: &[Series], order: &[usize], update: Update<f32>
 }
 
 #[test]
-fn welford_slope_no_shared_global() {
+fn welford_slope_no_shared_global_interleaved() {
     let series: Vec<Series> = (0..4)
         .map(|k| {
             let mut s = random_series(17 + k);
@@ -289,7 +289,7 @@ fn shared_global(w: Welford<f32>, y: f32, n: u32, h: f32) -> Welford<f32> {
 }
 
 negative_control!(
-    welford_slope_no_shared_global,
+    welford_slope_no_shared_global_interleaved,
     "a shared mutable mean_t, updated by every sample, makes a sample depend on the others",
     expected = "updated interleaved differs from it alone",
     {
@@ -745,7 +745,7 @@ mod sentinel_slope {
     }
 
     #[test]
-    fn welford_slope_matches_least_squares() {
+    fn welford_slope_matches_least_squares_rounding_bound() {
         check_slope(kernel_update);
     }
 
@@ -760,7 +760,7 @@ mod sentinel_slope {
     }
 
     negative_control!(
-        welford_slope_matches_least_squares,
+        welford_slope_matches_least_squares_rounding_bound,
         "the post-insertion time deviation misses the least-squares slope",
         expected = "is not the least-squares slope",
         check_slope(post_insertion)
@@ -829,7 +829,7 @@ mod sentinel_slope {
     }
 
     #[test]
-    fn welford_slope_no_shared_global() {
+    fn welford_slope_no_shared_global_lockstep_threads() {
         check_lockstep(kernel_update);
     }
 
@@ -844,7 +844,7 @@ mod sentinel_slope {
     }
 
     negative_control!(
-        welford_slope_no_shared_global,
+        welford_slope_no_shared_global_lockstep_threads,
         "an update reading one step count shared by all invocations differs in lockstep",
         expected = "(shared state)",
         check_lockstep(shared_count)

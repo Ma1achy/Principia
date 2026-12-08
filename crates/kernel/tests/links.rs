@@ -1,21 +1,20 @@
 //! The generated link functions (`kernel::generated::links`; dd_generation_root §3.9, §5 test 8) and chart
 //! constants (`kernel::generated::constants`):
-//! - `link_properties_cover_every_entry`: the links under test here are every generated entry.
-//! - `link_properties_a_constraint`: §5 test 8 (a), fuzzed at f32 and f64 across the domain, saturation included:
+//! - `link_properties_registry_covers_every_entry`: the links under test here are every generated entry.
+//! - `link_properties_a_constraint_tight`: §5 test 8 (a), fuzzed at f32 and f64 across the domain, saturation included:
 //!   simplex outputs positive and summing to 1, interval outputs in range, half-line outputs positive.
-//! - `link_properties_b_round_trip`: (b), `f(f⁻¹(f(x)))` against `f(x)` in physical units, within the ε clamp's
+//! - `link_properties_b_round_trip_sensitivity`: (b), `f(f⁻¹(f(x)))` against `f(x)` in physical units, within the ε clamp's
 //!   tolerance (inverse_encode Part 4), at f32 and f64.
-//! - `link_properties_c_log_det`: (c), the analytic log-det against the numeric Jacobian's log volume factor, `log |J|`
+//! - `link_properties_c_log_det_finite_difference`: (c), the analytic log-det against the numeric Jacobian's log volume factor, `log |J|`
 //!   or, for the 3×2 simplex Jacobian, `log √det(JᵀJ)`, at f64.
-//! - `link_properties_d_c1`: (d), the central-difference derivative continuous along a fine grid through saturation.
+//! - `link_properties_d_c1_grid_scan`: (d), the central-difference derivative continuous along a fine grid through saturation.
 //! - `link_properties_log_det_finite`: every log-det finite at f32 and f64 for every finite control up to 10³⁰, far
 //!   past where `exp` and `cosh` overflow, and the two precisions agreeing to f32 round-off (walls W7, W9).
 //! - `link_properties_log_det_half_max`: the edge of that range, per float (§3.9): finite for one control at
 //!   `|x| ≤ MAX/2`, and for two at `|z₁| = |z₂| = MAX/4` and at `(MAX/2, 0)` in either order; one float past,
 //!   where the computed `2|x|` or `2|z₁| + 2|z₂|` overflows, −∞ for an entry with a `log sech²` term (within half an
 //!   ulp of where its true value passes `−MAX`), and finite up to `MAX` for the others.
-//! - `link_selection_defaults_resolve_by_name`: the baked defaults are the named entries.
-//! - `chart_constants_values`: the generated constants equal their specified values at f32 and f64.
+//! - `chart_constants_values`: the generated constants equal their specified values, bit for bit, at f32 and f64.
 //! - `chart_constants_source_scan`: no float literal of a chart constant's value in `crates/kernel/src/{decode,encode}`,
 //!   in either module form (`decode.rs` or `decode/`).
 //!
@@ -113,12 +112,12 @@ fn check_covers(under: &[Under], names: &[&str]) {
 }
 
 #[test]
-fn link_properties_cover_every_entry() {
+fn link_properties_registry_covers_every_entry() {
     check_covers(&registry(), &NAMES);
 }
 
 negative_control!(
-    link_properties_cover_every_entry,
+    link_properties_registry_covers_every_entry,
     "a list missing an entry must fail the cover check",
     expected = "the links under test are not every generated entry",
     check_covers(&registry()[1..], &NAMES)
@@ -226,7 +225,7 @@ fn check_a(u: &Under, x: &[f64], x_max: f64) {
 }
 
 #[test]
-fn link_properties_a_constraint() {
+fn link_properties_a_constraint_tight() {
     for u in registry() {
         over_domain(&u, check_a);
     }
@@ -274,7 +273,7 @@ impl Link<2, 3> for BareSoftmax {
 }
 
 negative_control!(
-    link_properties_a_constraint,
+    link_properties_a_constraint_tight,
     "a bounded link overshooting its range must fail the constraint check",
     expected = "out of range",
     over_domain(&under::<1, 1, Overshoot>(), check_a)
@@ -306,7 +305,7 @@ mod nearest_pi_constraint_control {
     use super::*;
 
     negative_control!(
-        link_properties_a_constraint,
+        link_properties_a_constraint_tight,
         "the round-to-nearest f32 image of π/2 passes the exact bound and must fail the constraint check",
         expected = "out of range",
         over_domain(&under::<1, 1, NearestPi>(), check_a)
@@ -318,7 +317,7 @@ mod simplex_constraint_control {
     use super::*;
 
     negative_control!(
-        link_properties_a_constraint,
+        link_properties_a_constraint_tight,
         "unsaturated softmax underflows a mass to 0 and must fail the positivity check",
         expected = "a mass not positive",
         over_domain(&under::<2, 3, BareSoftmax>(), check_a)
@@ -400,7 +399,7 @@ fn check_b(u: &Under, x: &[f64], x_max: f64) {
 }
 
 #[test]
-fn link_properties_b_round_trip() {
+fn link_properties_b_round_trip_sensitivity() {
     for u in registry() {
         over_domain(&u, check_b);
     }
@@ -467,7 +466,7 @@ mod round_trip_tightness_control {
     use super::*;
 
     negative_control!(
-        link_properties_b_round_trip,
+        link_properties_b_round_trip_sensitivity,
         "an inverse clamping at 4·ε_z must fail (b) at f32 too, where |x|·|y| once hid it",
         expected = "(round trip)",
         over_domain(&under::<1, 1, FourEpsClamp>(), |u, x, x_max| {
@@ -479,7 +478,7 @@ mod round_trip_tightness_control {
 }
 
 negative_control!(
-    link_properties_b_round_trip,
+    link_properties_b_round_trip_sensitivity,
     "an inverse clamping at 10⁻³ moves a saturated value past the ε clamp's tolerance",
     expected = "(round trip)",
     over_domain(&under::<1, 1, WideClamp>(), check_b)
@@ -595,7 +594,7 @@ fn check_c_over(u: &Under) {
 }
 
 #[test]
-fn link_properties_c_log_det() {
+fn link_properties_c_log_det_finite_difference() {
     for u in registry() {
         check_c_over(&u);
     }
@@ -640,7 +639,7 @@ impl Link<2, 3> for NoAreaElement {
 }
 
 negative_control!(
-    link_properties_c_log_det,
+    link_properties_c_log_det_finite_difference,
     "a bounded log-det without the width must fail the numeric comparison",
     expected = "(log-det)",
     check_c_over(&under::<1, 1, NoWidth>())
@@ -651,7 +650,7 @@ mod area_element_control {
     use super::*;
 
     negative_control!(
-        link_properties_c_log_det,
+        link_properties_c_log_det_finite_difference,
         "a simplex log-det without the area element's √3 must fail the numeric comparison",
         expected = "(log-det)",
         check_c_over(&under::<2, 3, NoAreaElement>())
@@ -1026,7 +1025,7 @@ fn check_d(u: &Under) {
 }
 
 #[test]
-fn link_properties_d_c1() {
+fn link_properties_d_c1_grid_scan() {
     for u in registry() {
         check_d(&u);
     }
@@ -1055,7 +1054,7 @@ impl Link<1, 1> for HardSigmoid {
 }
 
 negative_control!(
-    link_properties_d_c1,
+    link_properties_d_c1_grid_scan,
     "a link kinked at ±2 must fail the C¹ check",
     expected = "(C¹)",
     check_d(&under::<1, 1, HardSigmoid>())
@@ -1131,48 +1130,20 @@ negative_control!(
     check_evidence(&[under::<1, 1, NoWidth>()])
 );
 
-// ── Selection ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-/// `ids` are dd_decoder §3's defaults, in `Selection`'s order: mass = softmax ∘ `μ_max·tanh`, `α` = sigmoid, `β` =
-/// `periodic_beta` (not `sigmoid_beta`), free momentum = sigmoid.
-fn check_defaults(ids: [&str; 7]) {
-    assert_eq!(
-        ids,
-        [
-            "softmax_tanh",
-            "sigmoid_alpha",
-            "periodic_beta",
-            "sigmoid_q",
-            "sigmoid_q",
-            "sigmoid_q",
-            "sigmoid_q"
-        ],
-        "the baked defaults are not dd_decoder §3's"
-    );
-}
-
-#[test]
-fn link_selection_defaults_resolve_by_name() {
-    check_defaults(<Defaults as Selection>::LINK_IDS);
-}
-
-negative_control!(
-    link_selection_defaults_resolve_by_name,
-    "a selection with tanh for α is not the defaults",
-    expected = "the baked defaults are not dd_decoder §3's",
-    check_defaults(
-        <Select<SoftmaxTanh, TanhAlpha, PeriodicBeta, SigmoidQ, SigmoidQ, SigmoidQ, SigmoidQ> as Selection>::LINK_IDS
-    )
-);
-
 // ── The chart constants ─────────────────────────────────────────────────────────────────────────────────────────
 
 /// `got`, the chart constants in `ChartConstants`' order at some float, read as f64, are their specified values at
 /// that float: `μ_max = 5`, `q_max = 2`, `α_min = 0`, `ε_μ = ε_z = ε_q = 10⁻⁶`, `δ_λ = 10⁻¹²`, `ε_w = 10⁻¹⁰` and
-/// `ε_M01 = 10⁻⁵` (provisional), each rounded once to the float by `round`.
+/// `ε_M01 = 10⁻⁵` (provisional), each rounded once to the float by `round`. Compared by bits, so a `−0` for `α_min`
+/// fails.
 fn check_chart_constants(got: [f64; 9], round: fn(f64) -> f64) {
     let want = [5.0, 2.0, 0.0, 1e-6, 1e-6, 1e-6, 1e-12, 1e-10, 1e-5].map(round);
-    assert_eq!(got, want, "the chart constants are not REQ-DEC-009's");
+    assert!(
+        got.iter()
+            .zip(&want)
+            .all(|(g, w)| g.to_bits() == w.to_bits()),
+        "the chart constants {got:?} are not the specified values {want:?}"
+    );
 }
 
 /// The chart constants at `R`, as f64.
@@ -1199,14 +1170,44 @@ fn chart_constants_values() {
 
 negative_control!(
     chart_constants_values,
-    "μ_max = 4, the IC Inspector's value before R-10, must fail the check",
-    expected = "the chart constants are not REQ-DEC-009's",
+    "μ_max = 4 must fail the check",
+    expected = "are not the specified values",
     {
         let mut got = chart_constants::<f64>();
         got[0] = 4.0;
         check_chart_constants(got, |v| v)
     }
 );
+
+#[cfg(feature = "controls")]
+mod chart_constants_eps_q {
+    use super::*;
+    negative_control!(
+        chart_constants_values,
+        "ε_q = 10⁻⁵ must fail the check",
+        expected = "are not the specified values",
+        {
+            let mut got = chart_constants::<f64>();
+            got[5] = 1e-5;
+            check_chart_constants(got, |v| v)
+        }
+    );
+}
+
+#[cfg(feature = "controls")]
+mod chart_constants_negative_zero {
+    use super::*;
+    negative_control!(
+        chart_constants_values,
+        "α_min = −0 differs in its bits and must fail the check",
+        expected = "are not the specified values",
+        {
+            let mut got = chart_constants::<f64>();
+            got[2] = -0.0;
+            check_chart_constants(got, |v| v)
+        }
+    );
+}
 
 /// The float literals of `source`, by line: tokens with a decimal point, an exponent or a float suffix, after its
 /// comments and strings are blanked; an integer, such as an array length or index, is not one.
@@ -1390,10 +1391,9 @@ negative_control!(
 /// against an independent Jacobian, the log of the volume factor (`log |f'|`, or `log √det(JᵀJ)` for the 3×2 simplex
 /// Jacobian), and (d) C¹. - Each generated link's forward is the formula §3.9 and dd_decoder §3 give for it,
 /// evaluated here from the docs. - Selection: the baked defaults are mass = softmax ∘ μ_max·tanh, α = sigmoid, β =
-/// the periodic link (`β = z_β + π/2`, an angle over the full circle; *was:* "config = sigmoid"), free momentum =
-/// sigmoid, and the selection is a type, so another selection is another variant. - The chart constants: the
-/// generated chart constants are μ_max = 5, q_max = 2, α_min = 0, ε_μ = ε_z = ε_q = 10⁻⁶, δ_λ = 10⁻¹², ε_w = 10⁻¹⁰ at
-/// f32 and f64, and no decode/encode source, nor the generated link bodies, writes one as a literal.
+/// the periodic link (`β = z_β + π/2`, an angle over the full circle), free momentum = sigmoid, and the selection is a
+/// type, so another selection is another variant. - The chart constants: no decode/encode source, nor the generated
+/// link bodies, writes one as a literal.
 mod generated_links {
     use std::cmp::Ordering;
     use std::collections::BTreeSet;
@@ -2377,18 +2377,16 @@ mod generated_links {
     );
     }
 
-    negative_control!(
-        link_properties_a_constraint_simplex,
-        "a simplex link whose masses do not sum to 1 must fail (a)",
-        expected = "does not sum to 1",
-        over_inputs(&two::<LeakySimplex>(), check_a)
-    );
+    #[cfg(feature = "controls")]
+    mod leaky_simplex {
+        use super::*;
 
-    #[test]
-    fn link_properties_a_constraint_simplex() {
-        for u in generated().iter().filter(|u| u.controls == 2) {
-            over_inputs(u, check_a);
-        }
+        negative_control!(
+            link_properties_a_constraint,
+            "a simplex link whose masses do not sum to 1 must fail (a)",
+            expected = "does not sum to 1",
+            over_inputs(&two::<LeakySimplex>(), check_a)
+        );
     }
 
     // ── (b) The inverse round trip, in physical units ───────────────────────────────────────────────────────────────
@@ -2970,7 +2968,7 @@ mod generated_links {
     // ── Selection ───────────────────────────────────────────────────────────────────────────────────────────────────
 
     /// A selection's link ids are dd_decoder §3's defaults: mass = softmax ∘ μ_max·tanh, α = sigmoid, β = the periodic
-    /// link (*was:* "config = sigmoid"), free momentum = sigmoid.
+    /// link, free momentum = sigmoid.
     fn check_defaults(ids: [&str; 7]) {
         let want = [
             "softmax_tanh",
@@ -3052,48 +3050,29 @@ mod generated_links {
     )
 );
 
+    #[cfg(feature = "controls")]
+    mod selection_tanh_alpha {
+        use super::*;
+
+        negative_control!(
+            link_selection_defaults,
+            "a selection with tanh for α is not the defaults",
+            expected = "(defaults)",
+            check_defaults(
+                <Select<
+                    SoftmaxTanh,
+                    TanhAlpha,
+                    PeriodicBeta,
+                    SigmoidQ,
+                    SigmoidQ,
+                    SigmoidQ,
+                    SigmoidQ,
+                > as Selection>::LINK_IDS
+            )
+        );
+    }
+
     // ── The chart constants ─────────────────────────────────────────────────────────────────────────────────────────
-
-    /// The generated constants, in the order μ_max, q_max, α_min, ε_μ, ε_z, ε_q, δ_λ, ε_w, against the requirement's.
-    fn check_constants(got: [f64; 8], at: fn(f64) -> f64) {
-        let want = [MU_MAX, Q_MAX, ALPHA_MIN, EPS, EPS, EPS, DELTA_LAMBDA, EPS_W];
-        for (g, w) in got.iter().zip(want) {
-            assert!(
-                g.to_bits() == at(w).to_bits(),
-                "the generated chart constants {got:?} are not's {want:?} (constants)"
-            );
-        }
-    }
-
-    fn constants<R: ChartConstants + Into<f64>>() -> [f64; 8] {
-        [
-            R::MU_MAX.into(),
-            R::Q_MAX.into(),
-            R::ALPHA_MIN.into(),
-            R::EPS_MU.into(),
-            R::EPS_Z.into(),
-            R::EPS_Q.into(),
-            R::DELTA_LAMBDA.into(),
-            R::EPS_W.into(),
-        ]
-    }
-
-    #[test]
-    fn chart_constants_values() {
-        check_constants(constants::<f64>(), |v| v);
-        check_constants(constants::<f32>(), |v| f64::from(v as f32));
-    }
-
-    negative_control!(
-        chart_constants_values,
-        "ε_q = 10⁻⁵ is not's value",
-        expected = "(constants)",
-        {
-            let mut c = constants::<f64>();
-            c[5] = 1e-5;
-            check_constants(c, |v| v)
-        }
-    );
 
     /// The numbers of the float literals in Rust `source`, comments and strings dropped.
     fn literals(source: &str) -> Vec<(usize, f64)> {

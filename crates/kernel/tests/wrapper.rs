@@ -1,7 +1,7 @@
 //! The wrapper, the `ADVANCE` seam and the per-substep callback (`kernel::driver::{wrapper, advance, cadence}`;
 //! integrator_contract Part 1, Part 2a, Part 3, Part 5; dd_integrator §4, seams 3 and 4), over every occupant
 //! (Euler, KDK, Yoshida-4, Yoshida-6, RK4) at f64 and f32, on ICs decoded from fuzzed latent controls:
-//! - `same_spec_twice`: the same IC and sim key integrated twice give bit-identical `SimState`s.
+//! - `same_spec_twice_every_field`: the same IC and sim key integrated twice give bit-identical `SimState`s.
 //! - `seam4_occupant_swap`: the wrapper's trace, each `ADVANCE` call's `(t_now, t_target, N_sub, d²)`, the substeps
 //!   reported and the cadence's calls, is the same function of the state for every occupant: each `N_sub` is the law's
 //!   on the quantised `d²` of the state the call starts from, the times step 0, 1, … on the integer grid, and where the
@@ -441,7 +441,7 @@ impl<R, C: Cadence<R>> Cadence<R> for Doubled<'_, C> {
     }
 }
 
-// ── same_spec_twice ──────────────────────────────────────────────────────────────────────────────────────────────
+// ── same_spec_twice_every_field ──────────────────────────────────────────────────────────────────────────────────────────────
 
 /// `render`, run twice, gives the same bits.
 fn check_twice<R: P>(label: &str, mut render: impl FnMut() -> SimStateBaseOf<R>) {
@@ -461,7 +461,7 @@ fn twice<A: Advance, R: P>(name: &str, z: [f32; 8], key: (f32, u32, Table)) {
 }
 
 #[test]
-fn same_spec_twice() {
+fn same_spec_twice_every_field() {
     validation::prop::run(&(any_z(), any_key()), |(z, key)| {
         every_occupant!(twice, f64, z, key);
         every_occupant!(twice, f32, z, key);
@@ -470,7 +470,7 @@ fn same_spec_twice() {
 }
 
 negative_control!(
-    same_spec_twice,
+    same_spec_twice_every_field,
     "a render whose horizon follows a counter read afresh on each render, as a wall clock would be",
     expected = "is not bit-identical",
     {
@@ -759,7 +759,7 @@ fn nsub_steps<S: Stepper, R: P>(name: &str, z: [f32; 8], n: u32, t: u32, dt: f32
 
 #[test]
 fn advance_equals_nsub_steps() {
-    let dt = prop_oneof![Just(1e-3f32), Just(4e-3f32), Just(0.05f32)];
+    let dt = prop_oneof![Just(1e-3f32), Just(4e-3f32), Just(1e-2f32), Just(0.05f32)];
     validation::prop::run(&(any_z(), 1u32..=64, 0u32..65535, dt), |(z, n, t, dt)| {
         every_occupant!(nsub_steps, f64, z, n, t, dt);
         every_occupant!(nsub_steps, f32, z, n, t, dt);
@@ -1262,7 +1262,7 @@ negative_control!(
 /// starts from, an inner `while s < N_sub and not done` of `STEP` at `dt_macro / N_sub` with the cadence after each.
 /// Every occupant (Euler, KDK, Yoshida-4, Yoshida-6, RK4), f64 and f32.
 ///
-/// - Determinism (`same_spec_twice`): the same IC and sim key integrated twice, with other ICs integrated between,
+/// - Determinism (`same_spec_twice_after_other_run`): the same IC and sim key integrated twice, with other ICs integrated between,
 ///   give bit-identical `SimState`s. Control: a sim key one ulp of `dt_macro` away is caught as a different render.
 /// - The wrapper is the contract loop (`wrapper_is_contract_loop`): `integrate` equals the contract loop bit
 ///   for bit (state, `total_substeps`, `t_end_step` the completed macro-steps, `bounded`, `saturated`), for every
@@ -1278,9 +1278,6 @@ negative_control!(
 ///   that skips the callback once, and one that over-reports its substeps, are both caught.
 /// - The horizon (`horizon_integer_count`): at `N_sub = 1`, the run takes exactly `horizon_steps` macro-steps for
 ///   horizons up to 65535, whatever `dt_macro`. Control: a count off by one is caught.
-/// - `ADVANCE` (`advance_is_nsub_steps`): for KDK, Yoshida-4 and Yoshida-6 (and the other steppers),
-///   `ADVANCE(t, t+1)` at `N_sub` equals `N_sub` `STEP` calls at `dt_macro / N_sub`, bit for bit, at any grid index `t`.
-///   Control: `N_sub − 1` steps is caught.
 /// - Time (`steppers_do_not_own_time`): every stepper, regularisation none, reports `owns_time_mapping` false.
 /// - The IC alone drives the kernel (`seam3_charts_same_kernel`, `visit_order_free`): samples of several charts,
 ///   decoded at fuzzed `(u, v)`, integrate to the contract loop's bits on their `(m, r, p)` alone; the entry point and the
@@ -1665,7 +1662,7 @@ mod march_loop {
     }
 
     #[test]
-    fn same_spec_twice() {
+    fn same_spec_twice_after_other_run() {
         validation::prop::run(
             &(z_strategy(), z_strategy(), key_strategy()),
             |(z, other, k)| {
@@ -1677,7 +1674,7 @@ mod march_loop {
     }
 
     negative_control!(
-        same_spec_twice,
+        same_spec_twice_after_other_run,
         "a sim key one ulp of dt_macro away renders differently",
         expected = "the re-render differs",
         {
@@ -1971,89 +1968,6 @@ mod march_loop {
         "a run one macro-step short of its horizon",
         expected = "t_end_step is not horizon_steps",
         check_macros("control", 10, 9, 9)
-    );
-
-    // ── ADVANCE is N_sub STEP calls ────────────────────────────────────────────────────────────────────────────────
-
-    fn check_advance<R: Q>(who: &str, got: &Advanced<R>, want: &(State<R>, Geom<R>), n: u32) {
-        assert_eq!(
-            state_bits(&got.state.r, &got.state.p),
-            state_bits(&want.0.r, &want.0.p),
-            "{who}: ADVANCE differs from N_sub STEP calls"
-        );
-        assert_eq!(
-            got.substeps, n,
-            "{who}: ADVANCE reports a step count other than N_sub"
-        );
-    }
-
-    fn steps_by_hand<S: Stepper, R: Q>(s0: &State<R>, dt: R, n: u32) -> (State<R>, Geom<R>) {
-        let mut s = *s0;
-        let mut g = Geom::new(&s.m, &s.r);
-        for _ in 0..n {
-            (s, g) = S::step(&s, dt, &g);
-        }
-        (s, g)
-    }
-
-    fn advance_vs_steps<S: Stepper, R: Q>(name: &str, z: [f32; 8], n: u32, t: u32, dt: f32) {
-        let ic = decoded::<R>(z);
-        let s0 = State {
-            m: ic.m,
-            r: ic.r,
-            p: ic.p,
-        };
-        let g0 = Geom::new(&s0.m, &s0.r);
-        let params = AdvanceParams {
-            dt_macro: q::<R>(dt),
-            n_sub: n,
-        };
-        let got = <S as Advance>::advance(&s0, &g0, t, t + 1, &params, &mut StopAfter::new(None));
-        let want = steps_by_hand::<S, R>(&s0, q::<R>(dt) / q::<R>(n as f32), n);
-        check_advance(name, &got, &want, n);
-    }
-
-    #[test]
-    fn advance_is_nsub_steps() {
-        validation::prop::run(
-            &(
-                z_strategy(),
-                1u32..=64,
-                0u32..65535,
-                prop_oneof![Just(1e-3f32), Just(1e-2f32)],
-            ),
-            |(z, n, t, dt)| {
-                each_occupant!(advance_vs_steps, f64, z, n, t, dt);
-                each_occupant!(advance_vs_steps, f32, z, n, t, dt);
-                Ok(())
-            },
-        );
-    }
-
-    negative_control!(
-        advance_is_nsub_steps,
-        "ADVANCE at N_sub = 4 against three STEP calls",
-        expected = "ADVANCE differs from N_sub STEP calls",
-        {
-            let ic = decoded::<f64>([0.3, -0.2, 0.1, 0.4, -0.3, 0.2, 0.5, -0.1]);
-            let s0 = State {
-                m: ic.m,
-                r: ic.r,
-                p: ic.p,
-            };
-            let g0 = Geom::new(&s0.m, &s0.r);
-            let params = AdvanceParams {
-                dt_macro: 1e-2,
-                n_sub: 4,
-            };
-            let got = <Kdk as Advance>::advance(&s0, &g0, 3, 4, &params, &mut StopAfter::new(None));
-            check_advance(
-                "control",
-                &got,
-                &steps_by_hand::<Kdk, f64>(&s0, 1e-2 / 4.0, 3),
-                4,
-            );
-        }
     );
 
     // ── Steppers, regularisation none, do not own time ─────────────────────────────────────────────────────────────

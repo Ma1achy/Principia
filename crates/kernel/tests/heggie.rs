@@ -1633,7 +1633,7 @@ negative_control!(
 /// - `registered_once`: the march registers once (one `registered` call) for any number of boundaries, `h` is
 ///   the registration's bitwise, and each boundary passes the landed `(Q, P)` into the next interval untouched, its clock
 ///   reset to `0` (steps 1, 2, 10). Control: a march re-registered at every boundary.
-/// - `dt_dtau`: `dt/dτ` is `R₀R₁R₂` (Eq. 20) or `R₀R₁R₂/S^{3/2}` (Eq. 22), against `Rᵢ = |Qᵢ|²` computed here,
+/// - `dt_dtau_random_states`: `dt/dτ` is `R₀R₁R₂` (Eq. 20) or `R₀R₁R₂/S^{3/2}` (Eq. 22), against `Rᵢ = |Qᵢ|²` computed here,
 ///   and the clamp's `dt/dτ` is bitwise the rate at which the step advances `t` (step 5). Control: Eq. 20's `dt/dτ` read
 ///   under Eq. 22.
 /// - `predictive`: step 6's limit `f·d_min/(v_max·dt/dτ)` at random registered states, against the pair
@@ -2133,12 +2133,12 @@ mod step_control {
     }
 
     #[test]
-    fn dt_dtau_test() {
+    fn dt_dtau_random_states() {
         check_dt_dtau(None);
     }
 
     negative_control!(
-        dt_dtau_test,
+        dt_dtau_random_states,
         "Eq. 20's dt/dτ read under Eq. 22",
         expected = "written from Part 2b",
         check_dt_dtau(Some(HeggieTime::Eq20))

@@ -2366,7 +2366,7 @@ mod shape_point_registers {
     }
 
     #[test]
-    fn theta_ref_code() {
+    fn theta_ref_code_sweep() {
         let w32 = check_code::<f32>(kernel_encode);
         let w64 = check_code::<f64>(kernel_encode);
         println!(
@@ -2398,7 +2398,7 @@ mod shape_point_registers {
     }
 
     negative_control!(
-        theta_ref_code,
+        theta_ref_code_sweep,
         "a truncating encode must exceed π/65535 + 4·ulp(2π)",
         expected = "(bound)",
         {
@@ -2415,19 +2415,19 @@ mod shape_point_registers {
         }
     );
 
-    #[test]
-    fn theta_ref_code_never_sentinel() {
-        check_code::<f64>(kernel_encode);
-    }
+    #[cfg(feature = "controls")]
+    mod never_sentinel {
+        use super::*;
 
-    negative_control!(
-        theta_ref_code_never_sentinel,
-        "an encode without the N → 0 wrap returns 0xFFFF for a longitude just below 0",
-        expected = "returned the sentinel",
-        {
-            check_code::<f64>(unwrapped);
-        }
-    );
+        negative_control!(
+            theta_ref_code_sweep,
+            "an encode without the N → 0 wrap returns 0xFFFF for a longitude just below 0",
+            expected = "returned the sentinel",
+            {
+                check_code::<f64>(unwrapped);
+            }
+        );
+    }
 
     // ── The hold's lifecycle ─────────────────────────────────────────────────────────────────────────────────────────
 
@@ -2730,7 +2730,7 @@ mod shape_point_registers {
     }
 
     #[test]
-    fn theta_hold_disc_test() {
+    fn theta_hold_disc_test_oracle() {
         // Coordinates down to 2^-100 and up to 2^100 at f64, 2^-60 to 2^60 at f32: a naive form of I² (degree 8 in the
         // coordinates) underflows or overflows long before these.
         check_disc::<f64>(config_in_disc, -100..=100);
@@ -2760,7 +2760,7 @@ mod shape_point_registers {
     }
 
     negative_control!(
-        theta_hold_disc_test,
+        theta_hold_disc_test_oracle,
         "a plain-float disc test changes its answer at small scales",
         expected = "(scale)",
         {
@@ -3036,7 +3036,7 @@ mod shape_point_registers {
     }
 
     #[test]
-    fn theta_resume_split() {
+    fn theta_resume_split_boundaries() {
         let a = check_split::<f32>(kernel_split);
         let b = check_split::<f64>(kernel_split);
         println!("passages (entry, exit): f32 {a:?}, f64 {b:?}");
@@ -3080,7 +3080,7 @@ mod shape_point_registers {
     }
 
     negative_control!(
-        theta_resume_split,
+        theta_resume_split_boundaries,
         "a march holding its reference unquantised within a call depends on the split",
         expected = "(split)",
         {
@@ -3527,7 +3527,7 @@ mod shape_point_registers {
     }
 
     #[test]
-    fn theta_unwrap_real_orbit() {
+    fn theta_unwrap_real_orbit_hand_count() {
         let a = check_orbit::<f32>(stored_theta, read_retro, Mirror::Full);
         let b = check_orbit::<f64>(stored_theta, read_retro, Mirror::Full);
         println!("(hand count, orbit_count) at the check step: f32 {a:?}, f64 {b:?}");
@@ -3555,7 +3555,7 @@ mod shape_point_registers {
     }
 
     negative_control!(
-    theta_unwrap_real_orbit,
+    theta_unwrap_real_orbit_hand_count,
     "θ̃ with its sense reversed (v negated) passes orbit_count and the mirror, and fails the direction",
     expected = "(direction)",
     {

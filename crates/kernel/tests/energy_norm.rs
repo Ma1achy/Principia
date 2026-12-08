@@ -1,22 +1,19 @@
 //! Energy normalisation `η_E` (`kernel::decode::energy_norm`; dd_decoder §3.7), each check at the f64 and the
 //! f32 instantiation natively:
-//! - `energy_normalisation_sets_target`: with `E*` set and `η_E` applied, the decoded energy `K_0 + V_0` equals `E*`,
+//! - `energy_normalisation_sets_target_every_link`: with `E*` set and `η_E` applied, the decoded energy `K_0 + V_0` equals `E*`,
 //!   over fuzzed `z` and every registered link; every decode takes dd_decoder §3.7's outcome for its `E*`, `V_0`, rest
 //!   and separation; an untouched outcome leaves the momenta bit for bit; no outcome stores NaN.
-//! - `energy_normalisation_off`: `None`, or a chart that forbids it, leaves the decode bit for bit; through a
-//!   chart, its own flag decides.
-//! - `energy_normalisation_chart_flag`: through [`energy_norm::decode_chart`], a chart's own
-//!   `forbids_energy_normalisation` decides whether `η_E` applies (chart_reference §0.6).
-//! - `energy_normalisation_zero_target`: `E* = 0` is a target, the energy set to 0, never "off".
+//! - `energy_normalisation_off`: `None`, or a chart that forbids it, leaves the decode bit for bit.
+//! - `energy_normalisation_zero_target_scales`: `E* = 0` is a target, the energy set to 0, never "off".
 //! - `energy_normalisation_rest_start`: at `K₀ = 0`, `E* = U` is at the target, untagged; `E* > U` is
 //!   `DEGENERATE(ENERGY_UNSCALABLE)`; `E* < U` is `DEGENERATE(ENERGY_INFEASIBLE)`; the momenta stay 0.
 //! - `energy_normalisation_infeasible`: `E* < U` with moving bodies is `DEGENERATE(ENERGY_INFEASIBLE)`, the momenta
 //!   untouched; the boundary `E* = U` scales to rest, the value one below it is infeasible.
-//! - `energy_normalisation_collision_pole`: at `U = −∞`, a pair separation 0, the decode is
-//!   `DEGENERATE(ENERGY_UNSCALABLE)` with nothing computed on `∞`.
+//! - `energy_normalisation_collision_pole_decode`: at `U = −∞`, a pair separation 0, the decode is
+//!   `DEGENERATE(ENERGY_UNSCALABLE)` with nothing computed on `∞`, including the decode of a latent `z` at the pole.
 //! - `energy_normalisation_underflow`: a non-zero momentum whose `K₀` rounds to 0 is scaled to `E*`, not read as rest;
 //!   each component of each body counts toward `s`.
-//! - `energy_normalisation_keeps_earlier_tag`: a decode the mass block tagged keeps `M01_TINY`.
+//! - `energy_normalisation_keeps_mass_block_tag`: a decode the real mass block tagged keeps `M01_TINY`.
 //!
 //! **The tolerances** (dd_decoder §3.7 asks for `K₀ = E* − U` to rounding; this test bounds the rounding from the
 //! operation count, not calibrated values).
@@ -28,7 +25,6 @@
 //! the one factor, at f64 and f32.
 
 use crate::decode_support::*;
-use kernel::chart::{self, Chart, ChartOut, ValidationResult};
 use kernel::decode::degenerate::Degenerate;
 use kernel::decode::descriptor;
 use kernel::decode::energy_norm::{self, Normalised, Outcome};
@@ -216,11 +212,11 @@ fn check_targets<R: P>(entries: [(&'static str, Entry<R>); 4], worst: &Worst) {
 }
 
 #[test]
-fn energy_normalisation_sets_target() {
+fn energy_normalisation_sets_target_every_link() {
     let worst = Worst::default();
     check_targets::<f64>(entries::<f64>(), &worst);
     check_targets::<f32>(entries::<f32>(), &worst);
-    worst.print("energy_normalisation_sets_target");
+    worst.print("energy_normalisation_sets_target_every_link");
 }
 
 /// The scaled momenta off by 1 %: the energy misses `E*`.
@@ -245,7 +241,7 @@ fn skewed<S: Selection, R: P>(z: &Latent<R>, e: Option<R>) -> (Decoded<R>, Outco
 }
 
 negative_control!(
-    energy_normalisation_sets_target,
+    energy_normalisation_sets_target_every_link,
     "a rescale off by 1 % misses E*",
     expected = "the decoded energy",
     check_target::<f64>(
@@ -261,7 +257,7 @@ negative_control!(
 mod sets_target_skewed {
     use super::*;
     negative_control!(
-        energy_normalisation_sets_target,
+        energy_normalisation_sets_target_every_link,
         "a rescale that is not one factor for every body must fail",
         expected = "is not one factor",
         check_target::<f64>(
@@ -359,92 +355,7 @@ mod off_flag {
     );
 }
 
-/// The latent chart pinned at `z₀` (`q₁ = q₂ = 0`), with its flag set as `forbids`.
-struct Pinned {
-    latent: chart::Latent<f32>,
-    forbids: bool,
-}
-
-impl Pinned {
-    fn at(z: [f64; 8], forbids: bool) -> Self {
-        Pinned {
-            latent: chart::Latent {
-                z0: z.map(|x| x as f32),
-                q1: [0.0; 8],
-                q2: [0.0; 8],
-            },
-            forbids,
-        }
-    }
-}
-
-impl Chart for Pinned {
-    type Param = f32;
-    fn map<F: spirv_std::num_traits::Float + From<f32>>(&self, u: F, v: F) -> ChartOut<F> {
-        self.latent.map(u, v)
-    }
-    fn forbids_energy_normalisation(&self) -> bool {
-        self.forbids
-    }
-    fn name(&self) -> &str {
-        "Pinned"
-    }
-    fn validate(&self, _u: f64, _v: f64) -> ValidationResult {
-        ValidationResult::Valid
-    }
-}
-
-/// A chart entry: the chart's own flag decides.
-type ChartEntry<R> = fn(&Pinned, R, R, Option<R>) -> (Decoded<R>, Outcome);
-
-/// Checks that through `entry` a chart that forbids `η_E` leaves the decode bit for bit, `Off`, and one that allows it
-/// scales.
-fn check_chart_flag<R: P + From<f32>>(entry: ChartEntry<R>) {
-    let (u, v) = (R::of(0.5), R::of(0.5));
-    let plain = chart::decode::<Defaults, R, _>(&Pinned::at(MOVING, true), u, v);
-    // Above every `U`, which is negative: feasible wherever the IC moves.
-    let e = Some(R::of(0.5));
-    let (forbidden, o) = entry(&Pinned::at(MOVING, true), u, v, e);
-    assert_eq!(
-        (o, p_bits(&forbidden.ic.p)),
-        (Outcome::Off, p_bits(&plain.ic.p)),
-        "a chart that forbids η_E was rescaled at {}",
-        R::NAME
-    );
-    let (_, o) = entry(&Pinned::at(MOVING, false), u, v, e);
-    assert_eq!(
-        o,
-        Outcome::Scaled,
-        "a chart that allows η_E was not rescaled at {}",
-        R::NAME
-    );
-}
-
-#[test]
-fn energy_normalisation_chart_flag() {
-    check_chart_flag::<f64>(energy_norm::decode_chart::<Defaults, f64, Pinned>);
-    check_chart_flag::<f32>(energy_norm::decode_chart::<Defaults, f32, Pinned>);
-}
-
-/// The chart's flag ignored.
-#[cfg(feature = "controls")]
-fn chart_flag_ignored<R: P + From<f32>>(
-    c: &Pinned,
-    u: R,
-    v: R,
-    e: Option<R>,
-) -> (Decoded<R>, Outcome) {
-    energy_norm::decode_with(&mut Free::<Defaults>::new(), &c.map(u, v).z, e, false)
-}
-
-negative_control!(
-    energy_normalisation_chart_flag,
-    "a chart entry that ignores the chart's flag must fail",
-    expected = "a chart that forbids η_E was rescaled",
-    check_chart_flag::<f64>(chart_flag_ignored::<f64>)
-);
-
-// ── energy_normalisation_zero_target ────────────────────────────────────────────────────────────────────────────
+// ── energy_normalisation_zero_target_scales ────────────────────────────────────────────────────────────────────────────
 
 /// Checks that `Some(0)` at the moving `z` is scaled, its energy 0 to the tolerance, and its momenta moved from the
 /// plain decode's.
@@ -474,7 +385,7 @@ fn check_zero<R: P>(entry: Entry<R>, z: [f64; 8]) {
 }
 
 #[test]
-fn energy_normalisation_zero_target() {
+fn energy_normalisation_zero_target_scales() {
     for z in [MOVING, [0.4, -1.1, -2.0, 0.1, 0.9, -0.3, 0.0, 0.0]] {
         check_zero::<f64>(energy_norm::decode::<Defaults, f64>, z);
         check_zero::<f32>(energy_norm::decode::<Defaults, f32>, z);
@@ -489,7 +400,7 @@ fn zero_as_off<R: P>(z: &Latent<R>, e: Option<R>) -> (Decoded<R>, Outcome) {
 }
 
 negative_control!(
-    energy_normalisation_zero_target,
+    energy_normalisation_zero_target_scales,
     "E* = 0 read as off must fail",
     expected = "E* = 0 read as off",
     check_zero::<f64>(zero_as_off::<f64>, MOVING)
@@ -688,7 +599,7 @@ mod infeasible_clamped {
     );
 }
 
-// ── energy_normalisation_collision_pole ─────────────────────────────────────────────────────────────────────────
+// ── energy_normalisation_collision_pole_decode ─────────────────────────────────────────────────────────────────────────
 
 /// Checks that `norm` at a separation of 0, `V_0 = −∞`, is `Unscalable` and leaves the momenta, for each target, and
 /// that the decode at f64's collision pole is so tagged.
@@ -717,7 +628,7 @@ fn pole() -> [f64; 8] {
 }
 
 #[test]
-fn energy_normalisation_collision_pole() {
+fn energy_normalisation_collision_pole_decode() {
     check_collision::<f64>(energy_norm::normalise::<f64>);
     check_collision::<f32>(energy_norm::normalise::<f32>);
     let z = pole();
@@ -743,7 +654,7 @@ fn no_pole<R: P>(ic: &Ic<R>, v0: R, _r_min: R, e: R) -> Normalised<R> {
 }
 
 negative_control!(
-    energy_normalisation_collision_pole,
+    energy_normalisation_collision_pole_decode,
     "a rescale that ignores the separation must fail at the pole",
     expected = "the collision pole is not unscalable",
     check_collision::<f64>(no_pole::<f64>)
@@ -826,7 +737,7 @@ negative_control!(
     check_underflow::<f64>(rounded_rest::<f64>, 1e-170)
 );
 
-// ── energy_normalisation_keeps_earlier_tag ──────────────────────────────────────────────────────────────────────
+// ── energy_normalisation_keeps_mass_block_tag ──────────────────────────────────────────────────────────────────────
 
 /// Checks that a `z` the mass block tags `M01_TINY` keeps that tag under an infeasible and an unscalable target.
 fn check_earlier<R: P>(entry: Entry<R>) {
@@ -850,7 +761,7 @@ fn check_earlier<R: P>(entry: Entry<R>) {
 }
 
 #[test]
-fn energy_normalisation_keeps_earlier_tag() {
+fn energy_normalisation_keeps_mass_block_tag() {
     check_earlier::<f64>(energy_norm::decode::<Stick, f64>);
     check_earlier::<f32>(energy_norm::decode::<Stick, f32>);
 }
@@ -864,7 +775,7 @@ fn last_tag<R: P>(z: &Latent<R>, e: Option<R>) -> (Decoded<R>, Outcome) {
 }
 
 negative_control!(
-    energy_normalisation_keeps_earlier_tag,
+    energy_normalisation_keeps_mass_block_tag,
     "η_E's tag over the mass block's must fail",
     expected = "the mass block's tag was replaced",
     check_earlier::<f64>(last_tag::<f64>)

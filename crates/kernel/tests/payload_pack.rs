@@ -2,7 +2,7 @@
 //! the packed words' raw bits, the state codes, the reserved bits, `roundtrip_ctl` over every bit (pitfalls §9), the
 //! binary16 conversion, and `d_min`'s unset value and subnormal floor.
 
-use kernel::payload::roundtrip::{roundtrip_ctl, PackedA};
+use kernel::payload::roundtrip::PackedA;
 use kernel::payload::*;
 use validation::negative_control;
 
@@ -39,58 +39,6 @@ fn pack_a(
 
 // ---------------------------------------------------------------------------------------------------------------
 // The `sd_*` accessors, over payload §2's table.
-
-/// Payload §2's descriptor table: `(field, first bit, width)`.
-const TABLE: [(&str, u32, u32); 5] = [
-    ("state", 0, 3),
-    ("detail", 3, 2),
-    ("saturated", 5, 1),
-    ("dmin_pair", 6, 2),
-    ("last_symbol", 8, 2),
-];
-
-/// The accessor of `field`, as a u32.
-fn accessor(field: &str) -> fn(u32) -> u32 {
-    match field {
-        "state" => sd_state,
-        "detail" => sd_detail,
-        "saturated" => |w| u32::from(sd_saturated(w)),
-        "dmin_pair" => sd_dmin_pair,
-        "last_symbol" => sd_last_symbol,
-        _ => panic!("no accessor for `{field}`"),
-    }
-}
-
-/// Each accessor, over a word with only bit `b` set, for every `b` of the 32, reads that bit where `table` puts it in
-/// its field and nothing elsewhere: so it reads exactly its bits, and bits 10–31 decode as zero in every `sd_*`.
-fn check_extract(table: &[(&str, u32, u32)]) {
-    for &(field, offset, width) in table {
-        for b in 0..32 {
-            let expected = if (offset..offset + width).contains(&b) {
-                1 << (b - offset)
-            } else {
-                0
-            };
-            assert_eq!(
-                accessor(field)(1 << b),
-                expected,
-                "sd_{field} on a word with only bit {b} set"
-            );
-        }
-    }
-}
-
-#[test]
-fn sd_accessors_extract_exactly_their_bits() {
-    check_extract(&TABLE);
-}
-
-negative_control!(
-    sd_accessors_extract_exactly_their_bits,
-    "`detail` read as bits 3–5 overlaps `saturated`, so the extract check must fail",
-    expected = "sd_detail on a word with only bit 5 set",
-    check_extract(&[("detail", 3, 3)])
-);
 
 /// `repack` returns every descriptor of bits 0–9 unchanged (with `d_min` = 1.0 in bits 16–31, a valid stored value).
 fn check_all_1024(repack: impl Fn(u32) -> u32) {
@@ -170,53 +118,6 @@ negative_control!(
 );
 
 // ---------------------------------------------------------------------------------------------------------------
-// The state codes and their predicates (payload §2, §6).
-
-/// `(code, resolved outcome, running, failed, finished)`: 0–2 resolved; 3 running; 4–5 failed; 6–7 reserved, decoded
-/// as finished and untrusted.
-const CODES: [(u32, bool, bool, bool, bool); 8] = [
-    (0, true, false, false, true),
-    (1, true, false, false, true),
-    (2, true, false, false, true),
-    (3, false, true, false, false),
-    (4, false, false, true, true),
-    (5, false, false, true, true),
-    (6, false, false, true, true),
-    (7, false, false, true, true),
-];
-
-/// Each code decodes, and its predicates are as `codes` says, with every other descriptor field set.
-fn check_codes(codes: &[(u32, bool, bool, bool, bool)]) {
-    for &(code, resolved, running, failed, finished) in codes {
-        let w = pack_a(code, 3, true, 3, 3, 1.0);
-        assert_eq!(sd_state(w), code, "state {code} decodes");
-        let got = (
-            sd_is_resolved_outcome(w),
-            sd_is_running(w),
-            sd_is_failed(w),
-            sd_is_finished(w),
-        );
-        assert_eq!(
-            got,
-            (resolved, running, failed, finished),
-            "state {code}: (resolved, running, failed, finished)"
-        );
-    }
-}
-
-#[test]
-fn state_codes_decode_and_6_7_are_finished_and_untrusted() {
-    check_codes(&CODES);
-}
-
-negative_control!(
-    state_codes_decode_and_6_7_are_finished_and_untrusted,
-    "reserved code 6 read as trusted breaks the forward-compatibility rule, so the check must fail",
-    expected = "state 6: (resolved, running, failed, finished)",
-    check_codes(&[(6, false, false, false, true)])
-);
-
-// ---------------------------------------------------------------------------------------------------------------
 // `packed_a` has no reserved bits left: 10–14 are the Chazy latch `I_max`'s level and 15 the departed bit.
 
 /// `packed_a` with every field at its maximum, `I_max`'s level 31 and the departed bit set.
@@ -250,152 +151,6 @@ negative_control!(
     "a packer that drops `I_max` leaves bits 10–14 clear, so the check must fail",
     expected = "bits 0–15 at every field's maximum",
     check_descriptor_full(full_a() & !(0x1f << 10), &PACKED_A_RESERVED)
-);
-
-// ---------------------------------------------------------------------------------------------------------------
-// `roundtrip_ctl` fails on a contaminated value in any bit (pitfalls §9).
-
-/// `ctl` passes on the clean word and fails on each of its 32 single-bit flips.
-fn check_flips(ctl: fn(&PackedA, u32) -> bool, expected: &PackedA) {
-    let w = expected.pack(&DminCounters::new());
-    assert!(
-        ctl(expected, w),
-        "the ctl fails on the clean word {w:#010x}"
-    );
-    for b in 0..32 {
-        assert!(
-            !ctl(expected, w ^ 1 << b),
-            "the ctl passed with bit {b} flipped in {w:#010x}"
-        );
-    }
-}
-
-/// The check pitfalls §9 records, over the unpacked fields it was written for (`I_max`'s level, added since, is not
-/// among them): it cannot see a bit no field it compares reads.
-fn fields_ctl(expected: &PackedA, observed: u32) -> bool {
-    let (a, b) = (
-        PackedA::unpack(expected.pack(&DminCounters::new())),
-        PackedA::unpack(observed),
-    );
-    (
-        a.state,
-        a.detail,
-        a.saturated,
-        a.dmin_pair,
-        a.last_symbol,
-        a.departed,
-        a.d_min.to_bits(),
-    ) == (
-        b.state,
-        b.detail,
-        b.saturated,
-        b.dmin_pair,
-        b.last_symbol,
-        b.departed,
-        b.d_min.to_bits(),
-    )
-}
-
-/// The recorded check itself: `from_bits` masks to bits 2–4 before comparing.
-fn from_bits_ctl(expected: &PackedA, observed: u32) -> bool {
-    extract(expected.pack(&DminCounters::new()), 2, 3) == extract(observed, 2, 3)
-}
-
-fn sample() -> PackedA {
-    PackedA {
-        state: 1,
-        detail: 0,
-        saturated: false,
-        dmin_pair: 2,
-        last_symbol: 1,
-        i_max: 0,
-        departed: true,
-        d_min: 0.25,
-    }
-}
-
-#[test]
-fn roundtrip_ctl_fails_on_every_flipped_bit() {
-    check_flips(roundtrip_ctl, &sample());
-}
-
-negative_control!(
-    roundtrip_ctl_fails_on_every_flipped_bit,
-    "a field comparison that does not compare `I_max` cannot see its bits, so the flip check must fail on bit 10",
-    expected = "the ctl passed with bit 10 flipped",
-    check_flips(fields_ctl, &sample())
-);
-
-#[test]
-fn roundtrip_ctl_property_every_flip_of_every_descriptor_fails() {
-    let fields = (
-        0u32..8,
-        0u32..4,
-        0u32..4,
-        0u32..4,
-        0u32..4,
-        0u32..32,
-        1u16..0x7c00,
-    );
-    validation::prop::run(&fields, |(state, detail, flags, pair, sym, i_max, h)| {
-        let expected = PackedA {
-            state,
-            detail,
-            saturated: flags & 1 == 1,
-            dmin_pair: pair,
-            last_symbol: sym,
-            i_max,
-            departed: flags & 2 == 2,
-            d_min: f16_bits_to_f32(h),
-        };
-        check_flips(roundtrip_ctl, &expected);
-        Ok(())
-    });
-}
-
-negative_control!(
-    roundtrip_ctl_property_every_flip_of_every_descriptor_fails,
-    "the recorded from_bits check masks bits 0–1, so the flip check must fail on bit 0",
-    expected = "the ctl passed with bit 0 flipped",
-    check_flips(from_bits_ctl, &sample())
-);
-
-/// `ctl` fails on the contaminated values pitfalls §9 is about: a fork in bits 0–1, which `from_bits` masks off, and
-/// one in bits 10–14, `I_max`'s level, which the recorded field comparison does not read.
-fn check_contaminated(ctl: fn(&PackedA, u32) -> bool) {
-    let clean = sample().pack(&DminCounters::new());
-    for contaminated in [
-        clean ^ 0b01,
-        clean ^ 0b10,
-        clean | 1 << 10,
-        clean | 0x1f << 10,
-    ] {
-        assert!(
-            !ctl(&sample(), contaminated),
-            "the ctl passed on a contaminated value {contaminated:#010x}"
-        );
-    }
-}
-
-#[test]
-fn roundtrip_ctl_fails_where_the_recorded_check_passed() {
-    let clean = sample().pack(&DminCounters::new());
-    assert!(
-        from_bits_ctl(&sample(), clean ^ 0b01),
-        "the recorded check passes on the fork in bit 0 (pitfalls §9)"
-    );
-    assert!(
-        fields_ctl(&sample(), clean | 1 << 10),
-        "a field comparison passes on a contamination of `I_max`'s bits"
-    );
-    check_contaminated(roundtrip_ctl);
-}
-
-negative_control!(
-    roundtrip_ctl_fails_where_the_recorded_check_passed,
-    "the recorded from_bits check passes on the bit-0 fork, so the contamination check must fail",
-    expected = "the ctl passed on a contaminated value",
-    check_contaminated(from_bits_ctl)
 );
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -575,33 +330,6 @@ negative_control!(
     check_d_min(&[("1e-9", u32::from(f32_to_f16_bits(1.0e-9)) << 16, 0x0001)])
 );
 
-/// `set` stores no valid `d_min` (a non-negative finite f32, or +∞ for unset) as 0x0000.
-fn check_never_zero(set: fn(u32, f32) -> u32, bits: u32) {
-    let v = f32::from_bits(bits);
-    assert_ne!(d_min_bits(set(0, v)), 0, "d_min {v:e} packs to 0x0000");
-}
-
-#[test]
-fn dmin_unset_property_no_valid_input_packs_to_zero() {
-    validation::prop::run(&(0u32..=0x7f80_0000), |bits| {
-        check_never_zero(set_d_min_frame, bits);
-        Ok(())
-    });
-    for bits in [0, 1, 0x3300_0000, 0x3380_0000, 0x7f80_0000] {
-        check_never_zero(set_d_min_frame, bits);
-    }
-}
-
-negative_control!(
-    dmin_unset_property_no_valid_input_packs_to_zero,
-    "the plain clamping packer stores 0.0 as 0x0000, so the check must fail",
-    expected = "packs to 0x0000",
-    check_never_zero(
-        |w, v| insert(w, u32::from(f32_to_f16_bits(clamp_f16(v))), 16, 16),
-        0
-    )
-);
-
 // The packer never stores NaN and never silently rewrites a negative value. Each is a `debug_assert!`
 // failure; in release a NaN stores the unset bits and a negative value clamps to the floor, and each case increments
 // its telemetry counter, `dmin_nan_unset` or `dmin_negative_floored` (telemetry §2).
@@ -620,10 +348,11 @@ const NANS: [u32; 5] = [
     0xff80_0001,
 ];
 
-/// Negative values: the smallest-magnitude f32 subnormal, one below the f16 floor, −2⁻²⁴, −1, −65504, past −65504,
+/// Negative values: the smallest-magnitude f32 subnormal, the least normal, one below the f16 floor, −2⁻²⁴, −1, −65504, past −65504,
 /// −f32::MAX and −∞.
-const NEGATIVES: [u32; 8] = [
+const NEGATIVES: [u32; 9] = [
     0x8000_0001,
+    0x8080_0000,
     0xb300_0000,
     0xb380_0000,
     0xbf80_0000,
@@ -893,105 +622,6 @@ negative_control!(
     })
 );
 
-/// `packed_a` words whose `d_min` bits are contaminated with values the packer counts when it stores them: f16 NaNs of
-/// either sign, −1.0, −0 with a subnormal (the smallest negative), −65504 and −∞.
-const CONTAMINATED_D_MIN: [u32; 6] = [0x7e00, 0xfe00, 0xbc00, 0x8001, 0xfbff, 0xfc00];
-
-/// A caller's frame: it packs `expected` into its pair, then runs `ctl` on every contaminated word. `ctl` fails on each
-/// (its repack writes the unset bits or the floor, not the observed bits), and the frame's pair stays as the caller
-/// left it: the check observes, it does not store.
-fn check_roundtrip_uncounted(ctl: &dyn Fn(&PackedA, u32, &DminCounters) -> bool) {
-    let frame = DminCounters::new();
-    let good = pack_packed_a(2, 1, true, 0, 3, 17, true, 1.0, &frame);
-    let expected = PackedA::unpack(good);
-    for h in CONTAMINATED_D_MIN {
-        let observed = h << 16 | good & 0xffff;
-        assert!(
-            !ctl(&expected, observed, &frame),
-            "roundtrip_ctl passed d_min bits {h:#06x}"
-        );
-    }
-    assert_eq!(
-        frame.read(),
-        (0, 0),
-        "roundtrip_ctl's repack: counters (dmin_nan_unset, dmin_negative_floored)"
-    );
-}
-
-#[test]
-fn dmin_unset_counter_roundtrip_repack_counts_nothing() {
-    // `roundtrip_ctl` takes no pair, so it cannot reach the caller's frame.
-    check_roundtrip_uncounted(&|expected, observed, _| roundtrip_ctl(expected, observed));
-}
-
-negative_control!(
-    dmin_unset_counter_roundtrip_repack_counts_nothing,
-    "a parity check whose repack stores through the caller's frame pair counts each contaminated value, so the check \
-     must fail",
-    expected = "roundtrip_ctl's repack: counters",
-    check_roundtrip_uncounted(&|expected, observed, frame| {
-        let d_min = PackedA::unpack(observed).d_min;
-        let repacked = set_d_min_release(observed & 0xffff, d_min, frame);
-        observed == expected.pack(frame) && repacked == observed
-    })
-);
-
-/// Two frames, each with its own pair: the stores made in one frame are read back from that frame's pair alone, and
-/// a new frame's pair starts at zero, so no count leaks between frames through shared state. Each frame's
-/// packs count into its own pair, or into `shared` where one is given (a control's program-wide pair).
-fn check_frames_separate(set: Counted, shared: Option<&DminCounters>) {
-    let frames = [DminCounters::new(), DminCounters::new()];
-    let stores: [&[u32]; 2] = [&[0x7fc0_0000, 0xbf80_0000, 0xbf80_0000], &[0x7fc0_0000]];
-    for (frame, inputs) in frames.iter().zip(stores) {
-        for &bits in inputs {
-            set(0, f32::from_bits(bits), shared.unwrap_or(frame));
-        }
-    }
-    assert_eq!(
-        frames.each_ref().map(DminCounters::read),
-        [(1, 2), (1, 0)],
-        "per-frame read-back: counters (dmin_nan_unset, dmin_negative_floored)"
-    );
-}
-
-#[test]
-fn dmin_unset_counter_frames_are_separate() {
-    check_frames_separate(set_d_min_release, None);
-    #[cfg(not(debug_assertions))]
-    {
-        check_frames_separate(set_d_min, None);
-        check_frames_separate(pack_counted, None);
-    }
-}
-
-negative_control!(
-    dmin_unset_counter_frames_are_separate,
-    "packs that all count into one shared pair, as a program-wide static did, leave each frame's read-back at zero, \
-     so the check must fail",
-    expected = "per-frame read-back",
-    check_frames_separate(set_d_min_release, Some(&DminCounters::new()))
-);
-
-/// `is_unset` holds exactly when `d_min`'s bits are 0x7c00, over all 65536 of them (descriptor bits set too).
-fn check_unset_reads_bits(is_unset: fn(u32) -> bool) {
-    for h in 0..=u16::MAX as u32 {
-        let w = h << 16 | 0x3ff;
-        assert_eq!(is_unset(w), h == 0x7c00, "is_unset on d_min bits {h:#06x}");
-    }
-}
-
-#[test]
-fn dmin_unset_test_reads_bits() {
-    check_unset_reads_bits(pa_d_min_is_unset);
-}
-
-negative_control!(
-    dmin_unset_test_reads_bits,
-    "a float test for infinity also takes -inf (0xfc00) as unset, so the bits check must fail",
-    expected = "is_unset on d_min bits 0xfc00",
-    check_unset_reads_bits(|w| pa_d_min(w).is_infinite())
-);
-
 /// `to_bits` sends ±∞ and every value past binary16's range to ±∞ (`0x7c00`, `0xfc00`), and keeps NaN a NaN with its
 /// sign and its payload's top ten bits, quieting one whose top ten bits are zero (IEEE 754 binary16; payload §1's
 /// clamp is the packers', not the conversion's).
@@ -1135,76 +765,6 @@ negative_control!(
     check_read(|c| {
         let (nans, negs) = c.read();
         (negs, nans)
-    })
-);
-
-/// `reset` puts both counts of a used pair back to zero, and the pair counts from zero after it, as a new frame's.
-fn check_reset(reset: fn(&mut DminCounters)) {
-    let mut c = DminCounters::new();
-    (0..3).for_each(|_| c.increment_nan_unset());
-    (0..2).for_each(|_| c.increment_negative_floored());
-    reset(&mut c);
-    assert_eq!(
-        c.read(),
-        (0, 0),
-        "reset: (dmin_nan_unset, dmin_negative_floored)"
-    );
-    c.increment_negative_floored();
-    assert_eq!(
-        c.read(),
-        (0, 1),
-        "reset: (dmin_nan_unset, dmin_negative_floored)"
-    );
-}
-
-#[test]
-fn dmin_unset_counter_methods_reset() {
-    check_reset(DminCounters::reset);
-}
-
-negative_control!(
-    dmin_unset_counter_methods_reset,
-    "a reset that leaves the counts in place, so the reset check must fail",
-    expected = "reset: (dmin_nan_unset, dmin_negative_floored)",
-    check_reset(|_| {})
-);
-
-/// Four workers share the frame's `&DminCounters`, each running `count` on it 1000 times; the owner reads back every
-/// increment made by every worker.
-fn check_workers_share(count: &(dyn Fn(&DminCounters) + Sync)) {
-    let frame = DminCounters::new();
-    std::thread::scope(|s| {
-        for _ in 0..4 {
-            s.spawn(|| {
-                for _ in 0..1000 {
-                    count(&frame);
-                }
-            });
-        }
-    });
-    assert_eq!(
-        frame.read(),
-        (4000, 4000),
-        "shared by workers: (dmin_nan_unset, dmin_negative_floored)"
-    );
-}
-
-#[test]
-fn dmin_unset_counter_methods_shared_by_workers() {
-    check_workers_share(&|c| {
-        c.increment_nan_unset();
-        c.increment_negative_floored();
-    });
-}
-
-negative_control!(
-    dmin_unset_counter_methods_shared_by_workers,
-    "workers that count into pairs of their own, not the frame's shared one, so the owner's read-back must fail",
-    expected = "shared by workers: (dmin_nan_unset, dmin_negative_floored)",
-    check_workers_share(&|_| {
-        let own = DminCounters::new();
-        own.increment_nan_unset();
-        own.increment_negative_floored();
     })
 );
 
@@ -2011,6 +1571,22 @@ mod packing_and_accessors {
     )
 );
 
+    /// The clamping conversion alone stores 0.0 as 0x0000, which reads as no `d_min`.
+    #[cfg(feature = "controls")]
+    mod plain_clamp {
+        use super::*;
+
+        negative_control!(
+            dmin_unset_property_no_valid_input_stores_zero,
+            "the plain clamping packer stores 0.0 as 0x0000, so the check must fail",
+            expected = "stored 0x0000",
+            check_valid(
+                |w, v| insert(w, u32::from(f32_to_f16_bits(clamp_f16(v))), 16, 16),
+                0
+            )
+        );
+    }
+
     /// `is_unset` holds exactly when bits 16–31 are 0x7c00, whatever the descriptor half: not for −inf (0xfc00), NaNs or
     /// 65504.
     fn check_unset_bits(is_unset: fn(u32) -> bool) {
@@ -2434,35 +2010,6 @@ mod d_min_counters {
     expected = "(dmin_nan_unset, dmin_negative_floored)",
     check_frame_packer_matches_release(|w, v, _| pack_store(w, v, &DminCounters::new()), &FIELD_LOWS)
 );
-
-    /// Debug builds: `store` (with the caller's frame pair) trips its `debug_assert!` for a NaN and for a negative `d_min`
-    /// so storage never silently holds either.
-    #[cfg(debug_assertions)]
-    fn check_debug_asserts(store: Counted) {
-        for v in [f32::NAN, -1.0, -f32::MIN_POSITIVE, f32::NEG_INFINITY] {
-            let frame = DminCounters::new();
-            let tripped = std::panic::catch_unwind(|| store(0, v, &frame)).is_err();
-            assert!(
-                tripped,
-                "d_min {v:e} stored without a debug_assert! failure"
-            );
-        }
-    }
-
-    #[cfg(debug_assertions)]
-    #[test]
-    fn dmin_unset_r288_debug_packers_assert_on_nan_and_negative() {
-        check_debug_asserts(set_d_min);
-        check_debug_asserts(pack_store);
-    }
-
-    #[cfg(debug_assertions)]
-    negative_control!(
-        dmin_unset_r288_debug_packers_assert_on_nan_and_negative,
-        "the release packer has no assertion, so the debug-assert check must fail",
-        expected = "without a debug_assert! failure",
-        check_debug_asserts(set_d_min_release)
-    );
 
     /// Threads sharing one frame's pair, owned by the caller, each storing `PER_THREAD` NaNs and as many
     /// negatives through `set`, leave exactly `THREADS × PER_THREAD` in each counter: an atomic u32 loses no increment

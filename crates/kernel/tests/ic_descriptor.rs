@@ -1791,13 +1791,13 @@ mod momentum_block_and_entry {
     }
 
     #[test]
-    fn golden_ic() {
+    fn golden_ic_at_rest_closed_forms() {
         check_golden(&decode::<Defaults, f64>(&Latent::new([0.0; 8])));
         check_golden(&decode::<Defaults, f32>(&Latent::new([0.0; 8])));
     }
 
     negative_control!(
-        golden_ic,
+        golden_ic_at_rest_closed_forms,
         "rho_ratio 5 ulps off",
         expected = "rho_ratio = ",
         {
@@ -1810,7 +1810,7 @@ mod momentum_block_and_entry {
     mod golden_zero {
         use super::*;
         negative_control!(
-            golden_ic,
+            golden_ic_at_rest_closed_forms,
             "K_0 written as −0, not bit-exact",
             expected = "is not bit-exactly 0 at rest",
             {

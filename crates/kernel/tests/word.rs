@@ -166,7 +166,7 @@ fn reduced_words() -> impl Strategy<Value = Vec<Vec<u32>>> {
 }
 
 #[test]
-fn word_roundtrip_random_reduced_words() {
+fn word_roundtrip_random_reduced_words_accessors() {
     prop::run(&reduced_words(), |words| {
         check_roundtrip(fgw_append, decode, &words);
         Ok(())
@@ -188,7 +188,7 @@ fn decode_short(w: [u32; 4]) -> Vec<u32> {
 }
 
 negative_control!(
-    word_roundtrip_random_reduced_words,
+    word_roundtrip_random_reduced_words_accessors,
     "a decode that pops one digit too few misreads d₀",
     expected = "does not decode back",
     check_roundtrip(fgw_append, decode_short, &[vec![1, 2, 1, 3, 0]])
@@ -387,7 +387,7 @@ fn streams() -> impl Strategy<Value = Vec<Vec<u32>>> {
 }
 
 #[test]
-fn word_decode_reduced_random_streams() {
+fn word_decode_reduced_random_streams_prev_and_last_symbol() {
     prop::run(&streams(), |streams| {
         check_decode_reduced(decode, &streams);
         Ok(())
@@ -434,7 +434,7 @@ fn replay(w: [u32; 4], cont: fn(u32, u32) -> u32, skip: u32, mask: u32) -> Vec<u
 }
 
 negative_control!(
-    word_decode_reduced_random_streams,
+    word_decode_reduced_random_streams_prev_and_last_symbol,
     "a decode through a continuation table with one corrupted entry must fail",
     expected = "is not the free reduction",
     check_decode_reduced(decode_corrupt_table, &[vec![0, 2, 3, 2]])
@@ -599,7 +599,7 @@ negative_control!(
     check_decode_agrees(decode_wrapping, &long_words())
 );
 
-// ── The truncated fixture word and the accessors at 0, 1, 76, 127 ────────────────────────────────────────────────────
+// ── The truncated fixture word ───────────────────────────────────────────────────────────────────────────────────
 
 /// `fixtures/words/truncated.txt`: the stream, the packed word and the retained prefix.
 struct Fixture {
@@ -1093,7 +1093,7 @@ mod word_buffer_decode {
     }
 
     #[test]
-    fn word_roundtrip_random_reduced_words() {
+    fn word_roundtrip_random_reduced_words_edge_lengths() {
         prop::run(&(reduced_word(), any::<u32>()), |(w, pa)| {
             check_roundtrip(fgw_append, decode, &w, pa)
         });
@@ -1111,7 +1111,7 @@ mod word_buffer_decode {
     }
 
     negative_control!(
-        word_roundtrip_random_reduced_words,
+        word_roundtrip_random_reduced_words_edge_lengths,
         "a decode that replays the last digit as 0 (drops it) must fail the round trip",
         expected = "decode(append(word)) is not the word",
         prop::run(&(reduced_word(), any::<u32>()), |(w, pa)| {
@@ -1320,7 +1320,7 @@ mod word_buffer_decode {
     }
 
     #[test]
-    fn word_decode_reduced_random_streams() {
+    fn word_decode_reduced_random_streams_horner_packed() {
         prop::run(&(stream(76), any::<u32>()), |(s, pa)| {
             check_decode_reduced(fgw_append, decode, &s, pa)
         });
@@ -1344,7 +1344,7 @@ mod word_buffer_decode {
     }
 
     negative_control!(
-        word_decode_reduced_random_streams,
+        word_decode_reduced_random_streams_horner_packed,
         "an append with a corrupted continuation-table cell must fail",
         expected = "decode(append(s)) is not the free reduction",
         prop::run(&(stream(76), any::<u32>()), |(s, pa)| {

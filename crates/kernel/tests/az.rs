@@ -14,7 +14,7 @@
 //! - `owns_time_mapping_composed_az`: under Aarseth–Zare `ADVANCE` to a sync boundary ends at exactly its time, and to a
 //!   target between boundaries at the boundary before it, in physical time and through the seam's macro-step grid,
 //!   bitwise the same state; its control lands on the off-grid target.
-//! - `tau_schedule_bound`: over fuzzed ICs, at every sync boundary `t_k` a copy's running total of steps is at most
+//! - `tau_schedule_bound_counted`: over fuzzed ICs, at every sync boundary `t_k` a copy's running total of steps is at most
 //!   `max(N_min, step_budget_rate·t_k)`, and a copy that would exceed it has ended undetermined and is never run on;
 //!   no cap per interval is asserted, and the largest count in one interval is printed for the record; its control
 //!   resets the counter at each boundary.
@@ -38,7 +38,7 @@
 //!   lands, one past it is never kept; its control keeps a step past the boundary.
 //! - `az_landing_state_with_clock`: under RK4, an interval whose clamped step overshoots stores the state whose own
 //!   clock is the boundary, bitwise, its time the boundary's; its control is the clock-only correction.
-//! - `az_r3_floor_tiny`: the equations of motion read `|R₃|` floored at `TINY`, `1e-37` at f32 and `1e-300` at f64; its
+//! - `az_r3_floor_burrau_exact`: the equations of motion read `|R₃|` floored at `TINY`, `1e-37` at f32 and `1e-300` at f64; its
 //!   control a floor of 0 at f32.
 //! - `az_seam_non_finite_fails`, `az_seam_completes`, `az_seam_exhausted_stops`, `az_seam_done_short`: through the
 //!   wrapper (`integrate_with`), the seam's end (Part 2a, Cost 2; § "The sync grid is a fixed quantum of physical
@@ -773,7 +773,7 @@ fn spender() -> State<f64> {
 }
 
 #[test]
-fn tau_schedule_bound() {
+fn tau_schedule_bound_counted() {
     let p = tight();
     let n = 24;
     let largest = std::cell::Cell::new(0u32);
@@ -802,7 +802,7 @@ fn tau_schedule_bound() {
         Ok(())
     });
     eprintln!(
-        "tau_schedule_bound: the largest count in one interval {} (recorded, not asserted; R-953); copies ended \
+        "tau_schedule_bound_counted: the largest count in one interval {} (recorded, not asserted); copies ended \
          undetermined: {}; N_min = {}, rate = {}/unit time, Δ_sync = {}; {}",
         largest.get(),
         exhausted.get(),
@@ -818,7 +818,7 @@ fn tau_schedule_bound() {
 }
 
 negative_control!(
-    tau_schedule_bound,
+    tau_schedule_bound_counted,
     "a step counter reset at each boundary, a cap per interval read as the budget",
     expected = "exceeds max(N_min, rate·t)",
     {
@@ -2151,12 +2151,12 @@ fn check_r3_floor(tiny32: f32) {
 }
 
 #[test]
-fn az_r3_floor_tiny() {
+fn az_r3_floor_burrau_exact() {
     check_r3_floor(params::<f32>().tiny);
 }
 
 negative_control!(
-    az_r3_floor_tiny,
+    az_r3_floor_burrau_exact,
     "a floor of 0 at f32",
     expected = "at f32 |R₃| = 0 reads TINY",
     check_r3_floor(0.0)
@@ -3063,7 +3063,7 @@ negative_control!(
 /// - The finiteness arm (`doubly_degenerate`): an f32 state with both `A` and `B` below `TINY` at
 ///   entry (subnormal separations) ends at the explicit finiteness test, its state finite; degenerate only
 ///   mid-interval, its step is finite, a counted cap hit.
-/// - The step budget on a fixed τ-schedule (`tau_schedule_bound`): over fuzzed ICs, the steps actually taken
+/// - The step budget on a fixed τ-schedule (`tau_schedule_bound_tallied`): over fuzzed ICs, the steps actually taken
 ///   (counted by a stepper wrapper written here, not by the occupant's own counter) are at every boundary `t_k` at most
 ///   `max(N_min, rate·t_k)`, a cumulative budget read at each boundary with no cap per interval; a spent copy is never
 ///   stepped again; the budget can fire.
@@ -3794,7 +3794,7 @@ mod occupant_spec {
         check_degenerate(Blind)
     );
 
-    // ── tau_schedule_bound ───────────────────────────────────────────────────────────────────────────────────
+    // ── tau_schedule_bound_tallied ───────────────────────────────────────────────────────────────────────────────────
 
     thread_local! {
         static TAKEN: Cell<u64> = const { Cell::new(0) };
@@ -3939,12 +3939,12 @@ mod occupant_spec {
     }
 
     #[test]
-    fn tau_schedule_bound() {
+    fn tau_schedule_bound_tallied() {
         check_schedule(carried);
     }
 
     negative_control!(
-        tau_schedule_bound,
+        tau_schedule_bound_tallied,
         "a counter reset at each boundary misses the cumulative total",
         expected = "the running total",
         check_schedule(reset)
@@ -4354,7 +4354,7 @@ mod occupant_spec {
 ///   intervals the occupant's state is nearer the truth than the clock-only landing's (the clamp kept, no retakes, the
 ///   clock set to the boundary over the overshot state, what the landing rule forbids), whose run is shown to keep a
 ///   clock past the boundary.
-/// - The `|R₃|` floor (`az_r3_floor_tiny`): the equations of motion's `|R₃|` reads `max(|R₃|, TINY)`, `TINY` the
+/// - The `|R₃|` floor (`az_r3_floor_below_tiny`): the equations of motion's `|R₃|` reads `max(|R₃|, TINY)`, `TINY` the
 ///   working precision's (`1e-37` at f32, `1e-300` at f64, the reference's values): on states built with `|R₃|`
 ///   exactly `0` and with `0 < |R₃| < TINY` it reads `TINY`; above `TINY` it reads `|R₂ − R₁|` from a Levi-Civita map
 ///   written here.
@@ -4774,7 +4774,7 @@ mod landing_and_floor {
         check_truth(clock_only)
     );
 
-    // ── az_r3_floor_tiny ──────────────────────────────────────────────────────────────────────────────────────────
+    // ── az_r3_floor_below_tiny ──────────────────────────────────────────────────────────────────────────────────────────
 
     /// The Levi-Civita map `L(u)u = (u₀² − u₁², 2u₀u₁)`, written here at f64.
     fn lc64(u: [f64; 2]) -> [f64; 2] {
@@ -4845,12 +4845,12 @@ mod landing_and_floor {
     }
 
     #[test]
-    fn az_r3_floor_tiny() {
+    fn az_r3_floor_below_tiny() {
         check_floors(params::<f32>(0.01, 0.125).tiny);
     }
 
     negative_control!(
-        az_r3_floor_tiny,
+        az_r3_floor_below_tiny,
         "a floor of 0 at f32",
         expected = "at f32 an |R₃| of",
         check_floors(0.0)
