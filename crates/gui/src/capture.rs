@@ -33,6 +33,10 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub enum Step {
     /// Press F3.
     F3,
+    /// Turn Listen on in the Trajectory panel.
+    Listen,
+    /// Put the Listen window's controls above its readouts.
+    ListenControls,
     /// Make the mock raise a warning.
     RaiseWarning,
     /// Make the mock raise an error.
@@ -189,7 +193,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 34] = [
+pub const STEPS: [(&str, Step); 36] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -230,6 +234,8 @@ pub const STEPS: [(&str, Step); 34] = [
     ("open_palette", Step::OpenPalette),
     ("run_quality_high", Step::Run(RunCase::High)),
     ("run_edit_e", Step::Run(RunCase::EditE)),
+    ("listen", Step::Listen),
+    ("listen_controls", Step::ListenControls),
 ];
 
 impl Step {
@@ -444,6 +450,8 @@ pub fn shoot_case(
         }
         match step {
             Step::F3 => frames.extend(key(Key::F3, Modifiers::NONE)),
+            Step::Listen => app.trajectory.listen = true,
+            Step::ListenControls => app.listen.controls_first = true,
             Step::Tab => frames.extend(key(Key::Tab, Modifiers::NONE)),
             Step::ShiftTab => frames.extend(key(Key::Tab, Modifiers::SHIFT)),
             Step::Enter => frames.extend(key(Key::Enter, Modifiers::NONE)),
@@ -536,8 +544,8 @@ pub fn shoot_real(
     tile_overlay: bool,
     check: Option<&crate::device::Check>,
     light: bool,
-    hover: bool,
-) -> Shot {
+    steps: &[Step],
+) -> Result<Shot, String> {
     let mut app = crate::app::App::new(side, FORMAT).with_shaders(shaders);
     if let Some(check) = check {
         app = app.with_device_check(check);
@@ -565,28 +573,51 @@ pub fn shoot_real(
         let _ = headless.frame(&mut app, Vec::new());
         app.shaders.wait();
     }
-    if hover {
-        // The pointer on the figure at the `hover` step's point; the frames run until the worker has marched the
-        // pixel to its end, and the shot is of the whole path.
-        let layout = Layout::new(headless.screen(), PIXELS_PER_POINT);
-        let at = hover_point(layout.figure);
-        let _ = headless.frame(&mut app, vec![Event::PointerMoved(at)]);
-        let mut waited = 0;
-        while !app
-            .side()
-            .hover_path()
-            .is_some_and(|p| p.complete && !p.points.is_empty())
-        {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            let _ = headless.frame(&mut app, Vec::new());
-            waited += 1;
-            assert!(waited < 3000, "the hover trace never completed");
+    // The real side's steps: the cursor on the figure and Listen on, then frames until its analysis has landed.
+    let layout = Layout::new(headless.screen(), PIXELS_PER_POINT);
+    for step in steps {
+        match step {
+            Step::Hover => {
+                // The frames run until the worker has marched the pixel to its end, so the shot is of the whole
+                // path.
+                let at = hover_point(layout.figure);
+                let _ = headless.frame(&mut app, vec![Event::PointerMoved(at)]);
+                let mut waited = 0;
+                while !app
+                    .side()
+                    .hover_path()
+                    .is_some_and(|p| p.complete && !p.points.is_empty())
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    let _ = headless.frame(&mut app, Vec::new());
+                    waited += 1;
+                    assert!(waited < 3000, "the hover trace never completed");
+                }
+            }
+            Step::Listen => app.trajectory.listen = true,
+            Step::ListenControls => app.listen.controls_first = true,
+            other => {
+                return Err(format!(
+                    "capture: the real engine takes no `{other:?}` step yet"
+                ))
+            }
         }
+    }
+    if steps.contains(&Step::Listen) {
+        let begun = crate::clock::time::Instant::now();
+        loop {
+            let _ = headless.frame(&mut app, Vec::new());
+            if !app.listen.busy() || begun.elapsed().as_secs() > 180 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let _ = headless.frame(&mut app, Vec::new());
     }
     if screen == "10_measure" {
         measure_region(&mut app, &mut headless);
     }
-    render_frame_on(canvas, &mut app, &mut headless)
+    Ok(render_frame_on(canvas, &mut app, &mut headless))
 }
 
 /// The Measure screen: the window open, a square dragged over the middle of the figure, the count run to its end.

@@ -431,3 +431,1138 @@ negative_control!(
         check_no_drift((old(&got.path), old(&got.reference.states)))
     }
 );
+
+// ── Listen's analysis (`engine::inspector::sonify`; principia_listen.md §1 to §4, §6, §7, §9) ─────────────────────
+//
+// Pass criteria, fixed before the first run (each is the acceptance test's own number):
+// - **listen_spectrum**: the figure-eight from its standard ICs over t ≤ 60 at the defaults gives its four strongest
+//   lines in exact 2:1, 3:2 and 4:3 ratios (ascending: each step's ratio within ±5 cents of 2, 3/2, 4/3); a channel
+//   with no line stays below 0.05 of the other on their shared scale.
+// - **listen_winding_sign**: time-reversing the run swaps the sides: each line's level on one side forwards equals its
+//   level on the other reversed to 1 %; forwards the strongest line's two sides differ by more than 1 %.
+// - **listen_signal**: the winding θ's own spectrum has a line at 2× the winding rate above 1 % of its strongest, e^{iθ}'s
+//   has none above 0.1 %; Listen's voiced lines are one; Lagrange rotating at the defaults over t ≤ 60 voices one line
+//   with a level above the 15 % minimum; Angles only voices none at level 0.
+// - **sonify_input_is_theta_phi**: under Angles only the spectrum of a run is unchanged to 10⁻⁶ of its peak by turning the run rigidly
+//   at a steady rate (the angles θ, φ do not see the rotation; the resampler interpolates positions, a chord for an
+//   arc, hence 10⁻⁶ and not rounding); the default signal's changes by more than 10⁻³ of its peak.
+// - **sonify_pitch_ratio**: a system and its scaled copy name the same interval between their top two lines and
+//   agree on their ratio to 0.01 ¢.
+// - **listen_no_silent_run**: every moving run with t_end > 0 has at least one voiced line at the defaults.
+// - **listen_scale_invariance**: the scaled copy's voiced lines agree in Hz to 0.1 Hz and its four effect inputs to
+//   10⁻⁹ relative; Lagrange rotating at shift 0 voices 3√3/(2π)·220 Hz within ±5 ¢; a bound run at E = −10⁻⁴ is shifted
+//   past −8 octaves with its strongest line in 110–880 Hz; t_c's branch is Bound below E = 0 and Unbound at and above.
+// - **listen_follow**: past t_end follow voices nothing; the three windows' spans at the head times match §4's
+//   formulas to 10⁻¹²; with no head the sound is the whole run's chord.
+// - **listen_loudness**: RMS_FLOOR is within 1 % of 10 × max(4.9e-8, L₆₀), L₆₀ re-measured here; Lagrange rotating under
+//   Angles only reads level 0; the perturbed one (body 2's v_x × 1.01) sounds; the level is √min(1, rms/0.1) clamped.
+
+use engine::inspector::sonify::{
+    self, cents, effect_inputs, fft, fit_shift, hz, interval, series, Branch, Channels, Listen,
+    Listening, Rms, Run, Settings, Signal, Spectrum, WindowKind,
+};
+use kernel::decode::Ic;
+
+const FIG8_V: [f64; 2] = [-0.93240737, -0.86473146];
+
+fn eight_ic(vx1: f64, vscale: f64) -> Ic<f64> {
+    let s = 1.0 / 3f64.sqrt();
+    let r1 = [-0.97000436, 0.24308753];
+    let m = [1.0 / 3.0; 3];
+    let v = |k: f64, i: usize| -FIG8_V[i] * s / 2.0 * k;
+    let v0 = [v(vx1, 0) * vscale, v(1.0, 1) * vscale];
+    let v1 = [v(1.0, 0) * vscale, v(1.0, 1) * vscale];
+    let v2 = [FIG8_V[0] * s * vscale, FIG8_V[1] * s * vscale];
+    Ic {
+        m,
+        r: [r1, [-r1[0], -r1[1]], [0.0, 0.0]],
+        p: [v0, v1, v2].map(|v| [v[0] / 3.0, v[1] / 3.0]),
+    }
+}
+
+fn burrau_ic() -> Ic<f64> {
+    let m = [3.0 / 12.0, 4.0 / 12.0, 5.0 / 12.0];
+    let r = [[1.0, 3.0], [-2.0, -1.0], [1.0, -1.0]];
+    let c = [
+        (0..3).map(|i| m[i] * r[i][0]).sum::<f64>(),
+        (0..3).map(|i| m[i] * r[i][1]).sum::<f64>(),
+    ];
+    Ic {
+        m,
+        r: r.map(|p| [p[0] - c[0], p[1] - c[1]]),
+        p: [[0.0; 2]; 3],
+    }
+}
+
+fn lagrange_ic(vx1: f64) -> Ic<f64> {
+    let omega = (1.0 / (3.0 * 3f64.sqrt())).sqrt();
+    let r: [[f64; 2]; 3] = core::array::from_fn(|i| {
+        let a = 2.0 * core::f64::consts::PI * i as f64 / 3.0;
+        [a.cos(), a.sin()]
+    });
+    Ic {
+        m: [1.0 / 3.0; 3],
+        r,
+        p: core::array::from_fn(|i| {
+            // Body 1's v_x is 0 in this orientation, so ×1.01 there changes nothing: the perturbed body is body 2's.
+            let k = if i == 1 { vx1 } else { 1.0 };
+            [-omega * r[i][1] * k / 3.0, omega * r[i][0] / 3.0]
+        }),
+    }
+}
+
+/// The figure-eight's ICs with their velocities scaled to the energy `target`: `E = k²·KE + PE`.
+fn eight_at_energy(target: f64) -> Ic<f64> {
+    let one = eight_ic(1.0, 1.0);
+    let sample = Run::of_states(
+        &[0.0],
+        &[kernel::occupant::State {
+            m: one.m,
+            r: one.r,
+            p: one.p,
+        }],
+    );
+    let (e, _) = sample.energy_and_inertia();
+    let ke: f64 = (0..3)
+        .map(|b| 0.5 * sample.m[b] * (sample.v[0][b][0].powi(2) + sample.v[0][b][1].powi(2)))
+        .sum();
+    let k = ((target - (e - ke)) / ke).sqrt();
+    eight_ic(1.0, k)
+}
+
+fn run_of(ic: &Ic<f64>, t: f64) -> Run {
+    Run::of_ic(ic, &key(t)).unwrap()
+}
+
+/// The run with every body turned about the origin by `rate·t`: the shape does not see it.
+fn turned(run: &Run, rate: f64) -> Run {
+    let spin = |p: [f64; 2], a: f64| {
+        [
+            p[0] * a.cos() - p[1] * a.sin(),
+            p[0] * a.sin() + p[1] * a.cos(),
+        ]
+    };
+    let mut out = run.clone();
+    for (i, t) in run.t.iter().enumerate() {
+        for b in 0..3 {
+            out.r[i][b] = spin(run.r[i][b], rate * t);
+        }
+    }
+    out
+}
+
+/// The run reversed in time.
+fn reversed(run: &Run) -> Run {
+    let end = run.t_end();
+    let n = run.t.len();
+    Run {
+        m: run.m,
+        t: (0..n).map(|i| end - run.t[n - 1 - i]).collect(),
+        r: (0..n).map(|i| run.r[n - 1 - i]).collect(),
+        v: (0..n)
+            .map(|i| run.v[n - 1 - i].map(|v| [-v[0], -v[1]]))
+            .collect(),
+    }
+}
+
+/// The system scaled by `a`: positions × a, velocities × a^{−1/2}, times × a^{3/2}.
+fn scaled(run: &Run, a: f64) -> Run {
+    Run {
+        m: run.m,
+        t: run.t.iter().map(|t| t * a.powf(1.5)).collect(),
+        r: run
+            .r
+            .iter()
+            .map(|s| s.map(|p| [p[0] * a, p[1] * a]))
+            .collect(),
+        v: run
+            .v
+            .iter()
+            .map(|s| s.map(|p| p.map(|x| x / a.sqrt())))
+            .collect(),
+    }
+}
+
+/// A run whose shape sphere path is `θ(t), φ(t)` and whose triangle turns by `ψ(t)`, made from the Jacobi vectors.
+fn synthetic(t_end: f64, n: usize, angles: impl Fn(f64) -> (f64, f64, f64)) -> Run {
+    let m = [1.0 / 3.0; 3];
+    let (m01, mu_rho, mu_lambda): (f64, f64, f64) = (2.0 / 3.0, 1.0 / 6.0, 2.0 / 9.0);
+    let mut run = Run {
+        m,
+        t: vec![],
+        r: vec![],
+        v: vec![],
+    };
+    for k in 0..n {
+        let t = t_end * k as f64 / (n - 1) as f64;
+        let (theta, phi, psi) = angles(t);
+        let (n1, n2, n3) = (phi.sin() * theta.cos(), phi.sin() * theta.sin(), phi.cos());
+        let (a2, b2) = ((1.0 + n1) / 2.0, (1.0 - n1) / 2.0);
+        let rel = n3.atan2(n2);
+        let rho = [
+            a2.sqrt() / mu_rho.sqrt() * psi.cos(),
+            a2.sqrt() / mu_rho.sqrt() * psi.sin(),
+        ];
+        let lam = [
+            b2.sqrt() / mu_lambda.sqrt() * (psi + rel).cos(),
+            b2.sqrt() / mu_lambda.sqrt() * (psi + rel).sin(),
+        ];
+        let r0 = [-m[1] / m01 * rho[0], -m[1] / m01 * rho[1]];
+        let r1 = [r0[0] + rho[0], r0[1] + rho[1]];
+        run.t.push(t);
+        run.r.push([r0, r1, lam]);
+        run.v.push([[0.0; 2]; 3]);
+    }
+    run
+}
+
+fn winding(rate: f64) -> Run {
+    synthetic(60.0, 6001, |t| {
+        (
+            2.0 * core::f64::consts::PI * rate * t,
+            core::f64::consts::FRAC_PI_2,
+            0.3,
+        )
+    })
+}
+
+fn at_hz(run: &Run, s: &Settings) -> Vec<f64> {
+    let l = Listening::of(run, s);
+    let mut v: Vec<f64> = l.chord().lines.iter().map(|l| l.hz).collect();
+    v.sort_by(f64::total_cmp);
+    v
+}
+
+fn ratio_cents(r: f64) -> f64 {
+    cents(r)
+}
+
+// listen_spectrum
+
+fn check_ratios(lines: &[f64]) {
+    assert!(lines.len() >= 4, "fewer than four lines: {lines:?}");
+    let mut top: Vec<f64> = lines[..4].to_vec();
+    top.sort_by(f64::total_cmp);
+    for (i, want) in [2.0, 1.5, 4.0 / 3.0].into_iter().enumerate() {
+        let got = top[i + 1] / top[i];
+        let off = (ratio_cents(got) - ratio_cents(want)).abs();
+        assert!(
+            off <= 5.0,
+            "line ratio {got} is {off:.2} cents off {want}: lines {top:?}"
+        );
+    }
+}
+
+/// The strongest mono lines in cycles per unit time, from a spectrum built here as `Spectrum::of` builds it (the
+/// channel A, the rotation and φ summed as the default signal does), with the window and the refinement as given.
+fn eight_lines(run: &Run, hann: bool, refine: bool) -> Vec<f64> {
+    let (n, nf) = (4096, 8192);
+    let s = series(run, 0.0, run.t_end(), n, Signal::AnglesRotation);
+    let spectrum = |x: Vec<[f64; 2]>| {
+        let mean = x.iter().fold([0.0; 2], |a, v| [a[0] + v[0], a[1] + v[1]]);
+        let (mut re, mut im) = (vec![0.0; nf], vec![0.0; nf]);
+        for (i, v) in x.iter().enumerate() {
+            let w = if hann {
+                0.5 - 0.5 * (2.0 * core::f64::consts::PI * i as f64 / (n - 1) as f64).cos()
+            } else {
+                1.0
+            };
+            re[i] = (v[0] - mean[0] / n as f64) * w;
+            im[i] = (v[1] - mean[1] / n as f64) * w;
+        }
+        fft(&mut re, &mut im);
+        let at = |j: usize| f64::hypot(re[j % nf], im[j % nf]);
+        let pos: Vec<f64> = (0..nf / 2).map(at).collect();
+        let neg: Vec<f64> = (0..nf / 2).map(|k| at(nf - k)).collect();
+        (pos, neg)
+    };
+    let (pa, na) = spectrum(s.iter().map(|v| v.a).collect());
+    let (pr, nr) = spectrum(s.iter().map(|v| v.rot).collect());
+    let (pb, _) = spectrum(s.iter().map(|v| [v.b, 0.0]).collect());
+    let m: Vec<f64> = (0..nf / 2)
+        .map(|k| f64::hypot(f64::hypot(pa[k].hypot(pr[k]), na[k].hypot(nr[k])), pb[k]))
+        .collect();
+    let df = (n - 1) as f64 / (run.t_end() * nf as f64);
+    let k0 = 4;
+    let mx = m.iter().skip(k0).copied().fold(0.0, f64::max);
+    let mut peaks: Vec<(f64, f64)> = Vec::new();
+    for k in k0..m.len() - 1 {
+        if m[k] > m[k - 1] && m[k] >= m[k + 1] && m[k] > 0.01 * mx {
+            let d = if refine {
+                0.5 * (m[k - 1] - m[k + 1]) / (m[k - 1] - 2.0 * m[k] + m[k + 1])
+            } else {
+                0.0
+            };
+            peaks.push((m[k], (k as f64 + d) * df));
+        }
+    }
+    peaks.sort_by(|a, b| b.0.total_cmp(&a.0));
+    peaks.into_iter().map(|p| p.1).collect()
+}
+
+#[test]
+fn listen_spectrum() {
+    let run = run_of(&eight_ic(1.0, 1.0), 60.0);
+    let hzs = at_hz(&run, &Settings::default());
+    println!("figure-eight lines at the defaults (Hz): {hzs:?}");
+    let by_weight = {
+        let l = Listening::of(&run, &Settings::default());
+        l.whole.mono.iter().map(|(p, _)| p.f).collect::<Vec<_>>()
+    };
+    check_ratios(&by_weight);
+    check_ratios(&eight_lines(&run, true, true));
+    // A length whose lines fall between bins, where only the refinement finds them in tune.
+    let off_grid = run_of(&eight_ic(1.0, 1.0), 57.3);
+    check_ratios(&eight_lines(&off_grid, true, true));
+    let one_sided = winding(-0.25);
+    let l = Listening::of(&one_sided, &Settings::default());
+    let loud = l.whole.right.iter().map(|p| p.weight).fold(0.0, f64::max);
+    let quiet = l.whole.left.iter().map(|p| p.weight).fold(0.0, f64::max);
+    println!("clockwise winding: right {loud}, left {quiet}");
+    assert!(
+        loud > 0.99 && quiet < 0.05,
+        "the side with no line is not near silent: {quiet} against {loud}"
+    );
+}
+
+mod control_listen_spectrum_window {
+    use super::*;
+    negative_control!(
+        listen_spectrum,
+        "a rectangular window in place of the Hann window",
+        expected = "cents off",
+        {
+            let run = run_of(&eight_ic(1.0, 1.0), 60.0);
+            check_ratios(&eight_lines(&run, false, true))
+        }
+    );
+}
+
+mod control_listen_spectrum_refine {
+    use super::*;
+    negative_control!(
+    listen_spectrum,
+    "peaks at their bin, without the parabola through three bins, on a run whose lines fall between bins",
+    expected = "cents off",
+    {
+        let run = run_of(&eight_ic(1.0, 1.0), 57.3);
+        check_ratios(&eight_lines(&run, true, false))
+    }
+);
+}
+
+// listen_winding_sign
+
+fn side_levels(run: &Run) -> (Vec<f64>, Vec<f64>, Vec<usize>) {
+    let (sp, _) = Spectrum::of(run, 0.0, run.t_end(), 4096, 8192, Signal::AnglesRotation).unwrap();
+    let bins: Vec<usize> = sp.peaks(&sp.mono, 4, None).iter().map(|p| p.bin).collect();
+    (
+        bins.iter().map(|&k| sp.pos[k]).collect(),
+        bins.iter().map(|&k| sp.neg[k]).collect(),
+        bins,
+    )
+}
+
+fn check_winding(fwd: (&[f64], &[f64]), rev: (&[f64], &[f64])) {
+    for i in 0..fwd.0.len() {
+        let swap = |a: f64, b: f64| (a - b).abs() <= 0.01 * a.max(b);
+        assert!(
+            swap(fwd.0[i], rev.1[i]),
+            "line {i}: left forwards {} is not right reversed {}",
+            fwd.0[i],
+            rev.1[i]
+        );
+        assert!(
+            swap(fwd.1[i], rev.0[i]),
+            "line {i}: right forwards {} is not left reversed {}",
+            fwd.1[i],
+            rev.0[i]
+        );
+    }
+    let s = (0..fwd.0.len())
+        .max_by(|&a, &b| (fwd.0[a] + fwd.1[a]).total_cmp(&(fwd.0[b] + fwd.1[b])))
+        .unwrap();
+    assert!(
+        (fwd.0[s] - fwd.1[s]).abs() > 0.01 * fwd.0[s].max(fwd.1[s]),
+        "the sides do not differ: left {} right {}",
+        fwd.0[s],
+        fwd.1[s]
+    );
+}
+
+#[test]
+fn listen_winding_sign() {
+    let run = run_of(&eight_ic(1.0, 1.0), 60.0);
+    let (fl, fr, bins) = side_levels(&run);
+    let (rl, rr, _) = side_levels(&reversed(&run));
+    println!("bins {bins:?}\nforwards left {fl:?}\nforwards right {fr:?}\nreversed left {rl:?}\nreversed right {rr:?}");
+    check_winding((&fl, &fr), (&rl, &rr));
+}
+
+mod control_listen_winding_sign_real {
+    use super::*;
+    negative_control!(
+        listen_winding_sign,
+        "a real FFT: both sides read the folded magnitude",
+        expected = "the sides do not differ",
+        {
+            let run = run_of(&eight_ic(1.0, 1.0), 60.0);
+            let (fl, fr, _) = side_levels(&run);
+            let (rl, rr, _) = side_levels(&reversed(&run));
+            let fold = |a: &[f64], b: &[f64]| -> Vec<f64> {
+                a.iter().zip(b).map(|(x, y)| x.hypot(*y)).collect()
+            };
+            let (f, r) = (fold(&fl, &fr), fold(&rl, &rr));
+            check_winding((&f, &f), (&r, &r))
+        }
+    );
+}
+
+mod control_listen_winding_sign_dropped {
+    use super::*;
+    negative_control!(
+        listen_winding_sign,
+        "the sign dropped: the reversed run's sides are the forwards run's, unswapped",
+        expected = "is not right reversed",
+        {
+            let run = run_of(&eight_ic(1.0, 1.0), 60.0);
+            let (fl, fr, _) = side_levels(&run);
+            check_winding((&fl, &fr), (&fl, &fr))
+        }
+    );
+}
+
+// listen_signal
+
+fn harmonic_ratio(spec: &[f64], df: f64, f0: f64) -> f64 {
+    let at = |f: f64| {
+        let k = (f / df).round() as usize;
+        (k.saturating_sub(2)..=k + 2)
+            .map(|i| spec[i])
+            .fold(0.0, f64::max)
+    };
+    at(2.0 * f0) / at(f0)
+}
+
+fn theta_spectrum(run: &Run, wrapped: bool) -> (Vec<f64>, f64) {
+    let (n, nf) = (4096, 8192);
+    let s = series(run, 0.0, run.t_end(), n, Signal::AnglesOnly);
+    let x: Vec<[f64; 2]> = s
+        .iter()
+        .map(|v| if wrapped { [v.theta, 0.0] } else { v.a })
+        .collect();
+    let mean = x.iter().fold([0.0; 2], |a, v| [a[0] + v[0], a[1] + v[1]]);
+    let (mut re, mut im) = (vec![0.0; nf], vec![0.0; nf]);
+    for (i, v) in x.iter().enumerate() {
+        let w = 0.5 - 0.5 * (2.0 * core::f64::consts::PI * i as f64 / (n - 1) as f64).cos();
+        re[i] = (v[0] - mean[0] / n as f64) * w;
+        im[i] = (v[1] - mean[1] / n as f64) * w;
+    }
+    fft(&mut re, &mut im);
+    let m = (0..nf / 2)
+        .map(|k| f64::hypot(re[k], im[k]).hypot(f64::hypot(re[(nf - k) % nf], im[(nf - k) % nf])))
+        .collect();
+    (m, (n - 1) as f64 / (run.t_end() * nf as f64))
+}
+
+fn check_wrap(theta_h: f64, exp_h: f64, listen_h: f64) {
+    assert!(
+        theta_h > 0.01,
+        "θ's spectrum has no line at twice the winding rate: {theta_h}"
+    );
+    assert!(
+        exp_h < 0.001,
+        "e^{{iθ}}'s spectrum has a line at twice the winding rate: {exp_h}"
+    );
+    assert!(
+        listen_h < 0.001,
+        "Listen's has a line at twice the winding rate: {listen_h}"
+    );
+}
+
+#[test]
+fn listen_signal() {
+    let f_w = 0.25;
+    let run = winding(f_w);
+    let (th, df) = theta_spectrum(&run, true);
+    let (ex, _) = theta_spectrum(&run, false);
+    let (listen, _) = Spectrum::of(&run, 0.0, 60.0, 4096, 8192, Signal::AnglesRotation).unwrap();
+    let (h_theta, h_exp) = (harmonic_ratio(&th, df, f_w), harmonic_ratio(&ex, df, f_w));
+    let h_listen = harmonic_ratio(&listen.mono, listen.df, f_w);
+    println!("2×winding line: θ {h_theta}, e^iθ {h_exp}, Listen {h_listen}");
+    check_wrap(h_theta, h_exp, h_listen);
+
+    let lag = run_of(&lagrange_ic(1.0), 60.0);
+    let l = Listening::of(
+        &lag,
+        &Settings {
+            fit: false,
+            ..Settings::default()
+        },
+    );
+    let sound = l.chord();
+    println!(
+        "Lagrange rotating: lines {:?} level {}",
+        sound.lines, sound.level
+    );
+    check_lagrange(&sound);
+}
+
+fn check_lagrange(sound: &sonify::Sound) {
+    assert!(
+        sound.lines.len() == 1 && sound.level > Settings::default().min_level,
+        "Lagrange voices {} lines at level {}",
+        sound.lines.len(),
+        sound.level
+    );
+}
+
+mod control_listen_signal_theta {
+    use super::*;
+    negative_control!(
+        listen_signal,
+        "θ used in place of e^{iθ}: the wrapped angle's harmonics reach the spectrum",
+        expected = "has a line at twice the winding rate",
+        {
+            let run = winding(0.25);
+            let (th, df) = theta_spectrum(&run, true);
+            check_wrap(
+                harmonic_ratio(&th, df, 0.25),
+                harmonic_ratio(&th, df, 0.25),
+                harmonic_ratio(&th, df, 0.25),
+            )
+        }
+    );
+}
+
+mod control_listen_signal_rotation {
+    use super::*;
+    negative_control!(
+        listen_signal,
+        "the rotation channel dropped: Lagrange rotating, a still shape, has no level",
+        expected = "at level 0",
+        {
+            let lag = run_of(&lagrange_ic(1.0), 60.0);
+            let l = Listening::of(
+                &lag,
+                &Settings {
+                    signal: Signal::AnglesOnly,
+                    fit: false,
+                    ..Settings::default()
+                },
+            );
+            check_lagrange(&l.chord())
+        }
+    );
+}
+
+// sonify_input_is_theta_phi
+
+fn check_unmoved(a: &Spectrum, b: &Spectrum) {
+    let peak = a.pos.iter().chain(&a.b).copied().fold(0.0, f64::max);
+    let worst = a
+        .pos
+        .iter()
+        .zip(&b.pos)
+        .chain(a.b.iter().zip(&b.b))
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max);
+    assert!(
+        worst < 1e-6 * peak,
+        "the spectrum moved by {worst} under a turn the angles do not see"
+    );
+}
+
+#[test]
+fn sonify_input_is_theta_phi() {
+    let run = run_of(&eight_ic(1.0, 1.0), 20.0);
+    let spin = turned(&run, 0.7);
+    let of = |r: &Run, s: Signal| Spectrum::of(r, 0.0, r.t_end(), 1024, 2048, s).unwrap().0;
+    check_unmoved(
+        &of(&run, Signal::AnglesOnly),
+        &of(&spin, Signal::AnglesOnly),
+    );
+    let a = of(&run, Signal::AnglesRotation);
+    let b = of(&spin, Signal::AnglesRotation);
+    let moved = a
+        .pos
+        .iter()
+        .zip(&b.pos)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max);
+    assert!(
+        moved > 1e-3 * a.pos.iter().copied().fold(0.0, f64::max),
+        "the default signal does not see the rotation: {moved}"
+    );
+    let s = series(&run, 0.0, 20.0, 64, Signal::AnglesOnly);
+    for v in &s {
+        let w = (v.phi.sin() / 0.1).min(1.0);
+        assert!(
+            (v.a[0] - w * v.theta.cos()).abs() < 1e-15
+                && (v.a[1] - w * v.theta.sin()).abs() < 1e-15
+                && v.b == v.phi
+        );
+    }
+}
+
+mod control_sonify_input_is_theta_phi_leak {
+    use super::*;
+    negative_control!(
+        sonify_input_is_theta_phi,
+        "a ψ series leaking into Angles only: the default signal read in its place",
+        expected = "the spectrum moved by",
+        {
+            let run = run_of(&eight_ic(1.0, 1.0), 20.0);
+            let spin = turned(&run, 0.7);
+            let of = |r: &Run| {
+                Spectrum::of(r, 0.0, r.t_end(), 1024, 2048, Signal::AnglesRotation)
+                    .unwrap()
+                    .0
+            };
+            check_unmoved(&of(&run), &of(&spin))
+        }
+    );
+}
+
+// sonify_pitch_ratio
+
+fn top_two(run: &Run) -> (f64, f64, Option<&'static str>) {
+    let l = Listening::of(run, &Settings::default());
+    let c = l.chord();
+    let mut by: Vec<_> = c.lines.clone();
+    by.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+    (by[0].hz, by[1].hz, interval(by[0].hz, by[1].hz))
+}
+
+fn check_interval(a: (f64, f64, Option<&'static str>), b: (f64, f64, Option<&'static str>)) {
+    assert_eq!(a.2, b.2, "the two systems name different intervals");
+    let ca = cents(a.0.max(a.1) / a.0.min(a.1));
+    let cb = cents(b.0.max(b.1) / b.0.min(b.1));
+    assert!(
+        (ca - cb).abs() < 0.01,
+        "the intervals differ by {} cents",
+        (ca - cb).abs()
+    );
+}
+
+#[test]
+fn sonify_pitch_ratio() {
+    let run = run_of(&eight_ic(1.0, 1.0), 60.0);
+    let (a, b) = (top_two(&run), top_two(&scaled(&run, 2.5)));
+    println!("figure-eight top two {a:?}, scaled ×2.5 {b:?}");
+    check_interval(a, b);
+}
+
+mod control_sonify_pitch_ratio_other {
+    use super::*;
+    negative_control!(
+        sonify_pitch_ratio,
+        "a system with another frequency ratio: the 1 %-perturbed figure-eight against Burrau",
+        expected = "differ",
+        {
+            let a = top_two(&run_of(&eight_ic(1.0, 1.0), 60.0));
+            let b = top_two(&run_of(&burrau_ic(), 50.0));
+            println!("figure-eight {a:?} against Burrau {b:?}");
+            check_interval(a, b)
+        }
+    );
+}
+
+// listen_no_silent_run
+
+fn check_voiced(name: &str, run: &Run) {
+    let l = Listening::of(run, &Settings::default());
+    let n = l.chord().lines.len();
+    assert!(n >= 1, "{name} voices no line");
+}
+
+fn short_cases() -> Vec<(String, Run)> {
+    let fig = eight_ic(1.0, 1.0);
+    let mut v: Vec<(String, Run)> = vec![
+        ("figure-eight".into(), run_of(&fig, 60.0)),
+        (
+            "perturbed figure-eight".into(),
+            run_of(&eight_ic(1.01, 1.0), 60.0),
+        ),
+        ("Burrau".into(), run_of(&burrau_ic(), 50.0)),
+        ("Lagrange".into(), run_of(&lagrange_ic(1.0), 60.0)),
+    ];
+    for t in [0.5, 1.0, 2.0] {
+        v.push((format!("figure-eight to {t}"), run_of(&fig, t)));
+        v.push((format!("Lagrange to {t}"), run_of(&lagrange_ic(1.0), t)));
+    }
+    for e in [-3e-4, -1e-4] {
+        v.push((
+            format!("figure-eight at E = {e}"),
+            run_of(&eight_at_energy(e), 60.0),
+        ));
+    }
+    let moving = |t_end: f64, n: usize| synthetic(t_end, n, |t| (t / t_end, 1.2, 0.1 + t / t_end));
+    v.push(("two samples".into(), moving(1.0, 2)));
+    v.push(("t_end = 1e-7".into(), moving(1e-7, 3)));
+    v
+}
+
+#[test]
+fn listen_no_silent_run() {
+    for (name, run) in short_cases() {
+        check_voiced(&name, &run);
+    }
+}
+
+mod control_listen_no_silent_run_fallback {
+    use super::*;
+    negative_control!(
+        listen_no_silent_run,
+        "the mean-rate fallback removed",
+        expected = "voices no line",
+        {
+            for (name, run) in short_cases() {
+                let mut l = Listening::of(&run, &Settings::default());
+                l.whole.rates.clear();
+                assert!(!l.chord().lines.is_empty(), "{name} voices no line");
+            }
+        }
+    );
+}
+
+mod control_listen_no_silent_run_cap {
+    use super::*;
+    negative_control!(
+        listen_no_silent_run,
+        "Fit to hearing capped at ±8 octaves",
+        expected = "voices no line",
+        {
+            for (name, run) in short_cases() {
+                let mut l = Listening::of(&run, &Settings::default());
+                l.pitch.shift = l.pitch.shift.clamp(-8, 8);
+                assert!(!l.chord().lines.is_empty(), "{name} voices no line");
+            }
+        }
+    );
+}
+
+// listen_scale_invariance
+
+fn known_hz(run: &Run, t_c: f64) -> f64 {
+    let l = Listening::of(
+        run,
+        &Settings {
+            fit: false,
+            ..Settings::default()
+        },
+    );
+    hz(l.whole.strongest().unwrap(), t_c, 220.0, 0)
+}
+
+fn check_known(got: f64) {
+    let want = 3.0 * 3f64.sqrt() / (2.0 * core::f64::consts::PI) * 220.0;
+    let off = cents(got / want).abs();
+    assert!(
+        off <= 5.0,
+        "Lagrange's line is {got} Hz, {off} cents off {want}"
+    );
+}
+
+fn check_inputs(a: sonify::EffectInputs, b: sonify::EffectInputs) {
+    for (x, y, name) in [
+        (a.spread, b.spread, "spread"),
+        (a.doppler, b.doppler, "doppler"),
+        (a.width, b.width, "width"),
+    ] {
+        assert!(
+            (x - y).abs() <= 1e-9 * x.abs().max(1.0),
+            "the {name} input is not scale-free: {x} against {y}"
+        );
+    }
+}
+
+fn inputs_of(run: &Run) -> sonify::EffectInputs {
+    let l = Listening::of(run, &Settings::default());
+    effect_inputs(run, l.pitch.t_c, l.whole.entropy, Some(0.4 * run.t_end()))
+}
+
+#[test]
+fn listen_scale_invariance() {
+    let run = run_of(&eight_ic(1.0, 1.0), 60.0);
+    let copy = scaled(&run, 3.0);
+    let (a, b) = (
+        at_hz(&run, &Settings::default()),
+        at_hz(&copy, &Settings::default()),
+    );
+    println!("peaks in Hz: {a:?} against the ×3 copy {b:?}");
+    assert_eq!(a.len(), b.len());
+    for (x, y) in a.iter().zip(&b) {
+        assert!(
+            (x - y).abs() <= 0.1,
+            "a voiced line moved from {x} to {y} Hz under scaling"
+        );
+    }
+    check_inputs(inputs_of(&run), inputs_of(&copy));
+
+    let lag = run_of(&lagrange_ic(1.0), 60.0);
+    let (t_c, branch) = sonify::crossing_time(&lag);
+    assert_eq!(branch, Branch::Bound);
+    let got = known_hz(&lag, t_c);
+    println!("Lagrange rotating: {got} Hz at shift 0");
+    check_known(got);
+
+    let bound = run_of(&eight_at_energy(-1e-4), 60.0);
+    let (e, _) = bound.energy_and_inertia();
+    println!("figure-eight scaled to E = {e}");
+    let l = Listening::of(&bound, &Settings::default());
+    let top = l
+        .chord()
+        .lines
+        .iter()
+        .cloned()
+        .fold(None, |m: Option<sonify::Line>, x| match m {
+            Some(y) if y.weight >= x.weight => Some(y),
+            _ => Some(x),
+        });
+    println!("shift {} strongest {top:?}", l.pitch.shift);
+    assert!(
+        l.pitch.shift < -8,
+        "the shift {} is not past -8 octaves",
+        l.pitch.shift
+    );
+    assert!(top.is_some_and(|t| (110.0..=880.0).contains(&t.hz)));
+    let unbound = run_of(&eight_ic(1.0, 3.0), 5.0);
+    assert!(unbound.energy_and_inertia().0 > 0.0);
+    assert_eq!(sonify::crossing_time(&unbound).1, Branch::Unbound);
+}
+
+mod control_listen_scale_invariance_tc {
+    use super::*;
+    negative_control!(
+        listen_scale_invariance,
+        "a t_c slip: |E|^{-3/2} for (2|E|)^{-3/2}",
+        expected = "cents off",
+        {
+            let lag = run_of(&lagrange_ic(1.0), 60.0);
+            let (e, _) = lag.energy_and_inertia();
+            check_known(known_hz(&lag, e.abs().powf(-1.5)))
+        }
+    );
+}
+
+mod control_listen_scale_invariance_input {
+    use super::*;
+    negative_control!(
+        listen_scale_invariance,
+        "an effect input that is not scale-free: R itself in place of R/R0",
+        expected = "is not scale-free",
+        {
+            let run = run_of(&eight_ic(1.0, 1.0), 60.0);
+            let copy = scaled(&run, 3.0);
+            let raw = |r: &Run| {
+                let mut x = inputs_of(r);
+                x.spread *= r.r[0][0][0].hypot(r.r[0][0][1]);
+                x
+            };
+            check_inputs(raw(&run), raw(&copy))
+        }
+    );
+}
+
+mod control_listen_scale_invariance_cap {
+    use super::*;
+    negative_control!(
+        listen_scale_invariance,
+        "the fit capped at ±8 octaves",
+        expected = "is not past -8",
+        {
+            let bound = run_of(&eight_at_energy(-1e-4), 60.0);
+            let mut l = Listening::of(&bound, &Settings::default());
+            l.pitch.shift = l.pitch.shift.clamp(-8, 8);
+            assert!(
+                l.pitch.shift < -8,
+                "the shift {} is not past -8 octaves",
+                l.pitch.shift
+            );
+        }
+    );
+}
+
+// listen_follow
+
+fn check_silent_past_end(l: &Listening, held: Option<&dyn Fn(f64) -> usize>) {
+    let past = l.t_end + 1.0;
+    let n = held.map_or(l.sound(Some(past)).lines.len(), |f| f(past));
+    assert_eq!(n, 0, "follow past the end voices {n} lines");
+}
+
+#[test]
+fn listen_follow() {
+    let run = run_of(&eight_ic(1.0, 1.0), 60.0);
+    let s = Settings::default();
+    let l = Listening::of(&run, &s);
+    check_silent_past_end(&l, None);
+    assert!(!l.sound(Some(10.0)).lines.is_empty());
+    assert_eq!(
+        l.sound(None),
+        l.chord(),
+        "the whole run does not play as one chord"
+    );
+    let (te, tc) = (60.0, l.pitch.t_c);
+    let w = (s.fixed * tc).min(te);
+    for t in [0.0, 5.0, 30.0, 59.0, 60.0] {
+        let fixed = Listening::window(te, tc, t, &s);
+        let t0 = (te - w).min(t - w / 2.0).max(0.0);
+        assert!(
+            (fixed[0] - t0).abs() < 1e-12 && (fixed[1] - (t0 + w)).abs() < 1e-12,
+            "fixed window at {t}: {fixed:?}"
+        );
+        let t1 = te.min(t.max(te.min(0.5 * tc)));
+        let grows = Listening::window(
+            te,
+            tc,
+            t,
+            &Settings {
+                window: WindowKind::Grows,
+                ..s
+            },
+        );
+        assert!(
+            grows[0] == 0.0 && (grows[1] - t1).abs() < 1e-12,
+            "grows at {t}: {grows:?}"
+        );
+        let wp = t1.min(0.5 * tc).max(t1 / 2.0);
+        let half = Listening::window(
+            te,
+            tc,
+            t,
+            &Settings {
+                window: WindowKind::GrowsLastHalf,
+                ..s
+            },
+        );
+        assert!(
+            (half[0] - (t1 - wp)).abs() < 1e-12 && (half[1] - t1).abs() < 1e-12,
+            "last half at {t}: {half:?}"
+        );
+    }
+    let whole = Listening::of(
+        &run,
+        &Settings {
+            listen: Listen::WholeRun,
+            ..s
+        },
+    );
+    assert_eq!(whole.sound(Some(10.0)), whole.chord());
+}
+
+mod control_listen_follow_held {
+    use super::*;
+    negative_control!(
+        listen_follow,
+        "a chord held past the end",
+        expected = "follow past the end voices",
+        {
+            let run = run_of(&eight_ic(1.0, 1.0), 20.0);
+            let l = Listening::of(&run, &Settings::default());
+            let held = |t: f64| {
+                if t > l.t_end {
+                    l.chord().lines.len()
+                } else {
+                    l.head(t).lines.len()
+                }
+            };
+            check_silent_past_end(&l, Some(&held))
+        }
+    );
+}
+
+// listen_loudness
+
+fn lagrange_max_rms(vx1: f64) -> f64 {
+    let run = run_of(&lagrange_ic(vx1), 60.0);
+    Listening::of(
+        &run,
+        &Settings {
+            signal: Signal::AnglesOnly,
+            ..Settings::default()
+        },
+    )
+    .max_rms
+}
+
+fn check_floor(l60: f64, floor: f64) {
+    let want = 10.0 * l60.max(4.9e-8);
+    assert!(
+        (floor - want).abs() <= 0.01 * want,
+        "RMS_FLOOR {floor} is not 10 × max(4.9e-8, L60 = {l60}) = {want}"
+    );
+}
+
+fn check_sounds(floor: f64, vx1: f64, sounds: bool) {
+    let s = Settings {
+        signal: Signal::AnglesOnly,
+        ..Settings::default()
+    };
+    let rms = Rms {
+        shape: lagrange_max_rms(vx1),
+    };
+    let level = rms.level_with(floor, &s);
+    assert_eq!(
+        level > 0.0,
+        sounds,
+        "Lagrange (v_x × {vx1}) at level {level} with rms {} against floor {floor}",
+        rms.shape
+    );
+}
+
+#[test]
+fn listen_loudness() {
+    let l60 = lagrange_max_rms(1.0);
+    let perturbed = lagrange_max_rms(1.01);
+    println!(
+        "L60 = {l60:e}, perturbed rms = {perturbed:e}, floor = {:e}",
+        sonify::rms_floor()
+    );
+    check_floor(l60, sonify::rms_floor());
+    check_sounds(sonify::rms_floor(), 1.0, false);
+    check_sounds(sonify::rms_floor(), 1.01, true);
+    let s = Settings::default();
+    for rms in [0.01, 0.1, 0.5, 0.0004, 2.0] {
+        let want = (rms / 0.1f64)
+            .min(1.0)
+            .sqrt()
+            .clamp(s.min_level, s.max_level);
+        let got = Rms { shape: rms }.level(&s);
+        assert!(
+            (got - want).abs() < 1e-12,
+            "level at rms {rms}: {got} against {want}"
+        );
+    }
+    assert_eq!(
+        Rms { shape: 0.5 }.level(&Settings {
+            loudness: sonify::Loudness::Normalised,
+            ..s
+        }),
+        1.0
+    );
+}
+
+mod control_listen_loudness_floor_removed {
+    use super::*;
+    negative_control!(
+        listen_loudness,
+        "the floor removed: Lagrange, which does not move, sounds",
+        expected = "Lagrange (v_x × 1)",
+        check_sounds(0.0, 1.0, false)
+    );
+}
+
+mod control_listen_loudness_floor_high {
+    use super::*;
+    negative_control!(
+        listen_loudness,
+        "the floor set so high that the perturbed Lagrange is silent",
+        expected = "Lagrange (v_x × 1.01)",
+        check_sounds(1.0, 1.01, true)
+    );
+}
+
+mod control_listen_loudness_record {
+    use super::*;
+    negative_control!(
+        listen_loudness,
+        "a floor that is not 10 × L60",
+        expected = "is not 10 ×",
+        check_floor(lagrange_max_rms(1.0), 1e-9)
+    );
+}
+
+#[test]
+fn listen_fit_and_hover_run() {
+    assert_eq!(fit_shift(300.0), 0);
+    assert_eq!(fit_shift(1760.0), -1);
+    assert_eq!(fit_shift(55.0), 1);
+    let sim = key(2.0);
+    let run = Run::at(&sim, [0.3, 0.6]).unwrap();
+    assert!(run.t.len() > 100 && run.r[0].iter().all(|p| p.iter().all(|x| x.is_finite())));
+    assert_eq!(run.t_end(), *run.t.last().unwrap());
+    let _ = (Channels::Mono, WindowKind::Grows);
+}
+
+mod control_listen_fit_and_hover_run_cap {
+    use super::*;
+    negative_control!(
+        listen_fit_and_hover_run,
+        "a fit that stops at one octave",
+        expected = "assertion",
+        {
+            let capped = |h: f64| fit_shift(h).clamp(-1, 1);
+            assert_eq!(capped(1.0e6), fit_shift(1.0e6));
+        }
+    );
+}
+
+// listen_curve: the drawn spectrum keeps a narrow line, at its frequency, on its channel.
+//
+// Criterion, fixed before the run: a pure anticlockwise winding at 0.25 per unit time has its largest left point within
+// a bin and half a grid step of 0.25 (a point covers a bin range, and neighbours' ranges overlap by a bin), and the right channel's largest point is under a tenth of the left's.
+
+fn check_curve(left: &[f32], right: &[f32], f_of: impl Fn(usize) -> f64) {
+    let top = |v: &[f32]| {
+        v.iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(i, m)| (i, *m))
+            .unwrap()
+    };
+    let (i, m_left) = top(left);
+    let (_, m_right) = top(right);
+    let s = Settings::default();
+    let df = (s.n - 1) as f64 / (60.0 * s.nf as f64);
+    assert!(
+        (f_of(i) - 0.25).abs() <= df + 0.25 * (libm::exp2(1.0 / 48.0) - 1.0),
+        "winding line at {} not 0.25",
+        f_of(i)
+    );
+    assert!(
+        m_right < 0.1 * m_left,
+        "the winding line shows on the wrong channel: right {m_right} against left {m_left}"
+    );
+}
+
+#[test]
+fn listen_curve() {
+    let run = winding(0.25);
+    let l = Listening::of(&run, &Settings::default());
+    let c = &l.whole.curve;
+    println!("curve: {} points from {}", c.left.len(), c.f_lo);
+    assert!(c.left.len() > 100 && c.left.len() == c.right.len() && c.left.len() == c.mono.len());
+    check_curve(&c.left, &c.right, |i| c.f(i));
+}
+
+mod control_listen_curve {
+    use super::*;
+    negative_control!(
+        listen_curve,
+        "the two channels swapped: the line is drawn on the wrong side, and the strong side is the quiet one",
+        expected = "winding line at",
+        {
+            let run = winding(0.25);
+            let l = Listening::of(&run, &Settings::default());
+            let c = &l.whole.curve;
+            check_curve(&c.right, &c.left, |i| c.f(i))
+        }
+    );
+}
+
+mod control_listen_curve_both_sides {
+    use super::*;
+    negative_control!(
+        listen_curve,
+        "the line drawn on both channels",
+        expected = "shows on the wrong channel",
+        {
+            let run = winding(0.25);
+            let l = Listening::of(&run, &Settings::default());
+            let c = &l.whole.curve;
+            check_curve(&c.left, &c.left, |i| c.f(i))
+        }
+    );
+}

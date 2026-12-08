@@ -49,6 +49,8 @@ jobs:
           shared-key: clippy
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/cargo-ci-config
+      - name: Install ALSA's headers (Listen's audio out)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev -oDPkg::Lock::Timeout=60
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   checks:
@@ -94,6 +96,8 @@ jobs:
           shared-key: test-deps-opt2-strip
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/cargo-ci-config
+      - name: Install ALSA's headers (Listen's audio out)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev -oDPkg::Lock::Timeout=60
       - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
         with:
           tool: cargo-nextest@0.9.146
@@ -152,6 +156,9 @@ jobs:
         if: steps.mesa.outputs.installed != 'true'
         timeout-minutes: 8
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers -oDPkg::Lock::Timeout=60
+      # After Mesa: the lavapipe proof reads the first apt install step as Mesa's.
+      - name: Install ALSA (Listen's audio out, which the GUI links)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev -oDPkg::Lock::Timeout=60
       - name: Keep the Mesa packages
         if: matrix.shard == 1 && github.ref == 'refs/heads/main' && steps.mesa.outputs.installed != 'true'
         timeout-minutes: 5
@@ -221,6 +228,9 @@ jobs:
         if: steps.mesa.outputs.installed != 'true'
         timeout-minutes: 8
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers -oDPkg::Lock::Timeout=60
+      # After Mesa: the lavapipe proof reads the first apt install step as Mesa's.
+      - name: Install ALSA (Listen's audio out, which the GUI links)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev -oDPkg::Lock::Timeout=60
       - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
         with:
           tool: cargo-nextest@0.9.146
@@ -338,6 +348,9 @@ jobs:
         if: steps.mesa.outputs.installed != 'true'
         timeout-minutes: 8
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers -oDPkg::Lock::Timeout=60
+      # After Mesa: the lavapipe proof reads the first apt install step as Mesa's.
+      - name: Install ALSA (Listen's audio out, which the GUI links)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev -oDPkg::Lock::Timeout=60
       - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
         with:
           tool: cargo-nextest@0.9.146

@@ -87,11 +87,6 @@ pub mod real {
             None => window(runner),
             Some("capture") => {
                 let args = capture::Args::parse(&args[1..])?;
-                // The one step the real engine takes: the pointer on the figure, tracing the pixel under it.
-                if args.steps.iter().any(|s| *s != capture::Step::Hover) {
-                    return Err("capture: the real engine takes the hover step only".to_owned());
-                }
-                let hover = !args.steps.is_empty();
                 let size = args.tile.map_or(FIELD_SIZE, |n| [n; 2]);
                 // With the device check's override set the shot is of the window's own start: the blank canvas
                 // under the prompt the check asks for.
@@ -117,8 +112,8 @@ pub mod real {
                     overlay,
                     check.as_ref(),
                     args.light,
-                    hover,
-                );
+                    &args.steps,
+                )?;
                 capture::write(&shot, &args.out)
             }
             Some(other) => Err(unknown(other)),
