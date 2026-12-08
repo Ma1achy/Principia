@@ -1,6 +1,7 @@
 # The GitHub Pages site is the app: the browser build (`cargo xtask web-skeleton`: the gui crate as wasm, the
 # wasm-bindgen glue, web/skeleton's files with coi-serviceworker.js among them, and the brand's icons and animated mark)
-# deployed as the site's root, once a browser has drawn its field.
+# deployed as the site's root, once a browser has drawn its field. The site's spirv folder holds each variant's WGSL
+# translation of the kernel; the page fetches one only when its variant is selected.
 # Pages must be set to the "GitHub Actions" source in the repository's settings.
 name: pages
 
@@ -22,7 +23,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup toolchain install
@@ -32,6 +33,10 @@ jobs:
           shared-key: pages
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/cargo-ci-config
+      # The kernel's WGSL, one module a variant, goes into the site's spirv folder by web-skeleton.
+      - uses: ./.github/actions/build-kernel
+        with:
+          modules-dir: ${{ runner.temp }}/modules
       # The CLI's version is read from xtask, which refuses any other, and which must equal Cargo.lock's wasm-bindgen.
       - name: Install the wasm-bindgen CLI at xtask's version
         run: |
@@ -45,6 +50,7 @@ jobs:
           for f in index.html loader.js loading.js worker.js coi-serviceworker.js gui.js gui_bg.wasm gui_bg.wasm.size favicon.ico; do
             test -s "$RUNNER_TEMP/site/$f"
           done
+          test -s "$RUNNER_TEMP/site/spirv/survey.wgsl"
       # The page in headless Chromium on its software WebGPU: no console error or validation message, the loading
       # screen gone, the field drawn. The control leaves the browser a shader it refuses and must fail.
       - name: The page draws the field in a browser
@@ -54,6 +60,7 @@ jobs:
           npx playwright install --with-deps chromium
           node smoke.mjs "$RUNNER_TEMP/site" --shots "$RUNNER_TEMP/smoke"
           node smoke.mjs "$RUNNER_TEMP/site" --control
+          node smoke.mjs "$RUNNER_TEMP/site" --control-prefetch
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: ${{ runner.temp }}/site

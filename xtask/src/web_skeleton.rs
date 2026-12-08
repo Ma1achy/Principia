@@ -104,6 +104,12 @@ pub fn target_dir(root: &Path, from_env: Option<std::ffi::OsString>) -> PathBuf 
     from_env.map_or_else(|| root.join("target"), PathBuf::from)
 }
 
+/// Copies each variant's WGSL from `from` (`target/spirv`, which `cargo xtask build-kernel` wrote) to the site's
+/// `spirv` folder: one file a variant, which the page fetches only when that variant is selected.
+pub fn ship_modules(from: &Path, out: &Path) -> Result<(), String> {
+    crate::ship_modules::ship(from, &out.join(engine::variants::SHIPPED_DIR)).map(drop)
+}
+
 /// Builds the site into `out`, with `cli`, the `wasm-bindgen` executable.
 pub fn build(cli: &str, out: &Path) -> Result<(), String> {
     let root = root();
@@ -135,6 +141,10 @@ pub fn build(cli: &str, out: &Path) -> Result<(), String> {
         std::fs::copy(root.join("brand").join(dir).join(file), out.join(file))
             .map_err(|e| format!("{file}: {e}"))?;
     }
+    ship_modules(
+        &target_dir(&root, std::env::var_os("CARGO_TARGET_DIR")).join("spirv"),
+        out,
+    )?;
     let wasm_bytes = std::fs::metadata(out.join("gui_bg.wasm"))
         .map_err(|e| format!("gui_bg.wasm: {e}"))?
         .len();

@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # One indev archive: the app and the CLI, README-indev.txt and THIRD-PARTY-NOTICES.
-# Usage: package.sh <platform> <exe-suffix> <archive-ext> <tag> <sha> <date> <repo> <notices-file> <out-dir>
-# The release binaries are read from target/release. Prints the archive's path.
+# Usage: package.sh <platform> <exe-suffix> <archive-ext> <tag> <sha> <date> <repo> <notices-file> <out-dir> <modules-dir>
+# The release binaries are read from target/release; <modules-dir> holds the GPU modules (`cargo xtask ship-modules`),
+# which go in the archive's `spirv` folder beside the binary, where the app looks for them. Prints the archive's path.
 set -euo pipefail
 platform=$1 exe=$2 ext=$3 tag=$4 sha=$5 date=$6 repo=$7 notices=$8
 out=$(mkdir -p "$9" && cd "$9" && pwd)
+modules=${10}
+test -d "$modules" || { echo "package.sh: $modules is not a folder of GPU modules" >&2; exit 1; }
 
 name="principia-${tag}-${platform}"
 stage="$(mktemp -d)/$name"
@@ -13,6 +16,7 @@ mkdir -p "$stage"
 cp "target/release/gui$exe" "$stage/principia$exe"
 cp "target/release/prin$exe" "$stage/prin$exe"
 cp "$notices" "$stage/THIRD-PARTY-NOTICES"
+cp -R "$modules" "$stage/spirv"
 
 case "$platform" in
     macos-arm64)
@@ -50,6 +54,8 @@ Commit: ${sha}
 In this folder
   principia${exe}  the app
   prin${exe}       the command-line tool
+  spirv                the GPU kernel's modules, one for each integrator pair, which the app loads when it
+                       computes on the GPU (keep the folder beside the app)
   THIRD-PARTY-NOTICES  the licences of the open-source crates in these programs
 
 To run: ${run}
