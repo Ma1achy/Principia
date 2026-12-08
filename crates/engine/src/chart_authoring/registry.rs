@@ -49,6 +49,7 @@ mod primitives;
 mod scatter_rows;
 
 use super::axis::{AxisKind, Block};
+use super::symmetry::Declaration;
 use crate::contract::sim_config::Latent;
 
 /// A row's inverse class (§ 3).
@@ -1590,6 +1591,8 @@ pub struct ChartSpec {
     pub constraints: Constraints,
     /// The slice centre.
     pub slice: Latent,
+    /// The symmetries the chart declares for the symmetry filter: display only, never read by the sim key.
+    pub symmetries: Declaration,
 }
 
 impl ChartSpec {
@@ -1600,6 +1603,7 @@ impl ChartSpec {
             pair_map: PairMap::default(),
             constraints: Constraints::default(),
             slice,
+            symmetries: Declaration::none(),
         }
     }
 }

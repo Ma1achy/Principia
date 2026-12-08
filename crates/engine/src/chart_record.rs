@@ -20,6 +20,7 @@ use serde_json::Value;
 use crate::chart_authoring::registry::{
     AxisSpec, ChartSpec, Constraints, Expr, Extension, PairMap, Primitive, Warp,
 };
+use crate::chart_authoring::symmetry::{Declaration, Symmetry};
 use crate::contract::sim_config::Latent;
 use crate::edge::key::EdgeKinds;
 use crate::edge::Kind;
@@ -151,6 +152,14 @@ struct SpecText {
     pair_map: PairText,
     constraints: ConstraintsText,
     slice: Vec<String>,
+    symmetries: Vec<SymmetryText>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SymmetryText {
+    Mirror,
+    Swap(usize, usize),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -320,6 +329,15 @@ fn spec_text(s: &ChartSpec) -> SpecText {
             hold_lz: s.constraints.hold_lz.map(hex),
         },
         slice: latent_text(&s.slice),
+        symmetries: s
+            .symmetries
+            .list()
+            .iter()
+            .map(|&x| match x {
+                Symmetry::Mirror => SymmetryText::Mirror,
+                Symmetry::Swap(a, b) => SymmetryText::Swap(a, b),
+            })
+            .collect(),
     }
 }
 
@@ -337,6 +355,16 @@ fn spec_of(t: &SpecText) -> Result<ChartSpec, PathError> {
             hold_lz: opt(&t.constraints.hold_lz)?,
         },
         slice: latent_of(&t.slice)?,
+        symmetries: Declaration::new(
+            &t.symmetries
+                .iter()
+                .map(|x| match *x {
+                    SymmetryText::Mirror => Symmetry::Mirror,
+                    SymmetryText::Swap(a, b) => Symmetry::Swap(a, b),
+                })
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|e| PathError::Record(e.to_string()))?,
     })
 }
 
