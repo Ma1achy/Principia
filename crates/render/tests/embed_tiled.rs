@@ -868,7 +868,7 @@ mod tiled_layout {
     }
 
     #[test]
-    fn embed_rgb_alpha_stripped_rgb_alone_recovers() {
+    fn embed_rgb_alpha_stripped_noise_rgb_alone_recovers() {
         // §2 / §7: a pristine 128² image reports 9/9; a 512² image with its alpha stripped reports 225/225.
         for (n, tiles, seed) in [(128u32, 9u32, 11u32), (512, 225, 12)] {
             let payload = noise(CONFIG, seed);
@@ -884,7 +884,7 @@ mod tiled_layout {
     }
 
     negative_control!(
-        embed_rgb_alpha_stripped_rgb_alone_recovers,
+        embed_rgb_alpha_stripped_noise_rgb_alone_recovers,
         "with alpha stripped and the RGB low bits re-randomised nothing can be recovered: the check must fail",
         expected = "not recovered",
         {
@@ -1168,7 +1168,7 @@ mod tiled_layout {
     }
 
     #[test]
-    fn embed_outcomes_plain_image_is_none() {
+    fn embed_outcomes_plain_noise_image_is_none() {
         for (w, h, alpha, seed) in [
             (128u32, 128u32, true, 71u32),
             (128, 128, false, 72),
@@ -1185,7 +1185,7 @@ mod tiled_layout {
     }
 
     negative_control!(
-        embed_outcomes_plain_image_is_none,
+        embed_outcomes_plain_noise_image_is_none,
         "an embedded image is not 'no embedded state': the check must fail",
         expected = "not 'no embedded state'",
         {
@@ -1219,7 +1219,7 @@ mod tiled_layout {
     }
 
     #[test]
-    fn embed_outcomes_all_records_corrupted_is_corrupt() {
+    fn embed_outcomes_all_records_corrupted_by_kind_is_corrupt() {
         // A payload bit (payload CRC fails), a payload_len bit and a header-CRC bit (header CRC fails), the payload CRC.
         for (bit, seed) in [
             (8 * 16 + 5, 81u32),
@@ -1235,7 +1235,7 @@ mod tiled_layout {
     }
 
     negative_control!(
-        embed_outcomes_all_records_corrupted_is_corrupt,
+        embed_outcomes_all_records_corrupted_by_kind_is_corrupt,
         "an undamaged embedded image is not corrupt: the check must fail",
         expected = "not 'present, corrupt'",
         {
@@ -1269,7 +1269,7 @@ mod tiled_layout {
     }
 
     #[test]
-    fn embed_outcomes_valid_is_recovered_with_report() {
+    fn embed_outcomes_valid_is_recovered_with_report_across_sizes() {
         for (n, tiles, alpha, seed) in [
             (64u32, 1u32, 1u32, 91u32),
             (128, 9, 4, 92),
@@ -1283,7 +1283,7 @@ mod tiled_layout {
     }
 
     negative_control!(
-        embed_outcomes_valid_is_recovered_with_report,
+        embed_outcomes_valid_is_recovered_with_report_across_sizes,
         "an image with one RGB tile damaged must not report 9/9: the check must fail",
         expected = "tiles report",
         {

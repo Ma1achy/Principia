@@ -537,7 +537,7 @@ fn tilt_targets_a_preset_taking_the_normal_moves_it_in_one_entry() {
 }
 
 #[test]
-fn tilt_targets_a_chart_basis_edit_taking_the_normal_moves_it() {
+fn tilt_targets_a_stepped_chart_basis_edit_taking_the_normal_moves_it() {
     // q₂ = 0.02 e_β + 0.02 e_q3, read as z_α × z_β tilted into z_q3; stepping q₂'s z_β down to 0 leaves q₂ on z_q3,
     // the plane z_α × z_q3, which takes the normal.
     let mut app = mock_app();

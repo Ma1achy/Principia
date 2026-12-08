@@ -1725,28 +1725,28 @@ mod comments_are_text {
     }
 
     #[test]
-    fn print_use_after_a_comment_ending_in_a_dot_is_the_helper() {
+    fn print_use_after_a_dot_and_a_comment_is_the_helper_and_a_member_is_not() {
         check(|s| s);
     }
 
     negative_control!(
-        print_use_after_a_comment_ending_in_a_dot_is_the_helper,
+        print_use_after_a_dot_and_a_comment_is_the_helper_and_a_member_is_not,
         "each use after a comment ending in `.` left as the pass wrote it",
         expected = "the generated WGSL does not",
         check(|s| after(&after(&s, "// Accumulate.", bare), "/* acc. */", bare))
     );
 
-    #[test]
-    fn print_member_after_a_dot_and_a_comment_stays_a_member() {
-        check(|s| s);
-    }
+    #[cfg(feature = "controls")]
+    mod print_member_namespaced {
+        use super::*;
 
-    negative_control!(
-        print_member_after_a_dot_and_a_comment_stays_a_member,
-        "the member after a `.` and a comment namespaced as a helper",
-        expected = "the generated WGSL does not",
-        check(|s| after(&s, "/* member */", namespaced))
-    );
+        negative_control!(
+            print_use_after_a_dot_and_a_comment_is_the_helper_and_a_member_is_not,
+            "the member after a `.` and a comment namespaced as a helper",
+            expected = "the generated WGSL does not",
+            check(|s| after(&s, "/* member */", namespaced))
+        );
+    }
 }
 
 mod preset_passthrough {

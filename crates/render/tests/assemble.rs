@@ -3335,12 +3335,12 @@ mod assemble_backbone {
     }
 
     #[test]
-    fn canonical_hash_different_graphs_hash_differently() {
+    fn canonical_hash_backbone_different_graphs_hash_differently() {
         check_distinct(different_graphs());
     }
 
     negative_control!(
-        canonical_hash_different_graphs_hash_differently,
+        canonical_hash_backbone_different_graphs_hash_differently,
         "two constructions of one graph are offered as different graphs",
         expected = "hash equal",
         check_distinct(vec![
@@ -3387,12 +3387,12 @@ mod assemble_backbone {
     }
 
     #[test]
-    fn canonical_hash_the_text_is_the_defined_form() {
+    fn canonical_hash_backbone_text_is_the_defined_form() {
         check_text(&smallest_text());
     }
 
     negative_control!(
-        canonical_hash_the_text_is_the_defined_form,
+        canonical_hash_backbone_text_is_the_defined_form,
         "the brightness input written as absent-omitted",
         expected = "the canonical text is not lowering Part 5's",
         check_text(&smallest_text().replace("[1,null]", "[1]"))

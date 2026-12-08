@@ -855,7 +855,7 @@ mod plucker_cells {
     }
 
     #[test]
-    fn compass_plucker_a_rotation_within_the_plane_leaves_every_cell() {
+    fn compass_plucker_turning_the_basis_through_many_angles_leaves_every_cell() {
         let mut rng = Rng(0x0_2047);
         for _ in 0..300 {
             let p = random_plane(&mut rng);

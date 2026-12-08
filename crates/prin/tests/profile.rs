@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use engine::contract::canonical;
-use engine::contract::profile::{self, percentile, SCHEMA_V1};
+use engine::contract::profile::{self, percentile};
 use engine::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState, StainGraph};
 use engine::contract::sim_config::{
     Chart, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane, Quality, SimConfig,
@@ -17,8 +17,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use validation::spawn::Spawn;
 
-#[path = "../../validation/tests/support/scratch.rs"]
-mod scratch;
+use crate::scratch;
 use scratch::Scratch;
 
 // ----- helpers -----
@@ -82,38 +81,6 @@ fn file_of(values: &[Value]) -> String {
     values.iter().map(|v| format!("{v}\n")).collect()
 }
 
-/// A validator for one place's line: the schema with its root pointed at `$defs/<place>`.
-fn validator_for(place: &str) -> jsonschema::Validator {
-    let mut schema: Value = serde_json::from_str(SCHEMA_V1).expect("profile_v1.json is not JSON");
-    let root = schema
-        .as_object_mut()
-        .expect("profile_v1.json is not an object");
-    root.remove("oneOf");
-    root.insert("$ref".to_owned(), json!(format!("#/$defs/{place}")));
-    jsonschema::validator_for(&schema).expect("profile_v1.json is not a JSON Schema")
-}
-
-/// Whether `line` has whitespace outside its strings: a compact line has none.
-fn has_loose_whitespace(line: &str) -> bool {
-    let (mut in_string, mut escaped) = (false, false);
-    for c in line.chars() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == '"' {
-                in_string = false;
-            }
-        } else if c == '"' {
-            in_string = true;
-        } else if c.is_whitespace() {
-            return true;
-        }
-    }
-    false
-}
-
 fn fixture() -> String {
     fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/profile/base.jsonl"),
@@ -163,72 +130,6 @@ fn skeleton() -> (SimConfig, RenderState) {
 }
 
 // ----- profile_file: the written file -----
-
-/// The file is JSON Lines (telemetry §5): the header line, one compact line per frame, then the summary line,
-/// each ended by a newline and each valid against its schema v1 line type; and the typed reader accepts it.
-fn check_json_lines(text: &str, frames: usize) {
-    let lines = lines_of(text);
-    assert_eq!(
-        lines.len(),
-        frames + 2,
-        "the file is not one header line, {frames} frame lines and one summary line"
-    );
-    assert!(text.ends_with('\n'), "the last line has no newline");
-    let places = [
-        validator_for("header_line"),
-        validator_for("frame"),
-        validator_for("summary_line"),
-    ];
-    for (i, line) in lines.iter().enumerate() {
-        assert!(
-            !line.is_empty() && !has_loose_whitespace(line),
-            "line {} is not compact: {line}",
-            i + 1
-        );
-        let value: Value = serde_json::from_str(line).expect("a line is not JSON");
-        let (validator, place) = match i {
-            0 => (&places[0], "header_line"),
-            i if i == lines.len() - 1 => (&places[2], "summary_line"),
-            _ => (&places[1], "frame"),
-        };
-        let errors: Vec<String> = validator
-            .iter_errors(&value)
-            .map(|e| e.to_string())
-            .collect();
-        assert!(
-            errors.is_empty(),
-            "line {} is not a valid {place}: {errors:?}",
-            i + 1
-        );
-    }
-    let trace = profile::read(text.as_bytes()).expect("the typed reader rejects the file");
-    assert_eq!(
-        trace.frames.len(),
-        frames,
-        "the reader read another frame count"
-    );
-}
-
-#[test]
-fn profile_file_is_json_lines_against_schema() {
-    let (_file, text) = synthetic(5);
-    check_json_lines(&text, 5);
-    let (_file, empty) = synthetic(0);
-    check_json_lines(&empty, 0);
-}
-
-validation::negative_control!(
-    profile_file_is_json_lines_against_schema,
-    "a pretty-printed file must fail the JSON Lines check",
-    expected = "is not one header line",
-    check_json_lines(
-        &values_of(&synthetic(2).1)
-            .iter()
-            .map(|v| serde_json::to_string_pretty(v).unwrap() + "\n")
-            .collect::<String>(),
-        2
-    )
-);
 
 /// The build hash `git rev-parse HEAD` names for this checkout, or `unknown` outside one, as `build.rs` stamps it.
 fn expected_commit() -> String {
@@ -378,46 +279,6 @@ validation::negative_control!(
     }
 );
 
-/// `prin profile` reads the file back: `show` prints it and `diff` of it against itself finds no regression.
-fn check_reads_back(path: &Path) {
-    let show = prin(&["profile", "show", path_str(path)]);
-    assert!(
-        show.status.success(),
-        "prin profile does not read it back: {}",
-        String::from_utf8_lossy(&show.stderr)
-    );
-    let diff = prin(&[
-        "profile",
-        "diff",
-        path_str(path),
-        path_str(path),
-        "--threshold",
-        "0%",
-    ]);
-    assert_eq!(
-        diff.status.code(),
-        Some(0),
-        "prin profile diff of the file against itself: {}",
-        String::from_utf8_lossy(&diff.stdout)
-    );
-}
-
-#[test]
-fn profile_file_reads_back() {
-    let (path, _) = synthetic(3);
-    check_reads_back(&path);
-}
-
-validation::negative_control!(
-    profile_file_reads_back,
-    "a file without its header line must not read back",
-    expected = "prin profile does not read it back",
-    check_reads_back(&write_scratch(
-        "headless.jsonl",
-        &lines_of(&synthetic(3).1)[1..].join("\n")
-    ))
-);
-
 // ----- profile_file: the canonical serialisation, JCS -----
 //
 // JCS itself (RFC 8785's test vectors, its number format, the refusals) is engine's `canonical_jcs`; here, the
@@ -525,21 +386,6 @@ fn sequence(text: &str) -> Vec<Vec<String>> {
             out
         })
         .collect()
-}
-
-/// Two runs of `frames` frames: the same frame count, and the same scope and event sequence, frame by frame.
-fn check_same_sequence(first: &str, second: &str, frames: usize) {
-    let (a, b) = (sequence(first), sequence(second));
-    assert_eq!(
-        (a.len(), b.len()),
-        (frames, frames),
-        "a run did not record {frames} frames"
-    );
-    assert!(
-        a.iter().all(|f| !f.is_empty()),
-        "a frame has no scope or event"
-    );
-    assert_eq!(a, b, "the two runs' scope / event sequence differs");
 }
 
 /// Each frame's scopes and events: the four batch stages, each one `synthetic` scope with one `synthetic_step` child,
@@ -684,63 +530,6 @@ validation::negative_control!(
     }
 );
 
-#[test]
-fn profile_scenario_same_sequence_twice() {
-    check_same_sequence(&synthetic(6).1, &synthetic(6).1, 6);
-}
-
-validation::negative_control!(
-    profile_scenario_same_sequence_twice,
-    "a run with a renamed scope must fail the same-sequence check",
-    expected = "scope / event sequence differs",
-    check_same_sequence(
-        &synthetic(6).1,
-        &synthetic(6).1.replacen("synthetic_step", "renamed_step", 1),
-        6
-    )
-);
-
-/// `prin profile` refuses a scenario name that is not registered: it fails, names the reason, and writes no file.
-fn check_refused_name(out: &Output, path: &Path) {
-    assert!(!out.status.success(), "prin profile accepted the scenario");
-    assert_eq!(out.status.code(), Some(2), "a refused run does not exit 2");
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("not a registered scenario"),
-        "the refusal does not say the scenario is not registered"
-    );
-    assert!(!path.exists(), "a refused run wrote {}", path.display());
-}
-
-fn run_named(name: &str) -> (Output, Scratch) {
-    let path = scratch("named.jsonl");
-    let out = prin(&[
-        "profile",
-        "--scenario",
-        name,
-        "--frames",
-        "3",
-        "--json",
-        path_str(&path),
-    ]);
-    (out, path)
-}
-
-#[test]
-fn profile_scenario_unregistered_refused() {
-    let (out, path) = run_named("deep_zoom_03");
-    check_refused_name(&out, &path);
-}
-
-validation::negative_control!(
-    profile_scenario_unregistered_refused,
-    "the registered scenario must fail the refusal check",
-    expected = "prin profile accepted the scenario",
-    {
-        let (out, path) = run_named("synthetic_frames");
-        check_refused_name(&out, &path)
-    }
-);
-
 // ----- profile_diff -----
 
 /// `text` with every `integrate/quadtree` scope's ms multiplied by `factor`, so its p95 rises by `factor`.
@@ -791,26 +580,6 @@ fn check_passes(base: &Path, new: &Path, threshold: &str) {
         String::from_utf8_lossy(&out.stdout)
     );
 }
-
-#[test]
-fn profile_diff_six_percent_regression() {
-    let base = write_scratch("base.jsonl", &fixture());
-    let new = write_scratch("raised6.jsonl", &raised(&fixture(), 1.06));
-    check_flags(&base, &new, "5%");
-    check_passes(&base, &new, "10%");
-    check_passes(&base, &base, "0%");
-}
-
-validation::negative_control!(
-    profile_diff_six_percent_regression,
-    "a 4% rise must fail the regression check at --threshold 5%",
-    expected = "the diff did not exit non-zero at --threshold 5%",
-    check_flags(
-        &write_scratch("base.jsonl", &fixture()),
-        &write_scratch("raised4.jsonl", &raised(&fixture(), 1.04)),
-        "5%"
-    )
-);
 
 /// The p95 the diff reports for `integrate/quadtree` is `expected`.
 fn check_p95_reported(stdout: &str, expected: f64) {
@@ -1191,87 +960,6 @@ validation::negative_control!(
     })
 );
 
-/// A NEW with no frame records exits 2, as an unreadable file does, and says why; so does a BASE with none.
-fn check_no_frames(base: &Path, new: &Path) {
-    let out = diff(base, new, "5%");
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a NEW with no frame records does not exit 2: {}",
-        String::from_utf8_lossy(&out.stdout)
-    );
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("has no frame records"),
-        "the diff does not say NEW has no frame records: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-#[test]
-fn profile_diff_no_frames_new_exits_2() {
-    let base = write_scratch("base.jsonl", &fixture());
-    let empty = write_scratch("empty.jsonl", &trace_of_frames(&[]));
-    check_no_frames(&base, &empty);
-    // Header only: an incomplete session with no frames, likewise.
-    let header = write_scratch("header.jsonl", &(lines_of(&fixture())[0].to_owned() + "\n"));
-    check_no_frames(&base, &header);
-    let out = diff(&empty, &base, "5%");
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "a BASE with no frames is not refused"
-    );
-}
-
-validation::negative_control!(
-    profile_diff_no_frames_new_exits_2,
-    "a NEW with frames must fail the no-frames check",
-    expected = "a NEW with no frame records does not exit 2",
-    {
-        let base = write_scratch("base.jsonl", &fixture());
-        check_no_frames(&base, &base)
-    }
-);
-
-/// A cut-off or incomplete NEW: the diff prints "session incomplete" and the bytes dropped, then
-/// compares NEW's frames as usual, so the exit code is the comparison's.
-fn check_incomplete(new_text: &str, dropped: usize) {
-    let base = write_scratch("base.jsonl", &fixture());
-    let new = write_scratch("new.jsonl", new_text);
-    let notice = format!("NEW: session incomplete; {dropped} bytes of a cut-off last line dropped");
-    for (threshold, want) in [("5%", Some(1)), ("10%", Some(0))] {
-        let out = diff(&base, &new, threshold);
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            stdout.starts_with(&notice),
-            "the diff does not print {notice:?} first: {stdout}"
-        );
-        assert_eq!(
-    out.status.code(),
-    want,
-    "an incomplete NEW does not exit as its comparison at --threshold {threshold}: {stdout}"
-);
-    }
-}
-
-/// The fixture's frames, each integrate scope raised 6%, without its summary line.
-fn raised_frames_only() -> String {
-    lines_of(&raised(&fixture(), 1.06))[..21].join("\n") + "\n"
-}
-
-#[test]
-fn profile_diff_incomplete_new() {
-    check_incomplete(&format!("{}{CUT}", raised_frames_only()), CUT.len());
-    check_incomplete(&raised_frames_only(), 0);
-}
-
-validation::negative_control!(
-    profile_diff_incomplete_new,
-    "a complete NEW must fail the session-incomplete check",
-    expected = "the diff does not print",
-    check_incomplete(&raised(&fixture(), 1.06), 0)
-);
-
 /// The report states each compared scope's change: in percent, or "from 0" where BASE's p95 is 0.
 fn check_change_text(plus25: &str, from_zero: &str) {
     assert!(
@@ -1340,27 +1028,6 @@ fn check_pretty(file: &str, printed: &str) {
         "the printed JSON does not parse to the file's values"
     );
 }
-
-#[test]
-fn profile_show_pretty_indents_each_line() {
-    let (path, text) = synthetic(3);
-    check_pretty(&text, &String::from_utf8(show(&path, true).stdout).unwrap());
-    let base = write_scratch("base.jsonl", &fixture());
-    check_pretty(
-        &fixture(),
-        &String::from_utf8(show(&base, true).stdout).unwrap(),
-    );
-}
-
-validation::negative_control!(
-    profile_show_pretty_indents_each_line,
-    "the compact file itself must fail the indentation check",
-    expected = "the printed trace is not indented",
-    {
-        let text = synthetic(3).1;
-        check_pretty(&text, &text)
-    }
-);
 
 /// Without `--pretty`, `show` prints the file's lines unchanged.
 fn check_unchanged(file: &str, printed: &[u8]) {
@@ -1440,187 +1107,6 @@ validation::negative_control!(
     }
 );
 
-// ----- a cut-off line after the summary line -----
-
-/// A summary-shaped line cut off before its end.
-const CUT_SUMMARY: &str = r#"{"leak_flags":null,"hot_pa"#;
-
-/// The notice `show` gives a complete trace whose cut-off last line follows its summary line.
-const SHOW_AFTER_SUMMARY: &str = "prin profile show: the line after the summary line was cut off";
-
-/// `run` (`prin profile show`, plain or `--pretty`) on the fixture, a complete trace, followed by a cut-off frame-shaped
-/// or summary-shaped line: the plain output is the file unchanged, the pretty output the header, frames and summary
-/// line, and the notice states the bytes dropped after the summary line, not "session incomplete". On the fixture cut
-/// off before its summary line, the notice still says "session incomplete".
-fn check_show_after_summary(run: impl Fn(&Path, bool) -> Output) {
-    let file = fixture();
-    for cut in [CUT, CUT_SUMMARY] {
-        let path = write_scratch("after-summary.jsonl", &format!("{file}{cut}"));
-        let (plain, pretty) = (run(&path, false), run(&path, true));
-        assert_eq!(
-            plain.stdout,
-            format!("{file}{cut}").into_bytes(),
-            "show changed the file with a cut-off line after its summary"
-        );
-        check_pretty(&file, &String::from_utf8_lossy(&pretty.stdout));
-        for (mode, out) in [("plain", &plain), ("--pretty", &pretty)] {
-            let note = String::from_utf8_lossy(&out.stderr);
-            assert!(
-                !note.contains("session incomplete"),
-                "show ({mode}) calls a complete trace with a cut-off line after its summary \"session incomplete\": {note}"
-            );
-            assert!(
-                note.contains(SHOW_AFTER_SUMMARY)
-                    && note.contains(&format!("its {} bytes", cut.len())),
-                "show ({mode}) does not state the {} bytes dropped after the summary line: {note}",
-                cut.len()
-            );
-        }
-    }
-    let path = write_scratch("before-summary.jsonl", &format!("{}{CUT}", frames_only()));
-    for pretty in [false, true] {
-        let note = String::from_utf8_lossy(&run(&path, pretty).stderr).into_owned();
-        assert!(
-            note.contains("session incomplete") && note.contains(&format!("its {} bytes", CUT.len())),
-            "show does not call a trace cut off before its summary line \"session incomplete\": {note}"
-        );
-    }
-}
-
-#[test]
-fn profile_show_cut_off_after_summary() {
-    check_show_after_summary(show);
-}
-
-validation::negative_control!(
-    profile_show_cut_off_after_summary,
-    "a notice keyed on dropped bytes alone must fail the check",
-    expected = "calls a complete trace with a cut-off line after its summary",
-    {
-        /// `prin profile show` with the wrong notice: "session incomplete" whenever the reader dropped bytes.
-        fn show_keyed_on_dropped_bytes(path: &Path, pretty: bool) -> Output {
-            let mut out = show(path, pretty);
-            let trace = profile::read(
-                fs::read(path)
-                    .expect("cannot read a scratch file")
-                    .as_slice(),
-            )
-            .expect("the scratch file is not a trace");
-            if trace.dropped_bytes > 0 {
-                out.stderr = format!(
-                    "prin profile show: session incomplete; the last line was cut off, and its {} bytes are not shown pretty\n",
-                    trace.dropped_bytes
-                )
-                .into_bytes();
-            }
-            out
-        }
-        check_show_after_summary(show_keyed_on_dropped_bytes)
-    }
-);
-
-/// The diff's notice for a complete trace whose cut-off last line follows its summary line.
-fn after_summary_notice(name: &str, dropped: usize) -> String {
-    format!("{name}: {dropped} bytes of a cut-off line after the summary line dropped\n")
-}
-
-/// `run` (`prin profile diff`) with the fixture raised 6%, a complete trace, followed by a cut-off line, as NEW and
-/// again (BASE and NEW swapped) as BASE: for that file, the bytes dropped after the summary line come first, without
-/// "session incomplete", then the same comparison and exit code as for the uncut file. With no frame records, the
-/// bytes come before the refusal, exit 2. A trace cut off before its summary line still gets "session incomplete" and
-/// its bytes.
-fn check_diff_after_summary(run: impl Fn(&Path, &Path, &str) -> Output) {
-    let base = write_scratch("base.jsonl", &fixture());
-    let whole = raised(&fixture(), 1.06);
-    let uncut = write_scratch("raised.jsonl", &whole);
-    for cut in [CUT, CUT_SUMMARY] {
-        let cut_path = write_scratch("raised-cut.jsonl", &format!("{whole}{cut}"));
-        for threshold in ["5%", "10%"] {
-            for (name, (b, n), (ub, un)) in [
-                ("NEW", (&base, &cut_path), (&base, &uncut)),
-                ("BASE", (&cut_path, &base), (&uncut, &base)),
-            ] {
-                let (got, want) = (run(b, n, threshold), run(ub, un, threshold));
-                let stdout = String::from_utf8_lossy(&got.stdout);
-                assert!(
-                    !stdout.contains("session incomplete"),
-                    "the diff calls a complete {name} with a cut-off line after its summary \"session incomplete\": {stdout}"
-                );
-                let expected =
-                    after_summary_notice(name, cut.len()) + &String::from_utf8_lossy(&want.stdout);
-                assert_eq!(
-                    stdout, expected,
-                    "the diff does not state {name}'s {} bytes dropped after the summary line, then compare it as the uncut file, at --threshold {threshold}",
-                    cut.len()
-                );
-                assert_eq!(
-                    got.status.code(),
-                    want.status.code(),
-                    "a complete {name} with a cut-off line after its summary does not exit as the uncut file at --threshold {threshold}"
-                );
-            }
-        }
-    }
-    let empty = write_scratch("empty-cut.jsonl", &format!("{}{CUT}", trace_of_frames(&[])));
-    for (name, (b, n)) in [("NEW", (&base, &empty)), ("BASE", (&empty, &base))] {
-        let out = run(b, n, "5%");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(
-            out.status.code(),
-            Some(2),
-            "a {name} with no frame records and a cut-off line after its summary does not exit 2: {stderr}"
-        );
-        let notice = after_summary_notice(name, CUT.len());
-        assert!(
-            stderr.starts_with(&notice) && stderr.contains("has no frame records"),
-            "the diff does not state {name}'s {} bytes dropped after the summary line before its refusal: {stderr}",
-            CUT.len()
-        );
-    }
-    let before = write_scratch(
-        "before-cut.jsonl",
-        &format!("{}{CUT}", raised_frames_only()),
-    );
-    let out = run(&base, &before, "5%");
-    let notice = format!(
-        "NEW: session incomplete; {} bytes of a cut-off last line dropped",
-        CUT.len()
-    );
-    assert!(
-        String::from_utf8_lossy(&out.stdout).starts_with(&notice),
-        "a NEW cut off before its summary line does not print {notice:?} first"
-    );
-}
-
-#[test]
-fn profile_diff_cut_off_after_summary() {
-    check_diff_after_summary(diff);
-}
-
-validation::negative_control!(
-    profile_diff_cut_off_after_summary,
-    "a notice keyed on an incomplete session alone must fail the check",
-    expected = "the diff does not state NEW's",
-    {
-        /// `prin profile diff` with the wrong notices: printed for an incomplete session alone, so none for a complete
-        /// trace with a cut-off line after its summary.
-        fn diff_notice_keyed_on_incomplete(base: &Path, new: &Path, threshold: &str) -> Output {
-            let drop_after_summary = |text: &[u8]| -> Vec<u8> {
-                String::from_utf8_lossy(text)
-                    .split_inclusive('\n')
-                    .filter(|l| !l.contains("after the summary line dropped"))
-                    .collect::<String>()
-                    .into_bytes()
-            };
-            let mut out = diff(base, new, threshold);
-            out.stdout = drop_after_summary(&out.stdout);
-            out.stderr = drop_after_summary(&out.stderr);
-            out
-        }
-        check_diff_after_summary(diff_notice_keyed_on_incomplete)
-    }
-);
-
 // ----- profile_no_gpu -----
 
 /// The CPU model as the system names it: `sysctl machdep.cpu.brand_string` (macOS), else the first `model name` in
@@ -1643,16 +1129,9 @@ fn expected_cpu() -> String {
     brand.or_else(model).unwrap_or_else(|| "unknown".to_owned())
 }
 
-/// The no-GPU header: `backend.api` "none"; `backend.driver`, `device.gpu`, `device.gpu_cores`, `device.memory` and
-/// `precision` null; the CPU written as always.
-fn check_no_gpu_header(header_line: &str) {
-    let head: Value = serde_json::from_str(header_line).expect("the header line is not JSON");
-    let header = &head["header"];
-    assert_eq!(
-        header["backend"]["api"],
-        json!("none"),
-        "backend.api is not \"none\""
-    );
+/// `backend.driver`, `device.gpu`, `device.gpu_cores`, `device.memory` and `precision` are present and null: an absent
+/// value is a null, never a missing key.
+fn check_gpu_fields_null(header: &Value) {
     for pointer in [
         "/backend/driver",
         "/device/gpu",
@@ -1666,6 +1145,18 @@ fn check_no_gpu_header(header_line: &str) {
             "{pointer} is not null"
         );
     }
+}
+
+/// The no-GPU header: `backend.api` "none"; the GPU fields null; the CPU written as always.
+fn check_no_gpu_header(header_line: &str) {
+    let head: Value = serde_json::from_str(header_line).expect("the header line is not JSON");
+    let header = &head["header"];
+    assert_eq!(
+        header["backend"]["api"],
+        json!("none"),
+        "backend.api is not \"none\""
+    );
+    check_gpu_fields_null(header);
     assert_eq!(
         header["device"]["cpu"],
         json!(expected_cpu()),
@@ -1759,37 +1250,6 @@ mod total_null_where_reported {
     );
 }
 
-/// `prin profile --frames N` takes a u32: a count past u32 is refused as a usage error.
-fn check_frames_refused(n: &str) {
-    let path = scratch("past_u32.jsonl");
-    let out = prin(&[
-        "profile",
-        "--scenario",
-        "synthetic_frames",
-        "--frames",
-        n,
-        "--json",
-        path_str(&path),
-    ]);
-    assert_eq!(
-        out.status.code(),
-        Some(2),
-        "--frames {n} was not refused as a usage error"
-    );
-}
-
-#[test]
-fn profile_file_frames_past_u32_refused() {
-    check_frames_refused(&(u64::from(u32::MAX) + 1).to_string());
-}
-
-validation::negative_control!(
-    profile_file_frames_past_u32_refused,
-    "a frame count within u32 must fail the refusal check",
-    expected = "was not refused",
-    check_frames_refused("1")
-);
-
 #[test]
 fn profile_no_gpu_header_nulls_the_gpu_fields() {
     let (_file, text) = synthetic(2);
@@ -1803,53 +1263,23 @@ validation::negative_control!(
     check_no_gpu_header(lines_of(&fixture())[0])
 );
 
-/// A trace of `header_line` alone with its summary line, as the typed reader reads it.
-fn typed_accepts(header_line: &Value) -> bool {
-    let file = format!(
-        "{header_line}\n{}\n",
-        json!({ "leak_flags": null, "hot_paths": null })
-    );
-    profile::read(file.as_bytes()).is_ok()
-}
-
-/// The typed form and `profile_v1.json` both accept `header_line`, and both reject it with `backend.api` set to
-/// `api`.
-fn check_accepts_and_rejects_api(header_line: &Value, api: &str) {
-    let schema = validator_for("header_line");
-    assert!(
-        schema.is_valid(header_line),
-        "profile_v1.json rejects the header: {:?}",
-        schema
-            .iter_errors(header_line)
-            .map(|e| e.to_string())
-            .collect::<Vec<_>>()
-    );
-    assert!(
-        typed_accepts(header_line),
-        "the typed form rejects the header"
-    );
-    let mut other = header_line.clone();
-    other["header"]["backend"]["api"] = json!(api);
-    assert!(
-        !schema.is_valid(&other) && !typed_accepts(&other),
-        "an api of {api:?} is accepted"
-    );
-}
-
 #[test]
-fn profile_no_gpu_typed_and_schema_accept_the_header() {
+fn profile_no_gpu_header_writes_nulls_not_missing_keys() {
     let (_file, text) = synthetic(1);
-    let header_line = &values_of(&text)[0];
-    for api in ["opengl", "None", "", "cpu"] {
-        check_accepts_and_rejects_api(header_line, api);
-    }
+    let head: Value =
+        serde_json::from_str(lines_of(&text)[0]).expect("the header line is not JSON");
+    check_gpu_fields_null(&head["header"]);
 }
 
 validation::negative_control!(
-    profile_no_gpu_typed_and_schema_accept_the_header,
-    "an api among the five values must fail the rejection check",
-    expected = "is accepted",
-    check_accepts_and_rejects_api(&values_of(&synthetic(1).1)[0], "metal")
+    profile_no_gpu_header_writes_nulls_not_missing_keys,
+    "a no-GPU header that drops precision's key must fail the check",
+    expected = "/precision is not null",
+    {
+        let mut head: Value = serde_json::from_str(lines_of(&synthetic(1).1)[0]).unwrap();
+        head["header"].as_object_mut().unwrap().remove("precision");
+        check_gpu_fields_null(&head["header"]);
+    }
 );
 
 /// On macOS the header's `device.cpu` and `device.cpu_cores_total` are filled whatever the run's PATH: `sysctl` is
@@ -2570,7 +2000,8 @@ mod cli {
     }
 
     /// `text` is JSON Lines with `frames` frame lines: every line newline-ended, compact, an object validating against
-    /// its place's schema v1 definition, in the order header, frames, summary (telemetry §5).
+    /// its place's schema v1 definition, in the order header, frames, summary (telemetry §5); the typed reader accepts
+    /// the file and reads the same frame count.
     fn check_json_lines(text: &str, frames: usize) {
         assert!(text.ends_with('\n'), "the file's last line has no newline");
         let lines: Vec<&str> = text.split_terminator('\n').collect();
@@ -2607,11 +2038,17 @@ mod cli {
                 );
             }
         }
+        let trace = profile::read(text.as_bytes()).expect("the typed reader rejects the file");
+        assert_eq!(
+            trace.frames.len(),
+            frames,
+            "the reader read another frame count"
+        );
     }
 
     #[test]
     fn profile_file_is_json_lines_against_schema_v1() {
-        for frames in [0u64, 1, 6] {
+        for frames in [0u64, 1, 5, 6] {
             check_json_lines(&run_synthetic(frames), frames as usize);
         }
     }
@@ -2801,7 +2238,7 @@ mod cli {
 
     #[test]
     fn profile_scenario_same_count_and_sequence_twice() {
-        for frames in [1usize, 9] {
+        for frames in [1usize, 6, 9] {
             check_same_run(
                 &run_synthetic(frames as u64),
                 &run_synthetic(frames as u64),
@@ -2836,7 +2273,7 @@ mod cli {
         check_same_run(&run_synthetic(3), &run_synthetic(3), 3);
     }
 
-    /// `name` is refused: a non-zero exit, a message naming it, and no trace written.
+    /// `name` is refused: exit 2, a message naming it as not a registered scenario, and no trace written.
     fn check_refused(name: &str) {
         let path = scratch("refused.jsonl");
         let out = prin(&[
@@ -2852,10 +2289,15 @@ mod cli {
             !out.status.success(),
             "the scenario {name:?} was not refused"
         );
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "the refusal of {name:?} is not a usage error"
+        );
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
-            stderr.contains(name),
-            "the refusal does not name {name:?}: {stderr}"
+            stderr.contains(name) && stderr.contains("not a registered scenario"),
+            "the refusal does not name {name:?} as not a registered scenario: {stderr}"
         );
         assert!(
             !path.exists(),
@@ -2980,8 +2422,8 @@ mod cli {
         prin(&["profile", "diff", s(&b), s(&n), "--threshold", threshold])
     }
 
-    /// One way to edit the base times into NEW, and what it edits.
-    type Edit = (&'static str, fn(&mut Times));
+    /// One way to edit the base times into NEW: what it edits, the label the diff prints for that scope, and the edit.
+    type Edit = (&'static str, &'static str, fn(&mut Times));
 
     fn scale(v: &mut [f64], k: f64) {
         v.iter_mut().for_each(|x| *x *= k);
@@ -3005,11 +2447,19 @@ mod cli {
             scale(&mut t.blit, 1.06)
         }
         vec![
-            ("the frame's frame_ms", frame),
-            ("the reduce stage's stage_ms", reduce),
-            ("the CPU scope integrate/outer", outer),
-            ("the nested CPU scope integrate/outer/inner", inner),
-            ("the GPU pass colour/blit", blit),
+            ("the frame's frame_ms", "frame", frame),
+            ("the reduce stage's stage_ms", "stage reduce", reduce),
+            (
+                "the CPU scope integrate/outer",
+                "scope integrate/outer",
+                outer,
+            ),
+            (
+                "the nested CPU scope integrate/outer/inner",
+                "scope integrate/outer/inner",
+                inner,
+            ),
+            ("the GPU pass colour/blit", "gpu pass colour/blit", blit),
         ]
     }
 
@@ -3019,10 +2469,11 @@ mod cli {
         scale(&mut t.outer, 1.04)
     }
 
-    /// NEW, each edit's raise in one scope, exits non-zero (1, a regression) at 5% and 0 at 10%.
+    /// NEW, each edit's raise in one scope, exits non-zero (1, a regression) at 5%, flagging that scope's line, and 0 at
+    /// 10%.
     fn check_six_percent(edits: &[Edit]) {
         let base = trace(&base_times());
-        for (what, edit) in edits {
+        for (what, label, edit) in edits {
             let mut t = base_times();
             edit(&mut t);
             let new = trace(&t);
@@ -3033,6 +2484,13 @@ mod cli {
                 "{what} raised 6% does not exit as a regression at --threshold 5%: {}{}",
                 String::from_utf8_lossy(&at5.stdout),
                 String::from_utf8_lossy(&at5.stderr)
+            );
+            assert!(
+                String::from_utf8_lossy(&at5.stdout)
+                    .lines()
+                    .any(|l| l.starts_with(&format!("{label}:")) && l.ends_with("REGRESSION")),
+                "the diff does not flag {label} as a regression for {what} raised 6%: {}",
+                String::from_utf8_lossy(&at5.stdout)
             );
             let at10 = diff(&base, &new, "10%");
             assert_eq!(
@@ -3056,6 +2514,7 @@ mod cli {
         expected = "does not exit as a regression at --threshold 5%",
         check_six_percent(&[(
             "the CPU scope integrate/outer raised 4%",
+            "scope integrate/outer",
             outer_four_percent
         )])
     );
@@ -3360,8 +2819,8 @@ mod cli {
             out.status.code()
         );
         assert!(
-            text.to_lowercase().contains("no frame"),
-            "{what}: the diff does not say NEW has no frame records: {text}"
+            String::from_utf8_lossy(&out.stderr).contains("has no frame records"),
+            "{what}: the diff does not say on stderr that NEW has no frame records: {text}"
         );
     }
 
@@ -3422,13 +2881,14 @@ mod cli {
     }
 
     /// The diff of `base` against `new` at `threshold`: its exit code and whether it prints "session incomplete" with
-    /// `dropped` bytes, as `incomplete` says it must, or prints no such notice when the files are complete.
+    /// `dropped` bytes, as `incomplete` says it must (`dropped` names the incomplete file, BASE or NEW, and the bytes
+    /// dropped), first on stdout; or prints no such notice when the files are complete.
     fn check_incomplete(
         base: &str,
         new: &str,
         threshold: &str,
         want: i32,
-        dropped: Option<usize>,
+        dropped: Option<(&str, usize)>,
         what: &str,
     ) {
         let out = diff(base, new, threshold);
@@ -3444,7 +2904,7 @@ mod cli {
             out.status.code()
         );
         match dropped {
-            Some(n) => {
+            Some((file, n)) => {
                 assert!(
                     text.contains("session incomplete"),
                     "{what}: the diff does not print \"session incomplete\": {text}"
@@ -3452,6 +2912,13 @@ mod cli {
                 assert!(
                     says_bytes(&text, n),
                     "{what}: the diff does not state the {n} bytes dropped: {text}"
+                );
+                let notice = format!(
+                    "{file}: session incomplete; {n} bytes of a cut-off last line dropped\n"
+                );
+                assert!(
+                    String::from_utf8_lossy(&out.stdout).starts_with(&notice),
+                    "{what}: the diff does not print {notice:?} first: {text}"
                 );
             }
             None => assert!(
@@ -3477,10 +2944,10 @@ mod cli {
             (true, CUT, "a NEW whose last line is cut off"),
         ] {
             let new = incomplete(&raised, cut);
-            check_incomplete(&base, &new, "5%", 1, Some(dropped), what);
-            check_incomplete(&base, &new, "10%", 0, Some(dropped), what);
+            check_incomplete(&base, &new, "5%", 1, Some(("NEW", dropped)), what);
+            check_incomplete(&base, &new, "10%", 0, Some(("NEW", dropped)), what);
             let same = incomplete(&base, cut);
-            check_incomplete(&base, &same, "0%", 0, Some(dropped), what);
+            check_incomplete(&base, &same, "0%", 0, Some(("NEW", dropped)), what);
         }
         // Either file (render_gui_spec § "Profiler"): an incomplete BASE says so too, and compares as usual.
         check_incomplete(
@@ -3488,7 +2955,7 @@ mod cli {
             &raised,
             "5%",
             1,
-            Some(CUT),
+            Some(("BASE", CUT)),
             "a BASE whose last line is cut off",
         );
     }
@@ -3499,7 +2966,7 @@ mod cli {
         expected = "does not print \"session incomplete\"",
         {
             let base = trace(&base_times());
-            check_incomplete(&base, &base, "5%", 0, Some(0), "a complete NEW");
+            check_incomplete(&base, &base, "5%", 0, Some(("NEW", 0)), "a complete NEW");
         }
     );
 
@@ -3514,7 +2981,7 @@ mod cli {
                 &incomplete(&base, true),
                 "5%",
                 0,
-                Some(CUT + 1),
+                Some(("NEW", CUT + 1)),
                 "a cut-off NEW",
             );
         }
@@ -3528,7 +2995,7 @@ mod cli {
             &incomplete(&base, true),
             "5%",
             0,
-            Some(CUT),
+            Some(("NEW", CUT)),
             "a cut-off NEW",
         );
     }
@@ -3640,7 +3107,7 @@ mod cli {
 
     #[test]
     fn profile_show_pretty_indents_and_keeps_values() {
-        for file in [show_fixture(), run_synthetic(3)] {
+        for file in [show_fixture(), run_synthetic(3), super::fixture()] {
             let path = write("show.jsonl", &file);
             let out = show(&path, true);
             check_pretty(
@@ -3683,76 +3150,6 @@ mod cli {
 
     // ---------------------------------------------------------------------------------------------------------------
     // The no-GPU header
-
-    /// The synthetic header is the no-GPU form: `backend.api` "none"; `backend.driver`, `device.gpu`, `device.gpu_cores`,
-    /// `device.memory` and `precision` present and null; `device.cpu` and `device.cpu_cores_available` written as always.
-    fn check_no_gpu(header_line: &str) {
-        let line: Value = serde_json::from_str(header_line).unwrap();
-        let h = &line["header"];
-        assert_eq!(
-            h["backend"]["api"],
-            json!("none"),
-            "backend.api is not \"none\""
-        );
-        for (group, key) in [
-            ("backend", Some("driver")),
-            ("device", Some("gpu")),
-            ("device", Some("gpu_cores")),
-            ("device", Some("memory")),
-            ("precision", None),
-        ] {
-            let (parent, value) = match key {
-                Some(k) => (&h[group], h[group].get(k)),
-                None => (h, h.get(group)),
-            };
-            let name = key.map_or(group.to_owned(), |k| format!("{group}.{k}"));
-            assert!(parent.is_object(), "the header has no {group} object");
-            assert_eq!(
-                value,
-                Some(&Value::Null),
-                "{name} is not present and null in the no-GPU header"
-            );
-        }
-        let cpu = h["device"]["cpu"]
-            .as_str()
-            .expect("device.cpu is not a string");
-        assert!(!cpu.trim().is_empty(), "device.cpu is empty");
-        let cores = h["device"]["cpu_cores_available"]
-            .as_u64()
-            .expect("device.cpu_cores_available is not an integer");
-        assert!(cores >= 1, "device.cpu_cores_available is {cores}");
-    }
-
-    #[test]
-    fn profile_no_gpu_synthetic_header() {
-        let text = run_synthetic(2);
-        check_no_gpu(text.lines().next().unwrap());
-    }
-
-    validation::negative_control!(
-        profile_no_gpu_synthetic_header,
-        "a header with a GPU must fail the no-GPU check",
-        expected = "is not \"none\"",
-        check_no_gpu(&serde_json::to_string(&gpu_header_line()).unwrap())
-    );
-
-    validation::negative_control!(
-        profile_no_gpu_synthetic_header_missing_key,
-        "a no-GPU header that drops precision's key must fail the check",
-        expected = "precision is not present and null",
-        {
-            let text = run_synthetic(1);
-            let mut line: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
-            line["header"].as_object_mut().unwrap().remove("precision");
-            check_no_gpu(&serde_json::to_string(&line).unwrap());
-        }
-    );
-
-    #[test]
-    fn profile_no_gpu_synthetic_header_missing_key() {
-        let text = run_synthetic(1);
-        check_no_gpu(text.lines().next().unwrap());
-    }
 
     /// The variable that turns this test binary, run as a child, into a process that opens a GPU adapter: the control's
     /// known-positive for the adapter check.
@@ -3840,10 +3237,12 @@ mod cli {
             println!("PRIN_TEST_ADAPTER_OPENED {opened:?}");
             std::process::exit(0);
         }
+        // Derived from the module path (the control's own module is named after its test): a hard-coded path that stops matching runs no test.
+        let module = module_path!().split_once("::").map_or("", |(_, m)| m);
         let out = with_load_log(
             Command::new(std::env::current_exe().unwrap())
                 .args([
-                    "cli::profile_no_gpu_run_requests_no_adapter::negative_control",
+                    &format!("{module}::negative_control"),
                     "--exact",
                     "--nocapture",
                     "--test-threads=1",
@@ -3886,10 +3285,13 @@ mod cli {
             .map_err(|e| e.to_string())
     }
 
-    fn check_api(api: &str, accepted: bool) {
-        let line = no_gpu_line(api);
-        let typed = typed_reads(&line);
-        let schema = validator("header_line").is_valid(&line);
+    /// `line` with `backend.api` set to `api`: accepted or rejected by the typed reader and by the schema alike.
+    fn check_api(line: &Value, api: &str, accepted: bool) {
+        let mut line = line.clone();
+        line["header"]["backend"]["api"] = json!(api);
+        let line = &line;
+        let typed = typed_reads(line);
+        let schema = validator("header_line").is_valid(line);
         assert_eq!(
             typed.is_ok(),
             accepted,
@@ -3906,11 +3308,17 @@ mod cli {
 
     #[test]
     fn profile_no_gpu_typed_and_schema_accept_none() {
-        for api in ["none", "metal", "vulkan", "dx12", "webgpu"] {
-            check_api(api, true);
-        }
-        for api in ["opengl", "None", "NONE", "", "cpu", "null"] {
-            check_api(api, false);
+        // The header written by hand from telemetry §5, and the one `prin profile` writes.
+        let written: Value =
+            serde_json::from_str(run_synthetic(1).lines().next().expect("an empty trace"))
+                .expect("the header line is not JSON");
+        for line in [no_gpu_line("none"), written] {
+            for api in ["none", "metal", "vulkan", "dx12", "webgpu"] {
+                check_api(&line, api, true);
+            }
+            for api in ["opengl", "None", "NONE", "", "cpu", "null"] {
+                check_api(&line, api, false);
+            }
         }
     }
 
@@ -3918,7 +3326,7 @@ mod cli {
         profile_no_gpu_typed_and_schema_accept_none,
         "an api outside the five must not be taken as accepted",
         expected = "rejects a no-GPU header with api \"opengl\"",
-        check_api("opengl", true)
+        check_api(&no_gpu_line("none"), "opengl", true)
     );
 
     /// "An absent value is null, never a missing key" (telemetry §5): the no-GPU header with one GPU field's key dropped
@@ -4930,10 +4338,16 @@ mod cut_off_after_summary {
                     .iter()
                     .map(|l| serde_json::from_str(l).unwrap())
                     .collect();
+                let printed = text(&out.stdout);
                 assert!(
-                values(&text(&out.stdout)) == want,
-                "show --pretty on {what} does not print the header, frames and summary line kept"
-            );
+                    values(&printed) == want,
+                    "show --pretty on {what} does not print the header, frames and summary line kept"
+                );
+                assert!(
+                    printed.lines().count() > kept.len()
+                        && printed.lines().any(|l| l.starts_with("  \"")),
+                    "show --pretty on {what} does not indent the lines it prints"
+                );
             } else {
                 assert!(
                     out.stdout == bytes,
@@ -5223,7 +4637,7 @@ mod cut_off_after_summary {
             out.status.code()
         );
         let refusal = all
-            .find("no frame records")
+            .find("has no frame records")
             .unwrap_or_else(|| panic!("the diff does not say {name} has no frame records: {all}"));
         let at = all.find(notice).unwrap_or_else(|| {
         panic!("a {name} with no frame records: the diff does not print {notice:?} before its refusal: {all}")
@@ -5232,6 +4646,12 @@ mod cut_off_after_summary {
             at < refusal,
             "a {name} with no frame records: {notice:?} comes after the refusal: {all}"
         );
+        if !incomplete {
+            assert!(
+                text(&out.stderr).starts_with(notice),
+                "a {name} with no frame records: the refusal on stderr does not open with {notice:?}: {all}"
+            );
+        }
         assert_eq!(
             all.contains("session incomplete"),
             incomplete,

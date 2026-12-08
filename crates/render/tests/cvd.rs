@@ -1589,12 +1589,12 @@ mod cvd_simulation {
     }
 
     #[test]
-    fn cvd_simulation_achrom_is_grey_exactly() {
+    fn cvd_simulation_achrom_is_grey_exactly_against_the_proposal() {
         check_achrom(cvd::simulate);
     }
 
     negative_control!(
-        cvd_simulation_achrom_is_grey_exactly,
+        cvd_simulation_achrom_is_grey_exactly_against_the_proposal,
         "an achromatopsia computing each channel by its own summation order must fail R = G = B exactly",
         expected = "not R = G = B exactly",
         check_achrom(|_, c| {
@@ -1932,12 +1932,12 @@ mod cvd_simulation {
     }
 
     #[test]
-    fn cvd_simulation_prelinearisation_is_detected() {
+    fn cvd_simulation_prelinearisation_is_detected_against_the_proposal() {
         check_stage_placement(&gpu(), true);
     }
 
     negative_control!(
-        cvd_simulation_prelinearisation_is_detected,
+        cvd_simulation_prelinearisation_is_detected_against_the_proposal,
         "comparing the stage on linear colour with itself detects nothing",
         expected = "applied before linearisation is not detected",
         check_stage_placement(&gpu(), false)

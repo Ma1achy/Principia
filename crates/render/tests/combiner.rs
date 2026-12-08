@@ -1221,7 +1221,7 @@ mod combiner_truth_table {
     }
 
     #[test]
-    fn combiner_replace_l_default_l_is_b() {
+    fn combiner_replace_l_default_l_is_b_independent_reference() {
         check_default_l_is_b(
             combine::replace_l_oklab,
             combine::replace_l_oklab,
@@ -1230,7 +1230,7 @@ mod combiner_truth_table {
     }
 
     negative_control!(
-        combiner_replace_l_default_l_is_b,
+        combiner_replace_l_default_l_is_b_independent_reference,
         "L = b² in place of L = b breaks the default",
         expected = "L != b exactly",
         check_default_l_is_b(
@@ -1241,7 +1241,7 @@ mod combiner_truth_table {
     );
 
     negative_control!(
-        combiner_replace_l_default_l_is_b_rgb,
+        combiner_replace_l_default_l_is_b_independent_reference_rgb,
         "Multiply's output is not OKLab(b, Cₐ, C_b)",
         expected = "is not OKLab",
         check_default_l_is_b(
@@ -1280,12 +1280,12 @@ mod combiner_truth_table {
     }
 
     #[test]
-    fn combiner_replace_l_range_maps_the_ends() {
+    fn combiner_replace_l_range_maps_the_ends_independent_reference() {
         check_range(combine::replace_l_oklab, combine::replace_l);
     }
 
     negative_control!(
-        combiner_replace_l_range_maps_the_ends,
+        combiner_replace_l_range_maps_the_ends_independent_reference,
         "a combiner that ignores the range (always L = b) misses L_min/L_max",
         expected = "range",
         check_range(
@@ -1445,26 +1445,26 @@ mod combiner_truth_table {
     }
 
     #[test]
-    fn combiner_none_identity_truth_table() {
+    fn combiner_none_identity_truth_table_independent_reference() {
         check_truth_table(combine::combine);
     }
 
     negative_control!(
-        combiner_none_identity_truth_table,
+        combiner_none_identity_truth_table_independent_reference,
         "brightness None read as 0 (black) is not the identity",
         expected = "table row",
         check_truth_table(|c, rgb, b| combine::combine(c, rgb, Some(b.unwrap_or(0.0))))
     );
 
     negative_control!(
-        combiner_none_identity_truth_table_none_colour,
+        combiner_none_identity_truth_table_independent_reference_none_colour,
         "colour None read as black is not the identity",
         expected = "table row",
         check_truth_table(|c, rgb, b| combine::combine(c, Some(rgb.unwrap_or([0.0; 3])), b))
     );
 
     negative_control!(
-        combiner_none_identity_truth_table_mid_grey,
+        combiner_none_identity_truth_table_independent_reference_mid_grey,
         "both None as OKLab(0.5,0,0) is not the tabled mid-grey",
         expected = "None+None",
         check_truth_table(|c, rgb, b| match (rgb, b) {

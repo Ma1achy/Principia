@@ -684,28 +684,28 @@ fn check_proof(reached: &str) {
 }
 
 #[test]
-fn proof_follows_the_new_types_through_branches() {
+fn proof_follows_the_new_types_through_branches_and_pointers() {
     check_proof(REACHED);
 }
 
 negative_control!(
-    proof_follows_the_new_types_through_branches,
+    proof_follows_the_new_types_through_branches_and_pointers,
     "REACHED with its gate no longer a condition: the gate is dead",
     expected = "the proof on REACHED",
     check_proof(&REACHED.replace("uniforms.gate.cyclic != 0u", "false"))
 );
 
-#[test]
-fn proof_follows_the_new_types_through_pointers() {
-    check_proof(REACHED);
-}
+#[cfg(feature = "controls")]
+mod proof_pointer_write_dropped {
+    use super::*;
 
-negative_control!(
-    proof_follows_the_new_types_through_pointers,
-    "REACHED with the list no longer written through the pointer: the list is dead",
-    expected = "the proof on REACHED",
-    check_proof(&REACHED.replace("put(&x, uniforms.sites.items[1u].x);", "put(&x, 0.0);"))
-);
+    negative_control!(
+        proof_follows_the_new_types_through_branches_and_pointers,
+        "REACHED with the list no longer written through the pointer: the list is dead",
+        expected = "the proof on REACHED",
+        check_proof(&REACHED.replace("put(&x, uniforms.sites.items[1u].x);", "put(&x, 0.0);"))
+    );
+}
 
 fn dead_names(text: &str) -> Vec<String> {
     fragment(text)

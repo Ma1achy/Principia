@@ -2600,7 +2600,7 @@ mod compaction_forms {
     }
 
     #[test]
-    fn compaction_forms_log_styles_the_sentinel() {
+    fn compaction_forms_closure_min_log_styles_the_sentinel() {
         check_sentinel(
             &gpu(),
             &closure_min_ramp(Compaction::Log {
@@ -2610,7 +2610,7 @@ mod compaction_forms {
     }
 
     negative_control!(
-        compaction_forms_log_styles_the_sentinel,
+        compaction_forms_closure_min_log_styles_the_sentinel,
         "a flag compaction, which places −1.0 rather than styling it, is caught",
         expected = "the CPU twin ramps the −1.0 sentinel",
         check_sentinel(&gpu(), &closure_min_ramp(Compaction::Flag))
@@ -2622,7 +2622,7 @@ mod compaction_forms {
     mod compaction_forms_log_sentinel_hatched {
         use super::*;
         negative_control!(
-            compaction_forms_log_styles_the_sentinel,
+            compaction_forms_closure_min_log_styles_the_sentinel,
             "a field ramp drawing closure_min's −1.0 sentinel in the hatch is caught",
             expected = "closure_min = -1 draws",
             check_sentinel_edited(
