@@ -140,8 +140,9 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
   paper on the page, then a registry row with a closed inverse where one exists, and a preset; with no readable
   definition in a held source, the task stops and reports what is missing (TASK-M2-110)
 - The collinear-perpendicular Jacobi plane (a, c; L) behind the Three Body Orbits atlas's BHH orbits: its
-  definition read from a held source, then a registry row and a preset, never a value from atlas-params.json;
-  with no readable definition in a held source, the task stops and reports what is missing (TASK-M2-111)
+  definition read from a held source, Janković, Dmitrašinović & Šuvakov 2020 first (its 99 L ≠ 0 orbits printed as
+  (a, c)), then a registry row and a preset, never a value from atlas-params.json; with no readable definition in
+  a held source, the task stops and reports what is missing (TASK-M2-111)
 - Isosceles families with matched velocities, which the fixed-k chart does not define: the definition read from a
   held source, then a registry row and a preset; with no readable definition in a held source, the task stops and
   reports what is missing (TASK-M2-112)
@@ -153,6 +154,11 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - The prin-rs and principia-ii charts as named presets in the switcher: config_stability, config_basin, shape,
   prho, plambda and shape_pl, their constants from principia-ii's frag.glsl (MU_MAX = 5, Q_MAX = 2) and their
   windows from prin-rs's Chart::default_half (TASK-M2-114)
+- An extreme-mass-ratio preset: a log mass-ratio chart, through the existing log warp on the mass-ratio axis,
+  reaching the near-restricted limit past the latent chart's e⁵ cap and the mass simplex's 10⁻⁴ floor, covering
+  Bengochea et al. 2011/2013's masses (3.5×10⁻⁴, 9.7×10⁻⁵) and ThreeBodyFractal's six-decade mass plane; the
+  smallest mass the decoder and integrator are trusted to, and the test that measures it, stated in the task
+  (TASK-M2-115)
 - Points of interest's maths: the signed point, the nearest chart point, the off-slice distance and the near-match
   (TASK-M2-80)
 - Path re-timing, alignment and flags (TASK-M2-81)
