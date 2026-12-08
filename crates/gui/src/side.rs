@@ -1223,9 +1223,18 @@ impl EngineSide for RealSide {
         ))
     }
 
-    /// None: pinning an IC re-integrates it through the real `computeIC`, which the panel's pin has not been wired to.
-    fn compute_ic(&mut self, _ic: &Latent, _at: [f64; 2]) -> Option<Sample> {
-        None
+    /// The pinned IC marched as a one-texel field under the sim key as it stands and read at the playhead, as the hover's
+    /// sample is. It blocks for the two marches (a pin or a changed input is rare, not per frame); none where the key or
+    /// the decode is refused.
+    fn compute_ic(&mut self, ic: &Latent, at: [f64; 2]) -> Option<Sample> {
+        let sim = self.store.sim();
+        let trace = engine::hover::trace_ic(sim, *ic, &|| false).ok()?;
+        Some(engine::hover::sample::of(
+            &trace,
+            at,
+            self.store.render().playhead.t,
+            sim.horizon.t,
+        ))
     }
 }
 
