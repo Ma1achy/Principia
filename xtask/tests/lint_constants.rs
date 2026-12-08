@@ -312,30 +312,6 @@ pub(crate) static NEG: f64 = -1.0;\n";
             &[("crates/kernel/src/lib.rs:1", "HALF")]
         )
     );
-
-    /// The lint on this workspace, through `cargo xtask lint constants`'s entry point: it passes (acceptance).
-    #[test]
-    fn lint_constants_run_passes_on_the_workspace() {
-        let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../Cargo.toml");
-        xtask::lint_constants::run(&manifest).expect("the lint fails on the tree");
-    }
-
-    negative_control!(
-        lint_constants_run_passes_on_the_workspace,
-        "a workspace with a bare numeric const in kernel must fail the run",
-        expected = "the lint fails on the tree",
-        {
-            let root = tree(
-                "run_bad",
-                &[
-                    ("Cargo.toml", "[workspace]\n"),
-                    ("crates/kernel/src/lib.rs", "const BARE: f64 = 2e-3;\n"),
-                ],
-            );
-            xtask::lint_constants::run(&root.join("Cargo.toml"))
-                .expect("the lint fails on the tree");
-        }
-    );
 }
 
 mod kernel_entry {

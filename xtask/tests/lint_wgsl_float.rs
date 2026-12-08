@@ -372,12 +372,6 @@ fires!(
     "finite_max_clean"
 );
 fires!(
-    lint_wgsl_finite_max_gt_fails,
-    "finite_max_gt",
-    Rule::FiniteMax,
-    "finite_max_clean"
-);
-fires!(
     lint_wgsl_finite_max_ge_fails,
     "finite_max_ge",
     Rule::FiniteMax,

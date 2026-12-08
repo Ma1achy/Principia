@@ -28,8 +28,7 @@ use validation::negative_control;
 use yaml_rust2::{Yaml, YamlLoader};
 
 #[cfg(unix)]
-#[path = "../../crates/validation/tests/support/scratch.rs"]
-mod scratch;
+use crate::scratch;
 
 const WORKFLOW: &str = ".github/workflows/win-gpu.yml";
 const PS: &str = ".github/scripts/wsl.ps1";

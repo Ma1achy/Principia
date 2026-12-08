@@ -3,6 +3,8 @@ name = "xtask"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+# The test binaries are the `[[test]]` targets below; `tests/cpu.rs` declares the rest as modules.
+autotests = false
 # `cargo xtask` runs xtask, the package's other binary being the tests' stand-in cargo (below).
 default-run = "xtask"
 
@@ -51,6 +53,77 @@ yaml-rust2 = { version = "0.13", default-features = false }
 # `tests/wsl_mask.rs` runs wsl.ps1's two masking patterns, as the script holds them, on made-up addresses; off Windows
 # there is no PowerShell to run them. regex is already in the build, through the workspace's other dependencies.
 regex = "1"
+
+# Every test that needs no process of its own: one binary, one module per file under `tests/` (declared in `tests/cpu.rs`, whose `layout` check fails
+# naming any file no binary reaches). Its tests spawn only the stand-in cargo or a scratch copy, never the workspace's own cargo.
+[[test]]
+name = "cpu"
+path = "tests/cpu.rs"
+
+# Own binary: the Windows runner runs it by this name (`--test build_kernel`) and builds the kernel with rustc, so its tests keep their names.
+[[test]]
+name = "build_kernel"
+path = "tests/build_kernel.rs"
+
+# Own binary: the Windows runner runs it by this name (`--test runner_security`), with its tests' names unchanged.
+[[test]]
+name = "runner_security"
+path = "tests/runner_security.rs"
+
+# Own binary: the `win-gpu-kernel` and `gpu-smoke` profiles name it, and it needs the kernel build that CI runs in its `gpu-kernel` job.
+[[test]]
+name = "fragment_wgsl"
+path = "tests/fragment_wgsl.rs"
+
+# Own binary: the `win-gpu-kernel` profile names it, and it needs the kernel build.
+[[test]]
+name = "hold_gated"
+path = "tests/hold_gated.rs"
+
+# Own binary: the `win-asserted` and `win-reported` profiles name its `golden_halfway_*` tests bare, which a module prefix would break.
+[[test]]
+name = "golden_quantise"
+path = "tests/golden_quantise.rs"
+
+# Own binary: its tests run `xtask ci` through real cargo on the workspace's own target, which replaces the `xtask` the other tests spawn; under `cargo test` a binary's tests share a process, so nothing that spawns xtask may share it.
+[[test]]
+name = "ci"
+path = "tests/ci.rs"
+
+# Own binary: `WORKSPACE_TARGET` serialises its tests' cargo runs against each other in this process only, so no other file may run cargo in it.
+[[test]]
+name = "controls"
+path = "tests/controls.rs"
+
+# Own binary: its tests compile fixture workspaces with real cargo, and `cargo xtask` on the workspace's own target.
+[[test]]
+name = "deps"
+path = "tests/deps.rs"
+
+# Own binary: it renders on the GPU and runs `xtask ci --list` through real cargo on the workspace's own target.
+[[test]]
+name = "golden"
+path = "tests/golden.rs"
+
+# Own binary: it runs `cargo run -p gui` on the workspace's own target.
+[[test]]
+name = "screenshot"
+path = "tests/screenshot.rs"
+
+# Own binary: its tests start, signal and kill process groups, and compile child programs with rustc; the queue's containment wrapper is keyed on this binary (`.config/nextest.toml`).
+[[test]]
+name = "jobq"
+path = "tests/jobq.rs"
+
+# Own binary: it sets `CARGO` in the process environment (`std::env::set_var`) for `ci::run_partition`, which reads it.
+[[test]]
+name = "ci_partition"
+path = "tests/ci_partition.rs"
+
+# Own binary: it builds a copy of the workspace with real cargo.
+[[test]]
+name = "print_registry_build"
+path = "tests/print_registry_build.rs"
 
 # The stand-in `cargo` xtask's tests copy beside their scratch files, in place of a shell script, which Windows won't run
 # as an executable (REQ-TOOL-238). Not xtask's: `cargo xtask` runs `xtask` (`default-run`).

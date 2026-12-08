@@ -5,8 +5,7 @@
 //! The fixture `tests/fixtures/golden_repro/two_symptoms` draws two co-located symptoms with separate causes: a
 //! magenta disc of radius `disc` at (32, 32) and a white column at x = `stripe`.
 
-#[path = "../../crates/validation/tests/support/scratch.rs"]
-mod scratch;
+use crate::scratch;
 
 use std::path::Path;
 

@@ -372,10 +372,12 @@ fn lint_wgsl_ci_runner_runs_the_lint() {
         (runner.run)().expect("the lint passes on this workspace");
         return;
     }
+    // The module path from the test binary's root names the test to the child: libtest filters on it.
+    let test = module_path!().split_once("::").map_or("", |(_, m)| m);
     let out = Command::new(std::env::current_exe().expect("the test binary"))
         .args([
             "--exact",
-            "lint_wgsl_ci_runner_runs_the_lint",
+            &format!("{test}::lint_wgsl_ci_runner_runs_the_lint"),
             "--nocapture",
             "--test-threads=1",
         ])
