@@ -63,6 +63,7 @@ pub mod error;
 pub mod measured;
 pub mod occupant;
 pub mod record;
+pub mod rows;
 
 pub use dispatch::{Batch, Dispatch, Lanes, Poll, SlotBuffers, CHUNK_SUBSTEPS};
 
@@ -70,7 +71,7 @@ pub use ensemble::Supersampled;
 pub use error::{check_steps, FieldError};
 /// The escape rule a march takes when none is named, for a front end that shows the default.
 pub use kernel::detect::escape_rule::DefaultRule;
-pub use record::{Record, RecordBytes, Stored};
+pub use record::{ColumnRefused, Record, RecordBytes, Stored};
 
 /// How one sample ends: its outcome class's `state` and `detail` (payload §2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -536,6 +537,25 @@ impl Marcher {
             word,
             horizon: sim.horizon.t,
         })
+    }
+
+    /// The march's top set to grid point `steps`: the march a sample takes ends there, as a render whose horizon is
+    /// that point does, with the occupant's grid and the sim key's values as they were. For an occupant that owns its
+    /// time mapping the horizon only sets this point, so a march to `steps` is the render at the horizon of that
+    /// boundary; for one that does not, `dt_macro` follows the horizon, so only this holds the grid fixed.
+    pub fn with_top(mut self, steps: u32) -> Self {
+        self.grid.steps = steps;
+        self
+    }
+
+    /// The grid the march is on: its quantum, top and substep law.
+    pub fn grid(&self) -> &record::Grid {
+        &self.grid
+    }
+
+    /// The grid points the march targets: the top of its columns.
+    pub fn top(&self) -> u32 {
+        self.grid.steps
     }
 
     /// How many samples the field has, `w·h`.

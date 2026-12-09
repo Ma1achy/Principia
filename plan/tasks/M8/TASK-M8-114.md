@@ -15,7 +15,8 @@ Stored rows under the budget, and the GPU column measured.
 
 ## Deliverables
 - `crates/engine/src/`: the row store and its ceiling.
-- `xtask` bench `time_column`.
+- `xtask` bench `time-column`, engine's example `time_column`: the CPU column against a plain render; the GPU arm waits for a device dispatch that runs the column's slots.
+- `crates/engine/src/field/rows.rs`: `RowStore` (the ceiling, the required set, eviction) and `Column` (a slot with its store).
 
 ## Acceptance tests
 - `cargo test -p engine time_memory_budget` — after any order of § 18.3's events, at most K entries, every required boundary held or arriving.
