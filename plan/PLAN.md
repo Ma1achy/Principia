@@ -323,8 +323,8 @@ table.
 - Quad addresses in the slice plane's frame (the per-slice quadtree) (TASK-M5-03). The address, its rectangle, its
   texel mappings, parent and children across signed levels, the grid of cells covering a view at one level and the
   choice of level from the view's size on screen are built (the vertical slice); the per-quad refinement is not
-- QuadRequest: flags, per-quad uniforms and quad-local sample positions (TASK-M5-04). The sample positions are built
-  for the CPU backend (the tile's window; texel centres); the request struct, flags and uniforms are not
+- The tile request: the tile, its sim key, its cache key and the planner's flags (TASK-M5-04). Built, with the sample
+  positions of the CPU backend (the tile's window; texel centres); the per-quad uniforms are not
 - Chart-domain quad skip and the label of skipped pixels (TASK-M5-05)
 - Sim key, render key, cache identity and the payload compatibility signature (TASK-M5-06)
 - Payload store: the per-copy index map, chunk sharding, SimState and word in lockstep (TASK-M5-07)
@@ -334,7 +334,9 @@ table.
 - Memory budgets, the hard cap and continuous pressure (TASK-M5-11)
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12)
 - Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13)
-- Dispatch queue: epochs, in-flight limit, positional readback and the measurement path (TASK-M5-14)
+- The tile source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
+  and the planner holds the in-flight limit (TASK-M5-14). The seam, the field service and the stepped march behind
+  it and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
 - Baseline-first tier and display-only ancestor fallback (TASK-M5-15)
 - Ensemble copies: Halton offsets and copies as scheduler leaves (TASK-M5-16)
 - Resolve stage: outcome and validity reductions, and Undetermined quads (TASK-M5-17)
@@ -344,7 +346,8 @@ table.
 - Frame loop: the live set, off-loop catch-up and atomic promotion (TASK-M5-21)
 - Transport: pause, restart, loop and the playhead clock (TASK-M5-22)
 - Checkerboard in the frame loop: live set only, render resolution, three-state control, dt ceiling (TASK-M5-23)
-- Loop hygiene: never wait, per-frame scheduler budget, background priority, backgrounding, queue depth (TASK-M5-24)
+- Loop hygiene: never wait, the planner's per-frame submit budget and its focus stop, background priority,
+  backgrounding (TASK-M5-24). The per-frame budget and the in-flight limit are built; the rest is not
 - The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25)
 - Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
 - Precompiled pipelines: no compile on the gesture path (TASK-M5-27)
@@ -372,8 +375,11 @@ Refinement where the picture needs it, and zoom past the f32 floor through the o
 - The decoder switchover and AT_F32_FLOOR: DECODE_MODE, collapse detection, the linear-path uniform (TASK-M6-08)
 - The per-quad measure weight |det J_D| and the quantitative-claims path (TASK-M6-09)
 - The integration floor: saturated quads stop refining, flagged floor-limited (TASK-M6-10)
-- Tile priority: P_tile, the pointer-centred P_focus, quad-relative relevance and baseline-first (TASK-M6-11)
-- The frontier margin derived from the refill rate, benchmarked against a widened margin (TASK-M6-12)
+- Tile priority: P_tile, the pointer-centred P_focus and foveation as a Run window option (TASK-M6-11). Built in the
+  planner, ordering the tiles the view wants and cancelling the jobs nothing wants; quad-relative relevance and
+  baseline-first are not
+- The frontier margin derived from the refill rate, benchmarked against a widened margin (TASK-M6-12). The planner
+  ranks the margin's tiles after the visible ones; the margin itself is not yet derived
 - Symbolic spread S_word: the word-reduction diagnostic and its measurement (TASK-M6-14)
 - QualitySettings on three axes, the tiers keyed off eps, and the preset selector (TASK-M6-15)
 - Auto: device characterisation — limits, probe, info, solve and the tier inversion (TASK-M6-16)

@@ -240,6 +240,8 @@ impl<S: EngineSide> App<S> {
         let snapshot = side.engine().snapshot();
         let errored = absorb(&snapshot, &mut console, &mut counts);
         let latest = explore::footer::latest(&snapshot.log).cloned();
+        let mut windows = windows::State::default();
+        windows.run.stand_in = side.stand_in();
         Self {
             side,
             view: initial_view(),
@@ -250,7 +252,7 @@ impl<S: EngineSide> App<S> {
             device_prompt: None,
             console_open: errored,
             about_open: false,
-            windows: windows::State::default(),
+            windows,
             places: Default::default(),
             splits: Splits::default(),
             splitting: None,
@@ -1913,6 +1915,11 @@ impl<S: EngineSide> App<S> {
         let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
         self.side.fit(drawn.fit);
         self.side.set_tile_resolution(self.windows.run.tile_n);
+        self.side.set_planner(crate::side::PlannerControls {
+            foveation: self.windows.run.foveation,
+            focus_weight: self.windows.run.focus_weight,
+            stand_in: self.windows.run.stand_in,
+        });
         self.side.show_span(drawn.span);
         let background = clear_colour(&ctx.global_style().visuals).to_array();
         let [r, g, b, _] = background;
@@ -1980,6 +1987,18 @@ impl<S: EngineSide> App<S> {
                 clip,
                 ctx.pixels_per_point(),
             );
+            let tiles = [
+                tiles,
+                explore::tile_overlay::queue_requests(
+                    self.snapshot.render.overlays.tile_bounds,
+                    &self.lines.library,
+                    self.side.tile_queue().as_ref(),
+                    layout.window,
+                    drawn.placement,
+                    clip,
+                ),
+            ]
+            .concat();
             explore::lines::paint_figure(
                 &self.lines,
                 &painter,

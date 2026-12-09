@@ -13,7 +13,7 @@ use engine::render::lines::polyline::Polyline;
 
 use crate::layout::Placement;
 use crate::real::tile::view_to_pixel;
-use crate::side::{TileOverlay, TileState};
+use crate::side::{TileOverlay, TileQueue, TileState};
 
 /// The border's colour by the tile's state, 8-bit sRGB.
 fn border(state: TileState) -> [u8; 3] {
@@ -36,6 +36,8 @@ pub fn state_name(state: TileState) -> &'static str {
         TileState::Failed => "failed",
     }
 }
+/// The border of a tile whose job was cancelled, 8-bit sRGB.
+const CANCELLED: [u8; 3] = [230, 70, 230];
 /// The texel grid's ink, 8-bit sRGB, and its opacity and width in base px.
 const TEXEL_INK: [u8; 3] = [150, 150, 150];
 const TEXEL_OPACITY: f64 = 0.5;
@@ -228,4 +230,78 @@ pub fn paint_summary(
         BACKING,
     );
     painter.galley(at, galley, Color32::WHITE);
+}
+
+/// The planner's queue as lines for the line engine: a short mark at the centre of each tile still to compute, labelled
+/// with its rank (1 is next), and the border of each tile whose job the last plan cancelled, labelled so. `on` is the
+/// same "tile bounds" toggle as [`requests`]; off, or with no queue, there are none.
+pub fn queue_requests(
+    on: bool,
+    library: &Library,
+    queue: Option<&TileQueue>,
+    window: Rect,
+    placement: Placement,
+    clip: Rect,
+) -> Vec<Request> {
+    let Some(queue) = queue.filter(|_| on) else {
+        return Vec::new();
+    };
+    let Some(frame) = library.resolve(&LineRef::named(SCREEN_CONTOUR)) else {
+        return Vec::new();
+    };
+    let mut style = frame.clone();
+    style.ink = Ink::Fixed;
+    style.stroke.width = BORDER_WIDTH;
+    style.label.show = true;
+    style.label.prefix.clear();
+    style.label.size = LABEL_SIZE;
+    style.label.position = engine::render::lines::model::Position::Below;
+    style.label.offset_px = 3.0;
+    style.label.gap_under_label = false;
+    let mut out = Vec::new();
+    for (rank, (_, rect)) in queue.ranked.iter().enumerate() {
+        let rect = screen_rect(*rect, window, placement);
+        if !rect.intersects(clip) {
+            continue;
+        }
+        let c = rect.center();
+        let mark = Polyline::open(vec![
+            [f64::from(c.x) - 6.0, f64::from(c.y)],
+            [f64::from(c.x) + 6.0, f64::from(c.y)],
+        ]);
+        let mut style = style.clone();
+        style.stroke.colour = border(TileState::Queued);
+        style.label.spacing = 100.0;
+        out.push(Request {
+            line: mark,
+            style,
+            label: Some(0.0),
+            text: Some(format!("#{}", rank + 1)),
+        });
+    }
+    for (address, rect) in &queue.cancelled {
+        let rect = screen_rect(*rect, window, placement);
+        if !rect.intersects(clip) {
+            continue;
+        }
+        let (x0, x1, y0, y1) = (
+            f64::from(rect.min.x),
+            f64::from(rect.max.x),
+            f64::from(rect.min.y),
+            f64::from(rect.max.y),
+        );
+        let mut style = style.clone();
+        style.stroke.colour = CANCELLED;
+        style.label.spacing = (2.0 * ((x1 - x0) + (y1 - y0))).max(1.0);
+        out.push(Request {
+            line: Polyline {
+                points: vec![[x0, y1], [x1, y1], [x1, y0], [x0, y0]],
+                closed: true,
+            },
+            style,
+            label: Some(0.0),
+            text: Some(format!("{address} · cancelled")),
+        });
+    }
+    out
 }
