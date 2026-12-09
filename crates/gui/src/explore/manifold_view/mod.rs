@@ -1248,6 +1248,10 @@ pub enum Touch {
 /// The GUI's own scratch state for the panel and the compass: never the engine's, never undoable (R-69).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scratch {
+    /// The figure point the last lock was made at, for a time-axis chart to read `(IC, t)` from.
+    pub lock_at: Option<[f64; 2]>,
+    /// The lock badge's `(IC, t)` text while the chart is a time axis and locked.
+    pub time_lock_text: Option<String>,
     /// The compass's mode and its drag.
     pub compass: Compass,
     /// Whether `q₁`'s and `q₂`'s editors are open.

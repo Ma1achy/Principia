@@ -153,6 +153,7 @@ mod tests {
     mod support;
     mod theme;
     mod tilt_targets;
+    mod time_mode;
     mod two_tilt_maps;
     mod web_real_field;
     mod your_shaders;

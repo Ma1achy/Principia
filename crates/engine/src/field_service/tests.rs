@@ -353,6 +353,7 @@ fn check_render_edit_recomputes_nothing(edit: Edit) {
             playhead: Playhead { t: 0.0 },
             hover: Hover::default(),
             debug_view: false,
+            time_axis: None,
         },
     );
     assert!(service.request(store.sim(), FULL));

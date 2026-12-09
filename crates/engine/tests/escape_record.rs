@@ -170,6 +170,7 @@ fn embedded(sim: &SimConfig) -> Vec<u8> {
         playhead: Playhead { t: 0.0 },
         hover: Hover::default(),
         debug_view: false,
+        time_axis: None,
     };
     let settings = Settings {
         uniforms: &uniforms,

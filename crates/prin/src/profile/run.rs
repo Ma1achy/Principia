@@ -248,6 +248,7 @@ pub(crate) fn skeleton() -> (SimConfig, RenderState) {
         playhead: Playhead { t: 0.0 },
         hover: Hover::default(),
         debug_view: false,
+        time_axis: None,
     };
     (sim, render)
 }

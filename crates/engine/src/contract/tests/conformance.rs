@@ -53,6 +53,7 @@ fn store(t: f64) -> StateStore {
             playhead: Playhead { t },
             hover: Hover::default(),
             debug_view: false,
+            time_axis: None,
         },
     )
 }
@@ -1549,6 +1550,7 @@ mod conformance_cases {
             palette: Palette {},
             playhead: Playhead { t },
             debug_view: false,
+            time_axis: None,
         }
     }
 
@@ -1666,6 +1668,7 @@ mod conformance_cases {
         integrator: Integrator,
         stain_graph: StainGraph,
         debug_view: bool,
+        time_axis: Option<crate::contract::render_state::TimeAxisSpec>,
         window: crate::contract::sim_config::Window,
         frame: crate::contract::sim_config::SliceFrame,
         undo: Vec<Vec<(Edit, Edit)>>,
@@ -1692,6 +1695,7 @@ mod conformance_cases {
                 integrator: sim().integrator,
                 stain_graph: StainGraph::new(),
                 debug_view: false,
+                time_axis: None,
                 window: sim().chart.window,
                 frame: sim().slice.frame,
                 undo: Vec::new(),
@@ -1749,6 +1753,9 @@ mod conformance_cases {
                 )),
                 Edit::Render(RenderField::DebugView(on)) => Edit::Render(RenderField::DebugView(
                     std::mem::replace(&mut self.debug_view, *on),
+                )),
+                Edit::Render(RenderField::TimeAxis(t)) => Edit::Render(RenderField::TimeAxis(
+                    std::mem::replace(&mut self.time_axis, t.clone()),
                 )),
                 // gui_state_contract §2: the slice frame, with the basis where the same pick changes it, one edit.
                 Edit::Sim(SimField::SliceFrame { frame, basis }) => {
@@ -1951,6 +1958,7 @@ mod conformance_cases {
                     hover: self.hover.clone(),
                     stain_graph: self.stain_graph.clone(),
                     debug_view: self.debug_view,
+                    time_axis: self.time_axis.clone(),
                     ..render(self.t)
                 },
                 tier: Tier {},
@@ -2391,6 +2399,7 @@ mod horizon_conformance {
             palette: Palette {},
             playhead: Playhead { t: 3.5 },
             debug_view: false,
+            time_axis: None,
         }
     }
 
@@ -2671,6 +2680,7 @@ mod stain_graph_conformance {
             palette: Palette {},
             playhead: Playhead { t: 0.0 },
             debug_view: false,
+            time_axis: None,
         }
     }
 
@@ -3119,6 +3129,7 @@ mod drag_conformance {
             palette: Palette {},
             playhead: Playhead { t: 0.0 },
             debug_view: false,
+            time_axis: None,
         }
     }
 

@@ -120,6 +120,7 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
         playhead: Playhead { t: 0.0 },
         hover: Hover::default(),
         debug_view: false,
+        time_axis: None,
     };
     let uniforms = SimUniforms::default();
     engine_payload(

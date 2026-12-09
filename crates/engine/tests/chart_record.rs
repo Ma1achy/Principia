@@ -162,6 +162,7 @@ fn render_state() -> RenderState {
         playhead: Playhead { t: 0.0 },
         hover: Hover::default(),
         debug_view: false,
+        time_axis: None,
     }
 }
 
@@ -616,6 +617,7 @@ mod view_state_roundtrip {
                 palette: Palette {},
                 playhead: Playhead { t: 0.0 },
                 debug_view: false,
+                time_axis: None,
             },
         )
     }
