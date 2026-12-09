@@ -1,7 +1,7 @@
 # TASK-M4-20 — Compute fast-math on against off: the march's speed, and the differences measured and reported
 
 - **Milestone:** M4
-- **Depends on:** TASK-M4-19, TASK-M4-08, TASK-M0-44
+- **Depends on:** TASK-M4-19, TASK-M5-06, TASK-M0-44
 - **Reviewers:** code, qa, physics, perf
 - **Pitfalls:** PIT-3, PIT-10
 - **Size:** ~300 lines

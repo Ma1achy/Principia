@@ -218,6 +218,18 @@ impl SimUniforms {
         }
     }
 
+    /// The wrapper's loop parameters a `SimConfig` asks for: its horizon `T` with the `dt_macro` of it, its escape
+    /// group's stop option, every other field Part 3's default. The one place a `SimConfig` becomes `SimUniforms`: the
+    /// marches and the sim key both read it, so a field the config gains is added here once.
+    pub fn of(sim: &super::sim_config::SimConfig) -> Self {
+        SimUniforms {
+            t_horizon: sim.horizon.t,
+            dt_macro: dt_macro_for(sim.horizon.t),
+            stop_on_escape: sim.escape.stop_on_escape,
+            ..SimUniforms::default()
+        }
+    }
+
     /// `SimUniforms`' contribution to the sim key's bytes: each field in declaration order, a float by its f64 bits
     /// and an integer as a u32, big-endian; an optional field as a presence byte, 0 or 1, then its value when present;
     /// then `stop_on_escape` as a byte, 0 or 1; and last the softening tag, [`Softening`] as a byte. The threshold

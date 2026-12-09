@@ -1,7 +1,7 @@
 # TASK-M4-10 — The fixed-timestep frame loop over the flat grid
 
 - **Milestone:** M4
-- **Depends on:** TASK-M4-08, TASK-M4-09
+- **Depends on:** TASK-M5-06, TASK-M4-09
 - **Reviewers:** code, qa, physics, perf
 - **Pitfalls:** none
 - **Size:** ~400 lines

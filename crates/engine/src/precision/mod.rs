@@ -42,7 +42,7 @@ pub use crate::decode_dispatch::{decode_only, decode_only_with};
 
 use crate::compute::ComputeError;
 use crate::contract::sim_config::SimConfig;
-use crate::contract::sim_uniforms::{dt_macro_for, SimUniforms};
+use crate::contract::sim_uniforms::SimUniforms;
 use crate::dispatch::validate::validate;
 use crate::first_slice::{Quad, SliceChart};
 
@@ -64,13 +64,7 @@ pub struct MarchKey64 {
 /// `sim_key`'s march values at f64: its horizon `T`, `dt_macro` the horizon's, its escape group's stop option, every other
 /// loop value Part 3's default, validated as dispatch validates it; dispatch's refusal as an error.
 pub fn march_key(sim_key: &SimConfig) -> Result<MarchKey64, ComputeError> {
-    let t = sim_key.horizon.t;
-    let uniforms = SimUniforms {
-        t_horizon: t,
-        dt_macro: dt_macro_for(t),
-        stop_on_escape: sim_key.escape.stop_on_escape,
-        ..SimUniforms::default()
-    };
+    let uniforms = SimUniforms::of(sim_key);
     let valid = validate(&uniforms).map_err(|e| ComputeError(format!("{e:?}")))?;
     Ok(MarchKey64 {
         loop_values: valid.wrapper_uniforms_f64(),

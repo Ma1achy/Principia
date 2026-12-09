@@ -28,10 +28,16 @@ E) and the ledger content hash; lookup requires identity and signature match. v1
 - `docs/contracts/principia_caching_contract.md` § "Part 3 — Cross-chart sharing: permitted, deferred"
 
 ## Deliverables
-- `crates/engine/src/keys.rs`: `SimKey`, `RenderKey`, `CacheIdentity`, `CompatSignature` (hashing; the schema hash
-  from the ledger generator).
-- Tests `crates/engine/tests/keys.rs`: one test per key component flipping exactly the stated key; signature misses per
-  component; E leaves the nominal signature unchanged; a ledger bit-offset flip changes hash and signature.
+- `crates/engine/src/keys.rs`: `SimKey`, `RenderKey`, `CacheIdentity`, `CompatSignature`, built by destructuring
+  `SimConfig` and `RenderState` with no `..` and hashing each group's canonical text, the march's loop values through
+  `SimUniforms::of` (the schema hash from the ledger generator).
+- Tests in `crates/engine/src/keys/tests.rs`: one test per key component flipping exactly the stated key, each with a
+  control that drops the component; signature misses per component; E leaves the nominal signature unchanged; a
+  schema bit flip changes hash and signature.
+- Not built until their inputs exist on `SimConfig`: the compute fast-math setting (a change binds pipelines compiled
+  with the other setting and re-boots the march), the build constants' digest (`r_pole`, `δ_dep`, `Δ_sync`: changing a
+  register value changes the key), the quality tier's components, and `resolve()` (the compute key and uniforms, the
+  fragment key and uniforms, the dispatch plan).
 
 ## Acceptance tests
 - `cargo test -p engine keys_flip_exactly` — changing each listed component flips exactly the stated key; advancing the playhead, panning or zooming in-plane, toggling the lock or changing E flips neither.

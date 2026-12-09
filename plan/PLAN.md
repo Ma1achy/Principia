@@ -284,7 +284,6 @@ only integrates the starting systems the CPU hands it.
 - Flat-grid compute: in-kernel decode from chart uniforms, one workgroup per quad, an in-place march (TASK-M4-05)
 - The baked compute variants: regularisation × stepper × FTLE, each its own precompiled module loaded on first use, every pair on the GPU, with copy_index a uniform (TASK-M4-06)
 - The precompile rule and the bounded monomorphisation set (TASK-M4-07)
-- The sim key, the render key and resolve() (TASK-M4-08)
 - Bounded dispatch: chunked marches that return before a watchdog (TASK-M4-09)
 - The fixed-timestep frame loop over the flat grid (TASK-M4-10)
 - Checkerboard march: a per-pixel phase mask over whole sample bundles (TASK-M4-11)
@@ -326,7 +325,9 @@ table.
 - QuadRequest: flags, per-quad uniforms and quad-local sample positions (TASK-M5-04). The sample positions are built
   for the CPU backend (the tile's window; texel centres); the request struct, flags and uniforms are not
 - Chart-domain quad skip and the label of skipped pixels (TASK-M5-05)
-- Sim key, render key, cache identity and the payload compatibility signature (TASK-M5-06)
+- Sim key, render key, cache identity and the payload compatibility signature, typed and derived from `SimConfig` and
+  `RenderState`; the compute fast-math setting, the build constants' digest and `resolve()` join as their inputs
+  exist (TASK-M5-06, with TASK-M4-08)
 - Payload store: the per-copy index map, chunk sharding, SimState and word in lockstep (TASK-M5-07)
 - The current-state cache: lookup, resume points, preview vs refined, no history (TASK-M5-08)
 - Eviction: cost-weighted LRU with t_cached, and the pinned classes (TASK-M5-09)

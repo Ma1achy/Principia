@@ -1,7 +1,7 @@
 # TASK-M8-43 — The compute fast-math setting in the GUI: the Run window control and the Profiler's fast-math line
 
 - **Milestone:** M8
-- **Depends on:** TASK-M8-95, TASK-M8-28, TASK-M4-08
+- **Depends on:** TASK-M8-95, TASK-M8-28, TASK-M5-06
 - **Reviewers:** code, gui
 - **Pitfalls:** none
 - **Size:** ~150 lines

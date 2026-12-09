@@ -843,12 +843,6 @@
   title: The precompile rule and the bounded monomorphisation set
   depends_on:
   - TASK-M4-06
-- id: TASK-M4-08
-  milestone: C4
-  title: The sim key, the render key and resolve()
-  depends_on:
-  - TASK-M4-06
-  - TASK-M3-21
 - id: TASK-M4-09
   milestone: C4
   title: 'Bounded dispatch: chunked marches that return before a watchdog'
@@ -861,7 +855,7 @@
   milestone: C4
   title: The fixed-timestep frame loop over the flat grid
   depends_on:
-  - TASK-M4-08
+  - TASK-M5-06
   - TASK-M4-09
 - id: TASK-M4-11
   milestone: C4
@@ -930,7 +924,7 @@
   title: 'Compute fast-math on against off: the march''s speed, and the differences measured and reported'
   depends_on:
   - TASK-M4-19
-  - TASK-M4-08
+  - TASK-M5-06
 - id: TASK-M4-21
   milestone: C4
   title: 'Link parameters on the GPU: the uniform, bitwise today''s at the defaults, and a parameter change that moves only the masses it should'
@@ -988,7 +982,6 @@
   milestone: C5
   title: Quad addresses in the slice plane's frame (the per-slice quadtree)
   depends_on:
-  - TASK-M4-08
 - id: TASK-M5-04
   milestone: C5
   title: 'QuadRequest: flags, per-quad uniforms and quad-local sample positions'
@@ -2174,7 +2167,7 @@
   depends_on:
   - TASK-M8-95
   - TASK-M8-28
-  - TASK-M4-08
+  - TASK-M5-06
 - id: TASK-M8-53
   milestone: C8
   title: 'The round-trip rule: every export the identity on `SimConfig` and `RenderState`, no empty struct, every destination carrying the links, and the tiers reported in the GUI'

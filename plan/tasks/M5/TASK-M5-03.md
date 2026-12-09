@@ -1,7 +1,7 @@
 # TASK-M5-03 — Quad addresses in the slice plane's frame (the per-slice quadtree)
 
 - **Milestone:** M5
-- **Depends on:** TASK-M4-08
+- **Depends on:** TASK-M5-06
 - **Reviewers:** code, qa, physics
 - **Pitfalls:** none
 - **Size:** ~420 lines
