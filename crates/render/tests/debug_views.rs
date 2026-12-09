@@ -2062,7 +2062,12 @@ mod derived_views {
         let sp = fill(probe("debug/derived/horizon", &eps_param));
         let sv = fill(view("debug/derived/horizon", &eps_param));
         let (ip, iv) = (render(&h, &sp), render(&h, &sv));
-        let ln_inv_eps = -(if rule.fixed_eps { EPS_DEFAULT } else { f64::from(eps) }).ln();
+        let ln_inv_eps = -(if rule.fixed_eps {
+            EPS_DEFAULT
+        } else {
+            f64::from(eps)
+        })
+        .ln();
         let mut seen = [0u32; 3];
         for (i, &(n, big_s, _, failed)) in (0u32..).zip(&HORIZON_CASES) {
             let got = red(&sp, &ip, i);
@@ -2102,12 +2107,20 @@ mod derived_views {
                     (lo..=hi).contains(&f64::from(got)),
                     "n = {n}: the horizon reads {got}, not in [{lo}, {hi}] of ln(1/ε)/ftle"
                 );
-                tile(&sv, &iv, i, TOL, &|_| present::dbg_log(f64::from(got), 1.0), "the horizon's place");
+                tile(
+                    &sv,
+                    &iv,
+                    i,
+                    TOL,
+                    &|_| present::dbg_log(f64::from(got), 1.0),
+                    "the horizon's place",
+                );
             } else if rule.bare_division {
                 seen[1] += 1;
                 let want = ln_inv_eps / lambda;
                 assert!(
-                    (f64::from(got) - want).abs() <= want.abs() * (bound / lambda.abs() + HORIZON_SLACK),
+                    (f64::from(got) - want).abs()
+                        <= want.abs() * (bound / lambda.abs() + HORIZON_SLACK),
                     "n = {n}: the horizon reads {got}, not the bare division's {want}"
                 );
             } else {
@@ -2117,7 +2130,14 @@ mod derived_views {
                     f32::MAX.to_bits(),
                     "n = {n}: ftle {lambda} grows no error, yet the horizon reads {got}, not the largest f32"
                 );
-                tile(&sv, &iv, i, TOL, &|_| present::ramp_viridis(1.0), "the ramp's end");
+                tile(
+                    &sv,
+                    &iv,
+                    i,
+                    TOL,
+                    &|_| present::ramp_viridis(1.0),
+                    "the ramp's end",
+                );
             }
             seen[2] += 1;
         }

@@ -45,13 +45,14 @@ use validation::gate::{self, GateSpec, MeasurementGate, Verdict};
 use validation::measure::benettin::{
     bias, burrau, burrau_finite, calibration_orbit, calibration_orbits, chaotic_orbits,
     chaotic_spread, choose, eight_orbit_candidates, eight_orbit_report, eight_orbits, figure_eight,
-    finite_time_gaps, kepler_embedded, lagrange, lagrange_exponent, lambda, lambda_in,
+    finite_time_gaps, improves, kepler_embedded, lagrange, lagrange_exponent, lambda, lambda_in,
     leave_one_out_lines, periodic_complete, periodic_set, provisional_worst, pythagorean,
     reference, report_complete, routh_beta, run_lines, select, select_without, shadow_forms,
     spread, spread_lines, sweep_confirms, tolerance, worst_gap, BenettinCalibrationGate, Candidate,
-    Form, FormRow, GapRow, improves, Orbit, PeriodicReads, Precision, ShadowFormGate, Test10, BURRAU_DELTA_0,
-    CRITERION_DELTA_0, FORM_DELTA_0, GAP_HORIZONS, IMPROVEMENT_FACTOR, LAGRANGE_HORIZON, PROPOSED_DELTA_0,
-    PROPOSED_MIN_REGIONS, PROPOSED_N_RENORM, PROPOSED_TOLERANCE, REFERENCE_DELTA_0,
+    Form, FormRow, GapRow, Orbit, PeriodicReads, Precision, ShadowFormGate, Test10, BURRAU_DELTA_0,
+    CRITERION_DELTA_0, FORM_DELTA_0, GAP_HORIZONS, IMPROVEMENT_FACTOR, LAGRANGE_HORIZON,
+    PROPOSED_DELTA_0, PROPOSED_MIN_REGIONS, PROPOSED_N_RENORM, PROPOSED_TOLERANCE,
+    REFERENCE_DELTA_0,
 };
 use validation::negative_control;
 
@@ -794,7 +795,10 @@ fn gap_rows(absolute: f64, shown: f64) -> Vec<FormRow> {
 fn check_improvement(improves: fn(&[FormRow], Form, f64) -> bool) {
     // Binary fractions throughout, so each gap is exact: T = 32, 1/T = 2⁻⁵, the factor 2.
     let t = 32.0;
-    assert_eq!(IMPROVEMENT_FACTOR, 2.0, "the boundaries below assume the factor");
+    assert_eq!(
+        IMPROVEMENT_FACTOR, 2.0,
+        "the boundaries below assume the factor"
+    );
     let is = |abs: f64, shown: f64| improves(&gap_rows(abs, shown), Form::CancellationFree, t);
     // Both clauses met exactly: the factor, and a difference of 1/T.
     assert!(is(0.0625, 0.03125), "at both boundaries");
