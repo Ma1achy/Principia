@@ -68,15 +68,15 @@ fn modes(compute: StageMode, display: StageMode) -> Option<CompiledModes> {
     })
 }
 
-/// Metal and DX12: compute follows the setting, the display stages on; Vulkan: every stage off, whatever the setting;
-/// WebGPU: unknown; no GPU: nothing compiled.
+/// Metal, DX12 and Vulkan: compute follows the setting, the display stages on; WebGPU: unknown; no GPU: nothing
+/// compiled.
 fn check_modes(modes_of: Modes) {
     use StageMode::{Off, On, Unknown};
     for (api, setting, want) in [
         (Api::Metal, FastMath::Off, modes(Off, On)),
         (Api::Metal, FastMath::On, modes(On, On)),
-        (Api::Vulkan, FastMath::Off, modes(Off, Off)),
-        (Api::Vulkan, FastMath::On, modes(Off, Off)),
+        (Api::Vulkan, FastMath::Off, modes(Off, On)),
+        (Api::Vulkan, FastMath::On, modes(On, On)),
         (Api::Dx12, FastMath::Off, modes(Off, On)),
         (Api::Dx12, FastMath::On, modes(On, On)),
         (Api::Webgpu, FastMath::On, modes(Unknown, Unknown)),
@@ -105,8 +105,9 @@ validation::negative_control!(
 /// The path under test, or a control's broken one.
 type PathOf = fn(wgpu::Backend, FastMath) -> Result<(Path, StageMode), ComputeError>;
 
-/// Metal off is the passthrough, compiled off; DX12 off is the HLSL path, compiled off; Metal on, DX12 on and Vulkan
-/// are wgpu's own path, Vulkan compiled off; another backend has no path. The features are the passthrough's on Metal
+/// Metal off is the passthrough, compiled off; DX12 off is the HLSL path, compiled off; Vulkan off is wgpu's path on
+/// the module with correctly rounded divisions, compiled off; Metal on, DX12 on and Vulkan on are wgpu's own path,
+/// compiled on; another backend has no path. The features are the passthrough's on Metal
 /// and DX12 and none elsewhere.
 fn check_paths(path_of: PathOf) {
     use StageMode::{Off, On};
@@ -117,8 +118,8 @@ fn check_paths(path_of: PathOf) {
             (Path::Passthrough, Off),
         ),
         (wgpu::Backend::Metal, FastMath::On, (Path::Wgpu, On)),
-        (wgpu::Backend::Vulkan, FastMath::Off, (Path::Wgpu, Off)),
-        (wgpu::Backend::Vulkan, FastMath::On, (Path::Wgpu, Off)),
+        (wgpu::Backend::Vulkan, FastMath::Off, (Path::Strict, Off)),
+        (wgpu::Backend::Vulkan, FastMath::On, (Path::Wgpu, On)),
         (wgpu::Backend::Dx12, FastMath::Off, (Path::Hlsl, Off)),
         (wgpu::Backend::Dx12, FastMath::On, (Path::Wgpu, On)),
     ] {
@@ -679,6 +680,274 @@ validation::negative_control!(
             );
         }
         map
+    })
+);
+
+/// Whether `principia_div` rewrites the division: `a` and `b` normal, and the driver's quotient `h` normal with room
+/// for three floats (exponent field 4 to 252).
+fn in_domain(a: f32, b: f32, h: f32) -> bool {
+    let normal = |v: f32| (0x0080_0000..=0x7f7f_ffff).contains(&(v.to_bits() & 0x7fff_ffff));
+    normal(a) && normal(b) && (0x0200_0000..=0x7e00_0000).contains(&(h.to_bits() & 0x7fff_ffff))
+}
+
+/// `principia_div` in `division.rs`, line for line on the CPU: `base` is the driver's quotient.
+fn model_division(a: f32, b: f32, base: &dyn Fn(f32, f32) -> f32) -> f32 {
+    let h = base(a, b);
+    let (ab, bb, hb) = (
+        a.to_bits() & 0x7fff_ffff,
+        b.to_bits() & 0x7fff_ffff,
+        h.to_bits() & 0x7fff_ffff,
+    );
+    let inside = (0x0080_0000..=0x7f7f_ffff).contains(&ab)
+        && (0x0080_0000..=0x7f7f_ffff).contains(&bb)
+        && (0x0200_0000..=0x7e00_0000).contains(&hb);
+    // The shader's arithmetic wraps where a step's operands are nonsense (outside the domain), and so does this.
+    let mut q = hb;
+    for _ in 0..3 {
+        let significand = |bits: u32| (bits & 0x7f_ffff) | 0x80_0000;
+        let (qm, xm, ym) = (significand(q), significand(ab), significand(bb));
+        let shift = ((ab >> 23) as i32 - (q >> 23) as i32 - (bb >> 23) as i32 + 150) as u32;
+        let r = xm.wrapping_shl(shift).wrapping_sub(qm.wrapping_mul(ym)) as i32;
+        let m = ym as i32;
+        let up = r.wrapping_mul(2) > m;
+        let dn = r.wrapping_mul(if qm == 0x80_0000 { -4 } else { -2 }) > m;
+        q = if up {
+            q.wrapping_add(1)
+        } else if dn {
+            q.wrapping_sub(1)
+        } else {
+            q
+        };
+    }
+    let sign = (a.to_bits() ^ b.to_bits()) & 0x8000_0000;
+    if inside {
+        f32::from_bits(q | sign)
+    } else {
+        h
+    }
+}
+
+/// The IEEE quotient moved by `k` floats in magnitude: a driver `k` ulp off, never past zero or infinity.
+fn driver_off_by(k: i32) -> impl Fn(f32, f32) -> f32 {
+    move |a, b| {
+        let h = a / b;
+        if !h.is_normal() {
+            return h;
+        }
+        let magnitude = (h.to_bits() & 0x7fff_ffff).wrapping_add_signed(k);
+        f32::from_bits(magnitude | (h.to_bits() & 0x8000_0000))
+    }
+}
+
+/// The inputs the division is held to: the probe's `(x + 0.5) / 255` and small-integer quotients, random normal
+/// operands of either sign (exponents within 2^±50, and within 2^±120 so the domain's edge is met), quotients on a
+/// binade's edge, quotients within a few `2^-25` ulp of a midpoint, and operands outside the domain: zeros, subnormals,
+/// infinities, NaN, the extremes.
+fn division_inputs() -> Vec<(f32, f32)> {
+    let mut all = Vec::new();
+    for x in 0..256u32 {
+        all.push((x as f32 + 0.5, 255.0));
+    }
+    for k in 0..128u32 {
+        for d in (1..=255u32).step_by(2) {
+            all.push((k as f32 + 0.5, d as f32));
+            all.push((k as f32 + 1.0, d as f32));
+        }
+    }
+    let mut s = 0x0A44_D1F1_DE5E_ED01_u64;
+    let mut next = move || {
+        s ^= s >> 12;
+        s ^= s << 25;
+        s ^= s >> 27;
+        s.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    };
+    let operand = |next: &mut dyn FnMut() -> u64, spread: u64| {
+        let r = next();
+        let sign = ((r >> 63) as u32) << 31;
+        let exp = (127 - spread as u32 + ((r >> 40) % (2 * spread + 1)) as u32) << 23;
+        f32::from_bits(sign | exp | (r as u32 & 0x007F_FFFF))
+    };
+    for spread in [50, 120] {
+        for _ in 0..30_000 {
+            all.push((operand(&mut next, spread), operand(&mut next, spread)));
+        }
+    }
+    let neighbours =
+        |v: f32| (-2..=2).map(move |d: i32| f32::from_bits(v.to_bits().wrapping_add_signed(d)));
+    for _ in 0..4_000 {
+        let b = operand(&mut next, 20).abs();
+        for n in -3..=3 {
+            let target = (2.0f64.powi(n) * f64::from(b)) as f32;
+            all.extend(neighbours(target).map(|a| (a, b)));
+        }
+        let q = f32::from_bits(0x3f80_0000 | (next() as u32 & 0x007f_ffff));
+        let mid = (f64::from(q) + f64::from(f32::from_bits(q.to_bits() + 1))) / 2.0;
+        all.extend(neighbours((mid * f64::from(b)) as f32).map(|a| (a, b)));
+    }
+    let special = [
+        0.0,
+        -0.0,
+        1.0e-40,
+        -1.0e-40,
+        f32::MIN_POSITIVE,
+        f32::from_bits(0x0080_0001),
+        f32::from_bits(0x3f7f_ffff),
+        1.0,
+        3.0,
+        f32::from_bits(0x7f7f_ffff),
+        f32::MAX,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NAN,
+        -3.0,
+    ];
+    for a in special {
+        for b in special {
+            all.push((a, b));
+        }
+    }
+    all
+}
+
+fn same_quotient(got: f32, want: f32) -> bool {
+    got.to_bits() == want.to_bits() || (got.is_nan() && want.is_nan())
+}
+
+/// Criterion, written before the run: with the driver's quotient `k` floats off, for every `k` in `range`, the helper
+/// returns the CPU's IEEE quotient bit for bit on every input inside the domain, and, outside it, the driver's quotient
+/// unchanged, whatever that is. The 2.5 ulp Vulkan allows is within three floats, so `-3..=3` is the claim.
+fn check_division(range: std::ops::RangeInclusive<i32>) {
+    let inputs = division_inputs();
+    for k in range {
+        let driver = driver_off_by(k);
+        let mut inside = 0;
+        for &(a, b) in &inputs {
+            let got = model_division(a, b, &driver);
+            if in_domain(a, b, driver(a, b)) {
+                inside += 1;
+                assert!(
+                    same_quotient(got, a / b),
+                    "the helper's quotient is not the correctly rounded one: {a:e} / {b:e} with the driver {k} off gives {got:e} (bits {:#x}), the CPU's {:e} (bits {:#x})",
+                    got.to_bits(),
+                    a / b,
+                    (a / b).to_bits()
+                );
+            } else {
+                assert!(
+                    same_quotient(got, driver(a, b)),
+                    "outside the domain the helper does not return the driver's quotient: {a:e} / {b:e} gives {got:e}"
+                );
+            }
+        }
+        assert!(
+            inside > inputs.len() / 2,
+            "the inputs are mostly outside the domain: {inside} of {}",
+            inputs.len()
+        );
+    }
+}
+
+#[test]
+fn compute_entry_division_is_correctly_rounded() {
+    check_division(-3..=3);
+}
+
+validation::negative_control!(
+    compute_entry_division_is_correctly_rounded,
+    "a driver four floats off, past the three steps' reach",
+    expected = "the helper's quotient is not the correctly rounded one",
+    check_division(4..=4)
+);
+
+/// Float and integer divisions in a function, an entry point, an `if`, a loop's body and its `continuing`, a compound
+/// assignment, and a vector by a scalar and a scalar by a vector.
+const DIVISIONS: &str = r"
+@group(0) @binding(0) var<storage, read_write> out: array<f32>;
+fn twice(a: f32, b: f32) -> f32 { return (a / b) / b; }
+@compute @workgroup_size(1)
+fn divisions(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    let a = f32(i) + 1.5;
+    var s = a / 3.0;
+    s /= f32(i + 2u);
+    let v = vec3<f32>(a, 2.0, 3.0) / vec3<f32>(5.0, 7.0, 11.0);
+    let w = vec2<f32>(a, 1.0) / a;
+    let u = a / vec4<f32>(1.0, 2.0, 4.0, 8.0);
+    let n = i / 3u + u32(i32(i) / 2);
+    if (i > 0u) { s = s + twice(a, 9.0); }
+    var k = 0u;
+    loop {
+        if (k >= 2u) { break; }
+        s = s + f32(k) / a;
+        continuing { k = k + 1u; s = s / 2.0; }
+    }
+    out[i] = s + v.x + w.y + u.w + f32(n);
+}
+";
+
+/// The f32 divisions in [`DIVISIONS`]: `a / 3.0`, `s /= …`, vec3 by vec3, vec2 by scalar, scalar by vec4, `twice`'s two,
+/// the loop's `f32(k) / a` and its `continuing`'s `s / 2.0`.
+const FLOAT_DIVISIONS: usize = 9;
+
+type Rewrite = fn(&str) -> Result<division::Strict, ComputeError>;
+
+/// Criterion, written before the run: of the module's f32 divisions, all `FLOAT_DIVISIONS` are replaced and none is
+/// left outside the helpers, the two integer divisions stay, and the module validates.
+fn check_rewrite(rewrite: Rewrite) {
+    let original = naga::front::wgsl::parse_str(DIVISIONS).expect("the probe parses");
+    assert_eq!(
+        division::float_divisions_left(&original),
+        FLOAT_DIVISIONS,
+        "the probe's float divisions are not the ones counted"
+    );
+    let strict = rewrite(DIVISIONS).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        division::float_divisions_left(&strict.module),
+        0,
+        "float divisions remain outside the helpers"
+    );
+    assert_eq!(
+        strict.divisions, FLOAT_DIVISIONS,
+        "the rewrite counted the wrong number"
+    );
+    let integer = |m: &naga::Module| {
+        m.entry_points[0]
+            .function
+            .expressions
+            .iter()
+            .filter(|(_, e)| {
+                matches!(
+                    e,
+                    naga::Expression::Binary {
+                        op: naga::BinaryOperator::Divide,
+                        ..
+                    }
+                )
+            })
+            .count()
+    };
+    assert_eq!(
+        integer(&strict.module),
+        2,
+        "an integer division was rewritten"
+    );
+}
+
+#[test]
+fn compute_entry_division_rewrite() {
+    check_rewrite(division::strict_divisions);
+}
+
+validation::negative_control!(
+    compute_entry_division_rewrite,
+    "a rewrite that leaves the module as parsed",
+    expected = "float divisions remain outside the helpers",
+    check_rewrite(|wgsl| {
+        let source = format!("{wgsl}\n");
+        Ok(division::Strict {
+            module: naga::front::wgsl::parse_str(&source).expect("parses"),
+            divisions: FLOAT_DIVISIONS,
+        })
     })
 );
 

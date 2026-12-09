@@ -19,7 +19,7 @@ serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 # translator at its version, for the MSL it compiles with fast-math off and loads through wgpu's passthrough on Metal,
 # and the HLSL it compiles with IEEE strictness and loads through the passthrough on DX12;
 # pollster to read wgpu's error scope.
-wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "vulkan"] }
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "naga-ir", "metal", "vulkan"] }
 naga = { version = "30", features = ["wgsl-in", "msl-out", "hlsl-out"] }
 pollster = "1"
 # The CPU worker pool (`pool`, TASK-M3-20): a rayon pool of its own, sized from the cores less a reserve
