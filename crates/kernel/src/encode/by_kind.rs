@@ -102,7 +102,8 @@ use crate::chart::invariant::{l_max, InvariantChart, InvariantLE, InvariantLK, W
 use crate::chart::mixed::{Coordinate, Quantity};
 use crate::chart::warp::AxisWarp;
 use crate::chart::{
-    ChartDecode, Constraint, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody,
+    ChartDecode, Constraint, Latent, MassRatio, MassSimplex, Mixed, ShapeMap, ShapeSphere,
+    ThirdBody,
 };
 use crate::decode::config::{self, Config};
 use crate::decode::descriptor::pi_image;
@@ -779,6 +780,28 @@ impl<P: Copy> ByKind for ThirdBody<P> {
     {
         let w = <R as From<P>>::from;
         let p = crate::chart::third_body::plane_at(&e.canonical.ic);
+        let at = |k: usize| {
+            let h = w(self.half[k]);
+            Coord::At((p[k] - (w(self.centre[k]) - h)) / (h + h))
+        };
+        [at(0), at(1)]
+    }
+}
+
+/// The mass-ratio plane: both axes kind 2 in the mass block, the state's `log₁₀(m₁/m₀)` and `log₁₀(m₂/m₀)`
+/// (`crate::chart::mass_ratio::axes_of`) through the window's affine map. The held position and speed fractions are
+/// [`encode_into`]'s comparison.
+impl<P: Copy> ByKind for MassRatio<P>
+where
+    f64: From<P>,
+{
+    fn coords<S, R>(&self, e: &Encoded<R>) -> [Coord<R>; 2]
+    where
+        S: Selection,
+        R: LinkReal + PayloadReal + From<P>,
+    {
+        let w = <R as From<P>>::from;
+        let p = crate::chart::mass_ratio::axes_of(e.canonical.ic.m);
         let at = |k: usize| {
             let h = w(self.half[k]);
             Coord::At((p[k] - (w(self.centre[k]) - h)) / (h + h))

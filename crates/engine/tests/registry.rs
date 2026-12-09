@@ -642,6 +642,11 @@ fn region_d() -> kernel::chart::ThirdBody<f64> {
     RegionD::equal(Velocities::Eq3).chart()
 }
 
+/// The extreme-mass-ratio preset's chart, over its window `[−6, 0]²`.
+fn mass_ratio() -> kernel::chart::MassRatio<f64> {
+    engine::chart_authoring::mass_ratio::MassRatioPreset::default().chart()
+}
+
 // ── pairs_match_descriptors ──────────────────────────────────────────────────────────────────────────────────────
 
 /// The virial pair `(α, Q)` at a held `L_z ≠ 0`, over an asked range with a bottom above 0.
@@ -679,6 +684,7 @@ fn declared_kinds(name: &str, h: &str) -> [Option<engine::chart_authoring::AxisK
         "MassSimplex" => charts::mass_simplex::<f64>().descriptor(),
         "Mixed" => mixed().descriptor(),
         "ThirdBody" => region_d().descriptor(),
+        "MassRatio" => mass_ratio().descriptor(),
         other => panic!("{other}: no descriptor"),
     };
     d.axes.map(|a| a.kind())
@@ -1048,7 +1054,7 @@ impl Case {
 }
 
 /// Every case: the table each later row with an inverse adds to (§ 12, `round_trip_complete`).
-const CASES: [Case; 30] = [
+const CASES: [Case; 32] = [
     Case::Row("z_α", Holds::Controls(&[0])),
     Case::Row("z_β", Holds::Controls(&[1])),
     Case::Row("z_q0", Holds::Controls(&[2])),
@@ -1079,6 +1085,8 @@ const CASES: [Case; 30] = [
     Case::Pair("y = (1 − x)·v", "MassSimplex", PairAxis::V),
     Case::Pair("ξ", "ThirdBody", PairAxis::U),
     Case::Pair("η", "ThirdBody", PairAxis::V),
+    Case::Pair("log₁₀ m₁/m₀", "MassRatio", PairAxis::U),
+    Case::Pair("log₁₀ m₂/m₀", "MassRatio", PairAxis::V),
 ];
 
 /// How a case is broken, for the controls.
@@ -1284,6 +1292,7 @@ fn run_case(registry: &Registry, case: Case, m: Mutation) -> Result<(f64, f64), 
             "EuclidPlane" => pair_round_trip(&charts::euclid_plane::<f64>(), axis, m),
             "MassSimplex" => pair_round_trip(&charts::mass_simplex::<f64>(), axis, m),
             "ThirdBody" => pair_round_trip(&region_d(), axis, m),
+            "MassRatio" => pair_round_trip(&mass_ratio(), axis, m),
             other => Err(format!("{other}: no round trip")),
         },
     }
@@ -1787,4 +1796,53 @@ negative_control!(
     "the guard off: a registered pair is taken whatever its spec says",
     expected = "dropping what the spec says",
     check_registered_kept(false)
+);
+
+/// The extreme-mass-ratio preset: its window `[−6, 0]²` in `log₁₀` of both mass ratios, its held start and the two
+/// Bengochea points inside it, their decoded masses the papers' to 16 ε. Criteria, written before the run. Control: a
+/// window cut at `−5`, which leaves 2013's lighter point (`−4.013`) inside but the six-decade claim false.
+fn check_mass_ratio_preset(lowest: f64) {
+    use engine::chart_authoring::mass_ratio::MassRatioPreset;
+    use kernel::chart::ChartDecode;
+    let p = MassRatioPreset::default();
+    let c = p.chart();
+    assert_eq!(c.name(), "MassRatio");
+    assert_eq!(p.pos, [-0.5, 2.0], "the held start's position");
+    assert_eq!(p.spin, [1.0, 1.0], "the held start's speed fractions");
+    for k in 0..2 {
+        let (lo, hi) = (c.centre[k] - c.half[k], c.centre[k] + c.half[k]);
+        assert_eq!(hi, 0.0, "the window's top is equal masses");
+        assert_eq!(lo, lowest, "the window holds six decades, not {}", -lo);
+    }
+    for (point, want) in p
+        .bengochea()
+        .into_iter()
+        .zip([[3.5e-4, 3.5e-4], [3.5e-4, 9.7e-5]])
+    {
+        let u = (point[0] - (c.centre[0] - c.half[0])) / (2.0 * c.half[0]);
+        let v = (point[1] - (c.centre[1] - c.half[1])) / (2.0 * c.half[1]);
+        assert!(
+            (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v),
+            "{point:?} is outside the window"
+        );
+        let ic = c.decode_at::<Defaults, f64>(u, v).ic;
+        for (got, w) in [ic.m[1] / ic.m[0], ic.m[2] / ic.m[0]].into_iter().zip(want) {
+            assert!(
+                (got / w - 1.0).abs() <= 16.0 * f64::EPSILON,
+                "Bengochea's ratio {w:e} decodes to {got:e}"
+            );
+        }
+    }
+}
+
+#[test]
+fn mass_ratio_preset() {
+    check_mass_ratio_preset(-6.0);
+}
+
+negative_control!(
+    mass_ratio_preset,
+    "a window cut at five decades",
+    expected = "the window holds six decades",
+    check_mass_ratio_preset(-5.0)
 );

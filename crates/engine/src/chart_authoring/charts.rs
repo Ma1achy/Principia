@@ -29,8 +29,8 @@ use kernel::chart::mixed::{Coordinate, Quantity};
 use kernel::chart::physical::{AxisE, AxisK, AxisKE, AxisLz, AxisVirial, EnergyAxis};
 use kernel::chart::{
     BlockTouch, Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane, FixedK,
-    InvariantLE, InvariantLK, Latent, Mapped, MassSimplex, Mixed, MixedEnergy, MixedMassRatio,
-    ShapeMap, ShapeSphere, SystemImage, ThirdBody,
+    InvariantLE, InvariantLK, Latent, Mapped, MassRatio, MassSimplex, Mixed, MixedEnergy,
+    MixedMassRatio, ShapeMap, ShapeSphere, SystemImage, ThirdBody,
 };
 
 use super::axis::{
@@ -268,6 +268,36 @@ where
             ],
             slice: frozen(|c| Block::of(c) != Block::Config),
             conventions: vec![],
+            system_image: SystemImage::Bijective,
+            has_feasibility_boundary: false,
+            coupling: Coupling::none(),
+            annotation: false,
+        }
+    }
+}
+
+impl<P> Authored for MassRatio<P>
+where
+    MassRatio<P>: Chart,
+{
+    /// `log₁₀(m₁/m₀)` and `log₁₀(m₂/m₀)`, kind 2 in the mass block, each the other's residual; body 2's position and
+    /// the speed fractions held. Bijective: the masses are the axes, and every finite pair is a system.
+    fn descriptor(&self) -> ChartDescriptor {
+        let other = Residual {
+            pins: 0,
+            statement: "the mass block's other DOF is the chart's other axis",
+        };
+        ChartDescriptor {
+            axes: [
+                AxisDescriptor::derived("log₁₀ m₁/m₀", Block::Mass, None, other),
+                AxisDescriptor::derived("log₁₀ m₂/m₀", Block::Mass, None, other),
+            ],
+            slice: frozen(|c| Block::of(c) != Block::Mass),
+            conventions: vec![Convention {
+                block: Block::Momentum,
+                pins: Block::Momentum.dof(),
+                statement: "body 0 at rest, bodies 1 and 2 on the circular orbit each would have about body 0 alone",
+            }],
             system_image: SystemImage::Bijective,
             has_feasibility_boundary: false,
             coupling: Coupling::none(),

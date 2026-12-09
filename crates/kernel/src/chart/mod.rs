@@ -84,6 +84,7 @@ pub mod invariant;
 pub mod latent;
 #[cfg(not(target_arch = "spirv"))]
 pub mod lock_solve;
+pub mod mass_ratio;
 pub mod mass_simplex;
 pub mod mixed;
 #[cfg(not(target_arch = "spirv"))]
@@ -111,6 +112,7 @@ pub use energy::{Mapped, Mapping};
 pub use fixed_k::FixedK;
 pub use invariant::{InvariantLE, InvariantLK};
 pub use latent::Latent;
+pub use mass_ratio::MassRatio;
 pub use mass_simplex::MassSimplex;
 pub use mixed::Mixed;
 pub use physical::{MixedEnergy, MixedMassRatio};
