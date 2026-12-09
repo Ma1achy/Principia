@@ -188,6 +188,18 @@ false positive fires at any `tau` up to 1.353e-02 (one bound trajectory sets tha
 escaper's firing threshold to the first false positive, is 1.08× pooled. `tau` stays provisional at `1e-3` until the
 owner settles it.
 
+**Why 383× became 1.08× (measured, `cargo run --release -p validation --example tau_gap_why`).** Three separate things.
+The 383× came from the reference's fixed-step leapfrog: it loses total energy on close passes, and those escapers get
+chords of 1e-5 to 1e-3 that a conserving integrator never produces; rebuilt with the same step the median ratio is
+3.5× at `n = 16` and shrinks as the step is halved. The claim's own statistic, with an accurate integrator, is 1.9× on
+the config chart. The gate's 1.08× is a different statistic again: the median escaper's least armed chord, pooled as
+the largest `L` over the smallest `U` across slices. Per slice the gap is 2.7×, and `U` is the single least wrong-firing
+chord of the sample, so it falls as the pixel count grows (about N^-0.7). Requiring the farthest body to be at least
+three pair separations out lifts `U` by 60× on the config chart and 7× in `deep interior`, so `U` is set by close,
+still-hierarchical encounters, not by settled bound runs. Judging at `T_h` instead of `1.5 H` closes the gap, because
+late escapes are then labelled bound by check 2. No single `tau` separates the classes cleanly by `H`; `1e-2` has no
+false positive on the three recorded slices and recall of 0.81 (config) and 0.47 (`deep interior`).
+
 ### 2.3 The 96.3% recall is the right failure direction
 
 ~4% of genuine escapes have not settled enough to fire by `t = 30`. They fire later. **Late rather

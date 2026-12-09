@@ -7,13 +7,25 @@
 //! - `escape_burrau_label_band`: the Burrau label's firing time against `tau`, as the PR reports it: 157.6 of S&P's
 //!   units at `1e-3`, in `[50, 100]` at `3e-3`, naming the lightest body. Control: `2e-3`, which fires at 123.
 //!
+//! - `escape_study_runs_with_is_the_gates`: `tau_gap::runs_with` at the gate's judged time and truth is `runs`, edge for
+//!   edge, and a judged time before the first mark changes the edges. Control: that time.
+//! - `escape_study_region_d_is_the_lens_at_rest`: region D's pixels are exactly the lens's, at equal masses and zero
+//!   momenta. Control: the unmasked window.
+//! - `escape_study_reference_decode_is_not_the_default_links`: `config stability`'s slots decoded as the reference
+//!   decodes them give other masses than under the default links, and sum to 1. Control: the default-links population
+//!   against itself.
+//!
 //! **Domain**: f64, Heggie × RK4 as the field backend marches it; the population measurements are the gates'
 //! (`cargo xtask gate tau-gap`, `escape-revalidation`, `escape-precision`, `escape-window-ladder`).
 
+use validation::escape_checks::gate::Marched;
 use validation::escape_checks::march;
 use validation::escape_checks::replay::{self, Rule};
 use validation::escape_checks::revalidation::{self, burrau_firing};
-use validation::escape_checks::{config_stability, GroundTruthOccupant};
+use validation::escape_checks::tau_gap;
+use validation::escape_checks::{
+    check2, config_stability, config_stability_glsl, region_d, GroundTruthOccupant, Population,
+};
 use validation::ground_truth::tiers::BURRAU_WINDOW;
 use validation::negative_control;
 
@@ -104,4 +116,142 @@ negative_control!(
     "tau 2e-3 fires at 123",
     expected = "outside",
     check_band(2e-3)
+);
+
+/// One `config stability` pixel marched to a short harness horizon, as a one-pixel population.
+fn one_pixel() -> Marched {
+    let pop = config_stability(16, 50.0);
+    let steps = 60_000;
+    let run = march::march_past::<GroundTruthOccupant>(&pop.ics[104], &pop.keys[104], steps);
+    Marched {
+        pop: Population {
+            ics: vec![pop.ics[104]],
+            keys: vec![pop.keys[104]],
+            scale: vec![pop.scale[104]],
+            harness_steps: vec![steps],
+            skipped: Vec::new(),
+            ..pop
+        },
+        runs: vec![run],
+        buffer_untouched: true,
+    }
+}
+
+fn same_edges(a: &[tau_gap::RunGap], b: &[tau_gap::RunGap]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x.truth == y.truth
+                && x.fires_above.to_bits() == y.fires_above.to_bits()
+                && x.wrong_above.to_bits() == y.wrong_above.to_bits()
+        })
+}
+
+fn check_runs_with(fraction: f64) {
+    let m = one_pixel();
+    let w = Rule::register().window;
+    let gate = tau_gap::runs(&m, w);
+    let again = tau_gap::runs_with(
+        &m,
+        w,
+        |i| fraction * m.pop.harness_horizon(i),
+        |_, r| check2::truth(r),
+    );
+    println!("judged at {fraction} of the harness horizon: {again:?} against the gate's {gate:?}");
+    assert!(
+        same_edges(&gate, &again),
+        "runs_with at {fraction} of the harness horizon is not the gate's runs"
+    );
+}
+
+#[test]
+fn escape_study_runs_with_is_the_gates() {
+    check_runs_with(0.5);
+}
+
+negative_control!(
+    escape_study_runs_with_is_the_gates,
+    "a judged time before the first window mark leaves every edge infinite",
+    expected = "is not the gate's runs",
+    check_runs_with(1e-5)
+);
+
+fn check_region_d(masked: bool) {
+    let n = 8;
+    let pop = region_d(n, 50.0, 1e-3);
+    let top = 3f64.sqrt() / 2.0;
+    let expected = (0..n * n)
+        .filter(|i| {
+            let at = |k: usize, half: f64| half * (2.0 * k as f64 + 1.0) / n as f64;
+            let (xi, eta) = (at(i % n, 0.25), at(i / n, top / 2.0));
+            !masked || (xi + 0.5).powi(2) + eta * eta <= 1.0
+        })
+        .count();
+    assert_eq!(
+        pop.ics.len(),
+        expected,
+        "region D keeps {} pixels, the lens's window holds {expected}",
+        pop.ics.len()
+    );
+    for ic in &pop.ics {
+        assert!(
+            ic.m.iter().all(|m| (m - 1.0 / 3.0).abs() < 1e-12),
+            "equal masses: {:?}",
+            ic.m
+        );
+        assert!(
+            ic.p.iter().flatten().all(|&p| p == 0.0),
+            "exact rest: {:?}",
+            ic.p
+        );
+    }
+}
+
+#[test]
+fn escape_study_region_d_is_the_lens_at_rest() {
+    check_region_d(true);
+}
+
+negative_control!(
+    escape_study_region_d_is_the_lens_at_rest,
+    "the unmasked window holds pixels outside the lens",
+    expected = "region D keeps",
+    check_region_d(false)
+);
+
+fn check_reference_decode(against_default_links: bool) {
+    let default = config_stability(4, 50.0);
+    let other = if against_default_links {
+        config_stability(4, 50.0)
+    } else {
+        config_stability_glsl(4, 50.0, 0.005)
+    };
+    assert_eq!(default.ics.len(), other.ics.len());
+    for ic in &other.ics {
+        assert!(
+            (ic.m.iter().sum::<f64>() - 1.0).abs() < 1e-12,
+            "masses sum to 1"
+        );
+    }
+    let far = default
+        .ics
+        .iter()
+        .zip(&other.ics)
+        .map(|(a, b)| (a.m[1] - b.m[1]).abs())
+        .fold(0.0, f64::max);
+    assert!(
+        far > 1e-2,
+        "the two decodes agree on the masses (largest difference {far:e})"
+    );
+}
+
+#[test]
+fn escape_study_reference_decode_is_not_the_default_links() {
+    check_reference_decode(false);
+}
+
+negative_control!(
+    escape_study_reference_decode_is_not_the_default_links,
+    "the default links against themselves agree",
+    expected = "the two decodes agree",
+    check_reference_decode(true)
 );
