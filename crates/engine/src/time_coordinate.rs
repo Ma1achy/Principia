@@ -54,6 +54,10 @@ pub enum TimeRefused {
     NoDirection,
     /// A stop index past the record's `u32`.
     Index { k: u64 },
+    /// Both screen axes are time axes: a chart has at most one.
+    TwoTimeAxes,
+    /// A colour range recomputed per frame asked of a view with a time axis: one window serves all its rows.
+    PerFrameRange,
     /// The grid or the trajectory refused.
     Grid(Refused),
 }
@@ -107,6 +111,27 @@ pub struct TimedPlane {
     pub plane: Plane,
     /// Time, the last coordinate.
     pub time: TimeCoordinate,
+}
+
+/// How a colour range is chosen across a chart's rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangePolicy {
+    /// One window, fixed over every row of the chart whatever the view shows of it.
+    Frozen,
+    /// A window recomputed each frame from what that frame shows.
+    PerFrame,
+}
+
+/// The one window over `rows`: the least and greatest value over every row, NaN skipped, or `None` where there is none.
+/// A time-axis chart's colour range: the same for every row, so a pan or zoom along time moves no colour.
+pub fn frozen_window<'a>(rows: impl IntoIterator<Item = &'a f64>) -> Option<[f64; 2]> {
+    rows.into_iter()
+        .copied()
+        .filter(|x| !x.is_nan())
+        .fold(None, |w, x| match w {
+            None => Some([x, x]),
+            Some([lo, hi]) => Some([lo.min(x), hi.max(x)]),
+        })
 }
 
 /// A zoom's result: the view, and where the zoom floored at one boundary, the floor's reason.
@@ -232,6 +257,12 @@ impl TimeCoordinate {
     }
 }
 
+/// The sync grid's quantum `Δ_sync`, the register's: the regularised default occupant's boundary spacing, and the
+/// grid its playhead's boundary is read on.
+pub fn sync_quantum() -> f64 {
+    kernel::regularisation::sync::delta_sync::<f64>()
+}
+
 /// The least macro-step count `m` whose march ends on the sync boundary `j` under an occupant that owns its time
 /// mapping: macro-step `m` lands on the latest sync boundary at or before `m·dt_macro`
 /// (`kernel::regularisation::sync::boundary_of_step`, at the march's f32), so the wrapper's stop for a row that reads
@@ -274,12 +305,53 @@ impl TimedPlane {
 
     /// The time axis at its home extent on `axis`: the playhead at `T/2`, `axis`'s column `e_t` of unit length, its
     /// latent column zero, and the other axis as it is, so that `axis` spans `[0, T]` exactly.
-    pub fn home_time_axis(&self, axis: Axis) -> Self {
+    /// Refused with [`TimeRefused::TwoTimeAxes`] where the other axis is one already.
+    pub fn home_time_axis(&self, axis: Axis) -> Result<Self, TimeRefused> {
         let mut view = self.clone();
         *view.latent_column_mut(axis) = [0.0; 8];
         view.time.column[axis.index()] = 1.0;
         view.time.playhead = 0.5 * self.time.horizon;
-        view
+        view.validate()?;
+        Ok(view)
+    }
+
+    /// Whether screen axis `axis` is a time axis: its latent column is zero and its time part is not, so every pixel
+    /// along its other screen direction reads one start, a column one trajectory.
+    pub fn is_time_axis(&self, axis: Axis) -> bool {
+        self.time.column[axis.index()] != 0.0 && self.latent_column(axis).iter().all(|&x| x == 0.0)
+    }
+
+    /// The number of time axes: 0 for a view tilted short of 90° or not at all, 1 for a time-axis chart.
+    pub fn time_axes(&self) -> usize {
+        [Axis::Horizontal, Axis::Vertical]
+            .into_iter()
+            .filter(|&a| self.is_time_axis(a))
+            .count()
+    }
+
+    /// `Ok` where the chart has at most one time axis, [`TimeRefused::TwoTimeAxes`] otherwise.
+    pub fn validate(&self) -> Result<(), TimeRefused> {
+        match self.time_axes() > 1 {
+            true => Err(TimeRefused::TwoTimeAxes),
+            false => Ok(()),
+        }
+    }
+
+    /// The colour range policy the view allows for `asked`: a view with a time axis takes one window over all its rows,
+    /// so [`RangePolicy::PerFrame`] is refused there; a view with none takes either.
+    pub fn range_policy(&self, asked: RangePolicy) -> Result<RangePolicy, TimeRefused> {
+        match (asked, self.time_axes()) {
+            (RangePolicy::PerFrame, n) if n > 0 => Err(TimeRefused::PerFrameRange),
+            _ => Ok(asked),
+        }
+    }
+
+    /// The coordinates of one jittered copy of the pixel `(s, u)`: the latent point at the screen point moved by
+    /// `offset`, and the time at `(s, u)` itself. A copy samples the IC coordinate alone, on whichever screen axis it
+    /// lies; time has no anti-aliasing (§ 18.2), so no offset reaches it however far the view leans toward time. Don't
+    /// move the time with the screen point: a copy's row would shift to another boundary.
+    pub fn copy_coordinates(&self, s: f64, u: f64, offset: [f64; 2]) -> (Latent, f64) {
+        (self.point(s + offset[0], u + offset[1]), self.time_at(s, u))
     }
 
     fn latent_column(&self, axis: Axis) -> &Latent {
@@ -323,6 +395,7 @@ impl TimedPlane {
         let q = view.latent_column_mut(axis);
         *q = q.map(|x| c * x);
         view.time.column[axis.index()] = s * length;
+        view.validate()?;
         Ok(view)
     }
 
