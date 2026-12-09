@@ -283,7 +283,6 @@ only integrates the starting systems the CPU hands it.
 - Tier B and Tier N: integer fields exact, continuous values within measured native-wgpu tolerances (TASK-M4-04)
 - Flat-grid compute: in-kernel decode from chart uniforms, one workgroup per quad, an in-place march (TASK-M4-05)
 - The baked compute variants: regularisation × stepper × FTLE, each its own precompiled module loaded on first use, every pair on the GPU, with copy_index a uniform (TASK-M4-06)
-- The precompile rule and the bounded monomorphisation set (TASK-M4-07)
 - The sim key, the render key and resolve() (TASK-M4-08)
 - Bounded dispatch: chunked marches that return before a watchdog (TASK-M4-09)
 - The fixed-timestep frame loop over the flat grid (TASK-M4-10)
@@ -347,11 +346,11 @@ table.
 - Loop hygiene: never wait, per-frame scheduler budget, background priority, backgrounding, queue depth (TASK-M5-24)
 - The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25)
 - Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
-- Precompiled pipelines: no compile on the gesture path (TASK-M5-27)
+- No compile on the gesture path: the variant set as built, loaded on first use, and a lint that fails if a gesture handler reaches pipeline creation (TASK-M5-27)
 - The frame record, percentiles and the bounded telemetry file (TASK-M5-28)
 - Tier 3 tile debug shaders and the quad-state transition table (TASK-M5-29). The tile border, texel grid and address
   overlay is built (the vertical slice, as lines of the line engine's overlay pass); the per-quad state shaders and the table are not
-- Membrane audit: QuadReduction is the sole automatic return (TASK-M5-30)
+- A lint holds readbacks to an allow-list: reductions and the live snapshot, hover, and the pulls the user asks for (TASK-M5-30)
 - The uniform echo view (TASK-M5-31)
 - The quadtree past the square: roots tiling the plane, canonical addresses, neighbours across seams, poles and
   folds, scheduling by the union of images, the statistics unchanged (TASK-M8-56)

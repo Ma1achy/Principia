@@ -1321,3 +1321,26 @@ negative_control!(
         check_module_table(&builds)
     }
 );
+
+/// One module is built per integrator variant (regularisation, stepper, shadow), the default pair's entry living in
+/// the base module, and no module more: a variant is keyed by those three alone, so a chart, a link or a threshold
+/// never adds one.
+fn check_one_module_per_variant(modules: usize) {
+    assert_eq!(
+        modules + 1,
+        engine::variants::SurveyVariant::all().len(),
+        "a module is built for something that is not an integrator variant"
+    );
+}
+
+#[test]
+fn build_kernel_builds_one_module_per_integrator_variant() {
+    check_one_module_per_variant(engine::variants::module_builds().len());
+}
+
+negative_control!(
+    build_kernel_builds_one_module_per_integrator_variant,
+    "a module built for each of three charts as well",
+    expected = "a module is built for something that is not an integrator variant",
+    check_one_module_per_variant(engine::variants::module_builds().len() * 3)
+);

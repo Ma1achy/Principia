@@ -187,20 +187,24 @@ one, as the empty word (length 0, no net crossings, a real result) would. `has_w
 
 The responsiveness invariant demands no compilation on the gesture path. Under the substrate split (Part 2) the two sides reach this differently:
 
-- **Compute side — no runtime source compilation exists.** Every `(chart × occupant × tier × links)` variant is monomorphised and compiled to SPIR-V by rust-gpu **at build time**; at runtime "precompile" means only creating the wgpu pipeline *object* from that pre-built SPIR-V (cheap — no source compiler runs). So the gesture-never-reaches-the-compiler invariant is *trivially* true for compute: there is no compute source compiler at runtime to reach. The cost this rule used to manage (runtime WGSL assembly + compile) has moved to **build time**, and reappears there as the **monomorphisation-set question** — which variant combinations to generate ahead of time (a real build-side budget, not a runtime one; bound it to the active/plausible set, not the full cross-product).
+- **Compute side — no runtime source compilation exists.** Every integrator variant is compiled to SPIR-V by rust-gpu **at build time**; at runtime "precompile" means only creating the wgpu pipeline *object* from that pre-built SPIR-V (cheap — no source compiler runs). So the gesture-never-reaches-the-compiler invariant is *trivially* true for compute: there is no compute source compiler at runtime to reach.
+- **The variant set, as built.** One SPIR-V module per integrator variant, keyed by three things and nothing else: the regularisation (none, Aarseth–Zare, Heggie, logH) × the stepper (Kdk, Yoshida-4, Yoshida-6, Rk4) × the Benettin shadow (on or off). That is 20 entries: the 16 shadow-off pairs and the 4 shadow-on pairs (the shadow is marched beside unregularised pairs only; a regularised pair's joint shadow march is not built), 19 of them in a module of their own and the default pair's in the base module. `cargo xtask build-kernel` builds the table (`engine::variants::module_builds`), and the test `build_kernel_builds_one_module_per_integrator_variant` holds the count to the variant type, so a module added for anything else fails it.
+- **The rule that bounds it.** A degree of freedom is baked into a variant only if it changes the instructions the march runs. The chart (`principia_chart_decoder_contract.md`: the CPU decodes every view into records), the links, the thresholds, the wrapper config (`T, dt, N_max, r_*, eps_*`), the ensemble's `copy_index`, the quad's centre and half-width, and every navigation value are records or uniforms, so none of them multiplies the set. The set grows by the implementations of the three slots, additively in each, never as a product with the view. A variant is loaded on first use: its module is read and its pipeline object created the first time a sim key selects it, kept for the session, and never created per chart.
 - **Fragment side — runtime WGSL compilation, as before.** Custom colour occupants and slot changes compile WGSL from source at runtime, so the async / last-valid-fallback machinery below applies **here**.
 
 The rule that keeps the (fragment) precompile set tiny:
 
 > **Anything whose change already costs a re-integration may compile lazily inside that cost. Only changes that must feel instant need precompilation.**
 
-- **Chart switching must be instant** → the compute variant is already built (SPIR-V); create its pipeline object for the *active* (occupant, tier, links) at startup — ~10 objects.
-- **Occupant / tier / link / threshold changes re-integrate anyway** (sim key) → their pipeline-object creation hides inside seconds of sim work; lazy. (No source compile — the SPIR-V already exists.)
+- **Chart switching must be instant** → the chart is in no compute entry, so a chart switch creates no pipeline at all; the active variant's pipeline object is created at startup (one).
+- **Occupant / tier / link / threshold changes re-integrate anyway** (sim key) → the pipeline-object creation for a variant not yet used hides inside seconds of sim work; lazy. (No source compile — the SPIR-V already exists.)
 - **Render presets** precompile (a handful); other slot combinations, all debug views, and all customs **compile WGSL on selection**, async, last-valid fallback (fragment side).
 - **Compositor shaders** always precompiled (fixed WGSL set).
-- **Startup budget:** ~10 compute pipeline objects + ~6 fragment + 3 compositor — precisely the window the spotlight reel covers.
+- **Startup budget:** 1 compute pipeline object (the active variant) + ~6 fragment + 3 compositor — precisely the window the spotlight reel covers.
 
-Tilt, pan, slice, zoom, lock, playhead: **uniform writes only, by construction of Part 3.** A gesture can never reach a compiler — and on the compute side there is no runtime compiler to reach at all.
+Tilt, pan, slice, zoom, lock, playhead: **uniform writes only, by construction of Part 3.** A gesture can never reach a compiler — and on the compute side there is no runtime compiler to reach at all. `cargo xtask lint gesture-compile` holds it: it fails if the call graph of a gesture handler (pan, zoom, tilt, slice, lock, playhead, hover) reaches pipeline or shader-module creation, and prints the chain. The fragment side's creation sits behind the compile worker's queue, not in a gesture's call graph.
+
+The other half of "the GPU does the work" is what comes back: simulation records stay on the device for colouring, and `cargo xtask lint readback` holds every buffer map, mapped range and texture-to-buffer copy in `engine`, `render` and `gui` to an allow-list of the reads the design has (reductions and the live snapshot, the hover and inspector sample, a trace or export the user asks for, a capture the user asks for).
 
 ---
 
