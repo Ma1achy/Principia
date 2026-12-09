@@ -192,6 +192,9 @@ pub mod chart_authoring;
 // pixel's branch, convergence and tag, and the seams: documented in the module itself.
 pub mod chart_batch;
 
+/// The coarse cover of a blend: its decode at each sample, written as the forward table the integrator reads.
+pub mod blend_cover;
+
 /// The chart as a saved record holds it: built in by id, otherwise by its full definition, with the edge kinds.
 pub mod chart_record;
 
