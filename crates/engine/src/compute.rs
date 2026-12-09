@@ -15,8 +15,8 @@
 //!   both (telemetry §5).
 //! - **DX12, setting off:** wgpu compiles HLSL with FXC or DXC, whichever it finds, with language strictness and no
 //!   IEEE strictness, and has no switch for it (its flags are fixed, for a WGSL module and an HLSL passthrough alike).
-//!   So the module is translated to HLSL here, with naga, compiled with FXC under IEEE strictness (the [`hlsl`]
-//!   module), and the bytecode loaded through wgpu's passthrough, for this compute pipeline only.
+//!   So the module is translated to HLSL here, with naga, compiled with DXC (shader model 6.0) under IEEE strictness
+//!   (the [`hlsl`] module), and the signed DXIL loaded through wgpu's passthrough, for this compute pipeline only.
 //! - **DX12, setting on:** wgpu's own path, whose compile is the relaxed one.
 //!
 //! [`compiled_modes`] states the same per backend, for a driver whose compile is measured; [`recorded_modes`] is what
@@ -426,6 +426,19 @@ fn size_words(
         .collect()
 }
 
+/// `buffer` bound at its own size, not as "the rest of the buffer": DX12 pads a buffer that can be a uniform up to 256
+/// bytes, and an unsized binding is the padded size, so the shader's `arrayLength` would read the padding as elements.
+fn whole(buffer: &wgpu::Buffer) -> wgpu::BindingResource<'_> {
+    match wgpu::BufferSize::new(buffer.size()) {
+        Some(size) => wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+            buffer,
+            offset: 0,
+            size: Some(size),
+        }),
+        None => buffer.as_entire_binding(),
+    }
+}
+
 /// The runtime-sized buffers' sizes, for the passthrough path: its own bind group, after the module's, holding one
 /// uniform buffer of one u32 per runtime-sized global, in declaration order.
 struct Sizes {
@@ -492,7 +505,7 @@ pub fn pipeline(
         Path::Passthrough => Some(Native::Msl(passthrough_msl(&module, &info, entry, &iface)?)),
         Path::Hlsl => {
             let (source, name) = hlsl::hlsl_source(&module, &info, entry, &iface)?;
-            Some(Native::Dxbc(hlsl::compile(&source, &name)?, name))
+            Some(Native::Dxil(hlsl::compile(&source, &name)?, name))
         }
         Path::Wgpu => None,
     };
@@ -534,9 +547,9 @@ pub fn pipeline(
             let module = unsafe { device.create_shader_module_passthrough(descriptor) };
             (module, name)
         }
-        Some(Native::Dxbc(bytes, name)) => {
+        Some(Native::Dxil(bytes, name)) => {
             let descriptor = dxbc_descriptor(label, bytes, &name, iface.workgroup_size);
-            // SAFETY: the bytecode is FXC's compile of naga's translation of the module wgpu validates above, its
+            // SAFETY: the bytecode is DXC's compile of naga's translation of the module wgpu validates above, its
             // buffers at the registers wgpu's root signature gives them; nothing else is passed through.
             let module = unsafe { device.create_shader_module_passthrough(descriptor) };
             (module, name)
@@ -568,7 +581,7 @@ type PassthroughDescriptor<'a> = wgpu::ShaderModuleDescriptorPassthrough<'a>;
 /// A module's native code for the passthrough: MSL and its entry point's name, or shader bytecode and its name.
 enum Native {
     Msl((String, String)),
-    Dxbc(Vec<u8>, String),
+    Dxil(Vec<u8>, String),
 }
 
 /// The passthrough module of `msl`, labelled `label`, its one entry point `name` with its workgroup size: MSL alone,
@@ -593,7 +606,7 @@ fn passthrough_descriptor<'a>(
 }
 
 /// The passthrough module of `bytecode`, labelled `label`, its one entry point `name` with its workgroup size:
-/// shader bytecode alone, for DX12 (wgpu's `dxil` field takes it untouched, DXBC from FXC included).
+/// shader bytecode (a DXBC container) alone, for DX12 (wgpu's `dxil` field takes it untouched).
 fn dxbc_descriptor<'a>(
     label: &'a str,
     bytecode: Vec<u8>,
@@ -661,7 +674,7 @@ impl ComputeKernel {
                 .zip(given.iter())
                 .map(|(b, buffer)| wgpu::BindGroupEntry {
                     binding: b.binding,
-                    resource: buffer.as_entire_binding(),
+                    resource: whole(buffer),
                 })
                 .collect();
             groups.push(device.create_bind_group(&wgpu::BindGroupDescriptor {

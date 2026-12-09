@@ -169,3 +169,47 @@ fn as_u32(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 ";
+
+/// `gpu_harness_keeps_a_signed_zero`'s kernel: the integer-built f32 of a `log16` code (the payload decoder's form:
+/// code 0 is a zero whose sign is bit 15, a code `c >= 1` the f32 whose bits are `(c - 1 + 7936) << 15`), written
+/// back as its bits. `keep` is the property, `drop_sign` the control: `abs` clears the sign, as a compile that treats
+/// zeros alike would.
+pub const SIGNED_ZERO: &str = r"
+@group(0) @binding(0) var<storage, read> input: array<u32>;
+@group(0) @binding(1) var<storage, read_write> output: array<u32>;
+fn log16(h: u32) -> f32 {
+    let code = h & 0x7fffu;
+    let sign = (h & 0x8000u) << 16u;
+    return select(bitcast<f32>(sign | ((code - 1u + 7936u) << 15u)), bitcast<f32>(sign), code == 0u);
+}
+@compute @workgroup_size(64)
+fn keep(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x < arrayLength(&input)) { output[id.x] = bitcast<u32>(log16(input[id.x])); }
+}
+@compute @workgroup_size(64)
+fn drop_sign(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x < arrayLength(&input)) { output[id.x] = bitcast<u32>(abs(log16(input[id.x]))); }
+}
+";
+
+/// The f32 bits of the `log16` code `h`, computed on the host.
+pub fn log16_bits(h: u32) -> u32 {
+    let (code, sign) = (h & 0x7fff, (h & 0x8000) << 16);
+    if code == 0 {
+        sign
+    } else {
+        sign | ((code - 1 + 7936) << 15)
+    }
+}
+
+/// Every `log16` code, both signs, run through `entry` of [`SIGNED_ZERO`]: the first word whose bits differ from the
+/// host's, as `(code, got, want)`.
+pub fn first_signed_zero_miss(h: &GpuHarness, entry: &str) -> Option<(u32, u32, u32)> {
+    let codes: Vec<u32> = (0..1 << 16).collect();
+    let got = h.run_wgsl(SIGNED_ZERO, entry, &[&codes]);
+    codes
+        .iter()
+        .zip(&got)
+        .map(|(&c, &g)| (c, g, log16_bits(c)))
+        .find(|&(_, g, w)| g != w)
+}

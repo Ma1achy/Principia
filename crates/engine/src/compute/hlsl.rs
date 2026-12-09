@@ -1,19 +1,25 @@
-//! DX12 compute with the setting off: naga's HLSL for the module, compiled here by FXC with IEEE strictness, and the
-//! bytecode loaded through wgpu's passthrough.
+//! DX12 compute with the setting off: naga's HLSL for the module, compiled here by DXC with IEEE strictness, and the
+//! DXIL loaded through wgpu's passthrough.
 //!
 //! Don't hand the HLSL to wgpu's own HLSL passthrough: it reaches the same compile call as a WGSL module, whose flags
 //! (language strictness only, for FXC and for DXC alike) have no IEEE-strict switch, and compilers without it may
 //! reassociate and contract. Bytecode passed as DXIL goes into the pipeline's shader bytecode untouched, so the
-//! flag is ours to set. FXC (`d3dcompiler_47.dll`) ships with Windows; DXC does not, and wgpu falls back to FXC
-//! without it, so FXC is the one compiler every machine has. Shader model 5.1 is FXC's last.
+//! flag is ours to set.
+//!
+//! Don't compile with FXC (`d3dcompiler_47.dll`, shader model 5.1): it fails on the survey and decode stages (an
+//! internal error on a negated operand, loops it was told to unroll and cannot, an `if` it flattens past its nesting
+//! limit with side effects inside), however the HLSL is phrased. DXC (shader model 6.0) takes them. DXC is not part of
+//! Windows: [`locate`] finds `dxcompiler.dll` and `dxil.dll` together, and says where it looked when it cannot. A DXC
+//! without `dxil.dll` writes unsigned DXIL, which D3D12 refuses, so a directory holding one alone does not count.
 
 use naga::back::hlsl;
 
 use super::{error, Binding, ComputeError, Interface};
 
-/// The compile target of a compute entry point: FXC's last shader model.
+/// The compile target of a compute entry point: DXC's first shader model, the lowest it compiles for, so that no
+/// driver is asked for more than it needs.
 #[cfg_attr(not(all(windows, feature = "dx12")), allow(dead_code))]
-pub const TARGET: &str = "cs_5_1";
+pub const TARGET: &str = "cs_6_0";
 
 /// The HLSL register class a buffer binding lives in, as wgpu's DX12 layout assigns it: uniform buffers are constant
 /// buffer views, read-only storage is a shader resource view, read-write storage an unordered access view.
@@ -68,7 +74,7 @@ pub(super) fn hlsl_source(
     iface: &Interface,
 ) -> Result<(String, String), ComputeError> {
     let options = hlsl::Options {
-        shader_model: hlsl::ShaderModel::V5_1,
+        shader_model: hlsl::ShaderModel::V6_0,
         binding_map: register_map(&iface.bindings),
         fake_missing_bindings: false,
         // wgpu's checks on a module it creates, bounds restricted. Not its forced loop bounding: that rewrites the
@@ -99,82 +105,211 @@ pub(super) fn hlsl_source(
     Ok((source, name))
 }
 
-/// `source`'s entry point `entry` compiled for [`TARGET`] with IEEE strictness, as shader bytecode.
+/// The directories [`locate`] tries, in order, and what each is: `PRIN_DXC_DIR`, then the Windows SDK's redistributable
+/// folder and its newest `bin` folder, then the running executable's own.
+#[cfg(all(windows, feature = "dx12"))]
+fn search_dirs() -> Vec<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let mut dirs = Vec::new();
+    if let Some(dir) = std::env::var_os(DXC_DIR_VAR) {
+        dirs.push(PathBuf::from(dir));
+    }
+    let sdk = std::env::var_os("ProgramFiles(x86)")
+        .map_or_else(|| PathBuf::from(r"C:\Program Files (x86)"), PathBuf::from)
+        .join("Windows Kits")
+        .join("10");
+    dirs.push(sdk.join("Redist").join("D3D").join("x64"));
+    if let Ok(versions) = std::fs::read_dir(sdk.join("bin")) {
+        let mut versions: Vec<PathBuf> = versions
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.is_dir())
+            .collect();
+        // Folder names are `10.0.<build>.0`, equal in width, so the text order is the version order.
+        versions.sort();
+        dirs.extend(versions.into_iter().rev().map(|v| v.join("x64")));
+    }
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+    {
+        dirs.push(dir);
+    }
+    dirs
+}
+
+/// The environment variable naming a directory that holds `dxcompiler.dll` and `dxil.dll`, tried first.
+#[cfg(all(windows, feature = "dx12"))]
+pub const DXC_DIR_VAR: &str = "PRIN_DXC_DIR";
+
+/// `DxcCreateInstance` of the first directory in [`search_dirs`] that holds both DLLs, as an address, or the list of
+/// everything tried. Both DLLs are loaded by full path, `dxil.dll` first and kept loaded: DXC finds its signer by name
+/// afterwards, and a name search could pick another copy.
+#[cfg(all(windows, feature = "dx12"))]
+fn locate() -> &'static Result<usize, String> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::sync::OnceLock;
+    use windows::core::{s, PCWSTR};
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+
+    static FOUND: OnceLock<Result<usize, String>> = OnceLock::new();
+    FOUND.get_or_init(|| {
+        let load = |path: &std::path::Path| {
+            let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+            // SAFETY: `wide` is a NUL-terminated path alive for the call.
+            unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }
+        };
+        let mut tried = Vec::new();
+        for dir in search_dirs() {
+            let (dxil, compiler) = (dir.join("dxil.dll"), dir.join("dxcompiler.dll"));
+            if !dxil.is_file() || !compiler.is_file() {
+                tried.push(format!("{} (needs both DLLs)", dir.display()));
+                continue;
+            }
+            let loaded = load(&dxil).and_then(|_| load(&compiler));
+            let module = match loaded {
+                Ok(module) => module,
+                Err(e) => {
+                    tried.push(format!("{} (loading failed: {e})", dir.display()));
+                    continue;
+                }
+            };
+            // SAFETY: `module` is a loaded library and the name a NUL-terminated literal.
+            if let Some(create) = unsafe { GetProcAddress(module, s!("DxcCreateInstance")) } {
+                return Ok(create as usize);
+            }
+            tried.push(format!("{} (no DxcCreateInstance)", dir.display()));
+        }
+        Err(format!(
+            "DXC (dxcompiler.dll with dxil.dll) was not found; set {DXC_DIR_VAR} to a folder holding both. Tried: {}",
+            tried.join("; ")
+        ))
+    })
+}
+
+/// A DXC compiler instance, from [`locate`]'s library.
+#[cfg(all(windows, feature = "dx12"))]
+fn compiler() -> Result<windows::Win32::Graphics::Direct3D::Dxc::IDxcCompiler3, ComputeError> {
+    use windows::core::{Interface, GUID, HRESULT};
+    use windows::Win32::Graphics::Direct3D::Dxc::{CLSID_DxcCompiler, IDxcCompiler3};
+
+    type Create =
+        unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut core::ffi::c_void) -> HRESULT;
+    let address = locate().as_ref().map_err(|e| error(e.clone()))?;
+    // SAFETY: `address` is `DxcCreateInstance`'s, whose signature is `Create`'s; the library stays loaded.
+    let create: Create = unsafe { std::mem::transmute::<usize, Create>(*address) };
+    let mut out: Option<IDxcCompiler3> = None;
+    // SAFETY: the two GUIDs and the out-pointer are alive for the call, which writes an `IDxcCompiler3` or nothing.
+    unsafe {
+        create(
+            &CLSID_DxcCompiler,
+            &IDxcCompiler3::IID,
+            (&raw mut out).cast(),
+        )
+    }
+    .ok()
+    .map_err(|e| error(format!("DxcCreateInstance: {e}")))?;
+    out.ok_or_else(|| error("DxcCreateInstance wrote no compiler"))
+}
+
+/// `source`'s entry point `entry` compiled for [`TARGET`] with IEEE strictness, as signed DXIL.
 #[cfg(all(windows, feature = "dx12"))]
 pub(super) fn compile(source: &str, entry: &str) -> Result<Vec<u8>, ComputeError> {
-    compile_with(source, entry, FXC_FLAGS)
+    compile_with(source, entry, true)
 }
 
-/// [`compile`] under `flags`: the one call [`compile`] makes, so a test can vary the flags of the shipped call.
+/// [`compile`] with IEEE strictness `ieee` on or off: the one call [`compile`] makes, so a test can vary the flag of
+/// the shipped call.
 #[cfg(all(windows, feature = "dx12"))]
-pub(super) fn compile_with(source: &str, entry: &str, flags: u32) -> Result<Vec<u8>, ComputeError> {
-    use std::ffi::CString;
-    use windows::core::PCSTR;
-    use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
-    use windows::Win32::Graphics::Direct3D::ID3DBlob;
+pub(super) fn compile_with(source: &str, entry: &str, ieee: bool) -> Result<Vec<u8>, ComputeError> {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Graphics::Direct3D::Dxc::{
+        DxcBuffer, IDxcBlob, IDxcBlobUtf8, IDxcResult, DXC_ARG_ENABLE_STRICTNESS,
+        DXC_ARG_IEEE_STRICTNESS, DXC_CP_UTF8, DXC_OUT_ERRORS, DXC_OUT_OBJECT,
+    };
 
-    let entry_c = CString::new(entry).map_err(|_| error("an entry point name with a NUL"))?;
-    let target = CString::new(TARGET).map_err(|_| error("a target with a NUL"))?;
-    let mut code: Option<ID3DBlob> = None;
-    let mut errors: Option<ID3DBlob> = None;
-    // SAFETY: the pointers are to `source`, the two NUL-terminated names and the two out-parameters, all alive for the
-    // call; `D3DCompile` reads `source.len()` bytes and writes only the blobs.
-    let result = unsafe {
-        D3DCompile(
-            source.as_ptr().cast(),
-            source.len(),
-            PCSTR::null(),
-            None,
-            None,
-            PCSTR(entry_c.as_ptr().cast()),
-            PCSTR(target.as_ptr().cast()),
-            flags,
-            0,
-            &mut code,
-            Some(&mut errors),
-        )
-    };
-    let blob_bytes = |blob: &ID3DBlob| {
-        // SAFETY: a blob's buffer is `GetBufferSize` bytes, alive while the blob is.
-        unsafe {
-            std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize())
-        }
-        .to_vec()
-    };
-    if let Err(e) = result {
-        let message = errors
-            .as_ref()
-            .map(|b| String::from_utf8_lossy(&blob_bytes(b)).into_owned())
-            .unwrap_or_default();
-        return Err(error(format!("FXC compile of `{entry}`: {e}: {message}")));
+    let compiler = compiler()?;
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain([0]).collect() };
+    let (entry_w, target_w) = (wide(entry), wide(TARGET));
+    let mut args: Vec<PCWSTR> = vec![
+        w!("-E"),
+        PCWSTR(entry_w.as_ptr()),
+        w!("-T"),
+        PCWSTR(target_w.as_ptr()),
+        // naga's HLSL is not written for HLSL 2021.
+        w!("-HV"),
+        w!("2018"),
+        // A warning is not a failure; the status below is. wgpu's own compile fails on any message.
+        w!("-no-warnings"),
+        DXC_ARG_ENABLE_STRICTNESS,
+    ];
+    if ieee {
+        args.push(DXC_ARG_IEEE_STRICTNESS);
     }
-    code.as_ref()
-        .map(blob_bytes)
-        .ok_or_else(|| error(format!("FXC compile of `{entry}` wrote no bytecode")))
+    let buffer = DxcBuffer {
+        Ptr: source.as_ptr().cast(),
+        Size: source.len(),
+        Encoding: DXC_CP_UTF8.0,
+    };
+    // SAFETY: `buffer` and every argument string are alive for the call, which reads `source.len()` bytes.
+    let result: IDxcResult = unsafe { compiler.Compile(&raw const buffer, Some(&args), None) }
+        .map_err(|e| error(format!("DXC compile of `{entry}`: {e}")))?;
+    let messages = || {
+        let mut blob: Option<IDxcBlobUtf8> = None;
+        // SAFETY: the out-pointers are alive for the call.
+        unsafe { result.GetOutput(DXC_OUT_ERRORS, &mut None, &mut blob) }
+            .ok()
+            .and(blob)
+            .map(|b| {
+                // SAFETY: a UTF-8 blob's string is `GetStringLength` bytes, alive while the blob is.
+                let bytes = unsafe {
+                    std::slice::from_raw_parts(b.GetStringPointer().0, b.GetStringLength())
+                };
+                String::from_utf8_lossy(bytes).into_owned()
+            })
+            .unwrap_or_default()
+    };
+    // SAFETY: a plain call on a live result.
+    let status = unsafe { result.GetStatus() }
+        .and_then(|hr| hr.ok())
+        .map_err(|e| error(format!("DXC compile of `{entry}`: {e}: {}", messages())));
+    status?;
+    let mut code: Option<IDxcBlob> = None;
+    // SAFETY: the out-pointers are alive for the call.
+    unsafe { result.GetOutput(DXC_OUT_OBJECT, &mut None, &mut code) }
+        .map_err(|e| error(format!("DXC compile of `{entry}` wrote no bytecode: {e}")))?;
+    let code = code.ok_or_else(|| error(format!("DXC compile of `{entry}` wrote no bytecode")))?;
+    // SAFETY: a blob's buffer is `GetBufferSize` bytes, alive while the blob is.
+    Ok(unsafe {
+        std::slice::from_raw_parts(code.GetBufferPointer().cast::<u8>(), code.GetBufferSize())
+    }
+    .to_vec())
 }
 
-/// The assembly listing of `bytecode`, for a test to read what FXC emitted.
+/// The listing of `bytecode`, for a test to read what DXC emitted.
 #[cfg(all(test, windows, feature = "dx12"))]
 pub(super) fn disassemble(bytecode: &[u8]) -> Result<String, ComputeError> {
-    use windows::core::PCSTR;
-    use windows::Win32::Graphics::Direct3D::Fxc::D3DDisassemble;
-    use windows::Win32::Graphics::Direct3D::ID3DBlob;
-    // SAFETY: `bytecode` is a live slice read for its length; the blob is written by the call and read for its size.
-    let blob: ID3DBlob =
-        unsafe { D3DDisassemble(bytecode.as_ptr().cast(), bytecode.len(), 0, PCSTR::null()) }
-            .map_err(|e| error(format!("disassembly: {e}")))?;
-    // SAFETY: a blob's buffer is `GetBufferSize` bytes, alive while the blob is.
-    let text = unsafe {
-        std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize())
+    use windows::Win32::Graphics::Direct3D::Dxc::{
+        DxcBuffer, IDxcBlobUtf8, IDxcResult, DXC_CP_ACP, DXC_OUT_DISASSEMBLY,
     };
-    Ok(String::from_utf8_lossy(text).into_owned())
+    let compiler = compiler()?;
+    let buffer = DxcBuffer {
+        Ptr: bytecode.as_ptr().cast(),
+        Size: bytecode.len(),
+        Encoding: DXC_CP_ACP.0,
+    };
+    // SAFETY: `buffer` is alive for the call, which reads `bytecode.len()` bytes.
+    let result: IDxcResult = unsafe { compiler.Disassemble(&raw const buffer) }
+        .map_err(|e| error(format!("disassembly: {e}")))?;
+    let mut text: Option<IDxcBlobUtf8> = None;
+    // SAFETY: the out-pointers are alive for the call.
+    unsafe { result.GetOutput(DXC_OUT_DISASSEMBLY, &mut None, &mut text) }
+        .map_err(|e| error(format!("disassembly: {e}")))?;
+    let text = text.ok_or_else(|| error("disassembly wrote no text"))?;
+    // SAFETY: a UTF-8 blob's string is `GetStringLength` bytes, alive while the blob is.
+    let bytes =
+        unsafe { std::slice::from_raw_parts(text.GetStringPointer().0, text.GetStringLength()) };
+    Ok(String::from_utf8_lossy(bytes).into_owned())
 }
-
-/// FXC's flags: language strictness, as wgpu compiles with, and IEEE strictness, which wgpu doesn't set: no
-/// reassociation, and no contraction of a multiply and an add into one rounding.
-#[cfg(all(windows, feature = "dx12"))]
-pub const FXC_FLAGS: u32 = windows::Win32::Graphics::Direct3D::Fxc::D3DCOMPILE_ENABLE_STRICTNESS
-    | windows::Win32::Graphics::Direct3D::Fxc::D3DCOMPILE_IEEE_STRICTNESS;
 
 /// Without the feature, or off Windows, there is no DX12 backend to compile for.
 #[cfg(not(all(windows, feature = "dx12")))]
