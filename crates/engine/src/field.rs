@@ -481,15 +481,34 @@ impl Cpu {
         size: [usize; 2],
         e: u32,
     ) -> Result<Supersampled, FieldError> {
-        let (outcomes, records, read) = self.copies_on(pool, sim, size, true, e)?;
+        Ok(self
+            .supersampled_until(pool, sim, size, e, None)?
+            .expect("a job with no cancel flag is never cancelled"))
+    }
+
+    /// [`Cpu::supersampled_on`], `None` where `cancel` was set before every copy was marched. `cancel` counts the
+    /// `(e + 1)` copies of every sample, not the samples.
+    pub fn supersampled_until(
+        &self,
+        pool: &crate::pool::Pool,
+        sim: &SimConfig,
+        size: [usize; 2],
+        e: u32,
+        cancel: Option<&Cancel>,
+    ) -> Result<Option<Supersampled>, FieldError> {
+        let Some((outcomes, records, read)) =
+            self.copies_until(pool, sim, size, true, e, cancel)?
+        else {
+            return Ok(None);
+        };
         check_steps(sim, &read)?;
-        Ok(Supersampled {
+        Ok(Some(Supersampled {
             copies: e,
             size,
             outcomes,
             records,
             read,
-        })
+        }))
     }
 }
 
@@ -506,6 +525,10 @@ fn march_copies(
     let marcher = Marcher::new(sim, size, word)?;
     let n = marcher.len();
     let slots = SlotBuffers::new(n * (e as usize + 1), n);
+    // Every copy is a sample that ticks: the count to reach is the slots', not the pixels', or the bar fills at 1/(E+1).
+    if let Some(cancel) = cancel {
+        cancel.expect(slots.len() as u64);
+    }
     let batch = Batch {
         marcher: &marcher,
         cancel,

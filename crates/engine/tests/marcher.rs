@@ -777,3 +777,35 @@ negative_control!(
         assert!(err.contains("Closure"), "the refusal names the rule: {err}");
     }
 );
+
+// **The progress count with copies.** The criterion, written before the run: a pass over a field of `n` samples at
+// `E = 2` marches 3·`n` slots and the job's `(done, total)` ends at `(3n, 3n)`; counted against the pixels, `n`, the bar
+// would fill at a third of the work.
+//
+// **Control:** the same pass checked against `n` fails it.
+
+fn check_copy_progress(expected: u64) {
+    let pool = Pool::with_threads(NonZeroUsize::new(2).unwrap()).expect("a pool");
+    let cancel = Cancel::new();
+    let _ = Cpu
+        .supersampled_until(&pool, &default_view(), SIZE, 2, Some(&cancel))
+        .expect("a march")
+        .expect("not cancelled");
+    assert_eq!(
+        cancel.progress(),
+        (expected, expected),
+        "the progress count is not the copies marched"
+    );
+}
+
+#[test]
+fn the_progress_counts_every_copy() {
+    check_copy_progress(3 * (SIZE[0] * SIZE[1]) as u64);
+}
+
+negative_control!(
+    the_progress_counts_every_copy,
+    "the count taken in pixels",
+    expected = "the progress count is not the copies marched",
+    check_copy_progress((SIZE[0] * SIZE[1]) as u64)
+);

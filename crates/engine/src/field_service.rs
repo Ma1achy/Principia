@@ -639,8 +639,8 @@ fn run(shared: &Shared, backends: &Backends, job: &Job, faults: Faults) {
         size: job.key.size,
         body,
     });
-    job.cancel
-        .finished((job.key.size[0] * job.key.size[1]) as u64);
+    // Whole at the march's own total: it counts every copy, not only the pixels.
+    job.cancel.finished(job.cancel.progress().1);
     drop(st);
     shared.changed.notify_all();
 }
