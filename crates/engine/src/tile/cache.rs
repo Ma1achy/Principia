@@ -35,17 +35,34 @@ pub struct TileKey {
     pub address: QuadAddress,
     /// The texels across and up.
     pub n: usize,
+    /// What computed it: a stand-in's tile is never a real tile's, whatever the key's other parts.
+    pub source: Source,
+}
+
+/// What computes a tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// The engine's field.
+    Real,
+    /// The planner's test and debug source ([`super::planner::StandIn`]): hash-coloured tiles that read no state.
+    StandIn,
 }
 
 impl TileKey {
     /// The key of `tile` computed under `anchor`.
     pub fn new(anchor: &SimConfig, tile: &Tile) -> Self {
+        Self::from(anchor, tile, Source::Real)
+    }
+
+    /// The key of `tile` computed under `anchor` by `source`.
+    pub fn from(anchor: &SimConfig, tile: &Tile, source: Source) -> Self {
         let mut sim = anchor.clone();
         sim.chart.window = Window::SQUARE;
         Self {
             sim,
             address: tile.address,
             n: tile.n,
+            source,
         }
     }
 }
@@ -158,6 +175,7 @@ impl TileCache {
             (self.fault(Fault::IgnoreSim) || entry.key.sim == key.sim)
                 && (self.fault(Fault::IgnoreAddress) || entry.key.address == key.address)
                 && (self.fault(Fault::IgnoreN) || entry.key.n == key.n)
+                && entry.key.source == key.source
         }
         #[cfg(not(feature = "controls"))]
         {
