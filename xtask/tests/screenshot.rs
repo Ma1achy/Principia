@@ -459,6 +459,8 @@ fn check_surface_forms(cases: &str) {
         Ok(screenshot::SurfaceRef::Gui(screenshot::GuiSurface {
             kind: screenshot::GuiKind::Gui,
             screen: "01_main".into(),
+            engine: Default::default(),
+            tile: None,
             steps: vec![
                 screenshot::GuiStep::F3,
                 screenshot::GuiStep::RaiseWarning,
@@ -506,6 +508,8 @@ fn check_surface_shown(gui_shown: &str) {
     let gui = screenshot::SurfaceRef::Gui(screenshot::GuiSurface {
         kind: screenshot::GuiKind::Gui,
         screen: "01_main".into(),
+        engine: Default::default(),
+        tile: None,
         steps: Vec::new(),
     });
     assert_eq!(gui.to_string(), gui_shown, "the gui surface's name");
@@ -529,6 +533,8 @@ fn check_command(steps: Vec<screenshot::GuiStep>, want_steps: &str) {
     let gui = screenshot::GuiSurface {
         kind: screenshot::GuiKind::Gui,
         screen: "01_main".into(),
+        engine: Default::default(),
+        tile: None,
         steps,
     };
     let command = screenshot::capture_command(&gui, Path::new("/out"));
@@ -674,6 +680,8 @@ fn check_flagging(flagged: Option<&str>, want: Option<Option<String>>) {
     let gui = screenshot::GuiSurface {
         kind: screenshot::GuiKind::Gui,
         screen: "01_main".into(),
+        engine: Default::default(),
+        tile: None,
         steps: Vec::new(),
     };
     let command = screenshot::capture_command_flagging(&gui, flagged, Path::new("/out"));
@@ -1279,6 +1287,8 @@ mod surface_forms {
             SurfaceRef::Gui(GuiSurface {
                 kind: GuiKind::Gui,
                 screen: "01_main".into(),
+                engine: Default::default(),
+                tile: None,
                 steps: vec![
                     GuiStep::ClickFooter,
                     GuiStep::F3,
@@ -1386,7 +1396,9 @@ mod surface_forms {
                 "mock_trajectory_views",
                 "mock_warning",
                 "no_display_bar",
-                "no_run_fields"
+                "no_run_fields",
+                "real_axis_labels",
+                "real_manifold_view"
             ],
             "the 01_main cases"
         );
@@ -1467,6 +1479,8 @@ mod surface_forms {
         let gui = GuiSurface {
             kind: GuiKind::Gui,
             screen: "01_main".into(),
+            engine: Default::default(),
+            tile: None,
             steps,
         };
         let command = screenshot::capture_command(&gui, out);
@@ -1519,6 +1533,44 @@ mod surface_forms {
         );
         check_command(vec![], "");
     }
+
+    #[test]
+    fn screenshot_capture_command_real() {
+        check_real_command(
+            Some(16),
+            &["--screen", "01_main", "--tile", "16", "--steps", "tab"],
+        );
+        check_real_command(None, &["--screen", "01_main", "--steps", "tab"]);
+    }
+
+    /// A real case runs the app as it starts, with no `mock` feature, and hands the capture its tile resolution.
+    fn check_real_command(tile: Option<u32>, tail: &[&str]) {
+        let gui = GuiSurface {
+            kind: GuiKind::Gui,
+            screen: "01_main".into(),
+            steps: vec![GuiStep::Tab],
+            engine: screenshot::GuiEngine::Real,
+            tile,
+        };
+        let command = screenshot::capture_command(&gui, Path::new("/out"));
+        let args: Vec<String> = command
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(!args.iter().any(|a| a == "mock"), "the mock in {args:?}");
+        assert!(
+            args.windows(tail.len()).any(|w| w == tail),
+            "the command's arguments {args:?} lack `{}`",
+            tail.join(" ")
+        );
+    }
+
+    negative_control!(
+        screenshot_capture_command_real,
+        "a real case's tile left off the command must not match",
+        expected = "the command's arguments",
+        check_real_command(None, &["--tile", "16"])
+    );
 
     negative_control!(
         screenshot_capture_command,
