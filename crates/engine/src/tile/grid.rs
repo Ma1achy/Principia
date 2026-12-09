@@ -168,19 +168,33 @@ pub fn missing(
 }
 
 /// The picture of the grid's tiles: `bodies` are the tiles' bodies, [`Grid::cells`]'s order, `None` where a tile is not
-/// held. The result is `nx·N × ny·N` samples with each tile's block where it belongs and a blank sample (the default
-/// outcome, a zero record that has the masses of one present) in the others. `None` where no tile is present.
+/// held. See [`assemble_from`], which this is with each tile drawn whole.
+pub fn assemble(grid: &Grid, n: usize, bodies: &[Option<&Body>]) -> Option<Body> {
+    let parts: Vec<Option<(&Body, [f64; 4])>> = bodies
+        .iter()
+        .map(|b| b.map(|b| (b, [0.0, 0.0, 1.0, 1.0])))
+        .collect();
+    assemble_from(grid, n, &parts)
+}
+
+/// The picture of the grid's cells: each part is a body and the rectangle of it, in its own `[0, 1]²`, that the cell
+/// shows (a cell's own tile is the whole of it; an ancestor standing in for the cell is the part it covers, its texels
+/// repeated). `None` where a cell has no part. The result is `nx·N × ny·N` samples with each cell's block where it
+/// belongs and a blank sample (the default outcome, a zero record that has the masses of one present) in the others.
+/// `None` where no cell has a part.
 ///
 /// All stored where every body present is: one picture of records, read at the first one's values (a tile whose values
-/// differ is left blank, never read at another's). Otherwise outcomes alone.
-pub fn assemble(grid: &Grid, n: usize, bodies: &[Option<&Body>]) -> Option<Body> {
-    assert_eq!(bodies.len(), grid.len(), "a body for each cell, or none");
+/// differ is left blank, never read at another's). Otherwise outcomes alone. A stand-in's records are a copy in this
+/// picture only: the cache holds the ancestor once.
+pub fn assemble_from(grid: &Grid, n: usize, parts: &[Option<(&Body, [f64; 4])>]) -> Option<Body> {
+    assert_eq!(parts.len(), grid.len(), "a part for each cell, or none");
     fn outcomes_of(b: &Body) -> &Field {
         match b {
             Body::Stored(s) => &s.field,
             Body::Outcomes { field, .. } => field,
         }
     }
+    let bodies: Vec<Option<&Body>> = parts.iter().map(|p| p.map(|(b, _)| b)).collect();
     let first = bodies.iter().flatten().next()?;
     let stored = bodies
         .iter()
@@ -220,13 +234,32 @@ pub fn assemble(grid: &Grid, n: usize, bodies: &[Option<&Body>]) -> Option<Body>
     }
     for (c, body) in bodies.iter().enumerate() {
         let Some(body) = body else { continue };
+        let uv = parts[c].map_or([0.0, 0.0, 1.0, 1.0], |(_, uv)| uv);
+        let whole = uv == [0.0, 0.0, 1.0, 1.0];
         let (cx, cy) = (c % nx, c / nx);
         let from = outcomes_of(body);
+        // The source texel under the middle of destination texel `k` along an axis.
+        let at = |k: usize, lo: f64, hi: f64| {
+            let u = lo + (k as f64 + 0.5) / n as f64 * (hi - lo);
+            ((u * n as f64).floor().max(0.0) as usize).min(n - 1)
+        };
         for y in 0..n {
-            let (dst, src) = ((cy * n + y) * width + cx * n, y * n);
-            field.outcomes[dst..dst + n].copy_from_slice(&from.outcomes[src..src + n]);
-            if let Body::Stored(s) = body {
-                records[dst..dst + n].copy_from_slice(&s.records[src..src + n]);
+            let dst = (cy * n + y) * width + cx * n;
+            if whole {
+                let src = y * n;
+                field.outcomes[dst..dst + n].copy_from_slice(&from.outcomes[src..src + n]);
+                if let Body::Stored(s) = body {
+                    records[dst..dst + n].copy_from_slice(&s.records[src..src + n]);
+                }
+                continue;
+            }
+            let row = at(y, uv[1], uv[3]) * n;
+            for x in 0..n {
+                let src = row + at(x, uv[0], uv[2]);
+                field.outcomes[dst + x] = from.outcomes[src];
+                if let Body::Stored(s) = body {
+                    records[dst + x] = s.records[src];
+                }
             }
         }
     }

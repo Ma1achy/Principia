@@ -10,6 +10,9 @@
 //!   pan that keeps them in view cancels none. Control: the small pan claimed to cancel.
 //! - The queue lists the tiles still to compute, none of them held, in the planner's order: the first is the nearest
 //!   the focus. Control: the same list in row-major order.
+//! - Zooming in on a held tile draws, on the first frame and with every finer cell still to compute, that tile's texels
+//!   repeated where each cell is: texel for texel the root tile's outcome at the plane point the texel is at. Control:
+//!   the same picture checked against another tile's texels.
 //! - Through the field service and through the browser's stepped march the source delivers the same tiles for the same
 //!   requests, each job once and in the order submitted, and a job cancelled is never delivered. Controls: the
 //!   deliveries reversed; the cancelled job claimed delivered.
@@ -31,7 +34,7 @@ use crate::real::source::{Engine, Source};
 use crate::real::{start, RealCanvas};
 use crate::side::{EngineSide, FigureView, PlannerControls, RealSide, TileState};
 
-const N: usize = 4;
+const N: usize = 16;
 
 fn controls(foveation: bool) -> PlannerControls {
     PlannerControls {
@@ -43,6 +46,11 @@ fn controls(foveation: bool) -> PlannerControls {
 
 /// A side over a canvas, drawing the stand-in's tiles at `N` texels.
 fn side(foveation: bool) -> RealSide {
+    side_and_canvas(foveation).0
+}
+
+/// [`side`] and the canvas it draws on.
+fn side_and_canvas(foveation: bool) -> (RealSide, Arc<RealCanvas>) {
     let (mut sim, render) = start();
     sim.horizon.t = 4.0;
     let canvas = Arc::new(
@@ -52,7 +60,7 @@ fn side(foveation: bool) -> RealSide {
         })
         .expect("a GPU adapter for the real canvas"),
     );
-    let mut side = RealSide::with_canvas(sim, render, canvas).standing_in();
+    let mut side = RealSide::with_canvas(sim, render, canvas.clone()).standing_in();
     side.set_tile_resolution(N);
     side.set_planner(controls(foveation));
     side.figure_view(FigureView {
@@ -64,7 +72,7 @@ fn side(foveation: bool) -> RealSide {
         clip: [0, 0, 48, 32],
         background: [0, 0, 0],
     });
-    side
+    (side, canvas)
 }
 
 fn frame(side: &mut RealSide) {
@@ -364,5 +372,71 @@ fn a_cancelled_job_is_never_delivered() {
     rejects("the cancelled job claimed delivered", || {
         let got = deliveries(service(), Some(1));
         assert!(got.iter().any(|(at, _)| *at == 1), "claimed");
+    });
+}
+
+/// The root tile's outcome at plane point `p`, from the stand-in's own tile.
+fn root_outcome(root: &Field, n: usize, p: [f64; 2]) -> (u32, u32) {
+    let at = |c: f64| ((c * n as f64).floor() as usize).min(n - 1);
+    let o = root.outcomes[at(p[1]) * n + at(p[0])];
+    (o.state, o.detail)
+}
+
+fn check_zoom_in_fills_from_the_held_tile(against: QuadAddress) {
+    let (mut side, canvas) = side_and_canvas(false);
+    settle(&mut side);
+    zoom_to(&mut side, 0.25);
+    frame(&mut side);
+    let overlay = side.tile_overlay().expect("an overlay");
+    assert!(
+        overlay.tiles.iter().all(|t| t.state != TileState::Computed),
+        "a finer tile arrived before the first frame ended"
+    );
+    let cells: Vec<QuadAddress> = overlay.tiles.iter().map(|t| t.address).collect();
+    assert!(
+        cells.iter().all(|c| c.level > 0),
+        "the zoom did not refine: {cells:?}"
+    );
+    let (i0, j0) = (
+        cells.iter().map(|c| c.i).min().expect("a cell"),
+        cells.iter().map(|c| c.j).min().expect("a cell"),
+    );
+    let root = engine::tile::planner::StandIn::field(against, N);
+    let shown = canvas.drawn_field();
+    let across = cells.iter().map(|c| c.i).max().expect("a cell") - i0 + 1;
+    assert_eq!(
+        shown.size[0],
+        across as usize * N,
+        "the picture is not the lattice"
+    );
+    for y in 0..shown.size[1] {
+        for x in 0..shown.size[0] {
+            let cell = QuadAddress {
+                level: cells[0].level,
+                i: i0 + (x / N) as i32,
+                j: j0 + (y / N) as i32,
+            };
+            let r = cell.rect();
+            let u = (x % N) as f64 + 0.5;
+            let v = (y % N) as f64 + 0.5;
+            let p = [
+                r[0] + (r[2] - r[0]) * u / N as f64,
+                r[1] + (r[3] - r[1]) * v / N as f64,
+            ];
+            let got = shown.outcomes[y * shown.size[0] + x];
+            assert_eq!(
+                (got.state, got.detail),
+                root_outcome(&root, N, p),
+                "texel ({x}, {y}) is not the held tile's"
+            );
+        }
+    }
+}
+
+#[test]
+fn zooming_in_draws_the_held_tile_before_the_finer_ones_arrive() {
+    check_zoom_in_fills_from_the_held_tile(QuadAddress::root());
+    rejects("another tile's texels", || {
+        check_zoom_in_fills_from_the_held_tile(QuadAddress::root().children().expect("children")[1])
     });
 }

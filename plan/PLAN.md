@@ -359,7 +359,9 @@ table.
 - Sim key, render key, cache identity and the payload compatibility signature (TASK-M5-06)
 - Payload store: the per-copy index map, chunk sharding, SimState and word in lockstep (TASK-M5-07)
 - The current-state cache: lookup, resume points, preview vs refined, no history (TASK-M5-08)
-- Eviction: cost-weighted LRU with t_cached, and the pinned classes (TASK-M5-09)
+- Eviction: cost-weighted LRU with t_cached, and the pinned classes (TASK-M5-09). Built for the tile cache: pins held
+  for a frame, and a victim by cost and recency (the app passes no costs yet, so it evicts by recency and pins); t_cached
+  and the other pinned classes are not
 - Memory estimator: payload, word buffer and render targets (TASK-M5-10)
 - Memory budgets, the hard cap and continuous pressure (TASK-M5-11)
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12)
@@ -367,7 +369,8 @@ table.
 - The tile source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
   and the planner holds the in-flight limit (TASK-M5-14). The seam, the field service and the stepped march behind
   it and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
-- Baseline-first tier and display-only ancestor fallback (TASK-M5-15)
+- Baseline-first tier and display-only ancestor fallback (TASK-M5-15). The ancestor fallback is built as a draw list
+  (a missing cell is drawn from its finest held ancestor, marked stale); the baseline-first tier is not
 - Ensemble copies: Halton offsets and copies as scheduler leaves (TASK-M5-16)
 - Resolve stage: outcome and validity reductions, and Undetermined quads (TASK-M5-17)
 - Resolve stage: ensemble spread, error_ratio and the co-computations (TASK-M5-18)

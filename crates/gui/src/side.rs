@@ -22,6 +22,7 @@ use engine::field::Field;
 use engine::field_service::{FieldKey, FieldService};
 use engine::hover::HoverKey;
 use engine::tile::cache::{Source as KeySource, TileCache, TileKey};
+use engine::tile::draw;
 use engine::tile::grid::{self, Grid};
 use engine::tile::planner::{self, JobId, Settings, StandIn, TileSource};
 use engine::tile::{QuadAddress, Tile, ViewMap};
@@ -1025,9 +1026,23 @@ impl RealSide {
         for address in w.order.iter().rev() {
             self.cache.get(&w.keys[address]);
         }
+        // A cell not held is drawn from its finest held ancestor, so a zoom never shows a blank where a coarser tile
+        // is held; the tiles drawn are pinned until the next frame.
+        let (n, source) = (w.n, w.source);
+        let key_of = |address: QuadAddress| TileKey::from(anchor, &Tile { address, n }, source);
         let cells = w.grid.cells();
-        let bodies: Vec<_> = cells.iter().map(|a| self.cache.peek(&w.keys[a])).collect();
-        let Some(body) = grid::assemble(&w.grid, w.n, &bodies) else {
+        let draws = draw::draw_list(&cells, &self.cache, &key_of);
+        draw::pin_draws(&draws, &mut self.cache, &key_of);
+        let by_cell: HashMap<QuadAddress, &draw::Draw> =
+            draws.iter().map(|d| (d.cell, d)).collect();
+        let parts: Vec<_> = cells
+            .iter()
+            .map(|a| {
+                let d = by_cell.get(a)?;
+                self.cache.peek(&key_of(d.from)).map(|body| (body, d.uv))
+            })
+            .collect();
+        let Some(body) = grid::assemble_from(&w.grid, n, &parts) else {
             return;
         };
         let (grid_now, plane, n) = (w.grid, anchor.plane.clone(), w.n);
