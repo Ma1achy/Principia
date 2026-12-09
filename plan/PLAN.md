@@ -293,7 +293,7 @@ only integrates the starting systems the CPU hands it.
 - Seam cross-check views on GPU payloads, and the live substep heatmap (TASK-M4-14)
 - The closure field on the Config α×β z_q = 0 plane: free-fall orbits light up (TASK-M4-15)
 - The pixel inspector's engine side: f64 trace, f32 GPU trace and the divergence overlay (TASK-M4-16)
-- The uniform-grid survey: CPU↔GPU aggregate agreement, and the prebake path (TASK-M4-17)
+- The uniform-grid survey: CPU↔GPU aggregate agreement; the prebake is the field over uniform tiles with refinement off (TASK-M4-17)
 - The permanent parity suite in CI: trajectories, Tier S and the label-flip report (TASK-M4-18)
 - First kernel benchmarks: the march's bottleneck, N = 8 vs 16, and one quad thread-count constant (TASK-M4-19)
 - Compute fast-math on against off: the march's speed, and the differences measured and reported (TASK-M4-20)

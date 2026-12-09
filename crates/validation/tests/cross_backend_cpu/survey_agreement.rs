@@ -8,16 +8,20 @@
 //!   label's share moved by 0.05 reads 0.05 on the fraction arm.
 //! - `survey_planes_are_shifted_grids`: on the zero view at horizon 50 the planes of one run are not one another's
 //!   labels, and plane 0 equals a run of plane 0 alone.
-//! - `survey_noise_falls_with_resolution`: on `Lanes`, over the ladder, the class-fraction noise at the largest side is
-//!   below the noise at the smallest. Each rung's noise is printed; none is asserted equal to a number.
-//! - `survey_bound_covers_lanes_noise`: at the gate's resolution the noise on `Lanes`, times the headroom, is at most the
-//!   frozen bound, and the bound's class-fraction arm is at most half [`CONTROL_FLIP`].
-//! - `survey_flags_five_percent_flips` and `survey_flags_a_skewed_march`: a dispatch that flips 5% of plane 0's labels
-//!   (slots swapped through the seam) fails the per-pixel arm; one that marches another horizon fails the fraction and
-//!   decay arms.
+//! - `survey_noise_falls_with_resolution` (nightly): on `Lanes`, over the ladder 16 to 128 pixels a side, the
+//!   class-fraction noise at the largest side is below the noise at the smallest. Each rung is printed.
+//! - `survey_bound_covers_lanes_noise` (nightly): at `GATE_SIZE` the noise on `Lanes`, times the headroom, is at most
+//!   the frozen `BOUND`, and the bound's class-fraction arm is at most half `CONTROL_FLIP`.
+//! - `survey_agrees_with_itself_through_the_seam`: two runs of one grid on `Lanes` pass the bound.
+//! - `survey_flags_five_percent_flips`: a dispatch that swaps slots until 5% of plane 0's pixels changed label fails the
+//!   per-pixel arm. `survey_flags_a_skewed_march`: one that marches another horizon fails the fraction and decay arms.
 //!
-//! **Controls**: a bound of `1.0` on every arm passes the five-percent dispatch; two equal surveys read as unequal; planes
-//! that are copies of one read noise 0.
+//! **Controls**: a bound of 1.0 on every arm passes the flipping and the skewed dispatch; a zero bound fails equal
+//! grids that differ in a pixel; planes that are copies of one are not shifted grids; a bound below the measured noise
+//! does not cover it; noise that rises with resolution does not fall.
+//!
+//! **Measured** (release, 4 workers, the ladder run before the bound was frozen): fractions noise 0.0781, 0.0293,
+//! 0.0176, 0.0062 at 16, 32, 64, 128 pixels a side; decay 0.1051, 0.0399, 0.0159, 0.0091; boundary 0 at every rung.
 //!
 //! **Domain** (pitfalls §10): the zero view, one horizon, the gate's grids. The bound says what two samplings of that
 //! region differ by, not what a trajectory's label does.
@@ -27,10 +31,10 @@ use engine::pool::Pool;
 use std::num::NonZeroUsize;
 use validation::negative_control;
 use validation::survey::statistic::{
-    check, compare, exceeded, noise, threshold, Agreement, Bound, BOUND, BOUNDARY_RADIUS, CONTROL_FLIP,
-    GATE_SIZE, LADDER, PLANES,
+    check, compare, exceeded, noise, threshold, Agreement, Bound, BOUND, BOUNDARY_RADIUS,
+    CONTROL_FLIP, GATE_SIZE, LADDER, PLANES,
 };
-use validation::survey::{run, zero_view, Survey, LABELS};
+use validation::survey::{run, zero_view, Survey};
 
 const HORIZON: f64 = 50.0;
 const CALL: u32 = u32::MAX;
@@ -59,7 +63,11 @@ fn built(
 
 /// Bounded to the left of column `edge`, an escape to the right.
 fn split(side: usize, edge: usize) -> Survey {
-    built(side, |x, _| if x < edge { 0 } else { 5 }, |x, _| x as f32 / side as f32)
+    built(
+        side,
+        |x, _| if x < edge { 0 } else { 5 },
+        |x, _| x as f32 / side as f32,
+    )
 }
 
 fn read_known_surveys() {
@@ -74,14 +82,19 @@ fn read_known_surveys() {
     }
     let g = compare(&a, &flipped);
     assert_eq!(g.flips, 0.05, "20 of 400 pixels flipped read {}", g.flips);
-    assert_eq!(g.fractions, 0.05, "a share moved by 0.05 reads {}", g.fractions);
+    assert_eq!(
+        g.fractions, 0.05,
+        "a share moved by 0.05 reads {}",
+        g.fractions
+    );
 
     let by_one = compare(&a, &split(20, 11));
-    assert_eq!(by_one.boundary, 0.0, "a boundary moved a pixel reads {}", by_one.boundary);
-    assert!(
-        BOUNDARY_RADIUS < 5,
-        "the five-pixel move below must be beyond the radius"
+    assert_eq!(
+        by_one.boundary, 0.0,
+        "a boundary moved a pixel reads {}",
+        by_one.boundary
     );
+    const { assert!(BOUNDARY_RADIUS < 5) };
     let by_five = compare(&a, &split(20, 15));
     assert!(
         by_five.boundary > 0.5,
@@ -105,20 +118,20 @@ fn survey_statistic_reads_known_surveys() {
     read_known_surveys();
 }
 
-fn equal_reads_unequal() {
-    let a = split(20, 10);
-    // The control: an arm that cannot tell two surveys apart reads a flipped one as equal, which the first assert of
-    // `read_known_surveys` catches by being handed one that is not.
-    let mut b = a.clone();
-    b.labels[0] = 5;
-    assert_eq!(compare(&a, &b), Agreement::default(), "equal surveys read above 0");
-}
-
 negative_control!(
     survey_statistic_reads_known_surveys,
     "two surveys that differ in a pixel read as equal",
     expected = "equal surveys read above 0",
-    equal_reads_unequal()
+    {
+        let a = split(20, 10);
+        let mut b = a.clone();
+        b.labels[0] = 5;
+        assert_eq!(
+            compare(&a, &b),
+            Agreement::default(),
+            "equal surveys read above 0"
+        );
+    }
 );
 
 fn distinct(planes: &[Survey]) {
@@ -142,7 +155,10 @@ fn survey_planes_are_shifted_grids() {
     assert_eq!(planes.len(), 3);
     distinct(&planes);
     let alone = run(&Lanes::inline(), &sim, [8, 8], 1, CALL).expect("the survey");
-    assert_eq!(alone[0], planes[0], "plane 0 depends on the planes beside it");
+    assert_eq!(
+        alone[0], planes[0],
+        "plane 0 depends on the planes beside it"
+    );
 }
 
 /// The noise of `planes` and its threshold, printed.
@@ -155,7 +171,6 @@ fn measured(side: usize, planes: &[Survey]) -> (Agreement, Bound) {
     );
     (n, b)
 }
-
 
 /// A dispatch that runs another and then, once every slot has ended, swaps slot pairs of plane 0 whose labels differ in
 /// `clean`, until `share` of the plane's pixels have changed label: a dispatch that gets classes wrong, seen only
@@ -243,7 +258,10 @@ impl Dispatch for Skewed<'_> {
 }
 
 fn falls(first: f64, last: f64) {
-    assert!(last < first, "the class-fraction noise did not fall with resolution");
+    assert!(
+        last < first,
+        "the class-fraction noise did not fall with resolution"
+    );
 }
 
 /// The noise at each rung of the ladder, printed, and that it falls.
@@ -277,7 +295,10 @@ fn covered(noise: &Agreement, frozen: &Bound) {
         ("boundary", b.boundary, frozen.boundary),
         ("decay", b.decay, frozen.decay),
     ] {
-        assert!(got <= want, "the {name} threshold {got} is above the frozen bound {want}");
+        assert!(
+            got <= want,
+            "the {name} threshold {got} is above the frozen bound {want}"
+        );
     }
     assert!(
         frozen.fractions <= CONTROL_FLIP / 2.0,
@@ -383,7 +404,14 @@ negative_control!(
         let a = split(20, 10);
         let mut b = a.clone();
         b.labels[0] = 5;
-        check(&compare(&a, &b), &Bound { fractions: 0.0, boundary: 0.0, decay: 0.0 });
+        check(
+            &compare(&a, &b),
+            &Bound {
+                fractions: 0.0,
+                boundary: 0.0,
+                decay: 0.0,
+            },
+        );
     }
 );
 
@@ -400,7 +428,8 @@ fn skewed_march(bound: &Bound) {
     let wrong = run(&skewed, &sim, size, 1, CALL).expect("the survey")[0].clone();
     let over = exceeded(&compare(&clean, &wrong), bound);
     assert!(
-        over.iter().any(|m| m.starts_with("class fractions")) && over.iter().any(|m| m.starts_with("decay-time")),
+        over.iter().any(|m| m.starts_with("class fractions"))
+            && over.iter().any(|m| m.starts_with("decay-time")),
         "a march at another horizon is not flagged on the fraction and decay arms: {over:?}"
     );
 }

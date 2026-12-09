@@ -115,13 +115,22 @@ pub fn threshold(noise: &Agreement) -> Bound {
 
 /// The agreement of `a` with `b`, two surveys of one grid size.
 pub fn compare(a: &Survey, b: &Survey) -> Agreement {
-    assert_eq!(a.size, b.size, "surveys of different grids have no agreement");
+    assert_eq!(
+        a.size, b.size,
+        "surveys of different grids have no agreement"
+    );
     let n = a.len().max(1) as f64;
     let (ca, cb) = (a.counts(), b.counts());
     let fractions = (0..LABELS)
         .map(|l| ca[l].abs_diff(cb[l]) as f64 / n)
         .fold(0.0, f64::max);
-    let flips = a.labels.iter().zip(&b.labels).filter(|(x, y)| x != y).count() as f64 / n;
+    let flips = a
+        .labels
+        .iter()
+        .zip(&b.labels)
+        .filter(|(x, y)| x != y)
+        .count() as f64
+        / n;
     Agreement {
         fractions,
         boundary: boundary_mismatch(a, b),
