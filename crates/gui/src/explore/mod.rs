@@ -21,6 +21,7 @@ pub mod lines;
 pub mod lock;
 pub mod manifold_view;
 pub mod overlays_menu;
+pub mod points;
 pub mod tile_overlay;
 pub mod time;
 pub mod top_bar;

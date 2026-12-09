@@ -45,6 +45,8 @@ pub struct LinesState {
     pub sets: Vec<ContourSet>,
     pub preset: Preset,
     pub axes: Axes,
+    /// The saved points of interest: their stars and similar-systems contours join the lines.
+    pub points: crate::explore::points::PointsState,
     cache: RefCell<Option<Cached>>,
 }
 
@@ -181,6 +183,7 @@ impl Default for LinesState {
             sets: default_sets(),
             preset: Preset::Screen,
             axes: Axes::preset(Preset::Screen),
+            points: crate::explore::points::PointsState::default(),
             cache: RefCell::new(None),
         }
     }

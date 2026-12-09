@@ -1614,3 +1614,347 @@ mod measure_tool {
         });
     }
 }
+
+/// Points of interest on the real engine: a saved pixel's state, its star on the figure where the latent chart passes
+/// through it, the similar-systems contour through it, and none of it on the sim key.
+///
+/// Criteria, written before the first run: a point saved at pixel `a` is `Filled` with `|at − a| ≤ 1e-6` and an
+/// off-slice distance at most the lock's tolerance (`128·ε`); its star's centre is within 0.01 px of where `a` lies on
+/// the figure; a plane moved off the point's slice by 0.25 in a hidden coordinate gives `Hollow`, its distance above the
+/// tolerance, labelled on the star; the contour of the point's own property passes within 0.75 of a sample cell of the
+/// star's centre, on each of five frames of a path that keeps the point in its plane (zoom, pan, turn); saving and
+/// showing a point changes no byte of the sim key.
+mod points_of_interest {
+    use eframe::egui::{self, Rect};
+    use engine::contract::sim_config::{Plane, SimConfig};
+    use engine::points_of_interest::Mark;
+    use engine::render::lines::draw::Request;
+    use engine::render::lines::model::Library;
+
+    use super::rejects;
+    use crate::explore::points::{
+        similar_requests, star_requests, stars, Act, PointsState, CONTOUR_SAMPLES, FILL_RINGS,
+        STAR_RADIUS_PX,
+    };
+    use crate::real::capture_view;
+
+    const LOCK: f64 = 128.0 * f64::EPSILON;
+    const HOME: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
+    const A: [f64; 2] = [0.3, 0.7];
+
+    fn clip() -> Rect {
+        Rect::from_min_max(egui::pos2(100.0, 50.0), egui::pos2(700.0, 650.0))
+    }
+
+    fn plane() -> Plane {
+        capture_view().0.plane
+    }
+
+    /// The state saved from pixel `A` of the capture's plane, under the name "a".
+    fn saved() -> PointsState {
+        let mut state = PointsState::default();
+        state.last_hover = Some(A);
+        state.apply(&Act::Save("a".to_owned()), &plane());
+        assert_eq!(state.note, None, "a first save is refused");
+        state
+    }
+
+    /// The screen position of the chart point `at` on `clip()` showing `span`.
+    fn screen(at: [f64; 2], span: [f64; 4]) -> [f64; 2] {
+        let c = clip();
+        [
+            f64::from(c.min.x) + (at[0] - span[0]) / (span[2] - span[0]) * f64::from(c.width()),
+            f64::from(c.max.y) - (at[1] - span[1]) / (span[3] - span[1]) * f64::from(c.height()),
+        ]
+    }
+
+    /// The centre of the star the requests draw first: its top vertex is one radius above it.
+    fn star_centre(requests: &[Request]) -> [f64; 2] {
+        let top = requests[0].line.points[0];
+        [top[0], top[1] + STAR_RADIUS_PX]
+    }
+
+    fn distance_to(requests: &[Request], p: [f64; 2]) -> f64 {
+        let mut best = f64::INFINITY;
+        for r in requests {
+            for w in r.line.points.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let len2 = d[0] * d[0] + d[1] * d[1];
+                let t = if len2 == 0.0 {
+                    0.0
+                } else {
+                    (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / len2).clamp(0.0, 1.0)
+                };
+                let q = [a[0] + t * d[0], a[1] + t * d[1]];
+                best = best.min(libm::hypot(p[0] - q[0], p[1] - q[1]));
+            }
+        }
+        best
+    }
+
+    /// A point saved from a pixel is filled where the plane passes through it, its star at that pixel, one star's
+    /// rings for a filled star and one for a hollow, the distance on it.
+    fn filled(star_offset: f64) {
+        let state = saved();
+        let marks = stars(&state.store, &plane());
+        let Mark::Filled { at, off_slice, .. } = marks[0].mark else {
+            panic!(
+                "the plane through the point does not fill its star: {:?}",
+                marks[0].mark
+            );
+        };
+        assert!(
+            libm::hypot(at[0] - A[0], at[1] - A[1]) <= 1e-6 && off_slice <= LOCK,
+            "the star is not at its pixel within the lock's tolerance"
+        );
+        let requests = star_requests(&Library::default(), &marks, clip(), HOME);
+        assert_eq!(
+            requests.len(),
+            FILL_RINGS.len() + 1,
+            "a filled star's rings and its label"
+        );
+        assert_eq!(
+            requests.last().and_then(|r| r.label),
+            Some(off_slice),
+            "the distance is not on the star"
+        );
+        let drawing = engine::render::lines::draw::build(
+            &requests,
+            &engine::render::lines::ink::Func(|_| [0.0; 3]),
+            &|t: &str, size: f64| [t.chars().count() as f64 * size * 0.6, size],
+        );
+        assert_eq!(drawing.labels.len(), 1, "the star's label is not placed");
+        let c = star_centre(&requests);
+        let want = screen(A, HOME);
+        let off = libm::hypot(c[0] - want[0] - star_offset, c[1] - want[1]);
+        assert!(off <= 0.01, "the star is {off} px off its pixel");
+    }
+
+    #[test]
+    fn points_of_interest_filled_star_at_its_pixel() {
+        filled(0.0);
+        rejects("a star drawn one pixel off", || filled(1.0));
+    }
+
+    /// A plane moved off the slice gives a hollow star at the nearest chart point, labelled with its distance.
+    fn hollow(offset: f64) {
+        let state = saved();
+        let mut moved = plane();
+        moved.z0[5] += offset;
+        let marks = stars(&state.store, &moved);
+        let Mark::Hollow { off_slice, .. } = marks[0].mark else {
+            panic!(
+                "a plane off the slice by {offset} does not give a hollow star: {:?}",
+                marks[0].mark
+            );
+        };
+        assert!(off_slice > LOCK, "the distance is not above the tolerance");
+        let requests = star_requests(&Library::default(), &marks, clip(), HOME);
+        assert_eq!(
+            requests.len(),
+            2,
+            "a hollow star is one outline and its label"
+        );
+        assert_eq!(
+            requests.last().and_then(|r| r.label),
+            Some(off_slice),
+            "the distance is not on the star"
+        );
+    }
+
+    #[test]
+    fn points_of_interest_hollow_star_off_the_slice() {
+        hollow(0.25);
+        rejects("a plane that still holds the point", || hollow(0.0));
+    }
+
+    /// The contour of the point's own property passes through its star on each frame of a path that keeps it in its
+    /// plane: zoom, pan and turn. `other` draws the contour of a second point's value instead.
+    fn overlay_through_star(other: bool) {
+        let star_store = saved().store;
+        let mut state = saved();
+        state.similar = vec!["E".to_owned()];
+        if other {
+            let mut elsewhere = PointsState::default();
+            elsewhere.last_hover = Some([0.8, 0.2]);
+            elsewhere.apply(&Act::Save("b".to_owned()), &plane());
+            state.store = elsewhere.store;
+        }
+        let cell = f64::from(clip().width()) / CONTOUR_SAMPLES as f64;
+        for (k, frame) in frames().into_iter().enumerate() {
+            let mark = stars(&star_store, &frame)[0].mark;
+            let Mark::Filled { at, .. } = mark else {
+                panic!("frame {k}: the path left the point: {mark:?}");
+            };
+            let contours = similar_requests(&state, &Library::default(), &frame, clip(), HOME);
+            assert!(!contours.is_empty(), "frame {k}: no contour");
+            let d = distance_to(&contours, screen(at, HOME));
+            assert!(
+                d <= 0.75 * cell,
+                "frame {k}: the contour passes {d} px from the star, a cell is {cell}"
+            );
+        }
+    }
+
+    /// Five frames of one plane through the point: zoom, pan and turn, each within the same plane.
+    fn frames() -> Vec<Plane> {
+        let base = plane();
+        let scaled = |k: f64| {
+            let mut p = base.clone();
+            p.q1 = p.q1.map(|v| v * k);
+            p.q2 = p.q2.map(|v| v * k);
+            p
+        };
+        let mut panned = base.clone();
+        for i in 0..8 {
+            panned.z0[i] += 0.2 * base.q1[i];
+        }
+        let mut turned = base.clone();
+        let (c, s) = (libm::cos(0.3), libm::sin(0.3));
+        for i in 0..8 {
+            turned.q1[i] = c * base.q1[i] + s * base.q2[i];
+            turned.q2[i] = -s * base.q1[i] + c * base.q2[i];
+        }
+        vec![base.clone(), scaled(0.8), scaled(1.25), panned, turned]
+    }
+
+    #[test]
+    fn points_of_interest_overlay_passes_through_the_star() {
+        overlay_through_star(false);
+        rejects("another point's property value", || {
+            overlay_through_star(true)
+        });
+    }
+
+    /// Saving and showing a point changes no byte of the sim key, and a point held in the sim would.
+    fn off_the_key(into_sim: bool) {
+        let (mut sim, _) = capture_view();
+        let before = serde_json::to_string(&sim).expect("the key");
+        let mut state = saved();
+        state.apply(&Act::Show, &sim.plane);
+        state.apply(&Act::Similar("E".to_owned()), &sim.plane);
+        if into_sim {
+            sim.plane.z0[0] = state.store.points()[0].state.m[0];
+        }
+        let after = serde_json::to_string::<SimConfig>(&sim).expect("the key");
+        assert_eq!(before, after, "a point changed the sim key");
+    }
+
+    #[test]
+    fn points_of_interest_change_no_sim_key() {
+        off_the_key(false);
+        rejects("a point in the sim key", || off_the_key(true));
+    }
+
+    /// A refused input has its note, and a success none.
+    #[test]
+    fn points_of_interest_refusals_are_noted() {
+        let mut state = PointsState::default();
+        state.apply(&Act::Save("a".to_owned()), &plane());
+        assert_eq!(state.note.as_deref(), Some("no pixel was under the cursor"));
+        state.last_hover = Some(A);
+        state.apply(&Act::Save("  ".to_owned()), &plane());
+        assert_eq!(state.note.as_deref(), Some("a name is needed"));
+        state.apply(&Act::Save("a".to_owned()), &plane());
+        assert_eq!(state.note, None);
+        state.apply(&Act::Save("a".to_owned()), &plane());
+        assert_eq!(state.note.as_deref(), Some("that name is taken"));
+        rejects("a duplicate saved twice", || {
+            assert_eq!(state.store.points().len(), 2, "a duplicate was saved");
+        });
+    }
+
+    /// The real app, with the pointer over the figure (or not), then Overlays ▾ driven by clicks: the name typed in its
+    /// field and Save pressed. Pass criteria, written before the run: with the pointer over the figure, the point is
+    /// saved under the typed name and the overlay pass is handed requests for its star; with the pointer never over
+    /// the figure, nothing is saved, the note says so and no request is made.
+    fn save_through_the_menu(hover: bool) -> (PointsState, Vec<Request>) {
+        use crate::app::App;
+        use crate::explore::overlays_menu::{POINTS_NAME, POINTS_SAVE};
+        use crate::tests::support::{click, click_scope};
+
+        let (side, _, _) = super::hover_side();
+        let mut app = App::new(side, super::FORMAT);
+        let mut h = super::Headless::new(super::SIZE, super::PIXELS_PER_POINT);
+        let _ = h.frame(&mut app, Vec::new());
+        let layout = crate::layout::Layout::new(h.screen(), super::PIXELS_PER_POINT);
+        if hover {
+            let [s, t] = super::centre(12, 13);
+            let at = crate::explore::hover_label::figure_pos(layout.field, s, t);
+            let _ = h.frame(&mut app, vec![egui::Event::PointerMoved(at)]);
+            let begun = std::time::Instant::now();
+            while app.lines.points.last_hover.is_none() {
+                assert!(
+                    begun.elapsed() < std::time::Duration::from_secs(300),
+                    "the pointer over the figure gave no pixel"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                let _ = h.frame(&mut app, Vec::new());
+            }
+        }
+        click(&mut h, &mut app, "Overlays ▾ 0");
+        click_scope(&mut h, &mut app, POINTS_NAME.0);
+        let _ = h.frame(&mut app, vec![egui::Event::Text("a".to_owned())]);
+        let _ = h.frame(&mut app, Vec::new());
+        click_scope(&mut h, &mut app, POINTS_SAVE.0);
+        let _ = h.frame(&mut app, Vec::new());
+        let requests = app.points_requests(layout.field, HOME);
+        (std::mem::take(&mut app.lines.points), requests)
+    }
+
+    #[test]
+    fn the_menu_saves_the_hovered_pixel_and_the_overlay_pass_gets_its_star() {
+        let check = |hover: bool| {
+            let (state, requests) = save_through_the_menu(hover);
+            assert_eq!(state.note, None, "the save was refused");
+            assert_eq!(state.store.points().len(), 1, "no point was saved");
+            assert_eq!(state.store.points()[0].name, "a");
+            assert!(!requests.is_empty(), "no star request is made");
+        };
+        check(true);
+        rejects("a save with no pixel hovered", || check(false));
+        let (state, requests) = save_through_the_menu(false);
+        assert_eq!(state.note.as_deref(), Some("no pixel was under the cursor"));
+        assert!(requests.is_empty());
+    }
+
+    /// Pass criteria, written before the run: a star whose chart point is outside the view draws nothing, and the same
+    /// star inside the view draws its rings and label.
+    #[test]
+    fn a_star_off_the_view_draws_nothing() {
+        let state = saved();
+        let marks = stars(&state.store, &plane());
+        let library = Library::default();
+        let seen = star_requests(&library, &marks, clip(), HOME);
+        assert!(!seen.is_empty());
+        let away = [2.0, 2.0, 3.0, 3.0];
+        assert!(star_requests(&library, &marks, clip(), away).is_empty());
+        rejects("the view that holds the star drawing nothing", || {
+            assert!(star_requests(&library, &marks, clip(), HOME).is_empty())
+        });
+    }
+
+    /// Pass criteria, written before the run: the list holds `MAX_POINTS`, the next save is refused with a note, and
+    /// removing a place frees it.
+    #[test]
+    fn the_list_is_full_at_its_limit() {
+        use crate::explore::points::MAX_POINTS;
+        let mut state = PointsState::default();
+        state.last_hover = Some(A);
+        for i in 0..MAX_POINTS {
+            state.apply(&Act::Save(format!("p{i}")), &plane());
+        }
+        assert_eq!(state.store.points().len(), MAX_POINTS);
+        state.apply(&Act::Save("extra".to_owned()), &plane());
+        assert_eq!(state.note.as_deref(), Some("the list is full"));
+        assert_eq!(state.store.points().len(), MAX_POINTS);
+        state.apply(&Act::RemoveAt(0), &plane());
+        assert_eq!(state.store.points().len(), MAX_POINTS - 1);
+        state.apply(&Act::Save("extra".to_owned()), &plane());
+        assert_eq!(state.note, None);
+        rejects("a ninth point accepted", || {
+            assert_eq!(state.store.points().len(), MAX_POINTS + 1)
+        });
+    }
+}

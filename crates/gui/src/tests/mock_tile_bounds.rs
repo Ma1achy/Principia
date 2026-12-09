@@ -204,6 +204,47 @@ fn mock_tile_bounds_menu_is_reached_by_the_keys() {
     });
 }
 
+/// The points entries in Overlays ▾. Pass criteria, written before the run: Enter on the save button or on the name is
+/// `SaveDraft`, on each removal place `i` is `RemoveAt(i)`, on each similar-systems switch `Similar` of the property it
+/// names, and on the points switch `Show`.
+#[test]
+fn the_points_entries_in_overlays_act_as_their_rows_say() {
+    use crate::explore::overlays_menu::{
+        point_ids, similar_ids, POINTS_NAME, POINTS_SAVE, POINTS_SHOW,
+    };
+    use crate::explore::points::Act as PointAct;
+    let run = |id: &str| {
+        let mut actions = Actions::default();
+        activate(id, &Overlays::default(), &mut actions);
+        actions.points
+    };
+    let check = |act: &dyn Fn(&str) -> Vec<PointAct>| {
+        assert_eq!(act(POINTS_SHOW.0), vec![PointAct::Show]);
+        assert_eq!(act(POINTS_SAVE.0), vec![PointAct::SaveDraft]);
+        assert_eq!(act(POINTS_NAME.0), vec![PointAct::SaveDraft]);
+        for (i, (id, _)) in point_ids().iter().enumerate() {
+            assert_eq!(act(id), vec![PointAct::RemoveAt(i)], "{id}");
+        }
+        assert!(!similar_ids().is_empty());
+        for (id, name, _) in similar_ids() {
+            assert_eq!(act(id), vec![PointAct::Similar((*name).to_owned())], "{id}");
+        }
+    };
+    check(&run);
+    rejects("the first two removal places swapped", || {
+        let (a, b) = (point_ids()[0].0, point_ids()[1].0);
+        check(&|id| {
+            run(if id == a {
+                b
+            } else if id == b {
+                a
+            } else {
+                id
+            })
+        })
+    });
+}
+
 /// The line system's entries in Overlays ▾. Pass criteria, written before the run: Enter on `lines_all` is `Act::All`,
 /// on `lines_set_i` is `Act::Set(i)`, on each `lines_axes_*` entry is `Act::Axes` of the preset its row names, and the
 /// menu's all-lines row carries `LinesState::count` for the grid as it stands.
