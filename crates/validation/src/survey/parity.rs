@@ -201,7 +201,11 @@ fn same(x: f64, y: f64) -> bool {
 
 /// The field-by-field difference of two runs of one grid.
 pub fn diff(a: &[SimState], b: &[SimState]) -> Diff {
-    assert_eq!(a.len(), b.len(), "two runs of one grid have one pixel count");
+    assert_eq!(
+        a.len(),
+        b.len(),
+        "two runs of one grid have one pixel count"
+    );
     let proto = fields(&SimState::default());
     let mut out: Vec<FieldDiff> = proto
         .iter()
@@ -215,7 +219,8 @@ pub fn diff(a: &[SimState], b: &[SimState]) -> Diff {
         .collect();
     let mut flips = Vec::new();
     for (i, (x, y)) in a.iter().zip(b).enumerate() {
-        for (d, ((_, _, u), (_, _, v))) in out.iter_mut().zip(fields(x).into_iter().zip(fields(y))) {
+        for (d, ((_, _, u), (_, _, v))) in out.iter_mut().zip(fields(x).into_iter().zip(fields(y)))
+        {
             let mut any = false;
             for (p, q) in u.iter().zip(&v) {
                 if !same(*p, *q) {
@@ -300,8 +305,11 @@ pub struct Fixture {
 impl Fixture {
     /// The fixture `name` under `root`'s `fixtures/gates/parity_fixtures/`.
     pub fn load(root: &std::path::Path, name: &str) -> Fixture {
-        let path = root.join("fixtures/gates/parity_fixtures").join(format!("{name}.json"));
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let path = root
+            .join("fixtures/gates/parity_fixtures")
+            .join(format!("{name}.json"));
+        let text =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 

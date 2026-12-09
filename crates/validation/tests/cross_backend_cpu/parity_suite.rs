@@ -47,9 +47,9 @@ fn on(d: &dyn Dispatch, f: &Fixture, steps: u32) -> Vec<SimState> {
     states(d, &f.sim(), f.size, steps).expect("the states")
 }
 
-fn skewed<'a>(lanes: &'a Lanes<'a>, f: &Fixture) -> Skewed<'a> {
+fn skewed<'a>(lanes: &'a Lanes<'a>, f: &Fixture, horizon: f64) -> Skewed<'a> {
     let mut sim = f.sim();
-    sim.horizon.t = 8.0;
+    sim.horizon.t = horizon;
     Skewed {
         inner: lanes,
         other: Marcher::new(&sim, f.size, true).expect("the march"),
@@ -63,7 +63,11 @@ fn lanes_agree(f: &Fixture, other: &dyn Dispatch, steps: u32) {
     assert!(
         d.fields.iter().all(|x| x.differing == 0) && d.flips.is_empty(),
         "the two dispatches differ in {:?}",
-        d.fields.iter().filter(|x| x.differing > 0).map(|x| x.name).collect::<Vec<_>>()
+        d.fields
+            .iter()
+            .filter(|x| x.differing > 0)
+            .map(|x| x.name)
+            .collect::<Vec<_>>()
     );
     assert_parity(&d, f.chaotic);
 }
@@ -84,7 +88,7 @@ negative_control!(
     {
         let f = stable();
         let lanes = Lanes::inline();
-        lanes_agree(&f, &skewed(&lanes, &f), u32::MAX);
+        lanes_agree(&f, &skewed(&lanes, &f, 0.5), u32::MAX);
     }
 );
 
@@ -107,8 +111,16 @@ fn parity_suite_tier_b_exact() {
     judged(|_| {});
     let (a, b) = changed(|s| s.t_end_step += 1);
     let d = diff(&a, &b);
-    let f = d.fields.iter().find(|f| f.name == "t_end_step").expect("the field");
-    assert_eq!((f.tier, f.differing), (Tier::B, 1), "one pixel's step index moved");
+    let f = d
+        .fields
+        .iter()
+        .find(|f| f.name == "t_end_step")
+        .expect("the field");
+    assert_eq!(
+        (f.tier, f.differing),
+        (Tier::B, 1),
+        "one pixel's step index moved"
+    );
 }
 
 negative_control!(
@@ -166,7 +178,7 @@ fn flips_of(chaotic_marked: bool) {
     let f = whole();
     let lanes = Lanes::inline();
     let a = on(&lanes, &f, u32::MAX);
-    let b = on(&skewed(&lanes, &f), &f, u32::MAX);
+    let b = on(&skewed(&lanes, &f, 8.0), &f, u32::MAX);
     let d = diff(&a, &b);
     assert!(!d.flips.is_empty(), "the two horizons flipped no pixel");
     let report = FlipReport {
@@ -177,7 +189,11 @@ fn flips_of(chaotic_marked: bool) {
         flips: d.flips.clone(),
     };
     let text = report.render();
-    assert!(text.contains("domain: full trajectories"), "the report does not state its domain");
+    println!("{}", text.lines().take(3).collect::<Vec<_>>().join("\n"));
+    assert!(
+        text.contains("domain: full trajectories"),
+        "the report does not state its domain"
+    );
     assert!(
         text.contains(&format!("flips: {} of {} pixels", d.flips.len(), d.pixels)),
         "the report miscounts the flips"
