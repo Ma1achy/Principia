@@ -91,7 +91,9 @@ fn halfway_mismatches(got: &[u32], reference: Reference) -> Vec<u32> {
 /// - every quotient `(k + 0.5) / d` and `k / d` for k in 0..512 and odd d in 1..=255: small-integer divisions, the shape
 ///   fast-math form gets wrong, whose quotients' rounding a reciprocal multiply gets wrong on many columns;
 /// - 2^15 pairs of normal operands of either sign, random significands, exponents within 2^±50 (xorshift64*, a fixed
-///   seed), so every quotient is a normal f32 and subnormal handling stays out of the comparison.
+///   seed), so every quotient is a normal f32 and subnormal handling stays out of the comparison;
+/// - 2^12 divisors, each with the dividends that put the quotient within two floats of a power of two and within two
+///   floats of the midpoint between two floats: where a correction that rounds the wrong way shows.
 fn fuzzed() -> (Vec<u32>, Vec<u32>) {
     let mut ns = Vec::new();
     let mut ds = Vec::new();
@@ -119,6 +121,23 @@ fn fuzzed() -> (Vec<u32>, Vec<u32>) {
     for _ in 0..(1 << 15) {
         ns.push(operand());
         ds.push(operand());
+    }
+    for _ in 0..(1 << 12) {
+        let d = f32::from_bits(operand() & 0x7fff_ffff);
+        let q = f32::from_bits(0x3f80_0000 | (operand() & 0x007f_ffff));
+        let midpoint = (f64::from(q) + f64::from(f32::from_bits(q.to_bits() + 1))) / 2.0;
+        for target in [
+            f64::from(d) * 2.0,
+            f64::from(d) * 0.5,
+            midpoint * f64::from(d),
+        ] {
+            for step in -2..=2i32 {
+                ns.push(
+                    f32::from_bits((target as f32).to_bits().wrapping_add_signed(step)).to_bits(),
+                );
+                ds.push(d.to_bits());
+            }
+        }
     }
     (ns, ds)
 }
@@ -224,7 +243,10 @@ negative_control!(
 fn check_fuzzed_set(ns: &[u32], ds: &[u32]) {
     assert_eq!(
         (ns.len(), ds.len()),
-        (512 * 128 * 2 + (1 << 15), 512 * 128 * 2 + (1 << 15)),
+        (
+            512 * 128 * 2 + (1 << 15) + 15 * (1 << 12),
+            512 * 128 * 2 + (1 << 15) + 15 * (1 << 12)
+        ),
         "the fuzzed set is not the stated size"
     );
     for (&n, &d) in ns.iter().zip(ds) {
@@ -299,15 +321,15 @@ fn check_acts(h: &GpuHarness, setting: FastMath, mode: StageMode, differs: Optio
 
 /// What each setting compiles to on this backend: on Metal, off is fast-math off and on is fast-math on, which differs
 /// from correct rounding; on DX12, off is IEEE-strict and matches it, and on is the relaxed compile, reported; on
-/// Vulkan, both compile off and match it.
+/// Vulkan, off is the rewrite with correctly rounded divisions and matches it, and on is the driver's own division,
+/// whose difference from correct rounding is the driver's: reported.
 fn check_switch_per_backend(h: &GpuHarness, flip: bool) {
     let backend = backend(h);
     for setting in [FastMath::Off, FastMath::On] {
-        let switched = matches!(backend, wgpu::Backend::Metal | wgpu::Backend::Dx12);
-        let on = (switched && setting == FastMath::On) != flip;
+        let on = (setting == FastMath::On) != flip;
         let mode = if on { StageMode::On } else { StageMode::Off };
         let differs = match (backend, setting) {
-            (wgpu::Backend::Dx12, FastMath::On) => None,
+            (wgpu::Backend::Dx12 | wgpu::Backend::Vulkan, FastMath::On) => None,
             _ => Some(on),
         };
         check_acts(h, setting, mode, differs);
@@ -363,10 +385,13 @@ negative_control!(
 // At the seam with the entry point: the header records what was compiled, and the probe shows it
 // ------------------------------------------------------------------------------------------------------------------
 
-/// The modes stated for this backend: on Metal and DX12, compute as the setting asks and the display stages on, wgpu's
-/// default compile; on Vulkan, every stage off.
+/// The modes stated for this backend: on Metal, DX12 and Vulkan, compute as the setting asks and the display stages
+/// on, wgpu's default compile (on Vulkan, the driver's own division).
 fn stated(backend: wgpu::Backend, setting: FastMath) -> CompiledModes {
-    if matches!(backend, wgpu::Backend::Metal | wgpu::Backend::Dx12) {
+    if matches!(
+        backend,
+        wgpu::Backend::Metal | wgpu::Backend::Dx12 | wgpu::Backend::Vulkan
+    ) {
         CompiledModes {
             compute: if setting == FastMath::On {
                 StageMode::On
@@ -433,7 +458,9 @@ fn check_header_is_the_dispatch(h: &GpuHarness, adapter: Option<&session::Adapte
             mode, stated.compute,
             "the header does not record the dispatch as compiled: the probe ran {mode:?}"
         );
-        if !(backend == wgpu::Backend::Dx12 && setting == FastMath::On) {
+        if !(matches!(backend, wgpu::Backend::Dx12 | wgpu::Backend::Vulkan)
+            && setting == FastMath::On)
+        {
             assert_eq!(
                 mode == StageMode::On,
                 !bad.is_empty(),
