@@ -647,3 +647,47 @@ negative_control!(
     expected = "the tail's times are",
     check_tail_times(true)
 );
+
+// **The line reads the window's escape rule.** The criterion, written before the run: on the anchor window at
+// horizon 40 with the first escape label stopping the march, an 8 × 8 tile's f64 lines under `EnergyFloor` end at
+// fewer boundaries than under `Fewbody` at every texel the two differ on, and differ on at least one: the line is
+// marched under the rule the field's sample is, not the default's.
+//
+// **Control:** a window on the default rule compared against the default rule differs nowhere.
+
+fn boundary_counts(rule: crate::contract::sim_config::EscapeRule) -> Vec<usize> {
+    let mut sim = anchor(40.0);
+    sim.escape.rule = rule;
+    sim.escape.stop_on_escape = true;
+    (0..64)
+        .map(|i| {
+            let k = coarse(key(&sim, 8, [i % 8, i / 8], None));
+            trace(&k, &never).expect("a trace").times.len()
+        })
+        .collect()
+}
+
+fn check_line_rule(rule: crate::contract::sim_config::EscapeRule) {
+    use crate::contract::sim_config::EscapeRule;
+    let (under, default) = (boundary_counts(rule), boundary_counts(EscapeRule::Fewbody));
+    assert!(
+        under.iter().zip(&default).any(|(u, d)| u != d),
+        "the line ignores the escape rule"
+    );
+    assert!(
+        under.iter().zip(&default).all(|(u, d)| u <= d),
+        "a rule that stops earlier ran longer"
+    );
+}
+
+#[test]
+fn the_line_reads_the_windows_escape_rule() {
+    check_line_rule(crate::contract::sim_config::EscapeRule::EnergyFloor);
+}
+
+negative_control!(
+    the_line_reads_the_windows_escape_rule,
+    "the default rule against itself",
+    expected = "the line ignores the escape rule",
+    check_line_rule(crate::contract::sim_config::EscapeRule::Fewbody)
+);

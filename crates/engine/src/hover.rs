@@ -220,7 +220,7 @@ pub fn trace(key: &HoverKey, stop: &dyn Fn() -> bool) -> Result<Trace, HoverErro
         stop,
     };
     if t0(&ic64, decoded.degenerate, &march.radius).state != STATE_DECODE_FAILED {
-        (bound.march64)(&ic64, &march, &mut collect);
+        (bound.march64)(marcher.rule(), &ic64, &march, &mut collect);
     }
     let line = path::line(marcher.chart(), &collect.vertices, key.gap, key.view);
     let boundaries: Vec<&Vertex> = collect.vertices.iter().filter(|v| v.t.is_some()).collect();

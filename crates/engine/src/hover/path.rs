@@ -14,8 +14,10 @@
 //! The march's own steps are never shortened to draw the line: a state in between is read off the Hermite curve,
 //! which is the integrator's own to within its tolerance.
 
+use crate::contract::sim_config::EscapeRule;
 use kernel::chart::Latent;
 use kernel::decode::Ic;
+use kernel::detect::escape_rule::EscapeRule as KernelRule;
 use kernel::driver::advance::{Advance, Cadence};
 use kernel::driver::cadence::WrapperCadence;
 use kernel::driver::wrapper::integrate_with;
@@ -50,12 +52,12 @@ pub trait Walk {
 }
 
 /// The wrapper's cadence, every call forwarded, the states handed to `walk`.
-struct Walker<'a> {
-    inner: WrapperCadence<f64>,
+struct Walker<'a, E: KernelRule<f64>> {
+    inner: WrapperCadence<f64, E>,
     walk: &'a mut dyn Walk,
 }
 
-impl Cadence<f64> for Walker<'_> {
+impl<E: KernelRule<f64>> Cadence<f64> for Walker<'_, E> {
     fn after_step(&mut self, state: &mut State<f64>, geom: &mut Geom<f64>) {
         self.inner.after_step(state, geom);
         self.walk.at(state, None);
@@ -99,11 +101,27 @@ impl Cadence<f64> for Walker<'_> {
     }
 }
 
-/// The f64 march of `ic` under the occupant `A`, `walk` told each step. One occupant's, bound in
-/// `field::occupant::bind` beside the f32 march's.
-pub fn march64<A: Advance>(ic: &Ic<f64>, key: &MarchKey64, walk: &mut dyn Walk) {
+/// The f64 march of `ic` under the occupant `A` and the escape rule `rule`, `walk` told each step: the rule the field's
+/// own march reads, so the line ends where the field's sample does. One occupant's, bound in `field::occupant::bind`
+/// beside the f32 march's.
+pub fn march64<A: Advance>(rule: EscapeRule, ic: &Ic<f64>, key: &MarchKey64, walk: &mut dyn Walk) {
+    use kernel::detect::escape_rule as r;
+    match rule {
+        EscapeRule::Fewbody => march64_with::<A, r::Fewbody<f64>>(ic, key, walk),
+        EscapeRule::Closure => march64_with::<A, r::Closure<f64>>(ic, key, walk),
+        EscapeRule::EnergyFloor => march64_with::<A, r::EnergyFloor<f64>>(ic, key, walk),
+        EscapeRule::DistanceFloor => march64_with::<A, r::DistanceFloor<f64>>(ic, key, walk),
+        EscapeRule::Chazy => march64_with::<A, r::Chazy<f64>>(ic, key, walk),
+    }
+}
+
+fn march64_with<A: Advance, E: KernelRule<f64>>(
+    ic: &Ic<f64>,
+    key: &MarchKey64,
+    walk: &mut dyn Walk,
+) {
     let mut walker = Walker {
-        inner: WrapperCadence::with_radius(&ic.m, &ic.r, &ic.p, key.radius)
+        inner: WrapperCadence::<f64, E>::with_rule(&ic.m, &ic.r, &ic.p, key.radius)
             .stopping_on_escape(key.stop_on_escape),
         walk,
     };

@@ -121,6 +121,7 @@ pub struct Bound {
     pub start: StartFn,
     /// The f64 march of the bound type, `computeIC`'s, watched: the hover line's.
     pub march64: fn(
+        EscapeRule,
         &kernel::decode::Ic<f64>,
         &crate::precision::MarchKey64,
         &mut dyn crate::hover::path::Walk,
