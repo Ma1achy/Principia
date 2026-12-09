@@ -15,4 +15,5 @@ pub mod palette;
 pub mod site_blend;
 pub mod sites;
 pub mod space;
+pub mod stain_lib;
 pub mod swatch;

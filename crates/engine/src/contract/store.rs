@@ -12,7 +12,7 @@ use crate::contract::history::History;
 use crate::contract::interface::EngineInterface;
 use crate::contract::legend::Legend;
 use crate::contract::log::{LogEntry, Severity, Source};
-use crate::contract::render_state::{NodeKind, Occupant, Overlays, RenderState, StainGraph};
+use crate::contract::render_state::{Occupant, Overlays, RenderState, StainGraph};
 use crate::contract::set_field::{Edit, HistoryKey, RenderField, SetField, SimField};
 use crate::contract::sim_config::{Latent, SimConfig, SliceFrame, TiltMap};
 use crate::contract::snapshot::{self, FrameSummary, Precision, Snapshot, Tier};
@@ -199,14 +199,7 @@ pub fn stain_graph(g: &StainGraph) -> String {
     let nodes: Vec<String> = g
         .nodes()
         .map(|n| {
-            let kind = match n.kind {
-                NodeKind::Source => "source",
-                NodeKind::Colour => "colour",
-                NodeKind::Brightness => "brightness",
-                NodeKind::Combiner => "combiner",
-                NodeKind::Post => "post",
-                NodeKind::Out => "out",
-            };
+            let kind = render::assemble::Kind::from(n.kind).name();
             let occupant = match &n.occupant {
                 Occupant::None => "none",
                 Occupant::Field(f) => f.as_str(),

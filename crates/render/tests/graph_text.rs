@@ -14,7 +14,7 @@
 //! - A text with no header and one slot function opens as one node of that slot's kind; two slot functions, none, or a
 //!   function of the wrong signature do not.
 
-use render::assemble::{self, Kind, Node, Occupant, Stain, Tier, View};
+use render::assemble::{self, Kind, Node, Occupant, PortType, Shape, Stain, Tier, View};
 use render::codegen::Slot;
 use render::colour::defaults::{self, Resolve};
 use render::graph_text::{self, Opened};
@@ -29,13 +29,25 @@ fn node(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
     }
 }
 
-/// A node of `kind` and `occupant`, every field input fed by node 0, the zero source; a post's colour by `colour`.
-fn fed(kind: Kind, occupant: Occupant, colour: Option<usize>) -> Node {
+/// What feeds a node's in-ports, by the type each takes.
+struct Feeds {
+    field: Option<usize>,
+    colour: Option<usize>,
+    value: Option<usize>,
+}
+
+/// A node of `kind` and `occupant`, each in-port fed by `feeds`; a variadic node is given two inputs.
+fn fed(kind: Kind, occupant: Occupant, feeds: &Feeds) -> Node {
     let d = assemble::declaration(kind, &occupant).unwrap_or_else(|e| panic!("{e}"));
-    let mut inputs: Vec<Option<usize>> = vec![Some(0); d.inputs.len()];
-    if kind == Kind::Post {
-        inputs.insert(0, colour);
-    }
+    let shape = assemble::occupant_shape(kind, &occupant).unwrap_or_else(|e| panic!("{e}"));
+    let inputs: Vec<Option<usize>> = assemble::in_ports(kind, shape, &d, 2)
+        .iter()
+        .map(|p| match p {
+            PortType::Field => feeds.field,
+            PortType::Vec3 => feeds.colour,
+            PortType::F32 => feeds.value,
+        })
+        .collect();
     node(kind, occupant, &inputs)
 }
 
@@ -45,44 +57,41 @@ fn zero() -> Node {
     node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[])
 }
 
-fn pass_through() -> Occupant {
-    Occupant::Named("pass_through".into())
-}
-
-/// The graph that shows `occupant` in a node of `kind`: the zero source into it, the rest of the backbone the
-/// identity or the pass-through combiner.
-fn showing(kind: Kind, occupant: Occupant) -> Vec<Node> {
-    let mut g = vec![zero()];
-    match kind {
-        Kind::Source => {
-            g[0] = node(Kind::Source, occupant, &[]);
-            g.push(fed(Kind::Colour, Occupant::Custom(SHOW.into()), None));
-            g.push(node(Kind::Combiner, pass_through(), &[Some(1), None]));
-            g.push(node(Kind::Out, Occupant::None, &[Some(2)]));
-        }
-        Kind::Colour => {
-            g.push(fed(Kind::Colour, occupant, None));
-            g.push(node(Kind::Combiner, pass_through(), &[Some(1), None]));
-            g.push(node(Kind::Out, Occupant::None, &[Some(2)]));
-        }
-        Kind::Brightness => {
-            g.push(fed(Kind::Brightness, occupant, None));
-            g.push(node(Kind::Combiner, pass_through(), &[None, Some(1)]));
-            g.push(node(Kind::Out, Occupant::None, &[Some(2)]));
-        }
-        Kind::Combiner => {
-            g.push(fed(Kind::Colour, Occupant::Custom(SHOW.into()), None));
-            g.push(node(Kind::Combiner, occupant, &[Some(1), None]));
-            g.push(node(Kind::Out, Occupant::None, &[Some(2)]));
-        }
-        Kind::Post => {
-            g.push(fed(Kind::Colour, Occupant::Custom(SHOW.into()), None));
-            g.push(node(Kind::Combiner, pass_through(), &[Some(1), None]));
-            g.push(fed(Kind::Post, occupant, Some(2)));
-            g.push(node(Kind::Out, Occupant::None, &[Some(3)]));
-        }
-        Kind::Out => unreachable!("OUT has no occupant"),
-    }
+/// The graph that shows `occupant`, of the shape `shape`: the zero source, or the shipped number where the node reads
+/// values, into the node, with a colour ahead of it where it reads one, into OUT.
+fn showing(shape: Shape, occupant: Occupant) -> Vec<Node> {
+    let on_zero = Feeds {
+        field: Some(0),
+        colour: None,
+        value: None,
+    };
+    let after_show = Feeds {
+        field: Some(0),
+        colour: Some(1),
+        value: None,
+    };
+    let on_number = Feeds {
+        field: None,
+        colour: None,
+        value: Some(0),
+    };
+    let number = || node(Kind::Constant, Occupant::Named("number".into()), &[]);
+    let mut g = match shape {
+        Shape::Source => vec![
+            node(Kind::Source, occupant, &[]),
+            fed(Kind::Map, Occupant::Custom(SHOW.into()), &on_zero),
+        ],
+        Shape::Colour | Shape::Value => vec![zero(), fed(shape.kind(), occupant, &on_zero)],
+        Shape::Recolour | Shape::Measure | Shape::Combine => vec![
+            zero(),
+            fed(Kind::Map, Occupant::Custom(SHOW.into()), &on_zero),
+            fed(shape.kind(), occupant, &after_show),
+        ],
+        Shape::Number | Shape::Swatch => vec![node(Kind::Constant, occupant, &[])],
+        Shape::Math | Shape::Compose => vec![number(), fed(shape.kind(), occupant, &on_number)],
+    };
+    let last = g.len() - 1;
+    g.push(node(Kind::Out, Occupant::None, &[Some(last)]));
     g
 }
 
@@ -100,7 +109,7 @@ fn rows() -> Vec<(String, Vec<Node>)> {
     for f in assemble::source_fields().unwrap_or_else(|e| panic!("{e}")) {
         out.push((
             format!("field {f}"),
-            showing(Kind::Source, Occupant::Field(f)),
+            showing(Shape::Source, Occupant::Field(f)),
         ));
     }
     let l = ledger::payload::ledger();
@@ -110,19 +119,20 @@ fn rows() -> Vec<(String, Vec<Node>)> {
             let Ok(ramp) = defaults::field_ramp(&e, slot, &resolve) else {
                 continue;
             };
-            let (kind, occupant) = ramp.occupant();
-            let mut g = showing(kind, occupant);
+            let (_, occupant) = ramp.occupant();
+            let mut g = showing(slot.shape(), occupant);
             if slot == Slot::Brightness {
                 let out = g.pop().expect("OUT");
                 let p = g.len();
-                g.push(fed(
-                    Kind::Post,
-                    Occupant::Custom(ramp.style_post()),
-                    out.inputs[0],
-                ));
+                let feeds = Feeds {
+                    field: Some(0),
+                    colour: out.inputs[0],
+                    value: None,
+                };
+                g.push(fed(Kind::Map, Occupant::Custom(ramp.style_post()), &feeds));
                 g.push(node(Kind::Out, Occupant::None, &[Some(p)]));
             }
-            out.push((format!("ramp {} {}", e.name, slot.kind().name()), g));
+            out.push((format!("ramp {} {}", e.name, slot.shape().function()), g));
         }
     }
     out
@@ -278,10 +288,10 @@ fn an_edit_inside_one_function_changes_that_node_only() {
     // The edited graph still assembles, over one row of each slot.
     for kind in [
         Kind::Source,
-        Kind::Colour,
-        Kind::Brightness,
+        Kind::Map,
         Kind::Combiner,
-        Kind::Post,
+        Kind::Constant,
+        Kind::Math,
     ] {
         let (name, g) = rows()
             .into_iter()
@@ -371,11 +381,11 @@ fn one_function_of_ours_opens_as_one_node() {
     assert_eq!(
         graph_text::open(colour),
         Opened::Single {
-            kind: Kind::Colour,
+            kind: Kind::Map,
             text: colour.to_owned()
         }
     );
-    let two = format!("{colour}fn brightness(ctx: Ctx) -> f32 {{ return 0.5; }}\n");
+    let two = format!("{colour}fn value(ctx: Ctx) -> f32 {{ return 0.5; }}\n");
     assert!(
         matches!(graph_text::open(&two), Opened::Code(_)),
         "two slots are no node"

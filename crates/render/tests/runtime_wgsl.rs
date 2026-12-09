@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use render::assemble::Occupant;
+use render::assemble::{self, Occupant};
 use render::colour::field_ramp::{Compaction, FieldRamp, Lut, Map, Ramp, ScalarField};
 use validation::negative_control;
 use validation::presets::{self, CoordinateMode};
@@ -36,7 +36,7 @@ fn ramp(field: &str) -> Result<FieldRamp, String> {
 }
 
 /// Every runtime writer's WGSL, by its path under [`DIR`]: `field_ramp/<field>.wgsl`, the ramp of every field a
-/// `ScalarField` reads, and `debug/presets/<preset>_<kind>.wgsl`, each custom occupant of each preset.
+/// `ScalarField` reads, and `debug/presets/<preset>_<slot function>.wgsl`, each custom occupant of each preset.
 fn written() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let l = ledger::payload::ledger();
@@ -75,7 +75,10 @@ fn written() -> BTreeMap<String, String> {
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         for node in stain.nodes() {
             if let Occupant::Custom(text) = &node.occupant {
-                let path = format!("debug/presets/{name}_{}.wgsl", node.kind.name());
+                // Named by the slot function the text defines, as the files have always been.
+                let shape =
+                    assemble::shape_of(node.kind, text).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let path = format!("debug/presets/{name}_{}.wgsl", shape.function());
                 out.insert(path, text.clone());
             }
         }

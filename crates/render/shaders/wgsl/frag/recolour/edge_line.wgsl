@@ -1,4 +1,4 @@
-// The Tier-1 boundary overlay (render_gui_spec §12.1; REQ-RENDER-024; TASK-M1-13): an ordinary post node, drawn from
+// The Tier-1 boundary overlay (render_gui_spec §12.1): a recolour node, drawn from
 // the address alone, `ctx.quad.uv` for quad boundaries and `ctx.tile.uv` for tile boundaries, with no buffer and no
 // pass of its own. `edge_line` gives the line's coverage at a pixel from its distance, in pixels, to the nearest edge
 // of its cell, so a line is the same width in pixels at any quad size, depth and zoom, and antialiased.
@@ -8,7 +8,7 @@
 // the larger coverage, so an edge both cells share is drawn once. A width is the line's full width across the edge, in
 // pixels, at half coverage. The leaf outlines are the quad boundaries of the quads drawn (debug_tooling_plan §F).
 // @name Boundary lines
-// @group Post
+// @group Recolour
 // @about Lines along the quad and tile boundaries, the same width in pixels at any zoom.
 // @maps the quad and tile boundaries
 // @glyph name
@@ -27,7 +27,7 @@
 
 // One pixel's size in the cell coordinate `uv`, per axis: `fwidth(uv)`, each derivative taken modulo the cell, so that
 // a 2 × 2 pixel block straddling a cell edge, where `uv` jumps from near 1 to near 0, still reads the step within a
-// cell, `1 / (cell size in px)`, not the jump (TASK-M1-13; applied per R-369). §12.1's `fwidth(d)` of the edge distance
+// cell, `1 / (cell size in px)`, not the jump. §12.1's `fwidth(d)` of the edge distance
 // reads 0 there, the distance being equal on both sides of the edge, and at a cell's corner, where the nearer axis
 // changes; this reads the pixel's size wherever the cell is at least 2 px wide.
 fn cell_fwidth(uv: vec2<f32>) -> vec2<f32> {
@@ -45,7 +45,7 @@ fn edge_line(uv: vec2<f32>, width_px: f32) -> f32 {
     return 1.0 - smoothstep(0.0, width_px, d);
 }
 
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     // Both lines are evaluated whatever `level` is: the derivatives need uniform control flow.
     let quad = uniforms.opacity * edge_line(ctx.quad.uv, uniforms.width);
     let tile = uniforms.tile_opacity * edge_line(ctx.tile.uv, uniforms.tile_width);

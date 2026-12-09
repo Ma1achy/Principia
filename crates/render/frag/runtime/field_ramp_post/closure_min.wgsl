@@ -3,7 +3,7 @@
 // invalid, and every other colour as it is. A lightness draws neither style, so the brightness ramp's post does,
 // with the same field and curve.
 // @name {field} styles
-// @group Post
+// @group Recolour
 // @about The background, not-yet and invalid styles of a field's lightness, over the combiner's colour.
 // @maps {field}
 // @glyph name
@@ -15,7 +15,7 @@
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
 // @control INVALID_OVERRIDE toggle "Override the invalid colour" in "Invalid"
 // @control INVALID_COLOUR colour "Invalid colour" in "Invalid"
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.closure_min;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }

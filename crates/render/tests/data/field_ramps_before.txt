@@ -15,7 +15,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 }
 === S brightness
 // @uniform u_range: vec2<f32> = (0.0, 1.0)
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.S;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -29,7 +29,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === S post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.S;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -55,7 +55,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_twilight(compact_cyclic(v, 6.2831855));
 }
 === theta brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.theta;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -69,7 +69,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === theta post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.theta;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -95,7 +95,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 4.0, false, vec2<f32>(0.0, 0.0)));
 }
 === mean_y brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.mean_y;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -109,7 +109,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === mean_y post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.mean_y;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -137,7 +137,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 }
 === C_ty brightness
 // @uniform u_range: vec2<f32> = (0.0, 1.0)
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.C_ty;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -151,7 +151,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === C_ty post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.C_ty;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -177,7 +177,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_coolwarm(compact_symlog(v, 1.0));
 }
 === E_0 brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.E_0;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -191,7 +191,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === E_0 post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.E_0;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -217,7 +217,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_coolwarm(compact_symlog(v, 1.0));
 }
 === Lz_0 brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.Lz_0;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -231,7 +231,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === Lz_0 post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.Lz_0;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -256,7 +256,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 4294967300.0, false, vec2<f32>(0.0, 0.0)));
 }
 === total_substeps brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = f32(ctx.sample.total_substeps);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -269,7 +269,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === total_substeps post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = f32(ctx.sample.total_substeps);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -295,7 +295,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(compact_log(v, 1.1920929e-7));
 }
 === closure_min brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.closure_min;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -310,7 +310,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === closure_min post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.closure_min;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -336,7 +336,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, f32(ctx.params.horizon_steps), false, vec2<f32>(0.0, 0.0)));
 }
 === closure_step brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = f32(ctx.sample.closure_step);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -349,7 +349,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === closure_step post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = f32(ctx.sample.closure_step);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -373,7 +373,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 31.0, false, vec2<f32>(0.0, 0.0)));
 }
 === I_max brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = f32(ctx.sample.I_max);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -386,7 +386,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === I_max post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = f32(ctx.sample.I_max);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -412,7 +412,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(compact_log(v, 6.1035156e-5));
 }
 === d_min brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.d_min;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -427,7 +427,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === d_min post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.d_min;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -454,7 +454,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(compact_log(v, 9.536743e-7));
 }
 === dE_max brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.dE_max;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -468,7 +468,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === dE_max post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.dE_max;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -494,7 +494,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(compact_log(v, 9.536743e-7));
 }
 === dLz_max brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.dLz_max;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -508,7 +508,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === dLz_max post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.dLz_max;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -533,7 +533,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 32767.0, false, vec2<f32>(0.0, 0.0)));
 }
 === floor_hits brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = f32(ctx.sample.floor_hits);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -546,7 +546,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === floor_hits post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = f32(ctx.sample.floor_hits);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -570,7 +570,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 32767.0, false, vec2<f32>(0.0, 0.0)));
 }
 === cap_hits brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = f32(ctx.sample.cap_hits);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -583,7 +583,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === cap_hits post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = f32(ctx.sample.cap_hits);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -608,7 +608,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(compact_log(v, 9.536743e-7));
 }
 === dE_reg_max brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.dE_reg_max;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -622,7 +622,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === dE_reg_max post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.dE_reg_max;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -647,7 +647,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_grey(1.0 - range_norm(v, 0.0, f32(ctx.params.horizon_steps), false, vec2<f32>(0.0, 0.0)));
 }
 === t_end_step brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = f32(ctx.sample.t_end_step);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -660,7 +660,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === t_end_step post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = f32(ctx.sample.t_end_step);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -684,7 +684,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, f32(ctx.params.horizon_steps), false, vec2<f32>(0.0, 0.0)));
 }
 === t_dmin_step brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = f32(ctx.sample.t_dmin_step);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -697,7 +697,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === t_dmin_step post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = f32(ctx.sample.t_dmin_step);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -721,7 +721,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 145.0, false, vec2<f32>(0.0, 0.0)));
 }
 === coll_floor brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = f32(ctx.sample.coll_floor);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -734,7 +734,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === coll_floor post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = f32(ctx.sample.coll_floor);
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -761,7 +761,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 }
 === ftle brightness
 // @uniform u_range: vec2<f32> = (0.0, 1.0)
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.ftle;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -775,7 +775,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === ftle post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.ftle;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -801,7 +801,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_coolwarm(compact_symlog(dbg_drift_banded(v, dbg_drift_band_energy(ctx.sample.r, ctx.sample.p, vec3<f32>(ctx.ic.m0, ctx.ic.m1, ctx.ic.m2))), 9.536743e-7));
 }
 === energy_drift brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.energy_drift;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -815,7 +815,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === energy_drift post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.energy_drift;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -841,7 +841,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_coolwarm(compact_symlog(dbg_drift_banded(v, dbg_drift_band_lz(ctx.sample.r, ctx.sample.p)), 9.536743e-7));
 }
 === Lz_drift brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.Lz_drift;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -855,7 +855,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === Lz_drift post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.Lz_drift;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -883,7 +883,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 }
 === diffusion brightness
 // @uniform u_range: vec2<f32> = (0.0, 1.0)
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.diffusion;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -897,7 +897,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === diffusion post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.sample.diffusion;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -923,7 +923,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 1.0, false, vec2<f32>(0.0, 0.0)));
 }
 === m0 brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.ic.m0;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -937,7 +937,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === m0 post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.ic.m0;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -963,7 +963,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 1.0, false, vec2<f32>(0.0, 0.0)));
 }
 === m1 brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.ic.m1;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -977,7 +977,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === m1 post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.ic.m1;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -1003,7 +1003,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 1.0, false, vec2<f32>(0.0, 0.0)));
 }
 === m2 brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.ic.m2;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -1017,7 +1017,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === m2 post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.ic.m2;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -1043,7 +1043,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 1.0, false, vec2<f32>(0.0, 0.0)));
 }
 === q_mass brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.ic.q_mass;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -1057,7 +1057,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === q_mass post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.ic.q_mass;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -1083,7 +1083,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 1.0, false, vec2<f32>(0.0, 0.0)));
 }
 === rho_mag brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.ic.rho_mag;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -1097,7 +1097,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === rho_mag post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.ic.rho_mag;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -1123,7 +1123,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 1.0, false, vec2<f32>(0.0, 0.0)));
 }
 === lambda_mag brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.ic.lambda_mag;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -1137,7 +1137,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === lambda_mag post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.ic.lambda_mag;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -1163,7 +1163,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(compact_log(v, 1.1920929e-7));
 }
 === rho_ratio brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.ic.rho_ratio;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -1177,7 +1177,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === rho_ratio post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.ic.rho_ratio;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -1203,7 +1203,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_twilight(compact_cyclic(v, 6.2831855));
 }
 === rho_angle brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.ic.rho_angle;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -1217,7 +1217,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === rho_angle post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.ic.rho_angle;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -1245,7 +1245,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 }
 === K_0 brightness
 // @uniform u_range: vec2<f32> = (0.0, 1.0)
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.ic.K_0;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -1259,7 +1259,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === K_0 post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.ic.K_0;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -1287,7 +1287,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 }
 === V_0 brightness
 // @uniform u_range: vec2<f32> = (0.0, 1.0)
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.ic.V_0;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -1301,7 +1301,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === V_0 post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.ic.V_0;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -1329,7 +1329,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 }
 === virial_ratio brightness
 // @uniform u_range: vec2<f32> = (0.0, 1.0)
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.ic.virial_ratio;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -1343,7 +1343,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === virial_ratio post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.ic.virial_ratio;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -1369,7 +1369,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(compact_log(v, 6.1035156e-5));
 }
 === r_min_pair_0 brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.ic.r_min_pair_0;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -1383,7 +1383,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === r_min_pair_0 post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = ctx.ic.r_min_pair_0;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -1408,7 +1408,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 33554432.0, false, vec2<f32>(0.0, 0.0)));
 }
 === payload brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = f32(fgw_payload(ctx.sample.word));
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -1421,7 +1421,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === payload post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = f32(fgw_payload(ctx.sample.word));
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }
@@ -1445,7 +1445,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return ramp_viridis(range_norm(v, 0.0, 76.0, false, vec2<f32>(0.0, 0.0)));
 }
 === length brightness
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = f32(fgw_length_raw(ctx.sample.word));
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }
@@ -1458,7 +1458,7 @@ fn brightness(ctx: Ctx) -> f32 {
 === length post
 // @uniform INVALID_OVERRIDE: u32 = 0 [0, 1]
 // @uniform INVALID_COLOUR: vec3<f32> = (1.0, 0.0, 1.0)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     handles_validity();
     let v = f32(fgw_length_raw(ctx.sample.word));
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return canvas_background(); }

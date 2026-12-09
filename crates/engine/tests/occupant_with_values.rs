@@ -11,14 +11,14 @@ use validation::negative_control;
 fn fade(range: &str) -> Occupant {
     Occupant::Custom(format!(
         "// @input t [0, 50]\n// @uniform fade: f32 = 0.25 [{range}]\n\
-         fn brightness(ctx: Ctx) -> f32 {{\n    return mix(1.0, uniforms.fade, clamp(ctx.inputs[0].x / 50.0, 0.0, 1.0));\n}}\n"
+         fn value(ctx: Ctx) -> f32 {{\n    return mix(1.0, uniforms.fade, clamp(ctx.inputs[0].x / 50.0, 0.0, 1.0));\n}}\n"
     ))
 }
 
 fn graph() -> (StainGraph, NodeId) {
     let mut g = StainGraph::new();
     let id = g
-        .add(NodeKind::Brightness, fade("0, 1"))
+        .add(NodeKind::Map, fade("0, 1"))
         .unwrap_or_else(|e| panic!("{e}"));
     g.set_param(id, "fade", vec![0.9])
         .unwrap_or_else(|e| panic!("{e}"));

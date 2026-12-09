@@ -212,7 +212,7 @@ fn example_graph(text: &str) -> Vec<Node> {
             inputs: vec![],
         },
         Node {
-            kind: Kind::Colour,
+            kind: Kind::Map,
             occupant: Occupant::Custom(text.to_owned()),
             inputs: vec![Some(0)],
         },

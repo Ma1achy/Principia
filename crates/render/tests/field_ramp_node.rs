@@ -31,7 +31,7 @@
 use std::collections::BTreeMap;
 
 use ledger::gen::numeric::End;
-use render::assemble::{self, Kind, Occupant};
+use render::assemble::{self, Kind, Occupant, PortType, Shape};
 use render::codegen::Slot;
 use render::colour::defaults::{self, Resolve};
 use render::colour::field_ramp::{Compaction, FieldRamp, Lut, Map, Polarity, Ramp};
@@ -83,9 +83,17 @@ fn uniforms_before() -> BTreeMap<String, String> {
         .collect()
 }
 
-/// A node's declared uniforms and input count, written as the fixture writes them: the bound ones, in order.
-fn declared(kind: Kind, text: &str) -> String {
-    let d = assemble::declaration(kind, &Occupant::Custom(text.to_owned()))
+/// The fixture's name for `slot`.
+fn slot_name(slot: Slot) -> &'static str {
+    match slot {
+        Slot::Colour => "colour",
+        Slot::Brightness => "brightness",
+    }
+}
+
+/// A map node's declared uniforms and input count, written as the fixture writes them: the bound ones, in order.
+fn declared(text: &str) -> String {
+    let d = assemble::declaration(Kind::Map, &Occupant::Custom(text.to_owned()))
         .unwrap_or_else(|e| panic!("{e}"));
     let u: Vec<String> = d
         .uniforms
@@ -127,14 +135,14 @@ fn check(how: &dyn Fn(&FieldRamp) -> FieldRamp) {
     for slot in [Slot::Colour, Slot::Brightness] {
         for (field, ramp) in ramps(slot) {
             let ramp = how(&ramp);
-            let mut made = vec![(slot.kind().name(), slot.kind())];
+            let mut made = vec![(slot_name(slot), slot.shape())];
             if slot == Slot::Brightness {
-                made.push(("post", Kind::Post));
+                made.push(("post", Shape::Recolour));
             }
-            for (slot_name, kind) in made {
-                let row = format!("{field} {slot_name}");
+            for (name, shape) in made {
+                let row = format!("{field} {name}");
                 let text = ramp
-                    .node_text(kind)
+                    .node_text(shape)
                     .unwrap_or_else(|e| panic!("{row}: {e}"));
                 assert_eq!(
                     code(&text),
@@ -142,7 +150,7 @@ fn check(how: &dyn Fn(&FieldRamp) -> FieldRamp) {
                     "{row}: the node's code is not the generated ramp's"
                 );
                 assert_eq!(
-                    declared(kind, &text),
+                    declared(&text),
                     uniforms[&row],
                     "{row}: the node's declared uniforms are not the generated ramp's"
                 );
@@ -186,8 +194,8 @@ fn check_changes(what: &str, how: &dyn Fn(&FieldRamp) -> FieldRamp) {
     let mut checked = 0;
     for slot in [Slot::Colour, Slot::Brightness] {
         for (field, ramp) in ramps(slot) {
-            let kind = slot.kind();
-            let (was, now) = (ramp.node_text(kind), how(&ramp).node_text(kind));
+            let shape = slot.shape();
+            let (was, now) = (ramp.node_text(shape), how(&ramp).node_text(shape));
             let (was, now) = (
                 was.unwrap_or_else(|e| panic!("{field}: {e}")),
                 now.unwrap_or_else(|e| panic!("{field}: {e}")),
@@ -196,7 +204,7 @@ fn check_changes(what: &str, how: &dyn Fn(&FieldRamp) -> FieldRamp) {
                 code(&was),
                 code(&now),
                 "{field} {}: {what} did not change the code",
-                kind.name()
+                shape.function()
             );
             checked += 1;
         }
@@ -282,10 +290,10 @@ fn check_ramp_changes(how: &dyn Fn(&FieldRamp) -> FieldRamp) {
     let mut checked = 0;
     for (field, ramp) in ramps(Slot::Colour) {
         let (was, now) = (
-            ramp.node_text(Kind::Colour)
+            ramp.node_text(Shape::Colour)
                 .unwrap_or_else(|e| panic!("{e}")),
             how(&ramp)
-                .node_text(Kind::Colour)
+                .node_text(Shape::Colour)
                 .unwrap_or_else(|e| panic!("{e}")),
         );
         assert_ne!(
@@ -325,17 +333,34 @@ const VALUES: [f32; 8] = [
 ];
 const SAMPLES: u32 = 14;
 
-/// The stain of the zero source into `colour` and `brightness` through Replace-L, with the post before `OUT`.
-fn drawn(kind: Kind, ramp: &str, post: Option<&str>) -> render::assemble::Stain {
-    use render::assemble::Node;
-    let node = |kind, occupant, inputs: Vec<Option<usize>>| Node {
+/// A node of `kind` and `occupant`: each field in-port fed by the zero source, the colour in-port by `colour`.
+fn fed(kind: Kind, occupant: Occupant, colour: Option<usize>) -> render::assemble::Node {
+    let d = assemble::declaration(kind, &occupant).unwrap_or_else(|e| panic!("{e}"));
+    let shape = assemble::occupant_shape(kind, &occupant).unwrap_or_else(|e| panic!("{e}"));
+    let inputs = assemble::in_ports(kind, shape, &d, 2)
+        .iter()
+        .map(|p| match p {
+            PortType::Vec3 => colour,
+            _ => Some(0),
+        })
+        .collect();
+    render::assemble::Node {
         kind,
         occupant,
         inputs,
-    };
-    let (colour, brightness) = match kind {
-        Kind::Colour => (Occupant::Custom(ramp.to_owned()), Occupant::None),
+    }
+}
+
+/// The stain of the zero source into a colour map and a value map through Replace-L, with the recolour before `OUT`.
+fn drawn(shape: Shape, ramp: &str, post: Option<&str>) -> render::assemble::Stain {
+    let (colour, value) = match shape {
+        Shape::Colour => (Occupant::Custom(ramp.to_owned()), Occupant::None),
         _ => (Occupant::None, Occupant::Custom(ramp.to_owned())),
+    };
+    let node = |kind, occupant, inputs: Vec<Option<usize>>| render::assemble::Node {
+        kind,
+        occupant,
+        inputs,
     };
     let mut nodes = vec![
         node(
@@ -343,8 +368,8 @@ fn drawn(kind: Kind, ramp: &str, post: Option<&str>) -> render::assemble::Stain 
             Occupant::Custom(ZERO_SOURCE.to_owned()),
             vec![],
         ),
-        node(Kind::Colour, colour, vec![Some(0)]),
-        node(Kind::Brightness, brightness, vec![Some(0)]),
+        node(Kind::Map, colour, vec![Some(0)]),
+        node(Kind::Map, value, vec![Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("replace_l".into()),
@@ -353,11 +378,7 @@ fn drawn(kind: Kind, ramp: &str, post: Option<&str>) -> render::assemble::Stain 
     ];
     let last = match post {
         Some(p) => {
-            nodes.push(node(
-                Kind::Post,
-                Occupant::Custom(p.to_owned()),
-                vec![Some(3)],
-            ));
+            nodes.push(fed(Kind::Map, Occupant::Custom(p.to_owned()), Some(3)));
             4
         }
         None => 3,
@@ -496,7 +517,7 @@ fn scene_for(field: &str) -> (validation::golden_scene::Scene, bool) {
 fn picture(
     h: &GpuHarness,
     field: &str,
-    kind: Kind,
+    shape: Shape,
     ramp: &str,
     post: Option<&str>,
 ) -> Vec<[u32; 4]> {
@@ -504,7 +525,7 @@ fn picture(
     let image = render_stain(
         h.device(),
         h.queue(),
-        &drawn(kind, ramp, post),
+        &drawn(shape, ramp, post),
         &scene.set,
         &scene.context,
         &|_, name| (name == "u_range").then(|| vec![-1.0, 1.0]),
@@ -557,24 +578,25 @@ fn check_pictures(how: &dyn Fn(&FieldRamp) -> FieldRamp) {
     let mut rows = 0;
     for slot in [Slot::Colour, Slot::Brightness] {
         for (field, ramp) in ramps(slot) {
-            let kind = slot.kind();
+            let shape = slot.shape();
             let node = how(&ramp);
-            let was = &old[&format!("{field} {}", kind.name())];
-            let now = node.node_text(kind).unwrap_or_else(|e| panic!("{e}"));
+            let was = &old[&format!("{field} {}", slot_name(slot))];
+            let now = node.node_text(shape).unwrap_or_else(|e| panic!("{e}"));
             let post = (slot == Slot::Brightness).then(|| {
                 (
                     old[&format!("{field} post")].clone(),
-                    node.node_text(Kind::Post).unwrap_or_else(|e| panic!("{e}")),
+                    node.node_text(Shape::Recolour)
+                        .unwrap_or_else(|e| panic!("{e}")),
                 )
             });
-            let a = picture(&h, &field, kind, was, post.as_ref().map(|p| p.0.as_str()));
-            let b = picture(&h, &field, kind, &now, post.as_ref().map(|p| p.1.as_str()));
+            let a = picture(&h, &field, shape, was, post.as_ref().map(|p| p.0.as_str()));
+            let b = picture(&h, &field, shape, &now, post.as_ref().map(|p| p.1.as_str()));
             let n = a.iter().zip(&b).filter(|(x, y)| x != y).count();
             assert_eq!(
                 n,
                 0,
                 "{field} {}: {n} pixel(s) differ from the generated ramp's",
-                kind.name()
+                shape.function()
             );
             rows += 1;
         }
@@ -631,7 +653,7 @@ fn check_specs(how: &dyn Fn(&FieldRamp) -> FieldRamp) {
     }
     for (field, old) in &blocks {
         let text = how(&spec(field))
-            .node_text(Kind::Colour)
+            .node_text(Shape::Colour)
             .unwrap_or_else(|e| panic!("{field}: {e}"));
         assert_eq!(
             code(&text),
@@ -639,8 +661,8 @@ fn check_specs(how: &dyn Fn(&FieldRamp) -> FieldRamp) {
             "{field}: the node's code is not the generated ramp's"
         );
         assert_eq!(
-            declared(Kind::Colour, &text),
-            declared(Kind::Colour, old),
+            declared(&text),
+            declared(old),
             "{field}: the node's declared uniforms are not the generated ramp's"
         );
         rows += 1;
@@ -739,8 +761,8 @@ fn check_every_setting(edit: &dyn Fn(String) -> String) {
                 maps.push(Map::Lightness);
                 for map in maps {
                     let ramp = FieldRamp::new(f.clone(), c, map.clone()).with_polarity(p);
-                    let kind = ramp.slot().kind();
-                    let text = ramp.node_text(kind).unwrap_or_else(|e| panic!("{e}"));
+                    let shape = ramp.slot().shape();
+                    let text = ramp.node_text(shape).unwrap_or_else(|e| panic!("{e}"));
                     if let Map::Ramp(r) = &map {
                         if let Some(stops) = r.as_gradient() {
                             let d = Declaration::parse(&text).unwrap_or_else(|e| panic!("{e}"));
@@ -756,9 +778,11 @@ fn check_every_setting(edit: &dyn Fn(String) -> String) {
                             );
                         }
                     }
-                    let post = (kind == Kind::Brightness)
-                        .then(|| ramp.node_text(Kind::Post).unwrap_or_else(|e| panic!("{e}")));
-                    let stain = drawn(kind, &edit(text), post.as_deref());
+                    let post = (shape == Shape::Value).then(|| {
+                        ramp.node_text(Shape::Recolour)
+                            .unwrap_or_else(|e| panic!("{e}"))
+                    });
+                    let stain = drawn(shape, &edit(text), post.as_deref());
                     assemble::assemble(&stain, Tier::FULL).unwrap_or_else(|e| {
                         panic!(
                             "{field} · {} · {p:?} · {map:?} did not assemble: {e}",
@@ -788,7 +812,7 @@ negative_control!(
 mod field_ramp_node_views {
     use std::path::{Path, PathBuf};
 
-    use render::assemble::Kind;
+    use render::assemble::Shape;
     use render::debug_bake::DebugViews;
     use render::ftle_provisional::{entry_legend_line_with, statement, CONFIRMED_BY, STATEMENT};
     use render::registry::{self, Catalogue, Category, Entry};
@@ -828,7 +852,7 @@ mod field_ramp_node_views {
         registry::registry()
             .unwrap_or_else(|e| panic!("{e}"))
             .into_iter()
-            .filter(|e| e.category == Category::Debug && e.slot == Kind::Colour)
+            .filter(|e| e.category == Category::Debug && e.slot == Shape::Colour)
             .collect()
     }
 

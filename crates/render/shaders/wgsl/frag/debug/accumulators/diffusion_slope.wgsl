@@ -10,11 +10,11 @@
 // @glyph name
 
 // The value the view shows: the slope, NaN for `n < 2`.
-fn value(ctx: Ctx) -> f32 {
+fn view_value(ctx: Ctx) -> f32 {
     return diffusion_slope(ctx.sample.C_ty, ctx.sample.t_end_step, ctx.params.dt_macro);
 }
 
 fn colour(ctx: Ctx) -> vec3<f32> {
     handles_validity();
-    return dbg_sentinel(value(ctx), ctx.frag_xy);
+    return dbg_sentinel(view_value(ctx), ctx.frag_xy);
 }

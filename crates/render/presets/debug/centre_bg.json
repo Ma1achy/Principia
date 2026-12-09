@@ -2,14 +2,6 @@
   "graph": {
     "nodes": [
       {
-        "id": 0,
-        "kind": "combiner",
-        "occupant": {
-          "builtin": "pass_through"
-        },
-        "params": {}
-      },
-      {
         "id": 1,
         "kind": "out",
         "occupant": "none",
@@ -25,7 +17,7 @@
       },
       {
         "id": 3,
-        "kind": "colour",
+        "kind": "map",
         "occupant": {
           "custom": "// x → B, y → G, R = 0.\nfn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(0.0, ctx.inputs[0].y, ctx.inputs[0].x); }\n"
         },
@@ -35,11 +27,6 @@
     "wires": [
       {
         "from": 3,
-        "port": 0,
-        "to": 0
-      },
-      {
-        "from": 0,
         "port": 0,
         "to": 1
       },

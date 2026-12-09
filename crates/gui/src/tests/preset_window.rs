@@ -18,7 +18,7 @@
 //!   undone is the locked preset again;
 //! - `measure`: loaded, Outcome × FTLE's measure text is drawn.
 
-use engine::contract::render_state::{NodeId, Occupant, StainGraph};
+use engine::contract::render_state::{NodeId, NodeKind, Occupant, StainGraph};
 use engine::contract::stain::assembled;
 use engine::contract::stain::preset::{self, group_of, Section};
 
@@ -35,7 +35,6 @@ use eframe::egui::{Rect, Shape};
 
 type Mock = App<MockSide>;
 
-const COMBINER: NodeId = NodeId(0);
 const TL_RB: &str = "Quad top-left (RB)";
 const FTLE: &str = "Outcome × FTLE";
 
@@ -208,7 +207,15 @@ fn preset_window_badge() {
     });
 }
 
-/// Loads "Quad top-left (RB)", gives its combiner another shader, and checks the edit forked a copy.
+/// The colour map of `g`, the one node of a coordinate preset that holds a shader to change.
+fn colour_map(g: &StainGraph) -> NodeId {
+    g.nodes()
+        .find(|n| n.kind == NodeKind::Map)
+        .expect("a map")
+        .id
+}
+
+/// Loads "Quad top-left (RB)", gives its colour map another shader, and checks the edit forked a copy.
 fn check_fork(unguarded: bool) {
     let (mut app, mut h) = on_stain(mock_app());
     app.stain.unguarded = unguarded;
@@ -219,14 +226,12 @@ fn check_fork(unguarded: bool) {
     let loaded = app.stain.preset.clone().expect("a preset loaded");
     assert!(loaded.locked && loaded.name == TL_RB);
     assert!(frame_texts(&mut h, &mut app).iter().any(|t| t == LOCK));
-    select(&mut app, &mut h, COMBINER);
-    click(&mut h, &mut app, "Multiply");
+    let map = colour_map(graph(&app));
+    select(&mut app, &mut h, map);
+    click(&mut h, &mut app, "Margin");
     let _ = h.frame(&mut app, Vec::new());
-    let multiply = Occupant::Named("multiply".into());
-    assert_eq!(
-        graph(&app).node(COMBINER).map(|n| &n.occupant),
-        Some(&multiply)
-    );
+    let margin = Occupant::Named("margin".into());
+    assert_eq!(graph(&app).node(map).map(|n| &n.occupant), Some(&margin));
     let p = app.stain.preset.clone().expect("a preset loaded");
     let custom = format!("{TL_RB} (custom)");
     assert!(
@@ -277,8 +282,9 @@ fn check_undo(unguarded: bool) {
         p.name,
         p.locked
     );
-    select(&mut app, &mut h, COMBINER);
-    click(&mut h, &mut app, "Multiply");
+    let map = colour_map(graph(&app));
+    select(&mut app, &mut h, map);
+    click(&mut h, &mut app, "Margin");
     let _ = h.frame(&mut app, Vec::new());
     assert!(app.stain.preset.as_ref().is_some_and(|p| !p.locked));
     app.undo();

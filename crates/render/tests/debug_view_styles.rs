@@ -199,8 +199,8 @@ fn stain(over: Over) -> Stain {
             Occupant::Custom(ZERO_SOURCE.to_owned()),
             vec![],
         ),
-        node(Kind::Colour, colour, vec![Some(0)]),
-        node(Kind::Brightness, Occupant::None, vec![Some(0)]),
+        node(Kind::Map, colour, vec![Some(0)]),
+        node(Kind::Map, Occupant::None, vec![Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("replace_l".to_owned()),

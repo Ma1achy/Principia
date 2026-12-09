@@ -9,11 +9,11 @@
 // @glyph name
 
 // The value the view shows: the finalised FTLE.
-fn value(ctx: Ctx) -> f32 {
+fn view_value(ctx: Ctx) -> f32 {
     return ctx.sample.ftle;
 }
 
 fn colour(ctx: Ctx) -> vec3<f32> {
     handles_validity();
-    return dbg_sentinel(value(ctx), ctx.frag_xy);
+    return dbg_sentinel(view_value(ctx), ctx.frag_xy);
 }

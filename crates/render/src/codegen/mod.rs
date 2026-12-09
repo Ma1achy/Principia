@@ -31,7 +31,7 @@ pub mod schema;
 use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
 
-use crate::assemble::{Kind, Uniform, UniformType};
+use crate::assemble::{Kind, Shape, Uniform, UniformType};
 use schema::MapParam;
 
 /// A node's output type (colour_composition §1): a colour or a scalar.
@@ -69,9 +69,14 @@ impl Slot {
 
     /// The stain node kind the slot is.
     pub const fn kind(self) -> Kind {
+        Kind::Map
+    }
+
+    /// The shape of the occupant the slot is.
+    pub const fn shape(self) -> Shape {
         match self {
-            Slot::Colour => Kind::Colour,
-            Slot::Brightness => Kind::Brightness,
+            Slot::Colour => Shape::Colour,
+            Slot::Brightness => Shape::Value,
         }
     }
 }
@@ -231,7 +236,7 @@ pub fn generate(slot: Slot, root: &Node) -> Result<Generated, CodegenError> {
         "\n// The {} slot: the root, {}.\nfn {}(ctx: Ctx) -> {} {{\n    return {}(ctx);\n}}\n",
         slot.kind().name(),
         function_name(root.id),
-        slot.kind().slot().unwrap_or_default(),
+        slot.shape().function(),
         slot.signature().wgsl(),
         function_name(root.id)
     );

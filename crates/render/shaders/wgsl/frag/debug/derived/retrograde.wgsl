@@ -8,7 +8,7 @@
 // @glyph name
 
 // The value the view shows: 1 for retrograde, 0 otherwise.
-fn value(ctx: Ctx) -> f32 {
+fn view_value(ctx: Ctx) -> f32 {
     return select(0.0, 1.0, retrograde(ctx.sample.theta));
 }
 

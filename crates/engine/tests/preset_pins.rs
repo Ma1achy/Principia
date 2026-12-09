@@ -9,6 +9,8 @@ use engine::contract::stain::assembled::{assemble, Tier};
 use engine::presets::{self, CoordinateMode};
 use engine::stain::StainGraph;
 use engine::structural::{self, Level};
+use validation::golden_scene::{render_stain, row_scene, scene, showcase, Colouring, Scene};
+use validation::gpu::GpuHarness;
 use validation::negative_control;
 
 fn line(name: &str, g: &StainGraph) -> String {
@@ -94,13 +96,221 @@ negative_control!(
     expected = "a preset's code moved",
     {
         let mut g = structural::boundaries(Level::Quad).expect("boundaries");
-        let post = g.chain().into_iter().next().expect("the overlay post");
-        g.set_param(post, "level", vec![2.0]).expect("param");
+        let lines = g
+            .nodes()
+            .find(|n| n.occupant == engine::stain::Occupant::Named("edge_line".into()))
+            .map(|n| n.id)
+            .expect("the boundary lines");
+        g.set_param(lines, "level", vec![2.0]).expect("param");
         let stored = std::fs::read_to_string(FILE).expect("the pin file");
         let pinned = stored
             .lines()
             .find(|l| l.starts_with("boundaries/quad "))
             .expect("the quad pin");
         assert_eq!(pinned, line("boundaries/quad", &g), "a preset's code moved");
+    }
+);
+
+// ── The pictures ─────────────────────────────────────────────────────────────────────────────────────────────────
+//
+// Pass criteria, written before the runs: each preset drawn over each reference payload gives the image its pin holds.
+// A preset whose maths is unchanged by a rebuild draws bit for bit as pinned (`Class::Bitwise`, the whole image's
+// hash); a preset whose maths moved is listed in `class` with the largest OKLab distance, over the pinned pixels, it
+// may be from the pin, and the run reports the distance it measured. A control: a preset with one parameter changed
+// draws other than its pin.
+
+/// How a preset's picture is held to its pin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Class {
+    Bitwise,
+    /// Within this OKLab distance at every pinned pixel.
+    OkLab(f64),
+}
+
+/// The presets held to an OKLab distance instead of bit for bit, each with the distance its rebuild may move a pixel by.
+const TOLERANT: &[(&str, f64)] = &[];
+
+/// The class of the preset `name`: bitwise unless `TOLERANT` says otherwise.
+fn class(name: &str) -> Class {
+    TOLERANT
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map_or(Class::Bitwise, |&(_, limit)| Class::OkLab(limit))
+}
+
+/// The reference payloads: eight samples filling the showcase payload's fields in two orders, and the outcome
+/// scene's samples, one per state and detail.
+fn payloads() -> Vec<(&'static str, Scene)> {
+    let mut a = row_scene("showcase", 8, Colouring::View("state")).expect("a row");
+    showcase(&mut a.set, 0);
+    let mut b = row_scene("showcase_nudged", 8, Colouring::View("state")).expect("a row");
+    showcase(&mut b.set, 7);
+    vec![
+        ("showcase", a),
+        ("showcase_nudged", b),
+        ("outcome", scene("outcome").expect("the outcome scene")),
+    ]
+}
+
+/// The pixels a picture's pin keeps: every fifth column of every third row, so a pattern repeating over 8 or 4 pixels
+/// is met at every phase.
+fn kept(width: usize, height: usize) -> Vec<usize> {
+    (0..height)
+        .step_by(3)
+        .flat_map(|y| (0..width).step_by(5).map(move |x| y * width + x))
+        .collect()
+}
+
+/// One preset drawn on one payload: the hash of every pixel's bits and the kept pixels' channels.
+fn picture(gpu: &GpuHarness, g: &StainGraph, payload: &Scene) -> (u64, Vec<[f32; 4]>) {
+    let c = g.canonical().expect("the canonical form");
+    let image = render_stain(
+        gpu.device(),
+        gpu.queue(),
+        c.stain(),
+        &payload.set,
+        &payload.context,
+        &|node, name| c.nodes[node].params.get(name).cloned(),
+    )
+    .expect("the draw");
+    let bytes: Vec<u8> = image
+        .iter()
+        .flat_map(|p| p.iter().flat_map(|v| v.to_bits().to_le_bytes()))
+        .collect();
+    let (w, h) = payload.size();
+    let keep = kept(w as usize, h as usize);
+    (
+        ledger::version::fnv1a64(&bytes),
+        keep.iter().map(|&i| image[i]).collect(),
+    )
+}
+
+fn picture_line(
+    gpu: &GpuHarness,
+    name: &str,
+    g: &StainGraph,
+    label: &str,
+    payload: &Scene,
+) -> String {
+    let (hash, kept) = picture(gpu, g, payload);
+    let px: Vec<String> = kept
+        .iter()
+        .map(|p| {
+            p.iter()
+                .map(|v| format!("{:08x}", v.to_bits()))
+                .collect::<Vec<_>>()
+                .join("")
+        })
+        .collect();
+    format!("{name} {label} hash={hash:016x} {}", px.join(","))
+}
+
+fn pictures() -> String {
+    let gpu = GpuHarness::new().expect("a GPU device");
+    let payloads = payloads();
+    let mut s = String::from(
+        "# One line per preset and payload: the hash of the image's bits, then the kept pixels' RGBA bits.\n",
+    );
+    for (name, g) in graphs() {
+        for (label, payload) in &payloads {
+            s += &picture_line(&gpu, &name, &g, label, payload);
+            s.push('\n');
+        }
+    }
+    s
+}
+
+const PICTURES_FILE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/data/preset_pictures.txt"
+);
+
+/// OKLab distance between two linear-RGB pixels (the shared colour-space maths).
+fn oklab_distance(a: [f32; 4], b: [f32; 4]) -> f64 {
+    let lab = |p: [f32; 4]| {
+        render::colour::space::linear_to_oklab([f64::from(p[0]), f64::from(p[1]), f64::from(p[2])])
+    };
+    let (x, y) = (lab(a), lab(b));
+    ((x[0] - y[0]).powi(2) + (x[1] - y[1]).powi(2) + (x[2] - y[2]).powi(2)).sqrt()
+}
+
+fn parse_pixels(text: &str) -> Vec<[f32; 4]> {
+    text.split(',')
+        .map(|p| {
+            let ch = |k: usize| {
+                f32::from_bits(u32::from_str_radix(&p[8 * k..8 * k + 8], 16).expect("hex"))
+            };
+            [ch(0), ch(1), ch(2), ch(3)]
+        })
+        .collect()
+}
+
+/// Whether `line` holds to `pinned`, and the largest OKLab distance measured.
+fn holds(line: &str, pinned: &str) -> (bool, f64) {
+    let name = line.split(' ').next().unwrap_or_default();
+    let (hash_a, px_a) = line.rsplit_once(' ').map_or(("", ""), |(h, p)| (h, p));
+    let (hash_b, px_b) = pinned.rsplit_once(' ').map_or(("", ""), |(h, p)| (h, p));
+    let worst = parse_pixels(px_a)
+        .into_iter()
+        .zip(parse_pixels(px_b))
+        .map(|(a, b)| oklab_distance(a, b))
+        .fold(0.0, f64::max);
+    match class(name) {
+        Class::Bitwise => (hash_a == hash_b && px_a == px_b, worst),
+        Class::OkLab(limit) => (worst <= limit, worst),
+    }
+}
+
+#[test]
+fn preset_pictures_hold() {
+    let now = pictures();
+    if std::env::var_os("BLESS_PRESET_PINS").is_some() {
+        std::fs::write(PICTURES_FILE, &now).expect("write the pictures");
+        return;
+    }
+    let stored = std::fs::read_to_string(PICTURES_FILE).expect("the pictures file");
+    assert_eq!(
+        stored.lines().count(),
+        now.lines().count(),
+        "a preset was added or lost"
+    );
+    for (a, b) in now.lines().zip(stored.lines()).skip(1) {
+        let (ok, worst) = holds(a, b);
+        assert!(
+            ok,
+            "a preset's picture moved: {} (largest OKLab distance {worst})",
+            a.split(' ').take(2).collect::<Vec<_>>().join(" ")
+        );
+    }
+}
+
+negative_control!(
+    preset_pictures_hold,
+    "a preset with one parameter changed draws other than its pin",
+    expected = "a preset's picture moved",
+    {
+        let gpu = GpuHarness::new().expect("a GPU device");
+        let payloads = payloads();
+        let (label, payload) = &payloads[2];
+        let mut g = presets::outcome().expect("outcome");
+        let colour = g
+            .nodes()
+            .find(|n| n.kind == engine::stain::NodeKind::Map)
+            .map(|n| n.id)
+            .expect("the colour node");
+        let stored = std::fs::read_to_string(PICTURES_FILE).expect("the pictures file");
+        let pinned = stored
+            .lines()
+            .find(|l| l.starts_with(&format!("outcome {label} ")))
+            .expect("the outcome pin");
+        // The picture with the outcome palette's occupant swapped for the zero colour.
+        g.set_occupant(colour, engine::stain::Occupant::Named("margin".into()))
+            .expect("occupant");
+        let line = picture_line(&gpu, "outcome", &g, label, payload);
+        let (ok, worst) = holds(&line, pinned);
+        assert!(
+            ok,
+            "a preset's picture moved (largest OKLab distance {worst})"
+        );
     }
 );

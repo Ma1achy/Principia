@@ -1,7 +1,7 @@
-//! `cargo xtask lint wgsl` over the occupants that read the stain's `Ctx` (TASK-M1-13): a post or debug occupant under
+//! `cargo xtask lint wgsl` over the occupants that read the stain's `Ctx` (TASK-M1-13): a recolour or debug occupant under
 //! `crates/render/shaders/wgsl/frag/` is linted after the stain's context, as a generated view is, and its
 //! `// @uniform` block, so it parses, validates and is held to the float rules, its findings at its own lines; a
-//! combiner, which reads no `Ctx`, keeps the prelude-and-library context (TASK-M7-04). Each test has a registered
+//! file under a directory that is no slot keeps the prelude-and-library context. Each test has a registered
 //! negative control (R-176).
 
 use std::path::{Path, PathBuf};
@@ -12,9 +12,9 @@ use xtask::lint_wgsl::{
     lint, Rule, GENERATED, LIB_FILES, OCCUPANT_DIR, PRELUDE, READ_SIDE_FILE, STAIN_DIR,
 };
 
-/// A post occupant reading `ctx.quad` and its uniforms, its sixth line comparing a float with itself.
-const POST_FIRES: &str = "// post\n// @uniform width: f32 = 2.0\n\
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {\n    \
+/// A recolour occupant reading `ctx.quad` and its uniforms, its sixth line comparing a float with itself.
+const RECOLOUR_FIRES: &str = "// recolour\n// @uniform width: f32 = 2.0\n\
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {\n    \
 let a = ctx.quad.uv.x * uniforms.width;\n    \
 let t = ctx.tile.uv.y;\n    \
 return select(rgb, vec3<f32>(a), t != t);\n}\n";
@@ -68,9 +68,9 @@ fn workspace(rel: &str, occupant: &str) -> PathBuf {
     root
 }
 
-/// `POST_FIRES` at `rel` lints and fails at its own sixth line with the self-comparison rule, and nowhere else.
+/// `RECOLOUR_FIRES` at `rel` lints and fails at its own sixth line with the self-comparison rule, and nowhere else.
 fn check_fires_at_its_line(rel: &str) {
-    let root = workspace(rel, POST_FIRES);
+    let root = workspace(rel, RECOLOUR_FIRES);
     let result = lint(&root);
     let _ = std::fs::remove_dir_all(&root);
     let reports = match result {
@@ -94,13 +94,13 @@ fn check_fires_at_its_line(rel: &str) {
 
 #[test]
 fn lint_wgsl_ctx_occupant_is_presented_after_the_stain_context() {
-    check_fires_at_its_line(&format!("{OCCUPANT_DIR}/post/test.wgsl"));
+    check_fires_at_its_line(&format!("{OCCUPANT_DIR}/recolour/test.wgsl"));
     check_fires_at_its_line(&format!("{OCCUPANT_DIR}/debug/test.wgsl"));
 }
 
 negative_control!(
     lint_wgsl_ctx_occupant_is_presented_after_the_stain_context,
-    "a post placed among the combiners is presented without the stain's context, where `Ctx` is not in scope",
+    "a recolour placed under a directory that is no slot is presented without the stain's context, where `Ctx` is not in scope",
     expected = "the occupant does not parse and validate as presented",
-    check_fires_at_its_line(&format!("{OCCUPANT_DIR}/combiner/test.wgsl"))
+    check_fires_at_its_line(&format!("{OCCUPANT_DIR}/unlisted/test.wgsl"))
 );

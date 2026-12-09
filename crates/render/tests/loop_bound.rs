@@ -249,7 +249,7 @@ fn unbounded() -> Vec<(&'static str, String, usize)> {
 
 fn check_bounded(cases: Vec<(&'static str, String)>) {
     for (what, text) in cases {
-        if let Err(p) = check_source(&text, Some(Kind::Colour)) {
+        if let Err(p) = check_source(&text, Some(Kind::Map)) {
             panic!("{what}: a bounded loop was refused: {}", p.message);
         }
     }
@@ -257,7 +257,7 @@ fn check_bounded(cases: Vec<(&'static str, String)>) {
 
 fn check_refused(cases: Vec<(&'static str, String, usize)>) {
     for (what, text, line) in cases {
-        let p = match check_source(&text, Some(Kind::Colour)) {
+        let p = match check_source(&text, Some(Kind::Map)) {
             Err(p) => p,
             Ok(_) => panic!("{what}: an unbounded loop was let through"),
         };
@@ -275,7 +275,7 @@ fn graph(text: &str) -> Vec<Node> {
     };
     vec![
         node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[]),
-        node(Kind::Colour, Occupant::Custom(text.to_owned()), &[Some(0)]),
+        node(Kind::Map, Occupant::Custom(text.to_owned()), &[Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("pass_through".into()),
@@ -304,7 +304,7 @@ fn check_same_line_twice(by_first_match: bool) {
             "    {{\n    var a = 0u;\n{line}\n    }}\n    {{\n    var a = 0u;\n    a = u32(s);\n{line}\n    }}"
         ),
     );
-    let p = check_source(&text, Some(Kind::Colour)).expect_err("the second loop is unbounded");
+    let p = check_source(&text, Some(Kind::Map)).expect_err("the second loop is unbounded");
     let first_reading_the_same = text.lines().position(|l| l == line).map(|n| n + 1);
     let named = if by_first_match {
         first_reading_the_same

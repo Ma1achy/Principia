@@ -14,7 +14,7 @@
 //! `0 * x` folded away, or a planted control that does nothing.
 
 use render::assemble::matters::{self, Standing};
-use render::assemble::{self, Kind, Node, Occupant, Uniform};
+use render::assemble::{self, Kind, Node, Occupant, PortType, Shape, Uniform};
 use render::codegen::Slot;
 use render::colour::defaults::{self, Resolve};
 use render::registry::{self, ZERO};
@@ -32,8 +32,8 @@ fn sim_key(name: &str) -> Option<f64> {
     matches!(name, "eps_E" | "eps_L").then_some(1.0 / 1_048_576.0)
 }
 
-/// Every shipped source, by name, with the kind of node it occupies and its text.
-fn shipped() -> Vec<(String, Kind, String)> {
+/// Every shipped source, by name, with the shape of the slot function it defines and its text.
+fn shipped() -> Vec<(String, Shape, String)> {
     let mut out = Vec::new();
     for e in registry::registry().unwrap_or_else(|e| panic!("{e}")) {
         out.push((format!("registry {}", e.id), e.slot, e.source));
@@ -42,7 +42,7 @@ fn shipped() -> Vec<(String, Kind, String)> {
         let text = assemble::occupant_source(Kind::Source, &Occupant::Field(f.clone()))
             .unwrap_or_else(|e| panic!("{e}"))
             .unwrap_or_default();
-        out.push((format!("field {f}"), Kind::Source, text));
+        out.push((format!("field {f}"), Shape::Source, text));
     }
     let l = ledger::payload::ledger();
     let resolve = Resolve { sim_key: &sim_key };
@@ -55,11 +55,15 @@ fn shipped() -> Vec<(String, Kind, String)> {
             let text = assemble::occupant_source(kind, &occupant)
                 .unwrap_or_else(|e| panic!("{e}"))
                 .unwrap_or_default();
-            out.push((format!("ramp {} {}", e.name, kind.name()), kind, text));
+            out.push((
+                format!("ramp {} {}", e.name, slot.shape().function()),
+                slot.shape(),
+                text,
+            ));
             if slot == Slot::Brightness {
                 out.push((
                     format!("ramp {} style post", e.name),
-                    Kind::Post,
+                    Shape::Recolour,
                     ramp.style_post(),
                 ));
             }
@@ -69,18 +73,18 @@ fn shipped() -> Vec<(String, Kind, String)> {
 }
 
 /// Each source in `sources` with a declared uniform or input that can never reach its result, and which.
-fn never_matter(sources: &[(String, Kind, String)]) -> Vec<String> {
+fn never_matter(sources: &[(String, Shape, String)]) -> Vec<String> {
     sources
         .iter()
         .filter_map(|(name, kind, text)| {
             let dead =
-                matters::never_matters(*kind, text).unwrap_or_else(|e| panic!("{name}: {e}"));
+                matters::never_matters(kind.kind(), text).unwrap_or_else(|e| panic!("{name}: {e}"));
             (!dead.is_empty()).then(|| format!("{name}: {}", dead.join(", ")))
         })
         .collect()
 }
 
-fn check_shipped(sources: &[(String, Kind, String)]) {
+fn check_shipped(sources: &[(String, Shape, String)]) {
     let dead = never_matter(sources);
     println!(
         "shipped sources checked: {}; with a control that can never matter: {}",
@@ -161,7 +165,7 @@ pub const INPUTS: &str = "// @input a
 // @input b
 // @uniform gain: f32 = 0.5 [0, 1]
 // @uniform unused: vec3<f32> = (0.1, 0.2, 0.3)
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {
     let ignored = ctx.inputs[1].x + ctx.sample.ftle + uniforms.unused.y;
     return rgb * uniforms.gain + vec3<f32>(ctx.inputs[0].x * 0.01, f32(ctx.sample.state) * 0.01, 0.0);
 }
@@ -219,21 +223,21 @@ fn check_fixtures(branch: &str) {
     // BRANCH and POINTER; in INPUTS input `a`, `gain` and the field `state` are live, input `b`, `unused` and `ftle`
     // dead; CHOICE's three uniforms are all live.
     assert_eq!(
-        live(Kind::Colour, branch),
+        live(Kind::Map, branch),
         [true, false],
         "the proof on BRANCH"
     );
     assert_eq!(
-        live(Kind::Colour, POINTER),
+        live(Kind::Map, POINTER),
         [true, false],
         "the proof on POINTER"
     );
     assert_eq!(
-        live(Kind::Colour, ZERO_TIMES),
+        live(Kind::Map, ZERO_TIMES),
         [true],
         "the proof on ZERO_TIMES"
     );
-    let s = matters::shader(Kind::Post, INPUTS).unwrap_or_else(|e| panic!("{e}"));
+    let s = matters::shader(Kind::Map, INPUTS).unwrap_or_else(|e| panic!("{e}"));
     let r = s.never();
     assert_eq!(r.uniforms, [true, false], "the proof on INPUTS");
     assert_eq!(r.inputs, [true, false], "the proof on INPUTS");
@@ -244,7 +248,7 @@ fn check_fixtures(branch: &str) {
         r.fields
     );
     assert_eq!(
-        live(Kind::Colour, CHOICE),
+        live(Kind::Map, CHOICE),
         [true, true, true],
         "the proof on CHOICE"
     );
@@ -266,7 +270,7 @@ negative_control!(
 // folding the product itself. The proof must not: an IEEE backend draws NaN.
 fn check_zero_times(text: &str) {
     assert_eq!(
-        live(Kind::Colour, text),
+        live(Kind::Map, text),
         [true],
         "the proof judged `0 * k`'s `k` dead"
     );
@@ -287,7 +291,7 @@ negative_control!(
 
 /// DIVISOR assembled: its dead `x` and `n` are dropped and it compiles.
 fn check_divisor(text: &str) {
-    let stain = Stain::new(showing(Kind::Colour, Occupant::Custom(text.into())))
+    let stain = Stain::new(showing(Shape::Colour, Occupant::Custom(text.into())))
         .unwrap_or_else(|e| panic!("{e}"));
     let f = assemble::assemble(&stain, Tier::FULL)
         .unwrap_or_else(|e| panic!("the dropping assembly of DIVISOR does not compile: {e}"));
@@ -314,7 +318,7 @@ negative_control!(
 );
 
 fn standing(text: &str, mode: f64) -> Vec<Standing> {
-    let s = matters::shader(Kind::Colour, text).unwrap_or_else(|e| panic!("{e}"));
+    let s = matters::shader(Kind::Map, text).unwrap_or_else(|e| panic!("{e}"));
     s.standing(&|u: &Uniform| {
         if u.name == "mode" {
             vec![mode]
@@ -344,7 +348,7 @@ fn standing_names_the_setting() {
     };
     at(0.0, "second", 1.0);
     at(1.0, "first", 0.0);
-    let s = matters::shader(Kind::Colour, BRANCH).unwrap_or_else(|e| panic!("{e}"));
+    let s = matters::shader(Kind::Map, BRANCH).unwrap_or_else(|e| panic!("{e}"));
     let b = s.standing(&|u: &Uniform| u.default.clone());
     assert_eq!(b, [Standing::Matters, Standing::Never]);
 }
@@ -361,57 +365,71 @@ negative_control!(
         }
     }
 );
-/// A graph showing `occupant` in a node of `kind` over the zero source, as `declared_code.rs` shows each row, posts
-/// after the pass-through combiner of a plain colour.
-pub fn showing(kind: Kind, occupant: Occupant) -> Vec<Node> {
+/// What feeds a node's in-ports, by the type each takes.
+struct Feeds {
+    field: Option<usize>,
+    colour: Option<usize>,
+    value: Option<usize>,
+}
+
+/// A node of `kind` and `occupant`, each in-port fed by `feeds`; a variadic node is given two inputs.
+fn fed(kind: Kind, occupant: Occupant, feeds: &Feeds) -> Node {
+    let d = assemble::declaration(kind, &occupant).unwrap_or_else(|e| panic!("{e}"));
+    let shape = assemble::occupant_shape(kind, &occupant).unwrap_or_else(|e| panic!("{e}"));
+    let inputs: Vec<Option<usize>> = assemble::in_ports(kind, shape, &d, 2)
+        .iter()
+        .map(|p| match p {
+            PortType::Field => feeds.field,
+            PortType::Vec3 => feeds.colour,
+            PortType::F32 => feeds.value,
+        })
+        .collect();
+    node(kind, occupant, &inputs)
+}
+
+/// A graph showing `occupant`, a node of the shape `shape`, as `declared_code.rs` shows each row: over the zero
+/// source, or the shipped number where the node reads values, with a colour ahead of it where it reads one, into OUT.
+pub fn showing(shape: Shape, occupant: Occupant) -> Vec<Node> {
     let show = Occupant::Custom(
         "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(ctx.inputs[0].x); }"
             .into(),
     );
-    let fed = |kind: Kind, occupant: Occupant, colour: Option<usize>| {
-        let d = assemble::declaration(kind, &occupant).unwrap_or_else(|e| panic!("{e}"));
-        let mut inputs: Vec<Option<usize>> = vec![Some(0); d.inputs.len()];
-        if kind == Kind::Post {
-            inputs.insert(0, colour);
-        }
-        node(kind, occupant, &inputs)
+    let zero = || node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[]);
+    let number = || node(Kind::Constant, Occupant::Named("number".into()), &[]);
+    let on_zero = Feeds {
+        field: Some(0),
+        colour: None,
+        value: None,
     };
-    let pass = Occupant::Named("pass_through".into());
-    let zero = node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[]);
-    match kind {
-        Kind::Source => vec![
+    let after_show = Feeds {
+        field: Some(0),
+        colour: Some(1),
+        value: None,
+    };
+    let on_number = Feeds {
+        field: None,
+        colour: None,
+        value: Some(0),
+    };
+    let mut g = match shape {
+        Shape::Source => vec![
             node(Kind::Source, occupant, &[]),
-            fed(Kind::Colour, show, None),
-            node(Kind::Combiner, pass, &[Some(1), None]),
-            node(Kind::Out, Occupant::None, &[Some(2)]),
+            fed(Kind::Map, show, &on_zero),
         ],
-        Kind::Colour => vec![
-            zero,
-            fed(Kind::Colour, occupant, None),
-            node(Kind::Combiner, pass, &[Some(1), None]),
-            node(Kind::Out, Occupant::None, &[Some(2)]),
-        ],
-        Kind::Brightness => vec![
-            zero,
-            fed(Kind::Brightness, occupant, None),
-            node(Kind::Combiner, pass, &[None, Some(1)]),
-            node(Kind::Out, Occupant::None, &[Some(2)]),
-        ],
-        Kind::Combiner => vec![
-            zero,
-            fed(Kind::Colour, show, None),
-            node(Kind::Combiner, occupant, &[Some(1), None]),
-            node(Kind::Out, Occupant::None, &[Some(2)]),
-        ],
-        Kind::Post => vec![
-            zero,
-            fed(Kind::Colour, show, None),
-            node(Kind::Combiner, pass, &[Some(1), None]),
-            fed(Kind::Post, occupant, Some(2)),
-            node(Kind::Out, Occupant::None, &[Some(3)]),
-        ],
-        Kind::Out => unreachable!("OUT has no occupant"),
-    }
+        Shape::Colour | Shape::Value => vec![zero(), fed(shape.kind(), occupant, &on_zero)],
+        Shape::Recolour | Shape::Measure | Shape::Combine => {
+            vec![
+                zero(),
+                fed(Kind::Map, show, &on_zero),
+                fed(shape.kind(), occupant, &after_show),
+            ]
+        }
+        Shape::Number | Shape::Swatch => vec![node(Kind::Constant, occupant, &[])],
+        Shape::Math | Shape::Compose => vec![number(), fed(shape.kind(), occupant, &on_number)],
+    };
+    let last = g.len() - 1;
+    g.push(node(Kind::Out, Occupant::None, &[Some(last)]));
+    g
 }
 
 // ── On the GPU: nothing judged dead changes a bit ─────────────────────────────────────────────────────────────────
@@ -538,37 +556,30 @@ fn poisoned(kept: &Fragment, dropped: &Fragment, p: Poison) -> String {
     let d = &dropped.dropped;
     let at = "ctx.frag_xy";
     for &i in &d.nodes {
-        for (from, to) in [
-            (
-                format!("let f{i} = n{i}_source(ctx);"),
-                format!("let f{i} = {};", p.wgsl("vec4<f32>", at)),
-            ),
-            (
-                format!("let rgb = n{i}_colour(c{i});"),
-                format!("let rgb = {};", p.wgsl("vec3<f32>", at)),
-            ),
-            (
-                format!("let b = n{i}_brightness(c{i});"),
-                format!("let b = {};", p.wgsl("f32", at)),
-            ),
-            (
-                format!("out = n{i}_post(c{i}, out);"),
-                format!("out = {};", p.wgsl("vec3<f32>", at)),
-            ),
-        ] {
-            if s.contains(&from) {
-                swap(&mut s, &from, &to);
-            }
-        }
+        // The dead node's result: its statement is replaced by one of the type the dropped source names for it.
+        let head = format!("    let v{i} = ");
+        let ty = dropped
+            .source
+            .lines()
+            .find_map(|l| l.strip_prefix(&head))
+            .map(|rest| match rest.trim_end_matches(';') {
+                "vec4<f32>()" => "vec4<f32>",
+                "vec3<f32>()" => "vec3<f32>",
+                "0.0" => "f32",
+                other => panic!("node {i}'s dropped stand-in is `{other}`"),
+            })
+            .unwrap_or_else(|| panic!("the dropped source has no node {i}"));
+        let start = s
+            .find(&head)
+            .unwrap_or_else(|| panic!("the kept source has no node {i}"));
+        let end = start + s[start..].find(';').expect("a statement");
+        s.replace_range(start..end, &format!("{head}{}", p.wgsl(ty, at)));
     }
     for &(i, k) in &d.inputs {
-        let wire = format!("    c{i}.inputs[{k}] = f");
+        let wire = format!("    c{i}.inputs[{k}] = ");
         let start = s.find(&wire).unwrap_or_else(|| panic!("no wire `{wire}`"));
         let end = start + s[start..].find(';').unwrap_or(0);
-        s.replace_range(
-            start..end,
-            &format!("    c{i}.inputs[{k}] = {}", p.wgsl("vec4<f32>", at)),
-        );
+        s.replace_range(start..end, &format!("{wire}{}", p.wgsl("vec4<f32>", at)));
     }
     // In `shade_at`, before the context's pixel is set: the argument's.
     let at = "frag_xy";
@@ -714,7 +725,7 @@ fn draw(
 /// The rows: every shipped source shown as `declared_code.rs` shows it, and the fixtures.
 fn rows() -> Vec<(String, Vec<Node>)> {
     let mut out: Vec<(String, Vec<Node>)> = Vec::new();
-    for (name, kind, text) in shipped() {
+    for (name, shape, text) in shipped() {
         let occupant = match name.strip_prefix("registry ") {
             Some(_) => Occupant::Custom(text),
             None => match name.strip_prefix("field ") {
@@ -722,7 +733,7 @@ fn rows() -> Vec<(String, Vec<Node>)> {
                 None => Occupant::Custom(text),
             },
         };
-        out.push((name, showing(kind, occupant)));
+        out.push((name, showing(shape, occupant)));
     }
     out.extend(fixture_rows());
     out
@@ -732,31 +743,31 @@ fn fixture_rows() -> Vec<(String, Vec<Node>)> {
     vec![
         (
             "fixture branch".into(),
-            showing(Kind::Colour, Occupant::Custom(BRANCH.into())),
+            showing(Shape::Colour, Occupant::Custom(BRANCH.into())),
         ),
         (
             "fixture pointer".into(),
-            showing(Kind::Colour, Occupant::Custom(POINTER.into())),
+            showing(Shape::Colour, Occupant::Custom(POINTER.into())),
         ),
         (
             "fixture zero times".into(),
-            showing(Kind::Colour, Occupant::Custom(ZERO_TIMES.into())),
+            showing(Shape::Colour, Occupant::Custom(ZERO_TIMES.into())),
         ),
         (
             "fixture inputs".into(),
-            showing(Kind::Post, Occupant::Custom(INPUTS.into())),
+            showing(Shape::Colour, Occupant::Custom(INPUTS.into())),
         ),
         (
             "fixture divisor".into(),
-            showing(Kind::Colour, Occupant::Custom(DIVISOR.into())),
+            showing(Shape::Colour, Occupant::Custom(DIVISOR.into())),
         ),
         (
             "fixture choice".into(),
-            showing(Kind::Colour, Occupant::Custom(CHOICE.into())),
+            showing(Shape::Colour, Occupant::Custom(CHOICE.into())),
         ),
         (
             "fixture gradients".into(),
-            showing(Kind::Colour, Occupant::Custom(GRADIENTS.into())),
+            showing(Shape::Colour, Occupant::Custom(GRADIENTS.into())),
         ),
     ]
 }
@@ -1134,7 +1145,7 @@ negative_control!(
 // ── Question 3: what can change a stain's picture ─────────────────────────────────────────────────────────────────
 
 fn changes(colour: &str) -> matters::Changes {
-    let g = showing(Kind::Colour, Occupant::Custom(colour.into()));
+    let g = showing(Shape::Colour, Occupant::Custom(colour.into()));
     let stain = Stain::new(g).unwrap_or_else(|e| panic!("{e}"));
     matters::stain_changes(&stain, Tier::FULL).unwrap_or_else(|e| panic!("{e}"))
 }
@@ -1215,19 +1226,17 @@ const BY_HAND: &str = "fn colour(ctx: Ctx) -> vec3<f32> {
 /// The margin as it was written before the assembler gave it its guards: both guards in its own code.
 const MARGIN_OWN: &str = include_str!("data/margin_own_validity.wgsl");
 
-/// `colour` as the colour node over two sources, `d_min` and `S`, through the pass-through combiner.
+/// `colour` as the colour node over two sources, `d_min` and `S`, into OUT.
 fn over_two_fields(colour: &str) -> Vec<Node> {
-    let pass = Occupant::Named("pass_through".into());
     vec![
         node(Kind::Source, Occupant::Field("d_min".into()), &[]),
         node(Kind::Source, Occupant::Field("S".into()), &[]),
         node(
-            Kind::Colour,
+            Kind::Map,
             Occupant::Custom(colour.into()),
             &[Some(0), Some(1)],
         ),
-        node(Kind::Combiner, pass, &[Some(2), None]),
-        node(Kind::Out, Occupant::None, &[Some(3)]),
+        node(Kind::Out, Occupant::None, &[Some(2)]),
     ]
 }
 
@@ -1247,10 +1256,10 @@ fn check_plain_colour_is_treated(plain: &str) {
     // same colour with the treatment written by hand; and the colour, drawn with no wrapper, is not (so the payloads
     // hold pixels the treatment changes).
     let h = gpu();
-    let wrapped = pictures(&h, showing(Kind::Colour, Occupant::Custom(plain.into())));
-    let by_hand = pictures(&h, showing(Kind::Colour, Occupant::Custom(BY_HAND.into())));
+    let wrapped = pictures(&h, showing(Shape::Colour, Occupant::Custom(plain.into())));
+    let by_hand = pictures(&h, showing(Shape::Colour, Occupant::Custom(BY_HAND.into())));
     assert_eq!(wrapped, by_hand, "a plain colour is not drawn as treated");
-    let bare = pictures(&h, showing(Kind::Colour, Occupant::Custom(BARE.into())));
+    let bare = pictures(&h, showing(Shape::Colour, Occupant::Custom(BARE.into())));
     assert_ne!(
         bare, by_hand,
         "the payloads hold no pixel the standard treatment changes"
@@ -1311,13 +1320,13 @@ fn check_marked_builtins_are_untouched(read: fn(String) -> String) {
     // itself assembles with no standard treatment around it, so its picture is the one its own code draws; at least 60
     // are checked, and the margin, which does not say it, is wrapped.
     let mut checked = 0;
-    for (name, kind, text) in shipped() {
-        if !matches!(kind, Kind::Colour | Kind::Brightness) {
+    for (name, shape, text) in shipped() {
+        if !matches!(shape, Shape::Colour | Shape::Value) {
             continue;
         }
         let marked =
             text.contains("handles_validity();") || text.contains("const HANDLES_VALIDITY");
-        let source = pictured_source(kind, read(text));
+        let source = pictured_source(shape, read(text));
         let wrapped = source.contains("_standard(c");
         if marked {
             assert!(
@@ -1348,9 +1357,10 @@ fn without_marker(text: String) -> String {
         .join("\n")
 }
 
-/// The source `showing(kind, text)` assembles to, kept whole.
-fn pictured_source(kind: Kind, text: String) -> String {
-    let stain = Stain::new(showing(kind, Occupant::Custom(text))).unwrap_or_else(|e| panic!("{e}"));
+/// The source `showing(shape, text)` assembles to, kept whole.
+fn pictured_source(shape: Shape, text: String) -> String {
+    let stain =
+        Stain::new(showing(shape, Occupant::Custom(text))).unwrap_or_else(|e| panic!("{e}"));
     assemble::assemble_kept(&stain, Tier::FULL, View::Presentation)
         .unwrap_or_else(|e| panic!("{e}"))
         .source

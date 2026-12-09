@@ -29,20 +29,22 @@ use std::fmt;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use render::assemble::{self, Declaration, Described, Kind};
+use render::assemble::{self, Declaration, Described, Shape};
 use render::registry::Entry;
 
 use crate::contract::stain::assembled::node_source;
 use crate::contract::stain::graph::{GraphError, NodeId, NodeKind, Occupant, Pinned, StainGraph};
 use crate::contract::stain::saved::{self, FIELD_ID};
 
-/// The directories a file of the folder may be under, as ours: one per slot, and `debug`.
-const SLOT_DIRS: [(&str, Kind); 5] = [
-    ("source", Kind::Source),
-    ("colour", Kind::Colour),
-    ("brightness", Kind::Brightness),
-    ("combiner", Kind::Combiner),
-    ("post", Kind::Post),
+/// The directories a file of the folder may be under, as ours, each with the shapes of function it may define.
+const SLOT_DIRS: [(&str, &[Shape]); 7] = [
+    ("source", &[Shape::Source]),
+    ("colour", &[Shape::Colour]),
+    ("value", &[Shape::Value]),
+    ("recolour", &[Shape::Recolour, Shape::Measure]),
+    ("combiner", &[Shape::Combine]),
+    ("constant", &[Shape::Number, Shape::Swatch]),
+    ("math", &[Shape::Math, Shape::Compose]),
 ];
 
 /// What the scan reads at most; past a bound, the rest is a problem, never read.
@@ -302,7 +304,7 @@ impl Shader {
 
     /// The node kind it occupies.
     pub fn kind(&self) -> NodeKind {
-        self.entry.slot.into()
+        self.entry.slot.kind().into()
     }
 }
 
@@ -605,15 +607,24 @@ fn shader_of(path: &str, source: String) -> Result<Shader, String> {
     let at = path.strip_suffix(".wgsl").unwrap_or(path);
     let mut entry =
         Entry::new(at.to_owned(), PathBuf::from(path), source).map_err(|e| e.to_string())?;
-    // Ours are checked for their slot's function when assembled; a file of yours is checked here, so a file in the
-    // wrong directory is reported with the others, not when a stain first takes it.
-    let function = entry.slot.slot().unwrap_or_default();
-    let defined = assemble::defined_functions(&entry.source).map_err(|e| e.to_string())?;
-    if !defined.iter().any(|f| f == function) {
-        return Err(format!(
-            "under `{}/` but defines no `fn {function}`",
-            at.split('/').next().unwrap_or(at)
-        ));
+    // Ours are checked for their shape when assembled; a file of yours is checked here, so a file in the wrong
+    // directory is reported with the others, not when a stain first takes it.
+    let dir = at.split('/').next().unwrap_or(at);
+    match SLOT_DIRS.iter().find(|(d, _)| *d == dir) {
+        Some((_, shapes)) if !shapes.contains(&entry.slot) => {
+            return Err(format!(
+                "under `{dir}/` but defines `fn {}`, which belongs under another directory",
+                entry.slot.function()
+            ));
+        }
+        // `Entry::new` takes the shape from the function and any directory; the folder holds files under a slot's
+        // directory or `debug/` only.
+        None if dir != "debug" => {
+            return Err(format!(
+                "under `{dir}/`, which is no directory of the folder"
+            ));
+        }
+        _ => {}
     }
     let described = Declaration::parse(&entry.source)
         .map_err(|e| e.to_string())?
@@ -679,10 +690,10 @@ pub struct Saved {
 
 /// The file a new shader of yours with id `id`, of slot `slot`, is written to: under its slot's directory, its id's
 /// segments joined by `.`, which no id holds, so two ids never share a file.
-pub fn file_for(slot: Kind, id: &str) -> String {
+pub fn file_for(shape: Shape, id: &str) -> String {
     let dir = SLOT_DIRS
         .iter()
-        .find(|(_, k)| *k == slot)
+        .find(|(_, shapes)| shapes.contains(&shape))
         .map_or("debug", |(d, _)| d);
     format!("{dir}/{}.wgsl", id.replace('/', "."))
 }
@@ -765,7 +776,10 @@ pub fn save_as_node(
             node.0
         )));
     }
-    let file = file_for(Kind::from(n.kind), id);
+    let shape = assemble::occupant_shape(n.kind.into(), &(&n.occupant).into())
+        .map_err(|e| FolderError::Node(e.to_string()))?
+        .ok_or_else(|| FolderError::Node(format!("node {} holds no code", node.0)))?;
+    let file = file_for(shape, id);
     writer
         .write(&file, source.as_bytes(), false)
         .map_err(|e| match e.kind() {
@@ -808,11 +822,11 @@ pub fn save_edit(
         return Err(FolderError::Node(format!("node {} holds no edit", node.0)));
     };
     let shader = folder.shader(&p.id)?;
-    if NodeKind::from(shader.entry.slot) != n.kind {
+    if NodeKind::from(shader.entry.slot.kind()) != n.kind {
         return Err(FolderError::Node(format!(
             "`{}` is a {} shader; node {} is not",
             p.id,
-            shader.entry.slot.name(),
+            shader.entry.slot.function(),
             node.0
         )));
     }

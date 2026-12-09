@@ -1199,7 +1199,7 @@ mod tests {
             format!("fn colour(ctx: Ctx) -> vec3<f32> {{ return vec3<f32>({v}.0 / 16.0); }}");
         Stain::new(vec![
             node(Kind::Source, Occupant::Field("ftle".into()), &[]),
-            node(Kind::Colour, Occupant::Custom(colour), &[Some(0)]),
+            node(Kind::Map, Occupant::Custom(colour), &[Some(0)]),
             node(
                 Kind::Combiner,
                 Occupant::Named("pass_through".into()),

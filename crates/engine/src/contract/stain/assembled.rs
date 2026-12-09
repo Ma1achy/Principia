@@ -2,7 +2,7 @@
 //! it ([`assemble`]), each node's own WGSL ([`node_source`]), the fields a source may read and the library, the render
 //! crate's registry ([`library`]). The GUI reaches the assembler and the registry here, through the contract.
 
-use render::assemble::{self, Kind};
+use render::assemble;
 use render::registry::{self, Category};
 
 pub use render::assemble::Tier;
@@ -59,21 +59,23 @@ pub fn ramp_fields() -> Result<Vec<String>, GraphError> {
     Ok(assemble::ramp_fields()?)
 }
 
-/// The parameters that make the shipped `field_ramp` node of `kind` (a colour, a brightness, or the post of a
-/// brightness ramp) the default ramp of `field`, by name: its curve and range from the ledger (`sim_key` gives the
-/// parameters a floor is, `eps_E` and `eps_L`), its polarity and its ramp from the field's role. Only the parameters the
-/// node of `kind` declares are given: a post places nothing and draws no ramp. The window sets them on a new
-/// `Occupant::Named(registry::FIELD_RAMP)` node to offer the ramp of a field.
+/// The parameters that make the shipped field ramp of `shape` (the colour ramp `field_ramp`, the lightness
+/// `value_ramp`, or the styles `field_styles` that draw its background and invalid lanes) the default ramp of `field`,
+/// by name: its curve and range from the ledger (`sim_key` gives the parameters a floor is, `eps_E` and `eps_L`), its
+/// polarity and its ramp from the field's role. Only the parameters the node declares are given: the styles place
+/// nothing and draw no ramp. The window sets them on a new node holding the ramp's occupant to offer the ramp of a
+/// field.
 pub fn field_ramp_params(
-    kind: NodeKind,
+    shape: assemble::Shape,
     field: &str,
     sim_key: &dyn Fn(&str) -> Option<f64>,
 ) -> Result<std::collections::BTreeMap<String, Vec<f64>>, GraphError> {
     use render::codegen::Slot;
-    let slot = match kind {
-        NodeKind::Colour => Slot::Colour,
-        NodeKind::Brightness | NodeKind::Post => Slot::Brightness,
-        _ => return Err(GraphError(format!("a {kind:?} node is no field ramp"))),
+    let (slot, name) = match shape {
+        assemble::Shape::Colour => (Slot::Colour, registry::FIELD_RAMP),
+        assemble::Shape::Value => (Slot::Brightness, registry::VALUE_RAMP),
+        assemble::Shape::Recolour => (Slot::Brightness, registry::FIELD_STYLES),
+        _ => return Err(GraphError(format!("a {shape:?} is no field ramp"))),
     };
     let ledger = ledger::payload::ledger();
     let entry = ledger::gen::validate(&ledger)
@@ -87,14 +89,12 @@ pub fn field_ramp_params(
         &render::colour::defaults::Resolve { sim_key },
     )
     .map_err(GraphError)?;
-    let declared: Vec<String> = assemble::declaration(
-        kind.into(),
-        &assemble::Occupant::Named(registry::FIELD_RAMP.into()),
-    )?
-    .uniforms
-    .into_iter()
-    .map(|u| u.name)
-    .collect();
+    let declared: Vec<String> =
+        assemble::declaration(shape.kind(), &assemble::Occupant::Named(name.into()))?
+            .uniforms
+            .into_iter()
+            .map(|u| u.name)
+            .collect();
     Ok(ramp
         .params()
         .map_err(GraphError)?
@@ -113,6 +113,8 @@ pub struct Entry {
     pub debug: bool,
     /// The slot it is valid in.
     pub slot: NodeKind,
+    /// The shape of its function, which says what it takes and gives.
+    pub shape: assemble::Shape,
     /// The name a node of its slot names it by (`render::registry::Entry::name`): `outcome_state`,
     /// `debug/generated/state`.
     pub name: String,
@@ -145,17 +147,20 @@ pub fn library() -> Result<Vec<Entry>, String> {
             let name = e.name().to_owned();
             let debug = e.category == Category::Debug;
             let graph = match e.slot {
-                Kind::Colour if name == render::colour::outcome::name() => Some(presets::outcome()),
-                Kind::Colour if debug => Some(presets::named_view(&name)),
+                assemble::Shape::Colour if name == render::colour::outcome::name() => {
+                    Some(presets::outcome())
+                }
+                assemble::Shape::Colour if debug => Some(presets::named_view(&name)),
                 _ => None,
             }
             .transpose()
             .map_err(|why| format!("{}: {why}", e.id))?;
             let occupant = Occupant::Named(name.clone());
-            let description = describe(e.slot.into(), &occupant, &Default::default())
+            let description = describe(e.slot.kind().into(), &occupant, &Default::default())
                 .map_err(|why| format!("{}: {why}", e.id))?;
             Ok(Entry {
-                slot: e.slot.into(),
+                slot: e.slot.kind().into(),
+                shape: e.slot,
                 id: e.id,
                 debug,
                 name,

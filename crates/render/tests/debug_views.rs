@@ -22,7 +22,7 @@
 use std::path::Path;
 
 use ledger::schema::FieldType;
-use render::assemble::Kind;
+use render::assemble::Shape;
 use render::present::{self, Rgb};
 use render::registry::{self, Category};
 use validation::golden_scene::{
@@ -86,7 +86,7 @@ fn source(id: &str) -> String {
 /// The probe of the view `id`: its WGSL, its `colour` renamed, and a `colour` writing its `value` in red.
 fn probe_of(id: &str, params: &[(&str, f64)]) -> Colouring {
     let wgsl = format!(
-        "{}\nfn colour(ctx: Ctx) -> vec3<f32> {{ return vec3<f32>(value(ctx), 0.0, 0.0); }}\n",
+        "{}\nfn colour(ctx: Ctx) -> vec3<f32> {{ return vec3<f32>(view_value(ctx), 0.0, 0.0); }}\n",
         source(id).replace("fn colour(", "fn shown(")
     );
     Colouring::Probe(
@@ -1069,7 +1069,7 @@ fn check_reductions(entries: &[registry::Entry], fields: &[&str]) {
                 .find(|e| e.id == id)
                 .unwrap_or_else(|| panic!("`{field}` has no '{name}' view, `{id}`"));
             assert_eq!(e.category, Category::Debug, "`{id}` is not tagged debug");
-            assert_eq!(e.slot, Kind::Colour, "`{id}` is not a colour occupant");
+            assert_eq!(e.slot, Shape::Colour, "`{id}` is not a colour occupant");
         }
     }
 }
@@ -1443,7 +1443,7 @@ mod derived_views {
     /// The view `id`'s `value`, written exactly in red.
     fn probe(id: &str, p: &[(&str, f64)]) -> Colouring {
         let wgsl = format!(
-            "{}\nfn colour(ctx: Ctx) -> vec3<f32> {{ return vec3<f32>(value(ctx), 0.0, 0.0); }}\n",
+            "{}\nfn colour(ctx: Ctx) -> vec3<f32> {{ return vec3<f32>(view_value(ctx), 0.0, 0.0); }}\n",
             source(id).replace("fn colour(", "fn qa_shown(")
         );
         Colouring::Probe(wgsl, params(p))

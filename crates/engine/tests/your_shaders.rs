@@ -25,10 +25,10 @@ use engine::contract::stain::folder::{
     Item, ItemKind, Label, Limits, Reader, Writer,
 };
 use engine::contract::stain::graph::{NodeId, NodeKind, Occupant, StainGraph};
-use render::assemble::Kind;
+use render::assemble::{Kind, Shape};
 use validation::negative_control;
 
-const COMBINER: NodeId = NodeId(0);
+const OUT: NodeId = NodeId(0);
 
 /// A colour of yours: one ranged uniform and its input, at version `v`, its body `body`.
 fn warm(v: &str, default: &str, body: &str) -> String {
@@ -117,15 +117,15 @@ fn scan(r: &dyn Reader) -> Folder {
     Folder::scan(r, &Choices::new(), Limits::default())
 }
 
-/// A stain whose colour, node 3, is `colour`, fed by a field source and feeding the combiner.
+/// A stain whose colour map, node 2, is `colour`, fed by a field source and feeding `OUT`.
 fn stain_with(colour: Occupant) -> StainGraph {
     let mut g = StainGraph::new();
     let s = g
         .add(NodeKind::Source, Occupant::Field("ftle".into()))
         .expect("source");
-    let c = g.add(NodeKind::Colour, colour).expect("colour");
+    let c = g.add(NodeKind::Map, colour).expect("colour");
     g.connect(s, c, 0).expect("source into colour");
-    g.connect(c, COMBINER, 0).expect("colour into combiner");
+    g.connect(c, OUT, 0).expect("colour into OUT");
     g
 }
 
@@ -176,7 +176,7 @@ fn check_draws_as_saved(open: &dyn Fn(&str, &Folder) -> StainGraph) {
     let v1 = scan(&disk);
     assert!(v1.problems().is_empty(), "{:?}", v1.problems());
     let mut g = stain_with(v1.shader("me/warm").expect("me/warm").occupant());
-    g.set_param(NodeId(3), "gain", vec![1.25]).expect("a value");
+    g.set_param(NodeId(2), "gain", vec![1.25]).expect("a value");
     let before = picture(&g);
     let json = serde_json::to_string_pretty(&g).expect("saved");
     assert!(
@@ -206,7 +206,7 @@ fn check_draws_as_saved(open: &dyn Fn(&str, &Folder) -> StainGraph) {
     );
     let mut updated = reopened.clone();
     let done = updated
-        .update_in(NodeId(3), Some(&v2))
+        .update_in(NodeId(2), Some(&v2))
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(done.reset.is_empty(), "{done:?}");
     assert_ne!(
@@ -390,17 +390,11 @@ negative_control!(
 // ---------------------------------------------------------------------------------------------------------------------
 // Setting a control never makes a shader.
 
-/// Each shipped source in a node of its slot: the combiner's occupant, or a node added.
+/// Each shipped source in a node of its kind, added to a new graph.
 fn holding(entry: &render::registry::Entry) -> (StainGraph, NodeId) {
     let mut g = StainGraph::new();
     let occupant = Occupant::Named(entry.name().to_owned());
-    let node = match entry.slot {
-        Kind::Combiner => {
-            g.set_occupant(COMBINER, occupant).expect("a combiner");
-            COMBINER
-        }
-        slot => g.add(slot.into(), occupant).expect("a node"),
-    };
+    let node = g.add(entry.slot.kind().into(), occupant).expect("a node");
     (g, node)
 }
 
@@ -423,7 +417,7 @@ fn check_settings(set: &dyn Fn(&StainGraph, StainEdit) -> StainGraph) {
         .collect();
     let (g, n) = {
         let mut g = StainGraph::new();
-        let n = g.add(NodeKind::Colour, yours.occupant()).expect("yours");
+        let n = g.add(NodeKind::Map, yours.occupant()).expect("yours");
         (g, n)
     };
     nodes.push((yours.id.clone(), g, n));
@@ -546,7 +540,7 @@ fn check_save_as(given: &dyn Fn(&StainGraph, NodeId) -> StainGraph) {
         .expect("the registry")
         .into_iter()
         .find(|e| {
-            e.slot == Kind::Colour
+            e.slot == Shape::Colour
                 && e.uniform_schema
                     .iter()
                     .filter(|u| u.range.is_some())
@@ -656,24 +650,23 @@ fn check_edit_stays(open: &dyn Fn(&str) -> StainGraph) {
     let mut m = Memory::with(&[("colour/warm.wgsl", &warm("1", "0.5", BODY))]);
     let files = m.files.clone();
     let f = scan(&m);
-    let entry =
-        render::registry::named(Kind::Colour, "outcome_state").expect("the outcome palette");
+    let entry = render::registry::named(Kind::Map, "outcome_state").expect("the outcome palette");
     let shipped = entry.source.clone();
     let mut g = stain_with(Occupant::Named("outcome_state".into()));
     let text = format!("{shipped}\n// an edit\n");
-    let o = edited(&g, NodeId(3), &text).expect("an edit");
+    let o = edited(&g, NodeId(2), &text).expect("an edit");
     g = through_apply(
         &g,
         StainEdit::Occupant {
-            node: NodeId(3),
+            node: NodeId(2),
             occupant: o,
         },
     );
     let g = open(&serde_json::to_string(&g).expect("saved"));
-    let Occupant::Pinned(p) = &g.node(NodeId(3)).expect("node").occupant else {
+    let Occupant::Pinned(p) = &g.node(NodeId(2)).expect("node").occupant else {
         panic!(
             "the edit did not stay in the stain: the node is {:?}",
-            g.node(NodeId(3))
+            g.node(NodeId(2))
         );
     };
     assert!(
@@ -682,7 +675,7 @@ fn check_edit_stays(open: &dyn Fn(&str) -> StainGraph) {
     );
     assert_eq!(p.id, entry.id);
     assert_eq!(
-        render::registry::named(Kind::Colour, "outcome_state")
+        render::registry::named(Kind::Map, "outcome_state")
             .expect("it")
             .source,
         shipped
@@ -694,18 +687,18 @@ fn check_edit_stays(open: &dyn Fn(&str) -> StainGraph) {
         "an edit is offered an update"
     );
     let mut back = g.clone();
-    back.revert_in(NodeId(3), Some(&f)).expect("reverted");
+    back.revert_in(NodeId(2), Some(&f)).expect("reverted");
     assert_eq!(
-        back.node(NodeId(3)).expect("node").occupant,
+        back.node(NodeId(2)).expect("node").occupant,
         Occupant::Named("outcome_state".into())
     );
     assert!(
-        save_edit(&g, NodeId(3), &f, &mut m).is_err(),
+        save_edit(&g, NodeId(2), &f, &mut m).is_err(),
         "an edit of ours saved over a file"
     );
     assert!(m.writes.borrow().is_empty(), "a refused save wrote");
-    let s = save_as_node(&g, NodeId(3), "me/edited", "Edited", None, &f, &mut m).expect("saved");
-    assert!(node_source(NodeKind::Colour, &s.occupant)
+    let s = save_as_node(&g, NodeId(2), "me/edited", "Edited", None, &f, &mut m).expect("saved");
+    assert!(node_source(NodeKind::Map, &s.occupant)
         .expect("text")
         .expect("text")
         .contains("// an edit"));
@@ -734,38 +727,38 @@ fn check_your_edit(open: &dyn Fn(&str, &Folder) -> StainGraph) {
     let f = scan(&m);
     let mut g = stain_with(f.shader("me/warm").expect("mine").occupant());
     let text = warm("2", "0.5", BODY_2);
-    let o = edited(&g, NodeId(3), &text).expect("an edit");
+    let o = edited(&g, NodeId(2), &text).expect("an edit");
     g = through_apply(
         &g,
         StainEdit::Occupant {
-            node: NodeId(3),
+            node: NodeId(2),
             occupant: o,
         },
     );
     let g = open(&serde_json::to_string(&g).expect("saved"), &f);
     assert!(
-        matches!(&g.node(NodeId(3)).expect("node").occupant, Occupant::Pinned(p) if p.edited.is_some() && p.source == text),
+        matches!(&g.node(NodeId(2)).expect("node").occupant, Occupant::Pinned(p) if p.edited.is_some() && p.source == text),
         "the edit was not kept in the stain"
     );
     assert!(m.writes.borrow().is_empty());
     assert!(g.updates_in(Some(&f)).is_empty());
-    let s = save_edit(&g, NodeId(3), &f, &mut m).expect("saved");
+    let s = save_edit(&g, NodeId(2), &f, &mut m).expect("saved");
     assert_eq!(*m.writes.borrow(), ["colour/warm.wgsl"]);
     assert_eq!(m.files["colour/warm.wgsl"], text.as_bytes());
     assert_eq!(
         s.occupant,
         scan(&m).shader("me/warm").expect("mine").occupant()
     );
-    let renamed = edited(&g, NodeId(3), &text.replace("me/warm", "me/cold")).expect("an edit");
+    let renamed = edited(&g, NodeId(2), &text.replace("me/warm", "me/cold")).expect("an edit");
     let g2 = through_apply(
         &g,
         StainEdit::Occupant {
-            node: NodeId(3),
+            node: NodeId(2),
             occupant: renamed,
         },
     );
     assert!(
-        save_edit(&g2, NodeId(3), &scan(&m), &mut m).is_err(),
+        save_edit(&g2, NodeId(2), &scan(&m), &mut m).is_err(),
         "an edit changing its id saved over the file"
     );
     assert_eq!(m.writes.borrow().len(), 1);
@@ -812,7 +805,7 @@ fn check_an_id_cannot_name_a_path_or_be_ours(is_yours: &dyn Fn(&str) -> bool) {
     ] {
         assert!(!is_yours(id), "`{id}` was taken as an id");
         assert!(
-            save_as_node(&g, NodeId(3), id, "x", None, &f, &mut m).is_err(),
+            save_as_node(&g, NodeId(2), id, "x", None, &f, &mut m).is_err(),
             "`{id}` was saved"
         );
         let file = warm("1", "0.5", BODY).replace("me/warm", id);
@@ -948,7 +941,7 @@ fn check_on_disk_links_are_not_followed(scan_of: &dyn Fn(&std::path::Path) -> Fo
         dir.join("colour/link.wgsl"),
     )
     .expect("a link");
-    std::os::unix::fs::symlink(outside.join("colour"), dir.join("post"))
+    std::os::unix::fs::symlink(outside.join("colour"), dir.join("recolour"))
         .expect("a linked directory");
     let mut disk = Disk::new(&dir);
     let f = scan_of(&dir);
@@ -956,11 +949,11 @@ fn check_on_disk_links_are_not_followed(scan_of: &dyn Fn(&std::path::Path) -> Fo
     assert!(f.shader("me/warm").is_ok());
     assert_eq!(f.problems().len(), 2, "{:?}", f.problems());
     assert!(
-        disk.read("post/theirs.wgsl", 1 << 20).is_err(),
+        disk.read("recolour/theirs.wgsl", 1 << 20).is_err(),
         "read through a linked directory"
     );
     assert!(
-        disk.write("post/new.wgsl", b"x", false).is_err(),
+        disk.write("recolour/new.wgsl", b"x", false).is_err(),
         "wrote through a linked directory"
     );
     assert!(
@@ -1208,8 +1201,8 @@ fn check_a_records_label_puts_a_node_back_where_the_code_is_here(
     let m = Memory::with(&[("colour/warm.wgsl", &warm("1", "0.5", BODY))]);
     let f = scan(&m);
     let mut g = stain_with(f.shader("me/warm").expect("mine").occupant());
-    g.set_param(NodeId(3), "gain", vec![1.0]).expect("a value");
-    let l = label(&g, NodeId(3)).expect("a label").expect("an id");
+    g.set_param(NodeId(2), "gain", vec![1.0]).expect("a value");
+    let l = label(&g, NodeId(2)).expect("a label").expect("an id");
     assert_eq!(
         (l.id.as_str(), l.name.as_deref(), l.version.as_deref()),
         ("me/warm", Some("Warm"), Some("1"))
@@ -1226,13 +1219,13 @@ fn check_a_records_label_puts_a_node_back_where_the_code_is_here(
     assert!(restore(&other, &l).is_err(), "other code put back");
     assert!(restore(&Folder::default(), &l).is_err());
     let custom = stain_with(Occupant::Custom(warm("1", "0.5", BODY)));
-    assert_eq!(label(&custom, NodeId(3)).expect("ok"), None);
+    assert_eq!(label(&custom, NodeId(2)).expect("ok"), None);
 }
 
 #[test]
 fn a_records_label_puts_a_node_back_where_the_code_is_here() {
     check_a_records_label_puts_a_node_back_where_the_code_is_here(&|f, l| {
-        f.restore(NodeKind::Colour, l)
+        f.restore(NodeKind::Map, l)
     });
 }
 
@@ -1247,7 +1240,7 @@ negative_control!(
             |s| engine::contract::stain::saved::hash(&s.entry.source),
         );
         f.restore(
-            NodeKind::Colour,
+            NodeKind::Map,
             &Label {
                 hash: here,
                 ..l.clone()
@@ -1328,11 +1321,11 @@ fn check_save_edit_refuses_a_moved_file(
     let edit_of = |base: &str| {
         let f = scan(&Memory::with(&[("colour/warm.wgsl", base)]));
         let g = stain_with(f.shader("me/warm").expect("mine").occupant());
-        let o = edited(&g, NodeId(3), &format!("{base}// an edit\n")).expect("an edit");
+        let o = edited(&g, NodeId(2), &format!("{base}// an edit\n")).expect("an edit");
         through_apply(
             &g,
             StainEdit::Occupant {
-                node: NodeId(3),
+                node: NodeId(2),
                 occupant: o,
             },
         )
@@ -1366,15 +1359,15 @@ fn check_save_edit_refuses_a_moved_file(
     assert_eq!(*m.writes.borrow(), ["colour/warm.wgsl"]);
 }
 
-fn save_node_3(g: &StainGraph, f: &Folder, m: &mut Memory) -> Result<(), FolderError> {
-    save_edit(g, NodeId(3), f, m).map(|_| ())
+fn save_node_2(g: &StainGraph, f: &Folder, m: &mut Memory) -> Result<(), FolderError> {
+    save_edit(g, NodeId(2), f, m).map(|_| ())
 }
 
 /// A save that writes the edit over its file without reading the file first.
 #[cfg(feature = "controls")]
-fn save_node_3_unread(g: &StainGraph, f: &Folder, m: &mut Memory) -> Result<(), FolderError> {
-    let Occupant::Pinned(p) = &g.node(NodeId(3)).expect("node 3").occupant else {
-        return Err(FolderError::Node("node 3 holds no edit".into()));
+fn save_node_2_unread(g: &StainGraph, f: &Folder, m: &mut Memory) -> Result<(), FolderError> {
+    let Occupant::Pinned(p) = &g.node(NodeId(2)).expect("node 2").occupant else {
+        return Err(FolderError::Node("node 2 holds no edit".into()));
     };
     let file = f.shader(&p.id)?.file.clone();
     m.write(&file, p.source.as_bytes(), true)
@@ -1383,14 +1376,14 @@ fn save_node_3_unread(g: &StainGraph, f: &Folder, m: &mut Memory) -> Result<(), 
 
 #[test]
 fn saving_an_edit_never_overwrites_a_file_it_was_not_made_from() {
-    check_save_edit_refuses_a_moved_file(&save_node_3);
+    check_save_edit_refuses_a_moved_file(&save_node_2);
 }
 
 negative_control!(
     saving_an_edit_never_overwrites_a_file_it_was_not_made_from,
     "an edit saved over its file whatever the file holds now",
     expected = "the save overwrote a file it was not made from",
-    check_save_edit_refuses_a_moved_file(&save_node_3_unread)
+    check_save_edit_refuses_a_moved_file(&save_node_2_unread)
 );
 
 /// A node whose header line sits inside a block comment: rewriting the header by line would drop the comment's end and
@@ -1413,14 +1406,14 @@ fn check_save_as_keeps_the_code(
 #[test]
 fn save_as_a_node_keeps_the_nodes_code() {
     check_save_as_keeps_the_code(&|g, f, m| {
-        save_as_node(g, NodeId(3), "me/kept", "Kept", None, f, m).map(|_| ())
+        save_as_node(g, NodeId(2), "me/kept", "Kept", None, f, m).map(|_| ())
     });
 }
 
 /// A save that rewrites the header by line and does not compare the code it writes with the node's.
 #[cfg(feature = "controls")]
 fn save_by_line(g: &StainGraph, _: &Folder, m: &mut Memory) -> Result<(), FolderError> {
-    let n = g.node(NodeId(3)).expect("node 3");
+    let n = g.node(NodeId(2)).expect("node 2");
     let text = node_source(n.kind, &n.occupant)?.expect("the node's text");
     let rewritten: String = text
         .split_inclusive('\n')

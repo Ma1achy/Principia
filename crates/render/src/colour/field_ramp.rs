@@ -58,7 +58,7 @@ use ledger::gen::numeric::{float, half_width, half_width_wgsl, non_finite, End, 
 use ledger::gen::{self as generate, catalogue};
 use ledger::schema::{Entry, FieldType};
 
-use crate::assemble::{Kind, Occupant};
+use crate::assemble::{Kind, Occupant, Shape};
 use crate::codegen::Slot;
 use crate::present::{self, Rgb};
 
@@ -617,14 +617,13 @@ impl FieldRamp {
     /// The ramp as a stain node's kind and occupant: the shipped field ramp node of its slot, made as this ramp
     /// ([`FieldRamp::node_text`]).
     pub fn occupant(&self) -> (Kind, Occupant) {
-        let kind = self.slot().kind();
-        (kind, Occupant::Custom(self.wgsl()))
+        (Kind::Map, Occupant::Custom(self.wgsl()))
     }
 
     /// The text of the ramp's own slot: the colour node for a ramp, the brightness node for a lightness. A ramp the
     /// node cannot be set to (`bands`) has none.
     pub fn wgsl(&self) -> String {
-        self.node_text(self.slot().kind())
+        self.node_text(self.slot().shape())
             .unwrap_or_else(|why| panic!("{why}"))
     }
 
@@ -632,7 +631,7 @@ impl FieldRamp {
     /// the canvas background for a pixel that is not a system and a failed decode, the "not yet" style at the field's
     /// unset value, the invalid treatment where the value is invalid, and every other colour as it is.
     pub fn style_post(&self) -> String {
-        self.node_text(Kind::Post)
+        self.node_text(Shape::Recolour)
             .unwrap_or_else(|why| panic!("{why}"))
     }
 
@@ -1057,11 +1056,17 @@ impl FieldRamp {
         Ok(out)
     }
 
-    /// The text of the shipped field ramp node of `kind` (colour, brightness or post) made as this ramp: the source the
+    /// The text of the shipped field ramp node of `kind` (colour, value or recolour) made as this ramp: the source the
     /// registry holds, its parameters written into it ([`crate::assemble::params::specialise`]), a gradient's stops
     /// its `colours` default.
-    pub fn node_text(&self, kind: Kind) -> Result<String, String> {
-        let shipped = crate::registry::named(kind, NODE).map_err(|e| e.to_string())?;
+    pub fn node_text(&self, shape: Shape) -> Result<String, String> {
+        let name = match shape {
+            Shape::Colour => NODE,
+            Shape::Value => crate::registry::VALUE_RAMP,
+            Shape::Recolour => crate::registry::FIELD_STYLES,
+            other => return Err(format!("a `{}` node is no field ramp", other.function())),
+        };
+        let shipped = crate::registry::named(Kind::Map, name).map_err(|e| e.to_string())?;
         let params = self.params()?;
         let d = crate::assemble::Declaration::parse(&shipped.source).map_err(|e| e.to_string())?;
         let baked: Vec<&crate::assemble::Uniform> =

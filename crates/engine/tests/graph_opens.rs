@@ -211,6 +211,20 @@ fn check_stays_code(text: &str, g: &StainGraph) {
     assert!(before == after, "the graph drew other code after");
 }
 
+/// `text` with its first wire read from node 99, which the text does not hold.
+fn dangling(text: &str) -> String {
+    let at = text
+        .match_indices(" <- ")
+        .map(|(i, m)| i + m.len())
+        .find(|&i| text[i..].starts_with(|c: char| c.is_ascii_digit()))
+        .expect("a wire");
+    let end = at
+        + text[at..]
+            .find(|c: char| !c.is_ascii_digit())
+            .expect("its end");
+    format!("{}99{}", &text[..at], &text[end..])
+}
+
 #[test]
 fn a_shader_with_no_graph_form_stays_code_and_still_draws() {
     let (_, g) = graphs().remove(0);
@@ -221,7 +235,7 @@ fn a_shader_with_no_graph_form_stays_code_and_still_draws() {
     );
     check_stays_code(&format!("{t}// stray\n"), &g);
     check_stays_code(&t.replace("// @end\n", ""), &g);
-    check_stays_code(&t.replace("<- 0", "<- 99"), &g);
+    check_stays_code(&dangling(&t), &g);
     check_stays_code("", &g);
 }
 
@@ -261,7 +275,7 @@ negative_control!(
         let g = {
             let mut g = StainGraph::new();
             g.add(
-                engine::contract::stain::graph::NodeKind::Colour,
+                engine::contract::stain::graph::NodeKind::Map,
                 Occupant::Custom(
                     "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.25); }\n".into(),
                 ),
@@ -280,28 +294,32 @@ negative_control!(
     }
 );
 
-/// A colour and a brightness of custom code, each with one declared value set off its default: the colour's `gain`
-/// 0.9 in [0, 1], the brightness's `lift` 0.7 in [0, 1].
+/// A colour and a value of custom code, both into a combiner and `OUT`, each with one declared value set off its default: the colour's `gain`
+/// 0.9 in [0, 1], the value map's `lift` 0.7 in [0, 1].
 fn valued() -> StainGraph {
     use engine::contract::stain::graph::NodeKind;
     let colour = "// @uniform gain: f32 = 0.5 [0, 1]\nfn colour(ctx: Ctx) -> vec3<f32> {\n    return vec3<f32>(uniforms.gain);\n}\n";
-    let brightness = "// @uniform lift: f32 = 0.2 [0, 1]\nfn brightness(ctx: Ctx) -> f32 {\n    return uniforms.lift;\n}\n";
+    let brightness = "// @uniform lift: f32 = 0.2 [0, 1]\nfn value(ctx: Ctx) -> f32 {\n    return uniforms.lift;\n}\n";
     let mut g = StainGraph::new();
     let c = g
-        .add(NodeKind::Colour, Occupant::Custom(colour.into()))
+        .add(NodeKind::Map, Occupant::Custom(colour.into()))
         .expect("colour");
     let b = g
-        .add(NodeKind::Brightness, Occupant::Custom(brightness.into()))
+        .add(NodeKind::Map, Occupant::Custom(brightness.into()))
         .expect("brightness");
-    g.connect(c, NodeId(0), 0).expect("wire");
-    g.connect(b, NodeId(0), 1).expect("wire");
+    let combiner = g
+        .add(NodeKind::Combiner, Occupant::Named("replace_l".into()))
+        .expect("combiner");
+    g.connect(c, combiner, 0).expect("wire");
+    g.connect(b, combiner, 1).expect("wire");
+    g.connect(combiner, NodeId(0), 0).expect("wire");
     g.set_param(c, "gain", vec![0.9]).expect("gain");
     g.set_param(b, "lift", vec![0.7]).expect("lift");
     g
 }
 
 /// The colour's range narrowed in the text to [0, 0.5], which its 0.9 no longer fits: that node returns to its default
-/// and the brightness, untouched, keeps its 0.7. `open` is what the window calls.
+/// and the value map, untouched, keeps its 0.7. `open` is what the window calls.
 fn check_untouched_values_stay(open: &dyn Fn(&StainGraph, &str) -> StainGraph) {
     let g = valued();
     let narrowed = text(&g).replace("= 0.5 [0, 1]", "= 0.5 [0, 0.5]");
@@ -311,12 +329,12 @@ fn check_untouched_values_stay(open: &dyn Fn(&StainGraph, &str) -> StainGraph) {
         g.node(NodeId(id)).and_then(|n| n.params.get(name).cloned())
     };
     assert_eq!(
-        value(&back, 2, "gain"),
+        value(&back, 1, "gain"),
         None,
         "the refused value went back to its default"
     );
     assert_eq!(
-        value(&back, 3, "lift"),
+        value(&back, 2, "lift"),
         Some(vec![0.7]),
         "an untouched node kept its values"
     );

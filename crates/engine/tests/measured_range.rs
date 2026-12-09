@@ -265,7 +265,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     return vec3<f32>(ctx.sample.dE_max);
 }";
 
-/// The custom brightness of Outcome × FTLE, the shipped preset's.
+/// The lightness ramp of Outcome × FTLE as it is made, the shipped preset's: its `ftle` field written into its code.
 fn ftle_lightness() -> Occupant {
     let g = engine::contract::stain::preset::library()
         .expect("the presets")
@@ -273,8 +273,11 @@ fn ftle_lightness() -> Occupant {
         .find(|p| p.name == "Outcome × FTLE")
         .expect("Outcome × FTLE")
         .graph;
-    let brightness = g.nodes().find(|n| n.kind == NodeKind::Brightness);
-    brightness.expect("its brightness").occupant.clone()
+    let ramp = g
+        .nodes()
+        .find(|n| n.occupant == Occupant::Named("value_ramp".into()))
+        .expect("its lightness ramp");
+    g.made(ramp.id).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn target(kind: NodeKind, o: &Occupant) -> Option<MeasuredRange> {
@@ -341,32 +344,32 @@ negative_control!(
 fn check_targets(target: &dyn Fn(NodeKind, &Occupant) -> Option<MeasuredRange>) {
     assert_eq!(
         target(
-            NodeKind::Colour,
+            NodeKind::Map,
             &Occupant::Named("debug/generated/dE_max".into())
         ),
         writes(Some("dE_max")),
         "the dE_max view"
     );
     assert_eq!(
-        target(NodeKind::Brightness, &ftle_lightness()),
+        target(NodeKind::Map, &ftle_lightness()),
         writes(Some("ftle")),
         "Outcome × FTLE's lightness"
     );
     assert_eq!(
-        target(NodeKind::Colour, &Occupant::Custom(TWO_FIELDS.into())),
+        target(NodeKind::Map, &Occupant::Custom(TWO_FIELDS.into())),
         writes(None),
         "a custom of two fields"
     );
     assert_eq!(
         target(
-            NodeKind::Colour,
+            NodeKind::Map,
             &Occupant::Named(engine::contract::legend::outcome_palette().into())
         ),
         None,
         "the outcome palette"
     );
     assert_eq!(
-        target(NodeKind::Colour, &Occupant::Custom(UNREAD.into())),
+        target(NodeKind::Map, &Occupant::Custom(UNREAD.into())),
         None,
         "a hidden range never read"
     );

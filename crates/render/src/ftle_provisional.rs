@@ -84,7 +84,7 @@ pub fn entry_legend_line_with(
     entry: &Entry,
     confirmed_by: Option<&str>,
 ) -> Result<Option<&'static str>, AssembleError> {
-    if entry.category != Category::Debug || entry.slot != assemble::Kind::Colour {
+    if entry.category != Category::Debug || entry.slot != assemble::Shape::Colour {
         return Ok(None);
     }
     let stain = Stain::new(registry::view_nodes(&entry.source))?;

@@ -3,31 +3,32 @@
 //! [`assemble`], the one entry point; there is no second compile path (REQ-RENDER-010).
 //!
 //! **The graph** ([`Stain`]) is a list of nodes in an order where every wire runs forward, so it is acyclic by
-//! construction, and every wire obeys the port types and the backbone (render_gui_spec Part II §4, §6;
-//! colour_composition §4): sources feed colour and brightness, which meet only at the combiner, then the post chain,
-//! then `OUT` ([`check_wire`]). `combiner` and `OUT` are singletons, and the post chain holds at most [`MAX_POSTS`]
-//! posts (colour_composition §4.2). Its canonical form ([`Stain::canonical`]) is what the fragment key hashes and what
-//! is assembled. The engine's stain-graph type (`engine::stain`) lowers to it.
+//! construction. It is typed and general: any number of sources, maps, combiners, constants and maths, reroutes, and one
+//! `OUT`. A wire carries a field, a colour or a value; a value is accepted wherever a colour is, as grey, and nothing
+//! else converts. A wire that does not fit its port is a problem on the node ([`Stain::problems`]), and the assembler
+//! reads that port as unwired, so every graph renders. Its canonical form ([`Stain::canonical`]) is what the fragment key
+//! hashes and what is assembled: the nodes `OUT` reads, a reroute passed over, in depth-first order. The engine's
+//! stain-graph type (`engine::stain`) lowers to it.
 //!
-//! **The slot functions** each occupant defines (render contract Part 2; colour_composition §4.2 for the post's `ctx`):
-//! `fn source(ctx: Ctx) -> Field`, `fn colour(ctx: Ctx) -> vec3<f32>` (linear RGB), `fn brightness(ctx: Ctx) -> f32`
-//! (nominal [0, 1]), `fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32>` and `fn post(ctx: Ctx, rgb: vec3<f32>) ->
-//! vec3<f32>`; the compiled module is checked against them (REQ-RENDER-016). `OUT` has no occupant: it is `shade()`'s
-//! return. An occupant reads the read-side `SimState` by plain member access, `ctx.sample.ftle`, at every tier
-//! (lowering Part 3a), its wired fields as `ctx.inputs[k]`, and its uniforms as `uniforms.<name>`, declared in the
-//! file's header ([`Declaration`]; gui_state_contract §3). It reads the pixel's post-flip UV as `ctx.screen.uv` and its
-//! sample's quad-local coordinate and quad as `ctx.quad.uv`, `ctx.quad.centre` and `ctx.quad.half_width`
+//! **The slot functions** each occupant defines, by [`Shape`]: `fn source(ctx: Ctx) -> Field`; a map's
+//! `fn colour(ctx: Ctx) -> vec3<f32>` (linear RGB), `fn value(ctx: Ctx) -> f32` (nominal [0, 1]),
+//! `fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32>` or `fn measure(ctx: Ctx, rgb: vec3<f32>) -> f32`; a combiner's
+//! `fn combine(ctx: Ctx) -> vec3<f32>`; a constant's `fn number(ctx: Ctx) -> f32` or `fn swatch(ctx: Ctx) ->
+//! vec3<f32>`; a maths node's `fn math(ctx: Ctx) -> f32` or `fn compose(ctx: Ctx) -> vec3<f32>`. The compiled module
+//! is checked against them. `OUT` has no occupant: it is `shade()`'s return. Every wired input reaches the node as
+//! `ctx.inputs[k]`, a field as it is, a colour as `vec4(rgb, 0)` and a value, which stands for a grey, as
+//! `vec4(v, v, v, 0)`; `ctx.input_count` is how many are wired. An occupant reads the read-side `SimState` by plain
+//! member access, `ctx.sample.ftle`, at every tier (lowering Part 3a), and its uniforms as `uniforms.<name>`, declared in
+//! the file's header ([`Declaration`]; gui_state_contract §3). It reads the pixel's post-flip UV as `ctx.screen.uv` and
+//! its sample's quad-local coordinate and quad as `ctx.quad.uv`, `ctx.quad.centre` and `ctx.quad.half_width`
 //! (colour_composition §3's lanes; deep_zoom §1's c and h), which `shade_at`'s caller fills from the raster and the
-//! per-quad frames (TASK-M1-07); its quad's `RenderQuad` metadata as the rest of `ctx.quad` (`ctx.quad.depth`,
-//! `ctx.quad.state`, …), its within-tile coordinate as `ctx.tile.uv` (TASK-M1-13; RQ-238), and its sample's chart
-//! classification as `ctx.validity.forbidden`, which `shade_at`'s caller fills from the chart, CPU-side (REQ-COL-102;
-//! TASK-M2-32).
+//! per-quad frames, its quad's `RenderQuad` metadata as the rest of `ctx.quad`, its within-tile coordinate as
+//! `ctx.tile.uv`, and its sample's chart classification as `ctx.validity.forbidden`, which `shade_at`'s caller fills
+//! from the chart, CPU-side.
 //!
-//! **Identity** (render_gui_spec §13; colour_composition §4.1): a node whose occupant is None, or one of whose field
-//! inputs is absent, is the identity. A colour None gives the combiner white, so the combiner gives the greyscale of
-//! the brightness; a brightness None keeps the colour as it is; both None give the flat mid-grey OKLab (0.6, 0, 0); a
-//! post None passes its colour on. A post's or `OUT`'s absent colour input reads the combiner: the chain before it is
-//! empty. So every graph renders.
+//! **Identity.** A node whose occupant is None, a map one of whose inputs is absent, or a combiner or maths node with
+//! nothing wired, is the identity: it leaves no value, and what reads it reads an absent input. An `OUT` with nothing
+//! behind it draws the flat mid-grey OKLab (0.6, 0, 0), and a combiner skips an absent input. So every graph renders.
 //!
 //! **The fallback** (render_gui_spec §13; REQ-RENDER-072). A node list that is no graph ([`Stain::new`] refuses it)
 //! still renders: [`assemble_or_fallback`] gives it the defined fallback, the same template with no node function and
@@ -54,6 +55,7 @@ use std::fmt::{self, Write as _};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::codegen;
+use crate::colour::combine::MID_GREY_L;
 use crate::lex::{lines, tokens, Tok};
 use crate::loops;
 use ledger::gen::{self as generate, prelude, read};
@@ -84,11 +86,11 @@ pub const DRIFT: &str = include_str!("../shaders/wgsl/lib/drift.wgsl");
 /// (TASK-M7-08).
 const PALETTE: &str = crate::colour::palette::WGSL;
 
-/// The post chain's bound (colour_composition §4.2: "Bounded at ≤ 8").
-pub const MAX_POSTS: usize = 8;
+/// The functions generated stain code calls by name, after the palettes (`stain_lib.wgsl`).
+const STAIN_LIB: &str = crate::colour::stain_lib::WGSL;
 
-/// The most field inputs a node takes, the length of `ctx.inputs` (applied per R-369: the corpus gives no bound).
-pub const MAX_INPUTS: usize = 4;
+/// The most inputs a node takes, the length of `ctx.inputs`: a combiner or a maths node takes up to this many.
+pub const MAX_INPUTS: usize = 8;
 
 /// Names a node may not write: the stored buffers and the read side's readers of them (R-343, R-378), `ic_read` and
 /// each `ic_read_<member>` too (RQ-227), and the debug view's counts and its note (REQ-COL-109), which only its arm
@@ -136,14 +138,22 @@ const IC_READ: &str = "ic_read";
 
 // ── The graph's vocabulary ───────────────────────────────────────────────────────────────────────────────────────
 
-/// A node kind (render_gui_spec Part II §3.1).
+/// A node kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
+    /// A read-side field, no inputs.
     Source,
-    Colour,
-    Brightness,
+    /// One input into a colour or a value, by the mode its occupant is.
+    Map,
+    /// Colours or values into a colour.
     Combiner,
-    Post,
+    /// A number or a colour, no inputs.
+    Constant,
+    /// Values into a value, or into a colour (compose).
+    Math,
+    /// A bend point: its input, unchanged.
+    Reroute,
+    /// The image: the one node with no output.
     Out,
 }
 
@@ -152,54 +162,154 @@ impl Kind {
     pub const fn name(self) -> &'static str {
         match self {
             Kind::Source => "source",
-            Kind::Colour => "colour",
-            Kind::Brightness => "brightness",
+            Kind::Map => "map",
             Kind::Combiner => "combiner",
-            Kind::Post => "post",
+            Kind::Constant => "constant",
+            Kind::Math => "math",
+            Kind::Reroute => "reroute",
             Kind::Out => "out",
         }
     }
 
-    /// The function an occupant of this kind defines; `OUT` has no occupant.
-    pub const fn slot(self) -> Option<&'static str> {
+    /// The shapes an occupant of this kind may have.
+    pub const fn shapes(self) -> &'static [Shape] {
         match self {
-            Kind::Source => Some("source"),
-            Kind::Colour => Some("colour"),
-            Kind::Brightness => Some("brightness"),
-            Kind::Combiner => Some("combine"),
-            Kind::Post => Some("post"),
-            Kind::Out => None,
+            Kind::Source => &[Shape::Source],
+            Kind::Map => &[Shape::Colour, Shape::Value, Shape::Recolour, Shape::Measure],
+            Kind::Combiner => &[Shape::Combine],
+            Kind::Constant => &[Shape::Number, Shape::Swatch],
+            Kind::Math => &[Shape::Math, Shape::Compose],
+            Kind::Reroute | Kind::Out => &[],
         }
     }
 
-    /// The type on the kind's out-port; `OUT` has none.
-    pub const fn output(self) -> Option<PortType> {
+    /// Whether the kind's occupants are optional: None is the identity.
+    pub const fn takes_occupant(self) -> bool {
+        !self.shapes().is_empty()
+    }
+}
+
+/// What an occupant is: the one slot function it defines, which says what it takes and what it gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Shape {
+    /// `source(ctx) -> Field`.
+    Source,
+    /// A field into a colour: `colour(ctx) -> vec3<f32>`.
+    Colour,
+    /// A field into a value: `value(ctx) -> f32`.
+    Value,
+    /// A colour into a colour: `recolour(ctx, rgb) -> vec3<f32>`.
+    Recolour,
+    /// A colour into a value: `measure(ctx, rgb) -> f32`.
+    Measure,
+    /// Colours or values into a colour: `combine(ctx) -> vec3<f32>`.
+    Combine,
+    /// A number: `number(ctx) -> f32`.
+    Number,
+    /// A colour: `swatch(ctx) -> vec3<f32>`.
+    Swatch,
+    /// Values into a value: `math(ctx) -> f32`.
+    Math,
+    /// Values into a colour: `compose(ctx) -> vec3<f32>`.
+    Compose,
+}
+
+impl Shape {
+    /// Every shape, in the order a text that defines two is refused by.
+    pub const ALL: [Shape; 10] = [
+        Shape::Source,
+        Shape::Colour,
+        Shape::Value,
+        Shape::Recolour,
+        Shape::Measure,
+        Shape::Combine,
+        Shape::Number,
+        Shape::Swatch,
+        Shape::Math,
+        Shape::Compose,
+    ];
+
+    /// The function an occupant of this shape defines.
+    pub const fn function(self) -> &'static str {
         match self {
-            Kind::Source => Some(PortType::Field),
-            Kind::Colour | Kind::Combiner | Kind::Post => Some(PortType::Vec3),
-            Kind::Brightness => Some(PortType::F32),
-            Kind::Out => None,
+            Shape::Source => "source",
+            Shape::Colour => "colour",
+            Shape::Value => "value",
+            Shape::Recolour => "recolour",
+            Shape::Measure => "measure",
+            Shape::Combine => "combine",
+            Shape::Number => "number",
+            Shape::Swatch => "swatch",
+            Shape::Math => "math",
+            Shape::Compose => "compose",
+        }
+    }
+
+    /// The kind whose occupant this is.
+    pub const fn kind(self) -> Kind {
+        match self {
+            Shape::Source => Kind::Source,
+            Shape::Colour | Shape::Value | Shape::Recolour | Shape::Measure => Kind::Map,
+            Shape::Combine => Kind::Combiner,
+            Shape::Number | Shape::Swatch => Kind::Constant,
+            Shape::Math | Shape::Compose => Kind::Math,
+        }
+    }
+
+    /// The type on the node's out-port.
+    pub const fn output(self) -> PortType {
+        match self {
+            Shape::Source => PortType::Field,
+            Shape::Colour | Shape::Recolour | Shape::Combine | Shape::Swatch | Shape::Compose => {
+                PortType::Vec3
+            }
+            Shape::Value | Shape::Measure | Shape::Number | Shape::Math => PortType::F32,
         }
     }
 
     /// The slot function's parameter and result types, as [`header`] normalises them.
     fn signature(self) -> (&'static [&'static str], &'static str) {
         match self {
-            Kind::Source => (&["Ctx"], "vec4<f32>"),
-            Kind::Colour => (&["Ctx"], "vec3<f32>"),
-            Kind::Brightness => (&["Ctx"], "f32"),
-            Kind::Combiner => (&["vec3<f32>", "f32"], "vec3<f32>"),
-            Kind::Post | Kind::Out => (&["Ctx", "vec3<f32>"], "vec3<f32>"),
+            Shape::Source => (&["Ctx"], "vec4<f32>"),
+            Shape::Colour | Shape::Combine | Shape::Swatch | Shape::Compose => {
+                (&["Ctx"], "vec3<f32>")
+            }
+            Shape::Value | Shape::Number | Shape::Math => (&["Ctx"], "f32"),
+            Shape::Recolour => (&["Ctx", "vec3<f32>"], "vec3<f32>"),
+            Shape::Measure => (&["Ctx", "vec3<f32>"], "f32"),
         }
+    }
+
+    /// Whether the node's first in-port is a colour, ahead of its field inputs.
+    pub const fn takes_colour(self) -> bool {
+        matches!(self, Shape::Recolour | Shape::Measure)
+    }
+
+    /// Whether the node reads its inputs only through `ctx.inputs` and so takes any number of them.
+    pub const fn variadic(self) -> bool {
+        matches!(self, Shape::Combine | Shape::Math | Shape::Compose)
     }
 }
 
-/// A wire-carried type (render_gui_spec Part II §3): a ctx field, a colour or a lightness.
+/// A wire-carried type: a ctx field, a colour (linear RGB) or a value (nominal [0, 1]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PortType {
     Field,
     Vec3,
     F32,
+}
+
+impl PortType {
+    /// Whether an in-port of this type takes a wire out of a `from` port: the same type, or a value into a colour, as
+    /// grey. Nothing else converts.
+    pub const fn takes(self, from: PortType) -> bool {
+        matches!(
+            (self, from),
+            (PortType::Field, PortType::Field)
+                | (PortType::Vec3, PortType::Vec3 | PortType::F32)
+                | (PortType::F32, PortType::F32)
+        )
+    }
 }
 
 /// A `field` port's subtype (render_gui_spec Part II §3): a tag the inspector reads, never a wire gate (§6).
@@ -672,9 +782,48 @@ pub fn field_subtype(field: &str) -> Result<Subtype, AssembleError> {
     })
 }
 
+/// The shape of the occupant text `text` in a node of `kind`: the one slot function among `kind`'s shapes it defines.
+pub fn shape_of(kind: Kind, text: &str) -> Result<Shape, AssembleError> {
+    let defined = defined_functions(text)?;
+    let found: Vec<Shape> = kind
+        .shapes()
+        .iter()
+        .copied()
+        .filter(|s| defined.iter().any(|d| d == s.function()))
+        .collect();
+    match found[..] {
+        [one] => Ok(one),
+        [] => Err(AssembleError::Slot(format!(
+            "a {} occupant defines one of {}",
+            kind.name(),
+            kind.shapes()
+                .iter()
+                .map(|s| format!("`fn {}`", s.function()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))),
+        _ => Err(AssembleError::Slot(format!(
+            "a {} occupant defines one slot function; this defines {}",
+            kind.name(),
+            found
+                .iter()
+                .map(|s| format!("`fn {}`", s.function()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))),
+    }
+}
+
+/// The shape `occupant` gives a node of `kind`, `None` for the identity.
+pub fn occupant_shape(kind: Kind, occupant: &Occupant) -> Result<Option<Shape>, AssembleError> {
+    occupant_source(kind, occupant)?
+        .map(|t| shape_of(kind, &t))
+        .transpose()
+}
+
 /// The WGSL `occupant` gives a node of `kind`, or `None` for the identity: a shipped source's file, named by id from
 /// the registry (`registry::named`), and a custom's text alike, a field's source generated from its field. An
-/// occupant the slot does not take, or a name no file gives the slot, is refused.
+/// occupant the kind does not take, or a name no file gives the kind, is refused.
 pub fn occupant_source(kind: Kind, occupant: &Occupant) -> Result<Option<String>, AssembleError> {
     let refuse = |what: &str| {
         Err(AssembleError::Occupant(format!(
@@ -683,9 +832,8 @@ pub fn occupant_source(kind: Kind, occupant: &Occupant) -> Result<Option<String>
         )))
     };
     match (kind, occupant) {
-        (Kind::Out, Occupant::None) => Ok(None),
-        (Kind::Out, _) => refuse("an occupant"),
-        (Kind::Combiner, Occupant::None) => refuse("None: the combiner is required"),
+        (Kind::Out | Kind::Reroute, Occupant::None) => Ok(None),
+        (Kind::Out | Kind::Reroute, _) => refuse("an occupant"),
         (_, Occupant::None) => Ok(None),
         (Kind::Source, Occupant::Field(f)) => {
             field_type(f)?;
@@ -705,7 +853,10 @@ pub fn occupant_source(kind: Kind, occupant: &Occupant) -> Result<Option<String>
         (_, Occupant::Named(id)) => crate::registry::named(kind, id)
             .map(|e| Some(e.source.clone()))
             .map_err(|e| AssembleError::Occupant(e.to_string())),
-        (_, Occupant::Custom(text)) => Ok(Some(text.clone())),
+        (_, Occupant::Custom(text)) => {
+            shape_of(kind, text)?;
+            Ok(Some(text.clone()))
+        }
     }
 }
 
@@ -759,9 +910,10 @@ fn field_type(field: &str) -> Result<&'static str, AssembleError> {
         .ok_or_else(|| AssembleError::Occupant(format!("`{field}` is no field a source reads")))
 }
 
-/// `occupant`'s declarations in a node of `kind`, checked against the kind: a source and a combiner declare no
-/// input; a colour declares one to [`MAX_INPUTS`], a brightness one, and a post up to [`MAX_INPUTS`] (a colour or a
-/// brightness that declares none has one, `field`, its domain inherited); an occupant the slot does not take is refused.
+/// `occupant`'s declarations in a node of `kind`, checked against the kind: a source, a constant and a combiner declare
+/// no field input; a map declares one to [`MAX_INPUTS`] (one that declares none has one, `field`, its domain
+/// inherited); a maths node declares the inputs it takes, or none where it takes any number; an occupant the kind does
+/// not take is refused.
 pub fn declaration(kind: Kind, occupant: &Occupant) -> Result<Declaration, AssembleError> {
     declaration_of(kind, occupant_source(kind, occupant)?.as_deref())
 }
@@ -769,10 +921,13 @@ pub fn declaration(kind: Kind, occupant: &Occupant) -> Result<Declaration, Assem
 /// [`declaration`] of a node of `kind` whose occupant's text is `source`, `None` for the identity.
 fn declaration_of(kind: Kind, source: Option<&str>) -> Result<Declaration, AssembleError> {
     let declared = declaration_of_text(kind, source)?;
-    if kind == Kind::Combiner && declared.uniforms.iter().any(|u| u.ty == UniformType::Field) {
-        return Err(AssembleError::Occupant(
-            "a combiner has no context to read a field from: it declares no `field` uniform".into(),
-        ));
+    if matches!(kind, Kind::Combiner | Kind::Math | Kind::Constant)
+        && declared.uniforms.iter().any(|u| u.ty == UniformType::Field)
+    {
+        return Err(AssembleError::Occupant(format!(
+            "a {} node has no context to read a field from: it declares no `field` uniform",
+            kind.name()
+        )));
     }
     Ok(declared)
 }
@@ -780,7 +935,7 @@ fn declaration_of(kind: Kind, source: Option<&str>) -> Result<Declaration, Assem
 fn declaration_of_text(kind: Kind, source: Option<&str>) -> Result<Declaration, AssembleError> {
     let Some(source) = source else {
         let mut d = Declaration::default();
-        if matches!(kind, Kind::Colour | Kind::Brightness) {
+        if kind == Kind::Map {
             d.inputs.push(default_input());
         }
         return Ok(d);
@@ -795,17 +950,17 @@ fn declaration_of_text(kind: Kind, source: Option<&str>) -> Result<Declaration, 
             "a node with a `field` uniform reads its uniforms only as `uniforms.<name>`".into(),
         ));
     }
-    if matches!(kind, Kind::Colour | Kind::Brightness) && d.inputs.is_empty() {
+    let shape = shape_of(kind, source)?;
+    if kind == Kind::Map && d.inputs.is_empty() {
         d.inputs.push(default_input());
     }
-    let most = match kind {
-        Kind::Source | Kind::Combiner | Kind::Out => 0,
-        Kind::Brightness => 1,
-        Kind::Colour | Kind::Post => MAX_INPUTS,
+    let most = match shape {
+        Shape::Source | Shape::Number | Shape::Swatch | Shape::Combine => 0,
+        _ => MAX_INPUTS,
     };
     if d.inputs.len() > most {
         return Err(AssembleError::Occupant(format!(
-            "a {} node takes at most {most} field input(s); this occupant declares {}",
+            "a {} node takes at most {most} input(s); this occupant declares {}",
             kind.name(),
             d.inputs.len()
         )));
@@ -820,47 +975,59 @@ fn default_input() -> Input {
     }
 }
 
-/// The in-ports of a node of `kind` with `declaration`, in order (render_gui_spec Part II §3.1): a post's `vec3` first,
-/// then its field inputs; the combiner's colour then brightness.
-pub fn in_ports(kind: Kind, declaration: &Declaration) -> Vec<PortType> {
-    let fields = vec![PortType::Field; declaration.inputs.len()];
-    match kind {
-        Kind::Source => Vec::new(),
-        Kind::Colour | Kind::Brightness => fields,
-        Kind::Combiner => vec![PortType::Vec3, PortType::F32],
-        Kind::Post => [vec![PortType::Vec3], fields].concat(),
-        Kind::Out => vec![PortType::Vec3],
+/// The in-ports of a node of `kind` whose occupant has the shape `shape` (`None` for the identity) and `declaration`,
+/// in order, `given` of them where the node takes any number: a map's colour first where it takes one, then its field
+/// inputs; a combiner's colours or values; a maths node's values; `OUT`'s one colour; a reroute's one, of any type.
+pub fn in_ports(
+    kind: Kind,
+    shape: Option<Shape>,
+    declaration: &Declaration,
+    given: usize,
+) -> Vec<PortType> {
+    let declared = declaration.inputs.len();
+    match (kind, shape) {
+        (Kind::Source | Kind::Constant, _) => Vec::new(),
+        (Kind::Map, Some(s)) => {
+            let fields = vec![PortType::Field; declared];
+            if s.takes_colour() {
+                [vec![PortType::Vec3], fields].concat()
+            } else {
+                fields
+            }
+        }
+        (Kind::Map, None) => vec![PortType::Field],
+        (Kind::Combiner, _) => vec![PortType::Vec3; if declared > 0 { declared } else { given }],
+        (Kind::Math, Some(Shape::Compose)) => {
+            vec![PortType::F32; if declared > 0 { declared } else { 3 }]
+        }
+        (Kind::Math, _) => vec![PortType::F32; if declared > 0 { declared } else { given }],
+        (Kind::Out, _) => vec![PortType::Vec3],
+        (Kind::Reroute, _) => vec![PortType::Field],
     }
 }
 
-/// Whether a wire from a `from` node into `to`'s `port` is allowed: the out-port's type is the in-port's
-/// (render_gui_spec Part II §6), and the wire keeps the backbone (§4; colour_composition §4): the combiner's colour
-/// comes from a colour node, and a post's or `OUT`'s colour from the combiner or a post.
-pub fn check_wire(from: Kind, to: Kind, port: PortType) -> Result<(), AssembleError> {
-    if from.output() != Some(port) {
-        return Err(AssembleError::Wire(format!(
-            "a {} out-port ({:?}) cannot feed a {:?} in-port of a {} node",
-            from.name(),
-            from.output(),
-            port,
-            to.name()
-        )));
+/// The type on a node's out-port, `None` for `OUT` and for the identity, whose output is absent.
+pub fn out_type(kind: Kind, shape: Option<Shape>) -> Option<PortType> {
+    match (kind, shape) {
+        (Kind::Out, _) => None,
+        (Kind::Source, _) => Some(PortType::Field),
+        (_, Some(s)) => Some(s.output()),
+        (Kind::Combiner, None) => Some(PortType::Vec3),
+        (Kind::Map | Kind::Constant | Kind::Math | Kind::Reroute, None) => None,
     }
-    let backbone = match (to, port) {
-        (Kind::Combiner, PortType::Vec3) => from == Kind::Colour,
-        (Kind::Post | Kind::Out, PortType::Vec3) => matches!(from, Kind::Combiner | Kind::Post),
-        _ => true,
-    };
-    if backbone {
-        Ok(())
-    } else {
-        Err(AssembleError::Backbone(format!(
-            "a {} node cannot feed a {} node's colour: the backbone is sources → colour / brightness → combiner → \
-             (post)* → OUT",
-            from.name(),
-            to.name()
-        )))
+}
+
+/// Whether a wire out of a `from` out-port may feed an in-port of type `port` of a `to` node: the types agree, a
+/// value being accepted as grey where a colour is; a reroute takes any. A wire that fails this is a problem on the
+/// node it enters, not a refusal ([`Stain::problems`]).
+pub fn check_wire(from: PortType, to: Kind, port: PortType) -> Result<(), AssembleError> {
+    if to == Kind::Reroute || port.takes(from) {
+        return Ok(());
     }
+    Err(AssembleError::Wire(format!(
+        "a {from:?} out-port cannot feed a {port:?} in-port of a {} node",
+        to.name()
+    )))
 }
 
 // ── The graph ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -873,6 +1040,16 @@ pub struct Node {
     pub inputs: Vec<Option<usize>>,
 }
 
+/// A wire that does not fit its port: the assembler reads that port as unwired.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    pub node: usize,
+    pub port: usize,
+    /// The type the in-port takes and the type that arrived.
+    pub wants: PortType,
+    pub got: PortType,
+}
+
 /// A stain graph the assembler takes, checked at construction ([`Stain::new`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stain {
@@ -880,20 +1057,34 @@ pub struct Stain {
     declarations: Vec<Declaration>,
     /// Each node's occupant's text, read once at construction: what is declared, keyed and assembled is one text.
     texts: Vec<Option<String>>,
+    /// Each node's shape, `None` for a node with no occupant.
+    shapes: Vec<Option<Shape>>,
+    problems: Vec<Problem>,
 }
 
 impl Stain {
-    /// `nodes` as a stain, or why not: an occupant its slot does not take or a malformed declaration; a node whose
+    /// `nodes` as a stain, or why not: an occupant its kind does not take or a malformed declaration; a node whose
     /// inputs are not its in-ports; a wire that runs backward (from a later node or itself, so a cycle cannot be
-    /// written) or breaks the port types or the backbone ([`check_wire`]); other than one combiner and one `OUT`; or
-    /// more than [`MAX_POSTS`] posts in the live chain.
+    /// written); or other than one `OUT`. A wire that breaks the port types is no refusal: it is a [`Problem`], and its
+    /// port reads as unwired.
     pub fn new(nodes: Vec<Node>) -> Result<Stain, AssembleError> {
         let mut declarations = Vec::new();
         let mut texts = Vec::new();
+        let mut shapes = Vec::new();
+        let mut problems = Vec::new();
+        let mut types: Vec<Option<PortType>> = Vec::new();
         for (i, n) in nodes.iter().enumerate() {
             let text = occupant_source(n.kind, &n.occupant)?;
             let d = declaration_of(n.kind, text.as_deref())?;
-            let ports = in_ports(n.kind, &d);
+            let shape = match (&text, n.kind) {
+                (Some(t), Kind::Source) => {
+                    shape_of(n.kind, t)?;
+                    Some(Shape::Source)
+                }
+                (Some(t), _) => Some(shape_of(n.kind, t)?),
+                (None, _) => None,
+            };
+            let ports = in_ports(n.kind, shape, &d, n.inputs.len());
             if ports.len() != n.inputs.len() {
                 return Err(AssembleError::Wire(format!(
                     "node {i} ({}) has {} in-port(s); {} input(s) given",
@@ -902,15 +1093,29 @@ impl Stain {
                     n.inputs.len()
                 )));
             }
-            for (&port, input) in ports.iter().zip(&n.inputs) {
+            for (k, (&port, input)) in ports.iter().zip(&n.inputs).enumerate() {
                 let Some(j) = *input else { continue };
                 if j >= i {
                     return Err(AssembleError::Cycle(format!(
                         "node {i} reads node {j}: every wire runs forward, so the graph is acyclic"
                     )));
                 }
-                check_wire(nodes[j].kind, n.kind, port)?;
+                let Some(got) = types[j] else { continue };
+                if check_wire(got, n.kind, port).is_err() {
+                    problems.push(Problem {
+                        node: i,
+                        port: k,
+                        wants: port,
+                        got,
+                    });
+                }
             }
+            // A reroute gives the type that arrives at it.
+            let out = match n.kind {
+                Kind::Reroute => n.inputs.first().copied().flatten().and_then(|j| types[j]),
+                kind => out_type(kind, shape),
+            };
+            types.push(out);
             // The text made at the defaults declares what its block holds: a line a `//? when` hid declares nothing.
             let made = text.clone().map(|t| at_defaults(t, &d)).transpose()?;
             let d = if made == text {
@@ -918,31 +1123,23 @@ impl Stain {
             } else {
                 declaration_of(n.kind, made.as_deref())?
             };
-            let text = made;
-            texts.push(text);
+            texts.push(made);
             declarations.push(d);
+            shapes.push(shape);
         }
-        for kind in [Kind::Combiner, Kind::Out] {
-            let count = nodes.iter().filter(|n| n.kind == kind).count();
-            if count != 1 {
-                return Err(AssembleError::Singleton(format!(
-                    "a stain has one {} node; this one has {count}",
-                    kind.name()
-                )));
-            }
+        let outs = nodes.iter().filter(|n| n.kind == Kind::Out).count();
+        if outs != 1 {
+            return Err(AssembleError::Singleton(format!(
+                "a stain has one out node; this one has {outs}"
+            )));
         }
-        let stain = Stain {
+        Ok(Stain {
             nodes,
             declarations,
             texts,
-        };
-        let posts = stain.chain().len();
-        if posts > MAX_POSTS {
-            return Err(AssembleError::PostChain(format!(
-                "the post chain holds {posts} posts; at most {MAX_POSTS} (colour_composition §4.2)"
-            )));
-        }
-        Ok(stain)
+            shapes,
+            problems,
+        })
     }
 
     /// The nodes, in order.
@@ -960,107 +1157,122 @@ impl Stain {
         self.texts[i].as_deref()
     }
 
-    fn position(&self, kind: Kind) -> usize {
-        self.nodes.iter().position(|n| n.kind == kind).unwrap_or(0)
+    /// Node `i`'s shape, `None` for a node with no occupant.
+    pub fn shape(&self, i: usize) -> Option<Shape> {
+        self.shapes[i]
     }
 
-    /// Whether each node is the identity: its occupant None, or a field input absent or fed by an identity source.
+    /// The wires that do not fit their ports.
+    pub fn problems(&self) -> &[Problem] {
+        &self.problems
+    }
+
+    fn out(&self) -> usize {
+        self.nodes
+            .iter()
+            .position(|n| n.kind == Kind::Out)
+            .unwrap_or(0)
+    }
+
+    /// The node that feeds in-port `k` of node `i`: past reroutes, and none where the port is unwired, its wire is a
+    /// problem, or what feeds it is the identity.
+    fn feeder(&self, i: usize, k: usize, identity: &[bool]) -> Option<usize> {
+        let mut at = self.nodes[i].inputs.get(k).copied().flatten()?;
+        if self.problems.iter().any(|p| p.node == i && p.port == k) {
+            return None;
+        }
+        while self.nodes[at].kind == Kind::Reroute {
+            at = self.nodes[at].inputs.first().copied().flatten()?;
+        }
+        (!identity[at]).then_some(at)
+    }
+
+    /// Whether each node is the identity: its occupant None, a map with an input absent (a recolour or measure: its colour absent), a fixed-arity maths node with an input absent, a
+    /// combiner or a variadic maths node with every input absent, or a reroute with nothing behind it.
     fn identity(&self) -> Vec<bool> {
         let mut out: Vec<bool> = Vec::with_capacity(self.nodes.len());
-        for n in &self.nodes {
-            let ports = in_ports(n.kind, &self.declarations[out.len()]);
-            let dangling = ports
-                .iter()
-                .zip(&n.inputs)
-                .any(|(&p, i)| p == PortType::Field && i.is_none_or(|j| out[j]));
-            out.push(n.occupant == Occupant::None || dangling);
-        }
-        out
-    }
-
-    /// The live post chain, from the combiner to `OUT`: walking back from `OUT` through each colour input, an identity
-    /// post passed over, to the combiner or an absent input.
-    fn chain(&self) -> Vec<usize> {
-        let identity = self.identity();
-        let mut chain = Vec::new();
-        let mut at = self.nodes[self.position(Kind::Out)]
-            .inputs
-            .first()
-            .copied()
-            .flatten();
-        while let Some(i) = at.filter(|&i| self.nodes[i].kind == Kind::Post) {
-            if !identity[i] {
-                chain.push(i);
-            }
-            at = self.nodes[i].inputs[0];
-        }
-        chain.reverse();
-        chain
-    }
-
-    /// The combiner's colour and brightness nodes, each `None` when absent or the identity.
-    fn slots(&self) -> (Option<usize>, Option<usize>) {
-        let identity = self.identity();
-        let c = &self.nodes[self.position(Kind::Combiner)];
-        let live = |k: usize| c.inputs[k].filter(|&i| !identity[i]);
-        (live(0), live(1))
-    }
-
-    /// The sources live nodes read, in order of first use: the colour's field inputs, the brightness's, then each
-    /// post's in chain order.
-    fn sources(&self) -> Vec<usize> {
-        let (colour, brightness) = self.slots();
-        let mut out = Vec::new();
-        for i in colour.into_iter().chain(brightness).chain(self.chain()) {
-            for j in self.field_inputs(i).into_iter().flatten() {
-                if !out.contains(&j) {
-                    out.push(j);
+        for (i, n) in self.nodes.iter().enumerate() {
+            let live: Vec<bool> = (0..n.inputs.len())
+                .map(|k| self.feeder(i, k, &out).is_some())
+                .collect();
+            let is = match n.kind {
+                Kind::Out => false,
+                Kind::Constant => n.occupant == Occupant::None,
+                Kind::Source => n.occupant == Occupant::None,
+                Kind::Reroute => !live.first().copied().unwrap_or(false),
+                _ if n.occupant == Occupant::None => true,
+                // A recolour or measure needs its colour; its field inputs are optional, read as absent where unwired.
+                Kind::Map if self.shapes[i].is_some_and(Shape::takes_colour) => !live[0],
+                Kind::Map => live.iter().any(|l| !l),
+                Kind::Combiner => !live.iter().any(|&l| l),
+                Kind::Math => {
+                    if self.declarations[i].inputs.is_empty()
+                        && self.shapes[i] != Some(Shape::Compose)
+                    {
+                        !live.iter().any(|&l| l)
+                    } else {
+                        live.iter().any(|l| !l)
+                    }
                 }
-            }
+            };
+            out.push(is);
         }
         out
     }
 
-    /// Node `i`'s field inputs, in port order.
-    fn field_inputs(&self, i: usize) -> Vec<Option<usize>> {
-        let skip = usize::from(self.nodes[i].kind == Kind::Post);
-        self.nodes[i].inputs[skip..].to_vec()
+    /// The live nodes, those `OUT` reads through, past reroutes and the identity, in depth-first order: each node after
+    /// the nodes that feed it, `OUT` last. Also each node's live feeders by in-port, `None` where absent; a node that
+    /// takes any number of inputs lists only the present ones.
+    fn walk(&self) -> (Vec<usize>, Vec<Vec<Option<usize>>>) {
+        let identity = self.identity();
+        let feeders: Vec<Vec<Option<usize>>> = (0..self.nodes.len())
+            .map(|i| {
+                let all: Vec<Option<usize>> = (0..self.nodes[i].inputs.len())
+                    .map(|k| self.feeder(i, k, &identity))
+                    .collect();
+                if matches!(self.nodes[i].kind, Kind::Combiner | Kind::Math)
+                    && self.declarations[i].inputs.is_empty()
+                {
+                    all.into_iter().filter(Option::is_some).collect()
+                } else {
+                    all
+                }
+            })
+            .collect();
+        let mut order = Vec::new();
+        let mut seen = vec![false; self.nodes.len()];
+        let out = self.out();
+        // Iterative post-order: wires run forward, so a node's feeders have lower positions.
+        let mut stack = vec![(out, 0usize)];
+        seen[out] = true;
+        while let Some((i, k)) = stack.pop() {
+            match feeders[i].iter().flatten().nth(k).copied() {
+                Some(j) => {
+                    stack.push((i, k + 1));
+                    if !seen[j] {
+                        seen[j] = true;
+                        stack.push((j, 0));
+                    }
+                }
+                None => order.push(i),
+            }
+        }
+        (order, feeders)
     }
 
-    /// The canonical form (lowering contract Part 5; render contract Part 3; REQ-RENDER-075): the live nodes, those
-    /// `OUT` depends on with the identity dropped, in canonical order — the sources in order of first use, then the
-    /// colour, the brightness, the combiner, the posts from the combiner to `OUT`, and `OUT` — each wired by position:
-    /// the combiner to its live colour and brightness, a post and `OUT` to the node before it in the chain, and each
-    /// field input to its source. The order the nodes were given in is not in it.
+    /// The canonical form (lowering contract Part 5; render contract Part 3): the live nodes, those `OUT` depends on
+    /// with the identity and the reroutes dropped, each after the nodes that feed it, `OUT` last, each wired by
+    /// position. The order the nodes were given in is not in it.
     pub fn canonical(&self) -> Canonical {
-        let (colour, brightness) = self.slots();
-        let order: Vec<usize> = self
-            .sources()
-            .into_iter()
-            .chain(colour)
-            .chain(brightness)
-            .chain([self.position(Kind::Combiner)])
-            .chain(self.chain())
-            .chain([self.position(Kind::Out)])
-            .collect();
+        let (order, feeders) = self.walk();
         let at = |i: usize| order.iter().position(|&o| o == i);
         let mut nodes: Vec<Node> = Vec::with_capacity(order.len());
         for &i in &order {
             let n = &self.nodes[i];
-            let inputs = match n.kind {
-                // A post and OUT read the node before them in the chain, an identity post passed over and an
-                // absent input read as the combiner; every other input its live node, an identity one absent.
-                Kind::Out => vec![nodes.len().checked_sub(1)],
-                Kind::Post => [nodes.len().checked_sub(1)]
-                    .into_iter()
-                    .chain(self.field_inputs(i).into_iter().map(|j| j.and_then(at)))
-                    .collect(),
-                _ => n.inputs.iter().map(|j| j.and_then(at)).collect(),
-            };
             nodes.push(Node {
                 kind: n.kind,
                 occupant: n.occupant.clone(),
-                inputs,
+                inputs: feeders[i].iter().map(|j| j.and_then(at)).collect(),
             });
         }
         let declarations = order
@@ -1068,14 +1280,23 @@ impl Stain {
             .map(|&i| self.declarations[i].clone())
             .collect();
         let texts = order.iter().map(|&i| self.texts[i].clone()).collect();
+        let shapes = order.iter().map(|&i| self.shapes[i]).collect();
         Canonical {
             order,
             stain: Stain {
                 nodes,
                 declarations,
                 texts,
+                shapes,
+                problems: Vec::new(),
             },
         }
+    }
+
+    /// Node `i`'s field inputs, in port order, past its colour input where it has one.
+    fn field_inputs(&self, i: usize) -> Vec<Option<usize>> {
+        let skip = usize::from(self.shapes[i].is_some_and(Shape::takes_colour));
+        self.nodes[i].inputs[skip..].to_vec()
     }
 }
 
@@ -1475,7 +1696,7 @@ fn head(tier: Tier, fields: &[&str]) -> Result<String, AssembleError> {
     let (words, entries) = ledger()?;
     let read_side = read::assemble(words, entries, tier, fields).map_err(AssembleError::Field)?;
     Ok(format!(
-        "{}\n{COLOUR_SPACE}\n{PRESENT}\n{COMPACTION}\n{RAMP}\n{DRIFT}\n{PALETTE}\n{read_side}\n// ── The stain (TASK-M1-04): context, node functions, shade() ──\n{}",
+        "{}\n{COLOUR_SPACE}\n{PRESENT}\n{COMPACTION}\n{RAMP}\n{DRIFT}\n{PALETTE}\n{STAIN_LIB}\n{read_side}\n// ── The stain (TASK-M1-04): context, node functions, shade() ──\n{}",
         prelude::wgsl(tier),
         CONTEXT
     ))
@@ -1498,17 +1719,8 @@ fn source(
     // assemble to one source.
     let canonical = stain.canonical();
     let stain = canonical.stain();
-    let (colour, brightness) = stain.slots();
-    let chain = stain.chain();
-    let sources = stain.sources();
-    let combiner = stain.position(Kind::Combiner);
-    let live: Vec<usize> = sources
-        .iter()
-        .copied()
-        .chain(colour)
-        .chain(brightness)
-        .chain([combiner])
-        .chain(chain.iter().copied())
+    let live: Vec<usize> = (0..stain.nodes.len())
+        .filter(|&i| stain.nodes[i].kind != Kind::Out)
         .collect();
     for &i in &live {
         if let Some(text) = stain.text(i) {
@@ -1611,20 +1823,25 @@ fn source(
             n.kind.name(),
             label(&n.occupant)
         );
-        out.push_str(&prefixed(&text, &format!("n{i}_"), n.kind, &extra)?);
+        let shape = stain.shape(i).unwrap_or(Shape::Colour);
+        out.push_str(&prefixed(&text, &format!("n{i}_"), shape, &extra)?);
         // The debug variant draws no standard treatment: its arm is the instrument's own check of every pixel.
-        if standard && arm.is_none() && wrapped(n.kind, stain.text(i).unwrap_or_default()) {
-            out.push_str(&standard_treatment(i, n.kind));
+        if standard
+            && arm.is_none()
+            && stain
+                .shape(i)
+                .is_some_and(|s| wrapped(s, stain.text(i).unwrap_or_default()))
+        {
+            out.push_str(&standard_treatment(
+                i,
+                stain.shape(i).unwrap_or(Shape::Colour),
+            ));
             standard_nodes.push(i);
         }
     }
     out.push_str(&shade(
         stain,
-        &sources,
-        colour,
-        brightness,
-        combiner,
-        &chain,
+        &live,
         arm.is_some(),
         dropped,
         &standard_nodes,
@@ -1642,68 +1859,91 @@ fn label(occupant: &Occupant) -> String {
     }
 }
 
-/// `shade(ctx)`, which walks the graph in backbone order: the sources, the colour and the brightness, the combiner, the
-/// post chain in declaration order (colour_composition §4.2), `OUT`; with `shade_at` and `shade_sample`
+/// `shade(ctx)`, which walks the live nodes in canonical order, each after the nodes that feed it, and returns what
+/// `OUT` reads: a colour as it is, a value as a grey, nothing as the flat mid-grey; with `shade_at` and `shade_sample`
 /// ([`shade_functions`]).
-#[allow(clippy::too_many_arguments)] // the walk's parts, as `source` has them; a struct would only rename them
 fn shade(
     stain: &Stain,
-    sources: &[usize],
-    colour: Option<usize>,
-    brightness: Option<usize>,
-    combiner: usize,
-    chain: &[usize],
+    live: &[usize],
     debug: bool,
     dropped: &Dropped,
     standard: &[usize],
 ) -> String {
     let mut out = String::new();
     let gone = |i: usize| dropped.nodes.contains(&i);
-    let slot_fn = |i: usize, slot: &str| {
-        if standard.contains(&i) {
-            format!("n{i}_standard")
-        } else {
-            format!("n{i}_{slot}")
-        }
+    let type_of =
+        |i: usize| out_type(stain.nodes[i].kind, stain.shapes[i]).unwrap_or(PortType::Vec3);
+    // A node's value as a context input: a field as it is, a colour with a zero fourth lane, a value as a grey.
+    let pack = |j: usize| match type_of(j) {
+        PortType::Field => format!("v{j}"),
+        PortType::Vec3 => format!("vec4<f32>(v{j}, 0.0)"),
+        PortType::F32 => format!("vec4<f32>(v{j}, v{j}, v{j}, 0.0)"),
     };
-    for &s in sources.iter().filter(|&&s| !gone(s)) {
-        let _ = writeln!(out, "    let f{s} = n{s}_source(ctx);");
-    }
-    let context = |i: usize, out: &mut String| {
+    let colour_of = |j: usize| match type_of(j) {
+        PortType::F32 => format!("vec3<f32>(v{j})"),
+        _ => format!("v{j}"),
+    };
+    for &i in live {
+        let n = &stain.nodes[i];
+        let shape = stain.shapes[i].unwrap_or(Shape::Colour);
+        if gone(i) {
+            // A dropped node is still named: what reads it provably does not read it into the picture, so its type's
+            // zero stands in.
+            let zero = match type_of(i) {
+                PortType::Field => "vec4<f32>()",
+                PortType::Vec3 => "vec3<f32>()",
+                PortType::F32 => "0.0",
+            };
+            let _ = writeln!(out, "    let v{i} = {zero};");
+            continue;
+        }
         let _ = writeln!(out, "    var c{i} = ctx;");
-        for (k, j) in stain.field_inputs(i).into_iter().enumerate() {
+        let skip = usize::from(shape.takes_colour());
+        let fields: Vec<(usize, usize)> = n
+            .inputs
+            .iter()
+            .enumerate()
+            .skip(skip)
+            .filter_map(|(k, j)| j.map(|j| (k - skip, j)))
+            .collect();
+        for &(k, j) in &fields {
             if !dropped.inputs.contains(&(i, k)) {
-                let _ = writeln!(out, "    c{i}.inputs[{k}] = f{};", j.unwrap_or_default());
+                let _ = writeln!(out, "    c{i}.inputs[{k}] = {};", pack(j));
             }
         }
-    };
-    // A dropped colour or brightness is still named: the combiner's statement reads it, and provably not into the
-    // picture, so its type's zero stands in.
-    match colour {
-        Some(c) if gone(c) => out.push_str("    let rgb = vec3<f32>();\n"),
-        Some(c) => {
-            context(c, &mut out);
-            let _ = writeln!(out, "    let rgb = {}(c{c});", slot_fn(c, "colour"));
+        if shape.variadic() {
+            let _ = writeln!(out, "    c{i}.input_count = {}u;", n.inputs.len());
         }
-        None => {}
+        let function = if standard.contains(&i) {
+            format!("n{i}_standard")
+        } else {
+            format!("n{i}_{}", shape.function())
+        };
+        let rgb = if shape.takes_colour() {
+            let j = n
+                .inputs
+                .first()
+                .copied()
+                .flatten()
+                .map_or_else(|| "vec3<f32>()".to_owned(), colour_of);
+            format!(", {j}")
+        } else {
+            String::new()
+        };
+        let _ = writeln!(out, "    let v{i} = {function}(c{i}{rgb});");
     }
-    match brightness {
-        Some(b) if gone(b) => out.push_str("    let b = 0.0;\n"),
-        Some(b) => {
-            context(b, &mut out);
-            let _ = writeln!(out, "    let b = {}(c{b});", slot_fn(b, "brightness"));
+    let tail = stain.nodes[stain.out()].inputs.first().copied().flatten();
+    match tail {
+        Some(j) => {
+            let _ = writeln!(out, "    let out = {};", colour_of(j));
         }
-        None => {}
-    }
-    let combine = codegen::combine::statement(
-        &format!("n{combiner}_combine"),
-        colour.is_some(),
-        brightness.is_some(),
-    );
-    let _ = writeln!(out, "    {combine}");
-    for &p in chain.iter().filter(|&&p| !gone(p)) {
-        context(p, &mut out);
-        let _ = writeln!(out, "    out = n{p}_post(c{p}, out);");
+        None => {
+            let _ = writeln!(
+                out,
+                "    let out = ramp_grey({}); // nothing behind OUT: the flat mid-grey OKLab ({}, 0, 0)",
+                MID_GREY_L, MID_GREY_L
+            );
+        }
     }
     shade_functions(&out, debug)
 }
@@ -1776,28 +2016,24 @@ pub fn handles_validity(text: &str) -> bool {
     })
 }
 
-/// Whether a node of `kind` with source `text` is wrapped in the standard treatment: a colour or a brightness that
-/// does not handle validity itself. A source, a combiner and a post take a colour or a field already treated.
-pub fn wrapped(kind: Kind, text: &str) -> bool {
-    matches!(kind, Kind::Colour | Kind::Brightness) && !handles_validity(text)
+/// Whether a node of `shape` with source `text` is wrapped in the standard treatment: a map of a field into a colour or
+/// a value that does not handle validity itself. Everything else takes a colour or a value already treated.
+pub fn wrapped(shape: Shape, text: &str) -> bool {
+    matches!(shape, Shape::Colour | Shape::Value) && !handles_validity(text)
 }
 
 /// Node `i`'s standard treatment, `n<i>_standard`, which `shade()` calls in place of its slot function: a sample the
 /// chart classifies as not a system, or a `decode_failed` one, is the canvas background; a `sim_failed` sample or a
-/// reserved state is the presentation views' invalid colour, or a brightness's zero; any other sample is the node's.
+/// reserved state is the presentation views' invalid colour, or a value's zero; any other sample is the node's.
 // Don't compute the node first and select: a node that divides or loops on a failed sample's garbage would still run.
 // The plan is unclear here; chose to leave a `running` sample to the node, because the outcome palette and the field
 // ramps draw it by their own map, so the standard treatment would have to be opted out of by every shipped colour.
-fn standard_treatment(i: usize, kind: Kind) -> String {
-    let (ty, blank, invalid, slot) = match kind {
-        Kind::Brightness => ("f32", "0.0", "0.0", "brightness"),
-        _ => (
-            "vec3<f32>",
-            "canvas_background()",
-            "PRESENT_INVALID",
-            "colour",
-        ),
+fn standard_treatment(i: usize, shape: Shape) -> String {
+    let (ty, blank, invalid) = match shape {
+        Shape::Value => ("f32", "0.0", "0.0"),
+        _ => ("vec3<f32>", "canvas_background()", "PRESENT_INVALID"),
     };
+    let slot = shape.function();
     format!(
         "\n// Node {i}'s standard treatment of samples that are not a system or failed.\n\
          fn n{i}_standard(ctx: Ctx) -> {ty} {{\n    \
@@ -1835,7 +2071,12 @@ pub fn defined_functions(text: &str) -> Result<Vec<String>, AssembleError> {
 /// wherever it is used: not after a `.`, and not a member of a struct it declares. It must define its slot's function;
 /// it may not declare a module-scope `var` or `override` or an entry point, whose bindings and stages are the
 /// assembler's, nor name the stored buffers or `sample_read` (R-343, R-378).
-fn prefixed(text: &str, prefix: &str, kind: Kind, extra: &[&str]) -> Result<String, AssembleError> {
+fn prefixed(
+    text: &str,
+    prefix: &str,
+    shape: Shape,
+    extra: &[&str],
+) -> Result<String, AssembleError> {
     let toks = lex(text)?;
     let sig: Vec<usize> = (0..toks.len())
         .filter(|&k| !matches!(toks[k].0, Tok::Comment | Tok::Space))
@@ -1896,22 +2137,25 @@ fn prefixed(text: &str, prefix: &str, kind: Kind, extra: &[&str]) -> Result<Stri
             _ => {}
         }
     }
-    if let Some(slot) = kind.slot() {
+    {
+        let slot = shape.function();
         let Some(k) = (1..sig.len()).find(|&k| at(k) == slot && at(k - 1) == "fn") else {
-            return refuse(format!("a {} occupant defines `fn {slot}`", kind.name()));
+            return refuse(format!(
+                "a {} occupant defines `fn {slot}`",
+                shape.kind().name()
+            ));
         };
         let words: Vec<&str> = (k + 1..sig.len())
             .map(at)
             .take_while(|&w| w != "{")
             .collect();
-        let (params, result) = kind.signature();
+        let (params, result) = shape.signature();
         let want = format!("fn({}) -> {result}", params.join(", "));
         let got = header(&words);
         if got != want {
             return Err(AssembleError::Slot(format!(
-                "this {} occupant's `{slot}` is `{got}`; a {} slot is `{want}` (render contract Part 2)",
-                kind.name(),
-                kind.name()
+                "this {} occupant's `{slot}` is `{got}`; a `{slot}` is `{want}` (render contract Part 2)",
+                shape.kind().name(),
             )));
         }
     }
@@ -1937,7 +2181,7 @@ fn prefixed(text: &str, prefix: &str, kind: Kind, extra: &[&str]) -> Result<Stri
 /// Whether `text` is a node of `kind`'s code: its names are the node's own and it defines its slot's function with
 /// the slot's signature, as the assembler requires of every occupant.
 pub fn check_slot(kind: Kind, text: &str) -> Result<(), AssembleError> {
-    prefixed(text, "n0_", kind, &[]).map(|_| ())
+    prefixed(text, "n0_", shape_of(kind, text)?, &[]).map(|_| ())
 }
 
 /// A function header's tokens after its name, `( <name>: <type>, … ) -> <type>`, as `fn(<type>, …) -> <type>`, each

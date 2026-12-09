@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use engine::contract::canvas::Canvas;
-use engine::contract::render_state::{NodeId, Occupant, StainGraph};
+use engine::contract::render_state::{NodeId, NodeKind, Occupant, StainGraph};
 use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::sim_config::SimConfig;
 use engine::contract::view_ui::Mode;
@@ -432,17 +432,34 @@ fn a_broken_node_keeps_the_last_picture_and_is_named() {
 }
 
 /// The combiner passing its colour through, written out: a node of the graph's whose code can be edited.
-const THROUGH: &str = "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> {\n    return rgb;\n}\n";
+const THROUGH: &str = "fn combine(ctx: Ctx) -> vec3<f32> {\n    return ctx.inputs[0].xyz;\n}\n";
 /// The combiner broken on line 3 of its own code.
 const BROKEN: &str =
-    "// a combiner that does not compile\nfn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> {\n    return rgb * undeclared_m24;\n}\n";
+    "// a combiner that does not compile\nfn combine(ctx: Ctx) -> vec3<f32> {\n    return ctx.inputs[0].xyz * undeclared_m24;\n}\n";
 /// The palette's sound edit, its mark a number no prelude holds.
 const MARKED: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.3755); }\n";
 
-/// `g` with the combiner's code `combiner` and the palette's `palette`.
+/// The combiner of `g`, the one node whose code the test edits beside the palette's.
+fn combiner_of(g: &StainGraph) -> Option<NodeId> {
+    g.nodes()
+        .find(|n| n.kind == NodeKind::Combiner)
+        .map(|n| n.id)
+}
+
+/// `g` with the combiner's code `combiner` and the palette's `palette`: the start graph has no combiner, so one is put
+/// between the palette and `OUT`.
 fn coded(g: &StainGraph, combiner: &str, palette: &str) -> SetField {
     let mut g = g.clone();
-    g.set_occupant(NodeId(0), Occupant::Custom(combiner.into()))
+    let id = combiner_of(&g).unwrap_or_else(|| {
+        let out = g.nodes().find(|n| n.kind == NodeKind::Out).expect("OUT").id;
+        let id = g
+            .add(NodeKind::Combiner, Occupant::Custom(THROUGH.into()))
+            .expect("a combiner");
+        g.connect(PALETTE, id, 0).expect("the palette feeds it");
+        g.connect(id, out, 0).expect("it feeds OUT");
+        id
+    });
+    g.set_occupant(id, Occupant::Custom(combiner.into()))
         .expect("the graph takes the combiner");
     g.set_occupant(PALETTE, Occupant::Custom(palette.into()))
         .expect("the graph takes the palette");
@@ -466,10 +483,10 @@ fn check_pipeline(shown: &str, compiled: &str) {
     );
 }
 
-/// Asserts that `problems` is one line, the combiner's, at `line` of its own code.
-fn check_located(problems: &[String], line: usize) {
+/// Asserts that `problems` is one line, node `id`'s, at `line` of its own code.
+fn check_located(problems: &[String], id: NodeId, line: usize) {
     assert_eq!(problems.len(), 1, "{problems:?}");
-    let want = format!("node 0, line {line} ·");
+    let want = format!("node {}, line {line} ·", id.0);
     assert!(problems[0].starts_with(&want), "{problems:?}");
     assert!(problems[0].contains("undeclared_m24"), "{problems:?}");
 }
@@ -516,15 +533,16 @@ fn code_views_show_the_text_compiled_and_problems_the_authors_line() {
     rejects("the assembler's last valid code", || {
         check_pipeline(&last_valid, &compiled)
     });
-    check_located(&c.problems, 3);
+    let combiner = combiner_of(&sound).expect("the combiner put in");
+    check_located(&c.problems, combiner, 3);
     let assembled = assembled_line(&c.problems[0]).expect("the report's own line");
     assert_ne!(assembled, 3, "the assembled module's line is no control");
     rejects("the assembled module's line", || {
-        check_located(&c.problems, assembled)
+        check_located(&c.problems, combiner, assembled)
     });
     assert_eq!(
         c.status,
-        [(NodeId(0), engine::contract::stain::custom::Status::Failed)].into(),
+        [(combiner, engine::contract::stain::custom::Status::Failed)].into(),
     );
     let marked = |texts: &[String]| assert!(texts.iter().any(|t| t == "✘"), "{texts:?}");
     marked(&frame_texts(&mut h, &mut app));

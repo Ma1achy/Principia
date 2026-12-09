@@ -394,9 +394,9 @@ negative_control!(
 fn registry_has(kind: &str, id: &str) -> bool {
     let slot = match kind {
         "combiner" => Kind::Combiner,
-        "post" => Kind::Post,
-        "colour" => Kind::Colour,
-        "brightness" => Kind::Brightness,
+        "post" => Kind::Map,
+        "colour" => Kind::Map,
+        "brightness" => Kind::Map,
         "source" => Kind::Source,
         _ => Kind::Out,
     };

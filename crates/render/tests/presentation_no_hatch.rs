@@ -255,7 +255,7 @@ fn ramp_mode(ramp: &FieldRamp, edit: Option<(&str, &str)>) -> Mode {
     match ramp.map {
         Map::Lightness => Mode {
             name: "greyscale",
-            colour: Occupant::None,
+            colour: Occupant::Custom(modes::WHITE.to_owned()),
             brightness: Occupant::Custom(ramp.wgsl()),
             combiner: "replace_l",
             post: Some(wgsl(ramp.style_post())),
@@ -1119,6 +1119,10 @@ mod presentation_lanes {
 
     /// A stain: source → colour, brightness → Replace-L → (post) → OUT.
     fn stain(colour: Occupant, brightness: Occupant, post: Option<String>) -> Stain {
+        let colour = match colour {
+            Occupant::None => Occupant::Custom(super::modes::WHITE.to_owned()),
+            c => c,
+        };
         let node = |kind, occupant, inputs: Vec<Option<usize>>| Node {
             kind,
             occupant,
@@ -1130,8 +1134,8 @@ mod presentation_lanes {
                 Occupant::Custom(ZERO_SOURCE.to_owned()),
                 vec![],
             ),
-            node(Kind::Colour, colour, vec![Some(0)]),
-            node(Kind::Brightness, brightness, vec![Some(0)]),
+            node(Kind::Map, colour, vec![Some(0)]),
+            node(Kind::Map, brightness, vec![Some(0)]),
             node(
                 Kind::Combiner,
                 Occupant::Named("replace_l".to_owned()),
@@ -1140,7 +1144,7 @@ mod presentation_lanes {
         ];
         let mut last = 3;
         if let Some(p) = post {
-            nodes.push(node(Kind::Post, Occupant::Custom(p), vec![Some(3)]));
+            nodes.push(node(Kind::Map, Occupant::Custom(p), vec![Some(3), Some(0)]));
             last = 4;
         }
         nodes.push(node(Kind::Out, Occupant::None, vec![Some(last)]));

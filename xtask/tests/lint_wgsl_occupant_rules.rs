@@ -588,7 +588,7 @@ negative_control!(
 mod guarded {
     //! Tests for the occupant rules `cargo xtask lint wgsl` checks (render contract Part 4, "The occupant rules `cargo xtask
     //! lint wgsl` checks"):
-    //! - "guarded": in a colour, brightness or post occupant that is not a debug view, every use of a read of `ftle` sits
+    //! - "guarded": in a colour, value or recolour occupant that is not a debug view, every use of a read of `ftle` sits
     //!   where `has_ftle && s.ftle_valid` holds for the sample `s` it was read from (in the branch an `if` on that
     //!   conjunction takes, with further conjuncts allowed, or after an `if` on its negation that returns);
     //!   `ensemble_spread` is guarded by `has_ensemble()`; the one unguarded use is the absence test, a `bitcast<u32>`
@@ -928,11 +928,11 @@ fn colour(ctx: Ctx) -> vec3<f32> {
             ),
             // Every non-debug occupant directory that reads the context, and the runtime WGSL's field ramps.
             put(
-                "crates/render/shaders/wgsl/frag/post/qa_unguarded.wgsl",
+                "crates/render/shaders/wgsl/frag/recolour/qa_unguarded.wgsl",
                 OCCUPANT_UNGUARDED,
             ),
             put(
-                "crates/render/shaders/wgsl/frag/brightness/qa_unguarded.wgsl",
+                "crates/render/shaders/wgsl/frag/value/qa_unguarded.wgsl",
                 OCCUPANT_UNGUARDED,
             ),
             put(
@@ -1201,7 +1201,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
             "fn qa_x(ctx: Ctx) -> f32 {\n    return f32(ctx.quad.depth) + ctx.params.delta_0; // qa: integrator-state\n}\n",
         ),
         append(
-            "crates/render/shaders/wgsl/frag/post/fallback_tint.wgsl",
+            "crates/render/shaders/wgsl/frag/recolour/fallback_tint.wgsl",
             "fn qa_x(ctx: Ctx) -> u32 {\n    return ctx.quad.depth + ctx.sample.word.y; // qa: raw-word\n}\n",
         ),
         append(

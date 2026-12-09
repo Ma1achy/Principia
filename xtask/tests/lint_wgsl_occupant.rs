@@ -18,7 +18,6 @@ const LIBRARY: &str =
     "// library\nfn to_lab(c: vec3<f32>) -> vec3<f32> { return c * helper(1.0); }\n";
 
 /// An occupant that reads its uniforms and calls the library, clean: the negative control's input.
-#[cfg(feature = "controls")]
 const OCCUPANT_CLEAN: &str =
     "// combiner\n// @uniform l_min: f32 = 0.0\n// @uniform l_max: f32 = 1.0\n\
 fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> {\n    \
@@ -75,7 +74,7 @@ fn workspace(files: &[(&str, &str)]) -> PathBuf {
 }
 
 fn occupant_path() -> String {
-    format!("{OCCUPANT_DIR}/combiner/test.wgsl")
+    format!("{OCCUPANT_DIR}/unlisted/test.wgsl")
 }
 
 fn library_path() -> String {
@@ -118,73 +117,6 @@ negative_control!(
     "a clean occupant must not fire",
     expected = "did not fire at its line 5",
     check_fires_at_its_line(OCCUPANT_CLEAN)
-);
-
-/// The workspace's own built-in occupants and library, copied into a scratch workspace with each occupant under `dir`:
-/// each must lint with every rule holding.
-fn check_builtins_lint(dir: &str) {
-    let repo = repo();
-    let mut files = vec![(PRELUDE.to_owned(), read(&repo.join(PRELUDE)))];
-    for entry in std::fs::read_dir(repo.join(LIB_FILES)).expect("the library") {
-        let path = entry.expect("an entry").path();
-        let name = path
-            .file_name()
-            .expect("a name")
-            .to_string_lossy()
-            .into_owned();
-        if name.ends_with(".wgsl") && name != "prelude.wgsl" {
-            files.push((format!("{LIB_FILES}/{name}"), read(&path)));
-        }
-    }
-    let combiners = repo.join(OCCUPANT_DIR).join("combiner");
-    let mut occupants = Vec::new();
-    for entry in std::fs::read_dir(&combiners).expect("the combiners") {
-        let path = entry.expect("an entry").path();
-        let name = path
-            .file_name()
-            .expect("a name")
-            .to_string_lossy()
-            .into_owned();
-        if name.ends_with(".wgsl") {
-            occupants.push(format!("{dir}/combiner/{name}"));
-            files.push((format!("{dir}/combiner/{name}"), read(&path)));
-        }
-    }
-    assert!(
-        occupants.iter().any(|o| o.ends_with("/replace_l.wgsl"))
-            && occupants.iter().any(|o| o.ends_with("/multiply.wgsl")),
-        "the built-in combiners are missing: {occupants:?}"
-    );
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(p, t)| (p.as_str(), t.as_str()))
-        .collect();
-    let root = workspace(&refs);
-    let result = lint(&root);
-    let _ = std::fs::remove_dir_all(&root);
-    let reports = match result {
-        Ok(r) => r,
-        Err(e) => panic!("the built-in occupants did not lint: {e}"),
-    };
-    for o in &occupants {
-        let report = reports.iter().find(|r| &r.file == o);
-        assert!(
-            report.is_some_and(|r| r.findings.is_empty()),
-            "{o} was not linted clean: {report:?}"
-        );
-    }
-}
-
-#[test]
-fn lint_wgsl_occupant_builtins_lint_as_presented() {
-    check_builtins_lint(OCCUPANT_DIR);
-}
-
-negative_control!(
-    lint_wgsl_occupant_builtins_lint_as_presented,
-    "an occupant outside the occupant directory is linted after the prelude alone, where `uniforms` is not in scope",
-    expected = "the built-in occupants did not lint",
-    check_builtins_lint("crates/render/shaders/wgsl/elsewhere")
 );
 
 /// A `// @uniform` line the lint cannot present is an error naming the occupant and the line.
@@ -314,3 +246,80 @@ fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return lib_scale(rgb) * unifor
         check_malformed(|prelude, _, _| Ok(prelude.to_owned()))
     );
 }
+
+/// Every shipped occupant, under every slot directory, lints clean as the assembler presents it: the real workspace is
+/// linted, and each file under [`OCCUPANT_DIR`] must have a report with no findings.
+fn check_shipped_occupants_lint(dir: &str) {
+    let root = repo();
+    let result = lint(&root);
+    let reports = match result {
+        Ok(r) => r,
+        Err(e) => panic!("the shipped occupants did not lint: {e}"),
+    };
+    let shipped: Vec<_> = reports.iter().filter(|r| r.file.starts_with(dir)).collect();
+    assert!(
+        ["combiner", "source", "recolour", "math", "constant", "colour", "value"]
+            .iter()
+            .all(|slot| shipped
+                .iter()
+                .any(|r| r.file.contains(&format!("/{slot}/")))),
+        "a slot directory has no linted occupant: {:?}",
+        shipped.iter().map(|r| &r.file).collect::<Vec<_>>()
+    );
+    assert_clean(&shipped);
+}
+
+/// Every report in `reports` has no findings.
+fn assert_clean(reports: &[&xtask::lint_wgsl::FileReport]) {
+    for report in reports {
+        assert!(
+            report.findings.is_empty(),
+            "{} was not linted clean: {:?}",
+            report.file,
+            report.findings
+        );
+    }
+}
+
+/// A shipped-style occupant, in a scratch workspace, lints with the float-rule finding the guard would report as not
+/// clean: the clean occupant has none, the one comparing a float with itself has one.
+fn check_findings_are_seen(occupant: &str) {
+    let root = workspace(&[
+        (PRELUDE, PRELUDE_CLEAN),
+        (&library_path(), LIBRARY),
+        (&occupant_path(), occupant),
+    ]);
+    let result = lint(&root);
+    let _ = std::fs::remove_dir_all(&root);
+    let reports = result.expect("the occupant parses and validates as presented");
+    let own: Vec<_> = reports
+        .iter()
+        .filter(|r| r.file == occupant_path())
+        .collect();
+    assert_eq!(own.len(), 1, "the occupant was not linted: {reports:?}");
+    assert_clean(&own);
+}
+
+#[test]
+fn lint_wgsl_occupant_a_clean_shipped_style_occupant_has_no_findings() {
+    check_findings_are_seen(OCCUPANT_CLEAN);
+}
+
+negative_control!(
+    lint_wgsl_occupant_a_clean_shipped_style_occupant_has_no_findings,
+    "an occupant comparing a float with itself carries a finding, which the clean-report assertion refuses",
+    expected = "was not linted clean",
+    check_findings_are_seen(OCCUPANT_FIRES)
+);
+
+#[test]
+fn lint_wgsl_occupant_shipped_occupants_lint_as_presented() {
+    check_shipped_occupants_lint(OCCUPANT_DIR);
+}
+
+negative_control!(
+    lint_wgsl_occupant_shipped_occupants_lint_as_presented,
+    "a directory holding no shipped occupant has no slot directory to lint",
+    expected = "a slot directory has no linted occupant",
+    check_shipped_occupants_lint("crates/render/shaders/wgsl/elsewhere")
+);

@@ -140,12 +140,12 @@ fn occupant_typecheck_f32_root_in_colour_slot_fails() {
     check_refused(
         Slot::Colour,
         leaf(0, T::Lightness(0.5)),
-        "the root, node 0, outputs f32; the colour slot takes vec3<f32>",
+        "the root, node 0, outputs f32; the map slot takes vec3<f32>",
     );
     check_refused(
         Slot::Brightness,
         f32_under_vec3_root(),
-        "the root, node 3, outputs vec3<f32>; the brightness slot takes f32",
+        "the root, node 3, outputs vec3<f32>; the map slot takes f32",
     );
 }
 
@@ -156,7 +156,7 @@ validation::negative_control!(
     check_refused(
         Slot::Colour,
         f32_under_vec3_root(),
-        "the colour slot takes vec3<f32>"
+        "the map slot takes vec3<f32>"
     )
 );
 
@@ -442,7 +442,7 @@ mod expression_types {
         check_generates(
             Slot::Brightness,
             f32_root_over_vec3(),
-            "fn brightness(ctx: Ctx) -> f32",
+            "fn value(ctx: Ctx) -> f32",
         );
     }
 

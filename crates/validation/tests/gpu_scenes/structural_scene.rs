@@ -661,7 +661,7 @@ mod boundary_overlay {
 
     /// The thresholded-uv control, render_gui_spec §12.1's `u < 0.01`, as a custom post.
     #[cfg(feature = "controls")]
-    const THRESHOLD: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {\n    \
+    const THRESHOLD: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {\n    \
     let uv = ctx.quad.uv;\n    \
     let d = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));\n    \
     return select(rgb, vec3<f32>(1.0), d < 0.01);\n}\n";
@@ -789,7 +789,7 @@ mod boundary_overlay {
 
     /// render_gui_spec §12.1's printed `edge_line`, `fwidth(d)` of the edge distance, as a custom post.
     #[cfg(feature = "controls")]
-    const SPEC_FWIDTH_D: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {\n    \
+    const SPEC_FWIDTH_D: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {\n    \
     let uv = ctx.quad.uv;\n    \
     let d = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));\n    \
     let w = fwidth(d);\n    \

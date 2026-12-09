@@ -329,14 +329,7 @@ pub fn regularisation_id(c: Choice) -> &'static str {
 }
 
 fn kind_name(kind: NodeKind) -> &'static str {
-    match kind {
-        NodeKind::Source => "source",
-        NodeKind::Colour => "colour",
-        NodeKind::Brightness => "brightness",
-        NodeKind::Combiner => "combiner",
-        NodeKind::Post => "post",
-        NodeKind::Out => "out",
-    }
+    render::assemble::Kind::from(kind).name()
 }
 
 /// Whether this build ships a node of `kind` named `id`: a field source by its field, any other by the registry.
@@ -344,13 +337,15 @@ fn has_occupant(kind: &str, id: &str) -> bool {
     if id.starts_with(FIELD_ID) {
         return true;
     }
+    use render::assemble::Kind;
     let slot = match kind {
-        "source" => render::assemble::Kind::Source,
-        "colour" => render::assemble::Kind::Colour,
-        "brightness" => render::assemble::Kind::Brightness,
-        "combiner" => render::assemble::Kind::Combiner,
-        "post" => render::assemble::Kind::Post,
-        "out" => render::assemble::Kind::Out,
+        "source" => Kind::Source,
+        "map" => Kind::Map,
+        "combiner" => Kind::Combiner,
+        "constant" => Kind::Constant,
+        "math" => Kind::Math,
+        "reroute" => Kind::Reroute,
+        "out" => Kind::Out,
         // A kind this build does not have has no occupant to find.
         _ => return false,
     };

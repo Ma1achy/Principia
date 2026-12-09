@@ -11,8 +11,8 @@
 //! - `preset_locked_fork_whole_graph`: a whole-graph edit (`StainEdit::Graph`, what the window sends) to a loaded debug
 //!   preset forks as a typed one does, the copy holding exactly that graph and the preset unchanged; the same graph
 //!   again is refused and forks nothing;
-//! - `preset_bivariate`: n̂ × FTLE and n̂ × t_end have a wire into the combiner's colour port and into its brightness
-//!   port, the combiner is `replace_l`, and the same graph with the brightness unwired assembles to other code.
+//! - `preset_bivariate`: n̂ × FTLE and n̂ × t_end have a wire into the combiner's colour port and into its value
+//!   port, the combiner is `replace_l`, and the same graph with the value unwired assembles to other code.
 
 use engine::contract::stain::assembled;
 use engine::contract::stain::edit::{Refusal, StainEdit};
@@ -21,7 +21,13 @@ use engine::contract::stain::preset::{self, Applied};
 use render::presets::file::{self, Section};
 use validation::negative_control;
 
-const COMBINER: NodeId = NodeId(0);
+/// The graph's one combiner.
+fn combiner(g: &StainGraph) -> NodeId {
+    g.nodes()
+        .find(|n| n.kind == NodeKind::Combiner)
+        .map(|n| n.id)
+        .expect("a combiner")
+}
 
 fn check_load(extra_node: bool) {
     for f in file::files().expect("the library reads") {
@@ -29,7 +35,7 @@ fn check_load(extra_node: bool) {
             serde_json::from_value(f.graph.clone()).expect("the file's graph");
         let p = preset::read(f.clone()).expect("the preset");
         if extra_node {
-            want.add(NodeKind::Post, Occupant::None).expect("add");
+            want.add(NodeKind::Map, Occupant::None).expect("add");
         }
         assert_eq!(
             p.graph, want,
@@ -77,8 +83,7 @@ negative_control!(
     expected = "the catalogue's default composition is not the preset's payload",
     {
         let mut g = preset::graph(Section::Production, "outcome").expect("outcome");
-        g.set_occupant(COMBINER, Occupant::Named("multiply".into()))
-            .expect("occupant");
+        g.add(NodeKind::Map, Occupant::None).expect("add");
         catalogue_outcome_is_the_file(&g);
     }
 );
@@ -106,12 +111,11 @@ negative_control!(
     expected = "reads back pinned",
     {
         let mut g = preset::graph(Section::Production, "outcome").expect("outcome");
-        let text =
-            assembled::node_source(NodeKind::Colour, &Occupant::Named("outcome_state".into()))
-                .expect("source")
-                .expect("a source");
+        let text = assembled::node_source(NodeKind::Map, &Occupant::Named("outcome_state".into()))
+            .expect("source")
+            .expect("a source");
         let form = engine::contract::stain::saved::write(
-            NodeKind::Colour,
+            NodeKind::Map,
             &Occupant::Named("outcome_state".into()),
         )
         .expect("form");
@@ -120,19 +124,28 @@ negative_control!(
         json["shader"]["hash"] =
             serde_json::Value::String(engine::contract::stain::saved::hash(&format!("{text} ")));
         let edited = serde_json::from_value(json).expect("form");
-        let occupant =
-            engine::contract::stain::saved::read(NodeKind::Colour, edited).expect("read");
+        let occupant = engine::contract::stain::saved::read(NodeKind::Map, edited).expect("read");
         g.set_occupant(NodeId(3), occupant).expect("occupant");
         no_pinned(&g, "outcome");
     }
 );
 
 fn a_real_edit(g: &StainGraph) -> StainEdit {
-    // Any node but the fixed ones: swap the combiner's brightness-free occupant for another shipped one.
+    // Any edit that changes the graph: a node added beside the rest.
     let _ = g;
-    StainEdit::Occupant {
-        node: COMBINER,
-        occupant: Occupant::Named("multiply".into()),
+    StainEdit::Add {
+        kind: NodeKind::Map,
+        occupant: Occupant::None,
+    }
+}
+
+/// The edit that wires the graph's first wire again: it leaves the graph as it is.
+fn no_change(g: &StainGraph) -> StainEdit {
+    let w = g.wires().remove(0);
+    StainEdit::Wire {
+        from: w.from,
+        to: w.to,
+        port: w.port,
     }
 }
 
@@ -144,11 +157,10 @@ fn preset_locked_fork() {
     assert!(loaded.locked);
 
     // A refused edit forks nothing.
-    let same = StainEdit::Occupant {
-        node: COMBINER,
-        occupant: Occupant::Named("pass_through".into()),
-    };
-    assert_eq!(loaded.apply(&same), Err(Refusal::NoChange));
+    assert_eq!(
+        loaded.apply(&no_change(&loaded.graph)),
+        Err(Refusal::NoChange)
+    );
     assert!(
         loaded.locked && loaded.graph == pristine.graph,
         "a refused edit changed or forked the preset"
@@ -171,10 +183,8 @@ fn preset_locked_fork() {
         pristine.graph,
         "the library's preset moved"
     );
-    let back = StainEdit::Occupant {
-        node: COMBINER,
-        occupant: Occupant::Named("pass_through".into()),
-    };
+    let added = loaded.graph.nodes().last().expect("a node").id;
+    let back = StainEdit::Delete { node: added };
     assert_eq!(loaded.apply(&back), Ok(Applied::InPlace));
 
     // A production preset loads editable and is edited in place.
@@ -202,7 +212,7 @@ negative_control!(
     }
 );
 
-/// A whole-graph edit of `id` of `section`, its combiner swapped, gives `Forked`: the copy holds that graph, unlocked and
+/// A whole-graph edit of `id` of `section`, a node added, gives `Forked`: the copy holds that graph, unlocked and
 /// renamed, the library's preset as it was; the unchanged graph is refused, forking nothing.
 fn check_whole_graph_forks(section: Section, id: &str) {
     let pristine = preset::preset(section, id).expect("the preset");
@@ -215,8 +225,7 @@ fn check_whole_graph_forks(section: Section, id: &str) {
         "a refused whole-graph edit forked"
     );
     let mut next = pristine.graph.clone();
-    next.set_occupant(COMBINER, Occupant::Named("multiply".into()))
-        .expect("occupant");
+    next.add(NodeKind::Map, Occupant::None).expect("add");
     assert_eq!(
         loaded.apply(&StainEdit::Graph(next.clone())),
         Ok(Applied::Forked),
@@ -246,10 +255,10 @@ negative_control!(
 );
 
 fn both_combiner_inputs(g: &StainGraph) -> bool {
-    let w = g.wires();
+    let (w, c) = (g.wires(), combiner(g));
     [0, 1]
         .iter()
-        .all(|&p| w.iter().any(|w| w.to == COMBINER && w.port == p))
+        .all(|&p| w.iter().any(|w| w.to == c && w.port == p))
 }
 
 #[test]
@@ -258,37 +267,41 @@ fn preset_bivariate() {
         let g = preset::graph(Section::Production, id).expect(id);
         assert!(
             both_combiner_inputs(&g),
-            "{id}: the combiner's colour and brightness are not both wired"
+            "{id}: the combiner's colour and value are not both wired"
         );
+        let c = combiner(&g);
         assert_eq!(
-            g.node(COMBINER).map(|n| n.occupant.clone()),
+            g.node(c).map(|n| n.occupant.clone()),
             Some(Occupant::Named("replace_l".into())),
-            "{id}: the combiner does not give L to the brightness"
+            "{id}: the combiner does not give L to the value"
         );
         assert!(
-            g.nodes().any(|n| n.kind == NodeKind::Brightness),
-            "{id}: no brightness node"
+            g.nodes()
+                .any(|n| n.kind == NodeKind::Map
+                    && n.occupant == Occupant::Named("value_ramp".into())),
+            "{id}: no value node"
         );
         let mut unwired = g.clone();
-        unwired.disconnect(COMBINER, 1).expect("disconnect");
+        unwired.disconnect(c, 1).expect("disconnect");
         assert_ne!(
             g.canonical().expect("canonical").render_text(),
             unwired.canonical().expect("canonical").render_text(),
-            "{id}: the bound brightness changes nothing in the assembled code"
+            "{id}: the bound value changes nothing in the assembled code"
         );
     }
 }
 
 negative_control!(
     preset_bivariate,
-    "a bivariate preset with its brightness unwired fails",
-    expected = "the combiner's colour and brightness are not both wired",
+    "a bivariate preset with its value unwired fails",
+    expected = "the combiner's colour and value are not both wired",
     {
         let mut g = preset::graph(Section::Production, "outcome_ftle").expect("outcome_ftle");
-        g.disconnect(COMBINER, 1).expect("disconnect");
+        let c = combiner(&g);
+        g.disconnect(c, 1).expect("disconnect");
         assert!(
             both_combiner_inputs(&g),
-            "outcome_ftle: the combiner's colour and brightness are not both wired"
+            "outcome_ftle: the combiner's colour and value are not both wired"
         );
     }
 );

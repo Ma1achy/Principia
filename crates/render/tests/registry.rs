@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ledger::gen::catalogue::{self, Accessor};
-use render::assemble::{self, Kind, Stain, Tier, MAX_INPUTS};
+use render::assemble::{self, Kind, Shape, Stain, Tier, MAX_INPUTS};
 use render::debug_bake::{DebugViews, ViewGenerator};
 use render::registry::{self, Catalogue, Category, RegistryError};
 use validation::negative_control;
@@ -111,7 +111,7 @@ fn check_generated_views_in_registry(removed: &[&str]) {
                 Category::Debug,
                 "`{id}` is not tagged debug"
             );
-            assert_eq!(entry.slot, Kind::Colour, "`{id}`'s slot is not colour");
+            assert_eq!(entry.slot, Shape::Colour, "`{id}`'s slot is not colour");
             let uniforms: Vec<String> = entry
                 .uniform_schema
                 .iter()
@@ -143,38 +143,38 @@ negative_control!(
 
 const COLOUR: &str = "// @uniform gain: f32 = 1.0 [0.0, 4.0]\n// @input t [0.0, 1.0]\n\
 fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x * uniforms.gain); }\n";
-const BRIGHTNESS: &str = "fn brightness(ctx: Ctx) -> f32 { return 0.5; }\n";
-const COMBINER: &str = "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb; }\n";
-const POST: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }\n";
-/// A debug occupant defining `brightness` and naming `colour` only in a comment.
-const DEBUG_BRIGHTNESS: &str =
-    "// not fn colour(ctx: Ctx)\nfn helper() -> f32 { return 0.25; }\nfn brightness(ctx: Ctx) -> f32 { return helper(); }\n";
+const VALUE: &str = "fn value(ctx: Ctx) -> f32 { return 0.5; }\n";
+const COMBINER: &str = "fn combine(ctx: Ctx) -> vec3<f32> { return ctx.inputs[0].xyz; }\n";
+const RECOLOUR: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }\n";
+/// A debug occupant defining `value` and naming `colour` only in a comment.
+const DEBUG_VALUE: &str =
+    "// not fn colour(ctx: Ctx)\nfn helper() -> f32 { return 0.25; }\nfn value(ctx: Ctx) -> f32 { return helper(); }\n";
 
 /// The scan of a render crate holding one occupant of each slot directory and two debug occupants, one hand-written
-/// and one generated, gives each its id, slot, category and declarations.
+/// and one generated, gives each its id, slot function, category and declarations.
 fn check_scan_slots(files: &[(&str, &str)]) {
     let root = scratch("slots");
     write(&root, files);
     let scanned = registry::scan(&root);
     let _ = std::fs::remove_dir_all(&root);
     let entries = scanned.unwrap_or_else(|e| panic!("the scan failed: {e}"));
-    let got: Vec<(&str, Kind, Category)> = entries
+    let got: Vec<(&str, Shape, Category)> = entries
         .iter()
         .map(|e| (e.id.as_str(), e.slot, e.category))
         .collect();
     assert_eq!(
         got,
         [
-            ("brightness/b", Kind::Brightness, Category::Slot),
-            ("colour/c", Kind::Colour, Category::Slot),
-            ("combiner/m", Kind::Combiner, Category::Slot),
-            ("debug/generated/v", Kind::Colour, Category::Debug),
-            ("debug/heat", Kind::Brightness, Category::Debug),
-            ("post/p", Kind::Post, Category::Slot),
+            ("colour/c", Shape::Colour, Category::Slot),
+            ("combiner/m", Shape::Combine, Category::Slot),
+            ("debug/generated/v", Shape::Colour, Category::Debug),
+            ("debug/heat", Shape::Value, Category::Debug),
+            ("recolour/p", Shape::Recolour, Category::Slot),
+            ("value/b", Shape::Value, Category::Slot),
         ],
         "the scanned entries"
     );
-    let colour = &entries[1];
+    let colour = &entries[0];
     assert_eq!(colour.uniform_schema.len(), 1, "colour/c's uniformSchema");
     assert_eq!(colour.uniform_schema[0].name, "gain");
     assert_eq!(colour.input_domains.len(), 1, "colour/c's inputDomains");
@@ -185,10 +185,10 @@ fn check_scan_slots(files: &[(&str, &str)]) {
 fn slot_files() -> Vec<(&'static str, &'static str)> {
     vec![
         ("shaders/wgsl/frag/colour/c.wgsl", COLOUR),
-        ("shaders/wgsl/frag/brightness/b.wgsl", BRIGHTNESS),
+        ("shaders/wgsl/frag/value/b.wgsl", VALUE),
         ("shaders/wgsl/frag/combiner/m.wgsl", COMBINER),
-        ("shaders/wgsl/frag/post/p.wgsl", POST),
-        ("shaders/wgsl/frag/debug/heat.wgsl", DEBUG_BRIGHTNESS),
+        ("shaders/wgsl/frag/recolour/p.wgsl", RECOLOUR),
+        ("shaders/wgsl/frag/debug/heat.wgsl", DEBUG_VALUE),
         (
             "frag/debug/generated/v.wgsl",
             "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\n",
@@ -204,13 +204,13 @@ fn registry_scan_slots_and_debug_tag() {
 
 negative_control!(
     registry_scan_slots_and_debug_tag,
-    "a hand-written debug occupant moved into the post directory is scanned as a post, not debug",
+    "a hand-written debug occupant moved into the recolour directory is scanned as a recolour, not debug",
     expected = "the scanned entries",
     check_scan_slots(
         &slot_files()
             .into_iter()
             .map(|(p, t)| if p.ends_with("heat.wgsl") {
-                ("shaders/wgsl/frag/post/heat.wgsl", POST)
+                ("shaders/wgsl/frag/recolour/heat.wgsl", RECOLOUR)
             } else {
                 (p, t)
             })
@@ -232,37 +232,82 @@ fn check_refused(file: (&str, &str), why: &str) {
     );
 }
 
+/// A file that defines no slot function, or two, is no occupant outside `debug/` either: the error names it.
+const NO_ONE_SLOT: &str = "defines no slot function";
+
 #[test]
-fn registry_scan_refuses_a_file_under_no_slot() {
+fn registry_scan_refuses_a_file_without_one_slot_function() {
+    // Under no directory at all.
+    check_refused(("shaders/wgsl/frag/stray.wgsl", COLOUR), NO_ONE_SLOT);
+    check_refused(("shaders/wgsl/frag/colour.wgsl", COLOUR), NO_ONE_SLOT);
+    // Under a slot directory, with no slot function or with two.
     check_refused(
-        ("shaders/wgsl/frag/stray.wgsl", COLOUR),
-        "not under a slot directory",
+        (
+            "shaders/wgsl/frag/colour/none.wgsl",
+            "fn helper() -> f32 { return 0.0; }\n",
+        ),
+        NO_ONE_SLOT,
     );
     check_refused(
-        ("shaders/wgsl/frag/field/s.wgsl", COLOUR),
-        "not under a slot directory",
-    );
-    // Named for a slot, but under no slot directory: a file's own name is not a directory.
-    check_refused(
-        ("shaders/wgsl/frag/colour.wgsl", COLOUR),
-        "not under a slot directory",
+        (
+            "shaders/wgsl/frag/colour/two.wgsl",
+            "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\n\
+             fn value(ctx: Ctx) -> f32 { return 0.0; }\n",
+        ),
+        NO_ONE_SLOT,
     );
 }
 
 negative_control!(
-    registry_scan_refuses_a_file_under_no_slot,
-    "a file in a slot directory is scanned",
+    registry_scan_refuses_a_file_without_one_slot_function,
+    "a file in a slot directory defining one slot function is scanned",
     expected = "was not refused",
-    check_refused(
-        ("shaders/wgsl/frag/colour/s.wgsl", COLOUR),
-        "not under a slot directory"
-    )
+    check_refused(("shaders/wgsl/frag/colour/s.wgsl", COLOUR), NO_ONE_SLOT)
+);
+
+/// The slot is the function the file defines, whatever its directory is called: `value` in `colour/` is a value.
+fn check_directory_is_not_the_slot(want: Shape) {
+    let root = scratch("directory");
+    write(
+        &root,
+        &[
+            ("shaders/wgsl/frag/colour/v.wgsl", VALUE),
+            ("shaders/wgsl/frag/field/c.wgsl", COLOUR),
+        ],
+    );
+    let scanned = registry::scan(&root);
+    let _ = std::fs::remove_dir_all(&root);
+    let slots: Vec<(String, Shape)> = scanned
+        .unwrap_or_else(|e| panic!("the scan failed: {e}"))
+        .into_iter()
+        .map(|e| (e.id, e.slot))
+        .collect();
+    assert_eq!(
+        slots,
+        [
+            ("colour/v".to_owned(), Shape::Value),
+            ("field/c".to_owned(), want)
+        ],
+        "the slot is the function's, not the directory's"
+    );
+}
+
+#[test]
+fn registry_scan_the_slot_is_the_function_not_the_directory() {
+    check_directory_is_not_the_slot(Shape::Colour);
+}
+
+negative_control!(
+    registry_scan_the_slot_is_the_function_not_the_directory,
+    "a colour under an unknown directory is claimed to be a value",
+    expected = "the slot is the function's",
+    check_directory_is_not_the_slot(Shape::Value)
 );
 
 #[test]
 fn registry_scan_refuses_a_debug_file_without_one_slot() {
     let two = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\n\
-               fn brightness(ctx: Ctx) -> f32 { return 0.0; }\n";
+               fn value(ctx: Ctx) -> f32 { return 0.0; }\n";
     check_refused(("shaders/wgsl/frag/debug/two.wgsl", two), "defines 2");
     check_refused(
         (
@@ -277,10 +322,7 @@ negative_control!(
     registry_scan_refuses_a_debug_file_without_one_slot,
     "a debug file defining exactly one slot function is scanned",
     expected = "was not refused",
-    check_refused(
-        ("shaders/wgsl/frag/debug/one.wgsl", BRIGHTNESS),
-        "defines 1"
-    )
+    check_refused(("shaders/wgsl/frag/debug/one.wgsl", VALUE), "defines 1")
 );
 
 #[test]
@@ -306,7 +348,7 @@ fn registry_scan_errors_name_the_file() {
     let path = PathBuf::from("x.wgsl");
     let io = RegistryError::Io(path.clone(), "gone".into()).to_string();
     assert_eq!(io, "x.wgsl: gone");
-    let slots = RegistryError::DebugSlot(path, vec![Kind::Colour, Kind::Post]).to_string();
+    let slots = RegistryError::DebugSlot(path, vec![Shape::Colour, Shape::Value]).to_string();
     assert!(
         slots.starts_with("x.wgsl: a debug occupant defines exactly one"),
         "{slots}"
@@ -367,7 +409,7 @@ fn check_views_bake(catalogue: Catalogue) {
         let (stain, keys) = views
             .bake(field)
             .unwrap_or_else(|e| panic!("`{field}`'s view does not bake: {e}"));
-        assert_eq!(keys.len(), 4, "`{field}`'s view has 4 nodes");
+        assert_eq!(keys.len(), 3, "`{field}`'s view has 3 nodes");
         let fragment = assemble::assemble(stain, Tier::FULL)
             .unwrap_or_else(|e| panic!("`{field}`'s view does not assemble: {e}"));
         assert_eq!(
@@ -404,15 +446,15 @@ negative_control!(
     ))
 );
 
-/// A field with no view has none at the entry point, and a view's stain is the zero source, the view's colour, the
-/// pass-through combiner and `OUT`.
+/// A field with no view has none at the entry point, and a view's stain is the zero source, the view's colour and
+/// `OUT`.
 fn check_view_shape(catalogue: &Catalogue) {
     assert_eq!(catalogue.view("no_such_field"), None, "a view of no field");
     let nodes = catalogue.view("state").expect("`state` has a view");
     let kinds: Vec<Kind> = nodes.iter().map(|n| n.kind).collect();
     assert_eq!(
         kinds,
-        [Kind::Source, Kind::Colour, Kind::Combiner, Kind::Out],
+        [Kind::Source, Kind::Map, Kind::Out],
         "the view's stain"
     );
     Stain::new(nodes).expect("the view is a stain");

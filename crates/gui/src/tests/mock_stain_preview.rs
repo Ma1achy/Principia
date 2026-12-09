@@ -97,7 +97,7 @@ pub(super) fn check_one_edit<S: EngineSide>(
 #[test]
 fn mock_stain_preview_a_choice_is_one_undoable_set_field() {
     let (mut app, mut h) = on_stain(mock_app());
-    select(&mut app, &mut h, NodeId(0));
+    select(&mut app, &mut h, COMBINER);
     let (g0, d0, rows) = (graph(&app).clone(), depth(&app), app.console().len());
     click(&mut h, &mut app, "Replace-L");
     let _ = h.frame(&mut app, Vec::new());
@@ -415,7 +415,7 @@ fn mock_stain_preview_recompile() {
         .iter()
         .any(|t| t == "Recompile"));
     // An edit, auto-recompile on: one more.
-    select(&mut app, &mut h, NodeId(0));
+    select(&mut app, &mut h, COMBINER);
     let rows = app.console().len();
     click(&mut h, &mut app, "Replace-L");
     let _ = h.frame(&mut app, Vec::new());

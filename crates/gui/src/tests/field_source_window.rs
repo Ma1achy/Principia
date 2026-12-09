@@ -29,10 +29,6 @@ const SOURCE: NodeId = NodeId(2);
 /// The real start graph's colour, the outcome palette.
 const PALETTE: NodeId = NodeId(3);
 
-/// A stain saved before the field source was one node: its sources are `source/ctx.E_0` (node 2) and
-/// `source/ctx.state` (node 3), each saved as its own generated text.
-const BEFORE: &str = include_str!("../../../engine/tests/data/saved_stains/before_change.json");
-
 /// Asserts that `offered` holds one source reading a field, named "Field", and no choice per field.
 fn check_menu(offered: &[Choice]) {
     let sources: Vec<&Choice> = offered
@@ -296,22 +292,6 @@ fn a_picked_field_is_one_edit_that_changes_the_picture() {
         after,
         "the stain opened again"
     );
-}
-
-#[test]
-fn old_per_field_sources_open_as_the_field_source() {
-    let g: StainGraph = serde_json::from_str(BEFORE).expect("the old stain opens");
-    let (mut app, mut h) = on_stain(mock_app());
-    app.set_field(SetField {
-        edit: Edit::Render(RenderField::StainGraph(g)),
-        no_history: false,
-    });
-    let _ = h.frame(&mut app, Vec::new());
-    check_picked(&mut app, &mut h, NodeId(2), "E_0");
-    check_picked(&mut app, &mut h, NodeId(3), "state");
-    rejects("another field", || {
-        check_picked(&mut app, &mut h, NodeId(2), "state")
-    });
 }
 
 /// Asserts that node `node` of the editor's content is said to read what a source of `field` reads.
@@ -616,7 +596,7 @@ fn check_rows(part: &controls::Part, names: &[String]) {
 #[test]
 fn a_ramps_picker_lists_the_ramps_own_fields() {
     let d = engine::contract::stain::describe::describe(
-        NodeKind::Colour,
+        NodeKind::Map,
         &Occupant::Named("field_ramp".into()),
         &Default::default(),
     )
@@ -669,7 +649,7 @@ fn check_ramp_row(
 #[test]
 fn a_ramps_picker_reads_the_field_descriptions() {
     let d = engine::contract::stain::describe::describe(
-        NodeKind::Colour,
+        NodeKind::Map,
         &Occupant::Named("field_ramp".into()),
         &Default::default(),
     )
@@ -726,7 +706,7 @@ fn a_ramps_picker_reads_the_field_descriptions() {
     assert_eq!(d.name, "FTLE ramp");
     let m0 = ramp.iter().position(|f| f == "m0").expect("m0") as f64;
     let at_m0 = engine::contract::stain::describe::describe(
-        NodeKind::Colour,
+        NodeKind::Map,
         &Occupant::Named("field_ramp".into()),
         &[("field".to_owned(), vec![m0])].into(),
     )
@@ -736,7 +716,7 @@ fn a_ramps_picker_reads_the_field_descriptions() {
     // An undescribed field is titled by its id and names no read path, rather than a made-up `ctx.sample.length`.
     let length = ramp.iter().position(|f| f == "length").expect("length") as f64;
     let at_length = engine::contract::stain::describe::describe(
-        NodeKind::Colour,
+        NodeKind::Map,
         &Occupant::Named("field_ramp".into()),
         &[("field".to_owned(), vec![length])].into(),
     )

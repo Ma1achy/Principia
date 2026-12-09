@@ -135,8 +135,8 @@ fn literals(text: &str) -> Vec<String> {
 fn ids() -> Vec<String> {
     let mut out = Vec::new();
     for e in registry::registry().unwrap_or_else(|e| panic!("{e}")) {
-        // `field` is also the name of a grammar type, which the description's code writes as a string.
-        if e.id != "source/field" {
+        // `field` and `colour` are also the names of grammar types, which the description's code writes as strings.
+        if e.id != "source/field" && e.id != "constant/colour" {
             out.push(e.id.rsplit('/').next().unwrap_or(&e.id).to_owned());
         }
         out.push(e.id);
@@ -193,11 +193,7 @@ negative_control!(
 
 fn check_example(text: &str) {
     let params: Params = [("strength".to_owned(), vec![0.75])].into();
-    let d = plain(
-        NodeKind::Colour,
-        &Occupant::Custom(text.to_owned()),
-        &params,
-    );
+    let d = plain(NodeKind::Map, &Occupant::Custom(text.to_owned()), &params);
     assert_eq!(d.name, "Banded tint");
     assert_eq!(d.group, "Examples");
     assert_eq!(
@@ -264,7 +260,7 @@ fn check_example(text: &str) {
         other => panic!("the glyph is {other:?}"),
     }
     let gradient = text.replace("// @glyph swatches \"Tints\"", "// @glyph gradient");
-    let d = plain(NodeKind::Colour, &Occupant::Custom(gradient), &params);
+    let d = plain(NodeKind::Map, &Occupant::Custom(gradient), &params);
     assert_eq!(d.glyph, Shown::Gradient(vec![[0.0; 3], [0.5; 3], [1.0; 3]]));
 }
 
@@ -298,7 +294,7 @@ fn check_chosen_swatches(describer: &Describer) {
             ("b".to_owned(), vec![0.0, 0.0, 1.0]),
         ]
         .into();
-        let d = describer(NodeKind::Colour, &Occupant::Custom(text.into()), &params);
+        let d = describer(NodeKind::Map, &Occupant::Custom(text.into()), &params);
         let Shown::Swatches(chips) = d.glyph else {
             panic!("the glyph is {:?}", d.glyph);
         };
@@ -333,24 +329,24 @@ negative_control!(
 /// maps line, a slider for a ranged scalar labelled by its uniform.
 fn check_defaults(describer: &Describer) {
     let text = "// @uniform gain: f32 = 1.0 [0.0, 4.0]\nfn tone(x: f32) -> f32 { return x * uniforms.gain; }\n\
-                fn brightness(ctx: Ctx) -> f32 { return tone(ctx.inputs[0].x); }\n";
+                fn value(ctx: Ctx) -> f32 { return tone(ctx.inputs[0].x); }\n";
     let d = describer(
-        NodeKind::Brightness,
+        NodeKind::Map,
         &Occupant::Custom(text.to_owned()),
         &Params::new(),
     );
     assert_eq!(
         (d.name.as_str(), d.group.as_str(), d.maps.as_str(), &d.glyph),
-        ("tone", "Custom", "maps its field → f32", &Shown::Ramp),
+        ("tone", "Custom", "maps its field → f32", &Shown::Name),
         "the defaults are not the kind's"
     );
     assert_eq!(
         (d.controls[0].label.as_str(), &d.controls[0].control),
         ("gain", &Control::Slider)
     );
-    let bare = "fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x; }\n";
+    let bare = "fn value(ctx: Ctx) -> f32 { return ctx.inputs[0].x; }\n";
     let d = describer(
-        NodeKind::Brightness,
+        NodeKind::Map,
         &Occupant::Custom(bare.into()),
         &Params::new(),
     );
@@ -375,14 +371,14 @@ negative_control!(
 
 // ── A label edit keeps the keys ───────────────────────────────────────────────────────────────────────────────────
 
-/// A field into the example's colour, into the pass-through combiner.
+/// A field into the example's colour map, into `OUT`.
 fn graph(text: &str) -> StainGraph {
     let mut g = StainGraph::new();
     let s = g
         .add(NodeKind::Source, Occupant::Field("d_min".into()))
         .unwrap_or_else(|e| panic!("{e}"));
     let c = g
-        .add(NodeKind::Colour, Occupant::Custom(text.to_owned()))
+        .add(NodeKind::Map, Occupant::Custom(text.to_owned()))
         .unwrap_or_else(|e| panic!("{e}"));
     g.connect(s, c, 0).unwrap_or_else(|e| panic!("{e}"));
     g.connect(c, NodeId(0), 0).unwrap_or_else(|e| panic!("{e}"));

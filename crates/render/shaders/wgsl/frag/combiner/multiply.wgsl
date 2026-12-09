@@ -1,9 +1,15 @@
-// Multiply, a built-in occupant of the `combiner` slot (dd_colouring §3.5): rgb·b in linear space, so the base keeps its
-// own L structure (the combiner for monotone-L LUTs, render contract Part 4). The CPU mirror is
-// `crates/render/src/colour/combine.rs`.
+// Multiply, a built-in combiner: the product of its inputs in linear space, so the first keeps its own L structure. A
+// value is a grey, so a colour times a lightness is `rgb·b`. The CPU mirror is `crates/render/src/colour/combine.rs`.
 // @name Multiply
 // @group Combiner
-// @about The colour times the brightness, in linear RGB: the colour keeps its own L structure.
-// @maps colour · brightness
+// @about The inputs multiplied in linear RGB: the colour keeps its own L structure.
+// @maps colours and values
 // @glyph dropdown
-fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb * b; }
+fn combine(ctx: Ctx) -> vec3<f32> {
+    var out = ctx.inputs[0].xyz;
+    for (var k = 1u; k < 8u; k = k + 1u) {
+        if (k >= ctx.input_count) { break; }
+        out = out * ctx.inputs[k].xyz;
+    }
+    return out;
+}
