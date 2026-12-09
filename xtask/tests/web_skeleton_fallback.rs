@@ -122,6 +122,26 @@ const fn loader<'a>(from: &'a str, to: &'a str) -> [(&'a str, &'a str, &'a str);
     [("loader.js", from, to)]
 }
 
+const MODULE_BYTES: &str = "loader_hands_init_the_module_bytes";
+
+#[test]
+fn loader_hands_init_the_module_bytes() {
+    run(MODULE_BYTES, &[]);
+}
+
+negative_control!(
+    loader_hands_init_the_module_bytes,
+    "the loader hands init() a constructed Response, as the build that failed in Safari did",
+    expected = "not the module's bytes",
+    run(
+        MODULE_BYTES,
+        &loader(
+            "    at += chunk.byteLength;\n  }\n  return bytes;",
+            "    at += chunk.byteLength;\n  }\n  return new Response(bytes);"
+        )
+    )
+);
+
 const FAILED: &str = "loader_failed_worker_gives_up_its_forwards";
 
 #[test]

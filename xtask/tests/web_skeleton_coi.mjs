@@ -68,3 +68,14 @@ for (let navigation = 1; navigation <= 4; navigation++) {
   if (corp !== "cross-origin") throw new Error(`navigation ${navigation}: CORP ${corp}`);
   loadPage(headers);
 }
+
+// A request that is neither a navigation nor a worker script is left to the browser: answering it makes the worker
+// re-wrap a body it cannot stream, and WebKit failed the module's load that way.
+for (const destination of ["", "script", "image"]) {
+  let answered = false;
+  listeners.fetch({
+    request: { mode: "cors", destination, cache: "default" },
+    respondWith: () => { answered = true; },
+  });
+  if (answered) throw new Error(`the worker answered a ${destination || "fetch"} request, which is the browser's to make`);
+}

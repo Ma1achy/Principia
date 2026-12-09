@@ -391,6 +391,7 @@ fn stub(key: &HoverKey) -> Trace {
         seams: 0,
         steps: 0,
         closest: f64::INFINITY,
+        word: None,
     }
 }
 
@@ -646,4 +647,194 @@ negative_control!(
     "the tail held at the last boundary's time",
     expected = "the tail's times are",
     check_tail_times(true)
+);
+
+/// Criteria for the Trajectory panel's sample, written before the runs:
+///
+/// - **The word is the field's.** For every texel of a 16 × 16 tile at horizon 12, the complete trace's word is, bit for
+///   bit, the word `Cpu::stored` records for that texel, and at least one texel's word is not empty (else the check
+///   proves nothing). Control: the word of the texel mirrored in `y`, which differs at some texel.
+/// - **The spelling.** `a·b` reads "ab"; `a·A` reduces to the empty word and reads "ε". Control: letters read in the
+///   order `a, b, A, B`.
+/// - **The pinned IC is the hovered texel's.** The trace of the IC a texel's sample reports (`computeIC`) starts at that
+///   IC within `PIN_TOL` (the latent z is rounded once to f32), ends in the same outcome and carries the same word.
+///   Control: the IC of the mirrored texel, whose start is farther than `PIN_TOL`.
+const PIN_TOL: f64 = 1e-5;
+
+fn check_word(mirror: bool) {
+    let sim = anchor(12.0);
+    let n = 16;
+    let tile = Tile::root(n);
+    let stored = crate::field::stored(&tile.sim(&sim), tile.size()).expect("a stored field");
+    let mut nonempty = 0;
+    for y in 0..n {
+        for x in 0..n {
+            let t = trace(&key(&sim, n, [x, y], None), &never).expect("a trace");
+            let at = if mirror { n - 1 - y } else { y };
+            let want = stored.record(x, at).word;
+            if want != [0; 4] {
+                nonempty += 1;
+            }
+            assert_eq!(
+                t.word,
+                Some(want),
+                "texel {x},{y}: the word is not the field's"
+            );
+        }
+    }
+    assert!(nonempty > 0, "no texel has a word: nothing was checked");
+}
+
+#[test]
+fn the_trace_word_is_the_fields() {
+    check_word(false);
+}
+
+negative_control!(
+    the_trace_word_is_the_fields,
+    "the stored word of the texel mirrored in y",
+    expected = "the word is not the field's",
+    check_word(true)
+);
+
+fn check_spelling(order: [char; 4]) {
+    let word = |symbols: &[u32]| {
+        let mut w = kernel::payload::fgw_pack([0; 4], 0);
+        let (mut prev, mut packed) = (kernel::payload::FGW_NO_SYMBOL, 0);
+        for &s in symbols {
+            let a = kernel::word::append::fgw_append(w, prev, packed, s);
+            (w, prev, packed) = (a.word, a.prev, a.packed_a);
+        }
+        w
+    };
+    let spell = |w| {
+        sample::spell(w)
+            .chars()
+            .map(|c| match c {
+                'a' => order[0],
+                'b' => order[1],
+                'A' => order[2],
+                'B' => order[3],
+                other => other,
+            })
+            .collect::<String>()
+    };
+    assert_eq!(spell(word(&[0, 2])), "ab", "the spelling is not a, b, A, B");
+    assert_eq!(spell(word(&[0, 1])), "ε", "the empty word is not ε");
+}
+
+#[test]
+fn a_word_is_spelled_in_its_letters() {
+    check_spelling(['a', 'b', 'A', 'B']);
+}
+
+negative_control!(
+    a_word_is_spelled_in_its_letters,
+    "the letters taken in the order a, A, b, B",
+    expected = "the spelling is not a, b, A, B",
+    check_spelling(['a', 'A', 'b', 'B'])
+);
+
+fn far(a: &kernel::decode::Ic<f64>, b: &kernel::decode::Ic<f64>) -> f64 {
+    bits_f(a)
+        .into_iter()
+        .zip(bits_f(b))
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max)
+}
+
+fn bits_f(ic: &kernel::decode::Ic<f64>) -> Vec<f64> {
+    ic.m.iter()
+        .chain(ic.r.iter().flatten())
+        .chain(ic.p.iter().flatten())
+        .copied()
+        .collect()
+}
+
+fn check_pin(mirror: bool) {
+    let sim = anchor(12.0);
+    let n = 16;
+    for texel in [[3, 5], [8, 8], [12, 2], [6, 13]] {
+        let k = key(&sim, n, texel, None);
+        let hovered = trace(&k, &never).expect("a trace");
+        let from = if mirror {
+            trace(&key(&sim, n, [texel[0], n - 1 - texel[1]], None), &never).expect("a trace")
+        } else {
+            hovered.clone()
+        };
+        let z = sample::of(&from, [0.0; 2], 12.0, 12.0).ic;
+        let pinned = trace_ic(&k.sim, z, &never).expect("a pinned trace");
+        let d = far(&pinned.ic64, &hovered.ic64);
+        assert!(
+            d <= PIN_TOL,
+            "texel {texel:?}: the pinned start is {d:e} off"
+        );
+        assert_eq!(
+            pinned.outcome.map(|o| (o.state, o.detail)),
+            hovered.outcome.map(|o| (o.state, o.detail)),
+            "texel {texel:?}: the pinned outcome is not the hovered one"
+        );
+        assert_eq!(
+            pinned.word, hovered.word,
+            "texel {texel:?}: the pinned word"
+        );
+    }
+}
+
+#[test]
+fn a_pinned_ic_is_the_hovered_texels() {
+    check_pin(false);
+}
+
+negative_control!(
+    a_pinned_ic_is_the_hovered_texels,
+    "the IC of the texel mirrored in y",
+    expected = "the pinned start is",
+    check_pin(true)
+);
+
+/// **The shape path is signed.** Three equal masses on a line with the third body off it by `y`, `y` = +0.3, 0, −0.3: the
+/// sphere's polar angle φ is below π/2, π/2 within 1e-12 (collinear: `n₃ = 0`), and above π/2, and `z = cos φ` has the
+/// signs +, 0, −. Control: the path drawn from the canonical representative's `|n₃|`, which bounces at the equator.
+fn check_signed(fold: bool) {
+    let phis: Vec<f64> = [0.3, 0.0, -0.3]
+        .into_iter()
+        .map(|y| {
+            let ic = kernel::decode::Ic {
+                m: [1.0; 3],
+                r: [[-1.0, 0.0], [1.0, 0.0], [0.2, y]],
+                p: [[0.0; 2]; 3],
+            };
+            let phi = sample::shape_of(&ic)[1];
+            if fold {
+                core::f64::consts::FRAC_PI_2 - (core::f64::consts::FRAC_PI_2 - phi).abs()
+            } else {
+                phi
+            }
+        })
+        .collect();
+    let half = core::f64::consts::FRAC_PI_2;
+    assert!(phis[0] < half - 0.1, "φ before the syzygy: {}", phis[0]);
+    assert!(
+        (phis[1] - half).abs() < 1e-12,
+        "φ at the syzygy: {}",
+        phis[1]
+    );
+    assert!(
+        phis[2] > half + 0.1,
+        "the path does not cross the equator: φ after the syzygy is {}",
+        phis[2]
+    );
+}
+
+#[test]
+fn the_shape_path_crosses_a_syzygy_signed() {
+    check_signed(false);
+}
+
+negative_control!(
+    the_shape_path_crosses_a_syzygy_signed,
+    "φ from |n₃|, which bounces at the equator",
+    expected = "does not cross the equator",
+    check_signed(true)
 );

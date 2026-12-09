@@ -109,6 +109,10 @@ pub mod points_of_interest;
 /// index, read through the trajectory interface (TASK-M2-91).
 pub mod time_coordinate;
 
+/// A path between views whose window reads time: the morph's time blends linearly with exact ends, and a lock's anchor
+/// is `(IC, t)`, held by each end's playhead or slid (chart_composition § 18.4).
+pub mod time_path;
+
 /// The samples' chart classification, CPU-side: whether chart_decoder_contract Part 3 hatches a sample's chart point
 /// as forbidden, from the chart's `validate` and `Chart::map`, which the outcome view reads as `ctx.validity.forbidden`
 /// (REQ-COL-102; R-26, R-446; TASK-M2-32).
