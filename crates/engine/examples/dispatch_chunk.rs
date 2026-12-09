@@ -1,5 +1,5 @@
 //! `cargo xtask bench dispatch-chunk`: the chunked survey's per-chunk durations on this machine's adapter, against the
-//! chunk bound (`engine::chunking`). Run it on the owner's Mac (Metal); a number read on lavapipe is lavapipe's, never a
+//! chunk bound (`engine::field::CHUNK_SUBSTEPS`). Run it on the owner's Mac (Metal); a number read on lavapipe is lavapipe's, never a
 //! GPU's. A measurement: it reports, and never fails on the number.
 //!
 //! **What it times.** A grid of quads whose samples are a perturbed figure-eight, each its own start (a spread of
@@ -11,8 +11,8 @@
 use std::path::Path;
 use std::time::Instant;
 
-use engine::chunking::CHUNK_SUBSTEPS;
 use engine::contract::fast_math::FastMath;
+use engine::field::CHUNK_SUBSTEPS;
 use engine::first_slice::{narrow, uniforms};
 use engine::flat_grid::{FlatGrid, Slots, Survey, SurveyPipelines};
 use validation::gpu::GpuHarness;

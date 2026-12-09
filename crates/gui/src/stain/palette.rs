@@ -36,9 +36,10 @@ pub fn source_group(title: &str) -> String {
 /// The headings of the other kinds' groups.
 pub fn kind_group(kind: NodeKind) -> &'static str {
     match kind {
-        NodeKind::Colour => "Colour",
-        NodeKind::Brightness => "Brightness",
-        NodeKind::Post => "Post",
+        NodeKind::Map => "Map",
+        NodeKind::Constant => "Constant",
+        NodeKind::Math => "Maths",
+        NodeKind::Reroute => "Reroute",
         NodeKind::Source => "Source",
         NodeKind::Combiner => "Combiner",
         NodeKind::Out => "OUT",
@@ -70,7 +71,12 @@ pub fn entries(content: &Content) -> Vec<Entry> {
             }
         }
     }
-    for kind in [NodeKind::Colour, NodeKind::Brightness, NodeKind::Post] {
+    for kind in [
+        NodeKind::Map,
+        NodeKind::Combiner,
+        NodeKind::Constant,
+        NodeKind::Math,
+    ] {
         for c in content.choices.iter().filter(|c| c.slot == kind) {
             if let Some(ins) = ins(kind, &c.occupant) {
                 out.push(Entry {

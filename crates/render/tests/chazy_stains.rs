@@ -236,7 +236,7 @@ fn node(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
 fn fragment_of(colour: Occupant) -> Fragment {
     let nodes = vec![
         node(Kind::Source, Occupant::Field("ftle".to_owned()), &[]),
-        node(Kind::Colour, colour, &[Some(0)]),
+        node(Kind::Map, colour, &[Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("pass_through".to_owned()),
@@ -861,17 +861,20 @@ fn rank_wgsl(f: &Field, rank: &dyn Fn(u32) -> u32) -> String {
     )
 }
 
-/// Greyscale mode: colour None, brightness `(r + ½)/K`, replace-L: each sample is `OKLab(L = B, 0, 0)`.
+/// A white colour: replace-L then takes its lightness from the value alone.
+const WHITE: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(1.0); }\n";
+
+/// Greyscale mode: a white colour, brightness `(r + ½)/K`, replace-L: each sample is `OKLab(L = B, 0, 0)`.
 fn grey_fragment(f: &Field, rank: &dyn Fn(u32) -> u32) -> Fragment {
     let brightness = format!(
-        "{}fn brightness(ctx: Ctx) -> f32 {{ return (f32(chazy_rank(ctx)) + 0.5) / {}.0; }}\n",
+        "{}fn value(ctx: Ctx) -> f32 {{ return (f32(chazy_rank(ctx)) + 0.5) / {}.0; }}\n",
         rank_wgsl(f, rank),
         f.k()
     );
     let nodes = vec![
         node(Kind::Source, Occupant::Field("ftle".to_owned()), &[]),
-        node(Kind::Colour, Occupant::None, &[Some(0)]),
-        node(Kind::Brightness, Occupant::Custom(brightness), &[Some(0)]),
+        node(Kind::Map, Occupant::Custom(WHITE.to_owned()), &[Some(0)]),
+        node(Kind::Map, Occupant::Custom(brightness), &[Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("replace_l".to_owned()),
@@ -892,8 +895,8 @@ fn hue_fragment(f: &Field, rank: &dyn Fn(u32) -> u32) -> Fragment {
     );
     let nodes = vec![
         node(Kind::Source, Occupant::Field("ftle".to_owned()), &[]),
-        node(Kind::Colour, Occupant::Custom(colour), &[Some(0)]),
-        node(Kind::Brightness, Occupant::None, &[Some(0)]),
+        node(Kind::Map, Occupant::Custom(colour), &[Some(0)]),
+        node(Kind::Map, Occupant::None, &[Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("replace_l".to_owned()),

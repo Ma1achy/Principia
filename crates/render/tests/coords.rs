@@ -492,7 +492,7 @@ fn global_form() -> StainGraph {
         .expect("the global form's source");
     let c = g
         .add(
-            NodeKind::Colour,
+            NodeKind::Map,
             Occupant::Custom(
                 "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].xy, 0.0); }\n"
                     .into(),
@@ -1398,7 +1398,7 @@ mod coord_frames {
             .expect("source");
         let c = g
             .add(
-                NodeKind::Colour,
+                NodeKind::Map,
                 Occupant::Custom(
                     "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].xy, 0.0); }\n"
                         .into(),
@@ -1737,7 +1737,7 @@ mod ctx_lanes {
             )
             .expect("source");
         let c = g
-            .add(NodeKind::Colour, Occupant::Custom(colour.into()))
+            .add(NodeKind::Map, Occupant::Custom(colour.into()))
             .expect("colour");
         g.connect(s, c, 0).expect("source → colour");
         g.connect(c, NodeId(0), 0).expect("colour → combiner");

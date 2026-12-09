@@ -144,31 +144,27 @@ fn node(over: &StainGraph, e: &Entry, carry: bool) -> Node {
     }
 }
 
-/// The backbone with one node of `kind` holding `text`, wired where its kind goes: a colour into the combiner's first
-/// in-port, a brightness into its second, a post between the combiner and `OUT`; a combiner is the combiner; a source
-/// stands alone.
-// The plan is unclear here; chose the plain backbone around the node, because a pasted function says nothing of the
+/// `OUT` with one node of `kind` holding `text`, wired into it where it gives a colour or a value; a source stands
+/// alone.
+// The plan is unclear here; chose the plain graph around the node, because a pasted function says nothing of the
 // rest of the graph.
 fn single(kind: NodeKind, text: String) -> Result<StainGraph, GraphError> {
     let mut g = StainGraph::new();
-    let (combiner, out) = (NodeId(0), NodeId(1));
     let custom = Occupant::Custom(text);
     match kind {
-        NodeKind::Combiner => g.set_occupant(combiner, custom)?,
+        NodeKind::Out => return Err(GraphError("OUT has no code".into())),
         NodeKind::Source => {
             g.add(kind, custom)?;
         }
-        NodeKind::Colour | NodeKind::Brightness => {
+        _ => {
             let id = g.add(kind, custom)?;
-            let port = usize::from(kind == NodeKind::Brightness);
-            g.connect(id, combiner, port)?;
-        }
-        NodeKind::Post => {
-            let id = g.add(kind, custom)?;
-            g.connect(combiner, id, 0)?;
+            let out = g
+                .nodes()
+                .find(|n| n.kind == NodeKind::Out)
+                .map(|n| n.id)
+                .expect("a graph holds its OUT");
             g.connect(id, out, 0)?;
         }
-        NodeKind::Out => return Err(GraphError("OUT has no code".into())),
     }
     Ok(g)
 }

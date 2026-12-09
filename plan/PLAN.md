@@ -51,8 +51,8 @@ the tile's rectangle of the figure. The tile is anchored on the sim key at the l
 a pan or zoom moves the tile on the figure and recomputes nothing, while any other edit of the key (the horizon, a tilt,
 a chart choice) or Recompute anchors a new tile; a resize of the figure changes no texel. `engine::tile` holds the
 address, the rectangle, the texel mappings and the view's map of the plane, `gui::real::tile` the screen's pixel ↔ view
-pair and the tile's placement; the "tile bounds" overlay draws the border, the texel grid where texels are at least six
-pixels wide, and the address. The browser build runs the same tile through its stepped backend. **The tile cache** (`engine::tile::cache`) keeps each
+pair and the tile's placement; the "tile bounds" overlay (Overlays ▾, Debug group) draws the border, the texel grid where texels are at least six
+pixels wide, and the address, as lines of the line engine (`render::lines`: styles, labels clear of each other). The browser build runs the same tile through its stepped backend. **The tile cache** (`engine::tile::cache`) keeps each
 computed tile under `(sim key, quad address, N)`, the sim key with the anchor's window reset since the address is the
 rectangle; `RealSide` looks the tile up when the key changes, draws a hit on that frame with no pass (the field service
 and the stepped backend are told the key stands, `settle`) and keeps each finished pass. A least-recently-used byte
@@ -62,22 +62,27 @@ tile bounds overlay says whether each tile came from the cache and how full it i
 signature, the current-state cache, eviction) this is the identity half and a plain LRU: resume points, preview versus
 refined, pinned covers and the cost weighting wait for the quadtree and the scheduler.
 
-**The fixed grid** (`engine::tile::grid`): one level (the root's, `GRID_LEVEL`), so the start view is exactly one tile.
-`QuadAddress` columns and rows are signed, since the level's lattice goes on past the root and a pan reaches the cells
-beside it. `Grid::covering` takes the view's rectangle of the anchor's plane and gives the fewest whole cells that hold it
+**The grid** (`engine::tile::grid`): one level at a time, chosen from the view's size on screen, so the start view is
+exactly one tile. `QuadAddress` levels, columns and rows are signed: level `L ≥ 0` has cells `2^-L` across, a negative
+level cells `2^-L` roots across (a zoom out coarsens instead of adding roots), and a pan reaches the cells beside the
+root. `parent()` and `children()` go between levels; `deepest()` bounds them. `level_for` (`engine::tile`) takes the
+root's size in physical pixels and a band of 0.5 to 2.5 figure sides (`TILE_FIGURES_LO`, `TILE_FIGURES_HI`): the level
+goes finer while a tile is at least the band's top across and coarser while under its bottom, so a jittering zoom keeps
+its level, and the start view is one tile at any figure size. It is the
+tile's size on screen that is chosen, not a texel size, so the Run window's `N` still sets the resolution. `Grid::covering` takes the view's rectangle of the anchor's plane and gives the fewest whole cells that hold it
 (an edge within a thousand-millionth of a cell of a seam is on it), at most `MAX_TILES` of them, 25 (five across a square
 view): each tile is a pass and the cache holds `128 MiB / (N² × record size)` of them, which the cap also keeps under (a
 view that needs more than the cache would evict its own tiles and compute them again each frame), and the canvas's
 `max_samples` bounds the one picture. Past the cap the grid is the block around the view's centre and the rest of the
-figure is blank until the quadtree gives coarser levels. `RealSide` asks the field service for one missing tile at a
+figure is blank where the cap holds the view past it. `RealSide` asks the field service for one missing tile at a
 time, nearest the view's centre first; a pass in hand finishes while the view still shows its tile and is cancelled when
 it does not; a tile already in the cache is drawn on the frame it enters the grid, with no pass, and a pan by a tile
 width computes only the new column. The canvas draws one picture, `grid::assemble`: each held tile's block of
 texels where it belongs on the one lattice `s/N` apart across seams, a blank texel for a tile not yet computed. Cancel
 halts the queue until the grid moves; a tile whose pass failed is not asked for again until the view's key changes. The
 overlay draws every tile's border (by state: computed, from cache, computing, queued, failed), its address and the cache
-use. The browser build's stepped backend runs the same queue. Not built: levels other than the root's, a request
-that picks the level by the screen's pixels (TASK-M5-04), the quadtree's parents and children. Next slice step: the stain
+use. The browser build's stepped backend runs the same queue. Not built: the refinement within a level (the
+quadtree's refine and coarsen by the planner), the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real tiles (their records, not the outcome palette alone).
 
 ## C2 — The chart system
@@ -118,19 +123,49 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - Wrap in the CPU evaluator: periodic and pole-crossing edges (TASK-M2-104)
 - The edge kinds' count, navigation stop and sim key: `energy::count`, the view state's override, blank's controls
   (TASK-M2-105)
-- Region D on the CPU: the third-body pair, its preset, its velocities and the closed round trips (TASK-M2-68)
+- Region D on the CPU: the third-body pair, its preset, its velocities and the closed round trips; and the same
+  (ξ, η) chart in the app as the free-fall plane: registered with its edges, the live field decoding it on CPU and
+  GPU, any masses m₁ : m₂ : m₃, the window ±1.5, the landmarks and the equator as overlays, the hover trace
+  breaking at the 1–2 collision, and an event-class render (TASK-M2-68)
 - Hold L_z on any chart, on the CPU (TASK-M2-69)
 - The virial pair: its axis kind, descriptor and entry (TASK-M2-70)
 - Warps as options, polar and log-polar pair maps, and a statistic's measure (TASK-M2-71)
 - Curved slices off the shape sphere: the momentum and mass spheres (TASK-M2-72)
 - Numerical inverses and the general numerical solve, on the CPU (TASK-M2-73)
 - The primitives of 6 Nov: axes and overlays (TASK-M2-74)
-- Region D's exact map and every target's native coordinates (TASK-M2-75)
+- Region D's exact map and every target's native coordinates; on the free-fall plane, the stereographic identity
+  with the offset δ = (m₂ − m₁)/(2(m₁ + m₂)), its landmarks, its mirror and swap symmetries, its agreement with
+  the shape chart and the ring past which every start is a 1–2 collision at t = 0 (TASK-M2-75)
 - The primitives of the full order (TASK-M2-76)
 - Paper frames as presets (TASK-M2-77)
 - The fixed-k chart: rigid rotation at a chosen virial coefficient over D₁₁ ∪ D₁₂, a chart and builder axes
   (TASK-M2-78)
 - The binary-plus-single scattering chart, with f_col and Heggie & Sweatman 1991 alongside (TASK-M2-79)
+- The Mikkola–Hietarinta collinear (R, θ) chart (MH89-1), the one-dimensional problem at a fixed energy: its
+  definition, their eq. 7, read from the held paper on the page, then a registry row with a closed inverse where one exists, and a preset; with no readable
+  definition in a held source, the task stops and reports what is missing (TASK-M2-110)
+- The collinear-perpendicular Jacobi plane (a, c; L) behind the Three Body Orbits atlas's BHH orbits: its
+  definition read from a held source, Janković, Dmitrašinović & Šuvakov 2020 first (its 99 L ≠ 0 orbits printed as
+  (a, c)), then a registry row and a preset, never a value from atlas-params.json; with no readable definition in
+  a held source, the task stops and reports what is missing (TASK-M2-111)
+- Isosceles families with matched velocities, which the fixed-k chart does not define: the planar isosceles
+  problem (two equal masses mirrored across an axis, the third on it, velocities mirrored), from Zare & Chesley
+  1998 eq. 11 if that is what it defines, then a registry row and a preset; otherwise the task stops and reports
+  what eq. 11 is (TASK-M2-112)
+- The Šuvakov-plane chart, at equal masses and at the eight values of m₃, defined and built, with GPU parity as
+  the one baked pair; unequal m₃ by zero total momentum (v₃ = −2v/m₃) if that is all it takes, else from Li, Li &
+  Liao 2018 if held, never from an unattributed table; otherwise the unequal part stops (TASK-M9-40)
+- Named L ≠ 0 outcome presets: one on the (L_z, E) chart and one on the latent or mass-simplex chart at a fixed
+  L ≠ 0, each showing outcome, escaper and t_end per pixel, with the escape criterion in its provenance
+  (TASK-M2-113)
+- The prin-rs and principia-ii charts as named presets in the switcher: config_stability, config_basin, shape,
+  prho, plambda and shape_pl, their constants from principia-ii's frag.glsl (MU_MAX = 5, Q_MAX = 2) and their
+  windows from prin-rs's Chart::default_half (TASK-M2-114)
+- An extreme-mass-ratio preset: a log mass-ratio chart, through the existing log warp on the mass-ratio axis,
+  reaching the near-restricted limit past the latent chart's e⁵ cap and the mass simplex's 10⁻⁴ floor, covering
+  Bengochea et al. 2011/2013's masses (3.5×10⁻⁴, 9.7×10⁻⁵) and ThreeBodyFractal's six-decade mass plane; the
+  smallest mass the decoder and integrator are trusted to, and the test that measures it, stated in the task
+  (TASK-M2-115)
 - Points of interest's maths: the signed point, the nearest chart point, the off-slice distance and the near-match
   (TASK-M2-80)
 - Path re-timing, alignment and flags (TASK-M2-81)
@@ -185,11 +220,11 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - The figure draws the computed axes: the dual ruler, the edge marks, mixed names (TASK-M8-130)
 - Marking clamped and saturated areas: a toggle, off by default (TASK-M8-131)
 - Last, after every chart task above has merged, and never per chart during C2: the chart comparison pass, for the
-  owner's eye. One row of images per preset: ours, prin-rs's (Ma1achy/prin-rs, the physics reference, at its
-  production config) and the original app's (Ma1achy/principia-ii) where it has the preset, over the same window.
-  The owner looks for the same structure and no obvious warp; the pairs that clearly differ are listed first. No
-  new tests or gates, and nothing fixed without the owner's say. Collision regions only until escape detection
-  (TASK-M3-12) lands, then re-run (TASK-C2-01)
+  owner's eye. One row of images per preset, the prin-rs and principia-ii presets (TASK-M2-114) included: ours,
+  prin-rs's (Ma1achy/prin-rs, the physics reference, at its production config) and the original app's
+  (Ma1achy/principia-ii) where it has the preset, over the same window. The owner looks for the same structure and
+  no obvious warp; the pairs that clearly differ are listed first. No new tests or gates, and nothing fixed without
+  the owner's say. Collision regions only until escape detection (TASK-M3-12) lands, then re-run (TASK-C2-01)
 
 ## C3 — Physics you can trust
 
@@ -316,10 +351,10 @@ table.
   the CPU may be slower and recomputes from the initial conditions. Not built: the six named tiers, their presets and
   the rest of `QualitySettings`
 - Quad addresses in the slice plane's frame (the per-slice quadtree) (TASK-M5-03). The address, its rectangle, its
-  texel mappings and the fixed grid of cells covering a view at one level are built (the vertical slice); children,
-  parent and the choice of level from the viewport are not
-- QuadRequest: flags, per-quad uniforms and quad-local sample positions (TASK-M5-04). The sample positions are built
-  for the CPU backend (the tile's window; texel centres); the request struct, flags and uniforms are not
+  texel mappings, parent and children across signed levels, the grid of cells covering a view at one level and the
+  choice of level from the view's size on screen are built (the vertical slice); the per-quad refinement is not
+- The tile request: the tile, its sim key, its cache key and the planner's flags (TASK-M5-04). Built, with the sample
+  positions of the CPU backend (the tile's window; texel centres); the per-quad uniforms are not
 - Chart-domain quad skip and the label of skipped pixels (TASK-M5-05)
 - Sim key, render key, cache identity and the payload compatibility signature (TASK-M5-06)
 - Payload store: the per-copy index map, chunk sharding, SimState and word in lockstep (TASK-M5-07)
@@ -329,7 +364,9 @@ table.
 - Memory budgets, the hard cap and continuous pressure (TASK-M5-11)
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12)
 - Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13)
-- Dispatch queue: epochs, in-flight limit, positional readback and the measurement path (TASK-M5-14)
+- The tile source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
+  and the planner holds the in-flight limit (TASK-M5-14). The seam, the field service and the stepped march behind
+  it and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
 - Baseline-first tier and display-only ancestor fallback (TASK-M5-15)
 - Ensemble copies: Halton offsets and copies as scheduler leaves (TASK-M5-16)
 - Resolve stage: outcome and validity reductions, and Undetermined quads (TASK-M5-17)
@@ -339,13 +376,14 @@ table.
 - Frame loop: the live set, off-loop catch-up and atomic promotion (TASK-M5-21)
 - Transport: pause, restart, loop and the playhead clock (TASK-M5-22)
 - Checkerboard in the frame loop: live set only, render resolution, three-state control, dt ceiling (TASK-M5-23)
-- Loop hygiene: never wait, per-frame scheduler budget, background priority, backgrounding, queue depth (TASK-M5-24)
+- Loop hygiene: never wait, the planner's per-frame submit budget and its focus stop, background priority,
+  backgrounding (TASK-M5-24). The per-frame budget and the in-flight limit are built; the rest is not
 - The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25)
 - Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
 - Precompiled pipelines: no compile on the gesture path (TASK-M5-27)
 - The frame record, percentiles and the bounded telemetry file (TASK-M5-28)
 - Tier 3 tile debug shaders and the quad-state transition table (TASK-M5-29). The tile border, texel grid and address
-  overlay is built (the vertical slice, as egui lines); the per-quad state shaders and the table are not
+  overlay is built (the vertical slice, as lines of the line engine's overlay pass); the per-quad state shaders and the table are not
 - Membrane audit: QuadReduction is the sole automatic return (TASK-M5-30)
 - The uniform echo view (TASK-M5-31)
 - The quadtree past the square: roots tiling the plane, canonical addresses, neighbours across seams, poles and
@@ -367,8 +405,11 @@ Refinement where the picture needs it, and zoom past the f32 floor through the o
 - The decoder switchover and AT_F32_FLOOR: DECODE_MODE, collapse detection, the linear-path uniform (TASK-M6-08)
 - The per-quad measure weight |det J_D| and the quantitative-claims path (TASK-M6-09)
 - The integration floor: saturated quads stop refining, flagged floor-limited (TASK-M6-10)
-- Tile priority: P_tile, the pointer-centred P_focus, quad-relative relevance and baseline-first (TASK-M6-11)
-- The frontier margin derived from the refill rate, benchmarked against a widened margin (TASK-M6-12)
+- Tile priority: P_tile, the pointer-centred P_focus and foveation as a Run window option (TASK-M6-11). Built in the
+  planner, ordering the tiles the view wants and cancelling the jobs nothing wants; quad-relative relevance and
+  baseline-first are not
+- The frontier margin derived from the refill rate, benchmarked against a widened margin (TASK-M6-12). The planner
+  ranks the margin's tiles after the visible ones; the margin itself is not yet derived
 - Symbolic spread S_word: the word-reduction diagnostic and its measurement (TASK-M6-14)
 - QualitySettings on three axes, the tiers keyed off eps, and the preset selector (TASK-M6-15)
 - Auto: device characterisation — limits, probe, info, solve and the tier inversion (TASK-M6-16)
@@ -419,6 +460,7 @@ where it differs from an older task below, it stands.
 - A shader opens as a graph: code edits inside a node come back as that node (TASK-M7-90)
 - Shaders that are not nodes: one box, run through an adapter, the instrument's guarantees kept (TASK-M7-91)
 - One description per readable field, read by the shaders, the node system and the window alike (TASK-M7-92)
+- Stain graph: one typed general graph (fields, colours, values; source, map, combiner, constant, math, reroute, one OUT), the stain WGSL library with CPU twins, every preset rebuilt, post nodes gone (TASK-M7-93)
 - The built-ins prove the path: the app run with its shipped nodes as a user's folder, and the lint that keeps it so
   (TASK-M7-88)
 - The render key and render freedom (TASK-M7-15)
@@ -675,26 +717,28 @@ explained divergence or unexplained.
 - Parischewsky et al.'s equilateral-triangle experiment around Lagrange (PA-1) (TASK-M9-24)
 - Hierarchical stability limits, prograde and retrograde (V-11) (TASK-M9-25)
 - Lehto's lifetime map at full resolution, and the shield's mirror symmetry (L-1, V-8 (a)) (TASK-M9-26)
-- Hudomal's return-proximity map over the Šuvakov plane and the butterfly III zoom (HU-1, HU-2) (TASK-M9-27)
+- Hudomal's return-proximity map over the Šuvakov plane and the butterfly III zoom (HU-1, HU-2), after the
+  Šuvakov-plane chart (TASK-M9-40) (TASK-M9-27)
 - Symbol-sequence maps: Tanikawa & Mikkola's free-fall and non-zero-L maps, and Valtonen et al.'s L/M/A/H
   partition (TS-1, TS-2, V-1/V-3/V-7) (TASK-M9-28)
+- The L ≠ 0 outcome presets (TASK-M2-113) against Standish 1972, Valtonen 1975, Anosova et al. 1984 and DS-1:
+  outcome fractions per cell, never per pixel (TASK-M9-46)
 - Li, Li & Liao's mass-plane contours for one periodic family (LLL-1) (TASK-M9-29)
 - The raised-cap run: the targets recorded as "not evaluated within cap", evaluated at a calibrated raised horizon
   (TASK-M9-30)
 - Deep zooms of the shield: Lehto's 3.125×10⁻⁶ zoom and Valtonen et al.'s three windows (L-2, V-8 (b)) (TASK-M9-31)
 - The prototype's Chazy-classifier numbers against Fewbody, reproduced or explained (D-3) (TASK-M9-32)
-- Stability as structure: atlas orbits off the Šuvakov plane against their published stability (OC-4, AT-D5)
-  (TASK-M9-33)
+- Stability as structure: atlas orbits off the Šuvakov plane against their published stability (OC-4, AT-D5),
+  after the Šuvakov-plane chart (TASK-M9-40) (TASK-M9-33)
 - The atlas's free-fall orbits marked on the closure field, one plane per mass set (AT-D2) (TASK-M9-34)
 - The Šuvakov plane rendered, at equal masses and at the eight values of m₃, and OC-4 there (AT-D1, AT-D3, OC-4 on
-  the Šuvakov plane) (TASK-M9-35)
+  the Šuvakov plane), after the Šuvakov-plane chart (TASK-M9-40) (TASK-M9-35)
 - The ruled external targets scored: FF-H, the figure-eight's published shape-sphere curve and SP-1 against
   Szebehely & Peters (TASK-M9-36)
 - M9's report: every external target with its tier, outcome and like-for-like checks (TASK-M9-37)
 - The GPU-path tightening defined: what agreeing better means, while staying interactive (TASK-M9-38)
 - The softened force law: Plummer softening, built after the core build, and the refusal of ε ≠ 0 lifted
   (TASK-M9-39)
-- The Šuvakov-plane chart, at equal masses and at fixed m₃, defined and built (TASK-M9-40)
 - Candidate original results: per-point FTLE maps over the batch-152 planes and a time-weighted shape-sphere
   occupancy accumulator (TASK-M9-41)
 - GG-1: the eight neighbours of (3, 43), a peek (TASK-M9-42)

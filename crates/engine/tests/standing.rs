@@ -39,7 +39,7 @@ fn colour(ctx: Ctx) -> vec3<f32> {
 
 fn at(mode: f64) -> Vec<Standing> {
     let params = BTreeMap::from([("mode".to_owned(), vec![mode])]);
-    standing(NodeKind::Colour, &Occupant::Custom(CHOICE.into()), &params)
+    standing(NodeKind::Map, &Occupant::Custom(CHOICE.into()), &params)
         .unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -78,7 +78,7 @@ fn standing_dims_with_the_setting() {
     // The same code with the label edited is the same compiled shader; its standing reads the new label.
     let relabelled = CHOICE.replace("\"Mode\"", "\"Look\"");
     let params = BTreeMap::from([("mode".to_owned(), vec![0.0])]);
-    let got = standing(NodeKind::Colour, &Occupant::Custom(relabelled), &params)
+    let got = standing(NodeKind::Map, &Occupant::Custom(relabelled), &params)
         .unwrap_or_else(|e| panic!("{e}"));
     let label = got.iter().find_map(|s| match &s.matters {
         Matters::NotNow { needs: Some(n) } => Some(n.label.clone()),
@@ -100,7 +100,7 @@ negative_control!(
 /// Asserts that the choice hidden by the toggle at `gate` needs the toggle on, and that the toggle matters.
 fn check_hidden(gate: f64) {
     let params = BTreeMap::from([("gate".to_owned(), vec![gate])]);
-    let got = standing(NodeKind::Colour, &Occupant::Custom(HIDDEN.into()), &params)
+    let got = standing(NodeKind::Map, &Occupant::Custom(HIDDEN.into()), &params)
         .unwrap_or_else(|e| panic!("{e}"));
     let want = Matters::NotNow {
         needs: Some(Needs {

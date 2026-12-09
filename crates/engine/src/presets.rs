@@ -2,8 +2,8 @@
 //! presets (colour_composition §6, "Debug views as presets"; debug_tooling_plan §A's UV preset and §F's UV passthrough)
 //! and the outcome stain. The graph of a debug view named by id is the catalogue's one wiring rule ([`named_view`]).
 //!
-//! Each coordinate preset is a stain graph on the fixed backbone: a source holding a coordinate as a vector field, a colour drawing it
-//! as RG with B = 0, the built-in pass-through combiner, and `OUT`. Every coordinate is the post-flip one, Y-up, read
+//! Each coordinate preset is a stain graph: a source holding a coordinate as a vector field, a map drawing it
+//! as RG with B = 0, and `OUT`. Every coordinate is the post-flip one, Y-up, read
 //! from `ctx` (`render::coords`; the raster fills the lanes):
 //! - [`uv_screen`]: `ctx.screen.uv → RG`, the pixel's UV in the view (fragment addressing);
 //! - [`uv_quad`]: `ctx.quad.uv → RG`, the sample's quad-local coordinate `t` (structural addressing);
@@ -49,7 +49,7 @@ fn library_graph(section: Section, id: &str) -> Result<StainGraph, GraphError> {
 }
 
 /// The debug view whose colour is the WGSL `colour`, wired as the catalogue wires it (`render::registry::view_nodes`):
-/// the zero source into the colour, passed through.
+/// the zero source into the colour.
 pub fn view(colour: &str) -> Result<StainGraph, GraphError> {
     chain(
         Occupant::Custom(render::registry::ZERO_SOURCE.to_owned()),
@@ -58,7 +58,7 @@ pub fn view(colour: &str) -> Result<StainGraph, GraphError> {
 }
 
 /// The shipped debug view `name` (`render::registry::Entry::name`), wired as the catalogue wires it
-/// (`render::registry::named_view_nodes`): the zero source into the view, both named by id, passed through. The same
+/// (`render::registry::named_view_nodes`): the zero source into the view, both named by id. The same
 /// code as [`view`] of the view's file.
 pub fn named_view(name: &str) -> Result<StainGraph, GraphError> {
     chain(
@@ -67,14 +67,14 @@ pub fn named_view(name: &str) -> Result<StainGraph, GraphError> {
     )
 }
 
-/// The graph of a source `source` into a colour `colour`, that into the pass-through combiner's colour port.
+/// The graph of a source `source` into a colour map `colour`, that into `OUT`.
 fn chain(source: Occupant, colour: Occupant) -> Result<StainGraph, GraphError> {
-    let combiner = NodeId(0);
     let mut g = StainGraph::new();
+    let out = NodeId(0);
     let s = g.add(NodeKind::Source, source)?;
-    let c = g.add(NodeKind::Colour, colour)?;
+    let c = g.add(NodeKind::Map, colour)?;
     g.connect(s, c, 0)?;
-    g.connect(c, combiner, 0)?;
+    g.connect(c, out, 0)?;
     Ok(g)
 }
 

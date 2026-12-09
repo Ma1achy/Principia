@@ -14,6 +14,7 @@ use super::support::{headless, mock_app, nodes, rejects, shapes};
 use crate::app::App;
 use crate::headless::Headless;
 use crate::layout::Layout;
+use crate::mock::stain::{COMBINER, OUT};
 use crate::side::MockSide;
 use crate::stain::canvas::{
     default_position, grid_dots, size, type_colour, type_name, wire, wire_width, Drawn, Zoom,
@@ -178,7 +179,7 @@ fn check_box(all: &[Shape], d: &Drawn, visuals: &egui::Visuals, selected: bool) 
             .unwrap_or_else(|| panic!("in-port {i}'s label"));
         assert_eq!(label.size, 12.0 * Z);
     }
-    if let Some(t) = d.kind.output() {
+    if let Some(t) = d.out {
         let p = d.out_port(Z);
         assert!(
             cs.iter()
@@ -265,7 +266,7 @@ fn mock_stain_drawn_the_palette_swatches() {
     }
     let title = texts(&all)
         .into_iter()
-        .find(|t| t.text == "colour · Outcome palette")
+        .find(|t| t.text == "map · Outcome palette")
         .expect("the title");
     assert!(!title.elided);
     // Selected: the accent outline.
@@ -303,9 +304,7 @@ fn mock_stain_drawn_the_brightness_ramp() {
             "ramp step {i} at {chip:?}"
         );
     }
-    assert!(texts(&all)
-        .iter()
-        .any(|t| t.text == "brightness · Late fade"));
+    assert!(texts(&all).iter().any(|t| t.text == "map · Late fade"));
     assert!(!texts(&all).iter().any(|t| t.text == "{ }"), "a badge");
     rejects("a ramp to black", || assert_eq!(grey(steps - 1), 0));
 }
@@ -314,11 +313,11 @@ fn mock_stain_drawn_the_brightness_ramp() {
 fn mock_stain_drawn_the_combiner_and_out() {
     let (mut app, mut h) = stain_app();
     let visuals = visuals(&h);
-    let (all, d) = at_zoom(&mut app, &mut h, NodeId(0));
+    let (all, d) = at_zoom(&mut app, &mut h, COMBINER);
     check_box(&all, &d, &visuals, false);
     check_face(&all, &d, "Multiply", &visuals);
     let ts = texts(&all);
-    for (i, label) in ["colour", "brightness"].into_iter().enumerate() {
+    for (i, label) in ["colour", "value"].into_iter().enumerate() {
         let p = d.in_port(i, Z);
         let l = ts
             .iter()
@@ -326,7 +325,7 @@ fn mock_stain_drawn_the_combiner_and_out() {
             .unwrap_or_else(|| panic!("{label}"));
         assert!(close(l.rect.center().y, p.y));
     }
-    let (all, d) = at_zoom(&mut app, &mut h, NodeId(1));
+    let (all, d) = at_zoom(&mut app, &mut h, OUT);
     check_box(&all, &d, &visuals, false);
     assert_eq!(d.rect.width(), OUT_W * Z);
     // OUT has no glyph: no face under its title.
@@ -467,7 +466,7 @@ fn mock_stain_drawn_the_hint() {
     for (name, t) in [
         ("field", PortType::Field),
         ("colour", PortType::Vec3),
-        ("brightness", PortType::F32),
+        ("value", PortType::F32),
     ] {
         let label = ts
             .iter()
@@ -534,7 +533,7 @@ fn mock_stain_drawn_node_geometry() {
         vec2(NODE_W, 26.0 + 28.0 + 22.0 + 6.0)
     );
     assert_eq!(
-        size(NodeKind::Colour, 1),
+        size(NodeKind::Map, 1),
         vec2(NODE_W, 26.0 + 28.0 + 44.0 + 6.0)
     );
     assert_eq!(
@@ -548,6 +547,7 @@ fn mock_stain_drawn_node_geometry() {
         rect: Rect::from_min_size(pos2(10.0, 20.0), size(kind, ins.len()) * Z),
         sources: vec![None; ins.len()],
         ins,
+        out: Some(PortType::Vec3),
     };
     let c = drawn(NodeKind::Combiner, vec![PortType::Vec3, PortType::F32]);
     assert_eq!(
@@ -590,7 +590,7 @@ fn mock_stain_drawn_click_node_point() {
     assert!(title.shrink(1.0).contains(p), "{p:?} in {title:?}");
     assert_eq!(
         app.stain.canvas.positions[&NodeId(4)],
-        default_position(NodeKind::Colour, 0)
+        default_position(NodeKind::Map, 0)
     );
     rejects("a point under the title", || {
         assert!(title.shrink(1.0).contains(p + vec2(0.0, TITLE_H)))
@@ -663,15 +663,14 @@ fn mock_stain_drawn_titles() {
     };
     assert_eq!(of(NodeKind::Out, Occupant::None), "OUT · to the style");
     assert_eq!(of(NodeKind::Source, Occupant::None), "source · None");
-    assert_eq!(of(NodeKind::Post, Occupant::None), "post · None");
+    assert_eq!(of(NodeKind::Map, Occupant::None), "map · None");
     assert_eq!(
         of(NodeKind::Source, Occupant::Field("ftle".into())),
         "source · Field · FTLE"
     );
-    let custom = Occupant::Custom(
-        "// @name Dimmer\nfn brightness(ctx: Ctx) -> f32 { return 1.0; }\n".into(),
-    );
-    assert_eq!(of(NodeKind::Brightness, custom), "brightness · Dimmer");
+    let custom =
+        Occupant::Custom("// @name Dimmer\nfn value(ctx: Ctx) -> f32 { return 1.0; }\n".into());
+    assert_eq!(of(NodeKind::Map, custom), "map · Dimmer");
     rejects("a source's none read as OUT's", || {
         assert_eq!(
             of(NodeKind::Source, Occupant::None),

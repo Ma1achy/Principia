@@ -1294,7 +1294,7 @@ fn e0_stain() -> String {
         "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(-ctx.inputs[0].x / 16.0, 0.0, 0.0); }";
     let stain = Stain::new(vec![
         node(Kind::Source, Occupant::Field("E_0".into()), &[]),
-        node(Kind::Colour, Occupant::Custom(colour.into()), &[Some(0)]),
+        node(Kind::Map, Occupant::Custom(colour.into()), &[Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("pass_through".into()),
@@ -1369,7 +1369,9 @@ mod synthetic_fields {
 
     use ledger::gen::prelude;
     use naga::TypeInner;
-    use render::assemble::{self, AssembleError, Kind, Node, Occupant, Stain, Tier, UniformType};
+    use render::assemble::{
+        self, AssembleError, Kind, Node, Occupant, Shape, Stain, Tier, UniformType,
+    };
     use render::debug_bake::ViewGenerator;
     use render::registry::{self, Catalogue, Category, Entry, RegistryError};
     use validation::gpu::{BindingKind, GpuHarness};
@@ -1444,7 +1446,7 @@ mod synthetic_fields {
             assert_eq!(found.len(), 1, "two registry entries for `{f}`'s view");
             let e = found[0];
             assert_eq!(e.category, Category::Debug, "`{id}` is not tagged debug");
-            assert_eq!(e.slot, Kind::Colour, "`{id}`'s slot is not colour");
+            assert_eq!(e.slot, Shape::Colour, "`{id}`'s slot is not colour");
             let file = render_dir().join(format!("frag/debug/generated/{f}.wgsl"));
             let text = std::fs::read_to_string(&file)
                 .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
@@ -1608,7 +1610,7 @@ mod synthetic_fields {
 
     const HAND_DEBUG: &str =
         "// A hand-written debug view (gui_state_contract §3: quad-depth heatmap and the like).\n\
-    fn brightness(ctx: Ctx) -> f32 { handles_validity(); return ctx.sample.d_min; }\n";
+    fn value(ctx: Ctx) -> f32 { handles_validity(); return ctx.sample.d_min; }\n";
     const GENERATED: &str =
         "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(ctx.ic.m0); }\n";
     const PLAIN: &str =
@@ -1635,11 +1637,11 @@ mod synthetic_fields {
                     )
                 })
         };
-        assert_eq!(find("debug/qa_depth"), (Kind::Brightness, Category::Debug));
-        assert_eq!(find("colour/qa_plain"), (Kind::Colour, Category::Slot));
+        assert_eq!(find("debug/qa_depth"), (Shape::Value, Category::Debug));
+        assert_eq!(find("colour/qa_plain"), (Shape::Colour, Category::Slot));
         assert_eq!(
             find("debug/generated/qa_view"),
-            (Kind::Colour, Category::Debug)
+            (Shape::Colour, Category::Debug)
         );
         assert_eq!(got.len(), 3, "the scan has other entries");
     }
@@ -1824,11 +1826,7 @@ mod synthetic_fields {
     fn stain_of(colour: &str) -> Result<Stain, AssembleError> {
         Stain::new(vec![
             node(Kind::Source, Occupant::Field("d_min".into()), &[]),
-            node(
-                Kind::Colour,
-                Occupant::Custom(colour.to_owned()),
-                &[Some(0)],
-            ),
+            node(Kind::Map, Occupant::Custom(colour.to_owned()), &[Some(0)]),
             node(
                 Kind::Combiner,
                 Occupant::Named("pass_through".into()),

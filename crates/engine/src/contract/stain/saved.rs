@@ -106,7 +106,8 @@ pub fn current(kind: NodeKind, id: &str) -> Option<(Occupant, String)> {
 pub fn current_in(kind: NodeKind, id: &str, folder: Option<&Folder>) -> Option<(Occupant, String)> {
     shipped(kind, id).or_else(|| {
         let s = folder?.shader(id).ok()?;
-        (NodeKind::from(s.entry.slot) == kind).then(|| (s.occupant(), s.entry.source.clone()))
+        (NodeKind::from(s.entry.slot.kind()) == kind)
+            .then(|| (s.occupant(), s.entry.source.clone()))
     })
 }
 

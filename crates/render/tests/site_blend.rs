@@ -295,7 +295,7 @@ fn node(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
 fn drawn(text: &str) -> Stain {
     Stain::new(vec![
         node(Kind::Source, Occupant::Field("n".into()), &[]),
-        node(Kind::Colour, Occupant::Custom(text.to_owned()), &[Some(0)]),
+        node(Kind::Map, Occupant::Custom(text.to_owned()), &[Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("multiply".into()),
@@ -759,7 +759,7 @@ negative_control!(
 );
 
 fn check_shipped_default(set: &[[f64; 3]], colours: &[[f64; 3]]) {
-    let shipped = render::registry::named(Kind::Colour, site_blend::NODE)
+    let shipped = render::registry::named(Kind::Map, site_blend::NODE)
         .unwrap_or_else(|e| panic!("{e}"))
         .source
         .clone();
@@ -1110,5 +1110,210 @@ mod gpu {
         "another colour is not the invalid colour",
         expected = "not the invalid colour",
         check_invalid_direction([0.5, 0.5, 0.5])
+    );
+}
+
+// ── stain_lib.wgsl's site blend ──────────────────────────────────────────────────────────────────────────────────
+
+mod stain_lib_site_blend {
+    use super::*;
+    use crate::compaction_ramps::stain_lib::eval;
+    #[cfg(feature = "controls")]
+    use crate::compaction_ramps::stain_lib::mutated;
+    use render::colour::stain_lib::{self as twin, SiteKernel, WGSL as LIB};
+    use validation::gpu::GpuHarness;
+
+    const BODY: &str = r"
+    var s: array<vec3<f32>, 12>;
+    var c: array<vec3<f32>, 12>;
+    for (var k = 0u; k < 12u; k++) { s[k] = v3(i, 7u + 3u * k); c[k] = v3(i, 43u + 3u * k); }
+    let count = u32(arg(i, 0u));
+    let p = v3(i, 4u);
+    if (arg(i, 79u) == 0.0) {
+        out = vec4<f32>(site_blend_2d(p.xy, s, c, count, arg(i, 1u), u32(arg(i, 2u)), u32(arg(i, 3u))), 0.0);
+    } else {
+        out = vec4<f32>(site_blend_s2(p, s, c, count, arg(i, 1u), u32(arg(i, 2u)), u32(arg(i, 3u))), 0.0);
+    }
+";
+
+    const KERNELS: [SiteKernel; 6] = [
+        SiteKernel::Smooth,
+        SiteKernel::Top2,
+        SiteKernel::Top3,
+        SiteKernel::Nearest,
+        SiteKernel::Top4,
+        SiteKernel::Top6,
+    ];
+
+    /// Twelve sites on the plane (a ring of radius 0.8) or the sphere (the icosahedron), with a swatch each, as the f32
+    /// words the shader reads.
+    fn sites(sphere: bool) -> Vec<[f64; 3]> {
+        if sphere {
+            sites::ico12()
+        } else {
+            (0..12)
+                .map(|k| {
+                    let a = std::f64::consts::TAU * f64::from(k) / 12.0;
+                    [0.8 * a.cos(), 0.8 * a.sin(), 0.0]
+                })
+                .collect()
+        }
+    }
+
+    fn case(
+        sphere: bool,
+        count: usize,
+        sharp: f32,
+        kernel: SiteKernel,
+        space: Space,
+        at: [f64; 3],
+    ) -> Vec<f32> {
+        let colours = swatch::golden_angle(12, 0.7, 0.12);
+        let mut c = vec![
+            count as f32,
+            sharp,
+            kernel.code() as f32,
+            twin::space_code(space) as f32,
+        ];
+        c.extend(at.map(|v| v as f32));
+        for s in sites(sphere) {
+            c.extend(s.map(|v| v as f32));
+        }
+        for k in colours {
+            c.extend(k.map(|v| v as f32));
+        }
+        c.push(f32::from(sphere));
+        c
+    }
+
+    fn mean_of(
+        sphere: bool,
+        count: usize,
+        sharp: f64,
+        kernel: SiteKernel,
+        space: Space,
+        at: [f64; 3],
+    ) -> V3 {
+        let all = sites(sphere);
+        let colours = swatch::golden_angle(12, 0.7, 0.12);
+        if sphere {
+            twin::site_blend_s2(at, &all[..count], &colours[..count], sharp, kernel, space)
+        } else {
+            let flat: Vec<[f64; 2]> = all[..count].iter().map(|s| [s[0], s[1]]).collect();
+            twin::site_blend_2d(
+                [at[0], at[1]],
+                &flat,
+                &colours[..count],
+                sharp,
+                kernel,
+                space,
+            )
+        }
+    }
+
+    /// Pass criterion, written before the run: for every kernel, both blend spaces, the plane and the sphere, 12 sites
+    /// and 5, the GPU's blend is within 5e-4 in each linear channel of the twin (f32 `exp`, cube and sRGB transfer
+    /// against f64, the bound the drawn node's own check takes).
+    fn check_matches_twin(lib: &str) {
+        let mut cases = Vec::new();
+        for sphere in [false, true] {
+            for kernel in KERNELS {
+                for space in [Space::Oklab, Space::Rgb] {
+                    for count in [12, 5] {
+                        // Nudged off the mirror planes of both site sets, where two sites tie.
+                        for at in directions() {
+                            let at = unit([at[0] + 0.013, at[1] - 0.007, at[2] + 0.004]);
+                            let at = if sphere {
+                                at
+                            } else {
+                                [at[0] * 0.9, at[1] * 0.9, 0.0]
+                            };
+                            cases.push((sphere, count, kernel, space, at));
+                        }
+                    }
+                }
+            }
+        }
+        let words: Vec<Vec<f32>> = cases
+            .iter()
+            .map(|&(sphere, count, kernel, space, at)| case(sphere, count, 4.0, kernel, space, at))
+            .collect();
+        let got = eval(&GpuHarness::new().expect("a GPU device"), lib, BODY, &words);
+        for (&(sphere, count, kernel, space, at), g) in cases.iter().zip(&got) {
+            let want = mean_of(sphere, count, 4.0, kernel, space, at);
+            for k in 0..3 {
+                assert!(
+                    (f64::from(g[k]) - want[k]).abs() <= 5e-4,
+                    "site_blend, sphere {sphere}, {count} sites, {kernel:?}, {space:?} at {at:?}: the GPU's {:?} is not the twin's {want:?}",
+                    &g[..3]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn stain_site_blend_matches_the_twin_in_the_plane_and_on_the_sphere() {
+        check_matches_twin(LIB);
+    }
+
+    negative_control!(
+        stain_site_blend_matches_the_twin_in_the_plane_and_on_the_sphere,
+        "weights that ignore the distance are not the twin's",
+        expected = "site_blend, sphere",
+        check_matches_twin(&mutated(
+            LIB,
+            "w[pick] = exp(sharpness * (d[pick] - top));",
+            "w[pick] = 1.0;"
+        ))
+    );
+
+    /// Pass criterion: at each site, a sharp kernel (smooth at sharpness 80, whose nearest rival weighs at most e⁻¹³,
+    /// and nearest) gives that site's colour, as linear RGB clamped to the gamut, within 1e-4 per channel, in both
+    /// spaces, in the plane and on the sphere.
+    fn check_at_a_site(lib: &str) {
+        let colours = swatch::golden_angle(12, 0.7, 0.12);
+        let mut cases = Vec::new();
+        for sphere in [false, true] {
+            for (kernel, sharp) in [(SiteKernel::Smooth, 80.0), (SiteKernel::Nearest, 1.0)] {
+                for space in [Space::Oklab, Space::Rgb] {
+                    for (k, s) in sites(sphere).iter().enumerate() {
+                        cases.push((sphere, kernel, sharp, space, k, *s));
+                    }
+                }
+            }
+        }
+        let words: Vec<Vec<f32>> = cases
+            .iter()
+            .map(|&(sphere, kernel, sharp, space, _, at)| {
+                case(sphere, 12, sharp, kernel, space, at)
+            })
+            .collect();
+        let got = eval(&GpuHarness::new().expect("a GPU device"), lib, BODY, &words);
+        for (&(sphere, kernel, _, space, k, _), g) in cases.iter().zip(&got) {
+            let want = oklab_to_linear(colours[k]).map(|x| x.clamp(0.0, 1.0));
+            for c in 0..3 {
+                assert!(
+                    (f64::from(g[c]) - want[c]).abs() <= 1e-4,
+                    "at site {k} (sphere {sphere}, {kernel:?}, {space:?}) the blend {:?} is not the site's colour {want:?}",
+                    &g[..3]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn stain_site_blend_at_a_site_is_the_sites_colour_for_sharp_kernels() {
+        check_at_a_site(LIB);
+    }
+
+    negative_control!(
+        stain_site_blend_at_a_site_is_the_sites_colour_for_sharp_kernels,
+        "weights that ignore the distance blend every site in, not the site's colour",
+        expected = "is not the site's colour",
+        check_at_a_site(&mutated(
+            LIB,
+            "w[pick] = exp(sharpness * (d[pick] - top));",
+            "w[pick] = 1.0;"
+        ))
     );
 }

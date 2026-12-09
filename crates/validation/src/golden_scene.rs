@@ -1059,7 +1059,7 @@ impl Scene {
         })
     }
 
-    /// The stain: the zero source into the colour, the pass-through combiner and `OUT`, as the catalogue bakes a view.
+    /// The stain: the zero source into the colour and `OUT`, as the catalogue bakes a view.
     pub fn stain(&self) -> Result<Stain, String> {
         self.stain_with(self.occupant()?)
     }
@@ -1073,13 +1073,8 @@ impl Scene {
         };
         Stain::new(vec![
             node(Kind::Source, Occupant::Custom(ZERO_SOURCE.to_owned()), &[]),
-            node(Kind::Colour, colour, &[Some(0)]),
-            node(
-                Kind::Combiner,
-                Occupant::Named("pass_through".to_owned()),
-                &[Some(1), None],
-            ),
-            node(Kind::Out, Occupant::None, &[Some(2)]),
+            node(Kind::Map, colour, &[Some(0)]),
+            node(Kind::Out, Occupant::None, &[Some(1)]),
         ])
         .map_err(|e| e.to_string())
     }

@@ -47,10 +47,9 @@ use crate::gate::{Gate, GateConfig};
 pub const GATE: &str = "embed-capacity";
 /// The golden suite's name.
 pub const GOLDEN: &str = "embed-roundtrip";
-
-/// The shader the payload carries from [`SHADER_FROM`] up: the largest library file short of the prelude, of the size
+/// The shader the payload carries from [`SHADER_FROM`] up: a shipped map node.
 /// of §7's measured full shader (11,367 B).
-const SHADER: &str = include_str!("../../render/shaders/wgsl/lib/present.wgsl");
+const SHADER: &str = include_str!("../../render/shaders/wgsl/frag/value/value_ramp.wgsl");
 
 /// The smallest side at which the payload carries a custom node's full source (§7: "from 128² up").
 pub const SHADER_FROM: u32 = 128;
@@ -111,7 +110,7 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
     let mut graph = StainGraph::new();
     if let Some(text) = shader {
         graph
-            .add(NodeKind::Post, Occupant::Custom(text.to_owned()))
+            .add(NodeKind::Map, Occupant::Custom(text.to_owned()))
             .map_err(|e| format!("{e:?}"))?;
     }
     let render = RenderState {

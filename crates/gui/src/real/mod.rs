@@ -9,6 +9,7 @@
 
 pub mod hover;
 pub mod progress;
+pub mod source;
 pub mod stain;
 pub mod stepped;
 pub mod tile;

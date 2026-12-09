@@ -2,7 +2,7 @@
 //! - REQ-RENDER-024: the graph holding the boundary overlay serialises, loads back to an equal graph with an equal
 //!   render key, and the overlay's width, opacity, colour and level are its params (`boundary_overlay_roundtrip`);
 //! - REQ-TOOL-026: every structural view, and the overlays after it, is a graph that lowers and assembles
-//!   (`structural_presets_*`), whose colour node is found under the overlays; the structural sets cover every quad
+//!   (`structural_presets_*`), whose last map is the one feeding `OUT`; the structural sets cover every quad
 //!   state, and a priority of each sign, at depths 3 and 20 with their deep_zoom §1 frames (`structural_sets_*`);
 //!   each view's colour occupant is the registry's own `debug/<id>` source (`structural_presets_view_occupant_*`).
 //!
@@ -47,7 +47,7 @@ fn check_roundtrip(g: &StainGraph, saved: &str) {
 fn boundary_overlay_roundtrip() {
     let (g, p) = overlay_graph();
     let saved = serde_json::to_string(&g).unwrap_or_else(|e| panic!("{e}"));
-    assert!(saved.contains(r#""id":"post/edge_line""#), "{saved}");
+    assert!(saved.contains(r#""id":"recolour/edge_line""#), "{saved}");
     for param in [
         r#""width":[3.5]"#,
         r#""opacity":[0.75]"#,
@@ -241,13 +241,13 @@ negative_control!(
     }
 );
 
-/// Checks that `found`, in `g`, is a colour node: the view's, not its source and not a post.
+/// Checks that `found`, in `g`, is a map node: the one feeding `OUT`, not a source.
 fn check_colour_node(g: &StainGraph, found: Option<NodeId>) {
-    let id = found.unwrap_or_else(|| panic!("no node feeds the combiner's colour"));
+    let id = found.unwrap_or_else(|| panic!("no node feeds OUT"));
     let kind = g.node(id).map(|n| n.kind);
     assert_eq!(
         kind,
-        Some(NodeKind::Colour),
+        Some(NodeKind::Map),
         "{id:?} is not the view's colour node"
     );
 }
@@ -257,23 +257,26 @@ fn structural_presets_colour_node_is_the_views() {
     for id in VIEWS {
         let mut g = view(id).unwrap_or_else(|e| panic!("{e}"));
         check_colour_node(&g, colour_node(&g));
+        // Each overlay is the map feeding `OUT` in its turn.
         for post in ["fallback_tint", "edge_line"] {
-            overlay(&mut g, Occupant::Named(post.into())).unwrap_or_else(|e| panic!("{e}"));
+            let p = overlay(&mut g, Occupant::Named(post.into())).unwrap_or_else(|e| panic!("{e}"));
+            check_colour_node(&g, colour_node(&g));
+            assert_eq!(colour_node(&g), Some(p), "{id}: `{post}` does not feed OUT");
         }
-        check_colour_node(&g, colour_node(&g));
     }
-    // The backbone alone, and the boundaries over it, feed the combiner nothing: no colour node, though OUT's port 0
-    // is wired.
+    // The boundaries are a colour constant into the `edge_line` recolour: the map feeding `OUT` is that recolour. A
+    // graph with `OUT` alone has no node feeding it.
     let g = boundaries(Level::Both).unwrap_or_else(|e| panic!("{e}"));
+    let tail = colour_node(&g).unwrap_or_else(|| panic!("the boundaries have no node feeding OUT"));
     assert_eq!(
-        colour_node(&g),
-        None,
-        "the boundaries over the backbone have a colour node"
+        g.node(tail).map(|n| n.occupant.clone()),
+        Some(Occupant::Named("edge_line".into())),
+        "the boundaries' last node is not the edge_line recolour"
     );
     assert_eq!(
         colour_node(&StainGraph::new()),
         None,
-        "the backbone has a colour node"
+        "OUT alone has a node feeding it"
     );
 }
 
@@ -409,7 +412,7 @@ mod view_occupants {
         ids.dedup();
         ids.into_iter()
             .filter_map(|id| g.node(id))
-            .filter(|n| n.kind == NodeKind::Colour)
+            .filter(|n| n.kind == NodeKind::Map)
             .map(|n| n.occupant.clone())
             .collect()
     }

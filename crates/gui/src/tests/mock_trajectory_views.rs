@@ -792,3 +792,94 @@ fn mock_trajectory_views_draw_through_their_views() {
         assert!(near(dot[0], flat))
     });
 }
+
+/// `sphere_unwrap_agree`: a point picked on the 3D sphere, read back to its `(θ, φ)`, lands where the unwrapped view
+/// draws the same sample, for a path that crosses the equator (φ = π/2) at its signed `n`; and orbiting leaves the stored
+/// path as it was. Criteria, before the run: every point's unwrapped place from the sphere's `n` is within 1e-6 of the
+/// place of the sample itself; the path's φ goes below π/2, to π/2, above π/2, and its unwrapped height crosses the
+/// middle. Control: a path folded at the equator (the canonical representative's `|n₂|`) never goes above it.
+fn check_unwrap_agrees(path: &[[f64; 2]]) {
+    let rect = Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(200.0, 200.0));
+    let mut orbit = Orbit::default();
+    orbit.turn(55.0, -20.0);
+    let before = path.to_vec();
+    for p in path {
+        let n = on_sphere(*p);
+        let back = [
+            n[1].atan2(n[0]).rem_euclid(std::f64::consts::TAU),
+            n[2].acos(),
+        ];
+        let (a, b) = (unwrapped_point(rect, *p), unwrapped_point(rect, back));
+        assert!(
+            (a.x - b.x).abs() < 1e-3 && (a.y - b.y).abs() < 1e-3,
+            "the sphere's n and the unwrap disagree: {a:?} against {b:?}"
+        );
+        // Turning the view reads the data, never changes it.
+        let _ = view_at(n, orbit.yaw, orbit.pitch);
+    }
+    assert_eq!(path, before, "orbiting changed the stored path");
+    let half = std::f64::consts::FRAC_PI_2;
+    let heights: Vec<f64> = path
+        .iter()
+        .map(|p| unwrapped_point(rect, *p).y as f64)
+        .collect();
+    assert!(
+        path[0][1] < half - 0.05
+            && (path[1][1] - half).abs() < 1e-9
+            && path[2][1] > half + 0.05
+            && heights[0] < 100.0
+            && heights[2] > 100.0,
+        "the path does not cross the equator at its signed n: {path:?}"
+    );
+}
+
+#[test]
+fn sphere_unwrap_agree() {
+    let path = [[1.0, 1.2], [1.1, std::f64::consts::FRAC_PI_2], [1.2, 1.9]];
+    check_unwrap_agrees(&path);
+    let folded: Vec<[f64; 2]> = path
+        .iter()
+        .map(|[t, f]| {
+            let half = std::f64::consts::FRAC_PI_2;
+            [*t, half - (half - f).abs()]
+        })
+        .collect();
+    rejects("a path folded at the equator", || {
+        check_unwrap_agrees(&folded)
+    });
+}
+
+/// `trajectory_summary_ftle_provisional`: a shown FTLE carries "provisional" while the calibration is unconfirmed, and
+/// only then. Controls: the surface without the mark, and the mark still shown once the values are recorded.
+fn check_provisional(confirmed_by: Option<&str>, expect_mark: bool) {
+    let mut s = crate::mock::sample::sample(
+        &mock_app().snapshot().sim.plane.clone(),
+        [0.4, 0.6],
+        0.0,
+        crate::mock::MOCK_T_MAX,
+    );
+    s.ftle = Some(0.05);
+    let text = trajectory::summary_with(&s, confirmed_by);
+    assert_eq!(
+        text.contains("provisional"),
+        expect_mark,
+        "the summary's FTLE: {text}"
+    );
+    s.ftle = None;
+    assert!(
+        !trajectory::summary_with(&s, confirmed_by).contains("provisional"),
+        "a dash carries no mark"
+    );
+}
+
+#[test]
+fn trajectory_summary_ftle_provisional() {
+    check_provisional(None, true);
+    check_provisional(Some("recorded"), false);
+    rejects("the mark expected once confirmed", || {
+        check_provisional(Some("recorded"), true)
+    });
+    rejects("no mark expected while unconfirmed", || {
+        check_provisional(None, false)
+    });
+}

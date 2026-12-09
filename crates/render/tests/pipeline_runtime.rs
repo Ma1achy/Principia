@@ -57,7 +57,7 @@ fn flat(rgb: [f32; 3]) -> String {
 
 /// A post occupant scaling its colour by `k`.
 fn scale(k: f32) -> String {
-    format!("fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {{ return rgb * {k:?}; }}")
+    format!("fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {{ return rgb * {k:?}; }}")
 }
 
 /// A colour occupant with a syntax error in its body.
@@ -65,7 +65,7 @@ const BROKEN_COLOUR: &str =
     "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(0.5 0.5, 0.5); }";
 
 /// A post occupant with a syntax error in its body.
-const BROKEN_POST: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * ; }";
+const BROKEN_POST: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * ; }";
 
 fn node(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
     Node {
@@ -79,7 +79,7 @@ fn node(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
 fn graph(colour: &str) -> Vec<Node> {
     vec![
         node(Kind::Source, Occupant::Field("ftle".into()), &[]),
-        node(Kind::Colour, Occupant::Custom(colour.into()), &[Some(0)]),
+        node(Kind::Map, Occupant::Custom(colour.into()), &[Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("pass_through".into()),
@@ -93,7 +93,11 @@ fn graph(colour: &str) -> Vec<Node> {
 fn graph_post(colour: &str, post: &str) -> Vec<Node> {
     let mut g = graph(colour);
     g.pop();
-    g.push(node(Kind::Post, Occupant::Custom(post.into()), &[Some(2)]));
+    g.push(node(
+        Kind::Map,
+        Occupant::Custom(post.into()),
+        &[Some(2), Some(0)],
+    ));
     g.push(node(Kind::Out, Occupant::None, &[Some(3)]));
     g
 }
@@ -460,8 +464,8 @@ negative_control!(
 fn reordered(colour: &str) -> Vec<Node> {
     vec![
         node(Kind::Source, Occupant::Field("ftle".into()), &[]),
-        node(Kind::Colour, Occupant::Custom(colour.into()), &[Some(0)]),
-        node(Kind::Brightness, Occupant::None, &[None]),
+        node(Kind::Map, Occupant::Custom(colour.into()), &[Some(0)]),
+        node(Kind::Map, Occupant::None, &[None]),
         node(
             Kind::Combiner,
             Occupant::Named("pass_through".into()),
@@ -970,7 +974,7 @@ fn check_hit_params(edit: bool) {
     let compiled = Arc::clone(r.rl.cache().current().expect("compiled"));
 
     // An unwired brightness first: every node at another index, under another key.
-    let mut second = vec![node(Kind::Brightness, Occupant::None, &[None])];
+    let mut second = vec![node(Kind::Map, Occupant::None, &[None])];
     second.extend(graph(GAIN_COLOUR).into_iter().map(|mut n| {
         n.inputs = n.inputs.iter().map(|i| i.map(|j| j + 1)).collect();
         n
@@ -1270,7 +1274,8 @@ fn check_unexplained(post_new: &str) {
              fn colour(ctx: Ctx) -> vec3<f32> {{ handles_validity(); return vec3<f32>(0.5, 0.25, 0.125) * helper(); }}"
         )
     };
-    let post_old = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * n1_helper(); }";
+    let post_old =
+        "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * n1_helper(); }";
     r.request(&graph_post(&colour("f32", "1.0"), post_old));
     let previous = Arc::clone(r.rl.cache().current().expect("compiled"));
     assert_all(&r.frame(), [0.5, 0.25, 0.125], "the first stain");
@@ -1296,7 +1301,7 @@ fn check_unexplained(post_new: &str) {
 #[test]
 fn node_failure_isolation_unexplained_failure_keeps_the_pipeline() {
     check_unexplained(
-        "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * f32(n1_helper()); }",
+        "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * f32(n1_helper()); }",
     );
 }
 
@@ -1305,7 +1310,7 @@ negative_control!(
     "a post valid with the new colour compiles whole",
     expected = "no stain error",
     check_unexplained(
-        "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * n1_helper(); }"
+        "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * n1_helper(); }"
     )
 );
 
@@ -2081,19 +2086,19 @@ mod runtime_cache {
     }
 
     fn post_mul(k: f32) -> String {
-        format!("fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {{ return rgb * {k:?}; }}")
+        format!("fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {{ return rgb * {k:?}; }}")
     }
 
     fn post_add(o: f32) -> String {
         format!(
-            "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {{ return rgb + vec3<f32>({o:?}); }}"
+            "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {{ return rgb + vec3<f32>({o:?}); }}"
         )
     }
 
     /// Syntax errors: a missing comma, a missing operand.
     const BAD_COLOUR: &str =
         "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(0.1, 0.2 0.3); }";
-    const BAD_POST: &str = "fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb + ; }";
+    const BAD_POST: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb + ; }";
 
     fn n(kind: Kind, occupant: Occupant, inputs: &[Option<usize>]) -> Node {
         Node {
@@ -2107,7 +2112,7 @@ mod runtime_cache {
     fn chain(field: &str, colour: &str, posts: &[&str]) -> Vec<Node> {
         let mut g = vec![
             n(Kind::Source, Occupant::Field(field.into()), &[]),
-            n(Kind::Colour, Occupant::Custom(colour.into()), &[Some(0)]),
+            n(Kind::Map, Occupant::Custom(colour.into()), &[Some(0)]),
             n(
                 Kind::Combiner,
                 Occupant::Named("pass_through".into()),
@@ -2116,7 +2121,11 @@ mod runtime_cache {
         ];
         for p in posts {
             let prev = g.len() - 1;
-            g.push(n(Kind::Post, Occupant::Custom((*p).into()), &[Some(prev)]));
+            g.push(n(
+                Kind::Map,
+                Occupant::Custom((*p).into()),
+                &[Some(prev), Some(0)],
+            ));
         }
         let prev = g.len() - 1;
         g.push(n(Kind::Out, Occupant::None, &[Some(prev)]));
@@ -2894,7 +2903,7 @@ mod shared_pipeline_params {
     fn graph(colour: &str) -> Vec<Node> {
         vec![
             n(Kind::Source, Occupant::Field("ftle".into()), &[]),
-            n(Kind::Colour, Occupant::Custom(colour.into()), &[Some(0)]),
+            n(Kind::Map, Occupant::Custom(colour.into()), &[Some(0)]),
             n(
                 Kind::Combiner,
                 Occupant::Named("pass_through".into()),

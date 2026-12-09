@@ -20,7 +20,7 @@ mod old_ramp;
 use ledger::constants::{DIVERGING_X0, LOG_FLOORS};
 use ledger::gen::numeric::{cyclic_period, End};
 use ledger::schema::{Bound, Declaration, Entry, Range, Scale};
-use render::assemble::{Kind, Node, Occupant, Stain, Tier};
+use render::assemble::{self, Kind, Node, Occupant, PortType, Shape, Stain, Tier};
 use render::codegen::Slot;
 use render::colour::combine::{combine, Combiner, LRange};
 use render::colour::defaults::{self, DefaultRamp, Resolve, Role};
@@ -1189,11 +1189,12 @@ fn ramp_stain(ramp: &FieldRamp, post: bool) -> Stain {
         &ramp.map,
         Map::Ramp(r) if !matches!(**r, Ramp::Lut(_))
     );
-    let (kind, occupant) = if node {
-        ramp.occupant()
+    let occupant = if node {
+        ramp.occupant().1
     } else {
-        old_ramp::occupant(ramp)
+        old_ramp::occupant(ramp).1
     };
+    let kind = ramp.slot().shape();
     let post = (post && ramp.slot() == Slot::Brightness).then(|| {
         if node {
             ramp.style_post()
@@ -1309,7 +1310,7 @@ fn check_either_role(h: &GpuHarness, post: bool) {
         defaults::field_ramp(&e, Slot::Brightness, &r).unwrap_or_else(|why| panic!("{why}"));
     assert_eq!(bright.map, Map::Lightness);
     assert!(
-        bright.wgsl().contains("fn brightness(ctx: Ctx) -> f32 {"),
+        bright.wgsl().contains("fn value(ctx: Ctx) -> f32 {"),
         "{}",
         bright.wgsl()
     );
@@ -1937,12 +1938,12 @@ fn check_every_kind(edit: impl Fn(String) -> String) {
                         r.name()
                     );
                 }
-                let (kind, _) = old_ramp::occupant(&ramp);
+                let kind = ramp.slot().shape();
                 let occupant = Occupant::Custom(edit(text));
                 let stain = custom_stain(
                     kind,
                     occupant,
-                    (kind == Kind::Brightness).then(|| old_ramp::style_post(&ramp)),
+                    (kind == Shape::Value).then(|| old_ramp::style_post(&ramp)),
                 );
                 render::assemble::assemble(&stain, Tier::FULL).unwrap_or_else(|e| {
                     panic!(
@@ -1956,16 +1957,38 @@ fn check_every_kind(edit: impl Fn(String) -> String) {
     }
 }
 
-/// The stain of a colour or brightness `occupant` of `kind`, with `post` after Replace-L.
-fn custom_stain(kind: Kind, occupant: Occupant, post: Option<String>) -> Stain {
+/// The recolour node of `text`, fed by node `from`'s colour and the zero source (0) at each field in-port.
+fn recolour_node(text: String, from: usize) -> Node {
+    let occupant = Occupant::Custom(text);
+    let d = assemble::declaration(Kind::Map, &occupant).unwrap_or_else(|e| panic!("{e}"));
+    let shape = assemble::occupant_shape(Kind::Map, &occupant).unwrap_or_else(|e| panic!("{e}"));
+    let inputs = assemble::in_ports(Kind::Map, shape, &d, 0)
+        .iter()
+        .map(|p| Some(if *p == PortType::Vec3 { from } else { 0 }))
+        .collect();
+    Node {
+        kind: Kind::Map,
+        occupant,
+        inputs,
+    }
+}
+
+/// The stain of a colour or value `occupant` of the shape `shape`, with `post` after Replace-L. A shape that is
+/// neither is put in a node of its own kind, which refuses a ramp's text.
+fn custom_stain(shape: Shape, occupant: Occupant, post: Option<String>) -> Stain {
     let node = |kind, occupant, inputs: Vec<Option<usize>>| Node {
         kind,
         occupant,
         inputs,
     };
-    let (colour, brightness) = match kind {
-        Kind::Colour => (occupant, Occupant::None),
-        _ => (Occupant::None, occupant),
+    let (colour, brightness) = match shape {
+        Shape::Colour => (occupant, Occupant::None),
+        _ => (Occupant::Custom("fn colour(ctx: Ctx) -> vec3<f32> {\n    handles_validity();\n    return vec3<f32>(1.0);\n}\n".to_owned()), occupant),
+    };
+    let value_kind = if shape == Shape::Colour {
+        Kind::Map
+    } else {
+        shape.kind()
     };
     let mut nodes = vec![
         node(
@@ -1973,8 +1996,8 @@ fn custom_stain(kind: Kind, occupant: Occupant, post: Option<String>) -> Stain {
             Occupant::Custom(ZERO_SOURCE.to_owned()),
             vec![],
         ),
-        node(Kind::Colour, colour, vec![Some(0)]),
-        node(Kind::Brightness, brightness, vec![Some(0)]),
+        node(Kind::Map, colour, vec![Some(0)]),
+        node(value_kind, brightness, vec![Some(0)]),
         node(
             Kind::Combiner,
             Occupant::Named("replace_l".into()),
@@ -1983,7 +2006,7 @@ fn custom_stain(kind: Kind, occupant: Occupant, post: Option<String>) -> Stain {
     ];
     let last = match post {
         Some(p) => {
-            nodes.push(node(Kind::Post, Occupant::Custom(p), vec![Some(3)]));
+            nodes.push(recolour_node(p, 3));
             4
         }
         None => 3,
@@ -2008,7 +2031,7 @@ mod compaction_forms {
     use ledger::constants::{DIVERGING_X0, LOG_FLOORS};
     use ledger::gen;
     use ledger::schema::{Entry, FieldType, Scale};
-    use render::assemble::{Kind, Node, Occupant, Stain, Tier};
+    use render::assemble::{Kind, Node, Occupant, Shape, Stain, Tier};
     use render::codegen::Slot;
     use render::colour::defaults::{self, Resolve};
     use render::colour::field_ramp::{
@@ -2470,16 +2493,22 @@ mod compaction_forms {
             .expect("closure_min has a display floor")
     }
 
-    /// The stain of `occupant` in `kind`'s slot (the other slot None), Replace-L, and `post` after it, if any.
-    fn stain(kind: Kind, occupant: Occupant, post: Option<String>) -> Result<Stain, String> {
+    /// The stain of `occupant` in the slot `shape` names (the other slot None), Replace-L, and `post` after it, if
+    /// any. A shape that is neither colour nor value is put in a node of its own kind, which refuses a ramp's text.
+    fn stain(shape: Shape, occupant: Occupant, post: Option<String>) -> Result<Stain, String> {
         let node = |kind, occupant, inputs: Vec<Option<usize>>| Node {
             kind,
             occupant,
             inputs,
         };
-        let (colour, brightness) = match kind {
-            Kind::Colour => (occupant, Occupant::None),
-            _ => (Occupant::None, occupant),
+        let (colour, brightness) = match shape {
+            Shape::Colour => (occupant, Occupant::None),
+            _ => (Occupant::Custom("fn colour(ctx: Ctx) -> vec3<f32> {\n    handles_validity();\n    return vec3<f32>(1.0);\n}\n".to_owned()), occupant),
+        };
+        let value_kind = if shape == Shape::Colour {
+            Kind::Map
+        } else {
+            shape.kind()
         };
         let mut nodes = vec![
             node(
@@ -2487,8 +2516,8 @@ mod compaction_forms {
                 Occupant::Custom(ZERO_SOURCE.to_owned()),
                 vec![],
             ),
-            node(Kind::Colour, colour, vec![Some(0)]),
-            node(Kind::Brightness, brightness, vec![Some(0)]),
+            node(Kind::Map, colour, vec![Some(0)]),
+            node(value_kind, brightness, vec![Some(0)]),
             node(
                 Kind::Combiner,
                 Occupant::Named("replace_l".into()),
@@ -2497,7 +2526,7 @@ mod compaction_forms {
         ];
         let mut last = 3;
         if let Some(p) = post {
-            nodes.push(node(Kind::Post, Occupant::Custom(p), vec![Some(3)]));
+            nodes.push(super::recolour_node(p, 3));
             last = 4;
         }
         nodes.push(node(Kind::Out, Occupant::None, vec![Some(last)]));
@@ -2573,7 +2602,8 @@ mod compaction_forms {
         for (i, v) in SENTINEL_VALUES.into_iter().enumerate() {
             s.set.sample(i as u32).closure_min(v);
         }
-        let (kind, occupant) = ramp.occupant();
+        let occupant = ramp.occupant().1;
+        let kind = ramp.slot().shape();
         let image = render(
             h,
             &s,
@@ -2859,7 +2889,8 @@ mod compaction_forms {
             horizon_steps: s.context.horizon_steps,
         };
         let draw = |r: &FieldRamp| {
-            let (kind, occupant) = r.occupant();
+            let occupant = r.occupant().1;
+            let kind = r.slot().shape();
             render_stain(
                 h.device(),
                 h.queue(),
@@ -3034,7 +3065,8 @@ mod compaction_forms {
             "the sim buffer does not read back as uploaded"
         );
         let frame = |rl: &mut RenderLoop, r: &FieldRamp| -> Vec<u8> {
-            let (kind, occupant) = r.occupant();
+            let occupant = r.occupant().1;
+            let kind = r.slot().shape();
             let st = stain(kind, occupant, None).unwrap_or_else(|e| panic!("{e}"));
             let keys: Vec<u64> = (0..st.nodes().len() as u64).collect();
             rl.cache()
@@ -3097,11 +3129,13 @@ mod compaction_forms {
         let bright = FieldRamp::new(field, lin, Map::Lightness);
         let n = s.set.grid().sample_count();
         for (ramp, what) in [(&colour, "colour"), (&bright, "brightness")] {
-            let (kind, occupant) = ramp.occupant();
-            let kind = match (swap, kind) {
+            let occupant = ramp.occupant().1;
+            // A ramp's text in a node of a kind that does not take its function: a node takes the functions of its
+            // own kind alone, so the colour is put in a combiner.
+            let kind = match (swap, ramp.slot().shape()) {
                 (false, k) => k,
-                (true, Kind::Colour) => Kind::Brightness,
-                (true, _) => Kind::Colour,
+                (true, Shape::Colour) => Shape::Combine,
+                (true, _) => Shape::Colour,
             };
             let image = stain(kind, edited(occupant, edit), None)
                 .and_then(|st| render(h, &s, &st))
@@ -3176,8 +3210,8 @@ mod compaction_forms {
                     slot,
                     "`{name}`'s ramp is not for the {slot:?} slot"
                 );
-                let (kind, occupant) = r.occupant();
-                stain(kind, occupant, None)
+                let occupant = r.occupant().1;
+                stain(r.slot().shape(), occupant, None)
                     .and_then(|st| render(h, &s, &st))
                     .unwrap_or_else(|e| {
                         panic!("`{name}` in {slot:?} did not compile and render: {e}")
@@ -3282,5 +3316,512 @@ mod compaction_forms {
             "fn ramp_lerp(t: f32, c0: vec3<f32>, c1: vec3<f32>) -> vec3<f32> { return mix(c0, c1, clamp(t, 0.0, 1.0)); }
     fn ramp_diverging(t: f32, lo: vec3<f32>, mid: vec3<f32>, hi: vec3<f32>) -> vec3<f32> { return mix(lo, hi, clamp(t, 0.0, 1.0)); }"
         )
+    );
+}
+
+// ── stain_lib.wgsl: the functions generated stain code calls by name ─────────────────────────────────────────────
+
+pub(crate) mod stain_lib {
+    use super::*;
+    use render::colour::stain_lib::{self as twin, Curve, WGSL as LIB};
+
+    /// `text` with `from` replaced by `to`, the mutation of a control.
+    #[cfg_attr(not(feature = "controls"), allow(dead_code))]
+    pub(crate) fn mutated(text: &str, from: &str, to: &str) -> String {
+        assert!(
+            text.contains(from),
+            "the mutation's target `{from}` is not in the WGSL"
+        );
+        text.replace(from, to)
+    }
+
+    /// Words per case in [`ENTRY`]: the widest call, a 12-site blend, takes 12·3 + 12·3 + 8.
+    const STRIDE: usize = 96;
+    const WIDTH: usize = 64;
+
+    const ENTRY: &str = r"
+@group(2) @binding(0) var<storage, read> cases: array<u32>;
+
+fn arg(i: u32, k: u32) -> f32 { return bitcast<f32>(cases[i * 96u + k]); }
+fn v3(i: u32, k: u32) -> vec3<f32> { return vec3<f32>(arg(i, k), arg(i, k + 1u), arg(i, k + 2u)); }
+
+@fragment
+fn t_lib(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
+    let i = u32(pos.y) * 64u + u32(pos.x);
+    var out = vec4<f32>(0.0);
+    BODY
+    return bitcast<vec4<u32>>(out);
+}
+";
+
+    /// Each case, a row of f32 arguments read by `arg(i, k)`, through `body` after the prelude, the colour maps, the
+    /// presentation layer, the compactions, the ramps and `lib`: `out`, four f32.
+    pub(crate) fn eval(h: &GpuHarness, lib: &str, body: &str, cases: &[Vec<f32>]) -> Vec<[f32; 4]> {
+        let module = format!(
+            "{}\n{}\n{}\n{COMPACTION_WGSL}\n{RAMP_WGSL}\n{lib}\n{}",
+            ledger::gen::prelude::wgsl(Tier::FULL),
+            include_str!("../shaders/wgsl/lib/colour_space.wgsl"),
+            include_str!("../shaders/wgsl/lib/present.wgsl"),
+            ENTRY.replace("BODY", body)
+        );
+        let rows = cases.len().div_ceil(WIDTH);
+        let mut words = Vec::new();
+        for c in cases {
+            assert!(c.len() <= STRIDE);
+            words.extend(c.iter().map(|x| x.to_bits()));
+            words.extend(std::iter::repeat_n(0, STRIDE - c.len()));
+        }
+        words.resize(rows * WIDTH * STRIDE, 0);
+        let kernel = h
+            .fragment(
+                &module,
+                "t_lib",
+                &[&[], &[], &[BindingKind::Storage]],
+                WIDTH as u32,
+                rows as u32,
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        let pixels = kernel
+            .draw(&[&[], &[], &[&words]])
+            .unwrap_or_else(|e| panic!("{e}"));
+        pixels[..cases.len()]
+            .iter()
+            .map(|p| p.map(f32::from_bits))
+            .collect()
+    }
+
+    // ── The compaction curves ────────────────────────────────────────────────────────────────────────────────
+
+    const CURVES: [Curve; 5] = [
+        Curve::Lin,
+        Curve::Log,
+        Curve::Cyclic,
+        Curve::Diverging,
+        Curve::Flag,
+    ];
+
+    const COMPACT_BODY: &str = r"
+    let x = arg(i, 0u); let lo = arg(i, 1u); let hi = arg(i, 2u); let sc = arg(i, 3u);
+    switch u32(arg(i, 4u)) {
+        case 0u: { out = vec4<f32>(stain_compact_lin(x, lo, hi, sc), range_norm(x, lo, hi, false, vec2<f32>(0.0)), 0.0, 0.0); }
+        case 1u: { out = vec4<f32>(stain_compact_log(x, lo, hi, sc), compact_log(x, sc), 0.0, 0.0); }
+        case 2u: { out = vec4<f32>(stain_compact_cyclic(x, lo, hi, sc), compact_cyclic(x, sc), 0.0, 0.0); }
+        case 3u: { out = vec4<f32>(stain_compact_diverging(x, lo, hi, sc), compact_symlog(x, sc), 0.0, 0.0); }
+        default: { out = vec4<f32>(stain_compact_flag(x, lo, hi, sc), compact_flag(x), 0.0, 0.0); }
+    }
+";
+
+    /// Pass criterion, written before the run: each `stain_compact_*` equals, bit for bit, the shipped form it wraps
+    /// (so nothing shipped changed), and is within 1e-6 (`lin`) or `FORM_BOUND` (the rest, WGSL's `log` accuracy) of
+    /// its f64 twin, `cyclic` modulo its wrap, `flag` exactly.
+    fn check_compact(lib: &str) {
+        let (lo, hi, scale) = (0.5f32, 4.0f32, 0.25f32);
+        let xs = [
+            -1e3f32, -5.0, -1.0, -0.1, -0.0, 0.0, 1e-6, 0.1, 0.5, 1.0, 2.0, 3.99, 7.0, 1e3,
+        ];
+        let mut cases = Vec::new();
+        for op in 0..CURVES.len() {
+            for &x in &xs {
+                cases.push(vec![x, lo, hi, scale, op as f32]);
+            }
+        }
+        let got = eval(&gpu(), lib, COMPACT_BODY, &cases);
+        for (c, g) in cases.iter().zip(&got) {
+            let curve = CURVES[c[4] as usize];
+            assert_eq!(
+                g[0].to_bits(),
+                g[1].to_bits(),
+                "{curve:?} at x = {}: the wrapper's {} is not the shipped form's {}",
+                c[0],
+                g[0],
+                g[1]
+            );
+            let want = twin::compact(curve, c[0].into(), lo.into(), hi.into(), scale.into());
+            let mut d = (f64::from(g[0]) - want).abs();
+            if curve == Curve::Cyclic {
+                d = d.min(1.0 - d);
+            }
+            let bound = match curve {
+                Curve::Lin => 1e-6,
+                Curve::Flag => 0.0,
+                _ => FORM_BOUND,
+            };
+            assert!(
+                d <= bound,
+                "{curve:?} at x = {}: the GPU's {} is not the twin's {want} within {bound}",
+                c[0],
+                g[0]
+            );
+        }
+    }
+
+    #[test]
+    fn stain_compact_curves_match_the_shipped_forms_and_twins() {
+        check_compact(LIB);
+    }
+
+    negative_control!(
+        stain_compact_curves_match_the_shipped_forms_and_twins,
+        "a wrapper that passes the shipped log a different scale is no longer the shipped form",
+        expected = "is not the shipped form's",
+        check_compact(&mutated(
+            LIB,
+            "{ return compact_log(x, scale); }",
+            "{ return compact_log(x, scale * 1.01); }"
+        ))
+    );
+
+    /// Pass criterion: `lin`, `log`, `diverging` and `flag` never decrease as x rises, to 1e-6 (f32 rounding of the
+    /// log), and stay in [0, 1]; `cyclic` is exempt, it wraps.
+    fn check_monotone_curves(lib: &str) {
+        let xs: Vec<f32> = (0..400).map(|k| -4.0 + k as f32 * 0.03).collect();
+        for curve in [Curve::Lin, Curve::Log, Curve::Diverging, Curve::Flag] {
+            let op = CURVES.iter().position(|&c| c == curve).unwrap() as f32;
+            let cases: Vec<Vec<f32>> = xs.iter().map(|&x| vec![x, -2.0, 6.0, 0.5, op]).collect();
+            let got = eval(&gpu(), lib, COMPACT_BODY, &cases);
+            for k in 1..got.len() {
+                assert!(
+                    got[k][0] >= got[k - 1][0] - 1e-6,
+                    "{curve:?} is not monotone: {} at x = {} then {} at x = {}",
+                    got[k - 1][0],
+                    xs[k - 1],
+                    got[k][0],
+                    xs[k]
+                );
+            }
+            assert!(
+                got.iter().all(|g| (0.0..=1.0).contains(&g[0])),
+                "{curve:?} leaves [0, 1]"
+            );
+        }
+    }
+
+    #[test]
+    fn stain_compact_curves_are_monotone() {
+        check_monotone_curves(LIB);
+    }
+
+    negative_control!(
+        stain_compact_curves_are_monotone,
+        "a reversed diverging curve is not monotone",
+        expected = "is not monotone",
+        check_monotone_curves(&mutated(
+            LIB,
+            "{ return compact_symlog(x, scale); }",
+            "{ return 1.0 - compact_symlog(x, scale); }"
+        ))
+    );
+
+    // ── gradient ─────────────────────────────────────────────────────────────────────────────────────────────
+
+    const STOPS: [[f64; 4]; 5] = [
+        [0.1, 0.9, 0.1, 0.1],
+        [0.3, 0.1, 0.8, 0.1],
+        [0.3, 0.2, 0.2, 0.9],
+        [0.7, 0.9, 0.9, 0.2],
+        [0.9, 0.0, 0.0, 0.0],
+    ];
+
+    const GRADIENT_BODY: &str = r"
+    var stops: array<vec4<f32>, 8>;
+    let n = u32(arg(i, 1u));
+    for (var k = 0u; k < 8u; k++) { stops[k] = vec4<f32>(arg(i, 2u + 4u * k), arg(i, 3u + 4u * k), arg(i, 4u + 4u * k), arg(i, 5u + 4u * k)); }
+    out = vec4<f32>(gradient(stops, n, arg(i, 0u)), 0.0);
+";
+
+    fn gradient_case(t: f32, stops: &[[f64; 4]]) -> Vec<f32> {
+        let mut c = vec![t, stops.len() as f32];
+        for s in stops {
+            c.extend(s.map(|v| v as f32));
+        }
+        c
+    }
+
+    /// Pass criterion: at each stop's offset the colour is that stop's, within 1e-6 (the two stops sharing 0.3 make a
+    /// step, the earlier one's colour at the offset); before the first and after the last the end colours; everywhere
+    /// the GPU is within 1e-6 of the twin.
+    fn check_gradient(lib: &str) {
+        let ts: Vec<f32> = (-2..=22).map(|k| k as f32 * 0.05).collect();
+        let mut cases: Vec<Vec<f32>> = ts.iter().map(|&t| gradient_case(t, &STOPS)).collect();
+        let stop_at = cases.len();
+        cases.extend([0.1f32, 0.3, 0.7, 0.9].map(|t| gradient_case(t, &STOPS)));
+        let got = eval(&gpu(), lib, GRADIENT_BODY, &cases);
+        // The offsets the GPU compares are f32, so the twin gets those, not the f64 nearest.
+        let stops32 = STOPS.map(|s| s.map(|v| f64::from(v as f32)));
+        for (c, g) in cases.iter().zip(&got) {
+            let want = twin::gradient(&stops32, f64::from(c[0]));
+            for k in 0..3 {
+                assert!(
+                    (f64::from(g[k]) - want[k]).abs() <= 1e-6,
+                    "gradient at t = {}: the GPU's {:?} is not the twin's {want:?}",
+                    c[0],
+                    &g[..3]
+                );
+            }
+        }
+        let at_stops = [
+            [0.9, 0.1, 0.1],
+            [0.1, 0.8, 0.1],
+            [0.9, 0.9, 0.2],
+            [0.0, 0.0, 0.0],
+        ];
+        for (j, want) in at_stops.iter().enumerate() {
+            for k in 0..3 {
+                assert!(
+                    (f64::from(got[stop_at + j][k]) - want[k]).abs() <= 1e-6,
+                    "gradient at stop {j}: {:?} is not the stop's colour {want:?}",
+                    &got[stop_at + j][..3]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn stain_gradient_hits_its_stops_and_matches_the_twin() {
+        check_gradient(LIB);
+    }
+
+    negative_control!(
+        stain_gradient_hits_its_stops_and_matches_the_twin,
+        "a mix that stops short of the next stop misses the stop's colour",
+        expected = "gradient at t =",
+        check_gradient(&mutated(
+            LIB,
+            "(t - s[i].x) / select(span, 1.0, span == 0.0))",
+            "0.9 * (t - s[i].x) / select(span, 1.0, span == 0.0))"
+        ))
+    );
+
+    // ── monotone_cubic ───────────────────────────────────────────────────────────────────────────────────────
+
+    /// A flat-steep-flat curve strictly inside (0, 1), so the final clamp hides no overshoot: the middle tangent is
+    /// the mean of slopes 0.1 and 7, 35 times the first segment's slope.
+    const STEEP: [[f64; 2]; 4] = [[0.0, 0.3], [0.5, 0.35], [0.55, 0.7], [1.0, 0.75]];
+    const GAMMA: [[f64; 2]; 5] = [
+        [0.0, 0.0],
+        [0.25, 0.434_388_85],
+        [0.5, 0.659_753_96],
+        [0.75, 0.841_023_9],
+        [1.0, 1.0],
+    ];
+
+    const CUBIC_BODY: &str = r"
+    var pts: array<vec2<f32>, 8>;
+    let n = u32(arg(i, 1u));
+    for (var k = 0u; k < 8u; k++) { pts[k] = vec2<f32>(arg(i, 2u + 2u * k), arg(i, 3u + 2u * k)); }
+    out = vec4<f32>(monotone_cubic(pts, n, arg(i, 0u)), 0.0, 0.0, 0.0);
+";
+
+    fn cubic_case(t: f64, pts: &[[f64; 2]]) -> Vec<f32> {
+        let mut c = vec![t as f32, pts.len() as f32];
+        for p in pts {
+            c.extend(p.map(|v| v as f32));
+        }
+        c
+    }
+
+    /// Pass criterion: the GPU is within 1e-5 of the twin; it passes through every point within 1e-6; and on each
+    /// segment it stays between that segment's end values, to 1e-5 (f32 rounding), at 200 samples a segment.
+    fn check_monotone_cubic(lib: &str) {
+        for pts in [&STEEP[..], &GAMMA[..]] {
+            let mut ts = Vec::new();
+            for w in pts.windows(2) {
+                for k in 0..200 {
+                    ts.push((
+                        w[0][0],
+                        w[1][0],
+                        w[0][0] + (w[1][0] - w[0][0]) * f64::from(k) / 200.0,
+                    ));
+                }
+            }
+            let mut cases: Vec<Vec<f32>> = ts.iter().map(|t| cubic_case(t.2, pts)).collect();
+            let knots_at = cases.len();
+            cases.extend(pts.iter().map(|p| cubic_case(p[0], pts)));
+            let got = eval(&gpu(), lib, CUBIC_BODY, &cases);
+            for (&(a, b, t), g) in ts.iter().zip(&got) {
+                let y = f64::from(g[0]);
+                let ends: Vec<f64> = pts
+                    .iter()
+                    .filter(|p| p[0] == a || p[0] == b)
+                    .map(|p| p[1])
+                    .collect();
+                let (lo, hi) = (
+                    ends.iter().copied().fold(f64::MAX, f64::min),
+                    ends.iter().copied().fold(f64::MIN, f64::max),
+                );
+                assert!(
+                    y >= lo - 1e-5 && y <= hi + 1e-5,
+                    "monotone_cubic overshoots at t = {t}: {y} is outside [{lo}, {hi}]"
+                );
+            }
+            for (&(_, _, t), g) in ts.iter().zip(&got) {
+                let y = f64::from(g[0]);
+                let want = twin::monotone_cubic(pts, f64::from(t as f32));
+                assert!(
+                    (y - want).abs() <= 1e-5,
+                    "monotone_cubic at t = {t}: the GPU's {y} is not the twin's {want}"
+                );
+            }
+            for (j, p) in pts.iter().enumerate() {
+                let y = f64::from(got[knots_at + j][0]);
+                assert!(
+                    (y - p[1]).abs() <= 1e-6,
+                    "monotone_cubic at its point {j}, t = {}: {y} is not {}",
+                    p[0],
+                    p[1]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn stain_monotone_cubic_passes_its_points_and_never_overshoots() {
+        check_monotone_cubic(LIB);
+    }
+
+    negative_control!(
+        stain_monotone_cubic_passes_its_points_and_never_overshoots,
+        "a cubic whose tangents are not limited overshoots the steep curve",
+        expected = "monotone_cubic overshoots",
+        check_monotone_cubic(&mutated(LIB, "if (h > 3.0) {", "if (h > 3000.0) {"))
+    );
+
+    // ── The invalid colour ───────────────────────────────────────────────────────────────────────────────────
+
+    const INVALID_BODY: &str = r"
+    let x = arg(i, 0u);
+    var c = vec3<f32>(-1.0);
+    if (!is_finite(x)) { c = invalid_colour(arg(i, 1u) != 0.0, v3(i, 2u)); }
+    out = vec4<f32>(c, select(0.0, 1.0, is_finite(x)));
+";
+
+    /// Pass criterion: a NaN, +∞ and −∞ (sent as bits) draw `INVALID_COLOUR`, #141418 decoded to linear, or the
+    /// override's colour where it is on, each channel within 1e-6; a finite value, the largest and the smallest
+    /// subnormal among them, is not drawn invalid.
+    fn check_invalid(lib: &str) {
+        let default = [0x14u8, 0x14, 0x18]
+            .map(|b| render::colour::space::srgb_to_linear(f64::from(b) / 255.0));
+        let over = [0.25f32, 0.5, 0.75];
+        let mut cases = Vec::new();
+        for x in [
+            f32::NAN,
+            f32::from_bits(0x7fa0_0001),
+            -f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            0.0,
+            1.0,
+            f32::MAX,
+            f32::from_bits(1),
+        ] {
+            for on in [0.0f32, 1.0] {
+                cases.push(vec![x, on, over[0], over[1], over[2]]);
+            }
+        }
+        let got = eval(&gpu(), lib, INVALID_BODY, &cases);
+        for (c, g) in cases.iter().zip(&got) {
+            let finite = c[0].is_finite();
+            if finite {
+                assert!(
+                    g[..3] == [-1.0; 3],
+                    "{} is finite and drew the invalid colour {:?}",
+                    c[0],
+                    &g[..3]
+                );
+                continue;
+            }
+            let want = if c[1] == 1.0 {
+                over.map(f64::from)
+            } else {
+                default
+            };
+            for k in 0..3 {
+                assert!(
+                    (f64::from(g[k]) - want[k]).abs() <= 1e-6,
+                    "bits {:#x}, override {}: the invalid colour drawn is {:?}, not {want:?}",
+                    c[0].to_bits(),
+                    c[1],
+                    &g[..3]
+                );
+            }
+            assert_eq!(
+                want,
+                twin::invalid_colour(c[1] == 1.0, over.map(f64::from)),
+                "the twin's invalid colour"
+            );
+        }
+    }
+
+    #[test]
+    fn stain_non_finite_input_draws_the_invalid_colour_or_its_override() {
+        check_invalid(LIB);
+    }
+
+    negative_control!(
+        stain_non_finite_input_draws_the_invalid_colour_or_its_override,
+        "an override that is read backwards draws the wrong colour",
+        expected = "the invalid colour drawn is",
+        check_invalid(&mutated(
+            LIB,
+            "select(INVALID_COLOUR, colour, override_on)",
+            "select(colour, INVALID_COLOUR, override_on)"
+        ))
+    );
+
+    // ── remap_measured ───────────────────────────────────────────────────────────────────────────────────────
+
+    const REMAP_BODY: &str = r"
+    out = vec4<f32>(remap_measured(vec2<f32>(arg(i, 0u), arg(i, 1u)), vec2<f32>(arg(i, 2u), arg(i, 3u)), vec2<f32>(arg(i, 4u), arg(i, 5u))), 0.0, 0.0);
+";
+
+    /// Pass criterion: each component is stretched over its own range, 0 at its low end and 1 at its high, clamped
+    /// beyond, a degenerate range 0, within 1e-6 of the twin.
+    fn check_remap(lib: &str) {
+        let (lo, hi) = ([-2.0f32, 10.0], [6.0f32, 10.0]);
+        let xs = [-5.0f32, -2.0, 0.0, 2.0, 6.0, 9.0, 10.0, 12.0];
+        let cases: Vec<Vec<f32>> = xs
+            .iter()
+            .flat_map(|&a| {
+                xs.iter()
+                    .map(move |&b| vec![a, b, lo[0], lo[1], hi[0], hi[1]])
+            })
+            .collect();
+        let got = eval(&gpu(), lib, REMAP_BODY, &cases);
+        for (c, g) in cases.iter().zip(&got) {
+            let want = twin::remap_measured(
+                [c[0].into(), c[1].into()],
+                lo.map(f64::from),
+                hi.map(f64::from),
+            );
+            for k in 0..2 {
+                assert!(
+                    (f64::from(g[k]) - want[k]).abs() <= 1e-6,
+                    "remap_measured of {:?}: component {k} is {}, not {}",
+                    &c[..2],
+                    g[k],
+                    want[k]
+                );
+            }
+        }
+        assert!(
+            got[xs.len()][0] == 0.0 && got[4 * xs.len()][0] == 1.0,
+            "remap_measured: the ends of the first component are not 0 and 1"
+        );
+    }
+
+    #[test]
+    fn stain_remap_measured_stretches_each_component_over_its_range() {
+        check_remap(LIB);
+    }
+
+    negative_control!(
+        stain_remap_measured_stretches_each_component_over_its_range,
+        "a second component stretched over the first's range is caught",
+        expected = "remap_measured of",
+        check_remap(&mutated(
+            LIB,
+            "range_norm(x.y, lo.y, hi.y, false",
+            "range_norm(x.y, lo.x, hi.x, false"
+        ))
     );
 }

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use render::assemble::{self, Kind, Node, Occupant, Stain};
+use render::assemble::{self, Kind, Node, Occupant, Shape, Stain};
 use render::registry::{self, RegistryError};
 use validation::negative_control;
 
@@ -33,21 +33,21 @@ const VIEW: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.5); }\
 
 // ── Every shipped source is named by its id ──────────────────────────────────────────────────────────────────────
 
-/// The id of the file a lookup gives `name` in `slot`.
+/// The id of the file a lookup gives `name` in a node of a kind.
 type Lookup<'a> = &'a dyn Fn(Kind, &str) -> Result<String, RegistryError>;
 
 /// The shipped lookup.
-fn shipped(slot: Kind, name: &str) -> Result<String, RegistryError> {
-    registry::named(slot, name).map(|e| e.id.clone())
+fn shipped(kind: Kind, name: &str) -> Result<String, RegistryError> {
+    registry::named(kind, name).map(|e| e.id.clone())
 }
 
-/// A lookup that ignored the name: the slot's first file.
+/// A lookup that ignored the name: the kind's first file.
 #[cfg(feature = "controls")]
-fn first_of_slot(slot: Kind, _: &str) -> Result<String, RegistryError> {
+fn first_of_slot(kind: Kind, _: &str) -> Result<String, RegistryError> {
     let entries = registry::registry().expect("the registry");
     Ok(entries
         .iter()
-        .find(|e| e.slot == slot)
+        .find(|e| e.slot.kind() == kind)
         .expect("a source")
         .id
         .clone())
@@ -58,9 +58,9 @@ fn first_of_slot(slot: Kind, _: &str) -> Result<String, RegistryError> {
 fn check_named(entries: &[registry::Entry], lookup: Lookup) {
     let mut count = 0;
     for e in entries {
-        let found = lookup(e.slot, e.name()).unwrap_or_else(|why| panic!("{}: {why}", e.id));
+        let found = lookup(e.slot.kind(), e.name()).unwrap_or_else(|why| panic!("{}: {why}", e.id));
         assert_eq!(found, e.id, "`{}` names another file", e.name());
-        let text = assemble::occupant_source(e.slot, &Occupant::Named(e.name().to_owned()))
+        let text = assemble::occupant_source(e.slot.kind(), &Occupant::Named(e.name().to_owned()))
             .unwrap_or_else(|why| panic!("{}: {why}", e.id));
         assert_eq!(text.as_deref(), Some(e.source.as_str()), "{}", e.id);
         count += 1;
@@ -77,7 +77,7 @@ fn every_shipped_source_is_named_by_its_id() {
 negative_control!(
     every_shipped_source_is_named_by_its_id,
     "a source the shipped table does not hold, as a second table would list one",
-    expected = "no colour source is named",
+    expected = "no map source is named",
     {
         let mut entries = registry::registry().expect("the registry");
         let e = entries
@@ -105,9 +105,9 @@ mod every_shipped_source_wrong_file {
 /// Each name no file gives its slot is refused, the refusal naming it, both when looked up and when a stain holds it.
 fn check_unknown_refused(lookup: Lookup) {
     for (kind, name) in [
-        (Kind::Colour, "no_such_source"),
+        (Kind::Map, "no_such_source"),
         (Kind::Combiner, "debug/generated/no_such_field"),
-        (Kind::Post, "multiply_"),
+        (Kind::Map, "multiply_"),
     ] {
         match lookup(kind, name) {
             Err(RegistryError::Unknown(k, n)) => assert_eq!((k, n.as_str()), (kind, name)),
@@ -121,20 +121,20 @@ fn check_unknown_refused(lookup: Lookup) {
             "the refusal does not name `{name}`: {why}"
         );
     }
-    // A known name in a slot not its own is refused as that file's wrong slot.
+    // A known name in a kind not its own is refused as that file's wrong slot.
     assert_eq!(
-        registry::named(Kind::Colour, "multiply").map(|e| e.id.clone()),
+        registry::named(Kind::Map, "pass_through").map(|e| e.id.clone()),
         Err(RegistryError::WrongSlot(
-            "combiner/multiply".into(),
-            Kind::Combiner,
-            Kind::Colour
+            "combiner/pass_through".into(),
+            Shape::Combine,
+            Kind::Map
         ))
     );
     let stain = Stain::new(vec![
         Node {
             kind: Kind::Combiner,
             occupant: Occupant::Named("no_such_combiner".into()),
-            inputs: vec![None, None],
+            inputs: vec![None],
         },
         Node {
             kind: Kind::Out,

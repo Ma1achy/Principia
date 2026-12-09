@@ -39,7 +39,7 @@ use kernel::detect::label::Fired;
 use kernel::detect::t0::t0;
 use kernel::driver::advance::{Advance, AdvanceParams, Cadence, Lent, Reached};
 use kernel::driver::cadence::{WordCadence, WrapperCadence};
-use kernel::driver::carried::Carried;
+use kernel::driver::carried::{Carried, Resume};
 use kernel::driver::failure::{decode_failed, failed_shadow};
 use kernel::driver::shape::Readout;
 use kernel::driver::substep::{NsubThresholds, SubstepState};
@@ -57,6 +57,7 @@ use kernel::regularisation::az::{End, ExplicitTest};
 use kernel::regularisation::budget::latch_exhausted;
 use kernel::regularisation::heggie::{march, HgAdvanced, HgParams};
 use kernel::regularisation::sync::{boundary_at_or_before, delta_sync};
+use kernel::word::WordBuffer;
 use ledger::gen::read::Tier;
 
 use super::{Field, Outcome};
@@ -326,40 +327,127 @@ impl<A: Advance> March for Seam<'_, A> {
     type End = Carried<f32>;
 
     fn run<C: Cadence<f32>>(&self, state: &State<f32>, cadence: &mut C) -> (Ran, Carried<f32>) {
-        let g = self.grid;
-        let mut carried = Carried::unregistered();
-        let mut s = *state;
-        let mut geom = Geom::new(&s.m, &s.r);
-        let mut law = SubstepState::default();
-        let (mut k, mut substeps, mut last) = (0, 0u32, Reached::Target);
-        while k < g.steps && last == Reached::Target && !cadence.done() {
-            let n_sub = law.macro_step(cadence.bucket_d2(&s.r), &g.thresholds, g.n_max);
-            let params = AdvanceParams {
+        let mut walk = Journey::new(state);
+        walk.go::<A, C>(self.grid, cadence, u32::MAX);
+        (walk.ran(self.grid), walk.carried)
+    }
+}
+
+/// A march through the seam that can stop between two counted steps and go on: [`Seam`]'s loop with its locals kept.
+/// A call to [`Journey::go`] takes `work` counted steps, at the most the step that reaches the count, and the calls
+/// concatenated are the one call with no bound, bit for bit: the loop is the same loop and its state is all here.
+///
+/// The unit of work is a counted step ([`Advance::advance_work`]): an occupant that owns its time mapping pauses
+/// inside the interval to its next sync boundary, so no call runs a lane to a boundary, and a lane's work is the same
+/// whichever lane it is. The landing's retakes are the exception: one iteration of the interval, never cut, so a call
+/// that lands can run up to the landing's 68 retakes past its count.
+#[derive(Clone, Copy, Debug)]
+pub struct Journey {
+    s: State<f32>,
+    geom: Geom<f32>,
+    law: SubstepState,
+    /// The grid points completed.
+    k: u32,
+    /// The steps the cadence followed, `total_substeps`.
+    substeps: u32,
+    last: Reached,
+    carried: Carried<f32>,
+    /// The interval a paused call left, with the step it was sized for.
+    resume: Resume<f32>,
+    pending: Option<AdvanceParams<f32>>,
+}
+
+impl Journey {
+    /// A march from `state` at grid point 0.
+    pub fn new(state: &State<f32>) -> Self {
+        Journey {
+            s: *state,
+            geom: Geom::new(&state.m, &state.r),
+            law: SubstepState::default(),
+            k: 0,
+            substeps: 0,
+            last: Reached::Target,
+            carried: Carried::unregistered(),
+            resume: Resume::idle(),
+            pending: None,
+        }
+    }
+
+    /// Takes `work` counted steps under `cadence` over `g`, or fewer where the march ends first; whether it has ended
+    /// (its last grid point reached, a terminal, or the occupant's end), which `cadence`'s `done` is part of, so a tap
+    /// that stops the march ends it here.
+    pub fn go<A: Advance, C: Cadence<f32>>(
+        &mut self,
+        g: &Grid,
+        cadence: &mut C,
+        work: u32,
+    ) -> bool {
+        let mut used = 0u32;
+        while self.k < g.steps && self.last == Reached::Target && !cadence.done() {
+            if used >= work {
+                return false;
+            }
+            // The substep law is asked once per grid step, where the step begins: a step resumed keeps its count.
+            let params = self.pending.take().unwrap_or_else(|| AdvanceParams {
                 dt_macro: g.quantum,
-                n_sub,
+                n_sub: self
+                    .law
+                    .macro_step(cadence.bucket_d2(&self.s.r), &g.thresholds, g.n_max),
+            });
+            let steps_before = self.carried.steps;
+            let (out, reached, paused) = A::advance_work(
+                &self.s,
+                &self.geom,
+                self.k,
+                self.k + 1,
+                &params,
+                cadence,
+                &mut self.carried,
+                work - used,
+                &mut self.resume,
+            );
+            // An occupant that owns its time mapping counts its retakes in its running total; a stepper's steps are
+            // its own count.
+            let took = if A::OWN_SAMPLING {
+                self.carried.steps - steps_before
+            } else {
+                out.substeps
             };
-            let (out, reached) =
-                A::advance_carrying(&s, &geom, k, k + 1, &params, cadence, &mut carried);
-            (s, geom, last) = (out.state, out.geom, reached);
-            substeps += out.substeps;
+            used = used.saturating_add(took);
+            self.substeps += out.substeps;
+            (self.s, self.geom) = (out.state, out.geom);
+            if paused {
+                self.pending = Some(params);
+                return false;
+            }
+            self.last = reached;
             if reached == Reached::Target {
-                k += 1;
+                self.k += 1;
                 if !A::OWN_SAMPLING {
-                    cadence.sample(&s, k, g.quantum);
+                    cadence.sample(&self.s, self.k, g.quantum);
                 }
             }
         }
-        let reached = match last {
-            Reached::NonFinite | Reached::Exhausted => last,
-            Reached::Target | Reached::Short if k >= g.steps => Reached::Target,
+        true
+    }
+
+    /// How the march stands: [`Reached::Target`] only where it completed its grid.
+    pub fn ran(&self, g: &Grid) -> Ran {
+        let reached = match self.last {
+            Reached::NonFinite | Reached::Exhausted => self.last,
+            Reached::Target | Reached::Short if self.k >= g.steps => Reached::Target,
             Reached::Target | Reached::Short => Reached::Short,
         };
-        let ran = Ran {
-            state: s,
-            substeps,
+        Ran {
+            state: self.s,
+            substeps: self.substeps,
             reached,
-        };
-        (ran, carried)
+        }
+    }
+
+    /// The grid points completed: the last boundary a record stands on.
+    pub fn boundary(&self) -> u32 {
+        self.k
     }
 }
 
@@ -388,9 +476,8 @@ pub fn sample(
 }
 
 /// The sample marched by the occupant `A` through its seam over `grid` ([`Seam`]) under the escape rule `rule`, and
-/// what it stores: [`sample`]'s record, the march the bound occupant's. The rule's type is the cadence's, picked here
-/// once per sample.
-pub fn sample_under<A: Advance>(
+/// what it stores: [`sample`]'s record, the march the bound occupant's. It is [`start`]'s slot marched to its end.
+pub fn sample_under<A: Advance + 'static>(
     rule: EscapeRule,
     grid: &Grid,
     ic: &Ic<f32>,
@@ -399,7 +486,7 @@ pub fn sample_under<A: Advance>(
     stop_on_escape: bool,
     word: bool,
 ) -> Sampled<Carried<f32>> {
-    sample_watched::<A, NoTap>(
+    sample_tapped::<A>(
         rule,
         grid,
         ic,
@@ -414,9 +501,9 @@ pub fn sample_under<A: Advance>(
 /// [`sample_under`] with `tap` watching the march: told the state at every sync boundary, and able to end the march
 /// short ([`Tap`]). The sample's outcome and stored values are [`sample_under`]'s bit for bit wherever the tap does not
 /// stop it. `tap` is a trait object so the bound occupant's traced march ([`super::occupant::Bound`]) is one function
-/// pointer whichever occupant it is; the field's own march ([`sample_under`]) pays no dispatch.
+/// pointer whichever occupant it is.
 #[allow(clippy::too_many_arguments)]
-pub fn sample_tapped<A: Advance>(
+pub fn sample_tapped<A: Advance + 'static>(
     rule: EscapeRule,
     grid: &Grid,
     ic: &Ic<f32>,
@@ -424,24 +511,85 @@ pub fn sample_tapped<A: Advance>(
     radius: CollisionRadius,
     stop_on_escape: bool,
     word: bool,
-    mut tap: &mut dyn Tap,
+    tap: &mut dyn Tap,
 ) -> Sampled<Carried<f32>> {
-    sample_watched::<A, &mut dyn Tap>(
-        rule,
-        grid,
-        ic,
-        degenerate,
-        radius,
-        stop_on_escape,
-        word,
-        &mut tap,
-    )
+    let mut slot = start::<A>(rule, grid, ic, degenerate, radius, stop_on_escape, word);
+    slot.go(u32::MAX, tap);
+    slot.finish()
 }
 
-/// The march of [`sample_under`] and [`sample_tapped`]: the escape rule's type is the cadence's, picked here once per
-/// sample.
-#[allow(clippy::too_many_arguments)]
-fn sample_watched<A: Advance, T: Tap>(
+/// One sample's march, resumable: not begun, marching, or settled with the sample's record. The unit every dispatch
+/// advances ([`super::Dispatch`]).
+pub enum Slot {
+    /// Not decoded or begun.
+    Unstarted,
+    /// Between two counted steps of its march.
+    Marching(Box<dyn Run>),
+    /// Ended, with what it stores.
+    Done(Box<Sampled<Carried<f32>>>),
+}
+
+impl Slot {
+    /// Takes `work` counted steps under `tap`, settling the slot where its march ends; whether it is settled. A
+    /// settled slot is not marched again.
+    pub fn go(&mut self, work: u32, tap: &mut dyn Tap) -> bool {
+        match self {
+            Slot::Unstarted => false,
+            Slot::Done(_) => true,
+            Slot::Marching(run) => {
+                if !run.go(work, tap) {
+                    return false;
+                }
+                let Slot::Marching(run) = std::mem::replace(self, Slot::Unstarted) else {
+                    unreachable!("the match arm is `Marching`");
+                };
+                *self = Slot::Done(Box::new(run.finish()));
+                true
+            }
+        }
+    }
+
+    /// Whether the march has ended.
+    pub fn settled(&self) -> bool {
+        matches!(self, Slot::Done(_))
+    }
+
+    /// The grid points the march has completed: the last boundary its record stands on; 0 before it begins.
+    pub fn boundary(&self) -> u32 {
+        match self {
+            Slot::Marching(run) => run.boundary(),
+            Slot::Unstarted | Slot::Done(_) => 0,
+        }
+    }
+
+    /// What a settled slot stores. Panics on a slot that has not ended, which no caller reaches: a march is run to its
+    /// end before it is read.
+    pub fn finish(self) -> Sampled<Carried<f32>> {
+        match self {
+            Slot::Done(done) => *done,
+            Slot::Unstarted | Slot::Marching(_) => {
+                panic!("a slot is read only once its march has ended")
+            }
+        }
+    }
+}
+
+/// A march in progress, behind the occupant and escape rule it was started with ([`start`]).
+pub trait Run: Send {
+    /// Takes `work` counted steps under `tap`; whether the march has ended ([`Journey::go`]).
+    fn go(&mut self, work: u32, tap: &mut dyn Tap) -> bool;
+
+    /// The grid points completed.
+    fn boundary(&self) -> u32;
+
+    /// What the ended march stores.
+    fn finish(self: Box<Self>) -> Sampled<Carried<f32>>;
+}
+
+/// The sample `ic` begun as a slot under the occupant `A` over `grid` and the escape rule `rule`: the rule's type is
+/// the cadence's, picked here once per sample. A sample the dispatch-time label settles (a decode failure, a start
+/// inside `r_coll`) is a settled slot with no march.
+pub fn start<A: Advance + 'static>(
     rule: EscapeRule,
     grid: &Grid,
     ic: &Ic<f32>,
@@ -449,29 +597,142 @@ fn sample_watched<A: Advance, T: Tap>(
     radius: CollisionRadius,
     stop_on_escape: bool,
     word: bool,
-    tap: &mut T,
-) -> Sampled<Carried<f32>> {
+) -> Slot {
     use kernel::detect::escape_rule as r;
-    let seam = Seam::<A>::on(grid);
     let go = match rule {
-        EscapeRule::Fewbody => sample_with::<_, r::Fewbody<f32>, T>,
-        EscapeRule::Closure => sample_with::<_, r::Closure<f32>, T>,
-        EscapeRule::EnergyFloor => sample_with::<_, r::EnergyFloor<f32>, T>,
-        EscapeRule::DistanceFloor => sample_with::<_, r::DistanceFloor<f32>, T>,
-        EscapeRule::Chazy => sample_with::<_, r::Chazy<f32>, T>,
+        EscapeRule::Fewbody => start_with::<A, r::Fewbody<f32>>,
+        EscapeRule::Closure => start_with::<A, r::Closure<f32>>,
+        EscapeRule::EnergyFloor => start_with::<A, r::EnergyFloor<f32>>,
+        EscapeRule::DistanceFloor => start_with::<A, r::DistanceFloor<f32>>,
+        EscapeRule::Chazy => start_with::<A, r::Chazy<f32>>,
     };
-    go(&seam, ic, degenerate, radius, stop_on_escape, word, tap)
+    go(grid, ic, degenerate, radius, stop_on_escape, word)
 }
 
-fn sample_with<M: March, E: kernel::detect::escape_rule::EscapeRule<f32>, T: Tap>(
-    march: &M,
+fn start_with<
+    A: Advance + 'static,
+    E: kernel::detect::escape_rule::EscapeRule<f32> + Send + 'static,
+>(
+    grid: &Grid,
     ic: &Ic<f32>,
     degenerate: Option<Degenerate>,
     radius: CollisionRadius,
     stop_on_escape: bool,
     word: bool,
-    tap: &mut T,
-) -> Sampled<M::End> {
+) -> Slot {
+    match begin::<E, Carried<f32>>(ic, degenerate, radius, stop_on_escape, word) {
+        Err(settled) => Slot::Done(settled),
+        Ok(live) => {
+            let cadence = if word {
+                Cad::Worded(WordCadence::new(
+                    live.cadence,
+                    &ic.r,
+                    0,
+                    OwnWord(FreeGroupWord {
+                        free_group_word: live.empty,
+                    }),
+                ))
+            } else {
+                Cad::Plain(live.cadence)
+            };
+            Slot::Marching(Box::new(Marching::<A, E> {
+                grid: *grid,
+                walk: Journey::new(&live.state),
+                cadence,
+                boundaries: live.boundaries,
+                occupant: core::marker::PhantomData,
+            }))
+        }
+    }
+}
+
+/// The word's one element, owned: the crossing hook's index is always 0.
+struct OwnWord(FreeGroupWord);
+
+impl WordBuffer for OwnWord {
+    #[inline]
+    fn load(&self, _i: usize) -> [u32; 4] {
+        self.0.free_group_word
+    }
+
+    #[inline]
+    fn store(&mut self, _i: usize, w: [u32; 4]) {
+        self.0.free_group_word = w;
+    }
+}
+
+/// The wrapper's cadence, with the word's crossings around it where the word is marched.
+enum Cad<E> {
+    Plain(WrapperCadence<f32, E>),
+    Worded(WordCadence<f32, WrapperCadence<f32, E>, OwnWord>),
+}
+
+struct Marching<A, E> {
+    grid: Grid,
+    walk: Journey,
+    cadence: Cad<E>,
+    boundaries: Boundaries,
+    occupant: core::marker::PhantomData<fn() -> A>,
+}
+
+impl<A: Advance, E: kernel::detect::escape_rule::EscapeRule<f32> + Send> Run for Marching<A, E> {
+    fn go(&mut self, work: u32, tap: &mut dyn Tap) -> bool {
+        let mut tap = tap;
+        match &mut self.cadence {
+            Cad::Plain(c) => {
+                let mut around = self.boundaries.around_tapped(c, &mut tap);
+                self.walk.go::<A, _>(&self.grid, &mut around, work)
+            }
+            Cad::Worded(c) => {
+                let mut around = self.boundaries.around_tapped(c, &mut tap);
+                self.walk.go::<A, _>(&self.grid, &mut around, work)
+            }
+        }
+    }
+
+    fn boundary(&self) -> u32 {
+        self.walk.boundary()
+    }
+
+    fn finish(self: Box<Self>) -> Sampled<Carried<f32>> {
+        let this = *self;
+        let ran = this.walk.ran(&this.grid);
+        let (cadence, word, last_symbol) = match this.cadence {
+            Cad::Plain(c) => (c, FGW_UNBOUND, 0),
+            Cad::Worded(c) => {
+                let last_symbol = c.mirror_last_symbol(0);
+                let (cadence, words) = c.into_parts();
+                (cadence, words.0.free_group_word, last_symbol)
+            }
+        };
+        conclude(
+            &this.boundaries,
+            &cadence,
+            ran,
+            this.walk.carried,
+            last_symbol,
+            word,
+        )
+    }
+}
+
+/// What a march has before it begins: the cadence, the boundary samples, the IC's state and the word's empty value.
+struct Live<E> {
+    cadence: WrapperCadence<f32, E>,
+    boundaries: Boundaries,
+    state: State<f32>,
+    empty: [u32; 4],
+}
+
+/// The sample's beginning: the dispatch-time label, which settles a decode failure or a start already inside `r_coll`
+/// with no march (the settled sample returned), else the march's cadence and starting state.
+fn begin<E: kernel::detect::escape_rule::EscapeRule<f32>, X>(
+    ic: &Ic<f32>,
+    degenerate: Option<Degenerate>,
+    radius: CollisionRadius,
+    stop_on_escape: bool,
+    word: bool,
+) -> Result<Live<E>, Box<Sampled<X>>> {
     let empty = if word {
         fgw_pack([0; 4], 0)
     } else {
@@ -479,7 +740,7 @@ fn sample_with<M: March, E: kernel::detect::escape_rule::EscapeRule<f32>, T: Tap
     };
     let start = t0(ic, degenerate, &radius);
     if start.state == STATE_DECODE_FAILED {
-        return Sampled {
+        return Err(Box::new(Sampled {
             outcome: Outcome {
                 state: start.state,
                 detail: start.detail,
@@ -487,14 +748,11 @@ fn sample_with<M: March, E: kernel::detect::escape_rule::EscapeRule<f32>, T: Tap
             sim: failed_shadow(decode_failed::<f32>(start.detail)),
             word: empty,
             end: None,
-        };
+        }));
     }
-    let mut cadence = WrapperCadence::<f32, E>::with_rule(&ic.m, &ic.r, &ic.p, radius)
+    let cadence = WrapperCadence::<f32, E>::with_rule(&ic.m, &ic.r, &ic.p, radius)
         .stopping_on_escape(stop_on_escape);
-    let mut words = [FreeGroupWord {
-        free_group_word: empty,
-    }];
-    let mut boundaries = Boundaries::fresh(ic);
+    let boundaries = Boundaries::fresh(ic);
     if start.state != STATE_RUNNING {
         // Settled at dispatch, with no march (a start already inside `r_coll`): the wrapper's write of a run that takes
         // no step, its cadence's detectors already run on the IC, every count 0.
@@ -504,7 +762,7 @@ fn sample_with<M: March, E: kernel::detect::escape_rule::EscapeRule<f32>, T: Tap
             packed_a: unset_latches(set_state(0, STATE_RUNNING)),
             ..SimStateBaseOf::default()
         });
-        return Sampled {
+        return Err(Box::new(Sampled {
             outcome: Outcome {
                 state: start.state,
                 detail: start.detail,
@@ -512,26 +770,29 @@ fn sample_with<M: March, E: kernel::detect::escape_rule::EscapeRule<f32>, T: Tap
             sim: failed_shadow(monitored(base, &cadence)),
             word: empty,
             end: None,
-        };
+        }));
     }
-    let state = State {
-        m: ic.m,
-        r: ic.r,
-        p: ic.p,
-    };
-    let ((ran, end), last_symbol) = if word {
-        let mut word_cadence = WordCadence::new(Lent(&mut cadence), &ic.r, 0, Lent(&mut words[..]));
-        let out = march.run(
-            &state,
-            &mut boundaries.around_tapped(&mut word_cadence, tap),
-        );
-        (out, word_cadence.mirror_last_symbol(0))
-    } else {
-        (
-            march.run(&state, &mut boundaries.around_tapped(&mut cadence, tap)),
-            0,
-        )
-    };
+    Ok(Live {
+        cadence,
+        boundaries,
+        state: State {
+            m: ic.m,
+            r: ic.r,
+            p: ic.p,
+        },
+        empty,
+    })
+}
+
+/// The sample's end: its march `ran`, labelled by `cadence` and stored with the boundary samples.
+fn conclude<E: kernel::detect::escape_rule::EscapeRule<f32>, X>(
+    boundaries: &Boundaries,
+    cadence: &WrapperCadence<f32, E>,
+    ran: Ran,
+    end: X,
+    last_symbol: u32,
+    word: [u32; 4],
+) -> Sampled<X> {
     let (code, detail) = match ran.reached {
         Reached::NonFinite => (STATE_SIM_FAILED, super::failed_detail(&ran.state)),
         Reached::Exhausted | Reached::Short => (STATE_RUNNING, 0),
@@ -546,16 +807,61 @@ fn sample_with<M: March, E: kernel::detect::escape_rule::EscapeRule<f32>, T: Tap
         budget_bits: latch_exhausted(0, ran.reached == Reached::Exhausted),
         ..SimStateBaseOf::default()
     });
-    let labelled = monitored(base, &cadence);
+    let labelled = monitored(base, cadence);
     Sampled {
         outcome: Outcome {
             state: sd_state(labelled.packed_a),
             detail: sd_detail(labelled.packed_a),
         },
         sim: failed_shadow(labelled),
-        word: words[0].free_group_word,
+        word,
         end: Some(end),
     }
+}
+
+fn sample_with<M: March, E: kernel::detect::escape_rule::EscapeRule<f32>, T: Tap>(
+    march: &M,
+    ic: &Ic<f32>,
+    degenerate: Option<Degenerate>,
+    radius: CollisionRadius,
+    stop_on_escape: bool,
+    word: bool,
+    tap: &mut T,
+) -> Sampled<M::End> {
+    let live = match begin::<E, M::End>(ic, degenerate, radius, stop_on_escape, word) {
+        Ok(live) => live,
+        Err(settled) => return *settled,
+    };
+    let Live {
+        mut cadence,
+        mut boundaries,
+        state,
+        empty,
+    } = live;
+    let mut words = [FreeGroupWord {
+        free_group_word: empty,
+    }];
+    let ((ran, end), last_symbol) = if word {
+        let mut word_cadence = WordCadence::new(Lent(&mut cadence), &ic.r, 0, Lent(&mut words[..]));
+        let out = march.run(
+            &state,
+            &mut boundaries.around_tapped(&mut word_cadence, tap),
+        );
+        (out, word_cadence.mirror_last_symbol(0))
+    } else {
+        (
+            march.run(&state, &mut boundaries.around_tapped(&mut cadence, tap)),
+            0,
+        )
+    };
+    conclude(
+        &boundaries,
+        &cadence,
+        ran,
+        end,
+        last_symbol,
+        words[0].free_group_word,
+    )
 }
 
 /// `packed_a` with the latches a march starts from, as the wrapper's march writes them before its cadence's: `d_min`

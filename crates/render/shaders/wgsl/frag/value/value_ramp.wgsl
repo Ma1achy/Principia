@@ -2,7 +2,7 @@
 // applied. A blank, unset or invalid sample returns 0; its style is drawn by the ramp's post, which takes the same
 // field and curve. Every parameter is written into the code where the node is made.
 // @name {field} lightness
-// @group Brightness
+// @group Value
 // @about A read-side field as a lightness; the ramp's post draws its styles.
 // @maps {field}
 // @glyph name
@@ -26,7 +26,7 @@
 // @uniform u_range: vec2<f32> = (0.0, 1.0)
 //? when uniforms.curve.measured
 // @control u_range hidden "Measured range"
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = uniforms.field.read;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }

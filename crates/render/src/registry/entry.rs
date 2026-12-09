@@ -25,16 +25,7 @@ use std::path::PathBuf;
 use ledger::gen::numeric::finite;
 use ledger::schema::Range;
 
-use crate::assemble::{self, Input, Kind, Occupant, Uniform};
-
-/// The slot directories and the slot each holds (gui_state_contract §3).
-const SLOTS: [(&str, Kind); 5] = [
-    ("source", Kind::Source),
-    ("colour", Kind::Colour),
-    ("brightness", Kind::Brightness),
-    ("combiner", Kind::Combiner),
-    ("post", Kind::Post),
-];
+use crate::assemble::{self, Input, Kind, Occupant, Shape, Uniform};
 
 /// The directory whose files are tagged debug, wherever it is.
 const DEBUG: &str = "debug";
@@ -54,7 +45,8 @@ pub struct Entry {
     /// The file's path under its scan root, `/`-separated, without `.wgsl`: `combiner/multiply`,
     /// `debug/generated/state`.
     pub id: String,
-    pub slot: Kind,
+    /// The slot function it defines, which says what it takes and gives.
+    pub slot: Shape,
     /// The file's WGSL.
     pub source: String,
     /// Where the source is from: a scanned file's path, or `<id>.wgsl` for a custom registered at run time.
@@ -73,11 +65,11 @@ pub enum RegistryError {
     /// A file under no slot directory and no `debug/`.
     NoSlot(PathBuf),
     /// A debug file defining other than exactly one slot function; the ones it defines.
-    DebugSlot(PathBuf, Vec<Kind>),
+    DebugSlot(PathBuf, Vec<Shape>),
     /// A file whose declarations or slot the assembler refuses.
     Occupant(PathBuf, assemble::AssembleError),
     /// An occupant asked for in a slot that is not its own: its id, its slot, and the slot asked.
-    WrongSlot(String, Kind, Kind),
+    WrongSlot(String, Shape, Kind),
     /// A node named a source no file gives its slot: the slot and the name.
     Unknown(Kind, String),
     /// Two files give one name: the name, and both files.
@@ -90,13 +82,12 @@ impl fmt::Display for RegistryError {
             RegistryError::Io(path, why) => write!(f, "{}: {why}", path.display()),
             RegistryError::NoSlot(path) => write!(
                 f,
-                "{}: not under a slot directory (source/, colour/, brightness/, combiner/, post/) or debug/",
+                "{}: defines no slot function (`source`, `colour`, `value`, `recolour`, `measure`, `combine`, `number`, `swatch`, `math` or `compose`), or more than one",
                 path.display()
             ),
             RegistryError::DebugSlot(path, kinds) => write!(
                 f,
-                "{}: a debug occupant defines exactly one of `colour`, `brightness`, `combine` and `post`; this one \
-                 defines {}",
+                "{}: a debug occupant defines exactly one slot function; this one defines {}",
                 path.display(),
                 kinds.len()
             ),
@@ -104,7 +95,7 @@ impl fmt::Display for RegistryError {
             RegistryError::WrongSlot(id, slot, asked) => write!(
                 f,
                 "`{id}` is a {} occupant, valid only in its slot: the {} slot does not take it",
-                slot.name(),
+                slot.kind().name(),
                 asked.name()
             ),
             RegistryError::Unknown(slot, name) => {
@@ -128,22 +119,23 @@ impl Entry {
     pub fn new(id: String, path: PathBuf, source: String) -> Result<Entry, RegistryError> {
         let dirs: Vec<&str> = id.split('/').collect();
         let dirs = &dirs[..dirs.len() - 1];
-        let (slot, category) = if dirs.contains(&DEBUG) {
-            let defined =
-                slot_functions(&source).map_err(|e| RegistryError::Occupant(path.clone(), e))?;
-            match defined[..] {
-                [kind] => (kind, Category::Debug),
-                _ => return Err(RegistryError::DebugSlot(path, defined)),
-            }
+        let category = if dirs.contains(&DEBUG) {
+            Category::Debug
+        } else if dirs.is_empty() {
+            return Err(RegistryError::NoSlot(path));
         } else {
-            let kind = dirs
-                .first()
-                .and_then(|d| SLOTS.iter().find(|(name, _)| name == d))
-                .map(|&(_, kind)| kind)
-                .ok_or_else(|| RegistryError::NoSlot(path.clone()))?;
-            (kind, Category::Slot)
+            Category::Slot
         };
-        let declaration = assemble::declaration(slot, &Occupant::Custom(source.clone()))
+        let defined =
+            slot_functions(&source).map_err(|e| RegistryError::Occupant(path.clone(), e))?;
+        let slot = match defined[..] {
+            [shape] => shape,
+            _ if category == Category::Debug => {
+                return Err(RegistryError::DebugSlot(path, defined))
+            }
+            _ => return Err(RegistryError::NoSlot(path)),
+        };
+        let declaration = assemble::declaration(slot.kind(), &Occupant::Custom(source.clone()))
             .map_err(|e| RegistryError::Occupant(path.clone(), e))?;
         Ok(Entry {
             id,
@@ -167,11 +159,11 @@ impl Entry {
         }
     }
 
-    /// The occupant this entry gives a node of the `slot` slot: its WGSL, in its own slot only. Any other slot refuses
-    /// it, since an occupant is valid only in its slot, its signature (gui_state_contract §3).
-    pub fn occupant(&self, slot: Kind) -> Result<Occupant, RegistryError> {
-        if slot != self.slot {
-            return Err(RegistryError::WrongSlot(self.id.clone(), self.slot, slot));
+    /// The occupant this entry gives a node of `kind`: its WGSL, in its own kind only. Any other kind refuses it,
+    /// since an occupant is valid only in its slot, its signature (gui_state_contract §3).
+    pub fn occupant(&self, kind: Kind) -> Result<Occupant, RegistryError> {
+        if kind != self.slot.kind() {
+            return Err(RegistryError::WrongSlot(self.id.clone(), self.slot, kind));
         }
         Ok(Occupant::Custom(self.source.clone()))
     }
@@ -223,13 +215,13 @@ pub fn resolve(declared: Option<(f64, f64)>, wired: Range) -> Result<(f64, f64),
     }
 }
 
-/// The slot functions `source` defines, in order: each `fn colour`, `fn brightness`, `fn combine` and `fn post`
-/// outside comments.
-pub fn slot_functions(source: &str) -> Result<Vec<Kind>, assemble::AssembleError> {
+/// The slot functions `source` defines, in [`Shape::ALL`]'s order: each `fn colour`, `fn value`, `fn combine`, … outside
+/// comments.
+pub fn slot_functions(source: &str) -> Result<Vec<Shape>, assemble::AssembleError> {
     let defined = assemble::defined_functions(source)?;
-    Ok(SLOTS
+    Ok(Shape::ALL
         .iter()
-        .map(|&(_, kind)| kind)
-        .filter(|kind| kind.slot().is_some_and(|f| defined.iter().any(|d| d == f)))
+        .copied()
+        .filter(|s| defined.iter().any(|d| d == s.function()))
         .collect())
 }

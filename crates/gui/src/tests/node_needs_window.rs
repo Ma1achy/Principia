@@ -34,8 +34,6 @@ use crate::stain::needs::{Broken, BROKEN};
 
 const SIZE: [usize; 2] = [4, 4];
 
-const COMBINER: NodeId = NodeId(0);
-
 const FTLE_MISSING: &str =
     "Missing · needs the FTLE, which this run does not compute: reads as NaN here";
 
@@ -64,8 +62,8 @@ const SPREAD: &str =
     "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.sample.ensemble_spread); }\n";
 
 const READS_RANGE: &str = "// @uniform u_range: vec2<f32> = (0.25, 0.75)
-fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> {
-    return rgb * (uniforms.u_range.x + uniforms.u_range.y);
+fn combine(ctx: Ctx) -> vec3<f32> {
+    return ctx.inputs[0].xyz * (uniforms.u_range.x + uniforms.u_range.y);
 }
 ";
 
@@ -97,6 +95,15 @@ fn node(g: &StainGraph, kind: NodeKind) -> NodeId {
     g.nodes().find(|n| n.kind == kind).expect("the node").id
 }
 
+/// The node of `g` holding the built-in `name`.
+fn built_in(g: &StainGraph, name: &str) -> NodeId {
+    let want = Occupant::Named(name.into());
+    g.nodes()
+        .find(|n| n.occupant == want)
+        .unwrap_or_else(|| panic!("no node holds `{name}`"))
+        .id
+}
+
 fn preset(name: &str) -> StainGraph {
     engine::contract::stain::preset::library()
         .expect("the presets")
@@ -117,7 +124,7 @@ fn check_inspector() {
     let (mut app, mut h, canvas) = app();
     let g = preset("Outcome × FTLE");
     let _ = show(&mut app, &mut h, &canvas, g.clone());
-    let texts = inspected(&mut app, &mut h, node(&g, NodeKind::Brightness));
+    let texts = inspected(&mut app, &mut h, built_in(&g, "value_ramp"));
     let needs = texts
         .iter()
         .find(|t| t.starts_with("Needs from the run:"))
@@ -136,7 +143,7 @@ fn check_inspector() {
             .any(|t| t == "Measured range · default: no ftle in this run"),
         "the unmeasured range in {texts:?}"
     );
-    let palette = node(&g, NodeKind::Colour);
+    let palette = built_in(&g, "outcome_state");
     let texts = inspected(&mut app, &mut h, palette);
     assert!(
         !texts.iter().any(|t| t.starts_with("Missing")),
@@ -144,7 +151,7 @@ fn check_inspector() {
     );
     let custom = engine::presets::view(SPREAD).expect("a view");
     let _ = show(&mut app, &mut h, &canvas, custom.clone());
-    let texts = inspected(&mut app, &mut h, node(&custom, NodeKind::Colour));
+    let texts = inspected(&mut app, &mut h, node(&custom, NodeKind::Map));
     assert!(
         texts.iter().any(|t| t == SPREAD_MISSING),
         "the spread's missing note in {texts:?}"
@@ -175,15 +182,20 @@ fn the_inspector_says_what_a_node_needs_and_what_the_run_lacks() {
     });
 }
 
-/// The `t_end_step` view into a combiner whose `u_range` is a plain `vec2` it reads.
+/// The `t_end_step` view into a combiner whose `u_range` is a plain `vec2` it reads, into `OUT`.
 fn ranged() -> StainGraph {
     let view = Occupant::Named("debug/generated/t_end_step".into());
-    let text = node_source(NodeKind::Colour, &view)
+    let text = node_source(NodeKind::Map, &view)
         .expect("the view's source")
         .expect("a source");
     let mut g = engine::presets::view(&text).expect("a view");
-    g.set_occupant(COMBINER, Occupant::Custom(READS_RANGE.into()))
+    let view = node(&g, NodeKind::Map);
+    let out = node(&g, NodeKind::Out);
+    let combiner = g
+        .add(NodeKind::Combiner, Occupant::Custom(READS_RANGE.into()))
         .expect("a combiner");
+    g.connect(view, combiner, 0).expect("the view feeds it");
+    g.connect(combiner, out, 0).expect("it feeds OUT");
     g
 }
 
@@ -200,7 +212,8 @@ fn check_range(ranges: RangesBroken, through_history: bool) {
         .measured("t_end_step")
         .expect("a range of t_end_step");
     assert_ne!(measured, [0.0, 1.0], "the measured range is its default");
-    let colour = node(&g, NodeKind::Colour);
+    let colour = node(&g, NodeKind::Map);
+    let combiner = node(&g, NodeKind::Combiner);
     if through_history {
         let mut edited = graph(&app).clone();
         edited
@@ -219,7 +232,7 @@ fn check_range(ranges: RangesBroken, through_history: bool) {
         "the view holds the measured range"
     );
     assert_eq!(
-        canvas.held(COMBINER, "u_range"),
+        canvas.held(combiner, "u_range"),
         Some(vec![0.25, 0.75]),
         "the combiner holds its own default"
     );

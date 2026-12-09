@@ -45,7 +45,7 @@ fn showing(occupant: Occupant) -> Stain {
     Stain::new(vec![
         node(Kind::Source, occupant, &[]),
         node(
-            Kind::Colour,
+            Kind::Map,
             Occupant::Custom(
                 "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x); }".into(),
             ),

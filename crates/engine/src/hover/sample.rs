@@ -2,8 +2,9 @@
 //! the line is drawn from. The shape-sphere path, the bodies' paths in the centre-of-mass frame and the energy drift are
 //! of the march's sync boundaries, equal steps of time; the minimum separation is of every step.
 //!
-//! What the hover does not compute is not invented: the FTLE and the F₂ word are the field's stain quantities and read
-//! as none here (`f64::NAN`, an empty word); the panel shows a dash for each.
+//! What the hover does not compute is not invented: the FTLE is a stain quantity of a shadow march the hover does not
+//! make, and reads as none; the panel shows a dash. The F₂ word is the field's own, decoded from the word the trace
+//! carries; a trace cut short has none, an empty string.
 
 use kernel::decode::Ic;
 use kernel::encode::encode;
@@ -51,6 +52,21 @@ fn state_of(ic: &Ic<f64>) -> kernel::occupant::State<f64> {
     }
 }
 
+/// The word `w` in its letters, `a = 0, A = 1, b = 2, B = 3` (payload §3), "ε" for the empty word and a trailing "…"
+/// for a truncated one, whose retained prefix is not the reduced word.
+pub fn spell(w: [u32; 4]) -> String {
+    let mut out: String = kernel::word::fgw_decode(w)
+        .map(|s| ['a', 'A', 'b', 'B'][(s & 3) as usize])
+        .collect();
+    if out.is_empty() {
+        out.push('ε');
+    }
+    if kernel::payload::fgw_truncated(w) {
+        out.push('…');
+    }
+    out
+}
+
 /// The sample of `trace` at the figure point `at`, the playhead at `playhead`, the horizon `horizon`: its fate is
 /// decided once the playhead reaches the time the march ended at; an undecided march (cut short) has none.
 pub fn of(trace: &Trace, at: [f64; 2], playhead: f64, horizon: f64) -> Sample {
@@ -77,7 +93,7 @@ pub fn of(trace: &Trace, at: [f64; 2], playhead: f64, horizon: f64) -> Sample {
         t_end: t_end.filter(|_| decided),
         ftle: None,
         e0,
-        f2_word: String::new(),
+        f2_word: trace.word.map(spell).unwrap_or_default(),
         substeps: trace.steps,
         min_separation: trace.closest,
         energy_drift: drift,

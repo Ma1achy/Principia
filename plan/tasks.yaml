@@ -1461,6 +1461,11 @@
   depends_on:
   - TASK-M7-85
   - TASK-M7-87
+- id: TASK-M7-93
+  milestone: C7
+  title: 'Stain graph: one typed general graph, the new WGSL library, presets rebuilt'
+  depends_on:
+  - TASK-M7-92
 - id: TASK-M7-88
   milestone: C7
   title: 'The built-ins prove the path: the app run with its shipped nodes as a user''s folder, and the lint that keeps it so'

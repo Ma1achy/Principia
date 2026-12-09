@@ -84,7 +84,7 @@ fn outcome_graph() -> (StainGraph, NodeId) {
         .add(NodeKind::Source, Occupant::Field("ftle".into()))
         .unwrap_or_else(|e| panic!("{e}"));
     let colour = g
-        .add(NodeKind::Colour, Occupant::Named(outcome::name().into()))
+        .add(NodeKind::Map, Occupant::Named(outcome::name().into()))
         .unwrap_or_else(|e| panic!("{e}"));
     g.connect(source, colour, 0)
         .unwrap_or_else(|e| panic!("{e}"));
@@ -111,7 +111,7 @@ fn colour_position(stain: &Stain) -> usize {
     stain
         .nodes()
         .iter()
-        .position(|n| n.kind == assemble::Kind::Colour)
+        .position(|n| n.kind == assemble::Kind::Map)
         .expect("a colour node")
 }
 

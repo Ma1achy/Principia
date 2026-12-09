@@ -53,7 +53,7 @@ use super::pairs::HeggieTime;
 use super::sync::boundary_of_step;
 use super::{Kind, Regularisation};
 use crate::driver::advance::{AdvanceParams, AdvanceReal, Advanced, Cadence, Reached};
-use crate::driver::carried::Carried;
+use crate::driver::carried::{Carried, Resume};
 use crate::driver::failure;
 use crate::occupant::{CapabilityProfile, Geom, State, Stepper};
 
@@ -998,6 +998,8 @@ struct Interval<R> {
     q: HgQ<R>,
     p: HgP<R>,
     landed: bool,
+    /// The call took its `work` steps with the interval not finished: its locals are in the [`Resume`].
+    paused: bool,
 }
 
 /// Whether any component of the regularised state `(q, p)` is not finite, and whether any is NaN, on the bits: the
@@ -1022,39 +1024,61 @@ fn state_bits<R: AzReal>(q: &HgQ<R>, p: &HgP<R>) -> (bool, bool) {
 /// ends the clock at or past the boundary, with no tolerance; with the landing's retakes on, a kept step
 /// never ends past it, so the state's own clock is the boundary's.
 #[inline]
+#[allow(clippy::too_many_arguments)]
 fn interval<S: HgStepper, R: AzReal, C: Cadence<R>, X: HgWatch<R>>(
     system: &HgSystem<R>,
-    (q, p): (HgQ<R>, HgP<R>),
+    (q0, p0): (HgQ<R>, HgP<R>),
     k: u32,
     params: &HgParams<R>,
     count: &mut HgCount<R>,
     cadence: &mut C,
     watch: &mut X,
+    work: u32,
+    resume: &mut Resume<R>,
 ) -> Interval<R> {
     let dt_left = params.delta_sync;
     let t0 = R::count(k) * dt_left;
-    let entry_rate = system.dt_dtau(&q);
-    if !(finite(entry_rate) && entry_rate > R::default()) {
-        count.non_finite_entries += 1;
-        count.end = End::NonFinite;
-        // A non-finite entry size is a non-finite step size: 2, whatever the registered state.
-        cadence.non_finite(failure::DETAIL_DERIVED);
-        return Interval {
-            q,
-            p,
-            landed: false,
-        };
+    let begin = count.steps;
+    let (entry, mut q, mut p, mut kept_q, mut kept_p);
+    let (mut stepped, mut landed, mut closed, mut here, mut size_finite);
+    if resume.live != 0 {
+        // A paused interval goes on from its saved loop locals, not from `(q, p)`, which stand on its first boundary.
+        (q, p) = unpack_state(&resume.cur);
+        (kept_q, kept_p) = unpack_state(&resume.kept);
+        entry = resume.entry;
+        stepped = resume.stepped != 0;
+        landed = resume.landed != 0;
+        closed = resume.closed != 0;
+        size_finite = resume.size_finite != 0;
+        here = resume.here;
+        *resume = Resume::idle();
+    } else {
+        let entry_rate = system.dt_dtau(&q0);
+        if !(finite(entry_rate) && entry_rate > R::default()) {
+            count.non_finite_entries += 1;
+            count.end = End::NonFinite;
+            // A non-finite entry size is a non-finite step size: 2, whatever the registered state.
+            cadence.non_finite(failure::DETAIL_DERIVED);
+            return Interval {
+                q: q0,
+                p: p0,
+                landed: false,
+                paused: false,
+            };
+        }
+        entry = params.eta * dt_left / entry_rate;
+        (q, p) = (q0, p0);
+        (kept_q, kept_p) = (q, p);
+        stepped = false;
+        landed = false;
+        closed = false;
+        here = 0u32;
+        // Whether the last step's size was finite; true before the first step, so a state rejected untaken is read
+        // itself.
+        size_finite = true;
     }
-    let entry = params.eta * dt_left / entry_rate;
-    let (mut q, mut p) = (q, p);
-    let (mut kept_q, mut kept_p) = (q, p);
-    let mut stepped = false;
-    let mut landed = false;
-    let mut closed = false;
+    let mut paused_here = false;
     let mut go = true;
-    let mut here = 0u32;
-    // Whether the last step's size was finite; true before the first step, so a state rejected untaken is read itself.
-    let mut size_finite = true;
     while go {
         if watch.finite(&q, &p) {
             if stepped {
@@ -1132,14 +1156,70 @@ fn interval<S: HgStepper, R: AzReal, C: Cadence<R>, X: HgWatch<R>>(
             q = q1;
             p = p1;
             stepped = true;
+            // The unit of a lane's work is a counted step; a landing's retakes are one iteration's and are not cut.
+            if count.steps - begin >= work {
+                pack_state(&mut resume.cur, &q, &p);
+                pack_state(&mut resume.kept, &kept_q, &kept_p);
+                resume.entry = entry;
+                resume.stepped = u32::from(stepped);
+                resume.landed = u32::from(landed);
+                resume.closed = u32::from(closed);
+                resume.size_finite = u32::from(size_finite);
+                resume.here = here;
+                resume.live = 1;
+                paused_here = true;
+                go = false;
+            }
         }
+    }
+    // Left after the loop, not from inside it: a march layer has no exit from a loop body.
+    if paused_here {
+        return Interval {
+            q,
+            p,
+            landed: false,
+            paused: true,
+        };
     }
     count.largest_interval = count.largest_interval.max(here);
     Interval {
         q: kept_q,
         p: kept_p,
         landed: landed && (count.end == End::Marching || count.end == End::Done),
+        paused: false,
     }
+}
+
+/// `(q, p)` written into `x` from `at`: `Q₀, Q₁, Q₂`, `P₀, P₁, P₂`, the interval clock, 13 numbers.
+#[inline]
+fn pack_state<R: AzReal>(x: &mut [R; 16], q: &HgQ<R>, p: &HgP<R>) {
+    x[0] = q.q[0][0];
+    x[1] = q.q[0][1];
+    x[2] = q.q[1][0];
+    x[3] = q.q[1][1];
+    x[4] = q.q[2][0];
+    x[5] = q.q[2][1];
+    x[6] = p.p[0][0];
+    x[7] = p.p[0][1];
+    x[8] = p.p[1][0];
+    x[9] = p.p[1][1];
+    x[10] = p.p[2][0];
+    x[11] = p.p[2][1];
+    x[12] = q.t;
+}
+
+/// [`pack_state`]'s inverse.
+#[inline]
+fn unpack_state<R: AzReal>(x: &[R; 16]) -> (HgQ<R>, HgP<R>) {
+    (
+        HgQ {
+            q: [[x[0], x[1]], [x[2], x[3]], [x[4], x[5]]],
+            t: x[12],
+        },
+        HgP {
+            p: [[x[6], x[7]], [x[8], x[9]], [x[10], x[11]]],
+        },
+    )
 }
 
 /// Where a march stands between two of its intervals: the regularised state with its interval clock, the sync
@@ -1197,33 +1277,84 @@ pub fn march_on<S: HgStepper, R: AzReal, C: Cadence<R>, X: HgWatch<R>>(
     cadence: &mut C,
     watch: &mut X,
 ) -> HgAdvanced<R> {
+    march_on_work::<S, R, C, X>(
+        system,
+        state,
+        from,
+        k_target,
+        params,
+        cadence,
+        watch,
+        u32::MAX,
+        &mut Resume::idle(),
+    )
+    .0
+}
+
+/// [`march_on`] cut after `work` counted steps: where the interval has not landed by then, the second value is true,
+/// its loop locals are in `resume`, and a call with the same `resume` (and `from` as the march stood at its first
+/// boundary) goes on from the step after. The state, `q` and `p` a paused call returns are the call's input and the
+/// interval's current ones; only an unpaused call's are a boundary's.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn march_on_work<S: HgStepper, R: AzReal, C: Cadence<R>, X: HgWatch<R>>(
+    system: &HgSystem<R>,
+    state: &State<R>,
+    from: HgStanding<R>,
+    k_target: u32,
+    params: &HgParams<R>,
+    cadence: &mut C,
+    watch: &mut X,
+    work: u32,
+    resume: &mut Resume<R>,
+) -> (HgAdvanced<R>, bool) {
     let mut s = *state;
     let (mut q, mut p) = (from.q, from.p);
     let mut k = from.boundary;
     let mut count = from.count;
     let mut t_s = R::default();
-    while k < k_target && count.end == End::Marching {
-        q.t = R::default();
-        let out = interval::<S, R, C, X>(system, (q, p), k, params, &mut count, cadence, watch);
+    let mut paused = false;
+    while k < k_target && count.end == End::Marching && !paused {
+        if resume.live == 0 {
+            q.t = R::default();
+        }
+        let out = interval::<S, R, C, X>(
+            system,
+            (q, p),
+            k,
+            params,
+            &mut count,
+            cadence,
+            watch,
+            work,
+            resume,
+        );
         q = out.q;
         p = out.p;
-        s = system.image(&q, &p);
-        if out.landed {
-            k += 1;
+        if out.paused {
+            paused = true;
         } else {
-            t_s = least(q.t, params.delta_sync);
+            s = system.image(&q, &p);
+            if out.landed {
+                k += 1;
+            } else {
+                t_s = least(q.t, params.delta_sync);
+            }
         }
     }
-    HgAdvanced {
-        state: s,
-        geom: Geom::new(&s.m, &s.r),
-        boundary: k,
-        t: R::count(k) * params.delta_sync + t_s,
-        count,
-        system: *system,
-        q,
-        p,
-    }
+    (
+        HgAdvanced {
+            state: s,
+            geom: Geom::new(&s.m, &s.r),
+            boundary: k,
+            t: R::count(k) * params.delta_sync + t_s,
+            count,
+            system: *system,
+            q,
+            p,
+        },
+        paused,
+    )
 }
 
 // ── The occupant seam ──────────────────────────────────────────────────────────────────────────────────────────
@@ -1299,6 +1430,34 @@ fn advance_seam<C: HgConfig, S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
     cadence: &mut Cd,
     carried: &mut Carried<R>,
 ) -> (Advanced<R>, Reached) {
+    let (out, reached, _) = advance_seam_work::<C, S, R, Cd>(
+        state,
+        t_now,
+        t_target,
+        params,
+        cadence,
+        carried,
+        u32::MAX,
+        &mut Resume::idle(),
+    );
+    (out, reached)
+}
+
+/// [`advance_seam`] bounded to `work` counted steps ([`march_on_work`]): a paused call leaves the carried `(Q, P, h)`
+/// as it stood on the interval's first boundary, with the running step total brought up to date, and returns the
+/// state it was handed.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn advance_seam_work<C: HgConfig, S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
+    state: &State<R>,
+    t_now: u32,
+    t_target: u32,
+    params: &AdvanceParams<R>,
+    cadence: &mut Cd,
+    carried: &mut Carried<R>,
+    work: u32,
+    resume: &mut Resume<R>,
+) -> (Advanced<R>, Reached, bool) {
     let values = C::params::<R>();
     let k_now = boundary_of_step(t_now, params.dt_macro, values.delta_sync);
     let k_target = boundary_of_step(t_target, params.dt_macro, values.delta_sync);
@@ -1320,7 +1479,7 @@ fn advance_seam<C: HgConfig, S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
             ..HgCount::new()
         },
     };
-    let out = march_on::<S, R, Cd, ExplicitTest>(
+    let (out, paused) = march_on_work::<S, R, Cd, ExplicitTest>(
         &system,
         state,
         from,
@@ -1328,7 +1487,21 @@ fn advance_seam<C: HgConfig, S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
         &values,
         cadence,
         &mut ExplicitTest,
+        work,
+        resume,
     );
+    if paused {
+        carried.steps = out.count.steps;
+        return (
+            Advanced {
+                state: *state,
+                geom: Geom::new(&state.m, &state.r),
+                substeps: out.count.accepted,
+            },
+            Reached::Short,
+            true,
+        );
+    }
     carry(carried, &out.q, &out.p, h, out.count.steps);
     (
         Advanced {
@@ -1337,6 +1510,7 @@ fn advance_seam<C: HgConfig, S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
             substeps: out.count.accepted,
         },
         reached(out.count.end, out.boundary, k_target),
+        false,
     )
 }
 
@@ -1392,5 +1566,23 @@ impl<C: HgConfig> Regularisation for Heggie<C> {
         carried: &mut Carried<R>,
     ) -> (Advanced<R>, Reached) {
         advance_seam::<C, S, R, Cd>(state, t_now, t_target, params, cadence, carried)
+    }
+
+    /// [`Regularisation::advance_carrying`] bounded to `work` counted steps ([`advance_seam_work`]).
+    #[inline]
+    fn advance_work<S: Stepper, R: AdvanceReal, Cd: Cadence<R>>(
+        state: &State<R>,
+        _geom: &Geom<R>,
+        t_now: u32,
+        t_target: u32,
+        params: &AdvanceParams<R>,
+        cadence: &mut Cd,
+        carried: &mut Carried<R>,
+        work: u32,
+        resume: &mut Resume<R>,
+    ) -> (Advanced<R>, Reached, bool) {
+        advance_seam_work::<C, S, R, Cd>(
+            state, t_now, t_target, params, cadence, carried, work, resume,
+        )
     }
 }

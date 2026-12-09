@@ -21,7 +21,7 @@
 //!   cases share one reference image; `threshold_q16` and `threshold_q64` draw the thresholded-uv control (`u < 0.01`,
 //!   render_gui_spec §12.1) in the same windows, and differ ([`line_width`] measures each).
 
-use engine::stain::{GraphError, Occupant, StainGraph};
+use engine::stain::{GraphError, NodeId, NodeKind, Occupant, StainGraph};
 use engine::structural::{self, Level};
 use engine::synthetic::Synthetic;
 use render::assemble::Stain;
@@ -59,15 +59,26 @@ pub const NAMES: [&str; 21] = [
 ];
 
 /// The thresholded-uv control (render_gui_spec §12.1: thresholding UV directly, `u < 0.01`, "would instead give fat
-/// borders on coarse quads and hairlines on deep ones"): a custom post drawing white where the quad-local `uv` lies
+/// borders on coarse quads and hairlines on deep ones"): a custom recolour drawing white where the quad-local `uv` lies
 /// within 0.01 of an edge. Not an occupant: the width check's control only.
 pub const THRESHOLD_POST: &str = "// The thresholded-uv control (render_gui_spec §12.1): white within 0.01 of a quad edge, in uv.\n\
-     fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {\n    \
+     fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> {\n    \
      let uv = ctx.quad.uv;\n    \
      let d = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));\n    \
      return select(rgb, vec3<f32>(1.0), d < 0.01);\n}\n";
 
-/// The boundary overlay's params, as a scene sets every one (`frag/post/edge_line.wgsl`'s uniforms).
+/// The flat mid-grey nothing behind `OUT` draws, as a colour constant into `OUT`: OKLab (0.6, 0, 0), whose linear value
+/// is L³ (`structural::boundaries` draws its lines over the same).
+fn flat_grey() -> Result<StainGraph, GraphError> {
+    let mut g = StainGraph::new();
+    let grey = g.add(NodeKind::Constant, Occupant::Named("colour".to_owned()))?;
+    let linear = f64::from(0.6_f32 * 0.6 * 0.6);
+    g.set_param(grey, "colour", vec![linear; 3])?;
+    g.connect(grey, NodeId(0), 0)?;
+    Ok(g)
+}
+
+/// The boundary overlay's params, as a scene sets every one (`frag/recolour/edge_line.wgsl`'s uniforms).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Edge {
     pub level: Level,
@@ -239,12 +250,12 @@ impl StructuralScene {
         (!values.is_empty()).then_some([lo, hi])
     }
 
-    /// The scene's stain graph: the view's preset ([`structural::view`]) with its `u_range` set, or the backbone alone,
-    /// then each post, the overlay's every param set.
+    /// The scene's stain graph: the view's preset ([`structural::view`]) with its `u_range` set, or the flat mid-grey
+    /// alone, then each post, the overlay's every param set.
     pub fn graph(&self) -> Result<StainGraph, GraphError> {
         let mut g = match self.view {
             Some(id) => structural::view(id)?,
-            None => StainGraph::new(),
+            None => flat_grey()?,
         };
         if let (Some(range), Some(node)) = (self.u_range(), structural::colour_node(&g)) {
             g.set_param(node, "u_range", range.to_vec())?;

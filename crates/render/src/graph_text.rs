@@ -23,7 +23,7 @@
 //! and its baked values written in, none of which can be undone from the text. This one is the editable view; the
 //! pipeline is what compiles.
 
-use crate::assemble::{self, Kind, Node, Occupant, Stain};
+use crate::assemble::{self, Kind, Node, Occupant, Shape, Stain};
 
 /// The first line of a graph text.
 const HEAD: &str = "// @graph 1";
@@ -174,25 +174,17 @@ fn single(text: &str) -> Opened {
         Ok(d) => d,
         Err(why) => return Opened::Code(why.to_string()),
     };
-    let slots: Vec<Kind> = [
-        Kind::Source,
-        Kind::Colour,
-        Kind::Brightness,
-        Kind::Combiner,
-        Kind::Post,
-    ]
-    .into_iter()
-    .filter(|k| {
-        k.slot()
-            .is_some_and(|s| defined.iter().any(|d| d.as_str() == s))
-    })
-    .collect();
-    let [kind] = slots[..] else {
+    let slots: Vec<Shape> = Shape::ALL
+        .into_iter()
+        .filter(|s| defined.iter().any(|d| d.as_str() == s.function()))
+        .collect();
+    let [shape] = slots[..] else {
         return Opened::Code(format!(
             "the text defines {} of the slot functions; a node defines one",
             slots.len()
         ));
     };
+    let kind = shape.kind();
     let checked = assemble::check_slot(kind, text)
         .and_then(|()| assemble::declaration(kind, &Occupant::Custom(text.to_owned())).map(|_| ()));
     match checked {
@@ -268,10 +260,11 @@ fn entry(fields: &str, body: Option<&str>) -> Result<(Entry, String), String> {
     let kind_name = words.next().ok_or("a marker has no kind")?;
     let kind = [
         Kind::Source,
-        Kind::Colour,
-        Kind::Brightness,
+        Kind::Map,
         Kind::Combiner,
-        Kind::Post,
+        Kind::Constant,
+        Kind::Math,
+        Kind::Reroute,
         Kind::Out,
     ]
     .into_iter()

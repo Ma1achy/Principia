@@ -116,7 +116,7 @@ fn the_complete_example_is_a_node() {
     // Pass criterion: it parses, and check_source finds a colour node.
     let _ = Declaration::parse(EXAMPLE).unwrap_or_else(|e| panic!("{e}"));
     let c = render::custom::check_source(EXAMPLE, None).unwrap_or_else(|p| panic!("{p:?}"));
-    assert_eq!(c.kind, render::assemble::Kind::Colour);
+    assert_eq!(c.kind, render::assemble::Kind::Map);
 }
 
 negative_control!(

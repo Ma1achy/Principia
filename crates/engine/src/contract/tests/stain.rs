@@ -3,12 +3,13 @@
 //! and the custom-stop ramp. Each test registers its negative control (R-176).
 //!
 //! - `stain_node_kinds` (REQ-GUI-021): each kind's in-ports and out-ports are §3.1's row.
-//! - `stain_backbone_singletons` (REQ-GUI-022): adding, deleting or duplicating `OUT` or the combiner is refused, and
-//!   the graph always holds one of each.
+//! - `stain_out_singleton` (REQ-GUI-022): adding, deleting or duplicating `OUT` is refused, and the graph always holds
+//!   one; every other kind is added, duplicated and deleted freely.
 //! - `stain_wires_acyclic` (REQ-GUI-023, a property): over random wire sequences the graph stays acyclic, every
-//!   accepted wire type-checks, and a wire that would close a cycle is refused.
-//! - `stain_wire_types` (REQ-GUI-025): `vec3 → f32` and `field → vec3` are refused and change nothing; matching drops
-//!   attach; a categorical field drops onto a gradient colour node.
+//!   accepted wire is in the graph, and a wire that would close a cycle is refused.
+//! - `stain_wire_types` (REQ-GUI-025): a wire that does not fit its port is accepted and is a problem on the node it
+//!   enters, read as unwired; matching drops attach clean; a value into a colour port is grey; a categorical field
+//!   drops onto a gradient map.
 //! - `stain_port_arity` (REQ-GUI-026): a second wire on an in-port replaces the first; an out-port feeds five.
 //! - `stain_renderstate_roundtrip` (REQ-GUI-016): a graph round-trips through `RenderState`; picking an occupant is one
 //!   `SetField`, one undo entry.
@@ -41,9 +42,8 @@ use crate::contract::stain::ports::{Direction, Port, PortType, Ports, Quotient, 
 use crate::contract::stain::ramp::{oklab_to_linear, Ramp, Stop};
 use crate::contract::store::{stain_graph, StateStore};
 
-/// The ids [`StainGraph::new`] gives the combiner and `OUT`.
-const COMBINER: NodeId = NodeId(0);
-const OUT: NodeId = NodeId(1);
+/// The id [`StainGraph::new`] gives `OUT`.
+const OUT: NodeId = NodeId(0);
 
 /// A colour occupant declaring three field inputs.
 const COLOUR3: &str = "// @input a
@@ -52,18 +52,26 @@ const COLOUR3: &str = "// @input a
 fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x, ctx.inputs[1].x, ctx.inputs[2].x); }
 ";
 
-/// A post occupant declaring two field inputs after its colour.
+/// A recolour occupant declaring two field inputs after its colour.
 const POST2: &str = "// @input m
 // @input n
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * ctx.inputs[0].x * ctx.inputs[1].x; }
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * ctx.inputs[0].x * ctx.inputs[1].x; }
 ";
 
 /// A colour occupant showing its one field input as grey: not the identity, so it is live in the canonical form.
 const SHOW: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x); }";
 
-/// A brightness occupant declaring one uniform, `gain`, in `[0, 4]`.
+/// The shipped combiner that multiplies its inputs: a combiner with no occupant is the identity and gives nothing.
+fn multiply() -> Occupant {
+    Occupant::Named("multiply".to_owned())
+}
+
+/// A recolour occupant declaring no input: its one field input is the default, and it is live (it halves its colour).
+const HALVE: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 0.5; }";
+
+/// A value occupant declaring one uniform, `gain`, in `[0, 4]`.
 const GAIN: &str = "// @uniform gain: f32 = 1.0 [0.0, 4.0]
-fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.gain; }
+fn value(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.gain; }
 ";
 
 fn custom(text: &str) -> Occupant {
@@ -138,24 +146,27 @@ fn check_row(g: &StainGraph, id: NodeId, row: &Row) {
     assert_eq!(&got, row, "node {}'s ports are not §3.1's row", id.0);
 }
 
-/// One node of each kind, two more with declared inputs, and §3.1's row for each.
+/// One node of each kind, a map of each shape (two with declared inputs), an identity map, and §3.1's row for each.
 fn kinds() -> (StainGraph, Vec<(NodeId, Row)>) {
     use PortType::{Field, Vec3, F32};
     let g = StainGraph::new();
     let (g, source) = add(&g, NodeKind::Source, field("ftle"));
-    let (g, colour) = add(&g, NodeKind::Colour, Occupant::None);
-    let (g, colour3) = add(&g, NodeKind::Colour, custom(COLOUR3));
-    let (g, brightness) = add(&g, NodeKind::Brightness, Occupant::None);
-    let (g, post) = add(&g, NodeKind::Post, Occupant::None);
-    let (g, post2) = add(&g, NodeKind::Post, custom(POST2));
+    let (g, colour) = add(&g, NodeKind::Map, custom(SHOW));
+    let (g, colour3) = add(&g, NodeKind::Map, custom(COLOUR3));
+    let (g, value) = add(&g, NodeKind::Map, custom(GAIN));
+    let (g, combiner) = add(&g, NodeKind::Combiner, Occupant::None);
+    let (g, recolour) = add(&g, NodeKind::Map, custom(HALVE));
+    let (g, recolour2) = add(&g, NodeKind::Map, custom(POST2));
+    let (g, identity) = add(&g, NodeKind::Map, Occupant::None);
     let rows = vec![
         (source, (vec![], vec![Field])),
         (colour, (vec![Field], vec![Vec3])),
         (colour3, (vec![Field, Field, Field], vec![Vec3])),
-        (brightness, (vec![Field], vec![F32])),
-        (COMBINER, (vec![Vec3, F32], vec![Vec3])),
-        (post, (vec![Vec3], vec![Vec3])),
-        (post2, (vec![Vec3, Field, Field], vec![Vec3])),
+        (value, (vec![Field], vec![F32])),
+        (combiner, (vec![Vec3, Vec3], vec![Vec3])),
+        (recolour, (vec![Vec3, Field], vec![Vec3])),
+        (recolour2, (vec![Vec3, Field, Field], vec![Vec3])),
+        (identity, (vec![Field], vec![])),
         (OUT, (vec![Vec3], vec![])),
     ];
     (g, rows)
@@ -189,8 +200,9 @@ fn stain_node_kinds() {
         custom("fn source(ctx: Ctx) -> Field { return Field(0.5, 0.0, 0.0, 0.0); }"),
     );
     assert_eq!(g.ports_of(s).expect("ports").outputs[0].subtype, None);
+    let (h, combiner) = add(&g, NodeKind::Combiner, Occupant::None);
     assert_eq!(
-        g.ports_of(COMBINER).expect("ports").outputs[0].subtype,
+        h.ports_of(combiner).expect("ports").outputs[0].subtype,
         None
     );
     assert!(g.ports_of(NodeId(99)).is_err(), "a missing node has ports");
@@ -198,16 +210,16 @@ fn stain_node_kinds() {
 
 validation::negative_control!(
     stain_node_kinds,
-    "the brightness node checked against the colour node's row (a vec3 out) must fail",
+    "the value map checked against the colour map's row (a vec3 out) must fail",
     expected = "ports are not §3.1's row",
     {
         let (g, rows) = kinds();
-        let brightness = rows[3].0;
-        check_row(&g, brightness, &rows[1].1)
+        let value = rows[3].0;
+        check_row(&g, value, &rows[1].1)
     }
 );
 
-// ----- stain_backbone_singletons (REQ-GUI-022) -----
+// ----- stain_out_singleton (REQ-GUI-022) -----
 
 /// Checks that `edit` is refused as a fixed singleton's `action`.
 fn check_singleton(g: &StainGraph, edit: StainEdit, action: Action) {
@@ -223,43 +235,47 @@ fn count(g: &StainGraph, kind: NodeKind) -> usize {
 }
 
 #[test]
-fn stain_backbone_singletons() {
+fn stain_out_singleton() {
     let g = StainGraph::new();
-    for kind in [NodeKind::Combiner, NodeKind::Out] {
-        check_singleton(
-            &g,
-            StainEdit::Add {
-                kind,
-                occupant: Occupant::None,
-            },
-            Action::Add,
-        );
-    }
-    for node in [COMBINER, OUT] {
-        check_singleton(&g, StainEdit::Delete { node }, Action::Delete);
-        check_singleton(&g, StainEdit::Duplicate { node }, Action::Duplicate);
-    }
-    // The graph's own methods refuse them too.
+    assert_eq!(g.nodes().map(|n| n.id).collect::<Vec<_>>(), [OUT]);
+    check_singleton(
+        &g,
+        StainEdit::Add {
+            kind: NodeKind::Out,
+            occupant: Occupant::None,
+        },
+        Action::Add,
+    );
+    check_singleton(&g, StainEdit::Delete { node: OUT }, Action::Delete);
+    check_singleton(&g, StainEdit::Duplicate { node: OUT }, Action::Duplicate);
+    // The graph's own methods refuse it too.
     let mut h = g.clone();
     assert!(h.add(NodeKind::Out, Occupant::None).is_err());
-    assert!(h.remove(OUT).is_err() && h.remove(COMBINER).is_err());
-    assert!(h.duplicate(OUT).is_err() && h.duplicate(COMBINER).is_err());
+    assert!(h.remove(OUT).is_err());
+    assert!(h.duplicate(OUT).is_err());
     assert_eq!(h, g, "a refused edit changed the graph");
-    // The free nodes are added, duplicated and deleted, and through it all one combiner and one OUT stay.
-    let (g, c) = add(&g, NodeKind::Colour, Occupant::None);
-    let (g, p) = add(&g, NodeKind::Post, Occupant::None);
+    // Every other kind, the combiner included, is added, duplicated and deleted, and through it all one OUT stays.
+    let (g, c) = add(&g, NodeKind::Map, custom(SHOW));
+    let (g, p) = add(&g, NodeKind::Map, custom(HALVE));
+    let (g, m) = add(&g, NodeKind::Combiner, Occupant::None);
     let g = accepted(&g, StainEdit::Duplicate { node: c });
     let copy = g.nodes().map(|n| n.id).max().expect("a node");
-    assert_eq!(g.node(copy).expect("the copy").kind, NodeKind::Colour);
+    assert_eq!(g.node(copy).expect("the copy").kind, NodeKind::Map);
+    let g = accepted(&g, StainEdit::Duplicate { node: m });
+    assert_eq!(
+        count(&g, NodeKind::Combiner),
+        2,
+        "the combiner is a singleton"
+    );
     let g = accepted(&g, StainEdit::Delete { node: p });
-    assert!(g.node(p).is_none(), "the post was not deleted");
-    for kind in [NodeKind::Combiner, NodeKind::Out] {
-        assert_eq!(
-            count(&g, kind),
-            1,
-            "the graph holds other than one {kind:?}"
-        );
-    }
+    assert!(g.node(p).is_none(), "the recolour was not deleted");
+    let g = accepted(&g, StainEdit::Delete { node: m });
+    assert_eq!(count(&g, NodeKind::Combiner), 1);
+    assert_eq!(
+        count(&g, NodeKind::Out),
+        1,
+        "the graph holds other than one OUT"
+    );
     // A missing node is refused, by name.
     assert_eq!(
         apply(&g, &StainEdit::Delete { node: NodeId(99) }),
@@ -269,7 +285,7 @@ fn stain_backbone_singletons() {
         apply(&g, &StainEdit::Duplicate { node: NodeId(99) }),
         Err(Refusal::NoNode(NodeId(99)))
     );
-    // A serialised graph with a second OUT is refused when read.
+    // A serialised graph with a second OUT, or with none, is refused when read.
     let mut v = serde_json::to_value(&g).expect("serialised");
     let second = serde_json::json!({"id": 50, "kind": "out", "occupant": "none"});
     v["nodes"].as_array_mut().expect("nodes").push(second);
@@ -277,14 +293,23 @@ fn stain_backbone_singletons() {
         serde_json::from_value::<StainGraph>(v).is_err(),
         "a graph with two OUTs was read"
     );
+    let mut v = serde_json::to_value(&g).expect("serialised");
+    v["nodes"]
+        .as_array_mut()
+        .expect("nodes")
+        .retain(|n| n["kind"] != "out");
+    assert!(
+        serde_json::from_value::<StainGraph>(v).is_err(),
+        "a graph with no OUT was read"
+    );
 }
 
 validation::negative_control!(
-    stain_backbone_singletons,
-    "deleting a free post checked as a refused singleton must fail",
+    stain_out_singleton,
+    "deleting a free recolour checked as a refused singleton must fail",
     expected = "was not refused as a fixed singleton",
     {
-        let (g, p) = add(&StainGraph::new(), NodeKind::Post, Occupant::None);
+        let (g, p) = add(&StainGraph::new(), NodeKind::Map, custom(HALVE));
         check_singleton(&g, StainEdit::Delete { node: p }, Action::Delete)
     }
 );
@@ -322,33 +347,36 @@ fn pairs(g: &StainGraph) -> Vec<(NodeId, NodeId)> {
     g.wires().iter().map(|w| (w.from, w.to)).collect()
 }
 
-/// The free interior the property wires: two sources, two colours, two brightnesses and four posts, unwired, beside the
-/// backbone.
+/// The interior the property wires: a combiner, two sources, two colour maps, two value maps and four recolours,
+/// unwired, beside `OUT`; the ids in that order, `OUT` second.
 fn interior() -> (StainGraph, Vec<NodeId>) {
     let mut g = StainGraph::new();
-    let mut ids = vec![COMBINER, OUT];
+    let mut ids = vec![NodeId(u32::MAX), OUT];
     for (kind, occupant) in [
         (NodeKind::Source, field("ftle")),
         (NodeKind::Source, field("ftle")),
-        (NodeKind::Colour, Occupant::None),
-        (NodeKind::Colour, custom(COLOUR3)),
-        (NodeKind::Brightness, Occupant::None),
-        (NodeKind::Brightness, Occupant::None),
-        (NodeKind::Post, Occupant::None),
-        (NodeKind::Post, Occupant::None),
-        (NodeKind::Post, custom(POST2)),
-        (NodeKind::Post, Occupant::None),
+        (NodeKind::Map, custom(SHOW)),
+        (NodeKind::Map, custom(COLOUR3)),
+        (NodeKind::Map, custom(GAIN)),
+        (NodeKind::Map, custom(GAIN)),
+        (NodeKind::Map, custom(HALVE)),
+        (NodeKind::Map, custom(HALVE)),
+        (NodeKind::Map, custom(POST2)),
+        (NodeKind::Map, custom(HALVE)),
+        (NodeKind::Combiner, Occupant::None),
     ] {
         let (next, id) = add(&g, kind, occupant);
         g = next;
         ids.push(id);
     }
+    // The combiner was added last; it takes the first place, where the fixed one stood.
+    ids[0] = ids.pop().expect("the combiner");
     (g, ids)
 }
 
 /// One step of the property: `outcome` is what wiring `from` → `to`.`port` into `before` gave, the graph after it or
-/// the refusal. Accepted, the wire's types match and it closed no cycle, and the graph after it is acyclic and holds
-/// the wire; refused where it would close a cycle, the refusal says so.
+/// the refusal. Accepted, the wire closed no cycle, the graph after it is acyclic and holds the wire; refused where it
+/// would close a cycle (to a port that exists), the refusal says so, and a refusal for another reason is no cycle's.
 fn check_step(
     before: &StainGraph,
     (from, to, port): (NodeId, NodeId, u32),
@@ -363,12 +391,9 @@ fn check_step(
                 !closes,
                 "a cycle-closing wire {from:?} → {to:?} was accepted"
             );
-            let out = before.node(from).expect("from").kind.output();
-            let ins = before.in_ports(to).expect("to's ports");
-            assert_eq!(
-                out,
-                ins.get(port as usize).copied(),
-                "an accepted wire does not type-check"
+            assert!(
+                has_port(before, to, port),
+                "a wire into a port its node does not have was accepted"
             );
             assert!(!cyclic(&pairs(after)), "the graph holds a cycle");
             assert!(
@@ -380,21 +405,28 @@ fn check_step(
             );
         }
         Err(r) => {
-            if closes && out_matches(before, from, to, port) {
+            if closes && has_port(before, to, port) {
                 assert!(
                     matches!(r, Refusal::Cycle { .. }),
                     "a cycle-closing wire was refused as {r:?}"
+                );
+            }
+            if !closes {
+                assert!(
+                    !matches!(r, Refusal::Cycle { .. }),
+                    "a wire that closes no cycle was refused as one"
                 );
             }
         }
     }
 }
 
-/// Whether `from`'s out-port type is `to`'s in-port `port`'s.
-fn out_matches(g: &StainGraph, from: NodeId, to: NodeId, port: u32) -> bool {
-    let out = g.node(from).expect("from").kind.output();
-    let ins = g.in_ports(to).expect("to's ports");
-    ins.get(port as usize).is_some_and(|&t| Some(t) == out)
+/// Whether node `to` has in-port `port`.
+fn has_port(g: &StainGraph, to: NodeId, port: u32) -> bool {
+    g.in_ports(to)
+        .expect("to's ports")
+        .get(port as usize)
+        .is_some()
 }
 
 /// The property over a sequence of wire drops, each a node index, a node index and a port.
@@ -472,24 +504,47 @@ validation::negative_control!(
 
 // ----- stain_wire_types (REQ-GUI-025) -----
 
-/// Checks that wiring `from` → `to`.`port` is refused as a type mismatch and changes nothing, the graph's own
-/// `connect` included.
-fn check_mismatch(g: &StainGraph, from: NodeId, to: NodeId, port: u32) {
-    let r = apply(g, &StainEdit::Wire { from, to, port });
-    assert!(
-        matches!(r, Err(Refusal::TypeMismatch { .. })),
-        "the drop {from:?} → {to:?}.{port} was not refused as a type mismatch: {r:?}"
-    );
-    let mut h = g.clone();
-    assert!(h.connect(from, to, port as usize).is_err());
-    assert_eq!(&h, g, "a refused drop changed the graph");
+/// A maths occupant: values in, a value out.
+const MATH: &str = "fn math(ctx: Ctx) -> f32 { return ctx.inputs[0].x; }";
+
+/// The wires that do not fit their ports in `g`.
+fn problems(g: &StainGraph) -> usize {
+    g.problems().expect("the graph's problems").len()
 }
 
-/// A source, a colour and a brightness beside the backbone.
+/// Checks that wiring `from` → `to`.`port` is accepted whatever the types, is a problem on the node it enters, and is
+/// read as unwired: the canonical form is that of the graph with the port empty.
+fn check_mismatch(g: &StainGraph, from: NodeId, to: NodeId, port: u32) {
+    let after = wire(g, from, to, port);
+    assert!(
+        after
+            .wires()
+            .iter()
+            .any(|w| (w.from, w.to, w.port) == (from, to, port)),
+        "the drop {from:?} → {to:?}.{port} is not in the graph"
+    );
+    assert_eq!(
+        problems(&after),
+        problems(g) + 1,
+        "the drop {from:?} → {to:?}.{port} was not a problem on the node it enters"
+    );
+    let empty = if g.wires().iter().any(|w| (w.to, w.port) == (to, port)) {
+        accepted(g, StainEdit::Unwire { to, port })
+    } else {
+        g.clone()
+    };
+    assert_eq!(
+        after.canonical().expect("form").text(),
+        empty.canonical().expect("form").text(),
+        "the drop {from:?} → {to:?}.{port} was read as a wire"
+    );
+}
+
+/// A source, a colour map and a value map beside `OUT`.
 fn three() -> (StainGraph, NodeId, NodeId, NodeId) {
     let (g, s) = add(&StainGraph::new(), NodeKind::Source, field("ftle"));
-    let (g, c) = add(&g, NodeKind::Colour, Occupant::None);
-    let (g, b) = add(&g, NodeKind::Brightness, Occupant::None);
+    let (g, c) = add(&g, NodeKind::Map, custom(SHOW));
+    let (g, b) = add(&g, NodeKind::Map, custom(GAIN));
     (g, s, c, b)
 }
 
@@ -518,11 +573,60 @@ fn ramp(cyclic: bool) -> Ramp {
 #[test]
 fn stain_wire_types() {
     let (g, s, c, b) = three();
-    // vec3 → f32: the colour onto the combiner's brightness. field → vec3: the source onto its colour.
-    check_mismatch(&g, c, COMBINER, 1);
-    check_mismatch(&g, s, COMBINER, 0);
-    // f32 → vec3, and OUT, which has no out-port.
-    check_mismatch(&g, b, COMBINER, 0);
+    let (g, m) = add(&g, NodeKind::Math, custom(MATH));
+    let (g, k) = add(&g, NodeKind::Combiner, multiply());
+    // Matching drops attach clean: field → field, vec3 → vec3, f32 → f32, and a value into a colour port as grey.
+    let mut g = g;
+    for (from, to, port) in [
+        (s, c, 0),
+        (s, b, 0),
+        (b, m, 0),
+        (c, k, 0),
+        (m, k, 1),
+        (k, OUT, 0),
+    ] {
+        g = wire(&g, from, to, port);
+        assert_eq!(
+            problems(&g),
+            0,
+            "the drop {from:?} → {to:?}.{port} is a problem"
+        );
+    }
+    assert_eq!(g.wires().len(), 6);
+    let grey = wire(&g, b, k, 0);
+    assert_eq!(
+        problems(&grey),
+        0,
+        "a value into a colour port is a problem"
+    );
+    assert_ne!(
+        grey.canonical().expect("form").text(),
+        accepted(&g, StainEdit::Unwire { to: k, port: 0 })
+            .canonical()
+            .expect("form")
+            .text(),
+        "a value into a colour port was read as unwired"
+    );
+    // Mismatched drops: vec3 → f32 (the colour onto the maths node's second port), field → vec3 (the source onto
+    // the combiner and onto OUT), vec3 → field (the colour map onto the value map's field port).
+    check_mismatch(&g, c, m, 1);
+    check_mismatch(&g, s, k, 0);
+    check_mismatch(&g, s, OUT, 0);
+    check_mismatch(&g, c, b, 0);
+    // A mismatch is one problem on the node it enters, and mending it mends the problem.
+    let bad = wire(&g, s, OUT, 0);
+    assert_eq!(problems(&bad), 1);
+    assert_eq!(problems(&wire(&bad, k, OUT, 0)), 0);
+    // `OUT` has no out-port: it feeds nothing, and a wire out of it is read as unwired, no problem. Where its
+    // target feeds it, the wire would close a cycle.
+    let (h, free) = add(&g, NodeKind::Map, custom(SHOW));
+    let from_out = wire(&h, OUT, free, 0);
+    assert_eq!(problems(&from_out), 0);
+    assert_eq!(
+        from_out.canonical().expect("form").text(),
+        h.canonical().expect("form").text(),
+        "a wire out of OUT was read as a wire"
+    );
     assert_eq!(
         apply(
             &g,
@@ -532,20 +636,7 @@ fn stain_wire_types() {
                 port: 0
             }
         ),
-        Err(Refusal::TypeMismatch {
-            from: None,
-            to: PortType::Field
-        })
-    );
-    // Matching drops attach: field → field, vec3 → vec3, f32 → f32.
-    let g = wire(&g, s, c, 0);
-    let g = wire(&g, s, b, 0);
-    let g = wire(&g, c, COMBINER, 0);
-    let g = wire(&g, b, COMBINER, 1);
-    assert_eq!(
-        g.wires().len(),
-        5,
-        "the four drops and the combiner → OUT wire"
+        Err(Refusal::Cycle { from: OUT, to: c })
     );
     // A port past a node's in-ports is refused by name.
     assert_eq!(
@@ -563,19 +654,10 @@ fn stain_wire_types() {
             ports: 1
         })
     );
-    // A type match that breaks the backbone is refused as such: a colour straight into OUT.
-    assert!(matches!(
-        apply(
-            &g,
-            &StainEdit::Wire {
-                from: c,
-                to: OUT,
-                port: 0
-            }
-        ),
-        Err(Refusal::Backbone(_))
-    ));
-    // The subtype is no gate: a categorical source dropped onto a colour node in gradient mode (wired from a scalar
+    // A colour straight into OUT, the combiner skipped, is as good a graph.
+    let direct = wire(&g, c, OUT, 0);
+    assert_eq!(problems(&direct), 0);
+    // The subtype is no gate: a categorical source dropped onto a colour map in gradient mode (wired from a scalar
     // source, with its ramp) attaches, and the in-port then carries the categorical subtype, keeping the ramp.
     let g = accepted(
         &g,
@@ -619,7 +701,7 @@ fn stain_wire_types() {
 validation::negative_control!(
     stain_wire_types,
     "a matching drop (field → field) checked as a mismatch must fail",
-    expected = "was not refused as a type mismatch",
+    expected = "was not a problem on the node it enters",
     {
         let (g, s, c, _) = three();
         check_mismatch(&g, s, c, 0)
@@ -686,10 +768,10 @@ fn stain_port_arity() {
         ),
         Err(Refusal::NoNode(NodeId(99)))
     );
-    // One out-port feeds five in-ports: a colour's three, two brightnesses'.
-    let (g, c3) = add(&g, NodeKind::Colour, custom(COLOUR3));
-    let (g, b1) = add(&g, NodeKind::Brightness, Occupant::None);
-    let (g, b2) = add(&g, NodeKind::Brightness, Occupant::None);
+    // One out-port feeds five in-ports: a colour map's three, two value maps'.
+    let (g, c3) = add(&g, NodeKind::Map, custom(COLOUR3));
+    let (g, b1) = add(&g, NodeKind::Map, custom(GAIN));
+    let (g, b2) = add(&g, NodeKind::Map, custom(GAIN));
     let mut g = g;
     for (to, port) in [(c3, 0), (c3, 1), (c3, 2), (b1, 0), (b2, 0)] {
         g = wire(&g, s1, to, port);
@@ -751,26 +833,13 @@ fn render(graph: StainGraph) -> RenderState {
     }
 }
 
-/// A wired graph with every kind, a param set and a ramp: the source feeds a colour, holding the ramp, and a
-/// brightness into the combiner, two posts, OUT.
+/// A wired graph with every kind, a param set and a ramp: the source feeds a colour map, holding the ramp, and a
+/// value map into the combiner, two recolours, OUT.
 fn wired() -> StainGraph {
     let (g, s, c, b) = three();
-    let (g, p1) = add(&g, NodeKind::Post, Occupant::None);
-    let (g, p2) = add(&g, NodeKind::Post, custom(POST2));
-    let g = accepted(
-        &g,
-        StainEdit::Occupant {
-            node: c,
-            occupant: custom(SHOW),
-        },
-    );
-    let g = accepted(
-        &g,
-        StainEdit::Occupant {
-            node: b,
-            occupant: custom(GAIN),
-        },
-    );
+    let (g, k) = add(&g, NodeKind::Combiner, multiply());
+    let (g, p1) = add(&g, NodeKind::Map, custom(HALVE));
+    let (g, p2) = add(&g, NodeKind::Map, custom(POST2));
     let g = accepted(
         &g,
         StainEdit::Param {
@@ -790,9 +859,9 @@ fn wired() -> StainGraph {
     for (from, to, port) in [
         (s, c, 0),
         (s, b, 0),
-        (c, COMBINER, 0),
-        (b, COMBINER, 1),
-        (COMBINER, p1, 0),
+        (c, k, 0),
+        (b, k, 1),
+        (k, p1, 0),
         (p1, p2, 0),
         (s, p2, 1),
         (p2, OUT, 0),
@@ -836,8 +905,8 @@ fn stain_renderstate_roundtrip() {
     // Picking a node's occupant is one SetField, undoable: one history entry, and undo restores the graph.
     let b = g
         .nodes()
-        .find(|n| n.kind == NodeKind::Brightness)
-        .expect("the brightness")
+        .find(|n| matches!(&n.occupant, Occupant::Custom(t) if t == GAIN))
+        .expect("the value map")
         .id;
     let set = apply(
         g,
@@ -870,7 +939,7 @@ fn stain_renderstate_roundtrip() {
     // Every edit kind is one SetField of the whole graph, undoable.
     let edits = [
         StainEdit::Add {
-            kind: NodeKind::Colour,
+            kind: NodeKind::Map,
             occupant: Occupant::None,
         },
         StainEdit::Duplicate { node: b },
@@ -904,72 +973,74 @@ validation::negative_control!(
     }
 );
 
-// ----- the post chain's reorder (render_gui_spec Part II §4) -----
+// ----- a chain of recolours, ordered by its wires -----
 
-/// Checks that `g`'s live post chain is `want`, nearest the combiner first.
-fn check_chain(g: &StainGraph, want: &[NodeId]) {
-    let chain = g.chain();
-    assert_eq!(chain, want, "the live chain is {chain:?}, not {want:?}");
-}
+/// A recolour that darkens by a quarter, distinct from [`HALVE`] and [`POST2`].
+const DIM: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 0.75; }";
 
-#[test]
-fn stain_reorder_moves_a_post_in_the_live_chain() {
-    let (g, ids) = interior();
-    let (c, b, p1, p2, p3) = (ids[4], ids[6], ids[8], ids[9], ids[11]);
-    let s = ids[2];
-    let mut g = g;
-    for (from, to, port) in [
-        (s, c, 0),
-        (c, COMBINER, 0),
-        (s, b, 0),
-        (b, COMBINER, 1),
-        (COMBINER, p1, 0),
-        (p1, p2, 0),
-        (p2, p3, 0),
-        (p3, OUT, 0),
-    ] {
-        g = wire(&g, from, to, port);
-    }
-    check_chain(&g, &[p1, p2, p3]);
-    let moved = accepted(
-        &g,
-        StainEdit::Reorder {
-            post: p3,
-            position: 0,
-        },
-    );
-    check_chain(&moved, &[p3, p1, p2]);
-    let fed = |g: &StainGraph, to: NodeId| {
+/// The nodes feeding `OUT` through port 0, back to the first that is no map, nearest that head first.
+fn chain(g: &StainGraph) -> Vec<NodeId> {
+    let fed = |to: NodeId| {
         g.wires()
             .iter()
             .find(|w| w.to == to && w.port == 0)
             .map(|w| w.from)
     };
-    assert_eq!(fed(&moved, p3), Some(COMBINER));
-    assert_eq!(fed(&moved, OUT), Some(p2));
-    let moved = accepted(
-        &g,
-        StainEdit::Reorder {
-            post: p1,
-            position: 2,
-        },
-    );
-    check_chain(&moved, &[p2, p3, p1]);
-    let moved = accepted(
-        &g,
-        StainEdit::Reorder {
-            post: p2,
-            position: 0,
-        },
-    );
-    check_chain(&moved, &[p2, p1, p3]);
-    // To its own place, no edit; past the end, or a post off the chain, refused by name.
+    let mut ids = Vec::new();
+    let mut at = fed(OUT);
+    while let Some(id) = at.filter(|&id| g.node(id).is_some_and(|n| n.kind == NodeKind::Map)) {
+        ids.push(id);
+        at = fed(id);
+    }
+    ids.reverse();
+    ids
+}
+
+/// Checks that `g`'s chain is `want`, nearest the head first.
+fn check_chain(g: &StainGraph, want: &[NodeId]) {
+    let got = chain(g);
+    assert_eq!(got, want, "the live chain is {got:?}, not {want:?}");
+}
+
+#[test]
+fn stain_rewiring_orders_a_recolour_chain() {
+    let (g, s) = add(&StainGraph::new(), NodeKind::Source, field("ftle"));
+    let (g, c) = add(&g, NodeKind::Map, custom(SHOW));
+    let (g, k) = add(&g, NodeKind::Combiner, multiply());
+    let (g, p1) = add(&g, NodeKind::Map, custom(HALVE));
+    let (g, p2) = add(&g, NodeKind::Map, custom(POST2));
+    let (g, p3) = add(&g, NodeKind::Map, custom(DIM));
+    let mut g = g;
+    for (from, to) in [(s, c), (c, k), (k, p1), (p1, p2), (p2, p3), (p3, OUT)] {
+        g = wire(&g, from, to, 0);
+    }
+    check_chain(&g, &[p1, p2, p3]);
+    // The draw order is the chain's: the canonical form lists the recolours in it (the colour map's apart).
+    let drawn = |g: &StainGraph| -> Vec<Occupant> {
+        g.canonical()
+            .expect("form")
+            .nodes
+            .into_iter()
+            .filter(|n| n.kind == NodeKind::Map && n.occupant != custom(SHOW))
+            .map(|n| n.occupant)
+            .collect()
+    };
+    assert_eq!(drawn(&g), [custom(HALVE), custom(POST2), custom(DIM)]);
+    // Moving the last to the front is three wires; each is one edit.
+    let mut moved = g.clone();
+    for (from, to) in [(k, p3), (p3, p1), (p2, OUT)] {
+        moved = wire(&moved, from, to, 0);
+    }
+    check_chain(&moved, &[p3, p1, p2]);
+    assert_eq!(drawn(&moved), [custom(DIM), custom(HALVE), custom(POST2)]);
+    // Wiring a recolour to where it already is, is no edit; a wire that would loop the chain back is refused.
     assert_eq!(
         apply(
             &g,
-            &StainEdit::Reorder {
-                post: p2,
-                position: 1
+            &StainEdit::Wire {
+                from: p1,
+                to: p2,
+                port: 0
             }
         ),
         Err(Refusal::NoChange)
@@ -977,60 +1048,51 @@ fn stain_reorder_moves_a_post_in_the_live_chain() {
     assert_eq!(
         apply(
             &g,
-            &StainEdit::Reorder {
-                post: p2,
-                position: 3
+            &StainEdit::Wire {
+                from: p3,
+                to: p1,
+                port: 0
             }
         ),
-        Err(Refusal::NoPosition {
-            position: 3,
-            chain: 3
-        })
+        Err(Refusal::Cycle { from: p3, to: p1 })
     );
-    let off = ids[10];
-    assert_eq!(
-        apply(
-            &g,
-            &StainEdit::Reorder {
-                post: off,
-                position: 0
-            }
-        ),
-        Err(Refusal::NotInChain(off))
-    );
-    assert!(g.clone().reorder(off, 0).is_err() && g.clone().reorder(p1, 3).is_err());
-    // A chain whose first post nothing feeds keeps its head empty.
+    // A chain whose first recolour nothing feeds keeps its place, and draws nothing of it.
     let headless = accepted(&g, StainEdit::Unwire { to: p1, port: 0 });
-    let moved = accepted(
-        &headless,
-        StainEdit::Reorder {
-            post: p3,
-            position: 0,
-        },
+    check_chain(&headless, &[p1, p2, p3]);
+    assert!(
+        drawn(&headless).is_empty(),
+        "a recolour with no colour to take was drawn"
     );
-    check_chain(&moved, &[p3, p1, p2]);
-    assert_eq!(fed(&moved, p3), None);
-    assert_eq!(fed(&moved, p1), Some(p3));
-    // No chain: OUT fed by the combiner straight.
-    assert!(StainGraph::new().chain().is_empty());
+    // No chain: OUT unfed.
+    assert!(chain(&StainGraph::new()).is_empty());
+    // The chain has no length bound: twelve recolours are one chain.
+    let mut long = g.clone();
+    let mut last = p3;
+    for _ in 0..9 {
+        let (next, id) = add(&long, NodeKind::Map, custom(HALVE));
+        long = wire(&wire(&next, last, id, 0), id, OUT, 0);
+        last = id;
+    }
+    assert_eq!(chain(&long).len(), 12);
+    assert_eq!(drawn(&long).len(), 12);
 }
 
 validation::negative_control!(
-    stain_reorder_moves_a_post_in_the_live_chain,
+    stain_rewiring_orders_a_recolour_chain,
     "a chain checked against the order before the move must fail",
     expected = "the live chain is",
     {
-        let (g, ids) = interior();
-        let (p1, p2) = (ids[8], ids[9]);
-        let g = wire(&wire(&wire(&g, COMBINER, p1, 0), p1, p2, 0), p2, OUT, 0);
-        let moved = accepted(
-            &g,
-            StainEdit::Reorder {
-                post: p2,
-                position: 0,
-            },
-        );
-        check_chain(&moved, &[p1, p2])
+        let (g, k) = add(&StainGraph::new(), NodeKind::Combiner, multiply());
+        let (g, p1) = add(&g, NodeKind::Map, custom(HALVE));
+        let (g, p2) = add(&g, NodeKind::Map, custom(DIM));
+        let mut g = g;
+        for (from, to) in [(k, p1), (p1, p2), (p2, OUT)] {
+            g = wire(&g, from, to, 0);
+        }
+        for (from, to) in [(k, p2), (p2, p1), (p1, OUT)] {
+            g = wire(&g, from, to, 0);
+        }
+        check_chain(&g, &[p1, p2])
     }
 );
 
@@ -1276,11 +1338,12 @@ fn stain_custom_stop_ramp() {
         serde_json::from_str::<RenderState>(&bad).is_err(),
         "a bad ramp was read"
     );
-    // A node without a ramp serialises no `ramp`; only a colour node takes one.
+    // A node without a ramp serialises no `ramp`; only a map takes one.
     let plain = serde_json::to_value(StainGraph::new()).expect("serialised");
     assert!(plain["nodes"][0].get("ramp").is_none());
     let (g, s, _, b) = three();
-    for node in [s, b, COMBINER, OUT] {
+    let (g, k) = add(&g, NodeKind::Combiner, Occupant::None);
+    for node in [s, k, OUT] {
         assert!(
             matches!(
                 apply(
@@ -1295,6 +1358,20 @@ fn stain_custom_stop_ramp() {
             "a ramp on node {node:?}"
         );
     }
+    // Any map takes one: the value map too.
+    assert_eq!(
+        accepted(
+            &g,
+            StainEdit::Ramp {
+                node: b,
+                ramp: Some(ramp(false))
+            }
+        )
+        .node(b)
+        .expect("b")
+        .ramp,
+        Some(ramp(false))
+    );
     // The ramp is in the render key, not the fragment key, and in the log line.
     let g = wired();
     let c = g.nodes().find(|n| n.ramp.is_some()).expect("c").id;
@@ -1593,26 +1670,19 @@ fn reasons() -> Vec<(Refusal, &'static str)> {
         ),
         (
             Refusal::FixedSingleton {
-                kind: NodeKind::Combiner,
+                kind: NodeKind::Out,
                 action: Action::Add,
             },
-            "the combiner is a fixed singleton: it is never added",
+            "the OUT is a fixed singleton: it is never added",
         ),
         (
             Refusal::FixedSingleton {
-                kind: NodeKind::Combiner,
+                kind: NodeKind::Out,
                 action: Action::Duplicate,
             },
-            "the combiner is a fixed singleton: it is never duplicated",
+            "the OUT is a fixed singleton: it is never duplicated",
         ),
         (Refusal::NoNode(NodeId(7)), "no node 7"),
-        (
-            Refusal::TypeMismatch {
-                from: None,
-                to: PortType::Field,
-            },
-            "a node with no out-port cannot feed an in-port of type field: the types differ",
-        ),
         (
             Refusal::NoPort {
                 node: NodeId(3),
@@ -1622,30 +1692,11 @@ fn reasons() -> Vec<(Refusal, &'static str)> {
             "node 3 has 1 in-port(s); no port 2",
         ),
         (
-            Refusal::TypeMismatch {
-                from: Some(PortType::Vec3),
-                to: PortType::F32,
-            },
-            "a vec3 out-port cannot feed an in-port of type f32: the types differ",
-        ),
-        (
             Refusal::Cycle {
                 from: NodeId(4),
                 to: NodeId(5),
             },
             "node 5 already feeds node 4: the wire would close a cycle",
-        ),
-        (Refusal::Backbone("the backbone".into()), "the backbone"),
-        (
-            Refusal::NotInChain(NodeId(6)),
-            "node 6 is not in the live post chain",
-        ),
-        (
-            Refusal::NoPosition {
-                position: 3,
-                chain: 2,
-            },
-            "the live post chain holds 2 post(s); no position 3",
         ),
         (Refusal::NoChange, "the edit leaves the graph as it is"),
         (
@@ -1672,12 +1723,12 @@ validation::negative_control!(
 /// The stain graph's ports, edits and properties.
 /// - render_gui_spec Part II §3, §3.1: each node kind's in-ports and out-port are §3.1's row, the
 ///   ports directional and typed `field` / `vec3` / `f32`, a source's out-port subtype following its field.
-/// - §4, §7, §15: `OUT` and the combiner are never added, deleted or duplicated; a graph with two of
-///   either, or none, is refused on reading too; after any edit sequence there is exactly one of each.
-/// - §4, §15; a property: over random edit sequences the graph stays acyclic, each wire's out-port type is
-///   its in-port's, every wire that would close a cycle is refused, and the free interior takes any number of nodes.
-/// - §6: over every out-type × in-type pair a wire attaches only on equal types; a mismatch leaves the
-///   graph as it was; a categorical field onto a colour node in gradient mode attaches.
+/// - §4, §7, §15: `OUT` is never added, deleted or duplicated; a graph with two, or none, is refused on reading too;
+///   after any edit sequence there is exactly one.
+/// - §4, §15; a property: over random edit sequences the graph stays acyclic, every wire that would close a cycle is
+///   refused, and the free interior takes any number of nodes.
+/// - §6: over every out-type × in-type pair a wire attaches whatever the types; one that does not fit is a problem on
+///   the node it enters; a categorical field onto a colour map in gradient mode attaches.
 /// - §6, §15: a second wire on an occupied in-port replaces the first; an out-port feeds five and more.
 /// - gui_state_contract §5: node ids, wires and per-node params round-trip through `RenderState`;
 ///   picking an occupant is one `SetField`, one undo entry.
@@ -1765,21 +1816,23 @@ mod graph_edits {
             .unwrap_or_else(|| panic!("no source field is {want:?}"))
     }
 
-    /// §3.1's out-port type of a kind, read from the table, not from the code.
-    fn out_type(kind: NodeKind) -> Option<PortType> {
-        match kind {
-            NodeKind::Source => Some(PortType::Field),
-            NodeKind::Colour | NodeKind::Combiner | NodeKind::Post => Some(PortType::Vec3),
-            NodeKind::Brightness => Some(PortType::F32),
-            NodeKind::Out => None,
-        }
-    }
-
-    /// A post occupant with two field inputs after its colour.
+    /// A recolour occupant with two field inputs after its colour.
     const POST2: &str = "// @input m
 // @input n
-fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * ctx.inputs[0].x * ctx.inputs[1].x; }
+fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * ctx.inputs[0].x * ctx.inputs[1].x; }
 ";
+
+    /// A recolour occupant declaring no input, so one default `field`.
+    const HALVE: &str = "fn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * 0.5; }";
+
+    /// A colour occupant showing its one field input as grey.
+    const SHOW: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x); }";
+
+    /// A maths occupant: values in, a value out.
+    const MATH: &str = "fn math(ctx: Ctx) -> f32 { return ctx.inputs[0].x; }";
+
+    /// A constant occupant: a number.
+    const NUMBER: &str = "fn number(ctx: Ctx) -> f32 { return 0.5; }";
 
     /// A colour occupant with two field inputs.
     const COLOUR2: &str = "// @input a
@@ -1787,15 +1840,16 @@ fn post(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb * ctx.inputs[0].x * 
 fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.inputs[0].x, ctx.inputs[1].x, 0.0); }
 ";
 
-    /// A brightness occupant declaring two field inputs: §3.1 gives a brightness one.
+    /// A value occupant declaring two field inputs.
+    #[cfg(feature = "controls")]
     const BRIGHT2: &str = "// @input a
 // @input b
-fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * ctx.inputs[1].x; }
+fn value(ctx: Ctx) -> f32 { return ctx.inputs[0].x * ctx.inputs[1].x; }
 ";
 
-    /// A brightness occupant with one uniform, `k`, in `[0, 2]`.
+    /// A value occupant with one uniform, `k`, in `[0, 2]`.
     const BRIGHT_K: &str = "// @uniform k: f32 = 1.0 [0.0, 2.0]
-fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
+fn value(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
 ";
 
     fn custom(text: &str) -> Occupant {
@@ -1868,84 +1922,85 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         )
     }
 
-    /// Checks each node's row against §3.1, given which ports the occupant declares.
-    fn check_kind_rows(g: &StainGraph, nodes: &[(NodeId, NodeKind, usize)]) {
-        use PortType::{Field, Vec3, F32};
-        for &(id, kind, declared) in nodes {
-            let (ins, outs) = row(g, id);
-            let want_out: Vec<PortType> = out_type(kind).into_iter().collect();
-            assert_eq!(outs, want_out, "{kind:?}'s out-port is not §3.1's");
-            let want_in: Vec<PortType> = match kind {
-                NodeKind::Source => vec![],
-                NodeKind::Colour => vec![Field; declared.max(1)],
-                NodeKind::Brightness => vec![Field],
-                NodeKind::Combiner => vec![Vec3, F32],
-                NodeKind::Post => [vec![Vec3], vec![Field; declared]].concat(),
-                NodeKind::Out => vec![Vec3],
-            };
-            assert_eq!(ins, want_in, "{kind:?}'s in-ports are not §3.1's row");
+    /// A node's expected row: its id, its name for the failure message, its in-port types and its out-port types.
+    type Rows = Vec<(NodeId, &'static str, Vec<PortType>, Vec<PortType>)>;
+
+    /// Checks each node's row against §3.1.
+    fn check_kind_rows(g: &StainGraph, rows: &Rows) {
+        for (id, name, want_in, want_out) in rows {
+            let (ins, outs) = row(g, *id);
+            assert_eq!(&outs, want_out, "{name}'s out-port is not §3.1's");
+            assert_eq!(&ins, want_in, "{name}'s in-ports are not §3.1's row");
         }
     }
 
-    fn every_kind() -> (StainGraph, Vec<(NodeId, NodeKind, usize)>) {
+    /// One node of each kind, a map of each shape, an identity map, and §3.1's row for each.
+    fn every_kind() -> (StainGraph, Rows) {
+        use PortType::{Field, Vec3, F32};
         let g = StainGraph::new();
         let scalar = field_of(FieldSubtype::Scalar);
         let (g, s) = add(&g, NodeKind::Source, Occupant::Field(scalar));
-        let (g, c) = add(&g, NodeKind::Colour, Occupant::None);
-        let (g, c2) = add(&g, NodeKind::Colour, custom(COLOUR2));
-        let (g, b) = add(&g, NodeKind::Brightness, Occupant::None);
-        let (g, p) = add(&g, NodeKind::Post, Occupant::None);
-        let (g, p2) = add(&g, NodeKind::Post, custom(POST2));
-        let combiner = the(&g, NodeKind::Combiner);
+        let (g, c) = add(&g, NodeKind::Map, custom(SHOW));
+        let (g, c2) = add(&g, NodeKind::Map, custom(COLOUR2));
+        let (g, b) = add(&g, NodeKind::Map, custom(BRIGHT_K));
+        let (g, p) = add(&g, NodeKind::Map, custom(HALVE));
+        let (g, p2) = add(&g, NodeKind::Map, custom(POST2));
+        let (g, id) = add(&g, NodeKind::Map, Occupant::None);
+        let (g, k) = add(&g, NodeKind::Combiner, Occupant::None);
+        let (g, m) = add(&g, NodeKind::Math, custom(MATH));
+        let (g, n) = add(&g, NodeKind::Constant, custom(NUMBER));
+        let (g, r) = add(&g, NodeKind::Reroute, Occupant::None);
         let out = the(&g, NodeKind::Out);
-        let nodes = vec![
-            (s, NodeKind::Source, 0),
-            (c, NodeKind::Colour, 1),
-            (c2, NodeKind::Colour, 2),
-            (b, NodeKind::Brightness, 1),
-            (p, NodeKind::Post, 0),
-            (p2, NodeKind::Post, 2),
-            (combiner, NodeKind::Combiner, 0),
-            (out, NodeKind::Out, 0),
+        let rows = vec![
+            (s, "source", vec![], vec![Field]),
+            (c, "colour map", vec![Field], vec![Vec3]),
+            (c2, "two-input colour map", vec![Field, Field], vec![Vec3]),
+            (b, "value map", vec![Field], vec![F32]),
+            (p, "recolour", vec![Vec3, Field], vec![Vec3]),
+            (
+                p2,
+                "two-input recolour",
+                vec![Vec3, Field, Field],
+                vec![Vec3],
+            ),
+            (id, "identity map", vec![Field], vec![]),
+            (k, "combiner", vec![Vec3, Vec3], vec![Vec3]),
+            (m, "maths", vec![F32, F32], vec![F32]),
+            (n, "constant", vec![], vec![F32]),
+            (r, "reroute", vec![Field], vec![]),
+            (out, "OUT", vec![Vec3], vec![]),
         ];
-        (g, nodes)
+        (g, rows)
     }
 
     #[test]
     fn stain_node_kinds_rows() {
-        let (g, nodes) = every_kind();
-        // Every one of §3's six kinds is present.
+        let (g, rows) = every_kind();
+        // Every one of the seven kinds is present.
         for k in [
             NodeKind::Source,
-            NodeKind::Colour,
-            NodeKind::Brightness,
+            NodeKind::Map,
             NodeKind::Combiner,
-            NodeKind::Post,
+            NodeKind::Constant,
+            NodeKind::Math,
+            NodeKind::Reroute,
             NodeKind::Out,
         ] {
             assert!(count(&g, k) >= 1, "no {k:?} node");
         }
-        check_kind_rows(&g, &nodes);
+        check_kind_rows(&g, &rows);
     }
 
     negative_control!(
         stain_node_kinds_rows,
-        "a brightness row read as vec3 out must fail",
+        "a value map's row read as the colour map's (a vec3 out) must fail",
         expected = "out-port is not §3.1's",
         {
-            let (g, nodes) = every_kind();
-            // Claim the colour node is a brightness: §3.1's brightness row has an f32 out.
-            let swapped: Vec<_> = nodes
-                .into_iter()
-                .map(|(id, k, d)| {
-                    if k == NodeKind::Colour {
-                        (id, NodeKind::Brightness, d)
-                    } else {
-                        (id, k, d)
-                    }
-                })
-                .collect();
-            check_kind_rows(&g, &swapped)
+            let (g, mut rows) = every_kind();
+            // Claim the value map is a colour map: its row has an f32 out.
+            let colour_out = rows[1].3.clone();
+            rows[3].3 = colour_out;
+            check_kind_rows(&g, &rows)
         }
     );
 
@@ -1959,7 +2014,7 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
             NodeKind::Source,
             Occupant::Field(categorical.to_owned()),
         );
-        let (g, c) = add(&g, NodeKind::Colour, Occupant::None);
+        let (g, c) = add(&g, NodeKind::Map, Occupant::None);
         let out = |g: &StainGraph, id| g.ports_of(id).unwrap().outputs[0].subtype;
         assert_eq!(
             out(&g, s),
@@ -2002,65 +2057,76 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         }
     );
 
-    /// §3.1: a brightness takes one `field`; an occupant declaring two is refused, and the graph is unchanged.
-    fn check_brightness_one(text: &str) {
+    /// A value occupant declaring `n` field inputs.
+    fn value_with(n: usize) -> String {
+        let mut text = String::new();
+        for i in 0..n {
+            text += &format!("// @input i{i}\n");
+        }
+        text + "fn value(ctx: Ctx) -> f32 { return ctx.inputs[0].x; }\n"
+    }
+
+    /// A map takes one to [`render::assemble::MAX_INPUTS`] field inputs; an occupant declaring more is refused, and
+    /// the graph is unchanged.
+    fn check_input_bound(text: &str) {
         let g = StainGraph::new();
         let r = try_edit(
             &g,
             StainEdit::Add {
-                kind: NodeKind::Brightness,
+                kind: NodeKind::Map,
                 occupant: custom(text),
             },
         );
         assert!(
             r.is_err(),
-            "a brightness with two field inputs was accepted"
+            "a map with more than the most field inputs was accepted"
         );
     }
 
     #[test]
-    fn stain_brightness_takes_one_field() {
-        check_brightness_one(BRIGHT2);
+    fn stain_map_takes_a_bounded_number_of_fields() {
+        let most = assemble::MAX_INPUTS;
+        check_input_bound(&value_with(most + 1));
+        // Up to the bound, a map takes the inputs it declares, and a value map's row follows.
+        for n in [1, 2, most] {
+            let g = must(
+                &StainGraph::new(),
+                StainEdit::Add {
+                    kind: NodeKind::Map,
+                    occupant: custom(&value_with(n)),
+                },
+            );
+            assert_eq!(
+                g.in_ports(NodeId(1)).unwrap(),
+                vec![PortType::Field; n],
+                "a value map declaring {n} inputs"
+            );
+        }
     }
 
     negative_control!(
-        stain_brightness_takes_one_field,
-        "a one-input brightness is accepted, so the check fails",
-        expected = "with two field inputs was accepted",
-        check_brightness_one(BRIGHT_K)
+        stain_map_takes_a_bounded_number_of_fields,
+        "a map within the bound is accepted, so the bound check fails",
+        expected = "more than the most field inputs was accepted",
+        check_input_bound(BRIGHT2)
     );
 
     // ── fixed singletons ───────────────────────────────────────────────────────────────────────────────────
 
-    /// Every add, delete and duplicate of the combiner and `OUT` is refused, leaving exactly one of each.
+    /// Every add, delete and duplicate of `OUT` is refused, leaving exactly one; those of a combiner are not.
     fn check_singletons(g: &StainGraph) {
-        let combiner = the(g, NodeKind::Combiner);
         let out = the(g, NodeKind::Out);
         let edits = [
-            StainEdit::Add {
-                kind: NodeKind::Combiner,
-                occupant: Occupant::Named("multiply".into()),
-            },
-            StainEdit::Add {
-                kind: NodeKind::Combiner,
-                occupant: Occupant::Named("pass_through".into()),
-            },
             StainEdit::Add {
                 kind: NodeKind::Out,
                 occupant: Occupant::None,
             },
-            StainEdit::Delete { node: combiner },
             StainEdit::Delete { node: out },
-            StainEdit::Duplicate { node: combiner },
             StainEdit::Duplicate { node: out },
         ];
         for e in edits {
             if let Ok(next) = try_edit(g, e.clone()) {
-                panic!(
-                    "{e:?} was accepted: {} combiner(s), {} OUT(s)",
-                    count(&next, NodeKind::Combiner),
-                    count(&next, NodeKind::Out)
-                );
+                panic!("{e:?} was accepted: {} OUT(s)", count(&next, NodeKind::Out));
             }
         }
     }
@@ -2068,30 +2134,41 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
     #[test]
     fn stain_singletons_refused() {
         check_singletons(&StainGraph::new());
-        let (g, nodes) = every_kind();
-        let _ = nodes;
+        let (g, _rows) = every_kind();
         check_singletons(&g);
-        // A free node is deleted and duplicated freely: the refusal is the singletons' alone.
-        let (g, c) = add(&g, NodeKind::Colour, Occupant::None);
+        // A free node is deleted and duplicated freely: the refusal is OUT's alone.
+        let (g, c) = add(&g, NodeKind::Map, Occupant::None);
         let dup = must(&g, StainEdit::Duplicate { node: c });
-        assert_eq!(
-            count(&dup, NodeKind::Colour),
-            count(&g, NodeKind::Colour) + 1
-        );
+        assert_eq!(count(&dup, NodeKind::Map), count(&g, NodeKind::Map) + 1);
         let del = must(&g, StainEdit::Delete { node: c });
+        assert_eq!(count(&del, NodeKind::Map), count(&g, NodeKind::Map) - 1);
+        // The combiner is no singleton: another is added, duplicated and deleted.
+        let k = the(&g, NodeKind::Combiner);
+        let (two, k2) = add(&g, NodeKind::Combiner, Occupant::Named("multiply".into()));
+        assert_eq!(count(&two, NodeKind::Combiner), 2);
         assert_eq!(
-            count(&del, NodeKind::Colour),
-            count(&g, NodeKind::Colour) - 1
+            count(
+                &must(&two, StainEdit::Duplicate { node: k2 }),
+                NodeKind::Combiner
+            ),
+            3
+        );
+        assert_eq!(
+            count(
+                &must(&two, StainEdit::Delete { node: k }),
+                NodeKind::Combiner
+            ),
+            1
         );
     }
 
     negative_control!(
         stain_singletons_refused,
-        "a free colour's duplicate is accepted, so treating it as a singleton fails",
+        "a free map's duplicate is accepted, so treating it as a singleton fails",
         expected = "was accepted",
         {
             let g = StainGraph::new();
-            let (g, c) = add(&g, NodeKind::Colour, Occupant::None);
+            let (g, c) = add(&g, NodeKind::Map, Occupant::None);
             if try_edit(&g, StainEdit::Duplicate { node: c }).is_ok() {
                 panic!("Duplicate {{ node: {c:?} }} was accepted");
             }
@@ -2113,56 +2190,44 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         }
     }
 
-    fn backbone_json() -> Value {
-        json!({
-            "nodes": [
-                {"id": 0, "kind": "combiner", "occupant": {"builtin": "pass_through"}},
-                {"id": 1, "kind": "out", "occupant": "none"}
-            ],
-            "wires": [{"from": 0, "to": 1, "port": 0}]
-        })
+    /// The graph a new editor holds, as JSON: `OUT` alone.
+    fn out_json() -> Value {
+        serde_json::to_value(StainGraph::new()).expect("json")
     }
 
     #[test]
     fn stain_singletons_on_read() {
-        // The hand-written backbone reads: the check below refuses on the singletons, not on the form.
+        // The plain graph reads: the checks below refuse on the singleton, not on the form.
         let ok: RenderState =
-            serde_json::from_str(&state_json_with(backbone_json())).expect("the backbone reads");
-        assert_eq!(count(&ok.stain_graph, NodeKind::Combiner), 1);
+            serde_json::from_str(&state_json_with(out_json())).expect("the plain graph reads");
         assert_eq!(count(&ok.stain_graph, NodeKind::Out), 1);
 
-        let mut two_combiners = backbone_json();
-        two_combiners["nodes"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"id": 2, "kind": "combiner", "occupant": {"builtin": "multiply"}}));
-        check_read_refused(two_combiners, "has two combiners");
-
-        let mut two_outs = backbone_json();
+        let mut two_outs = out_json();
         two_outs["nodes"]
             .as_array_mut()
             .unwrap()
             .push(json!({"id": 2, "kind": "out", "occupant": "none"}));
         check_read_refused(two_outs, "has two OUTs");
 
-        check_read_refused(
-            json!({"nodes": [{"id": 1, "kind": "out", "occupant": "none"}], "wires": []}),
-            "has no combiner",
-        );
-        check_read_refused(
-            json!({"nodes": [{"id": 0, "kind": "combiner", "occupant": {"builtin": "pass_through"}}], "wires": []}),
-            "has no OUT",
-        );
+        check_read_refused(json!({"nodes": [], "wires": []}), "has no OUT");
+
+        // A second combiner is no fault: the combiner is no singleton.
+        let (g, _) = add(&StainGraph::new(), NodeKind::Combiner, Occupant::None);
+        let (g, _) = add(&g, NodeKind::Combiner, Occupant::None);
+        let two: RenderState =
+            serde_json::from_str(&state_json_with(serde_json::to_value(&g).expect("json")))
+                .expect("two combiners read");
+        assert_eq!(count(&two.stain_graph, NodeKind::Combiner), 2);
     }
 
     negative_control!(
         stain_singletons_on_read,
-        "the valid backbone is read, so asserting it is refused fails",
+        "the plain graph is read, so asserting it is refused fails",
         expected = "was read",
-        check_read_refused(backbone_json(), "is the plain backbone")
+        check_read_refused(out_json(), "is the plain graph")
     );
 
-    // ── acyclic, type-compatible, any number of free nodes (a property) ────────────────────────────────────
+    // ── acyclic, any number of free nodes, problems for the types (a property) ─────────────────────────────
 
     /// One random editor action, by indices into the graph's nodes at the time.
     #[derive(Clone, Debug)]
@@ -2213,30 +2278,24 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         g.wires().iter().map(|w| (w.from, w.to)).collect()
     }
 
-    /// The checks of one graph: acyclic, each wire's out-type its in-port's (§3.1's out types, the port's own in type),
-    /// one combiner, one OUT, and at most one wire per in-port.
+    /// The checks of one graph: acyclic, one OUT, at most one wire per in-port, each wire into a port its node has, and
+    /// as many problems as wires whose out-type the in-port does not take (§3.1's types, the port's own in type).
     fn check_graph(g: &StainGraph) -> Result<(), String> {
         let w = pairs(g);
         if has_cycle(&w) {
             return Err(format!("the graph holds a cycle: {w:?}"));
         }
-        if count(g, NodeKind::Combiner) != 1 || count(g, NodeKind::Out) != 1 {
-            return Err("the graph does not hold one combiner and one OUT".into());
+        if count(g, NodeKind::Out) != 1 {
+            return Err("the graph does not hold one OUT".into());
         }
         let mut seen = vec![];
+        let mut misfits = 0;
         for wire in g.wires() {
-            let from = g.node(wire.from).ok_or("a wire from no node")?;
             let ins = g.ports_of(wire.to).map_err(|e| e.to_string())?.inputs;
             let ty = ins.get(wire.port as usize).ok_or("a wire into no port")?.ty;
-            if out_type(from.kind) != Some(ty) {
-                return Err(format!(
-                    "a wire {:?} → {:?} port {} joins {:?} to {:?}",
-                    wire.from,
-                    wire.to,
-                    wire.port,
-                    out_type(from.kind),
-                    ty
-                ));
+            let outs = g.ports_of(wire.from).map_err(|e| e.to_string())?.outputs;
+            if outs.first().is_some_and(|o| !ty.takes(o.ty)) {
+                misfits += 1;
             }
             if seen.contains(&(wire.to, wire.port)) {
                 return Err(format!(
@@ -2246,26 +2305,37 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
             }
             seen.push((wire.to, wire.port));
         }
+        let problems = g.problems().map_err(|e| e.to_string())?.len();
+        if problems != misfits {
+            return Err(format!(
+                "{problems} problem(s) for {misfits} wire(s) that do not fit their ports"
+            ));
+        }
         Ok(())
     }
 
-    /// Runs `ops` from the backbone, checking each graph, and that every wire closing a cycle (by [`reaches`]) is refused
-    /// and every refused edit leaves the graph as it was. Returns how many cycle-closing wires were tried.
+    /// Runs `ops` from a graph of three recolours, checking each graph, and that every wire closing a cycle (by
+    /// [`reaches`]) is refused and every refused edit leaves the graph as it was. Returns how many cycle-closing wires
+    /// were tried.
     fn run_ops(ops: &[Op], cycle_ok: bool) -> Result<usize, String> {
         let kinds = [
             (
                 NodeKind::Source,
                 Occupant::Field(field_of(FieldSubtype::Scalar)),
             ),
-            (NodeKind::Colour, Occupant::None),
-            (NodeKind::Brightness, Occupant::None),
-            (NodeKind::Post, Occupant::None),
-            (NodeKind::Post, custom(POST2)),
+            (NodeKind::Map, custom(SHOW)),
+            (NodeKind::Map, custom(BRIGHT_K)),
+            (NodeKind::Map, custom(HALVE)),
+            (NodeKind::Map, custom(POST2)),
+            (NodeKind::Combiner, Occupant::None),
+            (NodeKind::Math, custom(MATH)),
         ];
         let mut g = StainGraph::new();
-        // Start with three posts on hand so post → post cycles are reachable early.
+        // A combiner and three recolours on hand, ids 1 to 4 beside OUT, so recolour → recolour cycles are reachable
+        // early.
+        g = add(&g, NodeKind::Combiner, Occupant::None).0;
         for _ in 0..3 {
-            g = add(&g, NodeKind::Post, Occupant::None).0;
+            g = add(&g, NodeKind::Map, custom(HALVE)).0;
         }
         let mut tried = 0;
         for o in ops {
@@ -2294,14 +2364,13 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
                 StainEdit::Wire { from, to, .. } => reaches(&pairs(&g), *to, *from),
                 _ => false,
             };
-            let types_match = match &edit {
-                StainEdit::Wire { from, to, port } => {
-                    let ins = g.ports_of(*to).unwrap().inputs;
-                    ins.get(*port as usize).map(|p| p.ty) == out_type(g.node(*from).unwrap().kind)
+            let port_exists = match &edit {
+                StainEdit::Wire { to, port, .. } => {
+                    g.ports_of(*to).unwrap().inputs.len() > *port as usize
                 }
                 _ => true,
             };
-            if closes && types_match {
+            if closes && port_exists {
                 tried += 1;
             }
             match apply(&g, &edit) {
@@ -2315,20 +2384,15 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
                     g = written(&set).ok_or("an edit wrote no stain graph")?;
                     check_graph(&g)?;
                 }
-                // §4: a wire is refused only for its types, a cycle, or the backbone's tail `combiner → (post)* → OUT`
-                // with its live chain of at most 8 posts (colour_composition §9.2, §4.2); dropping a wire where it
-                // already is changes nothing.
+                // §4: a wire is refused only for a port its node lacks, a cycle, or because it is where it already
+                // is; its types are no reason (a misfit is a problem on the node it enters).
                 Err(r) => {
                     if let StainEdit::Wire { .. } = edit {
                         let allowed = matches!(
                             r,
-                            Refusal::TypeMismatch { .. }
-                                | Refusal::NoPort { .. }
-                                | Refusal::Cycle { .. }
-                                | Refusal::Backbone(_)
-                                | Refusal::NoChange
-                        ) || matches!(&r, Refusal::Graph(e) if e.0.contains("post chain holds"));
-                        if types_match && !closes && !allowed {
+                            Refusal::NoPort { .. } | Refusal::Cycle { .. } | Refusal::NoChange
+                        );
+                        if port_exists && !closes && !allowed {
                             return Err(format!("{edit:?} was refused for another reason: {r}"));
                         }
                     }
@@ -2347,10 +2411,10 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         });
     }
 
-    /// A deterministic sequence that does try cycle-closing wires between posts, so the property's refusal arm is
+    /// A deterministic sequence that does try cycle-closing wires between recolours, so the property's refusal arm is
     /// reached, not only possible: p1 → p2 → p3, then p3 → p1 and p2 → p2.
     fn post_cycle(cycle_ok: bool) -> Result<usize, String> {
-        // Nodes after the backbone and three posts: ids 0 (combiner), 1 (OUT), 2, 3, 4 (posts), in id order.
+        // Nodes: ids 0 (OUT), 1 (combiner), 2, 3, 4 (recolours), in id order.
         run_ops(
             &[
                 Op::Wire(2, 3, 0),
@@ -2371,9 +2435,9 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         );
         // The direct check too: p3 → p1 after p1 → p2 → p3 is refused as a cycle, and the graph unchanged.
         let g = StainGraph::new();
-        let (g, p1) = add(&g, NodeKind::Post, Occupant::None);
-        let (g, p2) = add(&g, NodeKind::Post, Occupant::None);
-        let (g, p3) = add(&g, NodeKind::Post, Occupant::None);
+        let (g, p1) = add(&g, NodeKind::Map, custom(HALVE));
+        let (g, p2) = add(&g, NodeKind::Map, custom(HALVE));
+        let (g, p3) = add(&g, NodeKind::Map, custom(HALVE));
         let g = wire(&wire(&g, p1, p2, 0), p2, p3, 0);
         match apply(
             &g,
@@ -2423,7 +2487,7 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         }
     );
 
-    /// §4: the free interior takes any number of source, colour, brightness and post nodes.
+    /// §4: the free interior takes any number of source, map, combiner and maths nodes.
     fn check_many(n: usize) {
         let mut g = StainGraph::new();
         let kinds = [
@@ -2431,9 +2495,9 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
                 NodeKind::Source,
                 Occupant::Field(field_of(FieldSubtype::Scalar)),
             ),
-            (NodeKind::Colour, Occupant::None),
-            (NodeKind::Brightness, Occupant::None),
-            (NodeKind::Post, Occupant::None),
+            (NodeKind::Map, Occupant::None),
+            (NodeKind::Combiner, Occupant::None),
+            (NodeKind::Math, Occupant::None),
         ];
         for (kind, occ) in &kinds {
             for _ in 0..n {
@@ -2447,11 +2511,11 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
                 "the graph does not hold {n} {kind:?} nodes"
             );
         }
-        // One source fans out to every colour and brightness, all accepted.
+        // One source fans out to every map, all accepted.
         let src = g.nodes().find(|x| x.kind == NodeKind::Source).unwrap().id;
         let targets: Vec<NodeId> = g
             .nodes()
-            .filter(|x| matches!(x.kind, NodeKind::Colour | NodeKind::Brightness))
+            .filter(|x| x.kind == NodeKind::Map)
             .map(|x| x.id)
             .collect();
         for t in targets {
@@ -2471,16 +2535,16 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         expected = "does not hold",
         {
             let g = StainGraph::new();
-            let g = add(&g, NodeKind::Colour, Occupant::None).0;
+            let g = add(&g, NodeKind::Map, Occupant::None).0;
             assert_eq!(
-                count(&g, NodeKind::Colour),
+                count(&g, NodeKind::Map),
                 2,
-                "the graph does not hold 2 Colour nodes"
+                "the graph does not hold 2 Map nodes"
             );
         }
     );
 
-    // ── a wire attaches only on matching types ─────────────────────────────────────────────────────────────
+    // ── a wire that does not fit its port is a problem, not a refusal ──────────────────────────────────────
 
     /// A graph with a representative of each out-type and in-type: (graph, outs by type, ins by type).
     #[allow(clippy::type_complexity)]
@@ -2490,20 +2554,21 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         Vec<(PortType, NodeId, u32)>,
     ) {
         let g = StainGraph::new();
-        let combiner = the(&g, NodeKind::Combiner);
         let out = the(&g, NodeKind::Out);
         let (g, s) = add(
             &g,
             NodeKind::Source,
             Occupant::Field(field_of(FieldSubtype::Scalar)),
         );
-        let (g, c) = add(&g, NodeKind::Colour, Occupant::None);
-        let (g, b) = add(&g, NodeKind::Brightness, Occupant::None);
-        let (g, p) = add(&g, NodeKind::Post, custom(POST2));
+        let (g, c) = add(&g, NodeKind::Map, custom(SHOW));
+        let (g, b) = add(&g, NodeKind::Map, custom(BRIGHT_K));
+        let (g, p) = add(&g, NodeKind::Map, custom(POST2));
+        let (g, k) = add(&g, NodeKind::Combiner, Occupant::None);
+        let (g, m) = add(&g, NodeKind::Math, custom(MATH));
         let outs = vec![
             (PortType::Field, s),
             (PortType::Vec3, c),
-            (PortType::Vec3, combiner),
+            (PortType::Vec3, k),
             (PortType::Vec3, p),
             (PortType::F32, b),
         ];
@@ -2511,15 +2576,16 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
             (PortType::Field, c, 0),
             (PortType::Field, b, 0),
             (PortType::Field, p, 1),
-            (PortType::Vec3, combiner, 0),
+            (PortType::Vec3, k, 0),
             (PortType::Vec3, p, 0),
             (PortType::Vec3, out, 0),
-            (PortType::F32, combiner, 1),
+            (PortType::F32, m, 0),
         ];
         (g, outs, ins)
     }
 
-    /// Every mismatched pair is refused with the graph unchanged; returns the number tried.
+    /// Wires each pair of an out and an in whose types differ, the in-port not taking the out, alone into `g`; each is
+    /// accepted and is exactly one problem. Returns the number tried.
     fn check_mismatches(
         g: &StainGraph,
         outs: &[(PortType, NodeId)],
@@ -2528,19 +2594,40 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         let mut n = 0;
         for &(ot, from) in outs {
             for &(it, to, port) in ins {
-                if ot == it || from == to {
+                if it.takes(ot) || from == to {
                     continue;
                 }
                 n += 1;
-                let before = g.clone();
-                match apply(g, &StainEdit::Wire { from, to, port }) {
-                    Ok(_) => panic!("a {ot:?} → {it:?} wire ({from:?} → {to:?}.{port}) attached"),
-                    Err(Refusal::TypeMismatch { .. }) => {}
-                    Err(other) => panic!(
-                        "a {ot:?} → {it:?} wire was refused, but not as a type mismatch: {other}"
-                    ),
+                let h = must(g, StainEdit::Wire { from, to, port });
+                let found = h.problems().unwrap().len();
+                assert_eq!(
+                    found, 1,
+                    "a {ot:?} → {it:?} wire ({from:?} → {to:?}.{port}) was not a problem"
+                );
+            }
+        }
+        n
+    }
+
+    /// Wires each pair whose in-port takes the out alone into `g`; none is a problem. Returns the number tried.
+    fn check_fits(
+        g: &StainGraph,
+        outs: &[(PortType, NodeId)],
+        ins: &[(PortType, NodeId, u32)],
+    ) -> usize {
+        let mut n = 0;
+        for &(ot, from) in outs {
+            for &(it, to, port) in ins {
+                if !it.takes(ot) || from == to {
+                    continue;
                 }
-                assert_eq!(*g, before, "a refused wire changed the graph");
+                n += 1;
+                let h = must(g, StainEdit::Wire { from, to, port });
+                let found = h.problems().unwrap().len();
+                assert_eq!(
+                    found, 0,
+                    "a {ot:?} → {it:?} wire ({from:?} → {to:?}.{port}) was a problem"
+                );
             }
         }
         n
@@ -2550,60 +2637,23 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
     fn stain_wire_types_matrix() {
         let (g, outs, ins) = typed();
         let n = check_mismatches(&g, &outs, &ins);
-        // 5 outs × 7 ins less the matching pairs and the 4 self-wires (a node into itself): 18, every one tried.
-        assert_eq!(n, 18, "{n} mismatched pairs tried, not the matrix's 18");
-        // The two the verify detail names.
-        let (c, b) = (outs[1].1, outs[4].1);
-        let combiner = the(&g, NodeKind::Combiner);
-        let s = outs[0].1;
-        assert!(
-            apply(
-                &g,
-                &StainEdit::Wire {
-                    from: c,
-                    to: combiner,
-                    port: 1
-                }
-            )
-            .is_err(),
-            "vec3 → f32 attached"
-        );
-        assert!(
-            apply(
-                &g,
-                &StainEdit::Wire {
-                    from: s,
-                    to: combiner,
-                    port: 0
-                }
-            )
-            .is_err(),
-            "field → vec3 attached"
-        );
-        // Matching drops attach: field → field (three ports), vec3 → vec3 on the backbone, f32 → f32.
-        let mut h = g.clone();
-        for (from, to, port) in [
-            (s, c, 0),
-            (s, b, 0),
-            (s, outs[3].1, 1),
-            (c, combiner, 0),
-            (b, combiner, 1),
-            (combiner, outs[3].1, 0),
-        ] {
-            h = wire(&h, from, to, port);
-            assert!(
-                h.wires()
-                    .iter()
-                    .any(|w| w.from == from && w.to == to && w.port == port),
-                "a matching wire did not attach"
-            );
+        // 5 outs × 7 ins is 35, less the 5 self-wires (a node into itself): 30 pairs, 14 whose in-port takes the out
+        // (field → field 3, vec3 → vec3 7, f32 → f32 1, and f32 → vec3, as grey, 3), so 16 do not.
+        assert_eq!(n, 16, "{n} mismatched pairs tried, not the matrix's 16");
+        let fits = check_fits(&g, &outs, &ins);
+        assert_eq!(fits, 14, "{fits} fitting pairs tried, not the matrix's 14");
+        // The two the verify detail names: vec3 → f32 and field → vec3.
+        let (c, s, k, m) = (outs[1].1, outs[0].1, outs[2].1, ins[6].1);
+        for (from, to, port) in [(c, m, 0), (s, k, 0)] {
+            let h = must(&g, StainEdit::Wire { from, to, port });
+            assert_eq!(h.problems().unwrap().len(), 1);
         }
     }
 
     negative_control!(
         stain_wire_types_matrix,
-        "a matching pair fed to the mismatch check attaches, so the check fails",
-        expected = "attached",
+        "a matching pair fed to the mismatch check is no problem, so the check fails",
+        expected = "was not a problem",
         {
             let (g, outs, ins) = typed();
             // Pretend the source's out-port is a vec3: the source → colour field wire is then a "mismatch".
@@ -2613,7 +2663,7 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         }
     );
 
-    /// §6: subtype is not a gate. A colour node in gradient mode (a scalar wired, its ramp set) takes a categorical field.
+    /// §6: subtype is not a gate. A colour map in gradient mode (a scalar wired, its ramp set) takes a categorical field.
     fn check_categorical_onto_gradient(categorical: &str) {
         let g = StainGraph::new();
         let (g, s) = add(
@@ -2626,7 +2676,7 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
             NodeKind::Source,
             Occupant::Field(categorical.to_owned()),
         );
-        let (g, c) = add(&g, NodeKind::Colour, Occupant::None);
+        let (g, c) = add(&g, NodeKind::Map, Occupant::None);
         let g = wire(&g, s, c, 0);
         let g = must(
             &g,
@@ -2682,7 +2732,7 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         let scalar = field_of(FieldSubtype::Scalar);
         let (g, s1) = add(&g, NodeKind::Source, Occupant::Field(scalar.clone()));
         let (g, s2) = add(&g, NodeKind::Source, Occupant::Field(scalar));
-        let (g, c) = add(&g, NodeKind::Colour, Occupant::None);
+        let (g, c) = add(&g, NodeKind::Map, Occupant::None);
         let (first, second) = if swap { (s2, s1) } else { (s1, s2) };
         let g = wire(&wire(&g, first, c, 0), second, c, 0);
         let held = into(&g, c, 0);
@@ -2697,16 +2747,17 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
     #[test]
     fn stain_in_port_last_write_wins() {
         last_write(false);
-        // On the combiner's colour in-port too: a second colour node replaces the first.
+        // On the combiner's first in-port too: a second colour map replaces the first.
         let g = StainGraph::new();
-        let combiner = the(&g, NodeKind::Combiner);
-        let (g, c1) = add(&g, NodeKind::Colour, Occupant::None);
-        let (g, c2) = add(&g, NodeKind::Colour, Occupant::None);
+        let (g, combiner) = add(&g, NodeKind::Combiner, Occupant::None);
+        let (g, c1) = add(&g, NodeKind::Map, custom(SHOW));
+        let (g, c2) = add(&g, NodeKind::Map, custom(SHOW));
         let g = wire(&wire(&g, c1, combiner, 0), c2, combiner, 0);
         assert_eq!(into(&g, combiner, 0), vec![c2]);
-        // And OUT's: a post dropped on OUT replaces the combiner's wire.
+        // And OUT's: a recolour dropped on OUT replaces the combiner's wire.
         let out = the(&g, NodeKind::Out);
-        let (g, p) = add(&g, NodeKind::Post, Occupant::None);
+        let g = wire(&g, combiner, out, 0);
+        let (g, p) = add(&g, NodeKind::Map, custom(HALVE));
         let g = wire(&g, p, out, 0);
         assert_eq!(into(&g, out, 0), vec![p]);
     }
@@ -2720,7 +2771,7 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         }
     );
 
-    /// One source's out-port feeding `n` colour nodes.
+    /// One source's out-port feeding `n` colour maps.
     fn fan_out(n: usize) -> usize {
         let g = StainGraph::new();
         let (mut g, s) = add(
@@ -2729,7 +2780,7 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
             Occupant::Field(field_of(FieldSubtype::Scalar)),
         );
         for _ in 0..n {
-            let (h, c) = add(&g, NodeKind::Colour, Occupant::None);
+            let (h, c) = add(&g, NodeKind::Map, Occupant::None);
             g = wire(&h, s, c, 0);
         }
         g.wires().iter().filter(|w| w.from == s).count()
@@ -2753,16 +2804,16 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
     /// A wired graph with ids, wires, a param and a ramp.
     fn full() -> StainGraph {
         let g = StainGraph::new();
-        let combiner = the(&g, NodeKind::Combiner);
         let out = the(&g, NodeKind::Out);
         let (g, s) = add(
             &g,
             NodeKind::Source,
             Occupant::Field(field_of(FieldSubtype::Scalar)),
         );
-        let (g, c) = add(&g, NodeKind::Colour, Occupant::None);
-        let (g, b) = add(&g, NodeKind::Brightness, custom(BRIGHT_K));
-        let (g, p) = add(&g, NodeKind::Post, Occupant::None);
+        let (g, c) = add(&g, NodeKind::Map, custom(SHOW));
+        let (g, b) = add(&g, NodeKind::Map, custom(BRIGHT_K));
+        let (g, combiner) = add(&g, NodeKind::Combiner, Occupant::None);
+        let (g, p) = add(&g, NodeKind::Map, custom(HALVE));
         let g = must(
             &g,
             StainEdit::Param {
@@ -2813,7 +2864,7 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
     #[test]
     fn stain_renderstate_roundtrip_full_graph() {
         let g = full();
-        // The graph is not the default: it carries ids past the backbone, wires and a param.
+        // The graph is not the default: it carries ids past OUT, wires and a param.
         assert!(g.nodes().count() >= 6 && g.wires().len() >= 6);
         assert!(g.nodes().any(|n| n.params.get("k") == Some(&vec![1.25])));
         check_round_trip(g, false);
@@ -3296,13 +3347,9 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
             serde_json::from_value::<RenderState>(v).is_err(),
             "a ramp with decreasing stops was read"
         );
-        // A ramp on a non-colour node is refused, as an edit.
+        // A ramp on a node that is no map is refused, as an edit.
         let g = full();
-        let b = g
-            .nodes()
-            .find(|n| n.kind == NodeKind::Brightness)
-            .unwrap()
-            .id;
+        let b = the(&g, NodeKind::Combiner);
         assert!(
             apply(
                 &g,
@@ -3312,7 +3359,7 @@ fn brightness(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
                 }
             )
             .is_err(),
-            "a ramp on a brightness node was accepted"
+            "a ramp on a combiner was accepted"
         );
     }
 

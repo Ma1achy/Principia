@@ -539,28 +539,14 @@ fn cases() -> Vec<(String, &'static str)> {
         ),
         (
             to(&render),
-            r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"combiner","occupant":{"builtin":"pass_through"},"params":{}},{"id":1,"kind":"out","occupant":"none","params":{}}],"wires":[{"from":0,"port":0,"to":1}]}}"#,
+            r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#,
         ),
     ]
 }
 
-/// `text` with the backbone's combiner written as it is saved, by value: the shipped pass-through's id, hash and
-/// source, `version` null, its keys in byte order.
-pub(super) fn saved_backbone(text: &str) -> String {
-    let e = render::registry::named(render::assemble::Kind::Combiner, "pass_through")
-        .expect("the pass-through combiner");
-    let saved = format!(
-        r#"{{"shader":{{"hash":"{}","id":"{}","source":{},"version":null}}}}"#,
-        crate::contract::stain::saved::hash(&e.source),
-        e.id,
-        serde_json::to_string(&e.source).expect("a string")
-    );
-    text.replace(r#"{"builtin":"pass_through"}"#, &saved)
-}
-
 fn check_texts(cases: &[(String, &str)]) {
     for (got, want) in cases {
-        assert_eq!(*got, saved_backbone(want), "not the canonical text");
+        assert_eq!(got.as_str(), *want, "not the canonical text");
     }
 }
 
@@ -691,7 +677,7 @@ validation::negative_control!(
     expected = "the text does not round-trip",
     check_round_trip(
         r#"{"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}},"chart":{"mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{}}"#,
-        r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"combiner","occupant":{"builtin":"pass_through"},"params":{}},{"id":1,"kind":"out","occupant":"none","params":{}}],"wires":[{"from":0,"port":0,"to":1}]}}"#
+        r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#
     )
 );
 
@@ -755,8 +741,7 @@ mod canonical_spec_vectors {
     /// The M0 skeleton's canonical text, by §2's rules: its groups' names in byte order, each group `{}` but for the
     /// plane and the lock, whose members are in byte order too, all zero and unlocked, and, since, the
     /// horizon's `t`, the hover's `at` (null) and the overlay set's fifteen toggles, all off, each in byte order,
-    /// and, since, the stain graph's default, the backbone alone, the combiner (M1's pass-through) wired to
-    /// OUT's port 0, as `{ nodes, wires }` in id order, each member in byte order (gui_state_contract §2), and, since
+    /// and, since, the stain graph's default, `OUT` alone, as `{ nodes, wires }` in id order, each member in byte order (gui_state_contract §2), and, since
     /// , the debug view, off at launch, `debug_view` sorting first (gui_state_contract §2), and, since
     /// , the chart's axis mappings, both `warped` by default, `mapping` sorting before `window` (
     /// ), and, since, the slice frame's tilt map, Tip as sheet by default, and its two angles as set,
@@ -771,22 +756,7 @@ mod canonical_spec_vectors {
 \"refine_flagged\":false,\"split_merge_activity\":false,\"substep_cap_hits\":false,\"substep_density\":false,\
 \"t_end_contours\":false,\"tile_bounds\":false},\
 \"palette\":{},\"playhead\":{\"t\":0},\
-\"stain_graph\":{\"nodes\":[{\"id\":0,\"kind\":\"combiner\",\"occupant\":{\"builtin\":\"pass_through\"},\"params\":{}},\
-{\"id\":1,\"kind\":\"out\",\"occupant\":\"none\",\"params\":{}}],\"wires\":[{\"from\":0,\"port\":0,\"to\":1}]}}";
-
-    /// [`RENDER_TEXT`] with the backbone's combiner as it is saved, by value: the shipped pass-through's id, hash and
-    /// source, `version` null, keys in byte order.
-    fn render_text_saved() -> String {
-        let e = render::registry::named(render::assemble::Kind::Combiner, "pass_through")
-            .expect("the pass-through combiner");
-        let saved = format!(
-            r#"{{"shader":{{"hash":"{}","id":"{}","source":{},"version":null}}}}"#,
-            crate::contract::stain::saved::hash(&e.source),
-            e.id,
-            serde_json::to_string(&e.source).expect("a string")
-        );
-        RENDER_TEXT.replace(r#"{"builtin":"pass_through"}"#, &saved)
-    }
+\"stain_graph\":{\"nodes\":[{\"id\":0,\"kind\":\"out\",\"occupant\":\"none\",\"params\":{}}],\"wires\":[]}}";
 
     fn check_skeleton(sim_text: &str, render_text: &str) {
         assert_eq!(
@@ -794,8 +764,7 @@ mod canonical_spec_vectors {
             "SimConfig's canonical text is not its groups in byte order"
         );
         assert_eq!(
-            render_text,
-            render_text_saved(),
+            render_text, RENDER_TEXT,
             "RenderState's canonical text is not its groups in byte order"
         );
     }
@@ -836,7 +805,7 @@ mod canonical_spec_vectors {
         "{\"chart\":{\"window\":{\"centre\":[0.5,0.5],\"half\":[0.5,0.5]},\"mapping\":[\"warped\",\"warped\"]},\"plane\":{\"z0\":[0,0,0,0,0,0,0,0],\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0]},\"slice\":{\"frame\":{\"normal\":5,\"tilt_x\":5,\"tilt_y\":5,\"tilt_map\":\"sheet\",\"tau1\":0,\"tau2\":0}},\
 \"lock\":{\"locked\":false,\"z_locked\":[0,0,0,0,0,0,0,0]},\"links\":{\"alpha\":{\"id\":\"sigmoid_alpha\",\"params\":{}},\"beta\":{\"id\":\"periodic_beta\",\"params\":{}},\"mass\":{\"id\":\"softmax_tanh\",\"params\":{\"mu_max\":5}},\"momenta\":{\"id\":\"sigmoid_q\",\"params\":{\"q_max\":2}}},\"integrator\":{\"regularisation\":\"heggie\",\"stepper\":\"rk4\"},\
 \"kernel_variant\":\"physics\",\"horizon\":{\"t\":0},\"collision\":{},\"quality\":{}}",
-        &render_text_saved()
+        RENDER_TEXT
     )
 );
 

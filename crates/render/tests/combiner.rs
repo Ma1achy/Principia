@@ -21,6 +21,9 @@ use validation::gpu::{BindingKind, GpuHarness};
 use validation::negative_control;
 
 const COLOUR_SPACE: &str = include_str!("../shaders/wgsl/lib/colour_space.wgsl");
+/// The combiners read only `inputs` and `input_count` of the stain's context; this is all of it the module defines,
+/// so it needs no read side.
+const CONTEXT: &str = "struct Ctx {\n    inputs: array<vec4<f32>, 8>,\n    input_count: u32,\n}\n";
 const REPLACE_L: &str = include_str!("../shaders/wgsl/frag/combiner/replace_l.wgsl");
 const MULTIPLY: &str = include_str!("../shaders/wgsl/frag/combiner/multiply.wgsl");
 
@@ -286,7 +289,8 @@ negative_control!(
 
 /// The test entry appended to the prelude, `colour_space.wgsl` and one combiner file: pixel `i` takes case `i` (the
 /// padding pixels repeat the last), eight words: the operation, a colour's three f32 words, `b`, and `L`. Operation 1
-/// is Replace-L's OKLab step on the colour as OKLab; 2 the file's `combine`; 3 the table's composition written here:
+/// is Replace-L's OKLab step on the colour as OKLab; 2 the file's `combine` over the colour and `b` as two inputs, `b`
+/// in each lane as a value read as grey; 3 the table's composition written here:
 /// linear sRGB → OKLab, L ← `L`, → linear sRGB, through the shared library. The combiner's uniforms are a struct at
 /// group 1, as the assembler gives a node's.
 const ENTRY: &str = r"
@@ -308,7 +312,13 @@ fn t_combiner(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
     var r = vec3<f32>(0.0);
     switch cases[i] {
         case 1u: { r = OPERATION_STEP; }
-        case 2u: { r = combine(x, b); }
+        case 2u: {
+            var ctx: Ctx;
+            ctx.inputs[0] = vec4<f32>(x, 0.0);
+            ctx.inputs[1] = vec4<f32>(b, b, b, 0.0);
+            ctx.input_count = 2u;
+            r = combine(ctx);
+        }
         case 3u: { r = oklab_to_linear(vec3<f32>(l, linear_to_oklab(x).yz)); }
         default: {}
     }
@@ -343,7 +353,7 @@ const MULTIPLY_FILE: File<'static> = File {
 fn run(file: File, range: LRange, cases: &[(u32, [f32; 3], f32, f32)]) -> Vec<[f32; 3]> {
     let gpu = GpuHarness::new().expect("a GPU device");
     let module = format!(
-        "{}\n{COLOUR_SPACE}\n{}\n{}",
+        "{}\n{COLOUR_SPACE}\n{CONTEXT}\n{}\n{}",
         prelude::wgsl(Tier::FULL),
         file.text,
         ENTRY.replace("OPERATION_STEP", file.step)
@@ -490,6 +500,13 @@ fn check_gpu_combine(file: File, range: LRange, compare: fn([f32; 3], f32) -> Ex
     }
 }
 
+#[cfg(feature = "controls")]
+/// `text` with `old` replaced by `new`, which it must hold: a control's edit that matched nothing is no control.
+fn replaced(text: &str, old: &str, new: &str) -> String {
+    assert!(text.contains(old), "the file does not hold `{old}`");
+    text.replace(old, new)
+}
+
 /// What the GPU's `combine` must give: the composition, or a value.
 enum Expected {
     Composition,
@@ -517,9 +534,10 @@ negative_control!(
     expected = "GPU combine",
     check_gpu_combine(
         File {
-            text: &REPLACE_L.replace(
-                "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return oklab_to_linear(replace_l_lab(linear_to_oklab(rgb), b)); }",
-                "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return rgb; }",
+            text: &replaced(
+                REPLACE_L,
+                "    return oklab_to_linear(replace_l_lab(linear_to_oklab(rgb), ctx.inputs[1].x));",
+                "    return rgb;",
             ),
             step: "replace_l_lab(x, b)",
         },
@@ -539,7 +557,7 @@ negative_control!(
     expected = "GPU combine",
     check_gpu_combine(
         File {
-            text: "fn combine(rgb: vec3<f32>, b: f32) -> vec3<f32> { return srgb_to_linear(linear_to_srgb(rgb) * b); }",
+            text: "fn combine(ctx: Ctx) -> vec3<f32> { return srgb_to_linear(linear_to_srgb(ctx.inputs[0].xyz) * ctx.inputs[1].x); }",
             step: "x",
         },
         LRange::DEFAULT,
@@ -770,13 +788,13 @@ fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(uniforms.c0, uniforms.c1, un
 
 /// A brightness of its uniform.
 const BRIGHTNESS: &str =
-    "// @uniform v: f32 = 0.0\nfn brightness(ctx: Ctx) -> f32 { return uniforms.v; }";
+    "// @uniform v: f32 = 0.0\nfn value(ctx: Ctx) -> f32 { return uniforms.v; }";
 
 /// The entry appended to the assembled stain: pixel 0 is `shade()`'s colour; pixel 1 is the table's result for the
 /// same colour and brightness, from the storage words (row, C, B, L), written here through the shared library: row 0
 /// C + B under Replace-L, linear → OKLab, L ← L, → linear; row 1 C + B under Multiply, C · B; row 2 C + None, C; row
-/// 3 None + B under Replace-L, the same on white; row 4 None + B under Multiply, white · B. Row 5, None + None, is
-/// checked in OKLab instead ([`MID_GREY_ROW`]).
+/// 4 None + B under either combiner, a value being a grey, white · B: with one input Replace-L returns it as it is.
+/// Row 5, None + None, is checked in OKLab instead ([`MID_GREY_ROW`]).
 const TABLE_ENTRY: &str = r"
 @group(2) @binding(0) var<storage, read> table: array<u32>;
 
@@ -794,7 +812,6 @@ fn t_table(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {
             case 0u: { rgb = oklab_to_linear(vec3<f32>(l, linear_to_oklab(c).yz)); }
             case 1u: { rgb = c * b; }
             case 2u: { rgb = c; }
-            case 3u: { rgb = oklab_to_linear(vec3<f32>(l, linear_to_oklab(white).yz)); }
             case 4u: { rgb = white * b; }
             default: {}
         }
@@ -819,12 +836,12 @@ fn table_stain(combiner: &str, colour: bool, brightness: bool) -> Stain {
             inputs: vec![],
         },
         Node {
-            kind: Kind::Colour,
+            kind: Kind::Map,
             occupant: custom(colour, COLOUR),
             inputs: vec![Some(0)],
         },
         Node {
-            kind: Kind::Brightness,
+            kind: Kind::Map,
             occupant: custom(brightness, BRIGHTNESS),
             inputs: vec![Some(0)],
         },
@@ -867,8 +884,7 @@ fn row(combiner: Combiner, colour: bool, brightness: bool) -> u32 {
         (Combiner::ReplaceL(_), true, true) => 0,
         (Combiner::Multiply, true, true) => 1,
         (_, true, false) => 2,
-        (Combiner::ReplaceL(_), false, true) => 3,
-        (Combiner::Multiply, false, true) => 4,
+        (_, false, true) => 4,
         (_, false, false) => 5,
     }
 }
@@ -1480,7 +1496,7 @@ mod combiner_truth_table {
         "// @uniform qr: f32 = 0.0\n// @uniform qg: f32 = 0.0\n// @uniform qb: f32 = 0.0\n\
     fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(uniforms.qr, uniforms.qg, uniforms.qb); }";
     const BRIGHTNESS: &str =
-        "// @uniform qv: f32 = 0.0\nfn brightness(ctx: Ctx) -> f32 { return uniforms.qv; }";
+        "// @uniform qv: f32 = 0.0\nfn value(ctx: Ctx) -> f32 { return uniforms.qv; }";
 
     const ENTRY: &str = r"
     @fragment
@@ -1506,12 +1522,12 @@ mod combiner_truth_table {
                 inputs: vec![],
             },
             Node {
-                kind: Kind::Colour,
+                kind: Kind::Map,
                 occupant: live(colour, COLOUR),
                 inputs: vec![Some(0)],
             },
             Node {
-                kind: Kind::Brightness,
+                kind: Kind::Map,
                 occupant: live(brightness, BRIGHTNESS),
                 inputs: vec![Some(0)],
             },
@@ -1594,8 +1610,9 @@ mod combiner_truth_table {
                             (true, true, true) => Want::Lab([l, lab[1], lab[2]]),
                             (false, true, true) => Want::Exact(c.map(|x| x * b)),
                             (_, true, false) => Want::Exact(c),
-                            (true, false, true) => Want::Lab([l, 0.0, 0.0]),
-                            (false, false, true) => Want::Exact([b; 3]),
+                            // A value is a grey, `b` in each linear channel, and one input is what both combiners
+                            // return as it is.
+                            (_, false, true) => Want::Exact([b; 3]),
                             (_, false, false) => Want::Lab([0.6, 0.0, 0.0]),
                         };
                         let ok = match want {

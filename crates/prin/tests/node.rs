@@ -46,7 +46,7 @@ fn shipped() -> Vec<(String, Kind, String)> {
     engine::render::registry::registry()
         .expect("the registry")
         .into_iter()
-        .map(|e| (e.id, e.slot, e.source))
+        .map(|e| (e.id, e.slot.kind(), e.source))
         .collect()
 }
 
@@ -171,11 +171,7 @@ fn the_command_exits_by_the_result() {
     let example =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../render/tests/data/node_complete.wgsl");
     let (code, out) = prin(&["node", "check", example.to_str().expect("a path")]);
-    assert_eq!(
-        (code, out.contains(": ok, a colour node")),
-        (0, true),
-        "{out}"
-    );
+    assert_eq!((code, out.contains(": ok, a map node")), (0, true), "{out}");
     let (code, _) = prin(&["node", "check", "no/such/file.wgsl"]);
     assert_eq!(code, 2);
     let (code, _) = prin(&["node", "check", "--slot", "sparkle", "x.wgsl"]);

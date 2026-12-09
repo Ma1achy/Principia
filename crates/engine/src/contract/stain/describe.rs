@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 
 use ledger::display::fields;
-use render::assemble::{self, Declaration, Kind};
+use render::assemble::{self, Declaration};
 
 pub use render::assemble::declare::{Accepts, Format};
 pub use render::assemble::matters::{Lack, Needs as NodeNeeds};
@@ -237,7 +237,7 @@ pub fn from_source(
             maps: if kind == NodeKind::Source {
                 "None: no field".to_owned()
             } else {
-                maps(kind, None)
+                maps(kind, None, None)
             },
             glyph: shown(kind, None, &[]),
             controls: Vec::new(),
@@ -246,6 +246,7 @@ pub fn from_source(
         });
     };
     let declaration = Declaration::parse(text)?;
+    let shape = assemble::shape_of(kind.into(), text).ok();
     let d = &declaration.described;
     let controls = controls(&declaration, params);
     let chosen = chosen_fields(&declaration, params);
@@ -277,7 +278,7 @@ pub fn from_source(
             .unwrap_or_else(|| function_name(kind, text)),
         group: d.group.clone().unwrap_or_else(|| "Custom".to_owned()),
         about: d.about.clone().unwrap_or_default(),
-        maps: maps(kind, d.maps.as_deref().map(named).as_deref()),
+        maps: maps(kind, shape, d.maps.as_deref().map(named).as_deref()),
         glyph: shown(kind, d.glyph.as_ref().map(|(g, _)| g), &controls),
         controls,
         ports: declaration
@@ -305,7 +306,9 @@ pub fn from_source(
 
 /// A custom's name where it declares none: its first function's that is not its slot's, or "Custom".
 fn function_name(kind: NodeKind, text: &str) -> String {
-    let slot = Kind::from(kind).slot();
+    let slot = assemble::shape_of(kind.into(), text)
+        .ok()
+        .map(assemble::Shape::function);
     assemble::defined_functions(text)
         .unwrap_or_default()
         .into_iter()
@@ -313,16 +316,26 @@ fn function_name(kind: NodeKind, text: &str) -> String {
         .unwrap_or_else(|| "Custom".to_owned())
 }
 
-/// The "maps … → …" line of a node of `kind` whose source declares `declared`.
-fn maps(kind: NodeKind, declared: Option<&str>) -> String {
-    match (kind, declared) {
-        (NodeKind::Source, m) => format!("reads {} → field", m.unwrap_or("ctx")),
-        (NodeKind::Colour, m) => format!("maps {} → vec3", m.unwrap_or("its field")),
-        (NodeKind::Brightness, m) => format!("maps {} → f32", m.unwrap_or("its field")),
-        (NodeKind::Combiner, m) => format!("{} → vec3", m.unwrap_or("colour · brightness")),
-        (NodeKind::Post, None) => "vec3 → vec3".to_owned(),
-        (NodeKind::Post, Some(m)) => format!("vec3 by {m} → vec3"),
-        (NodeKind::Out, _) => "the stain's output, to the style (Display)".to_owned(),
+/// The "maps … → …" line of a node of `kind` whose occupant has `shape` and whose source declares `declared`.
+fn maps(kind: NodeKind, shape: Option<assemble::Shape>, declared: Option<&str>) -> String {
+    use assemble::PortType;
+    let out = shape.map_or(PortType::Vec3, assemble::Shape::output);
+    let out = match out {
+        PortType::Field => "field",
+        PortType::Vec3 => "vec3",
+        PortType::F32 => "f32",
+    };
+    match (kind, shape, declared) {
+        (NodeKind::Source, _, m) => format!("reads {} → field", m.unwrap_or("ctx")),
+        (NodeKind::Map, Some(s), m) if s.takes_colour() => {
+            format!("{} by {} → {out}", "vec3", m.unwrap_or("its field"))
+        }
+        (NodeKind::Map, _, m) => format!("maps {} → {out}", m.unwrap_or("its field")),
+        (NodeKind::Combiner, _, m) => format!("{} → vec3", m.unwrap_or("colours")),
+        (NodeKind::Constant, _, m) => format!("{} → {out}", m.unwrap_or("a constant")),
+        (NodeKind::Math, _, m) => format!("{} → {out}", m.unwrap_or("values")),
+        (NodeKind::Reroute, _, _) => "its input, unchanged".to_owned(),
+        (NodeKind::Out, _, _) => "the stain's output, to the style (Display)".to_owned(),
     }
 }
 
@@ -330,9 +343,8 @@ fn maps(kind: NodeKind, declared: Option<&str>) -> String {
 fn shown(kind: NodeKind, declared: Option<&Glyph>, controls: &[ControlView]) -> Shown {
     let fallback = match kind {
         NodeKind::Source | NodeKind::Combiner => Glyph::Dropdown,
-        NodeKind::Brightness => Glyph::Ramp,
-        NodeKind::Out => Glyph::None,
-        NodeKind::Colour | NodeKind::Post => Glyph::Name,
+        NodeKind::Out | NodeKind::Reroute => Glyph::None,
+        NodeKind::Map | NodeKind::Constant | NodeKind::Math => Glyph::Name,
     };
     let rgb = |v: &[f64]| [0, 1, 2].map(|i| v.get(i).copied().unwrap_or(0.0));
     match declared.unwrap_or(&fallback) {

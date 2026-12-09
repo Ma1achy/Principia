@@ -122,8 +122,8 @@ fn mock_axis_labels_name_each_axis_and_its_ends_beside_the_figure() {
         "low end, name, high end, left to right, under the figure"
     );
     // The strip is the figure's, wider than the field's [0, 1]² along the longer way.
-    // The default window's figure spans s from −0.0596 to 1.0585 of the field, so z_α reads −0.82 + 2s at its ends.
-    assert_eq!(want, ["−0.94", "z_α →", "+1.30"]);
+    // The default window's figure spans s from −0.0541 to 1.0530 of the field, so z_α reads −0.82 + 2s at its ends.
+    assert_eq!(want, ["−0.93", "z_α →", "+1.29"]);
     rejects("the vertical axis's texts", || {
         assert_eq!(strip, Vec::from(texts(&vertical, "→")));
     });

@@ -243,7 +243,7 @@ impl Stain {
         let mut found = Vec::new();
         for e in entries
             .iter()
-            .filter(|e| e.slot == crate::assemble::Kind::Colour)
+            .filter(|e| e.slot == crate::assemble::Shape::Colour)
         {
             let d = Declaration::parse(&e.source).map_err(|why| format!("{}: {why}", e.id))?;
             if d.described

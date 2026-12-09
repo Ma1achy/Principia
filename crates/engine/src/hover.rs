@@ -36,7 +36,7 @@ use kernel::generated::links::Defaults;
 use kernel::occupant::State;
 use kernel::payload::STATE_DECODE_FAILED;
 
-use crate::contract::sim_config::SimConfig;
+use crate::contract::sim_config::{SimConfig, Window};
 use crate::field::occupant::bind;
 use crate::field::record::Tap;
 use crate::field::{FieldError, Marcher, Outcome};
@@ -130,6 +130,9 @@ pub struct Trace {
     pub steps: u64,
     /// The least distance between two bodies at any step of the f64 march.
     pub closest: f64,
+    /// The F₂ word of the f32 march, the field's own stored word; none where the march was cut short, which decided
+    /// nothing.
+    pub word: Option<[u32; 4]>,
 }
 
 /// The distance on the plane at which the f32 and f64 paths are said to have parted.
@@ -234,6 +237,13 @@ pub fn trace(key: &HoverKey, stop: &dyn Fn() -> bool) -> Result<Trace, HoverErro
         apart.then(|| times[k + 1])
     });
     let (points, ink) = line.points.iter().map(|p| (p.at, p.ink)).unzip();
+    // The word is the field's: a second march of the same texel that carries it, run only where the first ran to its
+    // end (a trace cut short by the budget or a newer request has no use for it, and the cursor moving pays nothing).
+    let word = if complete {
+        Some(Marcher::new(&key.sim, key.size, true)?.sample(i)?.1.word)
+    } else {
+        None
+    };
     Ok(Trace {
         texel: key.texel,
         uv: marcher.uv(i),
@@ -250,7 +260,32 @@ pub fn trace(key: &HoverKey, stop: &dyn Fn() -> bool) -> Result<Trace, HoverErro
         seams: line.seams,
         steps: collect.steps,
         closest: collect.closest,
+        word,
     })
+}
+
+/// The trace of the IC `z` (`computeIC`, trajectory_viewing §1): the same marches as a texel's, of a one-texel field
+/// whose only sample decodes to `z`. Its plane line is not drawn, so it is read at a gap no pair of points exceeds.
+/// `z` is rounded once to f32, as the field's chart is.
+pub fn trace_ic(
+    sim: &SimConfig,
+    z: [f64; 8],
+    stop: &dyn Fn() -> bool,
+) -> Result<Trace, HoverError> {
+    let mut sim = sim.clone();
+    sim.chart.window = Window::SQUARE;
+    sim.plane.z0 = z;
+    trace(
+        &HoverKey {
+            sim,
+            size: [1, 1],
+            texel: [0, 0],
+            budget: None,
+            gap: f64::MAX,
+            view: [0.0, 0.0, 1.0, 1.0],
+        },
+        stop,
+    )
 }
 
 /// What a worker runs for a key: [`trace`] in the service, a test's own where it needs one.

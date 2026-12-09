@@ -221,11 +221,11 @@ const COVERAGE: &[Row] = &[
     Row {
         group: "Structural overlays",
         cells: &[
-            ("quadtree boundaries", Views(&["post/edge_line"])),
+            ("quadtree boundaries", Views(&["recolour/edge_line"])),
             // `edge_line`'s header: the leaf outlines are the quad boundaries of the quads drawn.
-            ("active leaf outlines", Views(&["post/edge_line"])),
-            ("fallback tint", Views(&["post/fallback_tint"])),
-            ("pending hatch", Views(&["post/pending_hatch"])),
+            ("active leaf outlines", Views(&["recolour/edge_line"])),
+            ("fallback tint", Views(&["recolour/fallback_tint"])),
+            ("pending hatch", Views(&["recolour/pending_hatch"])),
             // R-425.
             ("visible-set", Held("REQ-TOOL-166", "TASK-M5-29")),
             ("locked/stale", Held("REQ-TOOL-166", "TASK-M5-29")),

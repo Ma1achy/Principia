@@ -31,7 +31,7 @@ fn needs_of(kind: Kind, text: &str) -> Needs {
 
 fn colour(body: &str) -> Needs {
     needs_of(
-        Kind::Colour,
+        Kind::Map,
         &format!("fn colour(ctx: Ctx) -> vec3<f32> {{ {body} }}"),
     )
 }
@@ -47,9 +47,34 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
     for id in [
         "colour/margin",
         "colour/site_blend",
+        // The combiners, constants and maths read only their inputs and uniforms: no sample, no pixel place.
+        "combiner/add",
+        "combiner/chroma_times_lightness",
+        "combiner/colour_times_lightness",
+        "combiner/lighten",
+        "combiner/mask",
+        "combiner/mix",
+        "combiner/modulate_l",
         "combiner/multiply",
+        "combiner/overlay",
         "combiner/pass_through",
         "combiner/replace_l",
+        "combiner/screen",
+        "constant/colour",
+        "constant/number",
+        "math/add",
+        "math/clamp",
+        "math/compose_oklch",
+        "math/compose_rgb",
+        "math/maximum",
+        "math/minimum",
+        "math/mix",
+        "math/multiply",
+        "math/one_minus",
+        "math/power",
+        "math/remap",
+        "math/step",
+        "math/subtract",
         "source/field",
         "source/zero",
         "debug/derived/retrograde",
@@ -125,13 +150,13 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
     }
     m.insert("debug/s_state", &["quad"]);
     for id in ["edge_line", "fallback_tint", "pending_hatch"] {
-        m.insert(leak(format!("post/{id}")), &["quad"]);
+        m.insert(leak(format!("recolour/{id}")), &["quad"]);
     }
     // A field ramp as the shipped file holds it, on the field it defaults to, the FTLE with its measured range; each
     // field's own ramp needs what that field is.
     m.insert("colour/field_ramp", &["ftle", "range"]);
-    m.insert("brightness/field_ramp", &["ftle", "range"]);
-    m.insert("post/field_ramp", &["ftle"]);
+    m.insert("value/value_ramp", &["ftle", "range"]);
+    m.insert("recolour/field_styles", &["ftle"]);
     m
 }
 
@@ -165,7 +190,7 @@ fn check_hand_list(planted: Option<(&str, &'static [&'static str])>) {
     let mut wrong = Vec::new();
     let entries = registry::registry().unwrap_or_else(|e| panic!("{e}"));
     for e in &entries {
-        let got = words(&needs_of(e.slot, &e.source));
+        let got = words(&needs_of(e.slot.kind(), &e.source));
         let want = list.get(e.id.as_str()).copied().unwrap_or(&[]);
         if got != want {
             wrong.push(format!("{}: derived {got:?}, listed {want:?}", e.id));
@@ -340,21 +365,17 @@ const PLAIN: &str = "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.sam
 const HANDLED: &str =
     "fn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(ctx.sample.d_min); }";
 const COMMENTED: &str = "// handles_validity();\n/* handles_validity(); */\nfn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(ctx.sample.d_min); }";
-const LIGHT: &str = "fn brightness(ctx: Ctx) -> f32 { return ctx.sample.d_min; }";
+const LIGHT: &str = "fn value(ctx: Ctx) -> f32 { return ctx.sample.d_min; }";
 
-fn source_of(colour: &str, brightness: Option<&str>, view: View) -> String {
+fn source_of(colour: &str, value: Option<&str>, view: View) -> String {
     let mut g = vec![
         node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[]),
-        node(Kind::Colour, Occupant::Custom(colour.into()), &[Some(0)]),
+        node(Kind::Map, Occupant::Custom(colour.into()), &[Some(0)]),
     ];
-    let mut combiner = vec![Some(1), None];
-    if let Some(b) = brightness {
-        g.push(node(
-            Kind::Brightness,
-            Occupant::Custom(b.into()),
-            &[Some(0)],
-        ));
-        combiner[1] = Some(2);
+    let mut combiner = vec![Some(1)];
+    if let Some(b) = value {
+        g.push(node(Kind::Map, Occupant::Custom(b.into()), &[Some(0)]));
+        combiner.push(Some(2));
     }
     let pass = Occupant::Named("pass_through".into());
     g.push(node(Kind::Combiner, pass, &combiner));
@@ -375,7 +396,7 @@ fn check_wrapping(plain: &str) {
     assert!(
         wrapped(&source_of(plain, Some(LIGHT), View::Presentation))
             && source_of(plain, Some(LIGHT), View::Presentation).contains("n2_standard(c2)"),
-        "a brightness with no validity code is wrapped"
+        "a value with no validity code is wrapped"
     );
     assert!(
         wrapped(&source_of(COMMENTED, None, View::Presentation)),
@@ -393,7 +414,7 @@ fn check_wrapping(plain: &str) {
 
 #[test]
 fn the_assembler_wraps_what_does_not_handle_validity() {
-    // Pass criterion: the presentation view's source wraps a plain colour and a plain brightness, and a colour whose
+    // Pass criterion: the presentation view's source wraps a plain colour and a plain value, and a colour whose
     // comments only name the marker; it does not wrap a colour that calls it, nor either in the debug view.
     check_wrapping(PLAIN);
 }

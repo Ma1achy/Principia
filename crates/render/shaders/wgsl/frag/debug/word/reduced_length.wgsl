@@ -11,7 +11,7 @@
 // @glyph name
 
 // The value the view shows: the reduced length, NaN where it is invalid.
-fn value(ctx: Ctx) -> f32 {
+fn view_value(ctx: Ctx) -> f32 {
     let w = ctx.sample.word;
     return select(canonical_nan(), f32(fgw_reduced_length(w)), fgw_reduced_length_valid(w));
 }

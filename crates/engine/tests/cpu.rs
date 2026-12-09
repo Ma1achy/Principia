@@ -25,7 +25,6 @@ mod chart_path_consolidate;
 mod chart_record;
 mod chart_slice_uv;
 mod chart_validate;
-mod chunked_march;
 mod collision_radius;
 mod composed_decode_encode;
 mod compute_ic_state;

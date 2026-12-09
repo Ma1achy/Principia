@@ -103,7 +103,7 @@ fn stain(colour: &str) -> Stain {
     };
     Stain::new(vec![
         n(Kind::Source, Occupant::Field("ftle".into()), &[]),
-        n(Kind::Colour, Occupant::Custom(colour.into()), &[Some(0)]),
+        n(Kind::Map, Occupant::Custom(colour.into()), &[Some(0)]),
         n(
             Kind::Combiner,
             Occupant::Named("pass_through".into()),
@@ -260,7 +260,7 @@ fn check_vector_and_brightness(rgb: Vec<f64>, want: &str) {
     };
     let s = Stain::new(vec![
         n(Kind::Source, Occupant::Field("ftle".into()), &[]),
-        n(Kind::Brightness, Occupant::Custom(g.source), &[Some(0)]),
+        n(Kind::Map, Occupant::Custom(g.source), &[Some(0)]),
         n(
             Kind::Combiner,
             Occupant::Named("pass_through".into()),
@@ -275,7 +275,7 @@ fn check_vector_and_brightness(rgb: Vec<f64>, want: &str) {
 
 /// [`check_vector_and_brightness`]'s text.
 const VECTOR_AND_BRIGHTNESS: &str = "\
-// A brightness occupant generated from its expression tree (colour_composition §1, §5): one function per node, each
+// A map occupant generated from its expression tree (colour_composition §1, §5): one function per node, each
 // node's inputs before it, then the slot's function, which returns the root's.
 
 // node_0: swatch — rgb = (1, 0.5, 0.25)
@@ -290,8 +290,8 @@ fn node_1(ctx: Ctx) -> f32 {
     return dot(node_0(ctx), uniforms.node_1_w);
 }
 
-// The brightness slot: the root, node_1.
-fn brightness(ctx: Ctx) -> f32 {
+// The map slot: the root, node_1.
+fn value(ctx: Ctx) -> f32 {
     return node_1(ctx);
 }
 ";
@@ -763,7 +763,7 @@ mod codegen_shapes {
         };
         Stain::new(vec![
             n(Kind::Source, Occupant::Field("ftle".into()), &[]),
-            n(Kind::Colour, Occupant::Custom(colour.into()), &[Some(0)]),
+            n(Kind::Map, Occupant::Custom(colour.into()), &[Some(0)]),
             n(
                 Kind::Combiner,
                 Occupant::Named("pass_through".into()),

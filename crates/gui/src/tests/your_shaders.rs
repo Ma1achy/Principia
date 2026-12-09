@@ -326,16 +326,10 @@ fn shipped() -> Vec<(NodeKind, Occupant)> {
         .collect()
 }
 
-/// A graph of the backbone and one node of `kind` holding `occupant`, and that node.
+/// A graph of `OUT` and one node of `kind` holding `occupant`, and that node.
 fn holding(kind: NodeKind, occupant: Occupant) -> (StainGraph, NodeId) {
     let mut g = StainGraph::new();
-    let id = match kind {
-        NodeKind::Combiner => {
-            g.set_occupant(COMBINER, occupant).expect("a combiner");
-            COMBINER
-        }
-        kind => g.add(kind, occupant).expect("a node"),
-    };
+    let id = g.add(kind, occupant).expect("a node");
     (g, id)
 }
 
@@ -424,7 +418,7 @@ fn move_controls(
 /// The shipped nodes, and the shader of yours in `memory`.
 fn every_node(memory: &Memory) -> Vec<(NodeKind, Occupant)> {
     let mut all = shipped();
-    all.push((NodeKind::Colour, occupant(memory, "me/warm")));
+    all.push((NodeKind::Map, occupant(memory, "me/warm")));
     all
 }
 
@@ -468,7 +462,7 @@ fn moving_every_control_to_its_ends_leaves_the_source_the_id_and_the_folder() {
     };
     untouched(&memory);
     let palette = (
-        NodeKind::Colour,
+        NodeKind::Map,
         Occupant::Named(engine::contract::legend::outcome_palette().to_owned()),
     );
     rejects("a setting written into the source", || {
@@ -790,7 +784,7 @@ fn after_the_fade(g: &StainGraph) -> [(&'static str, StainGraph); 3] {
     removed.remove(FADE).expect("the fade");
     let mut again = removed.clone();
     let id = again
-        .add(NodeKind::Brightness, Occupant::Custom(text))
+        .add(NodeKind::Map, Occupant::Custom(text))
         .expect("a brightness");
     assert_eq!(id, FADE, "the id is given again");
     [("edited", edited), ("removed", removed), ("another", again)]
@@ -990,7 +984,7 @@ fn a_newer_file_is_offered_and_taken_or_kept_from() {
     // In the panel too, and in the line under the library; Keep takes it off both.
     click_on(&mut app, &mut h, yours::SHELF);
     assert!(app.stain.canvas.selection.is_empty());
-    assert!(drawn(&mut app, &mut h, "Update · colour · Warm · me/warm"));
+    assert!(drawn(&mut app, &mut h, "Update · map · Warm · me/warm"));
     assert!(drawn(&mut app, &mut h, "Your shaders · 1 · 1 update"));
     click_on(&mut app, &mut h, yours::keep_id(PALETTE));
     assert_eq!(graph(&app), &g);
@@ -1144,7 +1138,7 @@ fn a_file_refused_is_shown_with_its_reason_and_the_rest_is_used() {
             "fn colour(ctx: Ctx) -> vec3<f32> { return vec3<f32>(0.0); }\n",
         ),
         (
-            "brightness/wrong.wgsl",
+            "value/wrong.wgsl",
             &warm("1", "0.5", "1.0").replace("me/warm", "me/wrong"),
         ),
         (
@@ -1195,7 +1189,7 @@ fn a_shader_of_yours_is_listed_beside_ours_and_drawn_as_ours_is() {
     let memory = Memory::of(&[
         ("colour/mine.wgsl", &format!("// @id me/palette\n{ours}")),
         ("colour/warm.wgsl", &warm("1", "0.5", "1.0")),
-        ("post/new.wgsl", "// @id me/post\n// @name Post\n// @group Of mine\nfn post(c: vec3<f32>, ctx: Ctx) -> vec3<f32> { return c; }\n"),
+        ("recolour/new.wgsl", "// @id me/post\n// @name Post\n// @group Of mine\nfn recolour(ctx: Ctx, rgb: vec3<f32>) -> vec3<f32> { return rgb; }\n"),
     ]);
     let (mut app, mut h) = app_on(&memory);
     hold(&mut app, &mut h, &default_graph(), PALETTE);
@@ -1248,7 +1242,7 @@ fn a_shader_of_yours_is_listed_beside_ours_and_drawn_as_ours_is() {
             );
         }
         assert_eq!(c.modes, plain.modes + 3);
-        let kinds = [(NodeKind::Colour, "Warm"), (NodeKind::Post, "Post")];
+        let kinds = [(NodeKind::Map, "Warm"), (NodeKind::Map, "Post")];
         for (slot, name) in kinds {
             assert!(c.choices.iter().any(|c| c.slot == slot && c.name == name));
         }
@@ -1416,7 +1410,7 @@ fn nothing_is_made_on_disk_until_something_is_saved() {
     drop(app);
     assert!(temp
         .paths()
-        .contains(&"data/shaders/brightness/me.last.wgsl".to_owned()));
+        .contains(&"data/shaders/value/me.last.wgsl".to_owned()));
 }
 
 /// A path out of the folder makes nothing, the folder itself included.
@@ -1568,7 +1562,7 @@ fn check_frame(app: &mut Mock) -> Headless {
 /// The late fade's code with its `fade` declared as `decl`, and read by the code where `reads`.
 fn fade_code(decl: Option<&str>, reads: bool) -> String {
     let mut out = String::from(
-        "// @name Late fade\n// @group Brightness\n// @about Fades late fates.\n// @maps t_end [lin, 0 to 50]\n\
+        "// @name Late fade\n// @group Value\n// @about Fades late fates.\n// @maps t_end [lin, 0 to 50]\n\
          // @glyph name\n// @input t_end [0, 50]\n",
     );
     if let Some(d) = decl {
@@ -1583,7 +1577,7 @@ fn fade_code(decl: Option<&str>, reads: bool) -> String {
         "1.0"
     };
     out.push_str(&format!(
-        "fn brightness(ctx: Ctx) -> f32 {{\n    return {body};\n}}\n"
+        "fn value(ctx: Ctx) -> f32 {{\n    return {body};\n}}\n"
     ));
     out
 }

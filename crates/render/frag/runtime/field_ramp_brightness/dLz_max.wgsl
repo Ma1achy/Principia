@@ -2,7 +2,7 @@
 // applied. A blank, unset or invalid sample returns 0; its style is drawn by the ramp's post, which takes the same
 // field and curve. Every parameter is written into the code where the node is made.
 // @name {field} lightness
-// @group Brightness
+// @group Value
 // @about A read-side field as a lightness; the ramp's post draws its styles.
 // @maps {field}
 // @glyph name
@@ -22,7 +22,7 @@
 // @control symmetric toggle "Symmetric about zero" in "Range"
 // @uniform polarity: u32 = 0 [0, 1] baked
 // @control polarity choice("high is bright", "low is bright") "Polarity" in "Field"
-fn brightness(ctx: Ctx) -> f32 {
+fn value(ctx: Ctx) -> f32 {
     handles_validity();
     let v = ctx.sample.dLz_max;
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) { return 0.0; }

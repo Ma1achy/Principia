@@ -84,7 +84,7 @@ fn one_name_each(entries: &[Entry]) -> Result<(), RegistryError> {
     for (k, a) in entries.iter().enumerate() {
         if let Some(b) = entries[k + 1..]
             .iter()
-            .find(|b| b.slot == a.slot && b.name() == a.name())
+            .find(|b| b.slot.kind() == a.slot.kind() && b.name() == a.name())
         {
             return Err(RegistryError::Twice(
                 a.name().to_owned(),
@@ -130,17 +130,20 @@ fn shipped() -> Result<&'static [Entry], RegistryError> {
     }
 }
 
-/// The shipped source a node of `slot` names `name` ([`Entry::name`]): `pass_through` in a combiner,
-/// `debug/generated/state` in a colour. A name no file gives that slot is refused, naming it; a name of another
-/// slot's file is refused as that file's wrong slot.
-pub fn named(slot: Kind, name: &str) -> Result<&'static Entry, RegistryError> {
+/// The shipped source a node of `kind` names `name` ([`Entry::name`]): `pass_through` in a combiner,
+/// `debug/generated/state` in a map. A name no file gives that kind is refused, naming it; a name of another kind's
+/// file is refused as that file's wrong kind.
+pub fn named(kind: Kind, name: &str) -> Result<&'static Entry, RegistryError> {
     let entries = shipped()?;
-    if let Some(e) = entries.iter().find(|e| e.slot == slot && e.name() == name) {
+    if let Some(e) = entries
+        .iter()
+        .find(|e| e.slot.kind() == kind && e.name() == name)
+    {
         return Ok(e);
     }
     match entries.iter().find(|e| e.name() == name) {
-        Some(e) => Err(RegistryError::WrongSlot(e.id.clone(), e.slot, slot)),
-        None => Err(RegistryError::Unknown(slot, name.to_owned())),
+        Some(e) => Err(RegistryError::WrongSlot(e.id.clone(), e.slot, kind)),
+        None => Err(RegistryError::Unknown(kind, name.to_owned())),
     }
 }
 
@@ -206,9 +209,11 @@ pub const REPLACE_L: &str = "replace_l";
 /// See [`PASS_THROUGH`].
 pub const FIELD_RAMP: &str = "field_ramp";
 /// See [`PASS_THROUGH`].
-pub const SITE_BLEND: &str = "site_blend";
+pub const VALUE_RAMP: &str = "value_ramp";
 /// See [`PASS_THROUGH`].
-pub const EDGE_LINE: &str = "edge_line";
+pub const FIELD_STYLES: &str = "field_styles";
+/// See [`PASS_THROUGH`].
+pub const SITE_BLEND: &str = "site_blend";
 
 /// The debug catalogue's generated views, by field: the registry's entries under [`GENERATED_DIR`].
 #[derive(Clone, Debug, PartialEq)]
@@ -248,7 +253,7 @@ pub fn named_view_nodes(name: &str) -> Vec<Node> {
     view_of(Occupant::Named(name.to_owned()))
 }
 
-/// The zero source into `colour`, the pass-through combiner, `OUT`.
+/// The zero source into `colour`, `OUT`.
 fn view_of(colour: Occupant) -> Vec<Node> {
     let node = |kind, occupant, inputs: &[Option<usize>]| Node {
         kind,
@@ -257,13 +262,8 @@ fn view_of(colour: Occupant) -> Vec<Node> {
     };
     vec![
         node(Kind::Source, Occupant::Named(ZERO.to_owned()), &[]),
-        node(Kind::Colour, colour, &[Some(0)]),
-        node(
-            Kind::Combiner,
-            Occupant::Named(PASS_THROUGH.to_owned()),
-            &[Some(1), None],
-        ),
-        node(Kind::Out, Occupant::None, &[Some(2)]),
+        node(Kind::Map, colour, &[Some(0)]),
+        node(Kind::Out, Occupant::None, &[Some(1)]),
     ]
 }
 

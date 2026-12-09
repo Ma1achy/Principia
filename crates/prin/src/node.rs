@@ -85,7 +85,7 @@ fn check(file: &PathBuf, slot_name: Option<&str>) -> ExitCode {
     let kind = match slot_name.map(|n| (n, slot(n))) {
         Some((n, None)) => {
             eprintln!(
-                "prin node check: `{n}` is no slot: source, colour, brightness, combiner or post"
+                "prin node check: `{n}` is no slot: source, map, combiner, constant, math, reroute"
             );
             return ExitCode::from(2);
         }
