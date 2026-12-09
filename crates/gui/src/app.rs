@@ -230,6 +230,8 @@ pub struct Actions {
     pub f3_fill: Option<engine::contract::view_ui::F3Fill>,
     /// What Overlays ▾ asked for: display settings the app holds, never the engine.
     pub lines: Vec<explore::lines::Act>,
+    /// What Overlays ▾ asked of the points of interest.
+    pub points: Vec<explore::points::Act>,
 }
 
 impl<S: EngineSide> App<S> {
@@ -1246,6 +1248,7 @@ impl<S: EngineSide> App<S> {
                 .and_then(|p| ctx.layer_id_at(p))
                 .is_none_or(|layer| layer == ui.layer_id());
         // The figure point is read in the field, over the whole canvas.
+        self.lines.points.last_hover = self.hover_sent.or(self.lines.points.last_hover);
         self.send_hover(explore::hover_label::figure_point(
             uncovered,
             field,
@@ -1388,6 +1391,30 @@ impl<S: EngineSide> App<S> {
             self.view.focus.path = tree.window_landing(windows::console::WINDOW);
             self.view.focus.mode = KeyMode::Navigation;
         }
+    }
+
+    /// The requests of the points of interest over the figure `clip` showing `span`: a star for each saved point and the
+    /// contours of the properties picked, through the line system like every other line.
+    pub(crate) fn points_requests(
+        &self,
+        clip: egui::Rect,
+        span: [f64; 4],
+    ) -> Vec<engine::render::lines::draw::Request> {
+        let points = &self.lines.points;
+        if !points.show || points.store.points().is_empty() {
+            return Vec::new();
+        }
+        let plane = &self.snapshot.sim.plane;
+        let stars = points.stars(plane);
+        let mut requests =
+            explore::points::similar_requests(points, &self.lines.library, plane, clip, span);
+        requests.extend(explore::points::star_requests(
+            &self.lines.library,
+            &stars,
+            clip,
+            span,
+        ));
+        requests
     }
 
     /// The computed axes of the figure at `figure` showing `span`: the chart is the latent one until a chart switch or a
@@ -1921,6 +1948,9 @@ impl<S: EngineSide> App<S> {
         for act in &actions.lines {
             self.lines.apply(act);
         }
+        for act in &actions.points {
+            self.lines.points.apply(act, &self.snapshot.sim.plane);
+        }
         if actions.shortcuts {
             self.keyboard.shortcuts_open = true;
         }
@@ -2040,7 +2070,14 @@ impl<S: EngineSide> App<S> {
                 drawn.span,
                 &axes,
                 grid,
-                (&ground, scalars.as_ref(), tiles),
+                (
+                    &ground,
+                    scalars.as_ref(),
+                    tiles
+                        .into_iter()
+                        .chain(self.points_requests(clip, drawn.span))
+                        .collect(),
+                ),
             );
         }
         // The part of the ticks that lies over the figure (inside, across and framed ticks and inside labels) goes on

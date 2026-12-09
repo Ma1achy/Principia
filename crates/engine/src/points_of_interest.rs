@@ -13,12 +13,14 @@
 //!   every state.
 
 use kernel::canon;
+use kernel::chart::Latent;
 use kernel::decode::Ic;
 use kernel::encode::place::{self, Place, Placement, Settings, Status};
 use kernel::encode::SimplexClamp;
-use kernel::generated::links::Selection;
+use kernel::generated::links::{Defaults, LinkParams, Selection};
 
 use crate::chart_authoring::registry::{Class, Registry, Row, Scale};
+use crate::contract::sim_config::Plane;
 
 /// The near-match tolerance: a pixel matches where each property is within this fraction of its range over the frame
 /// of the point's value. A calibration, set by measurement (`points_of_interest_maths`).
@@ -31,6 +33,41 @@ pub struct Point {
     pub name: String,
     /// The signed state: no mirror step, never folded.
     pub state: Ic<f64>,
+}
+
+/// The latent chart of `plane`: its slice centre at `(½, ½)`, `q₁` along `s` and `q₂` along `t`.
+pub fn latent_chart(plane: &Plane) -> Latent<f64> {
+    Latent {
+        z0: plane.z0,
+        q1: plane.q1,
+        q2: plane.q2,
+    }
+}
+
+/// The signed state the latent chart of `plane` shows at the chart point `at`, at the default links and parameters.
+pub fn state_at(plane: &Plane, at: [f64; 2]) -> Ic<f64> {
+    use kernel::chart::ChartDecode;
+    latent_chart(plane)
+        .decode_at_params::<Defaults, f64>(at[0], at[1], &LinkParams::DEFAULT)
+        .ic
+}
+
+/// [`place`]'s settings for a mark: the lock's tolerance, the re-solve's own target, the signed reading.
+pub fn mark_settings() -> Settings {
+    Settings {
+        solve: crate::path::anchor::mark_spec(),
+        tolerance: crate::path::anchor::LOCK_TOLERANCE,
+        distinct: 1e-6,
+        reading: place::Reading::Signed,
+        params: LinkParams::DEFAULT,
+        curve_tolerance: 0.0,
+    }
+}
+
+/// The mark of `point` on the latent chart of `plane`: the encode route, filled where the plane passes through the point
+/// within the lock's tolerance, hollow at the nearest chart point otherwise.
+pub fn mark_on_plane(plane: &Plane, point: &Point) -> Mark<1> {
+    mark::<Defaults, Latent<f64>, 1>(&latent_chart(plane), point, &[[0.5, 0.5]], &mark_settings())
 }
 
 /// Why a point is refused.
@@ -72,6 +109,16 @@ impl PointStore {
             state,
         });
         Ok(())
+    }
+
+    /// Saves the state the latent chart of `plane` shows at `at` as `name`.
+    pub fn save_pixel(
+        &mut self,
+        name: &str,
+        plane: &Plane,
+        at: [f64; 2],
+    ) -> Result<(), PointError> {
+        self.save(name, state_at(plane, at))
     }
 
     /// Removes `name`; whether it was there.
@@ -244,6 +291,39 @@ pub fn value_at(row: &Row, state: &Ic<f64>) -> Option<f64> {
     let canonical = canon::canonicalise(state).ic;
     let v = (row.forward?)(&canonical);
     v.is_finite().then_some(v)
+}
+
+/// The rows a "similar systems" overlay may pick: each registry row [`properties`] accepts, in the registry's order.
+pub fn similar_rows(registry: &Registry) -> Vec<&'static str> {
+    registry
+        .rows()
+        .iter()
+        .map(|r| r.name)
+        .filter(|name| properties(registry, &[name]).is_ok())
+        .collect()
+}
+
+/// Row `name`'s value at each of `size` samples across `rect = [s₀, t₀, s₁, t₁]` of the latent chart of `plane`, rows
+/// from the bottom, each sample at its cell's centre; NaN where the value is not finite. `None` for a row
+/// [`properties`] refuses.
+pub fn property_grid(
+    registry: &Registry,
+    name: &str,
+    plane: &Plane,
+    rect: [f64; 4],
+    size: [usize; 2],
+) -> Option<Vec<f64>> {
+    let row = *properties(registry, &[name]).ok()?.first()?;
+    let at = |k: usize, n: usize, lo: f64, hi: f64| lo + (k as f64 + 0.5) / n as f64 * (hi - lo);
+    Some(
+        (0..size[0] * size[1])
+            .map(|i| {
+                let s = at(i % size[0], size[0], rect[0], rect[2]);
+                let t = at(i / size[0], size[1], rect[1], rect[3]);
+                value_at(row, &state_at(plane, [s, t])).unwrap_or(f64::NAN)
+            })
+            .collect(),
+    )
 }
 
 /// The half period an angle-like row's difference is wrapped to.

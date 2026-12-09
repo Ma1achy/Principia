@@ -156,6 +156,16 @@
       "name": "mock_decoder",
       "surface": { "kind": "gui", "screen": "01_main", "steps": ["decoder"] },
       "artboard": "docs/gui/design/01_main.png"
+    },
+    {
+      "name": "real_manifold_view",
+      "surface": { "kind": "gui", "screen": "01_main", "engine": "real", "tile": 16, "steps": [] },
+      "artboard": "docs/gui/design/01_main.png"
+    },
+    {
+      "name": "real_axis_labels",
+      "surface": { "kind": "gui", "screen": "01_main", "engine": "real", "tile": 16, "steps": ["tab", "tab", "tab", "enter", "shift_arrow_right", "escape", "escape"] },
+      "artboard": "docs/gui/design/01_main.png"
     }
   ]
 }

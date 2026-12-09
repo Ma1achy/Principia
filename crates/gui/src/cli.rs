@@ -99,6 +99,12 @@ pub mod real {
                     }
                     None => {
                         let (side, canvas) = open_capture(&Cpu, size)?;
+                        // A step that edits the state asks for another field: the side follows the sim key.
+                        let side = if follows(&args.steps) {
+                            side.following(FieldService::new(Arc::new(Cpu)))
+                        } else {
+                            side
+                        };
                         (side, canvas, None)
                     }
                 };
@@ -120,6 +126,7 @@ pub mod real {
                     ),
                     check.as_ref(),
                     args.light,
+                    size[0],
                     &args.steps,
                 )?;
                 capture::write(&shot, &args.out)
@@ -150,6 +157,11 @@ pub mod real {
         let side = RealSide::with_canvas(sim, render, canvas.clone())
             .following(FieldService::new(backend));
         Ok((side, canvas, check))
+    }
+
+    /// Whether a real capture follows the sim key through the field service: only when a step can edit it.
+    pub(crate) fn follows(steps: &[capture::Step]) -> bool {
+        steps.iter().any(capture::Step::edits)
     }
 
     /// The real side the capture shoots: at the capture's view ([`capture_view`]), not the start state, its field of

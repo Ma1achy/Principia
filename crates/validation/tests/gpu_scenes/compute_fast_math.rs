@@ -795,6 +795,15 @@ mod gpu_harness_and_prop {
         }
     }
 
+    /// Under the default setting (off) a signed zero keeps its sign through the compute stage: all 2^16 `log16` codes
+    /// come back with the host's bits, so the two zeros (0x0000 and 0x8000) stay two. Criterion, written before the
+    /// run: no code differs, bit for bit.
+    #[test]
+    fn gpu_harness_keeps_a_signed_zero() {
+        let miss = first_signed_zero_miss(&harness(), "keep");
+        assert_eq!(miss, None, "a signed zero lost its sign: (code, got, want)");
+    }
+
     /// `run_wgsl(module, entry, inputs)` takes several storage buffers; input k is binding k, output the next.
     #[test]
     fn gpu_harness_binds_several_inputs_in_order() {
@@ -1155,6 +1164,16 @@ mod gpu_harness_and_prop_controls {
         check_length(65, input, &out);
     }
 );
+
+    negative_control!(
+        gpu_harness_keeps_a_signed_zero,
+        "a kernel that clears the sign of every value must fail the bit-exact check at the first negative code",
+        expected = "a signed zero lost its sign",
+        {
+            let miss = first_signed_zero_miss(&harness(), "drop_sign");
+            assert_eq!(miss, None, "a signed zero lost its sign: (code, got, want)");
+        }
+    );
 
     negative_control!(
         gpu_harness_binds_several_inputs_in_order,
