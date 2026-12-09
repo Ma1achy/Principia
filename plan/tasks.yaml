@@ -219,6 +219,30 @@
   - TASK-M2-76
   - TASK-M2-73
   - TASK-M2-65
+- id: TASK-M2-110
+  milestone: C2
+  title: 'The Mikkola–Hietarinta collinear (R, θ) chart at a fixed energy, from the held paper, with a registry row and a preset'
+  depends_on: []
+- id: TASK-M2-111
+  milestone: C2
+  title: 'The collinear-perpendicular Jacobi plane (a, c; L), from a held source (Janković, Dmitrašinović & Šuvakov 2020 first), with a registry row and a preset'
+  depends_on: []
+- id: TASK-M2-112
+  milestone: C2
+  title: 'Isosceles families with matched velocities: the planar isosceles problem from Zare & Chesley 1998 eq. 11, with a registry row and a preset'
+  depends_on: []
+- id: TASK-M2-113
+  milestone: C2
+  title: 'Named L ≠ 0 outcome presets on the (L_z, E) chart and on the latent or mass-simplex chart'
+  depends_on: []
+- id: TASK-M2-114
+  milestone: C2
+  title: 'The prin-rs and principia-ii charts as named presets in the switcher'
+  depends_on: []
+- id: TASK-M2-115
+  milestone: C2
+  title: 'An extreme-mass-ratio preset: a log mass-ratio chart reaching the near-restricted limit'
+  depends_on: []
 - id: TASK-M2-80
   milestone: C2
   title: 'Points of interest''s maths: the signed point, the nearest chart point, the off-slice distance and the near-match'
@@ -2640,7 +2664,7 @@
   - TASK-M7-39
   - TASK-M8-16
 - id: TASK-M9-40
-  milestone: C9
+  milestone: C2
   title: The Šuvakov-plane chart, at equal masses and at fixed m₃, defined and built
   depends_on:
   - TASK-M4-06
