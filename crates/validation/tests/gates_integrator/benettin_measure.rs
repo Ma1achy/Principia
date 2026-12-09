@@ -792,22 +792,17 @@ fn gap_rows(absolute: f64, shown: f64) -> Vec<FormRow> {
 /// The proposal's rule, `improves`, on its boundaries, written before any measurement: the absolute form's worst gap
 /// at least `IMPROVEMENT_FACTOR` times the form's, and the difference at least `1/T`.
 fn check_improvement(improves: fn(&[FormRow], Form, f64) -> bool) {
-    let t = LAGRANGE_HORIZON;
-    let step = 1.0 / t;
-    let f = IMPROVEMENT_FACTOR;
+    // Binary fractions throughout, so each gap is exact: T = 32, 1/T = 2⁻⁵, the factor 2.
+    let t = 32.0;
+    assert_eq!(IMPROVEMENT_FACTOR, 2.0, "the boundaries below assume the factor");
     let is = |abs: f64, shown: f64| improves(&gap_rows(abs, shown), Form::CancellationFree, t);
-    // Both clauses met exactly: the factor and the 1/T difference.
-    assert!(is(2.0 * step * f, 2.0 * step), "at both boundaries");
-    // The ratio just short of the factor.
-    assert!(
-        !is(f64::from_bits((f * 2.0 * step).to_bits() - 1), 2.0 * step),
-        "just under the factor"
-    );
+    // Both clauses met exactly: the factor, and a difference of 1/T.
+    assert!(is(0.0625, 0.03125), "at both boundaries");
+    // The ratio just short of the factor, the difference well over 1/T.
+    assert!(!is(0.25 - 2f64.powi(-30), 0.125), "just under the factor");
     // The factor met but the gain under 1/T: a gain the finite-time error hides.
-    assert!(!is(f * step / 4.0, step / 4.0), "a gain under 1/T");
-    // The gain exactly 1/T with the factor met.
-    assert!(is(f * step, step), "a gain of exactly 1/T");
-    // The absolute form is no improvement on itself, and an infinite gap is none.
+    assert!(!is(0.03125, 0.015625), "a gain under 1/T");
+    // The absolute form is no improvement on itself, and an infinite or unmeasured gap is none.
     assert!(
         !improves(&gap_rows(1.0, 1.0), Form::Absolute, t),
         "the absolute form against itself"

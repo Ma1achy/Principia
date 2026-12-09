@@ -1,0 +1,7 @@
+{
+  "expected": "pass",
+  "kind": "improvement",
+  "description": "the cancellation-free displacement form improves on the absolute form by the proposed factor at ‖δ₀‖ = 1e-5",
+  "form": "cancellation-free",
+  "delta_0": 1e-5
+}

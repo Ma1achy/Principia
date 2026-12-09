@@ -1,0 +1,7 @@
+{
+  "expected": "fail",
+  "kind": "improvement",
+  "description": "control: the absolute form against itself, ratio 1, which the proposal must refuse",
+  "form": "absolute",
+  "delta_0": 3e-3
+}
