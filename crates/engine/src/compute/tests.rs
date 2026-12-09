@@ -682,33 +682,34 @@ validation::negative_control!(
     })
 );
 
-/// FXC compiles the translation with IEEE strictness, and refuses broken source; run on Windows with the `dx12`
+/// DXC compiles the translation with IEEE strictness, and refuses broken source; run on Windows with the `dx12`
 /// feature, where the compiler is.
 #[cfg(all(windows, feature = "dx12"))]
-mod fxc {
+mod dxc {
     use super::*;
 
     type Compile = fn(&str, &str) -> Result<Vec<u8>, ComputeError>;
 
-    /// `LENGTHS` compiles to bytecode that begins `DXBC`, and source that is not HLSL is an error naming FXC.
+    /// `LENGTHS` compiles to a DXIL container, which begins `DXBC` like FXC's, and source that is not HLSL is an error
+    /// naming DXC.
     fn check_compile(compile: Compile) {
         let (module, info, iface) = interface(LENGTHS, "lengths").expect("LENGTHS is refused");
         let (source, name) = hlsl::hlsl_source(&module, &info, "lengths", &iface).expect("HLSL");
         let bytes = compile(&source, &name).unwrap_or_else(|e| panic!("{e}"));
-        assert!(bytes.starts_with(b"DXBC"), "FXC wrote no DXBC container");
+        assert!(bytes.starts_with(b"DXBC"), "DXC wrote no DXIL container");
         let err = compile("not hlsl {", &name).expect_err("source that is not HLSL compiles");
-        assert!(err.0.contains("FXC compile of"), "{err}");
+        assert!(err.0.contains("DXC compile of"), "{err}");
     }
 
     #[test]
-    fn compute_entry_fxc_compile() {
+    fn compute_entry_dxc_compile() {
         check_compile(hlsl::compile);
     }
 
     validation::negative_control!(
-        compute_entry_fxc_compile,
+        compute_entry_dxc_compile,
         "a compile that returns source text, not bytecode",
-        expected = "FXC wrote no DXBC container",
+        expected = "DXC wrote no DXIL container",
         check_compile(|source, _| Ok(source.as_bytes().to_vec()))
     );
 
@@ -719,30 +720,40 @@ mod fxc {
             o.Store(0, asuint(asfloat(x.Load(0)) * asfloat(x.Load(4)) + asfloat(x.Load(8))));\n\
         }";
 
-    /// What `compile` emits for [`MULTIPLY_ADD`] holds no `mad`: the multiply and the add stay two roundings.
-    /// Written before the run on the nightly: the strict listing has `mul` and `add` and no `mad`.
-    fn check_no_contraction(compile: Compile) {
-        let bytes = compile(MULTIPLY_ADD, "k").unwrap_or_else(|e| panic!("{e}"));
+    /// The same arithmetic written as the fused operation itself: a source whose listing must show one.
+    #[cfg_attr(not(feature = "controls"), allow(dead_code))]
+    const EXPLICIT_MAD: &str = "ByteAddressBuffer x : register(t0);\n\
+        RWByteAddressBuffer o : register(u0);\n\
+        [numthreads(1, 1, 1)] void k() {\n\
+            o.Store(0, asuint(mad(asfloat(x.Load(0)), asfloat(x.Load(4)), asfloat(x.Load(8)))));\n\
+        }";
+
+    /// DXIL's three-operand float operation, `FMad`: the only fused multiply-add a shader can ask for.
+    const FUSED: &str = "dx.op.tertiary.f32";
+
+    /// What a compile emits for `source` holds no fused operation: the multiply and the add stay two roundings.
+    /// Written before the run on the nightly: the strict listing of [`MULTIPLY_ADD`] has `fmul` and `fadd`, and no
+    /// call of [`FUSED`].
+    fn check_no_contraction(compile: Compile, source: &str) {
+        let bytes = compile(source, "k").unwrap_or_else(|e| panic!("{e}"));
         let listing = hlsl::disassemble(&bytes).unwrap_or_else(|e| panic!("{e}"));
         assert!(
-            !listing.contains("mad "),
+            !listing.contains(FUSED),
             "the compile fused a multiply and an add:\n{listing}"
         );
     }
 
     #[test]
-    fn compute_entry_fxc_no_contraction() {
-        check_no_contraction(hlsl::compile);
+    fn compute_entry_dxc_no_contraction() {
+        check_no_contraction(hlsl::compile, MULTIPLY_ADD);
     }
 
+    // The control writes the fused operation out and compiles it without strictness, so the listing names it however
+    // DXC treats a plain multiply and add: the check fails here only if it can see a fused operation.
     validation::negative_control!(
-        compute_entry_fxc_no_contraction,
-        "the shipped compile call with IEEE strictness cleared",
+        compute_entry_dxc_no_contraction,
+        "source that asks for a fused multiply-add, compiled without IEEE strictness",
         expected = "the compile fused a multiply and an add",
-        check_no_contraction(|source, entry| hlsl::compile_with(
-            source,
-            entry,
-            hlsl::FXC_FLAGS & !windows::Win32::Graphics::Direct3D::Fxc::D3DCOMPILE_IEEE_STRICTNESS
-        ))
+        check_no_contraction(|s, e| hlsl::compile_with(s, e, false), EXPLICIT_MAD)
     );
 }
