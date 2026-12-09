@@ -392,9 +392,7 @@ fn check_exact_collision(starts: &[Ic<f64>]) {
         .collect();
     for ic in &collinear {
         assert!(
-            ends(ic, 1e-3)
-                .iter()
-                .all(|s| matches!(*s, STATE_COLLISION)),
+            ends(ic, 1e-3).iter().all(|s| matches!(*s, STATE_COLLISION)),
             "a collinear start does not end in a collision under the default r_coll"
         );
         assert!(
@@ -405,7 +403,10 @@ fn check_exact_collision(starts: &[Ic<f64>]) {
         );
     }
     let n = passes(starts, 0.0);
-    println!("exact_collision_refused: {n} of {} marches pass", 3 * starts.len());
+    println!(
+        "exact_collision_refused: {n} of {} marches pass",
+        3 * starts.len()
+    );
     assert!(
         n == 0,
         "{n} marches pass an exact collision: lift the preset's refusal"

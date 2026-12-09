@@ -602,7 +602,6 @@ const fn free(row: Row) -> Row {
 const V_HOLD: &str = "the heading, and the other Jacobi vector";
 const H_HOLD: &str = "the speed, and the other Jacobi vector";
 
-/// The rows of this module.
 // ── Mikkola–Hietarinta `(R, θ)` ─────────────────────────────────────────────────────────────────────────────────
 
 /// `R_MAX`, `R` at `k = 0`: Mikkola & Hietarinta 1989's `|U| = 2.5/R` at their unit masses and `E = −1`.
@@ -657,6 +656,7 @@ fn set_mh_theta(ic: &Ic<f64>, x: f64) -> Option<Ic<f64>> {
     ))
 }
 
+/// The rows of this module.
 pub static ROWS: &[Row] = &[
     exact(
         invariant("K_ρ", k_rho, set_k_rho, "p_ρ's direction, and p_λ"),

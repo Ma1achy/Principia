@@ -102,7 +102,11 @@ fn mh_block(ic: &Ic<f64>) -> (V, f64, f64) {
     let [m0, m1, m2] = ic.m;
     let (mu_rho, mu_lam) = (m0 * m1 / (m0 + m1), m2 * (m0 + m1) / (m0 + m1 + m2));
     let u = unit(rho);
-    (u, dot(p_rho, u) / mu_rho.sqrt(), dot(p_lam, u) / mu_lam.sqrt())
+    (
+        u,
+        dot(p_rho, u) / mu_rho.sqrt(),
+        dot(p_lam, u) / mu_lam.sqrt(),
+    )
 }
 
 fn inertia(ic: &Ic<f64>) -> f64 {

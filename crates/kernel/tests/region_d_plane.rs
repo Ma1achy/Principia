@@ -601,7 +601,10 @@ fn check_mh_round_trip(transposed: bool) {
     let off = decode(&at(&m, [0.3, 0.0, 0.2, 0.0], 0.2, 0.0)).ic;
     assert!(coordinates(&off, 1e-9).is_none(), "ξ ≠ 0 has coordinates");
     let up = decode(&at(&m, [0.3, 0.1, 0.2, 0.0], 0.0, 0.0)).ic;
-    assert!(coordinates(&up, 1e-9).is_none(), "a y momentum has coordinates");
+    assert!(
+        coordinates(&up, 1e-9).is_none(),
+        "a y momentum has coordinates"
+    );
 }
 
 #[test]

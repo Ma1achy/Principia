@@ -1854,10 +1854,16 @@ fn check_mh_rows(transposed: bool) {
                 );
             }
         }
-        assert!((fr(&one) - x).abs() <= 64.0 * f64::EPSILON * x, "R_MH is not read back");
+        assert!(
+            (fr(&one) - x).abs() <= 64.0 * f64::EPSILON * x,
+            "R_MH is not read back"
+        );
         let wrapped = (ft(&one) - y + std::f64::consts::PI).rem_euclid(2.0 * std::f64::consts::PI)
             - std::f64::consts::PI;
-        assert!(wrapped.abs() <= 64.0 * f64::EPSILON, "θ_MH is not read back");
+        assert!(
+            wrapped.abs() <= 64.0 * f64::EPSILON,
+            "θ_MH is not read back"
+        );
         checked += 1;
     }
     assert!(checked >= 6, "{checked} decodes checked");
@@ -1899,7 +1905,11 @@ fn check_mh_preset(centre_r: f64) {
         (at[0] - 0.0125).abs() <= 1e-12 && (at[1] - 0.5_f64.to_radians()).abs() <= 1e-12,
         "the paper's first midpoint is {at:?}"
     );
-    assert!((p.m.iter().sum::<f64>() - 1.0).abs() <= 4.0 * f64::EPSILON && p.m[0] == p.m[1] && p.m[1] == p.m[2]);
+    assert!(
+        (p.m.iter().sum::<f64>() - 1.0).abs() <= 4.0 * f64::EPSILON
+            && p.m[0] == p.m[1]
+            && p.m[1] == p.m[2]
+    );
     assert!(p.marchable().is_err());
 }
 
