@@ -20,12 +20,12 @@ const settle = async () => {
 };
 
 // What the stub gui.js does and saw.
-const gui = { frames: 0, failFrame: null, startRejects: false, mainCanvases: [] };
+const gui = { frames: 0, failFrame: null, startRejects: false, mainCanvases: [], initArgument: null };
 define("__gui", gui);
 writeFileSync(join(dir, "package.json"), '{ "type": "module" }\n');
 writeFileSync(join(dir, "gui.js"), `
 const gui = globalThis.__gui;
-export default async function init() {}
+export default async function init(argument) { gui.initArgument = argument; }
 export function title() { return "stub"; }
 export async function start_main(canvas, env, report, step, ready) { gui.mainCanvases.push(canvas); ready(); }
 export class WorkerApp {
@@ -236,6 +236,13 @@ function press({ ime }, fields, altGraph, edit) {
 }
 
 const LOADER_SCENARIOS = {
+  // WebKit's streaming compile of a constructed Response failed with "Load failed"; the bytes go whole.
+  async loader_hands_init_the_module_bytes() {
+    await startLoader();
+    const given = gui.initArgument?.module_or_path;
+    check(given instanceof Uint8Array, `init() was given ${given?.constructor?.name ?? given}, not the module's bytes`);
+    check(given.byteLength === 4, `init() was given ${given.byteLength} bytes of the module's 4`);
+  },
   async loader_altgraph_character_reaches_the_input() {
     const started = await startLoader();
     const texts = () => started.worker.posts.filter((m) => m.method === "text").map((m) => m.args[0]);

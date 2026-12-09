@@ -85,9 +85,10 @@ delete its line when it's done.
 - **The lock's gate test does not run every G9 pair through its tilt and slice** (TASK-M2-65, PR #59). It runs latent
   to latent, the mixed chart to the mixed chart and latent to the mass simplex at rest (the rest chart's end untilted);
   latent to the exponential shape sphere and the `(L_z, K)` chart to latent run only as locked morphs; a mixed or
-  invariant chart to a rest chart and to Burrau do not run through the gate at all. Region D and the time-axis pair
-  wait on TASK-M2-68 and TASK-M2-83 (ignored placeholders in `path_lock.rs`, whose controls are bare panics because
-  the controls lint needs one per test). The gui's chart switch under a lock still takes `Segment::chart_switch`'s
+  invariant chart to a rest chart and to Burrau do not run through the gate at all. Region D waits on TASK-M2-68 (an
+  ignored placeholder in `path_lock.rs`, whose control is a bare panic because the controls lint needs one per test).
+  The time-axis pair runs its time arm and the IC arm of its anchor only on the ends, not through the blend's frames:
+  the time and the latent parts are carried beside each other (`engine::time_path`). The gui's chart switch under a lock still takes `Segment::chart_switch`'s
   labelled jump; `Segment::locked_switch` needs the chart's leaves in the gui adapter.
 - **The GPU path does not read the stop option** (`SimUniforms::stop_on_escape`): neither the dispatch nor the WGSL
   kernel carries it, so the CPU and GPU fields agree today only because `SimConfig` cannot set it. The GPU path must

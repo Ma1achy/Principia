@@ -25,15 +25,17 @@ use crate::contract::sim_config::{Plane, SimConfig, Window};
 
 pub mod cache;
 pub mod grid;
+pub mod planner;
 
 /// A quad's address in the slice plane's frame: `i` columns right and `j` rows up of the origin at `level`, whose
 /// cells have side `2^-level` of the root's. The lattice of a level goes on past the root, so `i` and `j` are signed:
-/// a view panned off the root needs the cells beside it. The quadtree's own cells are the ones [`QuadAddress::is_valid`]
-/// accepts.
+/// a view panned off the root needs the cells beside it. The level is signed too: a level below 0 has cells `2^-level`
+/// roots across, so a view zoomed out past the root is covered by coarser cells, never by more and more roots. The
+/// quadtree's own cells inside the root are the ones [`QuadAddress::is_valid`] accepts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct QuadAddress {
-    /// The depth: 0 is the root, the anchor's own square.
-    pub level: u32,
+    /// The depth: 0 is the root, the anchor's own square; below 0 the cells are coarser than it.
+    pub level: i32,
     /// The column; `0 ≤ i < 2^level` within the root.
     pub i: i32,
     /// The row, up from the bottom; `0 ≤ j < 2^level` within the root.
@@ -50,15 +52,59 @@ impl QuadAddress {
         }
     }
 
-    /// Whether the address names a cell of the root: a level is at most 30, so that a column and a row are `i32`s.
+    /// Whether the address names a cell inside the root square: a level of at least 0.
     pub fn is_valid(&self) -> bool {
-        let inside = |c: i32| (0..1i64 << self.level).contains(&i64::from(c));
-        self.is_cell() && inside(self.i) && inside(self.j)
+        let inside = |c: i32| (0..1i64 << self.level.max(0)).contains(&i64::from(c));
+        self.is_cell() && self.level >= 0 && inside(self.i) && inside(self.j)
     }
 
-    /// Whether the address names a cell of its level's lattice, in the root or beside it.
+    /// Whether the address names a cell of its level's lattice, in the root or beside it: the level is within
+    /// [`QuadAddress::deepest`] of 0, so that a column and a row at it are `i32`s and its side an exact power of two.
     pub fn is_cell(&self) -> bool {
-        self.level < i32::BITS - 1
+        self.level.abs() <= Self::deepest()
+    }
+
+    /// The finest level, and the negative of the coarsest.
+    pub fn deepest() -> i32 {
+        i32::BITS as i32 - 2
+    }
+
+    /// The cell one level coarser that holds this one, `None` at the coarsest level. The shift floors, so a negative
+    /// column goes to the cell it is in, not the one toward zero.
+    pub fn parent(&self) -> Option<Self> {
+        (self.is_cell() && self.level > -Self::deepest()).then(|| Self {
+            level: self.level - 1,
+            i: self.i >> 1,
+            j: self.j >> 1,
+        })
+    }
+
+    /// The four cells one level finer that tile this one, bottom row first, `y` up; `None` at the finest level or where
+    /// a column or row would pass `i32`.
+    pub fn children(&self) -> Option<[Self; 4]> {
+        if !self.is_cell() || self.level >= Self::deepest() {
+            return None;
+        }
+        let at = |c: i32, k: i32| c.checked_mul(2)?.checked_add(k);
+        let child = |dx: i32, dy: i32| -> Option<Self> {
+            Some(Self {
+                level: self.level + 1,
+                i: at(self.i, dx)?,
+                j: at(self.j, dy)?,
+            })
+        };
+        Some([child(0, 0)?, child(1, 0)?, child(0, 1)?, child(1, 1)?])
+    }
+
+    /// The cell at `level` that holds this one, `None` where `level` is finer than the address's or out of range.
+    pub fn ancestor_at(&self, level: i32) -> Option<Self> {
+        let up = i64::from(self.level) - i64::from(level);
+        let shifted = |c: i32| (i64::from(c) >> up.min(62)) as i32;
+        (self.is_cell() && up >= 0 && level.abs() <= Self::deepest()).then(|| Self {
+            level,
+            i: shifted(self.i),
+            j: shifted(self.j),
+        })
     }
 
     /// The quad's window on the anchor plane's coordinates: the root's [`Window::SQUARE`], narrowed to the cell. The
@@ -71,8 +117,7 @@ impl QuadAddress {
     pub fn window(&self) -> Window {
         assert!(self.is_cell(), "the quad address {self:?} names no cell");
         let root = Window::SQUARE;
-        let cells = (1u64 << self.level) as f64;
-        let half = root.half.map(|h| h / cells);
+        let half = root.half.map(|h| h * pow2(-self.level));
         let at =
             |k: usize, n: i32| root.centre[k] - root.half[k] + (2.0 * f64::from(n) + 1.0) * half[k];
         Window {
@@ -91,6 +136,51 @@ impl QuadAddress {
             w.centre[1] + w.half[1],
         ]
     }
+}
+
+/// `2^k` exactly for `|k|` under 1000: built from the exponent bits, never a power function, so it is the same on every
+/// platform.
+pub fn pow2(k: i32) -> f64 {
+    f64::from_bits(((1023 + i64::from(k)) as u64) << 52)
+}
+
+/// The size band the level choice keeps a tile in on screen, in points: at least `lo` and under `hi` across. The band is
+/// at least an octave wide, so a zoom that makes a level go finer has to come back by the band's slack before it goes
+/// coarser again: a level does not flap under a jittering zoom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TileBand {
+    /// The smallest a tile is allowed on screen before the level goes coarser.
+    pub lo: f64,
+    /// The size at which the level goes finer.
+    pub hi: f64,
+}
+
+impl TileBand {
+    /// The band `[lo, hi)`; `None` unless `0 < lo` and `hi ≥ 2·lo`: a band under an octave wide has no level whose tile
+    /// stays inside it.
+    pub fn new(lo: f64, hi: f64) -> Option<Self> {
+        (lo > 0.0 && hi >= 2.0 * lo && hi.is_finite()).then_some(Self { lo, hi })
+    }
+}
+
+/// The level whose tiles are the size the screen wants, when the root is `root_px` points across: the one from `previous`
+/// (0 where there is none) moved finer while its tile is at least `band.hi` and coarser while it is under `band.lo`, so
+/// the tile ends in the band and a level already in it stays. A root with no size (zero, negative, not a number) keeps
+/// `previous`. Compares against exact powers of two; no logarithm.
+pub fn level_for(root_px: f64, band: TileBand, previous: Option<i32>) -> i32 {
+    let deepest = QuadAddress::deepest();
+    let mut level = previous.unwrap_or(0).clamp(-deepest, deepest);
+    if !(root_px.is_finite() && root_px > 0.0) {
+        return level;
+    }
+    let tile = |l: i32| root_px * pow2(-l);
+    while level < deepest && tile(level) >= band.hi {
+        level += 1;
+    }
+    while level > -deepest && tile(level) < band.lo {
+        level -= 1;
+    }
+    level
 }
 
 impl std::fmt::Display for QuadAddress {

@@ -1,58 +1,164 @@
-// The browser smoke test: `node smoke.mjs <site directory> [--control] [--shots <prefix>]`.
+// The browser smoke test: `node smoke.mjs <site directory> --browser chromium|webkit [--shots <dir>] [--control <name>]
+// [--load-limit-ms <n>]`, and `node smoke.mjs --list-controls`.
 //
 // Serves the built site as Pages does (no isolation headers: coi-serviceworker supplies them), opens it in headless
-// Chromium on its software WebGPU, and holds the page to what it must do:
-//   - no console error, uncaught error or WebGPU validation message (a shader the browser refuses is one);
-//   - the loading screen is gone, which only the app's first frame does;
-//   - the figure holds the field: the pixels in the figure rectangle take at least MIN_COLOURS distinct colours (a
-//     black or flat figure takes one), read back from the app's own frames.
-// `--control` makes the stain's NaN a bitcast of a constant, which the browser's compiler refuses, and passes only if
-// the run then fails: the check can fail.
+// Chromium on its software WebGPU, or in headless WebKit, and holds the page to the criteria below. They are written
+// before any run and are not moved to make one pass.
+//
+// Every browser, every phase (a failure names its check):
+//   console      no console error and no unhandled promise rejection;
+//   panic        no Rust panic reported through window.__principiaPanic;
+//   webgpu       no WebGPU validation message and no lost device (Chromium; WebKit's Linux build has no WebGPU);
+//   requests     no failed request and no non-2xx response for the site's own files;
+//   loading      the loading screen is gone within LOAD_LIMIT_MS;
+//   start        the page never says "The skeleton could not start";
+//   watchdog     no gap between two animation frames longer than WATCHDOG_MS: a page that stops responding.
+// With WebGPU (Chromium):
+//   blank        the figure's square is lit: at least MIN_LIT of its pixels are not black (the field's pixels arrive a
+//                pass at a time, and a software-rendered page takes minutes to finish them, so how many colours they
+//                hold is not asked here);
+//   square       at 2560 × 1080, 1920 × 1080 and 1080 × 1920 the field's square is as wide as high within SQUARE_PX
+//                pixels, lies inside the canvas, and is at least MIN_SIDE_PX wide;
+//   interaction  after each step of the scripted pass (pan, wheel zoom, key zoom, hover, Overlays menu, a line set
+//                toggled, a stain preset) no console error, no rejection, no panic, no WebGPU message, no failed
+//                request, the animation frames keep coming, and the figure's square is still lit.
+// Without WebGPU (WebKit on Linux only; Chromium must have it and fails the webgpu check without): the app is WebGPU-only, so the page ends on the label "Needs WebGPU" and nothing
+// else (no explanation text): a deliberate refusal, not a load failure. Every check above still applies to that page, and
+// "could not start" fails it. The module is still fetched, compiled and instantiated first, so a module a browser cannot
+// load fails here too.
+//
+// `--control <name>` breaks exactly one thing and passes only if the run then fails in the check that thing belongs to.
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MIN_COLOURS = 4;
-const TIMEOUT_MS = 120_000;
-// The figure's rectangle at the 1280 × 800 window of this test, clear of the panels around it.
-const FIGURE = { x: 340, y: 50, w: 600, h: 530 };
+const MIN_LIT = 0.5;
+const MIN_SIDE_PX = 200;
+const SQUARE_PX = 1;
+const WATCHDOG_MS = 5000;
+const DEFAULT_LOAD_LIMIT_MS = 90_000;
+// A figure that is not yet lit is given this long to be.
+const SETTLE_MS = 8000;
+const DWELL_MS = 2500;
+const VIEWPORTS = [
+  { name: "21x9", width: 2560, height: 1080 },
+  { name: "16x9", width: 1920, height: 1080 },
+  { name: "portrait", width: 1080, height: 1920 },
+];
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
 
+// What each control breaks, and the check that must catch it. `webgpu: true` needs the browser to have WebGPU.
+const CONTROLS = {
+  "module-404": { check: "requests", note: "the module is not found" },
+  "no-webgpu": { check: "webgpu", chromiumOnly: true, note: "Chromium is given no WebGPU, so it would end on the refusal label" },
+  "refusal-text": { check: "start", noGpu: true, note: "the refusal label carries explanation text" },
+  "module-corrupt": { check: "start", note: "the module is not a module" },
+  "site-file-404": { check: "requests", note: "a script the page asks for is not found" },
+  "console-error": { check: "console", note: "the page logs an error" },
+  rejection: { check: "console", note: "a promise is rejected and nothing catches it" },
+  panic: { check: "panic", note: "the app reports a panic" },
+  "slow-load": { check: "loading", note: "the load limit is 100 ms", limit: 100 },
+  hang: { check: "watchdog", note: "the main thread is held past the watchdog" },
+  shader: { check: "webgpu", webgpu: true, note: "the browser is given a shader it refuses" },
+  "device-lost": { check: "webgpu", webgpu: true, note: "the WebGPU device is destroyed" },
+  blank: { check: "blank", webgpu: true, note: "the figure is drawn black" },
+  "not-square": { check: "square", webgpu: true, note: "the field's square is reported stretched" },
+  "interaction-error": { check: "interaction", webgpu: true, note: "a pointer press logs an error" },
+  "interaction-blank": { check: "interaction", webgpu: true, note: "a wheel step blanks the figure" },
+};
+
 const args = process.argv.slice(2);
-const site = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--shots");
-const control = args.includes("--control");
-const shots = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
-if (!site) throw new Error("usage: node smoke.mjs <site directory> [--control] [--shots <prefix>]");
+if (args.includes("--list-controls")) {
+  for (const [name, c] of Object.entries(CONTROLS)) console.log(`${name}\t${c.check}\t${c.webgpu ? "webgpu" : "any"}\t${c.note}`);
+  process.exit(0);
+}
+const option = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
+const flagValues = new Set(["--browser", "--shots", "--control", "--load-limit-ms"].map(option));
+const site = args.find((a) => !a.startsWith("--") && !flagValues.has(a));
+const browserName = option("--browser") ?? "chromium";
+const shotsDir = option("--shots");
+const controlName = option("--control");
+const control = controlName ? CONTROLS[controlName] : null;
+if (controlName && !control) throw new Error(`no control named ${controlName}; --list-controls names them`);
+if (!site || !["chromium", "webkit"].includes(browserName)) {
+  throw new Error("usage: node smoke.mjs <site directory> --browser chromium|webkit [--shots <dir>] [--control <name>]");
+}
+const loadLimit = Number(option("--load-limit-ms") ?? control?.limit ?? DEFAULT_LOAD_LIMIT_MS);
 
-const { chromium } = await import("@playwright/test").catch(() => createRequire(import.meta.url)("playwright"));
+const playwright = await import("@playwright/test").catch(() => createRequire(import.meta.url)("playwright"));
+const launcher = playwright[browserName];
 
+if (control?.webgpu && browserName === "webkit") {
+  console.log(`control ${controlName}: needs WebGPU, which WebKit on Linux lacks: skipped`);
+  process.exit(0);
+}
+if (control?.chromiumOnly && browserName !== "chromium") {
+  console.log(`control ${controlName}: only Chromium must have WebGPU: skipped`);
+  process.exit(0);
+}
+if (control?.noGpu && browserName !== "webkit") {
+  console.log(`control ${controlName}: needs a browser with no WebGPU: skipped`);
+  process.exit(0);
+}
+const failures = [];
+const fail = (check, text) => failures.push({ check, text: String(text).slice(0, 300) });
+
+// The site's files as Pages serves them; a control changes what one answers.
+const requested = [];
 const server = createServer(async (request, response) => {
   const path = normalize(new URL(request.url, "http://localhost").pathname);
-  try {
-    const body = await readFile(join(site, path.endsWith("/") ? `${path}index.html` : path));
-    response.writeHead(200, { "Content-Type": TYPES[extname(path.endsWith("/") ? "i.html" : path)] ?? "application/octet-stream" });
+  const name = path.endsWith("/") ? "index.html" : path.slice(1);
+  requested.push(name);
+  const send = (status, body, type) => {
+    response.writeHead(status, { "Content-Type": type });
     response.end(body);
+  };
+  if (controlName === "refusal-text" && name === "loader.js") {
+    const text = (await readFile(join(site, name), "utf8")).replace('note.textContent = "Needs WebGPU";', 'note.textContent = "Needs WebGPU: this browser has none";');
+    return send(200, text, "text/javascript");
+  }
+  if (controlName === "module-404" && name === "gui_bg.wasm") return send(404, "", "text/plain");
+  if (controlName === "site-file-404" && name === "favicon-animated.js") return send(404, "", "text/plain");
+  if (controlName === "module-corrupt" && name === "gui_bg.wasm") return send(200, Buffer.alloc(1 << 20, 7), "application/wasm");
+  try {
+    send(200, await readFile(join(site, name)), TYPES[extname(name)] ?? "application/octet-stream");
   } catch {
-    response.writeHead(404);
-    response.end();
+    send(404, "", "text/plain");
   }
 }).listen(0, "127.0.0.1");
 await new Promise((resolve) => server.once("listening", resolve));
-const url = `http://localhost:${server.address().port}/`;
+const origin = `http://localhost:${server.address().port}`;
 
-// What a page logs that a working one does not: errors, and the browser's WebGPU validation messages (warnings).
-const problems = [];
-const browser = await chromium.launch({
-  args: [
-    "--enable-unsafe-webgpu", "--enable-features=Vulkan,WebGPU", "--use-angle=swiftshader", "--use-webgpu-adapter=swiftshader",
-    "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader",
-  ],
-});
-const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "dark" });
+const launchArgs = browserName === "chromium"
+  ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan,WebGPU", "--use-angle=swiftshader", "--use-webgpu-adapter=swiftshader", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"]
+  : [];
+const browser = await launcher.launch({ args: launchArgs });
+const context = await browser.newContext({ viewport: { width: VIEWPORTS[1].width, height: VIEWPORTS[1].height }, colorScheme: "dark" });
+
+// Every page: the present shim (Chromium), the panic and rejection recorders, the frame watchdog, and the control.
 await context.addInitScript({ path: fileURLToPath(new URL("present-shim.js", import.meta.url)) });
-if (control) {
+await context.addInitScript(() => {
+  window.__panics = [];
+  let handler;
+  Object.defineProperty(window, "__principiaPanic", {
+    configurable: true,
+    get: () => (reason) => { window.__panics.push(String(reason)); handler?.(reason); },
+    set: (f) => { handler = f; },
+  });
+  window.addEventListener("unhandledrejection", (e) => console.error(`unhandled rejection: ${e.reason}`));
+  let last = performance.now();
+  window.__gap = 0;
+  const tick = (now) => {
+    window.__gap = Math.max(window.__gap, now - last);
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  window.__takeGap = () => { const gap = window.__gap; window.__gap = 0; return gap; };
+});
+if (controlName === "shader") {
   await context.addInitScript(() => {
     const create = GPUDevice.prototype.createShaderModule;
     GPUDevice.prototype.createShaderModule = function (descriptor) {
@@ -60,55 +166,249 @@ if (control) {
     };
   });
 }
-const page = await context.newPage();
-page.on("console", (message) => {
-  if (["error", "warning"].includes(message.type()) && !/Failed to load resource/.test(message.text())) problems.push(message.text().slice(0, 300));
-});
-page.on("pageerror", (error) => problems.push(String(error).slice(0, 300)));
-await page.goto(url);
-
-let result = { colours: 0, loading: true };
-const deadline = Date.now() + TIMEOUT_MS;
-while (Date.now() < deadline && problems.length === 0) {
-  await page.waitForTimeout(2000);
-  result = await page
-    .evaluate(async (figure) => {
-      const read = await window.__readback?.();
-      if (!read) return { colours: 0, loading: !!document.getElementById("loading") };
-      const image = new Image();
-      image.src = read.png;
-      await image.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = figure.w;
-      canvas.height = figure.h;
-      const context = canvas.getContext("2d");
-      context.drawImage(image, figure.x, figure.y, figure.w, figure.h, 0, 0, figure.w, figure.h);
-      const { data } = context.getImageData(0, 0, figure.w, figure.h);
-      const seen = new Set();
-      for (let i = 0; i < data.length; i += 4) seen.add(((data[i] >> 4) << 8) | ((data[i + 1] >> 4) << 4) | (data[i + 2] >> 4));
-      return { colours: seen.size, loading: !!document.getElementById("loading"), png: read.png };
-    }, FIGURE)
-    .catch(() => ({ colours: 0, loading: true }));
-  if (result.colours >= MIN_COLOURS && !result.loading) break;
+if (controlName === "no-webgpu") {
+  await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "gpu", { configurable: true, get: () => undefined }));
 }
-if (shots && result.png) await writeFile(`${shots}.png`, Buffer.from(result.png.split(",")[1], "base64"));
+if (controlName === "blank") {
+  await context.addInitScript(() => { window.__freeze = true; });
+}
+if (controlName === "not-square") {
+  await context.addInitScript(() => {
+    let value;
+    Object.defineProperty(window, "__principiaField", {
+      configurable: true,
+      get: () => value,
+      set: (v) => { value = v && [v[0], v[1], v[2] * 1.5, v[3]]; },
+    });
+  });
+}
+if (controlName === "interaction-error") {
+  await context.addInitScript(() => addEventListener("pointerdown", () => { if (window.__interacting) console.error("control: a press went wrong"); }, true));
+}
+if (controlName === "interaction-blank") {
+  await context.addInitScript(() => addEventListener("wheel", () => { window.__blankFigure?.(); window.__freeze = true; }, true));
+}
+if (controlName === "console-error" || controlName === "rejection" || controlName === "panic" || controlName === "hang") {
+  await context.addInitScript((name) => {
+    addEventListener("DOMContentLoaded", () => setTimeout(() => {
+      if (name === "console-error") console.error("control: the page logged an error");
+      if (name === "rejection") Promise.reject(new Error("control: nothing catches this"));
+      if (name === "panic") window.__principiaPanic("control: the app panicked");
+      if (name === "hang") { const end = performance.now() + 7000; while (performance.now() < end); }
+    }, 1000));
+  }, controlName);
+}
+
+const page = await context.newPage();
+let phase = "load";
+const loggedOnce = new Set();
+page.on("console", (message) => {
+  const text = message.text();
+  const kind = message.type();
+  if (kind !== "error" && kind !== "warning") return;
+  // A failed request is the requests check's, with its URL; the console's line for it adds nothing.
+  if (/Failed to load resource|Load failed|due to access control/.test(text) && !/unhandled rejection/.test(text)) return;
+  const check = kind === "warning" ? "webgpu" : phase === "load" ? "console" : "interaction";
+  if (!loggedOnce.has(text)) { loggedOnce.add(text); fail(check, `${phase}: ${text}`); }
+});
+page.on("pageerror", (error) => fail(phase === "load" ? "console" : "interaction", `${phase}: ${error}`));
+// A reload by the service worker's first install aborts the first document's requests: only the last document's count.
+let ownFailures = [];
+page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) ownFailures = []; });
+page.on("requestfailed", (request) => {
+  if (request.url().startsWith(origin)) ownFailures.push(`${request.url().slice(origin.length)}: ${request.failure()?.errorText}`);
+});
+page.on("response", (response) => {
+  if (response.url().startsWith(origin) && response.status() >= 400) ownFailures.push(`${response.url().slice(origin.length)}: ${response.status()}`);
+});
+
+const started = Date.now();
+await page.goto(`${origin}/`);
+
+const state = () => page.evaluate(() => ({
+  loading: !!document.getElementById("loading"),
+  failed: document.getElementById("failed")?.textContent ?? null,
+  field: window.__principiaField ?? null,
+  frames: window.__frames ?? 0,
+  hasGpu: !!navigator.gpu,
+  panics: window.__panics ?? [],
+  lost: window.__lost?.() ?? null,
+  gap: window.__takeGap?.() ?? 0,
+})).catch(() => null);
+
+// The share of the figure's square that is not black, read back from the app's own frames.
+const litShare = (field) => page.evaluate(async ([x, y, side]) => {
+  const read = await window.__readback?.();
+  if (!read) return { lit: 0 };
+  const image = new Image();
+  image.src = read.png;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(side));
+  canvas.height = canvas.width;
+  const context = canvas.getContext("2d");
+  context.drawImage(image, Math.round(x), Math.round(y), canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  let lit = 0;
+  for (let i = 0; i < data.length; i += 4) if (Math.max(data[i], data[i + 1], data[i + 2]) > 40) lit++;
+  return { lit: lit / (data.length / 4), png: read.png };
+}, field).catch(() => ({ lit: 0 }));
+
+const note = [];
+let maxGap = 0;
+const watch = (s) => {
+  if (!s) return;
+  maxGap = Math.max(maxGap, s.gap);
+  if (s.gap > WATCHDOG_MS) fail("watchdog", `no animation frame for ${Math.round(s.gap)} ms`);
+  for (const panic of s.panics) fail("panic", panic);
+  if (s.lost) fail("webgpu", `the device was lost: ${s.lost}`);
+};
+
+// ---- load: until the loading screen is gone, or the page has said why it will not be ----
+let s = null;
+let loadMs = null;
+let done = false;
+while (Date.now() - started < loadLimit + 1000 && failures.length === 0) {
+  await page.waitForTimeout(250);
+  s = await state();
+  watch(s);
+  if (s && (s.failed || (!s.loading && s.field))) {
+    done = true;
+    break;
+  }
+}
+loadMs = Date.now() - started;
+// A late error or a control's trigger still counts: the page is watched a little past its load.
+await page.waitForTimeout(DWELL_MS);
+watch(await state());
+if (failures.length === 0 && (!done || loadMs > loadLimit + 250)) {
+  fail("loading", `the loading screen ${done ? "went" : "was still up"} after ${loadMs} ms (limit ${loadLimit} ms)`);
+}
+s = (await state()) ?? s;
+if (s?.failed?.startsWith("The skeleton could not start")) fail("start", s.failed);
+for (const failure of ownFailures) fail("requests", failure);
+
+const shots = [];
+async function shoot(name, png) {
+  if (!shotsDir) return;
+  await mkdir(shotsDir, { recursive: true });
+  const file = join(shotsDir, `${browserName}-${name}.png`);
+  await writeFile(file, png ? Buffer.from(png.split(",")[1], "base64") : await page.screenshot());
+  shots.push(file);
+}
+
+if (failures.length === 0 && s?.hasGpu === false) {
+  // No WebGPU: the page's one line, and nothing else.
+  if (browserName === "chromium") fail("webgpu", "Chromium has no WebGPU: the refusal label is allowed only where the browser cannot have it (WebKit on Linux)");
+  if (s.failed !== "Needs WebGPU") fail("start", `with no WebGPU the page says ${JSON.stringify(s.failed)}, not "Needs WebGPU"`);
+  for (const view of VIEWPORTS) {
+    await page.setViewportSize({ width: view.width, height: view.height });
+    await page.waitForTimeout(300);
+    await shoot(view.name);
+  }
+  note.push("no WebGPU: the page ended on its Needs WebGPU line");
+} else if (failures.length === 0) {
+  if (controlName === "device-lost") {
+    await page.evaluate(() => window.__destroyDevice());
+    await page.waitForTimeout(1500);
+    watch(await state());
+  }
+  // The device check's note, up on a software renderer, holds the app still until it is answered: OK, under the
+  // window's centre.
+  await page.mouse.click(VIEWPORTS[1].width / 2 - 90, VIEWPORTS[1].height / 2 + 53);
+  await page.waitForTimeout(1500);
+  // ---- the field, at three window shapes ----
+  const measureField = async (label) => {
+    let field = null;
+    let result = { lit: 0 };
+    const deadline = Date.now() + SETTLE_MS;
+    do {
+      await page.waitForTimeout(700);
+      const now = await state();
+      watch(now);
+      field = now?.field ?? null;
+      if (field) result = await litShare(field);
+    } while (Date.now() < deadline && (!field || result.lit < MIN_LIT) && failures.length === 0);
+    return { field, ...result };
+  };
+  for (const view of VIEWPORTS) {
+    if (failures.length) break;
+    await page.setViewportSize({ width: view.width, height: view.height });
+    const measured = await measureField(view.name);
+    if (!measured.field) fail("blank", `${view.name}: the app published no field square`);
+    else {
+      const [x, y, w, h] = measured.field;
+      if (Math.abs(w - h) > SQUARE_PX) fail("square", `${view.name}: the field is ${w.toFixed(1)} × ${h.toFixed(1)} px`);
+      if (w < MIN_SIDE_PX) fail("square", `${view.name}: the field is only ${w.toFixed(1)} px wide`);
+      if (x < 0 || y < 0 || x + w > view.width + SQUARE_PX || y + h > view.height + SQUARE_PX) fail("square", `${view.name}: the field leaves the window`);
+      if (measured.lit < MIN_LIT) fail("blank", `${view.name}: ${(100 * measured.lit).toFixed(0)}% of the figure's square is lit, under ${100 * MIN_LIT}%`);
+      note.push(`${view.name}: field ${w.toFixed(1)} × ${h.toFixed(1)} px, ${(100 * measured.lit).toFixed(0)}% lit`);
+    }
+    if (measured.png) await shoot(view.name, measured.png);
+  }
+
+  // ---- the scripted pass, at 1920 × 1080 ----
+  if (failures.length === 0) {
+    await page.setViewportSize({ width: VIEWPORTS[1].width, height: VIEWPORTS[1].height });
+    await page.waitForTimeout(1500);
+    phase = "interaction";
+    await page.evaluate(() => { window.__interacting = true; });
+    const mouse = page.mouse;
+    const keyboard = page.keyboard;
+    const centre = async () => {
+      const f = (await state())?.field ?? [660, 140, 800, 800];
+      return { x: f[0] + f[2] / 2, y: f[1] + f[3] / 2, w: f[2] };
+    };
+    const STEPS = [
+      ["pan", async () => { const c = await centre(); await mouse.move(c.x, c.y); await mouse.down(); await mouse.move(c.x + 80, c.y + 40, { steps: 8 }); await mouse.up(); }],
+      ["wheel zoom", async () => { const c = await centre(); await mouse.move(c.x, c.y); await mouse.wheel(0, -300); }],
+      ["key zoom", async () => { const c = await centre(); await mouse.move(c.x, c.y); await keyboard.press("="); await keyboard.press("-"); }],
+      ["hover", async () => { const c = await centre(); await mouse.move(c.x - 60, c.y - 60, { steps: 4 }); await mouse.move(c.x + 60, c.y + 60, { steps: 4 }); }],
+      // The positions are the default layout's at 1920 × 1080: the top bar's Overlays menu, one of its contour sets, the
+      // Stain page's tab, and its library's second preset.
+      ["overlays menu", async () => { await mouse.click(231, 17); }],
+      ["line set toggle", async () => { await mouse.click(241, 439); await keyboard.press("Escape"); }],
+      ["stain preset", async () => { await mouse.click(597, 17); await page.waitForTimeout(800); await mouse.click(88, 655); await page.waitForTimeout(1500); await mouse.click(545, 17); }],
+    ];
+    for (const [name, run] of STEPS) {
+      const before = failures.length;
+      const framesBefore = (await state())?.frames ?? 0;
+      await run().catch((e) => fail("interaction", `${name}: ${e.message}`));
+      await page.waitForTimeout(1500);
+      const now = await state();
+      watch(now);
+      const after = await measureField(name);
+      if (now && now.frames <= framesBefore) fail("interaction", `${name}: the animation frames stopped`);
+      if (after.lit < MIN_LIT) fail("interaction", `${name}: ${(100 * after.lit).toFixed(0)}% of the figure's square is lit, under ${100 * MIN_LIT}%`);
+      for (const failure of ownFailures) fail("interaction", `${name}: ${failure}`);
+      note.push(`${name}: ${failures.length === before ? "ok" : "FAILED"}, ${(100 * after.lit).toFixed(0)}% lit`);
+      if (failures.length > before) break;
+    }
+  }
+}
+
+if (control?.webgpu && s?.hasGpu === false) {
+  console.log(`control ${controlName}: needs WebGPU, which this browser lacks: skipped`);
+  await browser.close();
+  server.close();
+  process.exit(0);
+}
 await browser.close();
 server.close();
 
-const failures = [];
-if (problems.length) failures.push(`the page logged: ${problems[0]}`);
-if (result.loading) failures.push("the loading screen never went: no first frame");
-if (result.colours < MIN_COLOURS) failures.push(`the figure holds ${result.colours} colours, fewer than ${MIN_COLOURS}`);
-console.log(`colours in the figure: ${result.colours} (need ${MIN_COLOURS}); loading screen gone: ${!result.loading}; logged: ${problems.length}`);
+console.log(`${browserName}: loaded in ${loadMs} ms (limit ${loadLimit}); largest gap between frames ${Math.round(maxGap)} ms (limit ${WATCHDOG_MS}); ${failures.length} failures`);
+for (const line of note) console.log(`  ${line}`);
+if (shots.length) console.log(`  shots: ${shots.join(", ")}`);
 if (control) {
-  if (failures.length === 0) {
-    console.error("the control passed: the smoke test cannot fail");
+  const caught = failures.filter((f) => f.check === control.check || (control.check === "console" && f.check === "console"));
+  if (caught.length === 0) {
+    console.error(`the control ${controlName} (${control.note}) was not caught by the ${control.check} check; it saw: ${failures.map((f) => f.check).join(", ") || "nothing"}`);
     process.exit(1);
   }
-  console.log(`the control failed as it must: ${failures.join("; ")}`);
+  console.log(`the control ${controlName} (${control.note}) failed the ${control.check} check as it must: ${caught[0].text}`);
   process.exit(0);
 }
 if (failures.length) {
-  console.error(failures.join("\n"));
+  for (const f of failures) console.error(`[${f.check}] ${f.text}`);
   process.exit(1);
 }

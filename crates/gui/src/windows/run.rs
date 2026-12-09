@@ -69,6 +69,18 @@ pub const RECOMPUTE: ScopeId = "run_recompute";
 /// Cancel.
 pub const CANCEL: ScopeId = "run_cancel";
 
+/// Foveation: the tiles under the pointer first, the periphery coarser while the camera moves.
+pub const FOVEATION: ScopeId = "run_foveation";
+/// Tiles of hash colour after counted delays instead of the field.
+pub const STAND_IN: ScopeId = "run_stand_in";
+/// The focus's weight `w_f`, as the Tile section's selector offers it.
+pub const FOCUS_WEIGHTS: [(ScopeId, f64, &str); 4] = [
+    ("run_focus_0", 0.0, "0"),
+    ("run_focus_1", 1.0, "1"),
+    ("run_focus_2", 2.0, "2"),
+    ("run_focus_4", 4.0, "4"),
+];
+
 /// The tile's texel resolutions `N`, as the Tile section's selector offers them.
 pub const TILE_SIZES: [(ScopeId, usize, &str); 5] = [
     ("run_tile_16", 16, "16"),
@@ -328,6 +340,12 @@ pub struct Draft {
     pub quality: Quality,
     /// The tile's texel resolution `N`, across and up.
     pub tile_n: usize,
+    /// Foveation, on by default.
+    pub foveation: bool,
+    /// The focus's weight `w_f`.
+    pub focus_weight: f64,
+    /// Tiles of hash colour instead of the field.
+    pub stand_in: bool,
     /// The recompute's progress, from 0 to 1, once Recompute is pressed; `None` before, or after Cancel.
     pub progress: Option<f32>,
     /// Recompute was pressed since the app last took it: the engine side computes the field again.
@@ -355,6 +373,9 @@ impl Default for Draft {
             fast_math: false,
             quality: Quality::default(),
             tile_n: crate::real::TILE_N,
+            foveation: true,
+            focus_weight: 1.0,
+            stand_in: false,
             progress: None,
             recompute: false,
             cancel: false,
@@ -420,6 +441,11 @@ pub fn register(tree: &mut ScopeTree) {
     for (id, _, label) in TILE_SIZES {
         add(TILE, Scope::control(id, label));
     }
+    add(TILE, Scope::control(FOVEATION, "foveation"));
+    for (id, _, label) in FOCUS_WEIGHTS {
+        add(TILE, Scope::control(id, label));
+    }
+    add(TILE, Scope::control(STAND_IN, "stand-in tiles"));
     add(ACTIONS, Scope::control(RECOMPUTE, "Recompute"));
     add(ACTIONS, Scope::control(CANCEL, "Cancel"));
 }
@@ -557,8 +583,12 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
         draft.quality.select(*m);
     } else if let Some((_, n, _)) = TILE_SIZES.iter().find(|(i, _, _)| *i == id) {
         draft.tile_n = *n;
+    } else if let Some((_, w, _)) = FOCUS_WEIGHTS.iter().find(|(i, _, _)| *i == id) {
+        draft.focus_weight = *w;
     } else {
         match id {
+            FOVEATION => draft.foveation = !draft.foveation,
+            STAND_IN => draft.stand_in = !draft.stand_in,
             FAST_MATH => draft.fast_math = !draft.fast_math,
             STOP_ON_ESCAPE => {
                 let stop = !draft.escape.stop_on_escape;
@@ -750,6 +780,21 @@ pub fn show(
         if let Some(n) = selector(ui, keys, "N", &TILE_SIZES, draft.tile_n) {
             draft.tile_n = n;
         }
+        let mut foveation = draft.foveation;
+        let fovea = ui.add(Checkbox::new(&mut foveation, "foveation"));
+        if fovea.changed() {
+            draft.foveation = foveation;
+        }
+        keys.place(FOVEATION, &fovea);
+        if let Some(w) = selector(ui, keys, "focus weight", &FOCUS_WEIGHTS, draft.focus_weight) {
+            draft.focus_weight = w;
+        }
+        let mut stand_in = draft.stand_in;
+        let stand = ui.add(Checkbox::new(&mut stand_in, "stand-in tiles"));
+        if stand.changed() {
+            draft.stand_in = stand_in;
+        }
+        keys.place(STAND_IN, &stand);
     });
     section(ui, keys, ACTIONS, "Recompute", |ui, keys| {
         ui.horizontal(|ui| {

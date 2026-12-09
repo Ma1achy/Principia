@@ -19,7 +19,7 @@ use super::{capture_view, Payload, RealCanvas, FIELD_SIZE};
 use crate::side::RealSide;
 
 /// The page's whole message where WebGPU is missing.
-pub const NEEDS_WEBGPU: &str = "WebGPU needed";
+pub const NEEDS_WEBGPU: &str = "Needs WebGPU";
 
 /// What the page opens on, before a device: the view and its first picture computed.
 pub struct Start {

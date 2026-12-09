@@ -24,6 +24,15 @@ const WASM_UNDER_A_CAP: &str = "--disable-wasm-trap-handler";
 /// Runs the navigations as `browser` on the real scripts, the page's text passed through `edit`, panicking with what it
 /// reports.
 fn run(browser: &str, edit: impl Fn(&str) -> String) {
+    run_with_worker(browser, edit, |worker| worker.to_string());
+}
+
+/// As `run`, with the service worker's text passed through `edit_worker` too.
+fn run_with_worker(
+    browser: &str,
+    edit: impl Fn(&str) -> String,
+    edit_worker: impl Fn(&str) -> String,
+) {
     let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     let skeleton = tests.join("../../web/skeleton");
     let dir = validation::scratch_path!(format!(
@@ -34,11 +43,10 @@ fn run(browser: &str, edit: impl Fn(&str) -> String) {
     std::fs::create_dir_all(&dir).expect("the scratch directory");
     let page = std::fs::read_to_string(skeleton.join("index.html")).expect("the page");
     std::fs::write(dir.join("index.html"), edit(&page)).expect("a scratch page");
-    std::fs::copy(
-        skeleton.join("coi-serviceworker.js"),
-        dir.join("coi-serviceworker.js"),
-    )
-    .expect("the vendored script");
+    let worker = std::fs::read_to_string(skeleton.join("coi-serviceworker.js"))
+        .expect("the vendored script");
+    std::fs::write(dir.join("coi-serviceworker.js"), edit_worker(&worker))
+        .expect("a scratch worker");
     let output = std::process::Command::new("node")
         .arg(WASM_UNDER_A_CAP)
         .arg(tests.join("web_skeleton_coi.mjs"))
@@ -113,6 +121,26 @@ negative_control!(
     "a page that asks for credentialless: the run reads what Chrome's page posts",
     expected = "navigation 2: COEP credentialless",
     run("chrome", |page| page.replace("=> false", "=> true"))
+);
+
+/// The service worker answers navigations and worker scripts only.
+#[test]
+fn coi_worker_leaves_other_requests_to_the_browser() {
+    run("safari", unedited);
+}
+
+negative_control!(
+    coi_worker_leaves_other_requests_to_the_browser,
+    "the worker answers every request, the module's too",
+    expected = "which is the browser's to make",
+    run_with_worker("safari", unedited, |worker| {
+        let from = "if (r.mode !== \"navigate\" && r.destination !== \"worker\" && r.destination !== \"sharedworker\") {";
+        assert!(
+            worker.contains(from),
+            "the control's `{from}` is not the worker's"
+        );
+        worker.replace(from, "if (false) {")
+    })
 );
 
 /// Every local file the page names, in a `src` or `href`: not a URL, not inline data.

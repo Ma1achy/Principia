@@ -405,6 +405,32 @@ mod tile_screen {
         });
     }
 
+    /// The level follows the view's size on screen. Pass criteria, written before the run: the root as large as the figure (the
+    /// start view) stays at level 0 whatever the figure's size, the band being 0.5 to 2.5 figures; a view of `[0, 0, 0.1, 0.5]` in a 1000 × 500 px figure shows
+    /// the root 10000 px across on its tighter axis (x), so its tile sizes at level 3, 1250 px in a band of 500 to 2500; a figure with no size
+    /// keeps the level.
+    fn check_level(root_px: &dyn Fn([f64; 4], [f64; 2]) -> f64) {
+        use crate::real::tile::tile_band;
+        let level =
+            |rect, px, before| engine::tile::level_for(root_px(rect, px), tile_band(px), before);
+        assert_eq!(level([0.0, 0.0, 1.0, 1.0], [1000.0, 1000.0], None), 0);
+        assert_eq!(level([0.0, 0.0, 1.0, 1.0], [48.0, 32.0], None), 0);
+        assert_eq!(level([0.0, 0.0, 0.1, 0.5], [1000.0, 500.0], None), 3);
+        assert_eq!(level([0.0, 0.0, 1.0, 1.0], [0.0, 0.0], Some(2)), 2);
+    }
+
+    #[test]
+    fn the_level_is_chosen_from_the_view_on_screen() {
+        check_level(&crate::real::tile::root_px);
+        rejects("the smaller axis's scale", || {
+            check_level(&|r, px| {
+                let a = px[0] / (r[2] - r[0]);
+                let b = px[1] / (r[3] - r[1]);
+                a.min(b)
+            })
+        });
+    }
+
     type ToTexel = dyn Fn([f64; 2], &ViewMap, &Tile) -> Option<[usize; 2]>;
 
     fn check_texel_chain(to_texel: &ToTexel) {
@@ -488,6 +514,7 @@ mod tile_screen {
                 address: QuadAddress::root(),
                 state,
             }],
+            level: 0,
             n,
             cache: Default::default(),
         };
@@ -519,7 +546,7 @@ mod tile_screen {
             "0/0/0 · from cache"
         );
         assert!(summary(&overlay(32, TileState::Computed), 10.0, 1.0)
-            .starts_with("1 tiles of 32×32 texels · 10.0 px/texel"));
+            .starts_with("1 tiles of 32×32 texels · level 0 · 10.0 px/texel"));
         rejects("a grid at 1.25 px a texel", || {
             assert_eq!(lines(256), (255, 255), "the grid of 256 texels")
         });
@@ -529,6 +556,150 @@ mod tile_screen {
                 "0/0/0 · from cache"
             )
         });
+    }
+}
+
+/// The tile lines are the line engine's. Pass criteria, written before the run: with "tile bounds" on, the overlay's
+/// lines (two tiles of 8 texels in a 400 × 200 window, the second half off the figure) come out of the engine's `build`
+/// as meshes, the texel grid's lines inside the figure (7 each way in the first tile) and a closed border of each, and labels reading each tile's address and state; with it
+/// off there are no lines; the part drawn by egui (the summary readout) puts no stroked line or rectangle on the
+/// screen. Each check also runs on an input it must reject.
+mod tile_lines {
+    use super::rejects;
+    use crate::explore::tile_overlay::{
+        grid_lines, paint_summary, requests, screen_rect, tile_label,
+    };
+    use crate::layout::Placement;
+    use crate::side::{OverlayTile, TileOverlay, TileState};
+    use eframe::egui::{self, pos2, Rect, Shape};
+    use engine::render::lines::draw::build;
+    use engine::render::lines::ink::Func;
+    use engine::render::lines::model::Library;
+    use engine::tile::QuadAddress;
+
+    const FIGURE: Placement = Placement {
+        centre: [0.0, 0.0],
+        half: [0.5, 1.0],
+    };
+
+    fn overlay() -> TileOverlay {
+        let tile = |rect, i, state| OverlayTile {
+            rect,
+            address: QuadAddress { level: 0, i, j: 0 },
+            state,
+        };
+        TileOverlay {
+            tiles: vec![
+                tile([0.0, 0.0, 1.0, 1.0], 0, TileState::Computed),
+                tile([-1.0, 0.0, 0.0, 1.0], -1, TileState::Queued),
+            ],
+            level: 0,
+            n: 8,
+            cache: Default::default(),
+        }
+    }
+
+    fn window() -> Rect {
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 200.0))
+    }
+
+    fn lines(on: bool) -> Vec<engine::render::lines::draw::Request> {
+        requests(
+            on,
+            &Library::default(),
+            Some(&overlay()),
+            window(),
+            FIGURE,
+            window(),
+            1.0,
+        )
+    }
+
+    /// The strokes egui itself draws for `paint` over one frame: line segments, stroked paths and stroked rectangles.
+    fn egui_strokes(paint: impl Fn(&egui::Painter)) -> usize {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            paint(&ui.ctx().layer_painter(egui::LayerId::background()));
+        });
+        fn count(shape: &Shape) -> usize {
+            match shape {
+                Shape::Vec(v) => v.iter().map(count).sum(),
+                Shape::LineSegment { .. } => 1,
+                Shape::Path(p) => usize::from(p.stroke.width > 0.0),
+                Shape::Rect(r) => usize::from(r.stroke.width > 0.0),
+                _ => 0,
+            }
+        }
+        output.textures_delta.clear();
+        output.shapes.iter().map(|c| count(&c.shape)).sum()
+    }
+
+    fn check_through_the_engine(on: bool) {
+        let reqs = lines(on);
+        assert!(!reqs.is_empty(), "no tile lines for the engine");
+        let measure = |t: &str, size: f64| [t.chars().count() as f64 * size * 0.6, size * 1.2];
+        let drawing = build(&reqs, &Func(|_| [0.1; 3]), &measure);
+        assert!(!drawing.items.is_empty(), "the engine drew no mesh");
+        let texts: Vec<&str> = drawing
+            .labels
+            .iter()
+            .map(|t| t.placed.text.as_str())
+            .collect();
+        for tile in &overlay().tiles {
+            let want = tile_label(tile.address, tile.state);
+            assert!(texts.contains(&want.as_str()), "no label {want}: {texts:?}");
+        }
+        let borders = reqs.iter().filter(|r| r.line.closed).count();
+        assert_eq!(borders, 2, "a closed border for each tile");
+        // The second tile is half off the figure: only its lines inside it are drawn.
+        let inside = |rect| {
+            let (xs, ys) = grid_lines(screen_rect(rect, window(), FIGURE), 8, window(), 1.0);
+            xs.len() + ys.len()
+        };
+        assert_eq!(inside([0.0, 0.0, 1.0, 1.0]), 14, "7 texel lines each way");
+        assert_eq!(
+            reqs.len() - borders,
+            inside([0.0, 0.0, 1.0, 1.0]) + inside([-1.0, 0.0, 0.0, 1.0]),
+            "the texel lines of the tiles"
+        );
+    }
+
+    #[test]
+    fn the_tile_lines_are_drawn_by_the_line_engine() {
+        check_through_the_engine(true);
+        rejects("the toggle off, with no lines", || {
+            check_through_the_engine(false)
+        });
+    }
+
+    #[test]
+    fn the_debug_toggle_shows_and_hides_the_tile_lines() {
+        assert!(!lines(true).is_empty(), "tile bounds on shows no lines");
+        assert!(lines(false).is_empty(), "tile bounds off still shows lines");
+        rejects("lines expected with the toggle off", || {
+            assert!(!lines(false).is_empty(), "tile bounds off shows no lines")
+        });
+    }
+
+    fn check_egui_draws_no_line(extra: bool) {
+        let n = egui_strokes(|painter| {
+            paint_summary(painter, &overlay(), window(), FIGURE, window());
+            if extra {
+                painter.rect_stroke(
+                    window(),
+                    0.0,
+                    egui::Stroke::new(2.0, egui::Color32::RED),
+                    egui::StrokeKind::Middle,
+                );
+            }
+        });
+        assert_eq!(n, 0, "egui drew {n} stroked shapes of the tile overlay");
+    }
+
+    #[test]
+    fn egui_draws_no_tile_line() {
+        check_egui_draws_no_line(false);
+        rejects("a border drawn by egui", || check_egui_draws_no_line(true));
     }
 }
 

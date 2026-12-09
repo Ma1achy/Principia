@@ -10,9 +10,10 @@ use engine::contract::sim_config::{Plane, Window};
 use engine::contract::sim_uniforms::horizon_steps;
 use engine::first_slice::{forward_table, narrow, uniforms, MarchKey, Quad};
 use engine::time_coordinate::{
-    index_at_or_before, macro_step_for_sync, sin_cos_degrees, stop_label, Axis, StopLabel,
-    TimeRefused, TimedPlane,
+    frozen_window, index_at_or_before, macro_step_for_sync, sin_cos_degrees, stop_label, Axis,
+    RangePolicy, StopLabel, TimeRefused, TimedPlane,
 };
+use engine::time_path::{TimeBlend, TimeLock};
 use engine::trajectory::{same_bits, Lagrange, Member, Refused, Trajectory};
 use kernel::chart::Latent;
 use kernel::decode::Ic;
@@ -129,7 +130,7 @@ fn check_tilt_is_home(sin_cos: fn(f64) -> (f64, f64)) {
     let home = TimedPlane::untilted(start_plane(), T, 0.5 * T).unwrap();
     for axis in [Axis::Horizontal, Axis::Vertical] {
         let tilted = home.tilt_with(axis, 90.0, sin_cos).unwrap();
-        let axis_view = home.home_time_axis(axis);
+        let axis_view = home.home_time_axis(axis).unwrap();
         assert!(
             tilted == axis_view,
             "the 90° tilt is not the home time axis on {axis:?}: {tilted:?} against {axis_view:?}"
@@ -174,7 +175,8 @@ negative_control!(
 fn check_home_extent(sigma: fn(&TimedPlane) -> f64) {
     let axis = TimedPlane::untilted(start_plane(), T, 0.0)
         .unwrap()
-        .home_time_axis(Axis::Vertical);
+        .home_time_axis(Axis::Vertical)
+        .unwrap();
     let time = |u: f64| axis.time_with(0.5, u, sigma(&axis));
     assert_eq!(
         time(0.0).to_bits(),
@@ -206,6 +208,7 @@ fn check_home_extent(sigma: fn(&TimedPlane) -> f64) {
     assert_eq!(last, 12993);
     let past = axis
         .home_time_axis(Axis::Vertical)
+        .unwrap()
         .with_playhead(T)
         .unwrap();
     assert!(matches!(
@@ -292,7 +295,8 @@ fn check_floor(zoom: ZoomOf) {
     let pixels = [64, ROWS];
     let home = TimedPlane::untilted(start_plane(), T, 0.5 * T)
         .unwrap()
-        .home_time_axis(Axis::Vertical);
+        .home_time_axis(Axis::Vertical)
+        .unwrap();
     let dt = 1e-3;
     let mut v = home.clone();
     for _ in 0..40 {
@@ -338,33 +342,37 @@ fn check_floor(zoom: ZoomOf) {
 }
 
 #[test]
-fn time_coordinate_zoom_floor() {
+fn time_zoom_floor() {
     check_floor(|v, k, dt, px| v.zoom(k, dt, px).unwrap().view);
 }
 
 negative_control!(
-    time_coordinate_zoom_floor,
+    time_zoom_floor,
     "a zoom with no floor: every column times k, whatever the step along time",
     expected = "the zoom along time went below one boundary",
     check_floor(|v, k, _, px| v.zoom(k, 1e-300, px).unwrap().view)
 );
 
-// ── A pixel's state through the trajectory interface ───────────────────────────────────────────────────────────────
+// ── Rows on boundaries, and a terminal held ────────────────────────────────────────────────────────────────────────
 
 /// The state a pixel reads, the module's or a control's.
 type StateOf = fn(&TimedPlane, &Trajectory<'_, Lagrange>, f64, f64) -> Result<Ic<f64>, TimeRefused>;
 
-/// Criterion: on the home time axis over the Lagrange circular member's period, each of 1080 rows reads the
-/// trajectory's state at the latest boundary at or before its time, bit for bit, the closed form's; the first row
-/// reads the start; and on the homothetic member, which collapses to a triple collision, a row past the collision
-/// reads the terminal state.
-fn check_reads(state_of: StateOf) {
+/// Criterion, rows: on the home time axis over the Lagrange circular member's period, each of 1080 rows reads the
+/// trajectory's state at the latest boundary at or before its time, bit for bit, the closed form's; the first row reads
+/// the start; rows that floor to one boundary read one state, and a boundary's stack of rows is the same size, to one,
+/// all along the axis (a stack of equal rows is true, not a fault); and any two rows on different boundaries read
+/// different states (the circular member's boundaries within one period tell apart, § 18.7).
+fn check_rows(state_of: StateOf) {
     let fixture = lagrange();
     let horizon = fixture.period().unwrap();
     let trajectory = Trajectory::new(&fixture, fixture.start(), horizon).unwrap();
     let axis = TimedPlane::untilted(start_plane(), horizon, 0.0)
         .unwrap()
-        .home_time_axis(Axis::Vertical);
+        .home_time_axis(Axis::Vertical)
+        .unwrap();
+    let mut stacks = std::collections::BTreeMap::<u64, u32>::new();
+    let mut previous: Option<(u64, Ic<f64>)> = None;
     for j in 0..ROWS {
         let u = centre(j, ROWS);
         let t = axis.time_at(0.5, u);
@@ -374,40 +382,100 @@ fn check_reads(state_of: StateOf) {
             same_bits(&got, &trajectory.state(k).unwrap()),
             "row {j} at t = {t} does not read its boundary {k}'s state"
         );
+        *stacks.entry(k).or_default() += 1;
+        if let Some((pk, pstate)) = &previous {
+            assert_eq!(
+                same_bits(&got, pstate),
+                *pk == k,
+                "row {j}: equal states on different boundaries, or different on one"
+            );
+        }
+        previous = Some((k, got));
     }
     assert!(same_bits(
         &state_of(&axis, &trajectory, 0.5, centre(0, ROWS)).unwrap(),
         &fixture.start()
     ));
+    let (least, greatest) = (
+        stacks.values().copied().min().unwrap(),
+        stacks.values().copied().max().unwrap(),
+    );
+    assert!(
+        least >= 1 && greatest - least <= 1,
+        "the stacks of equal rows are uneven: {least} to {greatest} rows a boundary"
+    );
+}
+
+#[test]
+fn time_rows_on_boundaries() {
+    check_rows(|v, tr, s, u| v.state_at(tr, s, u));
+}
+
+negative_control!(
+    time_rows_on_boundaries,
+    "a row stopped between boundaries: it reads the nearest boundary, not the latest at or before its time",
+    expected = "does not read its boundary",
+    check_rows(|v, tr, s, u| {
+        let t = v.time_at(s, u);
+        let k = ((t / tr.quantum()).round() as u64).min(tr.last());
+        tr.state(k).map_err(TimeRefused::Grid)
+    })
+);
+
+/// Criterion, terminal: on the homothetic member, which falls to a triple collision at `t_c`, every row at or past the
+/// terminal's boundary holds the terminal state bit for bit, up to twice the collision time, and no row before the
+/// boundary the terminal state is (the last before the collision, § 18.7) does.
+fn check_terminal(state_of: StateOf) {
     let collapse = Lagrange::new([1.0 / 3.0; 3], Member::Homothetic, 32.0);
     let tc = collapse.collapse().unwrap();
     let falls = Trajectory::new(&collapse, collapse.start(), 2.0 * tc).unwrap();
     let terminal = falls.terminal().expect("the homothetic member collapses");
     let axis = TimedPlane::untilted(start_plane(), 2.0 * tc, 0.0)
         .unwrap()
-        .home_time_axis(Axis::Vertical);
+        .home_time_axis(Axis::Vertical)
+        .unwrap();
     let held = falls.state(terminal.index).unwrap();
-    for j in (ROWS / 2 + 10)..ROWS {
-        let got = state_of(&axis, &falls, 0.5, centre(j, ROWS)).unwrap();
-        assert!(
-            same_bits(&got, &held),
-            "row {j}, past the collision, does not hold the terminal state"
-        );
+    let (mut before, mut after) = (0, 0);
+    for j in 0..ROWS {
+        let u = centre(j, ROWS);
+        let k = axis.index_at(0.5, u, falls.quantum()).unwrap();
+        let got = state_of(&axis, &falls, 0.5, u).unwrap();
+        if k >= terminal.index {
+            after += 1;
+            assert!(
+                same_bits(&got, &held),
+                "row {j}, past the collision, does not hold the terminal state"
+            );
+        } else if k + 1 < terminal.index {
+            before += 1;
+            assert!(
+                !same_bits(&got, &held),
+                "row {j}, before the collision, already holds the terminal state"
+            );
+        }
     }
+    assert!(before > 100 && after > 100, "the axis shows both sides");
 }
 
 #[test]
-fn time_coordinate_reads_the_trajectory() {
-    check_reads(|v, tr, s, u| v.state_at(tr, s, u));
+fn time_terminal_holds() {
+    check_terminal(|v, tr, s, u| v.state_at(tr, s, u));
 }
 
 negative_control!(
-    time_coordinate_reads_the_trajectory,
-    "a row read one boundary off, at the boundary after its own",
-    expected = "does not read its boundary",
-    check_reads(|v, tr, s, u| {
-        let k = v.index_at(s, u, tr.quantum())?;
-        tr.state((k + 1).min(tr.last())).map_err(TimeRefused::Grid)
+    time_terminal_holds,
+    "marching past the terminal: a row past the collision reads the closed form on",
+    expected = "does not hold the terminal state",
+    check_terminal(|v, tr, s, u| {
+        let t = v.time_at(s, u);
+        let k = index_at_or_before(tr.quantum(), t)?;
+        match tr.terminal() {
+            Some(term) if k >= term.index => {
+                let collapse = Lagrange::new([1.0 / 3.0; 3], Member::Homothetic, 32.0);
+                Ok(collapse.at(k as f64 * tr.quantum()))
+            }
+            _ => v.state_at(tr, s, u),
+        }
     })
 );
 
@@ -438,7 +506,7 @@ fn check_refusals(tilt: TiltOf) {
     );
     let fixture = lagrange();
     let short = Trajectory::new(&fixture, fixture.start(), 1.0).unwrap();
-    let axis = home.home_time_axis(Axis::Vertical);
+    let axis = home.home_time_axis(Axis::Vertical).unwrap();
     assert!(matches!(
         axis.state_at(&short, 0.5, 0.9),
         Err(TimeRefused::Grid(Refused::PastHorizon { .. }))
@@ -524,7 +592,8 @@ fn check_sync_stop(macro_of: MacroOf) {
     let sync: f32 = delta_sync();
     let axis = TimedPlane::untilted(start_plane(), T, 0.0)
         .unwrap()
-        .home_time_axis(Axis::Vertical);
+        .home_time_axis(Axis::Vertical)
+        .unwrap();
     let mut times: Vec<f64> = (0..=104).map(|j| f64::from(j) * 0.125).collect();
     times.extend((0..ROWS).map(|j| axis.time_at(0.5, centre(j, ROWS))));
     times.push(0.5 * T);
@@ -701,7 +770,8 @@ fn sync_stop(t: f64, key: &MarchKey, offset: u32) -> u32 {
 fn c1<A: Advance>(key: &MarchKey, stop_of: StopOf, offset: u32) -> C1 {
     let axis = TimedPlane::untilted(start_plane(), T, 0.0)
         .unwrap()
-        .home_time_axis(Axis::Vertical);
+        .home_time_axis(Axis::Vertical)
+        .unwrap();
     let horizon = key.loop_values.horizon_steps;
     let mut found = C1::default();
     for ic in columns::<A>(key) {
@@ -799,7 +869,8 @@ fn time_coordinate_c1_unregularised() {
     let dt = f64::from(key.loop_values.dt_macro);
     let axis = TimedPlane::untilted(start_plane(), T, 0.0)
         .unwrap()
-        .home_time_axis(Axis::Vertical);
+        .home_time_axis(Axis::Vertical)
+        .unwrap();
     let drift = (0..ROWS)
         .map(|j| axis.stop_index(0.5, centre(j, ROWS), dt).unwrap())
         .filter(|&k| horizon_steps(f64::from(k) * dt, dt) as u32 != k)
@@ -825,4 +896,500 @@ negative_control!(
     "each row stopped one sync boundary past its own",
     expected = "C1 on Heggie × RK4: a row stopped at its index differs",
     check_c1::<HeggieRk4>("Heggie × RK4", sync_stop, 1)
+);
+
+// ── Jitter reaches the IC coordinate only ──────────────────────────────────────────────────────────────────────────
+
+/// A jittered copy's coordinates, the module's or a control's.
+type CopyOf = fn(&TimedPlane, f64, f64, [f64; 2]) -> ([f64; 8], f64);
+
+/// The sub-pixel offsets a copy takes: along each screen axis and both, both signs.
+const OFFSETS: [[f64; 2]; 8] = [
+    [0.01, 0.0],
+    [-0.01, 0.0],
+    [0.0, 0.01],
+    [0.0, -0.01],
+    [0.01, 0.01],
+    [-0.003, 0.007],
+    [0.002, -0.004],
+    [-0.01, -0.01],
+];
+
+/// The pixels the jitter checks read.
+const PIXELS: [[f64; 2]; 4] = [[0.5, 0.5], [0.3, 0.65], [0.1, 0.9], [0.77, 0.23]];
+
+/// Criterion: on a view with time on the vertical axis, on one with time on the horizontal axis, and on one leaning 30°
+/// toward time on both, a copy's time is its pixel's own, bit for bit, for every offset; its latent point differs from
+/// the pixel's in no coordinate the plane's columns do not span (the IC coordinate alone moves); and an offset along an
+/// IC screen axis does move it.
+fn check_jitter_time(copy: CopyOf) {
+    let base = TimedPlane::untilted(start_plane(), T, 0.5 * T).unwrap();
+    let views = [
+        base.home_time_axis(Axis::Vertical).unwrap(),
+        base.home_time_axis(Axis::Horizontal).unwrap(),
+        base.tilt_toward_time(Axis::Horizontal, 30.0)
+            .unwrap()
+            .tilt_toward_time(Axis::Vertical, 30.0)
+            .unwrap(),
+    ];
+    for v in &views {
+        for [s, u] in PIXELS {
+            let (z0, t0) = copy(v, s, u, [0.0; 2]);
+            for o in OFFSETS {
+                let (z, t) = copy(v, s, u, o);
+                assert_eq!(
+                    t.to_bits(),
+                    t0.to_bits(),
+                    "the copy's time moved with its offset {o:?}"
+                );
+                for i in 2..8 {
+                    assert_eq!(
+                        z[i].to_bits(),
+                        z0[i].to_bits(),
+                        "the copy moved coordinate {i}, which no screen axis spans"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn time_jitter_ic_only() {
+    check_jitter_time(TimedPlane::copy_coordinates);
+}
+
+negative_control!(
+    time_jitter_ic_only,
+    "a t offset: the copy's time read at the offset screen point",
+    expected = "the copy's time moved with its offset",
+    check_jitter_time(|v, s, u, o| (v.point(s + o[0], u + o[1]), v.time_at(s + o[0], u + o[1])))
+);
+
+/// Criterion: with time on the vertical axis the IC axis is horizontal and an offset along `s` moves coordinate 0 while
+/// an offset along `u` moves nothing; with time on the horizontal axis the IC axis is vertical and the reverse holds. So
+/// every copy's IC offset is on the screen axis the IC lies on, whichever it is.
+fn check_jitter_axis(copy: CopyOf) {
+    let base = TimedPlane::untilted(start_plane(), T, 0.5 * T).unwrap();
+    for (time_axis, ic_offset, time_offset, ic_coordinate) in [
+        (Axis::Vertical, [0.01, 0.0], [0.0, 0.01], 0),
+        (Axis::Horizontal, [0.0, 0.01], [0.01, 0.0], 1),
+    ] {
+        let v = base.home_time_axis(time_axis).unwrap();
+        for [s, u] in PIXELS {
+            let (z0, _) = copy(&v, s, u, [0.0; 2]);
+            let (z, _) = copy(&v, s, u, ic_offset);
+            assert_ne!(
+                z[ic_coordinate].to_bits(),
+                z0[ic_coordinate].to_bits(),
+                "a copy offset along the IC axis does not move the IC coordinate"
+            );
+            let (z, _) = copy(&v, s, u, time_offset);
+            assert_eq!(
+                bits(&z),
+                bits(&z0),
+                "a copy offset along the time axis moved the IC"
+            );
+        }
+    }
+}
+
+#[test]
+fn time_jitter_ic_only_either_axis() {
+    check_jitter_axis(TimedPlane::copy_coordinates);
+}
+
+negative_control!(
+    time_jitter_ic_only_either_axis,
+    "u hard-wired to the horizontal axis: the vertical offset is dropped",
+    expected = "does not move the IC coordinate",
+    check_jitter_axis(|v, s, u, o| v.copy_coordinates(s, u, [o[0], 0.0]))
+);
+
+// ── At most one time axis ───────────────────────────────────────────────────────────────────────────────────────────
+
+/// A second time axis on `view`, the module's or a control's.
+type SecondAxis = fn(&TimedPlane, Axis) -> Result<TimedPlane, TimeRefused>;
+
+/// Criterion: a view with time on one axis given time on the other, by the home axis or by a tilt to 90°, in either
+/// order, is refused as `TwoTimeAxes` by name; leaning toward time on both axes short of 90° is not a time axis and is
+/// accepted; and one time axis beside a lean is accepted.
+fn check_two_axes(second: SecondAxis) {
+    let base = TimedPlane::untilted(start_plane(), T, 0.5 * T).unwrap();
+    for (first, other) in [
+        (Axis::Vertical, Axis::Horizontal),
+        (Axis::Horizontal, Axis::Vertical),
+    ] {
+        let one = base.home_time_axis(first).unwrap();
+        assert_eq!(one.time_axes(), 1);
+        assert_eq!(
+            second(&one, other).err(),
+            Some(TimeRefused::TwoTimeAxes),
+            "a second time axis was accepted"
+        );
+        let tilted = base.tilt_toward_time(first, 90.0).unwrap();
+        assert_eq!(
+            tilted.tilt_toward_time(other, 90.0).err(),
+            Some(TimeRefused::TwoTimeAxes),
+            "a second time axis was accepted by a tilt"
+        );
+        let leaned = base.tilt_toward_time(other, 60.0).unwrap();
+        assert!(leaned.tilt_toward_time(first, 90.0).is_ok());
+    }
+    let both = base
+        .tilt_toward_time(Axis::Horizontal, 30.0)
+        .unwrap()
+        .tilt_toward_time(Axis::Vertical, 30.0)
+        .unwrap();
+    assert_eq!(both.time_axes(), 0);
+    assert!(both.validate().is_ok());
+}
+
+#[test]
+fn time_two_axes_refused() {
+    check_two_axes(TimedPlane::home_time_axis);
+}
+
+negative_control!(
+    time_two_axes_refused,
+    "a second time axis accepted: the view built with no check",
+    expected = "a second time axis was accepted",
+    check_two_axes(|v, axis| {
+        let mut view = v.clone();
+        match axis {
+            Axis::Horizontal => view.plane.q1 = [0.0; 8],
+            Axis::Vertical => view.plane.q2 = [0.0; 8],
+        }
+        view.time.column[if axis == Axis::Horizontal { 0 } else { 1 }] = 1.0;
+        Ok(view)
+    })
+);
+
+// ── One window over all rows ────────────────────────────────────────────────────────────────────────────────────────
+
+/// The range policy a view allows, the module's or a control's.
+type PolicyOf = fn(&TimedPlane, RangePolicy) -> Result<RangePolicy, TimeRefused>;
+
+/// Criterion: a view with a time axis refuses [`RangePolicy::PerFrame`] by name and takes [`RangePolicy::Frozen`]; a view
+/// with none takes both; and the frozen window of a column's 1080 rows, the first body's `x`, is the least and greatest
+/// of all of them, whichever order the rows come in and whichever part of the axis a view shows.
+fn check_frozen(policy: PolicyOf) {
+    let base = TimedPlane::untilted(start_plane(), T, 0.5 * T).unwrap();
+    let axis = base.home_time_axis(Axis::Vertical).unwrap();
+    assert_eq!(
+        policy(&axis, RangePolicy::PerFrame).err(),
+        Some(TimeRefused::PerFrameRange),
+        "a per-frame range was accepted on a time axis"
+    );
+    assert_eq!(policy(&axis, RangePolicy::Frozen), Ok(RangePolicy::Frozen));
+    for p in [RangePolicy::Frozen, RangePolicy::PerFrame] {
+        assert_eq!(policy(&base, p), Ok(p));
+    }
+    let fixture = lagrange();
+    let horizon = fixture.period().unwrap();
+    let trajectory = Trajectory::new(&fixture, fixture.start(), horizon).unwrap();
+    let rows: Vec<f64> = (0..ROWS)
+        .map(|j| {
+            let view = TimedPlane::untilted(start_plane(), horizon, 0.0)
+                .unwrap()
+                .home_time_axis(Axis::Vertical)
+                .unwrap();
+            view.state_at(&trajectory, 0.5, centre(j, ROWS)).unwrap().r[0][0]
+        })
+        .collect();
+    let [lo, hi] = frozen_window(rows.iter()).unwrap();
+    assert!(rows.iter().all(|x| lo <= *x && *x <= hi));
+    assert!(rows.contains(&lo) && rows.contains(&hi));
+    let reversed = frozen_window(rows.iter().rev()).unwrap();
+    assert_eq!([lo, hi].map(f64::to_bits), reversed.map(f64::to_bits));
+    let visible = frozen_window(rows[..ROWS as usize / 2].iter()).unwrap();
+    assert!(
+        visible[0] >= lo && visible[1] <= hi && visible != [lo, hi],
+        "the shown half's window is the whole axis's window: the fixture does not tell them apart"
+    );
+}
+
+#[test]
+fn time_window_frozen() {
+    check_frozen(TimedPlane::range_policy);
+}
+
+negative_control!(
+    time_window_frozen,
+    "per_frame accepted on a time axis",
+    expected = "a per-frame range was accepted",
+    check_frozen(|_, p| Ok(p))
+);
+
+// ── The morph blends time linearly ──────────────────────────────────────────────────────────────────────────────────
+
+/// A morph's frame time at a pixel, the module's or a control's.
+type FrameTime = fn(&TimedPlane, &TimedPlane, f64, [f64; 2]) -> f64;
+
+fn blend_time(a: &TimedPlane, b: &TimedPlane, s: f64, at: [f64; 2]) -> f64 {
+    TimeBlend::new(a, b, s).unwrap().time_at(at[0], at[1])
+}
+
+/// The ends of the morph: a time axis over `T = 13`, a time axis of another window (horizon 20, zoomed to half,
+/// playhead 12), and a view of no time axis, every pixel at its playhead 3.
+fn morph_ends() -> (TimedPlane, TimedPlane, TimedPlane) {
+    let base = TimedPlane::untilted(start_plane(), T, 0.5 * T).unwrap();
+    let a = base.home_time_axis(Axis::Vertical).unwrap();
+    let other = TimedPlane::untilted(start_plane(), 20.0, 12.0).unwrap();
+    let b = other
+        .home_time_axis(Axis::Vertical)
+        .unwrap()
+        .zoom(0.5, 1e-3, [64, 64])
+        .unwrap()
+        .view
+        .with_playhead(12.0)
+        .unwrap();
+    let flat = TimedPlane::untilted(start_plane(), T, 3.0).unwrap();
+    (a, b, flat)
+}
+
+/// Criterion: for time to time of different windows, and for time to an IC-only view, in both directions, every frame
+/// of 64 reads a finite time at every pixel of a 16² grid; the ends are exact (the frame at 0 and at 1 reads each end's
+/// own time at every pixel, bit for bit); the mid frame reads half the sum of the ends' times within `4ε` of the larger
+/// magnitude; and the pin's time steps no more than the ends' gap over the frame count, plus `8ε` of the larger time
+/// (the rounding of a line between two times of that size), between frames, and its largest step falls to at most 0.6
+/// of the last when the frame step is halved, twice (a continuous slide, with no cut). The `8ε` bound: each frame's
+/// time `a + s(b − a)` carries up to three roundings of scale `max|t|` (the difference, the product, the sum), so the
+/// difference of two frames carries six; `8ε·max|t|` is that with a little headroom.
+fn check_morph(frame: FrameTime) {
+    let (a, b, flat) = morph_ends();
+    let pin = [0.3, 0.65];
+    for (from, to) in [(&a, &b), (&a, &flat), (&flat, &a), (&b, &flat)] {
+        let gap = (to.time_at(pin[0], pin[1]) - from.time_at(pin[0], pin[1])).abs();
+        let scale = [from, to]
+            .iter()
+            .map(|v| v.time_at(pin[0], pin[1]).abs())
+            .fold(0.0, f64::max);
+        let mut last = f64::INFINITY;
+        for n in [16u32, 32, 64] {
+            let mut worst: f64 = 0.0;
+            for k in 0..n {
+                let s0 = f64::from(k) / f64::from(n);
+                let s1 = f64::from(k + 1) / f64::from(n);
+                let (t0, t1) = (frame(from, to, s0, pin), frame(from, to, s1, pin));
+                assert!(t0.is_finite() && t1.is_finite());
+                worst = worst.max((t1 - t0).abs());
+            }
+            assert!(
+                worst <= gap / f64::from(n) + 8.0 * f64::EPSILON * scale,
+                "the morph jumps: a step of {worst} in a gap of {gap} over {n} frames"
+            );
+            assert!(
+                worst <= 0.6 * last,
+                "the morph jumps: its largest step {worst} does not fall with the frame step"
+            );
+            last = worst;
+        }
+        for j in 0..16 {
+            for i in 0..16 {
+                let at = [centre(i, 16), centre(j, 16)];
+                assert_eq!(
+                    frame(from, to, 0.0, at).to_bits(),
+                    from.time_at(at[0], at[1]).to_bits(),
+                    "the morph's first end is not exact"
+                );
+                assert_eq!(
+                    frame(from, to, 1.0, at).to_bits(),
+                    to.time_at(at[0], at[1]).to_bits(),
+                    "the morph's last end is not exact"
+                );
+                let mid = frame(from, to, 0.5, at);
+                let (ta, tb) = (from.time_at(at[0], at[1]), to.time_at(at[0], at[1]));
+                assert!(
+                    (mid - 0.5 * (ta + tb)).abs() <= 4.0 * f64::EPSILON * ta.abs().max(tb.abs()),
+                    "the mid frame's time is not the line between the ends'"
+                );
+            }
+        }
+    }
+}
+
+/// Criterion: a pixel both ends read alike reads that time bit for bit on every one of 101 frames, so its row never
+/// leaves its boundary mid-morph.
+fn check_alike(frame: FrameTime) {
+    let (a, _, _) = morph_ends();
+    for s in (0..=100).map(|k| f64::from(k) / 100.0) {
+        for at in [[0.5, 0.5], [0.3, 0.65]] {
+            assert_eq!(
+                frame(&a, &a, s, at).to_bits(),
+                a.time_at(at[0], at[1]).to_bits(),
+                "the morph moves a pixel both ends read alike, at s = {s}"
+            );
+        }
+    }
+}
+
+#[test]
+fn time_morph_rules_alike() {
+    check_alike(blend_time);
+}
+
+#[test]
+fn time_morph_rules() {
+    check_morph(blend_time);
+}
+
+negative_control!(
+    time_morph_rules,
+    "a cut: time held at A's until the share 0.5, then B's",
+    expected = "the morph jumps",
+    check_morph(|a, b, s, at| match s < 0.5 {
+        true => a.time_at(at[0], at[1]),
+        false => b.time_at(at[0], at[1]),
+    })
+);
+
+// ── The lock's anchor is (IC, t) ────────────────────────────────────────────────────────────────────────────────────
+
+/// A tilt of a locked end about the pin, the module's or a control's.
+type TiltEnd =
+    fn(&engine::time_path::LockedEnd, [f64; 2], Axis, f64) -> engine::time_path::LockedEnd;
+
+/// Criterion: lock a time-axis view at the pin `(0.3, 0.65)`; after a pan along time, a zoom about the pin to the floor
+/// and a zoom out, a tilt of the IC axis toward time to 20°, and a slice along time, the end holds the anchor's `t`:
+/// its pin reads `t` bit for bit whenever the re-centre reports exact, and always within `4ε` of `max(|t|, T)`; the
+/// lock's record is the same bits; and the sim key, which navigation never edits, is unchanged. An IC-only end given
+/// the same lock slides: it holds nothing and its pin keeps the time it showed.
+fn check_anchor(tilt: TiltEnd) {
+    let plane = start_plane();
+    let sim = crate::path_shim::sim_of(&plane);
+    let key = sim.clone();
+    let a = TimedPlane::untilted(plane.clone(), T, 0.5 * T)
+        .unwrap()
+        .home_time_axis(Axis::Vertical)
+        .unwrap();
+    let pin = [0.3, 0.65];
+    let lock = TimeLock::record(&a, pin).unwrap();
+    let saved = (lock.pin.map(f64::to_bits), lock.t.to_bits());
+    let tolerance = 4.0 * f64::EPSILON * lock.t.abs().max(T);
+    let mut end = lock.end(&a);
+    assert!(end.holds);
+    let steps: [&dyn Fn(&engine::time_path::LockedEnd) -> engine::time_path::LockedEnd; 4] = [
+        &|e| e.slice(pin, 11.0).unwrap(),
+        &|e| e.zoom(pin, 0.001, 1e-3, [64, 64]).unwrap().0,
+        &|e| e.zoom(pin, 500.0, 1e-3, [64, 64]).unwrap().0,
+        &|e| tilt(e, pin, Axis::Horizontal, 20.0),
+    ];
+    for step in steps {
+        end = step(&end);
+        let at = end.view.time_at(pin[0], pin[1]);
+        assert!(
+            (at - lock.t).abs() <= tolerance,
+            "the pin's time {at} left the anchor's {}",
+            lock.t
+        );
+        if end.exact {
+            assert_eq!(
+                at.to_bits(),
+                lock.t.to_bits(),
+                "an exact hold misses the anchor"
+            );
+        }
+        assert_eq!((lock.pin.map(f64::to_bits), lock.t.to_bits()), saved);
+        assert_eq!(sim, key, "navigation moved the sim key");
+    }
+    let flat = TimedPlane::untilted(plane, T, 3.0).unwrap();
+    let slid = lock.end(&flat);
+    assert!(!slid.holds);
+    let tilted = slid.tilt(pin, Axis::Horizontal, 20.0).unwrap();
+    assert!(!tilted.holds);
+    assert_eq!(
+        tilted.view.time_at(pin[0], pin[1]).to_bits(),
+        3.0f64.to_bits()
+    );
+}
+
+#[test]
+fn time_anchor() {
+    check_anchor(|e, pin, axis, degrees| e.tilt(pin, axis, degrees).unwrap());
+}
+
+negative_control!(
+    time_anchor,
+    "a tilt about the window's centre, the playhead not re-centred at the pin",
+    expected = "left the anchor's",
+    check_anchor(|e, _, axis, degrees| engine::time_path::LockedEnd {
+        view: e.view.tilt_toward_time(axis, degrees).unwrap(),
+        ..e.clone()
+    })
+);
+
+negative_control!(
+    time_morph_rules_alike,
+    "a line written (1 - s)·a + s·b, which rounds off a where both ends agree",
+    expected = "the morph moves a pixel both ends read alike",
+    check_alike(|a, b, s, at| {
+        let (ta, tb) = (a.time_at(at[0], at[1]), b.time_at(at[0], at[1]));
+        match s {
+            0.0 => ta,
+            1.0 => tb,
+            _ => (1.0 - s) * ta + s * tb,
+        }
+    })
+);
+
+// ── The lock's IC half holds through the same edits ─────────────────────────────────────────────────────────────────
+
+/// Criterion: after a tilt of the IC axis toward time to 20° and after a zoom out and a zoom in about the pin
+/// `(0.3, 0.65)`, the pin of a holding end and of a sliding end reads the anchor's latent point within `2ε(1 + |z|)` per
+/// coordinate, bit for bit in every coordinate where the end reports its hold exact.
+fn check_anchor_ic(tilt: TiltEnd) {
+    let plane = start_plane();
+    let a = TimedPlane::untilted(plane.clone(), T, 0.5 * T)
+        .unwrap()
+        .home_time_axis(Axis::Vertical)
+        .unwrap();
+    let pin = [0.3, 0.65];
+    let lock = TimeLock::record(&a, pin).unwrap();
+    let flat = TimedPlane::untilted(
+        Plane {
+            z0: [0.2, 0.1, 0.3, -0.1, 0.0, 0.2, 0.3, 0.3],
+            q1: e(2),
+            q2: e(3),
+        },
+        T,
+        3.0,
+    )
+    .unwrap();
+    for (name, start) in [("holding", &a), ("sliding", &flat)] {
+        let end = lock.end(start);
+        let edited = [
+            tilt(&end, pin, Axis::Horizontal, 20.0),
+            end.zoom(pin, 0.5, 1e-3, [64, 64]).unwrap().0,
+            end.zoom(pin, 2.0, 1e-3, [64, 64]).unwrap().0,
+        ];
+        for e in edited {
+            let z = e.view.point(pin[0], pin[1]);
+            for (i, (got, want)) in z.iter().zip(&lock.z).enumerate() {
+                assert!(
+                    (got - want).abs() <= 2.0 * f64::EPSILON * (1.0 + want.abs()),
+                    "the {name} end's pin left the anchor's IC at coordinate {i}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn time_anchor_ic() {
+    check_anchor_ic(|e, pin, axis, degrees| e.tilt(pin, axis, degrees).unwrap());
+}
+
+negative_control!(
+    time_anchor_ic,
+    "a tilt that re-centres the playhead and leaves z₀ where the tilt put it",
+    expected = "left the anchor's IC",
+    check_anchor_ic(|e, pin, axis, degrees| {
+        let view = e.view.tilt_toward_time(axis, degrees).unwrap();
+        let drift = e.pin_time - view.time_at(pin[0], pin[1]);
+        engine::time_path::LockedEnd {
+            view: view.with_playhead(view.time.playhead + drift).unwrap(),
+            ..e.clone()
+        }
+    })
 );
