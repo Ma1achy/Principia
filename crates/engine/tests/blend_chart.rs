@@ -22,6 +22,12 @@
 //!   at end A. Control: the momenta's inverse with the wrong mass ratio.
 //! - `blend_chart_tagged_end`: an end tagged with a reason that carries no system blanks the pixel; one that carries
 //!   one blends. Control: the tag dropped.
+//! - `blend_cover_table`: a blend's coarse cover at 24 × 16 samples is its own decode at each sample's centre,
+//!   narrowed and written as the forward table, bit for bit, on one thread and on three. Control: the cover built at
+//!   another share.
+//! - `blend_cover_blank`: a pixel an end has no state at is masked blank with a zeroed record, and every other pixel is
+//!   not; here end A's decode is tagged `M01_TINY` in the left quarter of the addresses, so exactly the first six
+//!   columns are blank. Control: a cover that masks nothing.
 //! - `blend_chart_held_energy_miss`, `blend_chart_lifted_jump`: measurements, reported, not gates; each asserts only
 //!   its fixture, with a control on that.
 
@@ -2990,4 +2996,187 @@ negative_control!(
     "the light pair formed as a difference",
     expected = "the kept ratio",
     check_ratio(|pair, ratio| pair - pair / (1.0 + ratio))
+);
+
+// ── blend_cover_table, blend_cover_blank ───────────────────────────────────────────────────────────────────────────
+
+use engine::blend_cover::{address, cover, Bit};
+use std::num::NonZeroUsize;
+
+/// The latent map's leaves with end A tagged `M01_TINY` in the left quarter of the addresses.
+struct LeftTiny;
+
+impl Leaves for LeftTiny {
+    fn decode(&self, view: &View, p: [f64; 2]) -> Result<Decoded<f64>, PathError> {
+        let mut d = Latent::new().decode(view, p)?;
+        if view.sim.plane.z0 == plane_a().z0 && p[0] < 0.25 {
+            d.degenerate = Some(Degenerate::M01Tiny);
+        }
+        Ok(d)
+    }
+}
+
+const COVER: [usize; 2] = [24, 16];
+
+fn cover_blend(s: f64) -> Blend {
+    Blend::new(
+        latent(&plane_a()),
+        latent(&plane_b()),
+        BlendPath::BlockLine,
+        s,
+    )
+    .unwrap()
+}
+
+fn threads(n: usize) -> NonZeroUsize {
+    NonZeroUsize::new(n).expect("threads")
+}
+
+fn check_cover_table(built_at: f64) {
+    let one = cover(&cover_blend(built_at), &LeftTiny, COVER, threads(1)).unwrap();
+    let three = cover(&cover_blend(built_at), &LeftTiny, COVER, threads(3)).unwrap();
+    assert_eq!(one, three, "the cover is the same on any thread count");
+    let blend = cover_blend(0.37);
+    let words = kernel::stage::decode::ic_words();
+    for i in 0..COVER[0] * COVER[1] {
+        let mut want = vec![0u32; words];
+        if let Pixel::State { decoded, .. } = blend.decode(&LeftTiny, address(COVER, i)).unwrap() {
+            let ic = &decoded.ic;
+            let narrowed = Ic {
+                m: ic.m.map(|x| x as f32),
+                r: ic.r.map(|v| v.map(|x| x as f32)),
+                p: ic.p.map(|v| v.map(|x| x as f32)),
+            };
+            kernel::stage::decode::write_ic(&mut want, 0, &narrowed);
+        }
+        assert_eq!(
+            &one.words[i * words..(i + 1) * words],
+            &want[..],
+            "sample {i}: the cover is the blend's own decode"
+        );
+    }
+}
+
+#[test]
+fn blend_cover_table() {
+    check_cover_table(0.37);
+}
+
+negative_control!(
+    blend_cover_table,
+    "the cover built at another share",
+    expected = "the cover is the blend's own decode",
+    check_cover_table(0.5)
+);
+
+fn check_cover_blank(mask_blanks: bool) {
+    let c = cover(&cover_blend(0.37), &LeftTiny, COVER, threads(2)).unwrap();
+    for i in 0..COVER[0] * COVER[1] {
+        let blank = i % COVER[0] < 6;
+        let masked = mask_blanks && Bit::Blank.is_in(c.mask[i]);
+        assert_eq!(
+            masked, blank,
+            "sample {i}: blank exactly in the first six columns"
+        );
+        if blank {
+            let words = kernel::stage::decode::ic_words();
+            assert!(c.words[i * words..(i + 1) * words].iter().all(|w| *w == 0));
+        }
+    }
+}
+
+#[test]
+fn blend_cover_blank() {
+    check_cover_blank(true);
+}
+
+negative_control!(
+    blend_cover_blank,
+    "a cover that masks nothing",
+    expected = "blank exactly in the first six columns",
+    check_cover_blank(false)
+);
+
+// ── blend_cover_flags ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/// The mask of a cover against the blend's own flags, sample by sample, and how many samples set each. `swapped` reads
+/// each flag from the other's bit.
+fn cover_flags<L: Leaves + Sync>(
+    blend: &Blend,
+    leaves: &L,
+    size: [usize; 2],
+    swapped: bool,
+) -> (usize, usize) {
+    let c = cover(blend, leaves, size, threads(2)).unwrap();
+    let (mut ties, mut held) = (0, 0);
+    for i in 0..size[0] * size[1] {
+        let Pixel::State { flags, .. } = blend.decode(leaves, address(size, i)).unwrap() else {
+            panic!("sample {i}: a blank");
+        };
+        let (tie_bit, held_bit) = if swapped {
+            (Bit::M01Held, Bit::AntipodalTie)
+        } else {
+            (Bit::AntipodalTie, Bit::M01Held)
+        };
+        assert_eq!(
+            tie_bit.is_in(c.mask[i]),
+            flags.antipodal_tie,
+            "sample {i}: the tie bit is the blend's tie flag"
+        );
+        assert_eq!(
+            held_bit.is_in(c.mask[i]),
+            flags.m01_held,
+            "sample {i}: the held bit is the blend's held flag"
+        );
+        ties += usize::from(flags.antipodal_tie);
+        held += usize::from(flags.m01_held);
+    }
+    (ties, held)
+}
+
+fn check_cover_flags(swapped: bool) {
+    let (a, b) = direct_ends();
+    let dip = Blend::new(a, b, BlendPath::BlockLine, 0.5).unwrap();
+    let (ties, held) = cover_flags(&dip, &arm1(30.0), COVER, swapped);
+    assert_eq!(
+        (ties, held),
+        (0, COVER[0] * COVER[1]),
+        "the dip fixture holds every sample and ties none"
+    );
+
+    let mut chart = sphere();
+    chart.scale = std::f64::consts::PI;
+    let leaves = (
+        Latent::new(),
+        ChartLeaves::<_, Defaults>::new(chart).expect("a registry chart"),
+    );
+    let window = |x: f64| Window {
+        centre: [x, 0.5],
+        half: [0.02, 0.02],
+    };
+    let antipodes = Blend::new(
+        sphere_view(window(0.5)),
+        sphere_view(window(1.0)),
+        BlendPath::BlockLine,
+        0.5,
+    )
+    .unwrap();
+    // The tie is the exact centre pixel, which only an odd size has.
+    let (ties, held) = cover_flags(&antipodes, &leaves, [33, 33], swapped);
+    assert!(
+        ties > 0 && held == 0,
+        "the antipodal fixture ties samples: {ties} ties, {held} held"
+    );
+}
+
+#[test]
+fn blend_cover_flags() {
+    check_cover_flags(false);
+}
+
+negative_control!(
+    blend_cover_flags,
+    "each flag read from the other's bit",
+    expected = "is the blend's",
+    check_cover_flags(true)
 );
