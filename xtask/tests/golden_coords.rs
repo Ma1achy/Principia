@@ -92,7 +92,7 @@ negative_control!(
 /// The case's render equals its reference, within its tolerance, on this backend.
 fn check_render_matches(case: &Case, renderer: &Renderer) {
     let render = renderer.render(&case.dir, &case.config).expect("rendered");
-    let outcome = golden::judge(case, renderer.backend, &render).expect("judged");
+    let outcome = golden::judge(case, &renderer.driver, &render).expect("judged");
     assert!(
         outcome.ok,
         "m1-coords/coords failed its reference: max step {}",

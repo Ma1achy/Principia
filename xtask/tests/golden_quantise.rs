@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use validation::negative_control;
-use xtask::golden::{self, Case, Image, Output, Renderer, BACKENDS};
+use xtask::golden::{self, Case, Driver, Image, Output, Renderer, BACKENDS};
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -45,6 +45,20 @@ fn automatic_reference(backend: &str) -> Image {
         .unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// A driver CI renders on, named by its backend: Metal, or lavapipe.
+fn driver(backend: &str) -> Driver {
+    match backend {
+        "metal" => Driver {
+            backend: "metal",
+            name: "Apple M1".to_owned(),
+        },
+        _ => Driver {
+            backend: "vulkan",
+            name: "llvmpipe (LLVM 17.0.6, 256 bits)".to_owned(),
+        },
+    }
+}
+
 // --- The fallback: each backend's render against its own reference, and against the other's ------------------------
 
 /// Judges the control case's `rendered_on` reference, as the render made on `rendered_on`, against the reference for
@@ -52,14 +66,14 @@ fn automatic_reference(backend: &str) -> Image {
 fn check_own_and_other(rendered_on: &str, own: &str, other: &str) {
     let case = load("halfway_automatic");
     let render = automatic_reference(rendered_on);
-    let mine = golden::judge(&case, own, &render).unwrap_or_else(|e| panic!("{e}"));
+    let mine = golden::judge(&case, &driver(own), &render).unwrap_or_else(|e| panic!("{e}"));
     assert!(
         mine.within && mine.ok,
         "a {rendered_on} render failed against the {own} reference (max step {})",
         mine.diff.max_step
     );
     assert_eq!(mine.backend, own, "the outcome names another backend");
-    let theirs = golden::judge(&case, other, &render).unwrap_or_else(|e| panic!("{e}"));
+    let theirs = golden::judge(&case, &driver(other), &render).unwrap_or_else(|e| panic!("{e}"));
     assert!(
         !theirs.within,
         "a {rendered_on} render passed against the {other} reference"
@@ -106,7 +120,7 @@ fn judge_with_references(name: &str, references: Value, backend: &str) -> Result
     case["render"]["shader"] = json!("unused.wgsl");
     fs::write(&path, case.to_string()).unwrap();
     let case = Case::load(&dir, "quantise/halfway_automatic")?;
-    golden::judge(&case, backend, &automatic_reference("metal")).map(|_| ())
+    golden::judge(&case, &driver(backend), &automatic_reference("metal")).map(|_| ())
 }
 
 fn check_missing_names_backend(result: Result<(), String>) {
@@ -267,6 +281,108 @@ negative_control!(
         "quantise/halfway",
         Some("references metal and vulkan differ by max step 1 on 32768 of 65536 pixels"),
     )
+);
+
+// --- Near-tie cases: compared on CI's drivers, reported elsewhere --------------------------------------------------
+
+/// Another Vulkan driver than lavapipe: a discrete card.
+fn other_vulkan() -> Driver {
+    Driver {
+        backend: "vulkan",
+        name: "NVIDIA GeForce RTX 2080 SUPER".to_owned(),
+    }
+}
+
+/// The case's reference for `driver`'s backend with one byte changed, as a render on `driver`, judged: the outcome.
+fn judge_one_byte_off(case: &str, driver: &Driver) -> golden::Outcome {
+    let case = load(case);
+    let mut render = Image::read_png(case.reference_for(driver.backend).unwrap()).unwrap();
+    render.rgb[0] ^= 1;
+    golden::judge(&case, driver, &render).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The held drivers are exactly Metal and lavapipe.
+#[test]
+fn golden_near_tie_held_drivers_are_metal_and_lavapipe() {
+    assert!(driver("metal").held() && driver("vulkan").held());
+    assert!(!other_vulkan().held());
+    let dx12 = Driver {
+        backend: "dx12",
+        name: "llvmpipe".to_owned(),
+    };
+    assert!(!dx12.held(), "a non-Vulkan adapter named llvmpipe is held");
+}
+
+/// A per-backend case, one byte off, on `driver`: fails when the driver is held, is reported when it is not. Checks the
+/// outcome against `held`.
+fn check_near_tie_one_byte(driver: &Driver, held: bool) {
+    let o = judge_one_byte_off("halfway", driver);
+    assert!(
+        o.diff.max_step == 1 && o.diff.differing == 1,
+        "one byte off"
+    );
+    assert_eq!(
+        (o.reported, o.ok),
+        (!held, !held),
+        "on {} a per-backend case one byte off gave the wrong outcome; expected {}",
+        driver.name,
+        if held { "a failure" } else { "a report" }
+    );
+    assert_eq!(o.driver, driver.name, "the outcome names another driver");
+}
+
+#[test]
+fn golden_near_tie_held_driver_fails_one_byte() {
+    check_near_tie_one_byte(&driver("metal"), true);
+    check_near_tie_one_byte(&driver("vulkan"), true);
+}
+
+negative_control!(
+    golden_near_tie_held_driver_fails_one_byte,
+    "a runner that reports the case on lavapipe too, as it does on another driver",
+    expected = "expected a report",
+    check_near_tie_one_byte(&driver("vulkan"), false)
+);
+
+#[test]
+fn golden_near_tie_other_driver_reports_step_and_pixels() {
+    check_near_tie_one_byte(&other_vulkan(), false);
+}
+
+negative_control!(
+    golden_near_tie_other_driver_reports_step_and_pixels,
+    "a runner that compares the case on another Vulkan driver to pass or fail",
+    expected = "expected a failure",
+    check_near_tie_one_byte(&other_vulkan(), true)
+);
+
+/// The case under `fixtures/golden/<suite_case>`, one byte far off, on `driver`: it must be failed, not reported.
+fn check_fails_not_reported(suite_case: &str, driver: &Driver) {
+    let case = Case::load(
+        &repo_root().join("fixtures/golden").join(suite_case),
+        suite_case,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let mut render = Image::read_png(case.reference_for("vulkan").unwrap()).unwrap();
+    render.rgb[0] ^= 0x40;
+    let o = golden::judge(&case, driver, &render).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        !o.reported && !o.ok,
+        "{suite_case} one byte off was reported, not failed, on {}",
+        driver.name
+    );
+}
+
+#[test]
+fn golden_near_tie_one_reference_still_fails_elsewhere() {
+    check_fails_not_reported("selftest/gradient", &other_vulkan());
+}
+
+negative_control!(
+    golden_near_tie_one_reference_still_fails_elsewhere,
+    "the per-backend case in the one-reference case's place",
+    expected = "was reported, not failed",
+    check_fails_not_reported("quantise/halfway", &other_vulkan())
 );
 
 // --- Lavapipe's quantised reference is its automatic one --------------------------------------------------------

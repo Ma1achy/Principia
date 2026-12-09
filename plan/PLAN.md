@@ -294,8 +294,8 @@ only integrates the starting systems the CPU hands it.
 - Compute fast-math on against off: the march's speed, and the differences measured and reported (TASK-M4-20)
 - Link parameters on the GPU: the uniform, bitwise today's at the defaults, and a parameter change that moves only
   the masses it should (TASK-M4-21)
-- The kernel cross-backend check: the same IC set marched on NVIDIA Vulkan, Metal, lavapipe and CPU f32, labels
-  and branch-sensitive results compared per backend pair (TASK-M4-28)
+- The kernel cross-backend check: the same IC set marched through `Dispatch::advance` on NVIDIA Vulkan, Metal,
+  lavapipe and CPU f32 (the Shared arm only), labels and branch-sensitive results compared per backend pair (TASK-M4-28)
 - Written forms for `E_rel` and `|Δn̂|` that use no driver division or `√` in the decision (TASK-M4-29)
 - The header records "Off" only for drivers measured, otherwise wgpu's path with "driver unverified" (TASK-M4-30)
 - Near-tie golden cases held only on CI's backends, elsewhere reported (TASK-M4-31)

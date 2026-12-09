@@ -50,7 +50,11 @@
 //! A case keeps one reference across backends. The fallback, for a case whose bytes still differ between backends, a
 //! golden near a tie among them (R-269, R-287, R-296), is one reference per backend, named by the backend (`metal`,
 //! `vulkan`): the runner compares the render only with the reference of the backend it rendered on, names that
-//! backend, and fails naming it when the case has no reference for it. The tolerance is a requirement or
+//! backend, and fails naming it when the case has no reference for it. The references are made on the drivers CI
+//! renders on, Metal and lavapipe ([`Driver::held`]); a per-backend case is compared to pass or fail on those two
+//! alone. On any other driver (another Vulkan card) the runner reports the case's max step and pixel count against
+//! its backend's reference with the driver's name, and the case neither passes nor fails. A case with one reference
+//! is compared to pass or fail on every driver. The tolerance is a requirement or
 //! calibration-requirement id from [`TOLERANCES`]; a bare number is refused. `expect: "fail"` marks a case that must
 //! fail its comparison: the proof that the runner can fire (pitfalls §3). `lines` and `symptoms` are optional; a repro
 //! needs at least one line. Each reference is refused unless `fixtures/golden/BASELINES.md` holds its hash with the
@@ -793,12 +797,33 @@ pub fn workspace_root(dir: &Path) -> Result<PathBuf, String> {
         ))
 }
 
+/// The driver a render was made on: its backend (a reference's name) and the adapter's own name.
+#[derive(Clone, Debug)]
+pub struct Driver {
+    /// `metal`, `vulkan` or `dx12`.
+    pub backend: &'static str,
+    /// The adapter's name, as it reports itself.
+    pub name: String,
+}
+
+impl Driver {
+    /// Whether a per-backend reference was made on this driver, so a render on it is held to that reference: Metal,
+    /// and lavapipe (Vulkan's software adapter, `llvmpipe`). Another Vulkan driver rounds near a tie its own way and
+    /// is reported, not judged.
+    pub fn held(&self) -> bool {
+        self.backend == "metal"
+            || (self.backend == "vulkan" && self.name.to_lowercase().contains("llvmpipe"))
+    }
+}
+
 /// A headless device that renders golden cases offscreen.
 pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     /// The backend it renders on: `metal`, `vulkan` or `dx12`.
     pub backend: &'static str,
+    /// The driver it renders on.
+    pub driver: Driver,
     /// The adapter, for the summaries.
     pub adapter: String,
     /// The `golden_harness` binary, built on the renderer's first harness case and spawned for each one after.
@@ -824,6 +849,10 @@ impl Renderer {
             device,
             queue,
             backend: backend_name(info.backend)?,
+            driver: Driver {
+                backend: backend_name(info.backend)?,
+                name: info.name.clone(),
+            },
             adapter,
             harness: std::sync::OnceLock::new(),
         })
@@ -1447,30 +1476,38 @@ pub struct Outcome {
     pub case: String,
     /// The backend the render was made on, whose reference it was compared with.
     pub backend: String,
+    /// The adapter the render was made on.
+    pub driver: String,
     /// The reference it was compared with.
     pub reference: PathBuf,
     pub diff: Diff,
     /// Whether the diff is within the case's tolerance.
     pub within: bool,
-    /// Whether that is what the case expects.
+    /// The case keeps one reference per backend and the driver is not one they were made on: the diff is reported
+    /// with the driver's name and is neither a pass nor a failure.
+    pub reported: bool,
+    /// Whether that is what the case expects; always true for a reported case.
     pub ok: bool,
 }
 
-/// Compares `render`, made on `backend`, with the case's reference for that backend (its one reference, or its
-/// per-backend one, R-269, R-287), to the case's tolerance. A case with no reference for `backend` is an error naming
-/// it.
-pub fn judge(case: &Case, backend: &str, render: &Image) -> Result<Outcome, String> {
-    let reference = case.reference_for(backend)?;
+/// Compares `render`, made on `driver`, with the case's reference for its backend (its one reference, or its
+/// per-backend one), to the case's tolerance. A case with no reference for the backend is an error naming it. A
+/// per-backend case on a driver that is not [`Driver::held`] is reported, not judged.
+pub fn judge(case: &Case, driver: &Driver, render: &Image) -> Result<Outcome, String> {
+    let reference = case.reference_for(driver.backend)?;
     let image = Image::read_png(reference)?;
     let diff = diff(render, &image).map_err(|e| format!("golden case {}: {e}", case.name))?;
     let within = diff.max_step <= case.tolerance.max_step;
+    let reported = matches!(case.references, References::PerBackend(_)) && !driver.held();
     Ok(Outcome {
         case: case.name.clone(),
-        backend: backend.to_owned(),
+        backend: driver.backend.to_owned(),
+        driver: driver.name.clone(),
         reference: reference.to_path_buf(),
         diff,
         within,
-        ok: within == case.expect_pass,
+        reported,
+        ok: reported || within == case.expect_pass,
     })
 }
 
@@ -1683,13 +1720,14 @@ pub fn run_suite(root: &Path, suite: &str, out: &Path) -> Result<Vec<Outcome>, S
     let mut outcomes = Vec::new();
     for (case, floats) in cases.iter().zip(harness) {
         let render = renderer.render_output_with(&case.dir, &case.config, case.output, floats)?;
-        let outcome = judge(case, renderer.backend, &render)?;
+        let outcome = judge(case, &renderer.driver, &render)?;
         let diff = &outcome.diff;
-        let verdict = match (case.expect_pass, outcome.within) {
-            (true, true) => "pass",
-            (true, false) => "FAIL",
-            (false, false) => "fails as expected (the runner can fire)",
-            (false, true) => "FAIL: a can-fire case passed, so the runner cannot fire",
+        let verdict = match (outcome.reported, case.expect_pass, outcome.within) {
+            (true, _, _) => "reported on this driver, neither pass nor fail",
+            (_, true, true) => "pass",
+            (_, true, false) => "FAIL",
+            (_, false, false) => "fails as expected (the runner can fire)",
+            (_, false, true) => "FAIL: a can-fire case passed, so the runner cannot fire",
         };
         let output = match case.output {
             Output::Quantised => "quantised in the shader, half to even (R-287)",
@@ -1731,10 +1769,11 @@ pub fn run_suite(root: &Path, suite: &str, out: &Path) -> Result<Vec<Outcome>, S
         fs::write(dir.join("summary.txt"), &summary)
             .map_err(|e| format!("{}: {e}", dir.display()))?;
         println!(
-            "xtask golden: {}: {verdict} on {} against {reference} (max step {}, {} of {} pixels differ; tolerance {}: \
+            "xtask golden: {}: {verdict} on {} [{}] against {reference} (max step {}, {} of {} pixels differ; tolerance {}: \
              max step {}; output {output}; render RGB sha256 {render_sha}) -> {}",
             case.name,
             renderer.backend,
+            renderer.driver.name,
             diff.max_step,
             diff.differing,
             diff.pixels,
