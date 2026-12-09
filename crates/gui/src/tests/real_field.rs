@@ -247,7 +247,7 @@ fn check_capture(computed: &[SimConfig], shown: &SimConfig) {
 #[test]
 fn the_capture_shoots_the_origin_slice() {
     let backend = Recording::default();
-    let (mut side, _canvas) = open_capture(&backend, [1, 1]).expect("the capture's side");
+    let (mut side, _canvas) = open_capture(&backend, [1, 1], None).expect("the capture's side");
     let computed = backend.0.lock().expect("the record's lock").clone();
     let shown = side.engine().snapshot().sim;
     check_capture(&computed, &shown);

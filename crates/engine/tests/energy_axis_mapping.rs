@@ -18,6 +18,7 @@ fn config(mapping: [Mapping; 2]) -> SimConfig {
             window: Window::SQUARE,
             id: Default::default(),
             mapping,
+            lz_star: None,
         },
         plane: Plane {
             z0: [0.0; 8],
@@ -148,6 +149,7 @@ mod linear_option_sim_key {
                 },
                 id: Default::default(),
                 mapping,
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.1, -0.2, 0.0, 0.3, 0.0, 0.0, 0.2, -0.1],

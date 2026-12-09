@@ -37,6 +37,7 @@ fn sim(plane: Plane, lock: Lock) -> SimConfig {
             window: Window::SQUARE,
             id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane,
         slice: Slice {

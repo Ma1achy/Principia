@@ -86,6 +86,7 @@ pub fn sim(plane: Plane) -> SimConfig {
             window: Window::SQUARE,
             id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane,
         slice: Slice {
@@ -120,12 +121,17 @@ pub fn after(sim: &SimConfig, edits: &[SetField]) -> SimConfig {
     out
 }
 
-/// FNV-1a 64 of `sim`'s canonical serialisation, a latent key's `"id":"latent"` left out: the stored digests witness
-/// what the edits did to the rest of the key (`contract`'s canonical tests hold the id's own text).
+/// FNV-1a 64 of `sim`'s canonical serialisation, a latent key's `"id":"latent"` and `"lz_star":null` left out: the stored
+/// digests were taken without the chart id, so it is stripped to keep them valid (`contract`'s canonical tests hold the
+/// id's own text).
 pub fn key(sim: &SimConfig) -> u64 {
     let text = canonical::to_string(sim).expect("canonical");
     fnv(text
-        .replacen(r#""chart":{"id":"latent","#, r#""chart":{"#, 1)
+        .replacen(
+            r#""chart":{"id":"latent","lz_star":null,"#,
+            r#""chart":{"#,
+            1,
+        )
         .as_bytes())
 }
 

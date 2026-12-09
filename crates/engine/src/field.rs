@@ -522,6 +522,7 @@ impl Marcher {
             window: sim.chart.window,
             size,
         };
+        quad.chart.check_hold(sim.chart.lz_star)?;
         let decode_key = sim.clone();
         Ok(Self {
             quad,

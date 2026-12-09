@@ -39,6 +39,7 @@ fn sim(rule: EscapeRule, stop: bool, t: f64) -> SimConfig {
             window: Window::SQUARE,
             id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane: Plane {
             z0: axis(2, 1.0),

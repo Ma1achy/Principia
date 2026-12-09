@@ -134,6 +134,7 @@ fn affine(plane: &Plane) -> PathView {
             window: Window::SQUARE,
             id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane: plane.clone(),
         slice: Slice {

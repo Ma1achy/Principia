@@ -38,6 +38,7 @@ use kernel::stage::decode::{
 };
 use kernel::stage::encode::{self as encode_stage, EncodeOut};
 
+use crate::chart_validate::validate_holds;
 use crate::compute::{pipeline, ComputeError, ComputeKernel, ComputeShader};
 use crate::contract::fast_math::{FastMath, StageMode};
 use crate::contract::sim_config::{KernelVariant, SimConfig};
@@ -297,11 +298,24 @@ impl<V: DecodeVariant> DecodeStage<V> {
         e_star: Option<f32>,
         uv: &[[f32; 2]],
     ) -> Result<Words, ComputeError> {
-        let uniforms = DecodeUniforms {
-            chart: chart.uniform(),
-            flags: [flags, 0, 0, 0].into(),
-            energy: stage::energy(e_star),
-        };
+        self.dispatch_held(device, queue, chart, flags, e_star, None, uv)
+    }
+
+    /// [`DecodeStage::dispatch_with`] with `L_z` held at `lz_star` too (`None` off): the holds' row is
+    /// `kernel::stage::decode::hold`'s, so the target the CPU's [`decode_held_with`] reads is the one the kernel reads,
+    /// as the same f32 bits.
+    #[allow(clippy::too_many_arguments)]
+    pub fn dispatch_held(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        chart: &V::Chart,
+        flags: u32,
+        e_star: Option<f32>,
+        lz_star: Option<f32>,
+        uv: &[[f32; 2]],
+    ) -> Result<Words, ComputeError> {
+        let uniforms = held_uniforms(chart, flags, e_star, lz_star);
         self.dispatch_uniforms(device, queue, &uniforms, uv)
     }
 
@@ -440,13 +454,36 @@ impl<V: DecodeVariant> DecodeStage<V> {
         e_star: Option<f32>,
         uv: &[[f32; 2]],
     ) -> Result<Vec<DecodeOut<f32>>, ComputeError> {
+        self.run_held(device, queue, chart, mode, e_star, None, uv)
+    }
+
+    /// [`DecodeStage::run_with`] with `L_z` held at `lz_star` too (`None` off).
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_held(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        chart: &V::Chart,
+        mode: DecodeMode,
+        e_star: Option<f32>,
+        lz_star: Option<f32>,
+        uv: &[[f32; 2]],
+    ) -> Result<Vec<DecodeOut<f32>>, ComputeError> {
         if mode != DecodeMode::Full {
             return Err(ComputeError(
                 "DECODE_MODE linearised: the linearised decoder lands in M6 (deep_zoom §2; REQ-DEC-033)"
                     .to_owned(),
             ));
         }
-        let words = self.dispatch_with(device, queue, chart, stage::flags(mode), e_star, uv)?;
+        let words = self.dispatch_held(
+            device,
+            queue,
+            chart,
+            stage::flags(mode),
+            e_star,
+            lz_star,
+            uv,
+        )?;
         (0..uv.len())
             .map(|i| {
                 let degenerate = stage::untag(words.tags[i]).map_err(|w| {
@@ -936,4 +973,48 @@ where
         )));
     }
     Ok(stage::sample_with::<C, S, f64>(chart, uv[0], uv[1], e_star))
+}
+
+/// [`decode_only_with`] with `L_z` held at `lz_star` too (`None` off), where the chart leaves it free
+/// (`kernel::chart::Chart::lz_hold`): `kernel::stage::decode::sample_held`, which is `η_E`'s result bit for bit where
+/// `lz_star` is `None`. The view is validated first ([`crate::chart_validate::validate_holds`]), so a chart with `L_z` as
+/// an axis refuses a hold and the decode never silently ignores one. `lz_star` is the dispatch's value widened:
+/// [`DecodeStage::dispatch_held`] reads its f32 bits.
+pub fn decode_held_with<C, S>(
+    chart: &C,
+    uv: [f64; 2],
+    sim_key: &SimConfig,
+    e_star: Option<f64>,
+    lz_star: Option<f64>,
+) -> Result<DecodeOut<f64>, ComputeError>
+where
+    C: ChartDecode,
+    S: Selection,
+    f64: From<C::Param>,
+{
+    if sim_key.kernel_variant != KernelVariant::Physics {
+        return Err(ComputeError(format!(
+            "kernel variant {:?}: only the physics kernel decodes",
+            sim_key.kernel_variant
+        )));
+    }
+    validate_holds(chart, e_star, lz_star).map_err(|r| ComputeError(r.to_string()))?;
+    Ok(stage::sample_held::<C, S, f64>(
+        chart, uv[0], uv[1], e_star, lz_star,
+    ))
+}
+
+/// The decode stage's uniform for `chart` under `flags` and the holds `e_star`, `lz_star`: the row
+/// `kernel::stage::decode::hold` writes, the one place the engine builds it.
+pub fn held_uniforms<C: UniformChart>(
+    chart: &C,
+    flags: u32,
+    e_star: Option<f32>,
+    lz_star: Option<f32>,
+) -> DecodeUniforms {
+    DecodeUniforms {
+        chart: chart.uniform(),
+        flags: [flags, 0, 0, 0].into(),
+        energy: stage::hold(e_star, lz_star),
+    }
 }

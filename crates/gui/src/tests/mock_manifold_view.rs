@@ -81,6 +81,7 @@ fn one_setfield_moving(out: &Out, plane: &Plane, what: &str) {
         | SimField::Integrator(_)
         | SimField::Links(_)
         | SimField::Window(_)
+        | SimField::Chart(_)
         | SimField::SliceFrame { .. } => {
             unreachable!("sim_field passes z₀ and the basis only")
         }
@@ -3216,6 +3217,7 @@ mod view_values {
                 window: engine::contract::sim_config::Window::SQUARE,
                 id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.1; 8],

@@ -43,6 +43,12 @@ pub fn outcome() -> Result<StainGraph, GraphError> {
     library_graph(Section::Production, "outcome")
 }
 
+/// The outcome × `t_end` stain: the sample's class, the escaper's body included, over the time its march ended
+/// ([`crate::outcome_presets::STAIN`]).
+pub fn outcome_t_end() -> Result<StainGraph, GraphError> {
+    library_graph(Section::Production, crate::outcome_presets::STAIN)
+}
+
 /// The graph of the library preset `id` of `section`, from its file.
 fn library_graph(section: Section, id: &str) -> Result<StainGraph, GraphError> {
     preset::graph(section, id)

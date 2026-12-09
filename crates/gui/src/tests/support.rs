@@ -42,6 +42,7 @@ pub fn state(t: f64) -> (SimConfig, RenderState) {
             window: Window::SQUARE,
             id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane: Plane {
             z0: [0.0; 8],

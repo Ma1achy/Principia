@@ -800,6 +800,7 @@ fn sim() -> SimConfig {
             window: Window::SQUARE,
             id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane: Plane {
             z0: [0.0; 8],
@@ -1864,6 +1865,7 @@ fn value(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
                 window: Window::SQUARE,
                 id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.0; 8],

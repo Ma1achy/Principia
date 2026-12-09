@@ -26,6 +26,7 @@ fn store(t: f64) -> StateStore {
                 window: Window::SQUARE,
                 id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.0; 8],
@@ -1518,6 +1519,7 @@ mod conformance_cases {
                 window: crate::contract::sim_config::Window::SQUARE,
                 id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.0; 8],
@@ -1670,8 +1672,8 @@ mod conformance_cases {
         integrator: Integrator,
         stain_graph: StainGraph,
         debug_view: bool,
+        chart: Chart,
         time_axis: Option<crate::contract::render_state::TimeAxisSpec>,
-        window: crate::contract::sim_config::Window,
         frame: crate::contract::sim_config::SliceFrame,
         undo: Vec<Vec<(Edit, Edit)>>,
         redo: Vec<Vec<(Edit, Edit)>>,
@@ -1697,8 +1699,8 @@ mod conformance_cases {
                 integrator: sim().integrator,
                 stain_graph: StainGraph::new(),
                 debug_view: false,
+                chart: sim().chart,
                 time_axis: None,
-                window: sim().chart.window,
                 frame: sim().slice.frame,
                 undo: Vec::new(),
                 redo: Vec::new(),
@@ -1726,9 +1728,14 @@ mod conformance_cases {
                     &mut self.lock,
                     lock.clone(),
                 ))),
-                Edit::Sim(SimField::Window(w)) => {
-                    Edit::Sim(SimField::Window(std::mem::replace(&mut self.window, *w)))
-                }
+                Edit::Sim(SimField::Window(w)) => Edit::Sim(SimField::Window(std::mem::replace(
+                    &mut self.chart.window,
+                    *w,
+                ))),
+                Edit::Sim(SimField::Chart(c)) => Edit::Sim(SimField::Chart(std::mem::replace(
+                    &mut self.chart,
+                    c.clone(),
+                ))),
                 Edit::Render(RenderField::Overlays(o)) => Edit::Render(RenderField::Overlays(
                     std::mem::replace(&mut self.overlays, o.clone()),
                 )),
@@ -1948,11 +1955,7 @@ mod conformance_cases {
                     links: self.links.clone(),
                     escape: self.escape.clone(),
                     integrator: self.integrator,
-                    chart: Chart {
-                        window: self.window,
-                        id: Default::default(),
-                        mapping: Default::default(),
-                    },
+                    chart: self.chart.clone(),
                     slice: Slice { frame: self.frame },
                     ..sim()
                 },
@@ -2369,6 +2372,7 @@ mod horizon_conformance {
                 window: crate::contract::sim_config::Window::SQUARE,
                 id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.25; 8],
@@ -2651,6 +2655,7 @@ mod stain_graph_conformance {
                 window: crate::contract::sim_config::Window::SQUARE,
                 id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: ZERO,
@@ -3102,6 +3107,7 @@ mod drag_conformance {
                 window: crate::contract::sim_config::Window::SQUARE,
                 id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.0; 8],

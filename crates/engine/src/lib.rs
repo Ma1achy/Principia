@@ -237,6 +237,8 @@ pub mod variants;
 // module itself, whose links resolve there.
 pub mod first_slice;
 
+pub mod outcome_presets;
+
 /// The flat grid: layer 0's quads, their records and slots, and the survey's dispatch on the GPU.
 pub mod flat_grid;
 
