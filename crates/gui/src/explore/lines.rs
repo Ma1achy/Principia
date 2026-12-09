@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use eframe::egui::{self, Color32, FontId, Mesh, Pos2, Rect, Vec2};
 use engine::render::colour::space::linear_to_srgb;
 use engine::render::lines::axes::{
-    build as build_axes, major_values, AxesDrawing, Preset, TickText,
+    build as build_axes, major_values, AxesDrawing, Preset, Scale, TickText,
 };
 use engine::render::lines::contour::{extract, levels, Grid};
 use engine::render::lines::draw::{build, Drawing, Request};
@@ -509,10 +509,10 @@ pub fn paint_figure(
 }
 
 /// The axes' lines and labels for the figure at `figure` (points, y down) whose axes read `ranges`.
-pub fn axes_drawing(state: &LinesState, figure: Rect, axes: &[Axis; 2]) -> AxesDrawing {
+pub fn axes_drawing(state: &LinesState, figure: Rect, scales: &[Vec<Scale>; 4]) -> AxesDrawing {
     build_axes(
         &state.axes,
-        [[axes[0].low, axes[0].high], [axes[1].low, axes[1].high]],
+        scales,
         [
             f64::from(figure.min.x),
             f64::from(figure.min.y),
@@ -524,11 +524,16 @@ pub fn axes_drawing(state: &LinesState, figure: Rect, axes: &[Axis; 2]) -> AxesD
 }
 
 /// Draws the axes round `figure`: ticks and the frame as lines, the labels in the mono face.
-pub fn paint_axes(state: &LinesState, painter: &egui::Painter, figure: Rect, axes: &[Axis; 2]) {
+pub fn paint_axes(
+    state: &LinesState,
+    painter: &egui::Painter,
+    figure: Rect,
+    scales: &[Vec<Scale>; 4],
+) {
     if !state.visible || state.axes.ends_only {
         return;
     }
-    let drawing = axes_drawing(state, figure, axes);
+    let drawing = axes_drawing(state, figure, scales);
     let lines = build(
         &drawing.requests,
         &Func(|_| [0.0; 3]),
@@ -560,7 +565,8 @@ fn paint_tick_text(painter: &egui::Painter, t: &TickText, within: Rect) {
     if !within.contains_rect(Rect::from_center_size(centre, size)) {
         return;
     }
-    let c = |rgb: [u8; 3]| Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+    let alpha = (t.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    let c = |rgb: [u8; 3]| Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], alpha);
     paint_text(
         painter,
         &t.text,

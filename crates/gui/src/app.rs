@@ -1184,9 +1184,14 @@ impl<S: EngineSide> App<S> {
         let span = layout.span(true);
         let sim = &self.snapshot.sim;
         let ticks = self.lines.visible && !self.lines.axes.ends_only;
+        let figure_axes = self.figure_axes(canvas, span);
         if !ticks {
-            explore::axis_labels::show(ui, layout.axis_x, layout.axis_y, canvas, &sim.plane, span);
+            let labels = figure_axes
+                .labels()
+                .unwrap_or_else(|| explore::axis_labels::axes_over(&sim.plane, span));
+            explore::axis_labels::show(ui, layout.axis_x, layout.axis_y, canvas, &labels);
         }
+        explore::axis_labels::hover(ui, layout.axis_x, layout.axis_y, canvas, &figure_axes);
         let chart = explore::manifold_view::View::read(sim).name();
         let off = !engine::contract::links::off_default(&sim.links).is_empty();
         let text = explore::badge::text(&chart, &sim.links);
@@ -1194,9 +1199,13 @@ impl<S: EngineSide> App<S> {
         explore::badge::show(ui, layout.header, &text, off, tooltip);
         if ticks {
             // The strips' share of the ticks; the figure's layer draws the share over the figure.
-            let axes = explore::axis_labels::axes_over(&sim.plane, span);
             for strip in [layout.axis_x, layout.axis_y] {
-                explore::lines::paint_axes(&self.lines, &ui.painter_at(strip), canvas, &axes);
+                explore::lines::paint_axes(
+                    &self.lines,
+                    &ui.painter_at(strip),
+                    canvas,
+                    &figure_axes.scales,
+                );
             }
         }
         // The splitters' handles, after the panels, so they take the pointer at the boundaries; a double-click resets
@@ -1371,6 +1380,22 @@ impl<S: EngineSide> App<S> {
             self.view.focus.path = tree.window_landing(windows::console::WINDOW);
             self.view.focus.mode = KeyMode::Navigation;
         }
+    }
+
+    /// The computed axes of the figure at `figure` showing `span`: the chart is the latent one until a chart switch or a
+    /// blend puts another in the view's place ([`explore::axis_labels::FigureChart`]).
+    fn figure_axes(&self, figure: egui::Rect, span: [f64; 4]) -> explore::axis_labels::FigureAxes {
+        use engine::render::lines::model::Major;
+        let min_px = match self.lines.axes.major.which {
+            Major::Auto(px) => px,
+            _ => 56.0,
+        };
+        explore::axis_labels::FigureAxes::compute(
+            &explore::axis_labels::FigureChart::latent(&self.snapshot.sim.plane),
+            span,
+            [f64::from(figure.width()), f64::from(figure.height())],
+            min_px,
+        )
     }
 
     /// The figure's canvas as it shows: `canvas`, less what an open console covers (R-463 K2). The figure and its marks
@@ -2012,8 +2037,8 @@ impl<S: EngineSide> App<S> {
         // The part of the ticks that lies over the figure (inside, across and framed ticks and inside labels) goes on
         // the figure's layer, above its lines; the rest, in the strips beside it, is the panel's (see `show`).
         if shown && self.lines.visible && !self.lines.axes.ends_only {
-            let axes = explore::axis_labels::axes_over(&self.snapshot.sim.plane, drawn.span);
-            explore::lines::paint_axes(&self.lines, &painter, layout.figure, &axes);
+            let axes = self.figure_axes(layout.figure, drawn.span);
+            explore::lines::paint_axes(&self.lines, &painter, layout.figure, &axes.scales);
         }
         if self.is_open(Window::Measure) {
             self.dimension.paint(&painter, layout.field);
