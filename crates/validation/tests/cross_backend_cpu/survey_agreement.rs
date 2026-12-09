@@ -459,9 +459,11 @@ fn zz_scan() {
     for cy in 0..4 {
         for cx in 0..4 {
             let mut sim = zero_view(HORIZON);
+            let (ox, oy) = [(0.0, 0.0), (0.0, 0.75)][cy % 2];
+            let _ = (ox, oy);
             sim.chart.window = Window {
-                centre: [(cx as f64 + 0.5) / 4.0, (cy as f64 + 0.5) / 4.0],
-                half: [0.125, 0.125],
+                centre: [0.03 + cx as f64 * 0.06, if cy < 2 { 0.03 + cy as f64 * 0.06 } else { 0.97 - (cy - 2) as f64 * 0.06 }],
+                half: [0.03, 0.03],
             };
             let planes = run(&lanes, &sim, [8, 8], 8, CALL).expect("survey");
             let unstable = (0..64)
