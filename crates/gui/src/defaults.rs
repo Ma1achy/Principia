@@ -36,6 +36,7 @@ pub fn state(t: f64, stain_graph: StainGraph) -> (SimConfig, RenderState) {
         SimConfig {
             chart: Chart {
                 window: Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {
@@ -65,6 +66,7 @@ pub fn state(t: f64, stain_graph: StainGraph) -> (SimConfig, RenderState) {
             playhead: Playhead { t },
             hover: Hover::default(),
             debug_view: false,
+            time_axis: None,
         },
     )
 }

@@ -60,7 +60,7 @@ use kernel::chart::mixed::{Coordinate, Quantity};
 use kernel::chart::LzHold;
 use kernel::chart::{
     BlockTouch, Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Constraint, EuclidPlane,
-    InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, ShapeSphere, ValidationResult,
+    InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, ShapeSphere, ThirdBody, ValidationResult,
 };
 use kernel::decode::descriptor::describe;
 use kernel::decode::energy_norm::Outcome;
@@ -112,6 +112,7 @@ impl<P: Copy> Fill for InvariantLE<P> {}
 impl<P: Copy> Fill for InvariantLK<P> {}
 impl<P: Copy> Fill for MassSimplex<P> where f64: From<P> {}
 impl<H: Quantity, V: Quantity, P: Copy> Fill for Mixed<H, V, P> where f64: From<P> {}
+impl<P: Copy> Fill for ThirdBody<P> where f64: From<P> {}
 
 macro_rules! burrau_fill {
     ($($chart:ident),*) => {$(

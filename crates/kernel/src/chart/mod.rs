@@ -130,7 +130,7 @@ use spirv_std::num_traits::FloatConst;
 /// saved and new tilts.
 ///
 /// [`BodyPlane`] (today's slice) is a `Φ` outside the `Chart` trait, so not here (`body_plane`'s note).
-pub const REGISTRY: [&str; 11] = [
+pub const REGISTRY: [&str; 12] = [
     "Latent",
     "ShapeSphere",
     "Burrau",
@@ -142,6 +142,7 @@ pub const REGISTRY: [&str; 11] = [
     "InvariantLK",
     "MassSimplex",
     "Mixed",
+    "ThirdBody",
 ];
 
 /// What `Φ` hands the shared decoder (chart_reference §5.1: `ChartOut` is whatever `D` consumes). The latent chart

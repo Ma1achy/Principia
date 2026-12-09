@@ -192,8 +192,14 @@ pub fn trace(key: &HoverKey, stop: &dyn Fn() -> bool) -> Result<Trace, HoverErro
     }
     let i = y * w + x;
     let marcher = Marcher::new(&key.sim, key.size, false)?;
+    // The trace places states on the latent chart only; a key naming another chart is refused, not placed wrongly.
+    let chart = marcher.chart().latent().ok_or_else(|| {
+        HoverError::Field(FieldError::Decode(
+            "the hover trace places states on the latent chart only".into(),
+        ))
+    })?;
     let mut watch = Watch {
-        chart: marcher.chart(),
+        chart,
         budget: key.budget,
         stop,
         cut: Cell::new(false),
@@ -225,7 +231,7 @@ pub fn trace(key: &HoverKey, stop: &dyn Fn() -> bool) -> Result<Trace, HoverErro
     if t0(&ic64, decoded.degenerate, &march.radius).state != STATE_DECODE_FAILED {
         (bound.march64)(&ic64, &march, &mut collect);
     }
-    let line = path::line(marcher.chart(), &collect.vertices, key.gap, key.view);
+    let line = path::line(chart, &collect.vertices, key.gap, key.view);
     let boundaries: Vec<&Vertex> = collect.vertices.iter().filter(|v| v.t.is_some()).collect();
     let times: Vec<f64> = boundaries.iter().filter_map(|v| v.t).collect();
     let states: Vec<Ic<f64>> = boundaries.iter().map(|v| path::ic_of(&v.state)).collect();

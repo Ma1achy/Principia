@@ -265,6 +265,12 @@ pub fn figure(
                         modifiers,
                         ..
                     } => match key {
+                        // Ctrl with + or − is time's zoom on a time-axis chart (`TimeAxis::zoom_route`), never the plane's.
+                        Key::Plus | Key::Equals | Key::Minus
+                            if crate::explore::time_mode::is_time_zoom(*modifiers) =>
+                        {
+                            None
+                        }
                         Key::Plus | Key::Equals => Some((1.0, *modifiers)),
                         Key::Minus => Some((-1.0, *modifiers)),
                         _ => None,

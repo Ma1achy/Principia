@@ -32,6 +32,7 @@ pub fn sim_of(plane: &Plane) -> SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane: plane.clone(),

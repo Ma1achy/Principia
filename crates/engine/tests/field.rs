@@ -462,3 +462,195 @@ negative_control!(
         Window::SQUARE
     )
 );
+
+// ----- the free-fall plane: the live field decoding the third-body chart -----
+//
+// **Criteria, written before the first run.**
+// - `free_fall_start_collisions`: at equal masses, the pixel `(−½, 0)` (body 2 on body 0) and the pixel `(+½, 0)` (body 2
+//   on body 1) are each labelled `collision` by the field's dispatch-time pass, at pairs 1 and 0, the pairs opposite
+//   the bodies not in them (`kernel/tests/collision.rs`); the pixel `(−½ + 10⁻², 0)` is not a start collision.
+// - `free_fall_decodes_finite`: every sample of a 32 × 32 field over `[−1.5, 1.5]²` decodes to a finite IC, undegenerate.
+// - `free_fall_ring`: the ring is the radius past which bodies 0 and 1 start within `r_coll`. At I = 1 their
+//   separation is `1/ℓ` with `ℓ² = μ_ρ + μ_λ|w|²`, so the ring is `|w|_ring = √((1/r_coll² − μ_ρ)/μ_λ)` from the key's
+//   own `r_coll²`; the pixel at `1.01·|w|_ring` is pair 2's collision at `t = 0` and the field's outcome, the pixel at
+//   `0.99·|w|_ring` is not a start collision (the field's own march runs it), and the radius where the label flips, found by bisection on the field's
+//   own decode and pass, is `|w|_ring` within 10⁻⁴ relative (f32 positions of separation 10⁻³ carry 6·10⁻⁵; measured 4·10⁻⁵ at most).
+//   Controls: the inside pixel asserted a start collision fails.
+
+use engine::contract::sim_config::{ChartId, SimConfig};
+use engine::field::Marcher;
+use kernel::detect::t0::t0;
+
+/// The free-fall plane of the mass ratio `m`, one sample at `(ξ, η) = at`, horizon 13.
+fn free_fall(m: [f64; 3], at: [f64; 2]) -> SimConfig {
+    let mut sim = sim_at(13.0);
+    sim.chart.id = ChartId::third_body(m).expect("positive masses");
+    sim.chart.window = Window {
+        centre: at,
+        half: [0.0; 2],
+    };
+    sim
+}
+
+/// The dispatch-time label of the single sample of `sim`, as the field's pass gives it.
+fn start_label(sim: &SimConfig) -> kernel::detect::t0::T0 {
+    let marcher = Marcher::new(sim, [1, 1], false).expect("the march");
+    let out = marcher.decoded(0).expect("the decode");
+    let ic = engine::first_slice::narrow(&out.ic);
+    t0(&ic, out.degenerate, &radius())
+}
+
+fn is_start_collision(sim: &SimConfig, pair: u32) -> bool {
+    let l = start_label(sim);
+    l.state == STATE_COLLISION && l.detail == pair
+}
+
+/// Whether the field's own march settled the single sample at dispatch, with no march (`Marcher::carrying` gives no
+/// carried buffer), and the outcome it reported.
+fn settled_at_dispatch(sim: &SimConfig) -> (bool, Outcome) {
+    let marcher = Marcher::new(sim, [1, 1], false).expect("the march");
+    let (outcome, _, end) = marcher.carrying(0, 0).expect("a sample");
+    (end.is_none(), outcome)
+}
+
+fn check_start_collision(sim: &SimConfig, pair: u32) {
+    assert!(
+        is_start_collision(sim, pair),
+        "the pixel is not a pair {pair} collision at t = 0: {:?}",
+        start_label(sim)
+    );
+}
+
+#[test]
+fn free_fall_start_collisions() {
+    let eq = [1.0; 3];
+    check_start_collision(&free_fall(eq, [-0.5, 0.0]), 1);
+    check_start_collision(&free_fall(eq, [0.5, 0.0]), 0);
+    // The field reports it as its outcome, with no march.
+    let marcher = Marcher::new(&free_fall(eq, [-0.5, 0.0]), [1, 1], false).expect("the march");
+    assert_eq!(
+        marcher.sample(0).expect("a sample").0,
+        Outcome {
+            state: STATE_COLLISION,
+            detail: 1
+        }
+    );
+    assert!(
+        !is_start_collision(&free_fall(eq, [-0.49, 0.0]), 1),
+        "a pixel 10⁻² from the collision is a start collision"
+    );
+}
+
+negative_control!(
+    free_fall_start_collisions,
+    "a pixel 10⁻² from the 0–2 collision asserted a start collision",
+    expected = "the pixel is not a pair 1 collision at t = 0",
+    check_start_collision(&free_fall([1.0; 3], [-0.49, 0.0]), 1)
+);
+
+fn check_finite(ic: &Ic<f64>) {
+    let all =
+        ic.m.iter()
+            .chain(ic.r.iter().flatten())
+            .chain(ic.p.iter().flatten());
+    assert!(
+        all.into_iter().all(|x| x.is_finite()),
+        "a non-finite decode"
+    );
+}
+
+#[test]
+fn free_fall_decodes_finite() {
+    for m in [[1.0; 3], [3.0, 4.0, 5.0]] {
+        let mut sim = free_fall(m, [0.0, 0.0]);
+        sim.chart.window.half = [1.5, 1.5];
+        let marcher = Marcher::new(&sim, [32, 32], false).expect("the march");
+        for i in 0..marcher.len() {
+            let out = marcher.decoded(i).expect("the decode");
+            check_finite(&out.ic);
+            assert!(out.degenerate.is_none(), "sample {i} is degenerate");
+        }
+    }
+}
+
+negative_control!(
+    free_fall_decodes_finite,
+    "a decode with a NaN position",
+    expected = "a non-finite decode",
+    {
+        let mut ic = Marcher::new(&free_fall([1.0; 3], [0.1, 0.2]), [1, 1], false)
+            .expect("the march")
+            .decoded(0)
+            .expect("the decode")
+            .ic;
+        ic.r[1][0] = f64::NAN;
+        check_finite(&ic);
+    }
+);
+
+/// The `|w|` at which bodies 0 and 1 start `r_coll` apart under the masses `m` (a ratio): the module's note.
+fn ring_radius(m: [f64; 3]) -> f64 {
+    let t = m[0] + m[1] + m[2];
+    let [m0, m1, m2] = m.map(|x| x / t);
+    let (mu_rho, mu_lambda) = (m0 * m1 / (m0 + m1), m2 * (m0 + m1));
+    let r2 = f64::from(radius().squared());
+    ((1.0 / r2 - mu_rho) / mu_lambda).sqrt()
+}
+
+/// The pixel at distance `w` along `v = 0` from the inner pair's centre of mass, which sits `δ` along `ξ`.
+fn at_w(m: [f64; 3], w: f64) -> [f64; 2] {
+    let delta = (m[1] - m[0]) / (2.0 * (m[0] + m[1]));
+    [delta + w, 0.0]
+}
+
+fn check_ring(m: [f64; 3], inside: bool) {
+    let ring = ring_radius(m);
+    let factor = if inside { 0.99 } else { 1.01 };
+    let sim = free_fall(m, at_w(m, factor * ring));
+    check_start_collision(&sim, 2);
+    // The field's own march reports it from the dispatch-time pass: settled before a step, as pair 2's collision.
+    let (settled, outcome) = settled_at_dispatch(&sim);
+    assert!(
+        settled && outcome == PAIR_2,
+        "the pixel is not a pair 2 collision at t = 0 in the field: settled {settled}, {outcome:?}"
+    );
+}
+
+#[test]
+fn free_fall_ring() {
+    for m in [[1.0; 3], [3.0, 4.0, 5.0]] {
+        let ring = ring_radius(m);
+        check_ring(m, false);
+        let inside = free_fall(m, at_w(m, 0.99 * ring));
+        assert!(
+            !is_start_collision(&inside, 2),
+            "a pixel inside the ring is a start collision at {m:?}"
+        );
+        assert!(
+            !settled_at_dispatch(&inside).0,
+            "a pixel inside the ring is settled with no march at {m:?}"
+        );
+        // The measured ring: the flip of the field's own label, between half and twice the closed form.
+        let (mut lo, mut hi) = (0.5 * ring, 2.0 * ring);
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            match is_start_collision(&free_fall(m, at_w(m, mid)), 2) {
+                true => hi = mid,
+                false => lo = mid,
+            }
+        }
+        let measured = 0.5 * (lo + hi);
+        println!("free_fall_ring {m:?}: closed form {ring:.4}, measured {measured:.4}");
+        assert!(
+            (measured - ring).abs() <= 1e-4 * ring,
+            "the ring is at {measured}, not the closed form's {ring}"
+        );
+    }
+}
+
+negative_control!(
+    free_fall_ring,
+    "the pixel just inside the ring asserted a start collision",
+    expected = "the pixel is not a pair 2 collision at t = 0",
+    check_ring([1.0; 3], true)
+);

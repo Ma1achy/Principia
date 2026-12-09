@@ -749,6 +749,7 @@ pub fn show(
     keys: &mut Keys<'_>,
     draft: &mut Draft,
     horizon: &Horizon,
+    time_axis: Option<&crate::explore::time_mode::TimeAxis>,
     edits: &mut Vec<SetField>,
 ) {
     let dt = ui.input(|i| i.stable_dt).min(0.25);
@@ -757,7 +758,19 @@ pub fn show(
         ui.ctx().request_repaint();
     }
     section(ui, keys, INTEGRATION, "Integration", |ui, keys| {
-        integration(ui, keys, draft, horizon, edits)
+        integration(ui, keys, draft, horizon, edits);
+        // The horizon row of a time-axis chart: `T` stays the top of the axis, and the window and warp sit beside it.
+        if let Some(t) = time_axis {
+            ui.label(RichText::new(t.horizon_row()).monospace());
+            ui.label(
+                RichText::new(format!(
+                    "regularised: one boundary is Δ_sync, the finest row; strip reads {}",
+                    t.strip()
+                ))
+                .small()
+                .weak(),
+            );
+        }
     });
     section(ui, keys, ESCAPE, "Escape", |ui, keys| {
         if let Some(r) = selector(ui, keys, "rule", &ESCAPE_RULES, draft.escape.rule) {

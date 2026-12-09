@@ -798,6 +798,7 @@ fn sim() -> SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane: Plane {
@@ -830,6 +831,7 @@ fn render(graph: StainGraph) -> RenderState {
         playhead: Playhead { t: 0.0 },
         hover: Hover::default(),
         debug_view: false,
+        time_axis: None,
     }
 }
 
@@ -1860,6 +1862,7 @@ fn value(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         SimConfig {
             chart: Chart {
                 window: Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {
@@ -1892,6 +1895,7 @@ fn value(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
             playhead: Playhead { t: 0.0 },
             hover: Hover::default(),
             debug_view: false,
+            time_axis: None,
         }
     }
 

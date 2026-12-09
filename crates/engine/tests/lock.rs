@@ -73,6 +73,7 @@ fn sim(plane: Plane) -> SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane,
@@ -103,6 +104,7 @@ fn store(sim: SimConfig) -> StateStore {
             palette: Palette {},
             playhead: Playhead { t: 0.0 },
             debug_view: false,
+            time_axis: None,
         },
     )
 }
@@ -1791,6 +1793,7 @@ mod lock_checks {
         SimConfig {
             chart: Chart {
                 window: engine::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane,
@@ -1824,6 +1827,7 @@ mod lock_checks {
                 palette: Palette {},
                 playhead: Playhead { t: 0.0 },
                 debug_view: false,
+                time_axis: None,
             },
         )
     }

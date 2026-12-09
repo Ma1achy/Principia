@@ -46,7 +46,6 @@ use kernel::chart::Latent;
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::driver::carried::Carried;
-use kernel::generated::links::Defaults;
 use kernel::occupant::State;
 use kernel::regularisation::heggie::{HgAdvanced, HgParams, DEFAULT_TIME};
 use kernel::regularisation::sync::{boundary_at_or_before, delta_sync};
@@ -54,9 +53,9 @@ use kernel::stage::decode::DecodeOut;
 use render::colour::outcome::{shown, Shown, Swatch, K, SWATCHES};
 
 use crate::contract::sim_config::SimConfig;
-use crate::decode_dispatch::decode_only_with;
 use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 
+pub mod chart;
 pub mod dispatch;
 pub mod ensemble;
 pub mod error;
@@ -500,7 +499,7 @@ impl Cpu {
 /// the samples in a schedule of its own (the browser's, which has no worker threads and must keep its page
 /// responsive). [`Cpu`]'s records are these, bit for bit, in whatever order they are asked for.
 pub struct Marcher {
-    quad: Quad<Latent<f32>>,
+    quad: Quad<chart::Held>,
     decode_key: SimConfig,
     key: MarchKey,
     rule: crate::contract::sim_config::EscapeRule,
@@ -519,14 +518,11 @@ impl Marcher {
         let occupant = occupant::bind(sim.integrator)?;
         let grid = record::Grid::of(occupant.own_sampling, &key, sim.horizon.t);
         let quad = Quad {
-            chart: latent(sim),
+            chart: chart::Held::of(sim)?,
             window: sim.chart.window,
             size,
         };
-        let decode_key = SimConfig {
-            kernel_variant: sim.kernel_variant,
-            ..quad.sim_key()
-        };
+        let decode_key = sim.clone();
         Ok(Self {
             quad,
             decode_key,
@@ -614,13 +610,10 @@ impl Marcher {
 
     /// Copy `copy` of sample `i`'s decode at f64, the IC the field narrows and marches.
     fn decoded_copy(&self, i: usize, copy: u32) -> Result<DecodeOut<f64>, FieldError> {
-        decode_only_with::<Latent<f32>, Defaults>(
-            &self.quad.chart,
-            ensemble::point(&self.quad, i, copy),
-            &self.decode_key,
-            None,
-        )
-        .map_err(|e| FieldError::Decode(e.0))
+        use chart::Decode;
+        self.quad
+            .chart
+            .decode(ensemble::point(&self.quad, i, copy), &self.decode_key)
     }
 
     /// Sample `i`'s decode at f64: the IC the field marches, widened from the f32 it narrows to.
@@ -633,8 +626,8 @@ impl Marcher {
         ensemble::point(&self.quad, i, 0)
     }
 
-    /// The latent chart the field decodes, at f32.
-    pub fn chart(&self) -> &Latent<f32> {
+    /// The chart the field decodes, at f32.
+    pub fn chart(&self) -> &chart::Held {
         &self.quad.chart
     }
 

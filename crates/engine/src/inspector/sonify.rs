@@ -69,6 +69,11 @@ impl Run {
     /// The run of the IC under the figure point `at`, `(s, t)` in the sim key's window: decoded at f64 from the chart
     /// the field is computed with, then marched as [`Run::of_ic`].
     pub fn at(sim: &SimConfig, at: [f64; 2]) -> Result<Self, ComputeError> {
+        if !matches!(sim.chart.id, crate::contract::sim_config::ChartId::Latent) {
+            return Err(ComputeError(
+                "the run is decoded from the latent chart only".into(),
+            ));
+        }
         let uv = sim.chart.window.at(at[0], at[1]);
         let out = decode_only::<Latent<f32>, Defaults>(&latent(sim), uv, sim)?;
         let key = march_key(sim)?;

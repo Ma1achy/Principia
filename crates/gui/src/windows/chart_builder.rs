@@ -77,6 +77,8 @@ pub struct AxisIds {
     pub heading: &'static str,
     /// The kinds, in [`KINDS`]' order.
     pub kinds: [ScopeId; 3],
+    /// Its Time button, beside the kinds: offered once per chart.
+    pub time: ScopeId,
     /// The components, in [`AXES`]' order.
     pub components: [ScopeId; LATENT_DIM],
     /// Normalise.
@@ -89,6 +91,7 @@ pub const AXIS_IDS: [AxisIds; 2] = [
         section: HORIZONTAL,
         heading: "Horizontal · q₁",
         kinds: ["cb_h_latent", "cb_h_physical", "cb_h_burrau"],
+        time: "cb_h_time",
         components: [
             "cb_h_0", "cb_h_1", "cb_h_2", "cb_h_3", "cb_h_4", "cb_h_5", "cb_h_6", "cb_h_7",
         ],
@@ -98,6 +101,7 @@ pub const AXIS_IDS: [AxisIds; 2] = [
         section: VERTICAL,
         heading: "Vertical · q₂",
         kinds: ["cb_v_latent", "cb_v_physical", "cb_v_burrau"],
+        time: "cb_v_time",
         components: [
             "cb_v_0", "cb_v_1", "cb_v_2", "cb_v_3", "cb_v_4", "cb_v_5", "cb_v_6", "cb_v_7",
         ],
@@ -182,6 +186,8 @@ pub struct Draft {
     pub previews: Option<[Rect; 2]>,
     /// A note from the last Apply, if it applied nothing.
     pub note: Option<&'static str>,
+    /// The screen axis whose Time button was clicked this frame: the app enters the time axis there, or leaves it.
+    pub time_click: Option<engine::time_coordinate::Axis>,
 }
 
 impl Default for Draft {
@@ -193,6 +199,7 @@ impl Default for Draft {
             preset: Some(0),
             previews: None,
             note: None,
+            time_click: None,
         }
     }
 }
@@ -299,6 +306,7 @@ pub fn register(tree: &mut ScopeTree) {
         for (id, (_, label)) in a.kinds.iter().zip(KINDS) {
             tree.register(Some(a.section), Scope::control(id, label));
         }
+        tree.register(Some(a.section), Scope::control(a.time, "Time"));
         for (id, label) in a.components.iter().zip(AXES) {
             tree.register(Some(a.section), Scope::value(id, label, StepKind::Bounded));
         }
@@ -326,6 +334,14 @@ pub fn activate(id: &str, draft: &mut Draft, plane: &Plane, edits: &mut Vec<SetF
         }
         if id == ids.normalise {
             draft.q[a] = unit(&draft.q[a]);
+            return;
+        }
+        if id == ids.time {
+            draft.time_click = Some(if a == 0 {
+                engine::time_coordinate::Axis::Horizontal
+            } else {
+                engine::time_coordinate::Axis::Vertical
+            });
             return;
         }
     }
@@ -465,6 +481,8 @@ pub struct View<'a> {
     pub quick: Option<(Arc<dyn Canvas>, wgpu::TextureFormat)>,
     /// The Explore figure's size: the aspect the quick render keeps.
     pub viewport: Vec2,
+    /// The chart's time axis while it has one: Time is offered once, dimmed on the other axis.
+    pub time_axis: Option<&'a crate::explore::time_mode::TimeAxis>,
 }
 
 /// One axis's column.
@@ -523,6 +541,43 @@ fn axis_ui(
     ui.add_space(8.0);
 }
 
+/// The Time rows (§G7, "Each axis has a kind"): Time sits beside the kinds of either axis, once per chart, so on the axis
+/// that is not the time axis it is dimmed with its reason beside it; the time axis's row reads range, warp and rows.
+/// Time is not a kind of `Draft` (the four kinds map an axis into `z`; time picks when to read), so these are read-outs
+/// of the held view.
+fn time_rows(
+    ui: &mut Ui,
+    keys: &mut Keys<'_>,
+    time: Option<&crate::explore::time_mode::TimeAxis>,
+) -> Option<engine::time_coordinate::Axis> {
+    use crate::explore::time_mode::builder_offer;
+    use engine::time_coordinate::Axis;
+    let mut clicked = None;
+    for (i, (name, axis)) in [("H axis", Axis::Horizontal), ("V axis", Axis::Vertical)]
+        .into_iter()
+        .enumerate()
+    {
+        let offer = builder_offer(time, axis);
+        ui.horizontal(|ui| {
+            let selected = time.is_some_and(|t| t.time_on == axis);
+            let button = ui.add_enabled(offer.enabled, Button::selectable(selected, "Time"));
+            keys.place(AXIS_IDS[i].time, &button);
+            if button.clicked() {
+                clicked = Some(axis);
+            }
+            ui.label(RichText::new(name).weak());
+            if let Some(reason) = offer.reason {
+                ui.label(RichText::new(reason).small().weak());
+            }
+        });
+    }
+    if let Some(t) = time {
+        ui.label(RichText::new(t.builder_row()).monospace());
+        ui.label(RichText::new(t.store_text(1920, 1)).monospace().weak());
+    }
+    clicked
+}
+
 /// Draws the window's content; its clicks act as Enter does, Apply's edit pushed to `edits`.
 pub fn show(
     ui: &mut Ui,
@@ -558,6 +613,7 @@ pub fn show(
     for a in 0..2 {
         axis_ui(ui, keys, draft, a, &mut clicked);
     }
+    draft.time_click = time_rows(ui, keys, view.time_axis).or(draft.time_click.take());
     ui.label(RichText::new("Domain").strong());
     let side = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.0).max(16.0);
     let (row, _) = ui.allocate_exact_size(

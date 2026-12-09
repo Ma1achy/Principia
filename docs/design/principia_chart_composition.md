@@ -3248,11 +3248,10 @@ in the last bits); on the figure-eight every boundary row is its start, so such 
 
 ## 19. Time-axis mode in the GUI (order part D, UI)
 
-*Read under R-926 and R-950 (carried 14 Nov 2026).* Time is now the last coordinate of every map, put on a screen axis by
-a tilt (§ 18.1), and a time-axis chart morphs and slides under a lock like any other (§ 18.4). The table below is kept
-as written, for the record: where it says "mode", "the record is the mode" or a cut on leaving, the rulings govern, and
-TASK-M8-115 re-reads each row against them when it is built, under GUI review (applied per R-369: the record's reading,
-no row rewritten here).
+Time is the last coordinate of every map, put on a screen axis by a tilt (§ 18.1); a time-axis chart is a view with one
+screen axis tilted 90° toward time (`engine::time_coordinate::TimedPlane`), not a chart mode, and it morphs and slides
+under a lock like any other (§ 18.4). The table below is the design the GUI builds toward
+(`crates/gui/src/explore/time_mode.rs`); `plan/KNOWN.md` lists what is not drawn yet.
 
 Checked against `docs/gui/principia_render_gui_spec.md`, `docs/design/principia_sequence.md`, and `docs/design/principia_export_details.md`. **The rule: the
 playhead stops being a control and becomes the vertical axis.** The artboards are PNGs under `docs/gui/`; this document has no image form, so the mock-ups are text.
@@ -3262,22 +3261,22 @@ GUI review (⚑) where it's built.
 |---|---|---|
 | Playhead controls disabled, with the reason shown | Play, step, the scrubber, speed and their keys are dimmed, shown and never removed, each with the reason "time-axis chart: time is the vertical axis", beside the control, never over the figure | §G1 (shown disabled, R-303's pattern, R-571); §G9a's "disabled, each with the reason … shown … beside it, never over the figure" |
 | The horizon control becomes the time axis's range | Run's `T_horizon` stays the top of the axis, and the row gains the window `t_lo`, `t_hi ≤ T` and the warp. The strip's horizon item (R-621) reads `t 0.5–13`. `t_lo` is new; integration still starts at 0. Time zoom stops at one boundary, reading "one boundary: `Δ_sync`" | §G5 Run; R-621 |
-| Entering and leaving keep the playhead | `RenderState`'s playhead isn't written in the mode, so leaving restores it exactly. Transport stops on entry and stays paused on leaving (V27). The trace's own clock stops with it | §G2 Time; R-101, playback never enters undo. Entry is a chart change: one undo entry |
+| Entering and leaving keep the playhead | `RenderState`'s playhead isn't written on a time-axis chart, so leaving restores it exactly. Transport stops on entry and stays paused on leaving (V27). The trace's own clock stops with it | §G2 Time; R-101, playback never enters undo. Entry is a chart change: one undo entry |
 | Inspector and hover read `(IC, t)` | The hover readout's first line gains `t = 7.21` (the real boundary time). A click pins, and **Open full viewer…** opens at that `t` | §G2's pin order; §G8; trajectory viewing |
-| Builder offers time once per chart, linear or log | **Time** in the kind selector of either axis, once: on the other axis it is dimmed with "one time axis per chart". The row shows range, warp, rows | §G7, "Each axis has a kind": its sentence gains the mode; § 18.1 |
+| Builder offers time once per chart, linear or log | **Time** in the kind selector of either axis, once: on the other axis it is dimmed with "one time axis per chart". The row shows range, warp, rows | §G7, "Each axis has a kind": its sentence gains the time-axis chart; § 18.1 |
 | Ticks and a badge | Ticks in canonical time units; a `gauge` paper time isn't offered, and the axis carries `paper scale differs` where `ℓ` moves. A badge in the header strip, `Time axis · t 0.5–13 · playhead held at 7.20`, so a frozen playhead never reads as a fault | R-523's badge rule, as the result badge is |
 | Sequence | the Playhead lane is dimmed with the reason beside it. A keyframe's playhead policy is disabled. Its stored value is kept | §G9a's lanes; result view's precedent |
-| Lock shows `(IC, t)` | The badge reads `locked · IC … · t 7.20`, the gold reticle at that pixel; **open in Inspector** opens the IC at that `t`. Across a cut to IC-only the lock keeps the IC, `t` dropped, and the badge says so | §G4 |
-| Export sidecars | The export block gains `time_axis: { ic_axis, t_lo, t_hi, warp, rows }`, beside `range_policy: frozen`; `SimConfig` carries the mode, so the round trip is R-484's | export details § "export block"; gui_state_contract's sidecar; canonical serialisation |
+| Lock shows `(IC, t)` | The badge reads `locked · IC … · t 7.20`, the gold reticle at that pixel; **open in Inspector** opens the IC at that `t`. Sliding to an IC-only chart the lock keeps the IC, `t` dropped, and the badge says so | §G4 |
+| Export sidecars | The export block gains `time_axis: { ic_axis, t_lo, t_hi, warp, rows }`, beside `range_policy: frozen`; the block is a sidecar outside the round-trip identity, as `f3_fill` is | export details § "export block"; gui_state_contract's sidecar; canonical serialisation |
 | Keyboard, §G3 | Below | §G3; R-466; R-409 |
 
-**Keyboard (§G3).** Scope order is unchanged, as R-466 has for a dimmed control: "Enter on a reset acts as its click, and on a dimmed one does nothing, the order unchanged". In the mode:
+**Keyboard (§G3).** Scope order is unchanged, as R-466 has for a dimmed control: "Enter on a reset acts as its click, and on a dimmed one does nothing, the order unchanged". On a time-axis chart:
 
-| Key | Scope | Today | In the mode |
+| Key | Scope | Today | On a time-axis chart |
 |---|---|---|---|
 | Space | global | plays | **does nothing**, and posts the reason to the footer once per press, as `Alt+L`'s dimmed precedent (R-476) |
 | ← → | Time, interaction mode | step | do nothing, the same |
-| Tab | Time | scrubber, then strip | still reaches each control; dimmed ones announce the reason (accessibility text), unchanged order |
+| Tab | Time | scrubber, then strip | the controls keep their places in the order; the reason is drawn beside them |
 | arrows | Figure | pan | along the IC axis pans the IC, along the time axis pans time; Shift ×10, Alt ×0.1, R-409 |
 | + / − | Figure | zoom | zooms the IC axis; **Ctrl + / −** zooms time. New, a binding to be checked against §G3's table |
 | arrows | Compass, tilt mode | tilt | `τ₁` only; `τ₂` does nothing, with the reason |
@@ -3325,7 +3324,7 @@ Chart builder (§G7):
 │         stored rows 1×  ≈ 1.3 GB at this tier   [ 2× ]               │
 │ kinds:  Latent · Physical quantity · Burrau · Curve │ Time           │
 │         (on H: Time dimmed: one time axis per chart)                 │
-│ Pairing: tilt IC axis only · morph to IC-only: cut                   │
+│ Pairing: tilt IC axis only · morph to IC-only: slide                 │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -3356,9 +3355,9 @@ Run window's horizon row (§G5):
 Sequence (§G9a):
 
 ```
- lanes  Navigate ─◆───◆──  Plane ─────  Chart ──◆──┃cut┃──◆
+ lanes  Navigate ─◆───◆──  Plane ─────  Chart ──◆───────◆
         Playhead  ░░░░░░░░ time-axis chart: time is the vertical axis
- segment  time → IC-only: cut (no morph or dissolve), TimeToIcCut
+ segment  time → IC-only: a slide, the pin keeps its IC
  keyframe  playhead policy: hold · advance · set  (dimmed, same reason)
 ```
 
@@ -3369,7 +3368,7 @@ export { range_policy: frozen,
          time_axis: { ic_axis: "ξ", t_lo: 0.5, t_hi: 13.0, warp: "log", rows: 1080 }, … }
 ```
 
-**Gaps.** "Time zoom" `Ctrl + / −` needs §G3's table checked by the gui reviewer. A morph between two time charts has no Sequence words yet beyond § 18.4.
+**Gaps.** "Time zoom" `Ctrl + / −` is added to §G3; egui's own Ctrl + / − UI zoom stands aside while the chart is a time axis. A morph between two time charts has no Sequence words yet beyond § 18.4.
 
 ---
 
@@ -3415,3 +3414,28 @@ a tolerance: a CPU batch rounds once to f32, so such a chart would integrate one
 **Gaps found here.** Region D's title in catalogue § 2.5 (§ 8.8). Li & Liao's "all possible configurations" at unequal masses (§ 8.8). REQ-VAL-326's pointer (RQ-731, corrected to the 2008 paper by R-891). R-884 (RQ-729 (a)) rules every gap of this
 section: presets where the papers are read, each tested against its paper; each remaining gap stays unbuilt, and a target
 that needs it reads "not scored" with the gap named. No frame is guessed. TARGETS's Lehto lens is inferred. Breen's sign slip. Order's Chazy path: it is `docs/design/principia_dd_chazy_final_motion.md`, not under `docs/read_first/`.
+
+## 21. Adding a chart
+
+A chart is not in the app until each of these is declared, one line each, with its test and that test's control. The
+third-body plane at rest (the free-fall plane) is the worked example: items 1, 2, 4 and 9 name where it went; the
+state map, overlays and picker (items 6 to 8) and the morph and save wiring (item 5) are its later pull requests.
+
+1. **Registry row.** Append the chart's name to `kernel::chart::REGISTRY`, last, so every earlier index holds; add its
+   `slope::DECLARATIONS` row. The tests that walk the registry (`decode_totality`, `wrapper`'s every-chart seam,
+   `chart_latent`'s wiring) name every chart and fail for one they do not visit.
+2. **Edges.** A row in `engine::edge::table::declared`, per axis and side: the kind the formula continues with, and the
+   kinds offered. An unbounded plane is Affine with Clamp offered, nothing else.
+3. **Repetition.** What an axis does past its range, or none.
+4. **Decode, on both sides.** The kernel decode, its `UniformChart` and WGSL entry (`stage::decode`, the generated
+   fragment section), `engine::first_slice::SliceChart` for the live field's CPU decode, and a CPU/GPU agreement test.
+   A chart with parameters of its own (masses) takes them from the sim key's `ChartId`, normalised on entry, so one
+   system is one key.
+5. **How it takes part in a morph.** `KernelMap` (the registry row) gives `ChartLeaves` its decode; add
+   `ParentParams` if it can be the parent of a saved curved chart (its words must fit `SAVED_PARENT_WORDS`).
+6. **State map.** `ByKind` for the encode back onto the chart, and `Leaving` for the point where a trace leaves it.
+7. **Overlays.** Its landmarks and its distinguished curves, drawn by the line engine.
+8. **Picker entry.** Its name, home window and parameter controls.
+9. **Pictures and records.** A per-chart golden picture row (`engine/tests/chart_pictures`), blessed by its generator, and
+   a `ChartRecord` round trip that carries its parameters.
+10. **Tests with controls.** Every test above has a `negative_control!` that fails when the property is broken.

@@ -132,6 +132,7 @@ fn affine(plane: &Plane) -> PathView {
     PathView::latent(SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane: plane.clone(),

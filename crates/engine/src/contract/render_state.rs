@@ -28,6 +28,31 @@ pub struct RenderState {
     /// [`RenderField::DebugView`](crate::contract::set_field::RenderField::DebugView), undoable as an Overlays ▾ toggle
     /// is (R-69), a render key that re-integrates nothing; off at launch.
     pub debug_view: bool,
+    /// The chart's time axis while it has one (chart_composition §19): a view with one screen axis tilted 90° toward
+    /// time, held here and not on the sim key, since the window along time is a view. Its `SetField` path is
+    /// [`RenderField::TimeAxis`](crate::contract::set_field::RenderField::TimeAxis): entering and leaving are undoable,
+    /// as a chart change is. Absent from the canonical form while `None`, so no chart without one changes its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_axis: Option<TimeAxisSpec>,
+}
+
+/// A time-axis chart's own parameters: which screen axis is time, the IC axis's name, the window `[t_lo, t_hi]` of
+/// `[0, T]`, the warp and the rows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimeAxisSpec {
+    /// Whether time is the vertical screen axis (the horizontal otherwise).
+    pub time_vertical: bool,
+    /// The IC axis's short name, as the export block writes it.
+    pub ic_axis: String,
+    /// The window's start.
+    pub t_lo: f64,
+    /// The window's end, at most the horizon.
+    pub t_hi: f64,
+    /// Whether rows are spaced evenly in `ln t` (log) rather than in `t`.
+    pub log: bool,
+    /// The rows.
+    pub rows: u32,
 }
 
 /// The stain graph: nodes, wires, per-node params (gui_state_contract §2, §5): the free, typed node graph of
