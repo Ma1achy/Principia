@@ -133,9 +133,13 @@ impl<P: Held> PrincipiaII<P> {
     /// b·q₂′`, `u = (a + 1)/2`, exact where `z′` is on the plane, and `None` for a plane whose directions are
     /// parallel.
     pub fn plane_point<R: LinkReal + From<P>>(&self, zp: [R; 8]) -> Option<[R; 2]> {
-        let (mut s11, mut s12, mut s22, mut t1, mut t2) = (R::zero(), R::zero(), R::zero(), R::zero(), R::zero());
+        let (mut s11, mut s12, mut s22, mut t1, mut t2) =
+            (R::zero(), R::zero(), R::zero(), R::zero(), R::zero());
         for k in 0..8 {
-            let (a, b) = (<R as From<P>>::from(self.q1[k]), <R as From<P>>::from(self.q2[k]));
+            let (a, b) = (
+                <R as From<P>>::from(self.q1[k]),
+                <R as From<P>>::from(self.q2[k]),
+            );
             let d = zp[k] - <R as From<P>>::from(self.z0[k]);
             s11 = s11 + a * a;
             s12 = s12 + a * b;

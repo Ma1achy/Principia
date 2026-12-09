@@ -79,6 +79,10 @@ pub fn words(flip: fn(&mut Ic<f64>)) -> BTreeMap<String, String> {
         ),
         ("InvariantLK".into(), word(&invariant_lk(), &w, flip)),
         (
+            "PrincipiaII".into(),
+            word(&charts::principia_ii::<f64>(), &w, flip),
+        ),
+        (
             "MassSimplex".into(),
             word(&charts::mass_simplex::<f64>(), &w, flip),
         ),

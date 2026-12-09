@@ -418,6 +418,17 @@ pub mod charts {
         }
     }
 
+    /// The reference chart on the oblique plane [`latent`] holds, read as its controls `z′`.
+    pub fn principia_ii<P: Precision + kernel::chart::principia_ii::Held>(
+    ) -> kernel::chart::PrincipiaII<P> {
+        let l = latent::<P>();
+        kernel::chart::PrincipiaII {
+            z0: l.z0,
+            q1: l.q1,
+            q2: l.q2,
+        }
+    }
+
     fn sphere<P: Precision>(map: ShapeMap, scale: f64) -> ShapeSphere<P> {
         ShapeSphere {
             map,

@@ -891,6 +891,24 @@ fn chart_word(name: &str, flip: bool) -> String {
             }
         }
     }
+    // The reference chart has no registered pair, so it is not composed: its plane is its parameters, not a function
+    // of the state, as the latent chart's is. Its word is its own decode at the baseline's window.
+    if name == "PrincipiaII" {
+        use kernel::chart::ChartDecode;
+        let chart = validation::roundtrip::charts::principia_ii::<f64>();
+        return decode_word(
+            |u, v| {
+                let mut ic = chart
+                    .decode_at::<kernel::generated::links::Defaults, f64>(u, v)
+                    .ic;
+                if flip {
+                    ic.p[0][0] = f64::from_bits(ic.p[0][0].to_bits() ^ 1);
+                }
+                ic
+            },
+            &Window::SQUARE,
+        );
+    }
     let mut one = One {
         name,
         flip,

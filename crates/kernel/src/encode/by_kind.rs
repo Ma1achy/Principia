@@ -100,7 +100,9 @@ use super::curve::CurveEncoded;
 use super::{encode_at, Encoded, SimplexClamp};
 use crate::chart::invariant::{l_max, InvariantChart, InvariantLE, InvariantLK, WarpReal};
 use crate::chart::mixed::{Coordinate, Quantity};
+use crate::chart::principia_ii::{unconvert, Held};
 use crate::chart::warp::AxisWarp;
+use crate::chart::PrincipiaII;
 use crate::chart::{
     ChartDecode, Constraint, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody,
 };
@@ -535,6 +537,32 @@ impl<P: Copy> ByKind for Latent<P> {
         let (k, ok_k) = plane_lift_of(d, q1, q2);
         let (a, b, ok_p) = plane_of(lifted(d, k), q1, q2);
         if ok_k && ok_p {
+            [
+                Coord::At((a + R::one()) * half),
+                Coord::At((b + R::one()) * half),
+            ]
+        } else {
+            [Coord::Unplaced, Coord::Unplaced]
+        }
+    }
+}
+
+/// The reference chart: the state's `z` taken back to the reference's controls `z′` ([`principia_ii::unconvert`]), then
+/// the latent plane's solve on them. No lift: the reference's `z_β` link is monotone, so `z` has one preimage. The
+/// conversion is the default links', so a non-default selection places a state where the reference's picture does not.
+impl<P: Held> ByKind for PrincipiaII<P> {
+    fn coords<S, R>(&self, e: &Encoded<R>) -> [Coord<R>; 2]
+    where
+        S: Selection,
+        R: LinkReal + PayloadReal + From<P>,
+    {
+        let wide = |q: [P; 8]| lanes!(i => <R as From<P>>::from(q[i]));
+        let (z0, q1, q2) = (wide(self.z0), wide(self.q1), wide(self.q2));
+        let zp = unconvert(e.z.z, <R as From<P>>::from(P::ALPHA_MIN));
+        let d = lanes!(i => zp[i] - z0[i]);
+        let half = R::one() / (R::one() + R::one());
+        let (a, b, ok) = plane_of(d, q1, q2);
+        if ok {
             [
                 Coord::At((a + R::one()) * half),
                 Coord::At((b + R::one()) * half),

@@ -106,6 +106,7 @@ pub trait Fill: ByKind {
 }
 
 impl<P: Copy> Fill for Latent<P> {}
+impl<P: kernel::chart::principia_ii::Held> Fill for kernel::chart::PrincipiaII<P> {}
 impl Fill for ShapeSphere<f64> {}
 impl Fill for ShapeSphere<f32> {}
 impl<P: Copy> Fill for InvariantLE<P> {}
