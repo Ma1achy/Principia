@@ -692,8 +692,8 @@ const COUNT_CAST: [&str; 1] = ["u32_range_end"];
 /// quad's table, which changes no bit the table holds, so it is not hashed; and the survey's quad side, which lane marches
 /// a sample, which changes no bit either; the dispatch chunk's substep bound, which splits a march and changes no bit; and
 /// the tile cache's byte budget, which decides which tiles stay resident and no bit one holds; and the memory model's
-/// render-target buffer counts, fit margin, cap fraction and pressure thresholds, which decide whether a configuration fits and no bit it holds.
-const SCHEDULING: [&str; 10] = [
+/// render-target buffer counts, fit margin, cap fraction, pressure thresholds and the telemetry file's idle stride, which decide whether a configuration fits and no bit it holds.
+const SCHEDULING: [&str; 11] = [
     "forward_table_chunk",
     "survey_quad_side",
     "tile_cache_bytes",
@@ -704,6 +704,7 @@ const SCHEDULING: [&str; 10] = [
     "memory_cap_fraction",
     "pressure_onset",
     "pressure_hysteresis",
+    "telemetry_idle_stride",
 ];
 
 /// The blend chart's and path's: the mass hold's step bound and the fold indicator's area floor, the path probe grid,

@@ -281,10 +281,12 @@ pub mod memory;
 /// Telemetry (dd_telemetry_and_tiers): the session-header probe that `prin profile` and the benchmark runner share
 /// (§2, §5; TASK-M0-19).
 pub mod telemetry {
+    pub mod bounded;
     pub mod session;
 
     #[cfg(test)]
     mod tests {
+        mod bounded;
         mod session_header;
         mod session_header_driver;
         mod session_header_fast_math;

@@ -4723,3 +4723,70 @@ mod cut_off_after_summary {
         }
     );
 }
+
+// ----- profile_report: percentiles, moving frames apart from still ones -----
+
+/// A trace of 20 moving frames (`frame_ms` 1 to 17, then 45, 50 and 100) and 10 still ones (5 ms each), from the base
+/// fixture's header, first frame and summary line.
+fn report_trace() -> String {
+    let lines = values_of(&fixture());
+    let template = lines[1].clone();
+    let mut out = vec![lines[0].clone()];
+    let moving: Vec<f64> = (1..=17).map(f64::from).chain([45.0, 50.0, 100.0]).collect();
+    let still = [5.0; 10];
+    for (i, (ms, camera)) in moving
+        .iter()
+        .map(|m| (*m, 0.5))
+        .chain(still.iter().map(|m| (*m, 0.0)))
+        .enumerate()
+    {
+        let mut frame = template.clone();
+        frame["frame"] = json!(i);
+        frame["frame_ms"] = json!(ms);
+        frame["camera_delta"] = json!(camera);
+        out.push(frame);
+    }
+    out.push(lines.last().unwrap().clone());
+    file_of(&out)
+}
+
+/// Criterion, from hand-counted nearest ranks: of the 20 moving frames sorted, the 10th is p50 = 10, the 19th p95 = 50,
+/// the 20th p99 = 100 and max = 100, and 3 of 20 are over 41.7 ms, 0.1500; the 10 still frames are all 5 and none are
+/// over. A report that pooled the still frames in would read 30 frames.
+fn check_report(report_of: impl Fn(&str) -> String) {
+    let path = write_scratch("report.jsonl", &report_trace());
+    let text = report_of(path_str(&path));
+    let lines = lines_of(&text);
+    assert_eq!(
+        lines[0],
+        "moving: frames 20 p50 10.00 p95 50.00 p99 100.00 max 100.00 frac_frames_over_41.7ms 0.1500",
+        "the moving frames' line"
+    );
+    assert_eq!(
+        lines[1],
+        "still: frames 10 p50 5.00 p95 5.00 p99 5.00 max 5.00 frac_frames_over_41.7ms 0.0000",
+        "the still frames' line"
+    );
+}
+
+#[test]
+fn report_percentiles() {
+    check_report(|path| {
+        let out = prin(&["profile", "report", path]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    });
+}
+
+validation::negative_control!(
+    report_percentiles,
+    "a report that pools the still frames in must fail",
+    expected = "the moving frames' line",
+    check_report(|_| {
+        "moving: frames 30 p50 5.00 p95 50.00 p99 100.00 max 100.00 frac_frames_over_41.7ms 0.1000\nstill: frames 10 p50 5.00 p95 5.00 p99 5.00 max 5.00 frac_frames_over_41.7ms 0.0000\n".to_owned()
+    })
+);

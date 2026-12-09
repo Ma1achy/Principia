@@ -2127,6 +2127,21 @@ pub const PRESSURE_HYSTERESIS: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The idle stride, 60: while the camera is still, the telemetry file keeps one frame in every 60 (a second's worth at
+/// 60 fps), so a long idle session does not grow the file by a frame record per frame; every moving frame is kept. A
+/// proposal: the file sizes of a long session under it are the evidence. A frame count, no unit.
+pub const TELEMETRY_IDLE_STRIDE: ConstantBuilder = ConstantBuilder {
+    name: "telemetry_idle_stride",
+    value: Some(Value::Exact(60.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_dd_telemetry_and_tiers.md",
+        section: "5. The artefact: one file, plain text, readable by the sender",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// A number of the hover trace, expressed in the plane's canonical units, cited to the lines design's traces section.
 const fn trace(name: &'static str, value: f64) -> ConstantBuilder {
     ConstantBuilder {
@@ -2194,6 +2209,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     MEMORY_CAP_FRACTION,
     PRESSURE_ONSET,
     PRESSURE_HYSTERESIS,
+    TELEMETRY_IDLE_STRIDE,
     DISPATCH_CHUNK_SUBSTEPS,
     BLEND_HOLD_STEPS,
     FOLD_AREA_FLOOR,

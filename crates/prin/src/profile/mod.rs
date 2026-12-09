@@ -4,12 +4,14 @@
 //!   and writes one profiler schema v1 file, JSON Lines — [`run`];
 //! - `prin profile diff BASE NEW --threshold P%` exits non-zero when NEW regresses on BASE by more than P% in any
 //!   scope's p95 — [`diff`];
+//! - `prin profile report PATH` prints the frame times' percentiles, moving frames apart from still ones — [`report`];
 //! - `prin profile show PATH [--pretty]` prints a trace, each line indented with `--pretty` — [`show`].
 //!
 //! Exit status: 0 on success (and on a diff with no regression), 1 on a regression, 2 on a usage or read error, or a
 //! diff whose BASE or NEW has no frame records.
 
 mod diff;
+mod report;
 mod run;
 mod show;
 
@@ -47,6 +49,11 @@ enum ProfileCommand {
         #[arg(long, value_name = "P%", value_parser = diff::parse_threshold)]
         threshold: diff::Threshold,
     },
+    /// Print a trace's frame-time percentiles, moving frames apart from still ones.
+    Report {
+        /// The trace.
+        path: PathBuf,
+    },
     /// Print a trace: its lines unchanged, or each indented for reading with --pretty.
     Show {
         /// The trace.
@@ -65,6 +72,7 @@ pub fn main(args: ProfileArgs) -> ExitCode {
             new,
             threshold,
         }) => diff::main(&base, &new, &threshold),
+        Some(ProfileCommand::Report { path }) => report::main(&path),
         Some(ProfileCommand::Show { path, pretty }) => show::main(&path, pretty),
         None => match (args.scenario, args.frames, args.json) {
             (Some(scenario), Some(frames), Some(json)) => run::main(&scenario, frames, &json),

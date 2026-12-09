@@ -353,7 +353,11 @@ table.
 - The two-regime scheduler: in-motion coarse cover, debounce and the backdrop reference (TASK-M5-25)
 - Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
 - Precompiled pipelines: no compile on the gesture path (TASK-M5-27)
-- The frame record, percentiles and the bounded telemetry file (TASK-M5-28)
+- The frame record, percentiles and the bounded telemetry file (TASK-M5-28). Built: the bounded file (every moving frame,
+  one still frame in 60), the `d_min` counters written into a record from the CPU's counter pair, and `prin profile report`
+  (p50, p95, p99, max and the share over 41.7 ms, moving apart from still). Not built: the GPU's per-frame `d_min` buffer
+  and `substep_histogram` (a kernel change), `deep_zoom_03`, and filling the record from the real app (waits for the
+  planner and the live march)
 - Tier 3 tile debug shaders and the quad-state transition table (TASK-M5-29). The tile border, texel grid and address
   overlay is built (the vertical slice, as lines of the line engine's overlay pass); the per-quad state shaders and the table are not
 - Membrane audit: QuadReduction is the sole automatic return (TASK-M5-30)
