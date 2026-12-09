@@ -13,6 +13,7 @@
 //! this grid says what two samplings of this region may differ by; it says nothing about a pixel's label on a
 //! trajectory.
 
+pub mod parity;
 pub mod statistic;
 
 use engine::contract::sim_config::{Horizon, SimConfig, Window};
@@ -141,5 +142,28 @@ pub fn run(
                 decay,
             }
         })
+        .collect())
+}
+
+/// Every pixel's whole `SimState` of plane 0 of `sim` marched over a `size` grid on `dispatch`, row by row from the
+/// bottom left: what the parity suite diffs field by field.
+pub fn states(
+    dispatch: &dyn Dispatch,
+    sim: &SimConfig,
+    size: [usize; 2],
+    substeps: u32,
+) -> Result<Vec<kernel::payload::SimState>, FieldError> {
+    let marcher = Marcher::new(sim, size, true)?;
+    let slots = SlotBuffers::new(marcher.len(), marcher.len());
+    let batch = Batch {
+        marcher: &marcher,
+        cancel: None,
+    };
+    while dispatch.advance(&batch, &slots, substeps)? != Poll::Done {}
+    let read = marcher.read();
+    Ok(slots
+        .into_samples()
+        .into_iter()
+        .map(|(_, record)| record.read(&read))
         .collect())
 }

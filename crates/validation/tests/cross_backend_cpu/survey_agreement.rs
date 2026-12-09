@@ -449,3 +449,26 @@ negative_control!(
         decay: 1.0
     })
 );
+
+#[test]
+#[ignore = "scan"]
+fn zz_scan() {
+    use engine::contract::sim_config::Window;
+    let workers = Pool::with_threads(NonZeroUsize::new(4).expect("4")).expect("the pool");
+    let lanes = Lanes::on(&workers);
+    for cy in 0..4 {
+        for cx in 0..4 {
+            let mut sim = zero_view(HORIZON);
+            sim.chart.window = Window {
+                centre: [(cx as f64 + 0.5) / 4.0, (cy as f64 + 0.5) / 4.0],
+                half: [0.125, 0.125],
+            };
+            let planes = run(&lanes, &sim, [8, 8], 8, CALL).expect("survey");
+            let unstable = (0..64)
+                .filter(|&i| planes.iter().any(|p| p.labels[i] != planes[0].labels[i]))
+                .count();
+            let c = planes[0].counts();
+            println!("cell ({cx},{cy}) unstable {unstable}/64 counts {:?}", &c[..10]);
+        }
+    }
+}
