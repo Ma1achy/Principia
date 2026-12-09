@@ -1,6 +1,6 @@
 # The GitHub Pages site is the app: the browser build (`cargo xtask web-skeleton`: the gui crate as wasm, the
 # wasm-bindgen glue, web/skeleton's files with coi-serviceworker.js among them, and the brand's icons and animated mark)
-# deployed as the site's root, once a browser has drawn its field.
+# deployed as the site's root, once WebKit and Chromium have loaded it.
 # Pages must be set to the "GitHub Actions" source in the repository's settings.
 name: pages
 
@@ -45,15 +45,20 @@ jobs:
           for f in index.html loader.js loading.js worker.js coi-serviceworker.js gui.js gui_bg.wasm gui_bg.wasm.size favicon.ico; do
             test -s "$RUNNER_TEMP/site/$f"
           done
-      # The page in headless Chromium on its software WebGPU: no console error or validation message, the loading
-      # screen gone, the field drawn. The control leaves the browser a shader it refuses and must fail.
-      - name: The page draws the field in a browser
-        working-directory: web/skeleton/runner
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
-          node smoke.mjs "$RUNNER_TEMP/site" --shots "$RUNNER_TEMP/smoke"
-          node smoke.mjs "$RUNNER_TEMP/site" --control
+      # The page in headless WebKit and in headless Chromium on its software WebGPU: no console error, rejection, panic,
+      # WebGPU message or failed request, the loading screen gone, the field square at three window shapes, and a
+      # scripted pass of the controls with the field still drawn after each. Each control breaks one thing and must fail.
+      - name: The page loads and draws in WebKit and Chromium
+        uses: ./.github/actions/web-smoke
+        with:
+          site: ${{ runner.temp }}/site
+          shots: ${{ runner.temp }}/smoke-shots
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: smoke-shots
+          path: ${{ runner.temp }}/smoke-shots
+          if-no-files-found: warn
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: ${{ runner.temp }}/site

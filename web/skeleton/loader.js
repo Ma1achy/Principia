@@ -34,8 +34,10 @@ function progress(stage, text) {
   window.Loading?.set(STAGES[stage], text);
 }
 
-// The module, fetched here so the bar can follow its bytes. The total is the size the build recorded beside it: the
+// The module's bytes, fetched here so the bar can follow them. The total is the size the build recorded beside it: the
 // bytes a stream yields are the decoded ones, and a host that compresses reports the encoded size as the length.
+// Don't hand init() a Response built over a piped stream: WebKit's streaming compile of a constructed Response failed
+// with "Load failed". The bytes go to init() whole.
 async function fetchModule() {
   const url = new URL("gui_bg.wasm", import.meta.url);
   const [response, sizeText] = await Promise.all([
@@ -44,24 +46,32 @@ async function fetchModule() {
   ]);
   if (!response.ok) throw new Error(`the module did not load: ${response.status}`);
   const total = Number(sizeText) || Number(response.headers.get("Content-Length")) || 0;
+  const reader = response.body.getReader();
+  const chunks = [];
   let received = 0;
-  const counted = response.body.pipeThrough(new TransformStream({
-    transform(chunk, controller) {
-      received += chunk.byteLength;
-      if (total) window.Loading?.set(STAGES.download * Math.min(1, received / total));
-      controller.enqueue(chunk);
-    },
-  }));
-  return new Response(counted, { headers: { "Content-Type": "application/wasm" } });
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.byteLength;
+    if (total) window.Loading?.set(STAGES.download * Math.min(1, received / total));
+  }
+  const bytes = new Uint8Array(received);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return bytes;
 }
 
 // The page's one line where WebGPU is missing: no stand-in is drawn.
 function needsWebGpu(environment) {
   window.Loading?.done();
-  publish({ status: "failed", reason: "WebGPU needed", ...environment });
+  publish({ status: "failed", reason: "Needs WebGPU", ...environment });
   const note = document.createElement("p");
   note.id = "failed";
-  note.textContent = "WebGPU needed";
+  note.textContent = "Needs WebGPU";
   document.getElementById("app").replaceWith(note);
 }
 
@@ -354,14 +364,16 @@ async function main() {
     return;
   }
   const env = await environment();
-  if (!navigator.gpu) {
-    needsWebGpu({ ...env, layout: asked });
-    return;
-  }
   window.__principiaLoading = "download";
   window.Loading?.set(0, "Loading");
   await init({ module_or_path: await fetchModule() });
   progress("compiled");
+  // After the module, not before it: a browser with no WebGPU still fetches and instantiates the module, so the page's
+  // browser check sees a module that browser cannot load. Don't move this above the module's load.
+  if (!navigator.gpu) {
+    needsWebGpu({ ...env, layout: asked });
+    return;
+  }
   if (asked === "main") {
     await startMain(env, null);
     return;
@@ -375,4 +387,4 @@ async function main() {
   }
 }
 
-main().catch((e) => (e === "WebGPU needed" ? needsWebGpu({}) : fatal(e, {})));
+main().catch((e) => (e === "Needs WebGPU" ? needsWebGpu({}) : fatal(e, {})));
