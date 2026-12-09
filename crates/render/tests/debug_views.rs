@@ -2004,6 +2004,173 @@ mod derived_views {
         check_ftle(false)
     );
 
+    /// The horizon cases, `(n, S, δ/δ₀, failed)`: the ftle cases and two of a negative exponent (`S_final < 0`), where
+    /// a bare division would give a negative time.
+    const HORIZON_CASES: [(u32, f32, f32, bool); 11] = [
+        FTLE_CASES[0],
+        FTLE_CASES[1],
+        FTLE_CASES[2],
+        FTLE_CASES[3],
+        FTLE_CASES[4],
+        FTLE_CASES[5],
+        FTLE_CASES[6],
+        FTLE_CASES[7],
+        FTLE_CASES[8],
+        (100, -2.0, 1.0, false),
+        (64, -1.2, 2.0, false),
+    ];
+
+    /// The horizon view's `ε` at its default, f32's unit roundoff `2⁻²³` (`EPS` in the view's header).
+    const EPS_DEFAULT: f64 = f32::EPSILON as f64;
+
+    /// The rounding the view's `ln`, division and ramp add to the exponent's own bound, relative: 16 U.
+    const HORIZON_SLACK: f64 = 16.0 * U;
+
+    /// How a reference gives the horizon: bare division by the exponent, or the view's rule (a non-positive exponent
+    /// grows no error, its horizon unbounded); and the `ε` it takes, the uniform's or the default whatever the uniform.
+    #[derive(Clone, Copy)]
+    struct HorizonRule {
+        bare_division: bool,
+        fixed_eps: bool,
+    }
+
+    /// The horizon view against `t_max = ln(1/ε)/ftle` on [`HORIZON_CASES`], at the uniform `ε` given: for an exponent
+    /// above its bound, the horizon within the interval the exponent's bound and [`HORIZON_SLACK`] allow; below minus
+    /// its bound, exactly the largest f32 drawn at the ramp's end; invalid, NaN and the hatch. The criterion is written
+    /// here, before the first run: no sample's exponent may sit within its bound of zero, where the sign is not decided.
+    fn check_horizon(eps: f32, rule: HorizonRule) {
+        let h = gpu();
+        let fill = |c: Colouring| {
+            let mut s = scene(HORIZON_CASES.len() as u32, c);
+            for (i, &(n, big_s, ratio, failed)) in (0u32..).zip(&HORIZON_CASES) {
+                let r = [[0.3f32, -0.2], [-0.5, 0.4], [0.2, -0.2]];
+                let p = [[0.1f32, 0.2], [-0.15, 0.05], [0.05, -0.25]];
+                let d = (DELTA_0 * f64::from(ratio)) as f32;
+                let mut rs = r;
+                rs[0][0] += 0.6 * d;
+                let mut ps = p;
+                ps[2][1] -= 0.8 * d;
+                let mut b = s.set.sample(i);
+                b.r(r).p(p).r_sh(rs).p_sh(ps).S(big_s).times(n, 0);
+                if failed {
+                    b.state(STATE_SIM_FAILED);
+                }
+            }
+            s
+        };
+        let eps_param = [("EPS", f64::from(eps))];
+        let sp = fill(probe("debug/derived/horizon", &eps_param));
+        let sv = fill(view("debug/derived/horizon", &eps_param));
+        let (ip, iv) = (render(&h, &sp), render(&h, &sv));
+        let ln_inv_eps = -(if rule.fixed_eps { EPS_DEFAULT } else { f64::from(eps) }).ln();
+        let mut seen = [0u32; 3];
+        for (i, &(n, big_s, _, failed)) in (0u32..).zip(&HORIZON_CASES) {
+            let got = red(&sp, &ip, i);
+            if failed || n == 0 || n / N_RENORM == 0 {
+                assert!(
+                    got.is_nan(),
+                    "n = {n}, failed {failed}: the horizon reads {got}, not NaN"
+                );
+                tile(&sv, &iv, i, TOL, &present::debug_invalid, "the hatch");
+                continue;
+            }
+            let st = sp.set.simstate(i);
+            let d2: f64 = (0..3)
+                .flat_map(|b| (0..2).map(move |k| (b, k)))
+                .map(|(b, k)| {
+                    let dr = f64::from(st.r_sh[b][k]) - f64::from(st.r[b][k]);
+                    let dp = f64::from(st.p_sh[b][k]) - f64::from(st.p[b][k]);
+                    dr * dr + dp * dp
+                })
+                .sum();
+            let l = (d2.sqrt() / DELTA_0).ln();
+            let s_final = f64::from(big_s) + l;
+            let n_dt = f64::from(n) * DT;
+            let lambda = s_final / n_dt;
+            let bound = U * (32.0 + 8.0 * l.abs() + 10.0 * s_final.abs()) / n_dt;
+            assert!(
+                lambda.abs() > bound,
+                "n = {n}: the exponent {lambda} is within its bound {bound:e} of zero, its sign undecided"
+            );
+            if lambda > 0.0 {
+                seen[0] += 1;
+                let (lo, hi) = (
+                    ln_inv_eps / (lambda + bound) * (1.0 - HORIZON_SLACK),
+                    ln_inv_eps / (lambda - bound) * (1.0 + HORIZON_SLACK),
+                );
+                assert!(
+                    (lo..=hi).contains(&f64::from(got)),
+                    "n = {n}: the horizon reads {got}, not in [{lo}, {hi}] of ln(1/ε)/ftle"
+                );
+                tile(&sv, &iv, i, TOL, &|_| present::dbg_log(f64::from(got), 1.0), "the horizon's place");
+            } else if rule.bare_division {
+                seen[1] += 1;
+                let want = ln_inv_eps / lambda;
+                assert!(
+                    (f64::from(got) - want).abs() <= want.abs() * (bound / lambda.abs() + HORIZON_SLACK),
+                    "n = {n}: the horizon reads {got}, not the bare division's {want}"
+                );
+            } else {
+                seen[1] += 1;
+                assert_eq!(
+                    got.to_bits(),
+                    f32::MAX.to_bits(),
+                    "n = {n}: ftle {lambda} grows no error, yet the horizon reads {got}, not the largest f32"
+                );
+                tile(&sv, &iv, i, TOL, &|_| present::ramp_viridis(1.0), "the ramp's end");
+            }
+            seen[2] += 1;
+        }
+        assert!(
+            seen[0] >= 4 && seen[1] == 2,
+            "the cases cover the positive and the non-positive exponents: {seen:?}"
+        );
+    }
+
+    const REAL_RULE: HorizonRule = HorizonRule {
+        bare_division: false,
+        fixed_eps: false,
+    };
+
+    #[test]
+    fn horizon_map() {
+        check_horizon(f32::EPSILON, REAL_RULE);
+    }
+
+    /// `ε` is the uniform's: f64's unit roundoff, as f32 holds it, gives the longer horizon.
+    const EPS_F64: f32 = 1.1102230246251565e-16_f64 as f32;
+
+    #[test]
+    fn horizon_map_eps_is_the_uniform() {
+        check_horizon(EPS_F64, REAL_RULE);
+    }
+
+    negative_control!(
+        horizon_map,
+        "a bare division, which reads a negative time for a negative exponent",
+        expected = "not the bare division's",
+        check_horizon(
+            f32::EPSILON,
+            HorizonRule {
+                bare_division: true,
+                ..REAL_RULE
+            }
+        )
+    );
+
+    negative_control!(
+        horizon_map_eps_is_the_uniform,
+        "a horizon at the default ε whatever the uniform says",
+        expected = "not in [",
+        check_horizon(
+            EPS_F64,
+            HorizonRule {
+                fixed_eps: true,
+                ..REAL_RULE
+            }
+        )
+    );
+
     /// `H(r, p) − E_0` (`K = Σ‖pᵢ‖²/2mᵢ`, `V = −Σ mᵢmⱼ/‖rᵢ − rⱼ‖`, G = 1) with the sample's own masses, against the
     /// current-drift view's value within [`DRIFT_TOL`] of `|K| + |V| + |E_0|`, and its colour at that value's place.
     fn check_drift(kinetic_half: f64) {

@@ -937,6 +937,19 @@ pub fn choose(w: [f64; 2], burrau: [bool; 2], horizon: f64) -> Form {
     }
 }
 
+/// The factor by which a displacement form's worst f32−f64 gap must undercut the absolute form's before the switch is
+/// worth shipping. Proposed, pending the owner's confirmation: the payload keeps the absolute form until it is.
+pub const IMPROVEMENT_FACTOR: f64 = 2.0;
+
+/// Whether `form` improves on the absolute form enough to switch the payload to it, on `rows` measured over `horizon`:
+/// its worst gap is at most `1/IMPROVEMENT_FACTOR` of the absolute form's, and the gain is at least `1/horizon`, the
+/// finite-time error `λ_T` carries at any form, below which a figure cannot show it. A gap that is not finite is
+/// infinite, so a form with one never improves, and the absolute form never improves on itself.
+pub fn improves(rows: &[FormRow], form: Form, horizon: f64) -> bool {
+    let (absolute, shown) = (worst_gap(rows, Form::Absolute), worst_gap(rows, form));
+    shown.is_finite() && absolute >= IMPROVEMENT_FACTOR * shown && absolute - shown >= 1.0 / horizon
+}
+
 /// The two horizons the finite-time gap to Routh's exponent is read at: [`LAGRANGE_HORIZON`] and twice it, both short
 /// enough at f64 for the march to stay on the unstable orbit. The march leaves the orbit by `e^{λT}` times each step's
 /// error, rounding and the stepper's truncation alike: at `T = 60` on the equal-mass orbit `e^{λT} ≈ 1.2·10⁸`, so f64's
@@ -1230,6 +1243,13 @@ enum FormControl {
     /// table at both `‖δ₀‖`s, each with a row per orbit, three forms by two precisions in each, and Burrau's two reads
     /// in each form. No value is judged (R-649); a read that is not finite is a result, recorded.
     PeriodicSet { description: String },
+    /// Whether `form` improves on the absolute form ([`improves`]) at `delta_0` and is finite on Burrau at every
+    /// [`BURRAU_DELTA_0`]: passes where it does, with the worst gaps and the criterion's terms reported.
+    Improvement {
+        description: String,
+        form: String,
+        delta_0: f64,
+    },
 }
 
 /// Whether two forms' f32 `λ_T` differ bitwise on some orbit, with the values.
@@ -1387,6 +1407,35 @@ impl MeasurementGate for ShadowFormGate {
                         b.word(),
                         lines.join("\n")
                     ),
+                })
+            }
+            FormControl::Improvement {
+                description,
+                form,
+                delta_0,
+            } => {
+                let form = Form::parse(&form).map_err(|e| format!("{name}: {e}"))?;
+                let rows = shadow_forms(delta_0, PROPOSED_N_RENORM);
+                let (burrau_ok, _) = burrau_finite(form, PROPOSED_N_RENORM);
+                let (absolute, shown) = (worst_gap(&rows, Form::Absolute), worst_gap(&rows, form));
+                let clears = improves(&rows, form, LAGRANGE_HORIZON) && burrau_ok;
+                let markdown = format!(
+                    "# shadow-form: {name}\n\n{description}\n\n‖δ₀‖ = {delta_0:e}, T = {LAGRANGE_HORIZON}, \
+                     n_renorm = {PROPOSED_N_RENORM}, f32 against f64. Worst |gap|: absolute {absolute:.5}, {} \
+                     {shown:.5}. Switching needs the absolute form's worst gap ≥ {IMPROVEMENT_FACTOR} × the \
+                     form's and the difference ≥ 1/T = {:.5}, and the form finite on Burrau: ratio {:.3}, \
+                     difference {:+.5}, Burrau finite {burrau_ok}. {}.\n",
+                    form.word(),
+                    1.0 / LAGRANGE_HORIZON,
+                    absolute / shown,
+                    absolute - shown,
+                    if clears { "Clears the proposal" } else { "Does not clear the proposal" },
+                );
+                print!("{markdown}");
+                Ok(MeasurementControl {
+                    description: format!("{description}: {}", form.word()),
+                    verdict: if clears { Verdict::Pass } else { Verdict::Fail },
+                    markdown,
                 })
             }
             FormControl::PeriodicSet { description } => {
