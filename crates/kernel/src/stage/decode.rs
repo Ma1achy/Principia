@@ -55,8 +55,8 @@ use crate::chart::physical::{AxisVirial, MixedEnergy};
 use crate::chart::warp::{AxisWarp, WarpKind};
 use crate::chart::{
     Burrau, BurrauLattice, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode,
-    EuclidPlane, InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere,
-    ThirdBody,
+    EuclidPlane, InvariantLE, InvariantLK, Latent, MassSimplex, Mixed, PrincipiaII, ShapeMap,
+    ShapeSphere, ThirdBody,
 };
 use crate::decode::{descriptor, energy_norm, Degenerate, Ic};
 use crate::generated::links::{
@@ -176,6 +176,27 @@ impl UniformChart for Latent<f32> {
     #[inline]
     fn from_uniform(r: &[Vec4; 6]) -> Self {
         Latent {
+            z0: eight(r[0], r[1]),
+            q1: eight(r[2], r[3]),
+            q2: eight(r[4], r[5]),
+        }
+    }
+
+    #[inline]
+    fn uniform(&self) -> [Vec4; 6] {
+        let [a, b] = rows(&self.z0);
+        let [c, d] = rows(&self.q1);
+        let [e, f] = rows(&self.q2);
+        [a, b, c, d, e, f]
+    }
+}
+
+/// The principia-ii chart's uniform: rows 0–1 `z₀′`, rows 2–3 `q₁′`, rows 4–5 `q₂′`, in the reference's coordinates, as
+/// the latent chart's rows lay out `z₀`, `q₁`, `q₂`.
+impl UniformChart for PrincipiaII<f32> {
+    #[inline]
+    fn from_uniform(r: &[Vec4; 6]) -> Self {
+        PrincipiaII {
             z0: eight(r[0], r[1]),
             q1: eight(r[2], r[3]),
             q2: eight(r[4], r[5]),
@@ -696,6 +717,15 @@ impl DecodeVariant for ThirdBodyDefaults {
     const ENTRY: &'static str = "stage_decode_third_body_defaults";
 }
 
+/// The principia-ii plane under the default links, which its conversion is written against.
+pub struct PrincipiaIIDefaults;
+
+impl DecodeVariant for PrincipiaIIDefaults {
+    type Chart = PrincipiaII<f32>;
+    type Links = Defaults;
+    const ENTRY: &'static str = "stage_decode_principia_ii_defaults";
+}
+
 /// The Burrau integer lattice under the default links, which it does not read: both axes quantised to cells.
 pub struct BurrauLatticeDefaults;
 
@@ -1190,6 +1220,20 @@ pub fn third_body_defaults(
     #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] descriptors: &mut [u32],
 ) {
     entry::<ThirdBodyDefaults>(id.x, uniforms, uv, ic, tags, descriptors);
+}
+
+/// The decode stage's compute entry point for [`PrincipiaIIDefaults`], as [`latent_defaults`] is for the latent chart.
+#[cfg(any(not(target_arch = "spirv"), feature = "base"))]
+#[spirv(compute(threads(64)))]
+pub fn principia_ii_defaults(
+    #[spirv(global_invocation_id)] id: UVec3,
+    #[spirv(uniform, descriptor_set = 0, binding = 0)] uniforms: &DecodeUniforms,
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 1)] uv: &[f32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 2)] ic: &mut [u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 3)] tags: &mut [u32],
+    #[spirv(storage_buffer, descriptor_set = 0, binding = 4)] descriptors: &mut [u32],
+) {
+    entry::<PrincipiaIIDefaults>(id.x, uniforms, uv, ic, tags, descriptors);
 }
 
 /// The decode stage's compute entry point for [`BurrauLatticeDefaults`], as [`latent_defaults`] is for the latent chart.

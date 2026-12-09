@@ -188,6 +188,7 @@ fn constants_file(chart: &[Param], tunables: &[Tunable]) -> String {
     s.push_str(&curve_search());
     s.push_str(&scale_skip());
     s.push_str(&tilt_angles());
+    s.push_str(&principia_ii());
     s.push_str(&hidden_indices());
     s.push_str(&saved_words());
     s.push_str(&sinc());
@@ -277,6 +278,18 @@ fn curve_search() -> String {
         grid = 1u32 << log2,
         steps = CURVE_GOLDEN_STEPS.number() as u32,
         inv_phi = literal(INV_PHI.number(), "f64"),
+    )
+}
+
+/// The principia-ii chart's configuration margin, the register's `principia_ii_alpha_min`, which
+/// `kernel::chart::PrincipiaII` reads. Not a chart constant of the link registry, so not a
+/// [`links::CHART_CONSTANTS`] member, and not hashed; one f64, which the kernel rounds to f32 as a constant.
+fn principia_ii() -> String {
+    use crate::constants::PRINCIPIA_II_ALPHA_MIN;
+    format!(
+        "\n/// The register's `principia_ii_alpha_min`: the principia-ii chart's `α` is `α_min + (π/2 − 2α_min)·σ(z)`.\n\
+         pub const PRINCIPIA_II_ALPHA_MIN: f64 = {};\n",
+        literal(PRINCIPIA_II_ALPHA_MIN.number(), "f64"),
     )
 }
 

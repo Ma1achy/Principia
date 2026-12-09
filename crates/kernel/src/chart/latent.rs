@@ -56,7 +56,7 @@ impl<P: Float> Latent<P> {
 
 /// One component of `z₀ + a·q₁ + b·q₂`, from that component of `z₀`, `q₁` and `q₂`.
 #[inline]
-fn place<P, F: Float + From<P>>(z0: P, q1: P, q2: P, a: F, b: F) -> F {
+pub(super) fn place<P, F: Float + From<P>>(z0: P, q1: P, q2: P, a: F, b: F) -> F {
     let wide = <F as From<P>>::from;
     wide(z0) + a * wide(q1) + b * wide(q2)
 }

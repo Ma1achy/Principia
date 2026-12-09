@@ -1966,6 +1966,17 @@ pub const TILT_HALF_TURN: ConstantBuilder = chart("tilt_half_turn", 180.0, R474)
 /// K3). Admissible as expressed in canonical units: degrees, exact.
 pub const TILT_TURN: ConstantBuilder = chart("tilt_turn", 360.0, R474);
 
+/// `α_min` of the principia-ii chart, 0.05: its configuration angle is `α_min + (π/2 − 2α_min)·σ(z)`, so a start never
+/// reaches the inner pair's collision or the third body's. Admissible as expressed in canonical units: an angle, exact.
+pub const PRINCIPIA_II_ALPHA_MIN: ConstantBuilder = chart(
+    "principia_ii_alpha_min",
+    0.05,
+    Citation::PrinRs {
+        commit: "57a7f5e",
+        path: "src/physics/decoder.rs",
+    },
+);
+
 /// The table of the construction charts' hidden coordinates, their physical parameters (R-633; chart_reference §4.5,
 /// "Hidden coordinates under tilt and slice"): `ν₀` on the mass simplex, the held `L_z` on `(ν, K)` and `Φ_θ,K`, the
 /// held `K` on `Φ_θ,L_z`.
@@ -2216,6 +2227,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     TILT_RIGHT_ANGLE,
     TILT_HALF_TURN,
     TILT_TURN,
+    PRINCIPIA_II_ALPHA_MIN,
     HIDDEN_NU0,
     HIDDEN_HELD_LZ,
     HIDDEN_HELD_K,

@@ -90,6 +90,7 @@ pub mod nav;
 pub mod paired;
 pub mod parent;
 pub mod physical;
+pub mod principia_ii;
 pub mod shape_sphere;
 pub mod third_body;
 pub mod warp;
@@ -112,6 +113,7 @@ pub use latent::Latent;
 pub use mass_simplex::MassSimplex;
 pub use mixed::Mixed;
 pub use physical::{MixedEnergy, MixedMassRatio};
+pub use principia_ii::PrincipiaII;
 pub use shape_sphere::{ShapeMap, ShapeSphere};
 pub use third_body::ThirdBody;
 
@@ -128,7 +130,7 @@ use spirv_std::num_traits::FloatConst;
 /// saved and new tilts.
 ///
 /// [`BodyPlane`] (today's slice) is a `Φ` outside the `Chart` trait, so not here (`body_plane`'s note).
-pub const REGISTRY: [&str; 11] = [
+pub const REGISTRY: [&str; 12] = [
     "Latent",
     "ShapeSphere",
     "Burrau",
@@ -140,6 +142,7 @@ pub const REGISTRY: [&str; 11] = [
     "InvariantLK",
     "MassSimplex",
     "Mixed",
+    "PrincipiaII",
 ];
 
 /// What `Φ` hands the shared decoder (chart_reference §5.1: `ChartOut` is whatever `D` consumes). The latent chart
@@ -354,6 +357,28 @@ impl<P: Copy> ChartDecode for Latent<P> {
     }
 
     /// [`Chart::decode_params`]: the shared decoder on `Φ`'s `z` at `p`.
+    #[inline]
+    fn decode_at_params<S, R>(&self, u: R, v: R, p: &LinkParams<R>) -> Decoded<R>
+    where
+        S: Selection,
+        R: LinkReal + PayloadReal + invariant::WarpReal + From<P>,
+    {
+        Chart::decode_params::<S, R>(self, u, v, p)
+    }
+}
+
+impl<P: principia_ii::Held> ChartDecode for PrincipiaII<P> {
+    /// [`decode()`]: the shared decoder on the converted controls.
+    #[inline]
+    fn decode_at<S, R>(&self, u: R, v: R) -> Decoded<R>
+    where
+        S: Selection,
+        R: LinkReal + PayloadReal + invariant::WarpReal + From<P>,
+    {
+        decode::<S, R, Self>(self, u, v)
+    }
+
+    /// [`Chart::decode_params`]: the shared decoder on the converted controls at `p`.
     #[inline]
     fn decode_at_params<S, R>(&self, u: R, v: R, p: &LinkParams<R>) -> Decoded<R>
     where
