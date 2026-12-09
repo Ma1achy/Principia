@@ -37,8 +37,8 @@ use kernel::chart::mixed::{Alpha, PRhoX, ZMu1, ZQ2};
 use kernel::chart::physical::AxisE;
 use kernel::chart::{
     Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, EuclidPlane, InvariantLE, InvariantLK,
-    Latent, Mapped, Mapping, MassSimplex, Mixed, MixedEnergy, MixedMassRatio, ShapeMap,
-    ShapeSphere, ThirdBody,
+    Latent, Mapped, Mapping, MassSimplex, Mixed, MixedEnergy, MixedMassRatio, PrincipiaII,
+    ShapeMap, ShapeSphere, ThirdBody,
 };
 use kernel::decode::{self, Decoded, Ic};
 use kernel::encode::{encode, Encoded, SimplexClamp};
@@ -282,6 +282,7 @@ macro_rules! on_section {
 
 on_section!(
     Latent,
+    PrincipiaII,
     Burrau,
     EuclidPlane,
     BurrauThetaK,
@@ -380,6 +381,7 @@ where
 macro_rules! registered_charts {
     ($m:ident) => {
         $m!(latent);
+        $m!(principia_ii);
         $m!(shape_sphere);
         $m!(shape_sphere_exponential);
         $m!(burrau);
