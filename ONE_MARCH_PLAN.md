@@ -61,6 +61,11 @@ struct Field<D: Dispatch>  // decode, slots, schedule, cancel, progress, records
   Budget: GPU `n` per frame; CPU `FRAME_BUDGET` converted to `n` from the last measured rate; `Cancel` is checked
   between calls. A cancelled field keeps its slots and resumes from them. Coarse-first `STRIDES` becomes the order
   slots enter `step`, not a second loop.
+- **Records stay where they were made.** Device records stay on the device for the colouring pass: the stain reads
+  the slot buffers directly, with no per-frame device→host→device round trip (the owner's rule: never sacrifice GPU
+  speed). `Field::snapshot` reads back to the host only for an allow-listed set: reductions (`QuadReduction`),
+  hover and the inspector, and explicit snapshots (save, export, tests). The CPU's `Lanes` upload to the device for
+  colouring as today. No other path reads a device field back; a new reader joins the list in this section first.
 - **One scheduler.** `FieldService` is the only driver: native runs `step` on a worker thread, the browser calls the
   same `step` once per frame. `Stepped`, `Progress`'s duplicate cursor and the `stepped`/`service` pairs in `side.rs`
   are deleted. The backend choice is a `Dispatch` value; there is no `Backends`, no fallback branch (a failing device
@@ -80,7 +85,10 @@ full in its PR. The bound of the aggregate-agreement gate is not yet verified.
    trajectory compile unchanged. `chunking.rs` is deleted, its test merged into `field`. App unchanged. Also lands
    from #275, untouched in behaviour: the `variants.rs` additions, the `flat_grid.rs` changes the device needs, and
    `tile/cache.rs`'s key gaining a plain `dispatch` field (`TileKey::on` is not built).
-2. **`Device` behind `Dispatch`: the GPU in the app.** From #275: the wgpu `Device` (pipelines, readback, the
+2. **`Device` behind `Dispatch`: the GPU in the app.** The first kernel change in it is the per-slot device entry:
+   `advance_work` as the device entry, so regularised pairs, every escape rule and the word run on the device.
+   Nothing measures `Device` against `Lanes` before it lands, and other streams wait on it for their device arms.
+   From #275: the wgpu `Device` (pipelines, readback, the
    row-at-a-time submission with a cancel check and progress tick between rows, kept as `Device`'s private chunking),
    the Run window switch, the footer readout, `cli.rs`/`capture.rs` flags, `app.rs` device wiring, `ship_modules`,
    module packaging and the CI build-kernel, capture-diff and smoke changes unchanged, and its CPU/GPU agreement tests
@@ -90,10 +98,14 @@ full in its PR. The bound of the aggregate-agreement gate is not yet verified.
    FTLE shadow. The GPU now takes every rule, pair, word, copy and FTLE shadow, and any grid
    shape; copies and their merge, the record layout, the payload upload and the collision t=0 pass move into `Field`
    (section 3.1 lists each row).
-3. **Live march and one scheduler.** `step`/`snapshot`; `FieldService` drives it natively, the browser calls the same
+3. **Live march and one scheduler.** The one kernel resolve (TASK-M5-17, M5-18) lands here. `step`/`snapshot`; `FieldService` drives it natively, the browser calls the same
    `step` per frame; `Stepped`, `Progress`'s cursor and the `stepped`/`service` pairs in `side.rs` deleted.
    App: the picture refines live, native and browser; progressive copies, per-pixel ensemble spread and agreement,
    quad reductions, quad-tree levels and the dispatch-keyed cache land here (section 3.1).
+3b. **Checkerboard and transport, after PR 3.** The phase mask is a slot mask in `Field::step` (TASK-M4-11, M4-12,
+   M5-23 merged into one line: catch-up at rest, the three-state control, the dt ceiling), and transport (TASK-M5-22:
+   pause, restart, loop, the playhead clock). TASK-M4-10 is rewritten as the live loop over `Field::step`, with
+   playback speed as dt per second, which moves into M5-21 and M5-22.
 4. **WebGPU.** The browser builds `Device` with the `Poll::Pending` path; smoke in `web/skeleton/runner`. WebGPU only
    until PR 5: without WebGPU the page says "needs WebGPU" and the Pages smoke treats that as a deliberate refusal
    (coordinated with #293). That message stands until PR 5 lands.
@@ -162,8 +174,8 @@ input that must fail it. PR 2 adds the same test on `Device` within section 5's 
 |---|---|---|---|---|---|
 | Stored record (`SimStateFTLE`, word, `ICDescriptor`) | `record.rs:70,102,135` | `SimStateBase` 32 words, shadow in a separate buffer, no descriptor (`survey.rs:216`, `survey_variants.rs:60`) | `SlotBuffers` is the record: one layout (state, optional shadow, optional word, descriptor), one payload function of the slots | 2 | `field_record.rs::every_record_holds_its_marchs_own_values`; control: descriptor of the neighbour pixel |
 | Masses for energy drift | each record's own descriptor (`record.rs:82`) | first record's masses, frame uniform (`gui/src/real/mod.rs:127`) | the slot's descriptor | 2 | a window with two mass ratios reads each pixel's own drift; control: first record's masses used |
-| Live read-back | `Stored::bytes` (`record.rs:135`) | `Survey::states/words/reductions` blocking (`flat_grid.rs:912-933`) | `Field::snapshot` (`Poll::Done`, or `Pending` in the browser) | 2 (blocking), 3 (live), 4 (`Pending`) | section 6's live-snapshot test; control: reader sees an unfinished round |
-| Payload reads for stains and colour (all field ramps, outcome palette, Chazy) | `Record::read`, render `sample_read` (`bind.rs:543`) | same render code; no upload path from GPU slots | one upload of `Field`'s slots to render `Records` for both; `ensemble: 0` and NaN hard-codes in `gui/src/real/mod.rs:136` removed | 2 | `render/tests/stain.rs` and `field_ramp_node.rs` driven from `Field<Lanes>` slots; control: a stale slot plane |
+| Live read-back | `Stored::bytes` (`record.rs:135`) | `Survey::states/words/reductions` blocking (`flat_grid.rs:912-933`) | `Field::snapshot` (`Poll::Done`, or `Pending` in the browser), read back only for the allow-listed readers (reductions, hover and the inspector, explicit snapshots); colouring never reads a device field back | 2 (blocking), 3 (live), 4 (`Pending`) | section 6's live-snapshot test; control: reader sees an unfinished round |
+| Payload reads for stains and colour (all field ramps, outcome palette, Chazy) | `Record::read`, render `sample_read` (`bind.rs:543`) | same render code; no upload path from GPU slots | `Lanes` slots upload to render `Records`; `Device` slots are read by the stain in place, with no host round trip; `ensemble: 0` and NaN hard-codes in `gui/src/real/mod.rs:136` removed | 2 | `render/tests/stain.rs` and `field_ramp_node.rs` driven from `Field<Lanes>` slots; control: a stale slot plane |
 | Debug views (`frag/debug/*`, derived, accumulators, word, generated) | render only | render only | backend-neutral once the payload row lands; views whose input a layout lacks are refused by `Needs::lacks` | 2 | `debug_views_cover_the_registry` with each layout; control: view with absent input is not drawn |
 | `Stored::measured` ranges | `measured.rs:217` | none | host function over slot bytes | 2 | `measured_range.rs::the_range_is_the_views_own_measurement`; control: range from a stale snapshot |
 | Welford `mean_y`/`C_ty`, readout `theta`/closure, `t_end_step`, `total_substeps`, budget flag, monitored fields, `dE`/`dLz` | `record.rs:803,879,1004,1007` | same kernel (`wrapper.rs:203`) | the one march entry (PR 1) | done | `every_record_holds_its_marchs_own_values`, `every_records_theta_is_the_wrappers` |
@@ -261,8 +273,11 @@ figure-eight and Burrau anchors. Reference words are recorded from main before P
 ## 7. Plan tasks absorbed or rewritten
 
 - **Bounded dispatch (TASK-M4-09):** text becomes "the chunk is `Field::step`'s unit on every dispatch".
-- **Frame loop over the flat grid (TASK-M4-10):** rewrite as the live loop over `Field::step`; delete "GPU only".
-- **Checkerboard (TASK-M4-11, M4-12):** the phase mask is a slot mask in `step`, both dispatches.
+- **Frame loop over the flat grid (TASK-M4-10):** rewrite as the live loop over `Field::step`; delete "GPU only";
+  playback speed is dt per second and moves into TASK-M5-21 and M5-22 (PR 3b).
+- **Checkerboard (TASK-M4-11, M4-12, M5-23):** merged into one line, the phase mask as a slot mask in `step`, both
+  dispatches: catch-up at rest, the three-state control, the dt ceiling (PR 3b). Transport (TASK-M5-22: pause,
+  restart, loop, the playhead clock) is also PR 3b.
 - **FTLE (TASK-M4-13):** the shadow is a slot layout option on `SlotBuffers`; the CPU gains it by the same entry;
   `engine::ftle::lambda_at` is deleted (section 3.1).
 - **Supersampling, ensemble spread, agreement and quad reductions:** built once over `Field`'s copy slots
@@ -270,7 +285,8 @@ figure-eight and Burrau anchors. Reference words are recorded from main before P
 - **Inspector engine side and divergence overlay (TASK-M4-16, TASK-M8-17):** f64 trace on `Lanes`, f32 trace
   on `Device`, overlay compares them; the honest comparison is section 5.
 - **Quality tiers (TASK-M5-02):** tier sets the default `Dispatch`; delete the automatic-fallback clause.
-- **Payload store, state cache (TASK-M5-07, M5-08):** the store is `SlotBuffers`; resume points are the slots.
+- **Payload store, state cache (TASK-M5-07, M5-08):** absorbed: the store is `SlotBuffers`; resume points are the slots.
+- **Resolve (TASK-M5-17, M5-18):** PR 3's one kernel resolve.
 - **Frame loop and live set (TASK-M5-21):** driven by `Field::step`, same on both.
 
 ## 8. Risks and open questions
