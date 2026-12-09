@@ -2046,6 +2046,45 @@ pub const FLOOR_EXP_MAX: ConstantBuilder = maximum("floor_exp_max", 104.0, COLL_
 /// units: a code offset, no unit.
 pub const FLOOR_CODE_BIAS: ConstantBuilder = chart("floor_code_bias", 41.0, COLL_FLOOR_RECORD);
 
+const MEMORY_MODEL: Citation = Citation::Corpus {
+    file: "docs/design/principia_memory_tiers.md",
+    section: "3. Memory model — payload + render targets",
+};
+
+/// The display-resolution render targets, 3: the swap chain and the final composite. They are display-sized and do not
+/// shrink with `render_scale`. A buffer count, no unit.
+pub const RENDER_TARGET_DISPLAY_BUFFERS: ConstantBuilder = ConstantBuilder {
+    name: "render_target_display_buffers",
+    value: Some(Value::Exact(3.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(MEMORY_MODEL),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The render-resolution render targets, 3: the backdrop and the compositing intermediates. They scale with
+/// `render_scale²`. A buffer count, no unit.
+pub const RENDER_TARGET_RENDER_BUFFERS: ConstantBuilder = ConstantBuilder {
+    name: "render_target_render_buffers",
+    value: Some(Value::Exact(3.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(MEMORY_MODEL),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The memory fit's margin, 1.25: the fit check multiplies the sum of every counted term by it before comparing with
+/// the budget, for what the model does not count (driver allocations, alignment, transients). A proposal, not a
+/// measurement: confirm it against measured process memory before relying on it. A ratio, no unit.
+pub const MEMORY_FIT_MARGIN: ConstantBuilder = ConstantBuilder {
+    name: "memory_fit_margin",
+    value: Some(Value::Exact(1.25)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(MEMORY_MODEL),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// A number of the hover trace, expressed in the plane's canonical units, cited to the lines design's traces section.
 const fn trace(name: &'static str, value: f64) -> ConstantBuilder {
     ConstantBuilder {
@@ -2107,6 +2146,9 @@ pub const REGISTER: &[ConstantBuilder] = &[
     FORWARD_TABLE_CHUNK,
     SURVEY_QUAD_SIDE,
     TILE_CACHE_BYTES,
+    RENDER_TARGET_DISPLAY_BUFFERS,
+    RENDER_TARGET_RENDER_BUFFERS,
+    MEMORY_FIT_MARGIN,
     DISPATCH_CHUNK_SUBSTEPS,
     BLEND_HOLD_STEPS,
     FOLD_AREA_FLOOR,

@@ -691,12 +691,16 @@ const COUNT_CAST: [&str; 1] = ["u32_range_end"];
 /// The forward table's chunk (TASK-M2-89; R-926 item 6): the samples one thread fills at a time when the CPU builds a
 /// quad's table, which changes no bit the table holds, so it is not hashed; and the survey's quad side, which lane marches
 /// a sample, which changes no bit either; the dispatch chunk's substep bound, which splits a march and changes no bit; and
-/// the tile cache's byte budget, which decides which tiles stay resident and no bit one holds.
-const SCHEDULING: [&str; 4] = [
+/// the tile cache's byte budget, which decides which tiles stay resident and no bit one holds; and the memory model's
+/// render-target buffer counts and fit margin, which decide whether a configuration fits and no bit it holds.
+const SCHEDULING: [&str; 7] = [
     "forward_table_chunk",
     "survey_quad_side",
     "tile_cache_bytes",
     "dispatch_chunk_substeps",
+    "render_target_display_buffers",
+    "render_target_render_buffers",
+    "memory_fit_margin",
 ];
 
 /// The blend chart's and path's: the mass hold's step bound and the fold indicator's area floor, the path probe grid,

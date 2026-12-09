@@ -274,6 +274,10 @@ pub mod statistic;
 // (dd_telemetry_and_tiers §6; TASK-M3-20): documented in the module itself.
 pub mod pool;
 
+/// Memory: the one estimator of what a configuration costs, for the host's slots and the device's buffers alike, and
+/// the budget and pressure built on it (memory_tiers §3; dd_telemetry_and_tiers §6.2).
+pub mod memory;
+
 /// Telemetry (dd_telemetry_and_tiers): the session-header probe that `prin profile` and the benchmark runner share
 /// (§2, §5; TASK-M0-19).
 pub mod telemetry {

@@ -330,7 +330,9 @@ table.
 - Payload store: the per-copy index map, chunk sharding, SimState and word in lockstep (TASK-M5-07)
 - The current-state cache: lookup, resume points, preview vs refined, no history (TASK-M5-08)
 - Eviction: cost-weighted LRU with t_cached, and the pinned classes (TASK-M5-09)
-- Memory estimator: payload, word buffer and render targets (TASK-M5-10)
+- Memory estimator: payload, word buffer and render targets (TASK-M5-10). Built: `engine::memory::estimate` counts the
+  host's slots and the device's buffers by one rule, with the reduction term at every `N` and the fit margin; the six
+  tiers' totals in memory_tiers §4 are pinned to it. Not built: measuring the margin against process memory
 - Memory budgets, the hard cap and continuous pressure (TASK-M5-11)
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12)
 - Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13)

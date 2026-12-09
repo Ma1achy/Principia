@@ -174,22 +174,20 @@ side of it.
 acceptance criterion: falsifiable, testable on hardware already owned, and independent of the numbers
 being right.
 
-### Total GB (payload + render targets) by tier × display resolution
+### Total GB (payload + word + reduction + render targets) by tier × display resolution
 
 | Tier | 1080p display | 1440p display | 4K display |
 |---|---|---|---|
-| Potato | 0.04 | 0.07 | 0.16 |
-| Low | 0.09 | 0.17 | 0.37 |
-| Medium | 0.43 | 0.77 | 1.72 |
-| **High** | **1.44** | 2.57 | 5.77 |
-| Ultra *(provisional)* | 2.84 | 5.04 | 11.35 |
-| Extreme *(provisional)* | 5.62 | 10.00 | **22.49** |
+| Potato | 0.04 | 0.08 | 0.17 |
+| Low | 0.11 | 0.19 | 0.43 |
+| Medium | 0.49 | 0.87 | 1.95 |
+| **High** | **1.64** | 2.92 | 6.58 |
+| Ultra *(provisional)* | 3.24 | 5.75 | 12.95 |
+| Extreme *(provisional)* | 6.42 | 11.42 | **25.69** |
 
-*(Figures include the render-target term (3 display-res + 3 render-res buffers), at the 152 / 104 B widths of TASK-M3-41 on plus the 16 B word where the tier has it; the generated 144 / 96 B widths give the *Was* figures below until then (R-40 / D6; R-603 and R-605 add 8 B, payload §1). Split at 4K: Potato 0.05 payload + 0.11 targets — the display-sized buffers dominate the low tiers; High 5.57 + 0.20; Extreme 22.30 + 0.20.) 13 Nov 2026 (TASK-M3-71, R-973): the collision floor's own 8 B (dd_simstate_payload §1) make the generated widths 152 / 104 B, so the figures quoted at 152 / 104 B hold as generated now; from TASK-M3-41 on the widths are 160 / 112 B, whose figures that task's recheck gives.*
+*(Figures are `engine::memory::estimate`'s `Estimate::model`, pinned by a test: the generated widths, 176 B per `SimState` with FTLE on and 128 B without, the 16 B word where the tier has it (Low up), `QuadReduction` (176 B) once per quad at the tier's `N` (8 for Potato and Low, 16 above), leaves and ancestors, and the render targets (3 display-res + 3 render-res buffers). Not in the figures: the 64 B `ICDescriptor` per sample, the reduction readback copy, the bake texture and the margin, which the fit check adds. Split at 4K: Potato 0.07 payload + 0.002 reduction + 0.11 targets; High 5.84 + 0.53 word + 0.008 reduction + 0.20 targets; Extreme 23.36 + 2.12 word + 0.008 + 0.20.)*
 
-*Was, at the 144 / 96 B widths (perf review 5661999637 of PR #293, P1, applied per R-369): Potato 0.04 / 0.07 / 0.16; Low 0.09 / 0.16 / 0.36; Medium 0.41 / 0.73 / 1.65; High 1.38 / 2.45 / 5.51; Ultra 2.70 / 4.81 / 10.82; Extreme 5.36 / 9.53 / 21.43; split at 4K High 5.31 + 0.20, Extreme 21.23 + 0.20. Potato's row has no word and no FTLE and is unchanged at two decimals. The totals still predate the reduction term, which TASK-M5-10 adds (§3).*
-
-**Reading it:** *High @ 1080p ≈ 1.4 GB* is the sweet spot. *Extreme @ 4K ≈ 22.5 GB* from TASK-M3-41 on, ≈ 21.4 GB until then (provisional, R-137; *was* ≈ 21 GB at 144 / 96 B) is the deliberate "melts current top-end" corner (fits a 24 GB 4090 at 4K; a later card runs it easily — the rung's already there). The low tiers are cheap because `render_scale < 1` shrinks *both* payload and render targets — Potato@1080p renders at 480×270 and lands at 0.04 GB (most of it the display-sized swap chain), genuinely a "does your potato run it" fallback. Every tier's render pixels are still real, sharp samples at the screen floor; the low tiers just render fewer of them and upscale.
+**Reading it:** *High @ 1080p ≈ 1.6 GB* is the sweet spot. *Extreme @ 4K ≈ 25.7 GB* (provisional) is the deliberate "melts current top-end" corner (over a 24 GB 4090 at 4K, where the budget check lowers the tier; a later card runs it — the rung's already there). The low tiers are cheap because `render_scale < 1` shrinks *both* payload and render targets — Potato@1080p renders at 480×270 and lands at 0.04 GB (most of it the display-sized swap chain), genuinely a "does your potato run it" fallback. Every tier's render pixels are still real, sharp samples at the screen floor; the low tiers just render fewer of them and upscale.
 
 ---
 
