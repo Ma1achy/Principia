@@ -17,7 +17,6 @@ Time-axis chart mode on the real integrator: the column march, its column equal 
 - `docs/design/principia_chart_composition.md` § "18.6 Tests"
 
 ## Deliverables
-- `crates/engine/src/chart_authoring/`: `ChartMode::TimeAxis`.
 - `crates/kernel/src/driver/`: the column march.
 - `docs/contracts/principia_chart_decoder_contract.md`: the mode.
 
