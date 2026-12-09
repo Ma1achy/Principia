@@ -14,6 +14,8 @@ Presentation registry debug/derived/energy_drift: 82f754fdff1bc45c nodes [0] inp
 Debug registry debug/derived/energy_drift: 51c7d41430f55f6d nodes [0] inputs [(1, 0)] uniforms [] fields []
 Presentation registry debug/derived/ftle: a118b16baff15360 nodes [0] inputs [(1, 0)] uniforms [] fields []
 Debug registry debug/derived/ftle: 3641e002683b5f0a nodes [0] inputs [(1, 0)] uniforms [] fields []
+Presentation registry debug/derived/horizon: a26f2db2680ed1dd nodes [0] inputs [(1, 0)] uniforms [] fields []
+Debug registry debug/derived/horizon: 57058305b6b023af nodes [0] inputs [(1, 0)] uniforms [] fields []
 Presentation registry debug/derived/orbit_count: 4ce634d43647b4af nodes [0] inputs [(1, 0)] uniforms [] fields []
 Debug registry debug/derived/orbit_count: 713c18911ec44fe2 nodes [0] inputs [(1, 0)] uniforms [] fields []
 Presentation registry debug/derived/retrograde: 6727b1825d2f4b4f nodes [0] inputs [(1, 0)] uniforms [] fields []

@@ -48,6 +48,8 @@ Presentation registry debug/derived/energy_drift: 0cb07ee108a608f4
 Debug registry debug/derived/energy_drift: f7105e700dd7d013
 Presentation registry debug/derived/ftle: bf94a49f5f1097f4
 Debug registry debug/derived/ftle: 7d067eaff53e5e7e
+Presentation registry debug/derived/horizon: 909ef97731bdb51f
+Debug registry debug/derived/horizon: c22a41a57ddc6bb9
 Presentation registry debug/derived/orbit_count: 114ab2843b6dc209
 Debug registry debug/derived/orbit_count: 6c77bdc070b19e36
 Presentation registry debug/derived/retrograde: 49780943003466c5

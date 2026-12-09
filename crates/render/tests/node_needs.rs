@@ -125,6 +125,7 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
     }
     m.insert("debug/generated/ftle", &["ftle", "range"]);
     m.insert("debug/derived/ftle", &["ftle"]);
+    m.insert("debug/derived/horizon", &["ftle"]);
     m.insert("debug/generated/length", &["word", "range"]);
     m.insert("debug/generated/payload", &["word", "range"]);
     m.insert("debug/generated/last_symbol", &["word"]);
