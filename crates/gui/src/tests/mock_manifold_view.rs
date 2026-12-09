@@ -3214,6 +3214,7 @@ mod view_values {
         let sim = SimConfig {
             chart: Chart {
                 window: engine::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {

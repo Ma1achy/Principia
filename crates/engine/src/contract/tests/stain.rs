@@ -798,6 +798,7 @@ fn sim() -> SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane: Plane {
@@ -1861,6 +1862,7 @@ fn value(ctx: Ctx) -> f32 { return ctx.inputs[0].x * uniforms.k; }
         SimConfig {
             chart: Chart {
                 window: Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {

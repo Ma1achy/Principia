@@ -16,6 +16,7 @@ fn config(mapping: [Mapping; 2]) -> SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping,
         },
         plane: Plane {
@@ -145,6 +146,7 @@ mod linear_option_sim_key {
                     centre: [0.4, 0.55],
                     half: [0.3, 0.25],
                 },
+                id: Default::default(),
                 mapping,
             },
             plane: Plane {

@@ -14,8 +14,8 @@ use serde_json::Value;
 use crate::contract::canonical::{self, format_f64, json_to_string};
 use crate::contract::render_state::{Hover, Overlays, Palette, Playhead, RenderState, StainGraph};
 use crate::contract::sim_config::{
-    Chart, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane, Quality, SimConfig,
-    Slice, SliceFrame, Window, Z_Q3,
+    Chart, ChartId, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane, Quality,
+    SimConfig, Slice, SliceFrame, Window, Z_Q3,
 };
 
 // ----- RFC 8785's published test vectors -----
@@ -422,6 +422,7 @@ fn skeleton() -> (SimConfig, RenderState) {
         SimConfig {
             chart: Chart {
                 window: Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {
@@ -462,6 +463,10 @@ fn cases() -> Vec<(String, &'static str)> {
     vec![
         (to(&true), "true"),
         (to(&false), "false"),
+        (
+            to(&third_body_chart([3.0, 4.0, 5.0])),
+            r#"{"id":{"third_body":{"masses":[0.25,0.3333333333333333,0.4166666666666667]}},"mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}}"#,
+        ),
         (to(&-8i8), "-8"),
         (to(&-16i16), "-16"),
         (to(&-32i32), "-32"),
@@ -536,13 +541,22 @@ fn cases() -> Vec<(String, &'static str)> {
         ),
         (
             to(&sim),
-            r#"{"chart":{"mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{},"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}}}"#,
+            r#"{"chart":{"id":"latent","mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{},"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}}}"#,
         ),
         (
             to(&render),
             r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#,
         ),
     ]
+}
+
+/// The sim key's chart group naming the third-body plane of the mass ratio `m`, built the way a caller builds it.
+fn third_body_chart(m: [f64; 3]) -> Chart {
+    Chart {
+        id: ChartId::third_body(m).expect("positive masses"),
+        window: Window::SQUARE,
+        mapping: Default::default(),
+    }
 }
 
 fn check_texts(cases: &[(String, &str)]) {
@@ -564,6 +578,56 @@ validation::negative_control!(
         serde_json::to_string(&Fields { b: 1, a: 2 }).unwrap(),
         r#"{"a":2,"b":1}"#
     )])
+);
+
+/// A chart id has one spelling: 3:4:5 and 6:8:10 are one key, the text reads back to the same chart, and a latent key
+/// names its id as `"latent"`, never leaving it out.
+fn check_chart_id_spelling(normalise: bool) {
+    let key = |m: [f64; 3]| {
+        let id = match normalise {
+            true => ChartId::third_body(m).expect("positive masses"),
+            false => ChartId::ThirdBody { masses: m },
+        };
+        to(&Chart {
+            id,
+            window: Window::SQUARE,
+            mapping: Default::default(),
+        })
+    };
+    assert_eq!(
+        key([3.0, 4.0, 5.0]),
+        key([6.0, 8.0, 10.0]),
+        "two spellings of one chart id"
+    );
+    let chart = third_body_chart([3.0, 4.0, 5.0]);
+    let back: Chart = serde_json::from_str(&to(&chart)).expect("the text reads back");
+    assert_eq!(back, chart, "the chart id does not read back");
+    let latent = to(&Chart {
+        id: ChartId::Latent,
+        window: Window::SQUARE,
+        mapping: Default::default(),
+    });
+    assert!(
+        latent.contains(r#""id":"latent""#),
+        "a latent key does not name its id: {latent}"
+    );
+    assert!(
+        ChartId::third_body([1.0, 0.0, 1.0]).is_none()
+            && ChartId::third_body([1.0, f64::NAN, 1.0]).is_none(),
+        "a mass that is not positive and finite made an id"
+    );
+}
+
+#[test]
+fn canonical_chart_id_has_one_spelling() {
+    check_chart_id_spelling(true);
+}
+
+validation::negative_control!(
+    canonical_chart_id_has_one_spelling,
+    "masses held as the ratio typed, not normalised",
+    expected = "two spellings of one chart id",
+    check_chart_id_spelling(false)
 );
 
 // ----- what has no canonical form -----
@@ -677,7 +741,7 @@ validation::negative_control!(
     "a text in another key order must fail the round trip",
     expected = "the text does not round-trip",
     check_round_trip(
-        r#"{"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}},"chart":{"mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{}}"#,
+        r#"{"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}},"chart":{"id":"latent","mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{}}"#,
         r#"{"debug_view":false,"hover":{"at":null},"overlays":{"burrau_lattice":false,"clamped_saturated":false,"class_edges":false,"depth_colouring":false,"energy_drift":false,"forbidden_region":false,"grid":false,"nan_invalid_pixels":false,"priority_heatmap":false,"refine_flagged":false,"split_merge_activity":false,"substep_cap_hits":false,"substep_density":false,"t_end_contours":false,"tile_bounds":false},"palette":{},"playhead":{"t":0},"stain_graph":{"nodes":[{"id":0,"kind":"out","occupant":"none","params":{}}],"wires":[]}}"#
     )
 );
@@ -701,6 +765,7 @@ mod canonical_spec_vectors {
         SimConfig {
             chart: Chart {
                 window: crate::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {
@@ -749,7 +814,7 @@ mod canonical_spec_vectors {
     /// ), and, since, the slice frame's tilt map, Tip as sheet by default, and its two angles as set,
     /// 0, `tau1` and `tau2` sorting before `tilt_map`.
     const SIM_TEXT: &str =
-    "{\"chart\":{\"mapping\":[\"warped\",\"warped\"],\"window\":{\"centre\":[0.5,0.5],\"half\":[0.5,0.5]}},\"collision\":{},\"escape\":{\"params\":{},\"rule\":\"fewbody\",\"stop_on_escape\":false},\"horizon\":{\"t\":0},\"integrator\":{\"regularisation\":\"heggie\",\"stepper\":\"rk4\"},\"kernel_variant\":\"physics\",\"links\":{\"alpha\":{\"id\":\"sigmoid_alpha\",\"params\":{}},\"beta\":{\"id\":\"periodic_beta\",\"params\":{}},\"mass\":{\"id\":\"softmax_tanh\",\"params\":{\"mu_max\":5}},\"momenta\":{\"id\":\"sigmoid_q\",\"params\":{\"q_max\":2}}},\
+    "{\"chart\":{\"id\":\"latent\",\"mapping\":[\"warped\",\"warped\"],\"window\":{\"centre\":[0.5,0.5],\"half\":[0.5,0.5]}},\"collision\":{},\"escape\":{\"params\":{},\"rule\":\"fewbody\",\"stop_on_escape\":false},\"horizon\":{\"t\":0},\"integrator\":{\"regularisation\":\"heggie\",\"stepper\":\"rk4\"},\"kernel_variant\":\"physics\",\"links\":{\"alpha\":{\"id\":\"sigmoid_alpha\",\"params\":{}},\"beta\":{\"id\":\"periodic_beta\",\"params\":{}},\"mass\":{\"id\":\"softmax_tanh\",\"params\":{\"mu_max\":5}},\"momenta\":{\"id\":\"sigmoid_q\",\"params\":{\"q_max\":2}}},\
 \"lock\":{\"locked\":false,\"z_locked\":[0,0,0,0,0,0,0,0]},\
 \"plane\":{\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0],\"z0\":[0,0,0,0,0,0,0,0]},\"quality\":{},\"slice\":{\"frame\":{\"normal\":5,\"tau1\":0,\"tau2\":0,\"tilt_map\":\"sheet\",\"tilt_x\":5,\"tilt_y\":5}}}";
     const RENDER_TEXT: &str = "{\"debug_view\":false,\"hover\":{\"at\":null},\
@@ -804,7 +869,7 @@ mod canonical_spec_vectors {
     "the declaration-order text must fail the canonical-text check",
     expected = "is not its groups in byte order",
     check_skeleton(
-        "{\"chart\":{\"window\":{\"centre\":[0.5,0.5],\"half\":[0.5,0.5]},\"mapping\":[\"warped\",\"warped\"]},\"plane\":{\"z0\":[0,0,0,0,0,0,0,0],\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0]},\"slice\":{\"frame\":{\"normal\":5,\"tilt_x\":5,\"tilt_y\":5,\"tilt_map\":\"sheet\",\"tau1\":0,\"tau2\":0}},\
+        "{\"chart\":{\"id\":\"latent\",\"window\":{\"centre\":[0.5,0.5],\"half\":[0.5,0.5]},\"mapping\":[\"warped\",\"warped\"]},\"plane\":{\"z0\":[0,0,0,0,0,0,0,0],\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0]},\"slice\":{\"frame\":{\"normal\":5,\"tilt_x\":5,\"tilt_y\":5,\"tilt_map\":\"sheet\",\"tau1\":0,\"tau2\":0}},\
 \"lock\":{\"locked\":false,\"z_locked\":[0,0,0,0,0,0,0,0]},\"links\":{\"alpha\":{\"id\":\"sigmoid_alpha\",\"params\":{}},\"beta\":{\"id\":\"periodic_beta\",\"params\":{}},\"mass\":{\"id\":\"softmax_tanh\",\"params\":{\"mu_max\":5}},\"momenta\":{\"id\":\"sigmoid_q\",\"params\":{\"q_max\":2}}},\"integrator\":{\"regularisation\":\"heggie\",\"stepper\":\"rk4\"},\
 \"kernel_variant\":\"physics\",\"horizon\":{\"t\":0},\"collision\":{},\"quality\":{}}",
         RENDER_TEXT

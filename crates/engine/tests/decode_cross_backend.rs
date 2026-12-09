@@ -1011,12 +1011,8 @@ fn entries(wgsl: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The charts with a decode entry that `kernel::chart::REGISTRY` does not list: the third-body plane, region D's pair,
-/// and the Burrau lattice.
-const OUTSIDE_REGISTRY: [&str; 2] = [
-    kernel::chart::third_body::NAME,
-    kernel::chart::burrau_lattice::NAME,
-];
+/// The charts with a decode entry that `kernel::chart::REGISTRY` does not list: the Burrau lattice.
+const OUTSIDE_REGISTRY: [&str; 1] = [kernel::chart::burrau_lattice::NAME];
 
 /// The runs decoded every chart of the registry (`kernel::chart::REGISTRY`), and those outside it with an entry, on the
 /// GPU, through every decode entry point the kernel's WGSL holds.

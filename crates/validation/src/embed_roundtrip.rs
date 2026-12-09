@@ -74,6 +74,7 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
                 centre: [0.3, 0.6],
                 half: [0.125, 0.25],
             },
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane: Plane {

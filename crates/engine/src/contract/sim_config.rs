@@ -53,11 +53,44 @@ pub struct SimConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Chart {
+    /// Which chart the field decodes, and the parameters only that chart has.
+    pub id: ChartId,
     /// The window on a nonlinear chart's parameters; the affine chart reads `(z₀, q₁, q₂)` and not this.
     pub window: Window,
     /// The mapping of each axis, `[horizontal, vertical]`, `warped` by default (gui_state_contract §2); an axis that is
     /// not a physical quantity reads none, and holds the default.
     pub mapping: [Mapping; 2],
+}
+
+/// The chart the live field decodes (gui_state_contract §2, "chart id and params"), with the parameters that belong
+/// to that chart alone, so a latent key cannot carry masses.
+///
+/// Serialised `"latent"` or `{"third_body":{"masses":[m₀,m₁,m₂]}}`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChartId {
+    /// The latent chart: its plane `(z₀, q₁, q₂)` is the view, and the window is the unit square.
+    #[default]
+    Latent,
+    /// The third-body plane `(ξ, η)` at rest (`q̄ = 0`): body 2's position with bodies 0 and 1 at `(∓½, 0)`, released
+    /// from rest, every start rescaled to `I = 1`; the free-fall plane. `window` is the `(ξ, η)` rectangle shown.
+    ThirdBody {
+        /// The masses, positive and summing to 1: one spelling per sim, so 3:4:5 and 6:8:10 are the same key
+        /// ([`ChartId::third_body`]).
+        masses: [f64; 3],
+    },
+}
+
+impl ChartId {
+    /// The third-body plane of the masses in the ratio `m`, normalised to sum 1; `None` for a mass that is not
+    /// positive and finite.
+    pub fn third_body(m: [f64; 3]) -> Option<Self> {
+        let sum = m[0] + m[1] + m[2];
+        let ok = m.iter().all(|x| x.is_finite() && *x > 0.0) && sum.is_finite();
+        ok.then(|| ChartId::ThirdBody {
+            masses: m.map(|x| x / sum),
+        })
+    }
 }
 
 /// How a physical-quantity axis maps `[0, 1]` onto its quantity (R-471 E1, E2; R-506): chart_reference §2.1's warp,

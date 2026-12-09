@@ -45,6 +45,10 @@
     "ShapeSphere/encode": "3b48459e654cb0f1",
     "ShapeSphere/ingest": "3ea998992bc1b468",
     "ShapeSphere/lookup": "fd3a1351cf629ef8",
-    "ShapeSphere/partial": "228944111ffd419b"
+    "ShapeSphere/partial": "228944111ffd419b",
+    "ThirdBody/encode": "6d52fb9dc574c4a1",
+    "ThirdBody/ingest": "d82c6fb8b4fe0b8e",
+    "ThirdBody/lookup": "50ad8666e1b3fbed",
+    "ThirdBody/partial": "9af30e4d2b56ff32"
   }
 }

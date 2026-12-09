@@ -32,7 +32,7 @@ use kernel::chart::physical::{
 };
 use kernel::chart::{
     BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, Float, InvariantLE, InvariantLK, Latent,
-    MassSimplex, Mixed, ShapeMap, ShapeSphere, ValidationResult, REGISTRY,
+    MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody, ValidationResult, REGISTRY,
 };
 use kernel::decode::degenerate::{
     Degenerate, ALL, DETAIL_DECODE_FAILED_DEGENERATE_CONFIGURATION,
@@ -114,6 +114,7 @@ impl Totality for ShapeSphere<f32> {}
 impl Totality for EuclidPlane<f32> {}
 impl Totality for BurrauThetaDeltaM<f32> {}
 impl Totality for MassSimplex<f32> {}
+impl Totality for ThirdBody<f32> {}
 impl<H: kernel::chart::mixed::Quantity, V: kernel::chart::mixed::Quantity> Totality
     for Mixed<H, V, f32>
 {
@@ -337,6 +338,15 @@ fn every_chart(v: &mut impl Visit) {
         &MassSimplex {
             nu0: 0.5,
             eps_m: MASS_SIMPLEX_EPS_M.number() as f32,
+        },
+        Links::Defaults,
+    );
+    v.chart(
+        &ThirdBody {
+            m: [0.25, 0.375, 0.375],
+            q: [0.3, -0.2, 0.1, 0.4],
+            centre: [0.0, 0.0],
+            half: [1.5, 1.5],
         },
         Links::Defaults,
     );
@@ -614,7 +624,6 @@ fn impls() -> BTreeSet<String> {
                     "HeldLz",
                     "HeldK",
                     "Paired",
-                    "ThirdBody",
                     "FixedK",
                     "BurrauLattice",
                 ]
@@ -1171,7 +1180,7 @@ mod failure_tags {
     use kernel::chart::mixed::{Alpha, PRhoX, ZMu1};
     use kernel::chart::{
         BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, InvariantLE, InvariantLK, Latent,
-        MassSimplex, Mixed, ShapeMap, ShapeSphere, REGISTRY,
+        MassSimplex, Mixed, ShapeMap, ShapeSphere, ThirdBody, REGISTRY,
     };
     use kernel::decode::degenerate::{Degenerate, ALL};
     use kernel::decode::energy_norm::decode_chart;
@@ -1381,6 +1390,12 @@ mod failure_tags {
         e.on(&MassSimplex {
             nu0: 0.4,
             eps_m: MASS_SIMPLEX_EPS_M.number() as f32,
+        });
+        e.on(&ThirdBody {
+            m: [0.25, 0.375, 0.375],
+            q: [0.3, -0.2, 0.1, 0.4],
+            centre: [0.0, 0.0],
+            half: [1.5, 1.5],
         });
         let f = draw(&mut rng, 1.5);
         e.on(&Mixed::<ZMu1, Alpha, f32>::new(f, [-2.0, 2.0], [0.1, 1.4]));

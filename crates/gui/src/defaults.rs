@@ -36,6 +36,7 @@ pub fn state(t: f64, stain_graph: StainGraph) -> (SimConfig, RenderState) {
         SimConfig {
             chart: Chart {
                 window: Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {

@@ -377,8 +377,7 @@ mod chart_lowering_rows {
     //! row is region D's third-body pair, lowered and tested with its own baked entry (`engine`'s `region_d_variant`).
     //!
     //! **The criteria, fixed before the first run.** For each of the eight rows:
-    //! - the row's chart is the registry's (`REGISTRY` names it; the Burrau lattice, outside it as the third-body plane is,
-    //!   is checked by its own name), its decode entry's chart is that chart's type, and the fragment source holds its
+    //! - the row's chart is the registry's (`REGISTRY` names it; the Burrau lattice, outside it, is checked by its own name), its decode entry's chart is that chart's type, and the fragment source holds its
     //!   `decode_<section>_defaults` entry (the generated decode's section);
     //! - the row's stated property holds on the chart's own decode at the default parameters:
     //!   - latent slice: the chart's `Φ` is the latent affine map (`z_is_latent`), the base case;
@@ -484,7 +483,7 @@ mod chart_lowering_rows {
     fn check_wiring(registry: &[&str], rows: &[Row]) {
         let fragment = fragment_source();
         for r in rows {
-            // The lattice is outside the registry, as the third-body plane is.
+            // The lattice is outside the registry.
             assert!(
                 r.chart == "BurrauLattice" || registry.contains(&r.chart),
                 "row `{}`: chart {} is not in the registry",

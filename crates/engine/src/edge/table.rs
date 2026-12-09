@@ -66,6 +66,9 @@ pub fn declared(name: &str) -> Option<[[Edge; 2]; 2]> {
         "MassSimplex" => [[SATURATE; 2]; 2],
         // The mixed-axis chart takes each axis's own row: affine until a chart builder declares otherwise.
         "Mixed" => [[AFFINE; 2]; 2],
+        // The third-body plane is unbounded and every finite `(ξ, η)` is a system, so the formula continues on all four
+        // edges; its one missing point, `∞` (the 1–2 collision), is no edge.
+        "ThirdBody" => [[AFFINE; 2]; 2],
         _ => return None,
     })
 }

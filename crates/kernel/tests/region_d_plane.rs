@@ -11,6 +11,14 @@
 //! - `region_d_plane_inertia`: `I = 1` to 8 ε at every pixel of a grid over the box, at equal and unequal masses.
 //! - `region_d_plane_stereographic`: at 200 random masses and points, `(ξ − d, η) = √(μ_ρ/μ_λ)(n_v, n_w)/(1 + n_u)`
 //!   from the decoded state's signed `n̂`, within 64 ε·max(1,|x|). Controls: `μ_ρ/μ_λ` inverted; `d` dropped.
+//! - `region_d_plane_stereographic_grid`: over a 33 × 33 grid of the window `[−1.5, 1.5]²`, at 3:4:5 and at equal masses, the
+//!   decoded state's `tan α·e^{iβ}` (`λ̃/ρ̃` read from the weighted Jacobi vectors) equals `ζ = √(μ_λ/μ_ρ)·((u − δ) + iv)`,
+//!   `δ = (m₂ − m₁)/(2(m₁ + m₂))` in the owner's 1-based masses, as complex numbers within 64 ε·max(1, |ζ|). Controls: the
+//!   same test with δ dropped must fail at 3:4:5 and pass at `m₁ = m₂` (both asserted), and `n₂`, `n₃` swapped.
+//! - `region_d_plane_landmarks`: each landmark of the free-fall plane at equal masses (the two Euler points off the middle,
+//!   the 1–3 and 2–3 collisions, both Lagrange points, body 3 in the middle) decodes to its shape vector within 32 ε, and a
+//!   pixel at `|w| = 10⁷` is the chord `2/√(1 + |ζ|²)` from the 1–2 collision `(−1, 0, 0)`, the point at infinity, to 64 ε.
+//!   Control: the two collision rows exchanged.
 //! - `region_d_plane_signed`: at rest and at eq. 3, a pixel with `η < 0` is `Π` of the `(ξ, −η)` pixel's state within
 //!   4 ε, its `λ̃_y < 0` kept and, at eq. 3, `L_z` opposite; a pixel with `η ≥ 0` is bit-identical to `C` of the plane's
 //!   state. Control: a decode ending in a fold onto `η ≥ 0`.
@@ -388,3 +396,181 @@ negative_control!(
     expected = "λ̃_y < 0 is not kept",
     check_signed(true)
 );
+
+/// `ζ` of a decoded state: `tan α·e^{iβ}` with `tan α = |λ̃|/|ρ̃|` and `β` the angle of `λ̃` from `ρ̃`, as `(re, im)`.
+fn zeta_of(ic: &Ic<f64>) -> [f64; 2] {
+    let (rho_t, lambda_t) = weighted_jacobi(ic.r, ic.m);
+    let tan_alpha = lambda_t[0].hypot(lambda_t[1]) / rho_t[0].hypot(rho_t[1]);
+    let beta = (rho_t[0] * lambda_t[1] - rho_t[1] * lambda_t[0])
+        .atan2(rho_t[0] * lambda_t[0] + rho_t[1] * lambda_t[1]);
+    [tan_alpha * beta.cos(), tan_alpha * beta.sin()]
+}
+
+#[derive(Clone, Copy, PartialEq)]
+#[cfg_attr(not(feature = "controls"), allow(dead_code))]
+enum Owner {
+    Right,
+    NoDelta,
+    SwapN,
+}
+
+/// The worst complex miss, in ε·max(1, |ζ|), of the decoded `ζ` against `√(μ_λ/μ_ρ)((u − δ) + iv)` over a 33 × 33 grid
+/// of `[−1.5, 1.5]²` at masses `m` (a ratio, normalised here).
+fn grid_miss(m: [f64; 3], f: Owner) -> f64 {
+    let t = m[0] + m[1] + m[2];
+    let ms = masses([m[0] / t, m[1] / t, m[2] / t]);
+    // The owner's 1-based masses: body 1 is `m[0]`, body 2 `m[1]`.
+    let delta = (ms.m[1] - ms.m[0]) / (2.0 * (ms.m[0] + ms.m[1]));
+    let [mu_rho, mu_lambda] = third_body::reduced(&ms);
+    let scale = (mu_lambda / mu_rho).sqrt();
+    let mut worst = 0.0f64;
+    for i in 0..33 {
+        for j in 0..33 {
+            let (u, v) = (-1.5 + 3.0 * i as f64 / 32.0, -1.5 + 3.0 * j as f64 / 32.0);
+            let d = if f == Owner::NoDelta { 0.0 } else { delta };
+            let want = [scale * (u - d), scale * v];
+            let ic = decode(&at(&ms, [0.0; 4], u, v)).ic;
+            let got = match f {
+                // `n₂` and `n₃` exchanged is `ζ → i·conj(ζ)`.
+                Owner::SwapN => {
+                    let z = zeta_of(&ic);
+                    [z[1], z[0]]
+                }
+                _ => zeta_of(&ic),
+            };
+            let size = want[0].hypot(want[1]).max(1.0);
+            worst = worst.max((got[0] - want[0]).hypot(got[1] - want[1]) / (EPS * size));
+        }
+    }
+    worst
+}
+
+fn check_owner_stereographic(m: [f64; 3], f: Owner) {
+    let worst = grid_miss(m, f);
+    println!("region_d_plane_stereographic_grid: {m:?}: worst {worst:.2} ε");
+    assert!(
+        worst <= 64.0,
+        "the owner's stereographic identity misses: {worst} ε"
+    );
+}
+
+#[test]
+fn region_d_plane_stereographic_grid() {
+    // Equal masses and 3:4:5 both hold; dropping δ is invisible at m₁ = m₂ (here 0.3 : 0.3 : 0.4, so the mass factor
+    // is still not 1) and visible at 3:4:5, which is the only way the control can bite.
+    check_owner_stereographic([1.0, 1.0, 1.0], Owner::Right);
+    check_owner_stereographic([3.0, 4.0, 5.0], Owner::Right);
+    check_owner_stereographic([6.0, 8.0, 10.0], Owner::Right);
+    check_owner_stereographic([3.0, 3.0, 4.0], Owner::Right);
+    check_owner_stereographic([3.0, 3.0, 4.0], Owner::NoDelta);
+    assert!(
+        grid_miss([3.0, 4.0, 5.0], Owner::NoDelta) > 64.0,
+        "dropping δ is invisible at 3:4:5, so the control cannot bite"
+    );
+}
+negative_control!(
+    region_d_plane_stereographic_grid,
+    "δ dropped at 3:4:5, after δ dropped passes at m₁ = m₂",
+    expected = "the owner's stereographic identity misses",
+    {
+        assert!(
+            grid_miss([3.0, 3.0, 4.0], Owner::NoDelta) <= 64.0,
+            "control set-up: dropping δ must pass at m₁ = m₂"
+        );
+        check_owner_stereographic([3.0, 4.0, 5.0], Owner::NoDelta)
+    }
+);
+#[test]
+fn region_d_plane_stereographic_grid_swap() {
+    check_owner_stereographic([3.0, 4.0, 5.0], Owner::Right);
+}
+negative_control!(
+    region_d_plane_stereographic_grid_swap,
+    "n₂ and n₃ exchanged",
+    expected = "the owner's stereographic identity misses",
+    check_owner_stereographic([3.0, 4.0, 5.0], Owner::SwapN)
+);
+
+/// The shape vector of the decoded pixel `(ξ, η)` at equal masses and rest.
+fn shape_at(xi: f64, eta: f64) -> [f64; 3] {
+    let ic = decode(&at(&equal(), [0.0; 4], xi, eta)).ic;
+    let (rho_t, lambda_t) = weighted_jacobi(ic.r, ic.m);
+    kernel::shape::shape_vec(rho_t, lambda_t)
+}
+
+fn check_landmarks(swap_collisions: bool) {
+    let h = 3f64.sqrt() / 2.0;
+    let mut rows = vec![
+        ("Euler, body 3 in the middle", [0.0, 0.0], [1.0, 0.0, 0.0]),
+        ("Euler, body 1 in the middle", [-1.5, 0.0], [-0.5, -h, 0.0]),
+        ("Euler, body 2 in the middle", [1.5, 0.0], [-0.5, h, 0.0]),
+        ("collision 1–3", [-0.5, 0.0], [0.5, -h, 0.0]),
+        ("collision 2–3", [0.5, 0.0], [0.5, h, 0.0]),
+        ("Lagrange, anticlockwise", [0.0, h], [0.0, 0.0, 1.0]),
+        ("Lagrange, clockwise", [0.0, -h], [0.0, 0.0, -1.0]),
+    ];
+    if swap_collisions {
+        let (a, b) = (rows[3].2, rows[4].2);
+        rows[3].2 = b;
+        rows[4].2 = a;
+    }
+    for (name, [xi, eta], want) in rows {
+        let got = shape_at(xi, eta);
+        let miss = (0..3)
+            .map(|k| (got[k] - want[k]).abs() / EPS)
+            .fold(0.0, f64::max);
+        println!("region_d_plane_landmarks: {name}: {miss:.2} ε");
+        assert!(
+            miss <= 32.0,
+            "landmark {name} misses its shape vector: {miss} ε"
+        );
+    }
+}
+
+/// The point at infinity is not a pixel. Written before the run: a pixel at `|w| = 10⁷` along `v = 0` is the chord
+/// `2/√(1 + |ζ|²)` from the pole `(−1, 0, 0)` (the stereographic image of ζ, first order in 1/|ζ|), `ζ = √(μ_λ/μ_ρ)|w|`,
+/// to within 64 ε, at equal masses and at 3:4:5. `wrong_factor` takes ζ without the mass factor (the control).
+fn check_chord(m: [f64; 3], wrong_factor: bool) {
+    let t = m[0] + m[1] + m[2];
+    let ms = masses([m[0] / t, m[1] / t, m[2] / t]);
+    let delta = third_body::offset(&ms);
+    let [mu_rho, mu_lambda] = third_body::reduced(&ms);
+    let factor = if wrong_factor {
+        1.0
+    } else {
+        (mu_lambda / mu_rho).sqrt()
+    };
+    let zeta = factor * 1.0e7;
+    let ic = decode(&at(&ms, [0.0; 4], delta + 1.0e7, 0.0)).ic;
+    let (rho_t, lambda_t) = weighted_jacobi(ic.r, ic.m);
+    let far = kernel::shape::shape_vec(rho_t, lambda_t);
+    let chord = ((far[0] + 1.0).powi(2) + far[1].powi(2) + far[2].powi(2)).sqrt();
+    let want = 2.0 / (1.0 + zeta * zeta).sqrt();
+    println!("region_d_plane_landmarks: {m:?} |w| = 10⁷: chord {chord:e}, formula {want:e}");
+    assert!(
+        (chord - want).abs() <= 64.0 * EPS,
+        "landmark infinity misses: {chord:e} against {want:e}"
+    );
+}
+
+#[test]
+fn region_d_plane_landmarks() {
+    check_landmarks(false);
+}
+negative_control!(
+    region_d_plane_landmarks,
+    "the two collision rows exchanged",
+    expected = "misses its shape vector",
+    check_landmarks(true)
+);
+negative_control!(
+    region_d_plane_landmarks_chord,
+    "ζ without the mass factor at 3:4:5",
+    expected = "landmark infinity misses",
+    check_chord([3.0, 4.0, 5.0], true)
+);
+#[test]
+fn region_d_plane_landmarks_chord() {
+    check_chord([1.0; 3], false);
+    check_chord([3.0, 4.0, 5.0], false);
+}

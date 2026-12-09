@@ -47,6 +47,7 @@ fn config(plane: Plane, window: Window, links: Links) -> SimConfig {
     SimConfig {
         chart: Chart {
             window,
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane,

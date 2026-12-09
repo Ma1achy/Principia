@@ -82,6 +82,7 @@ fn capture_view() -> SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane: Plane {

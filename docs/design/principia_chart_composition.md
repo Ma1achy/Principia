@@ -3414,3 +3414,28 @@ a tolerance: a CPU batch rounds once to f32, so such a chart would integrate one
 **Gaps found here.** Region D's title in catalogue § 2.5 (§ 8.8). Li & Liao's "all possible configurations" at unequal masses (§ 8.8). REQ-VAL-326's pointer (RQ-731, corrected to the 2008 paper by R-891). R-884 (RQ-729 (a)) rules every gap of this
 section: presets where the papers are read, each tested against its paper; each remaining gap stays unbuilt, and a target
 that needs it reads "not scored" with the gap named. No frame is guessed. TARGETS's Lehto lens is inferred. Breen's sign slip. Order's Chazy path: it is `docs/design/principia_dd_chazy_final_motion.md`, not under `docs/read_first/`.
+
+## 21. Adding a chart
+
+A chart is not in the app until each of these is declared, one line each, with its test and that test's control. The
+third-body plane at rest (the free-fall plane) is the worked example: items 1, 2, 4 and 9 name where it went; the
+state map, overlays and picker (items 6 to 8) and the morph and save wiring (item 5) are its later pull requests.
+
+1. **Registry row.** Append the chart's name to `kernel::chart::REGISTRY`, last, so every earlier index holds; add its
+   `slope::DECLARATIONS` row. The tests that walk the registry (`decode_totality`, `wrapper`'s every-chart seam,
+   `chart_latent`'s wiring) name every chart and fail for one they do not visit.
+2. **Edges.** A row in `engine::edge::table::declared`, per axis and side: the kind the formula continues with, and the
+   kinds offered. An unbounded plane is Affine with Clamp offered, nothing else.
+3. **Repetition.** What an axis does past its range, or none.
+4. **Decode, on both sides.** The kernel decode, its `UniformChart` and WGSL entry (`stage::decode`, the generated
+   fragment section), `engine::first_slice::SliceChart` for the live field's CPU decode, and a CPU/GPU agreement test.
+   A chart with parameters of its own (masses) takes them from the sim key's `ChartId`, normalised on entry, so one
+   system is one key.
+5. **How it takes part in a morph.** `KernelMap` (the registry row) gives `ChartLeaves` its decode; add
+   `ParentParams` if it can be the parent of a saved curved chart (its words must fit `SAVED_PARENT_WORDS`).
+6. **State map.** `ByKind` for the encode back onto the chart, and `Leaving` for the point where a trace leaves it.
+7. **Overlays.** Its landmarks and its distinguished curves, drawn by the line engine.
+8. **Picker entry.** Its name, home window and parameter controls.
+9. **Pictures and records.** A per-chart golden picture row (`engine/tests/chart_pictures`), blessed by its generator, and
+   a `ChartRecord` round trip that carries its parameters.
+10. **Tests with controls.** Every test above has a `negative_control!` that fails when the property is broken.

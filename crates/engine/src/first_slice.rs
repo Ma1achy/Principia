@@ -8,7 +8,8 @@
 //!
 //! **The charts** ([`SliceChart`]): the latent chart (`kernel::chart::latent`), the shape sphere under its exponential
 //! map (`kernel::chart::shape_sphere`) and the `(L_z, E)` chart (`kernel::chart::invariant`'s [`InvariantLE`], which
-//! `kernel::chart::energy`'s `Mapped` wraps, warped on both axes, bit for bit), each held at f32, the precision today's
+//! `kernel::chart::energy`'s `Mapped` wraps, warped on both axes, bit for bit) and the third-body plane at rest
+//! (`kernel::chart::third_body`, the free-fall plane), each held at f32, the precision today's
 //! decode and the GPU's uniform read; the CPU's f64 evaluation reads the parameters widened, never narrowed
 //! (`decode_only_with`), so the f64 route and today's f32 decode start from the same chart (R-649: like for like).
 //! Their parameters and REQ-DEC-057's grids are the measurement's, `validation::first_slice`.
@@ -32,7 +33,7 @@
 //!
 //! **Domain** (pitfalls §10): a decode and a march from its record, the chart and the window held fixed.
 
-use kernel::chart::{InvariantLE, Latent, ShapeSphere};
+use kernel::chart::{InvariantLE, Latent, ShapeSphere, ThirdBody};
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::escape_rule::DefaultRule;
@@ -43,13 +44,13 @@ use kernel::payload::{sd_detail, sd_state, tm_t_end_step, SimStateBase};
 use kernel::regularisation::pairs::DefaultOccupant;
 use kernel::stage::decode::{
     ic_words, sample_with, write_ic, DecodeOut, DecodeVariant, InvariantLEDefaults, LatentDefaults,
-    ShapeSphereDefaults, UniformChart,
+    ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
 };
 
 use crate::compute::ComputeError;
 use crate::contract::sim_config::{
-    Chart, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane, Quality, SimConfig,
-    Slice, SliceFrame, Window, Z_Q3,
+    Chart, ChartId, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane, Quality,
+    SimConfig, Slice, SliceFrame, Window, Z_Q3,
 };
 use crate::contract::sim_uniforms::{dt_macro_for, SimUniforms};
 use crate::decode_dispatch::decode_only_with;
@@ -66,7 +67,7 @@ pub struct Quad<C> {
     pub size: [usize; 2],
 }
 
-impl<C: SliceChart> Quad<C> {
+impl<C> Quad<C> {
     /// The samples, `w·h`.
     pub fn len(&self) -> usize {
         self.size[0] * self.size[1]
@@ -90,12 +91,15 @@ impl<C: SliceChart> Quad<C> {
         let w = self.size[0];
         self.at((i % w) as i64, (i / w) as i64)
     }
+}
 
-    /// The physics sim key this quad decodes under: the window and, on the latent chart, the plane.
+impl<C: SliceChart> Quad<C> {
+    /// The physics sim key this quad decodes under: the chart's id, the window and, on the latent chart, the plane.
     pub fn sim_key(&self) -> SimConfig {
         SimConfig {
             chart: Chart {
                 window: self.window,
+                id: self.chart.id(),
                 mapping: Default::default(),
             },
             plane: self.chart.plane(),
@@ -125,6 +129,11 @@ pub trait SliceChart: UniformChart + Copy {
     /// The chart's name in the report.
     const NAME: &'static str;
 
+    /// The chart the sim key names: the latent chart unless the chart carries parameters of its own.
+    fn id(&self) -> ChartId {
+        ChartId::Latent
+    }
+
     /// The plane the sim key holds: the latent chart's own; zero on a curved chart, which reads its window.
     fn plane(&self) -> Plane {
         Plane {
@@ -152,6 +161,18 @@ impl SliceChart for Latent<f32> {
 impl SliceChart for ShapeSphere<f32> {
     type Variant = ShapeSphereDefaults;
     const NAME: &'static str = "shape-sphere-exponential";
+}
+
+/// The third-body plane at rest. A quad's window is the one window on `(ξ, η)`, so the chart's own must be the
+/// identity (centre and half `½`, [`crate::field::chart::third_body`]): two windows would compose.
+impl SliceChart for ThirdBody<f32> {
+    type Variant = ThirdBodyDefaults;
+    const NAME: &'static str = "third-body";
+
+    fn id(&self) -> ChartId {
+        let m = self.m.map(f64::from);
+        ChartId::third_body(m).expect("a third-body chart held with positive, finite masses")
+    }
 }
 
 impl SliceChart for InvariantLE<f32> {

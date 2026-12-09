@@ -31,6 +31,7 @@ fn config(kernel_variant: KernelVariant) -> SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane: Plane {
@@ -533,6 +534,7 @@ mod bringup_pattern {
         SimConfig {
             chart: Chart {
                 window: engine::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {

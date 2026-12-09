@@ -3,10 +3,12 @@
 //! `kernel::chart::REGISTRY` (`fixtures/chart_composition/registry_charts.json`).
 //!
 //! `digest.json` reaches the latent chart (the presets and the saved latent charts), `InvariantLE`, the shape sphere
-//! and `Mixed`, through the chart switch. The other seven charts of the registry are recorded here: each one's
+//! and `Mixed`, through the chart switch. The other eight charts of the registry are recorded here: each one's
 //! representative from `validation::roundtrip::charts`, the parameters `well_posedness.rs` registers it with, its
 //! decoded states at `path_support`'s 3 × 3 probe of the unit square as one FNV-1a 64 word (`path_support::chart_ic`,
-//! the digest's own `ic=` word). `InvariantLK` takes `path_support::invariant_lk`, the chart of the lock's tests.
+//! the digest's own `ic=` word). `InvariantLK` takes `path_support::invariant_lk`, the chart of the lock's tests, and `ThirdBody` the free-fall plane
+//! (`path_support::free_fall_plane`: equal masses, at rest, its own window the identity, viewed through
+//! `free_fall_window`), recorded when it joined the registry.
 //!
 //! **The criterion**, written before the first run: each chart's word equals the recorded one exactly, and every
 //! recorded chart is produced. The file is written only by hand (`PRINCIPIA_BLESS_REGISTRY_BASELINE=1`), once, on the
@@ -22,7 +24,7 @@ use engine::contract::sim_config::Window;
 use kernel::chart::ChartDecode;
 use kernel::decode::Ic;
 use kernel::generated::links::Defaults;
-use path_support::{fnv, ic_words, invariant_lk, root, PROBE};
+use path_support::{fnv, free_fall_plane, free_fall_window, ic_words, invariant_lk, root, PROBE};
 use validation::negative_control;
 use validation::roundtrip::charts;
 
@@ -78,6 +80,10 @@ pub fn words(flip: fn(&mut Ic<f64>)) -> BTreeMap<String, String> {
             word(&charts::burrau_theta_delta_m::<f64>(), &w, flip),
         ),
         ("InvariantLK".into(), word(&invariant_lk(), &w, flip)),
+        (
+            "ThirdBody".into(),
+            word(&free_fall_plane(), &free_fall_window(), flip),
+        ),
         (
             "MassSimplex".into(),
             word(&charts::mass_simplex::<f64>(), &w, flip),

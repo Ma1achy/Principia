@@ -24,6 +24,7 @@ fn store(t: f64) -> StateStore {
         SimConfig {
             chart: Chart {
                 window: Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {
@@ -1515,6 +1516,7 @@ mod conformance_cases {
         SimConfig {
             chart: Chart {
                 window: crate::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {
@@ -1948,6 +1950,7 @@ mod conformance_cases {
                     integrator: self.integrator,
                     chart: Chart {
                         window: self.window,
+                        id: Default::default(),
                         mapping: Default::default(),
                     },
                     slice: Slice { frame: self.frame },
@@ -2364,6 +2367,7 @@ mod horizon_conformance {
         SimConfig {
             chart: Chart {
                 window: crate::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {
@@ -2645,6 +2649,7 @@ mod stain_graph_conformance {
         SimConfig {
             chart: Chart {
                 window: crate::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {
@@ -3095,6 +3100,7 @@ mod drag_conformance {
         SimConfig {
             chart: Chart {
                 window: crate::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {

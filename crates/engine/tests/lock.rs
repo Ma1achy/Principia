@@ -73,6 +73,7 @@ fn sim(plane: Plane) -> SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane,
@@ -1792,6 +1793,7 @@ mod lock_checks {
         SimConfig {
             chart: Chart {
                 window: engine::contract::sim_config::Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane,

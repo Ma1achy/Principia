@@ -37,6 +37,7 @@ fn sim(rule: EscapeRule, stop: bool, t: f64) -> SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane: Plane {

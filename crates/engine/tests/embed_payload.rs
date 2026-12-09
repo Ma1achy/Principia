@@ -45,6 +45,7 @@ fn state() -> (SimConfig, RenderState) {
         SimConfig {
             chart: Chart {
                 window: Window::SQUARE,
+                id: Default::default(),
                 mapping: Default::default(),
             },
             plane: Plane {
@@ -243,6 +244,7 @@ mod per_link {
             SimConfig {
                 chart: Chart {
                     window: Window::SQUARE,
+                    id: Default::default(),
                     mapping: Default::default(),
                 },
                 plane: Plane {

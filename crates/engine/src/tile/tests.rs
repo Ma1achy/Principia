@@ -113,7 +113,7 @@
 //!   whole), which makes the block the ancestor's own texels.
 
 use super::cache::{TileCache, TileKey};
-use crate::contract::sim_config::{KernelVariant, Mapping, Stepper};
+use crate::contract::sim_config::{ChartId, KernelVariant, Mapping, Stepper};
 use crate::field::{Cancel, FieldError};
 use crate::field_service::Body;
 
@@ -691,6 +691,12 @@ fn sim_variants() -> Vec<(&'static str, SimConfig)> {
         out.push((name, s));
     };
     with("chart.mapping", &|s| s.chart.mapping[0] = Mapping::Linear);
+    with("chart.id", &|s| {
+        s.chart.id = ChartId::third_body([1.0; 3]).expect("positive masses")
+    });
+    with("chart.id's masses", &|s| {
+        s.chart.id = ChartId::third_body([3.0, 4.0, 5.0]).expect("positive masses")
+    });
     with("plane", &|s| s.plane.z0[2] += 0.25);
     with("slice", &|s| s.slice.frame.tau1 += 0.5);
     with("lock", &|s| s.lock.locked = !s.lock.locked);

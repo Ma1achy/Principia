@@ -4,7 +4,7 @@
 //! **A digest** is one line of text per case, every number in it exact:
 //! - `edits=…`: each `SetField` the operation returned, its values as IEEE bits in hex;
 //! - `key=…`: FNV-1a 64 of the canonical serialisation of the view's `SimConfig` after the edits (its sim key and every
-//!   other group, byte for byte);
+//!   other group, byte for byte, but for a latent key's `"id":"latent"`: see [`key`]);
 //! - `ic=…`: FNV-1a 64 of the f64 decoded starting states `(m, r, p)` at a 3 × 3 probe of the view, as IEEE bits;
 //! - `img=…`: FNV-1a 64 of the image (`Field::rgba8`) of an 8 × 8 CPU field of the view at horizon 3 (latent views), the golden frame's horizon;
 //! - or `err=…`: the error's `Debug` text.
@@ -84,6 +84,7 @@ pub fn sim(plane: Plane) -> SimConfig {
     SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane,
@@ -119,9 +120,13 @@ pub fn after(sim: &SimConfig, edits: &[SetField]) -> SimConfig {
     out
 }
 
-/// FNV-1a 64 of `sim`'s canonical serialisation.
+/// FNV-1a 64 of `sim`'s canonical serialisation, a latent key's `"id":"latent"` left out: the stored digests witness
+/// what the edits did to the rest of the key (`contract`'s canonical tests hold the id's own text).
 pub fn key(sim: &SimConfig) -> u64 {
-    fnv(canonical::to_string(sim).expect("canonical").as_bytes())
+    let text = canonical::to_string(sim).expect("canonical");
+    fnv(text
+        .replacen(r#""chart":{"id":"latent","#, r#""chart":{"#, 1)
+        .as_bytes())
 }
 
 /// `ic`'s words, in order.
@@ -474,6 +479,27 @@ pub fn each_chart(v: &mut impl Visit) {
     let m = mixed();
     let w = switched(&m);
     v.chart("Mixed", m, w);
+    // The free-fall plane: the third-body plane at rest, equal masses, its own window the identity so that the view's
+    // window alone places a pixel on `(ξ, η)`, here `[−1.5, 1.5]²`.
+    v.chart("ThirdBody", free_fall_plane(), free_fall_window());
+}
+
+/// The free-fall plane's window: `(ξ, η) ∈ [−1.5, 1.5]²`.
+pub fn free_fall_window() -> Window {
+    Window {
+        centre: [0.0, 0.0],
+        half: [1.5, 1.5],
+    }
+}
+
+/// The third-body plane at rest with equal masses and the identity window.
+pub fn free_fall_plane() -> kernel::chart::ThirdBody<f64> {
+    kernel::chart::ThirdBody {
+        m: [1.0 / 3.0; 3],
+        q: [0.0; 4],
+        centre: [0.5; 2],
+        half: [0.5; 2],
+    }
 }
 
 // ── The inverses' words ────────────────────────────────────────────────────────────────────────────────────────────

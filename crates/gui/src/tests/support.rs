@@ -40,6 +40,7 @@ pub fn state(t: f64) -> (SimConfig, RenderState) {
     let sim = SimConfig {
         chart: Chart {
             window: Window::SQUARE,
+            id: Default::default(),
             mapping: Default::default(),
         },
         plane: Plane {

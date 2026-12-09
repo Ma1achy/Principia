@@ -10,12 +10,14 @@
 //!   uniform is the chart's own, bit for bit, at every pixel of a 32 × 32 lattice over the window; every pixel below
 //!   `η = 0`, half the lattice, keeps `λ̃_y < 0`.
 //!
-//! - `region_d_variant_outside_registry`: the third-body chart is outside `kernel::chart::REGISTRY`, so what reads a
-//!   chart by its registry name refuses it cleanly, never panics: the path's kernel map (`WrongMap`), the edge table (no
-//!   row), and the composition of the pair with no chart supplied (`NoChart`).
+//! - `region_d_variant_in_registry`: the third-body chart is the last entry of `kernel::chart::REGISTRY`, so what reads
+//!   a chart by its registry name finds it: the path's kernel map (index 11, after every earlier chart's), the edge
+//!   table (all four edges affine, clamp offered), and a saved curved chart whose parent is its index reads back and
+//!   names no parent for a chart that is not it (refused, never a panic); the composition of the pair with no chart
+//!   supplied is still `NoChart`.
 //!
 //! **Controls**, each of which must fail: the pair looked up transposed; one mantissa bit flipped in the uniform's `m₀`;
-//! the refusals read for the shape sphere, a registry chart.
+//! the registry's name read for a chart that is not in it.
 
 use engine::chart_authoring::lowering::{resolve_spec, Label, Lowering, Route};
 use engine::chart_authoring::region_d::{RegionD, Velocities};
@@ -139,20 +141,63 @@ negative_control!(
     check_uniform(true)
 );
 
-// ── region_d_variant_outside_registry ───────────────────────────────────────────────────────────────────────────
+// ── region_d_variant_in_registry ────────────────────────────────────────────────────────────────────────────────
 
-fn check_outside(name: &'static str) {
+fn check_in_registry(name: &'static str) {
     use engine::chart_authoring::composed::{Charts, Composed, Unresolved};
-    use engine::path::{KernelMap, PathError};
+    use engine::edge::table::declared;
+    use engine::edge::Kind;
+    use engine::path::saved::Saved;
+    use engine::path::{KernelMap, TiltMap, TiltSpec};
+    use kernel::chart::{ShapeSphere, REGISTRY};
+    let map = KernelMap::named(name);
     assert_eq!(
-        KernelMap::named(name),
-        Err(PathError::WrongMap),
-        "{name} has a kernel map"
+        map,
+        Ok(KernelMap {
+            registry: REGISTRY.len() as u32 - 1
+        }),
+        "{name} has no kernel map at the registry's end"
     );
-    assert_eq!(
-        engine::edge::table::declared(name),
-        None,
-        "{name} has an edge row"
+    let row = declared(name).unwrap_or_else(|| panic!("{name} has no edge row"));
+    for edge in row.iter().flatten() {
+        assert_eq!(edge.default, Kind::Affine, "{name}'s edge is not affine");
+        assert!(
+            edge.also.contains(&Kind::Clamp),
+            "{name} does not offer clamp"
+        );
+    }
+    // A saved curved chart naming the third-body plane as its parent reads back, and is the parent of no chart that is
+    // not it: a record with a parent index the build has is refused, not unwrapped.
+    let sphere = ShapeSphere {
+        map: kernel::chart::ShapeMap::Spherical,
+        n0: [0.0, 0.0, 1.0],
+        e1: [1.0, 0.0, 0.0],
+        e2: [0.0, 1.0, 0.0],
+        scale: 1.0,
+        inertia: 1.0,
+        phase: 0.0,
+        z_mass: [0.0; 2],
+        z_mom: [0.0; 4],
+    };
+    let tilt = TiltSpec {
+        tau1: 0.0,
+        tau2: 0.0,
+        map: TiltMap::Sheet,
+        x: 6,
+        y: 6,
+    };
+    let Some(Saved::Curved(mut c)) = Saved::curved(&sphere, tilt, [0.5; 2], [1.0; 2]) else {
+        panic!("the sphere saves as a curved chart");
+    };
+    c.parent = map.expect("the kernel map").registry;
+    let back = Saved::from_words(&Saved::Curved(c).to_words()).expect("the words read back");
+    let Saved::Curved(back) = back else {
+        panic!("a curved chart")
+    };
+    assert_eq!(back.parent, c.parent, "the parent index does not read back");
+    assert!(
+        back.parent::<ShapeSphere<f64>>().is_none(),
+        "the sphere is the parent of a chart saved under the third-body plane"
     );
     if name == NAME {
         let spec = ChartSpec::new(AxisSpec::pick("ξ"), AxisSpec::pick("η"), [0.0; 8]);
@@ -165,13 +210,41 @@ fn check_outside(name: &'static str) {
 }
 
 #[test]
-fn region_d_variant_outside_registry() {
-    check_outside(NAME);
+fn region_d_variant_in_registry() {
+    check_in_registry(NAME);
 }
 
 negative_control!(
-    region_d_variant_outside_registry,
-    "the refusals read for the shape sphere, a registry chart",
-    expected = "ShapeSphere has a kernel map",
-    check_outside("ShapeSphere")
+    region_d_variant_in_registry,
+    "the name of a chart the registry does not hold",
+    expected = "has no kernel map at the registry's end",
+    check_in_registry("BurrauLattice")
+);
+
+// ── the edge row ────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// `name`'s four edges are all affine and offer exactly clamp besides: the unbounded plane, every finite point a system.
+fn check_edge_row(name: &str) {
+    use engine::edge::{table::declared, Kind};
+    let row = declared(name).unwrap_or_else(|| panic!("{name} has no edge row"));
+    for edge in row.iter().flatten() {
+        assert_eq!(edge.default, Kind::Affine, "{name}'s edge is not affine");
+        assert_eq!(
+            edge.also,
+            &[Kind::Clamp],
+            "{name} does not offer clamp alone"
+        );
+    }
+}
+
+#[test]
+fn region_d_variant_edge_row() {
+    check_edge_row(NAME);
+}
+
+negative_control!(
+    region_d_variant_edge_row,
+    "the shape sphere's row, whose edges wrap",
+    expected = "is not affine",
+    check_edge_row("ShapeSphere")
 );
