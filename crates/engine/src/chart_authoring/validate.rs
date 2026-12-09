@@ -630,7 +630,7 @@ fn solves(d: &ChartDescriptor) -> Vec<Solve> {
 /// The pair table (§ 6.1, § 5.5): every pair of registered rows that is rank 1 over the coordinates the two axes
 /// write, the other blocks frozen by the slice, so one quantity: refused as `SameQuantity`. `pair_table_complete`
 /// estimates every registered pair's rank on a grid and holds this table to it in both directions. Each entry says why.
-pub const SAME_QUANTITY: [(&str, &str, &str); 35] = [
+pub const SAME_QUANTITY: [(&str, &str, &str); 40] = [
     ("z_α", "α", "α is the α link of z_α"),
     (
         "z_α",
@@ -649,6 +649,23 @@ pub const SAME_QUANTITY: [(&str, &str, &str); 35] = [
     ("z_β", "θ", "θ = β in the shape sphere's home frame"),
     ("β", "θ", "θ = β in the shape sphere's home frame"),
     ("m₁/m₀", "m₀/m₁", "one the reciprocal of the other"),
+    ("log₁₀ m₁/m₀", "m₁/m₀", "the logarithm of the same ratio"),
+    (
+        "log₁₀ m₁/m₀",
+        "m₀/m₁",
+        "the negated logarithm of the same ratio",
+    ),
+    ("log₁₀ m₂/m₀", "m₂/m₀", "the logarithm of the same ratio"),
+    (
+        "log₁₀ m₁/m₀",
+        "z_μ1",
+        "the mass link gives ln(m₁/m₀) = μ_max·tanh z_μ1",
+    ),
+    (
+        "log₁₀ m₂/m₀",
+        "z_μ2",
+        "the mass link gives ln(m₂/m₀) = μ_max·tanh z_μ2",
+    ),
     (
         "z_μ1",
         "m₁/m₀",

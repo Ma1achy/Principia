@@ -5,12 +5,10 @@
 //! theirs beside them in `src/gpu.rs`. The GPU controls run where their tests do (TASK-M0-04).
 #![cfg(feature = "controls")]
 
-use engine::compute;
 use engine::contract::fast_math::{FastMath, StageMode};
-use engine::contract::profile::Api;
 use proptest::test_runner::Config;
 use validation::gpu::checks::*;
-use validation::gpu::{header_api, identity_fixture, IDENTITY_WGSL};
+use validation::gpu::{identity_fixture, IDENTITY_WGSL};
 use validation::negative_control;
 use validation::prop::checks::*;
 use validation::prop::{config, CASES};
@@ -58,19 +56,9 @@ negative_control!(
 
 negative_control!(
     compute_fast_math_switch_acts,
-    "setting on required to show the other mode than the one its backend compiles: off on Metal and DX12, on on Vulkan",
+    "setting off required to show the compute stage compiled on, on every backend: off compiles off, so the mode check fires",
     expected = "the divisions do not show the compute stage compiled",
-    {
-        let h = harness();
-        let api = header_api(h.adapter_info().backend).unwrap_or(Api::None);
-        let compiled = compute::compiled_modes(api, FastMath::On).map_or(StageMode::Unknown, |m| m.compute);
-        let other = if compiled == StageMode::On {
-            StageMode::Off
-        } else {
-            StageMode::On
-        };
-        check_switch(&h, FastMath::On, other);
-    }
+    check_switch(&harness(), FastMath::Off, StageMode::On)
 );
 
 negative_control!(

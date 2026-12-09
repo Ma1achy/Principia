@@ -164,8 +164,10 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - An extreme-mass-ratio preset: a log mass-ratio chart, through the existing log warp on the mass-ratio axis,
   reaching the near-restricted limit past the latent chart's e⁵ cap and the mass simplex's 10⁻⁴ floor, covering
   Bengochea et al. 2011/2013's masses (3.5×10⁻⁴, 9.7×10⁻⁵) and ThreeBodyFractal's six-decade mass plane; the
-  smallest mass the decoder and integrator are trusted to, and the test that measures it, stated in the task
-  (TASK-M2-115)
+  smallest mass the decoder and integrator are trusted to, and the test that measures it, stated in the task.
+  Built: the kernel chart, its authored preset and registry row, and the mass ladder. Not built: the switcher
+  entry (waits on the chart picker, PR #302), state map, per-axis repetition, blends and paths, landmark
+  overlays, the GPU decode with its CPU/GPU agreement test, and an app screenshot (TASK-M2-115)
 - Points of interest's maths: the signed point, the nearest chart point, the off-slice distance and the near-match
   (TASK-M2-80)
 - Path re-timing, alignment and flags (TASK-M2-81)

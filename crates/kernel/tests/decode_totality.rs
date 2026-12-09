@@ -624,6 +624,7 @@ fn impls() -> BTreeSet<String> {
                     "HeldLz",
                     "HeldK",
                     "Paired",
+                    "MassRatio",
                     "FixedK",
                     "BurrauLattice",
                 ]

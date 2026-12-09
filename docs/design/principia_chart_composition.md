@@ -338,6 +338,7 @@ In the formulas `r_ij = ‖r_i − r_j‖`, `γ_k` is the interior angle at body
 | side ratios `r₀₂/r₀₁`, `r₁₂/r₀₁` | `r_ij` | closed on the pair, § 8.3 | 2 | bounded | no | free |
 | Jacobi ratio `‖λ‖/‖ρ‖` | §0.2: `tan α·√(μ_ρ/μ_λ)` | closed, residual `β` | 2 | bounded | no | free |
 | mass ratio `m_b/m_a` | `m` | closed, through the link (R-506 W3) | 2 | bounded warped, affine linear | no | free |
+| log mass ratios `log₁₀(m₁/m₀)`, `log₁₀(m₂/m₀)` | `log₁₀ mₖ/m₀` | closed on the pair, from the masses alone | 2 | affine | no | free |
 | mass control `z_μ` | `z` | closed, assigned | 1 | affine | no | free |
 | Burrau `ν`, `θ` | §4.3 | closed, the embed | 4 | bounded | `θ` **yes** | free |
 | body position, `BodyPlane` | chart_reference | closed, the chart's | 2 | affine | no | free |
@@ -527,6 +528,27 @@ third-body ratio and a user's rest arm under hold `L*` (a rigid rotation at cons
 plane is never scored (R-846), and a rest chart under hold `L*` is labelled "not at rest" (R-841). *Was:* "It is in the
 repo, not in the 2015 paper REQ-VAL-326 names (RQ-731). A chart of it **is** R-669's refused "fixed-k velocity chart": it
 stays unbuilt and TS-2 stays "not scored". … and RQ-718 and RQ-722 name that neighbour."
+
+**Mass ratio, log (the extreme-mass-ratio chart, `kernel::chart::mass_ratio`).** Axes `(x, y) = (log₁₀(m₁/m₀), log₁₀(m₂/m₀))`,
+body 0 the large one. The masses are `m₀ = 1/(1 + q₁ + q₂)`, `m₁ = q₁m₀`, `m₂ = q₂m₀` with `qₖ = 10^x`, set directly
+(`decode::mass::from_masses`), not through the latent mass link, so neither the link's `e^μ_max` cap (`e⁵ ≈ 148` at the
+default, `e¹⁰` at the registered ceiling) nor the mass simplex's `10⁻⁴` floor applies. This is the log warp
+`lo·(hi/lo)^t` of the mass-ratio axis written in `log₁₀`: the pixel `(u, v)` is that warp's `t` and the window is its
+`[lo, hi]`. `(0, 0)` is `(⅓, ⅓, ⅓)`; the inverse reads `x, y` from a state's masses alone, so the round trip is closed.
+Window `[−6, 0]²`. The held start is the chart's own, since no source prints one for these masses: body 0 at rest in the
+third-body plane's gauge (bodies 0 and 1 at `(∓½, 0)`, body 2 at `(−½, 2)`), bodies 1 and 2 each at the circular speed of
+the pair `(0, k)` alone, `√((m₀ + mₖ)/rₖ)`, counter-clockwise; `C` then rescales to `I = 1` (lengths grow like
+`m^(−1/2)`, times like `m^(−3/4)`: the same system in other units). **Sources for the masses, not the start:** Bengochea,
+Falconi & Pérez-Chavela 2011, Ap&SS 333, 399: `(1, 3.5×10⁻⁴, 3.5×10⁻⁴)` (`x = y = −3.456`); Bengochea, Galán &
+Pérez-Chavela 2013, Ap&SS 348, 403, abstract and p. 2: `m₂/m₁ = 3.5×10⁻⁴`, `μ₃ = m₃/m₁` from `3.5×10⁻⁴` to `9.7×10⁻⁵`
+(`y = −4.013` at the light end). The values are transcribed from held text extracts, not re-read from the papers; the
+2013 text prints one sentence with `μ₃ = m₁/m₃` against `m₃/m₁` everywhere else (a misprint). ThreeBodyFractal's
+"Fractal image 02" (ToKiNoBug 2022, six decades of two masses) is not held as data: comparison with its picture is by
+structure only. **Trust.** Measured by `decode_blocks::mass_ladder` (Heggie × RK4, `η = 0.01`, one period): f64 is
+trusted to `10⁻⁷` of body 0's mass, f32 to `10⁻⁴` where one small body sits beside two large ones (its f32 energy drift is above the
+`10⁻⁵` line from `10⁻⁵` down and reaches 22 by `10⁻⁸`) and to `10⁻⁷` where both are small (the decode's 256 ulp line); Heggie's
+separation floor never engaged at either width over the ladder. The chart clamps each axis to `[−7, 0]` at f64
+and `[−4, 0]` for an f32 parameter type (`limits`, `limits_f32`): the ladder measures `m₁, m₂ ≤ m₀` only, so a ratio above 0 is not trusted. `M₀₁ < 10⁻⁵` tags the decode, so body 0 or 1 is the large one.
 
 **Rejected as axes, the longer list.** As § 3.1, and from the order's latest words: size-only includes **Chitan et al.'s
 mass/distance-unit maps** (a locally held copy), which rescale the same system; discrete labels

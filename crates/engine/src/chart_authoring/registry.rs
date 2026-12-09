@@ -434,6 +434,16 @@ fn plane_eta(ic: &Ic<f64>) -> f64 {
     kernel::chart::third_body::plane_at(ic)[1]
 }
 
+/// `log₁₀(m₁/m₀)`, the mass-ratio plane's horizontal axis (`kernel::chart::mass_ratio::axes_of`).
+fn log_m1_over_m0(ic: &Ic<f64>) -> f64 {
+    kernel::chart::mass_ratio::axes_of(ic.m)[0]
+}
+
+/// `log₁₀(m₂/m₀)`, the plane's vertical axis.
+fn log_m2_over_m0(ic: &Ic<f64>) -> f64 {
+    kernel::chart::mass_ratio::axes_of(ic.m)[1]
+}
+
 /// `m₁/m₀`.
 fn m1_over_m0(ic: &Ic<f64>) -> f64 {
     ic.m[1] / ic.m[0]
@@ -872,6 +882,15 @@ fn dshape_phi(ic: &Ic<Dual>) -> Dual {
     Real::arccosine(Float::max(Float::min(x, one), -one))
 }
 
+/// `axes_of` is generic over `Real`, so the dual forward is the same source.
+fn dlog_m1_over_m0(ic: &Ic<Dual>) -> Dual {
+    kernel::chart::mass_ratio::axes_of(ic.m)[0]
+}
+
+fn dlog_m2_over_m0(ic: &Ic<Dual>) -> Dual {
+    kernel::chart::mass_ratio::axes_of(ic.m)[1]
+}
+
 fn dm1_over_m0(ic: &Ic<Dual>) -> Dual {
     ic.m[1] / ic.m[0]
 }
@@ -1115,7 +1134,7 @@ const fn no_slope(row: Row) -> Row {
 }
 
 /// The registry's rows (the module's note).
-pub static ROWS: [Row; 42] = [
+pub static ROWS: [Row; 44] = [
     exact(
         latent("z_α", Block::Config, z_alpha, set_z_alpha),
         dz_0,
@@ -1344,6 +1363,36 @@ pub static ROWS: [Row; 42] = [
         },
         dplane_eta,
         &[Kink::Pole],
+    ),
+    exact(
+        Row {
+            forward: Some(log_m1_over_m0),
+            extension: Extension::Affine,
+            ..on_pair(
+                "log₁₀ m₁/m₀",
+                AxisKind::DerivedInBlock,
+                MASS,
+                "MassRatio",
+                "body 2's position and the speed fractions",
+            )
+        },
+        dlog_m1_over_m0,
+        &[],
+    ),
+    exact(
+        Row {
+            forward: Some(log_m2_over_m0),
+            extension: Extension::Affine,
+            ..on_pair(
+                "log₁₀ m₂/m₀",
+                AxisKind::DerivedInBlock,
+                MASS,
+                "MassRatio",
+                "body 2's position and the speed fractions",
+            )
+        },
+        dlog_m2_over_m0,
+        &[],
     ),
     exact(
         Row {
@@ -1606,7 +1655,7 @@ impl ChartSpec {
 
 /// The registered pairs: today's charts, each a pair of rows closed together, by chart name (`kernel::chart::REGISTRY`'s,
 /// or the third-body chart's). The latent chart's pairs are uniform, not listed.
-pub static PAIRS: [(&str, &str, &str); 12] = [
+pub static PAIRS: [(&str, &str, &str); 13] = [
     ("θ", "φ", "ShapeSphere"),
     ("ν", "K", "Burrau"),
     ("m", "ν", "EuclidPlane"),
@@ -1619,6 +1668,7 @@ pub static PAIRS: [(&str, &str, &str); 12] = [
     ("z_μ1", "α", "Mixed"),
     ("α", "Q", "Mixed"),
     ("ξ", "η", "ThirdBody"),
+    ("log₁₀ m₁/m₀", "log₁₀ m₂/m₀", "MassRatio"),
 ];
 
 /// The chart registered for the pair `(h, v)`, in that order.

@@ -14,6 +14,7 @@ pub mod composed;
 pub mod descriptor;
 pub mod fixed_k;
 pub mod lowering;
+pub mod mass_ratio;
 pub mod native;
 pub mod presets;
 pub mod region_d;

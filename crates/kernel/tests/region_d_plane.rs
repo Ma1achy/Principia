@@ -397,6 +397,265 @@ negative_control!(
     check_signed(true)
 );
 
+// ── The mass-ratio chart (`kernel::chart::mass_ratio`) ──────────────────────────────────────────────────────────
+//
+// Criteria, written before the run:
+// - `mass_ratio_round_trip`: over a 9 × 9 grid of the window `[−6, 0]²` (so `x ≠ y` off the diagonal), decode, then
+//   `encode_at`, then the chart's own `coords`: the recovered `(x, y)` is the pixel's to 64 ε·max(1, |x|), at f64 and
+//   at f32 (each at its own ε), and the decoded masses sum to 1 to 4 ε. Controls: the axes transposed (fails off the
+//   diagonal); the second axis read from `m₁/m₀` again (a crossed partner).
+// - `mass_ratio_landmarks`: `(0, 0)` decodes to masses `(⅓, ⅓, ⅓)` to 4 ε; Bengochea et al.'s masses `m₁/m₀ = 3.5e-4`,
+//   `m₂/m₀ = 3.5e-4` (2011) and `3.5e-4`, `9.7e-5` (2013) are read back from the decoded state's masses to 16 ε
+//   relative; on the held circular start every small body's orbit about body 0 has `v²r/(m₀ + mₖ) = 1` and `r·v = 0` to
+//   64 ε (the printed orbit: the circular speed of the pair alone); the decode has Σp = 0, the CoM at the origin and
+//   `I = 1` to 8 ε. Controls: speed fractions 0.9 (not circular); the two small ratios swapped at the unequal point.
+
+use kernel::chart::mass_ratio::{axes_of, MassRatio};
+use kernel::encode::by_kind::{ByKind, Coord};
+use kernel::encode::encode_at;
+use kernel::generated::links::LinkParams;
+
+#[derive(Clone, Copy, PartialEq)]
+#[cfg_attr(not(feature = "controls"), allow(dead_code))]
+enum RatioFault {
+    None,
+    Transposed,
+    CrossedPartner,
+}
+
+macro_rules! ratio_round_trip {
+    ($name:ident, $t:ty) => {
+        fn $name(fault: RatioFault) {
+            let eps = f64::from(<$t>::EPSILON);
+            let chart = MassRatio::<$t> {
+                pos: [-0.5, 2.0],
+                spin: [1.0, 1.0],
+                centre: [-3.0, -3.0],
+                half: [3.0, 3.0],
+            };
+            let mut worst = 0.0f64;
+            for i in 0..9 {
+                for j in 0..9 {
+                    let (u, v) = (i as $t / 8.0, j as $t / 8.0);
+                    let d = chart.decode::<Defaults, $t>(u, v);
+                    let sum: f64 = d.masses.m.iter().map(|&m| f64::from(m)).sum();
+                    assert!((sum - 1.0).abs() <= 4.0 * eps, "masses sum to {sum}");
+                    let e = encode_at::<Defaults, $t>(&d.ic, &LinkParams::DEFAULT);
+                    let [Coord::At(a), Coord::At(b)] = chart.coords::<Defaults, $t>(&e) else {
+                        panic!("the chart places every state");
+                    };
+                    let (a, b) = match fault {
+                        RatioFault::None => (a, b),
+                        RatioFault::Transposed => (b, a),
+                        RatioFault::CrossedPartner => (a, a),
+                    };
+                    for (got, want) in [(a, u), (b, v)] {
+                        let (x_got, x_want) =
+                            (-3.0 + 6.0 * f64::from(got), -3.0 + 6.0 * f64::from(want));
+                        worst = worst
+                            .max((x_got - x_want).abs() / (64.0 * eps * x_want.abs().max(1.0)));
+                    }
+                }
+            }
+            println!(
+                "mass_ratio_round_trip {}: worst {worst:.3} of the 64 ε budget",
+                stringify!($t)
+            );
+            assert!(worst <= 1.0, "the round trip misses the pixel: {worst}");
+        }
+    };
+}
+ratio_round_trip!(ratio_trip_f64, f64);
+ratio_round_trip!(ratio_trip_f32, f32);
+
+#[test]
+fn mass_ratio_round_trip() {
+    ratio_trip_f64(RatioFault::None);
+    ratio_trip_f32(RatioFault::None);
+}
+negative_control!(
+    mass_ratio_round_trip,
+    "the axes transposed",
+    expected = "the round trip misses the pixel",
+    ratio_trip_f64(RatioFault::Transposed)
+);
+negative_control!(
+    mass_ratio_round_trip_partner,
+    "the second axis read from the first's mass ratio",
+    expected = "the round trip misses the pixel",
+    ratio_trip_f32(RatioFault::CrossedPartner)
+);
+
+fn ratio_point(x: f64, y: f64, spin: f64) -> Decoded<f64> {
+    MassRatio::<f64> {
+        pos: [-0.5, 2.0],
+        spin: [spin, spin],
+        centre: [x, y],
+        half: [0.0, 0.0],
+    }
+    .decode::<Defaults, f64>(0.5, 0.5)
+}
+
+fn check_ratio_landmarks(spin: f64, swap: bool) {
+    let eps = EPS;
+    let d = ratio_point(0.0, 0.0, 1.0);
+    for m in d.ic.m {
+        assert!(
+            (m - 1.0 / 3.0).abs() <= 4.0 * eps,
+            "(0, 0) is not equal masses: {m}"
+        );
+    }
+    let (q1, q2) = (3.5e-4f64, 9.7e-5f64);
+    for (a, b) in [(q1, q1), (q1, q2)] {
+        let (a, b) = if swap { (b, a) } else { (a, b) };
+        let d = ratio_point(a.log10(), b.log10(), 1.0);
+        let got = [d.ic.m[1] / d.ic.m[0], d.ic.m[2] / d.ic.m[0]];
+        for (g, w) in got
+            .iter()
+            .zip([q1, if a == q1 && b == q1 { q1 } else { q2 }])
+        {
+            assert!(
+                (g / w - 1.0).abs() <= 16.0 * eps,
+                "Bengochea's mass ratio {w:e} reads back as {g:e}"
+            );
+        }
+        let m = d.ic.m;
+        assert!(
+            (axes_of(m)[0] - a.log10()).abs() <= 64.0 * eps,
+            "the axis is not the pixel's"
+        );
+    }
+    for (x, y) in [
+        (-3.456, -3.456),
+        (-3.456, -4.013),
+        (-6.0, -6.0),
+        (-1.0, -2.0),
+    ] {
+        let d = ratio_point(x, y, spin);
+        let relative = |k: usize| {
+            let r = [d.ic.r[k][0] - d.ic.r[0][0], d.ic.r[k][1] - d.ic.r[0][1]];
+            let v = [
+                d.ic.p[k][0] / d.ic.m[k] - d.ic.p[0][0] / d.ic.m[0],
+                d.ic.p[k][1] / d.ic.m[k] - d.ic.p[0][1] / d.ic.m[0],
+            ];
+            let dist = r[0].hypot(r[1]);
+            let speed2 = v[0] * v[0] + v[1] * v[1];
+            (
+                (speed2 * dist / (d.ic.m[0] + d.ic.m[k]) - 1.0).abs(),
+                (r[0] * v[0] + r[1] * v[1]).abs() / (dist * speed2.sqrt()),
+            )
+        };
+        // The body-0 velocity is the centre-of-mass boost of the held start, `−Σmₖvₖ`, small and subtracted exactly.
+        for k in [1, 2] {
+            let (circular, radial) = relative(k);
+            assert!(
+                circular <= 64.0 * eps && radial <= 64.0 * eps,
+                "body {k} at ({x}, {y}) is not on a circular orbit about body 0: v²r/M − 1 = {circular:e}, radial {radial:e}"
+            );
+        }
+        let total = (0..2)
+            .map(|c| d.ic.p.iter().map(|p| p[c]).sum::<f64>().abs())
+            .fold(0.0, f64::max);
+        let com = (0..2)
+            .map(|c| {
+                d.ic.r
+                    .iter()
+                    .zip(d.ic.m)
+                    .map(|(r, m)| r[c] * m)
+                    .sum::<f64>()
+                    .abs()
+            })
+            .fold(0.0, f64::max);
+        let inertia: f64 =
+            d.ic.r
+                .iter()
+                .zip(d.ic.m)
+                .map(|(r, m)| m * (r[0] * r[0] + r[1] * r[1]))
+                .sum();
+        assert!(total <= 8.0 * eps, "Σp = {total:e}");
+        assert!(com <= 8.0 * eps, "CoM = {com:e}");
+        assert!((inertia - 1.0).abs() <= 8.0 * eps, "I = {inertia}");
+    }
+}
+
+#[test]
+fn mass_ratio_landmarks() {
+    check_ratio_landmarks(1.0, false);
+}
+negative_control!(
+    mass_ratio_landmarks,
+    "speed fractions 0.9: not circular",
+    expected = "is not on a circular orbit",
+    check_ratio_landmarks(0.9, false)
+);
+negative_control!(
+    mass_ratio_landmarks_swapped,
+    "the two small ratios swapped",
+    expected = "reads back as",
+    check_ratio_landmarks(1.0, true)
+);
+
+// Pass criterion, written before the run. `validate` clamps a ratio past the parameter type's limit: an `f32` chart at
+// `log₁₀ m₁/m₀ = -5` (past `limits_f32()[0] = -4`) clamps to -4 and reports the first axis moved, while the `f64` chart
+// at the same point is valid; both clamp at their own side, `+1`, to 0 (the ladder measures `m₁, m₂ ≤ m₀` only). A
+// non-finite ratio is refused. Control: the f32 chart read against the f64 limit stays valid at -5, which the
+// assertion that it clamps refuses.
+use kernel::chart::ValidationResult;
+
+macro_rules! ratio_validate {
+    ($t:ty, $expect_clamped:expr) => {{
+        let chart = MassRatio::<$t> {
+            pos: [-0.5, 2.0],
+            spin: [1.0, 1.0],
+            centre: [-5.0, -1.0],
+            half: [0.0, 0.0],
+        };
+        match chart.validate(0.5, 0.5) {
+            ValidationResult::Clamp { moved, .. } => {
+                assert!($expect_clamped, "an in-limit ratio at -5 was clamped");
+                assert_eq!(moved, [true, false]);
+            }
+            _ => assert!(
+                !$expect_clamped,
+                "a ratio at -5 past its limit is not clamped"
+            ),
+        }
+    }};
+}
+
+fn check_ratio_validate(f32_limits_for_f32: bool) {
+    ratio_validate!(f32, f32_limits_for_f32);
+    ratio_validate!(f64, false);
+    let up = MassRatio::<f64> {
+        pos: [-0.5, 2.0],
+        spin: [1.0, 1.0],
+        centre: [1.0, -1.0],
+        half: [0.0, 0.0],
+    };
+    let ValidationResult::Clamp { moved, .. } = up.validate(0.5, 0.5) else {
+        panic!("a ratio above 0 is past the measured range and not clamped");
+    };
+    assert_eq!(moved, [true, false]);
+    let bad = MassRatio::<f64> {
+        centre: [f64::NAN, 0.0],
+        ..up
+    };
+    assert!(matches!(
+        bad.validate(0.5, 0.5),
+        ValidationResult::Reject { .. }
+    ));
+}
+
+#[test]
+fn mass_ratio_validate_limits() {
+    check_ratio_validate(true);
+}
+negative_control!(
+    mass_ratio_validate_limits,
+    "the f32 chart held to the f64 limit",
+    expected = "was clamped",
+    check_ratio_validate(false)
+);
 /// `ζ` of a decoded state: `tan α·e^{iβ}` with `tan α = |λ̃|/|ρ̃|` and `β` the angle of `λ̃` from `ρ̃`, as `(re, im)`.
 fn zeta_of(ic: &Ic<f64>) -> [f64; 2] {
     let (rho_t, lambda_t) = weighted_jacobi(ic.r, ic.m);

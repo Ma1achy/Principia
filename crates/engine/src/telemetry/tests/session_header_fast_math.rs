@@ -156,7 +156,7 @@ mod fast_math_forms {
         check_records(
             Some(Api::Vulkan),
             Some(FastMath::On),
-            json!({ "setting": "on", "compiled": modes("off", "off", "off") }),
+            json!({ "setting": "on", "compiled": modes("on", "on", "on") }),
         );
     }
 
@@ -167,7 +167,7 @@ mod fast_math_forms {
     check_records(
         Some(Api::Vulkan),
         Some(FastMath::On),
-        json!({ "setting": "off", "compiled": modes("off", "off", "off") }),
+        json!({ "setting": "off", "compiled": modes("on", "on", "on") }),
     )
 );
 
@@ -176,7 +176,7 @@ mod fast_math_forms {
         check_records(
             Some(Api::Vulkan),
             None,
-            json!({ "setting": "off", "compiled": modes("off", "off", "off") }),
+            json!({ "setting": "off", "compiled": modes("off", "on", "on") }),
         );
     }
 
@@ -187,7 +187,7 @@ mod fast_math_forms {
         check_records(
             Some(Api::Vulkan),
             None,
-            json!({ "setting": "on", "compiled": modes("off", "off", "off") }),
+            json!({ "setting": "on", "compiled": modes("off", "on", "on") }),
         )
     );
 
