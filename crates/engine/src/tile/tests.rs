@@ -73,6 +73,27 @@
 //!   does not renew a tile; an eviction that takes the newest.
 //! - A body that is not `N × N` samples is never kept, and a pass cancelled before it finished delivers no body, so
 //!   it leaves no entry. Control: a cache that keeps a partial body.
+//!
+//! The planner and the stand-in (`planner`), criteria fixed before the runs:
+//!
+//! - Priority: over a view `[0, 0, 1, 1]` with wanted level-1 cells (0,0), (1,0) carrying complexity 1, (0,1), (1,1) and
+//!   (2,0) (a margin cell, none of it visible), `P_tile = 10·visible + 2 + 3·complexity + w_f/(1 + (d/r_f)²)` ranks
+//!   them (1,0), (0,0), (0,1), (1,1), (2,0): the three equal ones by row then column. With `w_f = 0` the pointer moves
+//!   nothing. Controls: the weights ignored (by index); a pointer that moves the order at `w_f = 0`.
+//! - Foveation on, the pointer at a corner of a 4 × 4 view: the first 4 submissions cover the four cells nearest it, the
+//!   first being the finest tile under it; the camera moving, the finest request is at the screen's level `L` and none
+//!   is below `L − 2`, those far from the pointer below `L`; at rest every request is at `L`. Off, the first 4 are the four central cells. Controls: priority
+//!   by index; the pointer used with foveation off; the drop kept at rest.
+//! - No pointer: the rank equals `Grid::centre_first` of the view's centre, for aligned and unaligned views. A pointer
+//!   that has left (`None`) is the centre within the one plan. Controls: a pointer kept from the plan before.
+//! - Stale jobs: a jump leaves jobs whose tile nothing wants; exactly those are cancelled, the rest kept and not
+//!   submitted again. Control: a plan with its cancels dropped.
+//! - Limits: over 1000 seeded random cameras, wanted sets and jobs in flight, jobs kept plus submitted is at most `K`
+//!   and the submissions of a plan at most the budget. Control: a plan whose limit is ignored.
+//! - The stand-in: a job of address `a` is delivered at exactly the `base + hash(a) % spread`-th poll after it was
+//!   submitted, never before; two runs of one request log give one delivery log; a cancelled job is never delivered; a
+//!   body is `n × n` with a class from the address and a checker over the texels; its cache key is never a real tile's.
+//!   Controls: a source with no delay; a stand-in key built as a real one.
 
 use super::cache::{TileCache, TileKey};
 use crate::contract::sim_config::{KernelVariant, Mapping, Stepper};
@@ -1603,5 +1624,671 @@ validation::negative_control!(
             hi: 1280.0,
         };
         level_for(root, one_octave, previous)
+    })
+);
+
+// --- The planner and the stand-in ---------------------------------------------------------------------------------
+
+use super::cache::Source;
+use super::planner::{
+    plan, Camera, Foveation, JobId, Now, Plan, Request, Settings, StandIn, TileSource, Wanted,
+};
+
+fn lvl(level: i32, i: i32, j: i32) -> QuadAddress {
+    QuadAddress { level, i, j }
+}
+
+fn wanted_cells(cells: &[QuadAddress]) -> Vec<Wanted> {
+    cells
+        .iter()
+        .map(|&address| Wanted {
+            address,
+            complexity: 0.0,
+        })
+        .collect()
+}
+
+fn unit_camera(pointer: Option<[f64; 2]>) -> Camera {
+    Camera {
+        view: [0.0, 0.0, 1.0, 1.0],
+        pointer,
+        rested: false,
+    }
+}
+
+/// The plan over an empty cache with nothing in flight and nothing failed.
+fn plan_of(camera: &Camera, settings: &Settings, wanted: &[Wanted]) -> Plan {
+    plan_with(camera, settings, wanted, &[])
+}
+
+fn plan_with(
+    camera: &Camera,
+    settings: &Settings,
+    wanted: &[Wanted],
+    in_flight: &[(JobId, TileKey)],
+) -> Plan {
+    let cache = TileCache::default();
+    plan(
+        settings,
+        &sim(2.0),
+        16,
+        &Now {
+            camera,
+            wanted,
+            cache: &cache,
+            in_flight,
+            failed: &|_| false,
+        },
+    )
+}
+
+/// What a way of ranking the wanted cells gives.
+type Ranker<'a> = dyn Fn(&Camera, &Settings, &[Wanted]) -> Vec<QuadAddress> + 'a;
+
+fn rank_by_plan(camera: &Camera, settings: &Settings, wanted: &[Wanted]) -> Vec<QuadAddress> {
+    plan_of(camera, settings, wanted).rank
+}
+
+fn check_priority(rank: &Ranker<'_>) {
+    let mut cells = wanted_cells(&[
+        lvl(1, 0, 0),
+        lvl(1, 1, 0),
+        lvl(1, 0, 1),
+        lvl(1, 1, 1),
+        lvl(1, 2, 0),
+    ]);
+    cells[1].complexity = 1.0;
+    let settings = Settings::default();
+    let want = [
+        lvl(1, 1, 0),
+        lvl(1, 0, 0),
+        lvl(1, 0, 1),
+        lvl(1, 1, 1),
+        lvl(1, 2, 0),
+    ];
+    assert_eq!(
+        rank(&unit_camera(None), &settings, &cells),
+        want,
+        "the cells are not in the order of P_tile"
+    );
+}
+
+#[test]
+fn the_planner_ranks_by_the_priority_formula() {
+    check_priority(&rank_by_plan);
+    rejects("the weights ignored", || {
+        check_priority(&|_, _, w| w.iter().map(|w| w.address).collect())
+    });
+}
+
+fn check_no_focus_at_zero_weight(rank: &Ranker<'_>) {
+    let cells = wanted_cells(&Grid::covering([0.0, 0.0, 1.0, 1.0], 2, 99).cells());
+    let off = Settings {
+        foveation: Foveation {
+            on: true,
+            weight: 0.0,
+        },
+        ..Settings::default()
+    };
+    let at = |p: [f64; 2]| rank(&unit_camera(Some(p)), &off, &cells);
+    assert_eq!(
+        at([0.95, 0.95]),
+        at([0.05, 0.05]),
+        "the pointer moves the order at w_f = 0"
+    );
+}
+
+#[test]
+fn a_zero_focus_weight_removes_the_pointer() {
+    check_no_focus_at_zero_weight(&rank_by_plan);
+    rejects("a pointer that moves the order at zero weight", || {
+        check_no_focus_at_zero_weight(&|c, s, w| {
+            let on = Settings {
+                foveation: Foveation {
+                    on: true,
+                    weight: 1.0,
+                },
+                ..*s
+            };
+            rank_by_plan(c, &on, w)
+        })
+    });
+}
+
+fn submitted(plan: &Plan) -> Vec<QuadAddress> {
+    plan.submit.iter().map(|r| r.tile.address).collect()
+}
+
+fn check_foveation(on: bool, submit_order: &Ranker<'_>) {
+    let cells = wanted_cells(&Grid::covering([0.0, 0.0, 1.0, 1.0], 2, 99).cells());
+    let settings = Settings {
+        foveation: Foveation { on, weight: 1.0 },
+        ..Settings::default()
+    };
+    let order = submit_order(&unit_camera(Some([0.95, 0.95])), &settings, &cells);
+    let first4 = &order[..4.min(order.len())];
+    let nearest: [QuadAddress; 4] = if on {
+        [lvl(2, 3, 3), lvl(2, 2, 3), lvl(2, 3, 2), lvl(2, 2, 2)]
+    } else {
+        [lvl(2, 1, 1), lvl(2, 2, 1), lvl(2, 1, 2), lvl(2, 2, 2)]
+    };
+    // Each of the four nearest cells is asked for, itself or as the coarser ancestor standing in for it.
+    for c in nearest {
+        assert!(
+            first4.iter().any(|s| c.ancestor_at(s.level) == Some(*s)),
+            "foveation {on}: {c:?} is not among the first 4 submissions {first4:?}"
+        );
+    }
+    if on {
+        assert_eq!(
+            order[0],
+            lvl(2, 3, 3),
+            "the finest tile under the pointer is not first"
+        );
+    } else {
+        assert!(
+            first4.iter().all(|s| s.level == 2),
+            "foveation off still drops the periphery"
+        );
+    }
+}
+
+fn by_plan(camera: &Camera, settings: &Settings, wanted: &[Wanted]) -> Vec<QuadAddress> {
+    submitted(&plan_of(camera, settings, wanted))
+}
+
+#[test]
+fn foveation_puts_the_pointers_tiles_first_and_off_the_centres() {
+    check_foveation(true, &by_plan);
+    check_foveation(false, &by_plan);
+    rejects("priority by index with foveation on", || {
+        check_foveation(true, &|_, _, w| w.iter().map(|w| w.address).collect())
+    });
+    rejects("the pointer used with foveation off", || {
+        check_foveation(false, &|c, s, w| {
+            let on = Settings {
+                foveation: Foveation {
+                    on: true,
+                    ..s.foveation
+                },
+                ..*s
+            };
+            by_plan(c, &on, w)
+        })
+    });
+}
+
+fn check_periphery(rest_camera: &dyn Fn(Camera) -> Camera) {
+    let cells = wanted_cells(&Grid::covering([0.0, 0.0, 1.0, 1.0], 2, 99).cells());
+    let settings = Settings {
+        in_flight: 99,
+        budget: 99,
+        ..Settings::default()
+    };
+    let moving = unit_camera(Some([0.95, 0.95]));
+    let levels = |camera: &Camera| -> Vec<i32> {
+        plan_of(camera, &settings, &cells)
+            .submit
+            .iter()
+            .map(|r| r.tile.address.level)
+            .collect()
+    };
+    let l = levels(&moving);
+    assert_eq!(
+        l.iter().max(),
+        Some(&2),
+        "the finest request is not at the screen's level"
+    );
+    assert!(
+        l.iter().all(|&k| k >= 0),
+        "a request is more than two levels below the screen's"
+    );
+    assert!(l.iter().any(|&k| k < 2), "the periphery was not dropped");
+    let rested = rest_camera(Camera {
+        rested: true,
+        ..moving
+    });
+    assert!(
+        levels(&rested).iter().all(|&k| k == 2),
+        "at rest the cover does not reach the screen's level"
+    );
+}
+
+#[test]
+fn the_periphery_drops_while_moving_and_completes_at_rest() {
+    check_periphery(&|c| c);
+    rejects("the drop kept at rest", || {
+        check_periphery(&|c| Camera { rested: false, ..c })
+    });
+}
+
+fn check_planner_centre_first(rank: &Ranker<'_>) {
+    for view in [
+        [0.0, 0.0, 1.0, 1.0],
+        [-0.3, 0.1, 1.9, 1.6],
+        [0.13, 0.27, 0.71, 0.55],
+    ] {
+        let grid = Grid::covering(view, 3, 99);
+        let centre = [0.5 * (view[0] + view[2]), 0.5 * (view[1] + view[3])];
+        let camera = Camera {
+            view,
+            pointer: None,
+            rested: false,
+        };
+        assert_eq!(
+            rank(&camera, &Settings::default(), &wanted_cells(&grid.cells())),
+            grid.centre_first(centre),
+            "the planner's order is not the centre first, view {view:?}"
+        );
+    }
+}
+
+#[test]
+fn with_no_pointer_the_order_is_centre_first() {
+    check_planner_centre_first(&rank_by_plan);
+    rejects("row-major order", || {
+        check_planner_centre_first(&|_, _, w| w.iter().map(|w| w.address).collect())
+    });
+}
+
+fn check_pointer_leaves(rank: &Ranker<'_>) {
+    let cells = wanted_cells(&Grid::covering([0.0, 0.0, 1.0, 1.0], 2, 99).cells());
+    let settings = Settings::default();
+    let _with = rank(&unit_camera(Some([0.95, 0.95])), &settings, &cells);
+    let after = rank(&unit_camera(None), &settings, &cells);
+    let centre = Grid::covering([0.0, 0.0, 1.0, 1.0], 2, 99).centre_first([0.5, 0.5]);
+    assert_eq!(
+        after, centre,
+        "the pointer left and the order is not the centre's"
+    );
+}
+
+#[test]
+fn a_pointer_that_leaves_is_the_centre_within_one_plan() {
+    check_pointer_leaves(&rank_by_plan);
+    rejects("a pointer kept from the plan before", || {
+        let last = std::cell::Cell::new(None);
+        check_pointer_leaves(&|c, s, w| {
+            let kept = Camera {
+                pointer: c.pointer.or(last.get()),
+                ..*c
+            };
+            last.set(kept.pointer);
+            rank_by_plan(&kept, s, w)
+        })
+    });
+}
+
+fn check_stale_cancel(cancel: &dyn Fn(Plan) -> Plan) {
+    let cells = wanted_cells(&Grid::covering([0.0, 0.0, 1.0, 1.0], 1, 99).cells());
+    let key = |a: QuadAddress| TileKey::from(&sim(2.0), &Tile { address: a, n: 16 }, Source::Real);
+    let flight = [
+        (JobId(1), key(lvl(1, 0, 0))),
+        (JobId(2), key(lvl(1, 5, 5))),
+        (JobId(3), key(lvl(1, 1, 1))),
+        (JobId(4), key(lvl(1, -3, 2))),
+    ];
+    let p = cancel(plan_with(
+        &unit_camera(None),
+        &Settings::default(),
+        &cells,
+        &flight,
+    ));
+    assert_eq!(
+        p.cancel,
+        vec![JobId(2), JobId(4)],
+        "the stale jobs are not the ones cancelled"
+    );
+    for r in &p.submit {
+        assert!(
+            r.tile.address != lvl(1, 0, 0) && r.tile.address != lvl(1, 1, 1),
+            "a tile in flight is asked for again"
+        );
+    }
+}
+
+#[test]
+fn a_jump_cancels_exactly_the_stale_jobs() {
+    check_stale_cancel(&|p| p);
+    rejects("a plan with its cancels dropped", || {
+        check_stale_cancel(&|p| Plan {
+            cancel: Vec::new(),
+            ..p
+        })
+    });
+}
+
+type Planner = dyn Fn(&Camera, &Settings, &[Wanted], &[(JobId, TileKey)]) -> Plan;
+
+fn check_limits(plan_of_it: &Planner) {
+    let settings = Settings {
+        in_flight: 3,
+        budget: 2,
+        ..Settings::default()
+    };
+    let mut state = 0x2545_F491_u32;
+    let mut next = move |m: u32| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state % m
+    };
+    for _ in 0..1000 {
+        let level = next(4) as i32;
+        let side = 1.0 / f64::from(1u32 << level);
+        let x = f64::from(next(40)) * 0.1 - 2.0;
+        let view = [
+            x,
+            x,
+            x + side * f64::from(1 + next(4)),
+            x + side * f64::from(1 + next(4)),
+        ];
+        let grid = Grid::covering(view, level, 25);
+        let cells = grid.cells();
+        let camera = Camera {
+            view,
+            pointer: (next(2) == 0).then(|| [view[0] + 0.3 * (view[2] - view[0]), view[1]]),
+            rested: next(2) == 0,
+        };
+        let flight: Vec<(JobId, TileKey)> = (0..next(settings.in_flight as u32 + 1))
+            .map(|k| {
+                let a = if next(2) == 0 {
+                    cells[next(cells.len() as u32) as usize]
+                } else {
+                    lvl(level, 100 + k as i32, 0)
+                };
+                (
+                    JobId(u64::from(k)),
+                    TileKey::from(&sim(2.0), &Tile { address: a, n: 16 }, Source::Real),
+                )
+            })
+            .collect();
+        let p = plan_of_it(&camera, &settings, &wanted_cells(&cells), &flight);
+        let kept = flight.len() - p.cancel.len();
+        assert!(
+            p.submit.len() <= settings.budget,
+            "{} submitted over the budget",
+            p.submit.len()
+        );
+        assert!(
+            kept + p.submit.len() <= settings.in_flight,
+            "{} in flight over the limit",
+            kept + p.submit.len()
+        );
+    }
+}
+
+#[test]
+fn the_planner_keeps_to_its_limits() {
+    check_limits(&plan_with);
+    rejects("a plan whose limit is ignored", || {
+        check_limits(&|c, s, w, f| {
+            plan_with(
+                c,
+                &Settings {
+                    in_flight: 99,
+                    budget: 99,
+                    ..*s
+                },
+                w,
+                f,
+            )
+        })
+    });
+}
+
+fn request_of(address: QuadAddress, n: usize) -> Request {
+    let tile = Tile { address, n };
+    Request {
+        tile,
+        sim: tile.sim(&sim(2.0)),
+        key: TileKey::from(&sim(2.0), &tile, Source::StandIn),
+    }
+}
+
+fn check_stand_in(base: u32) {
+    let mut source = StandIn::new(base, 5);
+    let cells = [lvl(2, 0, 0), lvl(2, 1, 0), lvl(2, -3, 7), lvl(0, 0, 0)];
+    let jobs: Vec<(JobId, QuadAddress)> = cells
+        .iter()
+        .map(|&a| (source.submit(&request_of(a, 4)), a))
+        .collect();
+    let mut seen: Vec<(u32, JobId)> = Vec::new();
+    for poll in 1..=12 {
+        for d in source.poll(99) {
+            seen.push((poll, d.job));
+            let body = d.result.expect("a tile");
+            let field = body.field();
+            assert_eq!(field.size, [4, 4]);
+            assert_eq!(field.outcomes.len(), 16);
+        }
+    }
+    for (job, address) in &jobs {
+        let at = seen.iter().find(|(_, j)| j == job).map(|(p, _)| *p);
+        assert_eq!(
+            at,
+            Some(3 + (StandIn::new(3, 5).delay(*address) - 3)),
+            "a job is delivered before its delay"
+        );
+    }
+}
+
+#[test]
+fn the_stand_in_delivers_after_its_counted_delay() {
+    check_stand_in(3);
+    rejects("a source with no delay", || check_stand_in(0));
+}
+
+fn check_stand_in_log(cancel_it: bool) {
+    let run = || {
+        let mut s = StandIn::new(2, 4);
+        let a = s.submit(&request_of(lvl(1, 0, 0), 2));
+        let b = s.submit(&request_of(lvl(1, 1, 0), 2));
+        if cancel_it {
+            s.cancel(a);
+        }
+        let mut log = Vec::new();
+        for _ in 0..10 {
+            for d in s.poll(99) {
+                log.push((d.job, d.result.expect("a tile").field().clone()));
+            }
+        }
+        assert!(
+            log.iter().all(|(j, _)| *j == b),
+            "a cancelled job was delivered"
+        );
+        log
+    };
+    assert_eq!(run(), run(), "two runs of one request log differ");
+}
+
+#[test]
+fn the_stand_in_is_deterministic_and_drops_what_is_cancelled() {
+    check_stand_in_log(true);
+    rejects("a cancelled job left in", || check_stand_in_log(false));
+}
+
+fn check_keys_apart(stand_in_key: Source) {
+    let tile = Tile {
+        address: lvl(0, 0, 0),
+        n: 4,
+    };
+    let mut cache = TileCache::default();
+    cache.insert(
+        TileKey::from(&sim(2.0), &tile, stand_in_key),
+        Body::Outcomes {
+            field: StandIn::field(tile.address, 4),
+            why: FieldError::NoRecords,
+        },
+    );
+    assert!(
+        !cache.contains(&TileKey::new(&sim(2.0), &tile)),
+        "a real tile is found under a stand-in's key"
+    );
+}
+
+#[test]
+fn a_stand_in_tile_is_never_a_real_one() {
+    check_keys_apart(Source::StandIn);
+    rejects("a stand-in key built as a real one", || {
+        check_keys_apart(Source::Real)
+    });
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_planner_ranks_by_the_priority_formula,
+    "cells ranked by index, not by P_tile",
+    expected = "not in the order of P_tile",
+    check_priority(&|_, _, w| w.iter().map(|w| w.address).collect())
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_zero_focus_weight_removes_the_pointer,
+    "a pointer that still moves the order at zero weight",
+    expected = "the pointer moves the order at w_f = 0",
+    check_no_focus_at_zero_weight(&|c, s, w| {
+        let on = Settings {
+            foveation: Foveation {
+                on: true,
+                weight: 1.0,
+            },
+            ..*s
+        };
+        rank_by_plan(c, &on, w)
+    })
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    foveation_puts_the_pointers_tiles_first_and_off_the_centres,
+    "priority by index with foveation on",
+    expected = "is not among the first 4 submissions",
+    check_foveation(true, &|_, _, w| w.iter().map(|w| w.address).collect())
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_periphery_drops_while_moving_and_completes_at_rest,
+    "the drop kept at rest",
+    expected = "at rest the cover does not reach the screen's level",
+    check_periphery(&|c| Camera { rested: false, ..c })
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    with_no_pointer_the_order_is_centre_first,
+    "row-major order",
+    expected = "the planner's order is not the centre first",
+    check_planner_centre_first(&|_, _, w| w.iter().map(|w| w.address).collect())
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_pointer_that_leaves_is_the_centre_within_one_plan,
+    "a pointer kept from the plan before",
+    expected = "the pointer left and the order is not the centre's",
+    {
+        let last = std::cell::Cell::new(None);
+        check_pointer_leaves(&|c, s, w| {
+            let kept = Camera {
+                pointer: c.pointer.or(last.get()),
+                ..*c
+            };
+            last.set(kept.pointer);
+            rank_by_plan(&kept, s, w)
+        })
+    }
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_jump_cancels_exactly_the_stale_jobs,
+    "a plan with its cancels dropped",
+    expected = "the stale jobs are not the ones cancelled",
+    check_stale_cancel(&|p| Plan {
+        cancel: Vec::new(),
+        ..p
+    })
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_planner_keeps_to_its_limits,
+    "a plan whose limits are ignored",
+    expected = "over the",
+    check_limits(&|c, s, w, f| {
+        plan_with(
+            c,
+            &Settings {
+                in_flight: 99,
+                budget: 99,
+                ..*s
+            },
+            w,
+            f,
+        )
+    })
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_stand_in_delivers_after_its_counted_delay,
+    "a source with no delay",
+    expected = "a job is delivered before its delay",
+    check_stand_in(0)
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_stand_in_is_deterministic_and_drops_what_is_cancelled,
+    "a cancelled job left in",
+    expected = "a cancelled job was delivered",
+    check_stand_in_log(false)
+);
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_stand_in_tile_is_never_a_real_one,
+    "a stand-in key built as a real one",
+    expected = "a real tile is found under a stand-in's key",
+    check_keys_apart(Source::Real)
+);
+
+fn check_default_weights(settings: Settings) {
+    assert_eq!(
+        [
+            settings.w_visible,
+            settings.w_zoom,
+            settings.w_complexity,
+            settings.foveation.weight
+        ],
+        [10.0, 2.0, 3.0, 1.0],
+        "the weights are not the contract's 10, 2, 3, 1"
+    );
+    assert_eq!(
+        settings.focus_radius, 0.25,
+        "r_f is not a quarter of a view"
+    );
+    assert_eq!(
+        settings.max_drop, 2,
+        "the periphery drops at most two levels"
+    );
+}
+
+#[test]
+fn the_default_weights_are_the_contracts() {
+    check_default_weights(Settings::default());
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_default_weights_are_the_contracts,
+    "a weight changed from the contract's",
+    expected = "the weights are not the contract's",
+    check_default_weights(Settings {
+        w_complexity: 4.0,
+        ..Settings::default()
     })
 );

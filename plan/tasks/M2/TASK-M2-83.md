@@ -18,7 +18,7 @@ Time-axis chart mode's maths, read through the trajectory interface on its exact
 - `docs/design/principia_chart_composition.md` § "18.7 The trajectory interface"
 
 ## Deliverables
-- `crates/engine/src/chart_authoring/`: `ChartMode::TimeAxis`, its rows read through the trajectory interface.
+- `crates/engine/src/time_coordinate.rs`, `crates/engine/src/time_path.rs`: a time-axis chart is a `TimedPlane` with one screen axis at 90° toward time, its rows read through the trajectory interface; the morph's time and the lock's `(IC, t)`.
 - The tilt and slice on a time-axis chart written into chart_composition § 18.4 under physics review.
 
 ## Acceptance tests

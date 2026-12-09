@@ -232,7 +232,7 @@ pub type Held<const N: usize> = [bool; N];
 /// neighbours (the neighbours cover `−0` and `+0`). Where it is not, no float reaches it: the centre's ulp is coarser
 /// than the target's, so the sum steps over it, and the closer of the two candidates either side is kept. With which
 /// components are exact. A target or a first candidate that is not finite keeps `first`.
-fn solve<const N: usize>(
+pub(crate) fn solve<const N: usize>(
     first: [f64; N],
     target: &[f64; N],
     place: impl Fn(&[f64; N]) -> [f64; N],

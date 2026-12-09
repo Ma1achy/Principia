@@ -281,6 +281,61 @@ jobs:
         if: steps.touch.outputs.kernel == 'true'
         run: cargo xtask build-kernel
 
+  web-smoke:
+    # On a PR that touches the page, the gui crate or the wasm build: the site built as Pages builds it and run in WebKit
+    # and Chromium, so a PR cannot merge a page that will not start. Its screenshots are the smoke-shots artifact.
+    if: github.event_name == 'pull_request' && (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Does this PR touch the page or its build?
+        id: touch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          files=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          if grep -Eq '^(web/|crates/gui/|xtask/src/web_skeleton\.rs|brand/|Cargo\.lock|\.github/workflows/(ci|pages)\.yml|\.github/actions/web-smoke/)' <<<"$files"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.touch.outputs.run == 'true'
+        run: rustup toolchain install
+      - if: steps.touch.outputs.run == 'true'
+        run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.touch.outputs.run == 'true'
+        with:
+          shared-key: pages
+          save-if: "false"
+      - uses: ./.github/actions/cargo-ci-config
+        if: steps.touch.outputs.run == 'true'
+      - name: Install the wasm-bindgen CLI at xtask's version
+        if: steps.touch.outputs.run == 'true'
+        run: |
+          version=$(sed -n 's/^pub const WASM_BINDGEN_VERSION: &str = "\(.*\)";$/\1/p' xtask/src/web_skeleton.rs)
+          test -n "$version"
+          grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | grep -qx "version = \"$version\""
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - name: Build the site
+        if: steps.touch.outputs.run == 'true'
+        run: cargo xtask web-skeleton --out "$RUNNER_TEMP/site"
+      - name: The page loads and draws in WebKit and Chromium
+        if: steps.touch.outputs.run == 'true'
+        uses: ./.github/actions/web-smoke
+        with:
+          site: ${{ runner.temp }}/site
+          shots: ${{ runner.temp }}/smoke-shots
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && steps.touch.outputs.run == 'true'
+        with:
+          name: smoke-shots
+          path: ${{ runner.temp }}/smoke-shots
+          if-no-files-found: warn
+
   gpu-touch:
     if: (github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'full-ci'))
     runs-on: ubuntu-24.04

@@ -798,14 +798,25 @@ const DASH: &str = "—";
 /// The one-line summary: fate, `t_end`, FTLE and `E₀`, "undecided" for the fate while it is not decided. The fate is
 /// the one conversion function's name (R-449; `engine::contract::display::name`), "escape body 1 · t_end 31.2 · …".
 pub fn summary(sample: &Sample) -> String {
+    summary_with(sample, engine::render::ftle_provisional::CONFIRMED_BY)
+}
+
+/// [`summary`] with the FTLE calibration's confirmation `confirmed_by` (`render::ftle_provisional`): while it is
+/// unconfirmed a shown FTLE carries "provisional", and [`summary_line`] carries the full statement as its hover text.
+pub fn summary_with(sample: &Sample, confirmed_by: Option<&str>) -> String {
     let fate = match (&sample.fate, sample.t_end) {
         (Some(fate), Some(t_end)) => format!("{fate} · t_end {t_end:.1}"),
         (Some(fate), None) => fate.clone(),
         (None, _) => "undecided".to_owned(),
     };
-    let ftle = sample
-        .ftle
-        .map_or_else(|| DASH.to_owned(), |f| format!("{f:.3}"));
+    let ftle = sample.ftle.map_or_else(
+        || DASH.to_owned(),
+        |f| {
+            let mark = engine::render::ftle_provisional::statement(confirmed_by)
+                .map_or("", |_| " (provisional)");
+            format!("{f:.3}{mark}")
+        },
+    );
     format!("{fate} · FTLE {ftle} · E₀ {:.3}", sample.e0)
 }
 
@@ -1020,7 +1031,14 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
 /// The summary line: the orbit's, or [`NO_SAMPLE`] before any.
 fn summary_line(ui: &mut Ui, orbit: Option<&Sample>) {
     let text = orbit.map_or(NO_SAMPLE.to_owned(), summary);
-    ui.label(RichText::new(text).monospace().weak().small());
+    let label = ui.label(RichText::new(text).monospace().weak().small());
+    if orbit.is_some_and(|o| o.ftle.is_some()) {
+        if let Some(statement) = engine::render::ftle_provisional::statement(
+            engine::render::ftle_provisional::CONFIRMED_BY,
+        ) {
+            label.on_hover_text(statement);
+        }
+    }
 }
 
 /// The views' elements and their pointer (R-453 D6 to D8): real space, and the sphere's place, the sphere or the

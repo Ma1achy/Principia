@@ -516,6 +516,14 @@ fn mock_time_scopes_in_order_and_their_kinds() {
 fn mock_time_readouts_and_ticks() {
     assert_eq!(time::readout(12.4), "t 12.40");
     assert_eq!(time::speed_readout(1.0), "× 1.00");
+    // The playhead's boundary is the latest at or before it, in integers: 12.4 = 99·Δ + 0.025, and 12.5 is boundary 100.
+    assert_eq!(time::boundary_readout(12.4), "boundary 99 · Δ 0.125");
+    assert_eq!(time::boundary_readout(12.5), "boundary 100 · Δ 0.125");
+    assert_eq!(time::boundary_readout(-1.0), "");
+    rejects(
+        "the nearest boundary, not the latest at or before the time",
+        || assert_eq!(time::boundary_readout(12.45), "boundary 100 · Δ 0.125"),
+    );
     assert_eq!(time::number(50.0), "50");
     assert_eq!(time::number(12.5), "12.5");
     let ticks: Vec<String> = time::ticks(50.0).into_iter().map(|(_, s)| s).collect();

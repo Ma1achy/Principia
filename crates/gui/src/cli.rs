@@ -72,7 +72,7 @@ pub mod real {
     /// What the binary says of a command the real engine does not run.
     pub fn unknown(command: &str) -> String {
         format!(
-            "gui: unknown command `{command}`; run with no argument, or `capture --screen … --out …`; the mock's \
+            "gui: unknown command `{command}`; run with no argument, `--stand-in`, or `capture --screen … --out …`; the mock's \
              commands need `--features mock`"
         )
     }
@@ -84,7 +84,8 @@ pub mod real {
         runner: impl FnOnce(&str, eframe::NativeOptions, eframe::AppCreator<'static>) -> eframe::Result,
     ) -> Result<(), String> {
         match args.first().map(String::as_str) {
-            None => window(runner),
+            None => window(runner, false),
+            Some("--stand-in") => window(runner, true),
             Some("capture") => {
                 let args = capture::Args::parse(&args[1..])?;
                 let size = args.tile.map_or(FIELD_SIZE, |n| [n; 2]);
@@ -186,8 +187,10 @@ pub mod real {
     /// Opens the app's window on the real engine through `runner`.
     fn window(
         runner: impl FnOnce(&str, eframe::NativeOptions, eframe::AppCreator<'static>) -> eframe::Result,
+        stand_in: bool,
     ) -> Result<(), String> {
         let (side, canvas, check) = open()?;
+        let side = if stand_in { side.standing_in() } else { side };
         let title = window_title(side.is_mock());
         runner(
             title,
