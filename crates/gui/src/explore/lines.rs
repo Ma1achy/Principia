@@ -263,6 +263,7 @@ pub fn grid_requests(library: &Library, axes: &[Axis; 2], clip: Rect) -> Vec<Req
                 line: Polyline::open(points),
                 style: style.clone(),
                 label: None,
+                text: None,
             });
         }
     }
@@ -453,7 +454,7 @@ pub fn paint_figure(
     span: [f64; 4],
     axes: &[Axis; 2],
     grid: bool,
-    (ground, scalars): (&FigureGround, Option<&FigureScalars>),
+    (ground, scalars, extra): (&FigureGround, Option<&FigureScalars>, Vec<Request>),
 ) {
     if !state.visible {
         return;
@@ -493,10 +494,12 @@ pub fn paint_figure(
                     },
                     style: style.clone(),
                     label: Some(c.level),
+                    text: None,
                 });
             }
         }
     }
+    requests.extend(extra);
     let drawing = build(
         &requests,
         &Func(|p| ground_at(ground, clip, span, p)),

@@ -232,6 +232,8 @@ pub struct RegionKey {
 pub struct TileOverlay {
     /// The grid's tiles, nearest the view's centre first.
     pub tiles: Vec<OverlayTile>,
+    /// The level of the grid's cells ([`QuadAddress::level`]): negative is coarser than the root.
+    pub level: i32,
     /// The texels across and up of each tile.
     pub n: usize,
     /// The tiles the cache holds and their bytes.
@@ -464,6 +466,9 @@ pub struct RealSide {
     /// The span of the view the figure shows and its size in pixels, as last told: what the line is smoothed to.
     span: [f64; 4],
     figure_px: [f64; 2],
+    /// The level of the grid's cells, as last chosen from the view's size on screen; kept so the choice has hysteresis,
+    /// and forgotten when a new anchor starts ([`Self::anchored`]).
+    level: Option<i32>,
 }
 
 impl RealSide {
@@ -493,6 +498,7 @@ impl RealSide {
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
             figure_px: [1000.0, 1000.0],
+            level: None,
         }
     }
 
@@ -505,7 +511,7 @@ impl RealSide {
         // The field the canvas opens on is a root tile of the start key's plane.
         let drawn = Drawn {
             plane: sim.plane.clone(),
-            grid: Grid::covering([0.0, 0.0, 1.0, 1.0], crate::real::tile::GRID_LEVEL, 1),
+            grid: Grid::covering([0.0, 0.0, 1.0, 1.0], crate::real::tile::START_LEVEL, 1),
             anchored: None,
             opened: None,
         };
@@ -533,6 +539,7 @@ impl RealSide {
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
             figure_px: [1000.0, 1000.0],
+            level: None,
         }
     }
 
@@ -542,7 +549,7 @@ impl RealSide {
         let plane = sim.plane.clone();
         let drawn = self.drawn.get_or_insert(Drawn {
             plane,
-            grid: Grid::covering([0.0, 0.0, 1.0, 1.0], crate::real::tile::GRID_LEVEL, 1),
+            grid: Grid::covering([0.0, 0.0, 1.0, 1.0], crate::real::tile::START_LEVEL, 1),
             anchored: None,
             opened: None,
         });
@@ -587,6 +594,7 @@ impl RealSide {
             None => {
                 self.anchor = Some(sim.clone());
                 self.anchors += 1;
+                self.level = None;
                 sim.clone()
             }
         }
@@ -623,7 +631,13 @@ impl RealSide {
         let budget = self.cache.budget();
         let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
         let max = crate::real::tile::max_tiles(n, budget, samples);
-        let grid = Grid::covering(rect, crate::real::tile::GRID_LEVEL, max);
+        let level = engine::tile::level_for(
+            crate::real::tile::root_px(rect, self.figure_px),
+            crate::real::tile::tile_band(self.figure_px),
+            self.level,
+        );
+        self.level = Some(level);
+        let grid = Grid::covering(rect, level, max);
         let centre = map.view_to_plane([0.5, 0.5]);
         self.want(&anchor, grid, n, centre);
         if restart {
@@ -1112,6 +1126,7 @@ impl EngineSide for RealSide {
             .collect();
         Some(TileOverlay {
             tiles,
+            level: drawn.grid.level,
             n: w.map_or(self.tile_n(), |w| w.n),
             cache: CacheUse {
                 tiles: self.cache.len(),

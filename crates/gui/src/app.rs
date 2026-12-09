@@ -1970,6 +1970,16 @@ impl<S: EngineSide> App<S> {
         if let Some(ground) = self.side.figure_ground([r, g, b]) {
             let axes = explore::axis_labels::axes_over(&self.snapshot.sim.plane, drawn.span);
             let scalars = self.side.figure_scalars();
+            // The tile lines are lines of the engine like the grid's: the same pass draws them.
+            let tiles = explore::tile_overlay::requests(
+                self.snapshot.render.overlays.tile_bounds,
+                &self.lines.library,
+                self.side.tile_overlay().as_ref(),
+                layout.window,
+                drawn.placement,
+                clip,
+                ctx.pixels_per_point(),
+            );
             explore::lines::paint_figure(
                 &self.lines,
                 &painter,
@@ -1977,7 +1987,7 @@ impl<S: EngineSide> App<S> {
                 drawn.span,
                 &axes,
                 grid,
-                (&ground, scalars.as_ref()),
+                (&ground, scalars.as_ref(), tiles),
             );
         }
         // The part of the ticks that lies over the figure (inside, across and framed ticks and inside labels) goes on
@@ -1991,7 +2001,13 @@ impl<S: EngineSide> App<S> {
         }
         if self.snapshot.render.overlays.tile_bounds {
             if let Some(tile) = self.side.tile_overlay() {
-                explore::tile_overlay::paint(&painter, &tile, layout.window, drawn.placement, clip);
+                explore::tile_overlay::paint_summary(
+                    &painter,
+                    &tile,
+                    layout.window,
+                    drawn.placement,
+                    clip,
+                );
             }
         }
     }

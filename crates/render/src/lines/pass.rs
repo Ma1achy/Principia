@@ -145,6 +145,7 @@ mod tests {
             line: Polyline::open(vec![[2.0, 8.0], [30.0, 8.0]]),
             style,
             label: None,
+            text: None,
         }
     }
 
@@ -215,6 +216,7 @@ mod tests {
             line: Polyline::open(vec![[2.0, 8.0], [30.0, 8.0]]),
             style,
             label: None,
+            text: None,
         };
         let d = build(&[request], &Flat([0.5; 3]), &|_, _| [1.0, 1.0]);
         let opacities: Vec<f64> = d.items.iter().map(|i| i.opacity).collect();

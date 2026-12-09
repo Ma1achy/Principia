@@ -51,8 +51,8 @@ the tile's rectangle of the figure. The tile is anchored on the sim key at the l
 a pan or zoom moves the tile on the figure and recomputes nothing, while any other edit of the key (the horizon, a tilt,
 a chart choice) or Recompute anchors a new tile; a resize of the figure changes no texel. `engine::tile` holds the
 address, the rectangle, the texel mappings and the view's map of the plane, `gui::real::tile` the screen's pixel ↔ view
-pair and the tile's placement; the "tile bounds" overlay draws the border, the texel grid where texels are at least six
-pixels wide, and the address. The browser build runs the same tile through its stepped backend. **The tile cache** (`engine::tile::cache`) keeps each
+pair and the tile's placement; the "tile bounds" overlay (Overlays ▾, Debug group) draws the border, the texel grid where texels are at least six
+pixels wide, and the address, as lines of the line engine (`render::lines`: styles, labels clear of each other). The browser build runs the same tile through its stepped backend. **The tile cache** (`engine::tile::cache`) keeps each
 computed tile under `(sim key, quad address, N)`, the sim key with the anchor's window reset since the address is the
 rectangle; `RealSide` looks the tile up when the key changes, draws a hit on that frame with no pass (the field service
 and the stepped backend are told the key stands, `settle`) and keeps each finished pass. A least-recently-used byte
@@ -62,22 +62,27 @@ tile bounds overlay says whether each tile came from the cache and how full it i
 signature, the current-state cache, eviction) this is the identity half and a plain LRU: resume points, preview versus
 refined, pinned covers and the cost weighting wait for the quadtree and the scheduler.
 
-**The fixed grid** (`engine::tile::grid`): one level (the root's, `GRID_LEVEL`), so the start view is exactly one tile.
-`QuadAddress` columns and rows are signed, since the level's lattice goes on past the root and a pan reaches the cells
-beside it. `Grid::covering` takes the view's rectangle of the anchor's plane and gives the fewest whole cells that hold it
+**The grid** (`engine::tile::grid`): one level at a time, chosen from the view's size on screen, so the start view is
+exactly one tile. `QuadAddress` levels, columns and rows are signed: level `L ≥ 0` has cells `2^-L` across, a negative
+level cells `2^-L` roots across (a zoom out coarsens instead of adding roots), and a pan reaches the cells beside the
+root. `parent()` and `children()` go between levels; `deepest()` bounds them. `level_for` (`engine::tile`) takes the
+root's size in physical pixels and a band of 0.5 to 2.5 figure sides (`TILE_FIGURES_LO`, `TILE_FIGURES_HI`): the level
+goes finer while a tile is at least the band's top across and coarser while under its bottom, so a jittering zoom keeps
+its level, and the start view is one tile at any figure size. It is the
+tile's size on screen that is chosen, not a texel size, so the Run window's `N` still sets the resolution. `Grid::covering` takes the view's rectangle of the anchor's plane and gives the fewest whole cells that hold it
 (an edge within a thousand-millionth of a cell of a seam is on it), at most `MAX_TILES` of them, 25 (five across a square
 view): each tile is a pass and the cache holds `128 MiB / (N² × record size)` of them, which the cap also keeps under (a
 view that needs more than the cache would evict its own tiles and compute them again each frame), and the canvas's
 `max_samples` bounds the one picture. Past the cap the grid is the block around the view's centre and the rest of the
-figure is blank until the quadtree gives coarser levels. `RealSide` asks the field service for one missing tile at a
+figure is blank where the cap holds the view past it. `RealSide` asks the field service for one missing tile at a
 time, nearest the view's centre first; a pass in hand finishes while the view still shows its tile and is cancelled when
 it does not; a tile already in the cache is drawn on the frame it enters the grid, with no pass, and a pan by a tile
 width computes only the new column. The canvas draws one picture, `grid::assemble`: each held tile's block of
 texels where it belongs on the one lattice `s/N` apart across seams, a blank texel for a tile not yet computed. Cancel
 halts the queue until the grid moves; a tile whose pass failed is not asked for again until the view's key changes. The
 overlay draws every tile's border (by state: computed, from cache, computing, queued, failed), its address and the cache
-use. The browser build's stepped backend runs the same queue. Not built: levels other than the root's, a request
-that picks the level by the screen's pixels (TASK-M5-04), the quadtree's parents and children. Next slice step: the stain
+use. The browser build's stepped backend runs the same queue. Not built: the refinement within a level (the
+quadtree's refine and coarsen by the planner), the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real tiles (their records, not the outcome palette alone).
 
 ## C2 — The chart system
@@ -316,8 +321,8 @@ table.
   the CPU may be slower and recomputes from the initial conditions. Not built: the six named tiers, their presets and
   the rest of `QualitySettings`
 - Quad addresses in the slice plane's frame (the per-slice quadtree) (TASK-M5-03). The address, its rectangle, its
-  texel mappings and the fixed grid of cells covering a view at one level are built (the vertical slice); children,
-  parent and the choice of level from the viewport are not
+  texel mappings, parent and children across signed levels, the grid of cells covering a view at one level and the
+  choice of level from the view's size on screen are built (the vertical slice); the per-quad refinement is not
 - QuadRequest: flags, per-quad uniforms and quad-local sample positions (TASK-M5-04). The sample positions are built
   for the CPU backend (the tile's window; texel centres); the request struct, flags and uniforms are not
 - Chart-domain quad skip and the label of skipped pixels (TASK-M5-05)
@@ -345,7 +350,7 @@ table.
 - Precompiled pipelines: no compile on the gesture path (TASK-M5-27)
 - The frame record, percentiles and the bounded telemetry file (TASK-M5-28)
 - Tier 3 tile debug shaders and the quad-state transition table (TASK-M5-29). The tile border, texel grid and address
-  overlay is built (the vertical slice, as egui lines); the per-quad state shaders and the table are not
+  overlay is built (the vertical slice, as lines of the line engine's overlay pass); the per-quad state shaders and the table are not
 - Membrane audit: QuadReduction is the sole automatic return (TASK-M5-30)
 - The uniform echo view (TASK-M5-31)
 - The quadtree past the square: roots tiling the plane, canonical addresses, neighbours across seams, poles and
