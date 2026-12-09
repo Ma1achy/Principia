@@ -1,7 +1,8 @@
 //! `cargo xtask lint compute-pipelines` (R-297; REQ-SYS-074): it passes on this tree; a compute pipeline created
 //! outside the entry point fails it, and so does a vertex or fragment pipeline beside the passthrough, or the
 //! passthrough outside the entry point, each named by file, line and identifier; comments, strings and longer
-//! identifiers are not findings; `target` directories are not read.
+//! identifiers are not findings; `target` directories are not read. The same file holds `gesture-compile` (a gesture's
+//! call graph reaches no pipeline or shader-module creation).
 
 use std::fs;
 use std::path::Path;
@@ -9,6 +10,7 @@ use std::process::Command;
 
 use validation::negative_control;
 use xtask::lint_compute::{check, run, scan, Finding, ENTRY_POINT};
+use xtask::lint_gesture_compile::{functions, reaches, search, Func, Named, GESTURES, HAND_OFFS};
 
 use crate::scratch;
 use scratch::Scratch;
@@ -420,3 +422,210 @@ mod entry_point {
         ))
     );
 }
+
+// --- `cargo xtask lint gesture-compile` ---------------------------------------------------------------------------
+
+/// The functions of `files`, each `(path, source)`.
+fn funcs_of(files: &[(&str, &str)]) -> Vec<Func> {
+    files
+        .iter()
+        .flat_map(|(p, s)| functions(Path::new(p), s))
+        .collect()
+}
+
+const ROOT: Named = Named {
+    path: "crates/gui/src/a.rs",
+    owner: None,
+    name: "pan",
+    why: "a seeded gesture",
+};
+
+/// A gesture, a helper in its file, and a module that creates a pipeline.
+const CHAIN: [(&str, &str); 2] = [
+    (
+        "crates/gui/src/a.rs",
+        "fn pan() { apply(); }\nfn apply() { pipes::build(); }\n",
+    ),
+    (
+        "crates/engine/src/pipes.rs",
+        "pub fn build(d: &wgpu::Device) { d.create_render_pipeline(todo!()); }\n",
+    ),
+];
+
+/// The chain from `ROOT` to the creation in `files`, hand-offs `hand_offs`, is exactly one finding of three functions.
+fn check_chain(files: &[(&str, &str)], hand_offs: &[Named]) {
+    let found = search(&funcs_of(files), &[ROOT], hand_offs).expect("lint ran");
+    assert_eq!(
+        found.len(),
+        1,
+        "the gesture does not reach the pipeline creation: {found:?}"
+    );
+    assert_eq!(
+        found[0].chain.len(),
+        3,
+        "the chain is not pan, apply, build"
+    );
+}
+
+#[test]
+fn lint_gesture_compile_follows_a_chain_to_a_creation() {
+    check_chain(&CHAIN, &[]);
+}
+
+negative_control!(
+    lint_gesture_compile_follows_a_chain_to_a_creation,
+    "the same chain with its middle function a hand-off, which the search does not enter",
+    expected = "the gesture does not reach the pipeline creation",
+    check_chain(
+        &CHAIN,
+        &[Named {
+            path: "crates/gui/src/a.rs",
+            owner: None,
+            name: "apply",
+            why: "returns before the compile",
+        }]
+    )
+);
+
+/// A method on `self` reaches its sibling that creates; a creation in a comment, a string or a `#[cfg(test)]` module is
+/// none.
+fn check_method(source: &str) {
+    let found =
+        search(&funcs_of(&[("crates/gui/src/a.rs", source)]), &[ROOT], &[]).expect("lint ran");
+    assert_eq!(
+        found.len(),
+        1,
+        "no method chain reaches the pipeline creation: {found:?}"
+    );
+}
+
+#[test]
+fn lint_gesture_compile_follows_self_methods_and_ignores_quiet_code() {
+    check_method(
+        "struct S;\nimpl S {\n    fn start(&self) { self.go(); }\n    fn go(&self) { d.create_compute_pipeline(x); }\n}\n\
+         fn pan() { S.start(); }\n",
+    );
+}
+
+negative_control!(
+    lint_gesture_compile_follows_self_methods_and_ignores_quiet_code,
+    "a chain whose creation is in a comment, a string and a test module",
+    expected = "no method chain reaches the pipeline creation",
+    check_method(
+        "struct S;\nimpl S {\n    fn start(&self) { self.go(); }\n    fn go(&self) { /* d.create_compute_pipeline(x) */ \
+         let s = \"create_render_pipeline\"; }\n}\n#[cfg(test)]\nmod t { fn go() { create_shader_module(x); } }\n\
+         fn pan() { S.start(); }\n"
+    )
+);
+
+/// A call resolves to the module it names: `tame::build` is not `pipes::build`.
+fn check_resolution(call: &str) {
+    let files = [
+        ("crates/gui/src/a.rs", call),
+        (
+            "crates/engine/src/pipes.rs",
+            "pub fn build(d: &wgpu::Device) { d.create_render_pipeline(todo!()); }\n",
+        ),
+        ("crates/engine/src/tame.rs", "pub fn build() {}\n"),
+    ];
+    let found = search(&funcs_of(&files), &[ROOT], &[]).expect("lint ran");
+    assert!(
+        found.is_empty(),
+        "a call to another module's function of the same name is linked: {found:?}"
+    );
+}
+
+#[test]
+fn lint_gesture_compile_links_a_call_to_the_module_it_names() {
+    check_resolution("fn pan() { tame::build(); }\n");
+}
+
+negative_control!(
+    lint_gesture_compile_links_a_call_to_the_module_it_names,
+    "a gesture that calls the creating module",
+    expected = "a call to another module's function of the same name is linked",
+    check_resolution("fn pan() { pipes::build(); }\n")
+);
+
+#[test]
+fn lint_gesture_compile_passes_on_the_tree() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let found = xtask::lint_gesture_compile::check(&root).expect("lint ran");
+    assert!(
+        found.is_empty(),
+        "a gesture handler reaches pipeline or shader-module creation: {found:?}"
+    );
+}
+
+negative_control!(
+    lint_gesture_compile_passes_on_the_tree,
+    "a tree whose pan handler reaches a pipeline creation",
+    expected = "a gesture handler reaches pipeline or shader-module creation",
+    {
+        let found = search(&funcs_of(&CHAIN), &[ROOT], &[]).expect("lint ran");
+        assert!(
+            found.is_empty(),
+            "a gesture handler reaches pipeline or shader-module creation: {found:?}"
+        );
+    }
+);
+
+/// A gesture reaches its hand-off: the search is not blind to the engine's door. The window's move reaches the
+/// service's queue through the GUI's scheduler, so the graph's edges between files are there.
+fn check_boundary(funcs: &[Func]) {
+    let root = GESTURES
+        .iter()
+        .find(|g| g.name == "show_span")
+        .expect("a root");
+    let door = &HAND_OFFS[0];
+    assert!(
+        reaches(funcs, root, &HAND_OFFS, door),
+        "the window's move does not reach the service's queue: the call graph lost its edges"
+    );
+}
+
+#[test]
+fn lint_gesture_compile_roots_reach_the_hand_off() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let funcs =
+        xtask::lint_gesture_compile::product_functions(&root, &xtask::lint_gesture_compile::DIRS)
+            .expect("tree read");
+    check_boundary(&funcs);
+}
+
+negative_control!(
+    lint_gesture_compile_roots_reach_the_hand_off,
+    "the roots over a tree with no calls between its functions",
+    expected = "the call graph lost its edges",
+    check_boundary(&funcs_of(&[
+        (
+            "crates/gui/src/side.rs",
+            "struct RealSide;\nimpl RealSide { fn show_span(&self) {} }\n",
+        ),
+        (
+            "crates/engine/src/field_service.rs",
+            "struct FieldService;\nimpl FieldService { fn request(&self) {} }\n",
+        ),
+    ]))
+);
+
+/// A root or hand-off that is no function is an error.
+fn check_stale(roots: &[Named]) {
+    let err = search(&funcs_of(&CHAIN), roots, &[]).expect_err("a stale root passes");
+    assert!(err.contains("the lint's list is stale"), "{err}");
+}
+
+#[test]
+fn lint_gesture_compile_a_stale_root_is_an_error() {
+    check_stale(&[Named {
+        name: "gone",
+        ..ROOT
+    }]);
+}
+
+negative_control!(
+    lint_gesture_compile_a_stale_root_is_an_error,
+    "a root that is a function",
+    expected = "a stale root passes",
+    check_stale(&[ROOT])
+);
