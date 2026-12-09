@@ -3246,6 +3246,7 @@ mod view_values {
             palette: Palette {},
             playhead: Playhead { t: 0.0 },
             debug_view: false,
+            time_axis: None,
         };
         Rig::new(App::new(RealSide::new(sim, render), FORMAT))
     }

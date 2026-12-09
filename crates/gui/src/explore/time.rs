@@ -201,6 +201,9 @@ pub struct Panel<'a> {
     pub keyboard: &'a mut Keyboard,
     /// The edits its controls make, in order.
     pub edits: &'a mut Vec<SetField>,
+    /// While the chart's time is an axis, the reason the controls are dimmed, shown beside them: they act on nothing
+    /// and the playhead is not written.
+    pub held: Option<&'a str>,
 }
 
 /// Draws Time in `rect`.
@@ -220,73 +223,88 @@ pub fn show(ui: &mut Ui, rect: Rect, panel: &mut Panel<'_>) {
     let mut column = ui.new_child(UiBuilder::new().max_rect(body));
     column.spacing_mut().item_spacing.y = 8.0;
     column.label(RichText::new(TITLE).heading());
-    column.horizontal(|row| {
-        let back = row.add(Button::new(BACK_LABEL).min_size(egui::vec2(32.0, 0.0)));
-        panel.keyboard.place_widget(BACK, &back);
-        if back.clicked() {
-            activate(BACK, snapshot, panel.transport, panel.edits);
+    let held = panel.held;
+    column.add_enabled_ui(held.is_none(), |column| {
+        column.horizontal(|row| {
+            let back = row.add(Button::new(BACK_LABEL).min_size(egui::vec2(32.0, 0.0)));
+            panel.keyboard.place_widget(BACK, &back);
+            if back.clicked() {
+                activate(BACK, snapshot, panel.transport, panel.edits);
+            }
+            let label = if panel.transport.playing {
+                PAUSE_LABEL
+            } else {
+                PLAY_LABEL
+            };
+            let play = row.add(
+                Button::selectable(panel.transport.playing, label).min_size(egui::vec2(32.0, 0.0)),
+            );
+            panel.keyboard.place_widget(PLAY, &play);
+            if play.clicked() {
+                activate(PLAY, snapshot, panel.transport, panel.edits);
+            }
+            let step = row.add(Button::new(STEP_LABEL).min_size(egui::vec2(32.0, 0.0)));
+            panel.keyboard.place_widget(STEP, &step);
+            if step.clicked() {
+                activate(STEP, snapshot, panel.transport, panel.edits);
+            }
+            row.add_space(8.0);
+            row.label(RichText::new(readout(t)).monospace());
+            row.label(RichText::new(boundary_readout(t)).monospace());
+            row.add_space(8.0);
+            let mut speed = panel.transport.speed;
+            row.spacing_mut().slider_width = 90.0;
+            let slider = row.add(
+                Slider::new(&mut speed, SPEED_RANGE.0..=SPEED_RANGE.1)
+                    .show_value(false)
+                    .text(RichText::new(speed_readout(panel.transport.speed)).monospace()),
+            );
+            panel.keyboard.place_widget(SPEED, &slider);
+            if slider.changed() {
+                panel.transport.speed = speed.clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+            }
+        });
+        let mut scrub = t;
+        let width = column.available_width();
+        column.spacing_mut().slider_width = (width - 70.0).max(40.0);
+        let scrubber = column
+            .horizontal(|row| {
+                let s = row
+                    .add(
+                        Slider::new(&mut scrub, 0.0..=t_max.max(f64::MIN_POSITIVE))
+                            .show_value(false),
+                    )
+                    .on_hover_text(SCRUB_TIP);
+                row.label(RichText::new(format!("{t:.1}")).monospace());
+                s
+            })
+            .inner;
+        panel.keyboard.place_widget(SCRUBBER, &scrubber);
+        let rail = scrubber.rect;
+        let ticks_rect = Rect::from_min_size(rail.left_bottom(), egui::vec2(rail.width(), 14.0));
+        for (tick, text) in ticks(t_max) {
+            let x = rail.left() + rail.width() * (tick / t_max.max(f64::MIN_POSITIVE)) as f32;
+            column.painter().text(
+                egui::pos2(x, ticks_rect.center().y),
+                egui::Align2::CENTER_CENTER,
+                text,
+                egui::FontId::monospace(10.0),
+                visuals.weak_text_color(),
+            );
         }
-        let label = if panel.transport.playing {
-            PAUSE_LABEL
-        } else {
-            PLAY_LABEL
-        };
-        let play = row.add(
-            Button::selectable(panel.transport.playing, label).min_size(egui::vec2(32.0, 0.0)),
-        );
-        panel.keyboard.place_widget(PLAY, &play);
-        if play.clicked() {
-            activate(PLAY, snapshot, panel.transport, panel.edits);
-        }
-        let step = row.add(Button::new(STEP_LABEL).min_size(egui::vec2(32.0, 0.0)));
-        panel.keyboard.place_widget(STEP, &step);
-        if step.clicked() {
-            activate(STEP, snapshot, panel.transport, panel.edits);
-        }
-        row.add_space(8.0);
-        row.label(RichText::new(readout(t)).monospace());
-        row.label(RichText::new(boundary_readout(t)).monospace());
-        row.add_space(8.0);
-        let mut speed = panel.transport.speed;
-        row.spacing_mut().slider_width = 90.0;
-        let slider = row.add(
-            Slider::new(&mut speed, SPEED_RANGE.0..=SPEED_RANGE.1)
-                .show_value(false)
-                .text(RichText::new(speed_readout(panel.transport.speed)).monospace()),
-        );
-        panel.keyboard.place_widget(SPEED, &slider);
-        if slider.changed() {
-            panel.transport.speed = speed.clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+        column.add_space(14.0);
+        if let Some(edit) = scrub_edit(&scrubber, scrub).filter(|_| held.is_none()) {
+            panel.edits.push(edit);
         }
     });
-    let mut scrub = t;
-    let width = column.available_width();
-    column.spacing_mut().slider_width = (width - 70.0).max(40.0);
-    let scrubber = column
-        .horizontal(|row| {
-            let s = row
-                .add(Slider::new(&mut scrub, 0.0..=t_max.max(f64::MIN_POSITIVE)).show_value(false))
-                .on_hover_text(SCRUB_TIP);
-            row.label(RichText::new(format!("{t:.1}")).monospace());
-            s
-        })
-        .inner;
-    panel.keyboard.place_widget(SCRUBBER, &scrubber);
-    let rail = scrubber.rect;
-    let ticks_rect = Rect::from_min_size(rail.left_bottom(), egui::vec2(rail.width(), 14.0));
-    for (tick, text) in ticks(t_max) {
-        let x = rail.left() + rail.width() * (tick / t_max.max(f64::MIN_POSITIVE)) as f32;
-        column.painter().text(
-            egui::pos2(x, ticks_rect.center().y),
-            egui::Align2::CENTER_CENTER,
-            text,
-            egui::FontId::monospace(10.0),
-            visuals.weak_text_color(),
+    // Beside the controls, never over the figure: Time sits below it.
+    if let Some(reason) = held {
+        column.label(RichText::new(reason).small().weak());
+        column.label(
+            RichText::new(format!("playhead held at {t:.2}, restored on leaving"))
+                .small()
+                .weak(),
         );
-    }
-    column.add_space(14.0);
-    if let Some(edit) = scrub_edit(&scrubber, scrub) {
-        panel.edits.push(edit);
     }
 }
 

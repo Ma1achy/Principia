@@ -401,6 +401,7 @@ mod mock_engine_contract {
                 palette: Palette {},
                 playhead: Playhead { t: 0.0 },
                 debug_view: false,
+                time_axis: None,
             },
         )
     }

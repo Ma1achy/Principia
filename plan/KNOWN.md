@@ -3,6 +3,14 @@
 Carried over from the old repository's review follow-ups and open threads. Fix one when you're in that code;
 delete its line when it's done.
 
+- **The time-axis chart is held and read out by the GUI, but the figure does not draw it.** The state
+  (`RenderState.time_axis`, undoable entry), the controls, keys, badges, hover, lock and builder are built and tested
+  without an adapter (`explore::time_mode`). What needs the real field service and a GPU adapter is one piece:
+  drawing the axis on the figure (rows from `engine::field::rows::Column` driven through the real march, its ticks and
+  `paper scale differs` drawn on it) and its screenshots. No GUI writer of the export block exists to call
+  `TimeAxis::export_block`; it is wired when the export window writes `range_policy`.
+- **The Sequence has no window to draw in.** `time_mode::sequence_lane` and `keyframe_playhead_policy` give the Playhead
+  lane's and a keyframe policy's dimmed standing and are tested, but nothing draws them until the Sequence window exists.
 - **Two stains can still hand a browser a NaN constant.** Chrome's WGSL compiler folds `bitcast<f32>(<u32 constant>)` and
   rejects a NaN result; naga accepts it, so native never shows it. `crates/render/wgsl/table_route.wgsl:176` still writes
   `bitcast<f32>(0x7fc00000u)`, and `crates/render/tests/stain_graph.rs:793` hands the assembler a user stain with the

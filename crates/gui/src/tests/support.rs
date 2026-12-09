@@ -67,6 +67,7 @@ pub fn state(t: f64) -> (SimConfig, RenderState) {
         playhead: Playhead { t },
         hover: Hover::default(),
         debug_view: false,
+        time_axis: None,
     };
     (sim, render)
 }

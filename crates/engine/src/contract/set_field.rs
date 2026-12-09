@@ -7,7 +7,7 @@
 //! Tilt section's target dropdowns (R-390, "Contract fields"; R-457), and the debug view with View › Debug view
 //! (R-467 D5).
 
-use crate::contract::render_state::{Hover, Overlays, Playhead, StainGraph};
+use crate::contract::render_state::{Hover, Overlays, Playhead, StainGraph, TimeAxisSpec};
 use crate::contract::sim_config::{
     Escape, Horizon, Integrator, Latent, Links, Lock, SliceFrame, Window,
 };
@@ -95,4 +95,7 @@ pub enum RenderField {
     /// View › Debug view, on or off (gui_state_contract §2; R-467 D5): one edit per toggle, undoable as an Overlays ▾
     /// toggle is (R-69).
     DebugView(bool),
+    /// The chart's time axis, entered with `Some` and left with `None` (chart_composition §19): a chart change, one
+    /// undoable edit. A pan or zoom along time is the same edit marked "no history", as navigation of a view is.
+    TimeAxis(Option<TimeAxisSpec>),
 }

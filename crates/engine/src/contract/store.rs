@@ -137,6 +137,9 @@ pub fn write(sim: &mut SimConfig, render: &mut RenderState, edit: Edit) -> Edit 
         Edit::Render(RenderField::DebugView(on)) => {
             Edit::Render(RenderField::DebugView(replace(&mut render.debug_view, on)))
         }
+        Edit::Render(RenderField::TimeAxis(spec)) => {
+            Edit::Render(RenderField::TimeAxis(replace(&mut render.time_axis, spec)))
+        }
     }
 }
 
@@ -299,6 +302,19 @@ pub fn edit_value(edit: &Edit) -> String {
         },
         Edit::Render(RenderField::StainGraph(g)) => stain_graph(g),
         Edit::Render(RenderField::DebugView(on)) => on.to_string(),
+        Edit::Render(RenderField::TimeAxis(None)) => "off".to_owned(),
+        Edit::Render(RenderField::TimeAxis(Some(t))) => format!(
+            "{} axis t {}–{} {} rows {}",
+            if t.time_vertical {
+                "vertical"
+            } else {
+                "horizontal"
+            },
+            t.t_lo,
+            t.t_hi,
+            if t.log { "log" } else { "linear" },
+            t.rows
+        ),
     }
 }
 
@@ -320,6 +336,7 @@ pub fn edit_path(edit: &Edit) -> &'static str {
         Edit::Render(RenderField::Hover(_)) => "Hover.at",
         Edit::Render(RenderField::StainGraph(_)) => "StainGraph",
         Edit::Render(RenderField::DebugView(_)) => "DebugView",
+        Edit::Render(RenderField::TimeAxis(_)) => "TimeAxis",
     }
 }
 
