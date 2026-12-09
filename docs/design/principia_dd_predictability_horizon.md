@@ -147,6 +147,13 @@ free:
 t_max(IC) = ln(1/eps) / ftle(IC)
 ```
 
+`eps` is the unit roundoff of the arithmetic the shadow marched in: for the GPU kernel, f32's `2^-23`
+(`1.19e-7`, `ln(1/eps) = 15.9`), a uniform of the horizon view (`EPS`) so that the f64 figure, `1.1e-16`, can be
+drawn from the same field. The view reads the finalised `ftle` and never the ensemble spread, which saturates at the
+measurement horizon. Where `ftle <= 0` the sample grows no error over the march and its horizon is unbounded, drawn at
+the end of the ramp; where `ftle` is invalid (no valid shadow) the view is the hatch. `ftle` is a finite-time exponent
+of one march, so the map estimates where the instrument stops knowing and does not bound it, and its legend says so.
+
 Two uses follow. As a **display**: a horizon map over IC space, showing where the instrument can see
 far and where it goes blind early. As a **refinement annotation**: a quad whose playhead exceeds its
 own `t_max` is marked as past its horizon. `t_max` annotates refinement; it doesn't gate it (R-93).

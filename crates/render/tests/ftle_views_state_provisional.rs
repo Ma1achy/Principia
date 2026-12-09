@@ -13,18 +13,19 @@ use std::path::Path;
 use render::assemble::Shape;
 use render::debug_bake::DebugViews;
 use render::ftle_provisional::{
-    entry_legend_line, entry_legend_line_with, shows_ftle, statement, CONFIRMED_BY, R976_QUOTE,
-    STATEMENT,
+    entry_caveat_line, entry_legend_line, entry_legend_line_with, reads_exponent_only, shows_ftle,
+    statement, CONFIRMED_BY, HORIZON_CAVEAT, HORIZON_VIEW, R976_QUOTE, STATEMENT,
 };
 use render::registry::{self, Catalogue, Category, Entry};
 use validation::measure::benettin::{PROPOSED_DELTA_0, PROPOSED_N_RENORM, PROPOSED_TOLERANCE};
 use validation::negative_control;
 
 /// The views the task names: the generated `ftle` view, the derived finalised `ftle` view and the running `S/t` view.
-const NAMED: [&str; 3] = [
+const NAMED: [&str; 4] = [
     "debug/generated/ftle",
     "debug/derived/ftle",
     "debug/accumulators/ftle_running",
+    "debug/derived/horizon",
 ];
 
 /// A heading standing for the ruling that will record REQ-INT-076's confirmed values.
@@ -251,4 +252,62 @@ negative_control!(
     "the statement still shown once the confirmed values are recorded fails",
     expected = "still states the calibration provisional",
     check_silent(&|e, _| real(e, None))
+);
+
+/// The horizon map's field set `fields` reads the exponent and nothing of the ensemble.
+fn check_horizon_fields(fields: &[String]) {
+    assert!(
+        reads_exponent_only(fields),
+        "the horizon map reads {fields:?}, not `ftle` alone of the exponent and the ensemble"
+    );
+}
+
+#[test]
+fn horizon_map_reads_ftle_only() {
+    let (_, fields) = views()
+        .into_iter()
+        .find(|(e, _)| e.id == HORIZON_VIEW)
+        .expect("the registry has the horizon view");
+    check_horizon_fields(&fields);
+}
+
+negative_control!(
+    horizon_map_reads_ftle_only,
+    "a horizon map whose field set holds the ensemble's spread fails",
+    expected = "not `ftle` alone",
+    check_horizon_fields(&["ftle", "ensemble_spread"].map(str::to_owned))
+);
+
+/// The caveat `caveat` gives each entry's legend: the horizon map's alone, from the one text.
+fn check_caveat(caveat: &dyn Fn(&Entry) -> Option<&'static str>) {
+    for e in registry::registry().unwrap_or_else(|e| panic!("{e}")) {
+        let want = (e.id == HORIZON_VIEW).then_some(HORIZON_CAVEAT);
+        assert_eq!(
+            caveat(&e),
+            want,
+            "`{}`: the caveat travels with the horizon map alone",
+            e.id
+        );
+        assert!(
+            !e.source.contains("finite-time exponent of this one march"),
+            "`{}` holds a copy of the caveat",
+            e.id
+        );
+    }
+}
+
+#[test]
+fn horizon_map_carries_its_caveat() {
+    check_caveat(&entry_caveat_line);
+}
+
+negative_control!(
+    horizon_map_carries_its_caveat,
+    "a horizon map legend without the caveat fails",
+    expected = "the caveat travels with the horizon map alone",
+    check_caveat(&|e| if e.id == HORIZON_VIEW {
+        None
+    } else {
+        entry_caveat_line(e)
+    })
 );

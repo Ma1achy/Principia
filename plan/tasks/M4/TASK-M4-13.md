@@ -19,19 +19,19 @@ The Benettin FTLE as the GPU computes it. The f32 shadow is run in both forms �
 - `docs/design/principia_dd_predictability_horizon.md` § "1. The result"
 
 ## Deliverables
-- `crates/kernel`: the displacement-form shadow as a build-time alternative for the measurement (the shipped form unchanged until the ruling).
-- `xtask` gate `ftle-shadow-form`: both forms against the known-Lyapunov orbit fixture (TASK-M3-72); the proposed improvement threshold with its evidence.
+- The displacement-form shadow is built (`kernel::driver::benettin`); the shipped form stays absolute until the improvement threshold is confirmed.
+- `shadow-form` gate (the existing measurement): its `improvement` input, both forms against the known-Lyapunov orbit fixture, with the proposed improvement threshold and its evidence.
 - `crates/render`: the horizon-map view as a derived read-side quantity from `ftle` (NaN when `has_ftle` is false), with the caveat text in its legend.
 
 ## Acceptance tests
-- `cargo xtask gate ftle-shadow-form` — FTLE of both shadow forms against known-Lyapunov periodic orbits, and the improvement the switch requires, proposed with evidence, checked by the physics reviewer and confirmed by the human at the M4 gate.
+- `cargo xtask gate shadow-form` — FTLE of both shadow forms against known-Lyapunov periodic orbits, and the improvement the switch requires, proposed with evidence, checked by the physics reviewer and confirmed by the human at the M4 gate.
 - `cargo test -p render horizon_map` — the horizon map equals `ln(1/eps)/ftle` per sample; no code path feeds it ensemble spread; the finite-time-λ caveat travels with the view.
 - Definition: the horizon map's eps written into dd_predictability_horizon §4.2 and approved by the physics reviewer.
 - `cargo test -p render ftle_provisional_stated` — while the FTLE shadow's ‖δ₀‖ and `n_renorm` values are unconfirmed, the horizon map's view and its legend state the calibration (3e-3, 300, 0.2) as provisional and unsupported on close-encounter chaotic orbits, from the one provisional-status source (TASK-M3-73); controls: the view or legend without it, and the statement kept once the values are confirmed, each fail.
 
 ## Notes
 - The improvement threshold is a calibration: the PR carries the proposed value, its evidence and the reviewer's check, marked pending; the human confirms it at the M4 gate.
-- Gap: which `eps` the horizon map uses is not stated by the corpus.
+- `eps` is the `EPS` uniform of the horizon view, f32's `2^-23` by default; §4.2 of the horizon doc says so.
 - TASK-M3-72 is in Depends on: this task needs its known-Lyapunov fixture and builds its displacement-form shadow to the definition there.
 - This is the first task that puts the FTLE in a view and a legend: the provisional status of the FTLE shadow's calibration is stated on the horizon map and its legend, from the one source built in TASK-M3-73; later views read the same statement, each closed by the task that builds it.
 - WGSL's `log`, like GLSL.std.450 `Log`, is undefined at 0, so a backend could return a finite value for a coincident shadow and store it as valid with a garbage λ. When the FTLE kernel first runs on a GPU here, `δ = 0`, and `δ/δ₀` underflowing to 0, must land exactly on the failure mark (`S_FAILED`) by a bits or zero test before `ln` and before `δ₀/δ`, or the PR proves the form otherwise.

@@ -49,8 +49,8 @@ use validation::measure::benettin::{
     leave_one_out_lines, periodic_complete, periodic_set, provisional_worst, pythagorean,
     reference, report_complete, routh_beta, run_lines, select, select_without, shadow_forms,
     spread, spread_lines, sweep_confirms, tolerance, worst_gap, BenettinCalibrationGate, Candidate,
-    Form, FormRow, GapRow, Orbit, PeriodicReads, Precision, ShadowFormGate, Test10, BURRAU_DELTA_0,
-    CRITERION_DELTA_0, FORM_DELTA_0, GAP_HORIZONS, LAGRANGE_HORIZON, PROPOSED_DELTA_0,
+    Form, FormRow, GapRow, improves, Orbit, PeriodicReads, Precision, ShadowFormGate, Test10, BURRAU_DELTA_0,
+    CRITERION_DELTA_0, FORM_DELTA_0, GAP_HORIZONS, IMPROVEMENT_FACTOR, LAGRANGE_HORIZON, PROPOSED_DELTA_0,
     PROPOSED_MIN_REGIONS, PROPOSED_N_RENORM, PROPOSED_TOLERANCE, REFERENCE_DELTA_0,
 };
 use validation::negative_control;
@@ -775,6 +775,59 @@ negative_control!(
         [false, true] => Form::CancellationFree,
         _ if w[0] - w[1] > 1.0 / t => Form::CancellationFree,
         _ => Form::Plain,
+    })
+);
+
+// ── shadow_form_improvement ─────────────────────────────────────────────────────────────────────────────────────
+
+/// One orbit whose absolute form's f32−f64 gap is `absolute` and (a2)'s is `shown`.
+fn gap_rows(absolute: f64, shown: f64) -> Vec<FormRow> {
+    vec![FormRow {
+        orbit: "synthetic",
+        known: 0.5,
+        lambdas: [[0.5 + absolute, 0.5], [0.5, 0.5], [0.5 + shown, 0.5]],
+    }]
+}
+
+/// The proposal's rule, `improves`, on its boundaries, written before any measurement: the absolute form's worst gap
+/// at least `IMPROVEMENT_FACTOR` times the form's, and the difference at least `1/T`.
+fn check_improvement(improves: fn(&[FormRow], Form, f64) -> bool) {
+    let t = LAGRANGE_HORIZON;
+    let step = 1.0 / t;
+    let f = IMPROVEMENT_FACTOR;
+    let is = |abs: f64, shown: f64| improves(&gap_rows(abs, shown), Form::CancellationFree, t);
+    // Both clauses met exactly: the factor and the 1/T difference.
+    assert!(is(2.0 * step * f, 2.0 * step), "at both boundaries");
+    // The ratio just short of the factor.
+    assert!(
+        !is(f64::from_bits((f * 2.0 * step).to_bits() - 1), 2.0 * step),
+        "just under the factor"
+    );
+    // The factor met but the gain under 1/T: a gain the finite-time error hides.
+    assert!(!is(f * step / 4.0, step / 4.0), "a gain under 1/T");
+    // The gain exactly 1/T with the factor met.
+    assert!(is(f * step, step), "a gain of exactly 1/T");
+    // The absolute form is no improvement on itself, and an infinite gap is none.
+    assert!(
+        !improves(&gap_rows(1.0, 1.0), Form::Absolute, t),
+        "the absolute form against itself"
+    );
+    assert!(!is(1.0, f64::INFINITY), "an infinite gap");
+    assert!(!is(1.0, f64::NAN), "an unmeasured gap");
+}
+
+#[test]
+fn shadow_form_improvement() {
+    check_improvement(improves);
+}
+
+negative_control!(
+    shadow_form_improvement,
+    "a rule that reads the ratio alone, with no 1/T floor on the gain, must fail",
+    expected = "a gain under 1/T",
+    check_improvement(|rows, form, _| {
+        let (a, s) = (worst_gap(rows, Form::Absolute), worst_gap(rows, form));
+        s.is_finite() && a >= IMPROVEMENT_FACTOR * s && a > s
     })
 );
 

@@ -95,3 +95,23 @@ pub fn entry_legend_line_with(
 pub fn entry_legend_line(entry: &Entry) -> Result<Option<&'static str>, AssembleError> {
     entry_legend_line_with(entry, CONFIRMED_BY)
 }
+
+/// The registry id of the predictability-horizon view, the one view the caveat below travels with.
+pub const HORIZON_VIEW: &str = "debug/derived/horizon";
+
+/// What the horizon map's legend says about its exponent, the one copy of the text: `ftle` is a finite-time exponent
+/// of one march, so `t_max = ln(1/ε)/ftle` estimates where the instrument stops knowing and does not bound it.
+pub const HORIZON_CAVEAT: &str = "Horizon t_max = ln(1/ε)/λ_T from the finite-time exponent of this one march: an \
+     estimate of where the instrument stops knowing, which moves with the horizon marched; a non-positive exponent \
+     has no finite horizon";
+
+/// The caveat the horizon map's legend carries: [`HORIZON_CAVEAT`] for the horizon view, and nothing for any other.
+pub fn entry_caveat_line(entry: &Entry) -> Option<&'static str> {
+    (entry.id == HORIZON_VIEW).then_some(HORIZON_CAVEAT)
+}
+
+/// Whether `fields` is a field set the horizon map may read: the finalised `ftle`, and never the ensemble's spread,
+/// which saturates at the measurement horizon (the predictability horizon doc, §4.2).
+pub fn reads_exponent_only(fields: &[String]) -> bool {
+    fields.iter().any(|f| f == "ftle") && !fields.iter().any(|f| f == "ensemble_spread")
+}
