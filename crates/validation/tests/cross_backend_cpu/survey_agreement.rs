@@ -27,7 +27,8 @@ use engine::pool::Pool;
 use std::num::NonZeroUsize;
 use validation::negative_control;
 use validation::survey::statistic::{
-    check, compare, exceeded, noise, threshold, Agreement, Bound, BOUNDARY_RADIUS, LADDER, PLANES,
+    check, compare, exceeded, noise, threshold, Agreement, Bound, BOUND, BOUNDARY_RADIUS, CONTROL_FLIP,
+    GATE_SIZE, LADDER, PLANES,
 };
 use validation::survey::{run, zero_view, Survey, LABELS};
 
@@ -88,8 +89,11 @@ fn read_known_surveys() {
         by_five.boundary
     );
 
-    let later = built(20, |x, _| if x < 10 { 0 } else { 5 }, |x, _| x as f32 / 20.0 + 0.25);
-    let d = compare(&a, &later).decay;
+    // Decay times spread evenly over [0, 1), then the same moved by 0.25.
+    let spread = |at: f32| move |x: usize, y: usize| (((x - 10) * 20 + y) as f32 / 200.0) + at;
+    let even = built(20, |x, _| if x < 10 { 0 } else { 5 }, spread(0.0));
+    let later = built(20, |x, _| if x < 10 { 0 } else { 5 }, spread(0.25));
+    let d = compare(&even, &later).decay;
     assert!(
         (d - 0.25).abs() < 0.06,
         "decay times moved by 0.25 read {d}, not about 0.25"
@@ -117,15 +121,26 @@ negative_control!(
     equal_reads_unequal()
 );
 
+fn distinct(planes: &[Survey]) {
+    assert!(
+        planes[1..].iter().any(|p| p != &planes[0]),
+        "the shifted planes are the centre plane's labels"
+    );
+}
+
+negative_control!(
+    survey_planes_are_shifted_grids,
+    "planes that are copies of one are not shifted grids",
+    expected = "are the centre plane's labels",
+    distinct(&[split(8, 4), split(8, 4)])
+);
+
 #[test]
 fn survey_planes_are_shifted_grids() {
     let sim = zero_view(HORIZON);
     let planes = run(&Lanes::inline(), &sim, [8, 8], 3, CALL).expect("the survey");
     assert_eq!(planes.len(), 3);
-    assert!(
-        (1..3).all(|k| planes[k].labels != planes[0].labels) || planes[1].decay != planes[0].decay,
-        "the shifted planes are the centre plane's labels"
-    );
+    distinct(&planes);
     let alone = run(&Lanes::inline(), &sim, [8, 8], 1, CALL).expect("the survey");
     assert_eq!(alone[0], planes[0], "plane 0 depends on the planes beside it");
 }
@@ -141,24 +156,267 @@ fn measured(side: usize, planes: &[Survey]) -> (Agreement, Bound) {
     (n, b)
 }
 
+
+/// A dispatch that runs another and then, once every slot has ended, swaps slot pairs of plane 0 whose labels differ in
+/// `clean`, until `share` of the plane's pixels have changed label: a dispatch that gets classes wrong, seen only
+/// through the seam. A swap is the one mutation `SlotBuffers` offers; it leaves every class share as it was, so it is the
+/// per-pixel and boundary arms' control and not the fraction arm's.
+struct Swapping<'a> {
+    inner: &'a dyn Dispatch,
+    pairs: Vec<(usize, usize)>,
+    done: std::sync::atomic::AtomicBool,
+}
+
+impl<'a> Swapping<'a> {
+    fn new(inner: &'a dyn Dispatch, clean: &Survey, share: f64) -> Self {
+        let n = clean.len();
+        let want = (share * n as f64).round() as usize;
+        let mut used = vec![false; n];
+        let mut pairs = Vec::new();
+        let mut changed = 0;
+        for j in 0..n {
+            if changed >= want {
+                break;
+            }
+            if used[j] {
+                continue;
+            }
+            for off in [n / 2, n / 3, n / 5, n / 7, n / 11] {
+                let k = (j + off) % n;
+                if !used[k] && clean.labels[k] != clean.labels[j] {
+                    (used[j], used[k]) = (true, true);
+                    pairs.push((j, k));
+                    changed += 2;
+                    break;
+                }
+            }
+        }
+        assert!(
+            changed >= want,
+            "the control found only {changed} of {want} pixels to flip"
+        );
+        Swapping {
+            inner,
+            pairs,
+            done: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+}
+
+impl Dispatch for Swapping<'_> {
+    fn advance(
+        &self,
+        batch: &Batch<'_>,
+        slots: &SlotBuffers,
+        substeps: u32,
+    ) -> Result<Poll, FieldError> {
+        let poll = self.inner.advance(batch, slots, substeps)?;
+        if poll == Poll::Done && !self.done.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            for &(a, b) in &self.pairs {
+                slots.swap(a, b);
+            }
+        }
+        Ok(poll)
+    }
+}
+
+/// A dispatch that marches `other`'s march in place of the batch's: the same grid at another horizon, so the class
+/// shares and the decay times move.
+struct Skewed<'a> {
+    inner: &'a dyn Dispatch,
+    other: engine::field::Marcher,
+}
+
+impl Dispatch for Skewed<'_> {
+    fn advance(
+        &self,
+        batch: &Batch<'_>,
+        slots: &SlotBuffers,
+        substeps: u32,
+    ) -> Result<Poll, FieldError> {
+        let b = Batch {
+            marcher: &self.other,
+            cancel: batch.cancel,
+        };
+        self.inner.advance(&b, slots, substeps)
+    }
+}
+
+fn falls(first: f64, last: f64) {
+    assert!(last < first, "the class-fraction noise did not fall with resolution");
+}
+
+/// The noise at each rung of the ladder, printed, and that it falls.
 #[test]
-#[ignore = "nightly and before release: marches 8 planes at 128 x 128 (parity contract section 6)"]
-fn survey_noise_ladder() {
+#[ignore = "nightly and before release: marches 8 planes at 16 to 128 pixels a side (parity contract section 6)"]
+fn survey_noise_falls_with_resolution() {
     let sim = zero_view(HORIZON);
     let workers = Pool::with_threads(NonZeroUsize::new(4).expect("4")).expect("the pool");
-    let pool = Lanes::on(&workers);
-    let mut first = None;
-    let mut last = None;
+    let lanes = Lanes::on(&workers);
+    let mut seen = Vec::new();
     for side in LADDER {
-        let t = std::time::Instant::now();
-        let planes = run(&pool, &sim, [side, side], PLANES, CALL).expect("the survey");
-        let (n, _) = measured(side, &planes);
-        println!("  {} labels, {:?}", LABELS, t.elapsed());
-        first.get_or_insert(n.fractions);
-        last = Some(n.fractions);
+        let planes = run(&lanes, &sim, [side, side], PLANES, CALL).expect("the survey");
+        seen.push(measured(side, &planes).0.fractions);
+    }
+    falls(seen[0], seen[seen.len() - 1]);
+}
+
+negative_control!(
+    survey_noise_falls_with_resolution,
+    "noise that grows with resolution is not sampling noise",
+    expected = "did not fall",
+    falls(0.01, 0.02)
+);
+
+/// That `noise` at the gate's grid, as the rule bounds it, is inside the frozen bound, which sits at most half the
+/// control's flip share.
+fn covered(noise: &Agreement, frozen: &Bound) {
+    let b = threshold(noise);
+    for (name, got, want) in [
+        ("fractions", b.fractions, frozen.fractions),
+        ("boundary", b.boundary, frozen.boundary),
+        ("decay", b.decay, frozen.decay),
+    ] {
+        assert!(got <= want, "the {name} threshold {got} is above the frozen bound {want}");
     }
     assert!(
-        last.expect("a rung") < first.expect("a rung"),
-        "the class-fraction noise did not fall with resolution"
+        frozen.fractions <= CONTROL_FLIP / 2.0,
+        "the frozen bound {} is above half the control's flip share",
+        frozen.fractions
     );
 }
+
+#[test]
+#[ignore = "nightly and before release: marches 8 planes at 128 x 128 (parity contract section 6)"]
+fn survey_bound_covers_lanes_noise() {
+    let sim = zero_view(HORIZON);
+    let workers = Pool::with_threads(NonZeroUsize::new(4).expect("4")).expect("the pool");
+    let planes = run(
+        &Lanes::on(&workers),
+        &sim,
+        [GATE_SIZE, GATE_SIZE],
+        PLANES,
+        CALL,
+    )
+    .expect("the survey");
+    let (n, _) = measured(GATE_SIZE, &planes);
+    covered(&n, &BOUND);
+}
+
+negative_control!(
+    survey_bound_covers_lanes_noise,
+    "a bound set below the measured noise is not covering it",
+    expected = "above the frozen bound",
+    covered(
+        &Agreement {
+            fractions: 0.0062,
+            boundary: 0.0,
+            decay: 0.0091,
+            flips: 0.0
+        },
+        &Bound {
+            fractions: 0.005,
+            boundary: 0.0,
+            decay: 0.0183
+        }
+    )
+);
+
+/// The side of the surveys the per-commit controls march: small, since the bound is a share and not a count.
+const SMALL: usize = 24;
+
+fn agree_on_the_same_grid() {
+    let sim = zero_view(HORIZON);
+    let lanes = Lanes::inline();
+    let a = run(&lanes, &sim, [SMALL, SMALL], 1, CALL).expect("the survey")[0].clone();
+    let b = run(&lanes, &sim, [SMALL, SMALL], 1, CALL).expect("the survey")[0].clone();
+    check(&compare(&a, &b), &BOUND);
+}
+
+#[test]
+fn survey_agrees_with_itself_through_the_seam() {
+    agree_on_the_same_grid();
+}
+
+fn flipped_five_percent(bound: &Bound) {
+    let sim = zero_view(HORIZON);
+    let lanes = Lanes::inline();
+    let size = [SMALL, SMALL];
+    let clean = run(&lanes, &sim, size, 1, CALL).expect("the survey")[0].clone();
+    let swapping = Swapping::new(&lanes, &clean, CONTROL_FLIP);
+    let wrong = run(&swapping, &sim, size, 1, CALL).expect("the survey")[0].clone();
+    let g = compare(&clean, &wrong);
+    assert!(
+        g.flips >= CONTROL_FLIP,
+        "the control flipped {} of the pixels, not the {CONTROL_FLIP} it is built to",
+        g.flips
+    );
+    let over = exceeded(&g, bound);
+    assert!(
+        over.iter().any(|m| m.starts_with("per-pixel flips")),
+        "a dispatch that flips {} of the pixels is not flagged",
+        g.flips
+    );
+}
+
+#[test]
+fn survey_flags_five_percent_flips() {
+    flipped_five_percent(&BOUND);
+}
+
+negative_control!(
+    survey_flags_five_percent_flips,
+    "a bound that allows every flip share does not flag a flipping dispatch",
+    expected = "is not flagged",
+    flipped_five_percent(&Bound {
+        fractions: 1.0,
+        boundary: 1.0,
+        decay: 1.0
+    })
+);
+
+negative_control!(
+    survey_agrees_with_itself_through_the_seam,
+    "a bound of zero on a survey that differs in a pixel fails the check",
+    expected = "the surveys disagree",
+    {
+        let a = split(20, 10);
+        let mut b = a.clone();
+        b.labels[0] = 5;
+        check(&compare(&a, &b), &Bound { fractions: 0.0, boundary: 0.0, decay: 0.0 });
+    }
+);
+
+fn skewed_march(bound: &Bound) {
+    let sim = zero_view(HORIZON);
+    let lanes = Lanes::inline();
+    let size = [SMALL, SMALL];
+    let clean = run(&lanes, &sim, size, 1, CALL).expect("the survey")[0].clone();
+    let other = engine::field::Marcher::new(&zero_view(8.0), size, false).expect("the march");
+    let skewed = Skewed {
+        inner: &lanes,
+        other,
+    };
+    let wrong = run(&skewed, &sim, size, 1, CALL).expect("the survey")[0].clone();
+    let over = exceeded(&compare(&clean, &wrong), bound);
+    assert!(
+        over.iter().any(|m| m.starts_with("class fractions")) && over.iter().any(|m| m.starts_with("decay-time")),
+        "a march at another horizon is not flagged on the fraction and decay arms: {over:?}"
+    );
+}
+
+#[test]
+fn survey_flags_a_skewed_march() {
+    skewed_march(&BOUND);
+}
+
+negative_control!(
+    survey_flags_a_skewed_march,
+    "a bound that allows every share does not flag a skewed march",
+    expected = "is not flagged",
+    skewed_march(&Bound {
+        fractions: 1.0,
+        boundary: 1.0,
+        decay: 1.0
+    })
+);

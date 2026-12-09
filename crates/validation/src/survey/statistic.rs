@@ -37,6 +37,20 @@ pub const PLANES: u32 = 8;
 /// The resolutions the calibration is measured at, side length in pixels.
 pub const LADDER: [usize; 4] = [16, 32, 64, 128];
 
+/// The side of the grid the gate's bound is set at: the smallest rung of [`LADDER`] whose class-fraction bound is at most
+/// half of [`CONTROL_FLIP`], by the rule above, on `Lanes`.
+pub const GATE_SIZE: usize = 128;
+
+/// The bound at [`GATE_SIZE`]: twice the largest noise of [`PLANES`] shifted grids on `Lanes`, each arm rounded up in its
+/// fourth decimal. Measured noise: fractions 0.0062, decay 0.0091. The boundary arm's noise is 0 at every rung: the
+/// region's boundary pixels are dense (between a pair of shifted grids 30% of pixels change label even at 128 × 128), so
+/// a boundary pixel of one grid always has one of the other within the radius, and the arm cannot see a flip there.
+pub const BOUND: Bound = Bound {
+    fractions: 0.0126,
+    boundary: 0.0,
+    decay: 0.0183,
+};
+
 /// The four numbers of an agreement between two surveys, each in `[0, 1]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Agreement {
