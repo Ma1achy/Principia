@@ -3171,14 +3171,17 @@ Criterion, written before measuring: the chart-composition checks (2026). Stand-
 
 
 **Cost:** about 1.7 ms per column on this stand-in, 1.6 µs per row. A column costs one run to `t_hi`, against `H` runs at their rows, which on average take half of it, so about `H/2` times less than the naive reading: per column, not
-per pixel, as the order asks. The live cost per frame is `W` columns' `dt`, against `W × H` samples' for an ordinary chart. **The stand-in is an unregularised occupant, and C1 proves nothing for a regularised march. The re-measure on Heggie × RK4, the default (R-560), is owed**, with row spacing at `Δ_sync`, TASK-M8-114. **Also not measured:** the GPU, a built column
+per pixel, as the order asks. The live cost per frame is `W` columns' `dt`, against `W × H` samples' for an ordinary chart. **The stand-in is an unregularised occupant, and C1 proves nothing for a regularised march. The re-measure on Heggie × RK4, the default (R-560), at `Δ_sync` row spacing, is `cargo xtask bench time-column`: on the build container, 16 columns to `T = 13` (104 boundaries, a row on every one), a column costs 1.02 times one render (C2's limit is 1.05) and is worth 80 renders of single rows (C3 wants 26), one thread, CPU only; a held record is 256 B in memory. The Mac's run closes it.** **Also not measured:** the GPU, a built column
 entry (its size against the cap, § 11: it is an integrate entry, not a decode pair, and counts in C2), the colour pass with a per-pixel `t`, and Windows.
 
 ### 18.6 Tests
 
 Each with a control (R-176), TASK-M2-83 unless named (R-916; *was* "TASK-M8-113 unless named"), through § 18.7's trajectory
 interface on its exact fixtures. `time_column_matches_playhead` and `time_extend_continues` read the real march, so they are
-TASK-M8-113's (REQ-CHART-178), after M2, on the real integrator through the same interface (TASK-M3-67).
+TASK-M8-113's (REQ-CHART-178), after M2, on the real integrator through the same interface (TASK-M3-67). The real march is the one
+shared march of `engine::field`: a column is a slot asked for rows (`Slot::want`), which stops on each and stores the record
+a march ending there stores, and `Slot::raise_top` raises its top, a continuation where the grid is unchanged and a refused
+new run where it is not. Rows behind the march are refused: they are the row store's (TASK-M8-114).
 
 | Test | Asserts | Control |
 |---|---|---|
