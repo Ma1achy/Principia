@@ -76,6 +76,8 @@ pub mod burrau_lattice;
 pub mod construction;
 pub mod energy;
 pub mod exp_map;
+#[cfg(not(target_arch = "spirv"))]
+pub mod extension;
 pub mod fixed_k;
 pub mod hidden;
 pub mod invariant;
@@ -250,6 +252,21 @@ pub trait Chart {
 
     /// The chart's name, written in every dump header ([`write_dump_header`]).
     fn name(&self) -> &str;
+
+    /// Each axis's extension type past `[0,1]`, `[s, t]`, below and above (chart_decoder_contract Part 3's four types):
+    /// what the axis does where the view reaches past the chart's square. The default, bounded on every side, is what
+    /// an axis that declares nothing gets: past its edge the pixel is the domain's end, hatched. A chart declares
+    /// affine, periodic or pole-crossing only where its formula continues, wraps or crosses a pole.
+    fn axis_extension(&self) -> [energy::Sides; 2] {
+        [energy::Sides::both(energy::ExtensionType::Bounded); 2]
+    }
+
+    /// Each axis's primary range `[lo, hi]` in chart coordinates, beside its type: affine unbounded, every other
+    /// type its chart's `[0, 1]` span (one period of a periodic axis, pole to pole of a pole-crossing one, the
+    /// domain of a bounded one). The area statistics count a pixel only where every axis is inside its range.
+    fn primary_range(&self) -> [[f64; 2]; 2] {
+        energy::primary_range(self.axis_extension())
+    }
 
     /// Whether the chart's masses vary per pixel, so that a uniform mass (`SimUniforms.m[3]`) does not describe its
     /// pixels and the integrator must not read one (inverse_encode_contract § "Chart-aware validation", the chart

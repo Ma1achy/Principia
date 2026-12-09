@@ -1344,3 +1344,60 @@ fn a_tile_that_leaves_the_view_cancels_its_pass() {
         assert!(leaving_cancels(0.25, Duration::from_secs(2)), "kept");
     });
 }
+
+/// The tiles the side holds for `span` with the egui layer `shown` or hidden, once the passes are delivered: the overlay
+/// lists the grid drawn.
+fn tiles_for(span: [f64; 4], layer_shown: bool) -> usize {
+    let (mut side, _canvas) = side(true);
+    side.layer_shown(layer_shown);
+    let end = Instant::now() + Duration::from_secs(120);
+    loop {
+        side.show_span(span);
+        if !side.computing() {
+            break;
+        }
+        assert!(Instant::now() < end, "the field was never computed");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    side.show_span(span);
+    side.tile_overlay().expect("a tile wanted").tiles.len()
+}
+
+/// With the egui layer hidden the figure shows more of the plane, and the tiles follow it: the grid the side wants
+/// covers the span of the field shown. Shown, the tiles stay on `[0,1]²` whatever span the figure shows. Criterion: the
+/// shown span `[0,1]²` is one tile in both states; a span reaching half a unit past each side wants more tiles hidden
+/// and still one tile with the layer shown. Control: the shown span asked of a hidden layer leaves one tile, so a side
+/// that ignored the span fails the growth check; a layer shown that followed the span fails the one-tile check.
+fn check_tiles_follow_the_span(span: [f64; 4], layer_shown: bool) {
+    assert_eq!(
+        tiles_for([0.0, 0.0, 1.0, 1.0], layer_shown),
+        1,
+        "start view"
+    );
+    let got = tiles_for(span, layer_shown);
+    if layer_shown {
+        assert_eq!(
+            got, 1,
+            "{got} tiles for the span {span:?} with the layer shown"
+        );
+    } else {
+        assert!(
+            got > 1,
+            "{got} tiles for the span {span:?}, no more than one"
+        );
+    }
+}
+
+#[test]
+fn the_tiles_follow_the_span_of_the_field_shown() {
+    let wide = [-0.5, -0.5, 1.5, 1.5];
+    check_tiles_follow_the_span(wide, false);
+    check_tiles_follow_the_span(wide, true);
+    rejects("the shown span, which wants no more tiles", || {
+        check_tiles_follow_the_span([0.0, 0.0, 1.0, 1.0], false)
+    });
+    rejects("a layer shown whose tiles follow the span", || {
+        check_tiles_follow_the_span(wide, false);
+        assert_eq!(tiles_for(wide, false), 1, "followed the span");
+    });
+}

@@ -24,6 +24,7 @@ use crate::deps::cargo;
 /// time against 16.7 ms does not say. It reports; it never gates.
 pub const ENGINE_BENCHES: &[(&str, &str)] = &[
     ("dispatch-chunk", "dispatch_chunk"),
+    ("path_cover", "path_cover"),
     ("hover-computeic", "hover_computeic"),
 ];
 

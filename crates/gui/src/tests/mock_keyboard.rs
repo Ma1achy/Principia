@@ -1634,7 +1634,10 @@ fn mock_keyboard_capture_steps() {
             "run_quality_high",
             "run_edit_e",
             "listen",
-            "listen_controls"
+            "listen_controls",
+            "inspector_pane1",
+            "inspector_fit_large",
+            "inspector_fit_small"
         ]
     );
     let err = Step::parse("zoom").expect_err("an unknown step");

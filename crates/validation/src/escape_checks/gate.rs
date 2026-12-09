@@ -110,10 +110,10 @@ pub struct Marched {
 /// A slice's population at `n` per side and `r_coll` (the slice's units; `None` for its own).
 pub fn population(slice: &str, n: usize, r_coll: Option<f64>) -> Result<Population, String> {
     match slice {
-        "config_stability" => match r_coll {
-            None => Ok(config_stability(n, CONFIG_HORIZON)),
-            Some(_) => Err("config_stability takes its own r_coll".into()),
-        },
+        "config_stability" => Ok(match r_coll {
+            None => config_stability(n, CONFIG_HORIZON),
+            Some(r) => super::config_stability_at(n, CONFIG_HORIZON, r),
+        }),
         "config_basin" => Ok(super::config_basin(
             n,
             CONFIG_HORIZON,
@@ -123,8 +123,23 @@ pub fn population(slice: &str, n: usize, r_coll: Option<f64>) -> Result<Populati
             n,
             r_coll.unwrap_or(super::DEEP_INTERIOR_R_COLL),
         )),
+        "config_stability_glsl" => Ok(super::config_stability_glsl(
+            n,
+            CONFIG_HORIZON,
+            r_coll.unwrap_or(0.005),
+        )),
+        "latent_default" => Ok(super::latent_default(
+            n,
+            CONFIG_HORIZON,
+            r_coll.unwrap_or(super::LATENT_DEFAULT_R_COLL),
+        )),
+        "region_d" => Ok(super::region_d(
+            n,
+            CONFIG_HORIZON,
+            r_coll.unwrap_or(super::REGION_D_R_COLL),
+        )),
         other => Err(format!(
-            "no slice `{other}` (config_stability, config_basin, deep_interior)"
+            "no slice `{other}` (config_stability, config_basin, deep_interior, config_stability_glsl, latent_default, region_d)"
         )),
     }
 }

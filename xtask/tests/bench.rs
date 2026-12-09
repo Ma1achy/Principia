@@ -293,6 +293,32 @@ negative_control!(
     check_engine_bench("hover_control", Which::One("a"))
 );
 
+/// `bench path_cover` runs engine's example alone, release-built, with no kernel build, trace or baseline.
+fn check_path_cover(case: &str, which: Which<'_>) {
+    let (root, cargo) = stand_in(case, OK);
+    let result = no_write(|| run_built(cargo.as_os_str(), &root.join("Cargo.toml"), which, false));
+    let calls = calls(&root);
+    assert!(
+        result.is_ok()
+            && calls.len() == 1
+            && calls[0].contains("--release")
+            && calls[0].ends_with("-p engine --example path_cover"),
+        "bench path_cover did not run engine's example alone: {result:?}, calls {calls:?}"
+    );
+}
+
+#[test]
+fn bench_path_cover_runs_the_engine_example() {
+    check_path_cover("cover", Which::One("path_cover"));
+}
+
+negative_control!(
+    bench_path_cover_runs_the_engine_example,
+    "a validation bench, which needs its baseline",
+    expected = "did not run engine's example alone",
+    check_path_cover("cover_control", Which::One("a"))
+);
+
 /// `--all` runs the engine benches too, after validation's.
 fn check_all_runs_engine(case: &str, answers: Answers) {
     let (root, cargo) = stand_in(case, answers);

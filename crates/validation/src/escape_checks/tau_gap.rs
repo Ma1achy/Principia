@@ -43,6 +43,7 @@ use crate::gate::{Gate, GateConfig, GateReport, Minimum, RegionCount, Regions, V
 
 use super::check2::{self, Truth};
 use super::gate::{marched, Marched};
+use super::march::PostEscape;
 use super::replay::{self, Rule};
 use super::spread;
 
@@ -93,19 +94,30 @@ fn median(xs: &[f64]) -> Option<f64> {
 
 /// Each trajectory of `m` at `window` (the module's note).
 pub fn runs(m: &Marched, window: f64) -> Vec<RunGap> {
+    runs_with(m, window, |i| m.pop.judged(i), |_, run| check2::truth(run))
+}
+
+/// [`runs`] with the judged time of pixel `i` and each trajectory's truth supplied: the measurement's variables, so a
+/// study can change the horizon the rule is judged at, or the ground truth, one at a time.
+pub fn runs_with(
+    m: &Marched,
+    window: f64,
+    judged: impl Fn(usize) -> f64,
+    truth: impl Fn(usize, &PostEscape) -> Truth,
+) -> Vec<RunGap> {
     m.runs
         .iter()
         .zip(&m.pop.ics)
         .enumerate()
         .map(|(i, (run, ic))| {
-            let truth = check2::truth(run);
+            let truth = truth(i, run);
             let chords = replay::chords(run, ic, window);
             let claim: Vec<f64> = chords
                 .iter()
                 .filter(|c| (CLAIM_T[0]..=CLAIM_T[1]).contains(&c.t))
                 .map(|c| c.chord)
                 .collect();
-            let judged = m.pop.judged(i);
+            let judged = judged(i);
             // A mark fires first at `tau` just above its chord exactly where its chord is below every earlier armed
             // mark's: a running minimum's record.
             let (mut least, mut wrong_above, mut wrong_t) =

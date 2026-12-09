@@ -13,8 +13,8 @@ A path between two baked ends runs live like a tilt: coarse in motion, refining 
 - `docs/design/principia_chart_composition.md` § "17.12 Performance"
 
 ## Deliverables
-- `crates/kernel/src/stage/`: `stage_blend`.
-- The dispatch of three stages per quad; the label for a CPU-only end.
+- `crates/engine/src/blend_cover.rs`: the coarse cover of a blend, written as a forward table.
+- The label for a CPU-only end: not built here; it follows the blend entry in the GUI.
 
 ## Acceptance tests
 - `cargo xtask bench path_cover` — one coarse cover against the design's target; benchmark: waits for the human's Mac, which closes it; the Windows runner's arm is a separate labelled measurement that closes nothing, a named measurement and never a required check.
@@ -23,5 +23,5 @@ A path between two baked ends runs live like a tilt: coarse in motion, refining 
 ## Notes
 - The whole frame, integration included, is measured here for the first time: the design measured only a stand-in for the chart side.
 - A faster CPU-only live path is a recorded goal, with no task.
-- The `stage_blend` entry and `blend_entry_counted` are moot; what stays is the coarse cover's timing for a blend. Both dependency edges are kept: the cover is TASK-M2-89's builder run on TASK-M2-90's blend chart.
+- Both dependency edges are kept: the cover is TASK-M2-89's builder run on TASK-M2-90's blend chart.
 - Every chart is evaluated on the CPU, so "CPU batch" reads as the CPU evaluator and no view is labelled CPU-only; a route label is the fragment's, "closed form" or "table". The Deliverables' "label for a CPU-only end" stands as written.

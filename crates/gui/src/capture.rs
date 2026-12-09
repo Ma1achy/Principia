@@ -91,6 +91,53 @@ pub enum Step {
     OpenPalette,
     /// Open the Run window on its Refinement section and apply the case's quality choice.
     Run(RunCase),
+    /// Pin the IC under [`HOVER_AT`] and open the Inspector on it, pane 1 as the case sets it.
+    Inspector(InspectorCase),
+}
+
+/// The Inspector's pane 1 cases (05_inspectors).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InspectorCase {
+    /// `inspector_pane1`: the IC as the pinned pixel gives it, its velocities drawn.
+    Pane1,
+    /// `inspector_fit_large`: the same shape at 10⁴ times the size.
+    FitLarge,
+    /// `inspector_fit_small`: the same shape at 10⁻⁴ times the size.
+    FitSmall,
+}
+
+impl InspectorCase {
+    /// The scale of the bodies' positions the case draws at.
+    pub fn scale(self) -> f64 {
+        match self {
+            Self::Pane1 => 1.0,
+            Self::FitLarge => 1e4,
+            Self::FitSmall => 1e-4,
+        }
+    }
+}
+
+/// Opens the Inspector on the IC at the figure point `at` and sets pane 1 as `case` does: bodies given the velocities
+/// a pixel at rest has none of (an arrow to see), then their positions scaled; the orbit integrated for what was set.
+pub fn inspector_case<S: crate::side::EngineSide>(
+    app: &mut crate::app::App<S>,
+    headless: &mut Headless,
+    at: [f64; 2],
+    case: InspectorCase,
+) {
+    let ctx = headless.ctx.clone();
+    app.pin_at(at);
+    app.open_window(&ctx, engine::contract::view_ui::Window::Inspector, None);
+    let inspector = &mut app.windows.inspector;
+    inspector.turn = false;
+    if let Some(ic) = &mut inspector.ic {
+        if ic.v.iter().flatten().all(|v| v.abs() < 1e-9) {
+            ic.v = [[0.35, 0.1], [-0.2, 0.3], [0.05, -0.4]];
+        }
+        let k = case.scale();
+        ic.r = ic.r.map(|r| r.map(|x| x * k));
+        inspector.edit.stale = true;
+    }
 }
 
 /// The Run window's quality cases: what the selector and its fields show.
@@ -193,7 +240,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 36] = [
+pub const STEPS: [(&str, Step); 39] = [
     ("f3", Step::F3),
     ("raise_warning", Step::RaiseWarning),
     ("raise_error", Step::RaiseError),
@@ -236,6 +283,15 @@ pub const STEPS: [(&str, Step); 36] = [
     ("run_edit_e", Step::Run(RunCase::EditE)),
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
+    ("inspector_pane1", Step::Inspector(InspectorCase::Pane1)),
+    (
+        "inspector_fit_large",
+        Step::Inspector(InspectorCase::FitLarge),
+    ),
+    (
+        "inspector_fit_small",
+        Step::Inspector(InspectorCase::FitSmall),
+    ),
 ];
 
 impl Step {
@@ -501,6 +557,7 @@ pub fn shoot_case(
                 frames.extend(right_click(palette_point(&layout, PIXELS_PER_POINT)))
             }
             Step::Run(case) => run_case(&mut app, &mut headless, *case),
+            Step::Inspector(case) => inspector_case(&mut app, &mut headless, [0.4, 0.6], *case),
             Step::Decoder => {
                 use engine::contract::links;
                 use engine::contract::set_field::{Edit, SetField, SimField};
@@ -609,6 +666,12 @@ pub fn shoot_real(
             }
             Step::Listen => app.trajectory.listen = true,
             Step::ListenControls => app.listen.controls_first = true,
+            Step::Inspector(case) => {
+                inspector_case(&mut app, &mut headless, [0.4, 0.6], *case);
+                for _ in 0..6 {
+                    let _ = headless.frame(&mut app, Vec::new());
+                }
+            }
             other => {
                 return Err(format!(
                     "capture: the real engine takes no `{other:?}` step yet"

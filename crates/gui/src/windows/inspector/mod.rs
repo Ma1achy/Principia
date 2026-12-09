@@ -11,7 +11,7 @@
 //! cursor, or a kept orbit), copied in; with none, the panes are empty. Rotate, Scale and Boost move pane 1's drawing
 //! of the IC and Reset undoes them, the canonical pane not moving: the gauge quotient, shown. Randomise, Burrau-ish,
 //! lock the view on it and mark it are frames, the IC's editing and its re-integration (`computeIC`) being
-//! TASK-M8-14's onward. Centre a slice through it sends one `SetField` on `z₀`; keep it keeps the orbit, as the
+//! a later task's. Centre a slice through it sends one `SetField` on `z₀`; keep it keeps the orbit, as the
 //! Trajectory panel's keep does. The panes' and the timeline's arrows scrub the one timeline by `TimeStep`, in
 //! interaction mode; play runs it at one `t` a second, as the Trajectory panel's play does, and step moves it a point of
 //! the orbit's path. turn turns the sphere at the panel's rate. Ghost draws, faint over pane 2, the IC as the gauge
@@ -20,19 +20,22 @@
 //! placeholder content where it does not: the masses as a softmax of `z[6:8]` and a pinned 0, `L_z` from the paths'
 //! first step under them, the round trip a hash of the IC under 10⁻¹⁴, and the gauge error 0, the mock's canonical
 //! pane ignoring the gauge exactly; the energy error grows to the sample's `|ΔE/E|` as the pairs close, the real
-//! readouts being `computeIC`'s (TASK-M8-14).
+//! readouts being `computeIC`'s.
 //!
 //! Panes 2 and 3 are the Trajectory panel's view widgets, so they take its pointer (R-453 D8): on pane 3 and on the
 //! unwrapped pane 2 a drag pans and the wheel zooms about the pointer, on the sphere a drag orbits, turning "turn" off,
 //! and the wheel zooms, and a double-click restores a pane's default; the window's own [`trajectory::Views`].
 
+pub mod pane_ic;
+
 use eframe::egui::{self, vec2, Button, Pos2, Rect, RichText, Sense, Slider, Stroke, Ui};
-use engine::contract::display;
 use engine::contract::sample::Sample;
 use engine::contract::set_field::SetField;
+use engine::contract::sim_config::Latent;
 use engine::contract::view_ui::KeptOrbits;
+use engine::inspector::ic_edit::PlainIc;
 
-use crate::explore::trajectory::{self, fit, index_at, on_square, turned, BODY_COLOURS};
+use crate::explore::trajectory::{self, index_at, turned, BODY_COLOURS};
 use crate::keyboard::scopes::{Adjust, Base, Scope, ScopeId, ScopeTree, StepKind};
 use crate::windows::{note, Keys};
 
@@ -101,6 +104,8 @@ pub const LOCATE_IDS: [(ScopeId, &str, bool); 4] = [
 ];
 /// The panes' line with no IC.
 pub const NO_IC: &str = "no IC";
+/// The line under the panes when the last edit has no orbit: panes 2 and 3 are the IC before it.
+pub const EDIT_DROPPED: &str = "this edit has no orbit: panes 2 and 3 show the IC before it";
 /// The timeline's hover tip.
 pub const TIMELINE_TIP: &str = "One timeline for all three panes";
 
@@ -116,6 +121,14 @@ pub const BOOST: f64 = 0.1;
 pub struct State {
     /// The IC inspected and its orbit.
     pub sample: Option<Sample>,
+    /// The IC pane 1 draws and edits, the sample's IC as plain bodies and then what the drags and the popover made of
+    /// it; the sample's orbit follows it once the engine has integrated the edit.
+    pub ic: Option<PlainIc>,
+    /// Pane 1's pointer state: the popover, the frame held under a drag, and an edit the engine has not seen.
+    pub edit: pane_ic::Edit,
+    /// The last edit has no orbit: it has no latent point or the engine side returned none. Panes 2 and 3 are still the
+    /// orbit of the IC before it, and the window says so.
+    pub unintegrated: bool,
     /// The timeline's time.
     pub t: f64,
     /// Create & locate (`true`) or Inspect.
@@ -144,6 +157,9 @@ impl Default for State {
     fn default() -> Self {
         Self {
             sample: None,
+            ic: None,
+            edit: pane_ic::Edit::default(),
+            unintegrated: false,
             t: 0.0,
             create: false,
             unwrapped: false,
@@ -164,8 +180,30 @@ impl State {
     pub fn seed(&mut self, sample: Option<&Sample>) {
         *self = Self {
             sample: sample.cloned(),
+            ic: sample.map(|s| PlainIc::of_latent(&s.ic)),
             ..Self::default()
         };
+    }
+
+    /// The latent point of the IC pane 1 was edited to, once its edit is over (a drag released, a popover field
+    /// changed): for the app to integrate through the engine side's `computeIC` and hand back to
+    /// [`State::integrated`]. `None` while nothing is pending, or where the edit has no latent point (a mass off 0, two
+    /// bodies on one point).
+    pub fn take_request(&mut self) -> Option<Latent> {
+        if !std::mem::take(&mut self.edit.stale) {
+            return None;
+        }
+        let z = self.ic.as_ref().and_then(PlainIc::latent);
+        self.unintegrated = z.is_none();
+        z
+    }
+
+    /// The orbit the engine integrated for the edit: panes 2 and 3 and the readouts show it, pane 1 keeps the IC as
+    /// edited, and the timeline stays where it was, kept on the new orbit.
+    pub fn integrated(&mut self, sample: Sample) {
+        self.unintegrated = false;
+        self.t = self.t.min(sample.path_t);
+        self.sample = Some(sample);
     }
 
     /// One frame at `seconds`, as the Trajectory panel's: the sphere turns while turn is on and the sphere shown, and
@@ -309,71 +347,15 @@ pub fn adjust(adjust: &Adjust, state: &mut State) {
     state.t = (state.t + fraction * sample.path_t).clamp(0.0, sample.path_t);
 }
 
-/// Pane 1: the IC, its three bodies at `t = 0` under the gauge transform, joined, each with its velocity arrow and a
-/// ghost marker at the playhead's index `i`, each labelled with its number as shown, 1, 2 or 3, from the one conversion
-/// module (R-449; render_gui_spec §G8, pane 1).
-pub(crate) fn ic_pane(ui: &Ui, rect: Rect, sample: &Sample, gauge: (f64, f64, f64), i: usize) {
+/// The ghost of the gauge transform over pane 2's `rect`: the IC's three bodies as pane 1 draws them under `gauge`,
+/// faint rings joined, so what the gauge buttons did shows beside the canonical pane that does not move.
+pub(crate) fn gauge_ghost(ui: &Ui, rect: Rect, ic: &PlainIc, gauge: (f64, f64, f64)) {
     let painter = ui.painter_at(rect);
-    let to = ic_to(rect, sample, gauge);
-    let weak = ui.visuals().weak_text_color();
-    let starts: Vec<Pos2> = sample
-        .bodies
-        .iter()
-        .filter_map(|b| b.first().map(&to))
-        .collect();
-    if starts.len() == 3 {
-        for k in 0..3 {
-            painter.line_segment([starts[k], starts[(k + 1) % 3]], Stroke::new(1.0, weak));
-        }
-    }
-    for (body, (path, colour)) in sample.bodies.iter().zip(BODY_COLOURS).enumerate() {
-        let (Some(a), Some(b)) = (path.first(), path.get(4)) else {
-            continue;
-        };
-        let (a, b) = (to(a), to(b));
-        painter.line_segment([a, a + (b - a) * 3.0], Stroke::new(1.5, colour));
-        painter.circle_filled(a, 8.0, colour);
-        painter.text(
-            a,
-            egui::Align2::CENTER_CENTER,
-            display::body_numbers()[body],
-            egui::FontId::monospace(9.0),
-            egui::Color32::BLACK,
-        );
-        if let Some(g) = path.get(i) {
-            painter.circle_stroke(to(g), 5.0, Stroke::new(1.0, colour));
-        }
-    }
-}
-
-/// Where pane 1 draws a point of `sample`'s paths in `rect` under `gauge`: fitted to the paths, then rotated, scaled
-/// and boosted.
-fn ic_to(rect: Rect, sample: &Sample, gauge: (f64, f64, f64)) -> impl Fn(&[f64; 2]) -> Pos2 {
-    let [x0, y0, x1, y1] = fit(&sample.bodies);
-    let (sa, ca) = gauge.0.to_radians().sin_cos();
-    move |p: &[f64; 2]| -> Pos2 {
-        let x = 2.0 * (p[0] - x0) / (x1 - x0) - 1.0;
-        let y = 2.0 * (p[1] - y0) / (y1 - y0) - 1.0;
-        let (x, y) = (x * ca - y * sa, x * sa + y * ca);
-        on_square(rect, [x * gauge.1 * 0.6 + gauge.2, y * gauge.1 * 0.6])
-    }
-}
-
-/// The ghost of the gauge transform over pane 2's `rect`: the IC's three bodies at `t = 0` as pane 1 draws them under
-/// `gauge`, faint rings joined, so what the gauge buttons did shows beside the canonical pane that does not move.
-pub(crate) fn gauge_ghost(ui: &Ui, rect: Rect, sample: &Sample, gauge: (f64, f64, f64)) {
-    let painter = ui.painter_at(rect);
-    let to = ic_to(rect, sample, gauge);
-    let starts: Vec<Pos2> = sample
-        .bodies
-        .iter()
-        .filter_map(|b| b.first().map(&to))
-        .collect();
+    let canvas = pane_ic::Canvas::fitted(rect, ic, gauge);
+    let starts = ic.r.map(|r| canvas.to(r));
     let faint = ui.visuals().weak_text_color().gamma_multiply(GHOST_ALPHA);
-    if starts.len() == 3 {
-        for k in 0..3 {
-            painter.line_segment([starts[k], starts[(k + 1) % 3]], Stroke::new(1.0, faint));
-        }
+    for k in 0..3 {
+        painter.line_segment([starts[k], starts[(k + 1) % 3]], Stroke::new(1.0, faint));
     }
     for (a, colour) in starts.iter().zip(BODY_COLOURS) {
         painter.circle_stroke(
@@ -599,7 +581,26 @@ pub fn show(
                     let r = rect.width().min(rect.height()) / 2.0;
                     let v = &mut state.views;
                     match (k, state.unwrapped) {
-                        (0, _) => ic_pane(ui, rect, sample, state.gauge, i),
+                        (0, _) => {
+                            if let Some(ic) = &mut state.ic {
+                                let fitted = pane_ic::Frame::fit(ic);
+                                let at = |edit: &pane_ic::Edit| pane_ic::Canvas {
+                                    rect,
+                                    frame: edit.frozen.unwrap_or(fitted),
+                                    gauge: state.gauge,
+                                };
+                                pane_ic::interact(ui, &at(&state.edit), ic, &mut state.edit);
+                                let canvas = pane_ic::Canvas {
+                                    frame: state
+                                        .edit
+                                        .frozen
+                                        .unwrap_or_else(|| pane_ic::Frame::fit(ic)),
+                                    ..at(&state.edit)
+                                };
+                                pane_ic::draw(ui, &canvas, ic, &pane_ic::ghosts(ic, sample, i));
+                                pane_ic::popover(ui.ctx(), &canvas, ic, &mut state.edit);
+                            }
+                        }
                         (1, false) => {
                             let (turn, angle) = (&mut state.turn, &mut state.angle);
                             trajectory::orbit_input(ui, &pane, &mut v.sphere, turn, angle);
@@ -617,8 +618,8 @@ pub fn show(
                             trajectory::real_space(ui, rect, sample, i, &v.real);
                         }
                     }
-                    if k == 1 && state.ghost {
-                        gauge_ghost(ui, rect, sample, state.gauge);
+                    if let (1, true, Some(ic)) = (k, state.ghost, &state.ic) {
+                        gauge_ghost(ui, rect, ic, state.gauge);
                     }
                 }
             });
@@ -643,6 +644,8 @@ pub fn show(
     keys.place_rect(ui, PANES, panes.rect);
     if state.sample.is_none() {
         note(ui, NO_IC);
+    } else if state.unintegrated {
+        note(ui, EDIT_DROPPED);
     }
     let span = state.sample.as_ref().map_or(0.0, |s| s.path_t);
     let timeline = ui

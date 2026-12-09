@@ -541,3 +541,85 @@ validation::negative_control!(
     expected = "kind: sheet 2",
     check_kind(true)
 );
+
+/// The kernel's four-type declaration against the evaluator's edge table (`engine::edge::table::declared`): where an
+/// edge's kind is affine, wrap or pole-crossing the chart's type is that, and the differences are exactly the ones
+/// listed, each an edge whose kind (unfold, clamp, saturate) has no four-type equivalent, so the types give blank
+/// there. Criterion: every edge of the registry charts compared obeys this, and the listed differences are the only ones.
+fn check_declarations_agree(sphere_types: Option<[Sides; 2]>) {
+    use engine::edge::table::declared;
+    use kernel::chart::{MassSimplex, ShapeMap, ShapeSphere};
+    let sphere = ShapeSphere {
+        map: ShapeMap::Spherical,
+        n0: [1.0, 0.0, 0.0],
+        e1: [0.0, 1.0, 0.0],
+        e2: [0.0, 0.0, 1.0],
+        scale: 1.0,
+        inertia: 1.0,
+        phase: 0.0,
+        z_mass: [0.0; 2],
+        z_mom: [0.0; 4],
+    };
+    let simplex = MassSimplex {
+        nu0: 0.5,
+        eps_m: 1e-3,
+    };
+    let charts: [(&str, [Sides; 2]); 4] = [
+        ("Latent", open_chart().axis_extension()),
+        (
+            "ShapeSphere",
+            sphere_types.unwrap_or_else(|| sphere.axis_extension()),
+        ),
+        ("MassSimplex", simplex.axis_extension()),
+        ("InvariantLE", chart().axis_extension()),
+    ];
+    let mut differ = Vec::new();
+    for (name, types) in charts {
+        let table = declared(name).expect("a registry chart");
+        for axis in 0..2 {
+            for (side, (kind, ty)) in [
+                (table[axis][0].default, types[axis].below),
+                (table[axis][1].default, types[axis].above),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let equal = match kind {
+                    Kind::Affine => Some(ExtensionType::Affine),
+                    Kind::Wrap => Some(ExtensionType::Periodic),
+                    Kind::PoleCrossing => Some(ExtensionType::PoleCrossing),
+                    _ => None,
+                };
+                match equal {
+                    Some(want) => assert_eq!(ty, want, "{name} axis {axis} side {side}: the types disagree with the table's {kind:?}"),
+                    None => differ.push((name, axis, side)),
+                }
+            }
+        }
+    }
+    let listed = [
+        ("MassSimplex", 0, 0),
+        ("MassSimplex", 0, 1),
+        ("MassSimplex", 1, 0),
+        ("MassSimplex", 1, 1),
+        ("InvariantLE", 0, 0),
+        ("InvariantLE", 0, 1),
+        ("InvariantLE", 1, 0),
+    ];
+    assert_eq!(
+        differ, listed,
+        "the declarations differ in more places than listed"
+    );
+}
+
+#[test]
+fn edge_declarations_agree_with_the_types() {
+    check_declarations_agree(None);
+}
+
+validation::negative_control!(
+    edge_declarations_agree_with_the_types,
+    "a sphere declared affine disagrees with the table's wrap and pole-crossing, so it must fail",
+    expected = "the types disagree with the table",
+    check_declarations_agree(Some([Sides::both(ExtensionType::Affine); 2]))
+);
