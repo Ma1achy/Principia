@@ -1777,7 +1777,7 @@ fn mock_windows_open_inspector_panes_drawn_by_their_functions() {
         let i = trajectory::index_at(st.t, s.path_t, s.shape.len());
         let want = [
             geometry(&super::mock_windows_drawn::painted(|ui| {
-                inspector::ic_pane(ui, panes[0], &s, st.gauge, i)
+                super::mock_windows_drawn::ic_pane(ui, panes[0], &s, st.gauge, i)
             })),
             geometry(&super::mock_windows_drawn::painted(|ui| {
                 if unwrapped {
@@ -2596,7 +2596,12 @@ fn mock_windows_open_inspector_ghosts_the_gauge_on_pane_2() {
             .rect;
         let gauge = app.windows.inspector.gauge;
         let want = geometry(&super::mock_windows_drawn::painted(|ui| {
-            inspector::gauge_ghost(ui, pane, &sample, gauge)
+            inspector::gauge_ghost(
+                ui,
+                pane,
+                &engine::inspector::ic_edit::PlainIc::of_latent(&sample.ic),
+                gauge,
+            )
         }));
         assert_eq!(want.len(), 6, "three rings and three edges");
         want.iter().filter(|g| drawn.contains(g)).count()
@@ -4186,4 +4191,358 @@ mod footer_and_windows {
             "the Inspector opened on an orbit shows no IC: {inside:?}"
         );
     }
+}
+
+// --- Inspector pane 1: the editable IC ------------------------------------------------------------------
+//
+// Pass criteria, written before the runs:
+// - `disc_radius`: masses 1 and 8 draw discs whose radii are in ratio 1 : 2 (the cube root of 8), within 1e-3 of a
+//   point; and the drawn pane reads the same. Control: radii linear in the mass, a ratio of 8.
+// - `body_popover_sync`: editing body 1's mass to 4 through the popover's edit makes the popover's field read 4 and the
+//   pane's disc radius that of 4 against the heaviest, within 1e-3; a real drag of body 1's disc from its centre to
+//   a point `b` makes the IC's position the world point drawn at `b` (within 1e-6) and the popover's position field
+//   the same. Control: the popover read before the drag.
+// - `pane_1_arrow_drag`: a real drag of body 2's velocity handle to a point `b` sets its velocity to the world offset
+//   of `b` from the body over the arrow scale (within 1e-6), net momentum appears as a `v_com` equal to `Σmv/Σm`, and
+//   once the pointer is up the sample the panes show is the engine's for the edited IC: its `ic` is the IC's latent
+//   point. Control: the velocity before the drag.
+// - `pixel_loads_ic`: pinning the pixel at `at` and opening the Inspector gives a pane 1 IC whose latent point is the
+//   pixel's `z` within 1e-9. Control: the latent point of another pixel's IC.
+// - `pane_1_fit`: the same shape at a scale of 10⁴ and 10⁻⁴ is drawn with the same disc centres in the pane, within
+//   0.01 points, each inside the pane. Control: a fixed unit scale puts the large one outside it.
+
+use engine::inspector::ic_edit::PlainIc;
+use inspector::pane_ic::{self, Canvas, Change, Fields};
+
+fn pane_1(app: &App<MockSide>) -> egui::Rect {
+    app.keyboard
+        .place_of(inspector::PANE_IDS[0].0)
+        .expect("pane 1 placed")
+        .rect
+}
+
+fn open_with_sample() -> (App<MockSide>, Headless, engine::contract::sample::Sample) {
+    let (mut app, mut h) = fresh();
+    let ctx = h.ctx.clone();
+    app.open_window(&ctx, Window::Inspector, None);
+    let sample = a_sample();
+    app.windows.inspector.seed(Some(&sample));
+    app.windows.inspector.turn = false;
+    settle(&mut h, &mut app);
+    (app, h, sample)
+}
+
+/// A primary drag from `a` to `b`: move, press, two moves, release; then the frames settle.
+fn drag(h: &mut Headless, app: &mut App<MockSide>, a: egui::Pos2, b: egui::Pos2) {
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let mid = a + (b - a) * 0.5;
+    for events in [
+        vec![Event::PointerMoved(a)],
+        vec![button(a, true)],
+        vec![Event::PointerMoved(mid)],
+        vec![Event::PointerMoved(b)],
+        vec![button(b, false)],
+    ] {
+        let _ = h.frame(app, events);
+    }
+    settle(h, app);
+}
+
+fn radius_of(shapes: &[egui::Shape], colour: egui::Color32) -> f32 {
+    shapes
+        .iter()
+        .find_map(|s| match s {
+            egui::Shape::Circle(c) if c.fill == colour => Some(c.radius),
+            _ => None,
+        })
+        .expect("a disc in the colour")
+}
+
+#[test]
+fn disc_radius() {
+    let ic = PlainIc {
+        m: [1.0, 8.0, 1.0],
+        r: [[-1.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+        v: [[0.0; 2]; 3],
+    };
+    let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(200.0, 200.0));
+    let shapes = super::mock_windows_drawn::painted(|ui| {
+        pane_ic::draw(
+            ui,
+            &Canvas::fitted(rect, &ic, (0.0, 1.0, 0.0)),
+            &ic,
+            &[None; 3],
+        )
+    });
+    let colours = crate::explore::trajectory::BODY_COLOURS;
+    let (small, big) = (
+        radius_of(&shapes, colours[0]),
+        radius_of(&shapes, colours[1]),
+    );
+    let check = |small: f32, big: f32| {
+        assert!(
+            (big / small - 2.0).abs() < 1e-3,
+            "radii {small} and {big} are not in the ratio 1 : 2"
+        )
+    };
+    check(small, big);
+    let radii = pane_ic::disc_radii(ic.m);
+    check(radii[0], radii[1]);
+    rejects("radius linear in the mass", || {
+        let linear = ic.m.map(|m| 11.0 * (m / 8.0) as f32);
+        check(linear[0], linear[1])
+    });
+}
+
+#[test]
+fn body_popover_sync() {
+    let (mut app, mut h, _) = open_with_sample();
+    let rect = pane_1(&app);
+    let gauge = app.windows.inspector.gauge;
+    let mut ic = app.windows.inspector.ic.expect("an IC");
+    // The mass, edited as the popover edits it.
+    assert!(pane_ic::apply(&mut ic, Change::Mass(0, 4.0)));
+    assert_eq!(Fields::of(&ic, 0).mass, 4.0);
+    let top = ic.m.iter().copied().fold(0.0, f64::max);
+    let radii = pane_ic::disc_radii(ic.m);
+    let want = 11.0 * (4.0 / top).cbrt() as f32;
+    assert!(
+        (radii[0] - want).abs() < 1e-3,
+        "the disc of mass 4: {} not {want}",
+        radii[0]
+    );
+    app.windows.inspector.ic = Some(ic);
+    // The drag of body 1's disc: from where it is drawn to a point beside it.
+    let before = Fields::of(&ic, 0).position;
+    let canvas = Canvas::fitted(rect, &ic, gauge);
+    let (a, b) = (
+        canvas.to(ic.r[0]),
+        canvas.to(ic.r[0]) + egui::vec2(18.0, -12.0),
+    );
+    settle(&mut h, &mut app);
+    drag(&mut h, &mut app, a, b);
+    let after = app.windows.inspector.ic.expect("an IC");
+    let held = pane_ic::Canvas::fitted(rect, &ic, gauge);
+    let dropped = held.from(b);
+    let popover = Fields::of(&after, 0).position;
+    let check = |read: [f64; 2]| {
+        assert!(
+            (read[0] - dropped[0]).abs() < 1e-6 && (read[1] - dropped[1]).abs() < 1e-6,
+            "the popover reads {read:?}, the drop was at {dropped:?}"
+        )
+    };
+    check(popover);
+    check(after.r[0]);
+    rejects("the popover read before the drag", || check(before));
+}
+
+#[test]
+fn pane_1_arrow_drag() {
+    let (mut app, mut h, sample) = open_with_sample();
+    let rect = pane_1(&app);
+    let gauge = app.windows.inspector.gauge;
+    // The mock's IC is at rest; give the bodies velocities, with a net momentum.
+    let mut ic = app.windows.inspector.ic.expect("an IC");
+    ic.v = [[0.9, 0.2], [-0.5, 0.7], [0.1, -0.8]];
+    app.windows.inspector.ic = Some(ic);
+    settle(&mut h, &mut app);
+    let canvas = Canvas::fitted(rect, &ic, gauge);
+    // The fastest body's handle is the one furthest out of its disc; no disc is under it.
+    let k = (0..3)
+        .max_by(|&p, &q| {
+            ic.v[p][0]
+                .hypot(ic.v[p][1])
+                .total_cmp(&ic.v[q][0].hypot(ic.v[q][1]))
+        })
+        .unwrap();
+    let (a, b) = (
+        canvas.tip(&ic, k),
+        canvas.tip(&ic, k) + egui::vec2(-20.0, 25.0),
+    );
+    assert!(
+        (0..3).all(|j| (canvas.to(ic.r[j]) - a).length() > 11.0 + 5.0),
+        "a disc is under body {k}'s handle"
+    );
+    drag(&mut h, &mut app, a, b);
+    let after = app.windows.inspector.ic.expect("an IC");
+    let at_b = canvas.from(b);
+    let expect: [f64; 2] = std::array::from_fn(|c| (at_b[c] - ic.r[k][c]) / canvas.frame.arrow);
+    let check = |v: [f64; 2]| {
+        assert!(
+            (v[0] - expect[0]).abs() < 1e-6 && (v[1] - expect[1]).abs() < 1e-6,
+            "the velocity {v:?} is not the handle's {expect:?}"
+        )
+    };
+    check(after.v[k]);
+    assert_eq!(after.r, ic.r, "the positions moved with the arrow");
+    let big: f64 = after.m.iter().sum();
+    let sum: [f64; 2] =
+        std::array::from_fn(|c| (0..3).map(|k| after.m[k] * after.v[k][c]).sum::<f64>() / big);
+    let v_com = after.v_com();
+    assert!((v_com[0] - sum[0]).abs() < 1e-12 && (v_com[1] - sum[1]).abs() < 1e-12);
+    assert!(
+        v_com[0].hypot(v_com[1]) > 1e-3,
+        "the drag left no net momentum"
+    );
+    // The pointer is up: the panes show the engine's orbit for the edited IC.
+    let z = after.latent().expect("a latent point");
+    let shown = app.windows.inspector.sample.as_ref().expect("a sample").ic;
+    assert!(
+        shown.iter().zip(&z).all(|(a, b)| (a - b).abs() < 1e-12),
+        "the panes still show {shown:?}, not the edited IC's {z:?}"
+    );
+    assert_ne!(shown, sample.ic);
+    rejects("the velocity before the drag", || check(ic.v[k]));
+}
+
+#[test]
+fn pixel_loads_ic() {
+    let (mut app, mut h) = fresh();
+    let ctx = h.ctx.clone();
+    let z_at = |app: &App<MockSide>, at: [f64; 2]| {
+        crate::explore::manifold_view::point(&app.snapshot().sim.plane, at[0], at[1])
+    };
+    let (at, other) = ([0.4, 0.6], [0.7, 0.2]);
+    app.pin_at(at);
+    app.open_window(&ctx, Window::Inspector, None);
+    settle(&mut h, &mut app);
+    let latent = app
+        .windows
+        .inspector
+        .ic
+        .expect("pane 1 holds an IC")
+        .latent()
+        .expect("a latent point");
+    let check = |want: [f64; 8]| {
+        let worst = latent
+            .iter()
+            .zip(&want)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        assert!(
+            worst < 1e-9,
+            "pane 1's IC decodes to a z {worst:e} from the pixel's"
+        )
+    };
+    check(z_at(&app, at));
+    rejects("another pixel's z", || check(z_at(&app, other)));
+}
+
+#[test]
+fn pane_1_fit() {
+    let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(160.0, 160.0));
+    let shape = |scale: f64| PlainIc {
+        m: [3.0, 4.0, 5.0],
+        r: [[-1.0, 0.0], [2.0, 0.5], [0.0, 1.5]].map(|r: [f64; 2]| r.map(|x| x * scale)),
+        v: [[0.2, 0.1], [-0.1, 0.3], [0.0, -0.2]],
+    };
+    let centres = |canvas: &dyn Fn(&PlainIc) -> Vec<egui::Pos2>, scale: f64| canvas(&shape(scale));
+    let fitted = |ic: &PlainIc| -> Vec<egui::Pos2> {
+        let c = Canvas::fitted(rect, ic, (0.0, 1.0, 0.0));
+        ic.r.iter().map(|r| c.to(*r)).collect()
+    };
+    let (large, small) = (centres(&fitted, 1e4), centres(&fitted, 1e-4));
+    for (l, s) in large.iter().zip(&small) {
+        assert!(
+            rect.contains(*l) && rect.contains(*s),
+            "a body left the pane: {l:?} {s:?}"
+        );
+        assert!(
+            (*l - *s).length() < 0.01,
+            "the fit moved with the scale: {l:?} {s:?}"
+        );
+    }
+    rejects("a fixed unit scale", || {
+        let unit = |ic: &PlainIc| -> Vec<egui::Pos2> {
+            ic.r.iter()
+                .map(|r| crate::explore::trajectory::on_square(rect, [r[0], r[1]]))
+                .collect()
+        };
+        assert!(
+            centres(&unit, 1e4).iter().all(|p| rect.contains(*p)),
+            "outside the pane"
+        )
+    });
+}
+
+/// Pane 1's defaults, as the proof-of-concept (`docs/gui/reference/ic_inspector.html`) and the spec set them, pinned.
+/// Pass criterion, written before the run: every value below equals the code's. Control: the proof-of-concept's own disc
+/// radius, `5 + 20·∛m`, whose masses 1 and 8 are not in the ratio 1 : 2 the task asks.
+#[test]
+fn pane_1_defaults() {
+    let table: [(&str, f64, f64); 8] = [
+        (
+            "largest disc radius, points",
+            f64::from(pane_ic::DISC_MAX),
+            11.0,
+        ),
+        (
+            "smallest disc radius, points",
+            f64::from(pane_ic::DISC_MIN),
+            3.0,
+        ),
+        (
+            "velocity handle radius, points",
+            f64::from(pane_ic::HANDLE),
+            5.0,
+        ),
+        (
+            "positions' share of the pane's half-width",
+            pane_ic::FILL,
+            0.5,
+        ),
+        (
+            "longest arrow, share of the fitted half-extent",
+            pane_ic::ARROW_REACH,
+            0.7,
+        ),
+        ("Rotate step, degrees", inspector::ROTATE_DEG, 15.0),
+        ("Scale step", inspector::SCALE, 1.25),
+        ("Boost step", inspector::BOOST, 0.1),
+    ];
+    for (name, got, want) in table {
+        assert_eq!(got, want, "{name}");
+    }
+    let radii = pane_ic::disc_radii([1.0, 8.0, 1.0]);
+    assert!((f64::from(radii[1] / radii[0]) - 2.0).abs() < 1e-3);
+    rejects("the proof-of-concept's 5 + 20·∛m", || {
+        let poc = |m: f64| 5.0 + 20.0 * m.cbrt();
+        assert!((poc(8.0) / poc(1.0) - 2.0).abs() < 1e-3)
+    });
+}
+
+/// An edit with no latent point (a mass of 0) is not silently dropped. Pass criterion, written before the
+/// run: after the edit ends the window asks for no integration and flags the edit as unintegrated, with the panes'
+/// note; a valid edit asks for one and leaves the flag off. Control: the flag after the valid edit is not set.
+#[test]
+fn an_edit_with_no_orbit_is_flagged() {
+    let (mut app, mut h, _) = open_with_sample();
+    let mut ic = app.windows.inspector.ic.expect("an IC");
+    ic.m[0] = 0.0;
+    app.windows.inspector.ic = Some(ic);
+    app.windows.inspector.edit.stale = true;
+    assert_eq!(app.windows.inspector.take_request(), None);
+    assert!(
+        app.windows.inspector.unintegrated,
+        "the dropped edit was not flagged"
+    );
+    settle(&mut h, &mut app);
+    let texts = super::support::frame_texts(&mut h, &mut app);
+    assert!(
+        texts.iter().any(|t| t == inspector::EDIT_DROPPED),
+        "no note: {texts:?}"
+    );
+    let mut fine = app.windows.inspector.ic.expect("an IC");
+    fine.m[0] = 1.0;
+    app.windows.inspector.ic = Some(fine);
+    app.windows.inspector.edit.stale = true;
+    assert!(app.windows.inspector.take_request().is_some());
+    rejects("a valid edit flagged", || {
+        assert!(app.windows.inspector.unintegrated)
+    });
 }
