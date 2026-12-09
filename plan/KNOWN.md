@@ -136,3 +136,8 @@ delete its line when it's done.
   the engine having no inverse of `lock::point`. The leaves for pan, zoom, control and tilt are given the plane alone;
   `Out::sends` turns their basis edits about the pin through `leaf::rebase`.
 - **The line engine is built to the boards except the trace and a few settings.** Not yet drawn in the real app: the hover and pinned trace (yellow curves in `overview.png`, `trace*.png`), its markers, icon sets, arrows, time ticks, fade and sound (the trace sessions); the area contour set (the records carry no triangle area, so the second default set is the starting closest-pair distance); the Print preset's through-the-medium drawing order; colour-vision simulation of the lines (no mode in the render state yet); the lines' settings are not saved with the view. The web build of the lines is unverified (no wasm target on the build machine).
+- **The hatch and the decoded image can disagree.** The axis extension types (`kernel::chart::extension`) hatch the
+  mass simplex's negative-mass pixels and the invariant warp past its spin edges and below `t = 0`, while the
+  evaluator's edge kinds (`engine::edge`) saturate the simplex and clamp the invariant there, decoding a system. Nothing
+  in the app calls the classifier yet; its first consumer must pick one of the two, or the hatch and the decoded image
+  disagree on the same pixel.

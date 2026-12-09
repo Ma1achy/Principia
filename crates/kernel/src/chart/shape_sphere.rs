@@ -411,6 +411,19 @@ impl<P: Copy + FloatConst> Chart for ShapeSphere<P> {
         self.decode_held::<S, R>(u, v, widen2(self.z_mass), widen4(self.z_mom), p)
     }
 
+    /// The spherical map: `θ = 2π·s` periodic, `φ = π(1−t)` pole-crossing, the partner `θ` shifted by half its period
+    /// over a pole. The exponential map ends at `r = π`, the domain's end, so it keeps the bounded default.
+    fn axis_extension(&self) -> [crate::chart::energy::Sides; 2] {
+        use crate::chart::energy::{ExtensionType, Sides};
+        match self.map {
+            ShapeMap::Spherical => [
+                Sides::both(ExtensionType::Periodic),
+                Sides::both(ExtensionType::PoleCrossing),
+            ],
+            ShapeMap::Exponential => [Sides::both(ExtensionType::Bounded); 2],
+        }
+    }
+
     fn name(&self) -> &str {
         NAME
     }

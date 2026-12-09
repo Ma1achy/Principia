@@ -124,6 +124,21 @@ pub fn root_px(rect: [f64; 4], figure_px: [f64; 2]) -> f64 {
     across(rect[0], rect[2], figure_px[0]).max(across(rect[1], rect[3], figure_px[1]))
 }
 
+/// The rectangle of the anchor's plane the tiles must cover, `[u₀, v₀, u₁, v₁]`: the figure's `span` of the view
+/// (`[s₀, t₀, s₁, t₁]`, `[0, 0, 1, 1]` for the shown figure) read through `map`. With the egui layer hidden the span
+/// is the window's, so the grid is the same cells at the same level, more of them: the fill is more of the plane at
+/// the same scale, never a stretch of the shown tile. Past the chart's `[0,1]²` those cells are the latent plane's
+/// own continuation.
+pub fn span_rect(map: &engine::tile::ViewMap, span: [f64; 4]) -> [f64; 4] {
+    let corners = [[span[0], span[1]], [span[2], span[3]]].map(|st| map.view_to_plane(st));
+    [
+        corners[0][0].min(corners[1][0]),
+        corners[0][1].min(corners[1][1]),
+        corners[0][0].max(corners[1][0]),
+        corners[0][1].max(corners[1][1]),
+    ]
+}
+
 /// How many tiles the grid of `n × n` texel tiles may hold: [`MAX_TILES`], or fewer where the cache's byte budget (a tile
 /// the view shows must not be evicted by another it shows, or each frame computes again) or the canvas's `max_samples`
 /// (one picture of all of them) would be passed. At least one.

@@ -160,6 +160,11 @@ pub trait EngineSide {
     /// mock integrates nothing.
     fn hold_compute(&mut self, _held: bool) {}
 
+    /// Whether the egui layer is shown, told each frame before [`EngineSide::show_span`]. Shown, the real side's
+    /// tiles cover the field's `[0, 1]²` only, whatever span the figure shows; hidden, they cover the span. Nothing by
+    /// default: the mock follows the span either way.
+    fn layer_shown(&mut self, _shown: bool) {}
+
     /// The trajectory of the pixel under the cursor, traced on the figure, with that pixel's outcome label; `None`
     /// where the cursor is on no pixel of the field or the engine side traces nothing.
     fn hover_path(&self) -> Option<HoverPath> {
@@ -511,6 +516,8 @@ pub struct RealSide {
     hover: crate::real::hover::HoverTracer,
     /// The span of the view the figure shows and its size in pixels, as last told: what the line is smoothed to.
     span: [f64; 4],
+    /// Whether the egui layer is shown: the tiles cover `[0, 1]²` then, else `span`.
+    layer_shown: bool,
     figure_px: [f64; 2],
     /// The level of the grid's cells, as last chosen from the view's size on screen; kept so the choice has hysteresis,
     /// and forgotten when a new anchor starts ([`Self::anchored`]).
@@ -551,6 +558,7 @@ impl RealSide {
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
+            layer_shown: false,
             figure_px: [1000.0, 1000.0],
             level: None,
         }
@@ -600,6 +608,7 @@ impl RealSide {
             failure: None,
             hover: crate::real::hover::HoverTracer::new(false),
             span: [0.0, 0.0, 1.0, 1.0],
+            layer_shown: false,
             figure_px: [1000.0, 1000.0],
             level: None,
         }
@@ -739,13 +748,12 @@ impl RealSide {
         let n = self.tile_n();
         let anchor = self.anchored(&view, restart);
         let map = ViewMap::between(&anchor.plane, &view.plane).unwrap_or(ViewMap::identity());
-        let corners = [[0.0, 0.0], [1.0, 1.0]].map(|st| map.view_to_plane(st));
-        let rect = [
-            corners[0][0].min(corners[1][0]),
-            corners[0][1].min(corners[1][1]),
-            corners[0][0].max(corners[1][0]),
-            corners[0][1].max(corners[1][1]),
-        ];
+        let covered = if self.layer_shown {
+            [0.0, 0.0, 1.0, 1.0]
+        } else {
+            self.span
+        };
+        let rect = crate::real::tile::span_rect(&map, covered);
         let budget = self.cache.budget();
         let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
         let max = crate::real::tile::max_tiles(n, budget, samples);
@@ -1174,8 +1182,8 @@ impl EngineSide for RealSide {
         Some(self.stained()? as Arc<dyn Canvas>)
     }
 
-    /// The canvas, told the placement first, so it draws the field into the shown figure's rect; past `[0,1]²` the
-    /// canvas background (the fill past it, REQ-GUI-180, is TASK-M8-05's).
+    /// The canvas, told the placement first, so it draws the field into the shown figure's rect and the tiles
+    /// covering the figure's span around it ([`RealSide::follow`]); where no tile is drawn, the canvas background.
     fn figure(&self, placement: Placement) -> Option<Arc<dyn Canvas>> {
         let canvas = self.stained()?;
         // The tile drawn is placed in the figure by the view's map of its plane.
@@ -1205,7 +1213,7 @@ impl EngineSide for RealSide {
     }
 
     /// The service handed the tile's sim key as it stands, which recomputes where the key or the resolution changed;
-    /// the span of the field shown is re-framed by the canvas, never a reason to compute.
+    /// a change of the span re-covers it with tiles (`follow`).
     fn show_span(&mut self, span: [f64; 4]) {
         self.span = span;
         self.follow();
@@ -1316,6 +1324,10 @@ impl EngineSide for RealSide {
 
     fn hold_compute(&mut self, held: bool) {
         self.held = held;
+    }
+
+    fn layer_shown(&mut self, shown: bool) {
+        self.layer_shown = shown;
     }
 
     fn cancel_compute(&mut self) {

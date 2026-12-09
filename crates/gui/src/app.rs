@@ -1948,6 +1948,7 @@ impl<S: EngineSide> App<S> {
         let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
         self.side.fit(drawn.fit);
         self.side.set_tile_resolution(self.windows.run.tile_n);
+        self.side.layer_shown(shown);
         self.side.set_planner(crate::side::PlannerControls {
             foveation: self.windows.run.foveation,
             focus_weight: self.windows.run.focus_weight,
