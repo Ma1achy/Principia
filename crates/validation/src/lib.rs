@@ -52,6 +52,7 @@ pub mod shape_scene;
 pub mod spawn;
 pub mod stop_images;
 pub mod structural_scene;
+pub mod survey;
 pub mod suspect;
 pub mod synth;
 pub mod table_route;
