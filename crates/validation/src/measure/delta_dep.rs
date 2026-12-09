@@ -3,10 +3,12 @@
 //! wrapper, at f32 and f64, and the gap `δ_dep` is set in (pitfalls §3: a threshold on a quantity spanning decades is
 //! relative or gap-set).
 //!
-//! **What `δ_dep` must separate.** The closure minimum starts at the first sample whose chord exceeds `δ_dep`, and that
-//! sample is the first the minimum takes, its chord just above `δ_dep`. So:
-//! - a periodic orbit's return must come in below `δ_dep`, or the departure sample's own chord, not the return, is the
-//!   minimum: **below**, the figure-eight's first-return chord, the least chord over the samples from a half to one
+//! **What `δ_dep` must separate.** The closure minimum starts at the first fall of the chord after it has first exceeded
+//! `δ_dep` (`kernel::driver::closure`): `δ_dep` decides only which runs leave the IC's shape at all, so it must lie
+//! above the chord of a run that stays (rounding noise, a tight binary's wobble) and below that of every generic run.
+//! The two populations below are chord statistics, which the minimum's rule does not touch. So:
+//! - a periodic orbit's return must come in below `δ_dep`, so that its closure minimum, the return's chord, is also
+//!   below the threshold a generic run's chord exceeds: **below**, the figure-eight's first-return chord, the least chord over the samples from a half to one
 //!   and a half of its shape period, around its first return (its shape curve closes at half the orbit's period, where the Euler
 //!   configuration it starts at recurs), at f32 and f64, at the default horizon's `dt_macro` (`10⁻³`) and at the
 //!   horizon cap's (`200/65535`), the coarsest the sim key allows;
@@ -58,7 +60,7 @@ use kernel::driver::wrapper::{
     integrate_resumed_with, integrate_with, WrapperReal, WrapperUniforms,
 };
 use kernel::occupant::yoshida4::Yoshida4;
-use kernel::payload::{sd_is_failed, tm_t_end_step};
+use kernel::payload::{sd_departed, sd_is_failed, tm_t_end_step};
 use kernel::shape::shape;
 use ledger::constants::DELTA_DEP_VALUE;
 use ledger::schema::Location;
@@ -146,8 +148,18 @@ fn min_nan(a: f64, b: f64) -> f64 {
     }
 }
 
+/// The closure registers a run's march stored at its last completed macro-step: `closure_min` (`+∞` where the shape never
+/// turned back), `closure_step` and the departed bit.
+#[derive(Clone, Copy, Debug)]
+pub struct Closure {
+    pub min: f64,
+    pub step: u32,
+    pub departed: bool,
+}
+
 /// One run's chords: the fixture, the width, its `dt_macro`, the chord after each completed macro-step `1 … n`, the
-/// macro-step count of its horizon, and the failure that ended it, if one did (the module's note).
+/// macro-step count of its horizon, the failure that ended it, if one did (the module's note), and the closure
+/// registers the march stored.
 #[derive(Clone, Debug)]
 pub struct Run {
     pub name: &'static str,
@@ -156,6 +168,7 @@ pub struct Run {
     pub chords: Vec<f64>,
     pub horizon_steps: u32,
     pub failed: Option<Failure>,
+    pub closure: Closure,
 }
 
 impl Run {
@@ -300,6 +313,11 @@ where
         chords,
         horizon_steps: key.horizon_steps,
         failed,
+        closure: Closure {
+            min: s.closure_min.into(),
+            step: u32::from(s.closure_step),
+            departed: sd_departed(s.packed_a),
+        },
     }
 }
 
@@ -438,6 +456,23 @@ impl Measured {
             .collect()
     }
 
+    /// The greatest `closure_min` of the figure-eight's runs below, `+∞` where one never turned back (it is then the
+    /// worst case), NaN where any is.
+    pub fn eight_closure(&self) -> f64 {
+        self.returns
+            .iter()
+            .fold(0.0, |m, (r, _, _)| max_nan(m, r.closure.min))
+    }
+
+    /// The least `closure_min` of the generic fixtures' runs but the figure-eight's, the runs that turned back only:
+    /// `+∞` where none did, NaN where any is (a NaN is not unset).
+    pub fn generic_closure(&self) -> f64 {
+        self.generic
+            .iter()
+            .filter(|r| r.name != "figure-eight" && r.closure.min != f64::INFINITY)
+            .fold(f64::INFINITY, |m, r| min_nan(m, r.closure.min))
+    }
+
     /// The rule's proposal (the module's note), or `None` with no gap or with any run below or above failed.
     pub fn proposal(&self) -> Option<f64> {
         let (below, above) = (self.below().hi(), self.above().lo());
@@ -568,6 +603,51 @@ pub fn report(m: &Measured) -> String {
             say!(out, "- {line}");
         }
     }
+    say!(out, "\n## The closure the rule stores\n");
+    say!(out,
+        "The criterion, written before the run: `δ_dep` still separates the figure-eight from the generic runs where \
+         the figure-eight's greatest `closure_min` over its runs below is below `δ_dep` and the least `closure_min` of \
+         every generic fixture's run that turned back (the figure-eight's own run excepted) is above it. `+∞` is the \
+         unset value: the shape departed and never turned back, or never departed.\n"
+    );
+    say!(
+        out,
+        "| run | width | dt_macro | departed | closure_min | closure_step |"
+    );
+    say!(out, "|---|---|---|---|---|---|");
+    for (r, _, _) in &m.returns {
+        say!(
+            out,
+            "| figure-eight, horizon {} steps | {} | {:.4e} | {} | {:.4e} | {} |",
+            r.horizon_steps,
+            r.width,
+            r.dt,
+            r.closure.departed,
+            r.closure.min,
+            r.closure.step
+        );
+    }
+    for r in m.generic.iter().chain(&m.beside) {
+        say!(
+            out,
+            "| {} | {} | {:.4e} | {} | {:.4e} | {} |",
+            r.name,
+            r.width,
+            r.dt,
+            r.closure.departed,
+            r.closure.min,
+            r.closure.step
+        );
+    }
+    say!(out,
+        "\nThe figure-eight's greatest `closure_min`: {:.4e}. The generic runs' least `closure_min`: {:.4e}. \
+         With `δ_dep` = {}, the figure-eight's greatest is {} it and the generic runs' least is {} it.",
+        m.eight_closure(),
+        m.generic_closure(),
+        DELTA_DEP_VALUE,
+        if m.eight_closure() < DELTA_DEP_VALUE { "below" } else { "not below" },
+        if m.generic_closure() > DELTA_DEP_VALUE { "above" } else { "not above" }
+    );
     let (below, above) = (m.below(), m.above());
     say!(out, "\n## The gap\n");
     say!(

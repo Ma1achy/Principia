@@ -510,8 +510,8 @@ fn entries() -> Vec<EntryBuilder> {
         f32_at("E_0", 28, Scale::Diverging),
         f32_at("Lz_0", 29, Scale::Diverging),
         ubits("total_substeps", 33).range(u32s),
-        // Unset before departure, the minimum of an empty set, is +∞, with `closure_step` 0 and the departed bit clear
-        // (RQ-835 (a); payload §1, §2): a view draws it "not yet", as `d_min`'s (R-271).
+        // Unset until the shape has departed and turned back, the minimum of an empty set, is +∞, with `closure_step` 0
+        // (payload §1): a view draws it "not yet", as it does `d_min`'s unset value.
         f32_at("closure_min", 36, Scale::Log)
             .range(from_zero)
             .sentinel(f64::INFINITY),
@@ -536,7 +536,8 @@ fn entries() -> Vec<EntryBuilder> {
         // to 2¹⁶, saturating at 31; 0 is the fresh latch, `I_0`, and a failed sample's (`kernel::chazy::i_max_code`).
         descriptor("I_max", 10, 5, Scale::Lin, 31),
         // R-37's departed bit (R-545, RQ-310): sticky, set at the first macro-step whose `|n̂(t) − n̂(0)|` exceeds
-        // `δ_dep`; `closure_min` and `closure_step` are a minimum only where it is set (payload §1, §2).
+        // `δ_dep`; `closure_min` and `closure_step` are a minimum only where it is set and the shape has turned back
+        // (payload §1, §2).
         descriptor("departed", 15, 1, Scale::Flag, 1),
         // Unset, the minimum of an empty set, is f16 +∞: a failed sample's, and any sample's before its first step
         // (R-271, payload §1). A stored value is never 0.0: one below f16's smallest positive subnormal is stored as it.
