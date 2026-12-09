@@ -333,7 +333,10 @@ table.
 - Memory estimator: payload, word buffer and render targets (TASK-M5-10). Built: `engine::memory::estimate` counts the
   host's slots and the device's buffers by one rule, with the reduction term at every `N` and the fit margin; the six
   tiers' totals in memory_tiers §4 are pinned to it. Not built: measuring the margin against process memory
-- Memory budgets, the hard cap and continuous pressure (TASK-M5-11)
+- Memory budgets, the hard cap and continuous pressure (TASK-M5-11). Built: `engine::memory::{budget, pressure}`, the cap
+  as a fraction of the detected device's memory, the pre-allocation fit that lowers the rung and reports it, the three
+  pressure states as a value, and the eviction order, all pure and tested at the policy level. Not built: the planner
+  and the live cache reading them, `TILE_CACHE_BYTES` replaced by `Budget::cache_bytes`, and the process-memory bench
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12)
 - Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13)
 - Dispatch queue: epochs, in-flight limit, positional readback and the measurement path (TASK-M5-14)

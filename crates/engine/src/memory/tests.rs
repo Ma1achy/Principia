@@ -4,11 +4,16 @@
 
 use kernel::payload::{FreeGroupWord, ICDescriptor};
 
+use super::budget::{
+    allocate, available_ram_from, fit, refusal, Budget, Fit, Limits, NoFit, Refusal,
+};
 use super::estimate::{
     estimate, estimate_with, quads, render_pixels, sim_bytes, Estimate, Residence, Shape,
 };
+use super::pressure::{reclaim, Entry, Governor, Pressure};
 use crate::field::Record;
 use crate::quad::QuadReduction;
+use crate::telemetry::session::{Adapter, AdapterMemory, Host};
 
 const HD: [u32; 2] = [1920, 1080];
 const UHD: [u32; 2] = [3840, 2160];
@@ -299,4 +304,391 @@ validation::negative_control!(
         let s = shape(HD, 1.0, 3, true, true, 16);
         check_margin(|_| estimate_with(&s, Residence::Device, 1 << 20, 1.0))
     }
+);
+
+const GIB: u64 = 1 << 30;
+
+fn roomy() -> Limits {
+    Limits {
+        max_buffer: 1 << 40,
+        max_storage_binding: 1 << 40,
+    }
+}
+
+/// The six tiers at 4K, lightest first, as the fit's ladder.
+fn ladder() -> Vec<Shape> {
+    TIERS
+        .iter()
+        .map(|&(scale, e, ftle, word, n)| shape(UHD, scale, e, ftle, word, n))
+        .collect()
+}
+
+fn host(ram: Option<u64>) -> Host {
+    Host {
+        cpu: "test".to_owned(),
+        cpu_cores_available: 1,
+        cpu_cores_total: None,
+        ram_bytes: ram,
+    }
+}
+
+fn adapter(memory: AdapterMemory) -> Adapter {
+    Adapter {
+        name: "test".to_owned(),
+        api: crate::contract::profile::Api::Vulkan,
+        driver: "test".to_owned(),
+        memory,
+        f64: false,
+    }
+}
+
+/// Criterion: the cap is `available · fraction` for each of the doc's six fractions (25, 35, 50, 60, 70, 80 %) over three
+/// available sizes, to the byte; doubling the available memory doubles the cap; a detected budget takes a discrete
+/// adapter's VRAM, a unified adapter's available RAM (else the total), and is `None` where nothing is reported.
+fn check_cap(cap_of: impl Fn(u64, f64) -> u64) {
+    for (percent, fraction) in [
+        (25, 0.25),
+        (35, 0.35),
+        (50, 0.5),
+        (60, 0.6),
+        (70, 0.7),
+        (80, 0.8),
+    ] {
+        for available in [8 * GIB, 16 * GIB, 64 * GIB] {
+            assert_eq!(
+                cap_of(available, fraction),
+                available * percent / 100,
+                "the cap at {percent} % of {available}"
+            );
+        }
+    }
+    assert_eq!(
+        cap_of(32 * GIB, 0.5),
+        2 * cap_of(16 * GIB, 0.5),
+        "the cap scales with the budget"
+    );
+}
+
+#[test]
+fn hard_cap_fraction() {
+    check_cap(|a, f| Budget::new(a, f, roomy()).cap);
+    let b = |a: Option<&Adapter>, h: &Host, avail| Budget::detect(a, h, avail, roomy());
+    let discrete = adapter(AdapterMemory::Discrete {
+        vram_bytes: 8 * GIB,
+    });
+    let unified = adapter(AdapterMemory::Unified);
+    assert_eq!(
+        b(Some(&discrete), &host(Some(64 * GIB)), None)
+            .unwrap()
+            .available,
+        8 * GIB,
+        "VRAM"
+    );
+    assert_eq!(
+        b(Some(&unified), &host(Some(64 * GIB)), Some(40 * GIB))
+            .unwrap()
+            .available,
+        40 * GIB,
+        "available RAM"
+    );
+    assert_eq!(
+        b(None, &host(Some(16 * GIB)), None).unwrap().available,
+        16 * GIB,
+        "total RAM"
+    );
+    assert_eq!(b(None, &host(None), None), None, "nothing reported");
+    assert_eq!(
+        available_ram_from("MemTotal: 10 kB\nMemAvailable:    2048 kB\n"),
+        Some(2 << 20)
+    );
+}
+
+validation::negative_control!(
+    hard_cap_fraction,
+    "a cap of a fixed byte count must fail",
+    expected = "the cap at",
+    check_cap(|_, _| 4 * GIB)
+);
+
+/// Criterion: with a cap between the full requirement and the requirement without the reduction term (at N = 2, where
+/// the term is large), the full one refuses the rung and the one without it admits it; on the ladder at 4K under a 6 GiB
+/// cap the fit lowers Extreme to a rung whose total is within the cap and says so; a binding limit under the payload
+/// refuses with the buffer named; a cap under the lightest rung is `NoFit`; and none of it allocates.
+fn check_budget(admits: impl Fn(&Shape, &Budget) -> bool) {
+    let s = shape(HD, 1.0, 0, false, false, 2);
+    let full = estimate(&s, Residence::Device, 0);
+    let without = Estimate {
+        total: ((full.counted - full.reduction - full.staging) as f64 * 1.25).ceil() as u64,
+        ..full
+    };
+    assert!(without.total < full.total);
+    let cap = (without.total + full.total) / 2;
+    let budget = Budget::new(cap * 2, 0.5, roomy());
+    assert_eq!(budget.cap, cap);
+    assert!(!admits(&s, &budget), "the full requirement admits N = 2");
+}
+
+#[test]
+fn budget_before_allocate() {
+    check_budget(|s, b| refusal(&estimate(s, Residence::Device, 0), b).is_none());
+    let ladder = ladder();
+    let budget = Budget::new(12 * GIB, 0.5, roomy());
+    let fitted = fit(&ladder, 5, Residence::Device, 0, &budget).expect("a lighter rung fits");
+    assert!(fitted.rung < 5, "Extreme at 4K does not fit 6 GiB");
+    assert!(
+        fitted.estimate.total <= budget.cap,
+        "the chosen rung fits the cap"
+    );
+    let up = estimate(&ladder[fitted.rung + 1], Residence::Device, 0);
+    assert!(up.total > budget.cap, "and it is the highest that does");
+    let message = fitted.message().expect("a lowered rung reports it");
+    assert!(
+        message.contains("Quality lowered") && message.contains("cap of"),
+        "{message}"
+    );
+    let small = Limits {
+        max_storage_binding: 1 << 30,
+        ..roomy()
+    };
+    let big = Budget::new(64 * GIB, 0.5, small);
+    let by_buffer =
+        fit(&ladder, 5, Residence::Device, 0, &big).expect("a rung under the binding limit");
+    assert!(matches!(
+        by_buffer.lowered,
+        Some((
+            5,
+            Refusal::Buffer {
+                name: "SimState",
+                ..
+            }
+        ))
+    ));
+    let tiny = Budget::new(1 << 20, 0.5, roomy());
+    assert!(matches!(
+        fit(&ladder, 5, Residence::Device, 0, &tiny),
+        Err(NoFit(Refusal::Cap { .. }))
+    ));
+    let stands = fit(
+        &ladder,
+        0,
+        Residence::Device,
+        0,
+        &Budget::new(64 * GIB, 0.5, roomy()),
+    )
+    .unwrap();
+    assert_eq!(stands.message(), None, "a rung that fits is not reported");
+}
+
+validation::negative_control!(
+    budget_before_allocate,
+    "a requirement without the reduction term must fail",
+    expected = "the full requirement admits",
+    check_budget(|s, b| {
+        let e = estimate(s, Residence::Device, 0);
+        let without = Estimate {
+            total: ((e.counted - e.reduction - e.staging) as f64 * 1.25).ceil() as u64,
+            ..e
+        };
+        refusal(&without, b).is_none()
+    })
+);
+
+/// Criterion: an allocation that fails at Extreme, though the estimate fits, lands on the next rung down with a
+/// message that names the failure; the allocator is asked about Extreme first and never about a rung the fit refused.
+fn check_fallback(run: impl Fn(&mut Vec<usize>) -> Result<Fit, NoFit>) {
+    let mut asked = Vec::new();
+    let landed = run(&mut asked).expect("a working rung");
+    assert_eq!(asked.first(), Some(&5), "Extreme is tried first");
+    assert_eq!(landed.rung, 4, "the failure lowers one rung");
+    assert!(
+        landed.message().unwrap().contains("failed to allocate"),
+        "the failure is reported"
+    );
+}
+
+#[test]
+fn forced_tier_fallback() {
+    let ladder = ladder();
+    let budget = Budget::new(256 * GIB, 0.8, roomy());
+    check_fallback(|asked| {
+        allocate(&ladder, 5, Residence::Device, 0, &budget, |s, _| {
+            let rung = ladder.iter().position(|l| l == s).unwrap();
+            asked.push(rung);
+            if rung == 5 {
+                Err("out of memory".to_owned())
+            } else {
+                Ok(())
+            }
+        })
+    });
+}
+
+validation::negative_control!(
+    forced_tier_fallback,
+    "an allocator whose failure is ignored must fail",
+    expected = "the failure lowers one rung",
+    {
+        let ladder = ladder();
+        let budget = Budget::new(256 * GIB, 0.8, roomy());
+        check_fallback(|asked| {
+            allocate(&ladder, 5, Residence::Device, 0, &budget, |_, _| {
+                asked.push(5);
+                Ok(())
+            })
+        })
+    }
+);
+
+/// The scripted budget drop: (cap, used) per step, in GiB tenths of the 10 GiB start.
+const DROP: [(u64, u64, Pressure); 6] = [
+    (100, 40, Pressure::Comfortable),
+    (45, 40, Pressure::Pressured),
+    (39, 40, Pressure::Reclaiming),
+    (39, 38, Pressure::Reclaiming),
+    (39, 36, Pressure::Pressured),
+    (39, 30, Pressure::Comfortable),
+];
+
+/// Criterion: the scripted budget drop above moves the state comfortable → pressured → reclaiming, then back out; at
+/// 38 of a 39 cap, below the cap but within the hysteresis of it, the state stays reclaiming (the 5 % hysteresis puts
+/// the exit at 37.05).
+fn check_pressure(mut observe: impl FnMut(u64, u64) -> Pressure) {
+    for (step, (cap, used, want)) in DROP.into_iter().enumerate() {
+        assert_eq!(
+            observe(used * GIB / 10, cap * GIB / 10),
+            want,
+            "step {step}: used {used}, cap {cap}"
+        );
+    }
+}
+
+#[test]
+fn pressure_states() {
+    let mut g = Governor::default();
+    check_pressure(|used, cap| {
+        let r = g.observe(used, cap);
+        println!("cap {cap} used {used} -> {:?}, over {}", r.state, r.over);
+        r.state
+    });
+    let r = Governor::default().observe(9 * GIB, 10 * GIB);
+    assert!(
+        r.cap_bound() && !r.grow_allowed(),
+        "pressured is cap-bound and does not grow"
+    );
+}
+
+validation::negative_control!(
+    pressure_states,
+    "a classifier without hysteresis must fail",
+    expected = "step 3",
+    check_pressure(|used, cap| {
+        if used >= cap {
+            Pressure::Reclaiming
+        } else if used * 100 >= cap * 85 {
+            Pressure::Pressured
+        } else {
+            Pressure::Comfortable
+        }
+    })
+);
+
+/// Criterion: the cache's bytes plus what is resident never exceed the cap, at every budget and resident size, and they
+/// scale with the budget: doubling the budget at a fixed resident size more than doubles nothing and never shrinks.
+fn check_cache(cache_of: impl Fn(&Budget, u64) -> u64) {
+    for available in [4 * GIB, 16 * GIB, 64 * GIB] {
+        let budget = Budget::new(available, 0.5, roomy());
+        for resident in [0, GIB, budget.cap, budget.cap + GIB] {
+            let cache = cache_of(&budget, resident);
+            assert!(
+                resident.min(budget.cap) + cache <= budget.cap,
+                "cache bytes over the cap"
+            );
+        }
+    }
+    let small = cache_of(&Budget::new(4 * GIB, 0.5, roomy()), GIB / 2);
+    let large = cache_of(&Budget::new(64 * GIB, 0.5, roomy()), GIB / 2);
+    assert!(large > small, "the cache's bytes scale with the budget");
+}
+
+#[test]
+fn cache_cap_bytes() {
+    check_cache(|b, resident| b.cache_bytes(resident));
+}
+
+validation::negative_control!(
+    cache_cap_bytes,
+    "a fixed cache size must fail",
+    expected = "the cache's bytes scale with the budget",
+    check_cache(|b, resident| b.cache_bytes(resident).min(128 << 20))
+);
+
+/// One low-cap frame's picture: the pinned entries still resident, or not.
+fn drill(evict: impl Fn(&mut Vec<Entry>, u64) -> u64) -> (Vec<Pressure>, bool, bool) {
+    let mut entries: Vec<Entry> = (0..3)
+        .map(|_| Entry {
+            bytes: 100,
+            resistance: 9.0,
+            pinned: true,
+        })
+        .chain((0..20).map(|i| Entry {
+            bytes: 100,
+            resistance: f64::from(i),
+            pinned: false,
+        }))
+        .collect();
+    let mut governor = Governor::default();
+    let (mut seen, mut blank, mut cap_bound) = (Vec::new(), false, false);
+    for cap in [5000, 2600, 2300, 1500, 250, 250] {
+        let used: u64 = entries.iter().map(|e| e.bytes).sum();
+        let reading = governor.observe(used, cap);
+        if reading.state == Pressure::Reclaiming {
+            evict(&mut entries, reading.over);
+        }
+        seen.push(reading.state);
+        cap_bound = reading.cap_bound();
+        blank |= entries.iter().filter(|e| e.pinned).count() < 3;
+    }
+    (seen, blank, cap_bound)
+}
+
+/// Criterion: a cap scripted down to 250 B, below the 300 B picture, drives the state through pressured and reclaiming,
+/// evicts the unpinned entries lowest resistance first, never blanks the frame, and reports cap-bound at the end.
+fn check_low_cap(run: impl Fn() -> (Vec<Pressure>, bool, bool)) {
+    let (seen, blank, cap_bound) = run();
+    assert!(
+        seen.contains(&Pressure::Pressured) && seen.contains(&Pressure::Reclaiming),
+        "{seen:?}"
+    );
+    assert!(!blank, "the frame went blank");
+    assert!(cap_bound, "the cap is not reported");
+}
+
+#[test]
+fn low_cap_never_blanks() {
+    check_low_cap(|| drill(reclaim));
+    let mut entries: Vec<Entry> = (0..4)
+        .map(|i| Entry {
+            bytes: 10,
+            resistance: [3.0, 1.0, 2.0, 0.5][i],
+            pinned: i == 3,
+        })
+        .collect();
+    assert_eq!(reclaim(&mut entries, 15), 20);
+    assert!(
+        entries.iter().all(|e| e.resistance == 3.0 || e.pinned),
+        "lowest resistance went first"
+    );
+}
+
+validation::negative_control!(
+    low_cap_never_blanks,
+    "an eviction that takes pinned entries must fail",
+    expected = "the frame went blank",
+    check_low_cap(|| drill(|entries, over| {
+        let mut freed = 0;
+        while freed < over && !entries.is_empty() {
+            freed += entries.remove(0).bytes;
+        }
+        freed
+    }))
 );

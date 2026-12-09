@@ -2085,6 +2085,48 @@ pub const MEMORY_FIT_MARGIN: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The default hard-cap fraction, 0.5: the share of the memory the device reports available that the app may hold
+/// (the Medium tier's, between Potato's 25 % and Extreme's 80 %). A fraction, never a byte count: a fixed size is wrong
+/// on every machine but the one it was measured on. A proposal until the tier ladder carries its own.
+pub const MEMORY_CAP_FRACTION: ConstantBuilder = ConstantBuilder {
+    name: "memory_cap_fraction",
+    value: Some(Value::Exact(0.5)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/design/principia_memory_tiers.md",
+        section: "4.1 The same six tiers on the three axes",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+const PRESSURE_STATES: Citation = Citation::Corpus {
+    file: "docs/design/principia_dd_telemetry_and_tiers.md",
+    section: "6.2 Memory pressure — CONTINUOUS, not an error condition",
+};
+
+/// Where pressure begins, 0.85 of the hard cap: below it the app is comfortable and grows the tree freely; from it the
+/// app is pressured and stops growing. A proposal: the evidence is the scripted budget-drop run's trace.
+pub const PRESSURE_ONSET: ConstantBuilder = ConstantBuilder {
+    name: "pressure_onset",
+    value: Some(Value::Exact(0.85)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(PRESSURE_STATES),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// How far below a state's threshold the use must fall before the state is left, 0.05 of the hard cap, so use that
+/// sits on a threshold does not flip the state every frame. A fraction, no unit.
+pub const PRESSURE_HYSTERESIS: ConstantBuilder = ConstantBuilder {
+    name: "pressure_hysteresis",
+    value: Some(Value::Exact(0.05)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(PRESSURE_STATES),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// A number of the hover trace, expressed in the plane's canonical units, cited to the lines design's traces section.
 const fn trace(name: &'static str, value: f64) -> ConstantBuilder {
     ConstantBuilder {
@@ -2149,6 +2191,9 @@ pub const REGISTER: &[ConstantBuilder] = &[
     RENDER_TARGET_DISPLAY_BUFFERS,
     RENDER_TARGET_RENDER_BUFFERS,
     MEMORY_FIT_MARGIN,
+    MEMORY_CAP_FRACTION,
+    PRESSURE_ONSET,
+    PRESSURE_HYSTERESIS,
     DISPATCH_CHUNK_SUBSTEPS,
     BLEND_HOLD_STEPS,
     FOLD_AREA_FLOOR,
