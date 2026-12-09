@@ -131,6 +131,9 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - The fixed-k chart: rigid rotation at a chosen virial coefficient over D₁₁ ∪ D₁₂, a chart and builder axes
   (TASK-M2-78)
 - The binary-plus-single scattering chart, with f_col and Heggie & Sweatman 1991 alongside (TASK-M2-79)
+- The prin-rs and principia-ii charts as named presets in the switcher: config_stability, config_basin, shape,
+  prho, plambda and shape_pl, their constants from principia-ii's frag.glsl (MU_MAX = 5, Q_MAX = 2) and their
+  windows from prin-rs's Chart::default_half (TASK-M2-114)
 - Points of interest's maths: the signed point, the nearest chart point, the off-slice distance and the near-match
   (TASK-M2-80)
 - Path re-timing, alignment and flags (TASK-M2-81)
