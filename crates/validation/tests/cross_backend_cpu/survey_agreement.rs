@@ -176,7 +176,7 @@ fn measured(side: usize, planes: &[Survey]) -> (Agreement, Bound) {
 /// `clean`, until `share` of the plane's pixels have changed label: a dispatch that gets classes wrong, seen only
 /// through the seam. A swap is the one mutation `SlotBuffers` offers; it leaves every class share as it was, so it is the
 /// per-pixel and boundary arms' control and not the fraction arm's.
-struct Swapping<'a> {
+pub struct Swapping<'a> {
     inner: &'a dyn Dispatch,
     pairs: Vec<(usize, usize)>,
     done: std::sync::atomic::AtomicBool,
@@ -237,9 +237,9 @@ impl Dispatch for Swapping<'_> {
 
 /// A dispatch that marches `other`'s march in place of the batch's: the same grid at another horizon, so the class
 /// shares and the decay times move.
-struct Skewed<'a> {
-    inner: &'a dyn Dispatch,
-    other: engine::field::Marcher,
+pub struct Skewed<'a> {
+    pub inner: &'a dyn Dispatch,
+    pub other: engine::field::Marcher,
 }
 
 impl Dispatch for Skewed<'_> {
@@ -449,28 +449,3 @@ negative_control!(
         decay: 1.0
     })
 );
-
-#[test]
-#[ignore = "scan"]
-fn zz_scan() {
-    use engine::contract::sim_config::Window;
-    let workers = Pool::with_threads(NonZeroUsize::new(4).expect("4")).expect("the pool");
-    let lanes = Lanes::on(&workers);
-    for cy in 0..4 {
-        for cx in 0..4 {
-            let mut sim = zero_view(HORIZON);
-            let (ox, oy) = [(0.0, 0.0), (0.0, 0.75)][cy % 2];
-            let _ = (ox, oy);
-            sim.chart.window = Window {
-                centre: [0.03 + cx as f64 * 0.06, if cy < 2 { 0.03 + cy as f64 * 0.06 } else { 0.97 - (cy - 2) as f64 * 0.06 }],
-                half: [0.03, 0.03],
-            };
-            let planes = run(&lanes, &sim, [8, 8], 8, CALL).expect("survey");
-            let unstable = (0..64)
-                .filter(|&i| planes.iter().any(|p| p.labels[i] != planes[0].labels[i]))
-                .count();
-            let c = planes[0].counts();
-            println!("cell ({cx},{cy}) unstable {unstable}/64 counts {:?}", &c[..10]);
-        }
-    }
-}

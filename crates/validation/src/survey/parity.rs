@@ -298,6 +298,13 @@ pub struct Fixture {
 }
 
 impl Fixture {
+    /// The fixture `name` under `root`'s `fixtures/gates/parity_fixtures/`.
+    pub fn load(root: &std::path::Path, name: &str) -> Fixture {
+        let path = root.join("fixtures/gates/parity_fixtures").join(format!("{name}.json"));
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
     /// The sim key the fixture marches.
     pub fn sim(&self) -> engine::contract::sim_config::SimConfig {
         let mut sim = super::zero_view(self.horizon);
