@@ -83,6 +83,7 @@ pub mod latent;
 #[cfg(not(target_arch = "spirv"))]
 pub mod lock_solve;
 pub mod mass_simplex;
+pub mod mikkola_hietarinta;
 pub mod mixed;
 #[cfg(not(target_arch = "spirv"))]
 pub mod nav;
@@ -110,6 +111,7 @@ pub use fixed_k::FixedK;
 pub use invariant::{InvariantLE, InvariantLK};
 pub use latent::Latent;
 pub use mass_simplex::MassSimplex;
+pub use mikkola_hietarinta::MikkolaHietarinta;
 pub use mixed::Mixed;
 pub use physical::{MixedEnergy, MixedMassRatio};
 pub use shape_sphere::{ShapeMap, ShapeSphere};
