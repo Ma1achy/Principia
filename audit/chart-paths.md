@@ -96,8 +96,8 @@ sites (`anchor.rs:160, 392-418, 458-490, 596, 801, 878-889, 993, 1048-1057, 1316
 `plane.rs:38, 161`). Two docs say outright that the hypothesis was refuted and "not taken" (`anchor.rs:103-105`: `five_point`;
 `:92-93`: `offset`). Several restore removed behaviour "as main did" (`failed_is_end`, `placed_at_hold`, `block_hold`,
 `polish_unscaled`), and `path_lock.rs:3525-3700` measures "the old target" and "main's slide" (`main_slide`). That is history
-as live code: the production binary under `controls` takes a different branch from the shipping one at every site, so the
-controls build does not test the shipping code. `five_point` (`:428-452`), `slide_frame` (`:490-510`) and the `offset`
+as live code: every switch defaults to the shipping behaviour, so the controls build runs the shipping path unless a test sets
+one, but each site is a second implementation that a reader has to rule out. `five_point` (`:428-452`), `slide_frame` (`:490-510`) and the `offset`
 branches are dead outside ignored measurements. Smallest fix: keep only switches a `negative_control!` needs to break a
 property; delete the rest with their measurement tests (`path_lock_solve_floor`, the D1-D6 slide-stall diagnostics,
 `burrau_end_logged`'s "main" arm) after recording their numbers in `docs/`/PR text. About -450 lines in `anchor.rs`,
@@ -123,8 +123,8 @@ the GUI files of the slice, 35 in `sim_config.rs`), plus twenty "The plan is unc
 rule says explain the code, not its history. Mechanical sweep, one PR; keep the "don't X: Y breaks" warnings (there are good ones in
 `chain.rs`, `align.rs`, `retime.rs`).
 
-**P4 (N) Stale references.** `leaf.rs:5` still names a removed gate id; `gui/tests/chart_path_consolidate.rs` and engine
-`chart_path_consolidate.rs:45` describe "the tilt's old route" that no longer exists in `src`.
+**P4 (N) Stale references.** Engine `tests/chart_path_consolidate.rs:45` describes "the tilt's old route", which no longer
+exists in `src`; `dispatch.rs:21` points at a gui test by a path that is right but a test name that records a defect (T1).
 
 ### Gaps against the plan and design
 
