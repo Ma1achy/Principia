@@ -25,6 +25,13 @@
 //!   registered chart, live; a closed pair no chart closes on, `(z_q0, E)`, to the CPU, `CPU batch: no registered chart`, route table; a
 //!   numerical pair to the CPU, `CPU batch: numerical` with its branch and seam. Every validated chart resolves; none
 //!   is refused. Control: the unregistered pair returning a refusal.
+//! - `mh_chart_rows`: the Mikkola–Hietarinta pair `(R_MH, θ_MH)` is accepted by `validate_spec`, `R_MH` is refused under
+//!   hold `E` and under hold `L_z` (`AxisAndHold`), and on 12 latent decodes the two inverses commute: `θ_MH` then
+//!   `R_MH` and `R_MH` then `θ_MH` agree in every momentum within `64·eps·max|p|`, each of the two targets read back.
+//!   Control: the pair given in the transposed order to the inverses (`R_MH`'s target handed to `θ_MH`).
+//! - `mh_preset`: the preset's window is the paper's, `R ∈ (0, 5/2)` and `θ ∈ (0, π)` at its four corners and its
+//!   centre, and the paper's first grid midpoints `R = 0.0125`, `θ = 0.5°` sit inside it at their window coordinates;
+//!   the masses are equal and sum to 1; it is refused by `marchable`. Control: a window centred at `R = 1`.
 //! - `presets_bitwise`: each chart of `kernel::chart::REGISTRY`, the gui's six presets and the saved latent charts,
 //!   built through `validate_spec` and `resolve_spec`, decode to the stored digest exactly: `digest.json` where it holds
 //!   the chart, `registry_charts.json` (recorded on this branch's first commit, before the registry) for the seven it
@@ -1787,4 +1794,123 @@ negative_control!(
     "the guard off: a registered pair is taken whatever its spec says",
     expected = "dropping what the spec says",
     check_registered_kept(false)
+);
+
+// ── mh_chart_rows, mh_preset ─────────────────────────────────────────────────────────────────────────────────────
+
+use engine::chart_authoring::mikkola_hietarinta::MikkolaHietartaPreset;
+
+fn check_mh_rows(transposed: bool) {
+    let registry = Registry::standard();
+    let pick = |h: &str, v: &str| spec(AxisSpec::pick(h), AxisSpec::pick(v));
+    assert!(validate_spec(&registry, &pick("R_MH", "θ_MH")).is_ok());
+    let mut held_e = pick("R_MH", "θ_MH");
+    held_e.constraints.hold_e = Some(-0.5);
+    let mut held_lz = pick("R_MH", "θ_MH");
+    held_lz.constraints.hold_lz = Some(0.3);
+    for held in [held_e, held_lz] {
+        assert!(
+            matches!(
+                validate_spec(&registry, &held),
+                Err(Refusal::AxisAndHold { .. })
+            ),
+            "R_MH under a hold is not refused"
+        );
+    }
+    let (r, th) = (
+        registry.row("R_MH").expect("the R_MH row"),
+        registry.row("θ_MH").expect("the θ_MH row"),
+    );
+    let (fr, ir, ft, it) = (
+        r.forward.unwrap(),
+        r.invert.unwrap(),
+        th.forward.unwrap(),
+        th.invert.unwrap(),
+    );
+    let mut s = 91u64;
+    let mut next = || {
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((s >> 11) as f64 / (1u64 << 53) as f64) * 2.4 - 1.2
+    };
+    let mut checked = 0;
+    for _ in 0..12 {
+        let z: [f64; 8] = std::array::from_fn(|_| next());
+        let ic = decode::<Defaults, f64>(&Controls::new(z)).ic;
+        let (x, y) = (1.1, 0.7);
+        let (a, b) = if transposed { (y, x) } else { (x, y) };
+        let one = ir(&ic, a).and_then(|t| it(&t, b));
+        let two = it(&ic, b).and_then(|t| ir(&t, a));
+        let (Some(one), Some(two)) = (one, two) else {
+            continue;
+        };
+        let big = one.p.iter().flatten().fold(0.0f64, |m, p| m.max(p.abs()));
+        for j in 0..3 {
+            for k in 0..2 {
+                assert!(
+                    (one.p[j][k] - two.p[j][k]).abs() <= 64.0 * f64::EPSILON * big,
+                    "the two inverses do not commute"
+                );
+            }
+        }
+        assert!((fr(&one) - x).abs() <= 64.0 * f64::EPSILON * x, "R_MH is not read back");
+        let wrapped = (ft(&one) - y + std::f64::consts::PI).rem_euclid(2.0 * std::f64::consts::PI)
+            - std::f64::consts::PI;
+        assert!(wrapped.abs() <= 64.0 * f64::EPSILON, "θ_MH is not read back");
+        checked += 1;
+    }
+    assert!(checked >= 6, "{checked} decodes checked");
+}
+
+#[test]
+fn mh_chart_rows() {
+    check_mh_rows(false);
+}
+
+negative_control!(
+    mh_chart_rows,
+    "R_MH's target handed to θ_MH",
+    expected = "is not read back",
+    check_mh_rows(true)
+);
+
+fn check_mh_preset(centre_r: f64) {
+    let p = MikkolaHietartaPreset::equal();
+    let mut c = p.chart();
+    c.centre[0] = centre_r;
+    let pi = std::f64::consts::PI;
+    for (u, v, want) in [
+        (0.0, 0.0, [0.0, 0.0]),
+        (1.0, 0.0, [2.5, 0.0]),
+        (0.0, 1.0, [0.0, pi]),
+        (1.0, 1.0, [2.5, pi]),
+        (0.5, 0.5, [1.25, pi / 2.0]),
+    ] {
+        let got = c.point(u, v);
+        assert!(
+            (got[0] - want[0]).abs() <= 1e-12 && (got[1] - want[1]).abs() <= 1e-12,
+            "the window's ({u}, {v}) is {got:?}, not the paper's {want:?}"
+        );
+    }
+    // The paper's first midpoints, R = 0.0125 and θ = 0.5°, at their window coordinates.
+    let at = c.point(0.0125 / 2.5, 0.5_f64.to_radians() / pi);
+    assert!(
+        (at[0] - 0.0125).abs() <= 1e-12 && (at[1] - 0.5_f64.to_radians()).abs() <= 1e-12,
+        "the paper's first midpoint is {at:?}"
+    );
+    assert!((p.m.iter().sum::<f64>() - 1.0).abs() <= 4.0 * f64::EPSILON && p.m[0] == p.m[1] && p.m[1] == p.m[2]);
+    assert!(p.marchable().is_err());
+}
+
+#[test]
+fn mh_preset() {
+    check_mh_preset(1.25);
+}
+
+negative_control!(
+    mh_preset,
+    "a window centred at R = 1",
+    expected = "not the paper's",
+    check_mh_preset(1.0)
 );

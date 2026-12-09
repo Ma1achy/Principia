@@ -96,6 +96,15 @@ fn jac(ic: &Ic<f64>) -> (V, V, V, V) {
     (rho, lam, p_rho, ic.p[2])
 }
 
+/// `ρ̂` and the mass-weighted momentum block along it, `(p_ρ·ρ̂/√μ_ρ, p_λ·ρ̂/√μ_λ)`.
+fn mh_block(ic: &Ic<f64>) -> (V, f64, f64) {
+    let (rho, _, p_rho, p_lam) = jac(ic);
+    let [m0, m1, m2] = ic.m;
+    let (mu_rho, mu_lam) = (m0 * m1 / (m0 + m1), m2 * (m0 + m1) / (m0 + m1 + m2));
+    let u = unit(rho);
+    (u, dot(p_rho, u) / mu_rho.sqrt(), dot(p_lam, u) / mu_lam.sqrt())
+}
+
 fn inertia(ic: &Ic<f64>) -> f64 {
     (0..3).map(|i| ic.m[i] * dot(ic.r[i], ic.r[i])).sum()
 }
@@ -188,6 +197,17 @@ fn held(row: &str, ic: &Ic<f64>) -> Vec<f64> {
         "L²E" => [vec![kin(ic) + pot(ic)], rest_unit].concat(),
         // The rigid rotation is rebuilt whole: the positions and masses are all it holds.
         "k" => vec![],
+        // `R_MH` scales the momenta whole: their direction, as one vector, is held.
+        "R_MH" => {
+            let v = flat3([ic.p[0], ic.p[1], ic.p[2]]);
+            let n = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+            v.iter().map(|x| x / n).collect()
+        }
+        // `θ_MH` turns the block along `ρ̂` at its own length: the parts across `ρ̂` and that length are held.
+        "θ_MH" => {
+            let (u, a, b) = mh_block(ic);
+            vec![cross(u, p_rho), cross(u, p_lam), a.hypot(b)]
+        }
         "L_ρ/L_z" => vec![lz(ic), dot(p_rho, unit(rho)), dot(p_lam, unit(lam))],
         "v₀" => [p_lam.to_vec(), unit(ic.p[0]).to_vec()].concat(),
         "v₁" => [p_lam.to_vec(), unit(ic.p[1]).to_vec()].concat(),
@@ -468,6 +488,11 @@ fn oracle(row: &str, ic: &Ic<f64>) -> f64 {
         "K_shape" => kin(ic) - radial(ic).powi(2) / (2.0 * i) - lz(ic).powi(2) / (2.0 * i),
         "L²E" => -lz(ic).powi(2) * (kin(ic) + pot(ic)),
         "k" => kin(ic) / -pot(ic),
+        "R_MH" => 2.5 * (1.0 + kin(ic) / pot(ic)),
+        "θ_MH" => {
+            let (_, a, b) = mh_block(ic);
+            libm::atan2(b, a)
+        }
         "L_ρ/L_z" => cross(rho, p_rho) / lz(ic),
         "v₀" => len(ic.p[0]) / m0,
         "v₁" => len(ic.p[1]) / m1,

@@ -3,6 +3,15 @@
 Carried over from the old repository's review follow-ups and open threads. Fix one when you're in that code;
 delete its line when it's done.
 
+- **No occupant passes an exact binary collision.** A start whose pair meets head-on (the collinear problem, the
+  isosceles problem's base pair at `x = 0`) ends at the first meeting under any positive `r_coll`, a collision. At
+  `r_coll = 0`, on the Mikkola–Hietarinta chart (equal masses, `R ∈ {0.3, 0.8, 1.3, 1.8, 2.3}`, `θ ∈ {20°, 50°, 70°, 90°,
+  110°, 160°}`, horizon 50, RK4, the field's step values): Heggie and Aarseth–Zare end `sim_failed` with detail 2 (the
+  separation reaches the float floor, the momenta about 10³, `S = f32::MAX`) at the first meeting, `t ≈ 1`, in all 30
+  starts at f32 and at f64; logH ends `running`, its 100 000-substep budget spent, momenta 10⁷; logH with the predictive
+  limit off and 10⁷ substeps gives one more in `sim_failed`: 19 running and 11 `sim_failed` of 30, at f64. So the collinear and
+  isosceles charts (TASK-M2-110, TASK-M2-112) are defined but cannot be marched: `MikkolaHietartaPreset::marchable`
+  refuses, and `collision_radius`'s measurement fails the day an occupant passes, so the refusal is lifted then.
 - **Two stains can still hand a browser a NaN constant.** Chrome's WGSL compiler folds `bitcast<f32>(<u32 constant>)` and
   rejects a NaN result; naga accepts it, so native never shows it. `crates/render/wgsl/table_route.wgsl:176` still writes
   `bitcast<f32>(0x7fc00000u)`, and `crates/render/tests/stain_graph.rs:793` hands the assembler a user stain with the

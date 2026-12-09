@@ -131,6 +131,13 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
 - The fixed-k chart: rigid rotation at a chosen virial coefficient over D₁₁ ∪ D₁₂, a chart and builder axes
   (TASK-M2-78)
 - The binary-plus-single scattering chart, with f_col and Heggie & Sweatman 1991 alongside (TASK-M2-79)
+- The Mikkola–Hietarinta collinear (R, θ) chart (MH89-1), the one-dimensional problem at a fixed energy: its
+  definition, their eq. 7, read from the held paper on the page, then a registry row with a closed inverse where one exists, and a preset; with no readable
+  definition in a held source, the task stops and reports what is missing (TASK-M2-110)
+- Isosceles families with matched velocities, which the fixed-k chart does not define: the planar isosceles
+  problem (two equal masses mirrored across an axis, the third on it, velocities mirrored), from Zare & Chesley
+  1998 eq. 11 if that is what it defines, then a registry row and a preset; otherwise the task stops and reports
+  what eq. 11 is (TASK-M2-112)
 - Points of interest's maths: the signed point, the nearest chart point, the off-slice distance and the near-match
   (TASK-M2-80)
 - Path re-timing, alignment and flags (TASK-M2-81)
