@@ -963,6 +963,14 @@ impl<S: EngineSide> App<S> {
         if std::mem::take(&mut self.windows.run.cancel) {
             self.side.cancel_compute();
         }
+        // Pane 1's edit, once over: its latent point integrated through `computeIC`, and the orbit handed back.
+        if let Some(z) = self.windows.inspector.take_request() {
+            let at = self.windows.inspector.sample.as_ref().map(|s| s.at);
+            match at.and_then(|at| self.side.compute_ic(&z, at)) {
+                Some(sample) => self.windows.inspector.integrated(sample),
+                None => self.windows.inspector.unintegrated = true,
+            }
+        }
         // A move or resize ended: the places are saved (R-461 I4).
         if !held && self.places.release() {
             self.save_settings();

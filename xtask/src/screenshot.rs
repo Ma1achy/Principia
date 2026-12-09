@@ -190,6 +190,12 @@ pub enum GuiStep {
     RunQualityHigh,
     /// Open the Run window with `E` typed, which switches the quality to Custom.
     RunEditE,
+    /// The Inspector on the pinned IC, pane 1 as the pixel gives it.
+    InspectorPane1,
+    /// The Inspector's pane 1 at 10⁴ times the size.
+    InspectorFitLarge,
+    /// The Inspector's pane 1 at 10⁻⁴ times the size.
+    InspectorFitSmall,
 }
 
 impl GuiStep {
@@ -230,6 +236,9 @@ impl GuiStep {
             GuiStep::OpenPalette => "open_palette",
             GuiStep::RunQualityHigh => "run_quality_high",
             GuiStep::RunEditE => "run_edit_e",
+            GuiStep::InspectorPane1 => "inspector_pane1",
+            GuiStep::InspectorFitLarge => "inspector_fit_large",
+            GuiStep::InspectorFitSmall => "inspector_fit_small",
         }
     }
 }
