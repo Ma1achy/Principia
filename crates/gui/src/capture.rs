@@ -968,6 +968,9 @@ pub struct Args {
     pub lines: (Option<String>, Option<String>),
     /// The real engine's screenshot in the light theme (`--theme light`), for the screenshots; the app is dark.
     pub light: bool,
+    /// The outcome preset the real engine's screenshot is taken on (`--preset <id>`), picked as the chart picker picks
+    /// it; none shoots the capture's view.
+    pub preset: Option<engine::outcome_presets::Preset>,
 }
 
 impl Args {
@@ -975,7 +978,7 @@ impl Args {
     pub fn parse(args: &[String]) -> Result<Self, String> {
         let (mut screen, mut steps, mut out, mut shaders, mut tile, mut theme, mut grid) =
             (None, None, None, None, None, None, None);
-        let (mut lines, mut axes) = (None, None);
+        let (mut lines, mut axes, mut preset) = (None, None, None);
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let slot = match flag.as_str() {
@@ -988,6 +991,7 @@ impl Args {
                 "--grid" => &mut grid,
                 "--lines" => &mut lines,
                 "--axes" => &mut axes,
+                "--preset" => &mut preset,
                 other => return Err(format!("capture: unknown argument `{other}`")),
             };
             let value = it
@@ -1015,6 +1019,17 @@ impl Args {
                 Some(other) => return Err(format!("capture: --grid is on or off, not `{other}`")),
             },
             lines: (lines, axes),
+            preset: preset
+                .map(|id| {
+                    engine::outcome_presets::Preset::ALL
+                        .into_iter()
+                        .find(|p| p.id() == id)
+                        .ok_or(format!(
+                            "capture: --preset is one of {:?}",
+                            engine::outcome_presets::Preset::ALL.map(|p| p.id())
+                        ))
+                })
+                .transpose()?,
             light: match theme.as_deref() {
                 None | Some("dark") => false,
                 Some("light") => true,

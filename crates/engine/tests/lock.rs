@@ -75,6 +75,7 @@ fn sim(plane: Plane) -> SimConfig {
             window: Window::SQUARE,
             id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane,
         slice: Slice {
@@ -1795,6 +1796,7 @@ mod lock_checks {
                 window: engine::contract::sim_config::Window::SQUARE,
                 id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane,
             slice: Slice {

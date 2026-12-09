@@ -9,7 +9,7 @@
 
 use crate::contract::render_state::{Hover, Overlays, Playhead, StainGraph, TimeAxisSpec};
 use crate::contract::sim_config::{
-    Escape, Horizon, Integrator, Latent, Links, Lock, SliceFrame, Window,
+    Chart, Escape, Horizon, Integrator, Latent, Links, Lock, SliceFrame, Window,
 };
 
 /// One typed edit: a field path with its value (gui_state_contract §2).
@@ -53,6 +53,9 @@ pub enum SimField {
     },
     /// The lock group: locking and unlocking, undoable (R-69).
     Lock(Lock),
+    /// The whole chart group (`Chart.id`, its window, the axes' mappings and the held `L_z`) in one edit: a chart switch
+    /// or a held-`L_z` change, a sim key and undoable.
+    Chart(Chart),
     /// `Chart.window`, a nonlinear chart's view window: chart construction, undoable (R-69); a lock on a nonlinear
     /// chart re-centres it in the lock's one command (chart_decoder_contract Part 4, "The lock's construction,
     /// defined"; R-466).

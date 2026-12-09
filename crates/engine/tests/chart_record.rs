@@ -589,6 +589,7 @@ mod view_state_roundtrip {
                 window,
                 id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane,
             slice: Slice {

@@ -106,6 +106,10 @@
     {
       "line": "sim key.chart.id: recorded absent, now \"latent\" (every golden)",
       "reason": "the sim key names the chart it decodes (the latent chart or the third-body plane), so the key has a field the record, taken before the third-body plane was a live chart, does not. The golden's decode and image are unchanged"
+    },
+    {
+      "line": "sim key.chart.lz_star: recorded absent, now null (every golden)",
+      "reason": "the sim key serialises the whole SimConfig, and the chart group now names the held L_z (`lz_star`, null when nothing is held); every golden holds nothing. The latent decode reads it only to hold, so the goldens' pixels are unchanged; the key's text gains one field. A difference by design, accepted with the change that adds the L ≠ 0 outcome presets"
     }
   ]
 }

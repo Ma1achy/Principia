@@ -98,6 +98,7 @@ fn skeleton() -> (SimConfig, RenderState) {
                 window: Window::SQUARE,
                 id: Default::default(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: Plane {
                 z0: [0.0; 8],
@@ -310,7 +311,7 @@ fn profile_file_canonical_same_bytes_twice() {
     check_same_text(
         &canonical::to_string(&sim).unwrap(),
         &canonical::to_string(&sim2).unwrap(),
-        r#"{"chart":{"id":"latent","mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{},"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}}}"#,
+        r#"{"chart":{"id":"latent","lz_star":null,"mapping":["warped","warped"],"window":{"centre":[0.5,0.5],"half":[0.5,0.5]}},"collision":{},"escape":{"params":{},"rule":"fewbody","stop_on_escape":false},"horizon":{"t":0},"integrator":{"regularisation":"heggie","stepper":"rk4"},"kernel_variant":"physics","links":{"alpha":{"id":"sigmoid_alpha","params":{}},"beta":{"id":"periodic_beta","params":{}},"mass":{"id":"softmax_tanh","params":{"mu_max":5}},"momenta":{"id":"sigmoid_q","params":{"q_max":2}}},"lock":{"locked":false,"z_locked":[0,0,0,0,0,0,0,0]},"plane":{"q1":[0,0,0,0,0,0,0,0],"q2":[0,0,0,0,0,0,0,0],"z0":[0,0,0,0,0,0,0,0]},"quality":{},"slice":{"frame":{"normal":5,"tau1":0,"tau2":0,"tilt_map":"sheet","tilt_x":5,"tilt_y":5}}}"#,
     );
     check_same_text(
         &canonical::to_string(&render).unwrap(),
@@ -1944,7 +1945,7 @@ mod cli {
             "{{\"id\":0,\"kind\":\"out\",\"occupant\":\"none\",\"params\":{{}}}}],",
             "\"wires\":[]}}}},",
             "\"scenario\":\"synthetic_frames\",",
-            "\"sim\":{{\"chart\":{{\"id\":\"latent\",\"mapping\":[\"warped\",\"warped\"],\"window\":{{\"centre\":[0.5,0.5],\"half\":[0.5,0.5]}}}},\"collision\":{{}},\"escape\":{{\"params\":{{}},\"rule\":\"fewbody\",\"stop_on_escape\":false}},\"horizon\":{{\"t\":0}},\"integrator\":{{\"regularisation\":\"heggie\",\"stepper\":\"rk4\"}},",
+            "\"sim\":{{\"chart\":{{\"id\":\"latent\",\"lz_star\":null,\"mapping\":[\"warped\",\"warped\"],\"window\":{{\"centre\":[0.5,0.5],\"half\":[0.5,0.5]}}}},\"collision\":{{}},\"escape\":{{\"params\":{{}},\"rule\":\"fewbody\",\"stop_on_escape\":false}},\"horizon\":{{\"t\":0}},\"integrator\":{{\"regularisation\":\"heggie\",\"stepper\":\"rk4\"}},",
             "\"kernel_variant\":\"physics\",\"links\":{{\"alpha\":{{\"id\":\"sigmoid_alpha\",\"params\":{{}}}},\"beta\":{{\"id\":\"periodic_beta\",\"params\":{{}}}},\"mass\":{{\"id\":\"softmax_tanh\",\"params\":{{\"mu_max\":5}}}},\"momenta\":{{\"id\":\"sigmoid_q\",\"params\":{{\"q_max\":2}}}}}},",
             "\"lock\":{{\"locked\":false,\"z_locked\":[0,0,0,0,0,0,0,0]}},",
             "\"plane\":{{\"q1\":[0,0,0,0,0,0,0,0],\"q2\":[0,0,0,0,0,0,0,0],\"z0\":[0,0,0,0,0,0,0,0]}},",

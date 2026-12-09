@@ -98,7 +98,7 @@ pub mod real {
                         (side, canvas, Some(check))
                     }
                     None => {
-                        let (side, canvas) = open_capture(&Cpu, size)?;
+                        let (side, canvas) = open_capture(&Cpu, size, args.preset)?;
                         // A step that edits the state asks for another field: the side follows the sim key.
                         let side = if follows(&args.steps) {
                             side.following(FieldService::new(Arc::new(Cpu)))
@@ -169,8 +169,16 @@ pub mod real {
     pub fn open_capture(
         backend: &dyn FieldBackend,
         size: [usize; 2],
+        preset: Option<engine::outcome_presets::Preset>,
     ) -> Result<(RealSide, Arc<RealCanvas>), String> {
-        open_at(capture_view(), backend, size)
+        let (mut sim, mut render) = capture_view();
+        if let Some(preset) = preset {
+            for field in preset.edits(&sim) {
+                engine::contract::store::write_sim(&mut sim, field);
+            }
+            render.stain_graph = engine::presets::outcome_t_end().map_err(|e| e.to_string())?;
+        }
+        open_at((sim, render), backend, size)
     }
 
     /// The real side at the state `(sim, render)`, the field of `sim` at `size` samples computed through `backend`,

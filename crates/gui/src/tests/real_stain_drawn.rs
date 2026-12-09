@@ -242,7 +242,7 @@ impl FieldBackend for Counting {
 
 /// The app on the real side over `backend`'s field, on the Stain page.
 pub(super) fn app(backend: &Counting) -> (App<RealSide>, Headless, Arc<RealCanvas>) {
-    let (side, canvas) = open_capture(backend, [4, 4]).expect("the real side");
+    let (side, canvas) = open_capture(backend, [4, 4], None).expect("the real side");
     let (app, h) = on_stain(App::new(side, FORMAT));
     (app, h, canvas)
 }

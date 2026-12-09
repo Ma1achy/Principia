@@ -34,6 +34,7 @@ pub fn sim_of(plane: &Plane) -> SimConfig {
             window: Window::SQUARE,
             id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane: plane.clone(),
         slice: Slice {

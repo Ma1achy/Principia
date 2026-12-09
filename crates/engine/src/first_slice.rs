@@ -33,7 +33,7 @@
 //!
 //! **Domain** (pitfalls §10): a decode and a march from its record, the chart and the window held fixed.
 
-use kernel::chart::{InvariantLE, Latent, ShapeSphere, ThirdBody};
+use kernel::chart::{InvariantLE, Latent, MassSimplex, ShapeSphere, ThirdBody};
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::escape_rule::DefaultRule;
@@ -44,7 +44,7 @@ use kernel::payload::{sd_detail, sd_state, tm_t_end_step, SimStateBase};
 use kernel::regularisation::pairs::DefaultOccupant;
 use kernel::stage::decode::{
     ic_words, sample_with, write_ic, DecodeOut, DecodeVariant, InvariantLEDefaults, LatentDefaults,
-    ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
+    MassSimplexDefaults, ShapeSphereDefaults, ThirdBodyDefaults, UniformChart,
 };
 
 use crate::compute::ComputeError;
@@ -101,6 +101,7 @@ impl<C: SliceChart> Quad<C> {
                 window: self.window,
                 id: self.chart.id(),
                 mapping: Default::default(),
+                lz_star: None,
             },
             plane: self.chart.plane(),
             slice: Slice {
@@ -178,6 +179,28 @@ impl SliceChart for ThirdBody<f32> {
 impl SliceChart for InvariantLE<f32> {
     type Variant = InvariantLEDefaults;
     const NAME: &'static str = "invariant-lz-e";
+
+    fn id(&self) -> ChartId {
+        let i = &self.0;
+        ChartId::InvariantLe {
+            z_cfg: i.z_cfg.map(f64::from),
+            z_mass: i.z_mass.map(f64::from),
+            k_max: f64::from(i.k_max),
+            gamma_k: f64::from(i.gamma_k),
+        }
+    }
+}
+
+impl SliceChart for MassSimplex<f32> {
+    type Variant = MassSimplexDefaults;
+    const NAME: &'static str = "mass-simplex";
+
+    fn id(&self) -> ChartId {
+        ChartId::MassSimplex {
+            nu0: f64::from(self.nu0),
+            eps_m: f64::from(self.eps_m),
+        }
+    }
 }
 
 /// The quad's forward table (R-926 item 6; RQ-766 (a)): the CPU's f64 evaluation at each sample, `decode_only_with`

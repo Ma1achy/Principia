@@ -463,6 +463,564 @@ negative_control!(
     )
 );
 
+/// The named `L ≠ 0` outcome presets (`engine::outcome_presets`).
+mod outcome_presets {
+    use engine::contract::sim_config::{ChartId, SimConfig, Window};
+    use engine::decode_dispatch::decode_held_with;
+    use engine::field::{Marcher, Stored};
+    use engine::outcome_presets::{provenance, Preset, PresetChart, Tally};
+    use kernel::decode::Ic;
+    use kernel::generated::links::Defaults;
+    use kernel::payload::{STATE_COLLISION, STATE_DECODE_FAILED, STATE_ESCAPE, STATE_RUNNING};
+    use validation::negative_control;
+
+    /// `L_z` of `ic`, at f64.
+    fn lz(ic: &Ic<f64>) -> f64 {
+        (0..3)
+            .map(|i| ic.r[i][0] * ic.p[i][1] - ic.r[i][1] * ic.p[i][0])
+            .sum()
+    }
+
+    /// The kinetic energy of `ic`.
+    fn kinetic(ic: &Ic<f64>) -> f64 {
+        (0..3)
+            .map(|i| (ic.p[i][0].powi(2) + ic.p[i][1].powi(2)) / (2.0 * ic.m[i]))
+            .sum()
+    }
+
+    /// The potential of `ic`, `G = 1`.
+    fn potential(ic: &Ic<f64>) -> f64 {
+        [(0, 1), (0, 2), (1, 2)]
+            .iter()
+            .map(|&(i, j)| {
+                let d = (ic.r[i][0] - ic.r[j][0]).hypot(ic.r[i][1] - ic.r[j][1]);
+                -ic.m[i] * ic.m[j] / d
+            })
+            .sum()
+    }
+
+    /// The stored field of `sim` at `n × n`.
+    fn stored(sim: &SimConfig, n: usize) -> Stored {
+        engine::field::stored(sim, [n, n]).expect("a field")
+    }
+
+    /// What a preset is, value by value: the preset's constants are the measured ones, so moving one fires here.
+    /// Criteria, written before the run: each field below equals the literal beside it exactly (all are exact at f32
+    /// except `K_max`, which is `1/(3√3)` rounded to f32 and so is compared to `1e-7` relative).
+    fn check_pins(lz_energy_k_max: f32, simplex_lz: f64) {
+        let PresetChart::LzEnergy(le) = Preset::LzEnergy.chart() else {
+            panic!("the (L_z, E) preset names another chart");
+        };
+        let i = le.0;
+        assert_eq!(i.z_cfg, [0.0, 0.0], "the equilateral shape moved");
+        assert_eq!(i.z_mass, [0.0, 0.0], "the equal masses moved");
+        assert_eq!(i.gamma_k, 1.0, "the energy warp's exponent moved");
+        let want = lz_energy_k_max;
+        assert!(
+            ((i.k_max - want) / want).abs() < 1e-7,
+            "K_max moved off 1/(3√3): {}",
+            i.k_max
+        );
+        assert_eq!(
+            Preset::LzEnergy.lz_star(),
+            None,
+            "the (L_z, E) preset holds L_z"
+        );
+        let PresetChart::MassSimplex(ms) = Preset::RotatingSimplex.chart() else {
+            panic!("the simplex preset names another chart");
+        };
+        assert_eq!((ms.nu0, ms.eps_m), (0.5, 1e-4), "the simplex's shape moved");
+        assert_eq!(
+            Preset::RotatingSimplex.lz_star(),
+            Some(simplex_lz),
+            "L* moved"
+        );
+        for p in Preset::ALL {
+            assert_eq!(p.window(), Window::SQUARE, "{} window moved", p.id());
+            assert_eq!(p.horizon(), 50.0, "{} horizon moved", p.id());
+            assert!(p.stop_on_escape(), "{} no longer stops on escape", p.id());
+            let sim = p.sim();
+            assert_eq!(sim.horizon.t, 50.0);
+            assert_eq!(sim.chart.lz_star, p.lz_star());
+            assert!(sim.escape.stop_on_escape);
+            assert_eq!(
+                sim.escape.rule,
+                engine::contract::sim_config::EscapeRule::Fewbody
+            );
+        }
+        assert!(matches!(
+            Preset::LzEnergy.sim().chart.id,
+            ChartId::InvariantLe { .. }
+        ));
+        assert!(matches!(
+            Preset::RotatingSimplex.sim().chart.id,
+            ChartId::MassSimplex { .. }
+        ));
+    }
+
+    #[test]
+    fn outcome_preset_constants_are_pinned() {
+        check_pins(0.192_450_09, 0.25);
+    }
+
+    negative_control!(
+        outcome_preset_constants_are_pinned,
+        "a held L* moved from the preset's is not the preset's",
+        expected = "L* moved",
+        check_pins(0.192_450_09, 0.5)
+    );
+
+    /// The `(L_z, E)` preset's frozen shape is the equilateral triangle: the decoded potential is `−1/(3√3)` at equal
+    /// masses, and `K_max` is its magnitude, so `E` runs from `U` to 0. Criterion: `|U + K_max| < 1e-6`.
+    fn check_potential(k_max_offset: f32) {
+        let PresetChart::LzEnergy(le) = Preset::LzEnergy.chart() else {
+            panic!("another chart");
+        };
+        let sim = Preset::LzEnergy.sim();
+        let d = decode_held_with::<_, Defaults>(&le, [0.5, 0.5], &sim, None, None).expect("decode");
+        assert!(d.degenerate.is_none(), "the apex pixel decodes degenerate");
+        let u = potential(&d.ic);
+        let k_max = f64::from(le.0.k_max + k_max_offset);
+        assert!(
+            (u + k_max).abs() < 1e-6,
+            "K_max is not |U|: U = {u}, K_max = {k_max}"
+        );
+    }
+
+    #[test]
+    fn lz_energy_potential() {
+        check_potential(0.0);
+    }
+
+    negative_control!(
+        lz_energy_potential,
+        "a K_max off by 1e-3 is not the triangle's |U|",
+        expected = "K_max is not |U|",
+        check_potential(1e-3)
+    );
+
+    /// The landmark of the `(L_z, E)` preset: at `(s, t) = (1, ½)`, on the parabola's edge at `K = |U|/2`, the start is
+    /// the Lagrange circular orbit, `p_i = m_i ω J r_i` with `ω² = M/a³ = 1/(3√3)` (the side `a = √3`); `(0, ½)` is
+    /// the same orbit turned the other way. Criterion: every momentum within `1e-6`. The control point `(1, ¼)` is on
+    /// the same edge but at `K = |U|/4`, a rigid rotation too fast for a circular orbit's `ω`, and must fail.
+    fn check_lagrange_orbit(t: f64) {
+        let PresetChart::LzEnergy(le) = Preset::LzEnergy.chart() else {
+            panic!("another chart");
+        };
+        let sim = Preset::LzEnergy.sim();
+        let w = (1.0 / (3.0 * 3.0_f64.sqrt())).sqrt();
+        for (s, sign) in [(1.0, 1.0), (0.0, -1.0)] {
+            let ic = decode_held_with::<_, Defaults>(&le, [s, t], &sim, None, None)
+                .expect("decode")
+                .ic;
+            for i in 0..3 {
+                let jr = [-ic.r[i][1], ic.r[i][0]];
+                for (k, jrk) in jr.iter().enumerate() {
+                    let want = sign * ic.m[i] * w * jrk;
+                    assert!(
+                        (ic.p[i][k] - want).abs() < 1e-6,
+                        "not the Lagrange circular orbit at (s, t) = ({s}, {t}): body {i}, component {k}: {} against {want}",
+                        ic.p[i][k]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lz_energy_edge_is_the_lagrange_orbit() {
+        check_lagrange_orbit(0.5);
+    }
+
+    negative_control!(
+        lz_energy_edge_is_the_lagrange_orbit,
+        "the edge at a quarter of |U| is a faster rotation than the circular orbit's",
+        expected = "not the Lagrange circular orbit",
+        check_lagrange_orbit(0.25)
+    );
+
+    /// The landmark of the simplex preset: at the Burrau marker (the Burrau masses 5:4:3 over 12, at `ν₀ = ½`) the start is
+    /// the rigid rotation of the 3:4:5 triangle with `L_z = L*` and `K = L*²/2I`, `I = 1`. Criteria: `|L_z − L*| <
+    /// 1e-14` and `|K − L*²/2| < 1e-12` (f64 decode); the control, the hold off, is the rest start, `K = 0`.
+    fn check_marker(hold: bool) {
+        let PresetChart::MassSimplex(ms) = Preset::RotatingSimplex.chart() else {
+            panic!("another chart");
+        };
+        let l = Preset::RotatingSimplex.lz_star().expect("held");
+        let [u, v] = ms.marker();
+        let sim = Preset::RotatingSimplex.sim();
+        let ic = decode_held_with::<_, Defaults>(&ms, [u, v], &sim, None, hold.then_some(l))
+            .expect("decode")
+            .ic;
+        assert!(
+            (lz(&ic) - l).abs() < 1e-14,
+            "the marker's L_z is not L*: {}",
+            lz(&ic)
+        );
+        assert!(
+            (kinetic(&ic) - 0.5 * l * l).abs() < 1e-12,
+            "the marker's K is not L*²/2I: {}",
+            kinetic(&ic)
+        );
+        let masses = ic.m.map(|m| m * 12.0);
+        for (m, want) in masses.iter().zip([5.0, 4.0, 3.0]) {
+            assert!(
+                (m - want).abs() < 2e-3,
+                "the marker's masses are not 5:4:3: {masses:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rotating_simplex_marker_is_the_rigid_rotation() {
+        check_marker(true);
+    }
+
+    negative_control!(
+        rotating_simplex_marker_is_the_rigid_rotation,
+        "with the hold off the marker is the rest start, with no angular momentum",
+        expected = "the marker's L_z is not L*",
+        check_marker(false)
+    );
+
+    /// A preset's command, applied under one history key as the app applies it, gives the preset's key and is one undo:
+    /// the chart, hold, horizon and stop option are the preset's, and one undo returns the key it started from. The
+    /// control leaves the last edit out of the command, so the key is not the preset's.
+    fn check_preset_command(skip_last: bool) {
+        use engine::contract::interface::EngineInterface;
+        use engine::contract::render_state::{
+            Hover, Overlays, Palette, Playhead, RenderState, StainGraph,
+        };
+        use engine::contract::set_field::{Edit, HistoryKey, SetField};
+        use engine::contract::store::StateStore;
+        let start = super::sim_at(50.0);
+        let mut store = StateStore::new(
+            start.clone(),
+            RenderState {
+                stain_graph: StainGraph::new(),
+                overlays: Overlays::default(),
+                hover: Hover::default(),
+                palette: Palette {},
+                playhead: Playhead { t: 0.0 },
+                debug_view: false,
+                time_axis: None,
+            },
+        );
+        let preset = Preset::RotatingSimplex;
+        let mut edits = preset.edits(&start);
+        if skip_last {
+            edits.pop();
+        }
+        let key = HistoryKey(7);
+        for edit in edits {
+            store.set_field_under(
+                SetField {
+                    edit: Edit::Sim(edit),
+                    no_history: false,
+                },
+                key,
+            );
+        }
+        store.end_key(key);
+        let own = preset.sim();
+        let now = store.snapshot().sim;
+        assert!(
+            now.chart == own.chart && now.horizon == own.horizon && now.escape.stop_on_escape,
+            "the command does not give the preset's key"
+        );
+        store.undo();
+        let after = store.snapshot();
+        assert_eq!(
+            (after.sim.chart, after.history.undo_depth),
+            (start.chart, 0),
+            "one undo does not return the key the preset started from"
+        );
+    }
+
+    #[test]
+    fn a_preset_command_is_one_undo() {
+        check_preset_command(false);
+    }
+
+    negative_control!(
+        a_preset_command_is_one_undo,
+        "a command short of its last edit does not give the preset's key",
+        expected = "does not give the preset's key",
+        check_preset_command(true)
+    );
+
+    /// A held `L_z` the f32 uniform cannot carry exactly lands on the field as the f32 the GPU is given: with
+    /// `L* = 0.27`, a sample's `L_z` is `0.27f32` widened (criterion `1e-12`), not `0.27`.
+    fn check_hold_is_the_uniforms_value(expect: f64) {
+        let mut sim = Preset::RotatingSimplex.sim();
+        sim.chart.lz_star = Some(0.27);
+        let marcher = Marcher::new(&sim, [2, 2], false).expect("a field");
+        let held = lz(&marcher.decoded(0).expect("decode").ic);
+        assert!(
+            (held - expect).abs() < 1e-12,
+            "the field's held L_z is not the uniform's value: {held} against {expect}"
+        );
+    }
+
+    #[test]
+    fn the_field_holds_the_uniforms_value() {
+        check_hold_is_the_uniforms_value(f64::from(0.27_f32));
+    }
+
+    negative_control!(
+        the_field_holds_the_uniforms_value,
+        "the f64 0.27 is not the f32 the uniform carries",
+        expected = "not the uniform's value",
+        check_hold_is_the_uniforms_value(0.27)
+    );
+
+    /// The listen job's run starts from the chart the field is computed with: on the simplex preset, the run at a point
+    /// starts from an IC with `L_z = L*` (criterion `1e-12`), the same IC the field's decode gives there. The control
+    /// builds the run from the latent chart's decode of the same point, which has another `L_z`.
+    fn check_listen_follows_the_chart(latent_decode: bool) {
+        use engine::inspector::sonify::Run;
+        let sim = Preset::RotatingSimplex.sim();
+        let l = sim.chart.lz_star.expect("held");
+        let at = [0.37, 0.52];
+        let run = if latent_decode {
+            let uv = sim.chart.window.at(at[0], at[1]);
+            let out = engine::decode_dispatch::decode_only::<kernel::chart::Latent<f32>, Defaults>(
+                &engine::field::latent(&sim),
+                uv,
+                &sim,
+            )
+            .expect("decode");
+            Run::of_ic(&out.ic, &sim).expect("run")
+        } else {
+            Run::at(&sim, at).expect("run")
+        };
+        let from_run: f64 = (0..3)
+            .map(|i| run.m[i] * (run.r[0][i][0] * run.v[0][i][1] - run.r[0][i][1] * run.v[0][i][0]))
+            .sum();
+        assert!(
+            (from_run - l).abs() < 1e-12,
+            "the listen run's L_z is not L*: {from_run} against {l}"
+        );
+    }
+
+    #[test]
+    fn the_listen_run_follows_the_chart() {
+        check_listen_follows_the_chart(false);
+    }
+
+    negative_control!(
+        the_listen_run_follows_the_chart,
+        "a run built from the latent chart's decode of the same point has another L_z",
+        expected = "the listen run's L_z is not L*",
+        check_listen_follows_the_chart(true)
+    );
+
+    /// The held `L_z` reaches the field through the sim key: every sample the field decodes for the simplex preset has
+    /// `L_z = L*` (criterion `1e-14` in f64), and the same key with the hold removed decodes at rest. A key that holds
+    /// `L_z` on the `(L_z, E)` chart, where `L_z` is an axis, is refused when the field is made.
+    fn check_hold_reaches_the_field(drop_hold: bool) {
+        let mut sim = Preset::RotatingSimplex.sim();
+        let l = sim.chart.lz_star.expect("held");
+        if drop_hold {
+            sim.chart.lz_star = None;
+        }
+        let marcher = Marcher::new(&sim, [6, 6], false).expect("a field");
+        for i in 0..36 {
+            let ic = marcher.decoded(i).expect("decode").ic;
+            assert!(
+                (lz(&ic) - l).abs() < 1e-14,
+                "the field's sample {i} does not carry the held L_z: {}",
+                lz(&ic)
+            );
+        }
+    }
+
+    #[test]
+    fn the_held_lz_reaches_the_field() {
+        check_hold_reaches_the_field(false);
+        let mut axis = Preset::LzEnergy.sim();
+        axis.chart.lz_star = Some(0.1);
+        let refused = Marcher::new(&axis, [2, 2], false).err().expect("refused");
+        assert!(
+            refused.to_string().contains("L_z as an axis"),
+            "the refusal does not name the axis: {refused}"
+        );
+    }
+
+    negative_control!(
+        the_held_lz_reaches_the_field,
+        "a key with the hold removed decodes at rest, with no angular momentum",
+        expected = "does not carry the held L_z",
+        check_hold_reaches_the_field(true)
+    );
+
+    /// What each preset's field shows at `n × n`. Criteria, written before the run: no sample is `decode_failed`; at
+    /// most 10 % are `running` at the horizon, so the cap does not decide the picture; each of the three bodies
+    /// escapes in at least one sample; some samples collide; and with the stop option on the escapers' `t_end` takes at
+    /// least 8 distinct values, where with it off every escaper of a live label that held to the horizon has
+    /// `t_end = T`, a flat layer. The numbers are printed.
+    fn check_field(preset: Preset, n: usize, stop: bool) {
+        let mut sim = preset.sim();
+        sim.escape.stop_on_escape = stop;
+        let st = stored(&sim, n);
+        let tally = Tally::of(&st.field);
+        let mut bodies = [0usize; 3];
+        let mut collisions = 0;
+        let mut ends = std::collections::BTreeSet::new();
+        for (o, r) in st.field.outcomes.iter().zip(&st.records) {
+            assert_ne!(o.state, STATE_DECODE_FAILED, "a sample failed to decode");
+            if o.state == STATE_COLLISION {
+                collisions += 1;
+            }
+            if o.state == STATE_ESCAPE && o.detail < 3 {
+                bodies[o.detail as usize] += 1;
+                ends.insert(r.read(&st.read).t_end_step);
+            }
+        }
+        eprintln!(
+            "{} stop={stop} {n}x{n}: running {}, escapers by body {bodies:?}, collisions {collisions}, distinct escaper t_end {}",
+            preset.id(),
+            tally.running,
+            ends.len()
+        );
+        assert!(
+            tally.running * 10 <= tally.samples,
+            "over a tenth of the samples are still running at the horizon"
+        );
+        assert!(
+            bodies.iter().all(|b| *b > 0),
+            "a body never escapes: {bodies:?}"
+        );
+        assert!(collisions > 0, "no sample collides");
+        assert!(
+            st.field.outcomes.iter().all(|o| o.state != STATE_RUNNING),
+            "a sample is running"
+        );
+        assert!(
+            ends.len() >= 8,
+            "the escapers' t_end layer is flat: {} distinct values",
+            ends.len()
+        );
+    }
+
+    #[test]
+    fn the_presets_show_outcome_escaper_and_t_end() {
+        check_field(Preset::LzEnergy, 12, true);
+        check_field(Preset::RotatingSimplex, 20, true);
+    }
+
+    negative_control!(
+        the_presets_show_outcome_escaper_and_t_end,
+        "with the stop option off the escapers' t_end is the horizon, a flat layer",
+        expected = "the escapers' t_end layer is flat",
+        check_field(Preset::LzEnergy, 12, false)
+    );
+
+    /// The provenance is the live key's: a rule, a horizon or a stop option changed on the key changes the text.
+    /// Criteria: the text names the key's horizon, Fewbody's tolerance `δ`, the window mark, the hold and the chart's
+    /// parameters, and for a changed key the changed value.
+    fn check_provenance(horizon: f64) {
+        let preset = Preset::RotatingSimplex;
+        let mut sim = preset.sim();
+        sim.horizon.t = 25.0;
+        let lines = provenance(
+            preset,
+            &sim,
+            Some(Tally {
+                samples: 400,
+                running: 4,
+            }),
+        )
+        .join("\n");
+        let shown = engine::outcome_presets::provenance(
+            preset,
+            &{
+                let mut s = sim.clone();
+                s.horizon.t = horizon;
+                s
+            },
+            None,
+        )
+        .join("\n");
+        assert!(
+            shown.contains("T = 25"),
+            "the provenance does not state the key's horizon"
+        );
+        for needle in [
+            "Fewbody (Fregeau et al. 2004 §3.3.5)",
+            "δ = 0.00001",
+            "L_z = 0.25",
+            "ν₀ = 0.5",
+            "running at T: 4 of 400 samples (1.00 %)",
+            "the first label stops the march and stays",
+        ] {
+            assert!(
+                lines.contains(needle),
+                "the provenance lacks {needle:?}:\n{lines}"
+            );
+        }
+        sim.escape.stop_on_escape = false;
+        assert!(
+            provenance(preset, &sim, None)
+                .join("\n")
+                .contains("an escaper's t_end is T"),
+            "the provenance does not follow the stop option"
+        );
+    }
+
+    /// The held line is the key's: a hold edited on the key, or taken off, changes the text, and the chart line names
+    /// the key's own parameters. Criteria: with `L_z = 0.5` the text says `L_z = 0.5` and never `0.25`; with no hold it
+    /// says the start is released from rest; a key naming another `ν₀` is shown with that `ν₀`.
+    fn check_held_follows_key(edit: bool) {
+        let preset = Preset::RotatingSimplex;
+        let mut sim = preset.sim();
+        if edit {
+            sim.chart.lz_star = Some(0.5);
+        }
+        let text = provenance(preset, &sim, None).join("\n");
+        assert!(
+            text.contains("held: L_z = 0.5") && !text.contains("0.25"),
+            "the provenance does not follow the key's held L_z:\n{text}"
+        );
+        if edit {
+            sim.chart.lz_star = None;
+            sim.chart.id = ChartId::MassSimplex {
+                nu0: 0.3,
+                eps_m: 1e-4,
+            };
+        }
+        let text = provenance(preset, &sim, None).join("\n");
+        assert!(
+            text.contains("held: none; released from rest") && text.contains("ν₀ = 0.3"),
+            "the provenance does not follow the key's chart:\n{text}"
+        );
+    }
+
+    #[test]
+    fn the_provenance_follows_the_held_value() {
+        check_held_follows_key(true);
+    }
+
+    negative_control!(
+        the_provenance_follows_the_held_value,
+        "a key left at the preset's own hold is shown with the preset's value",
+        expected = "does not follow the key's held L_z",
+        check_held_follows_key(false)
+    );
+
+    #[test]
+    fn the_provenance_is_the_live_key() {
+        check_provenance(25.0);
+    }
+
+    negative_control!(
+        the_provenance_is_the_live_key,
+        "a provenance read from the preset's own horizon does not state the key's",
+        expected = "does not state the key's horizon",
+        check_provenance(50.0)
+    );
+}
+
 // ----- the free-fall plane: the live field decoding the third-body chart -----
 //
 // **Criteria, written before the first run.**

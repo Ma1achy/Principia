@@ -68,7 +68,7 @@ fn combine(ctx: Ctx) -> vec3<f32> {
 ";
 
 fn app() -> (App<RealSide>, Headless, std::sync::Arc<RealCanvas>) {
-    let (side, canvas) = open_capture(&Cpu, SIZE).expect("the real side");
+    let (side, canvas) = open_capture(&Cpu, SIZE, None).expect("the real side");
     let (app, h) = on_stain(App::new(side, crate::capture::FORMAT));
     (app, h, canvas)
 }

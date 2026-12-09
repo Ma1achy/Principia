@@ -76,6 +76,7 @@ pub fn payload(shader: Option<&str>) -> Result<Payload, String> {
             },
             id: Default::default(),
             mapping: Default::default(),
+            lz_star: None,
         },
         plane: Plane {
             z0: [0.25, -0.5, 0.125, -0.25, 0.375, 0.0625, -0.75, 0.5],
