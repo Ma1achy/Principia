@@ -187,7 +187,7 @@ fuzz: a control that mutates `edge_view` itself (feed it the wrong point).
 - Two types named `Latent` (`chart/latent.rs` the chart, `decode/latent.rs` the control vector); rename the vector.
   Three functions called `place` in kernel charts; three `Refusal` types; two `validate`/`resolve` entry points in
   `chart_authoring`; `edge/unfold.rs:~51` uses `.sqrt()` where its neighbours use `libm` (correctly rounded, so fine).
-- `edge/mod.rs:134 inside()` exists but `resolve.rs:75,193`, `computed_axes/mod.rs:457`, `chart_exposed`-style code re-write `(0.0..=1.0).contains`.
+- `edge/mod.rs:134 inside()` exists but `resolve.rs:75,193`, `computed_axes/mod.rs:457` re-write `(0.0..=1.0).contains`.
 - `kernel` `controls` feature adds public fields to `lock_solve::Spec` and `warp.rs` (`lock_solve.rs:166-193`, `warp.rs:35-46`):
   intentional (`Spec::new` mitigates), safe while both stay off the SPIR-V build.
 - Dead-looking but fine: `variant_none_*` features are consumed by `stage/survey_variants.rs`.
