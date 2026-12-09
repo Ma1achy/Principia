@@ -23,6 +23,11 @@ if (typeof window === 'undefined') {
 
     self.addEventListener("fetch", function (event) {
         const r = event.request;
+        // Only the documents and the workers' scripts carry the isolation headers; every other file is the network's own,
+        // not re-streamed through this worker (a 19 MB module re-wrapped here is what WebKit failed to load).
+        if (r.mode !== "navigate" && r.destination !== "worker" && r.destination !== "sharedworker") {
+            return;
+        }
         if (r.cache === "only-if-cached" && r.mode !== "same-origin") {
             return;
         }
