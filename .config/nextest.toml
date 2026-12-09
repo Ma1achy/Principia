@@ -1,17 +1,17 @@
 # Wrapper scripts are experimental in nextest 0.9.146, the version CI pins: the queue's tests' PID namespaces, below.
 experimental = ["wrapper-scripts"]
 
-# cargo-nextest's configuration: CI and the documented local run test through nextest (R-231, REQ-VAL-165).
+# cargo-nextest's configuration: CI and the documented local run test through nextest.
 #
 # nextest runs each test in a process of its own, and tests from every binary at once. A cargo run into the
 # workspace's own target directory replaces the binaries uplifted there (`CARGO_BIN_EXE_xtask`, `child_body`, `gate`)
-# even when nothing is rebuilt, while other tests spawn them (REQ-VAL-164). Under `cargo test` those runs were kept
+# even when nothing is rebuilt, while other tests spawn them. Under `cargo test` those runs were kept
 # apart by in-process locks (`WORKSPACE_TARGET` in xtask's `tests/controls.rs`, `WORKSPACE_RUN` in validation's
 # `tests/expected_message.rs`) and by test binaries running one after another; here each test that runs cargo, or an
 # xtask command that runs cargo, on the workspace's own target directory takes every test thread, so it runs alone.
-# Among them is the alias test (TASK-M0-01), whose `cargo xtask` is `cargo run -p xtask` and whose `cargo xtask ci
+# Among them is the alias test, whose `cargo xtask` is `cargo run -p xtask` and whose `cargo xtask ci
 # --list` reuses the workspace's `--features controls` build: in a target directory of its own, cold in every run, that
-# build alone outlasted the 600 s timer on its child (R-214; gate.yml run 38598243202, 699 s). Applied per R-369.
+# build alone outlasts the 600 s timer on its child (about 700 s).
 [[profile.default.overrides]]
 filter = """
     (binary_id(=validation::expected_message) & test(/^expected_message::workspace_doctests::/))
@@ -22,18 +22,17 @@ filter = """
 threads-required = "num-test-threads"
 
 # The xtask tests that run cargo, and a full golden run through it, without taking every test thread (but for `xtask ci
-# --list`, which the next override also gives every one): `xtask ci --list` (TASK-M0-06), which builds the workspace's
-# tests with `--features controls`; the `ci` golden runner (TASK-M0-06);
-# `xtask ci` against the stand-in cargo, whose golden step renders every harness case through the real one (TASK-M0-22);
-# and `xtask golden m1-outcome` through a wrapper of the real cargo (the golden harness's CI check,
-# `qa_ops_golden_harness_ci`). On a cold target, as in a `ci` shard run from the archive, side by side they share the
-# test threads' CPUs and cargo's build lock, and the listing's build outlasts the test's 600 s timer on its xtask child
-# (PR #179). In the group `xtask-cargo` they run one at a time, beside the other tests. The `ci` profile inherits this
+# --list`, which the next override also gives every one): `xtask ci --list`, which builds the workspace's
+# tests with `--features controls`; the `ci` golden runner;
+# `xtask ci` against the stand-in cargo, whose golden step renders every harness case through the real one;
+# and `xtask golden m1-outcome` through a wrapper of the real cargo (the golden harness's CI check). On a cold target, as
+# in a `ci` shard run from the archive, side by side they share the
+# test threads' CPUs and cargo's build lock, and the listing's build outlasts the test's 600 s timer on its xtask child.
+# In the group `xtask-cargo` they run one at a time, beside the other tests. The `ci` profile inherits this
 # override; the `ci-workspace` profile, which inherits it too, selects only `xtask ci --list`'s test, and `gpu-kernel`
-# none of them. Applied per R-369.
-# `xtask screenshot --all` (TASK-M0-20) joins them: its `gui` suites run gui's capture mode through `cargo run -p gui
+# none of them.
+# `xtask screenshot --all` joins them: its `gui` suites run gui's capture mode through `cargo run -p gui
 # --features mock` on the workspace's target, building there and taking its build lock, with no timer of its own.
-# Applied per R-369.
 [[profile.default.overrides]]
 filter = """
     (binary_id(=xtask::golden) & test(=list::ci_list_lists_golden_cases_without_a_device))
@@ -44,21 +43,18 @@ test-group = "xtask-cargo"
 
 # `xtask ci --list` in that group also takes every test thread, so it runs alone. In a `ci` shard, where it no longer
 # runs (`ci-workspace`, below), it was a cold build of nearly every test target, whose time follows the runner's speed:
-# slow runners took 553-600 s against the 600 s limit on its xtask child (R-214), with the shard's 3 other test threads
+# slow runners took 553-600 s against the 600 s limit on its xtask child, with the shard's 3 other test threads
 # running beside it. On any other cold target it still is. nextest takes each setting from
-# the first override that matches and sets it, so the test keeps its group from the override above, and this override
-# stays after that one, whose filter the negative controls in `qa_ops_nextest_cargo_group` edit at the binary's first
-# mention. Applied per R-369.
+# the first override that matches and sets it, so the test keeps its group from the override above.
 [[profile.default.overrides]]
 filter = "binary_id(=xtask::golden) & test(=list::ci_list_lists_golden_cases_without_a_device)"
 threads-required = "num-test-threads"
 
-# The tests that exercise TASK-M2-26's own source run first in any run that selects them, ahead of their packages'
-# slower tests. A run's result is unchanged: priority only orders the schedule. It is for the mutants gate (R-302;
-# REQ-VAL-149, R-376): a mutant runs its package's tests in the name order until one fails (`.cargo/mutants.toml`), so a
+# The preset round-trip tests and the fragment snippets' check run first in any run that selects them, ahead of their
+# packages' slower tests. A run's result is unchanged: priority only orders the schedule. It is for the mutants gate: a
+# mutant runs its package's tests in the name order until one fails (`.cargo/mutants.toml`), so a
 # mutant only `roundtrip_preset` catches sat behind about 500 s of render's tests and 1300 s of validation's, for each
-# of 142 mutants, and 8 shards of 300 min could not hold them (run 41098815668: 103 of 714 never ran). These tests
-# themselves take under a minute. Applied per R-369.
+# mutant, more than 8 shards of 300 min could hold. These tests themselves take under a minute.
 [[profile.default.overrides]]
 filter = """
     (binary_id(=render::cpu) & test(/^roundtrip_preset::/))
@@ -67,14 +63,14 @@ filter = """
 """
 priority = 50
 
-# The job queue's live tests (R-658) start runners and jobs in process groups of their own. A hung one is ended by this
+# The job queue's live tests start runners and jobs in process groups of their own. A hung one is ended by this
 # timer rather than holding a test thread: `slow-timeout` 120 s, ended at the third period, past their 45 s per xtask
-# call. The `ci` profile inherits this override. Applied per R-369.
+# call. The `ci` profile inherits this override.
 #
 # `priority`: they run before the rest of xtask's tests. They take about 1 min of a 25-60 min package; a mutant of the
 # queue fails one of them and stops the run there (`--max-fail=1:immediate`, `.cargo/mutants.toml`), and in nextest's
-# default order 264 tests, cargo builds among them, ran first: 7.5 min per caught mutant, 368 mutants, every shard cut
-# off at 300 min (run 41195456800). The tests run are the same, and a survivor still runs every one. Applied per R-369.
+# default order 264 tests, cargo builds among them, ran first: 7.5 min per caught mutant, enough to cut every shard off
+# at 300 min. The tests run are the same, and a survivor still runs every one.
 [[profile.default.overrides]]
 filter = "binary_id(=xtask::jobq)"
 slow-timeout = { period = "120s", terminate-after = 3 }
@@ -87,19 +83,14 @@ priority = 100
 filter = "binary_id(=gui)"
 slow-timeout = { period = "120s", terminate-after = 8 }
 
-# The tests that catch the mutants of TASK-M3-05's source run first, ahead of the slow GPU suites. It is for the mutants
-# gate again (R-302; REQ-VAL-149, R-376): a mutant runs its package's tests in priority and then name order until one
-# fails, and `--max-fail=1:immediate` (`.cargo/mutants.toml`) stops the run there at once. On PR #360 (run 42131013368,
-# 661 of its 676 mutants reported) the catching test took about 0.01 s and started some 350 s in, behind
-# `agreement_preset_gpu` and `codegen_selftest`, 63% of the test time spent before a catch in validation, and two
-# mutants caught by `look_*` waited 2750 s; three of the eight shards stood cut at 300 min in its last attempt, and
-# six were cut in one attempt or another. The tests named here take 163 s of test time in all. On the same tree and
-# shards, run 42268889165: the 323 mutants with a reference came out the same, mutant for mutant, and the caught ones'
-# test time fell from 1067 min to 34.
-# It is `test()`, not `binary_id()`: nextest refuses a config whose `binary_id()` matches no binary, on every run, and
-# most of these binaries came with that PR.
-# Only the schedule changes: the same tests, under the same limits, and a survivor still runs every one. Owner-approved
-# 6 Nov 2026, outside the rulings report.
+# The tests that catch the mutants of the projection, drift, golden-scene and colour-look sources run first, ahead of
+# the slow GPU suites. It is for the mutants gate again: a mutant runs its package's tests in priority and then name
+# order until one fails, and `--max-fail=1:immediate` (`.cargo/mutants.toml`) stops the run there at once. In name order
+# the catching test took about 0.01 s and started some 350 s in, behind `agreement_preset_gpu` and `codegen_selftest`,
+# and mutants caught by `look_*` waited 2750 s, so shards were cut at 300 min. The tests named here take 163 s of test
+# time in all; with them first, the caught mutants' test time fell from 1067 min to 34, the results unchanged.
+# It is `test()`, not `binary_id()`: nextest refuses a config whose `binary_id()` matches no binary, on every run.
+# Only the schedule changes: the same tests, under the same limits, and a survivor still runs every one.
 [[profile.default.overrides]]
 filter = """
     test(/^([a-z0-9_]+::)*projection_parity_/)
@@ -114,11 +105,10 @@ filter = """
 """
 priority = 75
 
-# The tests that catch the mutants of TASK-M4-27's source run first, ahead of their packages' slower tests. It is for
-# the mutants gate again (R-302; REQ-VAL-149, R-376): the diff has 1895 mutants, 1332 of them in
-# `validation::cross_backend`, whose every test takes under 7 s, while a survivor of its builders took 25-47 min (run
-# 42342356065, all 8 shards cut at 300 min). Only the schedule changes: the same tests, under the same limits, and a
-# survivor still runs every one. Applied per R-369.
+# The tests that catch the mutants of the cross-backend record and the read-back's branch run first, ahead of their
+# packages' slower tests. It is for the mutants gate again: `validation::cross_backend` holds most of the mutants, and
+# every test here takes under 7 s, while a survivor of its builders took 25-47 min, enough to cut every shard at 300
+# min. Only the schedule changes: the same tests, under the same limits, and a survivor still runs every one.
 [[profile.default.overrides]]
 filter = """
     (binary_id(=validation::cross_backend_cpu) & test(/^cross_backend(_inputs)?::/))
@@ -127,11 +117,11 @@ filter = """
 priority = 80
 
 # The march's loop-bound test runs first in kernel's package, ahead of every test that marches. It is for the mutants
-# gate again (R-302; REQ-VAL-149, R-376): a mutant of the wrapper's loop condition (`&&` to `||`) makes every march with
-# a cadence that is never done run on without end, and TASK-M3-11's local run recorded both such mutants as timeouts
+# gate again: a mutant of the wrapper's loop condition (`&&` to `||`) makes every march with
+# a cadence that is never done run on without end, so such mutants show up as timeouts
 # after 1400 s. This test marches only under a cadence that panics at the first macro-step past the march's end, so it
 # fails within a second, and `--max-fail=1:immediate` (`.cargo/mutants.toml`) stops the run there. Only the schedule
-# changes. `test()`, not `binary_id()`, as above. Applied per R-369.
+# changes. `test()`, not `binary_id()`, as above.
 [[profile.default.overrides]]
 filter = "test(=march_loop_bound)"
 priority = 90
@@ -139,7 +129,7 @@ priority = 90
 # Each of the job queue's test processes in a PID namespace of its own during a mutants run (`scripts/contain.sh test`;
 # a pass-through unless the run sets PRIN_TEST_PIDNS): nothing a mutant of the queue starts outlives its test, and nothing
 # it signals is outside it. `within-wrapper`: the memory cap, the target runner `.cargo/mutants.toml` sets, stays around
-# the test. Applied per R-369.
+# the test.
 [scripts.wrapper.queue-pidns]
 command = { command-line = "scripts/contain.sh test", relative-to = "workspace-root" }
 target-runner = "within-wrapper"
@@ -151,33 +141,32 @@ run-wrapper = "queue-pidns"
 [test-groups]
 xtask-cargo = { max-threads = 1 }
 
-# The CI split (R-325, REQ-SYS-076): the tests that need the built kernel, `target/spirv/kernel.spv` and `kernel.wgsl`,
+# The CI split: the tests that need the built kernel, `target/spirv/kernel.spv` and `kernel.wgsl`,
 # which `cargo xtask build-kernel` writes, run in CI's `gpu-kernel` job under the `gpu-kernel` profile, the codegen
-# self-test (TASK-M0-15), the bring-up mode's GPU readback (TASK-M1-11, RQ-222) and the decode stage's and its gate's
-# GPU tests (`engine`'s `decode_stage_gpu`, validation's `decode_f32_eps_gpu`, TASK-M2-06),
-# canonicalisation's (`engine`'s `canon_gpu`, TASK-M2-07 and
-# TASK-M2-47), the invariant-momentum construction's
-# (`engine`'s `invariant_gpu`, TASK-M2-09), the invariant charts' gradient gate's (validation's
-# `invariant_gradient_gpu`, TASK-M2-12) and encode's (`engine`'s `encode_gpu`, TASK-M2-15) among
-# them, the per-pixel mass decode's (`engine`'s `per_pixel_mass_gpu`, TASK-M2-13) and decoder test 12 across backends
-# (`engine`'s `decode_cross_backend`, TASK-M2-24), the lock's locked-against-free render
-# (`engine`'s `lock_gpu`, TASK-M2-23), the kernel's own f32 `atan2` as the backend compiles it (`engine`'s `arctan_gpu`,
-# RQ-628), the read-back's dispatchers and the cross-backend record (`engine`'s `branch_read_gpu`, validation's
+# self-test, the bring-up mode's GPU readback and the decode stage's and its gate's
+# GPU tests (`engine`'s `decode_stage_gpu`, validation's `decode_f32_eps_gpu`),
+# canonicalisation's (`engine`'s `canon_gpu`), the invariant-momentum construction's
+# (`engine`'s `invariant_gpu`), the invariant charts' gradient gate's (validation's
+# `invariant_gradient_gpu`) and encode's (`engine`'s `encode_gpu`) among
+# them, the per-pixel mass decode's (`engine`'s `per_pixel_mass_gpu`) and decoder test 12 across backends
+# (`engine`'s `decode_cross_backend`), the lock's locked-against-free render
+# (`engine`'s `lock_gpu`), the kernel's own f32 `atan2` as the backend compiles it (`engine`'s `arctan_gpu`),
+# the read-back's dispatchers and the cross-backend record (`engine`'s `branch_read_gpu`, validation's
 # `cross_backend_gpu`), the first slice's GPU arm (`engine`'s `first_slice_gpu`), and the
 # flat grid's survey and its dispatch shape, read off `survey.wgsl` (`engine`'s `flat_grid_gpu` and `flat_grid`), the
 # chunked survey against the one dispatch (`engine`'s `chunked_march_gpu`, validation's `loop_shape`), and the
 # agreement preset's against the decode stage (validation's
 # `agreement_preset_gpu`) and the fragment snippets' check against the kernel's translation
-# (xtask's `fragment_wgsl`, TASK-M2-25) and the decode hold's place in it (xtask's `hold_gated`); the xtask tests
-# that run cargo on the workspace's own target directory, and validation's `workspace_doctests` tests, run in the `ci-workspace`
-# job under the `ci-workspace` profile (R-372, REQ-SYS-078; below); every other test runs in the `ci` job under the `ci`
+# (xtask's `fragment_wgsl`) and the decode hold's place in it (xtask's `hold_gated`); the xtask tests
+# that run cargo on the workspace's own target directory, and validation's `workspace_doctests` tests, run in the
+# `ci-workspace` job under the `ci-workspace` profile (below); every other test runs in the `ci` job under the `ci`
 # profile. Each CI step names its profile in NEXTEST_PROFILE. The three filters are disjoint and together select every
-# test, so the jobs run every test once, as
-# `xtask/tests/nextest.rs` checks. Locally, the default profile runs them all. The `ci` job runs its profile as 4
-# parallel shards, each with `--partition hash:<k>/4`, which together run every test the profile selects, once (R-336,
-# R-366, REQ-SYS-077); `xtask/tests/nextest.rs` lists each shard. Each of the three runs every test it selects whatever
-# another one did (`fail-fast = false`): on a push to `main` they are the per-merge tier's product suite, which a failing
-# process test must never leave part-run (R-909; `.github/scripts/ci_per_merge.py`).
+# test, so the jobs run every test once; a test added to one list must stay out of the other two (`ci` names the others'
+# binaries in its `not`). Locally, the default profile runs them all. The `ci` job runs its profile as 4
+# parallel shards, each with `--partition hash:<k>/4`, which together run every test the profile selects, once. Each of
+# the three runs every test it selects whatever another one did (`fail-fast = false`): on a push to `main` they are the
+# per-merge tier's product suite, which a failing process test must never leave part-run
+# (`.github/scripts/ci_per_merge.py`).
 [profile.ci]
 default-filter = """
     not (
@@ -204,15 +193,14 @@ filter = "binary_id(=engine::builtin_trig_gpu)"
 success-output = "immediate"
 
 # The tests that run cargo on the workspace's own target directory from xtask (the override above), among them the
-# screenshot runner's `gui` surface tests, which run gui's capture mode through `cargo run` (RQ-252), which CI's
-# `ci-workspace` job runs on a build of its own, beside the `ci` shards (R-372, REQ-SYS-078): the shards run from an
+# screenshot runner's `gui` surface tests, which run gui's capture mode through `cargo run`, which CI's
+# `ci-workspace` job runs on a build of its own, beside the `ci` shards: the shards run from an
 # archive, which carries no cargo build state, so in a shard each would rebuild the workspace while holding every
-# test thread. Validation's `workspace_doctests` tests join them: it runs `cargo test --doc` and `cargo tree` on the workspace; when
-# it still listed the workspace with `--features controls` (until R-909), in a `ci` shard that rebuild left `ci (4)`
-# 13 MiB free on a 72 GB runner (run 41756812074). It is not in xtask, so each job that runs
+# test thread. Validation's `workspace_doctests` tests join them: it runs `cargo test --doc` and `cargo tree` on the
+# workspace. It is not in xtask, so each job that runs
 # this profile has a step that names validation. `xtask ci --list`'s test in `xtask/tests/golden.rs` joins them, that one
 # test, as its binary's others build nothing: the same listing in a `ci` shard took `ci (3)`'s `target/debug/deps` from
-# 17 GB to 42 GB (run 41775231980). Applied per R-369.
+# 17 GB to 42 GB.
 [profile.ci-workspace]
 fail-fast = false
 default-filter = """
@@ -239,17 +227,16 @@ default-filter = """
 filter = "binary_id(=validation::gpu_kernel) & test(/^tier_n_gpu::/)"
 success-output = "immediate"
 
-# Decoder test 12's measurements on lavapipe (TASK-M2-24, physics review F3): `decode_cross_backend_continuous` prints
+# Decoder test 12's measurements on lavapipe: `decode_cross_backend_continuous` prints
 # each domain's worst difference against f64 and against the native f32 decode, and the gpu-kernel job shows it on
-# success, so REQ-DEC-043's proposal record (`validation::decode_f32_eps`) can cite the backend's numbers. Applied per
-# R-369.
+# success, so the proposal record in `validation::decode_f32_eps` can cite the backend's numbers.
 [[profile.gpu-kernel.overrides]]
 filter = "binary_id(=engine::gpu_kernel) & test(=decode_cross_backend::decode_cross_backend_continuous)"
 success-output = "immediate"
 
-# The same for `cross_backend_charts::gpu_canon_turn` (`engine/tests/decode_cross_backend.rs`), which prints `C`'s worst against f64
-# on the job's backend: REQ-DEC-043's record cites lavapipe's value for that domain too (physics review 5599301723 F1).
-# It changes only what is shown; the test and its filter are as before. Applied per R-369.
+# The same for `cross_backend_charts::gpu_canon_turn` (`engine/tests/decode_cross_backend.rs`), which prints `C`'s worst
+# against f64 on the job's backend: the same record cites lavapipe's value for that domain too. It changes only what is
+# shown.
 [[profile.gpu-kernel.overrides]]
 filter = "binary_id(=engine::gpu_kernel) & test(=decode_cross_backend::cross_backend_charts::gpu_canon_turn)"
 success-output = "immediate"
@@ -260,9 +247,8 @@ success-output = "immediate"
 filter = "binary_id(=engine::gpu_kernel) & test(/^flat_grid_gpu::/)"
 success-output = "immediate"
 
-# The kernel's own f32 `atan2` on the job's backend (RQ-628): `arctan_gpu_is_cpu` prints the GPU's accuracy against f64
-# `atan2` on each sweep, shown on success, so lavapipe's run records it. It changes only what is shown. Applied per
-# R-369.
+# The kernel's own f32 `atan2` on the job's backend: `arctan_gpu_is_cpu` prints the GPU's accuracy against f64
+# `atan2` on each sweep, shown on success, so lavapipe's run records it. It changes only what is shown.
 [[profile.gpu-kernel.overrides]]
 filter = "binary_id(=engine::gpu_kernel) & test(=arctan_gpu::arctan_gpu_is_cpu)"
 success-output = "immediate"
@@ -290,17 +276,16 @@ success-output = "immediate"
 filter = "binary_id(=validation::gpu_kernel) & test(/^(parity_harness_gpu|tier_l_gpu)::/)"
 success-output = "immediate"
 
-# The Windows runner's `win-vulkan` (`.github/workflows/win-gpu.yml`, TASK-M0-88). Twelve tests are reported there, not
-# asserted, on the RTX 2080 SUPER, a driver other than CI's Metal and lavapipe: the compute fast-math probe's (R-694: "On
-# any other driver it is reported"), the near-tie golden cases' (R-695: "elsewhere reported, not compared to pass"),
+# The Windows runner's `win-vulkan` (`.github/workflows/win-gpu.yml`). Twelve tests are reported there, not
+# asserted, on the RTX 2080 SUPER, a driver other than CI's Metal and lavapipe: the compute fast-math probe's, the
+# near-tie golden cases' (held only on CI's backends, elsewhere reported),
 # `compute_fast_math_header_is_the_dispatch`, which reads the driver off the measured list on this card, and
 # `build_kernel_runs_in_ci`, not a GPU test, which runs the real `xtask ci` and which the hosted gpu-kernel
 # job runs. `win-asserted` is every test but those twelve, for the job's asserting steps; `win-reported` is those twelve
 # alone, for its reporting steps, whose result never fails the job. Each step names its packages and a name filter or
-# target besides, which the default filter narrows. The two lists are the same twelve names, which
-# `xtask/tests/ci_self_hosted.rs` checks. TASK-M4-30 and TASK-M4-31 scope the first two groups in the code; when they
-# land, the tests their scoping makes pass go back to asserting. The hosted gpu-metal and gpu-lavapipe jobs assert all of
-# them. The orchestrator's call, logged in `plan/DECISIONS-LOG.md` (TASK-M0-88).
+# target besides, which the default filter narrows. The two lists must hold the same twelve names. When the header
+# records "Off" only for measured drivers and the near-tie cases are scoped to CI's backends in the code, the tests that
+# scoping makes pass go back to asserting. The hosted gpu-metal and gpu-lavapipe jobs assert all of them.
 [profile.win-asserted]
 fail-fast = false
 default-filter = """
@@ -397,11 +382,10 @@ success-output = "immediate"
 filter = "binary_id(=engine::gpu_kernel) & test(=region_d_variant_gpu::region_d_variant_gpu)"
 success-output = "immediate"
 
-# The GPU smoke set (R-909, the owner's CI model, item 1: "lavapipe GPU smoke set; Metal smoke set on
-# GPU-path PRs"): one fast test of each GPU stage of the in-depth GPU tests, which `ci.yml`'s `gpu-lavapipe` runs on
+# The GPU smoke set: one fast test of each GPU stage of the in-depth GPU tests, which `ci.yml`'s `gpu-lavapipe` runs on
 # lavapipe and `gpu-metal` on Metal, each after `cargo xtask build-kernel`, on a pull request with a GPU-path file
-# (`scripts/ci_changes.sh`'s `gpu`). Each is its stage's fastest test that dispatches the stage on the GPU, by the
-# lavapipe and Metal times of `main`'s run 42536974219 (8 Nov 2026), lavapipe's first:
+# (`scripts/ci_changes.sh`'s `gpu`). Each is its stage's fastest test that dispatches the stage on the GPU, by
+# lavapipe and Metal times, lavapipe's first:
 # - the kernel toolchain, rust-gpu to SPIR-V to naga's WGSL, dispatched: `toolchain_trivial_kernel` (11.2 s, Metal not run);
 # - the bring-up mode's readback of the SPIR-V build: `bringup_pattern_spirv` (5.4 s, Metal not run);
 # - the payload's pack and unpack through the generated WGSL on the GPU: `codegen_selftest_pack_unpack_wgsl_gpu`
@@ -409,12 +393,12 @@ success-output = "immediate"
 # - the decode stage D, through the `tanh_sat` window Metal's own `tanh` fails without its clamp:
 #   `decode_stage_tanh_range` (9.4 s, 8.6 s);
 # - canonicalisation C, its seam sweep's branches against the CPU's: `canonicaliser_seam_sweep` (5.4 s, 4.1 s);
-# - encode E, `β`'s selects on signed zeros, where Vulkan may drop a zero's sign through `atan2` (R-438):
+# - encode E, `β`'s selects on signed zeros, where Vulkan may drop a zero's sign through `atan2`:
 #   `encode_beta_signed_zero` (5.4 s, 4.5 s);
 # - the invariant-momentum construction, CPU-f64's seed on the GPU: `invariant_seed_parity` (5.7 s, 5.5 s);
 # - the per-pixel mass decode, its one test: `per_pixel_mass_garbage_uniform` (25.9 s, Metal not run);
 # - the lock's locked-against-free render: `lock_kernel_uniform_identical_gpu` (10.8 s, Metal not run);
-# - the kernel's own f32 `atan2` as the backend compiles it (RQ-628), its one test: `arctan_gpu_is_cpu` (26.6 s, Metal
+# - the kernel's own f32 `atan2` as the backend compiles it, its one test: `arctan_gpu_is_cpu` (26.6 s, Metal
 #   not run);
 # - the agreement preset's fragment decode against the kernel decode stage: `agreement_preset_twin` (6.6 s, Metal not
 #   run);
@@ -423,13 +407,14 @@ success-output = "immediate"
 #   not timed).
 # About 126 s of test time on lavapipe, under a minute of the job's wall time on its four test threads. Beside them, the
 # kernel build's own checks, which read the kernel the job has just built and take under a second: xtask's
-# `build_kernel` tests but its two slow-tier ones, which `cargo xtask build-kernel` itself covers, `fragment_wgsl`. `gpu-metal` runs the six with a Metal time, the stages the Metal suites ran before, by `--test`; the
+# `build_kernel` tests but its two slow-tier ones, which `cargo xtask build-kernel` itself covers, `fragment_wgsl`.
+# `gpu-metal` runs the six with a Metal time, the stages the Metal suites ran before, by `--test`; the
 # ones Metal did not run stay lavapipe's, so the smoke set asks nothing of Metal its suites never did. Beside them on
 # Metal, the GPU harness's, the compute fast-math probe's and the hosted-Metal probe's unit tests in validation, and the
-# compute entry point's in engine (R-297), each under a second. On both, the mock noise's shared-lattice-corner tests in
-# gui's library, `tests::mock_lattice::lattice_` but the three `#[ignore]`d reports, which REQ-GUI-412 has block on
-# "CI's lavapipe and Metal" (R-685, R-692): a GPU-path change to gui (`scripts/ci_changes.sh`'s five paths) runs them
-# here, and the pull request's path keeps them blocking. Applied per R-369/R-812.
+# compute entry point's in engine, each under a second. On both, the mock noise's shared-lattice-corner tests in
+# gui's library, `tests::mock_lattice::lattice_` but the three `#[ignore]`d reports, which block on CI's lavapipe and
+# Metal: a GPU-path change to gui (`scripts/ci_changes.sh`'s five paths) runs them here, and the pull request's path
+# keeps them blocking.
 [profile.gpu-smoke]
 default-filter = """
     (binary_id(=validation::gpu_kernel) & test(=toolchain::toolchain_trivial_kernel))
