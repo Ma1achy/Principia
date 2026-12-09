@@ -135,12 +135,12 @@ impl<P: Held> PrincipiaII<P> {
     pub fn plane_point<R: LinkReal + From<P>>(&self, zp: [R; 8]) -> Option<[R; 2]> {
         let (mut s11, mut s12, mut s22, mut t1, mut t2) =
             (R::zero(), R::zero(), R::zero(), R::zero(), R::zero());
-        for k in 0..8 {
+        for (k, &zk) in zp.iter().enumerate() {
             let (a, b) = (
                 <R as From<P>>::from(self.q1[k]),
                 <R as From<P>>::from(self.q2[k]),
             );
-            let d = zp[k] - <R as From<P>>::from(self.z0[k]);
+            let d = zk - <R as From<P>>::from(self.z0[k]);
             s11 = s11 + a * a;
             s12 = s12 + a * b;
             s22 = s22 + b * b;

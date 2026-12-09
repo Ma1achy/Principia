@@ -27,16 +27,17 @@
 //! recorded in their provenance: neither is a sim-key field, and the original's escape rule is not this crate's.
 
 use crate::contract::sim_config::{Latent, Plane};
+use kernel::chart::mixed::Coordinate;
 use ledger::constants::REFERENCE_LATENT_HALF;
 
 /// The decoder's slot of `z_α`.
-pub const ALPHA: usize = 0;
+pub const ALPHA: usize = Coordinate::ZAlpha as usize;
 /// The decoder's slot of `z_β`.
-pub const BETA: usize = 1;
+pub const BETA: usize = Coordinate::ZBeta as usize;
 /// The decoder's slot of `p_ρx` (`z_q0`); `p_ρy` follows.
-pub const P_RHO: usize = 2;
+pub const P_RHO: usize = Coordinate::ZQ0 as usize;
 /// The decoder's slot of `p_λx` (`z_q2`); `p_λy` follows.
-pub const P_LAMBDA: usize = 4;
+pub const P_LAMBDA: usize = Coordinate::ZQ2 as usize;
 
 /// The chart that decodes a preset's plane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -508,6 +509,7 @@ mod tests {
     }
 
     /// The preset `name` after `edit`.
+    #[cfg(feature = "controls")]
     fn edited(name: &str, edit: impl Fn(&mut Preset)) -> Preset {
         let mut p = preset(name).expect("a preset");
         edit(&mut p);

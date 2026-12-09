@@ -1534,8 +1534,17 @@ mod principia_ii_chart {
     use kernel::chart::PrincipiaII;
     use kernel::encode;
 
-    /// The reference points: `(name, ten-slot z in the original's order, masses, positions, momenta)`.
-    const REFERENCE: [(&str, [f64; 10], [f64; 3], [[f64; 2]; 3], [[f64; 2]; 3]); 8] = [
+    /// One reference point: `(name, ten-slot z in the original's order, masses, positions, momenta)`.
+    type Point = (
+        &'static str,
+        [f64; 10],
+        [f64; 3],
+        [[f64; 2]; 3],
+        [[f64; 2]; 3],
+    );
+
+    /// The reference points.
+    const REFERENCE: [Point; 8] = [
         (
             "centre",
             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -1664,10 +1673,7 @@ mod principia_ii_chart {
     }
 
     /// The chart at the point `z′` alone: `z₀′ = z′`, no direction.
-    fn point<R: P>(zp: [f64; 8]) -> PrincipiaII<R>
-    where
-        R: kernel::chart::principia_ii::Held,
-    {
+    fn point<R: P + kernel::chart::principia_ii::Held>(zp: [f64; 8]) -> PrincipiaII<R> {
         PrincipiaII {
             z0: at(zp),
             q1: [R::zero(); 8],
