@@ -1977,6 +1977,19 @@ pub const PRINCIPIA_II_ALPHA_MIN: ConstantBuilder = chart(
     },
 );
 
+/// The half-width of a latent preset's window, 3, in the latent coordinates a preset's basis vectors count: prin-rs's
+/// `Chart::default_half` for its latent charts, the original app's `Slice ± 3.0e+0`. A coordinate is a sigmoid
+/// pre-image, so 0.05 of it means nothing like 0.05 of a body-plane coordinate: a half-width is kept per family.
+/// Admissible as expressed in canonical units: a latent coordinate, exact.
+pub const REFERENCE_LATENT_HALF: ConstantBuilder = chart(
+    "reference_latent_half",
+    3.0,
+    Citation::PrinRs {
+        commit: "57a7f5e",
+        path: "src/grid.rs",
+    },
+);
+
 /// The table of the construction charts' hidden coordinates, their physical parameters (R-633; chart_reference §4.5,
 /// "Hidden coordinates under tilt and slice"): `ν₀` on the mass simplex, the held `L_z` on `(ν, K)` and `Φ_θ,K`, the
 /// held `K` on `Φ_θ,L_z`.
@@ -2228,6 +2241,7 @@ pub const REGISTER: &[ConstantBuilder] = &[
     TILT_HALF_TURN,
     TILT_TURN,
     PRINCIPIA_II_ALPHA_MIN,
+    REFERENCE_LATENT_HALF,
     HIDDEN_NU0,
     HIDDEN_HELD_LZ,
     HIDDEN_HELD_K,

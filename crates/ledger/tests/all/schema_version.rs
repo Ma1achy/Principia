@@ -669,6 +669,10 @@ const TILT: [&str; 4] = [
     "latent_slider_span",
 ];
 
+/// The reference charts' decode margin and default latent half-width: they decide which IC a pixel decodes to in the
+/// preset charts, never what a stored bit means, so they are not hashed.
+const REFERENCE: [&str; 2] = ["principia_ii_alpha_min", "reference_latent_half"];
+
 /// The construction charts' physical hidden coordinates' indices (TASK-M2-52; R-633, chart_reference §4.5): `ν₀`'s, the
 /// held `L_z`'s and the held `K`'s, past the latent controls, which decide which coordinate a tilt or a slice moves,
 /// never what a stored bit means, so they are not hashed.
@@ -772,6 +776,7 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || SLICE.contains(&k.name)
                 || WRAPPER.contains(&k.name)
                 || TILT.contains(&k.name)
+                || REFERENCE.contains(&k.name)
                 || HIDDEN.contains(&k.name)
                 || MONITOR.contains(&k.name)
                 || SAVED.contains(&k.name)

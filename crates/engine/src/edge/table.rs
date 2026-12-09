@@ -66,6 +66,9 @@ pub fn declared(name: &str) -> Option<[[Edge; 2]; 2]> {
         "MassSimplex" => [[SATURATE; 2]; 2],
         // The mixed-axis chart takes each axis's own row: affine until a chart builder declares otherwise.
         "Mixed" => [[AFFINE; 2]; 2],
+        // The principia-ii plane is affine in its own latent coordinates, which no edge bounds: `α` and the masses
+        // saturate toward their ends and `β` toward 0 and π without wrapping, so nothing repeats.
+        "PrincipiaII" => [[AFFINE; 2]; 2],
         _ => return None,
     })
 }

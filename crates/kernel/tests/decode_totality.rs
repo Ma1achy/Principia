@@ -32,7 +32,7 @@ use kernel::chart::physical::{
 };
 use kernel::chart::{
     BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, Float, InvariantLE, InvariantLK, Latent,
-    MassSimplex, Mixed, ShapeMap, ShapeSphere, ValidationResult, REGISTRY,
+    MassSimplex, Mixed, PrincipiaII, ShapeMap, ShapeSphere, ValidationResult, REGISTRY,
 };
 use kernel::decode::degenerate::{
     Degenerate, ALL, DETAIL_DECODE_FAILED_DEGENERATE_CONFIGURATION,
@@ -110,6 +110,7 @@ fn short<R: Q>(k: R, lz: R) -> Option<Degenerate> {
 }
 
 impl Totality for Latent<f32> {}
+impl Totality for PrincipiaII<f32> {}
 impl Totality for ShapeSphere<f32> {}
 impl Totality for EuclidPlane<f32> {}
 impl Totality for BurrauThetaDeltaM<f32> {}
@@ -287,6 +288,17 @@ fn every_chart(v: &mut impl Visit) {
     v.chart(&latent(&mut rng, 20.0, false), Links::Defaults);
     v.chart(&latent(&mut rng, 0.5, true), Links::Defaults);
     v.chart(&latent(&mut rng, 20.0, false), Links::StickBreaking);
+    for spread in [0.5, 20.0] {
+        let l = latent(&mut rng, spread, false);
+        v.chart(
+            &PrincipiaII {
+                z0: l.z0,
+                q1: l.q1,
+                q2: l.q2,
+            },
+            Links::Defaults,
+        );
+    }
     v.chart(&sphere(&mut rng, ShapeMap::Spherical), Links::Defaults);
     v.chart(&sphere(&mut rng, ShapeMap::Exponential), Links::Defaults);
     v.chart(
@@ -1171,7 +1183,7 @@ mod failure_tags {
     use kernel::chart::mixed::{Alpha, PRhoX, ZMu1};
     use kernel::chart::{
         BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, InvariantLE, InvariantLK, Latent,
-        MassSimplex, Mixed, ShapeMap, ShapeSphere, REGISTRY,
+        MassSimplex, Mixed, PrincipiaII, ShapeMap, ShapeSphere, REGISTRY,
     };
     use kernel::decode::degenerate::{Degenerate, ALL};
     use kernel::decode::energy_norm::decode_chart;
@@ -1339,6 +1351,11 @@ mod failure_tags {
             };
             e.on(&c);
         }
+        e.on(&PrincipiaII {
+            z0: draw(&mut rng, 1.5),
+            q1: draw(&mut rng, 0.7),
+            q2: draw(&mut rng, 0.7),
+        });
         for map in [ShapeMap::Spherical, ShapeMap::Exponential] {
             let c = ShapeSphere {
                 map,

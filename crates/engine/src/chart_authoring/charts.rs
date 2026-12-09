@@ -30,7 +30,7 @@ use kernel::chart::physical::{AxisE, AxisK, AxisKE, AxisLz, AxisVirial, EnergyAx
 use kernel::chart::{
     BlockTouch, Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane, FixedK,
     InvariantLE, InvariantLK, Latent, Mapped, MassSimplex, Mixed, MixedEnergy, MixedMassRatio,
-    ShapeMap, ShapeSphere, SystemImage, ThirdBody,
+    PrincipiaII, ShapeMap, ShapeSphere, SystemImage, ThirdBody,
 };
 
 use super::axis::{
@@ -201,6 +201,34 @@ where
             axes: [
                 AxisDescriptor::raw_latent("q₁", wide(self.q1)),
                 AxisDescriptor::raw_latent("q₂", wide(self.q2)),
+            ],
+            slice: vec![Frozen::Complement {
+                touches: all_blocks(),
+                dof: LATENT_DIM as u32 - 2,
+            }],
+            conventions: vec![],
+            system_image: SystemImage::Bijective,
+            has_feasibility_boundary: false,
+            coupling: Coupling::none(),
+            annotation: false,
+        }
+    }
+}
+
+impl<P> Authored for PrincipiaII<P>
+where
+    P: kernel::chart::principia_ii::Held,
+    f64: From<P>,
+{
+    /// The plane's two directions in the reference's latent coordinates, kind 1, as the latent chart's, and its
+    /// complement held: 2 swept + 6 frozen. Bijective: `α` and the masses are monotone in their coordinate, `β` too on
+    /// `(0, π)`.
+    fn descriptor(&self) -> ChartDescriptor {
+        let wide = |q: [P; LATENT_DIM]| q.map(<f64 as From<P>>::from);
+        ChartDescriptor {
+            axes: [
+                AxisDescriptor::raw_latent("q₁′", wide(self.q1)),
+                AxisDescriptor::raw_latent("q₂′", wide(self.q2)),
             ],
             slice: vec![Frozen::Complement {
                 touches: all_blocks(),

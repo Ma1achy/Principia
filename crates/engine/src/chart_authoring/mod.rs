@@ -16,6 +16,7 @@ pub mod fixed_k;
 pub mod lowering;
 pub mod native;
 pub mod presets;
+pub mod reference;
 pub mod region_d;
 pub mod registry;
 pub mod scattering;
