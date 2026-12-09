@@ -24,6 +24,7 @@
 use crate::contract::sim_config::{Plane, SimConfig, Window};
 
 pub mod cache;
+pub mod draw;
 pub mod grid;
 pub mod planner;
 

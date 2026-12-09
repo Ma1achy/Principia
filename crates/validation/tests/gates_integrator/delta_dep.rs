@@ -4,6 +4,9 @@
 //!   or inside it but not the proposal, fails; with no gap there is no proposal; the rule rounds the geometric middle to
 //!   two significant figures. The ledger's departed row and the moved schema version are the real ledger's.
 //!
+//! - `delta_dep_closure_separation`: the figure-eight's greatest `closure_min` and the generic runs' least are read
+//!   from the stored registers, the figure-eight's own generic run and a run that never turned back (`+∞`) left out
+//!   of the generic least, and a NaN carried through.
 //! - `delta_dep_helpers`: a run's greatest chord, greatest step change and least chord in a window (both ends
 //!   inclusive, the first of equal minima kept); the populations' edges; the report's proposal and no-gap lines; the
 //!   fixture lists; the ledger's departed row; the figure-eight's period.
@@ -26,7 +29,7 @@ use validation::drift::sim_key;
 use validation::gate::Verdict;
 use validation::measure::delta_dep::{
     beside, departed_row, eight, eight_period, eight_shape_period, generic, judge, report, sample,
-    two_figures, Cause, Failure, Fixture, Measured, Run,
+    two_figures, Cause, Closure, Failure, Fixture, Measured, Run,
 };
 use validation::negative_control;
 
@@ -39,6 +42,24 @@ fn run(chords: Vec<f64>) -> Run {
         horizon_steps: chords.len() as u32,
         chords,
         failed: None,
+        closure: Closure {
+            min: f64::INFINITY,
+            step: 0,
+            departed: false,
+        },
+    }
+}
+
+/// `run` with the closure registers its march stored: `closure_min` `min` (`+∞` unset), taken at step 1.
+fn closed(name: &'static str, min: f64) -> Run {
+    Run {
+        name,
+        closure: Closure {
+            min,
+            step: u32::from(min.is_finite()),
+            departed: true,
+        },
+        ..run(vec![0.5])
     }
 }
 
@@ -681,6 +702,11 @@ fn run_unchecked(f: &Fixture, horizon: f64) -> Run {
         chords,
         horizon_steps: key.horizon_steps,
         failed: None,
+        closure: Closure {
+            min: f64::INFINITY,
+            step: 0,
+            departed: false,
+        },
     }
 }
 
@@ -723,4 +749,46 @@ negative_control!(
     "a march that keeps every completed step's chord, finite or not, records no failure",
     expected = "the coincident pair's run is not failed",
     check_run_fails(run_unchecked)
+);
+
+/// The closure the rule stores: the figure-eight's greatest `closure_min` is the greatest of its runs below, the generic
+/// runs' least skips the figure-eight's own run and the unset ones, and a NaN is carried through.
+fn check_closure_separation(eight: fn(&Measured) -> f64, generic: fn(&Measured) -> f64) {
+    let mut m = measured(1e-3, 0.5);
+    m.returns[0].0 = closed("figure-eight", 1e-4);
+    m.returns[1].0 = closed("figure-eight", 3e-4);
+    m.generic = vec![
+        closed("figure-eight", 1e-5),
+        closed("Burrau", 0.09),
+        closed("(5, 12, 13) at rest", 1.8),
+        closed("(7, 24, 25) at rest", f64::INFINITY),
+    ];
+    assert_eq!(eight(&m), 3e-4, "the figure-eight's greatest closure_min");
+    assert_eq!(
+        generic(&m),
+        0.09,
+        "the generic runs' least closure_min, its own run and the unset ones left out"
+    );
+    m.generic.push(closed("close-encounter", f64::NAN));
+    assert!(
+        generic(&m).is_nan(),
+        "a NaN closure_min was dropped from the generic least"
+    );
+}
+
+#[test]
+fn delta_dep_closure_separation() {
+    check_closure_separation(Measured::eight_closure, Measured::generic_closure);
+}
+
+negative_control!(
+    delta_dep_closure_separation,
+    "a generic least that includes the figure-eight's own run reads its closure, not the generic runs'",
+    expected = "the generic runs' least closure_min",
+    check_closure_separation(Measured::eight_closure, |m| {
+        m.generic
+            .iter()
+            .filter(|r| r.closure.min.is_finite())
+            .fold(f64::INFINITY, |a, r| a.min(r.closure.min))
+    })
 );

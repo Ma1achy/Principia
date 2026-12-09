@@ -1117,11 +1117,11 @@ pub const DELTA_DEP_ABOVE: Population = Population {
     count: 16,
 };
 
-/// `δ_dep`, the closure minimum's departure threshold on the shape sphere (R-37; payload § "Why closure is here"): the
+/// `δ_dep`, the closure minimum's departure threshold on the shape sphere (payload § "Why closure is here"): the
 /// minimum of `|n̂(t) − n̂(0)|` starts once it has first exceeded `δ_dep`, a chord on the unit sphere, so a pure number,
-/// scale-free. Set in the measured gap (pitfalls §3) between the periodic fixtures' closures at their return and the
-/// generic fixtures' excursions, at its geometric middle (`validation::measure::delta_dep`; REQ-VAL-055's proposal,
-/// R-37: "the value is set by measurement"), provisional until the M3 gate (R-427).
+/// scale-free, and then fallen (`kernel::driver::closure`). Set in the measured gap (pitfalls §3) between the periodic
+/// fixtures' closures at their return and the generic fixtures' excursions, at its geometric middle (the value is set by
+/// measurement: `validation::measure::delta_dep` reports the gap), provisional until the M3 gate.
 pub const DELTA_DEP: ConstantBuilder = ConstantBuilder {
     name: "delta_dep",
     value: Some(Value::Threshold(DELTA_DEP_VALUE)),

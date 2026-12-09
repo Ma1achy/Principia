@@ -219,6 +219,30 @@
   - TASK-M2-76
   - TASK-M2-73
   - TASK-M2-65
+- id: TASK-M2-110
+  milestone: C2
+  title: 'The Mikkola–Hietarinta collinear (R, θ) chart at a fixed energy, from the held paper, with a registry row and a preset'
+  depends_on: []
+- id: TASK-M2-111
+  milestone: C2
+  title: 'The collinear-perpendicular Jacobi plane (a, c; L), from a held source (Janković, Dmitrašinović & Šuvakov 2020 first), with a registry row and a preset'
+  depends_on: []
+- id: TASK-M2-112
+  milestone: C2
+  title: 'Isosceles families with matched velocities: the planar isosceles problem from Zare & Chesley 1998 eq. 11, with a registry row and a preset'
+  depends_on: []
+- id: TASK-M2-113
+  milestone: C2
+  title: 'Named L ≠ 0 outcome presets on the (L_z, E) chart and on the latent or mass-simplex chart'
+  depends_on: []
+- id: TASK-M2-114
+  milestone: C2
+  title: 'The prin-rs and principia-ii charts as named presets in the switcher'
+  depends_on: []
+- id: TASK-M2-115
+  milestone: C2
+  title: 'An extreme-mass-ratio preset: a log mass-ratio chart reaching the near-restricted limit'
+  depends_on: []
 - id: TASK-M2-80
   milestone: C2
   title: 'Points of interest''s maths: the signed point, the nearest chart point, the off-slice distance and the near-match'
@@ -838,11 +862,6 @@
   depends_on:
   - TASK-M4-05
   - TASK-M2-66
-- id: TASK-M4-07
-  milestone: C4
-  title: The precompile rule and the bounded monomorphisation set
-  depends_on:
-  - TASK-M4-06
 - id: TASK-M4-08
   milestone: C4
   title: The sim key, the render key and resolve()
@@ -1130,10 +1149,9 @@
   - TASK-M5-25
 - id: TASK-M5-27
   milestone: C5
-  title: 'Precompiled pipelines: no compile on the gesture path'
+  title: 'No compile on the gesture path: the variant set as built and a gesture-compile lint'
   depends_on:
   - TASK-M5-21
-  - TASK-M4-07
 - id: TASK-M5-28
   milestone: C5
   title: The frame record, percentiles and the bounded telemetry file
@@ -1222,7 +1240,7 @@
   - TASK-M6-01
   - TASK-M6-02
   - TASK-M6-07
-  - TASK-M4-07
+  - TASK-M5-27
 - id: TASK-M6-09
   milestone: C6
   title: The per-quad measure weight |det J_D| and the quantitative-claims path
@@ -2640,7 +2658,7 @@
   - TASK-M7-39
   - TASK-M8-16
 - id: TASK-M9-40
-  milestone: C9
+  milestone: C2
   title: The Šuvakov-plane chart, at equal masses and at fixed m₃, defined and built
   depends_on:
   - TASK-M4-06

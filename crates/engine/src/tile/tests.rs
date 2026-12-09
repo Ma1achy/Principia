@@ -94,6 +94,23 @@
 //!   submitted, never before; two runs of one request log give one delivery log; a cancelled job is never delivered; a
 //!   body is `n × n` with a class from the address and a checker over the texels; its cache key is never a real tile's.
 //!   Controls: a source with no delay; a stand-in key built as a real one.
+//!
+//! The cache's pins and ancestors, and the draw list (`draw`), criteria fixed before the runs:
+//!
+//! - Pins: on a budget of three tiles, a pinned tile and its pinned ancestor are still held after 1000 inserts of
+//!   other tiles; the unpinned ones are not. Control: a cache that evicts pinned tiles as the rest.
+//! - Cost: with costs equal the victim is the least recently used; a tile of cost 10 inserted first outlives, on a
+//!   budget of three tiles, three cost-1 tiles inserted after it. Control: a cache that ignores cost evicts it.
+//! - Nearest ancestor: of a cell with its parent and its root held, the parent; with only the root held, the root; with
+//!   none held, none; the finer cell itself is never its own ancestor. Control: the coarsest held ancestor.
+//! - Draw list: a held cell is drawn whole and fresh; a missing cell with a held ancestor two levels up is drawn from
+//!   that ancestor with the `uv` of its place in it (the quarter of a quarter) and marked stale, before the fresh draws;
+//!   a missing cell with no ancestor is not drawn; the cells' uv rectangles of one ancestor tile it exactly. Controls:
+//!   an ancestor drawn whole into the cell; stale draws after the fresh ones.
+//! - The filled picture: a cell shown from an ancestor is a block of that ancestor's texels repeated: on a 2 × 1 grid
+//!   with the left cell held and the right shown from the quarter of an ancestor at its texel (1, 2), the right block is
+//!   all that texel's outcome and the left is its own tile. Control: the part's rectangle ignored (the ancestor copied
+//!   whole), which makes the block the ancestor's own texels.
 
 use super::cache::{TileCache, TileKey};
 use crate::contract::sim_config::{KernelVariant, Mapping, Stepper};
@@ -881,7 +898,7 @@ validation::negative_control!(
 
 // ---- The grid. -----------------------------------------------------------------------------------------------------
 
-use super::grid::{assemble, missing, Grid};
+use super::grid::{assemble, assemble_from, missing, Grid};
 
 /// The rectangle of the cells' union and the cells' own, as a list of addresses gives them.
 fn check_tiles_the_view(cells_of: &dyn Fn([f64; 4], i32) -> Vec<QuadAddress>) {
@@ -2291,4 +2308,310 @@ validation::negative_control!(
         w_complexity: 4.0,
         ..Settings::default()
     })
+);
+
+// --- Pins, cost, ancestors and the draw list -----------------------------------------------------------------------
+
+#[cfg(feature = "controls")]
+use super::cache::Fault;
+use super::draw::{draw_list, pin_draws, uv_of};
+
+fn tile_budget(n: usize, tiles: usize) -> usize {
+    tiles * n * n * size_of::<Outcome>()
+}
+
+fn check_pins(make: &dyn Fn(usize) -> TileCache) {
+    let n = 4;
+    let mut cache = make(tile_budget(n, 3));
+    let (baseline, ancestor) = (key_of(lvl(0, 0, 0), n), key_of(lvl(1, 0, 0), n));
+    assert!(cache.insert(baseline.clone(), outcomes_body(n)));
+    assert!(cache.insert(ancestor.clone(), outcomes_body(n)));
+    assert!(cache.pin(&baseline) && cache.pin(&ancestor));
+    for i in 0..1000 {
+        cache.insert(key_of(lvl(5, i, 0), n), outcomes_body(n));
+    }
+    assert!(
+        cache.contains(&baseline) && cache.contains(&ancestor),
+        "a pinned tile was evicted"
+    );
+    assert!(cache.bytes() <= tile_budget(n, 3), "the budget is past");
+    cache.unpin_all();
+    for i in 0..10 {
+        cache.insert(key_of(lvl(6, i, 0), n), outcomes_body(n));
+    }
+    assert!(
+        !cache.contains(&baseline),
+        "an unpinned tile outlived the inserts"
+    );
+}
+
+#[test]
+fn pinned_tiles_survive_the_inserts_that_evict_the_rest() {
+    check_pins(&TileCache::with_budget);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    pinned_tiles_survive_the_inserts_that_evict_the_rest,
+    "a cache that evicts pinned tiles",
+    expected = "a pinned tile was evicted",
+    check_pins(&|b| TileCache::faulty(b, Fault::IgnorePins))
+);
+
+fn check_cost(make: &dyn Fn(usize) -> TileCache) {
+    let n = 4;
+    let mut cache = make(tile_budget(n, 3));
+    let dear = key_of(lvl(3, 0, 0), n);
+    assert!(cache.insert_costed(dear.clone(), outcomes_body(n), 10));
+    for i in 1..=3 {
+        assert!(cache.insert_costed(key_of(lvl(3, i, 0), n), outcomes_body(n), 1));
+    }
+    assert!(
+        cache.contains(&dear),
+        "the dear tile was evicted before cheap, newer ones"
+    );
+    // With equal costs it is the least recently used.
+    let mut plain = make(tile_budget(n, 3));
+    for i in 0..4 {
+        assert!(plain.insert(key_of(lvl(3, i, 0), n), outcomes_body(n)));
+    }
+    assert!(
+        !plain.contains(&key_of(lvl(3, 0, 0), n)),
+        "equal costs did not evict the least recently used"
+    );
+}
+
+#[test]
+fn a_dear_tile_outlives_cheaper_newer_ones() {
+    check_cost(&TileCache::with_budget);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_dear_tile_outlives_cheaper_newer_ones,
+    "a cache that ignores cost",
+    expected = "the dear tile was evicted",
+    check_cost(&|b| TileCache::faulty(b, Fault::IgnoreCost))
+);
+
+type Nearest = dyn Fn(&TileCache, &TileKey) -> Option<QuadAddress>;
+
+fn check_nearest(nearest: &Nearest) {
+    let n = 4;
+    let mut cache = TileCache::default();
+    let cell = lvl(3, 5, 6);
+    let key = key_of(cell, n);
+    assert_eq!(nearest(&cache, &key), None, "an ancestor of nothing");
+    assert!(cache.insert(key_of(lvl(0, 0, 0), n), outcomes_body(n)));
+    assert_eq!(nearest(&cache, &key), Some(lvl(0, 0, 0)), "the root only");
+    assert!(cache.insert(key_of(lvl(2, 2, 3), n), outcomes_body(n)));
+    assert_eq!(
+        nearest(&cache, &key),
+        Some(lvl(2, 2, 3)),
+        "the parent is not the nearest"
+    );
+    assert!(cache.insert(key.clone(), outcomes_body(n)));
+    assert_eq!(
+        nearest(&cache, &key),
+        Some(lvl(2, 2, 3)),
+        "a cell is its own ancestor"
+    );
+}
+
+#[test]
+fn the_nearest_ancestor_is_the_finest_held_above_the_cell() {
+    check_nearest(&|c, k| c.nearest_ancestor(k).map(|(a, _)| a));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_nearest_ancestor_is_the_finest_held_above_the_cell,
+    "the coarsest held ancestor",
+    expected = "the parent is not the nearest",
+    check_nearest(&|c, k| {
+        (0..=k.address.level - 1).find_map(|level| {
+            let a = k.address.ancestor_at(level)?;
+            c.contains(&TileKey {
+                address: a,
+                ..k.clone()
+            })
+            .then_some(a)
+        })
+    })
+);
+
+fn check_draw_list(order_stale_last: bool, whole_uv: bool) {
+    let n = 4;
+    let mut cache = TileCache::default();
+    let ancestor = lvl(1, 0, 0);
+    assert!(cache.insert(key_of(ancestor, n), outcomes_body(n)));
+    let held = lvl(3, 7, 7);
+    assert!(cache.insert(key_of(held, n), outcomes_body(n)));
+    let cells: Vec<QuadAddress> = ancestor
+        .children()
+        .expect("children")
+        .iter()
+        .flat_map(|c| c.children().expect("children"))
+        .collect();
+    let mut wanted = cells.clone();
+    wanted.push(held);
+    wanted.push(lvl(3, -9, -9));
+    let key = |a| key_of(a, n);
+    let mut draws = draw_list(&wanted, &cache, &key);
+    if order_stale_last {
+        draws.reverse();
+    }
+    assert_eq!(draws.len(), 17, "sixteen stale cells and the held one");
+    let first_fresh = draws.iter().position(|d| !d.stale).expect("a fresh draw");
+    assert!(
+        draws[first_fresh..].iter().all(|d| !d.stale) && first_fresh == 16,
+        "a stale draw is after a fresh one"
+    );
+    let fresh = draws[first_fresh];
+    assert_eq!(fresh.from, held);
+    assert_eq!(fresh.uv, [0.0, 0.0, 1.0, 1.0], "a held cell is drawn whole");
+    let mut area = 0.0;
+    for d in draws.iter().filter(|d| d.stale) {
+        let uv = if whole_uv { [0.0, 0.0, 1.0, 1.0] } else { d.uv };
+        assert_eq!(d.from, ancestor);
+        assert_eq!(
+            uv,
+            uv_of(d.cell, ancestor),
+            "a stale cell is not drawn from its place in the ancestor"
+        );
+        area += (uv[2] - uv[0]) * (uv[3] - uv[1]);
+    }
+    assert!(
+        (area - 1.0).abs() < 1e-12,
+        "the ancestor's parts do not tile it: {area}"
+    );
+}
+
+#[test]
+fn the_draw_list_draws_ancestors_stale_where_cells_are_missing() {
+    check_draw_list(false, false);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_draw_list_draws_ancestors_stale_where_cells_are_missing,
+    "an ancestor drawn whole into every cell",
+    expected = "a stale cell is not drawn from its place",
+    check_draw_list(false, true)
+);
+
+#[test]
+fn stale_draws_go_before_fresh_ones() {
+    check_draw_list(false, false);
+    rejects("stale draws after the fresh ones", || {
+        check_draw_list(true, false)
+    });
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    stale_draws_go_before_fresh_ones,
+    "stale draws after the fresh ones",
+    expected = "a stale draw is after a fresh one",
+    check_draw_list(true, false)
+);
+
+type KeyOf<'a> = dyn Fn(QuadAddress) -> TileKey + 'a;
+type Pinner = dyn Fn(&[super::draw::Draw], &mut TileCache, &KeyOf<'_>);
+
+fn check_frame_pins(pin: &Pinner) {
+    let n = 4;
+    let mut cache = TileCache::default();
+    let (ancestor, held) = (lvl(1, 0, 0), lvl(3, 7, 7));
+    cache.insert(key_of(ancestor, n), outcomes_body(n));
+    cache.insert(key_of(held, n), outcomes_body(n));
+    cache.insert(key_of(lvl(4, 0, 0), n), outcomes_body(n));
+    let key = |a| key_of(a, n);
+    let draws = draw_list(&[lvl(3, 0, 0), held], &cache, &key);
+    pin(&draws, &mut cache, &key);
+    assert!(
+        cache.is_pinned(&key(ancestor)) && cache.is_pinned(&key(held)),
+        "a drawn tile is not pinned"
+    );
+    assert!(
+        !cache.is_pinned(&key(lvl(4, 0, 0))),
+        "an undrawn tile is pinned"
+    );
+}
+
+#[test]
+fn the_pins_of_a_frame_are_the_tiles_it_draws() {
+    check_frame_pins(&|d, c, k| pin_draws(d, c, k));
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    the_pins_of_a_frame_are_the_tiles_it_draws,
+    "a frame that pins nothing",
+    expected = "a drawn tile is not pinned",
+    check_frame_pins(&|_, cache, _| cache.unpin_all())
+);
+
+fn patterned(n: usize, base: u32) -> Body {
+    let outcomes = (0..n * n)
+        .map(|k| Outcome {
+            state: base + (k % n + n * (k / n)) as u32,
+            detail: 0,
+        })
+        .collect();
+    Body::Outcomes {
+        field: Field {
+            size: [n; 2],
+            outcomes,
+        },
+        why: FieldError::NoRecords,
+    }
+}
+
+fn check_fill(ignore_uv: bool) {
+    let n = 4;
+    let grid = Grid::covering([0.0, 0.0, 2.0, 1.0], 0, 99);
+    assert_eq!(grid.len(), 2, "two cells");
+    let (own, ancestor) = (patterned(n, 100), patterned(n, 200));
+    let quarter = [0.25, 0.5, 0.5, 0.75];
+    let uv = if ignore_uv {
+        [0.0, 0.0, 1.0, 1.0]
+    } else {
+        quarter
+    };
+    let picture = assemble_from(
+        &grid,
+        n,
+        &[Some((&own, [0.0, 0.0, 1.0, 1.0])), Some((&ancestor, uv))],
+    )
+    .expect("a picture");
+    let field = picture.field();
+    assert_eq!(field.size, [8, 4]);
+    for y in 0..n {
+        for x in 0..n {
+            assert_eq!(
+                field.outcomes[y * 8 + x].state,
+                100 + (x + n * y) as u32,
+                "the held cell is not its own tile at ({x}, {y})"
+            );
+            assert_eq!(
+                field.outcomes[y * 8 + n + x].state,
+                200 + (1 + n * 2) as u32,
+                "the filled cell is not the ancestor's texel (1, 2) at ({x}, {y})"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cell_shown_from_an_ancestor_repeats_its_texels() {
+    check_fill(false);
+}
+
+#[cfg(feature = "controls")]
+validation::negative_control!(
+    a_cell_shown_from_an_ancestor_repeats_its_texels,
+    "the part's rectangle ignored",
+    expected = "the filled cell is not the ancestor's texel",
+    check_fill(true)
 );

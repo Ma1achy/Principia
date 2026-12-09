@@ -94,14 +94,13 @@ struct SimStateFTLE {
                                   //   occupant. A failed state's halves are 0.0, as packed_b's are.
 
     // ── CLOSURE (return-map) ────────────────────────────────  8 B
-    closure_min  : f32,           // running min, once departed (R-37), of |n̂(t) − n̂(0)| — the SHAPE-sphere
+    closure_min  : f32,           // running min, once the shape has departed and turned back, of |n̂(t) − n̂(0)| — the SHAPE-sphere
                                   //   closure, so rotation is quotiented out and RELATIVE periodic
                                   //   orbits count, not only inertially-periodic ones. Latched in a
                                   //   local f32 during the march (the `d_min` rule); this is a
                                   //   running minimum, NOT a history — two registers, no array.
-                                  //   Unset before departure: +inf, the minimum of an empty set, with
-                                  //   closure_step 0 and the departed bit clear (RQ-835 (a), 17 Nov 2026,
-                                  //   plan/DECISIONS-LOG.md), as d_min's unset value (R-271): the ledger's
+                                  //   Unset until the turn: +inf, the minimum of an empty set, with
+                                  //   closure_step 0, as d_min's unset value: the ledger's
                                   //   sentinel, so a view draws it in the "not yet" grey, never invalid.
     closure_step : u16,           // exact step index of the minimum, same convention as t_dmin_step. This
                                   //   is the period label. Tier N/S with closure_min, not binary-parity: the
@@ -256,22 +255,34 @@ reads as 1e-7 on the GPU. **That is saturation, not a lost orbit**, and it is th
 reportable limit as `t_max = ln(1/eps)/lambda`. Note the contrast is still ~7 decades against a
 random IC's O(1) closure, so orbits remain unmissable at f32.
 
-**One semantic that must be pinned (R-37):** closure is trivially 0 at `t = 0`, so the minimum starts only once the shape
-has **departed**: once `|n̂(t) − n̂(0)|` has first exceeded a stated threshold `δ_dep` on the shape sphere. The shape
-sphere is scale-free, so the rule is gauge-covariant by construction and the field inherits no scale; it is not an
-absolute time. **`δ_dep` is set by measurement:** 0.025, provisional until the M3 gate, the geometric middle of the
+**One semantic that must be pinned:** closure is trivially 0 at `t = 0`, and the first chord past the departure threshold
+is only just past it, so neither can be the minimum. The minimum starts once the shape has **departed** and **turned
+back**. The shape has departed once `|n̂(t) − n̂(0)|` has first exceeded a stated threshold `δ_dep` on the shape sphere; it
+has turned back at the first later sample whose chord is below the previous sample's. That sample is the first the minimum
+takes, whatever its chord (it may be well above `δ_dep`: a run that left and is now returning); every later sample takes it
+where its chord is below the minimum held. A run whose chord departs and never falls (it escapes, or is still on its first
+outward excursion at the horizon) keeps the unset value. A minimum started at departure would read about `δ_dep` for
+every run that leaves, whatever it did afterwards, and the closure field could not tell an ordinary run from an orbit.
+The shape sphere is scale-free, so the rule is gauge-covariant by construction and the field inherits no scale; it is
+not an absolute time. **`δ_dep` is set by measurement:** 0.025, provisional until the M3 gate, the geometric middle of the
 gap between the figure-eight's first-return chords (at most 4.2e-4) and the generic fixtures' greatest chords (at least
-1.52) (REQ-VAL-055; `fixtures/gates/delta-dep/REPORT.md`; the register's `delta_dep`). Departure is a latched fact, so it
-needs one bit per sample: `sample_descriptor` bit 15, `departed` (R-545; §2). *Was:* "**`δ_dep` is set by
-measurement** (open). … where that bit lives is not yet specified (open-questions)." (TASK-M3-11 measured the value;
-R-545 placed the bit.)
+1.52) (`fixtures/gates/delta-dep/REPORT.md`; the register's `delta_dep`). It decides which runs leave the IC's shape at
+all: a chord that never exceeds it (rounding noise, the stable relative equilibria) never starts a minimum. Departure is
+a latched fact, so it needs one bit per sample: `sample_descriptor` bit 15, `departed` (§2).
 
-**Before departure (RQ-835 (a), 17 Nov 2026, `plan/DECISIONS-LOG.md`):** the registers hold the minimum of an empty
-set: `closure_min` is `+∞` and `closure_step` 0, the departed bit clear. `+∞` is `closure_min`'s unset value, as f16
-`+∞` is `d_min`'s (R-271): the ledger declares it the field's sentinel, a reader tells the case by the departed bit or
-by the value's bits, never by a float comparison, and a field view draws it in the neutral "not yet" grey, not the
-invalid colour, which stays NaN's. Once departed, `closure_min` is finite. A sample whose squared chord is not finite,
-tested on its bits, is no sample: it neither sets the departed bit nor moves `closure_min` or `closure_step`.
+**No state beyond the registers and the bit.** The turn compares the sample's chord with the previous sample's, and the
+march already holds the previous shape point (the readout's, which a resumed march recomputes from the stored
+positions, bit for bit as the unbroken march's), so no previous chord is stored. "Has turned" is `closure_step ≠ 0`: a
+taken minimum's step is a completed-step count, at least 1. The descriptor has no free bit and none is needed; the
+payload's size and layout are unchanged.
+
+**Before the turn:** the registers hold the minimum of an empty set: `closure_min` is `+∞` and `closure_step` 0. The
+departed bit is set from departure, so it can be set while the minimum is unset; a reader tells the unset case by the
+value's bits (or by `closure_step` 0), never by the departed bit and never by a float comparison. `+∞` is
+`closure_min`'s unset value, as f16 `+∞` is `d_min`'s: the ledger declares it the field's sentinel, and a field view
+draws it in the neutral "not yet" grey, not the invalid colour, which stays NaN's. Once turned, `closure_min` is finite.
+A sample whose squared chord is not finite, tested on its bits, is no sample: it neither sets the departed bit nor
+turns nor moves `closure_min` or `closure_step`, and the sample after it has no previous chord to turn from.
 
 **Coordinate pipeline (resolves the "Jacobi" naming):** Jacobi coordinates (2 position + 2 momentum vectors, the minimal 8D symmetry-reduced set) are the **chart / IC** representation — where configurations are *defined*. The **integrator** works in **CoM-frame particle coordinates** (3 bodies) — where the force loop is direct (no per-substep Jacobi↔particle conversion; the potential depends on pairwise particle separations, which are ugly in Jacobi). Conversion happens **once at IC decode** (Jacobi → 3 particles). **After each step the state is re-projected to the CoM** so numerical error doesn't let the centre of mass drift. This re-projection is **part of the deterministic fixed-`dt` step** (integrate → project). Re-projection manages CoM position / total linear momentum; it **does not explicitly restore energy or `L_z`** — but note that subtracting the spurious CoM *velocity* removes bulk kinetic energy, so the projection **does numerically affect the evaluated energy** (and, in principle, `L_z`). The correct framing: the projection does not explicitly restore E or `L_z`; any change from removing accumulated CoM position/momentum drift **remains visible in the post-projection invariant diagnostics** (which is what those diagnostics are for).
 
@@ -430,7 +441,7 @@ held exactly, so the payload gained two u32s for them:
 | `dmin_pair` | 6–7 | 2 | categorical(3) — which pair achieved `d_min` (pair id 0–2 per the map below, `3`=unset/invalid; latched, NOT from the word) |
 | `last_symbol` | 8–9 | 2 | **final symbol of the free-group word**, cached from the append loop for O(1) fragment read (frozen codes `a=0, A=1, b=2, B=3`). Redundant with the sidecar word `W` (recoverable there only in O(length)); kept coherent by the march (§3). **No in-band "none" code** — validity gates on the sidecar `length`: meaningful iff `length ≥ 1 && length ≠ 127` (empty word → no last symbol; truncated → invalid, like every word-derived read). Written by `set_last_symbol` wherever the loop mutates `prev` (§3, §6) |
 | `I_max` | 10–14 | 5 | **the Chazy latch `I_max`** (`principia_dd_chazy_final_motion.md` §6), log-quantised in half-octaves, 32 levels to 2¹⁶; a deliberate, versioned assignment like `last_symbol`'s (R-545, RQ-310), spent by TASK-M7-35 (REQ-PAY-105, REQ-PAY-106). The level `c` is the number of whole half-octaves `I_max` lies above the IC's `I_0`, `2^(c/2) ≤ I_max/I_0 < 2^((c+1)/2)`, saturating at 31 (`2^15.5` and above), decided on `(I_max/I_0)²` against the exact powers `2^c`; it decodes to its lower edge `I_0·2^(c/2)`, so level 0 is `I_0` and a decoded latch is never above the latch stored. The read side recovers `I_0 = M·R_0²` (`kernel::chazy::i_max_code`, `i_max_decode`). Raised at every internal step of the march, never by a shadow's; a resumed march takes the stored level as its floor and stores the greater of it and its own maximum's level, so a split march stores the uncut one's. A `sim_failed` or `decode_failed` sample's is 0 |
-| `departed` | 15 | 1 | **R-37's per-sample departed bit** (the closure minimum's departure latch, REQ-VAL-055, REQ-PAY-056), sticky (R-545, RQ-310), spent by TASK-M3-11: set at the first completed macro-step whose chord `|n̂(t) − n̂(0)|` exceeds `δ_dep`, never cleared; a fresh sample's is 0. While it is clear, `closure_min` holds its unset `+∞` and `closure_step` 0 (§1; RQ-835 (a)). *Was:* "spent by TASK-M3-11; reserved, decoding as zero, until that task lands" (TASK-M3-11 landed it) |
+| `departed` | 15 | 1 | **the per-sample departed bit** (the closure minimum's departure latch), sticky: set at the first completed macro-step whose chord `|n̂(t) − n̂(0)|` exceeds `δ_dep`, never cleared; a fresh sample's is 0. While it is clear, `closure_min` holds its unset `+∞` and `closure_step` 0; while it is set the minimum may still be unset, until the shape turns back (§1). |
 
 *Was (before R-545):* "| *reserved* | 10–15 | 6 | `total_substeps_log2` derived at read from the exact `total_substeps` u32 (§1), not stored (a log accumulator is not resumable). Reserved, decode as zero, never opportunistically reused |". `total_substeps_log2` is still derived at read from the exact `total_substeps` u32 (§1), not stored (a log accumulator is not resumable).
 

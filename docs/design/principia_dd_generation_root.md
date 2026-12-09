@@ -141,7 +141,7 @@ The word lives here, not in `SimState`. Specification:
 | `delta_Lz_max_abs` | log | ≥ 0 |
 | `E_0` | diverging | must equal `K₀+V₀` (cross-check view) |
 | `Lz_0` | diverging | invariant-chart gradient view input |
-| `closure_min` | log | ≥ 0, f32; the running minimum of `|n̂(t) − n̂(0)|` once the shape has departed by `δ_dep` (R-37, payload §1); unset before departure: `+∞`, its sentinel, with `closure_step` 0 and the departed bit clear (RQ-835 (a), 17 Nov 2026), drawn "not yet" as `d_min`'s unset value (R-271) |
+| `closure_min` | log | ≥ 0, f32; the running minimum of `|n̂(t) − n̂(0)|` once the shape has departed by `δ_dep` and turned back (payload §1); unset until then: `+∞`, its sentinel, with `closure_step` 0, drawn "not yet" as `d_min`'s unset value |
 | `closure_step` | lin | exact u16 step index of the minimum (the period label), same convention as `t_dmin_step`; Tier N/S with `closure_min`, the step following the float chord (parity contract § "Tier B"; 17 Nov 2026). *Was:* "binary-parity surface, same convention as `t_dmin_step`" |
 | `theta` | **cyclic** | the unwrapped phase `θ̃`, the shape sphere's equatorial longitude accumulated in radians (dd_integrator §3.7); an angle, so its view is cyclic, period 2π, on `ramp_twilight`, not a diverging ramp (R-423); `orbit_count` and `retrograde` derive from it |
 

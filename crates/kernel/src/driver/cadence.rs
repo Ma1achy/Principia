@@ -548,6 +548,7 @@ impl<R: WrapperReal, E: EscapeRule<R>> Cadence<R> for WrapperCadence<R, E> {
 ///
 /// It owns `inner` and `words` (a caller's `&mut` ones come wrapped in [`Lent`]): don't make either field a reference,
 /// naga refuses a struct with a pointer member, and this one is on the GPU march's path.
+#[derive(Clone)]
 pub struct WordCadence<R, C, B> {
     inner: C,
     detector: CrossingDetector<R>,

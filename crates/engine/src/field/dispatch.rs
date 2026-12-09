@@ -119,6 +119,47 @@ impl SlotBuffers {
             .min()
     }
 
+    /// Slot `j` set to `slot`, with the descriptor its record stores: a slot begun by the caller, for a batch whose
+    /// slots take rows ([`SlotBuffers::want`]).
+    pub fn put(&self, j: usize, slot: Slot, descriptor: kernel::payload::ICDescriptor) {
+        let mut cell = self.cell(j);
+        cell.slot = slot;
+        cell.descriptor = Some(descriptor);
+    }
+
+    /// Asks slot `j`, begun, for the record on each grid point of `rows` ([`Slot::want`]): the next [`Dispatch::advance`]
+    /// marches it to them. Rows may be asked again once taken, further on.
+    pub fn want(&self, j: usize, rows: &[u32]) -> Result<(), super::record::ColumnRefused> {
+        self.cell(j).slot.want(rows)
+    }
+
+    /// Slot `j`'s top raised to `to`'s ([`Slot::raise_top`]).
+    pub fn raise_top(
+        &self,
+        j: usize,
+        to: &super::record::Grid,
+    ) -> Result<(), super::record::ColumnRefused> {
+        self.cell(j).slot.raise_top(to)
+    }
+
+    /// The records slot `j` has taken since they were last taken, each with its grid point.
+    pub fn take(&self, j: usize) -> Vec<(u32, Outcome, Record)> {
+        let mut cell = self.cell(j);
+        let ic = cell.descriptor.expect("a slot with rows has been begun");
+        cell.slot
+            .take()
+            .into_iter()
+            .map(|(row, s)| {
+                let record = Record {
+                    sim: s.sim,
+                    word: s.word,
+                    ic,
+                };
+                (row, s.outcome, record)
+            })
+            .collect()
+    }
+
     /// The batch's outcomes and records, slot order; every slot has ended.
     pub fn into_samples(self) -> Vec<(Outcome, Record)> {
         let _ = self.n;
