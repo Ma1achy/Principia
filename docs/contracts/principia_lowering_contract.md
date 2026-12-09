@@ -196,11 +196,11 @@ The rule that keeps the (fragment) precompile set tiny:
 
 > **Anything whose change already costs a re-integration may compile lazily inside that cost. Only changes that must feel instant need precompilation.**
 
-- **Chart switching must be instant** → the chart is in no compute entry, so a chart switch creates no pipeline at all; the active variant's pipeline object is created at startup (one).
+- **Chart switching must be instant** → the chart is in no compute entry, so a chart switch creates no pipeline at all; the pipeline object of the variant the sim key selects is created the first time it is used, or ahead of that by `VariantTable::prepare` for a variant about to be used.
 - **Occupant / tier / link / threshold changes re-integrate anyway** (sim key) → the pipeline-object creation for a variant not yet used hides inside seconds of sim work; lazy. (No source compile — the SPIR-V already exists.)
 - **Render presets** precompile (a handful); other slot combinations, all debug views, and all customs **compile WGSL on selection**, async, last-valid fallback (fragment side).
 - **Compositor shaders** always precompiled (fixed WGSL set).
-- **Startup budget:** 1 compute pipeline object (the active variant) + ~6 fragment + 3 compositor — precisely the window the spotlight reel covers.
+- **Startup budget:** no compute pipeline beyond the one the sim key selects (made on its first use, inside the first march) + ~6 fragment + 3 compositor — precisely the window the spotlight reel covers.
 
 Tilt, pan, slice, zoom, lock, playhead: **uniform writes only, by construction of Part 3.** A gesture can never reach a compiler — and on the compute side there is no runtime compiler to reach at all. `cargo xtask lint gesture-compile` holds it: it fails if the call graph of a gesture handler (pan, zoom, tilt, slice, lock, playhead, hover) reaches pipeline or shader-module creation, and prints the chain. The fragment side's creation sits behind the compile worker's queue, not in a gesture's call graph.
 

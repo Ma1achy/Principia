@@ -4,19 +4,19 @@
 //!
 //! **How.** The lint reads every product `.rs` file of `engine`, `render` and `gui` (not `tests`, `mock` or
 //! `#[cfg(test)]` modules), comments and string literals blanked, and cuts it into functions. A function *creates* if
-//! its body names one of [`CREATION`]. The call graph is by name, narrowed by what the text shows: `Type::f(` and
+//! its body names one of [`CREATION`]. The call graph is by name, narrowed by what the text shows: `Type::f(`,
 //! `Self::f(` and `self.f(` resolve inside that impl's type, `module::f(` to the free `f` of that module's file, a
-//! bare `f(` to the free `f` of its own file or of the module its `use` names, and any other `.f(` to `f` only where
-//! one function has the name and it is not one the standard library or egui have too ([`COMMON`]): a name shared
-//! wider says nothing about its receiver, and linking it to all of them links everything to everything. So the graph
-//! can miss an edge through a method called on another receiver; it does not invent one from a name that is not
-//! called. From each [`GESTURES`] root
-//! the search follows calls and fails, printing the chain, on reaching a creating function.
+//! bare `f(` to the free `f` of its own file or of a module its `use` names, and any other `.f(` to a method `f` whose
+//! type the caller's file names, or to the only `f` there is when it is not one the standard library or egui have too
+//! ([`COMMON`]). So the graph can miss an edge through a method called on a receiver whose type its file does not
+//! name; it does not invent one from a name that is not called. From each [`GESTURES`] root the search follows calls
+//! and fails, printing the chain, on reaching a creating function.
 //!
-//! **Hand-offs.** [`HAND_OFFS`] are the functions where a gesture's work leaves the gesture's thread for a worker or a
-//! later frame (the compile worker's queue): the search does not follow their calls. Each carries the reason.
-//! Don't widen the list to make a finding go away: a function belongs in it only if it really returns before the
-//! compile runs. A root or hand-off that matches no function fails the lint, so the lists cannot go stale.
+//! **Hand-offs.** [`HAND_OFFS`] are the functions where a gesture's work leaves the gesture's call graph for a worker:
+//! the search does not follow their calls, so the pipeline a worker makes for a new sim key, inside the
+//! re-integration, is not a gesture's. Each carries the reason. Don't widen the list to make a finding go away: a
+//! function belongs in it only if it returns before the work runs. A root or hand-off that matches no function fails
+//! the lint, and so does a hand-off no gesture reaches, so the lists cannot go stale.
 
 use std::fmt;
 use std::fs;
@@ -106,7 +106,20 @@ pub const GESTURES: [Named; 9] = [
 ];
 
 /// Functions the search does not enter: the call returns to the gesture before the compile runs.
-pub const HAND_OFFS: [Named; 0] = [];
+pub const HAND_OFFS: [Named; 2] = [
+    Named {
+        path: "crates/engine/src/field_service.rs",
+        owner: Some("FieldService"),
+        name: "request",
+        why: "queues the march for the service's worker and returns; the worker makes a variant's pipeline on first use, inside the re-integration",
+    },
+    Named {
+        path: "crates/engine/src/field_service.rs",
+        owner: Some("FieldService"),
+        name: "restart",
+        why: "supersedes the queued march and returns; the same worker runs the next one",
+    },
+];
 
 /// One function: where it is, whose impl it is in, its line and its body, comments and strings blanked.
 #[derive(Clone, Debug)]
@@ -118,6 +131,8 @@ pub struct Func {
     pub body: String,
     /// The `use` statements of its file, whitespace collapsed.
     pub uses: std::rc::Rc<Vec<String>>,
+    /// Every identifier its file names: a type named there is one its methods can be called on.
+    pub words: std::rc::Rc<std::collections::HashSet<String>>,
 }
 
 /// The module a file is: its stem, or its directory for `mod.rs`.
@@ -248,6 +263,12 @@ pub fn functions(path: &Path, source: &str) -> Vec<Func> {
         }
     }
     let uses = std::rc::Rc::new(use_statements(&code));
+    let words: std::collections::HashSet<String> = code
+        .split(|x: char| !word(x))
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect();
+    let words = std::rc::Rc::new(words);
     let mut out = Vec::new();
     let mut line_of = vec![1usize; c.len() + 1];
     for i in 0..c.len() {
@@ -299,6 +320,7 @@ pub fn functions(path: &Path, source: &str) -> Vec<Func> {
                     line: line_of[i],
                     body: c[open..=end].iter().collect(),
                     uses: uses.clone(),
+                    words: words.clone(),
                 });
                 // Nested functions are found by the scan continuing into the body.
                 i = open;
@@ -351,14 +373,14 @@ pub fn product_functions(root: &Path, dirs: &[&str]) -> Result<Vec<Func>, String
 }
 
 /// One call in a body: the path segment before it (a type or module) or `.` for a method, and the name.
-struct Call {
+pub(crate) struct Call {
     qualifier: Option<String>,
     method_on_self: bool,
     method: bool,
     name: String,
 }
 
-fn calls(body: &str) -> Vec<Call> {
+pub(crate) fn calls(body: &str) -> Vec<Call> {
     let c: Vec<char> = body.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -436,29 +458,46 @@ fn calls(body: &str) -> Vec<Call> {
 }
 
 /// Method names the standard library and egui have on their own types: a call on some receiver by one of these says
-/// nothing about a function of that name here.
-const COMMON: [&str; 40] = [
-    "get", "set", "take", "find", "map", "min", "max", "first", "last", "next", "len", "push",
-    "pop", "insert", "remove", "clone", "iter", "read", "write", "lock", "show", "new", "from",
-    "into", "value", "contains", "clear", "send", "recv", "join", "split", "abs", "sqrt", "floor",
-    "ceil", "round", "keys", "entry", "load", "store",
+/// nothing about a function of that name here unless the caller's file names the type that has it.
+const COMMON: [&str; 28] = [
+    "take", "find", "map", "min", "max", "first", "last", "next", "len", "push", "pop", "insert",
+    "remove", "clone", "iter", "contains", "clear", "join", "split", "abs", "sqrt", "floor",
+    "ceil", "round", "keys", "entry", "from", "into",
 ];
 
-/// The functions `call`, made inside `from`, can be. A method on a receiver other than `self` is linked only where the
-/// name is one function's and not a [`COMMON`] one.
-fn resolve<'a>(funcs: &'a [Func], from: &Func, call: &Call) -> Vec<&'a Func> {
+/// Whether the modules of `a` and `b` are the same, parent and child, or siblings: what a `super::` or `self::` import
+/// can reach.
+fn near(a: &Path, b: &Path) -> bool {
+    let dir = |p: &Path| {
+        let d = p.parent().map(Path::to_path_buf).unwrap_or_default();
+        if p.file_stem().is_some_and(|s| s == "mod") {
+            d.parent().map(Path::to_path_buf).unwrap_or_default()
+        } else {
+            d
+        }
+    };
+    let (da, db) = (dir(a), dir(b));
+    da == db || a.parent() == Some(&db) || b.parent() == Some(&da)
+}
+
+/// The functions `call`, made inside `from`, can be. A method on a receiver other than `self` is linked to a method of
+/// that name whose type the caller's file names, or else to the only function of the name when it is not a
+/// [`COMMON`] one.
+pub(crate) fn resolve<'a>(funcs: &'a [Func], from: &Func, call: &Call) -> Vec<&'a Func> {
     let named = || funcs.iter().filter(|f| f.name == call.name);
     if call.method_on_self {
         return named().filter(|f| f.owner == from.owner).collect();
     }
     if call.method {
-        let all: Vec<&Func> = named().filter(|f| f.owner.is_some()).collect();
-        let unique = funcs.iter().filter(|f| f.name == call.name).count() == 1;
-        return if unique && !COMMON.contains(&call.name.as_str()) {
-            all
-        } else {
-            Vec::new()
-        };
+        let unique = funcs.iter().filter(|f| f.name == call.name).count() == 1
+            && !COMMON.contains(&call.name.as_str());
+        return named()
+            .filter(|f| {
+                f.owner
+                    .as_ref()
+                    .is_some_and(|o| unique || from.words.contains(o))
+            })
+            .collect();
     }
     match call.qualifier.as_deref() {
         Some("Self") => named().filter(|f| f.owner == from.owner).collect(),
@@ -472,10 +511,12 @@ fn resolve<'a>(funcs: &'a [Func], from: &Func, call: &Call) -> Vec<&'a Func> {
             .filter(|f| {
                 f.owner.is_none()
                     && (f.path == from.path
-                        || from
-                            .uses
-                            .iter()
-                            .any(|u| has_word(u, &call.name) && has_word(u, &module_of(&f.path))))
+                        || from.uses.iter().any(|u| {
+                            has_word(u, &call.name)
+                                && (has_word(u, &module_of(&f.path))
+                                    || ((has_word(u, "super") || has_word(u, "self"))
+                                        && near(&from.path, &f.path)))
+                        }))
             })
             .collect(),
     }
@@ -565,9 +606,11 @@ fn walk(funcs: &[Func], root: &Named, hand_offs: &[Named]) -> Vec<(usize, Option
     order
 }
 
-/// How many functions `root` reaches, itself included: a root that reaches next to nothing is a graph that lost it.
-pub fn reach(funcs: &[Func], root: &Named, hand_offs: &[Named]) -> usize {
-    walk(funcs, root, hand_offs).len()
+/// Whether `root` reaches `target`: a hand-off that no gesture reaches is a boundary that guards nothing.
+pub fn reaches(funcs: &[Func], root: &Named, hand_offs: &[Named], target: &Named) -> bool {
+    walk(funcs, root, hand_offs)
+        .iter()
+        .any(|&(i, _)| matches(&funcs[i], target))
 }
 
 /// The findings of `roots` over `funcs`, `hand_offs` not entered; a root or hand-off that is no function is an error.
@@ -613,6 +656,14 @@ pub fn search(
 /// Every finding under `root`.
 pub fn check(root: &Path) -> Result<Vec<Finding>, String> {
     let funcs = product_functions(root, &DIRS)?;
+    for h in &HAND_OFFS {
+        if !GESTURES.iter().any(|g| reaches(&funcs, g, &HAND_OFFS, h)) {
+            return Err(format!(
+                "{}: no gesture reaches the hand-off `{}`: the lint's list is stale",
+                h.path, h.name
+            ));
+        }
+    }
     search(&funcs, &GESTURES, &HAND_OFFS)
 }
 
@@ -636,4 +687,32 @@ pub fn run(manifest: &Path) -> Result<(), String> {
             found.len()
         ))
     }
+}
+
+/// The indices of the functions of `funcs` that call, through any chain, one of `targets`, `targets` not included.
+pub fn callers_of(funcs: &[Func], targets: &[usize]) -> Vec<usize> {
+    let mut callers: Vec<Vec<usize>> = vec![Vec::new(); funcs.len()];
+    for (i, f) in funcs.iter().enumerate() {
+        for call in calls(&f.body) {
+            for target in resolve(funcs, f, &call) {
+                if let Some(j) = funcs.iter().position(|g| std::ptr::eq(g, target)) {
+                    callers[j].push(i);
+                }
+            }
+        }
+    }
+    let mut seen = vec![false; funcs.len()];
+    let mut queue: std::collections::VecDeque<usize> = targets.iter().copied().collect();
+    targets.iter().for_each(|&t| seen[t] = true);
+    let mut out = Vec::new();
+    while let Some(j) = queue.pop_front() {
+        for &i in &callers[j] {
+            if !seen[i] {
+                seen[i] = true;
+                out.push(i);
+                queue.push_back(i);
+            }
+        }
+    }
+    out
 }

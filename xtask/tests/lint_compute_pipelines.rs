@@ -11,7 +11,7 @@ use std::process::Command;
 
 use validation::negative_control;
 use xtask::lint_compute::{check, run, scan, Finding, ENTRY_POINT};
-use xtask::lint_gesture_compile::{functions, reach, search, Func, Named, GESTURES, HAND_OFFS};
+use xtask::lint_gesture_compile::{functions, reaches, search, Func, Named, GESTURES, HAND_OFFS};
 use xtask::lint_readback::{audit, Allowed, Finding as Read, Purpose, ALLOWED};
 
 use crate::scratch;
@@ -572,45 +572,43 @@ negative_control!(
     }
 );
 
-/// The gestures' search is not blind: the figure's pan and the window's move each reach well over the dozen functions
-/// of a handler that only sets a field (criterion fixed before the run: 50, the measured reach being above it).
-fn check_reach(files: &[Func], want: usize) {
-    for name in ["pan", "show_span"] {
-        let root = GESTURES.iter().find(|g| g.name == name).expect("a root");
-        let n = reach(files, root, &HAND_OFFS);
-        assert!(
-            n >= want,
-            "the search from `{name}` reaches {n} functions, fewer than {want}: the call graph lost its edges"
-        );
-    }
+/// A gesture reaches its hand-off: the search is not blind to the engine's door. The window's move reaches the
+/// service's queue through the GUI's scheduler, so the graph's edges between files are there.
+fn check_boundary(funcs: &[Func]) {
+    let root = GESTURES
+        .iter()
+        .find(|g| g.name == "show_span")
+        .expect("a root");
+    let door = &HAND_OFFS[0];
+    assert!(
+        reaches(funcs, root, &HAND_OFFS, door),
+        "the window's move does not reach the service's queue: the call graph lost its edges"
+    );
 }
 
 #[test]
-fn lint_gesture_compile_roots_reach_the_engine() {
+fn lint_gesture_compile_roots_reach_the_hand_off() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let funcs =
         xtask::lint_gesture_compile::product_functions(&root, &xtask::lint_gesture_compile::DIRS)
             .expect("tree read");
-    check_reach(&funcs, 50);
+    check_boundary(&funcs);
 }
 
 negative_control!(
-    lint_gesture_compile_roots_reach_the_engine,
+    lint_gesture_compile_roots_reach_the_hand_off,
     "the roots over a tree with no calls between its functions",
     expected = "the call graph lost its edges",
-    check_reach(
-        &funcs_of(&[
-            (
-                "crates/gui/src/explore/manifold_view/navigate.rs",
-                "pub fn pan() {}\n",
-            ),
-            (
-                "crates/gui/src/side.rs",
-                "struct RealSide;\nimpl RealSide { fn show_span(&self) {} }\n",
-            )
-        ]),
-        50
-    )
+    check_boundary(&funcs_of(&[
+        (
+            "crates/gui/src/side.rs",
+            "struct RealSide;\nimpl RealSide { fn show_span(&self) {} }\n",
+        ),
+        (
+            "crates/engine/src/field_service.rs",
+            "struct FieldService;\nimpl FieldService { fn request(&self) {} }\n",
+        ),
+    ]))
 );
 
 /// A root or hand-off that is no function is an error.
@@ -638,41 +636,97 @@ negative_control!(
 
 const MAPPER: Allowed = Allowed {
     path: "crates/engine/src/m.rs",
-    name: "snapshot",
+    names: &["snapshot"],
     purpose: Purpose::Snapshot,
     why: "a seeded read",
 };
 
-/// `source`, the file `crates/engine/src/m.rs`, audited against `allowed` is exactly `want`.
-fn check_audit(source: &str, allowed: &[Allowed], want: &[Read]) {
-    let found = audit(&funcs_of(&[("crates/engine/src/m.rs", source)]), allowed);
+/// A reader, a public entry on it, and a quiet file: the comment, the string and the test module read nothing.
+const READER_FILES: [(&str, &str); 1] = [(
+    "crates/engine/src/m.rs",
+    "pub struct Survey;\n\
+     impl Survey {\n    pub fn states(&self) { snapshot(); }\n}\n\
+     fn snapshot() { b.slice(..).map_async(m, f); }\n\
+     fn quiet() { /* map_async */ let s = \"MAP_READ\"; }\n\
+     #[cfg(test)]\nmod t { fn read() { map_async(); } }\n",
+)];
+
+/// The audit of `files` against `allowed` is exactly `want`.
+fn check_audit(files: &[(&str, &str)], allowed: &[Allowed], want: &[Read]) {
+    let found = audit(&funcs_of(files), allowed);
     assert_eq!(
         found, want,
         "the audit does not find exactly the seeded reads"
     );
 }
 
+const ENTRY: Allowed = Allowed {
+    names: &["snapshot", "states"],
+    ..MAPPER
+};
+
+#[test]
+fn lint_readback_passes_the_listed_reader_and_its_entry() {
+    check_audit(&READER_FILES, &[ENTRY], &[]);
+}
+
+negative_control!(
+    lint_readback_passes_the_listed_reader_and_its_entry,
+    "the same reader with its public entry off the list",
+    expected = "the audit does not find exactly the seeded reads",
+    check_audit(&READER_FILES, &[MAPPER], &[])
+);
+
+/// The reader is allowed, and a per-frame call to its public entry from another file is a new caller: found, by name.
+fn check_new_caller(caller: &str, want: &[Read]) {
+    let mut files = READER_FILES.to_vec();
+    files.push(("crates/gui/src/frame.rs", caller));
+    check_audit(&files, &[ENTRY], want);
+}
+
+#[test]
+fn lint_readback_finds_a_new_caller_of_an_allowed_reader() {
+    check_new_caller(
+        "fn per_frame(s: &Survey) { s.states(); }\n",
+        &[Read::Unlisted {
+            path: "crates/gui/src/frame.rs".into(),
+            line: 1,
+            name: "per_frame".into(),
+        }],
+    );
+}
+
+negative_control!(
+    lint_readback_finds_a_new_caller_of_an_allowed_reader,
+    "a frame function that does not call the reader",
+    expected = "the audit does not find exactly the seeded reads",
+    check_new_caller(
+        "fn per_frame(s: &Survey) { s.len(); }\n",
+        &[Read::Unlisted {
+            path: "crates/gui/src/frame.rs".into(),
+            line: 1,
+            name: "per_frame".into(),
+        }],
+    )
+);
+
 #[test]
 fn lint_readback_finds_unlisted_and_stale_reads() {
-    let source = "fn snapshot(b: &wgpu::Buffer) { b.slice(..).map_async(m, f); }\n\
-                  fn per_frame(b: &wgpu::Buffer) { b.slice(..).get_mapped_range(); }\n\
-                  fn quiet() { /* map_async */ let s = \"MAP_READ\"; }\n\
-                  #[cfg(test)]\nmod t { fn read() { map_async(); } }\n";
     check_audit(
-        source,
-        &[
-            MAPPER,
-            Allowed {
-                name: "gone",
-                ..MAPPER
-            },
-        ],
+        &[(
+            "crates/engine/src/m.rs",
+            "fn snapshot(b: &wgpu::Buffer) { b.slice(..).map_async(m, f); }\n\
+             fn per_frame(b: &wgpu::Buffer) { b.slice(..).get_mapped_range(); }\n",
+        )],
+        &[Allowed {
+            names: &["snapshot", "gone"],
+            ..MAPPER
+        }],
         &[
             Read::Unlisted {
                 path: "crates/engine/src/m.rs".into(),
                 line: 2,
                 name: "per_frame".into(),
-                ident: "get_mapped_range",
             },
             Read::Stale {
                 path: "crates/engine/src/m.rs",
@@ -684,24 +738,23 @@ fn lint_readback_finds_unlisted_and_stale_reads() {
 
 negative_control!(
     lint_readback_finds_unlisted_and_stale_reads,
-    "the same source with its per-frame read allowed and no stale entry",
+    "the same source with its per-frame read listed and no stale entry",
     expected = "the audit does not find exactly the seeded reads",
     check_audit(
-        "fn snapshot(b: &wgpu::Buffer) { b.slice(..).map_async(m, f); }\n\
-         fn per_frame(b: &wgpu::Buffer) { b.slice(..).get_mapped_range(); }\n",
-        &[
-            MAPPER,
-            Allowed {
-                name: "per_frame",
-                ..MAPPER
-            }
-        ],
+        &[(
+            "crates/engine/src/m.rs",
+            "fn snapshot(b: &wgpu::Buffer) { b.slice(..).map_async(m, f); }\n\
+             fn per_frame(b: &wgpu::Buffer) { b.slice(..).get_mapped_range(); }\n",
+        )],
+        &[Allowed {
+            names: &["snapshot", "per_frame"],
+            ..MAPPER
+        }],
         &[
             Read::Unlisted {
                 path: "crates/engine/src/m.rs".into(),
                 line: 2,
                 name: "per_frame".into(),
-                ident: "get_mapped_range",
             },
             Read::Stale {
                 path: "crates/engine/src/m.rs",
@@ -721,13 +774,9 @@ fn check_screen_read(allowed: &[Allowed]) {
         allowed,
     );
     assert!(
-        found.iter().any(|f| matches!(
-            f,
-            Read::Unlisted {
-                ident: "copy_texture_to_buffer",
-                ..
-            }
-        )),
+        found
+            .iter()
+            .any(|f| matches!(f, Read::Unlisted { name, .. } if name == "grab")),
         "the screen texture read into data is not found: {found:?}"
     );
 }
@@ -743,7 +792,7 @@ negative_control!(
     expected = "the screen texture read into data is not found",
     check_screen_read(&[Allowed {
         path: "crates/gui/src/m.rs",
-        name: "grab",
+        names: &["grab"],
         ..MAPPER
     }])
 );
@@ -754,11 +803,11 @@ fn lint_readback_passes_on_the_tree() {
     let found = xtask::lint_readback::check(&root).expect("lint ran");
     assert!(
         found.is_empty(),
-        "a device read is off the allow-list, or an entry reads nothing: {found:?}"
+        "a function reads the device or reaches a read off the allow-list: {found:?}"
     );
     assert_eq!(
         ALLOWED.len(),
-        5,
+        8,
         "the allow-list's size changed: review each entry"
     );
 }
@@ -766,7 +815,7 @@ fn lint_readback_passes_on_the_tree() {
 negative_control!(
     lint_readback_passes_on_the_tree,
     "a tree with a per-frame state readback",
-    expected = "a device read is off the allow-list",
+    expected = "a function reads the device or reaches a read off the allow-list",
     {
         let found = audit(
             &funcs_of(&[(
@@ -777,7 +826,7 @@ negative_control!(
         );
         assert!(
             found.is_empty(),
-            "a device read is off the allow-list, or an entry reads nothing: {found:?}"
+            "a function reads the device or reaches a read off the allow-list: {found:?}"
         );
     }
 );

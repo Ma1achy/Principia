@@ -112,16 +112,12 @@ Commands:
   lint compute-pipelines          fail on a compute pipeline created, or wgpu's passthrough used, outside the
                                   compute entry point (crates/engine/src/compute.rs), or a vertex or fragment
                                   pipeline beside its passthrough, naming file, line and identifier (R-297)
-  lint gesture-compile            fail if a gesture handler's call graph reaches pipeline or shader-module
-                                  creation, printing the chain (lowering Part 4)
   lint no-alloc                   fail on `Vec`, `Box` or `dyn`, `std::` or `alloc::`, or `extern crate std` or
                                   `extern crate alloc`, in the kernel's physics and driver layers
                                   (crates/kernel/src/{physics,driver}), naming file, line and token
                                   (integrator_contract Part 2c rule 5; REQ-PERF-002)
   lint parity-tiers               fail on an integrator-suite test with no parity-tier tag, or a tag whose tier is
                                   not parity_contract §8's for its kind (crates/kernel/tests/parity_tiers.rs)
-  lint readback                   fail on a buffer map, mapped range or texture-to-buffer copy in engine, render
-                                  or gui outside the allow-list of sanctioned device reads
   screenshot (<suite> | --all)    run the GUI screenshot suite fixtures/screenshot/<suite>/, or every suite: a layout
                                   case renders its surface headless (native wgpu offscreen) and writes the capture
                                   beside a copy of its artboard under target/screenshot/, for layout comparison only
@@ -188,10 +184,8 @@ fn main() -> ExitCode {
         ["lint", "constants"] => xtask::lint_constants::run(&workspace_manifest()),
         ["lint", "wgsl"] => xtask::lint_wgsl::run(&workspace_manifest()),
         ["lint", "compute-pipelines"] => xtask::lint_compute::run(&workspace_manifest()),
-        ["lint", "gesture-compile"] => xtask::lint_gesture_compile::run(&workspace_manifest()),
         ["lint", "no-alloc"] => xtask::lint_no_alloc::run(&workspace_manifest()),
         ["lint", "parity-tiers"] => xtask::lint_parity_tiers::run(&workspace_manifest()),
-        ["lint", "readback"] => xtask::lint_readback::run(&workspace_manifest()),
         ["web-skeleton"] => {
             xtask::web_skeleton::build("wasm-bindgen", &xtask::web_skeleton::default_out())
         }

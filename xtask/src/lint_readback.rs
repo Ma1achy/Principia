@@ -1,17 +1,22 @@
-//! `cargo xtask lint readback` — every device-to-host read in `engine`, `render` and `gui` is on an allow-list.
-//! Simulation records stay on the device for colouring; the host reads the device only for a reduction, the
-//! live snapshot, a hover or inspector sample, a trace or export the user asked for, or a capture the user asked for.
-//! A read added anywhere else, a per-frame state copy for instance, fails here until it is argued onto the list.
+//! `cargo xtask lint readback` — every device-to-host read in `engine`, `render` and `gui`, and every function that
+//! can reach one, is on an allow-list. Simulation records stay on the device for colouring; the host reads the device
+//! for a reduction or the live snapshot, a hover or inspector sample, a trace or export the user asked for, or a
+//! capture the user asked for. A new read, or a new caller of an existing reader (a per-frame `Survey::states()` from
+//! the GUI, say), fails here until it is argued onto the list.
 //!
-//! **What counts as a read.** An identifier of [`READS`] in a product function's body (comments and strings blanked;
-//! not `tests`, `mock` or `#[cfg(test)]` modules): a buffer mapped for reading or its range taken, a buffer created
-//! readable by the host, or a texture copied into a buffer (the screen texture read into data). The function holding
-//! it must be an [`ALLOWED`] entry; an entry holding no read fails too, so the list stays what the code does.
+//! **What counts.** A *reader* is a product function (not in `tests`, `mock` or a `#[cfg(test)]` module, comments and
+//! strings blanked) whose body names one of [`READS`]: a buffer mapped for reading or its range taken, a buffer made
+//! readable by the host, a texture copied into a buffer (the screen read into data). The set the lint holds is the
+//! readers and every function that reaches one through calls, by the call graph of
+//! [`lint_gesture_compile`](crate::lint_gesture_compile) (so a caller is found by name as that lint finds one). Each
+//! member must be an [`ALLOWED`] entry, and an entry that is no member fails too, so the list stays what the code does.
+//! The graph can miss a caller through a method on a receiver whose type its file does not name; the set it finds is
+//! the public entries of each reader and what they are called from.
 
 use std::fmt;
 use std::path::Path;
 
-use crate::lint_gesture_compile::{product_functions, Func};
+use crate::lint_gesture_compile::{callers_of, product_functions, Func};
 
 /// The crates the lint reads, relative to the workspace root.
 pub const DIRS: [&str; 3] = ["crates/engine/src", "crates/render/src", "crates/gui/src"];
@@ -27,73 +32,109 @@ pub const READS: [&str; 4] = [
 /// What an allowed read is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Purpose {
-    /// The live snapshot of a field's slots, and the reductions beside it: what the host's measurements and the
-    /// colouring of a host-resident field read.
+    /// The survey's slot states, words and reductions, read back as one buffer or between chunks of a march.
     Snapshot,
-    /// The one sample under the pointer, for the hover and the inspector.
-    Inspect,
-    /// A trace or an export the user asked for.
-    Pull,
-    /// A capture of the screen or an offscreen render, written to a file or compared by a test.
+    /// A capture of the screen or of an offscreen render, written to a file or compared by a test.
     Capture,
-    /// A check of the kernel against the host: a bring-up or cross-backend run, never the app's frame.
+    /// A check of the kernel against the host: a bring-up or decode run, never the app's frame.
     Check,
 }
 
-/// One function allowed to read the device.
+/// The functions of one file allowed to read the device or to reach a read.
 #[derive(Clone, Copy, Debug)]
 pub struct Allowed {
     pub path: &'static str,
-    pub name: &'static str,
+    pub names: &'static [&'static str],
     pub purpose: Purpose,
     pub why: &'static str,
 }
 
-/// The reads the product has.
-pub const ALLOWED: [Allowed; 5] = [
+/// The reads the product has, with the functions that lead to them.
+pub const ALLOWED: [Allowed; 8] = [
     Allowed {
         path: "crates/engine/src/flat_grid.rs",
-        name: "read",
+        names: &["read", "states", "words", "reductions", "carried", "run_chunked"],
         purpose: Purpose::Snapshot,
-        why: "the one buffer reader behind the survey's states, words and reductions",
+        why: "the survey's one buffer reader, its public reads, and the chunked march that carries state between dispatches",
     },
     Allowed {
         path: "crates/engine/src/decode_dispatch.rs",
-        name: "dispatch_and_read",
+        names: &[
+            "dispatch_and_read",
+            "dispatch_uniforms",
+            "describe_gpu",
+            "dispatch",
+            "dispatch_with",
+            "run",
+            "run_with",
+            "run_kernel",
+            "run_entry",
+            "canonicalise_gpu",
+            "encode_gpu",
+            "beta_gpu",
+            "arctan2_gpu",
+            "sine_cosine_gpu",
+        ],
         purpose: Purpose::Check,
-        why: "the decode stage's check against the host decode",
+        why: "the decode stages' checks against the host decode",
     },
     Allowed {
         path: "crates/engine/src/bringup.rs",
-        name: "gpu",
+        names: &["gpu"],
         purpose: Purpose::Check,
         why: "the kernel bring-up pattern, read back to compare",
     },
     Allowed {
         path: "crates/render/src/headless.rs",
-        name: "read_back",
+        names: &["read_back", "render"],
         purpose: Purpose::Capture,
         why: "an offscreen render read for a golden or a screenshot",
     },
     Allowed {
+        path: "crates/render/src/stain_view.rs",
+        names: &["render", "render_at"],
+        purpose: Purpose::Capture,
+        why: "a stain rendered offscreen and read back",
+    },
+    Allowed {
+        path: "crates/render/src/resolve.rs",
+        names: &["draw"],
+        purpose: Purpose::Capture,
+        why: "the resolve check's offscreen draw, read back to compare",
+    },
+    Allowed {
         path: "crates/gui/src/capture.rs",
-        name: "render_at",
+        names: &[
+            "render_at",
+            "render",
+            "render_frame",
+            "render_frame_on",
+            "shoot",
+            "shoot_case",
+            "shoot_real",
+            "shoot_screen",
+        ],
         purpose: Purpose::Capture,
         why: "the app's screenshot, taken on request",
     },
+    Allowed {
+        path: "crates/gui/src/cli.rs",
+        names: &["dispatch"],
+        purpose: Purpose::Capture,
+        why: "the command line's capture commands",
+    },
 ];
 
-/// A read where it is not allowed, or an entry that reads nothing.
+/// A function that reads or reaches a read where it is not allowed, or an entry that is none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Finding {
-    /// `ident` in function `name` of `path`, at `line`, with no entry.
+    /// `name` of `path`, at `line`, is a reader or reaches one, with no entry.
     Unlisted {
         path: String,
         line: usize,
         name: String,
-        ident: &'static str,
     },
-    /// An entry whose function holds no read, or does not exist.
+    /// An entry's name that is no reader and reaches none, or no function.
     Stale {
         path: &'static str,
         name: &'static str,
@@ -103,60 +144,70 @@ pub enum Finding {
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Finding::Unlisted {
-                path,
-                line,
-                name,
-                ident,
-            } => write!(
+            Finding::Unlisted { path, line, name } => write!(
                 f,
-                "{path}:{line}: `{ident}` in `{name}`: a device read that is not on the allow-list in \
+                "{path}:{line}: `{name}` reads the device or reaches a read, and is not on the allow-list in \
                  xtask/src/lint_readback.rs"
             ),
             Finding::Stale { path, name } => write!(
                 f,
-                "{path}: `{name}` is on the readback allow-list but holds no device read"
+                "{path}: `{name}` is on the readback allow-list but reads nothing and reaches no read"
             ),
         }
     }
 }
 
-fn has(body: &str, ident: &str) -> bool {
-    body.match_indices(ident).any(|(i, _)| {
-        let word = |c: char| c.is_alphanumeric() || c == '_';
-        !body[..i].chars().next_back().is_some_and(word)
-            && !body[i + ident.len()..].chars().next().is_some_and(word)
+fn reads(f: &Func) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    READS.iter().any(|ident| {
+        f.body.match_indices(ident).any(|(i, _)| {
+            !f.body[..i].chars().next_back().is_some_and(word)
+                && !f.body[i + ident.len()..].chars().next().is_some_and(word)
+        })
     })
 }
 
 /// The findings over `funcs` against `allowed`.
 pub fn audit(funcs: &[Func], allowed: &[Allowed]) -> Vec<Finding> {
-    let mut found = Vec::new();
-    for f in funcs {
+    let readers: Vec<usize> = (0..funcs.len()).filter(|&i| reads(&funcs[i])).collect();
+    let mut members = readers.clone();
+    members.extend(callers_of(funcs, &readers));
+    let listed = |f: &Func| {
         let path = crate::repo_path(&f.path);
-        let Some(ident) = READS.iter().find(|id| has(&f.body, id)) else {
-            continue;
-        };
-        if !allowed.iter().any(|a| a.path == path && a.name == f.name) {
+        allowed
+            .iter()
+            .any(|a| a.path == path && a.names.contains(&f.name.as_str()))
+    };
+    let mut found = Vec::new();
+    for &i in &members {
+        let f = &funcs[i];
+        if !listed(f) {
             found.push(Finding::Unlisted {
-                path,
+                path: crate::repo_path(&f.path),
                 line: f.line,
                 name: f.name.clone(),
-                ident,
             });
         }
     }
+    found.sort_by(|a, b| match (a, b) {
+        (
+            Finding::Unlisted {
+                path: p, line: l, ..
+            },
+            Finding::Unlisted {
+                path: q, line: m, ..
+            },
+        ) => (p, l).cmp(&(q, m)),
+        _ => std::cmp::Ordering::Equal,
+    });
     for a in allowed {
-        let reads = funcs.iter().any(|f| {
-            crate::repo_path(&f.path) == a.path
-                && f.name == a.name
-                && READS.iter().any(|id| has(&f.body, id))
-        });
-        if !reads {
-            found.push(Finding::Stale {
-                path: a.path,
-                name: a.name,
-            });
+        for &name in a.names {
+            let member = members
+                .iter()
+                .any(|&i| crate::repo_path(&funcs[i].path) == a.path && funcs[i].name == name);
+            if !member {
+                found.push(Finding::Stale { path: a.path, name });
+            }
         }
     }
     found
@@ -178,7 +229,8 @@ pub fn run(manifest: &Path) -> Result<(), String> {
     }
     if found.is_empty() {
         println!(
-            "xtask lint readback: every device read in engine, render and gui is on the allow-list ({} entries)",
+            "xtask lint readback: every function that reads the device or reaches a read is on the allow-list ({} \
+             files)",
             ALLOWED.len()
         );
         Ok(())
