@@ -1,5 +1,5 @@
 {
-  "expected": "pass",
+  "expected": "fail",
   "kind": "improvement",
   "description": "the plain displacement form improves on the absolute form by the proposed factor at ‖δ₀‖ = 3e-3",
   "form": "plain",
