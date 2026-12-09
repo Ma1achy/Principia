@@ -1505,3 +1505,372 @@ mod chart_trait {
         check_latent_validate(hypercube)
     );
 }
+
+mod principia_ii_chart {
+    //! The principia-ii chart (`kernel::chart::principia_ii`): the plane in the original app's and prin-rs's latent
+    //! coordinates, decoded through this crate's default links by the conversion at the controls.
+    //!
+    //! **The criteria, fixed before the first run.** Slots below are this decoder's: `(α, β, q0…q3, μ₁, μ₂)`.
+    //! - `principia_ii_matches_reference_decode`: at each of the eight reference points (prin-rs
+    //!   `reference/glsl_port.py`, a NumPy port of the original's `decodeIC`, at prin-rs `57a7f5e`, run in f64; the
+    //!   ten-slot input is mapped `z′₀ ← glsl[1]`, `z′₁ ← glsl[0]`, the dead slots dropped, so the two angles are
+    //!   swapped back), the chart's decode at `(½, ½)` of the plane `z₀′ = z′`, `q = 0` agrees with the reference's masses,
+    //!   positions and momenta to `1e-12` at f64 and `3e-5` at f32 (positions and momenta are O(1)). Controls: the same
+    //!   `z′` through the plain latent chart (the links differ, so it must disagree), and the conversion with the mass
+    //!   half-gain dropped (only the points with `z′_μ ≠ 0` can catch it).
+    //! - `principia_ii_landmarks`: the point `z′ = (0, −ln 2, …)` decodes at equal masses to `α = π/4`, `β = π/3`
+    //!   (`σ(−ln 2) = 1/3`, `α = α_min + (π/2 − 2α_min)/2`), to `1e-14` at f64 and `2e-6` at f32; the plane's far ends
+    //!   decode, at f64 only, to `α → α_min` and `π/2 − α_min` and `β → 0` and `π`, to `1e-12` at `|z′| = 40`. Controls: the
+    //!   two angles' slots exchanged, and `α_min = 0.1` for the constant (moving the constant must fire).
+    //! - `principia_ii_round_trip`: for a plane through `z₀′ = (0.31, −0.42, 0.2, −0.3, 0.5, 0.1, 0.35, −0.25)` with
+    //!   `q₁′ = e₁ + e₄`, `q₂′ = e₀ + e₅` (the crossed-by-slot pairing), the points `(u, v)` over a 5 × 5 grid in
+    //!   `[−0.6, 1.6]²` decode, encode and unconvert to the plane point `(u, v)` within `1e-9` at f64 and `2e-3` at f32 (the
+    //!   encode's logit amplifies f32 rounding by the links' slope, up to ~10). Controls: the plane read with `q₁′`
+    //!   and `q₂′` exchanged (transposed axes), and with the partners crossed (`q₁′ = e₀ + e₄`, `q₂′ = e₁ + e₅`): each must
+    //!   miss the point.
+    //! - `principia_ii_conversion_inverse`: `unconvert(convert(z′)) = z′` for `z′` over `[−8, 8]`, `1e-9` at f64.
+
+    use super::*;
+    use kernel::chart::PrincipiaII;
+    use kernel::encode;
+
+    /// The reference points: `(name, ten-slot z in the original's order, masses, positions, momenta)`.
+    const REFERENCE: [(&str, [f64; 10], [f64; 3], [[f64; 2]; 3], [[f64; 2]; 3]); 8] = [
+    (
+        "centre",
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.3333333333333333, 0.3333333333333333, 0.3333333333333333],
+        [[-0.8660254037844387, -0.4999999999999999], [0.8660254037844387, -0.4999999999999999], [6.123233995736765e-17, 0.9999999999999998]],
+        [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
+    ),
+    (
+        "shape_off",
+        [0.7, -0.45, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.3333333333333333, 0.3333333333333333, 0.3333333333333333],
+        [[-0.7869906960967166, -0.3561501421729495], [1.2027885346522413, -0.3561501421729495], [-0.41579783855552477, 0.712300284345899]],
+        [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
+    ),
+    (
+        "shape_pl_off",
+        [0.9, -0.6, 0.0, 0.0, 0.0, 0.0, 1.1, -0.8, 0.0, 0.0],
+        [0.3333333333333333, 0.3333333333333333, 0.3333333333333333],
+        [[-0.7951443565253106, -0.30135404863877613], [1.2655389410603541, -0.30135404863877613], [-0.4703945845350435, 0.6027080972775523]],
+        [[-0.5005202111902354, 0.3799489622552249], [-0.5005202111902354, 0.3799489622552249], [1.0010404223804708, -0.7598979245104498]],
+    ),
+    (
+        "prho_off",
+        [0.0, 0.0, 0.0, 0.0, 1.3, -0.7, 0.0, 0.0, 0.0, 0.0],
+        [0.3333333333333333, 0.3333333333333333, 0.3333333333333333],
+        [[-0.8660254037844387, -0.4999999999999999], [0.8660254037844387, -0.4999999999999999], [6.123233995736765e-17, 0.9999999999999998]],
+        [[-1.1433399321702344, 0.6727510886726644], [1.1433399321702344, -0.6727510886726644], [0.0, 0.0]],
+    ),
+    (
+        "plambda_off",
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.6, 0.9, 0.0, 0.0],
+        [0.3333333333333333, 0.3333333333333333, 0.3333333333333333],
+        [[-0.8660254037844387, -0.4999999999999999], [0.8660254037844387, -0.4999999999999999], [6.123233995736765e-17, 0.9999999999999998]],
+        [[0.6640367702678489, -0.4218990052500078], [0.6640367702678489, -0.4218990052500078], [-1.3280735405356978, 0.8437980105000156]],
+    ),
+    (
+        "config_stability_z0",
+        [-0.098, 0.11, -0.034, 0.067, -0.093, -0.066, 0.027, -0.114, 0.107, -0.116],
+        [0.32734647528749733, 0.42763252570487004, 0.2450209990076325],
+        [[-0.9239841205133908, -0.41753323963094907], [0.650492099358456, -0.41753323963094907], [0.09913993400704475, 1.2865380086376237]],
+        [[0.08122698346185576, 0.1153511154960469], [-0.10822534333142132, -0.0014744172555589546], [0.026998359869565558, -0.11387669824048796]],
+    ),
+    (
+        "config_basin_z0",
+        [0.006, -0.052, -0.063, 0.095, -0.024, -0.088, 0.036, -0.123, -0.029, -0.044],
+        [0.35386699631074975, 0.3291212442760686, 0.31701175941318166],
+        [[-0.8385521517319509, -0.47244199763252337], [0.9062207335154013, -0.47244199763252337], [-0.004796554622685683, 1.0178560231950244]],
+        [[0.005348693563477516, 0.15159127357280303], [-0.04134480606729613, -0.028746111572611456], [0.03599611250381862, -0.12284516200019158]],
+    ),
+    (
+        "mass_off",
+        [0.3, 0.5, 0.0, 0.0, 0.4, -0.2, 0.7, 0.1, 2.3, -1.7],
+        [0.016474992104109736, 0.9830047880353537, 0.0005202198605364416],
+        [[-4.39195956404703, -0.018250347856215127], [0.07802908760038778, -0.018250347856215127], [-8.35313664012408, 35.06373948120507]],
+        [[-0.4058399782174683, 0.19768900478995485], [-0.26691111045519633, -0.2976057547057149], [0.6727510886726646, 0.09991674991576005]],
+    ),
+];
+
+
+    /// The ten-slot `z` of the original's order as this decoder's eight controls.
+    fn spec(g: [f64; 10]) -> [f64; 8] {
+        [g[1], g[0], g[4], g[5], g[6], g[7], g[8], g[9]]
+    }
+
+    /// The chart at the point `z′` alone: `z₀′ = z′`, no direction.
+    fn point<R: P>(zp: [f64; 8]) -> PrincipiaII<R>
+    where
+        R: kernel::chart::principia_ii::Held,
+    {
+        PrincipiaII {
+            z0: at(zp),
+            q1: [R::zero(); 8],
+            q2: [R::zero(); 8],
+        }
+    }
+
+    /// A decode of the point `zp` at `R`, behind a function pointer so a control runs the same check on a broken one.
+    type PointDecode<R> = fn([f64; 8]) -> Decoded<R>;
+
+    fn principia_ii_decode<R: P + kernel::chart::principia_ii::Held>(zp: [f64; 8]) -> Decoded<R> {
+        point::<R>(zp).decode::<Defaults, R>(R::of(0.5), R::of(0.5))
+    }
+
+    /// The reference's `z′` through the plain latent chart: this crate's links, not the reference's.
+    #[cfg(feature = "controls")]
+    fn plain_latent_decode<R: P + kernel::chart::principia_ii::Held>(zp: [f64; 8]) -> Decoded<R> {
+        let chart = Latent::<R> {
+            z0: at(zp),
+            q1: [R::zero(); 8],
+            q2: [R::zero(); 8],
+        };
+        chart.decode::<Defaults, R>(R::of(0.5), R::of(0.5))
+    }
+
+    /// The conversion with the masses' half-gain dropped.
+    #[cfg(feature = "controls")]
+    fn full_gain_mass_decode<R: P + kernel::chart::principia_ii::Held>(zp: [f64; 8]) -> Decoded<R> {
+        let mut z = chart::principia_ii::convert(at::<R, 8>(zp), R::of(0.05));
+        z[6] = R::of(zp[6]);
+        z[7] = R::of(zp[7]);
+        kernel::decode::decode::<Defaults, R>(&kernel::decode::Latent::new(z))
+    }
+
+    fn check_reference<R: P + kernel::chart::principia_ii::Held>(
+        decode_point: PointDecode<R>,
+        tol: f64,
+    ) {
+        for (name, g, m, r, p) in REFERENCE {
+            let d = decode_point(spec(g));
+            let mut worst = 0.0f64;
+            for i in 0..3 {
+                worst = worst.max((d.ic.m[i].f() - m[i]).abs());
+                for a in 0..2 {
+                    worst = worst
+                        .max((d.ic.r[i][a].f() - r[i][a]).abs())
+                        .max((d.ic.p[i][a].f() - p[i][a]).abs());
+                }
+            }
+            assert!(
+                worst <= tol,
+                "the decode differs from the reference decode at {name}: {worst:e} > {tol:e}"
+            );
+        }
+    }
+
+    #[test]
+    fn principia_ii_matches_reference_decode() {
+        check_reference::<f64>(principia_ii_decode::<f64>, 1e-12);
+        check_reference::<f32>(principia_ii_decode::<f32>, 3e-5);
+    }
+
+    negative_control!(
+        principia_ii_matches_reference_decode,
+        "the same z′ through the plain latent chart decodes another system",
+        expected = "the decode differs from the reference decode",
+        check_reference::<f64>(plain_latent_decode::<f64>, 1e-12)
+    );
+
+    negative_control!(
+        principia_ii_matches_reference_decode_mass_gain,
+        "the masses at full gain differ from the reference's half gain",
+        expected = "the decode differs from the reference decode",
+        check_reference::<f64>(full_gain_mass_decode::<f64>, 1e-12)
+    );
+
+    /// The decoded `(α, β)` and the masses at `zp`, as the decoder's configuration block gives them.
+    fn angles_of<R: P + kernel::chart::principia_ii::Held>(
+        zp: [f64; 8],
+        alpha_min: Option<f64>,
+    ) -> (f64, f64, [f64; 3]) {
+        let d = match alpha_min {
+            None => principia_ii_decode::<R>(zp),
+            Some(a) => {
+                let z = chart::principia_ii::convert(at::<R, 8>(zp), R::of(a));
+                kernel::decode::decode::<Defaults, R>(&kernel::decode::Latent::new(z))
+            }
+        };
+        (
+            d.config.alpha.f(),
+            d.config.beta.f(),
+            d.masses.m.map(|m| m.f()),
+        )
+    }
+
+    fn check_landmarks<R: P + kernel::chart::principia_ii::Held>(
+        swap: bool,
+        alpha_min: Option<f64>,
+        tol: f64,
+        far: Option<f64>,
+    ) {
+        use core::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, PI};
+        let ln2 = core::f64::consts::LN_2;
+        let (mut a, mut b) = (0.0, -ln2);
+        if swap {
+            core::mem::swap(&mut a, &mut b);
+        }
+        let (alpha, beta, m) = angles_of::<R>([a, b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], alpha_min);
+        // The reference's own margin, whatever the decode under test was given.
+        let a_min = 0.05;
+        let want_alpha = a_min + (FRAC_PI_2 - 2.0 * a_min) * 0.5;
+        assert!(
+            (alpha - want_alpha).abs() <= tol && (want_alpha - FRAC_PI_4).abs() <= 1e-15,
+            "the landmark's α is {alpha}, not π/4"
+        );
+        assert!(
+            (beta - FRAC_PI_3).abs() <= tol,
+            "the landmark's β is {beta}, not π/3"
+        );
+        for x in m {
+            assert!((x - 1.0 / 3.0).abs() <= tol, "the landmark's masses are {m:?}");
+        }
+        // The far ends, at f64 only: α inside [α_min, π/2 − α_min], β inside (0, π).
+        let Some(far) = far else { return };
+        let (lo, ..) = angles_of::<R>([-far, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], alpha_min);
+        let (hi, ..) = angles_of::<R>([far, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], alpha_min);
+        assert!(
+            (lo - a_min).abs() <= 1e-12 && (hi - (FRAC_PI_2 - a_min)).abs() <= 1e-12,
+            "the margin is not 0.05: the far ends are α = {lo}, {hi}"
+        );
+        let (_, b_lo, _) = angles_of::<R>([0.0, -far, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], alpha_min);
+        let (_, b_hi, _) = angles_of::<R>([0.0, far, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], alpha_min);
+        assert!(
+            b_lo.abs() <= 1e-12 && (b_hi - PI).abs() <= 1e-12,
+            "β does not span (0, π): the far ends are {b_lo}, {b_hi}"
+        );
+    }
+
+    #[test]
+    fn principia_ii_landmarks() {
+        check_landmarks::<f64>(false, None, 1e-14, Some(40.0));
+        check_landmarks::<f32>(false, None, 2e-6, None);
+    }
+
+    negative_control!(
+        principia_ii_landmarks,
+        "the angles' slots exchanged miss the landmark",
+        expected = "the landmark's α is",
+        check_landmarks::<f64>(true, None, 1e-14, Some(40.0))
+    );
+
+    negative_control!(
+        principia_ii_landmarks_margin,
+        "a moved margin fires the far-end check",
+        expected = "the margin is not 0.05",
+        check_landmarks::<f64>(false, Some(0.1), 1e-14, Some(40.0))
+    );
+
+    /// The plane through `z₀′` with directions `q₁′ = e₁ + e₄` (`β` with `p_λx`) and `q₂′ = e₀ + e₅` (`α` with
+    /// `p_λy`), the original's `shape_pl` in this decoder's slots; `crossed` pairs `α` with `p_λx` instead.
+    fn shape_pl_plane<R: P + kernel::chart::principia_ii::Held>(crossed: bool) -> PrincipiaII<R> {
+        let e = |i: usize| {
+            let mut v = [0.0; 8];
+            v[i] = 1.0;
+            v
+        };
+        let sum = |a: [f64; 8], b: [f64; 8]| core::array::from_fn::<f64, 8, _>(|k| a[k] + b[k]);
+        let (q1, q2) = if crossed {
+            (sum(e(0), e(4)), sum(e(1), e(5)))
+        } else {
+            (sum(e(1), e(4)), sum(e(0), e(5)))
+        };
+        PrincipiaII {
+            z0: at([0.31, -0.42, 0.2, -0.3, 0.5, 0.1, 0.35, -0.25]),
+            q1: at(q1),
+            q2: at(q2),
+        }
+    }
+
+    /// The plane point the decode of `(u, v)` encodes back to, on `plane`'s own reading of it.
+    fn round<R: P + kernel::chart::principia_ii::Held>(
+        plane: &PrincipiaII<R>,
+        reading: &PrincipiaII<R>,
+        u: f64,
+        v: f64,
+    ) -> [f64; 2] {
+        let d = plane.decode::<Defaults, R>(R::of(u), R::of(v));
+        let e = encode::encode::<Defaults, R>(&d.ic);
+        let zp = chart::principia_ii::unconvert(e.z.z, R::of(0.05));
+        let uv = reading
+            .plane_point(zp)
+            .expect("a plane whose directions are not parallel");
+        [uv[0].f(), uv[1].f()]
+    }
+
+    fn check_round_trip<R: P + kernel::chart::principia_ii::Held>(
+        transposed: bool,
+        crossed_reading: bool,
+        tol: f64,
+    ) {
+        let plane = shape_pl_plane::<R>(false);
+        let mut reading = shape_pl_plane::<R>(crossed_reading);
+        if transposed {
+            core::mem::swap(&mut reading.q1, &mut reading.q2);
+        }
+        let mut worst = 0.0f64;
+        for i in 0..5 {
+            for j in 0..5 {
+                let (u, v) = (-0.6 + 0.55 * i as f64, -0.6 + 0.55 * j as f64);
+                let [gu, gv] = round(&plane, &reading, u, v);
+                worst = worst.max((gu - u).abs()).max((gv - v).abs());
+            }
+        }
+        assert!(
+            worst <= tol,
+            "the round trip does not return the plane point: {worst:e} > {tol:e}"
+        );
+    }
+
+    #[test]
+    fn principia_ii_round_trip() {
+        check_round_trip::<f64>(false, false, 1e-9);
+        check_round_trip::<f32>(false, false, 2e-3);
+    }
+
+    negative_control!(
+        principia_ii_round_trip,
+        "the plane read with its axes transposed misses the point",
+        expected = "the round trip does not return the plane point",
+        check_round_trip::<f64>(true, false, 1e-9)
+    );
+
+    negative_control!(
+        principia_ii_round_trip_partners,
+        "the plane read with the partners crossed misses the point",
+        expected = "the round trip does not return the plane point",
+        check_round_trip::<f64>(false, true, 1e-9)
+    );
+
+    fn check_conversion_inverse<R: P>(tol: f64, drop_inverse_gain: bool) {
+        for i in 0..=32 {
+            let x = -8.0 + 0.5 * i as f64;
+            let zp = [x, -x * 0.7, x * 0.3, -x * 0.2, x * 0.9, -x * 0.5, x, -x * 0.4];
+            let z = chart::principia_ii::convert(at::<R, 8>(zp), R::of(0.05));
+            let mut back = chart::principia_ii::unconvert(z, R::of(0.05));
+            if drop_inverse_gain {
+                back[6] = back[6] * R::of(0.5);
+            }
+            for k in 0..8 {
+                assert!(
+                    (back[k].f() - zp[k]).abs() <= tol * (1.0 + zp[k].abs()),
+                    "the conversion is not inverted at z′ = {zp:?}, slot {k}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn principia_ii_conversion_inverse() {
+        check_conversion_inverse::<f64>(1e-9, false);
+    }
+
+    negative_control!(
+        principia_ii_conversion_inverse,
+        "an inverse that drops the mass gain is not an inverse",
+        expected = "the conversion is not inverted",
+        check_conversion_inverse::<f64>(1e-9, true)
+    );
+}
