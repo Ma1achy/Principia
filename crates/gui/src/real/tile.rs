@@ -96,6 +96,21 @@ pub const START_LEVEL: i32 = 0;
 pub const TILE_FIGURES_LO: f64 = 0.5;
 pub const TILE_FIGURES_HI: f64 = 2.5;
 
+/// The level the view `rect` is drawn at: the band's `level`, or the finest coarser one at which the cells covering
+/// `rect` are at most `max`. A view that needs more cells than the grid may hold would show the block around its
+/// centre and leave the rest of the figure blank, so it is drawn at a coarser level instead. Hold the band's level, not
+/// this one, as the next frame's previous level: the band chooses it again.
+pub fn level_within(rect: [f64; 4], level: i32, max: usize) -> i32 {
+    let deepest = engine::tile::QuadAddress::deepest();
+    let mut level = level;
+    while level > -deepest
+        && engine::tile::grid::Grid::covering(rect, level, usize::MAX).len() > max
+    {
+        level -= 1;
+    }
+    level
+}
+
 /// The band the level is chosen in for a figure `figure_px` physical pixels across and up; a figure with no size is a
 /// 1000 px one.
 pub fn tile_band(figure_px: [f64; 2]) -> engine::tile::TileBand {

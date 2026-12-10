@@ -201,7 +201,11 @@ computed axes. Every chart is a registered map. Each piece lands with its contro
   label and canonical readout, the ✕ and "not a system" readout, the unwrapped view-state centre and the export round
   trip, and the navigation, no-gaps and pick tests past the square
 - The state map in Explore: the legend and its ring, never a gap past the square, copies as the canonical sample
-  and the scheduler's firewall (TASK-M8-66)
+  and the scheduler's firewall (TASK-M8-66). Built: the copies' bitwise test on the latent chart, the scheduler's
+  firewall test, the coarse fill drawn from a cell's own ancestors (a copy at levels 0 and 1 had none), and the grid
+  drawn at a coarser level when the cache budget allows fewer cells than the view needs (resolution 256: 7 against
+  9); not built, for want of the Chart position stain (TASK-M7-47, TASK-M7-48): the legend block and its ring, the
+  Torus period line, the hovered readout's wrap mode and the `state_map_legend` board
 - The initial-condition constructor's shape sphere: every point of both halves reachable, the drag across the
   equator flipping the triangle, and the mirror twin shown as a faint marker with its note (TASK-M8-67)
 - Past `[0,1]²` on the real engine: the axis extension types, the area statistics and the F3 fill (TASK-M8-87)
