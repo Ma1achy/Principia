@@ -1651,3 +1651,132 @@ negative_control!(
     expected = "top-bottom: sample",
     check_top_bottom([1.0; 3], 0.01)
 );
+
+// The reference presets through the real path (the original app's and prin-rs's charts).
+//
+// **Criteria, fixed before the first run.** Each preset whose basis is the reference's is applied to the start key by the
+// edits the picker sends (`reference::Preset::edits`, written by `write_sim`), and the field's decode of a 3 × 3 grid of
+// samples is read through the key (`Marcher::decoded`). Each sample's canonical state (three masses, six positions, six
+// momenta) must equal the kernel `PrincipiaII` chart's own decode of the same plane at the same chart point, to 1e-12
+// absolute: both are the same f64 evaluation of the same f32 plane, so equal to the bit is expected and 1e-12 is the
+// room. Control: the same plane read under the latent chart's id is another system, and must be found more than 1e-3
+// off the reference at some sample of the plane (it is, at every preset, by the links' difference in `α`, `β` and the
+// masses).
+mod reference_presets {
+    use super::*;
+    use engine::chart_authoring::reference::{self, Basis};
+    use engine::contract::store::write_sim;
+    use kernel::chart::{ChartDecode, PrincipiaII};
+    use kernel::generated::links::Defaults;
+
+    /// The canonical state as one list: masses, positions, momenta.
+    fn flat(ic: &Ic<f64>) -> Vec<f64> {
+        let mut v = ic.m.to_vec();
+        v.extend(ic.r.iter().flatten());
+        v.extend(ic.p.iter().flatten());
+        v
+    }
+
+    /// The most the field's decode of `preset`'s plane, read under `id` instead of the preset's own chart where one is
+    /// given, is off the kernel reference chart's decode, over a 3 × 3 grid.
+    fn worst_off(preset: &reference::Preset, id: Option<ChartId>) -> f64 {
+        let mut sim = sim_at(1.0);
+        for edit in preset.edits(&sim) {
+            write_sim(&mut sim, edit);
+        }
+        if let Some(id) = id {
+            sim.chart.id = id;
+        }
+        let chart = PrincipiaII {
+            z0: sim.plane.z0.map(|x| x as f32),
+            q1: sim.plane.q1.map(|x| x as f32),
+            q2: sim.plane.q2.map(|x| x as f32),
+        };
+        let quad = Quad {
+            chart,
+            window: sim.chart.window,
+            size: [3, 3],
+        };
+        let marcher = Marcher::new(&sim, [3, 3], false).expect("the march");
+        (0..9)
+            .map(|i| {
+                let [u, v] = quad.uv(i);
+                let want = chart.decode_at::<Defaults, f64>(u, v).ic;
+                let got = marcher.decoded(i).expect("the decode").ic;
+                flat(&want)
+                    .iter()
+                    .zip(flat(&got))
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f64::max)
+            })
+            .fold(0.0, f64::max)
+    }
+
+    fn check_preset_is_the_reference_chart(id: Option<ChartId>, tolerance: f64, least: bool) {
+        for preset in reference::presets()
+            .iter()
+            .filter(|p| p.basis == Basis::PrincipiaII)
+        {
+            let off = worst_off(preset, id);
+            if least {
+                assert!(
+                    off > tolerance,
+                    "{}: the plane read as another chart is only {off:e} off the reference's decode",
+                    preset.name
+                );
+            } else {
+                assert!(
+                    off <= tolerance,
+                    "{}: the key's decode is {off:e} off the reference chart's",
+                    preset.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_reference_preset_decodes_as_the_reference_chart() {
+        check_preset_is_the_reference_chart(None, 1e-12, false);
+    }
+
+    negative_control!(
+        a_reference_preset_decodes_as_the_reference_chart,
+        "the preset's plane read under the latent chart's id is off the reference's decode",
+        expected = "the key's decode is",
+        check_preset_is_the_reference_chart(Some(ChartId::Latent), 1e-12, false)
+    );
+
+    #[test]
+    fn the_same_plane_read_as_latent_is_another_system() {
+        check_preset_is_the_reference_chart(Some(ChartId::Latent), 1e-3, true);
+    }
+
+    negative_control!(
+        the_same_plane_read_as_latent_is_another_system,
+        "the plane read under its own chart's id is not another system",
+        expected = "is only",
+        check_preset_is_the_reference_chart(None, 1e-3, true)
+    );
+
+    /// The preset the picker's edits leave the key on is the preset: `reference::of` names it, and a pan leaves it.
+    #[test]
+    fn the_picker_edits_land_on_the_preset() {
+        for preset in reference::presets() {
+            let mut sim = sim_at(1.0);
+            for edit in preset.edits(&sim) {
+                write_sim(&mut sim, edit);
+            }
+            assert_eq!(reference::of(&sim).map(|p| p.name), Some(preset.name));
+            assert_eq!(sim.chart.id, preset.chart_id());
+            sim.plane.z0[0] += 0.25;
+            assert_eq!(reference::of(&sim).map(|p| p.name), None, "{}", preset.name);
+        }
+    }
+
+    negative_control!(
+        the_picker_edits_land_on_the_preset,
+        "a key left on the start chart is on no preset",
+        expected = "assertion",
+        assert_eq!(reference::of(&sim_at(1.0)).map(|p| p.name), Some("shape"))
+    );
+}
