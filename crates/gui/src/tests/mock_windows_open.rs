@@ -809,7 +809,14 @@ pub(super) fn beyond_domain() -> engine::chart_preview::Draft {
                 range: [0.25, 3.0],
             },
         ],
-        composition: Default::default(),
+        // Linear: a warped axis keeps to where its quantity exists, and this chart leaves it by design.
+        composition: engine::chart_preview::Composition {
+            warps: [
+                engine::chart_preview::Warp::Feasibility,
+                engine::chart_preview::Warp::Linear,
+            ],
+            ..Default::default()
+        },
         z0: crate::defaults::Z0,
     }
 }
@@ -962,6 +969,77 @@ fn mock_windows_open_composition_panels_a_labelled_pair_shows_its_label_and_is_n
     assert_eq!(d.composition, start);
     rejects("the other pair's label", || {
         assert_eq!(composition::line(&polar.why), composition::line(&live.why))
+    });
+}
+
+/// `(z_μ1, α)` with `α` typed over `[0.25, 3.0]`, past its domain `[0, π/2]`, the warp of `α` as given.
+fn alpha_draft(warp: engine::chart_preview::Warp) -> chart_builder::Draft {
+    let mut d = chart_builder::Draft {
+        axes: [chart_builder::AxisDraft::along(6), physical_axis("α")],
+        ..chart_builder::Draft::default()
+    };
+    d.axes[1].range = [0.25, 3.0];
+    d.composition.warps[1] = warp;
+    d
+}
+
+#[test]
+fn builder_chart_in_square_warns_of_a_forced_failure_only_where_every_physical_axis_is_warped() {
+    use chart_builder::domain_preview::Preview;
+    use engine::chart_preview::Warp;
+    // The failure forced at the bottom six rows of the 64 × 64 grid over `[0,1]²`.
+    let forced = |_: f64, v: f64| v < 0.1;
+    let warped = alpha_draft(Warp::Feasibility);
+    let linear = alpha_draft(Warp::Linear);
+    let name = warped.chart_name();
+    // Warped: the typed range keeps to where α exists, so the square has no failing pixel and nothing warns.
+    let plain = Preview::of(&warped.engine(), false);
+    assert_eq!(plain.square.failing, 0);
+    assert!(plain.warns && plain.warning(&name).is_none());
+    // A failure forced there warns, naming the chart, the first pixel in row order from the bottom-left and the count.
+    let mut hooked = Preview::of(&warped.engine(), false);
+    hooked.update_forcing(&warped.engine(), false, &forced);
+    let text = hooked
+        .warning(&name)
+        .expect("a warped chart's failure warns");
+    assert_eq!(
+        text,
+        format!(
+            "decoder bug: chart {name} fails validity inside [0,1]² at pixel (0, 0), (s, t) = (0.0078, 0.0078); {} \
+             pixels in this view",
+            6 * 64
+        )
+    );
+    // Linear: α leaves its domain inside the square by design: those pixels fail, and nothing warns.
+    let mut free = Preview::of(&linear.engine(), false);
+    assert!(
+        free.square.failing > 0,
+        "the linear chart has infeasible pixels: {:?} {:?}",
+        free.built.as_ref().err(),
+        free.why
+    );
+    assert!(!free.warns && free.warning(&name).is_none());
+    free.update_forcing(&linear.engine(), false, &forced);
+    assert!(
+        free.warning(&name).is_none(),
+        "a linear chart warns of none"
+    );
+    // Once per chart: the app logs the text the first frame, and again only when it changes.
+    let mut d = alpha_draft(Warp::Feasibility);
+    d.domain = hooked;
+    d.note_warning();
+    assert_eq!(d.warning.take(), Some(text.clone()));
+    d.note_warning();
+    assert_eq!(d.warning, None, "the same chart warns once");
+    // The controls: a linear chart that warns, and a warped chart's forced failure left unwarned, each fail.
+    rejects("a linear chart that warns", || {
+        assert!(free.warning(&name).is_some())
+    });
+    rejects("a warped chart's forced failure left unwarned", || {
+        let mut unwarned = Preview::of(&warped.engine(), false);
+        unwarned.update_forcing(&warped.engine(), false, &forced);
+        unwarned.warns = false;
+        assert!(unwarned.warning(&name).is_some())
     });
 }
 

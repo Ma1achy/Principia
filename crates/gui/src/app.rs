@@ -860,6 +860,9 @@ impl<S: EngineSide> App<S> {
         if let Some(axis) = self.windows.chart.time_click.take() {
             self.builder_time(axis);
         }
+        if let Some(warning) = self.windows.chart.warning.take() {
+            self.log_warning(warning);
+        }
         self.sync_time_axis();
         let held = self.time_axis.is_some();
         ctx.options_mut(|o| o.zoom_with_keyboard = !held);

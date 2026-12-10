@@ -98,6 +98,10 @@ pub struct Draft {
     pub domain: domain_preview::Preview,
     /// The quick render.
     pub quick: quick_render::Job,
+    /// The decoder-bug warning the app has yet to log, and the one it last logged: a chart warns once, and again when
+    /// the warning's text changes.
+    pub warning: Option<String>,
+    pub warned: Option<String>,
     /// The screen axis whose Time button was clicked this frame: the app enters the time axis there, or leaves it.
     pub time_click: Option<engine::time_coordinate::Axis>,
 }
@@ -120,6 +124,8 @@ impl Default for Draft {
             applied_home: None,
             domain: domain_preview::Preview::default(),
             quick: quick_render::Job::default(),
+            warning: None,
+            warned: None,
             time_click: None,
         }
     }
@@ -169,6 +175,27 @@ impl Draft {
             axes: [axis(0, plane.q1), axis(1, plane.q2)],
             composition: self.composition.clone(),
             z0: self.z0,
+        }
+    }
+
+    /// The chart's name in the console: its two axes.
+    pub fn chart_name(&self) -> String {
+        let axis = |a: &AxisDraft| match a.kind {
+            Kind::Latent => "latent".to_owned(),
+            Kind::Physical => axes::quantities()
+                .get(a.quantity)
+                .map_or_else(String::new, |(n, _)| (*n).to_owned()),
+            Kind::Burrau => "Burrau".to_owned(),
+        };
+        format!("builder {} × {}", axis(&self.axes[0]), axis(&self.axes[1]))
+    }
+
+    /// Queues the decoder-bug warning for the app to log, once per chart.
+    pub fn note_warning(&mut self) {
+        let text = self.domain.warning(&self.chart_name());
+        if text != self.warned {
+            self.warning.clone_from(&text);
+            self.warned = text;
         }
     }
 
@@ -398,6 +425,7 @@ pub fn show(
     let engine = draft.engine();
     let around = draft.around();
     draft.domain.update(&engine, around);
+    draft.note_warning();
     let size = quick_render::size(view.viewport);
     draft.quick.update(ui.ctx(), &engine, around, size);
     ui.label(RichText::new("Domain").strong());
