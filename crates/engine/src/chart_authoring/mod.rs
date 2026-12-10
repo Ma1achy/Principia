@@ -26,7 +26,7 @@ pub mod virial;
 
 pub use axis::{
     AxisDescriptor, AxisKind, Block, CurveMeta, CurvePoint, InvariantMeta, InvariantQuantity,
-    Residual,
+    PoleCrossing, Repetition, Residual,
 };
 pub use descriptor::{Authored, ChartDescriptor, ChartKind, Convention, Coupling, Frozen};
 pub use validate::{resolve, validate, Refusal, Resolved, Solve, ValidatedChart};

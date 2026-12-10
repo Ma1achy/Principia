@@ -518,6 +518,8 @@ pub struct Marcher {
     grid: record::Grid,
     word: bool,
     horizon: f64,
+    /// The plane's repetition: a sample decodes at its canonical coordinate ([`crate::tile::repeat::Repeats::reduce`]).
+    repeats: crate::tile::repeat::Repeats,
 }
 
 /// Where a CPU batch chart's starts come from: the decode of sample `i`'s copy `k`, given the plane point
@@ -540,6 +542,8 @@ impl Marcher {
         };
         quad.chart.check_hold(sim.chart.lz_star)?;
         let decode_key = sim.clone();
+        // The sim's own plane (f64), not the f32 chart's: its period is the exact `2π / 2|c|`.
+        let repeats = crate::tile::repeat::Repeats::of_sim(sim);
         Ok(Self {
             source: None,
             quad,
@@ -550,7 +554,15 @@ impl Marcher {
             grid,
             word,
             horizon: sim.horizon.t,
+            repeats,
         })
+    }
+
+    /// The march decoding each sample at its own chart point, with no reduction to the first period: what a decode
+    /// did before a repeat shared its source's coordinate. For a control that shows what the reduction removes.
+    pub fn unreduced(mut self) -> Self {
+        self.repeats = crate::tile::repeat::Repeats::none();
+        self
     }
 
     /// [`Marcher::new`], the starts from `source` instead of the latent chart's decode.
@@ -646,7 +658,9 @@ impl Marcher {
         if let Some(source) = &self.source {
             return Ok(source(i, copy, at));
         }
-        self.quad.chart.decode(at, &self.decode_key)
+        self.quad
+            .chart
+            .decode(self.repeats.reduce(at), &self.decode_key)
     }
 
     /// Sample `i`'s decode at f64: the IC the field marches, widened from the f32 it narrows to.

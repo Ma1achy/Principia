@@ -35,7 +35,7 @@ use kernel::chart::{
 
 use super::axis::{
     no_blocks, union, AxisDescriptor, Block, CurveMeta, CurvePoint, InvariantMeta,
-    InvariantQuantity, Residual, COORDINATES,
+    InvariantQuantity, Repetition, Residual, COORDINATES,
 };
 use super::descriptor::{Authored, ChartDescriptor, Convention, Coupling, Frozen};
 use crate::contract::sim_config::LATENT_DIM;
@@ -199,8 +199,10 @@ where
         let wide = |q: [P; LATENT_DIM]| q.map(<f64 as From<P>>::from);
         ChartDescriptor {
             axes: [
-                AxisDescriptor::raw_latent("q₁", wide(self.q1)),
-                AxisDescriptor::raw_latent("q₂", wide(self.q2)),
+                AxisDescriptor::raw_latent("q₁", wide(self.q1))
+                    .repeating(Repetition::along(&wide(self.q1), Some(&wide(self.z0)))),
+                AxisDescriptor::raw_latent("q₂", wide(self.q2))
+                    .repeating(Repetition::along(&wide(self.q2), Some(&wide(self.z0)))),
             ],
             slice: vec![Frozen::Complement {
                 touches: all_blocks(),
@@ -235,10 +237,11 @@ where
             pins: 0,
             statement: "the configuration block's other DOF is the chart's other axis",
         };
+        let [h_repeat, v_repeat] = Repetition::shape_sphere(self.map);
         ChartDescriptor {
             axes: [
-                AxisDescriptor::derived(h, Block::Config, None, other),
-                AxisDescriptor::derived(v, Block::Config, None, other),
+                AxisDescriptor::derived(h, Block::Config, None, other).repeating(h_repeat),
+                AxisDescriptor::derived(v, Block::Config, None, other).repeating(v_repeat),
             ],
             slice: frozen(|c| Block::of(c) != Block::Config),
             conventions: vec![],

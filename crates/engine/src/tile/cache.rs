@@ -26,6 +26,7 @@
 
 use ledger::constants::TILE_CACHE_BYTES;
 
+use super::repeat::Repeats;
 use super::{QuadAddress, Tile};
 use crate::contract::sim_config::{SimConfig, Window};
 use crate::field::{Outcome, Record};
@@ -39,7 +40,7 @@ pub const BUDGET: usize = TILE_CACHE_BYTES.number() as usize;
 pub struct TileKey {
     /// The anchor's sim key, its window reset to the root's: the rectangle is the address's.
     pub sim: SimConfig,
-    /// Which quad of the anchor's plane.
+    /// Which quad of the anchor's plane: the canonical one.
     pub address: QuadAddress,
     /// The texels across and up.
     pub n: usize,
@@ -57,7 +58,8 @@ pub enum Source {
 }
 
 impl TileKey {
-    /// The key of `tile` computed under `anchor`.
+    /// The key of `tile` computed under `anchor`: its canonical address ([`Repeats::image`]), so a tile that is an
+    /// image of another under the plane's repeats is the other's entry.
     pub fn new(anchor: &SimConfig, tile: &Tile) -> Self {
         Self::from(anchor, tile, Source::Real)
     }
@@ -68,9 +70,10 @@ impl TileKey {
         if !super::holds_window(&anchor.chart.id) {
             sim.chart.window = Window::SQUARE;
         }
+        let address = Repeats::of_sim(anchor).image(tile.address).canonical;
         Self {
             sim,
-            address: tile.address,
+            address,
             n: tile.n,
             source,
         }
