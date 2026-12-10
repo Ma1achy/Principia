@@ -64,9 +64,15 @@ const PREVIEW: Rect = Rect {
     max: pos2(300.0, 300.0),
 };
 
+/// The chart `(z_μ1, α)` that forbids heights past `α`'s domain: the preview the checks below read.
+fn forbidding() -> chart_builder::domain_preview::Preview {
+    chart_builder::domain_preview::Preview::of(&super::mock_windows_open::beyond_domain(), false)
+}
+
 #[test]
 fn mock_windows_drawn_the_domain_previews_geometry() {
-    let at = |s, t| chart_builder::on_preview(PREVIEW, s, t);
+    use chart_builder::domain_preview::{boundary_edges, hatched, on_preview, HATCH_CELLS};
+    let at = |s, t| on_preview(PREVIEW, s, t);
     for ((s, t), want) in [
         ((-0.5, -0.5), pos2(100.0, 300.0)),
         ((1.5, 1.5), pos2(300.0, 100.0)),
@@ -75,10 +81,11 @@ fn mock_windows_drawn_the_domain_previews_geometry() {
     ] {
         assert!(close(at(s, t), want), "({s}, {t}) at {:?}", at(s, t));
     }
-    // The hatch: forbidden cell centres, every third diagonal, row by row from the bottom.
-    let n = chart_builder::HATCH_CELLS;
-    let cell = |v: f64| ((v + 0.5) * n as f64 / 2.0 - 0.5).round() as usize;
-    let hatch = chart_builder::hatched();
+    // The hatch: the failing cells' centres, every third diagonal, row by row from the bottom; a cell fails where the
+    // chart's `α` leaves its domain, which `forbids` states apart from the grid.
+    let preview = forbidding();
+    let n = HATCH_CELLS;
+    let hatch = hatched(&preview.hatch);
     let mut count = 0;
     for j in 0..n {
         for i in 0..n {
@@ -86,7 +93,7 @@ fn mock_windows_drawn_the_domain_previews_geometry() {
                 -0.5 + (2 * i + 1) as f64 / n as f64,
                 -0.5 + (2 * j + 1) as f64 / n as f64,
             );
-            if !chart_builder::admissible(s, t) && (i + j) % 3 == 0 {
+            if super::mock_windows_open::beyond_domain_forbids(t) && (i + j) % 3 == 0 {
                 assert_eq!(hatch[count], [s, t]);
                 count += 1;
             }
@@ -94,32 +101,13 @@ fn mock_windows_drawn_the_domain_previews_geometry() {
     }
     assert_eq!(hatch.len(), count);
     assert!(count > 0);
-    for [s, t] in &hatch {
-        assert_eq!((cell(*s) + cell(*t)) % 3, 0);
-    }
-    // The boundary: 65 samples a side; at s = −½ and 1½ the band is ±0.2, at s = ½ ±0.5.
-    let top = chart_builder::boundary(1.0);
-    let bottom = chart_builder::boundary(-1.0);
-    assert_eq!(
-        (top.len(), bottom.len()),
-        (chart_builder::BOUNDARY_SAMPLES + 1, 65)
-    );
-    for (k, s, up, down) in [
-        (0, -0.5, 0.7, 0.3),
-        (32, 0.5, 1.0, 0.0),
-        (64, 1.5, 0.7, 0.3),
-        (16, 0.0, 0.85, 0.15),
-    ] {
-        assert!(
-            (top[k][0] - s).abs() < 1e-12 && (bottom[k][0] - s).abs() < 1e-12,
-            "{k}"
-        );
-        assert!((top[k][1] - up).abs() < 1e-12, "top {k}: {:?}", top[k]);
-        assert!(
-            (bottom[k][1] - down).abs() < 1e-12,
-            "bottom {k}: {:?}",
-            bottom[k]
-        );
+    // The boundary: where a passing row meets a failing one, a horizontal edge across each of the n columns, two
+    // such rows.
+    let edges = boundary_edges(&preview.hatch);
+    assert_eq!(edges.len(), 2 * n, "two flips across {n} columns");
+    for [a, b] in &edges {
+        assert_eq!(a[1], b[1], "a horizontal edge");
+        assert!(a[0] >= -0.5 && b[0] <= 1.5);
     }
     rejects("a preview with t down", || {
         assert!(close(at(0.0, 1.0), pos2(150.0, 250.0)))
@@ -128,10 +116,14 @@ fn mock_windows_drawn_the_domain_previews_geometry() {
 
 #[test]
 fn mock_windows_drawn_the_domain_preview_paints_its_geometry() {
+    use chart_builder::domain_preview::{
+        boundary_edges, hatched, on_preview, show, FORBIDDEN, HATCH_CELLS,
+    };
+    let preview = forbidding();
     let mut visuals = None;
     let shapes = painted(|ui| {
         visuals = Some(ui.visuals().clone());
-        chart_builder::domain(ui, PREVIEW);
+        show(ui, PREVIEW, &preview);
     });
     let visuals = visuals.unwrap();
     // The background first, the preview's rect.
@@ -141,29 +133,26 @@ fn mock_windows_drawn_the_domain_preview_paints_its_geometry() {
         shapes[0]
     );
     // Each hatch stroke a diagonal of its cell, ↙ to ↗, about the cell's centre.
-    let half = 200.0 / chart_builder::HATCH_CELLS as f32 / 2.0;
-    let hatch = segments(&shapes, chart_builder::FORBIDDEN);
-    let want = chart_builder::hatched();
+    let half = 200.0 / HATCH_CELLS as f32 / 2.0;
+    let hatch = segments(&shapes, FORBIDDEN);
+    let want = hatched(&preview.hatch);
     assert_eq!(hatch.len(), want.len());
     for (seg, [s, t]) in hatch.iter().zip(&want) {
-        let c = chart_builder::on_preview(PREVIEW, *s, *t);
+        let c = on_preview(PREVIEW, *s, *t);
         assert!(
             close(seg[0], c + vec2(-half, half)) && close(seg[1], c + vec2(half, -half)),
             "{seg:?} about {c:?}"
         );
     }
-    // The boundary's two edges, on the preview.
-    let edges = paths(&shapes, visuals.hyperlink_color);
-    assert_eq!(edges.len(), 2);
-    for (edge, sign) in edges.iter().zip([1.0, -1.0]) {
-        let want: Vec<Pos2> = chart_builder::boundary(sign)
-            .iter()
-            .map(|&[s, t]| chart_builder::on_preview(PREVIEW, s, t))
-            .collect();
-        assert_eq!(edge.len(), want.len());
+    // The boundary's edges, on the preview.
+    let drawn = segments(&shapes, visuals.hyperlink_color);
+    let edges = boundary_edges(&preview.hatch);
+    assert_eq!(drawn.len(), edges.len());
+    for (seg, [a, b]) in drawn.iter().zip(&edges) {
         assert!(
-            edge.iter().zip(&want).all(|(a, b)| close(*a, *b)),
-            "edge {sign}"
+            close(seg[0], on_preview(PREVIEW, a[0], a[1]))
+                && close(seg[1], on_preview(PREVIEW, b[0], b[1])),
+            "{seg:?}"
         );
     }
     // The view [0, 1]² dashed: its dashes span the view's rect, (150, 150) to (250, 250).
@@ -187,7 +176,7 @@ fn mock_windows_drawn_the_domain_preview_paints_its_geometry() {
         }
     }
     rejects("a hatch stroke along the other diagonal", || {
-        let c = chart_builder::on_preview(PREVIEW, want[0][0], want[0][1]);
+        let c = on_preview(PREVIEW, want[0][0], want[0][1]);
         assert!(close(hatch[0][0], c + vec2(-half, -half)))
     });
 }

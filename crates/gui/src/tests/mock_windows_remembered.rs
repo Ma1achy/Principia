@@ -372,3 +372,38 @@ fn mock_windows_remembered_the_settings_file_is_under_the_platform_config_direct
         assert!(Path::new(FILE).ends_with(Path::new(DIR).join(FILE)))
     });
 }
+
+/// A chart preset the user saved, its axes and home values, is written with the settings and read back whole by the
+/// next GUI; one that is not saved is not there.
+#[test]
+fn mock_windows_remembered_a_saved_chart_preset_survives_a_restart() {
+    use crate::windows::chart_builder::{self, AxisDraft, Home, Preset};
+    let dir = scratch("chart_presets");
+    let path = dir.join(FILE);
+    let mut plane = MockEngine::new().plane().clone();
+    plane.q2 = plane.q2.map(|x| 0.25 * x);
+    let mut axes = [AxisDraft::along(0), AxisDraft::along(1)];
+    axes[1].kind = chart_builder::Kind::Physical;
+    let preset = Preset {
+        name: "my physical".to_owned(),
+        home: Home::of(&axes, &plane),
+        axes,
+        builtin: false,
+    };
+    assert!(
+        preset.home.whole.is_some(),
+        "a physical axis stores the whole triple"
+    );
+    let mut first = gui(&path);
+    first.windows.chart.presets.push(preset.clone());
+    first.save_settings();
+    let second = gui(&path);
+    let kept: Vec<&Preset> = second.windows.chart.user_presets().collect();
+    assert_eq!(kept, [&preset]);
+    assert_eq!(kept[0].edits(), preset.edits());
+    let fresh = gui(&dir.join("elsewhere.json"));
+    rejects("a preset kept with no settings", || {
+        assert_eq!(fresh.windows.chart.user_presets().count(), 1)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}

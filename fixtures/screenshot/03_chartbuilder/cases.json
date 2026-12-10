@@ -1,13 +1,97 @@
 {
   "cases": [
     {
-      "name": "mock_chart_builder",
-      "surface": { "kind": "gui", "screen": "01_main", "steps": ["tab", "enter", "arrow_right", "arrow_right", "enter", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "enter"] },
+      "name": "latent",
+      "surface": {
+        "kind": "gui",
+        "screen": "01_main",
+        "steps": [
+          "tab",
+          "enter",
+          "arrow_right",
+          "arrow_right",
+          "enter",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "enter"
+        ]
+      },
       "artboard": "docs/gui/design/03_chartbuilder.png"
     },
     {
-      "name": "mock_chart_builder_domain",
-      "surface": { "kind": "gui", "screen": "01_main", "steps": ["tab", "enter", "arrow_right", "arrow_right", "enter", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "arrow_down", "enter", "shift_tab"] },
+      "name": "physical",
+      "surface": {
+        "kind": "gui",
+        "screen": "01_main",
+        "steps": [
+          "tab",
+          "enter",
+          "arrow_right",
+          "arrow_right",
+          "enter",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "enter",
+          "tab",
+          "tab",
+          "arrow_down",
+          "enter"
+        ]
+      },
+      "artboard": "docs/gui/design/03_chartbuilder.png"
+    },
+    {
+      "name": "burrau",
+      "surface": {
+        "kind": "gui",
+        "screen": "01_main",
+        "steps": [
+          "tab",
+          "enter",
+          "arrow_right",
+          "arrow_right",
+          "enter",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "enter",
+          "tab",
+          "tab",
+          "arrow_down",
+          "arrow_down",
+          "enter"
+        ]
+      },
+      "artboard": "docs/gui/design/03_chartbuilder.png"
+    },
+    {
+      "name": "previews",
+      "surface": {
+        "kind": "gui",
+        "screen": "01_main",
+        "steps": [
+          "tab",
+          "enter",
+          "arrow_right",
+          "arrow_right",
+          "enter",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "arrow_down",
+          "enter",
+          "shift_tab"
+        ]
+      },
       "artboard": "docs/gui/design/03_chartbuilder.png"
     }
   ]

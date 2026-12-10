@@ -1479,8 +1479,11 @@ drawn on the edge when it has left (board 6)".
   the resets and Home read (§G2, R-466): a base point, a centre `(u, v)` and a window, defined by TASK-M6-45 (R-72,
   REQ-GUI-224); a saved preset stores them with its axes. Save of a chart within §G2's formulae, `q₁ = σ e_a`,
   `q₂ = σ e_b` on two latent coordinate axes, stores its `z₀` as the base point, so the centre its coordinates on the
-  axes, and its scale `σ` as the window, and that saved view is the preset's home view; any other chart's three values
-  are not yet defined (§G2, RQ-711). Duplicate copies the three. On the mock the presets are these, placeholder content (R-390), the real
+  axes, and its scale `σ` as the window, and that saved view is the preset's home view. Any other saved chart, a
+  physical or Burrau axis, a mix of components, or two scales, stores its whole saved triple `(z₀, q₁, q₂)` as its home
+  view: its base point is `z₀`, its centre the square's, its window 1, so the zoom row reads 1× at the saved view and
+  zoom is relative to what was saved. Duplicate copies the three, exactly. Save on a user preset whose axes were edited
+  writes over it; on a built-in one it adds a new preset. On the mock the presets are these, placeholder content, the real
   engine's being REQ-GUI-082's; at the decoder's default links, with `μ_max` in range and η_E off, each base point
   decodes to a system (chart_decoder_contract Part 4, R-570, R-597, R-598), the masses being `softmax(0, μ₁, μ₂)` with
   `μₖ = μ_max · tanh(z_μk)` and `M₀₁` above `ε_M01` (dd_decoder §3.1):
@@ -1493,6 +1496,15 @@ drawn on the edge when it has left (board 6)".
   | `z_μ1 × z_μ2` | 01_main.png's | `(0.333, 0.333)` | 1 |
   | `z_α × z_μ1` | 01_main.png's | `(0.180, 0.333)` | 1 |
   | `z_q3 × z_μ1` | 01_main.png's | `(0.312, 0.333)` | 1 |
+- **Where the builder's stores live.** All are the GUI's own, never in `SimConfig`, never undoable, and read back when
+  the next GUI starts. *Chart presets* and *saved charts* are in the GUI's settings file (`crate::settings`): the
+  user's saved pairs of axes after the six built-in ones, key `chart_presets`, each its two axes (kind, direction,
+  quantity and range, Euclid `(m, n)` and neighbourhood) and its home values, at most sixteen in all; and key
+  `saved_charts` (§G2's Save view as chart), the whole triple and the slice frame. A saved chart and a preset that stores
+  a whole triple read the same resets. *Your stains* (§11) are files in the stains folder beside your shaders', one per
+  stain, written as each change is made, at most 64 rows. *Warning suppression* (memory tiers §7) is a per-setting
+  choice to be kept in the settings file by the setting's id, so dismissing one risky choice silences no other; it is
+  not built yet.
 - **A preset may pin links (R-516).** Pinning is optional and off by default. **Pin the active links** is a toggle beside
   each entry in the preset selector (the builder's presets and the Saved group, §G2's Chart section) and beside each
   preset in this window's preset list (R-516 K2), reached from the keyboard as the entry's last control (§G3). A preset,
@@ -2453,7 +2465,8 @@ confirmed at the M1 gate, R-433 and R-434: the grey `#4E4E4E`, 2 × 2 px dots of
   Production presets load editable.
 - The relation at load is one-way: preset → graph. Your stains (New, Rename, Save, Import, Export as
   `{format, version, name, graph}` JSON) are kept beside the shipped ones; Import and Export are the way a stain leaves or
-  enters the app.
+  enters the app. They are kept in the GUI's own store, never in the graph or `SimConfig` (§G7, "Where the builder's stores
+  live").
 - The locked Debug group is built from source and map nodes (a view with no node form is a built-in custom WGSL node);
   `stain_editor.md` §4e lists the presets and the views that must have a home.
 - **State map presets.** Classic shape colour (Shape n̂ → Site blend) and, on Chart position on any chart: Where, Graph
