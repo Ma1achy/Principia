@@ -50,7 +50,13 @@ pub fn wheel_octaves(events: &[egui::Event]) -> f64 {
 
 /// The magnification `2^zoom`, as the zoom row reads it, `zoom` its reading ([`View::zoom_row`]), so `σ_h / σ`: "× 1.00".
 pub fn magnification(zoom: f64) -> String {
-    format!("× {:.2}", engine::exact::exp2(zoom))
+    let m = engine::exact::exp2(zoom);
+    // Two decimals read nothing below 0.01 or past a few thousand: those go to scientific notation.
+    if (0.01..1e4).contains(&m) {
+        format!("× {m:.2}")
+    } else {
+        format!("× {m:.2e}")
+    }
 }
 
 /// The zoom, in octaves, a typed magnification stands for: "8", "× 8" or "x8.00" is 3. `None` for anything that is not a
@@ -109,16 +115,7 @@ pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_
         (zoom_row.available_width() - ZOOM_BOX_W - 2.0 * zoom_row.spacing().item_spacing.x)
             .max(40.0);
     let range = view.zoom_row_range_of(window);
-    let slider = zoom_row.add(Slider::new(&mut zoom, range.clone()).show_value(false));
-    // The magnification box beside the slider reads "× 8.00" and takes "8" or "× 8" typed: the same edit as the slider.
-    let field = zoom_row.add_sized(
-        [ZOOM_BOX_W, zoom_row.spacing().interact_size.y],
-        DragValue::new(&mut zoom)
-            .range(range)
-            .speed(0.02)
-            .custom_formatter(|z, _| magnification(z))
-            .custom_parser(parse_magnification),
-    );
+    let (slider, field) = zoom_widgets(&mut zoom_row, &mut zoom, range);
     panel.place(ZOOM, &slider.union(field.clone()), clip);
     if slider.changed() || field.changed() {
         let edit = zoom_to(&plane, view, view.with_zoom_row_of(zoom, window));
@@ -126,6 +123,30 @@ pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_
     }
     super::depth::show(ui, row(section, h, 3), row(section, h, 4), panel);
     super::lock::show(ui, row(section, h, 5), row(section, h, 6), clip, panel);
+}
+
+/// The zoom row's slider and magnification box, both on `zoom`. `range` is the slider's span, the range its handle covers;
+/// neither widget clamps to it, so a zoom typed or stepped past it is the zoom asked for. Don't give the box a
+/// `.range(..)`: it clamps what is typed.
+pub fn zoom_widgets(
+    ui: &mut Ui,
+    zoom: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+) -> (Response, Response) {
+    let slider = ui.add(
+        Slider::new(zoom, range)
+            .show_value(false)
+            .clamping(egui::SliderClamping::Never),
+    );
+    // The magnification box beside the slider reads "× 8.00" and takes "8" or "× 8" typed: the same edit as the slider.
+    let field = ui.add_sized(
+        [ZOOM_BOX_W, ui.spacing().interact_size.y],
+        DragValue::new(zoom)
+            .speed(0.02)
+            .custom_formatter(|z, _| magnification(z))
+            .custom_parser(parse_magnification),
+    );
+    (slider, field)
 }
 
 /// The pan of a drag by `delta` points over a figure `size` points in size: the picture follows the pointer, `t`

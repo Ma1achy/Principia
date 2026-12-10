@@ -1,4 +1,4 @@
-//! `mock_tile_bounds` (render_gui_spec §G2): Overlays ▾ holds the overlay set's twenty toggles in
+//! `mock_tile_bounds` (render_gui_spec §G2): Overlays ▾ holds the overlay set's twenty-one toggles in
 //! their three groups, each with its Alt+digit where it has one; a toggle, by the menu, by Enter or by its shortcut, is one undoable
 //! `SetField` on `RenderState`'s overlay set; with tile bounds on, the mock draws its fake quads' bounds into its
 //! stand-in, and the GUI draws nothing over the figure; a pan moves the drawn bounds with the figure. Each check also
@@ -46,11 +46,19 @@ fn plane() -> Plane {
     }
 }
 
+/// Tile bounds on beside the launch set's chart outline.
+fn tile_bounds_at_start() -> Overlays {
+    Overlays {
+        tile_bounds: true,
+        ..Overlays::default()
+    }
+}
+
 /// Only tile bounds on.
 fn tile_bounds_only() -> Overlays {
     Overlays {
         tile_bounds: true,
-        ..Overlays::default()
+        ..Overlays::off()
     }
 }
 
@@ -69,7 +77,7 @@ fn overlay_lines(app: &App<MockSide>, from: usize) -> Vec<String> {
 fn mock_tile_bounds_toggle_is_one_setfield_on_the_overlay_set() {
     let (mut app, mut h) = fresh();
     let from = app.console().len();
-    click(&mut h, &mut app, &format!("Overlays ▾ {}", 0));
+    click(&mut h, &mut app, &format!("Overlays ▾ {}", 1));
     let texts = frame_texts(&mut h, &mut app);
     for (_, label) in TOGGLES {
         assert!(
@@ -88,13 +96,17 @@ fn mock_tile_bounds_toggle_is_one_setfield_on_the_overlay_set() {
     click(&mut h, &mut app, "tile bounds");
     let texts = frame_texts(&mut h, &mut app);
     let snapshot = app.snapshot().clone();
-    assert_eq!(snapshot.render.overlays, tile_bounds_only());
+    assert_eq!(snapshot.render.overlays, tile_bounds_at_start());
     assert_eq!(snapshot.history.undo_depth, 1, "one undoable SetField");
     let lines = overlay_lines(&app, from);
     assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines[0].contains("[tile_bounds]"), "{}", lines[0]);
     assert!(
-        texts.iter().any(|t| t == "Overlays ▾ 1"),
+        lines[0].contains("[chart_outline] → [tile_bounds, chart_outline]"),
+        "{}",
+        lines[0]
+    );
+    assert!(
+        texts.iter().any(|t| t == "Overlays ▾ 2"),
         "the count: {texts:?}"
     );
     rejects("a toggle that left the set as it was", || {
@@ -118,7 +130,7 @@ fn mock_tile_toggles_round_trip_through_undo() {
     for (i, (id, label)) in TOGGLES.iter().enumerate().take(6) {
         let (mut app, mut h) = fresh();
         let from = app.console().len();
-        click(&mut h, &mut app, "Overlays ▾ 0");
+        click(&mut h, &mut app, "Overlays ▾ 1");
         click(&mut h, &mut app, label);
         let _ = frame_texts(&mut h, &mut app);
         let on = toggled(&Overlays::default(), i);
@@ -144,24 +156,24 @@ fn mock_tile_bounds_menu_entries_act() {
     // Each toggle flips its own flag and only it.
     for (i, (id, _)) in TOGGLES.iter().enumerate() {
         let mut actions = Actions::default();
-        activate(id, &Overlays::default(), &mut actions);
+        activate(id, &Overlays::off(), &mut actions);
         let set = actions.overlays.expect("a toggle sets the overlays");
         assert_eq!(count_on(&set), 1, "{id}");
         assert!(*flag(&mut set.clone(), i), "{id} flips flag {i}");
         assert_eq!(
             toggled(&set, i),
-            Overlays::default(),
+            Overlays::off(),
             "{id} again flips it back"
         );
     }
-    let mut all = Overlays::default();
+    let mut all = Overlays::off();
     for i in 0..TOGGLES.len() {
         all = toggled(&all, i);
     }
-    assert_eq!(count_on(&all), 20);
+    assert_eq!(count_on(&all), 21);
     let mut actions = Actions::default();
     activate(ALL_OFF.0, &all, &mut actions);
-    assert_eq!(actions.overlays, Some(Overlays::default()), "all off");
+    assert_eq!(actions.overlays, Some(Overlays::off()), "all off");
     assert!(!actions.save_overlays);
     let mut actions = Actions::default();
     activate(SAVE_DEFAULT.0, &all, &mut actions);
@@ -174,16 +186,16 @@ fn mock_tile_bounds_menu_entries_act() {
     assert_eq!(actions, Actions::default());
     rejects("a toggle that flips another flag", || {
         let mut actions = Actions::default();
-        activate(TOGGLES[0].0, &Overlays::default(), &mut actions);
+        activate(TOGGLES[0].0, &Overlays::off(), &mut actions);
         assert!(actions.overlays.unwrap().depth_colouring)
     });
-    // There is no twenty-first flag.
+    // There is no twenty-second flag.
     let past = std::panic::catch_unwind(|| {
-        let mut o = Overlays::default();
+        let mut o = Overlays::off();
         *flag(&mut o, TOGGLES.len()) = true;
     });
-    assert!(past.is_err(), "flag 20 exists");
-    // The groups hold the twenty: fourteen, four and two.
+    assert!(past.is_err(), "flag 21 exists");
+    // The groups hold the twenty-one: fourteen, five and two.
     assert_eq!(GROUPS.iter().map(|(_, n)| n).sum::<usize>(), TOGGLES.len());
     // Save as default keeps the set, and all off through the menu clears it in one SetField.
     let (mut app, mut h) = fresh();
@@ -201,7 +213,7 @@ fn mock_tile_bounds_menu_entries_act() {
     let depth = app.snapshot().history.undo_depth;
     click(&mut h, &mut app, ALL_OFF.1);
     let _ = h.frame(&mut app, Vec::new());
-    assert_eq!(app.snapshot().render.overlays, Overlays::default());
+    assert_eq!(app.snapshot().render.overlays, Overlays::off());
     assert_eq!(app.snapshot().history.undo_depth, depth + 1);
 }
 
@@ -220,7 +232,7 @@ fn mock_tile_bounds_menu_is_reached_by_the_keys() {
     let _ = h.frame(&mut app, Vec::new());
     assert_eq!(
         app.snapshot().render.overlays,
-        tile_bounds_only(),
+        tile_bounds_at_start(),
         "Enter acts as the click"
     );
     let tree = app.keyboard.tree(engine::contract::view_ui::Mode::Explore);
@@ -246,7 +258,7 @@ fn the_points_entries_in_overlays_act_as_their_rows_say() {
     use crate::explore::points::Act as PointAct;
     let run = |id: &str| {
         let mut actions = Actions::default();
-        activate(id, &Overlays::default(), &mut actions);
+        activate(id, &Overlays::off(), &mut actions);
         actions.points
     };
     let check = |act: &dyn Fn(&str) -> Vec<PointAct>| {
@@ -292,7 +304,7 @@ fn the_lines_entries_in_overlays_act_as_their_rows_say() {
     }
     let run = |id: &str| {
         let mut actions = Actions::default();
-        activate(id, &Overlays::default(), &mut actions);
+        activate(id, &Overlays::off(), &mut actions);
         actions.lines
     };
     check(&run);
@@ -305,7 +317,7 @@ fn the_lines_entries_in_overlays_act_as_their_rows_say() {
     });
 
     let (mut app, mut h) = fresh();
-    click(&mut h, &mut app, "Overlays ▾ 0");
+    click(&mut h, &mut app, "Overlays ▾ 1");
     let texts = frame_texts(&mut h, &mut app);
     let row = format!("{} ({})", ALL_LINES.1, app.lines.count(false));
     let has = |want: &str| assert!(texts.iter().any(|t| t == want), "no `{want}` in {texts:?}");
@@ -332,7 +344,7 @@ fn mock_tile_bounds_shortcuts_toggle_in_order() {
     let with: Vec<usize> = (0..SHORTCUT_KEYS.len())
         .filter(|i| SHORTCUT_KEYS[*i].is_some())
         .collect();
-    assert_eq!(with.len(), 15, "fifteen toggles have a shortcut");
+    assert_eq!(with.len(), 16, "sixteen toggles have a shortcut");
     for (i, (k, shift)) in SHORTCUT_KEYS
         .iter()
         .enumerate()
@@ -356,7 +368,7 @@ fn mock_tile_bounds_shortcuts_toggle_in_order() {
     assert_eq!(shortcut_label(6).as_deref(), Some("Alt+2"));
     assert_eq!(shortcut_label(14).as_deref(), Some("Alt+0"));
     assert_eq!(shortcut_label(15).as_deref(), Some("Alt+Shift+1"));
-    assert_eq!(shortcut_label(19).as_deref(), Some("Alt+Shift+5"));
+    assert_eq!(shortcut_label(20).as_deref(), Some("Alt+Shift+6"));
     for modifiers in [
         NONE,
         Modifiers::CTRL | ALT,
@@ -366,9 +378,9 @@ fn mock_tile_bounds_shortcuts_toggle_in_order() {
         assert_eq!(shortcut_of(Key::Num1, modifiers), None, "{modifiers:?}");
     }
     assert_eq!(
-        shortcut_of(Key::Num6, ALT | Modifiers::SHIFT),
+        shortcut_of(Key::Num7, ALT | Modifiers::SHIFT),
         None,
-        "only five with Shift"
+        "only six with Shift"
     );
     assert_eq!(shortcut_of(Key::A, ALT), None);
     // Presses only: a repeat or a release toggles nothing.
@@ -382,20 +394,20 @@ fn mock_tile_bounds_shortcuts_toggle_in_order() {
             repeat: false,
             modifiers: ALT,
         },
-        key(Key::Num5, ALT | Modifiers::SHIFT, false),
+        key(Key::Num6, ALT | Modifiers::SHIFT, false),
         Event::Text("¡".into()),
     ];
-    assert_eq!(shortcut_presses(&events), [0, 19]);
+    assert_eq!(shortcut_presses(&events), [0, 20]);
     rejects("a repeat that toggles", || {
-        assert_eq!(shortcut_presses(&events), [0, 6, 19])
+        assert_eq!(shortcut_presses(&events), [0, 6, 20])
     });
-    // In the app: Alt+1 turns tile bounds on, one SetField; Alt+Shift+5 the t_end contours.
+    // In the app: Alt+1 turns tile bounds on, one SetField; Alt+Shift+6 the t_end contours.
     let (mut app, mut h) = fresh();
     press(&mut h, &mut app, Key::Num1, ALT);
     let _ = h.frame(&mut app, Vec::new());
-    assert_eq!(app.snapshot().render.overlays, tile_bounds_only());
+    assert_eq!(app.snapshot().render.overlays, tile_bounds_at_start());
     assert_eq!(app.snapshot().history.undo_depth, 1);
-    press(&mut h, &mut app, Key::Num5, ALT | Modifiers::SHIFT);
+    press(&mut h, &mut app, Key::Num6, ALT | Modifiers::SHIFT);
     let _ = h.frame(&mut app, Vec::new());
     assert!(app.snapshot().render.overlays.t_end_contours);
     // With the `?` overlay open, they act not.
@@ -510,7 +522,7 @@ fn mock_tile_bounds_pixels_change_in_the_figure_only() {
         let layout = Layout::new(h.screen(), crate::capture::PIXELS_PER_POINT);
         (render_frame(&canvas, &mut app, &mut h), layout)
     };
-    let (off, layout) = shoot(Overlays::default());
+    let (off, layout) = shoot(Overlays::off());
     let (on, _) = shoot(tile_bounds_only());
     let px = |v: f32| (v * crate::capture::PIXELS_PER_POINT) as usize;
     let (f, bar, footer) = (layout.figure, layout.top_bar, layout.footer);
@@ -1228,11 +1240,11 @@ mod time_and_tiles {
         assert_eq!(
             s0.render.overlays,
             Overlays::default(),
-            "an overlay is on at start"
+            "an overlay but the chart outline is on at start"
         );
         assert!(
-            overlays_button(&mut rig).ends_with('0'),
-            "the count is not 0"
+            overlays_button(&mut rig).ends_with('1'),
+            "the count is not 1"
         );
         // Alt+1: the first toggle, tile bounds (§G2's order; 01_main.png's Alt+1).
         let n0 = rig.contract().len();
@@ -1247,8 +1259,8 @@ mod time_and_tiles {
             "the toggle edited the render state beyond the overlay set"
         );
         assert!(
-            overlays_button(&mut rig).ends_with('1'),
-            "the count does not read 1"
+            overlays_button(&mut rig).ends_with('2'),
+            "the count does not read 2"
         );
         // Undo turns it off again.
         rig.app.undo();
@@ -1260,11 +1272,11 @@ mod time_and_tiles {
         );
         rejects("a toggle that flips two overlays", || {
             check_toggled(
-                &Overlays::default(),
+                &Overlays::off(),
                 &Overlays {
                     tile_bounds: true,
                     grid: true,
-                    ..Overlays::default()
+                    ..Overlays::off()
                 },
             )
         });
@@ -1539,6 +1551,7 @@ mod time_and_tiles {
             "grid",
             "Burrau lattice",
             "clamped / saturated",
+            "outline the chart",
         ],
         &["class edges", "t_end contours"],
     ];
@@ -1642,7 +1655,7 @@ mod time_and_tiles {
         check_one_on_overlays(&rig.since(n1), s1.history.undo_depth, s2.history.undo_depth);
         assert_eq!(
             s2.render.overlays,
-            Overlays::default(),
+            Overlays::off(),
             "all off left an overlay on"
         );
         let mut shuffled = texts.clone();

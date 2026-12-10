@@ -108,7 +108,7 @@ fn mock_status_line_top_bar_controls() {
         "File",
         "View",
         "Windows",
-        "Overlays ▾ 0",
+        "Overlays ▾ 1",
         "Run…",
         "Profiler…",
         "Export…",
