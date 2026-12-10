@@ -3,12 +3,10 @@
 //! - `ftle_views_state_provisional`: while REQ-INT-076's values are unconfirmed, every catalogue field view that reads
 //!   `ftle` (the generated `ftle` view and the derived finalised `ftle` view among them), and the running `S/t` view,
 //!   carries the statement in its legend line, the one text of `render::ftle_provisional`; no other view carries it,
-//!   no view's WGSL holds a copy of it, its numbers are REQ-INT-076's proposal, and its quotation is R-976's words in
-//!   `decisions.md`. Control: a view of `ftle` without it.
+//!   no view's WGSL holds a copy of it, and its numbers are the proposed calibration. Control: a view of `ftle` without
+//!   it.
 //! - `ftle_views_state_provisional_silent_once_confirmed`: once a ruling recording REQ-INT-076's confirmed values is
 //!   named, no view carries it. Control: the statement still shown once the confirmed values are recorded.
-
-use std::path::Path;
 
 use render::assemble::Shape;
 use render::debug_bake::DebugViews;
@@ -52,20 +50,6 @@ fn views() -> Vec<(Entry, Vec<String>)> {
             (e, fields)
         })
         .collect()
-}
-
-/// `decisions.md`'s text.
-fn decisions() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/history/decisions.md");
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-}
-
-/// The section of `text` under the level-two heading starting `## <heading>`, its white space collapsed.
-fn section(text: &str, heading: &str) -> Option<String> {
-    let start = text.find(&format!("\n## {heading}"))? + 1;
-    let rest = &text[start..];
-    let end = rest[3..].find("\n## ").map_or(rest.len(), |k| k + 3);
-    Some(rest[..end].split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// Unconfirmed, `line` gives every view that reads `ftle` or `S`, the named three among them, the one statement, and
@@ -200,21 +184,6 @@ fn ftle_views_state_provisional() {
         STATEMENT.contains(&format!("(R-976: \"{R976_QUOTE}\")")),
         "{STATEMENT:?} does not cite R-976's words"
     );
-    let decisions = decisions();
-    let r976 = section(&decisions, "R-976 — ").expect("decisions.md has R-976");
-    assert!(
-        r976.contains(&format!("\"{R976_QUOTE};")),
-        "{R976_QUOTE:?} is not R-976's words"
-    );
-
-    // A recorded confirmation names a ruling of decisions.md that records REQ-INT-076.
-    if let Some(h) = CONFIRMED_BY {
-        let ruling = section(&decisions, h).unwrap_or_else(|| panic!("decisions.md has no `{h}`"));
-        assert!(
-            ruling.contains("REQ-INT-076"),
-            "`{h}` does not record REQ-INT-076"
-        );
-    }
 }
 
 negative_control!(

@@ -25,6 +25,7 @@ use engine::tile::draw;
 use engine::tile::grid::{self, Grid};
 use engine::tile::motion::{self, Motion, MotionSettings};
 use engine::tile::planner::{self, JobId, Settings, StandIn, TileSource};
+use engine::tile::state::{Facts, QuadState};
 use engine::tile::{QuadAddress, Tile, ViewMap};
 
 use crate::clock::TimeSource;
@@ -297,6 +298,10 @@ pub struct OverlayTile {
     pub address: QuadAddress,
     /// Where it is in the cache and the queue.
     pub state: TileState,
+    /// The state the planner and the cache give it ([`engine::tile::state`]): what the cache-state labels name.
+    pub quad: QuadState,
+    /// The held ancestor the picture draws this cell from while it is not held itself.
+    pub stale_from: Option<QuadAddress>,
 }
 
 /// Where a tile of the grid is.
@@ -1322,6 +1327,14 @@ impl EngineSide for RealSide {
             None => drawn.grid.cells(),
         };
         let in_hand: Vec<&TileKey> = self.flight.iter().map(|(_, key)| key).collect();
+        // The cell not held is drawn from its finest held ancestor: the draw list says which.
+        let stale: HashMap<QuadAddress, QuadAddress> = w.map_or_else(HashMap::new, |w| {
+            draw::draw_list(&cells, &self.cache, &|a| w.keys[&a].clone())
+                .into_iter()
+                .filter(|d| d.stale)
+                .map(|d| (d.cell, d.from))
+                .collect()
+        });
         let tiles = cells
             .into_iter()
             .map(|address| {
@@ -1336,10 +1349,25 @@ impl EngineSide for RealSide {
                     Some(_) => TileState::Queued,
                     None => TileState::FromCache,
                 };
+                let facts = key.map_or(
+                    Facts {
+                        held: true,
+                        ..Facts::default()
+                    },
+                    |key| Facts {
+                        held: self.cache.contains(key),
+                        in_flight: in_hand.contains(&key),
+                        failed: self.failed.contains(&address),
+                        ranked: true,
+                        standing_in: false,
+                    },
+                );
                 OverlayTile {
                     rect: map.rect_in_view(address.rect()),
                     address,
                     state,
+                    quad: QuadState::of(facts),
+                    stale_from: stale.get(&address).copied(),
                 }
             })
             .collect();

@@ -7,8 +7,8 @@ Every shipped shader, preset, palette, ramp and field gets a home (§4e); fields
 ## Touches
 - `engine::contract::stain::graph`, the assembler's `Kind`, the canonical form, `RenderState`'s graph; Chart position is a source field.
 - `render/shaders/wgsl/lib`: the §9a functions, each with a CPU twin. Registry directories become source, map, combiner, math.
-- Presets and the locked Debug group rebuilt in the new kinds. The Boundary lines post node (`edge_line`) leaves the graph: its
-  settings move to Overlays ▾ (Debug group), its body to the overlay pass (TASK-M8-08); the fallback tint and pending hatch become compositor passes.
+- Presets and the locked Debug group rebuilt in the new kinds. The Boundary lines post node and the `boundaries/*` presets are gone: the
+  boundary lines are the Overlays ▾ Debug group's tile bounds, lines of the overlay pass (TASK-M8-08); the fallback tint and pending hatch become compositor passes.
 - Delete the old kinds, directories and any loader for old saved stains. Stain mode keeps working on the generic node box.
 ## Tested (criteria written before the first run)
 - Each shipped preset's CPU image equals its image before the rebuild, within the tolerance its golden states; control: one node's mode changed fails.

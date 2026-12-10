@@ -63,15 +63,25 @@ pub use crate::stain::{
     GraphError, Node, NodeId, NodeKind, Occupant, PortType, StainGraph, Uniform, UniformType, Wire,
 };
 
-/// The overlay set (gui_state_contract §2): render_gui_spec §G2's fifteen toggles of Overlays ▾, each on or off, by
+/// The overlay set (gui_state_contract §2): render_gui_spec §G2's twenty-one toggles of Overlays ▾, each on or off, by
 /// group. Its `SetField` path is [`RenderField::Overlays`](crate::contract::set_field::RenderField::Overlays): one
 /// toggle, or "all off", is one edit of the whole set, undoable (R-69). Added for the dev GUI's Overlays menu (R-390,
 /// "Contract fields"); each overlay's drawing is its own requirement's (Part II §12.1's tiers; TASK-M8-08).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Overlays {
-    /// Quadtree: tile bounds.
+    /// Quadtree: tile bounds: each tile's border, coloured by where the tile is (computing is the tile in flight).
     pub tile_bounds: bool,
+    /// Quadtree: the texel grid inside each tile where the texels are large enough to see.
+    pub texel_grid: bool,
+    /// Quadtree: each tile's address and level.
+    pub tile_labels: bool,
+    /// Quadtree: the queue's rank of each tile still to compute.
+    pub queue_ranks: bool,
+    /// Quadtree: the border of each tile whose job the last plan cancelled.
+    pub cancelled_tiles: bool,
+    /// Quadtree: each tile's cache state: held, from the cache, drawn stale from an ancestor, or not held.
+    pub cache_state: bool,
     /// Quadtree: depth colouring.
     pub depth_colouring: bool,
     /// Quadtree: priority heatmap.
@@ -110,6 +120,11 @@ impl Overlays {
     pub fn off() -> Self {
         Self {
             tile_bounds: false,
+            texel_grid: false,
+            tile_labels: false,
+            queue_ranks: false,
+            cancelled_tiles: false,
+            cache_state: false,
             depth_colouring: false,
             priority_heatmap: false,
             refine_flagged: false,

@@ -249,7 +249,7 @@ negative_control!(
 );
 
 /// Each structural view (`render::structural::VIEWS`; TASK-M1-13) is covered by the structural scene of its name,
-/// not a case of the showcase; a structural scene that is no view (`overlays`) covers no registry id.
+/// not a case of the showcase; a structural scene that is no view (`fallback_tint`) covers no registry id.
 #[test]
 fn debug_views_structural_views_are_their_scenes() {
     let ids: Vec<String> = render::structural::VIEWS
@@ -267,8 +267,8 @@ fn debug_views_structural_views_are_their_scenes() {
 negative_control!(
     debug_views_structural_views_are_their_scenes,
     "a structural scene that is no view registered as a debug view",
-    expected = "the debug view `debug/overlays` has no debug-views case",
-    check_coverage(&["debug/overlays".to_owned()])
+    expected = "the debug view `debug/fallback_tint` has no debug-views case",
+    check_coverage(&["debug/fallback_tint".to_owned()])
 );
 
 #[test]

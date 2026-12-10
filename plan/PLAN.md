@@ -389,8 +389,15 @@ table.
 - Compositor: the stale backdrop, blur as the one signal, never blank (TASK-M5-26)
 - No compile on the gesture path: the variant set as built, loaded on first use, and a lint that fails if a gesture handler reaches pipeline creation (TASK-M5-27)
 - The frame record, percentiles and the bounded telemetry file (TASK-M5-28)
-- Tier 3 tile debug shaders and the quad-state transition table (TASK-M5-29). The tile border, texel grid and address
-  overlay is built (the vertical slice, as lines of the line engine's overlay pass); the per-quad state shaders and the table are not
+- Tier 3 tile debug shaders and the quad-state transition table (TASK-M5-29). Built: the tile debug views as lines of
+  the line engine's overlay pass, one Debug-group toggle each (tile bounds, with in flight as the Computing border colour;
+  texel grid; tile address and level; queue rank; cancelled tiles; cache state), and the table of moves a tile makes
+  between the planner and the cache (`engine::tile::state`, held to scripted camera paths by a test in `engine::tile`).
+  The stain graph has no boundary-lines node and no `boundaries/*` presets. The five frag/debug views `s_state`,
+  `s_depth`, `s_cache_age`, `s_priority` and `s_ancestor_gap` stay stain data views: each fills a quad's pixels with a
+  colour from the quad's metadata, which a line engine cannot do; the same facts are labels in the overlay, so the
+  overlays are the way to read them per tile and the shaders the way to see them as a field. Not built: the per-quad
+  metadata buffer behind those views, the visible-set and locked overlays, and the refinable and terminal states (M6)
 - A lint holds readbacks to an allow-list: reductions and the live snapshot, captures, and the pulls the user asks for as they land (TASK-M5-30)
 - The uniform echo view (TASK-M5-31)
 - The quadtree past the square: roots tiling the plane, canonical addresses, neighbours across seams, poles and

@@ -12,9 +12,8 @@ All seven crates and their tests; `fixtures/`; `docs/contracts`, `docs/design`, 
 `scripts/progress_banner.py`, now drawing `plan/tasks.yaml` by checkpoint).
 
 ## What changed
-- `decisions.md` and `requirements.yaml` are frozen in `docs/history/`. Nothing reads them at run time: the
-  rulings the constants register cites are in `fixtures/ledger/rulings.md`, and a gate's `gate.json` names its own
-  source.
+- `decisions.md` and `requirements.yaml` are gone. The rulings the constants register cites are in
+  `fixtures/ledger/rulings.md`, and a gate's `gate.json` names its own source.
 - New: `CLAUDE.md`, `plan/WORKFLOW.md`, `plan/PLAN.md`, `plan/tasks.yaml`, `plan/MACHINES.md`,
   `plan/KNOWN.md`, three agent files, `AGENTS.md`, and a short `ci.yml`.
 - `xtask`: the plan, review, PR, gate-report, mutation and Pages modules are gone, with their subcommands.
@@ -74,5 +73,5 @@ M0 tooling tasks' qa files (M0-02, 03, 19, 20, 22_r235, 23*, 29, 33, 36, 37, 38,
   `validation/src/cross_backend.rs` (2.9k). Split when next touched, not before.
 - **728 test files**, many one binary each, which makes test builds slow and large on disk. Ledger already uses
   one test binary (`tests/all/`); do the same for the other crates when touching their tests.
-- **Comment noise:** 10-17% of source lines are comments, many citing old ruling ids. Readable once you know
-  `docs/history/` exists; tidy a passage when you next edit it.
+- **Comment noise:** 10-17% of source lines are comments, many citing old ruling ids. Tidy a passage when you next
+  edit it.

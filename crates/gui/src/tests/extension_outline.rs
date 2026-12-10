@@ -94,7 +94,7 @@ fn extension_outline_is_undoable_and_saved_by_save_as_default() {
         .iter()
         .position(|(_, label)| label.contains("primary square"))
         .expect("the toggle");
-    assert_eq!(SHORTCUT_KEYS[at], (Key::Num4, true));
+    assert_eq!(SHORTCUT_KEYS[at], Some((Key::Num4, true)));
     press(
         &mut h,
         &mut app,

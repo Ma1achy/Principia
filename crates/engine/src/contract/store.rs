@@ -167,6 +167,11 @@ fn slice_frame(f: &SliceFrame) -> String {
 fn overlays(o: &Overlays) -> String {
     let on: Vec<&str> = [
         (o.tile_bounds, "tile_bounds"),
+        (o.texel_grid, "texel_grid"),
+        (o.tile_labels, "tile_labels"),
+        (o.queue_ranks, "queue_ranks"),
+        (o.cancelled_tiles, "cancelled_tiles"),
+        (o.cache_state, "cache_state"),
         (o.depth_colouring, "depth_colouring"),
         (o.priority_heatmap, "priority_heatmap"),
         (o.refine_flagged, "refine_flagged"),

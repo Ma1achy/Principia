@@ -1,19 +1,37 @@
-//! The tile debug overlay: each tile of the grid with its border, its address and where it is in the cache, and the
-//! texel grid of each where the texels are large enough to see, while the Overlays menu's Debug group has "tile
-//! bounds" on. The borders, the texel grid and the address labels are lines of the line engine ([`requests`]):
-//! they are styled, dashed, inked and labelled like every other line, and the engine places the labels clear of one
-//! another. Only the summary is text ([`paint_summary`]): it is a readout, not a line. They are drawn from the tiles
-//! the engine side reports ([`crate::side::TileOverlay`]) through the same view mapping the canvas places the picture
-//! with ([`crate::real::tile`]), so the lines are on the texels' edges whatever the pan and zoom.
+//! The tile debug overlay: lines of the line engine's overlay pass, one Debug-group toggle of the Overlays menu for each
+//! kind, drawn from the tiles the engine side reports ([`crate::side::TileOverlay`], [`crate::side::TileQueue`]) through
+//! the view mapping the canvas places the picture with ([`crate::real::tile`]), so the lines are on the texels' edges
+//! whatever the pan and zoom:
+//!
+//! - **tile bounds** ([`bounds`]): each tile's border, coloured by where the tile is. A tile whose job runs is the
+//!   Computing colour, so "in flight" is this toggle's, not one of its own;
+//! - **texel grid** ([`texel_grid`]): the lines between texels, where a texel is at least [`MIN_GRID_PIXELS`] wide;
+//! - **tile labels** ([`labels`]): each tile's level and address;
+//! - **queue ranks** ([`ranks`]): a mark at the centre of each tile still to compute, labelled with its rank;
+//! - **cancelled tiles** ([`cancelled`]): the border of each tile whose job the last plan cancelled;
+//! - **cache state** ([`cache_state`]): each tile's [`QuadState`](engine::tile::state::QuadState), held (computed or
+//!   from the cache), in flight, queued or failed, and where the picture draws it stale from an ancestor.
+//!
+//! Each is its own lines, so a toggle off leaves none of them. They are styled, dashed, inked and labelled like every
+//! other line and the engine places the labels clear of one another. Only the summary is text ([`paint_summary`]): it is
+//! a readout, not a line, and shows with tile bounds.
+//!
+//! The stain graph's `s_state`, `s_depth`, `s_cache_age`, `s_priority` and `s_ancestor_gap` views stay stain data views
+//! (the shaders `frag/debug/s_*.wgsl`): each fills a quad's pixels with a colour from the quad's metadata, which a line
+//! engine cannot do. The same facts are in the overlay as labels (state, level, queue rank, cache state): the overlays
+//! are the way to read them per tile, the shaders the way to see them as a field.
 
 use eframe::egui::{self, Color32, FontId, Pos2, Rect};
+use engine::contract::render_state::Overlays;
 use engine::render::lines::draw::Request;
-use engine::render::lines::model::{Ink, Library, LineRef, SCREEN_CONTOUR};
+use engine::render::lines::model::{Ink, Library, LineRef, LineStyle, SCREEN_CONTOUR};
 use engine::render::lines::polyline::Polyline;
+use engine::tile::state::QuadState;
+use engine::tile::QuadAddress;
 
 use crate::layout::Placement;
 use crate::real::tile::view_to_pixel;
-use crate::side::{TileOverlay, TileQueue, TileState};
+use crate::side::{OverlayTile, TileOverlay, TileQueue, TileState};
 
 /// The border's colour by the tile's state, 8-bit sRGB.
 fn border(state: TileState) -> [u8; 3] {
@@ -26,16 +44,6 @@ fn border(state: TileState) -> [u8; 3] {
     }
 }
 
-/// The state's name as the label says it.
-pub fn state_name(state: TileState) -> &'static str {
-    match state {
-        TileState::Computed => "computed",
-        TileState::FromCache => "from cache",
-        TileState::Computing => "computing",
-        TileState::Queued => "queued",
-        TileState::Failed => "failed",
-    }
-}
 /// The border of a tile whose job was cancelled, 8-bit sRGB.
 const CANCELLED: [u8; 3] = [230, 70, 230];
 /// The texel grid's ink, 8-bit sRGB, and its opacity and width in base px.
@@ -45,6 +53,14 @@ const TEXEL_WIDTH: f64 = 0.6;
 /// The border's width in base px, and its label's size.
 const BORDER_WIDTH: f64 = 2.0;
 const LABEL_SIZE: f64 = 11.0;
+/// The half length in px of the short mark a label hangs from, and the label spacing that puts its one label at the
+/// mark's middle: the engine places a label every spacing along the line from half a spacing in, and not past the end.
+const MARK_HALF: f64 = 6.0;
+const MARK_SPACING: f64 = 2.0 * MARK_HALF;
+/// Where in a tile's height, from its top, the marks of the labels sit: the address and level, the rank, the cache state.
+const LABEL_AT: f64 = 0.25;
+const RANK_AT: f64 = 0.5;
+const CACHE_AT: f64 = 0.75;
 /// The label's backing.
 const BACKING: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 170);
 
@@ -83,11 +99,6 @@ pub fn grid_lines(rect: Rect, n: usize, clip: Rect, pixels_per_point: f32) -> (V
     )
 }
 
-/// A tile's label: its address and where it is in the cache and the queue.
-pub fn tile_label(address: engine::tile::QuadAddress, state: TileState) -> String {
-    format!("{address} · {}", state_name(state))
-}
-
 /// The summary line: the texels of each tile and the level they are at, how large a texel is on screen (`texel` points
 /// across, at `pixels_per_point`), and how full the cache is.
 pub fn summary(overlay: &TileOverlay, texel: f32, pixels_per_point: f32) -> String {
@@ -108,72 +119,32 @@ pub fn summary(overlay: &TileOverlay, texel: f32, pixels_per_point: f32) -> Stri
     )
 }
 
-/// The overlay as lines for the line engine, over the figure `clip`: the texel grids first (under), then each tile's
-/// border with its address and state as the label, in the tiles' order so the nearest the centre keep their labels
-/// where two collide. The styles come from `library` (the borders from the screen contour, the grid from the grid) with
-/// the state's colour and a fixed ink; empty where the library has neither style.
-///
-/// `on` is the Debug group's "tile bounds" toggle; off, or with no overlay to show, there are none.
-///
-/// Don't draw these with egui: a line the engine does not draw has no style, dash, smart ink, label collision or
-/// colour-vision handling.
-pub fn requests(
-    on: bool,
-    library: &Library,
-    overlay: Option<&TileOverlay>,
-    window: Rect,
-    placement: Placement,
-    clip: Rect,
-    pixels_per_point: f32,
-) -> Vec<Request> {
-    let Some(overlay) = overlay.filter(|_| on) else {
-        return Vec::new();
-    };
-    let (Some(frame), Some(texel)) = (
-        library.resolve(&LineRef::named(SCREEN_CONTOUR)),
-        library.resolve(&LineRef::named(engine::render::lines::model::GRID)),
-    ) else {
-        return Vec::new();
-    };
-    let mut texel = texel;
-    texel.ink = Ink::Fixed;
-    texel.stroke.colour = TEXEL_INK;
-    texel.stroke.opacity = TEXEL_OPACITY;
-    texel.stroke.width = TEXEL_WIDTH;
-    texel.outline = None;
-    texel.label.show = false;
-    let mut grid = Vec::new();
-    let mut borders = Vec::new();
-    for tile in &overlay.tiles {
-        let rect = screen_rect(tile.rect, window, placement);
-        if !rect.intersects(clip) {
-            continue;
-        }
-        let (xs, ys) = grid_lines(rect, overlay.n, clip, pixels_per_point);
-        let line = |points: [Pos2; 2]| Request {
-            line: Polyline::open(points.map(|p| [f64::from(p.x), f64::from(p.y)]).to_vec()),
-            style: texel.clone(),
-            label: None,
-            text: None,
-        };
-        for x in xs {
-            grid.push(line([Pos2::new(x, rect.min.y), Pos2::new(x, rect.max.y)]));
-        }
-        for y in ys {
-            grid.push(line([Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)]));
-        }
-        // The loop starts at the bottom edge's middle and goes right, so half its length on is the top edge's middle;
-        // one label a perimeter apart sits there, inside the tile.
-        let (x0, x1, y0, y1) = (
-            f64::from(rect.min.x),
-            f64::from(rect.max.x),
-            f64::from(rect.min.y),
-            f64::from(rect.max.y),
-        );
-        let perimeter = 2.0 * ((x1 - x0) + (y1 - y0));
-        let mut style = frame.clone();
+/// What the lines are drawn against: the styles, and where the figure is in the window.
+pub struct Frame<'a> {
+    /// The line engine's styles.
+    pub library: &'a Library,
+    /// The viewport's rect in points.
+    pub window: Rect,
+    /// The figure's shown rect in it.
+    pub placement: Placement,
+    /// The figure's rect: lines outside it are not drawn.
+    pub clip: Rect,
+    /// Physical pixels to a point.
+    pub pixels_per_point: f32,
+}
+
+impl Frame<'_> {
+    /// A tile's rectangle on screen, `None` where it is off the figure.
+    fn on_screen(&self, rect: [f64; 4]) -> Option<Rect> {
+        let rect = screen_rect(rect, self.window, self.placement);
+        rect.intersects(self.clip).then_some(rect)
+    }
+
+    /// The screen contour's style as a labelled overlay line: fixed ink, `colour`, a label the line carries once.
+    fn labelled(&self, colour: [u8; 3], spacing: f64) -> Option<LineStyle> {
+        let mut style = self.library.resolve(&LineRef::named(SCREEN_CONTOUR))?;
         style.ink = Ink::Fixed;
-        style.stroke.colour = border(tile.state);
+        style.stroke.colour = colour;
         style.stroke.width = BORDER_WIDTH;
         style.label.show = true;
         style.label.prefix.clear();
@@ -181,26 +152,242 @@ pub fn requests(
         style.label.position = engine::render::lines::model::Position::Below;
         style.label.offset_px = 3.0;
         style.label.gap_under_label = false;
-        style.label.spacing = perimeter.max(1.0);
-        borders.push(Request {
-            line: Polyline {
-                points: vec![
-                    [(x0 + x1) / 2.0, y1],
-                    [x1, y1],
-                    [x1, y0],
-                    [x0, y0],
-                    [x0, y1],
-                ],
-                closed: true,
-            },
+        style.label.spacing = spacing.max(1.0);
+        Some(style)
+    }
+}
+
+/// A closed rectangle starting at the bottom edge's middle and going right, so half the perimeter on is the top edge's
+/// middle: one label a perimeter apart sits there, inside the tile.
+fn loop_of(rect: Rect) -> Polyline {
+    let (x0, x1, y0, y1) = (
+        f64::from(rect.min.x),
+        f64::from(rect.max.x),
+        f64::from(rect.min.y),
+        f64::from(rect.max.y),
+    );
+    Polyline {
+        points: vec![
+            [(x0 + x1) / 2.0, y1],
+            [x1, y1],
+            [x1, y0],
+            [x0, y0],
+            [x0, y1],
+        ],
+        closed: true,
+    }
+}
+
+/// The rectangle's perimeter.
+fn perimeter(rect: Rect) -> f64 {
+    2.0 * f64::from(rect.width() + rect.height())
+}
+
+/// The short mark a label hangs from, `at` of the way down the tile, centred.
+fn mark(rect: Rect, at: f64) -> Polyline {
+    let (x, y) = (
+        f64::from(rect.center().x),
+        f64::from(rect.min.y) + at * f64::from(rect.height()),
+    );
+    Polyline::open(vec![[x - MARK_HALF, y], [x + MARK_HALF, y]])
+}
+
+/// A label on a mark: the line carries `text` once.
+fn labelled(line: Polyline, style: LineStyle, text: String) -> Request {
+    Request {
+        line,
+        style,
+        // Any finite value: the label shows `text`.
+        label: Some(0.0),
+        text: Some(text),
+    }
+}
+
+/// A tile's level and address as its label says them.
+pub fn address_label(address: QuadAddress) -> String {
+    format!("L{} · {}/{}", address.level, address.i, address.j)
+}
+
+/// A tile's rank in the queue as its label says it (1 is next).
+pub fn rank_label(rank: usize) -> String {
+    format!("#{}", rank + 1)
+}
+
+/// A tile's cache state as its label says it: its [`QuadState`] (a held tile as computed in this view or from the
+/// cache), and where the picture draws it from an ancestor's texels, which ancestor.
+pub fn cache_label(tile: &OverlayTile) -> String {
+    let mut label = match (tile.quad, tile.state) {
+        (QuadState::Held, TileState::FromCache) => "held · from cache".to_owned(),
+        (QuadState::Held, _) => "held · computed".to_owned(),
+        (quad, _) => quad.name().to_owned(),
+    };
+    if let Some(from) = tile.stale_from {
+        label.push_str(&format!(" · stale draw from L{}", from.level));
+    }
+    label
+}
+
+/// Tile bounds: each tile's border, coloured by its state (Computing is the tile in flight), unlabelled.
+pub fn bounds(frame: &Frame, overlay: &TileOverlay) -> Vec<Request> {
+    let mut out = Vec::new();
+    for tile in &overlay.tiles {
+        let Some(rect) = frame.on_screen(tile.rect) else {
+            continue;
+        };
+        let Some(mut style) = frame.labelled(border(tile.state), 1.0) else {
+            return Vec::new();
+        };
+        style.label.show = false;
+        out.push(Request {
+            line: loop_of(rect),
             style,
-            // Any finite value: the label shows `text`.
-            label: Some(0.0),
-            text: Some(tile_label(tile.address, tile.state)),
+            label: None,
+            text: None,
         });
     }
-    grid.extend(borders);
-    grid
+    out
+}
+
+/// The texel grid: the lines between texels of each tile inside the figure.
+pub fn texel_grid(frame: &Frame, overlay: &TileOverlay) -> Vec<Request> {
+    let Some(mut texel) = frame
+        .library
+        .resolve(&LineRef::named(engine::render::lines::model::GRID))
+    else {
+        return Vec::new();
+    };
+    texel.ink = Ink::Fixed;
+    texel.stroke.colour = TEXEL_INK;
+    texel.stroke.opacity = TEXEL_OPACITY;
+    texel.stroke.width = TEXEL_WIDTH;
+    texel.outline = None;
+    texel.label.show = false;
+    let mut out = Vec::new();
+    for tile in &overlay.tiles {
+        let Some(rect) = frame.on_screen(tile.rect) else {
+            continue;
+        };
+        let (xs, ys) = grid_lines(rect, overlay.n, frame.clip, frame.pixels_per_point);
+        let line = |points: [Pos2; 2]| Request {
+            line: Polyline::open(points.map(|p| [f64::from(p.x), f64::from(p.y)]).to_vec()),
+            style: texel.clone(),
+            label: None,
+            text: None,
+        };
+        for x in xs {
+            out.push(line([Pos2::new(x, rect.min.y), Pos2::new(x, rect.max.y)]));
+        }
+        for y in ys {
+            out.push(line([Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)]));
+        }
+    }
+    out
+}
+
+/// A label of each tile on a mark `at` of the way down it, `text` of the tile its words.
+fn marked(
+    frame: &Frame,
+    overlay: &TileOverlay,
+    at: f64,
+    text: &dyn Fn(&OverlayTile) -> String,
+) -> Vec<Request> {
+    let mut out = Vec::new();
+    for tile in &overlay.tiles {
+        let Some(rect) = frame.on_screen(tile.rect) else {
+            continue;
+        };
+        let Some(style) = frame.labelled(border(tile.state), MARK_SPACING) else {
+            return Vec::new();
+        };
+        out.push(labelled(mark(rect, at), style, text(tile)));
+    }
+    out
+}
+
+/// Tile labels: each tile's level and address.
+pub fn labels(frame: &Frame, overlay: &TileOverlay) -> Vec<Request> {
+    marked(frame, overlay, LABEL_AT, &|t| address_label(t.address))
+}
+
+/// Cache state: each tile's state in the cache and the queue.
+pub fn cache_state(frame: &Frame, overlay: &TileOverlay) -> Vec<Request> {
+    marked(frame, overlay, CACHE_AT, &cache_label)
+}
+
+/// Queue ranks: a mark at the centre of each tile still to compute, labelled with its rank (1 is next).
+pub fn ranks(frame: &Frame, queue: &TileQueue) -> Vec<Request> {
+    let Some(style) = frame.labelled(border(TileState::Queued), MARK_SPACING) else {
+        return Vec::new();
+    };
+    queue
+        .ranked
+        .iter()
+        .enumerate()
+        .filter_map(|(rank, (_, rect))| {
+            let rect = frame.on_screen(*rect)?;
+            Some(labelled(
+                mark(rect, RANK_AT),
+                style.clone(),
+                rank_label(rank),
+            ))
+        })
+        .collect()
+}
+
+/// Cancelled tiles: the border of each tile whose job the last plan cancelled, labelled so.
+pub fn cancelled(frame: &Frame, queue: &TileQueue) -> Vec<Request> {
+    queue
+        .cancelled
+        .iter()
+        .filter_map(|(address, rect)| {
+            let rect = frame.on_screen(*rect)?;
+            let style = frame.labelled(CANCELLED, perimeter(rect))?;
+            Some(labelled(
+                loop_of(rect),
+                style,
+                format!("{address} · cancelled"),
+            ))
+        })
+        .collect()
+}
+
+/// The overlay as lines for the line engine, over the figure `clip`: the texel grids first (under), then the borders,
+/// the cancelled borders and the labels, each kind only while its toggle of `overlays` is on and its data is there. The
+/// styles come from `library` (the borders from the screen contour, the grid from the grid) with the state's colour and
+/// a fixed ink; none where the library has neither style.
+///
+/// Don't draw these with egui: a line the engine does not draw has no style, dash, smart ink, label collision or
+/// colour-vision handling.
+pub fn requests(
+    overlays: &Overlays,
+    overlay: Option<&TileOverlay>,
+    queue: Option<&TileQueue>,
+    frame: &Frame,
+) -> Vec<Request> {
+    let mut out = Vec::new();
+    if let Some(overlay) = overlay {
+        if overlays.texel_grid {
+            out.extend(texel_grid(frame, overlay));
+        }
+        if overlays.tile_bounds {
+            out.extend(bounds(frame, overlay));
+        }
+    }
+    if let (Some(queue), true) = (queue, overlays.cancelled_tiles) {
+        out.extend(cancelled(frame, queue));
+    }
+    if let (Some(queue), true) = (queue, overlays.queue_ranks) {
+        out.extend(ranks(frame, queue));
+    }
+    if let Some(overlay) = overlay {
+        if overlays.tile_labels {
+            out.extend(labels(frame, overlay));
+        }
+        if overlays.cache_state {
+            out.extend(cache_state(frame, overlay));
+        }
+    }
+    out
 }
 
 /// The summary readout at the figure's top left, on a backing: the one part of the overlay that is text, not a line.
@@ -230,78 +417,4 @@ pub fn paint_summary(
         BACKING,
     );
     painter.galley(at, galley, Color32::WHITE);
-}
-
-/// The planner's queue as lines for the line engine: a short mark at the centre of each tile still to compute, labelled
-/// with its rank (1 is next), and the border of each tile whose job the last plan cancelled, labelled so. `on` is the
-/// same "tile bounds" toggle as [`requests`]; off, or with no queue, there are none.
-pub fn queue_requests(
-    on: bool,
-    library: &Library,
-    queue: Option<&TileQueue>,
-    window: Rect,
-    placement: Placement,
-    clip: Rect,
-) -> Vec<Request> {
-    let Some(queue) = queue.filter(|_| on) else {
-        return Vec::new();
-    };
-    let Some(frame) = library.resolve(&LineRef::named(SCREEN_CONTOUR)) else {
-        return Vec::new();
-    };
-    let mut style = frame.clone();
-    style.ink = Ink::Fixed;
-    style.stroke.width = BORDER_WIDTH;
-    style.label.show = true;
-    style.label.prefix.clear();
-    style.label.size = LABEL_SIZE;
-    style.label.position = engine::render::lines::model::Position::Below;
-    style.label.offset_px = 3.0;
-    style.label.gap_under_label = false;
-    let mut out = Vec::new();
-    for (rank, (_, rect)) in queue.ranked.iter().enumerate() {
-        let rect = screen_rect(*rect, window, placement);
-        if !rect.intersects(clip) {
-            continue;
-        }
-        let c = rect.center();
-        let mark = Polyline::open(vec![
-            [f64::from(c.x) - 6.0, f64::from(c.y)],
-            [f64::from(c.x) + 6.0, f64::from(c.y)],
-        ]);
-        let mut style = style.clone();
-        style.stroke.colour = border(TileState::Queued);
-        style.label.spacing = 100.0;
-        out.push(Request {
-            line: mark,
-            style,
-            label: Some(0.0),
-            text: Some(format!("#{}", rank + 1)),
-        });
-    }
-    for (address, rect) in &queue.cancelled {
-        let rect = screen_rect(*rect, window, placement);
-        if !rect.intersects(clip) {
-            continue;
-        }
-        let (x0, x1, y0, y1) = (
-            f64::from(rect.min.x),
-            f64::from(rect.max.x),
-            f64::from(rect.min.y),
-            f64::from(rect.max.y),
-        );
-        let mut style = style.clone();
-        style.stroke.colour = CANCELLED;
-        style.label.spacing = (2.0 * ((x1 - x0) + (y1 - y0))).max(1.0);
-        out.push(Request {
-            line: Polyline {
-                points: vec![[x0, y1], [x1, y1], [x1, y0], [x0, y0]],
-                closed: true,
-            },
-            style,
-            label: Some(0.0),
-            text: Some(format!("{address} · cancelled")),
-        });
-    }
-    out
 }

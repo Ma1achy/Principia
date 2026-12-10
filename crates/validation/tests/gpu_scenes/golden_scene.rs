@@ -972,7 +972,7 @@ fn golden_scene_structural_views_leave_the_debug_cases() {
         &[
             "s_depth",
             "debug/generated/s_depth",
-            "debug/overlays",
+            "debug/fallback_tint",
             "debug/s_spread_ensemble",
             "debug/generated/theta",
         ],
@@ -987,8 +987,8 @@ fn golden_scene_structural_views_leave_the_debug_cases() {
 negative_control!(
     golden_scene_structural_views_leave_the_debug_cases,
     "a structural scene that is no view taken for a structural view",
-    expected = "`debug/overlays` is a structural view's id",
-    check_structural(&["debug/overlays"], &[])
+    expected = "`debug/fallback_tint` is a structural view's id",
+    check_structural(&["debug/fallback_tint"], &[])
 );
 
 // ── The render's inputs: the canvas background and the debug view (R-467; REQ-COL-108, REQ-COL-109) ───────────────

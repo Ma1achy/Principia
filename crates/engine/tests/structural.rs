@@ -1,6 +1,6 @@
 //! The structural presets and sets (`engine::structural`, `engine::synthetic`; TASK-M1-13):
-//! - REQ-RENDER-024: the graph holding the boundary overlay serialises, loads back to an equal graph with an equal
-//!   render key, and the overlay's width, opacity, colour and level are its params (`boundary_overlay_roundtrip`);
+//! - a graph holding a structural overlay serialises, loads back to an equal graph with an equal render key, and the
+//!   overlay is part of the key (`structural_overlay_roundtrip`);
 //! - REQ-TOOL-026: every structural view, and the overlays after it, is a graph that lowers and assembles
 //!   (`structural_presets_*`), whose last map is the one feeding `OUT`; the structural sets cover every quad
 //!   state, and a priority of each sign, at depths 3 and 20 with their deep_zoom §1 frames (`structural_sets_*`);
@@ -9,29 +9,19 @@
 //! Each test registers its negative control (R-176).
 
 use engine::stain::{NodeId, NodeKind, Occupant, StainGraph};
-use engine::structural::{boundaries, colour_node, overlay, view, Level, VIEWS};
+use engine::structural::{colour_node, overlay, view, VIEWS};
 use engine::synthetic::{structural_record, Synthetic};
 use render::assemble::{assemble, Tier};
 use render::raster::Grid;
 use render::structural::QuadMeta;
 use validation::negative_control;
 
-/// The boundary overlay over the quad-state view: both levels, every style param set off its default; and the
-/// overlay's node.
+/// The quad-state view under the fallback tint and the pending hatch; and the hatch's node.
 fn overlay_graph() -> (StainGraph, NodeId) {
     let mut g = view("s_state").unwrap_or_else(|e| panic!("{e}"));
-    let p = overlay(&mut g, Occupant::Named("edge_line".into())).unwrap_or_else(|e| panic!("{e}"));
-    for (name, value) in [
-        ("width", vec![3.5]),
-        ("opacity", vec![0.75]),
-        ("tile_width", vec![1.25]),
-        ("tile_opacity", vec![0.4]),
-        ("colour", vec![1.0, 0.5, 0.25]),
-        ("level", vec![2.0]),
-    ] {
-        g.set_param(p, name, value)
-            .unwrap_or_else(|e| panic!("{e}"));
-    }
+    overlay(&mut g, Occupant::Named("fallback_tint".into())).unwrap_or_else(|e| panic!("{e}"));
+    let p =
+        overlay(&mut g, Occupant::Named("pending_hatch".into())).unwrap_or_else(|e| panic!("{e}"));
     (g, p)
 }
 
@@ -44,39 +34,33 @@ fn check_roundtrip(g: &StainGraph, saved: &str) {
 }
 
 #[test]
-fn boundary_overlay_roundtrip() {
+fn structural_overlay_roundtrip() {
     let (g, p) = overlay_graph();
     let saved = serde_json::to_string(&g).unwrap_or_else(|e| panic!("{e}"));
-    assert!(saved.contains(r#""id":"recolour/edge_line""#), "{saved}");
-    for param in [
-        r#""width":[3.5]"#,
-        r#""opacity":[0.75]"#,
-        r#""colour":[1.0,0.5,0.25]"#,
-        r#""level":[2.0]"#,
-    ] {
-        assert!(
-            saved.contains(param),
-            "the saved graph lacks {param}: {saved}"
-        );
-    }
+    assert!(
+        saved.contains(r#""id":"recolour/pending_hatch""#),
+        "{saved}"
+    );
     check_roundtrip(&g, &saved);
-    // The style is the render key's: another width is another key.
-    let mut wider = g.clone();
-    wider
-        .set_param(p, "width", vec![4.0])
-        .unwrap_or_else(|e| panic!("{e}"));
+    // The overlay is the render key's: the graph without it is another key.
+    let mut bare = view("s_state").unwrap_or_else(|e| panic!("{e}"));
+    overlay(&mut bare, Occupant::Named("fallback_tint".into())).unwrap_or_else(|e| panic!("{e}"));
     let key = |g: &StainGraph| g.canonical().unwrap_or_else(|e| panic!("{e}")).render_key();
-    assert_ne!(key(&wider), key(&g), "the width is not in the render key");
+    assert_ne!(key(&bare), key(&g), "the hatch is not in the render key");
+    assert!(g.node(p).is_some(), "the hatch's node");
 }
 
 negative_control!(
-    boundary_overlay_roundtrip,
-    "a saved graph whose width was edited loads to another graph",
+    structural_overlay_roundtrip,
+    "a saved graph whose overlay was edited loads to another graph",
     expected = "the loaded graph is not the saved one",
     {
         let (g, _) = overlay_graph();
         let saved = serde_json::to_string(&g).expect("saved");
-        check_roundtrip(&g, &saved.replace(r#""width":[3.5]"#, r#""width":[3.0]"#));
+        check_roundtrip(
+            &g,
+            &saved.replace("recolour/pending_hatch", "recolour/fallback_tint"),
+        );
     }
 );
 
@@ -91,19 +75,10 @@ fn structural_presets_assemble() {
     for id in VIEWS {
         let mut g = view(id).unwrap_or_else(|e| panic!("{id}: {e}"));
         check_assembles(&g, id);
-        for post in ["fallback_tint", "pending_hatch", "edge_line"] {
+        for post in ["fallback_tint", "pending_hatch"] {
             overlay(&mut g, Occupant::Named(post.into())).unwrap_or_else(|e| panic!("{e}"));
         }
         check_assembles(&g, &format!("{id} under the overlays"));
-    }
-    for level in [Level::Quad, Level::Tile, Level::Both] {
-        let g = boundaries(level).unwrap_or_else(|e| panic!("{e}"));
-        check_assembles(&g, &format!("{level:?}"));
-        let text = serde_json::to_string(&g).expect("saved");
-        assert!(
-            text.contains(&format!(r#""level":[{}.0]"#, level as u32)),
-            "{level:?}: {text}"
-        );
     }
     match view("s_nothing") {
         Ok(_) => panic!("a view that is none loaded"),
@@ -258,21 +233,13 @@ fn structural_presets_colour_node_is_the_views() {
         let mut g = view(id).unwrap_or_else(|e| panic!("{e}"));
         check_colour_node(&g, colour_node(&g));
         // Each overlay is the map feeding `OUT` in its turn.
-        for post in ["fallback_tint", "edge_line"] {
+        for post in ["fallback_tint", "pending_hatch"] {
             let p = overlay(&mut g, Occupant::Named(post.into())).unwrap_or_else(|e| panic!("{e}"));
             check_colour_node(&g, colour_node(&g));
             assert_eq!(colour_node(&g), Some(p), "{id}: `{post}` does not feed OUT");
         }
     }
-    // The boundaries are a colour constant into the `edge_line` recolour: the map feeding `OUT` is that recolour. A
-    // graph with `OUT` alone has no node feeding it.
-    let g = boundaries(Level::Both).unwrap_or_else(|e| panic!("{e}"));
-    let tail = colour_node(&g).unwrap_or_else(|| panic!("the boundaries have no node feeding OUT"));
-    assert_eq!(
-        g.node(tail).map(|n| n.occupant.clone()),
-        Some(Occupant::Named("edge_line".into())),
-        "the boundaries' last node is not the edge_line recolour"
-    );
+    // A graph with `OUT` alone has no node feeding it.
     assert_eq!(
         colour_node(&StainGraph::new()),
         None,
