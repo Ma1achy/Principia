@@ -5520,6 +5520,121 @@ negative_control!(
     })
 );
 
+/// The sphere is the whole sphere over `[0,1]²`: `φ = π(1 − t)` runs pole to pole, `t = 1` the pole `+w`, `t = ½` the
+/// equator and `t = 0` the pole `−w`, with no hemisphere mode, remap or equator fold. `point_at` is the chart point
+/// under test, `counts` how a classified pixel counts. Criteria, each to 1e-12: the polar angle `acos(w)` of `(s, t)` is
+/// `π(1 − t)` for `t = 0, ¼, ½, ¾, 1`; a pixel `(s, t)` below the equator and its mirror `(s, 1 − t)` are two points
+/// with `w` opposite and `(n_u, n_v)` the same, and (with `decoded`) two different systems; and both count inside
+/// `[0,1]²` as a system, not a repeat, not hatched.
+fn check_whole_sphere_axis(
+    point_at: &dyn Fn(f64, f64) -> [f64; 3],
+    counts: &dyn Fn(&Classified) -> Tally,
+    decoded: bool,
+) {
+    let c = sphere();
+    for s in [0.1, 0.45, 0.8] {
+        for k in 0..=4 {
+            let t = f64::from(k) / 4.0;
+            let w = point_at(s, t)[2];
+            assert!(
+                (w.clamp(-1.0, 1.0).acos() - std::f64::consts::PI * (1.0 - t)).abs() < 1e-12,
+                "the polar angle at t = {t} is not π(1 − t): w = {w}"
+            );
+        }
+        for t in [0.05, 0.2, 0.4] {
+            let (low, up) = (point_at(s, t), point_at(s, 1.0 - t));
+            assert!(
+                (low[2] + up[2]).abs() < 1e-12
+                    && (low[2] - up[2]).abs() > 1e-3
+                    && (low[0] - up[0]).abs() < 1e-12
+                    && (low[1] - up[1]).abs() < 1e-12,
+                "({s}, {t}) and its mirror are not two points with w opposite: {low:?} and {up:?}"
+            );
+            if decoded {
+                let (a, b) = (
+                    c.decode::<Defaults, f64>(s, t).ic,
+                    c.decode::<Defaults, f64>(s, 1.0 - t).ic,
+                );
+                assert!(
+                    a.r != b.r,
+                    "({s}, {t}) and its mirror decode to the same system"
+                );
+            }
+            for at in [[s, t], [s, 1.0 - t]] {
+                let k = classify(&c, at);
+                assert!(
+                    !k.hatched && !k.folded.repeat && counts(&k) == Tally::Total,
+                    "the pixel {at:?} does not count inside [0,1]² as its own system: {k:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn chart_extension_whole_sphere() {
+    let c = sphere();
+    check_whole_sphere_axis(&|s, t| c.point(s, t), &|k| counted(k), true);
+}
+
+mod whole_sphere_remap {
+    use super::*;
+    negative_control!(
+        chart_extension_whole_sphere,
+        "the hemisphere remap φ = (π/2)(1 − t) stops at the equator, so it must fail",
+        expected = "the polar angle at t",
+        check_whole_sphere_axis(
+            &|s, t| {
+                let phi = std::f64::consts::FRAC_PI_2 * (1.0 - t);
+                let theta = 2.0 * std::f64::consts::PI * s;
+                [phi.sin() * theta.cos(), phi.sin() * theta.sin(), phi.cos()]
+            },
+            &|k| counted(k),
+            false,
+        )
+    );
+}
+
+mod whole_sphere_equator_fold {
+    use super::*;
+    negative_control!(
+        chart_extension_whole_sphere,
+        "a φ axis folded at the equator puts the pole −w nowhere, so it must fail",
+        expected = "the polar angle at t",
+        {
+            let c = sphere();
+            check_whole_sphere_axis(
+                &|s, t| c.point(s, if t < 0.5 { 1.0 - t } else { t }),
+                &|k| counted(k),
+                false,
+            );
+        }
+    );
+}
+
+mod whole_sphere_upper_only {
+    use super::*;
+    negative_control!(
+        chart_extension_whole_sphere,
+        "a classifier counting only w ≥ 0 leaves the lower pixel out, so it must fail",
+        expected = "does not count inside",
+        {
+            let c = sphere();
+            check_whole_sphere_axis(
+                &|s, t| c.point(s, t),
+                &|k| {
+                    if sphere().point(k.folded.at[0], k.folded.at[1])[2] >= 0.0 {
+                        counted(k)
+                    } else {
+                        Tally::Out
+                    }
+                },
+                false,
+            );
+        }
+    );
+}
+
 /// The invariant warp past its edges: the spin axis `s` and `t < 0` are the domain's end, hatched and not counted;
 /// `t > 1` continues (the warp's `K` is unbounded above). Criterion: `DomainEnd` and `hatched` at each sample of
 /// the first three edges, neither at the fourth, for both charts.
@@ -5823,6 +5938,66 @@ negative_control!(
         Tally::Total
     })
 );
+
+/// The sphere's lower hemisphere is counted: over `[0,1]²` every pixel is its own system, the pixels below the equator
+/// (`w < 0`) as much as above. Criterion: 256 pixels counted of 256, 128 of them below the equator, so that a statistic
+/// over `w ≥ 0` alone, or a lower half folded onto the upper, counts 128 or fewer.
+fn check_whole_sphere_stat(rule: &dyn Fn(&Classified) -> Tally) {
+    let c = sphere();
+    let counted_pixels = |lower: bool| {
+        let mut n = 0;
+        for j in 0..16 {
+            for i in 0..16 {
+                let at = [(f64::from(i) + 0.5) / 16.0, (f64::from(j) + 0.5) / 16.0];
+                let below = c.point(at[0], at[1])[2] < 0.0;
+                n += usize::from((below || !lower) && rule(&classify(&c, at)) == Tally::Total);
+            }
+        }
+        n
+    };
+    assert_eq!(counted_pixels(false), 256, "the pixels counted of 256");
+    assert_eq!(
+        counted_pixels(true),
+        128,
+        "the lower hemisphere's pixels are not each counted"
+    );
+}
+
+#[test]
+fn area_stats_primary_range_whole_sphere() {
+    check_whole_sphere_stat(&|k| counted(k));
+}
+
+negative_control!(
+    area_stats_primary_range_whole_sphere,
+    "a statistic counting only w ≥ 0 leaves the lower half out of the count, so it must fail",
+    expected = "the pixels counted of 256",
+    check_whole_sphere_stat(&|k| {
+        if k.folded.at[1] >= 0.5 {
+            counted(k)
+        } else {
+            Tally::Out
+        }
+    })
+);
+
+mod whole_sphere_stat_folded {
+    use super::*;
+    negative_control!(
+        area_stats_primary_range_whole_sphere,
+        "a lower half copied from the upper is counted as repeats of it, not as its own pixels, so it must fail",
+        expected = "the pixels counted of 256",
+        check_whole_sphere_stat(&|k| {
+            let mut at = k.folded.at;
+            at[1] = if at[1] < 0.5 { 1.0 - at[1] } else { at[1] };
+            if at != k.folded.at {
+                Tally::Out
+            } else {
+                counted(k)
+            }
+        })
+    );
+}
 
 /// The invariant warp: a window past the spin edges and `t < 0` gives the unit square's count and total, the
 /// domain-hatched band leaving both; past `t = 1` the continuation is counted. Criterion: `(0, 256)` for the
