@@ -1,4 +1,4 @@
-//! `mock_tile_bounds` (REQ-GUI-172; render_gui_spec §G2; R-69): Overlays ▾ holds the overlay set's sixteen toggles in
+//! `mock_tile_bounds` (render_gui_spec §G2): Overlays ▾ holds the overlay set's sixteen toggles in
 //! their four groups, each with its Alt+digit; a toggle, by the menu, by Enter or by its shortcut, is one undoable
 //! `SetField` on `RenderState`'s overlay set; with tile bounds on, the mock draws its fake quads' bounds into its
 //! stand-in, and the GUI draws nothing over the figure; a pan moves the drawn bounds with the figure. Each check also
